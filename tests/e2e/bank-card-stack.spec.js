@@ -1,15 +1,16 @@
 const { test, expect } = require('./support/test');
 const { setup } = require('./qa-domains-fixtures');
 const path = require('node:path');
+const spacing = require('../../src/styles/spacing.json');
 const out = path.resolve('artifacts/bank-card-stack');
 
-for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']) {
+for (const width of [320, 390, 768, 1194, 1440]) for (const theme of ['light', 'dark']) {
   test(`银行卡堆叠点击展开收起、菜单编辑与视图记忆 ${width} ${theme}`, async ({ page, baseURL }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
-    // 不预置平铺偏好，验证首次进入默认卡包。
+    // 新用户按窗口选择初始视图，主动切换后记忆选择。
     const state = await setup(page, baseURL, null);
     const colors = ['#123b74', '#685174', '#163e32', '#1c2029', '#c7e3d9', '#716348', '#bc342f'];
     state.cards = colors.map((color, i) => ({
@@ -24,6 +25,14 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']
       return route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="605"><rect width="960" height="605" fill="${colors[i]}"/><path d="M350 700 Q400 100 950 120 M410 700 Q480 180 990 160 M470 700 Q570 220 1000 200" fill="none" stroke="#ffffff33" stroke-width="5"/><circle cx="74" cy="78" r="30" fill="#dfc584"/><text x="125" y="96" font-family="sans-serif" font-size="46" fill="${i === 4 ? '#163e32' : '#fff'}">DEMO BANK ${i + 1}</text><text x="65" y="495" fill="#dfc584" font-family="sans-serif" font-size="24">SAMPLE CARD · ${i + 1}</text></svg>` });
     });
     await page.goto('/#/pages/finance/cards');
+    if (width >= 768) {
+      await expect(page.locator('.card-sort-item')).toHaveCount(7);
+      const grid = await page.locator('.card-grid .card-face').evaluateAll(nodes =>
+        nodes.map(node => ({ top: node.getBoundingClientRect().top, width: node.getBoundingClientRect().width })));
+      expect(grid.filter(face => Math.abs(face.top - grid[0].top) < 1)).toHaveLength(width >= 1440 ? 3 : 2);
+      if (width === 1194) expect(grid[0].width).toBeCloseTo(520, 0);
+      await page.getByRole('button', { name: '切换为堆叠视图' }).click();
+    }
     await expect(page.locator('.card-stack .card')).toHaveCount(7);
     await expect(page.locator('.cover')).toHaveCount(4);
     await expect(page.getByRole('button', { name: '银行卡更多操作', exact: true })).toHaveCount(0);
@@ -32,7 +41,7 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']
     for (let i = 1; i < positions.length; i++) {
       expect(positions[i].top - positions[i - 1].top).toBeGreaterThanOrEqual(44);
       expect(positions[i].top).toBeLessThan(positions[i - 1].bottom);
-      expect(positions[i].width).toBeLessThanOrEqual(420);
+      expect(positions[i].width).toBeCloseTo(Math.min(width - 2 * spacing.page, 520), 0);
     }
     await page.screenshot({ path: `${out}/${width}-${theme}-stack.png`, fullPage: true });
     // 点顶部露出区域，确认命中对应卡片，而非被后面的卡面截获。

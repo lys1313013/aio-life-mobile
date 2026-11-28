@@ -3,6 +3,7 @@ const { test, expect } = require('./support/test');
 const { setup } = require('./qa-domains-fixtures');
 const { stableBox } = require('./support/geometry');
 const path = require('node:path');
+const spacing = require('../../src/styles/spacing.json');
 const out = path.resolve('artifacts/bank-card-stack');
 
 test.use({ hasTouch: true });
@@ -10,7 +11,7 @@ test.use({ hasTouch: true });
 async function prepare(page, baseURL, width, theme) {
   await page.setViewportSize({ width, height: 900 });
   await page.emulateMedia({ colorScheme: theme });
-  const state = await setup(page, baseURL, null);
+  const state = await setup(page, baseURL, 'stack');
   state.cards = Array.from({ length: 7 }, (_, i) => ({ ...state.cards[0], id: String(88 + i), bankName: `模拟银行 ${i + 1}`, cardName: `模拟卡 ${i + 1}`, sortOrder: i, coverColor: ['#334766', '#38605C', '#685174', '#87534F', '#716348', '#414854'][i % 6] }));
   await page.goto('/#/pages/finance/cards');
   await expect(page.locator('.card-stack .card')).toHaveCount(7);
@@ -46,8 +47,13 @@ async function sampleRebound(page) {
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`卡片起手下拉不刷新，结束或取消后卡片外可刷新 ${width} ${theme}`, async ({ page, baseURL }) => {
     await prepare(page, baseURL, width, theme);
-    // 直接下拉现在会展开整组，留出可见的卡包外区域验证刷新。
-    await page.setViewportSize({ width, height: 2400 });
+    // 让七张卡完全展开后仍能在卡包下方完成一次完整的刷新手势。
+    const cards = page.locator('.card-stack .card-face');
+    const initialFace = await stableBox(cards.first());
+    const outsideGap = 40, pullDistance = 170;
+    const viewportHeight = Math.ceil(initialFace.y + await cards.count() * (initialFace.height + spacing.section)
+      + outsideGap + pullDistance + 1);
+    await page.setViewportSize({ width, height: viewportHeight });
     await waitForMotion(page);
     const cdp = await page.context().newCDPSession(page);
     let cardRequests = 0;
@@ -70,8 +76,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
 
       // 卡包下方留白属于滚动容器，确认禁用状态没有遗留到下一次手势。
       const last = await page.locator('.card').last().boundingBox();
-      const outsideY = last.y + last.height + 40;
-      expect(outsideY + 170).toBeLessThan(2400);
+      const outsideY = last.y + last.height + outsideGap;
+      expect(outsideY + pullDistance).toBeLessThan(viewportHeight);
       const stack = page.locator('.card-stack');
       const beforeRefresh = await stableBox(stack);
       let releaseRefresh;
@@ -82,7 +88,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       }, { times: 1 });
       try {
         await touch(cdp, 'touchStart', width / 2, outsideY);
-        for (const dy of [20, 60, 110, 170]) await touch(cdp, 'touchMove', width / 2, outsideY + dy);
+        for (const dy of [20, 60, 110, pullDistance]) await touch(cdp, 'touchMove', width / 2, outsideY + dy);
         await touch(cdp, 'touchEnd');
         await expect.poll(() => cardRequests).toBe(before + 1);
         await expect(page.getByRole('status', { name: '正在更新内容', exact: true })).toBeVisible();

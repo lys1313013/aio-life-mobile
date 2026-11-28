@@ -6,7 +6,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`银行卡按钮测量失败仍可编辑保存 ${width} ${theme}`, async ({ page, baseURL }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
-    const state = await setup(page, baseURL, null);
+    const state = await setup(page, baseURL, 'stack');
     await page.goto('/#/pages/finance/cards');
     const face = page.locator('.card-face');
     await expect(face).toHaveCount(1);

@@ -2,9 +2,8 @@
 import ModalMotion from "../../components/ModalMotion.uvue";
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import { useWindowResize } from '../../services/window-resize.ts'
-useWindowResize(() => { measureStackFace(); measureCardLayers(); })
 import { useAppLayout, appTextColor } from '../../services/app-layout.ts'
-const { appGridItem } = useAppLayout()
+const { appGridItem, appGridCell } = useAppLayout()
 
 import { cardAmountText } from './services/card-amount.ts';
 import FormActions from '../../components/FormActions.uvue';
@@ -426,11 +425,44 @@ const cardTypeTabs = computed(() => cardTypes.map((type) => ({
   count: cardsByType.value[type].length,
 })));
 const sortedCards = computed(() => cardsByType.value[selectedCardType.value]);
-let savedView = 'stack';
+type CardView = 'stack' | 'grid';
+const windowWidth = ref(uni.getWindowInfo().windowWidth);
+const preferredView = ref<CardView | null>(null);
 try {
-  if (uni.getStorageSync('bank-card-view-mode') === 'grid') savedView = 'grid';
-} catch (_) { /* 存储不可用时默认卡包视图 */ }
-const viewMode = ref(savedView), expandedCardId = ref('');
+  const saved = uni.getStorageSync('bank-card-view-mode');
+  if (saved === 'grid' || saved === 'stack') preferredView.value = saved;
+} catch (_) { /* 存储不可用时按窗口宽度展示 */ }
+const viewMode = computed(() => preferredView.value ?? (windowWidth.value >= 768 ? 'grid' : 'stack'));
+const expandedCardId = ref('');
+// 先让平板卡面长到舒适的宽度，再在大屏增加第三列。
+const columns = computed(() => {
+  if (viewMode.value === 'stack' || windowWidth.value < 600) return 1;
+  return windowWidth.value >= 1440 ? 3 : 2;
+});
+const contentMaxWidth = computed(() =>
+  520 * columns.value + spacing.section * (columns.value - 1) + spacing.page * 2,
+);
+const gridClass = computed(() => ({
+  'card-stack': viewMode.value === 'stack',
+  'card-grid-two': columns.value === 2,
+  'card-grid-three': columns.value === 3,
+}));
+function cardCell(index: number, count: number) {
+  return viewMode.value === 'stack' ? {} : appGridCell(index, count, columns.value, 'section');
+}
+useWindowResize(() => {
+  const width = uni.getWindowInfo().windowWidth;
+  if (windowWidth.value !== width) {
+    order.cancel();
+    finishStackDrag();
+    stopStackRebound();
+    stopCardSwitch();
+    menuCardId.value = '';
+    windowWidth.value = width;
+  }
+  measureStackFace();
+  measureCardLayers();
+});
 // 正常区间松手停留，仅越过两端边界时产生阻尼和回弹。
 const stackHolding = ref(false);
 const stackTracking = ref(false);
@@ -657,7 +689,7 @@ function toggleView() {
   finishStackDrag();
   stopStackRebound();
   stopCardSwitch();
-  viewMode.value = viewMode.value === 'stack' ? 'grid' : 'stack';
+  preferredView.value = viewMode.value === 'stack' ? 'grid' : 'stack';
   menuCardId.value = '';
   expandedCardId.value = '';
   revealed.value = {};
@@ -951,6 +983,7 @@ async function removeTag(value: any) {
 </script>
 <template>
   <MobilePage
+    :content-max-width="contentMaxWidth"
     :refreshing="refreshing"
     :scroll-locked="stackTracking || !!orderDragging"
     :scroll-top="orderScrollTop" :drag-scrolling="!!orderDragging"
@@ -960,7 +993,7 @@ async function removeTag(value: any) {
       refreshing = true;
       load();
     "
-    ><PageHeader title="" back @back="back">
+    ><PageHeader title="" :content-max-width="contentMaxWidth" back @back="back">
       <view class="header-heading">
         <text class="header-title" :class="themeClass('header-title')">银行卡</text>
       </view>
@@ -979,10 +1012,10 @@ async function removeTag(value: any) {
       class="body ui-page-body"
       :class="[themeClass('body'), { 'card-order-overflow': !!orderDragging }]"
       >
-      <CategoryTabs class="card-type-switch" :class="{ 'card-type-switch-stack': viewMode === 'stack' }"
+      <CategoryTabs class="card-type-switch"
         :items="cardTypeTabs" :current="cardTypes.indexOf(activeCardType)" variant="underline"
         label="银行卡类型" id-prefix="bank-card-type" @change="switchCardType(cardTypes[$event])" />
-      <view class="card-browser-viewport" :style="cardViewportStyle" :class="{ 'card-browser-viewport-stack': viewMode === 'stack', 'card-browser-viewport-moving': cardLayersMoving, 'card-order-overflow': !!orderDragging }">
+      <view class="card-browser-viewport" :style="cardViewportStyle" :class="{ 'card-browser-viewport-moving': cardLayersMoving, 'card-order-overflow': !!orderDragging }">
       <template v-for="layerType in cardTypes" :key="layerType">
       <view v-if="layerType === selectedCardType || cardLayersMoving" :id="'card-layer-' + layerType" class="card-browser card-layer" :class="{ 'card-layer-positioned': cardLayersMoving, 'card-browser-moving': cardSwitchPhase !== 'idle', 'card-order-overflow': !!orderDragging }" :style="cardLayerStyle(layerType)" :aria-hidden="layerType !== selectedCardType" :aria-busy="cardSwitchPhase !== 'idle'"
         @touchstart="startStackDrag" @touchmove="moveStackDrag"
@@ -997,15 +1030,24 @@ async function removeTag(value: any) {
         :empty-text="layerType === 'credit' ? '暂无信用卡' : '暂无储蓄卡'"
         @retry="load"
         >
-<template #loading><view class="card-grid ui-gap-md" :class="{ 'card-stack': viewMode === 'stack' }"><view :style="[appGridItem(1, 'section', viewMode === 'stack' ? [] : [[600, 2]], false), viewMode === 'stack' && n < 4 ? stackFoldedStyle(layerType) : {}]" v-for="n in 4" :key="n" class="card ui-gap-sm" :class="[themeClass('card'), { 'card-stack-folded': viewMode === 'stack' && n < 4 }]"><view class="card-face ui-pad-card ui-gap-sm"><CardFaceLoading :layer="n - 1" /></view><text v-if="viewMode !== 'stack'" class="card-meta card-amount-placeholder" aria-hidden="true">余额：未记录</text></view></view></template>
-<view class="card-grid ui-gap-md" :class="{ 'card-stack': viewMode === 'stack', 'card-stack-rebounding': stackRebounding, 'card-order-overflow': !!orderDragging }"
+        <template #loading>
+          <view class="card-grid ui-gap-md" :class="gridClass">
+            <view v-for="n in 4" :key="n" class="card ui-gap-sm"
+              :style="[cardCell(n - 1, 4), viewMode === 'stack' && n < 4 ? stackFoldedStyle(layerType) : {}]"
+              :class="[themeClass('card'), { 'card-stack-folded': viewMode === 'stack' && n < 4 }]">
+              <view class="card-face ui-pad-card ui-gap-sm"><CardFaceLoading :layer="n - 1" /></view>
+              <text v-if="viewMode !== 'stack'" class="card-meta card-amount-placeholder" aria-hidden="true">余额：未记录</text>
+            </view>
+          </view>
+        </template>
+        <view class="card-grid ui-gap-md" :class="[gridClass, { 'card-stack-rebounding': stackRebounding, 'card-order-overflow': !!orderDragging }]"
           ><view
             v-for="(card, cardIndex) in cardsByType[layerType]"
             :key="cardRenderKey(card.id, cardIndex)"
             class="card card-sort-item ui-gap-sm"
             :data-card-id="card.id"
             :aria-busy="orderSaving === card.id"
-            :style="[order.style(card.id), stackCardStyle(card, cardIndex, layerType), appGridItem(1, 'section', viewMode === 'stack' ? [] : [[600, 2]], false)]"
+            :style="[order.style(card.id), stackCardStyle(card, cardIndex, layerType), cardCell(cardIndex, cardsByType[layerType].length)]"
             :class="[order.classes(card.id), themeClass('card'), { 'card-stack-folded': viewMode === 'stack' && !cardExpanded(card) && cardIndex < cardsByType[layerType].length - 1, 'card-stack-expanded': viewMode === 'stack' && cardExpanded(card) }]"
             ><view class="card-face-shell"><view
               class="card-face ui-pad-card ui-gap-sm"
@@ -1284,7 +1326,6 @@ async function removeTag(value: any) {
 .header-title { @include type-style('title'); color: #263248; }
 .header-title-dark { color: #e7e9ee; }
 .card-type-switch { margin-bottom: $space-inline; }
-.card-type-switch-stack { width: 100%; max-width: 420px; margin-left: auto; margin-right: auto; }
 .header-action {
   display: flex;
   align-items: center;
@@ -1307,6 +1348,10 @@ grid-template-columns: minmax(0, 1fr);
 /* #endif */
 
   align-items: flex-start;
+  /* #ifdef APP */
+  justify-content: flex-start;
+  gap: 0;
+  /* #endif */
 }
 .card {
   width: 100%;
@@ -1586,22 +1631,13 @@ color: inherit;
 .footer-name-dark { color: #e7e9ee; }
 .card-status { flex-shrink: 0; }
 .card-menu-control { flex-shrink: 0; }
-@media (min-width: 600px) {
-  .card-grid {
-
-@include grid-columns(2);
-
-  }
-}
-// 卡包限制卡面宽度，避免平板/桌面把实体卡比例放大；不额外添加页面边距。
+.card-grid-two { @include grid-columns(2); }
+.card-grid-three { @include grid-columns(3); }
 .card-stack {
   display: flex;
   flex-direction: column;
   gap: 0;
   width: 100%;
-  max-width: 420px;
-  margin-left: auto;
-  margin-right: auto;
 }
 // 仅占据顶部可点选区域，完整卡面由后续卡片覆盖，形成真实重叠。
 // 默认露出高度与 stackDefaultPeek 一致，手动调整由内联高度覆盖。
@@ -1614,7 +1650,6 @@ color: inherit;
   margin-bottom: $space-section;
 }
 .card-browser-viewport { position: relative; width: 100%; }
-.card-browser-viewport-stack { max-width: 420px; margin-left: auto; margin-right: auto; }
 .card-browser-viewport-moving { overflow: hidden; }
 // 微信 view 默认裁切；排序中的卡片允许超出卡包原有高度，仍由页面滚动视口限界。
 .card-order-overflow { overflow: visible; }
