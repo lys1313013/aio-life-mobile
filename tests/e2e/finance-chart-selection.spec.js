@@ -22,6 +22,14 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
       }))),
     },
   }));
+  await page.route('**/api/userDictType/getByDictType?*', route => route.fulfill({
+    json: { code: 0, message: null, data: { dictDetailList: [{ id: '81', dictLabel: '工资' }, { id: '82', dictLabel: '奖金' }] } },
+  }));
+  await page.route('**/api/income/query?*', route => route.fulfill({
+    json: { code: 0, message: null, data: { items: [
+      { id: '101', incomeDate: year + '-03-01', grossAmount: 3000, incomeTypeId: '81', remark: '模拟三月工资' },
+    ], total: 1 } },
+  }));
   await page.goto('/#/pages/finance/income');
   await expect(page.getByRole('button', { name: '统计', exact: true })).toHaveCount(0);
   const chart = page.getByRole('figure', { name: '收入类型分布', exact: true });
@@ -39,6 +47,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
     for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 0) painted++;
     return painted;
   })).toBeGreaterThan(500);
+  await expect(page.getByText('收入明细', { exact: true })).toBeVisible();
+  await expect(page.getByText('模拟三月工资', { exact: true })).toBeVisible();
+  await expect(page.getByText('统计周期', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '查看对应记录', exact: true })).toHaveCount(0);
   require('node:fs').mkdirSync('artifacts/income-charts', { recursive: true });
   await page.screenshot({ path: `artifacts/income-charts/${width}-${theme}.png`, fullPage: true });
   // 手机使用滚轮并确认；点击非选中的文字不会提交年份。
@@ -46,10 +58,6 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
   await expect(chart.locator('.distribution-total')).toHaveText('660.00');
   await expect(chart.locator('.distribution-amount')).toHaveText(['¥600.00', '¥60.00']);
   await expect(chart.locator('.distribution-percent')).toHaveText(['90.9%', '9.1%']);
-  await page.getByRole('button', { name: '查看对应记录', exact: true }).first().click();
-  await expect(chart).toBeAttached();
-  await expect(page.locator('.statistics-panel')).toBeVisible();
-  await expect(page.getByRole('button', { name: '统计', exact: true })).toHaveCount(0);
 });
 
 test('首页概览日历切换指标时保留年份筛选', async ({ page }) => {

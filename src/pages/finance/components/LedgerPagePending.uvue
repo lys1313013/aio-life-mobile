@@ -5,7 +5,6 @@ import PageHeader from '../../../components/PageHeader.uvue';
 import ContentSkeleton from '../../../components/ContentSkeleton.uvue';
 import MobileButton from '../../../components/MobileButton.uvue';
 import spacing from '../../../styles/spacing.json';
-import FormField from '../../../components/FormField.uvue';
 import LedgerOverviewSkeleton from './LedgerOverviewSkeleton.uvue';
 import FilterTrigger from '../../../components/FilterTrigger.uvue';
 import { themeClass } from '../../../services/theme.ts';
@@ -24,10 +23,6 @@ const year = String(new Date().getFullYear());
     <view class="ui-page-body ledger-pending" role="status" :aria-label="'正在加载' + title">
       <view class="ui-section">
         <LedgerOverviewSkeleton :kind="kind" :year="year" :years="[year]" disabled />
-        <template v-if="kind === 'income'">
-          <FormField label="统计周期" kind="selector" :options="['月度', '年度']" model-value="月度" disabled />
-          <ContentSkeleton variant="chart" :label="'正在加载' + title + '统计'" />
-        </template>
       </view>
       <text v-if="kind === 'income'" class="pending-title ui-section">收入明细</text>
       <view class="pending-footer ui-section" aria-hidden="true">

@@ -62,7 +62,7 @@ const {fetchLedger,fetchDictionary,saveLedger,deleteLedger,deleteExpenses,ledger
 const useAppLayout=()=>({appGridItem:()=>({})});
 const defineExpose=()=>{};
 const onMounted=fn=>{hooks.mount=fn},onUnmounted=fn=>{hooks.unmount=fn},defineProps=()=>({kind:${JSON.stringify(kind)},initialCreate:${initialCreate}});`;
-  const exports = 'export {initialize,load,loadMore,loadStatistics,refresh,save,remove,removeSelected,rows,page,total,pageEnded,moreError,error,statistics,statisticsError,statisticsBusy,overviewRows,statisticsPeriod,loading,refreshing,draft,selected,modal,formError};';
+  const exports = 'export {initialize,load,loadMore,loadStatistics,refresh,save,remove,removeSelected,rows,page,total,pageEnded,moreError,error,statisticsError,statisticsBusy,overviewRows,loading,refreshing,draft,selected,modal,formError};';
   const code = transformSync(prefix + source + exports, { loader: 'ts', format: 'esm' }).code;
   const state = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
   delete globalThis.__ledgerFixtures[id];
@@ -87,18 +87,20 @@ test('批量删除后分页完整；空页停止，重复触底不重入', async
   assert.deepEqual(s.rows.value.map(x => x.id), server.map(x => x.id));
   const before = calls.length; await s.load(false); assert.equal(calls.length, before);
 });
-test('增改删及下拉刷新同时更新月度概览和年度统计', async () => {
-  const { state: s, server } = await fixture('income', 1);
-  await s.initialize(); s.statisticsPeriod.value = '年度';
+test('收入增改删及下拉刷新同步更新月度概览和逐笔明细', async () => {
+  const { state: s, server, calls } = await fixture('income', 1);
+  await s.initialize();
   s.draft.value = { grossAmount: 200 }; await s.save();
   assert.equal(s.overviewRows.value[0].detail[0].amount, 201);
-  assert.equal(s.statistics.value[0].detail[0].amount, 201);
+  assert.equal(s.rows.value.find(row => row.id === 'new').grossAmount, 200);
   s.draft.value = { id: 'new', grossAmount: 300 }; await s.save();
   assert.equal(s.overviewRows.value[0].detail[0].amount, 301);
   await s.remove({ id: 'new' }); assert.equal(s.overviewRows.value[0].detail[0].amount, 1);
   server.push({ id: 'external', grossAmount: 40 }); await s.refresh();
   assert.equal(s.overviewRows.value[0].detail[0].amount, 41);
-  assert.equal(s.statistics.value[0].detail[0].amount, 41); assert.equal(s.refreshing.value, false);
+  assert.deepEqual(s.rows.value.map(row => row.id), ['1', 'external']);
+  assert.ok(calls.filter(([type]) => type === 'statistics').every(([, period]) => period === 'Month'));
+  assert.equal(s.refreshing.value, false);
 });
 test('删除后重查失败保留已有内容，重试从第一页恢复且统计错误独立', async () => {
   const { state: s, server, controls } = await fixture(); await s.initialize();

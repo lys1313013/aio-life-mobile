@@ -49,43 +49,24 @@ const loading = ref(false),
 const overviewRows = ref<any[]>([]),
   overviewYear = ref(String(new Date().getFullYear()));
 let statisticsSequence = 0;
-const statistics = ref<any[]>([]),
-  statisticsLoaded = ref(false),
+const statisticsLoaded = ref(false),
   statisticsBusy = ref(false),
-  statisticsPeriod = ref('月度'),
   statisticsError = ref('');
 async function loadStatistics() {
   if (!alive || mutationBusy.value) return;
-  const current = ++statisticsSequence,
-    period = statisticsPeriod.value;
+  const current = ++statisticsSequence;
   statisticsBusy.value = true;
   statisticsError.value = '';
   try {
-    // 保留月度看板数据，年度明细展开时同步刷新。
-    const [monthly, annual] = await Promise.all([
-      fetchFinanceStatistics(props.kind, 'Month'),
-      ...(period === '年度' ? [fetchFinanceStatistics(props.kind, 'Year')] : []),
-    ]);
+    const monthly = await fetchFinanceStatistics(props.kind, 'Month');
     if (alive && current === statisticsSequence) {
-      const normalize = (rows: any[]) =>
-        rows.map((row) => ({
-          ...row,
-          detail: (row.detail || []).map((item: any) => ({
-            ...item,
-            amount:
-              Number(
-                expense.value
-                  ? item.bookkeepingAmount
-                  : item.grossAmount,
-              ) || 0,
-          })),
-        }));
-      const monthlyRows = normalize(monthly);
-      const annualRows = annual ? normalize(annual) : null;
-      statistics.value = (annualRows || monthlyRows).slice().sort(
-        (a, b) => b.year - a.year || (b.month || 0) - (a.month || 0),
-      );
-      overviewRows.value = monthlyRows;
+      overviewRows.value = monthly.map((row) => ({
+        ...row,
+        detail: (row.detail || []).map((item: any) => ({
+          ...item,
+          amount: recordAmount(item),
+        })),
+      }));
       statisticsLoaded.value = true;
     }
   } catch (e) {
@@ -131,17 +112,6 @@ const distribution = computed(() => {
   );
   return Object.entries(map).map(([name, value]) => ({ name, value }));
 });
-function filterStatistics(group: any, item: any) {
-  const month = group.month ? String(group.month).padStart(2, '0') : '01';
-  const endMonth = group.month || 12;
-  const last = new Date(Number(group.year), Number(endMonth), 0).getDate();
-  filters.value.year = String(group.year);
-  filters.value.startTime = group.year + '-' + month + '-01';
-  filters.value.endTime =
-    group.year + '-' + String(endMonth).padStart(2, '0') + '-' + last;
-  filters.value[expense.value ? 'expenseTypeId' : 'incomeTypeId'] = String(item.typeId);
-  load();
-}
 const total = ref<number | null>(null),
   page = ref(1),
   selected = ref<string[]>([]),
@@ -306,7 +276,7 @@ function suspend(clear = false) {
   draft.value = {}; formError.value = '';
   if (clear) {
     rows.value = []; types.value = []; payments.value = [];
-    statistics.value = []; overviewRows.value = []; statisticsLoaded.value = false;
+    overviewRows.value = []; statisticsLoaded.value = false;
     page.value = 1; total.value = null; pageEnded.value = false; needsReset = false;
     error.value = ''; moreError.value = ''; statisticsError.value = '';
   }
@@ -463,40 +433,8 @@ async function removeSelected() {
           :label="expense ? '支出类型分布' : '收入类型分布'"
           :items="distribution"
       /></view></PageState>
-        <template v-if="!expense"><FormField
-          label="统计周期"
-          kind="selector"
-          :options="['月度', '年度']"
-          v-model="statisticsPeriod"
-          @update:modelValue="loadStatistics" /><PageState skeleton="chart"
-          :loading="statisticsBusy"
-          :error="statisticsError"
-          @retry="types.length ? loadStatistics() : initialize()"
-          ><view
-            v-for="group in statistics"
-            :key="group.year + '-' + group.month"
-            class="statistics-card ui-card"
-            :class="themeClass('statistics-card')"
-            ><view class="statistics-heading"
-              ><text class="statistics-period"
-              >{{ group.year
-              }}{{ group.month ? '-' + String(group.month).padStart(2, '0') : '' }}</text
-              ><text class="statistics-total">¥{{ statisticsTotal([group]).toFixed(2) }}</text></view
-            ><view
-              v-for="item in group.detail"
-              :key="item.typeId"
-              class="statistics-row"
-              ><text class="statistics-category"
-                >{{ item.typeName || '未分类' }}</text
-              ><text class="statistics-amount">¥{{
-                  Number(item.amount).toFixed(2)
-                }}</text
-              ><view class="statistics-action"><MobileButton
-                label="查看对应记录"
-                icon="ant-design:export-outlined"
-                variant="ghost"
-                @click="filterStatistics(group, item)" /></view></view></view></PageState></template></view
-      ><text v-if="!expense" class="section-title ui-section">收入明细</text>
+      </view>
+      <text v-if="!expense" class="section-title ui-section">收入明细</text>
       <FilterSheet :open="showFilters" :error="filterError" @close="showFilters = false" @reset="resetFilters" @apply="applyFilters">
         <view class="ui-field-row">
           <FormField compact stretch label="年份" kind="selector" :options="['全部年份', ...overviewYears]"
@@ -590,46 +528,6 @@ grid-column: 1 / -1;
 
   color: #718096;
 }
-.statistics-card {
-  background-color: #ffffff;
-  border-radius: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-.statistics-card-dark { background-color: #1c1e22; }
-.statistics-heading {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: $space-inline;
-  margin-bottom: $space-detail;
-}
-.statistics-period { @include type-style('label'); }
-.statistics-total { @include type-style('title'); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.statistics-row {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: $space-inline;
-  min-height: $space-controlMin;
-}
-.statistics-category {
-  @include type-style('body');
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.statistics-amount {
-  @include type-style('body');
-  flex-shrink: 0;
-  white-space: nowrap;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.statistics-action { flex-shrink: 0; }
 .ledger-toolbar { align-items: center; justify-content: flex-end; }
 .statistics-panel { margin-bottom: $space-section; }
 .section-title { @include type-style('title');  }
