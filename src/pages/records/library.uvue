@@ -578,7 +578,7 @@ async function submitImport() {
           :has-more="hasMorePageItems(readList.rows.length, readList.total, readList.ended)" @load="load(false, true)" />
       </template>
       <FilterSheet :open="filtersOpen" :content-key="rankingStatus + ':' + rankingOptions.length"
-        :summary="kind === 'movie' && currentList.loaded ? (currentList.total == null ? '已加载 ' + currentList.rows.length : currentList.total) + ' 条' : ''"
+        :summary="kind === 'movie' && currentList.loaded && currentList.total != null && filterDraft.type === typeIndex && filterDraft.ranking === rankingIndex && filterDraft.status === readingStatusIndex ? '共 ' + currentList.total + ' 条' : ''"
         @close="filtersOpen = false" @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
           <view class="ui-gap-md">
             <view v-for="group in filterGroups" :key="group.key" class="ui-gap-sm" role="group" :aria-label="group.label">

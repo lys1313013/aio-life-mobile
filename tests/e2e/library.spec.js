@@ -149,7 +149,7 @@ for (const kind of ['movie', 'read'])
         const sheet = page.getByRole('dialog', { name: '快捷筛选', exact: true });
         await expect(filter).toHaveAttribute('aria-expanded', 'false');
         await expect(sheet).toBeHidden();
-        await expect(page.getByText('9 条', { exact: true })).toBeHidden();
+        await expect(page.getByText('共 9 条', { exact: true })).toBeHidden();
         const filterBox = await filter.boundingBox();
         expect(filterBox.width).toBeGreaterThanOrEqual(44);
         expect(filterBox.height).toBeGreaterThanOrEqual(44);
@@ -168,7 +168,7 @@ for (const kind of ['movie', 'read'])
         }
         if (kind === 'movie') {
           await expect(sheet.getByRole('group', { name: '观影状态', exact: true })).toHaveCount(0);
-          await expect(sheet.getByText('9 条', { exact: true })).toBeVisible();
+          await expect(sheet.getByText('共 9 条', { exact: true })).toBeVisible();
         }
         const sheetBox = await stableBox(sheet);
         expect(sheetBox.y + sheetBox.height).toBeCloseTo(900, 0);
