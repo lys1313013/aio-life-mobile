@@ -38,9 +38,9 @@ function back() { uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/log
         <PageState :loading="loading" :error="error" skeleton="form" @retry="load">
           <view v-if="policy" class="ui-gap-section">
             <text class="policy-meta" :class="themeClass('policy-meta')">版本 {{ policy.version }} · 生效日期 {{ policy.effectiveDate }}</text>
-            <view class="ui-gap-sm">
-              <text class="policy-body" :class="themeClass('policy-body')">运营主体：{{ policy.operator || '尚未配置，发布前需补充' }}</text>
-              <text class="policy-body" :class="themeClass('policy-body')" selectable>隐私联系邮箱：{{ policy.contactEmail || '尚未配置，发布前需补充' }}</text>
+            <view v-if="policy.operator || policy.contactEmail" class="ui-gap-sm">
+              <text v-if="policy.operator" class="policy-body" :class="themeClass('policy-body')">运营主体：{{ policy.operator }}</text>
+              <text v-if="policy.contactEmail" class="policy-body" :class="themeClass('policy-body')" selectable>隐私联系邮箱：{{ policy.contactEmail }}</text>
             </view>
             <!-- #ifdef MP-WEIXIN -->
             <MobileButton v-if="kind === 'privacy'" label="微信隐私保护指引" variant="quiet" @click="openWechatPrivacy" />
