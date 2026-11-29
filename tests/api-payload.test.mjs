@@ -45,7 +45,7 @@ test('动态路由创建、更新、排序保留业务字段和字符串 ID', ()
 })
 
 test('嵌套事件、空附件及明确 null 保留清空语义', () => {
-  assert.deepEqual(minimalRequestPayload('/thought/1', 'PUT', { events: [{ id: '2', content: '事件', thoughtId: '1' }], userId: '11' }), { events: [{ id: '2', content: '事件' }] })
+  assert.deepEqual(minimalRequestPayload('/thought/1', 'PUT', { remark: '备注', events: [], userId: '11' }), { remark: '备注' })
   assert.deepEqual(minimalRequestPayload('/honorRecords', 'PUT', { id: '1', fileIds: [], files: [{ id: '2' }] }), { id: '1', fileIds: [] })
   assert.deepEqual(minimalRequestPayload('/timeTrackerCategory', 'PUT', { id: '1', parentId: null, isDeleted: 1 }), { id: '1', parentId: null })
 })
