@@ -1,0 +1,306 @@
+const { test, expect } = require('./support/test');
+const spacing = require('../../src/styles/spacing.json');
+
+const ok = data => ({ json: { code: 0, message: null, data } });
+const exercise = [
+  { id: '9223372036854775701', dictLabel: '散步', dictType: 'exercise_type', icon: 'mdi:walk', color: '#95c918', isEnabled: 1, sortOrder: 0, preset: true },
+  { id: '9223372036854775702', dictLabel: '跑步', dictType: 'exercise_type', icon: 'mdi:run', color: '#22ab53', isEnabled: 1, sortOrder: 10, preset: false },
+  { id: '9223372036854775703', dictLabel: '平板支撑', dictType: 'exercise_type', icon: 'mdi:weight-lifter', color: '#187cdb', isEnabled: 1, sortOrder: 20, preset: false },
+];
+const device = { id: '9223372036854775704', dictLabel: '模拟设备', dictType: 'device_type', isEnabled: 1, sortOrder: 0 };
+function gate() {
+  let release;
+  const promise = new Promise(resolve => { release = resolve; });
+  return { promise, release };
+}
+async function open(page, apiMock, handlers) {
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'category-status-fixture'));
+  apiMock({
+    'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: ['user'] }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/userDictType/dictTypeEnum': ok([{ value: 'exercise_type', label: '运动类型' }, { value: 'device_type', label: '设备类型' }]),
+    'GET /api/userDictData/query': request => {
+      const items = new URL(request.url()).searchParams.get('dictType') === device.dictType ? [device] : exercise;
+      return ok({ items, total: items.length });
+    },
+    ...handlers,
+  });
+  await page.goto('/#/pages/records/categories');
+  await expect(toggle(page, '散步')).toBeChecked();
+  await expect(page.locator('html')).not.toHaveClass(/aio-page-motion/);
+  await expect(toggle(page, '散步')).toBeInViewport({ ratio: 1 });
+}
+const toggle = (page, name) => page.getByRole('switch', { name: '启用分类：' + name, exact: true });
+const row = (page, name) => page.locator('.category-row').filter({ has: toggle(page, name) });
+
+// 分别比较开关两侧实际绘制的像素，包含分类图标、名称和两个操作图标。
+async function rowAppearance(category) {
+  return Promise.all([
+    category.locator('.category-icon').first(),
+    category.locator('.category-name'),
+    category.getByRole('button', { name: '编辑分类' }),
+    category.getByRole('button', { name: /^(停用|删除)分类：/ }),
+  ].map(part => part.screenshot()));
+}
+async function expectRowAppearance(category, before) {
+  const after = await rowAppearance(category);
+  for (const [index, name] of ['分类图标', '分类名称', '编辑按钮', '删除按钮'].entries()) {
+    expect(after[index].equals(before[index]), name + '的外观应保持一致').toBe(true);
+  }
+}
+
+for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
+  test(`通用分类并发切换，失败只恢复该行 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: theme });
+    const first = gate(), second = gate(), writes = [];
+    await open(page, apiMock, {
+      'PUT /api/userDictData': async request => {
+        const { id, isEnabled } = request.postDataJSON();
+        writes.push({ id, isEnabled });
+        if (id === exercise[0].id && writes.filter(write => write.id === id).length === 1) {
+          await first.promise;
+          return { json: { code: 1, message: '模拟保存失败', data: null } };
+        }
+        if (id === exercise[1].id) await second.promise;
+        return ok(true);
+      },
+    });
+    try {
+      const walk = toggle(page, '散步'), run = toggle(page, '跑步');
+      const walkRow = row(page, '散步');
+      const before = await rowAppearance(walkRow);
+      await walk.click();
+      await expect(walk).not.toBeChecked();
+      await expect(walk).toHaveAttribute('aria-readonly', 'true');
+      await expect(walkRow.getByRole('button', { name: '编辑分类' })).toBeDisabled();
+      await expect(walkRow.getByRole('button', { name: '停用分类：散步' })).toBeDisabled();
+      await expectRowAppearance(walkRow, before);
+      await expect(row(page, '跑步').getByRole('button', { name: '删除分类' })).toBeEnabled();
+      await expect(page.getByRole('button', { name: '新增分类' })).toBeEnabled();
+      await run.click();
+      await expect(run).not.toBeChecked();
+      await expect.poll(() => writes).toEqual(exercise.slice(0, 2).map(item => ({ id: item.id, isEnabled: 0 })));
+      await expect(page.locator('.mobile-switch-spinner')).toHaveCount(0);
+      const pager = page.locator('.category-pager');
+      const active = page.locator('.category-pager-active');
+      await expect.poll(async () => Math.abs((await active.boundingBox()).x - (await pager.boundingBox()).x)).toBeLessThan(1);
+      await active.evaluate(pane => Promise.all(pane.getAnimations({ subtree: true })
+        .filter(animation => animation.effect?.getTiming().iterations !== Infinity)
+        .map(animation => animation.finished.catch(() => {}))));
+      await page.screenshot({ path: info.outputPath('pending.png') });
+      await walk.press('Space');
+      await row(page, '平板支撑').getByRole('button', { name: '编辑分类' }).click();
+      const editor = page.getByRole('dialog', { name: '编辑分类' });
+      await expect(editor).toBeVisible();
+      await editor.getByRole('button', { name: '取消' }).click();
+      await expect(editor).toHaveCount(0);
+      await page.getByRole('button', { name: '设备类型', exact: true }).click();
+      await expect(toggle(page, '模拟设备')).toBeChecked();
+      const saved = page.waitForResponse(res => res.request().method() === 'PUT' && res.request().postDataJSON().id === exercise[1].id);
+      second.release();
+      await saved;
+      await page.getByRole('button', { name: '运动类型', exact: true }).click();
+      await expect(run).toHaveAttribute('aria-readonly', 'false');
+      await expect(run).not.toBeChecked();
+      // 切回运动类型时先等 swiper 归位，再比对同一位置的像素。
+      await expect.poll(async () => Math.abs((await active.boundingBox()).x - (await pager.boundingBox()).x)).toBeLessThan(1);
+      first.release();
+      await expect(page.getByText('散步：模拟保存失败', { exact: true })).toBeVisible();
+      await expect(walk).toBeChecked();
+      await expect(run).not.toBeChecked();
+      await expectRowAppearance(walkRow, before);
+      await walk.click();
+      await expect(walk).toHaveAttribute('aria-readonly', 'false');
+      await expect(walk).not.toBeChecked();
+      await expect(walkRow.getByRole('button', { name: '编辑分类' })).toBeEnabled();
+      await expectRowAppearance(walkRow, before);
+      expect(writes).toHaveLength(3);
+    } finally { first.release(); second.release(); }
+  });
+}
+
+test('状态筛选立即生效，失败回到原位，旧刷新保留已确认的状态', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const failed = gate(), saved = gate(), refreshed = gate();
+  let reads = 0, writes = 0;
+  await open(page, apiMock, {
+    'PUT /api/userDictData': async () => {
+      if (++writes === 1) {
+        await failed.promise;
+        return { json: { code: 1, message: '模拟筛选回退', data: null } };
+      }
+      await saved.promise;
+      return ok(true);
+    },
+    'GET /api/userDictData/query': async () => {
+      if (++reads === 2) await refreshed.promise;
+      return ok({ items: exercise, total: exercise.length });
+    },
+  });
+  try {
+    const trigger = page.locator('.page-navigation').getByRole('button', { name: '筛选通用分类', exact: true });
+    const sheet = page.getByRole('dialog', { name: '快捷筛选', exact: true });
+    await trigger.click();
+    await sheet.locator('uni-picker[aria-label="状态"]').click();
+    await page.locator('.uni-picker-select .uni-picker-item').getByText('已启用', { exact: true }).click();
+    await expect(page.locator('.uni-picker-mask:visible')).toHaveCount(0);
+    await sheet.getByRole('button', { name: '确定', exact: true }).click();
+    await expect(sheet).toBeHidden();
+    await expect(trigger).toHaveAccessibleDescription('状态：已启用');
+    const names = page.locator('.category-pager-active .category-name');
+    await toggle(page, '散步').click();
+    await expect(names).toHaveText(['跑步', '平板支撑']);
+    failed.release();
+    await expect(names).toHaveText(['散步', '跑步', '平板支撑']);
+    await toggle(page, '散步').click();
+    await expect(names).toHaveText(['跑步', '平板支撑']);
+    const list = page.locator('.category-pager');
+    const bounds = await list.boundingBox();
+    const x = bounds.x + bounds.width / 2, y = bounds.y + 40;
+    const touch = await page.context().newCDPSession(page);
+    try {
+      await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      for (let step = 1; step <= 8; step++) {
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + step * 18 }] });
+      }
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } finally { await touch.detach(); }
+    await expect.poll(() => reads).toBe(2);
+    const confirmed = page.waitForResponse(res => res.request().method() === 'PUT');
+    saved.release();
+    await confirmed;
+    refreshed.release();
+    await expect(page.locator('.category-pager-active .page-state')).toHaveAttribute('aria-busy', 'false');
+    await expect(names).toHaveText(['跑步', '平板支撑']);
+    await trigger.click();
+    await sheet.getByRole('button', { name: '重置', exact: true }).click();
+    await sheet.getByRole('button', { name: '关闭筛选', exact: true }).click();
+    await expect(sheet).toBeHidden();
+    await expect(names).toHaveText(['跑步', '平板支撑']);
+    await trigger.click();
+    await expect(sheet.locator('uni-picker[aria-label="状态"]')).toContainText('已启用');
+    await sheet.getByRole('button', { name: '重置', exact: true }).click();
+    await sheet.getByRole('button', { name: '确定', exact: true }).click();
+    await expect(names).toHaveText(['散步', '跑步', '平板支撑']);
+    expect(reads).toBe(2);
+  } finally { failed.release(); saved.release(); refreshed.release(); }
+});
+
+test('删除只更新该行，公共分类停用，私有分类移除', async ({ page, apiMock }) => {
+  const wait = gate();
+  let reads = 0, attempts = 0;
+  await open(page, apiMock, {
+    'GET /api/userDictData/query': () => { reads++; return ok({ items: exercise, total: exercise.length }); },
+    ['DELETE /api/userDictData/' + exercise[0].id]: async () => { await wait.promise; return ok(true); },
+    ['DELETE /api/userDictData/' + exercise[1].id]: () => ++attempts === 1
+      ? { json: { code: 1, message: '模拟删除失败', data: null } } : ok(true),
+  });
+  try {
+    await row(page, '散步').getByRole('button', { name: '停用分类：散步' }).click();
+    const confirm = page.getByRole('dialog', { name: '停用散步', exact: true });
+    await expect(confirm).toContainText('在我的分类中停用「散步」？');
+    // 底色上方的透明区域也应能提交。
+    await confirm.getByRole('button', { name: '停用', exact: true }).click({ position: { x: 12, y: 2 } });
+    await expect(toggle(page, '散步')).toBeDisabled();
+    await expect(toggle(page, '跑步')).toBeEnabled();
+    await row(page, '跑步').getByRole('button', { name: '删除分类：跑步', exact: true }).click();
+    const next = page.getByRole('dialog', { name: '删除跑步', exact: true });
+    await expect(next).toBeVisible();
+    wait.release();
+    await expect(confirm).toHaveCount(0);
+    await expect(toggle(page, '散步')).not.toBeChecked();
+    await next.getByRole('button', { name: '删除', exact: true }).click();
+    await expect(next.getByRole('alert')).toHaveText('模拟删除失败');
+    await expect(toggle(page, '跑步')).toBeChecked();
+    await next.getByRole('button', { name: '删除', exact: true }).click();
+    await expect(toggle(page, '跑步')).toHaveCount(0);
+    await expect(toggle(page, '平板支撑')).toBeChecked();
+    expect(reads).toBe(1);
+  } finally { wait.release(); }
+});
+
+async function expectConfirmationFooter(dialog, message, action) {
+  const prompt = dialog.getByText(message, { exact: true });
+  const [panel, title, cancel, submit] = await Promise.all([
+    dialog, prompt, dialog.getByRole('button', { name: '取消', exact: true }),
+    dialog.getByRole('button', { name: action, exact: true }),
+  ].map(part => part.boundingBox()));
+  expect(cancel.y).toBeGreaterThanOrEqual(title.y + title.height);
+  expect(Math.abs(cancel.y - submit.y)).toBeLessThan(1);
+  expect(submit.x).toBeGreaterThan(cancel.x + cancel.width);
+  for (const label of ['取消', action]) {
+    const button = dialog.getByRole('button', { name: label, exact: true });
+    const [hit, surface, content] = await Promise.all([
+      button.boundingBox(), button.locator('.mobile-button-compact-surface').boundingBox(),
+      button.locator('.mobile-button-content').boundingBox(),
+    ]);
+    expect(hit.height).toBeGreaterThanOrEqual(spacing.controlMin);
+    expect(surface.height).toBe(spacing.popoverActionHeight);
+    expect(surface.width).toBeCloseTo(content.width + spacing.modal * 2, 0);
+    expect(surface.y).toBeGreaterThan(title.y + title.height);
+  }
+  const rightInset = panel.x + panel.width - submit.x - submit.width;
+  expect(Math.abs(rightInset - (title.x - panel.x))).toBeLessThan(1);
+  expect(await prompt.evaluate(el => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getBoundingClientRect().height <= parseFloat(getComputedStyle(el).lineHeight) + 1;
+  })).toBe(true);
+}
+
+for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
+  test(`分类确认跟随当前按钮，切换或离开只收起当前弹层 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.emulateMedia({ colorScheme: theme });
+    const badminton = { ...exercise[0], id: '9223372036854775705', dictLabel: '羽毛球', icon: 'mdi:badminton', color: '#526bdf', sortOrder: 5 };
+    const items = [...exercise, badminton, ...Array.from({ length: 18 }, (_, index) => ({
+      ...exercise[1], id: String(index + 100), dictLabel: '模拟分类' + index, sortOrder: index + 30,
+    }))];
+    await open(page, apiMock, {
+      'GET /api/userDictData/query': request => new URL(request.url()).searchParams.get('dictType') === device.dictType
+        ? ok({ items: [device], total: 1 }) : ok({ items, total: items.length }),
+    });
+    const first = page.getByRole('button', { name: '停用分类：羽毛球', exact: true });
+    const second = page.getByRole('button', { name: '删除分类：跑步', exact: true });
+    const dialogs = page.getByRole('dialog');
+    await first.click();
+    await expect(dialogs).toHaveAccessibleName('停用羽毛球');
+    await expectConfirmationFooter(dialogs, '在我的分类中停用「羽毛球」？', '停用');
+    await page.screenshot({ path: info.outputPath('category-disable.png') });
+    if (width === 390 && theme === 'dark') await dialogs.screenshot({ path: info.outputPath('popover.png') });
+    await second.click();
+    await expect(dialogs).toHaveCount(1);
+    await expect(dialogs).toHaveAccessibleName('删除跑步');
+    await expect(dialogs).toContainText('删除「跑步」？');
+    await expect(dialogs).toBeInViewport({ ratio: 1 });
+    await expectConfirmationFooter(dialogs, '删除「跑步」？', '删除');
+    await expect.poll(async () => {
+      const [panel, button] = await Promise.all([dialogs.boundingBox(), second.boundingBox()]);
+      return Math.abs(panel.y + panel.height / 2 - button.y - button.height / 2) < 1
+        && Math.abs(button.x - panel.x - panel.width) <= 5;
+    }).toBe(true);
+    await page.screenshot({ path: info.outputPath('category-confirm.png') });
+    await page.getByText('通用分类', { exact: true }).click();
+    await expect(dialogs).toHaveCount(0);
+    await second.click();
+    await expect(dialogs).toBeVisible();
+    await second.click();
+    await expect(dialogs).toHaveCount(0);
+    await first.click();
+    await expect(dialogs).toBeVisible();
+    await row(page, '平板支撑').locator('.category-name').hover();
+    await page.mouse.wheel(0, 500);
+    await expect(dialogs).toHaveCount(0);
+    const last = page.getByRole('button', { name: '删除分类：模拟分类17', exact: true });
+    await last.scrollIntoViewIfNeeded();
+    await last.click();
+    await expect(dialogs).toHaveAccessibleName('删除模拟分类17');
+    await expect(dialogs).toBeInViewport({ ratio: 1 });
+    await page.getByRole('button', { name: '设备类型', exact: true }).click();
+    await expect(toggle(page, '模拟设备')).toBeChecked();
+    await expect(dialogs).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '设备类型', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  });
+}

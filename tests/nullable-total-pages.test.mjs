@@ -35,6 +35,7 @@ for (const [path, api] of [
         return response
       },
     }
+    if (path === 'pages/records/categories.uvue') values.changesDuringLoad = new Map()
     if (path === 'pages/goods/devices.uvue') values.loaded = ref(false)
     const isVideo = path === 'pages/records/video.uvue'
     if (isVideo) {

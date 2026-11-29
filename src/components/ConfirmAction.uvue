@@ -7,9 +7,11 @@ import { themeClass, type ThemeAppearance } from '../services/theme.ts';
 // #ifdef MP-WEIXIN
 import WeixinModalBackGuard from './WeixinModalBackGuard.uvue';
 // #endif
+type AnchorRect = { left: number; top: number; width: number; height: number };
 const props = withDefaults(
   defineProps<{
     label: string;
+    anchor?: AnchorRect;
     message?: string;
     action: () => Promise<unknown>;
     icon?: string;
@@ -23,7 +25,7 @@ const props = withDefaults(
   { icon: 'ant-design:delete-outlined', danger: true, confirmLabel: '确认', compact: false },
 );
 const deleteTrigger = computed(() => props.danger && props.icon === 'ant-design:delete-outlined');
-const emit = defineEmits(['success']);
+const emit = defineEmits(['success', 'close']);
 const opened = ref(false);
 const busy = ref(false);
 const error = ref('');
@@ -33,6 +35,21 @@ const top = ref(48);
 const panelHeight = ref(200);
 const instance = getCurrentInstance();
 let active = true;
+function position(anchor: AnchorRect, height: number) {
+  const info = uni.getWindowInfo();
+  const inset = spacing.overlayInline;
+  const beside = anchor.left - spacing.detail - width.value;
+  const fitsBeside = !!props.anchor && beside >= inset;
+  const below = anchor.top + anchor.height + spacing.detail;
+  let x = props.anchor ? anchor.left + anchor.width - width.value : anchor.left;
+  let y = below + height <= info.windowHeight - inset ? below : anchor.top - height - spacing.detail;
+  if (fitsBeside) {
+    x = beside;
+    y = anchor.top + (anchor.height - height) / 2;
+  }
+  left.value = Math.max(inset, Math.min(x, info.windowWidth - inset - width.value));
+  top.value = Math.max(inset, Math.min(y, info.windowHeight - inset - height));
+}
 async function place() {
   await nextTick();
   if (!active || !opened.value) return;
@@ -40,42 +57,29 @@ async function place() {
     .select('.confirm-anchor').boundingClientRect()
     .select('.confirm-panel').boundingClientRect()
     .exec((rects) => {
-      if (!active || !opened.value) return;
-      const anchor = rects?.[0], panel = rects?.[1];
-      if (!anchor || !panel || !panel.height) return;
-      const viewport = uni.getWindowInfo();
-      left.value = Math.max(spacing.overlayInline, Math.min(anchor.left, viewport.windowWidth - spacing.overlayInline - width.value));
-      const below = anchor.top + anchor.height + spacing.detail;
-      const desired = below + panel.height <= viewport.windowHeight - spacing.overlayInline
-        ? below : anchor.top - panel.height - spacing.detail;
-      top.value = Math.max(spacing.overlayInline, Math.min(desired, viewport.windowHeight - panel.height - spacing.overlayInline));
+      const anchor = props.anchor || rects?.[0], panel = rects?.[1];
+      if (active && opened.value && anchor && panel?.height) position(anchor, panel.height);
     });
 }
-watch(error, place);
-function open() {
-  if (busy.value || props.triggerDisabled) return;
+function show(anchor: AnchorRect) {
   error.value = '';
   const info = uni.getWindowInfo();
-  const viewport = info.windowWidth;
   panelHeight.value = Math.max(80, Math.min(200, info.windowHeight - spacing.overlayInline * 2));
-  width.value = Math.min(props.compact ? 280 : 240, viewport - spacing.overlayInline * 2);
-  uni
-    .createSelectorQuery()
-    .in(instance?.proxy)
-    .select('.confirm-anchor')
-    .boundingClientRect((rect) => {
-      if (!active) return;
-      if (rect && !Array.isArray(rect)) {
-        left.value = Math.max(spacing.overlayInline, Math.min(rect.left, viewport - spacing.overlayInline - width.value));
-        top.value =
-          rect.top + rect.height + panelHeight.value + 44 <= info.windowHeight
-            ? rect.top + rect.height + spacing.detail
-            : Math.max(spacing.overlayInline, rect.top - panelHeight.value - 32);
-      }
-      opened.value = true;
-      place();
-    })
-    .exec();
+  width.value = Math.min(props.compact ? 280 : 240, info.windowWidth - spacing.overlayInline * 2);
+  position(anchor, panelHeight.value);
+  opened.value = true;
+  place();
+}
+watch(error, place);
+watch(() => props.anchor, anchor => { if (anchor) show(anchor); }, { immediate: true });
+function open() {
+  if (busy.value || props.triggerDisabled) return;
+  uni.createSelectorQuery().in(instance?.proxy).select('.confirm-anchor')
+    .boundingClientRect(rect => { if (active && rect && !Array.isArray(rect)) show(rect); }).exec();
+}
+function close() {
+  opened.value = false;
+  emit('close');
 }
 async function confirm() {
   if (busy.value) return;
@@ -84,7 +88,7 @@ async function confirm() {
   try {
     const result = await props.action();
     if (active) {
-      opened.value = false;
+      close();
       emit('success', result);
     }
   } catch (reason) {
@@ -99,7 +103,7 @@ onUnmounted(() => {
 </script>
 <template>
   <view class="confirm-anchor" :style="{ zIndex: opened ? 1200 : 0 }">
-    <slot :open="open" :busy="busy">
+    <slot v-if="!anchor" :open="open" :busy="busy">
       <button hover-class="none" v-if="triggerIconColor" role="button" class="confirm-icon-trigger" :aria-label="label"
         :disabled="triggerDisabled || busy" :aria-disabled="triggerDisabled || busy" :aria-busy="busy" @click="open">
         <AppIcon :name="icon" :color="triggerIconColor" />
@@ -110,31 +114,32 @@ onUnmounted(() => {
     <!-- 保留原位按钮测量，只有确认面板脱离滚动容器和卡片的 transform。 -->
     <!-- #ifdef MP-WEIXIN -->
     <root-portal v-if="opened" :enable="true">
-      <WeixinModalBackGuard :busy="busy" @close="opened = false" />
+      <WeixinModalBackGuard :busy="busy" @close="close" />
     <!-- #endif -->
     <view
       v-if="opened"
       class="confirm-panel ui-pad-card"
-      :class="[themeClass('confirm-panel'), { 'confirm-panel-compact': compact }]"
+      :class="[themeClass('confirm-panel'), { 'confirm-panel-compact': compact, 'confirm-panel-anchored': !!anchor }]"
       :style="{ left: left + 'px', width: width + 'px', top: top + 'px' }"
+      @click.stop
       role="dialog"
       :aria-label="label"
     >
       <scroll-view direction="vertical" :scroll-y="true" :style="{ maxHeight: panelHeight + 'px' }">
-        <text class="confirm-message" :class="{ 'confirm-message-compact': compact }">{{ message || '确定' + label + '？' }}</text>
-        <text v-if="error" class="confirm-error ui-mt-sm" role="alert">{{ error }}</text>
-        <view class="confirm-actions ui-gap-sm ui-mt-section" :class="{ 'confirm-actions-compact': compact }"
-          ><MobileButton
-            label="取消"
-            :variant="compact ? 'ghost' : 'quiet'"
-            :compact="compact"
-            :disabled="busy"
-            @click="opened = false"><text class="confirm-cancel-label" :class="[themeClass('confirm-cancel-label'), { 'confirm-button-label-compact': compact }]">取消</text></MobileButton><MobileButton
-            :label="confirmLabel"
-            :compact="compact"
-            :danger="danger"
-            :loading="busy"
-            @click="confirm"><text class="confirm-submit-label" :class="{ 'confirm-button-label-compact': compact }">{{ confirmLabel }}</text></MobileButton></view>
+        <view>
+          <text class="confirm-message" :class="{ 'confirm-message-compact': compact }">{{ message || '确定' + label + '？' }}</text>
+          <text v-if="error" class="confirm-error ui-mt-sm" role="alert">{{ error }}</text>
+        </view>
+        <view class="confirm-actions ui-gap-sm" :class="{ 'ui-mt-sm': compact && !anchor, 'ui-mt-section': !compact && !anchor }">
+          <MobileButton label="取消" :variant="compact ? 'ghost' : 'quiet'" :compact="compact"
+            :popover-action="!!anchor" :disabled="busy" @click="close">
+            <text class="confirm-cancel-label" :class="[themeClass('confirm-cancel-label'), { 'confirm-button-label-compact': compact }]">取消</text>
+          </MobileButton>
+          <MobileButton :label="confirmLabel" :compact="compact"
+            :popover-action="!!anchor" :danger="danger" :loading="busy" @click="confirm">
+            <text class="confirm-submit-label" :class="{ 'confirm-button-label-compact': compact }">{{ confirmLabel }}</text>
+          </MobileButton>
+        </view>
       </scroll-view>
     </view>
     <!-- #ifdef MP-WEIXIN -->
@@ -164,6 +169,7 @@ onUnmounted(() => {
 }
 .confirm-icon-trigger::after { border: 0; }
 .confirm-panel {
+  box-sizing: border-box;
   position: fixed;
   top: 48px;
   z-index: 120;
@@ -187,14 +193,16 @@ onUnmounted(() => {
   // compact 按钮有透明触控边缘，底部扣除该边缘后，可见上下留白才一致。
   padding: $space-modal $space-modal ($space-modal - $space-fieldLabel);
 }
+.confirm-panel-anchored {
+  // 按钮下方的透明点击区已经提供了大部分留白。
+  padding-bottom: $space-detail;
+}
 .confirm-message {
+  overflow-wrap: anywhere;
   @include type-style('body');
 }
 .confirm-message-compact {
   @include type-style('title');
-}
-.confirm-actions-compact {
-  margin-top: $space-inline;
 }
 .confirm-cancel-label {
   @include type-style('body');
@@ -214,6 +222,7 @@ onUnmounted(() => {
 
 }
 .confirm-actions {
+  flex-shrink: 0;
   flex-direction: row;
   justify-content: flex-end;
 

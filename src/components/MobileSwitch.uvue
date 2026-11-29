@@ -5,17 +5,18 @@ import { isThemeDark, themePalette, type ThemeAppearance } from '../services/the
 const props = withDefaults(defineProps<{
   checked?: boolean;
   disabled?: boolean;
+  readonly?: boolean;
   loading?: boolean;
   ariaLabel: string;
   label?: string;
   appearance?: ThemeAppearance;
-}>(), { checked: false, disabled: false, loading: false, label: '' });
+}>(), { checked: false, disabled: false, readonly: false, loading: false, label: '' });
 const emit = defineEmits(['change']);
 const isDark = computed(() => isThemeDark(props.appearance));
 const switchActiveColor = computed(() => themePalette(props.appearance).switchActiveColor);
 
 function activate() {
-  if (props.disabled || props.loading) return;
+  if (props.disabled || props.readonly || props.loading) return;
   // 受控状态：只通知意图，由调用方确认 checked；请求失败无需重建控件。
   emit('change', { detail: { value: !props.checked } });
 }
@@ -24,7 +25,7 @@ function activate() {
 <template>
   <button class="mobile-switch" role="switch" :aria-label="ariaLabel"
     :tabindex="disabled || loading ? -1 : 0"
-    :aria-checked="checked" :aria-disabled="disabled || loading" :aria-busy="loading"
+    :aria-checked="checked" :aria-readonly="readonly" :aria-disabled="disabled || loading" :aria-busy="loading"
     :style="{ backgroundColor: 'transparent' }"
     :disabled="disabled || loading" :class="{ 'mobile-switch-disabled': disabled && !loading }"
     hover-class="none"

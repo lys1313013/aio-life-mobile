@@ -9,7 +9,7 @@ const props = withDefaults(defineProps<{
   items: any[]; current: number; disabled?: boolean; refreshing?: boolean; layoutKey?: any;
   tabsSelector?: string; refreshEnabled?: boolean; trackProgress?: boolean; reserveForFloatingAction?: boolean;
 }>(), { disabled: false, refreshing: false, refreshEnabled: true, tabsSelector: '.category-tabs' });
-const emit = defineEmits(['change', 'refresh', 'reachbottom', 'progress']);
+const emit = defineEmits(['change', 'refresh', 'reachbottom', 'progress', 'scroll']);
 const root = ref(null), height = ref(0);
 const instance = getCurrentInstance();
 let disposed = false, startX = 0, startY = 0, ignoreUntil = 0;
@@ -116,7 +116,7 @@ onUnmounted(() => {
     <swiper-item v-for="(item, index) in items" :key="item.id ?? item.value ?? item.label ?? index">
       <scroll-view class="category-pager-scroll" direction="vertical" :scroll-y="true" :show-scrollbar="false"
         :refresher-enabled="refreshEnabled && index === current && !disabled" :refresher-triggered="refreshing && index === current"
-        :refresher-default-style="isDark ? 'white' : 'black'" @refresherrefresh="emit('refresh', index)" @scrolltolower="index === current && emit('reachbottom', index)">
+        :refresher-default-style="isDark ? 'white' : 'black'" @refresherrefresh="emit('refresh', index)" @scroll="index === current && emit('scroll')" @scrolltolower="index === current && emit('reachbottom', index)">
         <view class="category-pager-page" :class="{ 'category-pager-active': index === current, 'category-pager-page-with-floating-action': reserveForFloatingAction }" :aria-hidden="index !== current">
           <slot :item="item" :index="index" :active="index === current" />
         </view>
