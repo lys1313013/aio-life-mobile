@@ -184,7 +184,7 @@ function closeDetail() {
   detailGeneration++;
 }
 async function addComment() {
-  if (commenting.value || commentAttachmentBusy.value || !detail.value) return;
+  if (commenting.value || commentAttachmentBusy.value || !detail.value || detailLoading.value || detailError.value) return;
   if (missingRequired('comment', { comment: comment.value })) {
     commentError.value = '请输入评论内容';
     return;
@@ -295,7 +295,7 @@ async function cancel(item) {
         :show-close="false"
         :busy="commenting || commentAttachmentBusy"
         @close="closeDetail"
-        ><PageState skeleton="form" :retain-content="false" :loading="detailLoading" :error="detailError" @retry="loadDetail"
+        ><PageState skeleton="tile" :retain-content="false" :loading="detailLoading" :error="detailError" @retry="loadDetail"
           ><template v-if="detail"
             ><text class="feedback-title">{{ detail.title }}</text
             ><text class="feedback-secondary" :class="{ 'record-secondary-dark': isDark }">{{
@@ -316,23 +316,16 @@ async function cancel(item) {
               ><AttachmentField
                 :files="item.files || []"
                 upload-path="/file/upload"
-                :readonly="true" /></view
-            ><FormField label="评论" :required="isRequired('comment', 'comment')" kind="textarea" v-model="comment" /><AttachmentField
-              :files="commentFiles"
-              upload-path="/file/upload"
-              :form-data="{ bizType: 'feedback_comment' }"
-              :disabled="commenting"
-              @update:files="commentFiles = $event"
-              @busy-change="commentAttachmentBusy = $event" /><text
-              v-if="commentError"
-              class="feedback-error ui-section ui-type-body"
-              >{{ commentError }}</text
-            ><MobileButton
-              label="发送评论"
-              :loading="commenting"
-              :disabled="commentAttachmentBusy"
-              @click="addComment" /></template></PageState
-        ><MobileButton
+                :readonly="true" /></view>
+          </template>
+        </PageState>
+        <FormField label="评论" :required="isRequired('comment', 'comment')" kind="textarea"
+          :disabled="!detail || commenting" v-model="comment" />
+        <AttachmentField :files="commentFiles" upload-path="/file/upload" :form-data="{ bizType: 'feedback_comment' }"
+          :disabled="!detail || commenting" @update:files="commentFiles = $event" @busy-change="commentAttachmentBusy = $event" />
+        <text v-if="commentError" class="feedback-error ui-section ui-type-body">{{ commentError }}</text>
+        <MobileButton label="发送评论" :loading="commenting" :disabled="!detail || commentAttachmentBusy" @click="addComment" />
+        <MobileButton
           label="关闭详情"
           variant="quiet"
           :disabled="commenting || commentAttachmentBusy"

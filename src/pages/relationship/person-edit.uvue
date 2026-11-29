@@ -126,7 +126,7 @@ async function remove() {
       <PageState :loading="loading" :error="loadError" :has-content="!!draft" @retry="load">
         <template #loading>
           <view class="editor-card ui-pad-card" :class="themeClass('editor-card')">
-            <FormSkeleton flat :rows="['pair', 'textarea', 'section', 'pair', 'field', 'section', 'pair', 'pair', 'pair', 'section', 'field', 'textarea']"
+            <FormSkeleton :rows="['pair', 'textarea', 'section', 'pair', 'field', 'section', 'pair', 'pair', 'pair', 'section', 'field', 'textarea']"
               :footer="false" label="正在加载人物资料" />
           </view>
         </template>

@@ -289,7 +289,7 @@ function formatted(value) {
       label="MBTI 详情"
       :content-key="detail.id + ':' + detailLoading"
       @close="detail = null"
-      ><PageState skeleton="form" :retain-content="false" :loading="detailLoading" :error="detailError" @retry="inspect(detail)"
+      ><PageState skeleton="tile" :retain-content="false" :loading="detailLoading" :error="detailError" @retry="inspect(detail)"
         ><text class="mbti-title ui-mb-section">{{ detail.mbtiType }}</text
         ><view
           v-for="key in ['predictions', 'traitOrderConscious', 'traitOrderShadow', 'matches']"

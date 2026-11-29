@@ -597,13 +597,13 @@ function openLink(url) {
           detail = null;
         "
         ><view class="detail-heading ui-row"><image v-if="safeLink(detail.cover)" class="detail-cover" :src="safeLink(detail.cover)" mode="aspectFit" /><view class="detail-heading-body ui-gap-sm"><text :style="appTextColor()" class="title">{{ detail.title }}</text><text class="secondary" :class="{ 'record-secondary-dark': isDark }">{{ detail.author }}</text></view></view
-        ><PageState skeleton="form" :retain-content="false" :loading="detailLoading" :error="detailError" @retry="showBook(detail)"
+        ><PageState :inherit-initializing="false" :error="detailError" @retry="showBook(detail)"
           ><view class="metrics ui-row ui-section"
             ><MetricCard
-              label="阅读进度"
+              label="阅读进度" :loading="detailLoading"
               :value="progress?.book?.progress ?? '—'"
               unit="%" /><MetricCard
-              label="累计阅读"
+              label="累计阅读" :loading="detailLoading"
               :value="readingTime(progress?.book?.readingTime)" /></view
           ><view class="detail-meta ui-row ui-section"><text class="secondary" :class="{ 'record-secondary-dark': isDark }">最近阅读 {{ readingDate(progress?.book?.updateTime) }}</text><text class="detail-status" :class="{ 'record-secondary-dark': isDark }">{{ detail.finishReading === 1 ? '已读完' : '未读完' }}</text></view></PageState
         ><view class="toolbar ui-row"

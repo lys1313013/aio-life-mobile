@@ -88,8 +88,28 @@ const height = computed(() => props.fill
 let active = true
 let measuring = false
 let pending = false
+const lowerThreshold = 50
+// #ifdef WEB
+let lastReachedHeight = 0
+// #endif
 function onScroll(event) {
-  actualScrollTop = event.detail.scrollTop || 0
+  const top = event.detail.scrollTop || 0
+  // #ifdef WEB
+  // H5 的原生触底事件有 200ms 节流，连续滚过两批本地数据时可能漏掉第二次。
+  const total = event.detail.scrollHeight
+  if (top + height.value + lowerThreshold < total) {
+    lastReachedHeight = 0
+  } else if (top > actualScrollTop && total > 0 && total !== lastReachedHeight) {
+    lastReachedHeight = total
+    emit('reachbottom')
+  }
+  // #endif
+  actualScrollTop = top
+}
+function onScrollToLower() {
+  // #ifndef WEB
+  emit('reachbottom')
+  // #endif
 }
 async function revealFocusedInput() {
   const request = ++focusRequest
@@ -264,7 +284,8 @@ onUnmounted(() => {
       <scroll-view
         :scroll-top="scrollTop"
         @scroll="onScroll"
-        @scrolltolower="emit('reachbottom')"
+        :lower-threshold="lowerThreshold"
+        @scrolltolower="onScrollToLower"
         direction="vertical"
         :scroll-y="true"
         :show-scrollbar="false"

@@ -774,7 +774,7 @@ async function download() {
       :content-key="detail.id + ':' + detailLoading + ':' + editorError"
       show-close
       @close="closeDetail"
-      ><PageState skeleton="form" :retain-content="false" :loading="detailLoading" :error="detailError" @retry="openDetail(detail)"
+      ><PageState skeleton="tile" :retain-content="false" :loading="detailLoading" :error="detailError" @retry="openDetail(detail)"
         ><text class="admin-title ui-mb-section" :class="themeClass('admin-ink')">{{ detail.title }}</text>
         <view class="admin-feedback-meta ui-mb-section">
           <text class="admin-muted" :class="themeClass('admin-muted')">{{ detail.userName || '未知用户' }}</text>

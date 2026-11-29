@@ -2,6 +2,7 @@ const { test, expect } = require('./support/test');
 const { homeCardFixture } = require('./home-card-fixture');
 const { waitForMotion } = require('./support/motion');
 const spacing = require('../../src/styles/spacing.json');
+const themes = require('../../src/theme.json');
 const id = '9223372036854775807';
 const coverId = '013f8595-bfbb-463c-ade1-c77c8821b30f';
 const entries = [
@@ -67,6 +68,12 @@ async function create(page, entry) {
   await expect(page).toHaveURL(entry.key === 'read' ? /read-edit$/ : /pages\/home\/index$/);
   return dialog;
 }
+async function expectFlatField(field, theme) {
+  const color = themes[theme].skeletonColor.slice(1).match(/../g).map(part => parseInt(part, 16));
+  await expect(field).toHaveCSS('background-color', 'rgb(' + color.join(', ') + ')');
+  await expect(field).toHaveCSS('border-top-width', '0px');
+  await expect(field.locator('.form-skeleton-line')).toHaveCount(0);
+}
 async function checkReadingEditor(page, state, entry, info, theme) {
   const editor = page.locator('.read-edit-page');
   const progress = editor.locator('.read-progress');
@@ -80,7 +87,7 @@ async function checkReadingEditor(page, state, entry, info, theme) {
     await expect(page).toHaveURL(new RegExp('read-edit\\?id=' + id + '$'));
     await expect(editor.getByRole('status', { name: '正在加载记录详情', exact: true })).toBeVisible();
     await waitForMotion(page);
-    await expect(editor.getByRole('status', { name: '正在加载豆瓣链接', exact: true }).locator('.form-skeleton-input')).toHaveCSS('background-color', theme === 'dark' ? 'rgb(28, 30, 34)' : 'rgb(255, 255, 255)');
+    await expectFlatField(editor.getByRole('status', { name: '正在加载豆瓣链接', exact: true }).locator('.form-skeleton-input'), theme);
     progressTop = (await progress.boundingBox()).y;
     await page.screenshot({ path: info.outputPath('read-loading.png') });
   } finally {
@@ -198,8 +205,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
         await waitForMotion(page);
         pendingBox = await page.getByRole('dialog').boundingBox();
         const field = page.getByRole('dialog').locator('.form-skeleton-input').first();
-        await expect(field).toHaveCSS('border-top-style', 'solid');
-        await expect(field).toHaveCSS('background-color', theme === 'dark' ? 'rgb(28, 30, 34)' : 'rgb(255, 255, 255)');
+        await expectFlatField(field, theme);
         if (entry.key === 'anniversary') pendingSave = await page.locator('.form-skeleton-button').last().boundingBox();
         await page.screenshot({ path: info.outputPath(entry.key + '-loading.png') });
       } finally { release(); state.waitDetail = null; }

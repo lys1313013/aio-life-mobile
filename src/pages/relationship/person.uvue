@@ -6,6 +6,7 @@ import AppIcon from '../../components/AppIcon.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import FormActions from '../../components/FormActions.uvue';
+import FormSkeleton from '../../components/FormSkeleton.uvue';
 import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
@@ -247,6 +248,9 @@ function relationRemoved() {
       <ModalMotion>
         <AdaptiveModal v-if="relation" ref="relationModal" label="关系" :busy="busy" :loading="optionsLoading"
           :load-error="optionsError" :max-width="500" @close="relation = null" @retry="loadPeople">
+          <template #loading>
+            <FormSkeleton :rows="['field', 'pair', 'textarea', 'field']" :footer="false" label="正在加载关联人物" />
+          </template>
           <FormField appearance="soft" :required="isRequired('relation', 'targetPersonId')" label="关联人物" kind="selector"
             :options="otherPeople.map(item => targetLabel(item))" v-model="targetName" />
           <view class="ui-field-row">
