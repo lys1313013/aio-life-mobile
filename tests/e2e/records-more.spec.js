@@ -1,4 +1,5 @@
 const {test,expect}=require('./support/test')
+const { stableBox } = require('./support/geometry');
 const coverImage = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../src/static/book.png'));
 const {dashboardFixture}=require('./fixtures.js')
 const id='9223372036854775807'
@@ -64,7 +65,8 @@ for (const kind of ['movie', 'read']) {
     const editor = page.locator(kind === 'read' ? '.read-edit-page' : '[role="dialog"]');
     await expect(editor.locator('[aria-label="封面链接"]')).toHaveCount(0);
     await expect(editor.locator('[role="button"][aria-label="添加文件"]')).toHaveCount(0);
-    const beforeCover = kind === 'read' ? await editor.locator('.read-cover').boundingBox() : null;
+    const readCover = editor.getByRole('region', { name: '编辑阅读记录', exact: true }).locator('.read-cover');
+    const beforeCover = kind === 'read' && !customCover ? await stableBox(readCover) : null;
     await editor.locator('[aria-label="豆瓣链接"] input').fill(doubanUrl);
     await editor.locator('[role="button"][aria-label="解析豆瓣链接"]').click();
     const cover = customCover
@@ -74,7 +76,7 @@ for (const kind of ['movie', 'read']) {
     await expect(editor.locator('.attachment-tile')).toHaveCount(customCover ? 1 : 0);
     if (kind === 'read' && !customCover) {
       await expect(editor.getByRole('button', { name: '更换封面', exact: true })).toBeVisible();
-      expect((await editor.locator('.read-cover').boundingBox()).height).toBeCloseTo(beforeCover.height, 0);
+      expect((await stableBox(readCover)).height).toBeCloseTo(beforeCover.height, 0);
     }
     await editor.locator('[role="button"][aria-label="保存"]').click();
     await expect(editor).toHaveCount(0);

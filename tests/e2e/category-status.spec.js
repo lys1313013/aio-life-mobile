@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test');
+const { waitForMotion } = require('./support/motion');
 const spacing = require('../../src/styles/spacing.json');
 
 const ok = data => ({ json: { code: 0, message: null, data } });
@@ -35,6 +36,8 @@ const row = (page, name) => page.locator('.category-row').filter({ has: toggle(p
 
 // 分别比较开关两侧实际绘制的像素，包含分类图标、名称和两个操作图标。
 async function rowAppearance(category) {
+  // 等待开关和分页动画结束后比较像素，保存请求在断言结束前仍由用例控制。
+  await waitForMotion(category.page());
   return Promise.all([
     category.locator('.category-icon').first(),
     category.locator('.category-name'),

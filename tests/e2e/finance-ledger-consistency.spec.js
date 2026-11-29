@@ -8,18 +8,26 @@ async function ledger(page, kind, count) {
     id: String(i + 1), bookkeepingAmount: 1, grossAmount: 1, transactionAmount: 1, expenseTypeId: '81', incomeTypeId: '81', payTypeId: '82',
     expenseTime: '2026-10-01 12:00:00', incomeDate: '2026-10-01', remark: `模拟账单${i + 1}`,
   })), requests: [], failStats: false };
+  const amountKey = kind === 'income' ? 'grossAmount' : 'bookkeepingAmount';
+  const totalAmount = () => state.rows.reduce((sum, row) => sum + Number(row[amountKey]), 0);
   await page.route(`**/api/${kind}/**`, async route => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/query')) {
-      const current = Number(url.searchParams.get('page') || 1);
+      const current = Number(url.searchParams.get('page'));
+      const pageSize = Number(url.searchParams.get('pageSize'));
+      expect(pageSize).toBe(50);
       state.requests.push(current);
-      return route.fulfill({ json: { code: 0, data: { items: state.rows.slice((current - 1) * 50, current * 50), total: state.rows.length } } });
+      return route.fulfill({ json: { code: 0, message: null, data: {
+        items: state.rows.slice((current - 1) * pageSize, current * pageSize),
+        total: state.rows.length,
+        totalAmount: totalAmount().toFixed(2),
+      } } });
     }
     if (/statisticsBy/.test(url.pathname)) {
       if (state.failStats) return route.fulfill({ json: { code: 1, message: '模拟统计失败，可单独重试' } });
-      const amountKey = kind === 'income' ? 'grossAmount' : 'bookkeepingAmount';
-      const total = state.rows.reduce((n, x) => n + Number(x[amountKey]), 0);
-      return route.fulfill({ json: { code: 0, data: [{ year: new Date().getFullYear(), month: 10, detail: [{ typeName: '模拟分类', bookkeepingAmount: total, grossAmount: total }] }] } });
+      return route.fulfill({ json: { code: 0, data: [{ year: new Date().getFullYear(), month: 10, detail: [
+        { typeId: '81', typeName: '餐饮', [amountKey]: totalAmount() },
+      ] }] } });
     }
     if (route.request().method() === 'DELETE') {
       state.rows = state.rows.filter(x => x.id !== url.pathname.split('/').at(-1));
@@ -52,6 +60,7 @@ for (const kind of ['expense', 'income']) test(`${kind} 删除首屏后真实滚
   expect(summaries).toContain('模拟账单51');
   expect(new Set(summaries).size).toBe(100);
   expect(state.requests).toEqual([1, 1, 2]);
+  await expect(page.getByText('100 笔 · 合计 ¥100.00', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '统计', exact: true })).toHaveCount(0);
   await expect(page.locator('.summary-total .metric-number')).toHaveText('100.00');
 });

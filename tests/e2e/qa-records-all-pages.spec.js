@@ -45,16 +45,36 @@ for(const [key,path,title,destination] of cases)for(const [width,theme] of [[390
   writeEvidence(`${dir}/${key}-${width}-${theme}.json`,JSON.stringify({route:destination,test:info.title,evidence,checks:['生活入口点击','已绑定隐藏设置与绑定表单','横向溢出','pageerror'],status:'passed'},null,2));
   return;
  }
+ if (key === 'read') {
+  await page.getByRole('button', { name: '豆瓣导入', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '豆瓣阅读导入', exact: true });
+  await expect(dialog.getByRole('button', { name: '选择 Excel', exact: true })).toBeVisible();
+  await shot('豆瓣阅读导入');
+  await dialog.getByRole('button', { name: '关闭导入', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/records\/library\?kind=read$/);
+
+  await page.getByRole('button', { name: '新增阅读记录', exact: true }).click();
+  await inspectReadingEditor(page, shot);
+  await page.getByRole('button', { name: '编辑《' + state.movies[0].title + '》', exact: true }).click();
+  await inspectReadingEditor(page, shot, true);
+  expect(errors).toEqual([]);
+  writeEvidence(`${dir}/${key}-${width}-${theme}.json`, JSON.stringify({
+    route: destination, test: info.title, evidence,
+    checks: ['生活入口点击', '豆瓣阅读导入弹窗打开关闭', '阅读新增及编辑页打开关闭', '选择器展开取消', '横向溢出', 'pageerror'],
+    status: 'passed',
+  }, null, 2));
+  return;
+ }
  if(key==='anniversary'){await page.locator('[aria-label^="更多操作："]').click();await shot('更多操作菜单');}
  const labels=await page.locator('[role=button][aria-label]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')).filter(x=>x&&/^(新增|编辑|删除|撤销|提交反馈|反馈详情|任务详情|豆瓣.*导入)/.test(x)));
  for(const label of [...new Set(labels)]){if(key==='anniversary'&&label==='新增纪念日'&&await page.locator('.menu-dismiss').count())await page.locator('.menu-dismiss').click({position:{x:5,y:5}});if(key==='anniversary'&&['编辑纪念日','删除纪念日'].includes(label)&&!(await page.locator('[role=button][aria-label='+JSON.stringify(label)+']').count()))await page.locator('[aria-label^="更多操作："]').click();const button=page.locator('[role=button][aria-label='+JSON.stringify(label)+']').first();if(!await button.isVisible()||await button.isDisabled())continue;await button.click();if(key==='memo'){await inspectNoteEditor(page,shot);continue;}
- if (key === 'read') { await inspectReadingEditor(page, shot, label.startsWith('编辑')); continue; }
  const dialog=page.getByRole('dialog').last();await expect(dialog).toBeVisible();await shot(label);
  const pickers=await dialog.locator('uni-picker').count();for(let i=0;i<pickers;i++){const picker=dialog.locator('uni-picker').nth(i);await picker.scrollIntoViewIfNeeded();await picker.click();await page.waitForTimeout(120);await shot(label+'选择器'+i);const nativeCancel=page.locator('.uni-picker-action-cancel:visible');if(await nativeCancel.count())await nativeCancel.click();else if(await page.locator('.uni-picker-select:visible .uni-picker-item').count())await page.locator('.uni-picker-select:visible .uni-picker-item').first().click();else await page.keyboard.press('Escape');await page.waitForTimeout(220);}
  const footer=dialog.locator('[role=button]').last();await footer.scrollIntoViewIfNeeded();await shot(label+'底部');
  await dismissModal(page);await expect(page.getByRole('dialog')).toHaveCount(0);await page.waitForTimeout(220);
  }
- expect(evidence.length).toBeGreaterThan(1);expect(errors).toEqual([]);writeEvidence(`${dir}/${key}-${width}-${theme}.json`,JSON.stringify({route:destination,test:info.title,evidence,checks:['生活入口点击',key === 'read' ? '阅读编辑页打开关闭' : '主要弹窗打开关闭','选择器展开取消','横向溢出','pageerror'],status:'passed'},null,2));
+ expect(evidence.length).toBeGreaterThan(1);expect(errors).toEqual([]);writeEvidence(`${dir}/${key}-${width}-${theme}.json`,JSON.stringify({route:destination,test:info.title,evidence,checks:['生活入口点击','主要弹窗打开关闭','选择器展开取消','横向溢出','pageerror'],status:'passed'},null,2));
 });
 for(const [width,theme]of [[390,'light'],[768,'dark']])test(`二级弹窗逐按钮 ${width} ${theme}`,async({page})=>{test.setTimeout(90000);await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme:theme});await setup(page);await page.route('**/api/quick-nav/candidates?client=mobile',r=>r.fulfill({json:{code:0,data:entries}}));await page.route('**/api/menu/preferences?client=mobile',r=>r.fulfill({json:{code:0,data:{menus:entries.map(e=>({id:e.menuId,title:e.title,children:[]})),hiddenMenuIds:[]}}}));const evidence=[];async function shot(label){const file=`test-results/page-audit/records/nested-${width}-${theme}-${label}.png`;await page.screenshot({path:file});backup(file);evidence.push({layer:label,file})}async function enter(title){await page.locator('uni-tabbar').getByText('全部',{exact:true}).click();await page.getByRole('button',{name:title,exact:true}).click()}async function back(){await page.locator('[aria-label="返回"]').click()}await enter('待办');await expect(page.locator('.category-pager-active').getByText('模拟明细',{exact:true})).toBeVisible();await shot('待办清单');
 await page.locator('.category-pager-active').getByRole('button',{name:/^编辑清单：/}).click();await shot('编辑清单');await page.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();
