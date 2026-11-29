@@ -11,7 +11,7 @@ const source = (await readFile(new URL('../src/pages/vault/index.uvue', import.m
 const createPage = new Function('ref', 'computed', 'watch', 'onShow', 'onHide', 'onUnload',
   'useAppLayout', 'session', 'restoreSession', 'request', 'decryptSecret', 'missingRequired', 'uni',
   transformSync(source, { loader: 'ts' }).code
-    + '\nreturn { rows, master, password, unlocking, saving, formError, copyingId, askUnlock, unlock, copyPassword, load, lock };');
+    + '\nreturn { rows, master, password, unlocking, saving, formError, copyingId, askUnlock, unlock, copyPassword, load, lock, edit, closeEditor, form, editing, detailLoading, detailError };');
 
 function fixture(t, count = 100) {
   const scope = effectScope();
@@ -26,7 +26,11 @@ function fixture(t, count = 100) {
   const page = scope.run(() => createPage(ref, computed, watch,
     fn => { hooks.show = fn; }, fn => { hooks.hide = fn; }, fn => { hooks.unload = fn; },
     () => ({}), session, () => {},
-    async path => path === '/password/list' ? rows : [],
+    async path => {
+      if (path === '/password/list') return rows;
+      if (path === '/password/categories') return [];
+      return rows.find(row => path === '/password/' + row.id);
+    },
     async (cipher, key, salt) => {
       calls.push({ cipher, key, salt });
       if (control.pending) await control.pending;
@@ -105,3 +109,32 @@ test('剪贴板失败后保留解锁状态并允许重试', async t => {
   await p.copyPassword(f.rows[1].id);
   assert.deepEqual(f.clipboard, ['secret-1']);
 });
+
+for (const reason of ['close', 'lock', 'hide', 'logout']) {
+  test(`详情解密期间 ${reason} 后忽略原记录的明文`, async t => {
+    const f = fixture(t, 2), p = f.page;
+    await p.load();
+    p.master.value = 'fixture-master';
+    let release;
+    f.control.pending = new Promise(resolve => { release = resolve; });
+    const first = p.edit(f.rows[0]);
+    await Promise.resolve();
+    assert.equal(p.editing.value, true);
+    assert.equal(p.detailLoading.value, true);
+    if (reason === 'close') {
+      p.closeEditor();
+      f.control.pending = null;
+      await p.edit(f.rows[1]);
+    }
+    if (reason === 'lock') p.lock();
+    if (reason === 'hide') f.hooks.hide();
+    if (reason === 'logout') f.session.token = '';
+    release();
+    await first;
+    assert.equal(p.editing.value, reason === 'close');
+    assert.equal(p.detailLoading.value, false);
+    assert.equal(p.detailError.value, '');
+    if (reason === 'close') assert.equal(p.form.value.password, 'secret-1');
+    else assert.deepEqual(p.form.value, {});
+  });
+}

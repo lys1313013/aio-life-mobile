@@ -15,10 +15,11 @@ import FormField from '../../components/FormField.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import PageState from '../../components/PageState.uvue';
-import LoadingIndicator from '../../components/LoadingIndicator.uvue';
+import FormSkeleton from '../../components/FormSkeleton.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import { request } from '../../services/api.ts';
+import { secondaryLock } from '../../services/secondary-lock.ts';
 import { session, restoreSession } from '../../services/session.ts';
 import { isDark, themeClass } from '../../services/theme.ts';
 import {
@@ -37,6 +38,8 @@ const rows = ref<any[]>([]),
   loading = ref(false),
   saving = ref(false),
   editingId = ref(''),
+  detailLoading = ref(false),
+  detailError = ref(''),
   copyingId = ref(''),
   error = ref(''),
   formError = ref(''),
@@ -75,6 +78,7 @@ const filtered = computed(() =>
     )
     .sort((a, b) => Number(b.favorite) - Number(a.favorite)),
 );
+let detailVersion = 0;
 let version = 0,
   active = true,
   lastActivity = 0,
@@ -101,9 +105,8 @@ function lock() {
   master.value = '';
   password.value = '';
   confirm.value = '';
-  editing.value = false;
+  closeEditor();
   unlocking.value = false;
-  form.value = {};
   rows.value = rows.value.map(({ plainPassword, plainRemark, ...item }) => item);
 }
 onShow(() => {
@@ -125,6 +128,8 @@ onHide(() => {
   clearInterval(timer);
 });
 onUnload(() => {
+  active = false;
+  version++;
   lock();
   clearInterval(timer);
 });
@@ -150,13 +155,6 @@ async function load() {
   } finally {
     if (v === version) loading.value = false;
   }
-}
-async function plain(row, key) {
-  return {
-    ...row,
-    plainPassword: await decryptSecret(row.password, key, row.salt),
-    plainRemark: row.remark ? await decryptSecret(row.remark, key, row.salt) : '',
-  };
 }
 function askUnlock(action = null) {
   pendingAction = typeof action === 'function' ? action : null;
@@ -198,8 +196,42 @@ async function unlock() {
     saving.value = false;
   }
 }
-async function edit(row = null) {
-  if (saving.value) return;
+function closeEditor() {
+  detailVersion++;
+  editing.value = false;
+  editingId.value = '';
+  detailLoading.value = false;
+  detailError.value = '';
+  form.value = {};
+}
+async function loadDetail() {
+  const id = editingId.value;
+  if (!id || !master.value || detailLoading.value) return;
+  const revision = ++detailVersion;
+  const key = master.value;
+  detailLoading.value = true;
+  detailError.value = '';
+  try {
+    const full: any = await request('/password/' + encodeURIComponent(id));
+    if (revision !== detailVersion) return;
+    if (!full) throw new Error('密码记录不存在或已删除');
+    if (full.id !== id) throw new Error('密码记录数据异常');
+    try {
+      const password = await decryptSecret(full.password, key, full.salt);
+      if (revision !== detailVersion) return;
+      const remark = full.remark ? await decryptSecret(full.remark, key, full.salt) : '';
+      if (revision === detailVersion) form.value = { ...full, password, remark };
+    } catch {
+      throw new Error('这条记录无法解密，请检查主密码');
+    }
+  } catch (e) {
+    if (revision === detailVersion) detailError.value = e.message || '密码记录读取失败';
+  } finally {
+    if (revision === detailVersion) detailLoading.value = false;
+  }
+}
+function edit(row = null) {
+  if (saving.value || editing.value) return;
   if (!master.value) {
     askUnlock(() => edit(row));
     return;
@@ -207,41 +239,21 @@ async function edit(row = null) {
   touch();
   formError.value = '';
   editingId.value = row?.id || '';
-  saving.value = true;
-  const token = session.token,
-    v = version,
-    key = master.value;
-  try {
-    if (row) {
-      const full: any = await request('/password/' + encodeURIComponent(row.id));
-      const value = await plain(full, key);
-      if (!active || v !== version || token !== session.token) return;
-      form.value = {
-        ...full,
-        password: value.plainPassword,
-        remark: value.plainRemark,
-      };
-    } else
-      form.value = {
-        title: '',
-        website: '',
-        category: '其他',
-        username: '',
-        password: '',
-        remark: '',
-        salt: '',
-        favorite: false,
-      };
-    editing.value = true;
-  } catch (e) {
-    error.value = e.message;
-  } finally {
-    saving.value = false;
-    editingId.value = '';
-  }
+  editing.value = true;
+  if (row) return loadDetail();
+  form.value = {
+    title: '',
+    website: '',
+    category: '其他',
+    username: '',
+    password: '',
+    remark: '',
+    salt: '',
+    favorite: false,
+  };
 }
 async function save() {
-  if (saving.value) return;
+  if (saving.value || detailLoading.value || detailError.value) return;
   saving.value = true;
   formError.value = '';
   const token = session.token,
@@ -268,8 +280,7 @@ async function save() {
       payload,
     );
     if (!active || token !== session.token) return;
-    editing.value = false;
-    form.value = {};
+    closeEditor();
     touch();
     await load();
   } catch (e) {
@@ -285,8 +296,7 @@ async function remove(row) {
   await request('/password/' + encodeURIComponent(row.id), 'DELETE');
   if (!active || token !== session.token || v !== version) return;
   rows.value = rows.value.filter((x) => x.id !== row.id);
-  editing.value = false;
-  form.value = {};
+  closeEditor();
   touch();
 }
 async function copyPassword(id: string) {
@@ -384,7 +394,6 @@ function back() {
               :style="appGridItem(1, 'section', [[768, 2]], false)"
               class="vault-card ui-pad-card" :class="themeClass('vault-card')"
               role="button" tabindex="0" :aria-label="'编辑密码：' + row.title"
-              :aria-busy="saving && editingId === row.id"
               @click="edit(row)" @keydown.enter.self="edit(row)" @keydown.space.self.prevent="edit(row)">
               <view class="vault-card-header">
                 <text class="vault-title">{{ row.title }}</text>
@@ -403,12 +412,11 @@ function back() {
                     @click="copyPassword(row.id)" />
                 </view>
               </view>
-              <LoadingIndicator v-if="saving && editingId === row.id" floating label="正在打开密码记录" />
             </view>
           </view>
         </PageState>
       </view>
-      <template #fixed><FloatingActionButton label="新增密码" :loading="saving && !editingId" :disabled="!ready" @click="edit()" /></template>
+      <template #fixed><FloatingActionButton label="新增密码" :disabled="!ready" @click="edit()" /></template>
     </MobilePage
     ><ModalMotion><AdaptiveModal ref="modalMotion0"
       v-if="unlocking"
@@ -426,12 +434,18 @@ function back() {
       }}</text
       ><FormActions><MobileButton label="取消" variant="quiet" :disabled="saving" @click="modalMotion0?.close()" /><MobileButton label="解锁" :loading="saving" @click="unlock" /></FormActions></AdaptiveModal
     ></ModalMotion><ModalMotion><AdaptiveModal ref="modalMotion1"
-      v-if="editing"
+      v-if="editing && !secondaryLock.visible"
       label="密码记录"
+      :loading="detailLoading"
+      :load-error="detailError"
+      :show-close="!!detailError || detailLoading"
+      @retry="loadDetail"
       :busy="saving"
       :max-width="520"
-      @close="editing = false"
-      ><FormField :required="isRequired('vault', 'title')" label="标题" v-model="form.title" /><FormField
+      @close="closeEditor"
+    >
+      <template #loading><FormSkeleton label="正在打开密码记录" :rows="['field', 'field', 'field', 'field', 'field', 'control', 'textarea', 'switch']" /></template>
+      <FormField :required="isRequired('vault', 'title')" label="标题" v-model="form.title" /><FormField
         label="网站"
         v-model="form.website" /><FormField label="分类" v-model="form.category" /><FormField
         label="账号"
