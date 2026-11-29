@@ -157,7 +157,7 @@ test('独立收入卡不依赖支出权限，标题进入账本且没有新增�
   await expect(income.getByRole('button', { name: '收入：日', exact: true })).toHaveCount(0);
   await expect(income.getByRole('button', { name: '记收入', exact: true })).toHaveCount(0);
   await page.route('**/api/userDictType/getByDictType?*', route => route.fulfill({ json: { code: 0, data: { dictDetailList: [] } } }));
-  await page.route('**/api/income/query?*', route => route.fulfill({ json: { code: 0, data: { items: [], total: 0 } } }));
+  await page.route('**/api/income/query?*', route => route.fulfill({ json: { code: 0, data: { items: [], total: 0, totalAmount: '0.00' } } }));
   await income.getByRole('button', { name: '查看收入', exact: true }).click(); await expect(page).toHaveURL(/pages\/finance\/income/);
 });
 
@@ -252,7 +252,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) for
     if (params.sort === 'AMOUNT_ASC') rows.sort((a, b) => a.bookkeepingAmount - b.bookkeepingAmount);
     if (params.sort === 'AMOUNT_DESC') rows.sort((a, b) => b.bookkeepingAmount - a.bookkeepingAmount);
     const start = (Number(params.page) - 1) * Number(params.pageSize);
-    return route.fulfill({ json: { code: 0, message: null, data: { items: rows.slice(start, start + Number(params.pageSize)), total: rows.length } } });
+    return route.fulfill({ json: { code: 0, message: null, data: { items: rows.slice(start, start + Number(params.pageSize)), total: rows.length, totalAmount: rows.reduce((sum, row) => sum + row.bookkeepingAmount, 0).toFixed(2) } } });
   });
   await card.getByRole('button', { name: title + '：月', exact: true }).click();
   await expect(card).toHaveAttribute('aria-busy', 'false');

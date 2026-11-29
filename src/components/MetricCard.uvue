@@ -2,16 +2,22 @@
 import { appTextColor } from '../services/app-layout.ts';
 import LoadingIndicator from './LoadingIndicator.uvue';
 import { themeClass } from '../services/theme.ts';
-defineProps<{ label: string; value: string | number; unit?: string; loading?: boolean; valueKind?: 'number' | 'text' }>();
+defineProps<{ label: string; value: string | number; unit?: string; prominent?: boolean; compact?: boolean; loading?: boolean; valueKind?: 'number' | 'text' }>();
 </script>
 <template>
-  <view class="metric-card ui-pad-card" :class="themeClass('metric-card')"
-    ><text class="metric-label" :class="themeClass('metric-label')">{{ label }}</text
-    ><view v-if="loading" class="metric-placeholder"><LoadingIndicator :label="'正在加载' + label" compact /></view><view v-else class="metric-value ui-gap-xs ui-mt-xs"
-      ><text :style="appTextColor()" class="metric-number" :class="{ 'metric-text': valueKind === 'text' }">{{ value }}</text
-      ><text :style="appTextColor()" v-if="unit" class="metric-unit">{{ unit }}</text></view
-    ></view
-  >
+  <view class="metric-card" :class="[themeClass('metric-card'), compact ? (prominent ? 'metric-card-compact-primary' : 'metric-card-compact') : 'ui-pad-card', { 'metric-card-with-action': !!$slots.action }]">
+    <view class="metric-content">
+      <text class="metric-label" :class="themeClass('metric-label')">{{ label }}</text>
+      <view v-if="loading" class="metric-placeholder" :class="{ 'metric-placeholder-prominent': prominent, 'ui-mt-xs': !compact }">
+        <LoadingIndicator :label="'正在加载' + label" compact />
+      </view>
+      <view v-else class="metric-value ui-gap-xs" :class="{ 'ui-mt-xs': !compact }">
+        <text :style="appTextColor()" class="metric-number" :class="{ 'metric-text': valueKind === 'text', 'metric-prominent': prominent }">{{ value }}</text>
+        <text v-if="unit" :style="appTextColor()" class="metric-unit">{{ unit }}</text>
+      </view>
+    </view>
+    <slot name="action" />
+  </view>
 </template>
 <style scoped lang="scss">
 @use "../styles/theme-tokens" as *;
@@ -55,8 +61,14 @@ align-items: flex-end;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
+.metric-card-compact { padding: $space-detail $space-card; }
+.metric-card-compact-primary { padding: $space-fieldLabel $space-card; }
+.metric-card-with-action { display: flex; flex-direction: row; align-items: flex-start; gap: $space-inline; }
+.metric-content { display: flex; flex-direction: column; flex-grow: 1; min-width: 0; }
+.metric-prominent { @include type-style('hero'); }
 .metric-text { @include type-style('title'); min-height: type-line('metric'); }
-.metric-placeholder { height: type-line('metric'); margin-top: $space-detail; justify-content: center; }
+.metric-placeholder { height: type-line('metric'); justify-content: center; }
+.metric-placeholder-prominent { height: type-line('hero'); }
 .metric-unit {
   @include type-style('label');
 }

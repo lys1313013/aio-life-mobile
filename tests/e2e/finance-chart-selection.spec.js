@@ -28,14 +28,18 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
   await page.route('**/api/income/query?*', route => route.fulfill({
     json: { code: 0, message: null, data: { items: [
       { id: '101', incomeDate: year + '-03-01', grossAmount: 3000, incomeTypeId: '81', remark: '模拟三月工资' },
-    ], total: 1 } },
+    ], total: 1, totalAmount: '3000.00' } },
   }));
   await page.goto('/#/pages/finance/income');
   await expect(page.getByRole('button', { name: '统计', exact: true })).toHaveCount(0);
   const chart = page.getByRole('figure', { name: '收入类型分布', exact: true });
   await expect(chart).toBeVisible();
   await expect(page.locator('.mini-chart uni-picker')).toHaveCount(0);
-  await expect(page.locator('uni-picker[aria-label="选择年份"]')).toBeVisible();
+  const summary = page.locator('.ledger-summary-cards');
+  await expect(summary.locator('.summary-total uni-picker[aria-label="选择年份"]')).toBeVisible();
+  await expect(summary.locator('.metric-label')).toHaveText(['总收入', year + '年总收入', '月均收入']);
+  await expect(summary.locator('.metric-number')).toHaveText(['6,720.00', '6,060.00', '2,020.00']);
+  await summary.screenshot({ path: `artifacts/income-charts/summary-${width}-${theme}.png` });
   await expect(chart.getByRole('slider')).toHaveCount(0);
   await expect(chart.locator('.distribution-total')).toHaveText('6060.00');
   await expect(chart.locator('.distribution-name')).toHaveText(['工资', '奖金']);
@@ -55,6 +59,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
   await page.screenshot({ path: `artifacts/income-charts/${width}-${theme}.png`, fullPage: true });
   // 手机使用滚轮并确认；点击非选中的文字不会提交年份。
   await picker(page, '选择年份', String(year - 1));
+  await expect(summary.locator('.metric-number')).toHaveText(['6,720.00', '660.00', '220.00']);
   await expect(chart.locator('.distribution-total')).toHaveText('660.00');
   await expect(chart.locator('.distribution-amount')).toHaveText(['¥600.00', '¥60.00']);
   await expect(chart.locator('.distribution-percent')).toHaveText(['90.9%', '9.1%']);

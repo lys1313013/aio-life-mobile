@@ -5,6 +5,7 @@ import spacing from '../../styles/spacing.json'
 import { useAppLayout } from '../../services/app-layout.ts'
 const { appGridItem } = useAppLayout()
 
+import LedgerSummary from './components/LedgerSummary.uvue';
 import LedgerOverviewSkeleton from './components/LedgerOverviewSkeleton.uvue';
 import { computed, onUnmounted, ref } from 'vue';
 import PageHeader from '../../components/PageHeader.uvue';
@@ -17,7 +18,6 @@ import ConfirmAction from '../../components/ConfirmAction.uvue';
 import FormField from '../../components/FormField.uvue';
 import PageState from '../../components/PageState.uvue';
 import LoadMore from '../../components/LoadMore.uvue';
-import MetricCard from '../../components/MetricCard.uvue';
 import AioChart from '../../components/AioChart.uvue';
 import TypeDistribution from './components/TypeDistribution.uvue';
 import LedgerRow from './components/LedgerRow.uvue';
@@ -131,6 +131,7 @@ const defaultFilters = {
 const filters = ref<Record<string, string>>({ ...defaultFilters });
 const showFilters = ref(false);
 const filterDraft = ref({ ...defaultFilters });
+const ledgerSort = { '日期降序': 'DATE_DESC', '金额降序': 'AMOUNT_DESC', '金额升序': 'AMOUNT_ASC' };
 const sort = ref('日期降序'), draftSort = ref('日期降序');
 const filterTypeKey = computed(() => expense.value ? 'expenseTypeId' : 'incomeTypeId');
 const filterError = computed(() => filterDraft.value.startTime && filterDraft.value.endTime && filterDraft.value.startTime > filterDraft.value.endTime
@@ -152,11 +153,14 @@ function applyFilters() {
     counterparty: filterDraft.value.counterparty.trim(),
     expenseDesc: filterDraft.value.expenseDesc.trim(),
   };
-  const changed = Object.keys(next).some(key => next[key] !== filters.value[key]);
+  const changed = draftSort.value !== sort.value || Object.keys(next).some(key => next[key] !== filters.value[key]);
   filters.value = next;
   sort.value = draftSort.value;
   showFilters.value = false;
-  if (changed) void load();
+  if (changed) {
+    totalAmount.value = null;
+    void load();
+  }
 }
 const selecting = ref(false);
 const openedRow = ref('');
@@ -179,20 +183,7 @@ onUnmounted(() => {
   statisticsSequence++;
   refreshSequence++;
 });
-const sorted = computed(() =>
-  [...rows.value].sort((a, b) =>
-    sort.value === '金额降序'
-      ? Number(recordAmount(b)) - Number(recordAmount(a))
-      : sort.value === '金额升序'
-        ? Number(recordAmount(a)) - Number(recordAmount(b))
-        : String(b.expenseTime || b.incomeDate).localeCompare(String(a.expenseTime || a.incomeDate)),
-  ),
-);
-const amount = computed(
-  () =>
-    rows.value.reduce((sum, row) => sum + Math.round(recordAmount(row) * 100), 0) /
-    100,
-);
+const totalAmount = ref<string | null>(null);
 function name(options: any[], id: string) {
   return options.find((item) => String(item.id) === String(id))?.dictLabel || '未分类';
 }
@@ -211,7 +202,7 @@ async function load(reset = true) {
   moreError.value = '';
   try {
     const nextPage = reset ? 1 : page.value + 1;
-    const condition = { ...filters.value, page: nextPage, pageSize: 50 };
+    const condition = { ...filters.value, sort: ledgerSort[sort.value], page: nextPage, pageSize: 50 };
     if (expense.value) {
       if (condition.startTime) condition.startTime += ' 00:00:00';
       if (condition.endTime) condition.endTime += ' 23:59:59';
@@ -219,6 +210,7 @@ async function load(reset = true) {
     const result = await fetchLedger(props.kind, condition);
     if (!alive || current !== version) return;
     const nextTotal = readPageTotal(result.total);
+    if (typeof result.totalAmount !== 'string' || !/^-?\d+\.\d{2}$/.test(result.totalAmount)) throw new Error('收支明细读取失败，请重试');
     const items = reset ? result.items || [] : [...rows.value, ...(result.items || [])];
     const seen = new Set<string>();
     rows.value = items.filter((item) => {
@@ -229,6 +221,7 @@ async function load(reset = true) {
     });
     pageEnded.value = !(result.items || []).length;
     total.value = nextTotal;
+    totalAmount.value = result.totalAmount;
     page.value = nextPage;
     if (reset) { needsReset = false; selected.value = []; openedRow.value = ''; }
   } catch (e) {
@@ -277,7 +270,7 @@ function suspend(clear = false) {
   if (clear) {
     rows.value = []; types.value = []; payments.value = [];
     overviewRows.value = []; statisticsLoaded.value = false;
-    page.value = 1; total.value = null; pageEnded.value = false; needsReset = false;
+    page.value = 1; total.value = null; totalAmount.value = null; pageEnded.value = false; needsReset = false;
     error.value = ''; moreError.value = ''; statisticsError.value = '';
   }
 }
@@ -390,35 +383,16 @@ async function removeSelected() {
         </view>
       </template>
     </PageHeader>
-    <view class="body ui-page-body" :class="themeClass('body')"
-      >
-      <view class="statistics-panel"
-        ><PageState skeleton="overview"
-        :loading="statisticsBusy" :has-content="statisticsLoaded"
-        :error="statisticsError"
-        @retry="types.length ? loadStatistics() : initialize()"
-        >
-<template #loading><LedgerOverviewSkeleton :kind="kind" v-model:year="overviewYear" :years="overviewYears" /></template>
-<view class="finance-summary ui-gap-sm ui-section"
-          ><FormField
-            compact
-            stretch
-            hide-label
-            label="选择年份"
-            kind="selector"
-            :options="overviewYears"
-            v-model="overviewYear" /><view class="metrics ui-row"
-            ><view :style="appGridItem(2, 'section', [[700, 3]], true)" class="summary-total"><MetricCard
-              :label="expense ? '总支出' : '总收入'"
-              :value="statisticsTotal(overviewRows).toFixed(2)"
-              unit="元" /></view><MetricCard :style="appGridItem(2, 'section', [[700, 3]], false)"
-              :label="overviewYear + (expense ? '年总支出' : '年总收入')"
-              :value="yearAmount.toFixed(2)"
-              unit="元" /><MetricCard :style="appGridItem(2, 'section', [[700, 3]], false)"
-              :label="expense ? '月均支出' : '月均收入'"
-              :value="monthlyAverage.toFixed(2)"
-              unit="元" /></view></view
-        ><view class="chart-grid ui-gap-md"><AioChart :style="appGridItem(1, 'section', [[700, 2]], false)"
+    <view class="body ui-page-body" :class="themeClass('body')">
+      <view class="statistics-panel">
+        <PageState skeleton="overview" :loading="statisticsBusy" :has-content="statisticsLoaded"
+          :error="statisticsError" @retry="types.length ? loadStatistics() : initialize()">
+          <template #loading>
+            <LedgerOverviewSkeleton :kind="kind" v-model:year="overviewYear" :years="overviewYears" />
+          </template>
+          <LedgerSummary :title="expense ? '支出' : '收入'" v-model:year="overviewYear" :years="overviewYears"
+            :total="statisticsTotal(overviewRows)" :annual="yearAmount" :average="monthlyAverage" />
+          <view class="chart-grid ui-gap-md"><AioChart :style="appGridItem(1, 'section', [[700, 2]], false)"
           :label="expense ? '支出走势' : '收入走势'"
           kind="bar"
           period-controls
@@ -455,10 +429,10 @@ async function removeSelected() {
           <FormField label="交易对方" v-model="filterDraft.counterparty" />
           <FormField label="交易描述" v-model="filterDraft.expenseDesc" />
         </template>
-        <FormField label="排序" kind="selector" :options="['日期降序', '金额降序', '金额升序']" v-model="draftSort" />
+        <FormField label="排序" kind="selector" :options="Object.keys(ledgerSort)" v-model="draftSort" />
       </FilterSheet>
       <view class="filter-footer ui-row">
-        <text v-if="!loading || rows.length" class="summary">{{ total == null ? '已加载 ' + rows.length : total }} 笔 · 已加载合计 ¥{{ amount.toFixed(2) }}</text>
+        <text v-if="totalAmount != null && !error" class="summary">{{ total == null ? '' : total + ' 笔 · ' }}合计 ¥{{ totalAmount }}</text>
         <MobileButton v-if="expense" class="filter-bulk" :label="selecting ? '退出批量选择' : '批量选择'"
           :icon="selecting ? 'ant-design:close-outlined' : 'ant-design:check-square-outlined'" variant="quiet" @click="toggleSelection" />
       </view>
@@ -473,10 +447,10 @@ async function removeSelected() {
         :empty="rows.length === 0"
         @retry="initialize"
       >
-        <LedgerRow v-for="(row, index) in sorted" :key="ledgerId(row)"
+        <LedgerRow v-for="(row, index) in rows" :key="ledgerId(row)"
           :kind="kind" :row="row" :category="name(types, row[expense ? 'expenseTypeId' : 'incomeTypeId'])"
           :payment="expense ? name(payments, row.payTypeId) : ''"
-          :first="index === 0" :last="index === sorted.length - 1"
+          :first="index === 0" :last="index === rows.length - 1"
           :opened="openedRow === ledgerId(row)" :selecting="expense && selecting" :selected="selected.includes(ledgerId(row))"
           :remove="() => remove(row)" @edit="edit(row)" @select="toggle(row)"
           @open="openedRow = ledgerId(row)" @close="openedRow === ledgerId(row) && (openedRow = '')" />
@@ -506,22 +480,6 @@ async function removeSelected() {
 .body-dark {
   color: #e7e9ee;
 }
-.finance-summary {
-  display: flex;
-  flex-direction: column;
-}
-.summary-total {
-/* #ifndef APP */
-grid-column: 1 / -1;
-/* #endif */
- }
-.metrics {
-
-@include grid-layout;
-
-@include grid-columns(2);
-
-}
 .summary {
 
 @include block-content;
@@ -550,19 +508,7 @@ grid-template-columns: minmax(0, 1fr);
 
 }
 @media (min-width: 700px) {
-  .summary-total {
-/* #ifndef APP */
-grid-column: auto;
-/* #endif */
- }
-  .chart-grid {
-@include grid-columns(2);
- }
-  .metrics {
-
-@include grid-columns(3);
-
-  }
+  .chart-grid { @include grid-columns(2); }
 }
 
 .secondary-text-dark { color: $text-secondary-dark; }

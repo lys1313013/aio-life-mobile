@@ -51,7 +51,7 @@ for (const [path, endpoint, selector, size] of scenarios) {
       requests.push(number);
       if (number === 2 && fail) return route.fulfill({ json: { code: 1, message: '模拟分页失败，已保留列表' } });
       if (number === 2) await pending.promise;
-      await route.fulfill({ json: { code: 0, data: { items: rows(number, number === 1 ? size : 2).map(row => endpoint === '/read-record/page' ? { ...row, status: 'in_progress' } : row), total: size + 2 } } });
+      await route.fulfill({ json: { code: 0, data: { items: rows(number, number === 1 ? size : 2).map(row => endpoint === '/read-record/page' ? { ...row, status: 'in_progress' } : row), total: size + 2, ...(path.startsWith('finance/') ? { totalAmount: [...rows(1, size), ...rows(2, 2)].reduce((sum, row) => sum + row.bookkeepingAmount, 0).toFixed(2) } : {}) } } });
     });
     await page.goto('/#/pages/' + path);
     if (path === 'messages/index') {
@@ -91,7 +91,7 @@ test('支出空末页停止请求，刷新后忽略旧分页结果', async ({ pa
     requests.push(number);
     if (empty) expect(params.get('remark')).toBe('模拟筛选');
     if (number === 2 && !empty) await pending.promise;
-    await route.fulfill({ json: { code: 0, data: { items: number === 2 && empty ? [] : rows(number, reset ? 1 : 50), total: reset ? 1 : 100 } } });
+    await route.fulfill({ json: { code: 0, data: { items: number === 2 && empty ? [] : rows(number, reset ? 1 : 50), total: reset ? 1 : 100, totalAmount: reset ? '100.00' : '17450.00' } } });
   });
   try {
     await page.goto('/#/pages/finance/expense');

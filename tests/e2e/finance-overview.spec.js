@@ -28,8 +28,8 @@ async function setup(page, apiMock, { theme = 'light', empty = false, fail = fal
     'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
     'GET /api/income/statisticsByMonth': statistics('income'),
     'GET /api/expense/statisticsByMonth': statistics('expense'),
-    'GET /api/income/query': ok({ items: [], total: 0 }),
-    'GET /api/expense/query': ok({ items: [], total: 0 }),
+    'GET /api/income/query': ok({ items: [], total: 0, totalAmount: '0.00' }),
+    'GET /api/expense/query': ok({ items: [], total: 0, totalAmount: '0.00' }),
     'GET /api/userDictType/getByDictType': ok({ dictDetailList: [] }),
     'GET /api/sysDictType/getByDictType': ok({ dictDetailList: [] }),
   });

@@ -76,7 +76,7 @@ test('首页有其他请求未完成时查看支出明细，返回只续载未�
       requests.expense++;
       return ok(calendarFixture(new URL(request.url()), 'expense'));
     },
-    'GET /api/expense/query': ok({ items: [{ id: '1', expenseDesc: '模拟支出明细', expenseTime: day + ' 12:00:00', bookkeepingAmount: 2345.67 }], total: 1 }),
+    'GET /api/expense/query': ok({ items: [{ id: '1', expenseDesc: '模拟支出明细', expenseTime: day + ' 12:00:00', bookkeepingAmount: 2345.67 }], total: 1, totalAmount: '2345.67' }),
     'GET /api/userDictType/getByDictType': ok({ dictDetailList: [] }),
   });
   try {

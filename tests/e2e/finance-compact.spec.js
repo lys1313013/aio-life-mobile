@@ -1,11 +1,59 @@
 const { test, expect } = require('./support/test');
 const { start, picker } = require('./qa-domains-ui');
 const { pullDown } = require('./gestures');
+const { waitForMotion } = require('./support/motion');
 
 function filterButton(page, kind) {
   return page.getByRole('button', { name: kind === 'expense' ? '筛选支出' : '筛选收入', exact: true });
 }
 const filterSheet = page => page.getByRole('dialog', { name: '快捷筛选', exact: true });
+
+async function checkIncomeSwipe(page, screenshot) {
+  const row = page.locator('.income-row').first();
+  await row.scrollIntoViewIfNeeded();
+  await waitForMotion(page);
+  const box = await row.boundingBox();
+  const nextRow = page.locator('.income-row').nth(1);
+  const nextBox = await nextRow.boundingBox();
+  const money = row.locator('.ledger-money');
+  const moneyStart = await money.boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  const touch = await page.context().newCDPSession(page);
+  try {
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - 32, y }] });
+    const trigger = row.locator('.ledger-delete [role="button"]');
+    await expect(trigger).toBeVisible();
+    await expect(trigger).toBeDisabled();
+    await expect(trigger).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    const firstPosition = await trigger.boundingBox();
+    const firstMoney = await money.boundingBox();
+    expect(firstMoney.x).toBeCloseTo(moneyStart.x - 32, 0);
+    // 继续左滑再反向拖回：图标与金额之间的距离不变，整行和邻行停在原位。
+    for (const distance of [48, 36]) {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - distance, y }] });
+      await expect.poll(async () => (await money.boundingBox()).x).toBeCloseTo(moneyStart.x - distance, 0);
+      expect((await trigger.boundingBox()).x).toBeCloseTo(firstPosition.x - (distance - 32), 0);
+      expect(await row.boundingBox()).toEqual(box);
+      expect(await nextRow.boundingBox()).toEqual(nextBox);
+    }
+    await row.screenshot({ path: screenshot + '-drag.png' });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await waitForMotion(page);
+    // 跨出内容层边缘的图标必须实际可见、可命中，避免自动点击滚动容器后才露出按钮。
+    expect(await trigger.evaluate(button => {
+      const icon = button.querySelector('.category-icon').getBoundingClientRect();
+      return button.contains(document.elementFromPoint(icon.x + icon.width / 2, icon.y + icon.height / 2));
+    })).toBe(true);
+    await row.screenshot({ path: screenshot + '-open.png' });
+    await row.getByRole('button', { name: '删除收入', exact: true }).click();
+    const confirm = page.getByRole('dialog', { name: '删除收入', exact: true });
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: '取消', exact: true }).click();
+  } finally {
+    await touch.detach();
+  }
+}
 
 test('支出筛选放在导入右侧，确定后提交并保留条件', async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 900 });
@@ -17,9 +65,12 @@ test('支出筛选放在导入右侧，确定后提交并保留条件', async ({
   const year = sheet.locator('uni-picker[aria-label="年份"]');
   await filters.click();
   await expect(year).toContainText('全部年份');
-  const yearBox = await year.boundingBox();
-  const typeBox = await sheet.locator('uni-picker[aria-label="类型"]').boundingBox();
-  expect(Math.abs(yearBox.y - typeBox.y)).toBeLessThanOrEqual(1);
+  // 同一帧比较两栏，避免入场动画在两次跨进程取坐标之间移动弹层。
+  const rowOffset = await sheet.evaluate(element => {
+    const top = label => element.querySelector('uni-picker[aria-label="' + label + '"]').getBoundingClientRect().top;
+    return Math.abs(top('年份') - top('类型'));
+  });
+  expect(rowOffset).toBeLessThanOrEqual(1);
   await picker(page, '年份', '2026');
   await sheet.getByRole('textbox', { name: '备注' }).fill('模拟交通');
   await sheet.getByRole('button', { name: '关闭筛选' }).click();
@@ -75,7 +126,7 @@ for (const width of [390, 768, 1440]) {
         await page.route(`**/api/${kind}/query**`, (route) => {
           const year = new URL(route.request().url()).searchParams.get('year');
           const items = kind === 'income' && year ? records.filter(row => row.incomeDate.startsWith(year + '-')) : records;
-          return route.fulfill({ json: { code: 0, message: null, data: { items, total: items.length } } });
+          return route.fulfill({ json: { code: 0, message: null, data: { items, total: items.length, totalAmount: items.reduce((sum, row) => sum + row[kind === 'income' ? 'grossAmount' : 'bookkeepingAmount'], 0).toFixed(2) } } });
         });
         await pullDown(page, '.mobile-page-scroll');
         await expect(page.locator('.ledger-row')).toHaveCount(3);
@@ -85,6 +136,7 @@ for (const width of [390, 768, 1440]) {
         const directory = require('node:path').resolve('artifacts/finance-compact');
         require('node:fs').mkdirSync(directory, { recursive: true });
         await page.screenshot({ path: `${directory}/${kind}-${width}-${theme}-records.png` });
+        if (kind === 'income') await checkIncomeSwipe(page, `${directory}/income-${width}-${theme}-swipe`);
         await page.locator('.ledger-row').last().scrollIntoViewIfNeeded();
         await page.screenshot({ path: `${directory}/${kind}-${width}-${theme}-last-record.png` });
         const geometry = await page.locator('.ledger-row').evaluateAll((elements) => elements.map((element) => {
@@ -147,4 +199,46 @@ for (const width of [390, 768, 1440]) {
       expect(errors).toEqual([]);
     });
   }
+}
+
+for (const kind of ['income', 'expense']) {
+  test(`收支明细按全部结果合计并在分页前排序 ${kind}`, async ({ page, apiMock }) => {
+    const ok = data => ({ json: { code: 0, message: null, data } });
+    const records = Array.from({ length: 51 }, (_, index) => ({
+      id: String(index + 1), grossAmount: index + 1, bookkeepingAmount: index + 1,
+      incomeDate: '2026-10-01', expenseTime: '2026-10-01 00:00:00', remark: '模拟账目',
+    }));
+    const requests = [];
+    await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'ledger-fixture'));
+    apiMock({
+      'GET /api/user/info': ok({ id: '1', nickname: '模拟用户' }),
+      'GET /api/auth/secondary-lock/menus': ok([]),
+      'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
+      'GET /api/userDictType/getByDictType': ok({ dictDetailList: [] }),
+      ['GET /api/' + kind + '/statisticsByMonth']: ok([]),
+      ['GET /api/' + kind + '/query']: request => {
+        const params = Object.fromEntries(new URL(request.url()).searchParams);
+        requests.push(params);
+        const ordered = params.sort === 'AMOUNT_DESC' ? records.slice().reverse() : records;
+        const start = (Number(params.page) - 1) * Number(params.pageSize);
+        return ok({ items: ordered.slice(start, start + Number(params.pageSize)), total: 51, totalAmount: '1326.00' });
+      },
+    });
+    await page.goto('/#/pages/finance/' + kind);
+    const amounts = page.locator('.ledger-money');
+    const summary = page.locator('.filter-footer .summary');
+    await expect(amounts).toHaveCount(50);
+    await expect(summary).toHaveText('51 笔 · 合计 ¥1326.00');
+    await filterButton(page, kind).click();
+    await picker(page, '排序', '金额降序');
+    await filterSheet(page).getByRole('button', { name: '确定', exact: true }).click();
+    await expect(amounts.first()).toHaveText('¥51.00');
+    expect(requests.at(-1)).toMatchObject({ page: '1', sort: 'AMOUNT_DESC' });
+    await page.locator('.mobile-page-scroll').hover();
+    await page.mouse.wheel(0, 100000);
+    await expect(amounts).toHaveCount(51);
+    await expect(amounts.last()).toHaveText('¥1.00');
+    expect(requests.at(-1)).toMatchObject({ page: '2', sort: 'AMOUNT_DESC' });
+    await expect(summary).toHaveText('51 笔 · 合计 ¥1326.00');
+  });
 }

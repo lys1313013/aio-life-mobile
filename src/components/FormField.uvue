@@ -28,16 +28,18 @@ const props = withDefaults(
     password?: boolean;
     revealable?: boolean;
     inputType?: string;
-    appearance?: 'soft' | 'search';
+    appearance?: 'soft' | 'search' | 'inline';
     textareaSize?: 'regular' | 'compact';
   }>(),
   { modelValue: '', kind: 'text', options: () => [], hideLabel: false },
 );
 const softAppearance = computed(() => !insideModal && props.appearance === 'soft');
+const inlineSelector = computed(() => props.kind === 'selector' && props.appearance === 'inline');
 const inputClasses = computed(() => [
   themeClass('form-field-input'),
   {
     'form-field-input-soft': softAppearance.value,
+    'form-field-inline-input': inlineSelector.value,
     'form-field-input-search': !insideModal && props.appearance === 'search',
     'form-field-textarea-compact': props.kind === 'textarea' && (props.textareaSize === 'compact' || (props.appearance === 'soft' && props.textareaSize !== 'regular')),
   },
@@ -81,6 +83,7 @@ function change(event) {
       <picker
         v-else-if="kind === 'time' || kind === 'selector'"
         class="form-field-picker"
+        :class="{ 'form-field-inline-picker': inlineSelector }"
         :mode="kind"
         :value="kind === 'selector' ? Math.max(0, options.indexOf(modelValue)) : modelValue"
         :range="options"
@@ -89,7 +92,7 @@ function change(event) {
         :aria-required="!!required"
         @change="change"
         ><view class="form-field-input form-field-picker-input" :class="inputClasses"
-          ><text :style="modelValue ? appTextColor() : {}" class="form-field-picker-value" :class="[{ 'form-field-placeholder': !modelValue }, themeClass({ 'form-field-placeholder': !modelValue })]">{{ modelValue || placeholder || '请选择' }}</text
+          ><text :style="modelValue ? appTextColor() : {}" class="form-field-picker-value" :class="[{ 'form-field-placeholder': !modelValue, 'form-field-inline-value': inlineSelector }, themeClass({ 'form-field-placeholder': !modelValue })]">{{ modelValue || placeholder || '请选择' }}</text
           ><view v-if="kind === 'selector'" class="form-field-picker-arrow"><AppIcon name="lucide:chevron-down" :size="16" /></view></view
         ></picker
       >
@@ -257,6 +260,20 @@ color: inherit;
 @media (max-width: 374px) {
   .form-field-date-input { padding: 0 $space-inline; gap: $space-detail; }
 }
+// 行内选择器按内容取宽，外层 picker 保留完整触控区域。
+.form-field-inline-picker {
+  width: auto;
+  min-width: $space-controlMin;
+  min-height: $space-controlMin;
+  box-sizing: border-box;
+  padding-top: calc(($space-controlMin - $space-compactRowMin) / 2);
+}
+.form-field-inline-input {
+  min-height: $space-compactRowMin;
+  padding: 0 $space-inline;
+  gap: $space-detail;
+}
+.form-field-inline-value { flex: none; }
 .form-field-picker-arrow {
   flex-shrink: 0;
 }

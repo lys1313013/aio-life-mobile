@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import ConfirmAction from '../../../components/ConfirmAction.uvue';
 import MobileButton from '../../../components/MobileButton.uvue';
-import { themeClass } from '../../../services/theme.ts';
+import { isDark, themeClass } from '../../../services/theme.ts';
 import spacing from '../../../styles/spacing.json';
 
 const props = defineProps<{
@@ -22,11 +22,16 @@ const kindLabel = computed(() => expense.value ? '支出' : '收入');
 const emit = defineEmits(['edit', 'select', 'open', 'close']);
 // 操作区容纳一个至少 44px 的按钮，两侧留公共行内间距。
 const actionWidth = spacing.controlMin + spacing.inline * 2;
-const offset = ref(0);
+const offset = ref(props.opened ? -actionWidth : 0);
 const dragging = ref(false);
+const actionVisible = ref(props.opened);
+const actionEnabled = computed(() => props.opened && !dragging.value && !props.selecting);
 let startX = 0, startY = 0, startOffset = 0;
 let direction = '', tracking = false, suppressClickUntil = 0;
-watch(() => props.opened, (opened) => { offset.value = opened ? -actionWidth : 0; });
+watch(() => props.opened, (opened) => {
+  if (opened) actionVisible.value = true;
+  offset.value = opened ? -actionWidth : 0;
+});
 watch(() => props.selecting, () => { cancel(); emit('close'); });
 const summary = computed(() => {
   const remark = String(props.row.remark || '').trim();
@@ -61,6 +66,7 @@ function move(event: any) {
   if (direction === 'horizontal') {
     dragging.value = true;
     offset.value = Math.max(-actionWidth, Math.min(0, startOffset + dx));
+    actionVisible.value = offset.value < 0;
     suppressClickUntil = Date.now() + 400;
     // 仅横向手势阻止默认行为，纵向仍交给页面滚动/下拉刷新。
     event.preventDefault?.();
@@ -87,14 +93,18 @@ function activate() {
   if (props.opened) { emit('close'); return; }
   emit(props.selecting ? 'select' : 'edit');
 }
+function finishSlide() {
+  if (offset.value === 0) actionVisible.value = false;
+}
 </script>
 <template>
   <view class="ledger-row" :class="[expense ? 'expense-row' : 'income-row', themeClass('ledger-row'), { 'ledger-row-first': first, 'ledger-row-last': last }]">
     <view v-if="!first" class="ledger-divider" :class="themeClass('ledger-divider')" />
     <view class="ledger-clip">
+      <!-- 内容与末端操作共用位移。相对定位不改变行高，也让确认框按视口定位。 -->
       <view class="ledger-content" :class="[themeClass('ledger-content'), { 'ledger-dragging': dragging }]"
-        :style="{ transform: 'translateX(' + offset + 'px)' }"
-        @touchstart="start" @touchmove="move" @touchend="finish" @touchcancel="cancel">
+        :style="{ left: offset + 'px' }"
+        @touchstart="start" @touchmove="move" @touchend="finish" @touchcancel="cancel" @transitionend="finishSlide">
         <view v-if="selecting" class="ledger-select">
           <MobileButton :label="selected ? '取消选择' : '选择'" variant="quiet"
             :icon="selected ? 'ant-design:check-square-outlined' : 'ant-design:border-outlined'" @click="emit('select')" />
@@ -113,15 +123,11 @@ function activate() {
           <text v-if="expense && row.deviceName" class="ledger-detail" :class="themeClass('ledger-detail')">{{ row.deviceName }}</text>
           <text v-if="differentAmount" class="ledger-detail" :class="themeClass('ledger-detail')">交易金额 ¥{{ Number(row.transactionAmount).toFixed(2) }}</text>
         </view>
+        <view v-if="actionVisible && !selecting" class="ledger-delete" :aria-hidden="!actionEnabled">
+          <ConfirmAction :label="'删除' + kindLabel" :action="remove" :trigger-disabled="!actionEnabled"
+            :trigger-icon-color="isDark ? '#fb7185' : '#bc2639'" />
+        </view>
       </view>
-    </view>
-    <!-- 确认框放在裁剪区和 transform 外，保持相对于屏幕定位。 -->
-    <view v-if="opened && !dragging && !selecting" class="ledger-delete">
-      <ConfirmAction :label="'删除' + kindLabel" :action="remove">
-        <template #default="{ open, busy }">
-          <MobileButton :label="'删除' + kindLabel" icon="ant-design:delete-outlined" danger :loading="busy" @click="open" />
-        </template>
-      </ConfirmAction>
     </view>
   </view>
 </template>
@@ -143,7 +149,7 @@ border-radius: inherit;
 border-radius: 12px;
 /* #endif */
  }
-.ledger-content { display: flex; flex-direction: row; align-items: center; gap: $space-inline; background-color: #fff; transition: transform 180ms ease; touch-action: pan-y; }
+.ledger-content { position: relative; overflow: visible; display: flex; flex-direction: row; align-items: center; gap: $space-inline; background-color: #fff; transition: left 180ms ease; touch-action: pan-y; }
 .ledger-content-dark { background-color: #1c1e22; }
 .ledger-dragging { transition: none; }
 .ledger-select { padding-left: $space-card; flex-shrink: 0; }
@@ -156,5 +162,5 @@ border-radius: 12px;
 .ledger-detail { @include type-style('caption'); color: $text-secondary-light; overflow-wrap: anywhere; }
 .ledger-date { margin-left: auto; @include type-style('caption'); color: $text-secondary-light; flex-shrink: 0; }
 .ledger-detail-dark { color: $text-secondary-dark; }
-.ledger-delete { position: absolute; right: 0; top: 0; bottom: 0; width: $space-controlMin + $space-inline * 2; display: flex; align-items: center; justify-content: center; }
+.ledger-delete { position: absolute; overflow: visible; left: 100%; top: 0; bottom: 0; width: $space-controlMin + $space-inline * 2; display: flex; align-items: center; justify-content: center; }
 </style>

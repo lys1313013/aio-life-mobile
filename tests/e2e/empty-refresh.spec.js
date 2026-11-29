@@ -21,7 +21,7 @@ async function prepare(page, width, theme) {
 }
 const cases = [
   { route: 'finance/cards', empty: '暂无储蓄卡', path: '/api/bank-cards', data: [], extra: { 'GET /api/bank-cards/banks': ok([]), 'GET /api/bank-cards/tags': ok([]) } },
-  { route: 'finance/expense', empty: '暂无记录', path: '/api/expense/query', data: { items: [], total: 0 }, extra: { 'GET /api/userDictType/getByDictType': ok({ dictDetailList: [] }), 'GET /api/expense/statisticsByMonth': ok([]) } },
+  { route: 'finance/expense', empty: '暂无记录', path: '/api/expense/query', data: { items: [], total: 0, totalAmount: '0.00' }, extra: { 'GET /api/userDictType/getByDictType': ok({ dictDetailList: [] }), 'GET /api/expense/statisticsByMonth': ok([]) } },
   { route: 'mcp/index', empty: '暂无 MCP 工具', path: '/api/mcp/tools', data: [], scroller: '.category-pager-scroll' },
   { route: 'relationship/index', empty: '暂无人物', path: '/api/relationships/graph', data: { nodes: [], edges: [] }, extra: { 'POST /api/relationships/persons': ok(null) } },
 ];
@@ -94,7 +94,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       ...common(),
       'GET /api/user/info': async () => { await profile.promise; return ok(user); },
       'GET /api/userDictType/getByDictType': request => { businessCalls.push(new URL(request.url()).pathname); return ok({ dictDetailList: [] }); },
-      ['GET /api/' + kind + '/query']: async request => { businessCalls.push(new URL(request.url()).pathname); await records.promise; return ok({ items: [], total: 0 }); },
+      ['GET /api/' + kind + '/query']: async request => { businessCalls.push(new URL(request.url()).pathname); await records.promise; return ok({ items: [], total: 0, totalAmount: '0.00' }); },
       ['GET /api/' + kind + '/statisticsByMonth']: async request => { businessCalls.push(new URL(request.url()).pathname); await records.promise; return ok([]); },
     });
     try {

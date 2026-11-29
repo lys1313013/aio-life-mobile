@@ -15,7 +15,7 @@ for (const kind of ['expense', 'income']) {
         expenseTypeId: '81', incomeTypeId: '81', payTypeId: '82',
         expenseTime: '2026-10-11 12:00:00', incomeDate: '2026-10-11', remark: '模拟账目',
       }));
-      await page.route(`**/api/${kind}/query*`, route => route.fulfill({ json: { code: 0, data: { items: rows, total: rows.length } } }));
+      await page.route(`**/api/${kind}/query*`, route => route.fulfill({ json: { code: 0, data: { items: rows, total: rows.length, totalAmount: (rows.length * 12).toFixed(2) } } }));
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
       await page.goto(`/#/pages/finance/${kind}`);

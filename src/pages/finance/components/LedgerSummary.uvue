@@ -1,0 +1,45 @@
+<script setup lang="ts">
+import FormField from '../../../components/FormField.uvue';
+import MetricCard from '../../../components/MetricCard.uvue';
+
+defineProps<{
+  title: string;
+  year: string;
+  years: string[];
+  total?: number;
+  annual?: number;
+  average?: number;
+  loading?: boolean;
+  disabled?: boolean;
+}>();
+const emit = defineEmits(['update:year']);
+
+function amount(value?: number) {
+  return value == null ? '' : value.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+</script>
+<template>
+  <view class="ledger-summary-cards ui-gap-sm ui-section">
+    <view class="summary-total">
+      <MetricCard compact :label="'总' + title" :value="amount(total)" unit="元" prominent :loading="loading">
+        <template #action>
+          <view class="year-control">
+            <FormField compact hide-label appearance="inline" label="选择年份" kind="selector" :options="years"
+              :model-value="year" :disabled="disabled" @update:model-value="emit('update:year', $event)" />
+          </view>
+        </template>
+      </MetricCard>
+    </view>
+    <view class="ui-row">
+      <MetricCard compact :label="year + '年总' + title" :value="amount(annual)" unit="元" :loading="loading" />
+      <MetricCard compact :label="'月均' + title" :value="amount(average)" unit="元" :loading="loading" />
+    </view>
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../../../styles/spacing.scss';
+@use '../../../styles/spacing-tokens' as *;
+.ledger-summary-cards { display: flex; flex-direction: column; }
+.summary-total { display: flex; flex-direction: row; }
+.year-control { flex-shrink: 0; }
+</style>

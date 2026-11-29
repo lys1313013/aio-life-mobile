@@ -10,7 +10,7 @@ async function openExpense(page) {
     { id: '9007199254741002', bookkeepingAmount: 20, transactionAmount: 25, expenseTypeId: '81', payTypeId: '82', expenseTime: '2026-09-01 12:30:00', expenseDesc: '模拟食堂(99999999999999999999)', counterparty: '模拟餐饮公司' },
   ];
   const state = { rows, deleted: [], fail: true };
-  await page.route('**/api/expense/query*', route => route.fulfill({ json: { code: 0, data: { items: state.rows, total: state.rows.length } } }));
+  await page.route('**/api/expense/query*', route => route.fulfill({ json: { code: 0, data: { items: state.rows, total: state.rows.length, totalAmount: state.rows.reduce((sum, row) => sum + row.bookkeepingAmount, 0).toFixed(2) } } }));
   await page.route('**/api/expense/900719925474100*', route => {
     state.deleted.push(route.request().url().split('/').at(-1));
     if (state.fail) return route.fulfill({ json: { code: 1, message: '模拟删除失败' } });
@@ -64,7 +64,7 @@ test('左滑不误触编辑，删除失败可重试且使用字符串 ID', async
   await page.getByRole('button', { name: '确认', exact: true }).click();
   await expect(page.locator('.expense-row')).toHaveCount(1);
   expect(state.deleted).toEqual(['9007199254741001', '9007199254741001']);
-  await expect(page.locator('.filter-footer')).toContainText('1 笔 · 已加载合计 ¥20.00');
+  await expect(page.locator('.filter-footer')).toContainText('1 笔 · 合计 ¥20.00');
 });
 test('纵向手势不展开删除；换行左滑收起上一行，右滑关闭', async ({ page }) => {
   await openExpense(page);

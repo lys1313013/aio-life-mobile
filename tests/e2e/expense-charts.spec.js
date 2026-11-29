@@ -30,6 +30,26 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await openExpense(page, months);
+    const summary = page.locator('.ledger-summary-cards');
+    await expect(summary.locator('.metric-number')).toHaveText(['1,050.00', '1,050.00', '350.00']);
+    const [total, annual, average] = await Promise.all(
+      (await summary.locator('.metric-card').all()).map(card => card.boundingBox()),
+    );
+    const yearControl = await summary.locator('uni-picker[aria-label="选择年份"]').boundingBox();
+    const yearFrame = await summary.locator('.year-control .form-field-input').boundingBox();
+    expect(yearFrame.width).toBeLessThanOrEqual(80);
+    expect(yearFrame.height).toBeLessThan(yearControl.height);
+    const totalValue = await summary.locator('.summary-total .metric-number').boundingBox();
+    expect(yearControl.height).toBeGreaterThanOrEqual(44);
+    expect(totalValue.y).toBeLessThan(yearControl.y + yearControl.height);
+    expect(totalValue.x + totalValue.width).toBeLessThanOrEqual(yearControl.x);
+    expect(yearControl.x).toBeGreaterThan(total.x + total.width / 2);
+    expect(yearControl.y + yearControl.height).toBeLessThanOrEqual(total.y + total.height);
+    expect(annual.y).toBeGreaterThanOrEqual(total.y + total.height);
+    expect(annual.y).toBe(average.y);
+    expect(annual.x).toBeLessThan(average.x);
+    expect(Math.abs(annual.width - average.width)).toBeLessThanOrEqual(1);
+    await summary.screenshot({ path: `artifacts/expense-charts/summary-${width}-${theme}.png` });
     await expect(page.locator('.chart-period-value, .chart-y-unit')).toHaveCount(0);
     await expect(page.locator('.mini-chart uni-picker')).toHaveCount(0);
     const chart = page.getByRole('figure', { name: '支出走势', exact: true });
@@ -108,6 +128,7 @@ test('全年月份、年份切换与饼图重绘', async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 1000 });
   await page.locator('uni-picker[aria-label="选择年份"]').click();
   await page.locator('.uni-picker-item').filter({ hasText: new RegExp('^' + (year - 1) + '$') }).filter({ visible: true }).click();
+  await expect(page.locator('.ledger-summary-cards .metric-number')).toHaveText(['9,288.00', '888.00', '888.00']);
   await expect(page.getByRole('slider')).toHaveAttribute('aria-valuetext', '2月 支出888.00元');
   await expect(page.getByRole('tooltip')).toHaveCount(0);
   await page.getByRole('slider').press('ArrowRight');

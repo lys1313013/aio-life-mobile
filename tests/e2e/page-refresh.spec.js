@@ -36,7 +36,7 @@ async function fixtures(page) {
     const items = url.searchParams.get('statuses') === 'in_progress' ? books : [];
     return { items: items.slice((current - 1) * size, current * size), total: items.length };
   });
-  await route('/expense/query', { items: [{ id: '1', bookkeepingAmount: 12, expenseDesc: '模拟支出', expenseTime: '2026-10-05 12:00:00', expenseTypeId: 'type', payTypeId: 'type' }], total: 1 });
+  await route('/expense/query', { items: [{ id: '1', bookkeepingAmount: 12, expenseDesc: '模拟支出', expenseTime: '2026-10-05 12:00:00', expenseTypeId: 'type', payTypeId: 'type' }], total: 1, totalAmount: '12.00' });
   await route('/expense/statisticsByMonth', []);
   return { calls, timeQueries, errors };
 }

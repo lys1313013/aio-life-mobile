@@ -22,7 +22,7 @@ async function fixture(kind = 'expense', count = 101, initialCreate = false) {
     fetchLedger: async (_kind, { page, pageSize }) => {
       calls.push(['list', page]);
       if (controls.listFailure) throw Error('模拟列表失败');
-      const snapshot = { items: server.slice((page - 1) * pageSize, page * pageSize).map(x => ({ ...x })), total: server.length };
+      const snapshot = { items: server.slice((page - 1) * pageSize, page * pageSize).map(x => ({ ...x })), total: server.length, totalAmount: server.reduce((sum, row) => sum + Number(row[kind === 'expense' ? 'bookkeepingAmount' : 'grossAmount']), 0).toFixed(2) };
       const pending = controls.pendingList; controls.pendingList = null;
       if (pending) await pending.promise;
       return snapshot;
