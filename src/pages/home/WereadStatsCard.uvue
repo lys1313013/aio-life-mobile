@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import DashboardSection from '../../components/DashboardSection.uvue'
+import LoadingIndicator from '../../components/LoadingIndicator.uvue'
 import { request } from '../../services/api.ts'
 import { session } from '../../services/session.ts'
 import { menuVisualState, menuVisuals } from '../../services/menu-visuals.ts'
@@ -184,7 +185,7 @@ defineExpose({ refresh, checkAccess })
   <view v-if="visible" class="weread-stats-card">
     <DashboardSection
       title="阅读统计" :icon="visual.icon" :icon-color="visual.iconColor" :height="height" :auto-height="!height"
-      :loading="!state.data && !state.error && !state.locked" :updating="state.loading && !!state.data"
+      :loading="!state.data && !state.error && !state.locked" :updating="state.loading && !!state.data" custom-update-indicator
       :retain-content="!!state.data" :error="state.error" :locked="state.locked" :refresh-disabled="refreshDisabled"
       navigable title-label="查看微信读书" @navigate="openPage" @unlock="unlockCard" @refresh="manualRefresh"
     >
@@ -233,6 +234,9 @@ defineExpose({ refresh, checkAccess })
           </view>
           <view v-if="selectedBucket" class="weread-stats-tip" :class="{ 'weread-stats-tip-dark': isDark }"><text class="weread-stats-tip-text" :class="{ 'weread-stats-tip-text-dark': isDark }">{{ selectedText }}</text></view>
           <view v-if="state.data.totalSeconds === 0" class="weread-stats-empty"><text class="weread-stats-empty-text" :class="{ 'weread-stats-caption-dark': isDark }">{{ emptyText }}</text></view>
+          <view v-if="state.loading" class="weread-stats-updating" :class="{ 'weread-stats-updating-dark': isDark }">
+            <LoadingIndicator ring label="正在更新阅读统计" />
+          </view>
         </view>
         <view class="weread-stats-labels" :class="{ 'weread-stats-labels-dense': displayGranularity === 'month' }">
           <view v-for="(bucket, index) in buckets" :key="bucket.key" class="weread-stats-label-cell">
@@ -248,6 +252,7 @@ defineExpose({ refresh, checkAccess })
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
 
 .weread-stats-card { width: 100%; }
 .weread-stats-modes { position: relative; z-index: 1; display: flex; flex-direction: row; align-items: center; border-radius: 10px; background-color: #f4f4f5; height: $space-compactRowMin; }
@@ -273,6 +278,8 @@ defineExpose({ refresh, checkAccess })
 .weread-stats-text-dark { color: #ececf0; }
 .weread-stats-caption-dark { color: #a1a1aa; }
 .weread-stats-chart { position: relative; width: 100%; margin-top: $space-inline; border-bottom: 1px solid rgba(128, 128, 128, 0.15); }
+.weread-stats-updating { position: absolute; top: 0; right: 0; bottom: 0; left: 0; align-items: center; justify-content: center; pointer-events: none; background-color: rgba($theme-surface-light, 0.4); }
+.weread-stats-updating-dark { background-color: rgba($theme-surface-dark, 0.4); }
 .weread-stats-bars { display: flex; flex-direction: row; align-items: flex-end; gap: $space-detail; height: 100%; }
 .weread-stats-bars-dense { gap: 1px; }
 .weread-stats-bar-hit { display: flex; flex-direction: row; flex: 1; min-width: 0; height: 100%; align-items: flex-end; justify-content: center; padding: 0; margin: 0; border: 0; background-color: transparent; }

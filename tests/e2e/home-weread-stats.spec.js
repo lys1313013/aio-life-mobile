@@ -126,6 +126,7 @@ for (const width of [390, 820, 1440]) {
 
       const modes = target.getByRole('group', { name: '阅读统计粒度' });
       const month = modes.getByRole('button', { name: '按月统计' });
+      const updating = target.getByRole('status', { name: '正在更新阅读统计' });
       let releaseMonth;
       fixture.state.monthGate = new Promise(resolve => { releaseMonth = resolve; });
       try {
@@ -137,11 +138,16 @@ for (const width of [390, 820, 1440]) {
           await expect(button).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
         }
         await expect(modes).toHaveCSS('background-color', trackColor);
+        await expect(target.locator('.weread-stats-chart').getByRole('status', { name: '正在更新阅读统计' })).toBeVisible();
+        await expect(target).toContainText('本周');
+        await expect(target.locator('.weread-stats-bar-hit')).toHaveCount(7);
+        expect((await cardBody.boundingBox()).height).toBe(loadedBox.height);
         await target.screenshot({ path: info.outputPath('stats-month-loading.png') });
       } finally {
         releaseMonth();
       }
       await expect(target).toContainText('本月');
+      await expect(updating).toHaveCount(0);
       await expect(month).toBeEnabled();
       await expect(target.locator('.weread-stats-bar-hit')).toHaveCount(30);
       expect(fixture.calls().some(call => call.includes('granularity=month'))).toBe(true);
