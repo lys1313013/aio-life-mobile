@@ -101,6 +101,12 @@ test('堆叠柱和折线输出 SVG，滚动后的触摸坐标按当前容器换�
   assert.match(h.svg(), /stroke="#427bea"/)
   assert.match(h.svg(), /stroke="#34373d"/)
   assert.equal(h.imageLoading.value, false)
+  h.props.height = options.chartHeight + spacing.controlMin
+  await nextTick()
+  await nextTick()
+  assert.ok(h.svg().includes(`width="360" height="${h.props.height}"`))
+  const resizedLayout = h.events.filter(([event]) => event === 'layout').at(-1)[1]
+  assert.equal(resizedLayout.axisTop, layout.axisTop + spacing.controlMin)
   h.bounds.width = 480
   await h.resize()
   assert.match(h.svg(), /width="480"/)
@@ -129,4 +135,25 @@ test('环图保留中文和扇区点选，图片加载失败可重试', async t 
   assert.deepEqual(h.events.at(-1), ['select', 0])
   await h.select({ changedTouches: [{ clientX: left + width / 2, clientY: top + 114 }] })
   assert.deepEqual(h.events.at(-1), ['leave'])
+})
+
+test('收支分类的角分与净退款都按有符号金额堆叠', async t => {
+  const series = [
+    { name: '餐饮', color: '#427bea', values: [0.2, 0] },
+    { name: '交通', color: '#20a574', values: [0.1, -0.3] },
+    { name: '日用', color: '#e7a638', values: [-0.15, 0] },
+  ]
+  const option = options.buildChartOption(['1月', '2月'], series, {
+    kind: 'bar', stacked: true, showScale: true, dark: false, width: 360, selected: 0, selectionActive: false,
+  })
+  const chart = harness(t, option)
+  await chart.initialize()
+  const layout = chart.events.find(([event]) => event === 'layout')[1]
+  const ticks = layout.axisTicks.map(tick => tick.value)
+  assert.ok(ticks.some(value => value < 0) && ticks.some(value => value > 0 && value < 1))
+  const [food, travel, household] = layout.series.map(item => item.points[0].bar)
+  assert.equal(food.x, travel.x)
+  assert.ok(Math.abs(food.y + food.height - travel.y) < 1, '正向分类从上一段的顶端开始')
+  assert.equal(food.y, household.y)
+  assert.ok(food.height < 0 && travel.height < 0 && household.height > 0, '退款从零轴向下绘制')
 })

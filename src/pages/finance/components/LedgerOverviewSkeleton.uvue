@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import LedgerSummary from './LedgerSummary.uvue';
-import AioChart from '../../../components/AioChart.uvue';
+import LedgerTrend from './LedgerTrend.uvue';
 import ContentSkeleton from '../../../components/ContentSkeleton.uvue';
 import { useAppLayout } from '../../../services/app-layout.ts';
 const props = defineProps<{ kind: string; year: string; years: string[]; disabled?: boolean }>();
@@ -14,7 +14,7 @@ const { appGridItem } = useAppLayout();
     <LedgerSummary :title="title" :year="year" :years="years" :disabled="disabled" loading
       @update:year="emit('update:year', $event)" />
     <view class="chart-grid ui-gap-md">
-      <AioChart :style="appGridItem(1, 'section', [[700, 2]], false)" :label="title + '走势'" kind="bar" period-controls loading :labels="[]" :series="[{ name: title, values: [] }]" unit="元" />
+      <LedgerTrend :style="appGridItem(1, 'section', [[700, 2]], false)" :title="title" loading :labels="[]" :totals="[]" :categories="[]" />
       <ContentSkeleton :style="appGridItem(1, 'section', [[700, 2]], false)" variant="chart" />
     </view>
   </view>

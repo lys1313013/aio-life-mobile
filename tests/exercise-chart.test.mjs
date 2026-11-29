@@ -108,7 +108,7 @@ test('月度分类型按运动日去重，保留跨年顺序、Web 类型顺序�
 test('堆叠共用基线、整数刻度和直角宽柱，不改变普通图表', () => {
   const settings = { dark: false, kind: 'bar', selected: 0, selectionActive: false, showScale: true, width: 300 }
   const series = [{ name: '散步', values: [3] }, { name: '深蹲', values: [2] }]
-  const stacked = buildChartOption(['2026-01'], series, { ...settings, stacked: true })
+  const stacked = buildChartOption(['2026-01'], series, { ...settings, stacked: true, integerValues: true })
   assert.deepEqual(stacked.series.map(item => item.stack), ['total', 'total'])
   assert.equal(stacked.series[0].barWidth, '72%')
   assert.equal(stacked.series[0].data[0].itemStyle.borderRadius, undefined)

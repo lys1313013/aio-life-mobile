@@ -1,6 +1,7 @@
 const { test, expect } = require('./support/test');
 const { setup } = require('./qa-domains-fixtures');
 const { picker } = require('./qa-domains-ui');
+const { stableBox } = require('./support/geometry');
 
 test.use({ hasTouch: true });
 
@@ -23,7 +24,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
     },
   }));
   await page.route('**/api/userDictType/getByDictType?*', route => route.fulfill({
-    json: { code: 0, message: null, data: { dictDetailList: [{ id: '81', dictLabel: '工资' }, { id: '82', dictLabel: '奖金' }] } },
+    json: { code: 0, message: null, data: { dictDetailList: [{ id: '81', dictLabel: '工资', color: '#398669' }, { id: '82', dictLabel: '奖金', color: '#d08d45' }] } },
   }));
   await page.route('**/api/income/query?*', route => route.fulfill({
     json: { code: 0, message: null, data: { items: [
@@ -34,6 +35,12 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
   await expect(page.getByRole('button', { name: '统计', exact: true })).toHaveCount(0);
   const chart = page.getByRole('figure', { name: '收入类型分布', exact: true });
   await expect(chart).toBeVisible();
+  const trend = page.getByRole('figure', { name: '收入走势', exact: true });
+  const byCategory = trend.getByRole('button', { name: '分类', exact: true });
+  const totalMode = trend.getByRole('button', { name: '总额', exact: true });
+  await expect(byCategory).toHaveAttribute('aria-pressed', 'true');
+  await expect(trend.getByRole('button', { name: '工资', exact: true }).locator('.chart-stack-swatch')).toHaveCSS('background-color', 'rgb(57, 134, 105)');
+  await expect(trend.getByRole('slider')).toHaveAttribute('aria-valuetext', '3月 工资3,000.00元，奖金30.00元');
   await expect(page.locator('.mini-chart uni-picker')).toHaveCount(0);
   const summary = page.locator('.ledger-summary-cards');
   await expect(summary.locator('.summary-total uni-picker[aria-label="选择年份"]')).toBeVisible();
@@ -57,9 +64,26 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
   await expect(page.getByRole('button', { name: '查看对应记录', exact: true })).toHaveCount(0);
   require('node:fs').mkdirSync('artifacts/income-charts', { recursive: true });
   await page.screenshot({ path: `artifacts/income-charts/${width}-${theme}.png`, fullPage: true });
+  const stackedHeight = (await stableBox(trend)).height;
+  const monthLabels = trend.locator('.chart-x-label').first();
+  const monthsTop = (await stableBox(monthLabels)).y;
+  const header = await stableBox(trend.locator('.mini-chart-header'));
+  const detailTitle = page.getByText('收入明细', { exact: true });
+  const detailTop = (await stableBox(detailTitle)).y;
+  await totalMode.click();
+  await expect(trend.getByRole('slider')).toHaveAttribute('aria-valuetext', '3月 收入3,030.00元');
+  expect((await stableBox(trend)).height).toBe(stackedHeight);
+  expect((await stableBox(trend.getByRole('slider'))).y).toBe(header.y + header.height);
+  expect((await stableBox(monthLabels)).y).toBe(monthsTop);
+  expect((await stableBox(detailTitle)).y).toBe(detailTop);
+  await byCategory.click();
+  await expect(trend.getByRole('slider')).toHaveAttribute('aria-valuetext', '3月 工资3,000.00元，奖金30.00元');
+  expect((await stableBox(detailTitle)).y).toBe(detailTop);
   // 手机使用滚轮并确认；点击非选中的文字不会提交年份。
   await picker(page, '选择年份', String(year - 1));
   await expect(summary.locator('.metric-number')).toHaveText(['6,720.00', '660.00', '220.00']);
+  await expect(byCategory).toHaveAttribute('aria-pressed', 'true');
+  await expect(trend.getByRole('slider')).toHaveAttribute('aria-valuetext', '3月 工资300.00元，奖金30.00元');
   await expect(chart.locator('.distribution-total')).toHaveText('660.00');
   await expect(chart.locator('.distribution-amount')).toHaveText(['¥600.00', '¥60.00']);
   await expect(chart.locator('.distribution-percent')).toHaveText(['90.9%', '9.1%']);

@@ -12,7 +12,7 @@ import LoadingIndicator from './LoadingIndicator.uvue'
 import typography from '../styles/typography.json'
 import spacing from '../styles/spacing.json'
 
-const props = defineProps<{ option: any; label: string; hoverable?: boolean; swipeable?: boolean }>()
+const props = defineProps<{ option: any; label: string; height?: number; hoverable?: boolean; swipeable?: boolean }>()
 const emit = defineEmits(['layout', 'select', 'width', 'hover', 'leave', 'ready', 'swipe'])
 const instance = getCurrentInstance()
 // #ifndef MP-WEIXIN
@@ -83,9 +83,11 @@ function imageFailed() {
   emit('ready', false)
 }
 // #endif
+function renderHeight() { return props.height ?? chartHeight }
 function paint() {
   if (!chart || !alive) return
   try {
+    if (chart.getHeight() !== renderHeight()) chart.resize({ width, height: renderHeight(), silent: true })
     chart.setOption(props.option, { notMerge: true })
     error.value = ''
     if (props.option.series[0]?.type === 'pie') {
@@ -117,7 +119,7 @@ function paint() {
     })
     renderChart()
     emit('layout', { axisTicks, points, labelWidths: labelWidths(labels), series: annotations, left,
-      axisTop: chartHeight - props.option.grid.bottom + spacing.detail })
+      axisTop: renderHeight() - props.option.grid.bottom + spacing.detail })
   } catch (_) { error.value = '图表加载失败'; emit('ready', false) }
 }
 async function initialize() {
@@ -141,7 +143,7 @@ async function initialize() {
     // #ifdef MP-WEIXIN
     textContext = engine.chartTextContext()
     chart?.dispose()
-    chart = engine.init(null, null, { renderer: 'svg', width, height: chartHeight, ssr: true })
+    chart = engine.init(null, null, { renderer: 'svg', width, height: renderHeight(), ssr: true })
     // #endif
     // #ifndef MP-WEIXIN
     const ctx = await context()
@@ -149,7 +151,7 @@ async function initialize() {
     chart?.dispose()
     textContext = ctx
     chart = engine.init(createChartSurface(ctx), null, {
-      renderer: 'canvas', width, height: chartHeight,
+      renderer: 'canvas', width, height: renderHeight(),
       devicePixelRatio: uni.getWindowInfo().pixelRatio || 1, ssr: true,
     })
     // #endif
@@ -165,7 +167,7 @@ async function resize() {
   if (width !== bounds.width) {
     width = bounds.width
     emit('width', width)
-    chart.resize({ width, height: chartHeight, silent: true })
+    chart.resize({ width, height: renderHeight(), silent: true })
     paint()
   }
 }
@@ -235,12 +237,12 @@ function click(event) {
 }
 useWindowResize(resize)
 onMounted(initialize)
-watch(() => props.option, queuePaint, { deep: true })
+watch([() => props.option, () => props.height], queuePaint, { deep: true })
 onUnmounted(() => { alive = false; generation++; chart?.dispose(); chart = null; textContext = null })
 </script>
 
 <template>
-  <view class="aio-chart-renderer" :aria-busy="loading || imageLoading">
+  <view class="aio-chart-renderer" :style="{ height: renderHeight() + 'px' }" :aria-busy="loading || imageLoading">
     <!-- #ifdef MP-WEIXIN -->
     <view class="aio-chart-surface" @click="click"
       @touchstart="beginTouch" @touchend="endTouch" @touchcancel="cancelTouch">
@@ -265,8 +267,8 @@ onUnmounted(() => { alive = false; generation++; chart?.dispose(); chart = null;
 @use '../styles/typography' as *;
 @use '../styles/spacing-tokens' as *;
 @use '../styles/text-colors' as *;
-.aio-chart-renderer { position: relative; width: 100%; height: 228px; }
-.aio-chart-canvas { width: 100%; height: 228px; }
+.aio-chart-renderer { position: relative; width: 100%; }
+.aio-chart-canvas { width: 100%; height: 100%; }
 /* #ifdef MP-WEIXIN */
 .aio-chart-surface, .aio-chart-image { display: block; width: 100%; height: 100%; }
 .aio-chart-image { pointer-events: none; }

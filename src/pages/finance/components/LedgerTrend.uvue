@@ -1,0 +1,56 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import AioChart from '../../../components/AioChart.uvue'
+import type { ChartSeries } from '../../../services/chart-options.ts'
+import { isDark } from '../../../services/theme.ts'
+
+const props = defineProps<{ title: string; labels: string[]; totals: number[]; categories: ChartSeries[]; loading?: boolean }>()
+const modes = ['总额', '分类']
+const mode = ref('分类')
+const stacked = computed(() => mode.value === '分类')
+const series = computed(() => stacked.value ? props.categories : [{ name: props.title, values: props.totals }])
+</script>
+
+<template>
+  <AioChart :label="title + '走势'" kind="bar" unit="元" period-controls fit-legend :stacked="stacked"
+    :labels="labels" :series="series" :loading="loading">
+    <template #actions>
+      <view class="trend-modes" role="group" :aria-label="title + '走势显示方式'">
+        <view class="mode-track" :class="{ 'mode-track-dark': isDark }" aria-hidden="true" />
+        <button v-for="item in modes" :key="item" class="mode-button" role="button" hover-class="none"
+          :aria-label="item" :aria-pressed="mode === item" :disabled="loading" @click="mode = item">
+          <text class="mode-label" :class="{ 'mode-label-dark': isDark, 'mode-selected': mode === item,
+            'mode-selected-dark': isDark && mode === item }">{{ item }}</text>
+        </button>
+      </view>
+    </template>
+  </AioChart>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/platform' as *;
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/theme-tokens' as *;
+@use '../../../styles/text-colors' as *;
+
+.trend-modes { position: relative; display: flex; flex-direction: row; flex-shrink: 0; align-items: center; padding: 0 $space-micro; }
+// 仅收窄可见底色，两段各自保留完整的 44px 触控区。
+.mode-track { position: absolute; left: 0; right: 0; top: $space-inline; bottom: $space-inline; border-radius: $space-controlMin; background-color: $theme-page-light; }
+.mode-track-dark { background-color: #282b30; }
+.mode-button {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  width: $space-controlMin; height: $space-controlMin; margin: 0; padding: 0; border: 0;
+  @include button-background(transparent); @include borderless-button;
+}
+.mode-label {
+  width: 100%; padding: $space-tight 0; border-radius: $space-controlMin; text-align: center;
+  @include type-style('caption'); color: $text-secondary-light;
+}
+.mode-label-dark { color: $text-secondary-dark; }
+.mode-selected { @include type-style('caption-strong'); color: #27272a; background-color: $theme-surface-light; }
+.mode-selected-dark { color: #f1f2f4; background-color: #40454d; }
+/* #ifdef WEB */
+.mode-button:focus-visible { outline: $space-micro solid $theme-accent-light; outline-offset: -$space-micro; border-radius: $space-controlMin; }
+/* #endif */
+</style>

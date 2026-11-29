@@ -18,7 +18,8 @@ import ConfirmAction from '../../components/ConfirmAction.uvue';
 import FormField from '../../components/FormField.uvue';
 import PageState from '../../components/PageState.uvue';
 import LoadMore from '../../components/LoadMore.uvue';
-import AioChart from '../../components/AioChart.uvue';
+import LedgerTrend from './components/LedgerTrend.uvue';
+import { ledgerCategoryColors, ledgerTrend } from './services/ledger-trend.ts';
 import TypeDistribution from './components/TypeDistribution.uvue';
 import LedgerRow from './components/LedgerRow.uvue';
 import FinanceRecordModal from './components/FinanceRecordModal.uvue';
@@ -102,16 +103,8 @@ const yearAmount = computed(() => statisticsTotal(yearRows.value));
 const monthlyAverage = computed(
   () => yearAmount.value / Math.max(1, yearRows.value.length),
 );
-const distribution = computed(() => {
-  const map: Record<string, number> = {};
-  yearRows.value.forEach((row) =>
-    (row.detail || []).forEach((item) => {
-      const name = item.typeName || '未分类';
-      map[name] = (map[name] || 0) + Number(item.amount || 0);
-    }),
-  );
-  return Object.entries(map).map(([name, value]) => ({ name, value }));
-});
+const categoryColors = computed(() => ledgerCategoryColors(overviewRows.value, types.value));
+const trend = computed(() => ledgerTrend(yearRows.value, categoryColors.value));
 const total = ref<number | null>(null),
   page = ref(1),
   selected = ref<string[]>([]),
@@ -392,21 +385,13 @@ async function removeSelected() {
           </template>
           <LedgerSummary :title="expense ? '支出' : '收入'" v-model:year="overviewYear" :years="overviewYears"
             :total="statisticsTotal(overviewRows)" :annual="yearAmount" :average="monthlyAverage" />
-          <view class="chart-grid ui-gap-md"><AioChart :style="appGridItem(1, 'section', [[700, 2]], false)"
-          :label="expense ? '支出走势' : '收入走势'"
-          kind="bar"
-          period-controls
-          :labels="yearRows.map((row) => String(row.month) + '月')"
-          :series="[
-            {
-              name: expense ? '支出' : '收入',
-              values: yearRows.map((row) => statisticsTotal([row])),
-            },
-          ]"
-          unit="元" /><TypeDistribution :style="appGridItem(1, 'section', [[700, 2]], false)"
-          :label="expense ? '支出类型分布' : '收入类型分布'"
-          :items="distribution"
-      /></view></PageState>
+          <view class="chart-grid ui-gap-md">
+            <LedgerTrend :style="appGridItem(1, 'section', [[700, 2]], false)" :title="expense ? '支出' : '收入'"
+              :labels="trend.labels" :totals="trend.totals" :categories="trend.categories" />
+            <TypeDistribution :style="appGridItem(1, 'section', [[700, 2]], false)"
+              :label="expense ? '支出类型分布' : '收入类型分布'" :items="trend.categories" />
+          </view>
+        </PageState>
       </view>
       <text v-if="!expense" class="section-title ui-section">收入明细</text>
       <FilterSheet :open="showFilters" :error="filterError" @close="showFilters = false" @reset="resetFilters" @apply="applyFilters">

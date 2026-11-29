@@ -24,7 +24,7 @@ function changePage(older: boolean) {
 </script>
 
 <template>
-  <AioChart label="每月运动次数" kind="bar" unit="次" stacked hide-unit hide-values hide-stack-labels
+  <AioChart label="每月运动次数" kind="bar" unit="次" stacked integer-values hide-unit hide-values hide-stack-labels
     :plot-min-width="plotMinWidth" :scroll-key="monthWindow.year" scroll-to-end
     :loading="loading" :labels="monthWindow.labels" :x-labels="monthWindow.xLabels" :series="monthWindow.series"
   >

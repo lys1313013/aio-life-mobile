@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { themeClass } from '../../../services/theme.ts';
+import { financeChartColor } from '../services/ledger-trend.ts';
 import MobileButton from '../../../components/MobileButton.uvue';
 // #ifdef MP-WEIXIN
 import { modalOpen } from '../../../services/modal-presence.ts';
 // #endif
 
-const props = defineProps<{ label: string; items: { name: string; value: number }[]; iconToggle?: boolean; negativeLabel?: string }>();
-const palette = ['#427bea', '#20a574', '#e7a638', '#9560c6', '#e05260', '#29a4b8', '#cf773e', '#688747'];
+const props = defineProps<{ label: string; items: { name: string; value: number; color?: string }[]; iconToggle?: boolean; negativeLabel?: string }>();
 const rows = computed(() => props.items
   .filter((item) => Number.isFinite(Number(item.value)) && Number(item.value) !== 0)
   .slice().sort((a, b) => Number(b.value) - Number(a.value))
-  .map((item, index) => ({ ...item, value: Number(item.value), color: palette[index % palette.length] })));
+  .map((item, index) => ({ ...item, value: Number(item.value), color: item.color || financeChartColor(index) })));
 const expanded = ref(false);
 const canExpand = computed(() => rows.value.length > 5);
 // Only the legend is folded; every category always keeps its own pie sector.

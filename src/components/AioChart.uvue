@@ -4,7 +4,7 @@ import ChartCanvas from './ChartCanvas.uvue'
 import LoadingIndicator from './LoadingIndicator.uvue'
 import { appTextColor } from '../services/app-layout.ts'
 import { isDark, themeClass } from '../services/theme.ts'
-import { buildChartOption, colorChartSeries, layoutChartAxisLabels, layoutStackedBarLabels, validateChartData } from '../services/chart-options.ts'
+import { buildChartOption, chartHeight, colorChartSeries, layoutChartAxisLabels, layoutStackedBarLabels, validateChartData } from '../services/chart-options.ts'
 import type { ChartSeries } from '../services/chart-options.ts'
 import typography from '../styles/typography.json'
 import spacing from '../styles/spacing.json'
@@ -13,7 +13,7 @@ import { useWindowResize } from '../services/window-resize.ts'
 const props = withDefaults(defineProps<{
   label: string; labels: string[]; series: ChartSeries[]; kind?: string; unit?: string;
   compact?: boolean; periodControls?: boolean; selectable?: boolean;
-  hidePeriodSelector?: boolean; hideLegend?: boolean; hideScale?: boolean; hideTitle?: boolean; hideUnit?: boolean;
+  hidePeriodSelector?: boolean; hideLegend?: boolean; fitLegend?: boolean; hideScale?: boolean; hideTitle?: boolean; hideUnit?: boolean;
   hideValues?: boolean; showEndValues?: boolean; showBarValues?: boolean; xLabels?: string[]; loading?: boolean;
   stacked?: boolean; swipeable?: boolean; floatingTooltip?: boolean; showExtremes?: boolean;
   integerValues?: boolean; tooltipInHeader?: boolean;
@@ -22,6 +22,11 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits(['swipe'])
 const selected = ref(0), hidden = ref<string[]>([]), touched = ref(false), width = ref(280)
 const layout = ref<any>({ axisTicks: [], points: [], series: [], left: 0, axisTop: 0 })
+const amountLabelHeight = typography.roles['chart-label'].lineHeight + spacing.detail
+// 两种模式共用卡片高度。分类图只留一行金额标注，总额图把图例行的高度用于绘图。
+const plotHeight = computed(() => props.fitLegend
+  ? chartHeight - amountLabelHeight + (props.stacked ? 0 : spacing.controlMin)
+  : chartHeight)
 const instance = getCurrentInstance()
 const scrollLeft = ref(0), viewportWidth = ref(0)
 // 折线按点之间的间隔计算宽度，扣除纵轴和右侧留白，避免一屏挤入更多点。
@@ -67,8 +72,8 @@ const error = computed(() => {
 const option = computed(() => buildChartOption(props.xLabels ?? props.labels, visible.value, {
   dark: isDark.value, kind: props.kind, selected: selected.value,
   selectionActive: interactive.value && (touched.value || (props.kind === 'bar' && !periodTrend.value && !props.stacked)),
-  showScale: showScale.value, width: width.value, roundedBars: periodTrend.value || props.showBarValues,
-  stacked: props.stacked, integerValues: props.integerValues,
+  showScale: showScale.value, width: width.value, roundedBars: !props.stacked && (periodTrend.value || props.showBarValues),
+  stacked: props.stacked, integerValues: props.integerValues, gridTop: props.fitLegend ? amountLabelHeight : undefined,
 }))
 watch(() => props.labels.join('|'), (_, previous) => {
   const oldLabel = previous?.split('|')[selected.value]
@@ -133,17 +138,31 @@ const barLabels = computed(() => {
       top: Math.max(0, point.y - typography.roles['chart-label'].lineHeight - spacing.detail) }
   }))
 })
-const stackLabels = computed(() => props.stacked && !props.loading
+const stackLabels = computed(() => props.stacked && !periodTrend.value && !props.loading
   ? layoutStackedBarLabels(layout.value.series, width.value, layout.value.left)
   : { segments: [], totals: [] })
-const tooltipText = computed(() => (props.stacked ? visible.value.filter(item => item.values[selected.value] > 0) : visible.value)
-  .map(item => (visible.value.length > 1 ? item.name + ' ' : '') + displayNumber(item.values[selected.value] ?? 0) + props.unit).join('，'))
-const stackTooltip = computed(() => props.labels[selected.value] + ' · 合计 ' + visible.value.reduce((sum, item) => sum + (item.values[selected.value] ?? 0), 0) + props.unit + '\n' + tooltipText.value)
+const tooltipText = computed(() => (props.stacked ? visible.value.filter(item => item.values[selected.value] !== 0) : visible.value)
+  .map(item => ((props.stacked || visible.value.length > 1) ? item.name + ' ' : '') + displayNumber(item.values[selected.value] ?? 0) + props.unit).join('，'))
+const stackTooltip = computed(() => props.labels[selected.value] + ' · 合计 ' + displayNumber(visible.value.reduce((sum, item) => sum + (item.values[selected.value] ?? 0), 0)) + props.unit + '\n' + tooltipText.value)
 const extremeLabels = computed(() => {
   if ((!periodTrend.value && !props.showExtremes) || props.showBarValues || props.loading || !props.labels.length) return []
   const left = props.showExtremes ? scrollLeft.value + layout.value.left : layout.value.left
   const right = props.showExtremes && viewportWidth.value ? scrollLeft.value + viewportWidth.value - spacing.inline : width.value
-  return layout.value.series.flatMap(item => {
+  let series = layout.value.series
+  if (props.stacked && series.length) {
+    // 走势图只标记月合计的高低点。正负分段分别从零轴堆叠，标签放在整根柱子的上沿。
+    const points = series[0].points.map((point, index) => {
+      let value = 0, top = Infinity
+      for (const item of series) {
+        const segment = item.points[index]
+        value += segment.value
+        if (segment.bar) top = Math.min(top, segment.bar.y, segment.bar.y + segment.bar.height)
+      }
+      return { x: point.x, y: Number.isFinite(top) ? top : point.y, value }
+    })
+    series = [{ name: '合计', points }]
+  }
+  return series.flatMap(item => {
     // 滚动后重新选择当前视口内的极值，标签也限制在可见区域内。
     const points = item.points.map((point, index) => ({ ...point, index })).filter(point => !props.showExtremes
       || (Number.isFinite(point.value) && point.x >= left - 1 && point.x <= right + 1))
@@ -163,6 +182,7 @@ const extremeLabels = computed(() => {
       const line = typography.roles['chart-label'].lineHeight + spacing.detail
       if (Math.abs(high.top - low.top) < line && high.left < low.left + low.width && low.left < high.left + high.width) {
         high.top = Math.max(0, low.top - line)
+        low.top = Math.max(low.top, high.top + line)
       }
     }
     return rows
@@ -200,10 +220,10 @@ const extremeLabels = computed(() => {
     </view>
     <text v-if="error" class="mini-chart-error" role="alert">{{ error }}</text>
     <template v-else-if="loading || labels.length || periodTrend || stacked">
-      <view class="mini-chart-viewport">
+      <view class="mini-chart-viewport" :class="{ 'chart-viewport-flush': fitLegend }" :style="{ height: plotHeight + 'px' }">
       <scroll-view class="chart-plot-scroll" direction="horizontal" :scroll-x="plotWidth > 0" :show-scrollbar="false"
         :scroll-left="scrollLeft" :aria-label="plotWidth > 0 ? label + '，可横向滚动查看数据' : undefined" @scroll="plotScroll">
-      <view class="mini-chart-plot" :style="{ minWidth: plotWidth + 'px' }" :role="interactive && labels.length ? 'slider' : undefined" :tabindex="interactive && labels.length ? 0 : undefined"
+      <view class="mini-chart-plot" :style="{ minWidth: plotWidth + 'px', height: plotHeight + 'px' }" :role="interactive && labels.length ? 'slider' : undefined" :tabindex="interactive && labels.length ? 0 : undefined"
         :aria-label="interactive ? label + '，点击图表查看数值' : undefined" :aria-valuemin="interactive ? 0 : undefined"
         :aria-valuemax="interactive ? labels.length - 1 : undefined" :aria-valuenow="interactive ? selected : undefined"
         :aria-valuetext="interactive ? selectionText : undefined"
@@ -211,7 +231,7 @@ const extremeLabels = computed(() => {
         @keydown.esc="dismissTooltip" @blur="dismissTooltip">
         <view v-if="loading" class="chart-loading-plot" aria-busy="true"><LoadingIndicator ring label="正在加载图表" /></view>
         <view v-else-if="!labels.length" class="chart-empty-plot"><text class="mini-chart-empty" :class="themeClass('mini-chart-empty')">暂无数据</text></view>
-        <ChartCanvas v-else :key="plotWidth" :option="option" :label="label" :hoverable="selectionTooltip" :swipeable="swipeable"
+        <ChartCanvas v-else :key="plotWidth" :height="plotHeight" :option="option" :label="label" :hoverable="selectionTooltip" :swipeable="swipeable"
           @swipe="dismissTooltip(); emit('swipe', $event)" @hover="hoverSelect" @leave="dismissTooltip" @layout="layout = $event" @width="width = $event" @select="select" />
         <text v-for="item in axisLabels" :key="item.index" class="chart-x-label" :class="themeClass('chart-x-label')"
           :style="{ top: layout.axisTop + 'px', left: item.left + 'px', width: item.width + 'px' }">{{ item.label }}</text>
@@ -274,16 +294,17 @@ const extremeLabels = computed(() => {
 .mini-chart-title { flex: 1; @include type-style('body-strong'); }
 .chart-unit { @include type-style('caption'); color: $text-secondary-light; }
 .mini-chart-viewport { position: relative; min-width: 0; margin-top: $space-inline; }
-.chart-plot-scroll { width: 100%; height: 228px; }
-.mini-chart-plot { position: relative; width: 100%; height: 228px; }
-.chart-loading-plot { height: 228px; display: flex; align-items: center; justify-content: center; }
-.chart-y-axis { position: absolute; left: 0; top: 0; height: 228px; pointer-events: none; }
+.chart-viewport-flush { margin-top: 0; }
+.chart-plot-scroll { width: 100%; height: 100%; }
+.mini-chart-plot { position: relative; width: 100%; }
+.chart-loading-plot { height: 100%; display: flex; align-items: center; justify-content: center; }
+.chart-y-axis { position: absolute; left: 0; top: 0; bottom: 0; pointer-events: none; }
 .chart-y-axis-mask { background-color: #ffffff; }
 .chart-y-axis-mask-dark { background-color: #1c1e22; }
 .chart-y-tick { position: absolute; left: 0; text-align: right; white-space: nowrap; font-family: type-family('canvas'); @include type-style('caption'); color: $text-secondary-light; }
 .chart-x-label { position: absolute; text-align: center; white-space: nowrap; font-family: type-family('canvas'); @include type-style('caption'); color: $text-secondary-light; pointer-events: none; }
 .chart-legend-compact { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-inline; }
-.chart-legend-scroll { width: 100%; min-width: 0; height: $space-controlMin; white-space: nowrap; }
+.chart-legend-scroll { height: $space-controlMin; width: 100%; min-width: 0; white-space: nowrap; }
 .chart-legend-row {
   display: flex;
   flex-direction: row;
@@ -319,7 +340,7 @@ const extremeLabels = computed(() => {
 .chart-tooltip-text-dark { color: #eeeeef; }
 .chart-extreme-label { position: absolute; text-align: center; @include type-style('chart-label'); color: $text-secondary-light; pointer-events: none; }
 .chart-extreme-label-dark { color: $text-secondary-dark; }
-.chart-empty-plot { height: 228px; align-items: center; justify-content: center; }
+.chart-empty-plot { height: 100%; align-items: center; justify-content: center; }
 .chart-end-label { position: absolute; right: $space-detail; @include type-style('chart-label'); background-color: #ffffff; pointer-events: none; }
 .chart-end-label-dark { background-color: #1c1e22; }
 .mini-chart-error { @include type-style('label'); color: #e05260; padding: $space-section 0; }
