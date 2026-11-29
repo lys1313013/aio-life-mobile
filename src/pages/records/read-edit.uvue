@@ -234,6 +234,11 @@ function finish() {
                     <FormField v-if="book" compact label="作者" placeholder="输入作者" :disabled="locked" v-model="form.author" />
                   </view>
                 </view>
+                <view v-if="form.publication || form.rating || form.markedDate" class="ui-gap-sm">
+                  <text v-if="form.publication" class="read-label" :class="themeClass('read-label')">出版信息 · {{ form.publication }}</text>
+                  <text v-if="form.rating" class="read-label" :class="themeClass('read-label')">个人评分 · {{ form.rating }}/5</text>
+                  <text v-if="form.markedDate" class="read-label" :class="themeClass('read-label')">豆瓣标记日期 · {{ form.markedDate }}</text>
+                </view>
                 <text v-if="coverError" class="read-edit-error ui-section" :class="themeClass('read-edit-error')" role="alert">{{ coverError }}</text>
               </view>
               <view class="read-column">

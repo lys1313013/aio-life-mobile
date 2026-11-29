@@ -1,11 +1,11 @@
 <script setup lang="ts">
-
+import { ref, watch } from 'vue';
 import readingCover from '../static/reading-cover.jpg';
 import ImagePlaceholder from './ImagePlaceholder.uvue';
 import AppIcon from './AppIcon.uvue';
 import { useImageSource } from '../services/use-image-source.ts';
 import { isDark } from '../services/theme.ts';
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   fileId: string;
   url: string;
   title: string;
@@ -13,12 +13,19 @@ const props = defineProps<{
   compact?: boolean;
   tiny?: boolean;
   naturalRatio?: boolean;
-}>();
+  inLoadRange?: boolean;
+}>(), { inLoadRange: true });
 const emit = defineEmits<{ ratio: [value: number] }>();
+const activated = ref(props.inLoadRange);
 const { source, loading, failed, load, imageLoad: settled, imageError: fail } = useImageSource(
-  () => ({ fileId: props.fileId, url: props.url || (props.kind === 'read' ? readingCover : '') }),
+  () => activated.value ? { fileId: props.fileId, url: props.url || (props.kind === 'read' ? readingCover : '') } : {},
   () => { if (props.naturalRatio) emit('ratio', 2 / 3); },
 );
+watch(() => props.inLoadRange, inRange => {
+  if (!inRange) return;
+  if (failed.value) void load();
+  else activated.value = true;
+});
 function imageLoad(event: any) {
   settled();
   if (!props.naturalRatio) return;
@@ -34,7 +41,7 @@ function imageError() {
 }
 </script>
 <template>
-  <view class="library-cover" :class="{ 'library-cover-dark': isDark }">
+  <view v-if="activated" class="library-cover" :class="{ 'library-cover-dark': isDark }">
     <image
       v-if="source && !failed" :key="source"
       class="library-cover-image"

@@ -90,6 +90,10 @@ export function matchesNativeMenu(url, path) {
   const destination = nativeDestination(path);
   if (!destination) return false;
   const [page, query = ''] = url.split('?');
+  if (page === '/pages/records/ranking') {
+    const kind = query.split('&').find(value => value.startsWith('kind='));
+    return (kind === 'kind=read' || kind === 'kind=movie') && matchesNativeMenu('/pages/records/library?' + kind, path);
+  }
   if (page === '/pages/records/read-edit') return matchesNativeMenu('/pages/records/library?kind=read', path);
   if (page === '/pages/records/note-edit') return matchesNativeMenu('/pages/records/notes?kind=memo', path);
   if (page === '/pages/relationship/person' || page === '/pages/relationship/person-edit') return matchesNativeMenu('/pages/relationship/index', path);

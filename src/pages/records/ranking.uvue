@@ -1,0 +1,221 @@
+<script setup lang="ts">
+import { computed, getCurrentInstance, nextTick, ref, watch } from 'vue'
+import { onLoad, onShow } from '@dcloudio/uni-app'
+import MobilePage from '../../components/MobilePage.uvue'
+import PageHeader from '../../components/PageHeader.uvue'
+import PageState from '../../components/PageState.uvue'
+import LibraryCover from '../../components/LibraryCover.uvue'
+import MobileButton from '../../components/MobileButton.uvue'
+import MobileSwitch from '../../components/MobileSwitch.uvue'
+import AppIcon from '../../components/AppIcon.uvue'
+import AdaptiveModal from '../../components/AdaptiveModal.uvue'
+import FormActions from '../../components/FormActions.uvue'
+import CompletionStamp from './components/CompletionStamp.uvue'
+import { themeClass, isDark } from '../../services/theme.ts'
+import { session } from '../../services/session.ts'
+import { openExternalLink } from '../../services/external-link.ts'
+import { useWindowResize } from '../../services/window-resize.ts'
+import { createRecordScope } from '../../services/records/page-scope.ts'
+import { usePageRefresh } from '../../services/page-refresh.ts'
+import { fetchRankingWorks, rankingRoute, type RankingWork } from './services/ranking.ts'
+
+const kind = ref('movie'), listId = ref(''), workId = ref(''), completedView = ref(false)
+const read = computed(() => kind.value === 'read')
+const verb = computed(() => read.value ? '读过' : '看过')
+const noun = computed(() => read.value ? '书籍' : '电影')
+const unit = computed(() => read.value ? '本' : '部')
+const heading = computed(() => completedView.value ? verb.value + '的' + noun.value : '豆瓣' + (read.value ? '读书' : '电影'))
+const works = ref<RankingWork[]>([]), loaded = ref(false), loading = ref(false), error = ref('')
+const onlyUnfinished = ref(false), filterOpen = ref(false), draft = ref(false)
+const detail = ref<RankingWork | null>(null)
+const completed = computed(() => works.value.filter(w => w.completed))
+const visible = computed(() => completedView.value ? completed.value : onlyUnfinished.value ? works.value.filter(w => !w.completed) : works.value)
+const progress = computed(() => verb.value + ' ' + completed.value.length + '/' + works.value.length + ' ' + unit.value)
+const ranges = [1, 51, 101, 151, 201]
+const firstByRange = computed(() => ranges.map(n => visible.value.findIndex(w => w.rank >= n && w.rank < n + 50)))
+const anchorIndex = computed(() => visible.value.findIndex(w => w.workId === workId.value))
+// 固定行高同时用于名次定位和可视封面窗口，避免打开榜单就下载全部封面。
+const rowHeight = 100
+const instance = getCurrentInstance()
+const feedHeight = ref(0)
+const windowRows = computed(() => Math.ceil((feedHeight.value || uni.getWindowInfo().windowHeight) / rowHeight))
+const trailingHeight = computed(() => {
+  const lastStart = firstByRange.value.filter(i => i >= 0).pop() ?? 0
+  return lastStart > 0 ? Math.max(0, feedHeight.value - (visible.value.length - lastStart) * rowHeight) : 0
+})
+const top = ref(0), scrollCommand = ref(0)
+const firstRow = computed(() => Math.max(0, Math.floor(top.value / rowHeight)))
+const activeRange = computed(() => Math.floor(((visible.value[firstRow.value]?.rank || 1) - 1) / 50))
+function updateWindow() {
+  if (!instance?.proxy || !loaded.value) return
+  uni.createSelectorQuery().in(instance.proxy).select('.feed').boundingClientRect(rect => {
+    if (rect && !Array.isArray(rect)) feedHeight.value = rect.height
+  }).exec()
+}
+useWindowResize(updateWindow)
+async function jump(index: number) {
+  if (index < 0) return
+  scrollCommand.value = top.value
+  await nextTick()
+  top.value = index * rowHeight
+  scrollCommand.value = top.value
+}
+function locate() {
+  const index = anchorIndex.value
+  if (index < 0) return
+  const section = Math.floor((visible.value[index].rank - 1) / 50)
+  void jump(Math.max(firstByRange.value[section], index - 2))
+}
+let revision = 0
+function clearData() {
+  works.value = []; loaded.value = false; error.value = ''; top.value = 0; scrollCommand.value = 0
+  onlyUnfinished.value = false
+}
+const scope = createRecordScope(clear => {
+  revision++; loading.value = false; filterOpen.value = false; detail.value = null
+  if (clear) clearData()
+})
+watch(() => session.token, () => { revision++; loading.value = false; filterOpen.value = false; detail.value = null; clearData() })
+onLoad(options => {
+  kind.value = options?.kind === 'read' ? 'read' : 'movie'
+  listId.value = options?.listId || ''; workId.value = options?.workId || ''
+  completedView.value = options?.completed === '1'
+})
+async function load() {
+  if (loading.value) return
+  const current = ++revision, firstLoad = !loaded.value
+  loading.value = true; error.value = ''
+  try {
+    const data = await scope.wait(fetchRankingWorks(kind.value, listId.value))
+    if (current !== revision) return
+    works.value = data; loaded.value = true
+    await nextTick()
+    if (current === revision) {
+      updateWindow()
+      if (firstLoad && !completedView.value) locate()
+    }
+  } catch (e) {
+    if (current === revision && e.name !== 'PageInactiveError') error.value = e.message || '榜单加载失败'
+  } finally { if (current === revision) loading.value = false }
+}
+const refresh = usePageRefresh(load, { loading: () => loading.value, error: () => error.value, keys: () => [read.value ? 'read-record' : 'movie'] })
+onShow(() => { updateWindow(); refresh() })
+function applyFilter() {
+  filterOpen.value = false
+  if (onlyUnfinished.value === draft.value) return
+  const rank = visible.value[firstRow.value]?.rank ?? 1
+  onlyUnfinished.value = draft.value
+  const next = visible.value.findIndex(w => w.rank >= rank)
+  void jump(next < 0 ? Math.max(0, visible.value.length - 1) : next)
+}
+function back() {
+  uni.navigateBack({ fail: () => uni.redirectTo({ url: '/pages/records/library?kind=' + kind.value }) })
+}
+function showCompleted() { uni.navigateTo({ url: rankingRoute(kind.value, listId.value, workId.value, true) }) }
+function openSource() {
+  if (detail.value) openExternalLink('https://' + (read.value ? 'book' : 'movie') + '.douban.com/subject/' + encodeURIComponent(detail.value.subjectId) + '/')
+}
+</script>
+
+<template>
+  <MobilePage full-bleed paper>
+    <PageHeader :title="completedView ? '豆瓣 Top250' : (read ? '阅读' : '观影')" back paper :actions-min-width="completedView ? 0 : 44" @back="back">
+      <template #actions><MobileButton v-if="!completedView" label="定位到来源作品" icon="lucide:crosshair" variant="ghost" :disabled="anchorIndex < 0" @click="locate" /></template>
+    </PageHeader>
+    <view class="ranking-body" :class="themeClass('ranking-body')">
+      <view class="heading-row">
+        <view class="heading-copy"><text class="heading" :class="themeClass('ink')">{{ heading }}</text><text v-if="!completedView" class="heading accent">Top 250</text></view>
+        <button role="button" v-if="!completedView" class="plain filter" hover-class="none" aria-label="筛选" :aria-expanded="filterOpen" @click="draft = onlyUnfinished; filterOpen = true">
+          <AppIcon name="ant-design:filter-outlined" :size="16" /><text class="label" :class="onlyUnfinished ? 'green' : themeClass('ink')">筛选</text>
+        </button>
+      </view>
+      <button role="button" v-if="loaded && !completedView" class="plain progress" hover-class="none" :aria-label="progress" @click="showCompleted">
+        <view><text class="label" :class="themeClass('ink')">{{ progress }}</text><view class="track"><view class="fill" :style="{ width: (works.length ? completed.length / works.length * 100 : 0) + '%' }" /></view></view>
+        <AppIcon name="ant-design:right-outlined" :size="14" />
+      </button>
+      <PageState :loading="loading" :has-content="loaded" :error="error" @retry="load" />
+      <view v-if="loaded" class="columns">
+        <view class="rail" :class="themeClass('rail')">
+          <button role="button" v-for="(start, index) in ranges" :key="start" class="plain range" hover-class="none" :disabled="firstByRange[index] < 0" @click="jump(firstByRange[index])">
+            <text class="label" :class="firstByRange[index] < 0 ? 'disabled' : activeRange === index ? 'accent' : themeClass('ink')">{{ start }}–{{ start + 49 }}</text>
+          </button>
+        </view>
+        <scroll-view class="feed" scroll-y direction="vertical" :scroll-top="scrollCommand" :refresher-enabled="true" :refresher-triggered="loading" @refresherrefresh="load" @scroll="top = $event.detail.scrollTop">
+          <view v-if="!visible.length" class="notice"><text class="label" :class="themeClass('ink')">暂无符合条件的作品</text></view>
+          <button role="button" v-for="(w, index) in visible" :key="w.workId" class="plain work" :class="{ focused: w.workId === workId, 'focused-dark': w.workId === workId && isDark }" :style="{ height: rowHeight + 'px' }" hover-class="none" :aria-label="'第' + w.rank + '名，' + w.title + (w.completed ? '，' + verb + (w.finishDate ? '，' + w.finishDate : '') : '')" @click="detail = w">
+            <view class="cover">
+              <LibraryCover :in-load-range="index >= firstRow - 4 && index <= firstRow + windowRows + 4" file-id="" :url="w.coverPath || ''" :title="w.title" :kind="kind" tiny compact />
+              <text class="rank-corner">{{ w.rank }}</text>
+            </view>
+            <view class="work-info">
+              <text class="work-title" :class="themeClass('ink')" :max-lines="2">{{ w.title }}</text>
+              <CompletionStamp v-if="w.completed" :label="verb" :date="w.finishDate" />
+            </view>
+          </button>
+          <view v-if="trailingHeight > 0" :style="{ height: trailingHeight + 'px' }" />
+        </scroll-view>
+      </view>
+    </view>
+    <template #fixed>
+      <AdaptiveModal v-if="filterOpen" label="筛选" placement="bottom" dense @close="filterOpen = false">
+        <text class="modal-title" :class="themeClass('ink')">筛选</text>
+        <view class="choice">
+          <view class="choice-copy">
+            <text class="label" :class="themeClass('ink')">未标“{{ verb }}”</text>
+            <text class="help" :class="themeClass('ink')">只显示还没标记为“{{ verb }}”的{{ noun }}</text>
+          </view>
+          <MobileSwitch :checked="draft" :aria-label="'未标' + verb" @change="draft = $event.detail.value" />
+        </view>
+        <template #footer><FormActions expand-primary>
+          <button role="button" class="plain filter-action" hover-class="none" aria-label="取消" @click="filterOpen = false"><text class="label" :class="themeClass('ink')">取消</text></button>
+          <button role="button" class="plain filter-action" hover-class="none" aria-label="确定" @click="applyFilter"><text class="label green">确定</text></button>
+        </FormActions></template>
+      </AdaptiveModal>
+      <AdaptiveModal v-if="detail" label="作品详情" placement="bottom" show-close @close="detail = null">
+        <view class="detail-row"><view class="cover detail-cover"><LibraryCover file-id="" :url="detail.coverPath || ''" :title="detail.title" :kind="kind" compact /></view><view class="choice-copy"><text class="modal-title" :class="themeClass('ink')">{{ detail.title }}</text><text class="label" :class="themeClass('ink')">豆瓣 Top 250 · 第 {{ detail.rank }} 名</text></view><CompletionStamp v-if="detail.completed" :label="verb" :date="detail.finishDate" /></view>
+        <MobileButton label="在豆瓣查看" variant="quiet" @click="openSource" />
+      </AdaptiveModal>
+    </template>
+  </MobilePage>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/platform' as *;
+@use '../../styles/theme-tokens' as *;
+.ranking-body { flex:1; min-height:0; width:100%; max-width:$space-contentMax; margin:0 auto; background-color:$theme-surface-light; }
+.ranking-body-dark { background-color:$theme-page-dark; }
+.plain { display:flex; margin:0; padding:0; background-color:transparent; border:0; @include borderless-button; }
+.heading-row,.heading-copy,.filter,.progress,.work,.choice,.detail-row { flex-direction:row; align-items:center; gap:$space-inline; }
+.heading-row { padding:0 $space-page; justify-content:space-between; min-height:$space-controlMin; }
+.heading { @include type-style('heading'); }
+.accent { color:#b68335; }
+.ink-dark { color:#eee; }
+.label { @include type-style('label'); }
+.filter,.range,.progress { min-height:$space-controlMin; justify-content:center; }
+.filter { min-width:$space-controlMin; }
+.progress { margin:0 $space-page; align-self:flex-start; }
+.track { width:36px; height:4px; margin-top:$space-detail; border-radius:2px; overflow:hidden; background-color:#888; }
+.fill { height:100%; background-color:#46bd69; }
+.filter-action { flex:1; align-items:center; justify-content:center; min-height:$space-controlMin; }
+.green { color:#308550; }
+.columns { flex:1; min-height:0; flex-direction:row; }
+.rail { flex-shrink:0; width:76px; background-color:$theme-page-light; }
+.rail-dark { background-color:$theme-surface-dark; }
+.range { align-items:center; @include button-background(transparent); }
+.disabled { color:#929292; }
+.feed { flex:1; height:100%; min-width:0; }
+.work { width:100%; box-sizing:border-box; padding:0 $space-card; text-align:left; justify-content:flex-start; }
+.focused { background-color:#faf1dd; }
+.focused-dark { background-color:#302b22; }
+.rank-corner { position:absolute; left:0; top:0; z-index:1; padding:0 $space-micro; border-bottom-right-radius:3px; background-color:rgba(38,37,34,.88); color:#fffaf1; @include type-style('badge-strong'); line-height:type-line('timeline-small'); }
+.cover { position:relative; width:60px; height:84px; flex-shrink:0; border-radius:3px; overflow:hidden; }
+.detail-cover { width:70px; height:98px; }
+.work-info { flex:1; min-width:0; flex-direction:row; align-items:center; justify-content:space-between; gap:$space-inline; }
+.work-title { min-width:0; max-width:100%; flex-shrink:1; @include type-style('body-strong'); line-height:type-line('label'); @include clamp-text(2); }
+.notice,.choice { padding:$space-card; }
+.choice-copy { flex:1; gap:$space-detail; }
+.modal-title { @include type-style('title'); }
+.help { @include type-style('caption'); }
+</style>

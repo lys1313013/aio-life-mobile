@@ -277,6 +277,10 @@
           }
         },
         {
+          "path": "ranking",
+          "style": { "navigationBarTitleText": "豆瓣 Top250", "disableScroll": true }
+        },
+        {
           "path": "read-edit",
           "style": {
             "navigationBarTitleText": "阅读记录"

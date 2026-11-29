@@ -113,20 +113,20 @@ for (const width of [390, 820]) {
     await expect(shelf.locator('.shelf-count')).toHaveText('35本');
     await shelf.getByRole('button', { name: '查看全部在读记录' }).click();
     await expect(page).toHaveURL(/shelf=in_progress/);
-    await expect(page.locator('.shelf-book[role=button]:visible')).toHaveCount(30);
+    await expect(page.locator('.shelf-cover[role=button]:visible')).toHaveCount(30);
     const scroll = page.locator('.mobile-page-scroll .uni-scroll-view').last();
     await expect.poll(() => page.evaluate(() => performance.now())).toBeGreaterThan(250);
     await scroll.evaluate(el => { el.scrollTop = el.scrollHeight; });
-    await expect(page.locator('.shelf-book[role=button]:visible')).toHaveCount(35);
+    await expect(page.locator('.shelf-cover[role=button]:visible')).toHaveCount(35);
     const count = calls['/read-record/page'];
     await visibility(page, 'hidden'); await visibility(page, 'visible');
     await page.waitForTimeout(100);
     expect(calls['/read-record/page']).toBe(count);
-    await expect(page.locator('.shelf-book[role=button]:visible')).toHaveCount(35);
+    await expect(page.locator('.shelf-cover[role=button]:visible')).toHaveCount(35);
     await scroll.evaluate(el => { el.scrollTop = 0; });
     await pullDown(page, '.mobile-page-scroll');
     await expect.poll(() => calls['/read-record/page']).toBe(count + 1);
-    await expect(page.locator('.shelf-book[role=button]:visible')).toHaveCount(30);
+    await expect(page.locator('.shelf-cover[role=button]:visible')).toHaveCount(30);
     expect(errors).toEqual([]);
   });
   test(`财务页面返回浏览器保留组件，不重新请求列表与统计 ${width}`, async ({ page }) => {

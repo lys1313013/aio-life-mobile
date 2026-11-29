@@ -19,6 +19,7 @@ async function library(page, kind) {
     author: '模拟作者',
     currentProgress: 0,
     totalProgress: 113,
+    creativeWorkId: i === 0 ? '9223372036854775805' : null,
     rankings: i === 0 ? [{ rankingListId: '12', name: kind === 'movie' ? '豆瓣电影Top250' : '豆瓣读书Top250', rank: 34 }] : [],
     fileId: i < 6 ? coverKey(i) : '',
     url: '',
@@ -128,13 +129,14 @@ for (const kind of ['movie', 'read'])
           expect(boxes.filter((b) => b.y === boxes[0].y)).toHaveLength(columns);
         } else {
           const book = page.getByRole('button', { name: '编辑《' + state.movies[0].title + '》', exact: true });
-          const badge = book.locator('.shelf-badge');
+          const card = page.locator('.shelf-book').filter({ has: book });
+          const badge = card.locator('.shelf-badge');
           await expect(badge.getByText('No.34', { exact: true })).toBeVisible();
           await expect(badge.getByText('豆瓣 Top250', { exact: true })).toBeVisible();
           await expect(book).toHaveAccessibleDescription('豆瓣 Top250 第34名');
           await expect(page.locator('.shelf-badge')).toHaveCount(1);
-          const coverBox = await book.locator('.shelf-cover').boundingBox();
-          const titleBox = await book.locator('.shelf-title').boundingBox();
+          const coverBox = await book.boundingBox();
+          const titleBox = await card.locator('.shelf-title').boundingBox();
           expect(titleBox.x).toBeGreaterThan(coverBox.x + coverBox.width);
           expect(boxes.filter(box => box.y === boxes[0].y)).toHaveLength(2);
         }
@@ -163,12 +165,14 @@ for (const kind of ['movie', 'read'])
         }
         await filter.click();
         await expect(filter).toHaveAttribute('aria-expanded', 'true');
-        for (const label of kind === 'movie' ? ['电影', '豆瓣 Top250'] : ['书籍', '在读', '豆瓣 Top250']) {
-          await expect(sheet.getByRole('button', { name: label, exact: true })).toBeVisible();
-        }
+        await expect(sheet.getByRole('button', { name: '豆瓣 Top250', exact: true })).toBeVisible();
         if (kind === 'movie') {
+          await expect(sheet.getByRole('button', { name: '电影', exact: true })).toBeVisible();
           await expect(sheet.getByRole('group', { name: '观影状态', exact: true })).toHaveCount(0);
           await expect(sheet.getByText('共 9 条', { exact: true })).toBeVisible();
+        } else {
+          await expect(sheet.getByRole('group', { name: '类型', exact: true })).toHaveCount(0);
+          await expect(sheet.getByRole('group', { name: '阅读状态', exact: true })).toHaveCount(0);
         }
         const sheetBox = await stableBox(sheet);
         expect(sheetBox.y + sheetBox.height).toBeCloseTo(900, 0);
@@ -250,9 +254,9 @@ for (const kind of ['movie', 'read'])
     await waitForMotion(page);
     const filter = page.getByRole('button', { name: kind === 'movie' ? '筛选观影' : '筛选阅读记录', exact: true });
     const sheet = page.getByRole('dialog', { name: '快捷筛选', exact: true });
-    const status = sheet.getByRole('button', { name: '在读', exact: true });
-    const type = sheet.getByRole('button', { name: kind === 'movie' ? '电影' : '书籍', exact: true });
-    const choice = kind === 'movie' ? type : status;
+    const ranking = sheet.getByRole('button', { name: '豆瓣 Top250', exact: true });
+    const type = sheet.getByRole('button', { name: '电影', exact: true });
+    const choice = kind === 'movie' ? type : ranking;
     const apply = sheet.getByRole('button', { name: '确定', exact: true });
     await filter.click();
     await expect(sheet.getByRole('button', { name: '不限', exact: true })).toHaveCount(0);
@@ -269,18 +273,21 @@ for (const kind of ['movie', 'read'])
 
     await filter.click();
     await expect(choice).toHaveAttribute('aria-pressed', 'false');
-    await type.click();
-    if (kind === 'read') await status.click();
-    await sheet.getByRole('button', { name: '豆瓣 Top250', exact: true }).click();
+    if (kind === 'movie') await type.click();
+    await ranking.click();
     await page.screenshot({ path: info.outputPath('library-filter-selected.png') });
     const [filtered] = await Promise.all([
-      page.waitForResponse(response => new URL(response.url()).pathname.endsWith(base) && new URL(response.url()).searchParams.get('pageSize') !== '1'),
+      page.waitForResponse(response => {
+        const { pathname, searchParams } = new URL(response.url());
+        return pathname.endsWith(base) && searchParams.get('statuses') === 'in_progress' && searchParams.get('rankingListId') === '12';
+      }),
       apply.click(),
     ]);
     const query = new URL(filtered.url()).searchParams;
     expect(query.get('page')).toBe('1');
     expect(query.get('title')).toBe('模拟搜索');
-    expect(query.get('type')).toBe('1');
+    expect(query.get('type')).toBe(kind === 'movie' ? '1' : null);
+    expect(query.get('pageSize')).toBe(kind === 'movie' ? '30' : '7');
     expect(query.getAll('statuses')).toEqual(['in_progress']);
     expect(query.get('rankingListId')).toBe('12');
     await expect(page.locator('[role="dialog"][aria-label="快捷筛选"]')).toHaveCount(0);

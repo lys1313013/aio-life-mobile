@@ -1,0 +1,32 @@
+<script setup lang="ts">
+import { isDark } from '../../../services/theme.ts'
+import { rankingRoute } from '../services/ranking.ts'
+const props = defineProps<{ kind: string; listId: string; workId?: string; rank?: number | null }>()
+function open() {
+  if (!props.workId || !props.listId) {
+    uni.showToast({ title: '缺少榜单作品信息，请刷新重试', icon: 'none' })
+    return
+  }
+  uni.navigateTo({ url: rankingRoute(props.kind, props.listId, props.workId) })
+}
+</script>
+<template>
+  <button role="button" hover-class="none" class="ranking-hit" :aria-label="'查看豆瓣 Top250' + (rank == null ? '' : ' 第' + rank + '名')" @click.stop="open">
+    <view :class="[kind === 'read' ? 'shelf-badge' : 'library-ranking', 'tag', { 'tag-dark': isDark }]">
+      <text v-if="rank != null" class="shelf-rank" :class="{ 'rank-dark': isDark }">No.{{ rank }}</text>
+      <text class="shelf-rank-name" :class="{ 'name-dark': isDark }">豆瓣 Top250</text>
+    </view>
+  </button>
+</template>
+<style scoped lang="scss">
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/platform' as *;
+.ranking-hit { display:flex; justify-content:center; align-items:center; min-height:$space-controlMin; min-width:$space-controlMin; max-width:100%; padding:0; margin:0; background-color:transparent; border:0; @include borderless-button; }
+.tag { flex-direction:row; flex-wrap:wrap; align-items:center; justify-content:center; max-width:100%; border-radius:3px; background-color:#ffe298; }
+.tag-dark { background-color:#46381e; }
+.shelf-rank { @include type-style('badge-strong'); padding:0 $space-detail; color:#624407; background-color:#ffd365; }
+.shelf-rank-name { @include type-style('badge'); padding:0 $space-detail; color:#624407; }
+.rank-dark { color:#ffdc96; background-color:#624407; }
+.name-dark { color:#ffdc96; }
+</style>

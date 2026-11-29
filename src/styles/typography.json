@@ -182,6 +182,7 @@
     "strong": 600
   },
   "families": {
+    "serif": "serif",
     "mono": "monospace",
     "canvas": "sans-serif"
   },

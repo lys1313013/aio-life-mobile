@@ -1,0 +1,35 @@
+<script setup lang="ts">
+import { themeClass } from '../../../services/theme.ts'
+
+defineProps<{ label: string; date: string | null }>()
+</script>
+
+<template>
+  <view class="stamp" :class="themeClass('stamp')" :aria-label="label + (date ? '，' + date : '')">
+    <view class="rim" :class="themeClass('rim')" />
+    <text v-if="date" class="stamp-date" :class="themeClass('stamp-date')">{{ date.slice(0, 4) }}</text>
+    <view class="stamp-band" :class="themeClass('stamp-band')">
+      <text class="stamp-word" :class="themeClass('stamp-word')">{{ label }}</text>
+    </view>
+    <text v-if="date" class="stamp-date" :class="themeClass('stamp-date')">{{ date.slice(5).replace('-', '.') }}</text>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+$ink: #795c31;
+$ink-dark: #d4bb8a;
+$rule: #a28a61;
+$rule-dark: #af986e;
+.stamp { position:relative; flex-shrink:0; align-items:center; justify-content:center; box-sizing:border-box; width:54px; height:54px; margin:0 $space-detail; border:1px solid $rule; border-radius:27px; transform:rotate(-9deg); overflow:visible; }
+.stamp-dark { border-color:$rule-dark; }
+.rim { position:absolute; top:$space-micro; right:$space-micro; bottom:$space-micro; left:$space-micro; border:1px solid $rule; border-radius:inherit; opacity:.52; }
+.rim-dark { border-color:$rule-dark; }
+.stamp-band { flex-shrink:0; align-items:center; justify-content:center; width:60px; height:19px; border-radius:2px; background-color:$ink; }
+.stamp-band-dark { background-color:$ink-dark; }
+.stamp-word { @include type-style('label-strong'); font-family:type-family('serif'); line-height:type-line('caption'); color:#fffaf0; }
+.stamp-word-dark { color:#282118; }
+.stamp-date { @include type-style('badge-strong'); color:$ink; font-family:type-family('serif'); letter-spacing:type-tracking('number'); }
+.stamp-date-dark { color:$ink-dark; }
+</style>

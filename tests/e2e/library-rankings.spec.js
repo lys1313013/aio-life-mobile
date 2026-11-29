@@ -27,7 +27,7 @@ async function openLibrary(page, apiMock, kind, rankings) {
     await expect(records).toHaveCount(1);
     await expect(records).toHaveAccessibleDescription('模拟作品');
   } else {
-    await expect(page.locator('.shelf-book[role=button]')).toHaveCount(1);
+    await expect(page.locator('.shelf-cover[role=button]')).toHaveCount(1);
   }
   return () => listCalls;
 }
