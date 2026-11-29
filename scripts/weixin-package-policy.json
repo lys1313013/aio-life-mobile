@@ -6,6 +6,7 @@
     "services/query-path.ts",
     "services/tab-swipe.ts",
     "services/use-card-order.ts",
+    "services/use-clipboard-copy.ts",
     "services/card-order.ts",
     "services/dictionary.ts",
     "services/admin/contract.ts"

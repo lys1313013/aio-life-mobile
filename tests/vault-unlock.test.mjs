@@ -8,10 +8,12 @@ import { computed, effectScope, reactive, ref, watch } from 'vue';
 const source = (await readFile(new URL('../src/pages/vault/index.uvue', import.meta.url), 'utf8'))
   .split('<script setup lang="ts">')[1].split('</script>')[0]
   .replace(/import[\s\S]*?from\s*['"][^'"]+['"];?/g, '');
+const clipboardSource = (await readFile(new URL('../src/services/use-clipboard-copy.ts', import.meta.url), 'utf8'))
+  .replace(/^import .* from 'vue'/m, '').replace('export function', 'function');
 const createPage = new Function('ref', 'computed', 'watch', 'onShow', 'onHide', 'onUnload',
   'useAppLayout', 'session', 'restoreSession', 'request', 'decryptSecret', 'missingRequired', 'uni',
-  transformSync(source, { loader: 'ts' }).code
-    + '\nreturn { rows, master, password, unlocking, saving, formError, copyingId, askUnlock, unlock, copyPassword, load, lock, edit, closeEditor, form, editing, detailLoading, detailError };');
+  transformSync(clipboardSource + '\n' + source, { loader: 'ts' }).code
+    + '\nreturn { rows, master, password, unlocking, saving, formError, copyingId, copiedId, askUnlock, unlock, copyPassword, load, lock, edit, closeEditor, form, editing, detailLoading, detailError };');
 
 function fixture(t, count = 100) {
   const scope = effectScope();
@@ -22,7 +24,7 @@ function fixture(t, count = 100) {
     id: String(9007199254740993n + BigInt(i)), title: '模拟密码' + i,
     password: 'cipher-' + i, salt: '02'.repeat(32),
   }));
-  const control = { pending: null, failCopy: false };
+  const control = { pending: null, failCopy: false, onWrite: null };
   const page = scope.run(() => createPage(ref, computed, watch,
     fn => { hooks.show = fn; }, fn => { hooks.hide = fn; }, fn => { hooks.unload = fn; },
     () => ({}), session, () => {},
@@ -40,11 +42,13 @@ function fixture(t, count = 100) {
     (_kind, value) => !value.password,
     {
       setClipboardData(options) {
+        if (control.onWrite) return control.onWrite(options);
         if (control.failCopy) options.fail();
         else { clipboard.push(options.data); options.success(); }
       },
       showToast: options => toasts.push(options.title),
     }));
+  t.after(() => page.lock());
   return { page, hooks, calls, clipboard, toasts, session, control, rows };
 }
 
@@ -105,9 +109,44 @@ test('剪贴板失败后保留解锁状态并允许重试', async t => {
   await p.copyPassword(f.rows[1].id);
   assert.deepEqual(f.toasts, ['复制失败，请重试']);
   assert.equal(p.copyingId.value, '');
+  assert.equal(p.copiedId.value, '');
   f.control.failCopy = false;
   await p.copyPassword(f.rows[1].id);
   assert.deepEqual(f.clipboard, ['secret-1']);
+});
+
+test('只有最近复制成功的密码显示对勾，再次复制重新计时', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture(t, 2), p = f.page;
+  await p.load();
+  p.master.value = 'fixture-master';
+  await p.copyPassword(f.rows[0].id);
+  assert.equal(p.copiedId.value, f.rows[0].id);
+  t.mock.timers.tick(1000);
+  await p.copyPassword(f.rows[1].id);
+  t.mock.timers.tick(500);
+  assert.equal(p.copiedId.value, f.rows[1].id);
+  t.mock.timers.tick(1000);
+  assert.equal(p.copiedId.value, '');
+});
+
+test('锁定后迟到的剪贴板回调不覆盖重新解锁后的复制反馈', async t => {
+  const f = fixture(t, 2), p = f.page;
+  await p.load();
+  p.master.value = 'fixture-master';
+  let startWrite;
+  const started = new Promise(resolve => { startWrite = resolve; });
+  f.control.onWrite = startWrite;
+  const firstCopy = p.copyPassword(f.rows[0].id);
+  const write = await started;
+  assert.equal(p.copiedId.value, '');
+  p.lock();
+  p.master.value = 'fixture-master';
+  f.control.onWrite = null;
+  await p.copyPassword(f.rows[1].id);
+  write.success();
+  await firstCopy;
+  assert.equal(p.copiedId.value, f.rows[1].id);
 });
 
 for (const reason of ['close', 'lock', 'hide', 'logout']) {

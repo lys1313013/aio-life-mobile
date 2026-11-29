@@ -1,10 +1,11 @@
 const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures.js');
 const { pullDown } = require('./gestures.js');
+const { stableBox } = require('./support/geometry.js');
 
 const fixtureRows = [
   { id:'9223372036854775807',title:'DeepSeek',category:'学习',favorite:true },
-  { id:'9223372036854775806',title:'GitHub api token',category:'学习',favorite:false },
+  { id:'9223372036854775806',title:'GitHub api token',website:'https://code.example.test',category:'学习',favorite:false },
   { id:'9223372036854775805',title:'Google',category:'其他',favorite:false },
   { id:'9223372036854775804',title:'bandizip',category:'生活',favorite:false },
   { id:'9223372036854775803',title:'阿里云 ACR 固定密码 / 一个需要完整换行展示的很长的模拟标题',category:'工作',favorite:false },
@@ -19,7 +20,7 @@ async function setup(page, theme) {
     let data=dashboardFixture(path);
     if(path==='/api/auth/login')data={accessToken:'vault-layout-fixture'};
     if(path==='/api/user/info')data={id:'9007199254740993',nickname:'密码卡片模拟用户'};
-    if(path==='/api/password/categories')data=['学习','其他','生活','工作'];
+    if(path==='/api/password/categories')data=['其他','学习','生活','工作'];
     if(path==='/api/password/list') {
       if(state.hold)await state.hold;
       if(state.error)return route.fulfill({json:{code:1,message:'模拟读取失败'}});
@@ -73,8 +74,64 @@ for(const width of [390,820,1280])for(const theme of ['light','dark']){
     await expect(page.getByRole('status',{name:'正在加载密码记录',exact:true})).toHaveCount(0);
     state.release();state.hold=null;
     await expect(page.getByRole('status',{name:'正在更新内容',exact:true})).toHaveCount(0);
-    await page.locator('.vault-search-input input').fill('GitHub');await expect(cards).toHaveCount(1);await expect(cards).toContainText('GitHub api token');
-    await page.locator('.vault-search-input input').fill('没有匹配');await expect(page.getByText('没有匹配的密码',{exact:true})).toBeVisible();
+    const header = page.locator('.page-navigation');
+    const openSearch = header.getByRole('button', { name: '展开搜索', exact: true });
+    const search = header.getByRole('searchbox', { name: '搜索标题或网站', exact: true });
+    const filter = header.getByRole('button', { name: '筛选密码', exact: true });
+    await expect(search).toBeHidden();
+    await expect(filter).toBeVisible();
+    await expect(header.getByRole('button', { name: '解锁', exact: true })).toBeVisible();
+    await openSearch.click();
+    await search.fill('GitHub');
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText('GitHub api token');
+    await search.fill('没有匹配');
+    await expect(page.getByText('没有匹配的密码', { exact: true })).toBeVisible();
+    await search.fill('CODE.EXAMPLE');
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText('GitHub api token');
+
+    await page.screenshot({ path: testInfo.outputPath('search.png') });
+    await filter.click();
+    await expect(search).toBeHidden();
+    const sheet = page.getByRole('dialog', { name: '快捷筛选', exact: true });
+    await stableBox(sheet);
+    await page.screenshot({ path: testInfo.outputPath('filter.png') });
+    await sheet.locator('uni-picker[aria-label="分类"]').click();
+    const dropdown = page.locator('.uni-picker-select:visible');
+    const wheel = page.locator('.uni-picker-content:visible .uni-picker-view-group');
+    await expect(dropdown.or(wheel)).toBeVisible();
+    if (await dropdown.isVisible()) {
+      await dropdown.getByText('其他', { exact: true }).click();
+    } else {
+      const indicator = wheel.locator('.uni-picker-view-indicator');
+      const { height } = await stableBox(indicator);
+      await wheel.hover();
+      await page.mouse.wheel(0, height);
+      const option = wheel.getByText('其他', { exact: true });
+      await expect.poll(async () => Math.abs((await option.boundingBox()).y - (await indicator.boundingBox()).y)).toBeLessThan(1);
+      await page.locator('.uni-picker-action-confirm:visible').click();
+    }
+    await expect(cards).toHaveCount(1);
+    await sheet.getByRole('button', { name: '确定', exact: true }).click();
+    await expect(filter).toHaveAccessibleDescription('分类：其他');
+    await expect(page.getByText('没有匹配的密码', { exact: true })).toBeVisible();
+
+    await openSearch.click();
+    await expect(search).toHaveValue('CODE.EXAMPLE');
+    await header.getByRole('button', { name: '清空搜索', exact: true }).click();
+    await expect(cards).toHaveCount(2);
+    await filter.click();
+    const reset = sheet.getByRole('button', { name: '重置', exact: true });
+    await reset.click();
+    await sheet.getByRole('button', { name: '关闭筛选', exact: true }).click();
+    await expect(sheet).toBeHidden();
+    await expect(cards).toHaveCount(2);
+    await filter.click();
+    await expect(sheet.locator('uni-picker[aria-label="分类"]')).toContainText('其他');
+    await reset.click();
+    await sheet.getByRole('button', { name: '确定', exact: true }).click();
+    await expect(cards).toHaveCount(6);
   });
 }
 

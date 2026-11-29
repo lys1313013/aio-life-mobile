@@ -64,8 +64,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     dialog = page.getByRole('dialog', { name: 'API Key 已创建', exact: true });
     await expect(dialog.getByText(secret, { exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: '复制 API Key', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'API Key 已复制', exact: true })).toBeVisible();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(secret);
     await page.screenshot({ path: info.outputPath('created.png'), fullPage: true });
+    await expect(dialog.getByRole('button', { name: '复制 API Key', exact: true })).toBeVisible();
     const box = await dialog.boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width + 1);

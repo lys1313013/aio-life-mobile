@@ -10,6 +10,7 @@ import FormActions from "../../components/FormActions.uvue";
 import ConfirmAction from "../../components/ConfirmAction.uvue";
 import AdaptiveModal from "../../components/AdaptiveModal.uvue";
 import { request } from "../../services/api.ts";
+import { useClipboardCopy } from "../../services/use-clipboard-copy.ts";
 import { session } from "../../services/session.ts";
 import { useDomainPage } from "../../services/domains/page-session.ts";
 import { isRequired, missingRequired } from "../../services/form-required.ts";
@@ -26,6 +27,7 @@ const formError = ref("");
 const editing = ref(false);
 const editingId = ref("");
 const generatedKey = ref("");
+const { copyingId, copiedId, copy, reset: resetCopy } = useClipboardCopy();
 const expiry = ["永不过期", "1 天", "7 天", "30 天"];
 const form = ref({ remark: "", expiry: expiry[0] });
 let revision = 0;
@@ -63,7 +65,7 @@ useDomainPage(
     saving.value = false;
     editing.value = false;
     editingId.value = "";
-    generatedKey.value = "";
+    closeGeneratedKey();
     form.value = { remark: "", expiry: expiry[0] };
     error.value = "";
     formError.value = "";
@@ -122,6 +124,10 @@ async function remove(row) {
 }
 function back() {
   uni.navigateBack({ fail: () => uni.switchTab({ url: "/pages/life/index" }) });
+}
+function closeGeneratedKey() {
+  resetCopy();
+  generatedKey.value = "";
 }
 </script>
 
@@ -220,7 +226,7 @@ function back() {
       v-if="generatedKey"
       label="API Key 已创建"
       :max-width="520"
-      @close="generatedKey = ''"
+      @close="closeGeneratedKey"
     >
       <text class="key-detail" :class="themeClass('key-detail')"
         >完整密钥仅显示一次，请复制并妥善保存。</text
@@ -232,11 +238,14 @@ function back() {
         >{{ generatedKey }}</text
       >
       <FormActions>
-        <MobileButton label="关闭" variant="quiet" @click="generatedKey = ''" />
+        <MobileButton label="关闭" variant="quiet" @click="closeGeneratedKey" />
         <MobileButton
-          label="复制 API Key"
+          :label="copiedId ? 'API Key 已复制' : '复制 API Key'"
           icon="ant-design:copy-outlined"
-          @click="uni.setClipboardData({ data: generatedKey })"
+          success-icon="ant-design:check-outlined"
+          :succeeded="!!copiedId"
+          :loading="!!copyingId"
+          @click="copy('api-key', generatedKey)"
         />
       </FormActions>
     </AdaptiveModal></ModalMotion>

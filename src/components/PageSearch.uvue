@@ -14,6 +14,7 @@ const props = withDefaults(defineProps<{
   open?: boolean;
   active?: boolean;
   manual?: boolean;
+  clearable?: boolean;
   loading?: boolean;
   back?: boolean;
   contentMinWidth?: number;
@@ -115,6 +116,8 @@ onUnmounted(cancelBlur);
             :aria-label="label" :value="modelValue" :focus="focused" :adjust-position="false"
             placeholder="搜索" confirm-type="search" @input="emit('update:modelValue', $event.detail.value)"
             @confirm="submit" @blur="onNativeBlur" />
+          <MobileButton v-if="expanded && clearable && modelValue" label="清空搜索" icon="ant-design:close-outlined"
+            variant="ghost" :appearance="appearance" @click="emit('update:modelValue', '')" />
           <MobileButton v-if="expanded && manual" label="提交搜索" icon="lucide:search" variant="ghost"
             :appearance="appearance" :loading="loading" @click="submit" />
         </view>

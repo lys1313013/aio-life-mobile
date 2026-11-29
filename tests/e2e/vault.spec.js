@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test');
+const { waitForMotion } = require('./support/motion');
 const { dashboardFixture } = require('./fixtures.js');
 const { pbkdf2Sync } = require('node:crypto');
 const { SM4 } = require('gm-crypto');
@@ -7,7 +8,9 @@ const key=pbkdf2Sync(master,Buffer.from(salt,'hex'),100000,16,'sha256').toString
 const options={mode:'GCM',iv:salt.slice(0,16),inputEncoding:'utf8',outputEncoding:'hex'};
 const encrypt=value=>SM4.encrypt(value,key,options);
 const decrypt=value=>SM4.decrypt(value,key,{...options,inputEncoding:'hex',outputEncoding:'utf8'});
-test('密码库解锁、编辑失败保留、账号明文提交、离页重新锁定',async({page})=>{
+for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) test(`密码库解锁、编辑失败保留、账号明文提交、离页重新锁定 ${width} ${theme}`,async({page},info)=>{
+ await page.setViewportSize({width,height:844});
+ await page.emulateMedia({colorScheme:theme});
  let row={id:'9223372036854775807',title:'模拟密码',website:'https://example.test',category:'工作',username:'fixture-user',password:encrypt('fixture-secret'),remark:encrypt('fixture-remark'),salt,favorite:false};
  const writes=[];
  let fail=true,deleted=false,detailReads=0,listReads=0;
@@ -49,14 +52,32 @@ test('密码库解锁、编辑失败保留、账号明文提交、离页重新�
  await card.getByRole('button',{name:'复制密码',exact:true}).click();
  const unlock=page.getByRole('dialog',{name:'解锁密码库',exact:true});await unlock.locator('[aria-label="主密码"] input').fill(master);await unlock.getByRole('button',{name:'解锁',exact:true}).click();await expect(unlock).toHaveCount(0);
  await expect.poll(()=>page.evaluate(()=>window.vaultClipboard)).toEqual(['fixture-secret']);
+ await expect(card.getByRole('button',{name:'密码已复制',exact:true})).toBeVisible();
  await expect(page.getByRole('dialog',{name:'密码记录',exact:true})).toHaveCount(0);
  await expect(card).not.toContainText('fixture-secret');await expect(card).not.toContainText('fixture-user');
+ await expect(page.locator('uni-toast')).toBeHidden();
+ await expect(card.getByRole('button',{name:'复制密码',exact:true})).toBeVisible();
  const readsBeforeEdit=listReads;
  await card.locator('.vault-title').click();
  const form=page.getByRole('dialog',{name:'密码记录',exact:true});
+ const save=form.getByRole('button',{name:'保存',exact:true});
+ const title=form.getByRole('textbox',{name:'标题',exact:true});
+ const secret=form.locator('[aria-label="密码"] input');
+ const remark=form.getByRole('textbox',{name:'备注',exact:true});
+ let pendingHeight;
  try {
-  await expect(form.getByRole('status',{name:'正在打开密码记录'})).toBeVisible();
-  await expect(form.getByRole('button',{name:'保存',exact:true})).toHaveCount(0);
+  await expect(form.getByRole('status',{name:'正在打开密码记录'}).locator('.loading-spinner')).toBeInViewport();
+  await expect(form.locator('.form-skeleton')).toHaveCount(0);
+  await expect(title).toHaveValue(row.title);
+  for (const input of [title, secret, remark]) await expect(input).toBeDisabled();
+  await expect(secret).toHaveValue('');
+  await expect(remark).toHaveValue('');
+  await expect(save).toBeDisabled();
+  await expect(form.getByRole('button',{name:'密码生成器',exact:true})).toBeDisabled();
+  await expect(form.getByRole('button',{name:'取消',exact:true})).toBeInViewport();
+  await waitForMotion(page);
+  pendingHeight=(await form.boundingBox()).height;
+  await page.screenshot({path:info.outputPath('vault-opening.png')});
  } finally { releaseDetail(); }
  await expect(form.getByRole('alert')).toContainText('模拟详情读取失败');
  const retry=form.getByRole('button',{name:'重试',exact:true});
@@ -64,7 +85,11 @@ test('密码库解锁、编辑失败保留、账号明文提交、离页重新�
  await expect(form.getByRole('alert')).toContainText('这条记录无法解密');
  await expect(form.getByRole('button',{name:'保存',exact:true})).toHaveCount(0);
  await retry.click();
- await expect(form.locator('[aria-label="标题"] input')).toHaveValue(row.title);
+ await expect(save).toBeEnabled();
+ await expect(secret).toHaveValue('fixture-secret');
+ await expect(form.getByRole('status',{name:'正在打开密码记录'})).toHaveCount(0);
+ await expect.poll(async()=>Math.abs((await form.boundingBox()).height-pendingHeight)).toBeLessThan(2);
+ await page.screenshot({path:info.outputPath('vault-ready.png')});
  expect(detailReads).toBe(3);
  expect(listReads).toBe(readsBeforeEdit);
  await form.getByRole('button',{name:'取消',exact:true}).click();
