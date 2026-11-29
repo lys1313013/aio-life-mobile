@@ -294,6 +294,7 @@ let homeGeneration = 0
 let active = true
 let redirecting = false
 watch(() => session.token, () => {
+  timeEditor.value = null
   cardOrder.cancel(); homeScheduler.clear()
   githubProfile.value = ''
   homeGeneration++; refreshTask = null; cards.value = []; githubBound.value = false
@@ -427,20 +428,21 @@ function showHome() {
   }
   syncHomeSchedule(); homeScheduler.resume()
 }
-function suspendHome(closeEditors = true) {
+function suspendHome(closeOtherEditors = true) {
   homeScheduler.pause(); cardOrder.cancel(); timeSwipe.cancel()
   homeGeneration++; refreshTask = null; loading.value = false; refreshing.value = false; overview.loading = false
   for (const key of Object.keys(states)) states[key].loading = false
   for (const card of cards.value) card.loading = false
   moreExercise.value = moreCommits.value = false
   businessActive.value = false; active = false; timeChartActive.value = false
-  if (closeEditors) { timeEditor.value = null; recordCreateKind.value = null; thoughtEditId.value = ''; watchedEditor.value = null; quickNavEditing.value = false }
+  // 切换应用也会触发页面隐藏，时迹草稿由当前页面实例保留。
+  if (closeOtherEditors) { recordCreateKind.value = null; thoughtEditId.value = ''; watchedEditor.value = null; quickNavEditing.value = false }
   if (minuteTimer) clearInterval(minuteTimer)
   minuteTimer = null
 }
 onShow(() => { pageShown = true; if (browserVisible) showHome() })
 onHide(() => { pageShown = false; suspendHome() })
-onUnload(() => { pageShown = false; suspendHome(); homeScheduler.clear() })
+onUnload(() => { pageShown = false; timeEditor.value = null; suspendHome(); homeScheduler.clear() })
 // H5 的页面 onHide 不覆盖浏览器切到后台的场景。
 // #ifdef WEB
 function browserVisibilityChanged() {

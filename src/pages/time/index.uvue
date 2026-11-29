@@ -193,7 +193,7 @@ onShow(() => {
   if (recordsReady.value && !loading.value) prefetchNeighbours()
 })
 onHide(() => {
-  editor.value = null
+  // 切换应用只暂停列表请求，返回时继续使用已打开的时迹表单。
   showFilters.value = false
   generation++
   periodCache.clear()
@@ -426,8 +426,7 @@ function closeEditor() {
               selectedCategories.length
                 ? '这个分类暂无记录'
                 : '这段时间还没有记录'
-            }}</text
-            ><text class="muted-text">点击右下角，记下你的时间</text></view
+            }}</text></view
           >
         </view>
       </view>

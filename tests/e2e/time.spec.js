@@ -92,6 +92,15 @@ async function setup(page, options = {}) {
 async function closeEditor(page) {
   await page.locator('.modal-mask').last().click({ position: { x: 8, y: 8 } });
 }
+async function switchAwayAndReturn(page) {
+  for (const visibility of ['hidden', 'visible']) {
+    await page.evaluate(state => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+      document.dispatchEvent(new Event('visibilitychange'));
+      delete document.visibilityState;
+    }, visibility);
+  }
+}
 async function expectTabBarState(page, original, masked = true) {
   const bar = page.locator('uni-tabbar');
   await expect(bar).toBeVisible();
@@ -433,6 +442,9 @@ test('时迹新增、失败保留、重复提交、编辑保留附属字段、�
   await expect(page.locator('.exercise-tab').getByText('俯卧撑', { exact: true })).toBeVisible();
   await previousMinute(page, '结束时间');
   await expect(page.locator('.compact-time-number').nth(1)).toHaveText('09:58');
+  await switchAwayAndReturn(page);
+  await expect(page.getByRole('dialog', { name: '编辑时迹', exact: true })).toBeVisible();
+  await expect(page.locator('.compact-time-number').nth(1)).toHaveText('09:58');
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.getByRole('button', { name: '编辑记录 晨间运动' })).toBeVisible();
   await expect(page.getByRole('dialog', { name: '编辑时迹', exact: true })).toHaveCount(0);
@@ -556,6 +568,11 @@ test('首页待记录时长与加号、统一精简弹窗、遮罩关闭不保�
   await expect(dialog.locator('[aria-label="记录时长"]')).toHaveText('1小时');
   await expect(dialog.getByRole('button', { name: '取消', exact: true })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: '开始时间 +1 分钟', exact: true })).toHaveCount(0);
+  const title = dialog.locator('[aria-label="记录标题"] input');
+  await title.fill('切换应用前的模拟草稿');
+  await switchAwayAndReturn(page);
+  await expect(dialog).toBeVisible();
+  await expect(title).toHaveValue('切换应用前的模拟草稿');
   await closeEditor(page);
   await expect(dialog).toHaveCount(0);
   expect(state.creates).toHaveLength(0);
