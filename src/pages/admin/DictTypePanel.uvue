@@ -14,19 +14,11 @@ const props = defineProps<{
   moreError: string; hasMore: boolean; busy: boolean; remove: (row: any) => Promise<unknown>;
 }>();
 const emit = defineEmits(['search', 'edit', 'retry', 'more']);
-const keyword = ref(''), sort = ref('服务端顺序'), descending = ref(false), showSort = ref(false);
+const keyword = ref(''), sort = ref('默认'), descending = ref(false), showSort = ref(false);
 const selected = ref<any>(null), showingDetails = ref(false), removing = ref(false);
 const actionBusy = computed(() => props.loading || props.busy || removing.value);
 let timer: ReturnType<typeof setTimeout> | undefined;
 const sortFields = { '名称': 'dictName', '标识': 'dictType', '备注': 'remark', '更新时间': 'updateTime' };
-const sorted = computed(() => {
-  const key = sortFields[sort.value];
-  if (!key) return props.rows;
-  return [...props.rows].sort((a, b) => {
-    const order = String(a[key] ?? '').localeCompare(String(b[key] ?? ''));
-    return descending.value ? -order : order;
-  });
-});
 const details = computed(() => selected.value ? [
   ['字典标识', selected.value.dictType || '—'],
   ['备注', selected.value.remark || '—'],
@@ -39,7 +31,7 @@ function shortUpdated(value: unknown) {
 function search() {
   clearTimeout(timer);
   selected.value = null;
-  emit('search', { keyword: keyword.value.trim(), type: '' });
+  emit('search', { keyword: keyword.value.trim(), type: '', sortField: sortFields[sort.value], descending: descending.value });
 }
 function input(value: string) {
   if (keyword.value === value) return;
@@ -48,7 +40,7 @@ function input(value: string) {
   timer = setTimeout(search, 300);
 }
 function reset() {
-  keyword.value = ''; sort.value = '服务端顺序'; descending.value = false;
+  keyword.value = ''; sort.value = '默认'; descending.value = false;
   search();
 }
 function open(row, detail = false) {
@@ -88,8 +80,8 @@ onUnmounted(() => clearTimeout(timer));
       <MobileButton label="排序设置" icon="ant-design:setting-outlined" variant="ghost" @click="showSort = !showSort" />
     </view>
     <view v-if="showSort" class="dict-sort">
-      <FormField label="已加载数据排序" compact stretch kind="selector" v-model="sort" :options="['服务端顺序', ...Object.keys(sortFields)]" />
-      <MobileButton :label="descending ? '降序' : '升序'" :icon="descending ? 'ant-design:arrow-down-outlined' : 'ant-design:arrow-up-outlined'" variant="ghost" :disabled="sort === '服务端顺序'" @click="descending = !descending" />
+      <FormField label="排序" compact stretch kind="selector" :model-value="sort" @update:model-value="sort = $event; search()" :options="['默认', ...Object.keys(sortFields)]" />
+      <MobileButton :label="descending ? '降序' : '升序'" :icon="descending ? 'ant-design:arrow-down-outlined' : 'ant-design:arrow-up-outlined'" variant="ghost" :disabled="sort === '默认'" @click="descending = !descending; search()" />
     </view>
     <PageState :loading="loading" :error="error" :empty="!rows.length" :has-content="!!rows.length" :empty-text="keyword ? '没有匹配的字典类型' : '暂无字典类型'" @retry="emit('retry')">
       <view v-if="rows.length" class="dict-list" :class="themeClass('dict-list')">
@@ -101,7 +93,7 @@ onUnmounted(() => clearTimeout(timer));
           </view>
           <view class="dict-action-space" />
         </view>
-        <view v-for="row in sorted" :key="row.id" class="dict-row" :class="themeClass('dict-row')">
+        <view v-for="row in rows" :key="row.id" class="dict-row" :class="themeClass('dict-row')">
           <button hover-class="none" class="dict-row-content dict-table-columns" :aria-label="'查看' + row.dictName + '详情'" :disabled="actionBusy" @click="open(row, true)">
             <text class="dict-title" :class="themeClass('dict-title')">{{ row.dictName || '未命名' }}</text>
             <text class="dict-value" :class="themeClass('dict-muted')">{{ row.dictType || '—' }}</text>

@@ -72,9 +72,7 @@ const error = ref(''),
   statusFilter = ref(''),
   startDate = ref(''),
   endDate = ref('');
-const sortKey = ref(''),
-  sortDescending = ref(false);
-const sortable = computed(() => ['dict-types', 'dict-data'].includes(kind.value));
+const dictSort = ref<{ sortField?: string; descending?: boolean }>({});
 const opened = ref(false),
   original = ref<any>(null),
   form = ref<any>({}),
@@ -122,19 +120,6 @@ const task = createLatestTask(),
 let active = true;
 const authorized = computed(() => session.user?.roles?.includes('admin'));
 const isLog = computed(() => ['operation', 'access'].includes(kind.value));
-const shown = computed(() => {
-  const result = [...rows.value];
-  if (sortable.value && sortKey.value)
-    result.sort((a, b) => {
-      const key = sortKey.value;
-      const order =
-        key === 'sortOrder'
-          ? Number(a[key] || 0) - Number(b[key] || 0)
-          : String(a[key] || '').localeCompare(String(b[key] || ''));
-      return sortDescending.value ? -order : order;
-    });
-  return result;
-});
 const feedbackFiltersOpen = ref(false);
 const defaultFeedbackFilters = { keyword: '', type: '', status: '' };
 const feedbackFilterDraft = ref({ ...defaultFeedbackFilters });
@@ -179,6 +164,7 @@ onShow(() => {
   refreshOnShow();
 });
 function searchDictionary(value) {
+  dictSort.value = value.sortField ? { sortField: value.sortField, descending: value.descending } : {};
   keyword.value = value.keyword;
   typeFilter.value = value.type;
   if (kind.value === 'user-dict') statusFilter.value = value.isEnabled;
@@ -199,6 +185,7 @@ function searchLogs(value) {
 }
 function filters() {
   const result: any = { [spec.value.search]: keyword.value };
+  if (kind.value === 'dict-types' || kind.value === 'dict-data') Object.assign(result, dictSort.value);
   if (typeFilter.value)
     result[kind.value === 'feedback' ? 'feedbackType' : 'dictType'] = typeFilter.value;
   if (statusFilter.value) {
@@ -617,29 +604,16 @@ async function download() {
           :options="['全部', ...feedbackStatuses.map(item => item.label)]"
           @update:model-value="feedbackFilterDraft.status = feedbackStatuses.find(item => item.label === $event)?.value || ''" />
       </FilterSheet>
-      <view v-if="sortable" class="admin-actions ui-toolbar ui-mt-sm"
-        ><FormField compact stretch
-          label="已加载数据排序"
-          kind="selector"
-          :model-value="sortKey ? label(sortKey) : '服务端顺序'"
-          :options="['服务端顺序', ...spec.display.map((key) => label(key))]"
-          @update:model-value="
-            (value) => (sortKey = spec.display.find((key) => label(key) === value) || '')
-          " /><MobileButton
-          :label="sortDescending ? '降序' : '升序'"
-          :icon="sortDescending ? 'ant-design:arrow-down-outlined' : 'ant-design:arrow-up-outlined'"
-          variant="quiet"
-          @click="sortDescending = !sortDescending" /></view
-      ><view v-if="kind !== 'feedback' || selected.length" class="admin-actions ui-toolbar ui-mt-sm"
+      <view v-if="kind !== 'feedback' || selected.length" class="admin-actions ui-toolbar ui-mt-sm"
         ><MobileButton v-if="kind !== 'feedback' && (keyword || typeFilter || statusFilter || startDate || endDate)" label="重置筛选" icon="ant-design:close-outlined" variant="quiet" :disabled="loading" @click="keyword = ''; typeFilter = ''; statusFilter = ''; startDate = ''; endDate = ''; load()" /><MobileButton v-if="kind !== 'feedback'" label="查询" icon="ant-design:search-outlined" :loading="loading" @click="load()" /><ConfirmAction
           v-if="kind === 'feedback' && selected.length"
           label="批量关闭反馈"
           message="关闭选中的反馈？"
           :action="batchClose"
       /></view>
-      <PageState skeleton="list" :loading="loading" :error="error" :empty="!shown.length" @retry="load()"
+      <PageState skeleton="list" :loading="loading" :error="error" :empty="!rows.length" @retry="load()"
         ><view
-          v-for="row in shown"
+          v-for="row in rows"
           :key="row[spec.id]"
           class="admin-card ui-card"
           :class="themeClass('admin-card')"

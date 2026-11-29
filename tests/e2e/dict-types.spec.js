@@ -13,6 +13,12 @@ async function setup(page) {
     const delay=state.delay; if(delay) await new Promise(resolve=>setTimeout(resolve,delay));
     if(q.page==='2' && state.failMore) return r.fulfill({json:{code:1,message:'模拟分页失败'}});
 
+    if (q.sortField === 'dictType') {
+      const sorted = Array.from({ length: 22 }, (_, i) => row(i + 1))
+        .sort((a, b) => a.dictType.localeCompare(b.dictType) * (q.descending === 'true' ? -1 : 1));
+      const start = (Number(q.page) - 1) * Number(q.pageSize);
+      return r.fulfill({ json: { code: 0, data: { items: sorted.slice(start, start + Number(q.pageSize)), total: sorted.length } } });
+    }
     const items=q.dictName ? (q.dictName==='不存在'?[]:[{...row(1),dictName:q.dictName}]) : q.page==='1'?Array.from({length:20},(_,i)=>row(i+1)):state.emptyMore?[]:[row(20),row(21),row(22)];
     await r.fulfill({json:{code:0,data:{items:items.filter(item=>!state.deleted.includes(item.id)),total:q.dictName?items.length:22-state.deleted.length}}});
   });
@@ -161,15 +167,15 @@ for (const dark of [false,true]) test(`分页等待时名称保持可读 ${dark?
   expect(state.requests.filter(q=>q.page==='2')).toHaveLength(1);
 });
 
-test('排序设置按标识升降序排列已加载数据',async({page})=>{
+test('排序设置按标识升降序查询全部结果',async({page})=>{
   await page.setViewportSize({width:1440,height:900});
   await setup(page);
   await page.getByRole('button',{name:'排序设置',exact:true}).click();
-  await page.locator('uni-picker[aria-label="已加载数据排序"]').click();
+  await page.locator('uni-picker[aria-label="排序"]').click();
   await page.locator('.uni-picker-select:visible').getByText('标识',{exact:true}).click();
   await expect(page.locator('.dict-row .dict-value').first()).toHaveText('bank');
   await page.getByRole('button',{name:'升序',exact:true}).click();
   await expect(page.locator('.dict-row .dict-value').first()).toHaveText('income_type');
   await page.getByRole('button',{name:'排序设置',exact:true}).click();
-  await expect(page.locator('uni-picker[aria-label="已加载数据排序"]')).toHaveCount(0);
+  await expect(page.locator('uni-picker[aria-label="排序"]')).toHaveCount(0);
 });
