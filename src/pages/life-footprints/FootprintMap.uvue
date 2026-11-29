@@ -119,7 +119,7 @@ defineExpose({ focus, china });
     <!-- 地图手势由 SDK 处理，不交给外层 scroll-view 的下拉刷新。 -->
     <view class="footprint-h5-canvas" aria-label="生活足迹地图" @touchstart.stop @touchmove.stop @touchend.stop @touchcancel.stop />
     <view v-if="loading" class="map-cover" :class="themeClass('map-cover')"><LoadingIndicator label="加载地图" /></view>
-    <view v-else-if="failed" class="map-cover" :class="themeClass('map-cover')"><text class="map-error" :class="themeClass('map-error')">{{ !tencent?.enabled ? '请在系统配置填写腾讯地图 Key' : '地图暂不可用' }}</text><MobileButton label="重试地图" icon="ant-design:reload-outlined" variant="ghost" @click="start" /></view>
+    <view v-else-if="failed" class="map-cover" :class="themeClass('map-cover')"><text class="map-error" :class="themeClass('map-error')">地图暂不可用</text><MobileButton label="重试地图" icon="ant-design:reload-outlined" variant="ghost" @click="start" /></view>
     <view v-if="!failed && tilesLoading" class="map-progress" :class="themeClass('map-progress')"><LoadingIndicator label="底图加载中" ring compact /></view>
     <view v-else-if="!failed && tilesFailed" class="map-tile-error" :class="themeClass('map-tile-error')" role="alert"><text class="map-error" :class="themeClass('map-error')">底图加载失败</text><MobileButton label="重试底图" icon="ant-design:reload-outlined" variant="ghost" @click="retryTiles" /></view>
 

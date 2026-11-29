@@ -246,7 +246,7 @@ test('腾讯 SDK 失败可重试', async ({ page }) => {
 
 test('未配置腾讯地图时不加载 SDK', async ({ page }) => {
   const state = await setup(page, { tencentEnabled: false });
-  await expect(page.getByText('请在系统配置填写腾讯地图 Key', { exact: true })).toBeVisible();
+  await expect(page.getByText('地图暂不可用', { exact: true })).toBeVisible();
   expect(state.tencentRequests || []).toEqual([]);
 });
 

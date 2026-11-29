@@ -2,7 +2,7 @@
 export function readPageTotal(value: unknown): number | null {
   if (value == null) return null
   const total = value
-  if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0) throw new Error('分页总数异常，请重试')
+  if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0) throw new Error('列表读取失败，请重试')
   return total
 }
 
@@ -15,7 +15,7 @@ export function mergePageItems<T extends { id: string }>(previous: T[], incoming
   const result: T[] = []
   const positions = new Map<string, number>()
   for (const item of [...previous, ...incoming]) {
-    if (typeof item?.id !== 'string' || !item.id) throw new Error('列表记录 ID 异常，请重试')
+    if (typeof item?.id !== 'string' || !item.id) throw new Error('列表读取失败，请重试')
     const index = positions.get(item.id)
     if (index == null) {
       positions.set(item.id, result.length)

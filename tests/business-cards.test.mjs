@@ -15,18 +15,18 @@ test('首页分页数字总数保留长ID，拒绝字符串与无效计数', () 
   const item = row('9223372036854775807')
   assert.deepEqual(cardRows(read, page([item], 1)), [item])
   assert.deepEqual(cardRows(read, page([], 0)), [])
-  assert.throws(() => cardRows(read, page([item], '1')), /分页数据异常/)
+  assert.throws(() => cardRows(read, page([item], '1')), /卡片读取失败，请重试/)
   for (const total of [null, '', ' ', true, -1, 1.5, NaN, Infinity, 9007199254740992, '9007199254740992']) {
-    assert.throws(() => cardRows(read, page([], total)), /分页数据异常/)
+    assert.throws(() => cardRows(read, page([], total)), /卡片读取失败，请重试/)
   }
 })
 
 test('真实 PageResp items 契约和旧后端固定/状态筛选失败时拒绝展示', () => {
   assert.deepEqual(cardRows(read, page([row(1)])), [row(1)])
-  assert.throws(() => cardRows(read, { records: [row(1)], total: 1 }), /数据异常/)
-  assert.throws(() => cardRows(goal, [{ id: '1' }]), /尚未就绪/)
-  assert.throws(() => cardRows(goal, [{ id: '1', isPinned: 0 }]), /尚未就绪/)
-  assert.throws(() => cardRows(read, page([{ id: '1', status: 'completed' }])), /尚未就绪/)
+  assert.throws(() => cardRows(read, { records: [row(1)], total: 1 }), /卡片读取失败，请重试/)
+  assert.throws(() => cardRows(goal, [{ id: '1' }]), /卡片读取失败，请重试/)
+  assert.throws(() => cardRows(goal, [{ id: '1', isPinned: 0 }]), /卡片读取失败，请重试/)
+  assert.throws(() => cardRows(read, page([{ id: '1', status: 'completed' }])), /卡片读取失败，请重试/)
   assert.deepEqual(cardRows(goal, [{ id: '1', isPinned: 1 }]), [{ id: '1', isPinned: 1 }])
 })
 

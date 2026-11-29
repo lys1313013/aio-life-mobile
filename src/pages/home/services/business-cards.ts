@@ -36,10 +36,11 @@ export function cardPath(card, page = 1) {
 export function cardRows(card, data) {
   const rows = card.paged ? data?.items : data
   const total = data?.total
-  if (card.paged && (!Number.isSafeInteger(total) || total < 0)) throw new Error('卡片分页数据异常，请重试')
-  if (!Array.isArray(rows) || rows.some(item => !item || typeof item.id !== 'string')) throw new Error('卡片数据异常，请重试')
-  if (card.pinned && rows.some(item => item.isPinned !== 1)) throw new Error('服务端首页固定功能尚未就绪，请更新后重试')
-  if (card.paged && rows.some(item => !['not_started', 'in_progress'].includes(item.status))) throw new Error('服务端首页状态筛选尚未就绪，请更新后重试')
+  const readError = '卡片读取失败，请重试'
+  if (card.paged && (!Number.isSafeInteger(total) || total < 0)) throw new Error(readError)
+  if (!Array.isArray(rows) || rows.some(item => !item || typeof item.id !== 'string')) throw new Error(readError)
+  if (card.pinned && rows.some(item => item.isPinned !== 1)) throw new Error(readError)
+  if (card.paged && rows.some(item => !['not_started', 'in_progress'].includes(item.status))) throw new Error(readError)
   return card.key === 'member' ? sortMemberships(rows) : rows
 }
 // 分页失败不推进页码；刷新/离页先使旧请求失效，旧 finally 也不能清除新请求状态。

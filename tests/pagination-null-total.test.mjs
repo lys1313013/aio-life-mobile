@@ -22,7 +22,7 @@ test('分页按字符串 ID 去重，保序、更新字段并保留关联数据'
   const result = mergePageItems(previous, [{ id: previous[0].id, title: '新' }, { id: '2' }, { id: '2', title: '末条' }]);
   assert.deepEqual(result, [{ ...previous[0], title: '新' }, { id: '2', title: '末条' }]);
   assert.equal(previous[0].title, '旧');
-  assert.throws(() => mergePageItems([], [{ id: 9007199254740992 }]), /ID/);
+  assert.throws(() => mergePageItems([], [{ id: 9007199254740992 }]), /列表读取失败/);
 });
 
 // 执行页面自身的 load 函数，避免用复制的分页实现代替回归。
@@ -49,10 +49,10 @@ async function fixture(kind, file, fetch) {
     moviePages: ref([libraryList]), movieIndex: ref(0), currentList: ref(libraryList), libraryFilters: () => ({}), libraryPageSize: 30,
     typeIndex: ref(0), statusIndex: ref(0), rankingIndex: ref(0), rankingOptions: ref([]), typeFilter: ref(''), statusFilter: ref(''), status: ref(''),
     mutationBusy: ref(false), filters: ref({}), expense: ref(false), selected: ref([]), openedRow: ref(''),
-    ledgerId: row => row.id,
+    ledgerId: row => row.id, ledgerSort: { '日期降序': 'DATE_DESC' }, sort: ref('日期降序'), totalAmount: ref(null),
     fetchNotes: (_kind, next) => fetch(next), fetchFeedbacks: next => fetch(next),
     fetchLibrary: (_kind, params) => fetch(params.page), fetchAdminMessages: params => fetch(params.page),
-    fetchLedger: (_kind, params) => fetch(params.page), getRelated: (_type, _keyword, next) => fetch(next),
+    fetchLedger: async (_kind, params) => ({ ...await fetch(params.page), totalAmount: '15.00' }), getRelated: (_type, _keyword, next) => fetch(next),
   };
   const js = transformSync(`let alive=true, active=true, generation=0, version=0, stamp=0, listSerial=0, requestedEdit='', requestedCreate=false, needsReset=false;\n${loadSource}\nreturn load;`, { loader: 'ts' }).code;
   const load = new Function(...Object.keys(context), js)(...Object.values(context));

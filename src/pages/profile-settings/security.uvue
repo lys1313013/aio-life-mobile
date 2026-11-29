@@ -115,7 +115,7 @@ async function load() {
     ]);
     if (v !== revision || !active || token !== session.token) return;
     if (!Array.isArray(ids) || ids.some((x) => typeof x !== 'string'))
-      throw new Error('菜单锁ID数据异常');
+      throw new Error('菜单锁读取失败，请重试');
     const rows = flatten(tree);
     // 新目录默认收起；刷新和保存后保留用户已展开的目录。
     const knownKeys = new Set(menus.value.map((item) => item.key));

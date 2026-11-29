@@ -193,7 +193,7 @@ async function openBook(book, webOnly = false) {
       <LoadingIndicator v-if="loading && loaded && !locked" class="updating" compact label="正在加载最近阅读" />
       <text v-else-if="error && books.length" class="error-text" role="alert">刷新失败</text>
     </view>
-    <view v-if="locked" class="placeholder" :style="bodyStyle"><button hover-class="none" class="heading-link" role="button" aria-label="解锁微信读书" :disabled="sorting" @click.stop="unlockCard"><text class="caption" :class="{ 'caption-dark': isDark }">点击解锁</text></button></view>
+    <view v-if="locked" class="placeholder" :style="bodyStyle"><button hover-class="none" class="heading-link" role="button" aria-label="解锁微信读书" :disabled="sorting" @click.stop="unlockCard"><text class="caption" :class="{ 'caption-dark': isDark }">解锁</text></button></view>
     <view v-else-if="!loaded && (loading || preparing || !error)" class="shelf-loading" :style="bodyStyle" role="status" aria-label="正在加载最近阅读">
       <view class="book-list" :style="bodyStyle">
         <view v-for="column in shelfWidth.visibleColumns" :key="column" class="book-column" :style="columnStyle">

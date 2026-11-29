@@ -396,7 +396,7 @@ function chooseCategory(value) {
         <template v-if="section === '衣物'">
           <view v-if="loaded && !items.length" class="wardrobe-empty filter-empty ui-pad-card ui-gap-sm">
             <AppIcon name="ant-design:skin-outlined" :size="36" color="#8b8f99" />
-            <text class="muted" :class="themeClass('secondary-text')">还没有衣物，点击右下角添加</text>
+            <text class="muted" :class="themeClass('secondary-text')">暂无衣物</text>
           </view>
           <view v-if="items.length && !shown.length" class="filter-empty ui-pad-card ui-gap-sm">
             <text class="muted" :class="themeClass('secondary-text')">没有符合筛选条件的衣物</text>

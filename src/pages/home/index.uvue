@@ -862,7 +862,7 @@ function trendLines(points) {
                 ></view
               ><view class="stat-bottom"
                 ><text class="stat-caption" :class="themeClass('stat-caption')">{{
-                  item.locked ? '点击解锁' : item.error
+                  item.locked ? '解锁' : item.error
                     ? '加载失败，点击重试'
                     : item.totalTitle || ''
                 }}</text

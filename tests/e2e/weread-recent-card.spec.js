@@ -170,7 +170,7 @@ test('未绑定隐藏卡片，菜单锁不请求微信读书', async ({ page }) 
   state.connected = true;
   await page.route('**/api/auth/secondary-lock/menus', route => route.fulfill({ json: { code: 0, data: ['weread-menu'] } }));
   const previous = state.calls;
-  await page.reload(); await expect(page.getByLabel('微信读书首页卡片', { exact: true })).toContainText('点击解锁');
+  await page.reload(); await expect(page.getByLabel('微信读书首页卡片', { exact: true })).toContainText('解锁');
   expect(state.calls).toBe(previous);
 });
 

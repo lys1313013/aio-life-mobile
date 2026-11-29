@@ -138,7 +138,7 @@ function filters() {
 }
 function pageFinished(result, pageNumber) {
   const total = result.total == null ? null : Number(result.total);
-  if (total != null && (!/^[0-9]+$/.test(String(result.total)) || !Number.isSafeInteger(total))) throw new Error('分页总数异常');
+  if (total != null && (!/^[0-9]+$/.test(String(result.total)) || !Number.isSafeInteger(total))) throw new Error('运动记录读取失败，请重试');
   return result.items.length < renderPageSize || (total != null && pageNumber * renderPageSize >= total);
 }
 async function revealMore(retry = false) {
