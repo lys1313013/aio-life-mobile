@@ -35,6 +35,7 @@ import {
   fetchLibrary,
   fetchLibraryDetail,
   fetchRankings,
+  backfillMovieCovers,
   previewDoubanImport,
   importDouban,
 } from './services/media.ts';
@@ -389,7 +390,23 @@ function deleted(id) {
   resetLists(true);
   void reload();
 }
+const queuingCovers = ref(false);
+const coverResult = ref('');
+async function backfillCovers() {
+  if (queuingCovers.value) return;
+  queuingCovers.value = true;
+  coverResult.value = '';
+  try {
+    const count = await scope.wait(backfillMovieCovers());
+    coverResult.value = count > 0 ? `已加入后台补图队列：${count} 条` : '没有需要新加入队列的影片';
+  } catch (e) {
+    if (e.name !== 'PageInactiveError') coverResult.value = e.message;
+  } finally {
+    queuingCovers.value = false;
+  }
+}
 function openImport() {
+  coverResult.value = '';
   searchOpen.value = false;
   importingOpen.value = true;
   advancedImport.value = false;
@@ -614,7 +631,7 @@ async function submitImport() {
         label="豆瓣观影导入"
         :busy="importBusy"
         @close="importingOpen = false"
-        ><text class="library-secondary" :class="{ 'record-secondary-dark': isDark }">选择 douban-exporter 导出的 .xlsx 文件，预览无误后再导入。</text><MobileButton
+        ><text class="library-secondary" :class="{ 'record-secondary-dark': isDark }">选择 douban-exporter 导出的 .xlsx 文件。导入后会在后台补齐缺失的豆瓣封面。</text><MobileButton
           label="选择 Excel"
           variant="quiet"
           :loading="importBusy"
@@ -622,7 +639,9 @@ async function submitImport() {
           v-if="importName"
           class="library-secondary"
            :class="{ 'record-secondary-dark': isDark }">{{ importName }}</text
-        ><MobileButton :label="advancedImport ? '收起 JSON 导入' : '更多方式：JSON 导入'" variant="quiet" :disabled="importBusy" @click="advancedImport = !advancedImport" /><view v-if="advancedImport"><text class="library-secondary" :class="{ 'record-secondary-dark': isDark }">粘贴与 Excel 导入请求相同的 JSON 对象：format 为 aio-life-movie-import，version 为 1，source 为 douban，另含 doubanUserId 和 records 数组。每条记录包含 rowNumber、doubanSubjectId、title、type、status；type 可为 movie / series / animation / documentary / other，status 可为 not_started / in_progress / completed / on_hold，markedDate 使用 yyyy-MM-dd。</text><FormField
+        ><MobileButton label="补齐已有影片封面" variant="quiet" :loading="queuingCovers" @click="backfillCovers" />
+        <text v-if="coverResult" class="library-secondary" :class="{ 'record-secondary-dark': isDark }">{{ coverResult }}</text>
+        <MobileButton :label="advancedImport ? '收起 JSON 导入' : '更多方式：JSON 导入'" variant="quiet" :disabled="importBusy" @click="advancedImport = !advancedImport" /><view v-if="advancedImport"><text class="library-secondary" :class="{ 'record-secondary-dark': isDark }">粘贴与 Excel 导入请求相同的 JSON 对象：format 为 aio-life-movie-import，version 为 1，source 为 douban，另含 doubanUserId 和 records 数组。每条记录包含 rowNumber、doubanSubjectId、title、type、status；type 可为 movie / series / animation / documentary / other，status 可为 not_started / in_progress / completed / on_hold，markedDate 使用 yyyy-MM-dd。</text><FormField
           label="JSON 导入内容"
           kind="textarea"
           v-model="importText" /><view class="ui-toolbar"
