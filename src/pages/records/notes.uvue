@@ -131,8 +131,8 @@ function open(item = null) {
   created.value = false;
   formError.value = '';
   form.value = item
-    ? { ...item, events: (item.events || []).map((event) => ({ ...event })) }
-    : { title: '', content: '', hiddenContent: false, isPinned: 0, events: [] };
+    ? { ...item, remark: item.remark ?? '' }
+    : { content: '', remark: '', hiddenContent: false, isPinned: 0 };
 }
 async function save() {
   if (saving.value) return;
@@ -143,9 +143,6 @@ async function save() {
   const payload = {
     ...form.value,
     content: form.value.content.trim(),
-    events: form.value.events
-      .filter((event) => event.content.trim())
-      .map((event) => ({ ...event, content: event.content.trim() })),
   };
   saving.value = true;
   formError.value = '';
@@ -247,14 +244,13 @@ function displayDate(value) {
           <view class="note-footer ui-row">
             <AppIcon v-if="kind === 'memo' && item.favorite" name="ant-design:star-filled" :size="14" :color="isDark ? '#f6c94c' : '#bd8700'" aria-label="已收藏" />
             <AppIcon v-if="kind === 'think' && item.isPinned === 1" name="ant-design:pushpin-filled" :size="13" color="#6989bc" aria-label="已展示到看板" /><text class="note-date" :class="{ 'secondary-text-dark': isDark }">{{ displayDate(item.updateTime || item.createTime) }}</text>
-            <view v-if="kind === 'think' && (item.events || []).length" class="note-event-count"><AppIcon name="ant-design:link-outlined" :size="12" color="#8b8f99" /><text class="note-event-value ui-type-badge" :class="{ 'secondary-text-dark': isDark }">{{ item.events.length }}</text></view>
             <button hover-class="none" v-if="item.hiddenContent" class="note-visibility ui-type-body" role="button" aria-label="显示内容" :loading="revealing === item.id" :disabled="!!revealing" @click.stop="reveal(item)" @keydown.enter.stop @keydown.space.stop>
               <AppIcon v-if="revealing !== item.id" name="ant-design:eye-outlined" :size="16" color="#8b8f99" />
             </button>
           </view>
         </view></view></view> </PageState
       ><LoadMore :error="moreError" :loading="loading" :has-more="hasMorePageItems(rows.length, total, pageEnded)" @load="load(false, true)" />
-      <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="form && kind === 'think'" :label="form.id ? '编辑闪念' : '新增闪念'" :max-width="560" :busy="saving" :content-key="JSON.stringify([form.events.length, formError])" @close="form = null">
+      <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="form && kind === 'think'" :label="form.id ? '编辑闪念' : '新增闪念'" :max-width="560" :busy="saving" :content-key="formError" @close="form = null">
         <ThoughtForm :form="form" :editing="!!form.id" :disabled="saving || created" :error="formError">
           <template #secondary>
             <ConfirmAction v-if="form.id" label="删除闪念" :action="async () => { await remove(form); form = null; }">
@@ -274,7 +270,7 @@ function displayDate(value) {
 @use '../../styles/text-colors' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-@include type-utilities('badge', 'body');
+@include type-utilities('body');
 
 .notes-page {
   padding-bottom: 80px; /* 浮动新增按钮避让 */
@@ -347,14 +343,12 @@ function displayDate(value) {
 -webkit-line-clamp: 10;
 /* #endif */
  }
-.note-event-value { @include type-style('badge'); color: $text-secondary-light; }
 .note-secondary {
   color: $text-secondary-light;
   @include type-style('label');
   flex: 1;
 }
 .note-date { flex: 1; min-width: 0; color: $text-secondary-light; @include type-style('badge');  }
-.note-event-count { flex-direction: row; align-items: center; gap: $space-micro; color: $text-secondary-light; @include type-style('badge'); }
 .note-visibility { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: $space-controlMin; height: $space-controlMin; margin: (-$space-inline) (-$space-inline) (-$space-inline) 0; padding: 0; border: 0; @include button-background(transparent); }
 .note-title {
 @include wrap-long-text;

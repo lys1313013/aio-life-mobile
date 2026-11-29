@@ -14,23 +14,23 @@ for (const width of [390, 480, 768, 1440]) for (const theme of ['light', 'dark']
     const dialog = page.getByRole('dialog', { name: '编辑闪念', exact: true });
     await expect(dialog).toBeVisible();
     await waitForMotion(page);
-    const add = dialog.getByRole('button', { name: '新增关联事件' });
-    const idle = await add.evaluate(node => {
+    const visibility = dialog.getByRole('button', { name: /^(显示|隐藏)内容$/ });
+    const idle = await visibility.evaluate(node => {
       const style = getComputedStyle(node);
       return { opacity: style.opacity, transform: style.transform, background: style.backgroundColor };
     });
-    const addBox = await add.boundingBox();
-    await page.mouse.move(addBox.x + addBox.width / 2, addBox.y + addBox.height / 2);
+    const visibilityBox = await visibility.boundingBox();
+    await page.mouse.move(visibilityBox.x + visibilityBox.width / 2, visibilityBox.y + visibilityBox.height / 2);
     await page.mouse.down();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    await expect(add).not.toHaveClass(/button-hover|[\w-]+-pressed/);
-    expect(await add.evaluate(node => {
+    await expect(visibility).not.toHaveClass(/button-hover|[\w-]+-pressed/);
+    expect(await visibility.evaluate(node => {
       const style = getComputedStyle(node);
       return { opacity: style.opacity, transform: style.transform, background: style.backgroundColor };
     })).toEqual(idle);
-    await expect(add).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(visibility).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await page.mouse.up();
-    await expect(dialog.getByRole('textbox', { name: '关联事件 2' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: '显示内容' })).toBeVisible();
     await dialog.getByRole('textbox', { name: '内容', exact: true }).fill('模拟按钮状态回归');
 
     // 避免 uni-app 的原生 input 包装影响 Playwright 主世界的隐式角色解析。
@@ -59,7 +59,7 @@ for (const width of [390, 480, 768, 1440]) for (const theme of ['light', 'dark']
     await expect(save).toBeDisabled();
     await expect(dialog.locator('.mobile-button-loading')).toBeVisible();
     expect(await snapshot()).toEqual(before);
-    for (const name of ['删除闪念', '新增关联事件', '隐藏内容', '展示到看板', '取消']) {
+    for (const name of ['删除闪念', '显示内容', '展示到看板', '取消']) {
       await expect(dialog.getByRole('button', { name, exact: true })).toBeDisabled();
     }
     await page.screenshot({ path: info.outputPath('saving.png') });
@@ -78,7 +78,7 @@ for (const width of [390, 480, 768, 1440]) for (const theme of ['light', 'dark']
       expect(rect.x).toBeGreaterThanOrEqual(bounds.x);
       expect(rect.x + rect.width).toBeLessThanOrEqual(bounds.x + bounds.width);
     }
-    await expect(add).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(visibility).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await page.screenshot({ path: info.outputPath('retry.png') });
   });
 }

@@ -23,7 +23,7 @@ const saving = ref(false), loading = ref(false), error = ref('');
 const thoughtReady = ref(!props.thoughtId);
 const thoughtLoading = computed(() => props.kind === 'think' && loading.value && !thoughtReady.value);
 const types = ref<any[]>([]);
-const thought = ref({ content: '', isPinned: 0, hiddenContent: false, events: [] as { id?: string; content: string; create_time?: string; createTime?: string }[] });
+const thought = ref({ content: '', isPinned: 0, hiddenContent: false, remark: '' });
 const exercise = ref({ exerciseTypeId: '', exerciseDate: todayDate(), exerciseCount: '', description: '' });
 const exerciseFields = [
   { key: 'exerciseTypeId', label: '运动类型', kind: 'selector', inputType: 'text' },
@@ -43,7 +43,7 @@ let active = true;
 onUnmounted(() => { active = false; });
 function isCurrent() { return active && owner === session.token; }
 const typeName = computed(() => types.value.find(type => type.id === exercise.value.exerciseTypeId)?.dictLabel || '');
-const contentKey = computed(() => JSON.stringify([loading.value, error.value, thought.value.events.length]));
+const contentKey = computed(() => JSON.stringify([loading.value, error.value]));
 
 async function loadTypes() {
   if (loading.value) return;
@@ -73,7 +73,7 @@ async function loadThought() {
     if (!item) throw new Error('闪念不存在或已被删除');
     thought.value = {
       content: item.content || '', isPinned: item.isPinned ?? 0, hiddenContent: item.hiddenContent ?? false,
-      events: (item.events || []).map(event => ({ ...event })),
+      remark: item.remark ?? '',
     };
     thoughtReady.value = true;
   } catch (e) {
@@ -107,7 +107,6 @@ async function save() {
     payload = {
       ...thought.value,
       content: thought.value.content.trim(),
-      events: thought.value.events.filter(event => event.content.trim()).map(event => ({ ...event, content: event.content.trim() })),
     };
   } else {
     if (missingRequired('exercise', exercise.value)) {
@@ -135,7 +134,7 @@ async function save() {
 
 <template>
   <ModalMotion><AdaptiveModal ref="modalMotion0" :loading="thoughtLoading" :load-error="kind === 'think' && !thoughtReady ? error : ''" @retry="loadThought" :label="kind === 'think' ? (thoughtId ? '编辑闪念' : '新增闪念') : '新增运动记录'" :show-close="false" :max-width="kind === 'think' ? 560 : undefined" :busy="saving" :content-key="contentKey" @close="emit('close')">
-    <template #loading><FormSkeleton :rows="thoughtId ? ['thought', 'controls'] : ['thought']" :footer="false" label="正在加载闪念" /></template>
+    <template #loading><FormSkeleton :rows="['thought', 'textarea', 'controls']" :footer="false" label="正在加载闪念" /></template>
     <ThoughtForm v-if="kind === 'think' && thoughtReady" :form="thought" :editing="!!thoughtId" :disabled="saving" :error="error">
       <template #secondary>
         <ConfirmAction v-if="thoughtId" label="删除闪念" :action="removeThought">

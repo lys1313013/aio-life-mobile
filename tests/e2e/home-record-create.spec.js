@@ -3,7 +3,7 @@ const { dashboardFixture } = require('./fixtures.js');
 
 async function setup(page) {
   const state = { calls: {}, writes: [], failSave: false, failTypes: false, failThought: false, holdSave: null, holdTypes: null };
-  state.thought = { id: '1', content: '模拟完整闪念', isPinned: 1, hiddenContent: true, events: [{ id: '9223372036854775807', content: '原有关联事件', create_time: '2026-10-03 08:00:00' }] };
+  state.thought = { id: '1', content: '模拟完整闪念', isPinned: 1, hiddenContent: true, remark: '原有备注' };
   state.task = { id: '9223372036854775806', taskId: '9223372036854775805', content: '模拟关注待办', priority: 20, isCompleted: 0, isStarred: 1, startTime: '2026-10-03 09:00:00', endTime: '2026-10-03 10:00:00' };
   await page.route(/^http:\/\/127\.0\.0\.1:\d+\/api\//, async route => {
     const request = route.request(), path = new URL(request.url()).pathname;
@@ -51,14 +51,13 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(thought).toBeVisible();
     await expect(page).toHaveURL(home);
     await thought.getByRole('textbox', { name: '内容', exact: true }).fill('模拟首页闪念');
-    await thought.getByRole('button', { name: '新增关联事件' }).click();
-    await thought.getByRole('textbox', { name: '关联事件 1' }).fill('模拟关联事件');
+    await thought.getByRole('textbox', { name: '备注' }).fill('模拟备注');
     await thought.getByRole('button', { name: '展示到看板', exact: true }).click();
     await page.screenshot({ path: info.outputPath('thought.png') });
     await thought.getByRole('button', { name: '保存', exact: true }).click();
     await expect(thought).toHaveCount(0);
     await expect.poll(() => state.calls['/api/thought/dashboard']).toBe(before['/api/thought/dashboard'] + 1);
-    expect(state.writes[0]).toEqual({ path: '/api/thought', body: { content: '模拟首页闪念', isPinned: 1, events: [{ content: '模拟关联事件' }] } });
+    expect(state.writes[0]).toEqual({ path: '/api/thought', body: { content: '模拟首页闪念', isPinned: 1, remark: '模拟备注' } });
     await page.getByRole('button', { name: '新增运动', exact: true }).click();
     const exercise = page.getByRole('dialog', { name: '新增运动记录' });
     await expect(exercise).toBeVisible();
@@ -150,11 +149,12 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.getByRole('button', { name: '编辑闪念', exact: true }).first().click();
     const thought = page.getByRole('dialog', { name: '编辑闪念', exact: true });
     await expect(thought.getByRole('textbox', { name: '内容', exact: true })).toHaveValue(state.thought.content);
-    await expect(thought.getByRole('textbox', { name: '关联事件 1' })).toHaveValue('原有关联事件');
+    await expect(thought.getByRole('textbox', { name: '备注' })).toHaveValue('原有备注');
+    await thought.getByRole('textbox', { name: '备注' }).fill('');
     await expect(page).toHaveURL(home);
     await thought.getByRole('textbox', { name: '内容', exact: true }).fill('已编辑的模拟闪念');
     await thought.getByRole('button', { name: '显示内容', exact: true }).click();
-    for (const name of ['删除闪念', '新增关联事件', '隐藏内容', '取消看板展示']) {
+    for (const name of ['删除闪念', '隐藏内容', '取消看板展示']) {
       await expect(thought.getByRole('button', { name, exact: true })).toBeInViewport();
     }
     await page.screenshot({ path: info.outputPath('thought-edit.png') });
@@ -163,7 +163,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.locator('.thought-row').getByText('已编辑的模拟闪念', { exact: true })).toBeVisible();
     expect(state.writes[0]).toEqual({ path: '/api/thought/1', body: {
       content: '已编辑的模拟闪念', isPinned: 1, hiddenContent: false,
-      events: [{ id: '9223372036854775807', content: '原有关联事件' }],
+      remark: '',
     } });
     expect(state.calls['/api/thought/dashboard']).toBe(before['/api/thought/dashboard']);
 
