@@ -9,12 +9,16 @@ import PageHeader from '../../components/PageHeader.uvue'
 import { webLoginReturnPath } from '../../services/wechat-web-login.ts'
 import { isDark, themeClass } from '../../services/theme.ts'
 import { ref } from 'vue'
-import { onShow, onLoad } from '@dcloudio/uni-app'
+import { onShow, onHide, onLoad } from '@dcloudio/uni-app'
 import { login } from '../../services/api.ts'
 import { validateCredentials } from '../../services/contract.ts'
 import { restoreSession, session } from '../../services/session.ts'
 import { fetchWechatCapabilities, startWechatLogin, registerWithWechat, bindWechatAccount, initializeWechatPassword } from '../../services/wechat-auth.ts'
 import { clearRememberedPassword, readRememberedLogin, saveRememberedLogin } from './services/remembered-login.ts'
+// #ifdef MP-WEIXIN
+import WechatLoginHeader from './WechatLoginHeader.uvue'
+import LoginGrating from './LoginGrating.uvue'
+// #endif
 
 const agreedPolicy = ref(false), policyVersion = ref(''), policyLoading = ref(false), policyError = ref('')
 async function loadPolicy() {
@@ -34,6 +38,11 @@ const confirmPasswordVisible = ref(false)
 const busy = ref(false)
 const errorText = ref('')
 const mode = ref('password')
+// #ifdef MP-WEIXIN
+mode.value = 'checking'
+const pageVisible = ref(false)
+onHide(() => { pageVisible.value = false })
+// #endif
 const wechatEnabled = ref(false)
 const wechatRegistrationEnabled = ref(false)
 const wechatCapabilityFailed = ref(false)
@@ -46,6 +55,10 @@ let capabilitiesLoaded = false
 onLoad(options => { if (options?.closed === '1') uni.showModal({ title: '注销已受理', content: '账号已停用，后台将持续清理相关数据。注销不可撤销。', showCancel: false }) })
 
 onShow(async () => {
+  // #ifdef MP-WEIXIN
+  pageVisible.value = true
+  uni.setNavigationBarColor({ frontColor: '#ffffff', backgroundColor: '#000000' })
+  // #endif
   restoreSession()
   if (session.token.length > 0) {
     if (mode.value !== 'set-password') goHome()
@@ -65,10 +78,11 @@ async function loadWechatCapabilities() {
     const capabilities = await fetchWechatCapabilities()
     wechatEnabled.value = capabilities.enabled
     wechatRegistrationEnabled.value = capabilities.registrationEnabled
-    if (wechatEnabled.value) mode.value = 'wechat'
+    mode.value = wechatEnabled.value ? 'wechat' : 'password'
     capabilitiesLoaded = true
     if (capabilities.registrationEnabled) void loadPolicy()
   } catch (_) {
+    mode.value = 'password'
     wechatCapabilityFailed.value = true
     errorText.value = '暂时无法获取微信登录方式，可重试或使用账号密码登录'
   } finally { busy.value = false }
@@ -205,7 +219,17 @@ async function setPassword() {
 </script>
 
 <template>
+  <!-- #ifdef MP-WEIXIN -->
+  <page-meta background-color="#000000" background-color-top="#000000" background-color-bottom="#000000" root-background-color="#000000" page-style="background-color: #000000;" />
+  <!-- #endif -->
   <view class="page login-page" :class="themeClass('login-page')">
+    <!-- #ifdef MP-WEIXIN -->
+    <WechatLoginHeader />
+    <view class="login-art" :class="{ 'login-art-compact': mode !== 'wechat' && mode !== 'checking' }">
+      <LoginGrating :active="pageVisible" :compact="mode !== 'wechat' && mode !== 'checking'" />
+    </view>
+    <!-- #endif -->
+    <!-- #ifndef MP-WEIXIN -->
     <!-- #ifndef WEB -->
     <PageHeader title="人生仪表盘">
       <view class="login-brand">
@@ -222,6 +246,7 @@ async function setPassword() {
       </view>
     </view>
     <!-- #endif -->
+    <!-- #endif -->
     <view class="login-main">
       <view class="login-content">
         <text class="login-title ink" :class="themeClass('ink')">{{ mode === 'set-password' ? '设置登录密码' : mode === 'bind' ? '绑定已有账号' : mode === 'register' ? '创建账号' : '欢迎回来' }}</text>
@@ -229,19 +254,22 @@ async function setPassword() {
 
         <view class="login-form">
           <!-- #ifdef MP-WEIXIN -->
-          <view v-if="mode === 'wechat'">
-            <button hover-class="none" class="primary-button" :loading="busy" :disabled="busy" @click="wechatLogin"><text :class="buttonLabelClasses(['primary-button'])">微信登录</text></button>
-            <button hover-class="none" class="text-button muted ui-pad-sm ui-mt-section" :disabled="busy" @click="switchMode('password')" :class="themeClass('muted')"><text :class="buttonLabelClasses(['text-button muted ui-pad-sm ui-mt-section', themeClass('muted')])">账号密码登录</text></button>
+          <view v-if="mode === 'wechat' || mode === 'checking'" class="login-methods">
+            <button hover-class="none" role="button" aria-label="微信登录" class="primary-button" :loading="busy" :disabled="busy || mode === 'checking'" @click="wechatLogin">
+              <AppIcon v-if="!busy" name="ant-design:wechat-outlined" :size="24" color="#ffffff" />
+              <text class="primary-button-label">微信登录</text>
+            </button>
+            <button hover-class="none" role="button" class="text-button account-action" :disabled="busy" @click="switchMode('password')"><text class="account-action-label">账号密码登录</text></button>
           </view>
           <view v-if="mode === 'register'">
             <view v-if="wechatRegistrationEnabled" class="consent-row ui-field-row">
-              <MobileSwitch :checked="agreedPolicy" :disabled="busy" aria-label="同意隐私政策和服务条款" @change="event => agreedPolicy = event.detail.value" />
+              <MobileSwitch appearance="dark" :checked="agreedPolicy" :disabled="busy" aria-label="同意隐私政策和服务条款" @change="event => agreedPolicy = event.detail.value" />
               <text class="ink ui-type-body" :class="themeClass('ink')">我已阅读并同意</text>
-              <MobileButton label="隐私政策" variant="ghost" @click="openLegalPolicy('privacy')" />
-              <MobileButton label="服务条款" variant="ghost" @click="openLegalPolicy('terms')" />
+              <MobileButton appearance="dark" label="隐私政策" variant="ghost" @click="openLegalPolicy('privacy')" />
+              <MobileButton appearance="dark" label="服务条款" variant="ghost" @click="openLegalPolicy('terms')" />
             </view>
             <text v-if="policyError" class="error-text" :class="themeClass('error-text')" role="alert">{{ policyError }}</text>
-            <MobileButton v-if="policyError" label="重新加载协议" variant="quiet" :loading="policyLoading" @click="loadPolicy" />
+            <MobileButton v-if="policyError" appearance="dark" label="重新加载协议" variant="quiet" :loading="policyLoading" @click="loadPolicy" />
             <button hover-class="none" v-if="wechatRegistrationEnabled" class="primary-button" :loading="busy" :disabled="busy" @click="registerWechat"><text :class="buttonLabelClasses(['primary-button'])">注册新账号</text></button>
             <text class="wechat-note muted ui-mt-section" :class="themeClass('muted')">{{ wechatRegistrationEnabled ? '已有账号请先登录绑定，保留原有数据。' : '微信注册暂未开放，可先注册账号后绑定微信。' }}</text>
             <button hover-class="none" v-if="!wechatRegistrationEnabled" class="primary-button ui-mt-section" :disabled="busy" @click="openAuth('register')"><text :class="buttonLabelClasses(['primary-button ui-mt-section'])">注册账号</text></button>
@@ -302,12 +330,17 @@ async function setPassword() {
         </view>
         <view v-if="mode !== 'register' || !wechatRegistrationEnabled" class="login-policies" aria-label="隐私与服务协议">
           <button hover-class="none" role="button" class="text-button" aria-label="隐私政策" @click="openLegalPolicy('privacy')"><text class="policy-label muted" :class="themeClass('muted')">隐私政策</text></button>
+          <!-- #ifdef MP-WEIXIN -->
+          <view class="policy-divider" aria-hidden="true" />
+          <!-- #endif -->
           <button hover-class="none" role="button" class="text-button" aria-label="服务条款" @click="openLegalPolicy('terms')"><text class="policy-label muted" :class="themeClass('muted')">服务条款</text></button>
         </view>
       </view>
 
     </view>
+    <!-- #ifndef MP-WEIXIN -->
     <text class="login-footer muted" :class="themeClass('muted')">All in One · 人生仪表盘</text>
+    <!-- #endif -->
   </view>
 </template>
 
@@ -385,4 +418,33 @@ min-height: 100vh;
 .auth-link-label {  color: #356bd4 !important; }
 .auth-link-dark-label {  color: #80aaff !important; }
 .primary-button-label { color: #ffffff !important; }
+/* #ifdef MP-WEIXIN */
+.login-page, .login-page-dark { background-color: #000; }
+.login-art { flex: 1 0 auto; display: flex; justify-content: flex-end; align-items: center; flex-direction: column; }
+.login-art-compact { justify-content: center; }
+.login-main {
+  flex: 0 0 auto; box-sizing: border-box; padding: 0 $space-modal $space-section;
+  padding-bottom: calc($space-section + env(safe-area-inset-bottom));
+}
+.login-content { max-width: 440px; }
+.login-title { @include type-style('display'); }
+.login-subtitle { @include type-style('title'); margin-top: $space-detail; }
+.ink, .ink-dark { color: #f4f5f6; }
+.muted, .muted-dark, .muted-label, .muted-dark-label { color: #bdc0c5; }
+.login-form { margin-top: $space-overlayBlock; }
+.login-methods { display: flex; flex-direction: column; align-items: center; }
+.primary-button {
+  display: flex; flex-direction: row; align-items: center; justify-content: center;
+  box-sizing: border-box; width: 100%; height: 52px; border-radius: 26px; gap: $space-inline;
+  @include button-background(#0c0d0e); border: 1.5px solid #f5f6f7; color: #fff;
+}
+.primary-button-label { @include type-style('title'); color: #f5f6f7; }
+.account-action { width: auto; margin-top: $space-detail; padding: 0 $space-card; }
+.account-action-label { @include type-style('label'); color: #a1a5ac; }
+.login-policies { margin-top: $space-overlayBlock; gap: $space-modal; }
+.policy-divider { width: $space-hairline; height: 12px; background-color: #51555a; }
+.field-input, .field-input-dark { border-color: #44474c; background-color: #161719; color: #fff; }
+.auth-link-label, .auth-link-dark-label { color: #b2d9ff !important; }
+.error-text, .error-text-dark { color: #ffb4aa; }
+/* #endif */
 </style>

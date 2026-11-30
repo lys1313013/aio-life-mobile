@@ -1,0 +1,44 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { navigationLayout } from '../../services/navigation-layout.ts'
+import { useWindowResize } from '../../services/window-resize.ts'
+import spacing from '../../styles/spacing.json'
+
+function measure() {
+  let capsule = null
+  // #ifdef MP-WEIXIN
+  capsule = uni.getMenuButtonBoundingClientRect()
+  // #endif
+  return navigationLayout(uni.getWindowInfo(), capsule, spacing)
+}
+const layout = ref(measure())
+useWindowResize(() => { layout.value = measure() })
+const barStyle = computed(() => ({
+  height: layout.value.navigationHeight + layout.value.statusBarHeight + 'px',
+  paddingTop: layout.value.statusBarHeight + 'px',
+  paddingLeft: layout.value.rightInset + 'px',
+  paddingRight: layout.value.rightInset + 'px',
+}))
+</script>
+
+<template>
+  <view :style="{ height: barStyle.height }" class="brand-placeholder">
+    <view class="brand-bar" :style="barStyle">
+      <image class="brand-icon" src="/static/login-logo.png" mode="aspectFit" />
+      <text class="brand-title">人生仪表盘</text>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+.brand-placeholder { flex-shrink: 0; }
+.brand-bar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+  display: flex; flex-direction: row; justify-content: center; align-items: center;
+  box-sizing: border-box; gap: $space-inline; background-color: #000;
+}
+.brand-icon { width: 26px; height: 26px; border-radius: 7px; flex-shrink: 0; }
+.brand-title { @include type-style('title'); color: #f5f6f7; white-space: nowrap; }
+</style>

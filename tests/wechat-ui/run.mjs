@@ -87,6 +87,35 @@ try {
       });
       await page.goto(origin + '/#/pages/login/index');
       await page.getByText('微信登录', { exact: true }).waitFor();
+      await page.locator('.grating-ready').waitFor();
+      if (width === 390 && colorScheme === 'light') {
+        // 在实际画布取两列：亮度重心移动证明波形起伏，两列总光强之比变化证明扫光横移。
+        const action = button(page, '微信登录');
+        const bounds = await action.boundingBox();
+        await page.waitForFunction(() => {
+          const canvas = document.querySelector('.grating-ready canvas');
+          if (!canvas) return false;
+          const ctx = canvas.getContext('2d');
+          function column(fraction) {
+            const pixels = ctx.getImageData(Math.floor(canvas.width * fraction), 0, 1, canvas.height).data;
+            let total = 0, moment = 0;
+            for (let y = 0; y < canvas.height; y++) {
+              const value = pixels[y * 4 + 1];
+              total += value;
+              moment += value * y;
+            }
+            return { total, center: moment / total };
+          }
+          const left = column(0.23), right = column(0.74);
+          if (!left.total || !right.total) return false;
+          const ratio = left.total / right.total;
+          const sample = window.__gratingSample ??= { ratio, center: left.center, shifted: false, lit: false };
+          sample.shifted ||= Math.abs(left.center - sample.center) > canvas.height * 0.018;
+          sample.lit ||= Math.abs(ratio / sample.ratio - 1) > 0.17;
+          return sample.shifted && sample.lit;
+        }, null, { polling: 150, timeout: 14000 });
+        assert.deepEqual(await action.boundingBox(), bounds);
+      }
       await page.evaluate(() => { uni.login = options => options.success({ code: 'fixture-code' }); });
       await page.screenshot({ path: path.join(output, `wechat-${width}-${colorScheme}.png`), fullPage: true });
       await button(page, '微信登录').click();

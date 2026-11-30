@@ -44,6 +44,12 @@
     {
       "path": "pages/login/index",
       "style": {
+        // #ifdef MP-WEIXIN
+        "navigationBarTextStyle": "white",
+        "navigationBarBackgroundColor": "#000000",
+        "backgroundColor": "#000000",
+        "backgroundColorContent": "#000000",
+        // #endif
         "navigationBarTitleText": "登录"
       }
     },
