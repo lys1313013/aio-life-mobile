@@ -1,9 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile,access} from 'node:fs/promises'
+import { createRequire } from 'node:module'
+const require = createRequire(import.meta.url)
+const { preprocess } = require('@dcloudio/uni-cli-shared/lib/preprocess')
+const { initScopedPreContext } = require('@dcloudio/uni-cli-shared/dist/preprocess/context.js')
 const source=await readFile(new URL('../src/services/life-catalog.ts',import.meta.url),'utf8')
 const {nativeDestination}=await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
-const pages=JSON.parse((await readFile(new URL('../src/pages.json',import.meta.url),'utf8')).replace(/^\s*\/\/.*$/gm, ''))
+const pagesSource = await readFile(new URL('../src/pages.json', import.meta.url), 'utf8')
+function pagesFor(platform, utsPlatform) {
+  const context = initScopedPreContext(platform, {}, utsPlatform, true).preUVueContext
+  return JSON.parse(preprocess(pagesSource, context, { type: 'js' }))
+}
+const pages = pagesFor('mp-weixin')
 const routes=[...pages.pages.map(p=>p.path),...(pages.subPackages||[]).flatMap(pack=>pack.pages.map(p=>pack.root+'/'+p.path))]
 const businessPaths=[
  '/','/workspace','/profile','/profile/category-management','/vben-admin/about',
@@ -26,4 +35,15 @@ test('页面注册无重复或失效文件；底栏留在主包',async()=>{
  assert.equal(new Set(routes).size,routes.length)
  for(const path of routes)await access(new URL('../src/'+path+'.uvue',import.meta.url))
  for(const tab of pages.tabBar.list)assert.ok(pages.pages.some(p=>p.path===tab.pagePath))
+})
+
+test('微信在 Wi-Fi 和移动网络预下载记录和财务分包，规则仅用于微信端', () => {
+  for (const [entry, target] of [['pages/home/index', 'pages/records'], ['pages/life/index', 'pages/finance']]) {
+    assert.ok(pages.pages.some(page => page.path === entry), entry)
+    assert.ok(pages.subPackages.some(pkg => pkg.root === target), target)
+    assert.deepEqual(pages.preloadRule[entry], { network: 'all', packages: [target] })
+  }
+  assert.equal(pagesFor('h5').preloadRule, undefined)
+  assert.equal(pagesFor('app', 'app-android').preloadRule, undefined)
+  assert.equal(pagesFor('app', 'app-ios').preloadRule, undefined)
 })

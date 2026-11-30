@@ -70,6 +70,18 @@
     "navigationBarTextStyle": "@navigationBarTextStyle"
   },
   "themeLocation": "theme.json",
+  // #ifdef MP-WEIXIN
+  "preloadRule": {
+    "pages/home/index": {
+      "network": "all",
+      "packages": ["pages/records"]
+    },
+    "pages/life/index": {
+      "network": "all",
+      "packages": ["pages/finance"]
+    }
+  },
+  // #endif
   "tabBar": {
     // #ifdef MP-WEIXIN
     "custom": true,
