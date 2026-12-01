@@ -1,0 +1,98 @@
+<script setup lang="ts">
+import { onUnmounted, ref } from 'vue';
+import FormField from '../../../components/FormField.uvue';
+import MobileButton from '../../../components/MobileButton.uvue';
+import type { UniversityOptionVO } from '../../../services/api-payload.ts';
+import { themeClass } from '../../../services/theme.ts';
+import { appTextColor } from '../../../services/app-layout.ts';
+import { searchUniversities } from '../services/relationship.ts';
+
+const props = defineProps<{ label: string; school?: string; disabled?: boolean }>();
+const emit = defineEmits<{
+  change: [school: string, universityId: string | null];
+}>();
+const options = ref<UniversityOptionVO[]>([]);
+const error = ref(false);
+let timer: ReturnType<typeof setTimeout> | undefined;
+let revision = 0;
+
+function invalidate() {
+  clearTimeout(timer);
+  revision++;
+}
+
+function search(value: string) {
+  invalidate();
+  options.value = [];
+  error.value = false;
+  const keyword = value.trim();
+  if (!keyword) return;
+  const request = revision;
+  timer = setTimeout(async () => {
+    try {
+      const result = await searchUniversities(keyword);
+      if (request === revision) options.value = result;
+    } catch {
+      if (request === revision) error.value = true;
+    }
+  }, 250);
+}
+
+function change(value: string) {
+  if (value === (props.school ?? '')) return;
+  emit('change', value, null);
+  search(value);
+}
+
+function select(option: UniversityOptionVO) {
+  if (!option.id || !option.name || props.disabled) return;
+  invalidate();
+  options.value = [];
+  emit('change', option.name, option.id);
+}
+
+onUnmounted(invalidate);
+</script>
+
+<template>
+  <view class="university-field">
+    <FormField :label="label" :model-value="school" :disabled="disabled"
+      placeholder="搜索高校或填写名称" @update:model-value="change" />
+    <scroll-view v-if="options.length && !disabled" scroll-y class="university-options"
+      :class="themeClass('university-options')">
+      <button v-for="option in options" :key="option.id ?? ''" class="university-option"
+        :class="themeClass('university-option')" role="button" hover-class="none"
+        @click="select(option)">
+        <text class="university-name" :style="appTextColor()">{{ option.name }}</text>
+      </button>
+    </scroll-view>
+    <MobileButton v-if="error && !disabled" label="重试搜索" variant="quiet" @click="search(school ?? '')" />
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/platform' as *;
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/theme-tokens' as *;
+@use '../../../styles/typography' as *;
+.university-field { flex: 1; min-width: 0; }
+.university-options {
+  max-height: $space-controlMin * 3;
+  margin-bottom: $space-inline;
+  border-radius: $space-inline;
+  background-color: $theme-surface-light;
+}
+.university-options-dark { background-color: $theme-surface-dark; }
+.university-option {
+  width: 100%;
+  min-height: $space-controlMin;
+  padding: $space-detail $space-inline;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  @include button-background($theme-surface-light);
+  @include borderless-button;
+}
+.university-option-dark { @include button-background($theme-surface-dark); }
+.university-name { @include type-style('body'); @include wrap-long-text; }
+</style>

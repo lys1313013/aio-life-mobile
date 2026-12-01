@@ -13,12 +13,13 @@ import MobilePage from '../../components/MobilePage.uvue';
 import ModalMotion from '../../components/ModalMotion.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
 import PageState from '../../components/PageState.uvue';
+import type { PersonCompanyVO, PersonDetailVO, UniversityDetailVO } from '../../services/api-payload.ts';
 import { useDomainPage } from '../../services/domains/page-session.ts';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { isDark, themeClass } from '../../services/theme.ts';
 import { schoolFields } from './services/person-fields.ts';
 import { categoryColor } from './services/relationship-layout.ts';
-import { deleteRelationship, fetchGraph, fetchPerson, saveRelationship } from './services/relationship.ts';
+import { deleteRelationship, fetchGraph, fetchPerson, fetchUniversity, saveRelationship } from './services/relationship.ts';
 
 const id = ref('');
 const person = ref<any>(null);
@@ -27,12 +28,16 @@ const relation = ref<any>(null);
 const relationModal = ref<{ close: () => void } | null>(null);
 const people = ref<any[] | null>(null);
 const optionsLoading = ref(false), optionsError = ref('');
+const university = ref<{ id: string; name: string } | null>(null);
+const universityDetail = ref<UniversityDetailVO | null>(null);
+const universityLoading = ref(false), universityError = ref('');
+let universityRequest = 0;
 const busy = ref(false), formError = ref('');
 let active = false, navigating = false, generation = 0, detailRequest = 0, optionsRequest = 0;
 
 onLoad(query => { id.value = String(query?.id || ''); });
 
-const labels = [
+const labels: Array<{ key: string; label: string; idKey?: keyof PersonDetailVO }> = [
   { key: 'birthday', label: '生日' },
   { key: 'phone', label: '电话' },
   { key: 'email', label: '邮箱' },
@@ -42,8 +47,18 @@ const labels = [
   { key: 'notes', label: '备注' },
 ];
 const fields = computed(() => labels
-  .map(field => ({ ...field, value: String(person.value?.[field.key] ?? '').trim() }))
+  .map(field => ({
+    ...field,
+    value: String(person.value?.[field.key] ?? '').trim(),
+    universityId: field.idKey ? person.value?.[field.idKey] : null,
+  }))
   .filter(field => field.value));
+const companies = computed<PersonCompanyVO[]>(() => person.value?.companies ?? []);
+function companyPeriod({ startDate, endDate, ongoing }: PersonCompanyVO) {
+  if (ongoing) return startDate ? startDate + ' 至今' : '至今';
+  if (startDate && endDate) return startDate + ' 至 ' + endDate;
+  return startDate ? '开始于 ' + startDate : '截至 ' + endDate;
+}
 const otherPeople = computed(() => (people.value ?? []).filter(item => item.id !== id.value));
 const personColor = computed(() => categoryColor(person.value?.category, isDark.value));
 const secondaryInk = computed(() => isDark.value ? '#a0a6b1' : '#626e82');
@@ -86,6 +101,7 @@ useDomainPage(refresh => {
   loading.value = false;
   refreshing.value = false;
   optionsLoading.value = false;
+  closeUniversity();
   relation.value = null;
   if (clear) {
     person.value = null;
@@ -103,6 +119,47 @@ function editPerson() {
   navigating = true;
   uni.navigateTo({
     url: '/pages/relationship/person-edit?id=' + encodeURIComponent(id.value),
+    complete: () => { navigating = false; },
+  });
+}
+
+async function loadUniversity() {
+  if (!university.value) return;
+  const request = ++universityRequest;
+  universityLoading.value = true;
+  universityError.value = '';
+  try {
+    const data = await fetchUniversity(university.value.id);
+    if (active && request === universityRequest) universityDetail.value = data;
+  } catch (reason) {
+    if (active && request === universityRequest) universityError.value = reason.message;
+  } finally {
+    if (active && request === universityRequest) universityLoading.value = false;
+  }
+}
+
+function openUniversity(id: string, name: string) {
+  if (!active || navigating) return;
+  university.value = { id, name };
+  universityDetail.value = null;
+  void loadUniversity();
+}
+
+function closeUniversity() {
+  universityRequest++;
+  university.value = null;
+  universityDetail.value = null;
+  universityLoading.value = false;
+  universityError.value = '';
+}
+
+function openUniversityPerson(personId: string | null) {
+  if (!active || !personId || navigating) return;
+  closeUniversity();
+  if (personId === id.value) return;
+  navigating = true;
+  uni.navigateTo({
+    url: '/pages/relationship/person?id=' + encodeURIComponent(personId),
     complete: () => { navigating = false; },
   });
 }
@@ -191,29 +248,46 @@ function relationRemoved() {
           </view>
         </template>
         <view v-if="person" class="profile-body">
-          <button class="profile-card profile-button" :class="themeClass('profile-card')" hover-class="none"
-            role="button" aria-label="编辑人物" @click="editPerson">
-            <view class="profile-identity">
-              <view class="profile-avatar" :class="themeClass('profile-avatar')" aria-hidden="true">
-                <text class="avatar-letter" :style="{ color: personColor }">{{ person.name.slice(0, 1) }}</text>
+          <view class="profile-card" :class="themeClass('profile-card')">
+            <button class="profile-button" :class="themeClass('profile-button')" hover-class="none"
+              role="button" aria-label="编辑人物" @click="editPerson">
+              <view class="profile-identity">
+                <view class="profile-avatar" :class="themeClass('profile-avatar')" aria-hidden="true">
+                  <text class="avatar-letter" :style="{ color: personColor }">{{ person.name.slice(0, 1) }}</text>
+                </view>
+                <view class="profile-summary">
+                  <text class="profile-name profile-ink" :class="themeClass('profile-ink')">{{ person.name }}</text>
+                  <view v-if="person.category" class="profile-category">
+                    <view class="category-dot" :style="{ backgroundColor: personColor }" aria-hidden="true" />
+                    <text class="profile-caption" :class="themeClass('profile-caption')">{{ person.category }}</text>
+                  </view>
+                </view>
+                <AppIcon name="ant-design:edit-outlined" :size="16" :color="secondaryInk" />
               </view>
-              <view class="profile-summary">
-                <text class="profile-name profile-ink" :class="themeClass('profile-ink')">{{ person.name }}</text>
-                <view v-if="person.category" class="profile-category">
-                  <view class="category-dot" :style="{ backgroundColor: personColor }" aria-hidden="true" />
-                  <text class="profile-caption" :class="themeClass('profile-caption')">{{ person.category }}</text>
+              <text v-if="person.description" class="profile-description profile-ink" :class="themeClass('profile-ink')">{{ person.description }}</text>
+            </button>
+            <view v-if="fields.length" class="profile-fields">
+              <view v-for="field in fields" :key="field.key" class="profile-field" :class="{ 'school-field': !!field.universityId }">
+                <text class="profile-label" :class="themeClass('profile-label')">{{ field.label }}</text>
+                <button v-if="field.universityId" class="school-link" hover-class="none" role="button"
+                  :class="themeClass('school-link')" @click="openUniversity(field.universityId, field.value)">
+                  <text class="profile-value school-link-text" :class="themeClass('school-link-text')">{{ field.value }}</text>
+                </button>
+                <text v-else class="profile-value profile-ink" :class="themeClass('profile-ink')">{{ field.value }}</text>
+              </view>
+            </view>
+            <view v-if="companies.length" class="profile-field">
+              <text class="profile-label" :class="themeClass('profile-label')">公司经历</text>
+              <view class="company-list">
+                <view v-for="(company, index) in companies" :key="index" class="company-entry">
+                  <text class="relation-name profile-ink" :class="themeClass('profile-ink')">{{ company.name }}</text>
+                  <text v-if="company.startDate || company.endDate || company.ongoing" class="profile-caption" :class="themeClass('profile-caption')">
+                    {{ companyPeriod(company) }}
+                  </text>
                 </view>
               </view>
-              <AppIcon name="ant-design:edit-outlined" :size="16" :color="secondaryInk" />
             </view>
-            <text v-if="person.description" class="profile-description profile-ink" :class="themeClass('profile-ink')">{{ person.description }}</text>
-            <view v-if="fields.length" class="profile-fields">
-              <view v-for="field in fields" :key="field.key" class="profile-field">
-                <text class="profile-label" :class="themeClass('profile-label')">{{ field.label }}</text>
-                <text class="profile-value profile-ink" :class="themeClass('profile-ink')">{{ field.value }}</text>
-              </view>
-            </view>
-          </button>
+          </view>
 
           <view class="profile-relations">
             <view class="relations-heading">
@@ -245,6 +319,28 @@ function relationRemoved() {
     </view>
 
     <template #fixed>
+      <ModalMotion>
+        <AdaptiveModal v-if="university" :label="universityDetail?.name || university.name" show-close
+          :max-width="400" @close="closeUniversity">
+          <text class="school-title profile-ink" :class="themeClass('profile-ink')" role="heading" aria-level="2">
+            {{ universityDetail?.name || university.name }}
+          </text>
+          <PageState :loading="universityLoading" :error="universityError" :has-content="!!universityDetail"
+            :inherit-initializing="false" @retry="loadUniversity">
+            <template #loading>
+              <ContentSkeleton variant="list" :rows="2" label="正在加载关联人物" />
+            </template>
+            <view v-if="universityDetail?.people?.length">
+              <button v-for="member in universityDetail.people" :key="member.id ?? ''" class="school-member"
+                :class="themeClass('school-member')" role="button" hover-class="none" @click="openUniversityPerson(member.id)">
+                <text class="profile-value school-link-text" :class="themeClass('school-link-text')">{{ member.name }}</text>
+                <text class="profile-caption" :class="themeClass('profile-caption')">{{ member.stages?.join(' · ') }}</text>
+              </button>
+            </view>
+            <text v-else class="profile-caption" :class="themeClass('profile-caption')">暂无关联人物</text>
+          </PageState>
+        </AdaptiveModal>
+      </ModalMotion>
       <ModalMotion>
         <AdaptiveModal v-if="relation" ref="relationModal" label="关系" :busy="busy" :loading="optionsLoading"
           :load-error="optionsError" :max-width="500" @close="relation = null" @retry="loadPeople">
@@ -298,7 +394,36 @@ function relationRemoved() {
   text-align: left;
   @include borderless-button;
 }
-.profile-button { flex-direction: column; }
+.profile-button {
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  @include button-background($theme-surface-light);
+}
+.profile-button-dark { @include button-background($theme-surface-dark); }
+.school-link, .school-member {
+  display: flex;
+  align-items: center;
+  min-height: $space-controlMin;
+  margin: 0;
+  padding: 0;
+  text-align: left;
+  @include button-background($theme-surface-light);
+  @include borderless-button;
+}
+.school-link-dark, .school-member-dark { @include button-background($theme-surface-dark); }
+.school-title {
+  @include type-style('title');
+  @include wrap-long-text;
+  margin-right: $space-controlMin;
+  margin-bottom: $space-detail;
+}
+.school-link { flex: 1; min-width: 0; }
+.school-member { width: 100%; gap: $space-inline; }
+.school-link-text { color: $theme-accent-light; }
+.school-link-text-dark { color: $theme-accent-dark; }
+.profile-field.school-field { align-items: center; }
 .profile-identity { display: flex; flex-direction: row; align-items: center; }
 .profile-avatar {
   display: flex;
@@ -330,6 +455,8 @@ function relationRemoved() {
 .profile-value { flex: 1; min-width: 0; @include type-style('body'); @include wrap-long-text; }
 .profile-ink { color: #263248; }
 .profile-ink-dark { color: #e7e9ee; }
+.company-list { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: $space-inline; }
+.company-entry { display: flex; flex-direction: column; gap: $space-detail; }
 .profile-caption { @include type-style('label'); @include wrap-long-text; color: $text-secondary-light; }
 .profile-caption-dark { color: $text-secondary-dark; }
 

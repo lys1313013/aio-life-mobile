@@ -13,6 +13,7 @@ import type { PersonReq } from '../../services/api-payload.ts';
 import { useDomainPage } from '../../services/domains/page-session.ts';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { themeClass } from '../../services/theme.ts';
+import UniversityField from './components/UniversityField.uvue';
 import { schoolFields } from './services/person-fields.ts';
 import { deletePerson, fetchPerson, savePerson } from './services/relationship.ts';
 
@@ -21,10 +22,14 @@ const personUrl = '/pages/relationship/person';
 const id = ref('');
 const title = computed(() => id.value ? '编辑人物' : '新增人物');
 const draft = ref<(PersonReq & { id?: string }) | null>(null);
+type CompanyRow = { key: number; name: string; startDate: string; endDate: string; ongoing: boolean };
+const companyRows = ref<CompanyRow[]>([]);
 const loading = ref(false), loadError = ref('');
 const busy = ref(false), formError = ref('');
 const schoolRows = [schoolFields.slice(0, 2), schoolFields.slice(2, 4), schoolFields.slice(4)];
+type SchoolField = typeof schoolFields[number];
 let active = false, revision = 0;
+let companyRowKey = 0;
 
 onLoad(query => { id.value = String(query?.id || ''); });
 useDomainPage(refresh => {
@@ -37,6 +42,7 @@ useDomainPage(refresh => {
   busy.value = false;
   if (clear) {
     draft.value = null;
+    companyRows.value = [];
     loadError.value = '';
     formError.value = '';
   }
@@ -59,8 +65,15 @@ async function load() {
     const person = await fetchPerson(id.value);
     if (!active || version !== revision) return;
     if (person?.id !== id.value) throw new Error('人物不存在或已删除');
-    const { relationships, ...fields } = person;
+    const { companies, relationships, ...fields } = person;
     draft.value = fields;
+    companyRows.value = (companies ?? []).map(company => ({
+      key: ++companyRowKey,
+      name: company.name ?? '',
+      startDate: company.startDate ?? '',
+      endDate: company.endDate ?? '',
+      ongoing: company.ongoing,
+    }));
   } catch (reason) {
     if (active && version === revision) loadError.value = reason.message;
   } finally {
@@ -68,11 +81,27 @@ async function load() {
   }
 }
 
+function setUniversity(field: SchoolField, school: string, universityId: string | null) {
+  if (!draft.value || !('idKey' in field)) return;
+  draft.value[field.key] = school;
+  draft.value[field.idKey] = universityId;
+}
+
+function addCompany() {
+  companyRows.value.push({ key: ++companyRowKey, name: '', startDate: '', endDate: '', ongoing: false });
+}
+
+function setCompanyEndDate(company: CompanyRow, value: string, ongoing = false) {
+  company.endDate = value;
+  company.ongoing = ongoing;
+}
+
 function leave(removed = false) {
   const pages = getCurrentPages();
   const previous = pages[pages.length - 2]?.route;
   if (removed && previous === 'pages/relationship/person') {
-    if (pages[pages.length - 3]?.route === 'pages/relationship/index') {
+    const beforePerson = pages[pages.length - 3]?.route;
+    if (beforePerson === 'pages/relationship/index' || beforePerson === 'pages/relationship/person') {
       uni.navigateBack({ delta: 2, fail: () => uni.reLaunch({ url: graphUrl }) });
     } else {
       uni.reLaunch({ url: graphUrl });
@@ -92,11 +121,25 @@ async function save() {
     formError.value = '请输入姓名';
     return;
   }
+  const companies = companyRows.value.map(({ name, startDate, endDate, ongoing }) => ({
+    name: name.trim(),
+    startDate: startDate || null,
+    endDate: endDate || null,
+    ongoing,
+  }));
+  if (companies.some(company => !company.name)) {
+    formError.value = '请输入公司名称';
+    return;
+  }
+  if (companies.some(({ startDate, endDate }) => startDate && endDate && endDate < startDate)) {
+    formError.value = '公司结束日期不能早于开始日期';
+    return;
+  }
   const version = revision;
   busy.value = true;
   formError.value = '';
   try {
-    await savePerson(draft.value);
+    await savePerson({ ...draft.value, companies });
     if (active && version === revision) leave();
   } catch (reason) {
     if (active && version === revision) {
@@ -126,7 +169,7 @@ async function remove() {
       <PageState :loading="loading" :error="loadError" :has-content="!!draft" @retry="load">
         <template #loading>
           <view class="editor-card ui-pad-card" :class="themeClass('editor-card')">
-            <FormSkeleton :rows="['pair', 'textarea', 'section', 'pair', 'field', 'section', 'pair', 'pair', 'pair', 'section', 'field', 'textarea']"
+            <FormSkeleton :rows="['pair', 'textarea', 'section', 'pair', 'field', 'section', 'pair', 'pair', 'pair', 'section', 'section', 'field', 'textarea']"
               :footer="false" label="正在加载人物资料" />
           </view>
         </template>
@@ -147,7 +190,33 @@ async function remove() {
           <view>
             <view class="ui-mb-sm"><text role="heading" aria-level="2" class="editor-section-title" :class="themeClass('editor-section-title')">教育经历</text></view>
             <view v-for="row in schoolRows" :key="row[0].key" class="ui-field-row">
-              <FormField v-for="field in row" :key="field.key" compact stretch :label="field.label" :disabled="busy" v-model="draft[field.key]" />
+              <template v-for="field in row" :key="field.key">
+                <UniversityField v-if="'idKey' in field" :label="field.label"
+                  :school="draft[field.key] ?? ''" :disabled="busy"
+                  @change="(school, universityId) => setUniversity(field, school, universityId)" />
+                <FormField v-else compact stretch :label="field.label" :disabled="busy" v-model="draft[field.key]" />
+              </template>
+            </view>
+          </view>
+          <view>
+            <view class="company-heading">
+              <text role="heading" aria-level="2" class="editor-section-title" :class="themeClass('editor-section-title')">公司经历</text>
+              <MobileButton label="新增公司" icon="ant-design:plus-outlined" variant="ghost" :disabled="busy" @click="addCompany" />
+            </view>
+            <view v-for="(company, index) in companyRows" :key="company.key">
+              <view class="ui-toolbar">
+                <FormField compact stretch required label="公司名称" :disabled="busy" v-model="company.name" />
+                <MobileButton label="移除公司" icon="ant-design:delete-outlined" variant="ghost" danger
+                  :disabled="busy" @click="companyRows.splice(index, 1)" />
+              </view>
+              <view class="ui-field-row">
+                <FormField compact stretch label="开始日期" kind="date" :disabled="busy"
+                  :clear-label="company.startDate ? '清除日期' : undefined" v-model="company.startDate" />
+                <FormField compact stretch label="结束日期" kind="date" :disabled="busy"
+                  extra-action-label="至今" :clear-label="company.ongoing || company.endDate ? '清除' : undefined"
+                  :placeholder="company.ongoing ? '至今' : '请选择日期'" :model-value="company.endDate"
+                  @update:model-value="setCompanyEndDate(company, $event)" @extra-action="setCompanyEndDate(company, '', true)" />
+              </view>
             </view>
           </view>
           <view>
@@ -178,5 +247,6 @@ async function remove() {
 .editor-card-dark { background-color: $theme-surface-dark; }
 .editor-section-title { @include type-style('body-strong'); color: $text-secondary-light; }
 .editor-section-title-dark { color: $text-secondary-dark; }
+.company-heading { display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
 .error { color: #dc5454; }
 </style>

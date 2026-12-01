@@ -13,11 +13,16 @@ function gate() {
   return { promise, release };
 }
 
+const universityId = '240000000000000003';
+const companies = [
+  { name: '模拟科技公司', startDate: '2021-03-12', endDate: '2022-09-30', ongoing: false },
+  { name: '用于检查公司长名称换行的模拟信息技术有限公司华东地区研发分公司', startDate: '2023-01-16', endDate: null, ongoing: true },
+];
 const person = {
   id: '9223372036854775801', name: '模拟人物甲', category: '社会',
   description: '一起学习的朋友', tags: '学习,运动', birthday: '1994-03-12',
-  phone: '13800000000', email: 'example@example.com', undergraduateSchool: '模拟大学',
-  socialLinks: 'https://example.com/profile', notes: '用于界面验证的模拟备注',
+  phone: '13800000000', email: 'example@example.com', undergraduateSchool: '模拟大学', undergraduateSchoolId: universityId,
+  socialLinks: 'https://example.com/profile', notes: '用于界面验证的模拟备注', companies,
   relationships: [{
     id: '9223372036854775803', target: { id: '9223372036854775802', name: '模拟人物乙' },
     relationType: '朋友', direction: '双向', description: '模拟关系说明', tags: '同学',
@@ -45,11 +50,24 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       localStorage.setItem('aio-life-mobile.access-token.v1', 'relationship-visual-fixture');
       localStorage.setItem('aio-life-mobile.theme.v1', value);
     }, theme);
-    const initial = gate(), detail = gate();
+    const initial = gate(), detail = gate(), school = gate();
     apiMock({
       ...sessionFixtures,
       'GET /api/relationships/graph': async () => { await initial.promise; return success(graph); },
       [`GET /api/relationships/persons/${person.id}`]: async () => { await detail.promise; return success(person); },
+      [`GET /api/relationships/universities/${universityId}`]: async () => {
+        await school.promise;
+        return success({
+          id: universityId, name: person.undergraduateSchool,
+          people: [
+            { id: person.id, name: person.name, stages: ['本科'] },
+            { ...person.relationships[0].target, stages: ['本科', '硕士'] },
+          ],
+        });
+      },
+      [`GET /api/relationships/persons/${person.relationships[0].target.id}`]: success({
+        ...person.relationships[0].target, companies: [], relationships: [],
+      }),
     });
     try {
       await page.goto('/#/pages/relationship/index');
@@ -80,8 +98,13 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       const profile = page.getByRole('button', { name: '编辑人物', exact: true });
       await expect(profile).toContainText(person.name);
       await expect(profile).toContainText(person.description);
+      const companyList = page.locator('.company-list');
+      await expect(companyList).toContainText(companies[0].name);
+      await expect(companyList).toContainText('2021-03-12 至 2022-09-30');
+      await expect(companyList).toContainText(companies[1].name);
+      await expect(companyList).toContainText('2023-01-16 至今');
       for (const label of ['标签', '生日', '电话', '邮箱', '本科学校', '社交链接', '备注']) {
-        await expect(profile.locator('.profile-label').filter({ hasText: label })).toHaveCount(1);
+        await expect(page.locator('.profile-fields .profile-label').filter({ hasText: label })).toHaveCount(1);
       }
       await expect(page.getByRole('dialog')).toHaveCount(0);
       const row = page.getByRole('button', { name: '编辑关系：模拟人物乙', exact: true });
@@ -119,14 +142,84 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await editor.getByRole('button', { name: '取消', exact: true }).click();
       await expect(editor).toHaveCount(0);
       await expect(row).toBeVisible();
+      await page.getByRole('button', { name: person.undergraduateSchool, exact: true }).click();
+      const schoolDialog = page.getByRole('dialog', { name: person.undergraduateSchool, exact: true });
+      await expect(schoolDialog.getByRole('status', { name: '正在加载关联人物', exact: true })).toBeVisible();
+      school.release();
+      const member = schoolDialog.getByRole('button', { name: /模拟人物乙/ });
+      await expect(member).toContainText('本科 · 硕士');
+      await waitForMotion(page);
+      await page.screenshot({ path: `artifacts/relationship-person/university-${width}-${theme}.png` });
+      await member.click();
+      await expect(page).toHaveURL(new RegExp('id=' + person.relationships[0].target.id + '$'));
+      await expect(profile).toContainText(person.relationships[0].target.name);
+      await page.getByRole('button', { name: '返回', exact: true }).click();
+      await expect(profile).toContainText(person.name);
       await page.getByRole('button', { name: '返回', exact: true }).click();
       await expect(page).toHaveURL(/relationship\/index$/);
     } finally {
       initial.release();
       detail.release();
+      school.release();
     }
   });
 }
+
+test('person edit saves ongoing and unknown end dates as separate states', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'company-edit-fixture'));
+  const endpoint = '/api/relationships/persons/' + person.id;
+  const updatedCompanies = [
+    { ...companies[0], endDate: null, ongoing: true },
+    { ...companies[1], ongoing: false },
+    { name: '新公司', startDate: null, endDate: null, ongoing: true },
+  ];
+  let currentPerson = person;
+  apiMock({
+    ...sessionFixtures,
+    ['GET ' + endpoint]: () => success(currentPerson),
+    ['PUT ' + endpoint]: request => {
+      expect(request.postDataJSON().companies).toEqual(updatedCompanies);
+      currentPerson = { ...person, companies: updatedCompanies };
+      return success(currentPerson);
+    },
+  });
+
+  await page.goto('/#/pages/relationship/person?id=' + person.id);
+  await page.getByRole('button', { name: '编辑人物', exact: true }).click();
+  const form = page.getByRole('region', { name: '编辑人物', exact: true });
+  const names = form.getByRole('textbox', { name: '公司名称', exact: true });
+  await expect(names.nth(0)).toHaveValue(companies[0].name);
+  await expect(names.nth(1)).toHaveValue(companies[1].name);
+
+  const endDates = form.getByRole('button', { name: '结束日期', exact: true });
+  await endDates.first().click();
+  const calendar = page.getByRole('dialog', { name: '结束日期日历', exact: true });
+  await expect(calendar.getByRole('button', { name: '今天', exact: true })).toBeVisible();
+  await calendar.getByRole('button', { name: '至今', exact: true }).click();
+  await expect(calendar).toHaveCount(0);
+  await expect(endDates.first()).toContainText('至今');
+
+  await endDates.nth(1).click();
+  await calendar.getByRole('button', { name: '清除', exact: true }).click();
+  await expect(calendar).toHaveCount(0);
+  await expect(endDates.nth(1)).toContainText('请选择日期');
+  await form.getByRole('button', { name: '新增公司', exact: true }).click();
+  await expect(names).toHaveCount(3);
+  await names.nth(2).fill(updatedCompanies[2].name);
+  await endDates.nth(2).click();
+  await calendar.getByRole('button', { name: '至今', exact: true }).click();
+  await expect(calendar).toHaveCount(0);
+  await waitForMotion(page);
+  await page.screenshot({ path: 'artifacts/relationship-person/company-editor-390-light.png' });
+  await form.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page).toHaveURL(/relationship\/person\?id=/);
+  const entries = page.locator('.company-entry');
+  await expect(entries.nth(0)).toContainText('2021-03-12 至今');
+  await expect(entries.nth(1)).toContainText('开始于 2023-01-16');
+  await expect(entries.nth(1)).not.toContainText('至今');
+  await expect(entries.nth(2).locator('.profile-caption')).toHaveText('至今');
+});
 
 test('relationship retry and refresh keep the graph canvas and empty state stable', async ({ page, apiMock }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -146,8 +239,14 @@ test('relationship retry and refresh keep the graph canvas and empty state stabl
       await next.promise;
       return next.response;
     },
+    'GET /api/relationships/universities/search': request => {
+      expect(new URL(request.url()).searchParams.get('keyword')).toBe('模拟');
+      return success([{ id: universityId, name: person.undergraduateSchool }]);
+    },
     'POST /api/relationships/persons': request => {
-      expect(request.postDataJSON().name).toBe(person.name);
+      expect(request.postDataJSON()).toMatchObject({
+        name: person.name, undergraduateSchool: person.undergraduateSchool, undergraduateSchoolId: universityId,
+      });
       return success(person);
     },
   });
@@ -174,6 +273,10 @@ test('relationship retry and refresh keep the graph canvas and empty state stabl
     await expect(form.getByRole('textbox', { name: '博士学校', exact: true })).toBeVisible();
     await expect(form.getByRole('textbox', { name: '备注', exact: true })).toBeVisible();
     await form.getByRole('textbox', { name: '姓名', exact: true }).fill(person.name);
+    const schoolInput = form.getByRole('textbox', { name: '本科学校', exact: true });
+    await schoolInput.fill('模拟');
+    await form.getByRole('button', { name: person.undergraduateSchool, exact: true }).click();
+    await expect(schoolInput).toHaveValue(person.undergraduateSchool);
     await form.getByRole('button', { name: '保存', exact: true }).click();
     await expect(page).toHaveURL(/relationship\/index$/);
     await expect(form).toHaveCount(0);

@@ -7,10 +7,10 @@ import MobileButton from './MobileButton.uvue';
 import { themeClass } from '../services/theme.ts';
 import { calendarBounds, calendarDate, calendarMonth, calendarPeriodAllowed, calendarToday, validCalendarDate } from '../services/calendar.ts';
 const props = withDefaults(defineProps<{
-  value?: string; label?: string; disabled?: boolean; required?: boolean;
-  start?: string; end?: string; fields?: string;
+  value?: string; label?: string; disabled?: boolean; required?: boolean; clearLabel?: string;
+  start?: string; end?: string; fields?: string; extraActionLabel?: string;
 }>(), { value: '', label: '选择日期', start: '', end: '', fields: 'day' });
-const emit = defineEmits(['change']);
+const emit = defineEmits(['change', 'extraAction']);
 const opened = ref(false);
 const panel = ref('day');
 const year = ref(2000);
@@ -65,6 +65,14 @@ function select(value: string) {
   opened.value = false;
   emit('change', { detail: { value: props.fields === 'month' ? value.slice(0, 7) : value } });
 }
+function clearDate() {
+  opened.value = false;
+  emit('change', { detail: { value: '' } });
+}
+function runExtraAction() {
+  opened.value = false;
+  emit('extraAction');
+}
 function selectMonth(value: number) {
   if (!monthAllowed(year.value, value)) return;
   month.value = value;
@@ -109,7 +117,11 @@ watch(() => props.disabled, value => { if (value) opened.value = false; });
         <template v-if="panel === 'month'"><button hover-class="none" v-for="item in months" :key="item" class="calendar-option" :class="{ 'calendar-selected': value.slice(0, 7) === calendarDate(year, item, 1).slice(0, 7), 'calendar-unavailable': !monthAllowed(year, item) }" role="button" :aria-label="item + '月'" :disabled="!monthAllowed(year, item)" @click="selectMonth(item)"><text class="calendar-text" :class="[themeClass('calendar-text'), { 'calendar-selected-text': value.slice(0, 7) === calendarDate(year, item, 1).slice(0, 7) }]">{{ item }}月</text></button></template>
         <template v-else><button hover-class="none" v-for="item in years" :key="item" class="calendar-option" :class="{ 'calendar-unavailable': !yearAllowed(item) }" role="button" :aria-label="item + '年'" :disabled="!yearAllowed(item)" @click="selectYear(item)"><text class="calendar-text" :class="themeClass('calendar-text')">{{ item }}</text></button></template>
       </view>
-      <view class="calendar-footer"><MobileButton :label="fields === 'month' ? '本月' : '今天'" variant="ghost" :disabled="!allowed(today)" @click="select(today)" /></view>
+      <view class="calendar-footer">
+        <MobileButton :label="fields === 'month' ? '本月' : '今天'" variant="ghost" :disabled="!allowed(today)" @click="select(today)" />
+        <MobileButton v-if="extraActionLabel" :label="extraActionLabel" variant="ghost" @click="runExtraAction" />
+        <MobileButton v-if="clearLabel" :label="clearLabel" variant="ghost" @click="clearDate" />
+      </view>
     </AdaptiveModal></ModalMotion>
   </view>
 </template>
