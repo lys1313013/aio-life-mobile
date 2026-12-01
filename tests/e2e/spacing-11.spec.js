@@ -1,11 +1,14 @@
 const { waitForMotion } = require('./support/motion');
 const { dismissModal } = require('./modal');
 const {test,expect}=require('./support/test');
-const fs=require('node:fs'); const {setup,admin}=require('./qa-platform-fixtures');
+const fs=require('node:fs'); const {setup,admin,clickUserRowAction}=require('./qa-platform-fixtures');
 const out='artifacts/spacing-audit/11';fs.mkdirSync(out,{recursive:true});
 async function click(p,n){
  if ((n === 'API Key' || settingsProfileEntries.includes(n)) && p.url().includes('/pages/profile/index')) return openProfileEntry(p, n);
  if (p.url().includes('/pages/mcp/api-keys') && n === '新增') n = '创建 API Key';
+ if (p.url().includes('/pages/admin/index?kind=users') && ['编辑', '删除'].includes(n)) {
+  return clickUserRowAction(p, n);
+ }
  if (['dict-data','dict-types'].some(kind => (p.url().includes('kind=' + kind) || p.url().includes('/pages/admin/' + kind))) && ['编辑','删除'].includes(n) && await p.getByRole('dialog').count() === 0) {
   await p.getByRole('button',{name:/更多操作$/}).first().click();
  }

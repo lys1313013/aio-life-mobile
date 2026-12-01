@@ -28,6 +28,10 @@ const fetchMemoById=async value=>{fixture.detailCalls.push(value); if(fixture.fa
 const fetchNoteById=async value=>{fixture.detailCalls.push(value); if(fixture.fail)throw Error('模拟读取失败'); return {items:fixture.missing?[]:[full]};};
 const fetchVideoPage=async()=>{if(fixture.fail)throw Error('模拟读取失败'); return {items:fixture.missing?[]:[full],total:fixture.missing?0:1};};
 const fetchDevicePage=fetchVideoPage;
+${page === 'records/notes' ? `
+let listRevision = 0, pageToRefill = 0;
+const actionsId = { value: '' }, actionsNote = { value: undefined };
+` : ''}
 ${page === 'goods/devices' ? 'const loaded = { value: false };' : ''}
 ${page === 'records/video' ? `
 const statusTabs = ['not_started', 'in_progress', 'on_hold', 'completed'];

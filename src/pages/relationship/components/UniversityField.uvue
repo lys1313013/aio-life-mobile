@@ -56,7 +56,7 @@ onUnmounted(invalidate);
 
 <template>
   <view class="university-field">
-    <FormField :label="label" :model-value="school" :disabled="disabled"
+    <FormField compact :label="label" :model-value="school" :disabled="disabled"
       placeholder="搜索高校或填写名称" @update:model-value="change" />
     <scroll-view v-if="options.length && !disabled" scroll-y class="university-options"
       :class="themeClass('university-options')">

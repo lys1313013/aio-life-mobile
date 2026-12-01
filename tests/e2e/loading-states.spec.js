@@ -257,6 +257,7 @@ test('all asynchronous business pages expose loading placeholders', async ({ con
     'records/honor': '[role="status"][aria-label="正在加载荣誉"] .honor-skeleton',
     'records/categories': '.category-placeholder',
     'records/video': '.video-skeleton-line',
+    'records/weread': '[role="status"][aria-label="正在加载微信读书"]',
     'relationship/index': '[role="status"][aria-label="正在加载关系图谱"]',
     'vault/index': '.vault-skeleton-title',
   };

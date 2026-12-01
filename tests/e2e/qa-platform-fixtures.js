@@ -52,4 +52,9 @@ if(state.fail&&req.method()!=='GET')return route.fulfill({json:{code:1,message:'
 await route.fulfill({json:{code:0,data:data??[]}});});
 await page.goto('/');await page.locator('[aria-label="账号"] input').fill('fixture');await page.locator('[aria-label="密码"] input').fill('fixture-password');await page.getByRole('button',{name:'登录',exact:true}).click();await page.locator('.dashboard-scroll').waitFor();return state;
 }
-module.exports={setup,admin};
+async function clickUserRowAction(page, name) {
+  const row = page.locator('.user-card').filter({ hasText: '@fixture-row' });
+  await row.getByRole('button', { name: '更多操作：模拟记录', exact: true }).click();
+  await row.getByRole('button', { name, exact: true }).click();
+}
+module.exports = { setup, admin, clickUserRowAction };

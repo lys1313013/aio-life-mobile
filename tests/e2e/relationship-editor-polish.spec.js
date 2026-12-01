@@ -10,7 +10,7 @@ const person = {
   primarySchool: '模拟小学', juniorHighSchool: '模拟初中', highSchool: '模拟高中',
   mastersSchool: '模拟硕士学校', doctoralSchool: null,
   tags: '同学,跑步', socialLinks: 'https://example.com/profile', notes: '每月约一次晨跑',
-  relationships: [],
+  companies: [], relationships: [],
 };
 const ok = data => ({ json: { code: 0, message: null, data } });
 const failure = message => ({ json: { code: 400, message, data: null } });
@@ -24,6 +24,10 @@ async function start(page, apiMock, { failEditorLoad = false, pendingLoad } = {}
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/user/info': ok({ id: '1', nickname: '模拟用户' }),
     'GET /api/relationships/graph': () => ok({ nodes: state.deleted ? [] : [person], edges: [] }),
+    'GET /api/relationships/universities/search': request => {
+      expect(new URL(request.url()).searchParams.get('keyword')).toBe('模拟博士学校');
+      return ok([]);
+    },
     [`GET /api/relationships/persons/${person.id}`]: async () => {
       if (++reads === 2) {
         await pendingLoad;
@@ -57,7 +61,9 @@ test('person editor shows fields directly and retains edits after failure', asyn
   }
   await form.getByRole('textbox', { name: '电话', exact: true }).fill('13900000000');
   await expect(form.getByRole('textbox', { name: '本科学校', exact: true })).toHaveValue('模拟大学');
+  const search = page.waitForResponse(response => new URL(response.url()).pathname === '/api/relationships/universities/search');
   await form.getByRole('textbox', { name: '博士学校', exact: true }).fill('模拟博士学校');
+  await search;
   await expect(form.getByRole('textbox', { name: '头像URL', exact: true })).toHaveCount(0);
   await expect(form.getByRole('textbox', { name: '社交链接', exact: true })).toHaveCount(0);
   await form.getByRole('textbox', { name: '备注', exact: true }).fill('更新后的晨跑安排');
@@ -67,7 +73,7 @@ test('person editor shows fields directly and retains edits after failure', asyn
   const { id, relationships, ...editableFields } = person;
   expect(state.paths[0]).toBe(`/api/relationships/persons/${id}`);
   expect(state.requests[0]).toEqual({
-    ...editableFields, phone: '13900000000', notes: '更新后的晨跑安排', doctoralSchool: '模拟博士学校',
+    ...editableFields, phone: '13900000000', notes: '更新后的晨跑安排', doctoralSchool: '模拟博士学校', doctoralSchoolId: null,
   });
   await expect(form.getByRole('textbox', { name: '备注', exact: true })).toHaveValue('更新后的晨跑安排');
   state.fail = false;

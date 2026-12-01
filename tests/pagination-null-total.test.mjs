@@ -43,6 +43,7 @@ async function fixture(kind, file, fetch) {
     ...pagination, rows, items: rows, adminRows: rows, page, adminPage: page, total, adminTotal: total,
     pageEnded: ended, adminEnded: ended, error, moreError, loading: ref(false), refreshing: ref(false),
     entryLoading: ref(false), failedMore: ref(false), keyword: ref(''), all: ref(false),
+    actionsId: ref(''), actionsNote: ref(undefined),
     kind: ref('movie'), props: { type: 1, kind: 'income' }, mode: ref('管理'), adminUser: ref(''),
     scope: { wait: value => value }, typeLabels: ref([]), statusLabels: kind === 'feedback' ? [] : ref([]), statuses: [],
     listKey: ref(kind), loadedKey: ref(''), previews: ref([]), loadingMore: ref(false), overview: ref(false), rankingId: ref(''),
@@ -54,7 +55,10 @@ async function fixture(kind, file, fetch) {
     fetchLibrary: (_kind, params) => fetch(params.page), fetchAdminMessages: params => fetch(params.page),
     fetchLedger: async (_kind, params) => ({ ...await fetch(params.page), totalAmount: '15.00' }), getRelated: (_type, _keyword, next) => fetch(next),
   };
-  const js = transformSync(`let alive=true, active=true, generation=0, version=0, stamp=0, listSerial=0, requestedEdit='', requestedCreate=false, needsReset=false;\n${loadSource}\nreturn load;`, { loader: 'ts' }).code;
+  const js = transformSync(`let alive=true, active=true, generation=0, version=0, stamp=0, listSerial=0, requestedEdit='', requestedCreate=false, needsReset=false;
+let listRevision = 0, pageToRefill = 0;
+${loadSource}
+return load;`, { loader: 'ts' }).code;
   const load = new Function(...Object.keys(context), js)(...Object.values(context));
   const more = () => kind === 'ledger' ? load(false) : ['messages', 'related'].includes(kind) ? load(true) : load(false, true);
   if (kind === 'library') {

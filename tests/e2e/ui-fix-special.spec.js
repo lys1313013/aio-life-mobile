@@ -34,9 +34,32 @@ for (const width of [390,768,1440]) for (const theme of ['light','dark']) {
   await page.getByRole('switch',{name:/^清除/}).first().click(); await page.getByRole('button',{name:'保存配置',exact:true}).click();await expect.poll(()=>writes.length).toBe(2);expect(writes[1]['clear'+secrets[0][0].toUpperCase()+secrets[0].slice(1)]).toBe(true);
  });
  test(`special library import ${tag}`,async({page})=>{
-  await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme:theme}); const state=await records(page);
-  await page.goto('/#/pages/records/library?kind=movie');await page.getByRole('button',{name:'豆瓣导入',exact:true}).click();await expect(page.getByText(/选择 douban-exporter/)).toBeVisible();await expect(page.locator('textarea')).toHaveCount(0);await panel(page,`movie-import-${tag}`);
-  await page.getByRole('button',{name:'更多方式：JSON 导入',exact:true}).click();await expect(page.getByRole('textbox',{name:'JSON 导入内容',exact:true})).toBeVisible();await panel(page,`movie-import-json-${tag}`);expect(state.writes).toHaveLength(0);
-  await page.goto('/#/pages/records/library?kind=read');await page.reload();await expect(page.getByRole('button',{name:'豆瓣导入',exact:true})).toHaveCount(0);
+  await page.setViewportSize({ width, height: 900 });
+  await page.emulateMedia({ colorScheme: theme });
+  const state = await records(page);
+  const openImport = page.getByRole('button', { name: '豆瓣导入', exact: true });
+  const jsonLabel = { name: 'JSON 导入内容', exact: true };
+
+  await page.goto('/#/pages/records/library?kind=movie');
+  await openImport.click();
+  const movie = page.getByRole('dialog', { name: '豆瓣观影导入', exact: true });
+  await expect(movie.getByRole('button', { name: '选择 Excel', exact: true })).toBeVisible();
+  await expect(movie.getByRole('textbox', jsonLabel)).toHaveCount(0);
+  await panel(page, `movie-import-${tag}`);
+  await movie.getByRole('button', { name: '更多方式：JSON 导入', exact: true }).click();
+  await expect(movie.getByRole('textbox', jsonLabel)).toBeVisible();
+  await panel(page, `movie-import-json-${tag}`);
+  await movie.getByRole('button', { name: '关闭导入', exact: true }).click();
+  await expect(movie).toHaveCount(0);
+
+  await page.goto('/#/pages/records/library?kind=read');
+  await page.reload();
+  await openImport.click();
+  const read = page.getByRole('dialog', { name: '豆瓣阅读导入', exact: true });
+  await expect(read.getByRole('button', { name: '选择 Excel', exact: true })).toBeVisible();
+  await expect(read.getByRole('button', { name: '更多方式：JSON 导入', exact: true })).toHaveCount(0);
+  await expect(read.getByRole('button', { name: '导入', exact: true })).toBeDisabled();
+  await panel(page, `read-import-${tag}`);
+  expect(state.writes).toHaveLength(0);
  });
 }

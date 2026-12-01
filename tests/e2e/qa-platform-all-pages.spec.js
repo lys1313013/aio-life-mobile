@@ -1,7 +1,7 @@
 const { waitForMotion } = require('./support/motion');
 const { stableBox } = require('./support/geometry');
 const { dismissModal } = require('./modal');
-const {test,expect}=require('./support/test');const fs=require('node:fs');const {setup,admin}=require('./qa-platform-fixtures');
+const {test,expect}=require('./support/test');const fs=require('node:fs');const {setup,admin,clickUserRowAction}=require('./qa-platform-fixtures');
 // 整页巡检包含多次导航与截图，按实际工作量声明超时，避免 CI 略慢时撞上默认 30s。
 test.describe.configure({ timeout: 120000 });
 const out='test-results/page-audit/platform';fs.mkdirSync(out,{recursive:true});fs.mkdirSync('/tmp/qa-platform-evidence',{recursive:true});
@@ -11,6 +11,9 @@ async function click(page,name){
  if (page.url().includes('/pages/mcp/api-keys')) {
   name = ({ '新增': '创建 API Key', '删除': '删除 API Key', '保存': '创建' })[name] || name;
   if (name === '删除 API Key') await page.getByRole('button', { name: /^更多操作：/ }).last().click();
+ }
+ if (page.url().includes('/pages/admin/index?kind=users') && ['编辑', '删除'].includes(name)) {
+  return clickUserRowAction(page, name);
  }
  if (['dict-data','dict-types'].some(kind => (page.url().includes('kind=' + kind) || page.url().includes('/pages/admin/' + kind))) && ['编辑','删除'].includes(name) && await page.getByRole('dialog').count() === 0) {
   await page.getByRole('button',{name:/更多操作$/}).first().click();
