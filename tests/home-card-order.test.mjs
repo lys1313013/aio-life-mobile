@@ -48,13 +48,13 @@ test('不等高多列卡片按实际二维区域命中，边缘落点可找最�
   assert.equal(closestCard(rects, 100, 600), 'section.reading')
   assert.equal(closestCard(rects, 500, 170), 'section.goal')
 })
-async function harness(web) {
+async function harness(web, rows = rects) {
   let controller = await readFile(new URL('../src/pages/home/services/use-home-card-order.ts', import.meta.url), 'utf8')
   controller = controller.replace(/import[^\n]+\n/g, '')
     .replace(/\/\/ #ifdef WEB\n([\s\S]*?)\/\/ #endif/g, (_, code) => web ? code : '')
     .replace(/\/\/ #ifndef WEB\n([\s\S]*?)\/\/ #endif/g, (_, code) => web ? '' : code)
   const js = (await transform(controller.replace('export function', 'function'), { loader: 'ts' })).code
-  const timers = new Map(), intervals = new Map(), saves = [], listeners = new Map()
+  const timers = new Map(), intervals = new Map(), saves = [], actions = [], listeners = new Map()
   let version = 'A', disabled = false, measure, sequence = 0
   const fixture = {
     ref: value => ({ value }), getCurrentInstance: () => null, onUnmounted() {}, cardDropIndex, projectCardLayout,
@@ -65,12 +65,12 @@ async function harness(web) {
     uni: { vibrateShort() {}, createSelectorQuery: () => ({ in() { return this }, select() { return this }, selectAll() { return this }, boundingClientRect() { return this }, exec(fn) { measure = fn } }) },
   }
   const create = new Function(...Object.keys(fixture), js + '\nreturn useHomeCardOrder')(...Object.values(fixture))
-  const order = create({ rows: () => rects.map(rect => ({ cardKey: rect.key })), disabled: () => disabled, signature: () => version, save: async (group, keys) => saves.push({ group, keys }) })
+  const order = create({ rows: () => rows.map(rect => ({ cardKey: rect.key })), disabled: () => disabled, signature: () => version, save: async (group, keys) => saves.push({ group, keys }), openActions: key => actions.push(key) })
   const point = (x, y) => ({ touches: [{ clientX: x, clientY: y }], preventDefault() {}, stopPropagation() {} })
-  function measured() { measure([{ top: 0, bottom: 700, height: 700 }, { height: 1500 }, rects.map(rect => ({ ...rect, id: 'home-order-' + rect.key }))]) }
+  function measured() { measure([{ top: 0, bottom: 700, height: 700 }, { height: 1500 }, rows.map(rect => ({ ...rect, id: 'home-order-' + rect.key }))]) }
   function held() { for (const [id, fn] of timers) { timers.delete(id); fn() } }
   function begin() { order.start('section', 'section.time', point(100, 170)); held(); measured() }
-  return { order, saves, timers, intervals, listeners, point, begin, held, measured, stale: () => { version = 'B' }, disable: () => { disabled = true } }
+  return { order, saves, actions, timers, intervals, listeners, point, begin, held, measured, stale: () => { version = 'B' }, disable: () => { disabled = true } }
 }
 for (const web of [true, false]) {
   test(`首页 ${web ? 'H5' : '原生'} 拖动跨列，松手仅提交一次，取消不保存`, async () => {
@@ -107,6 +107,24 @@ for (const web of [true, false]) test(`首页 ${web ? 'H5' : '原生'} 长按前
   h.held(); assert.equal(h.order.dragging.value, '')
   h.begin(); assert.equal(h.order.clickBlocked(), true)
   h.order.cancel(); assert.equal(h.order.clickBlocked(), true)
+  assert.deepEqual(h.saves, [])
+})
+
+test('仅剩一张卡片时原地长按仍能打开操作，同时屏蔽松手点击', async () => {
+  const h = await harness(false, rects.slice(0, 1))
+  h.order.start('section', 'section.time', h.point(100, 170)); h.held()
+  h.order.finish(); h.order.finish()
+  assert.deepEqual(h.actions, ['section.time'])
+  assert.deepEqual(h.saves, [])
+  assert.equal(h.order.clickBlocked(), true)
+})
+
+test('拖动回原位、触摸取消或配置变化后松手均不打开卡片操作', async () => {
+  const h = await harness(true)
+  h.begin(); h.order.move(h.point(300, 200)); h.order.move(h.point(100, 170)); h.order.finish()
+  h.begin(); h.order.cancel(); h.order.finish()
+  h.begin(); h.stale(); h.order.finish()
+  assert.deepEqual(h.actions, [])
   assert.deepEqual(h.saves, [])
 })
 

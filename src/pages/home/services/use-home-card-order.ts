@@ -7,6 +7,7 @@ export function useHomeCardOrder(options: {
   disabled: () => boolean;
   signature: () => string;
   save: (group: string, visibleKeys: string[]) => Promise<void>;
+  openActions: (key: string) => void;
 }) {
   const instance = getCurrentInstance()
   const dragging = ref(''), target = ref(''), group = ref('')
@@ -15,11 +16,13 @@ export function useHomeCardOrder(options: {
   let rects: any[] = [], viewport: any = null, maxScroll = 0, contentHeight = 0
   let actualScroll = 0, startScroll = 0, startX = 0, startY = 0, lastX = 0, lastY = 0
   let revision = 0, pending = false, signature = ''
+  let heldKey = '', moved = false
   let scrolling: ReturnType<typeof setInterval> | null = null
   let timer: ReturnType<typeof setTimeout> | null = null, suppressUntil = 0
   function cancel() {
     revision++; pending = false
-    if (dragging.value) suppressUntil = Date.now() + 450
+    if (heldKey) suppressUntil = Date.now() + 450
+    heldKey = ''; moved = false
     if (timer) clearTimeout(timer)
     timer = null
     if (scrolling) clearInterval(scrolling)
@@ -34,6 +37,9 @@ export function useHomeCardOrder(options: {
     // #endif
   }
   function valid() { return !options.disabled() && signature === options.signature() }
+  function movedPastThreshold() {
+    return Math.max(Math.abs(lastX - startX), Math.abs(lastY - startY)) > spacing.inline
+  }
   function update() {
     if (!dragging.value) return
     if (!valid()) { cancel(); return }
@@ -70,6 +76,9 @@ export function useHomeCardOrder(options: {
     const keys = options.rows(cardGroup).map(item => item.cardKey)
     timer = setTimeout(() => {
       if (!pending || version !== revision || !valid()) return
+      heldKey = key
+      uni.vibrateShort({ fail: () => {} })
+      if (keys.length < 2) return
       uni.createSelectorQuery().in(instance?.proxy)
         .select('.dashboard-scroll').boundingClientRect()
         .select('.dashboard-content').boundingClientRect()
@@ -79,15 +88,15 @@ export function useHomeCardOrder(options: {
           viewport = result?.[0]
           rects = (result?.[2] || []).map((rect, index) => ({ ...rect, key: rect.id?.slice('home-order-'.length) || keys[index] }))
             .filter(rect => rect.height > spacing.detail * 2 && rect.width > 0 && rect.key)
-          if (!viewport || !rects.some(rect => rect.key === key) || rects.length < 2) { cancel(); return }
+          if (!viewport || !rects.some(rect => rect.key === key) || rects.length < 2) return
           contentHeight = result?.[1]?.height || 0
           maxScroll = Math.max(0, contentHeight - viewport.height)
           pending = false; dragging.value = target.value = key; group.value = cardGroup
           scrollTop.value = actualScroll
           update()
-          uni.vibrateShort({ fail: () => {} })
           scrolling = setInterval(() => {
             if (!valid()) { cancel(); return }
+            if (!moved) return
             const step = lastY < viewport.top + spacing.controlMin ? -spacing.inline
               : lastY > viewport.bottom - spacing.controlMin ? spacing.inline : 0
             if (step) scrollTop.value = Math.max(0, Math.min(maxScroll, actualScroll + step))
@@ -101,18 +110,27 @@ export function useHomeCardOrder(options: {
     const point = event.touches?.[0] || event
     if (point.clientY == null) return
     lastX = point.clientX; lastY = point.clientY
-    if (!dragging.value) {
-      if (Math.max(Math.abs(lastX - startX), Math.abs(lastY - startY)) > spacing.inline) cancel()
-      return
+    if (movedPastThreshold()) {
+      if (!heldKey) { cancel(); return }
+      moved = true
     }
+    if (!dragging.value) return
     event.stopPropagation?.(); event.preventDefault?.()
     update()
   }
   function finish(event?) {
-    if (!dragging.value) { cancel(); return }
     if (event?.changedTouches?.[0]) {
       lastX = event.changedTouches[0].clientX; lastY = event.changedTouches[0].clientY
     } else if (event?.clientY != null) { lastX = event.clientX; lastY = event.clientY }
+    if (heldKey && !moved && !movedPastThreshold()) {
+      // H5 触摸松手会合成点击，阻止它落到刚打开的弹窗遮罩上。
+      event?.preventDefault?.()
+      const key = heldKey, accepted = valid()
+      cancel()
+      if (accepted) options.openActions(key)
+      return
+    }
+    if (!dragging.value) { cancel(); return }
     update()
     if (!dragging.value) return
     const cardGroup = group.value, keys = [...previewKeys.value]
@@ -170,5 +188,5 @@ export function useHomeCardOrder(options: {
     void options.save(cardGroup, keys)
   }
   onUnmounted(cancel)
-  return { dragging, target, previewKeys, ordered, contentStyle, scrollTop, start, mouseStart, move, finish, cancel, scrolled, style, scrollEnabled, keyboard, clickBlocked }
+  return { dragging, target, previewKeys, ordered, contentStyle, scrollTop, start, mouseStart, move, finish, cancel, scrolled, style, scrollEnabled, keyboard, clickBlocked, openActions: options.openActions }
 }

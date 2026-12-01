@@ -44,10 +44,10 @@ function style() {
 </script>
 <template>
   <view class="home-sort-cell"  :data-card-key="cardKey" :id="'home-order-' + cardKey" :style="visible === false ? { display: 'none' } : style()" :class="[group === 'overview' ? 'overview-cell home-order-overview ui-pad-xs' : 'section-cell home-order-section', { 'home-sort-hidden': visible === false, 'home-sort-wide': wide, 'home-sort-lifted': order.dragging.value === cardKey, 'home-sort-target': order.dragging.value && order.target.value === cardKey && order.dragging.value !== cardKey, 'home-sort-dark': isDark }]"
-    tabindex="0" :aria-label="title + '卡片，长按拖动排序'"
+    tabindex="0" :aria-label="title + '卡片，长按可隐藏，长按后拖动可排序'"
     @touchstart="start($event)" @touchmove="order.move" @touchend="finish" @touchcancel="cancel" @mousedown="start($event, true)"
     @click.capture="blockClick" @contextmenu.prevent
-    @keydown.alt.up.prevent.self="order.keyboard(group, cardKey, -1)" @keydown.alt.down.prevent.self="order.keyboard(group, cardKey, 1)">
+    @keydown.shift.f10.self.prevent="order.openActions(cardKey)" @keydown.alt.up.prevent.self="order.keyboard(group, cardKey, -1)" @keydown.alt.down.prevent.self="order.keyboard(group, cardKey, 1)">
     <view v-if="order.dragging.value === cardKey" class="home-sort-placeholder" :class="{ 'home-sort-placeholder-dark': isDark }" />
     <view class="home-sort-content" :class="{ 'home-sort-content-lifted-overview': group === 'overview' && order.dragging.value === cardKey, 'home-sort-content-lifted': order.dragging.value === cardKey }" :style="order.contentStyle(cardKey)"><slot /></view>
   </view>

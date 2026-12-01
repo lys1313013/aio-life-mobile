@@ -18,6 +18,8 @@ import HomeListSkeleton from './HomeListSkeleton.uvue'
 import { useHomeCardOrder } from './services/use-home-card-order.ts'
 import { mergeVisibleCardOrder } from './services/home-card-order.ts'
 import AppIcon from '../../components/AppIcon.uvue'
+import AdaptiveModal from '../../components/AdaptiveModal.uvue'
+import FormActions from '../../components/FormActions.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
 import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
 import { isDark, themeClass, pageBackgroundColor } from '../../services/theme.ts'
@@ -87,17 +89,41 @@ const quickIconSize = computed(() => viewportWidth.value < 640 ? 20 : 24)
 onResize(event => { viewportWidth.value = event.size.windowWidth; cardOrder.cancel(); timeSwipe.cancel() })
 const businessSorting = ref(false)
 const businessVisibility = reactive<Record<string, boolean>>({})
+const cardToHide = ref<{ key: string; title: string } | null>(null)
+const hideError = ref('')
+const hidingCard = computed(() => cardToHide.value != null && homeCardPreferences.busy === cardToHide.value.key)
 const orderDisabled = computed(() => !active || homeCardPreferences.loading || !!homeCardPreferences.busy || loading.value || businessSorting.value || quickNavEditing.value)
 const orderSignature = () => homeCardPreferences.items.map(item => item.cardKey + ':' + item.isEnabled + ':' + item.sortOrder).join('|')
 const cardOrder = useHomeCardOrder({
   rows: group => group === 'section' ? homeSections.value.filter(sectionVisible) : overviewOrderRows.value,
-  disabled: () => orderDisabled.value,
+  disabled: () => orderDisabled.value || !!cardToHide.value,
   signature: orderSignature,
+  openActions: openCardActions,
   save: async (group, visibleKeys) => {
     try { await homeCards.reorder(group, mergeVisibleCardOrder(homeCardPreferences.items, group, visibleKeys)) }
     catch (error) { if (active) uni.showToast({ title: error.message || '排序保存失败，请重试', icon: 'none' }) }
   },
 })
+function openCardActions(key: string) {
+  if (!active || orderDisabled.value || cardToHide.value) return
+  const card = homeCardPreferences.items.find(item => item.cardKey === key && item.isEnabled === 1)
+  if (!card) return
+  hideError.value = ''
+  cardToHide.value = { key, title: card.title }
+}
+async function hideCard() {
+  const card = cardToHide.value
+  if (!active || !card || hidingCard.value) return
+  hideError.value = ''
+  try {
+    const saved = await homeCards.toggle(card.key, false)
+    if (cardToHide.value !== card) return
+    if (saved) cardToHide.value = null
+    else hideError.value = '隐藏失败，请重试'
+  } catch (error) {
+    if (cardToHide.value === card) hideError.value = error.message || '隐藏失败，请重试'
+  }
+}
 // 原生模板通过顶层 ref 绑定滚动位置，避免嵌套 ref 在跨线程解包后读取 .value 得到 undefined。
 const cardScrollTop = cardOrder.scrollTop
 watch(orderSignature, () => cardOrder.cancel())
@@ -295,6 +321,7 @@ let active = true
 let redirecting = false
 watch(() => session.token, () => {
   timeEditor.value = null
+  cardToHide.value = null
   cardOrder.cancel(); homeScheduler.clear()
   githubProfile.value = ''
   homeGeneration++; refreshTask = null; cards.value = []; githubBound.value = false
@@ -430,6 +457,7 @@ function showHome() {
 }
 function suspendHome(closeOtherEditors = true) {
   homeScheduler.pause(); cardOrder.cancel(); timeSwipe.cancel()
+  cardToHide.value = null
   homeGeneration++; refreshTask = null; loading.value = false; refreshing.value = false; overview.loading = false
   for (const key of Object.keys(states)) states[key].loading = false
   for (const card of cards.value) card.loading = false
@@ -1087,6 +1115,17 @@ function trendLines(points) {
     ><ModalMotion><TimeRecordEditor v-if="timeEditor" :record-id="timeEditor.recordId" :initial-date="timeEditor.initialDate" @close="closeTimeEditor" /></ModalMotion>
     <ModalMotion><RecordCreateModal v-if="recordCreateKind" :kind="recordCreateKind" :thought-id="recordCreateKind === 'think' ? thoughtEditId : ''" @close="recordCreateKind = null" @saved="handleRecordCreated" @deleted="handleThoughtDeleted" /></ModalMotion>
     <ModalMotion><WatchedTaskEditModal v-if="watchedEditor" :task="watchedEditor" @close="watchedEditor = null" @saved="handleWatchedSaved" /></ModalMotion>
+    <ModalMotion><AdaptiveModal v-if="cardToHide" :label="cardToHide.title + '卡片操作'" dense :busy="hidingCard" :content-key="hideError" @close="cardToHide = null">
+      <view class="card-hide-copy">
+        <text class="card-hide-title" :class="themeClass('card-hide-title')">{{ cardToHide.title }}</text>
+        <text class="card-hide-hint" :class="themeClass('card-hide-hint')">隐藏后可在「我 → 首页卡片」重新开启。</text>
+        <text v-if="hideError" class="failure-text" :class="themeClass('failure-text')" role="alert">{{ hideError }}</text>
+      </view>
+      <template #footer><FormActions>
+        <MobileButton label="取消" variant="quiet" :disabled="hidingCard" @click="cardToHide = null" />
+        <MobileButton label="隐藏卡片" variant="primary" :loading="hidingCard" @click="hideCard" />
+      </FormActions></template>
+    </AdaptiveModal></ModalMotion>
   </view>
   </TabPage>
 </template>
@@ -1098,6 +1137,11 @@ function trendLines(points) {
 @use '../../styles/spacing-tokens' as *;
 @include type-utilities('body');
 
+.card-hide-copy { gap: $space-detail; }
+.card-hide-title { @include type-style('title'); color: #27272a; }
+.card-hide-title-dark { color: #ececf0; }
+.card-hide-hint { @include type-style('body'); color: #52525b; }
+.card-hide-hint-dark { color: #a1a1aa; }
 .task-check { @include borderless-button; }
 /* #ifdef WEB */
 /* H5 的实际滚动节点在内置组件内部，避免滚到底后把手势传给整页。 */
