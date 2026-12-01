@@ -7,7 +7,7 @@ useWindowResize(resizeNotes)
 import ThoughtForm from '../../components/ThoughtForm.uvue';
 import { missingRequired } from '../../services/form-required.ts';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
-import { computed, onUnmounted, ref } from 'vue';
+import { computed, getCurrentInstance, nextTick, onUnmounted, ref } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
@@ -20,8 +20,14 @@ import LoadMore from '../../components/LoadMore.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { isDark } from '../../services/theme.ts';
-import { fetchNotes, saveNote, deleteNote, fetchNoteById } from './services/notes.ts';
+import spacing from '../../styles/spacing.json';
+import { fetchNotes, saveNote, deleteNote, fetchNoteById, notesPageSize } from './services/notes.ts';
+// #ifdef MP-WEIXIN
+import WeixinModalBackGuard from '../../components/WeixinModalBackGuard.uvue';
+// #endif
 const modalMotion0 = ref<{ close: () => void } | null>(null);
+const instance = getCurrentInstance();
+const noteMenuIconSize = 18;
 
 const kind = ref('think'),
   title = computed(() => (kind.value === 'think' ? '闪念' : '笔记'));
@@ -32,19 +38,33 @@ const rows = ref<any[]>([]),
   searchDraft = ref(''),
   loading = ref(false),
   refreshing = ref(false),
-  error = ref(''),
-  revealing = ref('');
+  error = ref('');
+type NoteFlag = 'favorite' | 'hiddenContent' | 'isPinned';
+type NoteChange = { key: NoteFlag; value: boolean | number };
+const pendingChanges = ref<Record<string, NoteChange>>({});
+const actionsId = ref('');
+const actionsPosition = ref({ left: 0, top: 0, width: 0 });
+const deleting = ref('');
+let actionsRequest = 0;
+let pressedNoteId = '';
+let listRevision = 0;
+let pageToRefill = 0;
 const windowWidth = ref(uni.getWindowInfo().windowWidth);
+const actionsNote = computed(() => rows.value.find((item) => item.id === actionsId.value));
 const noteColumnCount = computed(() => kind.value === 'memo' && windowWidth.value >= 1000 ? 3 : 2);
 const noteColumns = computed(() => {
   // 与 Web 一样按顺序分列；追加分页不会移动已有卡片。
   const count = noteColumnCount.value;
   const columns: any[][] = Array.from({ length: count }, () => []);
-  rows.value.forEach((item, index) => columns[index % count].push(item));
+  rows.value.forEach((item, index) => {
+    const change = pendingChanges.value[item.id];
+    columns[index % count].push(change ? { ...item, [change.key]: change.value } : item);
+  });
   return columns;
 });
 function resizeNotes() {
   windowWidth.value = uni.getWindowInfo().windowWidth;
+  if (!deleting.value) closeActions();
 }
 
 const created = ref(false);
@@ -53,9 +73,11 @@ const form = ref<any>(null),
   formError = ref('');
 const scope = createRecordScope((clearData) => {
   form.value = null;
+  closeActions();
   if (clearData) {
     rows.value = [];
     total.value = null;
+    pageToRefill = 0;
     created.value = false;
     requestedEdit = '';
     requestedCreate = false;
@@ -75,6 +97,7 @@ onShow(() => refreshOnShow());
 onUnmounted(() => {
   alive = false;
   generation++;
+  actionsRequest++;
 });
 const moreError = ref(''), pageEnded = ref(false);
 function submitSearch() {
@@ -88,20 +111,27 @@ function loadMore() {
 }
 async function load(refresh = false, more = false) {
   if (more && (loading.value || !rows.value.length || !hasMorePageItems(rows.value.length, total.value, pageEnded.value))) return;
-  const current = ++generation,
-    nextPage = more ? page.value + 1 : 1;
+  const current = ++generation;
   loading.value = true;
   refreshing.value = refresh;
   error.value = '';
   moreError.value = '';
   try {
-    const data = await scope.wait(fetchNotes(kind.value, nextPage, keyword.value.trim()));
+    // 列表查询与行操作可以并发。写入完成后，旧查询不能覆盖已保存状态。
+    let revision: number, nextPage: number, data: any;
+    do {
+      revision = listRevision;
+      nextPage = more ? (pageToRefill || page.value + 1) : 1;
+      data = await scope.wait(fetchNotes(kind.value, nextPage, keyword.value));
+    } while (alive && current === generation && revision !== listRevision);
     if (alive && current === generation) {
       const nextTotal = readPageTotal(data.total);
       rows.value = mergePageItems(more ? rows.value : [], data.items);
+      if (actionsId.value && !actionsNote.value) closeActions();
       pageEnded.value = !data.items.length;
       total.value = nextTotal;
       page.value = nextPage;
+      pageToRefill = 0;
       if (requestedEdit) {
         const selected = (await scope.wait(fetchNoteById(requestedEdit))).items[0];
         if (!alive || current !== generation) return;
@@ -124,6 +154,7 @@ async function load(refresh = false, more = false) {
   }
 }
 function open(item = null) {
+  if (item && rowBusy(item.id)) return;
   if (kind.value === 'memo') {
     uni.navigateTo({ url: '/pages/records/note-edit' + (item ? '?id=' + encodeURIComponent(item.id) : '') });
     return;
@@ -162,6 +193,7 @@ async function save() {
       const nextTotal = readPageTotal(data.total);
       rows.value = mergePageItems([], data.items);
       page.value = 1;
+      pageToRefill = 0;
       pageEnded.value = !data.items.length;
       total.value = nextTotal;
     }
@@ -173,27 +205,121 @@ async function save() {
     saving.value = false;
   }
 }
-async function reveal(item) {
-  if (revealing.value || !item.hiddenContent) return;
-  revealing.value = item.id;
+function rowBusy(id: string) {
+  return !!pendingChanges.value[id] || deleting.value === id;
+}
+function closeActions() {
+  actionsRequest++;
+  actionsId.value = '';
+  pressedNoteId = '';
+}
+function dismissActions() {
+  if (deleting.value) return;
+  const id = actionsId.value;
+  closeActions();
+  // #ifdef WEB
+  if (id) instance?.proxy?.$el?.querySelector?.('#note-more-' + id)?.focus({ preventScroll: true });
+  // #endif
+}
+type MenuAnchor = { left: number; right: number; top: number; bottom: number };
+function placeActions(id: string, anchor: MenuAnchor, alignRight: boolean, keyboard = false) {
+  if (rowBusy(id)) return;
+  const info = uni.getWindowInfo();
+  const inset = spacing.overlayInline;
+  const minLeft = (info.safeAreaInsets?.left || 0) + inset;
+  const maxRight = info.windowWidth - (info.safeAreaInsets?.right || 0) - inset;
+  const width = Math.min(spacing.controlMin * 4, maxRight - minLeft);
+  const height = spacing.controlMin * 4 + spacing.detail * 4 + spacing.hairline;
+  const minTop = (info.safeAreaInsets?.top || 0) + spacing.inline;
+  const maxBottom = info.windowHeight - (info.safeAreaInsets?.bottom || 0) - spacing.inline;
+  const below = anchor.bottom + spacing.detail;
+  const above = anchor.top - spacing.detail - height;
+  const top = below + height <= maxBottom || maxBottom - below >= anchor.top - minTop ? below : above;
+  actionsPosition.value = {
+    left: Math.max(minLeft, Math.min(alignRight ? anchor.right - width : anchor.left - spacing.inline, maxRight - width)),
+    top: Math.max(minTop, Math.min(top, maxBottom - height)),
+    width,
+  };
+  actionsId.value = id;
+  // #ifdef WEB
+  if (keyboard) void nextTick(() => {
+    if (actionsId.value === id) instance?.proxy?.$el?.querySelector?.('.note-actions')?.focus({ preventScroll: true });
+  });
+  // #endif
+}
+function showActions(item, keyboard = false) {
+  if (rowBusy(item.id)) return;
+  const request = ++actionsRequest;
+  uni.createSelectorQuery().in(instance?.proxy).select('#note-more-' + item.id).boundingClientRect(rect => {
+    if (alive && request === actionsRequest && rect && !Array.isArray(rect)) placeActions(item.id, rect, true, keyboard);
+  }).exec();
+}
+function holdCard(item, event) {
+  pressedNoteId = item.id;
+  const touch = event.touches?.[0] || event.changedTouches?.[0];
+  const x = touch?.clientX;
+  const y = touch?.clientY;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) {
+    showActions(item);
+    return;
+  }
+  actionsRequest++;
+  placeActions(item.id, { left: x, right: x, top: y, bottom: y }, false);
+}
+function releaseCard(item, event) {
+  // #ifdef WEB
+  // H5 会按松手时的位置补派 click，此时遮罩已出现在卡片上方。
+  if (pressedNoteId === item.id) event.preventDefault();
+  // #endif
+}
+function tapCard(item) {
+  // 有的平台会在长按结束后继续派发 click，下一次 touchstart 才是新手势。
+  if (pressedNoteId === item.id || actionsId.value) return;
+  open(item);
+}
+async function changeFlag(item, key: NoteFlag) {
+  const id = item.id;
+  if (rowBusy(id)) return;
+  const value = key === 'isPinned' ? (item.isPinned === 1 ? 0 : 1) : !item[key];
+  pendingChanges.value[id] = { key, value };
+  closeActions();
   try {
-    await scope.wait(saveNote(kind.value, { id: item.id, hiddenContent: false }));
-    item.hiddenContent = false;
+    const result = await scope.wait(saveNote(kind.value, { id, [key]: value }));
+    if (result !== true) throw Error('操作失败，请重试');
+    const current = rows.value.find((row) => row.id === id);
+    if (current) current[key] = value;
+    listRevision++;
   } catch (e) {
     if (e.name === 'PageInactiveError') return;
-    uni.showToast({ title: e.message || '显示失败，请重试', icon: 'none' });
+    uni.showToast({ title: e.message || '操作失败，请重试', icon: 'none' });
   } finally {
-    revealing.value = '';
+    delete pendingChanges.value[id];
   }
 }
 async function remove(item) {
-  await scope.wait(deleteNote(kind.value, item.id));
-  rows.value = rows.value.filter((row) => row.id !== item.id);
-  if (total.value != null) total.value = Math.max(0, total.value - 1);
+  const id = item.id;
+  if (rowBusy(id)) return;
+  deleting.value = id;
+  try {
+    const result = await scope.wait(deleteNote(kind.value, id));
+    if (result !== true) throw Error('删除失败，请重试');
+    if (rows.value.some((row) => row.id === id)) {
+      rows.value = rows.value.filter((row) => row.id !== id);
+      if (total.value != null) total.value = Math.max(0, total.value - 1);
+      // 删除后下一条记录会前移，先补齐受影响的页尾才能继续翻页。
+      pageToRefill = Math.min(page.value, Math.floor(rows.value.length / notesPageSize) + 1);
+    }
+    if (actionsId.value === id) closeActions();
+    listRevision++;
+  } finally {
+    deleting.value = '';
+  }
 }
-function displayDate(value) {
-  if (kind.value !== 'memo') return String(value || '').slice(0, 16);
-  const timestamp = new Date(String(value || '').replace(' ', 'T')).getTime();
+function noteTimestamp(item) {
+  return String(item.updateTime || item.createTime || '');
+}
+function displayMemoDate(value: string) {
+  const timestamp = new Date(value.replace(' ', 'T')).getTime();
   if (!Number.isFinite(timestamp)) return '';
   const days = Math.max(0, Math.floor((Date.now() - timestamp) / 86400000));
   return days < 1 ? '今天' : days < 30 ? days + ' 天前' : days < 365 ? Math.floor(days / 30) + ' 个月前' : Math.floor(days / 365) + ' 年前';
@@ -227,25 +353,45 @@ function displayDate(value) {
           :key="item.id"
           class="note-card ui-card"
           :class="{ 'note-card-dark': isDark }"
-          role="button" :aria-label="'编辑' + title + (!item.hiddenContent && item.title ? '：' + item.title : '')" tabindex="0" @click="open(item)" @keydown.enter.self="open(item)" @keydown.space.self.prevent="open(item)"
+          @touchstart="pressedNoteId = ''" @longpress="holdCard(item, $event)" @touchend="releaseCard(item, $event)" @click="tapCard(item)"
         >
-          <view
-            class="note-preview"
-            :class="{ 'note-preview-hidden': kind === 'memo' && item.hiddenContent }"
-            :aria-hidden="item.hiddenContent ? 'true' : 'false'"
+          <view class="note-edit" role="button"
+            :aria-label="'编辑' + title + (!item.hiddenContent && item.title ? '：' + item.title : '')"
+            :aria-disabled="rowBusy(item.id)" tabindex="0" @keydown.enter.self="tapCard(item)" @keydown.space.self.prevent="tapCard(item)"
           >
-            <view class="note-preview-text" :class="{ 'note-preview-blurred': kind === 'memo' && item.hiddenContent }">
-              <text :max-lines="2" v-if="kind === 'memo' && item.title" class="note-title">{{ item.title }}</text>
-              <text :max-lines="kind === 'memo' ? 10 : 8" v-if="kind === 'memo' || !item.hiddenContent" class="note-content" :class="{ 'note-content-memo': kind === 'memo' }">{{ item.content }}</text>
-              <text v-else class="note-secondary" :class="{ 'secondary-text-dark': isDark }">••••••</text>
+            <view
+              class="note-preview"
+              :class="{ 'note-preview-hidden': kind === 'memo' && item.hiddenContent }"
+              :aria-hidden="item.hiddenContent ? 'true' : 'false'"
+            >
+              <view class="note-preview-text" :class="{ 'note-preview-blurred': kind === 'memo' && item.hiddenContent }">
+                <text :max-lines="2" v-if="kind === 'memo' && item.title" class="note-title">{{ item.title }}</text>
+                <text :max-lines="kind === 'memo' ? 10 : 8" v-if="kind === 'memo' || !item.hiddenContent" class="note-content" :class="{ 'note-content-memo': kind === 'memo' }">{{ item.content }}</text>
+                <text v-else class="note-secondary" :class="{ 'secondary-text-dark': isDark }">••••••</text>
+              </view>
+              <view v-if="kind === 'memo' && item.hiddenContent" class="note-frost" :class="{ 'note-frost-dark': isDark }" />
             </view>
-            <view v-if="kind === 'memo' && item.hiddenContent" class="note-frost" :class="{ 'note-frost-dark': isDark }" />
+            <view class="note-footer ui-row" :class="{ 'note-footer-hidden': item.hiddenContent }">
+              <AppIcon v-if="kind === 'memo' && item.favorite" name="ant-design:star-filled" :size="14" :color="isDark ? '#f6c94c' : '#bd8700'" aria-label="已收藏" />
+              <AppIcon v-if="kind === 'think' && item.isPinned === 1" name="ant-design:pushpin-filled" :size="13" color="#6989bc" aria-label="已展示到看板" />
+              <view v-if="kind === 'think'" class="note-timestamp">
+                <text class="note-date" :class="{ 'secondary-text-dark': isDark }">{{ noteTimestamp(item).slice(0, 10) }}</text>
+                <text class="note-date" :class="{ 'secondary-text-dark': isDark }">{{ noteTimestamp(item).slice(11, 16) }}</text>
+              </view>
+              <text v-else class="note-date" :class="{ 'secondary-text-dark': isDark }">{{ displayMemoDate(noteTimestamp(item)) }}</text>
+            </view>
           </view>
-          <view class="note-footer ui-row">
-            <AppIcon v-if="kind === 'memo' && item.favorite" name="ant-design:star-filled" :size="14" :color="isDark ? '#f6c94c' : '#bd8700'" aria-label="已收藏" />
-            <AppIcon v-if="kind === 'think' && item.isPinned === 1" name="ant-design:pushpin-filled" :size="13" color="#6989bc" aria-label="已展示到看板" /><text class="note-date" :class="{ 'secondary-text-dark': isDark }">{{ displayDate(item.updateTime || item.createTime) }}</text>
-            <button hover-class="none" v-if="item.hiddenContent" class="note-visibility ui-type-body" role="button" aria-label="显示内容" :loading="revealing === item.id" :disabled="!!revealing" @click.stop="reveal(item)" @keydown.enter.stop @keydown.space.stop>
-              <AppIcon v-if="revealing !== item.id" name="ant-design:eye-outlined" :size="16" color="#8b8f99" />
+          <view class="note-controls" @click.stop @longpress.stop>
+            <button v-if="item.hiddenContent" hover-class="none" class="note-control" role="button" aria-label="显示内容"
+              :aria-disabled="rowBusy(item.id)" @click.stop="changeFlag(item, 'hiddenContent')">
+              <AppIcon name="ant-design:eye-outlined" :size="16" :color="isDark ? '#a4a8b3' : '#686d77'" />
+            </button>
+            <button :id="'note-more-' + item.id" hover-class="none" class="note-control" role="button"
+              :aria-label="'更多操作' + (!item.hiddenContent && item.title ? '：' + item.title : '')"
+              :aria-expanded="actionsId === item.id" :aria-disabled="rowBusy(item.id)" :aria-busy="rowBusy(item.id)"
+              :tabindex="rowBusy(item.id) ? -1 : 0" aria-haspopup="dialog" @click.stop="showActions(item)"
+              @keydown.enter.stop.prevent="showActions(item, true)" @keydown.space.stop.prevent="showActions(item, true)">
+              <AppIcon name="lucide:ellipsis" :size="20" :color="isDark ? '#a4a8b3' : '#686d77'" />
             </button>
           </view>
         </view></view></view> </PageState
@@ -261,15 +407,61 @@ function displayDate(value) {
           <MobileButton :label="created && !saving ? '重新读取' : '保存'" :loading="saving" @click="save" />
         </ThoughtForm>
       </AdaptiveModal></ModalMotion> </view>
-    <template #fixed><FloatingActionButton :label="'新增' + title" @click="open()" /></template>
+    <template #fixed>
+      <FloatingActionButton :label="'新增' + title" @click="open()" />
+      <!-- #ifdef MP-WEIXIN -->
+      <root-portal v-if="actionsNote" :enable="true">
+        <WeixinModalBackGuard :busy="!!deleting" @close="dismissActions" />
+      <!-- #endif -->
+      <view v-if="actionsNote" class="note-actions-backdrop" aria-hidden="true"
+        @click="dismissActions" @touchmove.stop.prevent @wheel.stop.prevent />
+      <view v-if="actionsNote" class="note-actions" :class="{ 'note-actions-dark': isDark }" role="dialog"
+        :aria-label="title + '更多操作'" aria-modal="true" tabindex="-1"
+        :style="{ left: actionsPosition.left + 'px', top: actionsPosition.top + 'px', width: actionsPosition.width + 'px' }"
+        @keydown.esc.stop="dismissActions" @touchmove.stop.prevent @wheel.stop.prevent>
+        <button v-if="kind === 'memo'" hover-class="none" class="note-menu-item" role="button"
+          @click="changeFlag(actionsNote, 'favorite')">
+          <AppIcon :name="actionsNote.favorite ? 'ant-design:star-filled' : 'ant-design:star-outlined'" :size="noteMenuIconSize" />
+          <text class="note-menu-label" :class="{ 'note-menu-label-dark': isDark }">{{ actionsNote.favorite ? '取消收藏' : '收藏笔记' }}</text>
+        </button>
+        <button hover-class="none" class="note-menu-item" role="button" @click="changeFlag(actionsNote, 'hiddenContent')">
+          <AppIcon :name="actionsNote.hiddenContent ? 'ant-design:eye-outlined' : 'ant-design:eye-invisible-outlined'" :size="noteMenuIconSize" />
+          <text class="note-menu-label" :class="{ 'note-menu-label-dark': isDark }">{{ actionsNote.hiddenContent ? '显示内容' : '隐藏内容' }}</text>
+        </button>
+        <button v-if="kind === 'think'" hover-class="none" class="note-menu-item" role="button" @click="changeFlag(actionsNote, 'isPinned')">
+          <AppIcon :name="actionsNote.isPinned === 1 ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined'" :size="noteMenuIconSize" />
+          <text class="note-menu-label" :class="{ 'note-menu-label-dark': isDark }">{{ actionsNote.isPinned === 1 ? '取消看板展示' : '展示到看板' }}</text>
+        </button>
+        <ConfirmAction :label="'删除' + title" :message="'删除这条' + title + '？删除后无法恢复。'"
+          confirm-label="删除" :action="() => remove(actionsNote)">
+          <template #default="{ open, busy }">
+            <button hover-class="none" class="note-menu-item" role="button" :disabled="busy" @click="open">
+              <AppIcon name="ant-design:delete-outlined" :size="noteMenuIconSize" color="#e05260" />
+              <text class="note-menu-label note-menu-danger">删除</text>
+            </button>
+          </template>
+        </ConfirmAction>
+        <view class="note-menu-divider" :class="{ 'note-menu-divider-dark': isDark }" aria-hidden="true" />
+        <MobileButton label="取消" variant="ghost" :disabled="!!deleting"
+          :style="{ justifyContent: 'flex-start', paddingLeft: (spacing.inline * 2 + noteMenuIconSize) + 'px' }"
+          @click="dismissActions">
+          <text class="note-menu-label note-menu-cancel-label" :class="{ 'secondary-text-dark': isDark }">取消</text>
+        </MobileButton>
+      </view>
+      <!-- #ifdef MP-WEIXIN -->
+      </root-portal>
+      <!-- #endif -->
+    </template>
   </MobilePage>
 </template>
 <style scoped lang="scss">
+@use 'sass:color';
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
 @include type-utilities('body');
 
 .notes-page {
@@ -310,8 +502,16 @@ function displayDate(value) {
   background: radial-gradient(ellipse at 35% 25%, rgba(28, 30, 34, 0.35), rgba(28, 30, 34, 0.08) 75%);
 }
 /* #endif */
-.note-footer { align-items: center; justify-content: space-between; gap: $space-detail; margin-top: $space-inline; }
+.note-footer {
+  align-items: center;
+  gap: $space-detail;
+  margin-top: $space-inline;
+  min-height: $space-controlMin - $space-card * 2;
+  padding-right: $space-controlMin - $space-card + $space-detail;
+}
+.note-footer-hidden { padding-right: $space-controlMin * 2 - $space-card; }
 .note-card {
+  position: relative;
   margin: 0;
   background-color: #ffffff;
   border-radius: 10px;
@@ -348,14 +548,52 @@ function displayDate(value) {
   @include type-style('label');
   flex: 1;
 }
-.note-date { flex: 1; min-width: 0; color: $text-secondary-light; @include type-style('badge');  }
-.note-visibility { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: $space-controlMin; height: $space-controlMin; margin: (-$space-inline) (-$space-inline) (-$space-inline) 0; padding: 0; border: 0; @include button-background(transparent); }
+.note-timestamp { display: flex; flex: 1; flex-direction: row; flex-wrap: wrap; gap: $space-detail; min-width: 0; }
+.note-date { color: $text-secondary-light; @include type-style('badge'); }
+.note-controls { position: absolute; right: 0; bottom: 0; display: flex; flex-direction: row; }
+.note-control, .note-menu-item {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-height: $space-controlMin;
+  margin: 0;
+  border: 0;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.note-control { justify-content: center; width: $space-controlMin; padding: 0; }
+.note-actions-backdrop { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 1000; }
+.note-actions {
+  position: fixed;
+  z-index: 1001;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: $space-detail;
+  border-radius: 12px;
+  background-color: $theme-overlay-light;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+}
+.note-actions-dark {
+  background-color: color.mix(#fff, $theme-overlay-dark, 5%);
+  box-shadow: 0 $space-detail $space-modal rgba(0, 0, 0, 0.48);
+}
+.note-menu-item { width: 100%; justify-content: flex-start; gap: $space-inline; padding: 0 $space-inline; }
+.note-menu-divider { height: $space-hairline; margin: $space-detail $space-inline; background-color: $theme-skeleton-light; }
+.note-menu-divider-dark { background-color: $theme-skeleton-dark; }
+.note-menu-label { color: #27272a; @include type-style('body'); }
+.note-menu-label-dark { color: #eeeeef; }
+.note-menu-cancel-label { color: $text-secondary-light; }
+.note-menu-danger { color: #e05260; }
 .note-title {
 @include wrap-long-text;
  }
 /* #ifdef WEB || MP-WEIXIN */
-.note-visibility::after { border: 0; }
-.note-card:focus-visible { outline: 2px solid #417ce8; outline-offset: 2px; }
+.note-edit { user-select: none; -webkit-touch-callout: none; }
+.note-edit:focus-visible, .note-control:focus-visible, .note-menu-item:focus-visible {
+  outline: 2px solid #417ce8;
+  outline-offset: 2px;
+}
 /* #endif */
 
 .secondary-text-dark { color: $text-secondary-dark; }
