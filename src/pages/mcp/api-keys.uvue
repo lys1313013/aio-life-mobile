@@ -7,7 +7,7 @@ import MobileButton from "../../components/MobileButton.uvue";
 import PageState from "../../components/PageState.uvue";
 import FormField from "../../components/FormField.uvue";
 import FormActions from "../../components/FormActions.uvue";
-import ConfirmAction from "../../components/ConfirmAction.uvue";
+import RowActionMenu from "../../components/RowActionMenu.uvue";
 import AdaptiveModal from "../../components/AdaptiveModal.uvue";
 import { request } from "../../services/api.ts";
 import { useClipboardCopy } from "../../services/use-clipboard-copy.ts";
@@ -174,16 +174,13 @@ function closeGeneratedKey() {
                 >{{ item.createTime }} 创建</text
               >
             </view>
-            <MobileButton
-              label="修改备注"
-              icon="ant-design:edit-outlined"
-              variant="ghost"
-              @click="edit(item)"
-            />
-            <ConfirmAction
-              label="删除 API Key"
-              :message="'删除 ' + item.remark + '？使用此密钥的应用将无法访问。'"
-              :action="() => remove(item)"
+            <RowActionMenu
+              :label="'更多操作：' + item.remark"
+              edit-label="修改备注"
+              delete-label="删除 API Key"
+              :delete-message="'删除 ' + item.remark + '？使用此密钥的应用将无法访问。'"
+              :remove="() => remove(item)"
+              @edit="edit(item)"
             />
           </view>
         </view>

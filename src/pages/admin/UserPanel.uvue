@@ -4,7 +4,7 @@ import { displayError } from '../../services/display-error.ts';
 import AppIcon from '../../components/AppIcon.uvue';
 import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
-import ConfirmAction from '../../components/ConfirmAction.uvue';
+import RowActionMenu from '../../components/RowActionMenu.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import LoadMore from '../../components/LoadMore.uvue';
 import { isDark, themeClass } from '../../services/theme.ts';
@@ -79,14 +79,9 @@ function time(value) { return value ? String(value).replace('T', ' ') : '—'; }
           </view>
           <view class="user-footer">
             <text class="user-id" :class="[themeClass('user-muted'), { 'user-placeholder': initialLoading }]">{{ initialLoading ? '　' : 'ID ' + row.id }}</text>
-            <view class="user-actions">
-              <MobileButton label="编辑" icon="ant-design:edit-outlined" variant="ghost" :disabled="initialLoading || loading || busy" @click="emit('edit', row)" />
-              <ConfirmAction label="删除" :message="'确定删除用户“' + name(row) + '”？'" :action="() => remove(row)">
-                <template #default="action">
-                  <MobileButton label="删除" icon="ant-design:delete-outlined" variant="ghost" :disabled="initialLoading || loading || busy" :loading="action.busy" @click="action.open" />
-                </template>
-              </ConfirmAction>
-            </view>
+            <RowActionMenu :label="'更多操作：' + name(row)" edit-label="编辑" delete-label="删除"
+              :delete-message="'确定删除用户“' + name(row) + '”？'" :remove="() => remove(row)"
+              :disabled="initialLoading || loading || busy" @edit="emit('edit', row)" />
           </view>
         </view>
       </view>
@@ -101,7 +96,7 @@ function time(value) { return value ? String(value).replace('T', ' ') : '—'; }
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 .user-panel { gap: $space-detail; }
-.user-search, .user-identity, .user-email-row, .user-times, .user-footer, .user-actions, .user-notice { display: flex; flex-direction: row; align-items: center; }
+.user-search, .user-identity, .user-email-row, .user-times, .user-footer, .user-notice { display: flex; flex-direction: row; align-items: center; }
 .user-search { border-radius: 12px; background-color: #ffffff; overflow: hidden; }
 .user-search-dark { background-color: #1c1e22; }
 .user-search-input { @include type-style('body'); width: 100%; min-width: 0; height: $space-controlMin; color: #27272a; }
@@ -136,7 +131,6 @@ function time(value) { return value ? String(value).replace('T', ' ') : '—'; }
 .user-time-value-dark { color: #b3bdca; }
 .user-footer { gap: $space-detail; justify-content: space-between; }
 .user-id { @include type-style('caption'); flex: 1; min-width: 0; color: $text-secondary-light; overflow-wrap: anywhere; }
-.user-actions { flex-shrink: 0; }
 .user-muted-dark { color: $text-secondary-dark; }
 .user-empty, .user-notice { min-height: 208px; box-sizing: border-box; padding: $space-modal; border-radius: 14px; background-color: #ffffff; align-items: center; justify-content: center; gap: $space-inline; }
 .user-empty-dark, .user-notice-dark { background-color: #1c1e22; }

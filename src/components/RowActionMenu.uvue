@@ -1,0 +1,165 @@
+<script setup lang="ts">
+import { getCurrentInstance, onBeforeUnmount, ref, watch } from 'vue';
+import AppIcon from './AppIcon.uvue';
+import ConfirmAction from './ConfirmAction.uvue';
+import spacing from '../styles/spacing.json';
+import { isDark, themeClass } from '../services/theme.ts';
+// #ifdef MP-WEIXIN
+import WeixinModalBackGuard from './WeixinModalBackGuard.uvue';
+// #endif
+
+const props = defineProps<{
+  label: string;
+  editLabel: string;
+  deleteLabel: string;
+  deleteMessage: string;
+  remove: () => Promise<unknown>;
+  disabled?: boolean;
+}>();
+const emit = defineEmits(['edit']);
+const instance = getCurrentInstance();
+const placement = ref<{ left: number; top: number; width: number } | null>(null);
+let measurement = 0;
+
+function close() {
+  measurement++;
+  placement.value = null;
+}
+
+function toggle() {
+  if (props.disabled) return;
+  if (placement.value) {
+    close();
+    return;
+  }
+  const requestId = ++measurement;
+  uni.createSelectorQuery().in(instance?.proxy).select('.row-menu-trigger').boundingClientRect(rect => {
+    if (requestId !== measurement || props.disabled || !rect || Array.isArray(rect)) return;
+    const { windowWidth, windowHeight } = uni.getWindowInfo();
+    const inset = spacing.overlayInline;
+    const width = Math.min(spacing.controlMin * 4, windowWidth - inset * 2);
+    const height = spacing.controlMin * 2 + spacing.detail * 2;
+    const below = rect.bottom + spacing.detail;
+    const top = below + height <= windowHeight - inset ? below : rect.top - height - spacing.detail;
+    placement.value = {
+      left: Math.max(inset, Math.min(rect.right - width, windowWidth - inset - width)),
+      top: Math.max(inset, top),
+      width,
+    };
+  }).exec();
+}
+
+function edit() {
+  close();
+  emit('edit');
+}
+
+function removeFromMenu(confirm: () => void) {
+  close();
+  confirm();
+}
+
+function escape(event: any) {
+  if (!placement.value) return;
+  event.stopPropagation?.();
+  close();
+  // #ifdef WEB
+  event.currentTarget?.querySelector('.row-menu-trigger')?.focus({ preventScroll: true });
+  // #endif
+}
+
+function leave(event: any) {
+  // #ifdef WEB
+  if (placement.value && event.relatedTarget && !event.currentTarget?.contains(event.relatedTarget)) close();
+  // #endif
+}
+watch(() => props.disabled, disabled => { if (disabled) close(); });
+onBeforeUnmount(close);
+</script>
+
+<template>
+  <view class="row-menu" :class="{ 'row-menu-open': !!placement }" @keydown.esc="escape"
+    @focusout="leave">
+    <ConfirmAction :label="deleteLabel" :message="deleteMessage" :action="remove" :trigger-disabled="disabled">
+      <template #default="{ open: confirm, busy }">
+        <button hover-class="none" class="row-menu-trigger" role="button" :aria-label="label"
+          :aria-expanded="!!placement" :disabled="disabled || busy" :tabindex="disabled || busy ? -1 : 0"
+          @click="toggle" @keydown.enter.prevent="toggle" @keydown.space.prevent="toggle">
+          <AppIcon name="lucide:ellipsis" :size="20" />
+        </button>
+        <!-- #ifdef MP-WEIXIN -->
+        <root-portal v-if="placement" :enable="true">
+          <WeixinModalBackGuard @close="close" />
+        <!-- #endif -->
+        <view v-if="placement" class="row-menu-backdrop" aria-hidden="true" @click="close" @touchmove.stop.prevent @wheel.stop.prevent />
+        <view v-if="placement" class="row-menu-panel" :class="themeClass('row-menu-panel')" role="group" :aria-label="label"
+          :style="{ left: placement.left + 'px', top: placement.top + 'px', width: placement.width + 'px' }"
+          @touchmove.stop.prevent @wheel.stop.prevent>
+          <button hover-class="none" class="row-menu-item" role="button" tabindex="0" :aria-label="editLabel"
+            @click="edit" @keydown.enter.prevent="edit" @keydown.space.prevent="edit">
+            <AppIcon name="ant-design:edit-outlined" :size="18" />
+            <text class="row-menu-text" :class="themeClass('row-menu-text')">{{ editLabel }}</text>
+          </button>
+          <button hover-class="none" class="row-menu-item" role="button" tabindex="0" :aria-label="deleteLabel"
+            @click="removeFromMenu(confirm)" @keydown.enter.prevent="removeFromMenu(confirm)" @keydown.space.prevent="removeFromMenu(confirm)">
+            <AppIcon name="ant-design:delete-outlined" :size="18" :color="isDark ? '#fb7185' : '#bc2639'" />
+            <text class="row-menu-text row-menu-danger" :class="themeClass('row-menu-danger')">{{ deleteLabel }}</text>
+          </button>
+        </view>
+        <!-- #ifdef MP-WEIXIN -->
+        </root-portal>
+        <!-- #endif -->
+      </template>
+    </ConfirmAction>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../styles/platform' as *;
+@use '../styles/spacing-tokens' as *;
+@use '../styles/theme-tokens' as *;
+@use '../styles/typography' as *;
+
+.row-menu { position: relative; flex-shrink: 0; }
+.row-menu-open { z-index: 100; }
+.row-menu-trigger, .row-menu-item {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-width: $space-controlMin;
+  min-height: $space-controlMin;
+  margin: 0;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.row-menu-trigger { justify-content: center; padding: 0; }
+.row-menu-backdrop { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 100; }
+.row-menu-panel {
+  position: fixed;
+  z-index: 101;
+  box-sizing: border-box;
+  padding: $space-detail;
+  border-radius: 12px;
+  background-color: $theme-overlay-light;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+}
+.row-menu-panel-dark {
+  padding: $space-detail - $space-hairline;
+  border: $space-hairline solid $theme-skeleton-dark;
+  background-color: $theme-overlay-dark;
+}
+.row-menu-item { width: 100%; gap: $space-inline; padding: 0 $space-inline; }
+.row-menu-text { @include type-style('body'); color: #334155; }
+.row-menu-text-dark { color: #eeeeef; }
+.row-menu-danger { color: #bc2639; }
+.row-menu-danger-dark { color: #fb7185; }
+/* #ifdef WEB */
+.row-menu-trigger:focus-visible, .row-menu-item:focus-visible {
+  outline: $space-hairline solid $theme-accent-light;
+  outline-offset: -$space-hairline;
+}
+.row-menu-panel-dark .row-menu-item:focus-visible {
+  outline-color: $theme-accent-dark;
+}
+/* #endif */
+</style>

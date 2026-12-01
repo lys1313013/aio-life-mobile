@@ -38,7 +38,13 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.getByText('模拟 MCP 客户端', { exact: true })).toBeVisible();
     await expect(page.getByText('ak-synthetic***', { exact: true })).toBeVisible();
     await page.screenshot({ path: info.outputPath('list.png'), fullPage: true });
+    const menu = page.getByRole('button', { name: '更多操作：模拟 MCP 客户端', exact: true });
+    await expect(page.getByRole('button', { name: '删除 API Key', exact: true })).toHaveCount(0);
+    await menu.click();
+    await expect(menu).toHaveAttribute('aria-expanded', 'true');
+    await page.screenshot({ path: info.outputPath('more.png'), fullPage: true });
     await page.getByRole('button', { name: '修改备注', exact: true }).click();
+    await expect(menu).toHaveAttribute('aria-expanded', 'false');
     let dialog = page.getByRole('dialog', { name: '修改备注', exact: true });
     await expect(dialog.getByText('有效期', { exact: true })).toHaveCount(0);
     const input = dialog.locator('[aria-label="备注"] input');
@@ -75,8 +81,11 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.getByText(secret, { exact: true })).toHaveCount(0);
     const beforeDelete = reads;
     const row = page.locator('.key-row').filter({ hasText: '修改后的备注' });
+    await row.getByRole('button', { name: '更多操作：修改后的备注', exact: true }).click();
     await row.getByRole('button', { name: '删除 API Key', exact: true }).click();
-    await page.getByRole('button', { name: '确认', exact: true }).click();
+    const confirmation = page.getByRole('dialog', { name: '删除 API Key', exact: true });
+    await expect(confirmation).toContainText('使用此密钥的应用将无法访问');
+    await confirmation.getByRole('button', { name: '确认', exact: true }).click();
     await expect(row).toHaveCount(0);
     expect(reads).toBe(beforeDelete);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
