@@ -8,8 +8,8 @@ import FormField from '../../components/FormField.uvue'
 import PageHeader from '../../components/PageHeader.uvue'
 import { webLoginReturnPath } from '../../services/wechat-web-login.ts'
 import { isDark, themeClass } from '../../services/theme.ts'
-import { ref } from 'vue'
-import { onShow, onHide, onLoad } from '@dcloudio/uni-app'
+import { computed, ref } from 'vue'
+import { onShow, onLoad } from '@dcloudio/uni-app'
 import { login } from '../../services/api.ts'
 import { validateCredentials } from '../../services/contract.ts'
 import { restoreSession, session } from '../../services/session.ts'
@@ -17,7 +17,7 @@ import { fetchWechatCapabilities, startWechatLogin, registerWithWechat, bindWech
 import { clearRememberedPassword, readRememberedLogin, saveRememberedLogin } from './services/remembered-login.ts'
 // #ifdef MP-WEIXIN
 import WechatLoginHeader from './WechatLoginHeader.uvue'
-import LoginGrating from './LoginGrating.uvue'
+import blueHourImage from './assets/blue-hour.jpg'
 // #endif
 
 const agreedPolicy = ref(false), policyVersion = ref(''), policyLoading = ref(false), policyError = ref('')
@@ -38,10 +38,9 @@ const confirmPasswordVisible = ref(false)
 const busy = ref(false)
 const errorText = ref('')
 const mode = ref('password')
+const isWechatLanding = computed(() => mode.value === 'wechat' || mode.value === 'checking')
 // #ifdef MP-WEIXIN
 mode.value = 'checking'
-const pageVisible = ref(false)
-onHide(() => { pageVisible.value = false })
 // #endif
 const wechatEnabled = ref(false)
 const wechatRegistrationEnabled = ref(false)
@@ -56,8 +55,7 @@ onLoad(options => { if (options?.closed === '1') uni.showModal({ title: '注销�
 
 onShow(async () => {
   // #ifdef MP-WEIXIN
-  pageVisible.value = true
-  uni.setNavigationBarColor({ frontColor: '#ffffff', backgroundColor: '#000000' })
+  uni.setNavigationBarColor({ frontColor: '#ffffff', backgroundColor: '#080e17' })
   // #endif
   restoreSession()
   if (session.token.length > 0) {
@@ -220,14 +218,15 @@ async function setPassword() {
 
 <template>
   <!-- #ifdef MP-WEIXIN -->
-  <page-meta background-color="#000000" background-color-top="#000000" background-color-bottom="#000000" root-background-color="#000000" page-style="background-color: #000000;" />
+  <page-meta background-color="#080e17" background-color-top="#080e17" background-color-bottom="#080e17" root-background-color="#080e17" page-style="background-color: #080e17;" />
   <!-- #endif -->
-  <view class="page login-page" :class="themeClass('login-page')">
+  <view class="page login-page" :class="[themeClass('login-page'), { 'wechat-landing': isWechatLanding }]">
     <!-- #ifdef MP-WEIXIN -->
-    <WechatLoginHeader />
-    <view class="login-art" :class="{ 'login-art-compact': mode !== 'wechat' && mode !== 'checking' }">
-      <LoginGrating :active="pageVisible" :compact="mode !== 'wechat' && mode !== 'checking'" />
+    <view v-if="isWechatLanding" class="login-scene" aria-hidden="true">
+      <image class="login-scene-image" :src="blueHourImage" mode="aspectFill" />
+      <view class="login-scene-shade" />
     </view>
+    <WechatLoginHeader :spacer-only="isWechatLanding" />
     <!-- #endif -->
     <!-- #ifndef MP-WEIXIN -->
     <!-- #ifndef WEB -->
@@ -247,17 +246,25 @@ async function setPassword() {
     </view>
     <!-- #endif -->
     <!-- #endif -->
-    <view class="login-main">
-      <view class="login-content">
-        <text class="login-title ink" :class="themeClass('ink')">{{ mode === 'set-password' ? '设置登录密码' : mode === 'bind' ? '绑定已有账号' : mode === 'register' ? '创建账号' : '欢迎回来' }}</text>
-        <text class="login-subtitle muted" :class="themeClass('muted')">{{ mode === 'set-password' ? '设置密码，下次也可使用账号登录。' : mode === 'bind' ? '登录后，将微信绑定到你的账号。' : '让生活，有迹可循。' }}</text>
+    <view class="login-main" :class="{ 'landing-main': isWechatLanding }">
+      <view class="login-content" :class="{ 'landing-content': isWechatLanding }">
+        <!-- #ifdef MP-WEIXIN -->
+        <view v-if="isWechatLanding" class="landing-intro">
+          <text class="landing-title">人生仪表盘</text>
+          <text class="landing-subtitle">让生活，有迹可循。</text>
+        </view>
+        <!-- #endif -->
+        <template v-if="!isWechatLanding">
+          <text class="login-title ink" :class="themeClass('ink')">{{ mode === 'set-password' ? '设置登录密码' : mode === 'bind' ? '绑定已有账号' : mode === 'register' ? '创建账号' : '欢迎回来' }}</text>
+          <text class="login-subtitle muted" :class="themeClass('muted')">{{ mode === 'set-password' ? '设置密码，下次也可使用账号登录。' : mode === 'bind' ? '登录后，将微信绑定到你的账号。' : '让生活，有迹可循。' }}</text>
+        </template>
 
-        <view class="login-form">
+        <view class="login-form" :class="{ 'landing-form': isWechatLanding }">
           <!-- #ifdef MP-WEIXIN -->
-          <view v-if="mode === 'wechat' || mode === 'checking'" class="login-methods">
-            <button hover-class="none" role="button" aria-label="微信登录" class="primary-button" :loading="busy" :disabled="busy || mode === 'checking'" @click="wechatLogin">
-              <AppIcon v-if="!busy" name="ant-design:wechat-outlined" :size="24" color="#ffffff" />
-              <text class="primary-button-label">微信登录</text>
+          <view v-if="isWechatLanding" class="login-methods">
+            <button hover-class="none" role="button" aria-label="微信登录" class="primary-button wechat-primary-button" :loading="busy" :disabled="busy || mode === 'checking'" @click="wechatLogin">
+              <AppIcon v-if="!busy" name="ant-design:wechat-outlined" :size="24" color="#242321" />
+              <text class="wechat-primary-label">微信登录</text>
             </button>
             <button hover-class="none" role="button" class="text-button account-action" :disabled="busy" @click="switchMode('password')"><text class="account-action-label">账号密码登录</text></button>
           </view>
@@ -328,7 +335,7 @@ async function setPassword() {
             <text class="error-text" role="alert" :class="themeClass('error-text')">{{ errorText }}</text>
           </view>
         </view>
-        <view v-if="mode !== 'register' || !wechatRegistrationEnabled" class="login-policies" aria-label="隐私与服务协议">
+        <view v-if="mode !== 'register' || !wechatRegistrationEnabled" class="login-policies" :class="{ 'landing-policies': isWechatLanding }" aria-label="隐私与服务协议">
           <button hover-class="none" role="button" class="text-button" aria-label="隐私政策" @click="openLegalPolicy('privacy')"><text class="policy-label muted" :class="themeClass('muted')">隐私政策</text></button>
           <!-- #ifdef MP-WEIXIN -->
           <view class="policy-divider" aria-hidden="true" />
@@ -419,29 +426,55 @@ min-height: 100vh;
 .auth-link-dark-label {  color: #80aaff !important; }
 .primary-button-label { color: #ffffff !important; }
 /* #ifdef MP-WEIXIN */
-.login-page, .login-page-dark { background-color: #000; }
-.login-art { flex: 1 0 auto; display: flex; justify-content: flex-end; align-items: center; flex-direction: column; }
-.login-art-compact { justify-content: center; }
+.login-page, .login-page-dark { background-color: #080e17; }
+.wechat-landing { position: relative; }
+.login-scene {
+  position: absolute; top: 0; bottom: 0; left: 0; right: 0;
+  display: flex; flex-direction: column; align-items: center;
+  overflow: hidden; pointer-events: none;
+}
+.login-scene-image { width: 100%; height: 100%; }
+.login-scene-shade {
+  position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(8, 14, 23, 0.24), transparent 58%, rgba(8, 14, 23, 0.72));
+}
+// 宽屏保留竖幅取景，让照片两侧过渡到页面底色。
+@media (min-width: 600px) {
+  .login-scene-image { width: 56vh; -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); }
+}
 .login-main {
-  flex: 0 0 auto; box-sizing: border-box; padding: 0 $space-modal $space-section;
+  box-sizing: border-box; padding: $space-section $space-page;
   padding-bottom: calc($space-section + env(safe-area-inset-bottom));
 }
 .login-content { max-width: 440px; }
+.landing-main { position: relative; flex-direction: column; align-items: center; padding-top: 0; }
+.landing-content { flex: 1; display: flex; flex-direction: column; }
+// 标题位于胶囊下方的天空区域，矮屏时按视口收起留空。
+.landing-intro { display: flex; flex-direction: column; align-items: center; padding-top: min(9vh, 82px); text-align: center; }
+.landing-title { @include type-style('display-wide'); color: #fff; }
+.landing-subtitle { @include type-style('heading'); margin-top: $space-inline; color: #f2f5fb; }
 .login-title { @include type-style('display'); }
 .login-subtitle { @include type-style('title'); margin-top: $space-detail; }
 .ink, .ink-dark { color: #f4f5f6; }
 .muted, .muted-dark, .muted-label, .muted-dark-label { color: #bdc0c5; }
 .login-form { margin-top: $space-overlayBlock; }
+.landing-form { margin-top: auto; padding-top: $space-overlayBlock; }
 .login-methods { display: flex; flex-direction: column; align-items: center; }
 .primary-button {
   display: flex; flex-direction: row; align-items: center; justify-content: center;
   box-sizing: border-box; width: 100%; height: 52px; border-radius: 26px; gap: $space-inline;
   @include button-background(#0c0d0e); border: 1.5px solid #f5f6f7; color: #fff;
 }
-.primary-button-label { @include type-style('title'); color: #f5f6f7; }
+.wechat-primary-button {
+  border: 0; border-radius: 14px;
+  @include button-background(#fbe8c3);
+  @include borderless-button;
+}
+.wechat-primary-label { @include type-style('heading'); color: #242321; }
 .account-action { width: auto; margin-top: $space-detail; padding: 0 $space-card; }
-.account-action-label { @include type-style('label'); color: #a1a5ac; }
+.account-action-label { @include type-style('label'); color: #f0ebe5; }
 .login-policies { margin-top: $space-overlayBlock; gap: $space-modal; }
+.landing-policies { margin-top: $space-section; }
 .policy-divider { width: $space-hairline; height: 12px; background-color: #51555a; }
 .field-input, .field-input-dark { border-color: #44474c; background-color: #161719; color: #fff; }
 .auth-link-label, .auth-link-dark-label { color: #b2d9ff !important; }

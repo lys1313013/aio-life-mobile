@@ -4,6 +4,8 @@ import { navigationLayout } from '../../services/navigation-layout.ts'
 import { useWindowResize } from '../../services/window-resize.ts'
 import spacing from '../../styles/spacing.json'
 
+defineProps<{ spacerOnly: boolean }>()
+
 function measure() {
   let capsule = null
   // #ifdef MP-WEIXIN
@@ -23,7 +25,7 @@ const barStyle = computed(() => ({
 
 <template>
   <view :style="{ height: barStyle.height }" class="brand-placeholder">
-    <view class="brand-bar" :style="barStyle">
+    <view v-if="!spacerOnly" class="brand-bar" :style="barStyle">
       <image class="brand-icon" src="/static/login-logo.png" mode="aspectFit" />
       <text class="brand-title">人生仪表盘</text>
     </view>
@@ -37,7 +39,7 @@ const barStyle = computed(() => ({
 .brand-bar {
   position: fixed; top: 0; left: 0; right: 0; z-index: 100;
   display: flex; flex-direction: row; justify-content: center; align-items: center;
-  box-sizing: border-box; gap: $space-inline; background-color: #000;
+  box-sizing: border-box; gap: $space-inline; background-color: #080e17;
 }
 .brand-icon { width: 26px; height: 26px; border-radius: 7px; flex-shrink: 0; }
 .brand-title { @include type-style('title'); color: #f5f6f7; white-space: nowrap; }

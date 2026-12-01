@@ -46,9 +46,9 @@
       "style": {
         // #ifdef MP-WEIXIN
         "navigationBarTextStyle": "white",
-        "navigationBarBackgroundColor": "#000000",
-        "backgroundColor": "#000000",
-        "backgroundColorContent": "#000000",
+        "navigationBarBackgroundColor": "#080e17",
+        "backgroundColor": "#080e17",
+        "backgroundColorContent": "#080e17",
         // #endif
         "navigationBarTitleText": "登录"
       }

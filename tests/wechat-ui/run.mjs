@@ -48,7 +48,8 @@ let browser;
 const button = (page, label) => page.locator('uni-button').filter({ has: page.getByText(label, { exact: true }) });
 const fixtureLogin = { status: 'LOGGED_IN', id: '9223372036854775807', accessToken: 'wechat-fixture-token',
   hasPassword: false, accountUsername: 'u_fixture', newUser: true };
-const authRoute = /\/api\/(?:auth\/(?:wechat\/mini\/(?:capabilities|login|register|phone-login|bind|password)|login|logout|legal)|user\/info)(?:\?.*)?$/;
+// 登录后会预取二级锁配置，模拟会话的请求也要留在测试内。
+const authRoute = /\/api\/(?:auth\/(?:wechat\/mini\/(?:capabilities|login|register|phone-login|bind|password)|login|logout|legal|secondary-lock\/menus)|user\/info)(?:\?.*)?$/;
 const legalFixture = { version: '2026-10-27', effectiveDate: '2026-10-27', operator: 'Fixture Operator', contactEmail: 'privacy@example.test', privacy: [['信息用途', '模拟政策']], terms: [['服务范围', '模拟条款']] };
 const pending = { status: 'REGISTRATION_REQUIRED', loginTicket: 'fixture-ticket', expiresIn: 300 };
 try {
@@ -73,6 +74,7 @@ try {
         const request = route.request();
         const url = new URL(request.url()).pathname;
         if (url.endsWith('/auth/legal')) return route.fulfill({ json: { code: 0, data: legalFixture } });
+        if (url.endsWith('/auth/secondary-lock/menus')) return route.fulfill({ json: { code: 0, data: [] } });
         calls.push({ url, body: request.postDataJSON(), authorization: request.headers().authorization });
         let data;
         if (url.endsWith('/capabilities')) data = { enabled: true, registrationEnabled: true };
@@ -86,35 +88,18 @@ try {
         return route.fulfill({ json: { code: 0, data } });
       });
       await page.goto(origin + '/#/pages/login/index');
-      await page.getByText('微信登录', { exact: true }).waitFor();
-      await page.locator('.grating-ready').waitFor();
+      await page.locator('.landing-title').getByText('人生仪表盘', { exact: true }).waitFor();
+      await page.waitForFunction(() => document.querySelector('.login-scene-image > div')?.style.backgroundImage.includes('blue-hour'));
+      await page.getByText('让生活，有迹可循。', { exact: true }).waitFor();
+      const action = button(page, '微信登录');
+      const bounds = await action.boundingBox();
+      assert.ok(bounds && bounds.height >= 44 && bounds.y + bounds.height <= 900);
       if (width === 390 && colorScheme === 'light') {
-        // 在实际画布取两列：亮度重心移动证明波形起伏，两列总光强之比变化证明扫光横移。
-        const action = button(page, '微信登录');
-        const bounds = await action.boundingBox();
-        await page.waitForFunction(() => {
-          const canvas = document.querySelector('.grating-ready canvas');
-          if (!canvas) return false;
-          const ctx = canvas.getContext('2d');
-          function column(fraction) {
-            const pixels = ctx.getImageData(Math.floor(canvas.width * fraction), 0, 1, canvas.height).data;
-            let total = 0, moment = 0;
-            for (let y = 0; y < canvas.height; y++) {
-              const value = pixels[y * 4 + 1];
-              total += value;
-              moment += value * y;
-            }
-            return { total, center: moment / total };
-          }
-          const left = column(0.23), right = column(0.74);
-          if (!left.total || !right.total) return false;
-          const ratio = left.total / right.total;
-          const sample = window.__gratingSample ??= { ratio, center: left.center, shifted: false, lit: false };
-          sample.shifted ||= Math.abs(left.center - sample.center) > canvas.height * 0.018;
-          sample.lit ||= Math.abs(ratio / sample.ratio - 1) > 0.17;
-          return sample.shifted && sample.lit;
-        }, null, { polling: 150, timeout: 14000 });
-        assert.deepEqual(await action.boundingBox(), bounds);
+        await button(page, '账号密码登录').click();
+        await page.locator('[aria-label="账号"] input').waitFor();
+        await page.locator('.login-scene').waitFor({ state: 'detached' });
+        await button(page, '微信登录').click();
+        await page.locator('.landing-title').waitFor();
       }
       await page.evaluate(() => { uni.login = options => options.success({ code: 'fixture-code' }); });
       await page.screenshot({ path: path.join(output, `wechat-${width}-${colorScheme}.png`), fullPage: true });
@@ -145,7 +130,8 @@ try {
     let phoneCalls = 0;
     await page.route(authRoute, async route => {
       const url = new URL(route.request().url()).pathname;
-        if (url.endsWith('/auth/legal')) return route.fulfill({ json: { code: 0, data: legalFixture } });
+      if (url.endsWith('/auth/legal')) return route.fulfill({ json: { code: 0, data: legalFixture } });
+      if (url.endsWith('/auth/secondary-lock/menus')) return route.fulfill({ json: { code: 0, data: [] } });
       let data = pending;
       if (url.endsWith('/capabilities')) data = direct ? { enabled: true, registrationEnabled: true } : { enabled: true };
       if (url.endsWith('/register')) {
@@ -204,7 +190,8 @@ try {
   await page.route(authRoute, async route => {
     const request = route.request();
     const url = new URL(request.url()).pathname;
-        if (url.endsWith('/auth/legal')) return route.fulfill({ json: { code: 0, data: legalFixture } });
+    if (url.endsWith('/auth/legal')) return route.fulfill({ json: { code: 0, data: legalFixture } });
+    if (url.endsWith('/auth/secondary-lock/menus')) return route.fulfill({ json: { code: 0, data: [] } });
     calls.push({ url, body: request.postDataJSON(), token: request.headers().authorization });
     let data = [];
     if (url.endsWith('/capabilities')) data = { enabled: true, registrationEnabled: true };
