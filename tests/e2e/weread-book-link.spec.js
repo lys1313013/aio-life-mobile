@@ -51,15 +51,16 @@ for (const width of [390, 768, 1440]) for (const dark of [false, true]) {
     const pending = page.getByRole('button', { name: /^在微信读书打开：模拟缺少/ });
     fs.mkdirSync('artifacts/weread-links', { recursive: true });
     await page.screenshot({ path: `artifacts/weread-links/${width}-${dark ? 'dark' : 'light'}.png`, fullPage: true });
-    const compactHeight = 600;
+    const compactHeight = 440;
     await page.setViewportSize({ width, height: compactHeight });
     const scroll = page.locator('.category-pager-scroll').filter({ hasText: '阅读最多的书' });
     await expect.poll(() => scroll.evaluate(element => Math.round(element.getBoundingClientRect().bottom))).toBe(compactHeight);
-    const ranking = page.locator('.card').filter({ hasText: '阅读最多的书' });
-    const bottomGap = () => ranking.evaluate(card =>
-      Math.round(card.closest('.category-pager-scroll').getBoundingClientRect().bottom - card.getBoundingClientRect().bottom));
+    const dashboard = page.locator('.dashboard-grid');
+    const bottomGap = () => dashboard.evaluate(panel =>
+      Math.round(panel.closest('.category-pager-scroll').getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom));
     await expect.poll(bottomGap).toBeLessThan(0);
-    await page.mouse.move(width / 2, 450);
+    const summary = await page.locator('.dashboard-stat-summary').boundingBox();
+    await page.mouse.move(summary.x + summary.width / 2, summary.y + summary.height / 2);
     await page.mouse.wheel(0, 10000);
     await expect.poll(bottomGap).toBe(pageInset);
     await page.screenshot({ path: `artifacts/page-bottom/weread-${width}-${dark ? 'dark' : 'light'}.png` });

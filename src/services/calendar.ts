@@ -18,6 +18,18 @@ export function calendarMonth(year: number, month: number) {
     return { value: calendarDate(day.getFullYear(), day.getMonth() + 1, day.getDate()), day: day.getDate(), outside: day.getMonth() !== month - 1 };
   });
 }
+export function calendarWeek(value: string) {
+  if (!validCalendarDate(value)) return null;
+  const [year, month, day] = value.split('-').map(Number);
+  const start = new Date(Date.UTC(year, month - 1, day));
+  start.setUTCDate(start.getUTCDate() - (start.getUTCDay() + 6) % 7);
+  const end = new Date(start.getTime());
+  end.setUTCDate(end.getUTCDate() + 6);
+  return {
+    start: calendarDate(start.getUTCFullYear(), start.getUTCMonth() + 1, start.getUTCDate()),
+    end: calendarDate(end.getUTCFullYear(), end.getUTCMonth() + 1, end.getUTCDate()),
+  };
+}
 export function calendarBounds(start: string, end: string, fields: string) {
   const first = fields === 'month' && /^\d{4}-\d{2}$/.test(start) ? start + '-01' : start;
   const last = fields === 'month' && /^\d{4}-\d{2}$/.test(end)

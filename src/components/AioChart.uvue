@@ -14,19 +14,20 @@ const props = withDefaults(defineProps<{
   label: string; labels: string[]; series: ChartSeries[]; kind?: string; unit?: string;
   compact?: boolean; periodControls?: boolean; selectable?: boolean;
   hidePeriodSelector?: boolean; hideLegend?: boolean; fitLegend?: boolean; hideScale?: boolean; hideTitle?: boolean; hideUnit?: boolean;
-  hideValues?: boolean; showEndValues?: boolean; showBarValues?: boolean; xLabels?: string[]; loading?: boolean;
+  hideValues?: boolean; showEndValues?: boolean; showBarValues?: boolean; hideZeroBarValues?: boolean; xLabels?: string[]; loading?: boolean;
   stacked?: boolean; swipeable?: boolean; floatingTooltip?: boolean; showExtremes?: boolean;
   integerValues?: boolean; tooltipInHeader?: boolean;
   hideStackLabels?: boolean; plotMinWidth?: number; visiblePoints?: number; scrollToEnd?: boolean; scrollKey?: string;
-}>(), { kind: 'line', unit: '', plotMinWidth: 0 })
+  height?: number;
+}>(), { kind: 'line', unit: '', plotMinWidth: 0, height: chartHeight })
 const emit = defineEmits(['swipe'])
 const selected = ref(0), hidden = ref<string[]>([]), touched = ref(false), width = ref(280)
 const layout = ref<any>({ axisTicks: [], points: [], series: [], left: 0, axisTop: 0 })
 const amountLabelHeight = typography.roles['chart-label'].lineHeight + spacing.detail
 // 两种模式共用卡片高度。分类图只留一行金额标注，总额图把图例行的高度用于绘图。
 const plotHeight = computed(() => props.fitLegend
-  ? chartHeight - amountLabelHeight + (props.stacked ? 0 : spacing.controlMin)
-  : chartHeight)
+  ? props.height - amountLabelHeight + (props.stacked ? 0 : spacing.controlMin)
+  : props.height)
 const instance = getCurrentInstance()
 const scrollLeft = ref(0), viewportWidth = ref(0)
 // 折线按点之间的间隔计算宽度，扣除纵轴和右侧留白，避免一屏挤入更多点。
@@ -130,12 +131,13 @@ const endLabels = computed(() => {
 })
 const barLabels = computed(() => {
   if (!props.showBarValues || props.kind !== 'bar' || props.loading) return []
-  return layout.value.series.flatMap(item => item.points.map((point, index) => {
+  return layout.value.series.flatMap(item => item.points.flatMap((point, index) => {
+    if (props.hideZeroBarValues && point.value === 0) return []
     const text = displayNumber(point.value)
     const labelWidth = Math.min(width.value - layout.value.left, text.length * typography.roles['chart-label'].size)
-    return { key: item.name + index, text, width: labelWidth,
+    return [{ key: item.name + index, text, width: labelWidth,
       left: Math.max(layout.value.left, Math.min(width.value - labelWidth, point.x - labelWidth / 2)),
-      top: Math.max(0, point.y - typography.roles['chart-label'].lineHeight - spacing.detail) }
+      top: Math.max(0, point.y - typography.roles['chart-label'].lineHeight - spacing.detail) }]
   }))
 })
 const stackLabels = computed(() => props.stacked && !periodTrend.value && !props.loading
@@ -191,7 +193,8 @@ const extremeLabels = computed(() => {
 </script>
 
 <template>
-  <view class="mini-chart aio-chart" :class="[themeClass('mini-chart'), { 'mini-chart-period': periodControls }]" role="figure" :aria-label="label">
+  <view class="mini-chart aio-chart" :class="[themeClass('mini-chart'), { 'mini-chart-period': periodControls, 'mini-chart-with-summary': !!$slots.summary }]" role="figure" :aria-label="label">
+    <slot name="summary" />
     <view class="mini-chart-header" :class="{ 'chart-header-title-hidden': hideTitle, 'chart-header-with-tooltip': tooltipInHeader }">
       <text v-if="!hideTitle" class="mini-chart-title" :style="appTextColor()">{{ label }}</text>
       <text v-if="!hideUnit && !periodTrend && unit && showScale" class="chart-unit" :class="themeClass('chart-unit')">{{ unit }}</text>
@@ -287,7 +290,7 @@ const extremeLabels = computed(() => {
 @use '../styles/text-colors' as *;
 .mini-chart { min-width: 0; padding: $space-card; border-radius: 16px; background-color: #ffffff; margin-bottom: $space-section; }
 .mini-chart-dark { background-color: #1c1e22; }
-.mini-chart-period { margin-bottom: 0; }
+.mini-chart-period, .mini-chart-with-summary { margin-bottom: 0; }
 .mini-chart-header { display: flex; flex-direction: row; align-items: center; gap: $space-inline; }
 .chart-header-title-hidden { justify-content: flex-end; }
 .chart-header-with-tooltip { min-height: type-line('caption') + 2 * ($space-detail + $space-hairline); }

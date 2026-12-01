@@ -1,9 +1,11 @@
 const { baseURL } = require('../support/base-url.cjs');
 const { test, expect } = require('./support/test');
+const { stableBox } = require('./support/geometry');
 const { setup } = require('./qa-records-fixtures.js');
 const fs = require('node:fs');
 const path = require('node:path');
 const cover = fs.readFileSync(path.join(__dirname, '../../src/static/book.png'));
+const bookCover = fs.readFileSync(path.join(__dirname, '../../src/static/reading-cover.jpg'));
 
 for (const width of [390, 768, 1280]) for (const colorScheme of ['light', 'dark']) {
   test(`媒体封面和进度 ${width} ${colorScheme}`, async ({ page }, info) => {
@@ -36,22 +38,36 @@ for (const width of [390, 768, 1280]) for (const colorScheme of ['light', 'dark'
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.getByRole('button', { name: '取消', exact: true }).click();
 
+    await page.clock.install({ time: new Date('2026-11-11T10:00:00Z') });
+    await page.route('**/weread-fixture-cover.jpg', route => route.fulfill({ contentType: 'image/jpeg', body: bookCover }));
     const books = Array.from({ length: 8 }, (_, i) => ({
       bookId: `fixture-${i}`, title: `模拟书籍 ${i + 1}：长标题的阅读与思考`, author: '模拟作者',
-      finishReading: i % 3 === 0 ? 1 : 0, cover: i % 3 ? (baseURL + '/fixture-cover.png') : '',
+      finishReading: i % 3 === 0 ? 1 : 0, cover: i % 3 ? (baseURL + '/weread-fixture-cover.jpg') : '',
     }));
+    const readTimes = Object.fromEntries([10, 18, 32].map((value, index) => [
+      Date.UTC(2026, 10, 9 + index) / 1000 - 8 * 3600, value * 60,
+    ]));
     await page.route('**/api/weread/sync?**', route => route.fulfill({ json: { code: 0, data: {
       shelf: { books }, notebooks: { books: books.map((book, i) => ({ bookId: book.bookId, book, noteCount: 8, reviewCount: 2, readingProgress: i % 3 === 0 ? 100 : 45 })) },
-      stats: { totalReadTime: 3600, readDays: 5, dayAverageReadTime: 720, readStat: [{ stat: '读完', counts: 3 }], readTimes: { '1788220800': 900, '1788825600': 1800, '1789430400': 2700 }, readLongest: books.slice(0, 3).map(book => ({ book, readTime: 1800 })) },
+      stats: { totalReadTime: 3600, readDays: 3, dayAverageReadTime: 1200, readStat: [{ stat: '读完', counts: 3 }], readTimes, readLongest: books.slice(0, 3).map(book => ({ book, readTime: 1200 })) },
       lastSyncTime: '模拟同步时间',
     } } }));
     await page.goto('/#/pages/records/weread');
     await expect(page.locator('.dashboard-metric').first()).toContainText('1小时');
+    const chart = page.getByRole('figure', { name: '阅读时长趋势' });
+    await expect(chart.locator('.chart-extreme-label')).toHaveText(['10', '18', '32']);
+    await stableBox(chart);
     await page.screenshot({ path: info.outputPath('weread-dashboard.png') });
     await page.getByRole('button', { name: '我的书架', exact: true }).click();
     await expect(page.locator('.weread-book-card')).toHaveCount(8);
     await expect(page.locator('.book-progress').first()).toHaveText('100%');
     await expect(page.locator('.book-status').first()).toHaveText('已读完');
+    const shelf = page.locator('.weread-shelf');
+    await expect(shelf.getByText('未读完', { exact: true })).toHaveCount(0);
+    await expect(shelf.locator('.book-progress-fill').first()).toHaveAttribute('style', /width:\s*45%/);
+    await expect(shelf.locator('.book-cover[aria-label] img').first()).toHaveJSProperty('naturalHeight', 360);
+    await expect(shelf.getByRole('button', { name: /^书籍详情：/ }).first()).toBeInViewport({ ratio: 1 });
+    await stableBox(shelf);
     await page.screenshot({ path: info.outputPath('weread-shelf.png') });
     const openSearch = page.getByRole('button', { name: '展开搜索', exact: true });
     await openSearch.click();

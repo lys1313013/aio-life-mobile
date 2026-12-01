@@ -16,11 +16,13 @@ import FormField from '../../components/FormField.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import PageState from '../../components/PageState.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
+import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import MetricCard from '../../components/MetricCard.uvue';
 import AioChart from '../../components/AioChart.uvue';
-import { isDark } from '../../services/theme.ts';
+import { isDark, themeClass } from '../../services/theme.ts';
 import { session } from '../../services/session.ts';
 import { dateLabel, parseDate } from '../../services/time-format.ts';
+import { calendarWeek, validCalendarDate } from '../../services/calendar.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { wereadWebLink } from '../../services/weread-links.ts';
 import { tryOpenWereadApp, openWereadLink, prepareWereadWebTarget } from '../../services/weread-navigation.ts';
@@ -118,15 +120,43 @@ async function openWebBook(book) {
     openingBooks.value[id] = false;
   }
 }
-const { appGridItem } = useAppLayout();
-const modes = { 周: 'weekly', 月: 'monthly', 年: 'annually', 累计: 'overall' };
+const { appGridCell } = useAppLayout();
+const modes: Record<string, string> = { 周: 'weekly', 月: 'monthly', 年: 'annually', 累计: 'overall' };
+const periods = Object.keys(modes);
+const readingPlotHeight = 184;
+const selectedWeek = computed(() => calendarWeek(date.value));
+const dateRange = computed(() => {
+  const selected = date.value;
+  const [year, month] = selected.split('-');
+  if (mode.value === '月') {
+    const display = year + '年' + Number(month) + '月';
+    return { display, label: '统计月份 ' + display };
+  }
+  if (mode.value === '年') return { display: year + '年', label: '统计年份 ' + year + '年' };
+  const start = selectedWeek.value?.start ?? selected;
+  const end = selectedWeek.value?.end ?? selected;
+  const display = [start, end].map(day => Number(day.slice(5, 7)) + '/' + Number(day.slice(8))).join(' – ');
+  return { display, label: '统计周 ' + start + ' 至 ' + end };
+});
+const periodStep = computed(() => mode.value === '月' ? '个月' : '一' + mode.value);
+function adjacentPeriodDate(step: number) {
+  const anchor = mode.value === '周' ? selectedWeek.value?.start ?? date.value : date.value;
+  const [year, month, day] = anchor.split('-').map(Number);
+  const next = mode.value === '周' ? Date.UTC(year, month - 1, day + step * 7)
+    : mode.value === '月' ? Date.UTC(year, month - 1 + step, 1) : Date.UTC(year + step, 0, 1);
+  return new Date(next).toISOString().slice(0, 10);
+}
+const previousPeriodDate = computed(() => adjacentPeriodDate(-1));
+const nextPeriodDate = computed(() => adjacentPeriodDate(1));
+const previousPeriodDisabled = computed(() => statsLoading.value || syncing.value || !validCalendarDate(previousPeriodDate.value));
+const nextPeriodDisabled = computed(() => statsLoading.value || syncing.value || !validCalendarDate(nextPeriodDate.value) || nextPeriodDate.value > dateLabel(new Date()));
+const failedPeriod = ref<{ mode: string; date: string } | null>(null);
+const failedCovers = ref<Record<string, boolean>>({});
 let generation = 0,
   syncRevision = 0,
   statsRevision = 0,
   detailRevision = 0,
-  notesRevision = 0,
-  appliedMode = '周',
-  appliedDate = date.value;
+  notesRevision = 0;
 const contentRevision = ref(0);
 function clearContent(clear: boolean) {
   keyInput.value = '';
@@ -146,6 +176,7 @@ function clearContent(clear: boolean) {
     saving.value = false;
     detailLoading.value = false;
     error.value = '';
+    failedPeriod.value = null;
     notesError.value = '';
     connection.value = { connected: false };
     snapshot.value = null;
@@ -157,6 +188,7 @@ function clearContent(clear: boolean) {
     bookLinks.value = {};
     bookLinkErrors.value = {};
     showWebFallback.value = {};
+    failedCovers.value = {};
   }
 }
 const scope = createRecordScope(clearContent);
@@ -168,7 +200,7 @@ onShow(() => {
 });
 const notebooks = computed(() => snapshot.value?.notebooks?.books || []);
 const notesReady = computed(() => !!session.token && loadedBookOwner.value === session.token && !!selectedBook.value && loadedBook.value === selectedBook.value);
-const notebookMap = computed(() => new Map(notebooks.value.map((notebook) => [notebook.bookId, notebook])));
+const notebookMap = computed(() => new Map<string, any>(notebooks.value.map((notebook) => [notebook.bookId, notebook])));
 const books = computed(() =>
   [...(snapshot.value?.shelf?.books || [])]
     .filter(
@@ -179,7 +211,7 @@ const books = computed(() =>
         (status.value === '全部图书' ||
           (status.value === '已读完' && book.finishReading === 1) ||
           (status.value === '未读完' && book.finishReading !== 1) ||
-          (status.value === '有笔记' && notebooks.value.some((n) => n.bookId === book.bookId))),
+          (status.value === '有笔记' && notebookMap.value.has(book.bookId))),
     )
     .sort(
       sort.value === '书名排序'
@@ -187,14 +219,40 @@ const books = computed(() =>
         : (a, b) => (b.readUpdateTime || 0) - (a.readUpdateTime || 0),
     ),
 );
+const shelfItems = computed(() => books.value.map(book => {
+  const notebook = notebookMap.value.get(book.bookId);
+  const notes = typeof notebook?.noteCount === 'number' && notebook.noteCount > 0 ? notebook.noteCount + ' 划线' : '';
+  const reviews = typeof notebook?.reviewCount === 'number' && notebook.reviewCount > 0 ? notebook.reviewCount + ' 点评' : '';
+  const value = notebook?.readingProgress;
+  return {
+    book,
+    cover: safeLink(book.cover),
+    notes: [notes, reviews].filter(Boolean).join(' · '),
+    progress: typeof value === 'number' && Number.isFinite(value) ? value : null,
+  };
+}));
+function rankTitle(item) {
+  return item.book?.title || item.albumInfo?.name || '未知书籍';
+}
+function rankCover(item) {
+  return safeLink(item.book?.cover) || safeLink(item.albumInfo?.cover);
+}
+const secondaryStats = computed(() => {
+  const { readDays, dayAverageReadTime, readStat } = stats.value;
+  const finished = readStat?.find(item => item.stat === '读完')?.counts;
+  return [
+    { label: '阅读天数', value: typeof readDays === 'number' ? readDays + ' 天' : '—' },
+    { label: '日均阅读', value: readingTime(dayAverageReadTime) },
+    { label: '已读完', value: typeof finished === 'number' ? finished + ' 本' : '—' },
+  ];
+});
 const trend = computed(() => {
   const entries = Object.entries(stats.value.readTimes || {}).sort((a, b) => Number(a[0]) - Number(b[0]));
   if (mode.value !== '周') return entries.map(([time, value]) => ({
     label: readingPeriod(time), value: Math.round(Number(value) / 60),
   }));
-  const [year, month, day] = date.value.split('-').map(Number);
-  const selected = Date.UTC(year, month - 1, day);
-  const monday = selected - ((new Date(selected).getUTCDay() + 6) % 7) * 86400000;
+  const [year, month, day] = (selectedWeek.value?.start ?? date.value).split('-').map(Number);
+  const monday = Date.UTC(year, month - 1, day);
   const dailySeconds = new Map(entries.map(([time, value]) => [
     new Date((Number(time) + 8 * 3600) * 1000).toISOString().slice(0, 10), Number(value),
   ]));
@@ -265,6 +323,7 @@ async function initialize() {
   const current = ++generation;
   loading.value = true;
   error.value = '';
+  failedPeriod.value = null;
   try {
     const result = await scope.wait(fetchWereadConnection());
     if (current !== generation) return;
@@ -288,15 +347,17 @@ async function initialize() {
   }
 }
 async function refresh() {
-  if (syncing.value || saving.value) return;
+  if (syncing.value || saving.value || statsLoading.value) return;
   const current = ++syncRevision;
   syncing.value = true;
   error.value = '';
+  failedPeriod.value = null;
   try {
     const result = await scope.wait(syncWeread(modes[mode.value], timestamp()));
     if (current !== syncRevision) return;
     snapshot.value = result;
     stats.value = result.stats || {};
+    failedCovers.value = {};
     connection.value.lastSyncTime = result.lastSyncTime;
     notesRevision++;
     notesLoading.value = false;
@@ -310,37 +371,43 @@ async function refresh() {
     if (current === syncRevision) syncing.value = false;
   }
 }
-function timestamp() {
-  if (mode.value === '累计') return 0;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value) || dateLabel(parseDate(date.value)) !== date.value)
+function timestamp(period = mode.value, selectedDate = date.value) {
+  if (period === '累计') return 0;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(selectedDate) || dateLabel(parseDate(selectedDate)) !== selectedDate)
     throw new Error('请选择有效日期');
-  const [year, month, day] = date.value.split('-').map(Number);
+  const [year, month, day] = selectedDate.split('-').map(Number);
   // Android 的本地化日期与字符串解析存在差异；按上海时区零点生成秒时间戳。
   return Math.floor((Date.UTC(year, month - 1, day) - 8 * 60 * 60 * 1000) / 1000);
 }
-async function changeMode() {
+async function changeMode(nextMode: string, nextDate = date.value) {
   if (statsLoading.value || syncing.value) return;
+  if (mode.value === nextMode && date.value === nextDate) return;
   const current = ++statsRevision;
   statsLoading.value = true;
   error.value = '';
+  failedPeriod.value = null;
   try {
-    if (date.value > dateLabel(new Date()))
+    if (nextMode !== '累计' && nextDate > dateLabel(new Date()))
       throw new Error('请选择当前或过去的日期');
-    const result = await scope.wait(fetchWereadStats(modes[mode.value], timestamp()));
+    const result = await scope.wait(fetchWereadStats(modes[nextMode], timestamp(nextMode, nextDate)));
     if (current === statsRevision) {
       stats.value = result;
-      appliedMode = mode.value;
-      appliedDate = date.value;
+      mode.value = nextMode;
+      date.value = nextDate;
     }
   } catch (e) {
-    if (e.name !== 'PageInactiveError') {
+    if (current === statsRevision && e.name !== 'PageInactiveError') {
       error.value = e.message;
-      mode.value = appliedMode;
-      date.value = appliedDate;
+      failedPeriod.value = { mode: nextMode, date: nextDate };
     }
   } finally {
     if (current === statsRevision) statsLoading.value = false;
   }
+}
+function retry() {
+  const period = failedPeriod.value;
+  if (period) return changeMode(period.mode, period.date);
+  return connection.value.connected ? refresh() : initialize();
 }
 async function saveConnection() {
   if (saving.value || connection.value.connected) return;
@@ -432,8 +499,42 @@ function openLink(url) {
   <MobilePage :scroll-locked="!!(connection.connected && snapshot)" :refreshing="syncing || loading" @refresh="connection.connected ? refresh() : initialize()"
     ><view class="weread-page ui-page-body" :class="{ 'weread-page-dark': isDark }" @click="searchOpen = false"
       ><PageSearch title="微信读书" back :enabled="canSearch" :label="tab === '我的书架' ? '搜索书名或作者' : '搜索笔记'"
-        v-model="tabQuery" v-model:open="searchOpen" @layout="pager?.measure()" @back="uni.navigateBack()" /><PageState skeleton="media" :content-key="String(contentRevision)" :loading="loading" :error="error" @retry="connection.connected ? refresh() : initialize()"
-        ><template v-if="connection.connected && snapshot"
+        v-model="tabQuery" v-model:open="searchOpen" @layout="pager?.measure()" @back="uni.navigateBack()" /><PageState :content-key="String(contentRevision)" :loading="loading" :has-content="!!snapshot" :error="error" @retry="retry">
+        <template #loading>
+          <view class="dashboard-placeholder" role="status" aria-label="正在加载微信读书">
+            <view class="dashboard-placeholder-tabs ui-section" aria-hidden="true">
+              <view v-for="item in tabs" :key="item.label" class="dashboard-placeholder-shape placeholder-tab" :class="themeClass('dashboard-placeholder-shape')" />
+            </view>
+            <view class="dashboard-filters ui-section" aria-hidden="true">
+              <view class="dashboard-placeholder-shape period-options placeholder-control" :class="themeClass('dashboard-placeholder-shape')" />
+              <view class="dashboard-placeholder-shape dashboard-date placeholder-control" :class="themeClass('dashboard-placeholder-shape')" />
+            </view>
+            <view class="dashboard-grid" aria-hidden="true">
+              <view class="card ui-pad-card" :class="{ 'card-dark': isDark }">
+                <view class="dashboard-stat-summary" :class="{ 'dashboard-stat-summary-dark': isDark }">
+                  <view class="dashboard-placeholder-shape placeholder-label" :class="themeClass('dashboard-placeholder-shape')" />
+                  <view class="dashboard-placeholder-shape placeholder-total" :class="themeClass('dashboard-placeholder-shape')" />
+                  <view class="dashboard-stats">
+                    <view v-for="n in 3" :key="n" class="dashboard-stat">
+                      <view class="dashboard-placeholder-shape placeholder-label" :class="themeClass('dashboard-placeholder-shape')" />
+                      <view class="dashboard-placeholder-shape placeholder-value" :class="themeClass('dashboard-placeholder-shape')" />
+                    </view>
+                  </view>
+                </view>
+                <view class="dashboard-placeholder-shape placeholder-chart-title" :class="themeClass('dashboard-placeholder-shape')" />
+                <view class="dashboard-placeholder-shape placeholder-plot" :class="themeClass('dashboard-placeholder-shape')" :style="{ height: readingPlotHeight + 'px' }" />
+              </view>
+              <view class="card dashboard-ranking ui-pad-card" :class="{ 'card-dark': isDark }">
+                <view class="dashboard-placeholder-shape placeholder-chart-title" :class="themeClass('dashboard-placeholder-shape')" />
+                <view v-for="n in 2" :key="n" class="rank-row">
+                  <view class="dashboard-placeholder-shape rank-cover" :class="themeClass('dashboard-placeholder-shape')" />
+                  <view class="dashboard-placeholder-shape placeholder-chart-title" :class="themeClass('dashboard-placeholder-shape')" />
+                </view>
+              </view>
+            </view>
+          </view>
+        </template>
+        <template v-if="connection.connected && snapshot"
           ><CategoryTabs class="weread-tabs ui-section" :items="tabs" :current="tabIndex"
             variant="underline" label="微信读书页签" id-prefix="weread-tab" item-class="weread-tab"
             :disabled="!!detail" @change="selectTab" />
@@ -441,92 +542,132 @@ function openLink(url) {
             :refreshing="syncing || loading" :layout-key="[loading, error]" tabs-selector=".weread-tabs"
             @change="selectTab" @refresh="refresh">
             <template #default="{ item: wereadTab }">
-          <view v-if="wereadTab.label === '阅读看板'"
-            ><view class="toolbar dashboard-filters ui-row ui-section"
-              ><view class="dashboard-filter"><FormField compact
-                label="周期"
-                kind="selector"
-                v-model="mode"
-                :options="['周', '月', '年', '累计']"
-                :disabled="statsLoading || syncing"
-                @update:model-value="changeMode" /></view><view v-if="mode !== '累计'" class="dashboard-filter dashboard-date"><FormField compact
-                label="统计日期"
-                kind="date"
-                v-model="date"
-                :disabled="statsLoading || syncing"
-                @update:model-value="changeMode" /></view></view
-            ><view class="metrics dashboard-metrics ui-row ui-section"
-              ><view class="dashboard-metric" :style="appGridItem(2, 'inline', [[600, 4]])"><MetricCard value-kind="text" :loading="statsLoading" label="阅读时长" :value="readingTime(stats.totalReadTime)" /></view><view class="dashboard-metric" :style="appGridItem(2, 'inline', [[600, 4]])"><MetricCard
-                label="阅读天数"
-                :loading="statsLoading"
-                :value="stats.readDays ?? '—'"
-                unit="天" /></view><view class="dashboard-metric" :style="appGridItem(2, 'inline', [[600, 4]])"><MetricCard
-                label="日均阅读"
-                value-kind="text" :loading="statsLoading"
-                :value="readingTime(stats.dayAverageReadTime)" /></view><view class="dashboard-metric" :style="appGridItem(2, 'inline', [[600, 4]])"><MetricCard
-                label="已读完"
-                unit="本" :loading="statsLoading"
-                :value="
-                  stats.readStat?.find((item) => item.stat === '读完')?.counts ?? '—'
-                " /></view></view
-            ><AioChart
-              label="阅读时长趋势"
-              kind="bar"
-              :period-controls="mode !== '周'"
-              :hide-period-selector="mode === '周'"
-              hide-values
-              integer-values
-              :tooltip-in-header="mode !== '周'"
-              :show-bar-values="mode === '周'"
-              :labels="trend.map((item) => item.label)"
-              :series="[{ name: '阅读时长', values: trend.map((item) => item.value) }]"
-              unit="分钟"
-            /><view class="card ui-pad-card ui-gap-sm" :class="{ 'card-dark': isDark, 'dashboard-rank-separated': mode !== '周' }"
-              ><text :style="appTextColor()" class="title">阅读最多的书</text
-              ><view v-for="(item, index) in stats.readLongest || []" :key="index" class="rank-row ui-row"
-                :role="item.book?.bookId || bookLink(item.book) ? 'button' : undefined"
-                :tabindex="item.book?.bookId || bookLink(item.book) ? 0 : undefined"
-                :aria-label="item.book?.bookId || bookLink(item.book) ? '在微信读书打开：' + item.book?.title : undefined"
-                :aria-busy="!!openingBooks[item.book?.bookId]"
-                @click="openRankBook(item.book)" @keydown.enter.self="openRankBook(item.book)" @keydown.space.self.prevent="openRankBook(item.book)">
-                <text class="rank-number" :class="{ 'record-secondary-dark': isDark }">{{ String(index + 1).padStart(2, '0') }}</text>
-                <image v-if="safeLink(item.book?.cover || item.albumInfo?.cover)" class="rank-cover" :src="safeLink(item.book?.cover || item.albumInfo?.cover)" mode="aspectFit" />
-                <view class="rank-body ui-gap-sm"><text :max-lines="2" :style="appTextColor()" class="rank-title">{{ item.book?.title || item.albumInfo?.name }}</text><text class="secondary" :class="{ 'record-secondary-dark': isDark }">{{ readingTime(item.readTime) }}</text><text v-if="bookLinkErrors[item.book?.bookId]" class="secondary" role="alert">{{ bookLinkErrors[item.book?.bookId] }}</text></view>
-                <MobileButton v-if="openingBooks[item.book?.bookId]" label="打开中" icon="ant-design:export-outlined" icon-only :loading="true" />
-                <view v-if="showWebFallback[item.book?.bookId]" @click.stop>
-                  <MobileButton label="网页版阅读" icon="ant-design:link-outlined" icon-only variant="quiet" :loading="!!openingBooks[item.book?.bookId]" @click="openWebBook(item.book)" />
+          <view v-if="wereadTab.label === '阅读看板'" class="weread-dashboard">
+            <view class="dashboard-filters ui-section">
+              <view class="period-options" :class="{ 'period-options-dark': isDark }" role="group" aria-label="统计周期">
+                <button v-for="period in periods" :key="period" hover-class="none" class="period-button" role="button" :aria-label="period"
+                  :class="{ 'period-button-selected': mode === period, 'period-button-selected-dark': mode === period && isDark }"
+                  :aria-pressed="mode === period" :disabled="statsLoading || syncing" :tabindex="statsLoading || syncing ? -1 : 0"
+                  @click="changeMode(period)" @keydown.enter.prevent="changeMode(period)" @keydown.space.prevent="changeMode(period)">
+                  <text class="period-label" :class="{ 'period-label-dark': isDark, 'period-label-selected': mode === period, 'period-label-selected-dark': mode === period && isDark }">{{ period }}</text>
+                </button>
+              </view>
+              <view v-if="mode !== '累计'" class="dashboard-date dashboard-date-nav" :class="{ 'dashboard-date-nav-dark': isDark }"
+                role="group" aria-label="统计范围">
+                <button hover-class="none" class="dashboard-date-arrow" :class="{ 'dashboard-date-arrow-disabled': previousPeriodDisabled }"
+                  role="button" :aria-label="'上' + periodStep" :aria-disabled="previousPeriodDisabled"
+                  :disabled="previousPeriodDisabled" :tabindex="previousPeriodDisabled ? -1 : 0"
+                  @click="changeMode(mode, previousPeriodDate)" @keydown.enter.prevent="changeMode(mode, previousPeriodDate)"
+                  @keydown.space.prevent="changeMode(mode, previousPeriodDate)">
+                  <AppIcon name="ant-design:left-outlined" :size="16" />
+                </button>
+                <text class="dashboard-date-label" :class="{ 'dashboard-value-dark': isDark }" :max-lines="1"
+                  role="status" :aria-label="dateRange.label" aria-live="polite">{{ dateRange.display }}</text>
+                <button hover-class="none" class="dashboard-date-arrow" :class="{ 'dashboard-date-arrow-disabled': nextPeriodDisabled }"
+                  role="button" :aria-label="'下' + periodStep" :aria-disabled="nextPeriodDisabled"
+                  :disabled="nextPeriodDisabled" :tabindex="nextPeriodDisabled ? -1 : 0"
+                  @click="changeMode(mode, nextPeriodDate)" @keydown.enter.prevent="changeMode(mode, nextPeriodDate)"
+                  @keydown.space.prevent="changeMode(mode, nextPeriodDate)">
+                  <AppIcon name="ant-design:right-outlined" :size="16" />
+                </button>
+              </view>
+            </view>
+            <view class="dashboard-grid">
+              <AioChart
+                label="阅读时长趋势"
+                kind="bar"
+                :height="readingPlotHeight"
+                :period-controls="mode !== '周'"
+                :hide-period-selector="mode === '周'"
+                hide-values
+                integer-values
+                tooltip-in-header
+                :show-bar-values="mode === '周'"
+                hide-zero-bar-values
+                :labels="trend.map((item) => item.label)"
+                :series="[{ name: '阅读时长', values: trend.map((item) => item.value) }]"
+                unit="分钟"
+              >
+                <template #summary>
+                  <view class="dashboard-stat-summary" :class="{ 'dashboard-stat-summary-dark': isDark }" :aria-busy="statsLoading">
+                    <view class="dashboard-metric">
+                      <text class="secondary" :class="{ 'record-secondary-dark': isDark }">阅读时长</text>
+                      <text class="dashboard-total" :class="{ 'dashboard-value-dark': isDark }">{{ readingTime(stats.totalReadTime) }}</text>
+                    </view>
+                    <view class="dashboard-stats">
+                      <view v-for="item in secondaryStats" :key="item.label" class="dashboard-stat">
+                        <text class="stat-label" :class="{ 'record-secondary-dark': isDark }">{{ item.label }}</text>
+                        <text class="stat-value" :class="{ 'dashboard-value-dark': isDark }">{{ item.value }}</text>
+                      </view>
+                    </view>
+                    <LoadingIndicator v-if="statsLoading" floating label="正在更新阅读统计" />
+                  </view>
+                </template>
+              </AioChart>
+              <view class="card dashboard-ranking ui-pad-card" :class="{ 'card-dark': isDark }">
+                <text :style="appTextColor()" class="title">阅读最多的书</text>
+                <view v-for="(item, index) in stats.readLongest || []" :key="index" class="rank-row"
+                  :role="item.book?.bookId || bookLink(item.book) ? 'button' : undefined"
+                  :tabindex="item.book?.bookId || bookLink(item.book) ? 0 : undefined"
+                  :aria-label="item.book?.bookId || bookLink(item.book) ? '在微信读书打开：' + rankTitle(item) : undefined"
+                  :aria-busy="!!openingBooks[item.book?.bookId]"
+                  @click="openRankBook(item.book)" @keydown.enter.self="openRankBook(item.book)" @keydown.space.self.prevent="openRankBook(item.book)">
+                  <text class="rank-number" :class="{ 'record-secondary-dark': isDark }">{{ String(index + 1).padStart(2, '0') }}</text>
+                  <image v-if="rankCover(item) && !failedCovers[rankCover(item)]" class="rank-cover" :src="rankCover(item)" mode="aspectFit" aria-hidden="true" @error="failedCovers[rankCover(item)] = true" />
+                  <view v-else class="rank-cover cover-placeholder" :class="{ 'cover-placeholder-dark': isDark }" aria-hidden="true">
+                    <AppIcon name="lucide:book-open" :size="16" />
+                  </view>
+                  <view class="rank-body">
+                    <text :max-lines="2" :style="appTextColor()" class="rank-title">{{ rankTitle(item) }}</text>
+                    <text class="stat-label" :class="{ 'record-secondary-dark': isDark }">{{ readingTime(item.readTime) }}</text>
+                    <text v-if="bookLinkErrors[item.book?.bookId]" class="secondary" role="alert">{{ bookLinkErrors[item.book?.bookId] }}</text>
+                  </view>
+                  <MobileButton v-if="openingBooks[item.book?.bookId]" label="打开中" icon="ant-design:export-outlined" icon-only :loading="true" />
+                  <view v-if="showWebFallback[item.book?.bookId]" @click.stop>
+                    <MobileButton label="网页版阅读" icon="ant-design:link-outlined" icon-only variant="quiet" :loading="!!openingBooks[item.book?.bookId]" @click="openWebBook(item.book)" />
+                  </view>
                 </view>
-              </view
-              ></view
-            ></view
-          ><view v-else-if="wereadTab.label === '我的书架'"
-            ><view class="toolbar ui-row ui-section"
-              ><FormField compact stretch hide-label
-                label="阅读状态"
-                kind="selector"
-                v-model="status"
-                :options="['全部图书', '已读完', '未读完', '有笔记']" /><FormField compact stretch hide-label
-                label="排序"
-                kind="selector"
-                v-model="sort"
-                :options="['最近阅读', '书名排序']" /></view
-            ><text class="secondary" :class="{ 'record-secondary-dark': isDark }">{{ books.length }} 本</text
-            ><view class="weread-shelf"><view
-              v-for="book in books"
-              :key="book.bookId"
-              class="weread-book-card"
-              :class="{ 'weread-book-card-dark': isDark }"
-              role="button" tabindex="0" :aria-label="'书籍详情：' + book.title" @click="showBook(book)" @keydown.enter="showBook(book)" @keydown.space.prevent="showBook(book)"
-              ><view class="book-cover-stage" :class="{ 'book-cover-stage-dark': isDark }">
-                <image v-if="safeLink(book.cover)" :src="safeLink(book.cover)" class="cover" :aria-label="book.title + '封面'" mode="aspectFit" />
-                <AppIcon v-else name="lucide:book-open" :size="32" color="#8b8f99" />
-                <text class="book-status" :class="{ 'book-status-completed': book.finishReading === 1 }">{{ book.finishReading === 1 ? '已读完' : '未读完' }}</text>
-              </view><view class="book-body ui-gap-sm">
-                <text :max-lines="2" :style="appTextColor()" class="book-title">{{ book.title }}</text>
-                <text class="book-author" :class="{ 'record-secondary-dark': isDark }">{{ book.author || '作者未知' }}</text>
-                <view class="book-meta ui-row"><text class="book-notes" :class="{ 'record-secondary-dark': isDark }">{{ notebookMap.has(book.bookId) ? (notebookMap.get(book.bookId)?.noteCount || 0) + ' 划线 · ' + (notebookMap.get(book.bookId)?.reviewCount || 0) + ' 点评' : '暂无笔记' }}</text><text v-if="notebookMap.get(book.bookId)?.readingProgress != null" class="book-progress">{{ notebookMap.get(book.bookId)?.readingProgress }}%</text></view>
-              </view></view></view><text v-if="!books.length" class="secondary" :class="{ 'record-secondary-dark': isDark }">没有匹配的图书</text></view
-          ><view v-else-if="wereadTab.label === '阅读笔记'"
+                <text v-if="!stats.readLongest?.length" class="ranking-empty secondary" :class="{ 'record-secondary-dark': isDark }">暂无阅读排行</text>
+              </view>
+            </view>
+          </view>
+          <view v-else-if="wereadTab.label === '我的书架'">
+            <view class="toolbar ui-row ui-section">
+              <FormField compact stretch hide-label label="阅读状态" kind="selector" v-model="status"
+                :options="['全部图书', '已读完', '未读完', '有笔记']" />
+              <FormField compact stretch hide-label label="排序" kind="selector" v-model="sort"
+                :options="['最近阅读', '书名排序']" />
+            </view>
+            <text class="stat-label" :class="{ 'record-secondary-dark': isDark }">{{ shelfItems.length }} 本</text>
+            <view v-if="shelfItems.length" class="weread-shelf">
+              <view v-for="(item, index) in shelfItems" :key="item.book.bookId" class="weread-book-card"
+                :class="{ 'weread-book-card-dark': isDark }"
+                :style="appGridCell(index, shelfItems.length, 2, 'section', [[600, 3], [900, 4]])"
+                role="button" tabindex="0" :aria-label="'书籍详情：' + item.book.title"
+                @click="showBook(item.book)" @keydown.enter="showBook(item.book)" @keydown.space.prevent="showBook(item.book)">
+                <view class="book-cover-stage">
+                  <image v-if="item.cover && !failedCovers[item.cover]" :src="item.cover" class="book-cover" :aria-label="item.book.title + '封面'" mode="aspectFit" lazy-load @error="failedCovers[item.cover] = true" />
+                  <view v-else class="book-cover cover-placeholder" :class="{ 'cover-placeholder-dark': isDark }" aria-hidden="true">
+                    <AppIcon name="lucide:book-open" :size="28" />
+                  </view>
+                </view>
+                <view class="book-body">
+                  <text :max-lines="2" :style="appTextColor()" class="book-title">{{ item.book.title }}</text>
+                  <text v-if="item.book.author" :max-lines="1" class="book-author" :class="{ 'record-secondary-dark': isDark }">{{ item.book.author }}</text>
+                  <view v-if="item.book.finishReading === 1 || item.progress != null" class="book-reading">
+                    <text v-if="item.book.finishReading === 1" class="book-status" :class="{ 'book-status-dark': isDark }">已读完</text>
+                    <view v-else class="book-progress-track" :class="{ 'book-progress-track-dark': isDark }" aria-hidden="true">
+                      <view class="book-progress-fill" :class="{ 'book-progress-fill-dark': isDark }" :style="{ width: Math.max(0, Math.min(100, item.progress ?? 0)) + '%' }" />
+                    </view>
+                    <text v-if="item.progress != null" class="book-progress" :class="{ 'record-secondary-dark': isDark }">{{ item.progress }}%</text>
+                  </view>
+                  <text v-if="item.notes" class="book-notes" :class="{ 'record-secondary-dark': isDark }">{{ item.notes }}</text>
+                </view>
+              </view>
+            </view>
+            <PageState v-else empty empty-text="没有匹配的图书" />
+          </view>
+          <view v-else-if="wereadTab.label === '阅读笔记'"
             ><FormField
               label="笔记本"
               kind="selector"
@@ -622,108 +763,195 @@ function openLink(url) {
 @use '../../styles/text-colors' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-.weread-page {
-  color: #27272a;
-}
-.weread-page-dark {
-  color: #eeeeef;
-}
-.toolbar,
-.metrics {
-  flex-direction: row;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.card {
-  border-radius: 16px;
-  background-color: #ffffff;
-}
-.card-dark {
-  background-color: #1c1e22;
-}
-.title {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  @include type-style('title');
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/skeleton';
+@use '../../styles/form-control';
 
-  flex: 1;
-}
-.secondary {
-  @include type-style('label');
-  color: $text-secondary-light;
-}
-.cover {
-  width: 60px;
-  height: 84px;
-  flex-shrink: 0;
-}
-.book-body {
-  flex: 1;
-}
-.error {
-  color: #e05252;
-}
-
-/* 按钮文字独立声明样式，兼容 App 不继承容器排版。 */
-.app-button-label { @include type-style('body'); color: #27272a; }
-.app-button-label-dark { color: #eeeeef; }
-
-</style>
-
-<style scoped lang="scss">
-@use '../../styles/platform' as *;
-@use '../../styles/typography' as *;
-@use '../../styles/text-colors' as *;
-@use '../../styles/spacing-tokens' as *;
 @include type-utilities('body');
 
+.weread-page { color: #27272a; }
+.weread-page-dark { color: #eeeeef; }
+.toolbar, .metrics { flex-direction: row; align-items: center; flex-wrap: wrap; }
+.metrics { align-items: stretch; }
+.card { border-radius: 16px; background-color: $theme-surface-light; }
+.card-dark { background-color: $theme-surface-dark; }
+.title { min-width: 0; overflow-wrap: anywhere; @include type-style('title'); flex: 1; }
+.secondary { @include type-style('label'); color: $text-secondary-light; }
+.error { color: #e05252; }
 .weread-tab { flex: 1; }
 .weread-key-link { width: 100%; box-sizing: border-box; }
-.weread-shelf { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-section; margin-top: $space-section; }
-.weread-book-card { width: calc((100% - #{$space-section}) / 2); min-width: 0; box-sizing: border-box; overflow: hidden; border-radius: 12px; background-color: #fff; }
-.weread-book-card-dark { background-color: #1c1e22; }
-.book-cover-stage { position: relative; height: 174px; display: flex; align-items: center; justify-content: center; background-color: #edf0f5; }
-.book-cover-stage-dark { background-color: #252a33; }
-.cover { width: 104px; height: 140px; }
-.book-status { position: absolute; top: $space-inline; right: $space-inline; padding: $space-micro $space-detail; border-radius: 4px; color: #586578; background-color: #e5eaf2; @include type-style('chart-label'); }
-.book-status-completed { color: #178552; background-color: #dcf6e8; }
-.book-body { min-width: 0; padding: $space-card; }
-.book-title {
-@include clamp-text(2);
- overflow: hidden; @include type-style('body-strong');   height: calc(#{type-line('body')} * 2); }
-.book-author { color: $text-secondary-light; @include type-style('caption');  white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-.book-meta { flex-direction: row; align-items: center; flex-wrap: wrap; gap: $space-detail; }
-.book-notes { color: $text-secondary-light; @include type-style('caption'); }
-.book-progress { margin-left: auto; color: #427bea; @include type-style('badge'); }
-.rank-row { min-height: $space-controlMin; margin-top: $space-section; flex-direction: row; align-items: center; }
+
+.dashboard-filters {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-inline;
+}
+.period-options {
+  min-width: $space-controlMin * 4;
+  max-width: 216px;
+  flex: 1;
+  flex-direction: row;
+  border-radius: 12px;
+  background-color: #e7ebf2;
+}
+.period-options-dark { background-color: #1d212a; }
+.period-button {
+  display: flex;
+  flex-direction: row;
+  min-width: $space-controlMin;
+  min-height: $space-controlMin;
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  align-items: center;
+  justify-content: center;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.period-button-selected { @include button-background(#dce7fc); }
+.period-button-selected-dark { @include button-background(#25334f); }
+.period-label { @include type-style('label'); color: $text-secondary-light; }
+.period-label-dark { color: $text-secondary-dark; }
+.period-label-selected { color: $theme-accent-light; }
+.period-label-selected-dark { color: $theme-accent-dark; }
+.dashboard-date { width: 182px; flex-shrink: 0; margin-left: auto; }
+.dashboard-date-nav {
+  @include form-control.surface;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.dashboard-date-nav-dark { @include form-control.dark; }
+.dashboard-date-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: $space-controlMin;
+  height: $space-controlMin;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.dashboard-date-arrow-disabled { opacity: .35; }
+.dashboard-date-label { @include type-style('label'); flex: 1; color: #27272a; text-align: center; white-space: nowrap; }
+.dashboard-grid { @include grid-layout; @include grid-columns(1); align-items: flex-start; gap: $space-section; }
+.dashboard-stat-summary {
+  position: relative;
+  margin-bottom: $space-card;
+  padding-bottom: $space-card;
+  border-bottom: $space-hairline solid #e8ebf1;
+}
+.dashboard-stat-summary-dark { border-bottom-color: #30343c; }
+.dashboard-total { @include type-style('display'); color: #27272a; font-variant-numeric: tabular-nums; }
+.dashboard-stats { flex-direction: row; margin-top: $space-inline; gap: $space-inline; }
+.dashboard-stat { flex: 1; min-width: 0; }
+.stat-label { @include type-style('caption'); color: $text-secondary-light; }
+.stat-value { @include type-style('metric-inline'); color: #27272a; font-variant-numeric: tabular-nums; }
+.dashboard-value-dark { color: #eeeeef; }
+
+.dashboard-placeholder { @include skeleton.pulse; }
+@include skeleton.motion('.dashboard-placeholder');
+.dashboard-placeholder-shape { @include skeleton.shape; }
+.dashboard-placeholder-shape-dark { @include skeleton.dark; }
+.dashboard-placeholder-tabs {
+  flex-direction: row;
+  gap: $space-inline;
+  height: $space-controlMin;
+  align-items: center;
+}
+.placeholder-tab { width: 60px; height: type-line('label'); }
+.placeholder-control { height: $space-controlMin; border-radius: 12px; }
+// 骨架条在对应文字行内留白，保留实际排版的总高度。
+.placeholder-label {
+  height: type-line('caption') - $space-inline;
+  margin: $space-detail 0;
+  width: 56%;
+  max-width: 56px;
+}
+.placeholder-total {
+  height: type-line('display') - $space-section;
+  margin: $space-fieldLabel 0;
+  width: 46%;
+  max-width: 160px;
+}
+.placeholder-value {
+  height: type-line('metric-inline') - $space-inline;
+  margin: $space-detail 0;
+  width: 44%;
+  max-width: 68px;
+}
+.placeholder-total, .placeholder-value, .placeholder-tab, .placeholder-chart-title { border-radius: 6px; }
+.placeholder-chart-title { height: type-line('body-strong'); width: 40%; max-width: 126px; }
+.placeholder-plot { margin-top: $space-inline; }
+
+.dashboard-ranking { width: 100%; box-sizing: border-box; }
+.rank-row { min-height: $space-controlMin; margin-top: $space-inline; flex-direction: row; align-items: center; gap: $space-inline; }
 .rank-number { width: 22px; color: $text-secondary-light; @include type-style('caption'); }
-.rank-cover { width: 36px; height: 48px; flex-shrink: 0; }
+.rank-cover { width: 36px; height: 48px; flex-shrink: 0; border-radius: 4px; }
 .rank-body { flex: 1; min-width: 0; }
-.rank-title {
-@include clamp-text(2);
- overflow: hidden; @include type-style('body');  }
+.rank-title { @include clamp-text(2); @include type-style('body'); }
+.ranking-empty { margin-top: $space-inline; min-height: $space-controlMin; }
+
+.weread-shelf { @include grid-layout; @include grid-columns(2); gap: $space-section; margin-top: $space-inline; }
+.weread-book-card {
+  min-width: 0;
+  box-sizing: border-box;
+  padding: $space-card;
+  border-radius: 12px;
+  background-color: $theme-surface-light;
+}
+.weread-book-card-dark { background-color: $theme-surface-dark; }
+.book-cover-stage { height: 148px; align-items: center; justify-content: center; }
+.book-cover { width: 108px; max-width: 100%; height: 100%; border-radius: 5px; }
+.cover-placeholder { align-items: center; justify-content: center; background-color: #eef1f6; }
+.cover-placeholder-dark { background-color: #272d38; }
+.book-body { min-width: 0; margin-top: $space-inline; gap: $space-detail; }
+.book-title { @include clamp-text(2); @include type-style('body-strong'); }
+.book-author { @include clamp-text(1); color: $text-secondary-light; @include type-style('caption'); }
+.book-reading { flex-direction: row; align-items: center; justify-content: space-between; gap: $space-detail; }
+.book-notes, .book-progress { color: $text-secondary-light; @include type-style('caption'); }
+.book-progress { font-variant-numeric: tabular-nums; }
+.book-status { color: #147044; @include type-style('caption'); }
+.book-status-dark { color: #8bd6af; }
+.book-progress-track { flex: 1; height: $space-tight; border-radius: 3px; background-color: #e4eaf3; overflow: hidden; }
+.book-progress-track-dark { background-color: #353f53; }
+.book-progress-fill { height: 100%; border-radius: 3px; background-color: $theme-accent-light; }
+.book-progress-fill-dark { background-color: $theme-accent-dark; }
+
+/* #ifndef APP */
+@media (min-width: 600px) { .weread-shelf { @include grid-columns(3); } }
+@media (min-width: 768px) {
+  .dashboard-grid { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+  .dashboard-filters { justify-content: flex-end; }
+  .dashboard-date { margin-left: 0; }
+}
+@media (min-width: 900px) { .weread-shelf { @include grid-columns(4); } }
+/* #endif */
+/* #ifdef APP */
+.dashboard-grid { flex-direction: column; align-items: stretch; }
+.dashboard-ranking { margin-top: $space-section; }
+.dashboard-filters, .weread-shelf { gap: 0; }
+.dashboard-date { margin-left: $space-inline; }
+/* #endif */
+/* #ifdef WEB */
+.period-button:focus-visible, .dashboard-date-arrow:focus-visible, .rank-row:focus-visible, .weread-book-card:focus-visible {
+  outline: 2px solid $theme-accent-light;
+  outline-offset: -2px;
+}
+/* #endif */
+
 .detail-heading { flex-direction: row; align-items: center; }
 .detail-cover { width: 66px; height: 90px; flex-shrink: 0; }
 .detail-heading-body { flex: 1; min-width: 0; }
-/* #ifdef WEB */
-.weread-book-card:focus-visible { outline: 2px solid #427bea; outline-offset: $space-micro; }
-/* #endif */
-@media (min-width: 600px) { .weread-book-card { width: calc((100% - #{$space-section} * 2) / 3); } }
-@media (min-width: 900px) { .weread-book-card { width: calc((100% - #{$space-section} * 3) / 4); } }
-.dashboard-filter { flex: 1; min-width: 0; }
-.dashboard-rank-separated { margin-top: $space-section; }
-.metrics { align-items: stretch; }
-.dashboard-metric { width: calc((100% - #{$space-inline}) / 2); min-width: 0; }
-/* #ifdef APP */
-// 原生 flex 不依赖 gap；列宽从同一份间距配置计算。
-.dashboard-metrics { gap: 0; justify-content: space-between; margin-bottom: $space-section - $space-inline; }
-.dashboard-filters { gap: 0; }
-.dashboard-date { margin-left: $space-inline; }
-/* #endif */
 .detail-meta { align-items: center; flex-wrap: wrap; }
 .detail-status { color: $text-secondary-light; @include type-style('caption'); margin-left: auto; }
-@media (min-width: 600px) { .dashboard-metric { width: calc((100% - #{$space-inline} * 3) / 4); } }
-
 .note-excerpt, .note-thought { @include type-style('prose'); white-space: pre-wrap; overflow-wrap: anywhere; }
 .note-thought { padding: $space-inline $space-card; border-radius: 8px; background-color: #f1f3f6; }
 .note-thought-dark { background-color: #292d35; }
