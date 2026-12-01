@@ -99,6 +99,16 @@ for (const media of ['movie', 'read']) {
       await expect(datedRow.locator('.stamp-dark')).toHaveCount(theme === 'dark' ? 1 : 0);
       await expect(datedRow.locator('.stamp-date')).toHaveText(['2026', '11.18']);
       await expect(datedRow.locator('.work-title')).toHaveCSS('font-size', '14px');
+      const textColor = theme === 'dark' ? 'rgb(238, 238, 238)' : 'rgb(39, 39, 42)';
+      for (const text of [
+        page.getByText(movie ? '豆瓣电影' : '豆瓣读书', { exact: true }),
+        page.getByText(progress, { exact: true }),
+        page.getByText('筛选', { exact: true }),
+        page.getByText('51–100', { exact: true }),
+        datedRow.getByText(dated.title, { exact: true }),
+      ]) {
+        await expect(text).toHaveCSS('color', textColor);
+      }
       const cover = await datedRow.locator('.cover').boundingBox();
       const title = await datedRow.locator('.work-title').boundingBox();
       const stamp = await datedRow.locator('.stamp').boundingBox();

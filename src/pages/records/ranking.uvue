@@ -20,6 +20,7 @@ import { usePageRefresh } from '../../services/page-refresh.ts'
 import { fetchRankingWorks, rankingRoute, type RankingWork } from './services/ranking.ts'
 
 const kind = ref('movie'), listId = ref(''), workId = ref(''), completedView = ref(false)
+const inkClass = computed(() => isDark.value ? 'ranking-ink-dark' : 'ranking-ink')
 const read = computed(() => kind.value === 'read')
 const verb = computed(() => read.value ? '读过' : '看过')
 const noun = computed(() => read.value ? '书籍' : '电影')
@@ -124,31 +125,31 @@ function openSource() {
     </PageHeader>
     <view class="ranking-body" :class="themeClass('ranking-body')">
       <view class="heading-row">
-        <view class="heading-copy"><text class="heading" :class="themeClass('ink')">{{ heading }}</text><text v-if="!completedView" class="heading accent">Top 250</text></view>
+        <view class="heading-copy"><text class="heading" :class="inkClass">{{ heading }}</text><text v-if="!completedView" class="heading accent">Top 250</text></view>
         <button role="button" v-if="!completedView" class="plain filter" hover-class="none" aria-label="筛选" :aria-expanded="filterOpen" @click="draft = onlyUnfinished; filterOpen = true">
-          <AppIcon name="ant-design:filter-outlined" :size="16" /><text class="label" :class="onlyUnfinished ? 'green' : themeClass('ink')">筛选</text>
+          <AppIcon name="ant-design:filter-outlined" :size="16" /><text class="label" :class="onlyUnfinished ? 'green' : inkClass">筛选</text>
         </button>
       </view>
       <button role="button" v-if="loaded && !completedView" class="plain progress" hover-class="none" :aria-label="progress" @click="showCompleted">
-        <view><text class="label" :class="themeClass('ink')">{{ progress }}</text><view class="track"><view class="fill" :style="{ width: (works.length ? completed.length / works.length * 100 : 0) + '%' }" /></view></view>
+        <view><text class="label" :class="inkClass">{{ progress }}</text><view class="track"><view class="fill" :style="{ width: (works.length ? completed.length / works.length * 100 : 0) + '%' }" /></view></view>
         <AppIcon name="ant-design:right-outlined" :size="14" />
       </button>
       <PageState :loading="loading" :has-content="loaded" :error="error" @retry="load" />
       <view v-if="loaded" class="columns">
         <view class="rail" :class="themeClass('rail')">
           <button role="button" v-for="(start, index) in ranges" :key="start" class="plain range" hover-class="none" :disabled="firstByRange[index] < 0" @click="jump(firstByRange[index])">
-            <text class="label" :class="firstByRange[index] < 0 ? 'disabled' : activeRange === index ? 'accent' : themeClass('ink')">{{ start }}–{{ start + 49 }}</text>
+            <text class="label" :class="firstByRange[index] < 0 ? 'disabled' : activeRange === index ? 'accent' : inkClass">{{ start }}–{{ start + 49 }}</text>
           </button>
         </view>
         <scroll-view class="feed" scroll-y direction="vertical" :scroll-top="scrollCommand" :refresher-enabled="true" :refresher-triggered="loading" @refresherrefresh="load" @scroll="top = $event.detail.scrollTop">
-          <view v-if="!visible.length" class="notice"><text class="label" :class="themeClass('ink')">暂无符合条件的作品</text></view>
+          <view v-if="!visible.length" class="notice"><text class="label" :class="inkClass">暂无符合条件的作品</text></view>
           <button role="button" v-for="(w, index) in visible" :key="w.workId" class="plain work" :class="{ focused: w.workId === workId, 'focused-dark': w.workId === workId && isDark }" :style="{ height: rowHeight + 'px' }" hover-class="none" :aria-label="'第' + w.rank + '名，' + w.title + (w.completed ? '，' + verb + (w.finishDate ? '，' + w.finishDate : '') : '')" @click="detail = w">
             <view class="cover">
               <LibraryCover :in-load-range="index >= firstRow - 4 && index <= firstRow + windowRows + 4" file-id="" :url="w.coverPath || ''" :title="w.title" :kind="kind" tiny compact />
               <text class="rank-corner">{{ w.rank }}</text>
             </view>
             <view class="work-info">
-              <text class="work-title" :class="themeClass('ink')" :max-lines="2">{{ w.title }}</text>
+              <text class="work-title" :class="inkClass" :max-lines="2">{{ w.title }}</text>
               <CompletionStamp v-if="w.completed" :label="verb" :date="w.finishDate" />
             </view>
           </button>
@@ -158,21 +159,21 @@ function openSource() {
     </view>
     <template #fixed>
       <AdaptiveModal v-if="filterOpen" label="筛选" placement="bottom" dense @close="filterOpen = false">
-        <text class="modal-title" :class="themeClass('ink')">筛选</text>
+        <text class="modal-title" :class="inkClass">筛选</text>
         <view class="choice">
           <view class="choice-copy">
-            <text class="label" :class="themeClass('ink')">未标“{{ verb }}”</text>
-            <text class="help" :class="themeClass('ink')">只显示还没标记为“{{ verb }}”的{{ noun }}</text>
+            <text class="label" :class="inkClass">未标“{{ verb }}”</text>
+            <text class="help" :class="inkClass">只显示还没标记为“{{ verb }}”的{{ noun }}</text>
           </view>
           <MobileSwitch :checked="draft" :aria-label="'未标' + verb" @change="draft = $event.detail.value" />
         </view>
         <template #footer><FormActions expand-primary>
-          <button role="button" class="plain filter-action" hover-class="none" aria-label="取消" @click="filterOpen = false"><text class="label" :class="themeClass('ink')">取消</text></button>
+          <button role="button" class="plain filter-action" hover-class="none" aria-label="取消" @click="filterOpen = false"><text class="label" :class="inkClass">取消</text></button>
           <button role="button" class="plain filter-action" hover-class="none" aria-label="确定" @click="applyFilter"><text class="label green">确定</text></button>
         </FormActions></template>
       </AdaptiveModal>
       <AdaptiveModal v-if="detail" label="作品详情" placement="bottom" show-close @close="detail = null">
-        <view class="detail-row"><view class="cover detail-cover"><LibraryCover file-id="" :url="detail.coverPath || ''" :title="detail.title" :kind="kind" compact /></view><view class="choice-copy"><text class="modal-title" :class="themeClass('ink')">{{ detail.title }}</text><text class="label" :class="themeClass('ink')">豆瓣 Top 250 · 第 {{ detail.rank }} 名</text></view><CompletionStamp v-if="detail.completed" :label="verb" :date="detail.finishDate" /></view>
+        <view class="detail-row"><view class="cover detail-cover"><LibraryCover file-id="" :url="detail.coverPath || ''" :title="detail.title" :kind="kind" compact /></view><view class="choice-copy"><text class="modal-title" :class="inkClass">{{ detail.title }}</text><text class="label" :class="inkClass">豆瓣 Top 250 · 第 {{ detail.rank }} 名</text></view><CompletionStamp v-if="detail.completed" :label="verb" :date="detail.finishDate" /></view>
         <MobileButton label="在豆瓣查看" variant="quiet" @click="openSource" />
       </AdaptiveModal>
     </template>
@@ -191,7 +192,8 @@ function openSource() {
 .heading-row { padding:0 $space-page; justify-content:space-between; min-height:$space-controlMin; }
 .heading { @include type-style('heading'); }
 .accent { color:#b68335; }
-.ink-dark { color:#eee; }
+.ranking-ink { color:#27272a; }
+.ranking-ink-dark { color:#eee; }
 .label { @include type-style('label'); }
 .filter,.range,.progress { min-height:$space-controlMin; justify-content:center; }
 .filter { min-width:$space-controlMin; }
