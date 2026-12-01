@@ -29,8 +29,8 @@ export const figurePaths = {
 
 export function bodyFigureSvg(gender: string | null, dark: boolean): string {
   const paths = gender === 'female' ? figurePaths.female : figurePaths.male;
-  const stroke = dark ? '#858a93' : '#9b9fa6';
+  const stroke = dark ? '#a0a6b1' : '#858a93';
   const fill = gender === 'female' ? (dark ? '#24262b' : '#f8f8f9') : 'none';
   return '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="470" viewBox="0 0 240 470">' +
-    paths.map((path) => '<path d="' + path.d + '" fill="' + (path.detail ? 'none' : fill) + '" stroke="' + stroke + '" stroke-width="' + (path.detail ? '0.85' : '1.15') + '" stroke-linecap="round" stroke-linejoin="round"' + (path.detail ? ' opacity="0.6"' : '') + '/>').join('') + '</svg>';
+    paths.map((path) => '<path d="' + path.d + '" fill="' + (path.detail ? 'none' : fill) + '" stroke="' + stroke + '" stroke-width="' + (path.detail ? '0.85' : '1.5') + '" stroke-linecap="round" stroke-linejoin="round"' + (path.detail ? ' opacity="0.6"' : '') + '/>').join('') + '</svg>';
 }

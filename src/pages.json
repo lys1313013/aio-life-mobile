@@ -137,6 +137,10 @@
         {
           "path": "index",
           "style": { "navigationBarTitleText": "身体数据" }
+        },
+        {
+          "path": "edit",
+          "style": { "navigationBarTitleText": "编辑身体数据" }
         }
       ]
     },

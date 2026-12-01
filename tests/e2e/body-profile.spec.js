@@ -1,5 +1,7 @@
+const { waitForMotion } = require('./support/motion');
 const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures.js');
+const { pullDown } = require('./gestures');
 
 const empty = {
   id: null, version: 0, updateTime: null, bmi: null,
@@ -12,7 +14,7 @@ const empty = {
 const fixture = { ...empty, id: '9223372036854775807', version: 1, updateTime: '2026-10-20T12:00:00', gender: 'male', heightCm: 178, weightKg: 72, bmi: 22.7, bodyFatPercent: 18.5, shoulderWidthCm: 45, chestCm: 94, upperArmCm: 32, forearmCm: 27, waistCm: 80, hipCm: 96, thighCm: 54, calfCm: 36, shoeSize: '42', shoeSystem: 'EU', topSize: 'L', trousersSize: 'W30', inseamCm: 81 };
 
 async function setup(page) {
-  const state = { profile: { ...fixture }, writes: [], reads: 0, failSave: false, failRead: false, delay: 0 };
+  const state = { profile: { ...fixture }, writes: [], reads: 0, failSave: false, failRead: false, delay: 0, readGate: null };
   await page.route(`${test.info().project.use.baseURL}/api/**`, async (route) => {
     const req = route.request(), path = new URL(req.url()).pathname;
     if (path === '/api/body-profile') {
@@ -25,6 +27,7 @@ async function setup(page) {
         state.profile.bmi = data.heightCm && data.weightKg ? Number((data.weightKg / (data.heightCm / 100) ** 2).toFixed(1)) : null;
       } else {
         state.reads++;
+        if (state.readGate) await state.readGate;
         if (state.delay) await new Promise((resolve) => setTimeout(resolve, state.delay));
         if (state.failRead) return route.fulfill({ json: { code: 1, message: '模拟读取失败' } });
       }
@@ -45,9 +48,9 @@ async function setup(page) {
   return state;
 }
 
-for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
+for (const width of [390, 768, 1024, 1440]) for (const theme of ['light', 'dark']) {
   test(`身体数据当前值、清空和失败恢复 ${width} ${theme}`, async ({ page }, testInfo) => {
-    await page.setViewportSize({ width, height: 1000 });
+    await page.setViewportSize({ width, height: width === 1024 ? 768 : 1000 });
     await page.emulateMedia({ colorScheme: theme });
     const state = await setup(page);
     await page.locator('uni-tabbar').getByText('我', { exact: true }).click();
@@ -62,41 +65,78 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.locator('[data-testid="body-bmi"]')).toHaveText('22.7');
     await expect(page.getByRole('combobox', { name: '性别' })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: testInfo.outputPath('profile.png'), fullPage: true });
     const figure = page.locator('.body-figure');
     await expect(figure.locator('img')).toHaveJSProperty('complete', true);
+    await waitForMotion(page);
+    const diagram = page.locator('.body-anatomy');
+    const anatomy = await diagram.boundingBox();
+    const image = await figure.boundingBox();
+    const content = await page.locator('.body-content').boundingBox();
+    expect(content.x).toBeLessThan(16);
+    expect(content.x + content.width).toBeGreaterThan(width - 16);
+    expect(Math.abs(image.x + image.width / 2 - (anatomy.x + anatomy.width / 2))).toBeLessThan(2);
+    expect(anatomy.width / anatomy.height).toBeCloseTo(400 / 382, 2);
+    expect(image.width / anatomy.width).toBeCloseTo(184 / 400, 2);
+    expect(image.height / anatomy.height).toBeCloseTo(364 / 382, 2);
+    if (width >= 768) expect(anatomy.width).toBeGreaterThan(640);
+    const guides = page.locator('.measure-line');
+    await expect(guides).toHaveCount(8);
+    for (const guide of await guides.all()) await expect(guide).toBeVisible();
+    const shoulderGuide = await guides.first().boundingBox();
+    expect((shoulderGuide.y - anatomy.y) / anatomy.height).toBeCloseTo(0.09 + 25 / 382, 2);
+    const clothing = page.getByRole('button', { name: '穿戴尺码与身体长度', exact: true });
+    await expect(clothing).toBeInViewport();
+    const metrics = page.locator('.body-primary');
+    const summary = await metrics.boundingBox();
+    if (width >= 1024) expect(summary.x).toBeGreaterThanOrEqual(anatomy.x + anatomy.width);
+    else expect(summary.y + summary.height).toBeLessThanOrEqual(anatomy.y);
+    await page.screenshot({ path: testInfo.outputPath('profile.png'), fullPage: true });
+    if (width === 768) {
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await expect(page.locator('.body-details').locator('.body-primary')).toBeVisible();
+      const landscape = await diagram.boundingBox();
+      const landscapeFigure = await figure.boundingBox();
+      expect((await metrics.boundingBox()).x).toBeGreaterThanOrEqual(landscape.x + landscape.width);
+      expect(landscapeFigure.width / landscape.width).toBeCloseTo(image.width / anatomy.width, 2);
+      await expect(clothing).toBeInViewport();
+      await page.setViewportSize({ width, height: 1000 });
+      await expect(page.locator('.body-details').locator('.body-primary')).toHaveCount(0);
+    }
     await page.getByRole('button', { name: '编辑上臂围', exact: true }).click();
-    const dialog = page.getByRole('dialog');
-    await dialog.locator('[aria-label="上臂围（cm）"] input').fill('33.5');
+    await expect(page).toHaveURL(/pages\/body-profile\/edit\?field=upperArmCm$/);
+    const editor = page.getByRole('region', { name: '编辑上臂围', exact: true });
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await editor.locator('[aria-label="上臂围（cm）"] input').fill('33.5');
     state.failSave = true;
-    await dialog.getByRole('button', { name: '保存', exact: true }).click();
-    await expect(dialog.getByRole('alert')).toHaveText('模拟保存失败');
-    await expect(dialog.locator('[aria-label="上臂围（cm）"] input')).toHaveValue('33.5');
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText('模拟保存失败');
+    await expect(editor.locator('[aria-label="上臂围（cm）"] input')).toHaveValue('33.5');
     await page.screenshot({ path: testInfo.outputPath('editor-error.png'), fullPage: true });
     state.failSave = false;
     const reads = state.reads;
-    await dialog.getByRole('button', { name: '保存', exact: true }).click();
-    await expect(dialog).toHaveCount(0);
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(page).toHaveURL(/pages\/body-profile\/index$/);
     expect(state.profile.upperArmCm).toBe(33.5);
     expect(state.reads).toBe(reads);
     await page.getByRole('button', { name: '编辑体重', exact: true }).click();
     await page.locator('[aria-label="体重（kg）"] input').fill('80');
-    await page.getByRole('dialog').getByRole('button', { name: '保存', exact: true }).click();
+    await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(page.locator('[data-testid="body-bmi"]')).toHaveText('25.2');
     await page.getByRole('button', { name: '编辑身高', exact: true }).click();
     await page.locator('[aria-label="身高（cm）"] input').fill('');
-    await page.getByRole('dialog').getByRole('button', { name: '保存', exact: true }).click();
+    await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(page.locator('[data-testid="body-bmi"]')).toHaveText('—');
     expect(state.profile.heightCm).toBeNull();
     await page.getByRole('button', { name: '编辑身体数据', exact: true }).click();
     await expect(page.locator('[aria-label="性别"]')).toBeVisible();
-    await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click();
+    await page.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(page).toHaveURL(/pages\/body-profile\/index$/);
     await page.getByRole('button', { name: '穿戴尺码与身体长度', exact: true }).click();
     await expect(page.getByText('42 码', { exact: true })).toBeVisible();
   });
 }
 
-test('空态及延迟读取布局稳定，首次失败禁编辑并可重试', async ({ page }) => {
+test('空态与刷新布局稳定，首次失败禁编辑并可重试', async ({ page }) => {
   const state = await setup(page);
   state.failRead = true;
   await page.goto('/#/pages/body-profile/index');
@@ -111,10 +151,44 @@ test('空态及延迟读取布局稳定，首次失败禁编辑并可重试', as
   await expect(page.locator('[data-testid="body-bmi"]')).toHaveText('—');
   await page.getByRole('button', { name: '编辑上臂围', exact: true }).click();
   await page.locator('[aria-label="上臂围（cm）"] input').fill('32');
-  await page.getByRole('dialog').getByRole('button', { name: '保存', exact: true }).click();
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page).toHaveURL(/pages\/body-profile\/index$/);
   expect(state.profile.id).toBe(fixture.id);
   expect(state.profile.version).toBe(1);
   expect(state.profile.upperArmCm).toBe(32);
+
+  state.failRead = true;
+  await page.goto('/#/pages/body-profile/edit?field=upperArmCm');
+  await expect(page.getByRole('alert')).toContainText('模拟读取失败');
+  await expect(page.getByRole('button', { name: '保存', exact: true })).toHaveCount(0);
+  state.failRead = false;
+  await page.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(page.locator('[aria-label="上臂围（cm）"] input')).toHaveValue('32');
+  await page.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(page).toHaveURL(/pages\/body-profile\/index$/);
+  expect(state.writes).toHaveLength(1);
+
+  const content = page.locator('.body-content'), bmi = page.locator('[data-testid="body-bmi"]');
+  await expect(content).toHaveAttribute('aria-busy', 'false');
+  await waitForMotion(page);
+  const anatomy = page.locator('.body-anatomy');
+  const beforeRefresh = await anatomy.boundingBox();
+  state.delay = 0;
+  state.profile = { ...fixture };
+  let finishRead;
+  state.readGate = new Promise(resolve => { finishRead = resolve; });
+  try {
+    await pullDown(page, '.mobile-page-scroll');
+    await expect(content).toHaveAttribute('aria-busy', 'true');
+    await expect(bmi).toHaveText('—');
+    expect((await anatomy.boundingBox()).height).toBe(beforeRefresh.height);
+  } finally {
+    finishRead();
+    state.readGate = null;
+  }
+  await expect(bmi).toHaveText('22.7');
+  await expect(content).toHaveAttribute('aria-busy', 'false');
+  expect((await anatomy.boundingBox()).height).toBe(beforeRefresh.height);
 });
 
 test('个人中心不再提供身体数据入口', async ({ page }) => {
@@ -132,13 +206,13 @@ test('编辑中切换性别、测量口径和鞋码类型，不改写其他身�
   await expect(page.locator('[data-testid="body-bmi"]')).toHaveText('22.7');
   const originalFigure = await page.locator('.body-figure img').getAttribute('src');
   await page.getByRole('button', { name: '编辑身体数据', exact: true }).click();
-  const dialog = page.getByRole('dialog');
+  const editor = page.getByRole('region', { name: '编辑身体数据', exact: true });
   for (const [label, value] of [['性别', '女'], ['四肢围度测量侧别', '右侧'], ['上臂测量状态', '屈臂收缩']]) {
-    await dialog.locator(`uni-picker[aria-label="${label}"]`).click();
+    await editor.locator(`uni-picker[aria-label="${label}"]`).click();
     await page.locator('.uni-picker-select:visible').getByText(value, { exact: true }).click();
   }
-  await dialog.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page).toHaveURL(/pages\/body-profile\/index$/);
   expect(state.profile).toMatchObject({ gender: 'female', measurementSide: 'right', armState: 'flexed', heightCm: 178, weightKg: 72 });
   expect(await page.locator('.body-figure img').getAttribute('src')).not.toBe(originalFigure);
   await page.getByRole('button', { name: '穿戴尺码与身体长度', exact: true }).click();
@@ -146,13 +220,13 @@ test('编辑中切换性别、测量口径和鞋码类型，不改写其他身�
   await page.locator('uni-picker[aria-label="鞋码类型"]').click();
   await page.locator('.uni-picker-select:visible').getByText('美码', { exact: true }).click();
   await page.locator('[aria-label="鞋码"] input').fill('9');
-  await page.getByRole('dialog').getByRole('button', { name: '保存', exact: true }).click();
+  await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.getByText('美码 9', { exact: true })).toBeVisible();
   expect(state.profile).toMatchObject({ shoeSize: '9', shoeSystem: 'US', heightCm: 178 });
 });
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
-  test(`身体数据禁用指标保持透明 ${width} 应用${theme} 系统相反主题`, async ({ page }, testInfo) => {
+  test(`身体数据概览与禁用指标保持透明 ${width} 应用${theme} 系统相反主题`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ colorScheme: theme === 'dark' ? 'light' : 'dark' });
     await page.addInitScript(value => localStorage.setItem('aio-life-mobile.theme.v1', value), theme);
@@ -162,9 +236,11 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const height = page.getByRole('button', { name: '编辑身高', exact: true });
     const shoulder = page.getByRole('button', { name: '编辑肩宽', exact: true });
     const transparent = 'rgba(0, 0, 0, 0)';
-    const background = theme === 'dark' ? 'rgb(28, 30, 34)' : 'rgb(255, 255, 255)';
-    await expect(page.locator('.body-card')).toHaveCSS('background-color', background);
-    await expect(page.locator('.body-card')).toHaveAttribute('aria-busy', 'true');
+    const background = theme === 'dark' ? 'rgb(17, 18, 21)' : 'rgb(240, 242, 245)';
+    const content = page.locator('.body-content');
+    await expect(page.locator('.mobile-page').filter({ has: content })).toHaveCSS('background-color', background);
+    await expect(content).toHaveCSS('background-color', transparent);
+    await expect(content).toHaveAttribute('aria-busy', 'true');
     for (const metric of [height, shoulder]) {
       await expect(metric).toHaveAttribute('disabled', 'true');
       await expect(metric).toHaveCSS('background-color', transparent);

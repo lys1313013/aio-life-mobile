@@ -14,6 +14,12 @@ export const measurements = [
   { key: 'inseamCm', label: '腿内侧长', unit: 'cm' },
 ] as const;
 
+export const clothing = [
+  { key: 'topSize', label: '上衣' },
+  { key: 'trousersSize', label: '裤子' },
+  { key: 'shoeSize', label: '鞋码' },
+] as const;
+
 export type MeasurementKey = (typeof measurements)[number]['key'];
 export type BodyProfileRequest = Record<MeasurementKey, null | number> & {
   armState: 'flexed' | 'relaxed' | null;

@@ -1,0 +1,270 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { onBackPress, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
+import FormActions from '../../components/FormActions.uvue';
+import FormField from '../../components/FormField.uvue';
+import FormSkeleton from '../../components/FormSkeleton.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import MobilePage from '../../components/MobilePage.uvue';
+import PageHeader from '../../components/PageHeader.uvue';
+import PageState from '../../components/PageState.uvue';
+import { restoreSession, session } from '../../services/session.ts';
+import { themeClass } from '../../services/theme.ts';
+import spacing from '../../styles/spacing.json';
+import { getBodyProfile, saveBodyProfile } from './api.ts';
+import { bodyProfileUrl, takeBodyEditorSource } from './editor-navigation.ts';
+import { clothing, emptyProfile, measurements, parseMeasurement, profilePayload } from './model.ts';
+import type { BodyProfile, BodyProfileRequest } from './model.ts';
+
+type EditorField = {
+  key: string;
+  label: string;
+  inputType?: 'digit';
+  options?: string[];
+  placeholder?: string;
+};
+type EditorSection = { title: string; rows: EditorField[][] };
+
+const genders = ['未设置', '男', '女'], sides = ['未设置', '左侧', '右侧'], states = ['未设置', '自然放松', '屈臂收缩'];
+const shoeSystems = ['欧码（EU）', '中国码（mm）', '美码', '英码'];
+const shoeCodes = ['EU', 'CN', 'US', 'UK'] as const;
+const measurementFields: EditorField[] = measurements.map(field => ({
+  key: field.key, label: field.label + '（' + field.unit + '）', inputType: 'digit', placeholder: '未填写',
+}));
+const contextRow: EditorField[] = [
+  { key: 'measurementSide', label: '四肢围度测量侧别', options: sides },
+  { key: 'armState', label: '上臂测量状态', options: states },
+];
+const shoeRow: EditorField[] = [
+  { key: 'shoeSystem', label: '鞋码类型', options: shoeSystems },
+  { key: 'shoeSize', label: '鞋码', inputType: 'digit', placeholder: '例如 42' },
+];
+const clothingRow: EditorField[] = [
+  { key: 'topSize', label: '上衣尺码', placeholder: '例如 L' },
+  { key: 'trousersSize', label: '裤子尺码', placeholder: '例如 W30 / L32' },
+];
+
+const allSections: EditorSection[] = [
+  { title: '基础数据', rows: [[{ key: 'gender', label: '性别', options: genders }, measurementFields[2]], measurementFields.slice(0, 2)] },
+  { title: '身体测量', rows: [
+    measurementFields.slice(3, 5), measurementFields.slice(5, 7),
+    measurementFields.slice(7, 9), measurementFields.slice(9, 11), contextRow,
+  ] },
+  { title: '穿戴尺码与身体长度', rows: [[measurementFields[11]], clothingRow, shoeRow] },
+];
+const limbFields = ['upperArmCm', 'forearmCm', 'thighCm', 'calfCm'];
+
+const editing = ref('all');
+const title = computed(() => '编辑' + (
+  measurements.find(field => field.key === editing.value)?.label
+  || clothing.find(field => field.key === editing.value)?.label
+  || '身体数据'
+));
+const sections = computed<EditorSection[]>(() => {
+  if (editing.value === 'all') return allSections;
+  if (editing.value === 'shoeSize') return [{ title: '', rows: [shoeRow] }];
+  const field = [...measurementFields, ...clothingRow].find(item => item.key === editing.value);
+  if (!field) return allSections;
+  const rows = [[field]];
+  if (limbFields.includes(editing.value)) rows.push(contextRow);
+  return [{ title: '', rows }];
+});
+const skeletonRows = computed(() => sections.value.flatMap(section => {
+  const rows = section.rows.map(row => row.length === 2 ? 'pair' : 'field');
+  return section.title ? ['section', ...rows] : rows;
+}));
+
+const draft = ref<Record<string, string> | null>(null);
+const loading = ref(false), saving = ref(false), showHelp = ref(false);
+const loadError = ref(''), formError = ref('');
+let snapshot = emptyProfile(), generation = 0, disposed = false;
+let acceptProfile: ((profile: BodyProfile) => void) | undefined;
+
+function setDraft(data: BodyProfile) {
+  snapshot = { ...emptyProfile(), ...data };
+  const values: Record<string, string> = {};
+  for (const field of measurements) {
+    const value = snapshot[field.key];
+    values[field.key] = value === null ? '' : String(value);
+  }
+  values.gender = snapshot.gender === 'male' ? '男' : snapshot.gender === 'female' ? '女' : '未设置';
+  values.measurementSide = snapshot.measurementSide === 'left' ? '左侧' : snapshot.measurementSide === 'right' ? '右侧' : '未设置';
+  values.armState = snapshot.armState === 'relaxed' ? '自然放松' : snapshot.armState === 'flexed' ? '屈臂收缩' : '未设置';
+  values.topSize = snapshot.topSize || '';
+  values.trousersSize = snapshot.trousersSize || '';
+  values.shoeSize = snapshot.shoeSize || '';
+  values.shoeSystem = shoeSystems[Math.max(0, shoeCodes.indexOf(snapshot.shoeSystem || 'EU'))];
+  draft.value = values;
+}
+
+onLoad(query => {
+  const key = String(query?.field || 'all');
+  if (measurements.some(field => field.key === key) || clothing.some(field => field.key === key)) editing.value = key;
+  restoreSession();
+  const source = takeBodyEditorSource(editing.value);
+  if (source) {
+    acceptProfile = source.acceptProfile;
+    setDraft(source.profile);
+  }
+});
+onShow(() => {
+  restoreSession();
+  if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return; }
+  if (!draft.value && !loadError.value) load();
+});
+onBackPress(() => saving.value);
+onUnload(() => { disposed = true; acceptProfile = undefined; });
+watch(() => session.token, () => {
+  generation++;
+  snapshot = emptyProfile();
+  draft.value = null;
+  acceptProfile = undefined;
+  loading.value = saving.value = false;
+  loadError.value = formError.value = '';
+  if (!disposed && session.token) load();
+}, { flush: 'sync' });
+
+function valid(version: number, token: string) { return !disposed && generation === version && session.token === token; }
+
+async function load() {
+  if (loading.value || saving.value || !session.token) return;
+  const version = ++generation, token = session.token;
+  loading.value = true;
+  loadError.value = formError.value = '';
+  try {
+    const data = await getBodyProfile();
+    if (!valid(version, token)) return;
+    setDraft(data);
+    acceptProfile?.(data);
+  } catch (failure) {
+    if (!valid(version, token)) return;
+    const message = failure.message || '读取失败，请重试';
+    if (draft.value) formError.value = message;
+    else loadError.value = message;
+  } finally {
+    if (valid(version, token)) loading.value = false;
+  }
+}
+
+function leave() {
+  if (saving.value) return;
+  if (getCurrentPages().length < 2) { uni.redirectTo({ url: bodyProfileUrl }); return; }
+  uni.navigateBack({ fail: () => uni.redirectTo({ url: bodyProfileUrl }) });
+}
+
+async function save() {
+  const values = draft.value;
+  if (!values || saving.value || loading.value) return;
+  let payload: BodyProfileRequest;
+  try {
+    const current = { ...snapshot };
+    for (const field of measurements) current[field.key] = parseMeasurement(values[field.key], field.key);
+    current.gender = values.gender === '男' ? 'male' : values.gender === '女' ? 'female' : null;
+    current.measurementSide = values.measurementSide === '左侧' ? 'left' : values.measurementSide === '右侧' ? 'right' : null;
+    current.armState = values.armState === '自然放松' ? 'relaxed' : values.armState === '屈臂收缩' ? 'flexed' : null;
+    current.topSize = values.topSize;
+    current.trousersSize = values.trousersSize;
+    current.shoeSize = values.shoeSize;
+    current.shoeSystem = shoeCodes[shoeSystems.indexOf(values.shoeSystem)];
+    payload = profilePayload(current);
+  } catch (failure) {
+    formError.value = failure.message;
+    return;
+  }
+  const version = ++generation, token = session.token;
+  saving.value = true;
+  formError.value = '';
+  try {
+    const data = await saveBodyProfile(payload);
+    if (!valid(version, token)) return;
+    setDraft(data);
+    acceptProfile?.(data);
+    saving.value = false;
+    leave();
+  } catch (failure) {
+    if (valid(version, token)) formError.value = failure.message || '保存失败，请重试';
+  } finally {
+    if (valid(version, token)) saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <MobilePage refresh-disabled :content-max-width="spacing.formContentMax">
+    <PageHeader :title="title" back :content-max-width="spacing.formContentMax" @back="leave" />
+    <view class="ui-page-body">
+      <PageState :loading="loading" :error="loadError" :has-content="!!draft" @retry="load">
+        <template #loading>
+          <view class="editor-card" :class="themeClass('editor-card')">
+            <FormSkeleton :rows="skeletonRows" :actions="false" label="正在读取身体数据" />
+          </view>
+        </template>
+        <view v-if="draft" class="body-editor" role="region" :aria-label="title">
+          <view v-for="(section, index) in sections" :key="index" class="editor-card" :class="themeClass('editor-card')">
+            <text v-if="section.title" class="editor-section-title" :class="themeClass('editor-section-title')" role="heading" aria-level="2">{{ section.title }}</text>
+            <view v-for="row in section.rows" :key="row[0].key" class="editor-row">
+              <FormField v-for="field in row" :key="field.key" v-model="draft[field.key]" compact stretch
+                :label="field.label" :kind="field.options ? 'selector' : 'text'" :options="field.options"
+                :input-type="field.inputType" :placeholder="field.placeholder" :disabled="saving || loading" />
+            </view>
+          </view>
+        </view>
+      </PageState>
+    </view>
+    <template #fixed>
+      <view v-if="draft" class="editor-footer" :class="themeClass('editor-footer')" role="region" aria-label="表单操作">
+        <view class="editor-footer-content">
+          <text v-if="formError" class="editor-error" :class="themeClass('editor-error')" role="alert">{{ formError }}</text>
+          <text v-if="showHelp" class="editor-help" :class="themeClass('editor-help')">留空并保存可清除对应数据。鞋码按所选类型填写，欧码例如 38、42，中国码以毫米计。</text>
+          <FormActions>
+            <template #secondary>
+              <MobileButton label="填写说明" icon="ant-design:question-circle-outlined" variant="ghost"
+                :aria-expanded="showHelp" :disabled="saving || loading" @click="showHelp = !showHelp" />
+              <MobileButton v-if="formError" label="放弃并重新读取" variant="ghost" :disabled="saving || loading" @click="load" />
+            </template>
+            <MobileButton label="取消" variant="quiet" :disabled="saving" @click="leave" />
+            <MobileButton label="保存" :loading="saving" :disabled="loading" @click="save" />
+          </FormActions>
+        </view>
+      </view>
+    </template>
+  </MobilePage>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/text-colors' as *;
+@use '../../styles/typography' as *;
+
+.body-editor { display: flex; flex-direction: column; gap: $space-section; }
+.editor-card { display: flex; flex-direction: column; box-sizing: border-box; padding: $space-card; gap: $space-form; border-radius: 16px; background-color: $theme-surface-light; }
+.editor-card-dark { background-color: $theme-surface-dark; }
+.editor-row { display: flex; flex-direction: row; gap: $space-inline; }
+.editor-section-title { @include type-style('body-strong'); color: #27272a; }
+.editor-section-title-dark { color: #eeeeef; }
+.editor-footer {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  align-items: center;
+  border-top: $space-hairline solid #e4e6eb;
+  background-color: $theme-surface-light;
+}
+.editor-footer-dark { border-top-color: #373b44; background-color: $theme-surface-dark; }
+.editor-footer-content {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: $space-formContentMax;
+  box-sizing: border-box;
+  gap: $space-detail;
+  padding: $space-inline $space-page;
+  padding-bottom: calc($space-inline + env(safe-area-inset-bottom));
+}
+.editor-help, .editor-error { @include type-style('caption'); color: $text-secondary-light; }
+.editor-help-dark { color: $text-secondary-dark; }
+.editor-error { color: #b54747; }
+.editor-error-dark { color: #f28b82; }
+</style>

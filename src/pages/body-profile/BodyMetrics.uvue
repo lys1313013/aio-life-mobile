@@ -1,0 +1,70 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import AppIcon from '../../components/AppIcon.uvue';
+import { themeClass } from '../../services/theme.ts';
+import { calculateBmi, measurements, measurementText } from './model.ts';
+import type { BodyProfile } from './model.ts';
+
+const props = defineProps<{ profile: BodyProfile; compact: boolean; disabled: boolean; itemStyle: object; tileHeight: number }>();
+const emit = defineEmits(['edit']);
+const primary = measurements.slice(0, 2);
+const bmi = computed(() => calculateBmi(props.profile.heightCm, props.profile.weightKg));
+
+function explainBmi() {
+  uni.showModal({ title: 'BMI', content: '体重（kg）÷ 身高（m）的平方，根据当前数据自动计算。', showCancel: false });
+}
+</script>
+
+<template>
+  <view class="body-primary">
+    <button v-for="field in primary" :key="field.key" hover-class="none" role="button" class="primary-item"
+      :class="{ 'summary-item-compact': compact }" :style="[itemStyle, { minHeight: tileHeight + 'px' }]"
+      :disabled="disabled" :aria-label="'编辑' + field.label" @click="emit('edit', field.key)">
+      <text class="metric-label" :class="themeClass('metric-label')">{{ field.label }}</text>
+      <view class="metric-row">
+        <text class="metric-value" :class="themeClass('metric-value')">{{ measurementText(profile[field.key]) }}</text>
+        <text class="metric-unit" :class="themeClass('metric-unit')">{{ field.unit }}</text>
+      </view>
+    </button>
+    <view class="primary-item" :class="{ 'summary-item-compact': compact }" :style="[itemStyle, { minHeight: tileHeight + 'px' }]">
+      <view class="bmi-label">
+        <text class="metric-label" :class="themeClass('metric-label')">BMI</text>
+        <button hover-class="none" role="button" class="bmi-help" aria-label="BMI计算方式" @click="explainBmi">
+          <AppIcon name="ant-design:question-circle-outlined" :size="12" />
+        </button>
+      </view>
+      <text class="metric-value" :class="themeClass('metric-value')" aria-live="polite" data-testid="body-bmi">{{ measurementText(bmi) }}</text>
+    </view>
+    <button hover-class="none" role="button" class="primary-item"
+      :class="{ 'summary-item-compact': compact }" :style="[itemStyle, { minHeight: tileHeight + 'px' }]"
+      :disabled="disabled" aria-label="编辑体脂率" @click="emit('edit', 'bodyFatPercent')">
+      <text class="metric-label" :class="themeClass('metric-label')">体脂率</text>
+      <view class="metric-row">
+        <text class="metric-value" :class="themeClass('metric-value')">{{ measurementText(profile.bodyFatPercent) }}</text>
+        <text class="metric-unit" :class="themeClass('metric-unit')">%</text>
+      </view>
+    </button>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/text-colors' as *;
+.body-primary { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-inline; }
+.primary-item { width: calc((100% - $space-inline * 3) / 4); margin: 0; padding: 0; display: flex; flex-direction: column; align-items: flex-start; @include button-background(transparent); border: 0; text-align: left; }
+.metric-label { @include type-style('caption'); color: $text-secondary-light; }
+.metric-label-dark { color: $text-secondary-dark; }
+.metric-row { display: flex; flex-direction: row; align-items: baseline; gap: $space-detail; }
+.metric-value { @include type-style('hero'); color: #27272a; }
+.metric-value-dark { color: #eeeeef; }
+.metric-unit { @include type-style('badge'); color: $text-secondary-light; }
+.metric-unit-dark { color: $text-secondary-dark; }
+.bmi-label { display: flex; flex-direction: row; align-items: center; gap: $space-detail; height: 18px; }
+.bmi-help { min-width: $space-controlMin; height: $space-controlMin; margin: calc((18px - $space-controlMin) / 2) 0; padding: 0; display: flex; align-items: center; justify-content: flex-start; background: transparent; }
+.summary-item-compact { width: calc((100% - $space-inline) / 2); }
+/* #ifdef WEB || MP-WEIXIN */
+.primary-item::after, .bmi-help::after { border: 0; }
+/* #endif */
+</style>

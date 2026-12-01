@@ -1,58 +1,85 @@
 <script setup lang="ts">
-import ModalMotion from "../../components/ModalMotion.uvue";
 import type { BodyProfile, MeasurementKey } from './model.ts';
 import { computed, ref, watch } from 'vue';
 import { onHide, onShow, onUnload } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
-import AdaptiveModal from '../../components/AdaptiveModal.uvue';
-import FormField from '../../components/FormField.uvue';
-import FormActions from '../../components/FormActions.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import { iconSource } from '../../services/icon-source.ts';
 import { isDark, themeClass } from '../../services/theme.ts';
+import { navigationLayout } from '../../services/navigation-layout.ts';
 import { session, restoreSession } from '../../services/session.ts';
 import { useAppLayout } from '../../services/app-layout.ts';
-import { getBodyProfile, saveBodyProfile } from './api.ts';
+import { useWindowResize } from '../../services/window-resize.ts';
+import spacing from '../../styles/spacing.json';
+import { getBodyProfile } from './api.ts';
+import { openBodyEditor } from './editor-navigation.ts';
+import BodyMetrics from './BodyMetrics.uvue';
 import { bodyFigureSvg } from './figure.ts';
-import { calculateBmi, emptyProfile, measurements, measurementText, parseMeasurement, profilePayload, shoeText } from './model.ts';
-const modalMotion0 = ref<{ close: () => void } | null>(null);
-
+import { clothing, emptyProfile, measurements, measurementText, shoeText } from './model.ts';
 
 const { appGridItem } = useAppLayout();
 const profile = ref<BodyProfile>(emptyProfile());
-const ready = ref(false), loading = ref(false), refreshing = ref(false), saving = ref(false);
-const error = ref(''), formError = ref(''), editing = ref('all');
-const form = ref<Record<string, string> | null>(null);
-let snapshot = emptyProfile(), generation = 0, active = false;
+const ready = ref(false), loading = ref(false), refreshing = ref(false), openingEditor = ref(false);
+const error = ref('');
+let generation = 0, active = false;
+
 const dimensions = measurements.filter((field) => 'side' in field);
-const primary = measurements.slice(0, 2);
-const primaryStyle = computed(() => appGridItem(2, 'inline', [[480, 4]]));
-const editingFields = computed(() => measurements.filter((field) => editing.value === 'all' || field.key === editing.value));
-const bmi = computed(() => calculateBmi(profile.value.heightCm, profile.value.weightKg));
 const figure = computed(() => iconSource(bodyFigureSvg(profile.value.gender, isDark.value), 470));
-const limbContext = computed(() => editing.value === 'all' || ['upperArmCm', 'forearmCm', 'thighCm', 'calfCm'].includes(editing.value));
-const clothing = [{ key: 'topSize', label: '上衣' }, { key: 'trousersSize', label: '裤子' }, { key: 'shoeSize', label: '鞋码' }] as const;
 const showClothing = ref(false);
-const clothingEdit = computed(() => editing.value === 'all' || clothing.some((field) => field.key === editing.value));
-const genders = ['未设置', '男', '女'], sides = ['未设置', '左侧', '右侧'], states = ['未设置', '自然放松', '屈臂收缩'];
-const shoeSystems = ['欧码（EU）', '中国码（mm）', '美码', '英码'];
-const shoeCodes = ['EU', 'CN', 'US', 'UK'];
+
+const viewport = ref(uni.getWindowInfo());
+function updateViewport() { viewport.value = uni.getWindowInfo(); }
+useWindowResize(updateViewport);
+const compact = computed(() => viewport.value.windowWidth < 480);
+const landscape = computed(() => viewport.value.windowWidth >= 900 && viewport.value.windowWidth > viewport.value.windowHeight);
+const compactColumns = computed(() => compact.value || landscape.value);
+const summaryItemStyle = computed(() => appGridItem(2, 'inline', landscape.value ? [] : [[480, 4]]));
+const contentWidth = computed(() => Math.max(0, viewport.value.windowWidth - 2 * spacing.page));
+const sideWidth = computed(() => Math.round(Math.min(360, contentWidth.value * 0.28)));
+const metricTileHeight = 68;
+// 示意图、引导线和标注锚点共用一组坐标。横屏为上方指标和下方尺码入口预留高度。
+const diagram = { width: 400, height: 382, figureWidth: 184, figureHeight: 364, figureEdge: 58, labelWidth: 68, labelAnchor: 25 };
+const anatomy = computed(() => {
+  const { windowHeight, statusBarHeight, safeAreaInsets } = viewport.value;
+  // 竖屏为摘要和默认收起的尺码区预留空间，横屏由右栏容纳这些内容。
+  const summaryHeight = compact.value ? 2 * metricTileHeight + spacing.inline : metricTileHeight;
+  const detailsHeight = spacing.controlMin + spacing.inline + spacing.hairline;
+  const surroundingHeight = landscape.value ? 0 : summaryHeight + detailsHeight + 2 * spacing.section;
+  let capsule = null;
+  // #ifdef MP-WEIXIN
+  capsule = uni.getMenuButtonBoundingClientRect();
+  // #endif
+  const { navigationHeight } = navigationLayout(viewport.value, capsule, spacing);
+  const availableHeight = windowHeight - navigationHeight - (statusBarHeight || 0) - (safeAreaInsets?.bottom || 0) - 2 * spacing.page;
+  const heightLimit = Math.max(280, availableHeight - surroundingHeight);
+  const widthLimit = contentWidth.value - (landscape.value ? sideWidth.value + spacing.section : 0);
+  const width = Math.max(0, Math.min(widthLimit, heightLimit * diagram.width / diagram.height));
+  const scale = width / diagram.width;
+  const labelWidth = compact.value ? 60 : diagram.labelWidth;
+  const guideStart = Math.max(labelWidth + spacing.inline, (diagram.labelWidth + spacing.inline) * scale);
+  const guideWidth = Math.max(0, width / 2 - guideStart - diagram.figureEdge * scale);
+  return { width, height: diagram.height * scale, scale, labelWidth, guideStart, guideWidth };
+});
+const anatomyLabels = computed(() => dimensions.map(field => {
+  const guideTop = (diagram.height * field.top / 100 + diagram.labelAnchor) * anatomy.value.scale;
+  return { ...field, guideTop, labelTop: guideTop - diagram.labelAnchor };
+}));
 
 function valid(version: number, token: string) { return active && generation === version && session.token === token; }
 function suspend() {
-  active = false; generation++;
-  loading.value = saving.value = refreshing.value = false;
-  form.value = null;
+  active = false;
+  generation++;
+  loading.value = refreshing.value = false;
 }
 function reset() {
   generation++;
-  profile.value = emptyProfile(); ready.value = false;
-  loading.value = saving.value = refreshing.value = false;
-  error.value = formError.value = '';
-  form.value = null; snapshot = emptyProfile(); showClothing.value = false;
+  profile.value = emptyProfile();
+  ready.value = loading.value = refreshing.value = openingEditor.value = false;
+  error.value = '';
+  showClothing.value = false;
 }
 watch(() => session.token, () => {
   reset();
@@ -61,19 +88,27 @@ watch(() => session.token, () => {
 onHide(suspend);
 onUnload(() => { suspend(); reset(); });
 onShow(() => {
-  restoreSession(); active = true;
+  restoreSession();
+  active = true;
+  updateViewport();
   if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return; }
+  if (openingEditor.value) {
+    openingEditor.value = false;
+    return;
+  }
   load();
 });
 
 async function load() {
-  if (loading.value || saving.value || form.value) return;
+  if (loading.value || openingEditor.value) return;
   const version = ++generation, token = session.token;
-  loading.value = true; error.value = '';
+  loading.value = true;
+  error.value = '';
   try {
     const data = await getBodyProfile();
     if (!valid(version, token)) return;
-    profile.value = { ...emptyProfile(), ...data }; ready.value = true;
+    profile.value = { ...emptyProfile(), ...data };
+    ready.value = true;
   } catch (failure) {
     if (valid(version, token)) error.value = failure.message || '读取失败，请重试';
   } finally {
@@ -81,54 +116,19 @@ async function load() {
   }
 }
 async function refresh() {
-  if (loading.value || saving.value || form.value || refreshing.value) return;
+  if (loading.value || openingEditor.value || refreshing.value) return;
   refreshing.value = true;
   const token = session.token;
   const task = load(), version = generation;
   try { await task; } finally { if (valid(version, token)) refreshing.value = false; }
 }
 function edit(key = 'all') {
-  if (!ready.value || loading.value || saving.value) return;
-  editing.value = key; formError.value = ''; snapshot = { ...profile.value };
-  const values: Record<string, string> = {};
-  for (const field of measurements) values[field.key] = snapshot[field.key] === null ? '' : String(snapshot[field.key]);
-  values.gender = snapshot.gender === 'male' ? '男' : snapshot.gender === 'female' ? '女' : '未设置';
-  values.measurementSide = snapshot.measurementSide === 'left' ? '左侧' : snapshot.measurementSide === 'right' ? '右侧' : '未设置';
-  values.armState = snapshot.armState === 'relaxed' ? '自然放松' : snapshot.armState === 'flexed' ? '屈臂收缩' : '未设置';
-  values.shoeSystem = shoeSystems[Math.max(0, shoeCodes.indexOf(snapshot.shoeSystem || 'EU'))];
-  values.topSize = snapshot.topSize || ''; values.trousersSize = snapshot.trousersSize || ''; values.shoeSize = snapshot.shoeSize || '';
-  form.value = values;
-}
-function close() { if (!saving.value) form.value = null; }
-async function reload() { close(); await load(); }
-async function save() {
-  if (!form.value || saving.value) return;
-  let payload;
-  try {
-    const current = { ...snapshot };
-    for (const field of measurements) current[field.key] = parseMeasurement(form.value[field.key], field.key);
-    current.gender = form.value.gender === '男' ? 'male' : form.value.gender === '女' ? 'female' : null;
-    current.measurementSide = form.value.measurementSide === '左侧' ? 'left' : form.value.measurementSide === '右侧' ? 'right' : null;
-    current.armState = form.value.armState === '自然放松' ? 'relaxed' : form.value.armState === '屈臂收缩' ? 'flexed' : null;
-    current.topSize = form.value.topSize; current.trousersSize = form.value.trousersSize;
-    current.shoeSize = form.value.shoeSize; current.shoeSystem = shoeCodes[shoeSystems.indexOf(form.value.shoeSystem)] as BodyProfile['shoeSystem'];
-    payload = profilePayload(current);
-  } catch (failure) { formError.value = failure.message; return; }
-  const version = ++generation, token = session.token;
-  saving.value = true; formError.value = '';
-  try {
-    const data = await saveBodyProfile(payload);
-    if (!valid(version, token)) return;
-    profile.value = { ...emptyProfile(), ...data }; form.value = null;
-  } catch (failure) {
-    if (valid(version, token)) formError.value = failure.message || '保存失败，请重试';
-  } finally { if (valid(version, token)) saving.value = false; }
-}
-function explainBmi() {
-  uni.showModal({ title: 'BMI', content: '体重（kg）÷ 身高（m）的平方，根据当前数据自动计算。', showCancel: false });
-}
-function explainForm() {
-  uni.showModal({ title: '填写说明', content: '留空并保存可清除对应数据。鞋码按所选类型填写：欧码例如 38、42，中国码以毫米计。', showCancel: false });
+  if (!ready.value || loading.value || openingEditor.value) return;
+  openingEditor.value = true;
+  openBodyEditor(key, profile.value, data => {
+    profile.value = { ...emptyProfile(), ...data };
+    error.value = '';
+  }, () => { openingEditor.value = false; });
 }
 function metricLabel(key: MeasurementKey) {
   return '编辑' + measurements.find((field) => field.key === key)!.label;
@@ -137,41 +137,69 @@ function back() { uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/pr
 </script>
 
 <template>
-  <MobilePage :refreshing="refreshing" :scroll-locked="!!form" :refresh-disabled="!!form" @refresh="refresh">
-    <PageHeader title="身体数据" back :actions-min-width="44" @back="back">
-      <template #actions><MobileButton label="编辑身体数据" icon="ant-design:edit-outlined" variant="ghost" :disabled="!ready || loading" @click="edit()" /></template>
+  <MobilePage :refreshing="refreshing" :content-max-width="viewport.windowWidth" @refresh="refresh">
+    <PageHeader title="身体数据" back :content-max-width="viewport.windowWidth" :actions-min-width="spacing.controlMin" @back="back">
+      <template #actions>
+        <MobileButton label="编辑身体数据" icon="ant-design:edit-outlined" variant="ghost"
+          :disabled="!ready || loading || openingEditor" @click="edit()" />
+      </template>
     </PageHeader>
-    <view class="ui-page-body profile-layout">
-      <view class="body-card" :class="themeClass('body-card')" :aria-busy="loading">
-        <view v-if="error" class="body-error" role="alert"><text class="body-error-text" :class="themeClass('body-error-text')">{{ error }}</text><MobileButton label="重试" variant="quiet" :loading="loading" @click="load" /></view>
-        <view class="body-content"><LoadingIndicator v-if="loading" floating label="正在读取身体数据" />
-          <view class="body-primary">
-            <button hover-class="none" role="button" v-for="field in primary" :key="field.key" class="primary-item" :style="primaryStyle" :disabled="!ready || loading" :aria-label="metricLabel(field.key)" @click="edit(field.key)"><text class="metric-label" :class="themeClass('metric-label')">{{ field.label }}</text><view class="metric-row"><text class="metric-value" :class="themeClass('metric-value')">{{ measurementText(profile[field.key]) }}</text><text class="metric-unit" :class="themeClass('metric-unit')">{{ field.unit }}</text></view></button>
-            <view class="primary-item" :style="primaryStyle"><view class="bmi-label"><text class="metric-label" :class="themeClass('metric-label')">BMI</text><button hover-class="none" role="button" class="bmi-help" aria-label="BMI计算方式" @click="explainBmi"><AppIcon name="ant-design:question-circle-outlined" :size="12" /></button></view><text class="metric-value" :class="themeClass('metric-value')" aria-live="polite" data-testid="body-bmi">{{ measurementText(bmi) }}</text></view>
-            <button hover-class="none" role="button" class="primary-item" :style="primaryStyle" :disabled="!ready || loading" aria-label="编辑体脂率" @click="edit('bodyFatPercent')"><text class="metric-label" :class="themeClass('metric-label')">体脂率</text><view class="metric-row"><text class="metric-value" :class="themeClass('metric-value')">{{ measurementText(profile.bodyFatPercent) }}</text><text class="metric-unit" :class="themeClass('metric-unit')">%</text></view></button>
+    <view class="ui-page-body body-content" :aria-busy="loading">
+      <LoadingIndicator v-if="loading" floating label="正在读取身体数据" />
+      <BodyMetrics v-if="!landscape" :profile="profile" :compact="compactColumns" :item-style="summaryItemStyle" :tile-height="metricTileHeight"
+        :disabled="!ready || loading || openingEditor" @edit="edit" />
+      <view class="body-workspace" :class="{ 'body-workspace-wide': landscape }">
+        <view class="body-visual" :class="{ 'body-visual-wide': landscape }">
+          <view class="body-anatomy" :style="{ width: anatomy.width + 'px', height: anatomy.height + 'px' }">
+            <image class="body-figure" mode="aspectFit" :src="figure" aria-label="身体尺寸示意轮廓"
+              :style="{ width: (diagram.figureWidth * anatomy.scale) + 'px', height: (diagram.figureHeight * anatomy.scale) + 'px' }" />
+            <view v-for="field in anatomyLabels" :key="field.key + '-line'" class="measure-line" :class="themeClass('measure-line')" aria-hidden="true"
+              :style="{ top: field.guideTop + 'px', width: anatomy.guideWidth + 'px',
+                left: field.side === 'left' ? anatomy.guideStart + 'px' : 'auto',
+                right: field.side === 'right' ? anatomy.guideStart + 'px' : 'auto' }" />
+            <button v-for="field in anatomyLabels" :key="field.key" hover-class="none" role="button" class="measure"
+              :class="field.side === 'right' ? 'measure-right' : 'measure-left'"
+              :style="{ top: field.labelTop + 'px', width: anatomy.labelWidth + 'px', backgroundColor: 'transparent' }"
+              :disabled="!ready || loading || openingEditor" :aria-label="metricLabel(field.key)" @click="edit(field.key)">
+              <text class="metric-label" :class="themeClass('metric-label')">{{ field.label }}</text>
+              <view class="measure-row" :class="{ 'measure-row-right': field.side === 'right' }">
+                <text class="measure-value" :class="themeClass('measure-value')">{{ measurementText(profile[field.key]) }}</text>
+                <text class="metric-unit" :class="themeClass('metric-unit')">cm</text>
+              </view>
+            </button>
           </view>
-          <view class="body-anatomy"><image class="body-figure" mode="aspectFit" :src="figure" aria-label="身体尺寸示意轮廓" />
-            <button hover-class="none" role="button" v-for="field in dimensions" :key="field.key" class="measure" :class="['side' in field && field.side === 'right' ? 'measure-right' : 'measure-left']" :style="{ top: ('top' in field ? field.top : 0) + '%', backgroundColor: 'transparent' }" :disabled="!ready || loading" :aria-label="metricLabel(field.key)" @click="edit(field.key)"><text class="metric-label" :class="themeClass('metric-label')">{{ field.label }}</text><view class="measure-row" :class="{ 'measure-row-right': 'side' in field && field.side === 'right' }"><text class="measure-value" :class="themeClass('measure-value')">{{ measurementText(profile[field.key]) }}</text><text class="metric-unit" :class="themeClass('metric-unit')">cm</text></view><view class="measure-line" :class="['side' in field && field.side === 'right' ? 'measure-line-right' : 'measure-line-left', themeClass('measure-line')]" /></button>
+        </view>
+        <view class="body-details" :class="{ 'body-details-wide': landscape }" :style="landscape ? { width: sideWidth + 'px' } : {}">
+          <BodyMetrics v-if="landscape" :profile="profile" :compact="compactColumns" :item-style="summaryItemStyle" :tile-height="metricTileHeight"
+            :disabled="!ready || loading || openingEditor" @edit="edit" />
+          <view class="body-extra" :class="themeClass('body-extra')">
+            <button hover-class="none" role="button" class="extra-toggle" :aria-expanded="showClothing"
+              aria-label="穿戴尺码与身体长度" @click="showClothing = !showClothing">
+              <text class="extra-label" :class="themeClass('extra-label')">穿戴尺码与身体长度</text>
+              <AppIcon :name="showClothing ? 'ant-design:minus-outlined' : 'ant-design:plus-outlined'" :size="14" />
+            </button>
+            <view v-if="showClothing" class="clothing-grid">
+              <button v-for="field in clothing" :key="field.key" hover-class="none" role="button" class="clothing-item"
+                :class="{ 'summary-item-compact': compactColumns }" :style="summaryItemStyle"
+                :disabled="!ready || loading || openingEditor" :aria-label="'编辑' + field.label" @click="edit(field.key)">
+                <text class="metric-label" :class="themeClass('metric-label')">{{ field.label }}</text>
+                <text class="clothing-value" :class="themeClass('clothing-value')">{{ field.key === 'shoeSize' ? shoeText(profile) : profile[field.key] || '—' }}</text>
+              </button>
+              <button hover-class="none" role="button" class="clothing-item"
+                :class="{ 'summary-item-compact': compactColumns }" :style="summaryItemStyle"
+                :disabled="!ready || loading || openingEditor" aria-label="编辑腿内侧长" @click="edit('inseamCm')">
+                <text class="metric-label" :class="themeClass('metric-label')">腿内侧长</text>
+                <text class="clothing-value" :class="themeClass('clothing-value')">{{ measurementText(profile.inseamCm) }} cm</text>
+              </button>
+            </view>
           </view>
-          <view class="body-extra" :class="themeClass('body-extra')"><button hover-class="none" role="button" class="extra-toggle" :aria-expanded="showClothing" aria-label="穿戴尺码与身体长度" @click="showClothing = !showClothing"><text class="extra-label" :class="themeClass('extra-label')">穿戴尺码与身体长度</text><AppIcon :name="showClothing ? 'ant-design:minus-outlined' : 'ant-design:plus-outlined'" :size="14" /></button>
-            <view v-if="showClothing" class="clothing-grid"><button hover-class="none" role="button" v-for="field in clothing" :key="field.key" class="clothing-item" style="background-color: transparent" :disabled="!ready || loading" :aria-label="'编辑' + field.label" @click="edit(field.key)"><text class="metric-label" :class="themeClass('metric-label')">{{ field.label }}</text><text class="clothing-value" :class="themeClass('clothing-value')">{{ field.key === 'shoeSize' ? shoeText(profile) : profile[field.key] || '—' }}</text></button><button hover-class="none" role="button" class="clothing-item" style="background-color: transparent" :disabled="!ready || loading" aria-label="编辑腿内侧长" @click="edit('inseamCm')"><text class="metric-label" :class="themeClass('metric-label')">腿内侧长</text><text class="clothing-value" :class="themeClass('clothing-value')">{{ measurementText(profile.inseamCm) }} cm</text></button></view>
+          <view v-if="error" class="body-error" :class="{ 'body-error-wide': landscape }" role="alert">
+            <text class="body-error-text" :class="themeClass('body-error-text')">{{ error }}</text>
+            <MobileButton label="重试" variant="quiet" :loading="loading" @click="load" />
           </view>
-          <text v-if="profile.updateTime" class="body-updated" :class="themeClass('body-updated')">更新于 {{ profile.updateTime.replace('T', ' ').slice(0, 16) }}</text>
         </view>
       </view>
     </view>
-    <template #fixed>
-      <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="form" label="编辑身体数据" :max-width="editing === 'all' ? 560 : 420" :busy="saving" :content-key="editing + formError" @close="close">
-        <FormField v-if="editing === 'all'" v-model="form.gender" label="性别" kind="selector" :options="genders" :disabled="saving" />
-        <view class="editor-grid"><view v-for="field in editingFields" :key="field.key" class="editor-cell" :class="{ 'editor-cell-full': editing !== 'all' }"><FormField v-model="form[field.key]" :label="field.label + '（' + field.unit + '）'" input-type="digit" placeholder="未填写" :disabled="saving" /></view></view>
-        <view v-if="limbContext" class="editor-grid"><view class="editor-cell"><FormField v-model="form.measurementSide" label="四肢围度测量侧别" kind="selector" :options="sides" :disabled="saving" /></view><view class="editor-cell"><FormField v-model="form.armState" label="上臂测量状态" kind="selector" :options="states" :disabled="saving" /></view></view>
-        <view v-if="clothingEdit" class="editor-grid"><view v-if="editing === 'all' || editing === 'topSize'" class="editor-cell"><FormField v-model="form.topSize" label="上衣尺码" placeholder="例如 L" :disabled="saving" /></view><view v-if="editing === 'all' || editing === 'trousersSize'" class="editor-cell"><FormField v-model="form.trousersSize" label="裤子尺码" placeholder="例如 W30 / L32" :disabled="saving" /></view><view v-if="editing === 'all' || editing === 'shoeSize'" class="editor-cell"><FormField v-model="form.shoeSystem" label="鞋码类型" kind="selector" :options="shoeSystems" :disabled="saving" /></view><view v-if="editing === 'all' || editing === 'shoeSize'" class="editor-cell"><FormField v-model="form.shoeSize" label="鞋码" input-type="digit" placeholder="例如 42" :disabled="saving" /></view></view>
-        <template #footer>
-          <text v-if="formError" class="form-error" :class="themeClass('form-error')" role="alert">{{ formError }}</text>
-          <FormActions><template #secondary><MobileButton label="填写说明" icon="ant-design:question-circle-outlined" variant="ghost" :disabled="saving" @click="explainForm" /><MobileButton v-if="formError" label="关闭并重新读取" variant="ghost" :disabled="saving" @click="reload" /></template><MobileButton label="取消" variant="quiet" :disabled="saving" @click="modalMotion0?.close()" /><MobileButton label="保存" :loading="saving" @click="save" /></FormActions>
-        </template>
-      </AdaptiveModal></ModalMotion>
-    </template>
   </MobilePage>
 </template>
 
@@ -181,57 +209,45 @@ function back() { uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/pr
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
-.profile-layout { display: flex; flex-direction: column; align-items: center; }
-.body-card { width: 100%; max-width: 600px; align-self: center; background-color: #fff; border-radius: 16px; padding: $space-card; }
-.body-card-dark { background-color: #1c1e22; }
 .body-content { position: relative; }
-.body-primary { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-inline; }
-.primary-item { width: calc((100% - $space-inline * 3) / 4); min-height: 68px; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: flex-start; @include button-background(transparent); border: 0; text-align: left; }
+.body-workspace { display: flex; flex-direction: column; gap: $space-section; margin-top: $space-section; }
+.body-workspace-wide { flex-direction: row; margin-top: 0; }
+.body-visual { display: flex; flex-direction: column; justify-content: center; }
+.body-visual-wide { flex: 1; min-width: 0; }
+.body-details { display: flex; flex-direction: column; justify-content: center; }
+.body-details-wide { flex-shrink: 0; gap: $space-section; }
 .metric-label { @include type-style('caption'); color: $text-secondary-light; }
 .metric-label-dark { color: $text-secondary-dark; }
-.metric-row { display: flex; flex-direction: row; align-items: baseline; gap: $space-detail; }
-.metric-value { @include type-style('hero'); color: #27272a; }
-.metric-value-dark { color: #eeeeef; }
 .metric-unit { @include type-style('badge'); color: $text-secondary-light; }
 .metric-unit-dark { color: $text-secondary-dark; }
-.bmi-label { display: flex; flex-direction: row; align-items: center; gap: $space-detail; height: 18px; }
-.bmi-help { min-width: 44px; height: 44px; margin: -13px 0; padding: 0; display: flex; align-items: center; justify-content: flex-start; background: transparent; }
 // 人物图和标注使用固定坐标几何，保持各测量点与人体部位对应。
-.body-anatomy { position: relative; height: 382px; margin-top: $space-inline; }
-.body-figure { position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 180px; height: 364px; }
-.measure { position: absolute; width: 68px; min-height: 50px; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: flex-start; border: 0; background: transparent; }
+.body-anatomy { position: relative; display: flex; flex-direction: column; align-self: center; }
+.body-figure { align-self: center; }
+.measure { position: absolute; min-height: $space-controlMin; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: flex-start; border: 0; @include button-background(transparent); }
 .measure-left { left: 0; text-align: left; }
 .measure-right { right: 0; text-align: right; align-items: flex-end; }
 .measure-row { display: flex; flex-direction: row; align-items: baseline; gap: $space-detail; }
 .measure-row-right { justify-content: flex-end; }
 .measure-value { @include type-style('metric-compact'); color: #27272a; }
 .measure-value-dark { color: #eeeeef; }
-.measure-line { position: absolute; top: 25px; height: 1px; width: 30px; background-color: #e4e6eb; }
-.measure-line-dark { background-color: #373b44; }
-.measure-line-left { left: calc(100% + $space-inline); }
-.measure-line-right { right: calc(100% + $space-inline); }
-.body-extra { border-top: 1px solid #e4e6eb; padding-top: $space-inline; }
+.measure-line { position: absolute; height: $space-hairline; background-color: #cfd5df; }
+.measure-line-dark { background-color: #454a54; }
+.body-extra { border-top: $space-hairline solid #d9dee7; padding-top: $space-inline; }
 .body-extra-dark { border-color: #373b44; }
-.extra-toggle { min-height: 44px; width: 100%; padding: 0; margin: 0; display: flex; flex-direction: row; align-items: center; justify-content: space-between; background: transparent; }
+.extra-toggle { min-height: $space-controlMin; width: 100%; padding: 0; margin: 0; display: flex; flex-direction: row; align-items: center; justify-content: space-between; background: transparent; }
 .extra-label { @include type-style('caption'); color: $text-secondary-light; }
 .extra-label-dark { color: $text-secondary-dark; }
-.clothing-grid { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-section; margin-top: $space-inline; }
-.clothing-item { width: calc((100% - $space-section * 2) / 3); min-height: 44px; padding: 0; margin: 0; display: flex; flex-direction: column; align-items: flex-start; text-align: left; background: transparent; }
+.clothing-grid { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-inline; margin-top: $space-inline; }
+.clothing-item { width: calc((100% - $space-inline * 3) / 4); min-height: $space-controlMin; padding: 0; margin: 0; display: flex; flex-direction: column; align-items: flex-start; text-align: left; @include button-background(transparent); }
+.summary-item-compact { width: calc((100% - $space-inline) / 2); }
 .clothing-value { @include type-style('body'); color: #27272a; word-break: break-all; }
 .clothing-value-dark { color: #eeeeef; }
-.body-updated { @include type-style('badge'); color: $text-secondary-light; text-align: right; margin-top: $space-section; }
-.body-updated-dark { color: $text-secondary-dark; }
-.body-error { display: flex; flex-direction: row; align-items: center; gap: $space-inline; margin-bottom: $space-section; }
+.body-error { display: flex; flex-direction: row; align-items: center; gap: $space-inline; margin-top: $space-section; }
+.body-error-wide { margin-top: 0; }
 .body-error-text { @include type-style('body'); color: #b54747; flex: 1; }
 .body-error-text-dark { color: #f28b82; }
-.editor-grid { display: flex; flex-direction: row; flex-wrap: wrap; column-gap: $space-inline; }
-.editor-cell { width: calc((100% - $space-inline) / 2); }
-.editor-cell-full { width: 100%; }
-.form-error { @include type-style('caption'); color: #c34848; margin-bottom: $space-form; }
-.form-error-dark { color: #f28b82; }
-@media (max-width: 480px) { .primary-item { width: calc((100% - $space-inline) / 2); } .body-figure { width: 152px; } .measure { width: 60px; } .measure-line { width: 14px; } .clothing-item { width: calc((100% - $space-section) / 2); } }
 /* #ifdef WEB || MP-WEIXIN */
 // uni-button 的默认边框由伪元素绘制，仅在支持该样式的平台清除。
-.primary-item::after, .measure::after, .bmi-help::after, .extra-toggle::after, .clothing-item::after { border: 0; }
+.measure::after, .extra-toggle::after, .clothing-item::after { border: 0; }
 /* #endif */
 </style>
