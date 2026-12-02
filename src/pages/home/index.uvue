@@ -51,6 +51,7 @@ import {
   getExercises,
   getCommits,
   getGithubProfile,
+  getDateRecords,
   getTime,
 } from '../../services/dashboard.ts'
 import type {
@@ -60,12 +61,14 @@ import type {
   WatchedTask,
   ExercisePage,
   Commit,
+  Category,
+  TimeRecord,
 } from '../../services/dashboard.ts'
 import TimeRecordEditor from '../../components/TimeRecordEditor.uvue'
 import RecordCreateModal from './RecordCreateModal.uvue'
 import WatchedTaskEditModal from './WatchedTaskEditModal.uvue'
 import { takeRecordChange } from '../../services/time-changes.ts'
-import { elapsedSinceRecord } from '../../services/time-format.ts'
+import { elapsedSinceRecord, shiftDate } from '../../services/time-format.ts'
 import { homeLayout } from './services/home-layout.ts'
 import { todayDate } from '../../services/dashboard.ts'
 import { durationLabel, timeSummary } from '../../services/dashboard-format.ts'
@@ -216,6 +219,55 @@ function sectionHeight(section: string) {
 const timeDate = ref('')
 // 空值跟随今天；历史日期独立保存，周期刷新仍读取正在浏览的日期。
 const selectedTimeDate = ref('')
+type TimeSummary = ReturnType<typeof timeSummary>
+type TimeDaySnapshot = { summary: TimeSummary; loadedAt: number }
+const timeDays = ref<Record<string, TimeDaySnapshot>>({})
+const timeSummaries = computed(() => {
+  const summaries: Record<string, TimeSummary> = {}
+  for (const date of Object.keys(timeDays.value)) summaries[date] = timeDays.value[date].summary
+  if (timeDate.value) summaries[timeDate.value] = time.value
+  return summaries
+})
+const timePreloads = new Map<string, Promise<TimeRecord[]>>()
+let timeCategories: Category[] = []
+let timeCacheRevision = -1
+function clearTimeDays() {
+  timeDays.value = {}
+  timePreloads.clear()
+  timeCategories = []
+  timeCacheRevision = -1
+}
+function syncTimeCacheRevision(revision: number) {
+  if (timeCacheRevision === revision) return
+  clearTimeDays()
+  timeCacheRevision = revision
+}
+function rememberTimeDay(date: string, summary: TimeSummary) {
+  timeDays.value = { ...timeDays.value, [date]: { summary, loadedAt: Date.now() } }
+}
+function prefetchTimeNeighbours() {
+  const date = timeDate.value, today = todayDate(), token = session.token
+  const revision = homeDataRevision('time'), generation = homeGeneration
+  if (!date || !active || !token || !sectionEnabled('time') || states.time.loading || states.time.locked
+    || states.time.revision !== revision || blockedHomePath(sectionRoutes.time)) return
+  const neighbours = [shiftDate(date, -1), shiftDate(date, 1)].filter(day => day <= today)
+  const window = [date, ...neighbours]
+  timeDays.value = Object.fromEntries(Object.entries(timeDays.value).filter(([day]) => window.includes(day)))
+  for (const day of neighbours) {
+    if (timeDays.value[day] || timePreloads.has(day)) continue
+    const preload = getDateRecords(day, true)
+    timePreloads.set(day, preload)
+    // 翻到仍在预取的日期时复用请求；预取失败只在该日实际被选中后提示。
+    void preload.then(records => {
+      if (timePreloads.get(day) !== preload || !isCurrent(token) || generation !== homeGeneration
+        || revision !== homeDataRevision('time') || !sectionEnabled('time') || blockedHomePath(sectionRoutes.time)) return
+      if (day === timeDate.value || day === shiftDate(timeDate.value, -1) || day === shiftDate(timeDate.value, 1))
+        rememberTimeDay(day, timeSummary(timeCategories, records))
+    }, () => {}).finally(() => {
+      if (timePreloads.get(day) === preload) timePreloads.delete(day)
+    })
+  }
+}
 const timeDayLabel = computed(() => !timeDate.value || timeDate.value === todayDate() ? '今日' : timeDate.value)
 type TimePagerHandle = { cancel: () => void; ignoreClick: () => boolean }
 const timePager = ref<TimePagerHandle | null>(null)
@@ -226,8 +278,20 @@ const timeSwipe = {
   ignoreClick: () => timePager.value?.ignoreClick() || false,
 }
 function changeTimeDate(date: string) {
+  if (blockedHomePath(sectionRoutes.time)) { lockSection('time'); return }
+  syncTimeCacheRevision(homeDataRevision('time'))
   selectedTimeDate.value = date === todayDate() ? '' : date
-  void loadSection('time', true)
+  const cached = timeDays.value[date]
+  if (cached) {
+    time.value = cached.summary
+    timeDate.value = date
+    states.time.error = ''
+    if (Date.now() - cached.loadedAt < homeSectionRefreshSeconds.time * 1000) {
+      prefetchTimeNeighbours()
+      return
+    }
+  }
+  void loadSection('time', true, true)
 }
 const timeChartActive = ref(true)
 const nowMinutes = ref(0)
@@ -326,7 +390,7 @@ watch(() => session.token, () => {
   githubProfile.value = ''
   homeGeneration++; refreshTask = null; cards.value = []; githubBound.value = false
   businessActive.value = false; overview.loading = false; overview.loaded = false
-  dependenciesLoadedAt = 0; timeDate.value = ''; selectedTimeDate.value = ''; timeSwipe.cancel(); loading.value = false
+  dependenciesLoadedAt = 0; timeDate.value = ''; selectedTimeDate.value = ''; clearTimeDays(); timeSwipe.cancel(); loading.value = false
   preferencesRevision = profileRevision = overviewRevision = -1
   for (const key of Object.keys(cardRevisions)) delete cardRevisions[key]
   for (const key of Object.keys(states)) { states[key].loading = false; states[key].error = ''; states[key].loaded = false; states[key].locked = false; states[key].revision = -1 }
@@ -375,7 +439,7 @@ async function requireHomeAccess(paths: string[]) {
 function lockSection(key: string) {
   sectionVersions[key] = (sectionVersions[key] || 0) + 1
   Object.assign(states[key], { loaded: true, locked: true, loading: false, error: '', revision: -1 })
-  if (key === 'time') { time.value = timeSummary([], []); timeDate.value = ''; selectedTimeDate.value = ''; timeSwipe.cancel(); timeEditor.value = null }
+  if (key === 'time') { time.value = timeSummary([], []); timeDate.value = ''; selectedTimeDate.value = ''; clearTimeDays(); timeSwipe.cancel(); timeEditor.value = null }
   if (key === 'thoughts') { thoughts.value = []; if (recordCreateKind.value === 'think') { recordCreateKind.value = null; thoughtEditId.value = '' } }
   if (key === 'watched') { watched.value = []; watchedEditor.value = null }
   if (key === 'exercise') { exercise.value = { days: [] }; if (recordCreateKind.value === 'exercise') recordCreateKind.value = null }
@@ -453,10 +517,12 @@ function showHome() {
       || (key === 'time' && timeDate.value !== (selectedTimeDate.value || todayDate()))
       || homeScheduler.due('section.' + key) || (recordChange && ['time', 'exercise'].includes(key))) void loadSection(key)
   }
+  if (!states.time.loading) prefetchTimeNeighbours()
   syncHomeSchedule(); homeScheduler.resume()
 }
 function suspendHome(closeOtherEditors = true) {
   homeScheduler.pause(); cardOrder.cancel(); timeSwipe.cancel()
+  timePreloads.clear()
   cardToHide.value = null
   homeGeneration++; refreshTask = null; loading.value = false; refreshing.value = false; overview.loading = false
   for (const key of Object.keys(states)) states[key].loading = false
@@ -496,6 +562,7 @@ function refresh() {
 async function loadHome() {
   homeScheduler.pause()
   const generation = ++homeGeneration
+  timePreloads.clear()
   overview.loading = false; moreExercise.value = false; moreCommits.value = false
   for (const key of Object.keys(states)) states[key].loading = false
   loading.value = true
@@ -587,7 +654,7 @@ async function loadCard(item: OverviewCard, force = false) {
     }
   }
 }
-async function loadSection(key: string, force = false) {
+async function loadSection(key: string, force = false, reuseTimePreload = false) {
   if (!active || !session.token || !sectionEnabled(key) || (key === 'links' && quickNavEditing.value)) return
   const state = states[key]
   if (state.loading && !force) return
@@ -603,6 +670,11 @@ async function loadSection(key: string, force = false) {
   const generation = homeGeneration
   const editVersion = editVersions[key]
   const revision = homeDataRevision(key)
+  if (key === 'time') syncTimeCacheRevision(revision)
+  const requestedTimeDate = key === 'time' ? selectedTimeDate.value || todayDate() : ''
+  const timePreload = reuseTimePreload ? timePreloads.get(requestedTimeDate) : undefined
+  // 主动刷新使用新请求，避免被刷新前启动的同日预取覆盖。
+  if (requestedTimeDate && !timePreload) timePreloads.delete(requestedTimeDate)
   const current = () => isCurrent(token) && generation === homeGeneration && version === sectionVersions[key] && revision === homeDataRevision(key)
   const accept = () => {
     if (!current()) return false
@@ -614,12 +686,14 @@ async function loadSection(key: string, force = false) {
     await requireHomeAccess(sectionRoutes[key])
     if (!current()) return
     if (key === 'time') {
-      const requestedDate = selectedTimeDate.value || todayDate()
-      const data = await getTime(requestedDate)
-      if (requestedDate !== (selectedTimeDate.value || todayDate()) && current()) { void loadSection('time', true); return }
+      const data = timePreload ? { categories: timeCategories, records: await timePreload } : await getTime(requestedTimeDate)
+      if (requestedTimeDate !== (selectedTimeDate.value || todayDate()) && current()) { void loadSection('time', true); return }
       if (accept()) {
-        time.value = timeSummary(data.categories, data.records)
-        timeDate.value = requestedDate
+        timeCategories = data.categories
+        const summary = timeSummary(data.categories, data.records)
+        rememberTimeDay(requestedTimeDate, summary)
+        time.value = summary
+        timeDate.value = requestedTimeDate
       }
     }
     if (key === 'links') {
@@ -663,6 +737,7 @@ async function loadSection(key: string, force = false) {
       syncHomeSchedule(); homeScheduler.settled('section.' + key)
       // 写入期间旧查询失效；即使保存回调未发起请求，也补齐当前区域。
       if (isCurrent(token) && revision !== homeDataRevision(key)) void loadSection(key, true)
+      else if (key === 'time' && !state.error) prefetchTimeNeighbours()
     }
   }
 }
@@ -918,7 +993,7 @@ function trendLines(points) {
                 <view class="time-loading">
                   <TimeCardSkeleton :height="sectionHeight('time') - sectionInset('time')" />
                 </view>
-              </template><TimeCardPager :ref="setTimePager" :date="timeDate" :today="todayDate()" :summary="time"
+              </template><TimeCardPager :ref="setTimePager" :date="timeDate" :today="todayDate()" :summaries="timeSummaries"
                 :height="sectionHeight('time') - sectionInset('time')" :loading="states.time.loading" :chart-active="timeChartActive"
                 :disabled="interactionDisabled || states.time.locked || !!timeEditor"
                 @change="changeTimeDate" @edit="openTimeRecord">

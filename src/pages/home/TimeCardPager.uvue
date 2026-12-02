@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { shiftDate } from '../../services/time-format.ts'
+import type { timeSummary } from '../../services/dashboard-format.ts'
 import { createTimeCardWheel } from './services/time-card-swipe.ts'
 import TimeCardDay from './TimeCardDay.uvue'
 import TimeCardSkeleton from './TimeCardSkeleton.uvue'
@@ -8,14 +9,13 @@ import TimeCardSkeleton from './TimeCardSkeleton.uvue'
 import { bindPagerMouseDrag } from '../../services/pager-mouse-drag.ts'
 // #endif
 
-const props = defineProps<{ date: string; today: string; summary: any; height: number; loading: boolean; disabled: boolean; chartActive: boolean }>()
+const props = defineProps<{ date: string; today: string; summaries: Record<string, ReturnType<typeof timeSummary>>; height: number; loading: boolean; disabled: boolean; chartActive: boolean }>()
 const emit = defineEmits<{ change: [date: string]; edit: [id: string] }>()
 const root = ref(null)
 const baseDate = ref(props.date)
 const current = ref(1)
 const generation = ref(0)
 const moving = ref(false)
-const summaries = ref<Record<string, any>>({})
 const dates = computed(() => baseDate.value
   ? [-1, 0, 1].map(step => shiftDate(baseDate.value, step)).filter(date => date <= props.today) : [])
 const blocked = computed(() => props.disabled || props.loading || moving.value || !props.date)
@@ -24,16 +24,11 @@ let ignoreUntil = 0
 let startX = 0, startY = 0
 let touching = false
 
-function remember() {
-  if (props.date) summaries.value = { ...summaries.value, [props.date]: props.summary }
-}
 function rebase() {
   baseDate.value = props.date
   current.value = 1
   moving.value = false
   awaitingDate = false
-  // 仅保留当前及相邻日期；换窗口只在吸附和请求都结束后进行，避免松手回弹。
-  summaries.value = Object.fromEntries(dates.value.filter(date => summaries.value[date]).map(date => [date, summaries.value[date]]))
   generation.value++
 }
 function settle() {
@@ -73,10 +68,8 @@ function cancel() {
 const wheel = createTimeCardWheel(() => !blocked.value, step => { current.value = 1 + step }, step => !!dates.value[1 + step])
 function ignoreClick() { return awaitingDate || moving.value || Date.now() < ignoreUntil || wheel.ignoreClick() }
 defineExpose({ cancel, ignoreClick })
-watch(() => [props.date, props.summary, props.loading], (values, previous) => {
-  // 同一天刷新/编辑后，丢弃邻日快照，避免跨日期修改后再次展示旧记录。
-  if (previous && values[0] === previous[0] && values[1] !== previous[1]) summaries.value = {}
-  remember()
+// 换窗口只在吸附和请求都结束后进行，避免松手回弹。
+watch(() => [props.date, props.loading], () => {
   if (!props.loading && !moving.value && (awaitingDate || baseDate.value !== props.date)) rebase()
 }, { immediate: true })
 watch(() => props.disabled, disabled => { if (disabled) cancel() })

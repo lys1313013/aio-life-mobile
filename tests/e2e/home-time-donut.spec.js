@@ -18,7 +18,7 @@ const groups = [
   { name: '交通', minutes: 15, color: '#2f54eb' },
   { name: '卫生', minutes: 11, color: '#13c2c2' },
 ];
-async function setup(page, extra = {}) {
+async function setup(page, extra = {}, initialTotal = '19h6m') {
   let minute = 0;
   const fixtures = {
     '/user/info': { id: 'donut-fixture', nickname: '模拟用户' },
@@ -35,13 +35,13 @@ async function setup(page, extra = {}) {
     ...extra,
   };
   for (const [path, data] of Object.entries(fixtures)) {
-    const handler = route => route.fulfill({ json: { code: 0, data } });
+    const handler = typeof data === 'function' ? data : route => route.fulfill({ json: { code: 0, data } });
     await page.route('**/api' + path, handler);
     await page.route('**/api' + path + '?*', handler);
   }
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', JSON.stringify({ type: 'string', data: 'donut-fixture' })));
   await page.goto('/#/pages/home/index');
-  await expect(page.locator('.time-date-active .donut-total')).toHaveText('19h6m');
+  await expect(page.locator('.time-date-active .donut-total')).toHaveText(initialTotal);
   return fixtures;
 }
 
@@ -260,7 +260,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
 test.describe('首页时迹日期横滑', () => {
   test.use({ hasTouch: true });
 
-  async function swipe(page, dx, dy = 0, cancel = false, checkFollow = false) {
+  async function swipe(page, dx, dy = 0, cancel = false, inspect = null) {
     const surface = page.locator('.time-date-active');
     await surface.scrollIntoViewIfNeeded();
     const box = await surface.boundingBox();
@@ -275,11 +275,10 @@ test.describe('首页时迹日期横滑', () => {
         });
         // 控制手势速度，让原生 swiper 识别拖动而非快速甩动。
         await page.waitForTimeout(20);
-        if (checkFollow && step === 3) {
+        if (inspect && step === 3) {
           const dragged = await surface.boundingBox();
           expect(Math.abs(dragged.x - box.x - dx / 2)).toBeLessThan(12);
-          const previous = await page.locator('.time-date-page').first().boundingBox();
-          expect(previous.x + previous.width).toBeGreaterThan(box.x);
+          await inspect();
         }
       }
       await client.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
@@ -288,34 +287,37 @@ test.describe('首页时迹日期横滑', () => {
     } finally { await client.detach(); }
   }
 
-  for (const [today, previous] of [['2026-03-01', '2026-02-28'], ['2026-01-01', '2025-12-31']]) {
+  for (const [today, previous, older] of [['2026-03-01', '2026-02-28', '2026-02-27'], ['2026-01-01', '2025-12-31', '2025-12-30']]) {
     test(`右滑前一天、左滑回今天，跨月跨年及失败恢复 ${today}`, async ({ page }, info) => {
       await page.setViewportSize({ width: 390, height: 900 });
       await page.clock.install({ time: new Date(today + 'T12:00:00') });
-      await setup(page);
       const dates = [];
-      let fail = false;
-      await page.route('**/api/timeRecord/query?*', route => {
+      let fail = true;
+      await setup(page, { '/timeRecord/query': route => {
         const date = new URL(route.request().url()).searchParams.get('date');
         dates.push(date);
-        return route.fulfill({ json: fail
+        return route.fulfill({ json: date === older && fail
           ? { code: 1, message: '模拟日期加载失败' }
-          : { code: 0, data: date === today ? [{ id: 'today-row', categoryId: '0', startMinute: 0, endMinute: 59 }] : [] } });
-      });
+          : { code: 0, data: date === previous ? [] : [{ id: date, categoryId: '0', startMinute: 0, endMinute: 59 }] } });
+      } }, '1h');
+      const pane = date => page.locator(`.time-date-page[data-date="${date}"]`);
       const title = page.locator('[data-card-key="section.time"] .section-title');
       const dateCaption = page.locator('[data-card-key="section.time"] .section-caption');
+      await expect(pane(previous).locator('.empty-label')).toHaveText(previous + '暂无记录');
       // 明细上的右滑不能误开编辑；纵向、短滑及取消均不切换日期。
       await swipe(page, -20);
       await swipe(page, -5, -60);
       await swipe(page, 120, 0, true);
       await swipe(page, -120);
-      expect(dates).toEqual([]);
-      await swipe(page, 120, 0, false, true);
+      expect(dates).toEqual([today, previous]);
+      await swipe(page, 120, 0, false, async () => {
+        await expect(pane(previous).locator('.time-card-skeleton')).toHaveCount(0);
+      });
       await expect(title).toHaveText('时迹');
       await expect(dateCaption).toHaveText(previous);
       await expect(page.locator('.time-date-active .empty-label')).toHaveText(previous + '暂无记录');
       await expect(page.getByRole('dialog')).toHaveCount(0);
-      expect(dates).toEqual([previous]);
+      await expect.poll(() => dates).toEqual([today, previous, older]);
 
       // 新增沿用卡片日期，并只获取该日的推荐时段。
       let recommendedDate = '';
@@ -338,19 +340,27 @@ test.describe('首页时迹日期横滑', () => {
       await page.clock.fastForward(61000);
       await expect(dateCaption).toHaveText(previous);
       await page.getByRole('button', { name: '刷新时迹 ' + previous, exact: true }).press('Enter');
-      await expect.poll(() => dates.length).toBe(2);
-      expect(dates.at(-1)).toBe(previous);
+      await expect.poll(() => dates.filter(date => date === previous)).toHaveLength(2);
+      await expect(page.getByRole('button', { name: '新增时迹', exact: true })).toBeEnabled();
 
-      fail = true;
-      await swipe(page, -120);
+      await swipe(page, 120);
       await expect(page.getByRole('button', { name: '时迹更新失败，点击重试' })).toBeVisible();
       await expect(dateCaption).toHaveText(previous);
       fail = false;
       await page.getByRole('button', { name: '时迹更新失败，点击重试' }).click();
+      await expect(dateCaption).toHaveText(older);
+      await expect(page.locator('.time-date-active .donut-total')).toHaveText('1h');
+      await expect(page.getByRole('button', { name: '新增时迹', exact: true })).toBeEnabled();
+      await swipe(page, -120);
+      await expect(dateCaption).toHaveText(previous);
+      // 当天可能随翻到更早日期被移出窗口，返回前一天时会在后台补齐。
+      await expect(pane(today).locator('.donut-total')).toHaveText('1h');
+      const todayRequests = dates.filter(date => date === today).length;
+      await swipe(page, -120);
       await expect(title).toHaveText('时迹');
       await expect(dateCaption).toHaveCount(0);
       await expect(page.locator('.time-date-active .donut-total')).toHaveText('1h');
-      expect(dates.slice(-2)).toEqual([today, today]);
+      expect(dates.filter(date => date === today)).toHaveLength(todayRequests);
       if (imageRenderer) {
         const image = page.locator(surfaceSelector);
         await expect(image).toBeVisible();
@@ -386,6 +396,69 @@ test.describe('首页时迹日期横滑', () => {
       await page.mouse.wheel(100, 0);
       await expect(dateCaption).toHaveCount(0);
       await expect(page.locator('.time-date-active .donut-total')).toHaveText('1h');
+    });
+  }
+
+  for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark']) {
+    test(`相邻日复用预取并在左滑过程中保留已加载内容 ${width} ${colorScheme}`, async ({ page, apiMock }, info) => {
+      const today = '2026-03-01', previous = '2026-02-28', older = '2026-02-27';
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme });
+      await page.clock.install({ time: new Date(today + 'T12:00:00') });
+      let releasePrevious;
+      const previousPending = new Promise(resolve => { releasePrevious = resolve; });
+      const dates = [];
+      const reply = data => ({ json: { code: 0, data } });
+      apiMock({
+        'GET /api/user/info': reply({ id: 'time-prefetch-fixture', nickname: '模拟用户' }),
+        'GET /api/message/unread-count': reply({ count: 0 }),
+        'GET /api/auth/secondary-lock/menus': reply([]),
+        'GET /api/menu/all': reply([]),
+        'GET /api/menu/visuals': reply({ menus: [], cards: {} }),
+        'GET /api/quick-nav/candidates': reply([]),
+        'GET /api/dashboard/tasks': reply([]),
+        'GET /api/home/cards': reply(homeCardFixture().map(item => ({ ...item, isEnabled: Number(item.cardKey === 'section.time') }))),
+        'GET /api/timeTrackerCategory/list': reply(groups.map((item, index) => ({ ...item, id: String(index) }))),
+        'GET /api/timeRecord/query': async request => {
+          const date = new URL(request.url()).searchParams.get('date');
+          dates.push(date);
+          if (date === previous) await previousPending;
+          if (date === older) return reply([]);
+          expect([today, previous]).toContain(date);
+          let minute = 0;
+          const spans = date === today ? [60, 90, 45, 180, 210] : [480, 120, 90, 240, 30];
+          return reply(spans.map((duration, index) => {
+            const startMinute = minute;
+            minute += duration;
+            return { id: date + '-' + index, categoryId: String(index), startMinute, endMinute: minute - 1 };
+          }));
+        },
+      });
+      await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', JSON.stringify({ type: 'string', data: 'time-prefetch-fixture' })));
+      await page.goto('/#/pages/home/index');
+      const active = page.locator('.time-date-active');
+      const todayPane = page.locator(`.time-date-page[data-date="${today}"]`);
+      const section = page.locator('[data-card-key="section.time"] .dashboard-section');
+      await expect(active.locator('.donut-total')).toHaveText('9h45m');
+      await expect.poll(() => dates).toEqual([today, previous]);
+      const step = (await active.boundingBox()).width * 0.62;
+      try {
+        await swipe(page, step);
+        await expect(active.locator('.time-card-skeleton')).toBeVisible();
+        expect(dates).toEqual([today, previous]);
+        await section.screenshot({ path: info.outputPath('adjacent-day-loading.png') });
+      } finally { releasePrevious(); }
+      await expect(active.locator('.donut-total')).toHaveText('16h');
+      await expect(active).toHaveAttribute('data-date', previous);
+      await expect(todayPane.locator('.donut-total')).toHaveText('9h45m');
+      await swipe(page, -step, 0, false, async () => {
+        await expect(todayPane.locator('.time-card-skeleton')).toHaveCount(0);
+        await expect(todayPane.locator('.time-record')).toHaveCount(5);
+        await section.screenshot({ path: info.outputPath('cached-day-during-swipe.png') });
+      });
+      await expect(active).toHaveAttribute('data-date', today);
+      await expect(active.locator('.donut-total')).toHaveText('9h45m');
+      expect(dates.filter(date => date !== older)).toEqual([today, previous]);
     });
   }
 });
