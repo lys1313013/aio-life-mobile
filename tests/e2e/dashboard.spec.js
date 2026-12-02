@@ -50,7 +50,7 @@ test('统计卡和内容卡独立失败、重试恢复，隐藏闪念不暴露�
       await route.fulfill({ json: { code: 1, message: '模拟分区加载失败' } }); return true;
     }
   });
-  await expect(page.getByText('1h30m')).toBeVisible();
+  await expect(page.locator('.time-date-active').getByText('1h30m', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '重试GitHub', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '重试GitHub', exact: true }).click();
   await expect(page.getByRole('button', { name: '刷新GitHub', exact: true })).toBeEnabled();

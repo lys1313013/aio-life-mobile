@@ -5,12 +5,14 @@ import { transform } from 'esbuild'
 
 // Execute the page's real loader with controlled requests; no copied implementation.
 const source = await readFile(new URL('../src/pages/home/index.uvue', import.meta.url), 'utf8')
+const timeCache = source.slice(source.indexOf('const timePreloads = '), source.indexOf('\nfunction prefetchTimeNeighbours('))
 const loader = source.slice(source.indexOf('async function loadSection('), source.indexOf('\nasync function loadMore('))
 const complete = source.slice(source.indexOf('async function completeWatched('), source.indexOf('\nfunction overviewVisual('))
 const code = (await transform(`
 export function fixture(getTime, getWatched, update = async () => true) {
   const states = {time: {loading:false,error:'',loaded:false,revision:-1},watched:{loading:false,error:'',loaded:true,revision:0}};
   const time = {value:{records:[]}}, timeDate = {value:''}, selectedTimeDate = {value:''}, sectionVersions = {};
+  const timeDays = {value:{}};
   const watched = {value:[{id:'9223372036854775807',content:'模拟待办',isCompleted:0}]}, taskBusy = {value:''};
   let revision = 0, homeGeneration = 0, active = true;
   const session = {token:'fixture'}, editVersions = {watched:0}, pageVersions = {};
@@ -22,6 +24,10 @@ export function fixture(getTime, getWatched, update = async () => true) {
   const requireHomeAccess = async () => {}, blockedHomePath = () => '', sectionRoutes = {time:[]};
   const homeScheduler = {settled:()=>{}}, syncHomeSchedule = () => {};
   const lockSection = () => {states.time.locked=true};
+  // These cases control foreground requests only. Keep the real cache operations
+  // and isolate background requests for adjacent dates.
+  const prefetchTimeNeighbours = () => {};
+  ${timeCache}
   ${loader}
   ${complete}
   return {states,time,timeDate,watched,taskBusy,loadSection,completeWatched,write:()=>revision++,hide:()=>{active=false;homeGeneration++}};

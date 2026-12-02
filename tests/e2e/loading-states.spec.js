@@ -310,7 +310,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       // 首页按需加载；等页面及其时迹查询完成，再建立下一次返回刷新的 gate。
       // 点击结束不代表首页已挂载，立即返回会让两次 tab 导航生命周期交错。
       await expect(page.locator('.dashboard-page')).toBeVisible();
-      await expect(page.locator('.dashboard-page .time-record-content')).toHaveCount(2);
+      await expect(page.locator('.dashboard-page .time-date-active .time-record-content')).toHaveCount(2);
       const pending = gate();
       hold['/api/timeRecord/query'] = pending;
       try {
