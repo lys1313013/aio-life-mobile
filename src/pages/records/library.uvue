@@ -656,7 +656,7 @@ async function submitImport() {
         @reachbottom="showMorePreview"
         @close="importingOpen = false"
       >
-        <text class="library-secondary" :class="{ 'record-secondary-dark': isDark }">{{ kind === 'read' ? '书名按豆瓣条目确定，缺失的标题会在后台查询。' : '片名按豆瓣条目确定，缺失的标题和封面会在后台补齐。' }}</text>
+        <text class="library-secondary" :class="{ 'record-secondary-dark': isDark }">{{ kind === 'read' ? '书名以导入内容为准。' : '片名以导入内容为准，缺失的封面会在后台补齐。' }}</text>
         <MobileButton label="选择 Excel" variant="quiet" :loading="importActivity === 'file'" :disabled="importBusy" @click="chooseWorkbook" />
         <text v-if="importName" class="library-secondary" :class="{ 'record-secondary-dark': isDark }">{{ importName }}</text>
         <template v-if="kind === 'movie'">

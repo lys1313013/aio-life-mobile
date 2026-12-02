@@ -49,4 +49,35 @@ test('视频四个状态分别发送明确的筛选与分页参数', async () =>
   }
 })
 test('视频BV/av解析保留标识及分P信息服务字段',async()=>{globalThis.__mediaRequest=async()=>true;const api=await service('video');assert.deepEqual(api.extractVideoId('https://www.bilibili.com/video/BV1234567890?p=2'),{bvid:'BV1234567890'});assert.deepEqual(api.extractVideoId('av1234'),{aid:'1234'});assert.throws(()=>api.extractVideoId('https://example.com'),/BV/);delete globalThis.__mediaRequest})
-test('豆瓣工作簿导入严格表头、长ID、Excel日期、重复及错误行',async()=>{globalThis.__mediaXlsx=XLSX.default||XLSX;const source=(await readFile(new URL('../src/pages/records/services/douban-import.ts',import.meta.url),'utf8')).replace("import * as XLSX from 'xlsx';",'const XLSX=globalThis.__mediaXlsx;');const api=await sourceImport((await transform(source,{loader:'ts',format:'esm'})).code);const workbook=XLSX.utils.book_new();XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['format','aio-life-douban-movies'],['version','1'],['source','douban'],['douban_user_id','fixture-user']]),'_Meta');const headers=['douban_subject_id','title','type','director','url','status','marked_date','rating','remark'];XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([headers,['9223372036854775807','模拟影片','movie','模拟导演','https://movie.douban.com/subject/9223372036854775807/','completed',46326,5,'模拟评价'],['22','错误评分','movie','','https://movie.douban.com/subject/22/','completed','2026-10-01',6,'']]),'Movies');const parsed=api.parseDoubanWorkbook(XLSX.write(workbook,{type:'array',bookType:'xlsx'}));assert.equal(parsed.total,2);assert.equal(parsed.request.records.length,1,JSON.stringify(parsed.issues));assert.equal(parsed.request.records[0].doubanSubjectId,'9223372036854775807');assert.match(parsed.request.records[0].markedDate,/^\d{4}-\d{2}-\d{2}$/);assert.equal(parsed.issues.length,1);assert.match(parsed.issues[0].message,/rating/);delete globalThis.__mediaXlsx})
+test('豆瓣工作簿保留原样标题和长 ID，并校验日期和评分', async () => {
+  globalThis.__mediaXlsx = XLSX.default || XLSX
+  try {
+    const file = new URL('../src/pages/records/services/douban-import.ts', import.meta.url)
+    const source = (await readFile(file, 'utf8'))
+      .replace("import * as XLSX from 'xlsx';", 'const XLSX = globalThis.__mediaXlsx;')
+    const api = await sourceImport((await transform(source, { loader: 'ts', format: 'esm' })).code)
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+      ['format', 'aio-life-douban-movies'],
+      ['version', '1'],
+      ['source', 'douban'],
+      ['douban_user_id', 'fixture-user'],
+    ]), '_Meta')
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+      ['douban_subject_id', 'title', 'type', 'director', 'url', 'status', 'marked_date', 'rating', 'remark'],
+      ['9223372036854775807', '  模拟影片  ', 'movie', '模拟导演', 'https://movie.douban.com/subject/9223372036854775807/', 'completed', 46326, 5, '模拟评价'],
+      ['22', '错误评分', 'movie', '', 'https://movie.douban.com/subject/22/', 'completed', '2026-10-01', 6, ''],
+    ]), 'Movies')
+    const parsed = api.parseDoubanWorkbook(XLSX.write(workbook, { type: 'array', bookType: 'xlsx' }))
+    assert.equal(parsed.total, 2)
+    assert.equal(parsed.request.records.length, 1, JSON.stringify(parsed.issues))
+    const record = parsed.request.records[0]
+    assert.equal(record.doubanSubjectId, '9223372036854775807')
+    assert.equal(record.title, '  模拟影片  ')
+    assert.match(record.markedDate, /^\d{4}-\d{2}-\d{2}$/)
+    assert.equal(parsed.issues.length, 1)
+    assert.match(parsed.issues[0].message, /rating/)
+  } finally {
+    delete globalThis.__mediaXlsx
+  }
+})
