@@ -122,12 +122,14 @@ test('阅读书架的六本预览、榜单标识、刷新保留和分组返回',
     await shelf.getByRole('button', { name: '查看全部读过记录' }).click();
     await expect(page).toHaveURL(/shelf=completed/);
     await expect(page.locator('.shelf-cover[role=button]:visible')).toHaveCount(10);
+    await expect(page).toHaveTitle('阅读记录');
     await expect(filter).toBeHidden();
     await expect(page.getByRole('button', { name: '展开搜索', exact: true })).toBeInViewport();
     await expect(shelf.getByText('No.163', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '返回', exact: true }).click();
     await expect(page).toHaveURL(/kind=read$/);
     await expect(shelf.locator('.shelf-title')).toHaveCount(6);
+    await expect(page).toHaveTitle('阅读记录');
     await expect(filter).toBeInViewport();
     await waitForMotion(page);
     pending = new Promise(resolve => { release = resolve; });

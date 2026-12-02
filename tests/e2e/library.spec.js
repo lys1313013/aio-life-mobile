@@ -55,6 +55,9 @@ async function library(page, kind) {
   await page.goto('/#/pages/records/library?kind=' + kind);
   await page.reload();
   await expect(page.getByRole('button', { name: kind === 'movie' ? '编辑记录' : /^编辑《/ })).toHaveCount(9);
+  const title = kind === 'movie' ? '观影' : '阅读记录';
+  await expect(page.getByText(title, { exact: true })).toBeVisible();
+  await expect(page).toHaveTitle(title);
   return state;
 }
 for (const kind of ['movie', 'read'])
