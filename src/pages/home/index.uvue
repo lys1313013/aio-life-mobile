@@ -291,8 +291,9 @@ function changeTimeDate(date: string) {
       return
     }
   }
-  void loadSection('time', true, true)
+  void loadSection('time', true, 'reuse-preload')
 }
+function refreshTimeSection() { return loadSection('time', false, 'refresh-neighbours') }
 const timeChartActive = ref(true)
 const nowMinutes = ref(0)
 let minuteTimer: ReturnType<typeof setInterval> | null = null
@@ -581,7 +582,7 @@ async function loadHome() {
     await Promise.all([
       ...Object.values(businessCardRefs.value).filter(Boolean).map((card: any) => card.refresh()),
       loadOverview(),
-      loadSection('time'),
+      refreshTimeSection(),
       loadSection('links'),
       loadSection('thoughts'),
       loadSection('watched'),
@@ -654,7 +655,7 @@ async function loadCard(item: OverviewCard, force = false) {
     }
   }
 }
-async function loadSection(key: string, force = false, reuseTimePreload = false) {
+async function loadSection(key: string, force = false, timeMode?: 'reuse-preload' | 'refresh-neighbours') {
   if (!active || !session.token || !sectionEnabled(key) || (key === 'links' && quickNavEditing.value)) return
   const state = states[key]
   if (state.loading && !force) return
@@ -672,7 +673,7 @@ async function loadSection(key: string, force = false, reuseTimePreload = false)
   const revision = homeDataRevision(key)
   if (key === 'time') syncTimeCacheRevision(revision)
   const requestedTimeDate = key === 'time' ? selectedTimeDate.value || todayDate() : ''
-  const timePreload = reuseTimePreload ? timePreloads.get(requestedTimeDate) : undefined
+  const timePreload = timeMode === 'reuse-preload' ? timePreloads.get(requestedTimeDate) : undefined
   // 主动刷新使用新请求，避免被刷新前启动的同日预取覆盖。
   if (requestedTimeDate && !timePreload) timePreloads.delete(requestedTimeDate)
   const current = () => isCurrent(token) && generation === homeGeneration && version === sectionVersions[key] && revision === homeDataRevision(key)
@@ -687,8 +688,15 @@ async function loadSection(key: string, force = false, reuseTimePreload = false)
     if (!current()) return
     if (key === 'time') {
       const data = timePreload ? { categories: timeCategories, records: await timePreload } : await getTime(requestedTimeDate)
-      if (requestedTimeDate !== (selectedTimeDate.value || todayDate()) && current()) { void loadSection('time', true); return }
+      if (requestedTimeDate !== (selectedTimeDate.value || todayDate()) && current()) {
+        void loadSection('time', true, timeMode)
+        return
+      }
       if (accept()) {
+        if (timeMode === 'refresh-neighbours') {
+          timeDays.value = {}
+          timePreloads.clear()
+        }
         timeCategories = data.categories
         const summary = timeSummary(data.categories, data.records)
         rememberTimeDay(requestedTimeDate, summary)
@@ -985,10 +993,10 @@ function trendLines(points) {
               :error="timeDate ? '' : states.time.error"
               :locked="states.time.locked" :refresh-disabled="interactionDisabled" @unlock="unlockSection('time')"
               navigable @navigate="openLink('/time/time-tracker')"
-              @refresh="loadSection('time')"
+              @refresh="refreshTimeSection"
             >
               <template #actions>
-                <DashboardAction v-if="timeDate && states.time.error" label="时迹更新失败，点击重试" icon="ant-design:reload-outlined" @click="loadSection('time')" /><DashboardAction v-else label="新增时迹" :text="timeElapsed" :loading="states.time.loading && !!timeDate" :disabled="states.time.loading" @click="openTimeRecord()" />
+                <DashboardAction v-if="timeDate && states.time.error" label="时迹更新失败，点击重试" icon="ant-design:reload-outlined" @click="refreshTimeSection" /><DashboardAction v-else label="新增时迹" :text="timeElapsed" :loading="states.time.loading && !!timeDate" :disabled="states.time.loading" @click="openTimeRecord()" />
               </template><template #loading>
                 <view class="time-loading">
                   <TimeCardSkeleton :height="sectionHeight('time') - sectionInset('time')" />

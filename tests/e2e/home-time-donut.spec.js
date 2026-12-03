@@ -461,4 +461,46 @@ test.describe('首页时迹日期横滑', () => {
       expect(dates.filter(date => date !== older)).toEqual([today, previous]);
     });
   }
+
+  test('手动刷新后重新读取邻日的跨日记录', async ({ page, apiMock }) => {
+    const today = '2026-03-01', previous = '2026-02-28';
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.clock.install({ time: new Date(today + 'T12:00:00') });
+    const reply = data => ({ json: { code: 0, data } });
+    const record = { id: 'moved', categoryId: '0', startMinute: 60, endMinute: 119 };
+    const fixed = { id: 'fixed', categoryId: '0', startMinute: 0, endMinute: 59 };
+    const dates = [];
+    let moved = false;
+    apiMock({
+      'GET /api/user/info': reply({ id: 'time-refresh-fixture', nickname: '模拟用户' }),
+      'GET /api/message/unread-count': reply({ count: 0 }),
+      'GET /api/auth/secondary-lock/menus': reply([]),
+      'GET /api/menu/all': reply([]),
+      'GET /api/menu/visuals': reply({ menus: [], cards: {} }),
+      'GET /api/dashboard/tasks': reply([]),
+      'GET /api/home/cards': reply(homeCardFixture().map(item => ({ ...item, isEnabled: Number(item.cardKey === 'section.time') }))),
+      'GET /api/timeTrackerCategory/list': reply([{ id: '0', name: '休息', color: '#faad14' }]),
+      'GET /api/timeRecord/query': request => {
+        const date = new URL(request.url()).searchParams.get('date');
+        dates.push(date);
+        if (date === today) return reply(moved ? [fixed, record] : [fixed]);
+        return reply(date === previous && !moved ? [record] : []);
+      },
+    });
+    await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1',
+      JSON.stringify({ type: 'string', data: 'time-refresh-fixture' })));
+    await page.goto('/#/pages/home/index');
+    const active = page.locator('.time-date-active');
+    await expect(active.locator('.donut-total')).toHaveText('1h');
+    await expect(page.locator(`.time-date-page[data-date="${previous}"] .donut-total`)).toHaveText('1h');
+
+    moved = true;
+    await page.getByRole('button', { name: '刷新时迹', exact: true }).press('Enter');
+    await expect(active.locator('.donut-total')).toHaveText('2h');
+    await expect(page.getByRole('button', { name: '新增时迹', exact: true })).toBeEnabled();
+    await swipe(page, (await active.boundingBox()).width * 0.62);
+    await expect(active).toHaveAttribute('data-date', previous);
+    await expect(active.locator('.empty-label')).toHaveText(previous + '暂无记录');
+    expect(dates.filter(date => date === previous)).toEqual([previous, previous]);
+  });
 });

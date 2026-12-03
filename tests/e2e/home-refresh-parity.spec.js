@@ -3,7 +3,7 @@ const { dashboardFixture } = require('./fixtures');
 const { homeCardFixture } = require('./home-card-fixture');
 
 async function setup(page, extra = {}) {
-  const state = { calls: [], fail: '', delay: '', release: null, goals: '模拟固定目标', errors: [] };
+  const state = { calls: [], timeDates: [], fail: '', delay: '', release: null, goals: '模拟固定目标', errors: [] };
   page.on('pageerror', error => state.errors.push(error.message));
   const fixtures = {
     '/home/cards': homeCardFixture(), '/user/info': { id: 'fixture-refresh', nickname: '模拟用户' },
@@ -23,6 +23,7 @@ async function setup(page, extra = {}) {
   await page.route('**/api/**',async route=>{
     const url=new URL(route.request().url()),path=url.pathname.slice(4);
     state.calls.push(path);
+    if(path==='/timeRecord/query')state.timeDates.push(url.searchParams.get('date'));
     let data=fixtures[path] ?? dashboardFixture(url.pathname) ?? [];
     if(path==='/goals')data=[{id:'9223372036854775802',title:state.goals,isPinned:1,status:'in_progress',type:1,targetValue:100,currentValue:30}];
     if(path.startsWith('/dashboard/card/'))data={...dashboardFixture(url.pathname),refreshInterval:path.endsWith('GITHUB')?300:path.endsWith('EXERCISE')?600:0,...fixtures[path]};
@@ -43,7 +44,9 @@ async function visibility(page,value){await page.evaluate(value=>{Object.defineP
 for(const width of [390,768,1440])for(const theme of ['light','dark'])test(`单卡刷新、失败保留高度与键盘入口 ${width} ${theme}`,async({page},info)=>{
   await page.setViewportSize({width,height:1000});await page.emulateMedia({colorScheme:theme});
   const f=await setup(page), goal=page.locator('[aria-label="目标首页卡片"]');
-  const baseline=Object.fromEntries(['/goals','/read-record/page','/timeRecord/query','/user/info'].map(path=>[path,f.count(path)]));
+  const baseline=Object.fromEntries(['/goals','/read-record/page','/user/info'].map(path=>[path,f.count(path)]));
+  const prefetchedDates=[...new Set(f.timeDates)];
+  expect(prefetchedDates).toHaveLength(2);
   const box=await goal.boundingBox();
   f.delay='/goals';f.goals='局部刷新后的模拟目标';
   await goal.getByRole('button',{name:'刷新目标',exact:true}).click();
@@ -57,8 +60,9 @@ for(const width of [390,768,1440])for(const theme of ['light','dark'])test(`单�
   await expect(goal.getByRole('button',{name:/重试目标/})).toBeVisible();
   await expect(goal).toContainText(f.goals);expect((await goal.boundingBox()).height).toBe(box.height);
   f.fail='';await goal.getByRole('button',{name:/重试目标/}).click();await expect(goal.getByRole('button',{name:'刷新目标',exact:true})).toBeEnabled();
+  const beforeTimeRefresh=f.timeDates.length;
   await page.getByRole('button',{name:'刷新时迹',exact:true}).focus();await page.keyboard.press('Space');
-  await expect.poll(()=>f.count('/timeRecord/query')).toBe(baseline['/timeRecord/query']+1);
+  await expect.poll(()=>f.timeDates.slice(beforeTimeRefresh)).toEqual(prefetchedDates);
   expect(f.count('/user/info')).toBe(baseline['/user/info']);
   await expect(section(page,'待办')).toContainText('10/9 09:00 - 10/10 18:30');
   await section(page,'待办').scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('dates-and-titles.png'),fullPage:true});
