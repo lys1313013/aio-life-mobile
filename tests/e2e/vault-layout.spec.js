@@ -48,6 +48,11 @@ for(const width of [390,820,1280])for(const theme of ['light','dark']){
     state.release();state.hold=null;
     const cards=page.locator('.vault-card[role="button"]');
     await expect(cards).toHaveCount(6);
+    const shortcuts = page.getByRole('group', { name: '密码分类快捷筛选', exact: true });
+    const allShortcut = shortcuts.getByRole('button', { name: '全部', exact: true });
+    const studyShortcut = shortcuts.getByRole('button', { name: '学习', exact: true });
+    await expect(shortcuts.getByRole('button')).toHaveCount(5);
+    await expect(allShortcut).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.vault-card-dark')).toHaveCount(theme==='dark'?6:0);
     expect(Math.abs((await cards.first().boundingBox()).height-skeletonHeight)).toBeLessThanOrEqual(1);
     await expect(cards.first().getByRole('img',{name:'已收藏',exact:true})).toBeVisible();
@@ -81,6 +86,12 @@ for(const width of [390,820,1280])for(const theme of ['light','dark']){
     await expect(search).toBeHidden();
     await expect(filter).toBeVisible();
     await expect(header.getByRole('button', { name: '解锁', exact: true })).toBeVisible();
+    await studyShortcut.click();
+    await expect(cards).toHaveCount(2);
+    await expect(studyShortcut).toHaveAttribute('aria-pressed', 'true');
+    await expect(filter).toHaveAccessibleDescription('分类：学习');
+    await allShortcut.click();
+    await expect(cards).toHaveCount(6);
     await openSearch.click();
     await search.fill('GitHub');
     await expect(cards).toHaveCount(1);
@@ -92,6 +103,11 @@ for(const width of [390,820,1280])for(const theme of ['light','dark']){
     await expect(cards).toContainText('GitHub api token');
 
     await page.screenshot({ path: testInfo.outputPath('search.png') });
+    await studyShortcut.click();
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText('GitHub api token');
+    await allShortcut.click();
+    await expect(cards).toHaveCount(1);
     await filter.click();
     await expect(search).toBeHidden();
     const sheet = page.getByRole('dialog', { name: '快捷筛选', exact: true });
@@ -115,6 +131,7 @@ for(const width of [390,820,1280])for(const theme of ['light','dark']){
     await expect(cards).toHaveCount(1);
     await sheet.getByRole('button', { name: '确定', exact: true }).click();
     await expect(filter).toHaveAccessibleDescription('分类：其他');
+    await expect(shortcuts.getByRole('button', { name: '其他', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByText('没有匹配的密码', { exact: true })).toBeVisible();
 
     await openSearch.click();
@@ -132,6 +149,7 @@ for(const width of [390,820,1280])for(const theme of ['light','dark']){
     await reset.click();
     await sheet.getByRole('button', { name: '确定', exact: true }).click();
     await expect(cards).toHaveCount(6);
+    await expect(allShortcut).toHaveAttribute('aria-pressed', 'true');
   });
 }
 

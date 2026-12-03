@@ -8,6 +8,7 @@ import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { computed, ref, watch } from 'vue';
 import { onShow, onHide, onUnload } from '@dcloudio/uni-app';
 import PageSearch from '../../components/PageSearch.uvue';
+import CategoryTabs from '../../components/CategoryTabs.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
 import FilterSheet from '../../components/FilterSheet.uvue';
 import spacing from '../../styles/spacing.json';
@@ -38,12 +39,12 @@ const modalMotion0 = ref<{ close: () => void } | null>(null);
 const modalMotion1 = ref<{ close: () => void } | null>(null);
 const searchOpen = ref(false);
 const filtersOpen = ref(false);
-const draftCategory = ref('全部');
+const draftCategory = ref('');
 
 const rows = ref<any[]>([]),
   categories = ref<string[]>([]),
   query = ref(''),
-  category = ref('全部'),
+  category = ref(''),
   loading = ref(false),
   saving = ref(false),
   editingId = ref(''),
@@ -76,11 +77,29 @@ const optionNames = {
   symbols: '符号',
   excludeAmbiguous: '排除易混淆字符',
 };
+const usedCategories = computed(() => Array.from(
+  new Set<string>(rows.value.map((row) => row.category).filter(Boolean)),
+));
+const categoryOptions = computed(() => Array.from(new Set([...categories.value, ...usedCategories.value])));
+const allCategoryLabel = computed(() => {
+  let label = '全部';
+  while (categoryOptions.value.includes(label)) label = '查看' + label;
+  return label;
+});
+const categoryTabs = computed(() => [
+  { label: allCategoryLabel.value, value: '' },
+  ...usedCategories.value.map((label) => ({ label, value: label })),
+]);
+const categoryTabIndex = computed(() => categoryTabs.value.findIndex((tab) => tab.value === category.value));
+const draftCategoryLabel = computed({
+  get: () => draftCategory.value || allCategoryLabel.value,
+  set: (label: string) => { draftCategory.value = label === allCategoryLabel.value ? '' : label; },
+});
 const filtered = computed(() =>
   rows.value
     .filter(
       (x) =>
-        (category.value === '全部' || x.category === category.value) &&
+        (!category.value || x.category === category.value) &&
         (!query.value ||
           ((x.title || '') + ' ' + (x.website || ''))
             .toLowerCase()
@@ -102,7 +121,7 @@ watch(
     rows.value = [];
     categories.value = [];
     query.value = '';
-    category.value = '全部';
+    category.value = '';
     ready.value = false;
     error.value = '';
     formError.value = '';
@@ -365,7 +384,7 @@ function back() {
     <PageSearch title="密码管理" label="搜索标题或网站" v-model="query" v-model:open="searchOpen"
       back clearable :content-min-width="typography.roles.title.size * 4" :actions-min-width="spacing.controlMin * 2" @back="back">
       <template #trailing-actions>
-        <FilterTrigger label="筛选密码" :open="filtersOpen" :active="category !== '全部'" :description="'分类：' + category" @click="openFilters" />
+        <FilterTrigger label="筛选密码" :open="filtersOpen" :active="!!category" :description="'分类：' + (category || allCategoryLabel)" @click="openFilters" />
         <MobileButton
           :label="master ? '锁定' : '解锁'"
           :icon="master ? 'ant-design:unlock-outlined' : 'ant-design:lock-outlined'"
@@ -375,11 +394,16 @@ function back() {
         />
       </template>
     </PageSearch>
-    <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="draftCategory = '全部'" @apply="applyFilters">
-      <FormField label="分类" kind="selector" v-model="draftCategory" :options="['全部', ...categories]" />
+    <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="draftCategory = ''" @apply="applyFilters">
+      <FormField label="分类" kind="selector" v-model="draftCategoryLabel" :options="[allCategoryLabel, ...categoryOptions]" />
     </FilterSheet>
     <MobilePage :refreshing="loading" @refresh="load">
       <view class="ui-page-body">
+        <CategoryTabs v-if="usedCategories.length > 0" class="ui-section"
+          :items="categoryTabs" :current="categoryTabIndex"
+          label="密码分类快捷筛选" id-prefix="vault-category"
+          @change="category = categoryTabs[$event].value" />
+        <view v-else-if="loading && !ready" class="vault-category-placeholder ui-section" aria-hidden="true" />
         <PageState :loading="loading" :error="error" :has-content="ready" @retry="load">
           <template #loading>
             <view class="vault-grid ui-gap-section" role="status" aria-label="正在加载密码记录">
@@ -391,7 +415,7 @@ function back() {
             </view>
           </template>
           <view v-if="ready && !filtered.length" class="vault-empty ui-pad-card">
-            <text class="vault-empty-text" :class="themeClass('vault-empty-text')">{{ query || category !== '全部' ? '没有匹配的密码' : '暂无密码记录' }}</text>
+            <text class="vault-empty-text" :class="themeClass('vault-empty-text')">{{ query || category ? '没有匹配的密码' : '暂无密码记录' }}</text>
           </view>
           <view v-else class="vault-grid ui-gap-section">
             <view v-for="row in filtered" :key="row.id"
@@ -488,6 +512,7 @@ function back() {
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/text-colors' as *;
+.vault-category-placeholder { height: $space-controlMin; }
 .vault-opening { width: $space-controlMin; }
 .vault-grid {
   /* #ifndef APP */
