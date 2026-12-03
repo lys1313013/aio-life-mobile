@@ -14,7 +14,6 @@ import FormField from "../../components/FormField.uvue";
 import AdaptiveModal from "../../components/AdaptiveModal.uvue";
 import NumericPasswordPad from "../../components/NumericPasswordPad.uvue";
 import { session } from "../../services/session.ts";
-import { requestUnlock } from "../../services/secondary-lock.ts";
 import { themeClass } from "../../services/theme.ts";
 import * as api from "./service.ts";
 import type { ExportCatalog, ExportJob, ExportQuota } from "./service.ts";
@@ -207,15 +206,6 @@ async function change(job: ExportJob, remove: boolean) {
     },
   });
 }
-function unlock(path: string | null) {
-  if (path)
-    requestUnlock(path, session.token).then(
-      () => load(),
-      (error) => {
-        errorText.value = error.message;
-      },
-    );
-}
 function reset() {
   revision++;
   stop();
@@ -289,7 +279,6 @@ onUnload(() => {
           >
             <MobileSwitch :checked="selected.includes(item.key)" :disabled="item.state === 'UNAVAILABLE' || !!busy"
               :aria-label="'导出' + item.title" :label="item.title + (item.state === 'UNAVAILABLE' ? '（不可用）' : '')" @change="select(item.key)" />
-            <MobileButton v-if="item.state === 'LOCKED'" label="解锁" variant="quiet" :disabled="!!busy" @click="unlock(item.lockedMenu)" />
           </view>
           <text
             v-for="note in catalog.exclusions"

@@ -22,7 +22,6 @@ export interface ExportCatalog {
     key: string;
     title: string;
     state: string;
-    lockedMenu: string | null;
   }[];
 }
 export interface ExportQuota {
