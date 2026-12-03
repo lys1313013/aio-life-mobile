@@ -6,16 +6,15 @@ import AppIcon from '../../components/AppIcon.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import FormActions from '../../components/FormActions.uvue';
-import FormSkeleton from '../../components/FormSkeleton.uvue';
 import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import ModalMotion from '../../components/ModalMotion.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
 import PageState from '../../components/PageState.uvue';
-import type { PersonCompanyVO, PersonDetailVO, UniversityDetailVO } from '../../services/api-payload.ts';
+import type { PersonBasicVO, PersonCompanyVO, PersonDetailVO, RelationshipDetailVO, UniversityDetailVO } from '../../services/api-payload.ts';
 import { useDomainPage } from '../../services/domains/page-session.ts';
-import { isRequired, missingRequired } from '../../services/form-required.ts';
+import { isRequired } from '../../services/form-required.ts';
 import { isDark, themeClass } from '../../services/theme.ts';
 import { schoolFields } from './services/person-fields.ts';
 import { categoryColor } from './services/relationship-layout.ts';
@@ -24,10 +23,22 @@ import { deleteRelationship, fetchGraph, fetchPerson, fetchUniversity, saveRelat
 const id = ref('');
 const person = ref<any>(null);
 const loading = ref(false), refreshing = ref(false), error = ref('');
-const relation = ref<any>(null);
+type RelationDraft = {
+  id: string | null;
+  targetName: string;
+  relationType: string;
+  direction: string;
+  description: string;
+  tags: string;
+};
+const relation = ref<RelationDraft | null>(null);
 const relationModal = ref<{ close: () => void } | null>(null);
-const people = ref<any[] | null>(null);
+const people = ref<Array<{ id: string; name: string }> | null>(null);
 const optionsLoading = ref(false), optionsError = ref('');
+const selectedTargets = ref<string[]>([]);
+const draftTargets = ref<string[]>([]);
+const choosingTargets = ref(false);
+const peopleSearch = ref('');
 const university = ref<{ id: string; name: string } | null>(null);
 const universityDetail = ref<UniversityDetailVO | null>(null);
 const universityLoading = ref(false), universityError = ref('');
@@ -59,7 +70,25 @@ function companyPeriod({ startDate, endDate, ongoing }: PersonCompanyVO) {
   if (startDate && endDate) return startDate + ' 至 ' + endDate;
   return startDate ? '开始于 ' + startDate : '截至 ' + endDate;
 }
-const otherPeople = computed(() => (people.value ?? []).filter(item => item.id !== id.value));
+const targetChoices = computed(() => {
+  const candidates = people.value ?? [];
+  const nameCounts = new Map<string, number>();
+  for (const { name } of candidates) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+  return candidates.map(({ id, name }) => ({
+    id, name, label: nameCounts.get(name) === 1 ? name : name + ' · ' + id,
+  }));
+});
+const matchingTargets = computed(() => {
+  const search = peopleSearch.value.trim().toLocaleLowerCase();
+  return targetChoices.value.filter(item => item.name.toLocaleLowerCase().includes(search));
+});
+const selectedTargetLabels = computed(() => {
+  const labels = new Map(targetChoices.value.map(item => [item.id, item.label]));
+  return selectedTargets.value.map(id => labels.get(id) ?? id).join('、');
+});
+const relationContentKey = computed(() => choosingTargets.value
+  ? 'targets-' + matchingTargets.value.length + '-' + optionsLoading.value + '-' + optionsError.value
+  : 'relation-' + selectedTargetLabels.value + '-' + formError.value);
 const personColor = computed(() => categoryColor(person.value?.category, isDark.value));
 const secondaryInk = computed(() => isDark.value ? '#a0a6b1' : '#626e82');
 const relationTypes = ['父母', '母亲', '父亲', '子女', '配偶', '恋人', '兄弟姐妹', '朋友', '挚友', '同学', '同事', '老师', '学生', 'mentor', '前任', '暗恋', '其他'];
@@ -102,7 +131,8 @@ useDomainPage(refresh => {
   refreshing.value = false;
   optionsLoading.value = false;
   closeUniversity();
-  relation.value = null;
+  closeRelation();
+  busy.value = false;
   if (clear) {
     person.value = null;
     people.value = null;
@@ -171,52 +201,91 @@ async function loadPeople() {
   optionsError.value = '';
   try {
     const data = await fetchGraph();
-    if (active && request === optionsRequest) people.value = data.nodes;
+    if (active && request === optionsRequest) {
+      const nodes: PersonBasicVO[] = data.nodes ?? [];
+      people.value = nodes.flatMap(item => item.id && item.id !== id.value && item.name
+        ? [{ id: item.id, name: item.name }] : []);
+    }
   } catch (reason) {
     if (active && request === optionsRequest) optionsError.value = reason.message;
   } finally {
     if (active && request === optionsRequest) optionsLoading.value = false;
   }
 }
-function editRelation(item: any = null) {
-  relation.value = item
-    ? { ...item, sourcePersonId: id.value, targetPersonId: item.target.id }
-    : { sourcePersonId: id.value, targetPersonId: '', relationType: '朋友', direction: '双向', description: '', tags: '' };
+function editRelation(item: RelationshipDetailVO | null = null) {
+  if (busy.value) return;
+  selectedTargets.value = [];
+  relation.value = {
+    id: item?.id ?? null,
+    targetName: item?.target?.name ?? '',
+    relationType: item?.relationType ?? '朋友',
+    direction: item?.direction ?? '双向',
+    description: item?.description ?? '',
+    tags: item?.tags ?? '',
+  };
   formError.value = '';
+}
+function closeRelation() {
+  relation.value = null;
+  choosingTargets.value = false;
+}
+function openTargetChooser() {
+  if (busy.value) return;
+  draftTargets.value = [...selectedTargets.value];
+  peopleSearch.value = '';
+  choosingTargets.value = true;
   if (people.value === null) void loadPeople();
 }
-function targetLabel(item: any) {
-  return otherPeople.value.filter(value => value.name === item.name).length > 1 ? item.name + ' · ' + item.id : item.name;
+function toggleTarget(id: string) {
+  draftTargets.value = draftTargets.value.includes(id)
+    ? draftTargets.value.filter(value => value !== id) : [...draftTargets.value, id];
 }
-const targetName = computed({
-  get: () => {
-    const item = otherPeople.value.find(value => value.id === relation.value?.targetPersonId);
-    return item ? targetLabel(item) : '';
-  },
-  set: value => {
-    if (relation.value) relation.value.targetPersonId = otherPeople.value.find(item => targetLabel(item) === value)?.id || '';
-  },
-});
+function applyTargets() {
+  selectedTargets.value = draftTargets.value;
+  choosingTargets.value = false;
+  formError.value = '';
+}
 
 async function saveRel() {
-  if (busy.value) return;
-  if (missingRequired('relation', relation.value) || relation.value.targetPersonId === id.value) {
-    formError.value = '请选择其他人物';
+  const current = relation.value;
+  if (busy.value || !current) return;
+  if (!current.id && !selectedTargets.value.length) {
+    formError.value = '请选择关联人物';
     return;
   }
   const version = generation;
+  const { relationType, direction, description, tags } = current;
+  const details = { relationType, direction, description, tags };
   busy.value = true;
   formError.value = '';
   try {
-    await saveRelationship(relation.value);
-    if (active && version === generation) {
-      relation.value = null;
-      await load();
+    if (current.id) {
+      await saveRelationship({ id: current.id, ...details });
+    } else {
+      const targets = selectedTargets.value;
+      const results = await Promise.allSettled(targets.map(targetPersonId =>
+        saveRelationship({ ...details, sourcePersonId: id.value, targetPersonId }),
+      ));
+      if (!active || version !== generation) return;
+      const failed = targets.filter((_, index) => results[index].status === 'rejected');
+      if (failed.length) {
+        selectedTargets.value = failed;
+        const saved = targets.length - failed.length;
+        const firstFailure = results.find(result => result.status === 'rejected');
+        const reason = firstFailure?.reason instanceof Error ? firstFailure.reason.message : '';
+        formError.value = (saved ? '已添加 ' + saved + ' 条关系，' : '') + failed.length + ' 条待重试'
+          + (reason ? '。' + reason : '');
+        if (saved) await load();
+        return;
+      }
     }
+    if (!active || version !== generation) return;
+    closeRelation();
+    await load();
   } catch (reason) {
-    if (active && version === generation) formError.value = reason.message;
+    if (active && version === generation) formError.value = reason instanceof Error ? reason.message : '保存失败，请重试';
   } finally {
-    busy.value = false;
+    if (version === generation) busy.value = false;
   }
 }
 async function removeRel() {
@@ -231,7 +300,7 @@ async function removeRel() {
 }
 function relationRemoved() {
   const removedId = relation.value.id;
-  relation.value = null;
+  closeRelation();
   person.value.relationships = person.value.relationships.filter(item => item.id !== removedId);
   void load();
 }
@@ -342,27 +411,65 @@ function relationRemoved() {
         </AdaptiveModal>
       </ModalMotion>
       <ModalMotion>
-        <AdaptiveModal v-if="relation" ref="relationModal" label="关系" :busy="busy" :loading="optionsLoading"
-          :load-error="optionsError" :max-width="500" @close="relation = null" @retry="loadPeople">
-          <template #loading>
-            <FormSkeleton :rows="['field', 'pair', 'textarea', 'field']" :footer="false" label="正在加载关联人物" />
+        <AdaptiveModal v-if="relation" ref="relationModal" :label="choosingTargets ? '选择关联人物' : '关系'"
+          :busy="busy" :max-width="500" :content-key="relationContentKey"
+          @close="choosingTargets ? choosingTargets = false : closeRelation()">
+          <template v-if="choosingTargets">
+            <FormField label="搜索人物" hide-label placeholder="搜索姓名" v-model="peopleSearch" />
+            <PageState :loading="optionsLoading" :error="optionsError" :inherit-initializing="false"
+              :has-content="people !== null" @retry="loadPeople">
+              <template #loading>
+                <ContentSkeleton variant="list" :rows="3" label="正在加载关联人物" />
+              </template>
+              <view v-if="matchingTargets.length" class="target-options">
+                <button v-for="item in matchingTargets" :key="item.id" hover-class="none" role="button"
+                  class="target-option" tabindex="0" :aria-pressed="draftTargets.includes(item.id)"
+                  @click="toggleTarget(item.id)" @keydown.enter.prevent="toggleTarget(item.id)" @keydown.space.prevent="toggleTarget(item.id)">
+                  <text class="target-option-name profile-ink" :class="themeClass('profile-ink')">{{ item.label }}</text>
+                  <AppIcon :name="draftTargets.includes(item.id) ? 'ant-design:check-square-filled' : 'ant-design:border-outlined'"
+                    :size="18" :color="draftTargets.includes(item.id) ? personColor : secondaryInk" />
+                </button>
+              </view>
+              <text v-else class="profile-caption target-empty" :class="themeClass('profile-caption')">
+                {{ peopleSearch.trim() ? '没有找到匹配的人物' : '暂无可选人物' }}
+              </text>
+            </PageState>
           </template>
-          <FormField appearance="soft" :required="isRequired('relation', 'targetPersonId')" label="关联人物" kind="selector"
-            :options="otherPeople.map(item => targetLabel(item))" v-model="targetName" />
-          <view class="ui-field-row">
-            <FormField compact stretch appearance="soft" label="关系类型" kind="selector" :options="relationTypes" v-model="relation.relationType" />
-            <FormField compact stretch appearance="soft" label="方向" kind="selector" :options="['单向', '双向']" v-model="relation.direction" />
-          </view>
-          <FormField appearance="soft" label="说明" kind="textarea" textarea-size="compact" v-model="relation.description" />
-          <FormField appearance="soft" label="标签" placeholder="多个标签用逗号分隔" v-model="relation.tags" />
-          <text v-if="formError" role="alert" class="error ui-py-section ui-type-body">{{ formError }}</text>
-          <FormActions>
-            <template #secondary>
-              <ConfirmAction v-if="relation.id" label="删除关系" :action="removeRel" :trigger-disabled="busy" @success="relationRemoved" />
-            </template>
-            <MobileButton label="取消" variant="quiet" :disabled="busy" @click="relationModal?.close()" />
-            <MobileButton label="保存关系" :loading="busy" @click="saveRel" />
-          </FormActions>
+          <template v-else>
+            <FormField v-if="relation.id" label="关联人物" :model-value="relation.targetName" disabled />
+            <FormField v-else label="关联人物" :required="isRequired('relation', 'targetPersonId')">
+              <button hover-class="none" role="button" class="target-trigger" :class="themeClass('target-trigger')"
+                :aria-label="selectedTargetLabels ? '选择关联人物：' + selectedTargetLabels : '选择关联人物'"
+                :aria-disabled="busy" :disabled="busy" :tabindex="busy ? -1 : 0"
+                @click="openTargetChooser" @keydown.enter.prevent="openTargetChooser" @keydown.space.prevent="openTargetChooser">
+                <text class="target-option-name"
+                  :class="selectedTargetLabels ? themeClass('profile-ink') : themeClass('profile-caption')">
+                  {{ selectedTargetLabels || '请选择' }}
+                </text>
+                <AppIcon name="lucide:chevron-down" :size="16" :color="secondaryInk" />
+              </button>
+            </FormField>
+            <view class="ui-field-row">
+              <FormField compact stretch label="关系类型" kind="selector" :options="relationTypes" v-model="relation.relationType" :disabled="busy" />
+              <FormField compact stretch label="方向" kind="selector" :options="['单向', '双向']" v-model="relation.direction" :disabled="busy" />
+            </view>
+            <FormField label="说明" kind="textarea" textarea-size="compact" v-model="relation.description" :disabled="busy" />
+            <FormField label="标签" placeholder="多个标签用逗号分隔" v-model="relation.tags" :disabled="busy" />
+            <text v-if="formError" role="alert" class="error ui-py-section ui-type-body">{{ formError }}</text>
+            <FormActions>
+              <template #secondary>
+                <ConfirmAction v-if="relation.id" label="删除关系" :action="removeRel" :trigger-disabled="busy" @success="relationRemoved" />
+              </template>
+              <MobileButton label="取消" variant="quiet" :disabled="busy" @click="relationModal?.close()" />
+              <MobileButton label="保存关系" :loading="busy" @click="saveRel" />
+            </FormActions>
+          </template>
+          <template v-if="choosingTargets" #footer>
+            <FormActions>
+              <MobileButton label="取消" variant="quiet" @click="choosingTargets = false" />
+              <MobileButton :label="draftTargets.length ? '完成（已选 ' + draftTargets.length + ' 人）' : '完成'" @click="applyTargets" />
+            </FormActions>
+          </template>
         </AdaptiveModal>
       </ModalMotion>
     </template>
@@ -371,6 +478,7 @@ function relationRemoved() {
 
 <style scoped lang="scss">
 @use 'sass:map';
+@use '../../styles/form-control' as form-control;
 @use '../../styles/platform' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
@@ -469,5 +577,33 @@ function relationRemoved() {
 .relation-name { @include type-style('body-strong'); @include wrap-long-text; }
 .relation-description { @include type-style('body'); @include wrap-long-text; margin-top: $space-detail; }
 .relation-empty { align-items: center; }
+.target-trigger, .target-option {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: $space-controlMin;
+  margin: 0;
+  padding: 0 $space-inline;
+  gap: $space-inline;
+  text-align: left;
+  @include borderless-button;
+}
+.target-trigger { padding: $space-inline; @include form-control.surface; @include button-background($theme-surface-light); }
+.target-trigger-dark { @include form-control.dark; @include button-background($theme-surface-dark); }
+.target-options { flex-direction: column; }
+.target-option { @include button-background(transparent); }
+.target-option-name { @include type-style('body'); @include wrap-long-text; flex: 1; min-width: 0; }
+.target-empty { padding: $space-inline; }
+/* #ifdef WEB */
+.target-trigger:focus-visible, .target-option:focus-visible {
+  outline: $space-hairline solid $theme-accent-light;
+  outline-offset: -$space-hairline;
+}
+.target-trigger-dark:focus-visible, .target-option-dark:focus-visible {
+  outline-color: $theme-accent-dark;
+}
+/* #endif */
 .error { color: #dc5454; }
 </style>
