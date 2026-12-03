@@ -78,6 +78,14 @@ export function buildChartOption(labels: string[], series: ChartSeries[], settin
   validateChartData(labels, series)
   const axisColor = settings.dark ? '#737985' : '#c9cdd5'
   const gridColor = settings.dark ? '#34373d' : '#e8eaef'
+  const positiveEnds: number[] = [], negativeEnds: number[] = []
+  if (settings.roundedBars && settings.stacked) {
+    // ECharts 分别堆叠正值和负值，末端以当前可见分类为准。
+    series.forEach((item, seriesIndex) => item.values.forEach((value, index) => {
+      if (value > 0) positiveEnds[index] = seriesIndex
+      if (value < 0) negativeEnds[index] = seriesIndex
+    }))
+  }
   return {
     animation: false,
     textStyle: { fontFamily: typography.families.canvas, fontSize: typography.roles.caption.size },
@@ -97,21 +105,25 @@ export function buildChartOption(labels: string[], series: ChartSeries[], settin
       axisTick: { show: false }, axisLabel: { show: false },
       splitLine: { show: settings.showScale, lineStyle: { color: gridColor, width: spacing.hairline, ...(settings.stacked ? { type: 'dashed' } : {}) } },
     },
-    series: series.map(item => ({
+    series: series.map((item, seriesIndex) => ({
       name: item.name, type: settings.kind === 'bar' ? 'bar' : 'line',
       ...(settings.stacked ? { stack: 'total', barWidth: '72%' } : {}),
-      data: item.values.map((value, index) => ({ value,
-        symbolSize: settings.selectionActive && index === settings.selected ? 6 : 4,
-        itemStyle: {
-          opacity: settings.kind === 'bar' && settings.selectionActive && index !== settings.selected ? 0.45 : 1,
-          ...(settings.roundedBars ? { borderRadius: value < 0 ? [0, 0, 4, 4] : [4, 4, 0, 0] } : {}),
-        },
-      })),
+      data: item.values.map((value, index) => {
+        const isStackEnd = (value < 0 ? negativeEnds[index] : positiveEnds[index]) === seriesIndex && value !== 0
+        return { value,
+          symbolSize: settings.selectionActive && index === settings.selected ? 6 : 4,
+          itemStyle: {
+            opacity: settings.kind === 'bar' && settings.selectionActive && index !== settings.selected ? 0.45 : 1,
+            ...(settings.roundedBars && (!settings.stacked || isStackEnd)
+              ? { borderRadius: value < 0 ? [0, 0, 4, 4] : [4, 4, 0, 0] } : {}),
+          },
+        }
+      }),
       itemStyle: { color: item.color }, lineStyle: { width: 2, color: item.color },
       showSymbol: labels.length <= 18, symbol: 'circle', smooth: false,
       clip: true, emphasis: { disabled: true },
       barMaxWidth: settings.stacked ? 64 : settings.roundedBars ? 32 : 24,
-      ...(settings.roundedBars ? { barWidth: '50%' } : {}),
+      ...(!settings.stacked && settings.roundedBars ? { barWidth: '50%' } : {}),
     })),
   }
 }

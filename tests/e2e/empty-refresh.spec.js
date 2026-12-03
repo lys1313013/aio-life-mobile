@@ -128,10 +128,20 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       expect(await ledger.locator('.filter-footer').boundingBox()).toEqual(layout.footer);
       expect(await ledger.locator(':scope > .page-state').boundingBox()).toEqual(layout.list);
       expect(await ledger.locator('.ledger-overview-skeleton').boundingBox()).toEqual(layout.overview);
+      const summary = ledger.locator('.ledger-summary-cards');
+      const chartGrid = ledger.locator('.chart-grid');
+      await expect(summary.getByRole('status')).toHaveCount(3);
+      await expect(summary.locator('.loading-track')).toHaveCount(0);
+      const summaryHeight = (await summary.boundingBox()).height;
+      const chartTop = (await chartGrid.boundingBox()).y;
       await page.screenshot({ path: info.outputPath('business-loading.png'), fullPage: true });
       records.release();
       await expect(page.getByText('暂无记录', { exact: true })).toBeVisible();
       await expect(page.getByRole('status', { name: '正在加载' + title, exact: true })).toHaveCount(0);
+      await expect(summary.locator('.metric-number')).toHaveText(['0.00', '0.00', '0.00']);
+      expect((await summary.boundingBox()).height).toBeCloseTo(summaryHeight, 0);
+      expect((await chartGrid.boundingBox()).y).toBeCloseTo(chartTop, 0);
+      await page.screenshot({ path: info.outputPath('business-loaded.png'), fullPage: true });
       expect(businessCalls).toContain('/api/' + kind + '/query');
     } finally { profile.release(); records.release(); }
   });

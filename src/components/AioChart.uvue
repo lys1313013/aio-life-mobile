@@ -73,7 +73,7 @@ const error = computed(() => {
 const option = computed(() => buildChartOption(props.xLabels ?? props.labels, visible.value, {
   dark: isDark.value, kind: props.kind, selected: selected.value,
   selectionActive: interactive.value && (touched.value || (props.kind === 'bar' && !periodTrend.value && !props.stacked)),
-  showScale: showScale.value, width: width.value, roundedBars: !props.stacked && (periodTrend.value || props.showBarValues),
+  showScale: showScale.value, width: width.value, roundedBars: periodTrend.value || (!props.stacked && props.showBarValues),
   stacked: props.stacked, integerValues: props.integerValues, gridTop: props.fitLegend ? amountLabelHeight : undefined,
 }))
 watch(() => props.labels.join('|'), (_, previous) => {

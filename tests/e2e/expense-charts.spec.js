@@ -56,9 +56,12 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const chart = page.getByRole('figure', { name: '支出走势', exact: true });
     const byCategory = chart.getByRole('button', { name: '分类', exact: true });
     const totalMode = chart.getByRole('button', { name: '总额', exact: true });
+    const plot = chart.getByRole('slider');
+    await expect(totalMode).toHaveAttribute('aria-pressed', 'true');
+    await expect(plot).toHaveAttribute('aria-valuetext', '3月 支出525.00元');
+    await byCategory.click();
     await expect(byCategory).toHaveAttribute('aria-pressed', 'true');
     await expect(chart.locator('.chart-legend-name')).toHaveText(months[0].detail.map(item => item.typeName));
-    const plot = chart.getByRole('slider');
     await expect(chart.locator('.chart-extreme-label')).toHaveText(['525.00', '175.00']);
     await chart.screenshot({ path: `artifacts/expense-charts/stacked-${width}-${theme}.png` });
     const distribution = page.getByRole('figure', { name: '支出类型分布', exact: true });
@@ -151,6 +154,7 @@ test('全年月份、年份切换与饼图重绘', async ({ page }) => {
   ] }));
   await openExpense(page, [...fullYear, { year: year - 1, month: 2, detail: [{ typeName: '日用', bookkeepingAmount: 888}] }]);
   const trend = page.getByRole('figure', { name: '支出走势', exact: true });
+  await trend.getByRole('button', { name: '分类', exact: true }).click();
   await expect(trend.getByRole('slider')).toHaveAttribute('aria-valuetext', '12月 餐饮1,200.00元，交通50.00元');
   await trend.getByRole('button', { name: '总额', exact: true }).click();
   await expect(page.getByRole('slider')).toHaveAttribute('aria-valuetext', '12月 支出1,250.00元');
@@ -184,6 +188,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const detail = names.map((typeName, i) => ({ typeName, bookkeepingAmount: (13 - i) * 100}));
     detail.push({ typeName: '零金额分类', bookkeepingAmount: 0});
     await openExpense(page, [{ year, month: 1, detail }]);
+    const trend = page.getByRole('figure', { name: '支出走势', exact: true });
+    await trend.getByRole('button', { name: '分类', exact: true }).click();
+    await expect(trend.locator('.chart-legend-name')).toHaveText([...names, '零金额分类']);
     const chart = page.locator('.distribution');
     await expect(chart.locator('.distribution-row')).toHaveCount(5);
     await expect(chart.locator('.distribution-row').last()).toContainText('充值缴费');
@@ -191,9 +198,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(chart.locator('.distribution-total')).toHaveText('9100.00');
     await expect(chart).not.toContainText('零金额分类');
     const canvas = chart.locator('.distribution-canvas canvas');
-    const swatches = await page.locator('.chart-stack-swatch').evaluateAll(nodes =>
-      nodes.slice(0, 13).map(node => getComputedStyle(node).backgroundColor.match(/\d+/g).map(Number)));
-    expect(new Set(swatches.map(rgb => rgb.join(','))).size).toBe(13);
+    const swatches = await trend.locator('.chart-stack-swatch').evaluateAll((nodes, count) =>
+      nodes.slice(0, count).map(node => getComputedStyle(node).backgroundColor.match(/\d+/g).map(Number)), names.length);
+    expect(new Set(swatches.map(rgb => rgb.join(','))).size).toBe(names.length);
     // Sample the center of every expected sector, including categories hidden in the legend.
     await expect.poll(() => canvas.evaluate((el) => {
       const ctx = el.getContext('2d');
@@ -206,7 +213,6 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
         return Array.from(ctx.getImageData(Math.round((90 + 72 * Math.cos(angle)) * ratio), Math.round((90 + 72 * Math.sin(angle)) * ratio), 1, 1).data).slice(0, 3);
       });
     })).toEqual(swatches);
-    const trend = page.getByRole('figure', { name: '支出走势', exact: true });
     const lastCategory = trend.getByRole('button', { name: names.at(-1), exact: true });
     await lastCategory.click();
     await expect(lastCategory).toHaveAttribute('aria-pressed', 'false');
@@ -236,7 +242,7 @@ test.describe('触屏月份选择', () => {
       detail: [{ typeName: '餐饮', bookkeepingAmount: index === 6 ? 0 : index === 7 ? 0.01 : 10000}] }));
     await openExpense(page, detail);
     // 等待首屏请求和画布初始化完成，再测量坐标并触发触屏手势。
-    await page.getByRole('button', { name: '总额', exact: true }).click();
+    await expect(page.getByRole('button', { name: '总额', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.aio-chart-renderer')).toHaveAttribute('aria-busy', 'false');
     const plot = page.getByRole('slider');
     await expect(page.locator('.chart-y-tick').first()).toHaveText('0');

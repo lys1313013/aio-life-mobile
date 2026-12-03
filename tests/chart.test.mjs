@@ -29,6 +29,22 @@ test('大金额和小数刻度保持符号，暗色网格与显隐采用同一�
   assert.equal(option.series[0].itemStyle.color, '#427bea')
   assert.notEqual(option.xAxis.axisLine.lineStyle.color, buildChartOption(['一月'], [], settings).xAxis.axisLine.lineStyle.color)
 })
+test('圆角只应用于每月可见堆叠柱的正负外端', () => {
+  const labels = ['一月', '二月', '三月']
+  const series = [
+    { name: '餐饮', values: [100, -10, 80] },
+    { name: '交通', values: [50, -20, -15] },
+    { name: '其他', values: [0, 0, 0] },
+  ]
+  const barSettings = { ...settings, kind: 'bar', stacked: true, roundedBars: true }
+  const radii = (items, options) => buildChartOption(labels, items, options).series
+    .map(item => item.data.map(row => row.itemStyle.borderRadius ?? null))
+  const top = [4, 4, 0, 0], bottom = [0, 0, 4, 4]
+  assert.deepEqual(radii(series, barSettings), [[null, null, top], [top, bottom, bottom], [null, null, null]])
+  assert.deepEqual(radii([series[0], series[2]], barSettings), [[top, bottom, top], [null, null, null]])
+  assert.deepEqual(radii(series, { ...barSettings, roundedBars: false }), series.map(() => [null, null, null]))
+  assert.equal(buildChartOption(labels, series, barSettings).series[0].barWidth, '72%')
+})
 test('每张图表拥有独立画布和分辨率，不能全局覆盖另一张图的 context', () => {
   const a = { canvas: { width: 100, height: 100 } }, b = { canvas: { width: 200, height: 200 } }
   const first = createChartSurface(a), second = createChartSurface(b)

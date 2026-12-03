@@ -21,7 +21,7 @@ function amount(value?: number) {
 <template>
   <view class="ledger-summary-cards ui-gap-sm ui-section">
     <view class="summary-total">
-      <MetricCard compact :label="'总' + title" :value="amount(total)" unit="元" prominent :loading="loading">
+      <MetricCard compact :label="'总' + title" :value="amount(total)" unit="元" prominent :loading="loading" skeleton-loading>
         <template #action>
           <view class="year-control">
             <FormField compact hide-label appearance="inline" label="选择年份" kind="selector" :options="years"
@@ -31,8 +31,8 @@ function amount(value?: number) {
       </MetricCard>
     </view>
     <view class="ui-row">
-      <MetricCard compact :label="year + '年总' + title" :value="amount(annual)" unit="元" :loading="loading" />
-      <MetricCard compact :label="'月均' + title" :value="amount(average)" unit="元" :loading="loading" />
+      <MetricCard compact :label="year + '年总' + title" :value="amount(annual)" unit="元" :loading="loading" skeleton-loading />
+      <MetricCard compact :label="'月均' + title" :value="amount(average)" unit="元" :loading="loading" skeleton-loading />
     </view>
   </view>
 </template>

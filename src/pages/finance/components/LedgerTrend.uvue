@@ -6,7 +6,7 @@ import { isDark } from '../../../services/theme.ts'
 
 const props = defineProps<{ title: string; labels: string[]; totals: number[]; categories: ChartSeries[]; loading?: boolean }>()
 const modes = ['总额', '分类']
-const mode = ref('分类')
+const mode = ref('总额')
 const stacked = computed(() => mode.value === '分类')
 const series = computed(() => stacked.value ? props.categories : [{ name: props.title, values: props.totals }])
 </script>

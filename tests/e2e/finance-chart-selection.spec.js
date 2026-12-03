@@ -38,6 +38,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
   const trend = page.getByRole('figure', { name: '收入走势', exact: true });
   const byCategory = trend.getByRole('button', { name: '分类', exact: true });
   const totalMode = trend.getByRole('button', { name: '总额', exact: true });
+  await expect(totalMode).toHaveAttribute('aria-pressed', 'true');
+  await expect(trend.getByRole('slider')).toHaveAttribute('aria-valuetext', '3月 收入3,030.00元');
+  await trend.screenshot({ path: `artifacts/income-charts/total-${width}-${theme}.png` });
+  await byCategory.click();
   await expect(byCategory).toHaveAttribute('aria-pressed', 'true');
   await expect(trend.getByRole('button', { name: '工资', exact: true }).locator('.chart-stack-swatch')).toHaveCSS('background-color', 'rgb(57, 134, 105)');
   await expect(trend.getByRole('slider')).toHaveAttribute('aria-valuetext', '3月 工资3,000.00元，奖金30.00元');
@@ -63,6 +67,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
   await expect(page.getByText('统计周期', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '查看对应记录', exact: true })).toHaveCount(0);
   require('node:fs').mkdirSync('artifacts/income-charts', { recursive: true });
+  await trend.screenshot({ path: `artifacts/income-charts/stacked-${width}-${theme}.png` });
   await page.screenshot({ path: `artifacts/income-charts/${width}-${theme}.png`, fullPage: true });
   const stackedHeight = (await stableBox(trend)).height;
   const monthLabels = trend.locator('.chart-x-label').first();
