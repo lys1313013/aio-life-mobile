@@ -194,14 +194,14 @@ function applyFilters() {
             :variant="mode === item.value ? 'primary' : 'quiet'" @click="setMode(item.value)" />
         </view>
         <view class="time-dashboard-date-row">
-          <MobileButton label="上一时段" icon="ant-design:left-outlined" variant="quiet" @click="move(-1)" />
+          <MobileButton label="上一时段" icon="ant-design:left-outlined" variant="ghost" @click="move(-1)" />
           <CalendarPicker class="time-dashboard-date" label="选择日期" :value="date" @change="setDate">
             <view class="time-dashboard-date-face" :class="themeClass('time-dashboard-date-face')">
               <AppIcon name="ant-design:calendar-outlined" :size="18" color="#8b8f99" />
               <text class="time-dashboard-date-value" :class="themeClass('time-dashboard-date-value')">{{ date }}</text>
             </view>
           </CalendarPicker>
-          <MobileButton label="下一时段" icon="ant-design:right-outlined" variant="quiet" @click="move(1)" />
+          <MobileButton label="下一时段" icon="ant-design:right-outlined" variant="ghost" @click="move(1)" />
         </view>
         <text v-if="mode !== 'day'" class="time-dashboard-range" :class="themeClass('time-dashboard-range')">{{ range.start }} — {{ range.end }}</text>
       </view>

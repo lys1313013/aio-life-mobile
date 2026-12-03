@@ -700,7 +700,7 @@ function openLink(url) {
                   ><MobileButton
                     label="复制笔记"
                     icon="ant-design:copy-outlined"
-                    variant="quiet"
+                    variant="ghost"
                     @click="copy([item.text, item.thought].filter(Boolean).join('\n'))" /></view
                 ><text :style="appTextColor()" class="note-excerpt" selectable>{{ item.text }}</text
                 ><text v-if="item.thought" :style="appTextColor()" class="note-thought" :class="{ 'note-thought-dark': isDark }" selectable>{{ item.thought }}</text

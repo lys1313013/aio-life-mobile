@@ -238,7 +238,7 @@ async function cancel(item) {
           <view v-for="item in filtered" :key="item.id" class="feedback-card ui-card" :class="{ 'feedback-card-dark': isDark }">
             <view class="feedback-heading ui-row">
               <text class="feedback-title">{{ item.title }}</text>
-              <MobileButton label="反馈详情" icon="ant-design:right-outlined" variant="quiet" @click="showDetail(item)" />
+              <MobileButton label="反馈详情" icon="ant-design:right-outlined" variant="ghost" @click="showDetail(item)" />
             </view>
             <view class="feedback-tags ui-row">
               <text v-if="item.feedbackType" class="feedback-tag" :class="[{ 'feedback-tag-dark': isDark }, 'feedback-type-' + item.feedbackType + (isDark ? '-dark' : '')]">{{ typeLabels[types.indexOf(item.feedbackType)] || item.feedbackType }}</text>

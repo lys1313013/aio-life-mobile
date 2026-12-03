@@ -106,7 +106,7 @@ function finishSlide() {
         :style="{ left: offset + 'px' }"
         @touchstart="start" @touchmove="move" @touchend="finish" @touchcancel="cancel" @transitionend="finishSlide">
         <view v-if="selecting" class="ledger-select">
-          <MobileButton :label="selected ? '取消选择' : '选择'" variant="quiet"
+          <MobileButton :label="selected ? '取消选择' : '选择'" variant="ghost"
             :icon="selected ? 'ant-design:check-square-outlined' : 'ant-design:border-outlined'" @click="emit('select')" />
         </view>
         <view class="ledger-body" role="button" tabindex="0"

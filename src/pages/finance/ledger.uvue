@@ -419,7 +419,7 @@ async function removeSelected() {
       <view class="filter-footer ui-row">
         <text v-if="totalAmount != null && !error" class="summary">{{ total == null ? '' : total + ' 笔 · ' }}合计 ¥{{ totalAmount }}</text>
         <MobileButton v-if="expense" class="filter-bulk" :label="selecting ? '退出批量选择' : '批量选择'"
-          :icon="selecting ? 'ant-design:close-outlined' : 'ant-design:check-square-outlined'" variant="quiet" @click="toggleSelection" />
+          :icon="selecting ? 'ant-design:close-outlined' : 'ant-design:check-square-outlined'" variant="ghost" @click="toggleSelection" />
       </view>
       <ConfirmAction
         v-if="expense && selected.length"
