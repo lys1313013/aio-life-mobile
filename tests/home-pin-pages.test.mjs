@@ -10,6 +10,7 @@ async function pageHarness(kind) {
   const js = (await transform(script, { loader: 'ts', format: 'esm' })).code.replace(/^import[\s\S]*?;\n/gm, '');
   const records = [{ id: '9223372036854775807', title: '模拟记录', isPinned: 0 }];
   const hooks = {}, writes = [], toasts = [];
+  const editor = { value: null };
   let failPin = false, heldRead = null;
   const pin = async (id, isPinned) => {
     writes.push({ id, isPinned });
@@ -21,7 +22,16 @@ async function pageHarness(kind) {
   const colorSource = await readFile(new URL('../src/services/records/anniversary-colors.ts', import.meta.url), 'utf8');
   const { code: colorCode } = await transform(colorSource, { loader: 'ts', format: 'esm' });
   const { anniversaryColors } = await import('data:text/javascript;base64,' + Buffer.from(colorCode).toString('base64'));
-  const fixture = { ...goalRules, anniversaryColors,
+  const pinSource = await readFile(new URL('../src/services/records/record-pin.ts', import.meta.url), 'utf8');
+  const pinCode = (await transform(pinSource, { loader: 'ts', format: 'esm' })).code
+    .replace(/^import.*\n/gm, '').replace(/export \{[\s\S]*?\};/, '');
+  const uni = { showToast: value => toasts.push(value) };
+  const useRecordPin = new Function('reactive', 'uni', pinCode + 'return useRecordPin;')(value => value, uni);
+  const fixture = { ...goalRules, anniversaryColors, useRecordPin,
+    openRecordEditor(route, options) {
+      assert.equal(route, '/pages/tasks/goal-edit');
+      editor.value = options.record ? { ...options.record } : { isPinned: options.query === 'pinned=1' ? 1 : 0 };
+    },
     ref: value => ({ value }), computed: fn => ({ get value() { return fn(); } }),
     onMounted: fn => { hooks.mount = fn; }, onLoad: fn => { hooks.load = fn; }, onShow: () => {}, onUnmounted: () => {},
     useAppLayout: () => ({ appGridCell: () => ({}) }),
@@ -31,13 +41,10 @@ async function pageHarness(kind) {
     setGoalPinned: pin, setAnniversaryPinned: pin,
     goalTypes: ['日'], statusLabels: [], statuses: [],
     textTags: value => value || '', daysFromToday: () => 0,
-    uni: { showToast: value => toasts.push(value) },
+    uni,
   };
-  const api = new Function(...Object.keys(fixture), `${js}\nreturn { load, open, togglePinned, ${kind === 'goal' ? 'saved, deleted,' : ''} ${kind === 'goal' ? 'editor' : 'form'}, pinningId, rows: ${kind === 'goal' ? 'goals' : 'rows'} };`)(...Object.values(fixture));
-  if (kind === 'goal') {
-    api.form = { value: null };
-    api.editor.value = { open: (item = null, pinned = false) => { api.form.value = item ? { ...item } : { isPinned: pinned ? 1 : 0 }; } };
-  }
+  const api = new Function(...Object.keys(fixture), `${js}\nreturn { load, open, togglePin, isPinning, saved, deleted, ${kind === 'goal' ? '' : 'form,'} rows: ${kind === 'goal' ? 'goals' : 'rows'} };`)(...Object.values(fixture));
+  if (kind === 'goal') api.form = editor;
   return { ...api, hooks, records, writes, toasts, holdRead: promise => { heldRead = promise; }, failPin: (value = true) => { failPin = value; } };
 }
 
@@ -60,16 +67,16 @@ for (const kind of ['goal', 'anniversary']) {
   test(`${kind} 固定成功更新原行，失败保留原状态且可重试`, async () => {
     const page = await pageHarness(kind);
     await page.load();
-    await page.togglePinned(page.rows.value[0]);
+    await page.togglePin(page.rows.value[0]);
     assert.deepEqual(page.writes[0], { id: '9223372036854775807', isPinned: 1 });
     assert.equal(page.rows.value[0].isPinned, 1);
     page.failPin();
-    await page.togglePinned(page.rows.value[0]);
+    await page.togglePin(page.rows.value[0]);
     assert.equal(page.rows.value[0].isPinned, 1);
-    assert.equal(page.pinningId.value, '');
+    assert.equal(page.isPinning(page.rows.value[0].id), false);
     assert.equal(page.toasts[0].title, '模拟固定失败');
     page.failPin(false);
-    await page.togglePinned(page.rows.value[0]);
+    await page.togglePin(page.rows.value[0]);
     assert.equal(page.rows.value[0].isPinned, 0);
   });
 

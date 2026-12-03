@@ -11,9 +11,9 @@ if(method!=='GET'&&path!=='/api/auth/login'&&path!=='/api/weread/sync'){const bo
 await route.fulfill({json:{code:0,data:data===undefined?[]:data}})})
 await page.goto('/');await page.locator('[aria-label="账号"] input').fill('fixture');await page.locator('[aria-label="密码"] input').fill('fixture-password');await page.getByRole('button',{name:'登录',exact:true}).click();await expect(page.locator('.dashboard-scroll')).toBeVisible();return state}
 for(const width of [390,768,1440])for(const theme of ['light','dark'])test(`运动保存/关联/图表 ${width} ${theme}`,async({page})=>{await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme:theme});const state=await setup(page);await page.goto('/#/pages/records/exercise');await expect(page.getByText('模拟运动',{exact:true})).toBeVisible();await page.locator('[aria-label^="编辑运动："]').click();await page.locator('[aria-label="运动数量"] input').fill('21');state.fail=true;await page.locator('[aria-label="保存"]').click();await expect(page.getByText('模拟保存失败',{exact:true})).toBeVisible();await expect(page.locator('[aria-label="运动数量"] input')).toHaveValue('21');state.fail=false;await page.locator('[aria-label="保存"]').click();await expect(page.getByRole('dialog')).toHaveCount(0);expect(state.writes.at(-1).path).toBe('/api/exerciseRecord/'+id);expect(state.writes.at(-1).body).not.toHaveProperty('id');expect(state.writes.at(-1).body).not.toHaveProperty('timeRecordId');expect(state.exercise[0].timeRecordId).toBe('9223372036854775806');expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)})
-test('设备、电影、活动、视频编辑保留非表单关联字段',async({page})=>{const state=await setup(page);for(const [route,edit,label,value,path,extra,expected]of[['goods/devices','编辑设备','名称','模拟设备修改','/api/device/'+id,'spec','模拟配置'],['records/library?kind=movie','编辑记录','名称','模拟电影修改','/api/movie','doubanSubjectId','123'],['records/activity','编辑活动','活动名称','模拟活动修改','/api/event-records','orderNumber','模拟订单'],['records/video','编辑视频','标题','模拟视频修改','/api/b-video/'+id,'pagesInfo','[{"page":1,"durationSeconds":50},{"page":2,"durationSeconds":50}]']]){await page.goto('/#/pages/'+route);await page.reload();if(route==='records/anniversary')await page.getByRole('button',{name:/更多操作：/}).first().click();await (route === 'goods/devices' ? page.locator('.device-page-active') : page).locator('[aria-label'+(['编辑视频','编辑活动','编辑荣誉','编辑订阅','编辑笔记','编辑里程碑'].includes(edit)?'^':'')+'="'+edit+(['编辑视频','编辑活动','编辑荣誉','编辑订阅','编辑笔记','编辑里程碑'].includes(edit)?'：':'')+'"]').click();await expect(page.getByRole('dialog')).toBeVisible();await page.locator('[aria-label="'+label+'"] input').fill(value);await page.locator('[aria-label="保存"]').click();if(route.includes('kind=memo'))await expect(page.getByText('已保存',{exact:true})).toBeVisible();else await expect(page.getByRole('dialog')).toHaveCount(0);const write=state.writes.filter(w=>w.path===path).at(-1);if(path.endsWith('/'+id))expect(write.body).not.toHaveProperty('id');else expect(write.body.id).toBe(id);if(extra==='doubanSubjectId'){expect(write.body).not.toHaveProperty(extra);expect(state.movies[0][extra]).toBe(expected)}else expect(write.body[extra]).toBe(expected)}})
+test('设备、电影、活动、视频编辑保留非表单关联字段',async({page})=>{const state=await setup(page);for(const [route,edit,label,value,path,extra,expected]of[['goods/devices','编辑设备','名称','模拟设备修改','/api/device/'+id,'spec','模拟配置'],['records/library?kind=movie','编辑记录','名称','模拟电影修改','/api/movie','doubanSubjectId','123'],['records/activity','编辑活动','活动名称','模拟活动修改','/api/event-records','orderNumber','模拟订单'],['records/video','编辑视频','标题','模拟视频修改','/api/b-video/'+id,'pagesInfo','[{"page":1,"durationSeconds":50},{"page":2,"durationSeconds":50}]']]){await page.goto('/#/pages/'+route);await page.reload();if(route==='records/anniversary')await page.getByRole('button',{name:/更多操作：/}).first().click();await (route === 'goods/devices' ? page.locator('.device-page-active') : page).locator('[aria-label'+(['编辑视频','编辑活动','编辑荣誉','编辑订阅','编辑笔记','编辑里程碑'].includes(edit)?'^':'')+'="'+edit+(['编辑视频','编辑活动','编辑荣誉','编辑订阅','编辑笔记','编辑里程碑'].includes(edit)?'：':'')+'"]').click();const editor=route==='records/activity'?page.getByRole('dialog'):page.locator('.record-edit-page');await expect(editor).toBeVisible();await page.locator('[aria-label="'+label+'"] input').fill(value);await page.locator('[aria-label="保存"]').click();if(route.includes('kind=memo'))await expect(page.getByText('已保存',{exact:true})).toBeVisible();else await expect(editor).toHaveCount(0);const write=state.writes.filter(w=>w.path===path).at(-1);if(path.endsWith('/'+id))expect(write.body).not.toHaveProperty('id');else expect(write.body.id).toBe(id);if(extra==='doubanSubjectId'){expect(write.body).not.toHaveProperty(extra);expect(state.movies[0][extra]).toBe(expected)}else expect(write.body[extra]).toBe(expected)}})
 test('微信读书书架详情与划线关联想法',async({page})=>{await setup(page);await page.goto('/#/pages/records/weread');await expect(page.locator('.dashboard-metric').first()).toContainText('1小时');await page.getByRole('button',{name:'我的书架',exact:true}).click();const book=page.getByRole('button',{name:'书籍详情：模拟微信读书',exact:true});await expect(book).toBeVisible();await book.click();await expect(page.getByRole('dialog')).toBeVisible();await expect(page.getByText('25',{exact:true})).toBeVisible();await page.locator('[aria-label="查看笔记"]').click();await expect(page.getByText('模拟划线',{exact:true})).toBeVisible();await expect(page.getByText('模拟关联想法',{exact:true})).toBeVisible()})
-test('闪念笔记纪念日里程碑荣誉会员编辑恢复及附属字段保留',async({page})=>{const state=await setup(page);for(const [route,edit,label,value,path,key,expected]of [['records/notes?kind=think','编辑闪念','内容','模拟闪念修改','/api/thought/'+id,'remark','模拟闪念备注'],['records/notes?kind=memo','编辑笔记','标题','模拟笔记修改','/api/memo/'+id,'hiddenContent',false],['records/anniversary','编辑纪念日','标题','模拟纪念日修改','/api/anniversaryRecords','remark','模拟备注'],['records/milestones','编辑里程碑','标题','模拟里程碑修改','/api/milestones','endDate','2026-10-02'],['records/honor','编辑荣誉','标题','模拟荣誉修改','/api/honorRecords','issuer','模拟机构'],['member/index','编辑订阅','名称','模拟会员修改','/api/membership','autoRenew',1]]){await page.goto('/#/pages/'+route);await page.reload();if(route==='records/anniversary')await page.getByRole('button',{name:/更多操作：/}).first().click();await (route==='member/index'?page.locator('.member-page-active'):page).locator('[aria-label'+(['编辑视频','编辑活动','编辑荣誉','编辑订阅','编辑笔记','编辑里程碑'].includes(edit)?'^':'')+'="'+edit+(['编辑视频','编辑活动','编辑荣誉','编辑订阅','编辑笔记','编辑里程碑'].includes(edit)?'：':'')+'"]').click();if(route.includes('kind=memo'))await expect(page).toHaveURL(/records\/note-edit/);else await expect(page.getByRole('dialog')).toBeVisible();await page.locator('[aria-label="'+label+'"] input,[aria-label="'+label+'"] textarea').fill(value);state.fail=true;await page.locator('[aria-label="保存"]').click();await expect(page.getByText('模拟保存失败',{exact:true})).toBeVisible();state.fail=false;await page.locator('[aria-label="保存"]').click();if(route.includes('kind=memo'))await expect(page.getByText('已保存',{exact:true})).toBeVisible();else await expect(page.getByRole('dialog')).toHaveCount(0);const write=state.writes.filter(w=>w.path===path).at(-1);if(path.endsWith('/'+id))expect(write.body).not.toHaveProperty('id');else expect(write.body.id).toBe(id);if(key==='hiddenContent'){expect(write.body).not.toHaveProperty(key);expect(state.memos[0][key]).toBe(expected)}else expect(write.body[key]).toEqual(expected);if(route==='records/milestones'){await page.getByRole('button',{name:'编辑里程碑：'+value,exact:true}).click();await page.getByRole('button',{name:'清空结束日期',exact:true}).click();await page.getByRole('button',{name:'保存',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);const cleared=state.writes.filter(w=>w.path===path).at(-1);expect(cleared.body.endDate).toBeNull();expect(cleared.body).not.toHaveProperty('end_date');await page.reload();await expect(page.getByRole('button',{name:'编辑里程碑：'+value,exact:true})).toBeVisible();expect(state.milestones[0].endDate).toBeNull();await expect(page.locator('.event-secondary')).not.toContainText('2026-10-02')}}})
+test('闪念笔记纪念日里程碑荣誉会员编辑恢复及附属字段保留',async({page})=>{const state=await setup(page);for(const [route,edit,label,value,path,key,expected]of [['records/notes?kind=think','编辑闪念','内容','模拟闪念修改','/api/thought/'+id,'remark','模拟闪念备注'],['records/notes?kind=memo','编辑笔记','标题','模拟笔记修改','/api/memo/'+id,'hiddenContent',false],['records/anniversary','编辑纪念日','标题','模拟纪念日修改','/api/anniversaryRecords','remark','模拟备注'],['records/milestones','编辑里程碑','标题','模拟里程碑修改','/api/milestones','endDate','2026-10-02'],['records/honor','编辑荣誉','标题','模拟荣誉修改','/api/honorRecords','issuer','模拟机构'],['member/index','编辑订阅','名称','模拟会员修改','/api/membership','autoRenew',1]]){await page.goto('/#/pages/'+route);await page.reload();if(route==='records/anniversary')await page.getByRole('button',{name:/更多操作：/}).first().click();await (route==='member/index'?page.locator('.member-page-active'):page).locator('[aria-label'+(['编辑视频','编辑活动','编辑荣誉','编辑订阅','编辑笔记','编辑里程碑'].includes(edit)?'^':'')+'="'+edit+(['编辑视频','编辑活动','编辑荣誉','编辑订阅','编辑笔记','编辑里程碑'].includes(edit)?'：':'')+'"]').click();const editor=['records/honor','member/index'].includes(route)?page.locator('.record-edit-page'):page.getByRole('dialog');if(route.includes('kind=memo'))await expect(page).toHaveURL(/records\/note-edit/);else await expect(editor).toBeVisible();await page.locator('[aria-label="'+label+'"] input,[aria-label="'+label+'"] textarea').fill(value);state.fail=true;await page.locator('[aria-label="保存"]').click();await expect(page.getByText('模拟保存失败',{exact:true})).toBeVisible();state.fail=false;await page.locator('[aria-label="保存"]').click();if(route.includes('kind=memo'))await expect(page.getByText('已保存',{exact:true})).toBeVisible();else await expect(editor).toHaveCount(0);const write=state.writes.filter(w=>w.path===path).at(-1);if(path.endsWith('/'+id))expect(write.body).not.toHaveProperty('id');else expect(write.body.id).toBe(id);if(key==='hiddenContent'){expect(write.body).not.toHaveProperty(key);expect(state.memos[0][key]).toBe(expected)}else expect(write.body[key]).toEqual(expected);if(route==='records/milestones'){await page.getByRole('button',{name:'编辑里程碑：'+value,exact:true}).click();await page.getByRole('button',{name:'清空结束日期',exact:true}).click();await page.getByRole('button',{name:'保存',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);const cleared=state.writes.filter(w=>w.path===path).at(-1);expect(cleared.body.endDate).toBeNull();expect(cleared.body).not.toHaveProperty('end_date');await page.reload();await expect(page.getByRole('button',{name:'编辑里程碑：'+value,exact:true})).toBeVisible();expect(state.milestones[0].endDate).toBeNull();await expect(page.locator('.event-secondary')).not.toContainText('2026-10-02')}}})
 
 test('微信读书下拉同步与失败重试保留数据', async ({ page }) => {
   const { pullDown } = require('./gestures');
@@ -62,7 +62,7 @@ for (const kind of ['movie', 'read']) {
     await page.goto(`/#/pages/records/library?kind=${kind}`);
     await page.getByRole('button', { name: kind === 'movie' ? '编辑记录' : '编辑《' + state.movies[0].title + '》', exact: true }).click();
     // Vapor H5 的 input 外层标签没有原生 type 属性，避免 Playwright 全局角色推断异常。
-    const editor = page.locator(kind === 'read' ? '.read-edit-page' : '[role="dialog"]');
+    const editor = page.locator(kind === 'read' ? '.read-edit-page' : '.record-edit-page');
     await expect(editor.locator('[aria-label="封面链接"]')).toHaveCount(0);
     await expect(editor.locator('[role="button"][aria-label="添加文件"]')).toHaveCount(0);
     const readCover = editor.getByRole('region', { name: '编辑阅读记录', exact: true }).locator('.read-cover');
@@ -103,7 +103,7 @@ for (const kind of ['movie', 'read']) {
     await page.goto(`/#/pages/records/library?kind=${kind}`);
     await page.getByRole('button', { name: kind === 'movie' ? '编辑记录' : '编辑《' + state.movies[0].title + '》', exact: true }).click();
     // Vapor H5 的 input 外层标签没有原生 type 属性，避免 Playwright 全局角色推断异常。
-    const editor = page.locator(kind === 'read' ? '.read-edit-page' : '[role="dialog"]');
+    const editor = page.locator(kind === 'read' ? '.read-edit-page' : '.record-edit-page');
     await editor.locator('[role="button"][aria-label="移除附件"]').click();
     const chooser = page.waitForEvent('filechooser');
     await editor.getByRole('button', { name: kind === 'read' ? '添加封面' : '添加图片', exact: true }).click();
@@ -128,3 +128,47 @@ for (const kind of ['movie', 'read']) {
     expect(body).not.toHaveProperty('coverImgUrl');
   });
 }
+
+test('荣誉独立编辑页置顶并在删除失败后保留编辑内容', async ({ page, apiMock }) => {
+  const record = { id, title: '模拟待置顶荣誉', honorDate: '2026-10-01', issuer: '模拟机构', isTop: 0, tags: [], files: [] };
+  const previous = { ...record, id: '82', title: '模拟较新荣誉', honorDate: '2026-11-01' };
+  let rows = [previous, record], deleteAttempts = 0;
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  apiMock({
+    'GET /api/user/info': ok({ id: '6', nickname: '模拟用户' }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
+    'GET /api/honorRecords': () => ok(rows),
+    'GET /api/honorCategories': ok([]),
+    ['POST /api/honorRecords/toggleTop/' + id]: () => { record.isTop = 1; return ok(true); },
+    'POST /api/honorRecords/batchDelete': request => {
+      expect(request.postDataJSON()).toEqual({ idList: [id] });
+      if (++deleteAttempts === 1) return { json: { code: 1, message: '模拟删除失败', data: null } };
+      rows = rows.filter(row => row.id !== id);
+      return ok(true);
+    },
+  });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'honor-editor-fixture'));
+  await page.goto('/#/pages/records/honor');
+  const opening = page.getByRole('button', { name: '编辑荣誉：' + record.title, exact: true });
+  await opening.click();
+  const editor = page.getByRole('region', { name: '编辑荣誉', exact: true });
+  await expect(page).toHaveURL(/records\/honor-edit\?id=9223372036854775807$/);
+  await editor.getByRole('button', { name: '置顶荣誉', exact: true }).click();
+  await expect(editor.getByRole('button', { name: '取消置顶', exact: true })).toBeVisible();
+  await editor.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^编辑荣誉：/ }).first()).toHaveAccessibleName('编辑荣誉：' + record.title);
+
+  await opening.click();
+  await editor.getByRole('textbox', { name: '颁发机构', exact: true }).fill('留在表单中的草稿');
+  await editor.getByRole('button', { name: '删除荣誉', exact: true }).click();
+  const confirmation = page.getByRole('dialog', { name: '删除荣誉', exact: true });
+  await expect(confirmation).toContainText(record.title);
+  await confirmation.getByRole('button', { name: '确认', exact: true }).click();
+  await expect(confirmation.getByRole('alert')).toHaveText('模拟删除失败');
+  await expect(editor.getByRole('textbox', { name: '颁发机构', exact: true })).toHaveValue('留在表单中的草稿');
+  await confirmation.getByRole('button', { name: '确认', exact: true }).click();
+  await expect(page).toHaveURL(/records\/honor$/);
+  await expect(opening).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '编辑荣誉：' + previous.title, exact: true })).toBeVisible();
+});

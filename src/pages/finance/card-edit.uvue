@@ -1,0 +1,523 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue';
+import { onBackPress, onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
+import AppIcon from '../../components/AppIcon.uvue';
+import ContentSkeleton from '../../components/ContentSkeleton.uvue';
+import FormActions from '../../components/FormActions.uvue';
+import FormField from '../../components/FormField.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import RecordEditPage from '../../components/RecordEditPage.uvue';
+import { appTextColor, useAppLayout } from '../../services/app-layout.ts';
+import { chooseAndUploadAttachment, authFileUrl } from '../../services/attachments.ts';
+import { isRequired, missingRequired } from '../../services/form-required.ts';
+import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
+import { createRecordScope } from '../../services/records/page-scope.ts';
+import { session } from '../../services/session.ts';
+import { themeClass } from '../../services/theme.ts';
+import { useImageSource } from '../../services/use-image-source.ts';
+import BankSelector from './components/BankSelector.uvue';
+import { bankCardColor, cardColors, statusMap } from './services/card-display.ts';
+import { fetchBanks, fetchCard, fetchCardCoverTemplates, fetchCardTags, saveCard } from './services/finance.ts';
+
+const { appGridItem } = useAppLayout();
+const id = ref('');
+const title = computed(() => id.value ? '编辑银行卡' : '新增银行卡');
+let initialType = 'debit';
+let source: ReturnType<typeof takeRecordEditorSource> = null;
+const banks = ref<any[]>([]), tags = ref<any[]>([]);
+const draft = ref<Record<string, any> | null>(null);
+const loading = ref(false), loadError = ref(''), formError = ref('');
+const saving = ref(false), coverBusy = ref(false), moreInfo = ref(false);
+const { source: coverPreview, loading: previewLoading, failed: previewFailed, load: loadPreview, imageLoad, imageError } =
+  useImageSource(() => ({
+    fileId: draft.value?.coverTemplatePublicUrl ? '' : draft.value?.coverTemplateFileId || draft.value?.coverFileIds?.[0],
+    url: draft.value?.coverTemplatePublicUrl,
+  }));
+const cardColor = (card: Record<string, any>) => bankCardColor(card, banks.value);
+let active = false;
+const paletteOpen = ref(false);
+const originalBankId = ref<string | null>(null);
+const templateOpen = ref(false), templateLoading = ref(false), templateError = ref('');
+const templateImageLoading = ref<Record<string, boolean>>({});
+const templates = ref<any[]>([]), templateUrls = ref<Record<string, string>>({}), templateImageErrors = ref<Record<string, string>>({});
+let templateStamp = 0;
+
+function releaseImage(value?: string) {
+  // #ifdef WEB
+  if (value?.startsWith('blob:')) URL.revokeObjectURL(value);
+  // #endif
+}
+function releaseTemplateImages() {
+  Object.values(templateUrls.value).forEach(releaseImage);
+  templateUrls.value = {};
+}
+function clear() { source = null; draft.value = null; banks.value = []; tags.value = []; }
+const scope = createRecordScope(clearData => { if (clearData) clear(); });
+watch(() => session.token, clear, { flush: 'sync' });
+onHide(() => {
+  active = false; templateStamp++; templateOpen.value = false; templateLoading.value = false;
+  releaseTemplateImages();
+});
+onUnload(releaseTemplateImages);
+function finish() { leaveRecordEditor('/pages/finance/cards'); }
+function cancel() { if (!saving.value && !coverBusy.value) finish(); }
+onBackPress(event => event.from === 'backbutton' && (saving.value || coverBusy.value));
+onLoad(options => {
+  id.value = options?.id || '';
+  initialType = options?.type === 'credit' ? 'credit' : 'debit';
+  source = takeRecordEditorSource('/pages/finance/card-edit', id.value);
+});
+onShow(() => {
+  active = true;
+  if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return; }
+  if (!draft.value && !loading.value) void load();
+});
+async function load() {
+  if (loading.value) return;
+  loading.value = true;
+  loadError.value = '';
+  try {
+    const [card, bankOptions, tagOptions] = await scope.wait(Promise.all([
+      source?.record || (id.value ? fetchCard(id.value) : null),
+      fetchBanks(),
+      fetchCardTags(),
+    ]));
+    if (id.value && card?.id !== id.value) throw new Error('记录不存在或已删除');
+    banks.value = bankOptions;
+    tags.value = tagOptions;
+    setDraft(card);
+  } catch (error) {
+    if (error.name !== 'PageInactiveError') loadError.value = error.message || '详情加载失败';
+  } finally { loading.value = false; }
+}
+function clearCover() {
+  draft.value.coverTemplateId = null;
+  draft.value.coverTemplateFileId = null;
+  draft.value.coverTemplatePublicUrl = null;
+  draft.value.coverTemplateName = null;
+  draft.value.coverFileIds = [];
+  draft.value.coverSourceUrl = '';
+}
+watch(() => [draft.value?.bankId, draft.value?.cardType], (value, old) => {
+  templateStamp++;
+  templateOpen.value = false;
+  templateLoading.value = false;
+  releaseTemplateImages();
+  if (draft.value?.coverTemplateId && old && (value[0] !== old[0] || value[1] !== old[1]) &&
+      (draft.value.bankId !== draft.value.templateBankId || draft.value.cardType !== draft.value.templateCardType)) clearCover();
+});
+async function loadTemplateImage(item: any, current: number) {
+  releaseImage(templateUrls.value[item.id]);
+  delete templateUrls.value[item.id];
+  templateImageErrors.value[item.id] = '';
+  templateImageLoading.value[item.id] = true;
+  await nextTick();
+  if (!active || current !== templateStamp || !draft.value) return;
+  try {
+    const url = item.publicUrl || await authFileUrl(String(item.fileId));
+    if (active && current === templateStamp && draft.value) templateUrls.value[item.id] = url;
+    else releaseImage(url);
+  } catch (e) {
+    if (active && current === templateStamp) templateImageErrors.value[item.id] = e.message || '图片加载失败';
+  } finally {
+    if (active && current === templateStamp && !templateUrls.value[item.id]) templateImageLoading.value[item.id] = false;
+  }
+}
+async function openTemplates() {
+  if (!draft.value.bankId || draftBankOption.value?.isEnabled === 0 || templateLoading.value) return;
+  const current = ++templateStamp;
+  templateOpen.value = true;
+  templateLoading.value = true;
+  templateError.value = '';
+  templates.value = [];
+  releaseTemplateImages();
+  templateImageErrors.value = {};
+  try {
+    const result = await fetchCardCoverTemplates(String(draft.value.bankId), draft.value.cardType);
+    if (!active || current !== templateStamp || !draft.value) return;
+    templates.value = result;
+    await Promise.all(result.map(item => loadTemplateImage(item, current)));
+  } catch (e) {
+    if (active && current === templateStamp) templateError.value = e.message;
+  } finally {
+    if (current === templateStamp) templateLoading.value = false;
+  }
+}
+function selectTemplate(item: any) {
+  clearCover();
+  draft.value.coverTemplateId = item.id;
+  draft.value.coverTemplateFileId = item.fileId;
+  draft.value.coverTemplatePublicUrl = item.publicUrl;
+  draft.value.coverTemplateName = item.name;
+  draft.value.templateBankId = draft.value.bankId;
+  draft.value.templateCardType = draft.value.cardType;
+  templateOpen.value = false;
+}
+async function uploadCover() {
+  if (coverBusy.value || saving.value) return;
+  const original = draft.value;
+  coverBusy.value = true;
+  formError.value = '';
+  try {
+    const file = await scope.wait(chooseAndUploadAttachment('/file/upload', { bizType: 'bank_card_face' }));
+    if (draft.value !== original) return;
+    clearCover();
+    draft.value.coverFileIds = [String(file.id)];
+  } catch (error) {
+    if (error.name !== 'PageInactiveError') formError.value = error.message;
+  } finally { coverBusy.value = false; }
+}
+function setDraft(card: any) {
+  originalBankId.value = card?.bankId ? String(card.bankId) : null;
+  draft.value = card
+    ? {
+        ...card,
+        templateBankId: card.bankId,
+        templateCardType: card.cardType,
+        tagIds: (card.tags || []).map((item) => String(item.id)),
+        coverFileIds: [...(card.coverFileIds || [])],
+      }
+    : {
+        bankId: null,
+        customBankName: '',
+        cardName: '',
+        alias: '',
+        cardType: initialType,
+        cardNo: '',
+        branchName: '',
+        status: 'normal',
+        openedDate: '',
+        expiryMonth: '',
+        creditLimit: '',
+        balance: '',
+        statementDay: '',
+        repaymentDay: '',
+        coverTemplateId: null,
+        coverColor: null,
+        coverSourceUrl: '',
+        sortOrder: 0,
+        remark: '',
+        tagIds: [],
+        coverFileIds: [],
+      };
+  formError.value = '';
+  templateStamp++;
+  templateOpen.value = false;
+  templateLoading.value = false;
+}
+const draftBankOption = computed(() => banks.value.find(item => String(item.id) === String(draft.value?.bankId)));
+const draftBank = computed(() => draftBankOption.value?.name || draft.value.customBankName || draft.value.bankName || '选择银行');
+function selectDraftBank(value: { bankId: string | null; customBankName: string | null }) {
+  draft.value.bankId = value.bankId;
+  draft.value.customBankName = value.customBankName;
+  draft.value.bankName = '';
+}
+const draftType = computed({
+  get: () => (draft.value.cardType === 'credit' ? '信用卡' : '储蓄卡'),
+  set: (value) => {
+    const type = value === '信用卡' ? 'credit' : 'debit';
+    if (type === draft.value.cardType) return;
+    draft.value.cardType = type;
+    if (type === 'credit') draft.value.balance = null;
+    else {
+      draft.value.creditLimit = null;
+      draft.value.statementDay = null;
+      draft.value.repaymentDay = null;
+    }
+  },
+});
+const draftStatus = computed({
+  get: () => statusMap[draft.value.status] || '正常',
+  set: (value) => {
+    draft.value.status = Object.keys(statusMap).find((key) => statusMap[key] === value);
+  },
+});
+function toggleTag(id: string) {
+  draft.value.tagIds = draft.value.tagIds.includes(id)
+    ? draft.value.tagIds.filter((item) => item !== id)
+    : [...draft.value.tagIds, id];
+}
+async function save() {
+  if (saving.value || coverBusy.value || !draft.value) return;
+  formError.value = '';
+  if (missingRequired('card', draft.value)) {
+    formError.value = '请选择银行或填写自定义银行';
+    return;
+  }
+  const cardNo = String(draft.value.cardNo || '').trim();
+  if (cardNo && !/^[0-9]{12,19}$/.test(cardNo.replace(/[\s-]/g, ''))) {
+    formError.value = '请输入12至19位卡号';
+    return;
+  }
+  const amountKey = draft.value.cardType === 'credit' ? 'creditLimit' : 'balance';
+  const amount = draft.value[amountKey];
+  if (amount != null && amount !== '' && !/^\d{1,16}(\.\d{1,2})?$/.test(String(amount))) {
+    formError.value = (amountKey === 'balance' ? '余额' : '信用额度') + '须为非负金额，最多16位整数和两位小数';
+    return;
+  }
+  for (const key of ['statementDay', 'repaymentDay'])
+    if (
+      draft.value[key] !== '' &&
+      draft.value[key] != null &&
+      (!Number.isInteger(Number(draft.value[key])) ||
+        Number(draft.value[key]) < 1 ||
+        Number(draft.value[key]) > 31)
+    ) {
+      formError.value = '账单日和还款日必须为1至31';
+      return;
+    }
+  if (draft.value.expiryMonth && !/^\d{4}-\d{2}(-01)?$/.test(draft.value.expiryMonth)) {
+    formError.value = '有效期格式为YYYY-MM';
+    return;
+  }
+  saving.value = true;
+  try {
+    const data = { ...draft.value };
+    if (data.cardType === 'credit') data.balance = null;
+    else {
+      data.creditLimit = null;
+      data.statementDay = null;
+      data.repaymentDay = null;
+    }
+    if (data.expiryMonth && data.expiryMonth.length === 7) data.expiryMonth += '-01';
+    if (!data.cardNo) delete data.cardNo;
+    for (const key of [
+      'openedDate',
+      'expiryMonth',
+      'creditLimit',
+      'balance',
+      'statementDay',
+      'repaymentDay',
+    ])
+      if (data[key] === '') data[key] = null;
+    const saved = await scope.wait(saveCard(data, String(data.id || '')));
+    source?.saved(saved);
+    finish();
+  } catch (e) {
+    if (e.name !== 'PageInactiveError') formError.value = e.message;
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <RecordEditPage :title="title" :ready="!!draft" :loading="loading" :error="loadError" :form-error="formError"
+    :skeleton="['field', 'pair', 'attachment', 'pair', 'field', 'field']" @back="cancel" @retry="load">
+      <BankSelector :banks="banks" :bank-id="draft.bankId" :custom-bank-name="draft.customBankName"
+        :bank-name="draft.bankName" :original-bank-id="originalBankId" :disabled="saving || coverBusy" @select="selectDraftBank" />
+      <view class="ui-field-row">
+        <FormField compact stretch label="类型" kind="selector"
+          :options="['储蓄卡', '信用卡']" v-model="draftType" />
+        <FormField compact stretch label="状态" kind="selector"
+          :options="Object.values(statusMap)" v-model="draftStatus" />
+      </view>
+      <view class="editor-cover-row">
+        <view class="draft-face" :class="{ 'card-face-image': !!coverPreview }" :style="{ backgroundColor: cardColor(draft) }">
+          <view v-if="!coverPreview" class="face-orbit" aria-hidden="true" />
+          <image v-if="coverPreview" :src="coverPreview" mode="aspectFit" class="draft-cover" @load="imageLoad" @error="imageError" />
+          <text v-if="!coverPreview" class="draft-bank-name">{{ draftBank }}</text>
+          <view v-if="!coverPreview" class="draft-chip" aria-hidden="true" />
+          <text v-if="!coverPreview" class="draft-card-type">{{ draftType }}</text>
+          <ContentSkeleton v-if="previewLoading" variant="cover" label="正在加载卡面" />
+        </view>
+        <MobileButton v-if="previewFailed" label="重试加载卡面" icon="ant-design:reload-outlined" variant="quiet" @click="loadPreview" />
+        <view class="editor-cover-actions">
+          <MobileButton label="选择公共卡面" variant="quiet" :disabled="!draft.bankId || draftBankOption?.isEnabled === 0 || coverBusy || saving" :loading="templateLoading" @click="openTemplates" />
+          <view class="ui-row">
+            <MobileButton label="上传卡面" icon="ant-design:upload-outlined" variant="ghost" :disabled="saving || coverBusy" :loading="coverBusy" @click="uploadCover" />
+            <MobileButton v-if="draft.coverTemplateId || draft.coverFileIds?.length" label="移除卡面" icon="ant-design:delete-outlined" variant="ghost" :disabled="saving || coverBusy" @click="clearCover" />
+            <button hover-class="none" v-else class="color-target" :disabled="saving || coverBusy" role="button" aria-label="卡面配色" :aria-expanded="paletteOpen" @click="paletteOpen = !paletteOpen"><view class="color-dot" :style="{ backgroundColor: cardColor(draft) }" /></button>
+          </view>
+        </view>
+      </view
+      ><view v-if="templateOpen" class="ui-stack ui-gap-sm">
+        <text v-if="templateError" class="error ui-type-caption">{{ templateError }}</text>
+        <MobileButton v-if="templateError" label="重试" variant="quiet" @click="openTemplates" />
+        <text v-if="!templateLoading && !templateError && templates.length === 0" class="secondary-text ui-type-caption" :class="themeClass('secondary-text')">暂无匹配卡面</text>
+        <view class="template-grid">
+          <view :style="appGridItem(2, 'inline', [], false)" v-for="item in templates" :key="item.id" class="ui-stack ui-gap-xs">
+            <view class="template-media">
+              <button hover-class="none" :style="appTextColor()" role="button" class="template-choice" :aria-label="'选用' + item.name" :disabled="!templateUrls[item.id] || templateImageLoading[item.id] || !!templateImageErrors[item.id]" @click="selectTemplate(item)">
+                <image v-if="templateUrls[item.id] && !templateImageErrors[item.id]" :src="templateUrls[item.id]" class="template-image" mode="aspectFit" @load="templateImageLoading[item.id] = false" @error="templateImageErrors[item.id] = '图片加载失败'; templateImageLoading[item.id] = false" />
+              </button>
+              <ContentSkeleton v-if="templateImageLoading[item.id]" variant="cover" label="正在加载卡面模板" />
+              <view v-else-if="templateImageErrors[item.id]" class="template-image-error">
+                <MobileButton label="重试图片" icon="ant-design:reload-outlined" variant="quiet" @click="loadTemplateImage(item, templateStamp)" />
+              </view>
+            </view>
+            <text class="editor-text ui-type-label" :class="themeClass('editor-text')">{{ item.name }}</text>
+          </view>
+        </view>
+      </view
+      ><view v-if="paletteOpen && !draft.coverTemplateId && !draft.coverFileIds?.length" class="palette ui-row ui-mb-section"
+        ><button hover-class="none"
+          v-for="color in cardColors"
+          :key="color"
+          class="color-target"
+          role="button"
+          :aria-label="'卡面颜色 ' + color"
+          :aria-pressed="cardColor(draft) === color"
+          @click="draft.coverColor = color"
+          ><view
+            class="color-dot"
+            :class="{ 'color-selected': cardColor(draft) === color }"
+            :style="{ backgroundColor: color }" /></button></view>
+      <view class="ui-field-row">
+        <FormField compact stretch label="卡名称" v-model="draft.cardName" />
+        <FormField compact stretch label="别名" v-model="draft.alias" />
+      </view>
+      <FormField :label="draft.cardNoLast4 ? '新卡号（留空保留）' : '卡号（选填）'" v-model="draft.cardNo" password />
+      <FormField v-if="draft.cardType === 'debit'" label="余额（元）" placeholder="未记录" input-type="digit" v-model="draft.balance" />
+      <FormField v-else label="信用额度（元）" placeholder="未记录" input-type="digit" v-model="draft.creditLimit" />
+      <button hover-class="none" class="editor-more" :class="themeClass('editor-more')" role="button" :aria-expanded="moreInfo" aria-label="更多信息" @click="moreInfo = !moreInfo">
+        <text class="ui-type-body secondary-text" :class="themeClass('secondary-text')">{{ moreInfo ? '收起更多信息' : '更多信息' }}</text>
+        <AppIcon :name="moreInfo ? 'ant-design:up-outlined' : 'ant-design:down-outlined'" :size="14" />
+      </button>
+      <view v-if="moreInfo">
+        <FormField label="开户支行" v-model="draft.branchName" />
+        <view class="ui-field-row">
+          <FormField compact stretch label="开户日期" kind="date" v-model="draft.openedDate" />
+          <FormField compact stretch label="到期月份" placeholder="YYYY-MM" v-model="draft.expiryMonth" />
+        </view>
+        <view v-if="draft.cardType === 'credit'">
+          <view class="ui-field-row">
+            <FormField compact stretch label="账单日" input-type="number" v-model="draft.statementDay" />
+            <FormField compact stretch label="还款日" input-type="number" v-model="draft.repaymentDay" />
+          </view>
+        </view>
+        <view class="ui-field-row">
+          <FormField compact stretch label="卡面颜色" v-model="draft.coverColor" />
+          <FormField compact stretch label="排序" input-type="number" v-model="draft.sortOrder" />
+        </view>
+        <FormField label="封面来源URL" v-model="draft.coverSourceUrl" />
+        <FormField label="备注" kind="textarea" v-model="draft.remark" />
+      </view>
+      <view v-if="tags.length" class="actions ui-toolbar"
+        ><view v-for="item in tags" :key="item.id" class="actions ui-toolbar"
+          ><MobileButton
+            :label="item.name"
+            :icon="
+              draft.tagIds.includes(item.id)
+                ? 'ant-design:check-square-outlined'
+                : 'ant-design:border-outlined'
+            "
+            :disabled="item.isEnabled !== 1 && !draft.tagIds.includes(item.id)"
+            variant="ghost"
+            @click="toggleTag(item.id)"
+          /><text class="editor-text ui-type-body" :class="themeClass('editor-text')">{{ item.name }}</text></view
+        ></view>
+    <template #actions>
+      <FormActions>
+        <MobileButton label="取消" :disabled="saving || coverBusy" variant="quiet" @click="cancel" />
+        <MobileButton label="保存" :loading="saving" :disabled="coverBusy" @click="save" />
+      </FormActions>
+    </template>
+  </RecordEditPage>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/text-colors' as *;
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@include type-utilities('label', 'body', 'caption');
+.draft-face {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  box-sizing: border-box;
+  // 接近 Web 实体银行卡的比例，窄屏保留三行信息的最小高度。
+  aspect-ratio: 1.7;
+  min-height: 184px;
+  padding: $space-card + $space-inline;
+  background-image: linear-gradient(125deg, #ffffff12, #00000015);
+  border-radius: 16px;
+  color: #f1f4f9;
+  position: relative;
+  justify-content: space-between;
+  overflow: hidden;
+}
+// 卡面保持银行卡比例，独占一行；限制宽屏尺寸，兼顾可读性和表单高度。
+.draft-face { width: 100%; max-width: 280px; height: auto; min-height: 0; flex-shrink: 0; aspect-ratio: 1.586; padding: $space-modal; border-radius: 14px; }
+.editor-cover-row { display: flex; flex-direction: column; align-items: center; gap: $space-inline; margin-bottom: $space-form; }
+.editor-cover-actions { display: flex; flex-direction: row; width: 100%; max-width: 280px; min-width: 0; gap: $space-inline; align-items: center; justify-content: space-between; }
+.draft-bank-name { position: relative; @include type-style('body'); color: #f1f4f9; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.draft-card-type { position: relative; @include type-style('caption'); color: #f1f4f9; }
+.draft-chip { width: 34px; height: 27px; border-radius: 6px; background-color: #d2c39b80; }
+.editor-more { display: flex; flex-direction: row; align-items: center; justify-content: space-between; min-height: $space-controlMin; width: 100%; margin: 0 0 $space-inline; padding: 0; border: 0; background-color: transparent; }
+.editor-more, .color-target { @include borderless-button; }
+.face-orbit {
+  position: absolute;
+  width: 260px;
+  height: 260px;
+  right: -115px;
+  top: -36px;
+  border: $space-hairline solid #ffffff0d;
+  border-radius: 50%;
+  box-shadow: 0 0 0 26px #ffffff04, 0 0 0 62px #ffffff03;
+  pointer-events: none;
+}
+.palette {
+  flex-wrap: wrap;
+}
+.color-target {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  @include button-background(transparent);
+  width: $space-controlMin;
+  height: $space-controlMin;
+  align-items: center;
+  justify-content: center;
+}
+.color-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+.color-selected {
+  outline: 2px solid #8b8f99;
+  outline-offset: 2px;
+}
+.draft-cover { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; }
+.editor-text { color: #263248; }
+.editor-text-dark { color: #e7e9ee; }
+.secondary-text { color: $text-secondary-light; }
+.secondary-text-dark { color: $text-secondary-dark; }
+.editor-more { color: $text-secondary-light; }
+.editor-more-dark { color: $text-secondary-dark; }
+.template-grid {
+
+@include grid-layout;
+
+@include grid-columns(2);
+
+  gap: $space-inline;
+}
+.template-media { position: relative; width: 100%; aspect-ratio: 1.586; overflow: hidden; border-radius: 8px; }
+.template-image-error { position: absolute; top: 0; left: 0; width: 100%; height: 100%; align-items: center; justify-content: center; }
+.template-choice {
+  width: 100%;
+  height: 100%;
+  padding: $space-detail;
+  border: 0;
+  @include button-background(transparent);
+
+/* #ifndef APP */
+color: inherit;
+/* #endif */
+
+  min-height: $space-controlMin;
+  display: flex;
+  flex-direction: column;
+  gap: $space-detail;
+}
+.template-image { width: 100%; height: 100%; }
+
+.actions { flex-wrap: wrap; }
+.card-face-image { padding: 0; background-image: none; background-color: #dce3ec; }
+.error { color: #dc5454; }
+</style>

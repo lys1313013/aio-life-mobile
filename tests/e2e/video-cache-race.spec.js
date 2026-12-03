@@ -47,7 +47,7 @@ for (const order of ['旧响应先返回', '旧响应后返回', '旧请求失�
       await expect.poll(() => completedReads).toBe(1);
       await inProgress.click();
       await active.getByRole('button', { name: '编辑视频：保存前标题', exact: true }).click();
-      const dialog = page.getByRole('dialog', { name: '编辑学习视频' });
+      const dialog = page.getByRole('region', { name: '编辑学习视频' });
       await dialog.locator('[aria-label="标题"] input').fill('保存后的新标题');
       await dialog.locator('uni-picker[aria-label="状态"]').click();
       await page.locator('.uni-picker-select:visible').getByText('已完成', { exact: true }).click();

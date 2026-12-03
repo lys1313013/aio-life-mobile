@@ -24,7 +24,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     expect(box.y + box.height).toBeLessThanOrEqual(900);
     await page.screenshot({ path: `artifacts/bank-card-menu-fallback/${width}-${theme}.png`, fullPage: true });
     await page.getByRole('menuitem', { name: '编辑银行卡', exact: true }).tap();
-    const dialog = page.getByRole('dialog', { name: '银行卡', exact: true });
+    const dialog = page.locator('.record-edit-page');
     await expect(dialog).toBeVisible();
     const limit = dialog.getByRole('spinbutton', { name: '信用额度（元）', exact: true });
     await expect(limit).toHaveValue('10000');

@@ -2,6 +2,7 @@ import type { Footprint, FootprintRequest, LocationResult, MapConfig } from './m
 import { apiUrl, request } from '../../services/api.ts';
 import type { Region } from './regions.ts';
 
+export function getFootprint(id: string) { return request<Footprint>('/life-footprints/' + encodeURIComponent(id)); }
 export function getFootprints() { return request<Footprint[]>('/life-footprints'); }
 export async function getFootprintMapConfig() {
   const config = await request<MapConfig>('/life-footprints/map/config');

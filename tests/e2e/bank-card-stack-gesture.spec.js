@@ -71,7 +71,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(page.locator('.card-face-dragging')).toHaveCount(0);
       await settled(page);
       expect(await gap(page)).toBeGreaterThan(initial);
-      await expect(page.getByRole('dialog', { name: '银行卡', exact: true })).toHaveCount(0);
+      await expect(page.locator('.record-edit-page')).toHaveCount(0);
       expect(cardRequests).toBe(before);
 
       // 卡包下方留白属于滚动容器，确认禁用状态没有遗留到下一次手势。
@@ -109,7 +109,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await touch(cdp, 'touchStart', x, y);
     await touch(cdp, 'touchMove', x + 2, y + 2);
     await touch(cdp, 'touchEnd');
-    const editor = page.getByRole('dialog', { name: '银行卡', exact: true });
+    const editor = page.locator('.record-edit-page');
     await expect(editor).toHaveCount(0);
     await expect(page.locator('.card-face').first()).toHaveAttribute('aria-expanded', 'true');
     // 展开后再次轻点收起，不打开编辑。

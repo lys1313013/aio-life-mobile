@@ -69,7 +69,7 @@ for (const failure of ['download', 'decode']) {
     await expect(page.locator('.cover-error')).toHaveCount(1);
     // 轻点先展开卡片，直接显示局部重试入口。
     await page.locator('.card-face').first().click({ position: { x: 40, y: 20 } });
-    const editor = page.getByRole('dialog', { name: '银行卡', exact: true });
+    const editor = page.locator('.record-edit-page');
     await expect(editor).toHaveCount(0);
     await expect(page.getByRole('button', { name: '重试封面', exact: true })).toBeVisible();
     await expect(page.locator('.card').first().locator('.face-heading')).toHaveCount(0);

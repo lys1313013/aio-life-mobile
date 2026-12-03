@@ -1,29 +1,27 @@
 <script setup lang="ts">
-import ModalMotion from "../ModalMotion.uvue";
+import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
+import RecordEditPage from '../../components/RecordEditPage.uvue';
+import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
+import ModalMotion from '../../components/ModalMotion.uvue';
 import { computed, ref, watch } from 'vue';
 import { session } from '../../services/session.ts';
-import FormSkeleton from '../FormSkeleton.uvue';
-import AdaptiveModal from '../AdaptiveModal.uvue';
-import FormField from '../FormField.uvue';
-import FormActions from '../FormActions.uvue';
-import MobileButton from '../MobileButton.uvue';
-import ConfirmAction from '../ConfirmAction.uvue';
+import AdaptiveModal from '../../components/AdaptiveModal.uvue';
+import FormField from '../../components/FormField.uvue';
+import FormActions from '../../components/FormActions.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import ConfirmAction from '../../components/ConfirmAction.uvue';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { request } from '../../services/api.ts';
-import AppIcon from '../AppIcon.uvue';
-import MembershipLogo from '../MembershipLogo.uvue';
+import AppIcon from '../../components/AppIcon.uvue';
+import MembershipLogo from '../../components/MembershipLogo.uvue';
 import { appTextColor } from '../../services/app-layout.ts';
 import { isDark } from '../../services/theme.ts';
 import { editableProviders, readMemberProviders, memberCategories as categories, memberCategoryLabels as categoryLabels } from '../../services/membership-provider.ts';
 import { memberPayload, addMonthsClamped } from '../../services/records/contracts.ts';
-const modalMotion0 = ref<{ close: () => void } | null>(null);
 
-const props = defineProps<{ record?: any; loading?: boolean; loadError?: string }>();
-const emit = defineEmits(['close', 'saved', 'deleted', 'retry']);
 const form = ref<any>(null), saving = ref(false), deleting = ref(false), formError = ref('');
-const scope = createRecordScope(() => emit('close'));
-watch(() => session.token, () => emit('close'), { flush: 'sync' });
+const scope = createRecordScope(clear => { if (clear) clearForm(); });
 const showDetails = ref(false), choosingProvider = ref(false);
 let autoName = '';
 function fetchMemberProviders() { return request('/membership/providers').then(readMemberProviders); }
@@ -123,8 +121,8 @@ async function save() {
   saving.value = true;
   formError.value = '';
   try {
-    const saved = await scope.wait(saveMember(payload));
-    emit('saved', saved);
+    await scope.wait(saveMember(payload));
+    finish();
   } catch (e) {
     if (e.name === 'PageInactiveError') return;
     formError.value = e.message;
@@ -136,28 +134,60 @@ async function save() {
 async function remove(item) {
   if (saving.value || deleting.value) return;
   deleting.value = true;
-  try { await scope.wait(request('/membership/' + encodeURIComponent(item.id), 'DELETE')); emit('deleted', item.id); }
+  try { await scope.wait(request('/membership/' + encodeURIComponent(item.id), 'DELETE')); }
   finally { deleting.value = false; }
 }
-watch(() => [props.record, props.loading, props.loadError], () => { if (props.loading || props.loadError) return; open(props.record?.id ? props.record : null); if (!props.record?.id && props.record) Object.assign(form.value, props.record); }, { immediate: true });
 
+
+const id = ref('');
+const title = computed(() => (id.value ? '编辑' : '新增') + '订阅');
+let source: ReturnType<typeof takeRecordEditorSource> = null;
+function clearForm() { source = null; form.value = null; providersGeneration++; choosingProvider.value = false; }
+watch(() => session.token, clearForm, { flush: 'sync' });
+function finish() { leaveRecordEditor('/pages/member/index'); }
+function cancel() {
+  if (choosingProvider.value) { choosingProvider.value = false; return; }
+  if (!saving.value && !deleting.value) finish();
+}
+onBackPress(event => {
+  if (event.from !== 'backbutton') return false;
+  if (choosingProvider.value) { choosingProvider.value = false; return true; }
+  return saving.value || deleting.value;
+});
+onLoad(options => {
+  id.value = options?.id || '';
+  source = takeRecordEditorSource('/pages/member/edit', id.value);
+});
+onShow(() => {
+  if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return; }
+  if (!form.value && !loading.value) void load();
+});
+const loading = ref(false), loadError = ref('');
+async function load() {
+  if (loading.value) return;
+  loadError.value = '';
+  if (!id.value || source?.record) { open(source?.record || null); return; }
+  loading.value = true;
+  try {
+    const detail = await scope.wait(request<any>('/membership/' + encodeURIComponent(id.value)));
+    if (detail?.id !== id.value) throw new Error('记录不存在或已删除');
+    open(detail);
+  } catch (error) {
+    if (error.name !== 'PageInactiveError') loadError.value = error.message || '详情加载失败';
+  } finally { loading.value = false; }
+}
 </script>
 <template>
-<ModalMotion><AdaptiveModal ref="modalMotion0" :loading="loading" :load-error="loadError" :loading-rows="3" @retry="emit('retry')"
-        v-if="form || loading || loadError"
-        :label="(form?.id || loading || loadError) ? '编辑订阅' : '新增订阅'"
-        :busy="deleting || saving || choosingProvider"
-        :content-key="String(showDetails) + formError + selectedProviderLabel + providersError"
-        @close="emit('close')"
-      >
-        <template #loading><FormSkeleton :rows="['pair', 'field', 'pair', 'controls', 'pair', 'pair', 'toggle']" :footer="false" /></template><view class="ui-field-row">
-          <FormField appearance="soft"
+  <RecordEditPage :title="title" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
+    :skeleton="['pair', 'field', 'pair', 'controls', 'pair', 'pair', 'toggle']" @back="cancel" @retry="load">
+<view class="ui-field-row">
+          <FormField
             compact stretch label="分类" kind="selector"
             :model-value="categoryLabels[categories.indexOf(form.category)] || form.category"
             :options="categoryLabels"
             @update:model-value="changeCategory"
           />
-          <FormField appearance="soft" compact stretch label="平台">
+          <FormField compact stretch label="平台">
             <button hover-class="none" v-if="form.providerId" class="provider-trigger" :class="{ 'provider-trigger-dark': isDark }" role="button" aria-label="选择会员平台" :disabled="providersLoading || !!providersError || saving || deleting" @click="choosingProvider = true">
               <MembershipLogo :icon-key="selectedProvider?.iconKey" :category="form.category" :name="selectedProvider?.name" :size="24" />
               <text class="provider-trigger-name">{{ providersLoading ? '加载中…' : selectedProviderLabel }}</text>
@@ -170,10 +200,10 @@ watch(() => [props.record, props.loading, props.loadError], () => { if (props.lo
           </FormField>
         </view>
         <view v-if="providersError" class="ui-row ui-section"><text class="member-error ui-type-body">{{ providersError }}</text><MobileButton label="重试平台加载" icon="ant-design:reload-outlined" variant="quiet" :loading="providersLoading" @click="loadProviders" /></view>
-        <FormField :required="isRequired('member', 'name')" appearance="soft" label="名称" placeholder="请输入订阅名称" v-model="form.name" />
+        <FormField :required="isRequired('member', 'name')" label="名称" placeholder="请输入订阅名称" v-model="form.name" />
         <view class="ui-field-row">
-          <FormField appearance="soft" compact stretch label="开通日期" kind="date" v-model="form.startDate" />
-          <FormField :required="isRequired('member', 'expiryDate')" appearance="soft" compact stretch label="到期日期" kind="date" v-model="form.expiryDate" />
+          <FormField compact stretch label="开通日期" kind="date" v-model="form.startDate" />
+          <FormField :required="isRequired('member', 'expiryDate')" compact stretch label="到期日期" kind="date" v-model="form.expiryDate" />
         </view>
         <view class="quick-dates ui-row ui-section">
           <MobileButton compact label="1月" variant="quiet" @click="quickDate(1)" />
@@ -182,8 +212,8 @@ watch(() => [props.record, props.loading, props.loadError], () => { if (props.lo
           <MobileButton compact label="1年" variant="quiet" @click="quickDate(12)" />
         </view>
         <view class="ui-field-row">
-          <FormField appearance="soft" compact stretch label="价格" input-type="digit" v-model="form.price" />
-          <FormField appearance="soft"
+          <FormField compact stretch label="价格" input-type="digit" v-model="form.price" />
+          <FormField
             compact stretch label="计费周期" kind="selector"
             :model-value="cycleLabels[cycles.indexOf(form.billingCycle)]"
             :options="cycleLabels"
@@ -191,8 +221,8 @@ watch(() => [props.record, props.loading, props.loadError], () => { if (props.lo
           />
         </view>
         <view class="ui-field-row">
-          <FormField appearance="soft" compact stretch label="当前月均" input-type="digit" v-model="form.monthlyAmount" />
-          <FormField appearance="soft"
+          <FormField compact stretch label="当前月均" input-type="digit" v-model="form.monthlyAmount" />
+          <FormField
             compact stretch label="自动续费" kind="selector"
             :model-value="form.autoRenew === 1 ? '开启' : '关闭'"
             :options="['开启', '关闭']"
@@ -210,27 +240,27 @@ watch(() => [props.record, props.loading, props.loadError], () => { if (props.lo
           <AppIcon :name="showDetails ? 'ant-design:up-outlined' : 'ant-design:down-outlined'" :size="14" />
         </button>
         <view v-if="showDetails" class="ui-mt-sm">
-          <FormField appearance="soft"
+          <FormField
             label="颜色" kind="selector"
             :model-value="colorLabels[colors.indexOf(form.color)] || '蓝'"
             :options="colorLabels"
             @update:model-value="form.color = colors[colorLabels.indexOf($event)]"
           />
-          <FormField appearance="soft" compact label="备注" kind="textarea" v-model="form.remark" />
+          <FormField compact label="备注" kind="textarea" v-model="form.remark" />
         </view>
-        <text v-if="formError" class="member-error ui-mt-section ui-type-body" role="alert">{{ formError }}</text>
-        <FormActions>
-          <template #secondary><ConfirmAction v-if="form.id && !saving" label="删除订阅" :action="() => remove(form)" /></template>
-          <MobileButton label="取消" variant="quiet" :disabled="deleting || saving" @click="modalMotion0?.close()" />
-          <MobileButton label="保存" :loading="saving" :disabled="deleting" @click="save" />
-        </FormActions>
-      </AdaptiveModal></ModalMotion>
+        <template #actions><FormActions>
+          <template #secondary><ConfirmAction v-if="form.id && !saving" label="删除订阅" :action="() => remove(form)" @success="finish" /></template>
+          <MobileButton label="取消" variant="quiet" :disabled="deleting || saving || choosingProvider" @click="cancel" />
+          <MobileButton label="保存" :loading="saving" :disabled="deleting || choosingProvider" @click="save" />
+        </FormActions></template>
+      <template #overlay>
       <ModalMotion><AdaptiveModal v-if="choosingProvider" label="选择会员平台" :max-width="480" :show-close="true" @close="choosingProvider = false">
         <view class="provider-options">
           <button hover-class="none" class="provider-option" :class="{ 'provider-option-dark': isDark, 'provider-option-selected': !form.providerId }" role="button" aria-label="选择自定义平台" :aria-pressed="!form.providerId" @click="changeProvider('自定义平台')"><MembershipLogo :category="form.category" :size="28" /><text class="provider-option-name">自定义平台</text><AppIcon v-if="!form.providerId" name="ant-design:check-outlined" :size="18" /></button>
           <button hover-class="none" v-for="row in providerOptions" :key="row.id" class="provider-option" :class="{ 'provider-option-dark': isDark, 'provider-option-selected': form.providerId === row.id }" role="button" :aria-label="'选择平台：' + providerLabel(row)" :aria-pressed="form.providerId === row.id" :disabled="row.isEnabled === 0" @click="changeProvider(providerLabel(row))"><MembershipLogo :icon-key="row.iconKey" :category="row.category" :name="row.name" :size="28" /><text class="provider-option-name">{{ providerLabel(row) }}</text><AppIcon v-if="form.providerId === row.id" name="ant-design:check-outlined" :size="18" /></button>
         </view>
-      </AdaptiveModal></ModalMotion>
+      </AdaptiveModal></ModalMotion></template>
+</RecordEditPage>
 </template>
 <style scoped lang="scss">
 @use '../../styles/form-control' as form-control;

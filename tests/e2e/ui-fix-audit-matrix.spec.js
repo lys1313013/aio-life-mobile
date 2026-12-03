@@ -68,14 +68,14 @@ function evidence(page, info) {
     await page.screenshot({ path: file, fullPage: true });
     layers.push({ layer, file });
   }
-  async function panel(layer) {
-    const dialog = page.locator('[role=dialog]').last();
+  async function panel(layer, editor) {
+    const dialog = editor || page.locator('[role=dialog]').last();
     await expect(dialog).toBeVisible();
     await expect.poll(async () => {
       const box = await dialog.boundingBox(), size = page.viewportSize();
       return !!box && box.x >= -1 && box.y >= -1 && box.x + box.width <= size.width + 1 && box.y + box.height <= size.height + 1;
     }).toBe(true);
-    const footer = dialog.locator('.modal-footer');
+    const footer = dialog.locator(editor ? '.record-edit-footer' : '.modal-footer');
     const actions = dialog.locator('.form-actions-primary [role=button], .form-actions-primary uni-button, .form-actions-primary button');
     let before = null;
     for (const button of await actions.all()) await expect(button).toBeInViewport();
@@ -149,10 +149,16 @@ async function safeEditors(page, audit) {
     if (!await button.isVisible() || !await button.isEnabled()) continue;
     await button.click();
     await page.waitForLoadState('networkidle');
-    const openedDialog = await page.locator('[role=dialog]').last().waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false);
+    const editor = page.locator('.record-edit-page');
+    const surface = editor.or(page.locator('[role=dialog]').last());
+    const openedDialog = await surface.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false);
     if (openedDialog) {
-      await audit.panel(label);
-      await dismissAll(page);
+      const editingPage = await editor.isVisible();
+      await audit.panel(label, editingPage ? editor : undefined);
+      if (editingPage) {
+        await editor.getByRole('button', { name: '取消', exact: true }).click();
+        await expect(editor).toHaveCount(0);
+      } else await dismissAll(page);
       opened++;
     } else audit.gaps.push(`入口 ${label} 未产生弹窗（可能改为页面或行内操作），需人工查看`);
   }

@@ -112,7 +112,7 @@ test('设备卡片在首页打开指定设备编辑器', async ({ page }) => {
   await page.route('**/api/userDictType/getByDictType?*', route => route.fulfill({ json: { code: 0, data: { dictDetailList: [] } } }));
   await page.route('**/api/device/device-0', route => route.fulfill({ json: { code: 0, data: { id: 'device-0', name: '设备完整名称', purchasePrice: 2460, purchaseDate: '2026-04-01', remark: '完整配置' } } }));
   await page.getByRole('button', { name: '查看设备0', exact: true }).click();
-  await expect(page).toHaveURL(/pages\/home\/index/); const device = page.getByRole('dialog', { name: '编辑设备' }); await expect(device).toBeVisible(); await expect(device.getByRole('textbox', { name: '名称', exact: true })).toHaveValue('设备完整名称');
+  await expect(page).toHaveURL(/pages\/goods\/device-edit/); const device = page.getByRole('region', { name: '编辑设备' }); await expect(device).toBeVisible(); await expect(device.getByRole('textbox', { name: '名称', exact: true })).toHaveValue('设备完整名称');
   await device.getByRole('button', { name: '取消', exact: true }).click(); await expect(page).toHaveURL(/pages\/home\/index/);
 
 });
@@ -179,9 +179,9 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     // 摘要首次请求可能先于 fixture 更新，显式刷新后验证长 ID。
     await page.getByRole('button', { name: '刷新我的设备', exact: true }).click();
     await page.getByRole('button', { name: '查看设备0', exact: true }).click();
-    const editor = page.getByRole('dialog', { name: '编辑设备' });
+    const editor = page.getByRole('region', { name: '编辑设备' });
     await expect(editor.getByRole('textbox', { name: '名称', exact: true })).toHaveValue('设备0');
-    await expect(page).toHaveURL(/pages\/home\/index/);
+    await expect(page).toHaveURL(/pages\/goods\/device-edit/);
     const output = path.join(__dirname, '../../artifacts/home-device'); fs.mkdirSync(output, { recursive: true });
     await page.screenshot({ path: path.join(output, `editor-${width}-${theme}.png`) });
     await editor.getByRole('textbox', { name: '名称', exact: true }).fill('设备已修改');
@@ -207,7 +207,7 @@ test('首页设备详情失败可重试，关闭慢请求不重开弹窗', async
     return route.fulfill({ json: failed ? { code: 1, message: '模拟加载失败' } : { code: 0, data: { id: 'device-0', name: '设备完整名称' } } });
   });
   await page.getByRole('button', { name: '查看设备0', exact: true }).click();
-  const editor = page.getByRole('dialog', { name: '编辑设备' });
+  const editor = page.getByRole('region', { name: '编辑设备' });
   await expect(editor.getByRole('button', { name: '重试', exact: true })).toBeVisible();
   failed = false;
   await editor.getByRole('button', { name: '重试', exact: true }).click();
@@ -216,7 +216,7 @@ test('首页设备详情失败可重试，关闭慢请求不重开弹窗', async
   release = null;
   await page.getByRole('button', { name: '查看设备0', exact: true }).click();
   await expect.poll(() => typeof release).toBe('function');
-  await editor.getByRole('button', { name: '关闭', exact: true }).click();
+  await editor.getByRole('button', { name: '返回', exact: true }).click();
   release();
   await expect(editor).toHaveCount(0);
   await expect(page).toHaveURL(/pages\/home\/index/);

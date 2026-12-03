@@ -10,9 +10,10 @@ import MobilePage from '../../components/MobilePage.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
-import ConfirmAction from '../../components/ConfirmAction.uvue';
+import RowActionMenu from '../../components/RowActionMenu.uvue';
 import PageState from '../../components/PageState.uvue';
 import { createRecordScope } from '../../services/records/page-scope.ts';
+import { useRecordPin } from '../../services/records/record-pin.ts';
 import { useAppLayout } from '../../services/app-layout.ts';
 import { isDark } from '../../services/theme.ts';
 import {
@@ -26,8 +27,6 @@ const rows = ref<any[]>([]),
   refreshing = ref(false),
   error = ref(''),
   form = ref<any>(null);
-const activeMenu = ref('');
-const pinningId = ref('');
 let pendingEditId = '';
 onLoad((query) => {
   pendingEditId = String(query?.editId || '');
@@ -48,7 +47,6 @@ function eventCell(index: number, length: number) {
 const emoji = ['🎉', '🎂', '❤️', '💍', '🎓', '👶', '🏠', '🚗', '✈️', '💼', '💪', '🌟'];
 const scope = createRecordScope((clearData) => {
   form.value = null;
-  activeMenu.value = '';
   if (clearData) rows.value = [];
 });
 let alive = true,
@@ -86,8 +84,7 @@ async function load(refresh = false) {
   }
 }
 function open(item = null) {
-  if (pinningId.value) return;
-  activeMenu.value = '';
+  if (item && isPinning(item.id)) return;
   form.value = item
     ? { ...item, isPinned: item.isPinned === 1 ? 1 : 0 }
     : {
@@ -109,19 +106,12 @@ function deleted(id) {
   rows.value = rows.value.filter(row => row.id !== id);
   form.value = null;
 }
-async function togglePinned(item) {
-  if (pinningId.value) return;
-  pinningId.value = item.id;
-  try {
-    const saved = await scope.wait(setAnniversaryPinned(item.id, item.isPinned === 1 ? 0 : 1));
-    const index = rows.value.findIndex((row) => row.id === item.id);
-    if (index >= 0) rows.value[index] = { ...rows.value[index], ...saved };
-  } catch (e) {
-    if (e.name !== 'PageInactiveError') uni.showToast({ title: e.message || '固定失败，请重试', icon: 'none' });
-  } finally {
-    pinningId.value = '';
-  }
-}
+const { isPinned, isPinning, togglePin } = useRecordPin(async (id, value) => {
+  await scope.wait(setAnniversaryPinned(id, value));
+  const row = rows.value.find(item => item.id === id);
+  if (row) row.isPinned = value;
+  if (loading.value) void load(refreshing.value);
+});
 async function remove(item) {
   await scope.wait(deleteEvent('anniversary', item.id));
   rows.value = rows.value.filter((r) => r.id !== item.id);
@@ -132,7 +122,6 @@ async function remove(item) {
     <PageHeader title="纪念日" :back="true" @back="uni.navigateBack()" />
     <MobilePage :refreshing="refreshing" @refresh="load(true)">
       <view class="event-page ui-page-body" :class="{ 'event-page-dark': isDark }">
-        <view v-if="activeMenu" class="menu-dismiss" @click="activeMenu = ''" />
         <PageState skeleton="list" :loading="loading" :error="error" :empty="!rows.length" @retry="load()">
           <template #loading>
             <view class="event-grid">
@@ -145,25 +134,20 @@ async function remove(item) {
 
           <view class="event-grid">
             <view v-for="(item, index) in sortedRows" :key="item.id" class="event-card ui-pad-card"
-              :class="{ 'event-card-active': activeMenu === item.id }"
               :style="[anniversaryCardStyle(item.color), eventCell(index, sortedRows.length)]">
               <view class="event-card-header">
                 <text class="event-emoji">{{ item.icon || '🎉' }}</text>
-                <view class="event-actions"><button hover-class="none" class="event-more ui-type-body" role="button" :aria-label="item.isPinned === 1 ? '取消固定到首页' : '固定到首页'" :loading="pinningId === item.id" :disabled="!!pinningId" @click="togglePinned(item)"><AppIcon v-if="pinningId !== item.id" :name="item.isPinned === 1 ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined'" :size="20" color="#ffffff" /></button><button hover-class="none" class="event-more event-more-next ui-type-body" role="button" :aria-label="'更多操作：' + item.title"
-                  :aria-expanded="activeMenu === item.id" aria-haspopup="true"
-                  @click="activeMenu = activeMenu === item.id ? '' : item.id">
-                  <view class="more-dot" /><view class="more-dot more-dot-next" /><view class="more-dot more-dot-next" />
-                </button></view>
-              </view>
-              <view v-if="activeMenu === item.id" class="event-menu" :class="{ 'event-menu-dark': isDark }">
-                <button hover-class="none" class="event-menu-item" role="button" aria-label="编辑纪念日" @click="open(item)"><AppIcon name="ant-design:edit-outlined" :size="20" :color="isDark ? '#eeeeef' : '#334155'" /><text class="event-menu-label" :class="{ 'event-menu-label-dark': isDark }">编辑</text></button>
-                <ConfirmAction label="删除纪念日" confirm-label="删除" compact :message="'确定删除“' + item.title + '”？'"
-                  :action="() => remove(item)" @success="activeMenu = ''">
-                  <template #default="{ open: confirmDelete, busy }">
-                    <button hover-class="none" class="event-menu-item" role="button" aria-label="删除纪念日"
-                      :loading="busy" :disabled="busy" @click="confirmDelete"><AppIcon v-if="!busy" name="ant-design:delete-outlined" :size="20" :color="isDark ? '#fb7185' : '#dc3545'" /><text class="event-menu-label event-menu-label-danger" :class="{ 'event-menu-label-danger-dark': isDark }">删除</text></button>
-                  </template>
-                </ConfirmAction>
+                <view class="event-actions">
+                  <view v-if="isPinned(item)" class="pin-status" role="img" aria-label="已固定到首页">
+                    <AppIcon name="ant-design:pushpin-filled" :size="16" color="#ffffff" />
+                  </view>
+                  <RowActionMenu :label="'更多操作：' + item.title" edit-label="编辑纪念日" delete-label="删除"
+                    :delete-message="'确定删除纪念日“' + item.title + '”？删除后无法恢复。'" confirm-label="删除"
+                    :remove="() => remove(item)" trigger-color="#ffffff"
+                    :extra-label="isPinned(item) ? '取消固定到首页' : '固定到首页'"
+                    :extra-icon="isPinned(item) ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined'"
+                    :disabled="isPinning(item.id)" @extra="togglePin(item)" @edit="open(item)" />
+                </view>
               </view>
               <view class="event-count ui-section">
                 <text class="event-label event-foreground">{{ daysFromToday(item.targetDate) === 0 ? '就是今天' : daysFromToday(item.targetDate) > 0 ? '还有' : '已经' }}</text>
@@ -217,66 +201,10 @@ async function remove(item) {
   min-width: 0;
   border-radius: 16px;
 }
-.event-card-active { z-index: 101; }
 .event-card-header { flex-direction: row; justify-content: space-between; align-items: center; }
-.event-actions { flex-direction: row; }
+.event-actions { flex-direction: row; align-items: center; margin-right: -$space-fieldLabel; }
+.pin-status { flex-shrink: 0; }
 .event-emoji { @include type-style('emoji'); line-height: $space-controlMin; }
-.event-more {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  margin: (-$space-fieldLabel) (-$space-fieldLabel) (-$space-fieldLabel) 0;
-  padding: 0;
-  border: 0;
-  border-radius: 22px;
-  @include button-background(transparent);
-}
-.event-more-next { margin-left: $space-inline; }
-.more-dot { width: 3px; height: 3px; border-radius: 2px; background-color: #ffffff; }
-.more-dot-next { margin-top: $space-tight; }
-.menu-dismiss { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 100; }
-.event-menu {
-  position: absolute;
-  top: 50px;
-  right: $space-inline;
-  z-index: 102;
-  box-sizing: border-box;
-  width: 128px;
-  flex-direction: column;
-  align-items: stretch;
-  padding: $space-detail;
-  border-radius: 12px;
-  background-color: #ffffff;
-  color: #27272a;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.16);
-}
-.event-menu-dark { background-color: #292c32; color: #eeeeef; }
-.event-menu-item {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: flex-start;
-  width: 100%;
-  height: $space-controlMin;
-  margin: 0;
-  padding: 0 $space-inline;
-  border: 0;
-  border-radius: 8px;
-  @include button-background(transparent);
-
-/* #ifndef APP */
-color: inherit;
-/* #endif */
-
-  @include type-style('body');
-}
-.event-menu-label { margin-left: $space-inline; @include type-style('title'); color: #334155; }
-.event-menu-label-dark { color: #eeeeef; }
-.event-menu-label-danger { color: #dc3545; }
-.event-menu-label-danger-dark { color: #fb7185; }
 .event-count { align-items: center; margin-top: $space-inline; }
 .event-label { @include type-style('caption'); }
 .count-row { flex-direction: row;

@@ -17,7 +17,7 @@ for (const width of [320, 390, 768, 1440]) {
       await page.locator('uni-tabbar').getByText('全部', { exact: true }).click();
       await page.getByRole('button', { name: '订阅', exact: true }).click();
       await page.getByRole('button', { name: '编辑订阅：模拟会员', exact: true }).click();
-      const dialog = page.getByRole('dialog', { name: '编辑订阅', exact: true });
+      const dialog = page.getByRole('region', { name: '编辑订阅', exact: true });
       const details = dialog.getByRole('button', { name: '颜色与备注', exact: true });
       await expect(details).toHaveAttribute('aria-expanded', 'false');
       await expect(dialog.locator('textarea')).toHaveCount(0);

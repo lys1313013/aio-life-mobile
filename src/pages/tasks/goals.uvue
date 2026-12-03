@@ -1,22 +1,24 @@
 <script setup lang="ts">
+import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import { goalDisplayStatus, goalProgressPercent } from '../../services/goal-progress.ts'
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
-import GoalEditor from '../../components/GoalEditor.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
 import FilterSheet from '../../components/FilterSheet.uvue';
-import MobileButton from '../../components/MobileButton.uvue';
+import AppIcon from '../../components/AppIcon.uvue';
+import RowActionMenu from '../../components/RowActionMenu.uvue';
 import FormField from '../../components/FormField.uvue';
 import PageState from '../../components/PageState.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import { createRecordScope } from '../../services/records/page-scope.ts';
+import { useRecordPin } from '../../services/records/record-pin.ts';
 import { isDark } from '../../services/theme.ts';
 import spacing from '../../styles/spacing.json';
-import { fetchGoals, saveGoal, deleteGoal, setGoalPinned } from './services/tasks.ts';
+import { fetchGoals, setGoalPinned } from './services/tasks.ts';
 import {
   goalTypes,
   statuses,
@@ -35,10 +37,8 @@ const filtersOpen = ref(false);
 const defaultFilters = { type: '全部类型', status: '全部状态' };
 const filterDraft = ref({ ...defaultFilters });
 const hasFilters = computed(() => typeFilter.value !== defaultFilters.type || statusFilter.value !== defaultFilters.status);
-const pinningId = ref('');
-const editor = ref<any>(null);
 let pendingEditId = '', pendingCreate = false, pendingPinned = false;
-onMounted(() => { if (pendingCreate) open(null, pendingPinned); });
+onMounted(() => { if (pendingCreate) { pendingCreate = false; open(null, pendingPinned); } });
 onLoad((query) => {
   pendingEditId = String(query?.editId || '');
   if (query?.create === '1') {
@@ -119,7 +119,10 @@ function applyFilters() {
   void load();
 }
 function open(item = null, pinned = false) {
-  if (!pinningId.value) editor.value?.open(item, pinned);
+  if (item && isPinning(item.id)) return;
+  openRecordEditor('/pages/tasks/goal-edit', {
+    id: item?.id, record: item, query: pinned ? 'pinned=1' : '', saved, deleted,
+  });
 }
 function saved(row) {
   generation++; loading.value = false; refreshing.value = false;
@@ -133,21 +136,17 @@ function saved(row) {
   if (index >= 0) goals.value[index] = row;
   else goals.value.unshift(row);
 }
-function deleted(id) { generation++; loading.value = false; refreshing.value = false; goals.value = goals.value.filter(item => item.id !== id); }
-const progress = goalProgressPercent;
-async function togglePinned(item) {
-  if (pinningId.value) return;
-  pinningId.value = item.id;
-  try {
-    const result = await scope.wait(setGoalPinned(item.id, item.isPinned === 1 ? 0 : 1));
-    const index = goals.value.findIndex((row) => row.id === item.id);
-    if (index >= 0) saved({ ...goals.value[index], ...result });
-  } catch (e) {
-    if (e.name !== 'PageInactiveError') uni.showToast({ title: e.message || '固定失败，请重试', icon: 'none' });
-  } finally {
-    pinningId.value = '';
-  }
+function deleted(id: string) {
+  generation++; loading.value = false; refreshing.value = false;
+  goals.value = goals.value.filter(item => item.id !== id);
 }
+const progress = goalProgressPercent;
+const { isPinned, isPinning, togglePin } = useRecordPin(async (id, value) => {
+  await scope.wait(setGoalPinned(id, value));
+  const row = goals.value.find(item => item.id === id);
+  if (row) row.isPinned = value;
+  if (loading.value) void load(refreshing.value);
+});
 </script>
 <template>
   <MobilePage :refreshing="refreshing" @refresh="load(true)">
@@ -169,10 +168,23 @@ async function togglePinned(item) {
         <view class="goal-grid">
           <view v-for="item in goals" :key="item.id" class="record-card ui-card" :class="{ 'record-card-dark': isDark }" role="button" tabindex="0" :aria-label="'编辑目标：' + item.title" @click="open(item)" @keydown.enter.prevent="open(item)" @keydown.space.prevent="open(item)">
             <view class="goal-meta ui-row">
-              <text class="goal-type" :class="['goal-type-' + item.type, { 'goal-type-dark': isDark }]">{{ goalTypes[item.type - 1] }}</text>
+              <view class="goal-meta-start ui-row">
+                <text class="goal-type" :class="['goal-type-' + item.type, { 'goal-type-dark': isDark }]">{{ goalTypes[item.type - 1] }}</text>
+                <view v-if="isPinned(item)" class="pin-status" role="img" aria-label="已固定到首页">
+                  <AppIcon name="ant-design:pushpin-filled" :size="16" />
+                </view>
+              </view>
               <view class="goal-status ui-row"><view class="status-dot" :class="'status-' + goalDisplayStatus(item)" /><text class="goal-status-text ui-type-caption" :class="{ 'secondary-text-dark': isDark }">{{ statusLabels[statuses.indexOf(goalDisplayStatus(item))] }}</text></view>
             </view>
-            <view class="goal-heading ui-row"><text :max-lines="2" class="record-title">{{ item.title }}</text><view @click.stop @keydown.enter.stop @keydown.space.stop><MobileButton :label="item.isPinned === 1 ? '取消固定到首页' : '固定到首页'" :icon="item.isPinned === 1 ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined'" variant="ghost" :loading="pinningId === item.id" :disabled="!!pinningId" @click="togglePinned(item)" /></view></view>
+            <view class="goal-heading ui-row">
+              <text :max-lines="2" class="record-title">{{ item.title }}</text>
+              <view @click.stop @keydown.enter.stop @keydown.space.stop>
+                <RowActionMenu :label="'更多操作：' + item.title" edit-label="编辑"
+                  :extra-label="isPinned(item) ? '取消固定到首页' : '固定到首页'"
+                  :extra-icon="isPinned(item) ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined'"
+                  :disabled="isPinning(item.id)" @extra="togglePin(item)" @edit="open(item)" />
+              </view>
+            </view>
             <view v-if="goalTags(item.tags).length" class="goal-tags"><text v-for="tag in goalTags(item.tags)" :key="tag" class="goal-tag" :class="{ 'goal-tag-dark': isDark }">{{ tag }}</text></view>
             <text :max-lines="3" v-if="item.description" class="record-content" :class="{ 'secondary-text-dark': isDark }">{{ item.description }}</text>
             <text v-if="item.progressError" role="alert" class="ui-type-caption">{{ item.progressError }}</text>
@@ -181,7 +193,6 @@ async function togglePinned(item) {
           </view>
         </view>
       </PageState>
-      <GoalEditor ref="editor" :save-record="saveGoal" :delete-record="deleteGoal" @saved="saved" @deleted="deleted" />
     </view>
     <template #fixed><FloatingActionButton label="新增目标" @click="open()" /></template>
   </MobilePage>
@@ -202,6 +213,8 @@ async function togglePinned(item) {
 }
 .goal-title-row { align-items: flex-end; }
 .goal-heading { align-items: center; }
+.goal-meta-start { align-items: center; gap: $space-detail; }
+.pin-status { flex-shrink: 0; }
 .record-title { flex: 1; min-width: 0; }
 .goal-grid { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-section; align-items: stretch; }
 .record-card { box-sizing: border-box; min-width: 0; width: calc((100% - #{$space-section}) / 2); }

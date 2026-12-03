@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { usePageRefresh } from '../../services/page-refresh.ts'
-import { appTextColor, appButtonTextColor } from '../../services/app-layout.ts'
+import { appTextColor } from '../../services/app-layout.ts'
 
 import { buttonLabelClasses } from '../../services/button-label.ts'
 import { isRequired } from '../../services/form-required.ts';
@@ -26,14 +27,12 @@ import iconCatalog from '../../services/icons/catalog.ts';
 const categoryIconOptions = computed(() => [...new Set([...(form.value.icon ? [form.value.icon] : []), ...Object.keys(iconCatalog.icons)])]);
 import {
   loadWardrobe,
-  itemDetail,
-  saveItem,
-  deleteItem,
   saveCategory,
   deleteCategory,
 } from './services/wardrobe/index.ts';
+import { categoryPath } from './services/wardrobe/category-path.ts';
 import { matchesItem, seasons } from './services/wardrobe/contract.ts';
-import { chooseAndUploadAttachment, authFileUrl } from '../../services/attachments.ts';
+import { authFileUrl } from '../../services/attachments.ts';
 import { session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
 const searchOpen = ref(false);
@@ -55,9 +54,7 @@ const modal = ref(''),
   original = ref<any>(null),
   form = ref<any>({}),
   busy = ref(false),
-  uploading = ref(false),
-  formError = ref(''),
-  detailBusy = ref('');
+  formError = ref('');
 const photos = ref<Record<string, string>>({}),
   loadedPhotoUrls = ref<Record<string, string>>({}),
   photoErrors = ref<Record<string, string>>({}),
@@ -82,8 +79,6 @@ function clearPrivate() {
   stats.value = {};
   loaded.value = false;
   busy.value = false;
-  uploading.value = false;
-  detailBusy.value = '';
   formError.value = '';
   error.value = '';
 }
@@ -130,22 +125,11 @@ onUnmounted(() => {
   alive = false;
   sequence++;
 });
-function categoryLabel(row) {
-  const names = [row.name],
-    seen = new Set([row.id]);
-  let parent = categories.value.find((value) => value.id === row.parentId);
-  while (parent && !seen.has(parent.id)) {
-    names.unshift(parent.name);
-    seen.add(parent.id);
-    parent = categories.value.find((value) => value.id === parent.parentId);
-  }
-  return names.join(' / ');
-}
+function categoryLabel(row) { return categoryPath(row, categories.value); }
 const categoryNames = computed(() => [
   '全部分类',
   ...categories.value.map(categoryLabel),
 ]);
-const itemCategoryNames = computed(() => ['未分类', ...categories.value.map(categoryLabel)]);
 const filterName = computed(
   () =>
     categoryNames.value[
@@ -200,46 +184,8 @@ onShow(() => {
   refreshOnShow();
   items.value.forEach(row => { if (row.fileId && !photos.value[row.fileId] && !photoErrors.value[row.fileId]) void photo(row.fileId); });
 });
-function blank() {
-  return {
-    name: '',
-    categoryId: '',
-    color: '',
-    brand: '',
-    season: [],
-    purchaseDate: '',
-    purchasePrice: '',
-    fileId: '',
-    size: '',
-    remark: '',
-  };
-}
-function openItem(row = null) {
-  original.value = row;
-  form.value = row
-    ? {
-        ...blank(),
-        ...row,
-        season: [...(row.season || [])],
-        purchasePrice: row.purchasePrice == null ? '' : String(row.purchasePrice),
-      }
-    : blank();
-  formError.value = '';
-  modal.value = 'item';
-  if (form.value.fileId) photo(form.value.fileId);
-}
-async function edit(row) {
-  const task = sequence;
-  detailBusy.value = row.id;
-  try {
-    const token = session.token,
-      value = await itemDetail(row.id);
-    if (alive && visible && task === sequence && token === session.token) openItem(value);
-  } catch (reason) {
-    if (alive && visible && task === sequence) error.value = reason.message;
-  } finally {
-    if (task === sequence) detailBusy.value = '';
-  }
+function edit(row = null) {
+  openRecordEditor('/pages/goods/wardrobe-edit', { id: row?.id });
 }
 function openCategory(row = null) {
   original.value = row;
@@ -254,65 +200,26 @@ function openCategory(row = null) {
   modal.value = 'category';
 }
 function close() {
-  if (!busy.value && !uploading.value) modal.value = '';
-}
-function toggleSeason(value) {
-  form.value.season = form.value.season.includes(value)
-    ? form.value.season.filter((item) => item !== value)
-    : [...form.value.season, value];
-}
-async function upload() {
-  const token = session.token,
-    task = sequence;
-  uploading.value = true;
-  formError.value = '';
-  try {
-    const file = await chooseAndUploadAttachment('/file/upload', {
-      bizType: 'wardrobe_item_cover',
-    });
-    if (alive && visible && task === sequence && token === session.token) {
-      form.value.fileId = file.id;
-      photo(file.id);
-    }
-  } catch (reason) {
-    if (alive && visible && task === sequence) formError.value = reason.message;
-  } finally {
-    if (task === sequence) uploading.value = false;
-  }
+  if (!busy.value) modal.value = '';
 }
 async function preview(fileId) {
   await photo(fileId);
   if (photos.value[fileId]) uni.previewImage({ urls: [photos.value[fileId]] });
 }
 async function save() {
-  if (busy.value || uploading.value) return;
+  if (busy.value) return;
   busy.value = true;
   formError.value = '';
   const token = session.token,
     task = sequence;
   try {
-    if (modal.value === 'item') await saveItem(form.value, original.value);
-    else await saveCategory(form.value, original.value);
+    await saveCategory(form.value, original.value);
     if (alive && visible && task === sequence && token === session.token) {
       modal.value = '';
       await load();
     }
   } catch (reason) {
     if (alive && visible && task === sequence) formError.value = reason.message;
-  } finally {
-    busy.value = false;
-  }
-}
-async function removeItem() {
-  if (!original.value || busy.value || uploading.value) return;
-  const task = sequence, token = session.token;
-  busy.value = true;
-  try {
-    await deleteItem(original.value);
-    if (alive && visible && task === sequence && token === session.token) {
-      modal.value = '';
-      await load();
-    }
   } finally {
     busy.value = false;
   }
@@ -340,10 +247,6 @@ const parentOptions = computed(() => {
   }
   return categories.value.filter((row) => !excluded.has(row.id));
 });
-function chooseCategory(value) {
-  const index = itemCategoryNames.value.indexOf(value) - 1;
-  form.value.categoryId = categories.value[index]?.id || '';
-}
 </script>
 <template>
   <MobilePage :refreshing="loading" @refresh="load">
@@ -417,7 +320,7 @@ function chooseCategory(value) {
                 </view>
               </view>
               <button hover-class="none" :style="appTextColor()" role="button" class="item-title-button ui-type-body"
-                :aria-label="'编辑衣物' + row.name" :disabled="detailBusy === row.id" :aria-busy="detailBusy === row.id" @click="edit(row)">
+                :aria-label="'编辑衣物' + row.name" @click="edit(row)">
                 <text class="item-title">{{ row.name }}</text>
               </button>
               <text class="muted" :class="themeClass('secondary-text')">{{ [row.categoryName, row.color, row.brand, row.size, (row.season || []).join(',')].filter(Boolean).join(' · ') }}</text>
@@ -441,60 +344,8 @@ function chooseCategory(value) {
     </view>
     <template #fixed>
       <FloatingActionButton v-if="!modal" :label="section === '衣物' ? '新增衣物' : '新增衣橱分类'"
-        @click="section === '衣物' ? openItem() : openCategory()" />
-      <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="modal" :label="modal === 'item' ? '衣物编辑' : '衣橱分类编辑'" :busy="busy || uploading" @close="close">
-        <template v-if="modal === 'item'">
-          <view class="item-form-heading ui-gap-md">
-            <view class="photo-field ui-gap-xs">
-              <button hover-class="none" v-if="!form.fileId" class="photo-upload" :class="themeClass('photo-upload')" role="button"
-                aria-label="上传衣物照片" :aria-busy="uploading" :disabled="busy || uploading" @click="upload">
-                <LoadingIndicator v-if="uploading" label="正在上传衣物照片" compact />
-                <template v-else><AppIcon name="ant-design:upload-outlined" :size="24" color="#8b8f99" /><text class="photo-upload-label" :class="themeClass('secondary-text')">添加照片</text></template>
-              </button>
-              <template v-else>
-                <view class="edit-photo goods-media" :class="[themeClass('goods-media'), { 'goods-media-loaded': photos[form.fileId] && loadedPhotoUrls[form.fileId] === photos[form.fileId] }]">
-                  <image v-if="photos[form.fileId]" class="edit-photo" :src="photos[form.fileId]" mode="aspectFill"
-                    aria-label="预览衣物照片" @load="loadedPhotoUrls[form.fileId] = photos[form.fileId]"
-                    @error="photoFailed(form.fileId)" @click="preview(form.fileId)" />
-                  <view v-if="photoLoading(form.fileId)" class="goods-image-skeleton"><ContentSkeleton variant="cover" label="正在加载衣物照片" />
-                  </view>
-                  <view v-else-if="photoErrors[form.fileId]" class="edit-photo item-placeholder">
-                    <MobileButton label="重试编辑照片" icon="ant-design:reload-outlined" variant="quiet" @click="photo(form.fileId)" />
-                  </view>
-                </view>
-                <view class="photo-actions ui-row">
-                  <MobileButton label="上传衣物照片" icon="ant-design:upload-outlined" variant="ghost" :loading="uploading" :disabled="busy" @click="upload" />
-                  <MobileButton label="移除衣物照片" icon="ant-design:delete-outlined" variant="ghost" :disabled="busy || uploading" @click="form.fileId = ''" />
-                </view>
-              </template>
-            </view>
-            <view class="item-form-basics">
-              <FormField appearance="soft" :required="isRequired('wardrobe', 'name')" label="名称" placeholder="衣物名称" v-model="form.name" :disabled="busy" />
-              <FormField appearance="soft" label="衣物分类" kind="selector" :model-value="itemCategoryNames[categories.findIndex((row) => row.id === form.categoryId) + 1] || '未分类'"
-                :options="itemCategoryNames" @update:model-value="chooseCategory" />
-            </view>
-          </view>
-          <view class="ui-field-row">
-            <FormField appearance="soft" compact stretch label="颜色" placeholder="如：米白" v-model="form.color" />
-            <FormField appearance="soft" compact stretch label="品牌" placeholder="选填" v-model="form.brand" />
-          </view>
-          <view class="ui-field-row">
-            <FormField appearance="soft" compact stretch label="尺码" placeholder="如：M、42" v-model="form.size" />
-            <FormField appearance="soft" compact stretch label="购入价" placeholder="¥ 0.00" input-type="digit" v-model="form.purchasePrice" />
-          </view>
-          <view class="season-field ui-section">
-            <text class="field-label" :class="themeClass('secondary-text')">适用季节</text>
-            <view class="tabs ui-row">
-              <MobileButton v-for="value in seasons" :key="value" compact :label="'适用季节' + value"
-                :variant="form.season.includes(value) ? 'primary' : 'quiet'" @click="toggleSeason(value)">
-                <text :style="appButtonTextColor(form.season.includes(value))" :class="buttonLabelClasses([''])">{{ value }}</text>
-              </MobileButton>
-            </view>
-          </view>
-          <FormField appearance="soft" label="购买日期" kind="date" v-model="form.purchaseDate" />
-          <FormField appearance="soft" label="备注" kind="textarea" textarea-size="compact" placeholder="穿搭、保养等，选填" v-model="form.remark" />
-        </template>
-        <template v-else>
+        @click="section === '衣物' ? edit() : openCategory()" />
+      <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="modal" label="衣橱分类编辑" :busy="busy" @close="close">
           <FormField appearance="soft" :required="isRequired('wardrobe', 'name')" label="名称" v-model="form.name" :disabled="busy" />
           <view class="ui-field-row">
             <FormField appearance="soft" compact stretch label="分类图标（可选）" kind="selector" :options="['无图标', ...categoryIconOptions]" :model-value="form.icon || '无图标'" @update:model-value="form.icon = $event === '无图标' ? '' : $event" />
@@ -507,14 +358,10 @@ function chooseCategory(value) {
               @update:model-value="(value) => (form.parentId = parentOptions.find((row) => categoryLabel(row) === value)?.id || '')" />
             <FormField appearance="soft" compact stretch label="分类排序" input-type="number" v-model="form.sortOrder" />
           </view>
-        </template>
         <text v-if="formError" class="error ui-section" role="alert">{{ formError }}</text>
         <template #footer><FormActions>
-          <template v-if="modal === 'item' && original" #secondary>
-            <ConfirmAction :label="'删除衣物' + original.name" :action="removeItem" :trigger-disabled="busy || uploading" />
-          </template>
-          <MobileButton label="取消" variant="quiet" :disabled="busy || uploading" @click="modalMotion0?.close()" />
-          <MobileButton label="保存衣橱内容" :loading="busy" :disabled="uploading" @click="save" />
+          <MobileButton label="取消" variant="quiet" :disabled="busy" @click="modalMotion0?.close()" />
+          <MobileButton label="保存衣橱内容" :loading="busy" @click="save" />
         </FormActions></template>
       </AdaptiveModal></ModalMotion>
     </template>
@@ -608,27 +455,6 @@ function chooseCategory(value) {
 }
 .category-row-preset { padding-top: $space-inline; padding-bottom: $space-inline; min-height: 0; }
 .category-icon-preview { justify-content: center; align-items: center; min-width: $space-controlMin; }
-.item-form-heading { flex-direction: row; align-items: flex-start; }
-.item-form-basics { flex: 1; min-width: 0; }
-.photo-field { width: 96px; flex-shrink: 0; }
-// Square photo geometry keeps uploads compact beside the name and category.
-.edit-photo, .photo-upload { width: 96px; height: 96px; border-radius: 12px; }
-.photo-upload {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  gap: $space-inline;
-  margin: 0;
-  padding: $space-inline;
-  @include button-background(#f5f5f5);
-  border: 0;
-}
-.photo-upload-dark { @include button-background(#292c32); }
-.photo-upload-label { @include type-style('caption'); color: $text-secondary-light; }
-.photo-actions { justify-content: space-between; }
-.field-label { @include type-style('label'); color: $text-secondary-light; }
-.season-field { gap: $space-detail; }
 .category-name { @include type-style('body'); flex: 1; min-width: 0; }
 .error {
   color: #e05260;
@@ -665,7 +491,7 @@ color: inherit;
   line-height: type-line('body');
 }
 .item-price { @include type-style('body-strong');  }
-.item-title-button, .photo-upload { @include borderless-button; }
+.item-title-button { @include borderless-button; }
 @media (min-width: 1000px) {
   .item-card { width: calc((100% - #{$space-section} * 3) / 4); }
 }

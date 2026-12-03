@@ -1,28 +1,24 @@
 <script setup lang="ts">
-import ModalMotion from "../ModalMotion.uvue";
-import { onUnmounted, ref, watch } from 'vue';
-import AdaptiveModal from '../AdaptiveModal.uvue';
-import FormField from '../FormField.uvue';
-import FormActions from '../FormActions.uvue';
-import MobileButton from '../MobileButton.uvue';
-import ConfirmAction from '../ConfirmAction.uvue';
-import AttachmentField from '../AttachmentField.uvue';
-import LoadingIndicator from '../LoadingIndicator.uvue';
-import FormSkeleton from '../FormSkeleton.uvue';
+import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
+import RecordEditPage from '../../components/RecordEditPage.uvue';
+import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
+import { computed, onUnmounted, ref, watch } from 'vue';
+import FormField from '../../components/FormField.uvue';
+import FormActions from '../../components/FormActions.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import ConfirmAction from '../../components/ConfirmAction.uvue';
+import AttachmentField from '../../components/AttachmentField.uvue';
+import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import { appButtonTextColor } from '../../services/app-layout.ts';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
-import { getDevice, saveDevice, deleteDevice, fetchDeviceEditorOptions } from '../../services/devices.ts';
+import { getDevice, saveDevice, deleteDevice, fetchDeviceEditorOptions } from './services/devices.ts';
 import { session } from '../../services/session.ts';
-const modalMotion0 = ref<{ close: () => void } | null>(null);
 
-const props = defineProps<{ record?: any; deviceId?: string; openingOrigin?: string; editorOptions?: { types: any[]; statuses: any[] } }>();
-const emit = defineEmits(['close', 'saved', 'deleted']);
 const form = ref<any>(null), types = ref<any[]>([]), statuses = ref<any[]>([]);
 const loading = ref(false), loadError = ref(''), saving = ref(false), deleting = ref(false), attachmentBusy = ref(false), formError = ref('');
-const scope = createRecordScope(() => emit('close'));
+const scope = createRecordScope(clear => { if (clear) clearForm(); });
 let generation = 0;
-watch(() => session.token, () => { generation++; emit('close'); }, { flush: 'sync' });
 onUnmounted(() => { generation++; });
 const optionsLoading = ref(false), optionsError = ref('');
 function setForm(item: any) {
@@ -53,24 +49,23 @@ async function load() {
   formError.value = '';
   optionsError.value = '';
   optionsLoading.value = false;
-  types.value = props.editorOptions?.types || [];
-  statuses.value = props.editorOptions?.statuses || [];
+  types.value = source?.record?.editorOptions?.types || [];
+  statuses.value = source?.record?.editorOptions?.statuses || [];
   // 列表已有完整记录和字典时直接呈现；深链仅等待设备详情，字典独立加载。
   form.value = null;
-  loading.value = !!props.deviceId;
-  if (!props.deviceId) setForm(props.record);
-  if (!props.editorOptions) void loadOptions(current);
-  if (!props.deviceId) return;
+  loading.value = !!id.value && !source?.record;
+  if (!loading.value) setForm(source?.record?.item);
+  if (!source?.record?.editorOptions) void loadOptions(current);
+  if (!loading.value) return;
   try {
-    const item = await scope.wait(getDevice(props.deviceId));
+    const item = await scope.wait(getDevice(id.value));
     if (current !== generation) return;
-    if (!item || item.id !== props.deviceId) throw Error('记录不存在或已删除');
+    if (!item || item.id !== id.value) throw Error('记录不存在或已删除');
     setForm(item);
   } catch (error) {
     if (current === generation && error.name !== 'PageInactiveError') loadError.value = error.message || '加载失败';
   } finally { if (current === generation) loading.value = false; }
 }
-watch(() => [props.deviceId, props.record], load, { immediate: true });
 function statusName(value) {
   return (
     statuses.value.find((item) => String(item.value) === String(value))?.label ||
@@ -109,9 +104,8 @@ async function save() {
   saving.value = true;
   formError.value = '';
   try {
-    const saved = await scope.wait(saveDevice(payload));
-    emit('saved', { ...payload, ...(saved || {}) });
-    emit('close');
+    await scope.wait(saveDevice(payload));
+    finish();
   } catch (e) {
     if (e.name === 'PageInactiveError') return;
     formError.value = e.message;
@@ -124,29 +118,33 @@ async function remove(item) {
   deleting.value = true;
   try {
     await scope.wait(deleteDevice(item.id));
-    emit('deleted', item.id);
-    emit('close');
+    source?.deleted(item.id);
   } finally {
     deleting.value = false;
   }
 }
+
+const id = ref('');
+const title = computed(() => (id.value ? '编辑' : '新增') + '设备');
+let source: ReturnType<typeof takeRecordEditorSource> = null;
+function clearForm() { source = null; form.value = null; generation++; loading.value = false; optionsLoading.value = false; }
+watch(() => session.token, clearForm, { flush: 'sync' });
+function finish() { leaveRecordEditor('/pages/goods/devices'); }
+function cancel() { if (!(saving.value || deleting.value || attachmentBusy.value)) finish(); }
+onBackPress(event => event.from === 'backbutton' && (saving.value || deleting.value || attachmentBusy.value));
+onLoad(options => {
+  id.value = options?.id || '';
+  source = takeRecordEditorSource('/pages/goods/device-edit', id.value);
+});
+onShow(() => {
+  if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return; }
+  if (!form.value && !loading.value) void load();
+});
 </script>
 <template>
-      <ModalMotion><AdaptiveModal ref="modalMotion0"
-        label="编辑设备"
-        :max-width="520"
-        :show-close="loading || !!loadError"
-        opening-motion
-        :opening-origin="openingOrigin"
-        :loading="loading"
-        :load-error="loadError"
-        @retry="load"
-        :busy="saving || deleting || attachmentBusy"
-        @close="emit('close')"
-      >
-        <template #loading><FormSkeleton :rows="['field', 'field', 'pair', 'pair', 'pair', 'textarea', 'attachment']" :footer="false" label="正在加载设备详情" /></template>
-        <template v-if="form">
-        <FormField :required="isRequired('device', 'name')" label="名称" placeholder="设备名称" v-model="form.name" />
+        <RecordEditPage :title="title" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
+    skeleton-label="正在加载设备详情" :skeleton="['field', 'field', 'pair', 'pair', 'pair', 'textarea', 'attachment']" @back="cancel" @retry="load">
+<FormField :required="isRequired('device', 'name')" label="名称" placeholder="设备名称" v-model="form.name" />
         <FormField label="配置" placeholder="型号、容量等" v-model="form.spec" />
         <view class="ui-field-row device-options" :aria-busy="optionsLoading">
           <LoadingIndicator v-if="optionsLoading" floating label="正在加载设备选项" />
@@ -178,28 +176,25 @@ async function remove(item) {
           :form-data="{ bizType: 'device_cover' }"
           :disabled="saving || deleting"
           @update:files="form.files = $event.slice(-1)"
-          @busy-change="attachmentBusy = $event" /><text
-          v-if="formError"
-          class="goods-error ui-section ui-type-body"
-          >{{ formError }}</text
-        ><FormActions>
+          @busy-change="attachmentBusy = $event" />
+        <template #actions><FormActions>
           <template #secondary><ConfirmAction
             v-if="form.id"
             label="删除设备"
             :message="'确定删除设备「' + form.name + '」？'"
-            :action="() => remove(form)"
+            :action="() => remove(form)" @success="finish"
             :trigger-disabled="saving || attachmentBusy"
           /></template>
           <MobileButton
             label="取消"
             variant="quiet"
             :disabled="saving || deleting || attachmentBusy"
-            @click="modalMotion0?.close()"><text :style="appButtonTextColor(false)" class="device-editor-action">取消</text></MobileButton><MobileButton
+            @click="cancel"><text :style="appButtonTextColor(false)" class="device-editor-action">取消</text></MobileButton><MobileButton
             label="保存"
             :loading="saving"
             :disabled="deleting || attachmentBusy || optionsLoading || !!optionsError"
             @click="save"><text :style="appButtonTextColor()" class="device-editor-action">保存</text></MobileButton>
-        </FormActions></template></AdaptiveModal></ModalMotion>
+        </FormActions></template></RecordEditPage>
 </template>
 <style scoped lang="scss">
 @use '../../styles/typography' as *;

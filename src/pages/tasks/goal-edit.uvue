@@ -1,25 +1,23 @@
 <script setup lang="ts">
-import ModalMotion from "./ModalMotion.uvue";
-import { request } from '../services/api.ts';
-import { refreshGoalRows } from '../services/goal-progress.ts';
-import { queryVariables, readVariableValues, variableKind, variableSources, writeVariableValues } from '../services/goal-query-variables.ts';
-import MobileSwitch from './MobileSwitch.uvue';
+import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
+import RecordEditPage from '../../components/RecordEditPage.uvue';
+import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
+import { request } from '../../services/api.ts';
+import { refreshGoalRows } from '../../services/goal-progress.ts';
+import { queryVariables, readVariableValues, variableKind, variableSources, writeVariableValues } from './services/goal-query-variables.ts';
+import MobileSwitch from '../../components/MobileSwitch.uvue';
 import { computed, ref, watch } from 'vue';
-import AppIcon from './AppIcon.uvue';
-import AdaptiveModal from './AdaptiveModal.uvue';
-import ConfirmAction from './ConfirmAction.uvue';
-import FormActions from './FormActions.uvue';
-import FormField from './FormField.uvue';
-import MobileButton from './MobileButton.uvue';
-import { isRequired } from '../services/form-required.ts';
-import { createRecordScope } from '../services/records/page-scope.ts';
-import { session } from '../services/session.ts';
-import { themeClass } from '../services/theme.ts';
-import { dateTime, goalDateRange, goalPayload, goalTypes, statuses, statusLabels, tagsText } from '../services/records/contracts.ts';
-const modalMotion0 = ref<{ close: () => void } | null>(null);
-
-const props = defineProps<{ saveRecord: (payload: any) => Promise<any>; deleteRecord: (id: string) => Promise<unknown> }>();
-const emit = defineEmits(['saved', 'deleted']);
+import AppIcon from '../../components/AppIcon.uvue';
+import ConfirmAction from '../../components/ConfirmAction.uvue';
+import FormActions from '../../components/FormActions.uvue';
+import FormField from '../../components/FormField.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import { isRequired } from '../../services/form-required.ts';
+import { createRecordScope } from '../../services/records/page-scope.ts';
+import { saveGoal, deleteGoal } from './services/tasks.ts';
+import { session } from '../../services/session.ts';
+import { themeClass } from '../../services/theme.ts';
+import { dateTime, goalDateRange, goalPayload, goalTypes, statuses, statusLabels, tagsText } from '../../services/records/contracts.ts';
 const form = ref<any>(null), saving = ref(false), formError = ref('');
 const detailsOpen = ref(false);
 const previewing = ref(false), previewText = ref('');
@@ -45,14 +43,9 @@ const detailSummary = computed(() => {
   if (!form.value) return '';
   return [form.value.description ? '描述' : '', form.value.content ? '行动计划' : '', form.value.tags ? '标签' : ''].filter(Boolean).join('、');
 });
-const scope = createRecordScope((clearData) => {
-  // 浏览器切到后台保留草稿；真正离页、账号变化或权限过期仍清除。
-  // #ifdef WEB
-  if (!clearData && document.visibilityState === 'hidden') return;
-  // #endif
-  form.value = null;
-});
-watch(() => session.token, () => { form.value = null; });
+function clearForm() { source = null; form.value = null; }
+const scope = createRecordScope(clear => { if (clear) clearForm(); });
+watch(() => session.token, clearForm, { flush: 'sync' });
 function open(item = null, pinned = false) {
   if (saving.value) return;
   formError.value = '';
@@ -98,10 +91,10 @@ async function save() {
   saving.value = true;
   formError.value = '';
   try {
-    const saved = await scope.wait(props.saveRecord(payload));
+    const saved = await scope.wait(saveGoal(payload));
     const [latest] = await scope.wait(refreshGoalRows([{ ...payload, ...saved, id: payload.id || saved.id }], request));
-    emit('saved', latest);
-    form.value = null;
+    source?.saved(latest);
+    finish();
   } catch (error) {
     if (error.name !== 'PageInactiveError') formError.value = error.message;
   } finally { saving.value = false; }
@@ -121,59 +114,89 @@ async function remove(item) {
   if (saving.value) return;
   saving.value = true;
   try {
-    await scope.wait(props.deleteRecord(item.id));
-    emit('deleted', item.id);
-    form.value = null;
+    await scope.wait(deleteGoal(item.id));
+    source?.deleted(item.id);
   } finally { saving.value = false; }
 }
-defineExpose({ open });
+
+const id = ref('');
+const title = computed(() => (id.value ? '编辑' : '新增') + '目标');
+const loading = ref(false), loadError = ref('');
+let source: ReturnType<typeof takeRecordEditorSource> = null;
+let pinned = false;
+function finish() { leaveRecordEditor('/pages/tasks/goals'); }
+function cancel() { if (!saving.value && !previewing.value) finish(); }
+onBackPress(event => event.from === 'backbutton' && (saving.value || previewing.value));
+onLoad(options => {
+  id.value = options?.id || '';
+  pinned = options?.pinned === '1';
+  source = takeRecordEditorSource('/pages/tasks/goal-edit', id.value);
+});
+onShow(() => {
+  if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return; }
+  if (!form.value) void load();
+});
+async function load() {
+  if (loading.value) return;
+  loadError.value = '';
+  if (!id.value || source?.record) { open(source?.record || null, pinned); return; }
+  loading.value = true;
+  try {
+    const detail = await scope.wait(request<any[]>('/goals').then(rows => rows.find(row => row.id === id.value)));
+    if (detail?.id !== id.value) throw new Error('记录不存在或已删除');
+    open(detail || null, pinned);
+  } catch (error) {
+    if (error.name !== 'PageInactiveError') loadError.value = error.message || '详情加载失败';
+  } finally { loading.value = false; }
+}
+
 </script>
 <template>
-      <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="form" label="编辑目标" :show-close="false" :content-key="String(detailsOpen)" :busy="saving || previewing" @close="form = null">
-        <FormField :required="isRequired('goal', 'title')" appearance="soft" label="标题" v-model="form.title" />
+      <RecordEditPage :title="title" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError" :skeleton="['field', 'pair', 'field', 'pair', 'field', 'pair', 'pair']" @back="cancel" @retry="load">
+        <FormField :required="isRequired('goal', 'title')" label="标题" v-model="form.title" />
         <view class="filters ui-field-row">
-          <FormField :required="isRequired('goal', 'type')" appearance="soft" compact stretch label="类型" kind="selector" :model-value="goalTypes[form.type - 1]" :options="goalTypes" @update:model-value="setType($event)" />
-          <FormField :required="isRequired('goal', 'status')" appearance="soft" compact stretch label="状态" kind="selector" :model-value="statusLabels[statuses.indexOf(form.status)]" :options="statusLabels" @update:model-value="form.status = statuses[statusLabels.indexOf($event)]" />
+          <FormField :required="isRequired('goal', 'type')" compact stretch label="类型" kind="selector" :model-value="goalTypes[form.type - 1]" :options="goalTypes" @update:model-value="setType($event)" />
+          <FormField :required="isRequired('goal', 'status')" compact stretch label="状态" kind="selector" :model-value="statusLabels[statuses.indexOf(form.status)]" :options="statusLabels" @update:model-value="form.status = statuses[statusLabels.indexOf($event)]" />
         </view>
-        <FormField appearance="soft" label="进度来源" kind="selector" :model-value="form.progressMode === 'graphql' ? 'GraphQL 查询' : '手动填写'" :options="['手动填写', 'GraphQL 查询']" @update:model-value="form.progressMode = $event === 'GraphQL 查询' ? 'graphql' : 'manual'" />
+        <FormField label="进度来源" kind="selector" :model-value="form.progressMode === 'graphql' ? 'GraphQL 查询' : '手动填写'" :options="['手动填写', 'GraphQL 查询']" @update:model-value="form.progressMode = $event === 'GraphQL 查询' ? 'graphql' : 'manual'" />
         <view class="filters ui-field-row">
-          <FormField v-if="form.progressMode !== 'graphql'" appearance="soft" compact stretch label="当前值" input-type="digit" v-model="form.currentValue" />
-          <FormField appearance="soft" compact stretch label="目标值" input-type="digit" v-model="form.targetValue" />
+          <FormField v-if="form.progressMode !== 'graphql'" compact stretch label="当前值" input-type="digit" v-model="form.currentValue" />
+          <FormField compact stretch label="目标值" input-type="digit" v-model="form.targetValue" />
         </view>
-        <FormField appearance="soft" label="达标条件" kind="selector" :model-value="form.targetOperator === 'gt' ? '超过目标值（＞）' : '达到目标值（≥）'" :options="['达到目标值（≥）', '超过目标值（＞）']" @update:model-value="form.targetOperator = $event === '超过目标值（＞）' ? 'gt' : 'gte'" />
+        <FormField label="达标条件" kind="selector" :model-value="form.targetOperator === 'gt' ? '超过目标值（＞）' : '达到目标值（≥）'" :options="['达到目标值（≥）', '超过目标值（＞）']" @update:model-value="form.targetOperator = $event === '超过目标值（＞）' ? 'gt' : 'gte'" />
         <view v-if="form.progressMode === 'graphql'">
-          <FormField appearance="soft" label="GraphQL 查询" kind="textarea" textarea-size="regular" v-model="form.progressQuery" />
+          <FormField label="GraphQL 查询" kind="textarea" textarea-size="regular" v-model="form.progressQuery" />
           <text v-if="variableDefinition.error" role="alert" class="record-error ui-type-body">{{ variableDefinition.error }}</text>
           <view v-for="variable in variableDefinition.fields" :key="variable.name">
             <template v-if="variableValues[variable.name]">
-              <FormField v-if="variable.type.replaceAll('!', '') === 'String'" appearance="soft" :label="variable.name + '来源'" kind="selector" :model-value="sourceLabel(variable)" :options="variableSources.map(source => source.label)" @update:model-value="selectSource(variable, $event)" />
+              <FormField v-if="variable.type.replaceAll('!', '') === 'String'" :label="variable.name + '来源'" kind="selector" :model-value="sourceLabel(variable)" :options="variableSources.map(source => source.label)" @update:model-value="selectSource(variable, $event)" />
               <template v-if="variableValues[variable.name].source === 'fixed'">
-                <FormField v-if="variableKind(variable) === 'boolean'" appearance="soft" :required="variable.required" :label="variable.name" kind="selector" :model-value="variableValues[variable.name].value === 'true' ? '是' : variableValues[variable.name].value === 'false' ? '否' : ''" :options="['是', '否']" @update:model-value="variableValues[variable.name].value = $event === '是' ? 'true' : 'false'" />
-                <FormField v-else appearance="soft" :required="variable.required" :label="variable.name" :kind="variableKind(variable) === 'json' ? 'textarea' : 'text'" :input-type="variableKind(variable) === 'number' ? 'digit' : 'text'" v-model="variableValues[variable.name].value" />
+                <FormField v-if="variableKind(variable) === 'boolean'" :required="variable.required" :label="variable.name" kind="selector" :model-value="variableValues[variable.name].value === 'true' ? '是' : variableValues[variable.name].value === 'false' ? '否' : ''" :options="['是', '否']" @update:model-value="variableValues[variable.name].value = $event === '是' ? 'true' : 'false'" />
+                <FormField v-else :required="variable.required" :label="variable.name" :kind="variableKind(variable) === 'json' ? 'textarea' : 'text'" :input-type="variableKind(variable) === 'number' ? 'digit' : 'text'" v-model="variableValues[variable.name].value" />
               </template>
             </template>
           </view>
-          <FormField appearance="soft" label="结果路径" placeholder="progress.exerciseCount.max" v-model="form.progressValuePath" />
+          <FormField label="结果路径" placeholder="progress.exerciseCount.max" v-model="form.progressValuePath" />
           <MobileButton label="执行预览" :loading="previewing" :disabled="saving" @click="previewQuery" />
           <text v-if="previewText" role="status" class="goal-query-result ui-type-body">{{ previewText }}</text>
         </view>
         <view class="filters ui-field-row"
-          ><FormField appearance="soft" compact stretch
+          ><FormField compact stretch
             label="开始日期"
             kind="date"
             :model-value="form.startDate?.slice(0, 10) || ''"
-            @update:model-value="setDate('startDate', $event)" /><FormField appearance="soft" compact stretch
+            @update:model-value="setDate('startDate', $event)" /><FormField compact stretch
             label="开始时间"
             kind="time"
             :model-value="form.startDate?.slice(11, 16) || ''"
             @update:model-value="setTime('startDate', $event)"
         /></view>
         <view class="filters ui-field-row"
-          ><FormField appearance="soft" compact stretch
+          ><FormField compact stretch
             label="结束日期"
             kind="date"
             :model-value="form.endDate?.slice(0, 10) || ''"
-            @update:model-value="setDate('endDate', $event)" /><FormField appearance="soft" compact stretch
+            @update:model-value="setDate('endDate', $event)" /><FormField compact stretch
             label="结束时间"
             kind="time"
             :model-value="form.endDate?.slice(11, 16) || ''"
@@ -189,41 +212,37 @@ defineExpose({ open });
             </view>
           </button>
           <view v-if="detailsOpen" class="ui-mt-sm">
-            <FormField appearance="soft" label="描述" kind="textarea" v-model="form.description" />
-            <FormField appearance="soft" label="行动计划" kind="textarea" v-model="form.content" />
-            <FormField appearance="soft" label="标签" placeholder="多个标签用逗号分隔" v-model="form.tags" />
+            <FormField label="描述" kind="textarea" v-model="form.description" />
+            <FormField label="行动计划" kind="textarea" v-model="form.content" />
+            <FormField label="标签" placeholder="多个标签用逗号分隔" v-model="form.tags" />
           </view>
           <view class="goal-option-row goal-pin-row" :class="themeClass('goal-pin-row')">
             <text class="goal-option-label" :class="themeClass('goal-option-label')">添加到首页</text>
             <MobileSwitch :checked="form.isPinned === 1" :disabled="saving" aria-label="添加到首页" @change="form.isPinned = $event.detail.value ? 1 : 0" />
           </view>
         </view>
-        <template #footer>
-        <view class="goal-footer">
-        <text v-if="formError" role="alert" class="record-error ui-type-body">{{ formError }}</text>
+        <template #actions>
         <FormActions>
-          <template #secondary><ConfirmAction v-if="form.id" label="删除目标" :action="() => remove(form)" /></template>
+          <template #secondary><ConfirmAction v-if="form.id" label="删除目标" :action="() => remove(form)" :trigger-disabled="saving || previewing" @success="finish" /></template>
           <MobileButton
             label="取消"
             variant="quiet"
             :disabled="saving"
-            @click="modalMotion0?.close()" /><MobileButton label="保存" :loading="saving" @click="save"
+            @click="cancel" /><MobileButton label="保存" :loading="saving" @click="save"
         />
         </FormActions>
-        </view>
         </template>
-      </AdaptiveModal></ModalMotion>
+      </RecordEditPage>
 </template>
 <style scoped lang="scss">
-@use '../styles/platform' as *;
-@use '../styles/typography' as *;
-@use '../styles/spacing.scss';
-@use '../styles/spacing-tokens' as *;
-@use '../styles/text-colors' as *;
-@use '../styles/theme-tokens' as *;
+@use '../../styles/platform' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/text-colors' as *;
+@use '../../styles/theme-tokens' as *;
 @include type-utilities('body');
 .filters { flex-direction: row; flex-wrap: wrap; }
-.goal-footer { gap: $space-inline; }
 .goal-options { padding: 0 $space-card; }
 .goal-option-row { display: flex; flex-direction: row; align-items: center; gap: $space-inline; min-height: $space-controlMin; }
 .goal-more-toggle {

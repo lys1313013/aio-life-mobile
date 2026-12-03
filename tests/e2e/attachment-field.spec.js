@@ -32,7 +32,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await route.fulfill({ contentType: 'image/png', body: image });
     });
     await page.getByRole('button', { name: '编辑设备', exact: true }).click();
-    const editor = page.locator('[role=dialog][aria-label="编辑设备"]');
+    const editor = page.locator('.record-edit-page');
     await expect(editor.getByRole('button', { name: '关闭', exact: true })).toHaveCount(0);
     await expect(editor.locator('.device-editor-header')).toHaveCount(0);
     await expect(editor.getByRole('button', { name: '添加文件', exact: true })).toHaveCount(0);
@@ -71,7 +71,7 @@ test('缩略图下载和图片解码失败可原位重试，替换图片后按�
     return route.fulfill({ contentType: 'image/png', body: image });
   });
   await page.getByRole('button', { name: '编辑设备', exact: true }).click();
-  const editor = page.locator('[role=dialog][aria-label="编辑设备"]');
+  const editor = page.locator('.record-edit-page');
   const retry = editor.getByRole('button', { name: '重试图片', exact: true });
   await expect(retry).toBeVisible();
   await editor.evaluate(async element => { await Promise.all(element.getAnimations().map(animation => animation.finished)); });
@@ -129,7 +129,7 @@ test('取消选择不报错，图片上传失败只在添加入口内重试，�
   await setup(page);
   await page.goto('/#/pages/goods/devices');
   await page.getByRole('button', { name: '新增设备', exact: true }).click();
-  const editor = page.locator('[role=dialog][aria-label="编辑设备"]');
+  const editor = page.locator('.record-edit-page');
   const attachments = editor.locator('.attachment-field');
   const add = attachments.getByRole('button', { name: '添加图片', exact: true });
   const chooserPromise = page.waitForEvent('filechooser');

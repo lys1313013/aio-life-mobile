@@ -13,7 +13,7 @@ async function openVideo(page) {
   });
   await page.goto('/#/pages/records/video');
   await page.getByRole('button', { name: /^编辑视频：/ }).first().click();
-  await expect(page.getByRole('dialog', { name: '编辑学习视频' })).toBeVisible();
+  await expect(page.getByRole('region', { name: '编辑学习视频' })).toBeVisible();
   return state;
 }
 
@@ -28,7 +28,8 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await expect(page.locator('input[aria-label="当前集数"]')).toHaveValue('1');
     const save = page.getByRole('button', { name: '保存', exact: true });
     await expect(save).toBeInViewport();
-    const dialog = page.getByRole('dialog', { name: '编辑学习视频' });
+    const dialog = page.getByRole('region', { name: '编辑学习视频' });
+    await expect(page).toHaveURL(/records\/video-edit/);
     const box = await dialog.boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
@@ -53,7 +54,7 @@ test('视频更新集数保留折叠数据，保存失败可重试', async ({ pa
   await expect(page.locator('input[aria-label="已学习时长"]')).toHaveValue('00:00:50');
   state.fail = true;
   await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.getByRole('dialog')).toContainText('模拟保存失败');
+  await expect(page.locator('.record-edit-page')).toContainText('模拟保存失败');
   await expect(page.locator('input[aria-label="当前集数"]')).toHaveValue('2');
   await page.getByRole('button', { name: '更多信息', exact: true }).click();
   await expect(page.locator('input[aria-label="UP主"]')).toHaveValue(original.ownerName);
@@ -61,7 +62,7 @@ test('视频更新集数保留折叠数据，保存失败可重试', async ({ pa
   await expect(page.locator('.form-field').filter({ hasText: '最近观看时间' })).toContainText('20:30');
   state.fail = false;
   await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.record-edit-page')).toHaveCount(0);
   await page.getByRole('button', { name: /^编辑视频：/ }).first().click();
   await expect(page.getByRole('button', { name: '更多信息', exact: true })).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('input[aria-label="封面链接"]')).toHaveCount(0);
@@ -78,18 +79,18 @@ test('视频更新集数保留折叠数据，保存失败可重试', async ({ pa
 test('视频手动创建可修正折叠的总时长并提交', async ({ page }) => {
   const state = await setup(page);
   await page.goto('/#/pages/records/video?create=1');
-  await expect(page.getByRole('dialog', { name: '编辑学习视频' })).toBeVisible();
+  await expect(page.getByRole('region', { name: '新增学习视频' })).toBeVisible();
   await page.locator('input[aria-label="视频链接"]').fill('https://www.bilibili.com/video/BV1234567890');
   await page.locator('input[aria-label="标题"]').fill('模拟手动录入课程');
   await page.locator('input[aria-label="已学习时长"]').fill('00:00:20');
   await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.getByRole('dialog')).toContainText('时长请用 时:分:秒（如 01:20:00），并检查时长与集数范围');
+  await expect(page.locator('.record-edit-page')).toContainText('时长请用 时:分:秒（如 01:20:00），并检查时长与集数范围');
   await expect(page.locator('input[aria-label="总时长"]')).toBeVisible();
   expect(state.writes).toHaveLength(0);
   await page.locator('input[aria-label="总时长"]').fill('00:02:00');
   await page.getByRole('button', { name: '收起更多信息', exact: true }).click();
   await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.record-edit-page')).toHaveCount(0);
   expect(state.writes.find(write => write.path === '/api/b-video').body).toMatchObject({ durationSeconds: 120, watchedDurationSeconds: 20, title: '模拟手动录入课程' });
 });
 
@@ -116,7 +117,7 @@ test('视频编辑链接按记录状态定位，详情失败可重试', async ({
   await page.goto('/#/pages/records/video?id=' + row.id);
   await expect(page.getByRole('alert')).toContainText('模拟视频详情失败');
   await page.getByRole('button', { name: '重试', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '编辑学习视频' });
+  const dialog = page.getByRole('region', { name: '编辑学习视频' });
   await expect(dialog.locator('input[aria-label="标题"]')).toHaveValue(row.title);
   await expect(dialog.locator('uni-picker[aria-label="状态"]')).toContainText('已暂停');
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
@@ -139,7 +140,7 @@ test('视频解析失败保留输入并允许重新解析', async ({ page }) => 
     await route.fulfill({ contentType: 'application/javascript', body: `${callback}(${JSON.stringify(result)})` });
   });
   await page.getByRole('button', { name: '解析视频', exact: true }).click();
-  await expect(page.getByRole('dialog')).toContainText('模拟解析失败');
+  await expect(page.locator('.record-edit-page')).toContainText('模拟解析失败');
   await expect(page.locator('input[aria-label="标题"]')).toHaveValue('模拟长标题课程：从设计原则到完整项目实践与复盘');
   await expect(page.locator('input[aria-label="UP主"]')).toHaveValue('模拟课程讲师');
   failed = false;

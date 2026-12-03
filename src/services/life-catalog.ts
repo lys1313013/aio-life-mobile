@@ -85,6 +85,18 @@ export function nativeDestination(path) {
   return "";
 }
 
+const recordEditorMenus = {
+  '/pages/tasks/goal-edit': '/pages/tasks/goals',
+  '/pages/finance/card-edit': '/pages/finance/cards',
+  '/pages/life-footprints/edit': '/pages/life-footprints/index',
+  '/pages/records/movie-edit': '/pages/records/library?kind=movie',
+  '/pages/records/video-edit': '/pages/records/video',
+  '/pages/records/honor-edit': '/pages/records/honor',
+  '/pages/goods/device-edit': '/pages/goods/devices',
+  '/pages/goods/wardrobe-edit': '/pages/goods/wardrobe',
+  '/pages/member/edit': '/pages/member/index',
+};
+
 // 编辑/详情参数不改变所属菜单；kind、admin 等页面模式仍需精确匹配。
 export function matchesNativeMenu(url, path) {
   const destination = nativeDestination(path);
@@ -94,6 +106,7 @@ export function matchesNativeMenu(url, path) {
     const kind = query.split('&').find(value => value.startsWith('kind='));
     return (kind === 'kind=read' || kind === 'kind=movie') && matchesNativeMenu('/pages/records/library?' + kind, path);
   }
+  if (recordEditorMenus[page]) return matchesNativeMenu(recordEditorMenus[page], path);
   if (page === '/pages/records/read-edit') return matchesNativeMenu('/pages/records/library?kind=read', path);
   if (page === '/pages/records/note-edit') return matchesNativeMenu('/pages/records/notes?kind=memo', path);
   if (page === '/pages/relationship/person' || page === '/pages/relationship/person-edit') return matchesNativeMenu('/pages/relationship/index', path);

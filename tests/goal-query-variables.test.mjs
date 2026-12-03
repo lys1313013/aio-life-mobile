@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { transformSync } from 'esbuild';
 
-const source = await readFile(new URL('../src/services/goal-query-variables.ts', import.meta.url), 'utf8');
+const source = await readFile(new URL('../src/pages/tasks/services/goal-query-variables.ts', import.meta.url), 'utf8');
 const { queryVariables, readVariableValues, writeVariableValues } = await import('data:text/javascript;base64,' + Buffer.from(transformSync(source, { loader: 'ts', format: 'esm' }).code).toString('base64'));
 const examples = JSON.parse(await readFile(new URL('./fixtures/goal-queries.json', import.meta.url), 'utf8'));
 

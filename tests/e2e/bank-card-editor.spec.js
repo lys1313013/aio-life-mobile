@@ -12,7 +12,7 @@ async function prepare(page, baseURL) {
   await page.goto('/#/pages/finance/cards');
   await expect(page.getByText('暂无储蓄卡', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '新增银行卡', exact: true }).click();
-  return page.getByRole('dialog', { name: '银行卡', exact: true });
+  return page.locator('.record-edit-page');
 }
 test('三千家银行搜索、触底追加、停用、自定义及保存失败恢复', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -64,18 +64,17 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']
     await input.fill('LONG');
     await dialog.getByRole('button', { name: '选择' + banks.at(-1).name, exact: true }).click();
     await expect(dialog.locator('.draft-bank-name')).toHaveText(banks.at(-1).name);
-    // 随表单内容自适应，并满足公共弹窗的视口安全边距。
-    await expect.poll(async () => (await dialog.boundingBox()).height).toBeLessThan(viewportHeight - 48);
+    await expect(page).toHaveURL(/finance\/card-edit/);
+    await expect(dialog.getByRole('button', { name: '保存', exact: true })).toBeInViewport();
     const bounds = await stableBox(dialog);
-    expect(bounds.y).toBeGreaterThanOrEqual(24);
-    expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewportHeight - 24);
-    expect(Math.abs(bounds.y + bounds.height / 2 - viewportHeight / 2)).toBeLessThan(2);
+    expect(bounds.y).toBeGreaterThanOrEqual(0);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewportHeight + 1);
     const field = await input.boundingBox();
     const preview = await dialog.locator('.draft-face').boundingBox();
     expect(field.y).toBeLessThan(preview.y);
     expect(preview.height).toBeGreaterThan(150);
     expect(preview.height).toBeLessThan(180);
-    expect(bounds.height).toBeLessThan(viewportHeight - 48);
+    expect(bounds.height).toBeGreaterThanOrEqual(viewportHeight - 1);
     for (const button of await dialog.getByRole('button').all()) {
       if (!(await button.isVisible())) continue;
       const box = await button.boundingBox();

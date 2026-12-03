@@ -83,3 +83,24 @@ test('笔记整页编辑继承笔记菜单锁，不能命中闪念权限', () =>
   assert.equal(matchesNativeMenu('/pages/records/note-edit?id=9223372036854775807', '/record/memo'), true);
   assert.equal(matchesNativeMenu('/pages/records/note-edit', '/record/think'), false);
 });
+
+test('新增独立编辑入口继承对应业务菜单锁，观影与阅读隔离', () => {
+  const editors = [
+    ['finance/card-edit', '/finance-management/bank-cards'],
+    ['tasks/goal-edit', '/task/goal'],
+    ['life-footprints/edit', '/record/life-footprints'],
+    ['records/movie-edit', '/record/movie'],
+    ['records/video-edit', '/record/videoWatch'],
+    ['records/honor-edit', '/record/honor'],
+    ['goods/device-edit', '/record/device'],
+    ['goods/wardrobe-edit', '/wardrobe'],
+    ['member/edit', '/membership'],
+  ];
+  for (const [editor, path] of editors) {
+    const route = '/pages/' + editor + '?id=9223372036854775807';
+    const menus = [{ path, meta: { menuId: 'records-fixture' } }];
+    assert.equal(matchesNativeMenu(route, path), true, editor);
+    assert.deepEqual(lockedMenuPaths(route, menus, ['records-fixture']), [path]);
+  }
+  assert.equal(matchesNativeMenu('/pages/records/movie-edit', '/record/read'), false);
+});

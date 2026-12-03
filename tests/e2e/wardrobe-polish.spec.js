@@ -79,7 +79,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.getByRole('button', { name: '清除筛选', exact: true }).click();
     await expect(page.locator('.item-title')).toHaveCount(6);
     await page.getByRole('button', { name: '编辑衣物' + clothes[0].name, exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: '衣物编辑', exact: true });
+    const dialog = page.locator('.record-edit-page');
     await expect(dialog.locator('.edit-photo.goods-media')).toBeVisible();
     await shot(page, `${width}-${theme}-edit`);
     await dialog.locator('[aria-label="名称"] input').fill('优化后衬衫');
@@ -93,7 +93,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     expect(state.writes.at(-1)).toMatchObject({ method: 'PUT', path: '/api/wardrobe/items/' + firstId,
       body: { name: '优化后衬衫', categoryId: '81', season: ['春', '秋'], fileId: '9223372036854775806', remark: clothes[0].remark } });
     const editSaved = page.getByRole('button', { name: '编辑衣物优化后衬衫', exact: true });
-    const deleteLabel = '删除衣物优化后衬衫';
+    const deleteLabel = '删除衣物';
     await expect(page.getByRole('button', { name: deleteLabel })).toHaveCount(0);
     await editSaved.click();
     await dialog.getByRole('button', { name: deleteLabel, exact: true }).click();

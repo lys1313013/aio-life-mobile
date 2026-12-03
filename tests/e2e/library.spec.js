@@ -187,7 +187,7 @@ for (const kind of ['movie', 'read'])
           .getByRole('button', { name: kind === 'movie' ? '编辑记录' : '编辑《' + state.movies[0].title + '》', exact: true })
           .first()
           .click();
-        const editor = kind === 'read' ? page.locator('.read-edit-page') : page.getByRole('dialog', { name: '编辑观影' });
+        const editor = kind === 'read' ? page.locator('.read-edit-page') : page.getByRole('region', { name: '编辑观影' });
         await expect(editor).toBeVisible();
         if (kind === 'read') await expect(page).toHaveURL(/read-edit\?id=/);
         await expect(editor.locator(`[aria-label="${kind === 'read' ? '书名' : '名称'}"] input`)).toHaveValue(
@@ -200,10 +200,11 @@ for (const kind of ['movie', 'read'])
             exact: true,
           })
           .click();
-        await expect(editor).toBeVisible();
-        if (kind === 'read') await expect(page).toHaveURL(/read-edit$/);
-        await editor.getByRole('button', { name: '取消', exact: true }).click();
-        await expect(editor).toHaveCount(0);
+        const createEditor = kind === 'read' ? editor : page.getByRole('region', { name: '新增观影', exact: true });
+        await expect(createEditor).toBeVisible();
+        await expect(page).toHaveURL(kind === 'read' ? /read-edit$/ : /movie-edit$/);
+        await createEditor.getByRole('button', { name: '取消', exact: true }).click();
+        await expect(createEditor).toHaveCount(0);
         expect(errors).toEqual([]);
       });
     }
@@ -211,7 +212,7 @@ for (const kind of ['movie', 'read'])
   test(`编辑恢复、删除和筛选 ${kind}`, async ({ page }, info) => {
     await page.setViewportSize({ width: 390, height: 900 });
     const state = await library(page, kind);
-    const editor = kind === 'read' ? page.locator('.read-edit-page') : page.getByRole('dialog', { name: '编辑观影' });
+    const editor = kind === 'read' ? page.locator('.read-edit-page') : page.getByRole('region', { name: '编辑观影' });
     await page
       .getByRole('button', { name: kind === 'movie' ? '编辑记录' : '编辑《' + state.movies[0].title + '》', exact: true })
       .first()

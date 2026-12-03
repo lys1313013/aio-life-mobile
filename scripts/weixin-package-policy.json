@@ -8,6 +8,7 @@
     "services/use-card-order.ts",
     "services/use-clipboard-copy.ts",
     "services/card-order.ts",
+    "services/records/record-pin.ts",
     "services/dictionary.ts",
     "services/admin/contract.ts"
   ],

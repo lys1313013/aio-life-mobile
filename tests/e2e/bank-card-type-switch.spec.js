@@ -84,7 +84,7 @@ test('只有信用卡时直接展示，空储蓄卡可切换且新增沿用当�
   await expect(page.locator('.card')).toHaveCount(0);
   await expect(page.getByText('暂无储蓄卡', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '新增银行卡', exact: true }).click();
-  const editor = page.getByRole('dialog', { name: '银行卡', exact: true });
+  const editor = page.locator('.record-edit-page');
   await expect(editor).toBeVisible();
   await expect(editor.locator('[aria-label="类型"]')).toContainText('储蓄卡');
 });

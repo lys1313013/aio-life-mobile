@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { computed, reactive, ref, watch, onUnmounted, provide } from 'vue'
 import { onHide } from '@dcloudio/uni-app'
@@ -11,12 +12,9 @@ import MovieList from './MovieList.uvue'
 import AdaptiveModal from '../../components/AdaptiveModal.uvue'
 import FormActions from '../../components/FormActions.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
-import LibraryRecordEditor from '../../components/record-editors/LibraryRecordEditor.uvue'
 import AnniversaryRecordEditor from '../../components/record-editors/AnniversaryRecordEditor.uvue'
-import MembershipRecordEditor from '../../components/record-editors/MembershipRecordEditor.uvue'
 import BusinessCardSkeleton from './BusinessCardSkeleton.uvue'
 import LoadingIndicator from '../../components/LoadingIndicator.uvue'
-import GoalEditor from '../../components/GoalEditor.uvue'
 import { recordId } from '../../services/records/contracts.ts'
 import { useBusinessOrder } from './services/use-business-order.ts'
 import BusinessCardRow from './BusinessCardRow.uvue'
@@ -38,7 +36,6 @@ const businessCards = allBusinessCards.filter(card => !props.only || ({ read: 'r
 const states = reactive(Object.fromEntries(businessCards.map(card => [card.key, cardState()])))
 const selection = ref<any>(null)
 let detailVersion = 0
-const goalEditor = ref<any>(null)
 const recordOrders = Object.fromEntries(businessCards.filter(card => card.pinned).map(card => [card.key, useBusinessOrder({
   selector: '.business-order-scroll-' + card.key,
   rows: () => states[card.key].rows,
@@ -210,7 +207,12 @@ function open(card, item = null, create = false) {
   }
   if (card.key === 'goal' && (item || create)) {
     if (states.goal.locked) return
-    goalEditor.value?.open(item, true)
+    openRecordEditor('/pages/tasks/goal-edit', { id: item?.id, record: item, query: 'pinned=1' })
+    return
+  }
+  if ((card.key === 'movie' || card.key === 'member') && (item || create)) {
+    if (states[card.key].locked) return
+    openRecordEditor(card.key === 'movie' ? '/pages/records/movie-edit' : '/pages/member/edit', { id: item?.id })
     return
   }
   if (create) {
@@ -247,27 +249,6 @@ function detailChanged() {
   const card = selection.value?.card
   closeDetail()
   if (card) void load(card)
-}
-// 共享轻量编辑器；首页不引用 tasks 分包或加载整个业务页面。
-function saveGoal(payload) { return request('/goals', payload.id ? 'PUT' : 'POST', payload) }
-function deleteGoal(id) { return request('/goals/batchDelete', 'POST', { idList: [recordId(id)] }) }
-function goalSaved(row) {
-  const state = states.goal
-  if (!props.active || !state) return
-  state.version++
-  state.loading = state.moreLoading = false
-  recordOrders.goal?.cancel()
-  const index = state.rows.findIndex(item => item.id === row.id)
-  if (row.isPinned !== 1) state.rows = state.rows.filter(item => item.id !== row.id)
-  else if (index >= 0) state.rows[index] = row
-  else state.rows.unshift(row)
-}
-function goalDeleted(id) {
-  if (!states.goal || !props.active) return
-  states.goal.version++
-  states.goal.loading = states.goal.moreLoading = false
-  recordOrders.goal?.cancel()
-  states.goal.rows = states.goal.rows.filter(item => item.id !== id)
 }
 async function reorderPinned(card, from, to) {
   const state = states[card.key]
@@ -326,11 +307,8 @@ function placeholderHeight(card) {
     </view>
   </view>
     <view class="business-dialogs" @touchstart.stop @mousedown.stop>
-    <ModalMotion><GoalEditor v-if="states.goal && !states.goal.locked" ref="goalEditor" :save-record="saveGoal" :delete-record="deleteGoal" @saved="goalSaved" @deleted="goalDeleted" /></ModalMotion>
     <template v-if="selection">
-      <ModalMotion><LibraryRecordEditor :loading="selection.loading" :load-error="selection.error" @retry="loadDetail" v-if="selection.card.key === 'movie'" :record="selection.record" @close="closeDetail" @saved="detailChanged" @deleted="detailChanged" /></ModalMotion>
       <ModalMotion><AnniversaryRecordEditor :loading="selection.loading" :load-error="selection.error" @retry="loadDetail" v-if="selection.card.key === 'anniversary'" :record="selection.record" home @close="closeDetail" @saved="detailChanged" @deleted="detailChanged" /></ModalMotion>
-      <MembershipRecordEditor :loading="selection.loading" :load-error="selection.error" @retry="loadDetail" v-if="selection.card.key === 'member'" :record="selection.record" @close="closeDetail" @saved="detailChanged" @deleted="detailChanged" />
     </template>
     </view>
 </template>

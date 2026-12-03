@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import CategoryTabs from "../../components/CategoryTabs.uvue";
 import CategoryPager from '../../components/CategoryPager.uvue';
 import MobileSwitch from '../../components/MobileSwitch.uvue';
 import { usePageRefresh } from '../../services/page-refresh.ts'
-import MembershipRecordEditor from '../../components/record-editors/MembershipRecordEditor.uvue';
 
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
@@ -29,8 +29,7 @@ const rows = ref<any[]>([]),
   statsLoading = ref(false),
   refreshing = ref(false),
   error = ref(''),
-  statsError = ref(''),
-  form = ref<any>(null);
+  statsError = ref('');
 const cycles = ['week', 'two_weeks', 'month', 'quarter', 'half_year', 'year'],
   cycleLabels = ['周', '两周', '月', '季', '半年', '年'];
 const statusCodes = ['active', 'expiring', 'expired'],
@@ -57,7 +56,7 @@ watch(categoryTabs, tabs => {
 const categoryIndex = computed(() => categoryTabs.value.findIndex(tab => tab.value === selectedCategory.value));
 function selectCategory(index: number) {
   const tab = categoryTabs.value[index];
-  if (!tab || form.value) return;
+  if (!tab) return;
   selectedCategory.value = tab.value;
 }
 function toggleExpired() {
@@ -73,7 +72,6 @@ const metrics = computed(() => [
   { label: '即将到期', value: stats.value.expiringCount || 0, alert: true },
 ]);
 const scope = createRecordScope((clearData) => {
-  form.value = null;
   if (clearData) {
     selectedCategory.value = '';
     includeExpired.value = false;
@@ -148,19 +146,7 @@ async function load(refresh = false) {
 }
 function open(item = null) {
   if (pager.value?.ignoreClick()) return;
-  form.value = item ? { ...item } : {};
-}
-function saved(row) {
-  const index = rows.value.findIndex(item => item.id === row.id);
-  if (index >= 0) rows.value[index] = row;
-  else rows.value.push(row);
-  form.value = null;
-  void loadStats();
-}
-function deleted(id) {
-  rows.value = rows.value.filter(row => row.id !== id);
-  form.value = null;
-  void loadStats();
+  openRecordEditor('/pages/member/edit', { id: item?.id, record: item });
 }
 </script>
 <template>
@@ -188,10 +174,10 @@ function deleted(id) {
         </view>
       </PageState>
       <view class="member-filters">
-        <CategoryTabs class="member-category-scroll" :items="categoryTabs" :current="categoryIndex" variant="underline" label="会员分类" id-prefix="member-category" item-class="member-category-tab" label-class="member-category-label" count-class="member-category-count" :loading="loading && !loaded" :disabled="!!form" @change="selectCategory" />
+        <CategoryTabs class="member-category-scroll" :items="categoryTabs" :current="categoryIndex" variant="underline" label="会员分类" id-prefix="member-category" item-class="member-category-tab" label-class="member-category-label" count-class="member-category-count" :loading="loading && !loaded" @change="selectCategory" />
         <view class="member-filter-options"><MobileSwitch label="包含过期" aria-label="包含过期" :checked="includeExpired" @change="toggleExpired" /></view>
       </view>
-      <CategoryPager ref="pager" :items="memberPages" :current="categoryIndex" reserve-for-floating-action :disabled="!!form" :refreshing="refreshing" :layout-key="[statsLoading, statsError, includeExpired]" tabs-selector=".member-category-scroll" @change="selectCategory" @refresh="load(true)">
+      <CategoryPager ref="pager" :items="memberPages" :current="categoryIndex" reserve-for-floating-action :refreshing="refreshing" :layout-key="[statsLoading, statsError, includeExpired]" tabs-selector=".member-category-scroll" @change="selectCategory" @refresh="load(true)">
       <template #default="{ item: memberPage, active }"><view :class="{ 'member-page-active': active }">
       <PageState skeleton="list" :show-refresh-indicator="active && !refreshing" :loading="loading" :error="error" :has-content="loaded" :empty="!memberPage.rows.length" :empty-text="rows.length > 0 && !includeExpired ? '暂无生效中的会员' : '暂无会员'" @retry="load()">
         <template #loading>
@@ -239,10 +225,9 @@ function deleted(id) {
         </view>
       </PageState>
       </view></template></CategoryPager>
-      <MembershipRecordEditor v-if="form" :record="form"  @close="form = null" @saved="saved" @deleted="deleted" />
     </view>
     <template #fixed>
-      <FloatingActionButton v-if="!form" label="新增订阅" :disabled="loading" @click="open()" />
+      <FloatingActionButton label="新增订阅" :disabled="loading" @click="open()" />
     </template>
   </MobilePage>
 </template>

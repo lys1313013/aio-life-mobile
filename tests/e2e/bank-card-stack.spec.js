@@ -46,7 +46,7 @@ for (const width of [320, 390, 768, 1194, 1440]) for (const theme of ['light', '
     await page.screenshot({ path: `${out}/${width}-${theme}-stack.png`, fullPage: true });
     // 点顶部露出区域，确认命中对应卡片，而非被后面的卡面截获。
     await faces.nth(0).click({ position: { x: 40, y: 30 } });
-    const editor = page.getByRole('dialog', { name: '银行卡', exact: true });
+    const editor = page.locator('.record-edit-page');
     await expect(editor).toHaveCount(0);
     await expect(faces.nth(0)).toHaveAttribute('aria-expanded', 'true');
     const first = page.locator('.card').first();
@@ -61,8 +61,8 @@ for (const width of [320, 390, 768, 1194, 1440]) for (const theme of ['light', '
     await numberDialog.getByRole('button', { name: '关闭', exact: true }).click();
     await first.getByRole('button', { name: '银行卡更多操作' }).click();
     await page.getByRole('menuitem', { name: '编辑银行卡', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: '银行卡', exact: true })).toBeVisible();
-    await page.getByRole('dialog', { name: '银行卡', exact: true }).getByRole('button', { name: '取消', exact: true }).click();
+    await expect(page.locator('.record-edit-page')).toBeVisible();
+    await page.locator('.record-edit-page').getByRole('button', { name: '取消', exact: true }).click();
     // 键盘同样先展开另一张卡，前一张收起，不直接进入编辑。
     await faces.nth(1).press('Enter');
     await expect(editor).toHaveCount(0);

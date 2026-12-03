@@ -38,8 +38,8 @@ for (const group of [metrics.navigation, metrics.toolbar]) {
   }
 }
 if (metrics.filters.length) expect(Math.abs(metrics.filters[0]-metrics.filters[1])).toBeLessThan(1);
-async function openClose(label,close='取消'){await page.getByRole('button',{name:label==='编辑目标'?/^编辑目标：/:label,exact:true}).first().click();const d=page.getByRole('dialog').last();await expect(d).toBeVisible();await shot(label+'-top');if(close!=='关闭')await d.getByRole('button',{name:close,exact:true}).scrollIntoViewIfNeeded();await shot(label+'-bottom');if(close==='关闭')await dismissModal(page);else await d.getByRole('button',{name:close,exact:true}).click();await page.waitForTimeout(220)}
-if(title==='目标'){await openClose('新增目标','关闭');await openClose('编辑目标');await page.getByRole('button',{name:/^编辑目标：/}).first().click();await page.getByRole('button',{name:'删除目标',exact:true}).click();await shot('删除目标');await page.getByRole('dialog').last().getByRole('button',{name:'取消',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();}else{
+async function openClose(label,close='取消'){await page.getByRole('button',{name:label==='编辑目标'?/^编辑目标：/:label,exact:true}).first().click();const d=label.endsWith('目标')?page.locator('.record-edit-page'):page.getByRole('dialog').last();await expect(d).toBeVisible();await shot(label+'-top');if(close!=='关闭')await d.getByRole('button',{name:close,exact:true}).scrollIntoViewIfNeeded();await shot(label+'-bottom');if(close==='关闭')await dismissModal(page);else await d.getByRole('button',{name:close,exact:true}).click();await page.waitForTimeout(220)}
+if(title==='目标'){await openClose('新增目标');await openClose('编辑目标');await page.getByRole('button',{name:/^编辑目标：/}).first().click();await page.getByRole('button',{name:'删除目标',exact:true}).click();await shot('删除目标');await page.getByRole('dialog',{name:'删除目标',exact:true}).getByRole('button',{name:'取消',exact:true}).click();await page.locator('.record-edit-page').getByRole('button',{name:'取消',exact:true}).click();}else{
 await openClose('新增清单');
 await page.getByRole('button',{name:'管理任务列',exact:true}).click();
 await openClose('新增列');

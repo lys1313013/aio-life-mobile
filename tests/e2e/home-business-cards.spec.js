@@ -222,18 +222,26 @@ test('首页目标排序失败恢复原顺序，可再次拖动保存', async ({
   await expect.poll(() => requests).toBe(2);
 });
 
-test('首页目标直接弹窗编辑、新增和取消固定，保存失败保留输入且成功局部更新', async ({ page }) => {
+test('首页目标进入独立页编辑、新增和取消固定，保存失败保留输入且成功局部更新', async ({ page }) => {
   await setup(page, { twoGoals: true });
   let fail = true, written;
+  let goals = [
+    { id: '9223372036854775801', title: '固定目标', type: 1, content: '保留行动计划', tags: ['运动'], status: 'on_hold', isPinned: 1 },
+    { id: '9223372036854775802', title: '第二个目标', type: 1, status: 'in_progress', isPinned: 1 },
+  ];
+  await page.route('**/api/goals?*', route => route.fulfill({ json: { code: 0, data: goals.filter(row => row.isPinned === 1) } }));
   await page.route('**/api/goals', async route => {
     written = route.request().postDataJSON();
-    await route.fulfill({ json: fail ? { code: 1, message: '模拟保存失败' } : { code: 0, data: { ...written, id: written.id || '9223372036854775803' } } });
+    if (fail) return route.fulfill({ json: { code: 1, message: '模拟保存失败' } });
+    const saved = { ...written, id: written.id || '9223372036854775803' };
+    goals = [saved, ...goals.filter(row => row.id !== saved.id)];
+    await route.fulfill({ json: { code: 0, data: saved } });
   });
   const card = page.locator('[aria-label="目标首页卡片"]');
   await card.getByRole('button', { name: '编辑固定目标', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '编辑目标', exact: true });
+  const dialog = page.locator('.record-edit-page');
   await expect(dialog).toBeVisible();
-  await expect(page).toHaveURL(/#\/(?:pages\/home\/index)?$/);
+  await expect(page).toHaveURL(/tasks\/goal-edit/);
   await dialog.locator('[aria-label="标题"] input').fill('更新目标');
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog).toContainText('模拟保存失败');
@@ -295,9 +303,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const state = await setupMembershipCreate(page), home = page.url();
     const card = page.getByLabel('会员首页卡片', { exact: true });
     await card.getByRole('button', { name: '新增会员', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: '新增订阅', exact: true });
+    const dialog = page.getByRole('region', { name: '新增订阅', exact: true });
     await expect(dialog).toBeVisible();
-    await expect(page).toHaveURL(home);
+    await expect(page).toHaveURL(/pages\/member\/edit$/);
     const category = await dialog.locator('uni-picker[aria-label="分类"]').boundingBox();
     const platform = await dialog.getByRole('button', { name: '选择会员平台', exact: true }).boundingBox();
     const name = dialog.locator('[aria-label="名称"] input');
@@ -337,7 +345,7 @@ test('首页会员新增失败恢复、分类切换及取消后重开', async ({
   state.failProviders = true;
   const add = page.getByRole('button', { name: '新增会员', exact: true });
   await add.click();
-  const dialog = page.getByRole('dialog', { name: '新增订阅', exact: true });
+  const dialog = page.getByRole('region', { name: '新增订阅', exact: true });
   await expect(dialog.getByText('模拟平台加载失败', { exact: true })).toBeVisible();
   state.failProviders = false;
   await dialog.getByRole('button', { name: '重试平台加载', exact: true }).click();
@@ -415,9 +423,9 @@ for (const kind of ['read', 'movie', 'member']) {
     await page.reload();
     const card = page.locator(`[aria-label="${label}首页卡片"]`);
     await card.getByRole('button', { name: '编辑' + (row.title || row.name), exact: true }).click();
-    const editor = kind === 'read' ? page.locator('.read-edit-page') : page.getByRole('dialog');
+    const editor = kind === 'read' ? page.locator('.read-edit-page') : page.locator('.record-edit-page');
     await expect(editor).toBeVisible();
-    await expect(page).toHaveURL(kind === 'read' ? /read-edit\?id=9223372036854775807$/ : /#\/(?:pages\/home\/index)?$/);
+    await expect(page).toHaveURL(kind === 'read' ? /read-edit\?id=9223372036854775807$/ : /(?:movie-edit|member\/edit)\?id=9223372036854775807$/);
     if (kind === 'member') {
       await editor.getByRole('button', { name: '1年', exact: true }).click();
       await expect(editor.locator('.calendar-trigger[aria-label="到期日期"]')).toContainText('2027-01-01');
@@ -454,13 +462,15 @@ test('成功写入后返回首页只更新受影响的目标卡片', async ({ pa
     return route.fulfill({ json: { code: 0, data: [goal] } });
   });
   const card = page.locator('[aria-label="目标首页卡片"]');
+  const count = path => requests.filter(item => item === 'GET ' + path).length;
+  const before = Object.fromEntries(['/goals', '/dashboard/tasks', '/quick-nav/candidates'].map(path => [path, count(path)]));
   await card.getByRole('button', { name: '编辑固定目标', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '编辑目标', exact: true });
+  const dialog = page.locator('.record-edit-page');
   await dialog.locator('[aria-label="标题"] input').fill('返回仍显示更新后的目标');
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  const count = path => requests.filter(item => item === 'GET ' + path).length;
-  const before = Object.fromEntries(['/goals', '/user/info', '/dashboard/tasks', '/quick-nav/candidates'].map(path => [path, count(path)]));
+  await expect.poll(() => count('/goals')).toBe(before['/goals'] + 1);
+  await expect(card).toContainText('返回仍显示更新后的目标');
   await page.locator('uni-tabbar').getByText('我', { exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await page.getByRole('button', { name: '关于', exact: true }).click();
@@ -468,9 +478,9 @@ test('成功写入后返回首页只更新受影响的目标卡片', async ({ pa
   await page.getByRole('button', { name: '返回', exact: true }).click();
   await page.getByRole('button', { name: '返回', exact: true }).click();
     await page.locator('uni-tabbar').getByText('首页', { exact: true }).click();
-  await expect.poll(() => count('/goals')).toBe(before['/goals'] + 1);
   await expect(card).toContainText('返回仍显示更新后的目标');
   await expect(page.locator('.business-card .business-skeleton')).toHaveCount(0);
+  expect(count('/goals')).toBe(before['/goals'] + 1);
   // 通过个人页离开/返回会读取用户信息；首页仍只更新受影响业务区域。
   for (const path of ['/dashboard/tasks', '/quick-nav/candidates']) expect(count(path)).toBe(before[path]);
   expect(reads).toEqual([1]);

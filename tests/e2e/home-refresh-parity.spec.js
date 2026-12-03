@@ -149,7 +149,7 @@ test('待办日期单边与无日期降级、提交无链接仍可完整查看',
 test('浏览器隐藏暂停请求并保留业务编辑草稿，返回后可继续编辑',async({page})=>{
   const f=await setup(page),goal=page.locator('[aria-label="目标首页卡片"]');
   await goal.getByRole('button',{name:'编辑模拟固定目标',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'编辑目标',exact:true});await expect(dialog).toBeVisible();
+  const dialog=page.getByRole('region',{name:'编辑目标',exact:true});await expect(dialog).toBeVisible();
   const input=dialog.locator('[aria-label="标题"] input');await input.fill('尚未保存的模拟草稿');
   await visibility(page,'hidden');await visibility(page,'visible');
   await expect(dialog).toBeVisible();await expect(input).toHaveValue('尚未保存的模拟草稿');

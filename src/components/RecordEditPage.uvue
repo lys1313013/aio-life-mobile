@@ -1,0 +1,45 @@
+<script setup lang="ts">
+import spacing from '../styles/spacing.json';
+import { themeClass } from '../services/theme.ts';
+import FormSkeleton from './FormSkeleton.uvue';
+import MobilePage from './MobilePage.uvue';
+import PageHeader from './PageHeader.uvue';
+import PageState from './PageState.uvue';
+
+defineProps<{ title: string; ready: boolean; loading?: boolean; error?: string; skeleton?: string[]; skeletonLabel?: string; formError?: string }>();
+const emit = defineEmits(['back', 'retry']);
+</script>
+
+<template>
+  <view class="record-edit-page" :class="themeClass('record-edit-page')" role="region" :aria-label="title">
+    <PageHeader :title="title" back paper :content-max-width="spacing.formContentMax" @back="emit('back')" />
+    <MobilePage refresh-disabled paper :content-max-width="spacing.formContentMax">
+      <view class="ui-page-body">
+        <PageState :loading="!!loading" :error="error || ''" :has-content="ready" @retry="emit('retry')">
+          <template #loading><FormSkeleton :label="skeletonLabel || '正在加载记录详情'" :rows="skeleton || ['field', 'pair', 'pair', 'field', 'textarea']" :footer="false" :actions="false" /></template>
+          <slot v-if="ready" />
+        </PageState>
+      </view>
+      <template #fixed><slot name="overlay" /></template>
+    </MobilePage>
+    <view v-if="ready && $slots.actions" class="record-edit-footer" :class="themeClass('record-edit-footer')">
+      <view class="record-edit-actions ui-page-inset">
+        <text v-if="formError" class="record-edit-error" role="alert">{{ formError }}</text>
+        <slot name="actions" />
+      </view>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../styles/spacing.scss';
+@use '../styles/spacing-tokens' as *;
+@use '../styles/theme-tokens' as *;
+@use '../styles/typography' as *;
+.record-edit-page { display: flex; flex-direction: column; flex: 1; height: 100%; min-height: 0; background-color: $theme-surface-light; }
+.record-edit-page-dark { background-color: $theme-page-dark; }
+.record-edit-footer { flex-shrink: 0; background-color: $theme-surface-light; }
+.record-edit-footer-dark { background-color: $theme-page-dark; }
+.record-edit-actions { width: 100%; max-width: $space-formContentMax; }
+.record-edit-error { @include type-style('body'); color: #df6573; margin-bottom: $space-inline; }
+</style>

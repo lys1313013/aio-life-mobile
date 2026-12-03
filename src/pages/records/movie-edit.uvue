@@ -1,37 +1,31 @@
 <script setup lang="ts">
-import ModalMotion from "../ModalMotion.uvue";
-import { ref, watch } from 'vue';
+import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
+import RecordEditPage from '../../components/RecordEditPage.uvue';
+import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
+import { computed, ref, watch } from 'vue';
 import { session } from '../../services/session.ts';
-import FormSkeleton from '../FormSkeleton.uvue';
-import AdaptiveModal from '../AdaptiveModal.uvue';
-import FormField from '../FormField.uvue';
-import FormActions from '../FormActions.uvue';
-import MobileButton from '../MobileButton.uvue';
-import ConfirmAction from '../ConfirmAction.uvue';
+import FormField from '../../components/FormField.uvue';
+import FormActions from '../../components/FormActions.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import ConfirmAction from '../../components/ConfirmAction.uvue';
 import { isRequired } from '../../services/form-required.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { request } from '../../services/api.ts';
-import AttachmentField from '../AttachmentField.uvue';
-import LibraryCover from '../LibraryCover.uvue';
+import AttachmentField from '../../components/AttachmentField.uvue';
+import LibraryCover from '../../components/LibraryCover.uvue';
 import { statuses } from '../../services/records/contracts.ts';
-import { applyLibraryParse, libraryDraft, libraryPayload, setLibraryCover } from '../../services/records/library-form.ts';
-const modalMotion0 = ref<{ close: () => void } | null>(null);
+import { applyLibraryParse, libraryDraft, libraryPayload, setLibraryCover } from './services/library-form.ts';
 
-const props = defineProps<{ record?: any; loading?: boolean; loadError?: string }>();
 const typeLabels = ['电影', '剧集', '动漫', '纪录片', '其他'];
 const statusLabels = ['想看', '在看', '看过', '搁置'];
-const emit = defineEmits(['close', 'saved', 'deleted', 'retry']);
 const form = ref<any>(null), saving = ref(false), deleting = ref(false), formError = ref('');
-const scope = createRecordScope(() => emit('close'));
-watch(() => session.token, () => emit('close'), { flush: 'sync' });
+const scope = createRecordScope(clear => { if (clear) clearForm(); });
 
-const parsing = ref(false), attachmentBusy = ref(false), created = ref(false);
-watch(() => [props.record, props.loading, props.loadError], () => {
-  if (props.loading || props.loadError) return;
+const parsing = ref(false), attachmentBusy = ref(false);
+function open(record) {
   formError.value = '';
-  created.value = false;
-  form.value = libraryDraft({ director: '', rating: null, ...props.record });
-}, { immediate: true });
+  form.value = libraryDraft({ director: '', rating: null, ...record });
+}
 function setDate(key, date) {
   form.value[key] = date || null;
 }
@@ -73,12 +67,9 @@ async function save() {
   formError.value = '';
   try {
     const payload = libraryPayload(form.value, true);
-    if (!created.value) {
-      await scope.wait(request('/movie', payload.id ? 'PUT' : 'POST', payload));
-      created.value = true;
-    }
-    const updated = payload.id ? await scope.wait(request<any>('/movie/' + encodeURIComponent(payload.id))) : null;
-    emit('saved', updated, payload.status);
+    await scope.wait(request('/movie', payload.id ? 'PUT' : 'POST', payload));
+    source?.saved({ id: payload.id, status: payload.status });
+    finish();
 
   } catch (e) {
     if (e.name === 'PageInactiveError') return;
@@ -91,18 +82,46 @@ async function save() {
 async function remove(item) {
   if (saving.value || deleting.value || parsing.value || attachmentBusy.value) return;
   deleting.value = true;
-  try { await scope.wait(request('/movie/' + encodeURIComponent(item.id), 'DELETE')); emit('deleted', item.id); }
+  try { await scope.wait(request('/movie/' + encodeURIComponent(item.id), 'DELETE')); }
   finally { deleting.value = false; }
 }
 
+
+const id = ref('');
+const title = computed(() => (id.value ? '编辑' : '新增') + '观影');
+let source: ReturnType<typeof takeRecordEditorSource> = null;
+function clearForm() { source = null; form.value = null;  }
+watch(() => session.token, clearForm, { flush: 'sync' });
+function finish() { leaveRecordEditor('/pages/records/library?kind=movie'); }
+function cancel() { if (!(saving.value || deleting.value || parsing.value || attachmentBusy.value || retryingCover.value)) finish(); }
+onBackPress(event => event.from === 'backbutton' && (saving.value || deleting.value || parsing.value || attachmentBusy.value || retryingCover.value));
+onLoad(options => {
+  id.value = options?.id || '';
+  source = takeRecordEditorSource('/pages/records/movie-edit', id.value);
+});
+onShow(() => {
+  if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return; }
+  if (!form.value && !loading.value) void load();
+});
+const loading = ref(false), loadError = ref('');
+async function load() {
+  if (loading.value) return;
+  loadError.value = '';
+  if (!id.value || source?.record) { open(source?.record || null); return; }
+  loading.value = true;
+  try {
+    const detail = await scope.wait(request<any>('/movie/' + encodeURIComponent(id.value)));
+    if (detail?.id !== id.value) throw new Error('记录不存在或已删除');
+    open(detail);
+  } catch (error) {
+    if (error.name !== 'PageInactiveError') loadError.value = error.message || '详情加载失败';
+  } finally { loading.value = false; }
+}
 </script>
 <template>
-<ModalMotion><AdaptiveModal ref="modalMotion0" :loading="loading" :load-error="loadError" :loading-rows="5" @retry="emit('retry')"
-        v-if="form || loading || loadError"
-        label="编辑观影"
-        :busy="deleting || saving || parsing || attachmentBusy"
-        @close="emit('close')"
-        ><template #loading><FormSkeleton :rows="['field', 'field', 'pair', 'pair', 'pair', 'pair', 'textarea', 'attachment']" :footer="true" /></template><view class="library-link-row ui-field-row"
+  <RecordEditPage :title="title" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
+    :skeleton="['control', 'field', 'pair', 'pair', 'field', 'textarea', 'attachment']" @back="cancel" @retry="load">
+<view class="library-link-row ui-field-row"
           ><view class="library-link-field"
             ><FormField compact stretch label="豆瓣链接" v-model="form.url" /></view
           ><MobileButton
@@ -170,26 +189,23 @@ async function remove(item) {
           :form-data="{ bizType: 'movie_cover' }"
           :disabled="deleting || saving || parsing"
           @update:files="setLibraryCover(form, $event)"
-          @busy-change="attachmentBusy = $event" /><text
-          v-if="formError"
-          class="library-error ui-section ui-type-body"
-          >{{ formError }}</text
-        ><template #footer><FormActions>
+          @busy-change="attachmentBusy = $event" />
+        <template #actions><FormActions>
           <template #secondary><ConfirmAction
             v-if="form.id && !saving && !parsing && !attachmentBusy"
             label="删除记录"
             :message="'确定删除“' + form.title + '”？'"
-            :action="() => remove(form)" /></template>
+            :action="() => remove(form)" @success="finish" /></template>
           <MobileButton
             label="取消"
             variant="quiet"
             :disabled="deleting || saving || parsing || attachmentBusy"
-            @click="modalMotion0?.close()" /><MobileButton
-            :label="created ? '重新读取' : '保存'"
+            @click="cancel" /><MobileButton
+            label="保存"
             :loading="saving"
             :disabled="deleting || parsing || attachmentBusy"
             @click="save" />
-        </FormActions></template></AdaptiveModal></ModalMotion>
+        </FormActions></template></RecordEditPage>
 </template>
 <style scoped lang="scss">
 @use '../../styles/typography' as *;

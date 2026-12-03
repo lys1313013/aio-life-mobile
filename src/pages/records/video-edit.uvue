@@ -1,0 +1,277 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
+import RecordEditPage from '../../components/RecordEditPage.uvue';
+import FormActions from '../../components/FormActions.uvue';
+import FormField from '../../components/FormField.uvue';
+import ConfirmAction from '../../components/ConfirmAction.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import { session } from '../../services/session.ts';
+import { createRecordScope } from '../../services/records/page-scope.ts';
+import { isRequired, missingRequired } from '../../services/form-required.ts';
+import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
+import AppIcon from '../../components/AppIcon.uvue';
+import { isDark } from '../../services/theme.ts';
+import { appTextColor } from '../../services/app-layout.ts';
+import { openExternalLink } from '../../services/external-link.ts';
+import { statuses, dateTime } from '../../services/records/contracts.ts';
+import { fetchVideoById, saveVideo, deleteVideo, parseVideoLink, extractVideoId } from './services/video.ts';
+import { statusLabels, clockDuration } from './services/video-display.ts';
+
+const form = ref<any>(null), saving = ref(false), parsing = ref(false), deleting = ref(false);
+const formError = ref(''), showMore = ref(false);
+const durationInput = ref('00:00:00'), watchedDurationInput = ref('00:00:00');
+let formRevision = 0;
+const id = ref('');
+const title = computed(() => (id.value ? '编辑' : '新增') + '学习视频');
+const loading = ref(false), loadError = ref('');
+let source: ReturnType<typeof takeRecordEditorSource> = null;
+const scope = createRecordScope(clearData => { if (clearData) clear(); });
+function clear() { formRevision++; source = null; form.value = null; }
+watch(() => session.token, clear, { flush: 'sync' });
+function finish() { leaveRecordEditor('/pages/records/video' + (form.value?.status ? '?status=' + encodeURIComponent(form.value.status) : '')); }
+const working = computed(() => saving.value || parsing.value || deleting.value);
+function cancel() { if (!working.value) finish(); }
+onBackPress(event => event.from === 'backbutton' && working.value);
+onLoad(options => {
+  id.value = options?.id || '';
+  source = takeRecordEditorSource('/pages/records/video-edit', id.value);
+});
+onShow(() => {
+  if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return; }
+  if (!form.value && !loading.value) void load();
+});
+
+async function load() {
+  loadError.value = '';
+  if (!id.value || source?.record) { open(source?.record || null); return; }
+  loading.value = true;
+  try {
+    const record = await scope.wait(fetchVideoById(id.value));
+    if (record?.id !== id.value) throw new Error('记录不存在或已删除');
+    open(record);
+    source?.loaded(record);
+  } catch (error) {
+    if (error.name !== 'PageInactiveError') loadError.value = error.message || '详情加载失败';
+  } finally { loading.value = false; }
+}
+// 与 Web 一致显示 HH:mm:ss；只在提交边界转换为接口秒数。
+function parseClockDuration(value: string) {
+  const match = /^(\d+):([0-5]\d):([0-5]\d)$/.exec(value.trim());
+  if (!match) return NaN;
+  const seconds = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
+  return Number.isSafeInteger(seconds) ? seconds : NaN;
+}
+function syncDurationInputs() {
+  durationInput.value = clockDuration(form.value.durationSeconds);
+  watchedDurationInput.value = clockDuration(form.value.watchedDurationSeconds);
+}
+function canPlay(url) {
+  return /^https:\/\/([\w-]+\.)?bilibili\.com\//.test(String(url || ''));
+}
+function open(item = null) {
+  formRevision++;
+  showMore.value = false;
+  formError.value = '';
+  form.value = item
+    ? {
+        ...item,
+        durationSeconds: String(item.durationSeconds || 0),
+        watchedDurationSeconds: String(item.watchedDurationSeconds || 0),
+        episodes: String(item.episodes || 1),
+        currentEpisode: String(item.currentEpisode || 1),
+        date: (item.lastWatched || '').slice(0, 10),
+        time: (item.lastWatched || '').slice(11, 16),
+      }
+    : {
+        title: '',
+        url: '',
+        cover: '',
+        durationSeconds: '0',
+        watchedDurationSeconds: '0',
+        episodes: '1',
+        currentEpisode: '1',
+        status: 'not_started',
+        date: '',
+        time: '',
+        notes: '',
+        bvid: '',
+        aid: '',
+        description: '',
+        ownerName: '',
+        pagesInfo: '[]',
+      };
+  syncDurationInputs();
+}
+async function parse() {
+  if (parsing.value || saving.value) return;
+  const current = formRevision;
+  parsing.value = true;
+  formError.value = '';
+  try {
+    const result = await scope.wait(parseVideoLink(form.value.url));
+    if (current === formRevision && form.value) {
+      form.value = {
+        ...form.value,
+        ...result,
+        durationSeconds: String(result.durationSeconds),
+        watchedDurationSeconds: String(result.watchedDurationSeconds),
+        episodes: String(result.episodes),
+        currentEpisode: String(result.currentEpisode),
+      };
+      syncDurationInputs();
+    }
+  } catch (e) {
+    if (e.name !== 'PageInactiveError' && current === formRevision) {
+      formError.value = e.message;
+      showMore.value = true;
+    }
+  } finally {
+    parsing.value = false;
+  }
+}
+function updateEpisode(value) {
+  form.value.currentEpisode = value;
+  const episode = Number(value);
+  try {
+    const pages = JSON.parse(form.value.pagesInfo || '[]');
+    if (pages.length && Number.isInteger(episode)) {
+      form.value.watchedDurationSeconds = String(
+        pages
+          .slice(0, Math.max(0, episode - 1))
+          .reduce((sum, p) => sum + Number(p.durationSeconds || 0), 0),
+      );
+      watchedDurationInput.value = clockDuration(form.value.watchedDurationSeconds);
+    }
+  } catch {}
+}
+async function save() {
+  if (saving.value || parsing.value) return;
+  if (missingRequired('video', form.value)) {
+    formError.value = '请输入标题和视频链接';
+    return;
+  }
+  const duration = parseClockDuration(durationInput.value),
+    watchedDuration = parseClockDuration(watchedDurationInput.value),
+    episodes = Number(form.value.episodes),
+    currentEpisode = Number(form.value.currentEpisode);
+  if (
+    [duration, watchedDuration, episodes, currentEpisode].some(
+      (value) => !Number.isInteger(value),
+    ) ||
+    duration < 0 ||
+    watchedDuration < 0 ||
+    watchedDuration > duration ||
+    episodes < 1 ||
+    currentEpisode < 1 ||
+    currentEpisode > episodes
+  ) {
+    showMore.value = true;
+    formError.value = '时长请用 时:分:秒（如 01:20:00），并检查时长与集数范围';
+    return;
+  }
+  saving.value = true;
+  formError.value = '';
+  try {
+    const payload = {
+      ...form.value,
+      ...extractVideoId(form.value.url),
+      durationSeconds: duration,
+      watchedDurationSeconds: form.value.status === 'completed' ? duration : watchedDuration,
+      episodes,
+      currentEpisode,
+      lastWatched: dateTime(form.value.date, form.value.time),
+    };
+    if (!(await scope.wait(saveVideo(payload)))) throw new Error('保存失败');
+    finish();
+  } catch (e) {
+    if (e.name !== 'PageInactiveError') formError.value = e.message;
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function remove(item) {
+  deleting.value = true;
+  try {
+    if (!(await scope.wait(deleteVideo(item.id)))) throw new Error('删除失败');
+  } finally { deleting.value = false; }
+}
+function play(url) {
+  if (!canPlay(url)) return;
+  openExternalLink(url);
+}
+</script>
+
+<template>
+  <RecordEditPage :title="title" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"  :skeleton="['control', 'field', 'pair', 'field', 'textarea', 'control']" @back="cancel" @retry="load">
+<view class="ui-field-row video-link-row">
+          <FormField :required="isRequired('video', 'url')" compact stretch label="视频链接" placeholder="粘贴 B 站视频链接" v-model="form.url" />
+          <MobileButton label="解析视频" variant="quiet" :loading="parsing" :disabled="saving" @click="parse" />
+        </view>
+        <FormField :required="isRequired('video', 'title')" label="标题" placeholder="视频标题" v-model="form.title" />
+        <view class="ui-field-row">
+          <FormField compact stretch label="状态" kind="selector"
+            :model-value="statusLabels[form.status]"
+            :options="statuses.map((code) => statusLabels[code])"
+            @update:model-value="form.status = statuses.find((code) => statusLabels[code] === $event) || 'not_started'" />
+          <FormField compact stretch label="当前集数" input-type="number" :model-value="form.currentEpisode" @update:model-value="updateEpisode">
+            <template #labelAction><text class="video-field-context" :class="{ 'record-secondary-dark': isDark }">共 {{ form.episodes }} 集</text></template>
+          </FormField>
+        </view>
+        <FormField label="已学习时长" placeholder="00:00:00（时:分:秒）" v-model="watchedDurationInput">
+          <template #labelAction><text class="video-field-context" :class="{ 'record-secondary-dark': isDark }">共 {{ durationInput }}</text></template>
+        </FormField>
+        <FormField label="学习笔记" kind="textarea" textarea-size="compact" placeholder="记下收获或下次继续的位置" v-model="form.notes" />
+        <button hover-class="none" class="video-more-toggle" :class="{ 'video-more-toggle-dark': isDark }" role="button"
+          :aria-label="showMore ? '收起更多信息' : '更多信息'" :aria-expanded="showMore" @click="showMore = !showMore">
+          <text class="video-more-label" :style="appTextColor()">更多信息</text>
+          <AppIcon :name="showMore ? 'ant-design:up-outlined' : 'ant-design:down-outlined'" :size="14" />
+        </button>
+        <view v-if="showMore" class="video-more-fields">
+          <FormField label="UP主" v-model="form.ownerName" />
+          <FormField label="封面链接" v-model="form.cover" />
+          <view class="ui-field-row">
+            <FormField compact stretch label="总集数" input-type="number" v-model="form.episodes" />
+            <FormField compact stretch label="总时长" placeholder="00:00:00（时:分:秒）" v-model="durationInput" />
+          </view>
+          <view class="ui-field-row">
+            <FormField compact stretch label="最近观看日期" kind="date" v-model="form.date" />
+            <FormField compact stretch label="最近观看时间" kind="time" v-model="form.time" />
+          </view>
+          <FormField label="视频简介" kind="textarea" textarea-size="compact" v-model="form.description" />
+        </view>
+
+        <template #actions><FormActions>
+          <template #secondary><ConfirmAction v-if="form.id" label="删除视频" :action="() => remove(form)" :trigger-disabled="working" @success="finish" /><MobileButton v-if="canPlay(form.url)" label="播放视频" icon="ant-design:play-circle-outlined" variant="quiet" @click="play(form.url)" /></template>
+          <MobileButton label="取消" variant="quiet" :disabled="working"
+            @click="cancel" />
+          <MobileButton label="保存" :loading="saving" :disabled="parsing || deleting" @click="save" />
+        </FormActions></template>
+  </RecordEditPage>
+</template>
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/text-colors' as *;
+.video-link-row { align-items: flex-end; }
+.video-field-context { @include type-style('caption'); color: $text-secondary-light; }
+.video-more-toggle {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: $space-controlMin;
+  margin: 0 0 $space-form;
+  padding: 0;
+  background-color: transparent;
+  color: $text-secondary-light;
+}
+.video-more-toggle-dark { color: $text-secondary-dark; }
+.video-more-label { @include type-style('label'); }
+.video-more-toggle { @include borderless-button; }
+.record-secondary-dark { color: $text-secondary-dark; }
+</style>

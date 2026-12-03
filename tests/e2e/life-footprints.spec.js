@@ -49,7 +49,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: testInfo.outputPath('detail.png'), fullPage: true });
     const reads = state.reads;
     await page.getByRole('button', { name: '编辑生活足迹', exact: true }).click();
-    const dialog = page.getByRole('dialog');
+    const dialog = page.locator('.record-edit-page');
     await expect(dialog.locator('[aria-label$="精度"]')).toHaveCount(0);
     await dialog.locator('[aria-label="备注"] textarea').fill('');
     state.failSave = true;
@@ -83,8 +83,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
 test('生活足迹旧搜索不覆盖新结果、手动选点与备注新增', async ({ page }) => {
   const state = await setup(page);
   await page.getByRole('button', { name: '新增生活足迹', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  const dateControls = page.locator('[role=dialog][aria-label="编辑生活足迹"] .date-controls');
+  const dialog = page.locator('.record-edit-page');
+  const dateControls = page.locator('.record-edit-page .date-controls');
   await expect(dateControls).toHaveCount(2);
   const [startDate, endDate] = await dateControls.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height));
   expect(startDate).toBeGreaterThanOrEqual(44);
@@ -165,7 +165,7 @@ test('腾讯底图失败后重建恢复，搜索关闭时仍可选点', async ({
   await expect(page.locator('.footprint-map-hit')).toHaveCount(1);
   expect((await region.boundingBox()).height).toBe(initial.height);
   await page.getByRole('button', { name: '新增生活足迹', exact: true }).click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.locator('.record-edit-page');
   await dialog.locator('[aria-label="地点"] input').fill('手动选点');
   await selectCalendarDate(page, dialog.getByRole('button', { name: '开始', exact: true }), '2020-08-01');
   await dialog.locator('.footprint-h5-canvas').click({ position: { x: 130, y: 110 } });
@@ -181,7 +181,7 @@ test('腾讯地图缩放与编辑共用 SDK，不暴露 Key', async ({ page }) =
   await page.setViewportSize({ width: 1440, height: 1000 });
   const state = await setup(page, { records: [], searchEnabled: false });
   await page.getByRole('button', { name: '新增生活足迹', exact: true }).click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.locator('.record-edit-page');
   await expect(dialog.getByRole('button', { name: '缩小地图', exact: true })).toHaveCount(0);
   await dialog.locator('.footprint-h5-canvas').hover();
   await page.mouse.wheel(0, 100);
@@ -203,7 +203,7 @@ test('四级地区按需加载、失败重试、地址解析上下文与编辑�
   await page.setViewportSize({ width: 1440, height: 1100 });
   const state = await setup(page, { failRegions: true });
   await page.getByRole('button', { name: '新增生活足迹', exact: true }).click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.locator('.record-edit-page');
   await expect(dialog.getByRole('alert')).toContainText('模拟地区读取失败');
   state.failRegions = false;
   await dialog.getByRole('button', { name: '重试地区', exact: true }).click();
@@ -338,7 +338,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const chooser = page.getByRole('dialog', { name: '选择要编辑的地点', exact: true });
     await expect(chooser).toBeVisible();
     await chooser.getByRole('button', { name: '编辑地点 跑马场巷小区', exact: true }).click();
-    const editor = page.getByRole('dialog', { name: '编辑生活足迹', exact: true });
+    const editor = page.getByRole('region', { name: '编辑生活足迹', exact: true });
     await expect(editor.locator('[aria-label="地点"] input')).toHaveValue('跑马场巷小区');
     await editor.locator('[aria-label="地点"] input').fill('更新后的住所');
     await editor.getByRole('button', { name: '保存', exact: true }).click();

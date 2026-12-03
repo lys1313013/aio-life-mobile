@@ -111,11 +111,11 @@ test('订阅分类真实横滑、首尾停止与编辑防误触', async ({ page 
   await expect(tabs(page).nth(1)).toHaveAttribute('aria-pressed', 'true');
   expect(state.reads).toBe(reads);
   await page.locator('.member-page-active .member-card').click();
-  const dialog = page.getByRole('dialog', { name: '编辑订阅', exact: true });
+  const dialog = page.getByRole('region', { name: '编辑订阅', exact: true });
   await expect(dialog).toBeVisible();
   await touchSwipe(page, dialog, -240);
-  await expect(tabs(page).nth(1)).toHaveAttribute('aria-pressed', 'true');
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(tabs(page).nth(1)).toHaveAttribute('aria-pressed', 'true');
   await tabs(page).first().click();
   await touchSwipe(page, surface, 240);
   await expect(tabs(page).first()).toHaveAttribute('aria-pressed', 'true');

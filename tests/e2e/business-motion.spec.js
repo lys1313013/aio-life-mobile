@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/test');
-const { capturePageMotion, captureModalMotion } = require('./support/motion');
+const { capturePageMotion } = require('./support/motion');
 
 const ok = data => ({ json: { code: 0, message: null, data } });
 const entries = [
@@ -36,7 +36,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.getByRole('button', { name: '目标', exact: true }).click();
     await page.getByRole('button', { name: '编辑目标：模拟年度阅读目标', exact: true }).click();
 
-    const editor = page.getByRole('dialog', { name: '编辑目标', exact: true });
+    const editor = page.getByRole('region', { name: '编辑目标', exact: true });
     const options = editor.locator('.goal-options');
     const details = editor.getByRole('button', { name: '补充资料', exact: true });
     const pinned = editor.getByRole('switch', { name: '添加到首页', exact: true });
@@ -65,35 +65,55 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(editor).toHaveCount(0);
   });
 
-  test(`业务页面多层进退与目标弹窗 ${width} ${theme}`, async ({ page, apiMock }) => {
+  test(`业务页面多层进退与目标编辑页 ${width} ${theme}`, async ({ page, apiMock }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
     await setup(page, apiMock);
-    await page.getByRole('button', { name: '财务', exact: true }).click();
-    await capturePageMotion(page, 'forward', `artifacts/business-motion/business-finance-push-${width}-${theme}.png`);
+    await Promise.all([
+      capturePageMotion(page, 'forward', `artifacts/business-motion/business-finance-push-${width}-${theme}.png`),
+      page.getByRole('button', { name: '财务', exact: true }).click(),
+    ]);
     await expect(page.locator('.summary-number')).toHaveText(['8,000.00', '600.00', '7,400.00', '92.5']);
-    await page.locator('.finance-actions').getByRole('button', { name: '收入', exact: true }).click();
-    await capturePageMotion(page, 'forward', `artifacts/business-motion/business-income-push-${width}-${theme}.png`);
+    await Promise.all([
+      capturePageMotion(page, 'forward', `artifacts/business-motion/business-income-push-${width}-${theme}.png`),
+      page.locator('.finance-actions').getByRole('button', { name: '收入', exact: true }).click(),
+    ]);
     await expect(page.getByText('模拟工资收入', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: '返回', exact: true }).click();
-    await capturePageMotion(page, 'back', `artifacts/business-motion/business-income-pop-${width}-${theme}.png`);
-    await page.goBack();
-    await capturePageMotion(page, 'back', `artifacts/business-motion/business-finance-pop-${width}-${theme}.png`);
+    await Promise.all([
+      capturePageMotion(page, 'back', `artifacts/business-motion/business-income-pop-${width}-${theme}.png`),
+      page.getByRole('button', { name: '返回', exact: true }).click(),
+    ]);
+    await Promise.all([
+      capturePageMotion(page, 'back', `artifacts/business-motion/business-finance-pop-${width}-${theme}.png`),
+      page.goBack(),
+    ]);
     await expect(page.getByRole('button', { name: '财务', exact: true })).toBeVisible();
-    await page.goForward();
-    await capturePageMotion(page, 'forward', `artifacts/business-motion/business-browser-forward-${width}-${theme}.png`);
-    await page.goBack();
-    await capturePageMotion(page, 'back', `artifacts/business-motion/business-browser-back-${width}-${theme}.png`);
-    await page.getByRole('button', { name: '目标', exact: true }).click();
-    await capturePageMotion(page, 'forward', `artifacts/business-motion/business-goals-push-${width}-${theme}.png`);
+    await Promise.all([
+      capturePageMotion(page, 'forward', `artifacts/business-motion/business-browser-forward-${width}-${theme}.png`),
+      page.goForward(),
+    ]);
+    await Promise.all([
+      capturePageMotion(page, 'back', `artifacts/business-motion/business-browser-back-${width}-${theme}.png`),
+      page.goBack(),
+    ]);
+    await Promise.all([
+      capturePageMotion(page, 'forward', `artifacts/business-motion/business-goals-push-${width}-${theme}.png`),
+      page.getByRole('button', { name: '目标', exact: true }).click(),
+    ]);
     await expect(page.getByText('模拟年度阅读目标', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: '新增目标', exact: true }).click();
-    await captureModalMotion(page, false, `artifacts/business-motion/business-goal-modal-open-${width}-${theme}.png`);
-    await page.getByRole('dialog', { name: '编辑目标', exact: true }).getByRole('button', { name: '取消', exact: true }).click();
-    await captureModalMotion(page, true, `artifacts/business-motion/business-goal-modal-close-${width}-${theme}.png`);
+    await Promise.all([
+      capturePageMotion(page, 'forward', `artifacts/business-motion/business-goal-editor-push-${width}-${theme}.png`),
+      page.getByRole('button', { name: '新增目标', exact: true }).click(),
+    ]);
+    await Promise.all([
+      capturePageMotion(page, 'back', `artifacts/business-motion/business-goal-editor-pop-${width}-${theme}.png`),
+      page.getByRole('region', { name: '新增目标', exact: true }).getByRole('button', { name: '取消', exact: true }).click(),
+    ]);
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await page.getByRole('button', { name: '返回', exact: true }).click();
-    await capturePageMotion(page, 'back', `artifacts/business-motion/business-goals-pop-${width}-${theme}.png`);
+    await Promise.all([
+      capturePageMotion(page, 'back', `artifacts/business-motion/business-goals-pop-${width}-${theme}.png`),
+      page.getByRole('button', { name: '返回', exact: true }).click(),
+    ]);
     await page.locator('uni-tabbar').getByText('我', { exact: true }).click();
     await expect(page.getByRole('button', { name: '账号与安全', exact: true })).toBeVisible();
     await expect(page.locator('html')).not.toHaveClass(/aio-page-motion/);

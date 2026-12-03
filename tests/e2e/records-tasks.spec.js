@@ -38,7 +38,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.goto('/#/pages/tasks/goals')
     await expect(page.getByText('模拟月目标', { exact: true })).toBeVisible()
     await page.locator('[aria-label^="编辑目标："]').click()
-    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(page.getByRole('region', { name: '编辑目标', exact: true })).toBeVisible()
     await page.locator('[aria-label="标题"] input').fill('模拟目标更新')
     state.failSave = true
     await page.locator('[aria-label="保存"]').click()
@@ -46,7 +46,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.locator('[aria-label="标题"] input')).toHaveValue('模拟目标更新')
     state.failSave = false
     await page.locator('[aria-label="保存"]').click()
-    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('region', { name: '编辑目标', exact: true })).toHaveCount(0)
     const write = state.writes.filter(w => w.path === '/api/goals').at(-1)
     expect(write.body.id).toBe(id); expect(write.body.parentId).toBe('9223372036854775806'); expect(write.body.content).toBe('每日记录')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

@@ -48,7 +48,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     expect(Math.abs(contentHeight - loadingHeight)).toBeLessThan(1);
     await expect(page.locator('.card').getByText('余额：0 元', { exact: true })).toBeVisible();
     await page.screenshot({ path: `artifacts/bank-card-balance/${width}-${theme}-list.png`, fullPage: true });
-    const dialog = page.getByRole('dialog', { name: '银行卡', exact: true });
+    const dialog = page.locator('.record-edit-page');
     async function edit() {
       await page.getByRole('button', { name: '银行卡更多操作', exact: true }).click();
       await page.getByRole('menuitem', { name: '编辑银行卡', exact: true }).click();

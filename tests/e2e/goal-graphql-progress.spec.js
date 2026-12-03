@@ -49,7 +49,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(cards.nth(2)).toContainText('已完成');
     await page.screenshot({ path: info.outputPath('goals.png'), fullPage: true });
     await page.getByRole('button', { name: '编辑目标：' + rows[1].title, exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: '编辑目标', exact: true });
+    const dialog = page.getByRole('region', { name: '编辑目标', exact: true });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('textbox', { name: 'GraphQL 查询', exact: true })).toHaveValue(rows[1].progressQuery);
     await expect(dialog.getByRole('textbox', { name: '结果路径', exact: true })).toHaveValue('progress.date.countDistinct');
@@ -112,7 +112,7 @@ test('刷新保留已有进度和卡片高度，查询失败后可重试', async
 test('查询预览不要求先填写目标标题', async ({ page, apiMock }) => {
   const { state, rows } = await setup(page, apiMock);
   await page.getByRole('button', { name: '编辑目标：' + rows[1].title, exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '编辑目标', exact: true });
+  const dialog = page.getByRole('region', { name: '编辑目标', exact: true });
   await dialog.getByRole('textbox', { name: '标题', exact: true }).fill('');
   await dialog.getByRole('button', { name: '执行预览', exact: true }).click();
   await expect(dialog.getByRole('status')).toContainText('当前值 25');
@@ -124,7 +124,7 @@ test('运动和收入类型直接输入名称，预览与保存原样提交名�
   const { state, rows } = await setup(page, apiMock);
   for (const [index, variable, name] of [[0, 'exerciseTypeName', '俯卧撑'], [2, 'incomeTypeName', '工资']]) {
     await page.getByRole('button', { name: '编辑目标：' + rows[index].title, exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: '编辑目标', exact: true });
+    const dialog = page.getByRole('region', { name: '编辑目标', exact: true });
     await expect(dialog.getByRole('textbox', { name: variable, exact: true })).toHaveValue(name);
     await dialog.getByRole('textbox', { name: variable, exact: true }).fill(name);
     await dialog.getByRole('button', { name: '执行预览', exact: true }).click();

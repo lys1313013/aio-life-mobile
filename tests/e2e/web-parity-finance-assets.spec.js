@@ -105,7 +105,9 @@ for (const width of [390, 768, 1440])
           if (route === 'finance/cards') {
             await p.getByRole('button', { name: '银行卡更多操作', exact: true }).first().click();await p.getByRole('menuitem', { name: '编辑银行卡', exact: true }).click();
           } else await p.getByRole('button', { name: edit, exact: true }).first().click();
-          await expect(p.getByRole('dialog')).toBeVisible();
+          const editingPage = !['finance/income', 'finance/expense'].includes(route);
+          const editor = editingPage ? p.locator('.record-edit-page') : p.getByRole('dialog');
+          await expect(editor).toBeVisible();
           if (route === 'finance/cards') {
             await expect(p.getByRole('textbox', { name: '开户支行', exact: true })).toHaveCount(0);
             await p.getByRole('button', { name: '更多信息', exact: true }).click();
@@ -115,8 +117,7 @@ for (const width of [390, 768, 1440])
             path: `${out}/${width}-${theme}-${route.replace('/', '-')}-modal.png`,
             fullPage: true,
           });
-          await p
-            .getByRole('dialog')
+          await editor
             .evaluate((n) =>
               [n, ...n.querySelectorAll('*')]
                 .filter(
@@ -130,11 +131,10 @@ for (const width of [390, 768, 1440])
             path: `${out}/${width}-${theme}-${route.replace('/', '-')}-modal-bottom.png`,
             fullPage: true,
           });
-          const size = await p.getByRole('dialog').boundingBox();
+          const size = await editor.boundingBox();
           expect(size.x).toBeGreaterThanOrEqual(0);
           expect(size.x + size.width).toBeLessThanOrEqual(width + 1);
-          await p
-            .getByRole('dialog')
+          await editor
             .evaluate((n) =>
               [n, ...n.querySelectorAll('*')]
                 .filter(
@@ -144,7 +144,8 @@ for (const width of [390, 768, 1440])
                 )
                 .forEach((x) => (x.scrollTop = 0)),
             );
-          await dismissModal(p);
+          if (editingPage) await editor.getByRole('button', { name: '取消', exact: true }).click();
+          else await dismissModal(p);
         } else if (route === 'finance/import') {
           await expect(
             p.getByRole('textbox', { name: '支付宝 CSV 内容', exact: true }),

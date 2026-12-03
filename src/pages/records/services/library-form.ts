@@ -1,4 +1,4 @@
-import { missingRequired } from '../form-required.ts';
+import { missingRequired } from '../../../services/form-required.ts';
 
 function coverFiles(fileId: string, title: string) {
   return fileId ? [{ id: fileId, fileName: title + ' 封面' }] : [];

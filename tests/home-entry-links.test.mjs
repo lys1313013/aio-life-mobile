@@ -10,7 +10,7 @@ let sequence = 0;
 
 async function pageLoadFixture(page, functionEnd) {
   const pageSource = await readFile(new URL(`../src/pages/${page}.uvue`, import.meta.url), 'utf8');
-  const start = pageSource.indexOf(page === 'records/video' ? 'const pageRequests' : 'async function load(');
+  const start = pageSource.indexOf('async function load(');
   const source = pageSource.slice(start, pageSource.indexOf(functionEnd, start));
   const fixture = { selected: null, fail: false, missing: false, detailCalls: [] };
   const key = `__homeEntry${++sequence}`;
@@ -26,28 +26,12 @@ const fetchDictionary=async()=>({dictDetailList:[]}), fetchVideoCounts=async()=>
 const fetchNotes=async()=>({items:[],total:0});
 const fetchMemoById=async value=>{fixture.detailCalls.push(value); if(fixture.fail)throw Error('模拟读取失败'); return fixture.missing?null:full;};
 const fetchNoteById=async value=>{fixture.detailCalls.push(value); if(fixture.fail)throw Error('模拟读取失败'); return {items:fixture.missing?[]:[full]};};
-const fetchVideoPage=async()=>{if(fixture.fail)throw Error('模拟读取失败'); return {items:fixture.missing?[]:[full],total:fixture.missing?0:1};};
-const fetchDevicePage=fetchVideoPage;
+const fetchDevicePage=async()=>{if(fixture.fail)throw Error('模拟读取失败'); return {items:fixture.missing?[]:[full],total:fixture.missing?0:1};};
 ${page === 'records/notes' ? `
 let listRevision = 0, pageToRefill = 0;
 const actionsId = { value: '' }, actionsNote = { value: undefined };
 ` : ''}
 ${page === 'goods/devices' ? 'const loaded = { value: false };' : ''}
-${page === 'records/video' ? `
-const statusTabs = ['not_started', 'in_progress', 'on_hold', 'completed'];
-status.value = 'in_progress';
-const editLoading = { value: false };
-const fetchVideoById = async value => {
-  fixture.detailCalls.push(value);
-  if (fixture.fail) throw Error('模拟读取失败');
-  return fixture.missing ? null : { ...full, status: 'in_progress' };
-};
-const target = { status: 'in_progress', loaded: false, stale: false, revision: 0 };
-for (const [key, value] of Object.entries({rows, loading, error})) Object.defineProperty(target, key, {get:()=>value.value, set:next=>{value.value=next;}});
-const pages={value:[target]}, currentPage={value:target}, statusIndex={value:0};
-const summaryLoaded={value:false}, summaryLoading={value:false}, summaryError={value:''};
-let disposed=false, pageActive=true;
-` : ''}
 ${source}
 export {load, loading, error};`;
   const state = await import(moduleUrl(code));
@@ -55,7 +39,7 @@ export {load, loading, error};`;
   return { fixture, state };
 }
 
-for (const [page, end] of [['records/notes', 'function open('], ['records/video', 'function open('], ['goods/devices', 'async function loadPhoto(']]) {
+for (const [page, end] of [['records/notes', 'function open('], ['goods/devices', 'async function loadPhoto(']]) {
   test(`${page} 首页条目读取完整记录后打开，失败保留入口可重试`, async () => {
     const { fixture, state } = await pageLoadFixture(page, end);
     fixture.fail = true;
@@ -81,3 +65,34 @@ for (const [page, end] of [['records/notes', 'function open('], ['records/video'
     assert.match(state.error.value, /记录不存在或已删除/);
   });
 }
+
+test('视频编辑页详情失败可重试，删除记录不会打开空白表单', async () => {
+  const source = await readFile(new URL('../src/pages/records/video-edit.uvue', import.meta.url), 'utf8');
+  const loader = source.slice(source.indexOf('async function load()'), source.indexOf('// 与 Web 一致'));
+  const { load, fixture, loading, loadError } = await import(moduleUrl(`
+    const fixture = { selected: null, detailCalls: [], fail: false, missing: false };
+    const id = { value: ${JSON.stringify(id)} }, loading = { value: false }, loadError = { value: '' };
+    const scope = { wait: work => work }, source = null;
+    const open = row => { fixture.selected = row; };
+    const fetchVideoById = async recordId => {
+      fixture.detailCalls.push(recordId);
+      if (fixture.fail) throw new Error('模拟读取失败');
+      return fixture.missing ? null : { id: recordId, notes: '完整备注', pagesInfo: '[]' };
+    };
+    ${loader}
+    export { load, fixture, loading, loadError };
+  `));
+  fixture.fail = true;
+  await load();
+  assert.equal(fixture.selected, null);
+  assert.equal(loading.value, false);
+  assert.equal(loadError.value, '模拟读取失败');
+  fixture.fail = false; fixture.missing = true;
+  await load();
+  assert.equal(fixture.selected, null);
+  assert.equal(loadError.value, '记录不存在或已删除');
+  fixture.missing = false;
+  await load();
+  assert.deepEqual(fixture.selected, { id, notes: '完整备注', pagesInfo: '[]' });
+  assert.deepEqual(fixture.detailCalls, [id, id, id]);
+});

@@ -17,7 +17,7 @@ import PageState from '../../components/PageState.uvue';
 import { request } from '../../services/api.ts';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { statuses } from '../../services/records/contracts.ts';
-import { applyLibraryParse, libraryDraft, libraryPayload, setLibraryCover } from '../../services/records/library-form.ts';
+import { applyLibraryParse, libraryDraft, libraryPayload, setLibraryCover } from './services/library-form.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { session } from '../../services/session.ts';
 import { isDark, themeClass } from '../../services/theme.ts';

@@ -69,7 +69,7 @@ for (const width of [390, 768, 1440]) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: `${output}/member-${width}-${theme}.png`, fullPage: true });
       await cards.first().click();
-      const dialog = page.getByRole('dialog', { name: '编辑订阅', exact: true });
+      const dialog = page.getByRole('region', { name: '编辑订阅', exact: true });
       await expect(dialog).toBeVisible();
       await expect(dialog.getByRole('textbox', { name: '名称', exact: true })).toHaveValue('模拟即将到期订阅');
       const box = await dialog.boundingBox();
@@ -90,7 +90,7 @@ test('订阅编辑失败恢复保留完整字段和长ID', async ({ page }) => {
   const state = await subscriptions(page);
   await expect(page.locator('.member-page-active .member-card')).toHaveCount(6);
   await page.getByRole('button', { name: '编辑订阅：模拟即将到期订阅', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '编辑订阅', exact: true });
+  const dialog = page.getByRole('region', { name: '编辑订阅', exact: true });
   await dialog.getByRole('textbox', { name: '名称', exact: true }).fill('模拟即将到期订阅更新');
   state.fail = true;
   await dialog.getByRole('button', { name: '保存', exact: true }).click();

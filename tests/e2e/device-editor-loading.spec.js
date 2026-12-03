@@ -38,7 +38,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     try {
       await page.goto('/#/pages/home/index');
       await page.getByRole('button', { name: '查看' + device.name, exact: true }).click();
-      const editor = page.getByRole('dialog', { name: '编辑设备', exact: true });
+      const editor = page.getByRole('region', { name: '编辑设备', exact: true });
       const name = editor.getByRole('textbox', { name: '名称', exact: true });
       await expect(name).toHaveValue(device.name);
       await expect(editor.getByRole('status', { name: '正在加载设备选项', exact: true })).toBeVisible();
@@ -68,7 +68,7 @@ test('设备列表编辑复用字典，不重复请求', async ({ page, apiMock 
   apiMock({ ...fixtures(), 'GET /api/userDictType/getByDictType': () => { calls++; return ok(types); } });
   await page.goto('/#/pages/goods/devices');
   await page.getByRole('button', { name: '编辑设备', exact: true }).click();
-  const editor = page.getByRole('dialog', { name: '编辑设备', exact: true });
+  const editor = page.getByRole('region', { name: '编辑设备', exact: true });
   await expect(editor.getByRole('textbox', { name: '名称', exact: true })).toHaveValue(device.name);
   await expect(editor.getByRole('button', { name: '保存', exact: true })).toBeEnabled();
   await editor.getByRole('button', { name: '取消', exact: true }).click();
@@ -187,12 +187,12 @@ test('详情慢请求显示表单骨架，关闭后旧响应不重开，减少�
   try {
     await page.goto('/#/pages/home/index');
     await page.getByRole('button', { name: '查看' + device.name, exact: true }).click();
-    const editor = page.getByRole('dialog', { name: '编辑设备', exact: true });
+    const editor = page.getByRole('region', { name: '编辑设备', exact: true });
     await expect(editor.getByRole('status', { name: '正在加载设备详情', exact: true })).toBeVisible();
     expect(await editor.evaluate(el => getComputedStyle(el).animationName)).toBe('none');
     await expect(editor.locator('.form-skeleton-line').first()).toHaveCSS('animation-name', 'none');
     await page.screenshot({ path: info.outputPath('detail-skeleton.png') });
-    await editor.getByRole('button', { name: '关闭', exact: true }).click();
+    await editor.getByRole('button', { name: '返回', exact: true }).click();
     const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/device/' + id);
     pending.release();
     await (await response).finished();

@@ -1,0 +1,162 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
+import RecordEditPage from '../../components/RecordEditPage.uvue';
+import FormActions from '../../components/FormActions.uvue';
+import FormField from '../../components/FormField.uvue';
+import ConfirmAction from '../../components/ConfirmAction.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import { session } from '../../services/session.ts';
+import { createRecordScope } from '../../services/records/page-scope.ts';
+import { isRequired, missingRequired } from '../../services/form-required.ts';
+import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
+import AttachmentField from '../../components/AttachmentField.uvue';
+import { request } from '../../services/api.ts';
+import { tagsText, tagsList, recordId } from '../../services/records/contracts.ts';
+import { fetchHonorCategories, saveHonor, deleteHonor, toggleHonorTop } from './services/honor.ts';
+import { levels, levelLabels } from './services/honor-levels.ts';
+
+const form = ref<any>(null), categories = ref<any[]>([]);
+const saving = ref(false), attachmentBusy = ref(false), deleting = ref(false), busy = ref(false), formError = ref('');
+const id = ref('');
+const title = computed(() => (id.value ? '编辑' : '新增') + '荣誉');
+const loading = ref(false), loadError = ref('');
+let source: ReturnType<typeof takeRecordEditorSource> = null;
+const scope = createRecordScope(clearData => { if (clearData) clear(); });
+function clear() { source = null; form.value = null; }
+watch(() => session.token, clear, { flush: 'sync' });
+function finish() { leaveRecordEditor('/pages/records/honor'); }
+const working = computed(() => saving.value || attachmentBusy.value || deleting.value || busy.value);
+function cancel() { if (!working.value) finish(); }
+onBackPress(event => event.from === 'backbutton' && working.value);
+onLoad(options => {
+  id.value = options?.id || '';
+  source = takeRecordEditorSource('/pages/records/honor-edit', id.value);
+});
+onShow(() => {
+  if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return; }
+  if (!form.value && !loading.value) void load();
+});
+
+async function load() {
+  loading.value = true;
+  loadError.value = '';
+  try {
+    const [record, options] = await scope.wait(Promise.all([
+      source?.record || (id.value ? request<any>('/honorRecords/' + encodeURIComponent(id.value)) : null),
+      fetchHonorCategories(),
+    ]));
+    if (id.value && record?.id !== id.value) throw new Error('记录不存在或已删除');
+    categories.value = options;
+    open(record);
+  } catch (error) {
+    if (error.name !== 'PageInactiveError') loadError.value = error.message || '详情加载失败';
+  } finally { loading.value = false; }
+}
+function open(item = null) {
+  formError.value = '';
+  form.value = item
+    ? { ...item, tags: tagsText(item.tags), files: (item.files || []).map((file) => ({ ...file })) }
+    : {
+        title: '',
+        honorDate: new Date().toLocaleDateString('sv-SE'),
+        description: '',
+        issuer: '',
+        level: '',
+        categoryId: null,
+        customCategory: '',
+        tags: '',
+        files: [],
+        isPublic: 1,
+        isTop: 0,
+      };
+}
+async function save() {
+  if (saving.value || attachmentBusy.value) return;
+  if (missingRequired('honor', form.value)) {
+    formError.value = '请输入标题和获得日期';
+    return;
+  }
+  const payload = {
+    ...form.value,
+    title: form.value.title.trim(),
+    fileIds: form.value.files.map((file) => recordId(file.id)),
+    tags: tagsList(form.value.tags),
+  };
+  saving.value = true;
+  formError.value = '';
+  try {
+    await scope.wait(saveHonor(payload));
+    finish();
+  } catch (e) {
+    if (e.name === 'PageInactiveError') return;
+    formError.value = e.message;
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function remove(item) {
+  deleting.value = true;
+  try { await scope.wait(deleteHonor(item.id)); }
+  finally { deleting.value = false; }
+}
+async function top(item) {
+  if (working.value) return;
+  busy.value = true;
+  formError.value = '';
+  try {
+    await scope.wait(toggleHonorTop(item.id));
+    item.isTop = item.isTop === 1 ? 0 : 1;
+  } catch (error) {
+    if (error.name !== 'PageInactiveError') formError.value = error.message;
+  } finally { busy.value = false; }
+}
+</script>
+
+<template>
+  <RecordEditPage :title="title" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"  :skeleton="['field', 'pair', 'pair', 'field', 'textarea', 'pair', 'attachment']" @back="cancel" @retry="load">
+<FormField :required="isRequired('honor', 'title')" label="标题" v-model="form.title" />
+        <view class="ui-field-row">
+          <FormField :required="isRequired('honor', 'honorDate')" compact stretch label="获得日期" kind="date" v-model="form.honorDate" />
+          <FormField class="honor-field-next" compact stretch label="级别" kind="selector" :model-value="levelLabels[levels.indexOf(form.level)] || '未设置'" :options="['未设置', ...levelLabels]" @update:model-value="form.level = levels[levelLabels.indexOf($event)] || ''" />
+        </view>
+        <view class="ui-field-row">
+          <FormField compact stretch label="颁发机构" v-model="form.issuer" />
+          <FormField class="honor-field-next" compact stretch label="分类" kind="selector" :model-value="categories.find((c) => c.id === form.categoryId)?.name || '自定义'" :options="['自定义', ...categories.map((c) => c.name)]" @update:model-value="form.categoryId = categories.find((c) => c.name === $event)?.id || null" />
+        </view>
+        <FormField
+          v-if="!form.categoryId"
+          label="自定义分类"
+          v-model="form.customCategory" /><FormField
+          label="描述"
+          kind="textarea"
+          v-model="form.description" /><view class="ui-field-row"><FormField compact stretch label="标签" placeholder="多个标签用逗号分隔" v-model="form.tags" /><FormField class="honor-field-next" compact stretch
+          label="公开"
+          kind="selector"
+          :model-value="form.isPublic === 1 ? '公开' : '私密'"
+          :options="['公开', '私密']"
+          @update:model-value="form.isPublic = $event === '公开' ? 1 : 0" /></view><AttachmentField
+          :files="form.files"
+          upload-path="/file/upload"
+          :form-data="{ bizType: 'honor_record' }"
+          @update:files="form.files = $event"
+          @busy-change="attachmentBusy = $event" />
+        <template #actions><FormActions>
+          <template #secondary><ConfirmAction v-if="form.id" label="删除荣誉" :message="'确定删除荣誉「' + form.title + '」？'"  :action="() => remove(form)" :trigger-disabled="working" @success="finish" /><MobileButton v-if="form.id" :label="form.isTop === 1 ? '取消置顶' : '置顶荣誉'" :icon="form.isTop === 1 ? 'ant-design:star-filled' : 'ant-design:star-outlined'" variant="quiet" :loading="!!busy" @click="top(form)" /></template>
+          <MobileButton
+            label="取消"
+            variant="quiet"
+            :disabled="working"
+            @click="cancel" /><MobileButton
+            label="保存"
+            :loading="saving"
+            :disabled="!!busy || attachmentBusy"
+            @click="save" />
+        </FormActions></template>
+  </RecordEditPage>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/spacing.scss';
+</style>

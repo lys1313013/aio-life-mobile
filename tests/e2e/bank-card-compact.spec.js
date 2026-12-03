@@ -107,11 +107,11 @@ for (const width of [320, 390, 600, 768, 1440]) {
       await numberDialog.getByRole('button', { name: '关闭', exact: true }).click();
       await expect(page.locator('.card .number')).toHaveCount(0);
       await page.getByRole('button', { name: '银行卡更多操作', exact: true }).first().click();await page.getByRole('menuitem', { name: '编辑银行卡', exact: true }).click();
-      await expect(page.getByRole('dialog', { name: '银行卡', exact: true })).toBeVisible();
+      await expect(page.locator('.record-edit-page')).toBeVisible();
       await page.getByRole('button', { name: '更多信息', exact: true }).click();
       await expect(page.getByRole('textbox', { name: '开户支行', exact: true })).toBeVisible();
       await page.screenshot({ path: `${out}/${width}-${theme}-editor.png`, fullPage: true });
-      await page.getByRole('dialog', { name: '银行卡', exact: true }).getByRole('button', { name: '取消', exact: true }).click();
+      await page.locator('.record-edit-page').getByRole('button', { name: '取消', exact: true }).click();
       await more.click();
       await page.getByRole('menuitem', { name: '删除银行卡', exact: true }).click();
       await expect(page.getByRole('dialog', { name: '删除银行卡', exact: true })).toBeVisible();

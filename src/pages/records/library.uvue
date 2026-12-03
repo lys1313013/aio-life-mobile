@@ -1,10 +1,10 @@
 <script setup lang="ts">
+import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import Top250Badge from "./components/Top250Badge.uvue";
 import ReadingShelf from './components/ReadingShelf.uvue';
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { readPageTotal, mergePageItems, hasMorePageItems } from '../../services/pagination.ts';
 import { usePageRefresh } from '../../services/page-refresh.ts'
-import LibraryRecordEditor from '../../components/record-editors/LibraryRecordEditor.uvue';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import AppIcon from '../../components/AppIcon.uvue'
@@ -34,7 +34,6 @@ import { chooseImportFile } from './services/import-file.ts';
 import { parseDoubanWorkbook } from './services/douban-import.ts';
 import {
   fetchLibrary,
-  fetchLibraryDetail,
   fetchRankings,
   backfillMovieCovers,
   previewDoubanImport,
@@ -82,9 +81,7 @@ const rankingLabels = computed(() => rankingOptions.value.map(list => rankingDis
 const keyword = ref(''),
   searchDraft = ref(''),
   searchOpen = ref(false),
-  movieType = ref(0),
-  entryLoading = ref(false),
-  editing = ref('');
+  movieType = ref(0);
 const readingGroups = [
   { status: 'in_progress', label: '在读' }, { status: 'completed', label: '读过' },
   { status: 'not_started', label: '想读' }, { status: 'on_hold', label: '搁置' },
@@ -108,7 +105,6 @@ const filterGroups = computed<Array<{ key: keyof typeof defaultFilters; label: s
   ...(kind.value === 'movie' ? [{ key: 'type' as const, label: '类型', options: movieTypes }] : []),
   { key: 'ranking', label: '榜单', options: rankingLabels.value },
 ]);
-const form = ref<any>(null);
 const advancedImport = ref(false);
 const importingOpen = ref(false);
 const importRequest = shallowRef<any>(null);
@@ -135,11 +131,9 @@ function showMorePreview() {
   const count = issues.value.length || importRequest.value?.records.length || 0;
   if (visibleCount.value < count) visibleCount.value += previewPageSize;
 }
-const movieSwitcherDisabled = computed(() => !!(form.value || filtersOpen.value || importingOpen.value || entryLoading.value || editing.value));
+const movieSwitcherDisabled = computed(() => !!(filtersOpen.value || importingOpen.value));
 const scope = createRecordScope((clear) => {
-  form.value = null;
   filtersOpen.value = false;
-  entryLoading.value = false;
   importingOpen.value = false;
   rankingRequest++;
   if (rankingStatus.value === 'loading') rankingStatus.value = 'idle';
@@ -329,13 +323,10 @@ async function load(refresh = false, more = false) {
     target.loaded = true;
     if (target !== currentList.value) return;
     if (requestedEdit) {
-      // 首页入口可能不在列表首屏，始终读取完整详情后再允许编辑。
-      entryLoading.value = true;
-      const detail = await scope.wait(fetchLibraryDetail(kind.value, requestedEdit));
-      if (!isCurrent()) return;
-      setEditForm(detail);
+      const id = requestedEdit;
       requestedEdit = '';
       requestedCreate = false;
+      openMovieEditor(id);
     } else if (requestedCreate) {
       requestedCreate = false;
       open();
@@ -351,50 +342,28 @@ async function load(refresh = false, more = false) {
       target.loading = false;
       target.loadingMore = false;
       target.refreshing = false;
-      if (target === currentList.value) entryLoading.value = false;
     }
   }
 }
-function setEditForm(detail) {
-  if (!detail?.id) throw Error('记录不存在或已删除');
-  form.value = detail;
-}
-async function open(item = null) {
+function open(item = null) {
   if (kind.value === 'read') {
     uni.navigateTo({ url: '/pages/records/read-edit' + (item ? '?id=' + encodeURIComponent(recordId(item.id)) : '') });
     return;
   }
-  if (editing.value || entryLoading.value || (item && moviePager.value?.ignoreClick())) return;
-  if (!item) {
-    form.value = {};
-    return;
-  }
-  editing.value = item.id;
-  try {
-    const detail = await scope.wait(fetchLibraryDetail(kind.value, item.id));
-    setEditForm(detail);
-  } catch (e) {
-    if (e.name === 'PageInactiveError') return;
-    currentList.value.error = e.message;
-  } finally {
-    editing.value = '';
-  }
+  if (item && moviePager.value?.ignoreClick()) return;
+  openMovieEditor(item?.id);
 }
-function saved(updated, status: string) {
-  form.value = null;
-  if (!updated) {
-    searchDraft.value = ''; keyword.value = ''; movieType.value = 0;
-    const index = movieStatuses.findIndex(group => group.status === status);
-    if (index >= 0) movieIndex.value = index;
-  }
-  resetLists(!!updated);
-  void reload();
-}
-function deleted(id) {
-  form.value = null;
-  currentList.value.rows = currentList.value.rows.filter(row => row.id !== id);
-  resetLists(true);
-  void reload();
+function openMovieEditor(id?: string) {
+  openRecordEditor('/pages/records/movie-edit', {
+    id,
+    saved(record) {
+      if (record.id) return;
+      searchDraft.value = ''; keyword.value = ''; movieType.value = 0;
+      const index = movieStatuses.findIndex(group => group.status === record.status);
+      if (index >= 0) movieIndex.value = index;
+      resetLists();
+    },
+  });
 }
 const queuingCovers = ref(false);
 const coverResult = ref('');
@@ -532,7 +501,6 @@ async function submitImport() {
       <MobilePage :scroll-locked="kind === 'movie'" :refreshing="kind === 'read' && readList.refreshing"
         @refresh="reload(true)" @reachbottom="loadMore"
       ><view class="library-page ui-page-body" :class="{ 'library-page-dark': isDark, 'library-page-reading': kind === 'read' }">
-      <LoadingIndicator v-if="entryLoading" floating label="正在加载记录详情" />
       <template v-if="kind === 'movie'">
         <MovieStatusTabs :items="movieTabs" :current="movieIndex" :progress="movieProgress"
           :disabled="movieSwitcherDisabled" @change="selectMovieStatus" />
@@ -563,7 +531,6 @@ async function submitImport() {
                     tabindex="0"
                     aria-label="编辑记录"
                     :aria-description="item.title"
-                    :aria-busy="editing === item.id"
                     @click="open(item)"
                     @keydown.enter="open(item)"
                     @keydown.space.prevent="open(item)"
@@ -574,9 +541,6 @@ async function submitImport() {
                       :title="item.title"
                       :kind="kind"
                     />
-                    <view v-if="editing === item.id" class="library-opening"
-                      ><LoadingIndicator compact label="正在加载记录详情" /></view
-                    >
                   </view>
                   <template v-for="badge in item.rankings" :key="badge.rankingListId">
                     <Top250Badge v-if="badge.name === '豆瓣电影Top250'" kind="movie" :list-id="badge.rankingListId" :work-id="item.creativeWorkId" :rank="badge.rank" />
@@ -647,7 +611,6 @@ async function submitImport() {
             </view>
           </view>
       </FilterSheet>
-      <ModalMotion><LibraryRecordEditor v-if="form" :record="form" @close="form = null" @saved="saved" @deleted="deleted" /></ModalMotion>
       <ModalMotion><AdaptiveModal
         v-if="importingOpen"
         :label="kind === 'read' ? '豆瓣阅读导入' : '豆瓣观影导入'"
@@ -700,7 +663,6 @@ async function submitImport() {
     ><template #fixed
       ><FloatingActionButton
         :label="'新增' + title"
-        :disabled="entryLoading"
         @click="open()" /></template
       ></MobilePage>
     </view>
@@ -806,18 +768,6 @@ async function submitImport() {
 
   text-align: center;
   color: $text-secondary-light;
-}
-.library-opening {
-  position: absolute;
-  left: 0;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  align-items: center;
-  justify-content: center;
-  color: #ffffff;
-  background-color: rgba(0, 0, 0, 0.45);
-  @include type-style('caption');
 }
 .library-link-row {
   flex-direction: row;

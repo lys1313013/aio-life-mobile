@@ -7,7 +7,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await page.emulateMedia({ colorScheme });
     const state = await setup(page);
     await page.goto('/#/pages/records/video?create=1');
-    const dialog = page.getByRole('dialog', { name: '编辑学习视频' });
+    const dialog = page.getByRole('region', { name: '编辑学习视频' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('button', { name: '播放视频', exact: true })).toHaveCount(0);
     await page.locator('input[aria-label="视频链接"]').fill('https://www.bilibili.com/video/BV1234567890');

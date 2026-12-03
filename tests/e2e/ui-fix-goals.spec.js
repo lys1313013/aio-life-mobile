@@ -52,7 +52,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: path.join(output, width + '-' + theme + '-list.png') });
 
     await longCard.click();
-    const dialog = page.getByRole('dialog', { name: '编辑目标', exact: true });
+    const dialog = page.getByRole('region', { name: '编辑目标', exact: true });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('button', { name: '补充资料', exact: true })).toHaveAttribute('aria-expanded', 'false');
     await expect(dialog.getByRole('textbox', { name: '描述', exact: true })).toHaveCount(0);

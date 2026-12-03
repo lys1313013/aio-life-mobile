@@ -2,6 +2,7 @@
 import { getCurrentInstance, onBeforeUnmount, ref, watch } from 'vue';
 import AppIcon from './AppIcon.uvue';
 import ConfirmAction from './ConfirmAction.uvue';
+import MobileButton from './MobileButton.uvue';
 import spacing from '../styles/spacing.json';
 import { isDark, themeClass } from '../services/theme.ts';
 // #ifdef MP-WEIXIN
@@ -11,13 +12,18 @@ import WeixinModalBackGuard from './WeixinModalBackGuard.uvue';
 const props = defineProps<{
   label: string;
   editLabel: string;
-  deleteLabel: string;
-  deleteMessage: string;
-  remove: () => Promise<unknown>;
+  deleteLabel?: string;
+  deleteMessage?: string;
+  confirmLabel?: string;
+  remove?: () => Promise<unknown>;
+  extraLabel?: string;
+  extraIcon?: string;
+  triggerColor?: string;
   disabled?: boolean;
 }>();
-const emit = defineEmits(['edit']);
+const emit = defineEmits(['edit', 'extra']);
 const instance = getCurrentInstance();
+const itemIconSize = 18;
 const placement = ref<{ left: number; top: number; width: number } | null>(null);
 let measurement = 0;
 
@@ -38,7 +44,8 @@ function toggle() {
     const { windowWidth, windowHeight } = uni.getWindowInfo();
     const inset = spacing.overlayInline;
     const width = Math.min(spacing.controlMin * 4, windowWidth - inset * 2);
-    const height = spacing.controlMin * 2 + spacing.detail * 2;
+    const rows = 1 + (props.remove ? 1 : 0) + (props.extraLabel ? 2 : 0);
+    const height = spacing.controlMin * rows + spacing.detail * 2 + (props.extraLabel ? spacing.hairline : 0);
     const below = rect.bottom + spacing.detail;
     const top = below + height <= windowHeight - inset ? below : rect.top - height - spacing.detail;
     placement.value = {
@@ -57,6 +64,15 @@ function edit() {
 function removeFromMenu(confirm: () => void) {
   close();
   confirm();
+}
+
+function extra() {
+  close();
+  emit('extra');
+}
+
+async function remove() {
+  await props.remove?.();
 }
 
 function escape(event: any) {
@@ -80,31 +96,44 @@ onBeforeUnmount(close);
 <template>
   <view class="row-menu" :class="{ 'row-menu-open': !!placement }" @keydown.esc="escape"
     @focusout="leave">
-    <ConfirmAction :label="deleteLabel" :message="deleteMessage" :action="remove" :trigger-disabled="disabled">
+    <ConfirmAction :label="deleteLabel || '删除'" :message="deleteMessage" :confirm-label="confirmLabel"
+      :action="remove" :trigger-disabled="disabled">
       <template #default="{ open: confirm, busy }">
         <button hover-class="none" class="row-menu-trigger" role="button" :aria-label="label"
-          :aria-expanded="!!placement" :disabled="disabled || busy" :tabindex="disabled || busy ? -1 : 0"
+          :aria-expanded="!!placement" :aria-disabled="disabled || busy" :disabled="disabled || busy" :tabindex="disabled || busy ? -1 : 0"
           @click="toggle" @keydown.enter.prevent="toggle" @keydown.space.prevent="toggle">
-          <AppIcon name="lucide:ellipsis" :size="20" />
+          <AppIcon name="lucide:ellipsis" :size="20" :color="triggerColor" />
         </button>
         <!-- #ifdef MP-WEIXIN -->
         <root-portal v-if="placement" :enable="true">
           <WeixinModalBackGuard @close="close" />
         <!-- #endif -->
         <view v-if="placement" class="row-menu-backdrop" aria-hidden="true" @click="close" @touchmove.stop.prevent @wheel.stop.prevent />
-        <view v-if="placement" class="row-menu-panel" :class="themeClass('row-menu-panel')" role="group" :aria-label="label"
+        <view v-if="placement" class="row-menu-panel"
+          :class="[themeClass('row-menu-panel'), { 'row-menu-panel-unbordered': isDark && !!extraLabel }]" role="group" :aria-label="label"
           :style="{ left: placement.left + 'px', top: placement.top + 'px', width: placement.width + 'px' }"
           @touchmove.stop.prevent @wheel.stop.prevent>
+          <button v-if="extraLabel" hover-class="none" class="row-menu-item" role="button" tabindex="0"
+            :aria-label="extraLabel" @click="extra" @keydown.enter.prevent="extra" @keydown.space.prevent="extra">
+            <AppIcon :name="extraIcon" :size="itemIconSize" />
+            <text class="row-menu-text" :class="themeClass('row-menu-text')">{{ extraLabel }}</text>
+          </button>
           <button hover-class="none" class="row-menu-item" role="button" tabindex="0" :aria-label="editLabel"
             @click="edit" @keydown.enter.prevent="edit" @keydown.space.prevent="edit">
-            <AppIcon name="ant-design:edit-outlined" :size="18" />
+            <AppIcon name="ant-design:edit-outlined" :size="itemIconSize" />
             <text class="row-menu-text" :class="themeClass('row-menu-text')">{{ editLabel }}</text>
           </button>
-          <button hover-class="none" class="row-menu-item" role="button" tabindex="0" :aria-label="deleteLabel"
+          <button v-if="props.remove" hover-class="none" class="row-menu-item" role="button" tabindex="0" :aria-label="deleteLabel"
             @click="removeFromMenu(confirm)" @keydown.enter.prevent="removeFromMenu(confirm)" @keydown.space.prevent="removeFromMenu(confirm)">
-            <AppIcon name="ant-design:delete-outlined" :size="18" :color="isDark ? '#fb7185' : '#bc2639'" />
+            <AppIcon name="ant-design:delete-outlined" :size="itemIconSize" :color="isDark ? '#fb7185' : '#bc2639'" />
             <text class="row-menu-text row-menu-danger" :class="themeClass('row-menu-danger')">{{ deleteLabel }}</text>
           </button>
+          <view v-if="extraLabel" class="row-menu-divider" :class="themeClass('row-menu-divider')" aria-hidden="true" />
+          <MobileButton v-if="extraLabel" label="取消" variant="ghost" :disabled="busy"
+            :style="{ justifyContent: 'flex-start', paddingLeft: (spacing.inline * 2 + itemIconSize) + 'px' }"
+            @click="close">
+            <text class="row-menu-text" :class="themeClass('row-menu-text')">取消</text>
+          </MobileButton>
         </view>
         <!-- #ifdef MP-WEIXIN -->
         </root-portal>
@@ -148,6 +177,9 @@ onBeforeUnmount(close);
   border: $space-hairline solid $theme-skeleton-dark;
   background-color: $theme-overlay-dark;
 }
+.row-menu-panel-unbordered { border-width: 0; padding: $space-detail; }
+.row-menu-divider { height: $space-hairline; background-color: $theme-skeleton-light; }
+.row-menu-divider-dark { background-color: $theme-skeleton-dark; }
 .row-menu-item { width: 100%; gap: $space-inline; padding: 0 $space-inline; }
 .row-menu-text { @include type-style('body'); color: #334155; }
 .row-menu-text-dark { color: #eeeeef; }

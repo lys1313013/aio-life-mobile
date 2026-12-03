@@ -9,7 +9,7 @@ for (const width of [390, 768, 1440]) {
       const state = await setup(page);
       await page.goto('/#/pages/member/index');
       await page.getByRole('button', { name: '新增订阅', exact: true }).click();
-      const dialog = page.getByRole('dialog', { name: '新增订阅', exact: true });
+      const dialog = page.getByRole('region', { name: '新增订阅', exact: true });
       await expect(dialog.locator('.required-mark')).toHaveCount(2);
       await expect(dialog.getByRole('textbox', { name: '名称', exact: true })).toHaveAttribute('aria-required', 'true');
       await expect(dialog.locator('.calendar-trigger[aria-label="到期日期"]')).toHaveAttribute('aria-required', 'true');

@@ -1,0 +1,219 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
+import AppIcon from '../../components/AppIcon.uvue';
+import ContentSkeleton from '../../components/ContentSkeleton.uvue';
+import LoadingIndicator from '../../components/LoadingIndicator.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import ConfirmAction from '../../components/ConfirmAction.uvue';
+import FormActions from '../../components/FormActions.uvue';
+import FormField from '../../components/FormField.uvue';
+import RecordEditPage from '../../components/RecordEditPage.uvue';
+import { appButtonTextColor } from '../../services/app-layout.ts';
+import { buttonLabelClasses } from '../../services/button-label.ts';
+import { chooseAndUploadAttachment } from '../../services/attachments.ts';
+import { isRequired } from '../../services/form-required.ts';
+import { createRecordScope } from '../../services/records/page-scope.ts';
+import { leaveRecordEditor } from '../../services/record-editor-navigation.ts';
+import { session } from '../../services/session.ts';
+import { themeClass } from '../../services/theme.ts';
+import { useImageSource } from '../../services/use-image-source.ts';
+import { fetchWardrobeCategories, itemDetail, saveItem, deleteItem } from './services/wardrobe/index.ts';
+import { seasons } from './services/wardrobe/contract.ts';
+import { categoryPath } from './services/wardrobe/category-path.ts';
+
+const id = ref('');
+const title = computed(() => id.value ? '编辑衣物' : '新增衣物');
+const form = ref<any>(null), categories = ref<any[]>([]);
+const loading = ref(false), loadError = ref(''), formError = ref('');
+const busy = ref(false), uploading = ref(false);
+const scope = createRecordScope(clear => { if (clear) form.value = null; });
+watch(() => session.token, () => { form.value = null; categories.value = []; }, { flush: 'sync' });
+const { source: photoSource, loading: photoPending, failed: photoError, load: loadPhoto, imageLoad, imageError } =
+  useImageSource(() => ({ fileId: form.value?.fileId }));
+const itemCategoryNames = computed(() => ['未分类', ...categories.value.map(row => categoryPath(row, categories.value))]);
+
+function finish() { leaveRecordEditor('/pages/goods/wardrobe'); }
+function cancel() { if (!busy.value && !uploading.value) finish(); }
+onBackPress(event => event.from === 'backbutton' && (busy.value || uploading.value));
+onLoad(options => { id.value = options?.id || ''; });
+onShow(() => {
+  if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return; }
+  if (!form.value && !loading.value) void load();
+});
+
+async function load() {
+  if (loading.value) return;
+  loading.value = true;
+  loadError.value = '';
+  try {
+    const [row, options] = await scope.wait(Promise.all([id.value ? itemDetail(id.value) : null, fetchWardrobeCategories()]));
+    if (id.value && row?.id !== id.value) throw new Error('记录不存在或已删除');
+    categories.value = options;
+    form.value = {
+      ...blank(), ...row,
+      season: [...(row?.season || [])],
+      purchasePrice: row?.purchasePrice == null ? '' : String(row.purchasePrice),
+    };
+  } catch (error) {
+    if (error.name !== 'PageInactiveError') loadError.value = error.message || '详情加载失败';
+  } finally { loading.value = false; }
+}
+function blank() {
+  return {
+    name: '',
+    categoryId: '',
+    color: '',
+    brand: '',
+    season: [],
+    purchaseDate: '',
+    purchasePrice: '',
+    fileId: '',
+    size: '',
+    remark: '',
+  };
+}
+function toggleSeason(value) {
+  form.value.season = form.value.season.includes(value)
+    ? form.value.season.filter((item) => item !== value)
+    : [...form.value.season, value];
+}
+
+function preview() {
+  if (photoSource.value && !photoError.value) uni.previewImage({ urls: [photoSource.value] });
+}
+async function upload() {
+  if (busy.value || uploading.value) return;
+  uploading.value = true;
+  formError.value = '';
+  try {
+    const file = await scope.wait(chooseAndUploadAttachment('/file/upload', { bizType: 'wardrobe_item_cover' }));
+    form.value.fileId = file.id;
+  } catch (error) {
+    if (error.name !== 'PageInactiveError') formError.value = error.message;
+  } finally { uploading.value = false; }
+}
+async function save() {
+  if (!form.value || busy.value || uploading.value) return;
+  busy.value = true;
+  formError.value = '';
+  try {
+    await scope.wait(saveItem(form.value, id.value ? { id: id.value } : null));
+    finish();
+  } catch (error) {
+    if (error.name !== 'PageInactiveError') formError.value = error.message;
+  } finally { busy.value = false; }
+}
+async function remove() {
+  busy.value = true;
+  try { await scope.wait(deleteItem({ id: id.value })); }
+  finally { busy.value = false; }
+}
+function chooseCategory(value) {
+  const index = itemCategoryNames.value.indexOf(value) - 1;
+  form.value.categoryId = categories.value[index]?.id || '';
+}
+</script>
+
+<template>
+  <RecordEditPage :title="title" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
+    :skeleton="['attachment', 'pair', 'pair', 'controls', 'field', 'textarea']" @back="cancel" @retry="load">
+          <view class="item-form-heading ui-gap-md">
+            <view class="photo-field ui-gap-xs">
+              <button hover-class="none" v-if="!form.fileId" class="photo-upload" :class="themeClass('photo-upload')" role="button"
+                aria-label="上传衣物照片" :aria-busy="uploading" :disabled="busy || uploading" @click="upload">
+                <LoadingIndicator v-if="uploading" label="正在上传衣物照片" compact />
+                <template v-else><AppIcon name="ant-design:upload-outlined" :size="24" color="#8b8f99" /><text class="photo-upload-label" :class="themeClass('secondary-text')">添加照片</text></template>
+              </button>
+              <template v-else>
+                <view class="edit-photo goods-media" :class="[themeClass('goods-media'), { 'goods-media-loaded': photoSource && !photoPending && !photoError }]">
+                  <image v-if="photoSource" class="edit-photo" :src="photoSource" mode="aspectFill"
+                    aria-label="预览衣物照片" @load="imageLoad"
+                    @error="imageError" @click="preview" />
+                  <view v-if="photoPending" class="goods-image-skeleton"><ContentSkeleton variant="cover" label="正在加载衣物照片" />
+                  </view>
+                  <view v-else-if="photoError" class="edit-photo item-placeholder">
+                    <MobileButton label="重试编辑照片" icon="ant-design:reload-outlined" variant="quiet" @click="loadPhoto" />
+                  </view>
+                </view>
+                <view class="photo-actions ui-row">
+                  <MobileButton label="上传衣物照片" icon="ant-design:upload-outlined" variant="ghost" :loading="uploading" :disabled="busy" @click="upload" />
+                  <MobileButton label="移除衣物照片" icon="ant-design:delete-outlined" variant="ghost" :disabled="busy || uploading" @click="form.fileId = ''" />
+                </view>
+              </template>
+            </view>
+            <view class="item-form-basics">
+              <FormField :required="isRequired('wardrobe', 'name')" label="名称" placeholder="衣物名称" v-model="form.name" :disabled="busy" />
+              <FormField label="衣物分类" kind="selector" :model-value="itemCategoryNames[categories.findIndex((row) => row.id === form.categoryId) + 1] || '未分类'"
+                :options="itemCategoryNames" @update:model-value="chooseCategory" />
+            </view>
+          </view>
+          <view class="ui-field-row">
+            <FormField compact stretch label="颜色" placeholder="如：米白" v-model="form.color" />
+            <FormField compact stretch label="品牌" placeholder="选填" v-model="form.brand" />
+          </view>
+          <view class="ui-field-row">
+            <FormField compact stretch label="尺码" placeholder="如：M、42" v-model="form.size" />
+            <FormField compact stretch label="购入价" placeholder="¥ 0.00" input-type="digit" v-model="form.purchasePrice" />
+          </view>
+          <view class="season-field ui-section">
+            <text class="field-label" :class="themeClass('secondary-text')">适用季节</text>
+            <view class="tabs ui-row">
+              <MobileButton v-for="value in seasons" :key="value" compact :label="'适用季节' + value"
+                :variant="form.season.includes(value) ? 'primary' : 'quiet'" @click="toggleSeason(value)">
+                <text :style="appButtonTextColor(form.season.includes(value))" :class="buttonLabelClasses([''])">{{ value }}</text>
+              </MobileButton>
+            </view>
+          </view>
+          <FormField label="购买日期" kind="date" v-model="form.purchaseDate" />
+          <FormField label="备注" kind="textarea" textarea-size="compact" placeholder="穿搭、保养等，选填" v-model="form.remark" />
+
+    <template #actions>
+      <FormActions>
+        <template #secondary>
+          <ConfirmAction v-if="form.id" label="删除衣物" :message="'确定删除衣物「' + form.name + '」？'" :action="remove" :trigger-disabled="busy || uploading" @success="finish" />
+        </template>
+        <MobileButton label="取消" variant="quiet" :disabled="busy || uploading" @click="cancel" />
+        <MobileButton label="保存衣橱内容" :loading="busy" :disabled="uploading" @click="save" />
+      </FormActions>
+    </template>
+
+  </RecordEditPage>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use './goods-media';
+@use '../../styles/typography' as *;
+@use '../../styles/text-colors' as *;
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+.item-form-heading { flex-direction: row; align-items: flex-start; }
+.item-form-basics { flex: 1; min-width: 0; }
+.photo-field { width: 96px; flex-shrink: 0; }
+// Square photo geometry keeps uploads compact beside the name and category.
+.edit-photo, .photo-upload { width: 96px; height: 96px; border-radius: 12px; }
+.photo-upload {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: $space-inline;
+  margin: 0;
+  padding: $space-inline;
+  @include button-background(#f5f5f5);
+  border: 0;
+}
+.photo-upload-dark { @include button-background(#292c32); }
+.photo-upload-label { @include type-style('caption'); color: $text-secondary-light; }
+.photo-actions { justify-content: space-between; }
+.field-label { @include type-style('label'); color: $text-secondary-light; }
+.season-field { gap: $space-detail; }
+
+.tabs { flex-direction: row; flex-wrap: wrap; }
+.item-placeholder { align-items: center; justify-content: center; }
+.photo-upload { @include borderless-button; }
+.secondary-text-dark { color: $text-secondary-dark; }
+.app-button-label { @include type-style('body'); color: #27272a; }
+.app-button-label-dark { color: #eeeeef; }
+</style>

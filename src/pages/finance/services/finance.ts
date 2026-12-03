@@ -7,6 +7,7 @@ export const deleteExpenses = (idList: string[]) => request('/expense/deleteBatc
 export const fetchFinanceStatistics = (kind: string, period: string = 'Month') => request<any[]>('/' + kind + '/statisticsBy' + period)
 export const importExpenses = (rows: any[]) => request('/expense/saveBatch', 'POST', rows as any)
 export const fetchCards = () => request<any[]>('/bank-cards')
+export const fetchCard = (id: string) => request<any>('/bank-cards/' + encodeURIComponent(id))
 export const fetchBanks = () => request<any[]>('/bank-cards/banks')
 export const fetchCardTags = () => request<any[]>('/bank-cards/tags')
 export const saveCard = (data: Record<string, any>, id: string = '') => request('/bank-cards' + (id ? '/' + encodeURIComponent(id) : ''), id ? 'PUT' : 'POST', data)
