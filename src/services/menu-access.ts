@@ -1,9 +1,63 @@
-import { watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { request } from './api.ts'
 import { isBusinessDestination, lockedMenuPaths } from './life-catalog.ts'
 import { requestUnlock, unlockNavigationRevision, isMenuUnlocked, setMenuChecking } from './secondary-lock.ts'
 import { session } from './session.ts'
 import { cachedMenuAccess, loadMenuAccess } from './menu-access-cache.ts'
+
+function currentPageUrl() {
+  // #ifdef WEB
+  const hash = window.location.hash.slice(1)
+  if (hash.startsWith('/pages/')) return hash
+  // #endif
+  const pages = getCurrentPages()
+  const page = pages[pages.length - 1]
+  if (!page?.route) return ''
+  const route = '/' + page.route
+  const options = (page as any).options
+  if (typeof options?.kind === 'string') return route + '?kind=' + encodeURIComponent(options.kind)
+  if (options?.admin === '1') return route + '?admin=1'
+  return route
+}
+
+/** 直达、回退与解锁过期时，已挂载的页面也按本地菜单锁限制展示。 */
+export function useMenuPageDisplay() {
+  const path = ref('')
+  const initialized = ref(false)
+  const config = ref<Awaited<ReturnType<typeof loadMenuAccess>> | null>(null)
+  const loading = ref(false)
+  const ready = computed(() => initialized.value && (!needsMenuCheck(path.value) || !!config.value))
+  const locked = computed(() => config.value
+    ? lockedMenuPaths(path.value, config.value.menus, config.value.ids).some(menu => !isMenuUnlocked(menu))
+    : false)
+  async function refresh() {
+    if (!initialized.value) {
+      path.value = currentPageUrl()
+      initialized.value = true
+    }
+    if (!needsMenuCheck(path.value)) return
+    const token = session.token
+    loading.value = true
+    try {
+      const current = await loadMenuAccess(request)
+      if (session.token === token) config.value = current
+    } catch (_) {
+      // 配置读取失败时保留页面占位，可手动重试。
+    } finally {
+      if (session.token === token) loading.value = false
+    }
+  }
+  watch(() => session.token, () => {
+    config.value = null
+    loading.value = false
+    if (path.value) void refresh()
+  })
+  async function unlock() {
+    if (!ready.value) await refresh()
+    if (locked.value) await checkMenuAccess(path.value)
+  }
+  return { ready, locked, loading, refresh, unlock }
+}
 
 let warmupInstalled = false
 export function installMenuAccessWarmup() {

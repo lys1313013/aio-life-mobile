@@ -3,12 +3,16 @@ import { computed, onMounted, provide } from 'vue';
 import { session } from '../services/session.ts';
 import { themeClass } from '../services/theme.ts';
 import { useRefreshTheme } from '../services/refresh-theme.ts';
+import { useMenuPageDisplay } from '../services/menu-access.ts';
+import MobileButton from './MobileButton.uvue';
 import SecondaryUnlock from './SecondaryUnlock.uvue';
 provide('mobile-page-inset', true);
 const refreshIndicatorStyle = useRefreshTheme();
 const props = withDefaults(defineProps<{ fullBleed?: boolean; dragScrolling?: boolean; scrollTop?: number; refreshing?: boolean; requiresAuth?: boolean; scrollLocked?: boolean; refreshDisabled?: boolean; paper?: boolean; contentMaxWidth?: number }>(), {
   requiresAuth: true,
 });
+const display = useMenuPageDisplay();
+const pageVisible = computed(() => !props.requiresAuth || (display.ready.value && !display.locked.value));
 const scrollEnabled = computed(() => {
   // H5 仅在 scroll-y 开启时接受 scroll-top；拖动手势自身阻止默认滚动。
   // #ifdef WEB
@@ -22,12 +26,21 @@ const nativeScrollTop = computed(() => Number.isFinite(props.scrollTop) ? props.
 onMounted(() => {
   if (props.requiresAuth && session.initialized && !session.token)
     uni.reLaunch({ url: '/pages/login/index' });
+  if (props.requiresAuth) void display.refresh();
 });
+function retryPageAccess() {
+  void display.unlock().catch((error) => {
+    if (error.message !== '已取消解锁') uni.showToast({ title: error.message || '菜单锁检查失败，请重试', icon: 'none' });
+  });
+}
 const emit = defineEmits(['refresh', 'reachbottom', 'scroll']);
 </script>
 <template>
   <view class="mobile-page" :class="[themeClass('mobile-page'), { 'mobile-page-paper': paper }, themeClass({ 'mobile-page-paper': paper })]">
-    <view v-if="fullBleed" class="mobile-page-full-bleed"><slot /></view>
+    <view v-if="!pageVisible" class="mobile-page-locked">
+      <MobileButton v-if="!display.loading.value" :label="display.ready.value ? '解锁页面' : '重新加载菜单锁'" @click="retryPageAccess" />
+    </view>
+    <view v-else-if="fullBleed" class="mobile-page-full-bleed"><slot /></view>
     <scroll-view
       v-else
       class="mobile-page-scroll"
@@ -42,7 +55,7 @@ const emit = defineEmits(['refresh', 'reachbottom', 'scroll']);
       @scrolltolower="emit('reachbottom')"
       ><view class="mobile-page-content ui-page-inset" :style="contentMaxWidth ? { maxWidth: contentMaxWidth + 'px' } : {}" :class="{ 'mobile-page-content-dragging': dragScrolling }"><slot /></view
     ></scroll-view>
-    <slot name="fixed" />
+    <slot v-if="pageVisible" name="fixed" />
     <SecondaryUnlock />
   </view>
 </template>
@@ -65,6 +78,11 @@ const emit = defineEmits(['refresh', 'reachbottom', 'scroll']);
 .mobile-page-full-bleed {
   flex: 1;
   min-height: 0;
+}
+.mobile-page-locked {
+  flex: 1;
+  align-items: center;
+  justify-content: center;
 }
 .mobile-page-scroll {
   flex: 1;

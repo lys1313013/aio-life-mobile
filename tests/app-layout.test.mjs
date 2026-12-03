@@ -10,7 +10,8 @@ test('未传滚动位置或传入非有限数字时，公共页面不向原生�
   const script = descriptor.scriptSetup.content.replace(/^import .*$/gm, '');
   const prefix = `const input = {}; const computed = fn => ({ get value() { return fn() } });
     const defineProps = () => input, withDefaults = props => props;
-    const provide = () => {}, useRefreshTheme = () => 'black', onMounted = () => {}, defineEmits = () => {};`;
+    const provide = () => {}, useRefreshTheme = () => 'black', onMounted = () => {}, defineEmits = () => {};
+    const useMenuPageDisplay = () => ({ ready: { value: true }, locked: { value: false } });`;
   const code = transformSync(prefix + script + '\nexport { input, nativeScrollTop }', { loader: 'ts', format: 'esm' }).code;
   const m = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
   for (const value of [undefined, null, NaN, Infinity, -Infinity]) {

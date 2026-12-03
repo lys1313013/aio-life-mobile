@@ -7,12 +7,20 @@ const examples = JSON.parse(fs.readFileSync(path.resolve('tests/fixtures/goal-qu
   isPinned: 1,
 }));
 const reply = data => ({ json: { code: 0, message: null, data } });
-async function setup(page, apiMock) {
+async function setup(page, apiMock, locks = []) {
   const rows = examples.map(row => ({ ...row }));
   const state = { previewCalls: [], writes: [], refreshCalls: [], failRefresh: false, holdRefresh: null, previewFail: false };
   apiMock({
     'GET /api/user/info': reply({ id: '101', nickname: '模拟用户' }),
-    'GET /api/auth/secondary-lock/menus': reply([]),
+    'GET /api/auth/secondary-lock/menus': reply(locks),
+    'GET /api/menu/all': reply([
+      { path: '/task/goal', meta: { menuId: 'goal-menu' } },
+      { path: '/finance/income', meta: { menuId: 'income-menu' } },
+    ]),
+    'POST /api/auth/secondary-verify': req => {
+      expect(req.postDataJSON().menuPath).toBe('/task/goal');
+      return reply(null);
+    },
     'GET /api/menu/visuals': reply({ menus: [], cards: {} }),
     'GET /api/goals': () => reply(rows),
     'POST /api/goals/progress/refresh': async req => {
@@ -34,9 +42,24 @@ async function setup(page, apiMock) {
   });
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', JSON.stringify({ type: 'string', data: 'fixture-goal-progress' })));
   await page.goto('/#/pages/tasks/goals');
+  if (locks.includes('goal-menu')) {
+    const unlock = page.getByRole('button', { name: '解锁页面', exact: true });
+    await expect(unlock).toBeVisible();
+    await expect(page.locator('.record-card')).toHaveCount(0);
+    await unlock.click();
+    const dialog = page.getByRole('dialog', { name: '解锁菜单', exact: true });
+    await dialog.locator('input').fill('001234');
+    await dialog.getByRole('button', { name: '确认密码', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  }
   await expect(page.getByRole('button', { name: '编辑目标：' + rows[0].title, exact: true })).toContainText('65%');
   return { state, rows };
 }
+
+test('直达目标页只解锁目标，收入页面锁不影响目标进度', async ({ page, apiMock }) => {
+  await setup(page, apiMock, ['goal-menu', 'income-menu']);
+  await expect(page.locator('.record-card').nth(2)).toContainText('100%');
+});
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`GraphQL目标三场景、配置预览与保存 ${width} ${theme}`, async ({ page, apiMock }, info) => {
     await page.setViewportSize({ width, height: 1000 });

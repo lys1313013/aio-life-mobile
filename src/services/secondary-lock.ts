@@ -1,4 +1,4 @@
-import { reactive, watch } from 'vue'
+import { reactive, ref, watch } from 'vue'
 import { session } from './session.ts'
 // #if defined(APP) || defined(WEB)
 import { configurePageMotion } from './page-motion.ts'
@@ -9,10 +9,16 @@ const pending: Array<{ path: string; token: string; resolve: () => void; reject:
 let navigationRevision = 0
 let lifecycleInstalled = false
 const unlockedPaths = new Map<string, number>()
+const unlockTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const unlockVersion = ref(0)
 export function setMenuChecking(value: boolean) {
   secondaryLock.checking = value
 }
-export function isMenuUnlocked(path: string) { return (unlockedPaths.get(path) || 0) > Date.now() }
+export function isMenuUnlocked(path: string) {
+  // 让展示在授权到期时重新求值。
+  void unlockVersion.value
+  return (unlockedPaths.get(path) || 0) > Date.now()
+}
 export function unlockNavigationRevision() { return navigationRevision }
 export function invalidateUnlocks() { navigationRevision++; cancelUnlock(); setMenuChecking(false) }
 function resumeNavigation(name: string, options: any) {
@@ -72,7 +78,7 @@ function next() {
 export function requestUnlock(path: string, token: string): Promise<void> {
   if (!path.startsWith('/') || token !== session.token) return Promise.reject(new Error('登录状态已变化，请重试'))
   // 接口再次要求验证时，撤销此前的本地解锁记录。
-  unlockedPaths.delete(path)
+  if (unlockedPaths.delete(path)) unlockVersion.value++
   return new Promise((resolve, reject) => {
     pending.push({ path, token, resolve, reject })
     if (!secondaryLock.visible) next()
@@ -82,7 +88,20 @@ export function finishUnlock() {
   const path = secondaryLock.menuPath
   const token = secondaryLock.token
   // 与服务端 30 分钟解锁期一致，提前少量过期避免边界漂移。
-  if (token === session.token) unlockedPaths.set(path, Date.now() + 29 * 60 * 1000)
+  if (token === session.token) {
+    const ttl = 29 * 60 * 1000
+    const expires = Date.now() + ttl
+    const timer = unlockTimers.get(path)
+    if (timer !== undefined) clearTimeout(timer)
+    unlockedPaths.set(path, expires)
+    unlockVersion.value++
+    unlockTimers.set(path, setTimeout(() => {
+      if (unlockedPaths.get(path) !== expires) return
+      unlockTimers.delete(path)
+      unlockedPaths.delete(path)
+      unlockVersion.value++
+    }, ttl))
+  }
   for (let i = pending.length - 1; i >= 0; i--) {
     if (pending[i].path === path && pending[i].token === token) {
       const [item] = pending.splice(i, 1)
@@ -96,4 +115,10 @@ export function cancelUnlock() {
   for (const item of pending.splice(0)) item.reject(new Error('已取消解锁'))
   next()
 }
-watch(() => session.token, () => { unlockedPaths.clear(); invalidateUnlocks() }, { flush: 'sync' })
+watch(() => session.token, () => {
+  for (const timer of unlockTimers.values()) clearTimeout(timer)
+  unlockTimers.clear()
+  unlockedPaths.clear()
+  unlockVersion.value++
+  invalidateUnlocks()
+}, { flush: 'sync' })

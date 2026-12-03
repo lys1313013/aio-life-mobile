@@ -124,7 +124,7 @@ export function matchesNativeMenu(url, path) {
 }
 
 export function isBusinessDestination(url) {
-  return [...Object.keys(nativePages), '/time/time-tracker']
+  return [...Object.keys(nativePages), '/time/time-tracker', '/workspace', '/profile']
     .some((path) => matchesNativeMenu(url, path));
 }
 
