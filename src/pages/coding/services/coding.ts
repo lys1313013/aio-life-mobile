@@ -1,9 +1,11 @@
+import type { UserThirdPartyAccountVO } from '../../../services/api-payload.ts'
+
 import { request } from '../../../services/domains/session-guard.ts'
 import { queryPath } from '../../../services/query-path.ts'
 import { openExternalLink } from '../../../services/external-link.ts'
 
 // 三端统一读取当前账号绑定的数据；平台凭证只由服务端使用。
-export const fetchCodingBindings = () => request<any[]>(queryPath('/userbinds/list', { includeToken: false }))
+export const fetchCodingBindings = () => request<UserThirdPartyAccountVO[]>('/userbinds/list')
 export const fetchCommits = (page = 1) => request<any[]>(queryPath('/github/recent-commits', { page, pageSize: 20 }))
 export const fetchCsdnStats = (username: string) => request<any>(queryPath('/csdn/stats', { username }))
 export const fetchCsdnArticles = (username: string, limit = 20) => request<any[]>(queryPath('/csdn/articles', { username, limit }))

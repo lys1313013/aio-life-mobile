@@ -32,7 +32,7 @@ for (const platform of ['mp-weixin', 'android', 'h5']) test(`${platform} 编程�
   await f.service.fetchCsdnStats('fixture')
   await f.service.fetchCsdnArticles('fixture')
   assert.deepEqual(f.calls, [
-    '/userbinds/list?includeToken=false', '/github/calendar', '/github/repos?page=1',
+    '/userbinds/list', '/github/calendar', '/github/repos?page=1',
     '/github/repository/contributors?name=repo-name', '/github/repository/info?name=repo-name',
     ...['profile', 'contest', 'calendar', 'daily', 'recent'].map(section => '/leetcode/data/' + section),
     '/csdn/stats?username=fixture', '/csdn/articles?username=fixture&limit=20',
