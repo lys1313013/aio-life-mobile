@@ -52,11 +52,13 @@ try {
     const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme });
     const page = await context.newPage(), errors = [], uploads = [], writes = [];
     let failUpload = true, failSave = true, releaseUpload;
+    let savedId = null;
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'avatar-fixture'));
     await page.route(origin + '/api/auth/secondary-lock/menus', route => route.fulfill({ json: { code: 0, data: [] } }));
     await page.route(origin + '/api/user/info', route => route.fulfill({ json: { code: 0, data: {
-      id: '9223372036854775807', nickname: '模拟用户', introduction: '模拟签名', email: 'fixture@example.com', avatarFileId: null, avatarUrl: ''
+      id: '9223372036854775807', nickname: '模拟用户', introduction: '模拟签名', email: 'fixture@example.com',
+      avatarFileId: savedId, avatarUrl: savedId ? '/fixture-avatar.png' : ''
     } } }));
     await page.route(origin + '/fixture-avatar.png', route => route.fulfill({ contentType: 'image/png', body: png }));
     await page.route(origin + '/api/file/upload', async route => {
@@ -65,10 +67,11 @@ try {
       assert.match(route.request().postDataBuffer().toString(), /name="bizType"\r\n\r\navatar/);
       if (failUpload) return route.fulfill({ json: { code: 1, message: '模拟头像上传失败' } });
       await new Promise(resolve => { releaseUpload = resolve; });
-      return route.fulfill({ json: { code: 0, data: { id, fileUrl: '/fixture-avatar.png' } } });
+      return route.fulfill({ json: { code: 0, data: { id, fileUrl: '/api/file/preview/' + id } } });
     });
     await page.route(origin + '/api/users', route => {
       writes.push(route.request().postDataJSON());
+      if (!failSave) savedId = writes.at(-1).avatarFileId;
       return route.fulfill({ json: failSave ? { code: 1, message: '模拟保存失败' } : { code: 0, data: null } });
     });
     await page.goto(origin + '/#/pages/profile-settings/settings');
@@ -100,14 +103,17 @@ try {
     await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
     await button.evaluate((el, avatarUrl) => el.__vueParentComponent.emit('chooseavatar', { detail: { avatarUrl } }), blob);
     releaseUpload();
-    await expect(page.locator('.settings-avatar img')).toHaveAttribute('src', '/fixture-avatar.png');
+    await expect(page.locator('.settings-avatar img')).toHaveAttribute('src', blob);
+    await expect(page.locator('.settings-avatar img')).toHaveJSProperty('naturalWidth', 72);
     assert.equal(uploads.length, 2); assert.equal(writes.length, 0);
     await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(page.getByRole('alert')).toHaveText('模拟保存失败');
-    await expect(page.locator('.settings-avatar img')).toHaveAttribute('src', '/fixture-avatar.png');
+    await expect(page.locator('.settings-avatar img')).toHaveAttribute('src', blob);
     failSave = false;
     await page.getByRole('button', { name: '保存', exact: true }).click();
     await page.waitForFunction(() => window.__avatarSaved === true);
+    await page.reload();
+    await expect(page.locator('.settings-avatar img')).toHaveAttribute('src', '/fixture-avatar.png');
     await page.evaluate(() => uni.hideToast());
     await expect(page.locator('.uni-toast')).toBeHidden();
     await expect(page.locator('.settings-avatar img')).toHaveJSProperty('naturalWidth', 72);

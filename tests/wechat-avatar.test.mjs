@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { transformSync } from 'esbuild';
-import { ref, computed, watch, reactive, effectScope } from 'vue';
+import { ref, computed, nextTick, watch, reactive, effectScope } from 'vue';
 
 // 执行真实页面及上传接口，只模拟平台 I/O 和页面生命周期。
 const pageSource = (await readFile(new URL('../src/pages/profile-settings/settings.uvue', import.meta.url), 'utf8'))
@@ -13,13 +13,14 @@ const contract = await readFile(new URL('../src/services/contract.ts', import.me
 const { isAttachmentKey, readResponse } = await import(`data:text/javascript;base64,${Buffer.from(contract).toString('base64')}`);
 const compile = source => transformSync(source, { loader: 'ts' }).code;
 const createUpload = new Function('uni', 'session', 'clearSession', 'readResponse', 'isAttachmentKey', 'baseURL', compile('function uploadAvatar' + apiSource) + '\nreturn uploadAvatar;');
-const createPage = new Function('ref', 'computed', 'watch', 'onShow', 'onHide', 'onUnload', 'fetchUser', 'request', 'uploadAvatar', 'restoreSession', 'session', 'uni', compile('const usePageRefresh = load => load;\n' + pageSource) + '\nreturn { form, ready, uploading, saving, errorText, beginAvatarSelection, chooseAvatar, avatarError, save };');
+const createPage = new Function('ref', 'computed', 'watch', 'nextTick', 'getCurrentPages', 'onShow', 'onHide', 'onUnload', 'fetchUser', 'request', 'uploadAvatar', 'restoreSession', 'session', 'uni', compile('const usePageRefresh = load => load;\n' + pageSource) + '\nreturn { form, ready, uploading, saving, errorText, beginAvatarSelection, chooseAvatar, avatarError, save };');
 const oldId = '11111111-1111-4111-8111-111111111111', newId = '22222222-2222-4222-8222-222222222222';
+const publicUrl = '/api/f/' + 'a'.repeat(64) + '.png';
 const tick = () => new Promise(resolve => setImmediate(resolve));
 async function fixture(t) {
   const scope = effectScope(); t.after(() => scope.stop());
   const hooks = {}, uploads = [], writes = [], navigations = [], choices = [];
-  const control = { saveError: false };
+  const control = { saveError: false, infoError: false, pages: [{ route: 'pages/profile-settings/settings' }] };
   const session = reactive({ token: 'fixture-a', user: null });
   const profile = { nickname: '模拟用户', introduction: '模拟签名', avatarFileId: oldId, avatarUrl: '/old.png' };
   const uni = {
@@ -27,14 +28,21 @@ async function fixture(t) {
     reLaunch: options => navigations.push(options.url), navigateBack: () => navigations.push('back'), showToast() {},
   };
   const upload = createUpload(uni, session, () => { session.token = ''; }, readResponse, isAttachmentKey, 'https://fixture.invalid/api');
-  const page = scope.run(() => createPage(ref, computed, watch,
+  const page = scope.run(() => createPage(ref, computed, watch, nextTick, () => control.pages,
     fn => { hooks.show = fn; }, fn => { hooks.hide = fn; }, fn => { hooks.unload = fn; },
-    async () => { session.user = { ...profile }; return { ...profile }; },
-    async (path, method, body) => { writes.push({ path, method, body }); if (control.saveError) throw Error('模拟保存失败'); Object.assign(profile, body); },
+    async () => {
+      if (control.infoError) throw Error('模拟读取资料失败');
+      session.user = { ...profile }; return { ...profile };
+    },
+    async (path, method, body) => {
+      writes.push({ path, method, body });
+      if (control.saveError) throw Error('模拟保存失败');
+      Object.assign(profile, body, { avatarUrl: body.avatarFileId === newId ? publicUrl : profile.avatarUrl });
+    },
     upload, () => {}, session, uni));
   hooks.show(); await tick(); assert.equal(page.ready.value, true);
   const select = (url = 'wxfile://tmp/avatar.png') => { page.beginAvatarSelection(); return page.chooseAvatar({ detail: { avatarUrl: url } }); };
-  const succeed = (index = uploads.length - 1, data = { id: newId, fileUrl: '/new.png' }) => uploads[index].success({ statusCode: 200, data: JSON.stringify({ code: 0, data }) });
+  const succeed = (index = uploads.length - 1, data = { id: newId, fileUrl: '/api/file/preview/' + newId }) => uploads[index].success({ statusCode: 200, data: JSON.stringify({ code: 0, data }) });
   return { page, session, profile, hooks, uploads, writes, navigations, choices, control, select, succeed };
 }
 
@@ -50,10 +58,24 @@ test('微信头像上传使用临时文件、鉴权和 avatar 类型；仅保存
   assert.equal(f.writes.length, 0);
   await p.save(); assert.equal(f.writes.length, 0);
   f.succeed(); await pending;
-  assert.equal(p.uploading.value, false); assert.equal(p.form.value.avatarUrl, '/new.png');
+  assert.equal(p.uploading.value, false); assert.equal(p.form.value.avatarUrl, 'wxfile://tmp/avatar.png');
+  assert.equal(f.session.user.avatarUrl, '/old.png');
   await p.save();
   assert.deepEqual(f.writes, [{ path: '/users', method: 'PUT', body: { nickname: '新昵称', introduction: '新签名', avatarFileId: newId } }]);
   assert.deepEqual(f.navigations, ['back']);
+  assert.equal(f.session.user.avatarUrl, publicUrl);
+});
+
+test('保存已完成但资料回读失败时不把临时头像写入会话，重试取得公开地址', async t => {
+  const f = await fixture(t);
+  const pending = f.select(); f.succeed(); await pending;
+  f.control.infoError = true; await f.page.save();
+  assert.equal(f.profile.avatarFileId, newId);
+  assert.equal(f.session.user.avatarUrl, '/old.png');
+  assert.equal(f.page.form.value.avatarUrl, 'wxfile://tmp/avatar.png');
+  assert.match(f.page.errorText.value, /模拟读取资料失败/);
+  f.control.infoError = false; await f.page.save();
+  assert.equal(f.session.user.avatarUrl, publicUrl);
 });
 
 test('取消、空头像和重复回调不上传；上传中不能重复选择或保存', async t => {
@@ -91,11 +113,21 @@ test('上传返回错误文件 ID 不覆盖旧头像，保存失败可直接重�
   f.control.saveError = false; await p.save(); assert.deepEqual(f.navigations, ['back']);
 });
 
+test('微信系统相册返回同一编辑页后继续上传并保留草稿', async t => {
+  const f = await fixture(t), p = f.page;
+  p.form.value.nickname = '未保存的昵称';
+  p.beginAvatarSelection(); f.hooks.hide(); await tick(); f.hooks.show(); await tick();
+  const pending = p.chooseAvatar({ detail: { avatarUrl: 'wxfile://tmp/album.png' } });
+  assert.equal(f.uploads.length, 1); f.succeed(); await pending;
+  assert.equal(p.form.value.avatarFileId, newId); assert.equal(p.form.value.nickname, '未保存的昵称');
+});
+
 for (const stage of ['选择中', '上传中']) test(`${stage}离页及返回后不接收旧头像`, async t => {
   const f = await fixture(t), p = f.page;
   p.beginAvatarSelection();
   const pending = stage === '上传中' ? p.chooseAvatar({ detail: { avatarUrl: 'wxfile://old' } }) : null;
-  f.hooks.hide(); f.hooks.show(); await tick();
+  f.hooks.hide(); f.control.pages.push({ route: 'pages/home/index' }); await tick();
+  f.control.pages.pop(); f.hooks.show(); await tick();
   if (pending) { f.succeed(); await pending; }
   else await p.chooseAvatar({ detail: { avatarUrl: 'wxfile://old' } });
   assert.equal(p.form.value.avatarFileId, oldId); assert.equal(p.uploading.value, false);

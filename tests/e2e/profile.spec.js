@@ -307,7 +307,8 @@ test('头像通过统一上传接口保存，携带鉴权且不改写邮箱', as
     expect(route.request().headers().authorization).toBe('Bearer profile-fixture');
     expect(route.request().postDataBuffer().toString()).toContain('name="bizType"\r\n\r\navatar');
     uploaded = true;
-    await route.fulfill({ json: { code: 0, data: { id: 'a1b2c3d4-1234-4abc-8def-1234567890ab', fileUrl: '/avatar-fixture.png' } } });
+    const id = 'a1b2c3d4-1234-4abc-8def-1234567890ab';
+    await route.fulfill({ json: { code: 0, data: { id, fileUrl: '/api/file/preview/' + id } } });
   });
   await page.locator('.profile-avatar').click();
   await expect(page.locator('[aria-label="昵称"] input')).toHaveValue('测试用户');
@@ -317,9 +318,11 @@ test('头像通过统一上传接口保存，携带鉴权且不改写邮箱', as
   await expect(page.getByRole('button', { name: '选择头像图片', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '更换头像', exact: true }).click();
   await (await chooser).setFiles({ name: 'fixture.png', mimeType: 'image/png', buffer: png });
-  await expect(page.locator('.settings-avatar img')).toHaveAttribute('src', '/avatar-fixture.png');
+  await expect(page.locator('.settings-avatar img')).toHaveAttribute('src', /^blob:/);
+  await expect(page.locator('.settings-avatar img')).toHaveJSProperty('naturalWidth', 1);
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page).toHaveURL(/pages\/profile\/index/);
+  await expect(page.locator('.profile-avatar img')).toHaveAttribute('src', '/avatar-fixture.png');
   expect(uploaded).toBe(true);
   expect(state.writes.at(-1).data.avatarFileId).toBe('a1b2c3d4-1234-4abc-8def-1234567890ab');
   expect(state.writes.at(-1).data.avatar).toBeUndefined();

@@ -6,7 +6,7 @@ import FormActions from '../../components/FormActions.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
 import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
 import { themeClass } from '../../services/theme.ts'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import PageHeader from '../../components/PageHeader.uvue'
 import { fetchUser, request, uploadAvatar } from '../../services/api.ts'
@@ -21,7 +21,8 @@ const loadError = ref('')
 const form = ref<{ nickname: string; introduction: string; avatarFileId: string | null; avatarUrl: string }>({ nickname: '', introduction: '', avatarFileId: null, avatarUrl: '' })
 const email = computed(() => session.user?.email || '未设置')
 let active = false, revision = 0
-let avatarSelection: { token: string; version: number } | null = null
+function topPage() { return getCurrentPages().slice(-1)[0] }
+let avatarSelection: { token: string; version: number; page: ReturnType<typeof topPage> } | null = null
 function clearPage() {
   revision++
   avatarSelection = null
@@ -42,7 +43,14 @@ watch(() => session.token, () => {
   clearPage()
   if (active && session.token) load()
 }, { flush: 'sync' })
-onHide(suspend)
+onHide(() => {
+  const selection = avatarSelection
+  if (!selection) { suspend(); return }
+  // 微信相册也会隐藏页面。等路由栈更新后，仅在编辑页已离开栈顶时废弃选择。
+  nextTick(() => {
+    if (selection.version === revision && topPage() !== selection.page) suspend()
+  })
+})
 onUnload(() => { suspend(); clearPage() })
 const refreshOnShow = usePageRefresh(load, { loading: () => loading.value, error: () => loadError.value, keys: () => ['users', 'user'] })
 onShow(() => {
@@ -52,7 +60,7 @@ onShow(() => {
     uni.reLaunch({ url: '/pages/login/index' })
     return
   }
-  refreshOnShow()
+  if (!avatarSelection) refreshOnShow()
 })
 function current(token, version) { return active && token === session.token && version === revision }
 function failure(error) {
@@ -95,7 +103,9 @@ async function uploadSelectedAvatar(filePath: string, token: string, version: nu
     const uploaded = await uploadAvatar(filePath)
     if (current(token, version)) {
       form.value.avatarFileId = uploaded.id
-      form.value.avatarUrl = uploaded.fileUrl
+      // 未绑定附件的预览需要鉴权，编辑时直接显示选择器返回的图片。
+      form.value.avatarUrl = filePath
+      uni.showToast({ title: '保存后头像生效', icon: 'none' })
     }
   } catch (error) {
     if (current(token, version)) failure(error)
@@ -105,13 +115,13 @@ async function uploadSelectedAvatar(filePath: string, token: string, version: nu
 }
 function beginAvatarSelection() {
   if (!active || uploading.value || saving.value || !ready.value) return
-  avatarSelection = { token: session.token, version: revision }
+  avatarSelection = { token: session.token, version: revision, page: topPage() }
 }
 function chooseAvatar(event: { detail?: { avatarUrl?: string } }) {
   const selection = avatarSelection
   avatarSelection = null
   const filePath = event.detail?.avatarUrl
-  if (!selection || !filePath) return
+  if (!selection || !filePath || selection.page !== topPage()) return
   return uploadSelectedAvatar(filePath, selection.token, selection.version)
 }
 function avatarError(event: { detail?: { errMsg?: string } }) {
@@ -135,9 +145,7 @@ async function save() {
   try {
     await request('/users', 'PUT', data)
     if (!current(token, version)) return
-    if (session.user)
-      session.user = { ...session.user, ...data, avatarUrl: form.value.avatarUrl, name: nickname }
-    // 保存绑定后重新获取服务端公共 URL，避免继续展示临时上传预览地址。
+    // 个人页使用保存后服务端返回的公开头像。
     await fetchUser()
     if (!current(token, version)) return
     uni.showToast({ title: '已保存', icon: 'success' })
