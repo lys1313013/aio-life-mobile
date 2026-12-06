@@ -2,10 +2,11 @@ const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures.js');
 const lockedId = '9223372036854775807';
 async function setup(page, initial = {}) {
-  const state = { verified: [], reads: 0, checks: 0, trees: 0, ids: [lockedId], failCheck: false, delayCheck: null, requireUnlock: false, unlocked: false, ...initial };
+  const state = { verified: [], reads: 0, overviewReads: 0, checks: 0, trees: 0, ids: [lockedId], failCheck: false, delayCheck: null, requireUnlock: false, unlocked: false, ...initial };
   await page.route(/http:\/\/127\.0\.0\.1:\d+\/api\//, async (route) => {
     const path = new URL(route.request().url()).pathname;
     let data = dashboardFixture(path) ?? [];
+    if (path === '/api/dashboard/tasks') state.overviewReads++;
     if (path === '/api/auth/login') data = { accessToken: 'unlock-fixture' };
     if (path === '/api/user/info') data = { id: 'fixture', nickname: '菜单锁测试' };
     if (path === '/api/quick-nav/candidates') data = [{ menuId: 'memo', path: '/my-hub/memo', title: '笔记' }];
@@ -16,7 +17,13 @@ async function setup(page, initial = {}) {
       if (state.failCheck) return route.fulfill({ json: { code: 1, message: '菜单锁检查失败' } });
       data = state.ids;
     }
-    if (path === '/api/menu/all') { state.trees++; data = [{ path: '/my-hub', meta: { menuId: lockedId }, children: [{ path: '/my-hub/memo', meta: { menuId: 'memo' } }] }]; }
+    if (path === '/api/menu/all') {
+      state.trees++;
+      data = [
+        { path: '/workspace', meta: { menuId: 'workspace-fixture' } },
+        { path: '/my-hub', meta: { menuId: lockedId }, children: [{ path: '/my-hub/memo', meta: { menuId: 'memo' } }] },
+      ];
+    }
     if (path === '/api/auth/secondary-verify') {
       const body = route.request().postDataJSON();
       state.verified.push(body);
@@ -101,10 +108,33 @@ test('我的入口不重复请求菜单锁，检查服务失败也可进入个�
   await expect(page.getByRole('dialog', { name: '解锁菜单', exact: true })).toHaveCount(0);
 });
 
+for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
+  test(`登录可进入首页外壳，首页数据须在工作台解锁后读取 ${width} ${theme}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: theme });
+    const state = await setup(page, { ids: ['workspace-fixture'] });
+    await page.locator('uni-tabbar').getByText('首页', { exact: true }).click();
+    const unlock = page.getByRole('button', { name: '解锁首页', exact: true });
+    await expect(unlock).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath('workspace-locked.png') });
+    await expect(page.getByRole('button', { name: '每日一题标题', exact: true })).toHaveCount(0);
+    expect(state.overviewReads).toBe(0);
+
+    await unlock.click();
+    const modal = page.getByRole('dialog', { name: '解锁菜单', exact: true });
+    await modal.locator('input').fill('001234');
+    await modal.getByRole('button', { name: '确认密码', exact: true }).click();
+    await expect(page.getByRole('button', { name: '每日一题标题', exact: true })).toBeVisible();
+    expect(state.verified).toEqual([{ menuPath: '/workspace', password: '001234' }]);
+    expect(state.overviewReads).toBe(1);
+  });
+}
+
 test('预取失败可进入全部页，点击重试失败不进入菜单，迟到检查不能覆盖新导航', async ({ page }) => {
   const state = await setup(page, { failCheck: true });
   // 首屏预取失败不阻塞导航；点击受保护菜单时再重试，成功缓存场景不重复检查。
   await expect.poll(() => state.checks).toBe(1);
+  expect(state.overviewReads).toBe(0);
   await page.getByRole('button', { name: '笔记', exact: true }).click();
   await expect(page.getByText('菜单锁检查失败', { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/pages\/life\/index/);
@@ -157,21 +187,26 @@ test('无锁结果缓存，重复进入不再检查；服务端2001仍触发解�
 test('冷启动慢检查复用预取请求，无全局遮罩且解锁前不读取业务数据', async ({ page }) => {
   let release;
   const delayCheck = new Promise((resolve) => { release = resolve; });
-  const state = await setup(page, { delayCheck });
-  await page.getByRole('button', { name: '笔记', exact: true }).click();
-  await expect(page.locator('.page-navigation [role="status"]')).toBeVisible();
-  await expect(page.locator('uni-loading')).toHaveCount(0);
-  await expect(page.getByText('检查菜单锁', { exact: true })).toHaveCount(0);
-  await expect(page).toHaveURL(/pages\/life\/index/);
-  expect(state.checks).toBe(1);
-  expect(state.reads).toBe(0);
-  for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
-    await page.setViewportSize({ width, height: 900 });
-    await page.emulateMedia({ colorScheme: theme });
+  let state;
+  try {
+    state = await setup(page, { delayCheck });
+    expect(state.overviewReads).toBe(0);
+    await page.getByRole('button', { name: '笔记', exact: true }).click();
     await expect(page.locator('.page-navigation [role="status"]')).toBeVisible();
-    await page.screenshot({ path: `artifacts/secondary-unlock-guard/check-${width}-${theme}.png` });
+    await expect(page.locator('uni-loading')).toHaveCount(0);
+    await expect(page.getByText('检查菜单锁', { exact: true })).toHaveCount(0);
+    await expect(page).toHaveURL(/pages\/life\/index/);
+    expect(state.checks).toBe(1);
+    expect(state.reads).toBe(0);
+    for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme: theme });
+      await expect(page.locator('.page-navigation [role="status"]')).toBeVisible();
+      await page.screenshot({ path: `artifacts/secondary-unlock-guard/check-${width}-${theme}.png` });
+    }
+  } finally {
+    release();
   }
-  release();
   await expect(page.getByRole('dialog', { name: '解锁菜单', exact: true })).toBeVisible();
   await expect(page.locator('.page-navigation [role="status"]')).toHaveCount(0);
   expect(state.reads).toBe(0);

@@ -35,8 +35,11 @@ for (const width of [390, 768, 1280]) for (const colorScheme of ['light', 'dark'
     expect(boxes[0].height / boxes[0].width).toBeCloseTo(0.625, 2);
     await page.screenshot({ path: info.outputPath('video.png') });
     await activeVideo.getByRole('button', { name: /^编辑视频：/ }).first().press('Enter');
-    await expect(page.getByRole('dialog')).toBeVisible();
-    await page.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(page).toHaveURL(/pages\/records\/video-edit\?id=1$/);
+    const editor = page.getByRole('region', { name: '编辑学习视频', exact: true });
+    await expect(editor.getByRole('textbox', { name: '标题', exact: true })).toHaveValue(state.video[0].title);
+    await editor.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(page).toHaveURL(/pages\/records\/video$/);
 
     await page.clock.install({ time: new Date('2026-11-11T10:00:00Z') });
     await page.route('**/weread-fixture-cover.jpg', route => route.fulfill({ contentType: 'image/jpeg', body: bookCover }));

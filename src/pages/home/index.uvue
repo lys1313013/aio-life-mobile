@@ -139,6 +139,7 @@ const businessCardRefs = ref<Record<string, any>>({})
 const homeSections = computed(() => cardOrder.ordered('section', homeCardPreferences.items.filter(item => item.group === 'section' && item.isEnabled)))
 const sectionEnabled = (key: string) => homeCards.enabled('section.' + (key === 'commits' ? 'github' : key))
 const businessActive = ref(false)
+const workspaceLocked = ref(false)
 const loading = ref(false)
 // 排序须等待整页布局稳定；卡片交互只等待公共准备完成，不能被其他卡片的慢请求禁用。
 const interactionDisabled = computed(() => !businessActive.value || !!homeCardPreferences.busy || businessSorting.value || quickNavEditing.value || !!cardOrder.dragging.value)
@@ -390,7 +391,7 @@ watch(() => session.token, () => {
   cardOrder.cancel(); homeScheduler.clear()
   githubProfile.value = ''
   homeGeneration++; refreshTask = null; cards.value = []; githubBound.value = false
-  businessActive.value = false; overview.loading = false; overview.loaded = false
+  businessActive.value = false; workspaceLocked.value = false; overview.loading = false; overview.loaded = false
   dependenciesLoadedAt = 0; timeDate.value = ''; selectedTimeDate.value = ''; clearTimeDays(); timeSwipe.cancel(); loading.value = false
   preferencesRevision = profileRevision = overviewRevision = -1
   for (const key of Object.keys(cardRevisions)) delete cardRevisions[key]
@@ -494,7 +495,7 @@ function showHome() {
   if (minuteTimer) clearInterval(minuteTimer)
   minuteTimer = setInterval(tickTime, 60000)
   const recordChange = takeRecordChange()
-  if (!dependenciesLoadedAt || Date.now() - dependenciesLoadedAt >= HOME_DEPENDENCIES_TTL_MS || !homeCardPreferences.ready
+  if (workspaceLocked.value || blockedHomePath([]) || !dependenciesLoadedAt || Date.now() - dependenciesLoadedAt >= HOME_DEPENDENCIES_TTL_MS || !homeCardPreferences.ready
     || homeCardPreferences.error || preferencesRevision !== homeDataRevision('preferences') || errorText.value) {
     void refresh()
     return
@@ -571,9 +572,18 @@ async function loadHome() {
   const token = session.token
   try {
     const profileVersion = homeDataRevision('profile'), preferenceVersion = homeDataRevision('preferences')
-    await Promise.all([fetchUser(), homeCards.load(), menuVisuals.load(request, true), loadMenuAccess(path => request(path, 'GET', null, true, null, true))])
-    if (!homeCardPreferences.ready || homeCardPreferences.error) throw new Error(homeCardPreferences.error || '首页设置加载失败')
+    const [access] = await Promise.all([
+      loadMenuAccess(path => request(path, 'GET', null, true, null, true)),
+      fetchUser(), homeCards.load(), menuVisuals.load(request, true),
+    ])
     if (!isCurrent(token) || generation !== homeGeneration) return
+    workspaceLocked.value = !!blockedHomePath([], access)
+    if (workspaceLocked.value) {
+      businessActive.value = false
+      discardExpiredHomeContent()
+      return
+    }
+    if (!homeCardPreferences.ready || homeCardPreferences.error) throw new Error(homeCardPreferences.error || '首页设置加载失败')
     profileRevision = profileVersion; preferencesRevision = preferenceVersion
     // 公共数据就绪后即可进入明细，慢卡片的请求由各自的状态在返回时续载。
     dependenciesLoadedAt = Date.now()
@@ -593,6 +603,9 @@ async function loadHome() {
   } finally {
     if (generation === homeGeneration) { loading.value = false; syncHomeSchedule(); if (active) homeScheduler.resume() }
   }
+}
+function unlockWorkspace() {
+  void unlockHomeCard(['/pages/home/index'], refresh, () => active && workspaceLocked.value)
 }
 async function loadOverview() {
   if (!active || !session.token || overview.loading) return
@@ -937,7 +950,10 @@ function trendLines(points) {
         ><view v-if="overview.error" class="global-error" role="alert"
           ><text class="failure-text" :class="themeClass('failure-text')">{{ overview.error }}</text
           ><button hover-class="none" role="button" class="text-button ui-pad-sm" @click="loadOverview"><text :class="buttonLabelClasses(['text-button ui-pad-sm'])">重试统计卡片</text></button></view
-        ><view v-if="homeCardPreferences.ready" class="overview-grid">
+        ><view v-if="workspaceLocked" class="ui-row">
+          <MobileButton label="解锁首页" :disabled="loading" @click="unlockWorkspace" />
+        </view>
+        <view v-if="!workspaceLocked && homeCardPreferences.ready" class="overview-grid">
           <HomeCardSortCell
             v-if="(loading || overview.loading) && !overview.loaded"
             v-for="item in homeCardPreferences.items.filter(item => item.group === 'overview' && item.isEnabled)"
@@ -982,8 +998,8 @@ function trendLines(points) {
                 }}</text></view
               >
             </view>
-          </HomeCardSortCell><SecondaryUnlock />
-  </view><view v-if="homeCardPreferences.ready" class="section-grid"><HomeCardSortCell v-for="section in homeSections" :key="section.cardKey" :visible="sectionVisible(section)" :card-key="section.cardKey" :title="section.title" group="section" :order="cardOrder" :disabled="orderDisabled">
+          </HomeCardSortCell>
+  </view><view v-if="!workspaceLocked && homeCardPreferences.ready" class="section-grid"><HomeCardSortCell v-for="section in homeSections" :key="section.cardKey" :visible="sectionVisible(section)" :card-key="section.cardKey" :title="section.title" group="section" :order="cardOrder" :disabled="orderDisabled">
           <view v-if="section.cardKey === 'section.time'" class="section-content ui-pad-xs"
             ><DashboardSection
               title="时迹" :caption="timeDayLabel === '今日' ? '' : timeDayLabel" title-label="查看时迹" :icon="menuVisuals.visual('section.time').icon" :icon-color="menuVisuals.visual('section.time').iconColor"
@@ -1209,6 +1225,7 @@ function trendLines(points) {
         <MobileButton label="隐藏卡片" variant="primary" :loading="hidingCard" @click="hideCard" />
       </FormActions></template>
     </AdaptiveModal></ModalMotion>
+    <SecondaryUnlock />
   </view>
   </TabPage>
 </template>

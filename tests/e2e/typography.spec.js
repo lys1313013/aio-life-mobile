@@ -32,10 +32,10 @@ for (const width of [390, 768, 1440]) {
       await filter.getByRole('button', { name: '关闭筛选', exact: true }).click();
       await expect(filter).toBeHidden();
 
-      // soft 外观使用相同的表单尺度；无标题弹窗的操作文字直接应用语义角色。
+      // 设备编辑页的表单字段和操作文字直接应用对应的排版角色。
       await page.goto('/#/pages/goods/devices');
       await page.getByRole('button', { name: '新增设备', exact: true }).click();
-      const dialog = page.getByRole('dialog');
+      const dialog = page.getByRole('region', { name: '新增设备', exact: true });
       await expectRole(dialog.locator('.device-editor-action'), 'body');
       await expectRole(dialog.locator('.form-field-label'), 'label');
       await expectRole(dialog.locator('.form-field-picker-value'), 'body');

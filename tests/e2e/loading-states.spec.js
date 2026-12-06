@@ -177,6 +177,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
     const pending = gate();
     await page.route('**/api/**', async request => {
       const path = new URL(request.request().url()).pathname;
+      if (path === '/api/auth/secondary-lock/menus') return request.fulfill({ json: { code: 0, data: [] } });
       if (path === '/api/user/info' && !['profile-settings/settings', 'profile/index'].includes(route)) return request.fulfill({ json: { code: 0, data: { id: '1', nickname: '模拟用户', roles: ['admin'] } } });
       await pending.promise;
       await request.fulfill({ json: { code: 0, data: [] } });
@@ -271,7 +272,7 @@ test('all asynchronous business pages expose loading placeholders', async ({ con
       if (path === '/api/user/info') return request.fulfill({ json: { code: 0, data: { id: '1', nickname: '模拟用户', roles: ['admin'] } } });
       if (route === 'home/index' && path === '/api/home/cards') return request.fulfill({ json: { code: 0, data: dashboardFixture(path) } });
       if (route === 'home/index' && path === '/api/menu/visuals') return request.fulfill({ json: { code: 0, data: { menus: [], cards: {} } } });
-      if (route === 'home/index' && path === '/api/auth/secondary-lock/menus') return request.fulfill({ json: { code: 0, data: [] } });
+      if (path === '/api/auth/secondary-lock/menus') return request.fulfill({ json: { code: 0, data: [] } });
       await pending.promise; await request.fulfill({ json: { code: 0, data: [] } });
     });
     try {
@@ -368,7 +369,9 @@ for (const width of [390, 768, 1440]) test(`loading matches page grids and cover
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'loading-fixture'));
   const pending = gate();
   await page.route('**/api/**', async route => {
-    if (new URL(route.request().url()).pathname !== '/api/user/info') await pending.promise;
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/auth/secondary-lock/menus') return route.fulfill({ json: { code: 0, data: [] } });
+    if (path !== '/api/user/info') await pending.promise;
     await route.fulfill({ json: { code: 0, data: { id: '1', nickname: '模拟用户' } } });
   });
   const entries = [

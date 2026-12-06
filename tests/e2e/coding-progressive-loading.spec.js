@@ -31,7 +31,7 @@ async function setup(page, apiMock, name) {
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
     'GET /api/userbinds/list': request => {
-      expect(new URL(request.url()).searchParams.get('includeToken')).toBe('false');
+      expect(new URL(request.url()).search).toBe('');
       state.calls.bindings = (state.calls.bindings || 0) + 1;
       return ok([{ platform: name, platformUsername: 'fixture-coding' }]);
     },

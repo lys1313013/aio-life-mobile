@@ -1,6 +1,7 @@
 const { test, expect } = require('./support/test');
 const { homeCardFixture } = require('./home-card-fixture');
 const { waitForMotion } = require('./support/motion');
+const { stableBox } = require('./support/geometry');
 const spacing = require('../../src/styles/spacing.json');
 const themes = require('../../src/theme.json');
 const id = '9223372036854775807';
@@ -61,12 +62,28 @@ async function open(page, entry) {
   await expect(page).toHaveURL(/pages\/home\/index/);
   return dialog;
 }
+const editorPages = {
+  read: { path: '/pages/records/read-edit', title: '阅读记录', field: '书名' },
+  movie: { path: '/pages/records/movie-edit', title: '观影', field: '名称', firstRow: '.library-link-row' },
+  member: { path: '/pages/member/edit', title: '订阅', field: '名称', firstRow: '.ui-field-row' },
+};
+function editorURL(entry, editId = '') {
+  const path = editorPages[entry.key]?.path || '/pages/home/index';
+  return new RegExp(path + (editId ? '\\?id=' + editId : '') + '$');
+}
+function editorField(surface, entry) {
+  const name = editorPages[entry.key]?.field || '标题';
+  return surface.locator(`[aria-label="${name}"] input`);
+}
 async function create(page, entry) {
   await page.locator(`[aria-label="${entry.label}首页卡片"]`).getByRole('button', { name: '新增' + entry.label, exact: true }).click();
-  const dialog = entry.key === 'read' ? page.locator('.read-edit-page') : page.getByRole('dialog');
-  await expect(dialog.locator(`[aria-label="${entry.key === 'read' ? '书名' : entry.key === 'anniversary' ? '标题' : '名称'}"] input`)).toHaveValue('');
-  await expect(page).toHaveURL(entry.key === 'read' ? /read-edit$/ : /pages\/home\/index$/);
-  return dialog;
+  await expect(page).toHaveURL(editorURL(entry));
+  const config = editorPages[entry.key];
+  const editor = entry.key === 'read'
+    ? page.locator('.read-edit-page')
+    : config ? page.getByRole('region', { name: '新增' + config.title, exact: true }) : page.getByRole('dialog');
+  await expect(editorField(editor, entry)).toHaveValue('');
+  return editor;
 }
 async function expectFlatField(field, theme) {
   const color = themes[theme].skeletonColor.slice(1).match(/../g).map(part => parseInt(part, 16));
@@ -196,36 +213,52 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
         await page.setViewportSize({ width, height: 1000 });
         continue;
       }
-      let release; state.waitDetail = new Promise(resolve => { release = resolve; });
-      let pendingBox, pendingSave;
+      const config = editorPages[entry.key];
+      const surface = config ? page.getByRole('region', { name: '编辑' + config.title, exact: true }) : page.getByRole('dialog');
+      const skeleton = surface.getByRole('status', { name: '正在加载记录详情', exact: true });
+      let release;
+      state.waitDetail = new Promise(resolve => { release = resolve; });
+      let pendingBox, pendingSave, pendingFirstRow;
       try {
         await page.locator(`[aria-label="${entry.label}首页卡片"]`).getByRole('button', { name: '编辑' + (entry.title || entry.name), exact: true }).click();
-        await expect(page.getByRole('status', { name: '正在加载记录详情', exact: true })).toBeVisible();
-        await expect.poll(async () => (await page.getByRole('dialog').boundingBox()).height).toBeGreaterThan(300);
-        await waitForMotion(page);
-        pendingBox = await page.getByRole('dialog').boundingBox();
-        const field = page.getByRole('dialog').locator('.form-skeleton-input').first();
-        await expectFlatField(field, theme);
-        if (entry.key === 'anniversary') pendingSave = await page.locator('.form-skeleton-button').last().boundingBox();
+        await expect(page).toHaveURL(editorURL(entry, config ? id : ''));
+        await expect(skeleton).toBeVisible();
+        pendingBox = await stableBox(surface);
+        expect(pendingBox.height).toBeGreaterThan(300);
+        await expectFlatField(skeleton.locator('.form-skeleton-input').first(), theme);
+        if (config) {
+          pendingFirstRow = await stableBox(skeleton.locator('.form-skeleton-row').first());
+        } else {
+          pendingSave = await stableBox(skeleton.locator('.form-skeleton-button').last());
+        }
         await page.screenshot({ path: info.outputPath(entry.key + '-loading.png') });
       } finally { release(); state.waitDetail = null; }
-      const dialog = page.getByRole('dialog');
-      await expect(dialog.locator('[aria-label="' + (entry.key === 'anniversary' ? '标题' : '名称') + '"] input')).toHaveValue(entry.title || entry.name);
-      await expect.poll(async () => Math.abs((await dialog.boundingBox()).height - pendingBox.height)).toBeLessThan(55);
-      await expect.poll(async () => dialog.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThan(300);
-      await expect.poll(async () => dialog.evaluate(el => Math.abs(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2 - window.innerHeight / 2))).toBeLessThan(2);
-      if (pendingSave) {
-        const save = dialog.getByRole('button', { name: '保存', exact: true });
+      await expect(editorField(surface, entry)).toHaveValue(entry.title || entry.name);
+      const box = await stableBox(surface);
+      expect(box.height).toBeGreaterThan(300);
+      expect(Math.abs(box.height - pendingBox.height)).toBeLessThan(55);
+      const save = surface.getByRole('button', { name: '保存', exact: true });
+      if (config) {
+        const firstRow = await stableBox(surface.locator(config.firstRow).first());
+        expect(Math.abs(firstRow.y - pendingFirstRow.y)).toBeLessThan(24);
+        await expect(save).toBeInViewport({ ratio: 1 });
+      } else {
+        await expect.poll(async () => surface.evaluate(el => Math.abs(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2 - window.innerHeight / 2))).toBeLessThan(2);
         await expect.poll(async () => Math.abs((await save.boundingBox()).y - pendingSave.y)).toBeLessThan(2);
       }
-      expect(await dialog.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(false);
+      expect(await surface.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(false);
       await page.screenshot({ path: info.outputPath(entry.key + '.png') });
-      await dialog.getByRole('button', { name: '取消', exact: true }).click();
-      await expect(dialog).toHaveCount(0);
+      await surface.getByRole('button', { name: '取消', exact: true }).click();
+      await expect(surface).toHaveCount(0);
+      await expect(page).toHaveURL(/pages\/home\/index$/);
     }
     for (const entry of entries.filter(item => ['anniversary', 'movie'].includes(item.key))) {
       const dialog = await create(page, entry);
-      await expect.poll(async () => dialog.evaluate(el => Math.abs(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2 - window.innerHeight / 2))).toBeLessThan(2);
+      if (editorPages[entry.key]) {
+        await expect(dialog.getByRole('button', { name: '保存', exact: true })).toBeInViewport({ ratio: 1 });
+      } else {
+        await expect.poll(async () => dialog.evaluate(el => Math.abs(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2 - window.innerHeight / 2))).toBeLessThan(2);
+      }
       expect(await dialog.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(false);
       await page.screenshot({ path: info.outputPath(entry.key + '-create.png') });
       await dialog.getByRole('button', { name: '取消', exact: true }).click();
@@ -243,14 +276,14 @@ for (const entry of entries.filter(item => ['anniversary', 'movie', 'read'].incl
       if (/pages-records-(anniversary|library)/.test(request.url())) businessPageRequests.push(request.url());
     });
     const dialog = await create(page, entry);
-    const input = dialog.locator(`[aria-label="${entry.key === 'read' ? '书名' : entry.key === 'anniversary' ? '标题' : '名称'}"] input`);
+    const input = editorField(dialog, entry);
     const title = '首页新增模拟' + entry.label;
     await input.fill(title);
     state.failSave = true;
     await dialog.getByRole('button', { name: '保存', exact: true }).click();
     await expect(dialog).toContainText('模拟保存失败');
     await expect(input).toHaveValue(title);
-    await expect(page).toHaveURL(entry.key === 'read' ? /read-edit$/ : /pages\/home\/index$/);
+    await expect(page).toHaveURL(editorURL(entry));
     state.failSave = false;
     await dialog.getByRole('button', { name: '保存', exact: true }).click();
     await expect(dialog).toHaveCount(0);

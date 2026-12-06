@@ -132,6 +132,15 @@ function evidence(page, info) {
   return { shot, panel, finish, gaps };
 }
 
+async function auditEditPage(page, audit, layer, name) {
+  const editor = page.getByRole('region', { name, exact: true });
+  const cancel = editor.getByRole('button', { name: '取消', exact: true });
+  await expect(cancel).toBeVisible();
+  await audit.panel(layer, page.locator('.record-edit-page'));
+  await cancel.click();
+  await expect(editor).toHaveCount(0);
+}
+
 async function dismissAll(page) {
   for (let count = 0; count < 5 && await page.locator('[role=dialog]').count(); count++) await dismissModal(page);
   await expect(page.locator('[role=dialog]')).toHaveCount(0);
@@ -236,7 +245,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await page.getByRole('button', { name: '银行卡更多操作', exact: true }).first().click();
       await audit.shot('card-menu');
       await page.getByRole('menuitem', { name: '编辑银行卡', exact: true }).click();
-      await audit.panel('card-editor'); await dismissAll(page);
+      await auditEditPage(page, audit, 'card-editor', '编辑银行卡');
       await page.getByRole('button', { name: '管理标签', exact: true }).click();
       await audit.panel('tags'); await dismissAll(page);
     }
@@ -315,11 +324,11 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.locator('.period-place').first()).toBeVisible();
     await audit.shot('map-periods');
     await page.getByRole('button', { name: '新增生活足迹', exact: true }).click();
-    await audit.panel('create'); await dismissAll(page);
+    await auditEditPage(page, audit, 'create', '新增生活足迹');
     await page.getByRole('button', { name: /^定位地点 / }).first().click();
     await audit.shot('place-detail');
     await page.getByRole('button', { name: '编辑生活足迹', exact: true }).click();
-    await audit.panel('edit'); await dismissAll(page);
+    await auditEditPage(page, audit, 'edit', '编辑生活足迹');
     expect(state.writes).toHaveLength(0);
     await audit.finish();
   });

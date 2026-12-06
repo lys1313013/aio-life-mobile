@@ -21,4 +21,28 @@ for(const [i,c]of cases.entries())for(const width of (['read','movie','anniversa
    fs.writeFileSync(prefix + '.json', JSON.stringify({ route: c[3], width, theme, metrics, status: 'passed', writes: state.writes }, null, 2));
    return;
  }
+ const editors = {
+   honor: { title: '新增荣誉', route: /records\/honor-edit$/, list: /records\/honor$/ },
+   movie: { title: '新增观影', route: /records\/movie-edit$/, list: /records\/library\?kind=movie$/ },
+   video: { title: '新增学习视频', route: /records\/video-edit$/, list: /records\/video$/ },
+ };
+ const entry = editors[c[0]];
+ if (entry) {
+   await expect(page).toHaveURL(entry.route);
+   const form = page.getByRole('region', { name: entry.title, exact: true });
+   const save = form.getByRole('button', { name: '保存', exact: true });
+   await expect(save).toBeInViewport({ ratio: 1 });
+   expect(await form.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+   await page.screenshot({ path: prefix + '-editor-top.png' });
+   const lastField = form.locator('.form-field:visible').last();
+   await lastField.scrollIntoViewIfNeeded();
+   await expect(lastField).toBeInViewport();
+   await expect(save).toBeInViewport({ ratio: 1 });
+   await page.screenshot({ path: prefix + '-editor-bottom.png' });
+   await form.getByRole('button', { name: '取消', exact: true }).click();
+   await expect(page).toHaveURL(entry.list);
+   expect(state.writes).toEqual([]);
+   fs.writeFileSync(prefix + '.json', JSON.stringify({ route: c[3], width, theme, metrics, status: 'passed', writes: state.writes }, null, 2));
+   return;
+ }
  const d=page.getByRole('dialog').last();await expect(d).toBeVisible();await page.waitForTimeout(150);await page.screenshot({path:prefix+'-dialog-top.png'});await d.locator('[role=button]').last().scrollIntoViewIfNeeded();await page.screenshot({path:prefix+'-dialog-bottom.png'});const cancel=d.getByRole('button',{name:'取消',exact:true});if(await cancel.count())await cancel.last().click();else await dismissModal(page);await expect(page.getByRole('dialog')).toHaveCount(0);fs.writeFileSync(prefix+'.json',JSON.stringify({route:c[3],width,theme,metrics,status:'passed',writes:state.writes},null,2));});

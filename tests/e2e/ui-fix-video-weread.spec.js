@@ -6,8 +6,10 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ colorScheme });
     const state = await setup(page);
-    await page.goto('/#/pages/records/video?create=1');
-    const dialog = page.getByRole('region', { name: '编辑学习视频' });
+    await page.goto('/#/pages/records/video');
+    await page.getByRole('button', { name: '新增视频', exact: true }).click();
+    await expect(page).toHaveURL(/pages\/records\/video-edit$/);
+    const dialog = page.getByRole('region', { name: '新增学习视频', exact: true });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('button', { name: '播放视频', exact: true })).toHaveCount(0);
     await page.locator('input[aria-label="视频链接"]').fill('https://www.bilibili.com/video/BV1234567890');
@@ -23,6 +25,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await page.screenshot({ path: `artifacts/ui-fixes-2026-10-25/video-${width}-${colorScheme}.png` });
     await dialog.getByRole('button', { name: '保存', exact: true }).click();
     await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(/pages\/records\/video$/);
     expect(state.writes.find(write => write.path === '/api/b-video').body).toMatchObject({ durationSeconds: 4800, watchedDurationSeconds: 80 });
   });
 }

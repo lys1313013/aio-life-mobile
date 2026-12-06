@@ -124,7 +124,8 @@ export function matchesNativeMenu(url, path) {
 }
 
 export function isBusinessDestination(url) {
-  return [...Object.keys(nativePages), '/time/time-tracker', '/workspace', '/profile']
+  // 首页外壳承载登录落地和底栏，首页数据仍由各卡片按菜单锁检查。
+  return [...Object.keys(nativePages), '/time/time-tracker', '/profile']
     .some((path) => matchesNativeMenu(url, path));
 }
 

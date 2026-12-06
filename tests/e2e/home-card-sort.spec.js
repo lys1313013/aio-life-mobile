@@ -134,7 +134,7 @@ test('整卡长按边缘自动滚动，取消不保存，释放只保存一次',
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('操作按钮长按不触发整卡排序，编辑弹窗保持正常交互', async ({ page }) => {
+test('操作按钮长按不触发整卡排序，编辑页保持正常交互', async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 1000 });
   const fixture = await setup(page);
   const button = page.getByRole('button', { name: '新增目标', exact: true });
@@ -145,9 +145,9 @@ test('操作按钮长按不触发整卡排序，编辑弹窗保持正常交互',
   await page.waitForTimeout(350);
   await expect(page.locator('.home-sort-lifted')).toHaveCount(0);
   await page.mouse.up();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
-  const input = dialog.locator('[aria-label="标题"] input');
+  await expect(page).toHaveURL(/pages\/tasks\/goal-edit\?pinned=1$/);
+  const editor = page.getByRole('region', { name: '新增目标', exact: true });
+  const input = editor.locator('[aria-label="标题"] input');
   await input.fill('正常编辑');
   await expect(input).toHaveValue('正常编辑');
   expect(fixture.writes).toEqual([]);

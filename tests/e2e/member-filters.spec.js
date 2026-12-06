@@ -60,12 +60,15 @@ async function prepare(page, onLoading) {
   return state;
 }
 
-async function touchSwipe(page, target, dx, dy = 0, cancel = false) {
+async function waitForMemberPager(page) {
   await expect.poll(async () => {
     const active = await page.locator('.category-pager-active').boundingBox();
     const pager = await page.locator('.category-pager').boundingBox();
     return Math.abs(active.x - pager.x);
   }).toBeLessThan(1);
+}
+
+async function touchSwipe(page, target, dx, dy = 0, cancel = false) {
   await waitForMotion(page);
   await target.scrollIntoViewIfNeeded();
   const box = await target.boundingBox();
@@ -95,18 +98,24 @@ test('订阅分类真实横滑、首尾停止与编辑防误触', async ({ page 
   await expect(expiredSwitch(page)).toHaveAttribute('aria-checked', 'false');
   expect(await names(page)).toEqual(['全部 4', 'AI 1', '视频 1', '音乐 1', '购物 1']);
   // 超过半页的有效横滑不依赖快速手势惯性，避免繁忙机器上的事件延迟改变结果。
+  await waitForMemberPager(page);
   await touchSwipe(page, page.locator('.member-page-active .member-card').first(), -240);
   await expect(tabs(page).nth(1)).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: '编辑订阅：模拟 ChatGPT', exact: true })).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const reads = state.reads;
+  await waitForMemberPager(page);
   await touchSwipe(page, surface, 25);
+  await waitForMemberPager(page);
   await touchSwipe(page, surface, 5, -60);
+  await waitForMemberPager(page);
   await touchSwipe(page, surface, -240, 0, true);
   await expect(tabs(page).nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await waitForMemberPager(page);
   await touchSwipe(page, surface, -240);
   await expect(tabs(page).nth(2)).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: '编辑订阅：模拟迅雷', exact: true })).toBeVisible();
+  await waitForMemberPager(page);
   await touchSwipe(page, surface, 240);
   await expect(tabs(page).nth(1)).toHaveAttribute('aria-pressed', 'true');
   expect(state.reads).toBe(reads);
@@ -117,9 +126,11 @@ test('订阅分类真实横滑、首尾停止与编辑防误触', async ({ page 
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
   await expect(tabs(page).nth(1)).toHaveAttribute('aria-pressed', 'true');
   await tabs(page).first().click();
+  await waitForMemberPager(page);
   await touchSwipe(page, surface, 240);
   await expect(tabs(page).first()).toHaveAttribute('aria-pressed', 'true');
   await tabs(page).nth(3).click();
+  await waitForMemberPager(page);
   await touchSwipe(page, surface, -240);
   await expect(tabs(page).last()).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(async () => {
@@ -127,6 +138,7 @@ test('订阅分类真实横滑、首尾停止与编辑防误触', async ({ page 
     const bar = await page.locator('.member-category-scroll').boundingBox();
     return selected.x >= bar.x - 1 && selected.x + selected.width <= bar.x + bar.width + 1;
   }).toBe(true);
+  await waitForMemberPager(page);
   await touchSwipe(page, surface, -240);
   await expect(tabs(page).last()).toHaveAttribute('aria-pressed', 'true');
 });

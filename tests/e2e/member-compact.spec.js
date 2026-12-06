@@ -21,19 +21,18 @@ for (const width of [320, 390, 768, 1440]) {
       const details = dialog.getByRole('button', { name: '颜色与备注', exact: true });
       await expect(details).toHaveAttribute('aria-expanded', 'false');
       await expect(dialog.locator('textarea')).toHaveCount(0);
-      await expect.poll(async () => dialog.locator('.modal-content').evaluate(el => {
-        const panel = el.closest('.modal-panel');
-        return Math.abs(panel.getBoundingClientRect().height - el.getBoundingClientRect().height);
-      })).toBeLessThan(2);
+      await expect(dialog.locator('.ui-field-row').first()).toBeVisible();
       await waitForMotion(page);
       const geometry = await dialog.evaluate(el => ({
-        box: el.getBoundingClientRect().toJSON(),
+        formHeight: el.querySelector('.details-toggle').getBoundingClientRect().bottom
+          - el.querySelector('.ui-field-row').getBoundingClientRect().top
+          + el.querySelector('.record-edit-footer').getBoundingClientRect().height,
         overflow: el.scrollWidth > el.clientWidth,
         rows: [...el.querySelectorAll('.ui-field-row')].map(row => [...row.children].map(field => field.getBoundingClientRect().toJSON())),
         buttons: [...el.querySelectorAll('[role="button"]')].map(button => button.getBoundingClientRect().toJSON()),
       }));
       expect(geometry.overflow).toBe(false);
-      expect(geometry.box.height).toBeLessThan(660);
+      expect(geometry.formHeight).toBeLessThan(660);
       for (const [left, right] of geometry.rows) {
         expect(Math.abs(left.y - right.y)).toBeLessThan(1);
         expect(Math.abs(left.width - right.width)).toBeLessThan(1);
@@ -42,7 +41,8 @@ for (const width of [320, 390, 768, 1440]) {
         expect(button.width).toBeGreaterThanOrEqual(44);
         expect(button.height).toBeGreaterThanOrEqual(44);
       }
-      await expect(dialog.getByRole('button', { name: '保存', exact: true })).toBeInViewport();
+      await expect(details).toBeInViewport();
+      await expect(dialog.getByRole('button', { name: '保存', exact: true })).toBeInViewport({ ratio: 1 });
       await page.screenshot({ path: `artifacts/member-compact/${width}-${theme}-collapsed.png` });
       await dialog.getByRole('button', { name: '1月', exact: true }).click();
       await expect(dialog.locator('.calendar-trigger[aria-label="到期日期"]')).toContainText('2026-02-28');
