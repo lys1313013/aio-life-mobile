@@ -1452,10 +1452,21 @@ for (const view of ['时间轴视图', '卡片视图']) for (const width of [390
     await swipe(page.locator(view === '时间轴视图' ? '.day-track' : '.record-groups'), 120);
     await expect(page.locator('.date-value')).toHaveText(today);
     await expect(record).toBeVisible();
+    const scrolling = await page.locator('.tab-scroll').evaluateHandle(container => {
+      const pending = new Set();
+      const listeners = new AbortController();
+      const options = { capture: true, signal: listeners.signal };
+      container.addEventListener('scroll', event => pending.add(event.target), options);
+      container.addEventListener('scrollend', event => pending.delete(event.target), options);
+      return { pending, listeners };
+    });
     await swipe(record, 5, -70);
     await expect(page.locator('.date-value')).toHaveText(today);
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    // 纵向滚动仍可能有惯性；原生 tap 等记录稳定且可命中后再发送触摸，不能复用瞬时坐标。
+    // 元素位置短暂稳定时，Chromium 仍可能用下一次触摸停止惯性滚动。
+    await expect.poll(() => scrolling.evaluate(({ pending }) => pending.size), { message: '等待纵向滚动结束后再轻触记录' }).toBe(0);
+    await scrolling.evaluate(({ listeners }) => listeners.abort());
+    await scrolling.dispose();
     await record.tap();
     await expect(page.getByRole('dialog', { name: '编辑时迹', exact: true })).toBeVisible();
     await closeEditor(page);
