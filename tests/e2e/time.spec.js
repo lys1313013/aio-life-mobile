@@ -1558,3 +1558,46 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     expect(state.creates).toHaveLength(0);
   });
 }
+
+for (const theme of ['light', 'dark']) {
+  test('时迹分类新增四个本地图标 ' + theme, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.emulateMedia({ colorScheme: theme });
+    const items = [
+      ['医疗', 'lucide:briefcase-medical', '#1890ff'],
+      ['旅游', 'lucide:plane', '#722ed1'],
+      ['购物', 'lucide:shopping-bag', '#eb2f96'],
+      ['吃饭', 'lucide:soup', '#fa8c16'],
+    ];
+    const categories = [...categoryPalette.filter(({ id }) => id !== '4'),
+      ...items.map(([name, icon, color], index) => ({ id: String(index + 90), name, icon, color }))];
+    const records = [
+      { id: '101', categoryId: '2', date: today, title: '晨间运动', startMinute: 0, endMinute: 119 },
+      ...items.map(([name], index) => ({
+        id: String(index + 102), categoryId: String(index + 90), date: today, title: name,
+        startMinute: (index + 1) * 120, endMinute: (index + 2) * 120 - 1,
+      })),
+    ];
+    const catalog = require('../../src/services/icons/catalog.generated.json').icons;
+    async function verifyIcon(container, key, color) {
+      const image = container.locator('.category-icon-image img');
+      await expect(image).toBeVisible();
+      await expect.poll(() => image.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+      const src = await image.getAttribute('src');
+      expect(Buffer.from(src.split(',')[1], 'base64').toString()).toContain(catalog[key].body.replaceAll('currentColor', color));
+      await expect(container.locator('.category-icon-dot')).toHaveCount(0);
+    }
+    await setup(page, { categories, records });
+    for (const [name, icon] of items) {
+      await verifyIcon(page.getByRole('button', { name: new RegExp('^编辑记录 ' + name + '(?:，|$)') }), icon, '#ffffff');
+    }
+    await page.getByRole('button', { name: '卡片视图', exact: true }).click();
+    for (const [name, icon, color] of items) {
+      await verifyIcon(page.getByRole('button', { name: '编辑记录 ' + name, exact: true }), icon, color);
+    }
+    await page.getByRole('button', { name: '筛选分类', exact: true }).click();
+    for (const [name, icon, color] of items) {
+      await verifyIcon(page.getByRole('button', { name: '筛选 ' + name, exact: true }), icon, color);
+    }
+  });
+}
