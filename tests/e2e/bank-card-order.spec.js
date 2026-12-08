@@ -9,7 +9,7 @@ async function setup(page, mode) {
   }, { mode });
   const state = { fail: false, calls: [], rows: Array.from({ length: 8 }, (_, i) => ({
     id: String(9007199254740993n + BigInt(i)), name: `模拟卡面 ${i + 1}`, bankName: `模拟银行 ${i + 1}`, bankId: '9', bankCode: 'DEMO', cardName: `模拟卡 ${i + 1}`, cardType: 'debit', sortOrder: i,
-    cardNoLast4: '1234', coverFileIds: [], tags: [], status: 'normal', coverColor: '#334766', fileId: 'a'.repeat(32), isEnabled: 1, usageCount: 0,
+    cardNoLast4: '1234', coverFileIds: [], tags: [], status: 'normal', coverColor: '#334766', fileId: 'b3863ef5-d24e-4120-964e-000000000121', isEnabled: 1, usageCount: 0,
   })) };
   const fixtures = {
     '/user/info': { id: '1', nickname: '模拟用户', roles: ['admin'] },
@@ -66,7 +66,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
   await page.setViewportSize({ width, height: 900 });
   await page.emulateMedia({ colorScheme: theme });
   const state = await setup(page, 'stack');
-  state.rows = state.rows.slice(0, 3).map(row => ({ ...row, coverFileIds: ['demo-cover'] }));
+  state.rows = state.rows.slice(0, 3).map(row => ({ ...row, coverFileIds: ['b3863ef5-d24e-4120-964e-000000000120'] }));
   await page.goto('/#/pages/finance/cards');
   const items = page.locator('.card-sort-item');
   await expect(items).toHaveCount(3);
@@ -99,7 +99,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
 
 test('堆叠卡包滚动后向上排序，抓取位置不改变落点', async ({ page }) => {
   const state = await setup(page, 'stack');
-  state.rows = state.rows.map(row => ({ ...row, coverFileIds: ['demo-cover'] }));
+  state.rows = state.rows.map(row => ({ ...row, coverFileIds: ['b3863ef5-d24e-4120-964e-000000000120'] }));
   await page.goto('/#/pages/finance/cards');
   const items = page.locator('.card-sort-item');
   await expect(items).toHaveCount(8);
@@ -129,7 +129,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
   await page.setViewportSize({ width, height: 900 });
   await page.emulateMedia({ colorScheme: theme });
   const state = await setup(page, 'stack');
-  state.rows = state.rows.slice(0, 3).map(row => ({ ...row, coverFileIds: ['demo-cover'] }));
+  state.rows = state.rows.slice(0, 3).map(row => ({ ...row, coverFileIds: ['b3863ef5-d24e-4120-964e-000000000120'] }));
   await page.goto('/#/pages/finance/cards');
   const items = page.locator('.card-sort-item');
   await expect(items).toHaveCount(3);

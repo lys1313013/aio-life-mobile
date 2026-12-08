@@ -17,9 +17,9 @@ for (const width of [320, 390, 600, 768, 1440]) {
       state.cards = [
         { ...state.cards[0], cardNoFirst4: '6222', cardType: 'debit', cardName: null, bankCode: 'ICBC', bankName: '模拟工商银行', coverColor: null },
         { ...state.cards[0], id: '89', cardNoFirst4: '0012', cardNoLast4: '8901', bankName: '模拟超长银行名称用于检查标题与按钮', cardName: '模拟白金信用卡', alias: '差旅信用卡', status: 'frozen', creditLimit: 123456.78, statementDay: 12, repaymentDay: 28, coverColor: '#685174', tags: [{ id: '90', name: '差旅消费' }], remark: '模拟备注：银行卡信息与卡面分层展示，长文字自然换行。', sortOrder: 2 },
-        { ...state.cards[0], id: '90', cardNoFirst4: '4333', coverFileIds: ['mock-cover'], bankName: '模拟图片封面长银行名称', cardType: 'credit', creditLimit: 50000, statementDay: 12, repaymentDay: 28, sortOrder: 3 },
+        { ...state.cards[0], id: '90', cardNoFirst4: '4333', coverFileIds: ['b3863ef5-d24e-4120-964e-000000000110'], bankName: '模拟图片封面长银行名称', cardType: 'credit', creditLimit: 50000, statementDay: 12, repaymentDay: 28, sortOrder: 3 },
       ];
-      await page.route('**/api/file/preview/mock-cover', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="378"><rect width="600" height="378" fill="#e5edf8"/><circle cx="460" cy="110" r="190" fill="#adc4e0"/></svg>' }));
+      await page.route('**/api/file/preview/b3863ef5-d24e-4120-964e-000000000110', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="378"><rect width="600" height="378" fill="#e5edf8"/><circle cx="460" cy="110" r="190" fill="#adc4e0"/></svg>' }));
       await page.route('**/api/bank-cards/90/number', route => route.fulfill({ json: { code: 0, data: '4333000000000001234' } }));
       await page.route('**/api/bank-cards/88/number', route => route.fulfill({ json: { code: 0, data: '6222000000000001234' } }));
       await page.goto('/#/pages/finance/cards');

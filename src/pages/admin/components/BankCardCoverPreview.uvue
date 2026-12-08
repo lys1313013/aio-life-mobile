@@ -1,37 +1,16 @@
 <script setup lang="ts">
-import { onUnmounted, ref, watch } from 'vue';
-import { authFileUrl } from '../../../services/attachments.ts';
-import { session } from '../../../services/session.ts';
 import { themeClass } from '../../../services/theme.ts';
+import { useImageSource } from '../../../services/use-image-source.ts';
 import ContentSkeleton from '../../../components/ContentSkeleton.uvue';
 import MobileButton from '../../../components/MobileButton.uvue';
 const props = defineProps<{ fileId: string; publicUrl?: string; name: string }>();
-const source = ref(''), loading = ref(false), error = ref(false);
-let generation = 0;
-function release(url) {
-  // #ifdef WEB
-  if (url.startsWith('blob:')) URL.revokeObjectURL(url);
-  // #endif
-}
-async function load() {
-  const version = ++generation;
-  release(source.value); source.value = ''; error.value = false;
-  loading.value = !!props.fileId;
-  if (!props.fileId) return;
-  try {
-    const url = props.publicUrl || await authFileUrl(props.fileId);
-    if (version !== generation) { release(url); return; }
-    source.value = url;
-  } catch (_) {
-    if (version === generation) { error.value = true; loading.value = false; }
-  }
-}
-watch(() => [props.fileId, props.publicUrl, session.token], load, { immediate: true });
-onUnmounted(() => { generation++; release(source.value); });
+const { source, loading, failed: error, load, imageLoad, imageError } = useImageSource(
+  () => props.publicUrl ? { url: props.publicUrl } : { fileId: props.fileId },
+);
 </script>
 <template>
   <view class="cover-preview" :class="themeClass('cover-preview')">
-    <image v-if="source && !error" class="cover-image" :src="source" mode="aspectFit" :aria-label="name" @load="loading = false" @error="error = true; loading = false" />
+    <image v-if="source && !error" class="cover-image" :src="source" mode="aspectFit" :aria-label="name" @load="imageLoad" @error="imageError" />
     <view v-if="!source || loading || error" class="cover-placeholder ui-pad-card">
       <ContentSkeleton v-if="loading" variant="cover" label="正在加载卡面" />
       <template v-else><text class="cover-placeholder-text">{{ error ? '卡面加载失败' : '卡面预览' }}</text><view v-if="error" @click.stop><MobileButton label="重试卡面" icon="ant-design:reload-outlined" variant="quiet" @click="load" /></view></template>

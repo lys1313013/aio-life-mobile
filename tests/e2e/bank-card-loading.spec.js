@@ -8,7 +8,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: theme });
     const state = await setup(page, baseURL, 'stack');
     const original = state.cards[0];
-    state.cards = [original, ...Array.from({ length: 4 }, (_, i) => ({ ...original, id: String(89 + i), sortOrder: 2 + i, coverTemplateFileId: 'slow-cover' }))];
+    state.cards = [original, ...Array.from({ length: 4 }, (_, i) => ({ ...original, id: String(89 + i), sortOrder: 2 + i, coverTemplateFileId: 'b3863ef5-d24e-4120-964e-000000000130' }))];
     let releaseCards;
     const cardsGate = new Promise(resolve => { releaseCards = resolve; });
     await page.route('**/api/bank-cards', async route => {
@@ -17,7 +17,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     });
     let release;
     const gate = new Promise(resolve => { release = resolve; });
-    await page.route('**/api/file/preview/slow-cover', async route => {
+    await page.route('**/api/file/preview/b3863ef5-d24e-4120-964e-000000000130', async route => {
       await gate;
       await route.fulfill({ contentType: 'image/svg+xml', body: image });
     });
@@ -58,9 +58,9 @@ for (const failure of ['download', 'decode']) {
   test(`卡面${failure}失败可局部重试`, async ({ page, baseURL }) => {
     const state = await setup(page, baseURL, 'stack');
     state.cards.push({ ...state.cards[0], id: '89', sortOrder: 2 });
-    state.cards[0].coverFileIds = ['failed-cover'];
+    state.cards[0].coverFileIds = ['b3863ef5-d24e-4120-964e-000000000131'];
     let attempts = 0;
-    await page.route('**/api/file/preview/failed-cover', route => {
+    await page.route('**/api/file/preview/b3863ef5-d24e-4120-964e-000000000131', route => {
       attempts++;
       if (attempts === 1) return route.fulfill({ status: failure === 'download' ? 500 : 200, contentType: 'image/png', body: 'invalid image' });
       return route.fulfill({ contentType: 'image/svg+xml', body: image });

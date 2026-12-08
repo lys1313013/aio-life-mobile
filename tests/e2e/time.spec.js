@@ -1,3 +1,4 @@
+const { attachmentKey } = require('./fixtures.js');
 const { waitForMotion } = require('./support/motion');
 const { dismissModal } = require('./modal');
 const { test, expect } = require('./support/test');
@@ -69,12 +70,12 @@ async function setup(page, options = {}) {
       if (state.relatedDetailFailure) return route.abort();
       data = state.relatedRecords?.find(item => item.id === relatedMatch[2]) || { id: relatedMatch[2], title: '时间之书', status: 'in_progress' };
     }
-    if (path.startsWith('/api/mock-cover/') || path.startsWith('/api/file/preview/')) {
-      if (path.startsWith('/api/file/preview/')) state.coverAuth.push(req.headers().authorization);
+    if (path.startsWith('/api/creative-works/') || path.startsWith('/api/file/preview/')) {
+      state.coverAuth.push(req.headers().authorization);
       if (state.coverFailure) return route.abort();
       const colors = ['#294448', '#ba704d', '#59646f', '#836b50', '#234b65', '#6a555f'];
-      const index = Number(path.split('/').pop()) || 0;
-      const coverTitle = state.relatedRecords?.find(item => item.fileId === path.split('/').pop() && path.startsWith('/api/file/preview/') || item.coverImgUrl === path)?.title || '时间之书';
+      const index = Number(path.split('/').at(-2)) || 0;
+      const coverTitle = state.relatedRecords?.find(item => item.fileId === path.split('/').pop() && path.startsWith('/api/file/preview/') || '/api' + item.coverImgUrl === path)?.title || '时间之书';
       return route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400"><rect width="300" height="400" fill="${colors[index % colors.length]}"/><path d="M0 290 Q110 170 300 250 V400 H0" fill="#ffffff" opacity=".12"/><circle cx="230" cy="90" r="45" fill="#eadaba" opacity=".65"/><text x="26" y="175" font-family="sans-serif" font-size="30" fill="#fff">${coverTitle}</text><text x="28" y="210" font-family="sans-serif" font-size="11" fill="#ddd">AIO LIFE · TEST COVER</text></svg>` });
     }
     await route.fulfill({ json: { code: 0, data } });
@@ -1213,7 +1214,7 @@ function relatedFixture(type, count = 6) {
   return Array.from({ length: count }, (_, i) => ({
     id: String(9223372036854775700n + BigInt(i)), title: names[i % names.length] + (i >= 6 ? i : ''),
     status: ['in_progress', 'not_started', 'completed', 'on_hold'][i % 4],
-    ...(i === 0 ? { fileId: String(type) } : i === 5 ? {} : { coverImgUrl: '/api/mock-cover/' + (i + type) }),
+    ...(i === 0 ? { fileId: attachmentKey(type) } : i === 5 ? {} : { coverImgUrl: `/creative-works/${i + type}/cover` }),
   }));
 }
 async function setupRelated(page, type, options = {}) {

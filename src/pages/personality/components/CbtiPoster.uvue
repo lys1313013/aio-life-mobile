@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { publicImageUrl } from '../../../services/image-path.ts';
 import { getCurrentInstance, nextTick, onUnmounted, ref } from 'vue';
 import { drawPosterQr, posterSiteUrl } from '../services/poster-qr.ts';
 import MobileButton from '../../../components/MobileButton.uvue';
@@ -55,12 +56,13 @@ async function generate() {
         let y = wrap(ctx, p.motto, 48, 184, 504);
         ctx.fillText('匹配度 ' + props.result.similarity + '%', 48, y + 8);
         y += 54;
-        if (p.imageUrl) {
+        const illustrationUrl = publicImageUrl(p.imageUrl);
+        if (illustrationUrl) {
           const illustration = context.createImage();
           await new Promise((resolve, reject) => {
             illustration.onload = resolve;
             illustration.onerror = () => reject(Error('人格图片加载失败，请重试'));
-            illustration.src = p.imageUrl;
+            illustration.src = illustrationUrl;
           });
           ctx.drawImage(illustration, 180, y, 240, 200);
           y += 220;

@@ -12,8 +12,11 @@ const apiSource = (await readFile(new URL('../src/services/api.ts', import.meta.
 const contract = await readFile(new URL('../src/services/contract.ts', import.meta.url), 'utf8');
 const { isAttachmentKey, readResponse } = await import(`data:text/javascript;base64,${Buffer.from(contract).toString('base64')}`);
 const compile = source => transformSync(source, { loader: 'ts' }).code;
+const sources = (await readFile(new URL('../src/services/image-path.ts', import.meta.url), 'utf8'))
+  .replace(/^import .*$/gm, '').replace(/export function/g, 'function');
+const { publicImageUrl } = new Function(compile(sources) + '\nreturn { publicImageUrl };')();
 const createUpload = new Function('uni', 'session', 'clearSession', 'readResponse', 'isAttachmentKey', 'baseURL', compile('function uploadAvatar' + apiSource) + '\nreturn uploadAvatar;');
-const createPage = new Function('ref', 'computed', 'watch', 'nextTick', 'getCurrentPages', 'onShow', 'onHide', 'onUnload', 'fetchUser', 'request', 'uploadAvatar', 'restoreSession', 'session', 'uni', compile('const usePageRefresh = load => load;\n' + pageSource) + '\nreturn { form, ready, uploading, saving, errorText, beginAvatarSelection, chooseAvatar, avatarError, save };');
+const createPage = new Function('ref', 'computed', 'watch', 'nextTick', 'getCurrentPages', 'onShow', 'onHide', 'onUnload', 'fetchUser', 'request', 'uploadAvatar', 'restoreSession', 'session', 'uni', 'publicImageUrl', compile('const usePageRefresh = load => load;\n' + pageSource) + '\nreturn { form, avatarSource, ready, uploading, saving, errorText, beginAvatarSelection, chooseAvatar, avatarError, save };');
 const oldId = '11111111-1111-4111-8111-111111111111', newId = '22222222-2222-4222-8222-222222222222';
 const publicUrl = '/api/f/' + 'a'.repeat(64) + '.png';
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -39,7 +42,7 @@ async function fixture(t) {
       if (control.saveError) throw Error('模拟保存失败');
       Object.assign(profile, body, { avatarUrl: body.avatarFileId === newId ? publicUrl : profile.avatarUrl });
     },
-    upload, () => {}, session, uni));
+    upload, () => {}, session, uni, publicImageUrl));
   hooks.show(); await tick(); assert.equal(page.ready.value, true);
   const select = (url = 'wxfile://tmp/avatar.png') => { page.beginAvatarSelection(); return page.chooseAvatar({ detail: { avatarUrl: url } }); };
   const succeed = (index = uploads.length - 1, data = { id: newId, fileUrl: '/api/file/preview/' + newId }) => uploads[index].success({ statusCode: 200, data: JSON.stringify({ code: 0, data }) });
@@ -58,7 +61,7 @@ test('微信头像上传使用临时文件、鉴权和 avatar 类型；仅保存
   assert.equal(f.writes.length, 0);
   await p.save(); assert.equal(f.writes.length, 0);
   f.succeed(); await pending;
-  assert.equal(p.uploading.value, false); assert.equal(p.form.value.avatarUrl, 'wxfile://tmp/avatar.png');
+  assert.equal(p.uploading.value, false); assert.equal(p.avatarSource.value, 'wxfile://tmp/avatar.png');
   assert.equal(f.session.user.avatarUrl, '/old.png');
   await p.save();
   assert.deepEqual(f.writes, [{ path: '/users', method: 'PUT', body: { nickname: '新昵称', introduction: '新签名', avatarFileId: newId } }]);
@@ -72,7 +75,7 @@ test('保存已完成但资料回读失败时不把临时头像写入会话，�
   f.control.infoError = true; await f.page.save();
   assert.equal(f.profile.avatarFileId, newId);
   assert.equal(f.session.user.avatarUrl, '/old.png');
-  assert.equal(f.page.form.value.avatarUrl, 'wxfile://tmp/avatar.png');
+  assert.equal(f.page.avatarSource.value, 'wxfile://tmp/avatar.png');
   assert.match(f.page.errorText.value, /模拟读取资料失败/);
   f.control.infoError = false; await f.page.save();
   assert.equal(f.session.user.avatarUrl, publicUrl);

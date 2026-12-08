@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { publicImageUrl } from '../../services/image-path.ts';
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import { appTextColor, useAppLayout } from '../../services/app-layout.ts'
@@ -226,7 +227,7 @@ const shelfItems = computed(() => books.value.map(book => {
   const value = notebook?.readingProgress;
   return {
     book,
-    cover: safeLink(book.cover),
+    cover: publicImageUrl(book.cover),
     notes: [notes, reviews].filter(Boolean).join(' · '),
     progress: typeof value === 'number' && Number.isFinite(value) ? value : null,
   };
@@ -235,7 +236,7 @@ function rankTitle(item) {
   return item.book?.title || item.albumInfo?.name || '未知书籍';
 }
 function rankCover(item) {
-  return safeLink(item.book?.cover) || safeLink(item.albumInfo?.cover);
+  return publicImageUrl(item.book?.cover) || publicImageUrl(item.albumInfo?.cover);
 }
 const secondaryStats = computed(() => {
   const { readDays, dayAverageReadTime, readStat } = stats.value;
@@ -315,9 +316,6 @@ function readingTime(seconds) {
 }
 function readingDate(seconds) {
   return seconds ? new Date(Number(seconds) * 1000).toLocaleString('zh-CN') : '—';
-}
-function safeLink(url) {
-  return typeof url === 'string' && /^https?:\/\//.test(url) ? url : '';
 }
 async function initialize() {
   const current = ++generation;
@@ -737,7 +735,7 @@ function openLink(url) {
           detailRevision++;
           detail = null;
         "
-        ><view class="detail-heading ui-row"><image v-if="safeLink(detail.cover)" class="detail-cover" :src="safeLink(detail.cover)" mode="aspectFit" /><view class="detail-heading-body ui-gap-sm"><text :style="appTextColor()" class="title">{{ detail.title }}</text><text class="secondary" :class="{ 'record-secondary-dark': isDark }">{{ detail.author }}</text></view></view
+        ><view class="detail-heading ui-row"><image v-if="publicImageUrl(detail.cover)" class="detail-cover" :src="publicImageUrl(detail.cover)" mode="aspectFit" /><view class="detail-heading-body ui-gap-sm"><text :style="appTextColor()" class="title">{{ detail.title }}</text><text class="secondary" :class="{ 'record-secondary-dark': isDark }">{{ detail.author }}</text></view></view
         ><PageState :inherit-initializing="false" :error="detailError" @retry="showBook(detail)"
           ><view class="metrics ui-row ui-section"
             ><MetricCard

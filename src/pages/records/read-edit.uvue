@@ -210,7 +210,7 @@ function finish() {
               <view class="read-column">
                 <view class="read-identity ui-row">
                   <view class="read-cover">
-                    <AttachmentField :files="form.files" cover images-only :max-count="1" upload-path="/file/upload"
+                    <AttachmentField :files="form.files" :cover-fallback="form.coverImgUrl" cover images-only :max-count="1" upload-path="/file/upload"
                       :form-data="{ bizType: 'read_cover' }" :disabled="locked"
                       @update:files="setLibraryCover(form, $event)" @busy-change="attachmentBusy = $event">
                       <template #emptyCover>

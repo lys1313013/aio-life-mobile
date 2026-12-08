@@ -6,6 +6,7 @@ import { session } from '../services/session.ts';
 import MobileButton from './MobileButton.uvue';
 import { isDark, themeClass } from '../services/theme.ts';
 import {
+  authDocumentUrl,
   authFileUrl,
   chooseAndUploadAttachment,
   chooseAndUploadDocument,
@@ -20,6 +21,7 @@ const props = withDefaults(
     imagesOnly?: boolean;
     maxCount?: number;
     cover?: boolean;
+    coverFallback?: string;
   }>(),
   { formData: () => ({}) },
 );
@@ -41,6 +43,7 @@ const thumbnails = ref<Record<string, { url: string; loaded: boolean; error: str
 let active = true;
 let requestId = 0;
 let thumbnailToken = session.token;
+let thumbnailFallback = props.coverFallback;
 function releaseUrl(url: string) {
   // #ifdef WEB
   if (url.startsWith('blob:')) URL.revokeObjectURL(url);
@@ -52,7 +55,7 @@ async function loadThumbnail(file) {
   releaseUrl(thumbnails.value[file.id]?.url || '');
   thumbnails.value[file.id] = { url: '', loaded: false, error: '', request };
   try {
-    const url = await authFileUrl(file.id);
+    const url = await authFileUrl(file.id, props.coverFallback);
     if (!active || token !== session.token || thumbnails.value[file.id]?.request !== request) {
       releaseUrl(url);
       return;
@@ -69,15 +72,16 @@ function thumbnailFailed(file, url: string) {
   thumbnail.error = '图片加载失败';
   thumbnail.loaded = false;
 }
-watch(() => [session.token, ...imageFiles.value.map(file => file.id)], () => {
+watch(() => [session.token, props.coverFallback, ...imageFiles.value.map(file => file.id)], () => {
   const ids = new Set(imageFiles.value.map(file => file.id));
   for (const [id, thumbnail] of Object.entries(thumbnails.value)) {
-    if (thumbnailToken !== session.token || !ids.has(id)) {
+    if (thumbnailToken !== session.token || thumbnailFallback !== props.coverFallback || !ids.has(id)) {
       releaseUrl(thumbnail.url);
       delete thumbnails.value[id];
     }
   }
   thumbnailToken = session.token;
+  thumbnailFallback = props.coverFallback;
   for (const file of imageFiles.value) {
     if (!thumbnails.value[file.id]) void loadThumbnail(file);
   }
@@ -116,9 +120,10 @@ async function preview(file) {
   error.value = '';
   failedFile.value = file;
   try {
-    const path = thumbnails.value[file.id]?.url || await authFileUrl(file.id);
+    const image = isImage(file);
+    const path = image ? thumbnails.value[file.id]?.url || await authFileUrl(file.id, props.coverFallback) : await authDocumentUrl(file.id);
     if (!active) return;
-    if (!isImage(file)) {
+    if (!image) {
       // #ifdef WEB
       window.open(path, '_blank', 'noopener');
       // #endif

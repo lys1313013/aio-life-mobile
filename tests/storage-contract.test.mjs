@@ -59,22 +59,24 @@ test('失败路径保留旧路径和内容，重试目标不丢失；并发刷�
 
 test('列表和删除只发送真实契约字段，文件请求编码 key 并通过 Bearer 鉴权', async () => {
   const raw = await readFile(new URL('../src/pages/admin/services/storage.ts',import.meta.url),'utf8');
-  const requests=[];
-  globalThis.__storageMocks={session:{token:'test-token'},request:(...args)=>{requests.push(args);return Promise.resolve(null)},apiUrl:path=>'https://example.test/api'+path,clearSession:()=>{},queryPath:(path,params)=>path+'?'+Object.entries(params).filter(([,value])=>value!=null).map(([key,value])=>encodeURIComponent(key)+'='+encodeURIComponent(value)).join('&')};
+  const requests=[], previews=[];
+  globalThis.__storageMocks={session:{token:'test-token'},request:(...args)=>{requests.push(args);return Promise.resolve(null)},apiUrl:path=>'https://example.test/api'+path,clearSession:()=>{},queryPath:(path,params)=>path+'?'+Object.entries(params).filter(([,value])=>value!=null).map(([key,value])=>encodeURIComponent(key)+'='+encodeURIComponent(value)).join('&'),authStorageImageUrl:async key=>{previews.push(key);return 'blob:preview'}};
   const compiled=await transform(raw.replace(/^import .+\n/gm,'')+'\n', {loader:'ts',format:'esm'});
-  const api=await import(moduleUrl('const {session,request,apiUrl,clearSession,queryPath}=globalThis.__storageMocks;\n'+compiled.code));
+  const api=await import(moduleUrl('const {session,request,apiUrl,clearSession,queryPath,authStorageImageUrl}=globalThis.__storageMocks;\n'+compiled.code));
   const key='2026/a b&中#.png';
   await api.queryStorageObjects({prefix:'2026/',cursor:'opaque&cursor',pageSize:24});await api.deleteStorageObject(key);
   assert.equal(requests[0][0],'/system/storage/objects?prefix=2026%2F&cursor=opaque%26cursor&pageSize=24');
   assert.deepEqual(requests[1],['/system/storage/object?key='+encodeURIComponent(key),'DELETE']);
   assert.equal(api.storageFilePath(key),'/system/storage/preview?key='+encodeURIComponent(key));
   assert.throws(()=>api.storageFilePath('folder/'));
+  assert.equal(await api.readStorageObject(key), 'blob:preview');
+  assert.deepEqual(previews, [key]);
   let observed;
   globalThis.uni={request:options=>{observed=options;options.success({statusCode:200,header:{'content-type':'application/json'},data:new ArrayBuffer(0)})}};
-  await assert.rejects(api.readStorageObject(key),/文件读取失败/);
+  await assert.rejects(api.readStorageObject(key,true),/文件读取失败/);
   assert.equal(observed.header.Authorization,'Bearer test-token');assert.equal(observed.url.includes('test-token'),false);
   globalThis.uni={request:options=>{globalThis.__storageMocks.session.token='new-token';options.success({statusCode:200,header:{'content-type':'image/png'},data:new ArrayBuffer(0)})}};
-  await assert.rejects(api.readStorageObject(key),/登录状态已变化/);
+  await assert.rejects(api.readStorageObject(key,true),/登录状态已变化/);
   delete globalThis.uni;delete globalThis.__storageMocks;
 });
 

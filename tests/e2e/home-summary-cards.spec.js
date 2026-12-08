@@ -1,3 +1,4 @@
+const { attachmentKey } = require('./fixtures.js');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('./support/test');
@@ -14,8 +15,8 @@ async function setup(page, { count = 3, delay = 0, locked = false, fail = false,
     finance: { period: 'month', label: '2026年10月', month: '2026-10', income: 12345.67, expense: 2345.67, balance: 10000, refreshInterval: 300 },
     income: { period: 'month', label: '2026年10月', month: '2026-10', amount: 12345.67, refreshInterval: 300 },
     expense: { period: 'month', label: '2026年10月', month: '2026-10', amount: 2345.67, refreshInterval: 300 },
-    video: { items: Array.from({ length: count }, (_, i) => ({ id: 'video-' + i, title: '视频' + i, coverFileId: 'video-cover-' + i, coverState: 'READY', currentEpisode: 3, episodes: 10, progressPercent: 25, resumeUrl: 'https://www.bilibili.com/video/BV1234567890?p=3' })), refreshInterval: 300 },
-    device: { items: Array.from({ length: count }, (_, i) => ({ id: 'device-' + i, name: '设备' + i, fileId: 'device-photo-' + i, usageDays: 200, dailyCost: 12.3 })), refreshInterval: 600 },
+    video: { items: Array.from({ length: count }, (_, i) => ({ id: 'video-' + i, title: '视频' + i, coverFileId: attachmentKey(200 + i), coverState: 'READY', currentEpisode: 3, episodes: 10, progressPercent: 25, resumeUrl: 'https://www.bilibili.com/video/BV1234567890?p=3' })), refreshInterval: 300 },
+    device: { items: Array.from({ length: count }, (_, i) => ({ id: 'device-' + i, name: '设备' + i, fileId: attachmentKey(300 + i), usageDays: 200, dailyCost: 12.3 })), refreshInterval: 600 },
   };
   const fixtures = {
     '/home/cards': keys.map((key, sortOrder) => ({ cardKey: 'section.' + key, title: titles[sortOrder], group: 'section', isEnabled: enabled ? 1 : 0, sortOrder })),
@@ -145,8 +146,8 @@ test('三财务卡范围切换独立，慢请求与失败保留对应标签和�
 test('授权图片失败与无图保持固定占位，重试真正显示图片', async ({ page }) => {
   const fixture = await setup(page, { count: 3 }); const card = page.locator('[aria-label="我的设备首页卡片"]');
   await expect(card.locator('.summary-cover-image img')).toHaveCount(3); const before = await card.locator('.summary-image').first().boundingBox(); let fail = true;
-  await page.route('**/api/file/preview/device-photo-fail', route => fail ? route.fulfill({ status: 503, body: 'failed' }) : route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44"><rect width="44" height="44" fill="green"/></svg>' }));
-  fixture.data.device.items[0].fileId = 'device-photo-fail'; fixture.data.device.items[1].fileId = null;
+  await page.route('**/api/file/preview/b3863ef5-d24e-4120-964e-000000000150', route => fail ? route.fulfill({ status: 503, body: 'failed' }) : route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44"><rect width="44" height="44" fill="green"/></svg>' }));
+  fixture.data.device.items[0].fileId = 'b3863ef5-d24e-4120-964e-000000000150'; fixture.data.device.items[1].fileId = null;
   await card.getByRole('button', { name: '刷新我的设备', exact: true }).click(); await expect(card.getByRole('button', { name: '重试设备0图片', exact: true })).toBeVisible();
   const failed = await card.locator('.summary-image').first().boundingBox(); expect(failed.width).toBe(before.width); expect(failed.height).toBe(before.height); await expect(card.locator('.summary-image').nth(1).locator('.summary-cover-image')).toHaveCount(0);
   fail = false; await card.getByRole('button', { name: '重试设备0图片', exact: true }).click(); await expect.poll(() => card.locator('.summary-image').first().locator('img').evaluateAll(nodes => nodes.length === 1 && nodes[0].naturalWidth > 0)).toBe(true);

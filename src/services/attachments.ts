@@ -2,6 +2,7 @@ import { chooseDocument, fileSelectionError, releaseDocument } from './native-fi
 import { apiUrl } from './api.ts'
 import { requestUnlock, unlockNavigationRevision } from './secondary-lock.ts'
 import { readResponse } from './contract.ts'
+import { privateImagePath } from './image-path.ts'
 import { clearSession, session } from './session.ts'
 
 function current(token: string) {
@@ -52,29 +53,72 @@ export async function chooseAndUploadDocument(path: string, formData: Record<str
   try{current(token);return await uploadAttachment(path,file.path,formData)}finally{await releaseDocument(file)}
 }
 
-// id 为 attachment.file_key 的 UUIDv4；鉴权通过 header 传递，不拼入 URL、不持久化跨用户缓存。
-export function authFileUrl(id: string): Promise<string> {
-  if (typeof id !== 'string' || !id) return Promise.reject(new Error('附件 ID 无效'))
+class ImageResponseError extends Error {
+  constructor(readonly status: number) { super('附件加载失败，请重试') }
+}
+
+function validateDownload(token: string, status: number) {
+  current(token)
+  if (status === 401) {
+    clearSession()
+    uni.reLaunch({ url: '/pages/login/index' })
+    throw new Error('登录已过期，请重新登录')
+  }
+  if (status !== 200) throw new ImageResponseError(status)
+}
+
+async function downloadInternalPreview(path: string, timeout = 60000, imageOnly = true): Promise<string> {
   const token = session.token
+  current(token)
+  const url = apiUrl(path)
+  const header = { Authorization: 'Bearer ' + token }
+  // #ifdef WEB
+  const response = await fetch(url, {
+    headers: header, redirect: 'error', credentials: 'omit', cache: 'no-store',
+    referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(timeout),
+  })
+  validateDownload(token, response.status)
+  const blob = await response.blob()
+  current(token)
+  if (imageOnly && !blob.type.startsWith('image/')) throw new Error('图片响应格式无效')
+  return URL.createObjectURL(blob)
+  // #endif
+  // #ifndef WEB
+  // 原生端仅接受当前服务的固定图片接口，该接口直接返回图片内容。
   return new Promise((resolve, reject) => {
     uni.downloadFile({
-      url: apiUrl(/^\/creative-works\/\d+\/(?:ranking-)?cover$/.test(id) ? id : '/file/preview/' + encodeURIComponent(id)),
-      header: { Authorization: 'Bearer ' + token },
+      url, header, timeout,
       success(response) {
         try {
-          current(token)
-          if (response.statusCode === 401) { clearSession(); uni.reLaunch({url:'/pages/login/index'}); throw new Error('登录已过期，请重新登录') }
-          if (response.statusCode !== 200) throw new Error('附件加载失败，请重试')
+          validateDownload(token, response.statusCode)
           resolve(response.tempFilePath)
-        } catch (reason) {
-          // 下载完成时账号已切换，调用方拿不到 URL；在这里释放无人接收的临时图片。
-          // #ifdef WEB
-          if (response.tempFilePath?.startsWith('blob:')) URL.revokeObjectURL(response.tempFilePath)
-          // #endif
-          reject(reason)
-        }
+        } catch (reason) { reject(reason) }
       },
       fail: () => reject(new Error('附件加载失败，请重试')),
     })
   })
+  // #endif
+}
+
+export async function authFileUrl(id?: null | string, fallback?: null | string): Promise<string> {
+  const primary = id || fallback
+  if (!primary) return ''
+  const token = session.token
+  try {
+    return await downloadInternalPreview(privateImagePath(primary))
+  } catch (reason) {
+    if (id && fallback && id !== fallback && reason instanceof ImageResponseError && reason.status === 404) {
+      current(token)
+      return downloadInternalPreview(privateImagePath(fallback))
+    }
+    throw reason
+  }
+}
+
+export function authStorageImageUrl(key: string) {
+  return downloadInternalPreview('/system/storage/preview?key=' + encodeURIComponent(key), 120000)
+}
+
+export function authDocumentUrl(id: string) {
+  return downloadInternalPreview(privateImagePath(id), 60000, false)
 }

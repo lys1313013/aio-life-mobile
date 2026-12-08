@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test');
+const { attachmentKey } = require('./fixtures.js');
 const { setup } = require('./qa-domains-fixtures');
 const path = require('node:path');
 const spacing = require('../../src/styles/spacing.json');
@@ -16,11 +17,11 @@ for (const width of [320, 390, 768, 1194, 1440]) for (const theme of ['light', '
     state.cards = colors.map((color, i) => ({
       ...state.cards[0], id: String(88 + i), sortOrder: i,
       bankName: `示例银行 ${i + 1}`, cardName: `示例卡 ${i + 1}`, cardNoFirst4: '6222',
-      coverColor: color, coverFileIds: i % 2 ? [] : [`stack-cover-${i}`],
+      coverColor: color, coverFileIds: i % 2 ? [] : [attachmentKey(i)],
       // 公共模板与私人图片混排，均复用相同堆叠交互。
-      ...(i === 0 ? { coverTemplateId: '901', coverTemplateFileId: 'stack-cover-0', coverFileIds: [] } : {}),
+      ...(i === 0 ? { coverTemplateId: '901', coverTemplateFileId: attachmentKey(0), coverFileIds: [] } : {}),
     }));
-    await page.route('**/api/file/preview/stack-cover-*', route => {
+    await page.route('**/api/file/preview/b3863ef5-d24e-4120-964e-*', route => {
       const i = Number(route.request().url().split('-').pop());
       return route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="605"><rect width="960" height="605" fill="${colors[i]}"/><path d="M350 700 Q400 100 950 120 M410 700 Q480 180 990 160 M470 700 Q570 220 1000 200" fill="none" stroke="#ffffff33" stroke-width="5"/><circle cx="74" cy="78" r="30" fill="#dfc584"/><text x="125" y="96" font-family="sans-serif" font-size="46" fill="${i === 4 ? '#163e32' : '#fff'}">DEMO BANK ${i + 1}</text><text x="65" y="495" fill="#dfc584" font-family="sans-serif" font-size="24">SAMPLE CARD · ${i + 1}</text></svg>` });
     });

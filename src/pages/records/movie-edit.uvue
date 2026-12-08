@@ -184,6 +184,7 @@ async function load() {
           kind="textarea" textarea-size="compact"
           v-model="form.remark" /><view v-if="!form.fileId && form.coverImgUrl" class="library-external-cover"><LibraryCover file-id="" :url="form.coverImgUrl" :title="form.title" kind="movie" /></view><MobileButton v-if="form.retryCoverWorkId && !form.fileId" label="重试封面" variant="quiet" :loading="retryingCover" @click="retryCover" /><AttachmentField
           :files="form.files"
+          :cover-fallback="form.coverImgUrl"
           images-only :max-count="1"
           upload-path="/file/upload"
           :form-data="{ bizType: 'movie_cover' }"

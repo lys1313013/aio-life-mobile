@@ -4,8 +4,8 @@ const { setup, id } = require('./qa-records-fixtures');
 const fs = require('node:fs');
 const path = require('node:path');
 const image = fs.readFileSync(path.join(__dirname, '../../src/static/book.png'));
-const fileId = '9223372036854775806';
-const uploadedId = '9223372036854775805';
+const fileId = 'b3863ef5-d24e-4120-964e-9cc49f01c879';
+const uploadedId = 'b3863ef5-d24e-4120-964e-9cc49f01c880';
 
 async function device(page) {
   const state = await setup(page);
@@ -105,8 +105,8 @@ test('公共附件组件识别 MIME 与扩展名，多图片和文档在只读�
   await page.route('**/api/feedback/my/' + id, route => route.fulfill({ json: { code: 0, data: {
     id, title: '模拟反馈', content: '模拟反馈正文', status: 'PENDING', comments: [], files: [
       { id: fileId, fileName: '没有扩展名的图片', fileType: 'image/png' },
-      { id: 'extension-image', fileName: '模拟照片.JPG' },
-      { id: 'document', fileName: '模拟很长的附件名称用于验证文档文件名换行布局和预览入口.pdf', fileType: 'application/pdf' },
+      { id: 'b3863ef5-d24e-4120-964e-9cc49f01c881', fileName: '模拟照片.JPG' },
+      { id: 'b3863ef5-d24e-4120-964e-9cc49f01c882', fileName: '模拟很长的附件名称用于验证文档文件名换行布局和预览入口.pdf', fileType: 'application/pdf' },
     ],
   } } }));
   await page.route('**/api/file/preview/*', route => route.fulfill({ contentType: 'image/png', body: image }));

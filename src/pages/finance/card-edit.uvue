@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { publicImageUrl } from '../../services/image-path.ts';
 import { computed, nextTick, ref, watch } from 'vue';
 import { onBackPress, onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import AppIcon from '../../components/AppIcon.uvue';
@@ -114,7 +115,8 @@ async function loadTemplateImage(item: any, current: number) {
   await nextTick();
   if (!active || current !== templateStamp || !draft.value) return;
   try {
-    const url = item.publicUrl || await authFileUrl(String(item.fileId));
+    const url = item.publicUrl ? publicImageUrl(item.publicUrl) : await authFileUrl(String(item.fileId));
+    if (!url) throw Error('图片地址无效');
     if (active && current === templateStamp && draft.value) templateUrls.value[item.id] = url;
     else releaseImage(url);
   } catch (e) {

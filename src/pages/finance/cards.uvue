@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { publicImageUrl } from '../../services/image-path.ts';
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import { bankCardColor, statusMap } from './services/card-display.ts';
 import ModalMotion from "../../components/ModalMotion.uvue";
@@ -161,7 +162,8 @@ async function loadCover(card: any, current = stamp) {
   coverLoading.value[id] = true;
   coverErrors.value[id] = '';
   try {
-    const url = card.coverTemplatePublicUrl || await authFileUrl(fileId);
+    const url = card.coverTemplatePublicUrl ? publicImageUrl(card.coverTemplatePublicUrl) : await authFileUrl(fileId);
+    if (!url) throw Error('图片地址无效');
     if (alive && stamp === current && coverAttempts[id] === attempt)
       coverUrls.value[id] = url;
     // 下载完成不代表图片可见，交给 image 的 load/error 结束骨架。

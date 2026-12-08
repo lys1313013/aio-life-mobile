@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { publicImageUrl } from '../../services/image-path.ts';
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import BusinessIcon from '../../components/BusinessIcon.uvue'
 import AppIcon from '../../components/AppIcon.uvue'
@@ -206,7 +207,7 @@ async function openBook(book, webOnly = false) {
         <view v-for="column in columns" :key="column[0].bookId" class="book-column" :style="columnStyle">
           <view v-for="book in column" :key="book.bookId" class="book-row-wrap" :style="itemStyle">
             <button hover-class="none" class="book-row book-button home-card-drag-area" role="button" :aria-label="'在微信读书打开：' + book.title" :disabled="!!opening" @click.stop="openBook(book)">
-              <image v-if="book.cover" class="book-cover" :style="coverStyle" :src="book.cover" mode="aspectFit" /><view v-else class="book-cover cover-fallback" :style="coverStyle"><BusinessIcon card-key="section.weread" :size="20" /></view>
+              <image v-if="publicImageUrl(book.cover)" class="book-cover" :style="coverStyle" :src="publicImageUrl(book.cover)" mode="aspectFit" /><view v-else class="book-cover cover-fallback" :style="coverStyle"><BusinessIcon card-key="section.weread" :size="20" /></view>
               <view class="book-content">
                 <text class="book-title" :class="{ 'text-dark': isDark }">{{ book.title }}</text>
                 <view class="book-meta"><text class="progress-value book-caption" :class="{ 'caption-dark': isDark }" :aria-label="book.title + '阅读进度'">{{ book.progress == null ? '—' : book.progress + '%' }}</text><text class="reading-date book-caption" :class="{ 'caption-dark': isDark }" :aria-label="readingDate(book.readUpdateTime)">{{ readingDate(book.readUpdateTime) }}</text></view>

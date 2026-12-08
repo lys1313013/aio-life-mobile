@@ -4,7 +4,7 @@ const { setup } = require('./qa-records-fixtures.js');
 const fs = require('node:fs');
 const path = require('node:path');
 const png = fs.readFileSync(path.join(__dirname, '../../src/static/book.png'));
-const fileId = 'a'.repeat(32);
+const fileId = 'b3863ef5-d24e-4120-964e-000000000160';
 for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark']) {
   test(`内部视频封面 ${width} ${colorScheme}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 });
@@ -27,14 +27,18 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     expect(imageRequests).toBe(1); expect(external).toEqual([]);
     const poster = page.locator('.video-page-active .video-poster');
     const overlay = poster.locator('.video-duration-overlay');
-    await expect(overlay.getByText('00:01:40', { exact: true })).toBeVisible();
+    const duration = overlay.getByText('00:01:40', { exact: true });
+    await expect(duration).toBeVisible();
     await expect(overlay).toHaveCSS('background-image', /^linear-gradient\(/);
-    await expect(overlay).toHaveCSS('justify-content', 'flex-end');
     await waitForMotion(page);
-    const [coverBox, overlayBox] = await Promise.all([poster.boundingBox(), overlay.boundingBox()]);
+    const [coverBox, overlayBox, durationBox, paddingRight] = await Promise.all([
+      poster.boundingBox(), overlay.boundingBox(), duration.boundingBox(),
+      overlay.evaluate(element => parseFloat(getComputedStyle(element).paddingRight)),
+    ]);
     expect(overlayBox.x).toBeCloseTo(coverBox.x);
     expect(overlayBox.width).toBeCloseTo(coverBox.width);
     expect(overlayBox.y + overlayBox.height).toBeCloseTo(coverBox.y + coverBox.height);
+    expect(durationBox.x + durationBox.width).toBeCloseTo(overlayBox.x + overlayBox.width - paddingRight);
     await page.screenshot({ path: info.outputPath('video-cover.png') });
   });
 }

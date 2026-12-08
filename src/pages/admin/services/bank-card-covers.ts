@@ -1,4 +1,5 @@
 import { request } from '../../../services/api.ts'
+import { isAttachmentKey } from '../../../services/contract.ts'
 
 const path = '/system/bank-card-covers'
 function id(value) {
@@ -6,7 +7,7 @@ function id(value) {
   return value
 }
 function fileId(value) {
-  if (typeof value !== 'string' || !/^[a-f\d]{32}$/i.test(value)) throw Error('请上传有效的卡面图片')
+  if (!isAttachmentKey(value)) throw Error('请上传有效的卡面图片')
   return value
 }
 export function readCover(row) {

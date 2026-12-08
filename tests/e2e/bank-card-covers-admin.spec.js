@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/test');
 const { picker } = require('./qa-domains-ui');
-const fileId = 'a'.repeat(32), uploadedId = 'b'.repeat(32), id = '9223372036854775807', bankId = '9007199254740999';
+const fileId = 'b3863ef5-d24e-4120-964e-9cc49f01c879', uploadedId = 'b3863ef5-d24e-4120-964e-9cc49f01c880', id = '9223372036854775807', bankId = '9007199254740999';
 const cover = { id, bankId, name: '模拟银行经典储蓄卡面', bankName: '模拟银行', fileId, cardType: 'debit', sourceUrl: 'https://example.com/card', isEnabled: 1, sortOrder: 0, usageCount: 0 };
 const image = '<svg xmlns="http://www.w3.org/2000/svg" width="960" height="605"><rect width="960" height="605" rx="32" fill="#31567a"/><text x="55" y="110" fill="white" font-size="45">DEMO BANK</text><text x="55" y="490" fill="#d5e3ef" font-size="30">PUBLIC CARD COVER</text></svg>';
 async function setup(page, admin = true) {

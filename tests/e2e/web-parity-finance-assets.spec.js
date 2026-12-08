@@ -1,3 +1,4 @@
+const { attachmentKey } = require('./fixtures.js');
 const { dismissModal } = require('./modal');
 const { test, expect } = require('./support/test'),
   fs = require('node:fs');
@@ -9,7 +10,7 @@ const devices = [1, 2, 3].map((n) => ({
   spec: '模拟配置及说明',
   status: String(n),
   type: '81',
-  fileId: 'photo-' + n,
+  fileId: attachmentKey(n),
   purchaseDate: '2026-09-01',
   purchasePrice: 1200 * n,
 }));
@@ -36,7 +37,7 @@ const clothes = [1, 2, 3].map((n) => ({
   size: 'M',
   season: ['春', '秋'],
   purchasePrice: 80,
-  fileId: 'photo-' + n,
+  fileId: attachmentKey(n),
 }));
 async function fixture(p) {
   await setup(p);

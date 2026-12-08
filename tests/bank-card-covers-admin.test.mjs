@@ -2,11 +2,15 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
 const source = await readFile(new URL('../src/pages/admin/services/bank-card-covers.ts', import.meta.url), 'utf8')
+const contract = await readFile(new URL('../src/services/contract.ts', import.meta.url), 'utf8')
+const moduleUrl = code => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
 const calls = []
 let response
 globalThis.__coverRequest = (...args) => { calls.push(args); return Promise.resolve(response) }
-const service = await import('data:text/javascript;base64,' + Buffer.from(source.replace("import { request } from '../../../services/api.ts'", 'const request = globalThis.__coverRequest')).toString('base64'))
-const id = '9223372036854775807', bankId = '9007199254740999', fileId = 'a'.repeat(32)
+const service = await import(moduleUrl(source
+  .replace("import { request } from '../../../services/api.ts'", 'const request = globalThis.__coverRequest')
+  .replace("'../../../services/contract.ts'", JSON.stringify(moduleUrl(contract)))))
+const id = '9223372036854775807', bankId = '9007199254740999', fileId = 'b3863ef5-d24e-4120-964e-9cc49f01c879'
 const cover = { id, name: '演示卡面', bankId, bankName: '演示银行', cardType: 'debit', fileId, sourceUrl: null, sortOrder: 0, isEnabled: 1, usageCount: 0 }
 test('卡面写入只包含后端字段，长ID保留字符串且清空出处为null', async () => {
   response = cover
@@ -24,7 +28,7 @@ test('引用约束、图片、URL、排序、银行和字符串ID校验在写入
   assert.throws(() => service.coverPayload({ ...cover, bankId: '1' }, { ...cover, usageCount: 1 }), /不能修改/)
   assert.throws(() => service.coverPayload({ ...cover, cardType: 'credit' }, { ...cover, usageCount: 1 }), /不能修改/)
   assert.throws(() => service.deleteCoverTemplate({ ...cover, usageCount: 1 }), /请停用/)
-  for (const invalid of [{ bankId: 123 }, { fileId: '42' }, { sortOrder: '' }, { sortOrder: -1 }, { sortOrder: 2147483648 }, { sourceUrl: 'javascript:alert(1)' }, { sourceUrl: 'https://' }, { name: ' '.repeat(4) }]) {
+  for (const invalid of [{ bankId: 123 }, { fileId: '42' }, { fileId: 'a'.repeat(32) }, { sortOrder: '' }, { sortOrder: -1 }, { sortOrder: 2147483648 }, { sourceUrl: 'javascript:alert(1)' }, { sourceUrl: 'https://' }, { name: ' '.repeat(4) }]) {
     assert.throws(() => service.coverPayload({ ...cover, ...invalid }))
   }
   assert.throws(() => service.readCover({ ...cover, id: Number(id) }), /ID/)

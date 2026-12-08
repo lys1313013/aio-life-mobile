@@ -22,4 +22,7 @@ function dashboardFixture(path) {
   if (path === '/api/exerciseRecord/dashboardSummary') return { hasMore: false, days: ['2026-09-30', '2026-09-29', '2026-09-28'].map((date, i) => ({ date, items: [{ exerciseTypeId: '1', typeLabel: i === 1 ? '俯卧撑' : '跑步', count: 5 - i, deltaCount: 1, color: i === 1 ? '#3b82f6' : '#3fb27f', trend: [3, 2, 4, 3, 5].map((count, j) => ({ date: 'day-' + j, count })) }] })) };
   if (path === '/api/github/recent-commits') return [{ id: '1', repo: 'aio-life-mobile', message: 'feat: add analytics dashboard', date: '2026-09-30T10:30:00' }, { id: '2', repo: 'aio-life', message: 'docs: update getting started', date: '2026-09-29T16:20:00' }];
 }
-module.exports = { dashboardFixture };
+function attachmentKey(index) {
+  return `b3863ef5-d24e-4120-964e-${String(index).padStart(12, "0")}`;
+}
+module.exports = { attachmentKey, dashboardFixture };

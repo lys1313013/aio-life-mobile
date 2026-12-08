@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { publicImageUrl } from '../../services/image-path.ts';
 import ModalMotion from "../../components/ModalMotion.uvue";
 import MobileSwitch from '../../components/MobileSwitch.uvue';
 import { usePageRefresh } from '../../services/page-refresh.ts'
@@ -322,7 +323,8 @@ async function upload(row) {
   }
 }
 function preview(url) {
-  if (url) uni.previewImage({ urls: [url] });
+  const imageUrl = publicImageUrl(url);
+  if (imageUrl) uni.previewImage({ urls: [imageUrl] });
 }
 </script>
 <template>
@@ -408,8 +410,8 @@ function preview(url) {
         ></view>
         <view v-if="phase === 'result' && result" class="cbti-card ui-card" :class="themeClass('cbti-card')"
           ><image
-            v-if="result.personality.imageUrl"
-            :src="result.personality.imageUrl"
+            v-if="publicImageUrl(result.personality.imageUrl)"
+            :src="publicImageUrl(result.personality.imageUrl)"
             class="cbti-image"
             mode="aspectFit"
             @click="preview(result.personality.imageUrl)" /><text class="cbti-title"
@@ -475,8 +477,8 @@ function preview(url) {
       :content-key="selectedType.code"
       @close="selectedType = null"
       ><image
-        v-if="selectedType.imageUrl"
-        :src="selectedType.imageUrl"
+        v-if="publicImageUrl(selectedType.imageUrl)"
+        :src="publicImageUrl(selectedType.imageUrl)"
         class="cbti-image"
         mode="aspectFit"
         @click="preview(selectedType.imageUrl)"
@@ -523,7 +525,7 @@ function preview(url) {
             :loading="uploading === row.id"
             :disabled="!!uploading"
             @click="upload(row)" /><MobileButton
-            v-if="row.imageUrl"
+            v-if="publicImageUrl(row.imageUrl)"
             label="预览人格图片"
             icon="ant-design:picture-outlined"
             variant="quiet"

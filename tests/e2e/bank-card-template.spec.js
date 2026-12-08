@@ -1,9 +1,9 @@
 const { test, expect } = require('./support/test');
 const { setup } = require('./qa-domains-fixtures');
 
-const fileId = 'a'.repeat(32);
+const fileId = 'b3863ef5-d24e-4120-964e-000000000170';
 const templateId = '90071992547409931';
-const publicPath = `/api/public/images/${fileId}.png`;
+const publicPath = '/api/f/' + 'a'.repeat(64) + '.png';
 const image = '<svg xmlns="http://www.w3.org/2000/svg" width="960" height="605"><rect width="960" height="605" rx="30" fill="#31567a"/><text x="50" y="95" fill="white" font-size="40">DEMO BANK</text></svg>';
 
 for (const width of [390, 768, 1440]) {

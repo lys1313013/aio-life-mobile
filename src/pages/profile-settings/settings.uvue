@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { publicImageUrl } from '../../services/image-path.ts';
 import PageState from "../../components/PageState.uvue";
 import AvatarPickerButton from '../../components/AvatarPickerButton.uvue'
 import { usePageRefresh } from '../../services/page-refresh.ts'
@@ -19,6 +20,8 @@ const ready = ref(false)
 const errorText = ref('')
 const loadError = ref('')
 const form = ref<{ nickname: string; introduction: string; avatarFileId: string | null; avatarUrl: string }>({ nickname: '', introduction: '', avatarFileId: null, avatarUrl: '' })
+const localAvatar = ref('')
+const avatarSource = computed(() => localAvatar.value || publicImageUrl(form.value.avatarUrl))
 const email = computed(() => session.user?.email || '未设置')
 let active = false, revision = 0
 function topPage() { return getCurrentPages().slice(-1)[0] }
@@ -33,6 +36,7 @@ function clearPage() {
   errorText.value = ''
   loadError.value = ''
   form.value = { nickname: '', introduction: '', avatarFileId: null, avatarUrl: '' }
+  localAvatar.value = ''
 }
 function suspend() {
   active = false; revision++
@@ -79,6 +83,7 @@ async function load() {
   try {
     const user = await fetchUser()
     if (!current(token, version)) return
+    localAvatar.value = ''
     form.value = {
       nickname: user.nickname,
       introduction: user.introduction,
@@ -104,7 +109,7 @@ async function uploadSelectedAvatar(filePath: string, token: string, version: nu
     if (current(token, version)) {
       form.value.avatarFileId = uploaded.id
       // 未绑定附件的预览需要鉴权，编辑时直接显示选择器返回的图片。
-      form.value.avatarUrl = filePath
+      localAvatar.value = filePath
       uni.showToast({ title: '保存后头像生效', icon: 'none' })
     }
   } catch (error) {
@@ -197,9 +202,9 @@ function back() {
         >
           <view class="avatar-section ui-mb-section">
             <image
-              v-if="form.avatarUrl"
+              v-if="avatarSource"
               class="settings-avatar"
-              :src="form.avatarUrl"
+              :src="avatarSource"
               mode="aspectFill"
             />
             <view

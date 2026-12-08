@@ -21,6 +21,8 @@ async function prepare(page, baseURL, cards) {
   await page.goto('/#/pages/finance/cards');
 }
 
+const { attachmentKey } = require('./fixtures.js');
+const swipeCover = type => attachmentKey(type === 'debit' ? 180 : 181);
 const card = { bankId: '9', bankName: '模拟银行', status: 'normal', tags: [], coverFileIds: [] };
 
 test('切换类型取消旧卡号读取，旧响应不能覆盖新卡的加载或恢复明文', async ({ page, baseURL }) => {
@@ -102,7 +104,7 @@ for (const input of ['mouse', 'touch']) for (const width of [390, 768, 1440]) fo
     const cards = ['debit', 'credit'].flatMap((cardType, typeIndex) =>
       Array.from({ length: typeIndex ? 5 : 2 }, (_, i) => ({
         ...card, id: `${typeIndex + 1}${i}`, cardType, sortOrder: i,
-        coverFileIds: [`swipe-cover-${cardType}`],
+        coverFileIds: [swipeCover(cardType)],
         cardName: `模拟${cardType}卡 ${i + 1}`, coverColor: typeIndex ? '#38605c' : '#334766',
       })),
     );
@@ -113,7 +115,7 @@ for (const input of ['mouse', 'touch']) for (const width of [390, 768, 1440]) fo
       '/bank-cards/banks': [{ id: '9', name: '模拟银行' }],
       '/bank-cards/tags': [],
     }).map(([path, data]) => [`GET /api${path}`, { json: { code: 0, message: null, data } }])),
-      ...Object.fromEntries(['debit', 'credit'].map(type => [`GET /api/file/preview/swipe-cover-${type}`, {
+      ...Object.fromEntries(['debit', 'credit'].map(type => [`GET /api/file/preview/${swipeCover(type)}`, {
         contentType: 'image/svg+xml',
         body: `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="404"><rect width="640" height="404" rx="24" fill="${type === 'debit' ? '#334766' : '#38605c'}"/><text x="36" y="60" fill="white" font-size="32">DEMO ${type}</text><path d="M24 360 H616" stroke="white" stroke-width="8"/></svg>`,
       }])),
