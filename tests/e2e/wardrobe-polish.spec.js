@@ -10,7 +10,7 @@ const clothes = Array.from({ length: 6 }, (_, index) => ({
   categoryId: index === 4 ? '82' : '81', categoryName: index === 4 ? '配饰' : '上衣',
   color: index % 2 ? '深蓝' : '米白', brand: '模拟品牌', size: 'M',
   season: index === 2 ? ['夏'] : index === 4 ? ['冬'] : ['春', '秋'], purchasePrice: 100 + index * 20,
-  fileId: index % 2 ? null : '9223372036854775806', purchaseDate: '2026-10-01',
+  fileId: index % 2 ? null : 'b3863ef5-d24e-4120-964e-9cc49f01c879', purchaseDate: '2026-10-01',
   remark: '适合日常通勤，可与深色长裤搭配。轻柔清洗，避免高温烘干。',
 }));
 function gate() { let release; const promise = new Promise(resolve => { release = resolve; }); return { promise, release }; }
@@ -91,7 +91,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await dialog.getByRole('button', { name: '保存衣橱内容', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     expect(state.writes.at(-1)).toMatchObject({ method: 'PUT', path: '/api/wardrobe/items/' + firstId,
-      body: { name: '优化后衬衫', categoryId: '81', season: ['春', '秋'], fileId: '9223372036854775806', remark: clothes[0].remark } });
+      body: { name: '优化后衬衫', categoryId: '81', season: ['春', '秋'], fileId: clothes[0].fileId, remark: clothes[0].remark } });
     const editSaved = page.getByRole('button', { name: '编辑衣物优化后衬衫', exact: true });
     const deleteLabel = '删除衣物';
     await expect(page.getByRole('button', { name: deleteLabel })).toHaveCount(0);
