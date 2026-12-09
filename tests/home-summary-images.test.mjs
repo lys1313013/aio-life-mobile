@@ -73,6 +73,25 @@ test('移动 H5 丢弃旧账号响应，拒绝外链、重定向和非图片预�
   await assert.rejects(switched, /登录状态已变化/)
 })
 
+test('移动 H5 使用已确认的 AVIF MIME，通用二进制响应仍不可预览', async () => {
+  const bytes = await readFile(new URL('./fixtures/device-preview.avif', import.meta.url))
+  const f = fixture()
+  const accepted = f.authFileUrl(id)
+  f.requests[0].resolve(new Response(bytes, { headers: { 'Content-Type': 'image/avif' } }))
+  const url = await accepted
+  try {
+    const blob = await (await fetch(url)).blob()
+    assert.equal(blob.type, 'image/avif')
+    assert.deepEqual(Buffer.from(await blob.arrayBuffer()), bytes)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+  const rejected = f.authFileUrl(id, cover)
+  f.requests[1].resolve(new Response(bytes, { headers: { 'Content-Type': 'application/octet-stream' } }))
+  await assert.rejects(rejected, /图片响应格式无效/)
+  assert.equal(f.requests.length, 2)
+})
+
 test('原生端只通过当前 API 下载图片，账号已切换时拒绝旧结果', async () => {
   const f = fixture(native)
   const task = f.authFileUrl(id)

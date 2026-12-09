@@ -11,13 +11,12 @@ import { buttonLabelClasses } from '../../services/button-label.ts'
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
-import iconCatalog from '../../services/icons/catalog.ts';
+import { deviceTypeVisual } from '../../services/icons/device-type.ts';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import CategoryPager from '../../components/CategoryPager.uvue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
-import MobileButton from '../../components/MobileButton.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import PageState from '../../components/PageState.uvue';
 import MetricCard from '../../components/MetricCard.uvue';
@@ -39,16 +38,12 @@ const searchOpen = ref(false);
 const photos = ref<Record<string, string>>({}),
   loadedPhotoUrls = ref<Record<string, string>>({}),
   photoBusy = ref<Record<string, boolean>>({}),
-  photoErrors = ref<Record<string, string>>({});
-const deviceTypeVisuals = computed(() => Object.fromEntries(types.value.map((type) => {
-  const icon = type.icon?.trim();
-  return [type.id, {
-    icon: iconCatalog.icons[icon] ? icon : 'solar:devices-line-duotone',
-    color: /^#[\da-f]{6}$/i.test(type.color || '') ? type.color : undefined,
-  }];
-})));
+  photoFailures = ref<Record<string, boolean>>({});
+const deviceTypeVisuals = computed(() => Object.fromEntries(types.value.map(type => [
+  type.id, deviceTypeVisual(type.icon, type.color),
+])));
 function deviceVisual(type: string) {
-  return deviceTypeVisuals.value[type] || { icon: 'solar:devices-line-duotone' };
+  return deviceTypeVisuals.value[type] || deviceTypeVisual();
 }
 // 分类以完整设备列表为准，搜索和切换分类不会让其他有数据的分类消失。
 const availableTypes = computed(() => {
@@ -91,7 +86,7 @@ const scope = createRecordScope((clear) => {
     requestedCreate = false;
     photos.value = {};
     loadedPhotoUrls.value = {};
-    photoErrors.value = {};
+    photoFailures.value = {};
     loaded.value = false;
     rows.value = [];
     types.value = [];
@@ -125,7 +120,7 @@ onUnmounted(() => {
 const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => ['device', 'userDictData', 'userDictType'] })
 onShow(() => {
   refreshOnShow();
-  rows.value.forEach(item => { if (item.fileId && !photos.value[item.id] && !photoBusy.value[item.id] && !photoErrors.value[item.id]) void loadPhoto(item); });
+  rows.value.forEach(item => { if (item.fileId && !photos.value[item.id] && !photoBusy.value[item.id] && !photoFailures.value[item.id]) void loadPhoto(item); });
 });
 async function load(refresh = false) {
   const current = ++generation;
@@ -183,7 +178,7 @@ async function loadPhoto(item) {
   const current = generation,
     token = session.token;
   photoBusy.value = { ...photoBusy.value, [item.id]: true };
-  photoErrors.value = { ...photoErrors.value, [item.id]: '' };
+  photoFailures.value = { ...photoFailures.value, [item.id]: false };
   try {
     const url = await scope.wait(authFileUrl(item.fileId));
     if (alive && current === generation && token === session.token)
@@ -195,7 +190,7 @@ async function loadPhoto(item) {
       current === generation &&
       token === session.token
     )
-      photoErrors.value = { ...photoErrors.value, [item.id]: e.message };
+      photoFailed(item.id);
   } finally {
     if (alive && current === generation && token === session.token)
       photoBusy.value = { ...photoBusy.value, [item.id]: false };
@@ -204,7 +199,7 @@ async function loadPhoto(item) {
 function photoFailed(id: string) {
   photos.value = { ...photos.value, [id]: '' };
   loadedPhotoUrls.value = { ...loadedPhotoUrls.value, [id]: '' };
-  photoErrors.value = { ...photoErrors.value, [id]: '图片加载失败' };
+  photoFailures.value = { ...photoFailures.value, [id]: true };
 }
 function usageDays(item) {
   if (!item.purchaseDate) return 1;
@@ -274,9 +269,9 @@ function open(item = null) {
             :key="item.id"
             class="goods-card ui-pad-card ui-gap-sm"
             :class="{ 'goods-card-dark': isDark }"
-            ><view class="goods-media" :class="{ 'goods-media-dark': isDark, 'goods-media-loaded': photos[item.id] && loadedPhotoUrls[item.id] === photos[item.id] }"
+            ><view class="goods-media" :class="{ 'goods-media-dark': isDark, 'goods-media-loaded': item.fileId && photos[item.id] && loadedPhotoUrls[item.id] === photos[item.id] }"
               ><image
-                v-if="photos[item.id]"
+                v-if="item.fileId && photos[item.id]"
                 class="goods-photo"
                 :src="photos[item.id]"
                 mode="aspectFit"
@@ -285,19 +280,15 @@ function open(item = null) {
                 @error="photoFailed(item.id)"
                 @click="open(item)"
               /><view
-                v-if="item.fileId && !photoErrors[item.id] && (!photos[item.id] || loadedPhotoUrls[item.id] !== photos[item.id])"
+                v-if="item.fileId && !photoFailures[item.id] && (!photos[item.id] || loadedPhotoUrls[item.id] !== photos[item.id])"
                 class="goods-image-skeleton"
                 ><ContentSkeleton variant="cover" label="正在加载设备图片" /></view
-              ><view v-else-if="!photos[item.id]" class="goods-placeholder" :class="{ 'secondary-text-dark': isDark }"
+              ><view v-else-if="!item.fileId || !photos[item.id]" class="goods-placeholder" :class="{ 'secondary-text-dark': isDark }"
                 ><AppIcon
                   :name="deviceVisual(item.type).icon"
                   :color="deviceVisual(item.type).color"
                   :size="64"
-                /><MobileButton
-                  v-if="photoErrors[item.id]"
-                  label="重试设备图片"
-                  variant="quiet"
-                  @click="loadPhoto(item)" /></view
+                /></view
               ></view
             ><button hover-class="none" :style="appTextColor()" role="button" class="goods-title-button ui-type-body" aria-label="编辑设备" @click="open(item)"><text class="goods-title">{{ item.name }}</text></button
             ><text v-if="item.spec" class="goods-content" :class="{ 'secondary-text-dark': isDark }">{{ item.spec }}</text

@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { ref, watch, onUnmounted } from 'vue'
+import { computed, ref, watch, onUnmounted } from 'vue'
 import AppIcon from '../../components/AppIcon.uvue'
 import ContentSkeleton from '../../components/ContentSkeleton.uvue'
 import { authFileUrl } from '../../services/attachments.ts'
 import { request } from '../../services/api.ts'
+import { deviceTypeVisual } from '../../services/icons/device-type.ts'
 import { session } from '../../services/session.ts'
 import { isDark } from '../../services/theme.ts'
-const props = defineProps<{ fileId?: string | null; coverState?: string | null; videoId?: string; label: string; active: boolean }>()
+const props = defineProps<{ fileId?: string | null; coverState?: string | null; videoId?: string; typeIcon?: string | null; typeColor?: string | null; label: string; active: boolean }>()
+const deviceVisual = computed(() => deviceTypeVisual(props.typeIcon, props.typeColor))
 const source = ref(''), loading = ref(false), failed = ref(false), coverState = ref(''), fileId = ref('')
 let version = 0, polls = 0, timer: ReturnType<typeof setTimeout> | undefined
 function release(url: string) {
@@ -72,8 +74,8 @@ onUnmounted(() => { stop(); release(source.value) })
     <image v-if="source && !failed" class="summary-cover-image" :src="source" mode="aspectFill" :aria-label="label + '图片'" @load="loading = false" @error="failed = true; loading = false" />
     <view v-if="!source || failed || loading" class="summary-cover-placeholder">
       <ContentSkeleton v-if="loading || (coverState === 'PENDING' && !failed)" variant="cover" label="正在加载图片" />
-      <button hover-class="none" v-else-if="failed || coverState === 'FAILED'" class="summary-cover-retry" role="button" :aria-label="'重试' + label + '图片'" @click.stop="retry"><AppIcon name="lucide:rotate-cw" :size="18" color="#8b8f99" /></button>
-      <AppIcon v-else :name="videoId ? 'lucide:clapperboard' : 'lucide:image'" :size="20" color="#8b8f99" />
+      <button hover-class="none" v-else-if="videoId && (failed || coverState === 'FAILED')" class="summary-cover-retry" role="button" :aria-label="'重试' + label + '图片'" @click.stop="retry"><AppIcon name="lucide:rotate-cw" :size="18" color="#8b8f99" /></button>
+      <AppIcon v-else :name="videoId ? 'lucide:clapperboard' : deviceVisual.icon" :size="20" :color="videoId ? '#8b8f99' : deviceVisual.color" />
     </view>
   </view>
 </template>

@@ -1,5 +1,9 @@
 const { test, expect } = require('./support/test');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
+const { icons } = require('../../src/services/icons/catalog.generated.json');
 const { pullDown } = require('./gestures');
+const { attachmentKey } = require('./fixtures');
 const { stableBox } = require('./support/geometry');
 const { waitForMotion } = require('./support/motion');
 const ok = data => ({ json: { code: 0, message: null, data } });
@@ -8,6 +12,7 @@ const id = '9223372036854775807';
 const device = { id, name: '模拟设备长名称', spec: '模拟配置和容量', type: '81', status: '1', purchasePrice: 100, remark: '需要保留的备注', fileId: '' };
 const types = { dictDetailList: [{ id: '81', dictLabel: '模拟电脑' }] };
 const statuses = { dictDetailList: [{ label: '使用中', value: '1' }] };
+const deviceAvif = readFileSync(path.join(__dirname, '../fixtures/device-preview.avif'));
 function fixtures() {
   return {
     'GET /api/home/cards': ok([{ cardKey: 'section.device', title: '我的设备', group: 'section', isEnabled: 1, sortOrder: 0 }]),
@@ -17,12 +22,74 @@ function fixtures() {
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/menu/all': ok([{ path: '/my-hub/device', meta: { menuId: 'device' } }]),
     'GET /api/quick-nav/candidates': ok([{ path: '/my-hub/device' }]),
-    'GET /api/home/sections/device': ok({ items: [{ id, name: device.name, usageDays: 10, dailyCost: 10 }], refreshInterval: 600 }),
+    'GET /api/home/sections/device': ok({ items: [{ id, name: device.name, fileId: null, typeIcon: null, typeColor: null, usageDays: 10, dailyCost: 10 }], refreshInterval: 600 }),
     ['GET /api/device/' + id]: ok(device),
     'GET /api/device/query': ok({ items: [device], total: 1 }),
     'GET /api/userDictType/getByDictType': ok(types),
     'GET /api/sysDictType/getByDictType': ok(statuses),
   };
+}
+for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
+  test(`首页和列表复用同一设备分类图标 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: theme });
+    await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'device-image-fixture'));
+    const failedDevice = { ...device, name: '模拟平板', fileId: attachmentKey(150) };
+    const noPhotoDevice = { ...device, id: '82', name: '无照片的模拟平板', fileId: null };
+    const withPhotoDevice = { ...device, id: '83', name: '有照片的模拟平板', fileId: attachmentKey(151) };
+    const items = [failedDevice, noPhotoDevice, withPhotoDevice];
+    const tabletType = { id: device.type, dictLabel: '平板电脑', icon: 'svg:ipad', color: '#6381a1' };
+    let pending = gate();
+    apiMock({
+      ...fixtures(),
+      'GET /api/home/sections/device': ok({ items: items.map(({ id, name, fileId }) => ({
+        id, name, fileId, typeIcon: tabletType.icon, typeColor: tabletType.color, usageDays: 10, dailyCost: 10,
+      })), refreshInterval: 600 }),
+      'GET /api/device/query': ok({ items, total: items.length }),
+      'GET /api/userDictType/getByDictType': ok({ dictDetailList: [tabletType] }),
+      ['GET /api/file/preview/' + failedDevice.fileId]: async () => {
+        await pending.promise;
+        return theme === 'light' ? { status: 404 } : { contentType: 'image/png', body: '模拟无效图片' };
+      },
+      ['GET /api/file/preview/' + withPhotoDevice.fileId]: request => {
+        expect(request.headers().authorization).toBe('Bearer device-image-fixture');
+        return { contentType: 'image/avif', body: deviceAvif };
+      },
+    });
+
+    async function checkFallback(container, failed, missing, photo, loadingLabel, screenshot) {
+      const icon = '.category-icon-image img';
+      await expect(failed.getByRole('status', { name: loadingLabel })).toBeVisible();
+      const before = await stableBox(failed);
+      pending.release();
+      const fallback = failed.locator(icon);
+      await expect(fallback).toBeVisible();
+      const source = await fallback.getAttribute('src');
+      expect(source).toBe(await missing.locator(icon).getAttribute('src'));
+      await expect(container.getByRole('button', { name: /^重试.*图片$/ })).toHaveCount(0);
+      const after = await stableBox(failed);
+      expect([after.width, after.height]).toEqual([before.width, before.height]);
+      await expect.poll(() => photo.locator('img').evaluateAll(images => images.some(image => image.naturalWidth === 8 && image.naturalHeight === 8 && image.src.startsWith('blob:')))).toBe(true);
+      await container.screenshot({ path: info.outputPath(screenshot) });
+      return source;
+    }
+
+    try {
+      await page.goto('/#/pages/home/index');
+      const card = page.locator('[aria-label="我的设备首页卡片"]');
+      const thumbnail = ({ name }) => card.locator(`.summary-cover[aria-label="${name}图片"]`);
+      const homeIcon = await checkFallback(card, thumbnail(failedDevice), thumbnail(noPhotoDevice), thumbnail(withPhotoDevice), '正在加载图片', 'home-device-fallback.png');
+      pending = gate();
+      await card.getByRole('button', { name: '查看我的设备', exact: true }).click();
+      await expect(page).toHaveURL(/\/pages\/goods\/devices$/);
+      const active = page.locator('.device-page-active');
+      const media = ({ name }) => active.locator('.goods-card').filter({ has: page.getByText(name, { exact: true }) }).locator('.goods-media');
+      const listIcon = await checkFallback(active, media(failedDevice), media(noPhotoDevice), media(withPhotoDevice), '正在加载设备图片', 'device-list-fallback.png');
+      expect(homeIcon).toBe(listIcon);
+      const renderedIcon = Buffer.from(homeIcon.split(',')[1], 'base64').toString('utf8');
+      expect(renderedIcon).toContain(icons[tabletType.icon].body.replaceAll('currentColor', tabletType.color));
+    } finally { pending.release(); }
+  });
 }
 for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
   test(`设备字典慢响应不阻塞表单，失败重试保留输入 ${width} ${theme}`, async ({ page, apiMock }, info) => {
