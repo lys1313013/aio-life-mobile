@@ -68,7 +68,7 @@ onMounted(() => {
         <AppIcon name="weui:back-outlined" :size="28" :appearance="appearance" />
       </button>
       <view class="navigation-content">
-        <slot><text class="navigation-title" :class="themeClass('navigation-title', appearance)">{{ title }}</text></slot>
+        <slot><text v-if="title" class="navigation-title" :class="themeClass('navigation-title', appearance)">{{ title }}</text></slot>
         <view v-if="actionsMinWidth > 0 && !wrapActions" class="navigation-actions"><slot name="actions" :wrapped="false" /></view>
       </view>
       <LoadingIndicator v-if="secondaryLock.checking" compact label="正在加载" />

@@ -116,7 +116,7 @@ function chooseCategory(value) {
 </script>
 
 <template>
-  <RecordEditPage :title="title" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
+  <RecordEditPage :title="title" :editing="!!id" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
     :skeleton="['attachment', 'pair', 'pair', 'controls', 'field', 'textarea']" @back="cancel" @retry="load">
           <view class="item-form-heading ui-gap-md">
             <view class="photo-field ui-gap-xs">

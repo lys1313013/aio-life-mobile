@@ -164,7 +164,7 @@ async function remove() {
 </script>
 <template>
   <MobilePage refresh-disabled>
-    <PageHeader :title="title" back @back="cancel" />
+    <PageHeader :title="id ? '' : title" back @back="cancel" />
     <view class="ui-page-body">
       <PageState :loading="loading" :error="loadError" :has-content="!!draft" @retry="load">
         <template #loading>

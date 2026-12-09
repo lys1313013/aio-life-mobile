@@ -85,7 +85,7 @@ const reply = ref(''),
   selected = ref<string[]>([]);
 const menuAdvanced = ref(false);
 const editorSubjects = { users: '用户', menus: '菜单', 'dict-types': '字典类型', 'dict-data': '字典数据', 'user-dict': '用户字典值' };
-const editorTitle = computed(() => (original.value ? '编辑' : '新增') + (editorSubjects[kind.value] || spec.value.title));
+const createTitle = computed(() => '新增' + (editorSubjects[kind.value] || spec.value.title));
 const editorFields = computed(() => kind.value === 'menus' && !menuAdvanced.value
   ? spec.value.fields.filter(field => !['redirect', 'icon', 'iconColor', 'roles', 'metaText'].includes(field.key))
   : spec.value.fields);
@@ -740,7 +740,7 @@ async function download() {
       :busy="saving"
       :content-key="editorError + ':' + menuAdvanced"
       @close="opened = false"
-      ><text class="admin-title ui-mb-section" :class="themeClass('admin-ink')">{{ editorTitle }}</text><FormField
+      ><text v-if="!original" class="admin-title ui-mb-section" :class="themeClass('admin-ink')">{{ createTitle }}</text><FormField
         v-for="field in editorFields.filter(item => (kind !== 'menus' || item.key !== 'visibleClients') && (kind !== 'user-dict' || !['icon', 'color'].includes(item.key)))"
         :key="field.key"
         :label="field.label"

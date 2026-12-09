@@ -304,7 +304,7 @@ async function save() {
 </script>
 
 <template>
-  <RecordEditPage :title="title" :ready="!!draft" :loading="loading" :error="loadError" :form-error="formError"
+  <RecordEditPage :title="title" :editing="!!id" :ready="!!draft" :loading="loading" :error="loadError" :form-error="formError"
     :skeleton="['field', 'pair', 'attachment', 'pair', 'field', 'field']" @back="cancel" @retry="load">
       <BankSelector :banks="banks" :bank-id="draft.bankId" :custom-bank-name="draft.customBankName"
         :bank-name="draft.bankName" :original-bank-id="originalBankId" :disabled="saving || coverBusy" @select="selectDraftBank" />

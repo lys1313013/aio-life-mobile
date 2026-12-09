@@ -37,6 +37,7 @@ for (const width of [390, 768, 1024, 1440]) for (const theme of ['light', 'dark'
     await page.goto('/#/pages/body-profile/index');
     await page.getByRole('button', { name: '编辑身体数据', exact: true }).click();
     await expect(page).toHaveURL(/pages\/body-profile\/edit\?field=all$/);
+    await expect(page.locator('.navigation-title')).toHaveCount(0);
     const editor = page.getByRole('region', { name: '编辑身体数据', exact: true });
     const footer = page.getByRole('region', { name: '表单操作' });
     const save = footer.getByRole('button', { name: '保存', exact: true });

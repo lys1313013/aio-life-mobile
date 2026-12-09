@@ -158,7 +158,7 @@ async function remove() {
 </script>
 
 <template>
-  <RecordEditPage :title="title" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
+  <RecordEditPage :title="title" :editing="!!id" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
     :skeleton="['pair', 'field', 'controls', 'field', 'attachment', 'textarea']" @back="cancel" @retry="load">
         <view class="footprint-date-row"><view class="footprint-date-cell"><DateInput label="开始" :model-value="form.startDate" :disabled="saving" @update:model-value="form.startDate = $event" /></view><view class="footprint-date-cell"><DateInput :placeholder="form.endDate === PRESENT_DATE ? '至今' : '请选择'" label="结束" :model-value="form.endDate === PRESENT_DATE ? '' : form.endDate" :disabled="saving || form.endDate === PRESENT_DATE" @update:model-value="form.endDate = $event"><template #action><checkbox-group @change="form.endDate = $event.detail.value.length > 0 ? PRESENT_DATE : ''"><label class="ongoing-label"><checkbox value="ongoing" :checked="form.endDate === PRESENT_DATE" :disabled="saving" /><text class="ongoing-text" :class="themeClass('ongoing-text')">至今</text></label></checkbox-group></template></DateInput></view></view>
         <FormField label="地点" :model-value="form.placeName" placeholder="搜索地点或填写名称" :disabled="saving" @update:model-value="nameInput"><template #labelAction><LoadingIndicator v-if="searching" compact label="搜索地点" /></template></FormField>

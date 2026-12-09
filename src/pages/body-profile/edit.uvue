@@ -191,7 +191,7 @@ async function save() {
 
 <template>
   <MobilePage refresh-disabled :content-max-width="spacing.formContentMax">
-    <PageHeader :title="title" back :content-max-width="spacing.formContentMax" @back="leave" />
+    <PageHeader title="" back :content-max-width="spacing.formContentMax" @back="leave" />
     <view class="ui-page-body">
       <PageState :loading="loading" :error="loadError" :has-content="!!draft" @retry="load">
         <template #loading>

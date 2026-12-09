@@ -166,7 +166,7 @@ function finish() {
 
 <template>
   <view class="read-edit-page" :class="themeClass('read-edit-page')">
-    <PageHeader :title="title" back paper :content-max-width="spacing.formContentMax" @back="cancel" />
+    <PageHeader :title="id ? '' : title" back paper :content-max-width="spacing.formContentMax" @back="cancel" />
     <MobilePage refresh-disabled paper :content-max-width="spacing.formContentMax">
       <view class="ui-page-body">
         <PageState :loading="loading" :error="loadError" :has-content="!!form" @retry="load">

@@ -189,6 +189,7 @@ for (const kind of ['movie', 'read'])
           .click();
         const editor = kind === 'read' ? page.locator('.read-edit-page') : page.getByRole('region', { name: '编辑观影' });
         await expect(editor).toBeVisible();
+        await expect(editor.locator('.navigation-title')).toHaveCount(0);
         if (kind === 'read') await expect(page).toHaveURL(/read-edit\?id=/);
         await expect(editor.locator(`[aria-label="${kind === 'read' ? '书名' : '名称'}"] input`)).toHaveValue(
           state.movies[0].title,
@@ -202,6 +203,7 @@ for (const kind of ['movie', 'read'])
           .click();
         const createEditor = kind === 'read' ? editor : page.getByRole('region', { name: '新增观影', exact: true });
         await expect(createEditor).toBeVisible();
+        await expect(createEditor.locator('.navigation-title')).toHaveText(kind === 'read' ? '新增阅读记录' : '新增观影');
         await expect(page).toHaveURL(kind === 'read' ? /read-edit$/ : /movie-edit$/);
         await createEditor.getByRole('button', { name: '取消', exact: true }).click();
         await expect(createEditor).toHaveCount(0);

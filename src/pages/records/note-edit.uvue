@@ -21,6 +21,7 @@ import { fetchMemoById, saveNote, deleteNote } from './services/notes.ts';
 import spacing from '../../styles/spacing.json';
 
 const id = ref('');
+const title = computed(() => id.value ? '' : '新增笔记');
 const form = ref({ title: '', content: '', favorite: false, hiddenContent: false, updateTime: '' });
 const savedText = ref('');
 const ready = ref(false), loading = ref(false), saving = ref(false), flagLoading = ref(''), removing = ref(false);
@@ -176,8 +177,8 @@ onUnmounted(() => {
 
 <template>
   <view class="note-page" :class="{ 'note-page-dark': isDark }">
-    <PageHeader title="编辑笔记" paper back :content-min-width="0" :actions-min-width="spacing.controlMin * 3 + spacing.detail * 2" compact-actions @back="back">
-      <template #default><text class="note-navigation-label" :class="{ 'note-muted-dark': isDark }">编辑笔记</text></template>
+    <PageHeader :title="title" paper back :content-min-width="0" :actions-min-width="spacing.controlMin * 3 + spacing.detail * 2" compact-actions @back="back">
+      <template #default><text v-if="title" class="note-navigation-label" :class="{ 'note-muted-dark': isDark }">{{ title }}</text></template>
       <template #actions>
         <view class="note-actions">
           <button hover-class="none" class="note-action" :style="{ backgroundColor: 'transparent' }" role="button" :aria-label="form.favorite ? '取消收藏' : '收藏笔记'" :aria-pressed="form.favorite" :aria-busy="flagLoading === 'favorite'" :disabled="!ready || busy || created" @click="changeFlag('favorite')">

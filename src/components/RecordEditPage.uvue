@@ -6,13 +6,13 @@ import MobilePage from './MobilePage.uvue';
 import PageHeader from './PageHeader.uvue';
 import PageState from './PageState.uvue';
 
-defineProps<{ title: string; ready: boolean; loading?: boolean; error?: string; skeleton?: string[]; skeletonLabel?: string; formError?: string }>();
+defineProps<{ title: string; editing?: boolean; ready: boolean; loading?: boolean; error?: string; skeleton?: string[]; skeletonLabel?: string; formError?: string }>();
 const emit = defineEmits(['back', 'retry']);
 </script>
 
 <template>
   <view class="record-edit-page" :class="themeClass('record-edit-page')" role="region" :aria-label="title">
-    <PageHeader :title="title" back paper :content-max-width="spacing.formContentMax" @back="emit('back')" />
+    <PageHeader :title="editing ? '' : title" back paper :content-max-width="spacing.formContentMax" @back="emit('back')" />
     <MobilePage refresh-disabled paper :content-max-width="spacing.formContentMax">
       <view class="ui-page-body">
         <PageState :loading="!!loading" :error="error || ''" :has-content="ready" @retry="emit('retry')">

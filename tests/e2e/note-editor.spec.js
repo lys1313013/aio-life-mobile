@@ -51,6 +51,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await page.goto('/#/pages/records/notes?kind=memo');
       await page.getByRole('button', { name: '编辑笔记', exact: true }).click();
       await expect(page).toHaveURL(new RegExp('records/note-edit\\?id=' + id));
+      await expect(page.locator('.note-navigation-label')).toHaveCount(0);
       await expect(page.getByRole('status', { name: '正在加载笔记', exact: true })).toBeVisible();
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await waitForMotion(page);
@@ -136,6 +137,7 @@ test('新增笔记收藏随创建保存，重复点击只发送一次', async ({
   state.pauseSave = new Promise(resolve => { release = resolve; });
   try {
     await page.goto('/#/pages/records/note-edit');
+    await expect(page.locator('.note-navigation-label')).toHaveText('新增笔记');
     await titleInput(page).fill('模拟新增'); await bodyInput(page).fill('模拟正文');
     await page.getByRole('button', { name: '收藏笔记', exact: true }).click();
     await page.getByRole('button', { name: '保存', exact: true }).click();

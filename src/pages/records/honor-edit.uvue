@@ -115,7 +115,7 @@ async function top(item) {
 </script>
 
 <template>
-  <RecordEditPage :title="title" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"  :skeleton="['field', 'pair', 'pair', 'field', 'textarea', 'pair', 'attachment']" @back="cancel" @retry="load">
+  <RecordEditPage :title="title" :editing="!!id" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"  :skeleton="['field', 'pair', 'pair', 'field', 'textarea', 'pair', 'attachment']" @back="cancel" @retry="load">
 <FormField :required="isRequired('honor', 'title')" label="标题" v-model="form.title" />
         <view class="ui-field-row">
           <FormField :required="isRequired('honor', 'honorDate')" compact stretch label="获得日期" kind="date" v-model="form.honorDate" />

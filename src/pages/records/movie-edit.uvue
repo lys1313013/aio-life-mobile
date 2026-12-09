@@ -119,7 +119,7 @@ async function load() {
 }
 </script>
 <template>
-  <RecordEditPage :title="title" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
+  <RecordEditPage :title="title" :editing="!!id" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
     :skeleton="['control', 'field', 'pair', 'pair', 'field', 'textarea', 'attachment']" @back="cancel" @retry="load">
 <view class="library-link-row ui-field-row"
           ><view class="library-link-field"

@@ -204,7 +204,7 @@ function play(url) {
 </script>
 
 <template>
-  <RecordEditPage :title="title" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"  :skeleton="['control', 'field', 'pair', 'field', 'textarea', 'control']" @back="cancel" @retry="load">
+  <RecordEditPage :title="title" :editing="!!id" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"  :skeleton="['control', 'field', 'pair', 'field', 'textarea', 'control']" @back="cancel" @retry="load">
 <view class="ui-field-row video-link-row">
           <FormField :required="isRequired('video', 'url')" compact stretch label="视频链接" placeholder="粘贴 B 站视频链接" v-model="form.url" />
           <MobileButton label="解析视频" variant="quiet" :loading="parsing" :disabled="saving" @click="parse" />

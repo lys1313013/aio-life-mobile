@@ -122,7 +122,7 @@
       "root": "pages/profile-settings",
       "pages": [
         { "path": "account-security", "style": { "navigationBarTitleText": "账号与安全" } },
-        { "path": "settings", "style": { "navigationBarTitleText": "编辑资料" } },
+        { "path": "settings", "style": { "navigationBarTitleText": "" } },
         { "path": "bindings", "style": { "navigationBarTitleText": "账号绑定" } },
         { "path": "preferences", "style": { "navigationBarTitleText": "设置" } },
         { "path": "security", "style": { "navigationBarTitleText": "菜单锁" } },
@@ -130,7 +130,7 @@
       ]
     },
     { "root": "pages/data-export", "pages": [{ "path": "index", "style": { "navigationStyle": "custom" } }] },
-    {"root":"pages/life-footprints","pages":[{"path":"index","style":{"navigationBarTitleText":"生活足迹"}},{"path":"edit","style":{"navigationStyle":"custom","navigationBarTitleText":"生活足迹编辑"}}]},
+    {"root":"pages/life-footprints","pages":[{"path":"index","style":{"navigationBarTitleText":"生活足迹"}},{"path":"edit","style":{"navigationStyle":"custom","navigationBarTitleText":""}}]},
     {
       "root": "pages/body-profile",
       "pages": [
@@ -140,7 +140,7 @@
         },
         {
           "path": "edit",
-          "style": { "navigationBarTitleText": "编辑身体数据" }
+          "style": { "navigationBarTitleText": "" }
         }
       ]
     },
@@ -158,7 +158,7 @@
     {
       "root": "pages/tasks",
       "pages": [
-        { "path": "goal-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "目标编辑" } },
+        { "path": "goal-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
         {
           "path": "todo",
           "style": {
@@ -176,7 +176,7 @@
     {
       "root": "pages/finance",
       "pages": [
-        { "path": "card-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "银行卡编辑" } },
+        { "path": "card-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
         { "path": "calendar-details", "style": { "navigationBarTitleText": "收支明细" } },
         {
           "path": "index",
@@ -260,9 +260,9 @@
     {
       "root": "pages/records",
       "pages": [
-        { "path": "movie-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "观影编辑" } },
-        { "path": "video-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "学习视频编辑" } },
-        { "path": "honor-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "荣誉编辑" } },
+        { "path": "movie-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
+        { "path": "video-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
+        { "path": "honor-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
         {
           "path": "notes",
           "style": {
@@ -271,7 +271,7 @@
         },
         {
           "path": "note-edit",
-          "style": { "navigationBarTitleText": "编辑笔记", "disableScroll": true }
+          "style": { "navigationBarTitleText": "", "disableScroll": true }
         },
         {
           "path": "anniversary",
@@ -310,7 +310,7 @@
         {
           "path": "read-edit",
           "style": {
-            "navigationBarTitleText": "阅读记录"
+            "navigationBarTitleText": ""
           }
         },
         {
@@ -380,7 +380,7 @@
         {
           "path": "person-edit",
           "style": {
-            "navigationBarTitleText": "人物编辑"
+            "navigationBarTitleText": ""
           }
         }
       ]
@@ -433,7 +433,7 @@
     {
       "root": "pages/member",
       "pages": [
-        { "path": "edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "订阅编辑" } },
+        { "path": "edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
         {
           "path": "index",
           "style": {
@@ -498,8 +498,8 @@
     {
       "root": "pages/goods",
       "pages": [
-        { "path": "device-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "设备编辑" } },
-        { "path": "wardrobe-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "衣物编辑" } },
+        { "path": "device-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
+        { "path": "wardrobe-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
         {
           "path": "devices",
           "style": {

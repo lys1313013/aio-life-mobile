@@ -152,7 +152,7 @@ async function load() {
 
 </script>
 <template>
-      <RecordEditPage :title="title" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError" :skeleton="['field', 'pair', 'field', 'pair', 'field', 'pair', 'pair']" @back="cancel" @retry="load">
+      <RecordEditPage :title="title" :editing="!!id" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError" :skeleton="['field', 'pair', 'field', 'pair', 'field', 'pair', 'pair']" @back="cancel" @retry="load">
         <FormField :required="isRequired('goal', 'title')" label="标题" v-model="form.title" />
         <view class="filters ui-field-row">
           <FormField :required="isRequired('goal', 'type')" compact stretch label="类型" kind="selector" :model-value="goalTypes[form.type - 1]" :options="goalTypes" @update:model-value="setType($event)" />
