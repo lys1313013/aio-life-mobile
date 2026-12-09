@@ -71,8 +71,18 @@ for(const [route] of entries)for(const [width,theme] of [[390,'light'],[390,'dar
  await page.getByRole('button',{name:'全部已读',exact:true}).click();evidence.push(await shot(page,route,variant,'read-all-confirm'));await page.getByRole('button',{name:'取消',exact:true}).click();
  await page.getByRole('button',{name:'发送消息',exact:true}).click();await panel(page,route,variant,'发送消息',evidence);await close(page);
  await page.locator('.conversation').first().click();await expect(page.locator('.chat-input')).toBeVisible();evidence.push(await shot(page,route,variant,'chat'));
- await page.getByRole('button',{name:'消息操作',exact:true}).first().click();await page.getByRole('button',{name:'删除消息',exact:true}).click();evidence.push(await shot(page,route,variant,'delete-confirm'));await page.getByRole('button',{name:'取消',exact:true}).click();
- await page.getByRole('button',{name:'删除当前会话',exact:true}).click();evidence.push(await shot(page,route,variant,'conversation-delete-confirm'));await page.getByRole('button',{name:'取消',exact:true}).click();await page.getByRole('button',{name:'返回',exact:true}).click();
+ await page.getByRole('button',{name:/^消息操作：/}).first().click();
+ await page.getByRole('dialog',{name:'消息操作',exact:true}).getByRole('button',{name:'删除',exact:true}).click();
+ const deleteMessageDialog = page.getByRole('dialog',{name:'删除消息',exact:true});
+ evidence.push(await shot(page,route,variant,'delete-confirm'));
+ await deleteMessageDialog.getByRole('button',{name:'取消',exact:true}).click();
+ await expect(deleteMessageDialog).toHaveCount(0);
+ await page.getByRole('button',{name:'删除当前会话',exact:true}).click();
+ const deleteConversationDialog = page.getByRole('dialog',{name:'删除当前会话',exact:true});
+ evidence.push(await shot(page,route,variant,'conversation-delete-confirm'));
+ await deleteConversationDialog.getByRole('button',{name:'取消',exact:true}).click();
+ await expect(deleteConversationDialog).toHaveCount(0);
+ await page.getByRole('button',{name:'返回',exact:true}).click();
  await page.getByRole('button',{name:'管理消息',exact:true}).click();await page.getByRole('button',{name:'发送通知',exact:true}).click();await panel(page,route,variant,'发送消息',evidence);await close(page);await page.getByRole('button',{name:'管理员删除',exact:true}).click();evidence.push(await shot(page,route,variant,'admin-delete-confirm'));await page.getByRole('button',{name:'取消',exact:true}).click();
  await expect(page.getByRole('tab',{name:'AI',exact:true})).toHaveCount(0);checks.push('会话列表和聊天气泡','新消息/管理发送弹窗','消息与会话删除确认取消','AI入口已移除');}
 
