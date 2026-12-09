@@ -1504,6 +1504,7 @@ async function periodSwipe(page, cdp, dx, dy = 0) {
 
 for (const view of ['时间轴视图', '卡片视图']) for (const period of ['周', '月']) {
   test(`${period}视图真实横滑切换周期 ${view}`, async ({ page }) => {
+    const monthTimeline = period === '月' && view === '时间轴视图';
     await page.setViewportSize({ width: 390, height: 844 });
     await page.clock.install({ time: new Date('2026-03-31T12:00:00') });
     const state = await setup(page, { records: [{ id: '1', date: '2026-03-31', categoryId: '2', startMinute: 540, endMinute: 599, title: '晨间运动' }] });
@@ -1519,12 +1520,16 @@ for (const view of ['时间轴视图', '卡片视图']) for (const period of ['�
     await expect(page.locator('.date-value')).toHaveText(period === '周' ? '2026-03-24' : '2026-02-28');
     await expect(page.locator('.time-main-panel')).toHaveAttribute('aria-busy', 'false');
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    if (period === '月' && view === '时间轴视图') {
+    if (monthTimeline) {
+      // 上月从月末进入，反向横滑直接回到本月初。
+      await periodSwipe(page, cdp, -120);
+      await expect(page.locator('.date-value')).toHaveText('2026-03-01');
+      await expect(page.locator('.time-main-panel')).toHaveAttribute('aria-busy', 'false');
       const scroll = page.locator('.timeline-scroll .uni-scroll-view').last();
       // 从月初向左滑仅滚动日期列，同一手势即使到达边缘也不翻月。
       await periodSwipe(page, cdp, -120);
       await expect.poll(() => scroll.evaluate(el => el.scrollLeft)).toBeGreaterThan(20);
-      await expect(page.locator('.date-value')).toHaveText('2026-02-28');
+      await expect(page.locator('.date-value')).toHaveText('2026-03-01');
       // 月内原生横向滚动也有惯性，结束后再定位到距月末 70px。
       await page.waitForTimeout(600);
       await scroll.evaluate(el => { el.scrollLeft = el.scrollWidth - el.clientWidth - 70; });
@@ -1532,13 +1537,14 @@ for (const view of ['时间轴视图', '卡片视图']) for (const period of ['�
       await expect.poll(() => scroll.evaluate(el => el.scrollWidth - el.clientWidth - el.scrollLeft)).toBe(70);
       await periodSwipe(page, cdp, -120);
       await expect.poll(() => scroll.evaluate(el => Math.abs(el.scrollWidth - el.clientWidth - el.scrollLeft))).toBeLessThan(2);
-      await expect(page.locator('.date-value')).toHaveText('2026-02-28');
+      await expect(page.locator('.date-value')).toHaveText('2026-03-01');
       await page.waitForTimeout(150);
     }
     await periodSwipe(page, cdp, -120);
-    await expect(page.locator('.date-value')).toHaveText(period === '周' ? '2026-03-31' : '2026-03-28');
+    await expect(page.locator('.date-value')).toHaveText(period === '周' ? '2026-03-31' : monthTimeline ? '2026-04-01' : '2026-03-28');
     await expect(page.locator('.time-main-panel')).toHaveAttribute('aria-busy', 'false');
     expect(state.ranges).toContainEqual(period === '周' ? ['2026-03-30', '2026-04-05'] : ['2026-03-01', '2026-03-31']);
+    if (monthTimeline) expect(state.ranges).toContainEqual(['2026-04-01', '2026-04-30']);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await cdp.detach();
   });

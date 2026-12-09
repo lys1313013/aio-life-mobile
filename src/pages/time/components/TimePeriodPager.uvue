@@ -146,6 +146,7 @@ onUnmounted(() => {
         <view v-if="pane.error" class="period-preview-state" :style="{ minHeight: availableHeight / 4 + 'px' }"><text class="period-preview-text" :class="themeClass('period-preview-text')">该周期加载失败，切换后可重试</text></view>
         <TimeTimeline v-else-if="view === 'timeline'" :ref="value => setTimeline(value, pane.date)"
           :available-height="availableHeight" :loading="pane.loading" :records="pane.records" :selected="selected"
+          :start-at-end="mode === 'month' && pane.step < 0"
           :categories="categories" :start-date="pane.range.start" :days="pane.range.days" :ignore-click="ignoreClick" @edit="edit" />
         <TimeRecordCards v-else :loading="pane.loading" :records="pane.filtered" :show-date="mode !== 'day'" :categories="categories" :ignore-click="ignoreClick" @edit="edit" />
       </view>

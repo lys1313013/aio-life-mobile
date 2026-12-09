@@ -28,6 +28,7 @@ const props = defineProps<{
   days: number
   selected?: string[]
   loading?: boolean
+  startAtEnd?: boolean
   availableHeight: number
   ignoreClick?: () => boolean
 }>()
@@ -67,6 +68,8 @@ function openDay(date: string) {
 // 全天随视口缩放；短记录从日期列表 / 卡片进入，保持真实时间比例。
 const windowWidth = ref(uni.getWindowInfo().windowWidth)
 const columnsMinWidth = computed(() => props.days > 7 ? props.days * (windowWidth.value > 1024 ? 80 : 45) : props.days > 1 ? 308 : 0)
+// 从本月月初滑入上月时，预览先定位到月末。预览转为当前页后保留滚动位置。
+const initialScrollLeft = props.startAtEnd ? columnsMinWidth.value : 0
 const now = ref(new Date())
 let clock: ReturnType<typeof setInterval> | undefined
 const trackHeight = computed(() =>
@@ -173,6 +176,7 @@ function edit(record: TimeRecord) {
       :key="startDate"
       direction="horizontal"
       :scroll-x="days > 1"
+      :scroll-left="initialScrollLeft"
       class="timeline-scroll"
       @scroll="trackScroll"
     >

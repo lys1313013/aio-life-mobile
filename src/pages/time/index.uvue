@@ -317,6 +317,12 @@ function moveDate(days: number) {
   date.value = shiftDate(date.value, days, mode.value)
   changePeriod()
 }
+function swipePeriod(step: number) {
+  if (mode.value === 'month' && viewMode.value === 'timeline') {
+    date.value = shiftDate(step < 0 ? range.value.start : range.value.end, step)
+    changePeriod()
+  } else moveDate(step)
+}
 function selectMode(value: string) {
   if (mode.value !== value) {
     mode.value = value
@@ -397,7 +403,7 @@ function closeEditor() {
             :available-height="timelineHeight" :loading="loading && !recordsReady"
             :disabled="loading || !!editor || showFilters || !!errorText"
             :records="records" :categories="categories" :selected="selectedCategories" :neighbours="neighbours"
-            @change-period="moveDate" @edit="edit"
+            @change-period="swipePeriod" @edit="edit"
           />
           </view>
           <view class="time-stats-panel">
