@@ -4,12 +4,12 @@ import ModalMotion from "../../components/ModalMotion.uvue";
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import { appTextColor } from '../../services/app-layout.ts'
 
-import { buttonLabelClasses } from '../../services/button-label.ts'
 import { isRequired } from '../../services/form-required.ts';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import { computed, ref, onUnmounted, watch } from 'vue';
 import { onShow, onHide } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
+import CategoryTabs from '../../components/CategoryTabs.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
 import FilterSheet from '../../components/FilterSheet.uvue';
@@ -151,6 +151,15 @@ const shown = computed(() =>
   ),
 );
 const seasonLabels = computed(() => [...new Set([...seasons, ...Object.keys(stats.value.seasonCount || {})])]);
+const seasonTabs = computed(() => seasonLabels.value.map(value => ({
+  label: value,
+  ariaLabel: '筛选' + value + '季衣物',
+  count: loaded.value ? (stats.value.seasonCount?.[value] ?? 0) : '—',
+})));
+function toggleSeason(index: number) {
+  const next = seasonLabels.value[index];
+  season.value = season.value === next ? '' : next;
+}
 const summary = computed(() => [
   { label: '总价值', value: '¥ ' + (stats.value.totalValue ?? 0) },
   { label: '衣物', value: String(stats.value.totalCount ?? 0) },
@@ -268,20 +277,17 @@ const parentOptions = computed(() => {
       <view class="summary ui-pad-card ui-section" :class="themeClass('summary')">
         <view v-for="metric in summary" :key="metric.label" class="summary-cell">
           <text class="summary-label" :class="themeClass('secondary-text')">{{ metric.label }}</text>
-          <view v-if="loading && !loaded" class="summary-loading"><LoadingIndicator :label="'正在加载' + metric.label" compact /></view>
-          <text v-else class="summary-value" :style="appTextColor()">{{ metric.value }}</text>
+          <view class="summary-stat">
+            <view v-if="loading && !loaded" class="summary-loading" :class="themeClass('summary-loading')" role="status" :aria-label="'正在加载' + metric.label" aria-live="polite">
+              <view class="summary-shimmer" :class="themeClass('summary-shimmer')" aria-hidden="true" />
+            </view>
+            <text v-else class="summary-value" :style="appTextColor()">{{ metric.value }}</text>
+          </view>
         </view>
       </view>
-      <view v-if="section === '衣物'" class="wardrobe-filters">
-        <view class="season-filters ui-row ui-section">
-          <MobileButton v-for="value in seasonLabels" :key="value" compact
-            :label="'筛选' + value + '季衣物'" :variant="season === value ? 'primary' : 'quiet'"
-            @click="season = season === value ? '' : value">
-            <text :style="appButtonTextColor(season === value)" :class="buttonLabelClasses([''])">{{ value }}</text>
-            <text class="season-count" :style="appButtonTextColor(season === value)">{{ loaded ? (stats.seasonCount?.[value] ?? 0) : '—' }}</text>
-          </MobileButton>
-        </view>
-      </view>
+      <CategoryTabs v-if="section === '衣物'" class="ui-section" :items="seasonTabs"
+        :current="seasonLabels.indexOf(season)" label="衣物季节筛选" id-prefix="wardrobe-season"
+        variant="solid" @change="toggleSeason" />
       <view class="wardrobe-content">
       <LoadingIndicator v-if="loaded && loading" label="正在更新内容" floating />
       <PageState :loading="loading && !loaded" :has-content="loaded" :error="error" @retry="load">
@@ -291,7 +297,11 @@ const parentOptions = computed(() => {
               <view class="item-photo goods-media" :class="themeClass('goods-media')">
                 <view class="goods-image-skeleton"><ContentSkeleton variant="cover" label="正在加载衣物照片" /></view>
               </view>
-              <ContentSkeleton variant="tile" />
+              <view class="item-details-skeleton" aria-hidden="true">
+                <view class="item-skeleton-title" :class="themeClass('item-skeleton-bar')" />
+                <view class="item-skeleton-meta" :class="themeClass('item-skeleton-bar')" />
+                <view class="item-skeleton-price" :class="themeClass('item-skeleton-bar')" />
+              </view>
             </view>
           </view>
           <ContentSkeleton v-else variant="list" />
@@ -308,23 +318,23 @@ const parentOptions = computed(() => {
           <view class="item-grid ui-gap-md ui-section">
             <view v-for="row in shown" :key="row.id" class="item-card ui-pad-card ui-gap-sm" :class="themeClass('item-card')">
               <view class="item-photo goods-media" :class="[themeClass('goods-media'), { 'goods-media-loaded': photos[row.fileId] && loadedPhotoUrls[row.fileId] === photos[row.fileId] }]">
-                <image v-if="photos[row.fileId]" class="item-photo" :src="photos[row.fileId]" mode="aspectFill"
+                <image v-if="photos[row.fileId]" class="item-image" :src="photos[row.fileId]" mode="aspectFit"
                   :aria-label="row.name + '照片'" @load="loadedPhotoUrls[row.fileId] = photos[row.fileId]"
                   @error="photoFailed(row.fileId)" @click="preview(row.fileId)" />
                 <view v-if="photoLoading(row.fileId)" class="goods-image-skeleton"><ContentSkeleton variant="cover" label="正在加载衣物照片" />
                 </view>
-                <view v-else-if="!photos[row.fileId]" class="item-photo item-placeholder">
+                <view v-else-if="!photos[row.fileId]" class="item-image item-placeholder">
                   <AppIcon name="ant-design:skin-outlined" :size="36" color="#8b8f99" />
                   <MobileButton v-if="photoErrors[row.fileId]" label="重试衣物照片" icon="ant-design:reload-outlined"
                     variant="quiet" @click="photo(row.fileId)" />
                 </view>
               </view>
-              <button hover-class="none" :style="appTextColor()" role="button" class="item-title-button ui-type-body"
+              <button hover-class="none" role="button" class="item-details"
                 :aria-label="'编辑衣物' + row.name" @click="edit(row)">
-                <text class="item-title">{{ row.name }}</text>
+                <text class="item-title" :style="appTextColor()" :max-lines="2">{{ row.name }}</text>
+                <text class="muted" :class="themeClass('secondary-text')">{{ [row.categoryName, row.color, row.brand, row.size, (row.season || []).join(',')].filter(Boolean).join(' · ') }}</text>
+                <text class="item-price" :style="appTextColor()">{{ row.purchasePrice == null ? '—' : '¥ ' + row.purchasePrice }}</text>
               </button>
-              <text class="muted" :class="themeClass('secondary-text')">{{ [row.categoryName, row.color, row.brand, row.size, (row.season || []).join(',')].filter(Boolean).join(' · ') }}</text>
-              <text class="item-price">{{ row.purchasePrice == null ? '—' : '¥ ' + row.purchasePrice }}</text>
             </view>
           </view>
         </template>
@@ -372,9 +382,9 @@ const parentOptions = computed(() => {
 @use "./goods-media";
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
+@use '../../styles/skeleton';
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-@include type-utilities('caption', 'body');
 
 .wardrobe {
   color: #27272a;
@@ -397,9 +407,13 @@ const parentOptions = computed(() => {
 .summary-dark { background-color: #1c1e22; }
 .summary-cell { flex: 1; min-width: 0; gap: $space-detail; }
 .summary-label { @include type-style('caption'); color: $text-secondary-light; }
+.summary-stat { flex-direction: row; min-height: type-line('metric-small'); }
 .summary-value { @include type-style('metric-small'); overflow-wrap: anywhere; }
-.summary-loading { height: type-line('metric-small'); justify-content: center; }
-.season-filters { flex-wrap: wrap; gap: $space-detail; }
+.summary-loading { @include skeleton.metric('metric-small', $space-inline * 7); }
+.summary-loading-dark { @include skeleton.dark; }
+.summary-shimmer { @include skeleton.sweep; }
+.summary-shimmer-dark { @include skeleton.sweep-dark; }
+@include skeleton.sweep-motion('.summary-shimmer');
 .filter-empty { align-items: center; }
 .wardrobe-content { position: relative; }
 .item-grid {
@@ -417,24 +431,28 @@ const parentOptions = computed(() => {
   background-color: #1c1e22;
 }
 .item-photo {
-  height: 160px;
   width: 100%;
   border-radius: 12px;
+  overflow: hidden;
+  /* #ifndef APP */
+  aspect-ratio: 4 / 3;
+  /* #endif */
+  /* #ifdef APP */
+  height: 160px;
+  /* #endif */
 }
-.season-count {
-  @include type-style('caption');
-  margin-left: $space-detail;
-  opacity: 0.75;
+.item-image {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
 }
 .item-title {
-
   @include type-style('body-strong');
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-
-@include shrink-content;
-
+  @include wrap-long-text;
+  @include clamp-text(2);
+  @include shrink-content;
 }
 .muted {
   color: $text-secondary-light;
@@ -471,35 +489,38 @@ const parentOptions = computed(() => {
   align-items: center;
   justify-content: center;
 }
-.item-title-button {
+.item-details,
+.item-details-skeleton {
   display: flex;
-  flex-direction: row;
-  justify-content: flex-start;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
+  gap: $space-detail;
   width: 100%;
   min-height: $space-controlMin;
+}
+.item-details {
   padding: 0;
   margin: 0;
   border: 0;
   @include button-background(transparent);
-
-/* #ifndef APP */
-color: inherit;
-/* #endif */
-
+  /* #ifndef APP */
+  color: inherit;
+  /* #endif */
   text-align: left;
-  line-height: type-line('body');
+  @include borderless-button;
 }
-.item-price { @include type-style('body-strong');  }
-.item-title-button { @include borderless-button; }
+.item-price { @include type-style('body-strong'); }
+.item-details-skeleton { @include skeleton.pulse; }
+.item-skeleton-bar { @include skeleton.shape; }
+.item-skeleton-bar-dark { @include skeleton.dark; }
+.item-skeleton-title { width: 76%; height: type-line('body-strong'); }
+.item-skeleton-meta { width: 65%; height: type-line('caption'); }
+.item-skeleton-price { width: 40%; height: type-line('body-strong'); }
+@include skeleton.motion('.item-details-skeleton');
 @media (min-width: 1000px) {
   .item-card { width: calc((100% - #{$space-section} * 3) / 4); }
 }
 
 .secondary-text-dark { color: $text-secondary-dark; }
-
-/* 按钮文字独立声明样式，兼容 App 不继承容器排版。 */
-.app-button-label { @include type-style('body'); color: #27272a; }
-.app-button-label-dark { color: #eeeeef; }
 
 </style>

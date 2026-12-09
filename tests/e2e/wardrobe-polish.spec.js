@@ -2,7 +2,7 @@ const { test, expect } = require('./support/test');
 const fs = require('node:fs');
 const { setup } = require('./qa-records-fixtures');
 const { pullDown } = require('./gestures');
-const out = 'artifacts/ui-polish-20261022';
+const out = 'artifacts/wardrobe-layout';
 const firstId = '9223372036854775807';
 const clothes = Array.from({ length: 6 }, (_, index) => ({
   id: index ? String(9100 + index) : firstId,
@@ -58,6 +58,16 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.goto('/#/pages/goods/wardrobe');
     await expect(page.locator('.item-title')).toHaveCount(6);
     await expect(page.locator('.summary-cell')).toHaveCount(3);
+    const seasonFilters = page.getByRole('group', { name: '衣物季节筛选' });
+    for (const [season, count] of [['春', 4], ['夏', 1], ['秋', 4], ['冬', 1]]) {
+      const button = seasonFilters.getByRole('button', { name: `筛选${season}季衣物`, exact: true });
+      await expect(button).toBeVisible();
+      await expect(button).toHaveText(new RegExp(`^${season}\\s*${count}$`), { useInnerText: true });
+    }
+    if (width === 390) {
+      const titles = page.locator('.item-title');
+      expect((await titles.nth(1).boundingBox()).height).toBeGreaterThan((await titles.nth(2).boundingBox()).height);
+    }
     const metrics = await page.locator('.summary-cell').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
     expect(Math.max(...metrics.map(box => box.y)) - Math.min(...metrics.map(box => box.y))).toBeLessThan(1);
     expect((await page.locator('.item-card').first().boundingBox()).y).toBeLessThan(360);
@@ -70,9 +80,14 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await shot(page, `${width}-${theme}-filter`);
     await sheet.getByRole('button', { name: '关闭筛选', exact: true }).click();
     await expect(sheet).toBeHidden();
-    await page.getByRole('button', { name: '筛选夏季衣物', exact: true }).click();
+    const summer = seasonFilters.getByRole('button', { name: '筛选夏季衣物', exact: true });
+    await summer.click();
+    await expect(summer).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.item-title')).toHaveCount(1);
     await expect(page.locator('.item-title')).toHaveText('日常圆领短袖');
+    await summer.click();
+    await expect(summer).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('.item-title')).toHaveCount(6);
     await page.getByRole('button', { name: '展开搜索', exact: true }).click();
     await page.getByRole('searchbox', { name: '搜索衣物', exact: true }).fill('不匹配');
     await expect(page.getByText('没有符合筛选条件的衣物')).toBeVisible();
@@ -120,11 +135,14 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       state.rows = structuredClone(clothes.slice(0, count)); state.hold = gate();
       await page.goto('/#/pages/goods/wardrobe'); await page.reload();
       await expect(page.locator('.item-photo .goods-image-skeleton').first()).toBeVisible();
+      await expect(page.getByRole('status', { name: '正在加载总价值', exact: true })).toHaveClass(/\bsummary-loading\b/);
+      const summaryHeight = (await page.locator('.summary').boundingBox()).height;
       const initial = await page.locator('.item-grid').first().boundingBox();
       await shot(page, `${width}-${theme}-${count}-loading`);
       state.hold.release(); state.hold = null;
       await expect(page.locator('.summary-loading')).toHaveCount(0);
       await expect(page.locator('.item-title')).toHaveCount(count);
+      expect(Math.abs((await page.locator('.summary').boundingBox()).height - summaryHeight)).toBeLessThanOrEqual(1);
       if (!count) await expect(page.locator('.wardrobe-empty')).toBeVisible();
       else expect(Math.abs((await page.locator('.item-grid').first().boundingBox()).y - initial.y)).toBeLessThan(1);
       await shot(page, `${width}-${theme}-${count}-loaded`);
