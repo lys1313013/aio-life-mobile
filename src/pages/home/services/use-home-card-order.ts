@@ -79,10 +79,15 @@ export function useHomeCardOrder(options: {
       heldKey = key
       uni.vibrateShort({ fail: () => {} })
       if (keys.length < 2) return
+      let cellSelector = '.home-order-' + cardGroup
+      // #ifdef MP-WEIXIN
+      // 卡片节点在 HomeCardSortCell 组件内部，页面查询需要跨过组件边界。
+      cellSelector = '.dashboard-content >>> ' + cellSelector
+      // #endif
       uni.createSelectorQuery().in(instance?.proxy)
         .select('.dashboard-scroll').boundingClientRect()
         .select('.dashboard-content').boundingClientRect()
-        .selectAll('.home-order-' + cardGroup).boundingClientRect()
+        .selectAll(cellSelector).boundingClientRect()
         .exec(result => {
           if (!pending || version !== revision || !valid()) return
           viewport = result?.[0]

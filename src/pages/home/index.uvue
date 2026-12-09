@@ -357,6 +357,7 @@ const sectionVersions: Record<string, number> = {}
 const cardTouchY = { exercise: 0, commits: 0 }
 function startCardSwipe(key: string, event) { cardTouchY[key] = event.touches[0]?.clientY || 0 }
 function finishCardSwipe(key: string, event) {
+  if (cardOrder.dragging.value) return
   const distance = cardTouchY[key] - (event.changedTouches[0]?.clientY || 0)
   const inset = sectionInset(key)
   const rowsHeight = key === 'exercise'

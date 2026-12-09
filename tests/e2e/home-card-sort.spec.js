@@ -153,6 +153,65 @@ test('操作按钮长按不触发整卡排序，编辑页保持正常交互', as
   expect(fixture.writes).toEqual([]);
 });
 
+test('从卡片内部的滚动列表长按，不松手即可拖动整张卡片', async ({ page, apiMock }) => {
+  const cards = homeCardFixture().map(card => ({ ...card, isEnabled: Number(['section.thoughts', 'section.exercise'].includes(card.cardKey)) }));
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  const writes = [];
+  apiMock({
+    'GET /api/user/info': ok({ id: 'fixture-home-sort', nickname: '测试用户' }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/all': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
+    'GET /api/message/unread-count': ok({ count: 0 }),
+    'GET /api/home/cards': ok(cards),
+    'GET /api/dashboard/tasks': ok([]),
+    'GET /api/thought/dashboard': ok([{ id: 'thought-1', content: '模拟闪念', createTime: '2026-10-05 12:00' }]),
+    'GET /api/exerciseRecord/dashboardSummary': ok({ hasMore: false, days: Array.from({ length: 10 }, (_, index) => ({
+      date: `2026-10-${19 - index}`, items: [{ exerciseTypeId: 'walk', typeLabel: '散步', count: index + 1, trend: [] }],
+    })) }),
+    'PUT /api/home/cards/order': request => {
+      const order = request.postDataJSON();
+      writes.push(order);
+      return ok(cards.map(card => card.group === order.group ? { ...card, sortOrder: order.keys.indexOf(card.cardKey) } : card)
+        .sort((a, b) => a.group.localeCompare(b.group) || a.sortOrder - b.sortOrder));
+    },
+  });
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', JSON.stringify({ type: 'string', data: 'fixture-home-sort' })));
+  await page.goto('/#/pages/home/index');
+  const source = page.locator('[data-card-key="section.exercise"]');
+  const target = page.locator('[data-card-key="section.thoughts"]');
+  await expect(source.getByText('散步').first()).toBeVisible();
+  await expect(target.getByText('模拟闪念')).toBeVisible();
+  const list = source.locator('.exercise-scroll > .uni-scroll-view > .uni-scroll-view');
+  const a = await list.boundingBox(), b = await target.boundingBox();
+  expect(await list.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+  const start = { x: a.x + a.width / 2, y: a.y + a.height / 2 };
+  const limit = { x: start.x, y: b.y + b.height / 4 };
+  const touch = await page.context().newCDPSession(page);
+  await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
+  await expect(source).toHaveClass(/home-sort-lifted/);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [limit] });
+  await expect(target).toHaveClass(/home-sort-target/);
+  expect(await list.evaluate(el => el.scrollTop)).toBe(0);
+  expect(writes).toHaveLength(0);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect.poll(() => writes.length).toBe(1);
+  await expect.poll(() => visibleOrder(page, 'section')).toEqual(['section.exercise', 'section.thoughts']);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  const movedList = await list.boundingBox();
+  const swipeStart = { x: start.x, y: movedList.y + movedList.height / 2 };
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [swipeStart] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: swipeStart.x, y: swipeStart.y - 50 }] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await touch.detach();
+  await expect.poll(() => list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await expect(source).not.toHaveClass(/home-sort-lifted/);
+  expect(writes).toHaveLength(1);
+});
+
 test('拖动松手立即保留新顺序，保存中无 loading，成功静默，失败回退', async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 1000 });
   const fixture = await setup(page);
@@ -214,12 +273,14 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     await source.scrollIntoViewIfNeeded();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const a = await source.boundingBox(), b = await target.boundingBox();
-    const start = { identifier: 1, clientX: a.x + a.width / 2, clientY: a.y + 20 };
-    const point = { identifier: 1, clientX: b.x + b.width / 2, clientY: b.y + b.height / 4 };
+    const start = { x: a.x + a.width / 2, y: a.y + 20 };
+    const point = { x: b.x + b.width / 2, y: b.y + b.height / 4 };
     const original = await visibleOrder(page, 'section');
-    await source.dispatchEvent('touchstart', { touches: [start] });
+    const touch = await page.context().newCDPSession(page);
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
     await expect(source).toHaveClass(/home-sort-lifted/);
-    await source.dispatchEvent('touchmove', { touches: [point] });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point] });
     await expect(source.locator('.home-sort-placeholder')).toBeVisible();
     const preview = await visibleOrder(page, 'section');
     expect(preview.indexOf('section.reading')).toBe(preview.indexOf('section.goal') - 1);
@@ -229,7 +290,8 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     // Compare in scroll-content coordinates so viewport scrolling does not change the result.
     const scroll = page.locator('.dashboard-scroll > .uni-scroll-view > .uni-scroll-view');
     const scrollTop = await scroll.evaluate(el => el.scrollTop);
-    await source.dispatchEvent('touchend', { touches: [], changedTouches: [point] });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await touch.detach();
     await expect(source).not.toHaveClass(/home-sort-lifted/);
     expect(await visibleOrder(page, 'section')).toEqual(preview);
     expect(await source.boundingBox()).toMatchObject({ height: slot.height });
@@ -238,6 +300,8 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     expect(Math.abs(after.y + finalScroll - slot.y - scrollTop)).toBeLessThan(1);
     await expect(source.locator('.home-sort-placeholder')).toHaveCount(0);
     await fixture.waitForSave();
+    expect(fixture.writes).toHaveLength(1);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('dropped.png'), fullPage: true });
     expect(fixture.errors).toEqual([]);
   });
