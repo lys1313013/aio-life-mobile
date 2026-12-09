@@ -28,6 +28,7 @@ import {
   saveCategory,
   changeCategory,
   deleteCategory,
+  movePublicCategory,
   sortCategories,
 } from './services/categories.ts';
 const modalMotion0 = ref<{ close: () => void } | null>(null);
@@ -99,6 +100,7 @@ const iconPickerOpen = ref(false);
 const iconSearch = ref('');
 const task = createLatestTask();
 let active = true;
+let orderRevision = 0;
 const icons = Object.keys(catalog.icons);
 // 与 Web 我的分类保持相同的预设色；已有自定义色不做转换。
 const colorPresets = ['#1890ff', '#52c41a', '#faad14', '#f5222d', '#722ed1', '#13c2c2', '#eb2f96', '#fa8c16', '#a0d911', '#2f54eb'];
@@ -156,6 +158,7 @@ async function load(refresh = false) {
   dismissActions();
   const generation = task.begin(),
     token = session.token;
+  const revision = orderRevision;
   loading.value = true;
   refreshing.value = refresh;
   error.value = '';
@@ -165,6 +168,10 @@ async function load(refresh = false) {
       throw Error('当前账号没有管理员权限');
     const result = await listCategories(admin.value);
     if (active && task.isCurrent(generation) && token === session.token) {
+      if (revision !== orderRevision) {
+        await load(refresh);
+        return;
+      }
       rows.value = result;
       loaded.value = true;
     }
@@ -207,7 +214,7 @@ function edit(row = null, parentId = '') {
   opened.value = true;
 }
 async function save() {
-  if (saving.value) return;
+  if (saving.value || (admin.value && busyId.value)) return;
   saving.value = true;
   editorError.value = '';
   const token = session.token;
@@ -245,26 +252,52 @@ async function remove(row) {
   if (active) await load();
 }
 async function move(row, delta) {
-  if (busyId.value) return;
+  if (busyId.value || loading.value || saving.value) return;
+  if (admin.value) {
+    await movePublicSibling(row, delta);
+    return;
+  }
   const sorted = siblingSort(rows.value, row, delta);
   if (!sorted.length) return;
   busyId.value = row.id;
   const token = session.token;
   try {
-    if (admin.value) {
-      for (const item of sorted)
-        await changeCategory(
-          rows.value.find((row) => row.id === item.id),
-          { sortOrder: item.sortOrder },
-          true,
-        );
-    } else await sortCategories(sorted);
+    await sortCategories(sorted);
     if (active && token === session.token) await load();
   } catch (reason) {
     if (active && token === session.token) {
       error.value = reason.message || '排序失败';
       await load();
     }
+  } finally {
+    busyId.value = '';
+  }
+}
+async function movePublicSibling(row, delta) {
+  const siblings = orderCategories(rows.value).filter((item) => item.parentId === row.parentId);
+  const index = siblings.findIndex((item) => item.id === row.id);
+  const target = siblings[index + delta];
+  if (index < 0 || !target) return;
+
+  busyId.value = row.id;
+  const token = session.token;
+  try {
+    const order = await movePublicCategory({ id: row.id, targetId: target.id, after: delta > 0 });
+    if (!active || token !== session.token) return;
+
+    const ranks = new Map(order.map((item) => [item.id, item.sortOrder]));
+    orderRevision++;
+    rows.value = rows.value.map((item) => {
+      const rank = ranks.get(item.id);
+      return rank === undefined ? item : { ...item, sortOrder: rank };
+    });
+    const rank = ranks.get(row.id);
+    if (original.value?.id === row.id && rank !== undefined) {
+      if (form.value.sortOrder === original.value.sortOrder) form.value.sortOrder = rank;
+      original.value = { ...original.value, sortOrder: rank };
+    }
+  } catch (reason) {
+    if (active && token === session.token) uni.showToast({ title: reason.message || '排序失败', icon: 'none' });
   } finally {
     busyId.value = '';
   }
@@ -491,7 +524,7 @@ function privateCategory(row) {
           <MobileButton label="下移分类" icon="ant-design:arrow-down-outlined" variant="quiet" :disabled="!!busyId || saving" @click="move(original, 1)" />
         </template>
         <MobileButton label="取消" variant="quiet" :disabled="saving" @click="modalMotion0?.close()" />
-        <MobileButton label="保存" :loading="saving" @click="save" />
+        <MobileButton label="保存" :disabled="admin && !!busyId" :loading="saving" @click="save" />
       </FormActions></template>
     </AdaptiveModal></ModalMotion>
     <ModalMotion><AdaptiveModal v-if="opened && iconPickerOpen" label="选择分类图标" show-close :max-width="520" :content-key="iconSearch" @close="iconPickerOpen = false">

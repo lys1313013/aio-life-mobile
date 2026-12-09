@@ -74,6 +74,26 @@ for (const admin of [false, true]) {
   });
 }
 
+test('admin moves public siblings with a single request and keeps the saved order in the editor', async ({ page, apiMock }) => {
+  const [first, second] = categoryRows;
+  const moves = [];
+  await openCategories(page, apiMock, true, { handlers: {
+    'PUT /api/timeTrackerCategory/admin/order': (request) => {
+      moves.push(request.postDataJSON());
+      return { json: { code: 0, message: null, data: [
+        { id: second.id, sortOrder: 0 }, { id: first.id, sortOrder: 10 },
+      ] } };
+    },
+  } });
+  await page.getByRole('button', { name: '编辑分类：' + second.name, exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '编辑分类', exact: true });
+  await editor.getByRole('button', { name: '上移分类', exact: true }).click();
+  await expect(editor.locator('input[aria-label="排序"]')).toHaveValue('0');
+  expect(moves).toEqual([{ id: second.id, targetId: first.id, after: false }]);
+  await dismissModal(page);
+  await expect(page.locator('.category-card').first()).toContainText(second.name);
+});
+
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`category compact rows ${width} ${theme}`, async ({ page, apiMock }) => {
     await page.setViewportSize({ width, height: 844 });

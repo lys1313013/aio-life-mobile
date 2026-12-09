@@ -2,6 +2,7 @@ import { withFormRequired } from './helpers/form-required-source.mjs';
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { transformWithEsbuild } from 'vite'
 const asModule = text => `data:text/javascript;base64,${Buffer.from(withFormRequired(text)).toString('base64')}`
 const source = await readFile(new URL('../src/services/admin/contract.ts',import.meta.url),'utf8')
 const specsSource = await readFile(new URL('../src/pages/admin/services/specs.ts',import.meta.url),'utf8')
@@ -74,11 +75,18 @@ test('管理员CRUD与个人/公共分类接口分离，不将长ID转number',as
  await service.batchCloseFeedback([id])
  assert.deepEqual(calls.at(-1),['/feedback/admin/batch','POST',{idList:[id],action:'CLOSE'}])
  const categoriesSource=await readFile(new URL('../src/pages/categories/services/categories.ts',import.meta.url),'utf8')
- const categories=await import(asModule(categoriesSource.replace("import { request } from '../../../services/api.ts'","const request = globalThis.__adminMock").replace("from '../../../services/admin/contract.ts'","from '"+asModule(source)+"'")))
+ const categoriesFixture = categoriesSource.replace("import { request } from '../../../services/api.ts'","const request = globalThis.__adminMock").replace("from '../../../services/admin/contract.ts'","from '"+asModule(source)+"'")
+ const { code } = await transformWithEsbuild(categoriesFixture, 'categories.ts')
+ const categories = await import(asModule(code))
  await categories.changeCategory({id,templateId:'9',userId:'4'},{isEnabled:0},false)
  assert.deepEqual(calls.at(-1),['/timeTrackerCategory','PUT',{id:'9',templateId:'9',isEnabled:0}])
  await categories.deleteCategory({id},true)
  assert.deepEqual(calls.at(-1),['/timeTrackerCategory/admin/'+id,'DELETE'])
+ const move = { id, targetId: '9223372036854775806', after: false }
+ await categories.movePublicCategory(move)
+ assert.deepEqual(calls.at(-1), ['/timeTrackerCategory/admin/order', 'PUT', move])
+ await categories.saveCategory({ name: '编辑分类', color: '#427bea', sortOrder: 10 }, { id, sortOrder: 10 }, true)
+ assert.equal('sortOrder' in calls.at(-1)[2], false)
  delete globalThis.__adminMock
 })
 
