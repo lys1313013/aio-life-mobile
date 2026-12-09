@@ -3,7 +3,7 @@ const { stableBox } = require('./support/geometry');
 const { selectCalendarDate } = require('./calendar');
 const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures.js');
-const { setupMapFixture } = require('./footprint-map-fixture.cjs');
+const { initialRecords, setupMapFixture } = require('./footprint-map-fixture.cjs');
 
 async function setup(page, options = {}) {
   const state = await setupMapFixture(page, options);
@@ -120,32 +120,59 @@ test('生活足迹旧搜索不覆盖新结果、手动选点与备注新增', as
 
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
-  test(`生活足迹加载空态及失败重试布局 ${width} ${theme}`, async ({ page }) => {
+  test(`生活足迹加载空态及失败重试布局 ${width} ${theme}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ colorScheme: theme });
-    const state = await setup(page, { delay: 800, records: [] });
     const region = page.locator('.footprint-map-region');
-    await expect(page.locator('.footprint-loading')).toBeVisible();
-    const initial = await region.boundingBox();
-    await expect(page.locator('.footprint-loading')).toHaveCount(0);
-    expect((await region.boundingBox()).height).toBe(initial.height);
+    const list = page.getByLabel('生活足迹记录', { exact: true });
+    const mapLoading = region.getByRole('status', { name: '加载地图', exact: true });
+    const firstRead = Promise.withResolvers();
+    let state, initial, listTop;
+    try {
+      state = await setup(page, { readGate: firstRead.promise, records: [] });
+      await expect(mapLoading).toBeVisible();
+      await expect(region.getByRole('status')).toHaveCount(1);
+      await expect(region.locator('.loading-track')).toHaveCount(0);
+      await expect(list).toHaveAttribute('aria-busy', 'true');
+      await waitForMotion(page);
+      initial = await stableBox(region);
+      listTop = (await stableBox(list)).y;
+      await page.screenshot({ path: testInfo.outputPath('loading.png'), animations: 'disabled' });
+    } finally {
+      firstRead.resolve();
+    }
+    await expect(list.getByText('暂无足迹', { exact: true })).toBeVisible();
+    await expect(mapLoading).toHaveCount(0);
+    expect(await stableBox(region)).toEqual(initial);
+    expect((await stableBox(list)).y).toBe(listTop);
+    await page.screenshot({ path: testInfo.outputPath('empty.png'), animations: 'disabled' });
     await expect(page.locator('.footprint-map-hit')).toHaveCount(0);
-    // 返回页面时重新读取，但保留此前地图与空态，不添加 loading 行。
     await page.getByRole('button', { name: '返回', exact: true }).click();
     state.failRead = true;
     await page.getByRole('button', { name: '生活足迹', exact: true }).click();
-    await expect(page.locator('.footprint-loading')).toBeVisible();
-    expect((await region.boundingBox()).height).toBe(initial.height);
     await expect(page.getByRole('alert')).toContainText('模拟读取失败');
-    expect((await region.boundingBox()).y).toBe(initial.y);
+    expect(await stableBox(region)).toEqual(initial);
     state.failRead = false;
-    const { initialRecords } = require('./footprint-map-fixture.cjs');
     state.records = [initialRecords()[0]];
     state.records[0].placeName = '用于检查换行的较长住所名称'.repeat(3);
     state.records[0].remark = '用于检查完整阅读的较长备注。'.repeat(80);
-    await page.getByRole('button', { name: '重试', exact: true }).click();
+    const retry = Promise.withResolvers();
+    state.readGate = retry.promise;
+    try {
+      await page.getByRole('button', { name: '重试', exact: true }).click();
+      await expect(mapLoading).toBeVisible();
+      expect(await stableBox(region)).toEqual(initial);
+      expect((await stableBox(list)).y).toBe(listTop);
+      await page.screenshot({ path: testInfo.outputPath('retry.png'), animations: 'disabled' });
+    } finally {
+      retry.resolve();
+    }
+    await expect(list.getByRole('button', { name: '定位地点 ' + state.records[0].placeName })).toBeVisible();
     await expect(page.locator('.footprint-map-hit')).toHaveCount(1);
-    expect((await region.boundingBox()).height).toBe(initial.height);
+    await expect(mapLoading).toHaveCount(0);
+    expect(await stableBox(region)).toEqual(initial);
+    expect((await stableBox(list)).y).toBe(listTop);
+    await page.screenshot({ path: testInfo.outputPath('record.png'), animations: 'disabled' });
     await page.locator('.footprint-map-hit').click();
     const detail = page.locator('.detail-scroll');
     expect(await detail.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
@@ -305,7 +332,7 @@ test.describe('地图触屏与刷新保持视角', () => {
     // 导航现已固定在滚动区外；从列表标题下拉，地图保持原有视角。
     await pull(page, page.locator('.period-heading').first(), 10);
     await expect.poll(() => state.reads).toBeGreaterThan(reads);
-    await expect(page.locator('.footprint-loading')).toHaveCount(0);
+    await expect(page.getByRole('status', { name: '更新足迹记录', exact: true })).toHaveCount(0);
     await expect(canvas).toHaveAttribute('data-map-instance', '1');
     await expect(canvas).toHaveAttribute('data-zoom', '12');
   });
@@ -316,7 +343,6 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`地图下方时间段列表、地图联动与编辑 ${width} ${theme}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ colorScheme: theme });
-    const { initialRecords } = require('./footprint-map-fixture.cjs');
     const records = initialRecords();
     records[1].endDate = records[2].endDate;
     records[2].startDate = records[1].startDate;

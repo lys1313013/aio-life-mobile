@@ -6,6 +6,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { onHide, onShow, onUnload } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
+import PageState from '../../components/PageState.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
@@ -28,6 +29,8 @@ function showMap() { pageScrollTop.value = currentScrollTop; nextTick(() => { if
 const config = ref<MapConfig>({ searchEnabled: false, coordinateSystem: 'GCJ02' });
 const ready = ref(false), loading = ref(false), refreshing = ref(false);
 const error = ref('');
+const initialLoading = computed(() => !ready.value && !error.value);
+const sessionRevision = ref(0);
 const mainMap = ref();
 const mapHeight = ref(480);
 function resize() { mapHeight.value = Math.max(360, Math.min(640, uni.getWindowInfo().windowHeight - 125)); }
@@ -36,7 +39,7 @@ let active = false, generation = 0, focusOnReturn = false, appliedWrite = false;
 function suspend() { active = false; generation++; loading.value = refreshing.value = false; editChoices.value = []; }
 function reset() { suspend(); appliedWrite = false; focusOnReturn = false; records.value = []; selected.value = null; choices.value = []; ready.value = false; config.value = { searchEnabled: false, coordinateSystem: 'GCJ02' }; error.value = ''; }
 onHide(suspend); onUnload(reset);
-watch(() => session.token, () => { const wasActive = active; reset(); active = wasActive; if (active && session.token) load(); }, { flush: 'sync' });
+watch(() => session.token, () => { const wasActive = active; sessionRevision.value++; reset(); active = wasActive; if (active && session.token) load(); }, { flush: 'sync' });
 onShow(() => {
   restoreSession();
   active = true;
@@ -104,22 +107,21 @@ function edit(record?: Footprint) {
     <view class="ui-page-body footprint-page">
       <view class="footprint-map-region">
         <view v-if="error" class="footprint-error" :class="themeClass('footprint-error')"><text class="error-text" role="alert">{{ error }}</text><MobileButton label="重试" :loading="loading" variant="quiet" @click="load" /></view>
-        <FootprintMap ref="mainMap" :tencent="config.tencent" :pending="loading && !ready" :records="records" :selected-id="selected?.id" :height="mapHeight" @select="selectGroup" />
-        <view v-if="loading" class="footprint-loading"><LoadingIndicator label="读取记录" /></view>
+        <FootprintMap ref="mainMap" :tencent="config.tencent" :pending="initialLoading" :records="records" :selected-id="selected?.id" :height="mapHeight" @select="selectGroup" />
+        <view v-if="loading && ready" class="footprint-loading"><LoadingIndicator label="更新足迹记录" floating /></view>
         <view v-if="selected || choices.length > 0" class="footprint-detail" :class="themeClass('footprint-detail')">
           <view class="detail-heading"><text class="detail-name" :class="themeClass('detail-name')">{{ selected?.placeName || choices.length + ' 条记录' }}</text><view class="detail-actions"><MobileButton v-if="selected" label="编辑生活足迹" icon="ant-design:edit-outlined" variant="ghost" @click="edit(selected)" /><MobileButton label="关闭详情" icon="ant-design:close-outlined" variant="ghost" @click="dismiss" /></view></view>
           <scroll-view class="detail-scroll" :scroll-y="true" direction="vertical"><view v-if="selected" class="detail-content"><text class="detail-time" :class="themeClass('detail-time')">{{ timeLabel(selected) }}</text><text v-if="selected.address" class="detail-address" :class="themeClass('detail-address')">{{ selected.address }}</text><text v-if="selected.remark" class="detail-remark" :class="themeClass('detail-remark')">{{ selected.remark }}</text></view><view v-else class="detail-content"><button hover-class="none" role="button" v-for="record in choices" :key="record.id" class="group-record" @click="choose(record)"><text class="group-name" :class="themeClass('group-name')">{{ record.placeName }}</text><text class="detail-time" :class="themeClass('detail-time')">{{ timeLabel(record) }}</text></button></view></scroll-view>
         </view>
       </view>
-      <view class="footprint-period-list" aria-label="生活足迹记录" :aria-busy="loading">
-        <view v-if="!ready && loading" class="period-skeleton" role="status" aria-label="读取足迹列表">
-          <view v-for="n in 2" :key="n" class="period-block">
+      <PageState :key="sessionRevision" class="footprint-period-list" aria-label="生活足迹记录" :loading="initialLoading || loading" :has-content="ready" :show-refresh-indicator="false">
+        <template #loading>
+          <view class="period-block period-skeleton" aria-hidden="true">
             <view class="period-heading"><view class="period-skeleton-time" :class="themeClass('period-skeleton-time')" /></view>
             <view class="period-place"><view class="period-skeleton-place" :class="themeClass('period-skeleton-place')" /></view>
           </view>
-        </view>
-        <template v-else-if="periods.length">
-          <view v-if="loading" class="period-update"><LoadingIndicator compact label="更新足迹列表" /></view>
+        </template>
+        <template v-if="periods.length">
           <view v-for="period in periods" :key="period.key" class="period-block">
             <view class="period-heading">
               <button hover-class="none" role="button" class="period-time-button" :aria-label="'查看时间段 ' + timeLabel(period)" @click="choosePeriod(period)"><text class="period-time" :class="themeClass('period-time')">{{ timeLabel(period) }}</text></button>
@@ -129,7 +131,7 @@ function edit(record?: Footprint) {
           </view>
         </template>
         <text v-else-if="ready" class="period-empty" :class="themeClass('period-empty')">暂无足迹</text>
-      </view>
+      </PageState>
     </view>
     <template #fixed>
       <ModalMotion><AdaptiveModal v-if="editChoices.length" label="选择要编辑的地点" :max-width="480" show-close @close="editChoices = []">
@@ -144,6 +146,7 @@ function edit(record?: Footprint) {
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
+@use '../../styles/skeleton';
 .footprint-page { width: 100%; }
 .footprint-period-list { position: relative; display: flex; flex-direction: column; gap: $space-section; margin-top: $space-section; padding-bottom: $space-section; }
 .period-block { display: flex; flex-direction: column; }
@@ -157,18 +160,18 @@ function edit(record?: Footprint) {
 .period-place-selected { color: #536cec; }
 .period-empty { @include type-style('body'); color: $text-secondary-light; min-height: $space-controlMin; }
 .period-empty-dark { color: $text-secondary-dark; }
-.period-update { position: absolute; top: 0; right: 0; pointer-events: none; }
-.period-skeleton { display: flex; flex-direction: column; gap: $space-section; }
-.period-skeleton-time { height: type-line('label'); width: 60%; background-color: #e0e4eb; border-radius: $space-detail; }
-.period-skeleton-place { height: type-line('body'); width: 45%; background-color: #e0e4eb; border-radius: $space-detail; }
-.period-skeleton-time-dark { background-color: #30343c; }
-.period-skeleton-place-dark { background-color: #30343c; }
+.period-skeleton { @include skeleton.pulse; }
+.period-skeleton-time { @include skeleton.metric('label', 148px); }
+.period-skeleton-place { @include skeleton.metric('body', 96px); }
+.period-skeleton-time-dark { @include skeleton.dark; }
+.period-skeleton-place-dark { @include skeleton.dark; }
+@include skeleton.motion('.period-skeleton');
 .period-edit-choices { display: flex; flex-direction: column; gap: $space-detail; margin-top: $space-inline; }
 /* #ifdef WEB || MP-WEIXIN */
 .period-time-button::after { border: 0; }
 .period-place::after { border: 0; }
 /* #endif */
-.footprint-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.footprint-loading { position: absolute; z-index: 2; top: 0; left: 0; width: $space-controlMin + $space-detail; pointer-events: none; }
 .footprint-map-region { position: relative; width: 100%; }
 .footprint-error { position: absolute; z-index: 3; top: $space-controlMin + $space-section; left: $space-inline; right: $space-inline; display: flex; align-items: center; justify-content: space-between; flex-direction: row; gap: $space-inline; padding: $space-inline; background-color: #fff; border-radius: 8px; }
 .footprint-error-dark { background-color: #1c1e22; }

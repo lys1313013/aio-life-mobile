@@ -18,7 +18,7 @@ async function setupMapFixture(page, options = {}) {
     { code: '11', name: '北京市', level: 1, hasChildren: true, parent: null },
     { code: '1101', name: '市辖区', level: 2, hasChildren: false, parent: '11' },
   ];
-  const state = { records: initialRecords(), writes: [], reads: 0, failSave: false, failRead: false, failRegions: false, regionCalls: [], geocodes: [], failTiles: false, invalidTileRequests: [], searchEnabled: true, delay: 0, searches: [], sdkRequests: [], ...options };
+  const state = { records: initialRecords(), writes: [], reads: 0, readGate: null, failSave: false, failRead: false, failRegions: false, regionCalls: [], geocodes: [], failTiles: false, invalidTileRequests: [], searchEnabled: true, searches: [], sdkRequests: [], ...options };
   // Tencent SDK 替身仅用于离线 E2E；真实地图由本地页面人工验证。
   await page.route('https://map.qq.com/api/gljs?**', route => {
     state.tencentRequests ??= []; state.tencentRequests.push(route.request().url());
@@ -74,7 +74,8 @@ async function setupMapFixture(page, options = {}) {
       data = { placeName: '地图选点', address: '手动选点地址', city: '杭州', longitude: Number(url.searchParams.get('longitude')), latitude: Number(url.searchParams.get('latitude')), coordinateSystem: 'GCJ02', providerUid: null, precise: true, level: '选点' };
     } else if (path === '/life-footprints/map/geocode') { state.geocodes.push(url.searchParams.get('address')); data = { placeName: '地址解析结果', address: '杭州市示例地址', city: '杭州', longitude: 120.132, latitude: 30.279, coordinateSystem: 'GCJ02', providerUid: null, precise: false, level: '道路' }; }
     else if (req.method() === 'GET') {
-      state.reads++; if (state.delay) await new Promise(resolve => setTimeout(resolve, state.delay));
+      state.reads++;
+      if (state.readGate) await state.readGate;
       if (state.failRead) { await route.fulfill({ json: { code: 1, message: '模拟读取失败' } }); return true; }
       data = state.records;
     } else if (req.method() === 'DELETE') {

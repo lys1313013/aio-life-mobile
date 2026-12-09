@@ -28,6 +28,7 @@ const instance = getCurrentInstance();
 const mapId = 'footprint-map-' + Math.random().toString(36).slice(2);
 const tilesLoading = ref(false), tilesFailed = ref(false);
 const loading = ref(false), failed = ref(false), zoom = ref(4), center = ref({ longitude: 104, latitude: 35 });
+const mapLoading = computed(() => props.pending || loading.value || tilesLoading.value);
 let alive = true;
 const groups = computed(() => groupLocations(props.records, zoom.value));
 const markers = computed(() => {
@@ -44,8 +45,7 @@ let handle: FootprintMapHandle | null = null, generation = 0;
 async function start() {
   const root = instance?.proxy?.$el;
   const container = root?.querySelector?.('.footprint-h5-canvas');
-  if (!container || !alive) return;
-  if (props.pending) { loading.value = true; return; }
+  if (!container || !alive || props.pending) return;
   const current = ++generation;
   handle?.destroy(); handle = null; loading.value = true; failed.value = false; tilesLoading.value = false; tilesFailed.value = false;
   try {
@@ -114,14 +114,12 @@ onUnmounted(() => { alive = false; });
 defineExpose({ focus, china });
 </script>
 <template>
-  <view class="footprint-map" :class="themeClass('footprint-map')" :style="{ height: height + 'px' }" :aria-busy="loading">
+  <view class="footprint-map" :class="themeClass('footprint-map')" :style="{ height: height + 'px' }" :aria-busy="mapLoading">
     <!-- #ifdef WEB -->
     <!-- 地图手势由 SDK 处理，不交给外层 scroll-view 的下拉刷新。 -->
     <view class="footprint-h5-canvas" aria-label="生活足迹地图" @touchstart.stop @touchmove.stop @touchend.stop @touchcancel.stop />
-    <view v-if="loading" class="map-cover" :class="themeClass('map-cover')"><LoadingIndicator label="加载地图" /></view>
-    <view v-else-if="failed" class="map-cover" :class="themeClass('map-cover')"><text class="map-error" :class="themeClass('map-error')">地图暂不可用</text><MobileButton label="重试地图" icon="ant-design:reload-outlined" variant="ghost" @click="start" /></view>
-    <view v-if="!failed && tilesLoading" class="map-progress" :class="themeClass('map-progress')"><LoadingIndicator label="底图加载中" ring compact /></view>
-    <view v-else-if="!failed && tilesFailed" class="map-tile-error" :class="themeClass('map-tile-error')" role="alert"><text class="map-error" :class="themeClass('map-error')">底图加载失败</text><MobileButton label="重试底图" icon="ant-design:reload-outlined" variant="ghost" @click="retryTiles" /></view>
+    <view v-if="!mapLoading && failed" class="map-cover" :class="themeClass('map-cover')"><text class="map-error" :class="themeClass('map-error')">地图暂不可用</text><MobileButton label="重试地图" icon="ant-design:reload-outlined" variant="ghost" @click="start" /></view>
+    <view v-else-if="!mapLoading && tilesFailed" class="map-tile-error" :class="themeClass('map-tile-error')" role="alert"><text class="map-error" :class="themeClass('map-error')">底图加载失败</text><MobileButton label="重试底图" icon="ant-design:reload-outlined" variant="ghost" @click="retryTiles" /></view>
 
     <!-- #endif -->
     <!-- #ifdef MP-WEIXIN -->
@@ -130,19 +128,26 @@ defineExpose({ focus, china });
     <!-- #ifdef APP -->
     <map :id="mapId" class="footprint-native-canvas" :longitude="center.longitude" :latitude="center.latitude" :scale="zoom" :markers="markers" :enable-zoom="true" :enable-scroll="true" :show-location="false" @markertap="markerTap" @tap="mapTap" @regionchange="regionChange" />
     <!-- #endif -->
-    <view v-if="!loading && !failed" class="country-control" :class="themeClass('country-control')"><MobileButton label="返回中国地图" icon="mdi:map-outline" variant="ghost" @click="china" /></view>
+    <view v-if="mapLoading" class="map-loading">
+      <view class="map-loading-badge" :class="themeClass('map-loading-badge')"><LoadingIndicator label="加载地图" ring /></view>
+    </view>
+    <view v-if="!mapLoading && !failed" class="country-control" :class="themeClass('country-control')"><MobileButton label="返回中国地图" icon="mdi:map-outline" variant="ghost" @click="china" /></view>
   </view>
 </template>
 <style scoped lang="scss">
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
+@use '../../styles/theme-tokens' as *;
 .footprint-map { position: relative; width: 100%; overflow: hidden; border-radius: 8px; background-color: #e9eef3; }
 .footprint-map-dark { background-color: #242c37; }
 .footprint-h5-canvas { position: relative; z-index: 0; width: 100%; height: 100%; }
 .footprint-native-canvas { width: 100%; height: 100%; }
 .map-cover { z-index: 2; position: absolute; inset: 0; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: $space-inline; background-color: #e9eef3; }
 .map-cover-dark { background-color: #242c37; }
+.map-loading { z-index: 2; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.map-loading-badge { width: $space-controlMin; height: $space-controlMin; border-radius: 50%; background-color: $theme-surface-light; }
+.map-loading-badge-dark { background-color: $theme-surface-dark; }
 .map-error { @include type-style('body'); color: $text-secondary-light; }
 .map-error-dark { color: $text-secondary-dark; }
 .country-control { z-index: 1; position: absolute; top: $space-inline; right: $space-inline; background-color: rgba(255, 255, 255, .62); border-radius: 8px; }
@@ -150,8 +155,7 @@ defineExpose({ focus, china });
 /* #ifdef WEB */
 .footprint-map { isolation: isolate; }
 .footprint-h5-canvas { touch-action: none; overscroll-behavior: contain; }
-.map-progress, .map-tile-error { position: absolute; top: $space-inline; left: 50%; z-index: 1; display: flex; flex-direction: row; align-items: center; gap: $space-inline; padding: $space-detail $space-inline; border-radius: 6px; transform: translateX(-50%); background-color: #fff; }
-.map-progress-dark, .map-tile-error-dark { background-color: #1c1e22; }
-.map-progress { pointer-events: none; }
+.map-tile-error { position: absolute; top: $space-inline; left: 50%; z-index: 1; display: flex; flex-direction: row; align-items: center; gap: $space-inline; padding: $space-detail $space-inline; border-radius: 6px; transform: translateX(-50%); background-color: #fff; }
+.map-tile-error-dark { background-color: #1c1e22; }
 /* #endif */
 </style>
