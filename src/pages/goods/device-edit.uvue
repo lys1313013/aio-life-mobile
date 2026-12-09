@@ -92,15 +92,16 @@ async function save() {
     formError.value = '结束日期不能早于购买日期';
     return;
   }
+  const { files, fileId: originalFileId, ...fields } = form.value;
+  const fileId = files.at(-1)?.id || null;
   const payload = {
-    ...form.value,
+    ...fields,
     name: form.value.name.trim(),
     purchasePrice: price,
     purchaseDate: form.value.purchaseDate || null,
     endDate: form.value.endDate || null,
-    fileId: form.value.files.at(-1)?.id || null,
+    ...(!id.value || fileId !== (originalFileId || null) ? { fileId } : {}),
   };
-  delete payload.files;
   saving.value = true;
   formError.value = '';
   try {
@@ -142,59 +143,64 @@ onShow(() => {
 });
 </script>
 <template>
-        <RecordEditPage :title="title" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
+  <RecordEditPage :title="title" :editing="!!id" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
     skeleton-label="正在加载设备详情" :skeleton="['field', 'field', 'pair', 'pair', 'pair', 'textarea', 'attachment']" @back="cancel" @retry="load">
-<FormField :required="isRequired('device', 'name')" label="名称" placeholder="设备名称" v-model="form.name" />
-        <FormField label="配置" placeholder="型号、容量等" v-model="form.spec" />
-        <view class="ui-field-row device-options" :aria-busy="optionsLoading">
-          <LoadingIndicator v-if="optionsLoading" floating label="正在加载设备选项" />
-          <MobileButton v-if="optionsError" class="device-options-retry" label="重试设备选项" icon="ant-design:reload-outlined" variant="quiet" @click="loadOptions()" />
-          <FormField compact stretch label="类型" kind="selector"
-            :disabled="optionsLoading || !!optionsError"
-            :placeholder="optionsLoading ? '加载中…' : optionsError ? '加载失败' : '请选择'"
-            :model-value="types.find((t) => t.id === form.type)?.dictLabel || types.find((t) => t.id === form.type)?.label || form.typeName || ''"
-            :options="types.map((t) => t.dictLabel || t.label)"
-            @update:model-value="form.type = types.find((t) => (t.dictLabel || t.label) === $event)?.id || ''" />
-          <FormField compact stretch label="状态" kind="selector"
-            :disabled="optionsLoading || !!optionsError"
-            :model-value="statusName(form.status)"
-            :options="statuses.map((t) => t.label)"
-            @update:model-value="form.status = String(statuses.find((t) => t.label === $event)?.value || '1')" />
-        </view>
-        <view class="ui-field-row">
-          <FormField compact stretch label="购买价格" placeholder="¥ 0.00" input-type="digit" v-model="form.purchasePrice" />
-          <FormField compact stretch label="购买平台" placeholder="选填" v-model="form.purchasePlace" />
-        </view>
-        <view class="ui-field-row">
-          <FormField compact stretch label="购买日期" kind="date" v-model="form.purchaseDate" />
-          <FormField compact stretch label="退役日期" kind="date" placeholder="未退役" v-model="form.endDate" />
-        </view>
-        <FormField label="备注" kind="textarea" textarea-size="compact" placeholder="选填" v-model="form.remark" />
-        <AttachmentField images-only :max-count="1"
-          :files="form.files"
-          upload-path="/file/upload"
-          :form-data="{ bizType: 'device_cover' }"
-          :disabled="saving || deleting"
-          @update:files="form.files = $event.slice(-1)"
-          @busy-change="attachmentBusy = $event" />
-        <template #actions><FormActions>
-          <template #secondary><ConfirmAction
+    <!-- 微信小程序在父页面求值插槽绑定，需在这里等待表单初始化。 -->
+    <template v-if="!!form">
+      <FormField :required="isRequired('device', 'name')" label="名称" placeholder="设备名称" v-model="form.name" />
+      <FormField label="配置" placeholder="型号、容量等" v-model="form.spec" />
+      <view class="ui-field-row device-options" :aria-busy="optionsLoading">
+        <LoadingIndicator v-if="optionsLoading" floating label="正在加载设备选项" />
+        <MobileButton v-if="optionsError" class="device-options-retry" label="重试设备选项" icon="ant-design:reload-outlined" variant="quiet" @click="loadOptions()" />
+        <FormField compact stretch label="类型" kind="selector"
+          :disabled="optionsLoading || !!optionsError"
+          :placeholder="optionsLoading ? '加载中…' : optionsError ? '加载失败' : '请选择'"
+          :model-value="types.find((t) => t.id === form.type)?.dictLabel || types.find((t) => t.id === form.type)?.label || form.typeName || ''"
+          :options="types.map((t) => t.dictLabel || t.label)"
+          @update:model-value="form.type = types.find((t) => (t.dictLabel || t.label) === $event)?.id || ''" />
+        <FormField compact stretch label="状态" kind="selector"
+          :disabled="optionsLoading || !!optionsError"
+          :model-value="statusName(form.status)"
+          :options="statuses.map((t) => t.label)"
+          @update:model-value="form.status = String(statuses.find((t) => t.label === $event)?.value || '1')" />
+      </view>
+      <view class="ui-field-row">
+        <FormField compact stretch label="购买价格" placeholder="¥ 0.00" input-type="digit" v-model="form.purchasePrice" />
+        <FormField compact stretch label="购买平台" placeholder="选填" v-model="form.purchasePlace" />
+      </view>
+      <view class="ui-field-row">
+        <FormField compact stretch label="购买日期" kind="date" v-model="form.purchaseDate" />
+        <FormField compact stretch label="退役日期" kind="date" placeholder="未退役" v-model="form.endDate" />
+      </view>
+      <FormField label="备注" kind="textarea" textarea-size="compact" placeholder="选填" v-model="form.remark" />
+      <AttachmentField images-only replace-image :max-count="1"
+        :files="form.files"
+        upload-path="/file/upload"
+        :form-data="{ bizType: 'device_cover' }"
+        :disabled="saving || deleting"
+        @update:files="form.files = $event.slice(-1)"
+        @busy-change="attachmentBusy = $event" />
+    </template>
+    <template #actions>
+      <FormActions v-if="!!form">
+        <template #secondary>
+          <ConfirmAction
             v-if="form.id"
             label="删除设备"
             :message="'确定删除设备「' + form.name + '」？'"
             :action="() => remove(form)" @success="finish"
             :trigger-disabled="saving || attachmentBusy"
-          /></template>
-          <MobileButton
-            label="取消"
-            variant="quiet"
-            :disabled="saving || deleting || attachmentBusy"
-            @click="cancel"><text :style="appButtonTextColor(false)" class="device-editor-action">取消</text></MobileButton><MobileButton
-            label="保存"
-            :loading="saving"
-            :disabled="deleting || attachmentBusy || optionsLoading || !!optionsError"
-            @click="save"><text :style="appButtonTextColor()" class="device-editor-action">保存</text></MobileButton>
-        </FormActions></template></RecordEditPage>
+          />
+        </template>
+        <MobileButton label="取消" variant="quiet" :disabled="saving || deleting || attachmentBusy" @click="cancel">
+          <text :style="appButtonTextColor(false)" class="device-editor-action">取消</text>
+        </MobileButton>
+        <MobileButton label="保存" :loading="saving" :disabled="deleting || attachmentBusy || optionsLoading || !!optionsError" @click="save">
+          <text :style="appButtonTextColor()" class="device-editor-action">保存</text>
+        </MobileButton>
+      </FormActions>
+    </template>
+  </RecordEditPage>
 </template>
 <style scoped lang="scss">
 @use '../../styles/typography' as *;

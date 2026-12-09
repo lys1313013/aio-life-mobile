@@ -13,17 +13,18 @@ import {
 } from '../services/attachments.ts';
 const props = withDefaults(
   defineProps<{
-    files: any[];
+    files?: any[];
     uploadPath: string;
     formData?: Record<string, string>;
     disabled?: boolean;
     readonly?: boolean;
     imagesOnly?: boolean;
     maxCount?: number;
+    replaceImage?: boolean;
     cover?: boolean;
     coverFallback?: string;
   }>(),
-  { formData: () => ({}) },
+  { files: () => [], formData: () => ({}) },
 );
 const emit = defineEmits(['update:files', 'busy-change']);
 const uploading = ref(false),
@@ -39,6 +40,7 @@ function isImage(file) {
 }
 const imageFiles = computed(() => props.files.filter(isImage));
 const documents = computed(() => props.files.filter(file => !isImage(file)));
+const replacingImage = computed(() => props.replaceImage && props.imagesOnly && props.maxCount === 1 && imageFiles.value.length === 1);
 const thumbnails = ref<Record<string, { url: string; loaded: boolean; error: string; request: number }>>({});
 let active = true;
 let requestId = 0;
@@ -92,7 +94,8 @@ onUnmounted(() => {
   emit('busy-change', false);
 });
 async function upload(document = false) {
-  if (uploading.value || props.disabled || props.readonly || !canAdd.value) return;
+  const replacing = !document && replacingImage.value;
+  if (uploading.value || props.disabled || props.readonly || (!canAdd.value && !replacing)) return;
   uploading.value = true;
   error.value = '';
   failedFile.value = null;
@@ -103,7 +106,7 @@ async function upload(document = false) {
       ? chooseAndUploadDocument(props.uploadPath, props.formData)
       : chooseAndUploadAttachment(props.uploadPath, props.formData));
     if (!file || typeof file.id !== 'string') throw Error('附件 ID 异常，请重试');
-    if (active) emit('update:files', [...props.files, file]);
+    if (active) emit('update:files', replacing ? [file] : [...props.files, file]);
   } catch (reason) {
     if (active && reason.name !== 'FileSelectionCancelledError')
       error.value = reason.message || '上传失败，请重试';
@@ -153,13 +156,13 @@ function remove(file) {
 </script>
 <template>
   <view class="attachment-field ui-gap-sm ui-mb-section"
-    :class="[themeClass('attachment-field'), { 'attachment-field-cover': cover }]">
+    :class="[themeClass('attachment-field'), { 'attachment-field-cover': cover, 'attachment-field-replacing': replacingImage }]">
     <view v-if="imageFiles.length" class="attachment-images">
       <view v-for="file in imageFiles" :key="file.id" class="attachment-tile" :class="{ 'attachment-cover-tile': cover }">
         <button hover-class="none" role="button" class="attachment-preview" :class="themeClass('attachment-preview')"
-          :aria-label="thumbnails[file.id]?.error ? '重试图片' : '预览附件'"
+          :aria-label="thumbnails[file.id]?.error ? (replacingImage ? '图片加载失败' : '重试图片') : '预览附件'"
           :aria-busy="!thumbnails[file.id]?.loaded && !thumbnails[file.id]?.error"
-          :disabled="!thumbnails[file.id]?.loaded && !thumbnails[file.id]?.error"
+          :disabled="!thumbnails[file.id]?.loaded && (replacingImage || !thumbnails[file.id]?.error)"
           @click="thumbnails[file.id]?.error ? loadThumbnail(file) : preview(file)">
           <image v-if="thumbnails[file.id]?.url && !thumbnails[file.id]?.error"
             class="attachment-image" :src="thumbnails[file.id].url" mode="aspectFit"
@@ -167,7 +170,7 @@ function remove(file) {
             @load="thumbnails[file.id].loaded = true"
             @error="thumbnailFailed(file, thumbnails[file.id].url)" />
           <view v-if="thumbnails[file.id]?.error" class="attachment-status">
-            <AppIcon name="ant-design:reload-outlined" :size="20" color="#8b8f99" />
+            <AppIcon :name="replacingImage ? 'ant-design:picture-outlined' : 'ant-design:reload-outlined'" :size="20" color="#8b8f99" />
             <text class="attachment-caption">加载失败</text>
           </view>
           <ImagePlaceholder v-else-if="!thumbnails[file.id]?.loaded" loading label="正在加载附件图片" />
@@ -178,7 +181,8 @@ function remove(file) {
           :disabled="disabled || uploading" :aria-disabled="disabled || uploading"
           hover-class="none"
           @click.stop="remove(file)">
-          <view class="attachment-remove-badge" :class="themeClass('attachment-remove-badge')">
+          <view class="attachment-remove-badge"
+            :class="[themeClass('attachment-remove-badge'), { 'attachment-remove-translucent': replacingImage }, themeClass({ 'attachment-remove-translucent': replacingImage })]">
             <AppIcon name="ant-design:close-outlined" :size="14" :color="isDark ? '#d4d4d8' : '#71717a'" />
           </view>
         </button>
@@ -194,18 +198,20 @@ function remove(file) {
       <MobileButton v-if="!readonly" label="移除附件" icon="ant-design:close-outlined" variant="ghost"
         :disabled="disabled || uploading" @click="remove(file)" />
     </view>
-    <view v-if="!readonly && canAdd" class="attachment-actions" :class="{ 'attachment-cover-tile': cover }">
+    <view v-if="!readonly && (canAdd || replacingImage)" class="attachment-actions"
+      :class="{ 'attachment-cover-tile': cover, 'attachment-replace-actions': replacingImage }">
       <view v-if="cover && $slots.coverPreview" class="attachment-cover-preview"><slot name="coverPreview" /></view>
-      <button role="button" :aria-label="cover ? ($slots.coverPreview ? '更换封面' : '添加封面') : '添加图片'" class="attachment-add"
-        :class="[themeClass('attachment-add'), { 'attachment-add-disabled': disabled && !uploading, 'attachment-cover-add': cover, 'attachment-cover-replace': cover && $slots.coverPreview }, themeClass({ 'attachment-cover-add': cover, 'attachment-cover-replace': cover && $slots.coverPreview })]"
-        :style="cover ? {} : { backgroundColor: isDark ? '#292c32' : '#f1f3f6' }"
+      <button role="button" :aria-label="replacingImage ? '更换图片' : cover ? ($slots.coverPreview ? '更换封面' : '添加封面') : '添加图片'" class="attachment-add"
+        :class="[themeClass('attachment-add'), { 'attachment-add-disabled': disabled && !uploading, 'attachment-cover-add': cover, 'attachment-cover-replace': cover && $slots.coverPreview, 'attachment-image-replace': replacingImage }, themeClass({ 'attachment-cover-add': cover, 'attachment-cover-replace': cover && $slots.coverPreview })]"
+        :style="cover || replacingImage ? {} : { backgroundColor: isDark ? '#292c32' : '#f1f3f6' }"
         :aria-busy="uploading && !failedDocument" :aria-disabled="disabled || uploading" :disabled="disabled || uploading"
         hover-class="none" @click="upload(false)">
         <view v-if="uploading && !failedDocument" class="attachment-upload-spinner" role="status" aria-label="正在上传图片" />
         <template v-else-if="imageUploadError">
           <AppIcon name="ant-design:reload-outlined" :size="24" :color="isDark ? '#a1a1aa' : '#71717a'" />
-          <text v-if="!cover || !$slots.coverPreview" class="attachment-caption" role="alert" :aria-label="error">上传失败，点击重试</text>
+          <text v-if="!replacingImage && (!cover || !$slots.coverPreview)" class="attachment-caption" role="alert" :aria-label="error">上传失败，点击重试</text>
         </template>
+        <text v-else-if="replacingImage" class="attachment-replace-label" :class="themeClass('attachment-replace-label')">更换</text>
         <slot v-else-if="cover && !$slots.coverPreview && $slots.emptyCover" name="emptyCover" />
         <template v-else-if="cover">
           <AppIcon :name="$slots.coverPreview ? 'ant-design:edit-outlined' : 'lucide:book-open'" :size="$slots.coverPreview ? 18 : 24" />
@@ -223,6 +229,7 @@ function remove(file) {
         :loading="uploading && failedDocument" :disabled="disabled || uploading" @click="upload(true)" />
       <!-- #endif -->
     </view>
+    <text v-if="replacingImage && imageUploadError" class="attachment-caption" role="alert">{{ error }}</text>
     <text v-if="cover && $slots.coverPreview && imageUploadError" class="attachment-cover-label" :class="themeClass('attachment-cover-label')" role="alert">{{ error }}</text>
     <view v-if="error && (failedFile || failedDocument)" class="attachment-error" role="alert">
       <text class="attachment-caption">{{ error }}</text>
@@ -242,9 +249,11 @@ function remove(file) {
 
 .attachment-field { color: #27272a; }
 .attachment-field-dark { color: #eeeeef; }
+$attachment-tile-size: 104px;
+.attachment-field-replacing { position: relative; }
 .attachment-images { flex-direction: row; flex-wrap: wrap; gap: $space-inline; }
 // 缩略图固定为方形，加载、失败和展示共用尺寸，避免弹窗跳动。
-.attachment-tile { position: relative; width: 104px; height: 104px; flex-shrink: 0; }
+.attachment-tile { position: relative; width: $attachment-tile-size; height: $attachment-tile-size; flex-shrink: 0; }
 .attachment-preview {
   position: relative;
   width: 100%;
@@ -284,6 +293,14 @@ function remove(file) {
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
 }
 .attachment-remove-badge-dark { background-color: rgba(48, 51, 58, 0.96); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2); }
+.attachment-remove-translucent {
+  position: relative;
+  top: -$space-detail;
+  left: $space-detail;
+  background-color: rgba($theme-surface-light, 0.65);
+  box-shadow: none;
+}
+.attachment-remove-translucent-dark { background-color: rgba($theme-surface-dark, 0.65); }
 .attachment-remove-disabled { opacity: 0.45; }
 .attachment-row { flex-direction: row; align-items: center; }
 .attachment-document { display: flex; flex-direction: row; align-items: center; flex: 1; min-width: 0; min-height: $space-controlMin; margin: 0; padding: 0; border: 0; gap: $space-inline; @include button-background(transparent); color: #27272a; text-align: left; }
@@ -299,8 +316,8 @@ function remove(file) {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 104px;
-  height: 104px;
+  width: $attachment-tile-size;
+  height: $attachment-tile-size;
   margin: 0;
   padding: $space-inline;
   box-sizing: border-box;
@@ -326,6 +343,21 @@ function remove(file) {
   @include button-background($theme-surface-light);
 }
 .attachment-cover-replace-dark { @include button-background($theme-surface-dark); }
+.attachment-replace-actions {
+  position: absolute;
+  top: 0;
+  left: $attachment-tile-size + $space-inline;
+  height: $attachment-tile-size;
+}
+.attachment-image-replace {
+  width: $space-controlMin;
+  height: $space-controlMin;
+  padding: 0;
+  border: 0;
+  @include button-background(transparent);
+}
+.attachment-replace-label { color: $theme-accent-light; @include type-style('label'); }
+.attachment-replace-label-dark { color: $theme-accent-dark; }
 .attachment-cover-label { color: $text-secondary-light; @include type-style('caption'); }
 .attachment-cover-label-dark { color: $text-secondary-dark; }
 .attachment-upload-spinner { width: 22px; height: 22px; box-sizing: border-box; border: 2px solid rgba(139, 143, 153, 0.25); border-top-color: #8b8f99; border-radius: 50%; animation: attachment-upload-spin 0.8s linear infinite; }
