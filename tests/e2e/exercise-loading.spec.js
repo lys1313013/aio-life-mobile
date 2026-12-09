@@ -89,6 +89,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     // 统计尚未返回时，首屏明细已可见，且只查询一页。
     await expect(page.locator('.record-header')).toHaveCount(20);
     await expect(page.locator('.metric-placeholder')).toHaveCount(2);
+    await expect(page.getByRole('status', { name: '正在加载运动次数', exact: true })).toHaveClass(/\bmetric-skeleton\b/);
     expect(calls).toEqual([1]);
     const geometry = () => page.locator('.aio-chart, .record-toolbar').evaluateAll(elements => elements.map(element => {
       const box = element.getBoundingClientRect(); return { top: box.top, height: box.height };

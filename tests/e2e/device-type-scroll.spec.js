@@ -1,12 +1,13 @@
 const { waitForMotion } = require('./support/motion');
 const { test, expect } = require('./support/test');
+const { stableBox } = require('./support/geometry');
 const { setup } = require('./qa-domains-fixtures');
 
 const labels = ['手机', '电脑', '平板电脑', '手表', '显示器', '鼠标', '键盘', '耳机', '其他'];
 
 for (const width of [390, 768, 1440]) {
   for (const colorScheme of ['light', 'dark']) {
-    test(`设备类型横滑和筛选 ${width} ${colorScheme}`, async ({ page }) => {
+    test(`设备类型横滑和筛选 ${width} ${colorScheme}`, async ({ page }, info) => {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ colorScheme });
       await setup(page);
@@ -14,14 +15,43 @@ for (const width of [390, 768, 1440]) {
         json: { code: 0, data: { dictDetailList: [...labels, '相机'].map((dictLabel, index) => ({ id: String(index + 1), dictLabel })) } },
       }));
       let requests = 0;
-      await page.route('**/api/device/query?*', route => {
+      let release;
+      const pending = new Promise(resolve => { release = resolve; });
+      await page.route('**/api/device/query?*', async route => {
         requests++;
+        await pending;
         return route.fulfill({ json: { code: 0, data: {
           items: labels.map((label, index) => ({ id: String(index + 1), type: String(index + 1), name: `模拟${label}`, purchasePrice: 100, status: '1' })), total: labels.length,
         } } });
       });
-      await page.goto('/#/pages/goods/devices');
-      await expect(page.locator('.device-page-active').getByText('模拟手机', { exact: true })).toBeVisible();
+      const activePage = page.locator('.device-page-active');
+      const metrics = activePage.locator('.metrics');
+      const statuses = activePage.locator('.status-summary');
+      const statusOffset = () => statuses.evaluate(element => {
+        const top = element.getBoundingClientRect().top;
+        return top - element.previousElementSibling.getBoundingClientRect().top;
+      });
+      let initialMetrics, initialStatusOffset;
+      try {
+        await page.goto('/#/pages/goods/devices');
+        const skeleton = activePage.getByRole('status', { name: '正在加载资产数量', exact: true });
+        await expect(skeleton).toHaveClass(/\bmetric-skeleton\b/);
+        const shimmer = skeleton.locator('.metric-shimmer');
+        const translation = () => shimmer.evaluate(element => getComputedStyle(element).transform);
+        const start = await translation();
+        await expect.poll(translation).not.toBe(start);
+        initialMetrics = await stableBox(metrics);
+        initialStatusOffset = await statusOffset();
+        await metrics.screenshot({ path: info.outputPath('device-metrics-loading.png') });
+        await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+        await expect(shimmer).toHaveCSS('animation-name', 'none');
+        await page.emulateMedia({ colorScheme, reducedMotion: 'no-preference' });
+      } finally { release(); }
+      await expect(activePage.getByText('模拟手机', { exact: true })).toBeVisible();
+      const loadedMetrics = await stableBox(metrics);
+      expect(Math.abs(loadedMetrics.height - initialMetrics.height)).toBeLessThanOrEqual(1);
+      expect(Math.abs(await statusOffset() - initialStatusOffset)).toBeLessThanOrEqual(1);
+      await metrics.screenshot({ path: info.outputPath('device-metrics-loaded.png') });
       await expect(page.locator('.device-page-active .goods-card')).toHaveCount(labels.length);
       await expect(page.getByRole('button', { name: '相机', exact: true })).toHaveCount(0);
       await waitForMotion(page);

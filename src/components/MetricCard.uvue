@@ -1,21 +1,21 @@
 <script setup lang="ts">
 import { appTextColor } from '../services/app-layout.ts';
-import LoadingIndicator from './LoadingIndicator.uvue';
 import { themeClass } from '../services/theme.ts';
-defineProps<{ label: string; value: string | number; unit?: string; prominent?: boolean; compact?: boolean; loading?: boolean; skeletonLoading?: boolean; valueKind?: 'number' | 'text' }>();
+defineProps<{ label: string; value: string | number; unit?: string; prominent?: boolean; compact?: boolean; loading?: boolean; valueKind?: 'number' | 'text' }>();
 </script>
 <template>
   <view class="metric-card" :class="[themeClass('metric-card'), compact ? (prominent ? 'metric-card-compact-primary' : 'metric-card-compact') : 'ui-pad-card', { 'metric-card-with-action': !!$slots.action }]">
     <view class="metric-content">
       <text class="metric-label" :class="themeClass('metric-label')">{{ label }}</text>
-      <view v-if="loading" class="metric-placeholder" :class="{ 'metric-placeholder-prominent': prominent, 'ui-mt-xs': !compact }">
-        <view v-if="skeletonLoading" class="metric-skeleton" :class="[themeClass('metric-skeleton'), { 'metric-skeleton-prominent': prominent }]"
-          role="status" :aria-label="'正在加载' + label" aria-live="polite" />
-        <LoadingIndicator v-else :label="'正在加载' + label" compact />
-      </view>
-      <view v-else class="metric-value ui-gap-xs" :class="{ 'ui-mt-xs': !compact }">
-        <text :style="appTextColor()" class="metric-number" :class="{ 'metric-text': valueKind === 'text', 'metric-prominent': prominent }">{{ value }}</text>
-        <text v-if="unit" :style="appTextColor()" class="metric-unit">{{ unit }}</text>
+      <view class="metric-value ui-gap-xs" :class="{ 'metric-value-prominent': prominent && valueKind !== 'text', 'metric-placeholder': loading, 'ui-mt-xs': !compact }">
+        <view v-if="loading" class="metric-skeleton" :class="[themeClass('metric-skeleton'), { 'metric-skeleton-prominent': prominent && valueKind !== 'text', 'metric-skeleton-text': valueKind === 'text' }]"
+          role="status" :aria-label="'正在加载' + label" aria-live="polite">
+          <view class="metric-shimmer" :class="themeClass('metric-shimmer')" aria-hidden="true" />
+        </view>
+        <template v-else>
+          <text :style="appTextColor()" class="metric-number" :class="{ 'metric-text': valueKind === 'text', 'metric-prominent': prominent }">{{ value }}</text>
+          <text v-if="unit" :style="appTextColor()" class="metric-unit">{{ unit }}</text>
+        </template>
       </view>
     </view>
     <slot name="action" />
@@ -49,6 +49,7 @@ defineProps<{ label: string; value: string | number; unit?: string; prominent?: 
 .metric-value {
   display: flex;
   flex-direction: row;
+  min-height: type-line('metric');
 
 /* #ifndef APP */
 align-items: baseline;
@@ -58,6 +59,7 @@ align-items: flex-end;
 /* #endif */
 
 }
+.metric-value-prominent { min-height: type-line('hero'); }
 .metric-number {
   @include type-style('metric');
   min-width: 0;
@@ -70,21 +72,13 @@ align-items: flex-end;
 .metric-content { display: flex; flex-direction: column; flex-grow: 1; min-width: 0; }
 .metric-prominent { @include type-style('hero'); }
 .metric-text { @include type-style('title'); min-height: type-line('metric'); }
-.metric-placeholder { height: type-line('metric'); justify-content: center; }
-.metric-placeholder-prominent { height: type-line('hero'); }
-.metric-skeleton {
-  width: $space-section * 6;
-  max-width: 100%;
-  height: type-line('metric') - $space-section;
-  @include skeleton.shape;
-  @include skeleton.pulse;
-}
-.metric-skeleton-prominent {
-  width: $space-section * 8;
-  height: type-line('hero') - $space-modal;
-}
+.metric-skeleton { @include skeleton.metric('metric', $space-section * 6); }
+.metric-skeleton-prominent { @include skeleton.metric('hero', $space-section * 8); }
+.metric-skeleton-text { @include skeleton.metric('title', $space-section * 5); }
 .metric-skeleton-dark { @include skeleton.dark; }
-@include skeleton.motion('.metric-skeleton');
+.metric-shimmer { @include skeleton.sweep; }
+.metric-shimmer-dark { @include skeleton.sweep-dark; }
+@include skeleton.sweep-motion('.metric-shimmer');
 .metric-unit {
   @include type-style('label');
 }

@@ -8,7 +8,6 @@ import PageHeader from "../../components/PageHeader.uvue";
 import PageState from "../../components/PageState.uvue";
 import FormField from "../../components/FormField.uvue";
 import AioChart from "../../components/AioChart.uvue";
-import LoadingIndicator from "../../components/LoadingIndicator.uvue";
 import MobileButton from "../../components/MobileButton.uvue";
 import FinanceLedger from "./components/FinanceLedger.uvue";
 import TypeDistribution from "./components/TypeDistribution.uvue";
@@ -266,7 +265,11 @@ const categoryGroups = computed(() => [
           <view class="metrics ui-section finance-overview-loading">
             <view v-for="metric in metrics" :key="metric.label" class="summary-card" :class="themeClass('summary-card')" :style="appGridItem(2, 'inline', [[700, 4]], false)">
               <text class="muted" :class="themeClass('muted')">{{ metric.label }}</text>
-              <view class="summary-value summary-placeholder"><LoadingIndicator :label="'正在加载' + metric.label" compact /></view>
+              <view class="summary-value">
+                <view class="summary-skeleton" :class="themeClass('summary-skeleton')" role="status" :aria-label="'正在加载' + metric.label" aria-live="polite">
+                  <view class="summary-shimmer" :class="themeClass('summary-shimmer')" aria-hidden="true" />
+                </view>
+              </view>
             </view>
           </view>
           <view class="chart-grid">
@@ -441,10 +444,10 @@ const categoryGroups = computed(() => [
 @use "../../styles/theme-tokens" as *;
 @use "../../styles/spacing.scss";
 @use "../../styles/spacing-tokens" as *;
+@use "../../styles/skeleton";
 @include type-utilities('label');
 
 .finance-actions { flex-direction: row; justify-content: flex-end; gap: $space-inline; }
-.summary-placeholder { min-height: type-line('metric-compact'); justify-content: center; }
 .body {
   color: #263248;
 }
@@ -493,6 +496,7 @@ grid-template-columns: repeat(2, minmax(0, 1fr));
 .summary-value {
   display: flex;
   flex-direction: row;
+  min-height: type-line('metric-compact');
 
 /* #ifndef APP */
 align-items: baseline;
@@ -505,6 +509,11 @@ align-items: flex-end;
   gap: $space-detail;
   margin-top: $space-inline;
 }
+.summary-skeleton { @include skeleton.metric('metric-compact', $space-section * 6); }
+.summary-skeleton-dark { @include skeleton.dark; }
+.summary-shimmer { @include skeleton.sweep; }
+.summary-shimmer-dark { @include skeleton.sweep-dark; }
+@include skeleton.sweep-motion('.summary-shimmer');
 .summary-number {
   @include type-style('metric-compact');
 

@@ -1,7 +1,33 @@
+@use 'sass:map';
 @use './theme-tokens' as *;
+@use './spacing-tokens' as *;
+@use './typography' as *;
 @mixin shape { background-color: $theme-skeleton-light; border-radius: 5px; }
 @mixin dark { background-color: $theme-skeleton-dark; }
 @mixin pulse { animation: aio-skeleton-pulse 1.8s ease-in-out infinite; }
+@mixin metric($role, $width) {
+  width: $width;
+  max-width: 100%;
+  height: map.get(type-role($role), size) - $space-detail;
+  align-self: center;
+  overflow: hidden;
+  @include shape;
+}
+@mixin sweep($delay: -.35s) {
+  width: 100%;
+  height: 100%;
+  background-image: linear-gradient(to right, rgba(255, 255, 255, 0), rgba(255, 255, 255, .88), rgba(255, 255, 255, 0));
+  animation: skeleton-cover-sweep 1.4s linear $delay infinite;
+}
+@mixin sweep-dark {
+  background-image: linear-gradient(to right, rgba(255, 255, 255, 0), rgba(255, 255, 255, .2), rgba(255, 255, 255, 0));
+}
+@mixin sweep-motion($selector) {
+  @keyframes skeleton-cover-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+  /* #ifdef WEB */
+  @media (prefers-reduced-motion: reduce) { #{$selector} { animation: none; opacity: 0; } }
+  /* #endif */
+}
 @mixin motion($selector) {
   @keyframes aio-skeleton-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
   /* #ifdef WEB */

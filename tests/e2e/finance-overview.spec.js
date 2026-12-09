@@ -37,16 +37,18 @@ async function setup(page, apiMock, { theme = 'light', empty = false, fail = fal
   return state;
 }
 for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']) {
-  test(`财务统计概览 ${width} ${theme}`, async ({ page, apiMock }) => {
+  test(`财务统计概览 ${width} ${theme}`, async ({ page, apiMock }, info) => {
     await page.setViewportSize({ width, height: 900 });
     const pending = gate();
     try {
       const state = await setup(page, apiMock, { theme, pending });
-      await expect(page.getByRole('status', { name: '正在加载总收入', exact: true })).toBeVisible();
-      const before = await page.locator('.metrics').boundingBox();
+      const metrics = page.locator('.metrics');
+      await expect(page.getByRole('status', { name: '正在加载总收入', exact: true })).toHaveClass(/\bsummary-skeleton\b/);
+      const before = await metrics.boundingBox();
+      await metrics.screenshot({ path: info.outputPath('finance-metrics-loading.png') });
       pending.release();
       await expect(page.locator('.summary-number')).toHaveText(['6,000.00', '1,200.00', '4,800.00', '80.0']);
-      expect(Math.abs((await page.locator('.metrics').boundingBox()).height - before.height)).toBeLessThanOrEqual(2);
+      expect(Math.abs((await metrics.boundingBox()).height - before.height)).toBeLessThanOrEqual(2);
       await expect(page.getByRole('figure', { name: '年度收支趋势', exact: true })).toBeVisible();
       await expect(page.getByRole('figure', { name: '累计结余趋势', exact: true })).toBeAttached();
       await expect(page.getByRole('figure', { name: '收入构成', exact: true })).toContainText('年度奖金与其他收入的长分类名称');
