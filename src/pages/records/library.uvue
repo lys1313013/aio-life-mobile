@@ -498,9 +498,9 @@ async function submitImport() {
       </template>
     </PageSearch>
     <view class="library-scroll-region">
-      <MobilePage :scroll-locked="kind === 'movie'" :refreshing="kind === 'read' && readList.refreshing"
+      <MobilePage :reserve-for-floating-action="kind === 'read'" :scroll-locked="kind === 'movie'" :refreshing="kind === 'read' && readList.refreshing"
         @refresh="reload(true)" @reachbottom="loadMore"
-      ><view class="library-page ui-page-body" :class="{ 'library-page-dark': isDark, 'library-page-reading': kind === 'read' }">
+      ><view class="library-page ui-page-body" :class="{ 'library-page-dark': isDark }">
       <template v-if="kind === 'movie'">
         <MovieStatusTabs :items="movieTabs" :current="movieIndex" :progress="movieProgress"
           :disabled="movieSwitcherDisabled" @change="selectMovieStatus" />
@@ -692,7 +692,6 @@ async function submitImport() {
   position: relative;
   color: #27272a;
 }
-.library-page-reading { padding-bottom: 64px; } // 阅读列表由外层滚动容器为悬浮新增按钮留出空间。
 .library-page-dark {
   color: #eeeeef;
 }

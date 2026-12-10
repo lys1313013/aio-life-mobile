@@ -7,7 +7,7 @@ import { bindHorizontalWheel, bindPagerMouseDrag } from '../services/pager-mouse
 // #endif
 const props = withDefaults(defineProps<{
   items: any[]; current: number; disabled?: boolean; refreshing?: boolean; layoutKey?: any;
-  tabsSelector?: string; refreshEnabled?: boolean; trackProgress?: boolean; reserveForFloatingAction?: boolean;
+  tabsSelector?: string; refreshEnabled?: boolean; trackProgress?: boolean; reserveForFloatingAction?: boolean | boolean[];
 }>(), { disabled: false, refreshing: false, refreshEnabled: true, tabsSelector: '.category-tabs' });
 const emit = defineEmits(['change', 'refresh', 'reachbottom', 'progress', 'scroll']);
 const root = ref(null), height = ref(0);
@@ -62,6 +62,10 @@ function touchMove(event) {
   if (point && Math.max(Math.abs(point.clientX - startX), Math.abs(point.clientY - startY)) > 8) ignoreUntil = Date.now() + 400;
 }
 function ignoreClick() { return Date.now() < ignoreUntil; }
+function reserveFloatingAction(index: number) {
+  const reservation = props.reserveForFloatingAction;
+  return Array.isArray(reservation) ? reservation[index] === true : reservation === true;
+}
 defineExpose({ ignoreClick, measure });
 onMounted(measure);
 onResize(measure);
@@ -117,7 +121,7 @@ onUnmounted(() => {
       <scroll-view class="category-pager-scroll" direction="vertical" :scroll-y="true" :show-scrollbar="false"
         :refresher-enabled="refreshEnabled && index === current && !disabled" :refresher-triggered="refreshing && index === current"
         :refresher-default-style="isDark ? 'white' : 'black'" @refresherrefresh="emit('refresh', index)" @scroll="index === current && emit('scroll')" @scrolltolower="index === current && emit('reachbottom', index)">
-        <view class="category-pager-page" :class="{ 'category-pager-active': index === current, 'category-pager-page-with-floating-action': reserveForFloatingAction }" :aria-hidden="index !== current">
+        <view class="category-pager-page" :class="{ 'category-pager-active': index === current, 'category-pager-page-with-floating-action': reserveFloatingAction(index) }" :aria-hidden="index !== current">
           <slot :item="item" :index="index" :active="index === current" />
         </view>
       </scroll-view>
@@ -126,20 +130,11 @@ onUnmounted(() => {
 </template>
 <style scoped lang="scss">
 @use '../styles/spacing-tokens' as *;
-@mixin bottom-inset($padding) {
-  padding-bottom: $padding;
-  /* #ifdef APP */
-  padding-bottom: calc(#{$padding} + var(--uni-safe-area-inset-bottom, 0px));
-  /* #endif */
-  /* #ifndef APP */
-  padding-bottom: calc(#{$padding} + env(safe-area-inset-bottom));
-  /* #endif */
-}
+@use '../styles/floating-action';
 .category-pager { width: 100%; min-width: 0; }
 .category-pager-scroll { height: 100%; }
-.category-pager-page { box-sizing: border-box; @include bottom-inset($space-page); }
-// 按公共悬浮按钮的最大直径与底部偏移，确保末行可以完整滚出。
-.category-pager-page-with-floating-action { @include bottom-inset(56px + $space-page + $space-inline); }
+.category-pager-page { box-sizing: border-box; @include floating-action.page-bottom-inset($space-page); }
+.category-pager-page-with-floating-action { @include floating-action.scroll-inset; }
 /* #ifndef APP */
 .category-pager { width: calc(100% + #{$space-section}); }
 .category-pager-page { padding-right: $space-section; }

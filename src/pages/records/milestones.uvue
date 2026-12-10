@@ -156,7 +156,7 @@ function applyFilters() {
 }
 </script>
 <template>
-  <MobilePage :refreshing="refreshing" @refresh="load(true)"
+  <MobilePage reserve-for-floating-action :refreshing="refreshing" @refresh="load(true)"
     ><view class="event-page ui-page-body" :class="{ 'event-page-dark': isDark }"
       ><PageHeader title="里程碑" back :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
         <template #actions>
@@ -241,7 +241,6 @@ function applyFilters() {
 @include type-utilities('body');
 
 .event-page {
-  padding-bottom: 80px; /* 浮动新增按钮避让 */
   color: #27272a;
 }
 .event-page-dark {

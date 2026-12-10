@@ -365,7 +365,7 @@ async function removeSelected() {
 }
 </script>
 <template>
-  <MobilePage :refreshing="refreshing" @refresh="refresh" @reachbottom="loadMore">
+  <MobilePage reserve-for-floating-action :refreshing="refreshing" @refresh="refresh" @reachbottom="loadMore">
     <PageHeader :title="expense ? '支出' : '收入'" back :actions-min-width="expense ? spacing.controlMin * 2 + spacing.inline : spacing.controlMin" @back="uni.navigateBack()">
       <template #actions>
         <view class="ledger-toolbar ui-row">
@@ -459,7 +459,6 @@ async function removeSelected() {
 @include type-utilities('body');
 
 .body {
-  padding-bottom: 80px; /* 右下角公共悬浮新增按钮避让，保证末条记录可完整滚出。 */
   color: #263248;
 }
 .body-dark {

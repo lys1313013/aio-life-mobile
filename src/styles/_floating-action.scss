@@ -1,0 +1,30 @@
+@use './spacing-tokens' as *;
+
+@mixin size {
+  width: $space-floatingActionSize;
+  height: $space-floatingActionSize;
+  border-radius: $space-floatingActionSize * 0.5;
+  @media (max-width: 1024px) {
+    width: $space-floatingActionCompactSize;
+    height: $space-floatingActionCompactSize;
+    border-radius: $space-floatingActionCompactSize * 0.5;
+  }
+}
+
+@mixin page-bottom-inset($padding) {
+  padding-bottom: $padding;
+  /* #ifdef APP */
+  padding-bottom: calc(#{$padding} + var(--uni-safe-area-inset-bottom, 0px));
+  /* #endif */
+  /* #ifndef APP */
+  padding-bottom: calc(#{$padding} + env(safe-area-inset-bottom));
+  /* #endif */
+}
+
+@mixin scroll-inset {
+  // 按钮底部距安全区一个页面间距，滚到末尾时再与末行留一个细节间距。
+  @include page-bottom-inset($space-floatingActionSize + $space-page + $space-detail);
+  @media (max-width: 1024px) {
+    @include page-bottom-inset($space-floatingActionCompactSize + $space-page + $space-detail);
+  }
+}

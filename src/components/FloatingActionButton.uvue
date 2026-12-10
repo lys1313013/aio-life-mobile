@@ -14,7 +14,7 @@ const props = withDefaults(
     right?: number
     fullWidth?: boolean
   }>(),
-  { label: '新增', disabled: false, loading: false, bottom: spacing.page + spacing.inline, right: spacing.page + spacing.inline },
+  { label: '新增', disabled: false, loading: false, bottom: spacing.page, right: spacing.page + spacing.inline },
 )
 const emit = defineEmits(['click'])
 const tabInset = tabBarInset()
@@ -56,17 +56,15 @@ function activate() {
 <style scoped lang="scss">
 @use '../styles/platform' as *;
 @use '../styles/typography' as *;
-@use '../styles/spacing-tokens' as *;
+@use '../styles/floating-action';
 @include type-utilities('body');
 
 /* 放在页面滚动容器外；相对于已扣除原生 tabBar / 安全区的页面定位。 */
 .floating-action-anchor {
   position: absolute;
   z-index: 90;
-  width: 56px;
-  height: 56px;
-  border-radius: 28px;
   overflow: visible;
+  @include floating-action.size;
 }
 /* #ifdef MP-WEIXIN */
 /* 微信具名插槽会生成相对定位的包装 view，悬浮入口须直接相对视口定位。 */
@@ -77,13 +75,10 @@ function activate() {
 /* #endif */
 .floating-action {
   display: flex;
-  width: 56px;
-  height: 56px;
   margin: 0;
   padding: 0;
   align-items: center;
   justify-content: center;
-  border-radius: 28px;
   border: 1px solid rgba(82, 88, 102, 0.15);
   color: #525866;
   @include button-background(rgba(255, 255, 255, 0.85));
@@ -93,6 +88,7 @@ function activate() {
   transition:
     transform 0.16s,
     box-shadow 0.16s;
+  @include floating-action.size;
 }
 .floating-action-disabled {
   opacity: 0.45;
@@ -122,17 +118,4 @@ function activate() {
   outline-offset: 4px;
 }
 /* #endif */
-@media (max-width: 1024px) {
-  .floating-action-anchor {
-    width: 48px;
-    height: 48px;
-    border-radius: 24px;
-  }
-  .floating-action {
-    width: 48px;
-    height: 48px;
-    border-radius: 24px;
-  }
-  }
-
 </style>

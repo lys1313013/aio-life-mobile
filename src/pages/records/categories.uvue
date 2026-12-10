@@ -345,23 +345,25 @@ function cannotMove(offset: number) {
               </view>
             </view>
           </template>
-          <view v-for="item in categoryPage.filtered" :key="item.id" class="category-row" :class="{ 'category-row-dark': isDark }">
-            <CategoryIcon :icon="item.icon" :color="item.color" />
-            <view class="category-copy">
-              <text class="category-name" :class="{ 'category-name-dark': isDark }">{{ item.dictLabel }}</text>
-              <text v-if="item.isReadonly === 1" class="secondary" :class="{ 'record-secondary-dark': isDark }">只读分类</text>
-            </view>
-            <view class="category-actions">
-              <MobileSwitch :checked="item.isEnabled === 1" :disabled="moving || loading || deleting[item.id]"
-                :readonly="pendingStatus[item.id] !== undefined" :aria-label="'启用分类：' + item.dictLabel"
-                @change="toggle(item, $event.detail.value)" />
-              <MobileButton label="编辑分类" icon="ant-design:edit-outlined" variant="ghost"
-                :interaction-locked="pendingStatus[item.id] !== undefined"
-                :disabled="item.isReadonly === 1 || moving || loading || deleting[item.id]" @click="open(item)" />
-              <view :id="'category-delete-' + item.id" @click.stop>
-                <MobileButton :label="(isPreset(item) ? '停用分类：' : '删除分类：') + item.dictLabel" icon="ant-design:delete-outlined" variant="ghost"
+          <view class="category-rows">
+            <view v-for="item in categoryPage.filtered" :key="item.id" class="category-row" :class="{ 'category-row-dark': isDark }">
+              <CategoryIcon :icon="item.icon" :color="item.color" />
+              <view class="category-copy">
+                <text class="category-name" :class="{ 'category-name-dark': isDark }">{{ item.dictLabel }}</text>
+                <text v-if="item.isReadonly === 1" class="secondary" :class="{ 'record-secondary-dark': isDark }">只读分类</text>
+              </view>
+              <view class="category-actions">
+                <MobileSwitch :checked="item.isEnabled === 1" :disabled="moving || loading || deleting[item.id]"
+                  :readonly="pendingStatus[item.id] !== undefined" :aria-label="'启用分类：' + item.dictLabel"
+                  @change="toggle(item, $event.detail.value)" />
+                <MobileButton label="编辑分类" icon="ant-design:edit-outlined" variant="ghost"
                   :interaction-locked="pendingStatus[item.id] !== undefined"
-                  :loading="deleting[item.id]" :disabled="moving || loading" @click="askRemoval(item)" />
+                  :disabled="item.isReadonly === 1 || moving || loading || deleting[item.id]" @click="open(item)" />
+                <view :id="'category-delete-' + item.id" @click.stop>
+                  <MobileButton :label="(isPreset(item) ? '停用分类：' : '删除分类：') + item.dictLabel" icon="ant-design:delete-outlined" variant="ghost"
+                    :interaction-locked="pendingStatus[item.id] !== undefined"
+                    :loading="deleting[item.id]" :disabled="moving || loading" @click="askRemoval(item)" />
+                </view>
               </view>
             </view>
           </view>
@@ -436,12 +438,12 @@ function cannotMove(offset: number) {
 .category-update-runner { width: 30%; height: 100%; background-color: #7198df; border-radius: $space-micro; animation: category-update-slide 1.35s ease-in-out infinite; }
 .category-update-runner-dark { background-color: #91b4ff; }
 @keyframes category-update-slide { from { transform: translateX(-100%); } to { transform: translateX(434%); } }
+.category-rows, .category-loading { gap: $space-inline; }
 .category-row {
   flex-direction: row;
   align-items: center;
   gap: $space-inline;
   padding: $space-inline $space-card;
-  margin-bottom: $space-inline;
   border-radius: 12px;
   background-color: #ffffff;
 }

@@ -148,7 +148,7 @@ function edit(record?: Footprint) {
 @use '../../styles/text-colors' as *;
 @use '../../styles/skeleton';
 .footprint-page { width: 100%; }
-.footprint-period-list { position: relative; display: flex; flex-direction: column; gap: $space-section; margin-top: $space-section; padding-bottom: $space-section; }
+.footprint-period-list { position: relative; display: flex; flex-direction: column; gap: $space-section; margin-top: $space-section; }
 .period-block { display: flex; flex-direction: column; }
 .period-heading { display: flex; flex-direction: row; align-items: center; gap: $space-detail; min-height: $space-controlMin; }
 .period-time-button { display: flex; align-items: center; flex: 1; min-width: 0; min-height: $space-controlMin; margin: 0; padding: 0; background: transparent; text-align: left; }

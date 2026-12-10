@@ -101,7 +101,7 @@ onUnload(deactivate);
     <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="draftCategory = '全部分类'" @apply="applyFilters">
       <FormField label="分类" kind="selector" v-model="draftCategory" :options="['全部分类', ...categoryLabels]" />
     </FilterSheet>
-    <MobilePage :refreshing="refreshing" @refresh="load(true)">
+    <MobilePage :reserve-for-floating-action="authorized && shown.length > 0" :refreshing="refreshing" @refresh="load(true)">
       <view class="ui-page-body">
         <PageState :loading="loading" :error="error" :empty="authorized && !shown.length" :has-content="rows.length > 0" empty-text="暂无会员平台" @retry="load()">
           <view v-if="authorized" class="provider-grid">
@@ -150,7 +150,7 @@ onUnload(deactivate);
 .provider-page { height: 100%; min-height: 0; color: #27272a; }
 .provider-page-dark { color: #eeeeef; }
 // 为悬浮按钮预留触控空间。
-.provider-grid { flex-direction: row; flex-wrap: wrap; gap: $space-section; padding-bottom: calc(56px + #{$space-page} + #{$space-section}); }
+.provider-grid { flex-direction: row; flex-wrap: wrap; gap: $space-section; }
 .provider-item { display: flex; flex-direction: row; align-items: center; gap: $space-inline; width: 100%; min-width: 0; min-height: $space-controlMin; margin: 0; padding: $space-card; @include button-background(#fff); color: #27272a; border: 0; border-radius: 12px; text-align: left; }
 .provider-item-dark { @include button-background(#1c1e22); color: #eeeeef; }
 .provider-info { flex: 1; min-width: 0; gap: $space-detail; }

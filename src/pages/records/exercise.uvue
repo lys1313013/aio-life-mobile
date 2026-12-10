@@ -337,7 +337,7 @@ function toggleSelection() {
 }
 </script>
 <template>
-  <MobilePage :refreshing="refreshing" :scroll-locked="!!form" @refresh="refresh" @reachbottom="revealMore()" @scroll="swipedId = ''"
+  <MobilePage reserve-for-floating-action :refreshing="refreshing" :scroll-locked="!!form" @refresh="refresh" @reachbottom="revealMore()" @scroll="swipedId = ''"
     ><view class="exercise-page ui-page-body" :class="{ 'exercise-page-dark': isDark }"
       ><PageHeader title="运动记录" back :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
         <template #actions>
@@ -477,7 +477,6 @@ function toggleSelection() {
 
 .exercise-page {
   color: #27272a;
-  padding-bottom: 80px; /* 浮动新增按钮避让 */
 }
 .exercise-page-dark {
   color: #eeeeef;

@@ -326,7 +326,7 @@ function displayMemoDate(value: string) {
 }
 </script>
 <template>
-  <MobilePage :refreshing="refreshing" @refresh="load(true)" @reachbottom="loadMore"
+  <MobilePage reserve-for-floating-action :refreshing="refreshing" @refresh="load(true)" @reachbottom="loadMore"
     ><view class="notes-page ui-page-body" :class="{ 'notes-page-dark': isDark }">
       <PageSearch v-model="searchDraft" :title="title" :label="'搜索' + title" back manual :active="!!keyword" :loading="loading"
         @search="submitSearch" @dismiss="searchDraft = keyword" @back="uni.navigateBack()" />
@@ -465,7 +465,6 @@ function displayMemoDate(value: string) {
 @include type-utilities('body');
 
 .notes-page {
-  padding-bottom: 80px; /* 浮动新增按钮避让 */
   color: #27272a;
 }
 .notes-page-dark {

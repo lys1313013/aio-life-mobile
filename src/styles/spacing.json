@@ -15,6 +15,8 @@
   "contentMax": 960,
   "formContentMax": 640,
   "controlMin": 44,
+  "floatingActionSize": 56,
+  "floatingActionCompactSize": 48,
   "compactRowMin": 32,
   "hairline": 1,
   "micro": 2,

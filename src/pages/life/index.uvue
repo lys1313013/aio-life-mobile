@@ -289,7 +289,7 @@ async function save() {
       :refresher-default-style="refreshTheme"
       @refresherrefresh="refresh"
     >
-      <view class="life-content ui-page-inset">
+      <view class="life-content ui-page-inset ui-tab-page-inset">
         <LoadingIndicator v-if="catalogLoading && catalogLoaded && !refreshing" floating label="正在更新功能目录" />
         <view v-if="catalogLoading && !catalogLoaded && !refreshing" class="life-state ui-px-sm ui-py-card"
           ><ContentSkeleton variant="grid" label="正在加载功能目录" /></view
@@ -537,9 +537,6 @@ async function save() {
   position: relative;
   display: flex;
   flex-direction: column;
-  /* #ifdef WEB || MP-WEIXIN */
-  padding-bottom: $space-page;
-  /* #endif */
 }
 
 .life-page {

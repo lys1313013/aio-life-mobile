@@ -457,13 +457,11 @@ function back() {
 @use '../../styles/text-colors' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
+@use '../../styles/floating-action';
 .bindings-page {
   position: relative;
 }
-.bindings-content {
-  // 避让统一悬浮按钮的最大直径、底部偏移及安全区，让末行完整露出。
-  padding-bottom: calc(56px + #{$space-page} + #{$space-inline} + #{$space-section} + env(safe-area-inset-bottom));
-}
+.bindings-content { @include floating-action.scroll-inset; }
 .binding-status {
 
 }

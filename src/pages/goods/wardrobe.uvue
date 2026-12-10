@@ -32,10 +32,12 @@ import {
 } from './services/wardrobe/index.ts';
 import { categoryPath } from './services/wardrobe/category-path.ts';
 import { matchesItem, seasons } from './services/wardrobe/contract.ts';
+import { useGoodsGrid } from './services/goods-grid.ts';
 import { authFileUrl } from '../../services/attachments.ts';
 import { session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
 const searchOpen = ref(false);
+const { needsFloatingActionInset } = useGoodsGrid();
 const modalMotion0 = ref<{ close: () => void } | null>(null);
 
 const items = ref<any[]>([]),
@@ -258,7 +260,8 @@ const parentOptions = computed(() => {
 });
 </script>
 <template>
-  <MobilePage :refreshing="loading" @refresh="load">
+  <MobilePage :reserve-for-floating-action="section === '衣物' ? needsFloatingActionInset(loading && !loaded ? 6 : shown.length) : !!categories.length"
+    :refreshing="loading" @refresh="load">
     <PageSearch v-model="keyword" v-model:open="searchOpen" title="衣橱" label="搜索衣物" back
       :enabled="section === '衣物'" :actions-min-width="section === '衣物' ? spacing.controlMin : 0" @back="uni.navigateBack()">
       <template v-if="section === '衣物'" #trailing-actions>
@@ -292,7 +295,7 @@ const parentOptions = computed(() => {
       <LoadingIndicator v-if="loaded && loading" label="正在更新内容" floating />
       <PageState :loading="loading && !loaded" :has-content="loaded" :error="error" @retry="load">
         <template #loading>
-          <view v-if="section === '衣物'" class="item-grid ui-gap-md ui-section">
+          <view v-if="section === '衣物'" class="item-grid ui-gap-md">
             <view v-for="n in 6" :key="n" class="item-card ui-pad-card ui-gap-sm" :class="themeClass('item-card')">
               <view class="item-photo goods-media" :class="themeClass('goods-media')">
                 <view class="goods-image-skeleton"><ContentSkeleton variant="cover" label="正在加载衣物照片" /></view>
@@ -315,7 +318,7 @@ const parentOptions = computed(() => {
             <text class="muted" :class="themeClass('secondary-text')">没有符合筛选条件的衣物</text>
             <MobileButton label="清除筛选" variant="ghost" @click="keyword = ''; category = ''; season = ''" />
           </view>
-          <view class="item-grid ui-gap-md ui-section">
+          <view class="item-grid ui-gap-md">
             <view v-for="row in shown" :key="row.id" class="item-card ui-pad-card ui-gap-sm" :class="themeClass('item-card')">
               <view class="item-photo goods-media" :class="[themeClass('goods-media'), { 'goods-media-loaded': photos[row.fileId] && loadedPhotoUrls[row.fileId] === photos[row.fileId] }]">
                 <image v-if="photos[row.fileId]" class="item-image" :src="photos[row.fileId]" mode="aspectFit"
@@ -388,8 +391,6 @@ const parentOptions = computed(() => {
 
 .wardrobe {
   color: #27272a;
-  /* 为悬浮新增按钮预留滚动空间，确保末行卡片可完整露出。 */
-  padding-bottom: calc(56px + #{$space-page} + #{$space-inline});
 }
 .wardrobe-dark {
   color: #eeeeef;

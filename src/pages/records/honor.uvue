@@ -114,7 +114,7 @@ function categoryName(item) {
 }
 </script>
 <template>
-  <MobilePage :refreshing="refreshing" @refresh="load(true)"
+  <MobilePage reserve-for-floating-action :refreshing="refreshing" @refresh="load(true)"
     ><view class="honor-page ui-page-body" :class="{ 'honor-page-dark': isDark }"
       ><PageSearch v-model="keyword" v-model:open="searchOpen" title="荣誉" label="搜索荣誉" back
         :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
@@ -177,7 +177,6 @@ function categoryName(item) {
 @include type-utilities('body');
 
 .honor-page {
-  padding-bottom: 80px; /* 浮动新增按钮避让 */
   color: #27272a;
 }
 .honor-page-dark {

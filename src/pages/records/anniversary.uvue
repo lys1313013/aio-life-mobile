@@ -120,7 +120,7 @@ async function remove(item) {
 <template>
   <view class="anniversary-shell">
     <PageHeader title="纪念日" :back="true" @back="uni.navigateBack()" />
-    <MobilePage :refreshing="refreshing" @refresh="load(true)">
+    <MobilePage reserve-for-floating-action :refreshing="refreshing" @refresh="load(true)">
       <view class="event-page ui-page-body" :class="{ 'event-page-dark': isDark }">
         <PageState skeleton="list" :loading="loading" :error="error" :empty="!rows.length" @retry="load()">
           <template #loading>
@@ -183,7 +183,6 @@ async function remove(item) {
   min-height: 0;
 }
 .event-page {
-  padding-bottom: 80px;
   color: #27272a;
 }
 .event-page-dark { color: #eeeeef; }

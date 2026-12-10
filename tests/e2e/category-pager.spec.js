@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/test');
-const { inline } = require('../../src/styles/spacing.json');
+const { detail } = require('../../src/styles/spacing.json');
 const ok = data => ({ json: { code: 0, data } });
 function gate() { let release; const promise = new Promise(resolve => { release = resolve; }); return { promise, release }; }
 const scenarios = [
@@ -120,7 +120,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) for
       await expect.poll(gap).toBeLessThan(0);
       await page.mouse.move(width / 2, 450);
       await page.mouse.wheel(0, 10000);
-      await expect.poll(async () => Math.abs(await gap() - inline * (width <= 1024 ? 2 : 1))).toBeLessThan(1);
+      await expect.poll(async () => Math.abs(await gap() - detail)).toBeLessThan(1);
       await page.screenshot({ path: info.outputPath('list-bottom.png') });
       await lastRow.getByRole('button', { name: '编辑分类', exact: true }).click();
     }

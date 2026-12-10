@@ -167,7 +167,7 @@ async function remove(item) {
 }
 </script>
 <template>
-  <MobilePage :refreshing="loading" @refresh="load"
+  <MobilePage reserve-for-floating-action :refreshing="loading" @refresh="load"
     ><view class="activity-page ui-page-body" :class="{ 'activity-page-dark': isDark }"
       ><PageHeader title="活动" :back="true" @back="uni.navigateBack()" />
       <PageState skeleton="list" :loading="loading" :error="error" :empty="!filtered.length" @retry="load">
@@ -241,7 +241,6 @@ async function remove(item) {
 @include type-utilities('body');
 
 .activity-page {
-  padding-bottom: 80px; /* 浮动新增按钮避让 */
   color: #27272a;
 }
 .activity-page-dark {
