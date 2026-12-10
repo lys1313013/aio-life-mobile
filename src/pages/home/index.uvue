@@ -25,7 +25,7 @@ import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
 import { isDark, themeClass, pageBackgroundColor } from '../../services/theme.ts'
 import { useRefreshTheme } from '../../services/refresh-theme.ts'
 const refreshTheme = useRefreshTheme()
-import { nextTick, computed, reactive, ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import { nextTick, computed, getCurrentInstance, reactive, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { homeCards, homeCardPreferences } from '../../services/home-cards.ts'
 import { homeDataRevision } from '../../services/home-refresh.ts'
 import { cachedMenuAccess, loadMenuAccess } from '../../services/menu-access-cache.ts'
@@ -129,6 +129,32 @@ async function hideCard() {
 }
 // 原生模板通过顶层 ref 绑定滚动位置，避免嵌套 ref 在跨线程解包后读取 .value 得到 undefined。
 const cardScrollTop = cardOrder.scrollTop
+const homeInstance = getCurrentInstance()
+let dashboardScrollTop = 0
+let scrollBeforeHide: number | null = null
+function dashboardScrolled(event) {
+  cardOrder.scrolled(event)
+  if (pageShown && Number.isFinite(event.detail.scrollTop)) dashboardScrollTop = Math.max(0, event.detail.scrollTop)
+}
+async function restoreDashboardScroll() {
+  const target = scrollBeforeHide
+  scrollBeforeHide = null
+  if (target == null || !session.token) return
+  const generation = homeGeneration
+  const current = () => pageShown && active && generation === homeGeneration && !workspaceLocked.value
+  await nextTick()
+  if (!current()) return
+  const query = uni.createSelectorQuery().in(homeInstance?.proxy)
+  query.select('.dashboard-scroll').scrollOffset()
+  query.exec(result => {
+    if (!current()) return
+    const scrollTop = result?.[0]?.scrollTop
+    if (scrollTop == null || Math.abs(scrollTop - target) < spacing.hairline) return
+    // 重复返回同一位置时，先同步实际滚动值，再下发原位置。
+    cardScrollTop.value = scrollTop
+    nextTick(() => { if (current()) cardScrollTop.value = target })
+  })
+}
 watch(orderSignature, () => cardOrder.cancel())
 function sectionVisible(section) {
   if (section.cardKey === 'section.watched') return (states.watched.loading && !states.watched.loaded) || !!states.watched.error || states.watched.locked || watched.value.length > 0
@@ -389,6 +415,7 @@ let redirecting = false
 watch(() => session.token, () => {
   timeEditor.value = null
   cardToHide.value = null
+  scrollBeforeHide = null; dashboardScrollTop = 0; cardScrollTop.value = 0
   cardOrder.cancel(); homeScheduler.clear()
   githubProfile.value = ''
   homeGeneration++; refreshTask = null; cards.value = []; githubBound.value = false
@@ -537,15 +564,27 @@ function suspendHome(closeOtherEditors = true) {
   if (minuteTimer) clearInterval(minuteTimer)
   minuteTimer = null
 }
-onShow(() => { pageShown = true; if (browserVisible) showHome() })
-onHide(() => { pageShown = false; suspendHome() })
+onShow(() => {
+  pageShown = true
+  if (!browserVisible) return
+  showHome()
+  void restoreDashboardScroll()
+})
+onHide(() => {
+  scrollBeforeHide = dashboardScrollTop
+  pageShown = false
+  suspendHome()
+})
 onUnload(() => { pageShown = false; timeEditor.value = null; suspendHome(); homeScheduler.clear() })
 // H5 的页面 onHide 不覆盖浏览器切到后台的场景。
 // #ifdef WEB
 function browserVisibilityChanged() {
   browserVisible = document.visibilityState !== 'hidden'
   if (!browserVisible) suspendHome(false)
-  else if (pageShown) showHome()
+  else if (pageShown) {
+    showHome()
+    void restoreDashboardScroll()
+  }
 }
 onMounted(() => document.addEventListener('visibilitychange', browserVisibilityChanged))
 onBeforeUnmount(() => document.removeEventListener('visibilitychange', browserVisibilityChanged))
@@ -943,7 +982,7 @@ function trendLines(points) {
     <!-- 保留状态栏与微信胶囊的安全空间。 -->
     <PageHeader title="" />
     <!-- #endif -->
-    <scroll-view :scroll-y="!quickNavDragging && !businessSorting && cardOrder.scrollEnabled()" :direction="quickNavDragging || businessSorting || !cardOrder.scrollEnabled() ? 'none' : 'vertical'" :scroll-top="cardScrollTop" @scroll="cardOrder.scrolled" :show-scrollbar="false" class="dashboard-scroll" :refresher-enabled="!quickNavEditing && !businessSorting && !cardOrder.dragging.value" :refresher-triggered="refreshing" refresher-background="transparent" :refresher-default-style="refreshTheme" @refresherrefresh="pullRefresh"
+    <scroll-view :scroll-y="!quickNavDragging && !businessSorting && cardOrder.scrollEnabled()" :direction="quickNavDragging || businessSorting || !cardOrder.scrollEnabled() ? 'none' : 'vertical'" :scroll-top="cardScrollTop" @scroll="dashboardScrolled" :show-scrollbar="false" class="dashboard-scroll" :refresher-enabled="!quickNavEditing && !businessSorting && !cardOrder.dragging.value" :refresher-triggered="refreshing" refresher-background="transparent" :refresher-default-style="refreshTheme" @refresherrefresh="pullRefresh"
       ><view class="dashboard-content ui-page-inset ui-tab-page-inset">
         <view v-if="errorText" class="global-error" role="alert"
           ><text class="failure-text" :class="themeClass('failure-text')">{{ errorText }}</text

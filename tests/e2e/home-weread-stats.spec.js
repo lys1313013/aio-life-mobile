@@ -1,6 +1,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const { test, expect } = require('./support/test');
+const { waitForMotion } = require('./support/motion');
 
 function weekFixture(overrides = {}) {
   const labels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -86,6 +87,58 @@ async function setup(page, apiMock, { delay = 0, fail = false } = {}) {
 function card(page) {
   return page.locator('[data-card-key="section.weread-stats"]');
 }
+
+test('从首页设备列表返回时保留原来的滚动位置', async ({ page, apiMock }) => {
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  const sections = ['weread', 'weread-stats', 'goal', 'device'];
+  const titles = ['微信读书', '阅读统计', '目标', '我的设备'];
+  const device = { id: '9223372036854775807', name: '模拟设备', type: '2', purchasePrice: 100, status: '1' };
+  await page.setViewportSize({ width: 390, height: 540 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'home-device-return-fixture'));
+  apiMock({
+    ...handlers({ calls: [], connected: true }),
+    'GET /api/home/cards': ok(sections.map((key, index) => ({
+      cardKey: 'section.' + key, title: titles[index], group: 'section', isEnabled: 1, sortOrder: index,
+    }))),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {
+      'section.weread': { menuId: 'weread-menu' },
+      'section.weread-stats': { menuId: 'weread-menu' },
+    } }),
+    'GET /api/quick-nav/candidates': ok([{ path: '/my-hub/device' }, { path: '/task-center/goal' }]),
+    'GET /api/weread/recent': ok({ connected: true, books: [], nextCursor: null }),
+    'GET /api/goals': ok([{ id: '3', title: '模拟置顶目标', type: 1, status: 'in_progress', isPinned: 1, targetValue: 12, currentValue: 3 }]),
+    'GET /api/home/sections/device': ok({ items: [{ id: device.id, name: device.name, fileId: null, usageDays: 10, dailyCost: 10 }], refreshInterval: 600 }),
+    'GET /api/device/query': ok({ items: [device], total: 1 }),
+    'GET /api/userDictType/getByDictType': ok({ dictDetailList: [{ id: '2', dictLabel: '电脑' }] }),
+    'GET /api/sysDictType/getByDictType': ok({ dictDetailList: [{ value: '1', label: '使用中' }] }),
+  });
+  await page.goto('/#/pages/home/index');
+  const deviceTitle = page.getByRole('button', { name: '查看我的设备', exact: true });
+  const summary = page.locator('[aria-label="我的设备首页卡片"]');
+  const reading = page.locator('[aria-label="微信读书首页卡片"]');
+  const goals = page.locator('[aria-label="目标首页卡片"]');
+  await expect(card(page)).toContainText('日均 30 分钟');
+  await expect(reading).toHaveAttribute('aria-busy', 'false');
+  await expect(goals).toContainText('模拟置顶目标');
+  await expect(summary).toContainText(device.name);
+  const scroll = page.locator('.dashboard-scroll .uni-scroll-view-scrollbar-hidden').first();
+  const scrollTop = () => scroll.evaluate(element => element.scrollTop);
+  await deviceTitle.scrollIntoViewIfNeeded();
+  await expect.poll(scrollTop).toBeGreaterThan(0);
+  const previousScrollTop = await scrollTop();
+  const previousTitleTop = (await deviceTitle.boundingBox()).y;
+  for (let visit = 0; visit < 2; visit++) {
+    await deviceTitle.click();
+    await expect(page).toHaveURL(/\/pages\/goods\/devices$/);
+    await expect(page.getByRole('button', { name: '编辑设备', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '返回', exact: true }).click();
+    await expect(page).toHaveURL(/\/pages\/home\/index$/);
+    await waitForMotion(page);
+    await expect(deviceTitle).toBeInViewport();
+    await expect.poll(async () => Math.abs(await scrollTop() - previousScrollTop)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await deviceTitle.boundingBox()).y - previousTitleTop)).toBeLessThanOrEqual(1);
+  }
+});
 
 for (const width of [390, 820, 1440]) {
   for (const theme of ['light', 'dark']) {

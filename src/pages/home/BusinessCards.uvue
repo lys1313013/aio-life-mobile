@@ -48,9 +48,10 @@ function recordScrollTop(key: string) {
   return Number.isFinite(value) ? value : 0
 }
 watch(() => Object.values(recordOrders).some(order => !!order.dragging.value), sorting => emit('sorting', sorting), { flush: 'sync' })
+// 离开首页时暂停请求，但保留卡片占用的空间，避免滚动位置被收缩后的内容推回。
 const shown = computed(() => businessCards.filter(card => {
   const state = states[card.key]
-  return (props.active || props.preparing) && state.available && (!state.loaded || !!state.error || state.locked || state.rows.length > 0)
+  return !!session.token && state.available && (!state.loaded || !!state.error || state.locked || state.rows.length > 0)
 }))
 watch(() => shown.value.length > 0, visible => emit('visibility', visible), { immediate: true })
 let epoch = 0

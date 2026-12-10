@@ -50,7 +50,7 @@ const skeletonBars = computed(() => granularity.value === 'week' ? 7 : granulari
 const selectedBucket = computed(() => selectedIndex.value >= 0 ? buckets.value[selectedIndex.value] : null)
 const selectedText = computed(() => selectedBucket.value ? wereadBucketDate(selectedBucket.value, displayGranularity.value) + ' · ' + (selectedBucket.value.seconds > 0 ? formatWereadDuration(selectedBucket.value.seconds) : '未阅读') : '')
 const chartLabel = computed(() => state.data ? periodLabel.value + '阅读 ' + totalText.value + '，日均 ' + averageText.value : '阅读统计')
-const visible = computed(() => (props.active || props.preparing) && available.value && !denied.value && (state.data?.connected !== false || !!state.error || state.locked))
+const visible = computed(() => !!session.token && available.value && !denied.value && (state.data?.connected !== false || !!state.error || state.locked))
 watch(visible, value => emit('visibility', value), { immediate: true })
 
 function lockedRoute(config) {
@@ -62,7 +62,7 @@ function invalidate(clear = false) {
 }
 function checkAccess() {
   const config = cachedMenuAccess()
-  const lock = config ? lockedRoute(config) : ''
+  const lock = config ? lockedRoute(config) : state.data ? '/pages/home/index' : ''
   if (!lock) return
   state.locked = true; state.unlockRoute = lock
   if (state.data) invalidate(true)
