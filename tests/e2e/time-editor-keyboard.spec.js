@@ -36,6 +36,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       exercises: Array.from({ length: 20 }, (_, index) => ({ id: String(100 + index), exerciseTypeId: typeId, exerciseCount: 10 })) };
     apiMock({
       'GET /api/auth/secondary-lock/menus': response([]),
+      'GET /api/menu/visuals': response({ menus: [], cards: {}, bindingRequiredPaths: [] }),
       'GET /api/timeTrackerCategory/list': response([{ id: '2', name: '运动', color: '#3fb27f' }]),
       [`GET /api/timeRecord/${recordId}`]: response(record),
       'GET /api/timeRecord/query': response([record]),

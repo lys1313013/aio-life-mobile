@@ -5,6 +5,7 @@ const { waitForMotion } = require('./support/motion');
 const success = data => ({ json: { code: 0, message: null, data } });
 const sessionFixtures = {
   'GET /api/auth/secondary-lock/menus': success([]),
+  'GET /api/menu/visuals': success({ menus: [], cards: {}, bindingRequiredPaths: [] }),
   'GET /api/user/info': success({ id: '1', accountUsername: 'fixture', nickname: '模拟用户' }),
 };
 function gate() {

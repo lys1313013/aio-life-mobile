@@ -19,13 +19,18 @@ records[0].monthlyAmount = 1150;
 records[6].name = '模拟学习会员：很长的订阅名称用于检查卡片高度一致';
 records[6].provider = '模拟很长的平台名称用于检查副标题截断与对齐';
 
-async function prepare(page, onLoading) {
+async function prepare(page, onLoading, { menuAfterStats = false } = {}) {
   let release;
   const gate = onLoading ? new Promise(resolve => { release = resolve; }) : Promise.resolve();
   const state = { members: records.map(row => ({ ...row })), reads: 0, fail: false, writes: [] };
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'membership-filter-fixture'));
   const fulfill = (route, data) => route.fulfill({ json: { code: 0, data } });
   await page.route('**/api/auth/secondary-lock/menus', route => fulfill(route, []));
+  const initialStats = menuAfterStats && page.waitForResponse('**/api/membership/stats');
+  await page.route('**/api/menu/visuals?client=mobile', async route => {
+    if (initialStats) await (await initialStats).finished();
+    await fulfill(route, { menus: [], cards: {}, bindingRequiredPaths: [] });
+  });
   await page.route('**/api/quick-nav/candidates?client=mobile', route => fulfill(route, [{ menuId: 'member', path: '/membership', title: '订阅' }]));
   await page.route('**/api/menu/preferences?client=mobile', route => fulfill(route, { menus: [{ id: 'member', title: '订阅', children: [] }], hiddenMenuIds: [] }));
   await page.route('**/api/membership/list', async route => {
@@ -145,7 +150,8 @@ test('订阅分类真实横滑、首尾停止与编辑防误触', async ({ page 
 
 test('下拉刷新单一提示、包含过期与分类联动、保存后退回全部、空态和失败重试', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const state = await prepare(page);
+  const state = await prepare(page, undefined, { menuAfterStats: true });
+  await expect(page.locator('.summary-amount')).toHaveText('¥1240.00');
   // 挂起两个接口，在同一刷新帧检查原生提示和保留的页面内容。
   let finishRefresh;
   const refreshGate = new Promise(resolve => { finishRefresh = resolve; });

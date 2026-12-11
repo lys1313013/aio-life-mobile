@@ -28,6 +28,7 @@ async function startMessages(page, apiMock, theme, actions) {
   apiMock({
     'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: [] }),
     'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
     'GET /api/user/2/basic': ok({ id: '2', nickname: '模拟好友' }),
     'GET /api/message/list': ok([...notices, privateMessage]),
     'PUT /api/message/conversations/system/read': ok(null),

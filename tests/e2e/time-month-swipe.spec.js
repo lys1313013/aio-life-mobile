@@ -18,6 +18,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'month-swipe-fixture'));
     apiMock({
       'GET /api/auth/secondary-lock/menus': response([]),
+      'GET /api/menu/visuals': response({ menus: [], cards: {}, bindingRequiredPaths: [] }),
       'GET /api/timeTrackerCategory/list': response([{ id: '1', name: '工作', color: '#1677ff' }]),
       'GET /api/timeRecord/query': request => response(records.filter(record => record.date === new URL(request.url()).searchParams.get('date'))),
       'GET /api/timeRecord/queryByDateRange': request => {

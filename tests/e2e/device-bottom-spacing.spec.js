@@ -23,6 +23,7 @@ for (const [width, columns] of [[390, 2], [820, 3], [1440, 4]]) {
       apiMock({
         'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: [] }),
         'GET /api/auth/secondary-lock/menus': ok([]),
+        'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
         'GET /api/device/query': ok({ items, total: items.length }),
         'GET /api/userDictType/getByDictType': ok({ dictDetailList: [{ id: '1', dictLabel: '手机' }, { id: '2', dictLabel: '电脑' }] }),
         'GET /api/sysDictType/getByDictType': ok({ dictDetailList: [{ value: '1', label: '使用中' }] }),

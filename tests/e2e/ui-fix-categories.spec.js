@@ -17,6 +17,7 @@ async function openCategories(page, apiMock, admin = false, { handlers = {}, wai
   apiMock({
     'GET /api/user/info': ok({ id: '9223372036854775807', nickname: '分类模拟用户', roles: ['admin'] }),
     'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
     'GET /api/timeTrackerCategory/list': ok(categoryRows),
     'GET /api/timeTrackerCategory/hidden': ok([]),
     'GET /api/timeTrackerCategory/admin/list': ok(categoryRows),

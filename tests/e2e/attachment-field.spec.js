@@ -90,6 +90,7 @@ for (const [scenario, width, colorScheme] of [['下载失败', 390, 'light'], ['
     let uploads = 0, saved;
     apiMock({
       'GET /api/auth/secondary-lock/menus': ok([]),
+      'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
       ['GET /api/device/' + id]: ok(record),
       'GET /api/device/query': () => ok({ items: [record], total: 1 }),
       'GET /api/userDictType/getByDictType': ok({ dictDetailList: [{ id: '81', dictLabel: '模拟类型' }] }),

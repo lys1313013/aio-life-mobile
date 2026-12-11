@@ -23,6 +23,7 @@ import {
 } from './services/member.ts';
 const pager = ref(null);
 const loaded = ref(false);
+const statsLoaded = ref(false);
 const rows = ref<any[]>([]),
   stats = ref<any>({}),
   loading = ref(false),
@@ -80,6 +81,7 @@ const scope = createRecordScope((clearData) => {
     rows.value = [];
     loaded.value = false;
     stats.value = {};
+    statsLoaded.value = false;
   }
 });
 let alive = true,
@@ -103,7 +105,10 @@ async function loadStats() {
   statsError.value = '';
   try {
     const data = await scope.wait(fetchMemberStats());
-    if (alive && current === statsGeneration) stats.value = data;
+    if (alive && current === statsGeneration) {
+      stats.value = data;
+      statsLoaded.value = true;
+    }
   } catch (e) {
     if (e.name === 'PageInactiveError') return;
     if (current === statsGeneration) statsError.value = e.message;
@@ -153,7 +158,7 @@ function open(item = null) {
   <MobilePage class="subscription-canvas" :class="{ 'subscription-canvas-dark': isDark }" :scroll-locked="true" :refresh-disabled="true">
     <view class="member-page ui-page-body" :class="{ 'member-page-dark': isDark }">
       <PageHeader title="订阅" :back="true" @back="uni.navigateBack()" />
-      <PageState skeleton="metrics" :show-refresh-indicator="!loading" :loading="statsLoading" :error="statsError" @retry="loadStats">
+      <PageState skeleton="metrics" :show-refresh-indicator="!loading" :loading="statsLoading" :error="statsError" :has-content="statsLoaded" @retry="loadStats">
         <template #loading>
           <view class="member-summary ui-section" aria-hidden="true">
             <view class="summary-cost"><view class="skeleton-line skeleton-label" :class="{ 'skeleton-dark': isDark }" /><view class="skeleton-line skeleton-total" :class="{ 'skeleton-dark': isDark }" /></view>

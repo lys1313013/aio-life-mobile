@@ -19,6 +19,7 @@ async function open(page, apiMock, handlers) {
   apiMock({
     'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: ['user'] }),
     'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
     'GET /api/userDictType/dictTypeEnum': ok([{ value: 'exercise_type', label: '运动类型' }, { value: 'device_type', label: '设备类型' }]),
     'GET /api/userDictData/query': request => {
       const items = new URL(request.url()).searchParams.get('dictType') === device.dictType ? [device] : exercise;

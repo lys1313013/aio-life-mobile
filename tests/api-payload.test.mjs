@@ -76,8 +76,9 @@ test('实际 uni.request 边界执行筛选且不修改原对象', async () => {
   const apiCode = (await transform(apiSource
     .replace("'./api-payload.ts'", JSON.stringify(payloadUrl))
     .replace("'./home-refresh.ts'", JSON.stringify(refreshUrl))
-    .replace(/^import .* from '\.\/(contract|session|secondary-lock|menu-access-cache|menu-visuals|page-refresh-state)\.ts'\n/gm, '')
+    .replace(/^import .* from '\.\/(binding-navigation|contract|session|secondary-lock|menu-access-cache|menu-visuals|page-refresh-state)\.ts'\n/gm, '')
     .replaceAll('import.meta.env', '{}')
+    + '\nconst isAccountBindingWrite = () => false; const refreshBindingNavigation = async () => {};'
     + '\nconst menuVisuals={afterWrite:()=>{}}; const invalidatePageAfterWrite=()=>{}; const session = {token:"fixture"}; const unlockNavigationRevision=()=>0; const readResponse=(_status,data)=>{if(_status>=400)throw Error("失败");return data.data}; const readUser=v=>v; const clearSession=()=>{}; const saveToken=()=>{}; const requestUnlock=()=>Promise.resolve(); const invalidateMenuAccessAfterWrite=()=>{}; const invalidateMenuAccessCache=()=>{};', { loader: 'ts', format: 'esm' })).code
   const { request } = await import('data:text/javascript;base64,' + Buffer.from(apiCode).toString('base64'))
   const previous = globalThis.uni

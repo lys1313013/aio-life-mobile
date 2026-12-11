@@ -43,6 +43,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) for
     apiMock({
       'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: [] }),
       'GET /api/auth/secondary-lock/menus': ok([]),
+      'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
       ...scenario.handlers,
       [scenario.request]: async request => { reads++; if (delayed) await pending.promise; if (fail) return { json: { code: 1, message: '模拟加载失败' } }; return typeof handler === 'function' ? handler(request) : handler; },
     });

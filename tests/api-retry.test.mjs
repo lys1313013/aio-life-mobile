@@ -31,6 +31,8 @@ const requestUnlock = () => { fixture.unlocks++; return fixture.unlock(); };
 const clearSession = () => { fixture.cleared++; session.token = ''; };
 const saveToken = token => { session.token = token; };
 const menuVisuals = { afterWrite() { fixture.updates++; } };
+const isAccountBindingWrite = () => false;
+const refreshBindingNavigation = async () => {};
 const invalidateMenuAccessAfterWrite = () => {};
 const invalidateHomeAfterWrite = () => {};
 const invalidatePageAfterWrite = () => {};

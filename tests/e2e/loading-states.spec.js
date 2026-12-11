@@ -193,6 +193,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
     await page.route('**/api/**', async request => {
       const path = new URL(request.request().url()).pathname;
       if (path === '/api/auth/secondary-lock/menus') return request.fulfill({ json: { code: 0, data: [] } });
+      if (path === '/api/menu/visuals') return request.fulfill({ json: { code: 0, data: dashboardFixture(path) } });
       if (path === '/api/user/info' && !['profile-settings/settings', 'profile/index'].includes(route)) return request.fulfill({ json: { code: 0, data: { id: '1', nickname: '模拟用户', roles: ['admin'] } } });
       await pending.promise;
       await request.fulfill({ json: { code: 0, data: [] } });
@@ -286,7 +287,7 @@ test('all asynchronous business pages expose loading placeholders', async ({ con
       const path = new URL(request.request().url()).pathname;
       if (path === '/api/user/info') return request.fulfill({ json: { code: 0, data: { id: '1', nickname: '模拟用户', roles: ['admin'] } } });
       if (route === 'home/index' && path === '/api/home/cards') return request.fulfill({ json: { code: 0, data: dashboardFixture(path) } });
-      if (route === 'home/index' && path === '/api/menu/visuals') return request.fulfill({ json: { code: 0, data: { menus: [], cards: {} } } });
+      if (path === '/api/menu/visuals') return request.fulfill({ json: { code: 0, data: dashboardFixture(path) } });
       if (path === '/api/auth/secondary-lock/menus') return request.fulfill({ json: { code: 0, data: [] } });
       await pending.promise; await request.fulfill({ json: { code: 0, data: [] } });
     });
@@ -386,6 +387,7 @@ for (const width of [390, 768, 1440]) test(`loading matches page grids and cover
   await page.route('**/api/**', async route => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/auth/secondary-lock/menus') return route.fulfill({ json: { code: 0, data: [] } });
+    if (path === '/api/menu/visuals') return route.fulfill({ json: { code: 0, data: dashboardFixture(path) } });
     if (path !== '/api/user/info') await pending.promise;
     await route.fulfill({ json: { code: 0, data: { id: '1', nickname: '模拟用户' } } });
   });

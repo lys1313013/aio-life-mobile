@@ -8,6 +8,7 @@ async function setup(page) {
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1',JSON.stringify({type:'string',data:'dict-types-fixture'})));
   await page.route('**/api/user/info',r=>r.fulfill({json:{code:0,data:{id:'9001',roles:['admin']}}}));
   await page.route('**/api/auth/secondary-lock/menus',r=>r.fulfill({json:{code:0,data:[]}}));
+  await page.route('**/api/menu/visuals?client=mobile', route => route.fulfill({ json: { code: 0, data: { menus: [], cards: {}, bindingRequiredPaths: [] } } }));
   await page.route('**/api/sysDictType/query?*',async r=>{
     const q=Object.fromEntries(new URL(r.request().url()).searchParams); state.requests.push(q);
     const delay=state.delay; if(delay) await new Promise(resolve=>setTimeout(resolve,delay));

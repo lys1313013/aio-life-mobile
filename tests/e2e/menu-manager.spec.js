@@ -71,6 +71,7 @@ async function setup(page, theme = "light") {
     let data = [];
     if (path === "/user/info")
       data = { id: "7", username: "fixture", roles: ["admin"] };
+    else if (path === "/menu/visuals") data = { menus: [], cards: {}, bindingRequiredPaths: [] };
     else if (path === "/menu/admin/role-options") data = ["admin", "user"];
     else if (path === "/menu/admin/tree") {
       if (state.treeFail)

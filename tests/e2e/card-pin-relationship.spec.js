@@ -6,6 +6,7 @@ const success = data => ({ json: { code: 0, message: null, data } });
 const failure = message => ({ json: { code: 1, message, data: null } });
 const sessionFixtures = {
   'GET /api/auth/secondary-lock/menus': success([]),
+  'GET /api/menu/visuals': success({ menus: [], cards: {}, bindingRequiredPaths: [] }),
   'GET /api/user/info': success({ id: '1', accountUsername: 'fixture', nickname: '模拟用户' }),
 };
 const firstId = '9223372036854775801';

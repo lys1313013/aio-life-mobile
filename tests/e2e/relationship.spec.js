@@ -145,6 +145,7 @@ test.describe('relationship canvas clipping', () => {
     await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'graph-clipping-fixture'));
     apiMock({
       'GET /api/auth/secondary-lock/menus': ok([]),
+      'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
       'GET /api/user/info': ok({ id: '1', nickname: '模拟用户' }),
       'GET /api/relationships/graph': ok({ nodes: people, edges: edges.slice(0, 2) }),
       [`GET /api/relationships/persons/${person.id}`]: ok({ ...person, relationships: [] }),
@@ -193,6 +194,7 @@ test.describe('relationship canvas clipping', () => {
     await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'graph-details-fixture'));
     apiMock({
       'GET /api/auth/secondary-lock/menus': ok([]),
+      'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
       'GET /api/user/info': ok({ id: '1', nickname: '模拟用户' }),
       'GET /api/relationships/graph': ok({ nodes: nodes.slice(0, 3), edges: edges.slice(0, 2) }),
       [`GET /api/relationships/persons/${person.id}`]: async () => {

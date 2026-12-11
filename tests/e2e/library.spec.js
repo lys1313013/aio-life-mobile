@@ -347,6 +347,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     apiMock({
       'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: ['admin'] }),
       'GET /api/auth/secondary-lock/menus': ok([]),
+      'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
       'GET /api/creative-works/rankings': ok([]),
       'GET /api/movie/page': async request => {
         const query = new URL(request.url()).searchParams;
@@ -439,6 +440,7 @@ test('观影状态各自分页，失败后在原状态重试', async ({ page, ap
   apiMock({
     'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: ['admin'] }),
     'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
     'GET /api/creative-works/rankings': ok([]),
     'GET /api/movie/page': request => {
       const query = new URL(request.url()).searchParams;

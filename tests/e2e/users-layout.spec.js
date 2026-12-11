@@ -23,6 +23,7 @@ async function setup(page, { count = 3, dark = false, delay = 0, long = false } 
     const ok = data => route.fulfill({ json: { code: 0, message: null, data } });
     const fail = message => route.fulfill({ json: { code: 1, message, data: null } });
     if (path === '/api/user/info') return ok({ id: '1', roles: ['admin'] });
+    if (path === '/api/menu/visuals') return ok({ menus: [], cards: {}, bindingRequiredPaths: [] });
     if (path === '/api/user-center/list') {
       const q = Object.fromEntries(url.searchParams); state.queries.push(q);
       const wait = state.delay; if (wait) await new Promise(resolve => setTimeout(resolve, wait));

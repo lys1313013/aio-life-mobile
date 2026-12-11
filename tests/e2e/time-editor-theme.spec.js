@@ -47,6 +47,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const recommendation = Promise.withResolvers();
     apiMock({
       'GET /api/auth/secondary-lock/menus': response([]),
+      'GET /api/menu/visuals': response({ menus: [], cards: {}, bindingRequiredPaths: [] }),
       'GET /api/timeTrackerCategory/list': response(categories),
       'GET /api/timeRecord/recommendNext': async () => {
         await recommendation.promise;

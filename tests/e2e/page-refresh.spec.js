@@ -25,7 +25,9 @@ async function fixtures(page) {
     return [];
   });
   await route('/timeRecord/queryByDateRange', []);
-  await route('/menu/visuals', { menus: [], cards: {} });
+  // 回到前台会重查账号绑定状态，业务请求计数单独验证页面数据是否保留。
+  await page.route('**/api/menu/visuals?client=mobile', route =>
+    route.fulfill({ json: { code: 0, data: { menus: [], cards: {}, bindingRequiredPaths: [] } } }));
   await route('/userDictType/getByDictType', { dictDetailList: [{ id: 'type', dictLabel: '模拟分类' }] });
   await route('/goals', [{ id: '1', title: '模拟目标', type: 1, status: 'in_progress', isPinned: 0 }]);
   await route('/creative-works/rankings', []);

@@ -15,6 +15,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     apiMock({
       'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: ['admin'] }),
       'GET /api/auth/secondary-lock/menus': ok([]),
+      'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
       'GET /api/b-video/getStatusCount': async () => { if (delayed) await pending.promise; return ok({ in_progress: 8, completed: 1, not_started: 1, on_hold: 0 }); },
       'GET /api/b-video/statistics': async () => { if (delayed) await pending.promise; return ok({ studiedSeconds: 1800, unstudiedSeconds: 1800 }); },
       'GET /api/b-video/query': async request => {

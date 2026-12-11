@@ -18,6 +18,7 @@ for (const view of ['时间轴视图', '卡片视图']) for (const width of [390
     }, view);
     apiMock({
       'GET /api/auth/secondary-lock/menus': response([]),
+      'GET /api/menu/visuals': response({ menus: [], cards: {}, bindingRequiredPaths: [] }),
       'GET /api/timeTrackerCategory/list': response([
         { id: '1', name: '休息', color: '#faad14' }, { id: '2', name: '工作', color: '#1677ff' },
       ]),

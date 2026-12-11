@@ -7,6 +7,7 @@ async function prepare(page, baseURL) {
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'bank-editor-fixture'));
   for (const [path, data] of Object.entries({
     '/user/info': { id: '1', nickname: '模拟用户', roles: ['admin'] },
+    '/menu/visuals?client=mobile': { menus: [], cards: {}, bindingRequiredPaths: [] },
     '/auth/secondary-lock/menus': [], '/bank-cards': [], '/bank-cards/banks': banks, '/bank-cards/tags': [],
   })) await page.route(`${baseURL}/api${path}`, route => route.fulfill({ json: { code: 0, data } }));
   await page.goto('/#/pages/finance/cards');

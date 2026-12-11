@@ -8,6 +8,7 @@ async function setup(page, admin = true) {
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'cover-admin-fixture'));
   await page.route('**/api/user/info', route => route.fulfill({ json: { code: 0, data: { id: '1', nickname: '模拟管理员', roles: admin ? ['admin'] : ['user'] } } }));
   for (const path of ['/menu/list', '/menu/all', '/auth/secondary-lock/menus']) await page.route('**/api' + path, route => route.fulfill({ json: { code: 0, data: [] } }));
+  await page.route('**/api/menu/visuals?client=mobile', route => route.fulfill({ json: { code: 0, data: { menus: [], cards: {}, bindingRequiredPaths: [] } } }));
   await page.route('**/api/file/preview/*', route => route.fulfill({ contentType: 'image/svg+xml', body: image }));
   await page.route('**/api/system/bank-card-covers{,/**}', async route => {
     const request = route.request(), pathname = new URL(request.url()).pathname, method = request.method();

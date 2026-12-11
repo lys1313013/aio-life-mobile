@@ -14,6 +14,7 @@ async function setup(page, mode) {
   const fixtures = {
     '/user/info': { id: '1', nickname: '模拟用户', roles: ['admin'] },
     '/menu/list': [], '/menu/all': [], '/auth/secondary-lock/menus': [],
+    '/menu/visuals?client=mobile': { menus: [], cards: {}, bindingRequiredPaths: [] },
     '/bank-cards/banks': [{ id: '9', name: '模拟银行', isEnabled: 1 }], '/bank-cards/tags': [],
     '/system/bank-card-covers/banks': [{ id: '9', name: '模拟银行', isEnabled: 1 }],
   };

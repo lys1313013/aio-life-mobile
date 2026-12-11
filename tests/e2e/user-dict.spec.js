@@ -13,6 +13,7 @@ async function setup(page, count = 8, delay = 0) {
     const ok = data => route.fulfill({ json: { code: 0, message: null, data } });
     const fail = message => route.fulfill({ json: { code: 1, message, data: null } });
     if (path === '/api/user/info') return ok({ id: '1', roles: ['admin'] });
+    if (path === '/api/menu/visuals') return ok({ menus: [], cards: {}, bindingRequiredPaths: [] });
     if (path === '/api/userDictType/dictTypeEnum') return ok([{ label: '设备类型', value: 'device_type' }, { label: '运动类型', value: 'exercise_type' }]);
     if (path === '/api/userDictData/admin/query') {
       const q = Object.fromEntries(url.searchParams); state.queries.push(q);

@@ -22,6 +22,7 @@ async function start(page, apiMock, { failEditorLoad = false, pendingLoad } = {}
   let reads = 0;
   apiMock({
     'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
     'GET /api/user/info': ok({ id: '1', nickname: '模拟用户' }),
     'GET /api/relationships/graph': () => ok({ nodes: state.deleted ? [] : [person], edges: [] }),
     'GET /api/relationships/universities/search': request => {

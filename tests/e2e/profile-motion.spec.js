@@ -7,6 +7,7 @@ async function setup(page, apiMock) {
     'GET /api/user/info': ok({ id: '9223372036854775807', accountUsername: 'motion-fixture', nickname: '动效模拟用户', email: 'motion@example.com', introduction: '用于导航动效验证的模拟资料', roles: [] }),
     'GET /api/message/unread-count': ok({ count: 0 }),
     'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
     'GET /api/userbinds/list': ok([]),
   });
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'motion-fixture'));

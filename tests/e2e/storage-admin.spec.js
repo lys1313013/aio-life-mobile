@@ -9,6 +9,7 @@ async function setup(page,theme='light',admin=true) {
   await page.addInitScript(({theme})=>{localStorage.setItem('aio-life-mobile.access-token.v1','storage-fixture');localStorage.setItem('aio-life-mobile.theme.v1',theme)},{theme});
   await page.route('**/api/user/info',route=>route.fulfill({json:{code:0,data:{id:'1',accountUsername:'fixture',nickname:'模拟管理员',roles:admin?['admin']:['user']}}}));
   await page.route('**/api/auth/secondary-lock/menus',route=>route.fulfill({json:{code:0,data:[]}}));
+  await page.route('**/api/menu/visuals?client=mobile', route => route.fulfill({ json: { code: 0, data: { menus: [], cards: {}, bindingRequiredPaths: [] } } }));
   await page.route('**/api/system/storage/preview?**',route=>route.fulfill({contentType:'image/png',body:image}));
 }
 async function scrollBottom(page) {

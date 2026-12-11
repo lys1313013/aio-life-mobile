@@ -21,6 +21,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     let refreshing = false, failed = false, nextRecords = [];
     apiMock({
       'GET /api/auth/secondary-lock/menus': response([]),
+      'GET /api/menu/visuals': response({ menus: [], cards: {}, bindingRequiredPaths: [] }),
       'GET /api/timeTrackerCategory/list': response([
         { id: '1', name: '休息', color: '#faad14' }, { id: '2', name: '工作', color: '#1677ff' },
       ]),

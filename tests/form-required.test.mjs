@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { transform } from 'esbuild';
-import { formRequiredUrl, withFormRequired } from './helpers/form-required-source.mjs';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
 
-const { isRequired, missingRequired, requiredFields } = await import(formRequiredUrl);
 async function load(path) {
-  const source = await readFile(new URL(path, import.meta.url), 'utf8');
-  const { code } = await transform(withFormRequired(source), { loader: 'ts', format: 'esm' });
-  return import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+  const { outputFiles } = await build({
+    entryPoints: [fileURLToPath(new URL(path, import.meta.url))],
+    bundle: true,
+    format: 'esm',
+    write: false,
+  });
+  return import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`);
 }
+
+const { isRequired, missingRequired, requiredFields } = await load('../src/services/form-required.ts');
 
 test('必填只拒绝缺失和空白，金额 0、布尔 false 和密码原文不丢失', () => {
   for (const grossAmount of [0, '0', false]) {

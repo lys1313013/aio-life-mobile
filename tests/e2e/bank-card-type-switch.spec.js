@@ -12,6 +12,7 @@ async function prepare(page, baseURL, cards) {
   for (const [path, data] of Object.entries({
     '/user/info': { id: '1', nickname: '模拟用户', roles: ['admin'] },
     '/auth/secondary-lock/menus': [],
+    '/menu/visuals?client=mobile': { menus: [], cards: {}, bindingRequiredPaths: [] },
     '/bank-cards': cards,
     '/bank-cards/banks': [{ id: '9', name: '模拟银行' }],
     '/bank-cards/tags': [],
@@ -111,6 +112,7 @@ for (const input of ['mouse', 'touch']) for (const width of [390, 768, 1440]) fo
     apiMock({ ...Object.fromEntries(Object.entries({
       '/user/info': { id: '1', nickname: '模拟用户', roles: ['admin'] },
       '/auth/secondary-lock/menus': [],
+      '/menu/visuals': { menus: [], cards: {}, bindingRequiredPaths: [] },
       '/bank-cards': cards,
       '/bank-cards/banks': [{ id: '9', name: '模拟银行' }],
       '/bank-cards/tags': [],
