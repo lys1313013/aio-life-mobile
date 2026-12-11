@@ -5,6 +5,7 @@ import { goalProgressColor } from './services/business-cards.ts'
 import { goalProgressPercent } from './goal-progress-image.ts'
 // #ifndef MP-WEIXIN
 import { configureCanvasSurface } from '../../services/canvas-surface.ts'
+import { goalRingRadius, goalRingStrokeWidth } from './goal-progress-image.ts'
 // #endif
 // #ifdef MP-WEIXIN
 import { iconSource } from '../../services/icon-source.ts'
@@ -27,8 +28,8 @@ function paint() {
   context.clearRect(0, 0, 56, 56)
   if (progress.value <= 0) return
   context.beginPath()
-  context.arc(28, 28, 25, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress.value / 100)
-  context.lineWidth = 4
+  context.arc(28, 28, goalRingRadius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress.value / 100)
+  context.lineWidth = goalRingStrokeWidth
   context.lineCap = 'round'
   context.strokeStyle = goalProgressColor(progress.value)
   context.stroke()
@@ -70,9 +71,9 @@ onUnmounted(() => { alive = false; context = null })
 
 <style scoped lang="scss">
 @use '../../styles/typography' as *;
-// 圆环几何与 Web 的 56px 进度环一致，文字始终使用客户端排版配置。
+// 轨道保留 54px 外径，描边与 Canvas、微信图片一致。
 .goal-progress { position: relative; display: flex; width: 56px; height: 56px; flex-shrink: 0; align-items: center; justify-content: center; }
-.goal-progress-track { position: absolute; top: 1px; left: 1px; width: 54px; height: 54px; box-sizing: border-box; border: 4px solid #e4e4e7; border-radius: 50%; }
+.goal-progress-track { position: absolute; top: 1px; left: 1px; width: 54px; height: 54px; box-sizing: border-box; border: 2px solid #e4e4e7; border-radius: 50%; }
 .goal-progress-track-dark { border-color: #3f3f46; }
 .goal-progress-canvas, .goal-progress-image { position: absolute; top: 0; left: 0; width: 56px; height: 56px; }
 .goal-progress-value { @include type-style('caption-strong'); color: #3f3f46; }

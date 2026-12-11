@@ -8,7 +8,7 @@ const reading = { type: 'READ', title: '今日阅读', value: '30', totalValue: 
 const ok = data => ({ json: { code: 0, message: null, data } });
 
 for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
-  test(`长按隐藏卡片，失败后重试并从设置恢复 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+  test(`长按移除卡片，失败后重试并从设置恢复 ${width} ${theme}`, async ({ page, apiMock }, info) => {
     let cards = homeCardFixture().map(card => ({ ...card, isEnabled: Number([key, readingKey].includes(card.cardKey)) }));
     let reads = 0, fail = true;
     const writes = [];
@@ -39,6 +39,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     const card = page.locator(`[data-card-key="${key}"]`);
     const otherCard = page.locator(`[data-card-key="${readingKey}"]`);
     const dialog = page.getByRole('dialog', { name: '今日运动卡片操作' });
+    const removeButton = dialog.getByRole('button', { name: '移除卡片', exact: true });
     await expect(card.getByRole('button', { name: '刷新今日运动' })).toHaveAttribute('aria-busy', 'false');
     await expect(otherCard.getByRole('button', { name: '刷新今日阅读' })).toHaveAttribute('aria-busy', 'false');
 
@@ -52,7 +53,11 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     }
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
     await holdCard();
-    await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(dialog).toHaveText('移除卡片');
+    await expect(dialog.getByRole('button')).toHaveCount(1);
+    await expect(removeButton).toBeEnabled();
+    await page.screenshot({ path: info.outputPath('remove-card.png'), animations: 'disabled' });
+    await page.mouse.click(8, 8);
     await expect(dialog).toHaveCount(0);
     expect(writes).toEqual([]);
     expect(reads).toBe(1);
@@ -60,13 +65,13 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     await holdCard();
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await cdp.detach();
-    await dialog.getByRole('button', { name: '隐藏卡片' }).click();
+    await removeButton.click();
     await expect(dialog.getByRole('alert')).toHaveText('模拟隐藏保存失败');
     await expect(card).toBeVisible();
     await page.screenshot({ path: info.outputPath('hide-card.png') });
 
     fail = false;
-    await dialog.getByRole('button', { name: '隐藏卡片' }).click();
+    await removeButton.click();
     await expect(dialog).toHaveCount(0);
     await expect(card).toHaveCount(0);
     await expect(otherCard).toBeVisible();

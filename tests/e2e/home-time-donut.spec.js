@@ -35,7 +35,7 @@ async function setup(page, extra = {}, initialTotal = '19h6m') {
     ...extra,
   };
   for (const [path, data] of Object.entries(fixtures)) {
-    const handler = typeof data === 'function' ? data : route => route.fulfill({ json: { code: 0, data } });
+    const handler = typeof data === 'function' ? data : route => route.fulfill({ json: { code: 0, message: null, data } });
     await page.route('**/api' + path, handler);
     await page.route('**/api' + path + '?*', handler);
   }
@@ -130,7 +130,8 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     expect(errors).toEqual([]);
   });
 
-  if (imageRenderer) test(`微信首页目标进度环比例正确且随卡片滚动 ${width} ${theme}`, async ({ page }, info) => {
+  test(`${imageRenderer ? '微信图片分支' : 'H5'}首页目标细环靠右且随卡片滚动 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+    apiMock({});
     await page.setViewportSize({ width, height: 300 });
     await page.emulateMedia({ colorScheme: theme });
     const percents = [0, 25, 87, 100];
@@ -138,36 +139,54 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       '/home/cards': homeCardFixture().map(item => ({ ...item, isEnabled: Number(['section.time', 'section.goal'].includes(item.cardKey)) })),
       '/quick-nav/candidates': [{ path: '/task-center/goal' }],
       '/goals': percents.map((percent, index) => ({ id: String(index), title: '模拟目标 ' + index,
-        type: 1, status: 'in_progress', isPinned: 1, targetValue: 100, currentValue: percent })),
+        type: 1, status: 'in_progress', isPinned: 1, targetValue: 100, currentValue: percent, endDate: '2099-12-31' })),
     });
-    const rings = page.locator('.goal-progress');
+    const card = page.locator('.business-card[aria-label="目标首页卡片"]');
+    const rings = card.getByRole('progressbar');
+    const surfaceSelector = imageRenderer ? 'img' : 'canvas';
     await expect(rings).toHaveCount(4);
-    await expect(page.locator('.goal-progress canvas')).toHaveCount(0);
+    if (imageRenderer) await expect(card.locator('canvas')).toHaveCount(0);
     for (let index = 0; index < percents.length; index++) {
-      const ring = rings.nth(index);
+      const ring = card.getByRole('progressbar', { name: `模拟目标 ${index}进度`, exact: true });
       await expect(ring.locator('.goal-progress-value')).toHaveText(percents[index] + '%');
-      const count = await ring.locator('img').evaluate(async image => {
-        await image.decode();
-        const canvas = document.createElement('canvas'); canvas.width = canvas.height = 112;
-        const ctx = canvas.getContext('2d'); ctx.drawImage(image, 0, 0, 112, 112);
-        let painted = 0;
-        for (let step = 0; step < 360; step++) {
-          const angle = -Math.PI / 2 + (step + 0.5) * Math.PI / 180;
-          if (ctx.getImageData(Math.floor((28 + Math.cos(angle) * 25) * 2),
-            Math.floor((28 + Math.sin(angle) * 25) * 2), 1, 1).data[3] > 128) painted++;
-        }
-        return painted;
+      await expect(ring.locator('.goal-progress-track')).toHaveCSS('border-top-width', '2px');
+      const trailing = await ring.evaluate(node => {
+        const chart = node.getBoundingClientRect();
+        const row = node.parentElement;
+        const copy = row.querySelector('.record-copy').getBoundingClientRect();
+        return copy.right <= chart.left && Math.abs(chart.right - row.getBoundingClientRect().right) < 1;
       });
-      expect(Math.abs(count - percents[index] * 3.6)).toBeLessThan(12);
+      expect(trailing).toBe(true);
+      await expect.poll(async () => {
+        const count = await ring.locator(surfaceSelector).evaluate(async node => {
+          let canvas = node;
+          if (node.tagName === 'IMG') {
+            await node.decode();
+            canvas = document.createElement('canvas');
+            canvas.width = canvas.height = 112;
+            canvas.getContext('2d').drawImage(node, 0, 0, 112, 112);
+          }
+          const ctx = canvas.getContext('2d'), scale = canvas.width / 56;
+          let painted = 0;
+          for (let step = 0; step < 360; step++) {
+            const angle = -Math.PI / 2 + (step + 0.5) * Math.PI / 180;
+            if (ctx.getImageData(Math.floor((28 + Math.cos(angle) * 26) * scale),
+              Math.floor((28 + Math.sin(angle) * 26) * scale), 1, 1).data[3] > 128) painted++;
+          }
+          return painted;
+        });
+        return Math.abs(count - percents[index] * 3.6);
+      }).toBeLessThan(12);
     }
     const scroller = page.locator('.dashboard-scroll > .uni-scroll-view > .uni-scroll-view');
     await scroller.evaluate(node => { node.scrollTop = 120; });
     await expect.poll(() => scroller.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
     for (const ring of await rings.all()) {
-      const chart = await ring.boundingBox(), image = await ring.locator('img').boundingBox();
-      expect(Math.abs(chart.x - image.x) + Math.abs(chart.y - image.y)).toBeLessThan(1);
+      const chart = await ring.boundingBox(), surface = await ring.locator(surfaceSelector).boundingBox();
+      expect(Math.abs(chart.x - surface.x) + Math.abs(chart.y - surface.y)).toBeLessThan(1);
     }
-    await page.screenshot({ path: info.outputPath('goal-rings-after-scroll.png') });
+    await page.setViewportSize({ width, height: 900 });
+    await card.screenshot({ path: info.outputPath('goal-rings.png') });
   });
 
   if (imageRenderer) test(`微信时迹图片被弹窗正常覆盖且加载失败可恢复 ${width} ${theme}`, async ({ page }, info) => {
