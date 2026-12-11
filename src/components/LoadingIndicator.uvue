@@ -1,16 +1,31 @@
 <script setup lang="ts">
 import { themeClass } from '../services/theme.ts';
-withDefaults(defineProps<{ label?: string; compact?: boolean; floating?: boolean; ring?: boolean }>(), { label: '正在加载', compact: false, floating: false, ring: false });
+withDefaults(defineProps<{
+  label?: string;
+  compact?: boolean;
+  floating?: boolean;
+  ring?: boolean;
+  inlineRing?: boolean;
+}>(), { label: '正在加载', compact: false, floating: false, ring: false, inlineRing: false });
 </script>
 <template>
-  <view class="loading-indicator" :class="[{ 'loading-indicator-compact': compact, 'loading-indicator-floating': floating, 'loading-indicator-ring': ring }, themeClass({ 'loading-indicator-floating': floating })]" role="status" :aria-label="label" aria-live="polite">
-    <view v-if="floating || ring" class="loading-spinner" :class="[{ 'loading-spinner-ring': ring }, themeClass('loading-spinner')]" />
+  <view class="loading-indicator"
+    :class="[{
+      'loading-indicator-compact': compact,
+      'loading-indicator-floating': floating,
+      'loading-indicator-ring': ring || inlineRing,
+      'loading-indicator-inline-ring': inlineRing,
+    }, themeClass({ 'loading-indicator-floating': floating })]"
+    role="status" :aria-label="label" aria-live="polite">
+    <view v-if="floating || ring || inlineRing" class="loading-spinner"
+      :class="[{ 'loading-spinner-ring': ring, 'loading-spinner-inline-ring': inlineRing }, themeClass('loading-spinner')]" />
     <view v-else class="loading-track" :class="themeClass('loading-track')"><view class="loading-runner" :class="themeClass('loading-runner')" /></view>
   </view>
 </template>
 <style scoped lang="scss">
 @use "../styles/theme-tokens" as *;
 @use '../styles/spacing-tokens' as *;
+@use '../styles/typography' as *;
 .loading-indicator { width: 100%; padding: $space-inline 0; }
 .loading-indicator-compact { width: 48px; }
 .loading-track { height: 3px; width: 100%; border-radius: 3px; overflow: hidden; background-color: #e8edf5; }
@@ -24,6 +39,8 @@ withDefaults(defineProps<{ label?: string; compact?: boolean; floating?: boolean
 .loading-spinner-dark { border-color: #2a303a; border-top-color: #91b4ff; }
 .loading-indicator-ring { height: $space-controlMin; padding: 0; align-items: center; justify-content: center; }
 .loading-spinner-ring { width: 26px; height: 26px; }
+.loading-indicator-inline-ring { width: type-line('caption'); height: type-line('caption'); flex-shrink: 0; }
+.loading-spinner-inline-ring { width: type-line('caption') - $space-detail; height: type-line('caption') - $space-detail; }
 @keyframes loading-spin { to { transform: rotate(360deg); } }
 @keyframes loading-slide { from { transform: translateX(-100%); } to { transform: translateX(386%); } }
 /* #ifdef WEB */

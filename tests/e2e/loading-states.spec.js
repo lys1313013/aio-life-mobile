@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test');
+const { stableBox } = require('./support/geometry');
 const { dashboardFixture } = require('./fixtures');
 const heldGates = new Set();
 // Drop held route handlers before the browser context teardown.
@@ -48,11 +49,13 @@ async function fixture(page, hold = {}, commitPageSize = 20) {
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`GitHub skeleton responsive ${width} ${theme}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 }); await page.emulateMedia({ colorScheme: theme });
-    const hold = { '/api/github/calendar': gate(), '/api/github/repos': gate(), '/api/github/recent-commits': gate() };
+    const hold = { '/api/github/calendar': gate(), '/api/github/repos': gate(), '/api/github/recent-commits': gate(), '/api/github/repository/contributors': gate() };
     await fixture(page, hold);
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.goto('/#/pages/coding/github');
-    await expect(page.locator('.content-skeleton')).toHaveCount(3);
+    await expect(page.locator('.content-skeleton')).toHaveCount(2);
+    const repoLoading = page.getByRole('status', { name: '正在加载仓库', exact: true });
+    await expect(repoLoading).toBeVisible();
     await expect(page.locator('.metric-number')).toHaveCount(0);
     await expect(page.getByRole('button', { name: '继续加载' })).toHaveCount(0);
     await expect(page.getByText('加载中…', { exact: true })).toHaveCount(0);
@@ -65,7 +68,19 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: info.outputPath('github-loading.png'), fullPage: true });
     hold['/api/github/repos'].release();
     await expect(page.getByText('模拟仓库', { exact: true })).toBeVisible();
+    await expect(repoLoading).toHaveCount(0);
     await expect(page.locator('.skeleton-calendar')).toBeVisible();
+    const row = page.locator('.repo-row');
+    const statsLoading = row.getByRole('status', { name: '正在加载仓库提交数', exact: true });
+    await expect(statsLoading.locator('.loading-spinner')).toBeVisible();
+    await expect(statsLoading.locator('.loading-track')).toHaveCount(0);
+    await row.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    const pending = await stableBox(row);
+    await row.screenshot({ path: info.outputPath('github-repo-stats-loading.png') });
+    hold['/api/github/repository/contributors'].release();
+    await expect(row.getByLabel('我的提交 128', { exact: true })).toBeVisible();
+    await expect(statsLoading).toHaveCount(0);
+    expect((await stableBox(row)).height).toBeCloseTo(pending.height, 0);
     hold['/api/github/recent-commits'].release(); hold['/api/github/calendar'].release();
     await expect(page.getByText('1682', { exact: true })).toBeVisible();
     await expect(page.locator('.content-skeleton')).toHaveCount(0);

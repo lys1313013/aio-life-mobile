@@ -2,7 +2,12 @@
 import { computed, ref } from 'vue';
 import spacing from '../../styles/spacing.json';
 import { themeClass } from '../../services/theme.ts';
-const props = defineProps<{ days: { date: string; count: number }[]; loading?: boolean }>();
+const props = defineProps<{
+  days: { date: string; count: number }[];
+  loading?: boolean;
+  startAtLatest?: boolean;
+  hideScrollbar?: boolean;
+}>();
 const selected = ref('');
 const ordered = computed(() => [...props.days].sort((a, b) => a.date.localeCompare(b.date)));
 const range = computed(() => props.loading ? '—' : ordered.value.length ? ordered.value[0].date + ' — ' + ordered.value[ordered.value.length - 1].date : '暂无提交记录');
@@ -38,6 +43,8 @@ const weeks = computed(() => {
 });
 // Keep month labels outside the narrow day columns: uni-text caps text to its parent width.
 const chartWidth = computed(() => Math.max(40, weeks.value.length * (12 + spacing.detail) - spacing.detail));
+// 使用图表总宽作为初始偏移，滚动容器会按实际可见宽度限制到右端。
+const initialScrollLeft = computed(() => props.startAtLatest && !props.loading && weeks.value.length ? chartWidth.value : 0);
 const monthLabels = computed(() => weeks.value.flatMap((week, index) => week.month ? [{
   key: week.key,
   text: week.month,
@@ -47,7 +54,7 @@ const monthLabels = computed(() => weeks.value.flatMap((week, index) => week.mon
 <template>
   <view class="heatmap" :class="themeClass('heatmap')" :aria-busy="!!loading" :role="loading ? 'status' : undefined" :aria-label="loading ? '正在加载提交日历' : undefined">
     <text class="calendar-range" :class="themeClass('calendar-label')">{{ range }}</text>
-    <scroll-view scroll-x class="calendar-scroll">
+    <scroll-view direction="horizontal" scroll-x :scroll-left="initialScrollLeft" :show-scrollbar="!hideScrollbar" class="calendar-scroll">
       <view class="calendar-canvas" :style="{ width: chartWidth + 'px' }">
         <view class="month-track"><text v-for="month in monthLabels" :key="month.key" class="month-label" :class="themeClass('calendar-label')" :style="{ left: month.left + 'px' }">{{ month.text }}</text></view>
         <view class="calendar-weeks">

@@ -244,28 +244,59 @@ useDomainPage(
             :loading="sections.calendar.loading && !sections.calendar.loaded"
             unit="天" /></view
         ><PageState skeleton="calendar" :loading="sections.calendar.loading" :error="sections.calendar.error" @retry="load('calendar')"
-        ><view class="calendar-surface ui-card" :class="themeClass('calendar-surface')"><CodingHeatmap :days="days" /></view></PageState><view class="section-tabs ui-toolbar"><MobileButton v-for="tab in ['仓库', '最近提交']" :key="tab" :label="tab" :variant="activeSection === tab ? 'primary' : 'quiet'" @click="activeSection = tab" /></view><view v-show="activeSection === '仓库'"><view
-          class="ui-field-row"
-          ><FormField
+        ><view class="calendar-surface ui-card" :class="themeClass('calendar-surface')"><CodingHeatmap :days="days" start-at-latest hide-scrollbar /></view></PageState>
+        <view class="section-tabs ui-toolbar">
+          <view class="section-tab-buttons ui-row">
+            <MobileButton v-for="tab in ['仓库', '最近提交']" :key="tab" :label="tab" :variant="activeSection === tab ? 'primary' : 'ghost'" compact @click="activeSection = tab" />
+          </view>
+          <FormField
+            v-show="activeSection === '仓库'"
             label="排序"
             kind="selector"
-            compact stretch :options="['最近推送', 'Star', '我的提交']"
-            v-model="sort" /></view
-        ><PageState skeleton="list" :loading="sections.repos.loading" :error="sections.repos.error" :empty="!sortedRepos.length" empty-text="暂无仓库" @retry="load('repos')"><view v-for="repo in sortedRepos" :key="repo.id" class="record ui-card" :class="themeClass('record')">
-          <view class="record-head">
-            <view class="record-copy"><view class="meta-list"><text class="record-title">{{ repo.name }}</text><AppIcon v-if="repo.fork" name="ant-design:fork-outlined" :size="14" /></view><text v-if="repo.description" class="record-description" :class="themeClass('description')">{{ repo.description }}</text></view>
-            <MobileButton label="打开仓库" icon="ant-design:export-outlined" variant="quiet" @click="openExternal(repo.html_url)" />
-          </view>
-          <view class="meta-list">
-            <text v-if="repo.language" class="language">{{ repo.language }}</text>
-            <view class="meta-item" :class="themeClass('meta-item')" :aria-label="repo.stargazers_count + ' Stars'"><AppIcon name="ant-design:star-outlined" :size="13" /><text class="meta-value">{{ repo.stargazers_count }}</text></view>
-            <view class="meta-item" :class="themeClass('meta-item')" :aria-label="repo.forks_count + ' Forks'"><AppIcon name="ant-design:fork-outlined" :size="13" /><text class="meta-value">{{ repo.forks_count }}</text></view>
-            <view class="meta-item" :class="themeClass('meta-item')"><text class="ui-type-caption">我的提交</text><LoadingIndicator v-if="repo.statsBusy" compact label="正在加载仓库提交数" /><text class="ui-type-caption" v-else>{{ repo.myCommits ?? '—' }}</text></view>
-            <text v-if="repo.sourceStars != null" class="meta-item" :class="themeClass('meta-item')">来源 Star {{ repo.sourceStars }}</text>
-          </view>
-          <text v-if="repo.statsError" class="error ui-type-body">{{ repo.statsError }}</text>
+            appearance="inline"
+            compact hide-label
+            :options="['最近推送', 'Star', '我的提交']"
+            v-model="sort" />
         </view>
-        </PageState></view><view v-show="activeSection === '最近提交'">
+        <view v-show="activeSection === '仓库'">
+          <PageState :loading="sections.repos.loading" :error="sections.repos.error" :has-content="sections.repos.loaded" :empty="!sortedRepos.length" empty-text="暂无仓库" @retry="load('repos')">
+            <template #loading>
+              <view class="record repo-list ui-px-card ui-section" :class="themeClass('record')" role="status" aria-label="正在加载仓库">
+                <view v-for="n in 3" :key="n" class="repo-row" :class="[{ 'repo-row-next': n > 1 }, themeClass({ 'repo-row-next': n > 1 })]" aria-hidden="true">
+                  <view class="repo-copy repo-skeleton">
+                    <view class="repo-skeleton-line repo-skeleton-title" :class="themeClass('repo-skeleton-line')" />
+                    <view class="repo-skeleton-line repo-skeleton-description" :class="themeClass('repo-skeleton-line')" />
+                    <view class="repo-skeleton-line repo-skeleton-meta" :class="themeClass('repo-skeleton-line')" />
+                  </view>
+                </view>
+              </view>
+            </template>
+            <view v-if="sortedRepos.length" class="record repo-list ui-px-card ui-section" :class="themeClass('record')">
+              <view v-for="(repo, index) in sortedRepos" :key="repo.id" class="repo-row" :class="[{ 'repo-row-next': index > 0 }, themeClass({ 'repo-row-next': index > 0 })]">
+                <view class="repo-copy">
+                  <view class="repo-heading">
+                    <text class="record-title">{{ repo.name }}</text>
+                    <view v-if="repo.fork" aria-label="Fork 仓库"><AppIcon name="ant-design:fork-outlined" :size="14" /></view>
+                  </view>
+                  <text v-if="repo.description" class="record-description" :class="themeClass('description')">{{ repo.description }}</text>
+                  <view class="meta-list">
+                    <text v-if="repo.language" class="meta-value" :class="themeClass('meta-value')">{{ repo.language }}</text>
+                    <view class="meta-item" :aria-label="repo.stargazers_count + ' Stars'"><AppIcon name="ant-design:star-outlined" :size="13" /><text class="meta-value" :class="themeClass('meta-value')">{{ repo.stargazers_count }}</text></view>
+                    <view class="meta-item" :aria-label="repo.forks_count + ' Forks'"><AppIcon name="ant-design:fork-outlined" :size="13" /><text class="meta-value" :class="themeClass('meta-value')">{{ repo.forks_count }}</text></view>
+                    <view class="meta-item" :aria-label="repo.statsBusy ? undefined : '我的提交 ' + (repo.myCommits ?? '暂无数据')">
+                      <text class="meta-value" :class="themeClass('meta-value')">提交</text>
+                      <LoadingIndicator v-if="repo.statsBusy" inline-ring label="正在加载仓库提交数" />
+                      <text v-else class="repo-commit-count" :class="[{ 'repo-commit-positive': repo.myCommits > 0 }, themeClass({ 'repo-commit-count': true, 'repo-commit-positive': repo.myCommits > 0 })]">{{ repo.myCommits ?? '—' }}</text>
+                    </view>
+                    <text v-if="repo.sourceStars != null" class="meta-value" :class="themeClass('meta-value')">来源 Star {{ repo.sourceStars }}</text>
+                  </view>
+                  <text v-if="repo.statsError" class="error ui-type-body">{{ repo.statsError }}</text>
+                </view>
+                <MobileButton :label="'打开仓库 ' + repo.name" icon="mdi:github" variant="ghost" @click="openExternal(repo.html_url)" />
+              </view>
+            </view>
+          </PageState>
+        </view><view v-show="activeSection === '最近提交'">
         <PageState skeleton="timeline" :loading="sections.commits.loading" :error="sections.commits.error" :empty="!commits.length" empty-text="暂无提交" @retry="load('commits')">
         <view v-for="(item, index) in commits" :key="item.id || index" class="record ui-card" :class="themeClass('record')">
           <view class="record-head"><view class="record-copy"><text class="repo-label" :class="themeClass('repo-label')">{{ item.repo }}</text><text class="record-title">{{ item.message }}</text></view><MobileButton label="打开提交" icon="ant-design:export-outlined" variant="quiet" @click="openExternal(item.commitUrl || item.repoUrl)" /></view>
@@ -281,6 +312,7 @@ useDomainPage(
 @use '../../styles/text-colors' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
+@use '../../styles/skeleton';
 @include type-utilities('caption', 'body');
 
 .body {
@@ -338,12 +370,30 @@ useDomainPage(
 .record-copy { flex: 1; min-width: 0; gap: $space-detail; }
 .record-title { @include type-style('body-strong');   overflow-wrap: anywhere; }
 .record-description { @include type-style('label');  color: $text-secondary-light; overflow-wrap: anywhere; }
-.meta-list { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: $space-inline; }
-.meta-item { display: flex; flex-direction: row; align-items: center; gap: $space-detail; @include type-style('caption'); color: $text-secondary-light; }
-.description-dark, .muted-dark, .meta-item-dark, .repo-label-dark { color: $text-secondary-dark; }
+.section-tabs { justify-content: space-between; align-items: flex-end; flex-wrap: wrap; }
+.section-tab-buttons { flex-shrink: 0; }
+.repo-row { flex-direction: row; align-items: center; gap: $space-inline; padding: $space-inline 0; }
+.repo-row-next { border-top: $space-hairline solid #edf0f4; }
+.repo-row-next-dark { border-top-color: #30343c; }
+.repo-copy { flex: 1; min-width: 0; gap: $space-detail; }
+.repo-heading { flex-direction: row; flex-wrap: wrap; align-items: center; gap: $space-detail; }
+.meta-list { flex-direction: row; flex-wrap: wrap; align-items: center; gap: $space-inline; }
+.meta-item { flex-direction: row; align-items: center; gap: $space-detail; }
+.meta-value { @include type-style('caption'); color: $text-secondary-light; }
+.meta-value-dark { color: $text-secondary-dark; }
+.repo-commit-count { @include type-style('caption-strong'); color: $text-secondary-light; }
+.repo-commit-count-dark { color: $text-secondary-dark; }
+.repo-commit-positive { color: #137344; }
+.repo-commit-positive-dark { color: #75cf9e; }
+.description-dark, .muted-dark, .repo-label-dark { color: $text-secondary-dark; }
+.repo-skeleton { @include skeleton.pulse; }
+.repo-skeleton-line { @include skeleton.shape; margin: $space-detail 0; }
+.repo-skeleton-line-dark { @include skeleton.dark; }
+.repo-skeleton-title { width: 40%; height: type-line('body-strong') - $space-inline; }
+.repo-skeleton-description { width: 64%; height: type-line('label') - $space-inline; }
+.repo-skeleton-meta { width: 46%; height: type-line('caption') - $space-inline; }
+@include skeleton.motion('.repo-skeleton');
 
-.language { color: #537cac; background-color: rgba(83,124,172,.1); border-radius: 5px; padding: $space-micro $space-detail; @include type-style('caption'); }
 .repo-label { @include type-style('caption'); color: $text-secondary-light; }
-.meta-value { @include type-style('caption'); }
 
 </style>
