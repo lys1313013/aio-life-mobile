@@ -2,23 +2,26 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 
-const bundle = await build({
-  entryPoints: [new URL('../src/pages/home/services/weread-stats.ts', import.meta.url).pathname],
-  bundle: true,
-  write: false,
-  format: 'esm',
-  platform: 'node',
-})
+async function load(relativePath) {
+  const bundle = await build({
+    entryPoints: [new URL(relativePath, import.meta.url).pathname],
+    bundle: true,
+    write: false,
+    format: 'esm',
+    platform: 'node',
+  })
+  return import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'))
+}
+const { formatWereadDuration, wereadBarHeights } = await load('../src/services/weread-chart.ts')
+const { wereadTrend } = await load('../src/pages/records/services/weread-trend.ts')
 const {
-  formatWereadDuration,
   readWereadStats,
   readWereadStatsGranularity,
   saveWereadStatsGranularity,
-  wereadBarHeights,
   wereadBucketDate,
   wereadBucketLabel,
   wereadStatsChange,
-} = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'))
+} = await load('../src/pages/home/services/weread-stats.ts')
 
 function payload(overrides = {}) {
   return {
@@ -101,4 +104,25 @@ test('横轴简写周和月份，提示日期保留完整单位', () => {
   assert.deepEqual(['周一', '周二', '周三', '周四', '周五', '周六', '周日'].map(label => wereadBucketLabel({ label }, 'week')), ['一', '二', '三', '四', '五', '六', '日'])
   assert.deepEqual(Array.from({ length: 12 }, (_, i) => wereadBucketLabel({ label: (i + 1) + '月' }, 'year')), Array.from({ length: 12 }, (_, i) => String(i + 1)))
   assert.equal(wereadBucketLabel({ label: '29' }, 'month'), '29')
+})
+
+test('读书页趋势按北京时间归桶，补齐周、闰月、全年刻度，累计按年排序', () => {
+  const seconds = time => Date.parse(time) / 1000
+  const readTimes = {
+    [seconds('2024-02-28T15:59:59Z')]: 60,
+    [seconds('2024-02-28T16:00:00Z')]: 35,
+    [seconds('2024-03-01T12:00:00Z')]: 120,
+    [seconds('2023-05-01T12:00:00Z')]: 300,
+    invalid: 200,
+  }
+  const week = wereadTrend(readTimes, '周', '2024-02-29')
+  assert.deepEqual(week.map(p => p.label), ['2/26', '2/27', '2/28', '2/29', '3/1', '3/2', '3/3'])
+  assert.deepEqual(week.map(p => p.seconds), [0, 0, 60, 35, 120, 0, 0])
+  const month = wereadTrend(readTimes, '月', '2024-02-29')
+  assert.equal(month.length, 29)
+  assert.deepEqual(month.at(-1), { key: '2024-02-29', label: '29', detail: '2月29日', seconds: 35 })
+  const year = wereadTrend(readTimes, '年', '2024-02-29')
+  assert.equal(year.length, 12)
+  assert.deepEqual(year.slice(0, 3).map(p => p.seconds), [0, 95, 120])
+  assert.deepEqual(wereadTrend(readTimes, '累计', '2024-02-29').map(p => [p.label, p.seconds]), [['2023', 300], ['2024', 215]])
 })

@@ -1,0 +1,138 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import LoadingIndicator from './LoadingIndicator.uvue'
+import { formatWereadDuration, wereadBarHeights } from '../services/weread-chart.ts'
+import type { WereadChartPoint } from '../services/weread-chart.ts'
+import { isDark } from '../services/theme.ts'
+import spacing from '../styles/spacing.json'
+import typography from '../styles/typography.json'
+
+const props = withDefaults(defineProps<{
+  points?: WereadChartPoint[]
+  periodKey: string
+  height: number
+  label?: string
+  weekly?: boolean
+  labelEvery?: number
+  skeletonBars?: number
+  emptyText?: string
+  updating?: boolean
+  active?: boolean
+  reserveTipSpace?: boolean
+}>(), { labelEvery: 1, active: true })
+
+const selectedIndex = ref(-1)
+const delays = ref<Partial<Record<string, number>>>({})
+let hasAnimated = false
+let animatedPeriod = ''
+const dense = computed(() => props.labelEvery > 1)
+const selected = computed(() => props.points?.[selectedIndex.value])
+const heights = computed(() => {
+  const clearance = props.reserveTipSpace ? typography.roles.caption.lineHeight + 2 * spacing.micro : 0
+  return wereadBarHeights(props.points ?? [], props.height - spacing.fieldLabel - clearance)
+})
+const tipText = computed(() => selected.value ? selected.value.detail + ' · ' + duration(selected.value) : '')
+
+watch(() => [props.periodKey, props.points, props.active] as const, ([period, points, active]) => {
+  selectedIndex.value = -1
+  if (period !== animatedPeriod) {
+    animatedPeriod = period
+    hasAnimated = false
+    delays.value = {}
+  }
+  if (!active) { delays.value = {}; return }
+  const bars = (points ?? []).filter(point => point.seconds > 0)
+  if (hasAnimated) {
+    // 同周期刷新保留仍在展示的柱子及入场进度，不让动画重新开始。
+    const previous = delays.value
+    delays.value = Object.fromEntries(bars.filter(point => previous[point.key] != null).map(point => [point.key, previous[point.key]]))
+  } else if (bars.length > 0) {
+    hasAnimated = true
+    const step = Math.min(44, 220 / Math.max(1, bars.length - 1))
+    delays.value = Object.fromEntries(bars.map((point, index) => [point.key, Math.round(index * step)]))
+  }
+}, { immediate: true })
+
+function duration(point: WereadChartPoint) { return point.seconds > 0 ? formatWereadDuration(point.seconds) : '未阅读' }
+function selectBar(index: number) { selectedIndex.value = selectedIndex.value === index ? -1 : index }
+function skeletonHeight(index: number) { return Math.round(14 + (index * 19 % 60) * (props.height - 20) / 100) }
+</script>
+
+<template>
+  <view class="weread-bar-chart">
+    <view class="weread-stats-chart" :style="{ height: height + 'px' }">
+      <view v-if="skeletonBars" class="weread-stats-bars" :class="{ 'weread-stats-dense': dense }" aria-hidden="true">
+        <view v-for="n in skeletonBars" :key="n" class="weread-stats-bar-hit">
+          <view class="weread-stats-bar weread-stats-skeleton-bar" :class="{ 'weread-stats-bar-week': weekly, 'weread-stats-skeleton-dark': isDark }" :style="{ height: skeletonHeight(n) + 'px' }" />
+        </view>
+      </view>
+      <view v-else class="weread-stats-bars" :class="{ 'weread-stats-dense': dense }" role="group" :aria-label="label">
+        <!-- 日、月视图可能包含同一天。切换周期重建柱子，同周期刷新复用节点。 -->
+        <button v-for="(point, index) in points" :key="periodKey + ':' + point.key" hover-class="none" role="button" class="weread-stats-bar-hit"
+          tabindex="0" :aria-label="point.detail + '，' + duration(point)" :aria-pressed="selectedIndex === index"
+          @click.stop="selectBar(index)" @keydown.enter.stop.prevent="selectBar(index)" @keydown.space.stop.prevent="selectBar(index)">
+          <view v-if="point.seconds > 0" class="weread-stats-bar" :class="{ 'weread-stats-bar-week': weekly, 'weread-stats-bar-animated': delays[point.key] != null }"
+            :style="{ height: heights[index] + 'px', animationDelay: (delays[point.key] ?? 0) + 'ms' }" />
+        </button>
+      </view>
+      <view v-if="selected" class="weread-stats-tip" role="status" aria-live="polite">
+        <text class="weread-stats-tip-text" :class="{ 'weread-stats-tip-text-dark': isDark }">{{ tipText }}</text>
+      </view>
+      <view v-if="emptyText" class="weread-stats-empty">
+        <text class="weread-stats-empty-text" :class="{ 'weread-stats-caption-dark': isDark }">{{ emptyText }}</text>
+      </view>
+      <view v-if="updating" class="weread-stats-updating" :class="{ 'weread-stats-updating-dark': isDark }">
+        <LoadingIndicator ring label="正在更新阅读统计" />
+      </view>
+    </view>
+    <view class="weread-stats-labels" :class="{ 'weread-stats-dense': dense }" aria-hidden="true">
+      <template v-if="skeletonBars">
+        <view v-for="n in skeletonBars" :key="n" class="weread-stats-label-cell">
+          <view v-if="(n - 1) % labelEvery === 0" class="weread-stats-skeleton-label" :class="{ 'weread-stats-skeleton-dark': isDark }" />
+        </view>
+      </template>
+      <template v-else>
+        <view v-for="(point, index) in points" :key="point.key" class="weread-stats-label-cell">
+          <text v-if="index % labelEvery === 0" class="weread-stats-label" :class="{ 'weread-stats-caption-dark': isDark }">{{ point.label }}</text>
+        </view>
+      </template>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../styles/platform' as *;
+@use '../styles/spacing-tokens' as *;
+@use '../styles/typography' as *;
+@use '../styles/theme-tokens' as *;
+
+.weread-bar-chart { min-width: 0; width: 100%; }
+.weread-stats-chart { position: relative; width: 100%; margin-top: $space-inline; border-bottom: $space-hairline solid rgba(128, 128, 128, .15); }
+.weread-stats-bars { display: flex; flex-direction: row; align-items: flex-end; gap: $space-detail; height: 100%; }
+.weread-stats-labels { display: flex; flex-direction: row; gap: $space-detail; min-height: type-line('chart-label'); padding-top: $space-detail; }
+.weread-stats-dense { gap: $space-hairline; }
+.weread-stats-bar-hit { display: flex; flex-direction: row; flex: 1; min-width: 0; height: 100%; align-items: flex-end; justify-content: center; padding: 0; margin: 0; border: 0; @include button-background(transparent); @include borderless-button; }
+.weread-stats-bar { width: 60%; max-width: 16px; border-radius: 4px 4px 0 0; background-color: #34a6ff; }
+.weread-stats-bar-week { width: 48%; max-width: 24px; }
+.weread-stats-bar-animated { transform-origin: center bottom; animation: weread-bar-grow 320ms cubic-bezier(0.22, 0.45, 0.30, 1) backwards; }
+@keyframes weread-bar-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+/* #ifdef WEB */
+.weread-stats-bar-hit:focus-visible { outline: 2px solid $theme-accent-light; outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) {
+  .weread-stats-bar-animated { animation: none; }
+}
+/* #endif */
+.weread-stats-label-cell { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: center; }
+.weread-stats-label { @include type-style('chart-label'); color: #71717a; white-space: nowrap; }
+.weread-stats-empty-text { @include type-style('caption'); color: #71717a; }
+.weread-stats-caption-dark { color: #a1a1aa; }
+.weread-stats-tip { position: absolute; top: 0; left: 0; right: 0; display: flex; flex-direction: row; justify-content: center; align-items: center; pointer-events: none; }
+.weread-stats-tip-text { @include type-style('caption'); color: #3f3f46; background-color: #f4f4f5; padding: $space-micro $space-inline; border-radius: 4px; }
+.weread-stats-tip-text-dark { color: #e4e4e7; background-color: #303238; }
+.weread-stats-empty, .weread-stats-updating { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.weread-stats-updating { background-color: rgba($theme-surface-light, .4); }
+.weread-stats-updating-dark { background-color: rgba($theme-surface-dark, .4); }
+.weread-stats-skeleton-bar, .weread-stats-skeleton-label { background-color: $theme-skeleton-light; }
+.weread-stats-skeleton-label { width: 60%; height: $space-inline; border-radius: 3px; }
+.weread-stats-skeleton-dark { background-color: $theme-skeleton-dark; }
+</style>

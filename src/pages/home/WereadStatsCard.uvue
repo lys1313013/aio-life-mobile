@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import DashboardSection from '../../components/DashboardSection.uvue'
-import LoadingIndicator from '../../components/LoadingIndicator.uvue'
+import WereadBarChart from '../../components/WereadBarChart.uvue'
+import { formatWereadDuration } from '../../services/weread-chart.ts'
 import { request } from '../../services/api.ts'
 import { session } from '../../services/session.ts'
 import { menuVisualState, menuVisuals } from '../../services/menu-visuals.ts'
@@ -11,7 +12,7 @@ import { isMenuUnlocked } from '../../services/secondary-lock.ts'
 import { unlockHomeCard } from './services/card-unlock.ts'
 import { createHomeRefreshScheduler } from './services/refresh-scheduler.ts'
 import { isDark } from '../../services/theme.ts'
-import { formatWereadDuration, readWereadStats, readWereadStatsGranularity, saveWereadStatsGranularity, wereadBarHeights, wereadBucketDate, wereadBucketLabel, wereadStatsChange, wereadStatsModes } from './services/weread-stats.ts'
+import { readWereadStats, readWereadStatsGranularity, saveWereadStatsGranularity, wereadBucketDate, wereadBucketLabel, wereadStatsChange, wereadStatsModes } from './services/weread-stats.ts'
 import type { WereadStatsData, WereadStatsGranularity } from './services/weread-stats.ts'
 
 const props = defineProps<{ active: boolean; layoutVisible: boolean; preparing?: boolean; height?: number; refreshDisabled?: boolean }>()
@@ -21,19 +22,15 @@ const route = '/pages/records/weread'
 const storage = { getStorageSync: (key: string) => uni.getStorageSync(key), setStorageSync: (key: string, value: string) => uni.setStorageSync(key, value) }
 const owner = computed(() => String(session.user?.id || ''))
 const granularity = ref<WereadStatsGranularity>(readWereadStatsGranularity(owner.value, storage))
-const selectedIndex = ref(-1)
 const denied = ref(false)
-const barAnimationDelays = ref<Partial<Record<string, number>>>({})
 const state = reactive({ data: null as WereadStatsData | null, loading: false, error: '', locked: false, unlockRoute: '' })
 const modes = wereadStatsModes
 const modesDisabled = computed(() => props.refreshDisabled || state.locked || state.loading)
 const scheduler = createHomeRefreshScheduler()
 let generation = 0, pending: Promise<void> | null = null, updatedAt = 0
-let hasShownBars = false
 const fetch = path => request(path, 'GET', null, true, null, true)
 const available = computed(() => !!menuVisualState.cards['section.weread-stats']?.menuId)
 const visual = computed(() => menuVisuals.visual('section.weread-stats'))
-const buckets = computed(() => state.data?.buckets || [])
 // 切换粒度请求期间继续展示上一份数据，文案跟随数据本身的粒度。
 const displayGranularity = computed(() => state.data?.granularity || granularity.value)
 const periodLabel = computed(() => displayGranularity.value === 'month' ? '本月' : displayGranularity.value === 'year' ? '本年' : '本周')
@@ -45,10 +42,13 @@ const totalParts = computed(() => totalText.value.split(' ').map(text => ({ text
 const averageText = computed(() => state.data ? formatWereadDuration(state.data.dailyAverageSeconds) : '—')
 const change = computed(() => state.data ? wereadStatsChange(state.data.totalSeconds, state.data.previousTotalSeconds) : null)
 const chartHeight = computed(() => props.height ? Math.max(72, Math.min(150, props.height - 150)) : 92)
-const barHeights = computed(() => wereadBarHeights(buckets.value, chartHeight.value - 6))
 const skeletonBars = computed(() => granularity.value === 'week' ? 7 : granularity.value === 'month' ? 31 : 12)
-const selectedBucket = computed(() => selectedIndex.value >= 0 ? buckets.value[selectedIndex.value] : null)
-const selectedText = computed(() => selectedBucket.value ? wereadBucketDate(selectedBucket.value, displayGranularity.value) + ' · ' + (selectedBucket.value.seconds > 0 ? formatWereadDuration(selectedBucket.value.seconds) : '未阅读') : '')
+const chartPoints = computed(() => (state.data?.buckets || []).map(bucket => ({
+  key: bucket.key,
+  label: wereadBucketLabel(bucket, displayGranularity.value),
+  detail: wereadBucketDate(bucket, displayGranularity.value),
+  seconds: bucket.seconds,
+})))
 const chartLabel = computed(() => state.data ? periodLabel.value + '阅读 ' + totalText.value + '，日均 ' + averageText.value : '阅读统计')
 const visible = computed(() => props.layoutVisible && !!session.token && available.value && !denied.value && (state.data?.connected !== false || !!state.error || state.locked))
 watch(visible, value => emit('visibility', value), { immediate: true })
@@ -68,26 +68,6 @@ function checkAccess() {
   if (state.data) invalidate(true)
   scheduler.clear()
 }
-function prepareBarAnimation(data: WereadStatsData) {
-  if (state.data?.granularity !== data.granularity) {
-    hasShownBars = false
-    barAnimationDelays.value = {}
-  }
-
-  const bars = data.connected ? data.buckets.filter(bucket => bucket.seconds > 0) : []
-  if (hasShownBars) {
-    // 同粒度刷新保留仍在显示的柱子动画，避免刷新结果让柱子直接跳到最终高度。
-    const delays = barAnimationDelays.value
-    barAnimationDelays.value = Object.fromEntries(bars
-      .filter(bucket => delays[bucket.key] != null)
-      .map(bucket => [bucket.key, delays[bucket.key]]))
-  } else if (bars.length > 0) {
-    hasShownBars = true
-    // 让相邻柱子的入场明显重叠，同时限制密集月视图的尾部延迟。
-    const delayStep = Math.min(44, 220 / Math.max(1, bars.length - 1))
-    barAnimationDelays.value = Object.fromEntries(bars.map((bucket, index) => [bucket.key, Math.round(index * delayStep)]))
-  }
-}
 async function refresh(force = true) {
   if (!props.active || !session.token || !available.value) return
   if (pending && !force) return pending
@@ -106,8 +86,7 @@ async function refresh(force = true) {
       if (!valid()) return
       const data = readWereadStats(raw, granularity.value)
       if (!valid()) return
-      prepareBarAnimation(data)
-      state.data = data; updatedAt = Date.now(); selectedIndex.value = -1
+      state.data = data; updatedAt = Date.now()
     } catch (error) {
       if (!valid()) return
       if (error.name === 'SecondaryLockRequiredError') {
@@ -133,16 +112,6 @@ function selectMode(mode: WereadStatsGranularity) {
   if (mode === granularity.value) { if (state.error) void refresh(true); return }
   granularity.value = mode
 }
-function selectBar(index: number) {
-  selectedIndex.value = selectedIndex.value === index ? -1 : index
-}
-function showLabel(index: number) {
-  if (displayGranularity.value !== 'month') return true
-  return index % 7 === 0
-}
-function bucketAria(bucket) {
-  return wereadBucketDate(bucket, displayGranularity.value) + '，' + (bucket.seconds > 0 ? formatWereadDuration(bucket.seconds) : '未阅读')
-}
 function openPage() {
   if (props.active && !props.refreshDisabled) uni.navigateTo({ url: route })
 }
@@ -152,26 +121,21 @@ function manualRefresh() {
 function unlockCard() {
   return unlockHomeCard(['/pages/home/index', route], () => refresh(true), () => props.active && !props.refreshDisabled && available.value)
 }
-function skeletonHeight(index: number) {
-  return Math.round(14 + (index * 19 % 60) * (chartHeight.value - 20) / 100)
-}
 watch(granularity, (value) => {
   saveWereadStatsGranularity(owner.value, value, storage)
-  selectedIndex.value = -1
   if (!props.active || state.locked) return
   invalidate()
   void refresh(false)
 })
 watch(() => session.token, () => {
   scheduler.clear(); invalidate(true)
-  hasShownBars = false; barAnimationDelays.value = {}
-  state.data = null; state.error = ''; state.locked = false; state.unlockRoute = ''; denied.value = false; selectedIndex.value = -1; updatedAt = 0
+  state.data = null; state.error = ''; state.locked = false; state.unlockRoute = ''; denied.value = false; updatedAt = 0
   granularity.value = readWereadStatsGranularity(owner.value, storage)
   if (props.active) { void refresh(false); scheduler.resume() }
 }, { flush: 'sync' })
 watch(() => props.active, (active) => {
   if (active) { checkAccess(); scheduler.resume(); void refresh(false) }
-  else { scheduler.pause(); invalidate(); barAnimationDelays.value = {} }
+  else { scheduler.pause(); invalidate() }
 }, { immediate: true })
 watch(() => props.preparing, (preparing) => { if (preparing) checkAccess() })
 watch(available, (value) => {
@@ -202,14 +166,8 @@ defineExpose({ refresh, checkAccess })
         <view class="weread-stats-pending" role="status" aria-label="正在加载阅读统计">
           <view class="weread-stats-pending-total" :class="{ 'weread-stats-skeleton-dark': isDark }" />
           <view class="weread-stats-pending-caption" :class="{ 'weread-stats-skeleton-dark': isDark }" />
-          <view class="weread-stats-pending-chart" :class="{ 'weread-stats-bars-dense': granularity === 'month' }" :style="{ height: chartHeight + 'px' }">
-            <view v-for="n in skeletonBars" :key="n" class="weread-stats-pending-bar-cell">
-              <view class="weread-stats-bar weread-stats-pending-bar" :class="{ 'weread-stats-bar-week': granularity === 'week', 'weread-stats-skeleton-dark': isDark }" :style="{ height: skeletonHeight(n) + 'px' }" />
-            </view>
-          </view>
-          <view class="weread-stats-pending-labels">
-            <view v-for="n in skeletonBars" :key="n" class="weread-stats-pending-label-cell" />
-          </view>
+          <WereadBarChart :period-key="granularity" :height="chartHeight" :skeleton-bars="skeletonBars"
+            :weekly="granularity === 'week'" :label-every="granularity === 'month' ? 7 : 1" />
         </view>
       </template>
       <view v-if="state.data" class="weread-stats-body">
@@ -225,24 +183,9 @@ defineExpose({ refresh, checkAccess })
             </view>
           </view>
         </view>
-        <view class="weread-stats-chart" :style="{ height: chartHeight + 'px' }" :aria-label="chartLabel">
-          <view class="weread-stats-bars" :class="{ 'weread-stats-bars-dense': displayGranularity === 'month' }" role="group" :aria-label="chartLabel">
-            <!-- 周和月可能包含同一天，用粒度区分柱子节点。 -->
-            <button hover-class="none" v-for="(bucket, index) in buckets" :key="displayGranularity + ':' + bucket.key" role="button" class="weread-stats-bar-hit" :aria-label="bucketAria(bucket)" @click.stop="selectBar(index)">
-              <view v-if="bucket.seconds > 0" class="weread-stats-bar" :class="{ 'weread-stats-bar-week': displayGranularity === 'week', 'weread-stats-bar-animated': barAnimationDelays[bucket.key] != null }" :style="{ height: barHeights[index] + 'px', animationDelay: (barAnimationDelays[bucket.key] ?? 0) + 'ms' }" />
-            </button>
-          </view>
-          <view v-if="selectedBucket" class="weread-stats-tip" :class="{ 'weread-stats-tip-dark': isDark }"><text class="weread-stats-tip-text" :class="{ 'weread-stats-tip-text-dark': isDark }">{{ selectedText }}</text></view>
-          <view v-if="state.data.totalSeconds === 0" class="weread-stats-empty"><text class="weread-stats-empty-text" :class="{ 'weread-stats-caption-dark': isDark }">{{ emptyText }}</text></view>
-          <view v-if="state.loading" class="weread-stats-updating" :class="{ 'weread-stats-updating-dark': isDark }">
-            <LoadingIndicator ring label="正在更新阅读统计" />
-          </view>
-        </view>
-        <view class="weread-stats-labels" :class="{ 'weread-stats-labels-dense': displayGranularity === 'month' }">
-          <view v-for="(bucket, index) in buckets" :key="bucket.key" class="weread-stats-label-cell">
-            <text v-if="showLabel(index)" class="weread-stats-label" :class="{ 'weread-stats-caption-dark': isDark }">{{ wereadBucketLabel(bucket, displayGranularity) }}</text>
-          </view>
-        </view>
+        <WereadBarChart :period-key="displayGranularity" :height="chartHeight" :points="chartPoints" :label="chartLabel"
+          :weekly="displayGranularity === 'week'" :label-every="displayGranularity === 'month' ? 7 : 1"
+          :empty-text="state.data.totalSeconds === 0 ? emptyText : ''" :updating="state.loading" :active="active" />
       </view>
     </DashboardSection>
   </view>
@@ -252,7 +195,6 @@ defineExpose({ refresh, checkAccess })
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/spacing-tokens' as *;
-@use '../../styles/theme-tokens' as *;
 
 .weread-stats-card { width: 100%; }
 .weread-stats-modes { position: relative; z-index: 1; display: flex; flex-direction: row; align-items: center; border-radius: 10px; background-color: #f4f4f5; height: $space-compactRowMin; }
@@ -277,40 +219,9 @@ defineExpose({ refresh, checkAccess })
 .weread-stats-change-text { @include type-style('caption'); color: #71717a; }
 .weread-stats-text-dark { color: #ececf0; }
 .weread-stats-caption-dark { color: #a1a1aa; }
-.weread-stats-chart { position: relative; width: 100%; margin-top: $space-inline; border-bottom: 1px solid rgba(128, 128, 128, 0.15); }
-.weread-stats-updating { position: absolute; top: 0; right: 0; bottom: 0; left: 0; align-items: center; justify-content: center; pointer-events: none; background-color: rgba($theme-surface-light, 0.4); }
-.weread-stats-updating-dark { background-color: rgba($theme-surface-dark, 0.4); }
-.weread-stats-bars { display: flex; flex-direction: row; align-items: flex-end; gap: $space-detail; height: 100%; }
-.weread-stats-bars-dense { gap: 1px; }
-.weread-stats-bar-hit { display: flex; flex-direction: row; flex: 1; min-width: 0; height: 100%; align-items: flex-end; justify-content: center; padding: 0; margin: 0; border: 0; background-color: transparent; }
-.weread-stats-bar { width: 60%; max-width: 16px; border-radius: 4px 4px 0 0; background-color: #34a6ff; }
-.weread-stats-bar-week { width: 48%; max-width: 24px; }
-.weread-stats-bar-animated { transform-origin: center bottom; animation: weread-bar-grow 320ms cubic-bezier(0.22, 0.45, 0.30, 1) backwards; }
-@keyframes weread-bar-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
-/* #ifdef WEB */
-@media (prefers-reduced-motion: reduce) {
-  .weread-stats-bar-animated { animation: none; }
-}
-/* #endif */
-.weread-stats-labels { display: flex; flex-direction: row; gap: $space-detail; padding-top: $space-detail; }
-.weread-stats-labels-dense { gap: 1px; }
-.weread-stats-label-cell { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: center; }
-.weread-stats-label { @include type-style('chart-label'); color: #71717a; }
-.weread-stats-tip { position: absolute; top: 0; left: 0; right: 0; display: flex; flex-direction: row; justify-content: center; align-items: center; pointer-events: none; }
-.weread-stats-tip-text { @include type-style('caption'); color: #3f3f46; background-color: #f4f4f5; padding: 2px $space-inline; border-radius: 4px; }
-.weread-stats-tip-dark { background-color: transparent; }
-.weread-stats-tip-text-dark { color: #e4e4e7; background-color: #303238; }
-.weread-stats-empty { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
-.weread-stats-empty-text { @include type-style('caption'); color: #71717a; }
 .weread-stats-pending { display: flex; flex-direction: column; padding: 0 $space-card $space-card; }
 .weread-stats-pending-total { width: 132px; height: 28px; border-radius: 4px; background-color: #e8ecf1; }
 .weread-stats-pending-caption { width: 180px; height: type-line('caption'); margin-top: $space-micro; border-radius: 4px; background-color: #e8ecf1; }
-.weread-stats-pending-chart { display: flex; flex-direction: row; align-items: flex-end; gap: $space-detail; margin-top: $space-inline; border-bottom: 1px solid rgba(128, 128, 128, 0.15); }
-.weread-stats-pending-labels { display: flex; flex-direction: row; gap: $space-detail; height: type-line('chart-label'); padding-top: $space-detail; }
-.weread-stats-pending-label-cell { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; }
-.weread-stats-pending-label-cell::before { content: ''; width: 60%; height: 8px; border-radius: 3px; background-color: #e8ecf1; }
-.weread-stats-pending-bar-cell { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; height: 100%; }
-.weread-stats-pending-bar { background-color: #e8ecf1; }
 .weread-stats-skeleton-dark { background-color: #30343c; }
-.weread-stats-mode, .weread-stats-bar-hit { @include borderless-button; }
+.weread-stats-mode { @include borderless-button; }
 </style>

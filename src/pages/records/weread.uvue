@@ -17,9 +17,9 @@ import FormField from '../../components/FormField.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import PageState from '../../components/PageState.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
-import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import MetricCard from '../../components/MetricCard.uvue';
-import AioChart from '../../components/AioChart.uvue';
+import WereadBarChart from '../../components/WereadBarChart.uvue';
+import { wereadTrend } from './services/weread-trend.ts';
 import { isDark, themeClass } from '../../services/theme.ts';
 import { session } from '../../services/session.ts';
 import { dateLabel, parseDate } from '../../services/time-format.ts';
@@ -124,7 +124,7 @@ async function openWebBook(book) {
 const { appGridCell } = useAppLayout();
 const modes: Record<string, string> = { 周: 'weekly', 月: 'monthly', 年: 'annually', 累计: 'overall' };
 const periods = Object.keys(modes);
-const readingPlotHeight = 184;
+const readingPlotHeight = 132;
 const selectedWeek = computed(() => calendarWeek(date.value));
 const dateRange = computed(() => {
   const selected = date.value;
@@ -238,33 +238,18 @@ function rankTitle(item) {
 function rankCover(item) {
   return publicImageUrl(item.book?.cover) || publicImageUrl(item.albumInfo?.cover);
 }
-const secondaryStats = computed(() => {
-  const { readDays, dayAverageReadTime, readStat } = stats.value;
-  const finished = readStat?.find(item => item.stat === '读完')?.counts;
+const readingMetrics = computed(() => {
+  const { totalReadTime, readDays, dayAverageReadTime } = stats.value;
   return [
+    { label: '阅读时长', value: readingTime(totalReadTime) },
     { label: '阅读天数', value: typeof readDays === 'number' ? readDays + ' 天' : '—' },
     { label: '日均阅读', value: readingTime(dayAverageReadTime) },
-    { label: '已读完', value: typeof finished === 'number' ? finished + ' 本' : '—' },
   ];
 });
-const trend = computed(() => {
-  const entries = Object.entries(stats.value.readTimes || {}).sort((a, b) => Number(a[0]) - Number(b[0]));
-  if (mode.value !== '周') return entries.map(([time, value]) => ({
-    label: readingPeriod(time), value: Math.round(Number(value) / 60),
-  }));
-  const [year, month, day] = (selectedWeek.value?.start ?? date.value).split('-').map(Number);
-  const monday = Date.UTC(year, month - 1, day);
-  const dailySeconds = new Map(entries.map(([time, value]) => [
-    new Date((Number(time) + 8 * 3600) * 1000).toISOString().slice(0, 10), Number(value),
-  ]));
-  return Array.from({ length: 7 }, (_, index) => {
-    const current = new Date(monday + index * 86400000);
-    return {
-      label: current.getUTCMonth() + 1 + '/' + current.getUTCDate(),
-      value: Math.round((dailySeconds.get(current.toISOString().slice(0, 10)) || 0) / 60),
-    };
-  });
-});
+const trend = computed(() => wereadTrend(stats.value.readTimes, mode.value, date.value));
+const trendPeriod = computed(() => mode.value === '累计' ? '累计' : mode.value + ':' + date.value);
+const trendEmpty = computed(() => !trend.value.some(point => point.seconds > 0));
+const trendLabelEvery = computed(() => mode.value === '月' ? 7 : Math.max(1, Math.ceil(trend.value.length / 12)));
 const noteItems = computed(() => {
   if (!notes.value) return [];
   const chapters = new Map((notes.value.marks?.chapters || []).map((c) => [c.chapterUid, c.title]));
@@ -300,14 +285,6 @@ const noteItems = computed(() => {
     (item.text + ' ' + item.thought).toLowerCase().includes(noteQuery.value.toLowerCase()),
   );
 });
-// 原生运行时的 locale 参数支持不同，显式按上海时区生成短标签。
-function readingPeriod(seconds) {
-  const day = new Date((Number(seconds) + 8 * 60 * 60) * 1000);
-  const year = day.getUTCFullYear(), month = day.getUTCMonth() + 1;
-  return mode.value === '年' ? month + '月'
-    : mode.value === '累计' ? year + '年'
-      : month + '/' + day.getUTCDate();
-}
 function readingTime(seconds) {
   if (seconds == null) return '—';
   const minutes = Math.floor(Math.max(0, Number(seconds)) / 60);
@@ -503,24 +480,25 @@ function openLink(url) {
             <view class="dashboard-placeholder-tabs ui-section" aria-hidden="true">
               <view v-for="item in tabs" :key="item.label" class="dashboard-placeholder-shape placeholder-tab" :class="themeClass('dashboard-placeholder-shape')" />
             </view>
-            <view class="dashboard-filters ui-section" aria-hidden="true">
-              <view class="dashboard-placeholder-shape period-options placeholder-control" :class="themeClass('dashboard-placeholder-shape')" />
-              <view class="dashboard-placeholder-shape dashboard-date placeholder-control" :class="themeClass('dashboard-placeholder-shape')" />
+            <view class="dashboard-filters ui-section" :class="[themeClass('dashboard-filters'), { 'dashboard-filters-overall': mode === '累计' }]" aria-hidden="true">
+              <view class="period-options placeholder-control">
+                <view class="dashboard-placeholder-shape placeholder-period" :class="themeClass('dashboard-placeholder-shape')" />
+              </view>
+              <view v-if="mode !== '累计'" class="dashboard-date placeholder-control">
+                <view class="dashboard-placeholder-shape placeholder-range" :class="themeClass('dashboard-placeholder-shape')" />
+              </view>
             </view>
             <view class="dashboard-grid" aria-hidden="true">
-              <view class="card ui-pad-card" :class="{ 'card-dark': isDark }">
-                <view class="dashboard-stat-summary" :class="{ 'dashboard-stat-summary-dark': isDark }">
-                  <view class="dashboard-placeholder-shape placeholder-label" :class="themeClass('dashboard-placeholder-shape')" />
-                  <view class="dashboard-placeholder-shape placeholder-total" :class="themeClass('dashboard-placeholder-shape')" />
-                  <view class="dashboard-stats">
-                    <view v-for="n in 3" :key="n" class="dashboard-stat">
-                      <view class="dashboard-placeholder-shape placeholder-label" :class="themeClass('dashboard-placeholder-shape')" />
-                      <view class="dashboard-placeholder-shape placeholder-value" :class="themeClass('dashboard-placeholder-shape')" />
-                    </view>
+              <view class="card dashboard-trend ui-pad-card" :class="{ 'card-dark': isDark }">
+                <view class="dashboard-stat-summary" :class="themeClass('dashboard-stat-summary')">
+                  <view v-for="n in 3" :key="n" class="dashboard-metric" :class="{ 'dashboard-metric-total': n === 1 }">
+                    <view class="dashboard-placeholder-shape placeholder-label" :class="themeClass('dashboard-placeholder-shape')" />
+                    <view class="dashboard-placeholder-shape placeholder-value" :class="themeClass('dashboard-placeholder-shape')" />
                   </view>
                 </view>
                 <view class="dashboard-placeholder-shape placeholder-chart-title" :class="themeClass('dashboard-placeholder-shape')" />
-                <view class="dashboard-placeholder-shape placeholder-plot" :class="themeClass('dashboard-placeholder-shape')" :style="{ height: readingPlotHeight + 'px' }" />
+                <WereadBarChart period-key="loading" :height="readingPlotHeight" :skeleton-bars="mode === '周' ? 7 : mode === '月' ? 31 : 12"
+                  :weekly="mode === '周'" :label-every="mode === '月' ? 7 : 1" />
               </view>
               <view class="card dashboard-ranking ui-pad-card" :class="{ 'card-dark': isDark }">
                 <view class="dashboard-placeholder-shape placeholder-chart-title" :class="themeClass('dashboard-placeholder-shape')" />
@@ -541,17 +519,17 @@ function openLink(url) {
             @change="selectTab" @refresh="refresh">
             <template #default="{ item: wereadTab }">
           <view v-if="wereadTab.label === '阅读看板'" class="weread-dashboard">
-            <view class="dashboard-filters ui-section">
-              <view class="period-options" :class="{ 'period-options-dark': isDark }" role="group" aria-label="统计周期">
+            <view class="dashboard-filters ui-section" :class="[themeClass('dashboard-filters'), { 'dashboard-filters-overall': mode === '累计' }]">
+              <view class="period-options" role="group" aria-label="统计周期">
                 <button v-for="period in periods" :key="period" hover-class="none" class="period-button" role="button" :aria-label="period"
-                  :class="{ 'period-button-selected': mode === period, 'period-button-selected-dark': mode === period && isDark }"
                   :aria-pressed="mode === period" :disabled="statsLoading || syncing" :tabindex="statsLoading || syncing ? -1 : 0"
                   @click="changeMode(period)" @keydown.enter.prevent="changeMode(period)" @keydown.space.prevent="changeMode(period)">
-                  <text class="period-label" :class="{ 'period-label-dark': isDark, 'period-label-selected': mode === period, 'period-label-selected-dark': mode === period && isDark }">{{ period }}</text>
+                  <view class="period-chip" :class="{ 'period-chip-selected': mode === period, 'period-chip-selected-dark': mode === period && isDark }">
+                    <text class="period-label" :class="{ 'period-label-dark': isDark, 'period-label-selected': mode === period, 'period-label-selected-dark': mode === period && isDark }">{{ period }}</text>
+                  </view>
                 </button>
               </view>
-              <view v-if="mode !== '累计'" class="dashboard-date dashboard-date-nav" :class="{ 'dashboard-date-nav-dark': isDark }"
-                role="group" aria-label="统计范围">
+              <view v-if="mode !== '累计'" class="dashboard-date" role="group" aria-label="统计范围">
                 <button hover-class="none" class="dashboard-date-arrow" :class="{ 'dashboard-date-arrow-disabled': previousPeriodDisabled }"
                   role="button" :aria-label="'上' + periodStep" :aria-disabled="previousPeriodDisabled"
                   :disabled="previousPeriodDisabled" :tabindex="previousPeriodDisabled ? -1 : 0"
@@ -571,37 +549,18 @@ function openLink(url) {
               </view>
             </view>
             <view class="dashboard-grid">
-              <AioChart
-                label="阅读时长趋势"
-                kind="bar"
-                :height="readingPlotHeight"
-                :period-controls="mode !== '周'"
-                :hide-period-selector="mode === '周'"
-                hide-values
-                integer-values
-                tooltip-in-header
-                :show-bar-values="mode === '周'"
-                hide-zero-bar-values
-                :labels="trend.map((item) => item.label)"
-                :series="[{ name: '阅读时长', values: trend.map((item) => item.value) }]"
-                unit="分钟"
-              >
-                <template #summary>
-                  <view class="dashboard-stat-summary" :class="{ 'dashboard-stat-summary-dark': isDark }" :aria-busy="statsLoading">
-                    <view class="dashboard-metric">
-                      <text class="secondary" :class="{ 'record-secondary-dark': isDark }">阅读时长</text>
-                      <text class="dashboard-total" :class="{ 'dashboard-value-dark': isDark }">{{ readingTime(stats.totalReadTime) }}</text>
-                    </view>
-                    <view class="dashboard-stats">
-                      <view v-for="item in secondaryStats" :key="item.label" class="dashboard-stat">
-                        <text class="stat-label" :class="{ 'record-secondary-dark': isDark }">{{ item.label }}</text>
-                        <text class="stat-value" :class="{ 'dashboard-value-dark': isDark }">{{ item.value }}</text>
-                      </view>
-                    </view>
-                    <LoadingIndicator v-if="statsLoading" floating label="正在更新阅读统计" />
+              <view class="card dashboard-trend ui-pad-card" :class="{ 'card-dark': isDark }" role="figure" aria-label="阅读时长分布">
+                <view class="dashboard-stat-summary" :class="themeClass('dashboard-stat-summary')" role="group" aria-label="阅读概览">
+                  <view v-for="(item, index) in readingMetrics" :key="item.label" class="dashboard-metric" :class="{ 'dashboard-metric-total': index === 0 }">
+                    <text class="stat-label" :class="{ 'record-secondary-dark': isDark }">{{ item.label }}</text>
+                    <text class="stat-value" :class="{ 'dashboard-value-dark': isDark }">{{ item.value }}</text>
                   </view>
-                </template>
-              </AioChart>
+                </view>
+                <text class="dashboard-trend-title" :style="appTextColor()">阅读时长分布</text>
+                <WereadBarChart :period-key="trendPeriod" :height="readingPlotHeight" :points="trend" label="各时段阅读时长"
+                  :weekly="mode === '周'" :label-every="trendLabelEvery" :empty-text="trendEmpty ? '暂无阅读趋势' : ''"
+                  :updating="statsLoading || syncing" reserve-tip-space />
+              </view>
               <view class="card dashboard-ranking ui-pad-card" :class="{ 'card-dark': isDark }">
                 <text :style="appTextColor()" class="title">阅读最多的书</text>
                 <view v-for="(item, index) in stats.readLongest || []" :key="index" class="rank-row"
@@ -763,7 +722,6 @@ function openLink(url) {
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/theme-tokens' as *;
 @use '../../styles/skeleton';
-@use '../../styles/form-control';
 
 @include type-utilities('body');
 
@@ -780,21 +738,28 @@ function openLink(url) {
 .weread-key-link { width: 100%; box-sizing: border-box; }
 
 .dashboard-filters {
+  display: flex;
+  width: 100%;
+  max-width: 400px;
+  box-sizing: border-box;
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: $space-inline;
+  border: $space-hairline solid #e8ebf1;
+  border-radius: 14px;
+  background-color: $theme-surface-light;
 }
+.dashboard-filters-dark {
+  border-color: #30343c;
+  background-color: $theme-surface-dark;
+}
+.dashboard-filters-overall { max-width: 216px; }
 .period-options {
+  display: flex;
   min-width: $space-controlMin * 4;
-  max-width: 216px;
   flex: 1;
   flex-direction: row;
-  border-radius: 12px;
-  background-color: #e7ebf2;
 }
-.period-options-dark { background-color: #1d212a; }
 .period-button {
   display: flex;
   flex-direction: row;
@@ -802,28 +767,36 @@ function openLink(url) {
   min-height: $space-controlMin;
   flex: 1;
   margin: 0;
-  padding: 0;
+  padding: 0 $space-micro;
   border: 0;
-  border-radius: 12px;
+  border-radius: 10px;
+  box-sizing: border-box;
   align-items: center;
   justify-content: center;
   @include button-background(transparent);
   @include borderless-button;
 }
-.period-button-selected { @include button-background(#dce7fc); }
-.period-button-selected-dark { @include button-background(#25334f); }
+.period-chip {
+  display: flex;
+  width: 100%;
+  height: $space-compactRowMin;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+}
+.period-chip-selected { background-color: rgba($theme-accent-light, .08); }
+.period-chip-selected-dark { background-color: rgba($theme-accent-dark, .14); }
 .period-label { @include type-style('label'); color: $text-secondary-light; }
 .period-label-dark { color: $text-secondary-dark; }
-.period-label-selected { color: $theme-accent-light; }
+.period-label-selected { color: $theme-accent-light; font-weight: type-weight('medium'); }
 .period-label-selected-dark { color: $theme-accent-dark; }
-.dashboard-date { width: 182px; flex-shrink: 0; margin-left: auto; }
-.dashboard-date-nav {
-  @include form-control.surface;
+.dashboard-date {
+  min-width: 166px;
+  flex: 1;
   display: flex;
   flex-direction: row;
   align-items: center;
 }
-.dashboard-date-nav-dark { @include form-control.dark; }
 .dashboard-date-arrow {
   display: flex;
   align-items: center;
@@ -838,20 +811,23 @@ function openLink(url) {
   @include borderless-button;
 }
 .dashboard-date-arrow-disabled { opacity: .35; }
-.dashboard-date-label { @include type-style('label'); flex: 1; color: #27272a; text-align: center; white-space: nowrap; }
+.dashboard-date-label { @include type-style('label-strong'); flex: 1; color: #27272a; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dashboard-grid { @include grid-layout; @include grid-columns(1); align-items: flex-start; gap: $space-section; }
+.dashboard-trend { width: 100%; box-sizing: border-box; }
+.dashboard-trend-title { @include type-style('body-strong'); }
 .dashboard-stat-summary {
-  position: relative;
+  display: flex;
+  flex-direction: row;
+  gap: $space-inline;
   margin-bottom: $space-card;
   padding-bottom: $space-card;
   border-bottom: $space-hairline solid #e8ebf1;
 }
 .dashboard-stat-summary-dark { border-bottom-color: #30343c; }
-.dashboard-total { @include type-style('display'); color: #27272a; font-variant-numeric: tabular-nums; }
-.dashboard-stats { flex-direction: row; margin-top: $space-inline; gap: $space-inline; }
-.dashboard-stat { flex: 1; min-width: 0; }
+.dashboard-metric { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.dashboard-metric-total { flex: 1.25; }
 .stat-label { @include type-style('caption'); color: $text-secondary-light; }
-.stat-value { @include type-style('metric-inline'); color: #27272a; font-variant-numeric: tabular-nums; }
+.stat-value { @include type-style('metric-small'); @include wrap-long-text; color: #27272a; font-variant-numeric: tabular-nums; }
 .dashboard-value-dark { color: #eeeeef; }
 
 .dashboard-placeholder { @include skeleton.pulse; }
@@ -865,7 +841,9 @@ function openLink(url) {
   align-items: center;
 }
 .placeholder-tab { width: 60px; height: type-line('label'); }
-.placeholder-control { height: $space-controlMin; border-radius: 12px; }
+.placeholder-control { height: $space-controlMin; align-items: center; justify-content: center; }
+.placeholder-period, .placeholder-range { height: type-line('label') - $space-inline; width: 60%; }
+.placeholder-range { width: 42%; }
 // 骨架条在对应文字行内留白，保留实际排版的总高度。
 .placeholder-label {
   height: type-line('caption') - $space-inline;
@@ -873,21 +851,14 @@ function openLink(url) {
   width: 56%;
   max-width: 56px;
 }
-.placeholder-total {
-  height: type-line('display') - $space-section;
-  margin: $space-fieldLabel 0;
-  width: 46%;
-  max-width: 160px;
-}
 .placeholder-value {
-  height: type-line('metric-inline') - $space-inline;
+  height: type-line('metric-small') - $space-inline;
   margin: $space-detail 0;
   width: 44%;
   max-width: 68px;
 }
-.placeholder-total, .placeholder-value, .placeholder-tab, .placeholder-chart-title { border-radius: 6px; }
+.placeholder-value, .placeholder-tab, .placeholder-chart-title { border-radius: 6px; }
 .placeholder-chart-title { height: type-line('body-strong'); width: 40%; max-width: 126px; }
-.placeholder-plot { margin-top: $space-inline; }
 
 .dashboard-ranking { width: 100%; box-sizing: border-box; }
 .rank-row { min-height: $space-controlMin; margin-top: $space-inline; flex-direction: row; align-items: center; gap: $space-inline; }
@@ -927,16 +898,13 @@ function openLink(url) {
 @media (min-width: 600px) { .weread-shelf { @include grid-columns(3); } }
 @media (min-width: 768px) {
   .dashboard-grid { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
-  .dashboard-filters { justify-content: flex-end; }
-  .dashboard-date { margin-left: 0; }
 }
 @media (min-width: 900px) { .weread-shelf { @include grid-columns(4); } }
 /* #endif */
 /* #ifdef APP */
 .dashboard-grid { flex-direction: column; align-items: stretch; }
 .dashboard-ranking { margin-top: $space-section; }
-.dashboard-filters, .weread-shelf { gap: 0; }
-.dashboard-date { margin-left: $space-inline; }
+.weread-shelf { gap: 0; }
 /* #endif */
 /* #ifdef WEB */
 .period-button:focus-visible, .dashboard-date-arrow:focus-visible, .rank-row:focus-visible, .weread-book-card:focus-visible {

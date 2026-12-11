@@ -66,6 +66,7 @@ async function pageRuntime(platform, ua = '') {
   const navigation = preprocess(fs.readFileSync(new URL('../src/services/weread-navigation.ts', import.meta.url), 'utf8')).replace(/export /g, '');
   const helper = fs.readFileSync(new URL('../src/services/weread-links.ts', import.meta.url), 'utf8').replace(/export /g, '');
   const dates = fs.readFileSync(new URL('../src/services/time-format.ts', import.meta.url), 'utf8').replace(/export /g, '');
+  const trendSource = preprocess(fs.readFileSync(new URL('../src/pages/records/services/weread-trend.ts', import.meta.url), 'utf8')).replace(/export /g, '');
   const mocks = `
     export const calls = []; export const state = { nativeOK: true };
     const ref = value => ({ value }), computed = get => ({ get value() { return get(); } });
@@ -80,7 +81,7 @@ async function pageRuntime(platform, ua = '') {
     const openWereadWeb = url => { calls.push(['native-web', url]); return true; };
     const fetchWereadBookLink = async id => { calls.push(['query', id]); return { deepLink: 'https://weread.qq.com/book-detail?type=1&v=mock-hash' }; };
   `;
-  return load(mocks + helper + navigation + dates + source + '\nexport { openRankBook, openWebBook, showWebFallback, bookLinkErrors, date, mode, timestamp, readingPeriod };');
+  return load(mocks + helper + navigation + dates + trendSource + source + '\nexport { openRankBook, openWebBook, showWebFallback, bookLinkErrors, date, mode, timestamp, stats, trend };');
 }
 
 test('实际页面统计日期不依赖 Android locale，上海零点有效且拒绝非法日期', async () => {
@@ -89,12 +90,11 @@ test('实际页面统计日期不依赖 Android locale，上海零点有效且�
   page.date.value = '2026-10-04';
   assert.equal(page.timestamp(), Date.parse('2026-10-03T16:00:00Z') / 1000);
   const monthBoundary = Date.parse('2026-09-30T16:00:00Z') / 1000;
-  page.mode.value = '年';
-  assert.equal(page.readingPeriod(monthBoundary), '10月');
-  page.mode.value = '月';
-  assert.equal(page.readingPeriod(monthBoundary), '10/1');
-  page.mode.value = '累计';
-  assert.equal(page.readingPeriod(monthBoundary), '2026年');
+  page.stats.value = { readTimes: { [monthBoundary]: 60 } };
+  for (const [mode, detail] of [['年', '2026年10月'], ['月', '10月1日'], ['累计', '2026年']]) {
+    page.mode.value = mode;
+    assert.deepEqual(page.trend.value.filter(point => point.seconds > 0).map(point => [point.detail, point.seconds]), [[detail, 60]]);
+  }
   page.mode.value = '年';
   for (const value of ['10/4/2026', '2026-02-30', '', 'NaN']) {
     page.date.value = value;

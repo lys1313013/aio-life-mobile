@@ -6,7 +6,7 @@ const path = require('node:path');
 const cover = fs.readFileSync(path.join(__dirname, '../../src/static/book.png'));
 const bookCover = fs.readFileSync(path.join(__dirname, '../../src/static/reading-cover.jpg'));
 const videoCoverUrl = 'https://fixtures.example/fixture-cover.png';
-const wereadCoverUrl = 'https://fixtures.example/weread-fixture-cover.jpg';
+const wereadCoverPath = '/api/f/' + 'a'.repeat(64) + '.jpg';
 
 for (const width of [390, 768, 1280]) for (const colorScheme of ['light', 'dark']) {
   test(`媒体封面和进度 ${width} ${colorScheme}`, async ({ page }, info) => {
@@ -43,10 +43,10 @@ for (const width of [390, 768, 1280]) for (const colorScheme of ['light', 'dark'
     await expect(page).toHaveURL(/pages\/records\/video$/);
 
     await page.clock.install({ time: new Date('2026-11-11T10:00:00Z') });
-    await page.route(wereadCoverUrl, route => route.fulfill({ contentType: 'image/jpeg', body: bookCover }));
+    await page.route('**' + wereadCoverPath, route => route.fulfill({ contentType: 'image/jpeg', body: bookCover }));
     const books = Array.from({ length: 8 }, (_, i) => ({
       bookId: `fixture-${i}`, title: `模拟书籍 ${i + 1}：长标题的阅读与思考`, author: '模拟作者',
-      finishReading: i % 3 === 0 ? 1 : 0, cover: i % 3 ? wereadCoverUrl : '',
+      finishReading: i % 3 === 0 ? 1 : 0, cover: i % 3 ? wereadCoverPath : '',
     }));
     const readTimes = Object.fromEntries([10, 18, 32].map((value, index) => [
       Date.UTC(2026, 10, 9 + index) / 1000 - 8 * 3600, value * 60,
@@ -58,8 +58,11 @@ for (const width of [390, 768, 1280]) for (const colorScheme of ['light', 'dark'
     } } }));
     await page.goto('/#/pages/records/weread');
     await expect(page.locator('.dashboard-metric').first()).toContainText('1小时');
-    const chart = page.getByRole('figure', { name: '阅读时长趋势' });
-    await expect(chart.locator('.chart-extreme-label')).toHaveText(['10', '18', '32']);
+    const chart = page.getByRole('figure', { name: '阅读时长分布' });
+    await expect(chart.locator('.weread-stats-bar')).toHaveCount(3);
+    for (const [index, value] of [10, 18, 32].entries()) {
+      await expect(chart.getByRole('button', { name: `11月${9 + index}日，${value} 分钟`, exact: true })).toBeVisible();
+    }
     await stableBox(chart);
     await page.screenshot({ path: info.outputPath('weread-dashboard.png') });
     await page.getByRole('button', { name: '我的书架', exact: true }).click();

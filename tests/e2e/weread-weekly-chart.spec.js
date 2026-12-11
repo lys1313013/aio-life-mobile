@@ -1,10 +1,15 @@
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
 const fs = require('node:fs');
-const { detail, section } = require('../../src/styles/spacing.json');
+const { detail, section, controlMin } = require('../../src/styles/spacing.json');
+const { roles } = require('../../src/styles/typography.json');
 
 const minutes = [3, 6, 8, 8, 0, 9, 26];
 const ok = data => ({ json: { code: 0, message: null, data } });
+const menuFixtures = {
+  'GET /api/auth/secondary-lock/menus': ok([]),
+  'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+};
 // 同一瞬间在 UTC 是周日、上海是周一；fixture 必须对应浏览器选中的本地日期。
 for (const [timezoneId, mondayDay] of [['UTC', 9], ['Asia/Shanghai', 16]]) {
 test.describe(`浏览器时区 ${timezoneId}`, () => {
@@ -26,13 +31,14 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     let releaseSync;
     const syncResponse = new Promise(resolve => { releaseSync = resolve; });
     apiMock({
-      'GET /api/auth/secondary-lock/menus': ok([]),
+      ...menuFixtures,
       'GET /api/weread/connection': ok({ connected: true }),
       'POST /api/weread/sync': async request => {
         syncMode = new URL(request.url()).searchParams.get('mode');
         await syncResponse;
         return ok({
-          shelf: { books: [] }, notebooks: { books: [] }, stats: { readTimes },
+          shelf: { books: [] }, notebooks: { books: [] },
+          stats: { readTimes, totalReadTime: 3600, readDays: 6, dayAverageReadTime: 600, readStat: [{ stat: '读完', counts: 3 }] },
         });
       },
     });
@@ -44,25 +50,43 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       placeholderChart = await skeleton.locator('.dashboard-grid .card').first().boundingBox();
       const metricGaps = await skeleton.locator('.placeholder-label').evaluateAll(labels => labels.map(label =>
         label.nextElementSibling.getBoundingClientRect().top - label.getBoundingClientRect().bottom));
-      expect(metricGaps).toHaveLength(4);
+      expect(metricGaps).toHaveLength(3);
       expect(metricGaps.every(gap => gap >= detail)).toBe(true);
       fs.mkdirSync('artifacts/weread-weekly-chart', { recursive: true });
       await page.screenshot({ path: `artifacts/weread-weekly-chart/${timezoneId.replace('/', '-')}-${width}-${theme}-loading.png`, animations: 'disabled' });
     } finally {
       releaseSync();
     }
-    const chart = page.getByRole('figure', { name: '阅读时长趋势' });
-    await expect(chart.locator('.chart-extreme-label')).toHaveText(minutes.filter(Boolean).map(String));
+    const chart = page.getByRole('figure', { name: '阅读时长分布' });
+    const overview = chart.getByRole('group', { name: '阅读概览' });
+    await expect(overview.locator('.stat-label')).toHaveText(['阅读时长', '阅读天数', '日均阅读']);
+    await expect(overview.locator('.stat-value')).toHaveText(['1小时', '6 天', '10分钟']);
+    await expect(overview.getByText('1小时', { exact: true })).toHaveCSS('font-size', roles['metric-small'].size + 'px');
+    await expect(overview.getByText('1小时', { exact: true })).toHaveCSS('font-weight', String(roles['metric-small'].weight));
+    await expect(overview.getByText('已读完', { exact: true })).toHaveCount(0);
+    await expect(chart.locator('.weread-stats-bar')).toHaveCount(minutes.filter(Boolean).length);
+    const days = chart.getByRole('button');
+    await expect(days).toHaveCount(7);
+    for (const [index, value] of minutes.entries()) {
+      const name = `11月${mondayDay + index}日，${value ? value + ' 分钟' : '未阅读'}`;
+      await expect(days.nth(index)).toHaveAccessibleName(name);
+    }
+    await expect(days.nth(4).locator('.weread-stats-bar')).toHaveCount(0);
+    expect((await days.first().boundingBox()).height).toBeGreaterThanOrEqual(controlMin);
     expect(syncMode).toBe('weekly');
     await expect(page.getByRole('button', { name: '周', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('status', { name: /^统计周 / })).toHaveText(`11/${mondayDay} – 11/${mondayDay + 6}`);
-    await expect(chart.locator('.chart-x-label')).toHaveText(Array.from({ length: 7 }, (_, index) => `11/${mondayDay + index}`));
-    await expect(chart.locator('.chart-selected-label, .mini-chart-values, .chart-tooltip')).toHaveCount(0);
+    await expect(chart.locator('.weread-stats-label')).toHaveText(Array.from({ length: 7 }, (_, index) => `11/${mondayDay + index}`));
+    await expect(chart.getByRole('status')).toHaveCount(0);
+    const bar = chart.locator('.weread-stats-bar').first();
+    await expect(bar).toHaveCSS('background-color', 'rgb(52, 166, 255)');
+    await expect(bar).toHaveCSS('border-top-left-radius', '4px');
+    await expect(bar).toHaveCSS('border-bottom-left-radius', '0px');
     await expect(page.getByText('暂无阅读排行', { exact: true })).toBeVisible();
     const chartBox = await stableBox(chart);
     expect(Math.abs(placeholderChart.y - chartBox.y)).toBeLessThanOrEqual(section);
     expect(Math.abs(placeholderChart.height - chartBox.height)).toBeLessThanOrEqual(section);
-    await chart.screenshot({ path: `artifacts/weread-weekly-chart/${timezoneId.replace('/', '-')}-${width}-${theme}.png` });
+    await chart.screenshot({ path: `artifacts/weread-weekly-chart/${timezoneId.replace('/', '-')}-${width}-${theme}.png`, animations: 'disabled' });
   });
 }
 });
@@ -74,7 +98,7 @@ test('微信读书左右逐期切换，失败后重试同一周期', async ({ pa
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'weread-chart-fixture'));
   const requests = [];
   apiMock({
-    'GET /api/auth/secondary-lock/menus': ok([]),
+    ...menuFixtures,
     'GET /api/weread/connection': ok({ connected: true }),
     'POST /api/weread/sync': ok({ shelf: { books: [] }, notebooks: { books: [] }, stats: { totalReadTime: 3600 } }),
     'GET /api/weread/stats': request => {
@@ -86,7 +110,7 @@ test('微信读书左右逐期切换，失败后重试同一周期', async ({ pa
   });
   const baseTime = (year, month, day) => String(Date.UTC(year, month - 1, day) / 1000 - 8 * 3600);
   await page.goto('/#/pages/records/weread');
-  const chart = page.getByRole('figure', { name: '阅读时长趋势' });
+  const chart = page.getByRole('figure', { name: '阅读时长分布' });
   const range = page.getByRole('group', { name: '统计范围' });
   const period = range.getByRole('status');
   const previousWeek = range.getByRole('button', { name: '上一周', exact: true });
@@ -157,7 +181,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     let releaseMonth;
     const monthResponse = new Promise(resolve => { releaseMonth = resolve; });
     apiMock({
-      'GET /api/auth/secondary-lock/menus': ok([]),
+      ...menuFixtures,
       'GET /api/weread/connection': ok({ connected: true }),
       'POST /api/weread/sync': ok({
         shelf: { books: [] }, notebooks: { books: [] },
@@ -170,25 +194,27 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       },
     });
     await page.goto('/#/pages/records/weread');
-    const chart = page.getByRole('figure', { name: '阅读时长趋势' });
+    const chart = page.getByRole('figure', { name: '阅读时长分布' });
     const monthButton = page.getByRole('button', { name: '月', exact: true });
     await expect(chart).toContainText('1小时');
     const initialBox = await stableBox(chart);
+    const ranking = page.locator('.card').filter({ hasText: '阅读最多的书' });
+    const initialRanking = await stableBox(ranking);
+    await expect(chart).toContainText('暂无阅读趋势');
     await monthButton.click();
     try {
       await expect(chart.getByRole('status', { name: '正在更新阅读统计' })).toBeVisible();
       await expect(chart).toContainText('1小时');
-      await expect(chart.locator('.chart-x-label').first()).toHaveText('11/23');
+      await expect(chart.locator('.weread-stats-label').first()).toHaveText('11/23');
       expect((await chart.boundingBox()).height).toBeCloseTo(initialBox.height, 0);
+      expect((await ranking.boundingBox()).y).toBeCloseTo(initialRanking.y, 0);
     } finally {
       releaseMonth();
     }
     await expect(monthButton).toHaveAttribute('aria-pressed', 'true');
     await expect(chart).toContainText('2小时');
-    const extremes = chart.locator('.chart-extreme-label');
-    const ranking = page.locator('.card').filter({ hasText: '阅读最多的书' });
-    await expect(extremes).toHaveText(['250', '2']);
-    await expect(chart.locator('.chart-x-label').first()).toHaveText('11/1');
+    await expect(chart.locator('.weread-stats-bar')).toHaveCount(25);
+    await expect(chart.locator('.weread-stats-label')).toHaveText(['1', '8', '15', '22', '29']);
     await expect(ranking.getByText('模拟阅读排行第二本')).toBeVisible();
     await expect(ranking.locator('.rank-row').last()).toContainText('未知书籍');
     await expect(ranking.locator('.rank-row').last().locator('.cover-placeholder')).toBeVisible();
@@ -201,16 +227,21 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       expect(rankingBox.y - (chartBox.y + chartBox.height)).toBeCloseTo(section, 0);
     }
 
-    const canvas = chart.locator('.aio-chart-canvas');
-    const canvasBox = await canvas.boundingBox();
-    await canvas.click({ position: { x: canvasBox.width - 12, y: canvasBox.height / 2 } });
-    const tooltip = chart.getByRole('tooltip');
-    await expect(tooltip).toHaveText('250分钟');
+    const peakDay = chart.getByRole('button', { name: '11月25日，4 小时 10 分', exact: true });
+    const peak = peakDay.locator('.weread-stats-bar');
+    const short = chart.getByRole('button', { name: '11月7日，2 分钟', exact: true }).locator('.weread-stats-bar');
+    await peakDay.click();
+    const tooltip = chart.getByRole('status');
+    await expect(tooltip).toHaveText('11月25日 · 4 小时 10 分');
+    const peakBox = await stableBox(peak);
+    const shortBox = await stableBox(short);
+    expect(peakBox.height).toBeGreaterThan(shortBox.height);
+    expect(peakBox.y + peakBox.height).toBeCloseTo(shortBox.y + shortBox.height, 0);
     const tipBox = await tooltip.boundingBox();
-    expect(tipBox.y + tipBox.height).toBeLessThanOrEqual((await extremes.first().boundingBox()).y);
+    expect(tipBox.y + tipBox.height).toBeLessThanOrEqual(peakBox.y);
     expect((await chart.boundingBox()).height).toBeCloseTo(chartBox.height, 0);
-    await chart.getByRole('slider').press('ArrowLeft');
-    await expect(tooltip).toHaveText('36分钟');
+    await chart.getByRole('button', { name: '11月24日，36 分钟', exact: true }).press('Enter');
+    await expect(tooltip).toHaveText('11月24日 · 36 分钟');
 
     fs.mkdirSync('artifacts/weread-chart-review', { recursive: true });
     await page.screenshot({ path: `artifacts/weread-chart-review/mobile-month-${width}-${theme}.png` });
