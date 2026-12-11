@@ -10,7 +10,8 @@
     "services/card-order.ts",
     "services/records/record-pin.ts",
     "services/dictionary.ts",
-    "services/admin/contract.ts"
+    "services/admin/contract.ts",
+    "services/binding-platforms.ts"
   ],
   "chartRuntime": {
     "root": "chart-runtime",

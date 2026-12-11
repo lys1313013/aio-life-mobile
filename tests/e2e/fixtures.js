@@ -9,6 +9,7 @@ function dashboardFixture(path) {
   if (path === '/api/message/unread-count') return { count: 0 };
   if (path === '/api/home/cards') return homeCardFixture();
   if (path === '/api/auth/secondary-lock/menus') return [];
+  if (path === '/api/menu/visuals') return { menus: [], cards: {}, bindingRequiredPaths: [] };
   if (path === '/api/dashboard/tasks') return tasks;
   if (path.startsWith('/api/dashboard/card/')) {
     const item = tasks.find(t => path.endsWith(t.type));

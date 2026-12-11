@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { onHide, onLaunch } from '@dcloudio/uni-app'
+import { onHide, onLaunch, onShow } from '@dcloudio/uni-app'
 import { restoreSession } from './services/session.ts'
 import { installUnlockLifecycle, invalidateUnlocks } from './services/secondary-lock.ts'
 import { needsMenuCheck, checkMenuAccess, installMenuAccessWarmup } from './services/menu-access.ts'
+
+import { refreshBindingNavigation } from './services/binding-navigation.ts'
+import { request } from './services/api.ts'
 
 import { initializeTheme } from './services/theme.ts'
 // #ifdef WEB
@@ -18,6 +21,18 @@ import { installMiniProgramUpdates } from './services/mini-program-updates.ts'
 onLaunch(() => { installUnlockLifecycle(needsMenuCheck, checkMenuAccess); initializeTheme(); restoreSession(); installMenuAccessWarmup() })
 // #ifdef MP-WEIXIN
 onLaunch(() => installMiniProgramUpdates(uni))
+// #endif
+// #ifdef WEB
+onLaunch(() => document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') void refreshBindingNavigation(request)
+}))
+// #endif
+// #ifndef WEB
+let appShown = false
+onShow(() => {
+  if (appShown) void refreshBindingNavigation(request)
+  appShown = true
+})
 // #endif
 onHide(invalidateUnlocks)
 </script>

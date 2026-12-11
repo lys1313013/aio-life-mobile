@@ -12,7 +12,7 @@ export function createMenuVisuals(state, identity) {
   let generation = 0, pending = null, updatedAt = 0, lastFetch = null
   function clear() {
     generation++; pending = null; updatedAt = 0; lastFetch = null
-    Object.assign(state, { menus: [], cards: {}, ready: false, loading: false, error: '' })
+    Object.assign(state, { menus: [], cards: {}, bindingRequiredPaths: [] as string[], ready: false, loading: false, error: '' })
   }
   function load(fetch, force = false) {
     lastFetch = fetch
@@ -26,7 +26,11 @@ export function createMenuVisuals(state, identity) {
         const data = await fetch('/menu/visuals?client=mobile')
         if (!current()) return
         if (!Array.isArray(data?.menus) || !data?.cards || typeof data.cards !== 'object') throw Error('菜单配置异常，请重试')
-        state.menus = data.menus; state.cards = data.cards; state.ready = true; updatedAt = Date.now()
+        const paths = data.bindingRequiredPaths
+        if (paths !== undefined && (!Array.isArray(paths) || paths.some(path => typeof path !== 'string')))
+          throw Error('菜单配置异常，请重试')
+        state.menus = data.menus; state.cards = data.cards
+        state.bindingRequiredPaths = paths ?? []; state.ready = true; updatedAt = Date.now()
       } catch (error) {
         if (current()) state.error = error.message || '加载失败'
       } finally {
@@ -47,6 +51,6 @@ export function createMenuVisuals(state, identity) {
   }
 }
 
-export const menuVisualState = reactive({ menus: [], cards: {}, ready: false, loading: false, error: '' })
+export const menuVisualState = reactive({ menus: [], cards: {}, bindingRequiredPaths: [] as string[], ready: false, loading: false, error: '' })
 export const menuVisuals = createMenuVisuals(menuVisualState, () => session.token)
 watch(() => session.token, () => menuVisuals.clear(), { flush: 'sync' })

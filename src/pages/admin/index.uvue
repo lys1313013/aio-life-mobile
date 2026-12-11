@@ -28,6 +28,7 @@ import ConfirmAction from '../../components/ConfirmAction.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import FormField from '../../components/FormField.uvue';
 import FormActions from '../../components/FormActions.uvue';
+import { platforms } from '../../services/binding-platforms.ts';
 import { themeClass } from '../../services/theme.ts';
 import { fetchUser } from '../../services/api.ts';
 import { session, restoreSession } from '../../services/session.ts';
@@ -250,6 +251,7 @@ async function load(more = false, refresh = false) {
   }
 }
 function fieldOptions(field) {
+  if (field.key === 'requiredBindingPlatform') return [{ label: '不限制', value: '' }, ...platforms];
   if (field.options.length) return field.options;
   if (field.key === 'dictTypeId' || field.key === 'dictType') return options.value;
   if (field.key === 'parentId')
@@ -294,7 +296,10 @@ function edit(row = null, parentId = '') {
   if (kind.value === 'menus') {
     form.value.title = row?.meta?.title || '';
     form.value.icon = row?.meta?.icon || '';
-    form.value.metaText = JSON.stringify(row?.meta || {}, null, 2);
+    const meta = { ...row?.meta };
+    form.value.requiredBindingPlatform = meta.requiredBindingPlatform || '';
+    delete meta.requiredBindingPlatform;
+    form.value.metaText = JSON.stringify(meta, null, 2);
   }
   editorError.value = '';
   opened.value = true;

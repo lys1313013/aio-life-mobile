@@ -4,7 +4,7 @@ import { bytesToHex } from '@noble/hashes/utils'
 import { session } from './session.ts'
 
 // 目录使用当前展示端配置，旧缓存不能用于当前导航。
-const storageKey = 'aio-life-mobile.life-catalog.v5'
+const storageKey = 'aio-life-mobile.life-catalog.v6'
 // 目录先展示缓存，超过 60 分钟再后台校验；只保存登录指纹。
 const REFRESH_INTERVAL_MS = 60 * 60 * 1000
 let snapshot: any[] | null = null

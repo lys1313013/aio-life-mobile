@@ -1,3 +1,4 @@
+import { ACCOUNT_BINDINGS_PAGE } from './binding-navigation.ts'
 import { reactive, ref, watch } from 'vue'
 import { session } from './session.ts'
 // #if defined(APP) || defined(WEB)
@@ -58,7 +59,8 @@ export function installUnlockLifecycle(needsCheck?: (url: string) => boolean, ch
         try { resumeNavigation(name, options) } finally { resuming = false }
       }).catch((error) => {
         if (revision !== navigationRevision) return
-        if (error.message !== '已取消解锁') uni.showToast({ title: error.message || '菜单锁检查失败，请重试', icon: 'none' })
+        if (error.name === 'BindingRequiredError') uni.navigateTo({ url: ACCOUNT_BINDINGS_PAGE })
+        else if (error.message !== '已取消解锁') uni.showToast({ title: error.message || '菜单锁检查失败，请重试', icon: 'none' })
         const result = { errMsg: name + ':fail ' + error.message }
         options.fail?.(result)
         options.complete?.(result)

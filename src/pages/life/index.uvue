@@ -7,11 +7,12 @@ import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import { lifeCatalogNeedsRefresh, lifeCatalogRevision } from '../../services/life-catalog-cache.ts';
 import AppIcon from '../../components/AppIcon.uvue'
 import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { onShow, onHide } from "@dcloudio/uni-app";
 import PageHeader from "../../components/PageHeader.uvue";
 import AdaptiveModal from "../../components/AdaptiveModal.uvue";
-import { menuVisuals } from "../../services/menu-visuals.ts";
+import { bindingNavigationRevision } from '../../services/binding-navigation.ts';
+import { menuVisuals, menuVisualState } from "../../services/menu-visuals.ts";
 import { request } from "../../services/api.ts";
 import LifeMenuIcon from "../../components/LifeMenuIcon.uvue";
 import { restoreSession, session } from "../../services/session.ts";
@@ -54,7 +55,9 @@ let active = false;
 let epoch = 0;
 let account = "";
 const catalogLoaded = ref(false);
-const sections = computed(() => catalogSections(catalog.value, query.value));
+const sections = computed(() => catalogSections(
+  catalog.value.filter(item => !menuVisualState.bindingRequiredPaths.includes(item.path)), query.value,
+));
 const available = computed(() => catalogLoaded.value);
 const canEdit = computed(
   () => available.value && !catalogLoading.value && !catalogError.value && !quickLoading.value && !quickError.value,
@@ -169,6 +172,16 @@ onShow(() => {
   }
   if (lifeCatalogNeedsRefresh() || catalogError.value) loadPart("catalog");
   if (editRequested) loadPart("quick");
+});
+watch(bindingNavigationRevision, () => {
+  if (!active || !session.token) return;
+  epoch++;
+  catalogLoading.value = false;
+  quickLoading.value = false;
+  void loadPart("catalog");
+  if (editing.value) {
+    draft.value = draft.value.filter(item => !menuVisualState.bindingRequiredPaths.includes(item.path));
+  }
 });
 onHide(() => {
   active = false;

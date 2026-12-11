@@ -28,6 +28,7 @@ const refreshTheme = useRefreshTheme()
 import { nextTick, computed, getCurrentInstance, reactive, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { homeCards, homeCardPreferences } from '../../services/home-cards.ts'
 import { homeDataRevision } from '../../services/home-refresh.ts'
+import { bindingNavigationRevision } from '../../services/binding-navigation.ts'
 import { cachedMenuAccess, loadMenuAccess } from '../../services/menu-access-cache.ts'
 import { createHomeRefreshScheduler, homeSectionRefreshSeconds } from './services/refresh-scheduler.ts'
 import { openExternalLink } from '../../services/external-link.ts'
@@ -35,7 +36,7 @@ import { isMenuUnlocked } from '../../services/secondary-lock.ts'
 import { unlockHomeCard } from './services/card-unlock.ts'
 import { onShow, onHide, onUnload, onResize } from '@dcloudio/uni-app'
 import DashboardAction from '../../components/DashboardAction.uvue'
-import { menuVisuals } from '../../services/menu-visuals.ts'
+import { menuVisuals, menuVisualState } from '../../services/menu-visuals.ts'
 import DashboardSection from '../../components/DashboardSection.uvue'
 // #ifndef WEB
 import PageHeader from '../../components/PageHeader.uvue'
@@ -180,7 +181,8 @@ const errorText = ref('')
 const cards = ref<OverviewCard[]>([])
 const overview = reactive({ loading: false, error: '', loaded: false })
 const savedQuickLinks = ref<QuickLink[]>([])
-const links = computed(() => savedQuickLinks.value.filter(item => item.isEnabled === 1))
+const links = computed(() => savedQuickLinks.value.filter(item => item.isEnabled === 1
+  && !menuVisualState.bindingRequiredPaths.includes(item.path)))
 function openQuickNavEditor(startPicker = false) {
   if (!states.links.loaded || quickNavEditing.value) return
   sectionVersions.links = (sectionVersions.links || 0) + 1
@@ -552,6 +554,11 @@ function showHome() {
   if (!states.time.loading) prefetchTimeNeighbours()
   syncHomeSchedule(); homeScheduler.resume()
 }
+watch(bindingNavigationRevision, () => {
+  if (!active || !pageShown || !session.token || !dependenciesLoadedAt.value) return
+  void loadOverview()
+  if (sectionEnabled('links')) void loadSection('links', true)
+})
 function suspendHome(closeOtherEditors = true) {
   homeScheduler.pause(); cardOrder.cancel(); timeSwipe.cancel()
   timePreloads.clear()

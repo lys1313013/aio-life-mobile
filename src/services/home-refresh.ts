@@ -6,6 +6,13 @@ export function onHomeDataChange(listener: (keys: string[]) => void) {
   return () => { listeners.delete(listener) }
 }
 export function homeDataRevision(key: string) { return revisions[key] || 0 }
+export function invalidateHomeBindingNavigation() {
+  publish(['access', 'links', 'overview', 'weread', 'commits'])
+}
+function publish(changed: string[]) {
+  for (const key of changed) revisions[key] = homeDataRevision(key) + 1
+  if (changed.length) for (const listener of listeners) listener(changed)
+}
 export function invalidateHomeAfterWrite(path: string, method: string) {
   if (method === 'GET') return
   const root = path.split('?')[0].split('/')[1]
@@ -27,7 +34,5 @@ export function invalidateHomeAfterWrite(path: string, method: string) {
     user: ['profile'], userbinds: ['profile', 'overview', 'weread'],
     auth: ['access'],
   }
-  const changed = keys[root] || []
-  for (const key of changed) revisions[key] = homeDataRevision(key) + 1
-  if (changed.length) for (const listener of listeners) listener(changed)
+  publish(keys[root] || [])
 }

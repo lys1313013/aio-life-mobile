@@ -1,9 +1,15 @@
 import { computed, ref, watch } from 'vue'
 import { request } from './api.ts'
-import { isBusinessDestination, lockedMenuPaths } from './life-catalog.ts'
+import { isBusinessDestination, lockedMenuPaths, matchesNativeMenu } from './life-catalog.ts'
 import { requestUnlock, unlockNavigationRevision, isMenuUnlocked, setMenuChecking } from './secondary-lock.ts'
 import { session } from './session.ts'
 import { cachedMenuAccess, loadMenuAccess } from './menu-access-cache.ts'
+import { menuVisuals, menuVisualState } from './menu-visuals.ts'
+import { ACCOUNT_BINDINGS_PAGE } from './binding-navigation.ts'
+
+function requiresBinding(url: string) {
+  return menuVisualState.bindingRequiredPaths.some(path => matchesNativeMenu(url, path))
+}
 
 function currentPageUrl() {
   // #ifdef WEB
@@ -26,7 +32,9 @@ export function useMenuPageDisplay() {
   const initialized = ref(false)
   const config = ref<Awaited<ReturnType<typeof loadMenuAccess>> | null>(null)
   const loading = ref(false)
-  const ready = computed(() => initialized.value && (!needsMenuCheck(path.value) || !!config.value))
+  const ready = computed(() => initialized.value && (!needsMenuCheck(path.value)
+    || (!!config.value && menuVisualState.ready)))
+  const bindingRequired = computed(() => ready.value && requiresBinding(path.value))
   const locked = computed(() => config.value
     ? lockedMenuPaths(path.value, config.value.menus, config.value.ids).some(menu => !isMenuUnlocked(menu))
     : false)
@@ -39,7 +47,7 @@ export function useMenuPageDisplay() {
     const token = session.token
     loading.value = true
     try {
-      const current = await loadMenuAccess(request)
+      const [current] = await Promise.all([loadMenuAccess(request), menuVisuals.load(request)])
       if (session.token === token) config.value = current
     } catch (_) {
       // 配置读取失败时保留页面占位，可手动重试。
@@ -54,9 +62,11 @@ export function useMenuPageDisplay() {
   })
   async function unlock() {
     if (!ready.value) await refresh()
-    if (locked.value) await checkMenuAccess(path.value)
+    if (bindingRequired.value) {
+      uni.navigateTo({ url: ACCOUNT_BINDINGS_PAGE })
+    } else if (locked.value) await checkMenuAccess(path.value)
   }
-  return { ready, locked, loading, refresh, unlock }
+  return { ready, locked, bindingRequired, loading, refresh, unlock }
 }
 
 let warmupInstalled = false
@@ -78,16 +88,22 @@ export async function checkMenuAccess(url: string) {
   const revision = unlockNavigationRevision()
   const current = () => token === session.token && revision === unlockNavigationRevision()
   let config = cachedMenuAccess()
-  if (!config) {
+  if (!config || !menuVisualState.ready) {
     setMenuChecking(true)
     try {
-      config = await loadMenuAccess(request)
+      const [currentConfig] = await Promise.all([loadMenuAccess(request), menuVisuals.load(request)])
+      config = currentConfig
     } finally {
-      // 旧检查结束时不能收起新检查的 loading。
       if (current()) setMenuChecking(false)
     }
   }
   if (!current()) throw new Error('页面已变化，请重新操作')
+  if (!menuVisualState.ready) throw new Error(menuVisualState.error || '菜单加载失败，请重试')
+  if (requiresBinding(url)) {
+    const error = new Error('请先绑定对应账号')
+    error.name = 'BindingRequiredError'
+    throw error
+  }
   const paths = lockedMenuPaths(url, config.menus, config.ids)
   for (const path of paths) {
     if (!isMenuUnlocked(path)) await requestUnlock(path, token)

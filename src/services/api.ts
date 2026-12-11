@@ -1,4 +1,5 @@
 import { menuVisuals } from './menu-visuals.ts'
+import { isAccountBindingWrite, refreshBindingNavigation } from './binding-navigation.ts'
 import { minimalRequestPayload } from './api-payload.ts'
 import { isAttachmentKey, readResponse, readUser } from './contract.ts'
 import { clearSession, saveToken, session } from './session.ts'
@@ -73,6 +74,8 @@ export function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELET
                 invalidatePageAfterWrite(path, method)
                 if (path === '/expense' && method === 'POST' && payload?.newDevice) invalidatePageAfterWrite('/device', method)
               }
+              if (token && token === session.token && result !== false && isAccountBindingWrite(path, method))
+                void refreshBindingNavigation(request, true)
               resolve(result)
             } catch (error) {
               if (error.name === 'SecondaryLockRequiredError' && token && session.token === token) invalidateMenuAccessCache()

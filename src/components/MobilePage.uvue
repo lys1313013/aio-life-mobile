@@ -12,7 +12,7 @@ const props = withDefaults(defineProps<{ fullBleed?: boolean; dragScrolling?: bo
   requiresAuth: true,
 });
 const display = useMenuPageDisplay();
-const pageVisible = computed(() => !props.requiresAuth || (display.ready.value && !display.locked.value));
+const pageVisible = computed(() => !props.requiresAuth || (display.ready.value && !display.locked.value && !display.bindingRequired.value));
 const scrollEnabled = computed(() => {
   // H5 仅在 scroll-y 开启时接受 scroll-top；拖动手势自身阻止默认滚动。
   // #ifdef WEB
@@ -30,7 +30,7 @@ onMounted(() => {
 });
 function retryPageAccess() {
   void display.unlock().catch((error) => {
-    if (error.message !== '已取消解锁') uni.showToast({ title: error.message || '菜单锁检查失败，请重试', icon: 'none' });
+    if (error.message !== '已取消解锁') uni.showToast({ title: error.message || '菜单检查失败，请重试', icon: 'none' });
   });
 }
 const emit = defineEmits(['refresh', 'reachbottom', 'scroll']);
@@ -38,7 +38,7 @@ const emit = defineEmits(['refresh', 'reachbottom', 'scroll']);
 <template>
   <view class="mobile-page" :class="[themeClass('mobile-page'), { 'mobile-page-paper': paper }, themeClass({ 'mobile-page-paper': paper })]">
     <view v-if="!pageVisible" class="mobile-page-locked">
-      <MobileButton v-if="!display.loading.value" :label="display.ready.value ? '解锁页面' : '重新加载菜单锁'" @click="retryPageAccess" />
+      <MobileButton v-if="!display.loading.value" :label="display.bindingRequired.value ? '去绑定账号' : display.ready.value ? '解锁页面' : '重新加载菜单'" @click="retryPageAccess" />
     </view>
     <view v-else-if="fullBleed" class="mobile-page-full-bleed"><slot /></view>
     <scroll-view
