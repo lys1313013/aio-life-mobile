@@ -20,7 +20,7 @@ import { isDark } from '../../services/theme.ts'
 import { useWindowResize } from '../../services/window-resize.ts'
 import { wereadWebLink } from '../../services/weread-links.ts'
 import { tryOpenWereadApp, prepareWereadWebTarget } from '../../services/weread-navigation.ts'
-const props = defineProps<{ active: boolean; preparing?: boolean; sorting?: boolean; height?: number; maxHeight?: number; tablet?: boolean }>()
+const props = defineProps<{ active: boolean; layoutVisible: boolean; preparing?: boolean; sorting?: boolean; height?: number; maxHeight?: number; tablet?: boolean }>()
 const viewportWidth = ref(0)
 const compactShelf = computed(() => !!props.tablet && !!props.height && props.height <= businessCardMaxHeight)
 const shelfWidth = computed(() => wereadShelfWidth(viewportWidth.value || 300, compactShelf.value))
@@ -46,7 +46,7 @@ const opening = ref(''), openingError = ref(''), webFallback = ref('')
 let generation = 0, updatedAt = 0, revision = -1, pending: Promise<void> | null = null
 const route = '/pages/records/weread'
 const available = computed(() => !!menuVisualState.cards['section.weread']?.menuId)
-const visible = computed(() => !!session.token && available.value && (connected.value !== false || !!error.value || locked.value))
+const visible = computed(() => props.layoutVisible && !!session.token && available.value && (connected.value !== false || !!error.value || locked.value))
 watch(visible, value => { emit('visibility', value); if (value) void measureViewport() }, { immediate: true })
 function invalidate(clear = false) {
   pageGeneration++; loadingMore.value = false; moreError.value = ''

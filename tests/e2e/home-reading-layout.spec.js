@@ -1,5 +1,8 @@
 const { test, expect } = require('./support/test');
 const spacing = require('../../src/styles/spacing.json');
+const coverBase = 'https://fixtures.example/reading-covers/';
+const titles = ['模拟阅读', '模拟哲学', '模拟思考', '模拟故事', '模拟文集'];
+const colors = ['#a53648', '#e8bd4e', '#ddd9ce', '#8bc9ca'];
 
 function gate() {
   let release;
@@ -7,12 +10,12 @@ function gate() {
   return { promise, release };
 }
 function cover(title, color, width = 100) {
-  return 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="150"><rect width="100%" height="100%" fill="${color}"/><path d="M8 0v150" stroke="#000" opacity=".15"/><rect x="16" y="30" width="70%" height="55" fill="#fff" opacity=".85"/><text x="22" y="55" font-size="10" fill="#333">${title}</text><text x="22" y="72" font-size="7" fill="#666">SIMULATED BOOK</text></svg>`);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="150"><rect width="100%" height="100%" fill="${color}"/><path d="M8 0v150" stroke="#000" opacity=".15"/><rect x="16" y="30" width="70%" height="55" fill="#fff" opacity=".85"/><text x="22" y="55" font-size="10" fill="#333">${title}</text><text x="22" y="72" font-size="7" fill="#666">SIMULATED BOOK</text></svg>`;
 }
 function rows() {
-  return ['模拟阅读', '模拟哲学', '模拟思考', '模拟故事', '模拟文集'].map((title, index) => ({
+  return titles.map((title, index) => ({
     id: String(index + 1), title, status: index < 2 ? 'in_progress' : 'not_started',
-    coverImgUrl: index === 4 ? null : cover(title, ['#a53648', '#e8bd4e', '#ddd9ce', '#8bc9ca', '#ecd3a0'][index], index === 1 ? 75 : 100),
+    coverImgUrl: index === 4 ? null : `${coverBase}${index}.svg`,
   }));
 }
 async function geometry(card) {
@@ -29,6 +32,11 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ colorScheme: theme, reducedMotion: 'no-preference' });
     await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'reading-layout-fixture'));
+    for (const [index, color] of colors.entries()) {
+      await page.route(`${coverBase}${index}.svg`, route => route.fulfill({
+        contentType: 'image/svg+xml', body: cover(titles[index], color, index === 1 ? 75 : 100),
+      }));
+    }
     const state = { pending: gate(), rows: rows(), fail: false };
     const data = {
       '/api/user/info': { id: 'fixture-user', nickname: '模拟用户' },

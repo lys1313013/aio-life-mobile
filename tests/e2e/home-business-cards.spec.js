@@ -78,21 +78,29 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
   });
 }
 
-test('首页准备请求失败时不残留标题空壳，重试后恢复业务卡片', async ({ page }) => {
-  await setup(page, { navigate: false });
-  let fail = true;
-  await page.route('**/api/user/info', route => route.fulfill({ json: fail
-    ? { code: 1, message: '模拟用户信息加载失败' }
-    : { code: 0, data: { id: 'fixture-user', nickname: '测试用户' } }
-  }));
-  await page.goto('/#/pages/home/index');
-  await expect(page.getByRole('alert')).toContainText('模拟用户信息加载失败');
-  await expect(page.locator('.business-card')).toHaveCount(0);
-  fail = false;
-  await page.getByRole('button', { name: '重新加载', exact: true }).click();
-  await expect(page.locator('[aria-label="目标首页卡片"]')).toContainText('固定目标');
-  await expect(page.locator('[aria-label="阅读首页卡片"] .reading-book')).toHaveCount(20);
-});
+for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
+  test(`首页准备请求失败时不残留标题空壳，重试后恢复业务卡片 ${width} ${theme}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ colorScheme: theme });
+    const calls = await setup(page, { navigate: false });
+    let fail = true;
+    await page.route('**/api/user/info', route => route.fulfill({ json: fail
+      ? { code: 1, message: '模拟用户信息加载失败' }
+      : { code: 0, data: { id: 'fixture-user', nickname: '测试用户' } }
+    }));
+    await page.goto('/#/pages/home/index');
+    await expect(page.getByRole('alert')).toContainText('模拟用户信息加载失败');
+    await expect(page.locator('.business-card')).toHaveCount(0);
+    expect(calls).toEqual([]);
+    await page.screenshot({ path: info.outputPath('failed.png'), fullPage: true });
+    fail = false;
+    await page.getByRole('button', { name: '重新加载', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.locator('[aria-label="目标首页卡片"]')).toContainText('固定目标');
+    await expect(page.locator('[aria-label="阅读首页卡片"] .reading-book')).toHaveCount(20);
+    await page.screenshot({ path: info.outputPath('recovered.png'), fullPage: true });
+  });
+}
 
 test('短时间返回首页保留业务内容和分页，不重新请求或出现骨架', async ({ page }) => {
   const calls = await setup(page);

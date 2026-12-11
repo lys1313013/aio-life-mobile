@@ -14,7 +14,7 @@ import { isDark } from '../../services/theme.ts'
 import { formatWereadDuration, readWereadStats, readWereadStatsGranularity, saveWereadStatsGranularity, wereadBarHeights, wereadBucketDate, wereadBucketLabel, wereadStatsChange, wereadStatsModes } from './services/weread-stats.ts'
 import type { WereadStatsData, WereadStatsGranularity } from './services/weread-stats.ts'
 
-const props = defineProps<{ active: boolean; preparing?: boolean; height?: number; refreshDisabled?: boolean }>()
+const props = defineProps<{ active: boolean; layoutVisible: boolean; preparing?: boolean; height?: number; refreshDisabled?: boolean }>()
 const emit = defineEmits(['visibility'])
 const route = '/pages/records/weread'
 // 显式调用 uni 方法，让跨端编译器保留对应 API；裁剪后的 uni 对象不能传给适配器。
@@ -50,7 +50,7 @@ const skeletonBars = computed(() => granularity.value === 'week' ? 7 : granulari
 const selectedBucket = computed(() => selectedIndex.value >= 0 ? buckets.value[selectedIndex.value] : null)
 const selectedText = computed(() => selectedBucket.value ? wereadBucketDate(selectedBucket.value, displayGranularity.value) + ' · ' + (selectedBucket.value.seconds > 0 ? formatWereadDuration(selectedBucket.value.seconds) : '未阅读') : '')
 const chartLabel = computed(() => state.data ? periodLabel.value + '阅读 ' + totalText.value + '，日均 ' + averageText.value : '阅读统计')
-const visible = computed(() => !!session.token && available.value && !denied.value && (state.data?.connected !== false || !!state.error || state.locked))
+const visible = computed(() => props.layoutVisible && !!session.token && available.value && !denied.value && (state.data?.connected !== false || !!state.error || state.locked))
 watch(visible, value => emit('visibility', value), { immediate: true })
 
 function lockedRoute(config) {

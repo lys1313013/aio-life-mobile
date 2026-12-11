@@ -42,6 +42,7 @@ async function fixture(kind, file, fetch) {
   const context = {
     ...pagination, rows, items: rows, adminRows: rows, page, adminPage: page, total, adminTotal: total,
     pageEnded: ended, adminEnded: ended, error, moreError, loading: ref(false), refreshing: ref(false),
+    loadingUserInfo: ref(false),
     entryLoading: ref(false), failedMore: ref(false), keyword: ref(''), all: ref(false),
     actionsId: ref(''), actionsNote: ref(undefined),
     kind: ref('movie'), props: { type: 1, kind: 'income' }, mode: ref('管理'), adminUser: ref(''),

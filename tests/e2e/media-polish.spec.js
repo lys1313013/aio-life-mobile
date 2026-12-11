@@ -1,4 +1,3 @@
-const { baseURL } = require('../support/base-url.cjs');
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
 const { setup } = require('./qa-records-fixtures.js');
@@ -6,6 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const cover = fs.readFileSync(path.join(__dirname, '../../src/static/book.png'));
 const bookCover = fs.readFileSync(path.join(__dirname, '../../src/static/reading-cover.jpg'));
+const videoCoverUrl = 'https://fixtures.example/fixture-cover.png';
+const wereadCoverUrl = 'https://fixtures.example/weread-fixture-cover.jpg';
 
 for (const width of [390, 768, 1280]) for (const colorScheme of ['light', 'dark']) {
   test(`媒体封面和进度 ${width} ${colorScheme}`, async ({ page }, info) => {
@@ -14,10 +15,10 @@ for (const width of [390, 768, 1280]) for (const colorScheme of ['light', 'dark'
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     const state = await setup(page);
-    await page.route('**/fixture-cover.png', route => route.fulfill({ contentType: 'image/png', body: cover }));
+    await page.route(videoCoverUrl, route => route.fulfill({ contentType: 'image/png', body: cover }));
     state.video = Array.from({ length: 8 }, (_, i) => ({
       ...state.video[0], id: String(i + 1), title: `模拟课程 ${i + 1}：从基础知识到完整项目实践`,
-      durationSeconds: 48800, watchedDurationSeconds: 23850, cover: i % 3 ? (baseURL + '/fixture-cover.png') : '',
+      durationSeconds: 48800, watchedDurationSeconds: 23850, cover: i % 3 ? videoCoverUrl : '',
       ownerName: '模拟课程讲师', currentEpisode: 40, episodes: 68,
       status: i === 0 ? 'completed' : 'in_progress',
     }));
@@ -42,10 +43,10 @@ for (const width of [390, 768, 1280]) for (const colorScheme of ['light', 'dark'
     await expect(page).toHaveURL(/pages\/records\/video$/);
 
     await page.clock.install({ time: new Date('2026-11-11T10:00:00Z') });
-    await page.route('**/weread-fixture-cover.jpg', route => route.fulfill({ contentType: 'image/jpeg', body: bookCover }));
+    await page.route(wereadCoverUrl, route => route.fulfill({ contentType: 'image/jpeg', body: bookCover }));
     const books = Array.from({ length: 8 }, (_, i) => ({
       bookId: `fixture-${i}`, title: `模拟书籍 ${i + 1}：长标题的阅读与思考`, author: '模拟作者',
-      finishReading: i % 3 === 0 ? 1 : 0, cover: i % 3 ? (baseURL + '/weread-fixture-cover.jpg') : '',
+      finishReading: i % 3 === 0 ? 1 : 0, cover: i % 3 ? wereadCoverUrl : '',
     }));
     const readTimes = Object.fromEntries([10, 18, 32].map((value, index) => [
       Date.UTC(2026, 10, 9 + index) / 1000 - 8 * 3600, value * 60,

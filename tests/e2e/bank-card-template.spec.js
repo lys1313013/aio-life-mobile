@@ -38,7 +38,7 @@ for (const width of [390, 768, 1440]) {
       await page.getByRole('button', {name:'选用模拟公共卡面',exact:true}).click();
       await expect(page.locator('.draft-cover')).toBeVisible();
       expect(publicRequests).toBeGreaterThan(0);
-      await expect(page.locator('.draft-cover img')).toHaveAttribute('src', baseURL+publicPath);
+      await expect(page.locator('.draft-cover img')).toHaveJSProperty('src', new URL(publicPath, baseURL).href);
       state.fail = true;
       await page.getByRole('button', {name:'保存',exact:true}).click();
       await expect(page.getByText('模拟保存失败')).toBeVisible();

@@ -249,7 +249,7 @@ test('all asynchronous business pages expose loading placeholders', async ({ con
     'profile-settings/preferences?section=menus': '.menu-skeleton-track',
     'categories/index': '.category-loading',
     'admin/index': '.user-card-loading',
-    'finance/index': '.finance-overview-loading .loading-indicator',
+    'finance/index': '.finance-overview-loading [role="status"].summary-skeleton',
     'finance/cards': '.card-loading',
     'member/index': '.member-grid .skeleton-title',
     'mcp/index': '.tool-skeleton',
