@@ -1,6 +1,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const { test, expect } = require('./support/test');
+const { deviceStatistics } = require('./support/device-statistics');
 const { waitForMotion } = require('./support/motion');
 
 function weekFixture(overrides = {}) {
@@ -88,15 +89,19 @@ function card(page) {
   return page.locator('[data-card-key="section.weread-stats"]');
 }
 
-test('从首页设备列表返回时保留原来的滚动位置', async ({ page, apiMock }) => {
+test('从首页进入设备列表复用菜单锁缓存，不闪重试按钮，返回保留滚动位置', async ({ page, apiMock }) => {
   const ok = data => ({ json: { code: 0, message: null, data } });
   const sections = ['weread', 'weread-stats', 'goal', 'device'];
   const titles = ['微信读书', '阅读统计', '目标', '我的设备'];
   const device = { id: '9223372036854775807', name: '模拟设备', type: '2', purchasePrice: 100, status: '1' };
+  let lockReads = 0;
+  let treeReads = 0;
   await page.setViewportSize({ width: 390, height: 540 });
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'home-device-return-fixture'));
   apiMock({
     ...handlers({ calls: [], connected: true }),
+    'GET /api/auth/secondary-lock/menus': () => { lockReads++; return ok([]); },
+    'GET /api/menu/all': () => { treeReads++; return ok([]); },
     'GET /api/home/cards': ok(sections.map((key, index) => ({
       cardKey: 'section.' + key, title: titles[index], group: 'section', isEnabled: 1, sortOrder: index,
     }))),
@@ -109,6 +114,7 @@ test('从首页设备列表返回时保留原来的滚动位置', async ({ page,
     'GET /api/goals': ok([{ id: '3', title: '模拟置顶目标', type: 1, status: 'in_progress', isPinned: 1, targetValue: 12, currentValue: 3 }]),
     'GET /api/home/sections/device': ok({ items: [{ id: device.id, name: device.name, fileId: null, usageDays: 10, dailyCost: 10 }], refreshInterval: 600 }),
     'GET /api/device/query': ok({ items: [device], total: 1 }),
+    'GET /api/device/statistics': ok(deviceStatistics([device])),
     'GET /api/userDictType/getByDictType': ok({ dictDetailList: [{ id: '2', dictLabel: '电脑' }] }),
     'GET /api/sysDictType/getByDictType': ok({ dictDetailList: [{ value: '1', label: '使用中' }] }),
   });
@@ -127,10 +133,23 @@ test('从首页设备列表返回时保留原来的滚动位置', async ({ page,
   await expect.poll(scrollTop).toBeGreaterThan(0);
   const previousScrollTop = await scrollTop();
   const previousTitleTop = (await deviceTitle.boundingBox()).y;
+  // 挂载后的断言会错过已经移除的按钮，记录所有新插入的重试按钮。
+  await page.evaluate(() => {
+    const retry = '[aria-label="重新加载菜单"]';
+    window.menuRetryAppeared = false;
+    new MutationObserver(records => {
+      for (const { addedNodes } of records) {
+        for (const node of addedNodes) {
+          if (node instanceof Element && (node.matches(retry) || node.querySelector(retry))) window.menuRetryAppeared = true;
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
   for (let visit = 0; visit < 2; visit++) {
     await deviceTitle.click();
     await expect(page).toHaveURL(/\/pages\/goods\/devices$/);
     await expect(page.getByRole('button', { name: '编辑设备', exact: true })).toBeVisible();
+    expect(await page.evaluate(() => window.menuRetryAppeared)).toBe(false);
     await page.getByRole('button', { name: '返回', exact: true }).click();
     await expect(page).toHaveURL(/\/pages\/home\/index$/);
     await waitForMotion(page);
@@ -138,6 +157,8 @@ test('从首页设备列表返回时保留原来的滚动位置', async ({ page,
     await expect.poll(async () => Math.abs(await scrollTop() - previousScrollTop)).toBeLessThanOrEqual(1);
     expect(Math.abs((await deviceTitle.boundingBox()).y - previousTitleTop)).toBeLessThanOrEqual(1);
   }
+  expect(lockReads).toBe(1);
+  expect(treeReads).toBe(0);
 });
 
 for (const width of [390, 820, 1440]) {

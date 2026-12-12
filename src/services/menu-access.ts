@@ -31,7 +31,8 @@ export function useMenuPageDisplay() {
   const path = ref('')
   const initialized = ref(false)
   const config = ref<Awaited<ReturnType<typeof loadMenuAccess>> | null>(null)
-  const loading = ref(false)
+  // 首次挂载前尚未检查，不能把未初始化当作读取失败。
+  const loading = ref(true)
   const ready = computed(() => initialized.value && (!needsMenuCheck(path.value)
     || (!!config.value && menuVisualState.ready)))
   const bindingRequired = computed(() => ready.value && requiresBinding(path.value))
@@ -43,7 +44,18 @@ export function useMenuPageDisplay() {
       path.value = currentPageUrl()
       initialized.value = true
     }
-    if (!needsMenuCheck(path.value)) return
+    if (!needsMenuCheck(path.value)) {
+      loading.value = false
+      return
+    }
+    const cached = cachedMenuAccess()
+    if (cached && menuVisualState.ready) {
+      config.value = cached
+      loading.value = false
+      // 已有绑定状态可直接使用；到期的菜单外观配置继续在后台刷新。
+      void menuVisuals.load(request)
+      return
+    }
     const token = session.token
     loading.value = true
     try {
@@ -57,8 +69,7 @@ export function useMenuPageDisplay() {
   }
   watch(() => session.token, () => {
     config.value = null
-    loading.value = false
-    if (path.value) void refresh()
+    if (initialized.value) void refresh()
   })
   async function unlock() {
     if (!ready.value) await refresh()
