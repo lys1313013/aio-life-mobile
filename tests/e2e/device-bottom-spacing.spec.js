@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/test');
 const { waitForMotion } = require('./support/motion');
+const { deviceStatistics } = require('./support/device-statistics');
 const spacing = require('../../src/styles/spacing.json');
 
 const ok = data => ({ json: { code: 0, message: null, data } });
@@ -25,6 +26,7 @@ for (const [width, columns] of [[390, 2], [820, 3], [1440, 4]]) {
         'GET /api/auth/secondary-lock/menus': ok([]),
         'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
         'GET /api/device/query': ok({ items, total: items.length }),
+        'GET /api/device/statistics': ok(deviceStatistics(items)),
         'GET /api/userDictType/getByDictType': ok({ dictDetailList: [{ id: '1', dictLabel: '手机' }, { id: '2', dictLabel: '电脑' }] }),
         'GET /api/sysDictType/getByDictType': ok({ dictDetailList: [{ value: '1', label: '使用中' }] }),
       });

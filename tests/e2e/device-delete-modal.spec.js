@@ -1,12 +1,17 @@
 const { test, expect } = require('./support/test');
 const { setup } = require('./qa-domains-fixtures');
+const { deviceStatistics } = require('./support/device-statistics');
 
 test('设备删除只在编辑页内出现，确认失败可重试，成功后返回并更新列表', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 });
   await setup(page);
   let removed = false;
+  const item = { id: '9223372036854775807', name: '模拟设备', type: '81', status: '1', purchasePrice: 100 };
   await page.route('**/api/device/query?*', route => route.fulfill({ json: {
-    code: 0, data: { items: removed ? [] : [{ id: '9223372036854775807', name: '模拟设备', type: '81', status: '1', purchasePrice: 100 }], total: removed ? 0 : 1 },
+    code: 0, data: { items: removed ? [] : [item], total: removed ? 0 : 1 },
+  } }));
+  await page.route('**/api/device/statistics*', route => route.fulfill({ json: {
+    code: 0, message: null, data: deviceStatistics(removed ? [] : [item]),
   } }));
   let calls = 0;
   let release;

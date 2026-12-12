@@ -1,6 +1,8 @@
 import { request } from '../../../services/api.ts'
 import { recordId } from '../../../services/records/contracts.ts'
-export function fetchVideoPage(page: number, status: string) { return request<any>('/b-video/query', 'GET', { page, pageSize: 100, status }) }
+export function fetchVideoPage(page: number, status: string, keyword: string) {
+  return request<any>('/b-video/query', 'GET', { page, pageSize: 30, status, keyword })
+}
 export function fetchVideoById(id: string) { return request<any>('/b-video/' + recordId(id)) }
 export function saveVideo(payload){return request<boolean>('/b-video'+(payload.id?'/'+recordId(payload.id):''),payload.id?'PUT':'POST',payload)}
 export function deleteVideo(id){return request<boolean>('/b-video/'+recordId(id),'DELETE')}

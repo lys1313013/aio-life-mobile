@@ -10,6 +10,7 @@ const { appGridItem } = useAppLayout()
 import { buttonLabelClasses } from '../../services/button-label.ts'
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import { deviceTypeVisual } from '../../services/icons/device-type.ts';
 import { computed, onUnmounted, ref, watch } from 'vue';
@@ -19,37 +20,53 @@ import MobilePage from '../../components/MobilePage.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import PageState from '../../components/PageState.uvue';
+import LoadMore from '../../components/LoadMore.uvue';
 import MetricCard from '../../components/MetricCard.uvue';
 import { authFileUrl } from '../../services/attachments.ts';
 import { session } from '../../services/session.ts';
 import { isDark } from '../../services/theme.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
-import { fetchDevicePage } from './services/devices.ts';
+import { fetchDevicePage, fetchDeviceStatistics } from './services/devices.ts';
+import type { DeviceStatisticsVO } from '../../services/api-payload.ts';
 import { useGoodsGrid } from './services/goods-grid.ts';
 const { needsFloatingActionInset } = useGoodsGrid();
-const rows = ref<any[]>([]),
-  types = ref<any[]>([]),
+const types = ref<any[]>([]),
   statuses = ref<any[]>([]),
-  loading = ref(false),
-  loaded = ref(false),
   refreshing = ref(false),
-  error = ref(''),
   typeFilter = ref(''),
   keyword = ref('');
 const searchOpen = ref(false);
+const queryKeyword = ref('');
+const statistics = ref<DeviceStatisticsVO[]>([]);
+const statisticsLoading = ref(false), statisticsError = ref('');
+const statisticsKeyword = ref<string | null>(null);
+const optionsLoading = ref(false), optionsError = ref('');
+type DevicePage = {
+  rows: any[]; page: number; loaded: boolean; stale: boolean; loading: boolean; error: string;
+  hasMore: boolean; moreLoading: boolean; moreError: string;
+};
+function emptyPage(rows: any[] = []): DevicePage {
+  return { rows, page: 0, loaded: false, stale: false, loading: false, error: '', hasMore: false, moreLoading: false, moreError: '' };
+}
+const pages = ref<Record<string, DevicePage>>({ '': emptyPage() });
+const activeState = computed(() => pages.value[typeFilter.value]);
+const loading = computed(() => optionsLoading.value || !!activeState.value?.loading);
+const loaded = computed(() => !!activeState.value?.loaded);
+const error = computed(() => optionsError.value || activeState.value?.error || '');
 const photos = ref<Record<string, string>>({}),
   loadedPhotoUrls = ref<Record<string, string>>({}),
   photoBusy = ref<Record<string, boolean>>({}),
   photoFailures = ref<Record<string, boolean>>({});
+const photoFileIds = new Map<string, string>();
 const deviceTypeVisuals = computed(() => Object.fromEntries(types.value.map(type => [
   type.id, deviceTypeVisual(type.icon, type.color),
 ])));
 function deviceVisual(type: string) {
   return deviceTypeVisuals.value[type] || deviceTypeVisual();
 }
-// 分类以完整设备列表为准，搜索和切换分类不会让其他有数据的分类消失。
+// 分类来自与分页独立的统计，搜索匹配为零时也保留该分类。
 const availableTypes = computed(() => {
-  const used = new Set(rows.value.map((item) => item.type));
+  const used = new Set(statistics.value.map(item => item.type));
   return types.value.filter((type) => used.has(type.id));
 });
 const typeTabs = computed(() => [
@@ -57,23 +74,21 @@ const typeTabs = computed(() => [
   ...availableTypes.value.map((type) => ({ id: type.id, label: type.dictLabel || type.label })),
 ]);
 watch(availableTypes, (options) => {
-  if (typeFilter.value && !options.some((type) => type.id === typeFilter.value)) typeFilter.value = '';
+  if (typeFilter.value && !options.some((type) => type.id === typeFilter.value)) selectType('');
 });
 const activePage = computed(() => Math.max(0, typeTabs.value.findIndex(type => type.id === typeFilter.value)));
-const visibleTab = ref('');
 const pager = ref(null);
 function updatePagerHeight() {
   pager.value?.measure();
 }
 function pageChanged(index) {
   const type = typeTabs.value[index];
-  if (!type) return;
-  typeFilter.value = type.id;
-  visibleTab.value = 'device-type-' + index;
+  if (type) selectType(type.id);
 }
 function selectType(id: string) {
   if (id === typeFilter.value) return;
   typeFilter.value = id;
+  void loadPage(id);
 }
 let requestedEdit = '';
 let requestedCreate = false;
@@ -83,55 +98,83 @@ onLoad((options) => {
 });
 const scope = createRecordScope((clear) => {
   photoBusy.value = {};
+  photoRevision++;
+  clearTimeout(searchTimer);
   if (clear) {
+    generation++;
     requestedEdit = '';
     requestedCreate = false;
-    photos.value = {};
-    loadedPhotoUrls.value = {};
-    photoFailures.value = {};
-    loaded.value = false;
-    rows.value = [];
+    clearPhotos();
+    pages.value = { '': emptyPage() };
+    statistics.value = [];
+    statisticsKeyword.value = null;
+    statisticsLoading.value = false;
+    optionsLoading.value = false;
     types.value = [];
     statuses.value = [];
     typeFilter.value = '';
+    keyword.value = '';
+    queryKeyword.value = '';
     searchOpen.value = false;
   }
 });
-// 每一页都有自己的统计和列表，拖动过程中两页同时存在，不在松手后替换内容。
+function previewRows(id: string) { return pages.value[''].rows.filter(row => row.type === id); }
+function pageState(id: string) {
+  if (!pages.value[id]) pages.value[id] = emptyPage(previewRows(id));
+  return pages.value[id];
+}
+const statisticsByType = computed(() => new Map(statistics.value.map(item => [item.type, item])));
+// 相邻页复用「全部」已经取得的记录作为预览，各分类单独维护页码和滚动位置。
 const devicePages = computed(() => typeTabs.value.map(type => {
-  const items = rows.value.filter(item =>
-    (!type.id || item.type === type.id) &&
-    (!keyword.value || (item.name + ' ' + item.spec + ' ' + item.remark).includes(keyword.value)),
-  );
+  const state = pages.value[type.id];
+  const preview = state?.rows || previewRows(type.id);
+  const values = statisticsKeyword.value === queryKeyword.value ? statisticsByType.value.get(type.id) : null;
   return {
-    id: type.id,
-    items,
-    amount: items.reduce((sum, item) => sum + Number(item.purchasePrice || 0), 0).toFixed(2),
-    dailyCost: items.reduce((sum, item) => sum + Number(item.purchasePrice || 0) / usageDays(item), 0).toFixed(2),
-    statusCounts: ['1', '4', '2', '3'].map(status => ({
-      status, count: items.filter(item => String(item.status) === status).length,
-    })),
+    id: queryKeyword.value + ':' + type.id,
+    type: type.id,
+    items: preview,
+    amount: values?.amount == null ? '—' : Number(values.amount).toFixed(2),
+    count: values?.count ?? '—',
+    dailyCost: values?.dailyCost == null ? '—' : Number(values.dailyCost).toFixed(2),
+    statusCounts: [
+      { status: '1', count: values?.usingCount ?? '—' },
+      { status: '4', count: values?.idleCount ?? '—' },
+      { status: '2', count: values?.damagedCount ?? '—' },
+      { status: '3', count: values?.givenCount ?? '—' },
+    ],
+    state,
+    metricsLoading: (!values && statisticsLoading.value) || (!!state?.loading && !state.loaded),
   };
 }));
 const floatingActionInsets = computed(() => devicePages.value.map(page =>
-  needsFloatingActionInset(loading.value && !loaded.value ? 6 : page.items.length),
+  needsFloatingActionInset(page.state?.loading && !page.items.length ? 6 : page.items.length),
 ));
 let alive = true,
   generation = 0;
+let photoRevision = 0;
+let searchTimer: ReturnType<typeof setTimeout>;
 onUnmounted(() => {
   alive = false;
   generation++;
+  clearTimeout(searchTimer);
+  clearPhotos();
 });
-const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => ['device', 'userDictData', 'userDictType'] })
+const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => ['device', 'userDictData', 'userDictType'], context: () => queryKeyword.value })
 onShow(() => {
-  refreshOnShow();
-  rows.value.forEach(item => { if (item.fileId && !photos.value[item.id] && !photoBusy.value[item.id] && !photoFailures.value[item.id]) void loadPhoto(item); });
+  if (requestedEdit || requestedCreate) {
+    const id = requestedEdit;
+    requestedEdit = '';
+    requestedCreate = false;
+    openRecordEditor('/pages/goods/device-edit', { id });
+    return;
+  }
+  if (keyword.value.trim() !== queryKeyword.value) applySearch(keyword.value.trim());
+  else refreshOnShow();
+  loadPhotos(activeState.value?.rows || []);
 });
-async function load(refresh = false) {
-  const current = ++generation;
-  loading.value = true;
-  refreshing.value = refresh;
-  error.value = '';
+async function loadOptions(current: number) {
+  optionsLoading.value = true;
+  optionsError.value = '';
   try {
     const [typeDict, statusDict] = await scope.wait(
       Promise.all([
@@ -140,71 +183,158 @@ async function load(refresh = false) {
       ]),
     );
     if (!alive || current !== generation) return;
-    let data = [];
-    let page = 1;
-    while (true) {
-      const response = await scope.wait(fetchDevicePage(page++));
-      if (!alive || current !== generation) return;
-      const total = readPageTotal(response.total);
-      data = mergePageItems(data, response.items);
-      if (!hasMorePageItems(data.length, total, response.items.length === 0)) break;
-    }
-    if (alive && current === generation) {
-      rows.value = data;
-      types.value = typeDict.dictDetailList || [];
-      statuses.value = statusDict.dictDetailList || [];
-      loaded.value = true;
-      data.forEach((item) => {
-        if (item.fileId) loadPhoto(item);
-      });
-      if (requestedEdit) {
-        const selected = data.find((item) => item.id === requestedEdit);
-        if (!selected) throw new Error('记录不存在或已删除');
-        loading.value = false;
-        open(selected);
-        requestedEdit = '';
-      } else if (requestedCreate) {
-        loading.value = false;
-        open();
-        requestedCreate = false;
-      }
-    }
+    types.value = typeDict.dictDetailList || [];
+    statuses.value = statusDict.dictDetailList || [];
   } catch (e) {
-    if (e.name === 'PageInactiveError') return;
-    if (current === generation) error.value = e.message;
+    if (e.name !== 'PageInactiveError' && current === generation) optionsError.value = e.message;
+  } finally {
+    if (current === generation) optionsLoading.value = false;
+  }
+}
+async function loadStatistics() {
+  const current = generation;
+  const term = queryKeyword.value;
+  statisticsLoading.value = true;
+  statisticsError.value = '';
+  try {
+    const result = await scope.wait(fetchDeviceStatistics(term));
+    if (current !== generation) return;
+    if (!Array.isArray(result) || !result.some(row => row?.type === '') || result.some(row =>
+      typeof row?.type !== 'string' || [row.count, row.usingCount, row.idleCount, row.damagedCount, row.givenCount]
+        .some(value => !Number.isSafeInteger(value) || value < 0),
+    )) throw new Error('设备统计读取失败，请重试');
+    statistics.value = result;
+    statisticsKeyword.value = term;
+  } catch (e) {
+    if (current === generation && e.name !== 'PageInactiveError') statisticsError.value = e.message;
+  } finally {
+    if (current === generation) statisticsLoading.value = false;
+  }
+}
+function loadMore(index: number, retry = false) {
+  if (queryKeyword.value !== keyword.value.trim()) return;
+  const id = typeTabs.value[index]?.id;
+  if (id === typeFilter.value) void loadPage(id, true, retry);
+}
+async function loadPage(id: string, more = false, retry = false) {
+  const target = pageState(id);
+  if (target.loading || target.moreLoading) return;
+  if (more && (!target.loaded || target.stale || target.error || !target.hasMore || (target.moreError && !retry))) return;
+  if (!more && target.loaded && !target.stale && !retry) {
+    loadPhotos(target.rows);
+    return;
+  }
+  const all = pages.value[''];
+  if (!more && id && all.loaded && !all.stale && !all.hasMore) {
+    target.rows = previewRows(id);
+    target.page = 1;
+    target.hasMore = false;
+    target.loaded = true;
+    target.stale = false;
+    target.error = '';
+    loadPhotos(target.rows);
+    return;
+  }
+  const current = generation;
+  const nextPage = more ? target.page + 1 : 1;
+  const term = queryKeyword.value;
+  if (more) {
+    target.moreError = '';
+    target.moreLoading = true;
+  } else {
+    target.error = '';
+    target.loading = true;
+  }
+  try {
+    const result = await scope.wait(fetchDevicePage(nextPage, id, term));
+    if (current !== generation) return;
+    const total = readPageTotal(result.total);
+    target.rows = mergePageItems(more ? target.rows : [], result.items);
+    target.page = nextPage;
+    target.hasMore = hasMorePageItems(target.rows.length, total, !result.items.length);
+    target.loaded = true;
+    target.stale = false;
+    if (typeFilter.value === id) loadPhotos(result.items);
+  } catch (e) {
+    if (current !== generation || e.name === 'PageInactiveError') return;
+    if (more) target.moreError = e.message;
+    else target.error = e.message;
   } finally {
     if (current === generation) {
-      loading.value = false;
-      refreshing.value = false;
+      target.loading = false;
+      target.moreLoading = false;
     }
   }
 }
-async function loadPhoto(item) {
-  const current = generation,
-    token = session.token;
-  photoBusy.value = { ...photoBusy.value, [item.id]: true };
-  photoFailures.value = { ...photoFailures.value, [item.id]: false };
-  try {
-    const url = await scope.wait(authFileUrl(item.fileId));
-    if (alive && current === generation && token === session.token)
-      photos.value = { ...photos.value, [item.id]: url };
-  } catch (e) {
-    if (
-      e.name !== 'PageInactiveError' &&
-      alive &&
-      current === generation &&
-      token === session.token
-    )
-      photoFailed(item.id);
-  } finally {
-    if (alive && current === generation && token === session.token)
-      photoBusy.value = { ...photoBusy.value, [item.id]: false };
+async function load(refresh = false, filtering = false) {
+  const current = ++generation;
+  refreshing.value = refresh;
+  if (filtering) pages.value = { '': emptyPage() };
+  else Object.values(pages.value).forEach(page => {
+    page.stale = true; page.loading = false; page.moreLoading = false; page.moreError = '';
+  });
+  const requests = [loadStatistics(), loadPage(typeFilter.value)];
+  if (!filtering || !types.value.length || optionsLoading.value) requests.push(loadOptions(current));
+  await Promise.all(requests);
+  if (current === generation) refreshing.value = false;
+}
+function applySearch(term: string) {
+  queryKeyword.value = term;
+  void load(false, true);
+}
+watch(() => keyword.value.trim(), term => {
+  clearTimeout(searchTimer);
+  if (term === queryKeyword.value) return;
+  if (term) searchTimer = setTimeout(() => applySearch(term), 250);
+  else applySearch(term);
+});
+function loadPhotos(items: any[]) {
+  for (const item of items) {
+    if (photoFileIds.get(item.id) !== item.fileId) {
+      clearPhoto(item.id);
+      if (item.fileId) photoFileIds.set(item.id, item.fileId);
+    }
+    if (item.fileId && !photoBusy.value[item.id] && !photoFailures.value[item.id] && !photos.value[item.id]) void loadPhoto(item);
   }
 }
-function photoFailed(id: string) {
-  photos.value = { ...photos.value, [id]: '' };
-  loadedPhotoUrls.value = { ...loadedPhotoUrls.value, [id]: '' };
-  photoFailures.value = { ...photoFailures.value, [id]: true };
+function releasePhoto(url: string) {
+  // #ifdef WEB
+  if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
+  // #endif
+}
+function clearPhoto(id: string) {
+  releasePhoto(photos.value[id]);
+  delete photos.value[id];
+  delete loadedPhotoUrls.value[id];
+  delete photoBusy.value[id];
+  delete photoFailures.value[id];
+  photoFileIds.delete(id);
+}
+function clearPhotos() {
+  for (const id of photoFileIds.keys()) clearPhoto(id);
+}
+async function loadPhoto(item) {
+  const { id, fileId } = item;
+  const revision = photoRevision, token = session.token;
+  const current = () => alive && revision === photoRevision && token === session.token && photoFileIds.get(id) === fileId;
+  photoBusy.value[id] = true;
+  photoFailures.value[id] = false;
+  try {
+    const url = await authFileUrl(fileId);
+    if (current()) photos.value[id] = url;
+    else releasePhoto(url);
+  } catch {
+    if (current()) photoFailed(id, fileId);
+  } finally {
+    if (current()) photoBusy.value[id] = false;
+  }
+}
+function photoFailed(id: string, fileId: string) {
+  if (photoFileIds.get(id) !== fileId) return;
+  releasePhoto(photos.value[id]);
+  delete photos.value[id];
+  delete loadedPhotoUrls.value[id];
+  photoFailures.value[id] = true;
 }
 function usageDays(item) {
   if (!item.purchaseDate) return 1;
@@ -226,7 +356,10 @@ function open(item = null) {
   searchOpen.value = false;
   openRecordEditor('/pages/goods/device-edit', {
     id: item?.id,
-    deleted: id => { rows.value = rows.value.filter(row => row.id !== id); },
+    deleted: id => {
+      Object.values(pages.value).forEach(page => { page.rows = page.rows.filter(row => row.id !== id); });
+      clearPhoto(id);
+    },
     record: {
       item: item || { type: typeFilter.value || types.value[0]?.id || '' },
       editorOptions: { types: types.value, statuses: statuses.value },
@@ -241,16 +374,17 @@ function open(item = null) {
         @dismiss="keyword = ''" @layout="updatePagerHeight" @back="uni.navigateBack()">
         <template #actions>
           <LoadingIndicator v-if="loaded && loading && !refreshing" compact class="device-update-progress" label="正在更新设备" />
+          <MobileButton v-else-if="statisticsError && !statisticsLoading" label="重试设备统计" icon="ant-design:reload-outlined" variant="ghost" @click="loadStatistics" />
         </template>
       </PageSearch>
-      <CategoryTabs v-if="availableTypes.length" class="device-type-scroll ui-section" :items="typeTabs" :current="activePage" variant="underline" label="设备类型筛选" id-prefix="device-type" item-class="device-type-tab" @change="selectType(typeTabs[$event].id)" />
-      <CategoryPager ref="pager" class="device-pager" :items="devicePages" :current="activePage" :reserve-for-floating-action="floatingActionInsets" :refreshing="refreshing" :layout-key="searchOpen" tabs-selector=".device-type-scroll" @change="pageChanged" @refresh="load(true)"><template #default="{ item: devicePage, active }"><view class="device-page-content" :aria-busy="loading" :class="{ 'device-page-active': active }">
+      <CategoryTabs v-if="availableTypes.length" class="device-type-scroll ui-section" :items="typeTabs" :current="activePage" variant="underline" label="设备类型筛选" id-prefix="device-type" item-class="device-type-tab" @change="pageChanged" />
+      <CategoryPager ref="pager" class="device-pager" :items="devicePages" :current="activePage" :reserve-for-floating-action="floatingActionInsets" :refreshing="refreshing" :layout-key="searchOpen" tabs-selector=".device-type-scroll" @change="pageChanged" @refresh="load(true)" @reachbottom="loadMore"><template #default="{ item: devicePage, index, active }"><view class="device-page-content" :aria-busy="devicePage.state?.loading" :class="{ 'device-page-active': active }">
       <view class="metrics ui-row ui-section"
-        ><MetricCard :style="appGridItem(2, 'section', [[700, 3]], true)" :loading="loading && !loaded"
+        ><MetricCard :style="appGridItem(2, 'section', [[700, 3]], true)" :loading="devicePage.metricsLoading"
           class="metric-wide"
           label="总资产"
           :value="devicePage.amount"
-          unit="元" /><MetricCard :style="appGridItem(2, 'section', [[700, 3]], false)" :loading="loading && !loaded" label="资产数量" :value="devicePage.items.length" /><MetricCard :style="appGridItem(2, 'section', [[700, 3]], false)" :loading="loading && !loaded" label="每日成本" :value="devicePage.dailyCost" unit="元" /></view
+          unit="元" /><MetricCard :style="appGridItem(2, 'section', [[700, 3]], false)" :loading="devicePage.metricsLoading" label="资产数量" :value="devicePage.count" /><MetricCard :style="appGridItem(2, 'section', [[700, 3]], false)" :loading="devicePage.metricsLoading" label="每日成本" :value="devicePage.dailyCost" unit="元" /></view
       ><view class="status-summary ui-row ui-section"
         ><text
           v-for="entry in devicePage.statusCounts"
@@ -260,12 +394,11 @@ function open(item = null) {
           >{{ statusName(entry.status) }} {{ entry.count }}</text
         ></view
       ><PageState skeleton="list"
-        :loading="loading && !loaded"
-        :has-content="loaded"
-        :retain-content="loaded"
-        :error="error"
-        :empty="!devicePage.items.length"
-        @retry="load()"
+        :loading="(optionsLoading || devicePage.state?.loading) && !devicePage.state?.loaded"
+        :has-content="devicePage.state?.loaded || !!devicePage.items.length"
+        :error="optionsError || devicePage.state?.error"
+        :empty="!!devicePage.state?.loaded && !devicePage.items.length"
+        @retry="optionsError ? load() : loadPage(devicePage.type, false, true)"
         >
 <template #loading><view class="goods-grid ui-gap-md" ><view v-for="n in 6" :key="n" class="goods-card ui-pad-card ui-gap-sm" :class="{ 'goods-card-dark': isDark }"><view class="goods-media" :class="{ 'goods-media-dark': isDark }"><view class="goods-image-skeleton"><ContentSkeleton variant="cover" label="正在加载设备图片" /></view></view><ContentSkeleton variant="tile" /></view></view></template>
 <view class="goods-grid ui-gap-md"
@@ -277,12 +410,13 @@ function open(item = null) {
             ><view class="goods-media" :class="{ 'goods-media-dark': isDark, 'goods-media-loaded': item.fileId && photos[item.id] && loadedPhotoUrls[item.id] === photos[item.id] }"
               ><image
                 v-if="item.fileId && photos[item.id]"
+                :key="photos[item.id]"
                 class="goods-photo"
                 :src="photos[item.id]"
                 mode="aspectFit"
                 :aria-label="item.name + '图片'"
                 @load="loadedPhotoUrls[item.id] = photos[item.id]"
-                @error="photoFailed(item.id)"
+                @error="photoFailed(item.id, item.fileId)"
                 @click="open(item)"
               /><view
                 v-if="item.fileId && !photoFailures[item.id] && (!photos[item.id] || loadedPhotoUrls[item.id] !== photos[item.id])"
@@ -305,7 +439,7 @@ function open(item = null) {
             ><text class="goods-badge status-tag" :class="'status-' + item.status">{{ statusName(item.status) }}</text></view></view
             ></view
           ></view
-        ></PageState
+        ><LoadMore :loading="devicePage.state?.moreLoading" :has-more="devicePage.state?.hasMore" :error="devicePage.state?.moreError" @load="loadMore(index, true)" /></PageState
       >
           </view></template></CategoryPager>
        </view

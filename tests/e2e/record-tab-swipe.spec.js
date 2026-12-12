@@ -19,12 +19,15 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
       'GET /api/b-video/getStatusCount': async () => { if (delayed) await pending.promise; return ok({ in_progress: 8, completed: 1, not_started: 1, on_hold: 0 }); },
       'GET /api/b-video/statistics': async () => { if (delayed) await pending.promise; return ok({ studiedSeconds: 1800, unstudiedSeconds: 1800 }); },
       'GET /api/b-video/query': async request => {
-        const status = new URL(request.url()).searchParams.get('status');
+        const params = new URL(request.url()).searchParams;
+        const status = params.get('status');
         expect(['not_started', 'in_progress', 'on_hold', 'completed']).toContain(status);
         requests.push(status);
         if (delayed) await pending.promise;
         if (fail) return { json: { code: 1, message: '模拟视频加载失败' } };
-        const items = status === 'on_hold' ? [] : status === 'in_progress' ? Array.from({ length: 8 }, (_, index) => ({ ...row, id: String(index + 1) })) : [{ ...row, status }];
+        const candidates = status === 'on_hold' ? [] : status === 'in_progress' ? Array.from({ length: 8 }, (_, index) => ({ ...row, id: String(index + 1) })) : [{ ...row, status }];
+        const term = params.get('keyword') || '';
+        const items = candidates.filter(item => [item.title, item.ownerName].some(value => value.includes(term)));
         return ok({ items, total: items.length });
       },
     });

@@ -1,5 +1,6 @@
 const { attachmentKey } = require('./fixtures.js');
 const { dismissModal } = require('./modal');
+const { deviceStatistics } = require('./support/device-statistics');
 const { test, expect } = require('./support/test'),
   fs = require('node:fs');
 const { setup } = require('./qa-domains-fixtures');
@@ -43,6 +44,7 @@ async function fixture(p) {
   await setup(p);
   const map = {
     '/device/query': { items: devices, total: 3 },
+    '/device/statistics': deviceStatistics(devices),
     '/membership/list': members,
     '/membership/stats': {
       activeCount: 1,

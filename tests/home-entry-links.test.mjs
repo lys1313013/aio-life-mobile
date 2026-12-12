@@ -26,12 +26,10 @@ const fetchDictionary=async()=>({dictDetailList:[]}), fetchVideoCounts=async()=>
 const fetchNotes=async()=>({items:[],total:0});
 const fetchMemoById=async value=>{fixture.detailCalls.push(value); if(fixture.fail)throw Error('模拟读取失败'); return fixture.missing?null:full;};
 const fetchNoteById=async value=>{fixture.detailCalls.push(value); if(fixture.fail)throw Error('模拟读取失败'); return {items:fixture.missing?[]:[full]};};
-const fetchDevicePage=async()=>{if(fixture.fail)throw Error('模拟读取失败'); return {items:fixture.missing?[]:[full],total:fixture.missing?0:1};};
 ${page === 'records/notes' ? `
 let listRevision = 0, pageToRefill = 0;
 const actionsId = { value: '' }, actionsNote = { value: undefined };
 ` : ''}
-${page === 'goods/devices' ? 'const loaded = { value: false };' : ''}
 ${source}
 export {load, loading, error};`;
   const state = await import(moduleUrl(code));
@@ -39,7 +37,7 @@ export {load, loading, error};`;
   return { fixture, state };
 }
 
-for (const [page, end] of [['records/notes', 'function open('], ['goods/devices', 'async function loadPhoto(']]) {
+for (const [page, end] of [['records/notes', 'function open(']]) {
   test(`${page} 首页条目读取完整记录后打开，失败保留入口可重试`, async () => {
     const { fixture, state } = await pageLoadFixture(page, end);
     fixture.fail = true;
@@ -55,7 +53,7 @@ for (const [page, end] of [['records/notes', 'function open('], ['goods/devices'
     fixture.selected = null;
     await state.load();
     assert.equal(fixture.selected, null, '刷新不能重复打开已消费的入口');
-    if (page !== 'goods/devices') assert.deepEqual(fixture.detailCalls, [id, id]);
+    assert.deepEqual(fixture.detailCalls, [id, id]);
   });
   test(`${page} 已删除条目显示失败，不打开空白新增表单`, async () => {
     const { fixture, state } = await pageLoadFixture(page, end);
@@ -65,6 +63,40 @@ for (const [page, end] of [['records/notes', 'function open('], ['goods/devices'
     assert.match(state.error.value, /记录不存在或已删除/);
   });
 }
+
+test('设备深链按字符串 ID 读取详情，失败可重试，删除记录不会打开空白表单', async () => {
+  const source = await readFile(new URL('../src/pages/goods/device-edit.uvue', import.meta.url), 'utf8');
+  const loader = source.slice(source.indexOf('async function load()'), source.indexOf('function statusName'));
+  const { load, fixture, loading, loadError, form } = await import(moduleUrl(`
+    const fixture = { detailCalls: [], fail: false, missing: false };
+    const id = { value: ${JSON.stringify(id)} }, loading = { value: false }, loadError = { value: '' };
+    const form = { value: null }, formError = { value: '' }, optionsError = { value: '' }, optionsLoading = { value: false };
+    const types = { value: [] }, statuses = { value: [] }, scope = { wait: work => work }, source = null;
+    let generation = 0;
+    const loadOptions = () => {};
+    const setForm = row => { form.value = row; };
+    const getDevice = async recordId => {
+      fixture.detailCalls.push(recordId);
+      if (fixture.fail) throw new Error('模拟读取失败');
+      return fixture.missing ? null : { id: recordId, name: '模拟设备', remark: '完整备注' };
+    };
+    ${loader}
+    export { load, fixture, loading, loadError, form };
+  `));
+  fixture.fail = true;
+  await load();
+  assert.equal(form.value, null);
+  assert.equal(loading.value, false);
+  assert.equal(loadError.value, '模拟读取失败');
+  fixture.fail = false; fixture.missing = true;
+  await load();
+  assert.equal(form.value, null);
+  assert.equal(loadError.value, '记录不存在或已删除');
+  fixture.missing = false;
+  await load();
+  assert.deepEqual(form.value, { id, name: '模拟设备', remark: '完整备注' });
+  assert.deepEqual(fixture.detailCalls, [id, id, id]);
+});
 
 test('视频编辑页详情失败可重试，删除记录不会打开空白表单', async () => {
   const source = await readFile(new URL('../src/pages/records/video-edit.uvue', import.meta.url), 'utf8');

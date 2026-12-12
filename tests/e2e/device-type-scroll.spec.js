@@ -2,6 +2,7 @@ const { waitForMotion } = require('./support/motion');
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
 const { setup } = require('./qa-domains-fixtures');
+const { deviceStatistics } = require('./support/device-statistics');
 
 const labels = ['手机', '电脑', '平板电脑', '手表', '显示器', '鼠标', '键盘', '耳机', '其他'];
 
@@ -17,13 +18,17 @@ for (const width of [390, 768, 1440]) {
       let requests = 0;
       let release;
       const pending = new Promise(resolve => { release = resolve; });
+      const items = labels.map((label, index) => ({ id: String(index + 1), type: String(index + 1), name: `模拟${label}`, purchasePrice: 100, status: '1' }));
       await page.route('**/api/device/query?*', async route => {
         requests++;
         await pending;
         return route.fulfill({ json: { code: 0, data: {
-          items: labels.map((label, index) => ({ id: String(index + 1), type: String(index + 1), name: `模拟${label}`, purchasePrice: 100, status: '1' })), total: labels.length,
+          items, total: items.length,
         } } });
       });
+      await page.route('**/api/device/statistics*', route => route.fulfill({
+        json: { code: 0, message: null, data: deviceStatistics(items) },
+      }));
       const activePage = page.locator('.device-page-active');
       const metrics = activePage.locator('.metrics');
       const statuses = activePage.locator('.status-summary');

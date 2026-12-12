@@ -6,6 +6,7 @@ const { pullDown } = require('./gestures');
 const { attachmentKey } = require('./fixtures');
 const { stableBox } = require('./support/geometry');
 const { waitForMotion } = require('./support/motion');
+const { deviceStatistics } = require('./support/device-statistics');
 const ok = data => ({ json: { code: 0, message: null, data } });
 const gate = () => { let release; const promise = new Promise(resolve => { release = resolve; }); return { promise, release }; };
 const id = '9223372036854775807';
@@ -25,6 +26,7 @@ function fixtures() {
     'GET /api/home/sections/device': ok({ items: [{ id, name: device.name, fileId: null, typeIcon: null, typeColor: null, usageDays: 10, dailyCost: 10 }], refreshInterval: 600 }),
     ['GET /api/device/' + id]: ok(device),
     'GET /api/device/query': ok({ items: [device], total: 1 }),
+    'GET /api/device/statistics': ok(deviceStatistics([device])),
     'GET /api/userDictType/getByDictType': ok(types),
     'GET /api/sysDictType/getByDictType': ok(statuses),
   };
@@ -46,6 +48,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
         id, name, fileId, typeIcon: tabletType.icon, typeColor: tabletType.color, usageDays: 10, dailyCost: 10,
       })), refreshInterval: 600 }),
       'GET /api/device/query': ok({ items, total: items.length }),
+      'GET /api/device/statistics': ok(deviceStatistics(items)),
       'GET /api/userDictType/getByDictType': ok({ dictDetailList: [tabletType] }),
       ['GET /api/file/preview/' + failedDevice.fileId]: async () => {
         await pending.promise;
@@ -150,7 +153,15 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     const phone = { ...device, id: '82', type: '82', name: '模拟手机设备', spec: '模拟手机配置' };
     apiMock({
       ...fixtures(),
-      'GET /api/device/query': ok({ items: [device, phone], total: 2 }),
+      'GET /api/device/query': request => {
+        const params = new URL(request.url()).searchParams;
+        const term = params.get('keyword') || '';
+        const type = params.get('type');
+        const items = [device, phone].filter(item => (!type || type === item.type) &&
+          [item.name, item.spec, item.remark].some(value => value.includes(term)));
+        return ok({ items, total: items.length });
+      },
+      'GET /api/device/statistics': request => ok(deviceStatistics([device, phone], new URL(request.url()).searchParams.get('keyword') || '')),
       'GET /api/userDictType/getByDictType': ok({
         dictDetailList: [...types.dictDetailList, { id: '82', dictLabel: '模拟手机' }],
       }),
@@ -198,10 +209,14 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
       ? [device, { ...device, id: '82', name: '模拟平板设备' }]
       : width === 768 ? [device] : [];
     let hold = gate(), fail = false;
-    apiMock({ ...fixtures(), 'GET /api/device/query': async () => {
-      await hold.promise;
-      return fail ? { json: { code: 1, message: '模拟设备刷新失败' } } : ok({ items, total: items.length });
-    } });
+    apiMock({
+      ...fixtures(),
+      'GET /api/device/query': async () => {
+        await hold.promise;
+        return fail ? { json: { code: 1, message: '模拟设备刷新失败' } } : ok({ items, total: items.length });
+      },
+      'GET /api/device/statistics': ok(deviceStatistics(items)),
+    });
     try {
       await page.goto('/#/pages/goods/devices');
       const active = page.locator('.device-page-active');

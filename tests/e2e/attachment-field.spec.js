@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
+const { deviceStatistics } = require('./support/device-statistics');
 const { setup, id } = require('./qa-records-fixtures');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -89,10 +90,12 @@ for (const [scenario, width, colorScheme] of [['下载失败', 390, 'light'], ['
     const pendingUpload = gate();
     let uploads = 0, saved;
     apiMock({
+      'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: [] }),
       'GET /api/auth/secondary-lock/menus': ok([]),
       'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
       ['GET /api/device/' + id]: ok(record),
       'GET /api/device/query': () => ok({ items: [record], total: 1 }),
+      'GET /api/device/statistics': () => ok(deviceStatistics([record])),
       'GET /api/userDictType/getByDictType': ok({ dictDetailList: [{ id: '81', dictLabel: '模拟类型' }] }),
       'GET /api/sysDictType/getByDictType': ok({ dictDetailList: [{ value: '1', label: '使用中' }] }),
       ['GET ' + oldPreview]: async () => {
