@@ -1,4 +1,5 @@
 const {test,expect}=require('./support/test');
+const {waitForMotion}=require('./support/motion');
 const {setup}=require('./qa-records-fixtures');
 const fs=require('fs');
 const dir='artifacts/web-parity/records';fs.mkdirSync(dir,{recursive:true});
@@ -15,6 +16,7 @@ for(const width of [390,768,1440])for(const dark of [false,true])for(const entry
   await page.route('**/api/menu/preferences?client=mobile',r=>r.fulfill({json:{code:0,data:{menus:entries.map(x=>({id:x.menuId,title:x.title,children:[]})),hiddenMenuIds:[]}}}));
   await page.locator('uni-tabbar').getByText('全部',{exact:true}).click();await page.getByRole('button',{name:entry.title,exact:true}).click();
   await expect(page.getByRole('button',{name:'新增'+(entry.menuId==='activity'?'活动':entry.title),exact:true})).toBeVisible();
+  await waitForMotion(page);
   const prefix=`${dir}/${entry.menuId}-${width}-${dark?'dark':'light'}`;
   await page.screenshot({path:prefix+'-page.png'});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
@@ -25,6 +27,7 @@ for(const width of [390,768,1440])for(const dark of [false,true])for(const entry
     ? page.getByRole('region', { name: '编辑荣誉', exact: true })
     : page.getByRole('dialog');
   await expect(dialog).toBeVisible();
+  await waitForMotion(page);
   await page.screenshot({path:prefix+'-dialog.png'});
   if(entry.menuId==='anniversary') {await dialog.getByRole('button',{name:'外观设置',exact:true}).click();await expect(page.getByRole('button',{name:'浪漫粉',exact:true})).toBeVisible();await page.getByRole('button',{name:'清新蓝',exact:true}).click();}
   await dialog.getByRole('button',{name:'取消',exact:true}).click();await expect(dialog).toHaveCount(0);

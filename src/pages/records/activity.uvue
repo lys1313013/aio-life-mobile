@@ -13,6 +13,7 @@ import PageHeader from '../../components/PageHeader.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import FormField from '../../components/FormField.uvue';
 import PageState from '../../components/PageState.uvue';
+import LoadMore from '../../components/LoadMore.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
@@ -32,64 +33,108 @@ const showMore = ref(false);
 const rows = ref<any[]>([]),
   types = ref<any[]>([]),
   loading = ref(false),
+  refreshing = ref(false),
+  loaded = ref(false),
   error = ref(''),
-  keyword = ref(''),
-  typeFilter = ref('全部类型'),
+  paging = ref(false),
+  hasMore = ref(false),
+  moreError = ref(''),
   form = ref<any>(null),
   saving = ref(false),
+  deleting = ref(false),
   formError = ref(''),
   attachmentBusy = ref(false);
 let generation = 0;
+let page = 0;
+let loadedThrough = 0;
 const scope = createRecordScope((clear) => {
+  stopListRequests();
   form.value = null;
   if (clear) {
     rows.value = [];
     types.value = [];
+    loaded.value = false;
+    page = 0;
+    loadedThrough = 0;
+    hasMore.value = false;
+    error.value = '';
+    moreError.value = '';
   }
 });
 const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => ['event_record', 'userDictData', 'userDictType'] })
 onShow(() => refreshOnShow());
-const filtered = computed(() =>
-  rows.value
-    .filter(
-      (item) =>
-        (typeFilter.value === '全部类型' || typeName(item.eventType) === typeFilter.value) &&
-        (!keyword.value ||
-          [item.title, item.participants, item.city, item.venue]
-            .join(' ')
-            .includes(keyword.value)),
-    )
-    .sort((a, b) => String(b.eventDate || '').localeCompare(String(a.eventDate || ''))),
+const sortedRows = computed(() =>
+  [...rows.value].sort((a, b) => String(b.eventDate || '').localeCompare(String(a.eventDate || ''))),
 );
 function typeName(value) {
   return (
     types.value.find((item) => String(item.value) === String(value))?.label || value || '未分类'
   );
 }
-async function load() {
+function stopListRequests() {
+  generation++;
+  loading.value = false;
+  refreshing.value = false;
+  paging.value = false;
+}
+async function load(refresh = false) {
+  if (loading.value) return;
   const current = ++generation;
+  paging.value = false;
   loading.value = true;
+  refreshing.value = refresh;
   error.value = '';
+  moreError.value = '';
   try {
-    const dictionary = await scope.wait(fetchDictionary('event_type'));
-    let page = 1;
-    let data = [];
-    while (true) {
-      const result = await scope.wait(fetchEventRecordPage(page++));
-      if (current !== generation) return;
-      const total = readPageTotal(result.total);
-      data = mergePageItems(data, result.items);
-      if (!hasMorePageItems(data.length, total, result.items.length === 0)) break;
-    }
-    if (current === generation) {
-      rows.value = data;
-      types.value = dictionary.dictDetailList || [];
-    }
+    const [dictionary, result] = await scope.wait(Promise.all([
+      fetchDictionary('event_type'), fetchEventRecordPage(1),
+    ]));
+    if (current !== generation) return;
+    const total = readPageTotal(result.total);
+    rows.value = mergePageItems([], result.items);
+    types.value = dictionary.dictDetailList || [];
+    hasMore.value = hasMorePageItems(rows.value.length, total, result.items.length === 0);
+    page = 1;
+    loadedThrough = 1;
+    loaded.value = true;
   } catch (e) {
     if (e.name !== 'PageInactiveError' && current === generation) error.value = e.message;
   } finally {
-    if (current === generation) loading.value = false;
+    if (current === generation) {
+      loading.value = false;
+      refreshing.value = false;
+    }
   }
+}
+async function loadMore(retry = false) {
+  if (!loaded.value || !hasMore.value || loading.value || paging.value || error.value || form.value || (moreError.value && !retry)) return;
+  const current = ++generation;
+  const previousBoundary = loadedThrough;
+  paging.value = true;
+  moreError.value = '';
+  try {
+    while (hasMore.value) {
+      const nextPage = page + 1;
+      const result = await scope.wait(fetchEventRecordPage(nextPage));
+      if (current !== generation) return;
+      const total = readPageTotal(result.total);
+      const previousCount = rows.value.length;
+      rows.value = mergePageItems(rows.value, result.items);
+      page = nextPage;
+      loadedThrough = Math.max(loadedThrough, nextPage);
+      hasMore.value = hasMorePageItems(rows.value.length, total, result.items.length === 0);
+      if (nextPage > previousBoundary || rows.value.length > previousCount) break;
+    }
+  } catch (e) {
+    if (e.name !== 'PageInactiveError' && current === generation) moreError.value = e.message;
+  } finally {
+    if (current === generation) paging.value = false;
+  }
+}
+function afterWrite(orderChanged: boolean) {
+  stopListRequests();
+  // 新增、删除或日期改变会移动分页边界。下次触底从重叠页继续，补齐移到上一页的记录。
+  if (orderChanged && hasMore.value) page = Math.max(0, page - 1);
 }
 function open(item = null) {
   formError.value = '';
@@ -120,7 +165,7 @@ function open(item = null) {
       };
 }
 async function save() {
-  if (saving.value || attachmentBusy.value) return;
+  if (!form.value || saving.value || deleting.value || attachmentBusy.value) return;
   if (
     missingRequired('activity', form.value)
   ) {
@@ -150,6 +195,8 @@ async function save() {
     };
     const response = await scope.wait(saveEventRecord(payload));
     const saved = { ...payload, ...response, files: payload.files };
+    const previous = rows.value.find((row) => row.id === payload.id);
+    afterWrite(!previous || previous.eventDate !== saved.eventDate);
     rows.value = payload.id
       ? rows.value.map((row) => (row.id === payload.id ? saved : row))
       : [saved, ...rows.value];
@@ -161,20 +208,27 @@ async function save() {
   }
 }
 async function remove(item) {
-  const ok = await scope.wait(deleteEventRecord(item.id));
-  if (!ok) throw new Error('删除失败');
-  rows.value = rows.value.filter((row) => row.id !== item.id);
+  if (saving.value || deleting.value || attachmentBusy.value) throw new Error('正在更新，请稍后重试');
+  deleting.value = true;
+  try {
+    const ok = await scope.wait(deleteEventRecord(item.id));
+    if (!ok) throw new Error('删除失败');
+    afterWrite(true);
+    rows.value = rows.value.filter((row) => row.id !== item.id);
+  } finally {
+    deleting.value = false;
+  }
 }
 </script>
 <template>
-  <MobilePage reserve-for-floating-action :refreshing="loading" @refresh="load"
+  <MobilePage reserve-for-floating-action :refreshing="refreshing" @refresh="load(true)" @reachbottom="loadMore()"
     ><view class="activity-page ui-page-body" :class="{ 'activity-page-dark': isDark }"
       ><PageHeader title="活动" :back="true" @back="uni.navigateBack()" />
-      <PageState skeleton="list" :loading="loading" :error="error" :empty="!filtered.length" @retry="load">
+      <PageState skeleton="list" :loading="loading" :error="error" :has-content="loaded" :empty="!sortedRows.length" @retry="load()">
 <template #loading><view class="activity-grid"><view v-for="n in 6" :key="n" class="activity-card" :class="{ 'card-dark': isDark }"><view class="activity-cover"><ContentSkeleton variant="cover" /></view><view class="activity-meta"><ContentSkeleton variant="tile" /></view></view></view></template>
 
         <view class="activity-grid">
-          <view v-for="item in filtered" :key="item.id" class="activity-card" :class="{ 'card-dark': isDark }"
+          <view v-for="item in sortedRows" :key="item.id" class="activity-card" :class="{ 'card-dark': isDark }"
             role="button" :aria-label="'编辑活动：' + item.title" tabindex="0" @click="open(item)" @keydown.enter.self="open(item)" @keydown.space.self.prevent="open(item)">
             <view class="activity-cover">
               <RecordCover :file-id="item.files?.[0]?.id || ''" placeholder-icon="lucide:music" mode="aspectFit" />
@@ -188,11 +242,12 @@ async function remove(item) {
             </view>
           </view>
         </view>
+        <LoadMore :has-more="hasMore" :loading="paging" :error="moreError" @load="loadMore(true)" />
       </PageState
       ><ModalMotion><AdaptiveModal ref="modalMotion0"
         v-if="form"
         label="编辑活动"
-        :busy="saving || attachmentBusy"
+        :busy="saving || deleting || attachmentBusy"
         @close="form = null"
         >
         <FormField :required="isRequired('activity', 'title')" label="活动名称" v-model="form.title" />
@@ -213,21 +268,21 @@ async function remove(item) {
           :files="form.files"
           upload-path="/file/upload"
           :form-data="{ bizType: 'event_record' }"
-          :disabled="saving"
+          :disabled="saving || deleting"
           @update:files="form.files = $event"
           @busy-change="attachmentBusy = $event" /><text v-if="formError" class="error ui-section ui-type-body">{{
           formError
         }}</text
         ><FormActions>
-          <template #secondary><ConfirmAction v-if="form.id" label="删除活动" :action="() => remove(form)" @success="form = null" /></template>
+          <template #secondary><ConfirmAction v-if="form.id" label="删除活动" :message="'删除「' + form.title + '」后无法恢复。'" :trigger-disabled="saving || attachmentBusy" :action="() => remove(form)" @success="form = null" /></template>
           <MobileButton
             label="取消"
             variant="quiet"
-            :disabled="saving || attachmentBusy"
+            :disabled="saving || deleting || attachmentBusy"
             @click="modalMotion0?.close()" /><MobileButton
             label="保存"
             :loading="saving"
-            :disabled="attachmentBusy"
+            :disabled="deleting || attachmentBusy"
             @click="save" />
         </FormActions></AdaptiveModal></ModalMotion></view
   ><template #fixed><FloatingActionButton label="新增活动" :disabled="loading || !!error" @click="open()" /></template></MobilePage>
