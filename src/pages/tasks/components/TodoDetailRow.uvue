@@ -1,18 +1,18 @@
 <script setup lang="ts">
 import MobileButton from '../../../components/MobileButton.uvue';
 import { isDark } from '../../../services/theme.ts';
-defineProps<{ detail: any; busy: string; disabled: boolean }>();
+defineProps<{ detail: any; locked: boolean; disabled: boolean }>();
 const emit = defineEmits(['change', 'edit']);
 </script>
 <template>
   <view class="todo-row">
     <MobileButton :label="detail.isCompleted === 1 ? '标为未完成' : '完成明细'"
       :icon="detail.isCompleted === 1 ? 'ant-design:check-circle-outlined' : 'ant-design:border-outlined'"
-      variant="ghost" :loading="busy === detail.id + ':isCompleted'" :disabled="disabled"
+      variant="ghost" :interaction-locked="locked" :disabled="disabled"
       @click="emit('change', detail, 'isCompleted')" />
     <view class="todo-content" role="button" tabindex="0" :aria-label="'编辑明细：' + detail.content"
-      :aria-disabled="disabled" @click="!disabled && emit('edit', detail)"
-      @keydown.enter.prevent="!disabled && emit('edit', detail)" @keydown.space.prevent="!disabled && emit('edit', detail)">
+      :aria-disabled="disabled || locked" @click="!disabled && !locked && emit('edit', detail)"
+      @keydown.enter.prevent="!disabled && !locked && emit('edit', detail)" @keydown.space.prevent="!disabled && !locked && emit('edit', detail)">
       <text class="todo-title" :class="{ 'todo-title-dark': isDark, 'todo-completed': detail.isCompleted === 1 }">{{ detail.content }}</text>
       <view v-if="detail.isCompleted !== 1 && (detail.priority === 1 || detail.startTime || detail.endTime)" class="todo-meta">
         <text v-if="detail.priority === 1" class="todo-priority" :class="{ 'todo-priority-dark': isDark }">高优先级</text>
@@ -21,7 +21,7 @@ const emit = defineEmits(['change', 'edit']);
     </view>
     <MobileButton :label="detail.isStarred === 1 ? '取消关注' : '关注明细'"
       :icon="detail.isStarred === 1 ? 'ant-design:star-filled' : 'ant-design:star-outlined'"
-      variant="ghost" :loading="busy === detail.id + ':isStarred'" :disabled="disabled"
+      variant="ghost" :interaction-locked="locked" :disabled="disabled"
       @click="emit('change', detail, 'isStarred')" />
   </view>
 </template>

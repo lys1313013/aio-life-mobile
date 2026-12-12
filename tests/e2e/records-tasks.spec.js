@@ -60,9 +60,75 @@ test('待办明细完成和关注保留关联', async ({ page }) => {
   await expect(page.locator('.todo-page-active [aria-label="标为未完成"]')).toHaveCount(0)
   await page.getByRole('button', { name: '展开已完成：模拟待办', exact: true }).click()
   await expect(page.locator('.todo-page-active [aria-label="标为未完成"]')).toBeVisible()
-  expect(state.writes.at(-1).body.taskId).toBe(id)
+  await expect.poll(() => state.writes.at(-1)?.body).toEqual({ id: '7', isCompleted: 1 })
+  expect(state.details[0].taskId).toBe(id)
+  await expect(page.locator('.todo-page-active [aria-label="关注明细"]')).toBeEnabled()
   await page.locator('.todo-page-active [aria-label="关注明细"]').click()
-  expect(state.writes.at(-1).path).toBe('/api/taskDetails/star/7')
+  await expect.poll(() => state.writes.at(-1)?.path).toBe('/api/taskDetails/star/7')
+})
+
+test('待办按明细乐观写入，保留其他操作并只回退失败项', async ({ page, apiMock }) => {
+  const completeId = '9223372036854775806'
+  const starId = '9223372036854775805'
+  const detail = (id, content) => ({ id, taskId: '10', content, priority: 20, isCompleted: 0, isStarred: 0 })
+  const details = [detail(completeId, '模拟完成明细'), detail(starId, '模拟关注明细')]
+  const writes = []
+  let releaseCompletion, releaseStar
+  const pendingCompletion = new Promise(resolve => { releaseCompletion = resolve })
+  const pendingStar = new Promise(resolve => { releaseStar = resolve })
+  const ok = data => ({ json: { code: 0, message: null, data } })
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', JSON.stringify({ type: 'string', data: 'tasks-fixture' })))
+  apiMock({
+    'GET /api/user/info': ok({ id: '6', nickname: '模拟用户' }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
+    'GET /api/taskColumn/query': ok({ items: [{ id: '8', title: '模拟分类' }], total: 1 }),
+    'GET /api/tasks': ok({ items: [{ id: '10', columnId: '8', content: '模拟清单', unCompletedCount: 2 }], total: 1 }),
+    'GET /api/taskDetails/batch': request => {
+      expect(new URL(request.url()).searchParams.getAll('taskIds')).toEqual(['10'])
+      return ok(details)
+    },
+    'PUT /api/taskDetails': async request => {
+      writes.push(request.postDataJSON())
+      await pendingCompletion
+      return { json: { code: 1, message: '完成保存失败', data: null } }
+    },
+    ['POST /api/taskDetails/star/' + starId]: async () => {
+      writes.push(starId)
+      await pendingStar
+      return ok(true)
+    },
+  })
+  try {
+    await page.goto('/#/pages/tasks/todo')
+    const activePage = page.locator('.todo-page-active')
+    const completeRow = activePage.locator('.todo-row').filter({ hasText: '模拟完成明细' })
+    const starRow = activePage.locator('.todo-row').filter({ hasText: '模拟关注明细' })
+    await completeRow.getByRole('button', { name: '完成明细', exact: true }).click()
+    await expect(activePage.locator('.group-count')).toHaveText('1')
+    await activePage.getByRole('button', { name: '展开已完成：模拟清单', exact: true }).click()
+    const undo = completeRow.getByRole('button', { name: '标为未完成', exact: true })
+    await expect(undo).toHaveAttribute('aria-disabled', 'true')
+    await expect(undo).toHaveAttribute('aria-busy', 'false')
+    await expect(undo).toHaveCSS('opacity', '1')
+    await undo.press('Enter')
+    await expect(page.getByRole('button', { name: '新增清单', exact: true })).toBeEnabled()
+    await page.getByRole('button', { name: '模拟分类', exact: true }).click()
+    await starRow.getByRole('button', { name: '关注明细', exact: true }).click()
+    await expect(starRow.getByRole('button', { name: '取消关注', exact: true })).toBeVisible()
+    await expect.poll(() => writes).toEqual([{ id: completeId, isCompleted: 1 }, starId])
+    releaseStar()
+    await expect(starRow.getByRole('button', { name: '取消关注', exact: true })).toBeEnabled()
+    releaseCompletion()
+    await expect(page.getByText('完成保存失败', { exact: true })).toBeVisible()
+    await expect(completeRow.getByRole('button', { name: '完成明细', exact: true })).toBeEnabled()
+    await expect(starRow.getByRole('button', { name: '取消关注', exact: true })).toBeEnabled()
+    await expect(activePage.locator('.group-count')).toHaveText('2')
+    expect(writes).toEqual([{ id: completeId, isCompleted: 1 }, starId])
+  } finally {
+    releaseCompletion()
+    releaseStar()
+  }
 })
 
 test('待办列超过公共页上限时逐页获取，失败重试保留完整看板', async ({ page }) => {

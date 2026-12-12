@@ -3,7 +3,7 @@ import ModalMotion from "../../components/ModalMotion.uvue";
 import CategoryTabs from "../../components/CategoryTabs.uvue";
 import CategoryPager from '../../components/CategoryPager.uvue';
 import { computed, onUnmounted, ref } from 'vue';
-import { onLoad, onShow } from '@dcloudio/uni-app';
+import { onHide, onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
@@ -15,11 +15,13 @@ import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import TodoDetailRow from './components/TodoDetailRow.uvue';
 import { appTextColor, useAppLayout } from '../../services/app-layout.ts';
+import { displayError } from '../../services/display-error.ts';
 import { isRequired } from '../../services/form-required.ts';
 import { isDark } from '../../services/theme.ts';
 import { usePageRefresh } from '../../services/page-refresh.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { dateTime, taskPayload, reordered } from '../../services/records/contracts.ts';
+import { session } from '../../services/session.ts';
 import { fetchColumns, fetchTasks, fetchDetailsBatch, saveTaskRecord, deleteTaskRecord, sortTaskRecords, starDetail } from './services/tasks.ts';
 const modalMotion0 = ref<{ close: () => void } | null>(null);
 
@@ -31,10 +33,12 @@ const { appGridItem } = useAppLayout();
 const searchOpen = ref(false);
 const selected = ref('all'), keyword = ref(''), loading = ref(false), refreshing = ref(false), error = ref('');
 const form = ref<any>(null), kind = ref('task'), saving = ref(false), formError = ref(''), busy = ref(''), managing = ref(false);
+type DetailFlag = 'isStarred' | 'isCompleted';
+const pendingDetails = ref<Record<string, DetailFlag>>({});
 const priorityLabels = ['高', '中', '低'], priorityValues = [1, 10, 20];
 const colors = ['', '#e8f4ff', '#e6ffed', '#fff7e6', '#fff0f6', '#f9f0ff', '#e6fffb', '#ffece8'];
 const colorLabels = ['默认', '蓝', '绿', '橙', '粉', '紫', '青', '红'];
-let alive = true, generation = 0, requestedDetail = '', requestedTask = '';
+let alive = true, visible = true, generation = 0, requestedDetail = '', requestedTask = '';
 const scope = createRecordScope((clearData) => {
   generation++;
   form.value = null;
@@ -42,7 +46,7 @@ const scope = createRecordScope((clearData) => {
   loading.value = false;
   refreshing.value = false;
   Object.values(groups.value).forEach((group: any) => { group.revision++; group.loading = false; });
-  if (clearData) { loaded.value = false; columns.value = []; tasks.value = []; groups.value = {}; keyword.value = ''; selected.value = 'all'; }
+  if (clearData) { pendingDetails.value = {}; loaded.value = false; columns.value = []; tasks.value = []; groups.value = {}; keyword.value = ''; selected.value = 'all'; }
 });
 onUnmounted(() => { alive = false; generation++; });
 onLoad((options) => { requestedDetail = options?.detailId || ''; requestedTask = options?.taskId || ''; });
@@ -50,7 +54,10 @@ function groupFor(id) {
   if (!groups.value[id]) groups.value[id] = { items: [], loaded: false, loading: false, error: '', draft: '', adding: false, addError: '', expanded: false, revision: 0 };
   return groups.value[id];
 }
-const writing = computed(() => saving.value || !!busy.value || Object.values(groups.value).some((group: any) => group.adding));
+const writing = computed(() => saving.value || !!busy.value);
+function hasPendingDetails(group) {
+  return group.items.some(item => pendingDetails.value[item.id]);
+}
 function updateCount(taskId) {
   const task = tasks.value.find((item) => item.id === taskId);
   if (task) task.unCompletedCount = groupFor(taskId).items.filter((item) => item.isCompleted !== 1).length;
@@ -73,10 +80,15 @@ async function loadDetails(taskId) {
 async function loadDetailsBatch(taskIds: string[]) {
   const pending = taskIds.flatMap(taskId => {
     const group = groupFor(taskId);
-    if (group.loading || group.adding || group.items.some(item => busy.value.startsWith(item.id + ':'))) return [];
+    if (group.loading || group.adding) return [];
+    const protectedFields = new Map<string, DetailFlag>();
+    for (const row of group.items) {
+      const field = pendingDetails.value[row.id];
+      if (field) protectedFields.set(row.id, field);
+    }
     group.loading = true;
     group.error = '';
-    return [{ taskId, group, revision: ++group.revision }];
+    return [{ taskId, group, protectedFields, revision: ++group.revision }];
   });
   if (!pending.length) return;
   try {
@@ -86,9 +98,14 @@ async function loadDetailsBatch(taskIds: string[]) {
       if (!byTask.has(row.taskId)) byTask.set(row.taskId, []);
       byTask.get(row.taskId)?.push(row);
     }
-    for (const { taskId, group, revision } of pending) {
+    for (const { taskId, group, protectedFields, revision } of pending) {
       if (!alive || revision !== group.revision || groups.value[taskId] !== group) continue;
-      group.items = byTask.get(taskId) || [];
+      const local = new Map<string, any>(group.items.map(row => [row.id, row]));
+      group.items = (byTask.get(taskId) || []).map(row => {
+        const field = protectedFields.get(row.id);
+        const previous = local.get(row.id);
+        return field && previous ? { ...row, [field]: previous[field] } : row;
+      });
       group.loaded = true;
       updateCount(taskId);
     }
@@ -125,7 +142,9 @@ async function load(refresh = false) {
     columns.value = columnRows;
     tasks.value = rows;
     loaded.value = true;
-    rows.forEach((task) => groupFor(task.id));
+    rows.forEach((task) => {
+      if (groupFor(task.id).loaded) updateCount(task.id);
+    });
     Object.keys(groups.value).forEach((id) => { if (!rows.some((task) => task.id === id)) delete groups.value[id]; });
     if (selected.value === 'unassigned' && !rows.some(task => !columnRows.some(column => column.id === task.columnId))) selected.value = 'all';
     if (!['all', 'unassigned'].includes(selected.value) && !columnRows.some((column) => column.id === selected.value)) selected.value = 'all';
@@ -144,7 +163,8 @@ async function load(refresh = false) {
   }
 }
 const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => (error.value || Object.values(groups.value).some((group: any) => group.error || !group.loaded)) ? '待办加载未完成' : '', keys: () => ['tasks', 'taskColumn', 'taskDetails'] });
-onShow(() => refreshOnShow());
+onShow(() => { visible = true; refreshOnShow(); });
+onHide(() => { visible = false; });
 const orphanCount = computed(() => tasks.value.filter((task) => !columns.value.some((column) => column.id === task.columnId)).length);
 function groupsFor(selectedValue) {
   const search = keyword.value.trim().toLowerCase();
@@ -160,7 +180,7 @@ const taskPages = computed(() => [{ id: 'all', label: '全部', ariaLabel: '全�
 const taskIndex = computed(() => Math.max(0, taskPages.value.findIndex(tab => tab.id === selected.value)));
 function open(type, item = null) {
   if (pager.value?.ignoreClick()) return;
-  if (writing.value || (item && type === 'detail' && groupFor(item.taskId).loading)) return;
+  if (writing.value || (item && type === 'detail' && (groupFor(item.taskId).loading || pendingDetails.value[item.id]))) return;
   kind.value = type; formError.value = '';
   form.value = item ? { ...item } : type === 'column' ? { title: '', bgColor: '' } : { content: '', detail: '', columnId: columns.value.some((column) => column.id === selected.value) ? selected.value : columns.value[0]?.id, dueDate: null };
 }
@@ -185,7 +205,7 @@ async function quickAdd(task) {
   } finally { group.adding = false; }
 }
 async function save() {
-  if (writing.value || loading.value) return;
+  if (writing.value || loading.value || (kind.value === 'detail' && pendingDetails.value[form.value?.id])) return;
   let payload;
   try {
     payload = taskPayload(form.value, kind.value);
@@ -202,6 +222,7 @@ async function save() {
     if (type === 'task') {
       const group = groupFor(row.id);
       if (!payload.id) group.loaded = true;
+      else if (group.loaded) updateCount(row.id);
       if (selected.value !== 'all') selected.value = row.columnId;
     }
     if (type === 'detail') updateCount(payload.taskId);
@@ -212,6 +233,10 @@ async function save() {
 }
 async function remove(type, item) {
   if (writing.value || loading.value) throw new Error('正在更新，请稍后重试');
+  if ((type === 'detail' && pendingDetails.value[item.id]) ||
+      (type === 'task' && (groupFor(item.id).adding || hasPendingDetails(groupFor(item.id))))) {
+    throw new Error('该清单仍有待办正在保存，请稍后重试');
+  }
   saving.value = true;
   try {
     await scope.wait(deleteTaskRecord(type, item.id));
@@ -221,18 +246,31 @@ async function remove(type, item) {
     form.value = null;
   } finally { saving.value = false; }
 }
-async function changeDetail(item, field) {
+async function changeDetail(item, field: DetailFlag) {
   const group = groupFor(item.taskId);
-  if (writing.value || group.loading) return;
-  busy.value = item.id + ':' + field; group.error = '';
-  const payload = { ...item, [field]: item[field] === 1 ? 0 : 1 };
+  const pending = pendingDetails.value;
+  if (writing.value || group.loading || pending[item.id]) return;
+  const previous = item[field];
+  const value = previous === 1 ? 0 : 1;
+  const owner = session.token;
+  pending[item.id] = field;
+  item[field] = value;
+  if (field === 'isCompleted') updateCount(item.taskId);
   try {
-    if (field === 'isStarred') await scope.wait(starDetail(item.id, payload.isStarred === 1));
-    else await scope.wait(saveTaskRecord('detail', payload));
-    Object.assign(item, payload); updateCount(item.taskId);
+    // 临时离页不会终止已发出的写入，在响应前继续锁住该记录。
+    const saved = await (field === 'isStarred'
+      ? starDetail(item.id, value === 1)
+      : saveTaskRecord('detail', { id: item.id, isCompleted: value }));
+    if (saved !== true) throw new Error('保存失败，请重试');
   } catch (e) {
-    if (e.name !== 'PageInactiveError') group.error = e.message;
-  } finally { busy.value = ''; }
+    if (!alive || session.token !== owner || pendingDetails.value !== pending) return;
+    const row = groups.value[item.taskId] === group && group.items.find(row => row.id === item.id);
+    if (row) {
+      row[field] = previous;
+      if (field === 'isCompleted') updateCount(item.taskId);
+      if (visible) uni.showToast({ title: displayError(e.message || '保存失败，请重试'), icon: 'none' });
+    }
+  } finally { delete pending[item.id]; }
 }
 async function move(type, item, offset) {
   if (writing.value || loading.value) return;
@@ -283,10 +321,10 @@ async function move(type, item, offset) {
             </view>
             <PageState :loading="group.state.loading || (!group.state.loaded && !group.state.error)" :error="group.state.error" :has-content="group.state.loaded" @retry="loadDetails(group.task.id)">
               <template #loading><view class="group-skeleton"><view v-for="n in Math.min(3, Math.max(1, Number(group.task.unCompletedCount) || 1))" :key="n" class="skeleton-todo-row"><view class="skeleton-check" :class="{ 'skeleton-dark': isDark }" /><view class="skeleton-line" :class="{ 'skeleton-dark': isDark }" /></view><view class="skeleton-todo-row"><view class="skeleton-add" :class="{ 'skeleton-dark': isDark }" /></view></view></template>
-              <TodoDetailRow v-for="detail in group.pending" :key="detail.id" :detail="detail" :busy="busy" :disabled="writing || group.state.loading" @change="changeDetail" @edit="open('detail', $event)" />
+              <TodoDetailRow v-for="detail in group.pending" :key="detail.id" :detail="detail" :locked="!!pendingDetails[detail.id]" :disabled="writing || group.state.loading" @change="changeDetail" @edit="open('detail', $event)" />
               <view class="quick-add" >
                 <view class="quick-add-icon"><AppIcon name="ant-design:plus-outlined" :size="18" :color="isDark ? '#8f9bab' : '#8893a3'" /></view>
-                <input class="quick-add-input" :style="appTextColor()" :aria-label="'添加待办到' + group.task.content" :value="group.state.draft" placeholder="添加待办…" :maxlength="-1" confirm-type="done" :disabled="saving || !!busy || group.state.loading || !group.state.loaded" @input="group.state.draft = $event.detail.value" @confirm="quickAdd(group.task)" />
+                <input class="quick-add-input" :style="appTextColor()" :aria-label="'添加待办到' + group.task.content" :value="group.state.draft" placeholder="添加待办…" :maxlength="-1" confirm-type="done" :disabled="writing || group.state.loading || !group.state.loaded" @input="group.state.draft = $event.detail.value" @confirm="quickAdd(group.task)" />
                 <MobileButton v-if="group.state.draft.trim() || group.state.adding" label="添加待办" icon="ant-design:arrow-up-outlined" variant="ghost" :loading="group.state.adding" :disabled="writing || group.state.loading || !group.state.loaded" @click="quickAdd(group.task)" />
               </view>
               <text v-if="group.state.addError" class="task-error" role="alert">{{ group.state.addError }}</text>
@@ -294,7 +332,7 @@ async function move(type, item, offset) {
                 <AppIcon :name="group.state.expanded ? 'ant-design:down-outlined' : 'ant-design:right-outlined'" :size="12" :color="isDark ? '#a1aaba' : '#8893a3'" />
                 <text class="completed-label" :class="{ 'secondary-text-dark': isDark }">已完成 · {{ group.completed.length }}</text>
               </view>
-              <template v-if="group.state.expanded"><TodoDetailRow v-for="detail in group.completed" :key="detail.id" :detail="detail" :busy="busy" :disabled="writing || group.state.loading" @change="changeDetail" @edit="open('detail', $event)" /></template>
+              <template v-if="group.state.expanded"><TodoDetailRow v-for="detail in group.completed" :key="detail.id" :detail="detail" :locked="!!pendingDetails[detail.id]" :disabled="writing || group.state.loading" @change="changeDetail" @edit="open('detail', $event)" /></template>
             </PageState>
           </view>
         </view>
