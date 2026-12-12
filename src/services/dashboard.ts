@@ -29,7 +29,7 @@ export interface QuickLink {
 }
 export interface Thought {
   id: string
-  content: string
+  content?: string
   remark?: string
   hiddenContent?: boolean
   createTime?: string

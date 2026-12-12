@@ -87,6 +87,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     await expect(toggle).toHaveAttribute('aria-checked', 'false');
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await expect(toggle).toHaveAttribute('aria-readonly', 'false');
     await page.goto('/#/pages/home/index');
     await expect(card).toBeVisible();
     expect(writes).toEqual([0, 0, 1]);

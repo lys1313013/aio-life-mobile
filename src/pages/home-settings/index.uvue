@@ -20,6 +20,7 @@ const groups = [{ key: 'overview', title: '概览' }, { key: 'section', title: '
 const rows = (group: string) => state.items.filter(item => item.group === group)
 const settling = ref(false)
 const busy = computed(() => !!state.busy || state.loading || settling.value)
+const resettingDisabled = computed(() => busy.value || Object.keys(state.toggling).length > 0)
 const dragging = ref(''), dragGroup = ref(''), from = ref(-1), target = ref(-1), offset = ref(0)
 const scrollTop = ref(0)
 let actualScroll = 0, startScroll = 0, startY = 0, lastY = 0, rowHeight = spacing.controlMin + spacing.detail
@@ -40,8 +41,9 @@ async function toggle(item, event) {
   catch (error) { report(error) }
 }
 async function reset() {
-  if (busy.value || dragging.value) return
-  await homeCards.reset()
+  if (resettingDisabled.value || dragging.value || !await homeCards.reset()) {
+    throw new Error('卡片设置正在更新，请稍后重试')
+  }
 }
 function y(event) { return event.touches?.[0]?.clientY ?? event.touches?.[0]?.pageY ?? 0 }
 function cancel() {
@@ -127,19 +129,18 @@ function rowStyle(item) {
     <PageHeader title="首页卡片" back @back="back">
       <view class="preferences-header">
         <text class="preferences-title" :class="{ 'text-dark': isDark }">首页卡片</text>
-        <view v-if="!busy && !dragging && state.ready">
-          <ConfirmAction label="恢复默认" message="恢复全部卡片的默认显示和顺序？" :danger="false" :action="reset">
+        <view v-if="state.ready">
+          <ConfirmAction label="恢复默认" message="恢复全部卡片的默认显示和顺序？" :danger="false" :trigger-disabled="resettingDisabled || !!dragging" :action="reset">
             <template #default="{ open, busy: resetting }">
-              <MobileButton label="恢复默认" icon="ant-design:undo-outlined" variant="ghost" :loading="resetting" @click="open" />
+              <MobileButton label="恢复默认" icon="ant-design:undo-outlined" variant="ghost" :loading="resetting" :interaction-locked="resettingDisabled || !!dragging" @click="open" />
             </template>
           </ConfirmAction>
         </view>
-        <LoadingIndicator v-else-if="state.busy === 'reset'" compact />
       </view>
     </PageHeader>
     <scroll-view class="card-preferences-scroll" :scroll-y="!dragging" :scroll-top="scrollTop" @scroll="scrolled">
       <view class="preferences-content ui-page-inset">
-        <PageState :loading="state.loading && !state.ready" :error="state.error" skeleton="form" @retry="homeCards.load">
+        <PageState :loading="state.loading && !state.ready" :error="state.error" :has-content="state.ready" skeleton="form" @retry="homeCards.load">
           <view v-for="group in groups" :key="group.key" class="preference-group">
             <view class="group-heading"><text class="group-label" :class="{ 'muted-dark': isDark }">{{ group.title }}</text><LoadingIndicator v-if="state.busy === group.key" compact /></view>
             <view v-for="(item, index) in rows(group.key)" :key="item.cardKey" class="preference-row" :data-card-key="item.cardKey" :class="{ 'row-dark': isDark, 'row-dragging': dragging === item.cardKey, 'insert-before': dragging && dragGroup === group.key && target === index && target < from, 'insert-after': dragging && dragGroup === group.key && target === index && target > from }" :style="rowStyle(item)">
@@ -148,7 +149,7 @@ function rowStyle(item) {
               </view>
               <BusinessIcon :card-key="item.cardKey" :size="20" />
               <text class="card-name" :class="{ 'text-dark': isDark }">{{ item.title }}</text>
-              <MobileSwitch :loading="state.busy === item.cardKey" :checked="item.isEnabled === 1" :disabled="busy || !!dragging" :aria-label="'显示' + item.title" @change="toggle(item, $event)" />
+              <MobileSwitch :checked="item.isEnabled === 1" :readonly="!!state.toggling[item.cardKey] || state.busy === 'reset' || !!dragging" :aria-label="'显示' + item.title" @change="toggle(item, $event)" />
             </view>
           </view>
         </PageState>

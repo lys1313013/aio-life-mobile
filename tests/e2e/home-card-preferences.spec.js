@@ -71,8 +71,10 @@ test('开关即时保存、失败回退、拖动排序和刷新恢复', async ({
     await expect(toggle).not.toHaveClass(/button-hover|[\w-]+-pressed/);
   } finally { await page.mouse.up(); }
   await expect.poll(() => state.items[0].isEnabled).toBe(0);
+  await expect(toggle).toHaveAttribute('aria-readonly', 'false');
   state.fail = true;
   await first.getByRole('switch').click();
+  await expect(page.getByText('模拟保存失败', { exact: true })).toBeVisible();
   await expect(first.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
   expect(state.items[0].isEnabled).toBe(0);
   state.fail = false;
@@ -86,6 +88,65 @@ test('开关即时保存、失败回退、拖动排序和刷新恢复', async ({
   await expect(page.locator('.card-name').first()).toHaveText('每日一题');
   expect(state.items.every(item=>item.isEnabled)).toBe(true);
 
+});
+test('卡片开关按行即时切换，跨行并发且失败只回退当前行', async ({ page, apiMock }) => {
+  const items = homeCardFixture();
+  const [firstItem, secondItem] = items;
+  const attempts = [];
+  let releaseFirst, releaseSecond;
+  const firstResponse = new Promise(resolve => { releaseFirst = resolve; });
+  const secondResponse = new Promise(resolve => { releaseSecond = resolve; });
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  const changed = (item, isEnabled) => items.map(row => row === item ? { ...row, isEnabled } : row);
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', JSON.stringify({ type: 'string', data: 'home-card-fixture' })));
+  apiMock({
+    'GET /api/user/info': ok({ id: '6', nickname: '模拟用户' }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/userbinds/list': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
+    'GET /api/home/cards': ok(items),
+    ['PUT /api/home/cards/' + firstItem.cardKey]: async request => {
+      attempts.push(firstItem.cardKey);
+      expect(request.postDataJSON()).toEqual({ isEnabled: 0 });
+      await firstResponse;
+      return { json: { code: 1, message: '第一张卡片保存失败', data: null } };
+    },
+    ['PUT /api/home/cards/' + secondItem.cardKey]: async request => {
+      attempts.push(secondItem.cardKey);
+      expect(request.postDataJSON()).toEqual({ isEnabled: 0 });
+      await secondResponse;
+      return ok(changed(secondItem, 0));
+    },
+  });
+  try {
+    await page.goto('/#/pages/home-settings/index');
+    const first = page.getByRole('switch', { name: '显示' + firstItem.title, exact: true });
+    const second = page.getByRole('switch', { name: '显示' + secondItem.title, exact: true });
+    await first.click();
+    await expect(first).toHaveAttribute('aria-checked', 'false');
+    await expect(first).toHaveAttribute('aria-readonly', 'true');
+    await expect(first).toHaveAttribute('aria-busy', 'false');
+    await expect(first).toHaveCSS('opacity', '1');
+    const reset = page.getByRole('button', { name: '恢复默认', exact: true });
+    await expect(reset).toHaveAttribute('aria-disabled', 'true');
+    await expect(reset).toHaveCSS('opacity', '1');
+    await first.press('Enter');
+    await second.click();
+    await expect(second).toHaveAttribute('aria-checked', 'false');
+    await expect.poll(() => attempts).toEqual([firstItem.cardKey, secondItem.cardKey]);
+    releaseSecond();
+    await expect(second).toHaveAttribute('aria-readonly', 'false');
+    await expect(first).toHaveAttribute('aria-checked', 'false');
+    releaseFirst();
+    await expect(page.getByText('第一张卡片保存失败', { exact: true })).toBeVisible();
+    await expect(first).toHaveAttribute('aria-checked', 'true');
+    await expect(second).toHaveAttribute('aria-checked', 'false');
+    await expect(reset).toBeEnabled();
+    expect(attempts).toEqual([firstItem.cardKey, secondItem.cardKey]);
+  } finally {
+    releaseFirst();
+    releaseSecond();
+  }
 });
 for (const width of [390,820,1440]) for (const dark of [false,true]) {
   test(`布局 ${width} ${dark?'dark':'light'}`, async ({page}) => {

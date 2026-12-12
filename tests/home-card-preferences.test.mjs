@@ -24,11 +24,58 @@ test('保存去重、失败回退、排序不携带开关避免覆盖另一端',
   await controller.load(); const run = controller.reorder('section', ['section.reading', 'section.goal'])
   assert.deepEqual(state.items.map(item => item.cardKey), ['section.reading', 'section.goal'])
   assert.deepEqual(state.items.map(item => item.sortOrder), [0, 1])
-  assert.equal(state.busy, 'section'); assert.equal(await controller.toggle('section.goal', false), false)
+  assert.equal(state.busy, 'section')
+  assert.equal(await controller.reorder('section', ['section.goal', 'section.reading']), false)
   assert.deepEqual(calls[1].body, { group: 'section', keys: ['section.reading', 'section.goal'] })
   pending.resolve([...items].reverse()); await run; assert.equal(state.busy, ''); assert.equal(state.items[0].cardKey, 'section.reading')
   const failed = createHomeCardPreferences(state, async () => { throw Error('save failed') }, () => 'A')
   await assert.rejects(failed.toggle('section.goal', false)); assert.equal(state.items[1].isEnabled, 1); assert.equal(state.busy, '')
+})
+test('多个卡片立即更新，同卡去重，乱序整表响应不覆盖其他卡片', async () => {
+  const state = { ...homeCardState(), ready: true, items }
+  const first = deferred(), second = deferred(), calls = []
+  const controller = createHomeCardPreferences(state, (path) => {
+    calls.push(path)
+    return path.endsWith('section.goal') ? first.promise : second.promise
+  }, () => 'A')
+  const goal = controller.toggle('section.goal', false)
+  const reading = controller.toggle('section.reading', false)
+  assert.deepEqual(state.items.map(item => item.isEnabled), [0, 0])
+  assert.equal(state.busy, '')
+  assert.equal(await controller.toggle('section.goal', true), false)
+  assert.equal(await controller.reset(), false)
+  assert.deepEqual(calls, ['/home/cards/section.goal', '/home/cards/section.reading'])
+  second.resolve([items[0], { ...items[1], isEnabled: 0 }])
+  await reading
+  first.resolve([{ ...items[0], isEnabled: 0 }, items[1]])
+  await goal
+  assert.deepEqual(state.items.map(item => item.isEnabled), [0, 0])
+  assert.deepEqual(state.toggling, {})
+})
+
+test('切换失败只回退对应卡片，刷新旧值和并发排序均保留其他修改', async () => {
+  const state = { ...homeCardState(), ready: true, items }
+  const refresh = deferred(), goal = deferred(), order = deferred()
+  const controller = createHomeCardPreferences(state, (path, method) => {
+    if (method === 'GET') return refresh.promise
+    if (path.endsWith('/order')) return order.promise
+    if (path.endsWith('section.goal')) return goal.promise
+    return Promise.resolve(items)
+  }, () => 'A')
+  const read = controller.load()
+  const changedGoal = controller.toggle('section.goal', false)
+  await controller.toggle('section.reading', false)
+  refresh.resolve(items)
+  await read
+  assert.deepEqual(state.items.map(item => item.isEnabled), [0, 0])
+  const reordered = controller.reorder('section', ['section.reading', 'section.goal'])
+  goal.reject(Error('单卡保存失败'))
+  await assert.rejects(changedGoal, /单卡保存失败/)
+  order.resolve([{ ...items[1], sortOrder: 0 }, { ...items[0], sortOrder: 1 }])
+  await reordered
+  assert.deepEqual(state.items.map(({ cardKey, isEnabled }) => [cardKey, isEnabled]), [
+    ['section.reading', 0], ['section.goal', 1],
+  ])
 })
 test('拖动可跨多行，上下边界不改变数据且原列表不变', () => {
   const original = ['a', 'b', 'c', 'd']; assert.deepEqual(moveHomeCard(original, 0, 3), ['b','c','d','a'])

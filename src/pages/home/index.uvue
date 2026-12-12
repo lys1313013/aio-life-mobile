@@ -94,7 +94,7 @@ const businessSorting = ref(false)
 const businessVisibility = reactive<Record<string, boolean>>({})
 const cardToHide = ref<{ key: string; title: string } | null>(null)
 const hideError = ref('')
-const hidingCard = computed(() => cardToHide.value != null && homeCardPreferences.busy === cardToHide.value.key)
+const hidingCard = computed(() => cardToHide.value != null && !!homeCardPreferences.toggling[cardToHide.value.key])
 const orderDisabled = computed(() => !active || homeCardPreferences.loading || !!homeCardPreferences.busy || loading.value || businessSorting.value || quickNavEditing.value)
 const orderSignature = () => homeCardPreferences.items.map(item => item.cardKey + ':' + item.isEnabled + ':' + item.sortOrder).join('|')
 const cardOrder = useHomeCardOrder({
@@ -119,7 +119,7 @@ async function hideCard() {
   if (!active || !card || hidingCard.value) return
   hideError.value = ''
   try {
-    const saved = await homeCards.toggle(card.key, false)
+    const saved = await homeCards.toggle(card.key, false, { optimistic: false })
     if (cardToHide.value !== card) return
     if (saved) cardToHide.value = null
     else hideError.value = '移除失败，请重试'
