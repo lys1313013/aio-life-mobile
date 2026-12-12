@@ -91,6 +91,8 @@ test('实际 uni.request 边界执行筛选且不修改原对象', async () => {
     await request('/tasks/9007199254740993','PUT',row)
     assert.equal(homeDataRevision('watched'), watchedRevision + 1)
     assert.deepEqual(sent.data,{content:'任务'})
+    await request('/message/9007199254740993/weekly-analysis', 'GET', { userId: 'other', weeklyStart: '2026-01-01' })
+    assert.deepEqual(sent.data, {})
     assert.deepEqual(row,original)
     const cursor = '1791163200:9007199254740993'
     await request('/weread/recent', 'GET', { cursor, pageSize: 6, userId: 'other' })

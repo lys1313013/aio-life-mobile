@@ -408,6 +408,10 @@
           "style": {
             "navigationBarTitleText": "消息中心"
           }
+        },
+        {
+          "path": "weekly-analysis",
+          "style": { "navigationBarTitleText": "一周生活分析" }
         }
       ]
     },

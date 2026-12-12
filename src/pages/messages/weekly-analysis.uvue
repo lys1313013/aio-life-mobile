@@ -1,0 +1,212 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
+import MobilePage from '../../components/MobilePage.uvue'
+import PageHeader from '../../components/PageHeader.uvue'
+import PageState from '../../components/PageState.uvue'
+import { useDomainPage } from '../../services/domains/page-session.ts'
+import { themeClass } from '../../services/theme.ts'
+import { analysisView, getWeeklyAnalysis } from './services/weekly-analysis.ts'
+
+const report = ref<ReturnType<typeof analysisView> | null>(null)
+const loading = ref(false)
+const error = ref('')
+const selected = ref(0)
+const showTime = ref(false)
+const showExercise = ref(false)
+let messageId = ''
+let revision = 0
+
+onLoad(options => { messageId = options?.id || '' })
+
+function back() {
+  uni.navigateBack({ fail: () => uni.redirectTo({ url: '/pages/messages/index' }) })
+}
+
+async function load() {
+  if (loading.value) return
+  if (!messageId) { error.value = '缺少周报消息 ID'; return }
+  const current = ++revision
+  loading.value = true
+  error.value = ''
+  try {
+    const view = analysisView(await getWeeklyAnalysis(messageId))
+    if (current !== revision) return
+    if (!report.value) selected.value = view.peakIndex
+    report.value = view
+  } catch (e) {
+    if (current === revision) error.value = e.message || '暂时无法查看本期分析'
+  } finally {
+    if (current === revision) loading.value = false
+  }
+}
+
+useDomainPage(() => load(), clear => {
+  revision++
+  loading.value = false
+  if (clear) {
+    report.value = null
+    showTime.value = false
+    showExercise.value = false
+    error.value = ''
+  }
+})
+</script>
+
+<template>
+  <MobilePage :refreshing="loading && !!report" @refresh="load">
+    <PageHeader title="一周生活分析" back @back="back" />
+    <view class="ui-page-body">
+      <PageState :loading="loading" :error="error" :has-content="!!report" @retry="load">
+        <template #loading>
+          <view class="stack" aria-label="加载中">
+            <view class="panel hero placeholder" :class="themeClass('placeholder')" />
+            <view class="metrics">
+              <view v-for="index in 3" :key="index" class="panel metric placeholder" :class="themeClass('placeholder')" />
+            </view>
+            <view class="panel distribution placeholder" :class="themeClass('placeholder')" />
+            <view class="lower">
+              <view v-for="index in 2" :key="index" class="panel chart placeholder chart-skeleton" :class="themeClass('placeholder')" />
+            </view>
+          </view>
+        </template>
+        <view v-if="report" class="stack">
+          <view class="panel hero" :class="themeClass('panel')">
+            <view v-for="index in 5" :key="index" class="arc" :class="themeClass('arc')" :style="{ width: index * 46 + 'px', height: index * 46 + 'px', right: 18 - index * 23 + 'px', bottom: -12 - index * 23 + 'px' }" />
+            <text class="muted" :class="themeClass('muted')">{{ report.period }}</text>
+            <text class="headline" :class="themeClass('ink')">一周生活分析</text>
+            <text class="muted" :class="themeClass('muted')">对比 {{ report.previousPeriod }}</text>
+          </view>
+          <view class="metrics">
+            <view v-for="metric in report.metrics" :key="metric.label" class="panel metric" :class="themeClass('panel')">
+              <text class="muted" :class="themeClass('muted')">{{ metric.label }}</text>
+              <text class="value" :class="themeClass('ink')">{{ metric.value }}</text>
+              <text class="muted" :class="themeClass('muted')" :aria-label="metric.comparison">{{ metric.change }}</text>
+            </view>
+          </view>
+          <view v-if="report.time" class="panel" :class="themeClass('panel')">
+            <text class="heading" :class="themeClass('ink')">时间分布</text>
+            <view v-for="period in report.periods" :key="period.label" class="line">
+              <text class="muted" :class="themeClass('muted')">{{ period.label }}</text>
+              <view class="track" :class="themeClass('track')">
+                <view v-for="(width, index) in period.widths" :key="index" class="segment" :class="'tone-'+index" :style="{ width: width + '%' }" />
+              </view>
+              <text class="total" :class="themeClass('ink')">{{ period.value }}</text>
+            </view>
+            <view v-if="report.segments.length" class="legend">
+              <view v-for="(part, index) in report.segments" :key="index" class="legend-item">
+                <view class="swatch" :class="'tone-'+index" />
+                <text class="muted" :class="themeClass('muted')">{{ part.name }}</text>
+              </view>
+            </view>
+            <text class="muted" :class="themeClass('muted')">{{ report.time.metric?.insight }}</text>
+            <button v-if="report.categories.length" hover-class="none" class="toggle" :class="themeClass('toggle')" :aria-expanded="showTime" @click="showTime = !showTime">{{ showTime ? '收起分类变化' : '查看分类变化' }}</button>
+            <template v-if="showTime">
+              <view v-for="(part, index) in report.categories" :key="index" class="line">
+                <text class="detail" :class="themeClass('ink')">{{ part.name }} · {{ part.value }}</text>
+                <text class="muted" :class="themeClass('muted')">{{ part.change }}</text>
+              </view>
+            </template>
+          </view>
+          <view class="lower">
+            <view v-if="report.exercise" class="panel chart" :class="themeClass('panel')">
+              <text class="heading" :class="themeClass('ink')">运动</text>
+              <view class="days">
+                <view v-for="day in report.activity" :key="day.label" class="day">
+                  <text class="muted" :class="themeClass('muted')">周{{ day.label }}</text>
+                  <view class="dot" :class="[themeClass('dot'), { active: day.active }]">
+                    <text class="tick" :class="themeClass('tick')">{{ day.active ? '✓' : '·' }}</text>
+                  </view>
+                </view>
+              </view>
+              <text class="muted" :class="themeClass('muted')">{{ report.exercise.metric?.insight }}</text>
+              <button v-if="report.workouts.length" hover-class="none" class="toggle" :class="themeClass('toggle')" :aria-expanded="showExercise" @click="showExercise = !showExercise">{{ showExercise ? '收起运动记录' : '查看运动记录' }}</button>
+              <template v-if="showExercise">
+                <view v-for="day in report.workouts" :key="day.weekday" class="line">
+                  <text class="muted" :class="themeClass('muted')">{{ day.date }}</text>
+                  <text class="detail" :class="themeClass('ink')">{{ day.types }}</text>
+                </view>
+              </template>
+            </view>
+            <view v-if="report.reading" class="panel chart" :class="themeClass('panel')">
+              <text class="heading" :class="themeClass('ink')">微信读书</text>
+              <template v-if="report.days.length">
+                <view class="days">
+                  <button v-for="(day,index) in report.days" :key="day.label" hover-class="none" class="day bar-button" :aria-label="day.description" :aria-pressed="selected === index" @click="selected = index">
+                    <view class="column">
+                      <view class="bar" :class="{ chosen: selected === index }" :style="{ height: day.height + '%' }" />
+                    </view>
+                    <text class="muted" :class="themeClass('muted')">周{{ day.label }}</text>
+                  </button>
+                </view>
+                <text class="muted" :class="themeClass('muted')" aria-live="polite">{{ report.days[selected]?.description }}</text>
+              </template>
+              <text v-else class="muted" :class="themeClass('muted')">阅读统计暂不可用</text>
+            </view>
+          </view>
+        </view>
+      </PageState>
+    </view>
+  </MobilePage>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/text-colors' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/platform' as *;
+
+.stack, .lower, .panel, .day { display: flex; flex-direction: column; gap: $space-section; }
+.panel { background-color: $theme-surface-light; padding: $space-card; border-radius: 14px; gap: $space-inline; min-width: 0; box-sizing: border-box; }
+.panel-dark { background-color: $theme-surface-dark; }
+.hero { position: relative; min-height: 124px; justify-content: center; overflow: hidden; }
+.arc { position: absolute; border: $space-hairline solid #e6e9ef; border-radius: 160px; }
+.arc-dark { border-color: #383c46; }
+.headline { @include type-style('hero'); color: #27272a; }
+.heading { @include type-style('title'); color: #27272a; }
+.muted { @include type-style('caption'); color: $text-secondary-light; overflow-wrap: anywhere; }
+.muted-dark { color: $text-secondary-dark; }
+.metrics, .line, .legend, .legend-item, .track, .days {
+  display: flex; flex-direction: row; align-items: center;
+}
+.metrics { gap: $space-inline; align-items: stretch; }
+.metric { flex: 1; min-height: 86px; gap: $space-detail; padding: $space-inline; }
+.value { @include type-style('metric-small'); color: #27272a; }
+.line { gap: $space-inline; justify-content: space-between; }
+.track { flex: 1; height: 10px; border-radius: 4px; background-color: $theme-skeleton-light; overflow: hidden; }
+.segment { height: 100%; }
+.total { @include type-style('caption-strong'); color: #27272a; width: 78px; text-align: right; }
+.legend { gap: $space-inline; flex-wrap: wrap; }
+.legend-item { gap: $space-detail; max-width: 100%; }
+.swatch { width: 8px; height: 8px; flex-shrink: 0; border-radius: 2px; }
+.tone-0 { background-color: #5279bd; }
+.tone-1 { background-color: #a6b3c9; }
+.tone-2 { background-color: #9081bf; }
+.tone-3 { background-color: #cdd4e0; }
+.detail { @include type-style('label'); color: #27272a; flex: 1; overflow-wrap: anywhere; }
+.ink-dark { color: #eeeeef; }
+.toggle, .bar-button { padding: 0; margin: 0; background-color: transparent; @include borderless-button; }
+.toggle { @include type-style('label-strong'); color: $theme-accent-light; min-height: $space-controlMin; justify-content: center; text-align: left; align-self: flex-start; }
+.toggle-dark { color: $theme-accent-dark; }
+.day { flex: 1; gap: $space-detail; min-width: 0; align-items: center; }
+.dot { width: 30px; height: 30px; align-items: center; justify-content: center; display: flex; border-radius: 8px; background-color: $theme-skeleton-light; }
+.track-dark, .dot-dark { background-color: $theme-skeleton-dark; }
+.active { background-color: rgba(233,160,56,0.19); }
+.tick { @include type-style('body-strong'); color: #a65715; }
+.tick-dark { color: #f5be72; }
+.column { height: 60px; width: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.bar { width: 54%; background-color: rgba(115,150,211,0.58); border-radius: 4px 4px 0 0; }
+.chosen { background-color: #497cd4; }
+.placeholder { background-color: $theme-skeleton-light; }
+.placeholder-dark { background-color: $theme-skeleton-dark; }
+.distribution { height: 210px; }
+.chart-skeleton { min-height: 174px; }
+@media (min-width: 760px) {
+  .lower { flex-direction: row; }
+  .chart { flex: 1; }
+  .value { @include type-style('metric'); }
+  .metric { padding: $space-card; }
+}
+</style>

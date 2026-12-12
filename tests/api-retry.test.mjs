@@ -48,6 +48,17 @@ async function harness(handle) {
 const ok = options => options.success({ statusCode: 200, data: { code: 0, data: { id: '9007199254740993' } } })
 const response = (statusCode, data = {}) => options => options.success({ statusCode, data })
 
+test('周报详情重试保持原消息 ID', async () => {
+  const { request, fixture, tick } = await harness(response(503))
+  const path = '/message/9223372036854775601/weekly-analysis'
+  const pending = request(path)
+  fixture.handle = ok
+  tick()
+  await pending
+  assert.equal(fixture.calls.length, 2)
+  assert.ok(fixture.calls.every(call => call.url.endsWith(path)))
+})
+
 for (const [label, fail] of [
   ['500', response(500)], ['502', response(502)], ['503', response(503)],
   ['网络失败', options => options.fail({ errMsg: 'request:fail network error' })],

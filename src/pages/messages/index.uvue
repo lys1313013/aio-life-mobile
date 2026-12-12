@@ -138,6 +138,9 @@ function messageTitle(item: any) {
   return item.content && title !== 'Chat Message' && title !== String(item.content).trim() ? title : '';
 }
 function messageBody(item: any) { return item.content || item.title || ''; }
+function openWeekly(id: string) {
+  uni.navigateTo({ url: '/pages/messages/weekly-analysis?id=' + encodeURIComponent(id) });
+}
 function senderConversation(item: any) {
   return isSystemMessage(item) ? SYSTEM_CONVERSATION_ID : String(item.senderId || '');
 }
@@ -534,6 +537,7 @@ async function adminRemove(row: any) {
                     <text v-if="messageTitle(item)" class="bubble-title" :class="[themeClass('bubble-title'), { 'bubble-text-own': isOwn(item) }]">{{ messageTitle(item) }}</text>
                     <text class="bubble-text" :class="[themeClass('bubble-text'), { 'bubble-text-own': isOwn(item) }]">{{ messageBody(item) }}</text>
                   </button>
+                  <MobileButton v-if="systemConversation && item.weeklyStart" class="weekly-link" label="查看本期分析" variant="primary" @click="openWeekly(item.id)" />
                 </view>
               </view>
             </view>
@@ -661,6 +665,7 @@ async function adminRemove(row: any) {
 .bubble-title { @include type-style('body-strong'); color: #27272a; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; margin-bottom: $space-detail; }
 .bubble-title-dark { color: #eeeeef; }
 .bubble-text-own { color: #182812; }
+.weekly-link { margin-top: $space-detail; width: 100%; }
 .chat-bottom { height: $space-hairline; }
 .chat-footer { flex-shrink: 0; align-items: center; background-color: $theme-surface-light; }
 .chat-footer-dark { background-color: $theme-surface-dark; }
