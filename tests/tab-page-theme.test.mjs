@@ -30,7 +30,7 @@ test('Tab 页面底色服从应用设置：手动主题优先于系统，缓存�
   }
 })
 
-test('微信在页面脚本运行前可解析内容容器和导航底色，时迹和我延迟注入弹窗', async () => {
+test('微信在页面脚本运行前可解析窗口底色，四个 Tab 延迟注入编辑及解锁弹窗', async () => {
   const pages = await read('src/pages.json')
   const config = platform => JSON.parse(preprocess(pages,
     initScopedPreContext(platform, {}, undefined, true).preUVueContext, { type: 'js' }))
@@ -38,12 +38,14 @@ test('微信在页面脚本运行前可解析内容容器和导航底色，时�
   const { mergeThemeJSONToAppJSON } = require('miniprogram-ci/dist/modules/corecompiler/original/json/theme')
   const { appJSONLight, appJSONDark } = mergeThemeJSONToAppJSON(colors, { window: mp.globalStyle })
   for (const [config, palette] of [[appJSONLight, colors.light], [appJSONDark, colors.dark]]) {
-    for (const key of ['backgroundColorContent', 'navigationBarBackgroundColor', 'backgroundColor']) {
+    for (const key of ['backgroundColorContent', 'navigationBarBackgroundColor', 'backgroundColor', 'backgroundColorTop', 'backgroundColorBottom']) {
       assert.equal(config.window[key], palette.backgroundColor, key)
     }
   }
   for (const [path, components] of [
+    ['pages/home/index', ['time-record-editor', 'record-create-modal', 'watched-task-edit-modal', 'secondary-unlock']],
     ['pages/time/index', ['time-record-editor', 'secondary-unlock']],
+    ['pages/life/index', ['secondary-unlock']],
     ['pages/profile/index', ['secondary-unlock']],
   ]) {
     const style = mp.pages.find(page => page.path === path).style

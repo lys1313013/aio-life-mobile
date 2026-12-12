@@ -7,11 +7,18 @@ import { transformSync } from 'esbuild';
 const read = file => fs.readFileSync(file, 'utf8');
 const tabs = JSON.parse(read('src/services/tab-bar.generated.json'));
 function harness(pagePath = 'pages/time/index') {
-  const pending = [], toasts = [];
+  const pending = [], loading = [], feedback = [], timers = new Set();
   const source = read('src/services/weixin-tab-bar.ts').replace(/^import[^\n]+\n/gm, '').replace(/export /g, '');
-  const navigation = new Function('ref', 'tabs', 'uni', transformSync(source, { loader: 'ts' }).code + '\nreturn useTabNavigation')
-    (ref, tabs, { switchTab: options => pending.push(options), showToast: options => toasts.push(options) })(pagePath);
-  return { ...navigation, pending, toasts };
+  const service = new Function('ref', 'tabs', 'uni', 'setTimeout', 'clearTimeout',
+    transformSync(source, { loader: 'ts' }).code + '\nreturn { useTabNavigation, markTabReady, forgetTab, cancelTabTransition }')(
+    ref, tabs, {
+      switchTab: options => pending.push(options),
+      showLoading: options => { loading.push(options); feedback.push('show'); },
+      hideLoading: options => { assert.equal(options.noConflict, true); feedback.push('hide'); },
+      showToast: () => feedback.push('error'),
+    }, callback => { timers.add(callback); return callback; }, callback => timers.delete(callback));
+  service.markTabReady(pagePath);
+  return { ...service, ...service.useTabNavigation(pagePath), pending, loading, feedback, timers };
 }
 
 test('四个 tab 从当前页切换，当前项/非法项无请求，连续点击只发一次', () => {
@@ -20,7 +27,9 @@ test('四个 tab 从当前页切换，当前项/非法项无请求，连续点�
     h.switchTab(index); h.switchTab(-1); h.switchTab(4);
     assert.equal(h.pending.length, 0);
     const target = (index + 1) % tabs.length;
+    h.markTabReady(tabs[target].pagePath);
     h.switchTab(target); h.switchTab((index + 2) % tabs.length);
+    assert.equal(h.loading.length, 0);
     assert.equal(h.pending.length, 1);
     assert.equal(h.pending[0].url, '/' + tabs[target].pagePath);
     assert.equal(h.switching.value, true);
@@ -29,13 +38,58 @@ test('四个 tab 从当前页切换，当前项/非法项无请求，连续点�
   }
 });
 
+test('首次切换先开原生提示，目标首屏就绪后收起；卸载后的页面重新走冷切换', () => {
+  const h = harness();
+  const target = tabs[2].pagePath;
+  h.switchTab(2); h.switchTab(3);
+  assert.equal(h.loading.length, 1);
+  assert.equal(h.pending.length, 0);
+  assert.equal(h.loading[0].mask, true);
+  h.loading[0].complete();
+  assert.equal(h.pending[0].url, '/' + target);
+  h.pending[0].complete();
+  h.markTabReady(tabs[0].pagePath);
+  assert.deepEqual(h.feedback, ['show']);
+  assert.equal(h.switching.value, true);
+  h.markTabReady(target);
+  assert.deepEqual(h.feedback, ['show', 'hide']);
+  assert.equal(h.timers.size, 0);
+  assert.equal(h.switching.value, false);
+
+  h.switchTab(2);
+  assert.equal(h.loading.length, 1);
+  h.pending[1].complete();
+  h.forgetTab(target);
+  h.switchTab(2);
+  assert.equal(h.loading.length, 2);
+});
+
 test('切换失败反馈且可以重试；高亮始终取页面路由，无提前改选中状态', () => {
   const h = harness();
-  h.switchTab(2); h.pending[0].fail(); h.pending[0].complete();
-  assert.equal(h.toasts.length, 1);
+  h.switchTab(2); h.loading[0].complete();
+  h.pending[0].fail(); h.pending[0].complete();
+  assert.deepEqual(h.feedback, ['show', 'hide', 'error']);
   h.switchTab(2);
+  h.loading[1].complete();
   assert.equal(h.pending.length, 2);
   assert.match(read('src/components/PageTabBar.uvue'), /item.pagePath === pagePath/);
+});
+
+test('切后台和切换超时会撤掉原生提示，迟到的回调不会再次导航或收掉新提示', () => {
+  const h = harness();
+  h.switchTab(2);
+  h.cancelTabTransition();
+  h.loading[0].complete();
+  assert.equal(h.pending.length, 0);
+  assert.deepEqual(h.feedback, ['show', 'hide']);
+  h.switchTab(2);
+  h.loading[1].complete();
+  for (const timer of h.timers) timer();
+  assert.deepEqual(h.feedback, ['show', 'hide', 'show', 'hide', 'error']);
+  h.switchTab(3);
+  h.pending[0].fail(); h.pending[0].complete();
+  assert.equal(h.feedback.at(-1), 'show');
+  assert.equal(h.switching.value, true);
 });
 
 test('嵌套弹窗登记只控制原生画布，重复释放不会提前恢复背景', () => {

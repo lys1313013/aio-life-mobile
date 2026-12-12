@@ -16,11 +16,13 @@ onLaunch(() => installPageMotion(pageRouter))
 // #endif
 // #ifdef MP-WEIXIN
 import { installMiniProgramUpdates } from './services/mini-program-updates.ts'
+import { cancelTabTransition } from './services/weixin-tab-bar.ts'
 // #endif
 
 onLaunch(() => { installUnlockLifecycle(needsMenuCheck, checkMenuAccess); initializeTheme(); restoreSession(); installMenuAccessWarmup() })
 // #ifdef MP-WEIXIN
 onLaunch(() => installMiniProgramUpdates(uni))
+onHide(cancelTabTransition)
 // #endif
 // #ifdef WEB
 onLaunch(() => document.addEventListener('visibilitychange', () => {

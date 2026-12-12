@@ -1,9 +1,16 @@
 <script setup lang="ts">
 import { themeClass } from '../services/theme.ts'
 // #ifdef MP-WEIXIN
+import { onMounted, onUnmounted } from 'vue'
+import { forgetTab, markTabReady } from '../services/weixin-tab-bar.ts'
 import PageTabBar from './PageTabBar.uvue'
 // #endif
-defineProps<{ pagePath: string }>()
+const props = defineProps<{ pagePath: string }>()
+// #ifdef MP-WEIXIN
+// 微信原生组件的 ready 触发 mounted，此时页面壳和底栏已创建。
+onMounted(() => markTabReady(props.pagePath))
+onUnmounted(() => forgetTab(props.pagePath))
+// #endif
 </script>
 <template>
   <view class="tab-shell" :class="themeClass('tab-shell')">
