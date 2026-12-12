@@ -20,6 +20,7 @@ import MobileButton from '../../components/MobileButton.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import FormField from '../../components/FormField.uvue';
 import PageState from '../../components/PageState.uvue';
+import LoadMore from '../../components/LoadMore.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import { isDark, themeClass } from '../../services/theme.ts';
@@ -27,6 +28,7 @@ import { displayError } from '../../services/display-error.ts';
 import { session } from '../../services/session.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import {
+  categoryPageSize,
   fetchCategoryTypes,
   fetchCategoryPage,
   saveCategory,
@@ -46,7 +48,17 @@ const rows = ref<any[]>([]),
   formError = ref(''),
   moving = ref(false),
   saved = ref(false);
+const page = ref(0);
+const total = ref<number | null>(null);
+const ended = ref(false);
+const loadingMore = ref(false);
+const moreError = ref('');
+const offsetChanges = ref(0);
+const nextOverlapPage = ref(0);
+const hasMore = computed(() => page.value > 0 &&
+  (offsetChanges.value > 0 || hasMorePageItems(page.value * categoryPageSize, total.value, ended.value)));
 const statusFilter = ref('全部');
+const enabledFilter = computed(() => statusFilter.value === '全部' ? null : statusFilter.value === '已启用' ? 1 : 0);
 const draftStatus = ref(statusFilter.value);
 const filtersOpen = ref(false);
 function openFilters() {
@@ -55,10 +67,15 @@ function openFilters() {
   filtersOpen.value = true;
 }
 function applyFilters() {
-  statusFilter.value = draftStatus.value;
   filtersOpen.value = false;
+  if (statusFilter.value === draftStatus.value) return;
+  statusFilter.value = draftStatus.value;
+  loadedType.value = '';
+  categoryCache.value = {};
+  void load();
 }
 const pendingStatus = ref<Record<string, number>>({});
+const pendingItems = new Map<string, any>();
 const deleting = ref<Record<string, boolean>>({});
 const instance = getCurrentInstance();
 type RemovalTarget = {
@@ -83,7 +100,7 @@ function askRemoval(item) {
     }).exec();
 }
 // 查询期间确认的单行更新优先于旧响应。null 表示私有分类已删除。
-const changesDuringLoad = new Map<string, number | null>();
+const changesDuringLoad = new Map<string, { item: any; status: number | null }>();
 let visible = true;
 const refreshing = ref(false);
 const loadedType = ref('');
@@ -98,20 +115,33 @@ const scope = createRecordScope((clear) => {
     rows.value = [];
     types.value = [];
     loadedType.value = '';
+    page.value = 0;
+    total.value = null;
+    ended.value = false;
+    moreError.value = '';
+    offsetChanges.value = 0;
+    nextOverlapPage.value = 0;
     categoryCache.value = {};
     pendingStatus.value = {};
+    pendingItems.clear();
     deleting.value = {};
   }
 });
 const refreshOnShow = usePageRefresh(() => { categoryCache.value = {}; return load(); }, { loading: () => loading.value, error: () => error.value, keys: () => ['userDictData', 'userDictType'] })
 onShow(() => { visible = true; refreshOnShow(); });
 onResize(dismissRemoval);
-onHide(() => { visible = false; dismissRemoval(); });
-onUnload(() => { visible = false; dismissRemoval(); pendingStatus.value = {}; deleting.value = {}; });
+onHide(() => { visible = false; generation++; loading.value = false; loadingMore.value = false; dismissRemoval(); });
+onUnload(() => { visible = false; dismissRemoval(); pendingStatus.value = {}; pendingItems.clear(); deleting.value = {}; });
 function selectType(value: string) {
   if (type.value === value || form.value || moving.value || saving.value) return;
   dismissRemoval();
-  if (loadedType.value === type.value) categoryCache.value[type.value] = { rows: rows.value, loaded: true, error: error.value };
+  if (loadedType.value === type.value) {
+    categoryCache.value[type.value] = {
+      rows: rows.value, loaded: true, error: error.value, page: page.value,
+      total: total.value, ended: ended.value, moreError: moreError.value,
+      offsetChanges: offsetChanges.value, nextOverlapPage: nextOverlapPage.value,
+    };
+  }
   generation++;
   type.value = value;
   const cached = categoryCache.value[value];
@@ -119,12 +149,28 @@ function selectType(value: string) {
   loadedType.value = cached?.loaded ? value : '';
   error.value = cached?.error || '';
   loading.value = false;
+  loadingMore.value = false;
+  page.value = cached?.page || 0;
+  total.value = cached?.total ?? null;
+  ended.value = cached?.ended ?? false;
+  moreError.value = cached?.moreError || '';
+  offsetChanges.value = cached?.offsetChanges || 0;
+  nextOverlapPage.value = cached?.nextOverlapPage || 0;
   if (!cached?.loaded || cached.error) void load();
 }
 const categoryPages = computed(() => (categoryTabs.value.length ? categoryTabs.value : [{ value: type.value, label: '分类' }]).map(tab => {
-  const state = tab.value === type.value ? { rows: rows.value, loaded: loadedType.value === type.value, loading: loading.value, error: error.value } : categoryCache.value[tab.value] || { rows: [], loaded: false, error: '' };
+  const state = tab.value === type.value
+    ? { rows: rows.value, loaded: loadedType.value === type.value, loading: loading.value, error: error.value, hasMore: hasMore.value, loadingMore: loadingMore.value, moreError: moreError.value }
+    : categoryCache.value[tab.value] || { rows: [], loaded: false, error: '' };
   const displayed = state.rows.map(item => pendingStatus.value[item.id] === undefined
     ? item : { ...item, isEnabled: pendingStatus.value[item.id] });
+  if (enabledFilter.value !== null) {
+    for (const [id, item] of pendingItems) {
+      if (item.dictType === tab.value && pendingStatus.value[id] === enabledFilter.value && !displayed.some(row => row.id === id)) {
+        displayed.push({ ...item, isEnabled: pendingStatus.value[id] });
+      }
+    }
+  }
   return { ...tab, ...state, filtered: displayed.filter(item => statusFilter.value === '全部' || (statusFilter.value === '已启用' ? item.isEnabled === 1 : item.isEnabled === 0)) };
 }));
 // 其他写入可能改变当前行在筛选列表中的位置，此时原按钮坐标已失效。
@@ -147,30 +193,69 @@ async function refresh() {
 async function load() {
   const current = ++generation;
   const selectedType = type.value;
+  const status = enabledFilter.value;
   changesDuringLoad.clear();
   loading.value = true;
+  loadingMore.value = false;
   error.value = '';
+  moreError.value = '';
   try {
-    const options = await scope.wait(fetchCategoryTypes());
-    let data = [];
-    let page = 1;
-    while (true) {
-      const result = await scope.wait(fetchCategoryPage(page++, selectedType));
-      if (current !== generation) return;
-      const total = readPageTotal(result.total);
-      data = mergePageItems(data, result.items);
-      if (!hasMorePageItems(data.length, total, result.items.length === 0)) break;
-    }
-    if (current === generation) {
-      for (const [id, status] of changesDuringLoad) applyRowChange(data, id, status);
-      types.value = options;
-      rows.value = data.sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
-      loadedType.value = selectedType;
-    }
+    const [options, result] = await scope.wait(Promise.all([
+      fetchCategoryTypes(), fetchCategoryPage(1, selectedType, status),
+    ]));
+    if (current !== generation) return;
+    applyPage(result, 1, status, true);
+    offsetChanges.value = [...changesDuringLoad.values()].filter(change => change.status === null || status !== null).length;
+    nextOverlapPage.value = 0;
+    types.value = options;
+    loadedType.value = selectedType;
   } catch (e) {
     if (e.name !== 'PageInactiveError' && current === generation) error.value = e.message;
   } finally {
     if (current === generation) loading.value = false;
+  }
+}
+function applyPage(result, nextPage: number, status: number | null, replace = false) {
+  const nextTotal = readPageTotal(result.total);
+  const data = mergePageItems(replace ? [] : rows.value, result.items);
+  for (const { item, status: changedStatus } of changesDuringLoad.values()) {
+    applyRowChange(data, item, changedStatus, status);
+  }
+  rows.value = data;
+  total.value = nextTotal;
+  if (replace) page.value = nextPage;
+  ended.value = result.items.length === 0;
+}
+async function loadMore(retry = false) {
+  if (!visible || loading.value || loadingMore.value || error.value || form.value || !hasMore.value || (moreError.value && !retry)) return;
+  const current = generation, targetPage = page.value + 1, status = enabledFilter.value;
+  const initialChanges = offsetChanges.value;
+  let nextPage = nextOverlapPage.value || (initialChanges
+    ? Math.max(1, targetPage - Math.ceil(initialChanges / categoryPageSize))
+    : targetPage);
+  changesDuringLoad.clear();
+  loadingMore.value = true;
+  moreError.value = '';
+  try {
+    while (true) {
+      const result = await scope.wait(fetchCategoryPage(nextPage, type.value, status));
+      if (current !== generation || initialChanges !== offsetChanges.value) return;
+      applyPage(result, nextPage, status);
+      if (nextPage === targetPage || !hasMorePageItems(nextPage * categoryPageSize, total.value, ended.value)) {
+        page.value = nextPage;
+        offsetChanges.value = 0;
+        nextOverlapPage.value = 0;
+        return;
+      }
+      nextPage++;
+      nextOverlapPage.value = nextPage;
+    }
+  } catch (e) {
+    if (e.name !== 'PageInactiveError' && current === generation && initialChanges === offsetChanges.value) {
+      moreError.value = e.message || '加载分类失败，请重试';
+    }
+  } finally {
+    if (current === generation) loadingMore.value = false;
   }
 }
 function open(item = null) {
@@ -186,7 +271,7 @@ function open(item = null) {
         dictValue: '',
         color: '#4ecdc4',
         icon: '',
-        sortOrder: String((rows.value.length + 1) * 10),
+        sortOrder: String(Math.max((total.value ?? rows.value.length) * 10, ...rows.value.map(row => Number(row.sortOrder || 0))) + 10),
         isEnabled: 1,
         remark: '',
       };
@@ -218,36 +303,55 @@ async function save() {
     saving.value = false;
   }
 }
-function applyRowChange(items: any[], id: string, status: number | null) {
-  const index = items.findIndex(row => row.id === id);
-  if (index < 0) return;
-  if (status === null) items.splice(index, 1);
-  else items[index].isEnabled = status;
+function applyRowChange(items: any[], item, status: number | null, filter: number | null) {
+  const index = items.findIndex(row => row.id === item.id);
+  if (status === null || (filter !== null && status !== filter)) {
+    if (index >= 0) items.splice(index, 1);
+  } else if (index >= 0) {
+    items[index] = { ...items[index], isEnabled: status };
+  } else if (filter !== null) {
+    // 切换到目标筛选后，晚到的旧查询可能尚未包含这条已确认的记录。
+    items.push({ ...item, isEnabled: status });
+    items.sort((a, b) => (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity));
+  }
 }
-function commitRowChange(dictType: string, id: string, status: number | null) {
+function commitRowChange(dictType: string, item, status: number | null) {
   const current = type.value === dictType;
-  const items = current ? rows.value : categoryCache.value[dictType]?.rows;
-  if (items) applyRowChange(items, id, status);
-  if (current && loading.value) changesDuringLoad.set(id, status);
+  const cached = categoryCache.value[dictType];
+  const items = current ? rows.value : cached?.rows;
+  if (items) applyRowChange(items, item, status, enabledFilter.value);
+  if (current && (loading.value || loadingMore.value)) changesDuringLoad.set(item.id, { item, status });
+  const changesOffsets = status === null || enabledFilter.value !== null;
+  if (!changesOffsets) return;
+  if (current && loadedType.value === type.value && (hasMore.value || loadingMore.value)) {
+    // 成员数量变动会移动后续页的偏移。下次触底从重叠页继续，保留已有行和滚动位置。
+    offsetChanges.value++;
+    nextOverlapPage.value = 0;
+  } else if (!current && cached && (cached.offsetChanges > 0 || hasMorePageItems(cached.page * categoryPageSize, cached.total, cached.ended))) {
+    cached.offsetChanges++;
+    cached.nextOverlapPage = 0;
+  }
 }
 async function toggle(item, enabled: boolean) {
   dismissRemoval();
   const pending = pendingStatus.value;
-  if (pending[item.id] !== undefined || deleting.value[item.id] || moving.value || loading.value) return;
+  if (pending[item.id] !== undefined || deleting.value[item.id] || moving.value || loadedType.value !== type.value) return;
   const selectedType = type.value;
   const owner = session.token;
   const target = enabled ? 1 : 0;
+  pendingItems.set(item.id, { ...item, dictType: selectedType });
   pending[item.id] = target;
   try {
     // 即使暂时离开页面，也在同一会话内接收实际写入结果。
     await saveCategory({ ...item, isEnabled: target });
     if (pending !== pendingStatus.value || owner !== session.token) return;
-    commitRowChange(selectedType, item.id, target);
+    commitRowChange(selectedType, item, target);
   } catch (e) {
     if (visible && pending === pendingStatus.value && owner === session.token) {
       uni.showToast({ title: item.dictLabel + '：' + displayError(e.message || '状态保存失败，请重试'), icon: 'none' });
     }
   } finally {
+    if (pending === pendingStatus.value) pendingItems.delete(item.id);
     delete pending[item.id];
   }
 }
@@ -263,7 +367,7 @@ async function remove(item) {
   try {
     await deleteCategory(item.id);
     if (pending === deleting.value && owner === session.token) {
-      commitRowChange(selectedType, item.id, isPreset(item) ? 0 : null);
+      commitRowChange(selectedType, item, isPreset(item) ? 0 : null);
     }
   } catch (e) {
     if (visible && owner === session.token && pending === deleting.value && removal.value?.item.id !== item.id) {
@@ -276,25 +380,40 @@ async function remove(item) {
 }
 function orderHasPendingWrites() {
   // 排序接口逐项写回本分类下的记录。
-  return rows.value.some(row => row.isReadonly !== 1 && (pendingStatus.value[row.id] !== undefined || deleting.value[row.id]));
+  return [...pendingItems.values()].some(item => item.dictType === type.value)
+    || rows.value.some(row => row.isReadonly !== 1 && deleting.value[row.id]);
 }
-async function move(index, offset) {
+async function move(id: string, offset: number) {
   if (moving.value || saving.value || loading.value || orderHasPendingWrites()) return;
-  const item = rows.value[index],
-    other = rows.value[index + offset];
-  if (!item || !other || item.isReadonly === 1 || other.isReadonly === 1) return;
-  const movedId = item.id;
   moving.value = true;
   formError.value = '';
   try {
-    const ordered = [...rows.value];
+    let ordered = [...rows.value];
+    if (enabledFilter.value !== null || hasMore.value) {
+      // 主列表按需分页。只有主动调整全局顺序时才读取完整的跨页、跨状态相邻关系。
+      ordered = [];
+      let currentPage = 1;
+      while (true) {
+        const result = await scope.wait(fetchCategoryPage(currentPage, type.value));
+        const currentTotal = readPageTotal(result.total);
+        ordered = mergePageItems(ordered, result.items);
+        if (!hasMorePageItems(currentPage * categoryPageSize, currentTotal, result.items.length === 0)) break;
+        currentPage++;
+      }
+    }
+    const index = ordered.findIndex(item => item.id === id);
+    const other = ordered[index + offset];
+    if (index < 0 || !other || ordered[index].isReadonly === 1 || other.isReadonly === 1) return;
     [ordered[index], ordered[index + offset]] = [ordered[index + offset], ordered[index]];
     for (let i = 0; i < ordered.length; i++) {
       if (ordered[i].isReadonly === 1) continue;
-      await scope.wait(saveCategory({ ...ordered[i], sortOrder: i * 10 }));
+      if (ordered[i].sortOrder !== i * 10) {
+        const row = ordered[i];
+        await scope.wait(saveCategory({ id: row.id, dictType: row.dictType, templateId: row.templateId, sortOrder: i * 10 }));
+      }
     }
     // 同步已保存的顺序，避免并发刷新使表单回填旧排序。
-    if (form.value?.id === movedId) form.value = { ...form.value, sortOrder: String((index + offset) * 10) };
+    if (form.value?.id === id) form.value = { ...form.value, sortOrder: String((index + offset) * 10) };
     await load();
     if (error.value) formError.value = error.value;
   } catch (e) {
@@ -305,8 +424,9 @@ async function move(index, offset) {
 }
 function cannotMove(offset: number) {
   const index = editingIndex.value;
-  return loading.value || saving.value || moving.value || orderHasPendingWrites() || index < 0 || !rows.value[index + offset]
-    || rows.value[index]?.isReadonly === 1 || rows.value[index + offset]?.isReadonly === 1;
+  if (loading.value || saving.value || moving.value || orderHasPendingWrites() || index < 0 || rows.value[index]?.isReadonly === 1) return true;
+  if (enabledFilter.value !== null) return false;
+  return rows.value[index + offset]?.isReadonly === 1 || (!rows.value[index + offset] && !(offset > 0 && hasMore.value));
 }
 </script>
 <template>
@@ -321,9 +441,9 @@ function cannotMove(offset: number) {
       <view class="ui-toolbar">
         <CategoryTabs class="category-type-scroll" :items="categoryTabs" :current="categoryIndex" variant="underline" label="分类类型" id-prefix="category-type" item-class="category-type-tab" :disabled="!!form || moving || saving" @change="selectType(categoryTabs[$event].value)" />
       </view>
-      <CategoryPager ref="pager" :items="categoryPages" :current="categoryIndex" reserve-for-floating-action :disabled="!!form || moving || saving" :refreshing="refreshing" tabs-selector=".category-type-scroll" @change="selectType(categoryPages[$event].value)" @refresh="refresh" @scroll="dismissRemoval"><template #default="{ item: categoryPage, active }">
+      <CategoryPager ref="pager" :items="categoryPages" :current="categoryIndex" reserve-for-floating-action :disabled="!!form || moving || saving" :refreshing="refreshing" tabs-selector=".category-type-scroll" @change="selectType(categoryPages[$event].value)" @refresh="refresh" @reachbottom="loadMore()" @scroll="dismissRemoval"><template #default="{ item: categoryPage, active }">
       <view class="category-list" :class="{ 'category-page-active': active }">
-        <PageState :loading="categoryPage.loading || (!categoryPage.loaded && !categoryPage.error)" :has-content="categoryPage.loaded" :error="categoryPage.error" :empty="!categoryPage.filtered.length" empty-text="暂无符合条件的分类" @retry="load">
+        <PageState :loading="categoryPage.loading || (!categoryPage.loaded && !categoryPage.error)" :has-content="categoryPage.loaded" :error="categoryPage.error" :empty="!categoryPage.filtered.length" empty-text="暂无符合条件的分类" @retry="load()">
           <template #refreshing>
             <view v-if="!refreshing" class="category-update-progress" role="status" aria-label="正在更新分类">
               <view class="category-update-runner" :class="{ 'category-update-runner-dark': isDark }" />
@@ -353,20 +473,22 @@ function cannotMove(offset: number) {
                 <text v-if="item.isReadonly === 1" class="secondary" :class="{ 'record-secondary-dark': isDark }">只读分类</text>
               </view>
               <view class="category-actions">
-                <MobileSwitch :checked="item.isEnabled === 1" :disabled="moving || loading || deleting[item.id]"
+                <MobileSwitch :checked="item.isEnabled === 1" :disabled="moving || !categoryPage.loaded || deleting[item.id]"
                   :readonly="pendingStatus[item.id] !== undefined" :aria-label="'启用分类：' + item.dictLabel"
                   @change="toggle(item, $event.detail.value)" />
                 <MobileButton label="编辑分类" icon="ant-design:edit-outlined" variant="ghost"
                   :interaction-locked="pendingStatus[item.id] !== undefined"
-                  :disabled="item.isReadonly === 1 || moving || loading || deleting[item.id]" @click="open(item)" />
+                  :disabled="item.isReadonly === 1 || moving || !categoryPage.loaded || deleting[item.id]" @click="open(item)" />
                 <view :id="'category-delete-' + item.id" @click.stop>
                   <MobileButton :label="(isPreset(item) ? '停用分类：' : '删除分类：') + item.dictLabel" icon="ant-design:delete-outlined" variant="ghost"
                     :interaction-locked="pendingStatus[item.id] !== undefined"
-                    :loading="deleting[item.id]" :disabled="moving || loading" @click="askRemoval(item)" />
+                    :loading="deleting[item.id]" :disabled="moving || !categoryPage.loaded" @click="askRemoval(item)" />
                 </view>
               </view>
             </view>
           </view>
+          <LoadMore v-if="active && categoryPage.loaded" :has-more="categoryPage.hasMore" :loading="categoryPage.loadingMore"
+            :error="categoryPage.moreError" @load="loadMore(true)" />
         </PageState>
       </view></template></CategoryPager>
     </view>
@@ -375,7 +497,7 @@ function cannotMove(offset: number) {
         :label="(isPreset(removal.item) ? '停用' : '删除') + removal.item.dictLabel"
         :message="isPreset(removal.item) ? '在我的分类中停用「' + removal.item.dictLabel + '」？' : '删除「' + removal.item.dictLabel + '」？'"
         :confirm-label="isPreset(removal.item) ? '停用' : '删除'" :action="removal.confirm" @close="dismissRemoval" />
-      <FloatingActionButton v-if="!form" label="新增分类" :disabled="loading || !!error || moving" @click="open()" />
+      <FloatingActionButton v-if="!form" label="新增分类" :disabled="!loadedType || moving" @click="open()" />
       <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="draftStatus = '全部'" @apply="applyFilters">
         <FormField label="状态" kind="selector" :options="['全部', '已启用', '已禁用']" v-model="draftStatus" />
       </FilterSheet>
@@ -395,9 +517,9 @@ function cannotMove(offset: number) {
         ><template #footer><FormActions>
           <template #secondary>
             <MobileButton v-if="form.id" label="上移分类" icon="ant-design:arrow-up-outlined" variant="ghost"
-              :disabled="cannotMove(-1)" @click="move(editingIndex, -1)" />
+              :disabled="cannotMove(-1)" @click="move(form.id, -1)" />
             <MobileButton v-if="form.id" label="下移分类" icon="ant-design:arrow-down-outlined" variant="ghost"
-              :disabled="cannotMove(1)" @click="move(editingIndex, 1)" />
+              :disabled="cannotMove(1)" @click="move(form.id, 1)" />
           </template>
           <MobileButton
             label="取消"

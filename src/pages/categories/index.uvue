@@ -21,6 +21,7 @@ import { isThemeDark, themeClass } from '../../services/theme.ts';
 import { fetchUser } from '../../services/api.ts';
 import { restoreSession, session } from '../../services/session.ts';
 import { createLatestTask } from '../../services/mobile-ui.ts';
+import { displayError } from '../../services/display-error.ts';
 import { siblingSort, orderCategories } from '../../services/admin/contract.ts';
 import spacing from '../../styles/spacing.json';
 import {
@@ -39,7 +40,9 @@ const loading = ref(false);
 const loaded = ref(false);
 const refreshing = ref(false);
 const error = ref('');
-const busyId = ref('');
+const pendingVisibility = ref<Record<string, number>>({});
+const deleting = ref<Record<string, boolean>>({});
+const sorting = ref<string[]>([]);
 const saving = ref(false);
 const opened = ref(false);
 const editorError = ref('');
@@ -59,7 +62,7 @@ function dismissActions() {
   menuBottomSpace.value = 0;
 }
 async function toggleActions(id: string) {
-  if (loading.value || busyId.value) return;
+  if (!loaded.value) return;
   if (expandedActions.value === id) {
     dismissActions();
     return;
@@ -100,7 +103,9 @@ const iconPickerOpen = ref(false);
 const iconSearch = ref('');
 const task = createLatestTask();
 let active = true;
-let orderRevision = 0;
+let visible = true;
+let owner = '';
+let rowRevision = 0;
 const icons = Object.keys(catalog.icons);
 // 与 Web 我的分类保持相同的预设色；已有自定义色不做转换。
 const colorPresets = ['#1890ff', '#52c41a', '#faad14', '#f5222d', '#722ed1', '#13c2c2', '#eb2f96', '#fa8c16', '#a0d911', '#2f54eb'];
@@ -113,13 +118,19 @@ function selectIcon(icon: string) {
   form.value.icon = icon;
   iconPickerOpen.value = false;
 }
-const shown = computed(() =>
-  orderCategories(rows.value).filter(
-    (row) =>
-      String(row.name || '').toLowerCase().includes(searchQuery.value) &&
-      (searchQuery.value || !row.parentId || !collapsed.value.includes(row.parentId)),
-  ),
-);
+const displayedRows = computed(() => rows.value.map(row => {
+  const enabled = pendingVisibility.value[row.id];
+  return enabled === undefined ? row : { ...row, isEnabled: enabled };
+}));
+const shown = computed(() => {
+  const hidden = new Set(displayedRows.value.filter(row => row.isEnabled === 0).map(row => row.id));
+  return orderCategories(displayedRows.value).filter(row =>
+    String(row.name || '').toLowerCase().includes(searchQuery.value) &&
+    // 个人列表只展示可见项及用户直接隐藏的分类。父级停用时暂时隐藏仍启用的子分类。
+    (admin.value || row.isEnabled === 0 || !hidden.has(row.parentId)) &&
+    (searchQuery.value || !row.parentId || !collapsed.value.includes(row.parentId)),
+  );
+});
 const parents = computed(() => [
   { id: '', name: '无（一级分类）' },
   ...rows.value.filter(
@@ -140,52 +151,73 @@ function selectParent(value) {
 onLoad((options) => {
   admin.value = options?.admin === '1';
 });
-onHide(dismissActions);
+onHide(() => {
+  visible = false;
+  task.invalidate();
+  loading.value = false;
+  refreshing.value = false;
+  dismissActions();
+});
 onUnload(() => {
   active = false;
   task.invalidate();
 });
 const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => ['timeTrackerCategory'] })
 onShow(() => {
+  visible = true;
   restoreSession();
   if (!session.token) {
     uni.reLaunch({ url: '/pages/login/index' });
     return;
   }
+  if (owner !== session.token) {
+    owner = session.token;
+    rows.value = [];
+    loaded.value = false;
+    pendingVisibility.value = {};
+    deleting.value = {};
+    sorting.value = [];
+  }
   refreshOnShow();
 });
-async function load(refresh = false) {
-  dismissActions();
+async function load(refresh = false, silent = false) {
+  if (!silent) dismissActions();
   const generation = task.begin(),
     token = session.token;
-  const revision = orderRevision;
-  loading.value = true;
-  refreshing.value = refresh;
-  error.value = '';
+  const revision = rowRevision;
+  if (!silent) {
+    loading.value = true;
+    refreshing.value = refresh;
+    error.value = '';
+  }
   try {
     if (!session.user) await fetchUser();
+    if (!visible || !task.isCurrent(generation) || token !== session.token) return;
     if (admin.value && !session.user?.roles?.includes('admin'))
       throw Error('当前账号没有管理员权限');
     const result = await listCategories(admin.value);
-    if (active && task.isCurrent(generation) && token === session.token) {
-      if (revision !== orderRevision) {
-        await load(refresh);
+    if (visible && task.isCurrent(generation) && token === session.token) {
+      if (revision !== rowRevision) {
+        await load(refresh, silent);
         return;
       }
       rows.value = result;
       loaded.value = true;
     }
   } catch (reason) {
-    if (active && task.isCurrent(generation)) error.value = reason.message || '加载失败';
+    if (!silent && visible && task.isCurrent(generation) && token === session.token) error.value = reason.message || '加载失败';
   } finally {
-    if (active && task.isCurrent(generation)) {
+    if (!silent && visible && task.isCurrent(generation) && token === session.token) {
       loading.value = false;
       refreshing.value = false;
     }
   }
 }
+function rowWriting(id: string) {
+  return pendingVisibility.value[id] !== undefined || deleting.value[id] || sorting.value.includes(id);
+}
 function edit(row = null, parentId = '') {
-  if (loading.value || busyId.value) return;
+  if (!loaded.value || (row && rowWriting(row.id))) return;
   dismissActions();
   original.value = row;
   form.value = row
@@ -214,7 +246,7 @@ function edit(row = null, parentId = '') {
   opened.value = true;
 }
 async function save() {
-  if (saving.value || (admin.value && busyId.value)) return;
+  if (saving.value || (original.value && rowWriting(original.value.id))) return;
   saving.value = true;
   editorError.value = '';
   const token = session.token;
@@ -222,7 +254,8 @@ async function save() {
     await saveCategory(form.value, original.value, admin.value);
     if (active && token === session.token) {
       opened.value = false;
-      await load();
+      rowRevision++;
+      if (visible) await load();
     }
   } catch (reason) {
     if (active && token === session.token) editorError.value = reason.message || '保存失败';
@@ -230,63 +263,82 @@ async function save() {
     saving.value = false;
   }
 }
-async function change(row, changes) {
-  if (busyId.value || loading.value) return;
-  busyId.value = row.id;
-  error.value = '';
+async function toggleVisibility(row) {
+  if (!loaded.value || rowWriting(row.id) || (saving.value && original.value?.id === row.id)) return;
+  const pending = pendingVisibility.value;
+  const target = row.isEnabled === 0 ? 1 : 0;
+  pending[row.id] = target;
   const token = session.token;
   try {
-    await changeCategory(row, changes, admin.value);
-    if (active && token === session.token) await load();
+    await changeCategory(row, { isEnabled: target }, admin.value);
+    if (!active || token !== session.token || pending !== pendingVisibility.value) return;
+    rows.value = rows.value.map(item => item.id === row.id ? { ...item, isEnabled: target } : item);
+    rowRevision++;
+    // 恢复上级时，服务端可能重新返回此前因继承而不可见的子分类。
+    if (visible && !loading.value && !admin.value && target === 1 && (!row.parentId || !privateCategory(row))) {
+      void load(false, true);
+    }
   } catch (reason) {
-    if (active && token === session.token) error.value = reason.message || '操作失败';
+    if (active && visible && token === session.token && pending === pendingVisibility.value) {
+      uni.showToast({ title: row.name + '：' + displayError(reason.message || '状态保存失败，请重试'), icon: 'none' });
+    }
   } finally {
-    busyId.value = '';
+    delete pending[row.id];
   }
 }
-function toggleVisibility(row) {
-  return change(row, { isEnabled: row.isEnabled === 0 ? 1 : 0 });
-}
 async function remove(row) {
-  await deleteCategory(row, admin.value);
-  if (active) await load();
+  if (rowWriting(row.id)) throw Error('此分类正在保存，请稍后重试');
+  const pending = deleting.value, token = session.token;
+  pending[row.id] = true;
+  try {
+    await deleteCategory(row, admin.value);
+    if (!active || token !== session.token || pending !== deleting.value) return;
+    rows.value = rows.value.filter(item => item.id !== row.id);
+    rowRevision++;
+  } finally {
+    delete pending[row.id];
+  }
 }
 async function move(row, delta) {
-  if (busyId.value || loading.value || saving.value) return;
+  if (sorting.value.length || loading.value || saving.value || rowWriting(row.id)) return;
   if (admin.value) {
     await movePublicSibling(row, delta);
     return;
   }
   const sorted = siblingSort(rows.value, row, delta);
-  if (!sorted.length) return;
-  busyId.value = row.id;
+  if (!sorted.length || sorted.some(item => rowWriting(item.id))) return;
+  const pending = sorted.map(item => item.id);
+  sorting.value = pending;
   const token = session.token;
   try {
     await sortCategories(sorted);
-    if (active && token === session.token) await load();
+    if (active && token === session.token) {
+      rowRevision++;
+      if (visible) await load();
+    }
   } catch (reason) {
     if (active && token === session.token) {
       error.value = reason.message || '排序失败';
       await load();
     }
   } finally {
-    busyId.value = '';
+    if (token === session.token) sorting.value = [];
   }
 }
 async function movePublicSibling(row, delta) {
   const siblings = orderCategories(rows.value).filter((item) => item.parentId === row.parentId);
   const index = siblings.findIndex((item) => item.id === row.id);
   const target = siblings[index + delta];
-  if (index < 0 || !target) return;
+  if (index < 0 || !target || rowWriting(target.id)) return;
 
-  busyId.value = row.id;
+  sorting.value = [row.id, target.id];
   const token = session.token;
   try {
     const order = await movePublicCategory({ id: row.id, targetId: target.id, after: delta > 0 });
     if (!active || token !== session.token) return;
 
     const ranks = new Map(order.map((item) => [item.id, item.sortOrder]));
-    orderRevision++;
+    rowRevision++;
     rows.value = rows.value.map((item) => {
       const rank = ranks.get(item.id);
       return rank === undefined ? item : { ...item, sortOrder: rank };
@@ -299,7 +351,7 @@ async function movePublicSibling(row, delta) {
   } catch (reason) {
     if (active && token === session.token) uni.showToast({ title: reason.message || '排序失败', icon: 'none' });
   } finally {
-    busyId.value = '';
+    if (token === session.token) sorting.value = [];
   }
 }
 function toggle(row) {
@@ -344,8 +396,8 @@ function privateCategory(row) {
             role="button"
             class="category-heading"
             :aria-label="'编辑分类：' + row.name"
-            :disabled="!!busyId || loading"
-            :tabindex="busyId || loading ? -1 : 0"
+            :aria-disabled="rowWriting(row.id)"
+            :tabindex="rowWriting(row.id) ? -1 : 0"
             @click="edit(row)"
             @keydown.enter.prevent="edit(row)"
             @keydown.space.prevent="edit(row)"
@@ -374,8 +426,7 @@ function privateCategory(row) {
                 icon="ant-design:more-outlined"
                 variant="ghost"
                 :aria-expanded="expandedActions === row.id"
-                :disabled="!!busyId || loading"
-                :tabindex="busyId || loading ? -1 : 0"
+                tabindex="0"
                 @click="toggleActions(row.id)"
                 @keydown.enter.prevent="toggleActions(row.id)"
                 @keydown.space.prevent="toggleActions(row.id)"
@@ -387,8 +438,7 @@ function privateCategory(row) {
                   role="button"
                   class="category-menu-item"
                   aria-label="新增子分类"
-                  :disabled="!!busyId || loading"
-                  :tabindex="busyId || loading ? -1 : 0"
+                  tabindex="0"
                   @click="edit(null, row.id)"
                   @keydown.enter.prevent="edit(null, row.id)"
                   @keydown.space.prevent="edit(null, row.id)"
@@ -401,22 +451,20 @@ function privateCategory(row) {
                   role="button"
                   class="category-menu-item"
                   :aria-label="row.isEnabled === 0 ? '恢复分类' : '隐藏分类'"
-                  :aria-busy="busyId === row.id"
-                  :loading="busyId === row.id"
-                  :disabled="!!busyId || loading"
-                  :tabindex="busyId || loading ? -1 : 0"
+                  :aria-disabled="rowWriting(row.id)"
+                  :tabindex="rowWriting(row.id) ? -1 : 0"
                   @click="toggleVisibility(row)"
                   @keydown.enter.prevent="toggleVisibility(row)"
                   @keydown.space.prevent="toggleVisibility(row)"
                 >
-                  <AppIcon v-if="busyId !== row.id" :name="row.isEnabled === 0 ? 'ant-design:eye-outlined' : 'ant-design:eye-invisible-outlined'" :size="16" />
+                  <AppIcon :name="row.isEnabled === 0 ? 'ant-design:eye-outlined' : 'ant-design:eye-invisible-outlined'" :size="16" />
                   <text class="category-menu-label" :class="themeClass('category-menu-label')">{{ row.isEnabled === 0 ? '恢复' : '隐藏' }}</text>
                 </button>
                 <view v-if="admin || privateCategory(row)" class="category-menu-delete" :class="themeClass('category-menu-delete')">
                   <ConfirmAction
                     label="删除分类"
                     message="确定删除分类？已有记录或子分类时无法删除。"
-                    :trigger-disabled="!!busyId || loading"
+                    :trigger-disabled="rowWriting(row.id)"
                     :action="() => remove(row)"
                   >
                     <template #default="{ open, busy }">
@@ -427,8 +475,8 @@ function privateCategory(row) {
                         aria-label="删除分类"
                         :aria-busy="busy"
                         :loading="busy"
-                        :disabled="busy || !!busyId || loading"
-                        :tabindex="busy || busyId || loading ? -1 : 0"
+                        :aria-disabled="busy || rowWriting(row.id)"
+                        :tabindex="busy || rowWriting(row.id) ? -1 : 0"
                         @click="open"
                         @keydown.enter.prevent="open"
                         @keydown.space.prevent="open"
@@ -446,7 +494,7 @@ function privateCategory(row) {
         <view class="category-menu-space" :style="{ height: menuBottomSpace + 'px' }" aria-hidden="true" />
       </PageState>
       <template #fixed
-        ><FloatingActionButton :disabled="loading || !!busyId" @click="edit()"
+        ><FloatingActionButton :disabled="!loaded" @click="edit()"
       /></template>
     </MobilePage>
     <ModalMotion><AdaptiveModal ref="modalMotion0"
@@ -520,11 +568,11 @@ function privateCategory(row) {
       </view>
       <template #footer><FormActions>
         <template v-if="original" #secondary>
-          <MobileButton label="上移分类" icon="ant-design:arrow-up-outlined" variant="quiet" :disabled="!!busyId || saving" @click="move(original, -1)" />
-          <MobileButton label="下移分类" icon="ant-design:arrow-down-outlined" variant="quiet" :disabled="!!busyId || saving" @click="move(original, 1)" />
+          <MobileButton label="上移分类" icon="ant-design:arrow-up-outlined" variant="quiet" :disabled="!!sorting.length || saving" @click="move(original, -1)" />
+          <MobileButton label="下移分类" icon="ant-design:arrow-down-outlined" variant="quiet" :disabled="!!sorting.length || saving" @click="move(original, 1)" />
         </template>
         <MobileButton label="取消" variant="quiet" :disabled="saving" @click="modalMotion0?.close()" />
-        <MobileButton label="保存" :disabled="admin && !!busyId" :loading="saving" @click="save" />
+        <MobileButton label="保存" :interaction-locked="original && rowWriting(original.id)" :loading="saving" @click="save" />
       </FormActions></template>
     </AdaptiveModal></ModalMotion>
     <ModalMotion><AdaptiveModal v-if="opened && iconPickerOpen" label="选择分类图标" show-close :max-width="520" :content-key="iconSearch" @close="iconPickerOpen = false">

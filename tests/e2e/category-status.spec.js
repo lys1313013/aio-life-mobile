@@ -127,19 +127,25 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
 test('状态筛选立即生效，失败回到原位，旧刷新保留已确认的状态', async ({ page, apiMock }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const failed = gate(), saved = gate(), refreshed = gate();
-  let reads = 0, writes = 0;
+  const reads = [];
+  let writes = 0, serverRows = exercise;
   await open(page, apiMock, {
-    'PUT /api/userDictData': async () => {
+    'PUT /api/userDictData': async request => {
       if (++writes === 1) {
         await failed.promise;
         return { json: { code: 1, message: '模拟筛选回退', data: null } };
       }
       await saved.promise;
+      const { id, isEnabled } = request.postDataJSON();
+      serverRows = serverRows.map(item => item.id === id ? { ...item, isEnabled } : item);
       return ok(true);
     },
-    'GET /api/userDictData/query': async () => {
-      if (++reads === 2) await refreshed.promise;
-      return ok({ items: exercise, total: exercise.length });
+    'GET /api/userDictData/query': async request => {
+      const status = new URL(request.url()).searchParams.get('isEnabled');
+      reads.push(status);
+      const items = serverRows.filter(row => status == null || String(row.isEnabled) === status);
+      if (reads.length === 3) await refreshed.promise;
+      return ok({ items, total: items.length });
     },
   });
   try {
@@ -152,6 +158,7 @@ test('状态筛选立即生效，失败回到原位，旧刷新保留已确认�
     await sheet.getByRole('button', { name: '确定', exact: true }).click();
     await expect(sheet).toBeHidden();
     await expect(trigger).toHaveAccessibleDescription('状态：已启用');
+    await expect(page.locator('.category-pager-active .page-state')).toHaveAttribute('aria-busy', 'false');
     const names = page.locator('.category-pager-active .category-name');
     await toggle(page, '散步').click();
     await expect(names).toHaveText(['跑步', '平板支撑']);
@@ -171,7 +178,7 @@ test('状态筛选立即生效，失败回到原位，旧刷新保留已确认�
       }
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     } finally { await touch.detach(); }
-    await expect.poll(() => reads).toBe(2);
+    await expect.poll(() => reads).toEqual([null, '1', '1']);
     const confirmed = page.waitForResponse(res => res.request().method() === 'PUT');
     saved.release();
     await confirmed;
@@ -188,8 +195,81 @@ test('状态筛选立即生效，失败回到原位，旧刷新保留已确认�
     await sheet.getByRole('button', { name: '重置', exact: true }).click();
     await sheet.getByRole('button', { name: '确定', exact: true }).click();
     await expect(names).toHaveText(['散步', '跑步', '平板支撑']);
-    expect(reads).toBe(2);
+    expect(reads).toEqual([null, '1', '1', null]);
   } finally { failed.release(); saved.release(); refreshed.release(); }
+});
+
+test('通用分类触底分页，失败只重试该页，删除后保留已加载行和后续记录', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.clock.install();
+  const pending = gate();
+  const calls = [];
+  let items = [...exercise, ...Array.from({ length: 58 }, (_, index) => ({
+    ...exercise[1], id: String(100 + index), dictLabel: '模拟分类' + index, sortOrder: (index + 3) * 10,
+  }))];
+  let attempts = 0;
+  try {
+    await open(page, apiMock, {
+      'GET /api/userDictData/query': async request => {
+        const query = new URL(request.url()).searchParams;
+        const number = Number(query.get('page')), size = Number(query.get('pageSize'));
+        calls.push(number);
+        expect(size).toBe(30);
+        if (number === 2 && ++attempts === 1) return { json: { code: 1, message: '模拟次页失败', data: null } };
+        if (number === 2 && attempts === 2) await pending.promise;
+        const batch = items.slice((number - 1) * size, number * size);
+        return ok({ items: batch, total: null });
+      },
+      ['DELETE /api/userDictData/' + exercise[1].id]: () => {
+        items = items.filter(item => item.id !== exercise[1].id);
+        return ok(true);
+      },
+    });
+    const list = page.locator('.category-pager-active .category-row');
+    const scroller = page.locator('.category-pager-scroll').filter({ has: page.locator('.category-pager-active') })
+      .locator('.uni-scroll-view[style]').first();
+    const scroll = async (distance) => {
+      // H5 scrolltolower 对同一滚动容器有 200ms 节流，推进浏览器时间后再发出真实滚轮动作。
+      await page.clock.runFor(220);
+      const expected = await scroller.evaluate((el, down) => down ? el.scrollHeight - el.clientHeight : 0, distance > 0);
+      await scroller.hover();
+      await page.mouse.wheel(0, distance);
+      const position = expect.poll(() => scroller.evaluate(el => Math.round(el.scrollTop)));
+      if (distance > 0) await position.toBeGreaterThanOrEqual(expected - 1);
+      else await position.toBe(0);
+    };
+    await expect(list).toHaveCount(30);
+    expect(calls).toEqual([1]);
+    await scroll(10000);
+    await expect(page.getByRole('alert')).toContainText('模拟次页失败');
+    await expect(list).toHaveCount(30);
+    await scroll(-10000); await scroll(10000);
+    expect(calls).toEqual([1, 2]);
+
+    await page.getByRole('button', { name: '重试加载', exact: true }).click();
+    await expect(page.getByRole('status', { name: '正在加载更多', exact: true })).toBeVisible();
+    await scroll(-10000); await scroll(10000);
+    expect(calls).toEqual([1, 2, 2]);
+    pending.release();
+    await expect(list).toHaveCount(60);
+    await expect(toggle(page, '散步')).toHaveCount(1);
+    await expect(toggle(page, '模拟分类57')).toHaveCount(0);
+    await scroll(-10000);
+    await row(page, '跑步').getByRole('button', { name: '删除分类：跑步', exact: true }).click();
+    await page.getByRole('dialog', { name: '删除跑步', exact: true }).getByRole('button', { name: '删除', exact: true }).click();
+    await expect(list).toHaveCount(59);
+    expect(calls).toEqual([1, 2, 2]);
+
+    await scroll(-10000); await scroll(10000);
+    await expect.poll(() => calls).toEqual([1, 2, 2, 2, 3]);
+    await expect(toggle(page, '模拟分类57')).toHaveCount(1);
+    await expect(list).toHaveCount(60);
+    await expect(page.getByRole('status', { name: '正在加载更多', exact: true })).toHaveCount(0);
+    await scroll(-10000); await scroll(10000);
+    expect(calls).toEqual([1, 2, 2, 2, 3]);
+  } finally {
+    pending.release();
+  }
 });
 
 test('删除只更新该行，公共分类停用，私有分类移除', async ({ page, apiMock }) => {

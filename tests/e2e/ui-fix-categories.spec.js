@@ -95,6 +95,66 @@ test('admin moves public siblings with a single request and keeps the saved orde
   await expect(page.locator('.category-card').first()).toContainText(second.name);
 });
 
+test('时迹分类隐藏即时生效，跨行保存可并发，失败只恢复对应行', async ({ page, apiMock }) => {
+  const [first, second, child] = categoryRows;
+  const failed = gate(), saved = gate(), writes = [];
+  let reads = 0;
+  try {
+    await openCategories(page, apiMock, false, { handlers: {
+      'GET /api/timeTrackerCategory/list': () => {
+        reads++;
+        return { json: { code: 0, message: null, data: categoryRows } };
+      },
+      'PUT /api/timeTrackerCategory': async request => {
+        const payload = request.postDataJSON();
+        writes.push(payload);
+        if (payload.id === first.id) {
+          await failed.promise;
+          return { json: { code: 1, message: '模拟隐藏失败', data: null } };
+        }
+        await saved.promise;
+        return { json: { code: 0, message: null, data: true } };
+      },
+    } });
+    const card = item => page.locator('.category-card').filter({ has: page.getByRole('button', { name: '编辑分类：' + item.name, exact: true }) });
+    const menu = item => card(item).getByRole('group', { name: item.name + '的分类操作', exact: true });
+    const showMore = item => card(item).getByRole('button', { name: '更多分类操作', exact: true }).click();
+    await showMore(first);
+    await menu(first).getByRole('button', { name: '隐藏分类', exact: true }).click();
+    await expect(card(first)).toContainText('已隐藏');
+    await expect(card(child)).toHaveCount(0);
+    const restore = menu(first).getByRole('button', { name: '恢复分类', exact: true });
+    await expect(restore).toBeDisabled();
+    await restore.press('Enter');
+    await expect(page.getByRole('button', { name: '编辑分类：' + second.name, exact: true })).toBeEnabled();
+    const create = page.getByRole('button', { name: '新增', exact: true });
+    await create.click();
+    const editor = page.getByRole('dialog', { name: '编辑分类', exact: true });
+    await expect(editor).toBeVisible();
+    await editor.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(editor).toHaveCount(0);
+
+    await showMore(second);
+    await menu(second).getByRole('button', { name: '隐藏分类', exact: true }).click();
+    await expect(card(second)).toContainText('已隐藏');
+    await expect.poll(() => writes).toEqual([{ id: first.id, isEnabled: 0 }, { id: second.id, isEnabled: 0 }]);
+    const completed = page.waitForResponse(response => response.request().method() === 'PUT'
+      && response.request().postDataJSON().id === second.id);
+    saved.release();
+    await completed;
+    await expect(menu(second).getByRole('button', { name: '恢复分类', exact: true })).toBeEnabled();
+    failed.release();
+    await expect(page.getByText(first.name + '：模拟隐藏失败', { exact: true })).toBeVisible();
+    await expect(card(first)).not.toContainText('已隐藏');
+    await expect(card(child)).toBeVisible();
+    await expect(card(second)).toContainText('已隐藏');
+    expect(reads).toBe(1);
+  } finally {
+    failed.release();
+    saved.release();
+  }
+});
+
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`category compact rows ${width} ${theme}`, async ({ page, apiMock }) => {
     await page.setViewportSize({ width, height: 844 });
