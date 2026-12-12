@@ -1,0 +1,220 @@
+<script setup lang="ts">
+import { computed, getCurrentInstance, onUnmounted, ref, watch } from 'vue'
+import CategoryIcon from '../../../components/CategoryIcon.uvue'
+import MobileButton from '../../../components/MobileButton.uvue'
+import { calendarBounds, calendarMonth, calendarToday } from '../../../services/calendar.ts'
+import { addMonthsClamped } from '../../../services/records/contracts.ts'
+import { isDark } from '../../../services/theme.ts'
+import type { ExerciseCalendarDay, ExerciseStatisticsPoint, ExerciseType } from '../services/exercise.ts'
+
+const props = defineProps<{
+  summary: ExerciseStatisticsPoint[] | null
+  statisticsLoading: boolean
+  start: string
+  end: string
+  types: ExerciseType[]
+  active: boolean
+  selectedDate?: string
+}>()
+const emit = defineEmits<{ select: [day: ExerciseCalendarDay] }>()
+const instance = getCurrentInstance()
+const weekdays = ['一', '二', '三', '四', '五', '六', '日']
+const today = ref(calendarToday())
+const monthCursor = ref('')
+const bounds = computed(() => calendarBounds(props.start, props.end || today.value, 'day'))
+const lastDate = computed(() => bounds.value.end < today.value ? bounds.value.end : today.value)
+const firstDate = computed(() => bounds.value.start)
+const month = computed(() => (monthCursor.value || lastDate.value).slice(0, 7))
+const days = computed(() => calendarMonth(Number(month.value.slice(0, 4)), Number(month.value.slice(5, 7))))
+const typeById = computed(() => new Map(props.types.map(type => [type.id, type])))
+const daily = computed(() => {
+  const result = new Map<string, { count: number; main: ExerciseStatisticsPoint }>()
+  for (const point of props.summary ?? []) {
+    const date = point.exerciseDate
+    if (!point.recordCount || !date.startsWith(month.value + '-') || !dateAllowed(date)) continue
+    const previous = result.get(date)
+    const main = previous?.main
+    // 接口已按同日同类型汇总。数量并列时优先选记录较多的类型，之后按字符串 ID 固定顺序。
+    const wins = !main || point.exerciseCount > main.exerciseCount || (point.exerciseCount === main.exerciseCount
+      && (point.recordCount > main.recordCount || (point.recordCount === main.recordCount && point.exerciseTypeId < main.exerciseTypeId)))
+    result.set(date, { count: (previous?.count ?? 0) + point.recordCount, main: wins ? point : main })
+  }
+  return result
+})
+const monthCount = computed(() => [...daily.value.values()].reduce((sum, day) => sum + day.count, 0))
+const monthLabel = computed(() => Number(month.value.slice(0, 4)) + '年' + Number(month.value.slice(5, 7)) + '月')
+const weeks = computed(() => {
+  const cells = days.value.map((day, index) => {
+    const activity = daily.value.get(day.value)
+    const type = activity ? typeById.value.get(activity.main.exerciseTypeId) : undefined
+    const available = dateAllowed(day.value)
+    let label = day.value
+    if (day.value > today.value) label += '，未来日期'
+    else if (!available) label += '，筛选范围外'
+    else if (activity) label += '，' + activity.count + ' 条运动记录，' + (type?.dictLabel || type?.label || '运动')
+    else if (props.summary != null) label += '，无运动记录'
+    return {
+      ...day,
+      label,
+      available,
+      enabled: available && props.summary != null,
+      count: activity?.count ?? 0,
+      icon: activity ? (type?.icon || 'mdi:run') : '',
+      color: type?.color,
+      title: Number(day.value.slice(5, 7)) + '月' + day.day + '日 · 周' + weekdays[index % 7],
+    }
+  })
+  return Array.from({ length: 6 }, (_, index) => cells.slice(index * 7, index * 7 + 7))
+    .filter(week => week.some(day => !day.outside))
+})
+function dateAllowed(date: string) {
+  return date >= firstDate.value && date <= lastDate.value
+}
+function adjacentMonth(step: number) {
+  return addMonthsClamped(month.value + '-01', step).padStart(10, '0').slice(0, 7)
+}
+function canMove(step: number) {
+  const next = adjacentMonth(step)
+  return firstDate.value <= lastDate.value && next >= firstDate.value.slice(0, 7) && next <= lastDate.value.slice(0, 7)
+}
+let selectionRevision = 0
+function moveMonth(step: number) {
+  if (!canMove(step)) return
+  selectionRevision++
+  monthCursor.value = adjacentMonth(step)
+}
+function selectDate(date: string, label: string) {
+  if (!dateAllowed(date) || props.summary == null || !props.active || props.selectedDate) return
+  const revision = ++selectionRevision
+  uni.createSelectorQuery().in(instance?.proxy).select('#exercise-day-' + date).boundingClientRect(rect => {
+    if (revision !== selectionRevision || !props.active || !dateAllowed(date) || props.summary == null || props.selectedDate) return
+    const anchor = rect && !Array.isArray(rect) && rect.height > 0
+      ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+      : undefined
+    emit('select', { date, label, count: daily.value.get(date)?.count ?? 0, anchor })
+  }).exec()
+}
+watch(() => [props.start, props.end], () => {
+  selectionRevision++
+  monthCursor.value = ''
+})
+watch([() => props.active, () => props.summary], ([active]) => {
+  if (active) today.value = calendarToday()
+  else selectionRevision++
+})
+onUnmounted(() => { selectionRevision++ })
+</script>
+
+<template>
+  <view class="exercise-calendar" :class="{ 'exercise-calendar-dark': isDark }" role="region" aria-label="运动日历">
+    <text class="exercise-calendar-title" :class="{ 'exercise-calendar-text-dark': isDark }">运动日历</text>
+    <view class="exercise-calendar-toolbar">
+      <MobileButton label="运动日历上个月" icon="ant-design:left-outlined" variant="ghost" :disabled="!canMove(-1)" @click="moveMonth(-1)" />
+      <view class="exercise-calendar-period" aria-live="polite">
+        <text class="exercise-calendar-month" :class="{ 'exercise-calendar-text-dark': isDark }">{{ monthLabel }}</text>
+        <text class="exercise-calendar-caption" :class="{ 'exercise-calendar-caption-dark': isDark }">{{ summary == null ? '—' : '运动 ' + daily.size + ' 天 · ' + monthCount + ' 条记录' }}</text>
+      </view>
+      <MobileButton label="运动日历下个月" icon="ant-design:right-outlined" variant="ghost" :disabled="!canMove(1)" @click="moveMonth(1)" />
+    </view>
+
+    <view class="exercise-calendar-grid" :aria-busy="summary == null && statisticsLoading">
+      <view class="exercise-calendar-week" aria-hidden="true">
+        <view v-for="weekday in weekdays" :key="weekday" class="exercise-calendar-cell">
+          <text class="exercise-calendar-caption" :class="{ 'exercise-calendar-caption-dark': isDark }">{{ weekday }}</text>
+        </view>
+      </view>
+      <view v-for="week in weeks" :key="week[0].value" class="exercise-calendar-week">
+        <template v-for="day in week" :key="day.value">
+          <view v-if="day.outside" class="exercise-calendar-cell" aria-hidden="true" />
+          <button v-else :id="'exercise-day-' + day.value" class="exercise-calendar-cell exercise-calendar-day"
+            hover-class="none" role="button" :disabled="!day.enabled" :aria-label="day.label"
+            :aria-disabled="!day.enabled" :tabindex="day.enabled ? 0 : -1"
+            aria-haspopup="dialog" :aria-expanded="day.value === selectedDate"
+            :aria-current="day.value === today ? 'date' : undefined"
+            @click="selectDate(day.value, day.title)"
+            @keydown.enter.prevent="selectDate(day.value, day.title)"
+            @keydown.space.prevent="selectDate(day.value, day.title)">
+            <view class="exercise-calendar-square" :class="{
+              'exercise-calendar-square-active': day.count > 0 && !isDark,
+              'exercise-calendar-square-active-dark': day.count > 0 && isDark,
+              'exercise-calendar-square-marked': (day.value === today || day.value === selectedDate) && !isDark,
+              'exercise-calendar-square-marked-dark': (day.value === today || day.value === selectedDate) && isDark,
+            }">
+              <text class="exercise-calendar-number" :class="{
+                'exercise-calendar-text-dark': isDark,
+                'exercise-calendar-number-soft': !day.available && !isDark,
+                'exercise-calendar-number-soft-dark': !day.available && isDark,
+              }">{{ day.day }}</text>
+              <view v-if="day.icon" class="exercise-calendar-activity-icon" aria-hidden="true">
+                <CategoryIcon :icon="day.icon" :color="day.color || (isDark ? '#9bbcff' : '#2563eb')" :size="16" />
+              </view>
+            </view>
+          </button>
+        </template>
+      </view>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/platform' as *;
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/text-colors' as *;
+@use '../../../styles/theme-tokens' as *;
+
+.exercise-calendar { padding: $space-card; background-color: $theme-surface-light; border-radius: 14px; margin-bottom: $space-section; }
+.exercise-calendar-dark { background-color: $theme-surface-dark; }
+.exercise-calendar-title { @include type-style('card-title'); color: #27272a; }
+.exercise-calendar-toolbar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-inline;
+  width: 100%;
+  max-width: ($space-controlMin + $space-overlayInline) * 7;
+  align-self: center;
+  margin-top: $space-inline;
+}
+.exercise-calendar-period { align-items: center; }
+.exercise-calendar-month { @include type-style('title'); color: #27272a; }
+.exercise-calendar-caption { @include type-style('caption'); color: $text-secondary-light; }
+.exercise-calendar-caption-dark { color: $text-secondary-dark; }
+.exercise-calendar-grid {
+  width: 100%;
+  // 小屏用到卡片两边的内边距，七列仍能保留最小触控宽度。
+  min-width: $space-controlMin * 7;
+  max-width: ($space-controlMin + $space-overlayInline) * 7;
+  align-self: center;
+  margin-top: $space-inline;
+}
+.exercise-calendar-week { display: flex; flex-direction: row; }
+.exercise-calendar-cell { flex: 1; min-width: 0; align-items: center; justify-content: center; }
+.exercise-calendar-day {
+  display: flex;
+  height: $space-controlMin + $space-inline;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.exercise-calendar-square {
+  width: $space-controlMin - $space-detail;
+  height: $space-controlMin;
+  border-radius: 9px;
+  border: $space-hairline solid transparent;
+  padding-top: $space-tight;
+  align-items: center;
+}
+.exercise-calendar-square-active { background-color: #edf3ff; }
+.exercise-calendar-square-active-dark { background-color: #25344d; }
+.exercise-calendar-square-marked { border-color: $theme-accent-light; }
+.exercise-calendar-square-marked-dark { border-color: $theme-accent-dark; }
+.exercise-calendar-number { @include type-style('caption-strong'); color: #27272a; }
+.exercise-calendar-text-dark { color: #eeeeef; }
+.exercise-calendar-number-soft { color: $text-secondary-light; }
+.exercise-calendar-number-soft-dark { color: $text-secondary-dark; }
+.exercise-calendar-activity-icon { align-items: center; }
+</style>

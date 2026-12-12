@@ -6,6 +6,7 @@ useWindowResize(resize)
 import spacing from '../styles/spacing.json'
 import MobileButton from './MobileButton.uvue'
 import { modalAvailableHeight } from '../services/mobile-ui.ts'
+import type { ModalAnchor } from '../services/modal-motion.ts'
 import { themeClass } from '../services/theme.ts'
 // #ifdef MP-WEIXIN
 import { registerModal } from '../services/modal-presence.ts'
@@ -31,6 +32,7 @@ const props = withDefaults(defineProps<{
   maxWidth?: number
   verticalInset?: number
   placement?: 'center' | 'bottom'
+  anchor?: ModalAnchor
   label: string
   busy?: boolean
   showClose?: boolean
@@ -69,6 +71,7 @@ const scrollTop = ref(0)
 let actualScrollTop = 0
 let focusRequest = 0
 const windowHeight = ref(uni.getWindowInfo().windowHeight)
+const windowWidth = ref(uni.getWindowInfo().windowWidth)
 const keyboardHeight = ref(0)
 const viewportTop = ref(0)
 const useViewportFrame = ref(!!props.fill)
@@ -81,10 +84,36 @@ const verticalInset = computed(() => props.verticalInset ?? spacing.overlayBlock
 const bottomSheet = computed(() => props.placement === 'bottom')
 const bottomInset = computed(() => bottomSheet.value ? 0 : verticalInset.value)
 const availableHeight = computed(() => modalAvailableHeight(windowHeight.value, keyboardHeight.value, safeTop.value, safeBottom.value, (verticalInset.value + bottomInset.value) / 2))
+const anchorLayout = computed(() => {
+  const anchor = props.anchor
+  if (!anchor || bottomSheet.value || props.fill) return null
+  const top = anchor.top - viewportTop.value
+  const aboveEdge = top - spacing.detail
+  const belowEdge = top + anchor.height + spacing.detail
+  const above = aboveEdge - safeTop.value - verticalInset.value
+  const below = windowHeight.value - keyboardHeight.value - safeBottom.value - bottomInset.value - belowEdge
+  if (Math.max(above, below) < spacing.controlMin * 2) return null
+  const placeAbove = below < spacing.controlMin * 4 && above > below
+  const width = Math.min(props.maxWidth || 600, windowWidth.value - spacing.overlayInline * 2)
+  const left = Math.min(windowWidth.value - width - spacing.overlayInline,
+    Math.max(spacing.overlayInline, anchor.left + (anchor.width - width) / 2))
+  return { placeAbove, edge: placeAbove ? aboveEdge : belowEdge, space: placeAbove ? above : below, left, width }
+})
 // footer 在滚动区域外；短表单仍按内容收缩，长表单仅正文滚动。
 const height = computed(() => props.fill
   ? availableHeight.value
-  : Math.min(contentHeight.value, Math.max(0, availableHeight.value - footerHeight.value)))
+  : Math.min(contentHeight.value, Math.max(0,
+    Math.min(availableHeight.value, anchorLayout.value?.space ?? availableHeight.value) - footerHeight.value)))
+const anchorStyle = computed(() => {
+  const layout = anchorLayout.value
+  if (!layout) return {}
+  return {
+    position: 'absolute',
+    left: layout.left + 'px',
+    top: (layout.placeAbove ? layout.edge - height.value - footerHeight.value : layout.edge) + 'px',
+    width: layout.width + 'px',
+  }
+})
 let active = true
 let measuring = false
 let pending = false
@@ -195,6 +224,7 @@ async function measure() {
 function resize() {
   const info = uni.getWindowInfo()
   windowHeight.value = info.windowHeight
+  windowWidth.value = info.windowWidth
   safeTop.value = info.safeAreaInsets?.top || 0
   safeBottom.value = info.safeAreaInsets?.bottom || 0
   // H5 软键盘可能只缩小 visualViewport，不触发 uni 的窗口高度变化。
@@ -221,6 +251,7 @@ onMounted(() => {
   window.visualViewport?.addEventListener('scroll', resize)
   if (typeof ResizeObserver !== 'undefined') contentObserver = new ResizeObserver(measure)
   nextTick(measure)
+  if (props.anchor) nextTick(() => instance?.proxy?.$el?.querySelector?.('.modal-panel')?.focus({ preventScroll: true }))
   // #endif
 
   // #ifdef APP
@@ -260,19 +291,21 @@ onUnmounted(() => {
   <root-portal :enable="true">
     <WeixinModalBackGuard :busy="busy || closing" @close="close" />
   <!-- #endif -->
-  <view class="modal-mask" :data-modal-motion="openingMotion && !bare ? 'on' : 'off'" :class="[themeClass('modal-mask'), { 'modal-mask-bottom': bottomSheet, 'modal-mask-loading': bare, 'modal-mask-enter': openingMotion && !bare, 'modal-mask-leave': closing }, themeClass({ 'modal-mask-loading': bare })]" :style="{ paddingTop: (verticalInset + safeTop) + 'px', paddingBottom: (bottomInset + (bottomSheet ? 0 : safeBottom) + keyboardHeight) + 'px', ...(useViewportFrame ? { top: viewportTop + 'px', height: windowHeight + 'px', bottom: 'auto' } : {}) }" @click="close">
+  <view class="modal-mask" :data-modal-motion="openingMotion && !bare ? 'on' : 'off'" :class="[themeClass('modal-mask'), { 'modal-mask-bottom': bottomSheet, 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor, 'modal-mask-enter': openingMotion && !bare, 'modal-mask-leave': closing }, themeClass({ 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor })]" :style="{ paddingTop: (verticalInset + safeTop) + 'px', paddingBottom: (bottomInset + (bottomSheet ? 0 : safeBottom) + keyboardHeight) + 'px', ...(useViewportFrame ? { top: viewportTop + 'px', height: windowHeight + 'px', bottom: 'auto' } : {}) }" @click="close">
     <!-- 模糊层独立于内容，避免改变内嵌确认框 / picker 的 fixed 定位参照。 -->
     <!-- #ifdef WEB || MP-WEIXIN -->
-    <view v-if="!bare" class="modal-backdrop" :class="[themeClass('modal-backdrop'), { 'modal-backdrop-enter': openingMotion, 'modal-backdrop-leave': closing }]" aria-hidden="true" />
+    <view v-if="!bare" class="modal-backdrop" :class="[themeClass('modal-backdrop'), themeClass({ 'modal-backdrop-anchored': !!anchor }), { 'modal-backdrop-anchored': !!anchor, 'modal-backdrop-enter': openingMotion, 'modal-backdrop-leave': closing }]" aria-hidden="true" />
     <!-- #endif -->
     <view
       class="modal-panel"
-      :style="{ maxWidth: (maxWidth || 600) + 'px', transformOrigin: openingOrigin || (bottomSheet ? '50% 100%' : '50% 50%'), paddingBottom: bottomSheet ? safeBottom + 'px' : undefined }"
+      :style="{ maxWidth: (maxWidth || 600) + 'px', transformOrigin: openingOrigin || (bottomSheet ? '50% 100%' : '50% 50%'), paddingBottom: bottomSheet ? safeBottom + 'px' : undefined, ...anchorStyle }"
       role="dialog"
       :aria-label="label"
       aria-modal="true"
+      :tabindex="anchor ? -1 : undefined"
+      @keydown.esc="anchor && close()"
       @click.stop
-      :class="[themeClass('modal-panel'), { 'modal-panel-bottom': bottomSheet, 'modal-panel-bare': bare, 'modal-panel-wait': openingMotion && !bare && !motionReady, 'modal-panel-enter': openingMotion && !bare && motionReady, 'modal-panel-leave': closing }]">
+      :class="[themeClass('modal-panel'), { 'modal-panel-bottom': bottomSheet, 'modal-panel-anchored': !!anchor, 'modal-panel-bare': bare, 'modal-panel-wait': openingMotion && !bare && !motionReady, 'modal-panel-enter': openingMotion && !bare && motionReady, 'modal-panel-leave': closing }]">
       <!-- #ifdef WEB || MP-WEIXIN -->
       <view v-if="!bare" class="modal-surface" :class="[themeClass('modal-surface'), { 'modal-surface-bottom': bottomSheet }]" aria-hidden="true" />
       <!-- #endif -->
@@ -292,7 +325,7 @@ onUnmounted(() => {
         class="modal-scroll"
         :style="{ height: height + 'px' }"
       >
-        <view class="modal-content" :class="{ 'modal-content-bare': bare, 'modal-content-dense': dense, 'modal-content-with-close': showClose !== false }"><view v-if="showClose !== false" class="modal-close"><MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" :disabled="busy || closing" @click="close" /></view><PageState v-if="loading || loadError" :loading="loading" :error="loadError" :inherit-initializing="false" @retry="emit('retry')"><template #loading><slot name="loading"><ContentSkeleton variant="form" :rows="loadingRows" /></slot></template></PageState><slot v-else /></view>
+        <view class="modal-content" :class="{ 'modal-content-bare': bare, 'modal-content-dense': dense, 'modal-content-with-close': showClose !== false }"><view v-if="showClose !== false" class="modal-close"><MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" :disabled="busy || closing" @click="close" /></view><slot name="header" :close="close" /><PageState v-if="loading || loadError" :loading="loading" :error="loadError" :inherit-initializing="false" @retry="emit('retry')"><template #loading><slot name="loading"><ContentSkeleton variant="form" :rows="loadingRows" /></slot></template></PageState><slot v-else /></view>
       </scroll-view>
       <view v-if="$slots.footer && !loading && !loadError" class="modal-footer"><slot name="footer" /></view>
       </template>
@@ -354,6 +387,8 @@ onUnmounted(() => {
 /* #ifndef WEB || MP-WEIXIN */
 .modal-mask { background-color: rgba(18, 24, 38, 0.28); }
 .modal-mask-dark { background-color: rgba(0, 0, 0, 0.48); }
+.modal-mask-anchored { background-color: rgba(18, 24, 38, 0.12); }
+.modal-mask-anchored-dark { background-color: rgba(0, 0, 0, 0.24); }
 /* #endif */
 .modal-panel-dark {
   background-color: $theme-surface-dark;
@@ -402,6 +437,9 @@ onUnmounted(() => {
     background-color: rgba(28, 30, 34, 0.97);
   }
 }
+.modal-backdrop-anchored { background-color: rgba(18, 24, 38, 0.12); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.modal-backdrop-anchored-dark { background-color: rgba(0, 0, 0, 0.24); }
+.modal-panel-anchored:focus { outline: none; }
 /* #endif */
 .modal-panel-bottom, .modal-surface-bottom {
   border-bottom-left-radius: 0;

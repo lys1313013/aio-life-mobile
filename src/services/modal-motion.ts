@@ -1,5 +1,12 @@
 import spacing from '../styles/spacing.json'
 
+export interface ModalAnchor {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
 // #ifdef WEB
 type ModalElement = HTMLElement & { __modalMotion?: Animation[]; __modalTrigger?: HTMLElement }
 function surface(element: HTMLElement) { return element.classList.contains('modal-mask') ? element : element.querySelector<HTMLElement>('.modal-mask') || element }

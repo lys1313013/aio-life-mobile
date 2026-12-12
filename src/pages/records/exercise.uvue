@@ -25,6 +25,8 @@ import AioChart from '../../components/AioChart.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import CategoryIcon from '../../components/CategoryIcon.uvue';
 import { exerciseDistributionChart, exerciseMonthlyChart } from './services/exercise-chart.ts';
+import ExerciseCalendar from './components/ExerciseCalendar.uvue';
+import ExerciseDayDetails from './components/ExerciseDayDetails.uvue';
 import ExerciseDistributionChart from './components/ExerciseDistributionChart.uvue';
 import ExerciseMonthlyChart from './components/ExerciseMonthlyChart.uvue';
 import ExerciseRecordRow from './components/ExerciseRecordRow.uvue';
@@ -34,14 +36,16 @@ import { createRecordScope } from '../../services/records/page-scope.ts';
 import { fetchDictionary } from '../../services/dictionary.ts';
 import { todayDate } from '../../services/dashboard.ts';
 import {
+  exercisePageFinished,
   fetchExercisePage,
   fetchExerciseStatistics,
   saveExercise,
   deleteExercises,
 } from './services/exercise.ts';
+import type { ExerciseCalendarDay, ExerciseStatisticsPoint } from './services/exercise.ts';
 const modalMotion0 = ref<{ close: () => void } | null>(null);
 
-const rows = ref<any[]>([]),
+const rows = ref<ExerciseStatisticsPoint[]>([]),
   recordRows = ref<any[]>([]),
   types = ref<any[]>([]),
   loading = ref(false),
@@ -73,7 +77,6 @@ function applyFilters() {
   endDate.value = draft.end;
   filtersOpen.value = false;
 }
-const renderPageSize = 20;
 const selecting = ref(false), swipedId = ref('');
 const choosingExercise = ref(false);
 const selectedExerciseType = computed(() => exerciseType(form.value?.exerciseTypeId));
@@ -82,10 +85,18 @@ const page = ref(0), hasMoreRows = ref(false), revealing = ref(false), moreError
 const statisticsLoading = ref(false), statisticsError = ref('');
 const chartType = ref('');
 const statisticsReady = ref(false), recordsReady = ref(false);
+const statisticsFilterKey = ref('');
+const calendarFilterKey = computed(() => JSON.stringify([typeFilter.value, startDate.value, endDate.value]));
+const calendarSummary = computed(() => statisticsReady.value && statisticsFilterKey.value === calendarFilterKey.value ? rows.value : null);
+const calendarTypeId = computed(() => filters()[0]);
+const calendarActive = ref(true);
+const calendarDay = ref<ExerciseCalendarDay | null>(null);
 let generation = 0,
   autoCreate = false;
 let statisticsRevision = 0;
 const scope = createRecordScope((clear) => {
+  calendarActive.value = false;
+  calendarDay.value = null;
   filtersOpen.value = false;
   generation++;
   refreshing.value = false;
@@ -112,7 +123,10 @@ onLoad((query) => {
   autoCreate = query?.create === '1';
 });
 const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value || statisticsLoading.value, error: () => error.value || statisticsError.value, keys: () => ['exerciseRecord', 'exerciseType', 'timeRecord', 'userDictData', 'userDictType'] })
-onShow(() => refreshOnShow());
+onShow(() => {
+  calendarActive.value = true;
+  refreshOnShow();
+});
 // 统计使用服务端按日/类型聚合结果，明细列表仅保留已加载的分页。
 const filtered = computed(() => rows.value);
 const visibleRows = computed(() => recordRows.value);
@@ -129,6 +143,7 @@ const recordGroups = computed(() => {
   return groups;
 });
 watch([typeFilter, startDate, endDate], () => {
+  calendarDay.value = null;
   selected.value = [];
   swipedId.value = '';
   load();
@@ -136,20 +151,18 @@ watch([typeFilter, startDate, endDate], () => {
 function filters() {
   return [types.value.find((t) => (t.dictLabel || t.label) === typeFilter.value)?.id || '', startDate.value, endDate.value] as const;
 }
-function pageFinished(result, pageNumber) {
-  const total = result.total == null ? null : Number(result.total);
-  if (total != null && (!/^[0-9]+$/.test(String(result.total)) || !Number.isSafeInteger(total))) throw new Error('运动记录读取失败，请重试');
-  return result.items.length < renderPageSize || (total != null && pageNumber * renderPageSize >= total);
+function loadCalendarDay(date: string, typeId: string, page: number) {
+  return scope.wait(fetchExercisePage(page, typeId, date, date));
 }
 async function revealMore(retry = false) {
-  if (loading.value || error.value || revealing.value || form.value || !hasMoreRows.value || (moreError.value && !retry)) return;
+  if (loading.value || error.value || revealing.value || form.value || calendarDay.value || !hasMoreRows.value || (moreError.value && !retry)) return;
   const current = generation, next = page.value + 1;
   revealing.value = true;
   moreError.value = '';
   try {
     const result = await scope.wait(fetchExercisePage(next, ...filters()));
     if (current !== generation) return;
-    const finished = pageFinished(result, next);
+    const finished = exercisePageFinished(result, next);
     const seen = new Set(recordRows.value.map(item => item.id));
     const additional = result.items.filter(item => {
       if (seen.has(item.id)) return false;
@@ -211,12 +224,14 @@ function exerciseType(id) {
 }
 async function loadStatistics(current = generation) {
   const revision = ++statisticsRevision;
+  const filterKey = calendarFilterKey.value;
   statisticsLoading.value = true;
   statisticsError.value = '';
   try {
     const result = await scope.wait(fetchExerciseStatistics(...filters()));
     if (current !== generation || revision !== statisticsRevision) return;
     rows.value = result;
+    statisticsFilterKey.value = filterKey;
     statisticsReady.value = true;
     if (!chartType.value) chartType.value = result[0]?.exerciseTypeId || types.value[0]?.id || '';
   } catch (e) {
@@ -250,7 +265,7 @@ async function load() {
       (async () => {
         const result = await scope.wait(fetchExercisePage(1, ...filters()));
         if (current !== generation) return;
-        const finished = pageFinished(result, 1);
+        const finished = exercisePageFinished(result, 1);
         recordRows.value = result.items;
         recordsReady.value = true;
         page.value = 1;
@@ -337,7 +352,7 @@ function toggleSelection() {
 }
 </script>
 <template>
-  <MobilePage reserve-for-floating-action :refreshing="refreshing" :scroll-locked="!!form" @refresh="refresh" @reachbottom="revealMore()" @scroll="swipedId = ''"
+  <MobilePage reserve-for-floating-action :refreshing="refreshing" :scroll-locked="!!form || !!calendarDay" @refresh="refresh" @reachbottom="revealMore()" @scroll="swipedId = ''"
     ><view class="exercise-page ui-page-body" :class="{ 'exercise-page-dark': isDark }"
       ><PageHeader title="运动记录" back :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
         <template #actions>
@@ -358,7 +373,10 @@ function toggleSelection() {
           v-if="typeFilter !== '全部类型'"
           label="运动量"
           :value="statisticsReady ? quantity : '—'" /><MetricCard :style="appGridItem(2, 'inline', [[600, typeFilter === '全部类型' ? 2 : 3]], false)" :loading="statisticsLoading && !statisticsReady" label="记录" :value="statisticsReady ? recordCount : '—'" /></view
-      ><view class="statistics-region">
+      ><ExerciseCalendar :summary="calendarSummary" :statistics-loading="statisticsLoading || loading"
+        :start="startDate" :end="endDate" :types="types" :active="calendarActive"
+        :selected-date="calendarDay?.date" @select="calendarDay = $event" />
+      <view class="statistics-region">
         <LoadingIndicator v-if="statisticsLoading && statisticsReady" floating label="正在更新统计" />
         <PageState v-if="statisticsError" :error="statisticsError" @retry="loadStatistics()" />
 <ExerciseMonthlyChart
@@ -419,7 +437,11 @@ function toggleSelection() {
         </view>
         <LoadMore :loading="revealing" :has-more="hasMoreRows" :error="moreError" @load="revealMore(true)" /></PageState></view></view>
     <template #fixed>
-      <FloatingActionButton v-if="!form" label="新增运动" :disabled="loading || !!error" @click="open()" />
+      <FloatingActionButton v-if="!form && !calendarDay" label="新增运动" :disabled="loading || !!error" @click="open()" />
+      <ModalMotion>
+        <ExerciseDayDetails v-if="calendarDay" :day="calendarDay" :type-id="calendarTypeId" :types="types"
+          :load-day="loadCalendarDay" @close="calendarDay = null" />
+      </ModalMotion>
       <!-- 录入层放在页面滚动容器外，避免微信原生输入和背景滚动相互影响。 -->
       <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="form" :label="form.id ? '编辑运动记录' : '新增运动记录'" :busy="saving" @close="form = null"
         ><FormField :required="isRequired('exercise', 'exerciseTypeId')"

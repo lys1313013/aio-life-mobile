@@ -1,0 +1,160 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import AdaptiveModal from '../../../components/AdaptiveModal.uvue'
+import CategoryIcon from '../../../components/CategoryIcon.uvue'
+import LoadMore from '../../../components/LoadMore.uvue'
+import MobileButton from '../../../components/MobileButton.uvue'
+import { isDark, themeClass } from '../../../services/theme.ts'
+import { exercisePageFinished } from '../services/exercise.ts'
+import type { ExerciseCalendarDay, ExercisePage, ExerciseRecord, ExerciseType } from '../services/exercise.ts'
+
+const props = defineProps<{
+  day: ExerciseCalendarDay
+  typeId: string
+  types: ExerciseType[]
+  loadDay: (date: string, typeId: string, page: number) => Promise<ExercisePage>
+}>()
+const emit = defineEmits(['close'])
+const rows = ref<ExerciseRecord[]>([])
+const total = ref(props.day.count)
+const loading = ref(total.value > 0)
+const error = ref('')
+const moreError = ref('')
+const page = ref(0)
+const hasMore = ref(false)
+const paging = ref(false)
+const skeletonRows = computed(() => Math.min(4, Math.max(1, total.value)))
+const typeById = computed(() => new Map(props.types.map(type => [type.id, type])))
+let active = true
+let pending = false
+
+async function load(pageNumber: number) {
+  if (pending || !active) return
+  pending = true
+  if (pageNumber === 1) {
+    loading.value = true
+    error.value = ''
+  } else {
+    paging.value = true
+    moreError.value = ''
+  }
+  try {
+    const result = await props.loadDay(props.day.date, props.typeId, pageNumber)
+    if (!active) return
+    const finished = exercisePageFinished(result, pageNumber)
+    const nextRows = pageNumber === 1 ? [] : [...rows.value]
+    const seen = new Set(nextRows.map(row => row.id))
+    for (const row of result.items) {
+      if (row.exerciseDate !== props.day.date || (props.typeId && row.exerciseTypeId !== props.typeId) || seen.has(row.id)) continue
+      seen.add(row.id)
+      nextRows.push(row)
+    }
+    rows.value = nextRows
+    total.value = result.total ?? (finished ? nextRows.length : Math.max(total.value, nextRows.length))
+    page.value = pageNumber
+    hasMore.value = !finished
+  } catch (e) {
+    if (!active || e.name === 'PageInactiveError') return
+    if (pageNumber === 1) error.value = e.message
+    else moreError.value = e.message
+  } finally {
+    if (active) {
+      pending = false
+      loading.value = false
+      paging.value = false
+    }
+  }
+}
+function loadNext(retry = false) {
+  if (hasMore.value && (!moreError.value || retry)) load(page.value + 1)
+}
+onMounted(() => { if (props.day.count > 0) load(1) })
+onUnmounted(() => { active = false })
+</script>
+
+<template>
+  <AdaptiveModal :label="day.date + ' 运动明细'" :anchor="day.anchor" :max-width="336" dense
+    :loading="loading" :load-error="error" :content-key="day.date + ':' + rows.length"
+    @close="emit('close')" @retry="load(1)" @reachbottom="loadNext()">
+    <template #header="{ close }">
+      <view class="exercise-day-heading">
+        <view class="exercise-day-heading-copy">
+          <text class="exercise-day-title" :class="themeClass('exercise-day-title')">{{ day.label }}</text>
+          <text v-if="total > 0" class="exercise-day-caption" :class="themeClass('exercise-day-caption')">{{ total }} 条记录</text>
+        </view>
+        <MobileButton label="关闭运动明细" icon="ant-design:close-outlined" variant="ghost" @click="close()" />
+      </view>
+    </template>
+    <template #loading>
+      <view role="status" aria-label="正在加载当天运动明细">
+        <view v-for="index in skeletonRows" :key="index" class="exercise-day-row">
+          <view class="exercise-day-icon exercise-day-skeleton" :class="themeClass('exercise-day-skeleton')" />
+          <view class="exercise-day-placeholder exercise-day-skeleton" :class="themeClass('exercise-day-skeleton')" />
+        </view>
+      </view>
+    </template>
+    <view v-if="rows.length" class="exercise-day-records">
+      <view v-for="row in rows" :key="row.id" class="exercise-day-row">
+        <view class="exercise-day-icon" :class="themeClass('exercise-day-icon')" aria-hidden="true">
+          <CategoryIcon :icon="typeById.get(row.exerciseTypeId)?.icon || 'mdi:run'"
+            :color="typeById.get(row.exerciseTypeId)?.color || (isDark ? '#9bbcff' : '#2563eb')" :size="16" />
+        </view>
+        <view class="exercise-day-copy">
+          <text class="exercise-day-name" :class="themeClass('exercise-day-title')">{{ typeById.get(row.exerciseTypeId)?.dictLabel || typeById.get(row.exerciseTypeId)?.label || row.exerciseTypeId }}</text>
+          <text v-if="row.description" class="exercise-day-caption exercise-day-description" :class="themeClass('exercise-day-caption')">{{ row.description }}</text>
+        </view>
+        <text class="exercise-day-value" :class="themeClass('exercise-day-title')">{{ row.exerciseCount ?? '—' }}</text>
+      </view>
+      <LoadMore :loading="paging" :has-more="hasMore" :error="moreError" @load="loadNext(true)" />
+    </view>
+    <view v-else class="exercise-day-empty">
+      <text class="exercise-day-caption" :class="themeClass('exercise-day-caption')">当天没有运动记录</text>
+    </view>
+  </AdaptiveModal>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/text-colors' as *;
+@use '../../../styles/skeleton';
+
+.exercise-day-heading {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-inline;
+  margin-bottom: $space-inline;
+}
+.exercise-day-heading-copy { flex: 1; min-width: 0; }
+.exercise-day-title { @include type-style('title'); color: #27272a; }
+.exercise-day-caption { @include type-style('caption'); color: $text-secondary-light; }
+.exercise-day-caption-dark { color: $text-secondary-dark; }
+.exercise-day-row {
+  display: flex;
+  flex-direction: row;
+  min-height: $space-controlMin;
+  align-items: center;
+  gap: $space-inline;
+}
+.exercise-day-icon {
+  width: $space-controlMin - $space-inline * 2;
+  height: $space-controlMin - $space-inline * 2;
+  border-radius: 8px;
+  align-items: center;
+  justify-content: center;
+  background-color: #edf3ff;
+}
+.exercise-day-icon-dark { background-color: #25344d; }
+.exercise-day-copy { flex: 1; min-width: 0; }
+.exercise-day-name { @include type-style('body'); color: #27272a; }
+.exercise-day-description { overflow-wrap: anywhere; }
+.exercise-day-value { @include type-style('label-strong'); color: #27272a; }
+.exercise-day-title-dark { color: #eeeeef; }
+.exercise-day-empty { min-height: $space-controlMin; align-items: center; justify-content: center; }
+.exercise-day-placeholder { width: $space-controlMin * 2; height: type-line('caption') - $space-detail; }
+.exercise-day-skeleton { @include skeleton.shape; @include skeleton.pulse; }
+.exercise-day-skeleton-dark { @include skeleton.dark; }
+@include skeleton.motion('.exercise-day-skeleton');
+</style>

@@ -1,0 +1,334 @@
+const { test, expect } = require('./support/test');
+const { stableBox } = require('./support/geometry');
+const { pullDown } = require('./gestures');
+const { selectCalendarDate } = require('./calendar');
+const spacing = require('../../src/styles/spacing.json');
+
+const today = '2026-12-12';
+const earlier = '2026-12-10';
+const historical = '2026-11-30';
+const running = '9223372036854775806';
+const squat = '82';
+const statPath = '/api/exerciseRecord/statistics/summary';
+const recordsPath = '/api/exerciseRecord/query';
+const types = [{ id: running, dictLabel: '跑步', icon: 'mdi:run' }, { id: squat, dictLabel: '深蹲', icon: 'lucide:dumbbell' }];
+const record = (id, exerciseDate, exerciseTypeId, exerciseCount, description) => ({
+  id, exerciseDate, exerciseTypeId, exerciseCount, description,
+});
+const ok = data => ({ json: { code: 0, message: null, data } });
+const fail = message => ({ json: { code: 1, message, data: null } });
+const standardRows = [
+  record('100', today, running, 5, '当天模拟跑步'),
+  record('99', earlier, squat, 30, '前日深蹲'),
+  record('98', earlier, running, 4, '前日第二段跑步'),
+  record('97', earlier, running, 3, '前日第一段跑步及用于检查明细布局的长备注，保留数量对齐和完整的格子触控区'),
+  record('96', historical, squat, 20, '上个月模拟深蹲'),
+  record('95', historical, running, 12, '上个月第二段跑步'),
+  record('94', historical, running, 9, '上个月第一段跑步'),
+];
+function gate() {
+  let release;
+  const promise = new Promise(resolve => { release = resolve; });
+  return { release, promise };
+}
+
+async function prepare(page, apiMock, initialRows = standardRows, date = today) {
+  await page.clock.setFixedTime(new Date(date + 'T12:00:00+08:00'));
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'exercise-calendar-fixture'));
+  const rows = [...initialRows];
+  const state = { queries: [], stats: 0, statsHold: null, detailHold: null, detailFail: null, emptyDetailDate: null };
+  function filter(query) {
+    const start = query.get('startDate'), end = query.get('endDate'), type = query.get('exerciseTypeId');
+    return rows.filter(row => (!start || row.exerciseDate >= start) && (!end || row.exerciseDate <= end)
+      && (!type || row.exerciseTypeId === type));
+  }
+  apiMock({
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
+    'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: [] }),
+    'GET /api/userDictType/getByDictType': request => {
+      expect(new URL(request.url()).searchParams.get('dictType')).toBe('exercise_type');
+      return ok({ dictDetailList: types });
+    },
+    ['GET ' + statPath]: async request => {
+      state.stats++;
+      const hold = state.statsHold;
+      if (hold) await hold.promise;
+      const groups = new Map();
+      for (const item of filter(new URL(request.url()).searchParams)) {
+        const key = item.exerciseDate + '_' + item.exerciseTypeId;
+        let point = groups.get(key);
+        if (!point) {
+          point = { exerciseDate: item.exerciseDate, exerciseTypeId: item.exerciseTypeId, exerciseCount: 0, recordCount: 0 };
+          groups.set(key, point);
+        }
+        point.exerciseCount += item.exerciseCount ?? 0;
+        point.recordCount++;
+      }
+      return ok([...groups.values()]);
+    },
+    ['GET ' + recordsPath]: async request => {
+      const params = new URL(request.url()).searchParams;
+      const pageNumber = Number(params.get('page'));
+      const size = Number(params.get('pageSize'));
+      const start = params.get('startDate') || '';
+      const end = params.get('endDate') || '';
+      const date = start === end ? start : '';
+      const type = params.get('exerciseTypeId') || '';
+      expect(size).toBe(20);
+      if (date) state.queries.push({ date, page: pageNumber, type });
+      const hold = state.detailHold;
+      if (hold?.date === date) await hold.promise;
+      if (state.detailFail?.date === date && state.detailFail.page === pageNumber) return fail('模拟明细查询失败');
+      if (state.emptyDetailDate === date) return ok({ items: [], total: null });
+      const matching = filter(params);
+      return ok({ items: matching.slice((pageNumber - 1) * size, pageNumber * size), total: matching.length });
+    },
+    'POST /api/exerciseRecord': request => {
+      const entry = request.postDataJSON();
+      expect(entry).toMatchObject({ exerciseTypeId: running, exerciseDate: today, exerciseCount: 8, description: '新增当天运动' });
+      rows.unshift({ id: '9223372036854775807', ...entry });
+      return ok(true);
+    },
+    'POST /api/exerciseRecord/deleteBatch': request => {
+      expect(request.postDataJSON()).toEqual({ idList: ['9223372036854775807'] });
+      rows.splice(rows.findIndex(item => item.id === '9223372036854775807'), 1);
+      return ok(true);
+    },
+  });
+  return state;
+}
+const calendar = page => page.getByRole('region', { name: '运动日历', exact: true });
+const detail = (page, date) => page.getByRole('dialog', { name: date + ' 运动明细', exact: true });
+const tile = (card, date, count, type = '') => card.getByRole('button', {
+  name: date + (count ? '，' + count + ' 条运动记录，' + type : '，无运动记录'), exact: true,
+});
+const open = page => page.goto('/#/pages/records/exercise');
+async function close(popup) {
+  await popup.getByRole('button', { name: '关闭运动明细', exact: true }).tap();
+  await expect(popup).toHaveCount(0);
+}
+
+test.use({ hasTouch: true, timezoneId: 'Asia/Shanghai' });
+
+for (const width of [390, 768, 1440]) for (const color of ['light', 'dark']) {
+  test(`月历图标与日期浮层 ${width} ${color}`, async ({ page, apiMock }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: color });
+    const state = await prepare(page, apiMock);
+    const pendingStats = gate();
+    const pendingDetail = { ...gate(), date: earlier };
+    state.statsHold = pendingStats;
+    state.detailHold = pendingDetail;
+    const card = calendar(page);
+    const popup = detail(page, earlier);
+    const following = page.getByRole('figure', { name: '每月运动次数', exact: true });
+    try {
+      await open(page);
+      await expect(card.locator('.exercise-calendar-grid')).toHaveAttribute('aria-busy', 'true');
+      const loadingCard = await stableBox(card);
+      const loadingChart = await stableBox(following);
+      pendingStats.release();
+      await expect(card.getByText('运动 2 天 · 4 条记录', { exact: true })).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(card).not.toContainText('当天模拟跑步');
+      expect(state.queries).toEqual([]);
+      expect((await stableBox(card)).height).toBeCloseTo(loadingCard.height, 0);
+      expect((await stableBox(following)).y).toBeCloseTo(loadingChart.y, 0);
+
+      const todayTile = tile(card, today, 1, '跑步');
+      const earlierTile = tile(card, earlier, 3, '深蹲');
+      await expect(todayTile).toHaveAttribute('aria-current', 'date');
+      await expect(todayTile).toHaveAttribute('aria-expanded', 'false');
+      await expect(todayTile.locator('.exercise-calendar-activity-icon uni-image')).toBeVisible();
+      await expect(earlierTile.locator('.exercise-calendar-activity-icon uni-image')).toBeVisible();
+      await expect(tile(card, '2026-12-09', 0).locator('.exercise-calendar-activity-icon')).toHaveCount(0);
+      expect((await stableBox(todayTile)).width).toBeGreaterThanOrEqual(44);
+      await expect(card.getByRole('button', { name: '2026-12-13，未来日期', exact: true })).toBeDisabled();
+      await expect(card.getByRole('button', { name: '运动日历下个月', exact: true })).toBeDisabled();
+      expect(await card.evaluate(node => getComputedStyle(node).backgroundColor)).toBe(color === 'dark' ? 'rgb(28, 30, 34)' : 'rgb(255, 255, 255)');
+      await card.screenshot({ path: info.outputPath('exercise-calendar.png') });
+
+      if (width === 1440) await earlierTile.press('Enter');
+      else await earlierTile.tap();
+      await expect(popup.getByRole('status', { name: '正在加载当天运动明细' })).toBeVisible();
+      const loadingPopup = await stableBox(popup);
+      pendingDetail.release();
+      await expect(popup).toContainText('前日第一段跑步');
+      await expect(popup.locator('.exercise-day-row')).toHaveCount(3);
+      await expect(popup.getByText('深蹲', { exact: true })).toHaveCSS('color', color === 'dark' ? 'rgb(238, 238, 239)' : 'rgb(39, 39, 42)');
+      const anchor = await stableBox(earlierTile);
+      const panel = await stableBox(popup);
+      expect(Math.min(Math.abs(panel.y - anchor.y - anchor.height), Math.abs(anchor.y - panel.y - panel.height))).toBeCloseTo(spacing.detail, 0);
+      expect(panel.height).toBeGreaterThanOrEqual(loadingPopup.height);
+      expect((await stableBox(following)).y).toBeCloseTo(loadingChart.y, 0);
+      await page.screenshot({ path: info.outputPath('exercise-calendar-popover.png') });
+      if (width === 1440) {
+        await expect(popup).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(popup).toHaveCount(0);
+        await expect(earlierTile).toBeFocused();
+      } else if (width === 768) {
+        await page.mouse.click(4, 4);
+        await expect(popup).toHaveCount(0);
+      } else await close(popup);
+
+      await tile(card, '2026-12-09', 0).tap();
+      const empty = detail(page, '2026-12-09');
+      await expect(empty).toContainText('当天没有运动记录');
+      await close(empty);
+      const previous = card.getByRole('button', { name: '运动日历上个月', exact: true });
+      await previous.tap();
+      await expect(card.getByText('2026年11月', { exact: true })).toBeVisible();
+      // 跑步有两条记录合计 21，超过深蹲单条 20，切月不预取明细。
+      const priorTile = tile(card, historical, 3, '跑步');
+      await expect(priorTile).toHaveAttribute('aria-expanded', 'false');
+      expect(state.queries.map(entry => entry.date)).toEqual([earlier]);
+      await priorTile.tap();
+      const prior = detail(page, historical);
+      await expect(prior).toContainText('上个月模拟深蹲');
+      await close(prior);
+      await previous.tap();
+      await expect(card.getByText('运动 0 天 · 0 条记录', { exact: true })).toBeVisible();
+      await expect(card.locator('.exercise-calendar-activity-icon')).toHaveCount(0);
+      expect(state.stats).toBe(1);
+      expect(state.queries.map(entry => entry.date)).toEqual([earlier, historical]);
+    } finally {
+      pendingStats.release();
+      pendingDetail.release();
+    }
+  });
+}
+
+test('浮层关闭后丢弃晚到明细，触底失败只重试当天失败页', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  const lots = Array.from({ length: 22 }, (_, index) => record(String(500 - index), earlier, running, index, `模拟第 ${index + 1} 条`));
+  const state = await prepare(page, apiMock, [standardRows[0], ...lots]);
+  const pending = { ...gate(), date: earlier };
+  const card = calendar(page);
+  const older = detail(page, earlier);
+  const current = detail(page, today);
+  try {
+    await open(page);
+    await expect(tile(card, today, 1, '跑步')).toBeVisible();
+    state.detailHold = pending;
+    await tile(card, earlier, 22, '跑步').tap();
+    await expect(older.getByRole('status', { name: '正在加载当天运动明细' })).toBeVisible();
+    const lateResponse = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname === recordsPath && url.searchParams.get('startDate') === earlier;
+    });
+    await close(older);
+    await tile(card, today, 1, '跑步').tap();
+    await expect(current).toContainText('当天模拟跑步');
+    state.detailHold = null;
+    pending.release();
+    await (await lateResponse).finished();
+    await expect(current).toContainText('当天模拟跑步');
+    await close(current);
+    await tile(card, earlier, 22, '跑步').tap();
+    const list = older.locator('.modal-scroll');
+    await expect(list.locator('.exercise-day-row')).toHaveCount(20);
+    state.detailFail = { date: earlier, page: 2 };
+    await list.hover();
+    await page.mouse.wheel(0, 3000);
+    await expect(list.getByRole('alert')).toContainText('模拟明细查询失败');
+    await expect(list.locator('.exercise-day-row')).toHaveCount(20);
+    state.detailFail = null;
+    await list.getByRole('button', { name: '重试加载', exact: true }).tap();
+    await expect(list.locator('.exercise-day-row')).toHaveCount(22);
+    await list.hover();
+    await page.mouse.wheel(0, 3000);
+    await expect(list.getByText('模拟第 22 条', { exact: true })).toBeInViewport();
+    expect(state.queries.filter(entry => entry.date === earlier).map(entry => entry.page)).toEqual([1, 1, 2, 2]);
+  } finally {
+    pending.release();
+  }
+});
+
+test('筛选同步到图标与浮层，下拉刷新及增删更新月历', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  const state = await prepare(page, apiMock);
+  const card = calendar(page);
+  await open(page);
+  await expect(tile(card, earlier, 3, '深蹲')).toBeVisible();
+  await page.getByRole('button', { name: '筛选运动记录', exact: true }).tap();
+  const filters = page.getByRole('dialog', { name: '快捷筛选', exact: true });
+  await filters.locator('uni-picker[aria-label="运动类型"]').tap();
+  await page.locator('.uni-picker-select:visible').getByText('跑步', { exact: true }).click();
+  await filters.getByRole('button', { name: '确定', exact: true }).tap();
+  await expect(card.getByText('运动 2 天 · 3 条记录', { exact: true })).toBeVisible();
+  await tile(card, earlier, 2, '跑步').tap();
+  const previous = detail(page, earlier);
+  await expect(previous).toContainText('前日第二段跑步');
+  await expect(previous).not.toContainText('前日深蹲');
+  expect(state.queries).toContainEqual({ date: earlier, page: 1, type: running });
+  await close(previous);
+
+  const pending = gate();
+  state.statsHold = pending;
+  try {
+    const before = await stableBox(card);
+    await pullDown(page, '.mobile-page-scroll');
+    await expect(page.getByRole('status', { name: '正在更新统计', exact: true })).toBeVisible();
+    await expect(tile(card, today, 1, '跑步')).toBeVisible();
+    expect((await stableBox(card)).height).toBeCloseTo(before.height, 0);
+  } finally {
+    state.statsHold = null;
+    pending.release();
+  }
+  await expect(page.getByRole('status', { name: '正在更新统计', exact: true })).toHaveCount(0);
+
+  await page.getByRole('button', { name: '新增运动', exact: true }).tap();
+  const add = page.getByRole('dialog', { name: '新增运动记录', exact: true });
+  await add.getByRole('spinbutton', { name: '运动数量' }).fill('8');
+  await add.getByRole('textbox', { name: '备注' }).fill('新增当天运动');
+  await add.getByRole('button', { name: '保存', exact: true }).tap();
+  await expect(add).toHaveCount(0);
+  await tile(card, today, 2, '跑步').tap();
+  const current = detail(page, today);
+  await expect(current).toContainText('新增当天运动');
+  await close(current);
+  await page.getByRole('button', { name: '批量选择', exact: true }).tap();
+  await page.locator('.record-row').filter({ hasText: '新增当天运动' }).getByRole('checkbox').tap();
+  await page.getByRole('button', { name: '删除所选 1 条记录', exact: true }).tap();
+  await page.getByRole('dialog').getByRole('button', { name: '确认', exact: true }).tap();
+  await tile(card, today, 1, '跑步').tap();
+  await expect(current).toContainText('当天模拟跑步');
+  await expect(current).not.toContainText('新增当天运动');
+  await close(current);
+  await page.getByRole('button', { name: '筛选运动记录', exact: true }).tap();
+  await selectCalendarDate(page, filters.locator('.calendar-trigger[aria-label="结束日期"]'), earlier);
+  await filters.getByRole('button', { name: '确定', exact: true }).tap();
+  await expect(card.getByText('运动 1 天 · 2 条记录', { exact: true })).toBeVisible();
+  await expect(card.getByRole('button', { name: today + '，筛选范围外', exact: true })).toBeDisabled();
+  await expect(tile(card, earlier, 2, '跑步')).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('窄屏跨年月和打开浮层后首次失败可重试', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 320, height: 850 });
+  const state = await prepare(page, apiMock, standardRows, '2027-01-01');
+  const card = calendar(page);
+  await open(page);
+  await expect(card.getByText('2027年1月', { exact: true })).toBeVisible();
+  expect((await stableBox(tile(card, '2027-01-01', 0))).width).toBeGreaterThanOrEqual(44);
+  state.detailFail = { date: today, page: 1 };
+  await card.getByRole('button', { name: '运动日历上个月', exact: true }).tap();
+  await expect(card.getByText('2026年12月', { exact: true })).toBeVisible();
+  await tile(card, today, 1, '跑步').tap();
+  const current = detail(page, today);
+  await expect(current.getByRole('alert')).toContainText('模拟明细查询失败');
+  state.detailFail = null;
+  await current.getByRole('button', { name: '重试', exact: true }).tap();
+  await expect(current).toContainText('当天模拟跑步');
+  await close(current);
+  state.emptyDetailDate = today;
+  await tile(card, today, 1, '跑步').tap();
+  await expect(current).toContainText('当天没有运动记录');
+  await expect(current.getByText('1 条记录', { exact: true })).toHaveCount(0);
+  await close(current);
+  await card.getByRole('button', { name: '运动日历下个月', exact: true }).tap();
+  await expect(card.getByText('2027年1月', { exact: true })).toBeVisible();
+  await tile(card, '2027-01-01', 0).tap();
+  await expect(detail(page, '2027-01-01')).toContainText('当天没有运动记录');
+});
