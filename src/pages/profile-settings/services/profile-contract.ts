@@ -1,5 +1,5 @@
-import { missingRequired } from '../../../services/form-required.ts';
-import { platforms } from '../../../services/binding-platforms.ts';
+import { bindingUsesApiKey, missingRequired } from '../../../services/form-required.ts';
+import { platforms, platformInfo } from '../../../services/binding-platforms.ts';
 export { platforms, platformInfo } from '../../../services/binding-platforms.ts';
 export function readBindings(data) {
   if (
@@ -29,12 +29,12 @@ export function bindingPayload(form) {
   if (missingRequired('binding', form, 'platformUsername'))
     throw new Error('请输入账号或用户名')
   if (missingRequired('binding', form, 'accessToken'))
-    throw new Error('请输入微信读书 API Key')
+    throw new Error('请输入' + platformInfo(form.platform).label + ' API Key')
   if (form.id && typeof form.id !== 'string') throw new Error('绑定 ID 异常')
   return {
     ...(form.id ? { id: form.id } : {}),
     platform: form.platform,
-    platformUsername: form.platform === 'weread' ? '' : username,
-    ...(['github', 'weread'].includes(form.platform) && credential ? { accessToken: credential } : {})
+    ...(form.platform === 'shanbay' ? {} : { platformUsername: form.platform === 'weread' ? '' : username }),
+    ...((form.platform === 'github' || bindingUsesApiKey(form.platform)) && credential ? { accessToken: credential } : {})
   }
 }

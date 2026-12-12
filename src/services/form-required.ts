@@ -34,8 +34,12 @@ const fields = {
   reply: ['content'],
 };
 
+export function bindingUsesApiKey(platform) {
+  return platform === 'weread' || platform === 'shanbay';
+}
+
 export function requiredFields(kind, form = {}) {
-  if (kind === 'binding') return ['platform', ...(form.platform === 'weread'
+  if (kind === 'binding') return ['platform', ...(bindingUsesApiKey(form.platform)
     ? (form.id ? [] : ['accessToken']) : ['platformUsername'])];
   if (kind === 'card') return [form.bankId ? 'bankId' : 'customBankName'];
   if (kind === 'security') return ['password', ...(form.mode === 'menus' ? [] : ['confirmation']),

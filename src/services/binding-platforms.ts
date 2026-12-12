@@ -16,7 +16,7 @@ export const platforms = [
     value: 'shanbay',
     label: '扇贝单词',
     mark: '扇',
-    hint: '填写扇贝个人主页 /user/ 后的用户 ID。'
+    hint: '登录 web.shanbay.com/web/main/skill，在「一键配置你的 AI 助手」中获取 API Key。'
   },
   {
     value: 'duolingo',

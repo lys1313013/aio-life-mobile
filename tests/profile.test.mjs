@@ -19,7 +19,11 @@ test('编辑留空保留凭证，不能把旧平台凭证传到新平台', () =>
   assert.deepEqual(bindingPayload({ platform: 'csdn', platformUsername: 'demo', accessToken: 'stale-fixture' }), { platform: 'csdn', platformUsername: 'demo' });
 });
 test('绑定平台均有契约校验，微信读书新建必需 Key，编辑可保留', () => {
-  for (const platform of platforms.filter(p => p.value !== 'weread')) assert.throws(() => bindingPayload({ platform: platform.value, platformUsername: ' ', accessToken: '' }), /请输入账号/);
+  for (const platform of platforms.filter(p => !['weread', 'shanbay'].includes(p.value))) assert.throws(() => bindingPayload({ platform: platform.value, platformUsername: ' ', accessToken: '' }), /请输入账号/);
   assert.throws(() => bindingPayload({ platform: 'weread', platformUsername: '', accessToken: '' }), /API Key/);
   assert.deepEqual(bindingPayload({ id: '9', platform: 'weread', platformUsername: '', accessToken: '' }), { id: '9', platform: 'weread', platformUsername: '' });
+  const shanbay = { platform: 'shanbay', platformUsername: 'obsolete-fixture-id', accessToken: '' };
+  assert.throws(() => bindingPayload(shanbay), /扇贝单词 API Key/);
+  assert.deepEqual(bindingPayload({ ...shanbay, accessToken: ' fixture-key ' }), { platform: 'shanbay', accessToken: 'fixture-key' });
+  assert.deepEqual(bindingPayload({ ...shanbay, id: '9' }), { id: '9', platform: 'shanbay' });
 });

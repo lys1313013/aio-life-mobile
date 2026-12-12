@@ -27,7 +27,6 @@ async function setup(page) {
       const destinations = {
         GITHUB: ['https://github.com/example', 'https://github.com/example?tab=repositories'],
         DUOLINGO: ['https://www.duolingo.com/profile/example', 'https://www.duolingo.com/profile/example'],
-        SHANBAY: ['https://web.shanbay.com/web/users/example/checkin', 'https://web.shanbay.com/web/users/example/checkin'],
         EXERCISE: ['/record/exercise', 'action:open-exercise-modal'],
       };
       if (destinations[type]) [data.iconClickUrl, data.titleClickUrl] = destinations[type];
@@ -49,6 +48,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: theme });
     const state = await setup(page);
     const homeUrl = page.url();
+    const shanbayCard = page.getByRole('button', { name: '刷新扇贝单词', exact: true });
+    await expect(shanbayCard.locator('.stat-value')).toHaveText('28/50 词');
+    await expect(shanbayCard.getByText('词书今日时长', { exact: true })).toBeVisible();
+    await expect(shanbayCard.getByText('18 分钟', { exact: true })).toBeVisible();
     const duoIcon = page.getByRole('button', { name: '多邻国图标', exact: true }).locator('img');
     await expect.poll(() => duoIcon.evaluate(img => {
       if (!img.naturalWidth || !img.src.startsWith('data:image/svg+xml;base64,')) return '';
@@ -76,7 +79,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.getByRole('button', { name: '多邻国标题', exact: true }).click();
     expect(await page.evaluate(() => window.openedLinks)).toEqual([
       'https://github.com/example', 'https://github.com/example?tab=repositories',
-      'https://web.shanbay.com/web/users/example/checkin', 'https://www.duolingo.com/profile/example',
+      'https://web.shanbay.com/wordsweb/#/books/setting/example', 'https://www.duolingo.com/profile/example',
     ]);
     expect(state.calls).toEqual(beforeLinks);
     // 没有链接的标题也只刷新，不能凭卡片类型跳转。

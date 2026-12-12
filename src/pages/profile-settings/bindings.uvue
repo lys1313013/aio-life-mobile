@@ -7,7 +7,7 @@ import FormField from '../../components/FormField.uvue'
 import FormActions from '../../components/FormActions.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
 import FloatingActionButton from '../../components/FloatingActionButton.uvue'
-import { isRequired } from '../../services/form-required.ts';
+import { bindingUsesApiKey, isRequired } from '../../services/form-required.ts';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import AppIcon from '../../components/AppIcon.uvue'
@@ -58,6 +58,13 @@ const form = ref({
   accessToken: ''
 })
 const currentPlatform = computed(() => platformInfo(form.value.platform))
+const apiKeyBinding = computed(() => bindingUsesApiKey(form.value.platform))
+const credentialLabel = computed(() => apiKeyBinding.value ? 'API Key' : 'Access Token')
+const credentialPlaceholder = computed(() => {
+  if (form.value.platform === 'shanbay') return '填写扇贝 API Key'
+  if (form.value.id) return '留空保留原凭证'
+  return apiKeyBinding.value ? 'wrk-xxxxxxxx' : '选填'
+})
 const platformIndex = computed(() =>
   Math.max(
     0,
@@ -354,7 +361,7 @@ function back() {
         />
       </view>
       <text v-if="showHelp" class="binding-hint ui-mb-section" :class="themeClass('binding-hint')">{{ currentPlatform.hint }}</text>
-      <FormField v-if="!form.id" label="平台" :required="isRequired('binding', 'platform', form)" appearance="soft">
+      <FormField v-if="!form.id" label="平台" :required="isRequired('binding', 'platform', form)">
         <picker
           :range="platforms"
           range-key="label"
@@ -375,10 +382,9 @@ function back() {
         </picker>
       </FormField>
       <FormField
-        v-if="form.platform !== 'weread'"
+        v-if="!apiKeyBinding"
         :label="form.platform === 'douban' ? '豆瓣账号 ID' : '账号 / 用户名'"
         :required="isRequired('binding', 'platformUsername', form)"
-        appearance="soft"
       >
         <input
           v-model="form.platformUsername"
@@ -395,10 +401,9 @@ function back() {
         />
       </FormField>
       <FormField
-        v-if="form.platform === 'github' || form.platform === 'weread'"
-        :label="form.platform === 'weread' ? 'API Key' : 'Access Token'"
+        v-if="form.platform === 'github' || apiKeyBinding"
+        :label="credentialLabel"
         :required="isRequired('binding', 'accessToken', form)"
-        appearance="soft"
       >
         <input
           v-model="form.accessToken"
@@ -406,12 +411,12 @@ function back() {
           class="binding-field ui-px-card"
           :class="themeClass('binding-field')"
           :password="true"
-          :aria-label="form.platform === 'weread' ? 'API Key' : 'Access Token'"
+          :aria-label="credentialLabel"
           :disabled="saving"
           :aria-disabled="saving"
           :adjust-position="false"
           :maxlength="4096"
-          :placeholder="form.id ? '留空保留原凭证' : form.platform === 'weread' ? 'wrk-xxxxxxxx' : '选填'"
+          :placeholder="credentialPlaceholder"
           @input="resetVerification"
         />
       </FormField>
