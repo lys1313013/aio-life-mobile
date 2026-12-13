@@ -85,28 +85,29 @@ useDomainPage(() => load(), clear => {
             </view>
           </view>
           <view v-if="report.time" class="panel" :class="themeClass('panel')">
-            <text class="heading" :class="themeClass('ink')">时间分布</text>
-            <view v-for="period in report.periods" :key="period.label" class="line">
-              <text class="muted" :class="themeClass('muted')">{{ period.label }}</text>
-              <view class="track" :class="themeClass('track')">
-                <view v-for="(width, index) in period.widths" :key="index" class="segment" :class="'tone-'+index" :style="{ width: width + '%' }" />
-              </view>
-              <text class="total" :class="themeClass('ink')">{{ period.value }}</text>
-            </view>
-            <view v-if="report.segments.length" class="legend">
-              <view v-for="(part, index) in report.segments" :key="index" class="legend-item">
-                <view class="swatch" :class="'tone-'+index" />
-                <text class="muted" :class="themeClass('muted')">{{ part.name }}</text>
-              </view>
-            </view>
+            <text class="heading" :class="themeClass('ink')">时间花在哪了</text>
             <text class="muted" :class="themeClass('muted')">{{ report.time.metric?.insight }}</text>
-            <button v-if="report.categories.length" hover-class="none" class="toggle" :class="themeClass('toggle')" :aria-expanded="showTime" @click="showTime = !showTime">{{ showTime ? '收起分类变化' : '查看分类变化' }}</button>
-            <template v-if="showTime">
-              <view v-for="(part, index) in report.categories" :key="index" class="line">
-                <text class="detail" :class="themeClass('ink')">{{ part.name }} · {{ part.value }}</text>
-                <text class="muted" :class="themeClass('muted')">{{ part.change }}</text>
+            <view v-if="report.categories.length" class="line">
+              <text class="muted category" :class="themeClass('muted')">分类 · 占比</text>
+              <text class="muted amount" :class="themeClass('muted')">上期</text>
+              <text class="muted amount" :class="themeClass('muted')">本期</text>
+              <text class="muted amount" :class="themeClass('muted')">变化</text>
+            </view>
+            <view v-for="(part, index) in showTime ? report.categories : report.leading" :key="index" class="line usage">
+              <view class="category">
+                <view class="category-label">
+                  <text class="name" :class="themeClass('ink')">{{ part.name }}</text>
+                  <text class="muted" :class="themeClass('muted')">{{ part.share }}</text>
+                </view>
+                <view class="track" :class="themeClass('track')">
+                  <view class="segment" :style="{ width: part.width + '%' }" />
+                </view>
               </view>
-            </template>
+              <text class="muted amount" :class="themeClass('muted')">{{ part.previousValue }}</text>
+              <text class="name amount" :class="themeClass('ink')">{{ part.value }}</text>
+              <text class="muted amount" :class="themeClass('ink')">{{ part.change }}</text>
+            </view>
+            <button v-if="report.categories.length > report.leading.length" hover-class="none" class="toggle" :class="themeClass('toggle')" :aria-expanded="showTime" @click="showTime = !showTime">{{ showTime ? '收起分类' : '查看全部 ' + report.categories.length + ' 个分类' }}</button>
           </view>
           <view class="lower">
             <view v-if="report.exercise" class="panel chart" :class="themeClass('panel')">
@@ -168,23 +169,20 @@ useDomainPage(() => load(), clear => {
 .heading { @include type-style('title'); color: #27272a; }
 .muted { @include type-style('caption'); color: $text-secondary-light; overflow-wrap: anywhere; }
 .muted-dark { color: $text-secondary-dark; }
-.metrics, .line, .legend, .legend-item, .track, .days {
+.metrics, .line, .category-label, .track, .days {
   display: flex; flex-direction: row; align-items: center;
 }
 .metrics { gap: $space-inline; align-items: stretch; }
 .metric { flex: 1; min-height: 86px; gap: $space-detail; padding: $space-inline; }
 .value { @include type-style('metric-small'); color: #27272a; }
 .line { gap: $space-inline; justify-content: space-between; }
-.track { flex: 1; height: 10px; border-radius: 4px; background-color: $theme-skeleton-light; overflow: hidden; }
-.segment { height: 100%; }
-.total { @include type-style('caption-strong'); color: #27272a; width: 78px; text-align: right; }
-.legend { gap: $space-inline; flex-wrap: wrap; }
-.legend-item { gap: $space-detail; max-width: 100%; }
-.swatch { width: 8px; height: 8px; flex-shrink: 0; border-radius: 2px; }
-.tone-0 { background-color: #5279bd; }
-.tone-1 { background-color: #a6b3c9; }
-.tone-2 { background-color: #9081bf; }
-.tone-3 { background-color: #cdd4e0; }
+.usage { padding: $space-detail 0; }
+.category { flex: 1.2; min-width: 0; display: flex; flex-direction: column; gap: $space-detail; }
+.category-label { gap: $space-detail; flex-wrap: wrap; }
+.name { @include type-style('caption-strong'); color: #27272a; overflow-wrap: anywhere; }
+.amount { flex: 1; min-width: 0; text-align: right; }
+.track { height: 5px; border-radius: 4px; background-color: $theme-skeleton-light; overflow: hidden; }
+.segment { height: 100%; border-radius: 4px; background-color: #5279bd; }
 .detail { @include type-style('label'); color: #27272a; flex: 1; overflow-wrap: anywhere; }
 .ink-dark { color: #eeeeef; }
 .toggle, .bar-button { padding: 0; margin: 0; background-color: transparent; @include borderless-button; }
@@ -201,11 +199,12 @@ useDomainPage(() => load(), clear => {
 .chosen { background-color: #497cd4; }
 .placeholder { background-color: $theme-skeleton-light; }
 .placeholder-dark { background-color: $theme-skeleton-dark; }
-.distribution { height: 210px; }
+.distribution { height: 278px; }
 .chart-skeleton { min-height: 174px; }
 @media (min-width: 760px) {
   .lower { flex-direction: row; }
   .chart { flex: 1; }
+  .category { flex: 1.7; }
   .value { @include type-style('metric'); }
   .metric { padding: $space-card; }
 }

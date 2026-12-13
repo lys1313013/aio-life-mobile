@@ -9,7 +9,7 @@ const message = {
   title: '一周生活分析 · 2026年12月7日—12月13日',
   receiverId: '1',
   content:
-    '时迹　52小时40分，比上一周多4小时20分。记录最多的是工作，共23小时10分。\n\n运动　4天，比上一周多1天。周末两天都有运动记录。\n\n微信读书　2小时35分，比上一周少25分钟。周六读得最久，共50分钟。',
+    '时迹　工作用时最多，共23小时10分，占记录时间的44%。与上一周相比，工作增加最多（2小时），家务减少最多（1小时）。\n\n运动　4天，比上一周多1天。周末两天都有运动记录。\n\n微信读书　2小时35分，比上一周少25分钟。周六读得最久，共50分钟。',
   createTime: '2026-12-14 08:00:00',
   isRead: false,
 };
@@ -18,25 +18,28 @@ const data = {
   previousPeriod: '2026年11月30日—12月6日',
   time: {
     metric: {
-      label: '时迹',
-      value: '52小时40分',
-      change: '↑ 4小时20分',
-      comparison: '比上一周多4小时20分',
-      insight: '记录最多的是工作，共23小时10分。',
+      label: '时迹 · 工作',
+      value: '23小时10分',
+      change: '↑ 2小时',
+      comparison: '比上一周多2小时',
+      insight: '工作用时最多，共23小时10分，占记录时间的44%。与上一周相比，工作增加最多（2小时），家务减少最多（1小时）。',
     },
     minutes: 3160,
-    previousMinutes: 2900,
-    previousValue: '48小时20分',
+    previousMinutes: 2960,
+    previousValue: '49小时20分',
     categories: [
-      ['工作', 1390, 1270, '23小时10分', '比上一周多2小时'],
-      ['休息', 1100, 1000, '18小时20分', '比上一周多1小时40分'],
-      ['进修', 360, 320, '6小时', '比上一周多40分钟'],
-      ['家务', 310, 310, '5小时10分', '与上一周持平'],
-    ].map(([name, minutes, previousMinutes, value, change]) => ({
+      ['工作', 1390, 1270, '23小时10分', '21小时10分', '44%', '↑ 2小时'],
+      ['休息', 1100, 1000, '18小时20分', '16小时40分', '34.8%', '↑ 1小时40分'],
+      ['进修', 360, 320, '6小时', '5小时20分', '11.4%', '↑ 40分钟'],
+      ['个人项目与兴趣探索', 310, 310, '5小时10分', '5小时10分', '9.8%', '持平'],
+      ['家务', 0, 60, '0分钟', '1小时', '0%', '↓ 1小时'],
+    ].map(([name, minutes, previousMinutes, value, previousValue, share, change]) => ({
       name,
       minutes,
       previousMinutes,
       value,
+      previousValue,
+      share,
       change,
     })),
   },
@@ -116,8 +119,16 @@ for (const width of [390, 820, 1440])
       expect(Math.abs(initial.height - bounds.height)).toBeLessThan(75);
       expect(bounds.width).toBeLessThanOrEqual(width);
       await page.screenshot({ path: info.outputPath('weekly.png') });
-      await page.getByText('查看分类变化', { exact: true }).click();
-      await expect(page.getByText('工作 · 23小时10分', { exact: true })).toBeVisible();
+      const rows = page.locator('.usage');
+      await expect(rows).toHaveCount(3);
+      await expect(rows.first()).toContainText('44%');
+      await expect(rows.first()).toContainText('21小时10分');
+      await expect(rows.first()).toContainText('23小时10分');
+      await page.getByText('查看全部 5 个分类', { exact: true }).click();
+      await expect(rows).toHaveCount(5);
+      await expect(rows.last()).toContainText('↓ 1小时');
+      await page.getByText('收起分类', { exact: true }).click();
+      await expect(rows).toHaveCount(3);
       await page.getByText('查看运动记录', { exact: true }).click();
       await expect(page.getByText('跑步', { exact: true })).toBeVisible();
       await page.getByLabel('周三 · 0分钟', { exact: true }).click();
@@ -142,9 +153,9 @@ test('没有时迹记录、运动无权限、阅读暂不可用时分别展示',
         categories: [],
         metric: {
           label: '时迹',
-          value: '0分钟',
-          change: '持平',
-          comparison: '与上一周持平',
+          value: '暂无记录',
+          change: '',
+          comparison: '',
           insight: '本期暂无时迹记录。',
         },
       },
@@ -159,5 +170,5 @@ test('没有时迹记录、运动无权限、阅读暂不可用时分别展示',
   await expect(page.getByText('本期暂无时迹记录。')).toBeVisible();
   await expect(page.getByText('运动', { exact: true })).toHaveCount(0);
   await expect(page.getByText('阅读统计暂不可用')).toBeVisible();
-  await expect(page.getByText('查看分类变化')).toHaveCount(0);
+  await expect(page.locator('.usage')).toHaveCount(0);
 });
