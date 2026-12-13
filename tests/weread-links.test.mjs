@@ -73,7 +73,8 @@ async function pageRuntime(platform, ua = '') {
     const watch = () => {}, session = { token: 'fixture-weread-links' };
     const useAppLayout = () => ({ appGridItem: () => ({}) });
     const usePageRefresh = load => load;
-    const onShow = () => {}, createRecordScope = () => ({ wait: value => value });
+    const onLoad = () => {}, onShow = () => {};
+    const createRecordScope = () => ({ wait: value => value });
     const navigator = { userAgent: ${JSON.stringify(ua)}, maxTouchPoints: 0 };
     const window = { location: { assign: url => calls.push(['scheme', url]) }, open: url => { calls.push(['window', url]); return { location: { replace: link => calls.push(['replace', link]) }, close: () => {} }; } };
     const uni = { showToast: value => calls.push(['toast', value]), setClipboardData: value => calls.push(['copy', value.data]) };
