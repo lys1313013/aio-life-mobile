@@ -19,10 +19,14 @@ test('普通卡片一排，高卡片增加排数，封面保持比例且不会�
   for (const height of [240, 250, 280, 400, 520, 800]) {
     const layout = wereadShelfLayout(height, height)
     assert.equal(layout.rows > 1, height >= 400)
-    assert.ok(layout.coverHeight >= 96 && layout.coverHeight <= 144)
+    assert.ok(layout.coverHeight >= 124 && layout.coverHeight <= 180)
     assert.ok(Math.abs(layout.coverWidth / layout.coverHeight - 2 / 3) < 1e-9)
     assert.ok(layout.rows * layout.itemHeight <= layout.bodyHeight)
-    assert.ok(layout.coverHeight + 38 <= layout.itemHeight)
+    assert.ok(layout.coverHeight === Math.min(layout.itemHeight, 180))
+    const merged = wereadShelfLayout(height, height, true)
+    assert.ok(merged.coverHeight <= merged.itemHeight)
+    assert.equal(merged.bodyHeight, layout.bodyHeight)
+    assert.equal(merged.coverHeight / merged.coverWidth, 1.5)
   }
   assert.deepEqual(wereadShelfLayout(520, 280), wereadShelfLayout(280, 280))
   assert.ok(wereadShelfLayout(undefined, 240).bodyHeight < wereadShelfLayout(240, 240).bodyHeight)

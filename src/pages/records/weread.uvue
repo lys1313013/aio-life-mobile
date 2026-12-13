@@ -9,7 +9,7 @@ import CategoryPager from '../../components/CategoryPager.uvue';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
 import AppIcon from '../../components/AppIcon.uvue';
 import { computed, ref, watch } from 'vue';
-import { onShow } from '@dcloudio/uni-app';
+import { onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
@@ -124,6 +124,9 @@ async function openWebBook(book) {
 const { appGridCell } = useAppLayout();
 const modes: Record<string, string> = { 周: 'weekly', 月: 'monthly', 年: 'annually', 累计: 'overall' };
 const periods = Object.keys(modes);
+onLoad(options => {
+  mode.value = periods.find(period => modes[period] === options?.mode) || '周';
+});
 const readingPlotHeight = 132;
 const selectedWeek = computed(() => calendarWeek(date.value));
 const dateRange = computed(() => {

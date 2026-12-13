@@ -29,10 +29,11 @@ function weekFixture(overrides = {}) {
 }
 
 function monthFixture() {
+  const minutes = [40, 1, 20, 24, 15, 28, 17, 22, 13, 20];
   const buckets = Array.from({ length: 30 }, (_, index) => ({
     key: '2026-11-' + String(index + 1).padStart(2, '0'),
     label: String(index + 1),
-    seconds: index % 3 === 0 ? 1200 : 0,
+    seconds: index % 3 === 0 ? minutes[index / 3] * 60 : 0,
   }));
   return weekFixture({
     granularity: 'month',
@@ -91,8 +92,8 @@ function card(page) {
 
 test('从首页进入设备列表复用菜单锁缓存，不闪重试按钮，返回保留滚动位置', async ({ page, apiMock }) => {
   const ok = data => ({ json: { code: 0, message: null, data } });
-  const sections = ['weread', 'weread-stats', 'goal', 'device'];
-  const titles = ['微信读书', '阅读统计', '目标', '我的设备'];
+  const sections = ['weread', 'weread-stats', 'thoughts', 'goal', 'device'];
+  const titles = ['微信读书', '阅读统计', '闪念', '目标', '我的设备'];
   const device = { id: '9223372036854775807', name: '模拟设备', type: '2', purchasePrice: 100, status: '1' };
   let lockReads = 0;
   let treeReads = 0;
@@ -111,6 +112,9 @@ test('从首页进入设备列表复用菜单锁缓存，不闪重试按钮，�
     } }),
     'GET /api/quick-nav/candidates': ok([{ path: '/my-hub/device' }, { path: '/task-center/goal' }]),
     'GET /api/weread/recent': ok({ connected: true, books: [], nextCursor: null }),
+    'GET /api/thought/dashboard': ok(Array.from({ length: 4 }, (_, index) => ({
+      id: String(index + 1), content: '滚动位置对照 ' + index, createTime: '2026-11-01 10:00:00',
+    }))),
     'GET /api/goals': ok([{ id: '3', title: '模拟置顶目标', type: 1, status: 'in_progress', isPinned: 1, targetValue: 12, currentValue: 3 }]),
     'GET /api/home/sections/device': ok({ items: [{ id: device.id, name: device.name, fileId: null, usageDays: 10, dailyCost: 10 }], refreshInterval: 600 }),
     'GET /api/device/query': ok({ items: [device], total: 1 }),
@@ -123,7 +127,8 @@ test('从首页进入设备列表复用菜单锁缓存，不闪重试按钮，�
   const summary = page.locator('[aria-label="我的设备首页卡片"]');
   const reading = page.locator('[aria-label="微信读书首页卡片"]');
   const goals = page.locator('[aria-label="目标首页卡片"]');
-  await expect(card(page)).toContainText('日均 30 分钟');
+  await expect(reading.locator('.preview-week .day-mark')).toHaveCount(7);
+  await expect(card(page)).toHaveCount(0);
   await expect(reading).toHaveAttribute('aria-busy', 'false');
   await expect(goals).toContainText('模拟置顶目标');
   await expect(summary).toContainText(device.name);
@@ -160,6 +165,266 @@ test('从首页进入设备列表复用菜单锁缓存，不闪重试按钮，�
   expect(lockReads).toBe(1);
   expect(treeReads).toBe(0);
 });
+
+function mergedHandlers(state) {
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  const cards = ['weread', 'weread-stats', 'thoughts'].map((key, index) => ({
+    cardKey: 'section.' + key, title: ['微信读书', '阅读统计', '闪念'][index], group: 'section', isEnabled: 1, sortOrder: index,
+  }));
+  const visual = { menuId: 'weread-menu', icon: 'svg:weread', iconColor: '#4489ce' };
+  return {
+    ...handlers(state),
+    'GET /api/home/cards': ok(cards),
+    'GET /api/menu/visuals': ok({ menus: [], cards: { 'section.weread': visual, 'section.weread-stats': visual } }),
+    'GET /api/weread/recent': async request => {
+      const cursor = new URL(request.url()).searchParams.get('cursor');
+      state.cursors.push(cursor);
+      await state.gate;
+      const start = cursor ? 6 : 0;
+      return ok({ connected: true, books: state.books.slice(start, start + 6), nextCursor: !cursor && state.books.length > 6 ? 'next' : null });
+    },
+  };
+}
+
+test('移除合并卡片时同步两个开关，第二项失败后恢复并可重试', async ({ page, apiMock }) => {
+  const state = { connected: true, calls: [], cursors: [], books: [] };
+  const fixture = mergedHandlers(state);
+  const rows = fixture['GET /api/home/cards'].json.data;
+  const writes = [];
+  let fail = true;
+  for (const row of rows.slice(0, 2)) {
+    fixture['PUT /api/home/cards/' + row.cardKey] = request => {
+      const { isEnabled } = request.postDataJSON();
+      writes.push([row.cardKey, isEnabled]);
+      if (fail && row.cardKey === 'section.weread') return { json: { code: 1, message: '模拟移除失败' } };
+      row.isEnabled = isEnabled;
+      return { json: { code: 0, message: null, data: rows } };
+    };
+  }
+  apiMock(fixture);
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'remove-fixture'));
+  await page.goto('/#/pages/home/index');
+  const shelf = page.locator('[data-card-key="section.weread"]');
+  await expect(shelf.locator('.preview-week .day-mark')).toHaveCount(7);
+  await shelf.press('Shift+F10');
+  const dialog = page.getByRole('dialog', { name: '微信读书卡片操作' });
+  const remove = dialog.getByRole('button', { name: '移除卡片' });
+  await remove.click();
+  await expect(dialog.getByRole('alert')).toHaveText('模拟移除失败');
+  expect(writes).toEqual([['section.weread-stats', 0], ['section.weread', 0], ['section.weread-stats', 1]]);
+  await expect(shelf.locator('.preview-week .day-mark')).toHaveCount(7);
+  fail = false;
+  await remove.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(shelf).toHaveCount(0);
+  await expect(card(page)).toHaveCount(0);
+  expect(rows.map(row => row.isEnabled)).toEqual([0, 0, 1]);
+});
+
+for (const width of [320, 390, 438, 820, 1440]) for (const theme of ['light', 'dark']) {
+  test(`合并微信读书默认定位本周、滑动查看月统计和书架 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(mode => {
+      localStorage.setItem('aio-life-mobile.theme.v1', mode);
+      localStorage.setItem('aio-life-mobile.access-token.v1', 'merged-fixture');
+    }, theme);
+    const books = Array.from({ length: 7 }, (_, index) => ({
+      bookId: String(index + 1), title: ['山间来信', '潮汐', '一本特别长的模拟书名用来检查截断效果'][index % 3],
+      cover: index % 3 === 0 ? '/static/reading-cover.jpg' : '/fixture-cover-' + index + '.svg', readUpdateTime: '1791163200', progress: 42,
+      deepLink: 'https://weread.qq.com/web/reader/fixture-' + index,
+    }));
+    await page.route('**/fixture-cover-*.svg', route => {
+      const index = Number(route.request().url().match(/(\d+)\.svg/)[1]);
+      const art = index % 3 === 1
+        ? '<rect width="96" height="144" fill="#1e354d"/><text x="10" y="34" font-size="22" fill="#fff">潮 汐</text><path d="M0 60 Q30 108 65 60 T130 60" fill="none" stroke="#88b6be" stroke-width="3"/>'
+        : '<rect width="96" height="144" fill="#f2f0eb"/><rect x="7" y="9" width="82" height="42" fill="#c55834"/><text x="10" y="35" font-size="17" fill="#fff">远方纪事</text><circle cx="60" cy="97" r="27" fill="#313333"/>';
+      return route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="144">${art}</svg>` });
+    });
+    const state = { connected: true, calls: [], cursors: [], books };
+    let release;
+    state.gate = new Promise(resolve => { release = resolve; });
+    await page.clock.install({ time: new Date('2026-11-08T12:00:00') });
+    const pageErrors = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
+    const requests = [];
+    const ok = data => ({ json: { code: 0, message: null, data } });
+    apiMock({
+      ...mergedHandlers(state),
+      'GET /api/weread/connection': ok({ connected: true }),
+      'POST /api/weread/sync': request => {
+        const mode = new URL(request.url()).searchParams.get('mode');
+        requests.push(['sync', mode]);
+        const data = mode === 'monthly' ? monthFixture() : weekFixture();
+        const readTimes = Object.fromEntries(data.buckets.map(day => [Date.parse(day.key + 'T00:00:00+08:00') / 1000, day.seconds]));
+        return ok({ shelf: { books: [] }, notebooks: { books: [] }, stats: {
+          readTimes, totalReadTime: data.totalSeconds, dayAverageReadTime: data.dailyAverageSeconds,
+          readDays: data.buckets.filter(day => day.seconds > 0).length,
+        } });
+      },
+      'GET /api/weread/stats': request => {
+        requests.push(['stats', new URL(request.url()).searchParams.get('mode')]);
+        return ok({ totalReadTime: 10800 });
+      },
+    });
+    await page.goto('/#/pages/home/index');
+    const shelf = page.getByLabel('微信读书首页卡片', { exact: true });
+    const scroll = shelf.locator('.book-scroll .uni-scroll-view[style]').first();
+    const week = shelf.getByRole('button', { name: '查看本周阅读统计' });
+    const month = shelf.getByRole('button', { name: '查看本月阅读统计' });
+    const geometry = async () => ({
+      height: (await shelf.boundingBox()).height,
+      top: (await page.locator('[data-card-key="section.thoughts"]').boundingBox()).y,
+    });
+    const atStart = async tile => Math.round((await tile.boundingBox()).x - (await scroll.boundingBox()).x);
+    const capture = name => shelf.screenshot({ path: info.outputPath('merged-' + name + '.png') });
+    await expect(week.locator('.preview-week .day-mark')).toHaveCount(7);
+    await expect(shelf.getByRole('status', { name: '正在加载最近阅读' })).toBeVisible();
+    await expect(card(page)).toHaveCount(0);
+    const initial = await geometry();
+    await expect.poll(() => atStart(week)).toBe(12);
+    await capture('loading');
+    release();
+    await expect(shelf.locator('.book-button')).toHaveCount(6);
+    await expect.poll(() => atStart(week)).toBe(12);
+    await expect(month).not.toBeInViewport();
+    await expect(week.locator('.preview-duration')).toHaveText('2小时30分钟');
+    if (width < 768) {
+      const panel = await week.boundingBox();
+      expect(panel.width / panel.height).toBeGreaterThan(1.18);
+      await expect(week.locator('.preview-extra')).toHaveCount(0);
+      if (width >= 390) await expect(shelf.locator('.book-button').nth(1)).toBeInViewport({ ratio: 1 });
+    } else {
+      await expect(week).toContainText('日均 30分钟');
+      await expect(week).toContainText('较上周 +25%');
+      expect(initial.height).toBe(width >= 1024 ? 280 : 250);
+    }
+    await expect(week.locator('.day-check')).toHaveCount(6);
+    await expect(week.locator('.preview-day').nth(2).locator('.day-check')).toHaveCount(0);
+    await expect(shelf.locator('.book-button')).toHaveText(Array(6).fill(''));
+    await expect(shelf.locator('.book-cover')).toHaveCount(6);
+    const tiles = await shelf.locator('.preview-column, .book-cover').evaluateAll(elements => elements.map(element => {
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return { top: Math.round(rect.top), height: Math.round(rect.height), radius: style.borderRadius, overflow: style.overflow };
+    }));
+    expect(tiles[0].radius).not.toBe('0px');
+    expect(tiles[0].overflow).toBe('hidden');
+    expect(tiles).toEqual(Array(8).fill(tiles[0]));
+    await expect(shelf.locator('.book-button').first()).toBeInViewport({ ratio: 1 });
+    expect(await geometry()).toEqual(initial);
+    await capture('week');
+    const period = label => page.getByRole('button', { name: label, exact: true });
+    const dashboard = page.locator('.weread-dashboard');
+    const openDashboard = async (tile, mode, label, days) => {
+      await tile.click();
+      await expect(page).toHaveURL(new RegExp('/pages/records/weread\\?mode=' + mode + '$'));
+      await expect(period('阅读看板')).toHaveAttribute('aria-pressed', 'true');
+      await expect(period(label)).toHaveAttribute('aria-pressed', 'true');
+      await expect(dashboard.locator('.weread-stats-bar-hit')).toHaveCount(days);
+      await waitForMotion(page);
+      await dashboard.screenshot({ path: info.outputPath('dashboard-' + mode + '.png') });
+    };
+    const returnHome = async () => {
+      await period('返回').click();
+      await expect(page).toHaveURL(/\/pages\/home\/index$/);
+      await waitForMotion(page);
+      await expect(shelf).toBeVisible();
+    };
+    await openDashboard(week, 'weekly', '周', 7);
+    expect(state.cursors).toEqual([null]);
+    await expect(dashboard.locator('.stat-value')).toHaveText(['2小时30分', '6 天', '30分钟']);
+    expect(requests).toEqual([['sync', 'weekly']]);
+    await returnHome();
+    // 看板同步成功后，返回首页会按数据版本重新拉取首屏。
+    await expect.poll(() => state.cursors).toEqual([null, null]);
+    await scroll.hover();
+    await page.mouse.wheel(-500, 0);
+    await expect.poll(() => atStart(month)).toBe(12);
+    const tracks = month.locator('.month-track');
+    await expect(tracks).toHaveCount(30);
+    await expect(tracks.nth(1)).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(tracks.nth(1).locator('.month-bar')).toHaveCount(0);
+    const peak = await tracks.first().boundingBox();
+    const empty = await tracks.nth(1).boundingBox();
+    const half = await tracks.nth(6).locator('.month-bar').boundingBox();
+    expect(empty.height).toBe(peak.height);
+    expect(half.height).toBeCloseTo(peak.height / 2);
+    expect(half.y + half.height).toBeCloseTo(peak.y + peak.height);
+    await capture('month');
+    if (width < 768) await expect(week).toBeInViewport({ ratio: 1 });
+    await openDashboard(month, 'monthly', '月', 30);
+    expect(state.cursors).toEqual([null, null]);
+    await expect(dashboard.locator('.stat-value')).toHaveText(['3小时20分', '10 天', '33分钟']);
+    expect(requests).toEqual([['sync', 'weekly'], ['sync', 'monthly']]);
+    await period('年').click();
+    await expect(period('年')).toHaveAttribute('aria-pressed', 'true');
+    expect(requests.at(-1)).toEqual(['stats', 'annually']);
+    await returnHome();
+    await expect.poll(() => state.cursors).toEqual([null, null, null]);
+    await expect(shelf).toHaveAttribute('aria-busy', 'false');
+    state.gate = new Promise(resolve => { release = resolve; });
+    await scroll.hover();
+    await page.mouse.wheel(3000, 0);
+    const more = shelf.getByRole('status', { name: '正在加载更多书籍' });
+    await expect(more.locator('.cover-shimmer')).toHaveCount(1);
+    await page.mouse.wheel(3000, 0);
+    await expect(more).toBeInViewport({ ratio: 1 });
+    await expect(shelf.locator('.book-button')).toHaveCount(6);
+    await expect(shelf.locator('.loading-track, .refresh-dots')).toHaveCount(0);
+    expect(await geometry()).toEqual(initial);
+    await capture('append');
+    release();
+    await expect(shelf.locator('.book-button')).toHaveCount(7);
+    await expect(more).toHaveCount(0);
+    expect(state.cursors).toEqual([null, null, null, 'next']);
+    await page.mouse.wheel(-3000, 0);
+    await expect.poll(() => atStart(month)).toBe(12);
+    state.books = [];
+    state.gate = new Promise(resolve => { release = resolve; });
+    let releaseStats;
+    state.monthGate = new Promise(resolve => { releaseStats = resolve; });
+    const refresh = () => shelf.click({ position: { x: 4, y: 20 } });
+    await refresh();
+    const updating = shelf.getByRole('status', { name: '正在刷新微信读书' });
+    await expect(shelf).toHaveAttribute('aria-busy', 'true');
+    await expect(month).toHaveAttribute('aria-busy', 'true');
+    await expect(updating.locator('.refresh-dot')).toHaveCount(3);
+    await expect(shelf.locator('.preview-column [role="status"], .loading-track')).toHaveCount(0);
+    await expect(shelf.getByRole('status')).toHaveCount(1);
+    await expect(shelf.locator('.book-button')).toHaveCount(7);
+    expect(await geometry()).toEqual(initial);
+    await capture('refresh');
+    release();
+    await expect(shelf).toContainText('暂无最近阅读');
+    await expect(updating).toBeVisible();
+    releaseStats();
+    await expect(updating).toHaveCount(0);
+    await expect(shelf).toHaveAttribute('aria-busy', 'false');
+    await expect.poll(() => atStart(week)).toBe(12);
+    expect(await geometry()).toEqual(initial);
+    await capture('empty');
+    state.fail = true;
+    await refresh();
+    const retry = shelf.getByRole('button', { name: '重试本周阅读' });
+    await expect(retry).toContainText('刷新失败');
+    await expect(shelf).toHaveAttribute('aria-busy', 'false');
+    await capture('error');
+    const previous = state.cursors.length;
+    state.fail = false;
+    await retry.click();
+    await expect(week).toBeVisible();
+    expect(state.cursors).toHaveLength(previous);
+    state.books = [books[2]];
+    await refresh();
+    await expect(shelf.locator('.book-button')).toHaveCount(1);
+    await expect.poll(() => atStart(week)).toBe(12);
+    await expect(shelf.locator('.book-button')).toHaveText('');
+    await expect(shelf.getByRole('button', { name: '在微信读书打开：' + books[2].title, exact: true })).toBeVisible();
+    await capture('single');
+    expect(await geometry()).toEqual(initial);
+    expect(pageErrors).toEqual([]);
+  });
+}
 
 for (const width of [390, 820, 1440]) {
   for (const theme of ['light', 'dark']) {

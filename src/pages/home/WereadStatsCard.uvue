@@ -2,7 +2,7 @@
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import DashboardSection from '../../components/DashboardSection.uvue'
 import WereadBarChart from '../../components/WereadBarChart.uvue'
-import { formatWereadDuration } from '../../services/weread-chart.ts'
+import { formatWereadDuration, wereadBarHeights } from '../../services/weread-chart.ts'
 import { request } from '../../services/api.ts'
 import { session } from '../../services/session.ts'
 import { menuVisualState, menuVisuals } from '../../services/menu-visuals.ts'
@@ -15,13 +15,16 @@ import { isDark } from '../../services/theme.ts'
 import { readWereadStats, readWereadStatsGranularity, saveWereadStatsGranularity, wereadBucketDate, wereadBucketLabel, wereadStatsChange, wereadStatsModes } from './services/weread-stats.ts'
 import type { WereadStatsData, WereadStatsGranularity } from './services/weread-stats.ts'
 
-const props = defineProps<{ active: boolean; layoutVisible: boolean; preparing?: boolean; height?: number; refreshDisabled?: boolean }>()
-const emit = defineEmits(['visibility'])
+const props = defineProps<{
+  active: boolean; layoutVisible: boolean; preparing?: boolean; height?: number; refreshDisabled?: boolean
+  preview?: 'week' | 'month'; narrow?: boolean
+}>()
+const emit = defineEmits(['visibility', 'updating'])
 const route = '/pages/records/weread'
 // 显式调用 uni 方法，让跨端编译器保留对应 API；裁剪后的 uni 对象不能传给适配器。
 const storage = { getStorageSync: (key: string) => uni.getStorageSync(key), setStorageSync: (key: string, value: string) => uni.setStorageSync(key, value) }
 const owner = computed(() => String(session.user?.id || ''))
-const granularity = ref<WereadStatsGranularity>(readWereadStatsGranularity(owner.value, storage))
+const granularity = ref<WereadStatsGranularity>(props.preview || readWereadStatsGranularity(owner.value, storage))
 const denied = ref(false)
 const state = reactive({ data: null as WereadStatsData | null, loading: false, error: '', locked: false, unlockRoute: '' })
 const modes = wereadStatsModes
@@ -50,8 +53,25 @@ const chartPoints = computed(() => (state.data?.buckets || []).map(bucket => ({
   seconds: bucket.seconds,
 })))
 const chartLabel = computed(() => state.data ? periodLabel.value + '阅读 ' + totalText.value + '，日均 ' + averageText.value : '阅读统计')
+const monthBars = computed(() => wereadBarHeights(chartPoints.value, 100))
+const previewAverage = computed(() => averageText.value.replace(/ /g, '').replace('小时', '时'))
+const previewLabel = computed(() => {
+  if (state.error) return '重试' + periodLabel.value + '阅读'
+  if (state.locked) return '解锁微信读书'
+  return '查看' + periodLabel.value + '阅读统计'
+})
+function openPreview() {
+  if (props.refreshDisabled || !props.active) return
+  if (state.locked) return unlockCard()
+  if (state.error) return manualRefresh()
+  const mode = props.preview === 'month' ? 'monthly' : 'weekly'
+  uni.navigateTo({ url: route + '?mode=' + mode })
+}
 const visible = computed(() => props.layoutVisible && !!session.token && available.value && !denied.value && (state.data?.connected !== false || !!state.error || state.locked))
 watch(visible, value => emit('visibility', value), { immediate: true })
+if (props.preview) {
+  watch(() => state.loading && !!state.data, value => emit('updating', value), { immediate: true })
+}
 
 function lockedRoute(config) {
   return ['/pages/home/index', route].find(path => lockedMenuPaths(path, config.menus, config.ids).some(item => !isMenuUnlocked(item))) || ''
@@ -70,7 +90,7 @@ function checkAccess() {
 }
 async function refresh(force = true) {
   if (!props.active || !session.token || !available.value) return
-  if (pending && !force) return pending
+  if (pending) return pending
   const current = ++generation, token = session.token
   const valid = () => props.active && current === generation && session.token === token
   state.loading = true; state.error = ''
@@ -130,7 +150,7 @@ watch(granularity, (value) => {
 watch(() => session.token, () => {
   scheduler.clear(); invalidate(true)
   state.data = null; state.error = ''; state.locked = false; state.unlockRoute = ''; denied.value = false; updatedAt = 0
-  granularity.value = readWereadStatsGranularity(owner.value, storage)
+  granularity.value = props.preview || readWereadStatsGranularity(owner.value, storage)
   if (props.active) { void refresh(false); scheduler.resume() }
 }, { flush: 'sync' })
 watch(() => props.active, (active) => {
@@ -146,7 +166,49 @@ defineExpose({ refresh, checkAccess })
 </script>
 
 <template>
-  <view v-if="visible" class="weread-stats-card">
+  <button v-if="visible && preview" hover-class="none" class="preview home-card-drag-area" role="button"
+    :aria-label="previewLabel"
+    :aria-busy="state.loading" @click.stop="openPreview">
+    <view class="preview-panel" :class="{ 'preview-dark': isDark, 'preview-narrow': narrow }">
+      <view class="preview-heading">
+        <text class="preview-title" :class="{ 'preview-title-dark': isDark }">{{ periodLabel }}阅读</text>
+        <text v-if="state.error && state.data" class="preview-retry">刷新失败</text>
+      </view>
+      <template v-if="state.data">
+        <view class="preview-duration">
+          <text v-for="(part, index) in totalParts" :key="index" class="preview-unit"
+            :class="{ 'preview-unit-dark': isDark, 'preview-number': part.numeric, 'preview-number-dark': isDark && part.numeric,
+              'preview-minutes': index === 2 && part.numeric }">{{ part.text === '分' ? '分钟' : part.text }}</text>
+        </view>
+        <view v-if="preview === 'week'" class="preview-week">
+          <view v-for="point in chartPoints" :key="point.key" class="preview-day" :aria-label="point.detail + '，' + formatWereadDuration(point.seconds)">
+            <view class="day-mark" :class="{ 'day-empty-dark': isDark, 'day-read': point.seconds > 0, 'day-read-dark': isDark && point.seconds > 0 }">
+              <view v-if="point.seconds" class="day-check" aria-hidden="true">
+                <view class="check-stroke check-short" :class="{ 'check-dark': isDark }" />
+                <view class="check-stroke check-long" :class="{ 'check-dark': isDark }" />
+              </view>
+            </view>
+            <text class="day-label" :class="{ 'weread-stats-caption-dark': isDark }">{{ point.label }}</text>
+          </view>
+        </view>
+        <view v-else class="preview-month">
+          <view v-for="(bar, index) in monthBars" :key="index" class="month-track" :class="{ 'month-track-dark': isDark }">
+            <view v-if="bar" class="month-bar" :class="{ 'month-bar-dark': isDark }" :style="{ height: bar + '%' }" />
+          </view>
+        </view>
+        <view v-if="height" class="preview-extra">
+          <text class="preview-average" :class="{ 'preview-unit-dark': isDark }">日均 {{ previewAverage }}</text>
+          <text v-if="change" class="preview-change" :class="{ 'preview-unit-dark': isDark }">较{{ previousLabel }} {{ change.text }}</text>
+        </view>
+      </template>
+      <text v-else-if="state.locked || state.error" class="preview-title" :class="{ 'weread-stats-caption-dark': isDark }">{{ state.locked ? '解锁' : '加载失败，点击重试' }}</text>
+      <template v-else>
+        <view class="preview-placeholder" />
+        <view class="preview-placeholder" />
+      </template>
+    </view>
+  </button>
+  <view v-else-if="visible" class="weread-stats-card">
     <DashboardSection
       title="阅读统计" :icon="visual.icon" :icon-color="visual.iconColor" :height="height" :auto-height="!height"
       :loading="!state.data && !state.error && !state.locked" :updating="state.loading && !!state.data" custom-update-indicator
@@ -196,6 +258,40 @@ defineExpose({ refresh, checkAccess })
 @use '../../styles/typography' as *;
 @use '../../styles/spacing-tokens' as *;
 
+.preview { @include button-background(transparent); display: flex; width: 100%; height: 100%; flex-direction: column; justify-content: center; margin: 0; padding: 0; border: 0; border-radius: 0; @include borderless-button; }
+.preview-panel { box-sizing: border-box; position: relative; width: 100%; height: 100%; padding: $space-card; background-color: #f4f5f7; justify-content: space-between; align-items: flex-start; }
+.preview-narrow { padding-left: $space-inline; padding-right: $space-inline; }
+.preview-extra { width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: $space-detail; row-gap: $space-micro; }
+.preview-average, .preview-change { @include type-style('badge'); white-space: nowrap; color: #62646d; }
+.preview-dark { background-color: #2a2b2f; }
+.preview-heading { width: 100%; height: type-line('caption'); flex-direction: row; align-items: center; justify-content: space-between; }
+.preview-title { @include type-style('caption-strong'); color: #52525b; }
+.preview-title-dark { color: #c5c6cb; }
+.preview-retry { @include type-style('badge'); color: #ce6565; }
+.preview-duration { flex-direction: row; align-items: baseline; gap: $space-micro; }
+.preview-unit { @include type-style('badge-strong'); color: #62646d; }
+.preview-unit-dark { color: #c5c6cb; }
+.preview-number { @include type-style('metric-compact'); color: #18181b; }
+.preview-minutes { margin-left: $space-detail; }
+.preview-number-dark { color: #f5f5f7; }
+.preview-week { width: 100%; flex-direction: row; justify-content: space-between; }
+.preview-day { align-items: center; gap: $space-micro; }
+.day-mark { width: 14px; height: 14px; border-radius: 3px; align-items: center; justify-content: center; background-color: #e2e3e6; }
+// 两笔共用圆头拐点，旋转后将勾的可见轮廓对齐方格中心。
+.day-check { position: relative; width: 10px; height: 6px; transform: translateY(-1.25px) rotate(-45deg) scale(0.88); }
+.check-stroke { position: absolute; left: 0; bottom: 0; border-radius: 1px; background-color: #ffffff; }
+.check-short { width: 2px; height: 6px; }
+.check-long { width: 10px; height: 2px; }
+.check-dark { background-color: #152d51; }
+.day-label { @include type-style('chart-label'); color: #71717a; }
+.preview-month { width: 100%; height: 30px; flex-direction: row; gap: $space-micro; }
+.month-track { flex: 1; height: 100%; justify-content: flex-end; border-radius: 2px; background-color: #e0e2e7; }
+.month-track-dark { background-color: #404146; }
+.month-bar { width: 100%; min-height: 2px; border-radius: 2px; }
+.day-empty-dark { background-color: #47494f; }
+.day-read, .month-bar { background-color: #477fe5; }
+.day-read-dark, .month-bar-dark { background-color: #91baff; }
+.preview-placeholder { height: type-line('label'); width: 100%; background-color: #88888824; border-radius: 4px; }
 .weread-stats-card { width: 100%; }
 .weread-stats-modes { position: relative; z-index: 1; display: flex; flex-direction: row; align-items: center; border-radius: 10px; background-color: #f4f4f5; height: $space-compactRowMin; }
 .weread-stats-modes-dark { background-color: #27292f; }

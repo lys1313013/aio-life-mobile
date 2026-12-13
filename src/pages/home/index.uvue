@@ -94,7 +94,11 @@ const businessSorting = ref(false)
 const businessVisibility = reactive<Record<string, boolean>>({})
 const cardToHide = ref<{ key: string; title: string } | null>(null)
 const hideError = ref('')
-const hidingCard = computed(() => cardToHide.value != null && !!homeCardPreferences.toggling[cardToHide.value.key])
+// 两项偏好与 Web 共享，首页合并展示时沿用最近阅读的排序位置。
+const mergeWeread = computed(() => homeCards.enabled('section.weread') && homeCards.enabled('section.weread-stats')
+  && !!menuVisualState.cards['section.weread']?.menuId && !!menuVisualState.cards['section.weread-stats']?.menuId)
+const hidingCard = computed(() => cardToHide.value != null && (!!homeCardPreferences.toggling[cardToHide.value.key]
+  || (cardToHide.value.key === 'section.weread' && !!homeCardPreferences.toggling['section.weread-stats'])))
 const orderDisabled = computed(() => !active || homeCardPreferences.loading || !!homeCardPreferences.busy || loading.value || businessSorting.value || quickNavEditing.value)
 const orderSignature = () => homeCardPreferences.items.map(item => item.cardKey + ':' + item.isEnabled + ':' + item.sortOrder).join('|')
 const cardOrder = useHomeCardOrder({
@@ -118,12 +122,25 @@ async function hideCard() {
   const card = cardToHide.value
   if (!active || !card || hidingCard.value) return
   hideError.value = ''
+  const owner = session.token
+  let statsHidden = false
   try {
+    if (card.key === 'section.weread' && mergeWeread.value) {
+      statsHidden = await homeCards.toggle('section.weread-stats', false, { optimistic: false })
+      if (!statsHidden) throw Error('阅读统计移除失败，请重试')
+    }
     const saved = await homeCards.toggle(card.key, false, { optimistic: false })
-    if (cardToHide.value !== card) return
-    if (saved) cardToHide.value = null
-    else hideError.value = '移除失败，请重试'
+    if (!saved) throw Error('移除失败，请重试')
+    if (cardToHide.value === card) cardToHide.value = null
   } catch (error) {
+    // 服务端按单项写入，第二项失败时恢复第一项。
+    if (statsHidden && session.token === owner) {
+      const restored = await homeCards.toggle('section.weread-stats', true, { optimistic: false }).catch(() => false)
+      if (!restored) {
+        if (cardToHide.value === card) hideError.value = '仅移除了阅读统计，请重试'
+        return
+      }
+    }
     if (cardToHide.value === card) hideError.value = error.message || '移除失败，请重试'
   }
 }
@@ -162,7 +179,8 @@ function sectionVisible(section) {
   return (section.cardKey !== 'section.github' || githubBound.value) && businessVisibility[section.cardKey] !== false
 }
 const businessCardRefs = ref<Record<string, any>>({})
-const homeSections = computed(() => cardOrder.ordered('section', homeCardPreferences.items.filter(item => item.group === 'section' && item.isEnabled)))
+const homeSections = computed(() => cardOrder.ordered('section', homeCardPreferences.items.filter(item =>
+  item.group === 'section' && item.isEnabled && !(mergeWeread.value && item.cardKey === 'section.weread-stats'))))
 const sectionEnabled = (key: string) => homeCards.enabled('section.' + (key === 'commits' ? 'github' : key))
 const businessActive = ref(false)
 const workspaceLocked = ref(false)
@@ -1252,7 +1270,13 @@ function trendLines(points) {
               ></DashboardSection
             ></view
           >
-        <view v-if="section.cardKey === 'section.weread'" class="section-content ui-pad-xs"><WereadRecentCard :height="multiColumnCardHeight" :max-height="cardHeightLimit" :tablet="viewportWidth >= 768 && viewportWidth < 1024" @scrolling="cardOrder.cancel()" :sorting="cardOrder.dragging.value === section.cardKey" :ref="el => { businessCardRefs[section.cardKey] = el }" :active="businessActive" :preparing="loading && !businessActive" :layout-visible="businessLayoutVisible" @visibility="businessVisibility[section.cardKey] = $event" /></view>
+        <view v-if="section.cardKey === 'section.weread'" class="section-content ui-pad-xs">
+          <WereadRecentCard :height="multiColumnCardHeight" :max-height="cardHeightLimit"
+            :with-stats="mergeWeread" :refresh-disabled="interactionDisabled"
+            @scrolling="cardOrder.cancel()" :sorting="cardOrder.dragging.value === section.cardKey"
+            :ref="el => { businessCardRefs[section.cardKey] = el }" :active="businessActive" :preparing="loading && !businessActive"
+            :layout-visible="businessLayoutVisible" @visibility="businessVisibility[section.cardKey] = $event" />
+        </view>
         <view v-if="section.cardKey === 'section.weread-stats'" class="section-content ui-pad-xs"><WereadStatsCard :height="multiColumnCardHeight" :ref="el => { businessCardRefs[section.cardKey] = el }" :active="businessActive" :preparing="loading && !businessActive" :layout-visible="businessLayoutVisible" :refresh-disabled="interactionDisabled" @visibility="businessVisibility[section.cardKey] = $event" /></view>
         <view v-if="['section.memo', 'section.video', 'section.device'].includes(section.cardKey)" class="section-content ui-pad-xs"><SummaryHomeCard :kind="section.cardKey.slice(8)" :height="multiColumnCardHeight" :ref="el => { businessCardRefs[section.cardKey] = el }" :active="businessActive" :preparing="loading && !businessActive" :refresh-disabled="interactionDisabled" @visibility="businessVisibility[section.cardKey] = $event" /></view>
         <view v-if="['section.finance', 'section.income', 'section.expense'].includes(section.cardKey)" class="section-content ui-pad-xs"><FinanceCalendarCard :kind="section.cardKey.slice(8)" :height="multiColumnCardHeight" :ref="el => { businessCardRefs[section.cardKey] = el }" :active="businessActive" :preparing="loading && !businessActive" :refresh-disabled="interactionDisabled" @visibility="businessVisibility[section.cardKey] = $event" /></view>
