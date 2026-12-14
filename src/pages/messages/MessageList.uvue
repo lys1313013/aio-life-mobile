@@ -1,0 +1,170 @@
+<script setup lang="ts">
+import AppIcon from '../../components/AppIcon.uvue';
+import ConfirmAction from '../../components/ConfirmAction.uvue';
+import PageState from '../../components/PageState.uvue';
+import { themeClass } from '../../services/theme.ts';
+import MessageAvatar from './MessageAvatar.uvue';
+
+defineProps<{
+  rows: Array<{
+    id: string;
+    name: string;
+    time: string;
+    last: string;
+    system: boolean;
+    avatar?: string;
+    draft?: string;
+    unread?: number;
+  }>;
+  loading: boolean;
+  loaded: boolean;
+  error: string;
+  emptyText: string;
+  remove?: (id: string) => Promise<void>;
+}>();
+defineEmits(['open', 'retry']);
+
+function removalPrompt(name: string, last: string) {
+  const text = Array.from(last);
+  const preview = text.length > 24 ? text.slice(0, 24).join('') + '…' : last;
+  return name + '\n确定删除' + (preview ? '「' + preview + '」' : '这条消息') + '？删除后无法恢复。';
+}
+</script>
+
+<template>
+  <PageState :loading="loading" :has-content="loaded" :show-refresh-indicator="false"
+    :error="error" :empty="!rows.length" :empty-text="emptyText" @retry="$emit('retry')">
+    <template #loading>
+      <view class="conversation-list" :class="themeClass('conversation-list')" role="status" :aria-label="remove ? '正在加载消息' : '正在加载会话'">
+        <view v-for="n in 4" :key="n" class="conversation conversation-skeleton" aria-hidden="true">
+          <view class="conversation-placeholder avatar-placeholder" :class="themeClass('conversation-placeholder')" />
+          <view class="conversation-info">
+            <view class="conversation-line">
+              <view class="conversation-placeholder name-placeholder" :class="themeClass('conversation-placeholder')" />
+              <view class="conversation-placeholder time-placeholder" :class="themeClass('conversation-placeholder')" />
+            </view>
+            <view class="conversation-placeholder preview-placeholder" :class="themeClass('conversation-placeholder')" />
+          </view>
+        </view>
+      </view>
+    </template>
+    <view v-if="rows.length" class="conversation-list" :class="themeClass('conversation-list')">
+      <view v-for="(item, index) in rows" :key="item.id" class="list-row" :class="{ 'message': !!remove }">
+        <button hover-class="none" class="conversation" role="button"
+          :aria-label="remove ? '查看消息：' + item.name : '与' + item.name + '的会话'"
+          :aria-description="(item.unread ? item.unread + ' 条未读，' : '') + (item.draft ? '草稿，' + item.draft : item.last)"
+          @click="$emit('open', item.id)">
+          <view v-if="remove && !item.system" class="message-icon" :class="themeClass('message-icon')">
+            <AppIcon name="ant-design:message-outlined" :size="22" />
+          </view>
+          <MessageAvatar v-else :name="item.name" :system="item.system" :url="item.avatar" />
+          <view class="conversation-info">
+            <view class="conversation-line">
+              <text :max-lines="1" class="conversation-name" :class="themeClass('conversation-name')">{{ item.name }}</text>
+              <text class="meta" :class="themeClass('meta')">{{ item.time }}</text>
+            </view>
+            <view class="conversation-line">
+              <text v-if="item.draft" class="draft-label" :class="themeClass('draft-label')">[草稿]</text>
+              <text :max-lines="1" class="conversation-preview" :class="themeClass('conversation-preview')">{{ item.draft || item.last }}</text>
+              <text v-if="item.unread" class="unread-badge">{{ item.unread > 99 ? '99+' : item.unread }}</text>
+            </view>
+          </view>
+        </button>
+        <!-- 小程序视图层只能接收布尔值，函数本身不会随 setData 下发。 -->
+        <ConfirmAction v-if="!!remove" label="管理员删除" confirm-label="删除" :action="() => remove(item.id)"
+          :message="removalPrompt(item.name, item.last)" />
+        <view v-if="index" class="row-divider" :class="themeClass('row-divider')" aria-hidden="true" />
+      </view>
+    </view>
+  </PageState>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/skeleton';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/platform' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/text-colors' as *;
+
+.conversation-list { border-radius: 14px; background-color: $theme-surface-light; }
+.conversation-list-dark { background-color: $theme-surface-dark; }
+.list-row, .conversation, .conversation-line {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-width: 0;
+}
+.list-row { position: relative; }
+.message { padding-right: $space-detail; }
+.row-divider {
+  position: absolute;
+  top: 0;
+  left: $space-card * 2 + $space-controlMin;
+  right: $space-card;
+  height: $space-hairline;
+  background-color: $theme-skeleton-light;
+}
+.row-divider-dark { background-color: $theme-skeleton-dark; }
+.conversation {
+  flex: 1;
+  gap: $space-card;
+  margin: 0;
+  padding: $space-card;
+  box-sizing: border-box;
+  background-color: transparent;
+  text-align: left;
+  @include borderless-button;
+}
+.message-icon, .avatar-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: $space-controlMin;
+  height: $space-controlMin;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background-color: $theme-skeleton-light;
+}
+.message-icon-dark { background-color: $theme-skeleton-dark; }
+.conversation-info { display: flex; flex-direction: column; gap: $space-detail; flex: 1; min-width: 0; overflow: hidden; }
+.conversation-line { gap: $space-inline; justify-content: space-between; }
+.conversation-name, .conversation-preview {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  @include block-content;
+}
+.conversation-name { @include type-style('card-title'); color: #27272a; height: type-line('card-title'); }
+.conversation-name-dark { color: #eeeeef; }
+.conversation-preview { @include type-style('label'); color: $text-secondary-light; height: type-line('label'); }
+.meta { @include type-style('caption'); color: $text-secondary-light; flex-shrink: 0; white-space: nowrap; }
+.conversation-preview-dark, .meta-dark { color: $text-secondary-dark; }
+.unread-badge {
+  @include type-style('badge-strong');
+  color: #ffffff;
+  background-color: #dc3545;
+  border-radius: 10px;
+  min-width: type-line('caption');
+  padding: $space-hairline $space-detail;
+  box-sizing: border-box;
+  text-align: center;
+  flex-shrink: 0;
+}
+.draft-label { @include type-style('label'); color: #bc2639; flex-shrink: 0; }
+.draft-label-dark { color: #fb7185; }
+
+.conversation-skeleton { @include skeleton.pulse; flex: none; }
+.conversation-placeholder { @include skeleton.shape; }
+.conversation-placeholder-dark { @include skeleton.dark; }
+.avatar-placeholder { border-radius: 50%; }
+.name-placeholder { width: 35%; height: type-line('card-title'); }
+.time-placeholder { width: 23%; height: type-line('caption'); }
+.preview-placeholder { width: 82%; height: type-line('label'); }
+/* #ifdef WEB */
+.conversation:focus-visible { outline: $space-micro solid $theme-accent-light; outline-offset: -$space-micro; }
+/* #endif */
+@include skeleton.motion(".conversation-skeleton");
+</style>

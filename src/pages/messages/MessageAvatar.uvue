@@ -1,0 +1,45 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import AppIcon from '../../components/AppIcon.uvue';
+import { publicImageUrl } from '../../services/image-path.ts';
+import { themeClass, themePalette } from '../../services/theme.ts';
+
+const props = defineProps<{ name: string; url?: string | null; system?: boolean; small?: boolean }>();
+const failed = ref('');
+const source = computed(() => publicImageUrl(props.url));
+const initial = computed(() => Array.from(props.name.trim())[0]?.toUpperCase() || '人');
+</script>
+
+<template>
+  <view class="avatar" :class="[{ 'avatar-small': small, 'avatar-system': system }, themeClass(['avatar', { 'avatar-system': system }])]" aria-hidden="true">
+    <AppIcon v-if="system" name="lucide:bell" :size="small ? 20 : 24" :color="themePalette().accentColor" />
+    <image v-else-if="source && failed !== source" :key="source" :src="source" mode="aspectFill" class="avatar-image" @error="failed = source" />
+    <text v-else class="avatar-letter" :class="themeClass('avatar-letter')">{{ initial }}</text>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/text-colors' as *;
+@use '../../styles/typography' as *;
+
+.avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: $space-controlMin;
+  height: $space-controlMin;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 50%;
+  background-color: $theme-skeleton-light;
+}
+.avatar-dark { background-color: $theme-skeleton-dark; }
+.avatar-small { width: 36px; height: 36px; }
+.avatar-image { width: 100%; height: 100%; }
+.avatar-system { background-color: rgba($theme-accent-light, .10); }
+.avatar-system-dark { background-color: rgba($theme-accent-dark, .16); }
+.avatar-letter { @include type-style('title'); color: $text-secondary-light; }
+.avatar-letter-dark { color: #ced3dd; }
+</style>

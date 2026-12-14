@@ -13,7 +13,7 @@ const scenarios = [
     handlers: { 'GET /api/mcp/tools': ok([{ name: 'time_record_queryByDateRange', description: '模拟工具', inputSchema: { type: 'object', properties: {} } }, { name: 'goal_query', description: '模拟目标工具', inputSchema: { type: 'object', properties: {} } }]) }, request: 'GET /api/mcp/tools' },
   { name: '消息', route: 'messages/index', tabs: '.filter-tabs [role=tab]', rows: '.conversation', secondCount: 0,
     handlers: {
-      'GET /api/message/list': ok([{ id: '31', senderId: '2', receiverId: '1', content: '模拟已读会话', isRead: true, createTime: '2026-10-01 12:00:00' }]),
+      'GET /api/message/list': ok([{ id: '31', type: 1, senderId: '2', receiverId: '1', content: '模拟已读会话', isRead: true, createTime: '2026-10-01 12:00:00' }]),
       'GET /api/user/1/basic': ok({ id: '1', nickname: '模拟用户' }),
       'GET /api/user/2/basic': ok({ id: '2', nickname: '模拟好友' }),
     }, request: 'GET /api/message/list' },

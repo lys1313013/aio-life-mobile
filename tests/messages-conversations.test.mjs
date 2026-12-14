@@ -38,3 +38,29 @@ test('系统通知归入固定会话，不混入用户私信', () => {
   assert.deepEqual(conversationMessages(systemRows, own, SYSTEM_CONVERSATION_ID).map(item => item.id), ['9']);
   assert.deepEqual(conversationMessages(systemRows, own, peer).map(item => item.id), ['1', '2', '3']);
 });
+
+test('摘要合并多种换行和空白，长文本有界，原消息和同秒大整数 ID 顺序不变', () => {
+  const content = '  模拟书单\r\n\n《山海》\t　第一册\u2028第二册\u2029' + '📚'.repeat(260);
+  const sameTime = [
+    { ...rows[1], id: own, title: 'Chat Message', content },
+    { ...rows[1], id: peer, content: '更早的消息' },
+  ];
+  const [item] = groupConversations(sameTime, own, { [peer]: { nickname: '模拟\n好友' } });
+  assert.equal(item.name, '模拟 好友');
+  assert.match(item.last, /^模拟书单 《山海》 第一册 第二册 📚+…$/u);
+  assert.equal(Array.from(item.last).length, 181);
+  const chat = conversationMessages(sameTime, own, peer);
+  assert.deepEqual(chat.map(row => row.id), [peer, own]);
+  assert.equal(chat[1].content, content);
+  assert.equal(sameTime[0].content, content);
+});
+
+test('周报优先展示期次，通知标题和正文去重，私信不显示内部标题', () => {
+  const notice = { ...rows[1], type: 0, title: '一周生活分析 · 本期', content: '时迹\n\n运动', weeklyStart: '2026-12-07' };
+  const preview = row => groupConversations([row], own, {})[0].last;
+  assert.equal(preview(notice), notice.title);
+  assert.equal(preview({ ...notice, weeklyStart: null, title: '提醒' }), '提醒 · 时迹 运动');
+  assert.equal(preview({ ...rows[1], title: '第一条' }), '第一条');
+  assert.equal(preview({ ...rows[1], title: 'Chat Message' }), '第一条');
+  assert.equal(preview({ ...rows[1], title: '只有标题', content: '' }), '只有标题');
+});

@@ -1,0 +1,134 @@
+<script setup lang="ts">
+import { computed, onUnmounted, ref, watch } from 'vue';
+import AdaptiveModal from '../../components/AdaptiveModal.uvue';
+import FormActions from '../../components/FormActions.uvue';
+import FormField from '../../components/FormField.uvue';
+import LoadingIndicator from '../../components/LoadingIndicator.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import type { UserBasicInfoVO } from '../../services/api-payload.ts';
+import { isRequired, missingRequired } from '../../services/form-required.ts';
+import { themeClass } from '../../services/theme.ts';
+import MessageAvatar from './MessageAvatar.uvue';
+import { CHAT_TITLE, singleLine } from './services/conversations.ts';
+import { adminSendMessage, fetchUserBasic, sendMessage } from './services/messages.ts';
+
+const props = defineProps<{ notice: boolean; sendingPeers: Set<string> }>();
+const emit = defineEmits(['close', 'sent']);
+const dialog = ref<{ close: () => void } | null>(null);
+const label = computed(() => props.notice ? '发送通知' : '发送消息');
+const receiver = ref('');
+const receiverId = computed(() => receiver.value.trim());
+const recipient = ref<UserBasicInfoVO | null>(null);
+const checking = ref(false);
+const checkError = ref('');
+const title = ref('');
+const content = ref('');
+const sending = ref(false);
+const error = ref('');
+const ready = computed(() => recipient.value?.id === receiverId.value &&
+  (props.notice || !props.sendingPeers.has(receiverId.value)) &&
+  !missingRequired('message', { receiver: receiverId.value, content: content.value }));
+
+let revision = 0;
+let timer: ReturnType<typeof setTimeout> | null = null;
+function invalidate() {
+  revision++;
+  if (timer !== null) clearTimeout(timer);
+  timer = null;
+}
+onUnmounted(invalidate);
+watch(receiverId, id => {
+  invalidate();
+  recipient.value = null;
+  error.value = '';
+  checkError.value = '';
+  checking.value = !!id;
+  if (id) timer = setTimeout(verify, 350);
+}, { flush: 'sync' });
+
+async function verify() {
+  const id = receiverId.value;
+  const current = ++revision;
+  checking.value = true;
+  checkError.value = '';
+  try {
+    const info = await fetchUserBasic(id);
+    if (current !== revision) return;
+    if (!info || info.id !== id) throw new Error('无法核对接收用户，请检查 ID 后重试');
+    recipient.value = info;
+  } catch (e) {
+    if (current === revision) checkError.value = e.message || '无法核对接收用户，请检查 ID 后重试';
+  } finally {
+    if (current === revision) checking.value = false;
+  }
+}
+
+async function submit() {
+  if (!ready.value || sending.value) return;
+  const current = revision;
+  sending.value = true;
+  error.value = '';
+  try {
+    const data = {
+      receiverId: receiverId.value,
+      title: props.notice ? title.value.trim() || '系统通知' : CHAT_TITLE,
+      content: content.value.trim(),
+      type: props.notice ? 0 : 1,
+    };
+    if (props.notice) {
+      await adminSendMessage(data);
+      if (current === revision) emit('sent', null, recipient.value);
+    } else {
+      const row = await sendMessage(data);
+      if (current === revision) emit('sent', row, recipient.value);
+    }
+  } catch (e) {
+    if (current === revision) error.value = e.message || '发送失败，请重试';
+  } finally {
+    if (current === revision) sending.value = false;
+  }
+}
+</script>
+
+<template>
+  <AdaptiveModal ref="dialog" :label="label" dense :busy="sending" :max-width="480" @close="emit('close')">
+    <text class="compose-title ui-mb-section" :class="themeClass('compose-title')">{{ label }}</text>
+    <FormField label="接收用户 ID" :required="isRequired('message', 'receiver')" v-model="receiver"
+      placeholder="请输入用户 ID" :disabled="sending" />
+    <view v-if="receiverId" class="recipient-check ui-mb-section" aria-live="polite">
+      <LoadingIndicator v-if="checking" ring label="正在核对接收用户" />
+      <template v-else-if="recipient">
+        <MessageAvatar small :name="recipient.nickname || receiverId" :url="recipient.avatarUrl" />
+        <text :max-lines="1" class="recipient-name" :class="themeClass('recipient-name')">{{ singleLine(recipient.nickname) || '未设置昵称' }}</text>
+      </template>
+      <template v-else-if="checkError">
+        <text class="compose-error" :class="themeClass('compose-error')" role="alert">{{ checkError }}</text>
+        <MobileButton label="重试核对接收用户" icon="ant-design:reload-outlined" variant="ghost" @click="verify" />
+      </template>
+    </view>
+    <FormField v-if="notice" label="标题" v-model="title" placeholder="选填，默认为系统通知" :disabled="sending" />
+    <FormField label="内容" :required="isRequired('message', 'content')" kind="textarea" v-model="content"
+      :placeholder="notice ? '请输入通知内容' : '请输入消息内容'" :disabled="sending" />
+    <text v-if="error" class="compose-error ui-mb-section" :class="themeClass('compose-error')" role="alert">{{ error }}</text>
+    <template #footer>
+      <FormActions>
+        <MobileButton label="取消" variant="quiet" :disabled="sending" @click="dialog?.close()" />
+        <MobileButton label="发送" :loading="sending" :disabled="!ready" @click="submit" />
+      </FormActions>
+    </template>
+  </AdaptiveModal>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/platform' as *;
+
+.compose-title { @include type-style('title'); color: #27272a; }
+.recipient-check { display: flex; flex-direction: row; align-items: center; gap: $space-inline; min-height: $space-controlMin; }
+.recipient-name { @include type-style('body-strong'); color: #27272a; flex: 1; min-width: 0; white-space: nowrap; @include clamp-text(1); }
+.compose-title-dark, .recipient-name-dark { color: #eeeeef; }
+.compose-error { @include type-style('label'); @include wrap-long-text; color: #bc2639; min-width: 0; flex-shrink: 1; }
+.compose-error-dark { color: #fb7185; }
+</style>

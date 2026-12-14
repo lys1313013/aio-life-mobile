@@ -127,12 +127,20 @@ for (const width of [390, 820, 1440])
       await page.getByText('查看全部 5 个分类', { exact: true }).click();
       await expect(rows).toHaveCount(5);
       await expect(rows.last()).toContainText('↓ 1小时');
+      const category = rows.nth(3).locator('.category-name');
+      await expect(category).toHaveText('个人项目与兴趣探索');
+      expect(await category.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
       await page.getByText('收起分类', { exact: true }).click();
       await expect(rows).toHaveCount(3);
       await page.getByText('查看运动记录', { exact: true }).click();
       await expect(page.getByText('跑步', { exact: true })).toBeVisible();
       await page.getByLabel('周三 · 0分钟', { exact: true }).click();
       await expect(page.getByText('周三 · 0分钟', { exact: true })).toBeVisible();
+      await expect(page.getByLabel('周三 · 0分钟', { exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await page.screenshot({ path: info.outputPath('weekly-activity.png') });
+      await page.getByRole('button', { name: '返回', exact: true }).click();
+      await expect(page.getByRole('button', { name: '查看本期分析' })).toBeInViewport();
+      await expect(page.locator('.chat-input')).toHaveCount(0);
     });
   }
 
