@@ -539,9 +539,11 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await page.setViewportSize({ width, height: 900 }); await page.emulateMedia({ colorScheme });
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await setup(page);
-    const content = await page.locator('.tab-page').last().boundingBox();
+    const content = await page.locator('.time-page').boundingBox();
     const body = await page.locator('uni-page-body').last().boundingBox();
-    expect(Math.abs(content.height - body.height)).toBeLessThan(2);
+    // 时间轴始终预留展开底栏的高度，当前视口没有额外安全区。
+    expect(Math.abs(content.y - body.y)).toBeLessThan(2);
+    expect(Math.abs(content.height + spacing.tabBarHeight - body.height)).toBeLessThan(2);
     await page.screenshot({ path: `test-results/time-full-${width}-${colorScheme}.png` });
     await page.getByRole('button', { name: '编辑记录 晨间运动' }).click();
     await expect(page.locator('.exercise-tab').getByText('俯卧撑', { exact: true })).toBeVisible();
