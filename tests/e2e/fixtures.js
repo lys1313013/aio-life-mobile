@@ -3,7 +3,7 @@ const tasks = [
   { type: 'LEETCODE', title: '每日一题', totalTitle: '今日提交' },
   { type: 'GITHUB', title: 'GitHub', totalTitle: '连续提交' },
   { type: 'EXERCISE', title: '今日运动', totalTitle: '连续运动' },
-  { type: 'SHANBAY', title: '扇贝单词', totalTitle: '词书今日时长' },
+  { type: 'SHANBAY', title: '扇贝单词', totalTitle: '今日时长' },
 ];
 function dashboardFixture(path) {
   if (path === '/api/message/unread-count') return { count: 0 };
@@ -15,7 +15,7 @@ function dashboardFixture(path) {
     const item = tasks.find(t => path.endsWith(t.type));
     if (item.type === 'SHANBAY') {
       const bookUrl = 'https://web.shanbay.com/wordsweb/#/books/setting/example';
-      return { ...item, value: '28/50 词', totalValue: '18 分钟', valueColor: '', refreshInterval: 600, iconClickUrl: bookUrl, titleClickUrl: bookUrl };
+      return { ...item, value: '未打卡', totalValue: '0 分钟', valueColor: '#ff4d4f', refreshInterval: 600, iconClickUrl: bookUrl, titleClickUrl: bookUrl };
     }
     return { ...item, value: item.type === 'LEETCODE' ? '未完成' : '3', totalValue: item.type === 'LEETCODE' ? '0' : '12 天', valueColor: item.type === 'LEETCODE' ? '#ff4d4f' : '#3fb27f' };
   }

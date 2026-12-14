@@ -13,6 +13,19 @@ const minCoverHeight = 124
 const maxCoverHeight = 180
 const cardInset = spacing.controlMin + spacing.card + spacing.hairline * 2
 
+// 本月左侧保留书架内边距，右侧贴到视口左沿时恰好完全收起。
+// 只在这两条边之间就近吸附，越过右侧后本周和书封自由滚动。
+export function wereadMonthSnapTarget(left: number, monthEnd: number): number | null {
+  if (left < spacing.hairline || left > monthEnd - spacing.hairline) return null
+  return left < monthEnd / 2 ? 0 : monthEnd
+}
+
+// 按实际经过的时间插值，起止速度为零，后半段逐渐减速且不越过边缘。
+export function wereadMonthSnapProgress(elapsedMs: number) {
+  const t = Math.max(0, Math.min(1, elapsedMs / 380))
+  return t * t * (3 - 2 * t)
+}
+
 // 窄屏向右滑到起点时，月、周两块摘要都要完整。宽屏手机让出部分下一本封面。
 function previewSize(viewportWidth: number, grid: boolean) {
   const usable = Math.max(258, viewportWidth - spacing.card * 3)

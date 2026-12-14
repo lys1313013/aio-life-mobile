@@ -16,7 +16,7 @@ import { isMenuUnlocked } from '../../services/secondary-lock.ts'
 import { unlockHomeCard } from './services/card-unlock.ts'
 import { homeDataRevision } from '../../services/home-refresh.ts'
 import { businessCardMaxHeight } from './services/business-cards.ts'
-import { wereadShelfWidth, wereadShelfLayout, wereadShelfColumns } from './services/weread-shelf.ts'
+import { wereadMonthSnapProgress, wereadMonthSnapTarget, wereadShelfWidth, wereadShelfLayout, wereadShelfColumns } from './services/weread-shelf.ts'
 import spacing from '../../styles/spacing.json'
 import { isDark } from '../../services/theme.ts'
 import { useWindowResize } from '../../services/window-resize.ts'
@@ -43,14 +43,85 @@ const emit = defineEmits(['visibility', 'scrolling'])
 const periods = ['month', 'week'] as const
 const previews: Record<string, { refresh: () => Promise<void>; checkAccess: () => void } | null> = {}
 const previewStyle = computed(() => ({ width: layout.value.previewWidth + 'px', height: layout.value.coverHeight + 'px' }))
-const weekOffset = computed(() => props.withStats ? layout.value.previewWidth + spacing.card : 0)
+const monthEnd = computed(() => props.withStats ? layout.value.previewWidth + spacing.card : 0)
 const books = ref<any[]>([]), connected = ref<boolean | null>(null)
 const loaded = ref(false), loading = ref(false), error = ref(''), locked = ref(false)
 const previewUpdating = ref({ week: false, month: false })
+const monthVisible = ref(false)
 const updating = computed(() => !locked.value && ((loaded.value && loading.value)
   || (!!props.withStats && (previewUpdating.value.week || previewUpdating.value.month))))
-const nextCursor = ref<string | null>(null), loadingMore = ref(false), moreError = ref(''), scrollLeft = ref(weekOffset.value)
-watch(weekOffset, offset => { scrollLeft.value = offset })
+const nextCursor = ref<string | null>(null), loadingMore = ref(false), moreError = ref(''), scrollLeft = ref(monthEnd.value)
+// 手势和惯性由 scroll-view 处理，停稳后才接管月卡的短距离归位。
+let lastScrollLeft = monthEnd.value, touching = false
+let snapTimer: ReturnType<typeof setTimeout> | null = null
+let snapFrame: ReturnType<typeof setTimeout> | number | null = null
+function cancelSnap() {
+  if (snapTimer !== null) clearTimeout(snapTimer)
+  snapTimer = null
+  if (snapFrame === null) return
+  // #ifdef WEB
+  window.cancelAnimationFrame(snapFrame as number)
+  // #endif
+  // #ifndef WEB
+  clearTimeout(snapFrame as ReturnType<typeof setTimeout>)
+  // #endif
+  snapFrame = null
+}
+watch(monthEnd, offset => { cancelSnap(); lastScrollLeft = scrollLeft.value = offset })
+function positionShelf(target: number) {
+  cancelSnap()
+  if (lastScrollLeft === target) return
+  // 连续刷新时目标值相同，先同步实际位置再定位。
+  scrollLeft.value = lastScrollLeft
+  void nextTick(() => { lastScrollLeft = scrollLeft.value = target })
+}
+function animateMonthSnap(target: number) {
+  // #ifdef WEB
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { positionShelf(target); return }
+  // #endif
+  const from = lastScrollLeft, started = Date.now()
+  function step() {
+    const progress = wereadMonthSnapProgress(Date.now() - started)
+    scrollLeft.value = from + (target - from) * progress
+    if (progress >= 1) { snapFrame = null; return }
+    // #ifdef WEB
+    snapFrame = window.requestAnimationFrame(step)
+    // #endif
+    // #ifndef WEB
+    snapFrame = setTimeout(step, 16)
+    // #endif
+  }
+  step()
+}
+function monthSnapTarget() {
+  if (touching || !canSnap.value) return null
+  return wereadMonthSnapTarget(lastScrollLeft, monthEnd.value)
+}
+function scheduleSnap() {
+  // 动画产生的 scroll 回执只更新实际位置，不能再启动一次吸附。
+  if (snapFrame !== null) return
+  cancelSnap()
+  if (monthSnapTarget() === null) return
+  snapTimer = setTimeout(() => {
+    snapTimer = null
+    const target = monthSnapTarget()
+    if (target !== null) animateMonthSnap(target)
+  }, 100)
+}
+function beginShelfTouch() {
+  touching = true
+  cancelSnap()
+}
+function endShelfTouch() {
+  touching = false
+  scheduleSnap()
+}
+function onShelfWheel(event) {
+  // 纵向滚动首页时，让月卡继续归位。
+  if (!event.deltaX && !event.shiftKey) return
+  cancelSnap()
+  scheduleSnap()
+}
 const pendingBooks = computed(() => !loaded.value && (loading.value || props.preparing || !error.value))
 const placeholderColumns = computed(() => pendingBooks.value ? shelfWidth.value.visibleColumns : loadingMore.value ? 1 : 0)
 const columns = computed(() => wereadShelfColumns(books.value, layout.value.rows))
@@ -59,13 +130,13 @@ const instance = getCurrentInstance()
 // 月统计在默认视口左侧。即使没有书，也为本周右侧预留足够的滚动空间。
 const contentWidth = computed(() => {
   const count = columns.value.length + placeholderColumns.value
-  return weekOffset.value + count * (shelfWidth.value.columnWidth + spacing.card) + spacing.card
+  return monthEnd.value + count * (shelfWidth.value.columnWidth + spacing.card) + spacing.card
 })
 // 尾部状态留在横向轨道内，不增加卡片高度。
 const trackStyle = computed(() => ({
   ...bodyStyle.value,
-  minWidth: props.withStats ? 'calc(100% + ' + weekOffset.value + 'px)' : '100%',
-  width: (weekOffset.value + contentWidth.value + (moreError.value ? 220 + spacing.card : 0)) + 'px',
+  minWidth: props.withStats ? 'calc(100% + ' + monthEnd.value + 'px)' : '100%',
+  width: (monthEnd.value + contentWidth.value + (moreError.value ? 220 + spacing.card : 0)) + 'px',
 }))
 let pageGeneration = 0
 const opening = ref(''), openingError = ref(''), webFallback = ref('')
@@ -74,10 +145,15 @@ const route = '/pages/records/weread'
 const available = computed(() => !!menuVisualState.cards['section.weread']?.menuId)
 const visible = computed(() => props.layoutVisible && !!session.token && available.value && (connected.value !== false || !!error.value || locked.value))
 watch(visible, value => { emit('visibility', value); if (value) void measureViewport() }, { immediate: true })
+const canSnap = computed(() => props.active && visible.value && monthVisible.value && !props.sorting && !props.refreshDisabled && !locked.value)
+watch(canSnap, allowed => {
+  if (!allowed) { touching = false; cancelSnap() }
+})
 function invalidate(clear = false) {
+  touching = false; cancelSnap()
   pageGeneration++; loadingMore.value = false; moreError.value = ''
   generation++; pending = null; loading.value = false; opening.value = ''; openingError.value = ''; webFallback.value = ''
-  if (clear) { scrollLeft.value = weekOffset.value; books.value = []; nextCursor.value = null; connected.value = null; loaded.value = false; error.value = ''; updatedAt = 0; revision = -1 }
+  if (clear) { lastScrollLeft = scrollLeft.value = monthEnd.value; books.value = []; nextCursor.value = null; connected.value = null; loaded.value = false; error.value = ''; updatedAt = 0; revision = -1 }
 }
 watch(() => session.token, () => invalidate(true), { flush: 'sync' })
 watch(() => [props.active, available.value, session.token], () => {
@@ -128,7 +204,7 @@ function refreshBooks(force = true) {
       if (typeof data?.connected !== 'boolean' || !Array.isArray(data.books)) throw Error('微信读书数据异常，请重试')
       books.value = data.books; connected.value = data.connected; loaded.value = true
       nextCursor.value = data.books.length ? data.nextCursor || null : null
-      scrollLeft.value = weekOffset.value
+      positionShelf(monthEnd.value)
       updatedAt = Date.now(); revision = homeDataRevision('weread')
     } catch (e) {
       if (!valid()) return
@@ -175,7 +251,8 @@ watch(() => [props.active, props.sorting, loading.value, loadingMore.value, layo
 onMounted(() => { void measureViewport() })
 useWindowResize(() => { void measureViewport() })
 function onScroll(event) {
-  scrollLeft.value = event.detail.scrollLeft
+  lastScrollLeft = event.detail.scrollLeft
+  if (props.withStats) scheduleSnap()
   // 内层 scroll-view 会消费 touchmove；滚动时仍须取消外层待触发的长按排序。
   if (!props.sorting) emit('scrolling')
 }
@@ -227,6 +304,7 @@ async function openBook(book, webOnly = false) {
     <view v-if="locked" class="placeholder" :style="bodyStyle"><button hover-class="none" class="heading-link" role="button" aria-label="解锁微信读书" :disabled="sorting" @click.stop="unlockCard"><text class="caption" :class="{ 'caption-dark': isDark }">解锁</text></button></view>
     <scroll-view v-else class="book-scroll" :style="bodyStyle" :scroll-x="!sorting" :scroll-y="false"
       :direction="sorting ? 'none' : 'horizontal'" :show-scrollbar="false" :scroll-left="scrollLeft" :lower-threshold="32"
+      @wheel="onShelfWheel" @touchstart="beginShelfTouch" @touchend="endShelfTouch" @touchcancel="endShelfTouch"
       :aria-label="withStats ? '微信读书，左右滑动查看本月、本周和最近阅读' : '最近阅读书架，左右滑动查看更多'"
       @scroll="onScroll" @scrolltolower="onScrollLower" @click.stop="manualRefresh">
       <view class="book-list" :style="trackStyle">
@@ -234,7 +312,7 @@ async function openBook(book, webOnly = false) {
           <view v-for="period in periods" :key="period" class="preview-column" :style="previewStyle">
             <WereadStatsCard :ref="el => { previews[period] = el }" :preview="period" :height="height" :narrow="layout.previewWidth < 140"
               :active="active" :preparing="preparing" :layout-visible="layoutVisible" :refresh-disabled="refreshDisabled"
-              @updating="previewUpdating[period] = $event" />
+              @visibility="period === 'month' && (monthVisible = $event)" @updating="previewUpdating[period] = $event" />
           </view>
         </template>
         <view v-if="!pendingBooks && !books.length" class="placeholder shelf-empty" :style="bodyStyle">

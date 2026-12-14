@@ -14,8 +14,9 @@ import { goalProgressImage } from './goal-progress-image.ts'
 
 const props = defineProps<{ percent: number; label: string }>()
 const progress = computed(() => goalProgressPercent(props.percent))
+const progressColor = computed(() => goalProgressColor(progress.value))
 // #ifdef MP-WEIXIN
-const imageSource = computed(() => iconSource(goalProgressImage(progress.value, goalProgressColor(progress.value)), 56))
+const imageSource = computed(() => iconSource(goalProgressImage(progress.value, progressColor.value), 56))
 // #endif
 // #ifndef MP-WEIXIN
 const instance = getCurrentInstance()
@@ -31,7 +32,7 @@ function paint() {
   context.arc(28, 28, goalRingRadius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress.value / 100)
   context.lineWidth = goalRingStrokeWidth
   context.lineCap = 'round'
-  context.strokeStyle = goalProgressColor(progress.value)
+  context.strokeStyle = progressColor.value
   context.stroke()
 }
 
@@ -58,7 +59,7 @@ onUnmounted(() => { alive = false; context = null })
 
 <template>
   <view class="goal-progress" role="progressbar" :aria-label="label" :aria-valuenow="progress" :aria-valuemin="0" :aria-valuemax="100">
-    <view class="goal-progress-track" :class="{ 'goal-progress-track-dark': isDark }" />
+    <view class="goal-progress-track" :style="{ borderColor: progressColor }" />
     <!-- #ifdef MP-WEIXIN -->
     <image :src="imageSource" mode="aspectFit" class="goal-progress-image" aria-hidden="true" />
     <!-- #endif -->
@@ -73,8 +74,7 @@ onUnmounted(() => { alive = false; context = null })
 @use '../../styles/typography' as *;
 // 轨道保留 54px 外径，描边与 Canvas、微信图片一致。
 .goal-progress { position: relative; display: flex; width: 56px; height: 56px; flex-shrink: 0; align-items: center; justify-content: center; }
-.goal-progress-track { position: absolute; top: 1px; left: 1px; width: 54px; height: 54px; box-sizing: border-box; border: 2px solid #e4e4e7; border-radius: 50%; }
-.goal-progress-track-dark { border-color: #3f3f46; }
+.goal-progress-track { position: absolute; top: 1px; left: 1px; width: 54px; height: 54px; box-sizing: border-box; border-width: 2px; border-style: solid; border-radius: 50%; opacity: 0.15; }
 .goal-progress-canvas, .goal-progress-image { position: absolute; top: 0; left: 0; width: 56px; height: 56px; }
 .goal-progress-value { @include type-style('caption-strong'); color: #3f3f46; }
 .goal-progress-value-dark { color: #ececf0; }

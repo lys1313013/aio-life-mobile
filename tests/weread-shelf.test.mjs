@@ -3,7 +3,28 @@ import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 
 const bundle = await build({ entryPoints: [new URL('../src/pages/home/services/weread-shelf.ts', import.meta.url).pathname], bundle: true, write: false, format: 'esm', platform: 'node' })
-const { wereadShelfLayout, wereadShelfColumns, wereadShelfWidth } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'))
+const { wereadMonthSnapProgress, wereadMonthSnapTarget, wereadShelfLayout, wereadShelfColumns, wereadShelfWidth } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'))
+
+test('本月仅在展开与收起之间就近吸附，越过月卡右边后本周和封面均不回拉', () => {
+  for (const end of [141, 156, 168, 192]) {
+    assert.equal(wereadMonthSnapTarget(1, end), 0)
+    assert.equal(wereadMonthSnapTarget(end / 2 - 1, end), 0)
+    assert.equal(wereadMonthSnapTarget(end / 2, end), end)
+    assert.equal(wereadMonthSnapTarget(end - 1, end), end)
+    for (const left of [-1, 0, 0.5, end - 0.5, end, end + 1, end + 24, end * 2]) {
+      assert.equal(wereadMonthSnapTarget(left, end), null)
+    }
+  }
+  assert.equal(wereadMonthSnapTarget(10, 0), null)
+})
+
+test('月卡归位在 380 毫秒内平滑起步和减速，延迟帧不会越过目标', () => {
+  assert.deepEqual([-1, 0, 95, 190, 285, 380, 500].map(wereadMonthSnapProgress),
+    [0, 0, 0.15625, 0.5, 0.84375, 1, 1])
+  for (let time = 1; time <= 380; time++) {
+    assert.ok(wereadMonthSnapProgress(time) > wereadMonthSnapProgress(time - 1))
+  }
+})
 
 test('窄卡片完整容纳三列，宽卡片增加列数，列宽加留白不超出视口', () => {
   for (const viewport of [272, 304, 364, 392, 600, 900]) {

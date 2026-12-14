@@ -49,9 +49,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const state = await setup(page);
     const homeUrl = page.url();
     const shanbayCard = page.getByRole('button', { name: '刷新扇贝单词', exact: true });
-    await expect(shanbayCard.locator('.stat-value')).toHaveText('28/50 词');
-    await expect(shanbayCard.getByText('词书今日时长', { exact: true })).toBeVisible();
-    await expect(shanbayCard.getByText('18 分钟', { exact: true })).toBeVisible();
+    await expect(shanbayCard.locator('.stat-value')).toHaveText('未打卡');
+    await expect(shanbayCard.locator('.stat-value')).toHaveCSS('color', 'rgb(255, 77, 79)');
+    await expect(shanbayCard.getByText('今日时长', { exact: true })).toBeVisible();
+    await expect(shanbayCard.getByText('0 分钟', { exact: true })).toBeVisible();
     const duoIcon = page.getByRole('button', { name: '多邻国图标', exact: true }).locator('img');
     await expect.poll(() => duoIcon.evaluate(img => {
       if (!img.naturalWidth || !img.src.startsWith('data:image/svg+xml;base64,')) return '';

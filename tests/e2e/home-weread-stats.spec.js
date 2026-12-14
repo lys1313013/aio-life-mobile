@@ -2,6 +2,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { test, expect } = require('./support/test');
 const { deviceStatistics } = require('./support/device-statistics');
+const { stableBox } = require('./support/geometry');
 const { waitForMotion } = require('./support/motion');
 
 function weekFixture(overrides = {}) {
@@ -219,6 +220,90 @@ test('移除合并卡片时同步两个开关，第二项失败后恢复并可�
   await expect(shelf).toHaveCount(0);
   await expect(card(page)).toHaveCount(0);
   expect(rows.map(row => row.isEnabled)).toEqual([0, 0, 1]);
+});
+
+test.describe('微信读书书架横滑', () => {
+  test.use({ hasTouch: true });
+
+  test('仅本月阅读左右两边吸附，按住时跟手，本周和书封可自由停留', async ({ page, apiMock }) => {
+    const books = Array.from({ length: 6 }, (_, index) => ({
+      bookId: String(index + 1), title: '模拟书籍' + index, cover: '/static/reading-cover.jpg',
+      readUpdateTime: '1791163200', progress: 42,
+    }));
+    const state = { connected: true, calls: [], cursors: [], books };
+    apiMock(mergedHandlers(state));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.install();
+    await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'shelf-snap-fixture'));
+    await page.goto('/#/pages/home/index');
+    const shelf = page.getByLabel('微信读书首页卡片', { exact: true });
+    const scroll = shelf.locator('.book-scroll .uni-scroll-view[style]').first();
+    const week = shelf.getByRole('button', { name: '查看本周阅读统计' });
+    const month = shelf.getByRole('button', { name: '查看本月阅读统计' });
+    await expect(shelf.locator('.book-button')).toHaveCount(6);
+    await expect(week.locator('.day-mark')).toHaveCount(7);
+    const rect = await stableBox(scroll);
+    const left = () => scroll.evaluate(el => el.scrollLeft);
+    const monthEnd = Math.round((await week.boundingBox()).x - (await month.boundingBox()).x);
+    await expect.poll(left).toBe(monthEnd);
+    const client = await page.context().newCDPSession(page);
+    const swipe = async distance => {
+      const startLeft = await left();
+      // 用触摸时间戳模拟慢拖后停住再松手，避免测试机速度决定惯性距离。
+      const start = Date.now() / 1000 - 1;
+      const send = (type, dx, elapsed) => client.send('Input.dispatchTouchEvent', {
+        type, timestamp: start + elapsed,
+        touchPoints: type === 'touchEnd' ? [] : [{ x: rect.x + rect.width / 2 + dx, y: rect.y + rect.height / 2 }],
+      });
+      await send('touchStart', 0, 0);
+      try {
+        for (let i = 1; i <= 4; i++) await send('touchMove', distance * i / 4, i * 0.04);
+        await expect.poll(left).not.toBe(startLeft);
+        await stableBox(month);
+        const held = await left();
+        expect(Math.sign(startLeft - held)).toBe(Math.sign(distance));
+        await page.clock.fastForward(250); // 超过停滚判定时间，手指未抬起仍不应吸附。
+        expect(await left()).toBe(held);
+        return held;
+      } finally {
+        await send('touchEnd', 0, 0.62);
+      }
+    };
+    // 从收起位置向右短拖后收回，拖过中点则完整展开。
+    await swipe(40);
+    await expect.poll(left).toBe(monthEnd);
+    await swipe(130);
+    await expect.poll(left).toBe(0);
+    await expect(month).toBeInViewport({ ratio: 1 });
+    // 从展开位置反向验证两条边。
+    await swipe(-40);
+    await expect.poll(left).toBe(0);
+    // 将时钟停在归位中段，再次反向拖动应立即接管，旧动画不能将书架拉回。
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 5000));
+    const partial = await swipe(-60);
+    await page.clock.runFor(290);
+    const returning = await left();
+    expect(returning).toBeGreaterThan(0);
+    expect(returning).toBeLessThan(partial);
+    await swipe(-130);
+    await page.clock.resume();
+    await expect.poll(left).toBe(monthEnd);
+    const closed = await month.boundingBox();
+    expect(Math.round(closed.x + closed.width)).toBe(Math.round(rect.x));
+    for (const distance of [-40, -100]) {
+      const released = await swipe(distance);
+      await page.clock.fastForward(250);
+      expect(await left()).toBe(released);
+    }
+    await scroll.hover();
+    await page.mouse.wheel(24 - (await left()), 0);
+    await expect.poll(left).toBe(0);
+    await page.mouse.wheel(monthEnd - 24, 0);
+    await expect.poll(left).toBe(monthEnd);
+    await expect(month).not.toBeInViewport();
+    await expect(page).toHaveURL(/\/pages\/home\/index$/);
+    expect(state.cursors).toEqual([null]);
+  });
 });
 
 for (const width of [320, 390, 438, 820, 1440]) for (const theme of ['light', 'dark']) {
