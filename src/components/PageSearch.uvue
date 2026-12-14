@@ -102,7 +102,7 @@ onUnmounted(cancelBlur);
             :aria-label="expanded ? '收起搜索' : '展开搜索'" :aria-expanded="expanded"
             @click="setOpen(!expanded)">
             <AppIcon name="lucide:search" :size="20" :appearance="appearance"
-              :color="filtered ? themePalette(appearance).tabSelectedColor : undefined" />
+              :color="filtered ? themePalette(appearance).accentColor : undefined" />
           </button>
         </view>
         <slot name="trailing-actions" />

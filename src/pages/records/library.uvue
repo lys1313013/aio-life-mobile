@@ -100,7 +100,7 @@ const filtersOpen = ref(false);
 const defaultFilters = { type: 0, ranking: 0 };
 const filterDraft = ref({ ...defaultFilters });
 const hasFilters = computed(() => movieType.value > 0 || !!rankingId.value);
-const filterAccent = computed(() => themePalette().tabSelectedColor);
+const filterAccent = computed(() => themePalette().accentColor);
 const filterGroups = computed<Array<{ key: keyof typeof defaultFilters; label: string; options: string[] }>>(() => [
   ...(kind.value === 'movie' ? [{ key: 'type' as const, label: '类型', options: movieTypes }] : []),
   { key: 'ranking', label: '榜单', options: rankingLabels.value },
