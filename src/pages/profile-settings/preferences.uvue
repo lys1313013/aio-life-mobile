@@ -107,7 +107,7 @@ const menuRoots = ref<any[]>([]),
   searchOpen = ref(false),
   menuPullRefreshing = ref(false),
   collapsedMenuGroups = ref<string[]>([]);
-const menuSkeletonRows = [1, 2];
+const menuSkeletonRows = [2, 3];
 const menuFiltering = computed(() => !!menuQuery.value.trim());
 const menuGroups = computed(() => {
   const query = menuQuery.value.trim().toLowerCase();
@@ -389,7 +389,7 @@ function back() {
             <button v-if="group.title" hover-class="none" role="button" class="menu-group-toggle"
               :aria-label="(group.expanded ? '收起' : '展开') + group.title" :aria-expanded="group.expanded"
               :aria-disabled="menuFiltering" @click="toggleMenuGroup(group.id)">
-              <LifeMenuIcon :icon="group.visual?.icon" :color="group.visual?.iconColor || themePalette(layer.appearance).tabSelectedColor" :size="18" aria-hidden="true" />
+              <LifeMenuIcon :icon="group.visual?.icon" :color="group.visual?.iconColor || themePalette(layer.appearance).accentColor" :size="18" aria-hidden="true" />
               <text class="menu-group-title" :class="themeClass('menu-group-title', layer.appearance)">{{ group.title }}</text>
               <AppIcon v-if="!menuFiltering" :name="group.expanded ? 'ant-design:down-outlined' : 'ant-design:right-outlined'" :size="16" :appearance="layer.appearance" />
             </button>

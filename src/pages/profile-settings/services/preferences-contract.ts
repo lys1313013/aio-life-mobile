@@ -5,6 +5,7 @@ export function flattenMenuOptions(nodes, parents = [], parentHidden = false, hi
     if (typeof node.id !== 'string') throw new Error('菜单 ID 数据异常')
     const titles = [...parents, node.title]
     const hidden = parentHidden || hiddenIds.includes(node.id)
+    if (!parents.length && !node.children?.length && ['首页', '主页'].includes(node.title.trim())) return []
     return node.children?.length
       ? flattenMenuOptions(node.children, titles, hidden, hiddenIds)
       : [{ id: node.id, title: titles.join(' / '), hidden }]

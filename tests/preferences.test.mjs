@@ -14,3 +14,13 @@ test('菜单隐藏继承父级，保存字符串长ID；密码不擅自裁剪',(
 test('通知保存保留隐藏业务项',()=>{
  assert.deepEqual(notificationPayload([{bizType:'B',visible:false,channels:[{channel:'EMAIL',isEnabled: 1}]}]),{items:[{bizType:'B',channel:'EMAIL',isEnabled: 1}]})
 })
+
+test('菜单设置排除顶层首页，同名分组子项仍可隐藏', () => {
+  for (const title of ['首页', '主页']) {
+    const items = flattenMenuOptions([
+      { id: 'home', title },
+      { id: 'group', title: '记录', children: [{ id: 'child', title }] },
+    ], [], false, ['home', 'group'])
+    assert.deepEqual(items, [{ id: 'child', title: `记录 / ${title}`, hidden: true }])
+  }
+})

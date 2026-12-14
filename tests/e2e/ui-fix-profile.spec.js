@@ -30,7 +30,7 @@ async function setup(page, theme) {
   const state = { writes: [] };
   const recordNames = ['笔记', '运动', '密码', '视频观看', '身体数据', '闪念', '阅读与观影记录的长期整理、年度统计、历史回顾与导出'];
   const menus = [
-    { id: 'home', title: '主页', children: [] },
+    { id: 'home', title: '首页', children: [] },
     { id: 'group-records', title: '记录', children: Array.from({ length: 24 }, (_, i) => ({
       id: '92233720368547758' + String(i).padStart(2, '0'),
       title: recordNames[i] || '记录功能' + i,
@@ -58,7 +58,7 @@ async function setup(page, theme) {
       { menuId: '9223372036854775999', path: '/task/todo', icon: 'lucide:circle-check', iconColor: null },
     ], cards: {} };
     if (path === '/api/menu/preferences') {
-      data = { menus, hiddenMenuIds: ['9223372036854775802'] };
+      data = { menus, hiddenMenuIds: ['home', '9223372036854775802'] };
       if (method === 'PUT') state.writes.push(route.request().postDataJSON());
     }
     if (path === '/api/notification/preferences') data = [
@@ -93,7 +93,8 @@ for (const width of [390, 768, 1422]) for (const theme of ['light', 'dark']) {
     await expect(save).toBeEnabled();
     const password = page.getByRole('switch', { name: '显示记录 / 密码', exact: true });
     await expect(password).toHaveAttribute('aria-checked', 'false');
-    await expectMenuIcon(page.locator('.menu-option').filter({ has: page.getByRole('switch', { name: '显示主页', exact: true }) }), 'lucide:house', '#2563eb');
+    await expect(page.locator('.menu-list').getByText('首页', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('switch', { name: '显示首页', exact: true })).toHaveCount(0);
     await expectMenuIcon(page.getByRole('button', { name: '收起记录', exact: true }).locator('.category-icon').first(), 'lucide:book-open', '#8b5cf6');
     await expectMenuIcon(page.locator('.menu-option').filter({ has: password }), 'lucide:key-round', '#b45309');
     await screenshotReady(page, testInfo, 'menu-expanded.png');
