@@ -7,7 +7,7 @@ import MobileButton from './MobileButton.uvue';
 import { themeClass } from '../services/theme.ts';
 import { calendarBounds, calendarDate, calendarMonth, calendarPeriodAllowed, calendarToday, validCalendarDate } from '../services/calendar.ts';
 const props = withDefaults(defineProps<{
-  value?: string; label?: string; disabled?: boolean; required?: boolean; clearLabel?: string;
+  value?: string; label?: string; hideHeading?: boolean; disabled?: boolean; required?: boolean; clearLabel?: string;
   start?: string; end?: string; fields?: string; extraActionLabel?: string;
 }>(), { value: '', label: '选择日期', start: '', end: '', fields: 'day' });
 const emit = defineEmits(['change', 'extraAction']);
@@ -93,7 +93,7 @@ watch(() => props.disabled, value => { if (value) opened.value = false; });
       <slot><view class="calendar-default"><text class="calendar-text" :class="themeClass('calendar-text')">{{ value || '请选择日期' }}</text><AppIcon name="ant-design:calendar-outlined" :size="20" /></view></slot>
     </button>
     <ModalMotion><AdaptiveModal v-if="opened" :label="label + '日历'" :max-width="388" dense :content-key="panel" @close="opened = false">
-      <view class="calendar-heading"><text class="calendar-title" :class="themeClass('calendar-text')">{{ label }}</text></view>
+      <view v-if="!hideHeading" class="calendar-heading"><text class="calendar-title" :class="themeClass('calendar-text')">{{ label }}</text></view>
       <view class="calendar-navigation">
         <MobileButton :label="panel === 'day' ? '上个月' : panel === 'month' ? '上一年' : '上一组年份'" icon="ant-design:left-outlined" variant="ghost" :disabled="!canMove(-1)" @click="move(-1)" />
         <view class="calendar-period">
@@ -138,7 +138,8 @@ watch(() => props.disabled, value => { if (value) opened.value = false; });
 .calendar-period { display: flex; flex-direction: row; align-items: center; justify-content: center; }
 .calendar-heading-button { min-height: $space-controlMin; min-width: $space-controlMin; padding: 0 $space-detail; margin: 0; border: 0; background-color: transparent; display: flex; align-items: center; justify-content: center; }
 .calendar-title { @include type-style('label'); }
-.calendar-text { @include type-style('body'); color: #27272a; }
+.calendar-text { @include type-style('body'); }
+.calendar-title, .calendar-text { color: #27272a; }
 .calendar-text-dark { color: #eeeeef; }
 .calendar-caption { @include type-style('caption'); }
 .calendar-muted { color: #8b8f99; }

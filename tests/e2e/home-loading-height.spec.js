@@ -162,7 +162,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.getByRole('button', { name: '返回', exact: true }).click();
     await page.getByRole('button', { name: '返回', exact: true }).click();
     await page.locator('uni-tabbar').getByText('首页', { exact: true }).click();
-    await expect(page.getByRole('status', { name: '正在更新快捷导航' })).toBeVisible();
+    const updating = page.getByRole('status', { name: '正在更新快捷导航' });
+    await expect(updating).toBeVisible();
+    await expect(updating.locator('.refresh-dot')).toHaveCount(3);
+    await expect(page.locator('.section-heading .loading-track')).toHaveCount(0);
     await expect(page.locator('.dashboard-section .content-skeleton')).toHaveCount(0);
     await expect(page.locator('.task-row')).toHaveCount(1);
     expect(await heights(page)).toEqual(before);
@@ -171,6 +174,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     state.failLinks = true;
     state.pending.release();
     await expect(page.getByRole('button', { name: /^重试快捷导航：/ })).toBeVisible();
+    await expect(updating).toHaveCount(0);
     await expect(page.locator('.quick-link')).toHaveCount(2);
     expect(await heights(page)).toEqual(before);
   });

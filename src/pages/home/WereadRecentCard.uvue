@@ -4,6 +4,7 @@ import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, wa
 import BusinessIcon from '../../components/BusinessIcon.uvue'
 import AppIcon from '../../components/AppIcon.uvue'
 import LoadingIndicator from '../../components/LoadingIndicator.uvue'
+import HomeCardRefreshDots from '../../components/HomeCardRefreshDots.uvue'
 import LoadMore from '../../components/LoadMore.uvue'
 import WereadStatsCard from './WereadStatsCard.uvue'
 import { request } from '../../services/api.ts'
@@ -220,9 +221,7 @@ async function openBook(book, webOnly = false) {
   <view v-if="visible" class="weread-card" :class="{ 'weread-card-dark': isDark }" :style="{ height: height ? height + 'px' : 'auto', maxHeight: (maxHeight || businessCardMaxHeight) + 'px' }" aria-label="微信读书首页卡片" :aria-busy="loading || updating" @click="manualRefresh">
     <view class="weread-heading">
       <button hover-class="none" class="heading-link" :class="{ 'heading-grid': !!height }" role="button" aria-label="查看微信读书" @click.stop="openPage"><BusinessIcon card-key="section.weread" :size="16" /><text class="card-title" :class="{ 'text-dark': isDark }">微信读书</text></button>
-      <view v-if="updating" class="refresh-dots" :class="{ 'heading-grid': !!height }" role="status" aria-label="正在刷新微信读书" aria-live="polite">
-        <view v-for="dot in 3" :key="dot" class="refresh-dot" :class="{ 'refresh-dot-dark': isDark, 'refresh-dot-second': dot === 2, 'refresh-dot-third': dot === 3 }" aria-hidden="true" />
-      </view>
+      <HomeCardRefreshDots v-if="updating" :centered="!height" label="正在刷新微信读书" />
       <text v-else-if="error && books.length" class="error-text" role="alert">刷新失败</text>
     </view>
     <view v-if="locked" class="placeholder" :style="bodyStyle"><button hover-class="none" class="heading-link" role="button" aria-label="解锁微信读书" :disabled="sorting" @click.stop="unlockCard"><text class="caption" :class="{ 'caption-dark': isDark }">解锁</text></button></view>
@@ -278,12 +277,6 @@ async function openBook(book, webOnly = false) {
 .heading-link { box-sizing: border-box; min-height: $space-controlMin; margin: 0; padding: 0; border: 0; @include button-background(transparent); display: flex; flex-direction: row; align-items: center; gap: $space-inline; }
 .heading-grid { padding-top: $space-inline; }
 .card-title { @include type-style('card-title'); color: #18181b; }
-.refresh-dots { position: absolute; right: $space-card; flex-direction: row; align-items: center; gap: $space-detail; pointer-events: none; }
-.refresh-dot { width: 4px; height: 4px; border-radius: 2px; background-color: rgba($text-secondary-light, .55); animation: refresh-pulse 1.2s ease-in-out infinite; }
-.refresh-dot-dark { background-color: rgba($text-secondary-dark, .7); }
-.refresh-dot-second { animation-delay: .15s; }
-.refresh-dot-third { animation-delay: .3s; }
-@keyframes refresh-pulse { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }
 .book-list { box-sizing: border-box; min-width: 100%; display: flex; flex-direction: row; align-items: flex-start; gap: $space-card; padding: 0 $space-card; }
 .book-scroll { min-height: 0; width: 100%; }
 .shelf-loading { flex-direction: row; flex-shrink: 0; gap: $space-card; }
@@ -291,7 +284,6 @@ async function openBook(book, webOnly = false) {
 .preview-column { align-self: center; }
 /* #ifdef WEB */
 .book-scroll :deep(.uni-scroll-view) { overscroll-behavior-x: contain; }
-@media (prefers-reduced-motion: reduce) { .refresh-dot { animation: none; } }
 /* #endif */
 .book-column { flex-shrink: 0; gap: $space-section; }
 .book-row-wrap { position: relative; min-width: 0; flex-shrink: 0; }

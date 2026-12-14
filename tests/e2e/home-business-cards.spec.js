@@ -742,6 +742,8 @@ for (const width of [360, 820, 1440]) for (const theme of ['light', 'dark']) {
       pending = new Promise(resolve => { release = resolve; });
       await card.getByRole('button', { name: '刷新目标', exact: true }).click();
       await expect(updating).toBeVisible();
+      await expect(updating.locator('.refresh-dot')).toHaveCount(3);
+      await expect(card.locator('.business-heading .loading-track')).toHaveCount(0);
       expect((await card.boundingBox()).height).toBe(loaded.height);
       await expect(card.locator('.business-row')).toHaveCount(3);
       await expect(card.locator('.business-skeleton')).toHaveCount(0);

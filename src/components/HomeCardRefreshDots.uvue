@@ -1,0 +1,26 @@
+<script setup lang="ts">
+import { isDark } from '../services/theme.ts'
+defineProps<{ label: string; beforeAction?: boolean; centered?: boolean }>()
+</script>
+<template>
+  <view class="refresh-dots" :class="{ 'refresh-dots-before-action': beforeAction, 'refresh-dots-inset': !centered }"
+    role="status" :aria-label="label" aria-live="polite">
+    <view v-for="dot in 3" :key="dot" class="refresh-dot" aria-hidden="true"
+      :class="{ 'refresh-dot-dark': isDark, 'refresh-dot-second': dot === 2, 'refresh-dot-third': dot === 3 }" />
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../styles/text-colors' as *;
+@use '../styles/spacing-tokens' as *;
+.refresh-dots { position: absolute; right: $space-card; flex-direction: row; align-items: center; gap: $space-detail; pointer-events: none; }
+.refresh-dots-before-action { right: $space-card + $space-controlMin; }
+.refresh-dots-inset { padding-top: $space-inline; }
+.refresh-dot { width: 4px; height: 4px; border-radius: 2px; background-color: rgba($text-secondary-light, .55); animation: refresh-pulse 1.2s ease-in-out infinite; }
+.refresh-dot-dark { background-color: rgba($text-secondary-dark, .7); }
+.refresh-dot-second { animation-delay: .15s; }
+.refresh-dot-third { animation-delay: .3s; }
+@keyframes refresh-pulse { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }
+/* #ifdef WEB */
+@media (prefers-reduced-motion: reduce) { .refresh-dot { animation: none; } }
+/* #endif */
+</style>

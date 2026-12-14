@@ -577,7 +577,7 @@ function closeSelection() {
       <view v-if="ready" class="editor-form">
         <view v-if="compact" class="compact-fields">
           <CalendarPicker class="compact-date" :value="date" :disabled="!!id || saving || deleting"
-            label="记录日期" @change="changeDate">
+            label="记录日期" hide-heading @change="changeDate">
             <view class="compact-row" :class="themeClass('compact-row')">
               <AppIcon name="ant-design:calendar-outlined" :size="22" color="#8b8f99" />
               <text class="compact-value" :class="themeClass('compact-value')">{{ displayDate }}</text>

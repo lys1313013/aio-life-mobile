@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ContentSkeleton from './ContentSkeleton.uvue';
-import LoadingIndicator from './LoadingIndicator.uvue';
+import HomeCardRefreshDots from './HomeCardRefreshDots.uvue'
 import CategoryIcon from './CategoryIcon.uvue'
 import LifeMenuIcon from './LifeMenuIcon.uvue'
 import HomeCardHeader from './HomeCardHeader.uvue'
@@ -15,7 +15,7 @@ defineEmits<{ refresh: []; navigate: []; unlock: [] }>()
       <view v-else class="section-label section-label-static"><LifeMenuIcon v-if="icon" :icon="icon" :size="16" :color="iconColor" /><text class="section-title" :class="[{ 'section-title-with-icon': !!icon }, themeClass('section-title')]">{{ title }}</text></view>
       <text v-if="caption" class="section-caption" :class="themeClass('section-caption')">{{ caption }}</text>
       <slot name="actions" />
-      <LoadingIndicator v-if="updating && !customUpdateIndicator" class="section-updating" compact :label="'正在更新' + title" />
+      <HomeCardRefreshDots v-if="updating && !customUpdateIndicator" :before-action="!!$slots.actions" :label="'正在更新' + title" />
       <button hover-class="none" v-else-if="error && retainContent" role="button" class="section-update-retry" :disabled="refreshDisabled" :aria-label="'重试' + title + '：' + error" @click.stop="$emit('refresh')"><CategoryIcon icon="lucide:rotate-cw" :size="18" :color="isDark ? '#a9bfff' : '#5879ce'" /></button>
     </HomeCardHeader>
     <button v-if="locked" role="button" class="section-unlock" :class="themeClass('section-unlock')" :aria-label="'解锁' + title" :disabled="refreshDisabled" hover-class="none" @click.stop="$emit('unlock')"><CategoryIcon icon="ant-design:lock-outlined" :size="24" :color="isDark ? '#a1a1aa' : '#71717a'" /></button>
@@ -46,7 +46,6 @@ defineEmits<{ refresh: []; navigate: []; unlock: [] }>()
   border-radius: 14px;
   overflow: hidden;
 }
-.section-updating { position: absolute; right: $space-card + $space-controlMin; }
 .section-update-retry { position: relative; z-index: 1; width: $space-controlMin; height: $space-controlMin; margin: 0; padding: 0; display: flex; align-items: center; justify-content: center; @include button-background(transparent); border: 0; }
 .section-title {
   color: #18181b;

@@ -91,6 +91,7 @@ for (const mode of ['light', 'dark']) {
     await dialog.getByRole('button', { name: '记录日期', exact: true }).click();
     const calendar = page.getByRole('dialog', { name: '记录日期日历', exact: true });
     await expect(calendar).toBeVisible();
+    await expect(calendar.getByText('记录日期', { exact: true })).toHaveCount(0);
     const calendarBackground = await calendar.evaluate(node => {
       // 公共弹窗将玻璃背景绘制在独立 surface，外层 panel 本身透明。
       const surface = node.querySelector('.modal-surface');
@@ -100,6 +101,11 @@ for (const mode of ['light', 'dark']) {
     expect(calendarBackground.match(/[\d.]+/g).slice(0, 3).map(Number)).toEqual(mode === 'dark' ? [28, 30, 34] : [255, 255, 255]);
     const text = calendar.locator('.calendar-text:not(.calendar-muted):not(.calendar-selected-text)').first();
     expect(contrast(await text.evaluate(node => getComputedStyle(node).color), calendarBackground)).toBeGreaterThanOrEqual(4.5);
+    const headings = calendar.locator('.calendar-heading-button .calendar-title');
+    await expect(headings).toHaveCount(2);
+    for (const heading of await headings.all()) {
+      await expect(heading).toHaveCSS('color', await text.evaluate(node => getComputedStyle(node).color));
+    }
     await page.screenshot({ path: `artifacts/picker-theme/记录日期-${mode}.png` });
     await dismissModal(page);
     await expect(calendar).toHaveCount(0);
