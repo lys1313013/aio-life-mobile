@@ -1,0 +1,106 @@
+@use 'sass:math';
+@use './spacing-tokens' as *;
+@use './theme-tokens' as *;
+@use './typography' as *;
+
+$height: $space-tabBarHeight - $space-tabBarBottom;
+$min-width: $space-tabBarMax * .75;
+$width-ratio: .8;
+$compact-x: .85;
+$compact-y: math.div($space-tabBarCompactHeight, $height);
+$icon-scale: math.div($space-tabBarCompactIcon, $space-tabBarIcon);
+
+// 所有部件共用同一条无回弹曲线，反向滑动时从当前帧接续。
+@mixin motion {
+  transition: transform 340ms cubic-bezier(.28, .1, .24, 1);
+}
+
+// tabBarHeight 是展开时的总占位（含悬空距离，不含系统安全区）。
+// 只改变可见胶囊尺寸，滚动范围、底部锚点与浮动操作位置始终不变。
+@mixin row {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  box-sizing: border-box;
+  width: $width-ratio * 100%;
+  min-width: $min-width;
+  max-width: $space-tabBarMax;
+  height: $height;
+  padding: $space-micro $space-detail;
+  border-radius: $space-tabBarHeight;
+  transform-origin: center bottom;
+  transform: scale(1);
+  @include motion;
+}
+
+@mixin compact {
+  --aio-tab-x: #{$compact-x};
+  transform: scale(var(--aio-tab-x), $compact-y);
+
+  // 抵消外层的非等比缩放，保持图标正方形、文字原字号和图文间距。
+  $icon-center: math.div(type-line('navigation-tab') + $space-micro, 2);
+  $label-center: math.div($space-tabBarIcon + $space-micro, 2);
+  $compact-label-center: math.div($space-tabBarCompactIcon + $space-micro, 2);
+  --aio-tab-icon-transform: translateY(#{$icon-center - math.div($icon-center, $compact-y)})
+    scale(calc(#{$icon-scale} / var(--aio-tab-x)), #{math.div($icon-scale, $compact-y)});
+  --aio-tab-label-transform: translateY(#{math.div($compact-label-center, $compact-y) - $label-center})
+    scale(calc(1 / var(--aio-tab-x)), #{math.div(1, $compact-y)});
+
+  // 窄屏按最小宽度与可用宽度之比收缩。不能相除两个长度的内核按小屏宽度保守收缩。
+  @media (max-width: math.div($min-width, $width-ratio * $compact-x)) {
+    --aio-tab-x: #{math.div($min-width, $space-tabBarMax * $width-ratio)};
+    @supports (transform: scaleX(calc(1px / 1vw))) {
+      --aio-tab-x: clamp(#{$compact-x}, calc(#{$min-width} / #{$width-ratio * 100vw}), 1);
+    }
+  }
+}
+
+@mixin icon {
+  width: $space-tabBarIcon !important;
+  height: $space-tabBarIcon !important;
+  transform: var(--aio-tab-icon-transform, translateY(0) scale(1));
+  @include motion;
+}
+
+@mixin label {
+  transform: var(--aio-tab-label-transform, translateY(0) scale(1));
+  @include motion;
+}
+
+// 中性半透明玻璃，背景色来自实际滚动的内容。无模糊能力时适当加深底色保证可读。
+@mixin surface($dark: false) {
+  $surface: if($dark, $theme-tab-surface-dark, $theme-tab-surface-light);
+  $rim: if($dark, .15, .78);
+  $shine: if($dark, .10, .40);
+  $shade: if($dark, rgba(0, 0, 0, .28), rgba(0, 0, 0, .10));
+  background-color: rgba($surface, .86) !important;
+  background-image: radial-gradient(ellipse at 10% 0%, rgba(255, 255, 255, $shine), transparent 38%),
+    linear-gradient(12deg, rgba(255, 255, 255, .04), transparent 52%, rgba(255, 255, 255, .08));
+  box-shadow: inset 0 0 0 $space-hairline rgba(255, 255, 255, $rim),
+    inset 0 $space-hairline $space-micro rgba(255, 255, 255, .30),
+    inset 0 (-$space-micro) $space-inline rgba(255, 255, 255, .10),
+    0 $space-inline $space-overlayBlock $shade, 0 $space-micro $space-detail rgba(0, 0, 0, .06);
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    background-color: rgba($surface, .34) !important;
+    -webkit-backdrop-filter: blur(7px) !important;
+    backdrop-filter: blur(7px) !important;
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    background-color: $surface !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
+@mixin selection($dark: false) {
+  $glint: if($dark, .15, .70);
+  $shade: if($dark, .09, .12);
+  background-color: rgba(255, 255, 255, if($dark, .12, .34));
+  background-image: linear-gradient(150deg, rgba(255, 255, 255, $glint), transparent 44%, rgba(255, 255, 255, .05));
+  box-shadow: inset 0 0 0 $space-hairline rgba(255, 255, 255, $glint),
+    inset 0 $space-hairline $space-detail rgba(255, 255, 255, .22),
+    inset 0 (-$space-micro) $space-inline rgba(0, 0, 0, .06),
+    0 $space-micro $space-inline rgba(0, 0, 0, $shade);
+  border-radius: $space-tabBarHeight;
+  pointer-events: none;
+}

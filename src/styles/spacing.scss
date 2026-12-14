@@ -64,5 +64,5 @@
 .ui-ml-modal { margin-left: $space-modal; }
 .ui-mr-modal { margin-right: $space-modal; }
 /* #ifdef WEB || MP-WEIXIN */
-.ui-tab-page-inset { padding-bottom: $space-page; }
+.ui-tab-page-inset { padding-bottom: calc($space-page + $space-tabBarHeight + env(safe-area-inset-bottom)); }
 /* #endif */

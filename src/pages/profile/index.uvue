@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { publicImageUrl } from '../../services/image-path.ts';
 import TabPage from '../../components/TabPage.uvue'
+import { useTabBarScroll } from '../../services/tab-bar-scroll.ts'
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import { buttonLabelClasses } from '../../services/button-label.ts'
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
@@ -9,6 +10,7 @@ import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
 import { isDark, themeClass, pageBackgroundColor } from '../../services/theme.ts'
 import { useRefreshTheme } from '../../services/refresh-theme.ts'
 const refreshTheme = useRefreshTheme()
+const { onTabScroll, onTabPull } = useTabBarScroll()
 import { nextTick, computed, ref, watch } from 'vue'
 import { onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import PageHeader from '../../components/PageHeader.uvue'
@@ -171,11 +173,13 @@ async function loadUnread() {
     <!-- #endif -->
     <scroll-view
       scroll-y
-      class="tab-scroll"
+      class="tab-scroll ui-tab-scroll"
+      @scroll="onTabScroll"
       :refresher-enabled="true"
       :refresher-triggered="refreshing"
       refresher-background="transparent"
       :refresher-default-style="refreshTheme"
+      @refresherpulling="onTabPull"
       @refresherrefresh="pullRefresh"
     >
       <view class="tab-content ui-page-inset ui-tab-page-inset">

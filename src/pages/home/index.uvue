@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ModalMotion from "../../components/ModalMotion.uvue";
 import TabPage from '../../components/TabPage.uvue'
+import { useTabBarScroll } from '../../services/tab-bar-scroll.ts'
 import { appTextColor } from '../../services/app-layout.ts'
 
 import { buttonLabelClasses } from '../../services/button-label.ts'
@@ -24,6 +25,7 @@ import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
 import { isDark, themeClass, pageBackgroundColor } from '../../services/theme.ts'
 import { useRefreshTheme } from '../../services/refresh-theme.ts'
 const refreshTheme = useRefreshTheme()
+const { onTabScroll, onTabPull, tabBarInset } = useTabBarScroll()
 import { nextTick, computed, getCurrentInstance, reactive, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { homeCards, homeCardPreferences } from '../../services/home-cards.ts'
 import { homeDataRevision } from '../../services/home-refresh.ts'
@@ -102,6 +104,7 @@ const hidingCard = computed(() => cardToHide.value != null && (!!homeCardPrefere
 const orderDisabled = computed(() => !active || homeCardPreferences.loading || !!homeCardPreferences.busy || loading.value || businessSorting.value || quickNavEditing.value)
 const orderSignature = () => homeCardPreferences.items.map(item => item.cardKey + ':' + item.isEnabled + ':' + item.sortOrder).join('|')
 const cardOrder = useHomeCardOrder({
+  bottomInset: tabBarInset,
   rows: group => group === 'section' ? homeSections.value.filter(sectionVisible) : overviewOrderRows.value,
   disabled: () => orderDisabled.value || !!cardToHide.value,
   signature: orderSignature,
@@ -151,6 +154,7 @@ let dashboardScrollTop = 0
 let scrollBeforeHide: number | null = null
 function dashboardScrolled(event) {
   cardOrder.scrolled(event)
+  if (!cardOrder.dragging.value) onTabScroll(event)
   if (pageShown && Number.isFinite(event.detail.scrollTop)) dashboardScrollTop = Math.max(0, event.detail.scrollTop)
 }
 async function restoreDashboardScroll() {
@@ -1008,7 +1012,7 @@ function trendLines(points) {
     <!-- 保留状态栏与微信胶囊的安全空间。 -->
     <PageHeader title="" />
     <!-- #endif -->
-    <scroll-view :scroll-y="!quickNavDragging && !businessSorting && cardOrder.scrollEnabled()" :direction="quickNavDragging || businessSorting || !cardOrder.scrollEnabled() ? 'none' : 'vertical'" :scroll-top="cardScrollTop" @scroll="dashboardScrolled" :show-scrollbar="false" class="dashboard-scroll" :refresher-enabled="!quickNavEditing && !businessSorting && !cardOrder.dragging.value" :refresher-triggered="refreshing" refresher-background="transparent" :refresher-default-style="refreshTheme" @refresherrefresh="pullRefresh"
+    <scroll-view :scroll-y="!quickNavDragging && !businessSorting && cardOrder.scrollEnabled()" :direction="quickNavDragging || businessSorting || !cardOrder.scrollEnabled() ? 'none' : 'vertical'" :scroll-top="cardScrollTop" @scroll="dashboardScrolled" :show-scrollbar="false" class="dashboard-scroll ui-tab-scroll" :refresher-enabled="!quickNavEditing && !businessSorting && !cardOrder.dragging.value" :refresher-triggered="refreshing" refresher-background="transparent" :refresher-default-style="refreshTheme" @refresherpulling="onTabPull" @refresherrefresh="pullRefresh"
       ><view class="dashboard-content ui-page-inset ui-tab-page-inset">
         <view v-if="errorText" class="global-error" role="alert"
           ><text class="failure-text" :class="themeClass('failure-text')">{{ errorText }}</text
@@ -1273,7 +1277,7 @@ function trendLines(points) {
         <view v-if="section.cardKey === 'section.weread'" class="section-content ui-pad-xs">
           <WereadRecentCard :height="multiColumnCardHeight" :max-height="cardHeightLimit"
             :with-stats="mergeWeread" :refresh-disabled="interactionDisabled"
-            @scrolling="cardOrder.cancel()" :sorting="cardOrder.dragging.value === section.cardKey"
+            @scrolling="cardOrder.cancelPending()" :sorting="cardOrder.dragging.value === section.cardKey"
             :ref="el => { businessCardRefs[section.cardKey] = el }" :active="businessActive" :preparing="loading && !businessActive"
             :layout-visible="businessLayoutVisible" @visibility="businessVisibility[section.cardKey] = $event" />
         </view>

@@ -827,9 +827,19 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
       const box = element.getBoundingClientRect(), content = element.closest('.time-content').getBoundingClientRect();
       return { width: box.width, height: box.height, x: box.x - content.x, y: box.y - content.y };
     });
-    const before = { track: await trackGeometry(), tabbar: await tabbar.boundingBox(), add: await add.boundingBox() };
+    // 末分钟记录不足一像素，贴着视口下沿时浏览器会在点击过程中再次滚动定位。
+    // 先把它移到可点击的位置，再独立比较弹窗开关前后的底栏、时间轴和新增入口。
+    const trackBeforeScroll = await trackGeometry();
+    const addBeforeScroll = await add.boundingBox();
+    const lastRecord = page.getByRole('button', { name: /^编辑记录 一分钟回顾(?:，|$)/ });
+    await lastRecord.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    const scrollTop = await page.locator('.tab-scroll > .uni-scroll-view > .uni-scroll-view').evaluate(el => el.scrollTop);
+    const visibleHeight = scrollTop >= spacing.page * 2 ? spacing.tabBarCompactHeight : spacing.tabBarHeight - spacing.tabBarBottom;
+    await expect.poll(async () => (await tabbar.boundingBox())?.height).toBeCloseTo(visibleHeight, 2);
+    await waitForMotion(page);
+    const before = { track: trackBeforeScroll, tabbar: await tabbar.boundingBox(), add: addBeforeScroll };
     for (const entry of ['编辑记录 一分钟回顾', '新增时迹']) {
-      await page.getByRole('button', { name: entry === '新增时迹' ? entry : new RegExp('^' + entry + '(?:，|$)'), exact: entry === '新增时迹' }).click();
+      await (entry === '新增时迹' ? add : lastRecord).click();
       const dialog = page.getByRole('dialog', { name: entry === '新增时迹' ? '记录时间' : '编辑时迹', exact: true });
       await expect(dialog.getByRole('button', { name: '保存', exact: true })).toBeVisible();
       await expect(tabbar).toBeVisible();
@@ -867,6 +877,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await tabbar.getByText('时迹', { exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    await waitForMotion(page);
     await expectTabBarState(page, before.tabbar, false);
   });
 

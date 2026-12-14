@@ -3,6 +3,7 @@ import spacing from '../../../styles/spacing.json'
 import { cardDropIndex, projectCardLayout } from './home-card-order.ts'
 
 export function useHomeCardOrder(options: {
+  bottomInset: () => number;
   rows: (group: string) => any[];
   disabled: () => boolean;
   signature: () => string;
@@ -19,6 +20,9 @@ export function useHomeCardOrder(options: {
   let heldKey = '', moved = false
   let scrolling: ReturnType<typeof setInterval> | null = null
   let timer: ReturnType<typeof setTimeout> | null = null, suppressUntil = 0
+  function cancelPending() {
+    if (pending) cancel()
+  }
   function cancel() {
     revision++; pending = false
     if (heldKey) suppressUntil = Date.now() + 450
@@ -96,6 +100,8 @@ export function useHomeCardOrder(options: {
           if (!viewport || !rects.some(rect => rect.key === key) || rects.length < 2) return
           contentHeight = result?.[1]?.height || 0
           maxScroll = Math.max(0, contentHeight - viewport.height)
+          // 拖动期间底栏不会收放。只提前边缘滚动的触发位置，保留完整滚动范围。
+          const bottomEdge = viewport.bottom - options.bottomInset() - spacing.controlMin
           pending = false; dragging.value = target.value = key; group.value = cardGroup
           scrollTop.value = actualScroll
           update()
@@ -103,7 +109,7 @@ export function useHomeCardOrder(options: {
             if (!valid()) { cancel(); return }
             if (!moved) return
             const step = lastY < viewport.top + spacing.controlMin ? -spacing.inline
-              : lastY > viewport.bottom - spacing.controlMin ? spacing.inline : 0
+              : lastY > bottomEdge ? spacing.inline : 0
             if (step) scrollTop.value = Math.max(0, Math.min(maxScroll, actualScroll + step))
           }, 40)
         })
@@ -193,5 +199,5 @@ export function useHomeCardOrder(options: {
     void options.save(cardGroup, keys)
   }
   onUnmounted(cancel)
-  return { dragging, target, previewKeys, ordered, contentStyle, scrollTop, start, mouseStart, move, finish, cancel, scrolled, style, scrollEnabled, keyboard, clickBlocked, openActions: options.openActions }
+  return { dragging, target, previewKeys, ordered, contentStyle, scrollTop, start, mouseStart, move, finish, cancel, cancelPending, scrolled, style, scrollEnabled, keyboard, clickBlocked, openActions: options.openActions }
 }

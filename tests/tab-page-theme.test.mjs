@@ -13,13 +13,24 @@ const { initScopedPreContext } = require('@dcloudio/uni-cli-shared/dist/preproce
 
 const read = path => readFile(path, 'utf8')
 const colors = JSON.parse(await read('src/theme.json'))
-const source = (await read('src/services/theme.ts')).split('let initialized = false')[0]
-  .replace(/^import .*\n/gm, '').replace(/export /g, '')
-const { code } = transformSync(source, { loader: 'ts' })
+const tabs = JSON.parse(await read('src/services/tab-bar.generated.json'))
 
-test('Tab 页面底色服从应用设置：手动主题优先于系统，缓存页面随主题实时更新', () => {
-  const { theme, pageBackgroundColor } = new Function('computed', 'reactive', 'colors',
-    code + '\nreturn { theme, pageBackgroundColor };')(computed, reactive, colors)
+async function compile(path, platform) {
+  const context = initScopedPreContext(platform, {}, undefined, true).preUVueContext
+  const source = preprocess(await read(path), context, { type: 'js' })
+    .replace(/^import .*\n/gm, '').replace(/export /g, '')
+  return transformSync(source, { loader: 'ts', define: { 'import.meta.hot': 'hot' } }).code
+}
+
+async function loadTheme(platform, { uni, hot, palette = colors } = {}) {
+  const code = await compile('src/services/theme.ts', platform)
+  return new Function('computed', 'reactive', 'colors', 'tabs', 'uni', 'hot', 'document',
+    code + '\nreturn { theme, pageBackgroundColor, isDark, initializeTheme, setThemeMode, refreshNativeTheme };')(
+      computed, reactive, palette, tabs, uni, hot, { documentElement: { style: { setProperty() {} } } })
+}
+
+test('Tab 页面底色服从应用设置：手动主题优先于系统，缓存页面随主题实时更新', async () => {
+  const { theme, pageBackgroundColor } = await loadTheme('h5')
   for (const system of ['dark', 'light']) {
     theme.system = system
     for (const mode of ['light', 'dark', 'system']) {
@@ -28,6 +39,43 @@ test('Tab 页面底色服从应用设置：手动主题优先于系统，缓存�
       assert.equal(pageBackgroundColor.value, colors[expected].backgroundColor, `${system}/${mode}`)
     }
   }
+})
+
+test('H5 热更新后缓存页与新页面共用手动选择和系统监听，旧回调采用最新图标配色', async () => {
+  const hot = { data: {} }, listeners = [], icons = []
+  let saved = 'dark'
+  const uni = {
+    getAppBaseInfo: () => ({ theme: 'light' }),
+    getStorageSync: () => saved,
+    setStorageSync: (_, value) => { saved = value },
+    onThemeChange: fn => listeners.push(fn),
+    setTabBarStyle() {},
+    setNavigationBarColor() {},
+    setTabBarItem: item => { icons[item.index] = item },
+  }
+  const cached = await loadTheme('h5', { hot, uni })
+  cached.initializeTheme()
+  assert.equal(cached.isDark.value, true)
+  const palette = { ...colors, dark: { ...colors.dark, tabSelectedColor: '#fafafa' } }
+  const active = await loadTheme('h5', { hot, uni, palette })
+  // 热更新不会重新触发应用启动，新模块在首次渲染时就要有正确主题。
+  assert.equal(active.theme, cached.theme)
+  assert.equal(active.pageBackgroundColor.value, colors.dark.backgroundColor)
+  active.initializeTheme()
+  assert.equal(listeners.length, 1)
+  listeners[0]({ theme: 'light' })
+  assert.equal(active.isDark.value, true)
+  assert.equal(icons.length, tabs.length)
+  assert.ok(icons.every(item => item.selectedIconPath.endsWith('-active-dark.png?v=fafafa')))
+  active.setThemeMode('light')
+  assert.equal(cached.pageBackgroundColor.value, colors.light.backgroundColor)
+  listeners[0]({ theme: 'dark' })
+  assert.equal(active.isDark.value, false)
+  cached.setThemeMode('system')
+  assert.equal(active.isDark.value, true)
+  listeners[0]({ theme: 'light' })
+  assert.equal(active.isDark.value, false)
+  assert.equal(cached.isDark.value, false)
 })
 
 test('微信在页面脚本运行前可解析窗口底色，四个 Tab 延迟注入编辑及解锁弹窗', async () => {
@@ -55,7 +103,6 @@ test('微信在页面脚本运行前可解析窗口底色，四个 Tab 延迟注
 })
 
 test('四个 Tab 的微信背景配置位于页面首节点，同时覆盖窗口与页面根背景', async () => {
-  const tabs = JSON.parse(await read('src/services/tab-bar.generated.json'))
   for (const tab of tabs) {
     const { descriptor } = parse(await read('src/' + tab.pagePath + '.uvue'))
     const nodes = baseParse(descriptor.template.content).children.filter(node => node.type === 1)
@@ -69,19 +116,14 @@ test('四个 Tab 的微信背景配置位于页面首节点，同时覆盖窗口
 })
 
 async function nativeThemeLifecycle(platform) {
-  const context = initScopedPreContext(platform, {}, undefined, true).preUVueContext
-  const compile = async path => transformSync(preprocess(await read(path), context, { type: 'js' })
-    .replace(/^import .*\n/gm, '').replace(/export /g, ''), { loader: 'ts' }).code
   const backgrounds = [], loads = [], shows = [], ticks = []
-  const { theme, isDark, refreshNativeTheme } = new Function('computed', 'reactive', 'colors', 'tabs', 'uni',
-    await compile('src/services/theme.ts') + '\nreturn { theme, isDark, refreshNativeTheme };')(
-      computed, reactive, colors, [], {
-        setBackgroundColor: ({ backgroundColor, backgroundColorTop, backgroundColorBottom }) =>
-          backgrounds.push({ backgroundColor, backgroundColorTop, backgroundColorBottom }),
-        setNavigationBarColor: () => {},
-      })
+  const { theme, isDark, refreshNativeTheme } = await loadTheme(platform, { uni: {
+    setBackgroundColor: ({ backgroundColor, backgroundColorTop, backgroundColorBottom }) =>
+      backgrounds.push({ backgroundColor, backgroundColorTop, backgroundColorBottom }),
+    setNavigationBarColor: () => {},
+  } })
   new Function('computed', 'nextTick', 'onLoad', 'onShow', 'isDark', 'refreshNativeTheme',
-    await compile('src/services/refresh-theme.ts') + '\nuseRefreshTheme();')(
+    await compile('src/services/refresh-theme.ts', platform) + '\nuseRefreshTheme();')(
       computed, callback => ticks.push(callback), callback => loads.push(callback),
       callback => shows.push(callback), isDark, refreshNativeTheme)
   return { theme, backgrounds, loads, shows, ticks }

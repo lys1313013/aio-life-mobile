@@ -5,7 +5,30 @@ import tabs from './tab-bar.generated.json'
 export type ThemeAppearance = 'light' | 'dark'
 export type ThemeMode = 'system' | ThemeAppearance
 const storageKey = 'aio-life-mobile.theme.v1'
-export const theme = reactive({ mode: 'system' as ThemeMode, system: 'light' })
+
+function createThemeRuntime() {
+  return {
+    theme: reactive({ mode: 'system' as ThemeMode, system: 'light' }),
+    initialized: false,
+    apply: applyNativeTheme
+  }
+}
+
+function getThemeRuntime(): ReturnType<typeof createThemeRuntime> {
+  // #ifdef WEB
+  // Vite 只重建当前页时，缓存 Tab 和系统主题监听仍引用旧模块。
+  // 保留同一个响应式对象和注册状态，监听回调使用最新的配色及菜单。
+  if (import.meta.hot) {
+    const shared = import.meta.hot.data.themeRuntime ??= createThemeRuntime()
+    shared.apply = applyNativeTheme
+    return shared
+  }
+  // #endif
+  return createThemeRuntime()
+}
+
+const runtime = getThemeRuntime()
+export const theme = runtime.theme
 export const isDark = computed(
   () => (theme.mode === 'system' ? theme.system : theme.mode) === 'dark'
 )
@@ -16,7 +39,6 @@ export const pageBackgroundColor = computed(
 export function themePalette(appearance?: ThemeAppearance) {
   return isThemeDark(appearance) ? colors.dark : colors.light
 }
-let initialized = false
 
 // 与底栏资源生成器的深色文件名一致；微信页面底栏和 H5 / App 共用。
 export function tabIconPath(path: string, dark: boolean): string {
@@ -30,11 +52,9 @@ function applyNativeTheme() {
   uni.setAppTheme({ theme: theme.mode === 'system' ? 'auto' : theme.mode })
   // #endif
   // #ifdef WEB
-  // 当前 H5 的 useTabBar 在 darkmode 下复制主题状态，setTabBarStyle 未同步到渲染实例。
-  // 仅 Web 用 CSS 变量同步底栏，其他平台仍使用原生 API。
+  // Web 原生选择器使用页面表面色，不跟随底栏的玻璃材质。
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
-  document.documentElement.style.setProperty('--aio-tab-background', dark ? '#1c1e22' : '#ffffff')
-  document.documentElement.style.setProperty('--aio-tab-border', dark ? '#1c1e22' : '#ffffff')
+  document.documentElement.style.setProperty('--aio-picker-background', palette.surfaceColor)
   document.documentElement.style.setProperty('--aio-native-text', dark ? '#eeeeef' : '#27272a')
   document.documentElement.style.setProperty('--aio-native-surface-rgb', dark ? '28, 30, 34' : '255, 255, 255')
   document.documentElement.style.setProperty('--aio-native-border', dark ? '#45474d' : '#d4d4d8')
@@ -53,9 +73,9 @@ function applyNativeTheme() {
     let iconPath = tabIconPath(tab.iconPath, dark)
     let selectedIconPath = tabIconPath(tab.selectedIconPath, dark)
     // #ifdef WEB
-    // setTabBarItem 的相对路径会按当前页面解析；H5 静态资源从站点根目录读取。
-    iconPath = '/' + iconPath.replace(/^\/+/, '')
-    selectedIconPath = '/' + selectedIconPath.replace(/^\/+/, '')
+    // PNG 路径不随配色改变，按生成图标的颜色区分 H5 缓存。
+    iconPath = '/' + iconPath.replace(/^\/+/, '') + '?v=' + palette.tabColor.slice(1)
+    selectedIconPath = '/' + selectedIconPath.replace(/^\/+/, '') + '?v=' + palette.tabSelectedColor.slice(1)
     // #endif
     uni.setTabBarItem({
       index,
@@ -81,8 +101,8 @@ function applyNativeTheme() {
 }
 
 export function initializeTheme() {
-  if (initialized) return
-  initialized = true
+  if (runtime.initialized) return
+  runtime.initialized = true
   theme.system = uni.getAppBaseInfo().theme === 'dark' ? 'dark' : 'light'
   // #ifdef APP
   theme.system = uni.getDeviceInfo().osTheme === 'dark' ? 'dark' : 'light'
@@ -94,17 +114,17 @@ export function initializeTheme() {
   } catch (_) {
     /* 存储不可读时仍可跟随系统 */
   }
-  applyNativeTheme()
+  runtime.apply()
   // #ifndef APP
   uni.onThemeChange((event) => {
     theme.system = event.theme
-    applyNativeTheme()
+    runtime.apply()
   })
   // #endif
   // #ifdef APP
   uni.onOsThemeChange((event) => {
     theme.system = event.osTheme
-    applyNativeTheme()
+    runtime.apply()
   })
   // #endif
 }
@@ -116,7 +136,7 @@ export function setThemeMode(mode: ThemeMode) {
     throw new Error('无法保存主题，请检查设备存储后重试')
   }
   theme.mode = mode
-  applyNativeTheme()
+  runtime.apply()
 }
 
 // 简单类选择器兼容 Vapor；所有页面共用同一份响应式主题。
@@ -140,5 +160,5 @@ export function themeClass(classes, appearance?: ThemeAppearance) {
 }
 
 export function refreshNativeTheme() {
-  applyNativeTheme()
+  runtime.apply()
 }

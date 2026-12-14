@@ -44,6 +44,7 @@ onHide(invalidateUnlocks)
 @use 'styles/platform' as *;
 @use './styles/typography' as *;
 @use './styles/spacing-tokens' as *;
+@use './styles/tab-bar' as tab;
 /* Vapor 使用简单类选择器；主题色显式传递，不依赖浏览器 DOM。 */
 // 容器使用统一正文尺度；文字节点另行显式引用，兼容不继承样式的 App 端。
 .page, .tab-page, .dashboard-page, .mobile-page, .modal-panel {
@@ -168,8 +169,47 @@ onHide(invalidateUnlocks)
 :global(.aio-theme-transition .mobile-switch-thumb) { transition: none !important; }
 :global(.aio-theme-transition .mobile-switch-disabled) { opacity: 1 !important; }
 page { min-height: 100%; }
-:global(.uni-tabbar) { background-color: var(--aio-tab-background, #ffffff) !important; }
-:global(.uni-tabbar-border) { background-color: var(--aio-tab-border, #ffffff) !important; }
+// 框架自带的导航仍负责路由。原生栏有内联尺寸和底部安全区，视觉层只计算一次。
+:global(.uni-tabbar) {
+  @include tab.row;
+  margin: 0 auto;
+  bottom: calc($space-tabBarBottom + env(safe-area-inset-bottom)) !important;
+  padding-bottom: $space-micro !important;
+  @include tab.surface;
+}
+:global(.uni-tabbar-border) { display: none; }
+:global(.uni-tabbar::before) {
+  @include tab.selection;
+  content: '';
+  position: absolute;
+  // 玻璃片略小于按钮，移动步长仍按完整的触控宽度计算。
+  top: $space-micro + $space-tight;
+  bottom: $space-micro + $space-tight;
+  left: $space-detail * 2;
+  width: calc((100% - 2 * $space-detail) / var(--aio-tab-count, 4) - 2 * $space-detail);
+  transform: translateX(calc((100% + 2 * $space-detail) * var(--aio-tab-index, 0)));
+  transition: transform 320ms cubic-bezier(.22, .86, .28, 1.08);
+}
+:global(.aio-tab-dark) { @include tab.surface(true); }
+:global(.aio-tab-dark::before) { @include tab.selection(true); }
+:global(.aio-tab-compact) { @include tab.compact; }
+:global(.uni-tabbar__item) { min-height: $space-controlMin; cursor: pointer; }
+:global(.uni-tabbar__item:focus-visible) {
+  outline: $space-micro solid currentColor;
+  outline-offset: -$space-micro;
+  border-radius: $space-tabBarHeight;
+}
+:global(.uni-tabbar__bd) { height: 100% !important; }
+:global(.uni-tabbar__icon) { @include tab.icon; }
+:global(.uni-tabbar__label) {
+  @include tab.label;
+  @include type-style('navigation-tab', !important);
+  margin-top: $space-micro !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :global(.uni-tabbar), :global(.uni-tabbar::before),
+  :global(.uni-tabbar__icon), :global(.uni-tabbar__label) { transition: none; }
+}
 /* uni-app x H5 系统图片预览默认 999，需高于编辑弹窗（1100）。 */
 :global(uni-page[data-page="uni:previewImage"]) { z-index: 1400 !important; }
 /* 原生 Web picker 的默认层级低于编辑弹窗。 */
@@ -177,10 +217,10 @@ page { min-height: 100%; }
 /* 验证成功等轻提示需要显示在编辑弹窗上方。 */
 :global(uni-toast) { z-index: 1300; }
 /* 弹层挂载到 body，滚轮、遮罩和操作栏必须统一跟随应用主题，不能混入系统配色。 */
-:global(.uni-picker-container) { --uni-picker-arrow-color: var(--aio-tab-background, #ffffff); }
+:global(.uni-picker-container) { --uni-picker-arrow-color: var(--aio-picker-background, #ffffff); }
 :global(.uni-picker-select), :global(.uni-picker-custom),
 :global(.uni-picker-content), :global(.uni-picker-header) {
-  background-color: var(--aio-tab-background, #ffffff) !important;
+  background-color: var(--aio-picker-background, #ffffff) !important;
   color: var(--aio-native-text, #27272a) !important;
 }
 :global(.uni-picker-item), :global(.uni-picker-action-cancel) { color: var(--aio-native-text, #27272a) !important; }
@@ -201,8 +241,14 @@ page { min-height: 100%; }
 :global(.uni-picker-container .uni-picker-view-indicator::after) {
   border-color: var(--aio-native-border, #d4d4d8) !important;
 }
-/* Web 的页面容器已扣除 tabBar 高度，移除框架重复的底部占位。 */
-uni-app.uni-app--showtabbar uni-page-body::after { display: none; }
+/* 滚动内容延伸至玻璃下方，末行由 ui-tab-page-inset 预留完整的底栏空间。 */
+:global(uni-app.uni-app--showtabbar uni-page-wrapper) { height: 100%; }
+:global(uni-app.uni-app--showtabbar uni-page-body::after) { display: none; }
+// H5 实际滚动节点在 scroll-view 内两层。自动定位与键盘聚焦要避开底栏，
+// 仅作用于穿过底栏的主滚动区，避免影响内嵌列表和已经避让底栏的时间轴。
+:global(.ui-tab-scroll > .uni-scroll-view > .uni-scroll-view) {
+  scroll-padding-bottom: calc($space-tabBarHeight + env(safe-area-inset-bottom));
+}
 /* #endif */
 .navigation-button, .date-step, .text-action, .signout-button, .icon-button, .primary-button, .cancel-button, .confirm-button, .retry-button { @include borderless-button; }
 </style>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ModalMotion from "../../components/ModalMotion.uvue";
 import TabPage from '../../components/TabPage.uvue'
+import { useTabBarScroll } from '../../services/tab-bar-scroll.ts'
 import { buttonLabelClasses } from '../../services/button-label.ts'
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
@@ -35,6 +36,7 @@ import { useRefreshTheme } from "../../services/refresh-theme.ts";
 import { isDark, themeClass, pageBackgroundColor } from "../../services/theme.ts";
 
 const refreshTheme = useRefreshTheme();
+const { onTabScroll, onTabPull } = useTabBarScroll()
 const catalog = ref<any[]>([]);
 const query = ref("");
 const searchOpen = ref(false);
@@ -294,12 +296,14 @@ async function save() {
     </PageHeader>
     <scroll-view
       scroll-y
-      class="tab-scroll"
+      class="tab-scroll ui-tab-scroll"
+      @scroll="onTabScroll"
       :show-scrollbar="false"
       :refresher-enabled="!editing && !saving"
       :refresher-triggered="refreshing"
       refresher-background="transparent"
       :refresher-default-style="refreshTheme"
+      @refresherpulling="onTabPull"
       @refresherrefresh="refresh"
     >
       <view class="life-content ui-page-inset ui-tab-page-inset">

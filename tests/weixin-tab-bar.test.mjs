@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { computed, ref } from 'vue';
 import { transformSync } from 'esbuild';
@@ -107,6 +109,9 @@ test('四个微信 tab 共用页面容器：底栏在文档流，弹层全屏且
   for (const tab of tabs) {
     const page = read('src/' + tab.pagePath + '.uvue');
     assert.match(page, new RegExp('<TabPage page-path="' + tab.pagePath + '">'));
+    assert.doesNotMatch(page, /tabCompact/);
+    assert.match(page, /useTabBarScroll\(\)/);
+    assert.match(page, /@scroll="onTabScroll"|onTabScroll\(event\)/);
     assert.doesNotMatch(page, /tabPageStyle|useTabPage/);
   }
   const shell = read('src/components/TabPage.uvue');
@@ -115,6 +120,10 @@ test('四个微信 tab 共用页面容器：底栏在文档流，弹层全屏且
   const bar = read('src/components/PageTabBar.uvue');
   assert.doesNotMatch(bar, /mask|blur|padding-top|position: fixed/);
   assert.match(bar, /padding-bottom: env\(safe-area-inset-bottom\)/);
+  assert.match(bar, /height: \$space-tabBarHeight/);
+  assert.match(bar, /inject\('tabCompact', ref\(false\)\)/);
+  assert.match(bar, /'page-tab-compact': compact/);
+  assert.match(bar, /@include tab\.selection/);
   assert.match(bar, /isDark.value \? colors.dark : colors.light/);
   assert.doesNotMatch(read('src/custom-tab-bar/index.wxml'), /<view|<image/);
   for (const file of ['src/services/modal-presence.ts', 'src/services/theme.ts', 'src/components/AdaptiveModal.uvue', 'src/components/TimeEndPicker.uvue']) {
@@ -128,4 +137,27 @@ test('底栏配置只来自 pages.json，开启微信 custom 保留系统路由'
   const pages = JSON.parse(read('src/pages.json').replace(/^\s*\/\/.*$/gm, ''));
   assert.deepEqual(tabs, pages.tabBar.list);
   assert.match(read('src/pages.json'), /\/\/ #ifdef MP-WEIXIN\s+"custom": true/);
+});
+
+test('重复生成相同的底栏菜单不触发 H5 热更新，菜单变化仍写入新内容', t => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'tab-bar-generator-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(join(dir, 'scripts'));
+  fs.mkdirSync(join(dir, 'src/services'), { recursive: true });
+  const script = join(dir, 'scripts/generate-weixin-tab-bar.cjs');
+  const menu = join(dir, 'src/services/tab-bar.generated.json');
+  fs.copyFileSync('scripts/generate-weixin-tab-bar.cjs', script);
+  const generate = list => {
+    fs.writeFileSync(join(dir, 'src/pages.json'), JSON.stringify({ tabBar: { list } }));
+    const result = spawnSync(process.execPath, [script], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+  };
+  generate(tabs);
+  fs.utimesSync(menu, 1, 1);
+  const before = fs.statSync(menu).mtimeMs;
+  generate(tabs);
+  assert.equal(fs.statSync(menu).mtimeMs, before);
+  const changed = tabs.map((tab, index) => index ? tab : { ...tab, text: '模拟首页' });
+  generate(changed);
+  assert.deepEqual(JSON.parse(read(menu)), changed);
 });

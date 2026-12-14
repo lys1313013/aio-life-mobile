@@ -156,7 +156,9 @@ for (const width of [390, 768, 1440]) {
       await expect(darkModeSwitch).toBeEnabled();
       await expect(darkModeSwitch).toHaveAttribute('aria-checked', String(selected === '深色'));
       await page.getByRole('button', { name: '返回', exact: true }).last().click();
-      await expect(page.locator('uni-tabbar .uni-tabbar')).toHaveCSS('background-color', selected === '深色' ? 'rgb(28, 30, 34)' : 'rgb(255, 255, 255)');
+      const bar = page.getByRole('navigation', { name: '底部导航' });
+      await expect(bar).toHaveCSS('background-color', selected === '深色' ? 'rgba(30, 30, 30, 0.34)' : 'rgba(255, 255, 255, 0.34)');
+      await expect(bar.locator('[aria-current="page"]')).toHaveText('我');
       const menu = await page.locator('.menu-row').first().boundingBox();
       expect(menu.height).toBeLessThanOrEqual(60);
       await page.screenshot({ path: `test-results/profile-manual-${width}-${system}.png`, fullPage: true });

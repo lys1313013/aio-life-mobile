@@ -24,11 +24,12 @@
   @if not map.has-key(tokens.$type-tracking, $name) { @error 'Unknown typography tracking: #{$name}'; }
   @return map.get(tokens.$type-tracking, $name);
 }
-@mixin type-style($role) {
+// H5 框架的原生控件可能写入内联排版，按需覆盖。
+@mixin type-style($role, $priority: null) {
   $style: type-role($role);
-  font-size: map.get($style, size);
-  font-weight: map.get($style, weight);
-  line-height: map.get($style, line-height);
+  font-size: map.get($style, size) $priority;
+  font-weight: map.get($style, weight) $priority;
+  line-height: map.get($style, line-height) $priority;
 }
 
 // 在本组件规则之前生成基础文字类，允许后续语义/状态规则正常覆盖。

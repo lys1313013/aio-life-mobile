@@ -2,6 +2,7 @@
 import ModalMotion from "../../components/ModalMotion.uvue";
 import CalendarPicker from '../../components/CalendarPicker.uvue';
 import TabPage from '../../components/TabPage.uvue'
+import { useTabBarScroll } from '../../services/tab-bar-scroll.ts'
 import { currentPageAccess, usePageRefresh } from '../../services/page-refresh.ts'
 import { buttonLabelClasses } from '../../services/button-label.ts'
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
@@ -10,6 +11,7 @@ import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
 import { isDark, themeClass, pageBackgroundColor } from '../../services/theme.ts'
 import { useRefreshTheme } from '../../services/refresh-theme.ts'
 const refreshTheme = useRefreshTheme()
+const { onTabScroll, onTabPull } = useTabBarScroll()
 import { takeRecordChange } from '../../services/time-changes.ts'
 import { nextTick, computed, ref, getCurrentInstance, onMounted, watch } from 'vue'
 import { useWindowResize } from '../../services/window-resize.ts'
@@ -347,7 +349,7 @@ function closeEditor() {
   <page-meta :background-color="pageBackgroundColor" :background-color-top="pageBackgroundColor" :background-color-bottom="pageBackgroundColor" :root-background-color="pageBackgroundColor" :page-style="'background-color: ' + pageBackgroundColor + ';'" />
   <!-- #endif -->
   <TabPage page-path="pages/time/index">
-  <view class="tab-page" :class="themeClass('tab-page')">
+  <view class="tab-page time-page" :class="themeClass('tab-page')">
     <PageHeader title="时迹" compact-actions :content-min-width="timeHeaderLayout.contentMinWidth" :actions-min-width="timeHeaderLayout.actionsMinWidth">
       <template #default>
       <view class="date-switch" :class="themeClass('date-switch')">
@@ -377,10 +379,12 @@ function closeEditor() {
     <scroll-view
       scroll-y
       class="tab-scroll"
+      @scroll="onTabScroll"
       :refresher-enabled="true"
       :refresher-triggered="refreshing"
       refresher-background="transparent"
       :refresher-default-style="refreshTheme"
+      @refresherpulling="onTabPull"
       @refresherrefresh="pullRefresh"
     >
       <view class="tab-content time-content ui-page-inset ui-tab-page-inset">
@@ -508,6 +512,11 @@ function closeEditor() {
 
 // 顶部工具栏与正文只留细节间距，页面左右仍由 ui-page-inset 负责。
 .time-content { max-width: $space-contentMax; padding-top: $space-detail; }
+/* #ifdef WEB || MP-WEIXIN */
+// 时间轴按可见视口完整铺满一天。预留展开高度，收缩时不改变刻度或新增按钮位置。
+.time-page { position: relative; height: 0; margin-bottom: calc($space-tabBarHeight + env(safe-area-inset-bottom)); }
+.time-content { padding-bottom: $space-page; }
+/* #endif */
 // 条件内容使用可参与原生布局的容器，避免 Vapor 多根模板块丢失正文。
 .time-body, .time-statistics-content { width: 100%; }
 /* #ifdef APP */

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
 import { transform } from 'esbuild'
+const spacing = JSON.parse(await readFile(new URL('../src/styles/spacing.json', import.meta.url), 'utf8'))
 const source = await readFile(new URL('../src/pages/home/services/home-card-order.ts', import.meta.url), 'utf8')
 const { mergeVisibleCardOrder, closestCard, cardDropIndex, projectCardLayout } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'))
 const items = ['time', 'links', 'goal', 'reading', 'movie'].map((key, sortOrder) => ({ cardKey: 'section.' + key, group: 'section', isEnabled: (key !== 'links') ? 1 : 0, sortOrder }))
@@ -59,14 +60,14 @@ async function harness(web, rows = rects, weixin = false) {
   let version = 'A', disabled = false, measure, sequence = 0
   const fixture = {
     ref: value => ({ value }), getCurrentInstance: () => null, onUnmounted() {}, cardDropIndex, projectCardLayout,
-    spacing: { detail: 4, inline: 8, controlMin: 44 },
+    spacing,
     setTimeout: fn => { const id = ++sequence; timers.set(id, fn); return id }, clearTimeout: id => timers.delete(id),
     setInterval: fn => { const id = ++sequence; intervals.set(id, fn); return id }, clearInterval: id => intervals.delete(id),
     window: { addEventListener: (key, fn) => listeners.set(key, fn), removeEventListener: key => listeners.delete(key) },
     uni: { vibrateShort() {}, createSelectorQuery: () => ({ in() { return this }, select() { return this }, selectAll(selector) { selectors.push(selector); return this }, boundingClientRect() { return this }, exec(fn) { measure = fn } }) },
   }
   const create = new Function(...Object.keys(fixture), js + '\nreturn useHomeCardOrder')(...Object.values(fixture))
-  const order = create({ rows: () => rows.map(rect => ({ cardKey: rect.key })), disabled: () => disabled, signature: () => version, save: async (group, keys) => saves.push({ group, keys }), openActions: key => actions.push(key) })
+  const order = create({ bottomInset: () => web || weixin ? spacing.tabBarHeight : 0, rows: () => rows.map(rect => ({ cardKey: rect.key })), disabled: () => disabled, signature: () => version, save: async (group, keys) => saves.push({ group, keys }), openActions: key => actions.push(key) })
   const point = (x, y) => ({ touches: [{ clientX: x, clientY: y }], preventDefault() {}, stopPropagation() {} })
   function measured() { measure([{ top: 0, bottom: 700, height: 700 }, { height: 1500 }, rows.map(rect => ({ ...rect, id: 'home-order-' + rect.key }))]) }
   function held() { for (const [id, fn] of timers) { timers.delete(id); fn() } }
@@ -79,6 +80,16 @@ test('微信从首页跨组件测量卡片，H5 保持普通选择器', async ()
   weixin.begin(); web.begin()
   assert.deepEqual(weixin.selectors, ['.dashboard-content >>> .home-order-section'])
   assert.deepEqual(web.selectors, ['.home-order-section'])
+})
+test('整卡拖动到悬浮底栏上沿就能滚动，App 按原生页面下沿计算', async () => {
+  for (const [web, weixin] of [[true, false], [false, true], [false, false]]) {
+    const h = await harness(web, rects, weixin)
+    h.begin()
+    h.order.move(h.point(100, 620))
+    for (const fn of h.intervals.values()) fn()
+    assert.equal(h.order.scrollTop.value, web || weixin ? 8 : 0)
+    h.order.cancel()
+  }
 })
 for (const web of [true, false]) {
   test(`首页 ${web ? 'H5' : '原生'} 拖动跨列，松手仅提交一次，取消不保存`, async () => {
@@ -168,4 +179,19 @@ for (const web of [true, false]) test(`首页 ${web ? 'H5' : '原生'} 拖动预
   assert.deepEqual(h.saves[0].keys, preview)
   assert.deepEqual(h.order.previewKeys.value, [])
   assert.deepEqual(h.order.contentStyle('section.time'), {})
+})
+
+test('书架横向滚动只取消待触发的长按，惯性滚动不重复更新排序预览', async () => {
+  const h = await harness(false, rects, true)
+  h.order.start('section', 'section.time', h.point(100, 170))
+  assert.equal(h.timers.size, 1)
+  h.order.cancelPending()
+  assert.equal(h.timers.size, 0)
+  const preview = h.order.previewKeys.value
+  h.order.cancelPending()
+  assert.equal(h.order.previewKeys.value, preview)
+  h.begin()
+  h.order.cancelPending()
+  assert.equal(h.order.dragging.value, 'section.time')
+  h.order.cancel()
 })
