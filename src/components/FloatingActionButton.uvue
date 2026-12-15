@@ -49,12 +49,14 @@ function activate() {
       :loading="loading"
       @click="activate"
     >
-      <AppIcon v-if="!loading" name="ant-design:plus-outlined" :size="24" :color="isDark ? '#e5e7eb' : '#525866'" />
+      <AppIcon v-if="!loading" name="ant-design:plus-outlined" :size="24" :color="isDark ? '#ffffff' : '#202939'" />
     </button>
   </view>
 </template>
 <style scoped lang="scss">
 @use '../styles/platform' as *;
+@use '../styles/spacing-tokens' as *;
+@use '../styles/theme-tokens' as *;
 @use '../styles/typography' as *;
 @use '../styles/floating-action';
 @include type-utilities('body');
@@ -79,15 +81,25 @@ function activate() {
   padding: 0;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(82, 88, 102, 0.15);
-  color: #525866;
-  @include button-background(rgba(255, 255, 255, 0.85));
+  border: 0;
+  color: #202939;
+  @include button-background(rgba($theme-surface-light, 0.4));
+  // 留白处只保留轻微反光，滚动到封面时由下方内容透色。
+  background-image: linear-gradient(145deg,
+    rgba(255, 255, 255, 0.64), rgba(255, 255, 255, 0.08) 48%, rgba($theme-accent-light, 0.07));
   box-shadow:
-    0 4px 16px rgba(0, 0, 0, 0.15),
-    inset 0 1px 0 rgba(255, 255, 255, 0.2);
-  transition:
-    transform 0.16s,
-    box-shadow 0.16s;
+    0 $space-detail $space-section rgba(33, 53, 96, 0.1),
+    0 $space-hairline $space-tight rgba(16, 32, 70, 0.05);
+  /* #ifdef APP */
+  backdrop-filter: blur(12px);
+  /* #endif */
+  /* #ifdef WEB || MP-WEIXIN */
+  // 部分内嵌 WebKit 只识别前缀，构建时需保留这条声明。
+  /* autoprefixer: ignore next */
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  backdrop-filter: blur(12px) saturate(160%);
+  /* #endif */
+  @include borderless-button;
   @include floating-action.size;
 }
 .floating-action-disabled {
@@ -95,21 +107,30 @@ function activate() {
 }
 
 .floating-action-dark {
-  color: #e5e7eb;
-  @include button-background(rgba(255, 255, 255, 0.08));
-  border-color: rgba(255, 255, 255, 0.22);
-  box-shadow:
-    0 4px 16px rgba(0, 0, 0, 0.25),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  @include button-background(rgba($theme-surface-dark, 0.55));
+  background-image: linear-gradient(145deg,
+    rgba(255, 255, 255, 0.1), transparent 52%, rgba($theme-accent-dark, 0.09));
+  box-shadow: 0 $space-detail $space-section rgba(0, 0, 0, 0.25);
 }
 
 /* #ifdef WEB || MP-WEIXIN */
-.floating-action {
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+// 无背景模糊时适当提高遮盖度，避免下方文字干扰加号。
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .floating-action { @include button-background(rgba($theme-surface-light, 0.65)); }
+  .floating-action-dark { @include button-background(rgba($theme-surface-dark, 0.7)); }
 }
-.floating-action::after {
-  border: 0;
+@media (prefers-reduced-transparency: reduce) {
+  .floating-action {
+    @include button-background($theme-surface-light);
+    background-image: none;
+    /* autoprefixer: ignore next */
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .floating-action-dark {
+    @include button-background($theme-surface-dark);
+  }
 }
 /* #endif */
 /* #ifdef WEB */
