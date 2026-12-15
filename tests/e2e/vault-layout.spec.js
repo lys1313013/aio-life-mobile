@@ -44,8 +44,16 @@ for(const width of [390,820,1280])for(const theme of ['light','dark']){
     await page.goto('/#/pages/vault/index');
     const skeleton=page.getByRole('status',{name:'正在加载密码记录',exact:true});
     await expect(skeleton).toBeVisible();
-    const skeletonHeight=(await skeleton.locator('.vault-card').first().boundingBox()).height;
-    state.release();state.hold=null;
+    const categoriesLoading = page.getByRole('status', { name: '正在加载密码分类', exact: true });
+    let firstPlaceholder, categoryPlaceholder;
+    try {
+      await expect(categoriesLoading).toBeVisible();
+      await expect(categoriesLoading.locator('.vault-tab-line')).toHaveCount(5);
+      await expect(categoriesLoading.getByRole('button')).toHaveCount(0);
+      categoryPlaceholder = await stableBox(categoriesLoading);
+      firstPlaceholder = await stableBox(skeleton.locator('.vault-card').first());
+      await page.screenshot({ path: testInfo.outputPath('vault-loading.png') });
+    } finally { state.release(); state.hold = null; }
     const cards=page.locator('.vault-card[role="button"]');
     await expect(cards).toHaveCount(6);
     const shortcuts = page.getByRole('group', { name: '密码分类快捷筛选', exact: true });
@@ -54,7 +62,11 @@ for(const width of [390,820,1280])for(const theme of ['light','dark']){
     await expect(shortcuts.getByRole('button')).toHaveCount(5);
     await expect(allShortcut).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.vault-card-dark')).toHaveCount(theme==='dark'?6:0);
-    expect(Math.abs((await cards.first().boundingBox()).height-skeletonHeight)).toBeLessThanOrEqual(1);
+    await expect(categoriesLoading).toHaveCount(0);
+    const firstCard = await stableBox(cards.first());
+    expect(Math.abs(firstCard.height - firstPlaceholder.height)).toBeLessThanOrEqual(1);
+    expect(Math.abs(firstCard.y - firstPlaceholder.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await stableBox(shortcuts)).height - categoryPlaceholder.height)).toBeLessThanOrEqual(1);
     await expect(cards.first().getByRole('img',{name:'已收藏',exact:true})).toBeVisible();
     await expect(cards.nth(1).getByRole('img',{name:'已收藏',exact:true})).toHaveCount(0);
     const geometry=await cards.first().evaluate(card=>{
@@ -77,6 +89,8 @@ for(const width of [390,820,1280])for(const theme of ['light','dark']){
     await expect(page.getByRole('status',{name:'正在更新内容',exact:true})).toBeVisible();
     expect(await cards.nth(1).evaluate(el=>({top:el.offsetTop,height:el.offsetHeight}))).toEqual(before);
     await expect(page.getByRole('status',{name:'正在加载密码记录',exact:true})).toHaveCount(0);
+    await expect(categoriesLoading).toHaveCount(0);
+    await expect(shortcuts).toBeVisible();
     state.release();state.hold=null;
     await expect(page.getByRole('status',{name:'正在更新内容',exact:true})).toHaveCount(0);
     const header = page.locator('.page-navigation');
@@ -156,7 +170,17 @@ for(const width of [390,820,1280])for(const theme of ['light','dark']){
 test('密码卡片失败重试、空态和单条刷新保留布局',async({page})=>{
   const state=await setup(page,'light');state.error=true;
   await page.goto('/#/pages/vault/index');await expect(page.getByRole('alert')).toContainText('模拟读取失败');
-  state.error=false;state.rows=[];await page.getByRole('button',{name:'重试',exact:true}).click();await expect(page.getByText('暂无密码记录',{exact:true})).toBeVisible();
+  const pendingTabs = page.getByRole('status', { name: '正在加载密码分类', exact: true });
+  await expect(pendingTabs).toHaveCount(0);
+  state.error=false;state.rows=[];
+  state.hold = new Promise(resolve => { state.release = resolve; });
+  try {
+    await page.getByRole('button',{name:'重试',exact:true}).click();
+    await expect(pendingTabs).toBeVisible();
+  } finally { state.release(); state.hold = null; }
+  await expect(page.getByText('暂无密码记录',{exact:true})).toBeVisible();
+  await expect(pendingTabs).toHaveCount(0);
+  await expect(page.getByRole('group', { name: '密码分类快捷筛选' })).toHaveCount(0);
   const empty=page.getByText('暂无密码记录',{exact:true}),before=await empty.evaluate(el=>({top:el.offsetTop,height:el.offsetHeight}));
   state.hold=new Promise(resolve=>{state.release=resolve;});await pullDown(page,'.mobile-page-scroll');await expect(empty).toBeVisible();expect(await empty.evaluate(el=>({top:el.offsetTop,height:el.offsetHeight}))).toEqual(before);state.release();state.hold=null;
   await expect(page.getByRole('status',{name:'正在更新内容',exact:true})).toHaveCount(0);

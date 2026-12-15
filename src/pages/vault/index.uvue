@@ -403,14 +403,18 @@ function back() {
           :items="categoryTabs" :current="categoryTabIndex"
           label="密码分类快捷筛选" id-prefix="vault-category"
           @change="category = categoryTabs[$event].value" />
-        <view v-else-if="loading && !ready" class="vault-category-placeholder ui-section" aria-hidden="true" />
-        <PageState :loading="loading" :error="error" :has-content="ready" @retry="load">
+        <PageState :loading="loading || (!ready && !error)" :error="error" :has-content="ready" @retry="load">
           <template #loading>
+            <view class="vault-category-placeholder ui-row ui-section" role="status" aria-label="正在加载密码分类">
+              <view v-for="n in 5" :key="n" class="vault-tab-placeholder" :class="themeClass('vault-tab-placeholder')" aria-hidden="true">
+                <view class="vault-tab-line vault-skeleton-shape" :class="themeClass('vault-skeleton-shape')" />
+              </view>
+            </view>
             <view class="vault-grid ui-gap-section" role="status" aria-label="正在加载密码记录">
               <view v-for="n in 6" :key="n" :style="appGridItem(1, 'section', [[768, 2]], false)"
                 class="vault-card ui-pad-card" :class="themeClass('vault-card')" aria-hidden="true">
-                <view class="vault-card-header"><view class="vault-skeleton-title" :class="themeClass('vault-skeleton-shape')" /></view>
-                <view class="vault-card-footer"><view class="vault-skeleton-label" :class="themeClass('vault-skeleton-shape')" /></view>
+                <view class="vault-card-header"><view class="vault-skeleton-title vault-skeleton-shape" :class="themeClass('vault-skeleton-shape')" /></view>
+                <view class="vault-card-footer"><view class="vault-skeleton-label vault-skeleton-shape" :class="themeClass('vault-skeleton-shape')" /></view>
               </view>
             </view>
           </template>
@@ -512,7 +516,20 @@ function back() {
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/text-colors' as *;
-.vault-category-placeholder { height: $space-controlMin; }
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/skeleton';
+.vault-category-placeholder { height: $space-controlMin; align-items: center; }
+.vault-tab-placeholder {
+  width: $space-controlMin + $space-inline;
+  height: $space-compactRowMin;
+  flex-shrink: 1;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background-color: $theme-surface-light;
+}
+.vault-tab-placeholder-dark { background-color: $theme-surface-dark; }
+.vault-tab-line { width: 55%; height: type-line('label') * .5; }
 .vault-opening { width: $space-controlMin; }
 .vault-grid {
   /* #ifndef APP */
@@ -562,9 +579,11 @@ function back() {
 }
 .vault-category-dark { color: $text-secondary-dark; }
 .vault-copy { margin-left: auto; flex-shrink: 0; }
-.vault-skeleton-title { height: type-line('brand'); width: 50%; border-radius: 6px; background-color: #e8ecf1; }
-.vault-skeleton-label { height: type-line('brand'); width: $space-controlMin; border-radius: 6px; background-color: #e8ecf1; }
-.vault-skeleton-shape-dark { background-color: #30343c; }
+.vault-skeleton-title { height: type-line('brand'); width: 50%; }
+.vault-skeleton-label { height: type-line('brand'); width: $space-controlMin; }
+.vault-skeleton-shape { @include skeleton.shape; @include skeleton.pulse; }
+.vault-skeleton-shape-dark { @include skeleton.dark; }
+@include skeleton.motion('.vault-skeleton-shape');
 .vault-empty { align-items: center; }
 .vault-empty-text { @include type-style('body'); color: $text-secondary-light; text-align: center; }
 .vault-empty-text-dark { color: $text-secondary-dark; }
