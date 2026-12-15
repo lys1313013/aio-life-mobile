@@ -45,6 +45,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       localStorage.setItem('aio-life-mobile.theme.v1', JSON.stringify({ type: 'string', data: theme }));
     }, theme);
     const recommendation = Promise.withResolvers();
+    const save = Promise.withResolvers();
     apiMock({
       'GET /api/auth/secondary-lock/menus': response([]),
       'GET /api/menu/visuals': response({ menus: [], cards: {}, bindingRequiredPaths: [] }),
@@ -58,6 +59,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       'GET /api/read-record/page': response({ items: [{ id: '9223372036854775805', title: '模拟阅读', status: 'in_progress' }], total: 1 }),
       'GET /api/read-record/9223372036854775805': response({ id: '9223372036854775805', title: '模拟阅读', status: 'in_progress' }),
       'GET /api/timeRecord/9223372036854775807': response({ id: '9223372036854775807', date: day, categoryId: '2', startMinute: 600, endMinute: 659, exercises: [{ exerciseTypeId: '9223372036854775806', exerciseCount: 12 }] }),
+      'PUT /api/timeRecord/9223372036854775807': async () => {
+        await save.promise;
+        return { json: { code: 1, message: '保存失败，请重试' } };
+      },
       'GET /api/timeRecord/query': response([
         { id: '9223372036854775807', date: day, categoryId: '2', startMinute: 600, endMinute: 659 },
         { id: '9223372036854775804', date: day, categoryId: '1', startMinute: 660, endMinute: 719 },
@@ -129,6 +134,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const date = existing.getByRole('button', { name: '记录日期', exact: true });
     // uni-button 是自定义元素，禁用契约通过 disabled 属性及实际点击行为验证。
     await expect(date).toHaveAttribute('disabled', 'true');
+    await expect(date).toHaveCSS('opacity', '1');
     await expect(date).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await date.click();
     await expect(calendar).toHaveCount(0);
@@ -145,5 +151,16 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await confirm.getByRole('button', { name: '取消', exact: true }).click();
     await expect(confirm).toHaveCount(0);
     await page.screenshot({ path: `${prefix}-disabled-date.png` });
+    const saveButton = existing.getByRole('button', { name: '保存', exact: true });
+    try {
+      await saveButton.click();
+      await expect(saveButton).toHaveAttribute('aria-busy', 'true');
+      await expect(date).toHaveCSS('opacity', '1');
+    } finally {
+      save.resolve();
+    }
+    await expect(existing.getByRole('alert')).toContainText('保存失败，请重试');
+    await expect(date).toHaveCSS('opacity', '1');
+    await existing.screenshot({ path: `${prefix}-save-error.png` });
   });
 }

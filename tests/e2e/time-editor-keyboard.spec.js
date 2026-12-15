@@ -8,6 +8,22 @@ const recordId = '9223372036854775807';
 const typeId = '9223372036854775806';
 const response = data => ({ json: { code: 0, message: null, data } });
 
+async function prepareEditor(page, theme) {
+  await page.emulateMedia({ colorScheme: theme });
+  await page.addInitScript(theme => {
+    localStorage.setItem('aio-life-mobile.access-token.v1', JSON.stringify({ type: 'string', data: 'keyboard-fixture' }));
+    localStorage.setItem('aio-life-mobile.theme.v1', JSON.stringify({ type: 'string', data: theme }));
+  }, theme);
+}
+
+const editorMocks = {
+  'GET /api/auth/secondary-lock/menus': response([]),
+  'GET /api/menu/visuals': response({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+  'GET /api/timeTrackerCategory/list': response([{ id: '2', name: '运动', color: '#3fb27f' }]),
+  'GET /api/timeRecord/relateTypes': response([]),
+  'GET /api/userDictType/getByDictType': response({ dictDetailList: [{ id: typeId, dictLabel: '俯卧撑' }] }),
+};
+
 async function expectInputVisible(dialog, input) {
   await expect.poll(async () => {
     const viewport = await dialog.locator('.modal-scroll').boundingBox();
@@ -26,22 +42,14 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`时迹输入避让与恢复 ${width} ${theme}`, async ({ page, apiMock }) => {
     const originalHeight = 900;
     await page.setViewportSize({ width, height: originalHeight });
-    await page.emulateMedia({ colorScheme: theme });
-    await page.addInitScript(theme => {
-      localStorage.setItem('aio-life-mobile.access-token.v1', JSON.stringify({ type: 'string', data: 'keyboard-fixture' }));
-      localStorage.setItem('aio-life-mobile.theme.v1', JSON.stringify({ type: 'string', data: theme }));
-    }, theme);
+    await prepareEditor(page, theme);
     const record = { id: recordId, date: day, categoryId: '2', startMinute: 600, endMinute: 659,
       title: '模拟运动', description: '模拟备注',
       exercises: Array.from({ length: 20 }, (_, index) => ({ id: String(100 + index), exerciseTypeId: typeId, exerciseCount: 10 })) };
     apiMock({
-      'GET /api/auth/secondary-lock/menus': response([]),
-      'GET /api/menu/visuals': response({ menus: [], cards: {}, bindingRequiredPaths: [] }),
-      'GET /api/timeTrackerCategory/list': response([{ id: '2', name: '运动', color: '#3fb27f' }]),
+      ...editorMocks,
       [`GET /api/timeRecord/${recordId}`]: response(record),
       'GET /api/timeRecord/query': response([record]),
-      'GET /api/timeRecord/relateTypes': response([]),
-      'GET /api/userDictType/getByDictType': response({ dictDetailList: [{ id: typeId, dictLabel: '俯卧撑' }] }),
     });
     await page.goto(`/#/pages/time/edit?id=${recordId}&date=${day}`);
     const editor = page.getByRole('dialog', { name: '编辑时迹', exact: true });
@@ -51,7 +59,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const original = await stableBox(editor);
     await page.screenshot({ path: `artifacts/time-keyboard/${width}-${theme}-normal.png` });
     await notes.fill('模拟输入中的备注，键盘收起后保留。');
-    // 缩小可见视口模拟软键盘；微信原生上推由组件配置及真机另行验证。
+    // 缩小可见视口模拟软键盘；微信键盘事件与原生滚动另行验证。
     const keyboardViewport = 460;
     await page.setViewportSize({ width, height: keyboardViewport });
     await expectInputVisible(editor, notes);
@@ -77,5 +85,64 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.setViewportSize({ width, height: originalHeight });
     await expect(editor.getByRole('button', { name: '俯卧撑第1组，18次，编辑', exact: true })).toBeVisible();
     await expect(notes).toHaveValue('模拟输入中的备注，键盘收起后保留。');
+  });
+}
+
+for (const selectFirst of [true, false]) {
+  test(`新增时迹${selectFirst ? '先选运动' : '未选分类校验后'}输入标题和描述`, async ({ page, apiMock }) => {
+    const normal = { width: 402, height: 874 };
+    const typing = { width: normal.width, height: 440 };
+    await page.setViewportSize(normal);
+    await prepareEditor(page, 'light');
+    let saved;
+    apiMock({
+      ...editorMocks,
+      'GET /api/timeRecord/recommendNext': response({
+        recommend: { startMinute: 660, endMinute: 730, categoryId: '' }, records: [],
+      }),
+      'GET /api/timeRecord/query': response([]),
+      'POST /api/timeRecord': request => {
+        saved = request.postDataJSON();
+        return response(recordId);
+      },
+    });
+    await page.goto(`/#/pages/time/edit?date=${day}`);
+    const editor = page.getByRole('dialog', { name: '记录时间', exact: true });
+    const title = editor.locator('.compact-title input');
+    const notes = editor.locator('.compact-description textarea');
+    const save = editor.getByRole('button', { name: '保存', exact: true });
+    async function chooseExercise() {
+      await editor.getByRole('button', { name: '选择分类', exact: true }).click();
+      const categories = page.getByRole('dialog', { name: '选择分类', exact: true });
+      await categories.getByRole('button', { name: '运动', exact: true }).click();
+      await expect(categories).toHaveCount(0);
+      await expect(editor.getByRole('button', { name: '添加运动', exact: true })).toBeVisible();
+      await expect(editor.getByRole('alert')).toHaveCount(0);
+    }
+    if (selectFirst) await chooseExercise();
+    await title.click();
+    await page.setViewportSize(typing);
+    await expectInputVisible(editor, title);
+    await expect(title).toBeFocused();
+    await page.keyboard.insertText('模拟健身');
+    if (!selectFirst) {
+      await save.click();
+      await page.setViewportSize(normal);
+      await expect(editor.getByRole('alert')).toHaveText('请选择分类');
+    }
+    await notes.click();
+    await page.setViewportSize(typing);
+    await expectInputVisible(editor, notes);
+    await expect(notes).toBeFocused();
+    await page.keyboard.insertText('模拟多行备注\n保留草稿');
+    await page.screenshot({ path: `artifacts/time-keyboard/new-${selectFirst ? 'exercise' : 'validation'}.png` });
+    await page.setViewportSize(normal);
+    if (!selectFirst) await chooseExercise();
+    await expect(title).toHaveValue('模拟健身');
+    await expect(notes).toHaveValue('模拟多行备注\n保留草稿');
+    await save.click();
+    await expect.poll(() => saved).toMatchObject({
+      title: '模拟健身', description: '模拟多行备注\n保留草稿', categoryId: '2', date: day,
+    });
   });
 }

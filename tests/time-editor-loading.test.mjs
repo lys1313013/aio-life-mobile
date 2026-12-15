@@ -2,10 +2,12 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
 import { transform } from 'esbuild'
+import { weixinKeyboard } from './support/modal-keyboard.mjs'
 import { computed, ref, watch, nextTick } from 'vue'
 
 const source = await readFile(new URL('../src/components/TimeRecordEditor.uvue', import.meta.url), 'utf8')
 const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
+  .replace(/\/\/ #ifndef MP-WEIXIN[\s\S]*?\/\/ #endif/g, '')
   .replace(/^import[\s\S]*?from ['"][^'"]+['"];?[ \t]*\r?\n/gm, '')
 const js = (await transform(script, { loader: 'ts' })).code
 const day = '2026-10-26'
@@ -26,20 +28,22 @@ function harness(props = { recordId: detail.id, initialDate: day }) {
     return task.promise
   }
   const session = { token: 'mock-session' }
+  const keyboard = weixinKeyboard('ios')
   const fixture = {
+    ...keyboard,
     computed, ref, watch, nextTick, session,
     defineProps: () => props, withDefaults: value => value, defineEmits: () => event => events.push(event),
     uni: { showToast: options => toasts.push(options) },
-    getCurrentInstance: () => null, onMounted: () => {}, onUnmounted: fn => cleanups.push(fn),
+    provide: () => {}, getCurrentInstance: () => null, onMounted: () => {}, onUnmounted: fn => cleanups.push(fn),
     useWindowResize: () => {}, todayDate: () => day, categoryPath: () => '模拟分类',
     getCategories: () => request('categories'), getRecord: id => request('detail', id),
     getDateRecords: date => request('day', date), recommendNext: date => request('recommend', date),
     getRelateTypes: async () => [],
   }
-  const component = new Function(...Object.keys(fixture), js + '\nreturn { initialize, id, date, ready, loading, errorText, form, existing }')(...Object.values(fixture))
+  const component = new Function(...Object.keys(fixture), js + '\nreturn { initialize, id, date, ready, loading, errorText, form, existing, layoutKey, focusInput, blurInput, keyboardChanged, focusTarget, exerciseFocusTarget }')(...Object.values(fixture))
   component.id.value = props.recordId || ''
   component.date.value = props.initialDate || day
-  return { ...component, calls, pending, session, events, toasts, close: () => cleanups.forEach(fn => fn()) }
+  return { ...component, ...keyboard, calls, pending, session, events, toasts, close: () => cleanups.forEach(fn => fn()) }
 }
 
 test('已知日期的编辑立即并发三请求，等待完整数据并保留关联与运动字段', async () => {
@@ -161,4 +165,51 @@ for (const outcome of ['full', 'error', 'available']) test(`切换日期 ${outco
   assert.equal(h.form.value.startMinute, outcome === 'available' ? 120 : detail.startMinute)
   if (outcome === 'full') assert.equal(h.toasts[0].title, '该天已录入完毕')
   if (outcome === 'error') assert.equal(h.errorText.value, '模拟请求失败')
+})
+
+test('微信 iOS 键盘弹起期间不重排，输入与迟到的失焦不干扰新焦点', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const h = harness({ initialDate: day })
+  const release = h.registerModalKeyboard(true)
+  const title = '.compact-title', notes = '.compact-description'
+  h.form.value.categoryId = '2'
+  const layout = h.layoutKey.value
+  h.focusInput(title, { detail: { height: 370 } })
+  assert.equal(h.focusTarget.value, '')
+  t.mock.timers.tick(180)
+  h.keyboardChanged({ detail: { height: 370 } })
+  h.keyboard(370)
+  t.mock.timers.tick(70)
+  assert.equal(h.focusTarget.value, '.compact-notes')
+  h.form.value.title = '模拟运动'
+  h.focusInput(notes, { detail: { height: 0 } })
+  h.blurInput(title)
+  assert.equal(h.focusTarget.value, notes)
+  h.form.value.description = '模拟备注\n'.repeat(20)
+  assert.equal(h.layoutKey.value, layout)
+  h.keyboardChanged({ detail: { height: 0 } })
+  assert.equal(h.focusTarget.value, '')
+  h.blurInput(notes)
+  assert.equal(h.form.value.title, '模拟运动')
+  assert.equal(h.form.value.description, '模拟备注\n'.repeat(20))
+  release()
+  h.close()
+})
+
+test('微信 iOS 快速收键盘或退出弹窗，旧动画结束后不再上推', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const h = harness()
+  const release = h.registerModalKeyboard(true)
+  h.focusInput('.compact-description', { detail: { height: 0 } })
+  h.keyboardChanged({ detail: { height: 350, duration: 300 } })
+  t.mock.timers.tick(270)
+  assert.equal(h.modalKeyboardHeight.value, 0)
+  h.keyboard(0)
+  t.mock.timers.tick(50)
+  assert.equal(h.modalKeyboardHeight.value, 0)
+  h.keyboard(350)
+  release()
+  t.mock.timers.tick(500)
+  assert.equal(h.modalKeyboardHeight.value, 0)
+  h.close()
 })

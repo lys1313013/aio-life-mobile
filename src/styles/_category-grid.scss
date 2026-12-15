@@ -1,0 +1,34 @@
+@use 'platform' as *;
+@use 'spacing-tokens' as *;
+@use 'typography' as *;
+
+.category-grid {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.category-option {
+  display: flex;
+  width: 25%;
+  min-height: 76px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: $space-inline $space-detail;
+  margin: 0;
+  border: $space-hairline solid transparent;
+  border-radius: 6px;
+  background-color: transparent;
+  line-height: type-line('caption');
+  @include borderless-button;
+}
+.category-name {
+  @include type-style('label');
+  color: #52525b;
+  text-align: center;
+  margin-top: $space-inline;
+}
+.category-selected {
+  border-color: #52525b;
+}
+.category-name-dark { color: #d4d4d8; }
+.category-selected-dark { border-color: #d4d4d8; }
