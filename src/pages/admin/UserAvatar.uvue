@@ -1,0 +1,55 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import AppIcon from '../../components/AppIcon.uvue';
+import { publicImageUrl } from '../../services/image-path.ts';
+import { isDark, themeClass } from '../../services/theme.ts';
+
+const props = defineProps<{ url?: string | null; online?: boolean | null; loading: boolean }>();
+const source = computed(() => publicImageUrl(props.url));
+const failed = ref('');
+</script>
+
+<template>
+  <view class="user-avatar">
+    <view class="avatar-face" :class="themeClass('avatar-face')" aria-hidden="true">
+      <image v-if="source && source !== failed" :key="source" class="avatar-image"
+        :src="source" mode="aspectFill" @error="failed = source" />
+      <AppIcon v-else-if="!loading" name="lucide:user" :size="26" :color="isDark ? '#a6c4fb' : '#5478b7'" />
+    </view>
+    <view v-if="!loading" class="user-presence" role="img" :aria-label="online ? '在线' : '离线'"
+      :class="[themeClass('user-presence'), { 'user-presence-online': online === true }]" />
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+
+.user-avatar {
+  position: relative;
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+}
+.avatar-face, .avatar-image { width: 100%; height: 100%; border-radius: 50%; }
+.avatar-face {
+  overflow: hidden;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba($theme-accent-light, .09);
+}
+.avatar-face-dark { background-color: rgba($theme-accent-dark, .16); }
+.user-presence {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: $space-micro solid $theme-surface-light;
+  background-color: #a3aab6;
+}
+.user-presence-dark { border-color: $theme-surface-dark; }
+.user-presence-online { background-color: #22b47e; }
+</style>
