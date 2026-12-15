@@ -271,6 +271,7 @@ test('all asynchronous business pages expose loading placeholders', async ({ con
     'mcp/index': '.tool-skeleton',
     'messages/index': '.conversation-skeleton',
     'tasks/todo': '[role="status"][aria-label="正在加载待办清单"]',
+    'records/notes': '[role="status"][aria-label="正在加载闪念"]',
     'records/honor': '[role="status"][aria-label="正在加载荣誉"] .honor-skeleton',
     'records/categories': '.category-placeholder',
     'records/video': '.video-skeleton-line',
@@ -289,6 +290,10 @@ test('all asynchronous business pages expose loading placeholders', async ({ con
       if (route === 'home/index' && path === '/api/home/cards') return request.fulfill({ json: { code: 0, data: dashboardFixture(path) } });
       if (path === '/api/menu/visuals') return request.fulfill({ json: { code: 0, data: dashboardFixture(path) } });
       if (path === '/api/auth/secondary-lock/menus') return request.fulfill({ json: { code: 0, data: [] } });
+      if (path === '/api/thought/query') {
+        await pending.promise;
+        return request.fulfill({ json: { code: 0, message: null, data: { items: [], total: 0 } } });
+      }
       await pending.promise; await request.fulfill({ json: { code: 0, data: [] } });
     });
     try {

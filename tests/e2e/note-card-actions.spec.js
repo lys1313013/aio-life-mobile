@@ -1,6 +1,7 @@
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
 const { waitForMotion } = require('./support/motion');
+const { pullDown } = require('./gestures');
 const spacing = require('../../src/styles/spacing.json');
 
 const firstId = '9223372036854775807';
@@ -25,8 +26,8 @@ async function setup(page, apiMock, memoCount = 2) {
     { ...common, id: secondId, isPinned: 0, content: '模拟闪念二', remark: '模拟备注二' },
     { ...common, id: thirdId, isPinned: 1, hiddenContent: true, content: '模拟已隐藏闪念', remark: '' },
   ];
-  const state = { writes: [], memoPages: [], pause: null, deleteFailed: false };
-  const query = records => request => {
+  const state = { writes: [], memoPages: [], pause: null, deleteFailed: false, pendingList: null };
+  const query = records => async request => {
     const params = new URL(request.url()).searchParams;
     const page = Number(params.get('page'));
     const id = params.get('id');
@@ -37,6 +38,7 @@ async function setup(page, apiMock, memoCount = 2) {
       return ok({ items, total: items.length });
     }
     if (records === memos) state.memoPages.push(page);
+    if (state.pendingList) return state.pendingList.promise;
     return ok({ items: records.slice((page - 1) * size, page * size), total: records.length });
   };
   const write = record => async request => {
@@ -259,16 +261,88 @@ test('靠近屏幕底部的更多操作向上展开', async ({ page, apiMock }) 
   await expect(more).toBeFocused();
 });
 
+for (const [kind, title] of [['memo', '笔记'], ['think', '闪念']]) {
+  test(title + '首屏失败重试保留骨架布局，刷新保留空态和已有卡片', async ({ page, apiMock }) => {
+    const state = await setup(page, apiMock);
+    const loading = page.getByRole('status', { name: '正在加载' + title });
+    const region = page.locator('.notes-page .page-state');
+    const empty = page.getByText('暂无记录', { exact: true });
+    const shapes = () => loading.locator('.note-card').evaluateAll(cards => cards.map(card => card.offsetHeight));
+    state.pendingList = Promise.withResolvers();
+    await page.goto('/#/pages/records/notes?kind=' + kind);
+    await expect(loading).toBeVisible();
+    const initial = await stableBox(loading);
+    const heights = await shapes();
+    state.pendingList.resolve(fail('模拟加载失败'));
+    const error = page.getByRole('alert');
+    await expect(error).toContainText('模拟加载失败');
+    expect((await stableBox(error)).height).toBe(initial.height);
+    state.pendingList = Promise.withResolvers();
+    await button(error, '重试').click();
+    await expect(loading).toBeVisible();
+    expect(await shapes()).toEqual(heights);
+    state.pendingList.resolve(ok({ items: [], total: 0 }));
+    await expect(empty).toBeVisible();
+    const items = [{ id: firstId, title: '模拟标题', content: '模拟单条内容', updateTime: '2026-12-01 09:15:00' }];
+    for (const retained of [empty, page.locator('.note-card')]) {
+      const before = await stableBox(region);
+      state.pendingList = Promise.withResolvers();
+      await pullDown(page, '.mobile-page-scroll');
+      await expect(region).toHaveAttribute('aria-busy', 'true');
+      await expect(retained).toBeVisible();
+      await expect(loading).toHaveCount(0);
+      expect((await region.boundingBox()).height).toBe(before.height);
+      state.pendingList.resolve(ok({ items, total: 1 }));
+      await expect(region).toHaveAttribute('aria-busy', 'false');
+      await expect(page.locator('.note-edit')).toHaveCount(1);
+      await waitForMotion(page);
+    }
+  });
+}
+
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`笔记和闪念列表及菜单 ${width} ${theme}`, async ({ page, apiMock }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
-    await setup(page, apiMock);
+    const state = await setup(page, apiMock);
     for (const [kind, title] of [['memo', '笔记'], ['think', '闪念']]) {
+      state.pendingList = Promise.withResolvers();
       await page.goto('/#/pages/records/notes?kind=' + kind);
       if (kind === 'think') await page.reload();
+      const loading = page.getByRole('status', { name: '正在加载' + title });
+      await expect(loading).toBeVisible();
+      await expect(page.getByRole('status', { name: '正在加载更多' })).toHaveCount(0);
+      const columns = kind === 'memo' && width >= 1000 ? 3 : 2;
+      await expect(loading.locator('.notes-column')).toHaveCount(columns);
+      const layout = await loading.locator('.notes-column').evaluateAll(cols => cols.map(col => ({
+        firstHeight: col.firstElementChild.offsetHeight,
+        bottom: col.getBoundingClientRect().bottom,
+      })));
+      expect(new Set(layout.map(col => col.firstHeight)).size).toBe(columns);
+      for (const { bottom } of layout) {
+        expect(bottom).toBeGreaterThan(900 * 0.78);
+        expect(bottom).toBeLessThanOrEqual(900 - spacing.floatingActionSize);
+      }
+      const cards = loading.locator('.note-card');
+      const cardCount = await cards.count();
+      await expect(loading.locator('.placeholder-title')).toHaveCount(kind === 'memo' ? cardCount : 0);
+      await page.screenshot({ path: testInfo.outputPath(kind + '-loading.png'), animations: 'disabled' });
+      if (width === 390 && theme === 'light') {
+        await page.setViewportSize({ width, height: 568 });
+        await expect.poll(() => cards.count()).toBeLessThan(cardCount);
+        await expect(loading).toBeInViewport({ ratio: 1 });
+        await page.setViewportSize({ width, height: 900 });
+        await expect(cards).toHaveCount(cardCount);
+      }
+      const items = ['读完第三章，整理书摘。', '周末沿河骑行，提前看看天气，记得带好水壶和车灯。', '记下雨声。', '记录咖啡的萃取过程，比较不同水温下的口感。'.repeat(3), '去图书馆还书。', '明天早点出发。'].map((content, i) => ({
+        id: String(i + 1), content, updateTime: '2026-12-01 09:15:00', hiddenContent: i === 1,
+        ...(kind === 'memo' ? { title: ['读书', '模拟长标题需要换行的笔记', '随手记', '手冲咖啡', '备忘', '行程'][i], favorite: i === 1 } : { isPinned: i === 2 ? 1 : 0, remark: '' }),
+      }));
+      state.pendingList.resolve(ok({ items, total: items.length }));
       const more = page.getByRole('button', { name: /^更多操作/ }).first();
       await expect(more).toBeVisible();
+      await expect(loading).toHaveCount(0);
+      await expect(page.locator('.notes-column')).toHaveCount(columns);
       await waitForMotion(page);
       const box = await stableBox(more);
       expect(box.width).toBeGreaterThanOrEqual(44);

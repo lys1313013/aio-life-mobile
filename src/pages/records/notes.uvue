@@ -6,7 +6,6 @@ import { useWindowResize } from '../../services/window-resize.ts'
 useWindowResize(resizeNotes)
 import ThoughtForm from '../../components/ThoughtForm.uvue';
 import { missingRequired } from '../../services/form-required.ts';
-import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import { computed, getCurrentInstance, nextTick, onUnmounted, ref } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
@@ -20,7 +19,9 @@ import LoadMore from '../../components/LoadMore.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { isDark } from '../../services/theme.ts';
+import { navigationLayout } from '../../services/navigation-layout.ts';
 import spacing from '../../styles/spacing.json';
+import typography from '../../styles/typography.json';
 import { fetchNotes, saveNote, deleteNote, fetchNoteById, notesPageSize } from './services/notes.ts';
 // #ifdef MP-WEIXIN
 import WeixinModalBackGuard from '../../components/WeixinModalBackGuard.uvue';
@@ -37,6 +38,8 @@ const rows = ref<any[]>([]),
   keyword = ref(''),
   searchDraft = ref(''),
   loading = ref(false),
+  loadingMore = ref(false),
+  pageEnded = ref(false),
   refreshing = ref(false),
   error = ref('');
 type NoteFlag = 'favorite' | 'hiddenContent' | 'isPinned';
@@ -49,9 +52,49 @@ let actionsRequest = 0;
 let pressedNoteId = '';
 let listRevision = 0;
 let pageToRefill = 0;
-const windowWidth = ref(uni.getWindowInfo().windowWidth);
+const viewport = ref(uni.getWindowInfo());
 const actionsNote = computed(() => rows.value.find((item) => item.id === actionsId.value));
-const noteColumnCount = computed(() => kind.value === 'memo' && windowWidth.value >= 1000 ? 3 : 2);
+const noteColumnCount = computed(() => kind.value === 'memo' && viewport.value.windowWidth >= 1000 ? 3 : 2);
+// 各行宽度为百分比，按列循环取样，重试时保持相同轮廓。
+const skeletonColumns = computed(() => {
+  const card = (lines: number[], title = 0) => ({ lines, title });
+  const cards = kind.value === 'memo' ? [
+    card([96, 91, 58], 54), card([65], 40), card([94, 47], 62),
+    card([97, 90, 56], 68), card([92, 97, 89, 42], 72), card([59], 36),
+    card([83], 47), card([93, 98, 91, 64], 58), card([98, 89, 37], 39),
+    card([92, 51], 74), card([68], 56),
+  ] : [
+    card([74]), card([96, 91, 47]), card([95, 89, 96, 54]),
+    card([62]), card([93, 38]), card([86]), card([94, 59]),
+    card([91, 97, 67]), card([49]), card([96, 42]), card([93, 88, 54]),
+  ];
+  let capsule = null;
+  // #ifdef MP-WEIXIN
+  capsule = uni.getMenuButtonBoundingClientRect();
+  // #endif
+  const { navigationHeight, statusBarHeight } = navigationLayout(viewport.value, capsule, spacing);
+  const available = viewport.value.windowHeight - navigationHeight - statusBarHeight
+    - (viewport.value.safeAreaInsets?.bottom || 0) - spacing.page * 2 - spacing.floatingActionSize - spacing.detail;
+  // 卡片上下内边距和页脚合计一个触控高度，笔记另有标题行。
+  const fixedHeight = spacing.controlMin + spacing.inline
+    + (kind.value === 'memo' ? typography.roles['body-strong'].lineHeight + spacing.inline : 0);
+  const lineHeight = typography.roles.body.lineHeight;
+  const count = noteColumnCount.value;
+  return Array.from({ length: count }, (_, column) => {
+    const result: { lines: number[]; title: number }[] = [];
+    let remaining = available;
+    for (let i = column; i < notesPageSize; i += count) {
+      const sample = cards[i % cards.length];
+      const capacity = Math.floor((remaining - fixedHeight) / lineHeight);
+      if (capacity < 1 && result.length) break;
+      // 末张只保留放得下的完整行，保留短尾行。
+      const lines = sample.lines.slice(-Math.max(1, capacity));
+      result.push(card(lines, sample.title));
+      remaining -= fixedHeight + lines.length * lineHeight + spacing.section;
+    }
+    return result;
+  });
+});
 const noteColumns = computed(() => {
   // 与 Web 一样按顺序分列；追加分页不会移动已有卡片。
   const count = noteColumnCount.value;
@@ -63,7 +106,7 @@ const noteColumns = computed(() => {
   return columns;
 });
 function resizeNotes() {
-  windowWidth.value = uni.getWindowInfo().windowWidth;
+  viewport.value = uni.getWindowInfo();
   if (!deleting.value) closeActions();
 }
 
@@ -77,6 +120,7 @@ const scope = createRecordScope((clearData) => {
   if (clearData) {
     rows.value = [];
     total.value = null;
+    pageEnded.value = false;
     pageToRefill = 0;
     created.value = false;
     requestedEdit = '';
@@ -99,7 +143,7 @@ onUnmounted(() => {
   generation++;
   actionsRequest++;
 });
-const moreError = ref(''), pageEnded = ref(false);
+const moreError = ref('');
 function submitSearch() {
   keyword.value = searchDraft.value.trim();
   searchDraft.value = keyword.value;
@@ -113,6 +157,7 @@ async function load(refresh = false, more = false) {
   if (more && (loading.value || !rows.value.length || !hasMorePageItems(rows.value.length, total.value, pageEnded.value))) return;
   const current = ++generation;
   loading.value = true;
+  loadingMore.value = more;
   refreshing.value = refresh;
   error.value = '';
   moreError.value = '';
@@ -149,6 +194,7 @@ async function load(refresh = false, more = false) {
   } finally {
     if (current === generation) {
       loading.value = false;
+      loadingMore.value = false;
       refreshing.value = false;
     }
   }
@@ -330,16 +376,38 @@ function displayMemoDate(value: string) {
     ><view class="notes-page ui-page-body" :class="{ 'notes-page-dark': isDark }">
       <PageSearch v-model="searchDraft" :title="title" :label="'搜索' + title" back manual :active="!!keyword" :loading="loading"
         @search="submitSearch" @dismiss="searchDraft = keyword" @back="uni.navigateBack()" />
-      <PageState skeleton="list"
-        :loading="loading && !rows.length"
+      <PageState
+        :loading="loading && !loadingMore"
+        :has-content="rows.length > 0 || pageEnded"
+        :show-refresh-indicator="!refreshing"
         :error="error"
         :empty="!rows.length"
         @retry="load()"
       >
-<template #loading>
-          <view class="notes-grid">
-            <view v-for="column in noteColumnCount" :key="column" class="notes-column">
-              <view v-for="n in 3" :key="n" class="note-card ui-card" :class="{ 'note-card-dark': isDark }"><ContentSkeleton variant="tile" /></view>
+        <template #loading>
+          <view class="notes-grid" role="status" :aria-label="'正在加载' + title">
+            <view v-for="(column, index) in skeletonColumns" :key="index" class="notes-column" aria-hidden="true">
+              <view v-for="(card, row) in column" :key="row" class="note-card ui-card" :class="{ 'note-card-dark': isDark }">
+                <view class="note-placeholder">
+                  <view class="note-preview-text">
+                    <view v-if="card.title" class="placeholder-heading">
+                      <view class="placeholder-title" :class="{ 'placeholder-dark': isDark }" :style="{ width: card.title + '%' }" />
+                    </view>
+                    <view>
+                      <view v-for="(width, line) in card.lines" :key="line" class="placeholder-line">
+                        <view class="placeholder-body" :class="{ 'placeholder-dark': isDark }" :style="{ width: width + '%' }" />
+                      </view>
+                    </view>
+                  </view>
+                  <view class="note-footer ui-row">
+                    <view v-if="kind === 'think'" class="note-timestamp">
+                      <view class="placeholder-date" :class="{ 'placeholder-dark': isDark }" />
+                      <view class="placeholder-time" :class="{ 'placeholder-dark': isDark }" />
+                    </view>
+                    <view v-else class="placeholder-age" :class="{ 'placeholder-dark': isDark }" />
+                  </view>
+                </view>
+              </view>
             </view>
           </view>
         </template>
@@ -394,8 +462,9 @@ function displayMemoDate(value: string) {
               <AppIcon name="lucide:ellipsis" :size="20" :color="isDark ? '#a4a8b3' : '#686d77'" />
             </button>
           </view>
-        </view></view></view> </PageState
-      ><LoadMore :error="moreError" :loading="loading" :has-more="hasMorePageItems(rows.length, total, pageEnded)" @load="load(false, true)" />
+        </view></view></view>
+      </PageState>
+      <LoadMore :error="moreError" :loading="loadingMore" :has-more="hasMorePageItems(rows.length, total, pageEnded)" @load="load(false, true)" />
       <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="form && kind === 'think'" :label="form.id ? '编辑闪念' : '新增闪念'" :max-width="560" :busy="saving" :content-key="formError" @close="form = null">
         <ThoughtForm :form="form" :editing="!!form.id" :disabled="saving || created" :error="formError">
           <template #secondary>
@@ -456,6 +525,7 @@ function displayMemoDate(value: string) {
 </template>
 <style scoped lang="scss">
 @use 'sass:color';
+@use '../../styles/skeleton';
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
@@ -475,6 +545,16 @@ function displayMemoDate(value: string) {
 .notes-column { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: $space-section; }
 .note-preview { position: relative; overflow: hidden; border-radius: 6px; }
 .note-preview-text { display: flex; flex-direction: column; gap: $space-inline; }
+.note-placeholder { @include skeleton.pulse; }
+.placeholder-heading { height: type-line('body-strong'); justify-content: center; }
+.placeholder-line { height: type-line('body'); justify-content: center; }
+.placeholder-title { @include skeleton.shape; height: type-line('badge') - $space-micro; }
+.placeholder-body { @include skeleton.shape; height: type-line('badge') - $space-detail; }
+.placeholder-age { @include skeleton.metric('badge', type-line('badge') * 3); }
+.placeholder-date { @include skeleton.metric('badge', type-line('badge') * 4); }
+.placeholder-time { @include skeleton.metric('badge', type-line('badge') * 2); }
+.placeholder-dark { @include skeleton.dark; }
+@include skeleton.motion('.note-placeholder');
 .note-preview-hidden { user-select: none; }
 .note-preview-blurred { opacity: 0; }
 .note-frost {
