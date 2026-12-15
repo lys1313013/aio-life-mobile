@@ -37,7 +37,7 @@ const { switching, switchTab } = useTabNavigation(props.pagePath)
   flex-shrink: 0;
   box-sizing: content-box;
   height: $space-tabBarHeight;
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: var(--aio-tab-safe-bottom, env(safe-area-inset-bottom));
   pointer-events: none;
 }
 .page-tab-row {

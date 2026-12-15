@@ -2,6 +2,8 @@ import { ref, type Ref } from 'vue'
 import spacing from '../styles/spacing.json'
 // #ifdef MP-WEIXIN
 import { provide } from 'vue'
+import { onResize } from '@dcloudio/uni-app'
+import { weixinTabSafeBottom } from './navigation-layout.ts'
 let lastShownIndex = -1
 // #endif
 // #ifdef WEB
@@ -97,6 +99,12 @@ export function useTabBarScroll() {
   provide('tabSlideFrom', slideFrom)
   // 只让底栏订阅尺寸，滚动收放不经过四个业务页和页面插槽。
   provide('tabCompact', tabCompact)
+  const safeBottom = ref(weixinTabSafeBottom(uni.getWindowInfo(), spacing))
+  function updateSafeBottom() {
+    safeBottom.value = weixinTabSafeBottom(uni.getWindowInfo(), spacing)
+  }
+  provide('tabSafeBottom', safeBottom)
+  onResize(updateSafeBottom)
   // #endif
   // #ifdef WEB
   const sync = () => { if (visible) syncWebTabBar() }
@@ -114,6 +122,7 @@ export function useTabBarScroll() {
     nextTick(sync)
     // #endif
     // #ifdef MP-WEIXIN
+    updateSafeBottom()
     const index = routeIndex()
     if (index < 0) return
     slideFrom.value = lastShownIndex < 0 ? 0 : lastShownIndex - index
@@ -142,7 +151,12 @@ export function useTabBarScroll() {
   function tabBarInset() {
     // #ifdef WEB || MP-WEIXIN
     const height = tabCompact.value ? spacing.tabBarCompactHeight + spacing.tabBarBottom : spacing.tabBarHeight
+    // #ifdef MP-WEIXIN
+    return height + safeBottom.value
+    // #endif
+    // #ifdef WEB
     return height + (uni.getWindowInfo().safeAreaInsets?.bottom || 0)
+    // #endif
     // #endif
     // #ifdef APP
     return 0

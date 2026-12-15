@@ -4,6 +4,7 @@
 @use './typography' as *;
 
 $height: $space-tabBarHeight - $space-tabBarBottom;
+$expanded-inset: calc($space-tabBarHeight + var(--aio-tab-safe-bottom, env(safe-area-inset-bottom)));
 $min-width: $space-tabBarMax * .75;
 $width-ratio: .8;
 $compact-x: .85;

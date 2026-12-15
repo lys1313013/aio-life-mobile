@@ -245,9 +245,9 @@ page { min-height: 100%; }
 :global(uni-app.uni-app--showtabbar uni-page-wrapper) { height: 100%; }
 :global(uni-app.uni-app--showtabbar uni-page-body::after) { display: none; }
 // H5 实际滚动节点在 scroll-view 内两层。自动定位与键盘聚焦要避开底栏，
-// 仅作用于穿过底栏的主滚动区，避免影响内嵌列表和已经避让底栏的时间轴。
+// 仅作用于穿过底栏的主滚动区，避免影响时间轴等内嵌滚动容器。
 :global(.ui-tab-scroll > .uni-scroll-view > .uni-scroll-view) {
-  scroll-padding-bottom: calc($space-tabBarHeight + env(safe-area-inset-bottom));
+  scroll-padding-bottom: tab.$expanded-inset;
 }
 /* #endif */
 .navigation-button, .date-step, .text-action, .signout-button, .icon-button, .primary-button, .cancel-button, .confirm-button, .retry-button { @include borderless-button; }

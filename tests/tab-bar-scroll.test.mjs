@@ -11,6 +11,8 @@ const { initScopedPreContext } = require('@dcloudio/uni-cli-shared/dist/preproce
 const spacing = require('../src/styles/spacing.json')
 const tabs = require('../src/services/tab-bar.generated.json')
 const source = readFileSync('src/services/tab-bar-scroll.ts', 'utf8')
+const layout = readFileSync('src/services/navigation-layout.ts', 'utf8')
+const { weixinTabSafeBottom } = await import('data:text/javascript;base64,' + Buffer.from(layout).toString('base64'))
 
 function compile(platform) {
   const context = initScopedPreContext(platform, {}, undefined, true).preUVueContext
@@ -18,20 +20,20 @@ function compile(platform) {
   return transformSync(code, { loader: 'ts', define: { 'import.meta.hot': 'hot' } }).code
 }
 
-function navigation() {
+function navigation(info = { screenHeight: 844, screenTop: 0, windowHeight: 844, safeAreaInsets: { bottom: 34 } }) {
   const hooks = {}
   let route
-  const service = new Function('ref', 'spacing', 'tabs', 'onShow', 'onHide', 'provide', 'getCurrentPages', 'uni',
+  const service = new Function('ref', 'spacing', 'tabs', 'onShow', 'onHide', 'provide', 'getCurrentPages', 'uni', 'onResize', 'weixinTabSafeBottom',
     compile('mp-weixin') + '\nreturn { useTabBarScroll, createTabScrollState }')(
     ref, spacing, tabs, fn => { hooks.show = fn }, fn => { hooks.hide = fn },
     (key, value) => { hooks[key] = value }, () => [{ route }],
-    { getWindowInfo: () => ({ safeAreaInsets: { bottom: 34 } }) })
+    { getWindowInfo: () => info }, fn => { hooks.resize = fn }, weixinTabSafeBottom)
   return {
     create: service.createTabScrollState,
     page(index) {
       const state = service.useTabBarScroll()
-      const { show, hide, tabSlideFrom, tabCompact } = hooks
-      return { ...state, hide, tabSlideFrom, tabCompact, show() { route = tabs[index].pagePath; show() } }
+      const { show, hide, resize, tabSafeBottom, tabSlideFrom, tabCompact } = hooks
+      return { ...state, hide, resize, tabSafeBottom, tabSlideFrom, tabCompact, show() { route = tabs[index].pagePath; show() } }
     },
   }
 }
@@ -64,14 +66,38 @@ test('底栏累计滚动位移，过滤微抖和下拉越界，反向滚动和�
   assert.equal(update(0), false)
 })
 
+test('微信底栏只避让窗口内的手势区，调整窗口和重新显示时同步拖动边界', () => {
+  const info = { screenHeight: 844, screenTop: 20, windowHeight: 824, safeAreaInsets: { bottom: 0 } }
+  const page = navigation(info).page(0)
+  function check(expected) {
+    assert.equal(page.tabSafeBottom.value, expected)
+    assert.equal(page.tabBarInset(), spacing.tabBarHeight + expected)
+  }
+  check(0)
+  info.safeAreaInsets.bottom = 28
+  page.resize()
+  check(14)
+  info.windowHeight -= 12
+  page.resize()
+  check(8)
+  page.hide()
+  info.windowHeight -= 16
+  page.show()
+  check(0)
+  info.windowHeight = 824
+  info.safeAreaInsets.bottom = 48
+  page.resize()
+  check(48 - spacing.tabBarMaxDrop)
+})
+
 test('微信切页只移动选中项，四页共用尺寸，隐藏页和新页面初始滚动不改变底栏', () => {
   const nav = navigation()
   const home = nav.page(0), time = nav.page(1), all = nav.page(2), profile = nav.page(3)
   home.show()
   assert.equal(home.tabSlideFrom.value, 0)
-  assert.equal(home.tabBarInset(), spacing.tabBarHeight + 34)
+  assert.equal(home.tabBarInset(), spacing.tabBarHeight + 18)
   home.onTabScroll({ detail: { scrollTop: 90 } })
-  assert.equal(home.tabBarInset(), spacing.tabBarCompactHeight + spacing.tabBarBottom + 34)
+  assert.equal(home.tabBarInset(), spacing.tabBarCompactHeight + spacing.tabBarBottom + 18)
   home.hide()
   all.show()
   assert.equal(all.tabSlideFrom.value, -2)

@@ -15,6 +15,15 @@ export function navigationLayout(windowInfo, capsule, spacing) {
   return { statusBarHeight, navigationHeight, rightInset };
 }
 
+// 微信只报告安全区，手势条淡出时尺寸可能不变。先扣掉窗口外的部分，
+// 再给悬浮底栏保留至少一半的手势区，限制大安全区下的下移量。
+export function weixinTabSafeBottom(info, spacing) {
+  const inset = Math.max(0, info.safeAreaInsets?.bottom || 0);
+  const outside = Math.max(0, (info.screenHeight ?? info.windowHeight) - (info.screenTop ?? 0) - info.windowHeight);
+  const overlap = Math.max(0, inset - outside);
+  return overlap - Math.min(Math.floor(overlap / 2), spacing.tabBarMaxDrop);
+}
+
 // 首次绘制与后续测量共用导航的换行规则，页面可在异步测量前预留正文高度。
 export function navigationContentLayout(windowInfo, capsule, spacing, options) {
   const layout = navigationLayout(windowInfo, capsule, spacing);

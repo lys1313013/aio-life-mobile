@@ -23,6 +23,7 @@
   "tight": 3,
   "tabBarHeight": 58,
   "tabBarBottom": 6,
+  "tabBarMaxDrop": 16,
   "tabBarMax": 320,
   "tabBarCompactHeight": 48,
   "tabBarIcon": 22,

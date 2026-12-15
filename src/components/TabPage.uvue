@@ -1,19 +1,25 @@
 <script setup lang="ts">
 import { themeClass } from '../services/theme.ts'
 // #ifdef MP-WEIXIN
-import { onMounted, onUnmounted } from 'vue'
+import { computed, inject, onMounted, onUnmounted, ref } from 'vue'
 import { forgetTab, markTabReady } from '../services/weixin-tab-bar.ts'
 import PageTabBar from './PageTabBar.uvue'
 // #endif
 const props = defineProps<{ pagePath: string }>()
 // #ifdef MP-WEIXIN
+// 只传递当前窗口的实测值，底栏、滚动内容和悬浮按钮共用同一份避让。
+const safeBottom = inject('tabSafeBottom', ref(0))
+const shellStyle = computed(() => ({ '--aio-tab-safe-bottom': safeBottom.value + 'px' }))
 // 微信原生组件的 ready 触发 mounted，此时页面壳和底栏已创建。
 onMounted(() => markTabReady(props.pagePath))
 onUnmounted(() => forgetTab(props.pagePath))
 // #endif
+// #ifndef MP-WEIXIN
+const shellStyle = {}
+// #endif
 </script>
 <template>
-  <view class="tab-shell" :class="themeClass('tab-shell')">
+  <view class="tab-shell" :class="themeClass('tab-shell')" :style="shellStyle">
   <!-- #ifdef MP-WEIXIN -->
     <view class="tab-shell-content"><slot /></view>
     <PageTabBar :page-path="pagePath" />
@@ -43,7 +49,7 @@ onUnmounted(() => forgetTab(props.pagePath))
   flex: 1;
   height: 0;
   min-height: 0;
-  margin-bottom: calc(0px - $space-tabBarHeight - env(safe-area-inset-bottom));
+  margin-bottom: calc(0px - $space-tabBarHeight - var(--aio-tab-safe-bottom, env(safe-area-inset-bottom)));
 }
 /* #endif */
 </style>

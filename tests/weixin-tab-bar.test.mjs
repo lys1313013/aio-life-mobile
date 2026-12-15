@@ -119,7 +119,14 @@ test('四个微信 tab 共用页面容器：底栏在文档流，弹层全屏且
   assert.match(shell, /<PageTabBar/);
   const bar = read('src/components/PageTabBar.uvue');
   assert.doesNotMatch(bar, /mask|blur|padding-top|position: fixed/);
-  assert.match(bar, /padding-bottom: env\(safe-area-inset-bottom\)/);
+  assert.match(shell, /inject\('tabSafeBottom'/);
+  for (const source of [shell, bar, read('src/styles/spacing.scss'), read('src/styles/_tab-bar.scss'), read('src/components/FloatingActionButton.uvue')]) {
+    assert.match(source, /var\(--aio-tab-safe-bottom, env\(safe-area-inset-bottom\)\)/);
+  }
+  const time = read('src/pages/time/index.uvue');
+  assert.match(time, /\.time-viewport \{ margin-bottom: tab\.\$expanded-inset/);
+  assert.match(time, /\.time-scroll \{ margin-bottom: calc\(0px - tab\.\$expanded-inset\)/);
+  assert.doesNotMatch(read('src/components/TimeTimeline.uvue'), /tab\.\$expanded-inset/);
   assert.match(bar, /height: \$space-tabBarHeight/);
   assert.match(bar, /inject\('tabCompact', ref\(false\)\)/);
   assert.match(bar, /'page-tab-compact': compact/);

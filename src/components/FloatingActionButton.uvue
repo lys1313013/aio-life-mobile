@@ -70,7 +70,7 @@ function activate() {
 /* 微信具名插槽会生成相对定位的包装 view，悬浮入口须直接相对视口定位。 */
 .floating-action-anchor {
   position: fixed;
-  margin-bottom: env(safe-area-inset-bottom);
+  margin-bottom: var(--aio-tab-safe-bottom, env(safe-area-inset-bottom));
 }
 /* #endif */
 .floating-action {
