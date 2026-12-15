@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, getCurrentInstance, onUnmounted, ref, watch } from 'vue'
 import CategoryIcon from '../../../components/CategoryIcon.uvue'
+import LoadingIndicator from '../../../components/LoadingIndicator.uvue'
 import MobileButton from '../../../components/MobileButton.uvue'
 import { calendarBounds, calendarMonth, calendarToday } from '../../../services/calendar.ts'
 import { addMonthsClamped } from '../../../services/records/contracts.ts'
@@ -112,7 +113,8 @@ onUnmounted(() => { selectionRevision++ })
       <MobileButton label="运动日历上个月" icon="ant-design:left-outlined" variant="ghost" :disabled="!canMove(-1)" @click="moveMonth(-1)" />
       <view class="exercise-calendar-period" aria-live="polite">
         <text class="exercise-calendar-month" :class="{ 'exercise-calendar-text-dark': isDark }">{{ monthLabel }}</text>
-        <text class="exercise-calendar-caption" :class="{ 'exercise-calendar-caption-dark': isDark }">{{ summary == null ? '—' : '运动 ' + daily.size + ' 天 · ' + monthCount + ' 条记录' }}</text>
+        <LoadingIndicator v-if="summary == null && statisticsLoading" inline-ring label="正在加载运动日历" />
+        <text v-else class="exercise-calendar-caption" :class="{ 'exercise-calendar-caption-dark': isDark }">{{ summary == null ? '—' : '运动 ' + daily.size + ' 天 · ' + monthCount + ' 条记录' }}</text>
       </view>
       <MobileButton label="运动日历下个月" icon="ant-design:right-outlined" variant="ghost" :disabled="!canMove(1)" @click="moveMonth(1)" />
     </view>

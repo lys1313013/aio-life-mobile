@@ -85,6 +85,8 @@ const page = ref(0), hasMoreRows = ref(false), revealing = ref(false), moreError
 const statisticsLoading = ref(false), statisticsError = ref('');
 const chartType = ref('');
 const statisticsReady = ref(false), recordsReady = ref(false);
+// 首帧和等待运动类型期间也展示骨架。请求标记只反映实际请求，避免阻塞 onShow 首次加载。
+const statisticsPending = computed(() => !statisticsReady.value && (statisticsLoading.value || (!statisticsError.value && !error.value)));
 const statisticsFilterKey = ref('');
 const calendarFilterKey = computed(() => JSON.stringify([typeFilter.value, startDate.value, endDate.value]));
 const calendarSummary = computed(() => statisticsReady.value && statisticsFilterKey.value === calendarFilterKey.value ? rows.value : null);
@@ -248,6 +250,8 @@ async function refresh() {
 async function load() {
   const current = ++generation;
   loading.value = true;
+  statisticsLoading.value = false;
+  statisticsError.value = '';
   revealing.value = false;
   moreError.value = '';
   error.value = '';
@@ -369,26 +373,26 @@ function toggleSelection() {
         </view>
       </FilterSheet>
       <view class="metrics ui-row ui-section" :class="{ 'metrics-three': typeFilter !== '全部类型' }"
-        ><MetricCard :style="appGridItem(2, 'inline', [[600, typeFilter === '全部类型' ? 2 : 3]], false)" :loading="statisticsLoading && !statisticsReady" label="运动次数" :value="statisticsReady ? counts : '—'" /><MetricCard :style="appGridItem(2, 'inline', [[600, typeFilter === '全部类型' ? 2 : 3]], false)" :loading="statisticsLoading && !statisticsReady"
+        ><MetricCard :style="appGridItem(2, 'inline', [[600, typeFilter === '全部类型' ? 2 : 3]], false)" :loading="statisticsPending" label="运动次数" :value="statisticsReady ? counts : '—'" /><MetricCard :style="appGridItem(2, 'inline', [[600, typeFilter === '全部类型' ? 2 : 3]], false)" :loading="statisticsPending"
           v-if="typeFilter !== '全部类型'"
           label="运动量"
-          :value="statisticsReady ? quantity : '—'" /><MetricCard :style="appGridItem(2, 'inline', [[600, typeFilter === '全部类型' ? 2 : 3]], false)" :loading="statisticsLoading && !statisticsReady" label="记录" :value="statisticsReady ? recordCount : '—'" /></view
-      ><ExerciseCalendar :summary="calendarSummary" :statistics-loading="statisticsLoading || loading"
+          :value="statisticsReady ? quantity : '—'" /><MetricCard :style="appGridItem(2, 'inline', [[600, typeFilter === '全部类型' ? 2 : 3]], false)" :loading="statisticsPending" label="记录" :value="statisticsReady ? recordCount : '—'" /></view
+      ><ExerciseCalendar :summary="calendarSummary" :statistics-loading="statisticsPending || (statisticsReady && (statisticsLoading || loading))"
         :start="startDate" :end="endDate" :types="types" :active="calendarActive"
         :selected-date="calendarDay?.date" @select="calendarDay = $event" />
-      <view class="statistics-region">
+      <PageState v-if="statisticsError" :error="statisticsError" @retry="loadStatistics()" />
+      <view v-if="statisticsPending || statisticsReady" class="statistics-region">
         <LoadingIndicator v-if="statisticsLoading && statisticsReady" floating label="正在更新统计" />
-        <PageState v-if="statisticsError" :error="statisticsError" @retry="loadStatistics()" />
-<ExerciseMonthlyChart
-          :loading="statisticsLoading && !statisticsReady"
+        <ExerciseMonthlyChart
+          :loading="statisticsPending"
           :labels="monthly.labels"
           :series="monthly.series"
           :reset-key="typeFilter + '_' + startDate + '_' + endDate"
         /><ExerciseDistributionChart
-          :loading="statisticsLoading && !statisticsReady"
+          :loading="statisticsPending"
           :items="distribution"
         /><AioChart
-          :loading="statisticsLoading && !statisticsReady"
+          :loading="statisticsPending"
           label="每日运动量"
           hide-values floating-tooltip show-extremes
           :visible-points="30" scroll-to-end
@@ -413,7 +417,7 @@ function toggleSelection() {
       </view>
       <view class="record-region">
       <LoadingIndicator v-if="loading && recordsReady" floating label="正在更新记录" />
-      <PageState skeleton="list" :loading="loading && !recordsReady" :has-content="recordsReady" :error="error" :empty="!recordRows.length" @retry="load">
+      <PageState skeleton="list" :loading="!recordsReady && !error" :has-content="recordsReady" :error="error" :empty="!recordRows.length" @retry="load">
         <view class="record-toolbar">
           <text class="record-list-title">{{ selecting ? '已选 ' + selected.length + ' 条' : '运动记录' }}</text>
           <ConfirmAction v-if="selected.length" :label="'删除所选 ' + selected.length + ' 条记录'" :action="() => remove(selected)">

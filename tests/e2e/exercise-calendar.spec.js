@@ -36,7 +36,7 @@ async function prepare(page, apiMock, initialRows = standardRows, date = today) 
   await page.clock.setFixedTime(new Date(date + 'T12:00:00+08:00'));
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'exercise-calendar-fixture'));
   const rows = [...initialRows];
-  const state = { queries: [], stats: 0, statsHold: null, detailHold: null, detailFail: null, emptyDetailDate: null };
+  const state = { queries: [], typesHold: null, typesFail: false, stats: 0, statsHold: null, detailHold: null, detailFail: null, emptyDetailDate: null };
   function filter(query) {
     const start = query.get('startDate'), end = query.get('endDate'), type = query.get('exerciseTypeId');
     return rows.filter(row => (!start || row.exerciseDate >= start) && (!end || row.exerciseDate <= end)
@@ -46,7 +46,9 @@ async function prepare(page, apiMock, initialRows = standardRows, date = today) 
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
     'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: [] }),
-    'GET /api/userDictType/getByDictType': request => {
+    'GET /api/userDictType/getByDictType': async request => {
+      if (state.typesHold) await state.typesHold.promise;
+      if (state.typesFail) return fail('模拟运动类型加载失败');
       expect(new URL(request.url()).searchParams.get('dictType')).toBe('exercise_type');
       return ok({ dictDetailList: types });
     },
@@ -111,11 +113,34 @@ async function close(popup) {
 
 test.use({ hasTouch: true, timezoneId: 'Asia/Shanghai' });
 
+test('运动类型加载失败可重试，统计返回空结果后才展示空态', async ({ page, apiMock }) => {
+  const state = await prepare(page, apiMock, []);
+  state.typesFail = true;
+  await open(page);
+  await expect(page.getByRole('alert')).toContainText('模拟运动类型加载失败');
+  await expect(page.locator('.metric-skeleton')).toHaveCount(0);
+  await expect(page.getByText('暂无数据', { exact: true })).toHaveCount(0);
+  state.typesFail = false;
+  const pending = gate();
+  state.typesHold = pending;
+  try {
+    await page.getByRole('button', { name: '重试', exact: true }).click();
+    await expect(page.locator('.metric-skeleton')).toHaveCount(2);
+    await expect(page.getByRole('status', { name: '正在加载图表' })).toHaveCount(3);
+  } finally { pending.release(); }
+  await expect(page.locator('.metric-number')).toHaveText(['0', '0']);
+  await expect(calendar(page)).toContainText('运动 0 天 · 0 条记录');
+  await expect(page.getByText('暂无数据', { exact: true })).toHaveCount(3);
+  expect(state.stats).toBe(1);
+});
+
 for (const width of [390, 768, 1440]) for (const color of ['light', 'dark']) {
   test(`月历图标与日期浮层 ${width} ${color}`, async ({ page, apiMock }, info) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: color });
     const state = await prepare(page, apiMock);
+    const pendingTypes = gate();
+    state.typesHold = pendingTypes;
     const pendingStats = gate();
     const pendingDetail = { ...gate(), date: earlier };
     state.statsHold = pendingStats;
@@ -125,6 +150,15 @@ for (const width of [390, 768, 1440]) for (const color of ['light', 'dark']) {
     const following = page.getByRole('figure', { name: '每月运动次数', exact: true });
     try {
       await open(page);
+      await expect(page.locator('.metric-skeleton')).toHaveCount(2);
+      await expect(card.getByRole('status', { name: '正在加载运动日历' })).toBeVisible();
+      await expect(page.getByRole('status', { name: '正在加载图表' })).toHaveCount(3);
+      await expect(page.locator('.record-region .content-skeleton')).toBeVisible();
+      await expect(page.getByText('暂无数据', { exact: true })).toHaveCount(0);
+      expect(state.stats).toBe(0);
+      await page.screenshot({ path: info.outputPath('exercise-before-types.png') });
+      pendingTypes.release();
+      await expect(page.locator('.record-header')).toHaveCount(standardRows.length);
       await expect(card.locator('.exercise-calendar-grid')).toHaveAttribute('aria-busy', 'true');
       const loadingCard = await stableBox(card);
       const loadingChart = await stableBox(following);
@@ -194,6 +228,7 @@ for (const width of [390, 768, 1440]) for (const color of ['light', 'dark']) {
       expect(state.stats).toBe(1);
       expect(state.queries.map(entry => entry.date)).toEqual([earlier, historical]);
     } finally {
+      pendingTypes.release();
       pendingStats.release();
       pendingDetail.release();
     }
