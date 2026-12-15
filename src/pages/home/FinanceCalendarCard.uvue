@@ -36,6 +36,7 @@ const query = () => calendarScope(props.kind, mode.value, cursor.value)
 const display = computed(() => state.data || calendarPlaceholder(query()))
 const titleDate = computed(() => { const date = display.value.date || ''; return display.value.granularity === 'month' ? date + '年' : date.slice(0, 4) + '年' + Number(date.slice(5)) + '月' })
 const initial = computed(() => !state.data)
+const showLoading = computed(() => state.loading || (props.preparing && initial.value && !state.error && !state.locked))
 const slotSurface = computed(() => {
   if (!initial.value && display.value.granularity !== 'week') return ''
   return isDark.value ? 'calendar-slot-muted-dark' : 'calendar-slot-muted'
@@ -112,7 +113,7 @@ onUnmounted(() => { stopChanges(); scheduler.clear(); controller.invalidate() })
 defineExpose({ refresh, checkAccess, loading: computed(() => state.loading), error: computed(() => state.error) })
 </script>
 <template>
-  <view v-if="state.available" class="finance-calendar" :class="{ 'finance-calendar-dark': isDark }" :aria-label="config.title + '首页卡片'" :aria-busy="state.loading">
+  <view v-if="state.available" class="finance-calendar" :class="{ 'finance-calendar-dark': isDark }" :aria-label="config.title + '首页卡片'" :aria-busy="showLoading">
     <DashboardSection :title="config.title" :icon="visual.icon" :icon-color="visual.iconColor" :height="height || (page ? 420 : 280)" :locked="state.locked" :refresh-disabled="refreshDisabled" :navigable="!page" @navigate="navigate" @unlock="unlockCard" @refresh="refresh()">
       <template #actions><view class="calendar-tabs" :class="{ 'calendar-tabs-dark': isDark }" role="group" :aria-label="config.title + '统计粒度'"><button hover-class="none" role="button" v-for="item in modes" :key="item.key" class="calendar-tab" :disabled="refreshDisabled || state.locked" :aria-label="config.title + '：' + item.label" :aria-pressed="display.granularity === item.key" @click.stop="selectMode(item.key)"><view class="calendar-tab-surface" :class="{ 'calendar-tab-selected': display.granularity === item.key, 'calendar-tab-selected-dark': isDark && display.granularity === item.key }"><text class="calendar-tab-label" :class="{ 'calendar-tab-label-dark': isDark, 'calendar-tab-label-selected': display.granularity === item.key, 'calendar-tab-label-selected-dark': isDark && display.granularity === item.key }">{{ item.label }}</text></view></button></view></template>
       <view class="calendar-content">
@@ -146,7 +147,7 @@ defineExpose({ refresh, checkAccess, loading: computed(() => state.loading), err
               </view>
             </view>
           </scroll-view>
-          <view v-if="state.loading" class="calendar-loading" :class="{ 'calendar-loading-dark': isDark }"><LoadingIndicator ring :label="'正在加载' + config.title" /></view>
+          <view v-if="showLoading" class="calendar-loading" :class="{ 'calendar-loading-dark': isDark }"><LoadingIndicator ring :label="'正在加载' + config.title" /></view>
           <view v-else-if="state.error" class="calendar-error" :class="{ 'calendar-loading-dark': isDark }"><text class="calendar-error-text" role="alert">{{ state.error }}</text><button hover-class="none" role="button" class="calendar-retry" @click.stop="refresh()"><text class="calendar-retry-label">重试</text></button></view>
         </view>
       </view>

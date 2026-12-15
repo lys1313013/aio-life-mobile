@@ -49,14 +49,28 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     const calls = await setup(page, { navigate: false });
     let release;
     const pending = new Promise(resolve => { release = resolve; });
+    let releaseCards;
+    const pendingCards = new Promise(resolve => { releaseCards = resolve; });
+    await page.route('**/api/home/cards', async route => {
+      await pendingCards;
+      await route.fallback();
+    });
     await page.route('**/api/user/info', async route => {
       await pending;
       await route.fulfill({ json: { code: 0, data: { id: 'fixture-user', nickname: '测试用户' } } });
     });
     try {
       await page.goto('/#/pages/home/index');
+      await expect(page.getByRole('status', { name: '正在加载首页', exact: true })).toBeVisible();
+      releaseCards();
       const cards = page.locator('.business-card');
       await expect(cards).toHaveCount(5);
+      for (const title of ['时迹', '快捷导航', '待办', '闪念', '运动']) {
+        await expect(page.getByRole('status', { name: '正在加载' + title, exact: true })).toBeVisible();
+      }
+      await expect(page.getByText('添加你的第一个快捷方式')).toHaveCount(0);
+      await expect(page.getByText('暂无固定的闪念')).toHaveCount(0);
+      await page.screenshot({ path: info.outputPath('home-before-profile.png') });
       await page.locator('[aria-label="目标首页卡片"]').scrollIntoViewIfNeeded();
       await page.screenshot({ path: info.outputPath('preparing.png'), fullPage: true });
       await expect(cards.locator('.business-skeleton')).toHaveCount(5);
@@ -72,6 +86,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       expect(calls).toEqual([1]);
       await page.screenshot({ path: info.outputPath('loaded.png'), fullPage: true });
     } finally {
+      releaseCards();
       release();
       await page.unrouteAll({ behavior: 'wait' });
     }
@@ -90,6 +105,8 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     }));
     await page.goto('/#/pages/home/index');
     await expect(page.getByRole('alert')).toContainText('模拟用户信息加载失败');
+    await expect(page.locator('.dashboard-section')).toHaveCount(0);
+    await expect(page.getByRole('status', { name: '正在加载首页' })).toHaveCount(0);
     await expect(page.locator('.business-card')).toHaveCount(0);
     expect(calls).toEqual([]);
     await page.screenshot({ path: info.outputPath('failed.png'), fullPage: true });

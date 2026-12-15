@@ -5,6 +5,7 @@ import { useTabBarScroll } from '../../services/tab-bar-scroll.ts'
 import { appTextColor } from '../../services/app-layout.ts'
 
 import { buttonLabelClasses } from '../../services/button-label.ts'
+import LoadingIndicator from '../../components/LoadingIndicator.uvue'
 import HomeOverviewSkeleton from './HomeOverviewSkeleton.uvue';
 import TimeCardPager from './TimeCardPager.uvue'
 import TimeCardSkeleton from './TimeCardSkeleton.uvue'
@@ -177,9 +178,13 @@ async function restoreDashboardScroll() {
   })
 }
 watch(orderSignature, () => cardOrder.cancel())
+// 配置先于用户资料或菜单返回时，尚未发起请求的卡片也应显示首屏骨架。
+function sectionPending(state: typeof states.time) {
+  return !state.loaded && !state.error && !state.locked && (loading.value || state.loading)
+}
 function sectionVisible(section) {
-  if (section.cardKey === 'section.watched') return (states.watched.loading && !states.watched.loaded) || !!states.watched.error || states.watched.locked || watched.value.length > 0
-  if (section.cardKey === 'section.exercise') return (states.exercise.loading && !states.exercise.loaded) || !!states.exercise.error || states.exercise.locked || exercise.value.days.length > 0
+  if (section.cardKey === 'section.watched') return sectionPending(states.watched) || !!states.watched.error || states.watched.locked || watched.value.length > 0
+  if (section.cardKey === 'section.exercise') return sectionPending(states.exercise) || !!states.exercise.error || states.exercise.locked || exercise.value.days.length > 0
   return (section.cardKey !== 'section.github' || githubBound.value) && businessVisibility[section.cardKey] !== false
 }
 const businessCardRefs = ref<Record<string, any>>({})
@@ -423,6 +428,7 @@ const HOME_DEPENDENCIES_TTL_MS = 60 * 60 * 1000
 const dependenciesLoadedAt = ref(0)
 // 暂停请求时保留已经建立的布局，首次准备失败则结束骨架展示。
 const businessLayoutVisible = computed(() => loading.value || dependenciesLoadedAt.value > 0)
+const showHomeCards = computed(() => !workspaceLocked.value && homeCardPreferences.ready && businessLayoutVisible.value)
 let preferencesRevision = -1
 let profileRevision = -1
 let overviewRevision = -1
@@ -1023,7 +1029,8 @@ function trendLines(points) {
         ><view v-if="workspaceLocked" class="ui-row">
           <MobileButton label="解锁首页" :disabled="loading" @click="unlockWorkspace" />
         </view>
-        <view v-if="!workspaceLocked && homeCardPreferences.ready" class="overview-grid">
+        <LoadingIndicator v-if="!workspaceLocked && !homeCardPreferences.ready && loading" ring label="正在加载首页" />
+        <view v-if="showHomeCards" class="overview-grid">
           <HomeCardSortCell
             v-if="(loading || overview.loading) && !overview.loaded"
             v-for="item in homeCardPreferences.items.filter(item => item.group === 'overview' && item.isEnabled)"
@@ -1069,12 +1076,12 @@ function trendLines(points) {
               >
             </view>
           </HomeCardSortCell>
-  </view><view v-if="!workspaceLocked && homeCardPreferences.ready" class="section-grid"><HomeCardSortCell v-for="section in homeSections" :key="section.cardKey" :visible="sectionVisible(section)" :card-key="section.cardKey" :title="section.title" group="section" :order="cardOrder" :disabled="orderDisabled">
+  </view><view v-if="showHomeCards" class="section-grid"><HomeCardSortCell v-for="section in homeSections" :key="section.cardKey" :visible="sectionVisible(section)" :card-key="section.cardKey" :title="section.title" group="section" :order="cardOrder" :disabled="orderDisabled">
           <view v-if="section.cardKey === 'section.time'" class="section-content ui-pad-xs"
             ><DashboardSection
               title="时迹" :caption="timeDayLabel === '今日' ? '' : timeDayLabel" title-label="查看时迹" :icon="menuVisuals.visual('section.time').icon" :icon-color="menuVisuals.visual('section.time').iconColor"
               :height="sectionHeight('time')"
-              :loading="states.time.loading && !refreshing && !states.time.loaded"
+              :loading="sectionPending(states.time)"
               :retain-content="states.time.loaded"
               :error="timeDate ? '' : states.time.error"
               :locked="states.time.locked" :refresh-disabled="interactionDisabled" @unlock="unlockSection('time')"
@@ -1098,7 +1105,7 @@ function trendLines(points) {
               title="快捷导航" :icon="menuVisuals.visual('section.links').icon" :icon-color="menuVisuals.visual('section.links').iconColor" skeleton="grid"
               :height="sectionHeight('links')"
               :auto-height="quickNavEditing"
-              :loading="!quickNavEditing && states.links.loading && !refreshing && !states.links.loaded"
+              :loading="!quickNavEditing && sectionPending(states.links)"
               :updating="!quickNavEditing && states.links.loading && !refreshing && states.links.loaded"
               :retain-content="states.links.loaded"
               :error="quickNavEditing ? '' : states.links.error"
@@ -1131,13 +1138,13 @@ function trendLines(points) {
                 </button></view></scroll-view>
             </DashboardSection></view
           ><view
-            v-if="section.cardKey === 'section.watched' && ((states.watched.loading && !states.watched.loaded) || states.watched.error || states.watched.locked || watched.length)"
+            v-if="section.cardKey === 'section.watched' && sectionVisible(section)"
             class="section-content ui-pad-xs"
             ><DashboardSection
               title="待办" :icon="menuVisuals.visual('section.watched').icon" :icon-color="menuVisuals.visual('section.watched').iconColor"
               :height="sectionHeight('watched')"
               :auto-height="watchedAutoHeight"
-              :loading="states.watched.loading && !refreshing && !states.watched.loaded"
+              :loading="sectionPending(states.watched)"
               :updating="states.watched.loading && !refreshing && states.watched.loaded"
               :retain-content="states.watched.loaded"
               :error="states.watched.error"
@@ -1161,7 +1168,7 @@ function trendLines(points) {
               compact
               :height="sectionHeight('thoughts')"
               :auto-height="thoughtsAutoHeight"
-              :loading="states.thoughts.loading && !refreshing && !states.thoughts.loaded"
+              :loading="sectionPending(states.thoughts)"
               :updating="states.thoughts.loading && !refreshing && states.thoughts.loaded"
               :retain-content="states.thoughts.loaded"
               :error="states.thoughts.error"
@@ -1185,14 +1192,14 @@ function trendLines(points) {
               ></DashboardSection
             ></view
           ><view
-            v-if="section.cardKey === 'section.exercise' && ((states.exercise.loading && !states.exercise.loaded) || states.exercise.error || states.exercise.locked || exercise.days.length)"
+            v-if="section.cardKey === 'section.exercise' && sectionVisible(section)"
             class="section-content ui-pad-xs"
             ><DashboardSection
               title="运动" :icon="menuVisuals.visual('section.exercise').icon" :icon-color="menuVisuals.visual('section.exercise').iconColor"
               compact
               flush-top
               :height="sectionHeight('exercise')"
-              :loading="states.exercise.loading && !refreshing && !states.exercise.loaded"
+              :loading="sectionPending(states.exercise)"
               :updating="states.exercise.loading && !refreshing && states.exercise.loaded"
               :retain-content="states.exercise.loaded"
               :error="states.exercise.error"
@@ -1249,7 +1256,7 @@ function trendLines(points) {
             ><DashboardSection
               title="最近提交" :icon="menuVisuals.visual('section.github').icon" :icon-color="menuVisuals.visual('section.github').iconColor"
               :height="sectionHeight('commits')"
-              :loading="states.commits.loading && !refreshing && !states.commits.loaded"
+              :loading="sectionPending(states.commits)"
               :updating="states.commits.loading && !refreshing && states.commits.loaded"
               :retain-content="states.commits.loaded"
               :error="states.commits.error"

@@ -3,7 +3,7 @@ const { calendarFixture } = require('./fixtures-finance-calendar');
 const fs = require('node:fs');
 const path = require('node:path');
 const routes = ['/finance-management/dashboard', '/finance-management/income', '/finance-management/expense'];
-async function setup(page, { theme = 'light', delay = 0, empty = false, fail = false, locked = false, zeroBalance = false } = {}) {
+async function setup(page, { theme = 'light', profileHold, delay = 0, empty = false, fail = false, locked = false, zeroBalance = false } = {}) {
   const calls = []; const state = { fail };
   await page.addInitScript(theme => {
     localStorage.setItem('aio-life-mobile.access-token.v1', JSON.stringify({ type: 'string', data: 'finance-fixture-token' }));
@@ -14,6 +14,7 @@ async function setup(page, { theme = 'light', delay = 0, empty = false, fail = f
     let data;
     if (pathname === '/home/cards') data = [{ cardKey: 'section.finance', title: '收支', group: 'section', isEnabled: 1, sortOrder: 0 }];
     if (pathname === '/dashboard/tasks') data = [];
+    if (pathname === '/user/info' && profileHold) await profileHold;
     if (pathname === '/user/info') data = { id: 'finance-fixture', nickname: '模拟用户' };
     if (pathname === '/menu/all') data = routes.map((path, index) => ({ path, meta: { menuId: index === 2 ? 'expense-lock' : 'finance-' + index } }));
     if (pathname === '/quick-nav/candidates') data = routes.map(path => ({ path }));
@@ -33,9 +34,17 @@ async function setup(page, { theme = 'light', delay = 0, empty = false, fail = f
   await page.goto('/#/pages/home/index'); return { calls, state };
 }
 for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']) {
-  test(`首页收支日历 ${width} ${theme}`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 }); const fixture = await setup(page, { theme, delay: 400 });
+  test(`首页收支日历 ${width} ${theme}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    let release;
+    const profileHold = new Promise(resolve => { release = resolve; });
+    const fixture = await setup(page, { theme, profileHold, delay: 400 });
     const card = page.locator('[aria-label="收支首页卡片"]');
+    try {
+      await expect(card.getByRole('status', { name: '正在加载收支' })).toBeVisible();
+      expect(fixture.calls).not.toContain('/home/sections/finance/calendar');
+      await page.screenshot({ path: info.outputPath('finance-before-profile.png') });
+    } finally { release(); }
     await expect(card.getByRole('status', { name: '正在加载收支' })).toBeVisible(); const pending = await card.boundingBox();
     const rows = card.locator('.calendar-row');
     expect((await rows.first().boundingBox()).height).toBe(40);
