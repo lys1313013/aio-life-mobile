@@ -283,3 +283,65 @@ test('详情慢请求显示表单骨架，关闭后旧响应不重开，减少�
     await expect(editor.getByRole('textbox', { name: '名称', exact: true })).toHaveValue(device.name);
   } finally { pending.release(); }
 });
+
+for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark']) {
+  test(`设备类型按图标选择，默认图片跟随类型且不上传 ${width} ${colorScheme}`, async ({ page, apiMock }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme });
+    await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'device-type-fixture'));
+    const phone = { id: '81', dictLabel: '手机', icon: 'svg:device-smartphone', color: '#427bea' };
+    const tablet = { id: '9223372036854775806', dictLabel: '平板电脑', icon: 'svg:ipad', color: '#6381a1' };
+    const dictDetailList = [
+      phone, { id: '82', dictLabel: '电脑', icon: 'svg:device-laptop' }, tablet,
+      { id: '83', dictLabel: '手表', icon: 'solar:watch-round-line-duotone' },
+      { id: '84', dictLabel: '显示器', icon: 'svg:device-monitor' },
+      { id: '85', dictLabel: '鼠标', icon: 'solar:mouse-line-duotone' },
+      { id: '86', dictLabel: '键盘', icon: 'solar:keyboard-line-duotone' },
+      { id: '87', dictLabel: '耳机', icon: 'solar:headphones-round-sound-line-duotone' },
+      { id: '88', dictLabel: '相机', icon: 'solar:camera-line-duotone' },
+      { id: '89', dictLabel: '音箱', icon: 'solar:speaker-minimalistic-line-duotone' },
+      { id: '90', dictLabel: '游戏手柄', icon: 'solar:gamepad-line-duotone' },
+      { id: '91', dictLabel: '其他' },
+    ];
+    let saved;
+    apiMock({
+      ...fixtures(),
+      'GET /api/userDictType/getByDictType': ok({ dictDetailList }),
+      'POST /api/device': request => { saved = request.postDataJSON(); return ok(true); },
+    });
+    await page.goto('/#/pages/goods/devices');
+    await page.getByRole('button', { name: '新增设备', exact: true }).click();
+    const editor = page.getByRole('region', { name: '新增', exact: true });
+    const trigger = editor.getByRole('button', { name: '选择设备类型', exact: true });
+    const preview = editor.locator('.attachment-fallback .category-icon-image img');
+    const picker = page.getByRole('dialog', { name: '选择设备类型', exact: true });
+    await expect(editor.locator('.navigation-title')).toHaveText('新增');
+    await expect(trigger).toHaveText(phone.dictLabel);
+    const initial = await preview.getAttribute('src');
+    await trigger.click();
+    await expect(picker.getByRole('button', { name: phone.dictLabel })).toHaveAttribute('aria-pressed', 'true');
+    await expect(picker.locator('.category-icon-image img')).toHaveCount(dictDetailList.length);
+    await waitForMotion(page);
+    const positions = await picker.evaluate(panel =>
+      Array.from(panel.querySelectorAll('.category-option'), item => item.getBoundingClientRect().top));
+    expect(new Set(positions.slice(0, 4)).size).toBe(1);
+    expect(positions[4]).toBeGreaterThan(positions[0]);
+    await page.screenshot({ path: info.outputPath('device-types.png') });
+    const option = picker.getByRole('button', { name: tablet.dictLabel, exact: true });
+    const selected = await option.locator('img').getAttribute('src');
+    expect(selected).not.toBe(initial);
+    expect(Buffer.from(selected.split(',')[1], 'base64').toString()).toContain(icons[tablet.icon].body.replaceAll('currentColor', tablet.color));
+    await option.click();
+    await expect(picker).toHaveCount(0);
+    await expect(trigger).toHaveText(tablet.dictLabel);
+    await expect(trigger.locator('img').first()).toHaveAttribute('src', selected);
+    await expect(preview).toHaveAttribute('src', selected);
+    await expect(editor.getByRole('button', { name: '移除附件' })).toHaveCount(0);
+    await waitForMotion(page);
+    await page.screenshot({ path: info.outputPath('device-default.png') });
+    await editor.getByRole('textbox', { name: '名称', exact: true }).fill('模拟平板');
+    await editor.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    expect(saved).toMatchObject({ name: '模拟平板', type: tablet.id, fileId: null });
+  });
+}

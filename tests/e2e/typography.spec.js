@@ -35,7 +35,8 @@ for (const width of [390, 768, 1440]) {
       // 设备编辑页的表单字段和操作文字直接应用对应的排版角色。
       await page.goto('/#/pages/goods/devices');
       await page.getByRole('button', { name: '新增设备', exact: true }).click();
-      const dialog = page.getByRole('region', { name: '新增设备', exact: true });
+      const dialog = page.getByRole('region', { name: '新增', exact: true });
+      await expectRole(dialog.locator('.device-type-value'), 'body');
       await expectRole(dialog.locator('.device-editor-action'), 'body');
       await expectRole(dialog.locator('.form-field-label'), 'label');
       await expectRole(dialog.locator('.form-field-picker-value'), 'body');

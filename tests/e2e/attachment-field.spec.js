@@ -72,8 +72,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath(`device-${width}-${theme}.png`) });
     await editor.getByRole('button', { name: '移除附件', exact: true }).click();
-    await expect(tile).toHaveCount(0);
-    await expect(editor.getByRole('button', { name: '添加图片', exact: true })).toBeVisible();
+    await expect(tile.locator('.attachment-image')).toHaveCount(0);
+    await expect(tile.locator('.category-icon-image')).toBeVisible();
+    await expect(replace).toBeVisible();
+    expect((await stableBox(tile)).height).toBe(before.height);
     await expect(editor.locator('.attachment-field [role=button]')).toHaveCount(1);
     await page.screenshot({ path: info.outputPath(`add-image-${width}-${theme}.png`) });
   });
@@ -96,7 +98,7 @@ for (const [scenario, width, colorScheme] of [['下载失败', 390, 'light'], ['
       ['GET /api/device/' + id]: ok(record),
       'GET /api/device/query': () => ok({ items: [record], total: 1 }),
       'GET /api/device/statistics': () => ok(deviceStatistics([record])),
-      'GET /api/userDictType/getByDictType': ok({ dictDetailList: [{ id: '81', dictLabel: '模拟类型' }] }),
+      'GET /api/userDictType/getByDictType': ok({ dictDetailList: [{ id: '81', dictLabel: '模拟类型' }, { id: '82', dictLabel: '电脑', icon: 'svg:device-laptop' }] }),
       'GET /api/sysDictType/getByDictType': ok({ dictDetailList: [{ value: '1', label: '使用中' }] }),
       ['GET ' + oldPreview]: async () => {
         await pendingPreview.promise;
@@ -169,6 +171,10 @@ for (const [scenario, width, colorScheme] of [['下载失败', 390, 'light'], ['
         pendingPreview.release();
         await (await oldResponse).finished();
       }
+      await editor.getByRole('button', { name: '选择设备类型', exact: true }).click();
+      const picker = page.getByRole('dialog', { name: '选择设备类型', exact: true });
+      await picker.getByRole('button', { name: '电脑', exact: true }).click();
+      await expect(picker).toHaveCount(0);
       await expect(newImage).toBeVisible();
       const uploadedSize = await stableBox(tile);
       expect([uploadedSize.width, uploadedSize.height]).toEqual([initialSize.width, initialSize.height]);
@@ -181,7 +187,7 @@ for (const [scenario, width, colorScheme] of [['下载失败', 390, 'light'], ['
       await expect(preview).toHaveCount(0);
       await save.click();
       await expect(editor).toHaveCount(0);
-      expect(saved).toMatchObject({ fileId: uploadedId, remark: '原设备备注' });
+      expect(saved).toMatchObject({ type: '82', fileId: uploadedId, remark: '原设备备注' });
       expect(uploads).toBe(2);
     } finally {
       pendingPreview.release();
@@ -214,20 +220,22 @@ test('公共附件组件识别 MIME 与扩展名，多图片和文档在只读�
 });
 
 
-test('取消选择不报错，图片上传失败只在添加入口内重试，上传期间禁止重复操作', async ({ page }) => {
+test('设备取消选择和上传失败保留类型图标，上传期间禁止重复操作', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 1000 });
   await setup(page);
   await page.goto('/#/pages/goods/devices');
   await page.getByRole('button', { name: '新增设备', exact: true }).click();
   const editor = page.locator('.record-edit-page');
-  await expect(editor.locator('.navigation-title')).toHaveText('新增设备');
+  await expect(editor.locator('.navigation-title')).toHaveText('新增');
   const attachments = editor.locator('.attachment-field');
-  const add = attachments.getByRole('button', { name: '添加图片', exact: true });
+  const replace = attachments.getByRole('button', { name: '更换图片', exact: true });
+  const fallback = attachments.locator('.attachment-fallback .category-icon-image');
+  await expect(fallback).toBeVisible();
   const chooserPromise = page.waitForEvent('filechooser');
-  await add.click();
+  await replace.click();
   const chooser = await chooserPromise;
   await chooser.element().dispatchEvent('cancel');
-  await expect(add).toBeEnabled();
+  await expect(replace).toBeEnabled();
   await expect(attachments.getByRole('alert')).toHaveCount(0);
   await expect(attachments.locator('[role=button]')).toHaveCount(1);
   let uploads = 0, release;
@@ -241,20 +249,22 @@ test('取消选择不报错，图片上传失败只在添加入口内重试，�
   await page.route('**/api/file/preview/*', route => route.fulfill({ contentType: 'image/png', body: image }));
   async function selectImage() {
     const selected = page.waitForEvent('filechooser');
-    await add.click();
+    await replace.click();
     await (await selected).setFiles({ name: 'fixture.png', mimeType: 'image/png', buffer: image });
   }
   const before = await attachments.boundingBox();
   await selectImage();
-  await expect(add.getByRole('alert')).toHaveText('上传失败，点击重试');
+  await expect(attachments.getByRole('alert')).toHaveText('上传失败，请重试');
+  await expect(fallback).toBeVisible();
   await expect(attachments.locator('[role=button]')).toHaveCount(1);
   await selectImage();
-  await expect(add).toBeDisabled();
-  await expect(add.getByRole('status')).toBeVisible();
+  await expect(replace).toBeDisabled();
+  await expect(replace.getByRole('status')).toBeVisible();
   await expect(editor.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
   release();
   await expect(attachments.locator('.attachment-image img')).toHaveJSProperty('naturalWidth', 72);
-  await expect(add).toHaveCount(0);
+  await expect(fallback).toHaveCount(0);
+  await expect(replace).toBeEnabled();
   expect((await attachments.boundingBox()).height).toBe(before.height);
   expect(uploads).toBe(2);
 });

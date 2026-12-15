@@ -65,7 +65,7 @@ for (const [width, columns] of [[390, 2], [820, 3], [1440, 4]]) {
       await expect.poll(async () => Math.abs(await clearance() - spacing.detail)).toBeLessThan(1);
       await page.screenshot({ path: info.outputPath('last-row-full.png') });
       await add.click();
-      await expect(page.getByRole('region', { name: '新增设备', exact: true })).toBeVisible();
+      await expect(page.getByRole('region', { name: '新增', exact: true })).toBeVisible();
     });
   }
 }

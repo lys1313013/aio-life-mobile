@@ -21,6 +21,7 @@ const props = withDefaults(
     imagesOnly?: boolean;
     maxCount?: number;
     replaceImage?: boolean;
+    fallbackIcon?: { icon: string; color?: string };
     cover?: boolean;
     coverFallback?: string;
   }>(),
@@ -40,7 +41,8 @@ function isImage(file) {
 }
 const imageFiles = computed(() => props.files.filter(isImage));
 const documents = computed(() => props.files.filter(file => !isImage(file)));
-const replacingImage = computed(() => props.replaceImage && props.imagesOnly && props.maxCount === 1 && imageFiles.value.length === 1);
+const replacingImage = computed(() => props.replaceImage && props.imagesOnly && props.maxCount === 1 &&
+  (imageFiles.value.length === 1 || !!props.fallbackIcon));
 const thumbnails = ref<Record<string, { url: string; loaded: boolean; error: string; request: number }>>({});
 let active = true;
 let requestId = 0;
@@ -109,7 +111,7 @@ async function upload(document = false) {
     if (active) emit('update:files', replacing ? [file] : [...props.files, file]);
   } catch (reason) {
     if (active && reason.name !== 'FileSelectionCancelledError')
-      error.value = reason.message || '上传失败，请重试';
+      error.value = reason.name === 'SyntaxError' ? '上传失败，请重试' : reason.message || '上传失败，请重试';
   } finally {
     if (active) {
       uploading.value = false;
@@ -188,6 +190,9 @@ function remove(file) {
         </button>
       </view>
     </view>
+    <view v-else-if="replacingImage && fallbackIcon" class="attachment-tile attachment-fallback" :class="themeClass('attachment-fallback')">
+      <AppIcon :name="fallbackIcon.icon" :color="fallbackIcon.color" :size="52" />
+    </view>
     <view v-for="file in documents" :key="file.id" class="attachment-row ui-gap-sm">
       <button hover-class="none" role="button" class="attachment-document" :class="themeClass('attachment-document')"
         aria-label="预览附件" :aria-busy="previewing === file.id" :disabled="!!previewing" @click="preview(file)">
@@ -254,6 +259,8 @@ $attachment-tile-size: 104px;
 .attachment-images { flex-direction: row; flex-wrap: wrap; gap: $space-inline; }
 // 缩略图固定为方形，加载、失败和展示共用尺寸，避免弹窗跳动。
 .attachment-tile { position: relative; width: $attachment-tile-size; height: $attachment-tile-size; flex-shrink: 0; }
+.attachment-fallback { align-items: center; justify-content: center; border-radius: 12px; background-color: $theme-page-light; }
+.attachment-fallback-dark { background-color: $theme-surface-dark; }
 .attachment-preview {
   position: relative;
   width: 100%;

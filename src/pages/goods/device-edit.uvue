@@ -8,7 +8,12 @@ import FormActions from '../../components/FormActions.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import AttachmentField from '../../components/AttachmentField.uvue';
+import AdaptiveModal from '../../components/AdaptiveModal.uvue';
+import ModalMotion from '../../components/ModalMotion.uvue';
+import AppIcon from '../../components/AppIcon.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
+import { deviceTypeVisual } from '../../services/icons/device-type.ts';
+import { themeClass } from '../../services/theme.ts';
 import { appButtonTextColor } from '../../services/app-layout.ts';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
@@ -16,11 +21,27 @@ import { getDevice, saveDevice, deleteDevice, fetchDeviceEditorOptions } from '.
 import { session } from '../../services/session.ts';
 
 const form = ref<any>(null), types = ref<any[]>([]), statuses = ref<any[]>([]);
+const optionsLoading = ref(false), optionsError = ref('');
+const choosingType = ref(false);
+const typeOptions = computed(() => types.value.map(item => ({
+  id: item.id, label: item.dictLabel || item.label, visual: deviceTypeVisual(item.icon, item.color),
+})));
+const selectedType = computed(() => typeOptions.value.find(item => item.id === form.value?.type));
+const typeVisual = computed(() => selectedType.value?.visual || deviceTypeVisual());
+const typeLabel = computed(() => {
+  if (selectedType.value) return selectedType.value.label;
+  if (optionsLoading.value) return '加载中…';
+  if (optionsError.value) return '加载失败';
+  return typeOptions.value.length ? '请选择' : '暂无类型';
+});
+function selectType(typeId: string) {
+  form.value.type = typeId;
+  choosingType.value = false;
+}
 const loading = ref(false), loadError = ref(''), saving = ref(false), deleting = ref(false), attachmentBusy = ref(false), formError = ref('');
 const scope = createRecordScope(clear => { if (clear) clearForm(); });
 let generation = 0;
 onUnmounted(() => { generation++; });
-const optionsLoading = ref(false), optionsError = ref('');
 function setForm(item: any) {
   form.value = {
     name: '', spec: '', type: types.value[0]?.id || '', status: '1', purchaseDate: '', endDate: '', purchasePrice: '', purchasePlace: '', remark: '', fileId: '',
@@ -126,13 +147,17 @@ async function remove(item) {
 }
 
 const id = ref('');
-const title = computed(() => (id.value ? '编辑' : '新增') + '设备');
+const title = computed(() => id.value ? '编辑设备' : '新增');
 let source: ReturnType<typeof takeRecordEditorSource> = null;
-function clearForm() { source = null; form.value = null; generation++; loading.value = false; optionsLoading.value = false; }
+function clearForm() { source = null; form.value = null; choosingType.value = false; generation++; loading.value = false; optionsLoading.value = false; }
 watch(() => session.token, clearForm, { flush: 'sync' });
 function finish() { leaveRecordEditor('/pages/goods/devices'); }
 function cancel() { if (!(saving.value || deleting.value || attachmentBusy.value)) finish(); }
-onBackPress(event => event.from === 'backbutton' && (saving.value || deleting.value || attachmentBusy.value));
+onBackPress(event => {
+  if (event.from !== 'backbutton') return false;
+  if (choosingType.value) { choosingType.value = false; return true; }
+  return saving.value || deleting.value || attachmentBusy.value;
+});
 onLoad(options => {
   id.value = options?.id || '';
   source = takeRecordEditorSource('/pages/goods/device-edit', id.value);
@@ -152,12 +177,16 @@ onShow(() => {
       <view class="ui-field-row device-options" :aria-busy="optionsLoading">
         <LoadingIndicator v-if="optionsLoading" floating label="正在加载设备选项" />
         <MobileButton v-if="optionsError" class="device-options-retry" label="重试设备选项" icon="ant-design:reload-outlined" variant="quiet" @click="loadOptions()" />
-        <FormField compact stretch label="类型" kind="selector"
-          :disabled="optionsLoading || !!optionsError"
-          :placeholder="optionsLoading ? '加载中…' : optionsError ? '加载失败' : '请选择'"
-          :model-value="types.find((t) => t.id === form.type)?.dictLabel || types.find((t) => t.id === form.type)?.label || form.typeName || ''"
-          :options="types.map((t) => t.dictLabel || t.label)"
-          @update:model-value="form.type = types.find((t) => (t.dictLabel || t.label) === $event)?.id || ''" />
+        <FormField compact stretch label="类型">
+          <button hover-class="none" role="button" class="device-type ui-type-body" :class="themeClass('device-type')"
+            aria-label="选择设备类型" aria-haspopup="dialog" :aria-expanded="choosingType"
+            :disabled="optionsLoading || !!optionsError || !typeOptions.length || saving || deleting"
+            @click="choosingType = true">
+            <AppIcon v-if="form.type" :name="typeVisual.icon" :color="typeVisual.color" :size="20" />
+            <text class="device-type-value" :class="themeClass('device-type-value')">{{ typeLabel }}</text>
+            <AppIcon name="lucide:chevron-down" :size="16" />
+          </button>
+        </FormField>
         <FormField compact stretch label="状态" kind="selector"
           :disabled="optionsLoading || !!optionsError"
           :model-value="statusName(form.status)"
@@ -174,12 +203,28 @@ onShow(() => {
       </view>
       <FormField label="备注" kind="textarea" textarea-size="compact" placeholder="选填" v-model="form.remark" />
       <AttachmentField images-only replace-image :max-count="1"
+        :fallback-icon="typeVisual"
         :files="form.files"
         upload-path="/file/upload"
         :form-data="{ bizType: 'device_cover' }"
         :disabled="saving || deleting"
         @update:files="form.files = $event.slice(-1)"
         @busy-change="attachmentBusy = $event" />
+    </template>
+    <template #overlay>
+      <ModalMotion>
+        <AdaptiveModal v-if="choosingType && form" label="选择设备类型" :max-width="500" @close="choosingType = false">
+          <view class="category-grid">
+            <button v-for="item in typeOptions" :key="item.id" hover-class="none" role="button"
+              class="category-option ui-type-body" :aria-label="item.label" :aria-pressed="item.id === form.type"
+              :class="[{ 'category-selected': item.id === form.type }, themeClass({ 'category-selected': item.id === form.type })]"
+              @click="selectType(item.id)">
+              <AppIcon :name="item.visual.icon" :color="item.visual.color" :size="24" />
+              <text class="category-name" :class="themeClass('category-name')">{{ item.label }}</text>
+            </button>
+          </view>
+        </AdaptiveModal>
+      </ModalMotion>
     </template>
     <template #actions>
       <FormActions v-if="!!form">
@@ -206,9 +251,35 @@ onShow(() => {
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
+@use '../../styles/category-grid';
+@use '../../styles/form-control' as form-control;
+@use '../../styles/platform' as *;
 @include type-utilities('body');
 .device-editor-action { @include type-style('body'); }
-.goods-error { color: #e05252; }
+.device-type {
+  @include form-control.surface;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: $space-inline;
+  width: 100%;
+  min-height: $space-controlMin;
+  margin: 0;
+  padding: 0 $space-card;
+  text-align: left;
+  @include borderless-button;
+}
+.device-type-dark { @include form-control.dark; }
+.device-type-value {
+  @include type-style('body');
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #27272a;
+}
+.device-type-value-dark { color: #eeeeef; }
 .device-options { position: relative; }
 .device-options-retry { position: absolute; top: 0; right: 0; z-index: 2; }
 </style>
