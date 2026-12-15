@@ -541,9 +541,9 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await setup(page);
     const content = await page.locator('.time-page').boundingBox();
     const body = await page.locator('uni-page-body').last().boundingBox();
-    // 时间轴始终预留展开底栏的高度，当前视口没有额外安全区。
+    // 页面铺满屏幕，时间刻度单独避让底栏。
     expect(Math.abs(content.y - body.y)).toBeLessThan(2);
-    expect(Math.abs(content.height + spacing.tabBarHeight - body.height)).toBeLessThan(2);
+    expect(Math.abs(content.height - body.height)).toBeLessThan(2);
     await page.screenshot({ path: `test-results/time-full-${width}-${colorScheme}.png` });
     await page.getByRole('button', { name: '编辑记录 晨间运动' }).click();
     await expect(page.locator('.exercise-tab').getByText('俯卧撑', { exact: true })).toBeVisible();
@@ -598,6 +598,17 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await page.emulateMedia({ colorScheme });
     await setup(page, { records: timelineRecords(), categories: [{ id: '1', name: '学习', color: '#1677ff' }, { id: '2', name: '运动', color: '#13bdbd' }, { id: '3', name: '休息', color: '#faad14' }, { id: '4', name: '吃饭', color: '#fa8c16' }] });
     const timeline = page.locator('.timeline');
+    const bar = await page.getByRole('navigation', { name: '底部导航' }).boundingBox();
+    async function checkBounds() {
+      const surface = await timeline.boundingBox();
+      expect(surface.y + surface.height).toBeCloseTo(bar.y, 0);
+      const stats = await page.locator('.time-stats-panel').boundingBox();
+      expect(stats.y).toBeCloseTo(width <= 1024 ? bar.y + spacing.section : surface.y, 0);
+      const bottoms = await timeline.locator('.axis-hours, .day-track').evaluateAll(nodes =>
+        nodes.map(node => node.getBoundingClientRect().bottom));
+      for (const bottom of bottoms) expect(bottom).toBeCloseTo(bar.y, 0);
+    }
+    await checkBounds();
     const track = await page.locator('.day-track').boundingBox();
     const gym = await page.getByRole('button', { name: '编辑记录 晨间运动' }).boundingBox();
     const work = await page.getByRole('button', { name: '编辑记录 专注学习' }).boundingBox();
@@ -614,6 +625,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await expect(page.locator('.time-statistics')).toBeVisible();
     await page.getByRole('button', { name: '周视图' }).click();
     await expect(page.locator('.timeline-column')).toHaveCount(7);
+    await checkBounds();
     const weekScroll = page.locator('.timeline-scroll .uni-scroll-view').last();
     const weekSizes = await weekScroll.evaluate(el => ({ width: el.clientWidth, scroll: el.scrollWidth }));
     expect(weekSizes.scroll).toBeLessThanOrEqual(weekSizes.width + 1);
@@ -621,6 +633,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await page.getByRole('button', { name: '月视图' }).click();
     const days = new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0).getDate();
     await expect(page.locator('.timeline-column')).toHaveCount(days);
+    await checkBounds();
     const scroll = page.locator('.timeline-scroll .uni-scroll-view').last();
     const sizes = await scroll.evaluate(el => ({ width: el.clientWidth, scroll: el.scrollWidth }));
     expect(sizes.scroll).toBeGreaterThan(sizes.width);
@@ -889,14 +902,15 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await setup(page, { records: timelineRecords(), categories: categoryPalette });
     const add = page.getByRole('button', { name: '新增时迹', exact: true });
     const initial = await add.boundingBox();
-    const tabbar = await page.locator('uni-tabbar').boundingBox();
+    const tabbar = await page.getByRole('navigation', { name: '底部导航' }).boundingBox();
     expect(initial.height).toBe(width <= 1024 ? 48 : 56);
     expect(initial.y + initial.height).toBeLessThan(tabbar.y);
-    await expect(add).toHaveCSS('background-color', colorScheme === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(255, 255, 255, 0.85)');
+    await expect(add).toHaveCSS('background-color', colorScheme === 'dark' ? 'rgba(28, 30, 34, 0.55)' : 'rgba(255, 255, 255, 0.4)');
     const timeline = await page.locator('.timeline').boundingBox();
     const viewport = await page.locator('.tab-scroll').boundingBox();
     expect(Math.abs(timeline.y - viewport.y - spacing.detail)).toBeLessThan(1);
-    expect(Math.abs(timeline.y + timeline.height - viewport.y - viewport.height)).toBeLessThan(1);
+    expect(viewport.y + viewport.height).toBeCloseTo(page.viewportSize().height, 0);
+    expect(timeline.y + timeline.height).toBeCloseTo(tabbar.y, 0);
     await page.screenshot({ path: `test-results/time-aligned-${width}-${colorScheme}.png` });
     await page.getByRole('button', { name: '卡片视图', exact: true }).click();
     await expect(page.locator('.record-card')).toHaveCount(7);
@@ -1185,6 +1199,11 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     const exercisePicker = page.locator('.modal-panel[aria-label="选择运动"]');
     await expect(exercisePicker.getByRole('button', { name: '俯卧撑', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await page.screenshot({ path: `artifacts/time-compact/exercise-picker-${width}-${colorScheme}.png` });
+    const search = exercisePicker.getByPlaceholder('搜索', { exact: true });
+    await search.fill('不存在的运动');
+    await expect(exercisePicker.getByText('未找到匹配的运动')).toBeVisible();
+    await search.fill(' 腹轮 ');
+    await expect(exercisePicker.getByRole('button', { name: '俯卧撑' })).toHaveCount(0);
     await exercisePicker.getByRole('button', { name: '健腹轮', exact: true }).click();
     await editor.locator('[aria-label="本组次数"] input').fill('25');
     await editor.getByRole('button', { name: '保存', exact: true }).click();

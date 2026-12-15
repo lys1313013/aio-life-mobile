@@ -52,10 +52,8 @@ async function checkBar(page, bar, index, compact, inset = 0) {
   const height = compact ? spacing.tabBarCompactHeight : spacing.tabBarHeight - spacing.tabBarBottom;
   await expect.poll(async () => (await bar.boundingBox())?.height).toBeCloseTo(height, 2);
   await waitForMotion(page);
-  if (index !== 1) {
-    const scroll = page.locator('.ui-tab-scroll:visible > .uni-scroll-view > .uni-scroll-view');
-    await expect(scroll).toHaveCSS('scroll-padding-bottom', (spacing.tabBarHeight + inset) + 'px');
-  }
+  const scroll = page.locator('.ui-tab-scroll:visible > .uni-scroll-view > .uni-scroll-view');
+  await expect(scroll).toHaveCSS('scroll-padding-bottom', (spacing.tabBarHeight + inset) + 'px');
   const box = await bar.boundingBox();
   const viewport = page.viewportSize();
   expect(box.x).toBeGreaterThanOrEqual(spacing.page);
@@ -104,6 +102,29 @@ async function checkBar(page, bar, index, compact, inset = 0) {
   return box;
 }
 
+async function checkTimeLayout(page, bar) {
+  const { width, height } = page.viewportSize();
+  const scroll = await page.locator('.time-scroll').boundingBox();
+  expect(scroll.y + scroll.height).toBeCloseTo(height, 0);
+  for (const selector of ['.timeline', '.day-track']) {
+    const box = await page.locator(selector).boundingBox();
+    expect(box.y + box.height).toBeCloseTo(bar.y, 0);
+  }
+  const add = await page.getByRole('button', { name: '新增时迹', exact: true }).boundingBox();
+  expect(add.y + add.height).toBeCloseTo(bar.y - spacing.page, 0);
+  if (width > 1024) return;
+
+  // 底栏左侧要能看到真实的统计卡片，不能是时间框的空白或被父容器裁切。
+  const card = page.locator('.summary-card').filter({ has: page.getByText('时长', { exact: true }) });
+  await expect(card).toBeInViewport();
+  const box = await card.boundingBox();
+  expect(box.y).toBeCloseTo(bar.y + spacing.section, 0);
+  expect(box.y + box.height).toBeGreaterThan(height);
+  expect(await card.evaluate((el, point) => el.contains(document.elementFromPoint(point.x, point.y)), {
+    x: box.x + Math.min(box.width, bar.x - box.x) / 2, y: (box.y + height) / 2,
+  })).toBe(true);
+}
+
 for (const width of [320, 390, 440, 768, 1440]) for (const scheme of ['light', 'dark']) {
   test(`玻璃底栏滚动收放、末行避让和切换 ${width} ${scheme}`, async ({ page, apiMock }) => {
     await openHome(page, apiMock, width, scheme);
@@ -143,12 +164,7 @@ for (const width of [320, 390, 440, 768, 1440]) for (const scheme of ['light', '
       await bar.getByText(tabs[index].text, { exact: true }).click();
       await expect(ready).toBeVisible();
       await checkBar(page, bar, index, false);
-      if (index === 1) {
-        const add = await ready.boundingBox();
-        const track = await page.locator('.tab-scroll').boundingBox();
-        expect(track.y + track.height).toBeCloseTo(normal.y, 0);
-        expect(add.y + add.height).toBeLessThan(normal.y);
-      }
+      if (index === 1) await checkTimeLayout(page, normal);
       await capture(name);
     }
   });
@@ -329,8 +345,8 @@ test.describe('触屏底栏', () => {
         await expect(bar).toHaveCSS('transition-duration', '0s');
         await bar.getByRole('link', { name: '时迹', exact: true }).press('Enter');
         await checkBar(page, bar, 1, false, inset);
-        const track = await page.locator('.tab-scroll').boundingBox();
-        expect(track.y + track.height).toBe(page.viewportSize().height - inset - spacing.tabBarHeight);
+        await checkTimeLayout(page, expanded);
+        await shots('time-expanded');
       } finally {
         await cdp.detach();
       }

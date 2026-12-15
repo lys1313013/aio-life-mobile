@@ -1,18 +1,19 @@
 const { test, expect } = require('./support/test');
 const { pullDown } = require('./gestures');
+const { dismissModal } = require('./modal');
 
 const day = '2026-11-12';
 const response = data => ({ json: { code: 0, message: null, data } });
 const records = [
   { id: '9223372036854775807', date: day, categoryId: '1', startMinute: 0, endMinute: 479, title: '休息' },
   { id: '9223372036854775806', date: day, categoryId: '2', startMinute: 540, endMinute: 719, title: '模拟长标题：整理项目资料并记录当天工作进展' },
-  { id: '9223372036854775805', date: day, categoryId: '2', startMinute: 840, endMinute: 1079, title: '工作' },
+  { id: '9223372036854775805', date: day, categoryId: '2', startMinute: 1380, endMinute: 1439, title: '晚间回顾' },
 ];
 function gate() { let release; const promise = new Promise(resolve => { release = resolve; }); return { promise, release }; }
 
-for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
+for (const [width, height] of [[390, 844], [440, 956], [768, 844], [1440, 844]]) for (const theme of ['light', 'dark']) {
   test(`时迹时间轴局部加载与高度稳定 ${width} ${theme}`, async ({ page, apiMock }) => {
-    await page.setViewportSize({ width, height: 844 });
+    await page.setViewportSize({ width, height });
     await page.clock.setFixedTime(new Date(day + 'T18:00:00'));
     await page.emulateMedia({ colorScheme: theme });
     await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'period-loading-fixture'));
@@ -21,6 +22,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     let refreshing = false, failed = false, nextRecords = [];
     apiMock({
       'GET /api/auth/secondary-lock/menus': response([]),
+      'GET /api/timeRecord/9223372036854775805': response(records[2]),
+      'GET /api/timeRecord/relateTypes': response([]),
       'GET /api/menu/visuals': response({ menus: [], cards: {}, bindingRequiredPaths: [] }),
       'GET /api/timeTrackerCategory/list': response([
         { id: '1', name: '休息', color: '#faad14' }, { id: '2', name: '工作', color: '#1677ff' },
@@ -43,9 +46,14 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     });
     const timeline = page.locator('.timeline');
     const loader = timeline.getByRole('status', { name: '正在加载时迹', exact: true });
-    const geometry = () => timeline.evaluate(el => { const r = el.getBoundingClientRect(); // 下拉刷新会平移整个原生滚动内容；比较内容内部的位置与高度。
+    // 下拉刷新会平移整个滚动内容，比较框和统计区在内容中的位置。
+    const geometry = () => timeline.evaluate(el => {
+      const r = el.getBoundingClientRect();
       const content = el.closest('.uni-scroll-view-content');
-      return { top: r.top - content.getBoundingClientRect().top, height: r.height }; });
+      const origin = content.getBoundingClientRect().top;
+      const stats = content.querySelector('.time-stats-panel').getBoundingClientRect();
+      return { top: r.top - origin, height: r.height, statsTop: stats.top - origin };
+    });
     const snapshot = async name => {
       await page.screenshot({ path: `artifacts/time-period-loading/${width}-${theme}-${name}.png` });
     };
@@ -60,6 +68,15 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(loader).toHaveCount(0);
       await expect.poll(geometry).toEqual(initialBox);
       await snapshot('content');
+      const last = timeline.getByRole('button', { name: /^编辑记录 晚间回顾/ });
+      const bar = await page.getByRole('navigation', { name: '底部导航' }).boundingBox();
+      const boxBeforeEdit = await last.boundingBox();
+      expect(boxBeforeEdit.y + boxBeforeEdit.height).toBeCloseTo(bar.y, 0);
+      await last.click();
+      const editor = page.getByRole('dialog', { name: '编辑时迹' });
+      await expect(editor.locator('.compact-time-number')).toHaveText(['23:00', '23:59']);
+      await dismissModal(page);
+      expect(await last.boundingBox()).toEqual(boxBeforeEdit);
 
       // 缓存空态也是已加载；等待上一周期比较数据时静默查询。
       await page.getByRole('button', { name: '前一天', exact: true }).click();

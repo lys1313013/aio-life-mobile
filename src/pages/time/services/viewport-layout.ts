@@ -1,5 +1,5 @@
 import spacing from '../../../styles/spacing.json'
-import { navigationContentLayout } from '../../../services/navigation-layout.ts'
+import { navigationContentLayout, weixinTabSafeBottom } from '../../../services/navigation-layout.ts'
 
 export const timeHeaderLayout = {
   contentMinWidth: 4 * spacing.controlMin,
@@ -11,5 +11,5 @@ export const timeHeaderLayout = {
 export function initialTimeViewportHeight(windowInfo, capsule) {
   const header = navigationContentLayout(windowInfo, capsule, spacing, timeHeaderLayout)
   return Math.max(spacing.controlMin * 2, windowInfo.windowHeight - header.statusBarHeight
-    - header.headerHeight - spacing.tabBarHeight - (windowInfo.safeAreaInsets?.bottom || 0) - spacing.detail)
+    - header.headerHeight - spacing.tabBarHeight - weixinTabSafeBottom(windowInfo, spacing) - spacing.detail)
 }
