@@ -10,11 +10,13 @@ import type { ModalAnchor } from '../services/modal-motion.ts'
 import { themeClass } from '../services/theme.ts'
 // #ifdef MP-WEIXIN
 import { registerModal } from '../services/modal-presence.ts'
+import { modalKeyboardHeight as keyboardHeight, registerModalKeyboard } from '../services/modal-keyboard.ts'
 import WeixinModalBackGuard from './WeixinModalBackGuard.uvue'
 // #endif
 import {
   computed,
   getCurrentInstance,
+  inject,
   nextTick,
   onMounted,
   onUnmounted,
@@ -30,6 +32,7 @@ const props = withDefaults(defineProps<{
   loadError?: string
   loadingRows?: number
   maxWidth?: number
+  fillMaxHeight?: number
   verticalInset?: number
   placement?: 'center' | 'bottom'
   anchor?: ModalAnchor
@@ -63,6 +66,8 @@ provide('mobile-modal', true)
 // #ifdef MP-WEIXIN
 const releaseModal = registerModal()
 onUnmounted(releaseModal)
+const focusOwner = inject('modal-focus-owner', null)
+onUnmounted(registerModalKeyboard(focusOwner !== null))
 // #endif
 const instance = getCurrentInstance()
 const contentHeight = ref(props.bare ? spacing.controlMin : 160)
@@ -72,7 +77,9 @@ let actualScrollTop = 0
 let focusRequest = 0
 const windowHeight = ref(uni.getWindowInfo().windowHeight)
 const windowWidth = ref(uni.getWindowInfo().windowWidth)
+// #ifndef MP-WEIXIN
 const keyboardHeight = ref(0)
+// #endif
 const viewportTop = ref(0)
 const useViewportFrame = ref(!!props.fill)
 // #ifdef APP
@@ -101,7 +108,7 @@ const anchorLayout = computed(() => {
 })
 // footer 在滚动区域外；短表单仍按内容收缩，长表单仅正文滚动。
 const height = computed(() => props.fill
-  ? availableHeight.value
+  ? Math.min(availableHeight.value, props.fillMaxHeight ?? availableHeight.value)
   : Math.min(contentHeight.value, Math.max(0,
     Math.min(availableHeight.value, anchorLayout.value?.space ?? availableHeight.value) - footerHeight.value)))
 const anchorStyle = computed(() => {
@@ -144,15 +151,25 @@ async function revealFocusedInput() {
   const request = ++focusRequest
   const selector = props.focusTarget
   if (!selector || props.fill) return
+  // #ifdef MP-WEIXIN
+  // 等待微信视图层应用新的正文高度，Vue 的 nextTick 可能早于 setData 回执。
+  await instance?.proxy?.$nextTick()
+  // #endif
+  // #ifndef MP-WEIXIN
   await nextTick()
+  // #endif
   if (!active || request !== focusRequest || props.focusTarget !== selector) return
   const query = uni.createSelectorQuery().in(instance?.proxy)
   query.select('.modal-scroll').boundingClientRect()
-  query.select(selector).boundingClientRect()
   query.select('.modal-scroll').scrollOffset()
+  // #ifdef MP-WEIXIN
+  // 插槽中的输入框属于表单组件。保持同一批坐标查询，只切换最后一项的组件作用域。
+  if (focusOwner) query.in(focusOwner)
+  // #endif
+  query.select(selector).boundingClientRect()
   query.exec((rects) => {
     if (!active || request !== focusRequest || props.focusTarget !== selector) return
-    const viewport = rects?.[0], field = rects?.[1]
+    const viewport = rects?.[0], field = rects?.[2]
     if (!viewport?.height || !field?.height) return
     const top = viewport.top + spacing.inline
     const bottom = viewport.bottom - spacing.inline
@@ -161,7 +178,7 @@ async function revealFocusedInput() {
     else if (field.bottom > bottom) delta = Math.min(field.bottom - bottom, field.top - top)
     if (Math.abs(delta) < 1) return
     // 坐标与滚动偏移同批测量，避免键盘展开时平台滚动早于 scroll 事件回执。
-    const currentTop = rects?.[2]?.scrollTop ?? actualScrollTop
+    const currentTop = rects?.[1]?.scrollTop ?? actualScrollTop
     // 先同步手势/平台滚动位置，确保相同目标值仍能触发 scroll-top 更新。
     scrollTop.value = currentTop
     nextTick(() => {
@@ -237,10 +254,12 @@ function resize() {
   // #endif
   measure()
 }
+// #ifdef APP
 function keyboard(event) {
   keyboardHeight.value = event.height || 0
   resize()
 }
+// #endif
 onMounted(() => {
   if (props.fill) motionReady.value = true
   resize()
@@ -256,9 +275,6 @@ onMounted(() => {
 
   // #ifdef APP
   keyboardListenerId = uni.onKeyboardHeightChange(keyboard)
-  // #endif
-  // #ifdef MP-WEIXIN
-  uni.onKeyboardHeightChange(keyboard)
   // #endif
 })
 onUpdated(measure)
@@ -279,9 +295,6 @@ onUnmounted(() => {
   // #ifdef APP
   if (keyboardListenerId !== null) uni.offKeyboardHeightChange(keyboardListenerId)
   keyboardListenerId = null
-  // #endif
-  // #ifdef MP-WEIXIN
-  uni.offKeyboardHeightChange(keyboard)
   // #endif
 })
 </script>

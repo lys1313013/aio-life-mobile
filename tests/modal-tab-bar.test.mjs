@@ -2,10 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
 import { transform } from 'esbuild'
+import { weixinKeyboard } from './support/modal-keyboard.mjs'
 import { computed, nextTick, ref, watch } from 'vue'
 
 // 执行真实微信脚本，只模拟窗口、键盘及原生 API，不连接业务服务器。
-async function harness() {
+async function harness(native = weixinKeyboard()) {
   const source = await readFile('src/components/AdaptiveModal.uvue', 'utf8')
   const stack = [true]
   const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
@@ -24,15 +25,16 @@ async function harness() {
     .replace("import spacing from '../styles/spacing.json'", `const spacing = ${JSON.stringify(spacing)}`)
   const { modalAvailableHeight } = await import(`data:text/javascript;base64,${Buffer.from(ui).toString('base64')}`)
   const js = (await transform(script, { loader: 'ts' })).code
-  const cleanups = [], mounted = [], keyboardListeners = new Set()
+  const cleanups = [], mounted = []
   const events = []
   const props = { label: '模拟长弹窗', busy: false }
   const windowInfo = { windowHeight: 700, safeAreaInsets: { top: 24, bottom: 0 } }
   const fixtures = {
+    keyboardHeight: native.modalKeyboardHeight, registerModalKeyboard: native.registerModalKeyboard,
     computed, nextTick, ref, watch, spacing, modalAvailableHeight,
     useWindowResize: () => {}, getCurrentInstance: () => ({}),
     onMounted: callback => mounted.push(callback), onUnmounted: callback => cleanups.push(callback),
-    onUpdated: () => {}, provide: () => {}, defineEmits: () => event => events.push(event), defineExpose: () => {},
+    onUpdated: () => {}, inject: () => null, provide: () => {}, defineEmits: () => event => events.push(event), defineExpose: () => {},
     defineProps: () => props,
     withDefaults: (props, defaults) => ({ ...defaults, ...props }),
     registerModal: () => () => {},
@@ -40,8 +42,6 @@ async function harness() {
       getWindowInfo: () => windowInfo,
       hideTabBar: () => assert.fail('弹窗不能隐藏原生底栏'),
       showTabBar: () => assert.fail('弹窗不能改变原生底栏状态'),
-      onKeyboardHeightChange: callback => keyboardListeners.add(callback),
-      offKeyboardHeightChange: callback => keyboardListeners.delete(callback),
       createSelectorQuery: () => ({ in() { return this }, select() { return this },
         boundingClientRect(callback) { callback({ height: 1200 }); return this }, exec() {} }),
     },
@@ -49,8 +49,8 @@ async function harness() {
   const component = new Function(...Object.keys(fixtures), js + '\nreturn { height, windowHeight, keyboardHeight, resize, requestClose: close, closing, props }')(...Object.values(fixtures))
   for (const callback of mounted) callback()
   await nextTick()
-  return { ...component, windowInfo, keyboardListeners, events,
-    keyboard: height => keyboardListeners.forEach(callback => callback({ height })),
+  return { ...component, windowInfo, events,
+    keyboard: native.keyboard, keyboardListeners: native.keyboardListeners,
     close: () => cleanups.forEach(callback => callback()),
   }
 }
@@ -96,9 +96,11 @@ test('微信长弹窗使用完整视口，开关不改变窗口和底栏占位',
 })
 
 test('嵌套弹窗各自避让键盘，关闭内层不影响外层，收起后恢复高度', async () => {
-  const outer = await harness(), inner = await harness()
+  const native = weixinKeyboard()
+  const outer = await harness(native), inner = await harness(native)
+  assert.equal(native.keyboardListeners.size, 1)
+  native.keyboard(280)
   for (const h of [outer, inner]) {
-    h.keyboard(280)
     assert.equal(h.height.value, 700 - 24 - 48 - 280)
   }
   inner.close()
@@ -120,4 +122,27 @@ test('Mobile 弹层不隐藏底栏，微信使用页面内底栏并保留四个 
   assert.equal(config.tabBar.custom, true)
   assert.deepEqual(config.tabBar.list.map(item => item.pagePath),
     ['pages/home/index', 'pages/time/index', 'pages/life/index', 'pages/profile/index'])
+})
+
+test('微信 iOS 只对主动管理输入焦点的弹窗延后首次避让，关闭后不干扰其他弹窗', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const native = weixinKeyboard('ios')
+  const closeOther = native.registerModalKeyboard(false)
+  native.keyboard(320)
+  assert.equal(native.modalKeyboardHeight.value, 320)
+  native.keyboard(0)
+  const closeEditor = native.registerModalKeyboard(true)
+  const closeCategory = native.registerModalKeyboard(true)
+  closeCategory()
+  closeCategory()
+  native.keyboard(380)
+  assert.equal(native.modalKeyboardHeight.value, 0)
+  closeEditor()
+  t.mock.timers.tick(500)
+  assert.equal(native.modalKeyboardHeight.value, 0)
+  native.keyboard(320)
+  assert.equal(native.modalKeyboardHeight.value, 320)
+  closeOther()
+  assert.equal(native.modalKeyboardHeight.value, 0)
+  assert.equal(native.keyboardListeners.size, 0)
 })

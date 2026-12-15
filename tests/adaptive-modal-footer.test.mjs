@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
 import { transform } from 'esbuild'
+import { weixinKeyboard } from './support/modal-keyboard.mjs'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 
-async function harness({ platform = 'MP-WEIXIN', fill = false, footer = true } = {}) {
+async function harness({ platform = 'MP-WEIXIN', fill = false, footer = true, native = weixinKeyboard(), owner = null } = {}) {
   const source = await readFile('src/components/AdaptiveModal.uvue', 'utf8')
   const stack = [true]
   const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
@@ -23,12 +24,12 @@ async function harness({ platform = 'MP-WEIXIN', fill = false, footer = true } =
     .replace("import spacing from '../styles/spacing.json'", `const spacing = ${JSON.stringify(spacing)}`)
   const { modalAvailableHeight } = await import(`data:text/javascript;base64,${Buffer.from(ui).toString('base64')}`)
   const js = (await transform(script, { loader: 'ts' })).code
-  const mounted = [], cleanups = [], listeners = new Map(), keyboardListeners = new Set()
+  const mounted = [], cleanups = [], listeners = new Map()
   const props = reactive({ focusTarget: '', fill, label: '模拟弹窗', showClose: false, bare: false })
   const measurements = { '.modal-content': 240, '.modal-footer': 60,
     '.modal-scroll': { top: 64, bottom: 364, height: 300 },
     '.focused-input': { top: 400, bottom: 444, height: 44 } }
-  const instance = { slots: footer ? { footer: () => {} } : {}, proxy: { $el: { querySelector: () => null } } }
+  const instance = { slots: footer ? { footer: () => {} } : {}, proxy: { $nextTick: nextTick, $el: { querySelector: () => null } } }
   const windowInfo = { windowHeight: 700, safeAreaInsets: { top: 24, bottom: 0 } }
   const viewport = {
     height: 700, offsetTop: 0,
@@ -36,22 +37,21 @@ async function harness({ platform = 'MP-WEIXIN', fill = false, footer = true } =
     removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type) },
   }
   const fixtures = {
+    ...(platform === 'MP-WEIXIN' ? { keyboardHeight: native.modalKeyboardHeight, registerModalKeyboard: native.registerModalKeyboard } : {}),
     computed, nextTick, reactive, ref, watch, spacing, modalAvailableHeight,
     useWindowResize: () => {}, getCurrentInstance: () => instance,
     onMounted: callback => mounted.push(callback), onUnmounted: callback => cleanups.push(callback),
-    onUpdated: () => {}, provide: () => {}, defineEmits: () => () => {}, defineExpose: () => {},
+    onUpdated: () => {}, inject: key => key === 'modal-focus-owner' ? owner : null, provide: () => {}, defineEmits: () => () => {}, defineExpose: () => {},
     defineProps: () => props, withDefaults: value => value,
     registerModal: () => () => {},
     window: { visualViewport: viewport },
     ResizeObserver: class { observe() {} disconnect() {} },
     uni: {
       getWindowInfo: () => windowInfo,
-      onKeyboardHeightChange: callback => keyboardListeners.add(callback),
-      offKeyboardHeightChange: callback => keyboardListeners.delete(callback),
       createSelectorQuery: () => ({
-        selector: '', rects: [], in() { return this }, select(selector) { this.selector = selector; return this },
+        selector: '', rects: [], in(scope) { this.scope = scope; return this }, select(selector) { this.selector = selector; return this },
         boundingClientRect(callback) {
-          const value = measurements[this.selector];
+          const value = this.scope === instance.proxy ? measurements[this.selector] : this.scope?.[this.selector];
           const rect = typeof value === 'number' ? { height: value } : value;
           if (callback) callback(rect);
           this.rects.push(rect);
@@ -67,7 +67,7 @@ async function harness({ platform = 'MP-WEIXIN', fill = false, footer = true } =
   const flush = async () => { for (let i = 0; i < 5; i++) await nextTick() }
   await flush()
   return { ...component, props, instance, measurements, viewport, listeners, flush,
-    keyboard: height => keyboardListeners.forEach(callback => callback({ height })),
+    keyboard: native.keyboard, keyboardListeners: native.keyboardListeners,
     close: () => cleanups.forEach(callback => callback()),
   }
 }
@@ -181,4 +181,52 @@ test('键盘期间平台滚动早于scroll回执时，使用同批测量的实�
   await h.flush()
   assert.equal(h.scrollTop.value, 288)
   h.close()
+})
+
+test('微信先选分类再输入，等正文提交到视图后定位，切换、收键盘或离页使旧定位失效', async () => {
+  const native = weixinKeyboard()
+  const owner = {
+    '.compact-notes': { top: 400, bottom: 528, height: 128 },
+    '.compact-description': { top: 456, bottom: 528, height: 72 },
+  }
+  const editor = await harness({ native, owner })
+  const category = await harness({ native })
+  category.close()
+  editor.measurements['.modal-content'] = 600
+  await editor.measure()
+  const commits = []
+  editor.instance.proxy.$nextTick = () => new Promise(resolve => commits.push(resolve))
+  editor.props.focusTarget = '.compact-notes'
+  native.keyboard(300)
+  await editor.flush()
+  assert.equal(editor.height.value, 268)
+  assert.equal(editor.scrollTop.value, 0)
+  editor.props.focusTarget = '.compact-description'
+  await editor.flush()
+  assert.equal(commits.length, 2)
+  editor.measurements['.modal-scroll'] = { top: 64, bottom: 332, height: 268 }
+  commits.shift()()
+  await editor.flush()
+  assert.equal(editor.scrollTop.value, 0)
+  commits.shift()()
+  await editor.flush()
+  assert.equal(editor.scrollTop.value, 204)
+
+  native.keyboard(320)
+  await editor.flush()
+  native.keyboard(0)
+  editor.props.focusTarget = ''
+  commits.shift()()
+  await editor.flush()
+  assert.equal(editor.height.value, 568)
+  assert.equal(editor.scrollTop.value, 204)
+
+  native.keyboard(300)
+  editor.props.focusTarget = '.compact-notes'
+  await editor.flush()
+  editor.close()
+  commits.shift()()
+  await editor.flush()
+  assert.equal(editor.scrollTop.value, 204)
+  assert.equal(native.keyboardListeners.size, 0)
 })
