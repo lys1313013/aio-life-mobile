@@ -1,4 +1,5 @@
 import { missingRequired } from '../../../services/form-required.ts';
+import type { MovieParseVO, MovieVO } from '../../../services/api-payload.ts';
 
 function coverFiles(fileId: string, title: string) {
   return fileId ? [{ id: fileId, fileName: title + ' 封面' }] : [];
@@ -11,6 +12,43 @@ export function libraryDraft(detail = {}) {
     ...detail,
   };
   return { ...form, files: coverFiles(form.fileId, form.title) };
+}
+
+export function movieDraft(record?: MovieVO) {
+  const title = record?.title || '';
+  const fileId = record?.fileId || '';
+  return {
+    id: record?.id || undefined,
+    title,
+    fileId,
+    files: coverFiles(fileId, title),
+    coverImgUrl: record?.coverImgUrl || '',
+    type: record?.type ?? 1,
+    status: record?.status || 'not_started',
+    url: record?.url || '',
+    director: record?.director || '',
+    currentProgress: String(record?.currentProgress ?? ''),
+    totalProgress: String(record?.totalProgress ?? ''),
+    startDate: record?.startDate || null,
+    finishDate: record?.finishDate || null,
+    rating: record?.rating ?? null,
+    remark: record?.remark || '',
+    retryCoverWorkId: record?.retryCoverWorkId || null,
+  };
+}
+
+// 只合并豆瓣实际返回的影片资料，保留手填信息、个人观影记录和自选封面。
+export function applyMovieParse(form: ReturnType<typeof movieDraft>, result: MovieParseVO, url: string) {
+  applyLibraryParse(form, {
+    url: result.url || url,
+    title: result.title || form.title,
+    type: result.type ?? form.type,
+    director: result.director || form.director,
+    totalProgress: String(result.totalProgress ?? form.totalProgress),
+    fileId: result.fileId,
+    coverImgUrl: result.coverImgUrl,
+    retryCoverWorkId: result.retryCoverWorkId,
+  });
 }
 
 export function applyLibraryParse(form: any, result: any) {
@@ -31,7 +69,7 @@ export function setLibraryCover(form: any, files: any[]) {
 
 export function libraryPayload(form: any, movie = false) {
   if (missingRequired('library', form)) {
-    const titleLabel = movie ? '名称' : form.type === 2 ? '标题' : '书名';
+    const titleLabel = movie ? '片名' : form.type === 2 ? '标题' : '书名';
     throw new Error('请输入' + titleLabel);
   }
   const { files, coverImgUrl, ...payload } = form;

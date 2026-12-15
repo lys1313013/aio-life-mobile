@@ -64,7 +64,7 @@ async function open(page, entry) {
 }
 const editorPages = {
   read: { path: '/pages/records/read-edit', title: '阅读记录', field: '书名' },
-  movie: { path: '/pages/records/movie-edit', title: '观影', field: '名称', firstRow: '.library-link-row' },
+  movie: { path: '/pages/records/movie-edit', title: '观影', field: '片名', firstRow: '.movie-status' },
   member: { path: '/pages/member/edit', title: '订阅', field: '名称', firstRow: '.ui-field-row' },
 };
 function editorURL(entry, editId = '') {
@@ -255,7 +255,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     for (const entry of entries.filter(item => ['anniversary', 'movie'].includes(item.key))) {
       const dialog = await create(page, entry);
       if (editorPages[entry.key]) {
-        await expect(dialog.getByRole('button', { name: '保存', exact: true })).toBeInViewport({ ratio: 1 });
+        await expect(dialog.getByRole('button', { name: entry.key === 'movie' ? '加入想看' : '保存', exact: true })).toBeInViewport({ ratio: 1 });
       } else {
         await expect.poll(async () => dialog.evaluate(el => Math.abs(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2 - window.innerHeight / 2))).toBeLessThan(2);
       }
@@ -278,14 +278,15 @@ for (const entry of entries.filter(item => ['anniversary', 'movie', 'read'].incl
     const dialog = await create(page, entry);
     const input = editorField(dialog, entry);
     const title = '首页新增模拟' + entry.label;
+    const save = dialog.getByRole('button', { name: entry.key === 'movie' ? '加入想看' : '保存', exact: true });
     await input.fill(title);
     state.failSave = true;
-    await dialog.getByRole('button', { name: '保存', exact: true }).click();
+    await save.click();
     await expect(dialog).toContainText('模拟保存失败');
     await expect(input).toHaveValue(title);
     await expect(page).toHaveURL(editorURL(entry));
     state.failSave = false;
-    await dialog.getByRole('button', { name: '保存', exact: true }).click();
+    await save.click();
     await expect(dialog).toHaveCount(0);
     const payload = state.writes.at(-1);
     expect(payload).not.toHaveProperty('id');

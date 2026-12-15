@@ -1,0 +1,67 @@
+<script setup lang="ts">
+import AppIcon from '../../../components/AppIcon.uvue';
+import FormField from '../../../components/FormField.uvue';
+import { isDark, themeClass } from '../../../services/theme.ts';
+
+const props = defineProps<{
+  type: number;
+  progress: boolean;
+  stars: boolean;
+  current: string;
+  total: string;
+  rating: number | null;
+  disabled?: boolean;
+}>();
+const emit = defineEmits(['update:current', 'update:total', 'update:rating']);
+
+function starColor(score: number) {
+  if (score <= (props.rating || 0)) return isDark.value ? '#ffb453' : '#ed8b21';
+  return isDark.value ? '#625d55' : '#dcd5ca';
+}
+</script>
+
+<template>
+  <view class="movie-watch">
+    <view v-if="progress">
+      <view class="ui-field-row ui-field-compact">
+        <FormField compact stretch :label="type === 1 ? '已看时长（分钟）' : type === 2 ? '当前集数' : '当前进度'"
+          input-type="number" placeholder="0" :disabled="disabled" :model-value="current"
+          @update:model-value="emit('update:current', $event)" />
+        <FormField compact stretch :label="type === 1 ? '总时长（分钟）' : type === 2 ? '总集数' : '总进度'"
+          input-type="number" placeholder="0" :disabled="disabled" :model-value="total"
+          @update:model-value="emit('update:total', $event)" />
+      </view>
+      <text v-if="type > 2" class="movie-progress-hint" :class="themeClass('movie-progress-hint')">按集数或分钟填写，两项单位保持一致</text>
+    </view>
+    <view v-if="stars" class="movie-rating" role="group" aria-label="我的评分">
+      <text class="movie-rating-label" :class="themeClass('movie-rating-label')">我的评分</text>
+      <view class="movie-stars">
+        <button v-for="score in 5" :key="score" class="movie-star" role="button" hover-class="none"
+          :aria-label="score + ' 星'" :aria-pressed="rating === score" :aria-disabled="disabled" :disabled="disabled"
+          @click="emit('update:rating', rating === score ? null : score)">
+          <AppIcon name="ant-design:star-filled" :size="26" :color="starColor(score)" />
+        </button>
+      </view>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/platform' as *;
+@use '../../../styles/spacing.scss';
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+
+.movie-watch { gap: $space-form; }
+.movie-progress-hint { @include type-style('caption'); color: #656472; margin-top: $space-detail; }
+.movie-progress-hint-dark { color: #bcbac2; }
+.movie-rating { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.movie-rating-label { @include type-style('label-strong'); color: #292831; }
+.movie-rating-label-dark { color: #f4f1eb; }
+.movie-stars { flex-direction: row; }
+.movie-star {
+  display: flex; align-items: center; justify-content: center;
+  width: $space-controlMin; height: $space-controlMin; margin: 0; padding: 0;
+  @include button-background(transparent); @include borderless-button;
+}
+</style>

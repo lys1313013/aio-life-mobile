@@ -191,7 +191,7 @@ for (const kind of ['movie', 'read'])
         await expect(editor).toBeVisible();
         await expect(editor.locator('.navigation-title')).toHaveCount(0);
         if (kind === 'read') await expect(page).toHaveURL(/read-edit\?id=/);
-        await expect(editor.locator(`[aria-label="${kind === 'read' ? '书名' : '名称'}"] input`)).toHaveValue(
+        await expect(editor.locator(`[aria-label="${kind === 'read' ? '书名' : '片名'}"] input`)).toHaveValue(
           state.movies[0].title,
         );
         await page.getByRole('button', { name: '取消', exact: true }).click();
@@ -219,7 +219,7 @@ for (const kind of ['movie', 'read'])
       .getByRole('button', { name: kind === 'movie' ? '编辑记录' : '编辑《' + state.movies[0].title + '》', exact: true })
       .first()
       .click();
-    await editor.locator(`[aria-label="${kind === 'read' ? '书名' : '名称'}"] input`).fill('模拟修改');
+    await editor.locator(`[aria-label="${kind === 'read' ? '书名' : '片名'}"] input`).fill('模拟修改');
     state.fail = true;
     await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(page.getByText('模拟保存失败', { exact: true })).toBeVisible();

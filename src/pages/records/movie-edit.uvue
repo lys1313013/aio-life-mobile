@@ -1,222 +1,433 @@
 <script setup lang="ts">
 import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
-import RecordEditPage from '../../components/RecordEditPage.uvue';
-import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
 import { computed, ref, watch } from 'vue';
-import { session } from '../../services/session.ts';
-import FormField from '../../components/FormField.uvue';
-import FormActions from '../../components/FormActions.uvue';
-import MobileButton from '../../components/MobileButton.uvue';
-import ConfirmAction from '../../components/ConfirmAction.uvue';
-import { isRequired } from '../../services/form-required.ts';
-import { createRecordScope } from '../../services/records/page-scope.ts';
-import { request } from '../../services/api.ts';
+import AdaptiveModal from '../../components/AdaptiveModal.uvue';
+import AppIcon from '../../components/AppIcon.uvue';
 import AttachmentField from '../../components/AttachmentField.uvue';
+import CalendarPicker from '../../components/CalendarPicker.uvue';
+import ConfirmAction from '../../components/ConfirmAction.uvue';
+import FormActions from '../../components/FormActions.uvue';
+import FormField from '../../components/FormField.uvue';
+import FormSkeleton from '../../components/FormSkeleton.uvue';
+import ImagePlaceholder from '../../components/ImagePlaceholder.uvue';
 import LibraryCover from '../../components/LibraryCover.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import ModalMotion from '../../components/ModalMotion.uvue';
+import RecordEditPage from '../../components/RecordEditPage.uvue';
+import { request } from '../../services/api.ts';
+import { isRequired, missingRequired } from '../../services/form-required.ts';
+import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
 import { statuses } from '../../services/records/contracts.ts';
-import { applyLibraryParse, libraryDraft, libraryPayload, setLibraryCover } from './services/library-form.ts';
+import { createRecordScope } from '../../services/records/page-scope.ts';
+import { session } from '../../services/session.ts';
+import { isDark, themeClass, themePalette } from '../../services/theme.ts';
+import MovieDetailsButton from './components/MovieDetailsButton.uvue';
+import MovieWatchFields from './components/MovieWatchFields.uvue';
+import { applyMovieParse, libraryPayload, movieDraft, setLibraryCover } from './services/library-form.ts';
+import { deleteLibrary, fetchLibraryDetail, parseDouban, saveLibrary } from './services/media.ts';
+import cinemaPoster from './static/cinema-poster.jpg';
 
 const typeLabels = ['电影', '剧集', '动漫', '纪录片', '其他'];
 const statusLabels = ['想看', '在看', '看过', '搁置'];
-const form = ref<any>(null), saving = ref(false), deleting = ref(false), formError = ref('');
-const scope = createRecordScope(clear => { if (clear) clearForm(); });
-
-const parsing = ref(false), attachmentBusy = ref(false);
-function open(record) {
-  formError.value = '';
-  form.value = libraryDraft({ director: '', rating: null, ...record });
-}
-function setDate(key, date) {
-  form.value[key] = date || null;
-}
-const retryingCover = ref(false);
-async function retryCover() {
-  const id = form.value?.retryCoverWorkId;
-  if (!id || retryingCover.value) return;
-  retryingCover.value = true;
-  try {
-    await scope.wait(request('/creative-works/' + id + '/cover/retry', 'POST'));
-    if (form.value?.retryCoverWorkId === id) {
-      form.value.coverImgUrl = '/creative-works/' + id + '/cover';
-      form.value.retryCoverWorkId = null;
-    }
-  } catch (e) {
-    if (e.name !== 'PageInactiveError') formError.value = e.message;
-  } finally {
-    retryingCover.value = false;
-  }
-}
-async function parse() {
-  if (saving.value || deleting.value || parsing.value || !form.value.url?.trim()) return;
-  parsing.value = true;
-  formError.value = '';
-  const id = form.value.id;
-  try {
-    const result = await scope.wait(request<any>('/movie/parse-douban', 'GET', { url: form.value.url.trim() }));
-    if (form.value?.id === id) applyLibraryParse(form.value, result);
-  } catch (e) {
-    if (e.name === 'PageInactiveError') return;
-    formError.value = e.message;
-  } finally {
-    parsing.value = false;
-  }
-}
-async function save() {
-  if (saving.value || deleting.value || parsing.value || attachmentBusy.value) return;
-  saving.value = true;
-  formError.value = '';
-  try {
-    const payload = libraryPayload(form.value, true);
-    await scope.wait(request('/movie', payload.id ? 'PUT' : 'POST', payload));
-    source?.saved({ id: payload.id, status: payload.status });
-    finish();
-
-  } catch (e) {
-    if (e.name === 'PageInactiveError') return;
-    formError.value = e.message;
-  } finally {
-    saving.value = false;
-  }
-}
-
-async function remove(item) {
-  if (saving.value || deleting.value || parsing.value || attachmentBusy.value) return;
-  deleting.value = true;
-  try { await scope.wait(request('/movie/' + encodeURIComponent(item.id), 'DELETE')); }
-  finally { deleting.value = false; }
-}
-
-
+const notes = {
+  not_started: { label: '备注', placeholder: '记下想看的理由，或是谁推荐的…' },
+  in_progress: { label: '随手记', placeholder: '记下喜欢的片段…' },
+  completed: { label: '短评', placeholder: '哪个镜头让你印象最深？' },
+  on_hold: { label: '备注', placeholder: '记下暂停的原因，方便以后接着看…' },
+};
+type MovieDraft = ReturnType<typeof movieDraft>;
 const id = ref('');
+const form = ref<MovieDraft | null>(null);
+const loading = ref(false), loadError = ref(''), formError = ref(''), validateTitle = ref(false);
+const saving = ref(false), deleting = ref(false), parsing = ref(false), finished = ref(false);
+const attachmentBusy = ref(false), retryingCover = ref(false), coverError = ref('');
+const locked = computed(() => saving.value || deleting.value || parsing.value || attachmentBusy.value || retryingCover.value || finished.value);
 const title = computed(() => (id.value ? '编辑' : '新增') + '观影');
+const wants = computed(() => form.value?.status === 'not_started');
+const completed = computed(() => form.value?.status === 'completed');
+const showProgress = computed(() => !wants.value && !completed.value);
+const saveLabel = computed(() => !id.value && wants.value ? '加入想看' : '保存');
+const note = computed(() => notes[form.value?.status || 'not_started']);
+const titleMissing = computed(() => !!form.value && missingRequired('library', form.value, 'title'));
+const dateKey = computed(() => completed.value ? 'finishDate' : 'startDate');
+const dateLabel = computed(() => completed.value ? '看完日期' : '开始日期');
+const detailHint = computed(() => {
+  const draft = form.value;
+  if (!draft) return '';
+  const summary: string[] = [];
+  if (draft.director.trim()) summary.push(draft.director.trim());
+  if (!showProgress.value && Number(draft.totalProgress) > 0 && draft.type <= 2) {
+    summary.push(draft.totalProgress + (draft.type === 1 ? ' 分钟' : ' 集'));
+  }
+  if (!completed.value && draft.rating) summary.push(draft.rating + ' 星');
+  if (!showProgress.value && draft.startDate) summary.push(draft.startDate + ' 开始');
+  if (summary.length) return summary.join(' · ');
+  if (showProgress.value) return '导演、日期、评分';
+  const unit = draft.type === 1 ? '时长' : draft.type === 2 ? '集数' : '进度';
+  return '导演、' + unit + '、日期';
+});
+
+const panel = ref<'' | 'details' | 'link' | 'discard'>('');
+const panelTitle = computed(() => panel.value === 'link' ? '豆瓣导入' : panel.value === 'details' ? '补充信息' : '放弃本次填写？');
+const url = ref(''), linkError = ref('');
+function detailsOf(draft: MovieDraft) {
+  const { director, currentProgress, totalProgress, startDate, finishDate, rating } = draft;
+  return { director, currentProgress, totalProgress, startDate, finishDate, rating };
+}
+const details = ref(detailsOf(movieDraft()));
 let source: ReturnType<typeof takeRecordEditorSource> = null;
-function clearForm() { source = null; form.value = null;  }
+let initial = '';
+function snapshot(draft: MovieDraft) {
+  const { title, type, status, url, fileId, remark } = draft;
+  return JSON.stringify({ title, type, status, url, fileId, remark, ...detailsOf(draft) });
+}
+function clearForm() {
+  source = null;
+  form.value = null;
+  initial = '';
+  panel.value = '';
+  details.value = detailsOf(movieDraft());
+  url.value = '';
+  loadError.value = formError.value = linkError.value = coverError.value = '';
+  validateTitle.value = finished.value = false;
+}
+const scope = createRecordScope(clear => { if (clear) clearForm(); });
 watch(() => session.token, clearForm, { flush: 'sync' });
-function finish() { leaveRecordEditor('/pages/records/library?kind=movie'); }
-function cancel() { if (!(saving.value || deleting.value || parsing.value || attachmentBusy.value || retryingCover.value)) finish(); }
-onBackPress(event => event.from === 'backbutton' && (saving.value || deleting.value || parsing.value || attachmentBusy.value || retryingCover.value));
 onLoad(options => {
   id.value = options?.id || '';
   source = takeRecordEditorSource('/pages/records/movie-edit', id.value);
 });
 onShow(() => {
   if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return; }
-  if (!form.value && !loading.value) void load();
+  if (!form.value) void load();
 });
-const loading = ref(false), loadError = ref('');
+
 async function load() {
-  if (loading.value) return;
+  if (loading.value || form.value) return;
   loadError.value = '';
-  if (!id.value || source?.record) { open(source?.record || null); return; }
   loading.value = true;
   try {
-    const detail = await scope.wait(request<any>('/movie/' + encodeURIComponent(id.value)));
-    if (detail?.id !== id.value) throw new Error('记录不存在或已删除');
-    open(detail);
+    const record = source?.record || (id.value ? await scope.wait(fetchLibraryDetail('movie', id.value)) : undefined);
+    if (id.value && record?.id !== id.value) throw new Error('记录不存在或已删除');
+    form.value = movieDraft(record);
+    initial = snapshot(form.value);
   } catch (error) {
     if (error.name !== 'PageInactiveError') loadError.value = error.message || '详情加载失败';
   } finally { loading.value = false; }
 }
+
+function finish() {
+  finished.value = true;
+  leaveRecordEditor('/pages/records/library?kind=movie');
+}
+function cancel() {
+  if (locked.value) return;
+  if (panel.value) { panel.value = ''; return; }
+  if (form.value && snapshot(form.value) !== initial) { panel.value = 'discard'; return; }
+  finish();
+}
+onBackPress(event => {
+  if (event.from !== 'backbutton') return false;
+  if (locked.value) return true;
+  if (!panel.value && (!form.value || snapshot(form.value) === initial)) return false;
+  cancel();
+  return true;
+});
+
+function openPanel(name: 'details' | 'link') {
+  if (locked.value || !form.value) return;
+  if (name === 'details') details.value = detailsOf(form.value);
+  else {
+    url.value = form.value.url;
+    linkError.value = '';
+  }
+  panel.value = name;
+}
+function applyDetails() {
+  if (!form.value) return;
+  Object.assign(form.value, details.value);
+  panel.value = '';
+}
+function saveLink() {
+  if (!form.value || locked.value) return;
+  form.value.url = url.value.trim();
+  panel.value = '';
+}
+async function parse() {
+  if (locked.value || !form.value) return;
+  const link = url.value.trim();
+  if (!link) { linkError.value = '请粘贴豆瓣链接'; return; }
+  parsing.value = true;
+  linkError.value = '';
+  try {
+    const result = await scope.wait(parseDouban('movie', link));
+    applyMovieParse(form.value, result, link);
+    coverError.value = '';
+    panel.value = '';
+  } catch (error) {
+    if (error.name !== 'PageInactiveError') linkError.value = error.message || '导入失败，请重试';
+  } finally { parsing.value = false; }
+}
+async function retryCover() {
+  const workId = form.value?.retryCoverWorkId;
+  if (!workId || locked.value) return;
+  retryingCover.value = true;
+  coverError.value = '';
+  try {
+    const path = '/creative-works/' + encodeURIComponent(workId) + '/cover';
+    await scope.wait(request(path + '/retry', 'POST'));
+    if (form.value?.retryCoverWorkId === workId) {
+      form.value.coverImgUrl = path;
+      form.value.retryCoverWorkId = null;
+    }
+  } catch (error) {
+    if (error.name !== 'PageInactiveError') coverError.value = error.message;
+  } finally { retryingCover.value = false; }
+}
+async function save() {
+  if (locked.value || !form.value || panel.value) return;
+  formError.value = '';
+  if (titleMissing.value) { validateTitle.value = true; return; }
+  saving.value = true;
+  try {
+    const payload = libraryPayload(form.value, true);
+    await scope.wait(saveLibrary('movie', payload));
+    source?.saved({ id: payload.id, status: payload.status });
+    finish();
+  } catch (error) {
+    if (error.name !== 'PageInactiveError') formError.value = error.message;
+  } finally { saving.value = false; }
+}
+async function remove() {
+  if (locked.value) throw new Error('记录暂时无法删除，请重试');
+  deleting.value = true;
+  try {
+    await scope.wait(deleteLibrary('movie', id.value));
+    source?.deleted(id.value);
+  } finally { deleting.value = false; }
+}
 </script>
+
 <template>
-  <RecordEditPage :title="title" :editing="!!id" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
-    :skeleton="['control', 'field', 'pair', 'pair', 'field', 'textarea', 'attachment']" @back="cancel" @retry="load">
-<view class="library-link-row ui-field-row"
-          ><view class="library-link-field"
-            ><FormField compact stretch label="豆瓣链接" v-model="form.url" /></view
-          ><MobileButton
-            label="解析豆瓣链接"
-            icon="ant-design:import-outlined"
-            :loading="parsing"
-            @click="parse" /></view
-        ><FormField :required="isRequired('library', 'title')" label="名称" v-model="form.title" /><view class="ui-field-row">
-          <FormField compact stretch
-          label="类型"
-          kind="selector"
-          :model-value="typeLabels[form.type - 1]"
-          :options="typeLabels"
-          @update:model-value="
-            form.type = typeLabels.indexOf($event) + 1
-          " />
-          <FormField compact stretch
-          label="状态"
-          kind="selector"
-          :model-value="statusLabels[statuses.indexOf(form.status)]"
-          :options="statusLabels"
-          @update:model-value="
-            form.status = statuses[statusLabels.indexOf($event)]
-          " />
-        </view><view class="ui-field-row">
-          <FormField compact stretch
-          label="导演/演员"
-          v-model="form.director" />
-          <FormField compact stretch
-          label="评分"
-          kind="selector"
-          :model-value="form.rating ? String(form.rating) : '未评分'"
-          :options="['未评分', '1', '2', '3', '4', '5']"
-          @update:model-value="
-            form.rating = $event === '未评分' ? null : Number($event)
-          " />
-        </view><view class="ui-field-row">
-          <FormField compact stretch
-          :label="form.type === 1 ? '已看时长（分钟）' : form.type === 2 ? '当前集数' : '当前进度'"
-          input-type="number"
-          v-model="form.currentProgress" />
-          <FormField compact stretch
-          :label="form.type === 1 ? '总时长（分钟）' : form.type === 2 ? '总集数' : '总进度'"
-          input-type="number"
-          v-model="form.totalProgress" />
-        </view><text v-if="form.type > 2" class="library-progress-hint">按集数或分钟填写，保持两项单位一致</text><view class="ui-field-row">
-          <FormField compact stretch
-          label="开始日期"
-          kind="date"
-          :model-value="form.startDate || ''"
-          @update:model-value="setDate('startDate', $event)" />
-          <FormField compact stretch
-          v-if="form.status === 'completed' || form.finishDate"
-          label="完成日期"
-          kind="date"
-          :model-value="form.finishDate || ''"
-          @update:model-value="setDate('finishDate', $event)" />
-        </view><FormField
-          label="短评/备注"
-          kind="textarea" textarea-size="compact"
-          v-model="form.remark" /><view v-if="!form.fileId && form.coverImgUrl" class="library-external-cover"><LibraryCover file-id="" :url="form.coverImgUrl" :title="form.title" kind="movie" /></view><MobileButton v-if="form.retryCoverWorkId && !form.fileId" label="重试封面" variant="quiet" :loading="retryingCover" @click="retryCover" /><AttachmentField
-          :files="form.files"
-          :cover-fallback="form.coverImgUrl"
-          images-only :max-count="1"
-          upload-path="/file/upload"
-          :form-data="{ bizType: 'movie_cover' }"
-          :disabled="deleting || saving || parsing"
-          @update:files="setLibraryCover(form, $event)"
-          @busy-change="attachmentBusy = $event" />
-        <template #actions><FormActions>
-          <template #secondary><ConfirmAction
-            v-if="form.id && !saving && !parsing && !attachmentBusy"
-            label="删除记录"
-            :message="'确定删除“' + form.title + '”？'"
-            :action="() => remove(form)" @success="finish" /></template>
-          <MobileButton
-            label="取消"
-            variant="quiet"
-            :disabled="deleting || saving || parsing || attachmentBusy"
-            @click="cancel" /><MobileButton
-            label="保存"
-            :loading="saving"
-            :disabled="deleting || parsing || attachmentBusy"
-            @click="save" />
-        </FormActions></template></RecordEditPage>
+  <RecordEditPage :title="title" :editing="!!id" :ready="!!form" :loading="loading" :error="loadError"
+    :form-error="formError" @back="cancel" @retry="load">
+    <template #headerActions>
+      <button class="movie-import" role="button" hover-class="none" aria-label="豆瓣导入"
+        :aria-disabled="!form || locked" :disabled="!form || locked" @click="openPanel('link')">
+        <AppIcon name="ant-design:link-outlined" :size="18" :color="themePalette().accentColor" />
+        <text class="movie-import-label" :class="themeClass('movie-import-label')">豆瓣导入</text>
+      </button>
+    </template>
+    <template #loading>
+      <view class="movie-layout" role="status" aria-label="正在加载记录详情">
+        <view class="movie-status" aria-hidden="true">
+          <view v-for="status in statuses" :key="status" class="movie-tab">
+            <view class="movie-tab-placeholder"><FormSkeleton label="正在加载观影状态" :rows="['control']" :actions="false" /></view>
+          </view>
+        </view>
+        <view class="movie-ticket" :class="themeClass('movie-ticket')">
+          <view class="movie-identity">
+            <view class="movie-poster movie-poster-skeleton"><ImagePlaceholder loading /></view>
+            <view class="movie-fields"><FormSkeleton label="正在加载影片信息" :rows="['field', 'field']" :actions="false" /></view>
+          </view>
+          <view class="movie-stub"><FormSkeleton label="正在加载观影进度" :rows="['pair']" :actions="false" /></view>
+        </view>
+        <FormSkeleton label="正在加载观影笔记" :rows="['toggle', 'thought', 'toggle']" :actions="false" />
+      </view>
+    </template>
+
+    <view v-if="form" class="movie-layout">
+      <view class="movie-status" role="group" aria-label="观影状态">
+        <button v-for="(status, index) in statuses" :key="status" class="movie-tab" role="button" hover-class="none"
+          :aria-label="statusLabels[index]" :aria-pressed="form.status === status" :aria-disabled="locked"
+          :disabled="locked" @click="form.status = status">
+          <text v-if="form.status === status" class="movie-selected" :class="themeClass('movie-selected')">{{ statusLabels[index] }}</text>
+          <text v-else class="movie-option" :class="themeClass('movie-option')">{{ statusLabels[index] }}</text>
+          <view v-if="form.status === status" class="movie-marker" :class="themeClass('movie-marker')" />
+        </button>
+      </view>
+
+      <view class="movie-ticket" :class="themeClass('movie-ticket')">
+        <view class="movie-identity">
+          <view class="movie-poster">
+            <AttachmentField :files="form.files" :cover-fallback="form.coverImgUrl" cover images-only :max-count="1" :style="{ marginBottom: 0 }"
+              upload-path="/file/upload" :form-data="{ bizType: 'movie_cover' }" :disabled="locked"
+              @update:files="setLibraryCover(form, $event)" @busy-change="attachmentBusy = $event">
+              <template #emptyCover>
+                <image class="movie-poster-art" :src="cinemaPoster" mode="aspectFill" aria-hidden="true" />
+                <view class="movie-poster-caption">
+                  <AppIcon name="ant-design:plus-outlined" :size="14" color="#ffffff" />
+                  <text class="movie-poster-label">添加海报</text>
+                </view>
+              </template>
+              <template v-if="!form.fileId && form.coverImgUrl" #coverPreview>
+                <view class="library-external-cover">
+                  <LibraryCover file-id="" :url="form.coverImgUrl" :title="form.title" kind="movie" compact />
+                </view>
+              </template>
+            </AttachmentField>
+            <MobileButton v-if="form.retryCoverWorkId && !form.fileId" label="重试封面" variant="ghost"
+              :loading="retryingCover" :disabled="locked" @click="retryCover" />
+          </view>
+          <view class="movie-fields">
+            <FormField label="片名" placeholder="输入片名" :required="isRequired('library', 'title')" :disabled="locked"
+              :error="validateTitle && titleMissing ? '请输入片名' : ''" v-model="form.title" />
+            <FormField compact label="类型" kind="selector" :model-value="typeLabels[form.type - 1]" :options="typeLabels"
+              :disabled="locked" @update:model-value="form.type = typeLabels.indexOf($event) + 1" />
+          </view>
+        </view>
+        <text v-if="coverError && !form.fileId" class="movie-error" role="alert">{{ coverError }}</text>
+        <view class="movie-perforation" aria-hidden="true">
+          <view class="movie-notch movie-notch-left" :class="themeClass('movie-notch')" />
+          <view class="movie-dashes" :class="themeClass('movie-dashes')" />
+          <view class="movie-notch movie-notch-right" :class="themeClass('movie-notch')" />
+        </view>
+        <view class="movie-stub" :class="{ 'movie-stub-progress': showProgress }">
+          <MovieDetailsButton v-if="wants" :hint="detailHint" :disabled="locked" @open="openPanel('details')" />
+          <MovieWatchFields v-else :type="form.type" :progress="showProgress" :stars="completed" :disabled="locked"
+            v-model:current="form.currentProgress" v-model:total="form.totalProgress" v-model:rating="form.rating" />
+        </view>
+      </view>
+
+      <FormField compact :label="note.label" kind="textarea" :placeholder="note.placeholder" :disabled="locked" v-model="form.remark">
+        <template v-if="!wants" #labelAction>
+          <CalendarPicker :value="form[dateKey] || ''" :label="dateLabel" :clear-label="'清空' + dateLabel"
+            :start="completed ? form.startDate || '' : ''" :end="completed ? '' : form.finishDate || ''"
+            :disabled="locked" @change="form[dateKey] = $event.detail.value || null">
+            <view class="movie-date">
+              <AppIcon name="ant-design:calendar-outlined" :size="16" :color="themePalette().accentColor" />
+              <text class="movie-date-label" :class="themeClass('movie-date-label')">{{ form[dateKey] || dateLabel }}</text>
+            </view>
+          </CalendarPicker>
+        </template>
+      </FormField>
+      <MovieDetailsButton v-if="!wants" :hint="detailHint" :disabled="locked" @open="openPanel('details')" />
+    </view>
+
+    <template #overlay>
+      <ModalMotion>
+        <AdaptiveModal v-if="form && panel" :label="panelTitle" :content-key="panel" placement="bottom" :max-width="480"
+          dense :busy="parsing" @close="panel = ''">
+          <template #header>
+            <view class="movie-sheet-header">
+              <text class="movie-sheet-title" :class="themeClass('movie-sheet-title')">{{ panelTitle }}</text>
+              <MobileButton v-if="panel !== 'discard'" label="关闭" icon="ant-design:close-outlined" variant="ghost"
+                :disabled="parsing" @click="panel = ''" />
+            </view>
+          </template>
+          <FormField v-if="panel === 'link'" compact label="豆瓣链接" placeholder="粘贴豆瓣影片链接" :error="linkError"
+            :disabled="parsing" :model-value="url" @update:model-value="url = $event; linkError = ''" />
+          <view v-else-if="panel === 'details'" class="movie-details-fields">
+            <FormField compact label="导演/演员" v-model="details.director" />
+            <MovieWatchFields :type="form.type" :progress="!showProgress" :stars="!completed"
+              v-model:current="details.currentProgress" v-model:total="details.totalProgress" v-model:rating="details.rating" />
+            <view class="ui-field-row ui-field-compact">
+              <FormField compact stretch label="开始日期" kind="date" clear-label="清空开始日期" :end="details.finishDate || ''"
+                :model-value="details.startDate || ''" @update:model-value="details.startDate = $event || null" />
+              <FormField v-if="completed || details.finishDate" compact stretch label="看完日期" kind="date" clear-label="清空看完日期"
+                :start="details.startDate || ''" :model-value="details.finishDate || ''"
+                @update:model-value="details.finishDate = $event || null" />
+            </view>
+          </view>
+          <text v-else class="movie-discard-text" :class="themeClass('movie-discard-text')">离开后，本次修改不会保存。</text>
+          <template #footer>
+            <FormActions v-if="panel === 'link'">
+              <template #secondary>
+                <MobileButton v-if="url.trim() || form.url" :label="url.trim() ? '仅存链接' : '移除链接'" variant="ghost"
+                  :disabled="parsing" @click="saveLink" />
+              </template>
+              <MobileButton label="取消" class="movie-cancel" variant="quiet" :disabled="parsing" @click="panel = ''" />
+              <MobileButton label="导入" class="movie-submit" :loading="parsing" @click="parse" />
+            </FormActions>
+            <FormActions v-else-if="panel === 'details'">
+              <MobileButton label="取消" class="movie-cancel" variant="quiet" @click="panel = ''" />
+              <MobileButton label="完成" class="movie-submit" @click="applyDetails" />
+            </FormActions>
+            <FormActions v-else>
+              <MobileButton label="继续填写" class="movie-cancel" variant="quiet" @click="panel = ''" />
+              <MobileButton label="放弃" class="movie-submit" danger @click="finish" />
+            </FormActions>
+          </template>
+        </AdaptiveModal>
+      </ModalMotion>
+    </template>
+
+    <template #actions>
+      <FormActions v-if="form">
+        <template #secondary>
+          <ConfirmAction v-if="id" label="删除记录" :message="'确定删除“' + form.title + '”？删除后无法恢复。'"
+            :action="remove" :trigger-disabled="locked" @success="finish" />
+        </template>
+        <MobileButton class="movie-cancel" label="取消" variant="quiet" :disabled="locked" @click="cancel" />
+        <MobileButton class="movie-submit" :label="saveLabel" :style="{ backgroundColor: themePalette().accentColor }"
+          :variant="isDark ? 'quiet' : 'primary'" :loading="saving" :disabled="locked && !saving" @click="save">
+          <text class="movie-submit-label" :class="themeClass('movie-submit-label')">{{ saveLabel }}</text>
+        </MobileButton>
+      </FormActions>
+    </template>
+  </RecordEditPage>
 </template>
+
 <style scoped lang="scss">
-@use '../../styles/typography' as *;
+@use '../../styles/platform' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-@include type-utilities('body');
-.library-link-row { flex-direction: row; align-items: flex-end; }
-.library-link-field { flex: 1; min-width: 0; }
-.library-external-cover { width: 96px; height: 144px; margin-bottom: $space-inline; }
-.library-progress-hint { @include type-style('caption'); margin-bottom: $space-inline; }
-.library-error { color: #e05252; }
+@use '../../styles/text-colors' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/typography' as *;
 
+.movie-layout { gap: $space-section; }
+.movie-import, .movie-tab {
+  position: relative; display: flex; flex-direction: row; align-items: center; justify-content: center;
+  min-height: $space-controlMin; margin: 0; padding: 0;
+  @include button-background(transparent); @include borderless-button;
+}
+.movie-import { gap: $space-detail; }
+.movie-import-label, .movie-date-label { @include type-style('caption-strong'); color: $theme-accent-light; }
+.movie-import-label-dark, .movie-date-label-dark { color: $theme-accent-dark; }
+.movie-status { flex-direction: row; }
+.movie-tab { flex: 1; min-width: $space-controlMin; }
+.movie-tab-placeholder { width: $space-controlMin; }
+.movie-option { @include type-style('body'); color: $text-secondary-light; }
+.movie-option-dark { color: $text-secondary-dark; }
+.movie-selected { @include type-style('card-title'); color: $theme-accent-light; }
+.movie-selected-dark { color: $theme-accent-dark; }
+.movie-marker { position: absolute; bottom: 0; width: 22px; height: $space-tight; border-radius: 2px; background-color: $theme-accent-light; }
+.movie-marker-dark { background-color: $theme-accent-dark; }
+.movie-ticket { border-radius: 16px; background-color: #f8f3e9; }
+.movie-ticket-dark { background-color: #2c2926; }
+.movie-identity { flex-direction: row; gap: $space-card; padding: $space-modal $space-card; align-items: center; }
+.movie-fields { flex: 1; min-width: 0; }
+// 海报与 AttachmentField 的 2:3 封面使用相同的展示尺寸。
+.movie-poster { width: 100px; flex-shrink: 0; }
+.movie-poster-skeleton { position: relative; height: 150px; border-radius: 10px; overflow: hidden; }
+.movie-poster-art { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.library-external-cover { position: relative; width: 100%; height: 100%; }
+.movie-poster-caption {
+  position: absolute; bottom: $space-detail; left: 0; right: 0; min-height: $space-compactRowMin;
+  flex-direction: row; gap: $space-detail; align-items: center; justify-content: center;
+}
+.movie-poster-label { @include type-style('caption-strong'); color: #ffffff; }
+.movie-error { @include type-style('label'); color: #df6573; padding: 0 $space-card $space-inline; }
+// 两侧半圆与分隔线共用圆心，切口颜色与编辑页底色一致。
+.movie-perforation { position: relative; height: $space-hairline; justify-content: center; overflow: visible; }
+.movie-dashes { margin: 0 $space-card; border-top: $space-hairline dashed #d6c6ae; }
+.movie-dashes-dark { border-top-color: #5b5347; }
+.movie-notch { position: absolute; width: 9px; height: 18px; background-color: $theme-surface-light; }
+.movie-notch-dark { background-color: $theme-page-dark; }
+.movie-notch-left { left: 0; border-radius: 0 9px 9px 0; }
+.movie-notch-right { right: 0; border-radius: 9px 0 0 9px; }
+.movie-stub { padding: $space-inline $space-card; }
+.movie-stub-progress { padding-top: $space-card; padding-bottom: $space-modal; }
+.movie-date { flex-direction: row; align-items: center; gap: $space-detail; min-height: $space-controlMin; }
+.movie-sheet-header { flex-direction: row; align-items: center; justify-content: space-between; margin-bottom: $space-section; min-height: $space-controlMin; }
+.movie-sheet-title { @include type-style('title'); color: #262732; }
+.movie-sheet-title-dark { color: #f1f2f5; }
+.movie-details-fields { gap: $space-form; }
+.movie-discard-text { @include type-style('body'); color: $text-secondary-light; }
+.movie-discard-text-dark { color: $text-secondary-dark; }
+.movie-cancel { min-width: $space-modalActionMin; border-radius: 24px; }
+.movie-submit { min-width: $space-modalActionMin + $space-overlayBlock; border-radius: 24px; }
+.movie-submit-label { @include type-style('body-strong'); color: #ffffff; }
+.movie-submit-label-dark { color: #122442; }
 </style>

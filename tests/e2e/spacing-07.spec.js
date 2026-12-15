@@ -30,7 +30,7 @@ for(const [i,c]of cases.entries())for(const width of (['read','movie','anniversa
  if (entry) {
    await expect(page).toHaveURL(entry.route);
    const form = page.getByRole('region', { name: entry.title, exact: true });
-   const save = form.getByRole('button', { name: '保存', exact: true });
+   const save = form.getByRole('button', { name: c[0] === 'movie' ? '加入想看' : '保存', exact: true });
    await expect(save).toBeInViewport({ ratio: 1 });
    expect(await form.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
    await page.screenshot({ path: prefix + '-editor-top.png' });

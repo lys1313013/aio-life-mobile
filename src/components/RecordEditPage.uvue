@@ -12,11 +12,19 @@ const emit = defineEmits(['back', 'retry']);
 
 <template>
   <view class="record-edit-page" :class="themeClass('record-edit-page')" role="region" :aria-label="title">
-    <PageHeader :title="editing ? '' : title" back paper :content-max-width="spacing.formContentMax" @back="emit('back')" />
+    <PageHeader :title="editing ? '' : title" back paper :content-max-width="spacing.formContentMax"
+      :content-min-width="!editing && $slots.headerActions ? spacing.modalActionMin : 0"
+      :actions-min-width="$slots.headerActions ? spacing.controlMin * 2 : 0" @back="emit('back')">
+      <template #actions><slot name="headerActions" /></template>
+    </PageHeader>
     <MobilePage refresh-disabled paper :content-max-width="spacing.formContentMax">
       <view class="ui-page-body">
         <PageState :loading="!!loading" :error="error || ''" :has-content="ready" @retry="emit('retry')">
-          <template #loading><FormSkeleton :label="skeletonLabel || '正在加载记录详情'" :rows="skeleton || ['field', 'pair', 'pair', 'field', 'textarea']" :footer="false" :actions="false" /></template>
+          <template #loading>
+            <slot name="loading">
+              <FormSkeleton :label="skeletonLabel || '正在加载记录详情'" :rows="skeleton || ['field', 'pair', 'pair', 'field', 'textarea']" :footer="false" :actions="false" />
+            </slot>
+          </template>
           <slot v-if="ready" />
         </PageState>
       </view>

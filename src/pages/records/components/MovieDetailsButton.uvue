@@ -1,0 +1,33 @@
+<script setup lang="ts">
+import AppIcon from '../../../components/AppIcon.uvue';
+import { isDark, themeClass } from '../../../services/theme.ts';
+
+defineProps<{ hint: string; disabled?: boolean }>();
+defineEmits(['open']);
+</script>
+
+<template>
+  <button class="movie-details" role="button" hover-class="none" aria-label="补充信息"
+    :aria-disabled="disabled" :disabled="disabled" @click="$emit('open')">
+    <AppIcon name="lucide:settings-2" :size="18" :color="isDark ? '#e5e3df' : '#434957'" />
+    <text class="movie-details-label" :class="themeClass('movie-details-label')">补充信息</text>
+    <text class="movie-details-hint" :max-lines="1" :class="themeClass('movie-details-hint')">{{ hint }}</text>
+    <AppIcon name="ant-design:right-outlined" :size="14" :color="isDark ? '#b7b9c2' : '#697386'" />
+  </button>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/platform' as *;
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+
+.movie-details {
+  display: flex; flex-direction: row; align-items: center; gap: $space-inline;
+  min-height: $space-controlMin; width: 100%; margin: 0; padding: 0;
+  @include button-background(transparent); @include borderless-button;
+}
+.movie-details-label { @include type-style('label-strong'); color: #272934; }
+.movie-details-label-dark { color: #f4f1eb; }
+.movie-details-hint { @include type-style('caption'); @include clamp-text(1); color: #646b7c; flex: 1; min-width: 0; text-align: right; }
+.movie-details-hint-dark { color: #b7b9c2; }
+</style>

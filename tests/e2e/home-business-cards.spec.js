@@ -455,13 +455,8 @@ for (const kind of ['read', 'movie', 'member']) {
       await editor.getByRole('button', { name: '1年', exact: true }).click();
       await expect(editor.locator('.calendar-trigger[aria-label="到期日期"]')).toContainText('2027-01-01');
     } else {
-      await expect(editor.locator(`[aria-label="${kind === 'read' ? '书名' : '名称'}"] input`)).toHaveValue(row.title);
-      if (kind === 'read') {
-        await editor.getByRole('button', { name: '读完', exact: true }).click();
-      } else {
-        await editor.locator('uni-picker[aria-label="状态"]').click();
-        await page.locator('.uni-picker-select:visible').getByText('看过', { exact: true }).click();
-      }
+      await expect(editor.locator(`[aria-label="${kind === 'read' ? '书名' : '片名'}"] input`)).toHaveValue(row.title);
+      await editor.getByRole('button', { name: kind === 'read' ? '读完' : '看过', exact: true }).click();
     }
     await editor.getByRole('button', { name: '保存', exact: true }).click();
     await expect(editor).toHaveCount(0);
