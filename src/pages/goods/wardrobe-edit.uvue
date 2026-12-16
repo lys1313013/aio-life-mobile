@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
+import { computed, nextTick, ref, watch } from 'vue';
+import { onBackPress, onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import AppIcon from '../../components/AppIcon.uvue';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
@@ -11,7 +11,14 @@ import FormField from '../../components/FormField.uvue';
 import RecordEditPage from '../../components/RecordEditPage.uvue';
 import { appButtonTextColor } from '../../services/app-layout.ts';
 import { buttonLabelClasses } from '../../services/button-label.ts';
+// #ifdef MP-WEIXIN
+import { uploadAttachment } from '../../services/attachments.ts';
+import { fileSelectionError } from '../../services/native-files.ts';
+// #endif
+// #ifndef MP-WEIXIN
 import { chooseAndUploadAttachment } from '../../services/attachments.ts';
+// #endif
+import { isAttachmentKey } from '../../services/contract.ts';
 import { isRequired } from '../../services/form-required.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { leaveRecordEditor } from '../../services/record-editor-navigation.ts';
@@ -82,15 +89,71 @@ function toggleSeason(value) {
 function preview() {
   if (photoSource.value && !photoError.value) uni.previewImage({ urls: [photoSource.value] });
 }
+// #ifdef MP-WEIXIN
+// 相册和相机会暂时隐藏小程序。只保留选图，等原页面恢复并完成权限检查后再发请求。
+function topPage() { return getCurrentPages().slice(-1)[0]; }
+let visible = true;
+type Selection = { page: ReturnType<typeof topPage>; cancel: () => void; resume?: () => void };
+let selection: Selection | null = null;
+function cancelSelection() {
+  selection?.cancel();
+  selection = null;
+}
+onHide(() => {
+  visible = false;
+  const pending = selection;
+  if (pending) nextTick(() => {
+    if (selection === pending && topPage() !== pending.page) cancelSelection();
+  });
+});
+onShow(() => {
+  visible = true;
+  selection?.resume?.();
+});
+onUnload(cancelSelection);
+watch(form, cancelSelection, { flush: 'sync' });
+function choosePhoto(): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const pending: Selection = { page: topPage(), cancel: () => resolve('') };
+    selection = pending;
+    function complete(path: string, error?: Error) {
+      if (selection !== pending) return;
+      if (!visible) { pending.resume = () => complete(path, error); return; }
+      selection = null;
+      if (pending.page !== topPage()) resolve('');
+      else if (error) reject(error);
+      else if (!path) reject(new Error('无法读取照片，请重新选择'));
+      else resolve(path);
+    }
+    uni.chooseMedia({
+      count: 1, mediaType: ['image'], sourceType: ['album', 'camera'], sizeType: ['compressed'],
+      success: result => complete(result.tempFiles?.[0]?.tempFilePath || ''),
+      fail: error => complete('', fileSelectionError(error, '图片')),
+    });
+  });
+}
+// #endif
 async function upload() {
-  if (busy.value || uploading.value) return;
+  if (!form.value || busy.value || uploading.value) return;
+  const draft = form.value;
   uploading.value = true;
   formError.value = '';
   try {
-    const file = await scope.wait(chooseAndUploadAttachment('/file/upload', { bizType: 'wardrobe_item_cover' }));
-    form.value.fileId = file.id;
+    const data = { bizType: 'wardrobe_item_cover' };
+    let file: { id: string };
+    // #ifdef MP-WEIXIN
+    const path = await choosePhoto();
+    if (!path || !visible || form.value !== draft) return;
+    file = await scope.wait(uploadAttachment('/file/upload', path, data));
+    // #endif
+    // #ifndef MP-WEIXIN
+    file = await scope.wait(chooseAndUploadAttachment('/file/upload', data));
+    // #endif
+    if (!isAttachmentKey(file.id)) throw new Error('照片上传结果异常，请重试');
+    if (form.value === draft) draft.fileId = file.id;
   } catch (error) {
-    if (error.name !== 'PageInactiveError') formError.value = error.message;
+    if (form.value === draft && error.name !== 'PageInactiveError' && error.name !== 'FileSelectionCancelledError')
+      formError.value = error.name === 'SyntaxError' ? '照片上传失败，请重试' : error.message || '照片上传失败，请重试';
   } finally { uploading.value = false; }
 }
 async function save() {
