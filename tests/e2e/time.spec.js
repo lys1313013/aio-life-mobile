@@ -466,10 +466,10 @@ test('时迹新增、失败保留、重复提交、编辑保留附属字段、�
   await expect(page.getByRole('button', { name: '编辑记录 专注学习' })).toHaveCount(0);
 });
 
-test('完整详情未读到不能编辑；全天已满不能新增', async ({ page }) => {
+test('完整详情未读到不能编辑；全天已满不能新增', async ({ page, waitForGetFailure }) => {
   const state = await setup(page, { detailFailure: true });
   await page.getByRole('button', { name: '编辑记录 晨间运动' }).click();
-  await expect(page.getByRole('button', { name: '重试加载' })).toBeVisible();
+  await waitForGetFailure(page.getByRole('button', { name: '重试加载' }));
   await expect(page.getByRole('button', { name: '保存', exact: true })).toHaveCount(0);
   state.detailFailure = false;
   await page.getByRole('button', { name: '重试加载' }).click();
@@ -502,7 +502,7 @@ test('日周月查询与重叠校验', async ({ page }) => {
   expect(state.creates).toHaveLength(0);
 });
 
-test('三页下拉刷新、失败收起与恢复，移除常驻刷新按钮', async ({ page }) => {
+test('三页下拉刷新、失败收起与恢复，移除常驻刷新按钮', async ({ page, waitForGetFailure }) => {
   const state = await setup(page);
   // 整张概览卡的点击刷新沿用 Web；其余位置均不得出现独立刷新控件。
   const refreshControls = page.getByRole('button', { name: /^刷新/ });
@@ -516,7 +516,7 @@ test('三页下拉刷新、失败收起与恢复，移除常驻刷新按钮', as
   await expect(page.locator('.uni-scroll-view-refresher').last()).toHaveCSS('height', '0px');
   state.failRefresh = true;
   await pullDown(page, '.tab-scroll');
-  await expect(page.getByText('连接失败，请检查网络后重试')).toBeVisible();
+  await waitForGetFailure(page.getByText('连接失败，请检查网络后重试'));
   await expect(page.getByRole('button', { name: '编辑记录 晨间运动' })).toBeVisible();
   state.failRefresh = false;
   await pullDown(page, '.tab-scroll');
@@ -941,7 +941,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
   });
 }
 
-test('分类统计、周月分布精简、十期趋势失败恢复与分类口径', async ({ page }) => {
+test('分类统计、周月分布精简、十期趋势失败恢复与分类口径', async ({ page, waitForGetFailure }) => {
   const cats = [{ id: 'a', name: '学习', isTrackTime: 1 }, { id: '1', name: '阅读', parentId: 'a' }, { id: '2', name: '运动' }, { id: '3', name: '休息' }, { id: '4', name: '吃饭' }];
   await setup(page, { records: timelineRecords(), categories: cats });
   await expect(page.locator('.time-statistics')).toBeVisible();
@@ -957,7 +957,7 @@ test('分类统计、周月分布精简、十期趋势失败恢复与分类口�
   await page.route('**/timeRecord/queryByDateRange?**', route => route.abort());
   await page.getByRole('button', { name: /^编辑记录 专注学习(?:，|$)/ }).click();
   await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.locator('.time-statistics').getByRole('button', { name: '重试', exact: true })).toBeVisible();
+  await waitForGetFailure(page.locator('.time-statistics').getByRole('button', { name: '重试', exact: true }));
   await page.unroute('**/timeRecord/queryByDateRange?**');
   await page.locator('.time-statistics').getByRole('button', { name: '重试', exact: true }).click();
   await expect(page.locator('.mini-chart')).toBeVisible();
@@ -1384,12 +1384,12 @@ for (const type of [1, 2]) for (const width of [390, 768, 1440]) for (const colo
     expect(state.updates[1]).toMatchObject({ relateId: null, relateType: null });
   });
 }
-test('关联卡片详情列表封面失败恢复与分页', async ({ page }) => {
+test('关联卡片详情列表封面失败恢复与分页', async ({ page, waitForGetFailure }) => {
   await page.setViewportSize({ width: 390, height: 900 });
   const state = await setupRelated(page, 1, { relatedDetailFailure: true, relatedRecords: relatedFixture(1, 30) });
   await page.getByRole('button', { name: '编辑记录 晨间运动' }).click();
   const editor = page.locator('.modal-panel[aria-label="编辑时迹"]');
-  await expect(editor.getByRole('button', { name: '重试关联详情' })).toBeVisible();
+  await waitForGetFailure(editor.getByRole('button', { name: '重试关联详情' }));
   await expect(editor.getByRole('button', { name: '清除关联记录' })).toBeVisible();
   state.relatedDetailFailure = false;
   state.coverFailure = true;
@@ -1401,7 +1401,7 @@ test('关联卡片详情列表封面失败恢复与分页', async ({ page }) => 
   state.relatedListFailure = true;
   await editor.locator('.selected-related-main').click();
   const picker = page.locator('.modal-panel[aria-label="选择关联记录"]');
-  await expect(picker.getByRole('button', { name: '重试关联列表' })).toBeVisible();
+  await waitForGetFailure(picker.getByRole('button', { name: '重试关联列表' }));
   state.relatedListFailure = false;
   await picker.getByRole('button', { name: '重试关联列表' }).click();
   await expect(picker.locator('.related-card')).toHaveCount(16);

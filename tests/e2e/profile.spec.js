@@ -228,13 +228,13 @@ test('基本设置保存失败保留表单，重试保存并更新我的资料',
   expect(state.writes[1].data).toEqual({ nickname: '新的昵称', introduction: '新的简介', avatarFileId: null });
 });
 
-test('绑定加载失败重试、新增失败重试、编辑留空保留凭证、确认解绑失败重试', async ({ page }) => {
+test('绑定加载失败重试、新增失败重试、编辑留空保留凭证、确认解绑失败重试', async ({ page, waitForGetFailure }) => {
   const state = await setup(page); state.failList = true;
   await page.getByRole('button', { name: '账号与安全', exact: true }).click();
   await expect(page.locator('.account-value').first()).toHaveText('fixture');
   await expect(page.locator('.account-value').last()).toHaveText('fixture@example.com');
   await page.getByRole('button', { name: '账号绑定', exact: true }).click();
-  await expect(page.getByRole('alert')).toBeVisible();
+  await waitForGetFailure(page.getByRole('alert'));
   await expect(page.getByRole('button', { name: '新增绑定', exact: true })).toBeDisabled();
   state.failList = false;
   await page.getByRole('button', { name: '重试', exact: true }).click();

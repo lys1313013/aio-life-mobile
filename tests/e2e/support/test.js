@@ -3,6 +3,17 @@ const { safePath, createRecorder } = require('./diagnostics.cjs');
 
 // 所有 spec 使用此入口。监听器不改变路由、时钟、超时或断言结果。
 const test = base.test.extend({
+  // 仅持续模拟 GET 故障的用例启用虚拟时钟。逐步推进退避，给每次网络响应留出处理机会。
+  waitForGetFailure: async ({ page }, use) => {
+    await page.clock.install();
+    await use(async locator => {
+      await base.expect.poll(async () => {
+        if (await locator.isVisible()) return true;
+        await page.clock.fastForward(4000);
+        return false;
+      }, { intervals: [100], message: `等待 GET 重试耗尽后显示 ${locator}` }).toBe(true);
+    });
+  },
   apiMock: async ({ page }, use) => {
     let handlers = {};
     const unhandled = new Set();

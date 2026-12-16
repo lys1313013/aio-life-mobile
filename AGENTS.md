@@ -8,7 +8,7 @@
 - API 响应为 `{ code: 0, message: null, data: ... }`，`code` 是整数，错误信息字段是 `message`，ID 始终保留字符串，分页 `PageResp.total` 为 JSON 整数（未提供时为 null），鉴权为 Bearer Token。业务使用数、会员/衣柜统计和消息未读数为 Integer 数字契约。分页及卡面计数严格读取 JSON 数字，fixture 与当前契约一致。
 - 凭据、Token、证书、真实用户截图不能进入 Git。测试只能使用明确的模拟数据，不得在生产页面提供自动登录或模拟登录入口。
 - 项目真实 AppID 只保存在 Git 忽略的 `src/project.config.json`，由微信编译器复制到构建目录；`src/manifest.json` 和示例配置中的 AppID 必须留空。提交前检查当前文件和新增提交中均无真实 AppID。
-- 统一 `src/services/api.ts` 的 GET 请求在 HTTP 5xx、网络失败或超时时最多重试 3 次（共 4 次，间隔 300/600/1200ms）；非 GET、4xx、业务错误和取消不做故障重试。保留会话变化与导航后的重试终止保护、二级解锁后单次重发，不在业务页再叠加通用重试。直接 `uni.request` / 上传不自动套用此策略。
+- 统一 `src/services/api.ts` 的 GET 请求在 HTTP 5xx、网络失败或超时时最多重试 5 次（共 6 次，间隔 1、2、4、8、16 秒）；非 GET、4xx、业务错误和取消不做故障重试。保留会话变化与导航后的重试终止保护、二级解锁后单次重发，不在业务页再叠加通用重试。直接 `uni.request` / 上传不自动套用此策略。
 - 请求按下文交互规范提供反馈，错误可重试。退出确认靠近按钮；手机、平板、桌面及深浅色都需检查。
 - 验证命令见 README。区分 Web E2E、微信编译、微信真机、App Vapor 真机和发布，未验证不能声称已通过。
 - DCloud 包保持一致版本；本仓库 npm lockfile 是依赖锁定依据。

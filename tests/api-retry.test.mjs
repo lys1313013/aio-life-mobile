@@ -77,7 +77,7 @@ for (const [label, fail] of [
     fixture.handle = ok
     tick()
     assert.deepEqual(await pending, { id: '9007199254740993' })
-    assert.deepEqual(fixture.delays, [300])
+    assert.deepEqual(fixture.delays, [1000])
     assert.equal(fixture.calls.length, 2)
     for (const call of fixture.calls) {
       assert.equal(call.header.Authorization, 'Bearer fixture-token')
@@ -91,20 +91,33 @@ for (const [label, fail] of [
 
 for (const [label, fail, message] of [
   ['503', response(503), /服务暂时不可用/],
+  ['超时', options => options.fail({ errMsg: 'request:fail timeout' }), /连接失败/],
   ['网络失败', options => options.fail({ errMsg: 'request:fail network error' }), /连接失败/],
 ]) {
-  test(`GET ${label} 持续失败：最多四次尝试，300/600/1200ms 退避后拒绝`, async () => {
+  test(`GET ${label} 持续失败：最多六次尝试，按 1、2、4、8、16 秒退避后拒绝`, async () => {
     const { request, fixture, tick } = await harness(fail)
     const pending = request('/user/info')
     const rejected = assert.rejects(pending, message)
-    for (let i = 0; i < 3; i++) { assert.equal(fixture.calls.length, i + 1); tick() }
+    for (let i = 0; i < 5; i++) { assert.equal(fixture.calls.length, i + 1); tick() }
     await rejected
-    assert.equal(fixture.calls.length, 4)
-    assert.deepEqual(fixture.delays, [300, 600, 1200])
+    assert.equal(fixture.calls.length, 6)
+    assert.deepEqual(fixture.delays, [1000, 2000, 4000, 8000, 16000])
     assert.equal(fixture.timers.length, 0)
     assert.equal(fixture.updates, 0)
   })
 }
+
+test('后端在最后一次重试前恢复，GET 正常返回且不再重发', async () => {
+  const { request, fixture, tick } = await harness(response(502))
+  const pending = request('/user/info')
+  for (let i = 0; i < 4; i++) tick()
+  fixture.handle = ok
+  tick()
+  assert.deepEqual(await pending, { id: '9007199254740993' })
+  assert.equal(fixture.calls.length, 6)
+  assert.equal(fixture.timers.length, 0)
+  assert.equal(fixture.updates, 1)
+})
 
 test('非 GET 的服务器故障和网络失败均不重发', async () => {
   for (const method of ['POST', 'PUT', 'DELETE']) {

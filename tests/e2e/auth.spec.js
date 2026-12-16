@@ -17,7 +17,7 @@ async function mockApi(page, options = {}) {
       requests.info++;
       requests.authorized = route.request().headers().authorization === 'Bearer e2e-token';
       if (options.expire && requests.info > 1) return route.fulfill({ status: 401, json: { code: 401, message: '登录已过期，请重新登录', data: null } });
-      if (options.failInfo && requests.info <= 4) return route.abort();
+      if (options.failInfo && requests.info <= 6) return route.abort();
       return route.fulfill({ json: { code: 0, data: profile } });
     }
     if (path === '/api/auth/logout') {
@@ -147,10 +147,11 @@ test('401 清理会话并返回登录，不循环请求', async ({ page }) => {
   expect(requests.info).toBe(2);
 });
 
-test('暂时断网保留会话，重试成功，注销断网也清理本机会话', async ({ page }) => {
+test('暂时断网保留会话，重试成功，注销断网也清理本机会话', async ({ page, waitForGetFailure }) => {
   const requests = await mockApi(page, { failInfo: true, failLogout: true });
   await signIn(page);
-  await expect(page.getByText('连接失败，请检查网络后重试')).toBeVisible();
+  await waitForGetFailure(page.getByText('连接失败，请检查网络后重试'));
+  expect(requests.info).toBe(6);
   await page.getByRole('button', { name: '重新加载' }).click();
   await expect(page.locator('.dashboard-scroll')).toBeVisible();
   expect(requests.login).toBe(1);

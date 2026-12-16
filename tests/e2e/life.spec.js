@@ -286,23 +286,21 @@ test("首页空态直接添加快捷方式并直达业务页", async ({ page }) 
   await page.locator(".quick-link").filter({ hasText: "待办" }).click();
   await expect(page).toHaveURL(/pages\/tasks\/todo/);
 });
-test("目录失败不显示伪造入口、可重试，下拉保留已有目录", async ({ page }) => {
+test("目录失败不显示伪造入口、可重试，下拉保留已有目录", async ({ page, waitForGetFailure }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   let failRefresh = false;
   const state = await setup(page, {
     intercept: async (route, path, state) => {
       if (
         path === "/api/quick-nav/candidates" &&
-        (state.catalogCalls <= 4 || failRefresh)
+        (state.catalogCalls <= 6 || failRefresh)
       ) {
         await route.fulfill({ status: 503, body: "unavailable" });
         return true;
       }
     },
   });
-  await expect(
-    page.getByRole("button", { name: "重试功能目录" }),
-  ).toBeVisible();
+  await waitForGetFailure(page.getByRole("button", { name: "重试功能目录" }));
   await expect(
     page.getByRole("button", { name: "编辑常用功能", exact: true }),
   ).toHaveCount(0);
@@ -312,13 +310,11 @@ test("目录失败不显示伪造入口、可重试，下拉保留已有目录",
   ).toBeVisible();
   failRefresh = true;
   await pullDown(page, ".tab-scroll");
-  await expect(
-    page.getByRole("button", { name: "重试功能目录" }),
-  ).toBeVisible();
+  await waitForGetFailure(page.getByRole("button", { name: "重试功能目录" }));
   await expect(
     page.getByRole("button", { name: "运动", exact: true }),
   ).toBeEnabled();
-  expect(state.catalogCalls).toBeGreaterThan(2);
+  expect(state.catalogCalls).toBe(13);
 });
 test("空目录不补默认项；未登录直接访问生活会跳转登录", async ({ page }) => {
   await page.goto("/#/pages/life/index");

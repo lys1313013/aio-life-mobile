@@ -41,8 +41,8 @@ export function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELET
     }
     // 只重试传输失败，业务解包、解锁和成功后的缓存更新仍只执行一次。
     const retry = () => {
-      if (method !== 'GET' || retries >= 3) return false
-      const delay = 300 * 2 ** retries
+      if (method !== 'GET' || retries >= 5) return false
+      const delay = 1000 * 2 ** retries
       retries++
       setTimeout(send, delay)
       return true

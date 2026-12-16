@@ -87,10 +87,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     expect(errors).toEqual([]);
   });
 }
-test('GitHub partial failure retries only failed section and keeps content', async ({ page }) => {
+test('GitHub partial failure retries only failed section and keeps content', async ({ page, waitForGetFailure }) => {
   const hold = { failCalendar: true };
   await fixture(page, hold); await page.goto('/#/pages/coding/github');
-  await expect(page.getByRole('alert')).toBeVisible();
+  await waitForGetFailure(page.getByRole('alert'));
   await expect(page.getByText('模拟仓库', { exact: true })).toBeVisible();
   await expect(page.getByText('模拟提交 0', { exact: true })).toBeAttached();
   await expect(page.locator('.metric-card').filter({ hasText: '过去一年提交' }).locator('.metric-number')).toHaveText('—');
@@ -209,7 +209,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
 
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
-  test(`refresh retains metrics through failure and retry ${width} ${theme}`, async ({ page }, info) => {
+  test(`refresh retains metrics through failure and retry ${width} ${theme}`, async ({ page, waitForGetFailure }, info) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
     const hold = {}; await fixture(page, hold); await page.goto('/#/pages/coding/github');
@@ -226,7 +226,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('status', { name: '正在更新内容', includeHidden: true })).toHaveCount(0);
     hold.failCalendar = true;
     await require('./gestures').pullDown(page, '.mobile-page-scroll');
-    await expect(page.getByRole('alert')).toBeVisible();
+    await waitForGetFailure(page.getByRole('alert'));
     await expect(page.getByText('1682', { exact: true })).toBeVisible();
     await expect(page.locator('.uni-scroll-view-refresher').last()).toHaveCSS('height', '0px');
     hold.failCalendar = false; hold['/api/github/calendar'] = gate();
@@ -244,9 +244,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   });
 }
 
-test('a failed GitHub section can retry while another section is still pending', async ({ page }) => {
+test('a failed GitHub section can retry while another section is still pending', async ({ page, waitForGetFailure }) => {
   const hold = { failCalendar: true, '/api/github/repos': gate() }; await fixture(page, hold);
-  await page.goto('/#/pages/coding/github'); await expect(page.getByRole('alert')).toBeVisible();
+  await page.goto('/#/pages/coding/github'); await waitForGetFailure(page.getByRole('alert'));
   hold.failCalendar = false; hold['/api/github/calendar'] = gate();
   await page.getByRole('button', { name: '重试', exact: true }).click();
   await expect(page.locator('.skeleton-calendar')).toBeVisible();
