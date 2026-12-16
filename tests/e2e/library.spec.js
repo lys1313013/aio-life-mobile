@@ -203,7 +203,7 @@ for (const kind of ['movie', 'read'])
           .click();
         const createEditor = kind === 'read' ? editor : page.getByRole('region', { name: '新增观影', exact: true });
         await expect(createEditor).toBeVisible();
-        await expect(createEditor.locator('.navigation-title')).toHaveText(kind === 'read' ? '新增阅读记录' : '新增观影');
+        await expect(createEditor.locator('.navigation-title')).toHaveText('新增');
         await expect(page).toHaveURL(kind === 'read' ? /read-edit$/ : /movie-edit$/);
         await createEditor.getByRole('button', { name: '取消', exact: true }).click();
         await expect(createEditor).toHaveCount(0);

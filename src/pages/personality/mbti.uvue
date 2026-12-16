@@ -259,7 +259,7 @@ function formatted(value) {
           ><view v-for="row in resultRows" :key="row.key" class="mbti-result ui-gap-sm"
             ><text class="ui-type-body">{{ row.label }}</text
             ><text class="mbti-content">{{ formatted(row.value) }}</text></view
-          ><MobileButton v-if="!saved" label="保存结果" :loading="saving" @click="save" /><text
+          ><MobileButton v-if="!saved" label="保存" :loading="saving" @click="save" /><text
             v-else
             class="mbti-muted" :class="themeClass('mbti-muted')"
             >已保存</text

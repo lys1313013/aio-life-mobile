@@ -137,7 +137,7 @@ test('新增笔记收藏随创建保存，重复点击只发送一次', async ({
   state.pauseSave = new Promise(resolve => { release = resolve; });
   try {
     await page.goto('/#/pages/records/note-edit');
-    await expect(page.locator('.note-navigation-label')).toHaveText('新增笔记');
+    await expect(page.locator('.note-navigation-label')).toHaveText('新增');
     await titleInput(page).fill('模拟新增'); await bodyInput(page).fill('模拟正文');
     await page.getByRole('button', { name: '收藏笔记', exact: true }).click();
     await page.getByRole('button', { name: '保存', exact: true }).click();

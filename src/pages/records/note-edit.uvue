@@ -21,7 +21,7 @@ import { fetchMemoById, saveNote, deleteNote } from './services/notes.ts';
 import spacing from '../../styles/spacing.json';
 
 const id = ref('');
-const title = computed(() => id.value ? '' : '新增笔记');
+const title = computed(() => id.value ? '' : '新增');
 const form = ref({ title: '', content: '', favorite: false, hiddenContent: false, updateTime: '' });
 const savedText = ref('');
 const ready = ref(false), loading = ref(false), saving = ref(false), flagLoading = ref(''), removing = ref(false);

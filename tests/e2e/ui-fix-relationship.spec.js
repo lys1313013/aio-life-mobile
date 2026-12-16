@@ -135,7 +135,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await page.screenshot({ path: `artifacts/relationship-person/detail-${width}-${theme}.png` });
       await row.click();
       const editor = page.getByRole('dialog', { name: '关系', exact: true });
-      await expect(editor.getByRole('button', { name: '保存关系', exact: true })).toBeVisible();
+      await expect(editor.getByRole('button', { name: '保存', exact: true })).toBeVisible();
       await editor.getByRole('button', { name: '删除关系', exact: true }).click();
       const confirmation = page.getByRole('dialog', { name: '删除关系', exact: true });
       await expect(confirmation.getByText('确定删除关系？', { exact: true })).toBeVisible();

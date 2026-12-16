@@ -25,7 +25,7 @@ for(const title of ['设备','衣柜','会员'])for(const [width,theme]of [[390,
    await expect(dialog).toBeVisible();
    await shot(label + '-top');
    if (!label.startsWith('删除')) {
-     await dialog.getByRole('button', { name: title === '衣柜' ? '保存衣橱内容' : '保存', exact: true }).scrollIntoViewIfNeeded();
+     await dialog.getByRole('button', { name: '保存', exact: true }).scrollIntoViewIfNeeded();
      await shot(label + '-bottom');
    }
    const cancel = dialog.getByRole('button', { name: '取消', exact: true });

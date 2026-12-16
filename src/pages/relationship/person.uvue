@@ -461,7 +461,7 @@ function relationRemoved() {
                 <ConfirmAction v-if="relation.id" label="删除关系" :action="removeRel" :trigger-disabled="busy" @success="relationRemoved" />
               </template>
               <MobileButton label="取消" variant="quiet" :disabled="busy" @click="relationModal?.close()" />
-              <MobileButton label="保存关系" :loading="busy" @click="saveRel" />
+              <MobileButton label="保存" :loading="busy" @click="saveRel" />
             </FormActions>
           </template>
           <template v-if="choosingTargets" #footer>

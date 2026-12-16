@@ -165,7 +165,7 @@ function finish() {
 
 <template>
   <view class="read-edit-page" :class="themeClass('read-edit-page')">
-    <PageHeader :title="id ? '' : title" back paper @back="cancel" />
+    <PageHeader :title="id ? '' : '新增'" back paper @back="cancel" />
     <MobilePage refresh-disabled paper>
       <view class="ui-page-body">
         <PageState :loading="loading" :error="loadError" :has-content="!!form" @retry="load">

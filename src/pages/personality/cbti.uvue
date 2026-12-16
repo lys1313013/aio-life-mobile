@@ -575,7 +575,7 @@ function preview(url) {
           :disabled="saving"
           @update:model-value="(value) => vectorChange(i, value)" /></template
       ><text v-if="editorError" class="cbti-error ui-mb-section ui-mt-section ui-type-body" role="alert">{{ editorError }}</text
-      ><MobileButton label="保存人格" :loading="saving" @click="save"
+      ><MobileButton label="保存" :loading="saving" @click="save"
     /></AdaptiveModal></ModalMotion>
   </view>
 </template>

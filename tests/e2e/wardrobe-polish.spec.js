@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test');
+const { waitForMotion } = require('./support/motion');
 const fs = require('node:fs');
 const { setup } = require('./qa-records-fixtures');
 const { pullDown } = require('./gestures');
@@ -96,14 +97,15 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.getByRole('button', { name: '编辑衣物' + clothes[0].name, exact: true }).click();
     const dialog = page.locator('.record-edit-page');
     await expect(dialog.locator('.edit-photo.goods-media')).toBeVisible();
+    await waitForMotion(page);
     await shot(page, `${width}-${theme}-edit`);
     await dialog.locator('[aria-label="名称"] input').fill('优化后衬衫');
     state.saveFail = true;
-    await dialog.getByRole('button', { name: '保存衣橱内容', exact: true }).click();
+    await dialog.getByRole('button', { name: '保存', exact: true }).click();
     await expect(dialog.getByRole('alert')).toHaveText('模拟保存失败');
     await expect(dialog.locator('[aria-label="名称"] input')).toHaveValue('优化后衬衫');
     state.saveFail = false;
-    await dialog.getByRole('button', { name: '保存衣橱内容', exact: true }).click();
+    await dialog.getByRole('button', { name: '保存', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     expect(state.writes.at(-1)).toMatchObject({ method: 'PUT', path: '/api/wardrobe/items/' + firstId,
       body: { name: '优化后衬衫', categoryId: '81', season: ['春', '秋'], fileId: clothes[0].fileId, remark: clothes[0].remark } });
@@ -118,13 +120,21 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(editSaved).toHaveCount(0);
     expect(state.writes.at(-1)).toMatchObject({ method: 'DELETE', path: '/api/wardrobe/items/' + firstId });
     await page.getByRole('button', { name: '新增衣物', exact: true }).click();
+    await expect(dialog).toHaveAccessibleName('新增衣物');
+    await expect(dialog.locator('.navigation-title')).toHaveText('新增');
+    await expect(dialog.getByRole('button', { name: '保存', exact: true })).toHaveText('保存');
     await expect(dialog.getByRole('button', { name: '上传衣物照片', exact: true })).toBeVisible();
+    await waitForMotion(page);
     await shot(page, `${width}-${theme}-add`);
     await dialog.getByRole('button', { name: '取消', exact: true }).click();
     await page.getByRole('button', { name: '分类', exact: true }).click();
     await page.getByRole('button', { name: '编辑分类配饰', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: '衣橱分类编辑' })).toBeVisible();
-    await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click();
+    const category = page.getByRole('dialog', { name: '衣橱分类编辑', exact: true });
+    await expect(category).toBeVisible();
+    await expect(category.getByRole('button', { name: '保存', exact: true })).toHaveText('保存');
+    await waitForMotion(page);
+    await shot(page, `${width}-${theme}-category`);
+    await category.getByRole('button', { name: '取消', exact: true }).click();
     expect(errors).toEqual([]);
   });
   test(`衣柜优化 首载空单多与刷新 ${width} ${theme}`, async ({ page }) => {

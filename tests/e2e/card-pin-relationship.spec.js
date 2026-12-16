@@ -186,14 +186,14 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: info.outputPath('people-picker.png') });
     await chooser.getByRole('button', { name: '完成（已选 2 人）', exact: true }).click();
     await expect(trigger).toContainText(targets.map(item => item.name).join('、'));
-    await form.getByRole('button', { name: '保存关系', exact: true }).click();
+    await form.getByRole('button', { name: '保存', exact: true }).click();
     await expect(form.getByRole('alert')).toContainText('已添加 1 条关系，1 条待重试');
     await expect(trigger).toContainText(targets[1].name);
     await expect(trigger).not.toContainText(targets[0].name);
     await expect(form.getByRole('textbox', { name: '说明', exact: true })).toHaveValue('同一班级');
-    await expect(form.getByRole('button', { name: '保存关系', exact: true })).toBeEnabled();
+    await expect(form.getByRole('button', { name: '保存', exact: true })).toBeEnabled();
     await page.screenshot({ path: info.outputPath('partial-failure.png') });
-    await form.getByRole('button', { name: '保存关系', exact: true }).click();
+    await form.getByRole('button', { name: '保存', exact: true }).click();
     await expect(form).toHaveCount(0);
     const expected = { sourcePersonId: source.id, relationType: '同学', direction: '双向', description: '同一班级', tags: '模拟标签' };
     expect(writes.slice(0, 3)).toEqual(expect.arrayContaining([
@@ -207,7 +207,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await firstRelation.click();
     await expect(form.getByRole('textbox', { name: '关联人物', exact: true })).toBeDisabled();
     await form.getByRole('textbox', { name: '说明', exact: true }).fill('编辑一条关系');
-    await form.getByRole('button', { name: '保存关系', exact: true }).click();
+    await form.getByRole('button', { name: '保存', exact: true }).click();
     await expect(firstRelation).toContainText('编辑一条关系');
     expect(writes[3]).toEqual({ relationType: '同学', direction: '双向', description: '编辑一条关系', tags: '模拟标签' });
   });

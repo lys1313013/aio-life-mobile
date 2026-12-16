@@ -374,7 +374,7 @@ const parentOptions = computed(() => {
         <text v-if="formError" class="error ui-section" role="alert">{{ formError }}</text>
         <template #footer><FormActions>
           <MobileButton label="取消" variant="quiet" :disabled="busy" @click="modalMotion0?.close()" />
-          <MobileButton label="保存衣橱内容" :loading="busy" @click="save" />
+          <MobileButton label="保存" :loading="busy" @click="save" />
         </FormActions></template>
       </AdaptiveModal></ModalMotion>
     </template>
