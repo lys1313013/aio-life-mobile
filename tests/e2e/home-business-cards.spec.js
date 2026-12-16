@@ -74,7 +74,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       await page.screenshot({ path: info.outputPath('home-before-profile.png') });
       await page.locator('[aria-label="目标首页卡片"]').scrollIntoViewIfNeeded();
       await page.screenshot({ path: info.outputPath('preparing.png'), fullPage: true });
-      await expect(cards.locator('.business-skeleton')).toHaveCount(5);
+      await expect(cards.locator('.business-skeleton')).toHaveCount(8);
       await expect(cards.locator('.movie-pending .movie-cell')).toHaveCount(6);
       await expect(cards.locator('.reading-placeholder')).toHaveCount(3);
       await expect(page.locator('.business-card[aria-busy="true"]')).toHaveCount(5);
@@ -296,7 +296,10 @@ test('首页目标进入独立页编辑、新增和取消固定，保存失败�
 async function setupMembershipCreate(page) {
   const state = { requests: [], writes: [], failSave: false, failProviders: false, holdSave: null };
   await setup(page, { navigate: false, requests: state.requests });
-  const members = [{ id: '9223372036854775806', name: '已有模拟会员', category: 'other', expiryDate: '2099-12-31' }];
+  const members = [
+    { id: '9223372036854775805', name: '模拟音乐会员', category: 'music', expiryDate: '2099-11-30', autoRenew: 1 },
+    { id: '9223372036854775806', name: '已有模拟会员', category: 'other', expiryDate: '2099-12-31', autoRenew: 0 },
+  ];
   const providers = [
     { id: '9007199254740993', name: '模拟视频平台', code: 'fixture_video', category: 'video', isEnabled: 1 },
     { id: '9007199254740994', name: '模拟音乐平台', code: 'fixture_music', category: 'music', isEnabled: 1 },
@@ -328,6 +331,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: theme });
     const state = await setupMembershipCreate(page), home = page.url();
     const card = page.getByLabel('会员首页卡片', { exact: true });
+    const renewing = card.getByRole('button', { name: '编辑模拟音乐会员', exact: true });
+    await expect(renewing.getByLabel('自动续费', { exact: true })).toHaveText('自动');
+    await expect(card.getByText('自动', { exact: true })).toHaveCount(1);
+    await card.screenshot({ path: info.outputPath('membership-card.png') });
     await card.getByRole('button', { name: '新增会员', exact: true }).click();
     const dialog = page.getByRole('region', { name: '新增订阅', exact: true });
     await expect(dialog).toBeVisible();

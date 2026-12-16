@@ -272,8 +272,30 @@ function maxHeight(card) {
   const threeGoals = spacing.controlMin + spacing.card + spacing.hairline * 2 + businessCardRowHeight * 3
   return card.key === 'goal' ? Math.max(cardMaxHeight.value, threeGoals) : cardMaxHeight.value
 }
+// 会员卡片的标题仍保留完整触控区，余下高度由四行均分。
+const memberVisibleRows = 4
+const memberRowHeight = computed(() =>
+  (cardMaxHeight.value - spacing.controlMin - spacing.detail - spacing.hairline * 2) / memberVisibleRows)
+function rowHeight(card) {
+  return card.key === 'member' ? memberRowHeight.value : businessCardRowHeight
+}
+function skeletonRows(card) {
+  return card.key === 'member' ? memberVisibleRows : card.key === 'goal' ? 3 : 1
+}
+const memberOffset = ref(0)
+const memberScrollLimit = computed(() =>
+  Math.max(0, (states.member?.rows.length || 0) - memberVisibleRows) * memberRowHeight.value)
+watch(memberScrollLimit, limit => { memberOffset.value = Math.min(limit, memberOffset.value) })
+// 忽略滚动边缘的亚像素舍入和回弹。
+const fadeTop = computed(() => memberScrollLimit.value > 0 && memberOffset.value > spacing.hairline)
+const fadeBottom = computed(() => memberScrollLimit.value - memberOffset.value > spacing.hairline)
+function onListScroll(key: string, event) {
+  if (key === 'member') memberOffset.value = event.detail.scrollTop
+  else recordOrders[key]?.scrolled(event)
+}
 function listHeight(card) {
   const state = states[card.key]
+  if (card.key === 'member') return Math.min(state.rows.length, memberVisibleRows) * memberRowHeight.value
   const inset = spacing.controlMin + spacing.card + spacing.hairline * 2
   const rows = state.rows.length * businessCardRowHeight
   const status = state.moreLoading || state.moreError ? spacing.controlMin : 0
@@ -281,29 +303,37 @@ function listHeight(card) {
 }
 function placeholderHeight(card) {
   if (card.key === 'movie') return cardMaxHeight.value - spacing.controlMin - spacing.card - spacing.hairline * 2
-  return card.key === 'read' ? 99 : businessCardRowHeight * (card.key === 'goal' ? 3 : 1)
+  return card.key === 'read' ? 99 : rowHeight(card) * skeletonRows(card)
 }
 </script>
 <template>
   <view v-show="shown.length > 0" class="business-group" :class="{ 'business-group-single': !!only && !embedded }">
     <view v-for="card in shown" :key="card.key" class="business-cell" :style="only ? { width: '100%' } : {}">
-      <view class="business-card" :class="{ 'business-card-dark': isDark }" :style="{ height: props.height ? props.height + 'px' : 'auto', maxHeight: maxHeight(card) + 'px' }" :aria-label="card.title + '首页卡片'" :aria-busy="cardLoading(card) || states[card.key].busy">
+      <view class="business-card" :class="{ 'business-card-dark': isDark, 'member-card': card.key === 'member' }" :style="{ height: props.height ? props.height + 'px' : 'auto', maxHeight: maxHeight(card) + 'px' }" :aria-label="card.title + '首页卡片'" :aria-busy="cardLoading(card) || states[card.key].busy">
         <HomeCardHeader class="business-heading" :label="'刷新' + card.title" :loading="cardLoading(card) || states[card.key].busy" :disabled="refreshDisabled || states[card.key].locked" @refresh="refreshCard(card)">
-          <button hover-class="none" role="button" class="heading-link" :aria-label="'查看全部' + card.title" @click.stop="open(card)"><BusinessIcon :card-key="card.cardKey" :size="16" /><text class="heading-text" :class="{ 'text-dark': isDark }">{{ card.title }}</text></button>
-          <HomeCardRefreshDots v-if="!states[card.key].locked && states[card.key].rows.length > 0 && (states[card.key].loading || states[card.key].busy)" before-action :label="'正在加载' + card.title" />
-          <button hover-class="none" v-if="states[card.key].rows.length && states[card.key].error && !states[card.key].moreError" role="button" class="icon-action" :aria-label="'重试' + card.title + '：' + states[card.key].error" @click.stop="refreshCard(card)"><AppIcon name="lucide:rotate-cw" :size="18" color="#5879ce" /></button><DashboardAction :label="'新增' + card.title" @click="open(card, null, true)" />
+          <button hover-class="none" role="button" class="heading-link" :class="{ 'member-heading': card.key === 'member' }" :aria-label="'查看全部' + card.title" @click.stop="open(card)">
+            <BusinessIcon :card-key="card.cardKey" :size="16" />
+            <text class="heading-text" :class="{ 'text-dark': isDark }">{{ card.title }}</text>
+          </button>
+          <HomeCardRefreshDots v-if="!states[card.key].locked && states[card.key].rows.length > 0 && (states[card.key].loading || states[card.key].busy)" before-action :centered="card.key === 'member'" :label="'正在加载' + card.title" />
+          <button hover-class="none" v-if="states[card.key].rows.length && states[card.key].error && !states[card.key].moreError" role="button" class="icon-action" :aria-label="'重试' + card.title + '：' + states[card.key].error" @click.stop="refreshCard(card)"><AppIcon name="lucide:rotate-cw" :size="18" color="#5879ce" /></button>
+          <DashboardAction :centered="card.key === 'member'" :label="'新增' + card.title" @click="open(card, null, true)" />
         </HomeCardHeader>
         <view v-if="states[card.key].locked" class="card-placeholder" :style="{ minHeight: placeholderHeight(card) + 'px' }"><button hover-class="none" role="button" class="lock-action" :aria-label="'解锁' + card.title" :disabled="refreshDisabled" @click.stop="unlockCard(card)"><AppIcon name="ant-design:lock-outlined" :size="18" color="#8b8f99" /><text class="caption">解锁</text></button></view>
         <ReadingShelf v-else-if="card.key === 'read' && (states[card.key].rows.length || cardLoading(card))" :max-height="props.height ? Math.min(props.height, maxHeight(card)) : maxHeight(card)" :rows="states[card.key].rows" :loading="cardLoading(card)" :more-loading="states[card.key].moreLoading" :error="states[card.key].moreError || states[card.key].error" @edit="open(card, $event)" @more="nextPage(card)" @retry="states[card.key].moreError ? load(card, true) : load(card)" />
         <MovieList v-else-if="card.key === 'movie' && (states[card.key].rows.length || cardLoading(card))" :max-height="cardMaxHeight" :rows="states[card.key].rows" :loading="cardLoading(card)" :more-loading="states[card.key].moreLoading" :error="states[card.key].moreError" @edit="open(card, $event)" @more="nextPage(card)" @retry="load(card, true)" />
-        <view v-else-if="!states[card.key].rows.length && cardLoading(card)"><BusinessCardSkeleton v-for="row in (card.key === 'goal' ? 3 : 1)" :key="row" :kind="card.key" :label="'正在加载' + card.title" /></view>
+        <view v-else-if="!states[card.key].rows.length && cardLoading(card)"><BusinessCardSkeleton v-for="row in skeletonRows(card)" :row-height="rowHeight(card)" :key="row" :kind="card.key" :label="'正在加载' + card.title" /></view>
         <view v-else-if="!states[card.key].rows.length && states[card.key].error" class="card-placeholder" :style="{ minHeight: placeholderHeight(card) + 'px' }"><text class="error-text">{{ states[card.key].error }}</text><button hover-class="none" role="button" class="icon-action" :aria-label="'重试' + card.title" @click="refreshCard(card)"><AppIcon name="lucide:rotate-cw" :size="18" color="#5879ce" /></button></view>
-        <scroll-view v-else-if="states[card.key].rows.length" :scroll-y="!recordOrders[card.key] || recordOrders[card.key].scrollEnabled()" :scroll-top="recordScrollTop(card.key)" :show-scrollbar="false" :lower-threshold="40" class="business-scroll" :class="card.pinned ? ['business-order-scroll', 'business-order-scroll-' + card.key] : []" @scroll="recordOrders[card.key]?.scrolled($event)" :style="{ height: listHeight(card) + 'px' }" @scrolltolower="nextPage(card)">
+        <scroll-view v-else-if="states[card.key].rows.length" :scroll-y="card.key === 'member' ? memberScrollLimit > 0 : !recordOrders[card.key] || recordOrders[card.key].scrollEnabled()" :scroll-top="recordScrollTop(card.key)" :show-scrollbar="false" :lower-threshold="40" class="business-scroll" :class="card.pinned ? ['business-order-scroll', 'business-order-scroll-' + card.key] : []" @scroll="onListScroll(card.key, $event)" :style="{ height: listHeight(card) + 'px' }" @scrolltolower="nextPage(card)">
           <view class="business-list">
-            <BusinessCardRow v-for="item in states[card.key].rows" :key="item.id" :card="card" :item="item" @edit="open(card, item)"  />
+            <BusinessCardRow v-for="item in states[card.key].rows" :key="item.id" :card="card" :item="item" :row-height="rowHeight(card)" @edit="open(card, item)"  />
           </view>
           <view v-if="states[card.key].moreLoading || states[card.key].moreError" class="list-status"><LoadingIndicator v-if="states[card.key].moreLoading" compact label="正在加载更多" /><template v-else><text class="error-text status-error">{{ states[card.key].moreError || states[card.key].error }}</text><button hover-class="none" role="button" class="icon-action" :aria-label="'重试' + card.title" @click="states[card.key].moreError ? load(card, true) : load(card)"><AppIcon name="lucide:rotate-cw" :size="18" color="#5879ce" /></button></template></view>
         </scroll-view>
+        <template v-if="card.key === 'member'">
+          <view v-if="fadeTop" class="member-fade member-fade-top" :class="{ 'member-fade-top-dark': isDark }" aria-hidden="true" />
+          <view v-if="fadeBottom" class="member-fade member-fade-bottom" :class="{ 'member-fade-bottom-dark': isDark }" aria-hidden="true" />
+        </template>
       </view>
     </view>
   </view>
@@ -315,6 +345,7 @@ function placeholderHeight(card) {
 </template>
 <style scoped lang="scss">
 @use '../../styles/platform' as *;
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/spacing-tokens' as *;
 .business-group { width: 100%; display: flex; flex-direction: row; flex-wrap: wrap; }
@@ -324,6 +355,13 @@ function placeholderHeight(card) {
 .business-card-dark { background-color: #1c1e22; border-color: #303238; }
 .heading-link, .icon-action, .lock-action { display: flex; flex-direction: row; align-items: center; justify-content: center; min-height: $space-controlMin; margin: 0; padding: 0; border: 0; @include button-background(transparent); }
 .heading-link { box-sizing: border-box; position: relative; z-index: 1; flex: none; justify-content: flex-start; gap: $space-inline; padding-top: $space-inline; }
+.member-heading { padding-top: 0; }
+.member-card { position: relative; padding-bottom: $space-detail; }
+.member-fade { position: absolute; left: 0; right: 0; height: $space-card; pointer-events: none; }
+.member-fade-top { top: $space-controlMin; background-image: linear-gradient(to bottom, $theme-surface-light, rgba($theme-surface-light, 0)); }
+.member-fade-bottom { bottom: $space-detail; background-image: linear-gradient(to top, $theme-surface-light, rgba($theme-surface-light, 0)); }
+.member-fade-top-dark { background-image: linear-gradient(to bottom, $theme-surface-dark, rgba($theme-surface-dark, 0)); }
+.member-fade-bottom-dark { background-image: linear-gradient(to top, $theme-surface-dark, rgba($theme-surface-dark, 0)); }
 .heading-text { @include type-style('card-title'); color: #18181b; }
 .icon-action { position: relative; z-index: 1; width: $space-controlMin; flex-shrink: 0; }
 .business-scroll { width: 100%; min-height: 0; }
@@ -340,6 +378,7 @@ function placeholderHeight(card) {
 .heading-link, .icon-action, .lock-action { @include borderless-button; }
 /* #ifdef WEB */
 .business-order-scroll { user-select: none; -webkit-touch-callout: none; }
-.business-scroll :deep(.uni-scroll-view) { overscroll-behavior-y: contain; }
+// 仅排序列表拦截越界滚动，会员列表到达边缘后可继续滚动首页。
+.business-order-scroll :deep(.uni-scroll-view) { overscroll-behavior-y: contain; }
 /* #endif */
 </style>

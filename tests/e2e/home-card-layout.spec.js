@@ -82,8 +82,11 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     });
     try {
       await page.goto('/#/pages/home/index');
-      await expect(page.locator('.business-skeleton')).toHaveCount(5);
+      await expect(page.locator('.business-skeleton')).toHaveCount(8);
       await expect(page.locator('[aria-label="目标首页卡片"] .business-skeleton')).toHaveCount(3);
+      const memberSkeleton = page.locator('[aria-label="会员首页卡片"] .business-skeleton');
+      await expect(memberSkeleton).toHaveCount(4);
+      const memberRowHeight = (await memberSkeleton.first().boundingBox()).height;
       const goalSkeleton = await page.locator('[aria-label="目标首页卡片"] .business-skeleton').first().boundingBox();
       await expect(page.locator('.movie-pending .movie-cell')).toHaveCount(6);
       await expect(page.locator('.reading-placeholder')).toHaveCount(3);
@@ -96,9 +99,10 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       const firstLoaded = await geometry(page);
       if (width >= 768) expect(firstLoaded).toEqual(before);
       else {
-        // 目标和观影按三行占位；单条结果收缩，其余业务按一行占位。
+        // 目标和观影按三行、会员按四行占位；单条结果收缩，其余业务按一行占位。
         expect(before['目标首页卡片'].height - firstLoaded['目标首页卡片'].height).toBeCloseTo(goalSkeleton.height * 2, 0);
-        for (const title of titles.filter(title => !['目标', '观影'].includes(title))) expect(firstLoaded[title + '首页卡片'].height).toBe(before[title + '首页卡片'].height);
+        expect(before['会员首页卡片'].height - firstLoaded['会员首页卡片'].height).toBeCloseTo(memberRowHeight * 3, 0);
+        for (const title of titles.filter(title => !['目标', '会员', '观影'].includes(title))) expect(firstLoaded[title + '首页卡片'].height).toBe(before[title + '首页卡片'].height);
         expect(firstLoaded['观影首页卡片'].height).toBeLessThan(before['观影首页卡片'].height);
       }
       await page.locator('[aria-label="目标首页卡片"]').evaluate(el => el.scrollIntoView({ block: 'start' }));
