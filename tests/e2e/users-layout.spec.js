@@ -15,7 +15,7 @@ const portrait = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
 function user(i) {
   return { id: String(9223372036854775000n + BigInt(i)), username: 'fixture_' + i,
     nickname: ['生活记录者', '山间来信', '向晚'][i % 3], role: i % 3 === 0 ? 'admin' : 'user',
-    avatarUrl: [avatar, null, brokenAvatar][i % 3],
+    avatarUrl: ['http://localhost:45678' + avatar, null, brokenAvatar][i % 3],
     email: i === 1 ? '' : `fixture-${i}@example.test`, isOnline: i % 2 === 0,
     lastActiveTime: i === 1 ? null : '2026-10-21 09:42:15', createTime: '2026-08-18 10:09:06' };
 }
@@ -71,6 +71,14 @@ for (const width of [390, 820, 1440]) for (const dark of [false, true]) {
   test(`用户卡片、长文本和编辑弹窗 ${width} ${dark ? 'dark' : 'light'}`, async ({ page, apiMock }) => {
     await page.setViewportSize({ width, height: 960 });
     await setup(page, apiMock, { dark, long: true }); await ready(page);
+    const searchButton = page.getByRole('button', { name: '展开搜索' });
+    const addButton = page.getByRole('button', { name: '新增', exact: true });
+    await expect(searchButton).toBeVisible();
+    await expect(page.getByRole('searchbox')).toHaveCount(0);
+    const trigger = await searchButton.boundingBox(), add = await addButton.boundingBox();
+    expect(trigger.x).toBeGreaterThan(width / 2);
+    expect(trigger.x + trigger.width).toBeLessThanOrEqual(add.x);
+    expect(Math.abs(trigger.y - add.y)).toBeLessThanOrEqual(2);
     await expect(page.getByText('管理员', { exact: true })).toBeVisible();
     await expect(page.getByText('未设置邮箱')).toBeVisible();
     await expect(page.getByRole('img', { name: '在线', exact: true })).toHaveCount(2);
@@ -91,6 +99,13 @@ for (const width of [390, 820, 1440]) for (const dark of [false, true]) {
     else expect(cards[1].y).toBeGreaterThan(cards[0].y);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await shot(page, `${width}-${dark ? 'dark' : 'light'}`);
+    await searchButton.click();
+    const search = page.getByRole('searchbox', { name: '搜索用户名或昵称' });
+    await expect(search).toBeFocused();
+    await search.fill('未提交');
+    await shot(page, `${width}-${dark ? 'dark' : 'light'}-search`);
+    await page.getByText('共 3 位用户').click();
+    await expect(searchButton).toHaveAttribute('aria-expanded', 'false');
     const card = page.locator('.user-card').first();
     const menu = card.getByRole('button', { name: '更多操作：生活记录者', exact: true });
     await expect(card.getByRole('button', { name: '删除', exact: true })).toHaveCount(0);
@@ -109,10 +124,26 @@ for (const width of [390, 820, 1440]) for (const dark of [false, true]) {
 test('搜索、重置、新增、编辑失败恢复与删除确认保留字符串 ID', async ({ page, apiMock }) => {
   await page.setViewportSize({ width: 390, height: 900 });
   const state = await setup(page, apiMock); await ready(page);
-  const search = page.getByRole('searchbox', { name: '用户名 / 昵称', exact: true });
-  await search.fill('山间'); await search.press('Enter'); await ready(page, 1);
+  const open = page.getByRole('button', { name: '展开搜索' });
+  const search = page.getByRole('searchbox', { name: '搜索用户名或昵称' });
+  await open.click();
+  await search.fill(' 山间 '); await search.press('Enter'); await ready(page, 1);
+  await expect(search).toHaveCount(0);
   expect(state.queries.at(-1).keyword).toBe('山间');
-  await page.getByRole('button', { name: '重置筛选' }).click(); await ready(page);
+  await open.click();
+  await expect(search).toHaveValue('山间');
+  await search.fill('未提交'); await search.press('Escape');
+  await open.click();
+  await expect(search).toHaveValue('山间');
+  expect(state.queries).toHaveLength(2);
+  await search.fill('不存在');
+  const submit = page.getByRole('button', { name: '提交搜索' });
+  await submit.click();
+  await expect(page.getByText('没有匹配的用户')).toBeVisible();
+  await open.click();
+  await page.getByRole('button', { name: '清空搜索' }).click();
+  await submit.click(); await ready(page);
+  expect(state.queries.at(-1)).not.toHaveProperty('keyword');
   let card = page.locator('.user-card').first();
   let menu = card.getByRole('button', { name: /^更多操作：/ });
   await menu.click();

@@ -4,7 +4,6 @@ import type { UserVO } from '../../services/api-payload.ts';
 import UserAvatar from './UserAvatar.uvue';
 import { displayError } from '../../services/display-error.ts';
 import AppIcon from '../../components/AppIcon.uvue';
-import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import RowActionMenu from '../../components/RowActionMenu.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
@@ -12,12 +11,12 @@ import LoadMore from '../../components/LoadMore.uvue';
 import { isDark, themeClass } from '../../services/theme.ts';
 
 const props = defineProps<{
-  rows: UserVO[]; total: number; loading: boolean; error: string;
+  rows: UserVO[]; total: number; filtered: boolean; loading: boolean; error: string;
   moreError: string; hasMore: boolean; busy: boolean;
   remove: (row: UserVO) => Promise<unknown>;
 }>();
-const emit = defineEmits(['search', 'edit', 'retry', 'more']);
-const keyword = ref(''), settled = ref(false);
+const emit = defineEmits(['edit', 'retry', 'more']);
+const settled = ref(false);
 watch(() => props.loading, (value, previous) => {
   if (previous && !value && !props.error) settled.value = true;
 });
@@ -29,21 +28,12 @@ const placeholders: UserVO[] = [1, 2, 3].map(index => ({
 }));
 const cards = computed(() => initialLoading.value ? placeholders : props.rows);
 const placeholder = computed(() => initialLoading.value ? ['user-placeholder', themeClass('user-placeholder')] : []);
-function search() { emit('search', keyword.value.trim()); }
-function reset() { keyword.value = ''; search(); }
 function name(row: UserVO) { return row.nickname || row.username || '未命名用户'; }
 function role(value: UserVO['role']) { return value === 'admin' ? '管理员' : value === 'user' ? '普通用户' : value || '未设置角色'; }
 </script>
 
 <template>
   <view class="user-panel ui-page-body" :class="themeClass('user-panel')">
-    <view class="user-search" :class="themeClass('user-search')">
-      <MobileButton label="查询" icon="ant-design:search-outlined" variant="ghost" :loading="loading" :disabled="busy" @click="search" />
-      <FormField label="用户名 / 昵称" hide-label compact stretch>
-        <input class="user-search-input" :class="themeClass('user-search-input')" aria-label="用户名 / 昵称" placeholder="搜索用户名 / 昵称" :value="keyword" :disabled="busy" confirm-type="search" @input="keyword = $event.detail.value" @confirm="search" />
-      </FormField>
-      <MobileButton v-if="keyword" label="重置筛选" icon="ant-design:close-outlined" variant="ghost" :disabled="busy" @click="reset" />
-    </view>
     <view class="user-toolbar">
       <view v-if="error && hasContent" class="user-notice" role="alert">
         <text class="user-notice-text" :class="themeClass('user-muted')">{{ displayError(error) }}</text>
@@ -61,7 +51,7 @@ function role(value: UserVO['role']) { return value === 'admin' ? '管理员' : 
       </view>
       <view v-if="!initialLoading && !rows.length && (!error || settled)" class="user-empty" :class="themeClass('user-empty')">
         <AppIcon name="ant-design:team-outlined" :size="32" :color="isDark ? '#7f8c9f' : '#94a3b8'" />
-        <text class="user-empty-title" :class="themeClass('user-empty-title')">{{ keyword ? '没有匹配的用户' : '暂无用户' }}</text>
+        <text class="user-empty-title" :class="themeClass('user-empty-title')">{{ filtered ? '没有匹配的用户' : '暂无用户' }}</text>
       </view>
       <view class="user-list">
         <view v-for="row in cards" :key="row.id" class="user-card" :class="[themeClass('user-card'), { 'user-card-loading': initialLoading }]" :aria-hidden="initialLoading">
@@ -106,11 +96,7 @@ function role(value: UserVO['role']) { return value === 'admin' ? '管理员' : 
 @use '../../styles/text-colors' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-.user-search, .user-toolbar, .user-identity, .user-heading, .user-meta, .user-times, .user-notice { display: flex; flex-direction: row; align-items: center; }
-.user-search { border-radius: 12px; background-color: $theme-surface-light; overflow: hidden; }
-.user-search-dark { background-color: $theme-surface-dark; }
-.user-search-input { @include type-style('body'); width: 100%; min-width: 0; height: $space-controlMin; color: #27272a; }
-.user-search-input-dark { color: #eeeeef; }
+.user-toolbar, .user-identity, .user-heading, .user-meta, .user-times, .user-notice { display: flex; flex-direction: row; align-items: center; }
 .user-toolbar { min-height: $space-controlMin; gap: $space-inline; }
 .user-count { @include type-style('caption'); color: $text-secondary-light; }
 .user-list { display: flex; gap: $space-section; }
