@@ -30,7 +30,7 @@ async function harness(native = weixinKeyboard()) {
   const props = { label: '模拟长弹窗', busy: false }
   const windowInfo = { windowHeight: 700, safeAreaInsets: { top: 24, bottom: 0 } }
   const fixtures = {
-    keyboardHeight: native.modalKeyboardHeight, registerModalKeyboard: native.registerModalKeyboard,
+    keyboardHeight: native.modalKeyboardHeight, registerModalKeyboard: native.registerModalKeyboard, updateModalKeyboard: native.updateModalKeyboard,
     computed, nextTick, ref, watch, spacing, modalAvailableHeight,
     useWindowResize: () => {}, getCurrentInstance: () => ({}),
     onMounted: callback => mounted.push(callback), onUnmounted: callback => cleanups.push(callback),
@@ -124,25 +124,27 @@ test('Mobile 弹层不隐藏底栏，微信使用页面内底栏并保留四个 
     ['pages/home/index', 'pages/time/index', 'pages/life/index', 'pages/profile/index'])
 })
 
-test('微信 iOS 只对主动管理输入焦点的弹窗延后首次避让，关闭后不干扰其他弹窗', t => {
+test('微信 iOS 所有弹窗都等首次键盘动画结束，同一轮高度修正不重启动画', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const native = weixinKeyboard('ios')
-  const closeOther = native.registerModalKeyboard(false)
-  native.keyboard(320)
-  assert.equal(native.modalKeyboardHeight.value, 320)
-  native.keyboard(0)
-  const closeEditor = native.registerModalKeyboard(true)
-  const closeCategory = native.registerModalKeyboard(true)
-  closeCategory()
-  closeCategory()
+  const outer = native.registerModalKeyboard()
+  native.keyboard(320, 300)
+  assert.equal(native.modalKeyboardHeight.value, 0)
+  t.mock.timers.tick(200)
+  const inner = native.registerModalKeyboard()
   native.keyboard(380)
+  inner.release()
+  inner.release()
+  t.mock.timers.tick(99)
   assert.equal(native.modalKeyboardHeight.value, 0)
-  closeEditor()
-  t.mock.timers.tick(500)
-  assert.equal(native.modalKeyboardHeight.value, 0)
+  t.mock.timers.tick(1)
+  assert.equal(native.modalKeyboardHeight.value, 380)
+  native.keyboard(350)
+  assert.equal(native.modalKeyboardHeight.value, 350)
+  native.keyboard(0)
   native.keyboard(320)
-  assert.equal(native.modalKeyboardHeight.value, 320)
-  closeOther()
+  outer.release()
+  t.mock.timers.tick(500)
   assert.equal(native.modalKeyboardHeight.value, 0)
   assert.equal(native.keyboardListeners.size, 0)
 })

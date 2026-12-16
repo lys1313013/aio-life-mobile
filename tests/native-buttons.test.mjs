@@ -32,6 +32,18 @@ function propName(prop) {
   return prop.name === 'bind' ? prop.arg?.content : prop.name;
 }
 
+test('所有多行输入框统一隐藏键盘上方的完成栏', () => {
+  const missing = [];
+  visitTemplateElements((node, file) => {
+    if (node.tag !== 'textarea') return;
+    const bars = node.props.filter(prop => propName(prop) === 'show-confirm-bar');
+    if (bars.length !== 1 || bars[0].exp?.content !== 'false') {
+      missing.push(`${file}:${node.loc.start.line}`);
+    }
+  });
+  assert.deepEqual(missing, [], 'textarea 必须显式绑定 :show-confirm-bar="false"');
+});
+
 test('所有页面及公共控件关闭平台按下反馈，避免默认灰底和透明度闪动', () => {
   const missing = [];
   visitTemplateElements((node, file) => {

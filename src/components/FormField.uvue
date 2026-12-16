@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { appTextColor } from '../services/app-layout.ts'
 
-import { computed, getCurrentInstance, inject, nextTick, onMounted, onUpdated, ref } from 'vue';
+import { computed, getCurrentInstance, inject, nextTick, onMounted, onUnmounted, onUpdated, ref } from 'vue';
 import { themeClass } from '../services/theme.ts';
 import { pickerValue } from '../services/mobile-ui.ts';
 import AppIcon from './AppIcon.uvue';
 import RequiredMark from './RequiredMark.uvue';
 import CalendarPicker from './CalendarPicker.uvue';
+// #ifdef MP-WEIXIN
+import type { ModalInputFocus } from '../services/modal-keyboard.ts';
+// #endif
 // 弹窗自行处理键盘避让，原生输入控件不能再次上推背景页面。
 const insideModal = inject('mobile-modal', false);
 const props = withDefaults(
@@ -53,6 +56,21 @@ const inputClasses = computed(() => [
   themeClass({ 'form-field-input-soft': filledSurface.value }),
 ]);
 const instance = getCurrentInstance();
+// #ifdef MP-WEIXIN
+const modalFocus = inject<ModalInputFocus | null>('modal-input-focus', null);
+if (modalFocus) onUnmounted(() => modalFocus(instance?.proxy, ''));
+// #endif
+function focusInput(event) {
+  // #ifdef MP-WEIXIN
+  modalFocus?.(instance?.proxy, '.form-field-input', event.detail);
+  // #endif
+}
+function blurInput(event) {
+  // #ifdef MP-WEIXIN
+  modalFocus?.(instance?.proxy, '');
+  // #endif
+  change(event);
+}
 const passwordVisible = ref(false);
 function syncWebLabel() {
   // #ifdef WEB
@@ -117,9 +135,10 @@ function change(event) {
         :aria-required="!!required"
         :fixed="insideModal"
         :adjust-position="!insideModal"
+        :show-confirm-bar="false"
         :maxlength="-1"
-        @input="change"
-        @blur="change"
+        @focus="focusInput" @input="change"
+        @blur="blurInput"
       />
       <view
         v-else-if="kind === 'password' && revealable"
@@ -135,8 +154,8 @@ function change(event) {
           :aria-label="label"
         :aria-required="!!required"
           :adjust-position="!insideModal"
-          @input="change"
-          @blur="change"
+          @focus="focusInput" @input="change"
+          @blur="blurInput"
         />
         <button hover-class="none"
           class="form-field-password-toggle ui-type-body"
@@ -162,8 +181,8 @@ function change(event) {
         :aria-label="label"
         :aria-required="!!required"
         :adjust-position="!insideModal"
-        @input="change"
-        @blur="change"
+        @focus="focusInput" @input="change"
+        @blur="blurInput"
       />
     </slot>
     <text v-if="error" class="form-field-error" role="alert">{{ error }}</text>

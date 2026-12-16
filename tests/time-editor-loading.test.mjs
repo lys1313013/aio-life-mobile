@@ -170,7 +170,7 @@ for (const outcome of ['full', 'error', 'available']) test(`切换日期 ${outco
 test('微信 iOS 键盘弹起期间不重排，输入与迟到的失焦不干扰新焦点', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const h = harness({ initialDate: day })
-  const release = h.registerModalKeyboard(true)
+  const { release } = h.registerModalKeyboard()
   const title = '.compact-title', notes = '.compact-description'
   h.form.value.categoryId = '2'
   const layout = h.layoutKey.value
@@ -199,7 +199,7 @@ test('微信 iOS 键盘弹起期间不重排，输入与迟到的失焦不干扰
 test('微信 iOS 快速收键盘或退出弹窗，旧动画结束后不再上推', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const h = harness()
-  const release = h.registerModalKeyboard(true)
+  const { release } = h.registerModalKeyboard()
   h.focusInput('.compact-description', { detail: { height: 0 } })
   h.keyboardChanged({ detail: { height: 350, duration: 300 } })
   t.mock.timers.tick(270)

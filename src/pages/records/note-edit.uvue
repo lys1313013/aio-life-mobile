@@ -195,11 +195,11 @@ onUnmounted(() => {
         <PageState :loading="loading || (!ready && !loadError)" :error="loadError" :has-content="ready" @retry="load">
           <template #loading><NoteSkeleton /></template>
           <view v-if="ready" class="note-document">
-            <textarea v-model="form.title" class="note-title" :class="{ 'note-input-dark': isDark }" aria-label="标题" placeholder="标题" :maxlength="100" auto-height :disabled="saving || removing || created" :cursor-spacing="spacing.controlMin" />
+            <textarea v-model="form.title" class="note-title" :class="{ 'note-input-dark': isDark }" aria-label="标题" placeholder="标题" :maxlength="100" auto-height :disabled="saving || removing || created" :cursor-spacing="spacing.controlMin" :show-confirm-bar="false" />
             <view class="note-meta"><text class="note-meta-text">{{ meta }}</text><text v-if="meta" class="note-meta-text">·</text><text class="note-meta-text">{{ count }}字</text><AppIcon v-if="form.hiddenContent" name="ant-design:eye-invisible-outlined" :size="14" aria-label="列表正文已隐藏" color="#8b8f99" /></view>
             <view v-if="error" class="note-error" role="alert"><text class="note-error-text">{{ error }}</text></view>
             <MobileButton v-if="created" label="返回笔记列表" variant="ghost" @click="leave" />
-            <textarea v-model="form.content" class="note-content" :class="{ 'note-input-dark': isDark }" aria-label="内容" placeholder="记下你的想法…" :maxlength="-1" auto-height :disabled="saving || removing || created" :cursor-spacing="spacing.controlMin" />
+            <textarea v-model="form.content" class="note-content" :class="{ 'note-input-dark': isDark }" aria-label="内容" placeholder="记下你的想法…" :maxlength="-1" auto-height :disabled="saving || removing || created" :cursor-spacing="spacing.controlMin" :show-confirm-bar="false" />
           </view>
         </PageState>
       </view>

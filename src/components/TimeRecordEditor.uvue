@@ -67,12 +67,10 @@ const form = ref<TimeRecord>({
 const focusedField = ref('')
 const focusedExerciseField = ref('')
 // #ifdef MP-WEIXIN
-// 键盘展开前不把 focus 写回微信视图，避免原生 textarea 聚焦过程中重排。
-const focusTarget = computed(() => {
-  if (!modalKeyboardHeight.value) return ''
-  // 标题在最上方，优先让两项一起可见。窄小视口切到描述时只保证描述完整显示。
-  return focusedField.value === '.compact-title' ? '.compact-notes' : focusedField.value
-})
+// 标题聚焦时尽量同时露出描述。通过注入预读位置，不提前把焦点写回微信视图。
+const recordFocus = computed(() => focusedField.value === '.compact-title' ? '.compact-notes' : focusedField.value)
+provide('modal-focus-fields', { record: recordFocus, exercise: focusedExerciseField })
+const focusTarget = computed(() => modalKeyboardHeight.value > 0 ? recordFocus.value : '')
 const exerciseFocusTarget = computed(() => modalKeyboardHeight.value > 0 ? focusedExerciseField.value : '')
 const autoGrowNotes = false
 // #endif
@@ -632,7 +630,7 @@ function closeSelection() {
     :vertical-inset="spacing.overlayBlock + spacing.modal"
     :busy="saving || deleting"
     :content-key="layoutKey"
-    :focus-target="focusTarget"
+    focus-source="record" :focus-target="focusTarget"
     @close="goBack"
   >
     <view class="editor-content">
@@ -829,6 +827,7 @@ function closeSelection() {
           ><text class="field-label">描述</text
           ><textarea
             :adjust-position="false" :fixed="true"
+            :show-confirm-bar="false"
             v-model="form.description"
             class="description-input"
             @focus="focusInput('.description-input', $event)"
@@ -900,6 +899,7 @@ function closeSelection() {
             :placeholder-class="'time-editor-placeholder ' + themeClass('time-editor-placeholder')"
             placeholder="标题" aria-label="记录标题" :maxlength="50" :disabled="saving || deleting" />
           <textarea v-model="form.description" :adjust-position="false" :fixed="true"
+            :show-confirm-bar="false"
             @focus="focusInput('.compact-description', $event)" @blur="blurInput('.compact-description')"
             @keyboardheightchange="keyboardChanged" class="compact-description" :class="themeClass('compact-description')"
             :placeholder-class="'time-editor-placeholder ' + themeClass('time-editor-placeholder')"
@@ -974,7 +974,7 @@ function closeSelection() {
     </view>
   </AdaptiveModal></ModalMotion>
   <ModalMotion><AdaptiveModal v-if="editingExerciseIndex !== null" :label="editingExerciseIndex < 0 ? '添加一组' : '编辑运动组'" :show-close="false" :dense="true"
-    :max-width="400" :focus-target="exerciseFocusTarget" :content-key="JSON.stringify([exerciseTypeDraft, exerciseEditError])" @close="closeExerciseEditor">
+    :max-width="400" focus-source="exercise" :focus-target="exerciseFocusTarget" :content-key="JSON.stringify([exerciseTypeDraft, exerciseEditError])" @close="closeExerciseEditor">
     <view class="exercise-edit-panel">
       <text class="exercise-edit-order" :class="themeClass('exercise-edit-order')">第{{ editingExerciseNumber }}组</text>
       <button hover-class="none" role="button" class="exercise-edit-field exercise-edit-type" :class="themeClass('exercise-edit-field')" aria-label="修改运动类型" @click="openExerciseSelection(false)">

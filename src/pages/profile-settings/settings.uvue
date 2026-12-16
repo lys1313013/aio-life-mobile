@@ -243,6 +243,7 @@ function back() {
           >
           <textarea
             v-model="form.introduction"
+            :show-confirm-bar="false"
             class="settings-textarea ui-pad-card"
             aria-label="签名"
             placeholder="写一句你喜欢的话"
