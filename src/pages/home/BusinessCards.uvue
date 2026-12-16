@@ -272,10 +272,11 @@ function maxHeight(card) {
   const threeGoals = spacing.controlMin + spacing.card + spacing.hairline * 2 + businessCardRowHeight * 3
   return card.key === 'goal' ? Math.max(cardMaxHeight.value, threeGoals) : cardMaxHeight.value
 }
-// 会员卡片的标题仍保留完整触控区，余下高度由四行均分。
+// 紧凑标题的触控区有一部分在上方卡片间隙内，剩余高度由四行均分。
 const memberVisibleRows = 4
+const memberHeaderHeight = (spacing.controlMin + spacing.compactRowMin) / 2
 const memberRowHeight = computed(() =>
-  (cardMaxHeight.value - spacing.controlMin - spacing.detail - spacing.hairline * 2) / memberVisibleRows)
+  (cardMaxHeight.value - memberHeaderHeight - spacing.detail - spacing.hairline * 2) / memberVisibleRows)
 function rowHeight(card) {
   return card.key === 'member' ? memberRowHeight.value : businessCardRowHeight
 }
@@ -307,10 +308,10 @@ function placeholderHeight(card) {
 }
 </script>
 <template>
-  <view v-show="shown.length > 0" class="business-group" :class="{ 'business-group-single': !!only && !embedded }">
-    <view v-for="card in shown" :key="card.key" class="business-cell" :style="only ? { width: '100%' } : {}">
+  <view v-show="shown.length > 0" class="business-group" :class="{ 'business-group-single': !!only && !embedded, 'member-overflow': !!states.member }">
+    <view v-for="card in shown" :key="card.key" class="business-cell" :class="{ 'member-overflow': card.key === 'member' }" :style="only ? { width: '100%' } : {}">
       <view class="business-card" :class="{ 'business-card-dark': isDark, 'member-card': card.key === 'member' }" :style="{ height: props.height ? props.height + 'px' : 'auto', maxHeight: maxHeight(card) + 'px' }" :aria-label="card.title + '首页卡片'" :aria-busy="cardLoading(card) || states[card.key].busy">
-        <HomeCardHeader class="business-heading" :label="'刷新' + card.title" :loading="cardLoading(card) || states[card.key].busy" :disabled="refreshDisabled || states[card.key].locked" @refresh="refreshCard(card)">
+        <HomeCardHeader class="business-heading" :compact="card.key === 'member'" :label="'刷新' + card.title" :loading="cardLoading(card) || states[card.key].busy" :disabled="refreshDisabled || states[card.key].locked" @refresh="refreshCard(card)">
           <button hover-class="none" role="button" class="heading-link" :class="{ 'member-heading': card.key === 'member' }" :aria-label="'查看全部' + card.title" @click.stop="open(card)">
             <BusinessIcon :card-key="card.cardKey" :size="16" />
             <text class="heading-text" :class="{ 'text-dark': isDark }">{{ card.title }}</text>
@@ -356,9 +357,10 @@ function placeholderHeight(card) {
 .heading-link, .icon-action, .lock-action { display: flex; flex-direction: row; align-items: center; justify-content: center; min-height: $space-controlMin; margin: 0; padding: 0; border: 0; @include button-background(transparent); }
 .heading-link { box-sizing: border-box; position: relative; z-index: 1; flex: none; justify-content: flex-start; gap: $space-inline; padding-top: $space-inline; }
 .member-heading { padding-top: 0; }
-.member-card { position: relative; padding-bottom: $space-detail; }
-.member-fade { position: absolute; left: 0; right: 0; height: $space-card; pointer-events: none; }
-.member-fade-top { top: $space-controlMin; background-image: linear-gradient(to bottom, $theme-surface-light, rgba($theme-surface-light, 0)); }
+.member-overflow { overflow: visible; }
+.member-card { position: relative; overflow: visible; padding-bottom: $space-detail; }
+.member-fade { position: absolute; left: $space-inline; right: $space-inline; height: $space-card; pointer-events: none; }
+.member-fade-top { top: calc(($space-controlMin + $space-compactRowMin) / 2); background-image: linear-gradient(to bottom, $theme-surface-light, rgba($theme-surface-light, 0)); }
 .member-fade-bottom { bottom: $space-detail; background-image: linear-gradient(to top, $theme-surface-light, rgba($theme-surface-light, 0)); }
 .member-fade-top-dark { background-image: linear-gradient(to bottom, $theme-surface-dark, rgba($theme-surface-dark, 0)); }
 .member-fade-bottom-dark { background-image: linear-gradient(to top, $theme-surface-dark, rgba($theme-surface-dark, 0)); }

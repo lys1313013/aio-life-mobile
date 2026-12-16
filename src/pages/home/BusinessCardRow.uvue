@@ -64,8 +64,8 @@ function rowStyle() {
 .business-drop-before { box-shadow: inset 0 2px 0 #618f9d; }
 .business-drop-after { box-shadow: inset 0 -2px 0 #618f9d; }
 .record-link { display: flex; flex-direction: row; flex: 1; min-width: 0; align-items: center; gap: $space-inline; min-height: $space-controlMin; }
-// 允许自动续费标签的阴影延伸到行内边距。
-.member-link { overflow: visible; }
+// 整行可点，留白放到内容下方，自动续费标签的阴影可延伸到行内边距。
+.member-link { box-sizing: border-box; height: 100%; padding-bottom: $space-inline; overflow: visible; }
 .record-cover { width: 32px; height: 48px; flex-shrink: 0; border-radius: 4px; overflow: hidden; }
 .record-emoji { @include type-style('glyph-display'); }
 .record-copy { flex: 1; min-width: 0; gap: $space-micro; }

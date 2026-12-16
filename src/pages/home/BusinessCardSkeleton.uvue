@@ -3,7 +3,7 @@ import { isDark } from '../../services/theme.ts'
 defineProps<{ label: string; kind: string; rowHeight: number }>()
 </script>
 <template>
-  <view class="business-skeleton" :style="{ height: rowHeight + 'px' }" role="status" :aria-label="label">
+  <view class="business-skeleton" :class="{ 'member-skeleton': kind === 'member' }" :style="{ height: rowHeight + 'px' }" role="status" :aria-label="label">
     <view class="skeleton-mark" :class="[{ 'skeleton-mark-cover': kind === 'movie', 'skeleton-mark-ring': kind === 'goal', 'skeleton-mark-member': kind === 'member' }, { 'skeleton-dark': isDark }]" aria-hidden="true" />
     <view class="skeleton-copy" aria-hidden="true"><view class="skeleton-title" :class="{ 'skeleton-dark': isDark }" /><view class="skeleton-caption" :class="{ 'skeleton-dark': isDark }" /></view>
   </view>
@@ -11,6 +11,7 @@ defineProps<{ label: string; kind: string; rowHeight: number }>()
 <style scoped lang="scss">
 @use '../../styles/spacing-tokens' as *;
 .business-skeleton { box-sizing: border-box; flex-direction: row; align-items: center; padding: $space-detail $space-card; animation: skeleton-breathe 1.8s ease-in-out infinite; }
+.member-skeleton { padding-top: 0; padding-bottom: $space-inline; }
 .skeleton-mark { width: 32px; height: 32px; border-radius: 8px; background-color: #e8ecf1; flex-shrink: 0; margin-right: $space-inline; }
 .skeleton-mark-member { width: 22px; height: 22px; }
 .skeleton-mark-ring { width: 48px; height: 48px; border-radius: 50%; }

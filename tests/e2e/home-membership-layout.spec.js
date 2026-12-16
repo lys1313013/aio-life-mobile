@@ -78,7 +78,12 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       expect(await card.boundingBox()).toEqual(initial);
       const viewport = await list.boundingBox();
       const boxes = await card.locator('.business-row').evaluateAll(items => items.map(el => el.getBoundingClientRect().toJSON()));
-      expect(boxes[0].top).toBeCloseTo(initial.y + spacing.hairline + spacing.controlMin, 0);
+      const titleCenter = initial.y + spacing.hairline + spacing.compactRowMin / 2;
+      expect(boxes[0].top).toBeCloseTo(titleCenter + spacing.controlMin / 2, 0);
+      for (const selector of ['.heading-text', '.action-plus']) {
+        const content = await card.locator(selector).boundingBox();
+        expect(content.y + content.height / 2).toBeCloseTo(titleCenter, 0);
+      }
       expect(boxes[3].bottom).toBeCloseTo(viewport.y + viewport.height, 0);
       expect(boxes[0].height).toBeGreaterThanOrEqual(spacing.controlMin);
       const buttons = ['查看全部会员', '新增会员'].map(name => card.getByRole('button', { name, exact: true }));
@@ -87,6 +92,13 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
         expect(button.height).toBeGreaterThanOrEqual(spacing.controlMin);
         expect(button.width).toBeGreaterThanOrEqual(spacing.controlMin);
         expect(button.y + button.height).toBeLessThanOrEqual(boxes[0].top);
+      }
+      for (const button of buttons) {
+        const edgesReachable = await button.evaluate(el => {
+          const { x, y, width, bottom } = el.getBoundingClientRect();
+          return [y + 0.5, bottom - 0.5].every(py => el.contains(document.elementFromPoint(x + width / 2, py)));
+        });
+        expect(edgesReachable).toBe(true);
       }
       await shot('first');
       await page.mouse.move(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2);
