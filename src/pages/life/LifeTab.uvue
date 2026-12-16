@@ -1,0 +1,838 @@
+<script setup lang="ts">
+import ModalMotion from "../../components/ModalMotion.uvue";
+import TabPage from '../../components/TabPage.uvue'
+import { useTabBarScroll } from '../../services/tab-bar-scroll.ts'
+import { buttonLabelClasses } from '../../services/button-label.ts'
+import ContentSkeleton from '../../components/ContentSkeleton.uvue';
+import LoadingIndicator from '../../components/LoadingIndicator.uvue';
+import { lifeCatalogNeedsRefresh, lifeCatalogRevision } from '../../services/life-catalog-cache.ts';
+import AppIcon from '../../components/AppIcon.uvue'
+// #ifndef MP-WEIXIN
+import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
+// #endif
+import { computed, nextTick, onMounted, ref, watch } from "vue";
+import PageHeader from "../../components/PageHeader.uvue";
+import AdaptiveModal from "../../components/AdaptiveModal.uvue";
+import { bindingNavigationRevision } from '../../services/binding-navigation.ts';
+import { menuVisuals, menuVisualState } from "../../services/menu-visuals.ts";
+import { request } from "../../services/api.ts";
+import LifeMenuIcon from "../../components/LifeMenuIcon.uvue";
+import { restoreSession, session } from "../../services/session.ts";
+import {
+  cacheLifeCatalog,
+  loadLifeCatalog,
+  loadLifeQuickLinks,
+  readCachedLifeCatalog,
+  saveLifeQuickLinks,
+} from "../../services/life.ts";
+import {
+  catalogSections,
+  QUICK_NAV_MAX,
+} from "../../services/life-catalog.ts";
+import {
+  openBusinessLink,
+  takeQuickNavEditorRequest,
+} from "../../services/navigation.ts";
+import { useTabPanel } from '../../services/tab-window.ts'
+import { isDark, themeClass } from "../../services/theme.ts";
+
+const tab = useTabPanel('pages/life/index')
+const { refreshTheme, onShow, onHide } = tab
+const { onTabScroll, onTabPull } = useTabBarScroll(tab)
+const catalog = ref<any[]>([]);
+const query = ref("");
+const searchOpen = ref(false);
+const secondaryColor = computed(() => isDark.value ? '#a0a6b1' : '#626e82');
+const catalogLoading = ref(false);
+const quickLoading = ref(false);
+const catalogError = ref("");
+const quickError = ref("");
+const refreshing = ref(false);
+const editing = ref(false);
+const draft = ref<any[]>([]);
+const editQuery = ref("");
+const saveError = ref("");
+const saving = ref(false);
+const folders = ref<any[]>([]);
+const folder = computed(() => folders.value[folders.value.length - 1] || null);
+let active = false;
+let epoch = 0;
+let account = "";
+const catalogLoaded = ref(false);
+const sections = computed(() => catalogSections(
+  catalog.value.filter(item => !menuVisualState.bindingRequiredPaths.includes(item.path)), query.value,
+));
+const available = computed(() => catalogLoaded.value);
+const canEdit = computed(
+  () => available.value && !catalogLoading.value && !catalogError.value && !quickLoading.value && !quickError.value,
+);
+const choices = computed(() =>
+  catalog.value.filter(
+    (item) =>
+      !draft.value.some((entry) => entry.menuId === item.menuId) &&
+      (item.title + " " + (item.parentTitle || ""))
+        .toLowerCase()
+        .includes(editQuery.value.trim().toLowerCase()),
+  ),
+);
+
+function closeSearch() {
+  searchOpen.value = false;
+  query.value = "";
+}
+function current(version, token) {
+  return active && epoch === version && session.token === token;
+}
+function currentError(version, token, error) {
+  return (
+    active &&
+    epoch === version &&
+    (session.token === token ||
+      (!session.token && error.name === "SessionExpiredError"))
+  );
+}
+function fail(error, target) {
+  if (error.name === "SessionExpiredError") {
+    uni.reLaunch({ url: "/pages/login/index" });
+    return;
+  }
+  target.value = error.message || "加载失败，请重试";
+}
+// #ifdef MP-WEIXIN
+let warming: { token: string; revision: number; task: Promise<any[] | null> } | null = null
+watch(() => session.token, () => {
+  warming = null
+  catalog.value = []
+  catalogLoaded.value = false
+  folders.value = []
+}, { flush: 'sync' })
+onMounted(() => {
+  if (active || tab.initial || !tab.preload?.allowed(tab.pagePath)) return
+  const cached = readCachedLifeCatalog()
+  if (cached !== null) {
+    account = session.token
+    catalog.value = cached
+    catalogLoaded.value = true
+  }
+  if (!lifeCatalogNeedsRefresh()) return
+  const token = session.token, revision = lifeCatalogRevision()
+  const task = loadLifeCatalog(true).catch(() => null)
+  warming = { token, revision, task }
+  void task.then(data => {
+    if (warming?.task !== task) return
+    warming = null
+    if (active || !data || token !== session.token || revision !== lifeCatalogRevision()
+      || !tab.preload?.allowed(tab.pagePath)) return
+    account = token
+    catalog.value = data
+    catalogLoaded.value = true
+    cacheLifeCatalog(data, token, revision)
+  })
+})
+// #endif
+async function getCatalog(version: number, token: string, revision: number) {
+  // #ifdef MP-WEIXIN
+  const pending = warming
+  warming = null
+  if (pending && token === pending.token && revision === pending.revision) {
+    const data = await pending.task
+    if (!current(version, token) || revision !== lifeCatalogRevision()) return
+    if (data) return data
+  }
+  // #endif
+  return loadLifeCatalog()
+}
+async function loadPart(part: string, version = epoch, token = session.token) {
+  const loading = part === "catalog" ? catalogLoading : quickLoading;
+  const error = part === "catalog" ? catalogError : quickError;
+  if (loading.value) return;
+  loading.value = true;
+  error.value = "";
+  const revision = lifeCatalogRevision();
+  try {
+    const data =
+      part === "catalog" ? await getCatalog(version, token, revision) : await loadLifeQuickLinks();
+    if (!current(version, token)) return;
+    if (part === "catalog") {
+      if (revision !== lifeCatalogRevision()) return;
+      if (JSON.stringify(catalog.value) !== JSON.stringify(data)) folders.value = [];
+      catalog.value = data;
+      catalogLoaded.value = true;
+      cacheLifeCatalog(data, token, revision);
+    }
+    else {
+      // 保留停用或目录外的快捷项，避免保存时丢失已有配置。
+      draft.value = data.map((item) => ({ ...item }));
+    }
+  } catch (reason) {
+    if (currentError(version, token, reason)) fail(reason, error);
+  } finally {
+    if (active && epoch === version) loading.value = false;
+  }
+}
+async function refresh() {
+  if (
+    refreshing.value ||
+    catalogLoading.value ||
+    quickLoading.value ||
+    saving.value ||
+    editing.value
+  )
+    return;
+  refreshing.value = true;
+  const version = epoch;
+  await nextTick();
+  try {
+    await loadPart("catalog");
+  } finally {
+    if (epoch === version) refreshing.value = false;
+  }
+}
+onShow(() => {
+  void menuVisuals.load(request)
+  active = true;
+  epoch++;
+  const editRequested = takeQuickNavEditorRequest();
+  restoreSession();
+  if (!session.token) {
+    uni.reLaunch({ url: "/pages/login/index" });
+    return;
+  }
+  if (account !== session.token) {
+    catalog.value = [];
+    catalogLoaded.value = false;
+    catalogError.value = "";
+    closeSearch();
+    account = session.token;
+  }
+  catalogLoading.value = false;
+  quickLoading.value = false;
+  editing.value = editRequested;
+  editQuery.value = "";
+  saveError.value = "";
+  quickError.value = "";
+  draft.value = [];
+  const cached = readCachedLifeCatalog();
+  catalog.value = cached ?? [];
+  catalogLoaded.value = cached !== null;
+  if (cached !== null && !lifeCatalogNeedsRefresh()) {
+    catalogError.value = "";
+  }
+  if (lifeCatalogNeedsRefresh() || catalogError.value) loadPart("catalog");
+  if (editRequested) loadPart("quick");
+});
+watch(bindingNavigationRevision, () => {
+  if (!active || !session.token) return;
+  epoch++;
+  catalogLoading.value = false;
+  quickLoading.value = false;
+  void loadPart("catalog");
+  if (editing.value) {
+    draft.value = draft.value.filter(item => !menuVisualState.bindingRequiredPaths.includes(item.path));
+  }
+});
+onHide(() => {
+  active = false;
+  epoch++;
+  closeSearch();
+  editing.value = false;
+  folders.value = [];
+  refreshing.value = false;
+});
+function openEntry(item) {
+  if (!available.value) return;
+  if (item.children) folders.value.push(item);
+  else openBusinessLink(item.path);
+}
+function add(item) {
+  if (saving.value || draft.value.length >= QUICK_NAV_MAX) return;
+  draft.value.push({ ...item, isEnabled: 1 });
+}
+function move(index, step) {
+  if (saving.value) return;
+  const items = [...draft.value];
+  const destination = index + step;
+  if (destination < 0 || destination >= items.length) return;
+  const item = items.splice(index, 1)[0];
+  items.splice(destination, 0, item);
+  draft.value = items;
+}
+function remove(index) {
+  if (!saving.value) draft.value.splice(index, 1);
+}
+function toggle(index) {
+  if (!saving.value)
+    draft.value[index].isEnabled = draft.value[index].isEnabled === 1 ? 0 : 1;
+}
+async function save() {
+  if (saving.value || !canEdit.value) return;
+  saving.value = true;
+  saveError.value = "";
+  const token = session.token;
+  const version = epoch;
+  try {
+    await saveLifeQuickLinks(draft.value);
+    if (!current(version, token)) return;
+    editing.value = false;
+  } catch (reason) {
+    if (currentError(version, token, reason)) fail(reason, saveError);
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <TabPage page-path="pages/life/index">
+  <view class="tab-page life-page" :class="themeClass('life-page')">
+    <PageHeader title="全部">
+      <view class="life-header-tools">
+        <button
+          v-if="catalogError && catalogLoaded"
+          hover-class="none"
+          role="button"
+          class="life-action"
+          aria-label="重试功能目录"
+          @click="loadPart('catalog')"
+        >
+          <AppIcon name="lucide:rotate-cw" :color="secondaryColor" />
+        </button>
+        <view class="life-header-search" :class="{ 'life-header-search-open': searchOpen }">
+          <view class="life-search-outline" :class="[themeClass('life-search-outline'), { 'life-search-outline-visible': searchOpen }]" />
+          <view class="life-search-icon" aria-hidden="true">
+            <AppIcon name="lucide:search" :color="secondaryColor" />
+          </view>
+          <button
+            v-if="!searchOpen"
+            hover-class="none"
+            role="button"
+            class="life-action life-search-trigger"
+            aria-label="展开搜索"
+            aria-expanded="false"
+            @click="searchOpen = true"
+          />
+          <input
+            v-if="searchOpen"
+            v-model="query"
+            class="life-input life-header-input"
+            :class="themeClass('life-ink')"
+            aria-label="搜索功能"
+            placeholder="搜索功能"
+            :placeholder-style="'color: ' + secondaryColor"
+            :focus="searchOpen"
+            confirm-type="search"
+            @blur="!query.trim() && closeSearch()"
+          />
+          <button
+            v-if="query"
+            hover-class="none"
+            role="button"
+            class="life-action"
+            aria-label="清空搜索"
+            @click="query = ''"
+          >
+            <AppIcon name="ant-design:close-outlined" :size="14" :color="secondaryColor" />
+          </button>
+        </view>
+      </view>
+    </PageHeader>
+    <scroll-view
+      scroll-y
+      class="tab-scroll ui-tab-scroll"
+      @scroll="onTabScroll"
+      :show-scrollbar="false"
+      :refresher-enabled="!editing && !saving"
+      :refresher-triggered="refreshing"
+      refresher-background="transparent"
+      :refresher-default-style="refreshTheme"
+      @refresherpulling="onTabPull"
+      @refresherrefresh="refresh"
+    >
+      <view class="life-content ui-page-inset ui-tab-page-inset">
+        <LoadingIndicator v-if="catalogLoading && catalogLoaded && !refreshing" floating label="正在更新功能目录" />
+        <view v-if="catalogLoading && !catalogLoaded && !refreshing" class="life-state ui-px-sm ui-py-card"
+          ><ContentSkeleton variant="grid" label="正在加载功能目录" /></view
+        >
+        <view v-if="catalogError && !catalogLoaded" class="life-state ui-px-sm ui-py-card"
+          ><text class="life-error" role="alert">{{ catalogError }}</text
+          ><button hover-class="none"
+            role="button"
+            class="life-retry ui-mt-sm ui-px-card"
+            @click="loadPart('catalog')"
+          ><text :class="buttonLabelClasses(['life-retry ui-mt-sm ui-px-card'])">重试功能目录</text></button></view
+        >
+        <view
+          v-if="catalogLoaded && !sections.length"
+          class="life-state ui-px-sm ui-py-card"
+          ><text class="life-muted">{{
+            query.trim() ? "未找到相关功能" : "暂无可用功能"
+          }}</text></view
+        >
+        <view
+          v-for="(section, index) in sections"
+          :key="section.menuId"
+          class="life-section life-surface"
+          :class="[themeClass('life-surface'), { 'ui-mt-section': index > 0 }]"
+        >
+          <text v-if="section.title" class="life-section-title ui-mb-xs ui-px-card" :style="{ color: secondaryColor }">{{ section.title }}</text>
+          <view class="life-grid">
+            <button hover-class="none"
+              role="button"
+              v-for="item in section.items"
+              :key="item.menuId"
+              class="life-tile life-directory-tile ui-type-body"
+              style="background-color: transparent"
+              :disabled="!available"
+              :aria-disabled="!available"
+              :aria-label="
+                item.title +
+                (item.children ? '功能组' : item.native ? '' : '（网页版）')
+              "
+              @click="openEntry(item)"
+            >
+              <LifeMenuIcon :icon="menuVisuals.menuVisual(item.menuId, { icon: item.icon, iconColor: item.color }).icon" :color="menuVisuals.menuVisual(item.menuId, { icon: item.icon, iconColor: item.color }).iconColor" /><text
+                class="life-label ui-mt-sm"
+                :class="themeClass('life-ink')"
+                >{{ item.title }}</text
+              ><text v-if="item.children || !item.native" class="life-badge">{{
+                item.children ? item.children.length + " 项" : "网页版"
+              }}</text>
+            </button>
+          </view>
+        </view>
+      </view>
+    </scroll-view>
+    <ModalMotion><AdaptiveModal
+      v-if="folder"
+      :label="folder.title"
+      :max-width="520"
+      :show-close="false"
+      @close="folders = []"
+    >
+      <view class="life-modal ui-page-body" :class="themeClass('life-surface')">
+        <view class="life-heading ui-row ui-mb-section"
+          ><text class="life-title" :class="themeClass('life-ink')">{{
+            folder.title
+          }}</text
+          ><button hover-class="none"
+            v-if="folders.length > 1"
+            role="button"
+            class="life-action"
+            aria-label="返回上级菜单"
+            @click="folders.pop()"
+          ><AppIcon name="ant-design:arrow-left-outlined" /></button><button hover-class="none"
+            role="button"
+            class="life-action"
+            aria-label="关闭功能组"
+            @click="folders = []"
+          >
+<AppIcon name="ant-design:close-outlined" />
+</button></view
+        >
+        <view class="life-grid"
+          ><button hover-class="none"
+            role="button"
+            v-for="item in folder.children"
+            :key="item.menuId"
+            class="life-tile ui-type-body"
+            :aria-label="item.title + (item.children ? '功能组' : item.native ? '' : '（网页版）')"
+            @click="openEntry(item)"
+          >
+            <LifeMenuIcon :icon="menuVisuals.menuVisual(item.menuId, { icon: item.icon, iconColor: item.color }).icon" :color="menuVisuals.menuVisual(item.menuId, { icon: item.icon, iconColor: item.color }).iconColor" /><text
+              class="life-label ui-mt-sm"
+              :class="themeClass('life-ink')"
+              >{{ item.title }}</text
+            ><text v-if="item.children || !item.native" class="life-badge">{{ item.children ? item.children.length + " 项" : "网页版" }}</text>
+          </button></view
+        >
+      </view>
+    </AdaptiveModal></ModalMotion>
+    <ModalMotion><AdaptiveModal
+      v-if="editing"
+      label="编辑常用功能"
+      :max-width="560"
+      :show-close="false"
+      :busy="saving"
+      @close="editing = false"
+    >
+      <view class="life-modal ui-page-body" :class="themeClass('life-surface')">
+        <view class="life-heading ui-row ui-mb-section"
+          ><text class="life-title" :class="themeClass('life-ink')"
+            >常用 {{ draft.length }}/{{ QUICK_NAV_MAX }}</text
+          ><button hover-class="none"
+            role="button"
+            class="life-action"
+            aria-label="取消编辑"
+            :disabled="saving"
+            :aria-disabled="saving"
+            @click="editing = false"
+          >
+<AppIcon name="ant-design:close-outlined" />
+</button
+          ><button hover-class="none"
+            role="button"
+            class="life-save ui-px-card"
+            :disabled="saving || !canEdit"
+            :aria-disabled="saving || !canEdit"
+            :loading="saving"
+            @click="save"
+          ><text :class="buttonLabelClasses(['life-save ui-px-card'])">保存</text></button></view
+        >
+        <view v-if="catalogLoading || quickLoading" class="life-state ui-px-sm ui-py-card">
+          <ContentSkeleton variant="grid" label="正在加载功能目录" />
+        </view>
+        <view v-else-if="catalogError || quickError" class="life-state ui-px-sm ui-py-card">
+          <text class="life-error" role="alert">{{ catalogError || quickError }}</text>
+          <button hover-class="none" role="button" class="life-retry ui-mt-sm ui-px-card" @click="loadPart(catalogError ? 'catalog' : 'quick')"><text :class="buttonLabelClasses(['life-retry ui-mt-sm ui-px-card'])">重试加载</text></button>
+        </view>
+        <view v-if="canEdit">
+          <text v-if="saveError" class="life-error" role="alert">{{
+            saveError
+          }}</text>
+          <text v-if="!draft.length" class="life-muted">从下方添加功能</text>
+          <view
+            v-for="(item, index) in draft"
+            :key="item.menuId"
+            class="life-edit-row"
+          >
+            <text class="life-edit-name" :class="themeClass('life-ink')">{{
+              item.title
+            }}</text>
+            <button hover-class="none"
+              role="button"
+              class="life-action"
+              :aria-label="(item.isEnabled === 1 ? '停用' : '启用') + item.title"
+              :disabled="saving"
+              :aria-disabled="saving"
+              @click="toggle(index)"
+            >
+              <text class="life-toggle">{{
+                item.isEnabled === 1 ? "显示" : "隐藏"
+              }}</text>
+            </button>
+            <button hover-class="none"
+              role="button"
+              class="life-action"
+              :aria-label="'上移' + item.title"
+              :disabled="saving || index === 0"
+              :aria-disabled="saving || index === 0"
+              @click="move(index, -1)"
+            >
+<AppIcon name="ant-design:arrow-up-outlined" />
+</button>
+            <button hover-class="none"
+              role="button"
+              class="life-action"
+              :aria-label="'下移' + item.title"
+              :disabled="saving || index === draft.length - 1"
+              :aria-disabled="saving || index === draft.length - 1"
+              @click="move(index, 1)"
+            >
+<AppIcon name="ant-design:arrow-down-outlined" />
+</button>
+            <button hover-class="none"
+              role="button"
+              class="life-action"
+              :aria-label="'移除' + item.title"
+              :disabled="saving"
+              :aria-disabled="saving"
+              @click="remove(index)"
+            >
+<AppIcon name="ant-design:minus-outlined" />
+</button>
+          </view>
+          <view
+            class="life-edit-search ui-row ui-mb-section ui-mt-section ui-px-card ui-py-xs"
+            :class="themeClass('life-edit-search')"
+            ><LifeMenuIcon icon="lucide:search" color="#8b8f99" /><input
+              v-model="editQuery"
+              class="life-input"
+              :class="themeClass('life-ink')"
+              aria-label="搜索可添加功能"
+              placeholder="搜索可添加功能"
+              :disabled="saving"
+              :aria-disabled="saving"
+          /></view>
+          <text v-if="draft.length >= QUICK_NAV_MAX" class="life-muted"
+            >已达 {{ QUICK_NAV_MAX }} 项，可移除后添加</text
+          >
+          <text v-if="!choices.length" class="life-muted">暂无可添加功能</text>
+          <view class="life-grid"
+            ><button hover-class="none"
+              role="button"
+              v-for="item in choices"
+              :key="item.menuId"
+              class="life-tile ui-type-body"
+              :aria-label="'添加' + item.title"
+              :disabled="saving || draft.length >= QUICK_NAV_MAX"
+              :aria-disabled="saving || draft.length >= QUICK_NAV_MAX"
+              @click="add(item)"
+            >
+              <LifeMenuIcon :icon="menuVisuals.menuVisual(item.menuId, { icon: item.icon, iconColor: item.color }).icon" :color="menuVisuals.menuVisual(item.menuId, { icon: item.icon, iconColor: item.color }).iconColor" /><text
+                class="life-label ui-mt-sm"
+                :class="themeClass('life-ink')"
+                >{{ item.title }}</text
+              ><AppIcon name="ant-design:plus-outlined" />
+            </button></view
+          >
+        </view>
+      </view>
+    </AdaptiveModal></ModalMotion>
+  <!-- #ifndef MP-WEIXIN -->
+  <SecondaryUnlock />
+  <!-- #endif -->
+  </view>
+  </TabPage>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/form-control' as form-control;
+@use '../../styles/platform' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/tab-bar' as tab;
+@include tab.page-frame;
+@include tab.page-inset;
+@include type-utilities('body');
+
+.life-content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.life-page {
+  background-color: $theme-page-light;
+}
+.life-header-tools {
+  display: flex;
+  width: 100%;
+  max-width: 360px;
+  margin-left: auto;
+  flex-direction: row;
+  justify-content: flex-end;
+  align-items: center;
+}
+.life-header-search {
+  position: relative;
+  display: flex;
+  width: $space-controlMin;
+  min-width: 0;
+  height: $space-controlMin;
+  flex-direction: row;
+  align-items: center;
+  overflow: hidden;
+  background-color: transparent;
+  transition: width 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.life-header-search-open {
+  width: 100%;
+}
+.life-search-outline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  border: $space-hairline solid #d8dde4;
+  border-radius: 14px;
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+.life-search-outline-dark {
+  border-color: #363940;
+}
+.life-search-outline-visible {
+  opacity: 1;
+}
+.life-search-icon {
+  display: flex;
+  width: $space-controlMin;
+  height: $space-controlMin;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+}
+.life-search-trigger {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+/* #ifdef WEB || MP-WEIXIN */
+@media (prefers-reduced-motion: reduce) {
+  .life-header-search, .life-search-outline { transition: none; }
+}
+/* #endif */
+.life-header-input {
+  background-color: transparent;
+}
+.life-input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+
+  @include type-style('body');
+  color: #27272a;
+}
+.life-section {
+  border-radius: 14px;
+  // 目录按钮铺满卡片宽度，标题单独保留卡片的横向缩进。
+  padding: $space-card 0;
+}
+.life-section-title {
+  @include type-style('caption');
+}
+.life-heading {
+  flex-direction: row;
+  align-items: center;
+  min-height: 44px;
+
+}
+.life-title {
+  flex: 1;
+  @include type-style('title');
+
+  color: #27272a;
+}
+.life-action {
+  display: flex;
+  width: $space-controlMin;
+  height: $space-controlMin;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  @include button-background(transparent);
+  color: #8b8f99;
+  @include type-style('glyph-medium');
+  line-height: $space-controlMin;
+  align-items: center;
+  justify-content: center;
+}
+.life-grid {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.life-tile {
+  display: flex;
+  flex-direction: column;
+  width: 25%;
+  min-height: 80px;
+  padding: $space-inline $space-micro;
+  margin: 0;
+  border: 0;
+  @include button-background(transparent);
+  border-radius: 12px;
+  align-items: center;
+  justify-content: flex-start;
+}
+.life-directory-tile {
+  min-height: $space-controlMin;
+}
+.life-label {
+  @include type-style('label');
+
+  color: #27272a;
+  text-align: center;
+}
+.life-badge {
+  @include type-style('chart-label');
+
+  color: #8b8f99;
+  margin-top: $space-micro;
+}
+.life-state {
+
+  align-items: center;
+}
+.life-muted {
+  @include type-style('label');
+
+  color: #8b8f99;
+}
+.life-error {
+  @include type-style('label');
+
+  color: #c65353;
+}
+.life-retry {
+  min-height: 44px;
+  line-height: $space-controlMin;
+
+  background-color: transparent;
+  border: 0;
+  color: #5b8ff9;
+  @include type-style('body');
+}
+.life-surface {
+  background-color: $theme-surface-light;
+}
+.life-modal {
+  border-radius: 12px;
+}
+.life-save {
+  margin: 0 0 0 $space-detail;
+  min-width: 64px;
+  height: 44px;
+  line-height: $space-controlMin;
+
+  border: 0;
+  border-radius: 12px;
+  @include button-background(#5b8ff9);
+  color: #ffffff;
+  @include type-style('body');
+}
+.life-edit-row {
+  flex-direction: row;
+  align-items: center;
+  min-height: 48px;
+}
+.life-edit-name {
+  flex: 1;
+  min-width: 0;
+  @include type-style('label');
+
+  color: #27272a;
+}
+.life-toggle {
+  @include type-style('caption');
+}
+.life-edit-search {
+  align-items: center;
+  min-height: 48px;
+  @include form-control.surface;
+}
+.life-edit-search-dark { @include form-control.dark; }
+@media (min-width: 640px) {
+  .life-tile { width: 16.6667%; }
+}
+.life-page-dark {
+  background-color: $theme-page-dark;
+}
+.life-surface-dark {
+  background-color: $theme-surface-dark;
+}
+.life-ink-dark {
+  color: #eeeeef;
+}
+.life-action,
+.life-tile,
+.life-retry,
+.life-save { @include borderless-button; }
+
+/* #ifdef WEB */
+.life-action:focus-visible {
+  outline: 2px solid $theme-accent-light;
+  outline-offset: -2px;
+}
+/* #endif */
+
+/* 按钮文字独立声明样式，兼容 App 不继承容器排版。 */
+.app-button-label { @include type-style('body'); color: #27272a; }
+.app-button-label-dark { color: #eeeeef; }
+.life-retry-label { color: #5b8ff9; @include type-style('body'); }
+.life-save-label { color: #ffffff; @include type-style('body'); }
+</style>

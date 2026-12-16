@@ -2,17 +2,16 @@ import { ref, type Ref } from 'vue'
 import spacing from '../styles/spacing.json'
 // #ifdef MP-WEIXIN
 import { provide } from 'vue'
-import { onReady, onResize } from '@dcloudio/uni-app'
 import { weixinTabSafeBottom } from './navigation-layout.ts'
-const tabSelection = ref(-1)
 // #endif
 // #ifdef WEB
 import { nextTick, onMounted, watch } from 'vue'
 import { isDark } from './theme.ts'
 // #endif
 // #ifdef WEB || MP-WEIXIN
-import { onHide, onShow } from '@dcloudio/uni-app'
 import { tabBarHeight } from './navigation-layout.ts'
+// #endif
+// #ifdef WEB
 import tabs from './tab-bar.generated.json'
 
 function routeIndex() {
@@ -89,23 +88,17 @@ function syncWebTabBar() {
 }
 // #endif
 
-export function useTabBarScroll() {
+export function useTabBarScroll(tab: {
+  initial: boolean
+  onShow: (run: () => void) => void
+  onHide: (run: () => void) => void
+  onResize: (run: () => void) => void
+}) {
   // #ifdef WEB || MP-WEIXIN
   const scroll = createTabScrollState()
-  let visible = true
+  let visible = tab.initial
   // #endif
   // #ifdef MP-WEIXIN
-  // 缓存的底栏也停在最近显示的菜单项。新底栏先绘制这个起点，再滑向当前路由。
-  provide('tabSelection', tabSelection)
-  let ready = false
-  function syncSelection() {
-    const index = routeIndex()
-    if (index >= 0) tabSelection.value = index
-  }
-  onReady(() => {
-    ready = true
-    if (visible) syncSelection()
-  })
   // 只让底栏订阅尺寸，滚动收放不经过四个业务页和页面插槽。
   provide('tabCompact', tabCompact)
   const safeBottom = ref(weixinTabSafeBottom(uni.getWindowInfo(), spacing))
@@ -113,7 +106,7 @@ export function useTabBarScroll() {
     safeBottom.value = weixinTabSafeBottom(uni.getWindowInfo(), spacing)
   }
   provide('tabSafeBottom', safeBottom)
-  onResize(updateSafeBottom)
+  tab.onResize(updateSafeBottom)
   // #endif
   // #ifdef WEB
   const sync = () => { if (visible) syncWebTabBar() }
@@ -124,7 +117,7 @@ export function useTabBarScroll() {
   })
   // #endif
   // #ifdef WEB || MP-WEIXIN
-  onShow(() => {
+  tab.onShow(() => {
     visible = true
     scroll.resume()
     // #ifdef WEB
@@ -132,10 +125,9 @@ export function useTabBarScroll() {
     // #endif
     // #ifdef MP-WEIXIN
     updateSafeBottom()
-    if (ready || tabSelection.value < 0) syncSelection()
     // #endif
   })
-  onHide(() => { visible = false })
+  tab.onHide(() => { visible = false })
   // #endif
   function onTabScroll(event) {
     // #ifdef WEB || MP-WEIXIN

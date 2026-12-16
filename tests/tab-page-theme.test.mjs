@@ -111,7 +111,8 @@ test('四个 Tab 的微信背景配置位于页面首节点，同时覆盖窗口
       const prop = nodes[0].props.find(prop => prop.type === 7 && prop.name === 'bind' && prop.arg?.content === name)
       assert.ok(prop?.exp?.content.includes('pageBackgroundColor'), tab.pagePath + ':' + name)
     }
-    assert.equal(nodes[1].tag, 'TabPage', tab.pagePath)
+    assert.equal(nodes[1].tag, 'WeixinTabWindow', tab.pagePath)
+    assert.equal(nodes[2].tag, 'SecondaryUnlock', tab.pagePath)
   }
 })
 

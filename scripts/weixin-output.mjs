@@ -22,6 +22,31 @@ function filesIn(directory, prefix = '') {
   return files;
 }
 
+// 微信只读取当前 usingComponents 所属文件的 componentPlaceholder。
+// 入口保留解锁组件，未访问的面板和各自的重型弹窗都按需注入。
+function distributeTabPlaceholders(json, snapshot) {
+  const windowFile = 'components/WeixinTabWindow.json';
+  const window = json.get(windowFile);
+  if (!window) return;
+  const save = name => snapshot.set(name, Buffer.from(JSON.stringify(json.get(name), null, 2)));
+  for (const [name, relative] of Object.entries(window.usingComponents)) {
+    const panelFile = path.posix.join(path.posix.dirname(windowFile), relative + '.json');
+    const pageFile = path.posix.join(path.posix.dirname(panelFile), 'index.json');
+    const page = json.get(pageFile), panel = json.get(panelFile);
+    if (!page || !panel) throw new Error(`微信产物不完整：缺少 ${name} 面板或入口`);
+    (window.componentPlaceholder ??= {})[name] = 'view';
+    for (const [component, placeholder] of Object.entries(page.componentPlaceholder || {})) {
+      if (page.usingComponents[component]) continue;
+      if (!panel.usingComponents[component]) throw new Error(`${pageFile} 占位组件未注册：${component}`);
+      (panel.componentPlaceholder ??= {})[component] = placeholder;
+      delete page.componentPlaceholder[component];
+    }
+    save(pageFile);
+    save(panelFile);
+  }
+  save(windowFile);
+}
+
 // Validate the entire snapshot before touching the project watched by DevTools.
 // In particular app.json must never become visible before its copied theme.
 export function publishWeixinOutput(staging, destination) {
@@ -35,6 +60,7 @@ export function publishWeixinOutput(staging, destination) {
   for (const [name, content] of snapshot) {
     if (name.endsWith('.json')) json.set(name, JSON.parse(content.toString()));
   }
+  distributeTabPlaceholders(json, snapshot);
   const app = json.get('app.json');
   if (app.themeLocation) {
     const theme = json.get(app.themeLocation);

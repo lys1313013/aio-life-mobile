@@ -9,7 +9,6 @@ const require = createRequire(import.meta.url)
 const { preprocess } = require('@dcloudio/uni-cli-shared/lib/preprocess')
 const { initScopedPreContext } = require('@dcloudio/uni-cli-shared/dist/preprocess/context.js')
 const spacing = require('../src/styles/spacing.json')
-const tabs = require('../src/services/tab-bar.generated.json')
 const source = readFileSync('src/services/tab-bar-scroll.ts', 'utf8')
 const layout = readFileSync('src/services/navigation-layout.ts', 'utf8')
 const { weixinTabSafeBottom, tabBarHeight } = await import('data:text/javascript;base64,' + Buffer.from(layout).toString('base64'))
@@ -22,21 +21,34 @@ function compile(platform) {
 
 function navigation(info = { screenHeight: 844, screenTop: 0, windowHeight: 844, safeAreaInsets: { bottom: 34 } }) {
   const hooks = {}
-  let route
-  const service = new Function('ref', 'spacing', 'tabs', 'onShow', 'onHide', 'onReady', 'provide', 'getCurrentPages', 'uni', 'onResize', 'weixinTabSafeBottom', 'tabBarHeight',
+  const service = new Function('ref', 'spacing', 'provide', 'uni', 'weixinTabSafeBottom', 'tabBarHeight',
     compile('mp-weixin') + '\nreturn { useTabBarScroll, createTabScrollState }')(
-    ref, spacing, tabs, fn => { hooks.show = fn }, fn => { hooks.hide = fn }, fn => { hooks.ready = fn },
-    (key, value) => { hooks[key] = value }, () => [{ route }],
-    { getWindowInfo: () => info }, fn => { hooks.resize = fn }, weixinTabSafeBottom, tabBarHeight)
+    ref, spacing,
+    (key, value) => { hooks[key] = value },
+    { getWindowInfo: () => info }, weixinTabSafeBottom, tabBarHeight)
   return {
     create: service.createTabScrollState,
-    page(index) {
-      const state = service.useTabBarScroll()
-      const { show, hide, ready, resize, tabSafeBottom, tabSelection, tabCompact } = hooks
-      return { ...state, hide, ready, resize, tabSafeBottom, tabSelection, tabCompact, show() { route = tabs[index].pagePath; show() } }
+    page(initial = true) {
+      const state = service.useTabBarScroll({
+        initial,
+        onShow: fn => { hooks.show = fn }, onHide: fn => { hooks.hide = fn }, onResize: fn => { hooks.resize = fn },
+      })
+      return { ...state, ...hooks }
     },
   }
 }
+
+test('预加载面板的布局滚动与下拉不改变当前页底栏', () => {
+  const tabs = navigation(), home = tabs.page(), hidden = tabs.page(false)
+  hidden.onTabScroll({ detail: { scrollTop: 90 } })
+  assert.equal(home.tabCompact.value, false)
+  home.onTabScroll({ detail: { scrollTop: 90 } })
+  hidden.onTabPull({ detail: { dy: spacing.page } })
+  assert.equal(home.tabCompact.value, true)
+  hidden.show()
+  hidden.onTabPull({ detail: { dy: spacing.page } })
+  assert.equal(home.tabCompact.value, false)
+})
 
 test('H5 热更新与缓存 Tab 共享收放状态，完整刷新仍从展开开始', () => {
   const load = new Function('ref', 'hot', compile('h5') + '\nreturn tabCompact')
@@ -68,7 +80,7 @@ test('底栏累计滚动位移，过滤微抖和下拉越界，反向滚动和�
 
 test('微信底栏只避让窗口内的手势区，调整窗口和重新显示时同步拖动边界', () => {
   const info = { screenHeight: 844, screenTop: 20, windowHeight: 824, safeAreaInsets: { bottom: 0 } }
-  const page = navigation(info).page(0)
+  const page = navigation(info).page()
   function check(expected) {
     assert.equal(page.tabSafeBottom.value, expected)
     assert.equal(page.tabBarInset(), spacing.tabBarHeight + expected)
@@ -90,65 +102,33 @@ test('微信底栏只避让窗口内的手势区，调整窗口和重新显示�
   check(48 - spacing.tabBarMaxDrop)
 })
 
-test('微信「全部」切到「我」从原位置起滑，缓存底栏往返不先闪回自己的选中项', () => {
+test('微信四页共用收放尺寸，隐藏页和新页面初始滚动不改变底栏', () => {
   const nav = navigation()
-  const all = nav.page(2)
-  all.show()
-  assert.equal(all.tabSelection.value, 2)
-  all.ready()
-  all.hide()
-  const profile = nav.page(3)
-  profile.show()
-  assert.equal(profile.tabSelection.value, 2)
-  profile.ready()
-  assert.equal(profile.tabSelection.value, 3)
-  profile.hide()
-  assert.equal(all.tabSelection.value, 3)
-  all.show()
-  assert.equal(all.tabSelection.value, 2)
-  all.hide()
-  assert.equal(profile.tabSelection.value, 2)
-  profile.show()
-  assert.equal(profile.tabSelection.value, 3)
-})
-
-test('微信切页只移动选中项，四页共用尺寸，隐藏页和新页面初始滚动不改变底栏', () => {
-  const nav = navigation()
-  const home = nav.page(0), time = nav.page(1), all = nav.page(2), profile = nav.page(3)
+  const home = nav.page(), time = nav.page(), all = nav.page(), profile = nav.page()
   home.show()
-  home.ready()
-  assert.equal(home.tabSelection.value, 0)
   assert.equal(home.tabBarInset(), spacing.tabBarHeight + 18)
   home.onTabScroll({ detail: { scrollTop: 90 } })
   assert.equal(home.tabBarInset(), spacing.tabBarCompactHeight + spacing.tabBarBottom + 18)
   home.hide()
   all.show()
-  assert.equal(all.tabSelection.value, 0)
-  all.ready()
   home.onTabScroll({ detail: { scrollTop: 0 } })
   all.onTabScroll({ detail: { scrollTop: 0 } })
   assert.equal(all.tabCompact.value, true)
   all.hide()
-  assert.equal(all.tabSelection.value, 2)
   profile.show()
-  assert.equal(profile.tabSelection.value, 2)
-  profile.ready()
   profile.onTabScroll({ detail: { scrollTop: 1 } })
   profile.onTabScroll({ detail: { scrollTop: 0 } })
   profile.onTabPull({ detail: { dy: spacing.detail } })
   assert.equal(profile.tabCompact.value, true)
   profile.hide()
   home.show()
-  assert.equal(home.tabSelection.value, 0)
   assert.equal(home.tabCompact.value, true)
   home.hide()
   home.show()
-  assert.equal(home.tabSelection.value, 0)
   home.onTabScroll({ detail: { scrollTop: 90 - spacing.page } })
   assert.equal(home.tabCompact.value, false)
   home.hide()
   time.show()
-  time.ready()
   assert.equal(time.tabCompact.value, false)
   time.onTabScroll({ detail: { scrollTop: 50 } })
   time.hide()
@@ -166,7 +146,7 @@ test('微信切页只移动选中项，四页共用尺寸，隐藏页和新页�
 
 test('微信平板横竖屏和分屏切换时，拖动边界跟随底栏收放和安全区', () => {
   const info = { windowWidth: 768, windowHeight: 1024, safeAreaInsets: { bottom: 20 } }
-  const home = navigation(info).page(0)
+  const home = navigation(info).page()
   home.show()
   assert.equal(home.tabBarInset(), spacing.tabBarTabletHeight + 10)
   home.onTabScroll({ detail: { scrollTop: 90 } })

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { onHide, onReady } from '@dcloudio/uni-app'
+import { onReady } from '@dcloudio/uni-app'
+import { onTabHide } from '../../../services/tab-window.ts'
 import TimeTimeline from '../../../components/TimeTimeline.uvue'
 import TimeRecordCards from '../../../components/TimeRecordCards.uvue'
 import { matchesCategories, periodRange, shiftDate } from '../../../services/time-format.ts'
@@ -13,7 +14,7 @@ import type { Category, TimeRecord } from '../../../services/dashboard.ts'
 const props = defineProps<{
   date: string; mode: string; view: string; records: TimeRecord[]; categories: Category[]; selected: string[]
   neighbours: { date: string; records: TimeRecord[]; ready: boolean; error: string }[]
-  loading: boolean; disabled: boolean; availableHeight: number
+  active: boolean; loading: boolean; disabled: boolean; availableHeight: number
 }>()
 const emit = defineEmits(['change-period', 'edit'])
 const root = ref(null), timeline = ref(null)
@@ -94,7 +95,7 @@ useWindowResize(() => { reset(); measure() })
 onMounted(measure)
 onReady(measure)
 watch(() => props.availableHeight, measure, { flush: 'post' })
-onHide(reset)
+onTabHide(reset)
 // #ifdef WEB
 let release: (() => void) | undefined
 onMounted(() => {
@@ -145,7 +146,7 @@ onUnmounted(() => {
         :style="pane.step ? { left: pane.step * stride + 'px' } : {}" :aria-hidden="pane.step !== 0" :inert="pane.step !== 0 ? '' : null">
         <view v-if="pane.error" class="period-preview-state" :style="{ minHeight: availableHeight / 4 + 'px' }"><text class="period-preview-text" :class="themeClass('period-preview-text')">该周期加载失败，切换后可重试</text></view>
         <TimeTimeline v-else-if="view === 'timeline'" :ref="value => setTimeline(value, pane.date)"
-          :available-height="availableHeight" :loading="pane.loading" :records="pane.records" :selected="selected"
+          :available-height="availableHeight" :active="active && pane.step === 0" :loading="pane.loading" :records="pane.records" :selected="selected"
           :start-at-end="mode === 'month' && pane.step < 0"
           :categories="categories" :start-date="pane.range.start" :days="pane.range.days" :ignore-click="ignoreClick" @edit="edit" />
         <TimeRecordCards v-else :loading="pane.loading" :records="pane.filtered" :show-date="mode !== 'day'" :categories="categories" :ignore-click="ignoreClick" @edit="edit" />

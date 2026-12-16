@@ -6,8 +6,8 @@ import { isDark, tabIconPath, themeClass } from '../services/theme.ts'
 import { useTabNavigation } from '../services/weixin-tab-bar.ts'
 const props = defineProps<{ pagePath: string }>()
 const compact = inject('tabCompact', ref(false))
-const selection = inject('tabSelection', ref(-1))
-const activeIndex = computed(() => selection.value < 0 ? tabs.findIndex(item => item.pagePath === props.pagePath) : selection.value)
+// 图标、底色和可访问状态始终跟随所属面板，隐藏时也无需更新选中项。
+const activeIndex = computed(() => tabs.findIndex(item => item.pagePath === props.pagePath))
 const palette = computed(() => isDark.value ? colors.dark : colors.light)
 const { switching, switchTab } = useTabNavigation(props.pagePath)
 </script>
@@ -15,7 +15,7 @@ const { switching, switchTab } = useTabNavigation(props.pagePath)
   <view class="page-tab-bar" role="navigation" aria-label="底部导航">
     <view class="page-tab-row" :class="[themeClass('page-tab-row'), { 'page-tab-compact': compact }]">
       <view class="page-tab-track" aria-hidden="true">
-        <view class="page-tab-slider" :style="{ width: 100 / tabs.length + '%', transform: 'translateX(' + activeIndex * 100 + '%)' }">
+        <view class="page-tab-position" :style="{ width: 100 / tabs.length + '%', left: activeIndex * 100 / tabs.length + '%' }">
           <view class="page-tab-selection" :class="themeClass('page-tab-selection')" />
         </view>
       </view>
@@ -50,7 +50,7 @@ const { switching, switchTab } = useTabNavigation(props.pagePath)
 }
 .page-tab-row-dark { @include tab.surface(true); }
 .page-tab-compact { @include tab.compact; }
-// 微信 view 默认裁切子节点。让滑块在整行图文下方移动，阴影与回弹只受底栏圆角约束。
+// 选中背景位于图文下方，独立于按钮以保留阴影。
 .page-tab-track {
   position: absolute;
   z-index: 0;
@@ -61,11 +61,10 @@ const { switching, switchTab } = useTabNavigation(props.pagePath)
   overflow: visible;
   pointer-events: none;
 }
-.page-tab-slider {
+.page-tab-position {
   position: relative;
   height: 100%;
   overflow: visible;
-  transition: transform 320ms cubic-bezier(.22, .86, .28, 1.08);
 }
 .page-tab-selection { position: absolute; top: $space-tight; bottom: $space-tight; left: $space-detail; right: $space-detail; @include tab.selection; }
 .page-tab-selection-dark { @include tab.selection(true); }
@@ -73,6 +72,6 @@ const { switching, switchTab } = useTabNavigation(props.pagePath)
 .page-tab-icon { position: relative; display: block; @include tab.icon; }
 .page-tab-label { position: relative; margin-top: $space-micro; @include tab.label; }
 @media (prefers-reduced-motion: reduce) {
-  .page-tab-row, .page-tab-slider, .page-tab-icon, .page-tab-label { transition: none; }
+  .page-tab-row, .page-tab-icon, .page-tab-label { transition: none; }
 }
 </style>

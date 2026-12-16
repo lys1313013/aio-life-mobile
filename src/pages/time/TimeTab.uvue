@@ -1,0 +1,737 @@
+<script setup lang="ts">
+import ModalMotion from "../../components/ModalMotion.uvue";
+import CalendarPicker from '../../components/CalendarPicker.uvue';
+import TabPage from '../../components/TabPage.uvue'
+import { useTabBarScroll } from '../../services/tab-bar-scroll.ts'
+import { currentPageAccess, usePageRefresh } from '../../services/page-refresh.ts'
+import { buttonLabelClasses } from '../../services/button-label.ts'
+import ContentSkeleton from '../../components/ContentSkeleton.uvue';
+import AppIcon from '../../components/AppIcon.uvue'
+// #ifndef MP-WEIXIN
+import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
+// #endif
+import { isDark, themeClass } from '../../services/theme.ts'
+import { useTabPanel } from '../../services/tab-window.ts'
+const tab = useTabPanel('pages/time/index')
+const { refreshTheme, onShow, onHide, onReady } = tab
+const { onTabScroll, onTabPull } = useTabBarScroll(tab)
+import { takeRecordChange } from '../../services/time-changes.ts'
+import { nextTick, computed, ref, getCurrentInstance, onMounted, watch } from 'vue'
+import { useWindowResize } from '../../services/window-resize.ts'
+import PageHeader from '../../components/PageHeader.uvue'
+import spacing from '../../styles/spacing.json'
+import FloatingActionButton from '../../components/FloatingActionButton.uvue'
+import AdaptiveModal from '../../components/AdaptiveModal.uvue'
+import FormActions from '../../components/FormActions.uvue'
+import CategoryIcon from '../../components/CategoryIcon.uvue'
+import TimePeriodPager from './components/TimePeriodPager.uvue'
+import { createPeriodCache } from './services/period-cache.ts'
+import { initialTimeViewportHeight, timeHeaderLayout } from './services/viewport-layout.ts'
+import TimeStatistics from '../../components/TimeStatistics.uvue'
+import TimeRecordEditor from '../../components/TimeRecordEditor.uvue'
+import { todayDate } from '../../services/dashboard.ts'
+import type { Category, TimeRecord } from '../../services/dashboard.ts'
+import { getCategories, getPeriodRecords } from '../../services/time.ts'
+import {
+  categoryPath,
+  categoryMatches,
+  matchesCategories,
+  periodRange,
+  shiftDate,
+  recordMinutes,
+} from '../../services/time-format.ts'
+import { durationLabel } from '../../services/dashboard-format.ts'
+import { restoreSession, session } from '../../services/session.ts'
+
+const date = ref(todayDate())
+const timelineActive = ref(tab.initial)
+const mode = ref('day')
+const showFilters = ref(false)
+const selectedCategories = ref<string[]>([])
+const draftCategories = ref<string[]>([])
+let savedView = 'timeline'
+try {
+  savedView =
+    uni.getStorageSync('time-tracker-view-mode') === 'card'
+      ? 'card'
+      : 'timeline'
+} catch (_) {
+  /* 默认时间轴 */
+}
+const viewMode = ref(savedView)
+const pageInstance = getCurrentInstance()
+let initialTimelineHeight = 0
+// #ifdef MP-WEIXIN
+initialTimelineHeight = initialTimeViewportHeight(uni.getWindowInfo(), uni.getMenuButtonBoundingClientRect())
+// #endif
+const timelineHeight = ref(initialTimelineHeight)
+async function measureTimelineHeight() {
+  await nextTick()
+  // 刻度和新增按钮共用底栏上方的区域，滚动和底栏收放都不改变这个高度。
+  uni.createSelectorQuery().in(pageInstance?.proxy).select('.time-viewport')
+    .boundingClientRect((rect) => {
+      if (rect && !Array.isArray(rect) && rect.height > 0) {
+        timelineHeight.value = Math.max(0, rect.height - spacing.detail)
+      }
+    }).exec()
+}
+useWindowResize(measureTimelineHeight)
+onMounted(measureTimelineHeight)
+// App 的 mounted/首次 onShow 可能早于原生布局完成，不能将全天时间轴一直留在 44px。
+onReady(measureTimelineHeight)
+const revision = ref(0)
+function selectView(value: string) {
+  viewMode.value = value
+  try {
+    uni.setStorageSync('time-tracker-view-mode', value)
+  } catch (_) {
+    /* 存储不可用时仍可切换视图 */
+  }
+}
+function openFilters() {
+  draftCategories.value = [...selectedCategories.value]
+  showFilters.value = true
+}
+function toggleFilter(id: string) {
+  draftCategories.value = draftCategories.value.includes(id)
+    ? draftCategories.value.filter((value) => value !== id)
+    : [...draftCategories.value, id]
+}
+function applyFilters() {
+  selectedCategories.value = [...draftCategories.value]
+  showFilters.value = false
+}
+const editor = ref<{ recordId: string; initialDate: string } | null>(null)
+const modeOptions = [
+  { key: 'day', label: '日' },
+  { key: 'week', label: '周' },
+  { key: 'month', label: '月' },
+]
+const loading = ref(false),
+  refreshing = ref(false)
+const errorText = ref('')
+const categories = ref<Category[]>([]),
+  records = ref<TimeRecord[]>([]),
+  previous = ref<TimeRecord[]>([])
+// 今日可以先展示，昨日数据未到时不能把它当作零分钟计算增减。
+const comparisonReady = ref(true)
+const periodCache = createPeriodCache(getPeriodRecords)
+const neighbours = ref<{ date: string; records: TimeRecord[]; ready: boolean; error: string }[]>([])
+const range = computed(() => periodRange(date.value, mode.value))
+const queryKey = computed(() => mode.value + ':' + date.value)
+const loadedQueryKey = ref('')
+const loadedOwner = ref('')
+const recordsReady = computed(() => !!session.token && loadedOwner.value === session.token && loadedQueryKey.value === queryKey.value)
+const filtered = computed(() =>
+  records.value.filter((r) =>
+    matchesCategories(r.categoryId, selectedCategories.value, categories.value),
+  ),
+)
+const filterLabel = computed(() =>
+  selectedCategories.value.length === 0
+    ? '全部分类'
+    : selectedCategories.value.length === 1
+      ? categoryPath(selectedCategories.value[0], categories.value)
+      : selectedCategories.value.length + ' 个分类',
+)
+const comparisons = computed(() =>
+  categories.value
+    .filter((c) => c.isTrackTime === 1 && c.isEnabled !== 0)
+    .map((c) => {
+      const sum = (items: TimeRecord[]) =>
+        items
+          .filter((r) => categoryMatches(r.categoryId, c.id, categories.value))
+          .reduce((total, r) => total + recordMinutes(r), 0)
+      return {
+        id: c.id,
+        name: categoryPath(c.id, categories.value),
+        minutes: sum(records.value),
+        diff: sum(records.value) - sum(previous.value),
+      }
+    }),
+)
+const total = computed(() =>
+  filtered.value.reduce((sum, r) => sum + recordMinutes(r), 0),
+)
+const unrecorded = computed(() =>
+  Math.max(
+    0,
+    range.value.days * 1440 -
+      records.value.reduce((sum, r) => sum + recordMinutes(r), 0),
+  ),
+)
+const recordedDays = computed(
+  () => new Set(records.value.map((r) => r.date)).size,
+)
+const average = computed(() =>
+  Math.round(total.value / Math.max(1, recordedDays.value)),
+)
+let generation = 0, shown = false
+// #ifdef MP-WEIXIN
+// 在隐藏面板排好时间轴。统计请求和相邻日期的查询仍等首次真正展示。
+if (tab.preload && !tab.initial) {
+  watch(tab.preload.day, day => {
+    if (shown) return
+    date.value = todayDate()
+    categories.value = day?.categories || []
+    records.value = day?.records || []
+  }, { immediate: true })
+}
+// #endif
+function clearRecords() {
+  generation++
+  periodCache.clear()
+  neighbours.value = []
+  loadedQueryKey.value = ''
+  loadedOwner.value = ''
+  records.value = []
+  previous.value = []
+  comparisonReady.value = true
+  categories.value = []
+  selectedCategories.value = []
+  draftCategories.value = []
+  editor.value = null
+  showFilters.value = false
+  errorText.value = ''
+  loading.value = false
+  refreshing.value = false
+}
+watch(() => session.token, clearRecords, { flush: 'sync' })
+const refreshOnShow = usePageRefresh(() => load(), { tab, loading: () => loading.value, error: () => errorText.value, keys: () => ['timeRecord', 'timeTrackerCategory', 'exerciseRecord'], context: () => todayDate() })
+onShow(() => {
+  timelineActive.value = true
+  measureTimelineHeight()
+  restoreSession()
+  // #ifdef MP-WEIXIN
+  if (!shown && tab.preload) {
+    date.value = todayDate()
+    // load 在同一轮渲染中重新校验并接收快照，失效的预览不能显示。
+    categories.value = []
+    records.value = []
+  }
+  // #endif
+  if (shown && currentPageAccess(tab.pagePath).expired) clearRecords()
+  shown = true
+  if (!session.token) {
+    uni.reLaunch({ url: '/pages/login/index' })
+    return
+  }
+  if (applyRecordChange()) return
+  refreshOnShow()
+  if (recordsReady.value && !loading.value) prefetchNeighbours()
+})
+onHide(() => {
+  timelineActive.value = false
+  // 切换应用只暂停列表请求，返回时继续使用已打开的时迹表单。
+  showFilters.value = false
+  generation++
+  periodCache.clear()
+  neighbours.value = []
+  loading.value = false
+  refreshing.value = false
+})
+function applyRecordChange() {
+  const change = takeRecordChange()
+  if (change && recordsReady.value) {
+    records.value = records.value.filter(
+      (r) => r.id !== change.deletedId && r.id !== change.record?.id,
+    )
+    previous.value = previous.value.filter(
+      (r) => r.id !== change.deletedId && r.id !== change.record?.id,
+    )
+    const item = change.record
+    const previousRange = periodRange(
+      shiftDate(date.value, -1, mode.value),
+      mode.value,
+    )
+    if (
+      item?.date &&
+      item.date >= previousRange.start &&
+      item.date <= previousRange.end
+    )
+      previous.value.push(item)
+    if (
+      item?.date &&
+      item.date >= range.value.start &&
+      item.date <= range.value.end
+    )
+      records.value.push(item)
+    revision.value++
+    generation++
+    loading.value = false
+    refreshing.value = false
+    periodCache.clear()
+    prefetchNeighbours()
+    return true
+  }
+  return false
+}
+function prefetchNeighbours() {
+  const requestId = generation, token = session.token, targetDate = date.value, targetMode = mode.value
+  periodCache.set(targetDate, targetMode, records.value)
+  periodCache.set(shiftDate(targetDate, -1, targetMode), targetMode, previous.value)
+  neighbours.value = [-1, 1].map(step => {
+    const date = shiftDate(targetDate, step, targetMode)
+    const cached = periodCache.read(date, targetMode)
+    return { date, records: cached || [], ready: cached !== undefined, error: '' }
+  })
+  const nextDate = shiftDate(targetDate, 1, targetMode)
+  periodCache.get(nextDate, targetMode).then(items => {
+    if (requestId !== generation || session.token !== token) return
+    neighbours.value = neighbours.value.map(item => item.date === nextDate ? { ...item, records: items, ready: true } : item)
+  }).catch(error => {
+    if (requestId !== generation || session.token !== token) return
+    neighbours.value = neighbours.value.map(item => item.date === nextDate ? { ...item, error: error.message || '加载失败' } : item)
+  })
+}
+async function load(useCache = false) {
+  if (loadedOwner.value && (loadedOwner.value !== session.token || currentPageAccess(tab.pagePath).expired)) clearRecords()
+  if (useCache !== true) { periodCache.clear(); neighbours.value = [] }
+  const requestId = ++generation,
+    token = session.token
+  const targetDate = date.value,
+    targetMode = mode.value,
+    targetKey = queryKey.value
+  const stale = () => requestId !== generation || session.token !== token
+  function setRecords(cats: Category[], items: TimeRecord[]) {
+    categories.value = cats
+    records.value = items
+    loadedQueryKey.value = targetKey
+    loadedOwner.value = token
+    revision.value++
+  }
+  loading.value = true
+  errorText.value = ''
+  try {
+    const previousDate = shiftDate(targetDate, -1, targetMode)
+    // #ifdef MP-WEIXIN
+    let day = tab.preload?.takeDay()
+    if (day instanceof Promise) {
+      day = await day
+      if (stale()) return
+    }
+    if (day) {
+      comparisonReady.value = false
+      setRecords(day.categories, day.records)
+      const prev = await day.previous
+      if (stale()) return
+      const comparison = prev ?? await periodCache.get(previousDate, targetMode)
+      if (stale()) return
+      previous.value = comparison
+      comparisonReady.value = true
+      prefetchNeighbours()
+      return
+    }
+    // #endif
+    const result = await Promise.all([
+      useCache === true && categories.value.length ? Promise.resolve(categories.value) : getCategories(),
+      periodCache.get(targetDate, targetMode),
+      periodCache.get(previousDate, targetMode),
+    ])
+    if (stale()) return
+    setRecords(result[0], result[1])
+    previous.value = result[2]
+    comparisonReady.value = true
+    prefetchNeighbours()
+  } catch (error) {
+    if (stale()) return
+    if (error.name === 'SessionExpiredError') {
+      uni.reLaunch({ url: '/pages/login/index' })
+      return
+    }
+    errorText.value = error.message || '加载失败，请重试'
+  } finally {
+    if (requestId === generation) loading.value = false
+  }
+}
+async function pullRefresh() {
+  if (refreshing.value) return
+  refreshing.value = true
+  await nextTick()
+  try {
+    await load()
+  } finally {
+    refreshing.value = false
+  }
+}
+function changePeriod() {
+  const cached = periodCache.read(date.value, mode.value)
+  // 已展示的缓存（包括空态）即为就绪；比较数据补查期间不再覆盖 loading。
+  loadedQueryKey.value = cached !== undefined ? queryKey.value : ''
+  records.value = cached || []
+  previous.value = periodCache.read(shiftDate(date.value, -1, mode.value), mode.value) || []
+  neighbours.value = []
+  load(true)
+}
+function selectDate(event) {
+  date.value = event.detail.value
+  changePeriod()
+}
+function moveDate(days: number) {
+  date.value = shiftDate(date.value, days, mode.value)
+  changePeriod()
+}
+function swipePeriod(step: number) {
+  if (mode.value === 'month' && viewMode.value === 'timeline') {
+    date.value = shiftDate(step < 0 ? range.value.start : range.value.end, step)
+    changePeriod()
+  } else moveDate(step)
+}
+function selectMode(value: string) {
+  if (mode.value !== value) {
+    mode.value = value
+    changePeriod()
+  }
+}
+function edit(record: TimeRecord | null = null) {
+  editor.value = {
+    recordId: record?.id || '',
+    initialDate: record?.date || date.value,
+  }
+}
+function closeEditor() {
+  editor.value = null
+  applyRecordChange()
+}
+</script>
+
+<template>
+  <TabPage page-path="pages/time/index">
+  <view class="tab-page time-page" :class="themeClass('tab-page')">
+    <PageHeader title="时迹" compact-actions :content-min-width="timeHeaderLayout.contentMinWidth" :actions-min-width="timeHeaderLayout.actionsMinWidth">
+      <template #default>
+      <view class="date-switch" :class="themeClass('date-switch')">
+        <button role="button" class="date-step" hover-class="none"  :aria-label="mode === 'day' ? '前一天' : '上一周期'" @click="moveDate(-1)"><AppIcon name="ant-design:left-outlined" :size="16" /></button>
+        <CalendarPicker label="选择日期" :value="date" @change="selectDate"><view class="date-picker"><text class="date-value" :class="themeClass('date-value')">{{ date }}</text></view></CalendarPicker>
+        <button role="button" class="date-step" hover-class="none"  :aria-label="mode === 'day' ? '后一天' : '下一周期'" @click="moveDate(1)"><AppIcon name="ant-design:right-outlined" :size="16" /></button>
+      </view>
+      </template>
+      <template #actions="{ wrapped }">
+          <view class="toolbar-view-group" :class="{ 'toolbar-view-group-wide': wrapped }">
+            <view class="period-tabs" :class="themeClass('period-tabs')" role="group" aria-label="统计周期">
+              <button v-for="item in modeOptions" :key="item.key" role="button" :aria-label="item.label + '视图'" :aria-pressed="mode === item.key" class="period-tab" hover-class="none"  :class="[{ 'period-active': mode === item.key }, themeClass(['period-tab', { 'period-active': mode === item.key }])]" @click="selectMode(item.key)"><view class="segment-face" :class="[themeClass({ 'segment-selected': mode === item.key }), { 'segment-selected': mode === item.key }]"><text :class="buttonLabelClasses(['period-tab', [{ 'period-active': mode === item.key }, themeClass(['period-tab', { 'period-active': mode === item.key }])]])">{{ item.label }}</text></view></button>
+            </view>
+            <view class="view-tools">
+            <view class="view-tabs" :class="themeClass('view-tabs')" role="group" aria-label="记录展示方式">
+              <button role="button" class="view-tab" hover-class="none"  :class="[{ 'view-active': viewMode === 'timeline' }, themeClass(['view-tab', { 'view-active': viewMode === 'timeline' }])]" aria-label="时间轴视图" :aria-pressed="viewMode === 'timeline'" @click="selectView('timeline')"><view class="segment-face" :class="[themeClass({ 'segment-selected': viewMode === 'timeline' }), { 'segment-selected': viewMode === 'timeline' }]"><AppIcon name="lucide:clock" :size="18" :color="viewMode === 'timeline' ? (isDark ? '#4096ff' : '#1677ff') : (isDark ? '#c6ced8' : '#737985')" /></view></button>
+              <button role="button" class="view-tab" hover-class="none"  :class="[{ 'view-active': viewMode === 'card' }, themeClass(['view-tab', { 'view-active': viewMode === 'card' }])]" aria-label="卡片视图" :aria-pressed="viewMode === 'card'" @click="selectView('card')"><view class="segment-face" :class="[themeClass({ 'segment-selected': viewMode === 'card' }), { 'segment-selected': viewMode === 'card' }]"><AppIcon name="lucide:layout-grid" :size="18" :color="viewMode === 'card' ? (isDark ? '#4096ff' : '#1677ff') : (isDark ? '#c6ced8' : '#737985')" /></view></button>
+            </view>
+            <button role="button" class="filter-trigger" hover-class="none"  :class="[themeClass(['filter-trigger', { 'filter-active': selectedCategories.length > 0 }]), { 'filter-active': selectedCategories.length > 0 }]" aria-label="筛选分类" :aria-description="filterLabel" @click="openFilters">
+              <AppIcon name="ant-design:filter-outlined" :size="18" :color="selectedCategories.length ? (isDark ? '#4096ff' : '#1677ff') : (isDark ? '#a4a8b2' : '#737985')" />
+              <view v-if="selectedCategories.length" class="filter-dot" />
+            </button>
+            </view>
+          </view>
+      </template>
+    </PageHeader>
+    <view class="time-viewport">
+    <scroll-view
+      scroll-y
+      class="tab-scroll ui-tab-scroll time-scroll"
+      @scroll="onTabScroll"
+      :refresher-enabled="true"
+      :refresher-triggered="refreshing"
+      refresher-background="transparent"
+      :refresher-default-style="refreshTheme"
+      @refresherpulling="onTabPull"
+      @refresherrefresh="pullRefresh"
+    >
+      <view class="tab-content time-content ui-page-inset ui-tab-page-inset">
+        <view
+          v-if="errorText"
+          class="state-card"
+          :class="themeClass('state-card')"
+          ><text
+            class="error-text"
+            role="alert"
+            :class="themeClass('error-text')"
+            >{{ errorText }}</text
+          ><button hover-class="none" role="button" class="text-action" @click="load"><text :class="buttonLabelClasses(['text-action'])">重试时迹记录</text></button></view
+        >
+        <view v-if="!errorText || recordsReady" class="time-body">
+          <view class="time-layout ui-gap-md">
+          <view class="time-main-panel" :aria-busy="loading">
+          <TimePeriodPager
+            :date="date" :mode="mode" :view="viewMode"
+            :available-height="timelineHeight" :active="timelineActive" :loading="loading && !recordsReady"
+            :disabled="loading || !!editor || showFilters || !!errorText"
+            :records="records" :categories="categories" :selected="selectedCategories" :neighbours="neighbours"
+            @change-period="swipePeriod" @edit="edit"
+          />
+          </view>
+          <view class="time-stats-panel">
+            <view v-if="loading && !recordsReady" class="time-pending-stats">
+              <ContentSkeleton variant="metrics" :metrics="2" label="正在加载时间统计" />
+              <ContentSkeleton variant="chart" />
+              <ContentSkeleton variant="distribution" :rows="2" />
+            </view>
+            <view v-else-if="recordsReady" class="time-statistics-content"><view class="ui-row ui-mb-section summary-grid">
+              <view class="summary-card ui-pad-card" :class="themeClass('summary-card')"><text class="summary-label" :class="themeClass('summary-label')">时长</text><text class="summary-value" :class="themeClass('summary-value')">{{ durationLabel(total) }}</text></view>
+              <view v-if="!selectedCategories.length" class="summary-card ui-pad-card" :class="themeClass('summary-card')"><text class="summary-label" :class="themeClass('summary-label')">空闲</text><text class="summary-value" :class="themeClass('summary-value')">{{ durationLabel(unrecorded) }}</text></view>
+              <view v-else-if="mode !== 'day'" class="summary-card ui-pad-card" :class="themeClass('summary-card')"><text class="summary-label" :class="themeClass('summary-label')">平均</text><text class="summary-value" :class="themeClass('summary-value')">{{ durationLabel(average) }}</text></view>
+              <view v-for="item in comparisons" :key="item.id" class="summary-card tracked-item ui-pad-card" :class="themeClass('summary-card')">
+                <view class="summary-heading"><text class="summary-label" :class="themeClass('summary-label')">{{ item.name }}</text><text v-if="comparisonReady" class="summary-diff" :class="[themeClass('summary-diff'), { 'diff-up': item.diff > 0, 'diff-down': item.diff < 0 }]">{{ item.diff === 0 ? '−' : (item.diff > 0 ? '↑ ' : '↓ ') + durationLabel(Math.abs(item.diff)) }}</text></view>
+                <text class="summary-value" :class="themeClass('summary-value')">{{ durationLabel(item.minutes) }}</text>
+              </view>
+            </view>
+            <TimeStatistics :records="records" :categories="categories" :selected="selectedCategories" :date="date" :mode="mode" :revision="revision" /></view>
+          </view>
+          </view>
+          <view
+            v-if="recordsReady && filtered.length === 0"
+            class="state-card"
+            :class="themeClass('state-card')"
+            ><text class="empty-title" :class="themeClass('empty-title')">{{
+              selectedCategories.length
+                ? '这个分类暂无记录'
+                : '这段时间还没有记录'
+            }}</text></view
+          >
+        </view>
+      </view>
+    </scroll-view>
+    <FloatingActionButton
+      label="新增时迹"
+      :disabled="loading || !!errorText"
+      @click="edit()"
+    />
+    </view>
+    <!-- #ifndef MP-WEIXIN -->
+    <SecondaryUnlock />
+    <!-- #endif -->
+    <ModalMotion><AdaptiveModal
+      v-if="showFilters"
+      label="筛选分类"
+      :max-width="420"
+      @close="showFilters = false"
+    >
+      <view class="filter-heading ui-mb-sm"
+        ><text class="filter-title" :class="themeClass('filter-title')"
+          >分类筛选</text
+        ><button hover-class="none"
+          role="button"
+          class="today-button"
+          @click="draftCategories = []"
+        ><text :class="buttonLabelClasses(['today-button'])">重置</text></button></view
+      >
+      <text v-if="!categories.length" class="muted-text">暂无分类</text>
+      <view class="filter-grid">
+        <button hover-class="none"
+          v-for="item in categories"
+          :key="item.id"
+          role="button"
+          class="filter-option"
+          :class="[themeClass('filter-option'), {
+            'filter-option-active': draftCategories.includes(item.id),
+            'filter-option-active-dark': isDark && draftCategories.includes(item.id),
+            'filter-option-wide': categoryPath(item.id, categories).length > 4,
+          }]"
+          :aria-label="'筛选 ' + categoryPath(item.id, categories)"
+          :aria-pressed="draftCategories.includes(item.id)"
+          @click="toggleFilter(item.id)"
+        >
+          <CategoryIcon :icon="item.icon" :color="item.color" :size="20" />
+          <text class="filter-option-name" :class="themeClass('filter-option-name')">{{ categoryPath(item.id, categories) }}</text>
+          <view v-if="draftCategories.includes(item.id)" class="filter-check">
+            <AppIcon name="ant-design:check-outlined" :size="12" :color="isDark ? '#a9c3ff' : '#427bea'" />
+          </view>
+        </button>
+      </view>
+      <view class="ui-mt-section">
+        <FormActions>
+          <button hover-class="none" role="button" class="filter-cancel" @click="showFilters = false"><text :class="buttonLabelClasses(['filter-cancel'])">取消</text></button>
+          <button hover-class="none" role="button" class="filter-apply" @click="applyFilters"><text :class="buttonLabelClasses(['filter-apply'])">应用筛选</text></button>
+        </FormActions>
+      </view>
+    </AdaptiveModal></ModalMotion>
+    <ModalMotion><TimeRecordEditor
+      v-if="editor"
+      :record-id="editor.recordId"
+      :initial-date="editor.initialDate"
+      @close="closeEditor"
+    /></ModalMotion>
+  </view>
+  </TabPage>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/tab-bar' as tab;
+@use '../../styles/text-colors' as *;
+@include tab.page-frame;
+@include tab.page-inset;
+@include type-utilities('body');
+
+// 顶部工具栏与正文只留细节间距，页面左右仍由 ui-page-inset 负责。
+.time-content { max-width: $space-contentMax; padding-top: $space-detail; }
+.time-viewport { flex: 1; height: 0; position: relative; }
+/* #ifdef WEB || MP-WEIXIN */
+// 时间框在底栏上沿结束。滚动区延伸到屏底，露出紧随其后的统计卡片。
+// ui-tab-page-inset 在整个列表末尾预留底栏高度。
+.time-page { position: relative; height: 0; }
+@include tab.with-inset using ($inset) {
+  .time-viewport { margin-bottom: $inset; overflow: visible; }
+  .time-scroll { margin-bottom: calc(0px - $inset); }
+}
+/* #endif */
+// 条件内容使用可参与原生布局的容器，避免 Vapor 多根模板块丢失正文。
+.time-body, .time-statistics-content { width: 100%; }
+/* #ifdef APP */
+.time-layout { width: 100%; flex-direction: column; }
+.time-main-panel, .time-stats-panel { width: 100%; flex-grow: 0; flex-shrink: 0; flex-basis: auto; }
+.time-stats-panel { margin-top: $space-section; }
+/* #endif */
+// 胶囊可见高度为紧凑行高，按钮保留完整触控区，不压缩系统导航与微信胶囊避让。
+.toolbar-view-group, .view-tools { display: flex; flex-direction: row; flex-wrap: nowrap; flex-shrink: 0; align-items: center; gap: $space-inline; }
+.toolbar-view-group { min-height: $space-controlMin; }
+.toolbar-view-group-wide { width: 100%; justify-content: space-between; }
+.date-switch, .period-tabs, .view-tabs { display: flex; flex-direction: row; flex-shrink: 0; align-items: center; }
+.date-switch { background-color: transparent; }
+.period-tabs, .view-tabs { height: $space-compactRowMin; border-radius: $space-controlMin; background-color: #e8ebf0; }
+.date-step, .period-tab, .view-tab, .filter-trigger, .today-button { display: flex; flex-direction: row; align-items: center; justify-content: center; flex-shrink: 0; box-sizing: border-box; width: $space-controlMin; height: $space-controlMin; margin: 0; padding: 0; border: 0; border-radius: $space-controlMin; background-color: transparent; color: #737985; @include type-style('body'); }
+.date-picker { width: 2 * $space-controlMin; min-height: $space-controlMin; box-sizing: border-box; align-items: center; justify-content: center; padding: 0 $space-micro; }
+.date-value { @include type-style('label-strong'); color: #343944; white-space: nowrap; }
+.segment-face { display: flex; flex-direction: row; align-items: center; justify-content: center; width: $space-controlMin; height: $space-compactRowMin; border-radius: $space-controlMin; }
+.segment-selected { background-color: #ffffff; }
+.filter-trigger { position: relative; }
+.filter-active { background-color: #e3ecff; }
+.filter-dot { position: absolute; top: $space-detail; right: $space-detail; width: 5px; height: 5px; border-radius: 3px; background-color: #1677ff; }
+/* #ifdef WEB */
+.date-step, .period-tab, .view-tab, .filter-trigger, .today-button { transition: background-color 160ms ease, color 160ms ease, opacity 120ms ease; }
+.date-step:focus-visible, .period-tab:focus-visible, .view-tab:focus-visible, .filter-trigger:focus-visible, .today-button:focus-visible { outline: 2px solid #5b8ff9; outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) {
+  .date-step, .period-tab, .view-tab, .filter-trigger, .today-button { transition: none; }
+}
+/* #endif */
+.time-pending-stats { gap: $space-section; }
+.time-main-panel, .time-stats-panel { min-width: 0; }
+.time-main-panel { position: relative; }
+.summary-grid { flex-direction: row; flex-wrap: wrap;   }
+.summary-card { flex: 1; min-width: 100px; height: 86px;  background-color: #ffffff; border-radius: 8px; justify-content: space-between; }
+/* #ifdef APP */
+// 原生端没有 gap。相邻卡片各承担半个间距，外缘由容器抵消，换行后仍保持相同间隔。
+.summary-grid { margin: (-$space-detail) (-$space-detail) ($space-section - $space-detail); }
+.summary-card { flex-basis: 100px; margin: $space-detail; }
+.view-tools, .filter-trigger { margin-left: $space-inline; }
+/* #endif */
+.summary-heading { flex-direction: row; flex-wrap: wrap; justify-content: space-between; gap: $space-micro; }
+.summary-label { @include type-style('badge'); color: $text-secondary-light; }
+.summary-value { @include type-style('metric-compact');   color: #27272a; text-align: center; }
+.summary-diff { @include type-style('chart-label'); color: $text-secondary-light; }
+.summary-label-dark, .summary-diff-dark { color: $text-secondary-dark; }
+.diff-up { color: #e05260; }
+.diff-down { color: #20a574; }
+.date-value-dark, .summary-value-dark { color: #eeeeef; }
+.summary-card-dark { background-color: #1c1e22; }
+.period-tabs-dark, .view-tabs-dark { background-color: #1c1e22; }
+.segment-selected-dark { background-color: #343842; }
+.filter-active-dark { background-color: #24364f; }
+/* #ifndef APP */
+@media (min-width: 1025px) {
+  .time-layout { flex-direction: row; align-items: flex-start; }
+  .time-main-panel { flex: 1; }
+  .time-stats-panel { flex: 1; }
+}
+/* #endif */
+.filter-heading {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+
+}
+.filter-title {
+  @include type-style('title');
+
+  color: #27272a;
+}
+.filter-grid {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: $space-inline;
+}
+.filter-option {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: $space-detail;
+  min-height: $space-controlMin;
+  width: calc((100% - 2 * #{$space-inline}) / 3);
+  box-sizing: border-box;
+  margin: 0;
+  padding: $space-inline;
+  border: 0;
+  border-radius: 10px;
+  background-color: #f3f4f6;
+  text-align: left;
+  line-height: type-line('body');
+}
+.filter-option-wide {
+  width: 100%;
+  justify-content: flex-start;
+}
+.filter-option-dark { background-color: #282b31; }
+.filter-option-active { background-color: #e3ecff; }
+.filter-option-active-dark { background-color: #2c3953; }
+.filter-option-name {
+  min-width: 0;
+  flex-shrink: 1;
+  color: #52525b;
+  @include type-style('body');
+}
+.filter-check {
+  position: absolute;
+  top: $space-micro;
+  right: $space-micro;
+}
+.filter-cancel,
+.filter-apply {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: $space-modalActionMin;
+  min-height: $space-controlMin;
+  padding: 0 $space-modal;
+  line-height: $space-controlMin;
+  border: 0;
+  border-radius: 10px;
+  margin: 0;
+  @include type-style('body');
+}
+.filter-cancel {
+  background-color: transparent;
+  color: #8b8f99;
+}
+.filter-apply {
+  background-color: #4e7ee3;
+  color: #ffffff;
+}
+.filter-title-dark, .filter-option-name-dark { color: #eeeeef; }
+.date-step,
+.period-tab,
+.today-button,
+.stats-toggle,
+.filter-trigger,
+.view-tab,
+.filter-option,
+.filter-cancel,
+.filter-apply { @include borderless-button; }
+
+
+/* 按钮文字独立声明样式，兼容 App 不继承容器排版。 */
+.app-button-label { @include type-style('body'); color: #27272a; }
+.app-button-label-dark { color: #eeeeef; }
+.text-action-label { @include type-style('body'); color: #5b8ff9; }
+.period-tab-label, .today-button-label { color: #737985; @include type-style('body'); }
+.period-active-label { color: #1677ff; font-weight: type-weight('medium'); }
+.period-tab-dark-label { color: #aeb8c5; }
+.period-active-dark-label { color: #4096ff; }
+.filter-cancel-label, .filter-apply-label { @include type-style('body'); }
+.filter-cancel-label { color: #8b8f99; }
+.filter-apply-label { color: #ffffff; }
+</style>

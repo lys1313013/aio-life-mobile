@@ -1,0 +1,28 @@
+<script setup lang="ts">
+import HomeTab from '../pages/home/HomeTab.uvue'
+import TimeTab from '../pages/time/TimeTab.uvue'
+import LifeTab from '../pages/life/LifeTab.uvue'
+import ProfileTab from '../pages/profile/ProfileTab.uvue'
+import { useTabWindow } from '../services/tab-window.ts'
+import { themeClass } from '../services/theme.ts'
+
+const { current, visited } = useTabWindow().host
+</script>
+
+<template>
+  <view class="tab-window" :class="themeClass('tab-window')">
+    <view v-if="visited['pages/home/index']" class="tab-panel" :class="{ 'tab-panel-hidden': current !== 'pages/home/index' }" :aria-hidden="current !== 'pages/home/index'"><HomeTab /></view>
+    <view v-if="visited['pages/time/index']" class="tab-panel" :class="{ 'tab-panel-hidden': current !== 'pages/time/index' }" :aria-hidden="current !== 'pages/time/index'"><TimeTab /></view>
+    <view v-if="visited['pages/life/index']" class="tab-panel" :class="{ 'tab-panel-hidden': current !== 'pages/life/index' }" :aria-hidden="current !== 'pages/life/index'"><LifeTab /></view>
+    <view v-if="visited['pages/profile/index']" class="tab-panel" :class="{ 'tab-panel-hidden': current !== 'pages/profile/index' }" :aria-hidden="current !== 'pages/profile/index'"><ProfileTab /></view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../styles/theme-tokens' as *;
+.tab-window { position: relative; height: 100%; background-color: $theme-page-light; }
+.tab-window-dark { background-color: $theme-page-dark; }
+.tab-panel { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+// 不卸载 scroll-view，也不把布局尺寸清零。隐藏的页面不参与点击和无障碍导航。
+.tab-panel-hidden { visibility: hidden; pointer-events: none; }
+</style>

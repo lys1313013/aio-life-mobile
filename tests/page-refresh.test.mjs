@@ -48,7 +48,7 @@ const lockedMenuPaths=url=>{access.url=url;return access.paths},isMenuUnlocked=(
     ? adminRefresh(module.usePageRefresh, load, loading, error, ref(specs[adminKind]))
     : module.usePageRefresh(load, { loading: () => loading.value, error: () => error.value, keys: () => ['fixture-goals-' + id] }))
   return {
-    session, loading, error, rows, access, refresh,
+    session, loading, error, rows, access, refresh, currentPageAccess: module.currentPageAccess,
     get calls() { return calls },
     async show() { hooks.show.forEach(fn => fn()); await refresh(); await nextTick(); await nextTick() },
     hide() { hooks.hide.forEach(fn => fn()); generation++ },
@@ -56,6 +56,21 @@ const lockedMenuPaths=url=>{access.url=url;return access.paths},isMenuUnlocked=(
     close() { scope.stop(); delete globalThis.__pageRefreshFixtures[id] },
   }
 }
+test('同窗切换按实际面板校验锁状态，不继承入口页的路由和参数', async () => {
+  const f = await fixture()
+  try {
+    f.access.options = { kind: 'read' }
+    f.access.paths = ['/time/time-tracker']
+    f.access.unlocked = false
+    assert.deepEqual(f.currentPageAccess('pages/time/index'), { signature: '/time/time-tracker:false', expired: true })
+    assert.equal(f.access.url, '/pages/time/index')
+    f.access.unlocked = true
+    assert.equal(f.currentPageAccess('/pages/profile/index').expired, false)
+    assert.equal(f.access.url, '/pages/profile/index')
+    f.currentPageAccess()
+    assert.equal(f.access.url, '/pages/tasks/goals?kind=read')
+  } finally { f.close() }
+})
 for (const adminKind of ['access', 'operation']) {
   test(`${adminKind} 只读日志首次进入自动加载，返回复用，失败后可恢复`, async () => {
     const f = await fixture({ adminKind, fail: true })

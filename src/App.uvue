@@ -17,9 +17,19 @@ onLaunch(() => installPageMotion(pageRouter))
 // #ifdef MP-WEIXIN
 import { installMiniProgramUpdates } from './services/mini-program-updates.ts'
 import { cancelTabTransition } from './services/weixin-tab-bar.ts'
+import { installWeixinTabSwitch } from './services/tab-window.ts'
 // #endif
 
-onLaunch(() => { installUnlockLifecycle(needsMenuCheck, checkMenuAccess); initializeTheme(); restoreSession(); installMenuAccessWarmup() })
+onLaunch(() => {
+  installUnlockLifecycle(needsMenuCheck, checkMenuAccess)
+  // #ifdef MP-WEIXIN
+  // 必须在菜单权限校验后处理同窗切换，任何入口都不能跳过校验。
+  installWeixinTabSwitch()
+  // #endif
+  initializeTheme()
+  restoreSession()
+  installMenuAccessWarmup()
+})
 // #ifdef MP-WEIXIN
 onLaunch(() => installMiniProgramUpdates(uni))
 onHide(cancelTabTransition)
@@ -95,7 +105,6 @@ onHide(invalidateUnlocks)
   justify-content: center;
 }
 .primary-disabled { opacity: 0.65; }
-.error-text { @include type-style('label');  color: #b74437; }
 
 .icon-button {
   width: 42px;
@@ -117,23 +126,9 @@ onHide(invalidateUnlocks)
   .page-dark { background-color: $theme-page-dark; }
   .ink-dark, .brand-name-dark { color: #e4ece6; }
   .muted-dark { color: #a0afa5; }
-  .error-text-dark { color: #ffb4a8; }
   .icon-button-dark { background-color: #28372d; color: #abd4b9; }
 
-.tab-page { flex: 1; height: 100%; background-color: $theme-page-light; }
-/* #ifdef APP */
-.tab-page { transition: background-color 800ms ease-in; }
-/* #endif */
-.tab-scroll { flex: 1; height: 0; }
-.tab-content { width: 100%; max-width: $space-contentMax; align-self: center; padding: $space-page; padding-bottom: calc($space-page + env(safe-area-inset-bottom)); }
-.state-card { background-color: $theme-surface-light; border-radius: 16px; padding: $space-section $space-card; align-items: center; }
-.muted-text { @include type-style('label');  color: #8b8f99; }
-.empty-title { @include type-style('body');  color: #52525b; margin-bottom: $space-inline; }
-.text-action { @include type-style('body'); padding: $space-detail $space-card; margin-top: $space-section; border: 0; background-color: transparent; color: #5b8ff9; }
-
-  .tab-page-dark { background-color: $theme-page-dark; }
-  .state-card-dark { background-color: $theme-surface-dark; }
-  .empty-title-dark { color: #d4d4d8; }
+@include tab.page-frame;
 
 /* #ifdef MP-WEIXIN */
 // 微信切换页面时会先绘制宿主 page；底色不能等业务组件挂载后才填充。

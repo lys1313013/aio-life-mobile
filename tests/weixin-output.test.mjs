@@ -33,6 +33,27 @@ function fixture(t) {
   return { root, staging, destination, write, cleanup };
 }
 
+test('微信 Tab 保留入口解锁，其他面板和编辑器的占位随实际引用移动', t => {
+  const f = fixture(t);
+  f.write('components/WeixinTabWindow.json', JSON.stringify({
+    usingComponents: { 'home-tab': '../pages/home/HomeTab' },
+  }));
+  f.write('pages/home/index.json', JSON.stringify({
+    usingComponents: { 'secondary-unlock': '../../components/SecondaryUnlock' },
+    componentPlaceholder: { 'secondary-unlock': 'view', editor: 'view' },
+  }));
+  f.write('pages/home/HomeTab.json', JSON.stringify({ usingComponents: { editor: './Editor' } }));
+  const placeholders = name => JSON.parse(fs.readFileSync(path.join(f.destination, name))).componentPlaceholder;
+  publishWeixinOutput(f.staging, f.destination);
+  assert.deepEqual(placeholders('pages/home/index.json'), { 'secondary-unlock': 'view' });
+  assert.deepEqual(placeholders('pages/home/HomeTab.json'), { editor: 'view' });
+  assert.deepEqual(placeholders('components/WeixinTabWindow.json'), { 'home-tab': 'view' });
+  assert.equal(publishWeixinOutput(f.staging, f.destination), 0);
+  f.write('pages/home/HomeTab.json', JSON.stringify({ usingComponents: {} }));
+  assert.throws(() => publishWeixinOutput(f.staging, f.destination), /占位组件未注册/);
+  assert.deepEqual(placeholders('pages/home/HomeTab.json'), { editor: 'view' });
+});
+
 test('完整产物先验证再同步，未变化的主题和资源不重写，私有设置不被覆盖', t => {
   const f = fixture(t);
   publishWeixinOutput(f.staging, f.destination);

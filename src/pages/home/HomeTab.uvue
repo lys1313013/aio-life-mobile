@@ -1,0 +1,1803 @@
+<script setup lang="ts">
+import ModalMotion from "../../components/ModalMotion.uvue";
+import TabPage from '../../components/TabPage.uvue'
+import { useTabBarScroll } from '../../services/tab-bar-scroll.ts'
+import { appTextColor } from '../../services/app-layout.ts'
+
+import { buttonLabelClasses } from '../../services/button-label.ts'
+import LoadingIndicator from '../../components/LoadingIndicator.uvue'
+import HomeOverviewSkeleton from './HomeOverviewSkeleton.uvue';
+import TimeCardPager from './TimeCardPager.uvue'
+import TimeCardSkeleton from './TimeCardSkeleton.uvue'
+import BusinessCards from './BusinessCards.uvue'
+import SummaryHomeCard from './SummaryHomeCard.uvue'
+import FinanceCalendarCard from './FinanceCalendarCard.uvue'
+import WereadRecentCard from './WereadRecentCard.uvue'
+import WereadStatsCard from './WereadStatsCard.uvue'
+import QuickNavEditor from './QuickNavEditor.uvue'
+import HomeCardSortCell from './HomeCardSortCell.uvue'
+import HomeListSkeleton from './HomeListSkeleton.uvue'
+import { useHomeCardOrder } from './services/use-home-card-order.ts'
+import { mergeVisibleCardOrder } from './services/home-card-order.ts'
+import AppIcon from '../../components/AppIcon.uvue'
+import AdaptiveModal from '../../components/AdaptiveModal.uvue'
+import MobileButton from '../../components/MobileButton.uvue'
+// #ifndef MP-WEIXIN
+import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
+// #endif
+import { isDark, themeClass } from '../../services/theme.ts'
+import { useTabPanel } from '../../services/tab-window.ts'
+const tab = useTabPanel('pages/home/index')
+const { refreshTheme, onShow, onHide, onUnload, onResize } = tab
+const { onTabScroll, onTabPull, tabBarInset } = useTabBarScroll(tab)
+import { nextTick, computed, getCurrentInstance, reactive, ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import { homeCards, homeCardPreferences } from '../../services/home-cards.ts'
+import { homeDataRevision } from '../../services/home-refresh.ts'
+import { bindingNavigationRevision } from '../../services/binding-navigation.ts'
+import { cachedMenuAccess, loadMenuAccess } from '../../services/menu-access-cache.ts'
+import { createHomeRefreshScheduler, homeSectionRefreshSeconds } from './services/refresh-scheduler.ts'
+import { openExternalLink } from '../../services/external-link.ts'
+import { isMenuUnlocked } from '../../services/secondary-lock.ts'
+import { unlockHomeCard } from './services/card-unlock.ts'
+import DashboardAction from '../../components/DashboardAction.uvue'
+import { menuVisuals, menuVisualState } from '../../services/menu-visuals.ts'
+import DashboardSection from '../../components/DashboardSection.uvue'
+// #ifndef WEB
+import PageHeader from '../../components/PageHeader.uvue'
+// #endif
+import { fetchUser, request } from '../../services/api.ts'
+import { restoreSession, session } from '../../services/session.ts'
+import {
+  getOverview,
+  getCard,
+  getQuickLinks,
+  getThoughts,
+  getWatched,
+  getExercises,
+  getCommits,
+  getGithubProfile,
+  getDateRecords,
+  getTime,
+} from '../../services/dashboard.ts'
+import type {
+  OverviewCard,
+  QuickLink,
+  Thought,
+  WatchedTask,
+  ExercisePage,
+  Commit,
+  Category,
+  TimeRecord,
+} from '../../services/dashboard.ts'
+import TimeRecordEditor from '../../components/TimeRecordEditor.uvue'
+import RecordCreateModal from './RecordCreateModal.uvue'
+import WatchedTaskEditModal from './WatchedTaskEditModal.uvue'
+import { takeRecordChange } from '../../services/time-changes.ts'
+import { elapsedSinceRecord, shiftDate } from '../../services/time-format.ts'
+import { homeLayout } from './services/home-layout.ts'
+import { todayDate } from '../../services/dashboard.ts'
+import { durationLabel, timeSummary } from '../../services/dashboard-format.ts'
+import { openBusinessLink } from '../../services/navigation.ts'
+import { lockedMenuPaths, nativeDestination } from '../../services/life-catalog.ts'
+import LifeMenuIcon from '../../components/LifeMenuIcon.uvue'
+import CategoryIcon from '../../components/CategoryIcon.uvue'
+import spacing from '../../styles/spacing.json'
+import typography from '../../styles/typography.json'
+import { readQuickLinks } from '../../services/life-catalog.ts'
+
+const viewportWidth = ref(uni.getWindowInfo().windowWidth)
+const overviewLayout = computed(() => homeLayout(viewportWidth.value))
+const overviewCardStyle = computed(() => ({ height: overviewLayout.value.overviewHeight + 'px' }))
+const quickNavEditing = ref(false)
+const quickNavBusy = ref(false)
+const quickNavDragging = ref(false)
+const quickNavStartPicker = ref(false)
+const quickNavSaveSignal = ref(0)
+const quickIconSize = computed(() => viewportWidth.value < 640 ? 20 : 24)
+onResize(event => { viewportWidth.value = event.size.windowWidth; cardOrder.cancel(); timeSwipe.cancel() })
+const businessSorting = ref(false)
+const businessVisibility = reactive<Record<string, boolean>>({})
+const cardToHide = ref<{ key: string; title: string } | null>(null)
+const hideError = ref('')
+// 两项偏好与 Web 共享，首页合并展示时沿用最近阅读的排序位置。
+const mergeWeread = computed(() => homeCards.enabled('section.weread') && homeCards.enabled('section.weread-stats')
+  && !!menuVisualState.cards['section.weread']?.menuId && !!menuVisualState.cards['section.weread-stats']?.menuId)
+const hidingCard = computed(() => cardToHide.value != null && (!!homeCardPreferences.toggling[cardToHide.value.key]
+  || (cardToHide.value.key === 'section.weread' && !!homeCardPreferences.toggling['section.weread-stats'])))
+const orderDisabled = computed(() => !businessActive.value || homeCardPreferences.loading || !!homeCardPreferences.busy || loading.value || businessSorting.value || quickNavEditing.value)
+const orderSignature = () => homeCardPreferences.items.map(item => item.cardKey + ':' + item.isEnabled + ':' + item.sortOrder).join('|')
+const cardOrder = useHomeCardOrder({
+  bottomInset: tabBarInset,
+  rows: group => group === 'section' ? homeSections.value.filter(sectionVisible) : overviewOrderRows.value,
+  disabled: () => orderDisabled.value || !!cardToHide.value,
+  signature: orderSignature,
+  openActions: openCardActions,
+  save: async (group, visibleKeys) => {
+    try { await homeCards.reorder(group, mergeVisibleCardOrder(homeCardPreferences.items, group, visibleKeys)) }
+    catch (error) { if (active) uni.showToast({ title: error.message || '排序保存失败，请重试', icon: 'none' }) }
+  },
+})
+function openCardActions(key: string) {
+  if (!active || orderDisabled.value || cardToHide.value) return
+  const card = homeCardPreferences.items.find(item => item.cardKey === key && item.isEnabled === 1)
+  if (!card) return
+  hideError.value = ''
+  cardToHide.value = { key, title: card.title }
+}
+async function hideCard() {
+  const card = cardToHide.value
+  if (!active || !card || hidingCard.value) return
+  hideError.value = ''
+  const owner = session.token
+  let statsHidden = false
+  try {
+    if (card.key === 'section.weread' && mergeWeread.value) {
+      statsHidden = await homeCards.toggle('section.weread-stats', false, { optimistic: false })
+      if (!statsHidden) throw Error('阅读统计移除失败，请重试')
+    }
+    const saved = await homeCards.toggle(card.key, false, { optimistic: false })
+    if (!saved) throw Error('移除失败，请重试')
+    if (cardToHide.value === card) cardToHide.value = null
+  } catch (error) {
+    // 服务端按单项写入，第二项失败时恢复第一项。
+    if (statsHidden && session.token === owner) {
+      const restored = await homeCards.toggle('section.weread-stats', true, { optimistic: false }).catch(() => false)
+      if (!restored) {
+        if (cardToHide.value === card) hideError.value = '仅移除了阅读统计，请重试'
+        return
+      }
+    }
+    if (cardToHide.value === card) hideError.value = error.message || '移除失败，请重试'
+  }
+}
+// 原生模板通过顶层 ref 绑定滚动位置，避免嵌套 ref 在跨线程解包后读取 .value 得到 undefined。
+const cardScrollTop = cardOrder.scrollTop
+const homeInstance = getCurrentInstance()
+let dashboardScrollTop = 0
+let scrollBeforeHide: number | null = null
+function dashboardScrolled(event) {
+  cardOrder.scrolled(event)
+  if (!cardOrder.dragging.value) onTabScroll(event)
+  if (pageShown && Number.isFinite(event.detail.scrollTop)) dashboardScrollTop = Math.max(0, event.detail.scrollTop)
+}
+async function restoreDashboardScroll() {
+  const target = scrollBeforeHide
+  scrollBeforeHide = null
+  if (target == null || !session.token) return
+  const generation = homeGeneration
+  const current = () => pageShown && active && generation === homeGeneration && !workspaceLocked.value
+  await nextTick()
+  if (!current()) return
+  const query = uni.createSelectorQuery().in(homeInstance?.proxy)
+  query.select('.dashboard-scroll').scrollOffset()
+  query.exec(result => {
+    if (!current()) return
+    const scrollTop = result?.[0]?.scrollTop
+    if (scrollTop == null || Math.abs(scrollTop - target) < spacing.hairline) return
+    // 重复返回同一位置时，先同步实际滚动值，再下发原位置。
+    cardScrollTop.value = scrollTop
+    nextTick(() => { if (current()) cardScrollTop.value = target })
+  })
+}
+watch(orderSignature, () => cardOrder.cancel())
+// 配置先于用户资料或菜单返回时，尚未发起请求的卡片也应显示首屏骨架。
+function sectionPending(state: typeof states.time) {
+  return !state.loaded && !state.error && !state.locked && (loading.value || state.loading)
+}
+function sectionVisible(section) {
+  if (section.cardKey === 'section.watched') return sectionPending(states.watched) || !!states.watched.error || states.watched.locked || watched.value.length > 0
+  if (section.cardKey === 'section.exercise') return sectionPending(states.exercise) || !!states.exercise.error || states.exercise.locked || exercise.value.days.length > 0
+  return (section.cardKey !== 'section.github' || githubBound.value) && businessVisibility[section.cardKey] !== false
+}
+const businessCardRefs = ref<Record<string, any>>({})
+const homeSections = computed(() => cardOrder.ordered('section', homeCardPreferences.items.filter(item =>
+  item.group === 'section' && item.isEnabled && !(mergeWeread.value && item.cardKey === 'section.weread-stats'))))
+const sectionEnabled = (key: string) => homeCards.enabled('section.' + (key === 'commits' ? 'github' : key))
+const businessActive = ref(false)
+const workspaceLocked = ref(false)
+const loading = ref(false)
+// 排序须等待整页布局稳定；卡片交互只等待公共准备完成，不能被其他卡片的慢请求禁用。
+const interactionDisabled = computed(() => !businessActive.value || !!homeCardPreferences.busy || businessSorting.value || quickNavEditing.value || !!cardOrder.dragging.value)
+const refreshing = ref(false)
+async function pullRefresh() {
+  if (refreshing.value) return
+  refreshing.value = true
+  await nextTick()
+  try { if (refreshTask) await refreshTask; await refresh() } finally { refreshing.value = false }
+}
+const errorText = ref('')
+const cards = ref<OverviewCard[]>([])
+const overview = reactive({ loading: false, error: '', loaded: false })
+const savedQuickLinks = ref<QuickLink[]>([])
+const links = computed(() => savedQuickLinks.value.filter(item => item.isEnabled === 1
+  && !menuVisualState.bindingRequiredPaths.includes(item.path)))
+function openQuickNavEditor(startPicker = false) {
+  if (!states.links.loaded || quickNavEditing.value) return
+  sectionVersions.links = (sectionVersions.links || 0) + 1
+  states.links.loading = false
+  quickNavStartPicker.value = startPicker
+  quickNavBusy.value = false
+  quickNavEditing.value = true
+}
+function cancelQuickNavEditor() {
+  if (quickNavBusy.value) return
+  quickNavEditing.value = false
+  quickNavDragging.value = false
+  quickNavBusy.value = false
+}
+function quickNavSaved(items: QuickLink[]) {
+  savedQuickLinks.value = readQuickLinks(items)
+  sectionVersions.links = (sectionVersions.links || 0) + 1
+  states.links.loading = false
+  states.links.error = ''
+  states.links.loaded = true
+  states.links.revision = homeDataRevision('links')
+  quickNavEditing.value = false
+  quickNavDragging.value = false
+  quickNavBusy.value = false
+  homeScheduler.settled('section.links')
+}
+const thoughts = ref<Thought[]>([])
+const watched = ref<WatchedTask[]>([])
+const exercise = ref<ExercisePage>({ days: [] })
+const commits = ref<Commit[]>([])
+const time = ref(timeSummary([], []))
+// 与 Web 一致的响应式上限；多列等高，单列按首屏内容量收缩。
+const cardHeightLimit = computed(() => viewportWidth.value >= 1024 ? 280 : viewportWidth.value >= 640 ? 250 : 240)
+const multiColumnCardHeight = computed(() => viewportWidth.value >= 768 ? cardHeightLimit.value : undefined)
+const thoughtRowHeight = spacing.compactRowMin
+const commitRowHeight = computed(() => Math.max(spacing.controlMin,
+  (viewportWidth.value >= 768 ? typography.roles.body.lineHeight + typography.roles.label.lineHeight
+    : typography.roles['caption-strong'].lineHeight + typography.roles.caption.lineHeight)
+  + spacing.detail * 3))
+const quickRowHeight = computed(() => quickIconSize.value + typography.roles.caption.lineHeight + spacing.detail + spacing.inline * 2
+  + (links.value.some(link => !nativeDestination(link.path)) ? typography.roles['chart-label'].lineHeight + spacing.micro : 0))
+function sectionInset(_section: string) {
+  return spacing.controlMin + spacing.card + spacing.hairline * 2
+}
+function sectionHeight(section: string) {
+  if (multiColumnCardHeight.value != null) return multiColumnCardHeight.value
+  const limit = cardHeightLimit.value
+  const inset = sectionInset(section)
+  if (section === 'links') {
+    const body = links.value.length ? Math.ceil(links.value.length / 5) * quickRowHeight.value
+      : 32 + typography.roles.caption.lineHeight + spacing.controlMin + spacing.card * 2
+    return Math.min(limit, inset + body)
+  }
+  if (section === 'thoughts') {
+    const body = states.thoughts.loaded && thoughts.value.length === 0 ? 32 + typography.roles.caption.lineHeight + spacing.card * 2
+      : Math.max(1, states.thoughts.loaded ? thoughts.value.length : 2) * thoughtRowHeight
+    return Math.min(limit, inset + body)
+  }
+  if (section === 'exercise') return Math.min(limit, inset + Math.max(1, states.exercise.loaded ? exercise.value.days.reduce((count, day) => count + day.items.length, 0) : 3) * 40)
+  if (section === 'commits') return Math.min(limit, inset + Math.max(1, states.commits.loaded ? commits.value.length : 2) * commitRowHeight.value)
+  return limit
+}
+const timeDate = ref('')
+// 空值跟随今天；历史日期独立保存，周期刷新仍读取正在浏览的日期。
+const selectedTimeDate = ref('')
+type TimeSummary = ReturnType<typeof timeSummary>
+type TimeDaySnapshot = { summary: TimeSummary; loadedAt: number }
+const timeDays = ref<Record<string, TimeDaySnapshot>>({})
+const timeSummaries = computed(() => {
+  const summaries: Record<string, TimeSummary> = {}
+  for (const date of Object.keys(timeDays.value)) summaries[date] = timeDays.value[date].summary
+  if (timeDate.value) summaries[timeDate.value] = time.value
+  return summaries
+})
+const timePreloads = new Map<string, Promise<TimeRecord[]>>()
+let timeCategories: Category[] = []
+let timeCacheRevision = -1
+function clearTimeDays() {
+  timeDays.value = {}
+  timePreloads.clear()
+  timeCategories = []
+  timeCacheRevision = -1
+}
+function syncTimeCacheRevision(revision: number) {
+  if (timeCacheRevision === revision) return
+  clearTimeDays()
+  timeCacheRevision = revision
+}
+function rememberTimeDay(date: string, summary: TimeSummary) {
+  timeDays.value = { ...timeDays.value, [date]: { summary, loadedAt: Date.now() } }
+}
+function prefetchTimeNeighbours() {
+  const date = timeDate.value, today = todayDate(), token = session.token
+  const revision = homeDataRevision('time'), generation = homeGeneration
+  if (!date || !active || !token || !sectionEnabled('time') || states.time.loading || states.time.locked
+    || states.time.revision !== revision || blockedHomePath(sectionRoutes.time)) return
+  const neighbours = [shiftDate(date, -1), shiftDate(date, 1)].filter(day => day <= today)
+  const window = [date, ...neighbours]
+  timeDays.value = Object.fromEntries(Object.entries(timeDays.value).filter(([day]) => window.includes(day)))
+  for (const day of neighbours) {
+    if (timeDays.value[day] || timePreloads.has(day)) continue
+    const preload = getDateRecords(day, true)
+    timePreloads.set(day, preload)
+    // #ifdef MP-WEIXIN
+    tab.preload?.sharePrevious(day, preload)
+    // #endif
+    // 翻到仍在预取的日期时复用请求；预取失败只在该日实际被选中后提示。
+    void preload.then(records => {
+      if (timePreloads.get(day) !== preload || !isCurrent(token) || generation !== homeGeneration
+        || revision !== homeDataRevision('time') || !sectionEnabled('time') || blockedHomePath(sectionRoutes.time)) return
+      if (day === timeDate.value || day === shiftDate(timeDate.value, -1) || day === shiftDate(timeDate.value, 1))
+        rememberTimeDay(day, timeSummary(timeCategories, records))
+    }, () => {}).finally(() => {
+      if (timePreloads.get(day) === preload) timePreloads.delete(day)
+    })
+  }
+}
+const timeDayLabel = computed(() => !timeDate.value || timeDate.value === todayDate() ? '今日' : timeDate.value)
+type TimePagerHandle = { cancel: () => void; ignoreClick: () => boolean }
+const timePager = ref<TimePagerHandle | null>(null)
+// 卡片位于 v-for 内；函数 ref 保留唯一的时迹组件实例，避免字符串 ref 收集成数组。
+function setTimePager(instance: TimePagerHandle | null) { timePager.value = instance }
+const timeSwipe = {
+  cancel: () => timePager.value?.cancel(),
+  ignoreClick: () => timePager.value?.ignoreClick() || false,
+}
+function changeTimeDate(date: string) {
+  if (blockedHomePath(sectionRoutes.time)) { lockSection('time'); return }
+  syncTimeCacheRevision(homeDataRevision('time'))
+  selectedTimeDate.value = date === todayDate() ? '' : date
+  const cached = timeDays.value[date]
+  if (cached) {
+    time.value = cached.summary
+    timeDate.value = date
+    states.time.error = ''
+    if (Date.now() - cached.loadedAt < homeSectionRefreshSeconds.time * 1000) {
+      prefetchTimeNeighbours()
+      return
+    }
+  }
+  void loadSection('time', true, 'reuse-preload')
+}
+function refreshTimeSection() { return loadSection('time', false, 'refresh-neighbours') }
+const timeChartActive = ref(tab.initial)
+const nowMinutes = ref(0)
+let minuteTimer: ReturnType<typeof setInterval> | null = null
+function tickTime() {
+  const now = new Date()
+  nowMinutes.value = now.getHours() * 60 + now.getMinutes()
+  if (dependenciesLoadedAt.value) discardExpiredHomeContent()
+  if (active && !selectedTimeDate.value && timeDate.value && timeDate.value !== todayDate()) void loadSection('time', true)
+}
+const timeElapsed = computed(() => {
+  if (timeDate.value !== todayDate()) return ''
+  const minutes = elapsedSinceRecord(time.value.recent, nowMinutes.value)
+  return minutes == null ? '' : durationLabel(minutes)
+})
+const timeEditor = ref<{ recordId: string; initialDate: string } | null>(null)
+const recordCreateKind = ref<'think' | 'exercise' | null>(null)
+const thoughtEditId = ref('')
+const watchedEditor = ref<WatchedTask | null>(null)
+const editVersions = { thoughts: 0, watched: 0 }
+function openTimeRecord(id = '') {
+  // 加号和快捷入口不在滑动内容区内，只拦截拖动后的记录点击。
+  if (states.time.loading || (id && timeSwipe.ignoreClick())) return
+  timeEditor.value = { recordId: id, initialDate: timeDate.value || todayDate() }
+}
+function closeTimeEditor() {
+  timeEditor.value = null
+  if (takeRecordChange()) {
+    loadSection('time', true); loadSection('exercise', true)
+    const card = cards.value.find(item => item.type === 'EXERCISE')
+    if (card) loadCard(card, true)
+  }
+}
+const states = reactive({
+  time: { loading: false, error: '', loaded: false, locked: false, revision: -1 },
+  links: { loading: false, error: '', loaded: false, locked: false, revision: -1 },
+  thoughts: { loading: false, error: '', loaded: false, locked: false, revision: -1 },
+  watched: { loading: false, error: '', loaded: false, locked: false, revision: -1 },
+  exercise: { loading: false, error: '', loaded: false, locked: false, revision: -1 },
+  commits: { loading: false, error: '', loaded: false, locked: false, revision: -1 },
+})
+const watchedAutoHeight = computed(() => viewportWidth.value < 768)
+const thoughtsAutoHeight = computed(() => viewportWidth.value < 768 && states.thoughts.loaded && thoughts.value.length > 0)
+const githubBound = ref(false)
+const githubProfile = ref('')
+const visibleCards = computed(() =>
+  cardOrder.ordered('overview', cards.value.filter(
+    (item) =>
+      homeCards.enabled('overview.' + item.type.toLowerCase()) && (item.loading || item.error || item.locked || (item.value !== '' && item.value != null)),
+  ).sort((a, b) => homeCards.order('overview.' + a.type.toLowerCase()) - homeCards.order('overview.' + b.type.toLowerCase())), item => 'overview.' + item.type.toLowerCase()),
+)
+const overviewOrderRows = computed(() => !overview.loaded ? homeCardPreferences.items.filter(item => item.group === 'overview' && item.isEnabled) : visibleCards.value.map(item => ({ cardKey: 'overview.' + item.type.toLowerCase() })))
+watch(() => visibleCards.value.map(item => item.type).sort().join('|') + homeSections.value.filter(sectionVisible).map(item => item.cardKey).sort().join('|'), () => cardOrder.cancel())
+const moreExercise = ref(false)
+const moreCommits = ref(false)
+const moreErrors = reactive({ exercise: '', commits: '' })
+const commitPage = ref(1)
+const hasMoreCommits = ref(false)
+const pageVersions = { exercise: 0, commits: 0 }
+const sectionVersions: Record<string, number> = {}
+const cardTouchY = { exercise: 0, commits: 0 }
+function startCardSwipe(key: string, event) { cardTouchY[key] = event.touches[0]?.clientY || 0 }
+function finishCardSwipe(key: string, event) {
+  if (cardOrder.dragging.value) return
+  const distance = cardTouchY[key] - (event.changedTouches[0]?.clientY || 0)
+  const inset = sectionInset(key)
+  const rowsHeight = key === 'exercise'
+    ? exercise.value.days.reduce((count, day) => count + day.items.length, 0) * 40
+    : commits.value.length * commitRowHeight.value
+  // 内容不足一屏时没有 scrolltolower，仍支持在卡片上向上滑动加载。
+  if (distance > 40 && rowsHeight <= sectionHeight(key) - inset) maybeLoadMore(key)
+}
+function maybeLoadMore(key: string) {
+  if (!moreErrors[key]) loadMore(key)
+}
+let refreshTask: Promise<void> | null = null
+const HOME_DEPENDENCIES_TTL_MS = 60 * 60 * 1000
+const dependenciesLoadedAt = ref(0)
+// 暂停请求时保留已经建立的布局，首次准备失败则结束骨架展示。
+const businessLayoutVisible = computed(() => loading.value || dependenciesLoadedAt.value > 0)
+const showHomeCards = computed(() => !workspaceLocked.value && homeCardPreferences.ready && businessLayoutVisible.value)
+let preferencesRevision = -1
+let profileRevision = -1
+let overviewRevision = -1
+const cardRevisions: Record<string, number> = {}
+const cardVersions: Record<string, number> = {}
+const homeScheduler = createHomeRefreshScheduler()
+let pageShown = tab.initial
+let browserVisible = true
+// #ifdef WEB
+browserVisible = document.visibilityState !== 'hidden'
+// #endif
+let homeGeneration = 0
+let active = tab.initial
+let redirecting = false
+watch(() => session.token, () => {
+  timeEditor.value = null
+  cardToHide.value = null
+  scrollBeforeHide = null; dashboardScrollTop = 0; cardScrollTop.value = 0
+  cardOrder.cancel(); homeScheduler.clear()
+  githubProfile.value = ''
+  homeGeneration++; refreshTask = null; cards.value = []; githubBound.value = false
+  businessActive.value = false; workspaceLocked.value = false; overview.loading = false; overview.loaded = false
+  dependenciesLoadedAt.value = 0; timeDate.value = ''; selectedTimeDate.value = ''; clearTimeDays(); timeSwipe.cancel(); loading.value = false
+  preferencesRevision = profileRevision = overviewRevision = -1
+  for (const key of Object.keys(cardRevisions)) delete cardRevisions[key]
+  for (const key of Object.keys(states)) { states[key].loading = false; states[key].error = ''; states[key].loaded = false; states[key].locked = false; states[key].revision = -1 }
+  savedQuickLinks.value = []; thoughts.value = []; watched.value = []; commits.value = []
+  exercise.value = { days: [] }; time.value = timeSummary([], [])
+}, { flush: 'sync' })
+
+function goLogin() {
+  if (redirecting) return
+  redirecting = true
+  active = false
+  uni.reLaunch({ url: '/pages/login/index' })
+}
+function handleError(error): string {
+  if (error.name === 'SessionExpiredError') {
+    if (active) {
+      uni.showToast({ title: '登录已过期，请重新登录', icon: 'none' })
+      goLogin()
+    }
+    return ''
+  }
+  return error.message || '加载失败，请重试'
+}
+function isCurrent(token: string) {
+  return active && session.token === token
+}
+const sectionRoutes: Record<string, string[]> = {
+  time: ['/pages/time/index', '/pages/time/dashboard', '/pages/categories/index'],
+  thoughts: ['/pages/records/notes?kind=think'], watched: ['/pages/tasks/todo'],
+  exercise: ['/pages/records/exercise'], commits: ['/pages/coding/github'], links: [],
+}
+const cardRoutes: Record<string, string> = {
+  EXERCISE: '/pages/records/exercise', GITHUB: '/pages/coding/github', LEETCODE: '/pages/coding/leetcode',
+  READ: '/pages/records/weread', WEREAD: '/pages/records/weread', TIME_TRACKER: '/pages/time/index',
+}
+function blockedHomePath(paths: string[], config = cachedMenuAccess()) {
+  if (!config) return '/pages/home/index'
+  return ['/pages/home/index', ...paths].flatMap(url => lockedMenuPaths(url, config.menus, config.ids))
+    .find(path => !isMenuUnlocked(path)) || ''
+}
+async function requireHomeAccess(paths: string[]) {
+  const config = await loadMenuAccess(path => request(path, 'GET', null, true, null, true))
+  const path = blockedHomePath(paths, config)
+  if (path) { const error = new Error('需要二级密码验证'); error.name = 'SecondaryLockRequiredError'; throw error }
+}
+function lockSection(key: string) {
+  sectionVersions[key] = (sectionVersions[key] || 0) + 1
+  Object.assign(states[key], { loaded: true, locked: true, loading: false, error: '', revision: -1 })
+  if (key === 'time') { time.value = timeSummary([], []); timeDate.value = ''; selectedTimeDate.value = ''; clearTimeDays(); timeSwipe.cancel(); timeEditor.value = null }
+  if (key === 'thoughts') { thoughts.value = []; if (recordCreateKind.value === 'think') { recordCreateKind.value = null; thoughtEditId.value = '' } }
+  if (key === 'watched') { watched.value = []; watchedEditor.value = null }
+  if (key === 'exercise') { exercise.value = { days: [] }; if (recordCreateKind.value === 'exercise') recordCreateKind.value = null }
+  if (key === 'commits') { commits.value = []; githubProfile.value = '' }
+  if (key === 'links') savedQuickLinks.value = []
+  homeScheduler.set('section.' + key, 0, () => {})
+  if (key === 'exercise' || key === 'commits') {
+    pageVersions[key]++; moreErrors[key] = ''
+    if (key === 'exercise') moreExercise.value = false
+    else moreCommits.value = false
+  }
+}
+function lockCard(card: OverviewCard) {
+  cardVersions[card.type] = (cardVersions[card.type] || 0) + 1
+  Object.assign(card, { value: '', totalValue: '', locked: true, loading: false, error: '' })
+  if (card.type === 'GITHUB') githubProfile.value = ''
+  homeScheduler.set('overview.' + card.type, 0, () => {})
+}
+function discardExpiredHomeContent() {
+  for (const key of Object.keys(states)) {
+    if (!states[key].locked && blockedHomePath(sectionRoutes[key])) lockSection(key)
+  }
+  for (const card of cards.value) {
+    if (!card.locked && blockedHomePath(cardRoutes[card.type] ? [cardRoutes[card.type]] : [])) lockCard(card)
+  }
+  for (const card of Object.values(businessCardRefs.value)) card?.checkAccess?.()
+  syncHomeSchedule()
+}
+function syncHomeSchedule() {
+  for (const [key, seconds] of Object.entries(homeSectionRefreshSeconds)) {
+    homeScheduler.set('section.' + key, sectionEnabled(key) && !states[key].locked
+      && (key !== 'commits' || githubBound.value) ? seconds : 0, () => {
+      if (!orderDisabled.value && !taskBusy.value && !timeEditor.value && !recordCreateKind.value && !watchedEditor.value) return loadSection(key)
+    })
+  }
+  for (const type of Object.keys(cardRevisions)) {
+    if (!cards.value.some(card => card.type === type)) homeScheduler.set('overview.' + type, 0, () => {})
+  }
+  for (const card of cards.value) {
+    homeScheduler.set('overview.' + card.type, homeCards.enabled('overview.' + card.type.toLowerCase()) && !card.locked ? card.refreshInterval : 0,
+      () => { if (!orderDisabled.value) return loadCard(card) })
+  }
+}
+function showHome() {
+  active = true
+  timeChartActive.value = true
+  restoreSession()
+  if (!session.token) { goLogin(); return }
+  if (dependenciesLoadedAt.value) discardExpiredHomeContent()
+  tickTime()
+  if (minuteTimer) clearInterval(minuteTimer)
+  minuteTimer = setInterval(tickTime, 60000)
+  const recordChange = takeRecordChange()
+  if (workspaceLocked.value || blockedHomePath([]) || !dependenciesLoadedAt.value || Date.now() - dependenciesLoadedAt.value >= HOME_DEPENDENCIES_TTL_MS || !homeCardPreferences.ready
+    || homeCardPreferences.error || preferencesRevision !== homeDataRevision('preferences') || errorText.value) {
+    void refresh()
+    return
+  }
+  void menuVisuals.load(request)
+  businessActive.value = true
+  if (profileRevision !== homeDataRevision('profile')) {
+    const revision = homeDataRevision('profile'), token = session.token, generation = homeGeneration
+    void fetchUser().then(() => { if (isCurrent(token) && generation === homeGeneration) profileRevision = revision })
+      .catch(error => { if (isCurrent(token) && generation === homeGeneration) errorText.value = handleError(error) })
+  }
+  if (overview.error || overviewRevision !== homeDataRevision('overview')) void loadOverview()
+  else for (const card of cards.value) {
+    if (card.error || card.locked || cardRevisions[card.type] !== homeDataRevision('overview.' + card.type)
+      || homeScheduler.due('overview.' + card.type)) void loadCard(card)
+  }
+  for (const key of Object.keys(states)) {
+    if (key === 'commits' && !githubBound.value) continue
+    const state = states[key]
+    if (!state.loaded || state.error || state.locked || state.revision !== homeDataRevision(key)
+      || (key === 'time' && timeDate.value !== (selectedTimeDate.value || todayDate()))
+      || homeScheduler.due('section.' + key) || (recordChange && ['time', 'exercise'].includes(key))) void loadSection(key)
+  }
+  if (!states.time.loading) prefetchTimeNeighbours()
+  syncHomeSchedule(); homeScheduler.resume()
+}
+watch(bindingNavigationRevision, () => {
+  if (!active || !pageShown || !session.token || !dependenciesLoadedAt.value) return
+  void loadOverview()
+  if (sectionEnabled('links')) void loadSection('links', true)
+})
+function suspendHome(closeOtherEditors = true) {
+  homeScheduler.pause(); cardOrder.cancel(); timeSwipe.cancel()
+  timePreloads.clear()
+  cardToHide.value = null
+  homeGeneration++; refreshTask = null; loading.value = false; refreshing.value = false; overview.loading = false
+  for (const key of Object.keys(states)) states[key].loading = false
+  for (const card of cards.value) card.loading = false
+  moreExercise.value = moreCommits.value = false
+  businessActive.value = false; active = false; timeChartActive.value = false
+  // 切换应用也会触发页面隐藏，时迹草稿由当前页面实例保留。
+  if (closeOtherEditors) { recordCreateKind.value = null; thoughtEditId.value = ''; watchedEditor.value = null; quickNavEditing.value = false }
+  if (minuteTimer) clearInterval(minuteTimer)
+  minuteTimer = null
+}
+onShow(() => {
+  pageShown = true
+  if (!browserVisible) return
+  showHome()
+  void restoreDashboardScroll()
+})
+onHide(() => {
+  scrollBeforeHide = dashboardScrollTop
+  pageShown = false
+  suspendHome()
+})
+onUnload(() => { pageShown = false; timeEditor.value = null; suspendHome(); homeScheduler.clear() })
+// H5 的页面 onHide 不覆盖浏览器切到后台的场景。
+// #ifdef WEB
+function browserVisibilityChanged() {
+  browserVisible = document.visibilityState !== 'hidden'
+  if (!browserVisible) suspendHome(false)
+  else if (pageShown) {
+    showHome()
+    void restoreDashboardScroll()
+  }
+}
+onMounted(() => document.addEventListener('visibilitychange', browserVisibilityChanged))
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', browserVisibilityChanged))
+// #endif
+
+watch(() => homeCardPreferences.items.map(item => item.cardKey + ':' + item.isEnabled).sort().join('|'), () => {
+  // Saving may finish after navigating back from preferences. Reload newly enabled cards then.
+  if (active && dependenciesLoadedAt.value && homeCardPreferences.ready && !loading.value) void refresh()
+})
+
+function refresh() {
+  if (refreshTask) return refreshTask
+  const operation = loadHome().finally(() => { if (refreshTask === operation) refreshTask = null })
+  refreshTask = operation
+  return operation
+}
+async function loadHome() {
+  homeScheduler.pause()
+  const generation = ++homeGeneration
+  timePreloads.clear()
+  overview.loading = false; moreExercise.value = false; moreCommits.value = false
+  for (const key of Object.keys(states)) states[key].loading = false
+  loading.value = true
+  errorText.value = ''
+  const token = session.token
+  try {
+    const profileVersion = homeDataRevision('profile'), preferenceVersion = homeDataRevision('preferences')
+    const [access] = await Promise.all([
+      loadMenuAccess(path => request(path, 'GET', null, true, null, true)),
+      fetchUser(), homeCards.load(), menuVisuals.load(request, true),
+    ])
+    if (!isCurrent(token) || generation !== homeGeneration) return
+    workspaceLocked.value = !!blockedHomePath([], access)
+    if (workspaceLocked.value) {
+      businessActive.value = false
+      discardExpiredHomeContent()
+      return
+    }
+    if (!homeCardPreferences.ready || homeCardPreferences.error) throw new Error(homeCardPreferences.error || '首页设置加载失败')
+    profileRevision = profileVersion; preferencesRevision = preferenceVersion
+    // 公共数据就绪后即可进入明细，慢卡片的请求由各自的状态在返回时续载。
+    dependenciesLoadedAt.value = Date.now()
+    businessActive.value = true
+    await nextTick()
+    // #ifdef MP-WEIXIN
+    if (isCurrent(token) && generation === homeGeneration) tab.preload?.start()
+    // #endif
+    await Promise.all([
+      ...Object.values(businessCardRefs.value).filter(Boolean).map((card: any) => card.refresh()),
+      loadOverview(),
+      refreshTimeSection(),
+      loadSection('links'),
+      loadSection('thoughts'),
+      loadSection('watched'),
+      loadSection('exercise'),
+    ])
+  } catch (error) {
+    if (active && generation === homeGeneration) errorText.value = handleError(error)
+  } finally {
+    if (generation === homeGeneration) { loading.value = false; syncHomeSchedule(); if (active) homeScheduler.resume() }
+  }
+}
+function unlockWorkspace() {
+  void unlockHomeCard(['/pages/home/index'], refresh, () => active && workspaceLocked.value)
+}
+async function loadOverview() {
+  if (!active || !session.token || overview.loading) return
+  overview.loading = true
+  overview.error = ''
+  const revision = homeDataRevision('overview')
+  const token = session.token
+  const generation = homeGeneration
+  try {
+    await requireHomeAccess([])
+    const items = await getOverview()
+    if (!isCurrent(token) || generation !== homeGeneration) return
+    if (blockedHomePath([])) { discardExpiredHomeContent(); return }
+    githubBound.value = items.some(item => item.type === 'GITHUB')
+    cards.value = items.filter(item => homeCards.enabled('overview.' + item.type.toLowerCase()))
+      .sort((a, b) => homeCards.order('overview.' + a.type.toLowerCase()) - homeCards.order('overview.' + b.type.toLowerCase()))
+      .map((item) => ({ ...cards.value.find(card => card.type === item.type), ...item, loading: false, error: '' }))
+    overview.loaded = true; overviewRevision = revision
+    if (!githubBound.value) { commits.value = []; githubProfile.value = ''; states.commits.loaded = false }
+    await Promise.all([
+      ...cards.value.map((item) => loadCard(item)),
+      ...(githubBound.value ? [loadSection('commits')] : []),
+    ])
+  } catch (error) {
+    if (isCurrent(token) && generation === homeGeneration) overview.error = handleError(error)
+  } finally {
+    if (generation === homeGeneration) { overview.loading = false; syncHomeSchedule() }
+  }
+}
+async function loadCard(item: OverviewCard, force = false) {
+  if (!active || !session.token || (item.loading && !force) || !homeCards.enabled('overview.' + item.type.toLowerCase())) return
+  item.loading = true
+  const revision = homeDataRevision('overview.' + item.type)
+  const version = cardVersions[item.type] = (cardVersions[item.type] || 0) + 1
+  item.error = ''
+  const token = session.token, generation = homeGeneration
+  const paths = cardRoutes[item.type] ? [cardRoutes[item.type]] : []
+  const current = () => isCurrent(token) && generation === homeGeneration && version === cardVersions[item.type] && cards.value.includes(item)
+  try {
+    await requireHomeAccess(paths)
+    if (!current()) return
+    const data = await getCard(item.type)
+    if (data == null) throw new Error('卡片数据为空，请重试')
+    if (current()) {
+      if (blockedHomePath(paths)) { lockCard(item); return }
+      if (revision !== homeDataRevision('overview.' + item.type)) return
+      Object.assign(item, data, { refreshInterval: data.refreshInterval, locked: false })
+      cardRevisions[item.type] = revision
+    }
+  } catch (error) {
+    if (current()) {
+      if (error.name === 'SecondaryLockRequiredError') lockCard(item)
+      else item.error = handleError(error)
+    }
+  } finally {
+    if (current()) {
+      item.loading = false
+      syncHomeSchedule(); homeScheduler.settled('overview.' + item.type)
+      if (revision !== homeDataRevision('overview.' + item.type)) void loadCard(item, true)
+    }
+  }
+}
+async function loadSection(key: string, force = false, timeMode?: 'reuse-preload' | 'refresh-neighbours') {
+  if (!active || !session.token || !sectionEnabled(key) || (key === 'links' && quickNavEditing.value)) return
+  const state = states[key]
+  if (state.loading && !force) return
+  const version = sectionVersions[key] = (sectionVersions[key] || 0) + 1
+  state.loading = true
+  state.error = ''
+  if (key === 'exercise' || key === 'commits') {
+    pageVersions[key]++
+    if (key === 'exercise') moreExercise.value = false
+    else moreCommits.value = false
+  }
+  const token = session.token
+  const generation = homeGeneration
+  const editVersion = editVersions[key]
+  const revision = homeDataRevision(key)
+  if (key === 'time') syncTimeCacheRevision(revision)
+  const requestedTimeDate = key === 'time' ? selectedTimeDate.value || todayDate() : ''
+  const timePreload = timeMode === 'reuse-preload' ? timePreloads.get(requestedTimeDate) : undefined
+  // 主动刷新使用新请求，避免被刷新前启动的同日预取覆盖。
+  if (requestedTimeDate && !timePreload) timePreloads.delete(requestedTimeDate)
+  const current = () => isCurrent(token) && generation === homeGeneration && version === sectionVersions[key] && revision === homeDataRevision(key)
+  const accept = () => {
+    if (!current()) return false
+    if (blockedHomePath(sectionRoutes[key])) { lockSection(key); return false }
+    state.locked = false
+    return true
+  }
+  try {
+    await requireHomeAccess(sectionRoutes[key])
+    if (!current()) return
+    if (key === 'time') {
+      const pending = timePreload ? timePreload.then(records => ({ categories: timeCategories, records })) : getTime(requestedTimeDate)
+      // #ifdef MP-WEIXIN
+      tab.preload?.shareDay(requestedTimeDate, pending)
+      // #endif
+      const data = await pending
+      if (requestedTimeDate !== (selectedTimeDate.value || todayDate()) && current()) {
+        void loadSection('time', true, timeMode)
+        return
+      }
+      if (accept()) {
+        if (timeMode === 'refresh-neighbours') {
+          timeDays.value = {}
+          timePreloads.clear()
+        }
+        timeCategories = data.categories
+        const summary = timeSummary(data.categories, data.records)
+        rememberTimeDay(requestedTimeDate, summary)
+        time.value = summary
+        timeDate.value = requestedTimeDate
+      }
+    }
+    if (key === 'links') {
+      const data = await getQuickLinks()
+      if (accept()) savedQuickLinks.value = readQuickLinks(data)
+    }
+    if (key === 'thoughts') {
+      const data = await getThoughts()
+      if (accept() && editVersion === editVersions.thoughts) thoughts.value = data
+    }
+    if (key === 'watched') {
+      const data = await getWatched()
+      if (accept() && editVersion === editVersions.watched) watched.value = data
+    }
+    if (key === 'exercise') {
+      const data = await getExercises()
+      if (accept()) {
+        exercise.value = data
+        moreErrors.exercise = ''
+      }
+    }
+    if (key === 'commits') {
+      // 微信二次转译异步函数时，块内数组解构的临时变量可能遮蔽外层的 tab。
+      const result = await Promise.all([getCommits(), getGithubProfile().catch(() => '')])
+      if (accept()) {
+        githubProfile.value = result[1]
+        commits.value = result[0]
+        commitPage.value = 1
+        hasMoreCommits.value = result[0].length === 10
+        moreErrors.commits = ''
+      }
+    }
+    if (accept()) { state.loaded = true; state.revision = revision }
+  } catch (error) {
+    if (current()) {
+      if (error.name === 'SecondaryLockRequiredError') lockSection(key)
+      else state.error = handleError(error)
+    }
+  } finally {
+    if (generation === homeGeneration && version === sectionVersions[key]) {
+      state.loading = false
+      syncHomeSchedule(); homeScheduler.settled('section.' + key)
+      // 写入期间旧查询失效；即使保存回调未发起请求，也补齐当前区域。
+      if (isCurrent(token) && revision !== homeDataRevision(key)) void loadSection(key, true)
+      else if (key === 'time' && !state.error) prefetchTimeNeighbours()
+    }
+  }
+}
+async function loadMore(key: string) {
+  const isExercise = key === 'exercise'
+  if (!active || !sectionEnabled(key) || states[key].loading || (isExercise ? moreExercise.value : moreCommits.value)) return
+  if (isExercise ? !exercise.value.hasMore : !hasMoreCommits.value) return
+  const busy = isExercise ? moreExercise : moreCommits
+  busy.value = true
+  moreErrors[key] = ''
+  const version = pageVersions[key]
+  const token = session.token
+  const generation = homeGeneration
+  try {
+    await requireHomeAccess(sectionRoutes[key])
+    if (!isCurrent(token) || generation !== homeGeneration || pageVersions[key] !== version) return
+    if (isExercise) {
+      const data = await getExercises(exercise.value.lastDate || '')
+      if (isCurrent(token) && generation === homeGeneration && pageVersions[key] === version && !blockedHomePath(sectionRoutes[key]))
+        exercise.value = {
+          ...data,
+          days: [...exercise.value.days, ...data.days],
+          hasMore: data.hasMore && data.days.length > 0,
+        }
+    } else {
+      const data = await getCommits(commitPage.value + 1)
+      if (isCurrent(token) && generation === homeGeneration && pageVersions[key] === version && !blockedHomePath(sectionRoutes[key])) {
+        commits.value = [...commits.value, ...data.filter(item => !commits.value.some(existing => existing.id === item.id))]
+        commitPage.value++
+        hasMoreCommits.value = data.length === 10 && commitPage.value < 100
+      }
+    }
+  } catch (error) {
+    if (isCurrent(token) && generation === homeGeneration && pageVersions[key] === version) {
+      if (error.name === 'SecondaryLockRequiredError') lockSection(key)
+      else moreErrors[key] = handleError(error)
+    }
+  } finally {
+    if (generation === homeGeneration && pageVersions[key] === version) { busy.value = false; discardExpiredHomeContent() }
+  }
+}
+function unlockSection(key: string) {
+  return unlockHomeCard(['/pages/home/index', ...sectionRoutes[key]], () => loadSection(key, true), () => !interactionDisabled.value)
+}
+function openLink(path: string) { openBusinessLink(path) }
+function openGithub() {
+  if (githubProfile.value && !states.commits.locked) openExternalLink(githubProfile.value)
+  else openBusinessLink('/coding/github')
+}
+function viewCommit(commit: Commit) {
+  if (cardOrder.clickBlocked() || states.commits.locked) return
+  const linked = typeof commit.commitUrl === 'string' && /^https:\/\/github\.com\//i.test(commit.commitUrl)
+  uni.showModal({ title: commit.repo, content: commit.message, showCancel: linked,
+    confirmText: linked ? '查看提交' : '关闭', success: result => { if (linked && result.confirm) openExternalLink(commit.commitUrl!) } })
+}
+function taskTimeRange(task: WatchedTask) {
+  const label = (value?: string | null) => {
+    if (!value) return ''
+    const match = value.match(/^\d{4}-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/)
+    return match ? Number(match[1]) + '/' + Number(match[2]) + ' ' + match[3] + ':' + match[4] : value
+  }
+  return [label(task.startTime), label(task.endTime)].filter(Boolean).join(' - ')
+}
+function openOverviewLink(item: OverviewCard, destination?: string) {
+  // 与 Web 一致：未配置链接的图标/标题和卡片正文都只刷新当前卡片。
+  if (item.locked) {
+    void unlockHomeCard(['/pages/home/index', ...(cardRoutes[item.type] ? [cardRoutes[item.type]] : [])], () => loadCard(item, true), () => !interactionDisabled.value)
+    return
+  }
+  if (!destination) { loadCard(item); return }
+  if (destination === 'action:open-time-tracker-modal') { openTimeRecord(); return }
+  if (destination === 'action:open-exercise-modal') { openBusinessLink('/record/exercise'); return }
+  openBusinessLink(destination)
+}
+const taskBusy = ref('')
+function openWatched(task: WatchedTask) { if (!taskBusy.value) watchedEditor.value = { ...task } }
+function openThought(thought: Thought) { thoughtEditId.value = thought.id; recordCreateKind.value = 'think' }
+function addThought() { thoughtEditId.value = ''; recordCreateKind.value = 'think' }
+function addExercise() { recordCreateKind.value = 'exercise' }
+function handleWatchedSaved(task: WatchedTask) {
+  editVersions.watched++
+  watched.value = watched.value.map(item => item.id === task.id ? task : item)
+    .filter(item => item.isStarred !== 0)
+    .sort((a, b) => (a.priority ?? 10) - (b.priority ?? 10) || (a.sort ?? 0) - (b.sort ?? 0) || a.id.length - b.id.length || a.id.localeCompare(b.id))
+  watchedEditor.value = null
+}
+function handleThoughtDeleted(id: string) {
+  editVersions.thoughts++
+  thoughts.value = thoughts.value.filter(item => item.id !== id)
+  recordCreateKind.value = null
+  thoughtEditId.value = ''
+}
+function handleRecordCreated(savedThought) {
+  const kind = recordCreateKind.value
+  recordCreateKind.value = null
+  thoughtEditId.value = ''
+  if (kind === 'think') {
+    if (savedThought) {
+      editVersions.thoughts++
+      thoughts.value = thoughts.value.flatMap(item => item.id === savedThought.id ? (savedThought.isPinned === 1 ? [{ ...item, ...savedThought }] : []) : [item])
+    } else loadSection('thoughts', true)
+  }
+  if (kind === 'exercise') {
+    loadSection('exercise', true)
+    const card = cards.value.find(item => item.type === 'EXERCISE')
+    if (card) loadCard(card, true)
+  }
+}
+async function completeWatched(task: WatchedTask) {
+  if (taskBusy.value) return
+  taskBusy.value = task.id
+  states.watched.error = ''
+  const token = session.token
+  const generation = homeGeneration
+  const isCompleted = task.isCompleted === 1 ? 0 : 1
+  try {
+    await request('/taskDetails', 'PUT', { id: task.id, isCompleted })
+    if (!isCurrent(token) || generation !== homeGeneration) return
+    // 保留条目到下一次刷新，并阻止旧查询及其 finally 触发补刷。
+    sectionVersions.watched = (sectionVersions.watched || 0) + 1
+    editVersions.watched++
+    states.watched.loading = false
+    states.watched.revision = homeDataRevision('watched')
+    watched.value = watched.value.map(item => item.id === task.id ? { ...item, isCompleted } : item)
+  } catch (error) {
+    if (isCurrent(token) && generation === homeGeneration) states.watched.error = error.message
+  } finally {
+    taskBusy.value = ''
+  }
+}
+
+function overviewVisual(item: OverviewCard) {
+  return menuVisuals.visual('overview.' + item.type.toLowerCase())
+}
+function linkVisual(link: QuickLink) {
+  return menuVisuals.menuVisual(link.menuId, { icon: link.icon, iconColor: link.color })
+}
+function weekday(date: string) {
+  return (
+    ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][
+      new Date(date + 'T12:00:00').getDay()
+    ] || ''
+  )
+}
+function shortDate(date: string) {
+  return date ? date.slice(5, 16).replace('T', ' ') : ''
+}
+function trendPoints(points) {
+  const values = points.map((point) => point.count)
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  return points.map((point, index) => ({
+    x: points.length === 1 ? 60 : 4 + (index * 56) / (points.length - 1),
+    y: max === min ? 14 : 21 - ((point.count - min) / (max - min)) * 14,
+  }))
+}
+function trendLines(points) {
+  const dots = trendPoints(points)
+  return dots.slice(1).map((point, index) => {
+    const previous = dots[index]
+    const dx = point.x - previous.x
+    const dy = point.y - previous.y
+    return {
+      left: previous.x + 'px',
+      top: previous.y + 'px',
+      width: Math.sqrt(dx * dx + dy * dy) + 'px',
+      transform: 'rotate(' + (Math.atan2(dy, dx) * 180) / Math.PI + 'deg)',
+    }
+  })
+}
+</script>
+
+<template>
+  <TabPage page-path="pages/home/index">
+  <view class="dashboard-page" :class="themeClass('dashboard-page')">
+    <!-- #ifndef WEB -->
+    <!-- 保留状态栏与微信胶囊的安全空间。 -->
+    <PageHeader title="" />
+    <!-- #endif -->
+    <scroll-view :scroll-y="!quickNavDragging && !businessSorting && cardOrder.scrollEnabled()" :direction="quickNavDragging || businessSorting || !cardOrder.scrollEnabled() ? 'none' : 'vertical'" :scroll-top="cardScrollTop" @scroll="dashboardScrolled" :show-scrollbar="false" class="dashboard-scroll ui-tab-scroll" :refresher-enabled="!quickNavEditing && !businessSorting && !cardOrder.dragging.value" :refresher-triggered="refreshing" refresher-background="transparent" :refresher-default-style="refreshTheme" @refresherpulling="onTabPull" @refresherrefresh="pullRefresh"
+      ><view class="dashboard-content ui-page-inset ui-tab-page-inset">
+        <view v-if="errorText" class="global-error" role="alert"
+          ><text class="failure-text" :class="themeClass('failure-text')">{{ errorText }}</text
+          ><button hover-class="none" role="button" class="text-button ui-pad-sm" @click="refresh"><text :class="buttonLabelClasses(['text-button ui-pad-sm'])">重新加载</text></button></view
+        ><view v-if="overview.error" class="global-error" role="alert"
+          ><text class="failure-text" :class="themeClass('failure-text')">{{ overview.error }}</text
+          ><button hover-class="none" role="button" class="text-button ui-pad-sm" @click="loadOverview"><text :class="buttonLabelClasses(['text-button ui-pad-sm'])">重试统计卡片</text></button></view
+        ><view v-if="workspaceLocked" class="ui-row">
+          <MobileButton label="解锁首页" :disabled="loading" @click="unlockWorkspace" />
+        </view>
+        <LoadingIndicator v-if="!workspaceLocked && !homeCardPreferences.ready && loading" ring label="正在加载首页" />
+        <view v-if="showHomeCards" class="overview-grid">
+          <HomeCardSortCell
+            v-if="(loading || overview.loading) && !overview.loaded"
+            v-for="item in homeCardPreferences.items.filter(item => item.group === 'overview' && item.isEnabled)"
+            :key="item.cardKey" :card-key="item.cardKey" :title="item.title" group="overview" :order="cardOrder" :disabled="orderDisabled"
+            ><view class="overview-card placeholder-card ui-pad-card" :style="overviewCardStyle"
+               :class="themeClass('overview-card')"><HomeOverviewSkeleton :stacked="overviewLayout.stackedOverview" /></view>
+            </HomeCardSortCell>
+          <HomeCardSortCell v-for="item in visibleCards" :key="item.type" :card-key="'overview.' + item.type.toLowerCase()" :title="item.title" group="overview" :order="cardOrder" :disabled="orderDisabled">
+            <view
+              role="button"
+              tabindex="0"
+              class="overview-card ui-pad-card"
+              :style="overviewCardStyle"
+              :aria-label="
+                (item.locked ? '解锁' : item.error ? '重试' : '刷新') + item.title
+              "
+              :aria-busy="item.loading"
+              @click="item.locked ? openOverviewLink(item) : loadCard(item)"
+              @keydown.enter.self="item.locked ? openOverviewLink(item) : loadCard(item)"
+              @keydown.space.prevent.self="item.locked ? openOverviewLink(item) : loadCard(item)"
+             :class="themeClass('overview-card')">
+              <view v-if="item.loading" class="card-progress"
+                ><view class="card-progress-bar"></view
+              ></view><view class="stat-top" :class="{ 'stat-top-stacked': overviewLayout.stackedOverview }"
+                ><view class="stat-name"
+                  ><button hover-class="none" role="button" class="stat-icon stat-link ui-type-body" :aria-label="item.title + '图标'" @click.stop="openOverviewLink(item, item.iconClickUrl)"><LifeMenuIcon :icon="overviewVisual(item).icon" :size="18" :color="overviewVisual(item).iconColor" /></button><button hover-class="none" role="button" class="stat-title stat-link" :aria-label="item.title + '标题'" @click.stop="openOverviewLink(item, item.titleClickUrl)"><text :max-lines="1" class="stat-title-text" :class="themeClass('stat-title-text')">{{ item.title }}</text></button></view
+                ><text :max-lines="1"
+                  class="stat-value"
+                  :style="{ color: item.valueColor || '' }"
+                   :class="[themeClass('stat-value'), { 'stat-value-stacked': overviewLayout.stackedOverview }]">{{
+                    item.value == null || item.value === '' ? '—' : item.value
+                  }}</text
+                ></view
+              ><view class="stat-bottom"
+                ><text class="stat-caption" :class="themeClass('stat-caption')">{{
+                  item.locked ? '解锁' : item.error
+                    ? '加载失败，点击重试'
+                    : item.totalTitle || ''
+                }}</text
+                ><text class="stat-total" :class="themeClass('stat-total')">{{
+                  item.totalValue == null ? '—' : item.totalValue
+                }}</text></view
+              >
+            </view>
+          </HomeCardSortCell>
+  </view><view v-if="showHomeCards" class="section-grid"><HomeCardSortCell v-for="section in homeSections" :key="section.cardKey" :visible="sectionVisible(section)" :card-key="section.cardKey" :title="section.title" group="section" :order="cardOrder" :disabled="orderDisabled">
+          <view v-if="section.cardKey === 'section.time'" class="section-content ui-pad-xs"
+            ><DashboardSection
+              title="时迹" :caption="timeDayLabel === '今日' ? '' : timeDayLabel" title-label="查看时迹" :icon="menuVisuals.visual('section.time').icon" :icon-color="menuVisuals.visual('section.time').iconColor"
+              :height="sectionHeight('time')"
+              :loading="sectionPending(states.time)"
+              :retain-content="states.time.loaded"
+              :error="timeDate ? '' : states.time.error"
+              :locked="states.time.locked" :refresh-disabled="interactionDisabled" @unlock="unlockSection('time')"
+              navigable @navigate="openLink('/time/time-tracker')"
+              @refresh="refreshTimeSection"
+            >
+              <template #actions>
+                <DashboardAction v-if="timeDate && states.time.error" label="时迹更新失败，点击重试" icon="ant-design:reload-outlined" @click="refreshTimeSection" /><DashboardAction v-else label="新增时迹" :text="timeElapsed" :loading="states.time.loading && !!timeDate" :disabled="states.time.loading" @click="openTimeRecord()" />
+              </template><template #loading>
+                <view class="time-loading">
+                  <TimeCardSkeleton :height="sectionHeight('time') - sectionInset('time')" />
+                </view>
+              </template><TimeCardPager :ref="setTimePager" :date="timeDate" :today="todayDate()" :summaries="timeSummaries"
+                :height="sectionHeight('time') - sectionInset('time')" :loading="states.time.loading" :chart-active="timeChartActive"
+                :disabled="interactionDisabled || states.time.locked || !!timeEditor"
+                @change="changeTimeDate" @edit="openTimeRecord">
+              </TimeCardPager>
+            </DashboardSection></view
+          ><view v-if="section.cardKey === 'section.links'" class="section-content ui-pad-xs"
+            ><DashboardSection
+              title="快捷导航" :icon="menuVisuals.visual('section.links').icon" :icon-color="menuVisuals.visual('section.links').iconColor" skeleton="grid"
+              :height="sectionHeight('links')"
+              :auto-height="quickNavEditing"
+              :loading="!quickNavEditing && sectionPending(states.links)"
+              :updating="!quickNavEditing && states.links.loading && !refreshing && states.links.loaded"
+              :retain-content="states.links.loaded"
+              :error="quickNavEditing ? '' : states.links.error"
+              :locked="states.links.locked" :refresh-disabled="interactionDisabled" @unlock="unlockSection('links')"
+              @navigate="openQuickNavEditor()"
+              @refresh="loadSection('links')"
+            >
+              <template #actions>
+                <view v-if="quickNavEditing" class="quick-header-actions">
+                  <MobileButton label="取消编辑" compact variant="ghost" :disabled="quickNavBusy" @click="cancelQuickNavEditor"><text class="quick-header-text" :class="themeClass('quick-header-text')">取消</text></MobileButton>
+                  <MobileButton label="保存" compact :loading="quickNavBusy" :disabled="quickNavBusy" @click="quickNavSaveSignal++" />
+                </view>
+                <DashboardAction v-else label="管理快捷导航" :disabled="!states.links.loaded" icon="lucide:settings-2" @click="openQuickNavEditor()" />
+              </template><template #loading><view class="quick-loading" role="status" aria-label="正在加载快捷导航"><view class="quick-grid" aria-hidden="true"><view v-for="n in 10" :key="n" class="quick-link" :style="{ height: quickRowHeight + 'px' }"><view class="time-skeleton-fill" :class="themeClass('time-skeleton-fill')" :style="{ width: quickIconSize + 'px', height: quickIconSize + 'px' }" /><view class="quick-skeleton-label time-skeleton-fill" :class="themeClass('time-skeleton-fill')" /></view></view></view>
+              </template><QuickNavEditor v-if="quickNavEditing" :items="savedQuickLinks" :start-picker="quickNavStartPicker" :save-signal="quickNavSaveSignal" @busy="quickNavBusy = $event" @dragging="quickNavDragging = $event" @saved="quickNavSaved" /><button hover-class="none" v-else-if="links.length === 0" role="button" class="quick-empty ui-pad-card" aria-label="添加常用功能" @click="openQuickNavEditor(true)"
+                ><view class="quick-empty-icon" :class="themeClass('quick-empty-icon')"><AppIcon name="ant-design:plus-outlined" :size="20" color="#427bea" /></view
+                ><text class="quick-empty-title" :class="themeClass('quick-empty-title')">添加你的第一个快捷方式</text
+                ><text class="quick-empty-caption">从菜单挑选常用功能，首页一触即达</text></button
+              ><scroll-view v-else scroll-y :show-scrollbar="false" class="quick-scroll"><view class="quick-grid"
+                ><button hover-class="none"
+                  v-for="link in links"
+                  :key="link.menuId"
+                  role="button"
+                  class="quick-link ui-type-body"
+                  :style="{ height: quickRowHeight + 'px' }"
+                  :aria-label="link.title + (nativeDestination(link.path) ? '' : '（网页版）')"
+                  @click="openLink(link.path)"
+                >
+                  <LifeMenuIcon :icon="linkVisual(link).icon" :size="quickIconSize" :color="linkVisual(link).iconColor" /><text class="quick-title" :class="themeClass('quick-title')">{{ link.title }}</text><text v-if="!nativeDestination(link.path)" class="quick-platform">网页版</text>
+                </button></view></scroll-view>
+            </DashboardSection></view
+          ><view
+            v-if="section.cardKey === 'section.watched' && sectionVisible(section)"
+            class="section-content ui-pad-xs"
+            ><DashboardSection
+              title="待办" :icon="menuVisuals.visual('section.watched').icon" :icon-color="menuVisuals.visual('section.watched').iconColor"
+              :height="sectionHeight('watched')"
+              :auto-height="watchedAutoHeight"
+              :loading="sectionPending(states.watched)"
+              :updating="states.watched.loading && !refreshing && states.watched.loaded"
+              :retain-content="states.watched.loaded"
+              :error="states.watched.error"
+              :locked="states.watched.locked" :refresh-disabled="interactionDisabled" @unlock="unlockSection('watched')"
+              navigable @navigate="openLink('/task/todo')"
+              @refresh="loadSection('watched')"
+              ><template #loading><view class="watched-loading" :class="{ 'watched-loading-auto': watchedAutoHeight }" role="status" aria-label="正在加载待办"><view class="watched-skeleton-row" aria-hidden="true"><view class="time-skeleton-fill watched-skeleton-check" :class="themeClass('time-skeleton-fill')" /><view class="watched-skeleton-copy"><view class="time-skeleton-fill watched-skeleton-line" :class="themeClass('time-skeleton-fill')" /><view class="time-skeleton-fill watched-skeleton-line watched-skeleton-detail" :class="themeClass('time-skeleton-fill')" /></view></view></view></template><scroll-view scroll-y :show-scrollbar="false" class="list-scroll" :class="{ 'list-scroll-auto': watchedAutoHeight }" :style="watchedAutoHeight ? { maxHeight: (sectionHeight('watched') - sectionInset('watched')) + 'px' } : {}"
+                ><view
+                  v-for="task in watched"
+                  :key="task.id"
+                  class="list-row task-row ui-pad-sm"
+                  ><button hover-class="none" role="button" class="task-check ui-type-body" :aria-label="task.isCompleted === 1 ? '标记未完成' : '完成待办'" :aria-busy="taskBusy === task.id" :loading="taskBusy === task.id" :disabled="!!taskBusy" @click="completeWatched(task)"><CategoryIcon v-if="taskBusy !== task.id" :icon="task.isCompleted === 1 ? 'lucide:circle-check' : 'lucide:circle'" :size="20" :color="task.isCompleted === 1 ? '#5b8ff9' : isDark ? '#a1a1aa' : '#71717a'" /></button><view class="task-copy" role="button" :aria-label="'编辑待办 '+task.content" @click="openWatched(task)"
+                    ><view class="task-main"><text v-if="task.priority === 1 || task.priority === 10 || task.priority === 20" class="task-priority" :class="task.priority === 1 ? 'priority-high' : task.priority === 10 ? 'priority-medium' : 'priority-low'">{{ task.priority === 1 ? '高' : task.priority === 10 ? '中' : '低' }}</text><text class="body-text" :class="[{ completed: task.isCompleted === 1 }, themeClass('body-text')]">{{ task.content }}</text></view><text v-if="task.taskName" class="tag" :class="themeClass('tag')">{{ task.taskName }}</text><text v-if="task.startTime || task.endTime" class="task-dates" :class="themeClass('task-dates')">{{ taskTimeRange(task) }}</text></view
+                  ></view
+                ></scroll-view
+              ></DashboardSection
+            ></view
+          ><view v-if="section.cardKey === 'section.thoughts'" class="section-content ui-pad-xs"
+            ><DashboardSection
+              title="闪念" :icon="menuVisuals.visual('section.thoughts').icon" :icon-color="menuVisuals.visual('section.thoughts').iconColor"
+              compact
+              :height="sectionHeight('thoughts')"
+              :auto-height="thoughtsAutoHeight"
+              :loading="sectionPending(states.thoughts)"
+              :updating="states.thoughts.loading && !refreshing && states.thoughts.loaded"
+              :retain-content="states.thoughts.loaded"
+              :error="states.thoughts.error"
+              :locked="states.thoughts.locked" :refresh-disabled="interactionDisabled" @unlock="unlockSection('thoughts')"
+              navigable @navigate="openLink('/record/think')"
+              @refresh="loadSection('thoughts')"
+              ><template #actions><DashboardAction label="新增闪念" @click="addThought" /></template><template #loading><HomeListSkeleton label="正在加载闪念" :rows="2" :row-height="thoughtRowHeight" single-line /></template><view v-if="thoughts.length === 0" class="empty-state ui-pad-card"
+                ><AppIcon name="ant-design:inbox-outlined" :size="32" color="#8b8f99" /><text class="empty-label" :class="themeClass('empty-label')">暂无固定的闪念</text></view
+              ><scroll-view v-else scroll-y :show-scrollbar="false" class="list-scroll" :class="{ 'list-scroll-auto': thoughtsAutoHeight }" :style="thoughtsAutoHeight ? { maxHeight: (cardHeightLimit - sectionInset('thoughts')) + 'px' } : {}"
+                ><view
+                  v-for="thought in thoughts"
+                  :key="thought.id"
+                  class="thought-row" role="button" :aria-label="'编辑闪念'" @click="openThought(thought)"
+                  ><text :max-lines="3" class="thought-text" :class="themeClass('thought-text')">{{
+                    thought.hiddenContent ? '内容已隐藏' : thought.content
+                  }}</text
+                  ><text class="list-date ui-ml-section">{{
+                    (thought.createTime || '').slice(5, 10)
+                  }}</text></view
+                ></scroll-view
+              ></DashboardSection
+            ></view
+          ><view
+            v-if="section.cardKey === 'section.exercise' && sectionVisible(section)"
+            class="section-content ui-pad-xs"
+            ><DashboardSection
+              title="运动" :icon="menuVisuals.visual('section.exercise').icon" :icon-color="menuVisuals.visual('section.exercise').iconColor"
+              compact
+              flush-top
+              :height="sectionHeight('exercise')"
+              :loading="sectionPending(states.exercise)"
+              :updating="states.exercise.loading && !refreshing && states.exercise.loaded"
+              :retain-content="states.exercise.loaded"
+              :error="states.exercise.error"
+              :locked="states.exercise.locked" :refresh-disabled="interactionDisabled" @unlock="unlockSection('exercise')"
+              navigable @navigate="openLink('/record/exercise')"
+              @refresh="loadSection('exercise')"
+              ><template #actions><DashboardAction label="新增运动" @click="addExercise" /></template><template #loading><HomeListSkeleton label="正在加载运动" :rows="3" :row-height="40" single-line flush-top /></template><scroll-view scroll-y :show-scrollbar="false" class="list-scroll exercise-scroll" :lower-threshold="40" @scrolltolower="maybeLoadMore('exercise')" @touchstart="startCardSwipe('exercise', $event)" @touchend="finishCardSwipe('exercise', $event)"
+                ><view
+                  v-for="day in exercise.days"
+                  :key="day.date"
+                  class="exercise-day"
+                  ><view
+                    v-for="(item, itemIndex) in day.items"
+                    :key="item.exerciseTypeId"
+                    class="exercise-item"
+                    ><view class="exercise-date"><text v-if="itemIndex === 0" class="day-label" :class="themeClass('day-label')">{{ day.date.slice(5) }}</text><text v-if="itemIndex === 0" class="weekday">{{ weekday(day.date) }}</text></view><view class="exercise-details">
+                      <view class="exercise-main"><CategoryIcon :icon="item.icon || 'mdi:run'" :size="14" :color="item.color || '#5b8ff9'" /><text class="exercise-name" :class="themeClass('exercise-name')">{{ item.typeLabel }}</text><text class="exercise-count" :class="themeClass('exercise-count')">{{ item.count }}</text></view><text v-if="item.deltaCount != null" class="exercise-delta" :class="item.deltaCount > 0 ? 'delta-up' : item.deltaCount < 0 ? 'delta-down' : ''">{{ item.deltaCount > 0 ? '↑ +' + item.deltaCount : item.deltaCount < 0 ? '↓ ' + item.deltaCount : '—' }}</text>
+                    </view
+                    ><view
+                      v-if="item.trend && item.trend.length"
+                      class="trend ui-ml-section"
+                      role="img"
+                      :aria-label="
+                        item.typeLabel +
+                        '最近' +
+                        item.trend.length +
+                        '次记录趋势'
+                      "
+                      ><view
+                        v-for="(line, index) in trendLines(item.trend)"
+                        :key="index"
+                        class="trend-line"
+                        :style="{
+                          ...line,
+                          backgroundColor: item.color || '#3b82f6',
+                        }"
+                      ></view
+                      ><view
+                        v-for="(point, index) in trendPoints(item.trend).slice(-1)"
+                        :key="index"
+                        class="trend-dot"
+                        :style="{
+                          left: point.x - 1 + 'px',
+                          top: point.y - 1 + 'px',
+                          backgroundColor: item.color || '#3b82f6',
+                        }"
+                      ></view></view></view></view
+                ><view v-if="moreExercise || moreErrors.exercise" class="pagination-status">
+                  <view v-if="moreExercise" class="pagination-spinner" role="status" aria-label="正在加载更多运动" /><button hover-class="none" v-else role="button" class="pagination-retry ui-type-body" aria-label="加载失败，重试更多运动" @click="loadMore('exercise')"><CategoryIcon icon="lucide:rotate-cw" :size="16" :color="isDark ? '#a9bfff' : '#5879ce'" /></button>
+                </view></scroll-view
+              ></DashboardSection
+            ></view
+          ><view v-if="section.cardKey === 'section.github' && githubBound" class="section-content ui-pad-xs"
+            ><DashboardSection
+              title="最近提交" :icon="menuVisuals.visual('section.github').icon" :icon-color="menuVisuals.visual('section.github').iconColor"
+              :height="sectionHeight('commits')"
+              :loading="sectionPending(states.commits)"
+              :updating="states.commits.loading && !refreshing && states.commits.loaded"
+              :retain-content="states.commits.loaded"
+              :error="states.commits.error"
+              :locked="states.commits.locked" :refresh-disabled="interactionDisabled" @unlock="unlockSection('commits')"
+              navigable :title-label="githubProfile ? '访问 GitHub 主页' : '查看 GitHub'" @navigate="openGithub"
+              @refresh="loadSection('commits')"
+              ><template #loading><HomeListSkeleton label="正在加载最近提交" :rows="2" :row-height="commitRowHeight" /></template><view v-if="commits.length === 0" class="empty-state ui-pad-card"
+                ><text class="empty-label" :class="themeClass('empty-label')">暂无最近提交</text></view
+              ><scroll-view v-else scroll-y :show-scrollbar="false" class="list-scroll commits-scroll" :lower-threshold="40" @scrolltolower="maybeLoadMore('commits')" @touchstart="startCardSwipe('commits', $event)" @touchend="finishCardSwipe('commits', $event)"
+                ><view
+                  v-for="(commit, index) in commits"
+                  :key="commit.id || index"
+                  class="commit-row home-card-drag-area" role="button" tabindex="0" :aria-label="'查看提交：' + commit.message" @click="viewCommit(commit)" @keydown.enter.self="viewCommit(commit)" @keydown.space.prevent.self="viewCommit(commit)"
+                  ><view class="commit-header"><text :max-lines="1" class="repo-label" :class="themeClass('repo-label')">{{ commit.repo }}</text
+                  ><text class="list-date commit-date">{{ shortDate(commit.date) }}</text></view
+                  ><text :max-lines="1" class="commit-message" :class="themeClass('commit-message')">{{
+                    commit.message
+                  }}</text></view
+                ><view v-if="moreCommits || moreErrors.commits" class="pagination-status">
+                  <view v-if="moreCommits" class="pagination-spinner" role="status" aria-label="正在加载更多提交" /><button hover-class="none" v-else role="button" class="pagination-retry ui-type-body" aria-label="加载失败，重试更多提交" @click="loadMore('commits')"><CategoryIcon icon="lucide:rotate-cw" :size="16" :color="isDark ? '#a9bfff' : '#5879ce'" /></button>
+                </view></scroll-view
+              ></DashboardSection
+            ></view
+          >
+        <view v-if="section.cardKey === 'section.weread'" class="section-content ui-pad-xs">
+          <WereadRecentCard :height="multiColumnCardHeight" :max-height="cardHeightLimit"
+            :with-stats="mergeWeread" :refresh-disabled="interactionDisabled"
+            @scrolling="cardOrder.cancelPending()" :sorting="cardOrder.dragging.value === section.cardKey"
+            :ref="el => { businessCardRefs[section.cardKey] = el }" :active="businessActive" :preparing="loading && !businessActive"
+            :layout-visible="businessLayoutVisible" @visibility="businessVisibility[section.cardKey] = $event" />
+        </view>
+        <view v-if="section.cardKey === 'section.weread-stats'" class="section-content ui-pad-xs"><WereadStatsCard :height="multiColumnCardHeight" :ref="el => { businessCardRefs[section.cardKey] = el }" :active="businessActive" :preparing="loading && !businessActive" :layout-visible="businessLayoutVisible" :refresh-disabled="interactionDisabled" @visibility="businessVisibility[section.cardKey] = $event" /></view>
+        <view v-if="['section.memo', 'section.video', 'section.device'].includes(section.cardKey)" class="section-content ui-pad-xs"><SummaryHomeCard :kind="section.cardKey.slice(8)" :height="multiColumnCardHeight" :ref="el => { businessCardRefs[section.cardKey] = el }" :active="businessActive" :preparing="loading && !businessActive" :refresh-disabled="interactionDisabled" @visibility="businessVisibility[section.cardKey] = $event" /></view>
+        <view v-if="['section.finance', 'section.income', 'section.expense'].includes(section.cardKey)" class="section-content ui-pad-xs"><FinanceCalendarCard :kind="section.cardKey.slice(8)" :height="multiColumnCardHeight" :ref="el => { businessCardRefs[section.cardKey] = el }" :active="businessActive" :preparing="loading && !businessActive" :refresh-disabled="interactionDisabled" @visibility="businessVisibility[section.cardKey] = $event" /></view>
+        <BusinessCards v-if="['section.goal', 'section.anniversary', 'section.reading', 'section.membership', 'section.movie'].includes(section.cardKey)" :height="multiColumnCardHeight" :max-height="cardHeightLimit" :ref="el => { businessCardRefs[section.cardKey] = el }" :only="section.cardKey.slice(8)" :refresh-disabled="interactionDisabled" embedded @visibility="businessVisibility[section.cardKey] = $event" :active="businessActive" :preparing="loading && !businessActive" :layout-visible="businessLayoutVisible" @sorting="businessSorting = $event" />
+        </HomeCardSortCell></view>
+      </view></scroll-view
+    ><ModalMotion><TimeRecordEditor v-if="timeEditor" :record-id="timeEditor.recordId" :initial-date="timeEditor.initialDate" @close="closeTimeEditor" /></ModalMotion>
+    <ModalMotion><RecordCreateModal v-if="recordCreateKind" :kind="recordCreateKind" :thought-id="recordCreateKind === 'think' ? thoughtEditId : ''" @close="recordCreateKind = null" @saved="handleRecordCreated" @deleted="handleThoughtDeleted" /></ModalMotion>
+    <ModalMotion><WatchedTaskEditModal v-if="watchedEditor" :task="watchedEditor" @close="watchedEditor = null" @saved="handleWatchedSaved" /></ModalMotion>
+    <ModalMotion><AdaptiveModal v-if="cardToHide" :label="cardToHide.title + '卡片操作'" :max-width="spacing.controlMin * 4" dense
+      :busy="hidingCard" :content-key="hideError" @close="cardToHide = null">
+      <view class="card-hide-actions">
+        <MobileButton label="移除卡片" variant="ghost" danger :loading="hidingCard" @click="hideCard" />
+        <text v-if="hideError" class="failure-text card-hide-error" :class="themeClass('failure-text')" role="alert">{{ hideError }}</text>
+      </view>
+    </AdaptiveModal></ModalMotion>
+    <!-- #ifndef MP-WEIXIN -->
+    <SecondaryUnlock />
+    <!-- #endif -->
+  </view>
+  </TabPage>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/tab-bar' as tab;
+@include tab.page-inset;
+@include type-utilities('body');
+
+.card-hide-actions { gap: $space-detail; }
+.card-hide-error { text-align: center; }
+.task-check { @include borderless-button; }
+/* #ifdef WEB */
+/* H5 的实际滚动节点在内置组件内部，避免滚到底后把手势传给整页。 */
+.exercise-scroll :deep(.uni-scroll-view),
+.commits-scroll :deep(.uni-scroll-view) { overscroll-behavior-y: contain; }
+/* #endif */
+.dashboard-page {
+  flex: 1;
+  height: 100%;
+  background-color: $theme-page-light;
+}
+.dashboard-scroll {
+  flex: 1;
+  height: 0;
+}
+/* #ifdef MP-WEIXIN */
+.dashboard-content {
+  // PageHeader 已预留状态栏和胶囊高度，首行卡片自身也有间距，避免再叠加页面顶部内边距。
+  padding-top: 0;
+}
+/* #endif */
+.overview-grid,
+.section-grid {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-self: stretch;
+  margin-left: -$space-detail;
+  margin-right: -$space-detail;
+}
+.overview-cell,
+.section-cell {
+  position: relative;
+  box-sizing: border-box;
+}
+.section-content { width: 100%; box-sizing: border-box; }
+.overview-cell {
+  width: 50%;
+
+}
+.overview-card {
+  display: flex;
+  flex-direction: column;
+  line-height: type-line('label');
+  width: 100%;
+  margin: 0;
+
+  background-color: #ffffff;
+  border: 1px solid #e8e8ed;
+  border-radius: 14px;
+  justify-content: space-between;
+  position: relative;
+  text-align: left;
+  overflow: hidden;
+}
+.card-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  overflow: hidden;
+}
+.card-progress-bar {
+  width: 35%;
+  height: 100%;
+  background-image: linear-gradient(90deg, transparent, #7196ee, transparent);
+  background-color: transparent;
+  animation: card-progress-slide 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@keyframes card-progress-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(386%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-progress-bar {
+    animation-duration: 2s;
+  }
+}
+.placeholder-card {
+  justify-content: center;
+}
+.stat-top,
+.stat-bottom,
+.stat-name {
+  flex-direction: row;
+  align-items: center;
+}
+.stat-top,
+.stat-bottom {
+  justify-content: space-between;
+}
+/* 整行扩展点击区，避免子按钮负边距压扁 stat-name 后被微信 view 裁切。 */
+.stat-top {
+  min-height: 44px;
+  margin-top: -$space-card;
+  margin-bottom: -$space-card;
+}
+.stat-top-stacked {
+  flex-direction: column;
+  align-items: flex-start;
+  margin-bottom: 0;
+}
+.stat-name {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.stat-icon {
+  width: 44px;
+  flex-shrink: 0;
+  margin-left: -$space-card;
+}
+/* 图标与标题各保留 44px 点击区，文字在按钮内独立排版。 */
+.stat-link {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 44px;
+  line-height: type-line('label');
+  padding: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+  margin-right: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.stat-title {
+  margin-left: -$space-detail;
+  flex-shrink: 1;
+  justify-content: flex-start;
+}
+.stat-title-text {
+  min-width: 0;
+  color: #3f3f46;
+  @include type-style('body-strong');
+
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* #ifdef APP */
+  height: $space-controlMin;
+  line-height: $space-controlMin;
+  /* #endif */
+}
+.stat-value {
+  margin-left: $space-fieldLabel;
+
+/* #ifndef APP */
+max-width: 50%;
+/* #endif */
+/* #ifdef APP */
+flex-shrink: 0;
+/* #endif */
+
+  color: #27272a;
+
+  @include type-style('label-strong');
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stat-value-stacked {
+  margin-left: 0;
+  max-width: 100%;
+}
+.stat-caption,
+.stat-total {
+
+  color: #71717a;
+  @include type-style('badge');
+}
+.stat-caption {
+  flex-shrink: 1;
+}
+.stat-total {
+  margin-left: $space-detail;
+}
+.section-cell {
+  width: 100%;
+}
+.section-grid {
+
+}
+.subtle,
+.empty-label {
+  color: #85858e;
+  @include type-style('caption');
+
+}
+.empty-state {
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+
+}
+.empty-symbol {
+  color: #b3b3bb;
+  @include type-style('glyph-display');
+
+}
+.time-loading {
+  flex: 1;
+  min-height: 0;
+  padding: 0 $space-card $space-card;
+}
+.quick-grid {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.quick-header-actions { flex-direction: row; align-items: center; gap: $space-detail; }
+.quick-empty::after { border: 0; }
+.quick-header-text { @include type-style('label'); color: #52525b; }
+.quick-header-text-dark { color: #eeeeef; }
+.quick-empty { width: 100%; flex: 1; align-items: center; justify-content: center; border: 0; background-color: transparent; }
+.quick-empty-icon { width: $space-controlMin; height: $space-controlMin; border-radius: $space-card; background-color: #eef2f8; align-items: center; justify-content: center; }
+.quick-empty-icon-dark { background-color: #292c32; }
+.quick-empty-title { @include type-style('label'); color: #27272a; margin-top: $space-inline; }
+.quick-empty-title-dark { color: #eeeeef; }
+.quick-empty-caption { @include type-style('caption'); color: #8b8f99; margin-top: $space-detail; }
+.quick-loading { flex: 1; min-height: 0; padding: 0 $space-card $space-card; overflow: hidden; }
+.quick-skeleton-label { width: 48%; height: 8px; margin-top: $space-inline; }
+.quick-link {
+  display: flex;
+  flex-direction: column;
+  line-height: type-line('caption');
+  width: 20%;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  margin: 0;
+  min-height: $space-controlMin;
+  padding: $space-inline $space-micro;
+  border: 0;
+  border-radius: 8px;
+  background-color: transparent;
+  align-items: center;
+}
+.quick-platform { @include type-style('chart-label');  color: #8b8f99; margin-top: $space-micro; }
+.quick-title {
+  color: #52525b;
+  @include type-style('caption');
+
+  margin-top: $space-detail;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.quick-scroll,
+.list-scroll {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+.watched-loading { flex: 1; min-height: 0; padding: 0 $space-card $space-card; }
+.watched-loading-auto { flex: none; }
+.watched-skeleton-row { min-height: 56px; box-sizing: border-box; flex-direction: row; align-items: center; padding: $space-inline; }
+.watched-skeleton-check { width: 20px; height: 20px; flex-shrink: 0; border-radius: 50%; margin-right: $space-inline; }
+.watched-skeleton-copy { flex: 1; min-width: 0; }
+.watched-skeleton-line { height: 10px; width: 70%; flex-shrink: 0; }
+.watched-skeleton-detail { height: 8px; width: 42%; margin-top: $space-inline; }
+.list-row {  min-height: 56px; }
+.list-scroll-auto { flex: none; height: auto; }
+.thought-row, .task-row { flex-direction: row; align-items: center; }
+// 闪念与骨架共用紧凑行最小高度，长文本按内容撑开。
+.thought-row { box-sizing: border-box; min-height: $space-compactRowMin; padding: $space-detail $space-inline; }
+.task-row { padding: $space-detail $space-inline; }
+.task-check { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 44px; height: 44px; margin: 0 $space-micro 0 (-$space-inline); padding: 0; border: 0; @include button-background(transparent); line-height: $space-controlMin; }
+.task-dates { @include type-style('chart-label'); color: #92929b; margin-top: $space-detail; }
+.task-dates-dark { color: #a1a1aa; }
+.task-copy { flex: 1; min-width: 0; min-height: 44px; justify-content: center; }
+.task-main { flex-direction: row; align-items: center; }
+.task-priority { flex-shrink: 0; border-radius: 4px; padding: $space-hairline $space-detail; margin-right: $space-inline; @include type-style('chart-label');  color: #ffffff; }
+.priority-high { background-color: #dc5968; }
+.priority-medium { background-color: #cc8736; }
+.priority-low { background-color: #9299a6; }
+.thought-text, .body-text { flex: 1; min-width: 0; color: #3f3f46; @include type-style('body');  }
+.thought-text { @include type-style('caption-strong'); white-space: pre-wrap; overflow: hidden;
+@include clamp-text(3);
+ }
+.list-date { flex-shrink: 0; color: #92929b; @include type-style('chart-label');   }
+.completed { text-decoration: line-through; opacity: 0.6; }
+.tag { align-self: flex-start;
+@include shrink-content;
+ background-color: #f4f4f5; color: #71717a; border-radius: 4px; padding: 0 $space-fieldLabel; @include type-style('chart-label');  margin-top: $space-tight; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.exercise-day { padding: 0; }
+.exercise-item { box-sizing: border-box; min-height: 40px; padding: $space-tight 0; flex-direction: row; align-items: center; }
+.exercise-date { width: 64px; flex-shrink: 0; margin-right: $space-inline; flex-direction: row;
+/* #ifndef APP */
+align-items: baseline;
+/* #endif */
+/* #ifdef APP */
+align-items: flex-end;
+/* #endif */
+ }
+.day-label { @include type-style('badge');  color: #71717a; }
+.weekday { margin-left: $space-detail; @include type-style('chart-label');  color: #92929b; }
+.exercise-details { flex: 1; min-width: 0; flex-direction: row; align-items: center; }
+.exercise-main { flex-direction: row; align-items: center; min-width: 0; flex-shrink: 1; }
+.exercise-name { margin-left: $space-fieldLabel; min-width: 0; flex-shrink: 1; color: #52525b; @include type-style('caption');  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.exercise-count { flex-shrink: 0; color: #27272a; @include type-style('label-strong');   margin-left: $space-fieldLabel; }
+.exercise-delta { flex-shrink: 0; color: #92929b; @include type-style('chart-label');  margin-left: $space-inline; }
+.delta-up { color: #319d77; }
+.delta-down { color: #e26279; }
+.trend {
+  position: relative;
+  width: 64px;
+  height: 28px;
+  flex-shrink: 0;
+
+  overflow: visible;
+}
+.trend-line {
+  position: absolute;
+  height: 1px;
+  transform-origin: left center;
+  opacity: 0.85;
+}
+.trend-dot {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 2px;
+}
+.pagination-status { height: 44px; flex-shrink: 0; align-items: center; justify-content: center; }
+.pagination-spinner { width: 14px; height: 14px; border: 2px solid #a9bfff; border-top-color: transparent; border-radius: 7px; animation: pagination-spin 0.8s linear infinite; }
+@keyframes pagination-spin { to { transform: rotate(360deg); } }
+.pagination-retry { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; background-color: transparent; }
+.commit-row {
+  box-sizing: border-box;
+  min-height: $space-controlMin;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: $space-detail;
+  padding: $space-detail $space-inline;
+}
+.commit-header {
+  flex-direction: row;
+  align-items: center;
+  gap: $space-inline;
+}
+.repo-label {
+  color: #52525b;
+  @include type-style('caption-strong');
+
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+.commit-message {
+  color: #71717a;
+  @include type-style('caption');
+
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.commit-date { flex-shrink: 0; white-space: nowrap; }
+.text-button {
+  background-color: transparent;
+  border: 0;
+  color: #5879ce;
+  @include type-style('caption');
+
+  margin: 0;
+}
+.global-error {
+  padding: $space-inline $space-section;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.failure-text {
+  color: #bc4949;
+  @include type-style('caption');
+  flex: 1;
+}
+@media (min-width: 768px) {
+  .overview-cell { width: 25%; }
+  .body-text, .repo-label { @include type-style('body'); }
+  .commit-message { @include type-style('label');  }
+  .list-date { @include type-style('badge'); }
+  .task-copy { flex-direction: row; align-items: center; flex-wrap: wrap; }
+  .task-dates { width: 100%; }
+  .task-main { flex: 1; min-width: 0; }
+  .tag { align-self: center; max-width: 72px; margin-top: 0; margin-left: $space-inline; }
+  .section-cell {
+    width: 50%;
+  }
+}
+@media (min-width: 1200px) {
+  .dashboard-content {
+
+  }
+  .overview-cell {
+    width: 20%;
+    flex-grow: 1;
+
+  }
+  .section-cell {
+    width: 33.3333%;
+
+  }
+}
+
+  .dashboard-page-dark {
+    background-color: $theme-page-dark;
+  }
+  .overview-card-dark {
+    background-color: #1c1e22;
+    border-color: #303238;
+  }
+  .stat-title-text-dark,
+  .stat-value-dark {
+    color: #eeeeef;
+  }
+  .home-label-dark {
+    color: #93b0ff;
+  }
+  .stat-caption-dark,
+  .stat-total-dark,
+  .empty-label-dark {
+    color: #9c9ca6;
+  }
+  .body-text-dark,
+  .thought-text-dark,
+  .quick-title-dark,
+  .day-label-dark,
+  .exercise-name-dark,
+  .exercise-count-dark,
+  .repo-label-dark {
+    color: #d0d0d6;
+  }
+  .tag-dark,
+  .cancel-button-dark {
+    background-color: #292d35;
+  }
+  .commit-message-dark {
+    color: #a6a6b0;
+  }
+  .failure-text-dark {
+    color: #f7a3a3;
+  }
+
+.time-skeleton-fill { background-color: #e8ecf1; border-radius: 4px; flex-shrink: 0; }
+.time-skeleton-fill-dark { background-color: #30343c; }
+
+.tool-button,
+.overview-card,
+.stat-link,
+.quick-link,
+.text-button,
+.pagination-retry,
+.cancel-button,
+.confirm-button { @include borderless-button; }
+
+/* 按钮文字独立声明样式，兼容 App 不继承容器排版。 */
+.app-button-label { @include type-style('body'); color: #27272a; }
+.app-button-label-dark { color: #eeeeef; }
+.text-button-label { color: #5879ce; @include type-style('caption'); }
+</style>

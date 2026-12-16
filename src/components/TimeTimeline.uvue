@@ -7,7 +7,7 @@ import AppIcon from './AppIcon.uvue'
 import { themeClass } from '../services/theme.ts'
 import spacing from '../styles/spacing.json'
 import typography from '../styles/typography.json'
-import { computed, ref, watch, onMounted, onUnmounted, getCurrentInstance, nextTick } from 'vue'
+import { computed, ref, watch, onMounted, getCurrentInstance, nextTick } from 'vue'
 import CategoryIcon from './CategoryIcon.uvue'
 import AdaptiveModal from './AdaptiveModal.uvue'
 import type { Category, TimeRecord } from '../services/dashboard.ts'
@@ -26,6 +26,7 @@ const props = defineProps<{
   categories: Category[]
   startDate: string
   days: number
+  active: boolean
   selected?: string[]
   loading?: boolean
   startAtEnd?: boolean
@@ -71,7 +72,6 @@ const columnsMinWidth = computed(() => props.days > 7 ? props.days * (windowWidt
 // 从本月月初滑入上月时，预览先定位到月末。预览转为当前页后保留滚动位置。
 const initialScrollLeft = props.startAtEnd ? columnsMinWidth.value : 0
 const now = ref(new Date())
-let clock: ReturnType<typeof setInterval> | undefined
 const trackHeight = computed(() =>
   Math.max(spacing.controlMin, props.availableHeight - spacing.controlMin),
 )
@@ -80,15 +80,14 @@ function resize() {
   windowWidth.value = uni.getWindowInfo().windowWidth
   measureViewport()
 }
-onMounted(() => {
-  measureViewport()
-
-  clock = setInterval(() => { now.value = new Date() }, 60000)
-})
-onUnmounted(() => {
-
-  if (clock) clearInterval(clock)
-})
+onMounted(measureViewport)
+// 预加载和相邻周期的预览只排版，当前周期显示后再启动分钟时钟。
+watch(() => props.active, (active, _, cleanup) => {
+  if (!active) return
+  now.value = new Date()
+  const clock = setInterval(() => { now.value = new Date() }, 60000)
+  cleanup(() => clearInterval(clock))
+}, { immediate: true })
 const hours = computed(() =>
   Array.from({ length: 23 }, (_, index) => ({
     label: String(index + 1),

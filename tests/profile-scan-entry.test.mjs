@@ -4,7 +4,7 @@ import test from 'node:test';
 import { transformSync } from 'esbuild';
 import { ref } from 'vue';
 
-const file = await readFile(new URL('../src/pages/profile/index.uvue', import.meta.url), 'utf8');
+const file = await readFile(new URL('../src/pages/profile/ProfileTab.uvue', import.meta.url), 'utf8');
 const source = file.slice(file.indexOf('const scanning ='), file.indexOf('const user ='));
 const script = transformSync(source, { loader: 'ts' }).code;
 function entry(camera) {

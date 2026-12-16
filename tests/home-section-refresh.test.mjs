@@ -4,12 +4,13 @@ import { readFile } from 'node:fs/promises'
 import { transform } from 'esbuild'
 
 // Execute the page's real loader with controlled requests; no copied implementation.
-const source = await readFile(new URL('../src/pages/home/index.uvue', import.meta.url), 'utf8')
+const source = await readFile(new URL('../src/pages/home/HomeTab.uvue', import.meta.url), 'utf8')
 const timeCache = source.slice(source.indexOf('const timePreloads = '), source.indexOf('\nfunction prefetchTimeNeighbours('))
 const loader = source.slice(source.indexOf('async function loadSection('), source.indexOf('\nasync function loadMore('))
 const complete = source.slice(source.indexOf('async function completeWatched('), source.indexOf('\nfunction overviewVisual('))
 const code = (await transform(`
 export function fixture(getTime, getWatched, update = async () => true) {
+  const tab = {preload: null};
   const states = {time: {loading:false,error:'',loaded:false,revision:-1},watched:{loading:false,error:'',loaded:true,revision:0}};
   const time = {value:{records:[]}}, timeDate = {value:''}, selectedTimeDate = {value:''}, sectionVersions = {};
   const timeDays = {value:{}};

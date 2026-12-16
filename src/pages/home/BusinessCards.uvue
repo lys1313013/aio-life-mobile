@@ -2,7 +2,7 @@
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { computed, reactive, ref, watch, onUnmounted, provide } from 'vue'
-import { onHide } from '@dcloudio/uni-app'
+import { onTabHide } from '../../services/tab-window.ts'
 import AppIcon from '../../components/AppIcon.uvue'
 import BusinessIcon from '../../components/BusinessIcon.uvue'
 import DashboardAction from '../../components/DashboardAction.uvue'
@@ -80,7 +80,7 @@ function invalidate(clear = false) {
 }
 watch(() => session.token, () => invalidate(true), { flush: 'sync' })
 onUnmounted(() => { invalidate(true); emit('sorting', false) })
-onHide(() => {
+onTabHide(() => {
   // #ifdef WEB
   if (document.visibilityState === 'hidden') return
   // #endif
