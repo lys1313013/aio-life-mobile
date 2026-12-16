@@ -225,10 +225,10 @@ async function load() {
         <FormActions>
           <template #secondary><ConfirmAction v-if="form.id" label="删除目标" :action="() => remove(form)" :trigger-disabled="saving || previewing" @success="finish" /></template>
           <MobileButton
-            label="取消"
+            label="取消" pill
             variant="quiet"
             :disabled="saving"
-            @click="cancel" /><MobileButton label="保存" :loading="saving" @click="save"
+            @click="cancel" /><MobileButton label="保存" pill :loading="saving" @click="save"
         />
         </FormActions>
         </template>

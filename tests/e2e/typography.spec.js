@@ -37,7 +37,7 @@ for (const width of [390, 768, 1440]) {
       await page.getByRole('button', { name: '新增设备', exact: true }).click();
       const dialog = page.getByRole('region', { name: '新增', exact: true });
       await expectRole(dialog.locator('.device-type-value'), 'body');
-      await expectRole(dialog.locator('.device-editor-action'), 'body');
+      await expectRole(dialog.locator('.form-actions-primary .mobile-button-label'), 'title');
       await expectRole(dialog.locator('.form-field-label'), 'label');
       await expectRole(dialog.locator('.form-field-picker-value'), 'body');
       await expectRole(dialog.locator('.form-field-input'), 'body');

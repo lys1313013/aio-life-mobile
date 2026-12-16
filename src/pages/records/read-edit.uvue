@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, provide, ref, watch } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import AppIcon from '../../components/AppIcon.uvue';
 import AttachmentField from '../../components/AttachmentField.uvue';
@@ -21,6 +21,8 @@ import { createRecordScope } from '../../services/records/page-scope.ts';
 import { session } from '../../services/session.ts';
 import { isDark, themeClass } from '../../services/theme.ts';
 import { deleteLibrary, fetchLibraryDetail, parseDouban, saveLibrary } from './services/media.ts';
+
+provide('filled-page-form', true);
 
 const id = ref('');
 const title = computed(() => id.value ? '编辑阅读记录' : '新增阅读记录');
@@ -288,11 +290,9 @@ function finish() {
           <ConfirmAction v-if="id" label="删除记录" :message="'确定删除“' + form.title + '”？'"
             :action="remove" :trigger-disabled="locked" @success="finish" />
         </template>
-        <MobileButton class="read-cancel" label="取消" variant="quiet" :style="{ backgroundColor: isDark ? '#28292e' : '#f1f1f4' }" :disabled="busy" @click="cancel" />
-        <MobileButton class="read-save" :variant="isDark ? 'quiet' : 'primary'" :style="{ backgroundColor: isDark ? '#ececf0' : '#292a32' }" :label="finished ? '完成' : '保存'" :loading="saving"
-          :disabled="deleting || parsing || attachmentBusy || retryingCover" @click="save">
-          <text class="read-save-label" :class="themeClass('read-save-label')">{{ finished ? '完成' : '保存' }}</text>
-        </MobileButton>
+        <MobileButton label="取消" pill variant="quiet" :disabled="busy" @click="cancel" />
+        <MobileButton pill :label="finished ? '完成' : '保存'" :loading="saving"
+          :disabled="deleting || parsing || attachmentBusy || retryingCover" @click="save" />
       </FormActions>
     </view>
   </view>
@@ -321,8 +321,8 @@ function finish() {
 .read-cover-art { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
 .read-cover-caption { position: absolute; bottom: 0; left: 0; right: 0; min-height: $space-compactRowMin; align-items: center; justify-content: center; flex-direction: row; gap: $space-detail; background-color: rgba(27,27,33,.76); border-radius: 0 0 10px 10px; }
 .read-cover-caption-text { color: #ffffff; @include type-style('caption-strong'); }
-.read-link-row { @include form-control.surface; align-items: center; flex-direction: row; gap: $space-inline; padding-left: $space-card; }
-.read-link-row-dark { @include form-control.dark; }
+.read-link-row { @include form-control.filled; align-items: center; flex-direction: row; gap: $space-inline; padding-left: $space-card; }
+.read-link-row-dark { background-color: form-control.$soft-dark; }
 .read-link-input { flex: 1; min-width: 0; min-height: $space-controlMin; color: #27272a; @include type-style('body'); }
 .read-link-input-dark { color: #eeeeef; }
 .read-link-action { color: #474a55; @include type-style('body-strong'); }
@@ -339,10 +339,6 @@ function finish() {
 .read-percent { margin-left: auto; color: #484b55; @include type-style('metric-inline'); }
 .read-percent-dark { color: #c5c7d1; }
 .read-progress-fields { margin-top: $space-inline; }
-.read-cancel { min-width: $space-modalActionMin; border-radius: 24px; }
-.read-save { min-width: $space-modalActionMin + $space-overlayBlock; border-radius: 24px; }
-.read-save-label { color: #ffffff; @include type-style('body-strong'); }
-.read-save-label-dark { color: #22232b; }
 .read-edit-footer { flex-shrink: 0; background-color: $theme-surface-light; }
 .read-edit-footer-dark { background-color: $theme-page-dark; }
 .read-edit-error { color: #b8353b; @include type-style('body'); }

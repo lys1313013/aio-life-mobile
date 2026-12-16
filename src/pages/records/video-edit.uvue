@@ -222,7 +222,7 @@ function play(url) {
         <FormField label="已学习时长" placeholder="00:00:00（时:分:秒）" v-model="watchedDurationInput">
           <template #labelAction><text class="video-field-context" :class="{ 'record-secondary-dark': isDark }">共 {{ durationInput }}</text></template>
         </FormField>
-        <FormField label="学习笔记" kind="textarea" textarea-size="compact" placeholder="记下收获或下次继续的位置" v-model="form.notes" />
+        <FormField label="学习笔记" kind="textarea" placeholder="记下收获或下次继续的位置" v-model="form.notes" />
         <button hover-class="none" class="video-more-toggle" :class="{ 'video-more-toggle-dark': isDark }" role="button"
           :aria-label="showMore ? '收起更多信息' : '更多信息'" :aria-expanded="showMore" @click="showMore = !showMore">
           <text class="video-more-label" :style="appTextColor()">更多信息</text>
@@ -239,14 +239,14 @@ function play(url) {
             <FormField compact stretch label="最近观看日期" kind="date" v-model="form.date" />
             <FormField compact stretch label="最近观看时间" kind="time" v-model="form.time" />
           </view>
-          <FormField label="视频简介" kind="textarea" textarea-size="compact" v-model="form.description" />
+          <FormField label="视频简介" kind="textarea" v-model="form.description" />
         </view>
 
         <template #actions><FormActions>
           <template #secondary><ConfirmAction v-if="form.id" label="删除视频" :action="() => remove(form)" :trigger-disabled="working" @success="finish" /><MobileButton v-if="canPlay(form.url)" label="播放视频" icon="ant-design:play-circle-outlined" variant="quiet" @click="play(form.url)" /></template>
-          <MobileButton label="取消" variant="quiet" :disabled="working"
+          <MobileButton label="取消" pill variant="quiet" :disabled="working"
             @click="cancel" />
-          <MobileButton label="保存" :loading="saving" :disabled="parsing || deleting" @click="save" />
+          <MobileButton label="保存" pill :loading="saving" :disabled="parsing || deleting" @click="save" />
         </FormActions></template>
   </RecordEditPage>
 </template>

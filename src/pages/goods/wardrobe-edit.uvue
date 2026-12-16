@@ -229,15 +229,15 @@ function chooseCategory(value) {
             </view>
           </view>
           <FormField label="购买日期" kind="date" v-model="form.purchaseDate" />
-          <FormField label="备注" kind="textarea" textarea-size="compact" placeholder="穿搭、保养等，选填" v-model="form.remark" />
+          <FormField label="备注" kind="textarea" placeholder="穿搭、保养等，选填" v-model="form.remark" />
 
     <template #actions>
       <FormActions>
         <template #secondary>
           <ConfirmAction v-if="form.id" label="删除衣物" :message="'确定删除衣物「' + form.name + '」？'" :action="remove" :trigger-disabled="busy || uploading" @success="finish" />
         </template>
-        <MobileButton label="取消" variant="quiet" :disabled="busy || uploading" @click="cancel" />
-        <MobileButton label="保存" :loading="busy" :disabled="uploading" @click="save" />
+        <MobileButton label="取消" pill variant="quiet" :disabled="busy || uploading" @click="cancel" />
+        <MobileButton label="保存" pill :loading="busy" :disabled="uploading" @click="save" />
       </FormActions>
     </template>
 

@@ -4,9 +4,20 @@ const { test, expect } = require('./support/test');
 const { setup, id } = require('./qa-records-fixtures');
 const { picker } = require('./qa-domains-ui');
 const { selectCalendarDate } = require('./calendar');
+const spacing = require('../../src/styles/spacing.json');
+const { roles } = require('../../src/styles/typography.json');
 
 const entries = [{ menuId: 'member', path: '/membership', title: '订阅' }];
-async function checkFooter(editor, theme) {
+const saveColors = {
+  light: { background: 'rgb(234, 242, 255)', border: 'rgb(197, 219, 255)', text: 'rgb(31, 92, 203)' },
+  dark: { background: 'rgb(32, 54, 84)', border: 'rgb(63, 97, 140)', text: 'rgb(168, 204, 255)' },
+};
+async function checkEditorLayout(editor, theme) {
+  const fields = editor.locator('.form-field-input, .provider-trigger');
+  await expect(fields).toHaveCount(9);
+  for (const field of await fields.all()) {
+    await expect(field).toHaveCSS('border-radius', '12px');
+  }
   const cancel = editor.getByRole('button', { name: '取消', exact: true });
   const save = editor.getByRole('button', { name: '保存', exact: true });
   const secondary = cancel.locator('.mobile-button-pill-surface');
@@ -15,23 +26,25 @@ async function checkFooter(editor, theme) {
   await expect(secondary).toHaveCSS('border-radius', '24px');
   await expect(cancel.getByText('取消', { exact: true })).toHaveCSS('color', theme === 'dark' ? 'rgb(245, 245, 247)' : 'rgb(22, 22, 25)');
   const surface = save.locator('.mobile-button-pill-surface');
-  await expect(surface).toHaveCSS('background-color', theme === 'dark' ? 'rgb(35, 58, 91)' : 'rgb(117, 172, 250)');
+  await expect(surface).toHaveCSS('background-color', saveColors[theme].background);
+  await expect(surface).toHaveCSS('border-left-width', '1px');
+  await expect(surface).toHaveCSS('border-left-color', saveColors[theme].border);
   await expect(surface).toHaveCSS('border-radius', '24px');
-  await expect(save.getByText('保存', { exact: true })).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(save.getByText('保存', { exact: true })).toHaveCSS('color', saveColors[theme].text);
   await expect(save.getByText('保存', { exact: true })).toHaveCSS('text-shadow', 'none');
-  await expect(save).toBeInViewport({ ratio: 1 });
+  for (const button of [cancel, save]) {
+    await expect(button.locator('.mobile-button-label')).toHaveCSS('font-size', `${roles.title.size}px`);
+    await expect(button).toBeInViewport({ ratio: 1 });
+  }
   await expectPageAlignment(editor, editor.locator('.ui-field-row').first(), save);
   const [left, right] = await Promise.all([cancel.boundingBox(), save.boundingBox()]);
-  expect(left.y).toBe(right.y);
+  expect(left).toMatchObject({ y: right.y, width: right.width, height: right.height });
   expect(left.x + left.width).toBeLessThan(right.x);
-  expect(right.width).toBeGreaterThan(left.width);
-  expect(right.height).toBeGreaterThanOrEqual(44);
+  expect(right.width).toBeGreaterThanOrEqual(spacing.modalActionMin + spacing.overlayBlock);
+  expect(right.height).toBeGreaterThanOrEqual(spacing.controlMin);
   const [pill, cancelPill] = await Promise.all([surface.boundingBox(), secondary.boundingBox()]);
-  expect(pill.height).toBe(38);
-  expect(pill.width).toBe(right.width);
-  expect(pill.y + pill.height / 2).toBe(right.y + right.height / 2);
-  expect(cancelPill).toMatchObject({ y: pill.y, width: 74, height: pill.height });
-  expect(cancelPill.x + cancelPill.width / 2).toBe(left.x + left.width / 2);
+  expect(pill).toEqual(right);
+  expect(cancelPill).toEqual(left);
 }
 
 async function checkCancelHover(editor, theme) {
@@ -94,7 +107,7 @@ for (const width of [320, 390, 768, 1440]) {
         expect(button.height).toBeGreaterThanOrEqual(44);
       }
       await expect(note).toBeInViewport({ ratio: 1 });
-      await checkFooter(dialog, theme);
+      await checkEditorLayout(dialog, theme);
       await page.screenshot({ path: `artifacts/member-compact/${width}-${theme}-edit.png` });
       await expect(dialog.getByRole('button', { name: /^(1月|1季度|半年|1年)$/ })).toHaveCount(0);
       await selectCalendarDate(page, dialog.getByRole('button', { name: '到期日期', exact: true }), '2026-02-25');
@@ -109,7 +122,22 @@ for (const width of [320, 390, 768, 1440]) {
       await expect(renew).toHaveAttribute('aria-checked', 'false');
       await note.fill('模拟备注修改');
       state.fail = true;
-      await dialog.getByRole('button', { name: '保存', exact: true }).click();
+      const save = dialog.getByRole('button', { name: '保存', exact: true });
+      let releaseSave;
+      const pendingSave = new Promise(resolve => { releaseSave = resolve; });
+      await page.route('**/api/membership', async route => {
+        await pendingSave;
+        await route.fallback();
+      }, { times: 1 });
+      try {
+        await save.click();
+        const spinner = save.locator('.mobile-button-spinner');
+        await expect(spinner).toBeVisible();
+        await expect(spinner).toHaveCSS('border-top-color', saveColors[theme].text);
+        await expect(spinner).toHaveCSS('border-left-color', saveColors[theme].border);
+      } finally {
+        releaseSave();
+      }
       await expect(dialog.getByRole('alert')).toHaveText('模拟保存失败');
       await expect(note).toHaveValue('模拟备注修改');
       await expect(editMonthly).toHaveValue('22');
@@ -135,13 +163,13 @@ for (const width of [320, 390, 768, 1440]) {
       ]);
       await expect(create.getByRole('button', { name: '选择会员平台', exact: true })).toBeEnabled();
       await waitForMotion(page);
-      await checkFooter(create, theme);
+      await checkEditorLayout(create, theme);
       await page.screenshot({ path: `artifacts/member-compact/${width}-${theme}-create.png` });
       await checkCancelHover(create, theme);
       if (width === 768) {
         for (const size of [{ width: 1024, height: 768 }, { width: 507, height: 768 }, viewport]) {
           await page.setViewportSize(size);
-          await checkFooter(create, theme);
+          await checkEditorLayout(create, theme);
         }
       }
       const price = create.locator('input[aria-label="价格"]');

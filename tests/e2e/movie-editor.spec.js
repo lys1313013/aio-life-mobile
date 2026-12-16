@@ -259,6 +259,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await button(editor, '补充信息').click();
     const more = sheet(page, '补充信息');
     await field(more, '导演/演员').fill('林知夏');
+    // 同一编辑页里的补充信息弹窗仍使用描边字段和普通按钮。
+    await expect(more.locator('.form-field-input').first()).toHaveCSS('border-top-color', theme === 'dark' ? 'rgb(54, 57, 64)' : 'rgb(216, 221, 228)');
+    await expect(more.locator('.form-field-input-filled, .mobile-button-pill')).toHaveCount(0);
     await expect(button(more, '完成')).toBeInViewport({ ratio: 1 });
     await capture('details');
     await button(more, '完成').click();

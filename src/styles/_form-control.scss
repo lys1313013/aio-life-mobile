@@ -1,5 +1,6 @@
 @use 'spacing-tokens' as *;
 @use 'theme-tokens' as *;
+@use 'typography' as *;
 
 // 只绘制输入区域，字段高度和内部布局由具体控件决定。
 @mixin surface {
@@ -16,3 +17,13 @@
 
 $soft-light: #f2f4f7;
 $soft-dark: #272a30;
+$filled-radius: 12px;
+$filled-textarea-height: type-line('body') * 3 + ($space-card + $space-hairline) * 2;
+
+// 自绘的选择入口和复合输入框与 FormField 共用填充外观。
+@mixin filled {
+  box-sizing: border-box;
+  border: $space-hairline solid transparent;
+  border-radius: $filled-radius;
+  background-color: $soft-light;
+}

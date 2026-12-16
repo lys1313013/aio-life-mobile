@@ -2,7 +2,6 @@
 import CalendarPicker from '../../components/CalendarPicker.uvue';
 import { computed } from 'vue';
 import FormField from '../../components/FormField.uvue';
-import AppIcon from '../../components/AppIcon.uvue';
 import { themeClass } from '../../services/theme.ts';
 const props = withDefaults(defineProps<{ label: string; modelValue: string; disabled?: boolean; placeholder?: string }>(), { disabled: false, placeholder: '请选择' });
 const emit = defineEmits(['update:modelValue']);
@@ -13,19 +12,20 @@ function changeDate(event) { emit('update:modelValue', String(event.detail.value
 <template>
   <FormField :label="label" compact stretch :disabled="disabled">
     <template #labelAction><view class="date-label-action"><slot name="action" /></view></template>
-    <view class="date-controls" :class="themeClass('date-controls')" :aria-disabled="disabled">
-      <CalendarPicker class="date-value" :value="pickerDate" :end="today" fields="day" start="1000-01-01" :disabled="disabled" :label="label" @change="changeDate"><view class="date-display"><text class="date-text" :class="themeClass('date-text')">{{ modelValue ? modelValue.replaceAll('-', '.') : placeholder }}</text><AppIcon name="ant-design:calendar-outlined" :size="20" /></view></CalendarPicker>
-    </view>
+    <CalendarPicker :value="pickerDate" :end="today" fields="day" start="1000-01-01" :disabled="disabled" :label="label" @change="changeDate">
+      <view class="date-controls" :class="themeClass('date-controls')" :aria-disabled="disabled">
+        <text class="date-text" :class="themeClass('date-text')">{{ modelValue ? modelValue.replaceAll('-', '.') : placeholder }}</text>
+      </view>
+    </CalendarPicker>
   </FormField>
 </template>
 <style scoped lang="scss">
 @use '../../styles/spacing-tokens' as *;
+@use '../../styles/form-control' as form-control;
 @use '../../styles/typography' as *;
 .date-label-action { min-height: $space-controlMin; display: flex; align-items: center; }
-.date-controls { display: flex; flex-direction: row; align-items: center; min-height: $space-controlMin; border: 1px solid #e4e6eb; border-radius: 8px; background-color: #fff; }
-.date-controls-dark { background-color: #1c1e22; border-color: #373b44; }
-.date-value { flex: 1; min-width: 0; }
-.date-display { padding: 0 $space-inline; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: $space-inline; }
+.date-controls { display: flex; flex-direction: row; align-items: center; min-height: $space-controlMin; padding: 0 $space-card; @include form-control.filled; }
+.date-controls-dark { background-color: form-control.$soft-dark; }
 .date-text { @include type-style('body'); color: #27272a; }
 .date-text-dark { color: #eeeeef; }
 </style>

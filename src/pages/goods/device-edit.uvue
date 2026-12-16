@@ -14,7 +14,6 @@ import AppIcon from '../../components/AppIcon.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import { deviceTypeVisual } from '../../services/icons/device-type.ts';
 import { themeClass } from '../../services/theme.ts';
-import { appButtonTextColor } from '../../services/app-layout.ts';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { getDevice, saveDevice, deleteDevice, fetchDeviceEditorOptions } from './services/devices.ts';
@@ -184,7 +183,6 @@ onShow(() => {
             @click="choosingType = true">
             <AppIcon v-if="form.type" :name="typeVisual.icon" :color="typeVisual.color" :size="20" />
             <text class="device-type-value" :class="themeClass('device-type-value')">{{ typeLabel }}</text>
-            <AppIcon name="lucide:chevron-down" :size="16" />
           </button>
         </FormField>
         <FormField compact stretch label="状态" kind="selector"
@@ -201,7 +199,7 @@ onShow(() => {
         <FormField compact stretch label="购买日期" kind="date" v-model="form.purchaseDate" />
         <FormField compact stretch label="退役日期" kind="date" placeholder="未退役" v-model="form.endDate" />
       </view>
-      <FormField label="备注" kind="textarea" textarea-size="compact" placeholder="选填" v-model="form.remark" />
+      <FormField label="备注" kind="textarea" placeholder="选填" v-model="form.remark" />
       <AttachmentField images-only replace-image :max-count="1"
         :fallback-icon="typeVisual"
         :files="form.files"
@@ -237,12 +235,8 @@ onShow(() => {
             :trigger-disabled="saving || attachmentBusy"
           />
         </template>
-        <MobileButton label="取消" variant="quiet" :disabled="saving || deleting || attachmentBusy" @click="cancel">
-          <text :style="appButtonTextColor(false)" class="device-editor-action">取消</text>
-        </MobileButton>
-        <MobileButton label="保存" :loading="saving" :disabled="deleting || attachmentBusy || optionsLoading || !!optionsError" @click="save">
-          <text :style="appButtonTextColor()" class="device-editor-action">保存</text>
-        </MobileButton>
+        <MobileButton label="取消" pill variant="quiet" :disabled="saving || deleting || attachmentBusy" @click="cancel" />
+        <MobileButton label="保存" pill :loading="saving" :disabled="deleting || attachmentBusy || optionsLoading || !!optionsError" @click="save" />
       </FormActions>
     </template>
   </RecordEditPage>
@@ -253,13 +247,11 @@ onShow(() => {
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/category-grid';
 @use '../../styles/form-control' as form-control;
-@use '../../styles/theme-tokens' as *;
 @use '../../styles/platform' as *;
 @include type-utilities('body');
-.device-editor-action { @include type-style('body'); }
 .device-type {
-  @include form-control.surface;
-  @include button-background($theme-surface-light);
+  @include form-control.filled;
+  @include button-background(form-control.$soft-light);
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -272,8 +264,7 @@ onShow(() => {
   @include borderless-button;
 }
 .device-type-dark {
-  @include form-control.dark;
-  @include button-background($theme-surface-dark);
+  @include button-background(form-control.$soft-dark);
 }
 .device-type-value {
   @include type-style('body');

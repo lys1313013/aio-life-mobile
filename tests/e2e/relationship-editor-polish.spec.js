@@ -153,11 +153,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await waitForMotion(page);
     await screenshot('top');
-    const fieldSurfaces = await page.locator('.editor-card[role="region"] .form-field-input').evaluateAll(fields => fields.map(field => {
+    const fieldSurfaces = await page.locator('.editor-card[role="region"] .form-field-input').evaluateAll((fields, surface) => fields.map(field => {
       const style = getComputedStyle(field);
-      const card = getComputedStyle(field.closest('[role="region"]'));
-      return style.backgroundColor === card.backgroundColor && parseFloat(style.borderTopWidth) > 0;
-    }));
+      return style.backgroundColor === surface && style.borderTopColor === 'rgba(0, 0, 0, 0)' && style.borderRadius === '12px';
+    }), theme === 'dark' ? 'rgb(39, 42, 48)' : 'rgb(242, 244, 247)');
     expect(fieldSurfaces).toHaveLength(14);
     expect(fieldSurfaces.every(Boolean)).toBe(true);
     await page.mouse.move(width / 2, 580);

@@ -111,7 +111,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       const editor = page.getByRole('region', { name: '编辑设备', exact: true });
       const name = editor.getByRole('textbox', { name: '名称', exact: true });
       const type = editor.getByRole('button', { name: '选择设备类型', exact: true });
-      const surface = theme === 'dark' ? 'rgb(28, 30, 34)' : 'rgb(255, 255, 255)';
+      const surface = theme === 'dark' ? 'rgb(39, 42, 48)' : 'rgb(242, 244, 247)';
       await expect(name).toHaveValue(device.name);
       await expect(editor.getByRole('status', { name: '正在加载设备选项', exact: true })).toBeVisible();
       await expect(type).toHaveCSS('background-color', surface);

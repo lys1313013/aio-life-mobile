@@ -233,9 +233,9 @@ async function load() {
     <template #actions>
       <FormActions>
         <template #secondary><ConfirmAction v-if="form.id && !saving" label="删除订阅" :action="() => remove(form)" @success="finish" /></template>
-        <MobileButton class="member-cancel" label="取消" variant="quiet" pill
+        <MobileButton label="取消" variant="quiet" pill
           :disabled="deleting || saving || choosingProvider" @click="cancel" />
-        <MobileButton class="member-save" label="保存" pill :loading="saving"
+        <MobileButton label="保存" pill :loading="saving"
           :disabled="deleting || choosingProvider" @click="save" />
       </FormActions>
     </template>
@@ -256,8 +256,6 @@ async function load() {
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @include type-utilities('body');
-.member-cancel { min-width: $space-modalActionMin; }
-.member-save { min-width: $space-modalActionMin + $space-overlayBlock; }
 .provider-trigger {
   display: flex;
   flex-direction: row;
@@ -268,6 +266,7 @@ async function load() {
   margin: 0;
   padding: 0 $space-card;
   @include form-control.surface;
+  border-radius: form-control.$filled-radius;
   border-color: transparent;
   @include button-background(form-control.$soft-light);
   color: #27272a;

@@ -89,6 +89,11 @@ test('生活足迹旧搜索不覆盖新结果、手动选点与备注新增', as
   const [startDate, endDate] = await dateControls.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height));
   expect(startDate).toBeGreaterThanOrEqual(44);
   expect(Math.abs(startDate - endDate)).toBeLessThanOrEqual(1);
+  for (const control of await dateControls.all()) {
+    const box = await control.boundingBox();
+    const label = await control.locator('.date-text').boundingBox();
+    expect(Math.abs(label.y + label.height / 2 - box.y - box.height / 2)).toBeLessThanOrEqual(1);
+  }
     await expect(dialog.locator('[aria-label$="精度"]')).toHaveCount(0);
   const name = dialog.locator('[aria-label="地点"] input');
   await name.fill('旧搜索');

@@ -24,12 +24,15 @@ const emit = defineEmits(['click']);
 const isDark = computed(() => isThemeDark(props.appearance));
 const insideModal = inject('mobile-modal', false);
 const quietPill = computed(() => props.pill && props.variant === 'quiet' && !props.danger);
+const primaryPill = computed(() => props.pill && props.variant === 'primary' && !props.danger);
+const pillBorderColor = computed(() => isDark.value ? '#3f618c' : '#c5dbff');
 const isCompact = computed(() => props.compact || props.popoverAction || props.pill);
 const ghostDanger = computed(() => props.variant === 'ghost' && props.danger);
 const dangerColor = computed(() => isDark.value ? '#fb7185' : '#bc2639');
 const foregroundColor = computed(() => {
   if (ghostDanger.value) return dangerColor.value;
   if (quietPill.value) return isDark.value ? '#f5f5f7' : '#161619';
+  if (primaryPill.value) return isDark.value ? '#a8ccff' : '#1f5ccb';
   if (props.danger || (props.variant !== 'quiet' && props.variant !== 'ghost')) return '#ffffff';
   return isDark.value ? '#e2e4e9' : '#52525b';
 });
@@ -37,7 +40,7 @@ const foregroundColor = computed(() => {
 const backgroundColor = computed(() => {
   if (props.variant === 'ghost') return 'transparent';
   if (props.danger) return isDark.value ? '#c94050' : '#dc3545';
-  if (props.pill && props.variant === 'primary') return isDark.value ? '#233a5b' : '#75acfa';
+  if (primaryPill.value) return isDark.value ? '#203654' : '#eaf2ff';
   if (insideModal && props.variant === 'quiet' && (props.icon || !isCompact.value)) return 'transparent';
   if (props.variant === 'quiet') return isDark.value ? '#292c32' : '#eef2f8';
   return isDark.value ? '#315b9c' : '#427bea';
@@ -83,14 +86,17 @@ function activate() {
     <view v-if="isCompact" class="mobile-button-compact-surface"
       :class="{
         'mobile-button-pill-surface': pill,
+        'mobile-button-pill-primary': primaryPill,
         'mobile-button-pill-quiet': quietPill,
         'mobile-button-pill-quiet-dark': quietPill && isDark,
         'mobile-button-popover-surface': popoverAction,
       }"
-      :style="quietPill ? undefined : { backgroundColor }" aria-hidden="true" />
+      :style="quietPill ? undefined : { backgroundColor, borderColor: primaryPill ? pillBorderColor : undefined }" aria-hidden="true" />
     <view v-if="loading || successIcon" class="mobile-button-loading" aria-hidden="true"
       :class="{ 'mobile-button-glyph': successIcon, 'mobile-button-glyph-hidden': !loading, 'mobile-button-glyph-pending': successIcon && loading }">
-      <view class="mobile-button-spinner" :class="{ 'mobile-button-spinner-muted': variant === 'ghost' || (variant === 'quiet' && !danger), 'mobile-button-spinner-paused': !loading }" />
+      <view class="mobile-button-spinner"
+        :style="primaryPill ? { borderColor: pillBorderColor, borderTopColor: foregroundColor } : undefined"
+        :class="{ 'mobile-button-spinner-muted': variant === 'ghost' || (variant === 'quiet' && !danger), 'mobile-button-spinner-paused': !loading }" />
     </view>
     <view v-if="successIcon" class="mobile-button-success mobile-button-glyph" aria-hidden="true"
       :class="{ 'mobile-button-glyph-hidden': !succeeded || loading, 'mobile-button-glyph-pending': loading }">
@@ -111,9 +117,9 @@ function activate() {
     />
     <slot v-else-if="!icon"><text
       class="mobile-button-label"
-      :style="ghostDanger || quietPill ? { color: foregroundColor } : undefined"
+      :style="ghostDanger || quietPill || primaryPill ? { color: foregroundColor } : undefined"
       :class="[
-        { 'mobile-button-label-muted': !danger && (variant === 'quiet' || variant === 'ghost'), 'mobile-button-label-pill': pill && !quietPill },
+        { 'mobile-button-label-muted': !danger && (variant === 'quiet' || variant === 'ghost'), 'mobile-button-label-pill': pill },
         themeClass({ 'mobile-button-label-muted': !danger && (variant === 'quiet' || variant === 'ghost') }, appearance),
       ]"
     >{{ label }}</text></slot>
@@ -149,7 +155,7 @@ function activate() {
 }
 .mobile-button-label-muted { color: #334155; }
 .mobile-button-label-muted-dark { color: #eeeeef; }
-.mobile-button-label-pill { @include type-style('card-title'); }
+.mobile-button-label-pill { @include type-style('title'); }
 .mobile-button-modal {
   box-sizing: border-box;
   min-width: $space-modalActionMin;
@@ -198,17 +204,24 @@ function activate() {
   right: $space-fieldLabel;
   border-radius: 8px;
 }
-.mobile-button-pill { border-radius: 24px; }
+// 尺寸直接作用于原生按钮，避免微信端依赖页面样式穿透组件。
+.mobile-button-pill {
+  min-width: $space-modalActionMin + $space-overlayBlock;
+  flex-shrink: 0;
+  border-radius: 24px;
+}
 .mobile-button-pill-surface {
-  top: $space-tight;
-  bottom: $space-tight;
+  top: 0;
+  bottom: 0;
   left: 0;
   right: 0;
   border-radius: 24px;
 }
+.mobile-button-pill-primary {
+  box-sizing: border-box;
+  border: $space-hairline solid transparent;
+}
 .mobile-button-pill-quiet {
-  left: $space-tight;
-  right: $space-tight;
   box-sizing: border-box;
   background-color: #fcfcfc;
   border: $space-hairline solid #d5d5d7;

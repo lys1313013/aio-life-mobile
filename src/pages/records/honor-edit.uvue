@@ -145,11 +145,11 @@ async function top(item) {
         <template #actions><FormActions>
           <template #secondary><ConfirmAction v-if="form.id" label="删除荣誉" :message="'确定删除荣誉「' + form.title + '」？'"  :action="() => remove(form)" :trigger-disabled="working" @success="finish" /><MobileButton v-if="form.id" :label="form.isTop === 1 ? '取消置顶' : '置顶荣誉'" :icon="form.isTop === 1 ? 'ant-design:star-filled' : 'ant-design:star-outlined'" variant="quiet" :loading="!!busy" @click="top(form)" /></template>
           <MobileButton
-            label="取消"
+            label="取消" pill
             variant="quiet"
             :disabled="working"
             @click="cancel" /><MobileButton
-            label="保存"
+            label="保存" pill
             :loading="saving"
             :disabled="!!busy || attachmentBusy"
             @click="save" />

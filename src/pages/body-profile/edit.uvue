@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, provide, ref, watch } from 'vue';
 import { onBackPress, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
@@ -14,6 +14,8 @@ import { getBodyProfile, saveBodyProfile } from './api.ts';
 import { bodyProfileUrl, takeBodyEditorSource } from './editor-navigation.ts';
 import { clothing, emptyProfile, measurements, parseMeasurement, profilePayload } from './model.ts';
 import type { BodyProfile, BodyProfileRequest } from './model.ts';
+
+provide('filled-page-form', true);
 
 type EditorField = {
   key: string;
@@ -221,8 +223,8 @@ async function save() {
                 :aria-expanded="showHelp" :disabled="saving || loading" @click="showHelp = !showHelp" />
               <MobileButton v-if="formError" label="放弃并重新读取" variant="ghost" :disabled="saving || loading" @click="load" />
             </template>
-            <MobileButton label="取消" variant="quiet" :disabled="saving" @click="leave" />
-            <MobileButton label="保存" :loading="saving" :disabled="loading" @click="save" />
+            <MobileButton label="取消" pill variant="quiet" :disabled="saving" @click="leave" />
+            <MobileButton label="保存" pill :loading="saving" :disabled="loading" @click="save" />
           </FormActions>
         </view>
       </view>

@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { inject } from 'vue';
 import { themeClass } from '../services/theme.ts';
+const filledPage = inject('filled-page-form', false) && !inject('mobile-modal', false);
 withDefaults(defineProps<{ rows: string[]; footer?: boolean; actions?: boolean; expandPrimary?: boolean; label?: string }>(), {
   footer: true, actions: true, label: '正在加载记录详情',
 });
@@ -25,17 +27,18 @@ withDefaults(defineProps<{ rows: string[]; footer?: boolean; actions?: boolean; 
             <view v-if="row === 'switch'" class="form-skeleton-block form-skeleton-switch" :class="themeClass('form-skeleton-block')" />
             <view v-else class="form-skeleton-line form-skeleton-caption" :class="themeClass('form-skeleton-line')" />
           </view>
-          <view v-else class="form-skeleton-input form-skeleton-block" :class="[themeClass('form-skeleton-block'), { 'form-skeleton-picker': row === 'picker-control', 'form-skeleton-textarea': row === 'textarea', 'form-skeleton-thought': row === 'thought', 'form-skeleton-upload': row === 'attachment' }]" />
+          <view v-else class="form-skeleton-input form-skeleton-block" :class="[themeClass('form-skeleton-block'), { 'form-skeleton-picker': row === 'picker-control', 'form-skeleton-textarea': row === 'textarea', 'form-skeleton-textarea-filled': filledPage && row === 'textarea', 'form-skeleton-thought': row === 'thought', 'form-skeleton-upload': row === 'attachment' }]" />
         </view>
       </view>
       <view v-if="actions" class="form-skeleton-actions" :class="{ 'form-skeleton-footer': footer }">
-        <view v-for="n in (expandPrimary ? 1 : 2)" :key="n" class="form-skeleton-button form-skeleton-block" :class="[themeClass('form-skeleton-block'), { 'form-skeleton-primary': expandPrimary }]" />
+        <view v-for="n in (expandPrimary ? 1 : 2)" :key="n" class="form-skeleton-button form-skeleton-block" :class="[themeClass('form-skeleton-block'), { 'form-skeleton-primary': expandPrimary, 'form-skeleton-pill': filledPage }]" />
       </view>
     </view>
   </view>
 </template>
 <style scoped lang="scss">
 @use '../styles/skeleton';
+@use '../styles/form-control' as form-control;
 @use '../styles/spacing-tokens' as *;
 @use '../styles/typography' as *;
 .form-skeleton-line { @include skeleton.shape; @include skeleton.pulse; height: $space-inline; width: 36%; max-width: 96px; }
@@ -53,6 +56,7 @@ withDefaults(defineProps<{ rows: string[]; footer?: boolean; actions?: boolean; 
 .form-skeleton-input { height: $space-controlMin; }
 .form-skeleton-picker { height: $space-controlMin + $space-inline; }
 .form-skeleton-textarea { height: 64px; }
+.form-skeleton-textarea-filled { height: form-control.$filled-textarea-height; }
 .form-skeleton-thought { height: 120px; }
 .form-skeleton-upload { width: 104px; height: 104px; }
 .form-skeleton-inline { height: $space-controlMin; justify-content: center; }
@@ -62,6 +66,7 @@ withDefaults(defineProps<{ rows: string[]; footer?: boolean; actions?: boolean; 
 .form-skeleton-appearance-button { width: $space-modalActionMin; }
 .form-skeleton-actions { justify-content: flex-end; }
 .form-skeleton-button { width: $space-modalActionMin; height: $space-controlMin; align-items: center; justify-content: center; }
+.form-skeleton-pill { width: $space-modalActionMin + $space-overlayBlock; border-radius: 24px; }
 .form-skeleton-primary { flex: 1; }
 .form-skeleton-footer { padding-top: $space-modal; }
 @include skeleton.motion('.form-skeleton-line, .form-skeleton-block');

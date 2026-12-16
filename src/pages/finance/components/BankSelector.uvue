@@ -60,7 +60,7 @@ function close() {
 }
 </script>
 <template>
-  <FormField label="银行" required appearance="soft">
+  <FormField label="银行" required>
     <view class="bank-input-row" :class="themeClass('bank-input-row')">
       <AppIcon name="ant-design:search-outlined" :size="18" />
       <input class="bank-input" :class="themeClass('bank-input')" :style="appTextColor()" :value="keyword" :disabled="disabled"
@@ -98,8 +98,8 @@ function close() {
 @use '../../../styles/typography' as *;
 @use '../../../styles/spacing-tokens' as *;
 @use '../../../styles/text-colors' as *;
-.bank-input-row { display: flex; flex-direction: row; align-items: center; padding-left: $space-card; @include form-control.surface; gap: $space-inline; }
-.bank-input-row-dark { @include form-control.dark; }
+.bank-input-row { display: flex; flex-direction: row; align-items: center; padding-left: $space-card; @include form-control.filled; gap: $space-inline; }
+.bank-input-row-dark { background-color: form-control.$soft-dark; }
 .bank-input { flex: 1; min-width: 0; height: $space-controlMin; @include type-style('body'); color: #27272a; }
 .bank-input-dark { color: #eeeeef; }
 .bank-icon { display: flex; align-items: center; justify-content: center; width: $space-controlMin; height: $space-controlMin; margin: 0; padding: 0; @include button-background(transparent); border: 0; }

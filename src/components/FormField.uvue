@@ -12,6 +12,7 @@ import type { ModalInputFocus } from '../services/modal-keyboard.ts';
 // #endif
 // 弹窗自行处理键盘避让，原生输入控件不能再次上推背景页面。
 const insideModal = inject('mobile-modal', false);
+const filledPage = inject('filled-page-form', false);
 const props = withDefaults(
   defineProps<{
     label: string;
@@ -40,14 +41,15 @@ const props = withDefaults(
   { modelValue: '', kind: 'text', options: () => [], hideLabel: false },
 );
 const softAppearance = computed(() => !insideModal && props.appearance === 'soft');
-// 填充式表单保留标准标签对比度，选择器整块可点，省去尾部图标。
-const filledAppearance = computed(() => props.appearance === 'filled');
+// 编辑页默认填充，显式外观和嵌套弹窗保留各自的样式。
+const filledAppearance = computed(() => props.appearance === 'filled' || (filledPage && !insideModal && !props.appearance));
 const filledSurface = computed(() => softAppearance.value || filledAppearance.value);
 const inlineSelector = computed(() => props.kind === 'selector' && props.appearance === 'inline');
 const inputClasses = computed(() => [
   themeClass('form-field-input'),
   {
     'form-field-input-soft': filledSurface.value,
+    'form-field-input-filled': filledAppearance.value,
     'form-field-inline-input': inlineSelector.value,
     'form-field-input-search': !insideModal && props.appearance === 'search',
     'form-field-textarea-filled': props.kind === 'textarea' && filledAppearance.value && !props.textareaSize,
@@ -329,6 +331,7 @@ color: inherit;
   background-color: form-control.$soft-dark;
   color: #dce0e7;
 }
+.form-field-input-filled { border-radius: form-control.$filled-radius; }
 .form-field-input-search {
   border-radius: 12px;
   background-color: transparent;
@@ -336,8 +339,7 @@ color: inherit;
 .form-field-placeholder { color: $text-secondary-light; }
 .form-field-placeholder-dark { color: $text-secondary-dark; }
 .form-field-textarea-filled {
-  // 三行正文及上下内边距，包含透明边框。
-  height: type-line('body') * 3 + ($space-card + $space-hairline) * 2;
+  height: form-control.$filled-textarea-height;
 }
 .form-field-textarea-compact {
   // 两行短备注；长内容仍可在输入框内滚动。
