@@ -110,8 +110,11 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       await page.getByRole('button', { name: '查看' + device.name, exact: true }).click();
       const editor = page.getByRole('region', { name: '编辑设备', exact: true });
       const name = editor.getByRole('textbox', { name: '名称', exact: true });
+      const type = editor.getByRole('button', { name: '选择设备类型', exact: true });
+      const surface = theme === 'dark' ? 'rgb(28, 30, 34)' : 'rgb(255, 255, 255)';
       await expect(name).toHaveValue(device.name);
       await expect(editor.getByRole('status', { name: '正在加载设备选项', exact: true })).toBeVisible();
+      await expect(type).toHaveCSS('background-color', surface);
       await name.fill('字典加载期间输入的名称');
       await expect(editor.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
       // 等待真实开场动画结束后比较状态切换的布局，不关闭动画或固定 sleep。
@@ -124,6 +127,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       failed = false;
       await editor.getByRole('button', { name: '重试设备选项', exact: true }).click();
       await expect(editor.getByRole('button', { name: '保存', exact: true })).toBeEnabled();
+      await expect(type).toHaveCSS('background-color', surface);
       await expect(name).toHaveValue('字典加载期间输入的名称');
       expect(Math.abs((await stableBox(editor)).height - before.height)).toBeLessThan(2);
       await page.screenshot({ path: info.outputPath('options-ready.png') });

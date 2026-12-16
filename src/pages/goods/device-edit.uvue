@@ -253,11 +253,13 @@ onShow(() => {
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/category-grid';
 @use '../../styles/form-control' as form-control;
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/platform' as *;
 @include type-utilities('body');
 .device-editor-action { @include type-style('body'); }
 .device-type {
   @include form-control.surface;
+  @include button-background($theme-surface-light);
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -269,7 +271,10 @@ onShow(() => {
   text-align: left;
   @include borderless-button;
 }
-.device-type-dark { @include form-control.dark; }
+.device-type-dark {
+  @include form-control.dark;
+  @include button-background($theme-surface-dark);
+}
 .device-type-value {
   @include type-style('body');
   flex: 1;
