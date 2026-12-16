@@ -30,19 +30,33 @@ for (const width of [320, 390, 768, 1194, 1440]) for (const theme of ['light', '
       await expect(page.locator('.card-sort-item')).toHaveCount(7);
       const grid = await page.locator('.card-grid .card-face').evaluateAll(nodes =>
         nodes.map(node => ({ top: node.getBoundingClientRect().top, width: node.getBoundingClientRect().width })));
-      expect(grid.filter(face => Math.abs(face.top - grid[0].top) < 1)).toHaveLength(width >= 1440 ? 3 : 2);
-      if (width === 1194) expect(grid[0].width).toBeCloseTo(520, 0);
+      const columns = width >= 1440 ? 3 : 2;
+      expect(grid.filter(face => Math.abs(face.top - grid[0].top) < 1)).toHaveLength(columns);
+      const available = width - 2 * spacing.page - (columns - 1) * spacing.section;
+      expect(grid[0].width).toBeCloseTo(Math.min(available / columns, 520), 0);
       await page.getByRole('button', { name: '切换为堆叠视图' }).click();
     }
     await expect(page.locator('.card-stack .card')).toHaveCount(7);
     await expect(page.locator('.cover')).toHaveCount(4);
     await expect(page.getByRole('button', { name: '银行卡更多操作', exact: true })).toHaveCount(0);
     const faces = page.locator('.card-grid .card-face');
-    const positions = await faces.evaluateAll(nodes => nodes.map(n => { const r = n.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, width: r.width }; }));
+    const positions = await faces.evaluateAll(nodes => nodes.map(n => { const r = n.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, width: r.width, left: r.left }; }));
+    const cardWidth = Math.min(width - 2 * spacing.page, 520);
+    const inset = (width - cardWidth) / 2;
+    for (const face of positions) {
+      expect(face.left).toBeCloseTo(inset, 0);
+      expect(face.width).toBeCloseTo(cardWidth, 0);
+    }
+    const back = await page.getByRole('button', { name: '返回', exact: true }).boundingBox();
+    const add = await page.getByRole('button', { name: '新增银行卡', exact: true }).boundingBox();
+    const tabs = await page.locator('.card-type-switch').boundingBox();
+    expect(back.x).toBeCloseTo(spacing.page, 0);
+    expect(add.x + add.width).toBeCloseTo(width - spacing.page, 0);
+    expect(tabs.x).toBeCloseTo(spacing.page, 0);
+    expect(tabs.width).toBeCloseTo(width - 2 * spacing.page, 0);
     for (let i = 1; i < positions.length; i++) {
       expect(positions[i].top - positions[i - 1].top).toBeGreaterThanOrEqual(44);
       expect(positions[i].top).toBeLessThan(positions[i - 1].bottom);
-      expect(positions[i].width).toBeCloseTo(Math.min(width - 2 * spacing.page, 520), 0);
     }
     await page.screenshot({ path: `${out}/${width}-${theme}-stack.png`, fullPage: true });
     // 点顶部露出区域，确认命中对应卡片，而非被后面的卡面截获。

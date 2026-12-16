@@ -343,8 +343,9 @@ const columns = computed(() => {
   if (viewMode.value === 'stack' || windowWidth.value < 600) return 1;
   return windowWidth.value >= 1440 ? 3 : 2;
 });
-const contentMaxWidth = computed(() =>
-  520 * columns.value + spacing.section * (columns.value - 1) + spacing.page * 2,
+// 导航和分类栏占满页面，只有卡包按列数限制宽度，避免横屏时放大卡面。
+const cardAreaMaxWidth = computed(() =>
+  520 * columns.value + spacing.section * (columns.value - 1),
 );
 const gridClass = computed(() => ({
   'card-stack': viewMode.value === 'stack',
@@ -727,7 +728,7 @@ async function removeTag(value: any) {
 </script>
 <template>
   <MobilePage
-    :content-max-width="contentMaxWidth"
+    :content-max-width="windowWidth"
     :refreshing="refreshing"
     :scroll-locked="stackTracking || !!orderDragging"
     :scroll-top="orderScrollTop" :drag-scrolling="!!orderDragging"
@@ -737,7 +738,7 @@ async function removeTag(value: any) {
       refreshing = true;
       load();
     "
-    ><PageHeader title="" :content-max-width="contentMaxWidth" back @back="back">
+    ><PageHeader title="" :content-max-width="windowWidth" back @back="back">
       <view class="header-heading">
         <text class="header-title" :class="themeClass('header-title')">银行卡</text>
       </view>
@@ -759,7 +760,7 @@ async function removeTag(value: any) {
       <CategoryTabs class="card-type-switch"
         :items="cardTypeTabs" :current="cardTypes.indexOf(activeCardType)" variant="underline"
         label="银行卡类型" id-prefix="bank-card-type" @change="switchCardType(cardTypes[$event])" />
-      <view class="card-browser-viewport" :style="cardViewportStyle" :class="{ 'card-browser-viewport-moving': cardLayersMoving, 'card-order-overflow': !!orderDragging }">
+      <view class="card-browser-viewport" :style="[{ maxWidth: cardAreaMaxWidth + 'px' }, cardViewportStyle]" :class="{ 'card-browser-viewport-moving': cardLayersMoving, 'card-order-overflow': !!orderDragging }">
       <template v-for="layerType in cardTypes" :key="layerType">
       <view v-if="layerType === selectedCardType || cardLayersMoving" :id="'card-layer-' + layerType" class="card-browser card-layer" :class="{ 'card-layer-positioned': cardLayersMoving, 'card-browser-moving': cardSwitchPhase !== 'idle', 'card-order-overflow': !!orderDragging }" :style="cardLayerStyle(layerType)" :aria-hidden="layerType !== selectedCardType" :aria-busy="cardSwitchPhase !== 'idle'"
         @touchstart="startStackDrag" @touchmove="moveStackDrag"
@@ -1247,7 +1248,7 @@ color: inherit;
 .card-stack-expanded {
   margin-bottom: $space-section;
 }
-.card-browser-viewport { position: relative; width: 100%; }
+.card-browser-viewport { position: relative; width: 100%; align-self: center; }
 .card-browser-viewport-moving { overflow: hidden; }
 // 微信 view 默认裁切；排序中的卡片允许超出卡包原有高度，仍由页面滚动视口限界。
 .card-order-overflow { overflow: visible; }
