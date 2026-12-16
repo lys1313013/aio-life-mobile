@@ -118,7 +118,14 @@ async function checkTimeLayout(page, bar) {
     const box = await page.locator(selector).boundingBox();
     expect(box.y + box.height).toBeCloseTo(bar.y, 0);
   }
-  const add = await page.getByRole('button', { name: '新增时迹', exact: true }).boundingBox();
+  const button = page.getByRole('button', { name: '新增时迹', exact: true });
+  const navigation = page.getByRole('navigation', { name: '底部导航' });
+  const surface = el => {
+    const style = getComputedStyle(el);
+    return [style.backgroundColor, style.backgroundImage, style.backdropFilter, style.boxShadow];
+  };
+  expect(await button.evaluate(surface)).toEqual(await navigation.evaluate(surface));
+  const add = await button.boundingBox();
   expect(add.y + add.height).toBeCloseTo(bar.y - spacing.page, 0);
   if (width > 1024) return;
 

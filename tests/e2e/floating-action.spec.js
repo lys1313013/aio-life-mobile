@@ -66,7 +66,7 @@ for (const colorScheme of ['light', 'dark']) {
     await expect(last).toBeInViewport({ ratio: 0.99 });
     await expect(add).toHaveCSS('border-width', '0px');
     expect(await add.evaluate(el => getComputedStyle(el, '::after').borderWidth)).toBe('0px');
-    await expect(add).not.toHaveCSS('box-shadow', /inset/);
+    await expect(add).toHaveCSS('box-shadow', /inset/);
     await add.click();
     await expect(page.getByRole('region', { name: '新增学习视频', exact: true })).toBeVisible();
   });

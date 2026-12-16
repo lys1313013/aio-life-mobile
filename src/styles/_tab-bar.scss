@@ -113,6 +113,13 @@ $compact-x: .85;
   $rim: if($dark, .15, .78);
   $shine: if($dark, .10, .40);
   $shade: if($dark, rgba(0, 0, 0, .28), rgba(0, 0, 0, .10));
+  /* #ifdef APP */
+  // App 悬浮按钮使用原生支持的单层投影和模糊。
+  background-color: rgba($surface, .34);
+  box-shadow: 0 $space-inline $space-overlayBlock $shade;
+  backdrop-filter: blur(7px);
+  /* #endif */
+  /* #ifdef WEB || MP-WEIXIN */
   background-color: rgba($surface, .86) !important;
   background-image: radial-gradient(ellipse at 10% 0%, rgba(255, 255, 255, $shine), transparent 38%),
     linear-gradient(12deg, rgba(255, 255, 255, .04), transparent 52%, rgba(255, 255, 255, .08));
@@ -122,14 +129,17 @@ $compact-x: .85;
     0 $space-inline $space-overlayBlock $shade, 0 $space-micro $space-detail rgba(0, 0, 0, .06);
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     background-color: rgba($surface, .34) !important;
+    /* autoprefixer: ignore next */
     -webkit-backdrop-filter: blur(7px) !important;
     backdrop-filter: blur(7px) !important;
   }
   @media (prefers-reduced-transparency: reduce) {
     background-color: $surface !important;
+    /* autoprefixer: ignore next */
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
   }
+  /* #endif */
 }
 
 @mixin selection($dark: false) {

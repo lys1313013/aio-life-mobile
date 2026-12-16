@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import spacing from '../styles/spacing.json'
+import colors from '../theme.json'
 import { useWindowResize } from '../services/window-resize.ts'
 import { isWeixinTabPage } from '../services/weixin-tab-bar.ts'
 import AppIcon from './AppIcon.uvue'
@@ -18,6 +19,7 @@ const props = withDefaults(
 )
 const emit = defineEmits(['click'])
 const onTabPage = isWeixinTabPage()
+const iconColor = computed(() => (isDark.value ? colors.dark : colors.light).tabSelectedColor)
 const viewportWidth = ref(uni.getWindowInfo().windowWidth)
 useWindowResize(() => { viewportWidth.value = uni.getWindowInfo().windowWidth })
 // 与 MobilePage 的 ui-page-inset 共用 contentMax，保留原有页内偏移。
@@ -50,25 +52,26 @@ function activate() {
       :loading="loading"
       @click="activate"
     >
-      <AppIcon v-if="!loading" name="ant-design:plus-outlined" :size="24" :color="isDark ? '#ffffff' : '#202939'" />
+      <AppIcon v-if="!loading" name="ant-design:plus-outlined" :size="24" :color="iconColor" />
     </button>
   </view>
 </template>
 <style scoped lang="scss">
 @use '../styles/platform' as *;
 @use '../styles/spacing-tokens' as *;
-@use '../styles/theme-tokens' as *;
 @use '../styles/typography' as *;
 @use '../styles/floating-action';
 @use '../styles/tab-bar' as tab;
 @include type-utilities('body');
 
+.floating-action-anchor, .floating-action {
+  @include floating-action.size;
+}
 /* 放在页面滚动容器外；相对于已扣除原生 tabBar / 安全区的页面定位。 */
 .floating-action-anchor {
   position: absolute;
   z-index: 90;
   overflow: visible;
-  @include floating-action.size;
 }
 /* #ifdef MP-WEIXIN */
 /* 微信具名插槽会生成相对定位的包装 view，悬浮入口须直接相对视口定位。 */
@@ -87,57 +90,17 @@ function activate() {
   align-items: center;
   justify-content: center;
   border: 0;
-  color: #202939;
-  @include button-background(rgba($theme-surface-light, 0.4));
-  // 留白处只保留轻微反光，滚动到封面时由下方内容透色。
-  background-image: linear-gradient(145deg,
-    rgba(255, 255, 255, 0.64), rgba(255, 255, 255, 0.08) 48%, rgba($theme-accent-light, 0.07));
-  box-shadow:
-    0 $space-detail $space-section rgba(33, 53, 96, 0.1),
-    0 $space-hairline $space-tight rgba(16, 32, 70, 0.05);
-  /* #ifdef APP */
-  backdrop-filter: blur(12px);
-  /* #endif */
-  /* #ifdef WEB || MP-WEIXIN */
-  // 部分内嵌 WebKit 只识别前缀，构建时需保留这条声明。
-  /* autoprefixer: ignore next */
-  -webkit-backdrop-filter: blur(12px) saturate(160%);
-  backdrop-filter: blur(12px) saturate(160%);
-  /* #endif */
+  @include tab.surface;
   @include borderless-button;
-  @include floating-action.size;
 }
 .floating-action-disabled {
   opacity: 0.45;
 }
 
 .floating-action-dark {
-  color: #ffffff;
-  @include button-background(rgba($theme-surface-dark, 0.55));
-  background-image: linear-gradient(145deg,
-    rgba(255, 255, 255, 0.1), transparent 52%, rgba($theme-accent-dark, 0.09));
-  box-shadow: 0 $space-detail $space-section rgba(0, 0, 0, 0.25);
+  @include tab.surface(true);
 }
 
-/* #ifdef WEB || MP-WEIXIN */
-// 无背景模糊时适当提高遮盖度，避免下方文字干扰加号。
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .floating-action { @include button-background(rgba($theme-surface-light, 0.65)); }
-  .floating-action-dark { @include button-background(rgba($theme-surface-dark, 0.7)); }
-}
-@media (prefers-reduced-transparency: reduce) {
-  .floating-action {
-    @include button-background($theme-surface-light);
-    background-image: none;
-    /* autoprefixer: ignore next */
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-  .floating-action-dark {
-    @include button-background($theme-surface-dark);
-  }
-}
-/* #endif */
 /* #ifdef WEB */
 .floating-action:focus-visible {
   outline: 3px solid #9ca3af;
