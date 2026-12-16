@@ -34,6 +34,8 @@ const shelfWidth = computed(() => {
   return { columnWidth, visibleColumns: Math.ceil((viewportWidth.value || 360) / columnWidth) }
 })
 const bodyStyle = computed(() => ({ height: layout.value.bodyHeight + 'px' }))
+// 把原有的卡片底部留白放进横向视口，给摘要投影留出空间，轨道和封面高度不变。
+const scrollStyle = computed(() => ({ height: (layout.value.bodyHeight + spacing.card) + 'px' }))
 const itemStyle = computed(() => ({ width: shelfWidth.value.columnWidth + 'px', height: layout.value.itemHeight + 'px' }))
 const coverStyle = computed(() => {
   const width = Math.min(layout.value.coverWidth, Math.max(0, shelfWidth.value.columnWidth - (props.withStats ? 0 : spacing.detail * 2)))
@@ -301,8 +303,8 @@ async function openBook(book, webOnly = false) {
       <HomeCardRefreshDots v-if="updating" :centered="!height" label="正在刷新微信读书" />
       <text v-else-if="error && books.length" class="error-text" role="alert">刷新失败</text>
     </view>
-    <view v-if="locked" class="placeholder" :style="bodyStyle"><button hover-class="none" class="heading-link" role="button" aria-label="解锁微信读书" :disabled="sorting" @click.stop="unlockCard"><text class="caption" :class="{ 'caption-dark': isDark }">解锁</text></button></view>
-    <scroll-view v-else class="book-scroll" :style="bodyStyle" :scroll-x="!sorting" :scroll-y="false"
+    <view v-if="locked" class="placeholder shelf-locked" :style="bodyStyle"><button hover-class="none" class="heading-link" role="button" aria-label="解锁微信读书" :disabled="sorting" @click.stop="unlockCard"><text class="caption" :class="{ 'caption-dark': isDark }">解锁</text></button></view>
+    <scroll-view v-else class="book-scroll" :style="scrollStyle" :scroll-x="!sorting" :scroll-y="false"
       :direction="sorting ? 'none' : 'horizontal'" :show-scrollbar="false" :scroll-left="scrollLeft" :lower-threshold="32"
       @wheel="onShelfWheel" @touchstart="beginShelfTouch" @touchend="endShelfTouch" @touchcancel="endShelfTouch"
       :aria-label="withStats ? '微信读书，左右滑动查看本月、本周和最近阅读' : '最近阅读书架，左右滑动查看更多'"
@@ -349,7 +351,7 @@ async function openBook(book, webOnly = false) {
 @use '../../styles/text-colors' as *;
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/skeleton' as skeleton;
-.weread-card { box-sizing: border-box; position: relative; background-color: #ffffff; border: 1px solid #e8e8ed; border-radius: 14px; padding-bottom: $space-card; overflow: hidden; }
+.weread-card { box-sizing: border-box; position: relative; background-color: #ffffff; border: 1px solid #e8e8ed; border-radius: 14px; overflow: hidden; }
 .weread-card-dark { background-color: #1c1e22; border-color: #303238; }
 .weread-heading { position: relative; height: $space-controlMin; padding: 0 $space-card; flex-direction: row; align-items: center; }
 .heading-link { box-sizing: border-box; min-height: $space-controlMin; margin: 0; padding: 0; border: 0; @include button-background(transparent); display: flex; flex-direction: row; align-items: center; gap: $space-inline; }
@@ -359,7 +361,10 @@ async function openBook(book, webOnly = false) {
 .book-scroll { min-height: 0; width: 100%; }
 .shelf-loading { flex-direction: row; flex-shrink: 0; gap: $space-card; }
 .shelf-empty { flex: 1; min-width: 0; }
-.preview-column { align-self: center; }
+.shelf-locked { margin-bottom: $space-card; }
+.preview-column { align-self: center; flex-shrink: 0; }
+// 两层 view 默认裁剪子元素，由外侧 scroll-view 统一限制绘制范围。
+.book-list, .preview-column { overflow: visible; }
 /* #ifdef WEB */
 .book-scroll :deep(.uni-scroll-view) { overscroll-behavior-x: contain; }
 /* #endif */
@@ -372,7 +377,7 @@ async function openBook(book, webOnly = false) {
 .cover-shimmer { @include skeleton.sweep; }
 .cover-shimmer-dark { @include skeleton.sweep-dark; }
 @include skeleton.sweep-motion('.cover-shimmer');
-.preview-column, .book-cover { border-radius: 8px; overflow: hidden; flex-shrink: 0; }
+.book-cover { border-radius: 8px; overflow: hidden; flex-shrink: 0; }
 .cover-fallback { align-items: center; justify-content: center; background-color: #88888822; }
 .caption { @include type-style('caption'); color: $text-secondary-light; }
 .caption-dark { color: $text-secondary-dark; }

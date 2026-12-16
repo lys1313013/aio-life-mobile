@@ -387,14 +387,30 @@ for (const width of [320, 390, 438, 820, 1440]) for (const theme of ['light', 'd
     await expect(week.locator('.preview-day').nth(2).locator('.day-check')).toHaveCount(0);
     await expect(shelf.locator('.book-button')).toHaveText(Array(6).fill(''));
     await expect(shelf.locator('.book-cover')).toHaveCount(6);
-    const tiles = await shelf.locator('.preview-column, .book-cover').evaluateAll(elements => elements.map(element => {
+    // 两张玻璃摘要比书封更圆，仍需与书封等高、对齐，外层列放行投影。
+    const tiles = await shelf.locator('.preview, .book-cover').evaluateAll(elements => elements.map(element => {
       const rect = element.getBoundingClientRect();
       const style = getComputedStyle(element);
       return { top: Math.round(rect.top), height: Math.round(rect.height), radius: style.borderRadius, overflow: style.overflow };
     }));
-    expect(tiles[0].radius).not.toBe('0px');
-    expect(tiles[0].overflow).toBe('hidden');
-    expect(tiles).toEqual(Array(8).fill(tiles[0]));
+    const bounds = { top: tiles[0].top, height: tiles[0].height, overflow: 'hidden' };
+    expect(tiles.slice(0, 2)).toEqual(Array(2).fill({ ...bounds, radius: '12px' }));
+    expect(tiles.slice(2)).toEqual(Array(6).fill({ ...bounds, radius: '8px' }));
+    const glass = await shelf.locator('.preview').evaluateAll(elements => elements.map(element => {
+      const style = getComputedStyle(element);
+      return { surface: style.backgroundImage, shadow: style.boxShadow, border: style.borderBottomWidth };
+    }));
+    expect(glass).toHaveLength(2);
+    expect(glass[0]).toEqual(glass[1]);
+    expect(glass[0].surface).not.toBe('none');
+    expect(glass[0].shadow).toContain('inset');
+    expect(glass[0].border).toBe('0px');
+    await expect(shelf.locator('.book-list')).toHaveCSS('overflow', 'visible');
+    for (const column of await shelf.locator('.preview-column').all()) {
+      await expect(column).toHaveCSS('overflow', 'visible');
+    }
+    const viewport = await scroll.boundingBox();
+    expect(viewport.y + viewport.height).toBeGreaterThan(tiles[0].top + tiles[0].height);
     await expect(shelf.locator('.book-button').first()).toBeInViewport({ ratio: 1 });
     expect(await geometry()).toEqual(initial);
     await capture('week');

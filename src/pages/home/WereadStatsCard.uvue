@@ -166,10 +166,10 @@ defineExpose({ refresh, checkAccess })
 </script>
 
 <template>
-  <button v-if="visible && preview" hover-class="none" class="preview home-card-drag-area" role="button"
+  <button v-if="visible && preview" hover-class="none" class="preview home-card-drag-area" :class="{ 'preview-dark': isDark }" role="button"
     :aria-label="previewLabel"
     :aria-busy="state.loading" @click.stop="openPreview">
-    <view class="preview-panel" :class="{ 'preview-dark': isDark, 'preview-narrow': narrow }">
+    <view class="preview-panel" :class="{ 'preview-narrow': narrow }">
       <view class="preview-heading">
         <text class="preview-title" :class="{ 'preview-title-dark': isDark }">{{ periodLabel }}阅读</text>
         <text v-if="state.error && state.data" class="preview-retry">刷新失败</text>
@@ -258,39 +258,66 @@ defineExpose({ refresh, checkAccess })
 @use '../../styles/typography' as *;
 @use '../../styles/spacing-tokens' as *;
 
-.preview { @include button-background(transparent); display: flex; width: 100%; height: 100%; flex-direction: column; justify-content: center; margin: 0; padding: 0; border: 0; border-radius: 0; @include borderless-button; }
-.preview-panel { box-sizing: border-box; position: relative; width: 100%; height: 100%; padding: $space-card; background-color: #f4f5f7; justify-content: space-between; align-items: flex-start; }
+@mixin preview-glass($dark: false) {
+  $surface: if($dark, rgba(64, 66, 72, .45), rgba(245, 246, 250, .65));
+  $light: if($dark, rgba(255, 255, 255, .016), rgba(255, 255, 255, .52));
+  $shadow: if($dark, rgba(0, 0, 0, .24), rgba(41, 46, 65, .08));
+  @include button-background($surface);
+  background-image: linear-gradient(to bottom, rgba($light, 0), $light, rgba($light, 0));
+  /* #ifdef APP */
+  box-shadow: 0 $space-detail $space-detail $shadow;
+  /* #endif */
+  /* #ifdef WEB || MP-WEIXIN */
+  // 零偏移的柔光沿圆角均匀过渡。
+  $rim: if($dark, rgba(204, 215, 234, .17), rgba(70, 82, 104, .18));
+  box-shadow: inset 0 0 $space-tight $rim,
+    0 $space-tight ($space-detail + $space-hairline) (-$space-hairline) $shadow;
+  /* #endif */
+}
+.preview {
+  box-sizing: border-box; display: flex; width: 100%; height: 100%; flex-direction: column;
+  justify-content: center; margin: 0; padding: 0; overflow: hidden; border: 0; border-radius: 12px;
+  /* #ifdef APP */
+  padding: $space-hairline;
+  /* #endif */
+  @include preview-glass;
+  @include borderless-button;
+}
+.preview-dark { @include preview-glass(true); }
+.preview-panel {
+  box-sizing: border-box; width: 100%; height: 100%; justify-content: space-between; align-items: flex-start;
+  padding: $space-card ($space-card + $space-hairline) ($space-card + $space-micro);
+}
 .preview-narrow { padding-left: $space-inline; padding-right: $space-inline; }
 .preview-extra { width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: $space-detail; row-gap: $space-micro; }
 .preview-average, .preview-change { @include type-style('badge'); white-space: nowrap; color: #62646d; }
-.preview-dark { background-color: #2a2b2f; }
 .preview-heading { width: 100%; height: type-line('caption'); flex-direction: row; align-items: center; justify-content: space-between; }
-.preview-title { @include type-style('caption-strong'); color: #52525b; }
-.preview-title-dark { color: #c5c6cb; }
+.preview-title { @include type-style('caption'); color: #202124; }
+.preview-title-dark { color: #ececf0; }
 .preview-retry { @include type-style('badge'); color: #ce6565; }
 .preview-duration { flex-direction: row; align-items: baseline; gap: $space-micro; }
-.preview-unit { @include type-style('badge-strong'); color: #62646d; }
+.preview-unit { @include type-style('badge'); color: #24252a; }
 .preview-unit-dark { color: #c5c6cb; }
-.preview-number { @include type-style('metric-compact'); color: #18181b; }
+.preview-number { @include type-style('metric-compact'); color: #08090b; }
 .preview-minutes { margin-left: $space-detail; }
 .preview-number-dark { color: #f5f5f7; }
 .preview-week { width: 100%; flex-direction: row; justify-content: space-between; }
 .preview-day { align-items: center; gap: $space-micro; }
-.day-mark { width: 14px; height: 14px; border-radius: 3px; align-items: center; justify-content: center; background-color: #e2e3e6; }
-// 两笔共用圆头拐点，旋转后将勾的可见轮廓对齐方格中心。
+.day-mark { width: 14px; height: 14px; border-radius: 3px; align-items: center; justify-content: center; background-color: #e7e8ec; }
+// 两笔共用拐点，旋转后将勾的可见轮廓对齐方格中心。
 .day-check { position: relative; width: 10px; height: 6px; transform: translateY(-1.25px) rotate(-45deg) scale(0.88); }
-.check-stroke { position: absolute; left: 0; bottom: 0; border-radius: 1px; background-color: #ffffff; }
+.check-stroke { position: absolute; left: 0; bottom: 0; border-radius: 0.5px; background-color: #ffffff; }
 .check-short { width: 2px; height: 6px; }
 .check-long { width: 10px; height: 2px; }
 .check-dark { background-color: #152d51; }
-.day-label { @include type-style('chart-label'); color: #71717a; }
+.day-label { @include type-style('chart-label'); color: #36373c; }
 .preview-month { width: 100%; height: 30px; flex-direction: row; gap: $space-micro; }
 .month-track { flex: 1; height: 100%; justify-content: flex-end; border-radius: 2px; background-color: #e0e2e7; }
 .month-track-dark { background-color: #404146; }
 .month-bar { width: 100%; min-height: 2px; border-radius: 2px; }
 .day-empty-dark { background-color: #47494f; }
-.day-read, .month-bar { background-color: #477fe5; }
-.day-read-dark, .month-bar-dark { background-color: #91baff; }
+.day-read, .month-bar { background-color: #187aff; background-image: linear-gradient(to bottom, #2185ff, #1075ff); }
+.day-read-dark, .month-bar-dark { background-color: #91baff; background-image: linear-gradient(to bottom, #aacdff, #80b0ff); }
 .preview-placeholder { height: type-line('label'); width: 100%; background-color: #88888824; border-radius: 4px; }
 .weread-stats-card { width: 100%; }
 .weread-stats-modes { position: relative; z-index: 1; display: flex; flex-direction: row; align-items: center; border-radius: 10px; background-color: #f4f4f5; height: $space-compactRowMin; }
