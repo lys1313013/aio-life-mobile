@@ -22,11 +22,11 @@ async function compile(path, platform) {
   return transformSync(source, { loader: 'ts', define: { 'import.meta.hot': 'hot' } }).code
 }
 
-async function loadTheme(platform, { uni, hot, palette = colors } = {}) {
+async function loadTheme(platform, { uni, hot, getCurrentPages, palette = colors } = {}) {
   const code = await compile('src/services/theme.ts', platform)
-  return new Function('computed', 'reactive', 'colors', 'tabs', 'uni', 'hot', 'document',
+  return new Function('computed', 'reactive', 'colors', 'tabs', 'uni', 'hot', 'getCurrentPages', 'document',
     code + '\nreturn { theme, pageBackgroundColor, isDark, initializeTheme, setThemeMode, refreshNativeTheme };')(
-      computed, reactive, palette, tabs, uni, hot, { documentElement: { style: { setProperty() {} } } })
+      computed, reactive, palette, tabs, uni, hot, getCurrentPages, { documentElement: { style: { setProperty() {} } } })
 }
 
 test('Tab 页面底色服从应用设置：手动主题优先于系统，缓存页面随主题实时更新', async () => {
@@ -116,34 +116,109 @@ test('四个 Tab 的微信背景配置位于页面首节点，同时覆盖窗口
 })
 
 async function nativeThemeLifecycle(platform) {
-  const backgrounds = [], loads = [], shows = [], ticks = []
-  const { theme, isDark, refreshNativeTheme } = await loadTheme(platform, { uni: {
-    setBackgroundColor: ({ backgroundColor, backgroundColorTop, backgroundColorBottom }) =>
-      backgrounds.push({ backgroundColor, backgroundColorTop, backgroundColorBottom }),
-    setNavigationBarColor: () => {},
+  const backgrounds = [], navigations = [], loads = [], shows = [], ticks = []
+  let pages = [], hostChange
+  const runtime = await loadTheme(platform, { getCurrentPages: () => pages, uni: {
+    setBackgroundColor: options => backgrounds.push(options),
+    setNavigationBarColor: options => navigations.push(options),
+    getAppBaseInfo: () => ({ theme: 'light' }),
+    getStorageSync: () => 'dark',
+    onThemeChange: cb => { hostChange = cb },
+    setStorageSync() {},
   } })
-  new Function('computed', 'nextTick', 'onLoad', 'onShow', 'isDark', 'refreshNativeTheme',
-    await compile('src/services/refresh-theme.ts', platform) + '\nuseRefreshTheme();')(
+  const register = new Function('computed', 'nextTick', 'onLoad', 'onShow', 'isDark', 'refreshNativeTheme',
+    await compile('src/services/refresh-theme.ts', platform) + '\nreturn useRefreshTheme;')(
       computed, callback => ticks.push(callback), callback => loads.push(callback),
-      callback => shows.push(callback), isDark, refreshNativeTheme)
-  return { theme, backgrounds, loads, shows, ticks }
+      callback => shows.push(callback), runtime.isDark, runtime.refreshNativeTheme)
+  register()
+  return { ...runtime, register, backgrounds, navigations, loads, shows, ticks,
+    enter(page) { pages = [page] }, changeHost(theme) { hostChange({ theme }) } }
 }
 
-test('微信首次加载和显示立即设置当前窗口底色，不等待渲染；缓存页面读取最新主题', async () => {
+test('微信按窗口同步原生颜色，首次加载立即生效，缓存页和挂载不重复设置', async () => {
   const h = await nativeThemeLifecycle('mp-weixin')
-  for (const [mode, system, expected] of [
-    ['light', 'dark', 'light'], ['dark', 'light', 'dark'],
-    ['system', 'dark', 'dark'], ['system', 'light', 'light'],
-  ]) {
-    Object.assign(h.theme, { mode, system })
-    for (const callbacks of [h.loads, h.shows]) {
-      h.backgrounds.length = 0
-      callbacks.forEach(callback => callback())
-      const color = colors[expected].backgroundColor
-      assert.deepEqual(h.backgrounds, [{ backgroundColor: color, backgroundColorTop: color, backgroundColorBottom: color }])
-      assert.equal(h.ticks.length, 0, '原生底色不能排队到 nextTick')
-    }
-  }
+  h.initializeTheme()
+  assert.equal(h.navigations.length, 0)
+  const home = { route: tabs[0].pagePath }, time = { route: tabs[1].pagePath }
+  h.enter(home)
+  h.loads[0]()
+  assert.equal(h.backgrounds.length, 1)
+  const color = colors.dark.backgroundColor
+  const { backgroundColor, backgroundColorTop, backgroundColorBottom } = h.backgrounds[0]
+  assert.deepEqual([backgroundColor, backgroundColorTop, backgroundColorBottom], [color, color, color])
+  assert.equal(h.navigations[0].frontColor, '#ffffff')
+  assert.equal(h.navigations[0].backgroundColor, color)
+  assert.equal(h.navigations[0].animation.duration, 0)
+  h.shows[0]()
+  h.refreshNativeTheme()
+  assert.equal(h.ticks.length, 0)
+  assert.equal(h.navigations.length, 1)
+  assert.equal(h.backgrounds.length, 1)
+  h.enter(time)
+  h.register()
+  h.loads[1]()
+  h.shows[1]()
+  h.enter(home)
+  h.shows[0]()
+  assert.equal(h.navigations.length, 2)
+  assert.equal(h.backgrounds.length, 2)
+  h.enter({ ...home })
+  h.register()
+  assert.notEqual(h.loads[0], h.loads[2], '重建后不能复用旧实例的钩子')
+  assert.notEqual(h.shows[0], h.shows[2])
+  h.loads[2]()
+  h.shows[2]()
+  assert.equal(h.navigations.length, 3)
+  assert.equal(h.backgrounds.length, 3)
+})
+
+test('手动主题优先，宿主改变时覆盖所有窗口的旧配色，隐藏窗口再次显示时才同步', async () => {
+  const h = await nativeThemeLifecycle('mp-weixin')
+  h.initializeTheme()
+  const home = {}, profile = {}
+  h.enter(home)
+  h.loads[0]()
+  h.enter(profile)
+  h.register()
+  h.loads[1]()
+  h.changeHost('dark')
+  h.changeHost('light')
+  assert.equal(h.navigations.length, 4)
+  h.enter(home)
+  h.shows[0]()
+  assert.equal(h.navigations.length, 5)
+  assert.equal(h.backgrounds.at(-1).backgroundColor, colors.dark.backgroundColor)
+  h.setThemeMode('system')
+  assert.equal(h.navigations.at(-1).frontColor, '#000000')
+  assert.equal(h.backgrounds.at(-1).backgroundColor, colors.light.backgroundColor)
+  h.enter(profile)
+  h.shows[1]()
+  assert.equal(h.backgrounds.length, 7)
+  assert.equal(h.backgrounds.at(-1).backgroundColor, colors.light.backgroundColor)
+  h.changeHost('dark')
+  assert.equal(h.backgrounds.at(-1).backgroundColor, colors.dark.backgroundColor)
+  h.setThemeMode('light')
+  assert.equal(h.backgrounds.at(-1).backgroundColor, colors.light.backgroundColor)
+})
+
+test('原生调用失败只重试对应设置，迟到的失败不能清空新主题的已应用状态', async () => {
+  const h = await nativeThemeLifecycle('mp-weixin')
+  h.enter({})
+  h.loads[0]()
+  h.backgrounds[0].fail()
+  h.shows[0]()
+  assert.equal(h.navigations.length, 1)
+  assert.equal(h.backgrounds.length, 2)
+  h.navigations[0].fail()
+  h.refreshNativeTheme()
+  assert.equal(h.navigations.length, 2)
+  assert.equal(h.backgrounds.length, 2)
+  h.setThemeMode('dark')
+  h.navigations[1].fail()
+  h.backgrounds[1].fail()
+  h.shows[0]()
+  assert.equal(h.navigations.length, 3)
+  assert.equal(h.backgrounds.length, 3)
 })
 
 test('H5 继续在页面渲染后同步原生样式，不添加微信加载钩子', async () => {

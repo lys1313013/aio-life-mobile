@@ -102,7 +102,7 @@ onMounted(() => {
   left: 0;
   right: 0;
   z-index: 100;
-  background-color: #f0f2f5;
+  background-color: $theme-page-light;
   /* #ifdef APP */
   transition: background-color 800ms ease-in;
   /* #endif */
@@ -171,7 +171,7 @@ onMounted(() => {
 }
 
   .page-navigation-dark {
-    background-color: #111215;
+    background-color: $theme-page-dark;
   }
   .page-navigation-paper { background-color: $theme-surface-light; }
   .page-navigation-paper-dark { background-color: $theme-page-dark; }

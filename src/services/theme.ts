@@ -45,6 +45,42 @@ export function tabIconPath(path: string, dark: boolean): string {
   return dark ? path.replace(/\.png$/, '-dark.png') : path
 }
 
+// #ifdef MP-WEIXIN
+// 路由相同也可能是 reLaunch 后的新窗口，按页面实例记录，不延长其生命周期。
+type WindowTheme = { dark: boolean; navigation: boolean; background: boolean }
+let windowThemes = new WeakMap<object, WindowTheme>()
+
+function applyWindowTheme(dark: boolean, backgroundColor: string) {
+  const pages = getCurrentPages()
+  const page = pages[pages.length - 1]
+  if (!page) return
+  let state = windowThemes.get(page)
+  if (!state || state.dark !== dark) {
+    state = { dark, navigation: false, background: false }
+    windowThemes.set(page, state)
+  }
+  // 在调用前占位，合并 onLoad、onShow 和标题栏挂载。失败仅释放本次配色的对应项。
+  if (!state.navigation) {
+    state.navigation = true
+    uni.setNavigationBarColor({
+      frontColor: dark ? '#ffffff' : '#000000',
+      backgroundColor,
+      animation: { duration: 0, timingFunc: 'linear' },
+      fail: () => { state.navigation = false },
+    })
+  }
+  if (!state.background) {
+    state.background = true
+    uni.setBackgroundColor({
+      backgroundColor,
+      backgroundColorTop: backgroundColor,
+      backgroundColorBottom: backgroundColor,
+      fail: () => { state.background = false },
+    })
+  }
+}
+// #endif
+
 function applyNativeTheme() {
   const dark = isDark.value
   const palette = dark ? colors.dark : colors.light
@@ -84,19 +120,14 @@ function applyNativeTheme() {
       fail: () => {}
     })
   })
-  // #endif
   uni.setNavigationBarColor({
     frontColor: dark ? '#ffffff' : '#000000',
     backgroundColor: palette.backgroundColor,
     fail: () => {}
   })
+  // #endif
   // #ifdef MP-WEIXIN
-  uni.setBackgroundColor({
-    backgroundColor: palette.backgroundColor,
-    backgroundColorTop: palette.backgroundColor,
-    backgroundColorBottom: palette.backgroundColor,
-    fail: () => {}
-  })
+  applyWindowTheme(dark, palette.backgroundColor)
   // #endif
 }
 
@@ -114,9 +145,16 @@ export function initializeTheme() {
   } catch (_) {
     /* 存储不可读时仍可跟随系统 */
   }
+  // #ifndef MP-WEIXIN
+  // 微信 onLaunch 时页面栈尚未就绪，由首个页面应用原生配色。
   runtime.apply()
+  // #endif
   // #ifndef APP
   uni.onThemeChange((event) => {
+    // #ifdef MP-WEIXIN
+    // 宿主切换主题可能重置缓存窗口的原生颜色，手动主题也须重新覆盖。
+    if (theme.system !== event.theme) windowThemes = new WeakMap()
+    // #endif
     theme.system = event.theme
     runtime.apply()
   })
