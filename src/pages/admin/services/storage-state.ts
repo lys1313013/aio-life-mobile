@@ -60,6 +60,13 @@ export function storageBreadcrumbs(prefix) {
   return parts
 }
 
+export function storageParentPrefix(prefix) {
+  if (!prefix) return null
+  // 目录只去掉末尾一个分隔符，搜索前缀则直接退回所在目录。
+  const path = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix
+  return path.slice(0, path.lastIndexOf('/') + 1)
+}
+
 export function storageObjectName(key, prefix) {
   return key.slice(prefix.lastIndexOf('/') + 1) || key
 }

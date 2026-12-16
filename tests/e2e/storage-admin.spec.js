@@ -57,6 +57,49 @@ test('对象存储切目录忽略旧分页，面包屑恢复根路径',async({pa
   await page.getByRole('button',{name:'根目录',exact:true}).click();await expect(page.locator('.storage-card')).toHaveCount(24);
 });
 
+test('对象存储逐级返回，只有根目录返回才离开页面', async ({ page, apiMock }) => {
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  const requests = [];
+  const folders = new Map([
+    ['', [directory('images/')]],
+    ['images/', [directory('images/旅行 2026/')]],
+    ['images/旅行 2026/', [file('images/旅行 2026/记录.txt')]],
+  ]);
+  apiMock({
+    'GET /api/user/info': ok({ id: '1', accountUsername: 'fixture', nickname: '模拟管理员', roles: ['admin'] }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/menu/all': ok([{ path: '/system/storage', meta: { menuId: '1', title: '对象存储' } }]),
+    'GET /api/system/storage/objects': request => {
+      const params = new URL(request.url()).searchParams;
+      const prefix = params.get('prefix') || '';
+      requests.push(prefix);
+      expect(params.has('cursor')).toBe(false);
+      expect(folders.has(prefix)).toBe(true);
+      return ok(result(folders.get(prefix), null, prefix).data);
+    },
+  });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'storage-fixture'));
+  await page.goto('/#/pages/admin/directory');
+  const button = name => page.getByRole('button', { name, exact: true });
+  const input = page.getByRole('textbox', { name: '路径前缀', exact: true });
+  await button('对象存储').click();
+  await page.getByText('images/', { exact: true }).click();
+  await page.getByText('旅行 2026/', { exact: true }).click();
+  await expect(button('文件详情 images/旅行 2026/记录.txt')).toBeVisible();
+  await input.fill('未提交/搜索/');
+  await button('返回').click();
+  await expect(page.getByText('旅行 2026/', { exact: true })).toBeVisible();
+  await expect(input).toHaveValue('images/');
+  await button('返回').click();
+  await expect(page.getByText('images/', { exact: true })).toBeVisible();
+  await expect(input).toHaveValue('');
+  await button('返回').click();
+  await expect(page).toHaveURL(/#\/pages\/admin\/directory$/);
+  await expect(button('对象存储')).toBeVisible();
+  expect(requests).toEqual(['', 'images/', 'images/旅行 2026/', 'images/', '']);
+});
+
 for(const width of [390,768,1440])for(const theme of ['light','dark']) {
   test(`对象存储浏览、预览下载和删除保护 ${width} ${theme}`,async({page})=>{
     await page.setViewportSize({width,height:900});await setup(page,theme);

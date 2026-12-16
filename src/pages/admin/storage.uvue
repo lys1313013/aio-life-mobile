@@ -5,7 +5,10 @@ import { useAppLayout } from '../../services/app-layout.ts'
 const { appViewport } = useAppLayout()
 
 import { computed, reactive, ref } from 'vue';
-import { onHide, onShow, onUnload } from '@dcloudio/uni-app';
+import { onBackPress, onHide, onShow, onUnload } from '@dcloudio/uni-app';
+// #ifdef MP-WEIXIN
+import WeixinModalBackGuard from '../../components/WeixinModalBackGuard.uvue';
+// #endif
 import PageHeader from '../../components/PageHeader.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
@@ -19,7 +22,7 @@ import StorageThumbnail from './components/StorageThumbnail.uvue';
 import { fetchUser } from '../../services/api.ts';
 import { restoreSession, session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
-import { createStorageBrowser, storageBreadcrumbs, storageBrowserState, storageObjectName, storageSize } from './services/storage-state.ts';
+import { createStorageBrowser, storageBreadcrumbs, storageBrowserState, storageObjectName, storageParentPrefix, storageSize } from './services/storage-state.ts';
 import { deleteStorageObject, downloadStorageObject, queryStorageObjects } from './services/storage.ts';
 const data = reactive(storageBrowserState());
 const inputPrefix = ref(''), refreshing = ref(false), checking = ref(false), authError = ref('');
@@ -27,9 +30,20 @@ const shown = ref(false), preview = ref<any>(null), detail = ref<any>(null), dow
 const downloading = ref<string[]>([]);
 const authorized = computed(() => !!session.user?.roles?.includes('admin'));
 const crumbs = computed(() => storageBreadcrumbs(data.prefix));
+const parentPrefix = computed(() => authorized.value && !authError.value ? storageParentPrefix(data.prefix) : null);
 let token = '', lifecycle = 0;
 const browser = createStorageBrowser(queryStorageObjects, data, () => shown.value && authorized.value && token === session.token);
-function back() { uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/profile/index' }) }); }
+function backWithinStorage() {
+  if (preview.value) preview.value = null;
+  else if (detail.value) detail.value = null;
+  else if (parentPrefix.value === null) return false;
+  else if (!data.loading && !checking.value) navigate(parentPrefix.value);
+  return true;
+}
+function back() {
+  if (!backWithinStorage()) uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/profile/index' }) });
+}
+onBackPress(event => event.from === 'backbutton' && backWithinStorage());
 function current(version) { return shown.value && lifecycle === version && token === session.token; }
 async function initialize() {
   const version = ++lifecycle;
@@ -107,6 +121,9 @@ function modified(value) { return value ? value.replace('T', ' ').replace(/:\d{2
 <template>
   <view class="tab-page" :class="themeClass('tab-page')">
     <PageHeader title="对象存储" back @back="back" />
+    <!-- #ifdef MP-WEIXIN -->
+    <WeixinModalBackGuard v-if="parentPrefix !== null" @close="backWithinStorage" />
+    <!-- #endif -->
     <MobilePage :refreshing="refreshing" :scroll-locked="!!preview || !!detail" @refresh="refresh" @reachbottom="browser.more">
       <view class="ui-page-body storage-body">
         <PageState v-if="checking || authError || !authorized" :loading="checking" :error="authError" @retry="initialize" />

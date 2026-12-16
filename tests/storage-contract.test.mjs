@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { transform } from 'esbuild';
 const moduleUrl = source => 'data:text/javascript;base64,' + Buffer.from(source).toString('base64');
 const source = await readFile(new URL('../src/pages/admin/services/storage-state.ts', import.meta.url), 'utf8');
-const { createStorageBrowser, storageBrowserState, readStoragePage, storageBreadcrumbs, storageObjectName } = await import(moduleUrl(source));
+const { createStorageBrowser, storageBrowserState, readStoragePage, storageBreadcrumbs, storageObjectName, storageParentPrefix } = await import(moduleUrl(source));
 const item = key => ({ key, directory: false, size: '9223372036854775807', lastModified: null, previewable: false });
 const page = (items, nextCursor = null, prefix = '') => ({ bucket: 'demo', items: items.map(item), nextCursor, prefix });
 const gate = () => { let resolve, reject; const promise = new Promise((a,b) => { resolve=a;reject=b }); return {promise,resolve,reject}; };
@@ -14,6 +14,16 @@ test('目录、对象名和长整数字节值保持原始字符串，不规范�
   assert.deepEqual(storageBreadcrumbs('2026/a b/fi'), [{label:'2026',prefix:'2026/'},{label:'a b',prefix:'2026/a b/'}]);
   assert.equal(storageObjectName('2026/a b/file.pdf','2026/a b/fi'),'file.pdf');
   for (const value of [null, {}, {...page(['a']), nextCursor: 2}, {...page(['a']), items:[{...item('a'),size:-1}]}]) assert.throws(()=>readStoragePage(value));
+});
+
+test('返回只退一级，保留原始分隔符，只有根目录没有上级', () => {
+  assert.equal(storageParentPrefix('2026/a b&中#/fi'), '2026/a b&中#/');
+  assert.equal(storageParentPrefix('2026/a b&中#/'), '2026/');
+  assert.equal(storageParentPrefix('2026//'), '2026/');
+  assert.equal(storageParentPrefix('/'), '');
+  assert.equal(storageParentPrefix('2026/'), '');
+  assert.equal(storageParentPrefix('fi'), '');
+  assert.equal(storageParentPrefix(''), null);
 });
 
 test('游标触底去重，失败保留内容及失败页，重试同游标，空末页停止', async () => {
