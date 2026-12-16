@@ -2,6 +2,7 @@ const { test, expect } = require('./support/test');
 const { homeCardFixture } = require('./home-card-fixture');
 const { pullDown } = require('./gestures');
 const { picker } = require('./qa-domains-ui');
+const { selectCalendarDate } = require('./calendar');
 
 async function setup(page, { locked = false, failMore = false, readAccess = true, twoGoals = false, goalCount = 0, anniversaryCount = 0, navigate = true, requests = [] } = {}) {
   const calls = [];
@@ -340,11 +341,12 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await picker(page, '分类', '视频');
     await dialog.getByRole('button', { name: '选择会员平台', exact: true }).click();
     const choices = page.getByRole('dialog', { name: '选择会员平台', exact: true });
-    await expect(choices.locator('.provider-option-name')).toHaveText(['自定义平台', '模拟视频平台']);
+    await expect(choices.locator('.provider-option-name')).toHaveText(['其他', '模拟视频平台']);
     await choices.getByRole('button', { name: '选择平台：模拟视频平台', exact: true }).click();
     await expect(name).toHaveValue('模拟视频平台');
     await name.fill('首页新增模拟会员');
-    await dialog.getByRole('button', { name: '1年', exact: true }).click();
+    const expiryDate = `${new Date().getFullYear() + 1}-12-31`;
+    await selectCalendarDate(page, dialog.getByRole('button', { name: '到期日期', exact: true }), expiryDate);
     await page.screenshot({ path: info.outputPath('membership-create.png') });
     const bounds = await dialog.boundingBox();
     expect(bounds.x).toBeGreaterThanOrEqual(0);
@@ -358,7 +360,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page).toHaveURL(home);
     expect(state.writes).toHaveLength(1);
     expect(state.writes[0]).toMatchObject({ method: 'POST', body: {
-      name: '首页新增模拟会员', category: 'video', providerId: '9007199254740993',
+      name: '首页新增模拟会员', category: 'video', providerId: '9007199254740993', expiryDate,
     } });
     expect(state.writes[0].body.id).toBeUndefined();
     expect(state.requests.slice(before.length)).toEqual(['GET /membership/list']);
@@ -389,7 +391,7 @@ test('首页会员新增失败恢复、分类切换及取消后重开', async ({
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveText('请输入会员名称和到期日期');
   expect(state.writes).toHaveLength(0);
-  await dialog.getByRole('button', { name: '1年', exact: true }).click();
+  await selectCalendarDate(page, dialog.getByRole('button', { name: '到期日期', exact: true }), '2030-01-31');
   state.failSave = true;
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveText('模拟保存失败');
@@ -452,7 +454,7 @@ for (const kind of ['read', 'movie', 'member']) {
     await expect(editor).toBeVisible();
     await expect(page).toHaveURL(kind === 'read' ? /read-edit\?id=9223372036854775807$/ : /(?:movie-edit|member\/edit)\?id=9223372036854775807$/);
     if (kind === 'member') {
-      await editor.getByRole('button', { name: '1年', exact: true }).click();
+      await selectCalendarDate(page, editor.getByRole('button', { name: '到期日期', exact: true }), '2027-01-01');
       await expect(editor.locator('.calendar-trigger[aria-label="到期日期"]')).toContainText('2027-01-01');
     } else {
       await expect(editor.locator(`[aria-label="${kind === 'read' ? '书名' : '片名'}"] input`)).toHaveValue(row.title);

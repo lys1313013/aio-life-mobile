@@ -2,24 +2,50 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('./support/test');
 const { waitForMotion } = require('./support/motion');
+const { dismissModal } = require('./modal');
 const { picker } = require('./qa-domains-ui');
 const { setup, id } = require('./qa-records-fixtures');
 const entries = [{ menuId: 'member', path: '/membership', title: '订阅' }, { menuId: 'platforms', path: '/system/membership-providers', title: '会员平台' }];
 const providers = [{ id: '9007199254740993', name: '腾讯视频', code: 'tencent_video', category: 'video', iconKey: 'tencent_video', sortOrder: 0, isEnabled: 1 }, { id: '9007199254740994', name: '网易云音乐', code: 'netease_music', category: 'music', iconKey: 'netease_music', sortOrder: 1, isEnabled: 1 }, { id: '9007199254740995', name: 'Claude', code: 'claude', category: 'AI', iconKey: 'claude', sortOrder: 2, isEnabled: 1 }, { id: '195034', name: 'OpenCode Go', code: 'opencode_go', category: 'AI', iconKey: 'opencode_go', sortOrder: 3, isEnabled: 1 }];
+const aiOptions = [
+  ['chatgpt', 'ChatGPT'], ['claude', 'Claude'], ['gemini', 'Gemini / Google AI'],
+  ['grok', 'Grok'], ['poe', 'Poe'], ['kimi', 'Kimi'], ['cursor', 'Cursor'],
+  ['github_copilot', 'GitHub Copilot'], ['glm_coding_plan', '智谱 GLM Coding Plan'],
+  ['midjourney', 'Midjourney'], ['jimeng', '即梦 AI'], ['suno', 'Suno'],
+  ['aliyun_bailian', '阿里云百炼'], ['volcengine_ark', '火山引擎·火山方舟'], ['opencode_go', 'OpenCode Go'],
+].map(([code, name], index) => ({ id: '800' + index, name, code, category: 'AI', iconKey: code, sortOrder: index, isEnabled: 1 }));
 async function customProvider(page, choice, options, screenshot) {
   await page.getByRole('button', { name: '选择会员平台', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '选择会员平台', exact: true });
   await expect(dialog.locator('.provider-option-name')).toHaveText(options);
-  if (screenshot) await page.screenshot({ path: screenshot });
-  await dialog.getByRole('button', { name: choice === '自定义平台' ? '选择自定义平台' : '选择平台：' + choice, exact: true }).click();
+  await expect(dialog.getByRole('button', { name: '关闭', exact: true })).toHaveCount(0);
+  if (screenshot) {
+    await waitForMotion(page);
+    const bounds = await dialog.boundingBox();
+    const buttons = await dialog.evaluate(panel => Array.from(panel.querySelectorAll('.provider-option'), node => node.getBoundingClientRect().toJSON()));
+    expect(buttons).toHaveLength(options.length);
+    for (let i = 0; i < buttons.length; i += 2) {
+      const [left, right] = buttons.slice(i, i + 2);
+      expect(left.y).toBeCloseTo(right.y, 0);
+      expect(left.right).toBeLessThanOrEqual(right.x);
+      expect(right.right).toBeLessThanOrEqual(bounds.x + bounds.width);
+      if (i > 0) expect(left.y).toBeGreaterThanOrEqual(buttons[i - 2].bottom);
+    }
+    expect(bounds.height).toBeLessThan(page.viewportSize().height * 0.6);
+    await page.screenshot({ path: screenshot });
+    await dismissModal(page);
+    await page.getByRole('button', { name: '选择会员平台', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: '选择其他平台', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  }
+  await dialog.getByRole('button', { name: choice === '其他' ? '选择其他平台' : '选择平台：' + choice, exact: true }).click();
   await expect(dialog).toHaveCount(0);
 }
-async function prepare(page) {
+async function prepare(page, choices = providers) {
   const state = await setup(page);
   state.members[0] = { ...state.members[0], providerId: providers[0].id, providerName: providers[0].name, providerIconKey: providers[0].iconKey };
   await page.route('**/api/quick-nav/candidates?client=mobile', route => route.fulfill({ json: { code: 0, data: entries } }));
   await page.route('**/api/menu/preferences?client=mobile', route => route.fulfill({ json: { code: 0, data: { menus: entries.map(e => ({ id: e.menuId, title: e.title, children: [] })), hiddenMenuIds: [] } } }));
-  await page.route('**/api/membership/providers', route => route.fulfill({ json: state.providersFail ? { code: 1, message: '模拟平台加载失败' } : { code: 0, data: providers } }));
+  await page.route('**/api/membership/providers', route => route.fulfill({ json: state.providersFail ? { code: 1, message: '模拟平台加载失败' } : { code: 0, data: choices } }));
   const catalog = process.env.MEMBERSHIP_LOGO_DIR ? JSON.parse(fs.readFileSync(path.join(process.env.MEMBERSHIP_LOGO_DIR, 'membership-icons.json'), 'utf8')) : providers.filter(row => row.iconKey).map(row => ({ key: row.iconKey, name: row.name }));
   await page.route('**/api/membership/provider-icons', route => route.fulfill({ json: { code: 0, data: catalog.map(row => ({ key: row.key, name: row.name, url: '/api/membership/provider-icons/' + row.key })) } }));
   await page.route('**/api/membership/provider-icons/*', route => {
@@ -43,7 +69,7 @@ async function prepare(page) {
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`会员平台显示及选择 ${width} ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 }); await page.emulateMedia({ colorScheme: theme });
-    const state = await prepare(page);
+    const state = await prepare(page, [...providers.filter(row => row.category !== 'AI'), ...aiOptions]);
     await page.locator('uni-tabbar').getByText('全部', { exact: true }).click();
     await page.getByRole('button', { name: '订阅', exact: true }).click();
     await expect(page.locator('.member-page-active .member-card').getByRole('img', { name: '腾讯视频', exact: true }).first()).toBeVisible();
@@ -52,9 +78,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await waitForMotion(page);
     await page.screenshot({ path: `artifacts/membership-providers/member-${width}-${theme}.png` });
     await picker(page, '分类', 'AI');
-    await customProvider(page, '自定义平台', ['自定义平台', 'Claude', 'OpenCode Go'], `artifacts/membership-providers/category-AI-${width}-${theme}.png`);
+    await customProvider(page, '其他', ['其他', ...aiOptions.map(row => row.name)], `artifacts/membership-providers/category-AI-${width}-${theme}.png`);
     await picker(page, '分类', '音乐');
-    await customProvider(page, '网易云音乐', ['自定义平台', '网易云音乐']);
+    await customProvider(page, '网易云音乐', ['其他', '网易云音乐']);
     await expect(page.locator('uni-picker[aria-label="分类"]')).toContainText('音乐');
     await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -98,8 +124,9 @@ test('平台加载失败可重试，解除平台显式发送null，旧文本保�
   state.providersFail = false;
   await page.getByRole('button', { name: '重试平台加载', exact: true }).click();
   await expect(page.getByText('模拟平台加载失败', { exact: true })).toHaveCount(0);
-  await customProvider(page, '自定义平台', ['自定义平台', '腾讯视频']);
-  await expect(page.locator('[aria-label="自定义平台"] input')).toHaveValue('模拟平台');
+  await customProvider(page, '其他', ['其他', '腾讯视频']);
+  await expect(page.getByRole('button', { name: '选择会员平台', exact: true })).toHaveText('其他');
+  await expect(page.locator('[aria-label="其他"] input')).toHaveValue('模拟平台');
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(state.writes.at(-1).body.providerId).toBeNull();

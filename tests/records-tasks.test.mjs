@@ -2,10 +2,41 @@ import { withFormRequired } from './helpers/form-required-source.mjs';
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { build } from 'esbuild'
 const importSource = source => import(`data:text/javascript;base64,${Buffer.from(withFormRequired(source)).toString('base64')}`)
 const contractSource = await readFile(new URL('../src/services/records/contracts.ts', import.meta.url), 'utf8')
 const { recordId, goalPayload, taskPayload, reordered, goalDateRange } = await importSource(contractSource)
 const id = '9223372036854775807'
+const billing = await build({ entryPoints: ['src/pages/member/services/member-billing.ts'], bundle: true, format: 'esm', write: false })
+const { monthlyAmountFor, expiryDateFor } = await importSource(billing.outputFiles[0].text)
+test('订阅到期日按开通日和计费周期推算，覆盖跨年、月末和闰日', () => {
+  for (const [cycle, expected] of Object.entries({
+    week: '2024-02-07', two_weeks: '2024-02-14', month: '2024-02-29', two_months: '2024-03-31',
+    quarter: '2024-04-30',
+    half_year: '2024-07-31', year: '2025-01-31',
+    two_years: '2026-01-31', three_years: '2027-01-31', five_years: '2029-01-31',
+  })) {
+    assert.equal(expiryDateFor('2024-01-31', cycle), expected, cycle)
+  }
+  assert.equal(expiryDateFor('2023-12-31', 'two_months'), '2024-02-29')
+  assert.equal(expiryDateFor('2024-02-29', 'five_years'), '2029-02-28')
+  assert.equal(expiryDateFor('2024-02-29', 'year'), '2025-02-28')
+  assert.equal(expiryDateFor('2026-12-28', 'two_weeks'), '2027-01-11')
+  assert.equal(expiryDateFor('2026-01-31', 'month'), '2026-02-28')
+})
+test('订阅按计费周期折算月均，区分零元和空价格并在折算后四舍五入', async () => {
+  for (const [cycle, expected] of Object.entries({
+    week: '428.57', two_weeks: '214.29', month: '100.00', two_months: '50.00',
+    quarter: '33.33', half_year: '16.67', year: '8.33', two_years: '4.17', three_years: '2.78', five_years: '1.67',
+  })) {
+    assert.equal(monthlyAmountFor('100', cycle), expected, cycle)
+  }
+  assert.equal(monthlyAmountFor('2.01', 'two_months'), '1.01')
+  assert.equal(monthlyAmountFor(0, 'quarter'), '0.00')
+  assert.equal(monthlyAmountFor('99.99', 'half_year'), '16.67')
+  assert.equal(monthlyAmountFor('0.06', 'year'), '0.01')
+  for (const value of ['', null, undefined, 'NaN', '-1']) assert.equal(monthlyAmountFor(value, 'month'), '')
+})
 test('目标保留长 ID、父子关联、行动计划和标签，校验数值与日期', () => {
   const payload = goalPayload({ id, parentId: '9223372036854775806', title: ' 模拟读书 ', type: 3, status: 'in_progress', currentValue: '2', targetValue: '10', tags: '阅读，学习', content: '每日记录', startDate: '2026-10-01 00:00:00', endDate: '2026-10-31 23:59:59' })
   assert.equal(payload.id, id); assert.equal(payload.parentId, '9223372036854775806'); assert.equal(payload.content, '每日记录'); assert.deepEqual(payload.tags, ['阅读', '学习']); assert.equal(payload.currentValue, 2)
@@ -52,7 +83,7 @@ test('待办 API 使用统一 page/pageSize 分页、PUT路径、数组排序、
   delete globalThis.__recordsRequest
 })
 
-test('会员快捷到期日期处理月末和闰年，金额与日期顺序校验', async () => {
+test('跨月日期处理月末和闰年，订阅校验金额与日期顺序', async () => {
   const { memberPayload, addMonthsClamped } = await importSource(contractSource)
   assert.equal(addMonthsClamped('2026-01-31', 1), '2026-02-28')
   assert.equal(addMonthsClamped('2024-01-31', 1), '2024-02-29')

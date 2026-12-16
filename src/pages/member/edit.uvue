@@ -10,7 +10,8 @@ import FormField from '../../components/FormField.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
-import { isRequired, missingRequired } from '../../services/form-required.ts';
+import MobileSwitch from '../../components/MobileSwitch.uvue';
+import { isRequired } from '../../services/form-required.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { request } from '../../services/api.ts';
 import AppIcon from '../../components/AppIcon.uvue';
@@ -18,11 +19,12 @@ import MembershipLogo from '../../components/MembershipLogo.uvue';
 import { appTextColor } from '../../services/app-layout.ts';
 import { isDark } from '../../services/theme.ts';
 import { editableProviders, readMemberProviders, memberCategories as categories, memberCategoryLabels as categoryLabels } from '../../services/membership-provider.ts';
-import { memberPayload, addMonthsClamped } from '../../services/records/contracts.ts';
+import { memberPayload } from '../../services/records/contracts.ts';
+import { billingCycleFor, billingCycles, cycleLabels, expiryDateFor, monthlyAmountFor } from './services/member-billing.ts';
 
 const form = ref<any>(null), saving = ref(false), deleting = ref(false), formError = ref('');
 const scope = createRecordScope(clear => { if (clear) clearForm(); });
-const showDetails = ref(false), choosingProvider = ref(false);
+const choosingProvider = ref(false), editingCustomProvider = ref(false);
 let autoName = '';
 function fetchMemberProviders() { return request('/membership/providers').then(readMemberProviders); }
 function saveMember(payload) { return request<any>('/membership', payload.id ? 'PUT' : 'POST', payload); }
@@ -30,9 +32,13 @@ const originalProviderRecord = ref<any>(null);
 const providers = ref<any[]>([]), providersLoading = ref(false), providersError = ref('');
 let providersGeneration = 0;
 const providerOptions = computed(() => editableProviders(providers.value, form.value?.providerId === originalProviderRecord.value?.providerId ? originalProviderRecord.value : null, form.value?.category));
-const providerLabel = (row) => row.name + (row.name === '自定义平台' || providerOptions.value.filter(item => item.name === row.name).length > 1 ? '（' + (row.code || row.id) + '）' : '') + (row.isEnabled === 0 ? '（已停用）' : '');
+const otherProviderLabel = '其他';
+const providerLabel = (row) => row.name + (row.name === otherProviderLabel || providerOptions.value.filter(item => item.name === row.name).length > 1 ? '（' + (row.code || row.id) + '）' : '') + (row.isEnabled === 0 ? '（已停用）' : '');
 const selectedProvider = computed(() => providerOptions.value.find(item => item.id === form.value?.providerId));
-const selectedProviderLabel = computed(() => { const row = providerOptions.value.find(item => item.id === form.value?.providerId); return row ? providerLabel(row) : '自定义平台'; });
+const selectedProviderLabel = computed(() => {
+  if (selectedProvider.value) return providerLabel(selectedProvider.value);
+  return editingCustomProvider.value ? otherProviderLabel : form.value?.provider || otherProviderLabel;
+});
 async function loadProviders() {
   const version = ++providersGeneration;
   providersLoading.value = true; providersError.value = '';
@@ -40,8 +46,8 @@ async function loadProviders() {
   catch (reason) { if (reason.name !== 'PageInactiveError' && version === providersGeneration) providersError.value = reason.message; }
   finally { if (version === providersGeneration) providersLoading.value = false; }
 }
-function changeProvider(label) {
-  const row = providerOptions.value.find(item => providerLabel(item) === label);
+function changeProvider(row) {
+  editingCustomProvider.value = !row;
   form.value.providerId = row?.id || null;
   form.value.providerName = row?.name || '';
   form.value.providerIconKey = row?.iconKey || null;
@@ -64,26 +70,13 @@ function changeCategory(label) {
     autoName = '';
   }
 }
-const cycles = ['week', 'two_weeks', 'month', 'quarter', 'half_year', 'year'],
-  cycleLabels = ['周', '两周', '月', '季', '半年', '年'];
-const colors = [
-    '#1677ff',
-    '#52c41a',
-    '#faad14',
-    '#f5222d',
-    '#722ed1',
-    '#13c2c2',
-    '#eb2f96',
-    '#8c8c8c',
-  ],
-  colorLabels = ['蓝', '绿', '橙', '红', '紫', '青', '粉', '灰'];
 function open(item = null) {
   originalProviderRecord.value = item ? { ...item } : null;
   const providerName = item?.providerName || item?.provider || '';
   autoName = item?.providerId && item.name === providerName ? providerName : '';
   choosingProvider.value = false;
   formError.value = '';
-  showDetails.value = false;
+  editingCustomProvider.value = false;
   form.value = item
     ? { ...item }
     : {
@@ -98,15 +91,32 @@ function open(item = null) {
         billingCycle: 'month',
         autoRenew: 0,
         remark: '',
-        color: colors[0],
+        color: '#1677ff',
       };
   loadProviders();
 }
-function quickDate(months) {
-  form.value.expiryDate = addMonthsClamped(
-    form.value.startDate || new Date().toLocaleDateString('sv-SE'),
-    months,
-  );
+function changeStartDate(date) {
+  const item = form.value;
+  if (item.startDate === date && item.expiryDate) return;
+  item.startDate = date;
+  item.expiryDate = expiryDateFor(date, item.billingCycle);
+}
+function changeBillingCycle(label) {
+  const item = form.value;
+  const cycle = billingCycles.find(option => option.label === label)?.value;
+  if (!cycle) return;
+  if (item.billingCycle !== cycle || !item.expiryDate) {
+    item.expiryDate = expiryDateFor(item.startDate, cycle);
+  }
+  updateBilling(item.price, cycle);
+}
+function updateBilling(price, cycle) {
+  const item = form.value;
+  // 输入框失焦会再次上报原值，不能覆盖用户手填的月均。
+  if (String(item.price ?? '') === String(price ?? '') && item.billingCycle === cycle) return;
+  item.price = price;
+  item.billingCycle = cycle;
+  item.monthlyAmount = monthlyAmountFor(price, cycle);
 }
 async function save() {
   if (saving.value || deleting.value) return;
@@ -178,119 +188,97 @@ async function load() {
 }
 </script>
 <template>
-  <RecordEditPage :title="title" :editing="!!id" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
-    :skeleton="['pair', 'field', 'pair', 'controls', 'pair', 'pair', 'toggle']" @back="cancel" @retry="load">
-<view class="ui-field-row">
-          <FormField
-            compact stretch label="分类" kind="selector"
-            :model-value="categoryLabels[categories.indexOf(form.category)] || form.category"
-            :options="categoryLabels"
-            @update:model-value="changeCategory"
-          />
-          <FormField compact stretch label="平台">
-            <button hover-class="none" v-if="form.providerId" class="provider-trigger" :class="{ 'provider-trigger-dark': isDark }" role="button" aria-label="选择会员平台" :disabled="providersLoading || !!providersError || saving || deleting" @click="choosingProvider = true">
-              <MembershipLogo :icon-key="selectedProvider?.iconKey" :category="form.category" :name="selectedProvider?.name" :size="24" />
-              <text class="provider-trigger-name">{{ providersLoading ? '加载中…' : selectedProviderLabel }}</text>
-              <AppIcon name="ant-design:down-outlined" :size="14" />
-            </button>
-            <view v-else class="custom-provider" :class="{ 'custom-provider-dark': isDark }">
-              <input class="custom-provider-input" :style="appTextColor()" aria-label="自定义平台" :value="form.provider" :disabled="deleting || saving" placeholder="自定义平台" @input="form.provider = $event.detail.value" />
-              <button hover-class="none" class="custom-provider-trigger" role="button" aria-label="选择会员平台" :disabled="providersLoading || !!providersError || saving || deleting" @click="choosingProvider = true"><AppIcon :name="providersLoading ? 'ant-design:loading-outlined' : 'ant-design:down-outlined'" :size="14" /></button>
-            </view>
-          </FormField>
-        </view>
-        <view v-if="providersError" class="ui-row ui-section"><text class="member-error ui-type-body">{{ providersError }}</text><MobileButton label="重试平台加载" icon="ant-design:reload-outlined" variant="quiet" :loading="providersLoading" @click="loadProviders" /></view>
-        <FormField :required="isRequired('member', 'name')" label="名称" placeholder="请输入订阅名称" v-model="form.name" />
-        <view class="ui-field-row">
-          <FormField compact stretch label="开通日期" kind="date" v-model="form.startDate" />
-          <FormField :required="isRequired('member', 'expiryDate')" compact stretch label="到期日期" kind="date" v-model="form.expiryDate" />
-        </view>
-        <view class="quick-dates ui-row ui-section">
-          <MobileButton compact label="1月" variant="quiet" @click="quickDate(1)" />
-          <MobileButton compact label="1季度" variant="quiet" @click="quickDate(3)" />
-          <MobileButton compact label="半年" variant="quiet" @click="quickDate(6)" />
-          <MobileButton compact label="1年" variant="quiet" @click="quickDate(12)" />
-        </view>
-        <view class="ui-field-row">
-          <FormField compact stretch label="价格" input-type="digit" v-model="form.price" />
-          <FormField
-            compact stretch label="计费周期" kind="selector"
-            :model-value="cycleLabels[cycles.indexOf(form.billingCycle)]"
-            :options="cycleLabels"
-            @update:model-value="form.billingCycle = cycles[cycleLabels.indexOf($event)]"
-          />
-        </view>
-        <view class="ui-field-row">
-          <FormField compact stretch label="当前月均" input-type="digit" v-model="form.monthlyAmount" />
-          <FormField
-            compact stretch label="自动续费" kind="selector"
-            :model-value="form.autoRenew === 1 ? '开启' : '关闭'"
-            :options="['开启', '关闭']"
-            @update:model-value="form.autoRenew = $event === '开启' ? 1 : 0"
-          />
-        </view>
-        <button hover-class="none" :style="appTextColor()"
-          class="details-toggle" role="button" aria-label="颜色与备注"
-          :aria-expanded="showDetails" :disabled="deleting || saving"
-          @click="showDetails = !showDetails"
-        >
-          <text class="ui-type-body">颜色与备注</text>
-          <AppIcon v-if="form.remark" name="ant-design:file-text-outlined" :size="14" aria-label="已填写备注" />
-          <view class="action-spacer" />
-          <AppIcon :name="showDetails ? 'ant-design:up-outlined' : 'ant-design:down-outlined'" :size="14" />
+  <RecordEditPage :title="title" header-title="新增" :editing="!!id" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
+    :skeleton="['pair', 'field', 'pair', 'pair', 'pair', 'textarea']" @back="cancel" @retry="load">
+    <view class="ui-field-row">
+      <FormField compact stretch appearance="filled" label="分类" kind="selector"
+        :model-value="categoryLabels[categories.indexOf(form.category)] || form.category"
+        :options="categoryLabels" @update:model-value="changeCategory" />
+      <FormField compact stretch label="平台">
+        <button class="provider-trigger" :class="{ 'provider-trigger-dark': isDark }" hover-class="none"
+          role="button" aria-label="选择会员平台" :disabled="providersLoading || !!providersError || saving || deleting"
+          @click="choosingProvider = true">
+          <MembershipLogo v-if="form.providerId" :icon-key="selectedProvider?.iconKey" :category="form.category" :name="selectedProvider?.name" :size="24" />
+          <text class="provider-trigger-name" :style="appTextColor()">{{ providersLoading ? '加载中…' : selectedProviderLabel }}</text>
         </button>
-        <view v-if="showDetails" class="ui-mt-sm">
-          <FormField
-            label="颜色" kind="selector"
-            :model-value="colorLabels[colors.indexOf(form.color)] || '蓝'"
-            :options="colorLabels"
-            @update:model-value="form.color = colors[colorLabels.indexOf($event)]"
-          />
-          <FormField compact label="备注" kind="textarea" v-model="form.remark" />
-        </view>
-        <template #actions><FormActions>
-          <template #secondary><ConfirmAction v-if="form.id && !saving" label="删除订阅" :action="() => remove(form)" @success="finish" /></template>
-          <MobileButton label="取消" variant="quiet" :disabled="deleting || saving || choosingProvider" @click="cancel" />
-          <MobileButton label="保存" :loading="saving" :disabled="deleting || choosingProvider" @click="save" />
-        </FormActions></template>
-      <template #overlay>
-      <ModalMotion><AdaptiveModal v-if="choosingProvider" label="选择会员平台" :max-width="480" :show-close="true" @close="choosingProvider = false">
+      </FormField>
+    </view>
+    <view v-if="providersError" class="ui-row ui-section">
+      <text class="member-error ui-type-body">{{ providersError }}</text>
+      <MobileButton label="重试平台加载" icon="ant-design:reload-outlined" variant="quiet" :loading="providersLoading" @click="loadProviders" />
+    </view>
+    <FormField v-if="!form.providerId && (editingCustomProvider || providersError)" appearance="filled"
+      :label="otherProviderLabel" placeholder="请输入平台名称" :disabled="saving || deleting" v-model="form.provider" />
+    <FormField appearance="filled" :required="isRequired('member', 'name')" label="名称" placeholder="请输入订阅名称" v-model="form.name" />
+    <view class="ui-field-row">
+      <FormField compact stretch appearance="filled" label="开通日期" kind="date" hide-calendar-heading
+        :model-value="form.startDate" @update:model-value="changeStartDate" />
+      <FormField compact stretch appearance="filled" label="价格" placeholder="¥ 0.00" input-type="digit"
+        :model-value="form.price" @update:model-value="updateBilling($event, form.billingCycle)" />
+    </view>
+    <view class="ui-field-row">
+      <FormField compact stretch appearance="filled" label="计费周期" kind="selector"
+        :model-value="billingCycleFor(form.billingCycle)?.label" :options="cycleLabels"
+        @update:model-value="changeBillingCycle" />
+      <FormField compact stretch appearance="filled" :required="isRequired('member', 'expiryDate')" label="到期日期" kind="date" hide-calendar-heading v-model="form.expiryDate" />
+    </view>
+    <view class="ui-field-row">
+      <FormField compact stretch appearance="filled" label="当前月均" placeholder="¥ 0.00" input-type="digit" v-model="form.monthlyAmount" />
+      <FormField compact stretch label="是否自动续费">
+        <MobileSwitch aria-label="是否自动续费" :checked="form.autoRenew === 1" :disabled="saving || deleting"
+          @change="form.autoRenew = $event.detail.value ? 1 : 0" />
+      </FormField>
+    </view>
+    <FormField compact appearance="filled" label="备注" kind="textarea" placeholder="请输入备注" v-model="form.remark" />
+    <template #actions>
+      <FormActions>
+        <template #secondary><ConfirmAction v-if="form.id && !saving" label="删除订阅" :action="() => remove(form)" @success="finish" /></template>
+        <MobileButton class="member-cancel" label="取消" variant="quiet" pill
+          :disabled="deleting || saving || choosingProvider" @click="cancel" />
+        <MobileButton class="member-save" label="保存" pill :loading="saving"
+          :disabled="deleting || choosingProvider" @click="save" />
+      </FormActions>
+    </template>
+    <template #overlay>
+      <ModalMotion><AdaptiveModal v-if="choosingProvider" label="选择会员平台" :max-width="480" dense @close="choosingProvider = false">
         <view class="provider-options">
-          <button hover-class="none" class="provider-option" :class="{ 'provider-option-dark': isDark, 'provider-option-selected': !form.providerId }" role="button" aria-label="选择自定义平台" :aria-pressed="!form.providerId" @click="changeProvider('自定义平台')"><MembershipLogo :category="form.category" :size="28" /><text class="provider-option-name">自定义平台</text><AppIcon v-if="!form.providerId" name="ant-design:check-outlined" :size="18" /></button>
-          <button hover-class="none" v-for="row in providerOptions" :key="row.id" class="provider-option" :class="{ 'provider-option-dark': isDark, 'provider-option-selected': form.providerId === row.id }" role="button" :aria-label="'选择平台：' + providerLabel(row)" :aria-pressed="form.providerId === row.id" :disabled="row.isEnabled === 0" @click="changeProvider(providerLabel(row))"><MembershipLogo :icon-key="row.iconKey" :category="row.category" :name="row.name" :size="28" /><text class="provider-option-name">{{ providerLabel(row) }}</text><AppIcon v-if="form.providerId === row.id" name="ant-design:check-outlined" :size="18" /></button>
+          <button hover-class="none" class="provider-option" :class="{ 'provider-option-dark': isDark, 'provider-option-selected': !form.providerId }" role="button" aria-label="选择其他平台" :aria-pressed="!form.providerId" @click="changeProvider(null)"><MembershipLogo :category="form.category" :size="24" /><text class="provider-option-name">{{ otherProviderLabel }}</text><AppIcon v-if="!form.providerId" name="ant-design:check-outlined" :size="18" /></button>
+          <button hover-class="none" v-for="row in providerOptions" :key="row.id" class="provider-option" :class="{ 'provider-option-dark': isDark, 'provider-option-selected': form.providerId === row.id }" role="button" :aria-label="'选择平台：' + providerLabel(row)" :aria-pressed="form.providerId === row.id" :disabled="row.isEnabled === 0" @click="changeProvider(row)"><MembershipLogo :icon-key="row.iconKey" :category="row.category" :name="row.name" :size="24" /><text class="provider-option-name">{{ providerLabel(row) }}</text><AppIcon v-if="form.providerId === row.id" name="ant-design:check-outlined" :size="18" /></button>
         </view>
-      </AdaptiveModal></ModalMotion></template>
-</RecordEditPage>
+      </AdaptiveModal></ModalMotion>
+    </template>
+  </RecordEditPage>
 </template>
 <style scoped lang="scss">
 @use '../../styles/form-control' as form-control;
-@use '../../styles/theme-tokens' as *;
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @include type-utilities('body');
-.custom-provider { flex-direction: row; align-items: center; min-width: 0; min-height: $space-controlMin; @include form-control.surface; }
-.custom-provider-dark { @include form-control.dark; }
-.custom-provider-input { flex: 1; min-width: 0; height: $space-controlMin; padding-left: $space-card; @include type-style('body'); }
-.custom-provider-picker { width: $space-controlMin; flex-shrink: 0; }
-.custom-provider-trigger { display: flex; flex-direction: row; margin: 0; padding: 0; border: 0; @include button-background(transparent); height: $space-controlMin; width: $space-controlMin; align-items: center; justify-content: center; }
-.provider-trigger { display: flex; flex-direction: row; align-items: center; gap: $space-inline; width: 100%; min-height: $space-controlMin; margin: 0; padding: 0 $space-card; @include form-control.surface; @include button-background($theme-surface-light); color: #27272a; }
-.provider-trigger-dark { @include form-control.dark; @include button-background($theme-surface-dark); color: #eeeeef; }
+.member-cancel { min-width: $space-modalActionMin; }
+.member-save { min-width: $space-modalActionMin + $space-overlayBlock; }
+.provider-trigger {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: $space-inline;
+  width: 100%;
+  min-height: $space-controlMin;
+  margin: 0;
+  padding: 0 $space-card;
+  @include form-control.surface;
+  border-color: transparent;
+  @include button-background(form-control.$soft-light);
+  color: #27272a;
+}
+.provider-trigger-dark { @include button-background(form-control.$soft-dark); color: #dce0e7; }
 .provider-trigger-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; @include type-style('body'); }
-.provider-options { gap: $space-detail; }
-.provider-option { display: flex; flex-direction: row; align-items: center; gap: $space-inline; width: 100%; min-height: $space-controlMin; margin: 0; padding: $space-inline $space-card; border: 0; border-radius: 10px; @include button-background(transparent); color: #27272a; text-align: left; }
+.provider-options { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-detail; }
+.provider-option { display: flex; flex-direction: row; align-items: center; gap: $space-inline; box-sizing: border-box; width: calc(50% - $space-detail / 2); min-width: 0; min-height: $space-controlMin; margin: 0; padding: $space-detail; border: 0; border-radius: 10px; @include button-background(transparent); color: #27272a; text-align: left; }
 .provider-option-dark { color: #eeeeef; }
 .provider-option-selected { @include button-background(rgba(66, 133, 237, 0.12)); }
-.provider-option-name { flex: 1; min-width: 0; @include type-style('body'); }
+.provider-option-name { flex: 1; min-width: 0; white-space: normal; @include wrap-long-text; @include type-style('body'); }
 .member-error { color: #e05252; }
-.quick-dates { flex-direction: row; flex-wrap: wrap; }
-.details-toggle { display: flex; flex-direction: row; align-items: center; gap: $space-inline; width: 100%; min-height: $space-controlMin; margin: 0; padding: 0; border: 0; @include button-background(transparent);
-/* #ifndef APP */
-color: inherit;
-/* #endif */
- @include type-style('body'); text-align: left; }
-.action-spacer { flex: 1; }
-
-.details-toggle, .provider-trigger, .provider-option, .custom-provider-trigger { @include borderless-button; }
+.provider-trigger, .provider-option { @include borderless-button; }
 </style>

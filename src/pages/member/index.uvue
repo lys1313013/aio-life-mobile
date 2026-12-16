@@ -15,6 +15,7 @@ import MembershipLogo from '../../components/MembershipLogo.uvue';
 import { memberCategories as categories, memberCategoryLabels as categoryLabels } from '../../services/membership-provider.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 
+import { billingCycleFor } from './services/member-billing.ts';
 import { memberCardStyle } from './services/member-card.ts';
 import { isDark } from '../../services/theme.ts';
 import {
@@ -31,8 +32,6 @@ const rows = ref<any[]>([]),
   refreshing = ref(false),
   error = ref(''),
   statsError = ref('');
-const cycles = ['week', 'two_weeks', 'month', 'quarter', 'half_year', 'year'],
-  cycleLabels = ['周', '两周', '月', '季', '半年', '年'];
 const statusCodes = ['active', 'expiring', 'expired'],
   statusLabels = ['生效中', '即将到期', '已过期'];
 const selectedCategory = ref(''), includeExpired = ref(false);
@@ -222,7 +221,7 @@ function open(item = null) {
               <text v-if="item.status !== 'expired'" class="remaining-days" :class="['remaining-' + item.status, isDark ? 'remaining-' + item.status + '-dark' : '']">剩 {{ item.remainingDays }} 天</text>
             </view>
             <view class="member-price">
-              <text class="member-secondary" :class="{ 'secondary-text-dark': isDark }">{{ cycleLabels[cycles.indexOf(item.billingCycle)] || '月' }} ¥{{ Number(item.price || 0).toFixed(2) }}</text>
+              <text class="member-secondary" :class="{ 'secondary-text-dark': isDark }">{{ billingCycleFor(item.billingCycle)?.label || '月' }} ¥{{ Number(item.price || 0).toFixed(2) }}</text>
               <text class="monthly-price" :class="{ 'text-dark': isDark }">月均 ¥{{ Number(item.monthlyAmount || 0).toFixed(2) }}</text>
             </view>
             </view>

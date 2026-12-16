@@ -13,6 +13,7 @@ const props = withDefaults(
     interactionLocked?: boolean;
     danger?: boolean;
     compact?: boolean;
+    pill?: boolean;
     popoverAction?: boolean;
     variant?: string;
     appearance?: ThemeAppearance;
@@ -22,11 +23,13 @@ const props = withDefaults(
 const emit = defineEmits(['click']);
 const isDark = computed(() => isThemeDark(props.appearance));
 const insideModal = inject('mobile-modal', false);
-const isCompact = computed(() => props.compact || props.popoverAction);
+const quietPill = computed(() => props.pill && props.variant === 'quiet' && !props.danger);
+const isCompact = computed(() => props.compact || props.popoverAction || props.pill);
 const ghostDanger = computed(() => props.variant === 'ghost' && props.danger);
 const dangerColor = computed(() => isDark.value ? '#fb7185' : '#bc2639');
-const iconColor = computed(() => {
+const foregroundColor = computed(() => {
   if (ghostDanger.value) return dangerColor.value;
+  if (quietPill.value) return isDark.value ? '#f5f5f7' : '#161619';
   if (props.danger || (props.variant !== 'quiet' && props.variant !== 'ghost')) return '#ffffff';
   return isDark.value ? '#e2e4e9' : '#52525b';
 });
@@ -34,6 +37,7 @@ const iconColor = computed(() => {
 const backgroundColor = computed(() => {
   if (props.variant === 'ghost') return 'transparent';
   if (props.danger) return isDark.value ? '#c94050' : '#dc3545';
+  if (props.pill && props.variant === 'primary') return isDark.value ? '#233a5b' : '#75acfa';
   if (insideModal && props.variant === 'quiet' && (props.icon || !isCompact.value)) return 'transparent';
   if (props.variant === 'quiet') return isDark.value ? '#292c32' : '#eef2f8';
   return isDark.value ? '#315b9c' : '#427bea';
@@ -56,6 +60,8 @@ function activate() {
         'mobile-button-danger': danger,
         'mobile-button-icon': !!icon,
         'mobile-button-compact': isCompact,
+        'mobile-button-pill': pill,
+        'mobile-button-quiet-hover': quietPill && !unavailable,
         'mobile-button-popover': popoverAction,
         'mobile-button-modal': insideModal && !icon && !isCompact,
         'mobile-button-modal-quiet': insideModal && !icon && !isCompact && variant === 'quiet' && !danger,
@@ -74,17 +80,24 @@ function activate() {
     hover-class="none"
     @click="activate"
   >
-    <view v-if="isCompact" class="mobile-button-compact-surface" :class="{ 'mobile-button-popover-surface': popoverAction }"
-      :style="{ backgroundColor }" aria-hidden="true" />
+    <view v-if="isCompact" class="mobile-button-compact-surface"
+      :class="{
+        'mobile-button-pill-surface': pill,
+        'mobile-button-pill-quiet': quietPill,
+        'mobile-button-pill-quiet-dark': quietPill && isDark,
+        'mobile-button-popover-surface': popoverAction,
+      }"
+      :style="quietPill ? undefined : { backgroundColor }" aria-hidden="true" />
     <view v-if="loading || successIcon" class="mobile-button-loading" aria-hidden="true"
       :class="{ 'mobile-button-glyph': successIcon, 'mobile-button-glyph-hidden': !loading, 'mobile-button-glyph-pending': successIcon && loading }">
       <view class="mobile-button-spinner" :class="{ 'mobile-button-spinner-muted': variant === 'ghost' || (variant === 'quiet' && !danger), 'mobile-button-spinner-paused': !loading }" />
     </view>
     <view v-if="successIcon" class="mobile-button-success mobile-button-glyph" aria-hidden="true"
       :class="{ 'mobile-button-glyph-hidden': !succeeded || loading, 'mobile-button-glyph-pending': loading }">
-      <AppIcon :name="successIcon" :size="20" :color="iconColor" />
+      <AppIcon :name="successIcon" :size="20" :color="foregroundColor" />
     </view>
     <view class="mobile-button-content" :class="{
+      'mobile-button-pill-content': quietPill,
       'mobile-button-content-loading': loading && !successIcon,
       'mobile-button-glyph': successIcon,
       'mobile-button-glyph-hidden': successIcon && (succeeded || loading),
@@ -94,13 +107,13 @@ function activate() {
       v-if="icon"
       :name="icon"
       :size="20"
-      :color="iconColor"
+      :color="foregroundColor"
     />
     <slot v-else-if="!icon"><text
       class="mobile-button-label"
-      :style="ghostDanger ? { color: dangerColor } : undefined"
+      :style="ghostDanger || quietPill ? { color: foregroundColor } : undefined"
       :class="[
-        { 'mobile-button-label-muted': !danger && (variant === 'quiet' || variant === 'ghost') },
+        { 'mobile-button-label-muted': !danger && (variant === 'quiet' || variant === 'ghost'), 'mobile-button-label-pill': pill && !quietPill },
         themeClass({ 'mobile-button-label-muted': !danger && (variant === 'quiet' || variant === 'ghost') }, appearance),
       ]"
     >{{ label }}</text></slot>
@@ -136,6 +149,7 @@ function activate() {
 }
 .mobile-button-label-muted { color: #334155; }
 .mobile-button-label-muted-dark { color: #eeeeef; }
+.mobile-button-label-pill { @include type-style('card-title'); }
 .mobile-button-modal {
   box-sizing: border-box;
   min-width: $space-modalActionMin;
@@ -184,6 +198,30 @@ function activate() {
   right: $space-fieldLabel;
   border-radius: 8px;
 }
+.mobile-button-pill { border-radius: 24px; }
+.mobile-button-pill-surface {
+  top: $space-tight;
+  bottom: $space-tight;
+  left: 0;
+  right: 0;
+  border-radius: 24px;
+}
+.mobile-button-pill-quiet {
+  left: $space-tight;
+  right: $space-tight;
+  box-sizing: border-box;
+  background-color: #fcfcfc;
+  border: $space-hairline solid #d5d5d7;
+  border-top-color: #ededee;
+  border-bottom-color: #ebebec;
+  box-shadow: 0 $space-micro $space-inline rgba(0, 0, 0, 0.025);
+}
+.mobile-button-pill-quiet-dark {
+  background-color: #292b30;
+  border-color: #46484f;
+  border-top-color: #505259;
+  border-bottom-color: #3d3f45;
+}
 .mobile-button-popover { padding: 0 $space-modal; }
 .mobile-button-popover-surface {
   top: calc(($space-controlMin - $space-popoverActionHeight) / 2);
@@ -211,7 +249,16 @@ function activate() {
 @keyframes mobile-button-spin { to { transform: rotate(360deg); } }
 .mobile-button { @include borderless-button; }
 /* #ifdef WEB */
+@media (hover: hover) and (pointer: fine) {
+  // H5 的原生按钮伪元素和文字会挡住底面的悬停区域。
+  .mobile-button-quiet-hover::after,
+  .mobile-button-pill-content { pointer-events: none; }
+  .mobile-button-pill-quiet { transition: background-color 120ms ease-out; }
+  .mobile-button-pill-quiet:hover { background-color: #f3f3f3; }
+  .mobile-button-pill-quiet-dark:hover { background-color: #37393f; }
+}
 @media (prefers-reduced-motion: reduce) {
+  .mobile-button-pill-quiet { transition: none; }
   .mobile-button-spinner { animation: none; }
   .mobile-button-glyph { transition: none; transform: none; }
 }
