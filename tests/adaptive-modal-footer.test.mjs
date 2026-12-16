@@ -375,3 +375,117 @@ for (const platform of ['WEB', 'APP', 'MP-WEIXIN']) {
     h.close()
   })
 }
+
+test('微信 iOS 时迹收键盘只收到失焦时，恢复运动明细及底栏空间，清除避让滚动', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const native = weixinKeyboard('ios')
+  const sources = { record: ref('') }
+  const owner = { '.compact-description': { top: 460, height: 80 } }
+  const h = await harness({ native, owner, sources, focusSource: 'record' })
+  h.measurements['.modal-content'] = 520
+  await h.measure()
+  sources.record.value = '.compact-description'
+  native.keyboard(300)
+  t.mock.timers.tick(250)
+  await h.flush()
+  assert.equal(h.height.value, 268)
+  assert.ok(h.scrollTop.value > 0)
+  h.onScroll({ detail: { scrollTop: h.scrollTop.value } })
+  sources.record.value = ''
+  native.keyboard(300) // 迟到的组件高度不能把已失焦的窗口再次推上去。
+  t.mock.timers.tick(500)
+  await h.flush()
+  assert.equal(native.modalKeyboardHeight.value, 0)
+  assert.deepEqual([h.height.value, h.footerHeight.value, h.scrollTop.value], [520, 60, 0])
+  h.close()
+})
+
+test('微信 iOS 运动次数弹窗带焦点卸载，外层时迹恢复，重新聚焦不受旧失焦影响', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const native = weixinKeyboard('ios')
+  const sources = { record: ref(''), exercise: ref('') }
+  const owner = { '.exercise-edit-count': { top: 96, height: 44 }, '.compact-notes': { top: 360, height: 128 } }
+  const outer = await harness({ native, owner, sources, focusSource: 'record' })
+  outer.measurements['.modal-content'] = 540
+  await outer.measure()
+  const inner = await harness({ native, owner, sources, focusSource: 'exercise' })
+  sources.exercise.value = '.exercise-edit-count'
+  native.keyboard(320)
+  t.mock.timers.tick(250)
+  await outer.flush()
+  assert.equal(outer.height.value, 248)
+  inner.close()
+  t.mock.timers.tick(500)
+  await outer.flush()
+  assert.equal(outer.height.value, 540)
+  assert.equal(native.keyboardListeners.size, 1)
+  sources.record.value = '.compact-notes'
+  native.keyboard(300)
+  t.mock.timers.tick(250)
+  await outer.flush()
+  sources.record.value = ''
+  t.mock.timers.tick(40)
+  sources.record.value = '.compact-description'
+  t.mock.timers.tick(500)
+  await outer.flush()
+  assert.equal(outer.height.value, 268)
+  outer.close()
+})
+
+test('微信 iOS 运动搜索框失焦或切换弹窗时只恢复最后失焦的键盘', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const native = weixinKeyboard('ios')
+  const editor = await harness({ native })
+  const picker = await harness({ native, fill: true })
+  const title = await editor.formField({ top: 100, height: 44 }, 'text')
+  const search = await picker.formField({ top: 100, height: 44 }, 'text')
+  title.focusInput({ detail: { height: 320 } })
+  t.mock.timers.tick(250)
+  search.focusInput({ detail: { height: 320 } })
+  title.blurInput({ detail: { value: '模拟标题' } })
+  t.mock.timers.tick(500)
+  assert.equal(native.modalKeyboardHeight.value, 320)
+  search.blurInput({ detail: { value: '模拟搜索' } })
+  t.mock.timers.tick(500)
+  assert.equal(native.modalKeyboardHeight.value, 0)
+  picker.close()
+  editor.close()
+})
+
+test('微信 iOS 归零早于失焦时立即恢复，迟到的正高度不重新撑起键盘区', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const native = weixinKeyboard('ios')
+  const h = await harness({ native })
+  const field = await h.formField({ top: 220, height: 80 })
+  field.focusInput({ detail: { height: 400 } })
+  t.mock.timers.tick(250)
+  await h.flush()
+  assert.equal(h.height.value, 168)
+  native.keyboard(0)
+  await h.flush()
+  assert.deepEqual([h.height.value, h.scrollTop.value], [240, 0])
+  field.blurInput({ detail: { value: '模拟描述' } })
+  native.keyboard(400)
+  t.mock.timers.tick(500)
+  await h.flush()
+  assert.equal(h.height.value, 240)
+  h.close()
+})
+
+test('微信 iOS 弹起动画在两次聚焦之间结束，切换字段无需第二次窗口通知', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const native = weixinKeyboard('ios')
+  const h = await harness({ native })
+  const title = await h.formField({ top: 90, height: 44 }, 'text')
+  const notes = await h.formField({ top: 150, height: 80 })
+  title.focusInput({ detail: { height: 400 } })
+  t.mock.timers.tick(220)
+  title.blurInput({ detail: { value: '模拟标题' } })
+  t.mock.timers.tick(50)
+  assert.equal(native.modalKeyboardHeight.value, 0)
+  notes.focusInput({ detail: { height: 0 } })
+  t.mock.timers.tick(300)
+  await h.flush()
+  assert.equal(h.height.value, 168)
+  h.close()
+})

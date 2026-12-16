@@ -171,17 +171,19 @@ function alignInput() {
   nextTick(() => { if (active && request === focusRequest) scrollTop.value = target })
 }
 const trackInput: ModalInputFocus = (owner, selector, detail) => {
-  if (!active || props.fill || !owner) return
+  if (!active || !owner) return
   if (!selector) {
     if (input?.owner === owner) {
       ++focusRequest
       input = null
+      keyboardSession.blur()
     }
     return
   }
+  keyboardSession.focus()
   input = { owner, selector }
   if (detail?.height && detail.height > 0) updateModalKeyboard({ height: detail.height, duration: detail.duration })
-  revealFocusedInput(true)
+  if (!props.fill) revealFocusedInput(true)
 }
 if (keyboardSession.ios) {
   provide('modal-input-focus', trackInput)
@@ -191,7 +193,14 @@ if (keyboardSession.ios) {
     if (current) alignInput()
     else if (previous) {
       ++focusRequest
-      input = null
+      // 高度归零可能先于 blur，保留字段身份以便识别迟到的失焦。
+      if (input) input = { owner: input.owner, selector: input.selector }
+      resize()
+      if (!props.fill) {
+        // 正文重新展开后只保留仍有效的滚动位置，能完整展示时回到顶部。
+        actualScrollTop = Math.max(0, Math.min(actualScrollTop, contentHeight.value - height.value))
+        scrollTop.value = actualScrollTop
+      }
     }
   })
 }
