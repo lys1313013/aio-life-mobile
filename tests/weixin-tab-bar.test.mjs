@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { computed, ref } from 'vue';
+import { parse } from '@vue/compiler-sfc';
 import { transformSync } from 'esbuild';
 const read = file => fs.readFileSync(file, 'utf8');
 const tabs = JSON.parse(read('src/services/tab-bar.generated.json'));
@@ -92,6 +93,21 @@ test('切后台和切换超时会撤掉原生提示，迟到的回调不会再�
   h.pending[0].fail(); h.pending[0].complete();
   assert.equal(h.feedback.at(-1), 'show');
   assert.equal(h.switching.value, true);
+});
+
+test('微信底栏滑块独立于按钮，跨项时不被裁切也不盖住图文', () => {
+  const { template, styles } = parse(read('src/components/PageTabBar.uvue')).descriptor;
+  const row = template.ast.children[0].children[0];
+  const classes = row.children.map(el => el.props.find(prop => prop.name === 'class')?.value.content);
+  assert.deepEqual(classes, ['page-tab-track', 'page-tab-item']);
+  const css = styles[0].content;
+  for (const layer of ['track', 'slider']) {
+    assert.match(css, new RegExp('\\.page-tab-' + layer + '\\s*\\{[^}]*overflow: visible;'));
+  }
+  assert.match(css, /\.page-tab-track\s*\{[^}]*z-index: 0;[^}]*pointer-events: none;/);
+  assert.match(css, /\.page-tab-item\s*\{[^}]*z-index: 1;/);
+  assert.match(css, /\.page-tab-slider\s*\{[^}]*transition: transform/);
+  assert.match(css, /prefers-reduced-motion: reduce[\s\S]+\.page-tab-slider[^}]*transition: none/);
 });
 
 test('嵌套弹窗登记只控制原生画布，重复释放不会提前恢复背景', () => {

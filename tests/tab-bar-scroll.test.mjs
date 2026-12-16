@@ -23,17 +23,17 @@ function compile(platform) {
 function navigation(info = { screenHeight: 844, screenTop: 0, windowHeight: 844, safeAreaInsets: { bottom: 34 } }) {
   const hooks = {}
   let route
-  const service = new Function('ref', 'spacing', 'tabs', 'onShow', 'onHide', 'provide', 'getCurrentPages', 'uni', 'onResize', 'weixinTabSafeBottom', 'tabBarHeight',
+  const service = new Function('ref', 'spacing', 'tabs', 'onShow', 'onHide', 'onReady', 'provide', 'getCurrentPages', 'uni', 'onResize', 'weixinTabSafeBottom', 'tabBarHeight',
     compile('mp-weixin') + '\nreturn { useTabBarScroll, createTabScrollState }')(
-    ref, spacing, tabs, fn => { hooks.show = fn }, fn => { hooks.hide = fn },
+    ref, spacing, tabs, fn => { hooks.show = fn }, fn => { hooks.hide = fn }, fn => { hooks.ready = fn },
     (key, value) => { hooks[key] = value }, () => [{ route }],
     { getWindowInfo: () => info }, fn => { hooks.resize = fn }, weixinTabSafeBottom, tabBarHeight)
   return {
     create: service.createTabScrollState,
     page(index) {
       const state = service.useTabBarScroll()
-      const { show, hide, resize, tabSafeBottom, tabSlideFrom, tabCompact } = hooks
-      return { ...state, hide, resize, tabSafeBottom, tabSlideFrom, tabCompact, show() { route = tabs[index].pagePath; show() } }
+      const { show, hide, ready, resize, tabSafeBottom, tabSelection, tabCompact } = hooks
+      return { ...state, hide, ready, resize, tabSafeBottom, tabSelection, tabCompact, show() { route = tabs[index].pagePath; show() } }
     },
   }
 }
@@ -90,39 +90,65 @@ test('微信底栏只避让窗口内的手势区，调整窗口和重新显示�
   check(48 - spacing.tabBarMaxDrop)
 })
 
+test('微信「全部」切到「我」从原位置起滑，缓存底栏往返不先闪回自己的选中项', () => {
+  const nav = navigation()
+  const all = nav.page(2)
+  all.show()
+  assert.equal(all.tabSelection.value, 2)
+  all.ready()
+  all.hide()
+  const profile = nav.page(3)
+  profile.show()
+  assert.equal(profile.tabSelection.value, 2)
+  profile.ready()
+  assert.equal(profile.tabSelection.value, 3)
+  profile.hide()
+  assert.equal(all.tabSelection.value, 3)
+  all.show()
+  assert.equal(all.tabSelection.value, 2)
+  all.hide()
+  assert.equal(profile.tabSelection.value, 2)
+  profile.show()
+  assert.equal(profile.tabSelection.value, 3)
+})
+
 test('微信切页只移动选中项，四页共用尺寸，隐藏页和新页面初始滚动不改变底栏', () => {
   const nav = navigation()
   const home = nav.page(0), time = nav.page(1), all = nav.page(2), profile = nav.page(3)
   home.show()
-  assert.equal(home.tabSlideFrom.value, 0)
+  home.ready()
+  assert.equal(home.tabSelection.value, 0)
   assert.equal(home.tabBarInset(), spacing.tabBarHeight + 18)
   home.onTabScroll({ detail: { scrollTop: 90 } })
   assert.equal(home.tabBarInset(), spacing.tabBarCompactHeight + spacing.tabBarBottom + 18)
   home.hide()
   all.show()
-  assert.equal(all.tabSlideFrom.value, -2)
+  assert.equal(all.tabSelection.value, 0)
+  all.ready()
   home.onTabScroll({ detail: { scrollTop: 0 } })
   all.onTabScroll({ detail: { scrollTop: 0 } })
   assert.equal(all.tabCompact.value, true)
   all.hide()
-  assert.equal(all.tabSlideFrom.value, 0)
+  assert.equal(all.tabSelection.value, 2)
   profile.show()
-  assert.equal(profile.tabSlideFrom.value, -1)
+  assert.equal(profile.tabSelection.value, 2)
+  profile.ready()
   profile.onTabScroll({ detail: { scrollTop: 1 } })
   profile.onTabScroll({ detail: { scrollTop: 0 } })
   profile.onTabPull({ detail: { dy: spacing.detail } })
   assert.equal(profile.tabCompact.value, true)
   profile.hide()
   home.show()
-  assert.equal(home.tabSlideFrom.value, 3)
+  assert.equal(home.tabSelection.value, 0)
   assert.equal(home.tabCompact.value, true)
   home.hide()
   home.show()
-  assert.equal(home.tabSlideFrom.value, 0)
+  assert.equal(home.tabSelection.value, 0)
   home.onTabScroll({ detail: { scrollTop: 90 - spacing.page } })
   assert.equal(home.tabCompact.value, false)
   home.hide()
   time.show()
+  time.ready()
   assert.equal(time.tabCompact.value, false)
   time.onTabScroll({ detail: { scrollTop: 50 } })
   time.hide()

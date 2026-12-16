@@ -6,20 +6,22 @@ import { isDark, tabIconPath, themeClass } from '../services/theme.ts'
 import { useTabNavigation } from '../services/weixin-tab-bar.ts'
 const props = defineProps<{ pagePath: string }>()
 const compact = inject('tabCompact', ref(false))
-const slideFrom = inject('tabSlideFrom', ref(0))
+const selection = inject('tabSelection', ref(-1))
+const activeIndex = computed(() => selection.value < 0 ? tabs.findIndex(item => item.pagePath === props.pagePath) : selection.value)
 const palette = computed(() => isDark.value ? colors.dark : colors.light)
 const { switching, switchTab } = useTabNavigation(props.pagePath)
 </script>
 <template>
   <view class="page-tab-bar" role="navigation" aria-label="底部导航">
     <view class="page-tab-row" :class="[themeClass('page-tab-row'), { 'page-tab-compact': compact }]">
-      <view v-for="(item, index) in tabs" :key="item.pagePath" class="page-tab-item" role="button" aria-role="button" :aria-label="item.text" :aria-disabled="switching" :aria-current="item.pagePath === pagePath ? 'page' : false" @click="switchTab(index)">
-        <view v-if="item.pagePath === pagePath" class="page-tab-track" :class="{ 'page-tab-enter': slideFrom !== 0 }"
-          :style="{ transform: 'translateX(' + slideFrom * 100 + '%)' }" aria-hidden="true">
+      <view class="page-tab-track" aria-hidden="true">
+        <view class="page-tab-slider" :style="{ width: 100 / tabs.length + '%', transform: 'translateX(' + activeIndex * 100 + '%)' }">
           <view class="page-tab-selection" :class="themeClass('page-tab-selection')" />
         </view>
-        <image class="page-tab-icon" :src="'/' + tabIconPath(item.pagePath === pagePath ? item.selectedIconPath : item.iconPath, isDark)" mode="aspectFit" />
-        <text class="page-tab-label" :style="{ color: item.pagePath === pagePath ? palette.tabSelectedColor : palette.tabColor }">{{ item.text }}</text>
+      </view>
+      <view v-for="(item, index) in tabs" :key="item.pagePath" class="page-tab-item" role="button" aria-role="button" :aria-label="item.text" :aria-disabled="switching" :aria-current="item.pagePath === pagePath ? 'page' : false" @click="switchTab(index)">
+        <image class="page-tab-icon" :src="'/' + tabIconPath(index === activeIndex ? item.selectedIconPath : item.iconPath, isDark)" mode="aspectFit" />
+        <text class="page-tab-label" :style="{ color: index === activeIndex ? palette.tabSelectedColor : palette.tabColor }">{{ item.text }}</text>
       </view>
     </view>
   </view>
@@ -48,16 +50,29 @@ const { switching, switchTab } = useTabNavigation(props.pagePath)
 }
 .page-tab-row-dark { @include tab.surface(true); }
 .page-tab-compact { @include tab.compact; }
-.page-tab-item { position: relative; display: flex; flex: 1; min-height: $space-controlMin; align-items: center; justify-content: center; flex-direction: column; }
-.page-tab-track { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+// 微信 view 默认裁切子节点。让滑块在整行图文下方移动，阴影与回弹只受底栏圆角约束。
+.page-tab-track {
+  position: absolute;
+  z-index: 0;
+  top: $space-micro;
+  bottom: $space-micro;
+  left: $space-detail;
+  right: $space-detail;
+  overflow: visible;
+  pointer-events: none;
+}
+.page-tab-slider {
+  position: relative;
+  height: 100%;
+  overflow: visible;
+  transition: transform 320ms cubic-bezier(.22, .86, .28, 1.08);
+}
 .page-tab-selection { position: absolute; top: $space-tight; bottom: $space-tight; left: $space-detail; right: $space-detail; @include tab.selection; }
 .page-tab-selection-dark { @include tab.selection(true); }
-.page-tab-enter { animation: tab-slide 320ms cubic-bezier(.22, .86, .28, 1.08) both; }
-@keyframes tab-slide { to { transform: translateX(0); } }
+.page-tab-item { position: relative; z-index: 1; display: flex; flex: 1; min-height: $space-controlMin; align-items: center; justify-content: center; flex-direction: column; }
 .page-tab-icon { position: relative; display: block; @include tab.icon; }
 .page-tab-label { position: relative; margin-top: $space-micro; @include tab.label; }
 @media (prefers-reduced-motion: reduce) {
-  .page-tab-row, .page-tab-icon, .page-tab-label { transition: none; }
-  .page-tab-enter { animation: none; transform: none !important; }
+  .page-tab-row, .page-tab-slider, .page-tab-icon, .page-tab-label { transition: none; }
 }
 </style>

@@ -2,9 +2,9 @@ import { ref, type Ref } from 'vue'
 import spacing from '../styles/spacing.json'
 // #ifdef MP-WEIXIN
 import { provide } from 'vue'
-import { onResize } from '@dcloudio/uni-app'
+import { onReady, onResize } from '@dcloudio/uni-app'
 import { weixinTabSafeBottom } from './navigation-layout.ts'
-let lastShownIndex = -1
+const tabSelection = ref(-1)
 // #endif
 // #ifdef WEB
 import { nextTick, onMounted, watch } from 'vue'
@@ -95,9 +95,17 @@ export function useTabBarScroll() {
   let visible = true
   // #endif
   // #ifdef MP-WEIXIN
-  // 微信各页面有自己的底栏。只在目标页真正显示后从上一项滑入，失败时不提前高亮。
-  const slideFrom = ref(0)
-  provide('tabSlideFrom', slideFrom)
+  // 缓存的底栏也停在最近显示的菜单项。新底栏先绘制这个起点，再滑向当前路由。
+  provide('tabSelection', tabSelection)
+  let ready = false
+  function syncSelection() {
+    const index = routeIndex()
+    if (index >= 0) tabSelection.value = index
+  }
+  onReady(() => {
+    ready = true
+    if (visible) syncSelection()
+  })
   // 只让底栏订阅尺寸，滚动收放不经过四个业务页和页面插槽。
   provide('tabCompact', tabCompact)
   const safeBottom = ref(weixinTabSafeBottom(uni.getWindowInfo(), spacing))
@@ -124,18 +132,10 @@ export function useTabBarScroll() {
     // #endif
     // #ifdef MP-WEIXIN
     updateSafeBottom()
-    const index = routeIndex()
-    if (index < 0) return
-    slideFrom.value = lastShownIndex < 0 ? 0 : lastShownIndex - index
-    lastShownIndex = index
+    if (ready || tabSelection.value < 0) syncSelection()
     // #endif
   })
-  onHide(() => {
-    visible = false
-    // #ifdef MP-WEIXIN
-    slideFrom.value = 0
-    // #endif
-  })
+  onHide(() => { visible = false })
   // #endif
   function onTabScroll(event) {
     // #ifdef WEB || MP-WEIXIN
