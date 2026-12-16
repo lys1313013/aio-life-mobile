@@ -1,8 +1,7 @@
 const { test, expect } = require('./support/test');
 const { homeCardFixture } = require('./home-card-fixture');
 const { waitForMotion } = require('./support/motion');
-const { stableBox } = require('./support/geometry');
-const spacing = require('../../src/styles/spacing.json');
+const { stableBox, expectPageAlignment } = require('./support/geometry');
 const themes = require('../../src/theme.json');
 const id = '9223372036854775807';
 const coverId = '013f8595-bfbb-463c-ade1-c77c8821b30f';
@@ -130,10 +129,6 @@ async function checkReadingEditor(page, state, entry, info, theme) {
   if (viewport.width >= 820) {
     const wide = viewport.width === 820 ? { width: 808, height: 496 } : viewport;
     await page.setViewportSize(wide);
-    const link = await editor.locator('.read-link-row').boundingBox();
-    const width = spacing.formContentMax - 2 * spacing.page;
-    expect(link.width).toBeCloseTo(width, 0);
-    expect(link.x).toBeCloseTo((wide.width - width) / 2, 0);
     const identity = await editor.locator('.read-identity').boundingBox();
     const status = await editor.locator('.read-status').boundingBox();
     expect(status.y).toBeGreaterThanOrEqual(identity.y + identity.height);
@@ -141,9 +136,7 @@ async function checkReadingEditor(page, state, entry, info, theme) {
     const cancel = editor.getByRole('button', { name: '取消', exact: true });
     await expect(save).toBeInViewport({ ratio: 1 });
     await expect(cancel).toBeInViewport({ ratio: 1 });
-    const saveBox = await save.boundingBox();
-    expect(saveBox.x + saveBox.width).toBeCloseTo(link.x + link.width, 0);
-    await expect.poll(async () => (await editor.getByRole('button', { name: '返回', exact: true }).boundingBox()).x).toBeCloseTo(link.x, 0);
+    await expectPageAlignment(editor, editor.locator('.read-link-row'), save);
     if (wide.height === 496) {
       await page.screenshot({ path: info.outputPath('read-wide-short.png') });
       await page.mouse.move(wide.width / 2, wide.height / 2);
@@ -239,7 +232,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       expect(Math.abs(box.height - pendingBox.height)).toBeLessThan(55);
       const save = surface.getByRole('button', { name: '保存', exact: true });
       if (config) {
-        const firstRow = await stableBox(surface.locator(config.firstRow).first());
+        const firstRow = await expectPageAlignment(surface, surface.locator(config.firstRow).first(), save);
         expect(Math.abs(firstRow.y - pendingFirstRow.y)).toBeLessThan(24);
         await expect(save).toBeInViewport({ ratio: 1 });
       } else {

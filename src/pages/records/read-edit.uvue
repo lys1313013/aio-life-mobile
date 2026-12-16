@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
-import spacing from '../../styles/spacing.json';
 import AppIcon from '../../components/AppIcon.uvue';
 import AttachmentField from '../../components/AttachmentField.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
@@ -166,8 +165,8 @@ function finish() {
 
 <template>
   <view class="read-edit-page" :class="themeClass('read-edit-page')">
-    <PageHeader :title="id ? '' : title" back paper :content-max-width="spacing.formContentMax" @back="cancel" />
-    <MobilePage refresh-disabled paper :content-max-width="spacing.formContentMax">
+    <PageHeader :title="id ? '' : title" back paper @back="cancel" />
+    <MobilePage refresh-disabled paper>
       <view class="ui-page-body">
         <PageState :loading="loading" :error="loadError" :has-content="!!form" @retry="load">
           <template #loading>
@@ -344,7 +343,7 @@ function finish() {
 .read-save { min-width: $space-modalActionMin + $space-overlayBlock; border-radius: 24px; }
 .read-save-label { color: #ffffff; @include type-style('body-strong'); }
 .read-save-label-dark { color: #22232b; }
-.read-edit-footer { flex-shrink: 0; max-width: $space-formContentMax; background-color: $theme-surface-light; }
+.read-edit-footer { flex-shrink: 0; background-color: $theme-surface-light; }
 .read-edit-footer-dark { background-color: $theme-page-dark; }
 .read-edit-error { color: #b8353b; @include type-style('body'); }
 .read-edit-error-dark { color: #ff989f; }

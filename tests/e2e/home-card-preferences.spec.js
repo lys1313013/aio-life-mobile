@@ -1,4 +1,5 @@
 const { waitForMotion } = require('./support/motion');
+const { expectPageAlignment } = require('./support/geometry');
 const { test, expect } = require('./support/test');
 const { homeCardFixture } = require('./home-card-fixture');
 const fs = require('node:fs/promises');
@@ -155,6 +156,7 @@ for (const width of [390,820,1440]) for (const dark of [false,true]) {
     const state = await setup(page);
     const first = page.locator('[data-card-key="section.time"]');
     const third = page.locator('[data-card-key="section.watched"]');
+    await expectPageAlignment(page, first, page.getByRole('button', { name: '恢复默认', exact: true }));
     await touchDrag(page, first.locator('.drag-handle'), third.locator('.drag-handle'));
     await expect.poll(() => state.calls.filter(call => call.path.endsWith('/order')).length).toBe(1);
     await expect(page.locator('.preference-group').nth(1).locator('.card-name').first()).toHaveText('快捷导航');

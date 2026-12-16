@@ -166,8 +166,6 @@ function rowStyle(item) {
 .preferences-header { flex: 1; display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
 .preferences-title { @include type-style('title'); color: #27272a; }
 .card-preferences-scroll { flex: 1; min-height: 0; height: 0; }
-/* Settings keep a readable control width on tablet and desktop; page inset remains single-owned. */
-.preferences-content { padding-bottom: $space-page; max-width: 640px; width: 100%; margin: 0 auto; }
 .preference-group { margin-bottom: $space-section; }
 .group-heading { display: flex; flex-direction: row; align-items: center; min-height: $space-controlMin; }
 .group-label { @include type-style('caption'); color: #71717a; flex: 1; }

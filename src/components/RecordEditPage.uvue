@@ -6,18 +6,18 @@ import MobilePage from './MobilePage.uvue';
 import PageHeader from './PageHeader.uvue';
 import PageState from './PageState.uvue';
 
-defineProps<{ title: string; editing?: boolean; ready: boolean; loading?: boolean; error?: string; skeleton?: string[]; skeletonLabel?: string; formError?: string }>();
+defineProps<{ title: string; headerTitle?: string; editing?: boolean; ready: boolean; loading?: boolean; error?: string; skeleton?: string[]; skeletonLabel?: string; formError?: string }>();
 const emit = defineEmits(['back', 'retry']);
 </script>
 
 <template>
   <view class="record-edit-page" :class="themeClass('record-edit-page')" role="region" :aria-label="title">
-    <PageHeader :title="editing ? '' : title" back paper :content-max-width="spacing.formContentMax"
+    <PageHeader :title="editing ? '' : (headerTitle || title)" back paper
       :content-min-width="!editing && $slots.headerActions ? spacing.modalActionMin : 0"
       :actions-min-width="$slots.headerActions ? spacing.controlMin * 2 : 0" @back="emit('back')">
       <template #actions><slot name="headerActions" /></template>
     </PageHeader>
-    <MobilePage refresh-disabled paper :content-max-width="spacing.formContentMax">
+    <MobilePage refresh-disabled paper>
       <view class="ui-page-body">
         <PageState :loading="!!loading" :error="error || ''" :has-content="ready" @retry="emit('retry')">
           <template #loading>
@@ -31,7 +31,7 @@ const emit = defineEmits(['back', 'retry']);
       <template #fixed><slot name="overlay" /></template>
     </MobilePage>
     <view v-if="ready && $slots.actions" class="record-edit-footer" :class="themeClass('record-edit-footer')">
-      <view class="record-edit-actions ui-page-inset">
+      <view class="ui-page-inset">
         <text v-if="formError" class="record-edit-error" role="alert">{{ formError }}</text>
         <slot name="actions" />
       </view>
@@ -48,6 +48,5 @@ const emit = defineEmits(['back', 'retry']);
 .record-edit-page-dark { background-color: $theme-page-dark; }
 .record-edit-footer { flex-shrink: 0; background-color: $theme-surface-light; }
 .record-edit-footer-dark { background-color: $theme-page-dark; }
-.record-edit-actions { width: 100%; max-width: $space-formContentMax; }
 .record-edit-error { @include type-style('body'); color: #df6573; margin-bottom: $space-inline; }
 </style>

@@ -10,7 +10,6 @@ import PageHeader from '../../components/PageHeader.uvue';
 import PageState from '../../components/PageState.uvue';
 import { restoreSession, session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
-import spacing from '../../styles/spacing.json';
 import { getBodyProfile, saveBodyProfile } from './api.ts';
 import { bodyProfileUrl, takeBodyEditorSource } from './editor-navigation.ts';
 import { clothing, emptyProfile, measurements, parseMeasurement, profilePayload } from './model.ts';
@@ -190,8 +189,8 @@ async function save() {
 </script>
 
 <template>
-  <MobilePage refresh-disabled :content-max-width="spacing.formContentMax">
-    <PageHeader title="" back :content-max-width="spacing.formContentMax" @back="leave" />
+  <MobilePage refresh-disabled>
+    <PageHeader title="" back @back="leave" />
     <view class="ui-page-body">
       <PageState :loading="loading" :error="loadError" :has-content="!!draft" @retry="load">
         <template #loading>
@@ -213,7 +212,7 @@ async function save() {
     </view>
     <template #fixed>
       <view v-if="draft" class="editor-footer" :class="themeClass('editor-footer')" role="region" aria-label="表单操作">
-        <view class="editor-footer-content">
+        <view class="editor-footer-content ui-page-inset">
           <text v-if="formError" class="editor-error" :class="themeClass('editor-error')" role="alert">{{ formError }}</text>
           <text v-if="showHelp" class="editor-help" :class="themeClass('editor-help')">留空并保存可清除对应数据。鞋码按所选类型填写，欧码例如 38、42，中国码以毫米计。</text>
           <FormActions>
@@ -256,11 +255,8 @@ async function save() {
 .editor-footer-content {
   display: flex;
   flex-direction: column;
-  width: 100%;
-  max-width: $space-formContentMax;
-  box-sizing: border-box;
   gap: $space-detail;
-  padding: $space-inline $space-page;
+  padding-top: $space-inline;
   padding-bottom: calc($space-inline + env(safe-area-inset-bottom));
 }
 .editor-help, .editor-error { @include type-style('caption'); color: $text-secondary-light; }

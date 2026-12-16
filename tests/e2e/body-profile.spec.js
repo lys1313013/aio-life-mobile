@@ -1,4 +1,5 @@
 const { waitForMotion } = require('./support/motion');
+const { expectPageAlignment } = require('./support/geometry');
 const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures.js');
 const { pullDown } = require('./gestures');
@@ -111,6 +112,7 @@ for (const width of [390, 768, 1024, 1440]) for (const theme of ['light', 'dark'
     await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(page.getByRole('alert')).toHaveText('模拟保存失败');
     await expect(editor.locator('[aria-label="上臂围（cm）"] input')).toHaveValue('33.5');
+    await expectPageAlignment(page, editor, page.getByRole('button', { name: '保存', exact: true }));
     await page.screenshot({ path: testInfo.outputPath('editor-error.png'), fullPage: true });
     state.failSave = false;
     const reads = state.reads;
