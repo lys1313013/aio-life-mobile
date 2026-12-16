@@ -2,8 +2,8 @@ const { test, expect } = require('./support/test');
 const { setup } = require('./qa-records-fixtures.js');
 const catalog = require('../../src/services/icons/business-icons.json');
 
-const names = ['svg:ab-wheel', 'svg:plank', 'svg:push-up', 'svg:sit-up', 'svg:pull-up', 'svg:chin-up', 'svg:bench-press', 'svg:barbell-curl', 'svg:reverse-crunch', 'mdi:swim'];
-const labels = ['健腹轮', '平板支撑', '俯卧撑', '仰卧起坐', '引体向上', '反手引体向上', '卧推', '杠铃弯举', '反向卷腹', '游泳'];
+const names = ['svg:ab-wheel', 'svg:uphill-walk', 'mdi:hiking', 'svg:plank', 'svg:push-up', 'svg:sit-up', 'svg:pull-up', 'svg:chin-up', 'svg:bench-press', 'svg:barbell-curl', 'svg:reverse-crunch', 'mdi:swim'];
+const labels = ['健腹轮', '爬坡', '登山', '平板支撑', '俯卧撑', '仰卧起坐', '引体向上', '反手引体向上', '卧推', '杠铃弯举', '反向卷腹', '游泳'];
 
 async function loadedImages(locator, count) {
   await expect(locator).toHaveCount(count);
@@ -33,27 +33,33 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       else return route.fallback();
       await route.fulfill({ json: { code: 0, data } });
     });
-    state.exercise = categories.slice(0, 3).map((type, i) => ({ id: String(101 + i), exerciseTypeId: type.id, exerciseDate: '2026-10-01', exerciseCount: 20 }));
+    state.exercise = categories.slice(0, 5).map((type, i) => ({ id: String(101 + i), exerciseTypeId: type.id, exerciseDate: '2026-10-01', exerciseCount: 20 }));
     await page.reload();
-    await loadedImages(page.locator('.exercise-main .category-icon-image img'), 10);
+    await loadedImages(page.locator('.exercise-main .category-icon-image img'), categories.length);
     await page.locator('.exercise-main').first().scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('home.png') });
 
     await page.goto('/#/pages/records/exercise');
-    await loadedImages(page.locator('.record-type .category-icon-image img'), 3);
+    await loadedImages(page.locator('.record-type .category-icon-image img'), state.exercise.length);
     await expect(page.locator('.record-type .category-icon-dot')).toHaveCount(0);
     await page.locator('.record-header').first().scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('exercise.png') });
 
     await page.goto('/#/pages/records/categories');
-    await loadedImages(page.locator('.category-row > .category-icon .category-icon-image img'), 10);
+    await loadedImages(page.locator('.category-row > .category-icon .category-icon-image img'), categories.length);
     await expect(page.locator('.category-row .category-icon-dot')).toHaveCount(0);
+    for (const [label, icon] of [['爬坡', 'svg:uphill-walk'], ['登山', 'mdi:hiking']]) {
+      const row = page.locator('.category-row').filter({ hasText: label });
+      const src = await row.locator(':scope > .category-icon .category-icon-image img').getAttribute('src');
+      expect(Buffer.from(src.split(',')[1], 'base64').toString()).toContain(catalog.icons[icon].body.replaceAll('currentColor', '#5b8ff9'));
+    }
     await page.screenshot({ path: testInfo.outputPath('categories.png') });
     await page.getByRole('button', { name: '编辑分类', exact: true }).first().click();
     const dialog = page.locator('[role="dialog"]');
     await expect(dialog).toBeVisible();
     // 已保存的 svg 名称可回显、预览、更新，不能退化成圆点。
     await expect(dialog.getByRole('button', { name: '选择图标 svg:ab-wheel', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(dialog.getByRole('button', { name: '选择图标 svg:uphill-walk', exact: true })).toBeVisible();
     await loadedImages(dialog.locator('.appearance-current .category-icon-image img'), 1);
     await dialog.getByRole('button', { name: '选择图标 svg:push-up', exact: true }).click();
     await expect.poll(async () => {
