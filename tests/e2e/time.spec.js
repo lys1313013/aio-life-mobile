@@ -284,7 +284,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
   expect(state.updates[0]).toMatchObject({ startMinute: 540, endMinute: 660 });
 });
 
-for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark']) test(`时迹分钟滚轮跨小时并停在相邻记录边界，起止均支持禁选 ${width} ${colorScheme}`, async ({ page }) => {
+for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark']) test(`时迹开始跨空档保留时长，结束停在相邻记录边界，起止均支持禁选 ${width} ${colorScheme}`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
   await page.emulateMedia({ colorScheme });
   await page.clock.setFixedTime(new Date(`${today}T11:22:00`));
@@ -331,13 +331,16 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
   await expectTimeDraft(startPicker, '09:19');
   await expect(startPicker.getByRole('button')).toHaveCount(3);
   await moveTimeWheel(page, 0, -1, async () => {
-    await expectTimeDraft(startPicker, '09:19');
-    await expect(values.nth(0)).toHaveText('09:19');
+    await expectTimeDraft(startPicker, '08:19');
+    await expect(values).toHaveText(['08:19', '08:58']);
     await expect.poll(() => startPicker.locator('.time-end-hour-scroll .uni-scroll-view-scrollbar-hidden').evaluate(node => node.scrollTop))
       .toBeLessThan(8.5 * (spacing.controlMin - spacing.detail));
   });
-  await expectTimeDraft(startPicker, '09:19');
-  await confirmTimePicker(page);
+  await expectTimeDraft(startPicker, '08:19');
+  await expect(editor.locator('[aria-label="记录时长"]')).toHaveText('40分');
+  await startPicker.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(values).toHaveText(['09:20', '09:59']);
+  await previousMinute(page, '开始时间');
   await expect(values.nth(0)).toHaveText('09:19');
   await previousMinute(page, '开始时间');
   await expect(values.nth(0)).toHaveText('09:19');
@@ -483,8 +486,12 @@ test('完整详情未读到不能编辑；全天已满不能新增', async ({ pa
   await expect(page.getByRole('button', { name: '保存', exact: true })).toHaveCount(0);
 });
 
-test('日周月查询与重叠校验', async ({ page }) => {
-  const state = await setup(page);
+test('日周月查询、跳过上午空档补录下午、保存拦截并发重叠后重试', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(`${today}T13:00:00`));
+  const state = await setup(page, {
+    records: [{ id: '101', date: today, categoryId: '1', startMinute: 660, endMinute: 720, title: '晨间运动' }],
+    recommendation: { startMinute: 0, endMinute: 659 },
+  });
   await page.getByRole('button', { name: '周视图' }).click();
   const currentWeek = () => state.ranges.find(([start, end]) => start <= today && end >= today && Math.round((new Date(end + 'T12:00:00') - new Date(start + 'T12:00:00')) / 86400000) === 6);
   await expect.poll(currentWeek).toBeTruthy();
@@ -495,11 +502,37 @@ test('日周月查询与重叠校验', async ({ page }) => {
   await page.getByRole('button', { name: '日视图' }).click();
   await page.getByRole('button', { name: '新增时迹' }).click();
   await expect(page.getByRole('button', { name: '保存', exact: true })).toBeVisible();
-  // 编辑期间其他客户端占用了推荐时段，保存前重新查询并阻止覆盖。
-  state.records.push({ id: 'other', date: today, categoryId: '1', startMinute: 610, endMinute: 620 });
-  await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.getByText('时间段与已有记录重叠', { exact: true })).toBeVisible();
+  await page.locator('[aria-label="记录标题"] input').fill('学习笔记');
+  const values = page.locator('.compact-time-number');
+  await expect(values).toHaveText(['00:00', '10:59']);
+  await page.getByRole('button', { name: '开始时间', exact: true }).click();
+  const hours = page.locator('.time-end-hour-scroll .time-end-number');
+  await expect(hours.nth(11)).toHaveAttribute('aria-disabled', 'true');
+  await expect(hours.nth(12)).toHaveAttribute('aria-disabled', 'false');
+  const minutes = page.locator('.time-end-minute-scroll .time-end-number');
+  await expect(minutes.nth(720)).toHaveAttribute('aria-disabled', 'true');
+  await expect(minutes.nth(721)).toHaveAttribute('aria-disabled', 'false');
+  await page.getByRole('button', { name: '开始时间设为此刻' }).click();
+  await expect(values).toHaveText(['13:00', '23:59']);
+  // 编辑期间另一端刚好占用末分钟，提交时保留表单并刷新可选范围。
+  state.records.push({ id: '3', date: today, categoryId: '1', startMinute: 1439, endMinute: 1439 });
+  const save = page.getByRole('button', { name: '保存', exact: true });
+  await save.click();
+  await expect(page.getByText('时间与已有记录重叠，请重新选择')).toBeVisible();
   expect(state.creates).toHaveLength(0);
+  await expect(page.locator('[aria-label="记录标题"] input')).toHaveValue('学习笔记');
+  await page.getByRole('button', { name: '结束时间', exact: true }).click();
+  await expectTimeDraft(page.locator('.time-end-panel'), '23:58');
+  await confirmTimePicker(page);
+  await save.click();
+  const edit = page.getByRole('button', { name: '编辑记录 学习笔记' });
+  await expect(edit).toBeVisible();
+  expect(state.creates).toMatchObject([{ startMinute: 780, endMinute: 1438 }]);
+  await edit.click();
+  await page.locator('[aria-label="记录标题"] input').fill('整理笔记');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('button', { name: '编辑记录 整理笔记' })).toBeVisible();
+  expect(state.updates).toMatchObject([{ startMinute: 780, endMinute: 1438, title: '整理笔记' }]);
 });
 
 test('三页下拉刷新、失败收起与恢复，移除常驻刷新按钮', async ({ page, waitForGetFailure }) => {

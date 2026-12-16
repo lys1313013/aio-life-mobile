@@ -16,17 +16,17 @@ test('分类筛选包含任意深度子分类，环不会死循环，保留大�
   assert.equal(categoryMatches('b', 'c', cats), false);
   assert.equal(categoryMatches('c', 'x', [{ id: 'c', parentId: 'c' }]), false);
 });
-test('闭区间边界、相邻记录、跨日、编辑自排除及运动校验', () => {
+test('时迹表单校验分类、日期、分钟闭区间及运动明细', () => {
   const record = { id: '1', date: '2026-09-30', categoryId: 'a', startMinute: 60, endMinute: 119 };
   assert.equal(recordMinutes(record), 60);
-  assert.equal(validateRecord(record, [{ id: '2', startMinute: 0, endMinute: 59 }]), '');
-  assert.match(validateRecord(record, [{ id: '2', startMinute: 119, endMinute: 120 }]), /重叠/);
-  assert.equal(validateRecord(record, [record]), '');
-  assert.match(validateRecord({ ...record, endMinute: 1440 }, []), /不能跨天/);
-  assert.match(validateRecord({ ...record, date: '2026-02-30' }, []), /有效日期/);
+  assert.equal(validateRecord(record), '');
+  assert.match(validateRecord({ ...record, categoryId: '' }), /请选择分类/);
+  assert.match(validateRecord({ ...record, endMinute: 59 }), /结束时间/);
+  assert.match(validateRecord({ ...record, endMinute: 1440 }), /不能跨天/);
+  assert.match(validateRecord({ ...record, date: '2026-02-30' }), /有效日期/);
   assert.equal(recordMinutes({ startMinute: 0, endMinute: 1439 }), 1440);
-  assert.equal(validateRecord({ ...record, startMinute: 1439, endMinute: 1439 }, []), '');
-  assert.match(validateRecord({ ...record, exercises: [{ exerciseTypeId: '', exerciseCount: -1 }] }, []), /运动/);
+  assert.equal(validateRecord({ ...record, startMinute: 1439, endMinute: 1439 }), '');
+  assert.match(validateRecord({ ...record, exercises: [{ exerciseTypeId: '', exerciseCount: -1 }] }), /运动/);
 });
 
 test('Web 同口径快捷调时和小时分钟联动不跨相邻记录，23:10-23:33为24分钟', () => {

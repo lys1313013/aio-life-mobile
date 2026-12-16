@@ -66,7 +66,7 @@ export function categoryMatches(id, selected, categories) {
 export function recordMinutes(record) {
   return Math.max(0, record.endMinute - record.startMinute + 1)
 }
-export function validateRecord(record, existing) {
+export function validateRecord(record) {
   if (!record.categoryId) return '请选择分类'
   if ((record.title || '').length > 50) return '标题不能超过50个字符'
   if ((record.description || '').length > 200) return '描述不能超过200个字符'
@@ -83,16 +83,6 @@ export function validateRecord(record, existing) {
     record.endMinute < record.startMinute
   )
     return '结束时间须晚于开始时间，且不能跨天'
-  if (
-    existing.some(
-      (item) =>
-        item.id !== record.id &&
-        (!item.date || item.date === record.date) &&
-        item.startMinute <= record.endMinute &&
-        item.endMinute >= record.startMinute,
-    )
-  )
-    return '时间段与已有记录重叠'
   if (
     (record.exercises || []).some(
       (item) =>

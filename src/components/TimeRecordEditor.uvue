@@ -39,7 +39,7 @@ import {
   adjustRecordTime,
   durationEnd,
 } from '../services/time-format.ts'
-import { timeSelectionBounds } from '../services/time-selection.ts'
+import { endBounds, freeTimeRanges, linkedEndMinute } from '../services/time-selection.ts'
 import { clockLabel } from '../services/dashboard-format.ts'
 import { restoreSession, session } from '../services/session.ts'
 
@@ -101,9 +101,19 @@ function keyboardChanged(event) {
 const choosingCategory = ref(false)
 const choosingTime = ref('')
 const timePreview = ref<number | null>(null)
+const freeRanges = computed(() => freeTimeRanges(form.value, existing.value))
+const overlapError = '时间与已有记录重叠，请重新选择'
+function selectedTime(minutes: number) {
+  const { startMinute, endMinute } = form.value
+  if (choosingTime.value === 'endMinute') return { startMinute, endMinute: minutes }
+  return {
+    startMinute: minutes,
+    endMinute: linkedEndMinute(freeRanges.value, minutes, startMinute, endMinute),
+  }
+}
 const displayedTime = computed(() => {
   if (!choosingTime.value || timePreview.value === null) return form.value
-  return { ...form.value, [choosingTime.value]: timePreview.value }
+  return selectedTime(timePreview.value)
 })
 const editorInstance = getCurrentInstance()
 // #ifdef MP-WEIXIN
@@ -134,7 +144,9 @@ function closeTimePicker() {
 useWindowResize(() => {
   if (choosingTime.value) openTimePicker(choosingTime.value)
 })
-const pickerBounds = computed(() => timeSelectionBounds(form.value, existing.value, choosingTime.value))
+const pickerBounds = computed(() => choosingTime.value === 'startMinute'
+  ? { min: 0, max: 1439 }
+  : endBounds(freeRanges.value, form.value.startMinute))
 const categoryOptions = computed(() =>
   categories.value.filter((category) => category.isEnabled !== 0),
 )
@@ -291,7 +303,7 @@ async function initialize(targetDate = date.value) {
       if (!active || serial !== generation || token !== session.token) return
       if (!detail) throw new Error('这条记录已不存在')
       const day = detail.date || targetDate
-      // 详情日期为准，避免使用过期列表日期的记录进行重叠校验。
+      // 按详情日期加载相邻记录，用于限定时间选择范围。
       const records = initialRecords !== null && day === targetDate
         ? initialRecords
         : await getDateRecords(day)
@@ -385,7 +397,10 @@ function changeTime(minutes: number) {
   if (saving.value || deleting.value || !choosingTime.value) return
   const bounds = pickerBounds.value
   if (minutes < bounds.min || minutes > bounds.max) return
-  form.value[choosingTime.value] = minutes
+  const next = selectedTime(minutes)
+  if (next.endMinute > endBounds(freeRanges.value, next.startMinute).max) return
+  Object.assign(form.value, next)
+  if (errorText.value === overlapError) errorText.value = ''
 }
 function changeDuration(event, unit: string) {
   const value = Number(event.detail.value)
@@ -431,20 +446,15 @@ function goBack() {
 }
 async function submit() {
   if (!ready.value || saving.value || deleting.value) return
-  errorText.value = validateRecord(form.value, existing.value)
+  errorText.value = validateRecord(form.value)
   if (errorText.value) return
+  if (form.value.endMinute > endBounds(freeRanges.value, form.value.startMinute).max) {
+    errorText.value = overlapError
+    return
+  }
   saving.value = true
   const token = session.token
   try {
-    // 保存前重新拉取当天记录，避免编辑期间另一个端新增记录造成重叠。
-    const latest = await getDateRecords(form.value.date || date.value)
-    if (!active || token !== session.token) return
-    const validation = validateRecord(form.value, latest)
-    if (validation) {
-      errorText.value = validation
-      existing.value = latest
-      return
-    }
     const payload = {
       id: form.value.id,
       date: form.value.date,
@@ -460,6 +470,14 @@ async function submit() {
         exerciseCount:
           e.exerciseCount == null ? undefined : Number(e.exerciseCount),
       })),
+    }
+    // 弹窗打开期间其他端可能新增时迹。刷新占用范围，冲突时保留当前草稿。
+    const records = await getDateRecords(payload.date)
+    if (!active || token !== session.token) return
+    existing.value = records
+    if (payload.endMinute > endBounds(freeRanges.value, payload.startMinute).max) {
+      errorText.value = overlapError
+      return
     }
     if (id.value) await updateRecord(payload)
     else {
@@ -1014,6 +1032,7 @@ function closeSelection() {
   <TimeEndPicker v-if="choosingTime" :value="form[choosingTime]"
     :anchor="timeAnchor"
     :min="pickerBounds.min" :max="pickerBounds.max"
+    :ranges="choosingTime === 'startMinute' ? freeRanges : undefined"
     :label="choosingTime === 'startMinute' ? '开始时间' : '结束时间'"
     @preview="timePreview = $event" @change="changeTime" @close="closeTimePicker" />
   <!-- #ifdef WEB -->

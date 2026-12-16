@@ -3,17 +3,47 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 const source = await readFile(new URL('../src/services/time-selection.ts', import.meta.url), 'utf8')
-const { timeSelectionBounds, resolveTimeWheelSelection } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+const { freeTimeRanges, endBounds, linkedEndMinute, nearestTime, resolveTimeWheelSelection } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
 const record = { id: '9223372036854775807', date: '2026-10-04', startMinute: 600, endMinute: 659 }
 
-test('禁选其他记录占用的分钟，排除自身和其他日期，不能跨过记录', () => {
-  const existing = [record, { startMinute: 540, endMinute: 599 }, { startMinute: 680, endMinute: 700 }, { date: '2026-10-03', startMinute: 0, endMinute: 1439 }]
-  assert.deepEqual(timeSelectionBounds(record, existing, 'startMinute'), { min: 600, max: 659 })
-  assert.deepEqual(timeSelectionBounds(record, existing, 'endMinute'), { min: 600, max: 679 })
-  assert.deepEqual(timeSelectionBounds({ ...record, startMinute: 0, endMinute: 0 }, [], 'startMinute'), { min: 0, max: 0 })
-  assert.deepEqual(timeSelectionBounds({ ...record, startMinute: 1439, endMinute: 1439 }, [], 'endMinute'), { min: 1439, max: 1439 })
-  const bounds = timeSelectionBounds(record, [{ startMinute: 650, endMinute: 700 }], 'startMinute')
-  assert.ok(bounds.min > bounds.max)
+const existing = [record, { startMinute: 540, endMinute: 599 }, { startMinute: 680, endMinute: 700 }]
+
+test('排除自身与其他日期，合并乱序重叠记录，允许选择所有空档', () => {
+  const ranges = freeTimeRanges(record, [
+    ...existing.slice().reverse(),
+    { startMinute: 681, endMinute: 690 },
+    { date: '2026-10-03', startMinute: 0, endMinute: 1439 },
+  ])
+  assert.deepEqual(ranges, [{ min: 0, max: 539 }, { min: 600, max: 679 }, { min: 701, max: 1439 }])
+  assert.deepEqual(endBounds(ranges, 600), { min: 600, max: 679 })
+  assert.equal(endBounds(ranges, 650).max, 679)
+  assert.equal(endBounds(ranges, 680).max, -1)
+  assert.equal(nearestTime(660, ranges, true), 660)
+  assert.equal(nearestTime(700, ranges, true), 701)
+  assert.equal(nearestTime(540, ranges, true), -1)
+})
+
+test('保留清晨空档时仍能补录上午或下午，11:00–12:00 两个端点都禁选', () => {
+  const ranges = freeTimeRanges({ id: '', date: record.date }, [
+    { startMinute: 420, endMinute: 479 }, { startMinute: 660, endMinute: 720 },
+  ])
+  assert.deepEqual(ranges, [{ min: 0, max: 419 }, { min: 480, max: 659 }, { min: 721, max: 1439 }])
+  assert.equal(linkedEndMinute(ranges, 540, 0, 419), 659)
+  assert.equal(linkedEndMinute(ranges, 780, 0, 419), 1199)
+})
+
+test('同段微调不动结束，跨段保留时长，向前、向后及日末均截断', () => {
+  const ranges = freeTimeRanges(record, existing)
+  assert.equal(linkedEndMinute(ranges, 615, 600, 659), 659)
+  assert.equal(linkedEndMinute(ranges, 660, 600, 659), 679)
+  assert.equal(linkedEndMinute(ranges, 500, 600, 659), 539)
+  assert.equal(linkedEndMinute(ranges, 720, 600, 659), 779)
+  assert.equal(linkedEndMinute(ranges, 1439, 600, 659), 1439)
+})
+
+test('保留单分钟空档，全天占用时没有可选时间', () => {
+  assert.deepEqual(freeTimeRanges(record, [{ startMinute: 1, endMinute: 1438 }]), [{ min: 0, max: 0 }, { min: 1439, max: 1439 }])
+  assert.deepEqual(freeTimeRanges(record, [{ startMinute: 0, endMinute: 1439 }]), [])
 })
 
 test('分钟连续滚动跨小时，支持快速跨多小时和反向返回', () => {

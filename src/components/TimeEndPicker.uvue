@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { buttonLabelClasses } from '../services/button-label.ts'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
-import { clampTimeSelection, resolveTimeWheelSelection } from '../services/time-selection.ts'
+import { clampTimeSelection, nearestTime, resolveTimeWheelSelection } from '../services/time-selection.ts'
 import spacing from '../styles/spacing.json'
 import { isDark, themeClass } from '../services/theme.ts'
 import { useWindowResize } from '../services/window-resize.ts'
@@ -12,6 +12,7 @@ import WeixinModalBackGuard from './WeixinModalBackGuard.uvue'
 
 const props = withDefaults(defineProps<{
   value: number; min?: number; max?: number; label?: string;
+  ranges?: { min: number; max: number }[];
   anchor: { left: number; top: number; width: number; height: number };
 }>(), {
   min: 0, max: 1439, label: '结束时间',
@@ -20,7 +21,12 @@ const emit = defineEmits(['preview', 'change', 'close'])
 // #ifdef MP-WEIXIN
 onUnmounted(registerModal())
 // #endif
-const selected = ref(props.min <= props.max ? clampTimeSelection(props.value, props.min, props.max) : props.value)
+const available = computed(() => props.ranges ? props.ranges.length > 0 : props.min <= props.max)
+function initialMinute() {
+  if (!available.value) return props.value
+  return props.ranges ? nearestTime(props.value, props.ranges) : clampTimeSelection(props.value, props.min, props.max)
+}
+const selected = ref(initialMinute())
 // 滚动和点击选中都实时预览，确认事件仍单独负责应用草稿。
 watch(selected, (value) => emit('preview', value), { immediate: true })
 // 分钟列使用当天绝对分钟，00/59 两侧天然相邻，小时跟随选中分钟。
@@ -74,12 +80,23 @@ let inputWheel = ''
 function wheelState(field: string) { return field === 'hour' ? hourWheel : minuteWheel }
 function selectedIndex(field: string) { return field === 'hour' ? Math.floor(selected.value / 60) : selected.value }
 let active = true
-const available = computed(() => props.min <= props.max)
 const nowMinute = ref(currentMinute())
 const nowDisabled = computed(() => !available.value || isDisabled(nowMinute.value))
 function currentMinute() { const now = new Date(); return now.getHours() * 60 + now.getMinutes() }
-function isDisabled(value: number) { return !available.value || value < props.min || value > props.max }
-function hourDisabled(hour: number) { return !available.value || hour * 60 > props.max || hour * 60 + 59 < props.min }
+const enabledMinutes = computed(() => {
+  if (!props.ranges) return null
+  const enabled = Array(1440).fill(false)
+  for (const range of props.ranges) enabled.fill(true, range.min, range.max + 1)
+  return enabled
+})
+function isDisabled(value: number) {
+  if (enabledMinutes.value) return !enabledMinutes.value[value]
+  return value < props.min || value > props.max
+}
+function hourDisabled(hour: number) {
+  if (props.ranges) return nearestTime(hour * 60, props.ranges, true) < 0
+  return !available.value || hour * 60 > props.max || hour * 60 + 59 < props.min
+}
 const maskStyle = computed(() => {
   const color = isDark.value ? '28, 30, 34' : '255, 255, 255'
   return `background-image: linear-gradient(180deg, rgba(${color}, 0.65), rgba(${color}, 0)), linear-gradient(0deg, rgba(${color}, 0.65), rgba(${color}, 0));`
@@ -95,7 +112,7 @@ function changeWheel(event, field: string) {
     return
   }
   wheel.request++
-  const next = resolveTimeWheelSelection(selected.value, index, field, props.min, props.max)
+  const next = resolveTimeWheelSelection(selected.value, index, field, props.min, props.max, props.ranges)
   if (next !== selected.value) {
     selected.value = next
     // 只对齐另一列；当前列跟随手指和惯性，停滚后再回到合法项。
@@ -160,7 +177,7 @@ function endWheelTouch(field: string) {
 }
 function selectWheel(index: number, field: string) {
   if (field === 'hour' ? hourDisabled(index) : isDisabled(index)) return
-  selected.value = resolveTimeWheelSelection(selected.value, index, field, props.min, props.max)
+  selected.value = resolveTimeWheelSelection(selected.value, index, field, props.min, props.max, props.ranges)
   alignSelection()
 }
 function alignSelection() {
@@ -170,8 +187,8 @@ function alignSelection() {
     snapWheel(field)
   }
 }
-watch(() => [props.value, props.min, props.max], () => {
-  const next = available.value ? clampTimeSelection(props.value, props.min, props.max) : props.value
+watch(() => [props.value, props.min, props.max, props.ranges], () => {
+  const next = initialMinute()
   // 外部值或可选范围变化时重新对齐，滚轮草稿仅在确认时应用。
   if (next === selected.value) return
   selected.value = next
