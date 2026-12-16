@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { transformSync } from 'esbuild';
+import { compileString, Logger } from 'sass';
 import { parse } from '@vue/compiler-sfc';
 import { parse as parseTemplate } from '@vue/compiler-dom';
 import { transformNativeButtons } from '../scripts/prepare-native-buttons.mjs';
@@ -69,7 +70,17 @@ test('有禁用或加载状态的内置按钮显式保留组件底色', () => {
       for (const { content } of descriptor.styles) {
         const scss = content.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|#\{[^}]*\}/g, '');
         for (const [, selectors, declarations] of scss.matchAll(/([^{};]+)\{([^{}]*)\}/g)) {
-          if (!declarations.includes('@include button-background(')) continue;
+          if (!declarations.includes('@include button-background(') && !declarations.includes('@include tab.surface;')) continue;
+          if (declarations.includes('@include tab.surface;')) {
+            // 悬浮按钮与底栏共用玻璃背景，检查展开后的实际声明，避免仅凭 mixin 名称放行。
+            const { css } = compileString(content, { loadPaths: [path.dirname(file)], logger: Logger.silent });
+            const rules = [...css.matchAll(/^([.\w-]+)\s*\{([^{}]*)\}/gm)];
+            for (const suffix of ['', '-dark']) {
+              const selector = selectors.trim() + suffix;
+              assert.ok(rules.some(([, name, body]) => name === selector &&
+                /background-color:[^;]+!important;/.test(body)), file + ' ' + selector);
+            }
+          }
           for (const selector of selectors.split(',')) {
             const className = selector.trim().match(/^\.([\w-]+)$/)?.[1];
             if (className) classes.add(className);
@@ -81,7 +92,7 @@ test('有禁用或加载状态的内置按钮显式保留组件底色', () => {
     const classes = node.props.find(prop => prop.name === 'class')?.value?.content.split(/\s+/) || [];
     if (!classes.some(name => backgroundClasses.get(descriptor).has(name))) missing.push(`${file}:${node.loc.start.line}`);
   });
-  assert.deepEqual(missing, [], '内置按钮必须使用 @include button-background(...) 或显式行内背景，避免平台默认禁用底色');
+  assert.deepEqual(missing, [], '内置按钮必须显式设置行内背景，或使用 button-background、tab.surface 保留组件底色');
 });
 
 test('App 工程转换嵌套组件按钮并保留点击、禁用和无障碍属性', () => {

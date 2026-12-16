@@ -5,6 +5,7 @@ const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures.js');
 const { pullDown } = require('./gestures.js');
 const spacing = require('../../src/styles/spacing.json');
+const palettes = require('../../src/theme.json');
 const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; })();
 async function setup(page, options = {}) {
   const state = { queries: 0, ranges: [], creates: [], updates: [], updateIds: [], deletes: 0, profiles: 0, relatedQueries: [], relatedUpdates: [], coverAuth: [], failRefresh: false, failSave: false, failDelete: false, detailFailure: false, full: false,
@@ -937,10 +938,15 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await setup(page, { records: timelineRecords(), categories: categoryPalette });
     const add = page.getByRole('button', { name: '新增时迹', exact: true });
     const initial = await add.boundingBox();
-    const tabbar = await page.getByRole('navigation', { name: '底部导航' }).boundingBox();
+    const navigation = page.getByRole('navigation', { name: '底部导航' });
+    const tabbar = await navigation.boundingBox();
     expect(initial.height).toBe(width <= 1024 ? 48 : 56);
     expect(initial.y + initial.height).toBeLessThan(tabbar.y);
-    await expect(add).toHaveCSS('background-color', colorScheme === 'dark' ? 'rgba(28, 30, 34, 0.55)' : 'rgba(255, 255, 255, 0.4)');
+    const rgb = palettes[colorScheme].tabBackgroundColor.slice(1).match(/../g).map(hex => parseInt(hex, 16)).join(', ');
+    for (const surface of [navigation, add]) {
+      await expect(surface).toHaveCSS('background-color', `rgba(${rgb}, 0.34)`);
+      await expect(surface).toHaveCSS('backdrop-filter', 'blur(7px)');
+    }
     const timeline = await page.locator('.timeline').boundingBox();
     const viewport = await page.locator('.tab-scroll').boundingBox();
     expect(Math.abs(timeline.y - viewport.y - spacing.detail)).toBeLessThan(1);
@@ -956,6 +962,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await page.getByRole('button', { name: '应用筛选', exact: true }).click();
     await expect(page.locator('.record-card')).toHaveCount(5);
     await expect(page.getByRole('button', { name: '筛选分类', exact: true })).toHaveAttribute('aria-description', '2 个分类');
+    await waitForMotion(page);
     await page.screenshot({ path: `test-results/time-cards-${width}-${colorScheme}.png` });
     await page.getByRole('button', { name: /^编辑记录 一分钟回顾(?:，|$)/ }).click();
     await expect(page.getByRole('dialog', { name: '编辑时迹', exact: true })).toBeVisible();
@@ -1233,8 +1240,11 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await exerciseIcon.click();
     const exercisePicker = page.locator('.modal-panel[aria-label="选择运动"]');
     await expect(exercisePicker.getByRole('button', { name: '俯卧撑', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await waitForMotion(page);
     await page.screenshot({ path: `artifacts/time-compact/exercise-picker-${width}-${colorScheme}.png` });
-    const search = exercisePicker.getByPlaceholder('搜索', { exact: true });
+    // uni-input 单独绘制占位文本，输入框按 FormField 的可访问名称定位。
+    await expect(exercisePicker.locator('.uni-input-placeholder')).toHaveText('搜索');
+    const search = exercisePicker.getByRole('textbox', { name: '搜索运动', exact: true });
     await search.fill('不存在的运动');
     await expect(exercisePicker.getByText('未找到匹配的运动')).toBeVisible();
     await search.fill(' 腹轮 ');

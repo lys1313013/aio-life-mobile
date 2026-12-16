@@ -28,6 +28,7 @@ const fetchMemoById=async value=>{fixture.detailCalls.push(value); if(fixture.fa
 const fetchNoteById=async value=>{fixture.detailCalls.push(value); if(fixture.fail)throw Error('模拟读取失败'); return {items:fixture.missing?[]:[full]};};
 ${page === 'records/notes' ? `
 let listRevision = 0, pageToRefill = 0;
+const loadingMore = { value: false };
 const actionsId = { value: '' }, actionsNote = { value: undefined };
 ` : ''}
 ${source}
