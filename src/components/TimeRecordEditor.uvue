@@ -16,6 +16,8 @@ import AdaptiveModal from './AdaptiveModal.uvue'
 import ConfirmAction from './ConfirmAction.uvue'
 import FormActions from './FormActions.uvue'
 import FormField from './FormField.uvue'
+import ExerciseTypePicker from './ExerciseTypePicker.uvue'
+import { getExerciseTypes, type ExerciseType } from '../services/exercise-types.ts'
 import TimeEndPicker from './TimeEndPicker.uvue'
 import CategoryIcon from './CategoryIcon.uvue'
 import TimeRelatedSelector from './TimeRelatedSelector.uvue'
@@ -29,7 +31,6 @@ import {
   updateRecord,
   updateRelatedStatus,
   deleteRecord,
-  getExerciseTypes,
   getRelateTypes,
 } from '../services/time.ts'
 import {
@@ -207,13 +208,7 @@ const activeExerciseGroup = computed(() =>
 const activeExerciseTabIndex = computed(() =>
   exerciseGroups.value.findIndex((group) => group.typeId === activeExerciseGroup.value?.typeId),
 )
-const exercisePickerHeight = ref(540)
-const exerciseSearch = ref('')
-const filteredExerciseTypes = computed(() => {
-  const query = exerciseSearch.value.trim().toLowerCase()
-  return query ? exerciseTypes.value.filter(item => item.dictLabel.toLowerCase().includes(query)) : exerciseTypes.value
-})
-const exerciseTypes = ref<{ id: string; dictLabel: string; icon?: string; color?: string }[]>([]),
+const exerciseTypes = ref<ExerciseType[]>([]),
   exerciseLoading = ref(false),
   exerciseError = ref('')
 const editingExerciseType = computed(() => exerciseTypes.value.find((item) => item.id === exerciseTypeDraft.value))
@@ -371,7 +366,7 @@ async function loadExercises() {
   exerciseLoading.value = true
   exerciseError.value = ''
   try {
-    exerciseTypes.value = (await getExerciseTypes()).dictDetailList || []
+    exerciseTypes.value = await getExerciseTypes()
   } catch (error) {
     if (active) exerciseError.value = report(error)
   } finally {
@@ -539,8 +534,6 @@ function exerciseCountLabel(index: number) {
 function openExerciseSelection(forNewType = false) {
   if (saving.value || deleting.value) return
   addingExerciseType.value = forNewType
-  exercisePickerHeight.value = Math.min(540, uni.getWindowInfo().windowHeight * 0.65)
-  exerciseSearch.value = ''
   choosingExercise.value = true
   if (!exerciseTypes.value.length) loadExercises()
 }
@@ -1003,31 +996,11 @@ function closeSelection() {
       </FormActions>
     </template>
   </AdaptiveModal></ModalMotion>
-  <ModalMotion><AdaptiveModal v-if="choosingExercise" label="选择运动" :show-close="false"
-    :max-width="500" fill :fill-max-height="exercisePickerHeight" @close="choosingExercise = false">
-    <LoadingIndicator v-if="exerciseLoading" label="正在加载运动项目" />
-    <view v-else-if="exerciseError" class="form-error">
-      <text class="error-text" :class="themeClass('error-text')">{{ exerciseError }}</text>
-      <button hover-class="none" role="button" class="small-action" :class="themeClass('small-action')" @click="loadExercises"><text :class="buttonLabelClasses(['small-action', themeClass('small-action')])">重试运动类型</text></button>
-    </view>
-    <template v-else>
-      <view class="exercise-search">
-        <FormField v-model="exerciseSearch" label="搜索运动" hide-label compact placeholder="搜索" />
-      </view>
-      <scroll-view :key="exerciseSearch" class="exercise-options" scroll-y :show-scrollbar="false" enhanced>
-        <text v-if="!filteredExerciseTypes.length" class="muted-text">{{ exerciseTypes.length ? '未找到匹配的运动' : '暂无运动类型' }}</text>
-        <view v-else class="category-grid">
-          <button hover-class="none" v-for="item in filteredExerciseTypes" :key="item.id" role="button" class="category-option ui-type-body"
-            :aria-label="item.dictLabel" :aria-pressed="item.id === exerciseTypeDraft"
-            :class="[{ 'category-selected': item.id === exerciseTypeDraft }, themeClass({ 'category-selected': item.id === exerciseTypeDraft })]"
-            @click="selectExercise(item.id)">
-            <CategoryIcon :icon="item.icon || 'lucide:dumbbell'" :color="item.color || '#1890ff'" :size="24" />
-            <text class="category-name" :class="themeClass('category-name')">{{ item.dictLabel }}</text>
-          </button>
-        </view>
-      </scroll-view>
-    </template>
-  </AdaptiveModal></ModalMotion>
+  <ModalMotion>
+    <ExerciseTypePicker v-if="choosingExercise" :types="exerciseTypes"
+      :selected-id="addingExerciseType ? '' : exerciseTypeDraft" :loading="exerciseLoading" :error="exerciseError"
+      @select="selectExercise" @retry="loadExercises" @close="choosingExercise = false" />
+  </ModalMotion>
 
   <TimeEndPicker v-if="choosingTime" :value="form[choosingTime]"
     :anchor="timeAnchor"
@@ -1045,7 +1018,6 @@ function closeSelection() {
 @use 'sass:color';
 @use '../styles/platform' as *;
 @use '../styles/typography' as *;
-@use '../styles/spacing.scss';
 @use '../styles/category-grid';
 @use '../styles/spacing-tokens' as *;
 @use '../styles/text-colors' as *;
@@ -1350,8 +1322,6 @@ function closeSelection() {
 .category-selection {
   margin-top: 0;
 }
-.exercise-search { width: 50%; align-self: flex-end; flex-shrink: 0; }
-.exercise-options { flex: 1; height: 0; margin-top: $space-inline; }
 .related-option {
   display: flex;
   flex-direction: row;

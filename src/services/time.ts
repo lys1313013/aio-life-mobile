@@ -32,10 +32,6 @@ export const updateRecord = (data: TimeRecord) =>
   request('/timeRecord/' + encodeURIComponent(data.id), 'PUT', data)
 export const deleteRecord = (id: string) =>
   request('/timeRecord/' + encodeURIComponent(id), 'DELETE')
-export const getExerciseTypes = () =>
-  request<{ dictDetailList: { id: string; dictLabel: string; icon?: string; color?: string }[] }>(
-    '/userDictType/getByDictType?dictType=exercise_type',
-  )
 export const getRelateTypes = () =>
   request<{ label: string; value: number }[]>('/timeRecord/relateTypes')
 export interface RelatedRecord {

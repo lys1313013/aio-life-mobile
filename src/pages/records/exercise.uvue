@@ -4,8 +4,8 @@ import { usePageRefresh } from '../../services/page-refresh.ts'
 import { useAppLayout } from '../../services/app-layout.ts'
 const { appGridItem } = useAppLayout()
 
-import FormActions from '../../components/FormActions.uvue';
-import { isRequired, missingRequired } from '../../services/form-required.ts';
+import ExerciseRecordModal from '../../components/ExerciseRecordModal.uvue';
+import { missingRequired } from '../../services/form-required.ts';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import { computed, ref, watch } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
@@ -18,12 +18,10 @@ import MobileButton from '../../components/MobileButton.uvue';
 import FormField from '../../components/FormField.uvue';
 import PageState from '../../components/PageState.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
-import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import MetricCard from '../../components/MetricCard.uvue';
 import AioChart from '../../components/AioChart.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
-import CategoryIcon from '../../components/CategoryIcon.uvue';
 import { exerciseDistributionChart, exerciseMonthlyChart } from './services/exercise-chart.ts';
 import ExerciseCalendar from './components/ExerciseCalendar.uvue';
 import ExerciseDayDetails from './components/ExerciseDayDetails.uvue';
@@ -33,7 +31,7 @@ import ExerciseRecordRow from './components/ExerciseRecordRow.uvue';
 import LoadMore from '../../components/LoadMore.uvue';
 import { isDark } from '../../services/theme.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
-import { fetchDictionary } from '../../services/dictionary.ts';
+import { getExerciseTypes, type ExerciseType } from '../../services/exercise-types.ts';
 import { todayDate } from '../../services/dashboard.ts';
 import {
   exercisePageFinished,
@@ -43,11 +41,10 @@ import {
   deleteExercises,
 } from './services/exercise.ts';
 import type { ExerciseCalendarDay, ExerciseStatisticsPoint } from './services/exercise.ts';
-const modalMotion0 = ref<{ close: () => void } | null>(null);
 
 const rows = ref<ExerciseStatisticsPoint[]>([]),
   recordRows = ref<any[]>([]),
-  types = ref<any[]>([]),
+  types = ref<ExerciseType[]>([]),
   loading = ref(false),
   refreshing = ref(false),
   error = ref(''),
@@ -78,9 +75,6 @@ function applyFilters() {
   filtersOpen.value = false;
 }
 const selecting = ref(false), swipedId = ref('');
-const choosingExercise = ref(false);
-const selectedExerciseType = computed(() => exerciseType(form.value?.exerciseTypeId));
-watch(form, () => { choosingExercise.value = false; });
 const page = ref(0), hasMoreRows = ref(false), revealing = ref(false), moreError = ref('');
 const statisticsLoading = ref(false), statisticsError = ref('');
 const chartType = ref('');
@@ -151,7 +145,7 @@ watch([typeFilter, startDate, endDate], () => {
   load();
 });
 function filters() {
-  return [types.value.find((t) => (t.dictLabel || t.label) === typeFilter.value)?.id || '', startDate.value, endDate.value] as const;
+  return [types.value.find((t) => t.dictLabel === typeFilter.value)?.id || '', startDate.value, endDate.value] as const;
 }
 function loadCalendarDay(date: string, typeId: string, page: number) {
   return scope.wait(fetchExercisePage(page, typeId, date, date));
@@ -215,11 +209,7 @@ const dailyGroup = computed(() => {
   };
 });
 function name(id) {
-  return (
-    types.value.find((item) => item.id === id)?.dictLabel ||
-    types.value.find((item) => item.id === id)?.label ||
-    id
-  );
+  return exerciseType(id)?.dictLabel || id;
 }
 function exerciseType(id) {
   return types.value.find((item) => item.id === id);
@@ -256,9 +246,9 @@ async function load() {
   moreError.value = '';
   error.value = '';
   try {
-    const dict = await scope.wait(fetchDictionary('exercise_type', true));
+    const exerciseTypes = await scope.wait(getExerciseTypes());
     if (current !== generation) return;
-    types.value = dict.dictDetailList || [];
+    types.value = exerciseTypes;
     if (startDate.value && endDate.value && startDate.value > endDate.value) {
       error.value = '开始日期不能晚于结束日期';
       return;
@@ -293,18 +283,13 @@ function open(item = null) {
     ? { ...item, exerciseCount: String(item.exerciseCount ?? '') }
     : {
         exerciseTypeId:
-          types.value.find((t) => (t.dictLabel || t.label) === typeFilter.value)?.id ||
+          types.value.find((t) => t.dictLabel === typeFilter.value)?.id ||
           types.value[0]?.id ||
           '',
         exerciseDate: todayDate(),
         exerciseCount: '',
         description: '',
       };
-}
-function selectExerciseType(id: string) {
-  if (!form.value || saving.value) return;
-  form.value.exerciseTypeId = id;
-  choosingExercise.value = false;
 }
 async function save() {
   if (saving.value) return;
@@ -366,7 +351,7 @@ function toggleSelection() {
       <FilterSheet :open="filtersOpen" :error="filterError" @close="filtersOpen = false"
         @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
         <FormField label="运动类型" kind="selector" v-model="filterDraft.type"
-          :options="[defaultFilters.type, ...types.map(t => t.dictLabel || t.label)]" />
+          :options="[defaultFilters.type, ...types.map(t => t.dictLabel)]" />
         <view class="ui-field-row">
           <FormField compact stretch label="开始日期" kind="date" v-model="filterDraft.start" />
           <FormField compact stretch label="结束日期" kind="date" v-model="filterDraft.end" />
@@ -404,7 +389,7 @@ function toggleSelection() {
           <template #actions>
             <picker class="daily-type-picker" mode="selector" aria-label="每日运动量类型"
               :value="Math.max(0, visibleTypes.findIndex(type => type.id === chartType))"
-              :range="visibleTypes.map(type => type.dictLabel || type.label)"
+              :range="visibleTypes.map(type => type.dictLabel)"
               :disabled="!visibleTypes.length"
               @change="chartType = visibleTypes[Number($event.detail.value)]?.id || ''">
               <view class="daily-type-control">
@@ -447,49 +432,10 @@ function toggleSelection() {
           :load-day="loadCalendarDay" @close="calendarDay = null" />
       </ModalMotion>
       <!-- 录入层放在页面滚动容器外，避免微信原生输入和背景滚动相互影响。 -->
-      <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="form" :label="form.id ? '编辑运动记录' : '新增运动记录'" :busy="saving" @close="form = null"
-        ><FormField :required="isRequired('exercise', 'exerciseTypeId')"
-          label="运动类型">
-          <button hover-class="none" role="button" class="exercise-type-control" :class="{ 'exercise-type-control-dark': isDark }"
-            aria-label="选择运动类型" :aria-expanded="choosingExercise" :aria-required="isRequired('exercise', 'exerciseTypeId')"
-            :disabled="saving" @click="choosingExercise = true">
-            <CategoryIcon :icon="selectedExerciseType?.icon || 'lucide:dumbbell'" :color="selectedExerciseType?.color || '#1890ff'" :size="24" />
-            <text class="exercise-type-value" :class="{ 'exercise-type-text-dark': isDark }">{{ name(form.exerciseTypeId) || '请选择' }}</text>
-            <AppIcon name="ant-design:down-outlined" :size="12" />
-          </button>
-        </FormField><view class="ui-field-row">
-          <FormField compact stretch :required="isRequired('exercise', 'exerciseDate')" label="运动日期" kind="date" v-model="form.exerciseDate" />
-          <FormField compact stretch
-          label="运动数量"
-          input-type="number"
-          v-model="form.exerciseCount" />
-        </view><FormField
-          label="备注"
-          kind="textarea" textarea-size="compact"
-          v-model="form.description" /><text v-if="formError" class="error ui-section ui-type-body">{{ formError }}</text
-        ><FormActions>
-          <MobileButton
-            label="取消"
-            variant="quiet"
-            :disabled="saving"
-            @click="modalMotion0?.close()" /><MobileButton
-            :label="saved ? '重新读取' : '保存'"
-            :loading="saving"
-            @click="save" />
-        </FormActions></AdaptiveModal></ModalMotion>
-      <ModalMotion><AdaptiveModal v-if="form && choosingExercise" label="选择运动" :max-width="500"
-        :content-key="JSON.stringify(types)" @close="choosingExercise = false">
-        <view class="exercise-type-grid">
-          <button hover-class="none" v-for="item in types" :key="item.id" role="button" class="exercise-type-option"
-            :aria-label="item.dictLabel || item.label || item.id" :aria-pressed="item.id === form.exerciseTypeId"
-            :class="{ 'exercise-type-selected': item.id === form.exerciseTypeId, 'exercise-type-selected-dark': isDark && item.id === form.exerciseTypeId }"
-            @click="selectExerciseType(item.id)">
-            <CategoryIcon :icon="item.icon || 'lucide:dumbbell'" :color="item.color || '#1890ff'" :size="24" />
-            <text class="exercise-type-name" :class="{ 'exercise-type-text-dark': isDark }">{{ item.dictLabel || item.label || item.id }}</text>
-          </button>
-          <text v-if="!types.length" class="exercise-type-empty" :class="{ 'exercise-type-text-dark': isDark }">暂无运动类型</text>
-        </view>
-      </AdaptiveModal></ModalMotion>
+      <ModalMotion>
+        <ExerciseRecordModal v-if="form" :form="form" :types="types" :saving="saving" :saved="saved"
+          :error="formError" @close="form = null" @save="save" />
+      </ModalMotion>
     </template>
   </MobilePage>
 </template>
@@ -516,43 +462,6 @@ function toggleSelection() {
 .error {
   color: #e05252;
 }
-.exercise-type-control {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: $space-inline;
-  width: 100%;
-  min-height: $space-controlMin;
-  margin: 0;
-  padding: $space-inline $space-card;
-  border: 1px solid #d8dde4;
-  border-radius: 10px;
-  @include button-background(#ffffff);
-  text-align: left;
-}
-.exercise-type-control-dark { @include button-background(#1c1e22); border-color: #363940; }
-.exercise-type-value { @include type-style('body'); flex: 1; min-width: 0; color: #27272a; }
-.exercise-type-grid { display: flex; flex-direction: row; flex-wrap: wrap; }
-.exercise-type-option {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  width: 25%;
-  min-height: 76px; /* 与时迹图标网格一致的触控区域 */
-  margin: 0;
-  padding: $space-inline $space-detail;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background-color: transparent;
-}
-.exercise-type-name { @include type-style('label'); color: #52525b; text-align: center; margin-top: $space-inline; }
-.exercise-type-empty { @include type-style('body'); color: $text-secondary-light; }
-.exercise-type-text-dark { color: #d4d4d8; }
-.exercise-type-selected { border-color: #52525b; }
-.exercise-type-selected-dark { border-color: #d4d4d8; }
-.exercise-type-control, .exercise-type-option { @include borderless-button; }
 .statistics-region { position: relative; }
 .daily-type-picker { min-width: 0; max-width: 50%; flex-shrink: 1; }
 .daily-type-control { display: flex; flex-direction: row; align-items: center; justify-content: flex-end; gap: $space-detail; min-width: $space-controlMin; min-height: $space-controlMin; }

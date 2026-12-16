@@ -1,0 +1,67 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import AdaptiveModal from './AdaptiveModal.uvue'
+import CategoryIcon from './CategoryIcon.uvue'
+import FormField from './FormField.uvue'
+import LoadingIndicator from './LoadingIndicator.uvue'
+import MobileButton from './MobileButton.uvue'
+import type { ExerciseType } from '../services/exercise-types.ts'
+import { themeClass } from '../services/theme.ts'
+
+const props = defineProps<{
+  types: ExerciseType[]
+  selectedId: string
+  loading?: boolean
+  error?: string
+}>()
+const emit = defineEmits(['select', 'close', 'retry'])
+const pickerHeight = Math.min(540, uni.getWindowInfo().windowHeight * 0.65)
+const search = ref('')
+const filteredTypes = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  return query ? props.types.filter(item => item.dictLabel.toLowerCase().includes(query)) : props.types
+})
+</script>
+
+<template>
+  <AdaptiveModal label="选择运动" :max-width="500" fill :fill-max-height="pickerHeight" @close="emit('close')">
+    <LoadingIndicator v-if="loading" label="正在加载运动项目" />
+    <view v-else-if="error" class="picker-error">
+      <text class="error-text" role="alert" :class="themeClass('error-text')">{{ error }}</text>
+      <MobileButton label="重试运动类型" variant="ghost" @click="emit('retry')" />
+    </view>
+    <template v-else>
+      <view class="exercise-search">
+        <FormField v-model="search" label="搜索运动" hide-label compact placeholder="搜索" />
+      </view>
+      <scroll-view :key="search" class="exercise-options" scroll-y :show-scrollbar="false" enhanced>
+        <text v-if="!filteredTypes.length" class="muted-text" :class="themeClass('muted-text')">{{ types.length ? '未找到匹配的运动' : '暂无运动类型' }}</text>
+        <view v-else class="category-grid">
+          <button v-for="item in filteredTypes" :key="item.id" hover-class="none" role="button"
+            class="category-option ui-type-body" :aria-label="item.dictLabel" :aria-pressed="item.id === selectedId"
+            :class="[{ 'category-selected': item.id === selectedId }, themeClass({ 'category-selected': item.id === selectedId })]"
+            @click="emit('select', item.id)">
+            <CategoryIcon :icon="item.icon || 'lucide:dumbbell'" :color="item.color || '#1890ff'" :size="24" />
+            <text class="category-name" :class="themeClass('category-name')">{{ item.dictLabel }}</text>
+          </button>
+        </view>
+      </scroll-view>
+    </template>
+  </AdaptiveModal>
+</template>
+
+<style scoped lang="scss">
+@use '../styles/spacing-tokens' as *;
+@use '../styles/typography' as *;
+@use '../styles/category-grid';
+@use '../styles/text-colors' as *;
+@include type-utilities('body');
+
+.exercise-search { width: 50%; align-self: flex-end; flex-shrink: 0; }
+.exercise-options { flex: 1; height: 0; margin-top: $space-inline; }
+.picker-error { align-items: flex-start; gap: $space-inline; }
+.muted-text { @include type-style('label'); color: $text-secondary-light; }
+.muted-text-dark { color: $text-secondary-dark; }
+.error-text { @include type-style('label'); color: #b74437; }
+.error-text-dark { color: #ffb4a8; }
+</style>

@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test');
+const { waitForMotion } = require('./support/motion');
 const { dashboardFixture } = require('./fixtures.js');
 
 async function setup(page) {
@@ -19,7 +20,13 @@ async function setup(page) {
     if (path === '/api/userDictType/getByDictType') {
       if (state.holdTypes) await state.holdTypes;
       if (state.failTypes) return route.fulfill({ json: { code: 1, message: '模拟类型加载失败' } });
-      data = { dictDetailList: [{ id: '9223372036854775807', dictLabel: '跑步' }] };
+      data = { dictDetailList: [
+        { id: '9223372036854775807', dictLabel: '跑步', icon: 'mdi:run', color: '#1890ff' },
+        { id: '9223372036854775806', dictLabel: '深蹲', icon: 'lucide:dumbbell', color: '#18a058' },
+        { id: '9223372036854775805', dictLabel: '俯卧撑' },
+        { id: '9223372036854775804', dictLabel: '跳绳' },
+        { id: '9223372036854775803', dictLabel: '正握引体向上' },
+      ] };
     }
     if ((request.method() === 'POST' && ['/api/thought', '/api/exerciseRecord'].includes(path)) ||
       (request.method() === 'PUT' && ['/api/thought/1', '/api/taskDetails'].includes(path)) ||
@@ -61,9 +68,24 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.getByRole('button', { name: '新增运动', exact: true }).click();
     const exercise = page.getByRole('dialog', { name: '新增运动记录' });
     await expect(exercise).toBeVisible();
-    await expect(exercise.locator('.form-field-picker-value').first()).toHaveText('跑步');
+    const type = exercise.getByRole('button', { name: '选择运动类型' });
+    await expect(type).toContainText('跑步');
+    await type.click();
+    const picker = page.getByRole('dialog', { name: '选择运动', exact: true });
+    await expect(picker.getByRole('button', { name: '跑步' })).toHaveAttribute('aria-pressed', 'true');
+    await waitForMotion(page);
+    await picker.screenshot({ path: info.outputPath('exercise-picker.png') });
+    const search = picker.getByRole('textbox', { name: '搜索运动' });
+    await search.fill('没有这项');
+    await expect(picker.getByText('未找到匹配的运动')).toBeVisible();
+    await search.fill(' 蹲 ');
+    await expect(picker.getByRole('button', { name: '跑步' })).toHaveCount(0);
+    await picker.getByRole('button', { name: '深蹲' }).click();
+    await expect(picker).toHaveCount(0);
+    await expect(type).toContainText('深蹲');
     await exercise.getByRole('spinbutton', { name: '运动数量' }).fill('12');
     await exercise.getByRole('textbox', { name: '备注' }).fill('模拟运动备注');
+    await waitForMotion(page);
     await page.screenshot({ path: info.outputPath('exercise.png') });
     const bounds = await exercise.boundingBox();
     expect(bounds.x).toBeGreaterThanOrEqual(0);
@@ -75,7 +97,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page).toHaveURL(home);
     await expect.poll(() => state.calls['/api/exerciseRecord/dashboardSummary']).toBe(before['/api/exerciseRecord/dashboardSummary'] + 1);
     await expect.poll(() => state.calls['/api/dashboard/card/EXERCISE']).toBe(before['/api/dashboard/card/EXERCISE'] + 1);
-    expect(state.writes[1].body).toMatchObject({ exerciseTypeId: '9223372036854775807', exerciseCount: 12, description: '模拟运动备注' });
+    expect(state.writes[1].body).toMatchObject({ exerciseTypeId: '9223372036854775806', exerciseCount: 12, description: '模拟运动备注' });
     expect(state.writes[1].body.exerciseDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     for (const path of ['/api/dashboard/tasks', '/api/timeRecord/query', '/api/taskDetails/watched']) expect(state.calls[path]).toBe(before[path]);
     expect(state.calls['/api/thought/query']).toBeUndefined();
@@ -126,7 +148,7 @@ test('运动弹窗立即打开，类型加载失败可重试，保存失败保�
   await expect(dialog.getByText('模拟类型加载失败')).toBeVisible();
   state.failTypes = false;
   await dialog.getByRole('button', { name: '重试运动类型' }).click();
-  await expect(dialog.locator('.form-field-picker-value').first()).toHaveText('跑步');
+  await expect(dialog.getByRole('button', { name: '选择运动类型' })).toContainText('跑步');
   await dialog.getByRole('spinbutton', { name: '运动数量' }).fill('-1');
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog.getByText('运动数量必须为非负整数')).toBeVisible();

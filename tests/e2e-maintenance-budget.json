@@ -18,9 +18,6 @@
   "dict-types.spec.js": {
     "fixedWait": 4
   },
-  "exercise-entry.spec.js": {
-    "fixedWait": 1
-  },
   "exercise-loading.spec.js": {
     "fixedWait": 2
   },

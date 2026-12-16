@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test');
+const { waitForMotion } = require('./support/motion');
 const { setup } = require('./qa-domains-fixtures');
 
 test.use({ hasTouch: true, timezoneId: 'Asia/Shanghai' });
@@ -14,12 +15,19 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     });
     await setup(page);
     const typeId = '9223372036854775806';
+    const jumpId = '9223372036854775807';
     const rows = Array.from({ length: 20 }, (_, index) => ({
       id: String(1000 + index), exerciseTypeId: typeId,
       exerciseDate: '2026-10-01', exerciseCount: 20, description: '模拟运动记录',
     }));
     await page.route('**/api/userDictType/getByDictType?*', route => route.fulfill({ json: {
-      code: 0, data: { dictDetailList: [{ id: typeId, dictLabel: '跑步' }, { id: '82', dictLabel: '跳绳' }] },
+      code: 0, message: null, data: { dictDetailList: [
+        { id: typeId, dictLabel: '跑步', icon: 'mdi:run' },
+        { id: jumpId, dictLabel: '跳绳', color: '#18a058' },
+        ...['深蹲', '仰卧起坐', '正握引体向上', '健腹轮', '俯卧撑', '平板支撑', '哑铃弯举', '划船'].map(
+          (dictLabel, i) => ({ id: String(i + 1), dictLabel }),
+        ),
+      ] },
     } }));
     await page.route('**/api/exerciseRecord/query?*', route => route.fulfill({ json: {
       code: 0, data: { items: rows, total: rows.length },
@@ -33,13 +41,12 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.goto('/#/pages/records/exercise');
     await expect(page.locator('.record-header')).toHaveCount(rows.length);
     // 在列表已滚动时打开，覆盖真实用户从列表底部新增的入口。
-    // Scroll the actual page content, then verify opening the modal preserves its position.
     await page.locator('.mobile-page-scroll').hover();
-    await page.waitForTimeout(220);
     await page.mouse.wheel(0, 100000);
-    const scroll = page.locator('.mobile-page-scroll .uni-scroll-view').last();
+    const scroll = page.locator('.mobile-page-scroll > .uni-scroll-view > .uni-scroll-view');
+    await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
     await page.getByRole('button', { name: '新增运动', exact: true }).tap();
-    const dialog = page.getByRole('dialog');
+    const dialog = page.getByRole('dialog', { name: '新增运动记录', exact: true });
     await expect(dialog).toBeVisible();
     const date = dialog.locator('.calendar-trigger[aria-label="运动日期"]');
     await expect(date.locator('.form-field-picker-value')).toHaveText('2026-10-19');
@@ -53,14 +60,32 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await description.tap();
     await expect(description).toBeFocused();
     await page.keyboard.insertText('模拟触摸录入');
+    const type = dialog.getByRole('button', { name: '选择运动类型' });
+    const picker = page.getByRole('dialog', { name: '选择运动', exact: true });
+    await type.tap();
+    const search = picker.getByRole('textbox', { name: '搜索运动' });
+    await search.fill('跳');
+    await picker.getByRole('button', { name: '跳绳' }).tap();
+    await expect(picker).toHaveCount(0);
+    await expect(type).toContainText('跳绳');
+    await type.tap();
+    await expect(search).toHaveValue('');
+    await expect(picker.getByRole('button', { name: '跳绳' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(picker.getByRole('button', { name: '跑步' })).toHaveAttribute('aria-pressed', 'false');
+    await waitForMotion(page);
+    await picker.screenshot({ path: info.outputPath('exercise-picker.png') });
+    await page.touchscreen.tap(10, 10);
+    await expect(picker).toHaveCount(0);
+    await expect(type).toContainText('跳绳');
     await date.tap();
     await page.getByRole('dialog', { name: '运动日期日历', exact: true }).getByRole('button', { name: '2026-10-19', exact: true }).tap();
     await expect(dialog).toBeVisible();
     expect(await scroll.evaluate(el => el.scrollTop)).toBe(scrollTop);
+    await waitForMotion(page);
     await page.screenshot({ path: info.outputPath('exercise-entry.png') });
     await dialog.getByRole('button', { name: '保存', exact: true }).tap();
     await expect(dialog).toHaveCount(0);
     expect(writes).toHaveLength(1);
-    expect(writes[0]).toMatchObject({ exerciseTypeId: typeId, exerciseDate: '2026-10-19', exerciseCount: 30, description: '模拟触摸录入' });
+    expect(writes[0]).toMatchObject({ exerciseTypeId: jumpId, exerciseDate: '2026-10-19', exerciseCount: 30, description: '模拟触摸录入' });
   });
 }
