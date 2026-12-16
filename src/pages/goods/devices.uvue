@@ -17,6 +17,10 @@ import { computed, onUnmounted, ref, watch } from 'vue';
 import CategoryPager from '../../components/CategoryPager.uvue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
+import FilterSheet from '../../components/FilterSheet.uvue';
+import FilterTrigger from '../../components/FilterTrigger.uvue';
+import FormField from '../../components/FormField.uvue';
+import spacing from '../../styles/spacing.json';
 import PageSearch from '../../components/PageSearch.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import PageState from '../../components/PageState.uvue';
@@ -26,7 +30,7 @@ import { authFileUrl } from '../../services/attachments.ts';
 import { session } from '../../services/session.ts';
 import { isDark } from '../../services/theme.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
-import { fetchDevicePage, fetchDeviceStatistics } from './services/devices.ts';
+import { deviceFilterError, deviceQuery, fetchDevicePage, fetchDeviceStatistics } from './services/devices.ts';
 import type { DeviceStatisticsVO } from '../../services/api-payload.ts';
 import { useGoodsGrid } from './services/goods-grid.ts';
 const { needsFloatingActionInset } = useGoodsGrid();
@@ -37,9 +41,17 @@ const types = ref<any[]>([]),
   keyword = ref('');
 const searchOpen = ref(false);
 const queryKeyword = ref('');
+const defaultFilters = { startDate: '', endDate: '', minPrice: '', maxPrice: '' };
+const filters = ref({ ...defaultFilters });
+const filterDraft = ref({ ...defaultFilters });
+const filtersOpen = ref(false);
+const hasFilters = computed(() => Object.values(filters.value).some(Boolean));
+const filterError = computed(() => deviceFilterError(filterDraft.value));
+const query = computed(() => deviceQuery(queryKeyword.value, filters.value));
+const queryKey = computed(() => JSON.stringify(query.value));
 const statistics = ref<DeviceStatisticsVO[]>([]);
 const statisticsLoading = ref(false), statisticsError = ref('');
-const statisticsKeyword = ref<string | null>(null);
+const statisticsKey = ref<string | null>(null);
 const optionsLoading = ref(false), optionsError = ref('');
 type DevicePage = {
   rows: any[]; page: number; loaded: boolean; stale: boolean; loading: boolean; error: string;
@@ -107,7 +119,7 @@ const scope = createRecordScope((clear) => {
     clearPhotos();
     pages.value = { '': emptyPage() };
     statistics.value = [];
-    statisticsKeyword.value = null;
+    statisticsKey.value = null;
     statisticsLoading.value = false;
     optionsLoading.value = false;
     types.value = [];
@@ -115,6 +127,9 @@ const scope = createRecordScope((clear) => {
     typeFilter.value = '';
     keyword.value = '';
     queryKeyword.value = '';
+    filters.value = { ...defaultFilters };
+    filterDraft.value = { ...defaultFilters };
+    filtersOpen.value = false;
     searchOpen.value = false;
   }
 });
@@ -128,9 +143,9 @@ const statisticsByType = computed(() => new Map(statistics.value.map(item => [it
 const devicePages = computed(() => typeTabs.value.map(type => {
   const state = pages.value[type.id];
   const preview = state?.rows || previewRows(type.id);
-  const values = statisticsKeyword.value === queryKeyword.value ? statisticsByType.value.get(type.id) : null;
+  const values = statisticsKey.value === queryKey.value ? statisticsByType.value.get(type.id) : null;
   return {
-    id: queryKeyword.value + ':' + type.id,
+    id: queryKey.value + ':' + type.id,
     type: type.id,
     items: preview,
     amount: values?.amount == null ? '—' : Number(values.amount).toFixed(2),
@@ -159,7 +174,7 @@ onUnmounted(() => {
   clearTimeout(searchTimer);
   clearPhotos();
 });
-const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => ['device', 'userDictData', 'userDictType'], context: () => queryKeyword.value })
+const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => ['device', 'userDictData', 'userDictType'], context: () => queryKey.value })
 onShow(() => {
   if (requestedEdit || requestedCreate) {
     const id = requestedEdit;
@@ -193,18 +208,17 @@ async function loadOptions(current: number) {
 }
 async function loadStatistics() {
   const current = generation;
-  const term = queryKeyword.value;
   statisticsLoading.value = true;
   statisticsError.value = '';
   try {
-    const result = await scope.wait(fetchDeviceStatistics(term));
+    const result = await scope.wait(fetchDeviceStatistics(query.value));
     if (current !== generation) return;
     if (!Array.isArray(result) || !result.some(row => row?.type === '') || result.some(row =>
       typeof row?.type !== 'string' || [row.count, row.usingCount, row.idleCount, row.damagedCount, row.givenCount]
         .some(value => !Number.isSafeInteger(value) || value < 0),
     )) throw new Error('设备统计读取失败，请重试');
     statistics.value = result;
-    statisticsKeyword.value = term;
+    statisticsKey.value = queryKey.value;
   } catch (e) {
     if (current === generation && e.name !== 'PageInactiveError') statisticsError.value = e.message;
   } finally {
@@ -237,7 +251,6 @@ async function loadPage(id: string, more = false, retry = false) {
   }
   const current = generation;
   const nextPage = more ? target.page + 1 : 1;
-  const term = queryKeyword.value;
   if (more) {
     target.moreError = '';
     target.moreLoading = true;
@@ -246,7 +259,7 @@ async function loadPage(id: string, more = false, retry = false) {
     target.loading = true;
   }
   try {
-    const result = await scope.wait(fetchDevicePage(nextPage, id, term));
+    const result = await scope.wait(fetchDevicePage(nextPage, id, query.value));
     if (current !== generation) return;
     const total = readPageTotal(result.total);
     target.rows = mergePageItems(more ? target.rows : [], result.items);
@@ -278,7 +291,19 @@ async function load(refresh = false, filtering = false) {
   await Promise.all(requests);
   if (current === generation) refreshing.value = false;
 }
+function openFilters() {
+  filterDraft.value = { ...filters.value };
+  filtersOpen.value = true;
+}
+function applyFilters() {
+  if (filterError.value) return;
+  filtersOpen.value = false;
+  if (!Object.keys(defaultFilters).some(key => filterDraft.value[key] !== filters.value[key])) return;
+  filters.value = { ...filterDraft.value };
+  applySearch(keyword.value.trim());
+}
 function applySearch(term: string) {
+  clearTimeout(searchTimer);
   queryKeyword.value = term;
   void load(false, true);
 }
@@ -371,10 +396,13 @@ function open(item = null) {
   <MobilePage :scroll-locked="true" :refresh-disabled="true"
     ><view class="goods-page ui-page-body" :class="{ 'goods-page-dark': isDark }" @click="searchOpen = false"
       ><PageSearch title="设备" back label="搜索设备" v-model="keyword" v-model:open="searchOpen"
-        @dismiss="keyword = ''" @layout="updatePagerHeight" @back="uni.navigateBack()">
+        :actions-min-width="spacing.controlMin" @dismiss="keyword = ''" @layout="updatePagerHeight" @back="uni.navigateBack()">
         <template #actions>
           <LoadingIndicator v-if="loaded && loading && !refreshing" compact class="device-update-progress" label="正在更新设备" />
           <MobileButton v-else-if="statisticsError && !statisticsLoading" label="重试设备统计" icon="ant-design:reload-outlined" variant="ghost" @click="loadStatistics" />
+        </template>
+        <template #trailing-actions>
+          <FilterTrigger label="筛选设备" :open="filtersOpen" :active="hasFilters" @click="openFilters" />
         </template>
       </PageSearch>
       <CategoryTabs v-if="availableTypes.length" class="device-type-scroll ui-section" :items="typeTabs" :current="activePage" variant="underline" label="设备类型筛选" id-prefix="device-type" item-class="device-type-tab" @change="pageChanged" />
@@ -445,7 +473,20 @@ function open(item = null) {
        </view
   >
     <template #fixed>
-      <FloatingActionButton label="新增设备" :disabled="loading || !!error" @click="open()" />
+      <FilterSheet :open="filtersOpen" label="筛选设备" :error="filterError"
+        @close="filtersOpen = false" @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
+        <view class="ui-field-row">
+          <FormField compact stretch label="购买开始日期" kind="date" placeholder="不限" clear-label="清除"
+            v-model="filterDraft.startDate" :end="filterDraft.endDate" />
+          <FormField compact stretch label="购买结束日期" kind="date" placeholder="不限" clear-label="清除"
+            v-model="filterDraft.endDate" :start="filterDraft.startDate" />
+        </view>
+        <view class="ui-row">
+          <FormField compact stretch label="最低价（元）" input-type="digit" placeholder="不限" v-model="filterDraft.minPrice" />
+          <FormField compact stretch label="最高价（元）" input-type="digit" placeholder="不限" v-model="filterDraft.maxPrice" />
+        </view>
+      </FilterSheet>
+      <FloatingActionButton v-if="!filtersOpen" label="新增设备" :disabled="loading || !!error" @click="open()" />
     </template>
   </MobilePage>
 </template>

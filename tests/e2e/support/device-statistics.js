@@ -1,9 +1,18 @@
-function deviceStatistics(items, keyword = '') {
+function filterDevices(items, { keyword = '', startDate, endDate, minPrice, maxPrice, type }) {
   const term = keyword.toLowerCase();
-  const typeIds = [...new Set(items.map(item => item.type).filter(Boolean))];
-  const matched = items.filter(item =>
+  return items.filter(item =>
+    (!type || item.type === type) &&
+    (!startDate || item.purchaseDate >= startDate) &&
+    (!endDate || item.purchaseDate <= endDate) &&
+    (minPrice == null || (item.purchasePrice != null && item.purchasePrice >= Number(minPrice))) &&
+    (maxPrice == null || (item.purchasePrice != null && item.purchasePrice <= Number(maxPrice))) &&
     [item.name, item.spec, item.remark].some(value => (value || '').toLowerCase().includes(term)),
   );
+}
+
+function deviceStatistics(items, keyword = '', range = {}) {
+  const typeIds = [...new Set(items.map(item => item.type).filter(Boolean))];
+  const matched = filterDevices(items, { ...range, keyword });
   return ['', ...typeIds].map(type => {
     const rows = type ? matched.filter(item => item.type === type) : matched;
     const countStatus = status => rows.filter(item => item.status === status).length;
@@ -25,4 +34,4 @@ function deviceStatistics(items, keyword = '') {
   });
 }
 
-module.exports = { deviceStatistics };
+module.exports = { deviceStatistics, filterDevices };
