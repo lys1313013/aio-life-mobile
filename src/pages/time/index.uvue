@@ -511,6 +511,7 @@ function closeEditor() {
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/tab-bar' as tab;
 @use '../../styles/text-colors' as *;
+@include tab.page-inset;
 @include type-utilities('body');
 
 // 顶部工具栏与正文只留细节间距，页面左右仍由 ui-page-inset 负责。
@@ -520,8 +521,10 @@ function closeEditor() {
 // 时间框在底栏上沿结束。滚动区延伸到屏底，露出紧随其后的统计卡片。
 // ui-tab-page-inset 在整个列表末尾预留底栏高度。
 .time-page { position: relative; height: 0; }
-.time-viewport { margin-bottom: tab.$expanded-inset; overflow: visible; }
-.time-scroll { margin-bottom: calc(0px - tab.$expanded-inset); }
+@include tab.with-inset using ($inset) {
+  .time-viewport { margin-bottom: $inset; overflow: visible; }
+  .time-scroll { margin-bottom: calc(0px - $inset); }
+}
 /* #endif */
 // 条件内容使用可参与原生布局的容器，避免 Vapor 多根模板块丢失正文。
 .time-body, .time-statistics-content { width: 100%; }

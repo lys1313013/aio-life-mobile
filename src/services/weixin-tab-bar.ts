@@ -1,4 +1,3 @@
-import spacing from '../styles/spacing.json'
 import tabs from './tab-bar.generated.json'
 // #ifdef MP-WEIXIN
 import { ref } from 'vue'
@@ -63,13 +62,13 @@ export function useTabNavigation(pagePath: string) {
 // #endif
 
 // 固定定位的悬浮按钮需要避让页面内底栏；弹窗使用整个视口，不扣除底栏。
-export function tabBarInset() {
+export function isWeixinTabPage() {
   // #ifdef MP-WEIXIN
   const pages = getCurrentPages()
   const route = pages[pages.length - 1]?.route || ''
-  return tabs.some(tab => tab.pagePath === route) ? spacing.tabBarHeight : 0
+  return tabs.some(tab => tab.pagePath === route)
   // #endif
   // #ifndef MP-WEIXIN
-  return 0
+  return false
   // #endif
 }

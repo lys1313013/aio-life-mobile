@@ -110,6 +110,7 @@ test('四个微信 tab 共用页面容器：底栏在文档流，弹层全屏且
     const page = read('src/' + tab.pagePath + '.uvue');
     assert.match(page, new RegExp('<TabPage page-path="' + tab.pagePath + '">'));
     assert.doesNotMatch(page, /tabCompact/);
+    assert.match(page, /@include tab\.page-inset/);
     assert.match(page, /useTabBarScroll\(\)/);
     assert.match(page, /@scroll="onTabScroll"|onTabScroll\(event\)/);
     assert.doesNotMatch(page, /tabPageStyle|useTabPage/);
@@ -120,13 +121,20 @@ test('四个微信 tab 共用页面容器：底栏在文档流，弹层全屏且
   const bar = read('src/components/PageTabBar.uvue');
   assert.doesNotMatch(bar, /mask|blur|padding-top|position: fixed/);
   assert.match(shell, /inject\('tabSafeBottom'/);
-  for (const source of [shell, bar, read('src/styles/spacing.scss'), read('src/styles/_tab-bar.scss'), read('src/components/FloatingActionButton.uvue')]) {
+  const styles = read('src/styles/_tab-bar.scss');
+  for (const source of [bar, styles, read('src/components/FloatingActionButton.uvue')]) {
     assert.match(source, /var\(--aio-tab-safe-bottom, env\(safe-area-inset-bottom\)\)/);
   }
+  assert.match(styles, /\.ui-tab-page-inset \{\s*@include with-inset/);
+  assert.doesNotMatch(read('src/styles/spacing.scss'), /ui-tab-page-inset/);
+  for (const source of [shell, read('src/components/FloatingActionButton.uvue')]) {
+    assert.match(source, /@include tab\.with-inset using \(\$inset\)/);
+  }
   const time = read('src/pages/time/index.uvue');
-  assert.match(time, /\.time-viewport \{ margin-bottom: tab\.\$expanded-inset/);
-  assert.match(time, /\.time-scroll \{ margin-bottom: calc\(0px - tab\.\$expanded-inset\)/);
-  assert.doesNotMatch(read('src/components/TimeTimeline.uvue'), /tab\.\$expanded-inset/);
+  assert.match(time, /@include tab\.with-inset using \(\$inset\) \{\s*\.time-viewport \{ margin-bottom: \$inset/);
+  assert.match(time, /\.time-scroll \{ margin-bottom: calc\(0px - \$inset\)/);
+  assert.doesNotMatch(read('src/components/TimeTimeline.uvue'), /tab\.with-inset/);
+  assert.match(bar, /@include tab\.tablet \{ height: \$space-tabBarTabletHeight/);
   assert.match(bar, /height: \$space-tabBarHeight/);
   assert.match(bar, /inject\('tabCompact', ref\(false\)\)/);
   assert.match(bar, /'page-tab-compact': compact/);

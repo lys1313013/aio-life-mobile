@@ -260,6 +260,8 @@ async function loadUnread() {
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
+@use '../../styles/tab-bar' as tab;
+@include tab.page-inset;
 @include type-utilities('body');
 
 .profile-menu {

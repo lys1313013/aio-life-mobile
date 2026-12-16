@@ -2,7 +2,7 @@ const { test, expect } = require('./support/test');
 const { waitForMotion } = require('./support/motion');
 const { dashboardFixture } = require('./fixtures');
 const spacing = require('../../src/styles/spacing.json');
-const tabLabel = require('../../src/styles/typography.json').roles['navigation-tab'];
+const roles = require('../../src/styles/typography.json').roles;
 const colors = require('../../src/theme.json');
 const tabs = require('../../src/services/tab-bar.generated.json');
 
@@ -49,16 +49,24 @@ async function checkBar(page, bar, index, compact, inset = 0) {
   await expect(bar.getByRole('link', { name: tabs[index].text, exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(bar.locator('[aria-current="page"]')).toHaveCount(1);
   await expect(bar.locator('.uni-tabbar__label')).toHaveText(tabs.map(item => item.text));
-  const height = compact ? spacing.tabBarCompactHeight : spacing.tabBarHeight - spacing.tabBarBottom;
+  const viewport = page.viewportSize();
+  const tablet = Math.min(viewport.width, viewport.height) >= spacing.tabBarTabletMinSide && viewport.width <= spacing.tabBarTabletMaxWidth;
+  const maxWidth = tablet ? spacing.tabBarTabletMax : spacing.tabBarMax;
+  const expandedHeight = tablet ? spacing.tabBarTabletHeight : spacing.tabBarHeight;
+  const compactHeight = tablet ? spacing.tabBarTabletCompactHeight : spacing.tabBarCompactHeight;
+  const icon = tablet ? spacing.tabBarTabletIcon : spacing.tabBarIcon;
+  const compactIcon = tablet ? spacing.tabBarTabletCompactIcon : spacing.tabBarCompactIcon;
+  const tabLabel = roles[tablet ? 'label-strong' : 'navigation-tab'];
+  const height = compact ? compactHeight : expandedHeight - spacing.tabBarBottom;
+  await expect(bar.locator('.uni-tabbar__label').first()).toHaveCSS('font-size', tabLabel.size + 'px');
   await expect.poll(async () => (await bar.boundingBox())?.height).toBeCloseTo(height, 2);
   await waitForMotion(page);
   const scroll = page.locator('.ui-tab-scroll:visible > .uni-scroll-view > .uni-scroll-view');
-  await expect(scroll).toHaveCSS('scroll-padding-bottom', (spacing.tabBarHeight + inset) + 'px');
+  await expect(scroll).toHaveCSS('scroll-padding-bottom', (expandedHeight + inset) + 'px');
   const box = await bar.boundingBox();
-  const viewport = page.viewportSize();
   expect(box.x).toBeGreaterThanOrEqual(spacing.page);
-  expect(box.width).toBeLessThanOrEqual(spacing.tabBarMax);
-  const expectedWidth = Math.min(viewport.width * .8, spacing.tabBarMax) * (compact ? .85 : 1);
+  expect(box.width).toBeLessThanOrEqual(maxWidth);
+  const expectedWidth = Math.min(viewport.width * .8, maxWidth) * (compact ? .85 : 1);
   expect(box.width).toBeCloseTo(Math.max(spacing.tabBarMax * .75, expectedWidth), 1);
   expect(box.x * 2 + box.width).toBeCloseTo(viewport.width, 0);
   expect(box.y + box.height).toBeCloseTo(viewport.height - spacing.tabBarBottom - inset, 0);
@@ -91,7 +99,7 @@ async function checkBar(page, bar, index, compact, inset = 0) {
     expect(item.height).toBeGreaterThanOrEqual(spacing.controlMin);
     expect(item.width).toBeGreaterThanOrEqual(spacing.controlMin);
     expect(item.hit).toBe(true);
-    for (const size of item.icon) expect(size).toBeCloseTo(compact ? spacing.tabBarCompactIcon : spacing.tabBarIcon, 2);
+    for (const size of item.icon) expect(size).toBeCloseTo(compact ? compactIcon : icon, 2);
     expect(item.labelHeight).toBeCloseTo(tabLabel.lineHeight, 2);
     expect(item.gap).toBeCloseTo(spacing.micro, 2);
   }
@@ -166,6 +174,19 @@ for (const width of [320, 390, 440, 768, 1440]) for (const scheme of ['light', '
       await checkBar(page, bar, index, false);
       if (index === 1) await checkTimeLayout(page, normal);
       await capture(name);
+    }
+  });
+}
+
+for (const scheme of ['light', 'dark']) {
+  test(`平板横竖屏与分屏切换时底栏随可用空间调整 ${scheme}`, async ({ page, apiMock }) => {
+    await openHome(page, apiMock, 768, scheme);
+    const bar = page.getByRole('navigation', { name: '底部导航' });
+    for (const [width, height] of [[768, 1024], [1024, 768], [512, 768], [844, 390]]) {
+      await page.setViewportSize({ width, height });
+      const box = await checkBar(page, bar, 0, false);
+      expect(box.width).toBe(width === 768 || width === 1024 ? spacing.tabBarTabletMax : spacing.tabBarMax);
+      await page.screenshot({ path: `artifacts/tab-glass/${width}x${height}-${scheme}.png` });
     }
   });
 }

@@ -12,6 +12,7 @@ import { isDark } from './theme.ts'
 // #endif
 // #ifdef WEB || MP-WEIXIN
 import { onHide, onShow } from '@dcloudio/uni-app'
+import { tabBarHeight } from './navigation-layout.ts'
 import tabs from './tab-bar.generated.json'
 
 function routeIndex() {
@@ -150,12 +151,13 @@ export function useTabBarScroll() {
   // 拖动时的下边缘以可见底栏的上沿为准，App 的原生栏已在页面视口之外。
   function tabBarInset() {
     // #ifdef WEB || MP-WEIXIN
-    const height = tabCompact.value ? spacing.tabBarCompactHeight + spacing.tabBarBottom : spacing.tabBarHeight
+    const info = uni.getWindowInfo()
+    const height = tabBarHeight(info, spacing, tabCompact.value)
     // #ifdef MP-WEIXIN
     return height + safeBottom.value
     // #endif
     // #ifdef WEB
-    return height + (uni.getWindowInfo().safeAreaInsets?.bottom || 0)
+    return height + (info.safeAreaInsets?.bottom || 0)
     // #endif
     // #endif
     // #ifdef APP

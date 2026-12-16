@@ -32,9 +32,7 @@ for (const [name, value] of Object.entries({xs:vars.detail, sm:vars.inline, md:v
   for (const [side, prop] of Object.entries({mt:'margin-top', mb:'margin-bottom', ml:'margin-left', mr:'margin-right'})) rules[`ui-${side}-${name}`] = `${prop}: ${value};`;
 }
 const tokens = '/* Generated from spacing.json. Do not hand edit. */\n' + Object.entries(s).map(([key,value])=>`$space-${key}: ${value}px;`).join('\n') + '\n';
-// 滚动时内容可从玻璃底栏下方经过，最后一行必须能完整滚入可点击区域。
-const tabInset = `/* #ifdef WEB || MP-WEIXIN */\n.ui-tab-page-inset { padding-bottom: calc(${vars.page} + ${vars.tabBarHeight} + var(--aio-tab-safe-bottom, env(safe-area-inset-bottom))); }\n/* #endif */\n`;
-const text = "/* Generated utility styles. Every spacing value references a shared variable. */\n@use './spacing-tokens' as *;\n" + Object.entries(rules).map(([name, body]) => `.${name} { ${body} }`).join('\n') + '\n' + tabInset;
+const text = "/* Generated utility styles. Every spacing value references a shared variable. */\n@use './spacing-tokens' as *;\n" + Object.entries(rules).map(([name, body]) => `.${name} { ${body} }`).join('\n') + '\n';
 for (const [name, source] of [['_spacing-tokens.scss', tokens], ['spacing.scss', text]]) {
  const file = path.join(root, 'src/styles', name);
  if (process.argv.includes('--check')) {

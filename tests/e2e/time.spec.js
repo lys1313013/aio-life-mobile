@@ -849,7 +849,9 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     const lastRecord = page.getByRole('button', { name: /^编辑记录 一分钟回顾(?:，|$)/ });
     await lastRecord.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
     const scrollTop = await page.locator('.tab-scroll > .uni-scroll-view > .uni-scroll-view').evaluate(el => el.scrollTop);
-    const visibleHeight = scrollTop >= spacing.page * 2 ? spacing.tabBarCompactHeight : spacing.tabBarHeight - spacing.tabBarBottom;
+    const expandedHeight = width === 768 ? spacing.tabBarTabletHeight : spacing.tabBarHeight;
+    const compactHeight = width === 768 ? spacing.tabBarTabletCompactHeight : spacing.tabBarCompactHeight;
+    const visibleHeight = scrollTop >= spacing.page * 2 ? compactHeight : expandedHeight - spacing.tabBarBottom;
     await expect.poll(async () => (await tabbar.boundingBox())?.height).toBeCloseTo(visibleHeight, 2);
     await waitForMotion(page);
     const before = { track: trackBeforeScroll, tabbar: await tabbar.boundingBox(), add: addBeforeScroll };

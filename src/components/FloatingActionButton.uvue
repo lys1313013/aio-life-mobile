@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import spacing from '../styles/spacing.json'
 import { useWindowResize } from '../services/window-resize.ts'
-import { tabBarInset } from '../services/weixin-tab-bar.ts'
+import { isWeixinTabPage } from '../services/weixin-tab-bar.ts'
 import AppIcon from './AppIcon.uvue'
 import { isDark, themeClass } from '../services/theme.ts'
 const props = withDefaults(
@@ -17,7 +17,7 @@ const props = withDefaults(
   { label: '新增', disabled: false, loading: false, bottom: spacing.page, right: spacing.page + spacing.inline },
 )
 const emit = defineEmits(['click'])
-const tabInset = tabBarInset()
+const onTabPage = isWeixinTabPage()
 const viewportWidth = ref(uni.getWindowInfo().windowWidth)
 useWindowResize(() => { viewportWidth.value = uni.getWindowInfo().windowWidth })
 // 与 MobilePage 的 ui-page-inset 共用 contentMax，保留原有页内偏移。
@@ -29,7 +29,8 @@ function activate() {
 <template>
   <view
     class="floating-action-anchor"
-    :style="{ bottom: (bottom + tabInset) + 'px', right: contentRight + 'px' }"
+    :class="{ 'floating-action-tab': onTabPage }"
+    :style="{ bottom: bottom + 'px', right: contentRight + 'px' }"
   >
     <button
       role="button"
@@ -59,6 +60,7 @@ function activate() {
 @use '../styles/theme-tokens' as *;
 @use '../styles/typography' as *;
 @use '../styles/floating-action';
+@use '../styles/tab-bar' as tab;
 @include type-utilities('body');
 
 /* 放在页面滚动容器外；相对于已扣除原生 tabBar / 安全区的页面定位。 */
@@ -73,6 +75,9 @@ function activate() {
 .floating-action-anchor {
   position: fixed;
   margin-bottom: var(--aio-tab-safe-bottom, env(safe-area-inset-bottom));
+}
+.floating-action-tab {
+  @include tab.with-inset using ($inset) { margin-bottom: $inset; }
 }
 /* #endif */
 .floating-action {

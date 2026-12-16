@@ -15,6 +15,14 @@ export function navigationLayout(windowInfo, capsule, spacing) {
   return { statusBarHeight, navigationHeight, rightInset };
 }
 
+// 与 _tab-bar.scss 的 tablet 断点保持一致，返回包含悬空间距的高度。
+export function tabBarHeight(info, spacing, compact = false) {
+  const tablet = info.windowWidth >= spacing.tabBarTabletMinSide
+    && info.windowHeight >= spacing.tabBarTabletMinSide && info.windowWidth <= spacing.tabBarTabletMaxWidth;
+  if (compact) return (tablet ? spacing.tabBarTabletCompactHeight : spacing.tabBarCompactHeight) + spacing.tabBarBottom;
+  return tablet ? spacing.tabBarTabletHeight : spacing.tabBarHeight;
+}
+
 // 微信只报告安全区，手势条淡出时尺寸可能不变。先扣掉窗口外的部分，
 // 再给悬浮底栏保留至少一半的手势区，限制大安全区下的下移量。
 export function weixinTabSafeBottom(info, spacing) {

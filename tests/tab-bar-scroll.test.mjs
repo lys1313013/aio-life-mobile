@@ -12,7 +12,7 @@ const spacing = require('../src/styles/spacing.json')
 const tabs = require('../src/services/tab-bar.generated.json')
 const source = readFileSync('src/services/tab-bar-scroll.ts', 'utf8')
 const layout = readFileSync('src/services/navigation-layout.ts', 'utf8')
-const { weixinTabSafeBottom } = await import('data:text/javascript;base64,' + Buffer.from(layout).toString('base64'))
+const { weixinTabSafeBottom, tabBarHeight } = await import('data:text/javascript;base64,' + Buffer.from(layout).toString('base64'))
 
 function compile(platform) {
   const context = initScopedPreContext(platform, {}, undefined, true).preUVueContext
@@ -23,11 +23,11 @@ function compile(platform) {
 function navigation(info = { screenHeight: 844, screenTop: 0, windowHeight: 844, safeAreaInsets: { bottom: 34 } }) {
   const hooks = {}
   let route
-  const service = new Function('ref', 'spacing', 'tabs', 'onShow', 'onHide', 'provide', 'getCurrentPages', 'uni', 'onResize', 'weixinTabSafeBottom',
+  const service = new Function('ref', 'spacing', 'tabs', 'onShow', 'onHide', 'provide', 'getCurrentPages', 'uni', 'onResize', 'weixinTabSafeBottom', 'tabBarHeight',
     compile('mp-weixin') + '\nreturn { useTabBarScroll, createTabScrollState }')(
     ref, spacing, tabs, fn => { hooks.show = fn }, fn => { hooks.hide = fn },
     (key, value) => { hooks[key] = value }, () => [{ route }],
-    { getWindowInfo: () => info }, fn => { hooks.resize = fn }, weixinTabSafeBottom)
+    { getWindowInfo: () => info }, fn => { hooks.resize = fn }, weixinTabSafeBottom, tabBarHeight)
   return {
     create: service.createTabScrollState,
     page(index) {
@@ -138,10 +138,34 @@ test('微信切页只移动选中项，四页共用尺寸，隐藏页和新页�
   assert.equal(home.tabCompact.value, true)
 })
 
-test('底栏两种尺寸都给图标和文字留出至少 44px 的触控区', () => {
-  const label = require('../src/styles/typography.json').roles['navigation-tab']
-  for (const [height, icon] of [[spacing.tabBarHeight - spacing.tabBarBottom, spacing.tabBarIcon],
-    [spacing.tabBarCompactHeight, spacing.tabBarCompactIcon]]) {
+test('微信平板横竖屏和分屏切换时，拖动边界跟随底栏收放和安全区', () => {
+  const info = { windowWidth: 768, windowHeight: 1024, safeAreaInsets: { bottom: 20 } }
+  const home = navigation(info).page(0)
+  home.show()
+  assert.equal(home.tabBarInset(), spacing.tabBarTabletHeight + 10)
+  home.onTabScroll({ detail: { scrollTop: 90 } })
+  for (const [width, height, expected] of [
+    [1024, 768, spacing.tabBarTabletCompactHeight],
+    [512, 768, spacing.tabBarCompactHeight],
+    [844, 390, spacing.tabBarCompactHeight],
+    [1376, 1032, spacing.tabBarTabletCompactHeight],
+    [1440, 900, spacing.tabBarCompactHeight],
+  ]) {
+    info.windowWidth = width
+    info.windowHeight = height
+    home.resize()
+    assert.equal(home.tabBarInset(), expected + spacing.tabBarBottom + 10)
+  }
+})
+
+test('手机和平板底栏收放时都给图标和文字留出至少 44px 的触控区', () => {
+  const roles = require('../src/styles/typography.json').roles
+  for (const [height, icon, label] of [
+    [spacing.tabBarHeight - spacing.tabBarBottom, spacing.tabBarIcon, roles['navigation-tab']],
+    [spacing.tabBarCompactHeight, spacing.tabBarCompactIcon, roles['navigation-tab']],
+    [spacing.tabBarTabletHeight - spacing.tabBarBottom, spacing.tabBarTabletIcon, roles['label-strong']],
+    [spacing.tabBarTabletCompactHeight, spacing.tabBarTabletCompactIcon, roles['label-strong']],
+  ]) {
     const target = height - spacing.micro * 2
     assert.ok(target >= spacing.controlMin)
     assert.ok(target - 2 * spacing.tight >= icon + spacing.micro + label.lineHeight)

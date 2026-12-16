@@ -3,13 +3,32 @@
 @use './theme-tokens' as *;
 @use './typography' as *;
 
-$height: $space-tabBarHeight - $space-tabBarBottom;
-$expanded-inset: calc($space-tabBarHeight + var(--aio-tab-safe-bottom, env(safe-area-inset-bottom)));
 $min-width: $space-tabBarMax * .75;
 $width-ratio: .8;
 $compact-x: .85;
-$compact-y: math.div($space-tabBarCompactHeight, $height);
-$icon-scale: math.div($space-tabBarCompactIcon, $space-tabBarIcon);
+
+// 与 navigation-layout.ts 的 tabBarHeight 一致，手机横屏仍用小尺寸。
+@mixin tablet {
+  @media (min-width: $space-tabBarTabletMinSide) and (min-height: $space-tabBarTabletMinSide) and (max-width: $space-tabBarTabletMaxWidth) {
+    @content;
+  }
+}
+
+// 列表、时间轴和悬浮按钮始终按展开高度避让，不跟随收放动画跳动。
+@mixin with-inset {
+  $safe: var(--aio-tab-safe-bottom, env(safe-area-inset-bottom));
+  @content(calc($space-tabBarHeight + $safe));
+  @include tablet { @content(calc($space-tabBarTabletHeight + $safe)); }
+}
+
+// 仅四个 Tab 页需要末行占位，避免在每份通用间距样式中重复输出。
+@mixin page-inset {
+  /* #ifdef WEB || MP-WEIXIN */
+  .ui-tab-page-inset {
+    @include with-inset using ($inset) { padding-bottom: calc($space-page + $inset); }
+  }
+  /* #endif */
+}
 
 // 所有部件共用同一条无回弹曲线，反向滑动时从当前帧接续。
 @mixin motion {
@@ -26,26 +45,40 @@ $icon-scale: math.div($space-tabBarCompactIcon, $space-tabBarIcon);
   width: $width-ratio * 100%;
   min-width: $min-width;
   max-width: $space-tabBarMax;
-  height: $height;
+  height: $space-tabBarHeight - $space-tabBarBottom;
   padding: $space-micro $space-detail;
   border-radius: $space-tabBarHeight;
   transform-origin: center bottom;
   transform: scale(1);
   @include motion;
+  @include surface;
+  @include tablet {
+    max-width: $space-tabBarTabletMax;
+    height: $space-tabBarTabletHeight - $space-tabBarBottom;
+  }
 }
 
-@mixin compact {
-  --aio-tab-x: #{$compact-x};
+@mixin compact-size($height, $compact-height, $icon, $compact-icon, $role) {
+  $compact-y: math.div($compact-height, $height - $space-tabBarBottom);
+  $icon-scale: math.div($compact-icon, $icon);
   transform: scale(var(--aio-tab-x), $compact-y);
 
   // 抵消外层的非等比缩放，保持图标正方形、文字原字号和图文间距。
-  $icon-center: math.div(type-line('navigation-tab') + $space-micro, 2);
-  $label-center: math.div($space-tabBarIcon + $space-micro, 2);
-  $compact-label-center: math.div($space-tabBarCompactIcon + $space-micro, 2);
+  $icon-center: math.div(type-line($role) + $space-micro, 2);
+  $label-center: math.div($icon + $space-micro, 2);
+  $compact-label-center: math.div($compact-icon + $space-micro, 2);
   --aio-tab-icon-transform: translateY(#{$icon-center - math.div($icon-center, $compact-y)})
     scale(calc(#{$icon-scale} / var(--aio-tab-x)), #{math.div($icon-scale, $compact-y)});
   --aio-tab-label-transform: translateY(#{math.div($compact-label-center, $compact-y) - $label-center})
     scale(calc(1 / var(--aio-tab-x)), #{math.div(1, $compact-y)});
+}
+
+@mixin compact {
+  --aio-tab-x: #{$compact-x};
+  @include compact-size($space-tabBarHeight, $space-tabBarCompactHeight, $space-tabBarIcon, $space-tabBarCompactIcon, 'navigation-tab');
+  @include tablet {
+    @include compact-size($space-tabBarTabletHeight, $space-tabBarTabletCompactHeight, $space-tabBarTabletIcon, $space-tabBarTabletCompactIcon, 'label-strong');
+  }
 
   // 窄屏按最小宽度与可用宽度之比收缩。不能相除两个长度的内核按小屏宽度保守收缩。
   @media (max-width: math.div($min-width, $width-ratio * $compact-x)) {
@@ -61,11 +94,17 @@ $icon-scale: math.div($space-tabBarCompactIcon, $space-tabBarIcon);
   height: $space-tabBarIcon !important;
   transform: var(--aio-tab-icon-transform, translateY(0) scale(1));
   @include motion;
+  @include tablet {
+    width: $space-tabBarTabletIcon !important;
+    height: $space-tabBarTabletIcon !important;
+  }
 }
 
-@mixin label {
+@mixin label($priority: null) {
   transform: var(--aio-tab-label-transform, translateY(0) scale(1));
   @include motion;
+  @include type-style('navigation-tab', $priority);
+  @include tablet { @include type-style('label-strong', $priority); }
 }
 
 // 中性半透明玻璃，背景色来自实际滚动的内容。无模糊能力时适当加深底色保证可读。

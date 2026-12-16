@@ -27,6 +27,13 @@
   "tabBarCompactHeight": 48,
   "tabBarIcon": 22,
   "tabBarCompactIcon": 20,
+  "tabBarTabletMinSide": 600,
+  "tabBarTabletMaxWidth": 1400,
+  "tabBarTabletMax": 416,
+  "tabBarTabletHeight": 70,
+  "tabBarTabletCompactHeight": 58,
+  "tabBarTabletIcon": 28,
+  "tabBarTabletCompactIcon": 26,
   "switchTrackWidth": 36,
   "switchTrackHeight": 20,
   "switchThumb": 16

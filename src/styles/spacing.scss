@@ -63,6 +63,3 @@
 .ui-mb-modal { margin-bottom: $space-modal; }
 .ui-ml-modal { margin-left: $space-modal; }
 .ui-mr-modal { margin-right: $space-modal; }
-/* #ifdef WEB || MP-WEIXIN */
-.ui-tab-page-inset { padding-bottom: calc($space-page + $space-tabBarHeight + var(--aio-tab-safe-bottom, env(safe-area-inset-bottom))); }
-/* #endif */

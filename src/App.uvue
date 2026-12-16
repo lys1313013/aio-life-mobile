@@ -171,11 +171,10 @@ onHide(invalidateUnlocks)
 page { min-height: 100%; }
 // 框架自带的导航仍负责路由。原生栏有内联尺寸和底部安全区，视觉层只计算一次。
 :global(.uni-tabbar) {
-  @include tab.row;
   margin: 0 auto;
   bottom: calc($space-tabBarBottom + env(safe-area-inset-bottom)) !important;
   padding-bottom: $space-micro !important;
-  @include tab.surface;
+  @include tab.row;
 }
 :global(.uni-tabbar-border) { display: none; }
 :global(.uni-tabbar::before) {
@@ -202,9 +201,8 @@ page { min-height: 100%; }
 :global(.uni-tabbar__bd) { height: 100% !important; }
 :global(.uni-tabbar__icon) { @include tab.icon; }
 :global(.uni-tabbar__label) {
-  @include tab.label;
-  @include type-style('navigation-tab', !important);
   margin-top: $space-micro !important;
+  @include tab.label(!important);
 }
 @media (prefers-reduced-motion: reduce) {
   :global(.uni-tabbar), :global(.uni-tabbar::before),
@@ -247,7 +245,7 @@ page { min-height: 100%; }
 // H5 实际滚动节点在 scroll-view 内两层。自动定位与键盘聚焦要避开底栏，
 // 仅作用于穿过底栏的主滚动区，避免影响时间轴等内嵌滚动容器。
 :global(.ui-tab-scroll > .uni-scroll-view > .uni-scroll-view) {
-  scroll-padding-bottom: tab.$expanded-inset;
+  @include tab.with-inset using ($inset) { scroll-padding-bottom: $inset; }
 }
 /* #endif */
 .navigation-button, .date-step, .text-action, .signout-button, .icon-button, .primary-button, .cancel-button, .confirm-button, .retry-button { @include borderless-button; }

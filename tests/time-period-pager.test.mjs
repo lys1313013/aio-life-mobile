@@ -17,7 +17,7 @@ test('微信首次时间轴按导航换行、胶囊和安全区占满正文，�
     [{ windowWidth: 390, windowHeight: 844, statusBarHeight: 47, safeAreaInsets: { bottom: 34 } },
       { top: 53, height: 32, width: 87, left: 296, right: 383 }, 629],
     [{ windowWidth: 768, windowHeight: 1024, statusBarHeight: 24, safeAreaInsets: { bottom: 20 } },
-      { top: 32, height: 32, width: 87, left: 660, right: 747 }, 880],
+      { top: 32, height: 32, width: 87, left: 660, right: 747 }, 868],
     [{ windowWidth: 1440, windowHeight: 900, statusBarHeight: 0 },
       { top: 6, height: 32, width: 87, left: 1346, right: 1433 }, 794],
   ]) assert.equal(initialTimeViewportHeight(windowInfo, capsule), expected)
