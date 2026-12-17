@@ -97,6 +97,7 @@ Android 真机测试包使用 `npm run build:android`。它从当前源码生成
 | `npm run e2e:check` | E2E 统一入口、诊断与历史脆弱写法预算检查 |
 | `npm run test:commit` | 提交前依次执行单元/规范、完整 H5 E2E、微信构建与包体检查 |
 | `node tests/wechat-ui/run.mjs` | 在独立测试副本模拟微信登录分支，不调用真实微信 |
+| `node tests/wechat-ui/modal-keyboard.mjs` | 在隔离的 H5 副本模拟微信键盘高度，检查时迹两个独立输入框、原生选区、切换与保存、首次弹键盘及遮挡边界、背景与滚动位置、连续回车、运动子弹窗和闪念输入 |
 
 日常开发按需运行受影响用例；准备提交最终代码时执行一次 `npm run test:commit`，纯文档或注释修改只检查差异。该入口是手动命令，不是自动 Git hook，也不会提交代码。E2E 已包含 H5 构建，无需重复执行 `npm run build`；运行前释放 5180 端口，测试不复用开发服务器或历史预览。微信授权分支另做专项模拟，视觉改动检查手机、平板、桌面及深浅主题。
 
