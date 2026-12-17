@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { parse } from '@vue/compiler-dom';
 import { androidModulePlan } from '../scripts/android-native-modules.mjs';
 import { assertAndroidStyles } from '../scripts/check-android-styles.mjs';
 
@@ -40,4 +42,31 @@ test('Android Vapor rejects nullish results in compiled dynamic style bindings',
     vue.setSharedDataStyle(row, 8, cellColor(answer !== void 0));
     vue.setSharedData(layer, 9, undefined);
   `));
+});
+
+test('MobileButton 在 Android Vapor 的表面、加载图标和文字样式始终传递对象', () => {
+  const source = readFileSync(new URL('../src/components/MobileButton.uvue', import.meta.url), 'utf8');
+  const bindings = new Map();
+  function visit(node) {
+    const style = node.props?.find(prop => prop.name === 'bind' && prop.arg?.content === 'style');
+    if (style) {
+      const name = node.props.find(prop => prop.name === 'class').value.content;
+      bindings.set(name, new Function('quietPill', 'primaryPill', 'ghostDanger', 'backgroundColor',
+        'pillBorderColor', 'foregroundColor', 'return (' + style.exp.content + ')'));
+    }
+    for (const child of node.children || []) visit(child);
+  }
+  visit(parse(source.split('<template>')[1].split('</template>')[0]));
+  const render = (quiet, primary, danger) => {
+    const style = name => bindings.get('mobile-button-' + name)(quiet, primary, danger, 'bg', 'border', 'text');
+    return [style('compact-surface'), style('spinner'), style('label')];
+  };
+  assert.deepEqual(render(false, false, false), [{ backgroundColor: 'bg' }, {}, {}]);
+  assert.deepEqual(render(true, false, false), [{}, {}, { color: 'text' }]);
+  assert.deepEqual(render(false, true, false), [
+    { backgroundColor: 'bg', borderColor: 'border' },
+    { borderColor: 'border', borderTopColor: 'text' },
+    { color: 'text' },
+  ]);
+  assert.deepEqual(render(false, false, true), [{ backgroundColor: 'bg' }, {}, { color: 'text' }]);
 });

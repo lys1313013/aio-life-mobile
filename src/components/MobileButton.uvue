@@ -91,11 +91,11 @@ function activate() {
         'mobile-button-pill-quiet-dark': quietPill && isDark,
         'mobile-button-popover-surface': popoverAction,
       }"
-      :style="quietPill ? undefined : { backgroundColor, borderColor: primaryPill ? pillBorderColor : undefined }" aria-hidden="true" />
+      :style="quietPill ? {} : primaryPill ? { backgroundColor, borderColor: pillBorderColor } : { backgroundColor }" aria-hidden="true" />
     <view v-if="loading || successIcon" class="mobile-button-loading" aria-hidden="true"
       :class="{ 'mobile-button-glyph': successIcon, 'mobile-button-glyph-hidden': !loading, 'mobile-button-glyph-pending': successIcon && loading }">
       <view class="mobile-button-spinner"
-        :style="primaryPill ? { borderColor: pillBorderColor, borderTopColor: foregroundColor } : undefined"
+        :style="primaryPill ? { borderColor: pillBorderColor, borderTopColor: foregroundColor } : {}"
         :class="{ 'mobile-button-spinner-muted': variant === 'ghost' || (variant === 'quiet' && !danger), 'mobile-button-spinner-paused': !loading }" />
     </view>
     <view v-if="successIcon" class="mobile-button-success mobile-button-glyph" aria-hidden="true"
@@ -117,7 +117,7 @@ function activate() {
     />
     <slot v-else-if="!icon"><text
       class="mobile-button-label"
-      :style="ghostDanger || quietPill || primaryPill ? { color: foregroundColor } : undefined"
+      :style="ghostDanger || quietPill || primaryPill ? { color: foregroundColor } : {}"
       :class="[
         { 'mobile-button-label-muted': !danger && (variant === 'quiet' || variant === 'ghost'), 'mobile-button-label-pill': pill },
         themeClass({ 'mobile-button-label-muted': !danger && (variant === 'quiet' || variant === 'ghost') }, appearance),
