@@ -76,7 +76,7 @@ test('四个底栏各自绑定本页选中态，只有发起页更新忙碌状�
   const bars = tabs.map(({ pagePath }) => {
     h.markTabReady(pagePath);
     return setup(() => ({ pagePath }), computed, ref, (name, fallback) => {
-      assert.equal(name, 'tabCompact');
+      assert.ok(['tabCompact', 'tabSlideOffset'].includes(name));
       return fallback;
     }, tabs, h.useTabNavigation);
   });
@@ -127,7 +127,7 @@ test('切后台和超时均释放锁，旧回调不能释放新请求或重复�
   assert.equal(h.switching.value, false);
 });
 
-test('微信选中背景固定在本页位置，无跨页过渡，不裁切也不遮住图文', () => {
+test('微信选中背景从来源格滑到本页并回弹，不裁切、不遮住图文，减少动态效果时直接到位', () => {
   const { template, styles } = parse(read('src/components/PageTabBar.uvue')).descriptor;
   const row = template.ast.children[0].children[0];
   const classes = row.children.map(el => el.props.find(prop => prop.name === 'class')?.value.content);
@@ -140,7 +140,12 @@ test('微信选中背景固定在本页位置，无跨页过渡，不裁切也�
   assert.match(css, /\.page-tab-item\s*\{[^}]*z-index: 1;/);
   assert.match(template.content, /item.pagePath === pagePath/);
   assert.match(template.content, /left: activeIndex \* 100 \/ tabs.length/);
+  assert.match(template.content, /'page-tab-slide': slideOffset !== 0/);
+  assert.match(template.content, /'--aio-tab-from': slideOffset \* 100 \+ '%'/);
+  assert.match(css, /\.page-tab-slide\s*\{\s*animation: page-tab-arrive 320ms cubic-bezier\(\.22, \.86, \.28, 1\.08\)/);
+  assert.match(css, /@keyframes page-tab-arrive\s*\{\s*from \{ transform: translateX\(var\(--aio-tab-from\)\); \}\s*to \{ transform: translateX\(0\); \}/);
   assert.doesNotMatch(css, /\.page-tab-position\s*\{[^}]*transition/);
+  assert.match(css, /prefers-reduced-motion: reduce[\s\S]+\.page-tab-slide[^}]*animation: none/);
   assert.match(css, /prefers-reduced-motion: reduce[\s\S]+\.page-tab-row[^}]*transition: none/);
 });
 

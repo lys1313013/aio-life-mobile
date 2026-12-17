@@ -6,7 +6,8 @@ import { isDark, tabIconPath, themeClass } from '../services/theme.ts'
 import { useTabNavigation } from '../services/weixin-tab-bar.ts'
 const props = defineProps<{ pagePath: string }>()
 const compact = inject('tabCompact', ref(false))
-// 图标、底色和可访问状态始终跟随所属面板，隐藏时也无需更新选中项。
+const slideOffset = inject('tabSlideOffset', ref(0))
+// 只有玻璃片移动，图标、文字和可访问状态始终跟随所属面板。
 const activeIndex = computed(() => tabs.findIndex(item => item.pagePath === props.pagePath))
 const palette = computed(() => isDark.value ? colors.dark : colors.light)
 const { switching, switchTab } = useTabNavigation(props.pagePath)
@@ -15,7 +16,8 @@ const { switching, switchTab } = useTabNavigation(props.pagePath)
   <view class="page-tab-bar" role="navigation" aria-label="底部导航">
     <view class="page-tab-row" :class="[themeClass('page-tab-row'), { 'page-tab-compact': compact }]">
       <view class="page-tab-track" aria-hidden="true">
-        <view class="page-tab-position" :style="{ width: 100 / tabs.length + '%', left: activeIndex * 100 / tabs.length + '%' }">
+        <view class="page-tab-position" :class="{ 'page-tab-slide': slideOffset !== 0 }"
+          :style="{ width: 100 / tabs.length + '%', left: activeIndex * 100 / tabs.length + '%', '--aio-tab-from': slideOffset * 100 + '%' }">
           <view class="page-tab-selection" :class="themeClass('page-tab-selection')" />
         </view>
       </view>
@@ -66,12 +68,19 @@ const { switching, switchTab } = useTabNavigation(props.pagePath)
   height: 100%;
   overflow: visible;
 }
+// 用一整格的宽度计算位移，收放和平板布局下都与按钮中心对齐。
+.page-tab-slide { animation: page-tab-arrive 320ms cubic-bezier(.22, .86, .28, 1.08); }
+@keyframes page-tab-arrive {
+  from { transform: translateX(var(--aio-tab-from)); }
+  to { transform: translateX(0); }
+}
 .page-tab-selection { position: absolute; top: $space-tight; bottom: $space-tight; left: $space-detail; right: $space-detail; @include tab.selection; }
 .page-tab-selection-dark { @include tab.selection(true); }
 .page-tab-item { position: relative; z-index: 1; display: flex; flex: 1; min-height: $space-controlMin; align-items: center; justify-content: center; flex-direction: column; }
 .page-tab-icon { position: relative; display: block; @include tab.icon; }
 .page-tab-label { position: relative; margin-top: $space-micro; @include tab.label; }
 @media (prefers-reduced-motion: reduce) {
+  .page-tab-slide { animation: none; }
   .page-tab-row, .page-tab-icon, .page-tab-label { transition: none; }
 }
 </style>

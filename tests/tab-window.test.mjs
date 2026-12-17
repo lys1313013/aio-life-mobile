@@ -74,6 +74,7 @@ function harness(device = 'android', platform = 'mp-weixin') {
   function entry(path) {
     const page = hooks = {}
     const context = provides = new Map()
+    const slides = new Map()
     runtime.useTabEntry(path)
     const { host } = runtime.useTabWindow()
     function run(name, event) { page[name].forEach(fn => fn(event)) }
@@ -81,6 +82,7 @@ function harness(device = 'android', platform = 'mp-weixin') {
       provides = new Map(context)
       const panel = hooks = {}
       const tab = runtime.useTabPanel(target)
+      if (mp) slides.set(target, provides.get('tabSlideOffset'))
       for (const name of ['Show', 'Hide', 'Ready', 'Unload', 'Resize']) {
         tab['on' + name](() => events.push(target + ':' + name))
       }
@@ -88,7 +90,7 @@ function harness(device = 'android', platform = 'mp-weixin') {
       panel.mount.forEach(fn => fn())
       return () => panel.unmount.forEach(fn => fn())
     }
-    return { host, mount, run, current: () => host.current.value }
+    return { host, mount, run, current: () => host.current.value, slide: target => slides.get(target).value }
   }
   return { ...bar, ...lock, ...runtime, entry, native, events, notices, timeouts, session, menuVisualState, state, jobs,
     tick() {
@@ -147,6 +149,51 @@ test('安卓四个入口都能直达。首访等面板挂载，反复切换只�
   }
 })
 
+test('同窗首访、预加载和快速往返只让目标胶囊从上个可见标签滑入，返回前台不重播', () => {
+  const h = harness(), page = h.entry(home)
+  page.run('show')
+  page.mount(home)
+  page.mount(time)
+  page.mount(life)
+  const offsets = () => tabs.map(tab => page.slide(tab.pagePath))
+  h.useTabNavigation(home).switchTab(3)
+  assert.equal(page.slide(home), 0)
+  page.mount(profile)
+  assert.deepEqual(offsets(), [0, 0, 0, -3])
+  h.useTabNavigation(profile).switchTab(1)
+  assert.deepEqual(offsets(), [0, 2, 0, 0])
+  h.useTabNavigation(time).switchTab(3)
+  assert.deepEqual(offsets(), [0, 0, 0, -2])
+  page.run('hide')
+  page.run('show')
+  assert.deepEqual(offsets(), [0, 0, 0, 0])
+  assert.deepEqual(h.native, [])
+  assert.equal(h.timeouts.size, 0)
+})
+
+test('微信原生切换在首访绘制前确定起点，缓存页再次显示时按实际方向重播，重建后清零', () => {
+  const h = harness('ios'), first = h.entry(life)
+  first.mount(life)
+  first.run('show')
+  assert.equal(first.slide(life), 0)
+  h.useTabNavigation(life).switchTab(1)
+  first.run('hide')
+  const second = h.entry(time)
+  second.mount(time)
+  assert.equal(second.slide(time), 1)
+  second.run('show')
+  h.useTabNavigation(time).switchTab(2)
+  second.run('hide')
+  first.run('show')
+  assert.equal(first.slide(life), -1)
+  assert.equal(second.slide(time), 0)
+  first.run('unload')
+  second.run('unload')
+  const next = h.entry(home)
+  next.mount(home)
+  assert.equal(next.slide(home), 0)
+})
+
 test('菜单校验先于同窗切换。取消解锁仍在原页，授权成功后只进入目标一次', async () => {
   const app = read('src/App.uvue')
   assert.match(app, /installUnlockLifecycle\(needsMenuCheck, checkMenuAccess\)[\s\S]+installWeixinTabSwitch\(\)/)
@@ -164,6 +211,7 @@ test('菜单校验先于同窗切换。取消解锁仍在原页，授权成功�
   h.cancelUnlock()
   await flush()
   assert.equal(page.current(), home)
+  assert.equal(page.slide(home), 0)
   assert.equal(nav.switching.value, false)
   assert.deepEqual(h.notices, [])
   nav.switchTab(1)
@@ -173,6 +221,7 @@ test('菜单校验先于同窗切换。取消解锁仍在原页，授权成功�
   h.markTabReady(time)
   assert.equal(nav.switching.value, true)
   page.mount(time)
+  assert.equal(page.slide(time), -1)
   assert.equal(nav.switching.value, false)
   assert.equal(h.timeouts.size, 0)
   assert.deepEqual(h.events, [home + ':Show', home + ':Hide', time + ':Show'])
@@ -195,6 +244,7 @@ test('离开、切后台或超时会撤销等待中的首访，迟到的挂载�
     assert.equal(h.timeouts.size, 0)
     page.mount(time)
     page.run('show')
+    assert.equal(page.slide(time), 0)
     assert.equal(page.current(), home)
     assert.equal(h.events.includes(time + ':Show'), false)
     assert.deepEqual(h.notices, reason === 'timeout' ? ['切换失败，请重试'] : [])

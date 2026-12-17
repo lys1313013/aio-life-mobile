@@ -114,6 +114,25 @@ let installed = false
 let android = false
 let nativeTarget = ''
 
+// 原生切页会更换窗口。只记住实际显示过的标签，不让预加载或被拦截的跳转改变起点。
+let lastShown: { index: number } | null = null
+function provideTabSlide(panel: Panel, pagePath: string, initial: boolean) {
+  const item = { index: tabs.findIndex(tab => tab.pagePath === pagePath) }
+  const offset = () => lastShown ? lastShown.index - item.index : 0
+  // 原生首访在底栏初次绘制前就给出起点。同窗面板等到真正显示时再播放。
+  const slide = ref(initial ? offset() : 0)
+  provide('tabSlideOffset', slide)
+  panel.show.push(() => {
+    if (lastShown === item) return
+    slide.value = offset()
+    lastShown = item
+  })
+  panel.hide.add(() => { slide.value = 0 })
+  panel.unload.push(() => {
+    if (lastShown === item) lastShown = null
+  })
+}
+
 export function installWeixinTabSwitch() {
   if (installed) return
   installed = true
@@ -179,12 +198,16 @@ export function useTabWindow() {
 export function useTabPanel(pagePath: string) {
   const { host, refreshTheme } = useTabWindow()
   const panel: Panel = { show: [], hide: new Set(), ready: [], resize: [], unload: [] }
+  const initial = host.current.value === pagePath
+  // #ifdef MP-WEIXIN
+  provideTabSlide(panel, pagePath, initial)
+  // #endif
   provide(hideKey, panel.hide)
   onMounted(() => host.attach(pagePath, panel))
   onBeforeUnmount(() => host.detach(pagePath))
   return {
     pagePath,
-    initial: host.current.value === pagePath,
+    initial,
     preload: host.preload,
     refreshTheme,
     onShow(run: Handler) { panel.show.push(run) },
