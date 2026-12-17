@@ -167,7 +167,25 @@ await click(page,'API Key');await click(page,'新增');await page.locator('[aria
 await openProfileEntry(page,'管理与配置');state.failPath='/api/user-center/list';await click(page,'用户中心');await expect(page.getByRole('alert')).toContainText('模拟加载失败');await shot(page,'390-light-admin-failed');state.failPath='';await click(page,'重试');
 // 重试期间有三张骨架卡；列表断言等待它们被唯一的真实用户替换。
 await expect(page.locator('.user-username')).toHaveText(['@fixture-row']);
-state.failPath='/api/user-center/list';state.status=403;await click(page,'查询');await expect(page.getByRole('alert')).toBeVisible();expect(await page.evaluate(()=>localStorage.getItem('aio-life-mobile.access-token.v1'))).toBe('platform-fixture');await shot(page,'390-light-admin-403');state.status=401;await click(page,'查询');await expect(page).toHaveURL(/login\/index/);expect(await page.evaluate(()=>localStorage.getItem('aio-life-mobile.access-token.v1'))).toBeFalsy();await shot(page,'390-light-admin-401');
+state.failPath = '/api/user-center/list';
+async function searchUsers(status) {
+  state.status = status;
+  await page.getByRole('button', { name: '展开搜索', exact: true }).click();
+  await page.getByRole('searchbox', { name: '搜索用户名或昵称', exact: true }).fill('模拟记录');
+  const [response] = await Promise.all([
+    page.waitForResponse(res => new URL(res.url()).pathname === state.failPath && res.request().method() === 'GET'),
+    page.getByRole('button', { name: '提交搜索', exact: true }).click(),
+  ]);
+  expect(response.status()).toBe(status);
+}
+await searchUsers(403);
+await expect(page.getByRole('alert')).toBeVisible();
+expect(await page.evaluate(() => localStorage.getItem('aio-life-mobile.access-token.v1'))).toBe('platform-fixture');
+await shot(page, '390-light-admin-403');
+await searchUsers(401);
+await expect(page).toHaveURL(/login\/index/);
+expect(await page.evaluate(() => localStorage.getItem('aio-life-mobile.access-token.v1'))).toBeFalsy();
+await shot(page, '390-light-admin-401');
 });
 for(const width of [390,768,1440])for(const theme of ['light','dark'])test(`CBTI类型详情历史编辑删除逐层 ${width} ${theme}`,async({page})=>{
 await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme:theme});const state=await setup(page,true);await page.locator('uni-tabbar').getByText('我',{exact:true}).click();await openProfileEntry(page,'CBTI 测试');await click(page,'QA · 模拟人格');await shot(page,`${width}-${theme}-cbti-type-detail`);await dismissModal(page);await click(page,'删除测试记录');await shot(page,`${width}-${theme}-cbti-history-delete`);await click(page,'取消');await click(page,'查看历史');await shot(page,`${width}-${theme}-cbti-history-result`);await click(page,'返回');await click(page,'人格管理');await click(page,'编辑人格');await shot(page,`${width}-${theme}-cbti-admin-edit`);state.fail=true;await page.getByRole('dialog',{name:'编辑人格',exact:true}).getByRole('button',{name:'保存',exact:true}).click();await expect(page.getByRole('dialog').last().getByRole('alert')).toContainText('模拟保存失败');await shot(page,`${width}-${theme}-cbti-admin-fail`);state.fail=false;await dismissModal(page);await click(page,'删除人格');await shot(page,`${width}-${theme}-cbti-admin-delete`);await click(page,'取消');await dismissModal(page);
