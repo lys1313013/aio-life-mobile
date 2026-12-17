@@ -23,12 +23,20 @@ export function tabBarHeight(info, spacing, compact = false) {
   return tablet ? spacing.tabBarTabletHeight : spacing.tabBarHeight;
 }
 
-// 微信只报告安全区，手势条淡出时尺寸可能不变。先扣掉窗口外的部分，
-// 再给悬浮底栏保留至少一半的手势区，限制大安全区下的下移量。
-export function weixinTabSafeBottom(info, spacing) {
-  const inset = Math.max(0, info.safeAreaInsets?.bottom || 0);
+// 旋转时微信可能已经更新屏幕尺寸，安全区仍是上一方向的矩形。
+// 如果矩形越界或把超过四分之一窗口算作手势区，保留上一帧有效值。
+export function weixinWindowBottom(info) {
+  const inset = info.safeAreaInsets?.bottom ?? 0;
+  if (!Number.isFinite(inset) || inset < 0 || info.safeArea?.right > info.screenWidth) return null;
   const outside = Math.max(0, (info.screenHeight ?? info.windowHeight) - (info.screenTop ?? 0) - info.windowHeight);
   const overlap = Math.max(0, inset - outside);
+  return overlap > info.windowHeight / 4 ? null : overlap;
+}
+
+// 悬浮底栏至少保留一半的窗口内手势区，限制大安全区下的下移量。
+export function weixinTabSafeBottom(info, spacing, previous = 0) {
+  const overlap = weixinWindowBottom(info);
+  if (overlap === null) return previous;
   return overlap - Math.min(Math.floor(overlap / 2), spacing.tabBarMaxDrop);
 }
 

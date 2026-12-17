@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { transformSync } from 'esbuild'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 
 const require = createRequire(import.meta.url)
 const { preprocess } = require('@dcloudio/uni-cli-shared/lib/preprocess')
@@ -21,11 +21,11 @@ function compile(platform) {
 
 function navigation(info = { screenHeight: 844, screenTop: 0, windowHeight: 844, safeAreaInsets: { bottom: 34 } }) {
   const hooks = {}
-  const service = new Function('ref', 'spacing', 'provide', 'uni', 'weixinTabSafeBottom', 'tabBarHeight',
+  const service = new Function('ref', 'spacing', 'provide', 'uni', 'weixinTabSafeBottom', 'tabBarHeight', 'nextTick',
     compile('mp-weixin') + '\nreturn { useTabBarScroll, createTabScrollState }')(
     ref, spacing,
     (key, value) => { hooks[key] = value },
-    { getWindowInfo: () => info }, weixinTabSafeBottom, tabBarHeight)
+    { getWindowInfo: () => info }, weixinTabSafeBottom, tabBarHeight, nextTick)
   return {
     create: service.createTabScrollState,
     page(initial = true) {
@@ -142,6 +142,60 @@ test('微信四页共用收放尺寸，隐藏页和新页面初始滚动不改�
   assert.equal(home.tabCompact.value, false)
   home.onTabScroll({ detail: { scrollTop: 90 + spacing.page } })
   assert.equal(home.tabCompact.value, true)
+})
+
+test('iPad 旋转时新屏幕和旧安全区不能把底栏推向中间，视图更新后读取真实手势区', async () => {
+  const info = { screenWidth: 1158, screenHeight: 756, windowWidth: 1158, windowHeight: 756, screenTop: 0,
+    safeArea: { right: 1158, bottom: 736 }, safeAreaInsets: { bottom: 20 } }
+  const home = navigation(info).page()
+  const rect = () => ({ size: { windowWidth: info.windowWidth, windowHeight: info.windowHeight } })
+  const check = bottom => {
+    assert.equal(home.tabSafeBottom.value, bottom)
+    assert.equal(home.tabBarInset(), spacing.tabBarTabletHeight + bottom)
+  }
+  check(10)
+  Object.assign(info, { screenWidth: 756, screenHeight: 1158, windowWidth: 756, windowHeight: 1158 })
+  info.safeAreaInsets.bottom = info.screenHeight - info.safeArea.bottom
+  home.resize(rect())
+  check(10)
+  assert.equal(info.windowHeight - home.tabSafeBottom.value - spacing.tabBarBottom, 1138)
+  info.safeArea = { right: 756, bottom: 1134 }
+  info.safeAreaInsets.bottom = 24
+  await nextTick()
+  check(12)
+  Object.assign(info, { screenWidth: 1158, screenHeight: 756, windowWidth: 1158, windowHeight: 756 })
+  info.safeAreaInsets.bottom = info.screenHeight - info.safeArea.bottom
+  home.resize(rect())
+  check(12)
+  info.safeArea = { right: 1158, bottom: 736 }
+  info.safeAreaInsets.bottom = 20
+  await nextTick()
+  check(10)
+})
+
+test('微信旋转时缺失安全区矩形或窗口尺寸滞后，不采用异常值，快速转回仍用最新窗口', async () => {
+  const landscape = { windowWidth: 1158, windowHeight: 756 }
+  const portrait = { windowWidth: 756, windowHeight: 1158 }
+  const info = { ...landscape, safeAreaInsets: { bottom: 20 } }
+  const home = navigation(info).page()
+  info.safeAreaInsets.bottom = 0
+  home.resize({ size: portrait })
+  assert.equal(home.tabSafeBottom.value, 10)
+  Object.assign(info, portrait)
+  info.safeAreaInsets.bottom = 422
+  await nextTick()
+  assert.equal(home.tabSafeBottom.value, 10)
+  home.hide()
+  home.show()
+  assert.equal(home.tabSafeBottom.value, 10)
+  info.safeAreaInsets.bottom = 24
+  home.resize({ size: portrait })
+  assert.equal(home.tabSafeBottom.value, 12)
+  home.resize({ size: landscape })
+  Object.assign(info, landscape)
+  info.safeAreaInsets.bottom = 20
+  await nextTick()
+  assert.equal(home.tabSafeBottom.value, 10)
 })
 
 test('微信平板横竖屏和分屏切换时，拖动边界跟随底栏收放和安全区', () => {

@@ -1,11 +1,11 @@
-import { ref, type Ref } from 'vue'
+import { nextTick, ref, type Ref } from 'vue'
 import spacing from '../styles/spacing.json'
 // #ifdef MP-WEIXIN
 import { provide } from 'vue'
 import { weixinTabSafeBottom } from './navigation-layout.ts'
 // #endif
 // #ifdef WEB
-import { nextTick, onMounted, watch } from 'vue'
+import { onMounted, watch } from 'vue'
 import { isDark } from './theme.ts'
 // #endif
 // #ifdef WEB || MP-WEIXIN
@@ -88,11 +88,13 @@ function syncWebTabBar() {
 }
 // #endif
 
+type WindowSize = { windowWidth: number; windowHeight: number }
+
 export function useTabBarScroll(tab: {
   initial: boolean
   onShow: (run: () => void) => void
   onHide: (run: () => void) => void
-  onResize: (run: () => void) => void
+  onResize: (run: (event?: { size?: WindowSize }) => void) => void
 }) {
   // #ifdef WEB || MP-WEIXIN
   const scroll = createTabScrollState()
@@ -102,11 +104,17 @@ export function useTabBarScroll(tab: {
   // 只让底栏订阅尺寸，滚动收放不经过四个业务页和页面插槽。
   provide('tabCompact', tabCompact)
   const safeBottom = ref(weixinTabSafeBottom(uni.getWindowInfo(), spacing))
-  function updateSafeBottom() {
-    safeBottom.value = weixinTabSafeBottom(uni.getWindowInfo(), spacing)
+  function updateSafeBottom(size?: WindowSize) {
+    const info = uni.getWindowInfo()
+    if (size && (size.windowWidth !== info.windowWidth || size.windowHeight !== info.windowHeight)) return
+    safeBottom.value = weixinTabSafeBottom(info, spacing, safeBottom.value)
   }
   provide('tabSafeBottom', safeBottom)
-  tab.onResize(updateSafeBottom)
+  tab.onResize(event => {
+    updateSafeBottom(event?.size)
+    // 视图更新后再核对一次。快速连转时上一方向的回调不能覆盖当前窗口。
+    nextTick(() => updateSafeBottom(event?.size))
+  })
   // #endif
   // #ifdef WEB
   const sync = () => { if (visible) syncWebTabBar() }
