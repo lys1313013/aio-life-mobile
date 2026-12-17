@@ -1,15 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readFile } from 'node:fs/promises'
-import { transform } from 'esbuild'
-import { weixinKeyboard } from './support/modal-keyboard.mjs'
-import { computed, ref, watch, nextTick } from 'vue'
+import { keyboardRuntime, modalHarness, setupModalComponent } from './support/modal.mjs'
 
-const source = await readFile(new URL('../src/components/TimeRecordEditor.uvue', import.meta.url), 'utf8')
-const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
-  .replace(/\/\/ #ifndef MP-WEIXIN[\s\S]*?\/\/ #endif/g, '')
-  .replace(/^import[\s\S]*?from ['"][^'"]+['"];?[ \t]*\r?\n/gm, '')
-const js = (await transform(script, { loader: 'ts' })).code
 const day = '2026-10-26'
 const detail = { id: '9223372036854775807', date: day, categoryId: '1', startMinute: 60, endMinute: 119,
   relateId: '9223372036854775806', relateType: 1,
@@ -19,7 +11,7 @@ function deferred() {
   const promise = new Promise((yes, no) => { resolve = yes; reject = no })
   return { promise, resolve, reject }
 }
-function harness(props = { recordId: detail.id, initialDate: day }) {
+function harness(props = { recordId: detail.id, initialDate: day }, platform = 'mp-weixin', runtime) {
   const calls = [], pending = [], cleanups = [], events = [], toasts = []
   const request = (name, value) => {
     calls.push([name, value])
@@ -28,22 +20,22 @@ function harness(props = { recordId: detail.id, initialDate: day }) {
     return task.promise
   }
   const session = { token: 'mock-session' }
-  const keyboard = weixinKeyboard('ios')
   const fixture = {
-    ...keyboard,
-    computed, ref, watch, nextTick, session,
+    session,
     defineProps: () => props, withDefaults: value => value, defineEmits: () => event => events.push(event),
     uni: { showToast: options => toasts.push(options) },
-    provide: () => {}, getCurrentInstance: () => null, onMounted: () => {}, onUnmounted: fn => cleanups.push(fn),
+    getCurrentInstance: () => null, onMounted: () => {}, onUnmounted: fn => cleanups.push(fn),
     useWindowResize: () => {}, todayDate: () => day, categoryPath: () => '模拟分类',
     getCategories: () => request('categories'), getRecord: id => request('detail', id),
     getDateRecords: date => request('day', date), recommendNext: date => request('recommend', date),
     getRelateTypes: async () => [],
   }
-  const component = new Function(...Object.keys(fixture), js + '\nreturn { initialize, id, date, ready, loading, errorText, form, existing, layoutKey, focusInput, blurInput, keyboardChanged, focusTarget, exerciseFocusTarget }')(...Object.values(fixture))
+  const component = setupModalComponent('TimeRecordEditor', platform, fixture,
+    'initialize, id, date, ready, loading, saving, deleting, errorText, form, existing, layoutKey, autoGrowNotes, exerciseCountInput, hoursInput, minutesInput, focusTarget, exerciseFocusTarget, closeExerciseEditor, ' +
+    'compactTitleInput, compactDescriptionInput', runtime)
   component.id.value = props.recordId || ''
   component.date.value = props.initialDate || day
-  return { ...component, ...keyboard, calls, pending, session, events, toasts, close: () => cleanups.forEach(fn => fn()) }
+  return { ...component, calls, pending, session, events, toasts, close: () => cleanups.forEach(fn => fn()) }
 }
 
 test('已知日期的编辑立即并发三请求，等待完整数据并保留关联与运动字段', async () => {
@@ -167,49 +159,251 @@ for (const outcome of ['full', 'error', 'available']) test(`切换日期 ${outco
   if (outcome === 'error') assert.equal(h.errorText.value, '模拟请求失败')
 })
 
-test('微信 iOS 键盘弹起期间不重排，输入与迟到的失焦不干扰新焦点', t => {
+test('iPad 微信横屏用满安全区到键盘的高度，时间留在标题上方，换栏间隔超过 800ms 仍不回中', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  const h = harness({ initialDate: day })
-  const { release } = h.registerModalKeyboard()
-  const title = '.compact-title', notes = '.compact-description'
-  h.form.value.categoryId = '2'
-  const layout = h.layoutKey.value
-  h.focusInput(title, { detail: { height: 370 } })
-  assert.equal(h.focusTarget.value, '')
-  t.mock.timers.tick(180)
-  h.keyboardChanged({ detail: { height: 370 } })
-  h.keyboard(370)
-  t.mock.timers.tick(70)
-  assert.equal(h.focusTarget.value, '.compact-notes')
-  h.form.value.title = '模拟运动'
-  h.focusInput(notes, { detail: { height: 0 } })
-  h.blurInput(title)
-  assert.equal(h.focusTarget.value, notes)
-  h.form.value.description = '模拟备注\n'.repeat(20)
-  assert.equal(h.layoutKey.value, layout)
-  h.keyboardChanged({ detail: { height: 0 } })
-  assert.equal(h.focusTarget.value, '')
-  h.blurInput(notes)
-  assert.equal(h.form.value.title, '模拟运动')
-  assert.equal(h.form.value.description, '模拟备注\n'.repeat(20))
-  release()
+  const modal = await modalHarness({ content: 242, footerSize: 204 })
+  const h = harness({ initialDate: day }, 'mp-weixin', modal.runtime)
+  modal.props.moveOnlyIfCovered = true
+  modal.props.verticalInset = 40
+  modal.props.maxWidth = 440
+  Object.assign(modal.windowInfo, { windowWidth: 1152, windowHeight: 752, safeAreaInsets: { top: 32, bottom: 20 } })
+  modal.resize()
+  const title = h.compactTitleInput, notes = h.compactDescriptionInput
+  notes.focus({ detail: { height: 426 } })
+  const raised = () => {
+    assert.equal(modal.maskBottom.value, 426)
+    assert.equal(modal.docked.value, true)
+  }
+  notes.blur()
+  t.mock.timers.tick(834)
+  raised()
+  title.focus({ detail: { height: 0 } })
+  await modal.flush()
+  raised()
+  assert.equal(modal.scrollStyle.value.height, '90px')
+  assert.equal(modal.scrollStyle.value.marginBottom, '0px')
+  assert.equal(modal.scrollAnchor.value, 'modal-end')
+  for (const [from, to] of [[title, notes], [notes, title]]) {
+    to.touch()
+    from.blur()
+    modal.runtime.emit(0)
+    t.mock.timers.tick(834)
+    raised()
+    to.focus({ detail: { height: 0 } })
+    t.mock.timers.tick(200)
+    raised()
+    modal.runtime.emit(426)
+    t.mock.timers.tick(2000)
+    raised()
+  }
+  title.blur()
+  modal.runtime.emit(0)
+  t.mock.timers.tick(200)
+  await modal.flush()
+  assert.equal(modal.maskBottom.value, 60)
+  assert.equal(modal.scrollStyle.value.height, '242px')
+  assert.equal(modal.runtime.hideCount, 0)
   h.close()
+  modal.close()
 })
 
-test('微信 iOS 快速收键盘或退出弹窗，旧动画结束后不再上推', t => {
+for (const first of ['title', 'description']) test('微信时迹从 ' + first + ' 开始，短表单上推一次，换栏、短暂零高度及迟到失焦不重复滚动', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  const h = harness()
-  const { release } = h.registerModalKeyboard()
-  h.focusInput('.compact-description', { detail: { height: 0 } })
-  h.keyboardChanged({ detail: { height: 350, duration: 300 } })
-  t.mock.timers.tick(270)
-  assert.equal(h.modalKeyboardHeight.value, 0)
-  h.keyboard(0)
-  t.mock.timers.tick(50)
-  assert.equal(h.modalKeyboardHeight.value, 0)
-  h.keyboard(350)
-  release()
+  let moves = 0
+  const modal = await modalHarness({ content: 242, footerSize: 204, flushNative: async () => { moves++ } })
+  modal.props.moveOnlyIfCovered = true
+  const h = harness({ initialDate: day }, 'mp-weixin', modal.runtime)
+  const controls = { title: h.compactTitleInput, description: h.compactDescriptionInput }
+  const other = field => field === 'title' ? 'description' : 'title'
+  const draft = { title: '晨跑🏃', description: '模拟描述\n第二行' }
+  // 原生高度通知可能先于焦点，也可能先由 focus.detail.height 告知。
+  if (first === 'description') modal.runtime.emit(330)
+  controls[first].focus({ detail: { height: first === 'title' ? 330 : 0 } })
+  h.form.value[first] = draft[first]
+  await modal.flush()
+  assert.equal(modal.docked.value, true)
+  assert.equal(modal.maskBottom.value, 330)
+  const height = modal.height.value
+  assert.ok(height < 242)
+  assert.equal(moves, 1)
+  let current = first
+  for (let i = 0; i < 20; i++) {
+    const next = other(current)
+    if (i % 2) {
+      controls[next].focus({ detail: { height: 330 } })
+      controls[current].blur()
+    } else {
+      controls[current].blur()
+      modal.runtime.emit(0)
+      t.mock.timers.tick(33)
+      assert.equal(modal.height.value, height)
+      controls[next].focus({ detail: { height: 0 } })
+    }
+    if (!i) h.form.value[next] = draft[next]
+    modal.runtime.emit(330)
+    t.mock.timers.tick(i % 3 ? 40 : 1400)
+    await modal.flush()
+    assert.equal(modal.height.value, height)
+    assert.equal(modal.keyboardEdge.value, 'footer')
+    assert.equal(modal.scrollAnchor.value, 'modal-end')
+    assert.equal(modal.runtime.hideCount, 0)
+    assert.equal(h.form.value.title, draft.title)
+    assert.equal(h.form.value.description, draft.description)
+    current = next
+  }
+  assert.equal(moves, 1)
+  controls[current].blur()
+  t.mock.timers.tick(300)
+  assert.equal(modal.keyboardHeight.value, 330)
+  t.mock.timers.tick(1500)
+  assert.equal(modal.keyboardHeight.value, 0)
+  assert.equal(modal.maskBottom.value, 24)
+  h.close()
+  modal.close()
+  assert.equal(modal.runtime.hideCount, 0)
+})
+
+test('微信首次输入高度短暂归零，再次上报同一高度不回中，系统收键盘后可从另一栏进入', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const modal = await modalHarness({ content: 242, footerSize: 204 })
+  modal.props.moveOnlyIfCovered = true
+  const h = harness({ initialDate: day }, 'mp-weixin', modal.runtime)
+  h.compactTitleInput.focus({ detail: { height: 365 } })
+  const raised = modal.height.value
+  for (const value of [0, 365, 0, 365]) {
+    modal.runtime.emit(value)
+    t.mock.timers.tick(33)
+    assert.equal(modal.height.value, raised)
+    assert.equal(modal.maskBottom.value, 365)
+  }
+  h.compactTitleInput.blur()
+  modal.runtime.emit(0)
   t.mock.timers.tick(500)
-  assert.equal(h.modalKeyboardHeight.value, 0)
+  assert.equal(modal.maskBottom.value, 24)
+  modal.runtime.emit(340)
+  h.compactDescriptionInput.focus({ detail: { height: 0 } })
+  assert.equal(modal.maskBottom.value, 340)
+  assert.equal(modal.runtime.hideCount, 0)
+  h.close()
+  modal.close()
+})
+
+test('iPad 微信首次输入和换栏保持原位，键盘只盖留白不动，遮挡保存才抬升', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const modal = await modalHarness({ content: 240, footerSize: 204 })
+  const { runtime } = modal
+  const h = harness({ initialDate: day }, 'mp-weixin', runtime)
+  modal.props.moveOnlyIfCovered = true
+  modal.props.verticalInset = 40
+  modal.windowInfo.windowHeight = 1133
+  modal.windowInfo.windowWidth = 744
+  modal.windowInfo.safeAreaInsets = { top: 24, bottom: 20 }
+  modal.resize()
+  const initialBottom = modal.maskBottom.value
+  assert.equal(initialBottom, 60)
+  for (const field of [h.compactTitleInput, h.compactDescriptionInput, h.compactTitleInput, h.compactDescriptionInput]) {
+    field.focus({ detail: { height: 336 } })
+    await modal.flush()
+    assert.equal(modal.keyboardHeight.value, 336)
+    assert.equal(modal.maskBottom.value, initialBottom)
+    assert.equal(modal.height.value, 240)
+    assert.equal(modal.scrollAnchor.value, '')
+  }
+  runtime.emit(358)
+  assert.equal(modal.maskBottom.value, initialBottom)
+  runtime.emit(390)
+  assert.equal(modal.maskBottom.value, 390)
+  assert.equal(modal.docked.value, true)
+  runtime.emit(398)
+  assert.equal(modal.maskBottom.value, 390)
+  runtime.emit(336)
+  assert.equal(modal.maskBottom.value, 390)
+  runtime.emit(0)
+  t.mock.timers.tick(300)
+  assert.equal(modal.maskBottom.value, initialBottom)
+  h.compactTitleInput.focus({ detail: { height: 400 } })
+  assert.equal(modal.maskBottom.value, 400)
+  h.compactTitleInput.blur()
+  t.mock.timers.tick(300)
+  assert.equal(modal.maskBottom.value, 400)
+  runtime.emit(0)
+  t.mock.timers.tick(200)
+  assert.equal(modal.maskBottom.value, initialBottom)
+  assert.equal(runtime.hideCount, 0)
+  h.close()
+  modal.close()
+})
+
+test('微信时迹切到描述后连续 20 次回车，背景、弹窗和运动草稿保持稳定，子弹窗独立避让', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let moves = 0
+  const modal = await modalHarness({ content: 1200, footerSize: 204, flushNative: async () => { moves++ } })
+  modal.props.moveOnlyIfCovered = true
+  const { runtime } = modal
+  const h = harness({ initialDate: day }, 'mp-weixin', runtime)
+  h.form.value.categoryId = '2'
+  h.form.value.exercises = detail.exercises
+  const layout = h.layoutKey.value
+  assert.equal(h.autoGrowNotes, false)
+  h.compactTitleInput.focus({ detail: { height: 320 } })
+  h.form.value.title = '模拟运动'
+  await modal.flush()
+  assert.equal(modal.scrollAnchor.value, '')
+  const frame = () => [modal.windowHeight.value, modal.viewportTop.value, modal.maskBottom.value, modal.height.value]
+  const original = frame()
+  h.compactDescriptionInput.focus({ detail: { height: 0 } })
+  h.compactTitleInput.blur()
+  await modal.flush()
+  assert.deepEqual(frame(), original)
+  for (let line = 1; line <= 20; line++) {
+    h.form.value.description = '模拟备注\n'.repeat(line)
+    runtime.emit(320)
+    await modal.flush()
+    assert.equal(h.layoutKey.value, layout)
+    assert.equal(h.focusTarget.value, '')
+    assert.deepEqual(frame(), original)
+    assert.equal(modal.scrollAnchor.value, '')
+  }
+  assert.equal(moves, 0)
+  h.compactDescriptionInput.blur()
+  runtime.emit(0)
+  t.mock.timers.tick(300)
+  await modal.flush()
+  assert.equal(modal.scrollAnchor.value, '')
+  assert.equal(modal.height.value, 424)
+  const exercise = await modalHarness({ runtime })
+  h.exerciseCountInput.focus({ detail: { height: 290 } })
+  assert.equal(exercise.keyboardEdge.value, 'end')
+  assert.equal(modal.height.value, 424)
+  assert.equal(h.exerciseFocusTarget.value, '')
+  h.closeExerciseEditor()
+  exercise.close()
+  assert.equal(h.layoutKey.value, layout)
+  assert.equal(h.form.value.title, '模拟运动')
+  assert.equal(h.form.value.description, '模拟备注\n'.repeat(20))
+  assert.deepEqual(h.form.value.exercises, detail.exercises)
+  h.close()
+  modal.close()
+})
+
+for (const platform of ['h5', 'app-android', 'app-ios']) test(`${platform} 时迹跟随当前焦点，旧失焦和关闭子弹窗不清除新焦点`, () => {
+  const h = harness({ initialDate: day }, platform)
+  assert.equal(h.autoGrowNotes, true)
+  h.hoursInput.focus()
+  assert.equal(h.focusTarget.value, '#time-editor-duration-hours')
+  h.minutesInput.focus()
+  h.hoursInput.blur()
+  assert.equal(h.focusTarget.value, '#time-editor-duration-minutes')
+  h.compactTitleInput.focus()
+  h.compactDescriptionInput.focus()
+  h.compactTitleInput.blur()
+  assert.equal(h.focusTarget.value, '.compact-description')
+  h.exerciseCountInput.focus()
+  assert.equal(h.exerciseFocusTarget.value, '.exercise-edit-count')
+  h.closeExerciseEditor()
+  assert.equal(h.exerciseFocusTarget.value, '')
+  assert.equal(h.focusTarget.value, '.compact-description')
+  h.compactDescriptionInput.blur()
+  assert.equal(h.focusTarget.value, '')
   h.close()
 })

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useModalInput } from '../services/modal-keyboard.ts'
 import ModalMotion from "./ModalMotion.uvue";
 import { readPageTotal, mergePageItems, hasMorePageItems } from '../services/pagination.ts'
 import MobileSwitch from './MobileSwitch.uvue';
@@ -12,6 +13,7 @@ import type { RelatedRecord } from '../services/time.ts'
 import { themeClass } from '../services/theme.ts'
 import { statuses } from '../services/records/contracts.ts'
 
+const searchInput = useModalInput({ adjustPosition: true, edge: 'start' })
 const props = defineProps<{ relateId?: string | null; type: number; title?: string; status?: string; disabled?: boolean }>()
 const emit = defineEmits(['select', 'clear', 'resize', 'status-change'])
 const selected = ref<RelatedRecord | null>(null)
@@ -162,7 +164,10 @@ onUnmounted(() => { active = false; detailSerial++; listSerial++; clearTimeout(s
     </view>
     <ModalMotion><AdaptiveModal v-if="visible" label="选择关联记录" @reachbottom="loadMore" :show-close="false" :max-width="600" :content-key="contentKey" @close="close">
       <view class="related-toolbar">
-        <input v-model="keyword" class="related-search" :class="themeClass('related-search')" :placeholder="type === 1 ? '搜索书名或作者' : '搜索影视名称或导演'" aria-label="搜索关联记录" confirm-type="search" @confirm="search" />
+        <input v-model="keyword"
+          :adjust-position="searchInput.adjustPosition"
+          @focus="searchInput.focus" @blur="searchInput.blur"
+          class="related-search" :class="themeClass('related-search')" :placeholder="type === 1 ? '搜索书名或作者' : '搜索影视名称或导演'" aria-label="搜索关联记录" confirm-type="search" @confirm="search" />
         <button hover-class="none" role="button" class="related-icon-button ui-type-body" aria-label="搜索关联记录" @click="search"><AppIcon name="ant-design:search-outlined" :size="20" /></button>
       </view>
       <view class="related-scope"><text class="related-muted" :class="themeClass('related-muted')">显示全部</text><MobileSwitch :checked="all" aria-label="显示全部记录" @change="changeScope" /></view>

@@ -83,6 +83,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await exercise.getByRole('button', { name: '保存', exact: true }).click();
     await expect(exercise).toHaveCount(0);
     await page.setViewportSize({ width, height: originalHeight });
+    await expect.poll(async () => Math.abs((await editor.boundingBox()).height - original.height)).toBeLessThan(1);
     await expect(editor.getByRole('button', { name: '俯卧撑第1组，18次，编辑', exact: true })).toBeVisible();
     await expect(notes).toHaveValue('模拟输入中的备注，键盘收起后保留。');
   });
@@ -134,15 +135,31 @@ for (const selectFirst of [true, false]) {
     await page.setViewportSize(typing);
     await expectInputVisible(editor, notes);
     await expect(notes).toBeFocused();
-    await page.keyboard.insertText('模拟多行备注\n保留草稿');
+    const lines = ['模拟多行备注', '第二行', '第三行', '第四行', '保留草稿'];
+    await page.keyboard.insertText(lines[0]);
+    for (const line of lines.slice(1)) {
+      await notes.press('Enter');
+      await expect(notes).toBeFocused();
+      await page.keyboard.insertText(line);
+    }
+    const draft = lines.join('\n');
+    await expect(notes).toHaveValue(draft);
+    await expectInputVisible(editor, notes);
     await page.screenshot({ path: `artifacts/time-keyboard/new-${selectFirst ? 'exercise' : 'validation'}.png` });
+    await notes.blur();
     await page.setViewportSize(normal);
     if (!selectFirst) await chooseExercise();
     await expect(title).toHaveValue('模拟健身');
-    await expect(notes).toHaveValue('模拟多行备注\n保留草稿');
+    await expect(notes).toHaveValue(draft);
+    await expectInputVisible(editor, notes);
+    const add = editor.getByRole('button', { name: '添加运动', exact: true });
+    await expect(add).toBeInViewport({ ratio: 1 });
+    const description = await stableBox(notes);
+    expect((await stableBox(save)).y).toBeGreaterThanOrEqual(description.y + description.height);
+    await page.screenshot({ path: `artifacts/time-keyboard/new-${selectFirst ? 'exercise' : 'validation'}-restored.png` });
     await save.click();
     await expect.poll(() => saved).toMatchObject({
-      title: '模拟健身', description: '模拟多行备注\n保留草稿', categoryId: '2', date: day,
+      title: '模拟健身', description: draft, categoryId: '2', date: day,
     });
   });
 }

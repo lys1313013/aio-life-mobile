@@ -10,14 +10,13 @@ import type { ModalAnchor } from '../services/modal-motion.ts'
 import { themeClass } from '../services/theme.ts'
 // #ifdef MP-WEIXIN
 import { registerModal } from '../services/modal-presence.ts'
-import { modalKeyboardHeight as keyboardHeight, registerModalKeyboard, updateModalKeyboard, type ModalInputFocus } from '../services/modal-keyboard.ts'
+import { useModalKeyboard } from '../services/modal-keyboard.ts'
+import { navigationLayout, weixinWindowBottom } from '../services/navigation-layout.ts'
 import WeixinModalBackGuard from './WeixinModalBackGuard.uvue'
 // #endif
 import {
-  type ComponentPublicInstance,
   computed,
   getCurrentInstance,
-  inject,
   nextTick,
   onMounted,
   onUnmounted,
@@ -35,6 +34,7 @@ const props = withDefaults(defineProps<{
   maxWidth?: number
   fillMaxHeight?: number
   verticalInset?: number
+  moveOnlyIfCovered?: boolean
   placement?: 'center' | 'bottom'
   anchor?: ModalAnchor
   label: string
@@ -45,7 +45,6 @@ const props = withDefaults(defineProps<{
   dense?: boolean
   contentKey?: string
   focusTarget?: string
-  focusSource?: string
 }>(), { showClose: false, bare: false, loading: false, loadError: '', loadingRows: 3, openingMotion: true })
 const motionReady = ref(false)
 const emit = defineEmits(['close', 'reachbottom', 'retry'])
@@ -66,42 +65,115 @@ function close() {
 defineExpose({ close })
 provide('mobile-modal', true)
 // #ifdef MP-WEIXIN
+const { height: keyboardHeight, edge: keyboardEdge } = useModalKeyboard(() => closing.value || !!(props.moveOnlyIfCovered && props.busy))
 const releaseModal = registerModal()
 onUnmounted(releaseModal)
-const focusOwner = inject('modal-focus-owner', null)
-const keyboardSession = registerModalKeyboard()
-onUnmounted(keyboardSession.release)
 // #endif
 const instance = getCurrentInstance()
 const contentHeight = ref(props.bare ? spacing.controlMin : 160)
 const footerHeight = ref(0)
+// #ifndef MP-WEIXIN
 const scrollTop = ref(0)
 let actualScrollTop = 0
 let focusRequest = 0
-const windowHeight = ref(uni.getWindowInfo().windowHeight)
-const windowWidth = ref(uni.getWindowInfo().windowWidth)
-// #ifndef MP-WEIXIN
-const keyboardHeight = ref(0)
 // #endif
+const initialWindow = uni.getWindowInfo()
+const windowHeight = ref(initialWindow.windowHeight)
+const windowWidth = ref(initialWindow.windowWidth)
 const viewportTop = ref(0)
 const useViewportFrame = ref(!!props.fill)
 // #ifdef APP
+const keyboardHeight = ref(0)
 let keyboardListenerId: number | null = null
 // #endif
-const safeTop = ref(uni.getWindowInfo().safeAreaInsets?.top || 0)
-const safeBottom = ref(uni.getWindowInfo().safeAreaInsets?.bottom || 0)
+const safeTop = ref(initialWindow.safeAreaInsets?.top || 0)
+// #ifdef MP-WEIXIN
+const windowSafeBottom = ref(weixinWindowBottom(initialWindow) ?? 0)
+// #endif
+// #ifndef MP-WEIXIN
+const windowSafeBottom = ref(initialWindow.safeAreaInsets?.bottom || 0)
+// #endif
 const verticalInset = computed(() => props.verticalInset ?? spacing.overlayBlock)
 const bottomSheet = computed(() => props.placement === 'bottom')
-const bottomInset = computed(() => bottomSheet.value ? 0 : verticalInset.value)
-const availableHeight = computed(() => modalAvailableHeight(windowHeight.value, keyboardHeight.value, safeTop.value, safeBottom.value, (verticalInset.value + bottomInset.value) / 2))
+// #ifdef MP-WEIXIN
+const keyboardInset = ref(0)
+const checkCoverage = computed(() => props.moveOnlyIfCovered && !bottomSheet.value && !props.anchor && !props.fill)
+const docked = computed(() => checkCoverage.value && keyboardInset.value > 0)
+function fitKeyboard(reset: boolean) {
+  const keyboard = keyboardHeight.value
+  if (!keyboard || !checkCoverage.value) {
+    keyboardInset.value = keyboard
+    return
+  }
+  // 首次点击可能早于操作栏测高回调。等实际位置可用再避让，避免先按整块键盘高度移动一帧。
+  if (!footerHeight.value) return
+  // 未遮挡时保留当前布局。保存按钮在所有输入框下方，面板底部的 padding 不属于按钮。
+  const current = reset ? 0 : keyboardInset.value
+  const screen = windowHeight.value
+  const usableBottom = screen - windowSafeBottom.value
+  const bottom = current ? screen - current : Math.min(usableBottom - verticalInset.value,
+    (usableBottom + safeTop.value + contentHeight.value + footerHeight.value) / 2)
+  // 遮挡时直接让面板下沿贴住键盘，长表单仅收缩正文，避免按剩余高度再次居中。
+  keyboardInset.value = bottom - spacing.modal > screen - keyboard ? keyboard : current
+}
+watch(keyboardHeight, () => fitKeyboard(false), { flush: 'sync' })
+// 旋转、分屏及表单高度变化后，以新的自然居中位置为基准。
+watch([windowHeight, windowWidth, safeTop, windowSafeBottom, verticalInset, contentHeight, footerHeight, checkCoverage],
+  () => fitKeyboard(true), { flush: 'sync' })
+// #endif
+// #ifndef MP-WEIXIN
+const docked = computed(() => false)
+// #endif
+const bottomInset = computed(() => bottomSheet.value || docked.value ? 0 : verticalInset.value)
+const topInset = computed(() => {
+  // #ifdef MP-WEIXIN
+  // 宽屏居中的面板与微信胶囊错开时，键盘上方可一直用到状态栏下沿。
+  if (docked.value && keyboardEdge.value === 'footer') {
+    const side = (windowWidth.value - (props.maxWidth || 600)) / 2
+    const { rightInset } = navigationLayout({ windowWidth: windowWidth.value, statusBarHeight: safeTop.value },
+      uni.getMenuButtonBoundingClientRect?.() ?? {}, spacing)
+    if (side >= rightInset) return 0
+  }
+  // #endif
+  return verticalInset.value
+})
+// #ifdef APP
+const keyboardInset = keyboardHeight
+// #endif
+const safeBottom = computed(() => {
+  // #ifdef MP-WEIXIN
+  // 微信给出的键盘高度已经包含屏幕底部的安全区。
+  if (keyboardInset.value > 0) return 0
+  // #endif
+  return windowSafeBottom.value
+})
+// 只缩小弹窗可用区域。全屏遮罩和后面的页面保留原有尺寸。
+const visibleHeight = computed(() => {
+  let height = windowHeight.value
+  // #ifdef APP || MP-WEIXIN
+  height -= keyboardInset.value
+  // #endif
+  return height
+})
+const maskBottom = computed(() => {
+  let inset = bottomInset.value + (bottomSheet.value ? 0 : safeBottom.value)
+  // #ifdef APP || MP-WEIXIN
+  inset += keyboardInset.value
+  // #endif
+  return inset
+})
+const availableHeight = computed(() => modalAvailableHeight(visibleHeight.value, safeTop.value, safeBottom.value, (topInset.value + bottomInset.value) / 2))
 const anchorLayout = computed(() => {
   const anchor = props.anchor
   if (!anchor || bottomSheet.value || props.fill) return null
   const top = anchor.top - viewportTop.value
+  // #ifdef MP-WEIXIN
+  if (keyboardHeight.value && top + anchor.height > visibleHeight.value) return null
+  // #endif
   const aboveEdge = top - spacing.detail
   const belowEdge = top + anchor.height + spacing.detail
   const above = aboveEdge - safeTop.value - verticalInset.value
-  const below = windowHeight.value - keyboardHeight.value - safeBottom.value - bottomInset.value - belowEdge
+  const below = visibleHeight.value - safeBottom.value - bottomInset.value - belowEdge
   if (Math.max(above, below) < spacing.controlMin * 2) return null
   const placeAbove = below < spacing.controlMin * 4 && above > below
   const width = Math.min(props.maxWidth || 600, windowWidth.value - spacing.overlayInline * 2)
@@ -128,9 +200,38 @@ let active = true
 let measuring = false
 let pending = false
 const lowerThreshold = 50
+// #ifdef MP-WEIXIN
+// 微信的 scroll-into-view 找不到插槽和子组件内的 ID。用滚动容器自己
+// 渲染的首尾标记，等原生视图完成布局后定位。同一区域换字段无需再滚。
+const scrollAnchor = ref('')
+const scrollTarget = computed(() => {
+  if (!keyboardInset.value || props.fill || height.value >= contentHeight.value) return ''
+  if (keyboardEdge.value !== 'footer') return keyboardEdge.value
+  // 短表单第一次被键盘挤出视口时从底部向上推。原本就需要滚动的长表单保留手动位置。
+  const fullHeight = modalAvailableHeight(windowHeight.value, safeTop.value, windowSafeBottom.value, verticalInset.value)
+  return docked.value && contentHeight.value + footerHeight.value <= fullHeight ? 'end' : ''
+})
+const scrollStyle = computed(() => {
+  // 正文滚到底部时已自带内边距。保留全部剩余高度，允许顶部只显示一部分。
+  const room = height.value
+  const atEnd = keyboardEdge.value === 'footer' && scrollTarget.value === 'end'
+  const gap = checkCoverage.value && room < contentHeight.value && !atEnd ? Math.min(room, spacing.inline) : 0
+  return { height: (room - gap) + 'px', marginBottom: gap + 'px' }
+})
+// 分屏宽度变化也可能缩短正文，即使键盘高度没变。两栏互切时只要可见高度不变就不重滚。
+watch([scrollTarget, () => keyboardEdge.value === 'footer' ? height.value : keyboardInset.value], async ([edge], _, invalidate) => {
+  let current = true
+  invalidate(() => { current = false })
+  scrollAnchor.value = ''
+  if (!edge) return
+  await instance?.proxy?.$nextTick()
+  if (current && active) scrollAnchor.value = 'modal-' + edge
+}, { flush: 'post' })
+// #endif
 // #ifdef WEB
 let lastReachedHeight = 0
 // #endif
+// #ifndef MP-WEIXIN
 function onScroll(event) {
   const top = event.detail.scrollTop || 0
   // #ifdef WEB
@@ -145,95 +246,22 @@ function onScroll(event) {
   // #endif
   actualScrollTop = top
 }
+// #endif
 function onScrollToLower() {
   // #ifndef WEB
   emit('reachbottom')
   // #endif
 }
-// #ifdef MP-WEIXIN
-// iOS 聚焦时只读坐标，不改变原生输入框的父布局。相对正文的坐标不受面板上移影响。
-const focusFields = inject<Record<string, { value: string }>>('modal-focus-fields', {})
-const focusSource = props.focusSource ? focusFields[props.focusSource] : null
-let input: { owner: ComponentPublicInstance; selector: string; top?: number; bottom?: number } | null = null
-function alignInput() {
-  if (!active || !keyboardHeight.value || props.fill || input?.top == null || input.bottom == null) return
-  const top = input.top - spacing.inline
-  const bottom = input.bottom + spacing.inline - height.value
-  const target = Math.max(0, Math.min(top, Math.max(actualScrollTop, bottom)))
-  if (Math.abs(target - actualScrollTop) < 1) return
-  if (scrollTop.value !== target) {
-    scrollTop.value = target
-    return
-  }
-  // 手势滚动后重新聚焦同一项，先同步当前位置才能再次下发相同的目标值。
-  const request = focusRequest
-  scrollTop.value = actualScrollTop
-  nextTick(() => { if (active && request === focusRequest) scrollTop.value = target })
-}
-const trackInput: ModalInputFocus = (owner, selector, detail) => {
-  if (!active || !owner) return
-  if (!selector) {
-    if (input?.owner === owner) {
-      ++focusRequest
-      input = null
-      keyboardSession.blur()
-    }
-    return
-  }
-  keyboardSession.focus()
-  input = { owner, selector }
-  if (detail?.height && detail.height > 0) updateModalKeyboard({ height: detail.height, duration: detail.duration })
-  if (!props.fill) revealFocusedInput(true)
-}
-if (keyboardSession.ios) {
-  provide('modal-input-focus', trackInput)
-  if (focusSource) watch(() => focusSource.value, selector => trackInput(focusOwner, selector), { flush: 'sync' })
-  // 在更新视图前一并提交正文高度和 scroll-top，避免先缩小再滚动。
-  watch([keyboardHeight, height], ([current], [previous]) => {
-    if (current) alignInput()
-    else if (previous) {
-      ++focusRequest
-      // 高度归零可能先于 blur，保留字段身份以便识别迟到的失焦。
-      if (input) input = { owner: input.owner, selector: input.selector }
-      resize()
-      if (!props.fill) {
-        // 正文重新展开后只保留仍有效的滚动位置，能完整展示时回到顶部。
-        actualScrollTop = Math.max(0, Math.min(actualScrollTop, contentHeight.value - height.value))
-        scrollTop.value = actualScrollTop
-      }
-    }
-  })
-}
-// #endif
-async function revealFocusedInput(preview = false) {
-  let selector = props.focusTarget
-  // #ifdef MP-WEIXIN
-  if (input) {
-    if (!preview && (!keyboardHeight.value || input.top != null)) return
-    selector = input.selector
-  }
-  // #endif
+// #ifndef MP-WEIXIN
+async function revealFocusedInput() {
+  const selector = props.focusTarget
   const request = ++focusRequest
   if (!selector || props.fill) return
-  // #ifdef MP-WEIXIN
-  // 预读失败时保留视图提交后的定位。Vue 的 nextTick 可能早于 setData 回执。
-  if (!preview) await instance?.proxy?.$nextTick()
-  // #endif
-  // #ifndef MP-WEIXIN
   await nextTick()
-  // #endif
-  if (!active || request !== focusRequest) return
-  // #ifndef MP-WEIXIN
-  if (props.focusTarget !== selector) return
-  // #endif
+  if (!active || request !== focusRequest || props.focusTarget !== selector) return
   const query = uni.createSelectorQuery().in(instance?.proxy)
   query.select('.modal-scroll').boundingClientRect()
   query.select('.modal-scroll').scrollOffset()
-  // #ifdef MP-WEIXIN
-  // 插槽中的输入框属于表单组件。只切换最后一项的组件作用域。
-  const owner = input?.owner ?? focusOwner
-  if (owner) query.in(owner)
-  // #endif
   query.select(selector).boundingClientRect()
   query.exec((rects) => {
     if (!active || request !== focusRequest) return
@@ -241,15 +269,6 @@ async function revealFocusedInput(preview = false) {
     if (!viewport?.height || !field?.height) return
     // 坐标与滚动偏移同批测量，避免键盘展开时平台滚动早于 scroll 事件回执。
     const currentTop = rects?.[1]?.scrollTop ?? actualScrollTop
-    // #ifdef MP-WEIXIN
-    if (input) {
-      actualScrollTop = currentTop
-      input.top = field.top - viewport.top + currentTop
-      input.bottom = input.top + field.height
-      alignInput()
-      return
-    }
-    // #endif
     if (props.focusTarget !== selector) return
     const top = viewport.top + spacing.inline
     const bottom = viewport.bottom - spacing.inline
@@ -264,9 +283,17 @@ async function revealFocusedInput(preview = false) {
     })
   })
 }
+// #endif
 // #ifdef WEB
 let contentObserver: ResizeObserver | null = null
 // #endif
+function measuredHeight(value: number) {
+  // #ifdef MP-WEIXIN
+  // 微信进场时可能将 242px 报成 242.000015px。先消除浮点尾差，避免向上取整多算一像素。
+  if (props.moveOnlyIfCovered) value = Math.round(value * 1000) / 1000
+  // #endif
+  return Math.ceil(value)
+}
 async function measure() {
   if (!active || props.fill) return
   if (measuring) {
@@ -298,7 +325,7 @@ async function measure() {
   const query = uni.createSelectorQuery().in(instance?.proxy)
   if (instance?.slots?.footer) {
     query.select('.modal-footer').boundingClientRect((rect) => {
-      if (active) footerHeight.value = rect && !Array.isArray(rect) ? Math.ceil(rect.height) : 0
+      if (active) footerHeight.value = rect && !Array.isArray(rect) ? measuredHeight(rect.height) : 0
     })
   } else {
     footerHeight.value = 0
@@ -306,7 +333,7 @@ async function measure() {
   query.select('.modal-content')
     .boundingClientRect((rect) => {
       if (active && rect && !Array.isArray(rect) && rect.height > 0)
-        contentHeight.value = Math.ceil(rect.height)
+        contentHeight.value = measuredHeight(rect.height)
       motionReady.value = true
       measuring = false
       if (pending) {
@@ -321,7 +348,12 @@ function resize() {
   windowHeight.value = info.windowHeight
   windowWidth.value = info.windowWidth
   safeTop.value = info.safeAreaInsets?.top || 0
-  safeBottom.value = info.safeAreaInsets?.bottom || 0
+  // #ifdef MP-WEIXIN
+  windowSafeBottom.value = weixinWindowBottom(info) ?? windowSafeBottom.value
+  // #endif
+  // #ifndef MP-WEIXIN
+  windowSafeBottom.value = info.safeAreaInsets?.bottom || 0
+  // #endif
   // H5 软键盘可能只缩小 visualViewport，不触发 uni 的窗口高度变化。
   // #ifdef WEB
   if (window.visualViewport) {
@@ -358,8 +390,10 @@ onMounted(() => {
 onUpdated(measure)
 watch(() => props.contentKey, measure, { flush: 'post' })
 watch(() => props.fill, resize, { flush: 'post' })
-// 先等键盘避让后的正文高度落定，再只滚动弹窗内部，保留顶部安全区和 footer。
-watch(() => [props.focusTarget, height.value, contentHeight.value, windowHeight.value, viewportTop.value, keyboardHeight.value], () => revealFocusedInput(), { flush: 'post' })
+// #ifndef MP-WEIXIN
+// H5 和 App 只在正文高度落定后滚动弹窗内部。
+watch(() => [props.focusTarget, height.value, contentHeight.value, visibleHeight.value, viewportTop.value], revealFocusedInput, { flush: 'post' })
+// #endif
 onUnmounted(() => {
   active = false
   if (closeTimer !== null) clearTimeout(closeTimer)
@@ -382,7 +416,7 @@ onUnmounted(() => {
   <root-portal :enable="true">
     <WeixinModalBackGuard :busy="busy || closing" @close="close" />
   <!-- #endif -->
-  <view class="modal-mask" :data-modal-motion="openingMotion && !bare ? 'on' : 'off'" :class="[themeClass('modal-mask'), { 'modal-mask-bottom': bottomSheet, 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor, 'modal-mask-enter': openingMotion && !bare, 'modal-mask-leave': closing }, themeClass({ 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor })]" :style="{ paddingTop: (verticalInset + safeTop) + 'px', paddingBottom: (bottomInset + (bottomSheet ? 0 : safeBottom) + keyboardHeight) + 'px', ...(useViewportFrame ? { top: viewportTop + 'px', height: windowHeight + 'px', bottom: 'auto' } : {}) }" @click="close">
+  <view class="modal-mask" :data-modal-motion="openingMotion && !bare ? 'on' : 'off'" :class="[themeClass('modal-mask'), { 'modal-mask-bottom': bottomSheet, 'modal-mask-docked': docked, 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor, 'modal-mask-enter': openingMotion && !bare, 'modal-mask-leave': closing }, themeClass({ 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor })]" :style="{ paddingTop: (topInset + safeTop) + 'px', paddingBottom: maskBottom + 'px', ...(useViewportFrame ? { top: viewportTop + 'px', height: windowHeight + 'px', bottom: 'auto' } : {}) }" @click="close">
     <!-- 模糊层独立于内容，避免改变内嵌确认框 / picker 的 fixed 定位参照。 -->
     <!-- #ifdef WEB || MP-WEIXIN -->
     <view v-if="!bare" class="modal-backdrop" :class="[themeClass('modal-backdrop'), themeClass({ 'modal-backdrop-anchored': !!anchor }), { 'modal-backdrop-anchored': !!anchor, 'modal-backdrop-enter': openingMotion, 'modal-backdrop-leave': closing }]" aria-hidden="true" />
@@ -405,6 +439,20 @@ onUnmounted(() => {
         <view v-if="$slots.footer && !loading && !loadError" class="modal-fill-footer"><slot name="footer" /></view>
       </view>
       <template v-else>
+      <!-- #ifdef MP-WEIXIN -->
+      <scroll-view
+        :scroll-into-view="scrollAnchor"
+        :lower-threshold="lowerThreshold"
+        @scrolltolower="onScrollToLower"
+        direction="vertical"
+        :scroll-y="true"
+        :show-scrollbar="false"
+        class="modal-scroll"
+        :style="scrollStyle"
+      >
+        <view id="modal-start" aria-hidden="true" />
+      <!-- #endif -->
+      <!-- #ifndef MP-WEIXIN -->
       <scroll-view
         :scroll-top="scrollTop"
         @scroll="onScroll"
@@ -416,8 +464,15 @@ onUnmounted(() => {
         class="modal-scroll"
         :style="{ height: height + 'px' }"
       >
+      <!-- #endif -->
         <view class="modal-content" :class="{ 'modal-content-bare': bare, 'modal-content-dense': dense, 'modal-content-with-close': showClose !== false }"><view v-if="showClose !== false" class="modal-close"><MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" :disabled="busy || closing" @click="close" /></view><slot name="header" :close="close" /><PageState v-if="loading || loadError" :loading="loading" :error="loadError" :inherit-initializing="false" @retry="emit('retry')"><template #loading><slot name="loading"><ContentSkeleton variant="form" :rows="loadingRows" /></slot></template></PageState><slot v-else /></view>
+      <!-- #ifndef MP-WEIXIN -->
       </scroll-view>
+      <!-- #endif -->
+      <!-- #ifdef MP-WEIXIN -->
+        <view id="modal-end" aria-hidden="true" />
+      </scroll-view>
+      <!-- #endif -->
       <view v-if="$slots.footer && !loading && !loadError" class="modal-footer"><slot name="footer" /></view>
       </template>
       <view v-if="closing" class="modal-exit-guard" @click.stop />
@@ -442,6 +497,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
 }
+.modal-mask-docked { justify-content: flex-end; }
 .modal-mask-bottom {
   justify-content: flex-end;
   padding-left: 0;

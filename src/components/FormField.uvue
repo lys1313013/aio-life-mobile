@@ -1,16 +1,13 @@
 <script setup lang="ts">
 import { appTextColor } from '../services/app-layout.ts'
 
-import { computed, getCurrentInstance, inject, nextTick, onMounted, onUnmounted, onUpdated, ref } from 'vue';
+import { computed, getCurrentInstance, inject, nextTick, onMounted, onUpdated, ref } from 'vue';
 import { themeClass } from '../services/theme.ts';
+import { useModalInput } from '../services/modal-keyboard.ts';
 import { pickerValue } from '../services/mobile-ui.ts';
 import AppIcon from './AppIcon.uvue';
 import RequiredMark from './RequiredMark.uvue';
 import CalendarPicker from './CalendarPicker.uvue';
-// #ifdef MP-WEIXIN
-import type { ModalInputFocus } from '../services/modal-keyboard.ts';
-// #endif
-// 弹窗自行处理键盘避让，原生输入控件不能再次上推背景页面。
 const insideModal = inject('mobile-modal', false);
 const filledPage = inject('filled-page-form', false);
 const props = withDefaults(
@@ -40,6 +37,7 @@ const props = withDefaults(
   }>(),
   { modelValue: '', kind: 'text', options: () => [], hideLabel: false },
 );
+const modalInput = useModalInput({ insideModal, edge: 'auto' });
 const softAppearance = computed(() => !insideModal && props.appearance === 'soft');
 // 编辑页默认填充，显式外观和嵌套弹窗保留各自的样式。
 const filledAppearance = computed(() => props.appearance === 'filled' || (filledPage && !insideModal && !props.appearance));
@@ -58,21 +56,6 @@ const inputClasses = computed(() => [
   themeClass({ 'form-field-input-soft': filledSurface.value }),
 ]);
 const instance = getCurrentInstance();
-// #ifdef MP-WEIXIN
-const modalFocus = inject<ModalInputFocus | null>('modal-input-focus', null);
-if (modalFocus) onUnmounted(() => modalFocus(instance?.proxy, ''));
-// #endif
-function focusInput(event) {
-  // #ifdef MP-WEIXIN
-  modalFocus?.(instance?.proxy, '.form-field-input', event.detail);
-  // #endif
-}
-function blurInput(event) {
-  // #ifdef MP-WEIXIN
-  modalFocus?.(instance?.proxy, '');
-  // #endif
-  change(event);
-}
 const passwordVisible = ref(false);
 function syncWebLabel() {
   // #ifdef WEB
@@ -89,6 +72,10 @@ function syncWebLabel() {
 onMounted(syncWebLabel);
 onUpdated(syncWebLabel);
 const emit = defineEmits(['update:modelValue', 'extraAction']);
+function blurInput(event) {
+  modalInput.blur();
+  change(event);
+}
 function change(event) {
   emit('update:modelValue', pickerValue(props.kind, event.detail.value, props.options));
 }
@@ -136,10 +123,11 @@ function change(event) {
         :aria-label="label"
         :aria-required="!!required"
         :fixed="insideModal"
-        :adjust-position="!insideModal"
+        :adjust-position="modalInput.adjustPosition"
+        @focus="modalInput.focus"
         :show-confirm-bar="false"
         :maxlength="-1"
-        @focus="focusInput" @input="change"
+        @input="change"
         @blur="blurInput"
       />
       <view
@@ -154,9 +142,10 @@ function change(event) {
           :placeholder="placeholder"
           :disabled="disabled"
           :aria-label="label"
-        :aria-required="!!required"
-          :adjust-position="!insideModal"
-          @focus="focusInput" @input="change"
+          :aria-required="!!required"
+          :adjust-position="modalInput.adjustPosition"
+          @focus="modalInput.focus"
+          @input="change"
           @blur="blurInput"
         />
         <button hover-class="none"
@@ -182,8 +171,9 @@ function change(event) {
         :focus="focus"
         :aria-label="label"
         :aria-required="!!required"
-        :adjust-position="!insideModal"
-        @focus="focusInput" @input="change"
+        :adjust-position="modalInput.adjustPosition"
+        @focus="modalInput.focus"
+        @input="change"
         @blur="blurInput"
       />
     </slot>

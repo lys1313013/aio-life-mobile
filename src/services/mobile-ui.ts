@@ -1,4 +1,5 @@
 import spacing from '../styles/spacing.json'
+
 // 纯逻辑，无平台或 DOM 依赖；状态交给调用方的 reactive 包装。
 export function createLatestTask() {
   let generation = 0
@@ -35,6 +36,6 @@ export function pickerValue(kind, value, options = []) {
   return String(value == null ? '' : value)
 }
 
-export function modalAvailableHeight(windowHeight, keyboardHeight, safeTop = 0, safeBottom = 0, verticalInset = spacing.overlayBlock) {
-  return Math.max(80, windowHeight - keyboardHeight - safeTop - safeBottom - verticalInset * 2)
+export function modalAvailableHeight(visibleHeight, safeTop = 0, safeBottom = 0, verticalInset = spacing.overlayBlock) {
+  return Math.max(80, visibleHeight - safeTop - safeBottom - verticalInset * 2)
 }

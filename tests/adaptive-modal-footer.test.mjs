@@ -1,96 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readFile } from 'node:fs/promises'
-import { transform } from 'esbuild'
-import { weixinKeyboard } from './support/modal-keyboard.mjs'
-import { computed, nextTick, reactive, ref, watch } from 'vue'
-
-async function componentScript(name, platform) {
-  const source = await readFile(`src/components/${name}.uvue`, 'utf8')
-  const stack = [true]
-  const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
-    .split('\n').filter(line => {
-      const directive = line.match(/\/\/ #(ifdef|ifndef) (\S+)/)
-      if (directive) {
-        const matches = directive[2] === platform
-        stack.push(stack.at(-1) && (directive[1] === 'ifdef' ? matches : !matches))
-        return false
-      }
-      if (line.includes('// #endif')) { stack.pop(); return false }
-      return stack.at(-1)
-    }).join('\n').replace(/^import[\s\S]*?from ['"][^'"]+['"]\s*;?\n/gm, '')
-  return (await transform(script, { loader: 'ts' })).code
-}
-
-async function harness({ platform = 'MP-WEIXIN', fill = false, footer = true, native = weixinKeyboard(), owner = null, sources = {}, focusSource } = {}) {
-  const js = await componentScript('AdaptiveModal', platform)
-  const spacing = JSON.parse(await readFile('src/styles/spacing.json', 'utf8'))
-  const ui = (await readFile('src/services/mobile-ui.ts', 'utf8'))
-    .replace("import spacing from '../styles/spacing.json'", `const spacing = ${JSON.stringify(spacing)}`)
-  const { modalAvailableHeight, pickerValue } = await import(`data:text/javascript;base64,${Buffer.from(ui).toString('base64')}`)
-  const mounted = [], cleanups = [], listeners = new Map()
-  const props = reactive({ focusTarget: '', focusSource, fill, label: '模拟弹窗', showClose: false, bare: false })
-  const measurements = { '.modal-content': 240, '.modal-footer': 60,
-    '.modal-scroll': { top: 64, bottom: 364, height: 300 },
-    '.focused-input': { top: 400, bottom: 444, height: 44 } }
-  const instance = { slots: footer ? { footer: () => {} } : {}, proxy: { $nextTick: nextTick, $el: { querySelector: () => null } } }
-  const windowInfo = { windowHeight: 700, safeAreaInsets: { top: 24, bottom: 0 } }
-  const viewport = {
-    height: 700, offsetTop: 0,
-    addEventListener(type, fn) { listeners.set(type, fn) },
-    removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type) },
-  }
-  const injections = { 'modal-focus-owner': owner, 'modal-focus-fields': sources }
-  const provided = {}
-  const fixtures = {
-    ...(platform === 'MP-WEIXIN' ? { keyboardHeight: native.modalKeyboardHeight, registerModalKeyboard: native.registerModalKeyboard, updateModalKeyboard: native.updateModalKeyboard } : {}),
-    computed, nextTick, reactive, ref, watch, spacing, modalAvailableHeight,
-    useWindowResize: () => {}, getCurrentInstance: () => instance,
-    onMounted: callback => mounted.push(callback), onUnmounted: callback => cleanups.push(callback),
-    onUpdated: () => {}, inject: key => injections[key], provide: (key, value) => { provided[key] = value }, defineEmits: () => () => {}, defineExpose: () => {},
-    defineProps: () => props, withDefaults: value => value,
-    registerModal: () => () => {},
-    window: { visualViewport: viewport },
-    ResizeObserver: class { observe() {} disconnect() {} },
-    uni: {
-      getWindowInfo: () => windowInfo,
-      onKeyboardHeightChange(fn) { listeners.set('keyboard', fn); return 1 },
-      offKeyboardHeightChange(id) { assert.equal(id, 1); listeners.delete('keyboard') },
-      createSelectorQuery: () => ({
-        selector: '', rects: [], in(scope) { this.scope = scope; return this }, select(selector) { this.selector = selector; return this },
-        boundingClientRect(callback) {
-          const value = this.scope === instance.proxy ? measurements[this.selector] : this.scope?.[this.selector];
-          const rect = typeof value === 'number' ? { height: value } : value;
-          if (callback) callback(rect);
-          this.rects.push(rect);
-          return this;
-        },
-        scrollOffset() { this.rects.push(measurements.scrollOffset); return this },
-        exec(callback) { callback?.(this.rects) },
-      }),
-    },
-  }
-  const component = new Function(...Object.keys(fixtures), js + '\nreturn { height, availableHeight, footerHeight, measure, resize, viewportTop, useViewportFrame, scrollTop, onScroll, revealFocusedInput }')(...Object.values(fixtures))
-  for (const callback of mounted) callback()
-  const flush = async () => { for (let i = 0; i < 5; i++) await nextTick() }
-  await flush()
-  async function formField(rect, kind = 'textarea') {
-    const proxy = { '.form-field-input': rect }
-    const values = []
-    const fieldFixtures = {
-      ...fixtures, pickerValue, getCurrentInstance: () => ({ proxy }),
-      inject: (key, fallback) => provided[key] ?? fallback, defineProps: () => ({ kind }),
-      defineEmits: () => (_, value) => values.push(value),
-    }
-    const fieldScript = await componentScript('FormField', platform)
-    const field = new Function(...Object.keys(fieldFixtures), fieldScript + '\nreturn { focusInput, blurInput }')(...Object.values(fieldFixtures))
-    return { ...field, values }
-  }
-  return { ...component, props, instance, measurements, viewport, listeners, flush, provided, formField,
-    keyboard: native.keyboard, keyboardListeners: native.keyboardListeners,
-    close: () => cleanups.forEach(callback => callback()),
-  }
-}
+import { modalHarness as harness, modalSource, platforms } from './support/modal.mjs'
 
 test('短正文按内容收缩，长正文给固定footer预留空间', async () => {
   const h = await harness()
@@ -103,13 +13,13 @@ test('短正文按内容收缩，长正文给固定footer预留空间', async ()
   h.close()
 })
 
-test('footer新增错误信息或按钮换行后，正文自动缩小且键盘安全区继续生效', async () => {
-  const h = await harness()
+test('App 底部错误信息或按钮换行后，正文仍预留操作栏和键盘空间', async () => {
+  const h = await harness({ platform: 'app-android' })
   h.measurements['.modal-content'] = 1200
   h.measurements['.modal-footer'] = 124
   await h.measure()
   assert.equal(h.height.value, 504)
-  h.keyboard(280)
+  h.listeners.get('keyboard')({ height: 280 })
   await h.flush()
   assert.equal(h.availableHeight.value, 348)
   assert.equal(h.height.value, 224)
@@ -137,7 +47,7 @@ test('无footer保持旧高度，fill切换回自适应后重新测量正文', a
 })
 
 test('H5非fill模式随visualViewport避让键盘并移除监听', async () => {
-  const h = await harness({ platform: 'WEB' })
+  const h = await harness({ platform: 'h5' })
   h.measurements['.modal-content'] = 1200
   h.viewport.height = 420
   h.viewport.offsetTop = 18
@@ -151,9 +61,8 @@ test('H5非fill模式随visualViewport避让键盘并移除监听', async () => 
   assert.equal(h.listeners.size, 0)
 })
 
-
 test('聚焦项在键盘缩小正文后只滚动弹窗，重新聚焦支持同值回拨', async () => {
-  const h = await harness()
+  const h = await harness({ platform: 'app-ios' })
   h.props.focusTarget = '.focused-input'
   await h.flush()
   assert.equal(h.scrollTop.value, 88)
@@ -167,14 +76,14 @@ test('聚焦项在键盘缩小正文后只滚动弹窗，重新聚焦支持同�
   h.measurements['.modal-scroll'] = { top: 64, bottom: 264, height: 200 }
   h.onScroll({ detail: { scrollTop: 88 } })
   h.measurements['.focused-input'] = { top: 312, bottom: 356, height: 44 }
-  h.keyboard(280)
+  h.listeners.get('keyboard')({ height: 280 })
   await h.flush()
   assert.equal(h.scrollTop.value, 188)
   h.close()
 })
 
 test('聚焦顶部字段可向上回滚，失焦和卸载后不再执行旧滚动', async () => {
-  const h = await harness()
+  const h = await harness({ platform: 'app-ios' })
   h.onScroll({ detail: { scrollTop: 160 } })
   h.measurements['.focused-input'] = { top: 20, bottom: 64, height: 44 }
   h.props.focusTarget = '.focused-input'
@@ -192,9 +101,8 @@ test('聚焦顶部字段可向上回滚，失焦和卸载后不再执行旧滚�
   assert.equal(h.scrollTop.value, 108)
 })
 
-
 test('键盘期间平台滚动早于scroll回执时，使用同批测量的实际偏移', async () => {
-  const h = await harness()
+  const h = await harness({ platform: 'app-ios' })
   h.onScroll({ detail: { scrollTop: 0 } })
   h.measurements.scrollOffset = { scrollTop: 200 }
   h.props.focusTarget = '.focused-input'
@@ -203,289 +111,194 @@ test('键盘期间平台滚动早于scroll回执时，使用同批测量的实�
   h.close()
 })
 
-test('微信先选分类再输入，等正文提交到视图后定位，切换、收键盘或离页使旧定位失效', async () => {
-  const native = weixinKeyboard()
-  const owner = {
-    '.compact-notes': { top: 400, bottom: 528, height: 128 },
-    '.compact-description': { top: 456, bottom: 528, height: 72 },
-  }
-  const editor = await harness({ native, owner })
-  const category = await harness({ native })
-  category.close()
-  editor.measurements['.modal-content'] = 600
-  await editor.measure()
-  const commits = []
-  editor.instance.proxy.$nextTick = () => new Promise(resolve => commits.push(resolve))
-  editor.props.focusTarget = '.compact-notes'
-  native.keyboard(300)
-  await editor.flush()
-  assert.equal(editor.height.value, 268)
-  assert.equal(editor.scrollTop.value, 0)
-  editor.props.focusTarget = '.compact-description'
-  await editor.flush()
-  assert.equal(commits.length, 2)
-  editor.measurements['.modal-scroll'] = { top: 64, bottom: 332, height: 268 }
-  commits.shift()()
-  await editor.flush()
-  assert.equal(editor.scrollTop.value, 0)
-  commits.shift()()
-  await editor.flush()
-  assert.equal(editor.scrollTop.value, 204)
-
-  native.keyboard(320)
-  await editor.flush()
-  native.keyboard(0)
-  editor.props.focusTarget = ''
-  commits.shift()()
-  await editor.flush()
-  assert.equal(editor.height.value, 568)
-  assert.equal(editor.scrollTop.value, 204)
-
-  native.keyboard(300)
-  editor.props.focusTarget = '.compact-notes'
-  await editor.flush()
-  editor.close()
-  commits.shift()()
-  await editor.flush()
-  assert.equal(editor.scrollTop.value, 204)
-  assert.equal(native.keyboardListeners.size, 0)
-})
-
-test('App 继续使用独立原生键盘监听，立即避让并在离页时释放', async () => {
-  const h = await harness({ platform: 'APP' })
-  assert.equal(h.provided['modal-input-focus'], undefined)
-  assert.equal(h.keyboardListeners.size, 0)
+for (const platform of ['app-android', 'app-ios']) test(`${platform} 键盘弹起后预留空间，收起还原，离页按编号释放监听`, async () => {
+  const h = await harness({ platform })
+  assert.equal(h.maskBottom.value, 24)
   h.listeners.get('keyboard')({ height: 400 })
   assert.equal(h.height.value, 168)
+  assert.equal(h.maskBottom.value, 424)
   h.listeners.get('keyboard')({ height: 0 })
   assert.equal(h.height.value, 240)
+  assert.equal(h.maskBottom.value, 24)
   h.close()
   assert.equal(h.listeners.size, 0)
 })
 
-test('微信 iOS 时迹预读标题和描述的位置，首轮避让不等第二次视图回执', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const native = weixinKeyboard('ios')
-  const sources = { record: ref(''), exercise: ref('') }
-  const owner = { '.compact-notes': { top: 400, height: 128 } }
-  const h = await harness({ native, owner, sources, focusSource: 'record' })
-  h.measurements['.modal-content'] = 600
-  await h.measure()
-  await h.flush()
-  let commits = 0
-  h.instance.proxy.$nextTick = async () => { commits++ }
-  sources.exercise.value = '.exercise-edit-count'
-  sources.record.value = '.compact-notes'
-  native.keyboard(300)
-  t.mock.timers.tick(249)
-  await h.flush()
-  assert.deepEqual([h.height.value, h.scrollTop.value], [568, 0])
-  t.mock.timers.tick(1)
-  h.props.focusTarget = '.compact-notes'
-  await nextTick()
-  assert.deepEqual([h.height.value, h.scrollTop.value], [268, 204])
-  assert.equal(commits, 0)
-  native.keyboard(0)
-  h.props.focusTarget = ''
-  await h.flush()
-  assert.equal(h.height.value, 568)
-  h.close()
-})
-
-test('微信 iOS 预读不到字段时，等视图更新后重新测量', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const h = await harness({ native: weixinKeyboard('ios') })
-  const owner = {}
-  const field = '.form-field-input'
-  h.provided['modal-input-focus'](owner, field, { height: 400 })
-  owner[field] = { top: 250, height: 44 }
-  t.mock.timers.tick(250)
-  await h.flush()
-  assert.equal(h.scrollTop.value, 70)
-  h.close()
-})
-
-test('微信 iOS 闪念等普通弹窗按字段实例定位，迟到的失焦不清除新输入框', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const h = await harness({ native: weixinKeyboard('ios'), footer: false })
-  const content = await h.formField({ top: 80, height: 120 })
-  const remark = await h.formField({ top: 360, height: 64 })
-  h.measurements['.modal-content'] = 520
-  await h.measure()
-  content.focusInput({ detail: { height: 320 } })
-  t.mock.timers.tick(100)
-  remark.focusInput({ detail: { height: 0 } })
-  content.blurInput({ detail: { value: '模拟内容' } })
-  assert.deepEqual(content.values, ['模拟内容'])
-  h.keyboard(340)
-  t.mock.timers.tick(149)
-  await h.flush()
-  assert.deepEqual([h.height.value, h.scrollTop.value], [520, 0])
-  t.mock.timers.tick(1)
-  await nextTick()
-  assert.deepEqual([h.height.value, h.scrollTop.value], [288, 80])
-  h.onScroll({ detail: { scrollTop: 80 } })
-  h.keyboard(360)
-  await nextTick()
-  assert.equal(h.scrollTop.value, 100)
-  remark.blurInput({ detail: { value: '模拟备注' } })
-  h.keyboard(380)
-  await h.flush()
-  assert.equal(h.scrollTop.value, 100)
-  h.close()
-})
-
-test('微信 iOS 输入前立即收起或卸载弹窗，取消未完成的上移', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const native = weixinKeyboard('ios')
-  const h = await harness({ native })
-  const field = { '.form-field-input': { top: 420, height: 64 } }
-  h.provided['modal-input-focus'](field, '.form-field-input', { height: 350 })
-  native.keyboard(0)
-  t.mock.timers.tick(300)
-  await h.flush()
-  assert.equal(h.scrollTop.value, 0)
-  native.keyboard(350)
-  h.close()
-  t.mock.timers.tick(300)
-  await h.flush()
-  assert.equal(native.modalKeyboardHeight.value, 0)
-  assert.equal(h.scrollTop.value, 0)
-})
-
-test('微信安卓普通弹窗不接管焦点，也不等待键盘动画', async () => {
-  const h = await harness({ native: weixinKeyboard('android') })
-  assert.equal(h.provided['modal-input-focus'], undefined)
-  h.keyboard(400, 300)
-  assert.equal(h.height.value, 168)
-  h.keyboard(0)
-  assert.equal(h.height.value, 240)
-  h.close()
-})
-
-for (const platform of ['WEB', 'APP', 'MP-WEIXIN']) {
-  test(`${platform} 非微信 iOS 环境下 FormField 聚焦不主动移动弹窗，失焦照常提交字段值`, async () => {
-    const h = await harness({ platform, native: weixinKeyboard('android') })
-    const field = await h.formField({ top: 480, height: 44 }, 'text')
-    field.focusInput({ detail: { height: 400 } })
+test('微信首次聚焦早于操作栏测量时，确认遮挡前不移动弹窗', async () => {
+  for (const keyboard of [336, 390]) {
+    const h = await harness({ content: 242, footerSize: 0 })
+    h.props.moveOnlyIfCovered = true
+    h.props.verticalInset = 40
+    h.windowInfo.windowHeight = 1133
+    h.windowInfo.safeAreaInsets = { top: 24, bottom: 20 }
+    h.resize()
     await h.flush()
-    assert.deepEqual([h.height.value, h.scrollTop.value], [240, 0])
-    field.blurInput({ detail: { value: '模拟标题' } })
-    assert.deepEqual(field.values, ['模拟标题'])
+    const original = h.maskBottom.value
+    h.input({ edge: 'footer' }).focus({ detail: { height: keyboard } })
+    assert.equal(h.maskBottom.value, original)
+    h.measurements['.modal-footer'] = 204
+    await h.measure()
+    assert.equal(h.maskBottom.value, keyboard === 336 ? original : keyboard)
     h.close()
-  })
-}
+  }
+})
 
-test('微信 iOS 时迹收键盘只收到失焦时，恢复运动明细及底栏空间，清除避让滚动', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const native = weixinKeyboard('ios')
-  const sources = { record: ref('') }
-  const owner = { '.compact-description': { top: 460, height: 80 } }
-  const h = await harness({ native, owner, sources, focusSource: 'record' })
-  h.measurements['.modal-content'] = 520
+test('微信进场动画测量的浮点尾差不会让刚好贴到按钮的键盘触发避让', async () => {
+  const h = await harness({ content: 242, footerSize: 204 })
+  h.props.moveOnlyIfCovered = true
+  h.props.verticalInset = 40
+  h.windowInfo.windowHeight = 1134
+  h.windowInfo.safeAreaInsets = { top: 24, bottom: 20 }
+  h.resize()
+  await h.flush()
+  h.input({ edge: 'footer' }).focus({ detail: { height: 358 } })
+  assert.equal(h.maskBottom.value, 60)
+  // 开发者工具返回的实测尺寸，正常值分别为 242 和 204。
+  h.measurements['.modal-content'] = 242.00001525878906
+  h.measurements['.modal-footer'] = 204.00003051757812
   await h.measure()
-  sources.record.value = '.compact-description'
-  native.keyboard(300)
-  t.mock.timers.tick(250)
-  await h.flush()
-  assert.equal(h.height.value, 268)
-  assert.ok(h.scrollTop.value > 0)
-  h.onScroll({ detail: { scrollTop: h.scrollTop.value } })
-  sources.record.value = ''
-  native.keyboard(300) // 迟到的组件高度不能把已失焦的窗口再次推上去。
-  t.mock.timers.tick(500)
-  await h.flush()
-  assert.equal(native.modalKeyboardHeight.value, 0)
-  assert.deepEqual([h.height.value, h.footerHeight.value, h.scrollTop.value], [520, 60, 0])
+  assert.equal(h.maskBottom.value, 60)
+  assert.equal(h.height.value, 242)
+  assert.equal(h.footerHeight.value, 204)
+  h.measurements['.modal-content'] = 242.125
+  await h.measure()
+  assert.equal(h.height.value, 243)
+  assert.equal(h.maskBottom.value, 358)
   h.close()
 })
 
-test('微信 iOS 运动次数弹窗带焦点卸载，外层时迹恢复，重新聚焦不受旧失焦影响', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const native = weixinKeyboard('ios')
-  const sources = { record: ref(''), exercise: ref('') }
-  const owner = { '.exercise-edit-count': { top: 96, height: 44 }, '.compact-notes': { top: 360, height: 128 } }
-  const outer = await harness({ native, owner, sources, focusSource: 'record' })
-  outer.measurements['.modal-content'] = 540
-  await outer.measure()
-  const inner = await harness({ native, owner, sources, focusSource: 'exercise' })
-  sources.exercise.value = '.exercise-edit-count'
-  native.keyboard(320)
-  t.mock.timers.tick(250)
-  await outer.flush()
-  assert.equal(outer.height.value, 248)
-  inner.close()
-  t.mock.timers.tick(500)
-  await outer.flush()
-  assert.equal(outer.height.value, 540)
-  assert.equal(native.keyboardListeners.size, 1)
-  sources.record.value = '.compact-notes'
-  native.keyboard(300)
-  t.mock.timers.tick(250)
-  await outer.flush()
-  sources.record.value = ''
-  t.mock.timers.tick(40)
-  sources.record.value = '.compact-description'
-  t.mock.timers.tick(500)
-  await outer.flush()
-  assert.equal(outer.height.value, 268)
-  outer.close()
-})
-
-test('微信 iOS 运动搜索框失焦或切换弹窗时只恢复最后失焦的键盘', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const native = weixinKeyboard('ios')
-  const editor = await harness({ native })
-  const picker = await harness({ native, fill: true })
-  const title = await editor.formField({ top: 100, height: 44 }, 'text')
-  const search = await picker.formField({ top: 100, height: 44 }, 'text')
-  title.focusInput({ detail: { height: 320 } })
-  t.mock.timers.tick(250)
-  search.focusInput({ detail: { height: 320 } })
-  title.blurInput({ detail: { value: '模拟标题' } })
-  t.mock.timers.tick(500)
-  assert.equal(native.modalKeyboardHeight.value, 320)
-  search.blurInput({ detail: { value: '模拟搜索' } })
-  t.mock.timers.tick(500)
-  assert.equal(native.modalKeyboardHeight.value, 0)
-  picker.close()
-  editor.close()
-})
-
-test('微信 iOS 归零早于失焦时立即恢复，迟到的正高度不重新撑起键盘区', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const native = weixinKeyboard('ios')
-  const h = await harness({ native })
-  const field = await h.formField({ top: 220, height: 80 })
-  field.focusInput({ detail: { height: 400 } })
-  t.mock.timers.tick(250)
+test('微信时迹按保存按钮下沿避让，分屏、旋转和表单变化更新遮挡判断', async () => {
+  const h = await harness({ content: 382 })
+  h.props.moveOnlyIfCovered = true
+  h.props.verticalInset = 40
+  h.windowInfo.windowHeight = 1132
+  h.windowInfo.safeAreaInsets = { top: 24, bottom: 20 }
+  h.resize()
+  const notes = h.input()
+  // 面板下沿 789，保存按钮下沿 773。键盘正好贴到按钮，不能动。
+  notes.focus({ detail: { height: 359 } })
+  assert.equal(h.maskBottom.value, 60)
+  assert.equal(h.height.value, 382)
+  assert.equal(h.safeBottom.value, 20)
+  assert.equal(h.docked.value, false)
+  h.runtime.emit(360)
+  assert.equal(h.docked.value, true)
+  assert.equal(h.maskBottom.value, 360)
+  assert.equal(h.height.value, 382)
+  h.windowInfo.windowHeight = 760
+  h.resize()
   await h.flush()
-  assert.equal(h.height.value, 168)
-  native.keyboard(0)
+  assert.equal(h.maskBottom.value, 360)
+  assert.equal(h.height.value, 276)
+  assert.equal(h.scrollAnchor.value, 'modal-end')
+  h.windowInfo.windowHeight = 1200
+  h.resize()
   await h.flush()
-  assert.deepEqual([h.height.value, h.scrollTop.value], [240, 0])
-  field.blurInput({ detail: { value: '模拟描述' } })
-  native.keyboard(400)
-  t.mock.timers.tick(500)
-  await h.flush()
-  assert.equal(h.height.value, 240)
+  assert.equal(h.maskBottom.value, 60)
+  assert.equal(h.docked.value, false)
+  assert.equal(h.scrollAnchor.value, '')
+  h.measurements['.modal-content'] = 482
+  await h.measure()
+  assert.equal(h.maskBottom.value, 360)
+  h.measurements['.modal-content'] = 382
+  await h.measure()
+  assert.equal(h.maskBottom.value, 60)
   h.close()
 })
 
-test('微信 iOS 弹起动画在两次聚焦之间结束，切换字段无需第二次窗口通知', async t => {
+test('iPad 分屏缩窄时避让胶囊，键盘不变仍显示紧邻标题的时间，旋转时忽略上一方向的底部安全区', async () => {
+  let moves = 0
+  const h = await harness({ content: 242, footerSize: 204, flushNative: async () => { moves++ } })
+  Object.assign(h.props, { maxWidth: 440, verticalInset: 40, moveOnlyIfCovered: true })
+  Object.assign(h.windowInfo, { windowWidth: 1152, windowHeight: 752, safeAreaInsets: { top: 32, bottom: 20 } })
+  h.resize()
+  h.input({ edge: 'footer' }).focus({ detail: { height: 426 } })
+  await h.flush()
+  assert.equal(h.scrollStyle.value.height, '90px')
+  assert.equal(moves, 1)
+  h.windowInfo.windowWidth = 640
+  h.resize()
+  await h.flush()
+  assert.deepEqual(h.scrollStyle.value, { height: '50px', marginBottom: '0px' })
+  assert.equal(h.scrollAnchor.value, 'modal-end')
+  assert.equal(moves, 2)
+  h.resize()
+  await h.flush()
+  assert.equal(moves, 2)
+  h.runtime.emit(336)
+  Object.assign(h.windowInfo, { windowWidth: 752, windowHeight: 1152, safeAreaInsets: { top: 32, bottom: 420 } })
+  h.resize()
+  await h.flush()
+  assert.equal(h.docked.value, false)
+  assert.equal(h.maskBottom.value, 60)
+  assert.equal(h.scrollStyle.value.height, '242px')
+  h.close()
+})
+
+test('微信时迹长表单只缩小正文，切换标题和描述不动背景，收起键盘恢复运动明细与保存栏', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  const native = weixinKeyboard('ios')
-  const h = await harness({ native })
-  const title = await h.formField({ top: 90, height: 44 }, 'text')
-  const notes = await h.formField({ top: 150, height: 80 })
-  title.focusInput({ detail: { height: 400 } })
-  t.mock.timers.tick(220)
-  title.blurInput({ detail: { value: '模拟标题' } })
-  t.mock.timers.tick(50)
-  assert.equal(native.modalKeyboardHeight.value, 0)
-  notes.focusInput({ detail: { height: 0 } })
+  const h = await harness({ content: 1200, footerSize: 204 })
+  h.props.moveOnlyIfCovered = true
+  h.props.verticalInset = 40
+  h.windowInfo.windowHeight = 874
+  h.windowInfo.safeAreaInsets = { top: 62, bottom: 34 }
+  h.resize()
+  await h.flush()
+  assert.equal(h.height.value, 494)
+  assert.equal(h.maskBottom.value, 74)
+  assert.equal(h.provided['mobile-modal'], true)
+  const title = h.input({ edge: 'footer' }), notes = h.input({ edge: 'footer' })
+  title.focus({ detail: { height: 380 } })
+  await h.flush()
+  assert.equal(h.scrollAnchor.value, '')
+  assert.equal(h.safeBottom.value, 0)
+  assert.equal(h.height.value, 188)
+  assert.equal(h.maskBottom.value, 380)
+  assert.equal(h.docked.value, true)
+  notes.focus({ detail: {} })
+  title.blur()
+  await h.flush()
+  assert.equal(h.scrollAnchor.value, '')
+  assert.equal(h.height.value, 188)
+  assert.equal(h.maskBottom.value, 380)
+  h.measurements['.modal-footer'] = 268
+  await h.measure()
+  assert.equal(h.height.value, 124)
+  h.runtime.emit(0)
+  notes.blur()
   t.mock.timers.tick(300)
   await h.flush()
-  assert.equal(h.height.value, 168)
+  assert.equal(h.scrollAnchor.value, '')
+  assert.equal(h.height.value, 430)
+  assert.equal(h.height.value + h.footerHeight.value, 698)
+  assert.equal(h.maskBottom.value, 74)
+  assert.equal(h.docked.value, false)
+  assert.equal(h.windowHeight.value, 874)
+  assert.equal(h.viewportTop.value, 0)
+  assert.equal(h.useViewportFrame.value, false)
+  assert.deepEqual(new Set(h.queries), new Set(['.modal-content', '.modal-footer']))
+  h.onScrollToLower()
+  assert.deepEqual(h.events, ['reachbottom'])
   h.close()
+  assert.equal(h.runtime.listeners.size, 0)
+})
+
+for (const platform of platforms) test(`${platform} 弹窗按平台保留滚动和触底加载`, () => {
+  const { script, template } = modalSource('components/AdaptiveModal', platform)
+  assert.equal(template.match(/<scroll-view\b/g)?.length, 1)
+  assert.match(template, /:scroll-y="true"/)
+  assert.match(template, /@scrolltolower="onScrollToLower"/)
+  assert.match(template, /<\/scroll-view>\s*<view [^>]*class="modal-footer"/)
+  if (platform === 'mp-weixin') {
+    assert.doesNotMatch(template, /:scroll-top|@scroll=/i)
+    assert.match(template, /:scroll-into-view="scrollAnchor"/)
+    // 微信只认 scroll-view 自己作用域内的目标，不能直接引用插槽里输入框的 ID。
+    assert.match(template, /<scroll-view[^>]*>\s*<view id="modal-start"[^>]*\/>[\s\S]*?<slot v-else \/>[\s\S]*?<view id="modal-end"[^>]*\/>\s*<\/scroll-view>/)
+    assert.doesNotMatch(script, /scrollOffset|scrollTop|revealFocusedInput|pageScrollTo|modal-input-focus/i)
+    assert.match(template, /<root-portal/)
+  } else {
+    assert.match(template, /:scroll-top="scrollTop"/)
+    assert.match(template, /@scroll="onScroll"/)
+    assert.match(script, /revealFocusedInput/)
+  }
 })

@@ -7,6 +7,7 @@ import { onHide, onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
+import { useModalInput } from '../../services/modal-keyboard.ts';
 import FormField from '../../components/FormField.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
@@ -23,6 +24,7 @@ import { createRecordScope } from '../../services/records/page-scope.ts';
 import { dateTime, taskPayload, reordered } from '../../services/records/contracts.ts';
 import { session } from '../../services/session.ts';
 import { fetchColumns, fetchTasks, fetchDetailsBatch, saveTaskRecord, deleteTaskRecord, sortTaskRecords, starDetail } from './services/tasks.ts';
+const contentInput = useModalInput({ edge: 'start' });
 const modalMotion0 = ref<{ close: () => void } | null>(null);
 
 
@@ -359,7 +361,8 @@ async function move(type, item, offset) {
           ><FormField :required="isRequired(kind, 'content')" :label="kind === 'task' ? '清单名称' : '内容'">
             <textarea class="task-content-input" :class="{ 'task-content-input-dark': isDark }"
               :show-confirm-bar="false"
-              v-model="form.content" :auto-height="true" :fixed="true" :adjust-position="false" :maxlength="-1"
+              v-model="form.content" :auto-height="true" :fixed="true" :adjust-position="false"
+              @focus="contentInput.focus" @blur="contentInput.blur" :maxlength="-1"
               :aria-label="kind === 'task' ? '清单名称' : '内容'" :aria-required="isRequired(kind, 'content')" :disabled="writing" />
           </FormField><FormField v-if="kind === 'task'" label="任务列" kind="selector" :model-value="columns.find((column) => column.id === form.columnId)?.title || ''" :options="columns.map((column) => column.title)" @update:model-value="form.columnId = columns.find((column) => column.title === $event)?.id" /><FormField
             v-if="kind === 'task'"

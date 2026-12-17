@@ -1,88 +1,177 @@
-import { ref, type ComponentPublicInstance } from 'vue'
+// #ifdef MP-WEIXIN
+import { getCurrentInstance, inject, onUnmounted, provide, ref } from 'vue'
+import { onHide, onShow } from '@dcloudio/uni-app'
 
-export type ModalInputFocus = (
-  owner: ComponentPublicInstance | null | undefined,
-  selector: string,
-  detail?: { height?: number; duration?: number },
-) => void
-
-// 微信的键盘属于窗口。分类等子弹窗关闭时，不能注销编辑器仍在使用的监听。
-export const modalKeyboardHeight = ref(0)
-let count = 0
-let ios = false
-let pending: ReturnType<typeof setTimeout> | null = null
-let pendingHeight = 0
-let focusedModal: object | null = null
-let blurTimer: ReturnType<typeof setTimeout> | null = null
-const iosAnimationMs = 250
-
-function cancelPending() {
-  if (pending !== null) clearTimeout(pending)
-  pending = null
-  pendingHeight = 0
+// 微信只有一个窗口键盘。只让最上层弹窗响应自己的输入，页面隐藏时退出登记。
+type KeyboardLayer = {
+  touch: (input: object) => void
+  focus: (input: object, height: number, edge: string) => void
+  blur: (input: object) => void
+  change: (height: number) => void
+  clear: () => void
+}
+type ModalPage = { layers: KeyboardLayer[]; visible: boolean }
+const pages = new WeakMap<object, ModalPage>()
+let activePage: ModalPage | null = null
+const focusGraceMs = 150
+// 只在时迹换栏或失焦后一直没有键盘通知时兜底。
+const fieldTransferLimitMs = 1500
+function top() {
+  const layers = activePage?.layers
+  return layers?.[layers.length - 1]
+}
+function keyboardChanged(event: { height: number }) {
+  if (Number.isFinite(event.height) && event.height >= 0) top()?.change(event.height)
+}
+function activate(page: ModalPage | null) {
+  if (activePage === page) return
+  top()?.clear()
+  if (page && !activePage) uni.onKeyboardHeightChange(keyboardChanged)
+  if (!page && activePage) uni.offKeyboardHeightChange(keyboardChanged)
+  activePage = page
+}
+// 微信把组件的 onShow / onHide 挂在所属页面上，同一页反复开关弹窗只登记一组。
+function modalPage() {
+  const root = getCurrentInstance()!.root
+  const existing = pages.get(root)
+  if (existing) return existing
+  const page: ModalPage = { layers: [], visible: true }
+  pages.set(root, page)
+  onShow(() => {
+    page.visible = true
+    if (page.layers.length) activate(page)
+  })
+  onHide(() => {
+    page.visible = false
+    if (activePage === page) activate(null)
+  })
+  return page
 }
 
-function cancelBlur() {
-  if (blurTimer !== null) clearTimeout(blurTimer)
-  blurTimer = null
-}
+export function useModalKeyboard(busy?: () => boolean) {
+  const page = modalPage()
+  const height = ref(0)
+  const edge = ref('')
+  const fields: object[] = []
+  provide('modal-keyboard-fields', fields)
+  let focused: object | null = null
+  let switchingTo: object | null = null
+  // null 表示未收到高度。0 表示系统已通知收起，后到的 focus 不能当作键盘已经弹出。
+  let pendingHeight: number | null = null
+  let pendingClose: ReturnType<typeof setTimeout> | null = null
 
-export function updateModalKeyboard({ height, duration }: { height: number; duration?: number }) {
-  if (!count || !Number.isFinite(height) || height < 0) return
-  // 收起期间仍可能收到上一个输入框的正高度。原生归零通知始终立即生效。
-  if (blurTimer !== null && height > 0) return
-  // iOS 原生输入框获得焦点时，改变父级布局可能立即失焦。以首次通知为动画起点，
-  // 候选栏、组件和窗口的后续通知只更新最终高度，避免反复推迟布局。
-  if (ios && height > 0 && !modalKeyboardHeight.value) {
-    pendingHeight = height
-    if (pending !== null) return
-    pending = setTimeout(() => {
-      pending = null
-      if (blurTimer !== null) return
-      modalKeyboardHeight.value = pendingHeight
-      pendingHeight = 0
-    }, duration && duration > 0 ? duration : iosAnimationMs)
-    return
+  function cancelClose() {
+    if (pendingClose !== null) clearTimeout(pendingClose)
+    pendingClose = null
+    pendingHeight = null
+    switchingTo = null
   }
-  cancelPending()
-  modalKeyboardHeight.value = height
-}
-
-export function registerModalKeyboard() {
-  if (++count === 1) {
-    ios = uni.getDeviceInfo().platform === 'ios'
-    uni.onKeyboardHeightChange(updateModalKeyboard)
+  function clear() {
+    cancelClose()
+    height.value = 0
+    focused = null
+    edge.value = ''
   }
-  let released = false
-  const modal = {}
-  function focus() {
-    if (!ios || released) return
-    cancelBlur()
-    focusedModal = modal
-    // 弹起动画恰好结束在两个字段之间，微信未必会为新字段再发高度。
-    if (pending === null && pendingHeight > 0) updateModalKeyboard({ height: pendingHeight })
+  function deferReset(delay = focusGraceMs) {
+    if (pendingClose !== null) clearTimeout(pendingClose)
+    pendingClose = setTimeout(() => {
+      const closed = !focused || pendingHeight === 0
+      cancelClose()
+      if (!closed) return
+      height.value = 0
+      if (!focused) edge.value = ''
+    }, delay)
   }
-  function blur() {
-    if (focusedModal !== modal) return
-    focusedModal = null
-    // iOS 失焦或直接卸载带焦点的子弹窗时可能没有高度归零事件。
-    // 给字段切换留出一次动画时间，新焦点会取消本次恢复。
-    blurTimer = setTimeout(() => {
-      blurTimer = null
-      cancelPending()
-      modalKeyboardHeight.value = 0
-    }, iosAnimationMs)
+  // 只观察另一栏的触摸。微信可能先发零高度，再异步切换原生输入层。
+  // 不改 focus，不阻止点击，手势取消且原字段仍聚焦时也不复位。
+  function touch(input: object) {
+    if (!height.value || edge.value !== 'footer' || input === focused || busy?.()) return
+    switchingTo = input
+    deferReset(fieldTransferLimitMs)
   }
-  function release() {
-    if (released) return
-    released = true
-    blur()
-    if (--count === 0) {
-      uni.offKeyboardHeightChange(updateModalKeyboard)
-      cancelPending()
-      cancelBlur()
-      modalKeyboardHeight.value = 0
+  function blur(input: object) {
+    if (focused !== input) return
+    if (!height.value) return clear()
+    focused = null
+    // 单独的 blur 不代表键盘已经收起。正常收起以高度归零为准。
+    if (switchingTo === input) switchingTo = null
+    if (!switchingTo) deferReset(edge.value === 'footer' && pendingHeight !== 0 ? fieldTransferLimitMs : focusGraceMs)
+  }
+  function focus(input: object, reported: number, target: string) {
+    if (busy?.()) return
+    focused = input
+    edge.value = target
+    const nextHeight = Number.isFinite(reported) && reported > 0 ? reported : pendingHeight
+    if (nextHeight === 0 || (switchingTo === input && nextHeight === null)) return
+    cancelClose()
+    if (nextHeight !== null) height.value = nextHeight
+  }
+  function change(value: number) {
+    if (busy?.()) return clear()
+    if (!value) {
+      if (height.value && edge.value === 'footer') {
+        if (!switchingTo && pendingHeight !== 0) deferReset()
+        pendingHeight = 0
+        return
+      }
+      if (height.value || pendingHeight !== null) clear()
+    } else if (switchingTo && switchingTo !== focused) {
+      // 键盘变高时立即保护保存按钮，保留换栏状态直到新字段聚焦。
+      pendingHeight = value
+      height.value = value
+    } else if (focused) {
+      cancelClose()
+      height.value = value
+    } else {
+      // 微信的高度通知可能先于 focus 到达。只暂存，未聚焦的弹窗不移动。
+      pendingHeight = value
+      deferReset(height.value && edge.value === 'footer' ? fieldTransferLimitMs : focusGraceMs)
     }
   }
-  return { ios, focus, blur, release }
+  const layer = { touch, focus, blur, change, clear }
+  if (page.visible) {
+    activate(page)
+    top()?.clear()
+  }
+  page.layers.push(layer)
+  onUnmounted(() => {
+    clear()
+    page.layers.splice(page.layers.indexOf(layer), 1)
+    if (activePage === page && !page.layers.length) activate(null)
+  })
+  return { height, edge }
+}
+// #endif
+
+// 普通页面和其他平台保留原来的 adjust-position。弹窗只传首尾标记，不读取坐标。
+export function useModalInput({ insideModal = true, adjustPosition = false, edge = 'end' } = {}) {
+  // #ifdef MP-WEIXIN
+  if (insideModal) {
+    const input = {}
+    const root = getCurrentInstance()!.root
+    const fields = edge === 'auto' ? inject<object[] | null>('modal-keyboard-fields', null) : null
+    fields?.push(input)
+    function touch() {
+      if (activePage && activePage === pages.get(root)) top()?.touch(input)
+    }
+    function focus(event?: { detail?: { height?: number } }) {
+      if (!activePage || activePage !== pages.get(root)) return
+      // 普通表单在聚焦时判断首尾，动态字段以当前列表为准。中间项保留手动滚动位置。
+      let target = edge
+      if (edge === 'auto') {
+        target = ''
+        if (fields?.[0] === input) target = 'start'
+        else if (fields?.[fields.length - 1] === input) target = 'end'
+      }
+      top()?.focus(input, event?.detail?.height || 0, target)
+    }
+    const blur = () => top()?.blur(input)
+    onUnmounted(() => {
+      blur()
+      if (fields) fields.splice(fields.indexOf(input), 1)
+    })
+    return { touch, focus, blur, adjustPosition: false }
+  }
+  // #endif
+  return { touch: () => {}, focus: () => {}, blur: () => {}, adjustPosition: !insideModal || adjustPosition }
 }

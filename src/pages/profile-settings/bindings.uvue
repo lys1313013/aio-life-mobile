@@ -3,6 +3,7 @@ import ModalMotion from "../../components/ModalMotion.uvue";
 import PageState from "../../components/PageState.uvue";
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import { buttonLabelClasses } from '../../services/button-label.ts'
+import { useModalInput } from '../../services/modal-keyboard.ts'
 import FormField from '../../components/FormField.uvue'
 import FormActions from '../../components/FormActions.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
@@ -33,6 +34,8 @@ import {
   platformInfo
 } from './services/profile-contract.ts'
 
+const accountInput = useModalInput({ edge: 'start' })
+const credentialInput = useModalInput()
 const refreshTheme = useRefreshTheme()
 const records = ref([])
 const loading = ref(false)
@@ -395,6 +398,7 @@ function back() {
           :disabled="saving"
           :aria-disabled="saving"
           :adjust-position="false"
+          @focus="accountInput.focus" @blur="accountInput.blur"
           :maxlength="255"
           :placeholder="form.platform === 'douban' ? '填写豆瓣账号 ID' : '填写账号或用户名'"
           @input="resetVerification"
@@ -415,6 +419,7 @@ function back() {
           :disabled="saving"
           :aria-disabled="saving"
           :adjust-position="false"
+          @focus="credentialInput.focus" @blur="credentialInput.blur"
           :maxlength="4096"
           :placeholder="credentialPlaceholder"
           @input="resetVerification"

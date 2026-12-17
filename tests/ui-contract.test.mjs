@@ -35,11 +35,12 @@ test('失败释放 loading 并允许重试，不改动原表单', async () => {
   await operation.run(async () => 'success')
   assert.equal(operation.state.error, '')
 })
-test('原生 picker 输出字符串；键盘与安全区扣减滚动高度', () => {
+test('原生 picker 输出字符串，弹窗在可见区域内保留安全区和上下间距', () => {
   assert.equal(pickerValue('selector', 1, ['全部', '有效']), '有效')
   assert.equal(pickerValue('date', '2026-10-01'), '2026-10-01')
   assert.equal(pickerValue('selector', 99, ['全部']), '')
-  assert.equal(modalAvailableHeight(800, 300, 44, 34), 374)
-  assert.equal(modalAvailableHeight(800, 300, 44, 34, 40), 342)
-  assert.equal(modalAvailableHeight(200, 180, 44, 34), 80)
+  assert.equal(modalAvailableHeight(800, 44, 34), 674)
+  assert.equal(modalAvailableHeight(500, 44, 34), 374)
+  assert.equal(modalAvailableHeight(500, 44, 34, 40), 342)
+  assert.equal(modalAvailableHeight(20, 44, 34), 80)
 })

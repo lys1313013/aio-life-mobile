@@ -7,11 +7,9 @@ import spacing from '../styles/spacing.json'
 import AppIcon from './AppIcon.uvue'
 import { themeClass } from '../services/theme.ts'
 import { recordChanged } from '../services/time-changes.ts'
-import { computed, getCurrentInstance, nextTick, provide, ref, watch, onMounted, onUnmounted } from 'vue'
+import { computed, getCurrentInstance, nextTick, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useWindowResize } from '../services/window-resize.ts'
-// #ifdef MP-WEIXIN
-import { modalKeyboardHeight, updateModalKeyboard } from '../services/modal-keyboard.ts'
-// #endif
+import { useModalInput } from '../services/modal-keyboard.ts'
 import AdaptiveModal from './AdaptiveModal.uvue'
 import ConfirmAction from './ConfirmAction.uvue'
 import FormActions from './FormActions.uvue'
@@ -65,38 +63,39 @@ const form = ref<TimeRecord>({
   description: '',
   exercises: [],
 })
-const focusedField = ref('')
-const focusedExerciseField = ref('')
+// 微信让多行文字在描述框内部滚动，回车时保持表单高度不变。
+let autoGrowNotes = true
 // #ifdef MP-WEIXIN
-// 标题聚焦时尽量同时露出描述。通过注入预读位置，不提前把焦点写回微信视图。
-const recordFocus = computed(() => focusedField.value === '.compact-title' ? '.compact-notes' : focusedField.value)
-provide('modal-focus-fields', { record: recordFocus, exercise: focusedExerciseField })
-const focusTarget = computed(() => modalKeyboardHeight.value > 0 ? recordFocus.value : '')
-const exerciseFocusTarget = computed(() => modalKeyboardHeight.value > 0 ? focusedExerciseField.value : '')
-const autoGrowNotes = false
+autoGrowNotes = false
 // #endif
+const focusTarget = ref('')
+const exerciseFocusTarget = ref('')
+function editorInput(selector: string, exercise = false) {
+  // #ifdef MP-WEIXIN
+  return useModalInput({ edge: selector === '.title-input' ? 'start' : 'end' })
+  // #endif
+  // #ifndef MP-WEIXIN
+  const target = exercise ? exerciseFocusTarget : focusTarget
+  return {
+    focus: () => { target.value = selector },
+    blur: () => { if (target.value === selector) target.value = '' },
+  }
+  // #endif
+}
+const titleInput = editorInput('.title-input')
+const hoursInput = editorInput('#time-editor-duration-hours')
+const minutesInput = editorInput('#time-editor-duration-minutes')
+const descriptionInput = editorInput('.description-input')
 // #ifndef MP-WEIXIN
-const focusTarget = focusedField
-const exerciseFocusTarget = focusedExerciseField
-const autoGrowNotes = true
+const compactTitleInput = editorInput('.compact-title')
+const compactDescriptionInput = editorInput('.compact-description')
 // #endif
-function focusInput(selector: string, event, exercise = false) {
-  const target = exercise ? focusedExerciseField : focusedField
-  target.value = selector
-  // #ifdef MP-WEIXIN
-  // 已打开的键盘切换输入项时，窗口不一定重新通知高度。
-  if (event.detail.height > 0) updateModalKeyboard(event.detail)
-  // #endif
-}
-function blurInput(selector: string, exercise = false) {
-  const target = exercise ? focusedExerciseField : focusedField
-  if (target.value === selector) target.value = ''
-}
-function keyboardChanged(event) {
-  // #ifdef MP-WEIXIN
-  updateModalKeyboard(event.detail)
-  // #endif
-}
+// #ifdef MP-WEIXIN
+// 两个原生字段常驻在操作栏上方。只观察输入事件，焦点、选区和光标由微信维护。
+const compactTitleInput = useModalInput({ edge: 'footer' })
+const compactDescriptionInput = useModalInput({ edge: 'footer' })
+// #endif
+const exerciseCountInput = editorInput('.exercise-edit-count', true)
 const choosingCategory = ref(false)
 const choosingTime = ref('')
 const timePreview = ref<number | null>(null)
@@ -115,9 +114,6 @@ const displayedTime = computed(() => {
   return selectedTime(timePreview.value)
 })
 const editorInstance = getCurrentInstance()
-// #ifdef MP-WEIXIN
-provide('modal-focus-owner', editorInstance?.proxy)
-// #endif
 const timeAnchor = ref({ left: 0, top: 0, width: 0, height: 0 })
 let timeAnchorRequest = 0
 async function openTimePicker(field: string) {
@@ -559,7 +555,7 @@ function openExerciseEditor(index: number, typeId = '') {
   editingExerciseIndex.value = index
 }
 function closeExerciseEditor() {
-  focusedExerciseField.value = ''
+  exerciseFocusTarget.value = ''
   editingExerciseIndex.value = null
   exerciseEditError.value = ''
 }
@@ -621,9 +617,10 @@ function closeSelection() {
     :dense="compact && !loading"
     :max-width="loading ? 280 : compact ? 440 : 600"
     :vertical-inset="spacing.overlayBlock + spacing.modal"
+    :move-only-if-covered="true"
     :busy="saving || deleting"
     :content-key="layoutKey"
-    focus-source="record" :focus-target="focusTarget"
+    :focus-target="focusTarget"
     @close="goBack"
   >
     <view class="editor-content">
@@ -696,8 +693,8 @@ function closeSelection() {
               :adjust-position="false"
               v-model="form.title"
               class="title-input"
-              @focus="focusInput('.title-input', $event)"
-              @blur="blurInput('.title-input')" @keyboardheightchange="keyboardChanged"
+              @focus="titleInput.focus"
+              @blur="titleInput.blur"
               :placeholder-class="'time-editor-placeholder ' + themeClass('time-editor-placeholder')"
               placeholder="标题"
               aria-label="记录标题"
@@ -793,25 +790,25 @@ function closeSelection() {
           <view class="duration-fields"
             ><text class="field-label">时长</text
             ><input
-              :adjust-position="false"
+              id="time-editor-duration-hours" :adjust-position="false"
               type="number"
               :value="String(Math.floor(duration / 60))"
               :disabled="saving || deleting"
               class="duration-input"
               aria-label="时长小时"
-              id="time-editor-duration-hours" @focus="focusInput('#time-editor-duration-hours', $event)"
-              @blur="blurInput('#time-editor-duration-hours')" @keyboardheightchange="keyboardChanged"
+              @focus="hoursInput.focus"
+              @blur="hoursInput.blur"
               @input="changeDuration($event, 'hours')"
             :class="themeClass('duration-input')" /><text class="duration-unit">时</text
             ><input
-              :adjust-position="false"
+              id="time-editor-duration-minutes" :adjust-position="false"
               type="number"
               :value="String(duration % 60)"
               :disabled="saving || deleting"
               class="duration-input"
               aria-label="时长分钟"
-              id="time-editor-duration-minutes" @focus="focusInput('#time-editor-duration-minutes', $event)"
-              @blur="blurInput('#time-editor-duration-minutes')" @keyboardheightchange="keyboardChanged"
+              @focus="minutesInput.focus"
+              @blur="minutesInput.blur"
               @input="changeDuration($event, 'minutes')"
             :class="themeClass('duration-input')" /><text class="duration-unit">分</text></view
           >
@@ -823,8 +820,8 @@ function closeSelection() {
             :show-confirm-bar="false"
             v-model="form.description"
             class="description-input"
-            @focus="focusInput('.description-input', $event)"
-            @blur="blurInput('.description-input')" @keyboardheightchange="keyboardChanged"
+            @focus="descriptionInput.focus"
+            @blur="descriptionInput.blur"
             :placeholder-class="'time-editor-placeholder ' + themeClass('time-editor-placeholder')"
             placeholder="描述信息"
             aria-label="记录备注"
@@ -885,19 +882,21 @@ function closeSelection() {
             </button>
           </view>
         </view>
+        <!-- #ifndef MP-WEIXIN -->
         <view v-if="compact" class="compact-notes">
           <input v-model="form.title" :adjust-position="false"
-            @focus="focusInput('.compact-title', $event)" @blur="blurInput('.compact-title')"
-            @keyboardheightchange="keyboardChanged" class="compact-title" :class="themeClass('compact-title')"
+            @focus="compactTitleInput.focus" @blur="compactTitleInput.blur"
+            class="compact-title" :class="themeClass('compact-title')"
             :placeholder-class="'time-editor-placeholder ' + themeClass('time-editor-placeholder')"
             placeholder="标题" aria-label="记录标题" :maxlength="50" :disabled="saving || deleting" />
           <textarea v-model="form.description" :adjust-position="false" :fixed="true"
             :show-confirm-bar="false"
-            @focus="focusInput('.compact-description', $event)" @blur="blurInput('.compact-description')"
-            @keyboardheightchange="keyboardChanged" class="compact-description" :class="themeClass('compact-description')"
+            @focus="compactDescriptionInput.focus" @blur="compactDescriptionInput.blur"
+            class="compact-description" :class="themeClass('compact-description')"
             :placeholder-class="'time-editor-placeholder ' + themeClass('time-editor-placeholder')"
             placeholder="描述" aria-label="记录备注" :maxlength="200" :disabled="saving || deleting" :auto-height="autoGrowNotes" />
         </view>
+        <!-- #endif -->
         <view v-if="ready && errorText" class="form-error"
           ><text class="error-text" role="alert" :class="themeClass('error-text')">{{ errorText }}</text></view
         >
@@ -905,6 +904,24 @@ function closeSelection() {
       </view>
     </view>
     <template v-if="!loading" #footer>
+        <!-- #ifdef MP-WEIXIN -->
+        <!-- iOS 标题聚焦后仍同层渲染。只记录换栏手势，不接管微信的焦点和选区。 -->
+        <view v-if="compact && ready" class="compact-notes">
+          <input v-model="form.title" :adjust-position="false" :always-embed="true"
+            @touchstart="compactTitleInput.touch"
+            @focus="compactTitleInput.focus" @blur="compactTitleInput.blur"
+            class="compact-title" :class="themeClass('compact-title')"
+            :placeholder-class="'time-editor-placeholder ' + themeClass('time-editor-placeholder')"
+            placeholder="标题" aria-label="记录标题" :maxlength="50" :disabled="saving || deleting" />
+          <textarea v-model="form.description" :adjust-position="false" :fixed="true"
+            :show-confirm-bar="false"
+            @touchstart="compactDescriptionInput.touch"
+            @focus="compactDescriptionInput.focus" @blur="compactDescriptionInput.blur"
+            class="compact-description" :class="themeClass('compact-description')"
+            :placeholder-class="'time-editor-placeholder ' + themeClass('time-editor-placeholder')"
+            placeholder="描述" aria-label="记录备注" :maxlength="200" :disabled="saving || deleting" :auto-height="autoGrowNotes" />
+        </view>
+        <!-- #endif -->
         <FormActions :expand-primary="compact && ready">
           <template v-if="ready && id" #secondary>
           <ConfirmAction label="删除记录" message="删除这条时间记录？" confirm-label="确认删除" :action="remove"
@@ -967,7 +984,7 @@ function closeSelection() {
     </view>
   </AdaptiveModal></ModalMotion>
   <ModalMotion><AdaptiveModal v-if="editingExerciseIndex !== null" :label="editingExerciseIndex < 0 ? '添加一组' : '编辑运动组'" :show-close="false" :dense="true"
-    :max-width="400" focus-source="exercise" :focus-target="exerciseFocusTarget" :content-key="JSON.stringify([exerciseTypeDraft, exerciseEditError])" @close="closeExerciseEditor">
+    :max-width="400" :move-only-if-covered="true" :focus-target="exerciseFocusTarget" :content-key="JSON.stringify([exerciseTypeDraft, exerciseEditError])" @close="closeExerciseEditor">
     <view class="exercise-edit-panel">
       <text class="exercise-edit-order" :class="themeClass('exercise-edit-order')">第{{ editingExerciseNumber }}组</text>
       <button hover-class="none" role="button" class="exercise-edit-field exercise-edit-type" :class="themeClass('exercise-edit-field')" aria-label="修改运动类型" @click="openExerciseSelection(false)">
@@ -978,8 +995,8 @@ function closeSelection() {
       </button>
       <FormField label="本组次数" hide-label compact>
         <input :adjust-position="false"
-          @focus="focusInput('.exercise-edit-count', $event, true)" @blur="blurInput('.exercise-edit-count', true)"
-          @keyboardheightchange="keyboardChanged" :value="exerciseCountDraft" type="number" class="exercise-edit-field exercise-edit-count" :class="[themeClass('exercise-edit-field'), themeClass('exercise-edit-count')]"
+          @focus="exerciseCountInput.focus" @blur="exerciseCountInput.blur"
+          :value="exerciseCountDraft" type="number" class="exercise-edit-field exercise-edit-count" :class="[themeClass('exercise-edit-field'), themeClass('exercise-edit-count')]"
           aria-label="本组次数" placeholder="数量" :placeholder-class="'time-editor-placeholder ' + themeClass('time-editor-placeholder')"
           @input="exerciseCountDraft = String($event.detail.value)" />
       </FormField>
@@ -1031,9 +1048,14 @@ function closeSelection() {
 .editor-content {
   width: 100%;
 }
-.form-card {
-  margin-bottom: $space-form;
-}
+/* #ifdef MP-WEIXIN */
+// 上方表单由弹窗正文提供底部留白，最后一个字段不再追加间距。
+.editor-form { gap: $space-form; }
+/* #endif */
+/* #ifndef MP-WEIXIN */
+.form-card,
+.compact-fields { margin-bottom: $space-form; }
+/* #endif */
 .title-field {
   margin: 0 0 $space-form;
 }
@@ -1401,7 +1423,6 @@ function closeSelection() {
 .compact-notes {
   gap: $space-form;
 }
-.compact-fields { margin-bottom: $space-form; }
 .compact-row {
   display: flex;
   flex-direction: row;
@@ -1540,6 +1561,12 @@ function closeSelection() {
 /* #ifdef MP-WEIXIN */
 // 限定原生输入层高度，长备注在框内滚动，不随换行反复改变外层滚动区域。
 .compact-description, .description-input { height: 72px; }
+.compact-notes { padding-bottom: $space-modal; }
+// 手机横屏和窄分屏中，键盘上方可能只剩一百多像素。按窗口高度排版，换焦点时不改尺寸。
+@media (max-height: 500px) {
+  .compact-notes { gap: $space-detail; padding-bottom: $space-detail; }
+  .compact-description { height: $space-controlMin; min-height: $space-controlMin; }
+}
 /* #endif */
 /* #ifdef APP */
 // 原生渲染器不支持 gap，使用同一组间距 token 给实际相邻项留白。
