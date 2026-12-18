@@ -115,9 +115,13 @@ test('微信目标进度图的零进度不画圆点，满进度闭合，超界�
   for (const value of [0, -1]) assert.doesNotMatch(goalProgressImage(value, '#427bea'), /<circle/)
   for (const value of [100, 101]) {
     const svg = goalProgressImage(value, '#427bea')
-    assert.match(svg, /r="26"/)
-    assert.match(svg, /stroke-width="2"/)
+    assert.match(svg, /r="24\.5"/)
+    assert.match(svg, /stroke-width="5"/)
     assert.doesNotMatch(svg, /stroke-dasharray/)
   }
-  assert.match(goalProgressImage(25, '#427bea'), new RegExp('stroke-dasharray="' + Math.PI * 52 / 4))
+  for (const percent of [25, 99]) {
+    const svg = goalProgressImage(percent, '#30d158')
+    const arc = Number(svg.match(/stroke-dasharray="([\d.]+) /)[1])
+    assert.ok(Math.abs(arc + 5 - Math.PI * 49 * percent / 100) < 0.001)
+  }
 })

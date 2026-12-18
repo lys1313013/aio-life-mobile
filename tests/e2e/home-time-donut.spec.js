@@ -130,7 +130,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     expect(errors).toEqual([]);
   });
 
-  test(`${imageRenderer ? '微信图片分支' : 'H5'}首页目标细环靠右且随卡片滚动 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+  test(`${imageRenderer ? '微信图片分支' : 'H5'}首页目标进度环靠右且随卡片滚动 ${width} ${theme}`, async ({ page, apiMock }, info) => {
     apiMock({});
     await page.setViewportSize({ width, height: 300 });
     await page.emulateMedia({ colorScheme: theme });
@@ -149,7 +149,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     for (let index = 0; index < percents.length; index++) {
       const ring = card.getByRole('progressbar', { name: `模拟目标 ${index}进度`, exact: true });
       await expect(ring.locator('.goal-progress-value')).toHaveText(percents[index] + '%');
-      await expect(ring.locator('.goal-progress-track')).toHaveCSS('border-top-width', '2px');
+      await expect(ring.locator('.goal-progress-track')).toHaveCSS('border-top-width', '5px');
       const trailing = await ring.evaluate(node => {
         const chart = node.getBoundingClientRect();
         const row = node.parentElement;
@@ -170,8 +170,8 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
           let painted = 0;
           for (let step = 0; step < 360; step++) {
             const angle = -Math.PI / 2 + (step + 0.5) * Math.PI / 180;
-            if (ctx.getImageData(Math.floor((28 + Math.cos(angle) * 26) * scale),
-              Math.floor((28 + Math.sin(angle) * 26) * scale), 1, 1).data[3] > 128) painted++;
+            if (ctx.getImageData(Math.floor((28 + Math.cos(angle) * 24.5) * scale),
+              Math.floor((28 + Math.sin(angle) * 24.5) * scale), 1, 1).data[3] > 128) painted++;
           }
           return painted;
         });
