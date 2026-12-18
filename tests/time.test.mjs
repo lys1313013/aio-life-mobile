@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 const source = await readFile(new URL('../src/services/time-format.ts', import.meta.url), 'utf8');
-const { periodRange, shiftDate, categoryPath, categoryMatches, validateRecord, recordMinutes, adjustRecordTime, durationEnd, elapsedSinceRecord, matchesCategories, distributionStats, trendPeriods, periodStatistics } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+const { periodRange, shiftDate, categoryPath, categoryMatches, validateRecord, recordMinutes, adjustRecordTime, durationEnd, matchesCategories, distributionStats, trendPeriods, periodStatistics } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 test('日周月区间遵循周一开始、闰年、跨年及月底夹紧', () => {
   assert.deepEqual(periodRange('2026-01-01', 'week'), { start: '2025-12-29', end: '2026-01-04', days: 7 });
   assert.deepEqual(periodRange('2024-02-18', 'month'), { start: '2024-02-01', end: '2024-02-29', days: 29 });
@@ -37,8 +37,6 @@ test('Web 同口径快捷调时和小时分钟联动不跨相邻记录，23:10-2
   assert.equal(adjustRecordTime(record, existing, 'endMinute', -100), 600);
   assert.equal(durationEnd(record, existing, 120), 679);
   assert.equal(recordMinutes({ startMinute: 1390, endMinute: 1413 }), 24);
-  assert.equal(elapsedSinceRecord([{ startMinute: 1390, endMinute: 1413 }], 1433), 19);
-  assert.equal(elapsedSinceRecord([], 100), null);
 });
 
 

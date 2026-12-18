@@ -154,11 +154,6 @@ export function durationEnd(record, existing, minutes) {
     Math.min(max, record.startMinute + Math.max(1, minutes) - 1),
   )
 }
-export function elapsedSinceRecord(records, nowMinutes) {
-  if (!records.length) return null
-  const last = [...records].sort((a, b) => b.startMinute - a.startMinute)[0]
-  return Math.max(0, nowMinutes - last.endMinute - 1)
-}
 
 export function matchesCategories(id, selected, categories) {
   return (

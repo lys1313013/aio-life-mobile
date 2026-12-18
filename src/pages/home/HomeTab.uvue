@@ -73,7 +73,8 @@ import TimeRecordEditor from '../../components/TimeRecordEditor.uvue'
 import RecordCreateModal from './RecordCreateModal.uvue'
 import WatchedTaskEditModal from './WatchedTaskEditModal.uvue'
 import { takeRecordChange } from '../../services/time-changes.ts'
-import { elapsedSinceRecord, shiftDate } from '../../services/time-format.ts'
+import { shiftDate } from '../../services/time-format.ts'
+import { freeMinutesBefore, freeTimeRanges } from '../../services/time-selection.ts'
 import { homeLayout } from './services/home-layout.ts'
 import { todayDate } from '../../services/dashboard.ts'
 import { durationLabel, timeSummary } from '../../services/dashboard-format.ts'
@@ -363,10 +364,13 @@ function tickTime() {
   if (dependenciesLoadedAt.value) discardExpiredHomeContent()
   if (active && !selectedTimeDate.value && timeDate.value && timeDate.value !== todayDate()) void loadSection('time', true)
 }
-const timeElapsed = computed(() => {
-  if (timeDate.value !== todayDate()) return ''
-  const minutes = elapsedSinceRecord(time.value.recent, nowMinutes.value)
-  return minutes == null ? '' : durationLabel(minutes)
+const timeFreeRanges = computed(() => {
+  const records = time.value.recent
+  return records.length ? freeTimeRanges({ date: timeDate.value }, records) : null
+})
+const timeUnrecordedText = computed(() => {
+  if (timeDate.value !== todayDate() || timeFreeRanges.value === null) return ''
+  return durationLabel(freeMinutesBefore(timeFreeRanges.value, nowMinutes.value))
 })
 const timeEditor = ref<{ recordId: string; initialDate: string } | null>(null)
 const recordCreateKind = ref<'think' | 'exercise' | null>(null)
@@ -1098,7 +1102,7 @@ function trendLines(points) {
               @refresh="refreshTimeSection"
             >
               <template #actions>
-                <DashboardAction v-if="timeDate && states.time.error" label="时迹更新失败，点击重试" icon="ant-design:reload-outlined" @click="refreshTimeSection" /><DashboardAction v-else label="新增时迹" :text="timeElapsed" :loading="states.time.loading && !!timeDate" :disabled="states.time.loading" @click="openTimeRecord()" />
+                <DashboardAction v-if="timeDate && states.time.error" label="时迹更新失败，点击重试" icon="ant-design:reload-outlined" @click="refreshTimeSection" /><DashboardAction v-else label="新增时迹" :text="timeUnrecordedText" :loading="states.time.loading && !!timeDate" :disabled="states.time.loading" @click="openTimeRecord()" />
               </template><template #loading>
                 <view class="time-loading">
                   <TimeCardSkeleton :height="sectionHeight('time') - sectionInset('time')" />

@@ -595,9 +595,9 @@ test('首页待记录时长与加号、统一精简弹窗、遮罩关闭不保�
   await page.clock.install({ time: new Date(today + 'T11:20:00') });
   const state = await setup(page);
   await page.locator('uni-tabbar').getByText('首页', { exact: true }).click();
-  await expect(page.getByRole('button', { name: '新增时迹', exact: true })).toContainText('1h20m');
+  await expect(page.getByRole('button', { name: '新增时迹', exact: true })).toContainText('10h20m');
   await page.clock.fastForward(60000);
-  await expect(page.getByRole('button', { name: '新增时迹', exact: true })).toContainText('1h21m');
+  await expect(page.getByRole('button', { name: '新增时迹', exact: true })).toContainText('10h21m');
   await page.getByRole('button', { name: '新增时迹', exact: true }).click();
   const dialog = page.locator('.modal-panel[aria-label="记录时间"]');
   await expect(dialog.locator('.compact-fields')).toBeVisible();

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 const source = await readFile(new URL('../src/services/time-selection.ts', import.meta.url), 'utf8')
-const { freeTimeRanges, endBounds, linkedEndMinute, nearestTime, resolveTimeWheelSelection } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+const { freeMinutesBefore, freeTimeRanges, endBounds, linkedEndMinute, nearestTime, resolveTimeWheelSelection } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
 const record = { id: '9223372036854775807', date: '2026-10-04', startMinute: 600, endMinute: 659 }
 
 const existing = [record, { startMinute: 540, endMinute: 599 }, { startMinute: 680, endMinute: 700 }]
@@ -21,6 +21,21 @@ test('排除自身与其他日期，合并乱序重叠记录，允许选择所�
   assert.equal(nearestTime(660, ranges, true), 660)
   assert.equal(nearestTime(700, ranges, true), 701)
   assert.equal(nearestTime(540, ranges, true), -1)
+})
+
+test('首页待记录时长累计今天已过去的所有空档，不扣除未来分钟', () => {
+  const noon = freeTimeRanges({}, [{ startMinute: 720, endMinute: 750 }])
+  assert.equal(freeMinutesBefore(noon, 780), 749)
+  assert.equal(freeMinutesBefore(noon, 781), 750)
+  const ranges = freeTimeRanges({}, [
+    { startMinute: 800, endMinute: 820 },
+    { startMinute: 760, endMinute: 790 },
+    { startMinute: 60, endMinute: 90 },
+    { startMinute: 80, endMinute: 119 },
+  ])
+  assert.equal(freeMinutesBefore(ranges, 0), 0)
+  assert.equal(freeMinutesBefore(ranges, 780), 700)
+  assert.equal(freeMinutesBefore([], 780), 0)
 })
 
 test('保留清晨空档时仍能补录上午或下午，11:00–12:00 两个端点都禁选', () => {
