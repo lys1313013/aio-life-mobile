@@ -21,7 +21,7 @@ export interface ExportCatalog {
   datasets: {
     key: string;
     title: string;
-    state: string;
+    state: "AVAILABLE" | "UNAVAILABLE";
   }[];
 }
 export interface ExportQuota {

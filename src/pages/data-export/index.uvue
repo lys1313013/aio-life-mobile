@@ -104,10 +104,17 @@ async function load(includeCatalog = true, append = false) {
     if (append && result.items.length === 0) exhausted.value = true;
     else exhausted.value = jobs.value.length >= result.total;
     if (directory) {
-      if (!catalog.value)
-        selected.value = directory.datasets
-          .filter((item) => item.state !== "UNAVAILABLE")
-          .map((item) => item.key);
+      const available = directory.datasets
+        .filter((item) => item.state === "AVAILABLE")
+        .map((item) => item.key);
+      if (catalog.value) {
+        const retained = selected.value.filter((key) => available.includes(key));
+        if (retained.length !== selected.value.length || catalog.value.version !== directory.version)
+          requestKey = "";
+        selected.value = retained;
+      } else {
+        selected.value = available;
+      }
       catalog.value = directory;
     }
   } catch (error) {

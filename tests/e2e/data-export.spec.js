@@ -1,16 +1,22 @@
 const { test, expect } = require('./support/test');
+const { pullDown } = require('./gestures');
 const { dashboardFixture } = require('./fixtures.js');
 
 async function setup(page, remaining = 5, jobs = []) {
-  const state = { remaining, writes: [], jobs, fail: false };
+  const state = { remaining, writes: [], jobs, fail: false, catalog: {
+    version: 'v1', verificationMethod: 'PASSWORD', artifactHours: 24, datasets: [
+      { key: 'user', title: '个人资料', state: 'AVAILABLE' },
+      { key: 'device', title: '设备', state: 'AVAILABLE' },
+      { key: 'relationship_nodes', title: '人物档案', state: 'UNAVAILABLE' },
+    ],
+    exclusions: ['不含附件、登录凭据、密码库数据和完整卡号'],
+  } };
   await page.route(new URL('/api/**', test.info().project.use.baseURL).href, async route => {
     const req = route.request(); const path = new URL(req.url()).pathname; const method = req.method();
     let data = dashboardFixture(path);
     if (path === '/api/auth/login') data = { accessToken: 'export-fixture' };
     if (path === '/api/user/info') data = { id: '9223372036854775807', accountUsername: 'fixture', nickname: '测试用户' };
-    if (path === '/api/me/data-exports/catalog') data = { version: 'v1', verificationMethod: 'PASSWORD', datasets: [
-      { key: 'tasks', title: '待办', state: 'AVAILABLE' }, { key: 'cards', title: '银行卡', state: 'LOCKED', lockedMenu: '/finance/bank-cards' },
-      { key: 'graph', title: '人物关系', state: 'UNAVAILABLE' }], exclusions: ['不含登录凭据与附件原件'] };
+    if (path === '/api/me/data-exports/catalog') data = state.catalog;
     if (path === '/api/me/data-exports/quota') data = { remaining: state.remaining, limit: 5, month: '2026-10' };
     if (path === '/api/me/data-exports/authorizations') {
       state.writes.push(req.postDataJSON()); data = { grant: 'single-use-grant' };
@@ -49,7 +55,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       expiresAt: '2026-10-26 12:00:00', artifactStatus: 'AVAILABLE', rowCount: 12,
     }]);
     await page.getByText('导出范围（2 项）', { exact: false }).click();
-    await expect(page.getByRole('switch', { name: '导出人物关系', exact: true })).toBeVisible();
+    await expect(page.getByRole('switch', { name: '导出人物档案', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '删除文件', exact: true })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: `test-results/data-export-${width}-${theme}.png`, fullPage: true });
@@ -57,7 +63,12 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   });
 }
 test('核验失败不建单，正确核验后携带凭证和幂等键，排队取消退额', async ({ page }) => {
-  const state = await setup(page); state.fail = true;
+  const state = await setup(page);
+  state.catalog.version = 'v2';
+  state.catalog.datasets = state.catalog.datasets.filter(item => item.key !== 'device');
+  await pullDown(page, '.mobile-page-scroll');
+  await expect(page.getByText('导出范围（1 项）', { exact: false })).toBeVisible();
+  state.fail = true;
   await page.getByRole('button', { name: '生成 Excel', exact: true }).click();
   await page.getByRole('textbox', { name: '登录密码', exact: true }).fill('wrong');
   await page.getByRole('button', { name: '确认', exact: true }).click();
@@ -69,7 +80,9 @@ test('核验失败不建单，正确核验后携带凭证和幂等键，排队�
   const created = state.writes.find(row => row.headers);
   expect(created.headers['x-export-grant']).toBe('single-use-grant');
   expect(created.headers['idempotency-key']).toMatch(/^export-/);
-  expect(created.body).toEqual({ datasetKeys: ['tasks', 'cards'], catalogVersion: 'v1' });
+  expect(state.writes[0].datasetKeys).toEqual(['user']);
+  expect(state.writes[1].datasetKeys).toEqual(['user']);
+  expect(created.body).toEqual({ datasetKeys: ['user'], catalogVersion: 'v2' });
   await expect(page.getByRole('button', { name: '生成 Excel', exact: true })).toBeDisabled();
   await page.getByText('取消导出', { exact: true }).click();
   await page.getByText('确定', { exact: true }).click();
