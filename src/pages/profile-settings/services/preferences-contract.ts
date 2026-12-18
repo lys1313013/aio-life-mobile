@@ -11,6 +11,14 @@ export function flattenMenuOptions(nodes, parents = [], parentHidden = false, hi
       : [{ id: node.id, title: titles.join(' / '), hidden }]
   })
 }
+export function maskedEmail(email) {
+  const at = email?.lastIndexOf('@') ?? -1
+  if (at < 1) return '***'
+  return email.slice(0, at > 2 ? 2 : 1) + '***' + email.slice(at)
+}
+export function needsWechatPassword(user) {
+  return user?.wechatBound === true && user.hasPassword === false
+}
 export function passwordPayload(form) {
   if (missingRequired('password', form, 'oldPassword') || missingRequired('password', form, 'password')) throw new Error('请填写旧密码和新密码')
   if (form.password !== form.confirm) throw new Error('两次输入的密码不一致')

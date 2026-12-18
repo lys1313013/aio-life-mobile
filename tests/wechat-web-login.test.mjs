@@ -31,14 +31,14 @@ test('扫码不自动确认；确认需要新鲜微信code且不携带浏览器�
   await service.scanWebLogin(scene);
   assert.equal(codes, 0);
   assert.deepEqual(calls[0], ['/auth/wechat/web/scan', 'POST', { scene }]);
-  await service.confirmWebLogin(scene);
+  await service.confirmWebLogin(scene, 'LOGIN');
   assert.equal(codes, 1);
-  assert.deepEqual(calls[1], ['/auth/wechat/web/confirm', 'POST', { scene, loginCode: 'fresh-code' }]);
+  assert.deepEqual(calls[1], ['/auth/wechat/web/confirm', 'POST', { scene, purpose: 'LOGIN', loginCode: 'fresh-code' }]);
   await service.cancelWebLogin(scene);
   assert.deepEqual(calls[2], ['/auth/wechat/web/cancel', 'POST', { scene }]);
 });
 
 test('微信凭证获取失败不请求确认接口', async () => {
   const service = create(() => assert.fail('不得发送确认请求'), async () => { throw new Error('wx failed'); }, Date);
-  await assert.rejects(service.confirmWebLogin(scene), /wx failed/);
+  await assert.rejects(service.confirmWebLogin(scene, 'LOGIN'), /wx failed/);
 });

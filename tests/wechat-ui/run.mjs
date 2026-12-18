@@ -21,7 +21,7 @@ for (const file of ['package.json', 'vite.config.js', 'index.html', 'tsconfig.js
 await symlink(path.join(root, 'node_modules'), path.join(project, 'node_modules'));
 await cp(path.join(root, 'scripts'), path.join(project, 'scripts'), { recursive: true });
 for (const file of ['src/pages/login/index.uvue', 'src/pages/auth/web-login.uvue', 'src/services/wechat-auth.ts',
-  'src/pages/profile-settings/notifications.uvue', 'src/pages/profile-settings/wechat-subscription.ts']) {
+  'src/pages/profile-settings/EmailBindingEditor.uvue', 'src/pages/profile-settings/preferences.uvue', 'src/pages/profile-settings/notifications.uvue', 'src/pages/profile-settings/wechat-subscription.ts']) {
   const target = path.join(project, file);
   // 保留测试替身的动态调用，避免生产编译器把 uni API 改成不可替换的静态导入。
   await writeFile(target, (await readFile(target, 'utf8')).replaceAll('MP-WEIXIN', 'WEB')
@@ -49,7 +49,7 @@ const button = (page, label) => page.locator('uni-button').filter({ has: page.ge
 const fixtureLogin = { status: 'LOGGED_IN', id: '9223372036854775807', accessToken: 'wechat-fixture-token',
   hasPassword: false, accountUsername: 'u_fixture', newUser: true };
 // 登录后会预取二级锁配置，模拟会话的请求也要留在测试内。
-const authRoute = /\/api\/(?:auth\/(?:wechat\/mini\/(?:capabilities|login|register|phone-login|bind|password)|login|logout|legal|secondary-lock\/menus)|user\/info)(?:\?.*)?$/;
+const authRoute = /\/api\/(?:auth\/(?:wechat\/mini\/(?:capabilities|login|register|phone-login|bind|password)|username|email-binding(?:\/(?:code|current-code|verify))?|login|logout|legal|secondary-lock\/menus)|user\/info)(?:\?.*)?$/;
 const legalFixture = { version: '2026-10-27', effectiveDate: '2026-10-27', operator: 'Fixture Operator', contactEmail: 'privacy@example.test', privacy: [['信息用途', '模拟政策']], terms: [['服务范围', '模拟条款']] };
 const pending = { status: 'REGISTRATION_REQUIRED', loginTicket: 'fixture-ticket', expiresIn: 300 };
 try {
@@ -69,6 +69,12 @@ try {
       const page = await context.newPage();
       const errors = [];
       const calls = [];
+      let initialized = false, boundEmail = '', accountUsername = fixtureLogin.accountUsername, remainingChanges = 2;
+      await page.route(origin + '/api/**', route => {
+        const url = new URL(route.request().url()).pathname;
+        if (!['/api/menu/all', '/api/menu/visuals'].includes(url)) errors.push(url);
+        return route.fulfill({ json: { code: 0, data: url === '/api/menu/visuals' ? { menus: [], cards: [], bindingRequiredPaths: [] } : [] } });
+      });
       page.on('pageerror', error => errors.push(error.message));
       await page.route(authRoute, async route => {
         const request = route.request();
@@ -82,7 +88,30 @@ try {
         else if (url.endsWith('/register')) data = fixtureLogin;
         else if (url === '/api/auth/login') data = { accessToken: 'old-account-fixture-token' };
         else if (url.endsWith('/bind')) data = { ...fixtureLogin, hasPassword: true, newUser: false };
-        else if (url === '/api/user/info') data = { id: fixtureLogin.id, nickname: '测试用户' };
+        else if (url === '/api/user/info') data = { id: fixtureLogin.id, nickname: '测试用户',
+          accountUsername, wechatBound: true, hasPassword: initialized, email: boundEmail };
+        else if (url.endsWith('/auth/username')) {
+          if (request.method() === 'PUT') {
+            assert.deepEqual(request.postDataJSON(), { currentUsername: accountUsername, newUsername: 'updated_fixture' });
+            accountUsername = 'updated_fixture';
+            remainingChanges--;
+          }
+          data = { accountUsername, year: 2026, remainingChanges };
+        }
+        else if (url.endsWith('/email-binding/verify')) data = 'a'.repeat(32);
+        else if (url.endsWith('/email-binding/code')) data = 180;
+        else if (url.endsWith('/email-binding')) {
+          const { email, code } = request.postDataJSON();
+          if (code !== '001234') return route.fulfill({ json: { code: 1, message: '验证码错误' } });
+          boundEmail = email;
+          data = null;
+        }
+        else if (url.endsWith('/mini/password')) {
+          if (calls.filter(call => call.url.endsWith('/mini/password')).length === 1)
+            return route.fulfill({ status: 403, json: { code: 1, message: '微信身份与当前账号不一致' } });
+          initialized = true;
+          data = null;
+        }
         else if (url.endsWith('/logout')) data = null;
         else data = [];
         return route.fulfill({ json: { code: 0, data } });
@@ -116,9 +145,80 @@ try {
       assert.equal(calls.filter(call => call.url.endsWith('/register')).length, 1);
       await page.screenshot({ path: path.join(output, `password-${width}-${colorScheme}.png`), fullPage: true });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await page.evaluate(() => {
+        const launch = uni.reLaunch;
+        uni.reLaunch = () => launch({ url: '/pages/profile-settings/account-security' });
+        let code = 0;
+        uni.login = options => options.success({ code: 'fresh-' + (++code) });
+      });
+      await button(page, '暂不设置').click();
+      await page.getByRole('button', { name: '修改登录账号', exact: true }).click();
+      const rename = page.getByRole('dialog', { name: '修改登录账号' });
+      await rename.getByText(/今年还可修改 2 次/).waitFor();
+      await rename.locator('[aria-label="新账号"] input').fill('updated_fixture');
+      await page.screenshot({ path: path.join(output, `username-${width}-${colorScheme}.png`), animations: 'disabled' });
+      await rename.getByRole('button', { name: '确认修改' }).click();
+      await page.getByText('updated_fixture', { exact: true }).waitFor();
+      assert.equal(remainingChanges, 1);
+      await button(page, '绑定邮箱').click();
+      await page.locator('[aria-label="邮箱"] input').fill('fixture@example.test');
+      await button(page, '发送验证码').click();
+      const otp = page.locator('[aria-label="邮箱验证码"] input');
+      await otp.waitFor();
+      assert.deepEqual(calls.find(call => call.url.endsWith('/email-binding/code')).body, { email: 'fixture@example.test', loginCode: 'fresh-1' });
+      await page.screenshot({ path: path.join(output, `email-${width}-${colorScheme}.png`), animations: 'disabled' });
+      await otp.fill('111111');
+      await button(page, '确认绑定').click();
+      await page.getByText('验证码错误', { exact: true }).waitFor();
+      await otp.fill('001234');
+      await button(page, '确认绑定').click();
+      await page.getByText('fi***@example.test', { exact: true }).waitFor();
+      assert.deepEqual(calls.filter(call => call.url.endsWith('/email-binding')).map(call => call.body), [
+        { email: 'fixture@example.test', code: '111111' }, { email: 'fixture@example.test', code: '001234' },
+      ]);
+      await page.getByRole('button', { name: '修改邮箱', exact: true }).click();
+      await button(page, '原邮箱无法使用').click();
+      await button(page, '微信验证').click();
+      await page.locator('[aria-label="新邮箱"] input').fill('new@example.test');
+      await page.getByText('邮箱已绑定', { exact: true }).waitFor({ state: 'hidden' });
+      await page.screenshot({ path: path.join(output, `email-change-${width}-${colorScheme}.png`), animations: 'disabled' });
+      await button(page, '发送验证码').click();
+      await otp.fill('001234');
+      await button(page, '确认换绑').click();
+      await page.getByText('ne***@example.test', { exact: true }).waitFor();
+      assert.deepEqual(calls.find(call => call.url.endsWith('/email-binding/verify')).body, { loginCode: 'fresh-2' });
+      const replacement = { email: 'new@example.test', verificationTicket: 'a'.repeat(32) };
+      assert.deepEqual(calls.filter(call => call.url.endsWith('/email-binding/code')).at(-1).body, replacement);
+      assert.deepEqual(calls.filter(call => call.url.endsWith('/email-binding')).at(-1).body, { ...replacement, code: '001234' });
+      await page.getByRole('button', { name: '设置密码', exact: true }).click();
+      const form = page.getByRole('form', { name: '设置密码' });
+      await form.getByText('登录账号：updated_fixture').waitFor();
+      assert.equal(await form.getByText('旧密码').count(), 0);
+      const save = form.getByRole('button', { name: '微信验证并保存' });
+      await save.waitFor();
+      await page.screenshot({ path: path.join(output, `settings-password-${width}-${colorScheme}.png`), animations: 'disabled' });
+      await form.locator('[aria-label="新密码"] input').fill('fixture-password');
+      await form.locator('[aria-label="确认密码"] input').fill('different');
+      await save.click();
+      await form.getByText('两次输入的密码不一致').waitFor();
+      await form.locator('[aria-label="确认密码"] input').fill('fixture-password');
+      await save.click();
+      await form.getByText('微信身份与当前账号不一致').waitFor();
+      await save.click();
+      const changed = page.getByRole('form', { name: '修改密码' });
+      await changed.locator('[aria-label="旧密码"] input').waitFor();
+      assert.equal(await changed.locator('[aria-label="新密码"] input').inputValue(), '');
+      const writes = calls.filter(call => call.url.endsWith('/mini/password'));
+      assert.equal(writes.length, 2);
+      writes.forEach(({ body, authorization }, i) => {
+        assert.deepEqual(body, { loginCode: 'fresh-' + (i + 3), newPassword: 'fixture-password' });
+        assert.equal(authorization, 'Bearer ' + fixtureLogin.accessToken);
+      });
+      await changed.getByRole('button', { name: '取消' }).click();
+      await page.getByRole('button', { name: '修改密码', exact: true }).waitFor();
       assert.deepEqual(errors, []);
       await context.close();
-      console.log(`微信登录/无手机号注册/首次设密布局 ${width}px ${colorScheme}: passed`);
+      console.log(`微信登录/无手机号注册/跳过后修改账号、绑定及换绑邮箱、首次设密 ${width}px ${colorScheme}: passed`);
     }
   }
   // 旧后端提供普通注册入口，新注册失败后重新获取票据。
@@ -239,7 +339,7 @@ try {
         if (url.endsWith('/capabilities')) data = { enabled: true, registrationEnabled: true };
         if (url.endsWith('/mini/login')) data = pending;
         if (url.endsWith('/mini/register')) data = fixtureLogin;
-        if (url.endsWith('/web/scan')) data = { status: 'SCANNED' };
+        if (url.endsWith('/web/scan')) data = { status: 'SCANNED', purpose: 'LOGIN' };
         if (url.endsWith('/web/confirm')) data = { status: 'CONFIRMED' };
         if (url.endsWith('/web/cancel')) data = { status: 'CANCELLED' };
         if (url.endsWith('/user/info')) data = { id: fixtureLogin.id, nickname: '扫码测试用户' };
@@ -259,7 +359,27 @@ try {
       await button(scanPage, confirm ? '确认登录' : '取消').click();
       await scanPage.getByText(confirm ? '已确认登录' : '已取消登录', { exact: true }).waitFor();
       const mutation = scanCalls.find(call => call.url.endsWith(confirm ? '/web/confirm' : '/web/cancel'));
-      assert.deepEqual(mutation.body, confirm ? { scene, loginCode: 'fixture-fresh-code' } : { scene });
+      assert.deepEqual(mutation.body, confirm ? { scene, purpose: 'LOGIN', loginCode: 'fixture-fresh-code' } : { scene });
+      await scanPage.route('**/api/auth/wechat/web/scan', route => route.fulfill({ json: { code: 0, data: { status: 'SCANNED', purpose: 'PASSWORD' } } }));
+      await scanPage.route('**/api/user/info', route => route.fulfill({ json: { code: 0, data: { id: fixtureLogin.id, accountUsername: 'u_fixture', hasPassword: false, wechatBound: true } } }));
+      await scanPage.evaluate(scene => uni.reLaunch({ url: '/pages/auth/web-login?scene=' + scene }), 'b'.repeat(32));
+      await scanPage.getByText('u_fixture', { exact: true }).waitFor();
+      await scanPage.screenshot({ path: path.join(output, `web-password-${width}-${colorScheme}.png`), animations: 'disabled' });
+      await button(scanPage, confirm ? '确认设置密码' : '取消').click();
+      await scanPage.getByText(confirm ? '已确认设密请求' : '已取消设密', { exact: true }).waitFor();
+      if (confirm) assert.deepEqual(scanCalls.at(-1).body, { scene: 'b'.repeat(32), purpose: 'PASSWORD', loginCode: 'fixture-fresh-code' });
+      await scanPage.route('**/api/auth/wechat/web/scan', route => route.fulfill({ json: { code: 0, data: { status: 'SCANNED', purpose: 'EMAIL' } } }));
+      await scanPage.evaluate(scene => uni.reLaunch({ url: '/pages/auth/web-login?scene=' + scene }), 'c'.repeat(32));
+      await scanPage.getByText('u_fixture', { exact: true }).waitFor();
+      await button(scanPage, confirm ? '确认绑定邮箱' : '取消').click();
+      await scanPage.getByText(confirm ? '已确认绑定请求' : '已取消绑定', { exact: true }).waitFor();
+      if (confirm) assert.deepEqual(scanCalls.at(-1).body, { scene: 'c'.repeat(32), purpose: 'EMAIL', loginCode: 'fixture-fresh-code' });
+      await scanPage.route('**/api/auth/wechat/web/scan', route => route.fulfill({ json: { code: 0, data: { status: 'SCANNED', purpose: 'CHANGE_EMAIL' } } }));
+      await scanPage.evaluate(scene => uni.reLaunch({ url: '/pages/auth/web-login?scene=' + scene }), 'd'.repeat(32));
+      await scanPage.getByText('在网页版更换绑定邮箱', { exact: true }).waitFor();
+      await button(scanPage, confirm ? '确认换绑邮箱' : '取消').click();
+      await scanPage.getByText(confirm ? '已确认换绑请求' : '已取消换绑', { exact: true }).waitFor();
+      if (confirm) assert.deepEqual(scanCalls.at(-1).body, { scene: 'd'.repeat(32), purpose: 'CHANGE_EMAIL', loginCode: 'fixture-fresh-code' });
       await context.close();
     }
   }

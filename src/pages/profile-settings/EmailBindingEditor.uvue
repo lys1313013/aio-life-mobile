@@ -1,0 +1,195 @@
+<script setup lang="ts">
+import { computed, onUnmounted, ref, watch } from 'vue'
+import AdaptiveModal from '../../components/AdaptiveModal.uvue'
+import FormActions from '../../components/FormActions.uvue'
+import FormField from '../../components/FormField.uvue'
+import MobileButton from '../../components/MobileButton.uvue'
+import ModalMotion from '../../components/ModalMotion.uvue'
+import { request } from '../../services/api.ts'
+import { session } from '../../services/session.ts'
+import { themeClass } from '../../services/theme.ts'
+import { getWechatCode } from '../../services/wechat-auth.ts'
+
+import { maskedEmail } from './services/preferences-contract.ts'
+
+const emit = defineEmits(['close'])
+const token = session.token
+const original = session.user?.email || ''
+const title = original ? '修改邮箱' : '绑定邮箱'
+const ticket = ref(''), currentCode = ref('')
+const alternative = ref(false), currentSent = ref(false)
+const verifying = computed(() => !!original && !ticket.value)
+const email = ref(''), password = ref(''), code = ref(''), error = ref('')
+const busy = ref(false), sent = ref(false), remaining = ref(0)
+const sentAddress = ref('')
+const canResume = computed(() => remaining.value > 0 && sentAddress.value === email.value.trim())
+const hasPassword = computed(() => session.user?.hasPassword === true)
+let mini = false
+// #ifdef MP-WEIXIN
+mini = true
+// #endif
+const available = computed(() => !!original || hasPassword.value || (mini && session.user?.wechatBound))
+let active = true
+let timer = null
+function dispose() {
+  active = false
+  ticket.value = ''
+  currentCode.value = ''
+  clearInterval(timer)
+  password.value = ''
+  code.value = ''
+}
+watch(() => session.token, () => { dispose(); emit('close') })
+onUnmounted(dispose)
+function edit() {
+  if (busy.value) return
+  sent.value = false
+  code.value = ''
+  error.value = ''
+}
+function countdown(seconds) {
+  clearInterval(timer)
+  const until = Date.now() + seconds * 1000
+  remaining.value = seconds
+  timer = setInterval(() => {
+    remaining.value = Math.max(0, Math.ceil((until - Date.now()) / 1000))
+    if (!remaining.value) clearInterval(timer)
+  }, 1000)
+}
+function switchMethod() {
+  if (busy.value) return
+  alternative.value = !alternative.value
+  error.value = ''
+  currentCode.value = ''
+}
+function appeal() {
+  emit('close')
+  uni.navigateTo({ url: '/pages/records/feedback' })
+}
+async function verifyCurrent(send = false) {
+  if (!active || busy.value || token !== session.token || !verifying.value) return
+  error.value = ''
+  busy.value = true
+  try {
+    if (send) {
+      const wait = await request<number>('/auth/email-binding/current-code', 'POST')
+      if (!active || token !== session.token) return
+      currentSent.value = true
+      countdown(wait)
+      return
+    }
+    if (!alternative.value && !/^[0-9]{6}$/.test(currentCode.value.trim())) {
+      error.value = '请输入 6 位原邮箱验证码'
+      return
+    }
+    const proof = alternative.value ? { loginCode: await getWechatCode() } : { currentCode: currentCode.value.trim() }
+    if (!active || token !== session.token) return
+    const verified = await request<string>('/auth/email-binding/verify', 'POST', proof)
+    if (!active || token !== session.token) return
+    if (!verified) throw new Error('身份验证失败，请重试')
+    ticket.value = verified
+    currentCode.value = ''
+    clearInterval(timer)
+    remaining.value = 0
+  } catch (reason) {
+    if (active && token === session.token) error.value = reason.message || '验证失败，请重试'
+  } finally {
+    if (active) busy.value = false
+  }
+}
+async function submit() {
+  if (!active || busy.value || verifying.value || !available.value || token !== session.token) return
+  error.value = ''
+  const address = email.value.trim()
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address) || address.length > 254) { error.value = '请输入有效的邮箱地址'; return }
+  if (original && address.toLowerCase() === original.toLowerCase()) { error.value = '新邮箱不能与原邮箱相同'; return }
+  if (sent.value && !/^[0-9]{6}$/.test(code.value.trim())) { error.value = '请输入 6 位邮箱验证码'; return }
+  if (!sent.value && canResume.value) { sent.value = true; return }
+  if (!original && !sent.value && hasPassword.value && !password.value) { error.value = '请输入登录密码'; return }
+  busy.value = true
+  try {
+    if (!sent.value) {
+      const proof = original ? { verificationTicket: ticket.value } : hasPassword.value ? { password: password.value } : { loginCode: await getWechatCode() }
+      if (!active || token !== session.token) return
+      const wait = await request('/auth/email-binding/code', 'POST', { email: address, ...proof })
+      if (!active || token !== session.token) return
+      sentAddress.value = address
+      email.value = address
+      password.value = ''
+      sent.value = true
+      countdown(wait)
+      return
+    }
+    await request('/auth/email-binding', 'POST', { email: address, code: code.value.trim(), ...(original ? { verificationTicket: ticket.value } : {}) })
+    if (!active || token !== session.token || !session.user) return
+    session.user.email = address
+    emit('close')
+    uni.showToast({ title: original ? '邮箱已修改' : '邮箱已绑定', icon: 'success' })
+  } catch (reason) {
+    if (active && token === session.token) error.value = reason.message || '操作失败，请重试'
+  } finally {
+    if (active) busy.value = false
+  }
+}
+</script>
+
+<template>
+  <ModalMotion>
+    <AdaptiveModal :label="title" :show-close="!available" :max-width="420" :busy="busy" :content-key="verifying ? (alternative ? 'alternative' : 'current') : sent ? 'code' : 'address'" @close="emit('close')">
+      <view class="email-form">
+        <text class="email-title ink" :class="themeClass('ink')">{{ title }}</text>
+        <text v-if="!available" class="email-note muted" :class="themeClass('muted')">请在微信小程序或网页版验证微信身份并绑定邮箱。</text>
+        <template v-else-if="verifying">
+          <text class="email-note ink" :class="themeClass('ink')">原邮箱：{{ maskedEmail(original) }}</text>
+          <template v-if="!alternative">
+            <FormField v-if="currentSent" v-model="currentCode" label="原邮箱验证码" placeholder="请输入 6 位验证码" required :disabled="busy" />
+            <text v-else class="email-note muted" :class="themeClass('muted')">请先验证原邮箱，再绑定新邮箱。</text>
+            <MobileButton v-if="currentSent" :label="remaining ? '重新发送（' + remaining + 's）' : '重新发送'" variant="ghost" :disabled="busy || remaining > 0" @click="verifyCurrent(true)" />
+            <MobileButton label="原邮箱无法使用" variant="ghost" :disabled="busy" @click="switchMethod" />
+          </template>
+          <template v-else>
+            <text class="email-note muted" :class="themeClass('muted')">{{ !session.user?.wechatBound ? '未绑定微信，请通过反馈联系管理员申诉。请勿提交密码或验证码。' : mini ? '请使用本账号绑定的微信验证身份。' : '请前往微信小程序或网页版，通过已绑定的微信验证身份。' }}</text>
+            <MobileButton label="返回原邮箱验证" variant="ghost" :disabled="busy" @click="switchMethod" />
+          </template>
+          <text v-if="error" class="error-text" :class="themeClass('error-text')" role="alert">{{ error }}</text>
+          <FormActions>
+            <MobileButton label="取消" variant="quiet" :disabled="busy" @click="emit('close')" />
+            <MobileButton v-if="!alternative" :label="currentSent ? '下一步' : '发送验证码'" :loading="busy" @click="verifyCurrent(!currentSent)" />
+            <MobileButton v-else-if="!session.user?.wechatBound" label="前往反馈" @click="appeal" />
+            <MobileButton v-else-if="mini" label="微信验证" :loading="busy" @click="verifyCurrent(false)" />
+          </FormActions>
+        </template>
+        <template v-else>
+          <template v-if="sent">
+            <text class="email-note muted" :class="themeClass('muted')">验证码已发送至 {{ email }}</text>
+            <FormField v-model="code" label="邮箱验证码" placeholder="请输入 6 位验证码" required :disabled="busy" />
+            <MobileButton :label="remaining ? '重新发送（' + remaining + 's）' : original ? '返回新邮箱填写' : '重新验证身份'" variant="ghost" :disabled="busy || remaining > 0" @click="edit" />
+          </template>
+          <template v-else>
+            <text v-if="original" class="email-note muted" :class="themeClass('muted')">验证新邮箱后，密码找回和邮件通知将使用新地址。</text>
+            <FormField v-model="email" :label="original ? '新邮箱' : '邮箱'" :placeholder="original ? '请输入新邮箱' : '请输入要绑定的邮箱'" required :disabled="busy" />
+            <FormField v-if="!original && hasPassword && !canResume" v-model="password" label="登录密码" kind="password" placeholder="请输入登录密码" required :disabled="busy" />
+            <text v-else-if="!original && !canResume" class="email-note muted" :class="themeClass('muted')">发送验证码前将验证当前微信身份。</text>
+          </template>
+          <text v-if="error" class="error-text" :class="themeClass('error-text')" role="alert">{{ error }}</text>
+          <FormActions>
+            <template #secondary>
+              <MobileButton v-if="sent" :label="original ? '更正地址' : '修改邮箱'" variant="quiet" :disabled="busy" @click="edit" />
+              <MobileButton v-else label="取消" variant="quiet" :disabled="busy" @click="emit('close')" />
+            </template>
+            <MobileButton :label="sent ? (original ? '确认换绑' : '确认绑定') : canResume ? '返回验证码输入' : '发送验证码'" :loading="busy" @click="submit" />
+          </FormActions>
+        </template>
+      </view>
+    </AdaptiveModal>
+  </ModalMotion>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+.email-form { display: flex; flex-direction: column; gap: $space-form; }
+.email-title { @include type-style('title'); }
+.email-note { @include type-style('body'); word-break: break-all; }
+</style>

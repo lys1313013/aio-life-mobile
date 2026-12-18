@@ -14,7 +14,8 @@ import FormField from '../../components/FormField.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import PageState from '../../components/PageState.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
-import { logout, request } from '../../services/api.ts';
+import { initializeWechatPassword } from '../../services/wechat-auth.ts';
+import { fetchUser, logout, request } from '../../services/api.ts';
 import { session, restoreSession } from '../../services/session.ts';
 import { clearClientData } from './services/client-reset.ts';
 import { menuVisuals } from '../../services/menu-visuals.ts';
@@ -29,11 +30,12 @@ import { animateThemeChange } from './theme-transition.ts';
 // #endif
 import {
   flattenMenuOptions,
+  needsWechatPassword,
   passwordPayload,
 } from './services/preferences-contract.ts';
 const titles = {
   general: '设置',
-  password: '修改密码',
+  password: '登录密码',
   menus: '菜单显示',
   system: '系统设置',
 };
@@ -75,7 +77,6 @@ function rememberSettingsScroll(event: { detail: { scrollTop: number } }) {
 }
 // #ifdef MP-WEIXIN
 watch(() => secondaryLock.visible, visible => { if (visible) finishReveal(); }, { flush: 'sync' });
-onUnload(finishReveal);
 // #endif
 async function changeTheme(event: { detail: { value: boolean } }) {
   if (!active || themeChanging.value) return;
@@ -95,7 +96,15 @@ async function changeTheme(event: { detail: { value: boolean } }) {
     themeChanging.value = false;
   }
 }
-const title = computed(() => titles[mode.value] || '设置');
+let canVerifyWechat = false;
+// #ifdef MP-WEIXIN
+canVerifyWechat = true;
+// #endif
+const firstPassword = computed(() => needsWechatPassword(session.user));
+const title = computed(() => {
+  if (mode.value === 'password' && session.user) return firstPassword.value ? '设置密码' : '修改密码';
+  return titles[mode.value] || '设置';
+});
 const loading = ref(false),
   saving = ref(false),
   ready = ref(false),
@@ -137,6 +146,7 @@ function toggleMenuGroup(id: string) {
     : [...collapsedMenuGroups.value, id];
 }
 const form = ref<any>({ oldPassword: '', password: '', confirm: '' });
+watch(firstPassword, resetPasswordForm);
 let revision = 0,
   active = true;
 watch(
@@ -171,7 +181,7 @@ onShow(() => {
   refreshOnShow();
   if (mode.value === 'menus') void menuVisuals.load(request);
 });
-onHide(() => {
+function suspend() {
   active = false;
   // #ifdef MP-WEIXIN
   finishReveal();
@@ -181,8 +191,11 @@ onHide(() => {
   resetPasswordForm();
   loading.value = false;
   menuPullRefreshing.value = false;
-});
+}
+onHide(suspend);
+onUnload(suspend);
 function refreshFromPull() {
+  if (mode.value === 'password' && saving.value) return;
   if (mode.value === 'menus') menuPullRefreshing.value = true;
   if (!loading.value) void load();
 }
@@ -192,6 +205,7 @@ async function load() {
   loading.value = true;
   error.value = '';
   try {
+    if (mode.value === 'password') await fetchUser();
     if (mode.value === 'menus') {
       const data: any = await request('/menu/preferences?client=mobile');
       const flat = flattenMenuOptions(data.menus, [], false, data.hiddenMenuIds);
@@ -217,17 +231,21 @@ function resetPasswordForm() {
   form.value = { oldPassword: '', password: '', confirm: '' };
 }
 async function save() {
-  if (saving.value) return;
+  if (saving.value || loading.value || !ready.value || !session.user) return;
+  const initial = firstPassword.value;
   saving.value = true;
   formError.value = '';
   const token = session.token,
     version = revision;
   try {
-    if (mode.value === 'password')
+    if (initial) {
+      await initializeWechatPassword(form.value.password, form.value.confirm, () => active && version === revision);
+    } else {
       await request('/auth/change-password', 'POST', passwordPayload(form.value));
+    }
     if (!active || token !== session.token || version !== revision) return;
     resetPasswordForm();
-    uni.showToast({ title: '密码修改成功', icon: 'success' });
+    uni.showToast({ title: initial ? '密码设置成功' : '密码修改成功', icon: 'success' });
   } catch (reason) {
     if (active && token === session.token && version === revision) formError.value = reason.message;
   } finally {
@@ -294,7 +312,7 @@ function back() {
     </PageSearch>
     <MobilePage :refreshing="mode === 'menus' ? menuPullRefreshing : loading" @refresh="refreshFromPull"
       :style="layer.appearance ? { backgroundColor: themePalette(layer.appearance).backgroundColor } : {}"
-      :requires-auth="!layer.preview" :refresh-disabled="layer.preview"
+      :requires-auth="!layer.preview" :refresh-disabled="layer.preview || (mode === 'password' && saving)"
       :scroll-top="layer.preview ? settingsScrollTop : undefined"
       @scroll="!layer.preview && rememberSettingsScroll($event)"
     >
@@ -349,7 +367,7 @@ function back() {
           ><text :class="buttonLabelClasses(['signout-button', themeClass('signout-button', layer.appearance)])">退出登录</text></button>
         </view>
       </view>
-      <PageState v-else skeleton="form" :loading="loading" :error="error" :has-content="mode === 'menus' && ready"
+      <PageState v-else skeleton="form" :loading="loading" :error="error" :has-content="ready || (mode === 'password' && !!session.user)"
         :show-refresh-indicator="!menuPullRefreshing" @retry="load">
         <template v-if="mode === 'menus'" #loading>
           <view class="ui-page-body menu-list" aria-hidden="true">
@@ -372,15 +390,19 @@ function back() {
             </view>
           </view>
         </template>
-        <view v-if="mode === 'password'" class="ui-page-body">
-          <view class="preference-surface ui-card" :class="themeClass('preference-surface')" role="form" aria-label="修改密码">
-            <FormField :required="isRequired('password', 'oldPassword')" label="旧密码" kind="password" v-model="form.oldPassword" :disabled="saving" />
-            <FormField :required="isRequired('password', 'password')" label="新密码" kind="password" v-model="form.password" :disabled="saving" />
+        <view v-if="mode === 'password' && session.user" class="ui-page-body">
+          <view v-if="firstPassword && !canVerifyWechat" class="preference-surface ui-card" :class="themeClass('preference-surface')">
+            <text class="password-account" :class="themeClass('password-account')">请在微信小程序的「我 → 账号与安全 → 设置密码」中完成微信验证，或在网页版个人中心扫码设置。</text>
+          </view>
+          <view v-else class="preference-surface ui-card" :class="themeClass('preference-surface')" role="form" :aria-label="title">
+            <text v-if="firstPassword" class="password-account ui-mb-section" :class="themeClass('password-account')" selectable>登录账号：{{ session.user.username }}</text>
+            <FormField v-if="!firstPassword" :required="isRequired('password', 'oldPassword')" label="旧密码" kind="password" v-model="form.oldPassword" :disabled="saving" />
+            <FormField :required="isRequired('password', 'password')" label="新密码" :placeholder="firstPassword ? '至少 8 位' : ''" kind="password" v-model="form.password" :disabled="saving" />
             <FormField :required="isRequired('password', 'confirm')" label="确认密码" kind="password" v-model="form.confirm" :disabled="saving" />
             <text v-if="formError" class="error-text" role="alert">{{ formError }}</text>
             <FormActions>
               <MobileButton label="取消" variant="quiet" :disabled="saving" @click="back" />
-              <MobileButton label="保存" :loading="saving" @click="save" />
+              <MobileButton :label="firstPassword ? '微信验证并保存' : '保存'" :disabled="loading || !ready" :loading="saving" @click="save" />
             </FormActions>
           </view>
         </view>
@@ -455,6 +477,8 @@ function back() {
   border-radius: 0;
   background-color: transparent;
 }
+.password-account { @include type-style('body'); color: #27272a; word-break: break-all; }
+.password-account-dark { color: #eeeeef; }
 .entry-label { flex: 1; text-align: left; @include type-style('body'); color: #27272a; }
 .entry-label-dark { color: #eeeeef; }
 .settings-entry-icon { flex-shrink: 0; }

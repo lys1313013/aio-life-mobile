@@ -1,0 +1,108 @@
+<script setup lang="ts">
+import type { UsernameChangeVO } from '../../services/api-payload.ts'
+import { onUnmounted, ref, watch } from 'vue'
+import AdaptiveModal from '../../components/AdaptiveModal.uvue'
+import FormActions from '../../components/FormActions.uvue'
+import FormField from '../../components/FormField.uvue'
+import MobileButton from '../../components/MobileButton.uvue'
+import ModalMotion from '../../components/ModalMotion.uvue'
+import { request } from '../../services/api.ts'
+import { session } from '../../services/session.ts'
+import { themeClass } from '../../services/theme.ts'
+
+const props = defineProps<{ disabled?: boolean }>()
+const status = ref<UsernameChangeVO | null>(null)
+const loading = ref(false), saving = ref(false)
+const draft = ref(''), error = ref('')
+let revision = 0
+
+function close() {
+  revision++
+  status.value = null
+  loading.value = false
+  saving.value = false
+  draft.value = ''
+  error.value = ''
+}
+watch(() => session.token, close, { flush: 'sync' })
+onUnmounted(close)
+
+async function open() {
+  if (props.disabled || loading.value || status.value || !session.user) return
+  const version = ++revision
+  loading.value = true
+  try {
+    const data = await request<UsernameChangeVO>('/auth/username')
+    if (version !== revision || !session.user) return
+    if (!data.accountUsername) throw new Error('读取登录账号失败')
+    session.user.username = data.accountUsername
+    status.value = data
+  } catch (reason) {
+    if (version === revision) uni.showToast({ title: reason.message || '读取登录账号失败，请重试', icon: 'none' })
+  } finally {
+    if (version === revision) loading.value = false
+  }
+}
+
+async function save() {
+  const currentUsername = status.value?.accountUsername
+  if (saving.value || !currentUsername || !status.value?.remainingChanges) return
+  const newUsername = draft.value.trim()
+  if (!newUsername || newUsername.length > 50 || /\s/.test(newUsername)) {
+    error.value = '请输入 1 至 50 个字符，不能包含空白'
+    return
+  }
+  if (newUsername.toLowerCase() === currentUsername.toLowerCase()) {
+    error.value = '新账号不能与当前账号相同'
+    return
+  }
+  const version = revision
+  saving.value = true
+  error.value = ''
+  try {
+    const data = await request<UsernameChangeVO>('/auth/username', 'PUT', { currentUsername, newUsername })
+    if (version !== revision || !session.user) return
+    if (!data.accountUsername) throw new Error('请重新打开查看当前账号')
+    session.user.username = data.accountUsername
+    close()
+    uni.showToast({ title: '账号已修改，今年还可修改 ' + data.remainingChanges + ' 次', icon: 'none' })
+  } catch (reason) {
+    if (version === revision) error.value = reason.message || '修改失败，请重试'
+  } finally {
+    if (version === revision) saving.value = false
+  }
+}
+</script>
+
+<template>
+  <MobileButton label="修改登录账号" icon="ant-design:edit-outlined" variant="ghost" :loading="loading" :disabled="disabled" @click="open" />
+  <ModalMotion>
+    <AdaptiveModal v-if="status" label="修改登录账号" :max-width="420" :busy="saving" @close="close">
+      <view class="username-form">
+        <text class="username-title ink" :class="themeClass('ink')">修改登录账号</text>
+        <text class="username-copy ink" :class="themeClass('ink')">当前账号：{{ status.accountUsername }}</text>
+        <template v-if="status.remainingChanges > 0">
+          <FormField v-model="draft" label="新账号" placeholder="最多 50 个字符，不能包含空白" required :disabled="saving" :error="error" @update:modelValue="error = ''" />
+          <text class="username-copy muted" :class="themeClass('muted')">每年可修改 2 次，今年还可修改 {{ status.remainingChanges }} 次。修改后请用新账号登录，原账号将释放。</text>
+          <FormActions>
+            <MobileButton label="取消" variant="quiet" :disabled="saving" @click="close" />
+            <MobileButton label="确认修改" :loading="saving" :disabled="!draft.trim()" @click="save" />
+          </FormActions>
+        </template>
+        <template v-else>
+          <text class="username-copy muted" :class="themeClass('muted')">今年的 2 次修改机会已用完，{{ status.year + 1 }} 年 1 月 1 日起可再次修改。</text>
+          <MobileButton label="知道了" @click="close" />
+        </template>
+      </view>
+    </AdaptiveModal>
+  </ModalMotion>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+.username-form { display: flex; flex-direction: column; gap: $space-form; }
+.username-title { @include type-style('title'); }
+.username-copy { @include type-style('body'); word-break: break-all; }
+</style>

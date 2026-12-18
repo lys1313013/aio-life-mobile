@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import UsernameEditor from './UsernameEditor.uvue'
+import EmailBindingEditor from './EmailBindingEditor.uvue'
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import { computed, ref, watch } from 'vue';
 import { onShow, onHide, onUnload } from '@dcloudio/uni-app';
+import MobileButton from '../../components/MobileButton.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
@@ -10,15 +13,18 @@ import { fetchUser } from '../../services/api.ts';
 import { restoreSession, session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
 
+import { maskedEmail, needsWechatPassword } from './services/preferences-contract.ts';
+
+const binding = ref(false);
 const user = computed(() => session.user);
 const loading = ref(false);
 const error = ref('');
-const entries = [
+const entries = computed(() => [
   { title: '账号绑定', path: 'bindings' },
-  { title: '修改密码', path: 'preferences?section=password' },
+  { title: !user.value ? '登录密码' : needsWechatPassword(user.value) ? '设置密码' : '修改密码', path: 'preferences?section=password' },
   { title: '菜单锁', path: 'security' },
   { title: '注销账号', path: '/pages/auth/close-account' },
-];
+]);
 let active = false;
 let revision = 0;
 function reset() {
@@ -88,10 +94,13 @@ function openPage(path: string) {
               <view class="account-row">
                 <text class="account-label" :class="themeClass('account-label')">账号</text>
                 <text class="account-value" :class="themeClass('account-value')" selectable>{{ user.username || '未设置' }}</text>
+                <UsernameEditor :disabled="loading" />
               </view>
               <view class="account-row">
                 <text class="account-label" :class="themeClass('account-label')">邮箱</text>
-                <text class="account-value" :class="themeClass('account-value')" selectable>{{ user.email || '未设置' }}</text>
+                <text v-if="user.email" class="account-value" :class="themeClass('account-value')" selectable>{{ maskedEmail(user.email) }}</text>
+                <MobileButton v-if="user.email" label="修改邮箱" icon="ant-design:edit-outlined" variant="ghost" :disabled="loading" @click="binding = true" />
+                <MobileButton v-else label="绑定邮箱" variant="ghost" :disabled="loading" @click="binding = true" />
               </view>
             </view>
           </PageState>
@@ -111,6 +120,7 @@ function openPage(path: string) {
         </view>
       </view>
     </MobilePage>
+    <EmailBindingEditor v-if="binding" @close="binding = false" />
   </view>
 </template>
 

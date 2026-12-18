@@ -170,7 +170,7 @@ for (const width of [390, 768, 1440]) {
       await page.getByRole('button', { name: '返回', exact: true }).last().click();
       await page.getByRole('button', { name: '账号与安全', exact: true }).click();
       await expect(page.locator('.account-value').first()).toHaveText('fixture');
-      await expect(page.locator('.account-value').last()).toHaveText('fixture@example.com');
+      await expect(page.locator('.account-value').last()).toHaveText('fi***@example.com');
       await page.screenshot({ path: `test-results/account-security-${width}-${system}.png`, fullPage: true });
       await page.getByRole('button', { name: '账号绑定', exact: true }).click();
       await page.getByRole('button', { name: '新增绑定', exact: true }).click();
@@ -232,7 +232,7 @@ test('绑定加载失败重试、新增失败重试、编辑留空保留凭证�
   const state = await setup(page); state.failList = true;
   await page.getByRole('button', { name: '账号与安全', exact: true }).click();
   await expect(page.locator('.account-value').first()).toHaveText('fixture');
-  await expect(page.locator('.account-value').last()).toHaveText('fixture@example.com');
+  await expect(page.locator('.account-value').last()).toHaveText('fi***@example.com');
   await page.getByRole('button', { name: '账号绑定', exact: true }).click();
   await waitForGetFailure(page.getByRole('alert'));
   await expect(page.getByRole('button', { name: '新增绑定', exact: true })).toBeDisabled();
@@ -336,7 +336,7 @@ test('微信读书新建必填密钥，编辑不回显且留空保留', async ({
   const state = await setup(page);
   await page.getByRole('button', { name: '账号与安全', exact: true }).click();
   await expect(page.locator('.account-value').first()).toHaveText('fixture');
-  await expect(page.locator('.account-value').last()).toHaveText('fixture@example.com');
+  await expect(page.locator('.account-value').last()).toHaveText('fi***@example.com');
   await page.getByRole('button', { name: '账号绑定', exact: true }).click();
   await page.getByRole('button', { name: '新增绑定', exact: true }).click();
   await page.locator('uni-picker').click();

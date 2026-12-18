@@ -8,7 +8,7 @@ const source = (await readFile(new URL('../src/services/wechat-auth.ts', import.
   .replace(/^import .+$/gm, '')
   .replace(/\/\/ #ifndef MP-WEIXIN[\s\S]*?\/\/ #endif/g, '')
   .replace(/export /g, '');
-const createService = new Function('request', 'readWechatLogin', 'saveToken', 'uni', source + '\nreturn { fetchWechatCapabilities, startWechatLogin, registerWithWechat, bindWechatAccount, initializeWechatPassword };');
+const createService = new Function('request', 'readWechatLogin', 'saveToken', 'uni', 'session', source + '\nreturn { fetchWechatCapabilities, startWechatLogin, registerWithWechat, bindWechatAccount, initializeWechatPassword };');
 const loggedIn = { status: 'LOGGED_IN', id: '9223372036854775807', accessToken: 'final-token', hasPassword: true, accountUsername: 'fixture-user' };
 const pending = { status: 'REGISTRATION_REQUIRED', loginTicket: 'fixture-ticket', expiresIn: 300 };
 
@@ -96,4 +96,29 @@ test('409 和 429 展示结构化业务错误，网关原文仍不泄漏', () =>
   assert.throws(() => readResponse(409, { code: 100400, message: '绑定冲突' }), /绑定冲突/);
   assert.throws(() => readResponse(429, { code: 100400, message: '操作过于频繁' }), /操作过于频繁/);
   assert.throws(() => readResponse(502, { code: 113000, message: 'private upstream' }), /服务暂时不可用/);
+});
+
+test('首次设密校验通过后才获取新微信凭证，切换账号不发请求', async () => {
+  const session = { token: 'fixture', user: { hasPassword: false } };
+  let grant;
+  const calls = [];
+  const service = createService(async (...args) => { calls.push(args); }, null, null, {
+    login({ success }) { grant = success; },
+  }, session);
+  for (const value of ['       ', '        ', '1234567', '密'.repeat(25)]) {
+    await assert.rejects(service.initializeWechatPassword(value, value), /密码/);
+  }
+  await assert.rejects(service.initializeWechatPassword('12345678', 'different'), /不一致/);
+  assert.equal(grant, undefined);
+  const stale = service.initializeWechatPassword('12345678', '12345678');
+  session.token = 'another';
+  grant({ code: 'stale' });
+  await assert.rejects(stale, /已变化/);
+  assert.equal(calls.length, 0);
+  const password = '密'.repeat(24);
+  const pending = service.initializeWechatPassword(password, password);
+  grant({ code: 'fresh' });
+  await pending;
+  assert.deepEqual(calls, [['/auth/wechat/mini/password', 'POST', { loginCode: 'fresh', newPassword: password }]]);
+  assert.equal(session.user.hasPassword, true);
 });

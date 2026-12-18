@@ -49,12 +49,12 @@ test('减少动态效果时页面和弹窗即时切换，保留导航栈', async
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await setup(page, apiMock);
   await page.getByRole('button', { name: '账号与安全', exact: true }).click();
-  await expect(page.getByText('motion@example.com', { exact: true })).toBeVisible();
+  await expect(page.getByText('mo***@example.com', { exact: true })).toBeVisible();
   await expect(page.locator('html')).not.toHaveClass(/aio-page-motion/);
   await page.getByRole('button', { name: '账号绑定', exact: true }).click();
   await page.getByRole('button', { name: '新增绑定', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: '返回', exact: true }).click();
-  await expect(page.getByText('motion@example.com', { exact: true })).toBeVisible();
+  await expect(page.getByText('mo***@example.com', { exact: true })).toBeVisible();
 });

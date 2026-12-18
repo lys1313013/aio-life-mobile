@@ -196,13 +196,9 @@ async function submit() {
 async function setPassword() {
   if (busy.value) return
   errorText.value = ''
-  if (newPassword.value.length < 8 || newPassword.value.length > 128 || newPassword.value.trim().length === 0) {
-    errorText.value = '密码长度需为 8–128 位'; return
-  }
-  if (newPassword.value !== confirmPassword.value) { errorText.value = '两次输入的密码不一致'; return }
   busy.value = true
   try {
-    await initializeWechatPassword(newPassword.value)
+    await initializeWechatPassword(newPassword.value, confirmPassword.value)
     newPassword.value = ''; confirmPassword.value = ''
     goHome()
   } catch (error) {

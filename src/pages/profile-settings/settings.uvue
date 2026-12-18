@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { maskedEmail } from './services/preferences-contract.ts'
+import EmailBindingEditor from './EmailBindingEditor.uvue'
 import { publicImageUrl } from '../../services/image-path.ts';
 import PageState from "../../components/PageState.uvue";
 import AvatarPickerButton from '../../components/AvatarPickerButton.uvue'
@@ -22,7 +24,8 @@ const loadError = ref('')
 const form = ref<{ nickname: string; introduction: string; avatarFileId: string | null; avatarUrl: string }>({ nickname: '', introduction: '', avatarFileId: null, avatarUrl: '' })
 const localAvatar = ref('')
 const avatarSource = computed(() => localAvatar.value || publicImageUrl(form.value.avatarUrl))
-const email = computed(() => session.user?.email || '未设置')
+const binding = ref(false)
+const email = computed(() => session.user?.email ? maskedEmail(session.user.email) : '未设置')
 let active = false, revision = 0
 function topPage() { return getCurrentPages().slice(-1)[0] }
 let avatarSelection: { token: string; version: number; page: ReturnType<typeof topPage> } | null = null
@@ -64,7 +67,7 @@ onShow(() => {
     uni.reLaunch({ url: '/pages/login/index' })
     return
   }
-  if (!avatarSelection) refreshOnShow()
+  if (!avatarSelection && !binding.value) refreshOnShow()
 })
 function current(token, version) { return active && token === session.token && version === revision }
 function failure(error) {
@@ -236,7 +239,9 @@ function back() {
           </view>
           <view class="settings-inline-row">
             <text class="settings-label settings-inline-label" :class="themeClass('settings-label')">邮箱</text>
-            <text class="settings-readonly ui-px-card" :class="themeClass('settings-readonly')" selectable>{{ email }}</text>
+            <text v-if="session.user?.email" class="settings-readonly ui-px-card" :class="themeClass('settings-readonly')" selectable>{{ email }}</text>
+            <MobileButton v-if="session.user?.email" label="修改邮箱" icon="ant-design:edit-outlined" variant="ghost" :disabled="loading || saving || uploading" @click="binding = true" />
+            <MobileButton v-else label="绑定邮箱" variant="ghost" :disabled="loading || saving || uploading" @click="binding = true" />
           </view>
           <text class="settings-label ui-mb-section ui-mt-section" :class="themeClass('settings-label')"
             >签名</text
@@ -260,6 +265,7 @@ function back() {
       </view>
     </scroll-view>
   <SecondaryUnlock />
+    <EmailBindingEditor v-if="binding" @close="binding = false" />
   </view>
 </template>
 <style scoped lang="scss">

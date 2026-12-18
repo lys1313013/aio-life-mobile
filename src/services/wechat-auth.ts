@@ -1,6 +1,6 @@
 import { request } from './api.ts'
 import { readWechatLogin } from './contract.ts'
-import { saveToken } from './session.ts'
+import { saveToken, session } from './session.ts'
 
 // 平台差异仅在获取微信凭证处隔离，App / Web 不复用小程序凭证。
 export function getWechatCode() {
@@ -58,7 +58,16 @@ export async function bindWechatAccount(loginTicket, username, password) {
   }
 }
 
-export async function initializeWechatPassword(newPassword) {
+export async function initializeWechatPassword(newPassword, confirmation, isCurrent = () => true) {
+  if (newPassword.length < 8 || !newPassword.trim()) throw new Error('密码至少 8 位')
+  // 按 UTF-8 字节数校验，避免中文或表情超过服务端 bcrypt 的输入上限。
+  if (encodeURIComponent(newPassword).replace(/%[0-9A-F]{2}/g, 'x').length > 72) {
+    throw new Error('密码不能超过 72 字节')
+  }
+  if (newPassword !== confirmation) throw new Error('两次输入的密码不一致')
+  const token = session.token
   const loginCode = await getWechatCode()
+  if (!token || token !== session.token || !isCurrent()) throw new Error('页面或账号已变化，请重新验证')
   await request('/auth/wechat/mini/password', 'POST', { loginCode, newPassword })
+  if (token === session.token && session.user) session.user.hasPassword = true
 }

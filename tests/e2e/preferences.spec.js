@@ -7,7 +7,7 @@ async function setup(page) {
   const path=new URL(route.request().url()).pathname,method=route.request().method();
   let data=dashboardFixture(path);
   if(path==='/api/auth/login')data={accessToken:'preferences-fixture'};
-  if(path==='/api/user/info')data={id:'9007199254740993',nickname:'设置测试'};
+  if(path==='/api/user/info')data={id:'9007199254740993',nickname:'设置测试',hasPassword:true,wechatBound:true};
   if(path==='/api/menu/all')data=[{name:'记录',meta:{menuId:'root',title:'记录'},children:[{name:'笔记',meta:{menuId:'9223372036854775807',title:'笔记'}}]}];
   if(path==='/api/auth/secondary-lock/menus'){data=[];if(method==='PUT'){state.security.push(route.request().postDataJSON());data=true;}}
   if(path==='/api/auth/secondary-password/status')data={hasPassword:true};
@@ -60,6 +60,167 @@ test('账号与安全直接进入修改密码表单，校验、失败保留和�
  await dialog.getByRole('button',{name:'取消',exact:true}).click();
  await expect(page).toHaveURL(/\/pages\/profile-settings\/account-security$/);
 });
+test('H5 无密码账号引导微信验证，不提交普通改密', async ({ page, apiMock }) => {
+ const ok = data => ({ json: { code: 0, message: null, data } });
+ apiMock({
+  'GET /api/user/info': ok({ id: '9007199254740993', accountUsername: 'u_fixture', hasPassword: false, wechatBound: true }),
+  'GET /api/auth/secondary-lock/menus': ok([]),
+  'GET /api/menu/all': ok([]),
+  'GET /api/menu/visuals': ok({ menus: [], cards: [], bindingRequiredPaths: [] }),
+ });
+ await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'fixture'));
+ await page.goto('/#/pages/profile-settings/account-security');
+ await page.getByRole('button', { name: '绑定邮箱', exact: true }).click();
+ const binding = page.getByRole('dialog', { name: '绑定邮箱', exact: true });
+ await expect(binding.getByText(/请在微信小程序或网页版验证微信身份/)).toBeVisible();
+ await binding.getByRole('button', { name: '关闭', exact: true }).click();
+ await expect(binding).toHaveCount(0);
+ await page.getByRole('button', { name: '设置密码', exact: true }).click();
+ await expect(page.getByText(/请在微信小程序的/)).toBeVisible();
+ await expect(page.locator('input[type="password"]')).toHaveCount(0);
+});
+test('修改登录账号保留失败输入，次数用完展示下一年恢复日期', async ({ page, apiMock }) => {
+ const ok = data => ({ json: { code: 0, message: null, data } });
+ const state = { year: 2026, remainingChanges: 1, accountUsername: 'u_fixture' };
+ const writes = [];
+ apiMock({
+  'GET /api/user/info': ok({ id: '9007199254740993', nickname: '原昵称', accountUsername: 'u_fixture', hasPassword: false, wechatBound: true }),
+  'GET /api/auth/secondary-lock/menus': ok([]),
+  'GET /api/menu/all': ok([]),
+  'GET /api/menu/visuals': ok({ menus: [], cards: [], bindingRequiredPaths: [] }),
+  'GET /api/auth/username': () => ok(state),
+  'PUT /api/auth/username': request => {
+   const body = request.postDataJSON();
+   writes.push(body);
+   if (body.newUsername === 'taken') return { json: { code: 1, message: '该登录账号已被使用' } };
+   state.accountUsername = body.newUsername;
+   state.remainingChanges--;
+   return ok(state);
+  },
+ });
+ await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'fixture'));
+ await page.goto('/#/pages/profile-settings/account-security');
+ const edit = page.getByRole('button', { name: '修改登录账号', exact: true });
+ await edit.click();
+ const modal = page.getByRole('dialog', { name: '修改登录账号' });
+ await expect(modal.getByText(/今年还可修改 1 次/)).toBeVisible();
+ const input = modal.locator('[aria-label="新账号"] input');
+ const save = modal.getByRole('button', { name: '确认修改' });
+ await input.fill('U_FIXTURE');
+ await save.click();
+ await expect(modal.getByText('新账号不能与当前账号相同')).toBeVisible();
+ expect(writes).toEqual([]);
+ await input.fill('taken');
+ await save.click();
+ await expect(modal.getByText('该登录账号已被使用')).toBeVisible();
+ await expect(input).toHaveValue('taken');
+ await input.fill(' updated_fixture ');
+ await save.click();
+ await expect(page.getByText('updated_fixture', { exact: true })).toBeVisible();
+ await expect(modal).toHaveCount(0);
+ await edit.click();
+ await expect(modal.getByText(/2027 年 1 月 1 日/)).toBeVisible();
+ await expect(save).toHaveCount(0);
+ await modal.getByRole('button', { name: '知道了' }).click();
+ expect(writes).toEqual([{ currentUsername: 'u_fixture', newUsername: 'taken' }, { currentUsername: 'u_fixture', newUsername: 'updated_fixture' }]);
+});
+for (const entry of ['account-security', 'settings']) {
+ test(`已有密码从 ${entry} 验证身份后首次绑定邮箱，错误验证码可重试`, async ({ page, apiMock }) => {
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  const email = 'fixture@example.test';
+  const writes = [];
+  apiMock({
+   'GET /api/user/info': ok({ id: '9007199254740993', accountUsername: 'u_fixture', hasPassword: true, wechatBound: true }),
+   'GET /api/auth/secondary-lock/menus': ok([]),
+   'GET /api/menu/all': ok([]),
+   'GET /api/menu/visuals': ok({ menus: [], cards: [], bindingRequiredPaths: [] }),
+   'POST /api/auth/email-binding/code': request => {
+    writes.push(request.postDataJSON());
+    return ok(180);
+   },
+   'POST /api/auth/email-binding': request => {
+    writes.push(request.postDataJSON());
+    return request.postDataJSON().code === '001234' ? ok(null) : { json: { code: 1, message: '验证码错误' } };
+   },
+  });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'fixture'));
+  await page.goto('/#/pages/profile-settings/' + entry);
+  const bind = page.getByRole('button', { name: '绑定邮箱', exact: true });
+  await bind.click();
+  const modal = page.getByRole('dialog', { name: '绑定邮箱', exact: true });
+  await modal.locator('[aria-label="邮箱"] input').fill(email);
+  await modal.locator('[aria-label="登录密码"] input').fill(' fixture ');
+  await modal.getByRole('button', { name: '发送验证码' }).click();
+  const code = modal.locator('[aria-label="邮箱验证码"] input');
+  await modal.getByRole('button', { name: '修改邮箱' }).click();
+  await modal.getByRole('button', { name: '返回验证码输入' }).click();
+  await code.fill('111111');
+  await modal.getByRole('button', { name: '确认绑定' }).click();
+  await expect(modal.getByText('验证码错误')).toBeVisible();
+  await code.fill('001234');
+  await modal.getByRole('button', { name: '确认绑定' }).click();
+  await expect(page.getByText('fi***@example.test', { exact: true })).toBeVisible();
+  await expect(bind).toHaveCount(0);
+  expect(writes).toEqual([{ email, password: ' fixture ' }, { email, code: '111111' }, { email, code: '001234' }]);
+ });
+}
+for (const entry of ['account-security', 'settings']) {
+ test(`${entry} 先验证原邮箱再换绑，输错不改原邮箱，无微信可前往反馈`, async ({ page, apiMock }) => {
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  const original = 'existing@example.test', email = 'next@example.test';
+  const verificationTicket = 'b'.repeat(32);
+  const writes = [];
+  apiMock({
+   'GET /api/user/info': ok({ id: '9007199254740993', nickname: '测试', accountUsername: 'u_fixture', email: original, hasPassword: true, wechatBound: false }),
+   'GET /api/auth/secondary-lock/menus': ok([]),
+   'GET /api/menu/all': ok([]),
+   'GET /api/menu/visuals': ok({ menus: [], cards: [], bindingRequiredPaths: [] }),
+   'POST /api/auth/email-binding/current-code': () => ok(180),
+   'POST /api/auth/email-binding/verify': request => {
+    writes.push(request.postDataJSON());
+    return request.postDataJSON().currentCode === '001234' ? ok(verificationTicket) : { json: { code: 1, message: '原验证码错误' } };
+   },
+   'POST /api/auth/email-binding/code': request => { writes.push(request.postDataJSON()); return ok(180); },
+   'POST /api/auth/email-binding': request => {
+    writes.push(request.postDataJSON());
+    return request.postDataJSON().code === '005678' ? ok(null) : { json: { code: 1, message: '新验证码错误' } };
+   },
+  });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'fixture'));
+  await page.goto('/#/pages/profile-settings/' + entry);
+  await expect(page.getByText('ex***@example.test', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '修改邮箱', exact: true }).click();
+  const modal = page.getByRole('dialog', { name: '修改邮箱', exact: true });
+  const button = name => modal.getByRole('button', { name, exact: true });
+  await button('原邮箱无法使用').click();
+  await expect(button('前往反馈')).toBeVisible();
+  await expect(modal.locator('input[type=password]')).toHaveCount(0);
+  await button('返回原邮箱验证').click();
+  await button('发送验证码').click();
+  const current = modal.locator('[aria-label="原邮箱验证码"] input');
+  await current.fill('111111');
+  await button('下一步').click();
+  await expect(modal.getByText('原验证码错误')).toBeVisible();
+  await current.fill('001234');
+  await button('下一步').click();
+  const next = modal.locator('[aria-label="新邮箱"] input');
+  await next.fill(original.toUpperCase());
+  await button('发送验证码').click();
+  await expect(modal.getByText('新邮箱不能与原邮箱相同')).toBeVisible();
+  await next.fill(email);
+  await button('发送验证码').click();
+  const code = modal.locator('[aria-label="邮箱验证码"] input');
+  await code.fill('111111');
+  await button('确认换绑').click();
+  await expect(modal.getByText('新验证码错误')).toBeVisible();
+  await expect(page.getByText('ex***@example.test', { exact: true })).toHaveCount(1);
+  await code.fill('005678');
+  await button('确认换绑').click();
+  await expect(page.getByText('ne***@example.test', { exact: true })).toBeVisible();
+  expect(writes).toEqual([{ currentCode: '111111' }, { currentCode: '001234' }, { email, verificationTicket },
+   { email, verificationTicket, code: '111111' }, { email, verificationTicket, code: '005678' }]);
+ });
+}
 test('接口菜单锁解锁后重试一次，隐藏菜单保留长ID',async({page})=>{
  const state=await setup(page);
  await page.goto('/#/pages/mcp/api-keys');

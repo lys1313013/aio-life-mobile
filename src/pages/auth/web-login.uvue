@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { onLoad, onUnload } from '@dcloudio/uni-app'
 import PageHeader from '../../components/PageHeader.uvue'
 import MobilePage from '../../components/MobilePage.uvue'
@@ -10,6 +10,44 @@ import { themeClass } from '../../services/theme.ts'
 import { rememberWebLoginScene, clearWebLoginScene, scanWebLogin, confirmWebLogin, cancelWebLogin } from '../../services/wechat-web-login.ts'
 
 const scene = ref(''), status = ref('LOADING'), error = ref(''), busy = ref(false), nickname = ref('')
+const purpose = ref('')
+const action = computed(() => {
+  if (purpose.value === 'CHANGE_EMAIL') return {
+    title: '修改邮箱', heading: '在网页版更换绑定邮箱', confirm: '确认换绑邮箱',
+    note: '确认后，网页可更换此账号的密码找回邮箱。仅在本人操作时确认。', success: '已确认换绑请求',
+    next: '请返回网页验证新邮箱。', cancelled: '已取消换绑',
+  }
+  if (purpose.value === 'EMAIL') return {
+    title: '绑定邮箱', heading: '在网页版绑定邮箱', confirm: '确认绑定邮箱',
+    note: '确认后，网页可为此账号绑定邮箱。仅在本人操作时确认。', success: '已确认绑定请求',
+    next: '请返回网页继续验证邮箱。', cancelled: '已取消绑定',
+  }
+  if (purpose.value === 'PASSWORD') return {
+    title: '设置密码', heading: '在网页版设置登录密码', confirm: '确认设置密码',
+    note: '确认后，网页可为此账号设置登录密码。仅在本人操作时确认。', success: '已确认设密请求',
+    next: '请返回网页完成密码设置。', cancelled: '已取消设密',
+  }
+  return {
+    title: '登录网页版', heading: '登录 AIO Life 网页版', confirm: '确认登录',
+    note: '仅在你本人打开网页时确认登录。', success: '已确认登录',
+    next: '请返回电脑继续使用。', cancelled: '已取消登录',
+  }
+})
+const completed = computed(() => status.value === 'CONFIRMED' || status.value === 'CONSUMED')
+const heading = computed(() => {
+  if (completed.value) return action.value.success
+  if (status.value === 'CANCELLED') return action.value.cancelled
+  if (status.value === 'EXPIRED') return '二维码已失效'
+  if (status.value === 'UNSUPPORTED') return '请使用微信扫一扫'
+  if (status.value !== 'SCANNED') return '微信扫码验证'
+  return action.value.heading
+})
+const note = computed(() => {
+  if (completed.value) return action.value.next
+  if (status.value === 'EXPIRED') return '请刷新网页二维码后重新扫描。'
+  if (status.value === 'SCANNED') return action.value.note
+  return status.value === 'LOADING' ? '加载中' : ''
+})
 let active = true
 onLoad(async (options) => {
   scene.value = rememberWebLoginScene(options?.scene)
@@ -32,11 +70,14 @@ async function load() {
   try {
     const result = await scanWebLogin(scene.value)
     if (!active) return
-    status.value = result.status
+    purpose.value = result.purpose
+    if (result.status === 'SCANNED' && !['LOGIN', 'PASSWORD', 'EMAIL', 'CHANGE_EMAIL'].includes(purpose.value)) throw new Error('请重新扫码')
     if (result.status === 'SCANNED') {
       const user = await fetchUser()
-      if (active) nickname.value = user.name || user.username || '当前账号'
+      if (!active) return
+      nickname.value = purpose.value !== 'LOGIN' ? user.username : user.name || user.username || '当前账号'
     } else clearWebLoginScene()
+    status.value = result.status
   } catch (reason) {
     if (active) { status.value = 'ERROR'; error.value = reason.message || '请求失败，请重试' }
   } finally { if (active) busy.value = false }
@@ -45,7 +86,7 @@ async function decide(confirm) {
   if (busy.value || status.value !== 'SCANNED') return
   busy.value = true; error.value = ''
   try {
-    const result = confirm ? await confirmWebLogin(scene.value) : await cancelWebLogin(scene.value)
+    const result = confirm ? await confirmWebLogin(scene.value, purpose.value) : await cancelWebLogin(scene.value)
     if (!active) return
     status.value = result.status
     if (result.status !== 'SCANNED') clearWebLoginScene()
@@ -61,16 +102,16 @@ function leave() {
 
 <template>
   <view class="page" :class="themeClass('page')">
-    <PageHeader title="登录网页版" />
+    <PageHeader :title="purpose ? action.title : '微信扫码验证'" />
     <MobilePage :requires-auth="false" refresh-disabled>
       <view class="ui-page-body web-login-content">
         <image class="web-login-logo" src="/static/login-logo.png" mode="aspectFit" />
-        <text class="web-login-title ink" :class="themeClass('ink')">{{ status === 'CONFIRMED' || status === 'CONSUMED' ? '已确认登录' : status === 'CANCELLED' ? '已取消登录' : status === 'EXPIRED' ? '二维码已失效' : status === 'UNSUPPORTED' ? '请使用微信扫一扫' : '登录 AIO Life 网页版' }}</text>
+        <text class="web-login-title ink" :class="themeClass('ink')">{{ heading }}</text>
         <text v-if="status === 'SCANNED'" class="web-login-account ink" :class="themeClass('ink')">{{ nickname }}</text>
-        <text class="web-login-note muted" :class="themeClass('muted')">{{ status === 'CONFIRMED' || status === 'CONSUMED' ? '请返回电脑继续使用。' : status === 'EXPIRED' ? '请刷新网页二维码后重新扫描。' : status === 'SCANNED' ? '仅在你本人打开网页时确认登录。' : status === 'LOADING' ? '加载中' : '' }}</text>
+        <text class="web-login-note muted" :class="themeClass('muted')">{{ note }}</text>
         <text v-if="error" class="error-text" :class="themeClass('error-text')">{{ error }}</text>
         <view v-if="status === 'SCANNED'" class="web-login-actions">
-          <MobileButton label="确认登录" :loading="busy" @click="decide(true)" />
+          <MobileButton :label="action.confirm" :loading="busy" @click="decide(true)" />
           <MobileButton label="取消" variant="quiet" :disabled="busy" @click="decide(false)" />
         </view>
         <MobileButton v-else-if="status === 'ERROR'" label="重试" :loading="busy" @click="load" />
