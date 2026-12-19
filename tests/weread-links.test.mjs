@@ -66,6 +66,8 @@ async function pageRuntime(platform, ua = '') {
   const navigation = preprocess(fs.readFileSync(new URL('../src/services/weread-navigation.ts', import.meta.url), 'utf8')).replace(/export /g, '');
   const helper = fs.readFileSync(new URL('../src/services/weread-links.ts', import.meta.url), 'utf8').replace(/export /g, '');
   const dates = fs.readFileSync(new URL('../src/services/time-format.ts', import.meta.url), 'utf8').replace(/export /g, '');
+  const calendar = fs.readFileSync(new URL('../src/services/calendar.ts', import.meta.url), 'utf8').replace(/export /g, '');
+  const chart = preprocess(fs.readFileSync(new URL('../src/services/weread-chart.ts', import.meta.url), 'utf8')).replace(/export /g, '');
   const trendSource = preprocess(fs.readFileSync(new URL('../src/pages/records/services/weread-trend.ts', import.meta.url), 'utf8')).replace(/export /g, '');
   const mocks = `
     export const calls = []; export const state = { nativeOK: true };
@@ -82,8 +84,18 @@ async function pageRuntime(platform, ua = '') {
     const openWereadWeb = url => { calls.push(['native-web', url]); return true; };
     const fetchWereadBookLink = async id => { calls.push(['query', id]); return { deepLink: 'https://weread.qq.com/book-detail?type=1&v=mock-hash' }; };
   `;
-  return load(mocks + helper + navigation + dates + trendSource + source + '\nexport { openRankBook, openWebBook, showWebFallback, bookLinkErrors, date, mode, timestamp, stats, trend };');
+  return load([mocks, helper, navigation, dates, calendar, trendSource, chart, 'const readingTime = formatCompactWereadDuration;', source,
+    'export { openRankBook, openWebBook, showWebFallback, bookLinkErrors, date, mode, timestamp, stats, trend, readingMetrics, trendBars };'].join('\n'));
 }
+
+test('看板统计和图表提示展示相同的分钟数', async () => {
+  const page = await pageRuntime('APP-ANDROID');
+  page.date.value = '2026-10-04';
+  page.mode.value = '周';
+  page.stats.value = { totalReadTime: 6150, dayAverageReadTime: 30, readDays: 1, readTimes: { [page.timestamp()]: 6150 } };
+  assert.deepEqual(page.readingMetrics.value.map(item => item.value), ['1小时43分', '1 天', '不足1分钟']);
+  assert.match(page.trendBars.value.find(point => point.value > 0).tip, /1 小时 43 分$/);
+});
 
 test('实际页面统计日期不依赖 Android locale，上海零点有效且拒绝非法日期', async () => {
   const page = await pageRuntime('APP-ANDROID');
