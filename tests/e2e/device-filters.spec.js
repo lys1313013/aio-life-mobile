@@ -55,6 +55,10 @@ for (const width of [390, 820, 1440]) for (const colorScheme of ['light', 'dark'
     const { lists, stats, active, trigger, sheet, min, max, apply } = await prepare(page, apiMock);
     const cards = active.locator('.goods-card');
     await expect(active.locator('.metrics')).toContainText('370.51');
+    await expect(cards.last().locator('.goods-price')).toHaveText('¥ —');
+    await expect(cards.last()).toContainText('日均 ¥ —');
+    await expect(cards.nth(1).locator('.goods-price')).toHaveText('¥ 0');
+    await expect(cards.nth(1)).toContainText('日均 ¥ 0.00');
     await waitForMotion(page);
     await page.screenshot({ path: info.outputPath('list.png') });
     await trigger.click();

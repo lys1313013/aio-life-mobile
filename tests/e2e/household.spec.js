@@ -1,6 +1,7 @@
 const { test, expect } = require('./support/test')
 const { stableBox } = require('./support/geometry')
 const { waitForMotion } = require('./support/motion')
+const { pullDown } = require('./gestures')
 const { selectCalendarDate } = require('./calendar')
 const root = '900719925474099399'
 const id = '900719925474099401'
@@ -90,8 +91,13 @@ test('生活用品触底失败重试原页且末页停止',async({page,apiMock})
   await page.mouse.move(180,460)
   await page.mouse.wheel(0,4000)
   await button(page,'重试加载').click()
+  const lastCard=page.locator('.supply').filter({has:button(page,'编辑末条')})
   await expect(button(page,'编辑末条')).toBeVisible()
+  // 重试按钮随加载完成消失。等新一行排好后，从列表内继续滚动。
+  await stableBox(lastCard)
+  await page.mouse.move(180,460)
   await page.mouse.wheel(0,4000)
+  await expect(lastCard).toBeInViewport({ratio:1})
   await expect(button(page,'编辑末条')).toBeInViewport()
   await button(page,'编辑末条').click()
   await expect(page.getByRole('textbox',{name:'用品名称'})).toHaveValue('末条')
@@ -99,7 +105,55 @@ test('生活用品触底失败重试原页且末页停止',async({page,apiMock})
   await expect(button(page,'编辑末条')).toBeInViewport()
   expect(reads).toEqual(['1','2','2'])
 })
+test('生活用品封面失败可独立重试，点击照片进入编辑',async({page,apiMock})=>{
+  const fileId='b3863ef5-d24e-4120-964e-9cc49f01c880'
+  const image=require('node:fs').readFileSync(require.resolve('../../src/static/book.png'))
+  let reads=0
+  await setup(page,apiMock,{
+    'GET /api/household/items':ok({items:[{...item,fileId}],total:1}),
+    ['GET /api/file/preview/'+fileId]:()=>++reads===1?{status:400}:{contentType:'image/png',body:image},
+  })
+  await page.goto('/#/pages/goods/household')
+  await button(page,'重试图片').click()
+  await expect(page.locator('.cover.goods-media-loaded')).toBeVisible()
+  expect(reads).toBe(2)
+  await expect(page).toHaveURL(/goods\/household$/)
+  await page.locator('.cover-photo').click()
+  await expect(page.getByRole('textbox',{name:'用品名称'})).toHaveValue(item.name)
+})
+
 for(const width of [390,820,1440])for(const theme of ['light','dark']){
+  test('生活用品单张保持列宽，刷新期间保留卡片 '+width+' '+theme,async({page,apiMock})=>{
+    await page.setViewportSize({width,height:850})
+    await page.emulateMedia({colorScheme:theme})
+    let release
+    const gate=new Promise(resolve=>{release=resolve})
+    let reads=0
+    const brush={id,name:'111',typeId:'3',typeName:'口腔护理 / 牙刷',status:1}
+    await setup(page,apiMock,{'GET /api/household/items':async()=>{
+      if(++reads===2){await gate;return failed('模拟刷新失败')}
+      return ok({items:[brush],total:1})
+    }})
+    await page.goto('/#/pages/goods/household')
+    const card=page.locator('.supply').filter({has:button(page,'编辑111')})
+    await expect(card).toBeVisible()
+    await waitForMotion(page)
+    const box=await stableBox(card)
+    const grid=await page.locator('.supply-grid').boundingBox()
+    expect(box.x).toBe(grid.x)
+    expect(box.width).toBeLessThan(grid.width/2)
+    await page.screenshot({path:'artifacts/household/'+width+'-'+theme+'-single.png'})
+    try {
+      await pullDown(page,'.mobile-page-scroll')
+      await expect(page.locator('.page-state')).toHaveAttribute('aria-busy','true')
+      expect((await card.boundingBox()).height).toBe(box.height)
+    } finally {release()}
+    await button(page,'重试').click()
+    await expect.poll(()=>reads).toBe(3)
+    await expect(page.locator('.page-state')).toHaveAttribute('aria-busy','false')
+    expect(await stableBox(card)).toEqual(box)
+  })
+
   test('生活用品新增骨架与图片更换 '+width+' '+theme,async({page,apiMock})=>{
     await page.setViewportSize({width,height:850})
     await page.emulateMedia({colorScheme:theme})
@@ -143,17 +197,41 @@ for(const width of [390,820,1440])for(const theme of ['light','dark']){
     await page.emulateMedia({colorScheme:theme})
     let release
     const gate=new Promise(resolve=>{release=resolve})
+    const path='artifacts/household/'+width+'-'+theme
+    const columns=width===390?2:width===820?3:4
+    const items=[
+      item,
+      {...item,id:'881',name:'便携旅行装薄荷牙膏'.repeat(6),status:0},
+      {id:'882',name:'软毛牙刷',typeId:'3',typeName:'口腔护理 / 牙刷',status:1,replacementDate:'2027-02-01'},
+      {id:'883',name:'口红',typeId:lipstick,typeName:'美妆彩妆 / 口红',status:2,purchasePrice:89},
+      {...item,id:'884',name:'儿童牙膏',status:3},
+      {id:'885',name:'旅行收纳袋',status:0},
+    ]
     await setup(page,apiMock,{'GET /api/household/items':async()=>{
       await gate
-      const items=[item,...Array.from({length:5},(_,i)=>({...item,id:'88'+i,name:i?'口红':'便携旅行装薄荷牙膏'.repeat(6),status:i%4}))]
       return ok({items,total:items.length})
     }})
     await page.goto('/#/pages/goods/household')
-    await expect(page.locator('.supply.skeleton')).toHaveCount(6)
+    const skeletons=page.locator('.supply.skeleton')
+    await expect(skeletons).toHaveCount(6)
+    const placeholder=await stableBox(skeletons.first())
+    await page.screenshot({path:path+'-loading.png'})
     release()
-    await expect(button(page,'编辑薄荷牙膏')).toBeVisible()
+    const first=button(page,'编辑薄荷牙膏')
+    await expect(first).toBeVisible()
     await waitForMotion(page)
-    const path='artifacts/household/'+width+'-'+theme
+    const cards=page.locator('.supply')
+    const firstBox=await stableBox(cards.first())
+    expect(firstBox.width).toBe(placeholder.width)
+    expect(firstBox.x).toBe(placeholder.x)
+    expect((await cards.nth(columns-1).boundingBox()).y).toBe(firstBox.y)
+    const nextRow=await cards.nth(columns).boundingBox()
+    expect(nextRow.x).toBe(firstBox.x)
+    expect(nextRow.y).toBeGreaterThan(firstBox.y+firstBox.height)
+    await expect(first).toContainText('¥0')
+    await expect(first).toContainText('到期 2027-06-21')
+    await expect(button(page,'编辑软毛牙刷')).toContainText('建议更换 2027-02-01')
+    await expect(cards.first().locator('.category-icon-image img')).toHaveAttribute('src',/^data:image\/svg/)
     await page.screenshot({path:path+'.png'})
     const filter = button(page,'筛选')
     expect((await filter.boundingBox()).x).toBeGreaterThan((await button(page,'展开搜索').boundingBox()).x)

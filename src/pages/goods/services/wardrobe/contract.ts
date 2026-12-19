@@ -1,25 +1,37 @@
 import { isAttachmentKey } from '../../../../services/contract.ts';
 import { missingRequired } from '../../../../services/form-required.ts';
 export function id(value) {if(typeof value!=='string'||!/^\d+$/.test(value))throw Error('ID数据异常');return value}
+export const wardrobeStatuses = [
+  { value: '1', label: '使用中' },
+  { value: '4', label: '吃灰中' },
+  { value: '2', label: '已损坏' },
+  { value: '3', label: '已送人' },
+]
+export function wardrobeStatusLabel(status) {
+  return wardrobeStatuses.find(option => option.value === status)?.label
+}
 export const seasons=['春','夏','秋','冬']
 export function flattenCategories(rows,depth=0){if(!Array.isArray(rows))throw Error('分类数据异常');return rows.flatMap(row=>{id(row.id);return [{...row,depth},...flattenCategories(row.children||[],depth+1)]})}
 export function itemPayload(form) {
   if (missingRequired('wardrobe', form)) throw Error('请输入衣物名称')
-  const purchasePrice = form.purchasePrice === '' ? null : Number(form.purchasePrice)
+  const purchasePrice = form.purchasePrice == null || form.purchasePrice === '' ? null : Number(form.purchasePrice)
   if (purchasePrice !== null && (!Number.isFinite(purchasePrice) || purchasePrice < 0)) throw Error('购入价必须为非负数')
   if (!Array.isArray(form.season) || form.season.some(value => !seasons.includes(value))) throw Error('季节数据异常')
   if (form.fileId && !isAttachmentKey(form.fileId)) throw Error('附件 ID 无效')
   return {
     name: form.name.trim(),
+    isPinned: form.isPinned,
+    rating: form.rating,
+    status: form.status,
     categoryId: form.categoryId ? id(form.categoryId) : null,
-    color: form.color,
-    brand: form.brand,
-    season: form.season,
+    color: form.color || null,
+    brand: form.brand || null,
+    season: [...form.season],
     purchaseDate: form.purchaseDate || null,
     purchasePrice,
     fileId: form.fileId || null,
-    size: form.size,
-    remark: form.remark,
+    size: form.size || null,
+    remark: form.remark || null,
   }
 }
 export function categoryPayload(form,original){if(original?.preset===true)throw Error('系统预设分类不可修改');if(missingRequired('wardrobe', form))throw Error('请输入分类名称');const sortOrder=Number(form.sortOrder);if(!Number.isInteger(sortOrder))throw Error('排序必须为整数');if(form.parentId===original?.id)throw Error('不能选择自身为父分类');return {name:form.name.trim(),icon:form.icon,parentId:form.parentId?id(form.parentId):null,sortOrder}}

@@ -9,5 +9,5 @@ export function useGoodsGrid() {
   function needsFloatingActionInset(count: number) {
     return count > 0 && count % columns.value === 0
   }
-  return { needsFloatingActionInset }
+  return { columns, needsFloatingActionInset }
 }

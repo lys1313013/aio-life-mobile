@@ -136,6 +136,32 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     } finally { pending.release(); }
   });
 }
+test('设备清空退役日只提交变更字段，返回后显示其他端更新的价格', async ({ page, apiMock }) => {
+  const record = { ...device, purchaseDate: '2026-01-01', endDate: '2026-03-01' };
+  let body;
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'device-patch-fixture'));
+  apiMock({
+    ...fixtures(),
+    'GET /api/device/query': () => ok({ items: [record], total: 1 }),
+    'GET /api/device/statistics': () => ok(deviceStatistics([record])),
+    ['PUT /api/device/' + id]: request => {
+      body = request.postDataJSON();
+      Object.assign(record, body);
+      return ok(true);
+    },
+  });
+  await page.goto('/#/pages/goods/devices');
+  await page.getByRole('button', { name: '编辑设备', exact: true }).click();
+  const editor = page.getByRole('region', { name: '编辑设备', exact: true });
+  await editor.getByRole('button', { name: '退役日期', exact: true }).click();
+  record.purchasePrice = 245;
+  await page.getByRole('button', { name: '清除日期', exact: true }).click();
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  expect(body).toEqual({ endDate: null });
+  await expect(page.locator('.device-page-active .goods-price')).toHaveText('¥ 245');
+});
+
 test('设备列表编辑复用字典，不重复请求', async ({ page, apiMock }) => {
   let calls = 0;
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'device-list-fixture'));
@@ -324,13 +350,20 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     const initial = await preview.getAttribute('src');
     await trigger.click();
     await expect(picker.getByRole('button', { name: phone.dictLabel })).toHaveAttribute('aria-pressed', 'true');
-    await expect(picker.locator('.category-icon-image img')).toHaveCount(dictDetailList.length);
+    await expect(picker.locator('.category-option .category-icon-image img')).toHaveCount(dictDetailList.length);
     await waitForMotion(page);
     const positions = await picker.evaluate(panel =>
       Array.from(panel.querySelectorAll('.category-option'), item => item.getBoundingClientRect().top));
     expect(new Set(positions.slice(0, 4)).size).toBe(1);
     expect(positions[4]).toBeGreaterThan(positions[0]);
     await page.screenshot({ path: info.outputPath('device-types.png') });
+    await picker.getByRole('textbox', { name: '搜索设备类型' }).fill(tablet.dictLabel);
+    await expect(picker.getByRole('button', { name: phone.dictLabel, exact: true })).toHaveCount(0);
+    await picker.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(picker).toHaveCount(0);
+    await expect(trigger).toHaveText(phone.dictLabel);
+    await trigger.click();
+    await expect(picker.getByRole('textbox', { name: '搜索设备类型' })).toHaveValue('');
     const option = picker.getByRole('button', { name: tablet.dictLabel, exact: true });
     const selected = await option.locator('img').getAttribute('src');
     expect(selected).not.toBe(initial);

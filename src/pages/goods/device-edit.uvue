@@ -1,14 +1,16 @@
 <script setup lang="ts">
+import ItemPreferences from './ItemPreferences.uvue';
 import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
 import RecordEditPage from '../../components/RecordEditPage.uvue';
 import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
 import { computed, onUnmounted, ref, watch } from 'vue';
+import CategoryField from '../../components/CategoryField.uvue';
 import FormField from '../../components/FormField.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import AttachmentField from '../../components/AttachmentField.uvue';
-import AdaptiveModal from '../../components/AdaptiveModal.uvue';
+import DictTypePicker from '../../components/DictTypePicker.uvue';
 import ModalMotion from '../../components/ModalMotion.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
@@ -18,17 +20,18 @@ import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { getDevice, saveDevice, deleteDevice, fetchDeviceEditorOptions } from './services/devices.ts';
 import { session } from '../../services/session.ts';
+import { changedFields } from '../../services/api-payload.ts';
 
 const form = ref<any>(null), types = ref<any[]>([]), statuses = ref<any[]>([]);
 const optionsLoading = ref(false), optionsError = ref('');
 const choosingType = ref(false);
 const typeOptions = computed(() => types.value.map(item => ({
-  id: item.id, label: item.dictLabel || item.label, visual: deviceTypeVisual(item.icon, item.color),
+  id: item.id, dictLabel: item.dictLabel || item.label, ...deviceTypeVisual(item.icon, item.color),
 })));
 const selectedType = computed(() => typeOptions.value.find(item => item.id === form.value?.type));
-const typeVisual = computed(() => selectedType.value?.visual || deviceTypeVisual());
+const typeVisual = computed(() => selectedType.value || deviceTypeVisual());
 const typeLabel = computed(() => {
-  if (selectedType.value) return selectedType.value.label;
+  if (selectedType.value) return selectedType.value.dictLabel;
   if (optionsLoading.value) return '加载中…';
   if (optionsError.value) return '加载失败';
   return typeOptions.value.length ? '请选择' : '暂无类型';
@@ -40,13 +43,41 @@ function selectType(typeId: string) {
 const loading = ref(false), loadError = ref(''), saving = ref(false), deleting = ref(false), attachmentBusy = ref(false), formError = ref('');
 const scope = createRecordScope(clear => { if (clear) clearForm(); });
 let generation = 0;
+let original: ReturnType<typeof deviceValues> | null = null;
 onUnmounted(() => { generation++; });
+function deviceValues(item: Record<string, any>) {
+  return {
+    name: (item.name ?? '').trim(),
+    isPinned: item.isPinned,
+    rating: item.rating,
+    spec: item.spec || null,
+    type: item.type || null,
+    status: item.status || null,
+    purchasePlace: item.purchasePlace || null,
+    remark: item.remark || null,
+    purchasePrice: item.purchasePrice == null || item.purchasePrice === '' ? null : Number(item.purchasePrice),
+    purchaseDate: item.purchaseDate || null,
+    endDate: item.endDate || null,
+    fileId: item.files.at(-1)?.id || null,
+  };
+}
 function setForm(item: any) {
   form.value = {
-    name: '', spec: '', type: types.value[0]?.id || '', status: '1', purchaseDate: '', endDate: '', purchasePrice: '', purchasePlace: '', remark: '', fileId: '',
-    ...item,
+    id: item?.id,
+    name: item?.name ?? '',
+    isPinned: item?.isPinned ?? (fromHome ? 1 : 0),
+    rating: item?.rating ?? 0,
+    spec: item?.spec ?? '',
+    type: item?.type ?? (item?.id ? '' : types.value[0]?.id || ''),
+    status: item?.status ?? (item?.id ? '' : '1'),
+    purchaseDate: item?.purchaseDate ?? '',
+    endDate: item?.endDate ?? '',
+    purchasePrice: item?.purchasePrice ?? '',
+    purchasePlace: item?.purchasePlace ?? '',
+    remark: item?.remark ?? '',
     files: item?.fileId ? [{ id: item.fileId, fileName: item.name + ' 图片' }] : [],
   };
+  original = item?.id ? deviceValues(form.value) : null;
 }
 async function loadOptions(current = generation) {
   if (optionsLoading.value) return;
@@ -86,6 +117,7 @@ async function load() {
     if (current === generation && error.name !== 'PageInactiveError') loadError.value = error.message || '加载失败';
   } finally { if (current === generation) loading.value = false; }
 }
+const statusOptions = computed(() => statuses.value.map(item => ({ id: String(item.value), name: item.label })));
 function statusName(value) {
   return (
     statuses.value.find((item) => String(item.value) === String(value))?.label ||
@@ -99,7 +131,8 @@ async function save() {
     formError.value = '请输入设备名称';
     return;
   }
-  const price = form.value.purchasePrice == null || form.value.purchasePrice === '' ? null : Number(form.value.purchasePrice);
+  const values = deviceValues(form.value);
+  const price = values.purchasePrice;
   if (price != null && (!Number.isFinite(price) || price < 0)) {
     formError.value = '购买价格必须为非负数字';
     return;
@@ -112,20 +145,12 @@ async function save() {
     formError.value = '结束日期不能早于购买日期';
     return;
   }
-  const { files, fileId: originalFileId, ...fields } = form.value;
-  const fileId = files.at(-1)?.id || null;
-  const payload = {
-    ...fields,
-    name: form.value.name.trim(),
-    purchasePrice: price,
-    purchaseDate: form.value.purchaseDate || null,
-    endDate: form.value.endDate || null,
-    ...(!id.value || fileId !== (originalFileId || null) ? { fileId } : {}),
-  };
+  const payload = original ? changedFields(original, values) : values;
+  if (!Object.keys(payload).length) { finish(); return; }
   saving.value = true;
   formError.value = '';
   try {
-    await scope.wait(saveDevice(payload));
+    await scope.wait(saveDevice(payload, id.value));
     finish();
   } catch (e) {
     if (e.name === 'PageInactiveError') return;
@@ -148,7 +173,7 @@ async function remove(item) {
 const id = ref('');
 const title = computed(() => id.value ? '编辑设备' : '新增');
 let source: ReturnType<typeof takeRecordEditorSource> = null;
-function clearForm() { source = null; form.value = null; choosingType.value = false; generation++; loading.value = false; optionsLoading.value = false; }
+function clearForm() { source = null; form.value = null; original = null; choosingType.value = false; generation++; loading.value = false; optionsLoading.value = false; }
 watch(() => session.token, clearForm, { flush: 'sync' });
 function finish() { leaveRecordEditor('/pages/goods/devices'); }
 function cancel() { if (!(saving.value || deleting.value || attachmentBusy.value)) finish(); }
@@ -157,8 +182,10 @@ onBackPress(event => {
   if (choosingType.value) { choosingType.value = false; return true; }
   return saving.value || deleting.value || attachmentBusy.value;
 });
+let fromHome = false;
 onLoad(options => {
   id.value = options?.id || '';
+  fromHome = options?.home === '1';
   source = takeRecordEditorSource('/pages/goods/device-edit', id.value);
 });
 onShow(() => {
@@ -168,7 +195,7 @@ onShow(() => {
 </script>
 <template>
   <RecordEditPage :title="title" :editing="!!id" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
-    skeleton-label="正在加载设备详情" :skeleton="['field', 'field', 'pair', 'pair', 'pair', 'textarea', 'attachment']" @back="cancel" @retry="load">
+    skeleton-label="正在加载设备详情" :skeleton="['field', 'field', 'pair', 'pair', 'pair', 'pair', 'textarea', 'attachment']" @back="cancel" @retry="load">
     <!-- 微信小程序在父页面求值插槽绑定，需在这里等待表单初始化。 -->
     <template v-if="!!form">
       <FormField :required="isRequired('device', 'name')" label="名称" v-model="form.name" />
@@ -185,20 +212,20 @@ onShow(() => {
             <text class="device-type-value" :class="themeClass('device-type-value')">{{ typeLabel }}</text>
           </button>
         </FormField>
-        <FormField compact stretch label="状态" kind="selector"
-          :disabled="optionsLoading || !!optionsError"
-          :model-value="statusName(form.status)"
-          :options="statuses.map((t) => t.label)"
-          @update:model-value="form.status = String(statuses.find((t) => t.label === $event)?.value || '1')" />
+        <CategoryField compact stretch label="状态" :disabled="optionsLoading || !!optionsError || saving || deleting"
+          :model-value="String(form.status)" :options="statusOptions" :placeholder="statusName(form.status)"
+          @update:model-value="form.status = $event" />
       </view>
       <view class="ui-field-row">
         <FormField compact stretch label="购买价格" display-label="购入价" placeholder="¥ 0.00" input-type="digit" v-model="form.purchasePrice" />
         <FormField compact stretch label="购买平台" v-model="form.purchasePlace" />
       </view>
       <view class="ui-field-row">
-        <FormField compact stretch label="购买日期" kind="date" v-model="form.purchaseDate" />
-        <FormField compact stretch label="退役日期" kind="date" placeholder="未退役" v-model="form.endDate" />
+        <FormField compact stretch label="购买日期" kind="date" clear-label="清除日期" v-model="form.purchaseDate" />
+        <FormField compact stretch label="退役日期" kind="date" clear-label="清除日期" placeholder="未退役" v-model="form.endDate" />
       </view>
+      <ItemPreferences :is-pinned="form.isPinned" :rating="form.rating" :disabled="saving || deleting"
+        @pin="form.isPinned = $event" @rate="form.rating = $event" />
       <FormField label="备注" kind="textarea" v-model="form.remark" />
       <AttachmentField images-only replace-image :max-count="1"
         :fallback-icon="typeVisual"
@@ -211,17 +238,8 @@ onShow(() => {
     </template>
     <template #overlay>
       <ModalMotion>
-        <AdaptiveModal v-if="choosingType && form" label="选择设备类型" :max-width="500" @close="choosingType = false">
-          <view class="category-grid">
-            <button v-for="item in typeOptions" :key="item.id" hover-class="none" role="button"
-              class="category-option ui-type-body" :aria-label="item.label" :aria-pressed="item.id === form.type"
-              :class="[{ 'category-selected': item.id === form.type }, themeClass({ 'category-selected': item.id === form.type })]"
-              @click="selectType(item.id)">
-              <AppIcon :name="item.visual.icon" :color="item.visual.color" :size="24" />
-              <text class="category-name" :class="themeClass('category-name')">{{ item.label }}</text>
-            </button>
-          </view>
-        </AdaptiveModal>
+        <DictTypePicker v-if="choosingType && form" label="设备类型" :types="typeOptions" :selected-id="form.type"
+          @select="selectType" @close="choosingType = false" />
       </ModalMotion>
     </template>
     <template #actions>
@@ -245,7 +263,6 @@ onShow(() => {
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-@use '../../styles/category-grid';
 @use '../../styles/form-control' as form-control;
 @use '../../styles/platform' as *;
 @include type-utilities('body');

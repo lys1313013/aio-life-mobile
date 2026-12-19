@@ -1,0 +1,47 @@
+<script setup lang="ts">
+import AppIcon from '../../components/AppIcon.uvue'
+import FormField from '../../components/FormField.uvue'
+import MobileSwitch from '../../components/MobileSwitch.uvue'
+import { themePalette } from '../../services/theme.ts'
+
+const props = defineProps<{ rating: number; isPinned: number; disabled: boolean }>()
+const emit = defineEmits(['rate', 'pin'])
+function rate(heart: number) {
+  if (!props.disabled) emit('rate', props.rating === heart ? 0 : heart)
+}
+</script>
+
+<template>
+  <view class="preferences">
+    <FormField compact label="喜爱度">
+      <view class="hearts">
+        <button v-for="heart in 5" :key="heart" class="heart" hover-class="none" role="button"
+          :aria-label="'喜爱度 ' + heart + ' 颗红心'" :aria-pressed="rating === heart" :disabled="disabled" @click="rate(heart)">
+          <AppIcon name="lucide:heart" :filled="heart <= rating"
+            :color="heart <= rating ? '#ef334e' : themePalette().secondaryTextColor" :size="24" />
+        </button>
+      </view>
+    </FormField>
+    <FormField compact label="固定到首页">
+      <MobileSwitch aria-label="固定到首页" :checked="isPinned === 1" :disabled="disabled"
+        @change="emit('pin', $event.detail.value ? 1 : 0)" />
+    </FormField>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/spacing-tokens' as *;
+.preferences { flex-direction: row; flex-wrap: wrap; justify-content: space-between; gap: $space-inline; margin-bottom: $space-form; }
+.hearts { flex-direction: row; }
+.heart {
+  width: $space-controlMin;
+  height: $space-controlMin;
+  padding: 0;
+  margin: 0;
+  justify-content: center;
+  align-items: center;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+</style>

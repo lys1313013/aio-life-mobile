@@ -1,8 +1,15 @@
 import {request} from '../../../../services/api.ts'
+import { changedFields } from '../../../../services/api-payload.ts'
 import {categoryPayload,flattenCategories,id,itemPayload,readItems} from './contract.ts'
 export async function loadWardrobe(){const [items,categories,stats]=await Promise.all([request('/wardrobe/items'),fetchWardrobeCategories(),request('/wardrobe/stats')]);return {items:readItems(items),categories,stats}}
 export async function itemDetail(value){const row=await request('/wardrobe/items/'+id(value));id(row.id);return row}
-export function saveItem(form,original){return request('/wardrobe/items'+(original?'/'+id(original.id):''),original?'PUT':'POST',itemPayload(form))}
+export async function saveItem(form, original) {
+  const values = itemPayload(form)
+  if (!original) return request('/wardrobe/items', 'POST', values)
+  const patch = changedFields(original.values, values)
+  if (Object.keys(patch).length === 0) return
+  return request('/wardrobe/items/' + id(original.id), 'PUT', patch)
+}
 export function deleteItem(row){return request('/wardrobe/items/'+id(row.id),'DELETE')}
 export async function saveCategory(form, original) {
   const payload = categoryPayload(form, original)

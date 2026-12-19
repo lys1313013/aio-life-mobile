@@ -22,7 +22,7 @@ function load(path, dependencies, names) {
   Object.assign(dependencies, new Function(...Object.keys(dependencies), code + '\nreturn { ' + names + ' };')(...Object.values(dependencies)));
 }
 
-async function fixture(t, editing = false) {
+async function fixture(t, editing = false, fields = {}) {
   const effects = effectScope();
   t.after(() => effects.stop());
   const hooks = { show: [], hide: [], unload: [] };
@@ -30,7 +30,7 @@ async function fixture(t, editing = false) {
   const pages = [{ route: 'pages/goods/wardrobe-edit' }];
   const session = reactive({ token: 'fixture-owner' });
   const temporary = [], removed = [], choices = [], uploads = [], writes = [], previews = [];
-  const row = { id: '9223372036854775807', name: '模拟衬衣', fileId: oldId };
+  const row = { id: '9223372036854775807', name: '模拟衬衣', fileId: oldId, ...fields };
   const access = { expired: false, write: null };
   const env = {
     computed, ref, watch, nextTick, session, getCurrentInstance: () => ({ uid: 9 }), getCurrentPages: () => pages,
@@ -38,7 +38,7 @@ async function fixture(t, editing = false) {
     onShow: fn => hooks.show.push(fn), onHide: fn => hooks.hide.push(fn),
     onLoad: fn => fn(editing ? { id: row.id } : {}), onBackPress() {},
     onUnmounted: fn => hooks.unload.push(fn), onUnload: fn => hooks.unload.push(fn),
-    leaveRecordEditor() {}, apiUrl: path => '/api' + path,
+    leaveRecordEditor() {}, takeRecordEditorSource: () => null, apiUrl: path => '/api' + path,
     uni: {
       env: { USER_DATA_PATH: 'wxfile://usr' },
       base64ToArrayBuffer: data => Buffer.from(data, 'base64'),
@@ -73,10 +73,11 @@ async function fixture(t, editing = false) {
   load('services/records/page-scope.ts', env, 'createRecordScope');
   load('pages/goods/services/wardrobe/photo.ts', env, 'renderPhoto, prepareCrop, releasePhoto, useDraftPhoto, placePhoto');
   const wardrobe = { ...env };
+  load('services/api-payload.ts', wardrobe, 'changedFields');
   load('pages/goods/services/wardrobe/contract.ts', wardrobe, 'seasons, itemPayload, flattenCategories, id');
   load('pages/goods/services/wardrobe/index.ts', wardrobe, 'itemDetail, fetchWardrobeCategories, saveItem');
-  const { itemDetail, fetchWardrobeCategories, saveItem } = wardrobe;
-  Object.assign(env, { itemDetail, fetchWardrobeCategories, saveItem });
+  const { itemDetail, itemPayload, fetchWardrobeCategories, saveItem } = wardrobe;
+  Object.assign(env, { itemDetail, itemPayload, fetchWardrobeCategories, saveItem });
   effects.run(() => load('pages/goods/wardrobe-edit.uvue', env, 'form, formError, preparing, upload, save, photo, retryUpload, removePhoto, photoSource, confirmCrop, closeCrop, cropSource, cropError'));
   fire('show'); await tick();
   env.form.value.name = '未保存的衣名';
@@ -86,6 +87,31 @@ async function fixture(t, editing = false) {
   const confirm = () => env.confirmCrop(env.placePhoto(1, 1, 0, 0));
   return { ...env, confirm, temporary, removed, fire, pages, choices, uploads, writes, previews, select, succeed, access, path };
 }
+
+test('只保存首次清空的字段和显式零值，失败重试不回填旧字段', async t => {
+  const f = await fixture(t, true, {
+    categoryId: '9223372036854775806', season: ['秋'], rating: 5, isPinned: 1, purchasePrice: 99,
+  });
+  Object.assign(f.form.value, { name: '模拟衬衣', categoryId: '', rating: 0, isPinned: 0, purchasePrice: '0' });
+  f.form.value.season.pop();
+  f.removePhoto();
+  f.access.write = () => Promise.reject(Error('模拟失败'));
+  await f.save();
+  f.access.write = null;
+  await f.save();
+  const expected = { categoryId: null, fileId: null, isPinned: 0, purchasePrice: 0, rating: 0, season: [] };
+  assert.deepEqual(f.writes.map(row => row.body), [expected, expected]);
+});
+
+test('金额格式改变和相同季节不写入，清空金额单独传 null', async t => {
+  const f = await fixture(t, true, { purchasePrice: 0, season: ['春'] });
+  Object.assign(f.form.value, { name: '模拟衬衣', purchasePrice: '0.00', season: ['春'] });
+  await f.save();
+  assert.equal(f.writes.length, 0);
+  f.form.value.purchasePrice = '';
+  await f.save();
+  assert.deepEqual(f.writes[0].body, { purchasePrice: null });
+});
 
 for (const editing of [false, true]) test(`微信衣橱${editing ? '替换' : '新增'}照片，系统选图返回同一页后显示并保存附件`, async t => {
   const f = await fixture(t, editing);
@@ -126,6 +152,7 @@ for (const editing of [false, true]) test(`微信衣橱${editing ? '替换' : '�
   assert.equal(f.writes[0].method, editing ? 'PUT' : 'POST');
   assert.equal(f.writes[0].body.name, '未保存的衣名');
   assert.equal(f.writes[0].body.fileId, newId);
+  if (editing) assert.deepEqual(f.writes[0].body, { name: '未保存的衣名', fileId: newId });
 });
 
 test('取消选图静默退出，空文件、上传失败和无效附件保留本地预览及草稿，可重新上传', async t => {

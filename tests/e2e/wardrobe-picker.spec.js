@@ -202,7 +202,7 @@ test('编辑衣物定位已有分类、选择同名子类与父类、恢复未�
   await expect(trigger).toHaveText('未分类');
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveText('模拟保存失败');
-  expect(writes[0].categoryId).toBeNull();
+  expect(writes[0]).toEqual({ categoryId: null });
 });
 
 test('只有一级分类时并排点选，取消搜索不改表单', async ({ page, apiMock }) => {

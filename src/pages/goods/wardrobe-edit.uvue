@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ItemPreferences from './ItemPreferences.uvue';
 import { computed, getCurrentInstance, nextTick, ref, watch } from 'vue';
 import { onBackPress, onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import AppIcon from '../../components/AppIcon.uvue';
@@ -17,17 +18,19 @@ import { renderPhoto, prepareCrop, releasePhoto, useDraftPhoto, type Placement }
 import { fileSelectionError } from '../../services/native-files.ts';
 import { isRequired } from '../../services/form-required.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
-import { leaveRecordEditor } from '../../services/record-editor-navigation.ts';
+import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
 import { session } from '../../services/session.ts';
 import { themeClass, themePalette } from '../../services/theme.ts';
 import { useImageSource } from '../../services/use-image-source.ts';
 import { fetchWardrobeCategories, itemDetail, saveItem, deleteItem } from './services/wardrobe/index.ts';
-import { seasons } from './services/wardrobe/contract.ts';
+import { itemPayload, seasons, wardrobeStatuses } from './services/wardrobe/contract.ts';
 import { categoryPath } from './services/wardrobe/category-path.ts';
 
 const id = ref('');
+const listFileId = ref('');
 const title = computed(() => id.value ? '编辑' : '新增');
 const form = ref<any>(null), categories = ref<any[]>([]);
+let original: { id: string; values: ReturnType<typeof itemPayload> } | null = null;
 const loading = ref(false), loadError = ref(''), formError = ref('');
 const busy = ref(false), preparing = ref(false);
 const instance = getCurrentInstance();
@@ -39,9 +42,9 @@ const saveBlocked = computed(() => photoBusy.value || (!!photo.value && !photo.v
 const choosingCategory = ref(false);
 watch(form, () => { choosingCategory.value = false; });
 const scope = createRecordScope(clear => { if (clear) form.value = null; });
-watch(() => session.token, () => { form.value = null; categories.value = []; }, { flush: 'sync' });
+watch(() => session.token, () => { listFileId.value = ''; form.value = null; categories.value = []; }, { flush: 'sync' });
 const { source: remoteSource, loading: photoPending, failed: photoError, load: loadPhoto, imageLoad, imageError } =
-  useImageSource(() => ({ fileId: form.value?.fileId }));
+  useImageSource(() => ({ fileId: form.value ? form.value.fileId : listFileId.value }));
 const photoSource = computed(() => photo.value?.path || remoteSource.value);
 const categoryName = computed(() => {
   const category = categories.value.find(row => row.id === form.value?.categoryId);
@@ -57,7 +60,13 @@ onBackPress(event => {
   if (choosingCategory.value) { choosingCategory.value = false; return true; }
   return busy.value || preparing.value;
 });
-onLoad(options => { id.value = options?.id || ''; });
+let fromHome = false;
+onLoad(options => {
+  id.value = options?.id || '';
+  fromHome = options?.home === '1';
+  const source = takeRecordEditorSource('/pages/goods/wardrobe-edit', id.value);
+  listFileId.value = source?.record?.fileId || '';
+});
 onShow(() => {
   if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return; }
   if (!form.value && !loading.value) void load();
@@ -71,17 +80,23 @@ async function load() {
     const [row, options] = await scope.wait(Promise.all([id.value ? itemDetail(id.value) : null, fetchWardrobeCategories()]));
     if (id.value && row?.id !== id.value) throw new Error('记录不存在或已删除');
     categories.value = options;
-    form.value = {
+    const draft = {
       ...blank(), ...row,
       season: [...(row?.season || [])],
       purchasePrice: row?.purchasePrice == null ? '' : String(row.purchasePrice),
     };
+    original = row ? { id: row.id, values: itemPayload(draft) } : null;
+    form.value = draft;
   } catch (error) {
     if (error.name !== 'PageInactiveError') loadError.value = error.message || '详情加载失败';
-  } finally { loading.value = false; }
+  } finally {
+    listFileId.value = '';
+    loading.value = false;
+  }
 }
 function blank() {
   return {
+    isPinned: fromHome ? 1 : 0, rating: 0, status: '1',
     name: '',
     categoryId: '',
     color: '',
@@ -227,7 +242,7 @@ async function save() {
   busy.value = true;
   formError.value = '';
   try {
-    await commit(() => saveItem(payload, id.value ? { id: id.value } : null));
+    await commit(() => saveItem(payload, original));
     if (form.value !== draft) return;
     if (visible) finish();
     else savedWhileHidden = true;
@@ -254,7 +269,9 @@ function chooseCategory(categoryId: string) {
         <view class="photo-field">
           <FormField compact label="照片">
             <view class="photo-frame" :class="themeClass('photo-frame')">
-              <ImagePlaceholder loading label="正在加载衣物照片" />
+              <image v-if="remoteSource && !photoError" class="photo-image" :src="remoteSource" mode="aspectFit"
+                @load="imageLoad" @error="imageError" />
+              <ImagePlaceholder v-if="!remoteSource || photoPending || photoError" loading label="正在加载衣物照片" />
             </view>
           </FormField>
         </view>
@@ -265,7 +282,7 @@ function chooseCategory(categoryId: string) {
           <FormSkeleton :rows="['pair', 'choices', 'pair']" :actions="false" label="正在加载衣物属性" />
         </view>
       </view>
-      <FormSkeleton :rows="['textarea-regular']" :actions="false" label="正在加载备注" />
+      <FormSkeleton :rows="['choices', 'pair', 'textarea-regular']" :actions="false" label="正在加载状态、喜爱度和备注" />
     </template>
 
     <template v-if="form">
@@ -350,6 +367,20 @@ function chooseCategory(categoryId: string) {
           </view>
         </view>
       </view>
+      <FormField label="状态">
+        <view class="ui-row" role="group" aria-label="衣物状态">
+          <button v-for="option in wardrobeStatuses" :key="option.value" class="season-option"
+            hover-class="none" role="button" :aria-label="option.label" :disabled="busy"
+            :class="[themeClass('season-option'), { 'season-selected': form.status === option.value },
+              themeClass({ 'season-selected': form.status === option.value })]"
+            :aria-pressed="form.status === option.value" @click="form.status = option.value">
+            <text class="season-label" :class="themeClass('season-label')"
+              :style="form.status === option.value ? { color: themePalette().accentColor } : {}">{{ option.label }}</text>
+          </button>
+        </view>
+      </FormField>
+      <ItemPreferences :is-pinned="form.isPinned" :rating="form.rating" :disabled="busy"
+        @pin="form.isPinned = $event" @rate="form.rating = $event" />
       <FormField compact label="备注" kind="textarea" placeholder="穿搭、保养等，选填" v-model="form.remark" :disabled="busy" />
     </template>
 

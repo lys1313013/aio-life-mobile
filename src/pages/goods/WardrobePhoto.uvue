@@ -1,0 +1,44 @@
+<script setup lang="ts">
+import AppIcon from '../../components/AppIcon.uvue';
+import ImagePlaceholder from '../../components/ImagePlaceholder.uvue';
+import { themeClass } from '../../services/theme.ts';
+import { useImageSource } from '../../services/use-image-source.ts';
+
+const props = defineProps<{ fileId?: string; name?: string; placeholder?: boolean }>();
+const { source, loading, failed, load, imageLoad, imageError } = useImageSource(() => ({ fileId: props.fileId }));
+function preview() {
+  if (source.value) uni.previewImage({ urls: [source.value] });
+}
+</script>
+<template>
+  <view class="item-photo goods-media" :class="[themeClass('goods-media'), { 'goods-media-loaded': source && !loading && !failed }]">
+    <image v-if="source && !failed" :key="source" class="item-image" :src="source" mode="aspectFit"
+      :aria-label="name + '照片'" @load="imageLoad" @error="imageError" @click="preview" />
+    <ImagePlaceholder v-if="placeholder || loading || !source || failed" :class="{ 'goods-image-skeleton': placeholder || loading }"
+      :loading="placeholder || loading" :failed="failed" label="正在加载衣物照片" retry-label="重试衣物照片" retry-variant="quiet" @retry="load">
+      <template #failed><AppIcon name="ant-design:skin-outlined" :size="36" color="#8b8f99" /></template>
+      <AppIcon name="ant-design:skin-outlined" :size="36" color="#8b8f99" />
+    </ImagePlaceholder>
+  </view>
+</template>
+<style scoped lang="scss">
+@use "./goods-media";
+.item-photo {
+  width: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  /* #ifndef APP */
+  aspect-ratio: 4 / 3;
+  /* #endif */
+  /* #ifdef APP */
+  height: 160px;
+  /* #endif */
+}
+.item-image {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+</style>

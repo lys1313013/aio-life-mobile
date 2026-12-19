@@ -10,6 +10,7 @@ const firstId = '9223372036854775807';
 const clothes = Array.from({ length: 6 }, (_, index) => ({
   id: index ? String(9100 + index) : firstId,
   name: index === 0 ? '米白色棉麻通勤衬衫' : index === 1 ? '深蓝色轻量防风外套，适合春秋出行与日常通勤' : ['日常圆领短袖', '宽松针织开衫', '秋冬羊毛围巾', '基础直筒牛仔裤'][index - 2],
+  status: String(1 + index % 4), isPinned: index === 1 ? 1 : 0, rating: index % 6,
   categoryId: index === 4 ? '82' : '81', categoryName: index === 4 ? '配饰' : '上衣',
   color: index % 2 ? '深蓝' : '米白', brand: '模拟品牌', size: 'M',
   season: index === 2 ? ['夏'] : index === 4 ? ['冬'] : ['春', '秋'], purchasePrice: 100 + index * 20,
@@ -109,6 +110,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(dialog.getByRole('button', { name: '预览衣物照片' })).toBeEnabled();
     await expect(dialog.locator('.photo-image')).toBeVisible();
     await waitForMotion(page);
+    await expect(dialog.getByRole('button', { name: '使用中' })).toHaveAttribute('aria-pressed', 'true');
+    await dialog.getByRole('button', { name: '吃灰中' }).click();
+    await dialog.getByRole('button', { name: '喜爱度 4 颗红心' }).click();
+    await dialog.getByRole('switch', { name: '固定到首页' }).click();
     await shot(page, `${width}-${theme}-edit`);
     await dialog.locator('[aria-label="名称"] input').fill('优化后衬衫');
     state.saveFail = true;
@@ -118,8 +123,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     state.saveFail = false;
     await dialog.getByRole('button', { name: '保存', exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    expect(state.writes.at(-1)).toMatchObject({ method: 'PUT', path: '/api/wardrobe/items/' + firstId,
-      body: { name: '优化后衬衫', categoryId: '81', season: ['春', '秋'], fileId: clothes[0].fileId, remark: clothes[0].remark } });
+    expect(state.writes.at(-1)).toEqual({ method: 'PUT', path: '/api/wardrobe/items/' + firstId,
+      body: { status: '4', isPinned: 1, rating: 4, name: '优化后衬衫' } });
     const editSaved = page.getByRole('button', { name: '编辑衣物优化后衬衫', exact: true });
     const deleteLabel = '删除衣物';
     await expect(page.getByRole('button', { name: deleteLabel })).toHaveCount(0);
@@ -231,8 +236,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(button('购买日期')).toHaveText('请选择日期');
       await button('保存').click();
       await expect(editor.getByRole('alert')).toContainText('模拟保存失败');
-      expect(saved).toMatchObject({ name: record.name, remark: record.remark, fileId: null, purchaseDate: null,
-        purchasePrice: record.purchasePrice, season: ['秋', '冬'] });
+      expect(saved).toEqual({ fileId: null, purchaseDate: null, season: ['秋', '冬'] });
     } finally {
       detail.release();
       photo.release();
@@ -289,3 +293,47 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.locator('.item-title')).toHaveCount(6);
   });
 }
+
+test('衣橱列表到编辑复用照片，等待详情时保留图片，换图只请求新附件', async ({ page, apiMock }) => {
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'wardrobe-fixture'));
+  const record = clothes[0];
+  const changed = 'd077a824-a942-40ae-9b60-a4e20bbde800';
+  const detail = gate(), downloads = [];
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  let fileId = record.fileId;
+  apiMock({
+    'GET /api/user/info': ok({ id: '1', nickname: '模拟用户' }),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/wardrobe/categories': ok([{ id: '81', name: '上衣', parentId: '0', preset: true }]),
+    'GET /api/wardrobe/items': ok([record]),
+    'GET /api/wardrobe/stats': ok({ totalCount: 1, totalValue: 100, avgPurchasePrice: 100, seasonCount: { 春: 1, 秋: 1 }, categoryCount: { 上衣: 1 } }),
+    ['GET /api/wardrobe/items/' + record.id]: async () => {
+      await detail.promise;
+      return ok({ ...record, fileId });
+    },
+    ['GET /api/file/preview/' + record.fileId]: () => { downloads.push(record.fileId); return shirtPhoto; },
+    ['GET /api/file/preview/' + changed]: () => { downloads.push(changed); return shirtPhoto; },
+  });
+  const edit = page.getByRole('button', { name: '编辑衣物' + record.name, exact: true });
+  const editor = page.getByRole('region', { name: '编辑', exact: true });
+  const preview = editor.getByRole('button', { name: '预览衣物照片' });
+  try {
+    await page.goto('/#/pages/goods/wardrobe');
+    await expect(page.locator('.item-photo.goods-media-loaded')).toBeVisible();
+    await edit.click();
+    await expect(editor.getByRole('status', { name: '正在加载衣物详情' })).toBeVisible();
+    await expect(editor.locator('.photo-image')).toBeVisible();
+    await expect(editor.getByRole('status', { name: '正在加载衣物照片' })).toHaveCount(0);
+    detail.release();
+    await expect(preview).toBeEnabled();
+    await editor.getByRole('button', { name: '取消' }).click();
+    await expect(editor).toHaveCount(0);
+    await expect(page.locator('.item-photo.goods-media-loaded')).toBeVisible();
+    expect(downloads).toEqual([record.fileId]);
+    fileId = changed;
+    await edit.click();
+    await expect(preview).toBeEnabled();
+    expect(downloads).toEqual([record.fileId, changed]);
+  } finally { detail.release(); }
+});

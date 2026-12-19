@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import ItemPreferenceStatus from './ItemPreferenceStatus.uvue';
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import { appTextColor } from '../../services/app-layout.ts'
 
-import ContentSkeleton from '../../components/ContentSkeleton.uvue';
+import WardrobePhoto from './WardrobePhoto.uvue';
 import { computed, ref, onUnmounted, watch } from 'vue';
 import { onShow, onHide } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
@@ -19,9 +20,8 @@ import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import { loadWardrobe } from './services/wardrobe/index.ts';
-import { matchesItem, seasons } from './services/wardrobe/contract.ts';
+import { matchesItem, seasons, wardrobeStatusLabel } from './services/wardrobe/contract.ts';
 import { useGoodsGrid } from './services/goods-grid.ts';
-import { authFileUrl } from '../../services/attachments.ts';
 import { session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
 const searchOpen = ref(false);
@@ -38,22 +38,10 @@ const items = ref<any[]>([]),
   season = ref('');
 const filtersOpen = ref(false);
 const draftCategory = ref('');
-const photos = ref<Record<string, string>>({}),
-  loadedPhotoUrls = ref<Record<string, string>>({}),
-  photoErrors = ref<Record<string, string>>({}),
-  photoBusy = ref<Record<string, boolean>>({});
-let alive = true,
-  visible = false,
-  sequence = 0,
-  photoSequence = 0;
+let alive = true, sequence = 0;
 function clearPrivate() {
   filtersOpen.value = false;
   sequence++;
-  photoSequence++;
-  photos.value = {};
-  loadedPhotoUrls.value = {};
-  photoErrors.value = {};
-  photoBusy.value = {};
   items.value = [];
   categories.value = [];
   stats.value = {};
@@ -62,42 +50,13 @@ function clearPrivate() {
 }
 onHide(() => {
   filtersOpen.value = false;
-  visible = false;
-  sequence++; photoSequence++;
+  sequence++;
   loading.value = false;
-  photoBusy.value = {};
 });
 watch(
   () => session.token,
   () => clearPrivate(),
 );
-async function photo(fileId) {
-  if (!fileId || photos.value[fileId] || photoBusy.value[fileId]) return;
-  const token = session.token,
-    task = photoSequence;
-  photoBusy.value = { ...photoBusy.value, [fileId]: true };
-  photoErrors.value = { ...photoErrors.value, [fileId]: '' };
-  try {
-    const url = await authFileUrl(fileId);
-    if (alive && visible && task === photoSequence && token === session.token)
-      photos.value = { ...photos.value, [fileId]: url };
-  } catch (reason) {
-    if (alive && visible && task === photoSequence && token === session.token)
-      photoErrors.value = { ...photoErrors.value, [fileId]: reason.message };
-  } finally {
-    if (task === photoSequence) photoBusy.value = { ...photoBusy.value, [fileId]: false };
-  }
-}
-function photoFailed(fileId: string) {
-  if (!alive || !visible) return;
-  photos.value = { ...photos.value, [fileId]: '' };
-  loadedPhotoUrls.value = { ...loadedPhotoUrls.value, [fileId]: '' };
-  photoErrors.value = { ...photoErrors.value, [fileId]: '图片加载失败，请重试' };
-}
-function photoLoading(fileId: string) {
-  return !!fileId && !photoErrors.value[fileId] &&
-    (!photos.value[fileId] || loadedPhotoUrls.value[fileId] !== photos.value[fileId]);
-}
 onUnmounted(() => {
   alive = false;
   sequence++;
@@ -143,9 +102,6 @@ async function load() {
       if (category.value && !categories.value.some(row => row.id === category.value)) category.value = '';
       stats.value = value.stats;
       loaded.value = true;
-      value.items.forEach((row) => {
-        if (row.fileId) photo(row.fileId);
-      });
     }
   } catch (reason) {
     if (alive && task === sequence) error.value = reason.message;
@@ -154,17 +110,9 @@ async function load() {
   }
 }
 const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => ['wardrobe'] })
-onShow(() => {
-  visible = true;
-  refreshOnShow();
-  items.value.forEach(row => { if (row.fileId && !photos.value[row.fileId] && !photoErrors.value[row.fileId]) void photo(row.fileId); });
-});
+onShow(() => { refreshOnShow(); });
 function edit(row = null) {
-  openRecordEditor('/pages/goods/wardrobe-edit', { id: row?.id });
-}
-async function preview(fileId) {
-  await photo(fileId);
-  if (photos.value[fileId]) uni.previewImage({ urls: [photos.value[fileId]] });
+  openRecordEditor('/pages/goods/wardrobe-edit', { id: row?.id, record: { fileId: row?.fileId } });
 }
 </script>
 <template>
@@ -172,7 +120,7 @@ async function preview(fileId) {
     <PageSearch v-model="keyword" v-model:open="searchOpen" title="衣橱" label="搜索衣物" back
       :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
       <template #trailing-actions>
-        <FilterTrigger label="筛选" :open="filtersOpen" :active="!!category" @click="openFilters" />
+        <FilterTrigger navigation label="筛选" :open="filtersOpen" :active="!!category" @click="openFilters" />
       </template>
     </PageSearch>
     <ModalMotion>
@@ -200,9 +148,7 @@ async function preview(fileId) {
           <template #loading>
             <view class="item-grid ui-gap-md">
               <view v-for="n in 6" :key="n" class="item-card ui-pad-card ui-gap-sm" :class="themeClass('item-card')">
-                <view class="item-photo goods-media" :class="themeClass('goods-media')">
-                  <view class="goods-image-skeleton"><ContentSkeleton variant="cover" label="正在加载衣物照片" /></view>
-                </view>
+                <WardrobePhoto placeholder />
                 <view class="item-details-skeleton" aria-hidden="true">
                   <view class="item-skeleton-title" :class="themeClass('item-skeleton-bar')" />
                   <view class="item-skeleton-meta" :class="themeClass('item-skeleton-bar')" />
@@ -221,22 +167,12 @@ async function preview(fileId) {
           </view>
           <view class="item-grid ui-gap-md">
             <view v-for="row in shown" :key="row.id" class="item-card ui-pad-card ui-gap-sm" :class="themeClass('item-card')">
-              <view class="item-photo goods-media" :class="[themeClass('goods-media'), { 'goods-media-loaded': photos[row.fileId] && loadedPhotoUrls[row.fileId] === photos[row.fileId] }]">
-                <image v-if="photos[row.fileId]" class="item-image" :src="photos[row.fileId]" mode="aspectFit"
-                  :aria-label="row.name + '照片'" @load="loadedPhotoUrls[row.fileId] = photos[row.fileId]"
-                  @error="photoFailed(row.fileId)" @click="preview(row.fileId)" />
-                <view v-if="photoLoading(row.fileId)" class="goods-image-skeleton"><ContentSkeleton variant="cover" label="正在加载衣物照片" />
-                </view>
-                <view v-else-if="!photos[row.fileId]" class="item-image item-placeholder">
-                  <AppIcon name="ant-design:skin-outlined" :size="36" color="#8b8f99" />
-                  <MobileButton v-if="photoErrors[row.fileId]" label="重试衣物照片" icon="ant-design:reload-outlined"
-                    variant="quiet" @click="photo(row.fileId)" />
-                </view>
-              </view>
+              <WardrobePhoto :file-id="row.fileId" :name="row.name" />
               <button hover-class="none" role="button" class="item-details"
                 :aria-label="'编辑衣物' + row.name" @click="edit(row)">
                 <text class="item-title" :style="appTextColor()" :max-lines="2">{{ row.name }}</text>
-                <text class="muted" :class="themeClass('secondary-text')">{{ [row.categoryName, row.color, row.brand, row.size, (row.season || []).join(',')].filter(Boolean).join(' · ') }}</text>
+                <ItemPreferenceStatus :is-pinned="row.isPinned" :rating="row.rating" />
+                <text class="muted" :class="themeClass('secondary-text')">{{ [wardrobeStatusLabel(row.status), row.categoryName, row.color, row.brand, row.size, (row.season || []).join(',')].filter(Boolean).join(' · ') }}</text>
                 <text class="item-price" :style="appTextColor()">{{ row.purchasePrice == null ? '—' : '¥ ' + row.purchasePrice }}</text>
               </button>
             </view>
@@ -251,7 +187,6 @@ async function preview(fileId) {
 </template>
 <style scoped lang="scss">
 @use '../../styles/platform' as *;
-@use "./goods-media";
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
 @use '../../styles/skeleton';
@@ -296,24 +231,6 @@ async function preview(fileId) {
 .item-card-dark {
   background-color: #1c1e22;
 }
-.item-photo {
-  width: 100%;
-  border-radius: 12px;
-  overflow: hidden;
-  /* #ifndef APP */
-  aspect-ratio: 4 / 3;
-  /* #endif */
-  /* #ifdef APP */
-  height: 160px;
-  /* #endif */
-}
-.item-image {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-}
 .item-title {
   @include type-style('body-strong');
   @include wrap-long-text;
@@ -331,10 +248,6 @@ async function preview(fileId) {
   }
 }
 
-.item-placeholder {
-  align-items: center;
-  justify-content: center;
-}
 .item-details,
 .item-details-skeleton {
   display: flex;

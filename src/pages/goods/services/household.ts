@@ -1,3 +1,5 @@
+import catalog from '../../../services/icons/catalog.ts';
+import { menuVisualState, normalizeMenuVisual } from '../../../services/menu-visuals.ts';
 import type { HouseholdCreateReq, HouseholdItemVO, UserDictDataVO } from '../../../services/api-payload.ts';
 import { request } from '../../../services/api.ts';
 
@@ -7,6 +9,13 @@ export const statuses = ['未使用', '使用中', '已用完', '已丢弃'];
 export type Item = HouseholdItemVO & { id: string };
 
 export type HouseholdType = { id: string; parentId?: string; name: string; label: string; icon?: string; color?: string };
+
+export function householdVisual(type?: HouseholdType) {
+  const visual = type?.icon && catalog.icons[type.icon]
+    ? normalizeMenuVisual({ icon: type.icon, iconColor: type.color })
+    : normalizeMenuVisual(menuVisualState.menus.find(menu => menu.path === '/household'));
+  return { icon: visual.icon, color: visual.iconColor };
+}
 
 export async function householdTypes(): Promise<HouseholdType[]> {
   const data = await request<{ dictDetailList: UserDictDataVO[] }>('/userDictType/getByDictType', 'GET', { dictType: 'household_type' });
@@ -32,12 +41,14 @@ function integer(value: string, max: number, label: string) {
 }
 export async function saveHousehold(form: any): Promise<Item[]> {
   if (!form.name.trim()) throw Error('请填写用品名称');
-  if (form.purchasePrice && !/^\d{1,8}(\.\d{1,2})?$/.test(form.purchasePrice)) throw Error('请输入正确的购买单价');
+  const price = form.purchasePrice === '' ? null : (form.purchasePrice ?? null);
+  if (price !== null && !/^\d{1,8}(\.\d{1,2})?$/.test(String(price))) throw Error('请输入正确的购买单价');
+  // 生活用品是完整表单替换，保留零价和状态 0，未填写的可选值显式清空。
   const data: HouseholdCreateReq = {
     name: form.name.trim(), typeId: form.typeId || null, status: form.status,
     brand: form.brand || null, spec: form.spec || null, color: form.color || null,
     location: form.location || null, purchasePlace: form.purchasePlace || null,
-    purchasePrice: form.purchasePrice || null, remark: form.remark || null,
+    purchasePrice: price, remark: form.remark || null,
     purchaseDate: form.purchaseDate || null, expiryDate: form.expiryDate || null,
     startDate: form.startDate || null, endDate: form.endDate || null,
     afterOpenMonths: integer(form.afterOpenMonths, 1200, '开封有效期'),

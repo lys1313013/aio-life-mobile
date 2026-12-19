@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import ItemPreferenceStatus from './ItemPreferenceStatus.uvue';
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
+import { calendarToday } from '../../services/calendar.ts';
 import CategoryTabs from "../../components/CategoryTabs.uvue";
 import { readPageTotal, mergePageItems, hasMorePageItems } from '../../services/pagination.ts';
 import { fetchDictionary } from '../../services/dictionary.ts';
@@ -362,12 +364,14 @@ function photoFailed(id: string, fileId: string) {
   photoFailures.value[id] = true;
 }
 function usageDays(item) {
-  if (!item.purchaseDate) return 1;
-  const difference =
-    (new Date(item.endDate || new Date()).getTime() -
-      new Date(item.purchaseDate).getTime()) /
-    86400000;
-  return Math.max(1, Math.floor(difference));
+  if (!item.purchaseDate) return null;
+  const difference = Date.parse(item.endDate || calendarToday()) - Date.parse(item.purchaseDate);
+  return Math.max(1, Math.floor(difference / 86400000));
+}
+function dailyCost(item) {
+  const days = usageDays(item);
+  if (days == null || item.purchasePrice == null) return '—';
+  return (Number(item.purchasePrice) / days).toFixed(2);
 }
 function statusName(value) {
   return (
@@ -399,10 +403,10 @@ function open(item = null) {
         :actions-min-width="spacing.controlMin" @dismiss="keyword = ''" @layout="updatePagerHeight" @back="uni.navigateBack()">
         <template #actions>
           <LoadingIndicator v-if="loaded && loading && !refreshing" compact class="device-update-progress" label="正在更新设备" />
-          <MobileButton v-else-if="statisticsError && !statisticsLoading" label="重试设备统计" icon="ant-design:reload-outlined" variant="ghost" @click="loadStatistics" />
+          <MobileButton navigation v-else-if="statisticsError && !statisticsLoading" label="重试设备统计" icon="lucide:rotate-cw" variant="ghost" @click="loadStatistics" />
         </template>
         <template #trailing-actions>
-          <FilterTrigger label="筛选设备" :open="filtersOpen" :active="hasFilters" @click="openFilters" />
+          <FilterTrigger navigation label="筛选设备" :open="filtersOpen" :active="hasFilters" @click="openFilters" />
         </template>
       </PageSearch>
       <CategoryTabs v-if="availableTypes.length" class="device-type-scroll ui-section" :items="typeTabs" :current="activePage" variant="underline" label="设备类型筛选" id-prefix="device-type" item-class="device-type-tab" @change="pageChanged" />
@@ -458,12 +462,13 @@ function open(item = null) {
                 /></view
               ></view
             ><button hover-class="none" :style="appTextColor()" role="button" class="goods-title-button ui-type-body" aria-label="编辑设备" @click="open(item)"><text class="goods-title">{{ item.name }}</text></button
-            ><text v-if="item.spec" class="goods-content" :class="{ 'secondary-text-dark': isDark }">{{ item.spec }}</text
+            ><ItemPreferenceStatus :is-pinned="item.isPinned" :rating="item.rating" />
+            <text v-if="item.spec" class="goods-content" :class="{ 'secondary-text-dark': isDark }">{{ item.spec }}</text
             ><text v-if="item.purchasePlace" class="goods-secondary" :class="{ 'secondary-text-dark': isDark }">{{ item.purchasePlace }}</text
             ><text v-if="item.remark" class="goods-content" :class="{ 'secondary-text-dark': isDark }">{{ item.remark }}</text
-            ><view class="goods-cost-summary"><text class="goods-price">¥ {{ item.purchasePrice || 0 }}</text
-            ><text class="goods-secondary" :class="{ 'secondary-text-dark': isDark }">{{ item.purchaseDate || '—' }} · {{ usageDays(item) }} 天</text
-            ><view class="goods-footer"><text class="goods-secondary" :class="{ 'secondary-text-dark': isDark }">日均 ¥ {{ (Number(item.purchasePrice || 0) / usageDays(item)).toFixed(2) }}</text
+            ><view class="goods-cost-summary"><text class="goods-price">¥ {{ item.purchasePrice ?? '—' }}</text
+            ><text class="goods-secondary" :class="{ 'secondary-text-dark': isDark }">{{ item.purchaseDate || '—' }} · {{ usageDays(item) ?? '—' }} 天</text
+            ><view class="goods-footer"><text class="goods-secondary" :class="{ 'secondary-text-dark': isDark }">日均 ¥ {{ dailyCost(item) }}</text
             ><text class="goods-badge status-tag" :class="'status-' + item.status">{{ statusName(item.status) }}</text></view></view
             ></view
           ></view

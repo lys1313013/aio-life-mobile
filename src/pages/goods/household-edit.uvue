@@ -9,14 +9,12 @@ import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import ModalMotion from '../../components/ModalMotion.uvue';
 import RecordEditPage from '../../components/RecordEditPage.uvue';
-import catalog from '../../services/icons/catalog.ts';
-import { menuVisualState, normalizeMenuVisual } from '../../services/menu-visuals.ts';
 import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
 import HouseholdCategoryPicker from './HouseholdCategoryPicker.uvue';
-import { householdTypes, removeHousehold, saveHousehold, statuses, type HouseholdType, type Item } from './services/household.ts';
+import { householdTypes, householdVisual, removeHousehold, saveHousehold, statuses, type HouseholdType, type Item } from './services/household.ts';
 
 const id = ref('');
 const types = ref<HouseholdType[]>([]);
@@ -27,13 +25,7 @@ const busy = computed(() => saving.value || uploading.value || deleting.value);
 const formError = ref(''), loadError = ref('');
 const category = computed(() => types.value.find(type => type.id === form.value?.typeId));
 const categoryName = computed(() => form.value?.typeId ? category.value?.label || form.value.typeName || '已停用' : '未分类');
-const categoryVisual = computed(() => {
-  const type = category.value;
-  const visual = type?.icon && catalog.icons[type.icon]
-    ? normalizeMenuVisual({ icon: type.icon, iconColor: type.color })
-    : normalizeMenuVisual(menuVisualState.menus.find(menu => menu.path === '/household'));
-  return { icon: visual.icon, color: visual.iconColor };
-});
+const categoryVisual = computed(() => householdVisual(category.value));
 let source: ReturnType<typeof takeRecordEditorSource> = null;
 function clear() {
   source = null;

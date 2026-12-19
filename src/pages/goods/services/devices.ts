@@ -33,7 +33,9 @@ export function fetchDevicePage(page: number, type: string, query: ReturnType<ty
 export function fetchDeviceStatistics(query: ReturnType<typeof deviceQuery>) {
   return request<DeviceStatisticsVO[]>('/device/statistics', 'GET', query)
 }
-export function saveDevice(payload) { return request('/device' + (payload.id ? '/' + recordId(payload.id) : ''), payload.id ? 'PUT' : 'POST', payload) }
+export function saveDevice(payload, id = '') {
+  return request(id ? '/device/' + recordId(id) : '/device', id ? 'PUT' : 'POST', payload)
+}
 export function deleteDevice(id) { return request('/device/' + recordId(id), 'DELETE') }
 export function getDevice(id: string) { return request<any>('/device/' + recordId(id)) }
 export function fetchDeviceEditorOptions() {
