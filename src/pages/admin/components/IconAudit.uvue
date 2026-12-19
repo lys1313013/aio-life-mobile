@@ -1,0 +1,95 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import AdaptiveModal from '../../../components/AdaptiveModal.uvue'
+import FormSkeleton from '../../../components/FormSkeleton.uvue'
+import MobileButton from '../../../components/MobileButton.uvue'
+import { session } from '../../../services/session.ts'
+import { themeClass } from '../../../services/theme.ts'
+import { useClipboardCopy } from '../../../services/use-clipboard-copy.ts'
+import { checkAdminIcons } from '../services/icon-audit.ts'
+
+const emit = defineEmits(['close'])
+const report = ref<Awaited<ReturnType<typeof checkAdminIcons>>>()
+const loading = ref(false)
+const error = ref('')
+const { copy, copiedId, copyingId, reset } = useClipboardCopy()
+const token = session.token
+let active = true
+function current() {
+  return active && !!token && token === session.token && !!session.user?.roles?.includes('admin')
+}
+function stop() {
+  active = false
+  reset()
+}
+function copyMissing() {
+  if (report.value && current()) void copy('icons', report.value.missing.map(item => item.icon).join('\n'), current)
+}
+async function load() {
+  if (!current() || loading.value) return
+  loading.value = true
+  error.value = ''
+  reset()
+  try {
+    const result = await checkAdminIcons(current)
+    if (current()) report.value = result
+  } catch (e) {
+    if (current()) error.value = e.message || '检查失败，请重试'
+  } finally {
+    if (current()) loading.value = false
+  }
+}
+onMounted(load)
+onBeforeUnmount(stop)
+</script>
+
+<template>
+  <AdaptiveModal dense label="移动端图标检查" :loading="loading && !report" :load-error="!report ? error : ''"
+    :content-key="loading + ':' + error + ':' + report?.missing.length" @retry="load" @close="stop(); emit('close')">
+    <template #header="{ close }">
+      <view class="audit-header ui-row">
+        <text class="audit-title audit-ink" :class="themeClass('audit-ink')">移动端图标检查</text>
+        <MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" @click="close" />
+      </view>
+    </template>
+    <template #loading>
+      <FormSkeleton label="正在检查图标" :rows="['section', 'section']" :actions="false" />
+    </template>
+    <view v-if="report" class="ui-gap-md">
+      <view class="ui-gap-xs">
+        <text v-if="error" role="alert" class="audit-note audit-ink" :class="themeClass('audit-ink')">检查失败，以下为上次结果。{{ error }}</text>
+        <text class="audit-result audit-ink" :class="themeClass('audit-ink')" role="status">{{ report.missing.length ? '当前版本缺少 ' + report.missing.length + ' 个图标' : '当前版本未发现缺失图标' }}</text>
+        <text class="audit-note audit-muted" :class="themeClass('audit-muted')">{{ report.menuCount }} 个菜单 · {{ report.dictCount }} 项公共字典 · {{ report.iconCount }} 个不同图标</text>
+        <text v-if="report.empty" class="audit-note audit-muted" :class="themeClass('audit-muted')">{{ report.empty }} 项未配置图标，不计入缺失</text>
+      </view>
+      <view v-for="item in report.missing" :key="item.icon" class="ui-gap-xs">
+        <text class="audit-name audit-ink" :class="themeClass('audit-ink')" selectable>{{ item.icon }}</text>
+        <text v-for="(source, index) in item.sources" :key="index" class="audit-note audit-muted" :class="themeClass('audit-muted')">{{ source }}</text>
+      </view>
+    </view>
+    <template #footer>
+      <view v-if="report" class="audit-actions ui-row">
+        <MobileButton v-if="report.missing.length" :label="copiedId ? '已复制' : '复制编号'" variant="ghost"
+          :loading="!!copyingId" :disabled="loading" @click="copyMissing" />
+        <MobileButton :label="error ? '重试' : '重新检查'" :loading="loading" @click="load" />
+      </view>
+    </template>
+  </AdaptiveModal>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/spacing.scss';
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/text-colors' as *;
+.audit-header { align-items: center; margin-bottom: $space-inline; }
+.audit-actions { justify-content: flex-end; flex-wrap: wrap; }
+.audit-title { @include type-style('title'); flex: 1; }
+.audit-result { @include type-style('body-strong'); }
+.audit-name { @include type-style('body'); overflow-wrap: anywhere; }
+.audit-note { @include type-style('label'); overflow-wrap: anywhere; }
+.audit-ink { color: #27272a; }
+.audit-ink-dark { color: #eeeeef; }
+.audit-muted { color: $text-secondary-light; }
+.audit-muted-dark { color: $text-secondary-dark; }
+</style>

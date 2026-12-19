@@ -4,6 +4,7 @@ import MobileSwitch from '../../components/MobileSwitch.uvue';
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import { isRequired } from '../../services/form-required.ts';
 import MenuManager from './components/MenuManager.uvue';
+import IconAudit from './components/IconAudit.uvue';
 import DictDataPanel from './DictDataPanel.uvue';
 import DictTypePanel from './DictTypePanel.uvue';
 import UserDictPanel from './UserDictPanel.uvue';
@@ -123,6 +124,7 @@ const dictParent = ref<any>(null);
 const authorized = computed(() => session.user?.roles?.includes('admin'));
 const isLog = computed(() => ['operation', 'access'].includes(kind.value));
 const feedbackFiltersOpen = ref(false);
+const iconAuditOpen = ref(false);
 const defaultFeedbackFilters = { keyword: '', type: '', status: '' };
 const feedbackFilterDraft = ref({ ...defaultFeedbackFilters });
 function openFeedbackFilters() {
@@ -144,13 +146,14 @@ onLoad((params) => {
   kind.value = typeof params?.kind === 'string' && specs[params.kind] ? params.kind : 'users';
 });
 watch(() => session.token, () => {
+  iconAuditOpen.value = false;
   feedbackFiltersOpen.value = false;
   if (kind.value !== 'user-dict') return;
   dictPanel.value?.cancel(); task.invalidate(); rows.value = []; options.value = []; total.value = 0;
   dictParent.value = null;
   busyId.value = ''; opened.value = false; saving.value = false; loading.value = false; refreshing.value = false;
 }, { flush: 'sync' });
-onHide(() => { feedbackFiltersOpen.value = false; dictPanel.value?.cancel(); });
+onHide(() => { iconAuditOpen.value = false; feedbackFiltersOpen.value = false; dictPanel.value?.cancel(); });
 onUnload(() => {
   active = false;
   task.invalidate();
@@ -589,9 +592,12 @@ async function download() {
         <MobileButton label="新增" icon="ant-design:plus-outlined" variant="ghost" :disabled="loading || !!busyId" @click="edit()" />
       </template>
     </PageSearch>
-    <PageHeader v-else :title="spec.title" back :actions-min-width="authorized && kind === 'feedback' ? spacing.controlMin : 0" @back="uni.navigateBack()">
-      <template v-if="authorized && kind === 'feedback'" #actions>
-        <FilterTrigger label="筛选反馈管理" :open="feedbackFiltersOpen" :active="!!(keyword || typeFilter || statusFilter)" @click="openFeedbackFilters" />
+    <PageHeader v-else :title="spec.title" back
+      :content-min-width="kind === 'menus' ? spacing.controlMin * 2 : 0"
+      :actions-min-width="!authorized ? 0 : kind === 'menus' ? spacing.controlMin * 2 : kind === 'feedback' ? spacing.controlMin : 0" @back="uni.navigateBack()">
+      <template v-if="authorized" #actions>
+        <MobileButton v-if="kind === 'menus'" label="检查图标" variant="ghost" @click="iconAuditOpen = true" />
+        <FilterTrigger v-else-if="kind === 'feedback'" label="筛选反馈管理" :open="feedbackFiltersOpen" :active="!!(keyword || typeFilter || statusFilter)" @click="openFeedbackFilters" />
       </template>
       <template v-if="['dict-data', 'dict-types', 'user-dict'].includes(kind)" #default>
         <text class="admin-dict-heading" :class="themeClass('admin-dict-heading')">{{ spec.title }}</text>
@@ -756,6 +762,7 @@ async function download() {
           @click="edit()"
       /></template>
     </MobilePage>
+    <ModalMotion><IconAudit v-if="authorized && kind === 'menus' && iconAuditOpen" @close="iconAuditOpen = false" /></ModalMotion>
     <ModalMotion><AdaptiveModal ref="modalMotion0"
       v-if="opened"
       :label="spec.title"
