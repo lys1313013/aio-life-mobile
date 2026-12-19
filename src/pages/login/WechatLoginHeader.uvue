@@ -1,20 +1,18 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { navigationLayout } from '../../services/navigation-layout.ts'
+import { computed, ref, watch } from 'vue'
+import { navigationLayout, readNavigationCapsule } from '../../services/navigation-layout.ts'
 import { useWindowResize } from '../../services/window-resize.ts'
 import spacing from '../../styles/spacing.json'
 
-defineProps<{ spacerOnly: boolean }>()
+const props = defineProps<{ spacerOnly: boolean }>()
 
 function measure() {
-  let capsule = null
-  // #ifdef MP-WEIXIN
-  capsule = uni.getMenuButtonBoundingClientRect()
-  // #endif
-  return navigationLayout(uni.getWindowInfo(), capsule, spacing)
+  return navigationLayout(uni.getWindowInfo(), readNavigationCapsule(), spacing, props.spacerOnly)
 }
 const layout = ref(measure())
-useWindowResize(() => { layout.value = measure() })
+function updateLayout() { layout.value = measure() }
+useWindowResize(updateLayout)
+watch(() => props.spacerOnly, updateLayout)
 const barStyle = computed(() => ({
   height: layout.value.navigationHeight + layout.value.statusBarHeight + 'px',
   paddingTop: layout.value.statusBarHeight + 'px',

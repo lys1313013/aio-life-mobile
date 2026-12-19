@@ -26,6 +26,7 @@ import FormActions from '../../components/FormActions.uvue'
 import CategoryIcon from '../../components/CategoryIcon.uvue'
 import TimePeriodPager from './components/TimePeriodPager.uvue'
 import { createPeriodCache } from './services/period-cache.ts'
+import { readNavigationCapsule } from '../../services/navigation-layout.ts'
 import { initialTimeViewportHeight, timeHeaderLayout } from './services/viewport-layout.ts'
 import TimeStatistics from '../../components/TimeStatistics.uvue'
 import TimeRecordEditor from '../../components/TimeRecordEditor.uvue'
@@ -62,7 +63,7 @@ const viewMode = ref(savedView)
 const pageInstance = getCurrentInstance()
 let initialTimelineHeight = 0
 // #ifdef MP-WEIXIN
-initialTimelineHeight = initialTimeViewportHeight(uni.getWindowInfo(), uni.getMenuButtonBoundingClientRect())
+initialTimelineHeight = initialTimeViewportHeight(uni.getWindowInfo(), readNavigationCapsule())
 // #endif
 const timelineHeight = ref(initialTimelineHeight)
 async function measureTimelineHeight() {

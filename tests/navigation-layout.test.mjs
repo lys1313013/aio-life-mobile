@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 const source = await readFile(new URL('../src/services/navigation-layout.ts', import.meta.url), 'utf8');
-const { navigationLayout } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+const { navigationLayout, navigationContentLayout } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 const spacing = JSON.parse(await readFile(new URL('../src/styles/spacing.json', import.meta.url), 'utf8'));
 
 test('不同状态栏与胶囊尺寸下，导航避让系统区域且保留触控高度', () => {
@@ -25,4 +25,31 @@ test('胶囊尺寸尚不可用时保留避让；窗口变化后采用新位置',
   }
   assert.equal(navigationLayout(info, null, spacing).rightInset, spacing.page);
   assert.equal(navigationLayout({ windowWidth: 768, statusBarHeight: 24 }, { top: 32, height: 32, width: 87, left: 660, right: 747 }, spacing).rightInset, 108 + spacing.inline);
+});
+
+test('电脑微信已显示独立标题栏时，首页不占位，操作栏使用完整内容宽度', () => {
+  const info = { windowWidth: 512, screenTop: 44, statusBarHeight: 20 };
+  const rect = { top: 6, height: 32, width: 156, left: 348, right: 504 };
+  for (const capsule of [{ desktop: true, ...rect }, { desktop: true }, { desktop: true, ...rect, top: 25 }]) {
+    const home = navigationContentLayout(info, capsule, spacing, { spacerOnly: true });
+    assert.equal(home.statusBarHeight + home.headerHeight, 0);
+    const profile = navigationContentLayout(info, capsule, spacing, { actionsMinWidth: spacing.controlMin });
+    assert.equal(profile.statusBarHeight + profile.headerHeight, spacing.controlMin);
+    assert.equal(profile.availableWidth, info.windowWidth - 2 * spacing.page);
+    const child = navigationContentLayout(info, capsule, spacing, { back: true });
+    assert.equal(child.availableWidth, profile.availableWidth - spacing.controlMin - spacing.detail);
+  }
+});
+
+test('电脑微信浮动胶囊仍避让，窗口切换到独立标题栏后重新计算', () => {
+  const info = { windowWidth: 512, statusBarHeight: 0, screenTop: 0 };
+  const rect = { desktop: true, top: 6, height: 32, width: 156, left: 348, right: 504 };
+  const overlay = navigationLayout(info, rect, spacing, true);
+  assert.equal(overlay.navigationHeight, spacing.controlMin);
+  assert.equal(info.windowWidth - overlay.rightInset, rect.left - spacing.inline);
+  assert.equal(navigationLayout({ ...info, screenTop: 44 }, rect, spacing, true).navigationHeight, 0);
+  // 部分桌面窗口仍回传手机样式的胶囊，原算法会产生 82px 空行。
+  const simulated = { ...rect, top: 25, width: 97, left: 407 };
+  assert.equal(navigationLayout(info, simulated, spacing, true).navigationHeight, 0);
+  assert.equal(navigationLayout(info, { ...simulated, desktop: false }, spacing, true).navigationHeight, 82);
 });

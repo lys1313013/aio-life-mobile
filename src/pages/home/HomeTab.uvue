@@ -1035,7 +1035,7 @@ function trendLines(points) {
   <view class="dashboard-page" :class="themeClass('dashboard-page')">
     <!-- #ifndef WEB -->
     <!-- 保留状态栏与微信胶囊的安全空间。 -->
-    <PageHeader title="" />
+    <PageHeader title="" spacer-only />
     <!-- #endif -->
     <scroll-view :scroll-y="!quickNavDragging && !businessSorting && cardOrder.scrollEnabled()" :direction="quickNavDragging || businessSorting || !cardOrder.scrollEnabled() ? 'none' : 'vertical'" :scroll-top="cardScrollTop" @scroll="dashboardScrolled" :show-scrollbar="false" class="dashboard-scroll ui-tab-scroll" :refresher-enabled="!quickNavEditing && !businessSorting && !cardOrder.dragging.value" :refresher-triggered="refreshing" refresher-background="transparent" :refresher-default-style="refreshTheme" @refresherpulling="onTabPull" @refresherrefresh="pullRefresh"
       ><view class="dashboard-content ui-page-inset ui-tab-page-inset">

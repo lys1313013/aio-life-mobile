@@ -19,7 +19,7 @@ import LoadMore from '../../components/LoadMore.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { isDark } from '../../services/theme.ts';
-import { navigationLayout } from '../../services/navigation-layout.ts';
+import { navigationLayout, readNavigationCapsule } from '../../services/navigation-layout.ts';
 import spacing from '../../styles/spacing.json';
 import typography from '../../styles/typography.json';
 import { fetchNotes, saveNote, deleteNote, fetchNoteById, notesPageSize } from './services/notes.ts';
@@ -68,11 +68,7 @@ const skeletonColumns = computed(() => {
     card([62]), card([93, 38]), card([86]), card([94, 59]),
     card([91, 97, 67]), card([49]), card([96, 42]), card([93, 88, 54]),
   ];
-  let capsule = null;
-  // #ifdef MP-WEIXIN
-  capsule = uni.getMenuButtonBoundingClientRect();
-  // #endif
-  const { navigationHeight, statusBarHeight } = navigationLayout(viewport.value, capsule, spacing);
+  const { navigationHeight, statusBarHeight } = navigationLayout(viewport.value, readNavigationCapsule(), spacing);
   const available = viewport.value.windowHeight - navigationHeight - statusBarHeight
     - (viewport.value.safeAreaInsets?.bottom || 0) - spacing.page * 2 - spacing.floatingActionSize - spacing.detail;
   // 卡片上下内边距和页脚合计一个触控高度，笔记另有标题行。

@@ -1,10 +1,27 @@
+export function readNavigationCapsule() {
+  // #ifdef MP-WEIXIN
+  const platform = uni.getDeviceInfo().platform;
+  const desktop = platform === 'windows' || platform === 'mac' || platform === 'ohos_pc';
+  return { ...uni.getMenuButtonBoundingClientRect(), desktop };
+  // #endif
+  // #ifndef MP-WEIXIN
+  return null;
+  // #endif
+}
+
 // 几何约束：状态栏不可覆盖，导航控件至少 44px，微信胶囊按实际位置避让。
-export function navigationLayout(windowInfo, capsule, spacing) {
+export function navigationLayout(windowInfo, capsule, spacing, spacerOnly = false) {
   const statusBarHeight = Math.max(0, windowInfo.statusBarHeight || 0);
   const windowWidth = windowInfo.windowWidth || 375;
   const validCapsule = capsule && capsule.height > 0 && capsule.width > 0
     && capsule.top >= statusBarHeight && capsule.left > spacing.page
     && capsule.right <= windowWidth;
+  // 电脑微信的独立标题栏在内容窗口之外，不能把宿主返回的模拟胶囊再算进页面。
+  // 窗口从顶部开始且胶囊覆盖首行中心时，仍保留其点击区域。
+  if (capsule?.desktop && (windowInfo.screenTop > 0 || !validCapsule
+    || capsule.top >= spacing.controlMin / 2)) {
+    return { statusBarHeight: 0, navigationHeight: spacerOnly ? 0 : spacing.controlMin, rightInset: spacing.page };
+  }
   const navigationHeight = validCapsule
     ? Math.max(spacing.controlMin, capsule.height + (capsule.top - statusBarHeight) * 2)
     : 48;
@@ -42,7 +59,7 @@ export function weixinTabSafeBottom(info, spacing, previous = 0) {
 
 // 首次绘制与后续测量共用导航的换行规则，页面可在异步测量前预留正文高度。
 export function navigationContentLayout(windowInfo, capsule, spacing, options) {
-  const layout = navigationLayout(windowInfo, capsule, spacing);
+  const layout = navigationLayout(windowInfo, capsule, spacing, options.spacerOnly);
   const windowWidth = windowInfo.windowWidth || 375;
   const contentMaxWidth = options.contentMaxWidth ?? spacing.contentMax;
   const leftInset = spacing.page + Math.max(0, (windowWidth - contentMaxWidth) / 2);

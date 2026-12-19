@@ -8,7 +8,7 @@ async function loadModule(path) {
 }
 const { createPeriodSwipe } = await loadModule('src/pages/time/services/period-swipe.ts')
 const { createPeriodCache } = await loadModule('src/pages/time/services/period-cache.ts')
-const { initialTimeViewportHeight } = await loadModule('src/pages/time/services/viewport-layout.ts')
+const { initialTimeViewportHeight, timeHeaderLayout } = await loadModule('src/pages/time/services/viewport-layout.ts')
 
 test('微信首次时间轴按导航换行、胶囊和安全区占满正文，不从 44px 起跳', () => {
   for (const [windowInfo, capsule, expected] of [
@@ -113,4 +113,18 @@ test('预取失败不当作空数据，进入周期后仍可重新请求', async
   await assert.rejects(cache.get('2027-01-01', 'day'), /fixture failure/)
   assert.equal(cache.read('2027-01-01', 'day'), undefined)
   assert.deepEqual(await cache.get('2027-01-01', 'day'), [])
+})
+
+test('电脑微信原生标题栏下，时迹工具栏按内容宽度换行且首屏高度一致', async () => {
+  const { navigationContentLayout } = await loadModule('src/services/navigation-layout.ts')
+  const { default: spacing } = await loadModule('src/styles/spacing.json')
+  const capsule = { desktop: true, top: 6, height: 32, width: 156, left: 348, right: 504 }
+  for (const [windowWidth, wrap] of [[512, false], [487, true], [488, false], [820, false]]) {
+    const info = { windowWidth, windowHeight: 840, screenTop: 44, statusBarHeight: 0 }
+    const header = navigationContentLayout(info, capsule, spacing, timeHeaderLayout)
+    assert.equal(header.wrapActions, wrap)
+    assert.equal(header.headerHeight, spacing.controlMin * (wrap ? 2 : 1))
+    const tabHeight = windowWidth === 820 ? spacing.tabBarTabletHeight : spacing.tabBarHeight
+    assert.equal(initialTimeViewportHeight(info, capsule), info.windowHeight - header.headerHeight - tabHeight - spacing.detail)
+  }
 })

@@ -9,7 +9,7 @@ import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import { iconSource } from '../../services/icon-source.ts';
 import { isDark, themeClass } from '../../services/theme.ts';
-import { navigationLayout } from '../../services/navigation-layout.ts';
+import { navigationLayout, readNavigationCapsule } from '../../services/navigation-layout.ts';
 import { session, restoreSession } from '../../services/session.ts';
 import { useAppLayout } from '../../services/app-layout.ts';
 import { useWindowResize } from '../../services/window-resize.ts';
@@ -43,16 +43,12 @@ const metricTileHeight = 68;
 // 示意图、引导线和标注锚点共用一组坐标。横屏为上方指标和下方尺码入口预留高度。
 const diagram = { width: 400, height: 382, figureWidth: 184, figureHeight: 364, figureEdge: 58, labelWidth: 68, labelAnchor: 25 };
 const anatomy = computed(() => {
-  const { windowHeight, statusBarHeight, safeAreaInsets } = viewport.value;
+  const { windowHeight, safeAreaInsets } = viewport.value;
   // 竖屏为摘要和默认收起的尺码区预留空间，横屏由右栏容纳这些内容。
   const summaryHeight = compact.value ? 2 * metricTileHeight + spacing.inline : metricTileHeight;
   const detailsHeight = spacing.controlMin + spacing.inline + spacing.hairline;
   const surroundingHeight = landscape.value ? 0 : summaryHeight + detailsHeight + 2 * spacing.section;
-  let capsule = null;
-  // #ifdef MP-WEIXIN
-  capsule = uni.getMenuButtonBoundingClientRect();
-  // #endif
-  const { navigationHeight } = navigationLayout(viewport.value, capsule, spacing);
+  const { navigationHeight, statusBarHeight } = navigationLayout(viewport.value, readNavigationCapsule(), spacing);
   const availableHeight = windowHeight - navigationHeight - (statusBarHeight || 0) - (safeAreaInsets?.bottom || 0) - 2 * spacing.page;
   const heightLimit = Math.max(280, availableHeight - surroundingHeight);
   const widthLimit = contentWidth.value - (landscape.value ? sideWidth.value + spacing.section : 0);
