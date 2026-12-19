@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test');
+const { waitForMotion } = require('./support/motion');
 const { setup } = require('./qa-domains-fixtures');
 const fs = require('node:fs');
 
@@ -21,10 +22,13 @@ async function subscriptions(page) {
   };
   await page.route('**/api/membership/**', (route) => {
     const path = new URL(route.request().url()).pathname;
-    const data = path.endsWith('/stats')
-      ? { activeCount: 3, expiringCount: 1, expiringThisMonthCount: 1, monthlyAmount: 33 }
-      : state.rows;
-    return route.fulfill({ json: { code: 0, data } });
+    const data = {
+      '/api/membership/list': state.rows,
+      '/api/membership/providers': [],
+      '/api/membership/stats': { activeCount: 3, expiringCount: 1, expiredCount: 2, expiringThisMonthCount: 1, monthlyAmount: 33 },
+    }[path];
+    expect(data, path).toBeDefined();
+    return route.fulfill({ json: { code: 0, message: null, data } });
   });
   await page.route('**/api/membership', (route) => {
     const body = route.request().postDataJSON();
@@ -72,6 +76,7 @@ for (const width of [390, 768, 1440]) {
       const dialog = page.getByRole('region', { name: '编辑订阅', exact: true });
       await expect(dialog).toBeVisible();
       await expect(dialog.getByRole('textbox', { name: '名称', exact: true })).toHaveValue('模拟即将到期订阅');
+      await waitForMotion(page);
       const box = await dialog.boundingBox();
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.y).toBeGreaterThanOrEqual(0);
@@ -80,6 +85,24 @@ for (const width of [390, 768, 1440]) {
       await page.screenshot({ path: `${output}/member-${width}-${theme}-edit.png`, fullPage: true });
       await dialog.getByRole('button', { name: '取消', exact: true }).click();
       await expect(dialog).toHaveCount(0);
+      await page.getByRole('button', { name: '新增订阅', exact: true }).click();
+      const create = page.getByRole('region', { name: '新增订阅', exact: true });
+      await expect(create.getByRole('button', { name: '选择会员平台' })).toBeEnabled();
+      await waitForMotion(page);
+      const placeholderColor = theme === 'dark' ? 'rgb(160, 166, 177)' : 'rgb(98, 110, 130)';
+      await expect(create.getByText('请选择日期', { exact: true }).first()).toHaveCSS('color', placeholderColor);
+      for (const [label, text] of [['名称', '请输入订阅名称'], ['价格', '¥ 0.00'], ['当前月均', '¥ 0.00'], ['备注', '请输入备注']]) {
+        const hint = create.locator(`[aria-label="${label}"]`).getByText(text, { exact: true });
+        await expect(hint).toBeVisible();
+        await expect(hint).toHaveCSS('color', placeholderColor);
+      }
+      await page.screenshot({ path: `${output}/member-${width}-${theme}-create.png` });
+      const price = create.locator('input[aria-label="价格"]');
+      await price.fill('12.50');
+      const amounts = create.getByText('¥ 0.00', { exact: true }).filter({ visible: true });
+      await expect(amounts).toHaveCount(0);
+      await price.clear();
+      await expect(amounts).toHaveCount(2);
       expect(state.writes).toEqual([]);
     });
   }

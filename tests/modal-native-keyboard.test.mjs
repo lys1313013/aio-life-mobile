@@ -81,6 +81,7 @@ for (const platform of platforms) {
         assert.equal(binding(field, 'hold-keyboard'), undefined, file)
         if (file === 'components/FormField') {
           assert.equal(value('adjust-position', false), true)
+          assert.equal(binding(field, 'placeholder-style'), 'placeholderStyle')
           assert.equal(binding(field, 'input'), 'change')
           assert.equal(binding(field, 'blur'), 'blurInput')
         } else {

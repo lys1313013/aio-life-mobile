@@ -9,6 +9,7 @@
     "tabBackgroundColor": "#ffffff",
     "tabBorderStyle": "white",
     "surfaceColor": "#ffffff",
+    "secondaryTextColor": "#626e82",
     "overlayColor": "#ffffff",
     "skeletonColor": "#e8ecf1"
   },
@@ -22,6 +23,7 @@
     "tabBackgroundColor": "#1e1e1e",
     "tabBorderStyle": "black",
     "surfaceColor": "#1c1e22",
+    "secondaryTextColor": "#a0a6b1",
     "overlayColor": "#1c1e22",
     "skeletonColor": "#30343c"
   }
