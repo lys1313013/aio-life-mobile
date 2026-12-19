@@ -253,6 +253,12 @@
           }
         },
         {
+          "path": "wardrobe-categories",
+          "style": {
+            "navigationBarTitleText": "衣橱分类"
+          }
+        },
+        {
           "path": "membership-providers",
           "style": {
             "navigationBarTitleText": "会员平台"

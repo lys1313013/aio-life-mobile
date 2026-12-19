@@ -62,6 +62,7 @@ const nativePages = {
   "/system/user-dict": "/pages/admin/index?kind=user-dict",
   "/system/feedback": "/pages/admin/index?kind=feedback",
   "/system/config": "/pages/admin/index?kind=config",
+  "/system/wardrobe-categories": "/pages/admin/wardrobe-categories",
   "/system/membership-providers": "/pages/admin/membership-providers",
   "/system/bank-card-covers": "/pages/admin/bank-card-covers",
   "/system/storage": "/pages/admin/storage",

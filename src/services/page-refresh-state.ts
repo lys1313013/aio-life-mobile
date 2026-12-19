@@ -9,6 +9,7 @@ export function invalidatePageAfterWrite(path: string, method: string) {
   const root = path.split('?')[0].split('/')[1]
   if (root) revisions[root] = (revisions[root] || 0) + 1
   if (/^\/expense\/[^/]+\/device$/.test(path.split('?')[0])) revisions.device = (revisions.device || 0) + 1
+  if (/^\/system\/wardrobe-categories(?:\/|$)/.test(path)) revisions.wardrobe = (revisions.wardrobe || 0) + 1
   if (root === 'device') revisions.expense = (revisions.expense || 0) + 1
 }
 export function createPageFreshness() {

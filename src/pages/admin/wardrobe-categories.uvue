@@ -1,0 +1,193 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { onShow, onHide, onUnload } from '@dcloudio/uni-app'
+import MobilePage from '../../components/MobilePage.uvue'
+import PageHeader from '../../components/PageHeader.uvue'
+import PageState from '../../components/PageState.uvue'
+import AppIcon from '../../components/AppIcon.uvue'
+import FormActions from '../../components/FormActions.uvue'
+import FormField from '../../components/FormField.uvue'
+import AdaptiveModal from '../../components/AdaptiveModal.uvue'
+import ModalMotion from '../../components/ModalMotion.uvue'
+import MobileButton from '../../components/MobileButton.uvue'
+import ConfirmAction from '../../components/ConfirmAction.uvue'
+import FloatingActionButton from '../../components/FloatingActionButton.uvue'
+import { appTextColor } from '../../services/app-layout.ts'
+import { themeClass } from '../../services/theme.ts'
+import { fetchUser } from '../../services/api.ts'
+import { restoreSession, session } from '../../services/session.ts'
+import { usePageRefresh } from '../../services/page-refresh.ts'
+import iconCatalog from '../../services/icons/catalog.ts'
+import type { Draft, Preset } from './services/wardrobe-categories.ts'
+import { deletePreset, listPresets, presetTree, savePreset } from './services/wardrobe-categories.ts'
+
+const icons = [
+  { name: '无图标', key: '' },
+  { name: '衣物', key: 'ant-design:skin-outlined' },
+  { name: '上衣', key: 'mdi:tshirt-crew' },
+  { name: '鞋子', key: 'mdi:shoe-sneaker' },
+  { name: '眼镜', key: 'solar:glasses-line-duotone' },
+  { name: '手表', key: 'solar:watch-round-line-duotone' },
+]
+const authorized = computed(() => !!session.token && !!session.user?.roles?.includes('admin'))
+const rows = ref<Preset[]>([])
+const tree = computed(() => presetTree(rows.value))
+const loaded = ref(false), loading = ref(false), error = ref('')
+const modal = ref<{ close: () => void } | null>(null)
+const form = ref<Draft | null>(null), saving = ref(false), formError = ref('')
+const deleting = ref<string[]>([])
+const parents = computed(() => tree.value.filter(row => !row.parentId && row.id !== form.value?.id && !deleting.value.includes(row.id)))
+const parentLabels = computed(() => ['无父分类', ...parents.value.map(row => row.name)])
+const parentName = computed(() => parents.value.find(row => row.id === form.value?.parentId)?.name || '无父分类')
+const hasChildren = computed(() => rows.value.some(row => row.parentId === form.value?.id))
+const iconOptions = computed(() => {
+  const current = form.value?.icon
+  return current && !icons.some(row => row.key === current) ? [...icons, { name: current, key: current }] : icons
+})
+const iconName = computed(() => iconOptions.value.find(row => row.key === form.value?.icon)?.name || '无图标')
+let generation = 0, revision = 0
+function back() { uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/profile/index' }) }) }
+function invalidateRead() { revision++; loading.value = false }
+async function load() {
+  const version = ++revision
+  loading.value = true
+  error.value = ''
+  try {
+    if (!session.user) await fetchUser()
+    if (version !== revision) return
+    if (!authorized.value) throw Error('仅管理员可管理衣橱公共分类')
+    const data = await listPresets()
+    if (version !== revision || !authorized.value) return
+    rows.value = data
+    loaded.value = true
+  } catch (e) {
+    if (version === revision) error.value = e.message || '加载失败，请重试'
+  } finally {
+    if (version === revision) loading.value = false
+  }
+}
+function open(row: Preset | null = null, parentId = '') {
+  if (!authorized.value || !loaded.value || (row && deleting.value.includes(row.id))) return
+  formError.value = ''
+  form.value = { id: row?.id || '', name: row?.name || '', parentId: row?.parentId || parentId, icon: row?.icon || '', sortOrder: String(row?.sortOrder ?? 0) }
+}
+function selectParent(label: string) {
+  if (form.value) form.value.parentId = parents.value.find(row => row.name === label)?.id || ''
+}
+function selectIcon(label: string) {
+  if (form.value) form.value.icon = iconOptions.value.find(row => row.name === label)?.key || ''
+}
+async function save() {
+  if (!authorized.value || !form.value || saving.value) return
+  const current = generation
+  saving.value = true
+  formError.value = ''
+  try {
+    const parentId = form.value.parentId
+    if (parentId && !parents.value.some(row => row.id === parentId)) throw Error('请重新选择父分类')
+    const saved = await savePreset(form.value)
+    if (generation !== current) return
+    invalidateRead()
+    rows.value = [...rows.value.filter(row => row.id !== saved.id), saved]
+    form.value = null
+  } catch (e) {
+    if (current === generation) formError.value = e.message || '保存失败，请重试'
+  } finally {
+    if (current === generation) saving.value = false
+  }
+}
+async function remove(id: string) {
+  if (!authorized.value || deleting.value.includes(id) || form.value?.id === id) throw Error('请稍后重试')
+  const current = generation
+  deleting.value.push(id)
+  try {
+    await deletePreset(id)
+    if (current !== generation) return
+    invalidateRead()
+    rows.value = rows.value.filter(row => row.id !== id)
+  } finally {
+    if (current === generation) deleting.value = deleting.value.filter(value => value !== id)
+  }
+}
+function deactivate() {
+  generation++
+  invalidateRead()
+  saving.value = false
+  form.value = null
+  deleting.value = []
+}
+watch(() => session.token, () => { deactivate(); loaded.value = false; rows.value = [] }, { flush: 'sync' })
+const refreshOnShow = usePageRefresh(load, { loading: () => loading.value, error: () => error.value, keys: () => ['system'] })
+onShow(() => { restoreSession(); refreshOnShow() })
+onHide(deactivate)
+onUnload(deactivate)
+</script>
+<template>
+  <view class="preset-page">
+    <PageHeader title="衣橱公共分类" back @back="back" />
+    <MobilePage :refreshing="loading && loaded" :reserve-for-floating-action="rows.length > 0" @refresh="load()">
+      <view class="ui-page-body">
+        <PageState :loading="loading" :error="error" :has-content="loaded" :empty="loaded && !rows.length" empty-text="暂无公共分类" @retry="load()">
+          <template #loading>
+            <view v-for="n in 12" :key="n" class="preset-row ui-row">
+              <view class="placeholder" :class="themeClass('placeholder')" />
+            </view>
+          </template>
+          <view v-if="authorized">
+            <view v-for="row in tree" :key="row.id" class="preset-row ui-row" :class="[row.parentId ? 'child' : 'root', themeClass({root: !row.parentId})]">
+              <AppIcon v-if="row.icon && iconCatalog.icons[row.icon]" :name="row.icon" :size="20" />
+              <text class="preset-name" :style="appTextColor()">{{ row.name }}</text>
+              <text class="subtle" :class="themeClass('subtle')" :aria-label="'排序 ' + row.sortOrder">{{ row.sortOrder }}</text>
+              <view class="actions">
+                <MobileButton v-if="!row.parentId" icon="ant-design:plus-outlined" :label="'为' + row.name + '新增子分类'" variant="ghost" :disabled="deleting.includes(row.id)" @click="open(null,row.id)" />
+                <MobileButton icon="aio:edit-square" :label="'编辑' + row.name" variant="ghost" :disabled="deleting.includes(row.id)" @click="open(row)" />
+                <ConfirmAction :label="'删除' + row.name" :message="'删除公共分类「' + row.name + '」？所有用户将无法再选择它。'" confirm-label="删除" :trigger-disabled="deleting.includes(row.id)" :action="() => remove(row.id)" />
+              </view>
+            </view>
+          </view>
+        </PageState>
+      </view>
+      <template #fixed>
+        <FloatingActionButton v-if="authorized && loaded && !form" label="新增公共分类" @click="open()" />
+      </template>
+    </MobilePage>
+    <ModalMotion>
+      <AdaptiveModal v-if="form && authorized" ref="modal" :label="form.id ? '编辑公共分类' : '新增公共分类'" :max-width="460" :busy="saving" @close="form = null">
+        <FormField label="分类名称" v-model="form.name" required :disabled="saving" />
+        <FormField label="父分类" kind="selector" :model-value="parentName" :options="parentLabels" :disabled="saving || hasChildren" @update:model-value="selectParent" />
+        <view class="ui-field-row">
+          <FormField label="图标" compact stretch kind="selector" :model-value="iconName" :options="iconOptions.map(row => row.name)" :disabled="saving" @update:model-value="selectIcon" />
+          <FormField label="排序" compact stretch input-type="number" v-model="form.sortOrder" :disabled="saving" />
+        </view>
+        <text v-if="formError" class="form-error" role="alert">{{ formError }}</text>
+        <text class="subtle" :class="themeClass('subtle')">保存后对所有用户生效。</text>
+        <template #footer>
+          <FormActions>
+            <MobileButton label="取消" variant="quiet" :disabled="saving" @click="modal?.close()" />
+            <MobileButton label="保存" :loading="saving" @click="save" />
+          </FormActions>
+        </template>
+      </AdaptiveModal>
+    </ModalMotion>
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/skeleton';
+.preset-page { height: 100%; min-height: 0; }
+.preset-row { min-height: $space-controlMin; align-items: center; padding: $space-detail $space-inline; }
+.root { background-color: $theme-surface-light; border-radius: 10px; }
+.root-dark { background-color: $theme-surface-dark; }
+.child { padding-left: $space-overlayBlock; }
+.preset-name { @include type-style('body'); flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.actions { flex-direction: row; align-items: center; }
+.subtle { @include type-style('caption'); color: $theme-text-secondary-light; }
+.subtle-dark { color: $theme-text-secondary-dark; }
+.form-error { @include type-style('caption'); color: #d44756; }
+.placeholder { @include skeleton.metric('body', 40%); @include skeleton.pulse; }
+.placeholder-dark { @include skeleton.dark; }
+@include skeleton.motion('.placeholder');
+</style>
