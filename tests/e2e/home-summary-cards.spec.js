@@ -163,6 +163,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     fixture.data.device.items[0].id = id;
     let saved;
     const detail = { id, isPinned: 1, rating: 3, name: '设备0', spec: '完整配置', purchasePrice: null, purchaseDate: null, endDate: null, status: '1', type: '81', purchasePlace: '模拟渠道', remark: '需要保留的备注', fileId: '' };
+    const original = { ...detail };
     await page.route('**/api/*DictType/getByDictType?*', route => route.fulfill({ json: { code: 0, data: { dictDetailList: [] } } }));
     await page.route('**/api/device/' + id, async route => {
       if (route.request().method() === 'PUT') { saved = route.request().postDataJSON(); Object.assign(detail, saved); fixture.data.device.items[0].name = saved.name; }
@@ -185,9 +186,11 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     await editor.getByRole('button', { name: '保存', exact: true }).click();
     await expect(editor).toHaveCount(0);
     await expect(page.getByRole('button', { name: '查看设备已修改', exact: true })).toBeVisible();
-    expect(saved).toMatchObject({ isPinned: 1, rating: 0 });
-    expect(saved.id).toBeUndefined(); expect(saved.remark).toBe(detail.remark); expect(saved.purchasePrice).toBeNull(); expect(saved.purchaseDate).toBeNull();
+    expect(saved).toEqual({ name: '设备已修改', rating: 0 });
+    expect(detail).toEqual({ ...original, name: '设备已修改', rating: 0 });
     await page.getByRole('button', { name: '查看设备已修改', exact: true }).click();
+    await expect(editor.getByRole('switch', { name: '固定到首页' })).toHaveAttribute('aria-checked', 'true');
+    await expect(hearts).toHaveAttribute('aria-pressed', 'false');
     await editor.getByRole('button', { name: '删除设备', exact: true }).click();
     await page.getByRole('button', { name: '确定', exact: true }).click();
     await expect(editor).toHaveCount(0);
