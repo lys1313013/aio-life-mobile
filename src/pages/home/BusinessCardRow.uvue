@@ -46,7 +46,6 @@ function rowStyle() {
       </view>
       <GoalProgressRing v-if="card.key === 'goal'" :percent="cardProgress(card, item) ?? 0" :label="title(item) + '进度'" />
       <view v-else-if="card.key === 'member' && item.autoRenew === 1" class="renew-badge" :class="{ 'renew-badge-dark': isDark }" aria-label="自动续费">
-        <AppIcon name="ant-design:sync-outlined" :size="14" :color="isDark ? '#c4b5eb' : '#8067b2'" />
         <text class="renew-label" :class="{ 'text-dark': isDark }">自动</text>
       </view>
     </view>
@@ -78,10 +77,6 @@ function rowStyle() {
 .caption { @include type-style('caption'); color: #71717a; }
 .record-caption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .renew-badge {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: $space-detail;
   flex-shrink: 0;
   padding: $space-detail $space-inline;
   border-radius: 999px;

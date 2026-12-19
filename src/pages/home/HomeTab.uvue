@@ -87,6 +87,9 @@ import typography from '../../styles/typography.json'
 import { readQuickLinks } from '../../services/life-catalog.ts'
 
 const viewportWidth = ref(uni.getWindowInfo().windowWidth)
+const overviewIconSize = 18
+// 从标题间距中扣除图标点击区右侧的留白。
+const exerciseTitleStyle = { marginLeft: (spacing.inline - (spacing.controlMin - overviewIconSize) / 2) + 'px' }
 const overviewLayout = computed(() => homeLayout(viewportWidth.value))
 const overviewCardStyle = computed(() => ({ height: overviewLayout.value.overviewHeight + 'px' }))
 const quickNavEditing = ref(false)
@@ -1069,7 +1072,7 @@ function trendLines(points) {
                 ><view class="card-progress-bar"></view
               ></view><view class="stat-top" :class="{ 'stat-top-stacked': overviewLayout.stackedOverview }"
                 ><view class="stat-name"
-                  ><button hover-class="none" role="button" class="stat-icon stat-link ui-type-body" :aria-label="item.title + '图标'" @click.stop="openOverviewLink(item, item.iconClickUrl)"><LifeMenuIcon :icon="overviewVisual(item).icon" :size="18" :color="overviewVisual(item).iconColor" /></button><button hover-class="none" role="button" class="stat-title stat-link" :aria-label="item.title + '标题'" @click.stop="openOverviewLink(item, item.titleClickUrl)"><text :max-lines="1" class="stat-title-text" :class="themeClass('stat-title-text')">{{ item.title }}</text></button></view
+                  ><button hover-class="none" role="button" class="stat-icon stat-link ui-type-body" :aria-label="item.title + '图标'" @click.stop="openOverviewLink(item, item.iconClickUrl)"><LifeMenuIcon :icon="overviewVisual(item).icon" :size="overviewIconSize" :color="overviewVisual(item).iconColor" /></button><button hover-class="none" role="button" class="stat-title stat-link" :style="item.type === 'EXERCISE' ? exerciseTitleStyle : null" :aria-label="item.title + '标题'" @click.stop="openOverviewLink(item, item.titleClickUrl)"><text :max-lines="1" class="stat-title-text" :class="themeClass('stat-title-text')">{{ item.title }}</text></button></view
                 ><text :max-lines="1"
                   class="stat-value"
                   :style="{ color: item.valueColor || '' }"
