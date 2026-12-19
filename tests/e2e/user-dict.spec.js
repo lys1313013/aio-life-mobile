@@ -1,9 +1,11 @@
 const { waitForMotion } = require('./support/motion');
+const { chooseCategory, openAppearance } = require('./support/category-field');
 const { test, expect } = require('./support/test');
 const { pullDown } = require('./gestures');
 test.use({ hasTouch: true, viewport: { width: 390, height: 900 } });
 const labels = ['手机', '电脑', '平板', '手表', '耳机', '相机', '键盘', '鼠标'];
-const icons = ['mdi:cellphone', 'mdi:laptop', 'mdi:tablet', 'mdi:watch', 'mdi:headphones', 'mdi:camera', 'mdi:keyboard', 'mdi:mouse'];
+const icons = ['svg:device-smartphone', 'svg:device-laptop', 'svg:ipad', 'solar:watch-round-line-duotone',
+  'solar:headphones-round-sound-line-duotone', 'solar:camera-line-duotone', 'solar:keyboard-line-duotone', 'solar:mouse-line-duotone'];
 function fixture(count = 8) { return Array.from({ length: count }, (_, i) => ({ id: String(9223372036854775000n + BigInt(i)), preset: true, dictType: 'device_type', dictLabel: labels[i] || '模拟设备 ' + (i + 1), sortOrder: i, color: ['#397bee', '#8751e8', '#df9b23', '#2bb876'][i % 4], icon: icons[i % 8], isEnabled: i === 4 ? 0 : 1, isReadonly: i === 2 ? 1 : 0 })); }
 async function setup(page, count = 8, delay = 0) {
   const state = { rows: fixture(count), queries: [], writes: [], sorts: [], deleted: [], failSort: false, failDelete: false, failMore: false, failWrite: false, delay, sortDelay: 0, emptyMore: false };
@@ -80,6 +82,45 @@ async function bottom(page) {
   await page.mouse.wheel(0, 100000);
 }
 
+test('字典分类保留接口顺序，键盘跨屏切换时显示选中项并按类型查询', async ({ page, apiMock }, info) => {
+  const types = [
+    ['设备类型', 'device_type'], ['支出类型', 'exp_type'], ['收入类型', 'income_type'],
+    ['支付方式', 'pay_type'], ['生活用品类型', 'household_type'], ['模拟长分类名称', 'sample_type'], ['运动类型', 'exercise_type'],
+  ].map(([label, value]) => ({ label, value }));
+  const queries = [];
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'user-dict-tabs-fixture'));
+  apiMock({
+    'GET /api/user/info': ok({ id: '1', roles: ['admin'] }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/userDictType/dictTypeEnum': ok(types),
+    'GET /api/userDictData/admin/query': request => {
+      const type = new URL(request.url()).searchParams.get('dictType');
+      queries.push(type);
+      const items = type === 'device_type' ? fixture() : [{ ...fixture(1)[0], dictType: type, dictLabel: '跑步', icon: 'mdi:run' }];
+      return ok({ items, total: items.length });
+    },
+  });
+  await page.goto('/#/pages/admin/index?kind=user-dict');
+  await ready(page);
+  const tabs = page.getByRole('group', { name: '字典分类' }).getByRole('button');
+  await expect(tabs).toHaveText(types.map(type => type.label));
+  await expect(tabs.first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(tabs.last()).not.toBeInViewport();
+  await tabs.first().press('End');
+  await expect(tabs.last()).toHaveAttribute('aria-pressed', 'true');
+  await expect(tabs.last()).toBeInViewport({ ratio: 0.99 });
+  await expect(page.locator('.user-dict-title')).toHaveText('跑步');
+  await waitForMotion(page);
+  await page.screenshot({ path: info.outputPath('tabs-end.png') });
+  await tabs.last().press('Home');
+  await expect(tabs.first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(tabs.first()).toBeInViewport({ ratio: 0.99 });
+  await ready(page);
+  expect(queries).toEqual(['device_type', 'exercise_type', 'device_type']);
+});
+
 test('点击编辑、失败保留、新增与更新局部状态', async ({ page }) => {
   const state = await setup(page); await ready(page);
   expect(state.queries[0].dictType).toBe('device_type');
@@ -89,17 +130,56 @@ test('点击编辑、失败保留、新增与更新局部状态', async ({ page 
   const modal = page.getByRole('dialog', { name: '用户字典管理', exact: true });
   await expect(modal.getByRole('textbox', { name: '字典名称', exact: true })).toHaveValue('手机');
   await modal.getByRole('textbox', { name: '字典名称', exact: true }).fill('模拟修改手机');
+  const appearance = await openAppearance(page, modal);
+  const search = appearance.getByRole('textbox', { name: '搜索图标', exact: true });
+  const icon = appearance.getByRole('button', { name: '选择图标 ph:camera-duotone', exact: true });
+  const color = appearance.getByRole('button', { name: '选择颜色 #1890ff', exact: true });
+  const firstIcon = appearance.getByRole('button', { name: /^选择图标 / }).first();
+  await expect(firstIcon).toHaveAccessibleName('选择图标 svg:device-smartphone');
+  await expect(appearance.getByRole('button', { name: '选择图标 mdi:run', exact: true })).toHaveCount(0);
+  await expect(icon).toHaveCount(0);
+  await appearance.getByRole('button', { name: '全部图标', exact: true }).click();
+  await expect(icon).toHaveCount(1);
+  await appearance.getByRole('button', { name: '常用图标', exact: true }).click();
+  await expect(icon).toHaveCount(0);
+  await search.fill('不存在的模拟图标');
+  await expect(appearance.getByText('没有匹配图标', { exact: true })).toBeVisible();
+  await search.fill('  CAMERA  ');
+  await icon.click();
+  await color.click();
+  await appearance.getByRole('button', { name: '确定', exact: true }).click();
+  await expect(appearance).toHaveCount(0);
+  await expect(modal.getByRole('button', { name: '图标和颜色', exact: true })).toContainText('ph:camera-duotone');
   state.failWrite = true;
   await modal.getByRole('button', { name: '保存', exact: true }).click();
   await expect(modal.getByRole('alert')).toContainText('模拟编辑失败');
   await expect(modal.getByRole('textbox', { name: '字典名称', exact: true })).toHaveValue('模拟修改手机');
+  await openAppearance(page, modal);
+  await search.fill('CAMERA');
+  await expect(icon).toHaveAttribute('aria-pressed', 'true');
+  await expect(color).toHaveAttribute('aria-pressed', 'true');
+  await appearance.getByRole('button', { name: '清除图标', exact: true }).click();
+  await appearance.getByRole('button', { name: '选择颜色 #6366f1', exact: true }).click();
+  await appearance.getByRole('button', { name: '取消', exact: true }).click();
+  await chooseCategory(page, '字典类型', '运动类型');
+  await openAppearance(page, modal);
+  await expect(search).toHaveValue('');
+  await expect(firstIcon).toHaveAccessibleName('选择图标 mdi:run');
+  await expect(appearance.locator('.appearance-current')).toContainText('ph:camera-duotone');
+  await expect(color).toHaveAttribute('aria-pressed', 'true');
+  await appearance.getByRole('button', { name: '取消', exact: true }).click();
+  await chooseCategory(page, '字典类型', '设备类型');
+  await openAppearance(page, modal);
+  await expect(firstIcon).toHaveAccessibleName('选择图标 svg:device-smartphone');
+  await appearance.getByRole('button', { name: '取消', exact: true }).click();
   state.failWrite = false;
   await modal.getByRole('button', { name: '保存', exact: true }).click();
   await expect(modal).toHaveCount(0);
   await expect(page.locator('.user-dict-title').first()).toHaveText('模拟修改手机');
-  expect(state.queries).toHaveLength(1); expect(state.writes[1].id).toBe(fixture()[0].id);
+  expect(state.queries).toHaveLength(1);
+  expect(state.writes[1]).toMatchObject({ id: fixture()[0].id, icon: 'ph:camera-duotone', color: '#1890ff' });
   await page.getByRole('button', { name: '新增', exact: true }).click();
-  await expect(modal.locator('uni-picker[aria-label="字典类型"]')).toContainText('设备类型');
+  await expect(modal.getByRole('button', { name: '字典类型', exact: true })).toContainText('设备类型');
   await modal.getByRole('textbox', { name: '字典名称', exact: true }).fill('模拟新增设备');
   await modal.getByRole('button', { name: '保存', exact: true }).click();
   await ready(page, 9);
@@ -129,9 +209,12 @@ test('排序保存局部 loading，锁定重复操作，键盘排序可用', asy
   await page.locator('.user-dict-front').first().press('ArrowDown');
   await expect(page.locator('.user-dict-state [role="status"]')).toHaveCount(1);
   await expect(page.getByRole('button', { name: '新增', exact: true })).toBeDisabled();
+  const otherType = page.getByRole('button', { name: '运动类型', exact: true });
+  await expect(otherType).toBeDisabled();
   await page.locator('.user-dict-front').first().press('ArrowDown');
   expect(state.sorts).toHaveLength(1);
   await expect(page.locator('.user-dict-state [role="status"]')).toHaveCount(0);
+  await expect(otherType).toBeEnabled();
   await expect(page.locator('.user-dict-title').nth(1)).toHaveText('手机');
 });
 
@@ -173,6 +256,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   const state = await setup(page); await ready(page);
   await expect(page.locator('.user-dict-row').nth(2)).toHaveAttribute('class', /user-dict-row/);
+  await expect(page.locator('.user-dict-icon .category-icon-image')).toHaveCount(icons.length);
   await expect(page.locator('.user-dict-row').nth(4)).toContainText('禁用');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath('list.png') });
@@ -184,8 +268,23 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
   await swipe(page, 4, 110); await page.waitForTimeout(500);
   await page.locator('.user-dict-front').nth(2).click();
   await expect(page.getByRole('dialog')).toBeVisible();
+  await waitForMotion(page);
   await page.screenshot({ path: info.outputPath('edit.png') });
-  await page.getByRole('button', { name: '取消', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '用户字典管理', exact: true });
+  const modal = await openAppearance(page, editor);
+  await expect(modal.locator('.appearance-current .category-icon-image')).toBeVisible();
+  await waitForMotion(page);
+  await page.screenshot({ path: info.outputPath('dict-presets.png') });
+  await modal.getByRole('button', { name: '自定义图标与颜色值', exact: true }).click();
+  const colorField = modal.getByRole('textbox', { name: '颜色值', exact: true });
+  await expect(colorField).toHaveValue(fixture()[2].color);
+  await expect(modal.getByRole('textbox', { name: '图标代码', exact: true })).toHaveValue(fixture()[2].icon);
+  await colorField.scrollIntoViewIfNeeded();
+  await waitForMotion(page);
+  await page.screenshot({ path: info.outputPath('dict-appearance.png') });
+  await modal.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(modal).toHaveCount(0);
+  await editor.getByRole('button', { name: '取消', exact: true }).click();
   const before = await page.locator('.user-dict-list').boundingBox(); state.delay = 600;
   await pullDown(page, '.mobile-page-scroll');
   await expect.poll(() => state.queries.length).toBe(2);

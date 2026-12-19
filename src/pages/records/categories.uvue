@@ -10,7 +10,7 @@ import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { computed, getCurrentInstance, ref, watch } from 'vue';
 import { onHide, onResize, onShow, onUnload } from '@dcloudio/uni-app';
 import CategoryIcon from '../../components/CategoryIcon.uvue';
-import CategoryAppearancePicker from './CategoryAppearancePicker.uvue';
+import CategoryAppearancePicker from '../../components/CategoryAppearancePicker.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
@@ -28,6 +28,7 @@ import { displayError } from '../../services/display-error.ts';
 import { session } from '../../services/session.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import {
+  categoryChanges,
   categoryPageSize,
   fetchCategoryTypes,
   fetchCategoryPage,
@@ -37,6 +38,7 @@ import {
 const modalMotion0 = ref<{ close: () => void } | null>(null);
 
 const pager = ref(null);
+let originalCategory: Record<string, any> | null = null;
 const categoryCache = ref<Record<string, any>>({});
 const rows = ref<any[]>([]),
   types = ref<any[]>([]),
@@ -276,6 +278,7 @@ function open(item = null) {
   dismissRemoval();
   saved.value = false;
   formError.value = '';
+  originalCategory = item ? { ...item } : null;
   form.value = item
     ? { ...item, sortOrder: String(item.sortOrder ?? 0) }
     : {
@@ -297,7 +300,7 @@ async function save() {
     return;
   }
   const sort = Number(form.value.sortOrder);
-  if (!Number.isInteger(sort) || sort < 0) {
+  if (!String(form.value.sortOrder ?? '').trim() || !Number.isInteger(sort) || sort < 0) {
     formError.value = '排序必须是非负整数';
     return;
   }
@@ -305,7 +308,9 @@ async function save() {
   formError.value = '';
   try {
     if (!saved.value) {
-      await scope.wait(saveCategory({ ...form.value, sortOrder: sort }));
+      const draft = { ...form.value, sortOrder: sort };
+      const changes = originalCategory ? categoryChanges(originalCategory, draft) : draft;
+      if (!originalCategory || Object.keys(changes).length > 1) await scope.wait(saveCategory(changes));
       saved.value = true;
     }
     await load();
@@ -358,7 +363,7 @@ async function toggle(item, enabled: boolean) {
   pending[item.id] = target;
   try {
     // 即使暂时离开页面，也在同一会话内接收实际写入结果。
-    await saveCategory({ ...item, isEnabled: target });
+    await saveCategory({ id: item.id, isEnabled: target });
     if (pending !== pendingStatus.value || owner !== session.token) return;
     commitRowChange(selectedType, item, target);
   } catch (e) {
@@ -424,11 +429,15 @@ async function move(id: string, offset: number) {
       if (ordered[i].isReadonly === 1) continue;
       if (ordered[i].sortOrder !== i * 10) {
         const row = ordered[i];
-        await scope.wait(saveCategory({ id: row.id, dictType: row.dictType, templateId: row.templateId, sortOrder: i * 10 }));
+        await scope.wait(saveCategory({ id: row.id, sortOrder: i * 10 }));
       }
     }
     // 同步已保存的顺序，避免并发刷新使表单回填旧排序。
-    if (form.value?.id === id) form.value = { ...form.value, sortOrder: String((index + offset) * 10) };
+    if (form.value?.id === id) {
+      const sortOrder = (index + offset) * 10;
+      form.value = { ...form.value, sortOrder: String(sortOrder) };
+      if (originalCategory) originalCategory.sortOrder = sortOrder;
+    }
     await load();
     if (error.value) formError.value = error.value;
   } catch (e) {
@@ -449,7 +458,7 @@ function cannotMove(offset: number) {
     <view class="categories-page ui-page-body" :class="{ 'categories-page-dark': isDark }">
       <PageHeader title="通用分类" back :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
         <template #actions>
-          <FilterTrigger label="筛选通用分类" :open="filtersOpen" :active="statusFilter !== '全部'"
+          <FilterTrigger navigation label="筛选通用分类" :open="filtersOpen" :active="statusFilter !== '全部'"
             :description="'状态：' + statusFilter" @click="openFilters" />
         </template>
       </PageHeader>
@@ -522,7 +531,7 @@ function cannotMove(offset: number) {
         ><FormField :required="isRequired('recordCategory', 'dictLabel')" label="名称" v-model="form.dictLabel" /><FormField
           label="分类标识"
           v-model="form.dictValue" />
-        <CategoryAppearancePicker v-model:icon="form.icon" v-model:color="form.color" :disabled="saving || moving" />
+        <CategoryAppearancePicker :dict-type="form.dictType || type" v-model:icon="form.icon" v-model:color="form.color" :disabled="saving || moving" />
         <view class="ui-field-row">
           <FormField compact stretch label="排序" input-type="number" v-model="form.sortOrder" />
           <FormField compact stretch label="状态" kind="selector" :model-value="form.isEnabled === 0 ? '停用' : '启用'" :options="['启用', '停用']" @update:model-value="form.isEnabled = $event === '停用' ? 0 : 1" />

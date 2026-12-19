@@ -2,7 +2,7 @@
 import AppIcon from './AppIcon.uvue';
 import { themePalette } from '../services/theme.ts';
 
-defineProps<{ label: string; open?: boolean; active?: boolean; description?: string; disabled?: boolean }>();
+defineProps<{ label: string; navigation?: boolean; open?: boolean; active?: boolean; description?: string; disabled?: boolean }>();
 defineEmits(['click']);
 </script>
 
@@ -10,7 +10,7 @@ defineEmits(['click']);
   <button class="filter-trigger" :class="{ 'filter-trigger-disabled': disabled }" role="button" hover-class="none" :aria-label="label"
     :aria-expanded="!!open" :aria-description="active ? (description || '已启用筛选') : undefined" :disabled="disabled"
     @click="$emit('click')">
-    <AppIcon name="ant-design:filter-outlined" :color="active ? themePalette().accentColor : undefined" />
+    <AppIcon :navigation="navigation" :name="navigation ? 'lucide:funnel' : 'ant-design:filter-outlined'" :color="active ? themePalette().accentColor : undefined" />
     <view v-if="active" class="filter-trigger-dot" :style="{ backgroundColor: themePalette().accentColor }" aria-hidden="true" />
   </button>
 </template>

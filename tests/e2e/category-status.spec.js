@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test');
+const { openAppearance } = require('./support/category-field');
 const { waitForMotion } = require('./support/motion');
 const spacing = require('../../src/styles/spacing.json');
 
@@ -35,6 +36,52 @@ async function open(page, apiMock, handlers) {
 const toggle = (page, name) => page.getByRole('switch', { name: '启用分类：' + name, exact: true });
 const row = (page, name) => page.locator('.category-row').filter({ has: toggle(page, name) });
 
+test('通用分类按字典推荐常用图标，搜索支持中文名称和完整编号', async ({ page, apiMock }, info) => {
+  const cases = [
+    ['exercise_type', '运动类型', 'mdi:run', '跑步'],
+    ['device_type', '设备类型', 'svg:device-smartphone', '手机'],
+    ['exp_type', '支出类型', 'mdi:food', '餐饮'],
+    ['income_type', '收入类型', 'mdi:briefcase', '工资'],
+    ['pay_type', '支付方式', 'mdi:cash', '现金'],
+    ['sample_type', '其他类型', 'mdi:tag', '标签'],
+  ];
+  await open(page, apiMock, {
+    'GET /api/userDictType/dictTypeEnum': ok(cases.map(([value, label]) => ({ value, label }))),
+    'GET /api/userDictData/query': request => {
+      const dictType = new URL(request.url()).searchParams.get('dictType');
+      const items = dictType === 'exercise_type' ? exercise : [{ ...device, dictType, dictLabel: dictType }];
+      return ok({ items, total: items.length });
+    },
+  });
+  for (const [type, title, icon, label] of cases) {
+    if (type !== 'exercise_type') {
+      await page.getByRole('button', { name: title, exact: true }).click();
+      await expect(toggle(page, type)).toBeChecked();
+    }
+    await page.getByRole('button', { name: '新增分类', exact: true }).click();
+    const editor = page.getByRole('dialog', { name: '新增分类', exact: true });
+    const field = editor.getByRole('button', { name: '图标和颜色', exact: true });
+    const dialog = await openAppearance(page, editor);
+    const buttons = dialog.getByRole('button', { name: /^选择图标 / });
+    await expect(buttons.first()).toHaveAccessibleName('选择图标 ' + icon);
+    await waitForMotion(page);
+    await page.screenshot({ path: info.outputPath(type + '.png') });
+    const search = dialog.getByRole('textbox', { name: '搜索图标', exact: true });
+    await search.fill(label);
+    const choice = dialog.getByRole('button', { name: '选择图标 ' + icon, exact: true });
+    await choice.click();
+    await expect(choice).toHaveAttribute('aria-pressed', 'true');
+    await search.fill('  SVG:AB-WHEEL ');
+    await expect(buttons).toHaveCount(1);
+    await expect(buttons.first()).toHaveAccessibleName('选择图标 svg:ab-wheel');
+    await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(field).toContainText('使用颜色标记');
+    await editor.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(editor).toHaveCount(0);
+  }
+});
+
 // 分别比较开关两侧实际绘制的像素，包含分类图标、名称和两个操作图标。
 async function rowAppearance(category) {
   // 等待开关和分页动画结束后比较像素，保存请求在断言结束前仍由用例控制。
@@ -61,6 +108,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await open(page, apiMock, {
       'PUT /api/userDictData': async request => {
         const { id, isEnabled } = request.postDataJSON();
+        expect(request.postDataJSON()).toEqual({ id, isEnabled });
         writes.push({ id, isEnabled });
         if (id === exercise[0].id && writes.filter(write => write.id === id).length === 1) {
           await first.promise;

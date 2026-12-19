@@ -14,6 +14,7 @@ import PageState from '../../components/PageState.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import FormField from '../../components/FormField.uvue';
+import CategoryField from '../../components/CategoryField.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import CategoryIcon from '../../components/CategoryIcon.uvue';
 import catalog from '../../services/icons/catalog.ts';
@@ -131,22 +132,17 @@ const shown = computed(() => {
     (searchQuery.value || !row.parentId || !collapsed.value.includes(row.parentId)),
   );
 });
-const parents = computed(() => [
-  { id: '', name: rows.value.some(row => !row.parentId && row.name === '无') ? '无父分类' : '无' },
-  ...rows.value.filter(
-    (row) =>
-      !row.parentId &&
-      row.id !== form.value.id &&
-      !rows.value.some((child) => child.parentId === form.value.id),
-  ),
-]);
-const parentName = computed(
-  () => parents.value.find((row) => row.id === form.value.parentId)?.name || parents.value[0].name,
-);
-function selectParent(value) {
-  const id = parents.value.find((row) => row.name === value)?.id || '';
-  form.value.parentId = id || null;
-  form.value.inheritParent = false;
+const canInheritParent = computed(() => !admin.value && original.value && !privateCategory(original.value));
+const parents = computed(() => {
+  const options = form.value.id && hasChildren(form.value) ? [] :
+    rows.value.filter(row => !row.parentId && row.id !== form.value.id);
+  if (canInheritParent.value) options.push({ id: 'inherit', name: '跟随公共分类' });
+  return options;
+});
+const emptyParentLabel = computed(() => parents.value.some(row => row.name === '无') ? '无父分类' : '无');
+function selectParent(id: string) {
+  form.value.inheritParent = id === 'inherit';
+  form.value.parentId = form.value.inheritParent ? null : id || null;
 }
 onLoad((options) => {
   admin.value = options?.admin === '1';
@@ -509,18 +505,17 @@ function privateCategory(row) {
           <CategoryIcon :icon="form.icon" :color="form.color" :size="28" />
           <text class="category-preview-name" :class="themeClass('category-preview-name')">{{ form.name || '新分类' }}</text>
         </view>
-        <FormField appearance="soft" :required="isRequired('category', 'name')" label="分类名称" display-label="名称" v-model="form.name" :disabled="saving" />
-        <FormField
-          appearance="soft"
+        <FormField :required="isRequired('category', 'name')" label="分类名称" display-label="名称" v-model="form.name" :disabled="saving" />
+        <CategoryField
           label="上级分类"
           display-label="父分类"
-          kind="selector"
-          :model-value="parentName"
-          :options="parents.map((row) => row.name)"
+          :model-value="canInheritParent && form.inheritParent ? 'inherit' : form.parentId"
+          :options="parents"
+          :empty-label="emptyParentLabel"
           :disabled="saving"
           @update:model-value="selectParent"
         />
-        <FormField appearance="soft" :required="isRequired('category', 'color')" label="颜色">
+        <FormField :required="isRequired('category', 'color')" label="颜色">
           <template #labelAction>
             <button hover-class="none" role="button" class="category-inline-action" :class="themeClass('category-inline-action')" :disabled="saving" :aria-expanded="showColorValue" aria-label="自定义颜色" @click="showColorValue = !showColorValue">
               <view class="category-current-color" :style="{ backgroundColor: form.color }" />
@@ -535,8 +530,8 @@ function privateCategory(row) {
             </button>
           </view>
         </FormField>
-        <FormField v-if="showColorValue" appearance="soft" label="自定义颜色值" v-model="form.color" placeholder="#1890ff" :disabled="saving" />
-        <FormField appearance="soft" label="图标">
+        <FormField v-if="showColorValue" label="自定义颜色值" v-model="form.color" placeholder="#1890ff" :disabled="saving" />
+        <FormField label="图标">
           <view class="category-icon-control" :class="themeClass('category-icon-control')">
             <button hover-class="none" role="button" class="category-icon-trigger" :disabled="saving" aria-label="选择分类图标" @click="openIconPicker">
               <CategoryIcon :icon="form.icon" :color="form.color" />
@@ -547,7 +542,7 @@ function privateCategory(row) {
             <MobileButton v-if="form.icon" label="清除图标" icon="ant-design:close-outlined" variant="quiet" :disabled="saving" @click="form.icon = ''" />
           </view>
         </FormField>
-        <FormField v-if="showIconValue" appearance="soft" label="图标名称" v-model="form.icon" placeholder="如 lucide:book-open" :disabled="saving" />
+        <FormField v-if="showIconValue" label="图标名称" v-model="form.icon" placeholder="如 lucide:book-open" :disabled="saving" />
         <view class="category-toggles">
           <view class="category-toggle">
             <text class="category-toggle-label" :class="themeClass('category-toggle-label')">显示时长统计卡</text>
@@ -563,8 +558,8 @@ function privateCategory(row) {
           <text class="category-description-summary" :class="themeClass('category-description-summary')">{{ form.description ? '已填写' : '选填' }}</text>
           <AppIcon :name="showDescription ? 'ant-design:up-outlined' : 'ant-design:down-outlined'" :size="12" />
         </button>
-        <FormField v-if="showDescription" appearance="soft" label="描述" hide-label kind="textarea" v-model="form.description" :disabled="saving" />
-        <FormField v-if="admin" appearance="soft" label="排序" :model-value="String(form.sortOrder || 0)" input-type="number" :disabled="saving" @update:model-value="(value) => (form.sortOrder = Number(value))" />
+        <FormField v-if="showDescription" textarea-size="compact" label="描述" hide-label kind="textarea" v-model="form.description" :disabled="saving" />
+        <FormField v-if="admin" label="排序" :model-value="String(form.sortOrder || 0)" input-type="number" :disabled="saving" @update:model-value="(value) => (form.sortOrder = Number(value))" />
         <text v-if="editorError" class="category-error ui-mb-section ui-type-body" role="alert">{{ editorError }}</text>
       </view>
       <template #footer><FormActions>
@@ -577,7 +572,7 @@ function privateCategory(row) {
       </FormActions></template>
     </AdaptiveModal></ModalMotion>
     <ModalMotion><AdaptiveModal v-if="opened && iconPickerOpen" label="选择分类图标" show-close :max-width="520" :content-key="iconSearch" @close="iconPickerOpen = false">
-      <FormField appearance="soft" label="搜索图标" :model-value="iconSearch" placeholder="输入图标名称，如 book" @update:model-value="(value) => (iconSearch = value)" />
+      <FormField label="搜索图标" :model-value="iconSearch" placeholder="输入图标名称，如 book" @update:model-value="(value) => (iconSearch = value)" />
       <view class="category-icon-grid">
         <button hover-class="none" role="button" v-for="icon in filteredIcons" :key="icon" class="category-icon-option" :class="[{ 'category-icon-selected': form.icon === icon }, themeClass('category-icon-option')]" :aria-label="'选择图标 ' + icon" :aria-pressed="form.icon === icon" @click="selectIcon(icon)">
           <CategoryIcon :icon="icon" :color="form.color" :size="24" />

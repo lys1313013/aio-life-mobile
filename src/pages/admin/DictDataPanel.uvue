@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { computed, onUnmounted, ref } from 'vue';
-import AppIcon from '../../components/AppIcon.uvue';
+import CategoryField from '../../components/CategoryField.uvue';
 import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import PageState from '../../components/PageState.uvue';
@@ -19,9 +19,10 @@ const keyword = ref(''), type = ref(''), sort = ref('默认'), descending = ref(
 const selected = ref<any>(null), showingDetails = ref(false), removing = ref(false);
 const actionBusy = computed(() => props.loading || props.busy || removing.value);
 let timer: ReturnType<typeof setTimeout> | undefined;
-const typeLabels = computed(() => ['全部类型', ...props.options.map(option => option.label + ' · ' + option.type)]);
-const selectedType = computed(() => props.options.find(option => option.type === type.value));
-const typeIndex = computed(() => selectedType.value ? props.options.indexOf(selectedType.value) + 1 : 0);
+// 查询使用类型编码，编辑时才使用类型 ID。展示名允许重复。
+const typeOptions = computed(() => props.options.map(option => ({
+  id: option.type, name: option.label + ' · ' + option.type,
+})));
 const sortFields = { '展示值': 'dictLabel', '实际值': 'dictValue', '字典名称': 'dictName', '字典类型': 'dictType', '排序': 'sortOrder', '状态': 'isEnabled', '备注': 'remark', '更新时间': 'updateTime' };
 const details = computed(() => selected.value ? [
   ['实际值', selected.value.dictValue ?? '—'],
@@ -43,8 +44,8 @@ function input(value: string) {
   clearTimeout(timer);
   timer = setTimeout(search, 300);
 }
-function selectType(event) {
-  type.value = props.options[Number(event.detail.value) - 1]?.type || '';
+function selectType(value: string) {
+  type.value = value;
   search();
 }
 function reset() {
@@ -87,18 +88,13 @@ onUnmounted(() => clearTimeout(timer));
       <MobileButton v-if="keyword || type" label="重置筛选" icon="ant-design:close-outlined" variant="ghost" @click="reset" />
     </view>
     <view class="dict-toolbar">
-      <picker class="dict-type-picker" mode="selector" aria-label="字典类型筛选" :value="typeIndex" :range="typeLabels" @change="selectType">
-        <view class="dict-type-control">
-          <text class="dict-filter-name">{{ selectedType?.label || '全部类型' }}</text>
-          <AppIcon name="ant-design:down-outlined" :size="12" />
-          <text v-if="type" class="dict-type-code" :class="themeClass('dict-muted')">{{ type }}</text>
-        </view>
-      </picker>
+      <CategoryField label="字典类型筛选" hide-label compact stretch :model-value="type"
+        :options="typeOptions" empty-label="全部类型" @update:model-value="selectType" />
       <text class="dict-count" :class="themeClass('dict-muted')">{{ error ? '加载失败' : loading && !rows.length ? '查询中…' : '共 ' + total + ' 条' }}</text>
       <MobileButton label="排序设置" icon="ant-design:setting-outlined" variant="ghost" @click="showSort = !showSort" />
     </view>
     <view v-if="showSort" class="dict-sort">
-      <FormField label="排序" compact stretch kind="selector" :model-value="sort" @update:model-value="sort = $event; search()" :options="['默认', ...Object.keys(sortFields)]" />
+      <CategoryField label="排序" compact stretch :model-value="sort" @update:model-value="sort = $event; search()" :options="['默认', ...Object.keys(sortFields)]" />
       <MobileButton :label="descending ? '降序' : '升序'" :icon="descending ? 'ant-design:arrow-down-outlined' : 'ant-design:arrow-up-outlined'" variant="ghost" :disabled="sort === '默认'" @click="descending = !descending; search()" />
     </view>
     <PageState :loading="loading" :error="error" :empty="!rows.length" :has-content="!!rows.length" :empty-text="keyword || type ? '没有匹配的字典数据' : '暂无字典数据'" @retry="emit('retry')">
@@ -152,16 +148,12 @@ onUnmounted(() => clearTimeout(timer));
 @use '../../styles/spacing-tokens' as *;
 .dict-panel { gap: $space-detail; color: #27272a; }
 .dict-panel-dark { color: #eeeeef; }
-.dict-search, .dict-toolbar, .dict-type-control, .dict-sort, .dict-row, .dict-row-content { flex-direction: row; align-items: center; }
+.dict-search, .dict-toolbar, .dict-sort, .dict-row, .dict-row-content { flex-direction: row; align-items: center; }
 .dict-search { border-radius: 10px; background-color: #fff; overflow: hidden; }
 .dict-search-input { @include type-style('body'); width: 100%; min-width: 0; height: $space-controlMin; color: #27272a; }
 .dict-search-input-dark { color: #eeeeef; }
 .dict-search-dark { background-color: #1c1e22; }
 .dict-toolbar { gap: $space-detail; }
-.dict-type-picker { flex: 1; min-width: 0; }
-.dict-type-control { gap: $space-inline; min-height: $space-controlMin; }
-.dict-filter-name { @include type-style('body-strong'); flex-shrink: 0; }
-.dict-type-code { @include type-style('caption'); color: $text-secondary-light; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .dict-count { @include type-style('caption'); color: $text-secondary-light; flex-shrink: 0; }
 .dict-sort { gap: $space-inline; align-items: flex-end; margin-bottom: $space-inline; }
 .dict-list { background-color: #fff; border-radius: 8px; overflow: hidden; }

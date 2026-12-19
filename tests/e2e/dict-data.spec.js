@@ -1,10 +1,12 @@
 const { test, expect } = require('./support/test');
 const fs = require('node:fs');
+const { chooseCategory } = require('./support/category-field');
+const { waitForMotion } = require('./support/motion');
 const out = 'artifacts/dict-data-a';
 fs.mkdirSync(out, { recursive: true });
 const row = (i, type = 'bank') => ({id: String(9223372036854775000n + BigInt(i)), dictTypeId:type === 'bank'?'91':'92', dictLabel: type === 'bank' ? '模拟银行 ' + i : '模拟设备状态 ' + i, dictValue:'CODE_' + i, dictType:type, dictName:type === 'bank'?'银行':'设备状态', sortOrder:i, isEnabled:i % 2 ? 1:0, remark:i === 1?'用于验证备注换行和信息密度的模拟说明。':'', updateTime:'2026-10-05 10:20:30'});
 async function setup(page) {
-  const state = { requests:[], failMore:false, delay:0, emptyMore:false, writes:[], changes:[], failWrite:false, deleted:[] };
+  const state = { requests:[], failMore:false, pending:null, emptyMore:false, writes:[], changes:[], failWrite:false, deleted:[] };
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1',JSON.stringify({type:'string',data:'dict-data-fixture'})));
   await page.route('**/api/user/info',r=>r.fulfill({json:{code:0,data:{id:'9001',roles:['admin']}}}));
   await page.route('**/api/auth/secondary-lock/menus',r=>r.fulfill({json:{code:0,data:[]}}));
@@ -12,7 +14,7 @@ async function setup(page) {
   await page.route('**/api/sysDictType/query?*',r=>r.fulfill({json:{code:0,data:{items:[{id:'91',dictName:'银行',dictType:'bank'},{id:'92',dictName:'设备状态',dictType:'device_status'}],total: 2}}}));
   await page.route('**/api/sysDictData/query?*',async r=>{
     const q=Object.fromEntries(new URL(r.request().url()).searchParams); state.requests.push(q);
-    const delay=state.delay; if(delay) await new Promise(resolve=>setTimeout(resolve,delay));
+    if (state.pending) await state.pending;
     if(q.page==='2' && state.failMore) return r.fulfill({json:{code:1,message:'模拟分页失败'}});
     const type=q.dictType||'device_status';
     const items=q.dictLabel ? (q.dictLabel==='不存在'?[]:[row(1,type)]) : q.page==='1'?Array.from({length:20},(_,i)=>row(i+1,type)):state.emptyMore?[]:[row(20,type),row(21,type),row(22,type)];
@@ -30,50 +32,46 @@ async function setup(page) {
   await expect(page.locator('.dict-row')).toHaveCount(20);
   return state;
 }
-async function pick(page, label, value) {
-  const picker = page.locator(`uni-picker[aria-label="${label}"]`);
-  const labels = ['全部类型', '银行 · bank', '设备状态 · device_status'];
-  const current = (await picker.innerText()).replace(/[·\s]/g,'');
-  const previous = labels.findIndex(label => label.replace(/[·\s]/g,'') === current);
-  await picker.click();
-  if (await page.locator('.uni-picker-select:visible').count()) {
-    await page.locator('.uni-picker-select:visible').getByText(value,{exact:true}).click();
-  } else {
-    await page.waitForTimeout(350);
-    const box = await page.locator('.uni-picker-view-indicator').boundingBox();
-    const x=box.x+box.width/2, y=box.y+box.height/2;
-    const delta=labels.indexOf(value)-previous;
-    const cdp=await page.context().newCDPSession(page);
-    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
-    for(let i=1;i<=8;i++) {
-      await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y-box.height*delta*i/8}]});
-      await page.waitForTimeout(50);
-    }
-    await page.waitForTimeout(200);
-    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-    await page.waitForTimeout(350);
-    await page.locator('.uni-picker-action-confirm:visible').click();
-    await cdp.detach();
-  }
+function deferQuery(state) {
+  let release;
+  state.pending = new Promise(resolve => { release = resolve; });
+  return () => { state.pending = null; release(); };
 }
 async function bottom(page) {
-  const scroller=page.locator('.mobile-page-scroll .uni-scroll-view').last();
-  // uni-app H5 的首次 scrolltolower 有 200ms 节流，避免在页面初始化窗口内滚到底。
-  await expect.poll(() => page.evaluate(() => performance.now())).toBeGreaterThan(200);
-  await scroller.evaluate(el=>{el.scrollTop=el.scrollHeight});
+  const scroller = page.locator('.mobile-page-scroll .uni-scroll-view[style]').first();
+  await waitForMotion(page);
+  await scroller.hover();
+  // 每次都离开底部再触底，不能用失败提示或新增条目渲染后的高度判断上一次滚动。
+  if (await scroller.evaluate(el => el.scrollTop > 0)) {
+    await page.mouse.wheel(0, -20000);
+    await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBe(0);
+  }
+  const bottomBeforeLoad = await scroller.evaluate(el => el.scrollHeight - el.clientHeight);
+  expect(bottomBeforeLoad).toBeGreaterThan(0);
+  await page.mouse.wheel(0, 20000);
+  await expect.poll(() => scroller.evaluate((el, previous) =>
+    Math.min(previous, el.scrollHeight - el.clientHeight) - el.scrollTop, bottomBeforeLoad,
+  )).toBeLessThan(1);
 }
 test('类型即时筛选、搜索、旧请求隔离、重置、新增默认类型',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   const state=await setup(page);
-  state.delay=2500;
-  await pick(page,'字典类型筛选','银行 · bank');
-  await expect.poll(()=>state.requests.at(-1).dictType).toBe('bank');
-  state.delay=0;
-  await pick(page,'字典类型筛选','设备状态 · device_status');
-  await expect(page.locator('.dict-title').first()).toHaveText('模拟设备状态 1');
-  await page.waitForTimeout(2600);
-  await expect(page.locator('.dict-title').first()).toHaveText('模拟设备状态 1');
-  await pick(page,'字典类型筛选','银行 · bank');
+  const release = deferQuery(state);
+  try {
+    await chooseCategory(page,'字典类型筛选','银行 · bank');
+    await expect.poll(()=>state.requests.at(-1).dictType).toBe('bank');
+    state.pending = null;
+    await chooseCategory(page,'字典类型筛选','设备状态 · device_status');
+    await expect(page.locator('.dict-title').first()).toHaveText('模拟设备状态 1');
+    const stale = page.waitForResponse(response => new URL(response.url()).searchParams.get('dictType') === 'bank');
+    release();
+    await (await stale).finished();
+    await waitForMotion(page);
+    await expect(page.locator('.dict-title').first()).toHaveText('模拟设备状态 1');
+  } finally {
+    release();
+  }
+  await chooseCategory(page,'字典类型筛选','银行 · bank');
   await expect(page.locator('.dict-title').first()).toHaveText('模拟银行 1');
   await page.getByRole('textbox',{name:'展示值',exact:true}).fill('不存在');
   await expect(page.getByText('没有匹配的字典数据',{exact:true})).toBeVisible();
@@ -81,14 +79,14 @@ test('类型即时筛选、搜索、旧请求隔离、重置、新增默认类�
   await page.getByRole('button',{name:'重置筛选',exact:true}).click();
   await expect(page.locator('.dict-row')).toHaveCount(20);
   expect(state.requests.at(-1)).toEqual({page:'1',pageSize:'20'});
-  await pick(page,'字典类型筛选','银行 · bank');
+  await chooseCategory(page,'字典类型筛选','银行 · bank');
   await expect(page.locator('.dict-title').first()).toHaveText('模拟银行 1');
   await expect(page.locator('.dict-group')).toHaveCount(0);
   await expect(page.locator('.uni-picker-action-confirm:visible')).toHaveCount(0);
   await page.screenshot({path:`${out}/390-light-bank.png`});
   await page.getByRole('button',{name:'新增',exact:true}).click();
   const modal=page.getByRole('dialog');
-  await expect(modal.locator('uni-picker[aria-label="字典类型"]')).toContainText('银行');
+  await expect(modal.getByRole('button',{name:'字典类型',exact:true})).toContainText('银行');
   await modal.getByRole('textbox',{name:'实际值',exact:true}).fill('TEST');
   await modal.getByRole('textbox',{name:'展示值',exact:true}).fill('模拟新增');
   await modal.getByRole('button',{name:'保存',exact:true}).click();
@@ -102,19 +100,26 @@ test('实际触底、请求去重、失败重试、跨页去重和末页停止',
   await expect(page.getByText('模拟分页失败',{exact:true})).toBeVisible();
   await expect(page.locator('.dict-row')).toHaveCount(20);
   expect(state.requests.filter(q=>q.page==='2')).toHaveLength(1);
-  state.failMore=false;state.delay=200;
-  await page.getByRole('button',{name:'重试加载',exact:true}).click();
-  await bottom(page);
+  state.failMore=false;
+  const release = deferQuery(state);
+  try {
+    await page.getByRole('button',{name:'重试加载',exact:true}).click();
+    await expect(page.getByRole('status',{name:'正在加载更多'})).toBeVisible();
+    await bottom(page);
+  } finally {
+    release();
+  }
   await expect(page.locator('.dict-row')).toHaveCount(22);
   expect(state.requests.filter(q=>q.page==='2')).toHaveLength(2);
-  await bottom(page);await page.waitForTimeout(350);
+  await bottom(page);
   expect(state.requests.some(q=>q.page==='3')).toBe(false);
 });
 test('空分页后停止请求',async({page})=>{
   const state=await setup(page);state.emptyMore=true;
   await bottom(page);
   await expect.poll(()=>state.requests.length).toBe(2);
-  await page.waitForTimeout(200);await bottom(page);await page.waitForTimeout(200);
+  await expect(page.getByRole('button',{name:'查询',exact:true})).toBeEnabled();
+  await bottom(page);
   expect(state.requests.length).toBe(2);
   await expect(page.locator('.dict-row')).toHaveCount(20);
 });
@@ -155,7 +160,7 @@ test('单行详情保留完整信息，更多菜单编辑及删除失败恢复',
   await editor.getByRole('textbox',{name:'展示值',exact:true}).fill('模拟修改');
   await editor.getByRole('button',{name:'保存',exact:true}).click();
   await expect.poll(()=>state.changes.length).toBe(1);
-  expect(state.changes[0]).toMatchObject({method:'PUT',id:row(1).id,body:{dictLabel:'模拟修改',dictTypeId:'92'}});
+  expect(state.changes[0]).toEqual({method:'PUT',id:row(1).id,body:{dictLabel:'模拟修改'}});
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'查询',exact:true})).toBeEnabled();
   await first.getByRole('button',{name:/更多操作$/}).click();

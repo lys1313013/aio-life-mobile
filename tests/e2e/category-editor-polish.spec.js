@@ -11,15 +11,17 @@ const original = {
 };
 async function start(page) {
   await setup(page);
-  const state = { fail: false, writes: [] };
+  const state = { fail: false, writes: [], row: { ...original } };
   await page.route('**/api/timeTrackerCategory**', async route => {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
     if (request.method() !== 'GET') {
-      state.writes.push(request.postDataJSON());
+      const changes = request.postDataJSON();
+      state.writes.push(changes);
+      if (!state.fail) Object.assign(state.row, changes);
       return route.fulfill({ json: state.fail ? { code: 1, message: '模拟保存失败' } : { code: 0, data: null } });
     }
-    const data = pathname.endsWith('/hidden') ? [] : [{ ...original }];
+    const data = pathname.endsWith('/hidden') ? [] : [{ ...state.row }];
     return route.fulfill({ json: { code: 0, data } });
   });
   await page.goto('/#/pages/categories/index');
@@ -95,7 +97,9 @@ test('统一开关支持键盘切换且表单保留布尔契约', async ({ page 
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect(state.writes).toHaveLength(1);
-  expect(state.writes[0]).toMatchObject({ isEnabled: 0, isTrackTime: 1 });
+  // 统计开关切回初值后不再提交，停用分类仍须显式提交数值 0。
+  expect(state.writes[0]).toEqual({ id, isEnabled: 0 });
+  expect(state.row).toEqual({ ...original, isEnabled: 0 });
 });
 
 test('category editor preserves values, supports visual/custom choices, resets panels and retries saves', async ({ page }) => {
@@ -104,7 +108,8 @@ test('category editor preserves values, supports visual/custom choices, resets p
   const dialog = editor(page);
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  expect(state.writes[0]).toEqual({ id, parentId: null, inheritParent: false, name: original.name, color: original.color, icon: original.icon, description: original.description, isTrackTime: 1, isEnabled: 1, sortOrder: 20 });
+  expect(state.writes).toEqual([{ id }]);
+  expect(state.row).toEqual(original);
   await page.getByRole('button', { name: '编辑分类：' + original.name, exact: true }).click();
   await dialog.getByRole('button', { name: '选择分类图标', exact: true }).click();
   const fullPicker = page.getByRole('dialog', { name: '选择分类图标', exact: true });
@@ -134,13 +139,16 @@ test('category editor preserves values, supports visual/custom choices, resets p
   state.fail = true;
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveText('模拟保存失败');
+  expect(state.row).toEqual(original);
   await expect(dialog.getByRole('textbox', { name: '自定义颜色值', exact: true })).toHaveValue('#ABCDEF');
   await expect(dialog.getByRole('textbox', { name: '图标名称', exact: true })).toHaveValue('custom:updated');
   await expect(dialog.getByRole('textbox', { name: '描述', exact: true })).toHaveValue('更新后仍应保留的说明');
   state.fail = false;
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  expect(state.writes.at(-1)).toMatchObject({ id, color: '#ABCDEF', icon: 'custom:updated', description: '更新后仍应保留的说明', isTrackTime: 1, isEnabled: 1, sortOrder: 20 });
+  const changes = { id, color: '#ABCDEF', icon: 'custom:updated', description: '更新后仍应保留的说明' };
+  expect(state.writes).toEqual([{ id }, changes, changes]);
+  expect(state.row).toEqual({ ...original, ...changes });
   await page.getByRole('button', { name: '编辑分类：' + original.name, exact: true }).click();
   await expect(dialog.getByRole('textbox', { name: '图标名称', exact: true })).toHaveCount(0);
   await expect(dialog.getByRole('textbox', { name: '自定义颜色值', exact: true })).toHaveCount(0);

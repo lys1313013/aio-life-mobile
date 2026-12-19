@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue';
 import AppIcon from '../../components/AppIcon.uvue';
+import CategoryTabs from '../../components/CategoryTabs.uvue';
 import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import PageState from '../../components/PageState.uvue';
@@ -58,15 +59,11 @@ defineExpose({ cancel, scrolled: order.scrolled });
 </script>
 <template>
   <view class="user-dict-panel ui-page-body" :class="{ 'user-dict-panel-dark': isDark }">
-    <scroll-view v-if="options.length" class="user-dict-type-scroll" direction="horizontal" :scroll-x="true" :show-scrollbar="false"
-      :scroll-into-view="selectedTypeIndex >= 0 ? 'user-dict-type-' + selectedTypeIndex : ''" :scroll-with-animation="true" aria-label="字典分类">
-      <view class="user-dict-types">
-        <button hover-class="none" v-for="(item, index) in options" :key="item.value" :id="'user-dict-type-' + index" class="user-dict-type" :plain="true"
-          :aria-label="item.label" :aria-pressed="type === item.value" :disabled="locked" @click="selectType(item.value)">
-          <text class="user-dict-type-label" :class="{ 'user-dict-type-label-dark': isDark, 'user-dict-type-label-active': type === item.value, 'user-dict-type-label-active-dark': isDark && type === item.value }">{{ item.label }}</text>
-        </button>
-      </view>
-    </scroll-view>
+    <CategoryTabs
+      v-if="options.length" :items="options" :current="selectedTypeIndex"
+      label="字典分类" variant="underline" id-prefix="user-dict-type"
+      :disabled="locked" @change="selectType(options[$event].value)"
+    />
     <MobileButton v-if="parent" :label="'‹ 一级分类 / ' + parent.dictLabel" variant="ghost" :disabled="locked" @click="openLevel(null)" />
     <view class="user-dict-search" :class="{ 'user-dict-surface-dark': isDark }">
       <MobileButton label="查询" icon="ant-design:search-outlined" variant="ghost" :loading="loading" :disabled="locked" @click="search()" />
@@ -103,26 +100,12 @@ defineExpose({ cancel, scrolled: order.scrolled });
   </view>
 </template>
 <style scoped lang="scss">
-@use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/text-colors' as *;
 .user-dict-panel { gap: $space-section; color: #27272a; }
 .user-dict-panel-dark { color: #eeeeef; }
-.user-dict-type-scroll { width: 100%; min-width: 0; white-space: nowrap; }
-.user-dict-types {
-  flex-direction: row;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: $space-section;
-  @include intrinsic-width;
-}
-.user-dict-type { display: flex; flex-direction: row; align-items: center; justify-content: center; flex-shrink: 0; min-width: $space-controlMin; min-height: $space-controlMin; margin: 0; padding: 0 $space-detail; border: 0; border-radius: 0; @include button-background(transparent); }
-.user-dict-type-label { @include type-style('body'); color: #52525b; white-space: nowrap; }
-.user-dict-type-label-dark { color: #b4b4bd; }
-.user-dict-type-label-active { color: #2563eb; }
-.user-dict-type-label-active-dark { color: #7aa7ff; }
 .user-dict-search { flex-direction: row; align-items: center; border-radius: 12px; background-color: #ffffff; padding-right: $space-card; }
 .user-dict-search-input { @include type-style('body'); width: 100%; min-width: 0; height: $space-controlMin; color: #27272a; }
 .user-dict-filters { flex-direction: row; align-items: center; gap: $space-inline; }

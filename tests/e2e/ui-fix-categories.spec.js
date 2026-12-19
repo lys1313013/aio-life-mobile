@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const { pullDown } = require('./gestures');
 const { dismissModal } = require('./modal');
 const { stableBox } = require('./support/geometry');
+const { chooseCategory } = require('./support/category-field');
 function gate() { let release; const promise = new Promise(resolve => { release = resolve; }); return { promise, release }; }
 
 const categoryRows = [
@@ -74,6 +75,42 @@ for (const admin of [false, true]) {
     await expect(editor.getByRole('switch', { name: '显示时长统计卡', exact: true })).toBeVisible();
   });
 }
+
+test('个人时迹父分类按 ID 选择，取消搜索保留草稿，恢复公共父级不提交占位值', async ({ page, apiMock }) => {
+  const writes = [];
+  const preset = { ...categoryRows[2], preset: true, templateId: '9223372036854775654', inheritParent: false };
+  const data = [categoryRows[0], categoryRows[1], preset];
+  await openCategories(page, apiMock, false, { handlers: {
+    'GET /api/timeTrackerCategory/list': { json: { code: 0, message: null, data } },
+    'PUT /api/timeTrackerCategory': request => {
+      writes.push(request.postDataJSON());
+      return { json: { code: 0, message: null, data: null } };
+    },
+  } });
+  const edit = page.getByRole('button', { name: '编辑分类：模拟子分类', exact: true });
+  const field = page.getByRole('button', { name: '上级分类', exact: true });
+  const save = page.getByRole('button', { name: '保存', exact: true });
+  await edit.click();
+  const name = page.getByRole('textbox', { name: '分类名称', exact: true });
+  await name.fill('模拟草稿');
+  await field.click();
+  const choices = page.getByRole('dialog', { name: '选择上级分类', exact: true });
+  await expect(choices.getByRole('button', { name: preset.name })).toHaveCount(0);
+  await choices.getByRole('textbox', { name: '搜索上级分类' }).fill('不存在');
+  await expect(choices.getByText('未找到匹配的上级分类')).toBeVisible();
+  await choices.getByRole('button', { name: '关闭' }).click();
+  await expect(name).toHaveValue('模拟草稿');
+  await expect(field).toHaveText(data[0].name);
+  await chooseCategory(page, '上级分类', data[1].name);
+  await save.click();
+  await expect(field).toHaveCount(0);
+  expect(writes[0]).toMatchObject({ id: preset.templateId, parentId: data[1].id, inheritParent: false, name: '模拟草稿' });
+  await edit.click();
+  await chooseCategory(page, '上级分类', '跟随公共分类');
+  await save.click();
+  await expect(field).toHaveCount(0);
+  expect(writes[1]).toMatchObject({ id: preset.templateId, parentId: null, inheritParent: true });
+});
 
 test('admin moves public siblings with a single request and keeps the saved order in the editor', async ({ page, apiMock }) => {
   const [first, second] = categoryRows;

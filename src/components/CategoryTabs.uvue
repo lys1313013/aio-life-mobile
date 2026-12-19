@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import HorizontalScroll from './HorizontalScroll.uvue'
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { onResize } from '@dcloudio/uni-app';
 import { isDark } from '../services/theme.ts';
@@ -80,28 +81,36 @@ function keydown(event, index: number) {
 onUnmounted(() => { disposed = true; });
 </script>
 <template>
-  <scroll-view class="category-tabs" :class="{ 'category-tabs-shadow': glass }" :direction="scrollable ? 'horizontal' : 'none'" :scroll-x="scrollable" :show-scrollbar="false"
-    :scroll-into-view="idPrefix + '-' + current" :scroll-with-animation="true">
-    <view class="category-tabs-track" :class="{ 'category-tabs-glass': glass }" :role="tabRole ? 'tablist' : 'group'" :aria-label="label">
-      <button hover-class="none" v-for="(item, index) in items" :id="idPrefix + '-' + index" :key="item.id ?? item.value ?? item.label"
-        class="category-tab" :class="[itemClass, 'category-tab-' + variant, { 'category-tab-next': !glass && index > 0, ['category-tab-' + variant + '-selected']: current === index, ['category-tab-' + variant + '-selected-dark']: current === index && isDark }]"
-        :role="tabRole ? 'tab' : 'button'" :aria-label="item.ariaLabel || item.label" :aria-pressed="tabRole ? undefined : current === index" :aria-selected="tabRole ? current === index : undefined"
-        :aria-disabled="disabled" :disabled="disabled" :tabindex="disabled || (tabRole && current !== index) ? -1 : 0"
-        @click="select(index)" @keydown="keydown($event, index)" @keydown.enter.prevent="select(index)" @keydown.space.prevent="select(index)">
-        <text class="category-tab-label" :class="[labelClass, textState(index), { 'category-glass-label': glass }]">{{ item.label }}</text>
-        <text v-if="item.count != null" class="category-tab-count" :class="[countClass, textState(index), { 'category-glass-count': glass }]"
-          :style="countStyle(item.count)">{{ loading ? '—' : item.count }}</text>
-      </button>
-      <view v-if="glass" class="category-glass-surface" :class="{ 'category-glass-surface-dark': isDark }" aria-hidden="true">
-        <view v-if="indicator" class="category-glass-lens" :class="{ 'category-glass-lens-dark': isDark, 'category-indicator-tracking': progress != null }" :style="indicator" />
-      </view>
-      <view v-else-if="variant === 'underline' && indicator" class="category-underline category-underline-moving"
-        :class="{ 'category-underline-dark': isDark, 'category-indicator-tracking': progress != null }"
-        :style="indicator" aria-hidden="true" />
-    </view>
-  </scroll-view>
+  <HorizontalScroll class="category-tabs" :class="{ 'category-tabs-shadow': glass }">
+    <template #anchored>
+      <scroll-view class="horizontal-native" enhanced :show-scrollbar="false" :scroll-y="false" :direction="scrollable ? 'horizontal' : 'none'" :scroll-x="scrollable"
+        :scroll-into-view="idPrefix + '-' + current" :scroll-with-animation="true">
+        <view class="category-tabs-track" :class="{ 'category-tabs-glass': glass }" :role="tabRole ? 'tablist' : 'group'" :aria-label="label">
+          <button hover-class="none" v-for="(item, index) in items" :id="idPrefix + '-' + index" :key="item.id ?? item.value ?? item.label"
+            class="category-tab" :class="[itemClass, 'category-tab-' + variant, { 'category-tab-next': !glass && index > 0, ['category-tab-' + variant + '-selected']: current === index, ['category-tab-' + variant + '-selected-dark']: current === index && isDark }]"
+            :role="tabRole ? 'tab' : 'button'" :aria-label="item.ariaLabel || item.label" :aria-pressed="tabRole ? undefined : current === index" :aria-selected="tabRole ? current === index : undefined"
+            :aria-disabled="disabled" :disabled="disabled" :tabindex="disabled || (tabRole && current !== index) ? -1 : 0"
+            @click="select(index)" @keydown="keydown($event, index)" @keydown.enter.prevent="select(index)" @keydown.space.prevent="select(index)">
+            <text class="category-tab-label" :class="[labelClass, textState(index), { 'category-glass-label': glass }]">{{ item.label }}</text>
+            <text v-if="item.count != null" class="category-tab-count" :class="[countClass, textState(index), { 'category-glass-count': glass }]"
+              :style="countStyle(item.count)">{{ loading ? '—' : item.count }}</text>
+          </button>
+          <view v-if="glass" class="category-glass-surface" :class="{ 'category-glass-surface-dark': isDark }" aria-hidden="true">
+            <view v-if="indicator" class="category-glass-lens" :class="{ 'category-glass-lens-dark': isDark, 'category-indicator-tracking': progress != null }" :style="indicator" />
+          </view>
+          <view v-else-if="variant === 'underline' && indicator" class="category-underline category-underline-moving"
+            :class="{ 'category-underline-dark': isDark, 'category-indicator-tracking': progress != null }"
+            :style="indicator" aria-hidden="true" />
+        </view>
+        <!-- #ifdef MP-WEIXIN -->
+        <view class="horizontal-gutter" aria-hidden="true" />
+        <!-- #endif -->
+      </scroll-view>
+    </template>
+  </HorizontalScroll>
 </template>
 <style scoped lang="scss">
+@use '../styles/horizontal-scroll';
 @use '../styles/platform' as *;
 @use '../styles/spacing-tokens' as *;
 @use '../styles/typography' as *;

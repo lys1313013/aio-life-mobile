@@ -1,0 +1,56 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import DictTypePicker from './DictTypePicker.uvue'
+import FormField from './FormField.uvue'
+import ModalMotion from './ModalMotion.uvue'
+
+type CategoryOption = { id: string; icon?: string; color?: string } & ({ name: string } | { dictLabel: string })
+
+const props = defineProps<{
+  label: string
+  displayLabel?: string
+  hideLabel?: boolean
+  modelValue?: string | null
+  options: (string | CategoryOption)[]
+  emptyLabel?: string
+  placeholder?: string
+  appearance?: 'filled'
+  error?: string
+  required?: boolean
+  compact?: boolean
+  stretch?: boolean
+  disabled?: boolean
+}>()
+const emit = defineEmits(['update:modelValue'])
+const opened = ref(false)
+const items = computed(() => {
+  // 字符串分类本身就是提交值。有 ID 的分类只用名称展示和搜索，允许重名。
+  const choices = props.options.map(option => typeof option === 'string'
+    ? { id: option, dictLabel: option }
+    : 'dictLabel' in option ? option
+    : { id: option.id, dictLabel: option.name, icon: option.icon, color: option.color })
+  if (props.emptyLabel) choices.unshift({ id: '', dictLabel: props.emptyLabel })
+  return choices
+})
+const selectedId = computed(() => props.modelValue || '')
+const selectedName = computed(() => !selectedId.value && props.placeholder ? '' :
+  items.value.find(item => item.id === selectedId.value)?.dictLabel || '')
+watch(() => props.disabled, disabled => { if (disabled) opened.value = false })
+function select(id: string) {
+  if (!opened.value || props.disabled) return
+  opened.value = false
+  emit('update:modelValue', id)
+}
+</script>
+
+<template>
+  <FormField kind="dialog" :label="label" :display-label="displayLabel" :hide-label="hideLabel" :model-value="selectedName"
+    :required="required" :compact="compact" :stretch="stretch" :disabled="disabled" :expanded="opened" :error="error"
+    :appearance="appearance" :placeholder="placeholder" @open="opened = !disabled">
+    <template v-if="$slots.labelAction" #labelAction><slot name="labelAction" /></template>
+  </FormField>
+  <ModalMotion>
+    <DictTypePicker v-if="opened" :label="label" :types="items" :selected-id="selectedId"
+      @select="select" @close="opened = false" />
+  </ModalMotion>
+</template>

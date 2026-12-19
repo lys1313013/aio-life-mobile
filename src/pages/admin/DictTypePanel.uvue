@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { computed, onUnmounted, ref } from 'vue';
+import CategoryField from '../../components/CategoryField.uvue';
 import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import PageState from '../../components/PageState.uvue';
@@ -80,7 +81,7 @@ onUnmounted(() => clearTimeout(timer));
       <MobileButton label="排序设置" icon="ant-design:setting-outlined" variant="ghost" @click="showSort = !showSort" />
     </view>
     <view v-if="showSort" class="dict-sort">
-      <FormField label="排序" compact stretch kind="selector" :model-value="sort" @update:model-value="sort = $event; search()" :options="['默认', ...Object.keys(sortFields)]" />
+      <CategoryField label="排序" compact stretch :model-value="sort" @update:model-value="sort = $event; search()" :options="['默认', ...Object.keys(sortFields)]" />
       <MobileButton :label="descending ? '降序' : '升序'" :icon="descending ? 'ant-design:arrow-down-outlined' : 'ant-design:arrow-up-outlined'" variant="ghost" :disabled="sort === '默认'" @click="descending = !descending; search()" />
     </view>
     <PageState :loading="loading" :error="error" :empty="!rows.length" :has-content="!!rows.length" :empty-text="keyword ? '没有匹配的字典类型' : '暂无字典类型'" @retry="emit('retry')">

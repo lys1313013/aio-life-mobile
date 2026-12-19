@@ -1,3 +1,4 @@
+const { chooseCategory } = require('./support/category-field');
 const { test, expect } = require('./support/test');
 const fs = require('node:fs');
 const out = 'artifacts/dict-types-c';
@@ -126,7 +127,7 @@ test('单行详情保留完整信息，更多菜单编辑及删除失败恢复',
   await editor.getByRole('textbox',{name:'字典名称',exact:true}).fill('模拟修改');
   await editor.getByRole('button',{name:'保存',exact:true}).click();
   await expect.poll(()=>state.changes.length).toBe(1);
-  expect(state.changes[0]).toMatchObject({method:'PUT',id:row(1).id,body:{dictName:'模拟修改',dictType:'device_status'}});
+  expect(state.changes[0]).toEqual({method:'PUT',id:row(1).id,body:{dictName:'模拟修改'}});
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'查询',exact:true})).toBeEnabled();
   await first.getByRole('button',{name:/更多操作$/}).click();
@@ -172,11 +173,10 @@ test('排序设置按标识升降序查询全部结果',async({page})=>{
   await page.setViewportSize({width:1440,height:900});
   await setup(page);
   await page.getByRole('button',{name:'排序设置',exact:true}).click();
-  await page.locator('uni-picker[aria-label="排序"]').click();
-  await page.locator('.uni-picker-select:visible').getByText('标识',{exact:true}).click();
+  await chooseCategory(page, '排序', '标识');
   await expect(page.locator('.dict-row .dict-value').first()).toHaveText('bank');
   await page.getByRole('button',{name:'升序',exact:true}).click();
   await expect(page.locator('.dict-row .dict-value').first()).toHaveText('income_type');
   await page.getByRole('button',{name:'排序设置',exact:true}).click();
-  await expect(page.locator('uni-picker[aria-label="排序"]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '排序', exact: true })).toHaveCount(0);
 });

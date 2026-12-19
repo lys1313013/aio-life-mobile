@@ -1,3 +1,4 @@
+const { chooseCategory } = require('./support/category-field');
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
 
@@ -121,8 +122,7 @@ test('反馈状态仅在确定后生效，重置后恢复完整列表', async ({
   const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
   await expect(pending).toBeVisible();
   await trigger.click();
-  await sheet.locator('uni-picker[aria-label="状态"]').click();
-  await page.locator('.uni-picker-select:visible').getByText('已解决', { exact: true }).click();
+  await chooseCategory(page, '状态', '已解决');
   await expect(pending).toBeVisible();
   await expect(trigger).not.toHaveAttribute('aria-description', '已启用筛选');
   await sheet.getByRole('button', { name: '确定', exact: true }).click();

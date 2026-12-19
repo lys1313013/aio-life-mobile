@@ -9,7 +9,19 @@ export async function listCategories(admin = false) {
 }
 export function saveCategory(form, original, admin = false) {
   const data = categoryPayload(form, original, admin)
-  if (admin && original && data.sortOrder === original.sortOrder) delete data.sortOrder
+  if (original) {
+    for (const key of ['name', 'color', 'icon', 'description', 'isTrackTime', 'isEnabled', 'sortOrder']) {
+      if (!(key in data)) continue
+      if (key === 'icon' || key === 'description') {
+        data[key] = data[key] || null
+        if (data[key] === (original[key] || null)) delete data[key]
+      } else if (data[key] === original[key]) delete data[key]
+    }
+    if ((data.parentId || null) === (original.parentId || null) && !!data.inheritParent === !!original.inheritParent) {
+      delete data.parentId
+      delete data.inheritParent
+    }
+  }
   const path = '/timeTrackerCategory' + (admin ? '/admin' : '') + (admin && original ? '/' + stringId(original.id) : '')
   return request(path, original ? 'PUT' : 'POST', data)
 }
