@@ -21,6 +21,10 @@ import LoadMore from '../../components/LoadMore.uvue';
 import LedgerTrend from './components/LedgerTrend.uvue';
 import { ledgerCategoryColors, ledgerTrend } from './services/ledger-trend.ts';
 import TypeDistribution from './components/TypeDistribution.uvue';
+import { billMoney } from './services/import-preview.ts';
+import { expenseGroups } from './services/expense-list.ts';
+import ContentSkeleton from '../../components/ContentSkeleton.uvue';
+import ExpenseListSkeleton from './components/ExpenseListSkeleton.uvue';
 import LedgerRow from './components/LedgerRow.uvue';
 import FinanceRecordModal from './components/FinanceRecordModal.uvue';
 import { themeClass } from '../../services/theme.ts';
@@ -181,6 +185,10 @@ function name(options: any[], id: string) {
   return options.find((item) => String(item.id) === String(id))?.dictLabel || '未分类';
 }
 const moreError = ref(''), pageEnded = ref(false);
+// 筛选请求完成前，保留当前列表对应的分组方式。
+const groupedByDay = ref(true);
+const expenseDays = computed(() => expenseGroups(rows.value, types.value, payments.value, groupedByDay.value));
+const hasMore = computed(() => hasMorePageItems(rows.value.length, total.value, pageEnded.value));
 function loadMore() {
   if (loading.value || error.value || moreError.value) return;
   load(false);
@@ -188,7 +196,7 @@ function loadMore() {
 async function load(reset = true) {
   if (!alive || mutationBusy.value) return;
   reset = reset || needsReset;
-  if (!reset && (loading.value || !rows.value.length || !hasMorePageItems(rows.value.length, total.value, pageEnded.value))) return;
+  if (!reset && (loading.value || !rows.value.length || !hasMore.value)) return;
   const current = ++version;
   loading.value = true;
   error.value = '';
@@ -212,6 +220,7 @@ async function load(reset = true) {
       seen.add(id);
       return true;
     });
+    groupedByDay.value = condition.sort === 'DATE_DESC';
     pageEnded.value = !(result.items || []).length;
     total.value = nextTotal;
     totalAmount.value = result.totalAmount;
@@ -432,14 +441,30 @@ async function removeSelected() {
         :empty="rows.length === 0"
         @retry="initialize"
       >
-        <LedgerRow v-for="(row, index) in rows" :key="ledgerId(row)"
-          :kind="kind" :row="row" :category="name(types, row[expense ? 'expenseTypeId' : 'incomeTypeId'])"
-          :payment="expense ? name(payments, row.payTypeId) : ''"
-          :first="index === 0" :last="index === rows.length - 1"
-          :opened="openedRow === ledgerId(row)" :selecting="expense && selecting" :selected="selected.includes(ledgerId(row))"
-          :remove="() => remove(row)" @edit="edit(row)" @select="toggle(row)"
-          @open="openedRow = ledgerId(row)" @close="openedRow === ledgerId(row) && (openedRow = '')" />
-        <LoadMore :error="moreError" :hasMore="hasMorePageItems(rows.length, total, pageEnded)" :loading="loading" @load="load(false)" />
+        <template #loading>
+          <ExpenseListSkeleton v-if="expense" />
+          <ContentSkeleton v-else variant="list" />
+        </template>
+        <view v-if="expense" class="expense-groups ui-gap-md">
+          <view v-for="(group, position) in expenseDays" :key="group.key" class="expense-day" :class="themeClass('expense-day')">
+            <view v-if="group.label" class="day-heading">
+              <text class="day-label" :class="themeClass('day-label')">{{ group.label }}</text>
+              <text v-if="group.items.length > 1" class="day-total" :class="themeClass('secondary-text')">{{ hasMore && position === expenseDays.length - 1 ? '已加载 ' : '' }}{{ group.items.length }} 笔 · {{ billMoney(group.cents / 100) }}</text>
+            </view>
+            <LedgerRow v-for="(item, index) in group.items" :key="item.row.id" :item="item"
+              :first="index === 0" :opened="openedRow === item.row.id" :selecting="selecting" :selected="selected.includes(item.row.id)"
+              :remove="() => remove(item.row)" @edit="edit(item.row)" @select="toggle(item.row)"
+              @open="openedRow = item.row.id" @close="openedRow === item.row.id && (openedRow = '')" />
+          </view>
+        </view>
+        <template v-else>
+          <LedgerRow v-for="(row, index) in rows" :key="ledgerId(row)"
+            :row="row" :category="name(types, row.incomeTypeId)"
+            :first="index === 0" :last="index === rows.length - 1"
+            :opened="openedRow === ledgerId(row)" :remove="() => remove(row)" @edit="edit(row)"
+            @open="openedRow = ledgerId(row)" @close="openedRow === ledgerId(row) && (openedRow = '')" />
+        </template>
+        <LoadMore :error="moreError" :hasMore="hasMore" :loading="loading" @load="load(false)" />
       </PageState>
     </view>
     <template #fixed>
@@ -454,6 +479,7 @@ async function removeSelected() {
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @include type-utilities('body');
@@ -495,5 +521,14 @@ grid-template-columns: minmax(0, 1fr);
   .chart-grid { @include grid-columns(2); }
 }
 
+.expense-day { border-radius: 16px; overflow: hidden; background-color: $theme-surface-light; }
+.expense-day-dark { background-color: $theme-surface-dark; }
+.day-heading {
+  display: flex; flex-direction: row; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: $space-detail; padding: $space-card $space-card $space-detail;
+}
+.day-label { @include type-style('label-strong'); color: #364154; }
+.day-label-dark { color: #f2f4f7; }
+.day-total { @include type-style('caption'); color: $text-secondary-light; font-variant-numeric: tabular-nums; }
 .secondary-text-dark { color: $text-secondary-dark; }
 </style>

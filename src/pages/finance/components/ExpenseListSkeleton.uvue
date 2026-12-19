@@ -1,0 +1,35 @@
+<script setup lang="ts">
+import { themeClass } from '../../../services/theme.ts';
+</script>
+<template>
+  <view class="expense-placeholder" :class="themeClass('expense-placeholder')" role="status" aria-label="正在加载支出明细">
+    <view class="preview" aria-hidden="true">
+      <view class="heading"><view class="shape date" :class="themeClass('shape')" /><view class="shape total" :class="themeClass('shape')" /></view>
+      <view v-for="n in 3" :key="n" class="line">
+        <view class="shape icon" :class="themeClass('shape')" />
+        <view class="copy"><view class="shape title" :class="themeClass('shape')" /><view class="shape detail" :class="themeClass('shape')" /></view>
+        <view class="shape total" :class="themeClass('shape')" />
+      </view>
+    </view>
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/theme-tokens' as *;
+@use '../../../styles/skeleton';
+.expense-placeholder { border-radius: 16px; background-color: $theme-surface-light; }
+.expense-placeholder-dark { background-color: $theme-surface-dark; }
+.preview { @include skeleton.pulse; }
+.heading, .line { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: $space-card; padding: $space-card; }
+.heading { padding-bottom: $space-detail; min-height: type-line('label-strong') + $space-card + $space-detail; box-sizing: border-box; }
+.copy { flex: 1; gap: $space-detail; justify-content: center; min-height: type-line('title') + type-line('caption') + $space-detail; }
+.shape { @include skeleton.shape; height: $space-card; }
+.shape-dark { @include skeleton.dark; }
+.icon { width: $space-compactRowMin + $space-detail; height: $space-compactRowMin + $space-detail; border-radius: 50%; }
+.date { width: 24%; }
+.total { width: 18%; }
+.title { width: 42%; }
+.detail { width: 88%; height: $space-inline; }
+@include skeleton.motion('.preview');
+</style>

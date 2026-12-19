@@ -1,0 +1,58 @@
+import { billDescription, billMoney, billTypeOptions, dateLabel } from './import-preview.ts';
+import type { BillOption } from './import-preview.ts';
+
+type Expense = {
+  id: string;
+  expenseTime: string;
+  expenseTypeId: string;
+  payTypeId: string;
+  bookkeepingAmount: number;
+  transactionAmount?: number;
+  counterparty?: string;
+  expenseDesc?: string;
+  remark?: string;
+  deviceName?: string;
+};
+
+function expenseItem(row: Expense, type: BillOption | undefined, payment: string | undefined, byDay: boolean) {
+  const category = type?.dictLabel || '未分类';
+  const remark = row.remark?.trim();
+  // 只清理列表文案，编辑和提交仍用原始记录。
+  const description = (row.expenseDesc || '').replace(/[（(]\d{16,}[）)]/g, '').trim();
+  const { title, detail } = billDescription({
+    counterparty: row.counterparty || '',
+    expenseDesc: /^订单[：:]?\s*\d+$/.test(description) ? '' : description,
+    type: remark && remark !== '/' ? remark : category,
+  });
+  const cents = Math.round(row.bookkeepingAmount * 100);
+  const different = row.transactionAmount != null && Math.round(row.transactionAmount * 100) !== cents;
+  return {
+    row, title, cents,
+    subtitle: [category, payment, detail].filter(Boolean).join(' · '),
+    time: row.expenseTime.slice(byDay ? 11 : 0, 16),
+    icon: type?.icon, color: type?.color || '#cf773e', initial: category.slice(0, 1),
+    amount: billMoney(row.bookkeepingAmount),
+    transaction: different ? '交易金额 ' + billMoney(row.transactionAmount!) : '',
+  };
+}
+export type ExpenseItem = ReturnType<typeof expenseItem>;
+
+// 保留服务端顺序。传入已按 ID 去重的全部已加载页，同一天跨页仍归入同一张卡片。
+export function expenseGroups(rows: Expense[], types: BillOption[], payments: BillOption[], byDay: boolean) {
+  const categories = new Map(billTypeOptions(types).map(type => [type.id, type]));
+  const methods = new Map(payments.map(payment => [payment.id, payment.dictLabel]));
+  const groups: { key: string; label: string; cents: number; items: ExpenseItem[] }[] = [];
+  const year = String(new Date().getFullYear());
+  for (const row of rows) {
+    const key = byDay ? row.expenseTime.slice(0, 10) : 'amount';
+    let group = groups[groups.length - 1];
+    if (!group || key !== group.key) {
+      group = { key, label: byDay ? dateLabel(key, key.slice(0, 4) !== year) : '', cents: 0, items: [] };
+      groups.push(group);
+    }
+    const item = expenseItem(row, categories.get(row.expenseTypeId), methods.get(row.payTypeId), byDay);
+    group.items.push(item);
+    group.cents += item.cents;
+  }
+  return groups;
+}

@@ -50,7 +50,7 @@ for (const kind of ['expense', 'income']) test(`${kind} 删除首屏后真实滚
   await page.locator('.ledger-body').first().click();
   const dialog = page.getByRole('dialog', { name: kind === 'expense' ? '编辑支出' : '编辑收入', exact: true });
   await dialog.getByRole('button', { name: kind === 'expense' ? '删除支出' : '删除收入', exact: true }).click();
-  await page.getByRole('button', { name: '确认', exact: true }).click();
+  await page.getByRole('button', { name: '确定', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator(`.${kind}-row`)).toHaveCount(50);
   await page.locator('.mobile-page-scroll').hover();

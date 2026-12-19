@@ -1,4 +1,4 @@
-const { selectBillFile } = require('./support/finance-import');
+const { expectSingleRefundPreview, selectBillFile } = require('./support/finance-import');
 const { attachmentKey } = require('./fixtures.js');
 const { dismissModal } = require('./modal');
 const { deviceStatistics } = require('./support/device-statistics');
@@ -154,7 +154,7 @@ for (const width of [390, 768, 1440])
           await expect(p.getByRole('button', { name: '粘贴 CSV 内容', exact: true })).toHaveCount(0);
           await expect(p.locator('.source-section textarea')).toHaveCount(0);
           await selectBillFile(p);
-          await expect(p.getByText('1 笔 · ¥26.40', { exact: true })).toBeVisible();
+          await expectSingleRefundPreview(p);
         }
       }
     });

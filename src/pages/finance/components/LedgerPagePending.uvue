@@ -5,6 +5,7 @@ import PageHeader from '../../../components/PageHeader.uvue';
 import ContentSkeleton from '../../../components/ContentSkeleton.uvue';
 import MobileButton from '../../../components/MobileButton.uvue';
 import spacing from '../../../styles/spacing.json';
+import ExpenseListSkeleton from './ExpenseListSkeleton.uvue';
 import LedgerOverviewSkeleton from './LedgerOverviewSkeleton.uvue';
 import FilterTrigger from '../../../components/FilterTrigger.uvue';
 import { themeClass } from '../../../services/theme.ts';
@@ -29,7 +30,8 @@ const year = String(new Date().getFullYear());
         <view class="pending-summary pending-shape" :class="themeClass('pending-shape')" />
         <view v-if="kind === 'expense'" class="pending-actions pending-shape" :class="themeClass('pending-shape')" />
       </view>
-      <ContentSkeleton variant="list" :label="'正在加载' + title + '明细'" />
+      <ExpenseListSkeleton v-if="kind === 'expense'" />
+      <ContentSkeleton v-else variant="list" :label="'正在加载' + title + '明细'" />
     </view>
   </MobilePage>
 </template>

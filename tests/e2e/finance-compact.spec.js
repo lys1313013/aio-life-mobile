@@ -6,7 +6,7 @@ const { waitForMotion } = require('./support/motion');
 function filterButton(page, kind) {
   return page.getByRole('button', { name: kind === 'expense' ? '筛选支出' : '筛选收入', exact: true });
 }
-const filterSheet = page => page.getByRole('dialog', { name: '快捷筛选', exact: true });
+const filterSheet = page => page.getByRole('dialog', { name: '筛选', exact: true });
 
 async function checkIncomeSwipe(page, screenshot) {
   const row = page.locator('.income-row').first();
@@ -131,7 +131,7 @@ for (const width of [390, 768, 1440]) {
         await pullDown(page, '.mobile-page-scroll');
         await expect(page.locator('.ledger-row')).toHaveCount(3);
         await expect(page.getByRole('button', { name: '关联设备', exact: true })).toHaveCount(0);
-        await expect(page.locator('.ledger-money').last()).toHaveText('¥12345678.90');
+        await expect(page.locator('.ledger-money').last()).toHaveText(kind === 'expense' ? '¥12,345,678.90' : '¥12345678.90');
         await page.locator('.ledger-row').first().evaluate(element => element.scrollIntoView({ block: 'center' }));
         const directory = require('node:path').resolve('artifacts/finance-compact');
         require('node:fs').mkdirSync(directory, { recursive: true });
@@ -233,6 +233,10 @@ for (const kind of ['income', 'expense']) {
     await picker(page, '排序', '金额降序');
     await filterSheet(page).getByRole('button', { name: '确定', exact: true }).click();
     await expect(amounts.first()).toHaveText('¥51.00');
+    if (kind === 'expense') {
+      await expect(page.locator('.expense-day .day-heading')).toHaveCount(0);
+      await expect(page.locator('.expense-row').first().locator('.ledger-date')).toHaveText('2026-10-01 00:00');
+    }
     expect(requests.at(-1)).toMatchObject({ page: '1', sort: 'AMOUNT_DESC' });
     await page.locator('.mobile-page-scroll').hover();
     await page.mouse.wheel(0, 100000);

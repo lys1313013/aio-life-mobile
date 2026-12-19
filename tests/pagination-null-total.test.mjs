@@ -51,6 +51,7 @@ async function fixture(kind, file, fetch) {
     moviePages: ref([libraryList]), movieIndex: ref(0), currentList: ref(libraryList), libraryFilters: () => ({}), libraryPageSize: 30,
     typeIndex: ref(0), statusIndex: ref(0), rankingIndex: ref(0), rankingOptions: ref([]), typeFilter: ref(''), statusFilter: ref(''), status: ref(''),
     mutationBusy: ref(false), filters: ref({}), expense: ref(false), selected: ref([]), openedRow: ref(''),
+    groupedByDay: ref(true), hasMore: { get value() { return hasMorePageItems(rows.value.length, total.value, ended.value); } },
     ledgerId: row => row.id, ledgerSort: { '日期降序': 'DATE_DESC' }, sort: ref('日期降序'), totalAmount: ref(null),
     fetchNotes: (_kind, next) => fetch(next), fetchFeedbacks: next => fetch(next),
     fetchLibrary: (_kind, params) => fetch(params.page), fetchAdminMessages: params => fetch(params.page),

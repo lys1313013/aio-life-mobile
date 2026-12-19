@@ -1,23 +1,24 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import ConfirmAction from '../../../components/ConfirmAction.uvue';
-import MobileButton from '../../../components/MobileButton.uvue';
-import { isDark, themeClass } from '../../../services/theme.ts';
+import CategoryIcon from '../../../components/CategoryIcon.uvue';
+import AppIcon from '../../../components/AppIcon.uvue';
+import type { ExpenseItem } from '../services/expense-list.ts';
+import { isDark, themeClass, themePalette } from '../../../services/theme.ts';
 import spacing from '../../../styles/spacing.json';
 
 const props = defineProps<{
-  row: any;
-  kind: string;
-  category: string;
-  payment: string;
+  item?: ExpenseItem;
+  row?: any;
+  category?: string;
   opened: boolean;
-  selecting: boolean;
-  selected: boolean;
+  selecting?: boolean;
+  selected?: boolean;
   first: boolean;
-  last: boolean;
+  last?: boolean;
   remove: () => Promise<unknown>;
 }>();
-const expense = computed(() => props.kind === 'expense');
+const expense = computed(() => !!props.item);
 const kindLabel = computed(() => expense.value ? '支出' : '收入');
 const emit = defineEmits(['edit', 'select', 'open', 'close']);
 // 操作区容纳一个至少 44px 的按钮，两侧留公共行内间距。
@@ -32,20 +33,17 @@ watch(() => props.opened, (opened) => {
   if (opened) actionVisible.value = true;
   offset.value = opened ? -actionWidth : 0;
 });
-watch(() => props.selecting, () => { cancel(); emit('close'); });
+watch(() => props.selecting, () => { if (tracking) cancel(); emit('close'); });
 const summary = computed(() => {
+  if (props.item) return props.item.title;
   const remark = String(props.row.remark || '').trim();
-  if (remark && remark !== '/') return remark;
-  if (!expense.value) return props.category;
-  // 导入描述常附带长订单号；只清理展示文案，原始账目字段保持完整。
-  const description = String(props.row.expenseDesc || '').replace(/[（(]\d{16,}[）)]/g, '').trim();
-  if (description && !/^订单[：:]?\s*\d+$/.test(description)) return description;
-  return props.row.counterparty || props.category;
+  return remark && remark !== '/' ? remark : props.category;
 });
-const date = computed(() => String((expense.value ? props.row.expenseTime : props.row.incomeDate) || '').slice(0, 10));
-const amount = computed(() => Number(expense.value ? props.row.bookkeepingAmount : props.row.grossAmount) || 0);
-const differentAmount = computed(() => expense.value && props.row.transactionAmount != null &&
-  Math.round(Number(props.row.transactionAmount) * 100) !== Math.round(Number(props.row.bookkeepingAmount) * 100));
+const amount = computed(() => props.item?.amount || '¥' + (Number(props.row.grossAmount) || 0).toFixed(2));
+const description = computed(() => {
+  const item = props.item;
+  return item ? [item.row.expenseTime, item.subtitle, item.row.deviceName, item.transaction].filter(Boolean).join('，') : '';
+});
 function start(event: any) {
   if (props.selecting || event.touches?.length !== 1) return;
   const point = event.touches[0];
@@ -98,30 +96,52 @@ function finishSlide() {
 }
 </script>
 <template>
-  <view class="ledger-row" :class="[expense ? 'expense-row' : 'income-row', themeClass('ledger-row'), { 'ledger-row-first': first, 'ledger-row-last': last }]">
-    <view v-if="!first" class="ledger-divider" :class="themeClass('ledger-divider')" />
+  <view class="ledger-row" :class="[expense ? 'expense-row' : 'income-row', themeClass('ledger-row'), { 'ledger-row-first': !expense && first, 'ledger-row-last': !expense && last }]">
+    <view v-if="!first" class="ledger-divider" :class="[themeClass('ledger-divider'), { 'expense-divider': expense }]" />
     <view class="ledger-clip">
       <!-- 内容与末端操作共用位移。相对定位不改变行高，也让确认框按视口定位。 -->
       <view class="ledger-content" :class="[themeClass('ledger-content'), { 'ledger-dragging': dragging }]"
         :style="{ left: offset + 'px' }"
         @touchstart="start" @touchmove="move" @touchend="finish" @touchcancel="cancel" @transitionend="finishSlide">
-        <view v-if="selecting" class="ledger-select">
-          <MobileButton :label="selected ? '取消选择' : '选择'" variant="ghost"
-            :icon="selected ? 'ant-design:check-square-outlined' : 'ant-design:border-outlined'" @click="emit('select')" />
-        </view>
         <view class="ledger-body" role="button" tabindex="0"
-          :aria-label="(selecting ? '选择' : '编辑') + kindLabel + '：' + summary + '，¥' + Number(amount).toFixed(2)"
+          :class="[{ 'expense-body': expense, 'expense-checked': selected, 'expense-checked-dark': selected && isDark }]"
+          :aria-label="(selecting ? '选择' : '编辑') + kindLabel + '：' + summary + '，' + amount"
+          :aria-description="description" :aria-pressed="selecting ? selected : undefined"
           @click="activate" @keydown.enter.prevent="activate" @keydown.space.prevent="activate">
-          <view class="ledger-heading">
-            <text class="ledger-summary">{{ summary }}</text>
-            <text class="ledger-money" :class="{ 'ledger-money-income': !expense }">¥{{ Number(amount).toFixed(2) }}</text>
+          <view v-if="item" class="expense-badge" aria-hidden="true">
+            <AppIcon v-if="selecting" class="ledger-select"
+              :name="selected ? 'ant-design:check-square-filled' : 'ant-design:border-outlined'"
+              :size="22" :color="selected ? themePalette().accentColor : undefined" />
+            <template v-else>
+              <view class="badge-tint" :class="themeClass('badge-tint')" :style="{ backgroundColor: item.color }" />
+              <CategoryIcon v-if="item.icon" :icon="item.icon" :color="item.color" :size="20" />
+              <text v-else class="initial" :style="{ color: item.color }">{{ item.initial }}</text>
+            </template>
           </view>
-          <view class="ledger-meta">
-            <text v-if="expense || summary !== category" class="ledger-detail" :class="themeClass('ledger-detail')">{{ category }}{{ expense ? ' · ' + payment : '' }}</text>
-            <text class="ledger-date" :class="themeClass('ledger-detail')">{{ date }}</text>
+          <view v-if="item" class="expense-copy">
+            <view class="expense-line">
+              <text class="ledger-summary merchant" :class="themeClass('ink')" :max-lines="1">{{ summary }}</text>
+              <text class="ledger-money expense-amount" :class="[themeClass('ink'), { 'credit': item.cents < 0, 'credit-dark': isDark && item.cents < 0 }]">{{ amount }}</text>
+            </view>
+            <view class="expense-line">
+              <text class="expense-meta" :class="themeClass('ledger-detail')" :max-lines="1">{{ item.subtitle }}</text>
+              <text class="ledger-date" :class="themeClass('ledger-detail')">{{ item.time }}</text>
+            </view>
+            <view v-if="item.row.deviceName || item.transaction" class="expense-line">
+              <text v-if="item.row.deviceName" class="expense-meta" :class="themeClass('ledger-detail')" :max-lines="1">{{ item.row.deviceName }}</text>
+              <text v-if="item.transaction" class="ledger-date" :class="themeClass('ledger-detail')">{{ item.transaction }}</text>
+            </view>
           </view>
-          <text v-if="expense && row.deviceName" class="ledger-detail" :class="themeClass('ledger-detail')">{{ row.deviceName }}</text>
-          <text v-if="differentAmount" class="ledger-detail" :class="themeClass('ledger-detail')">交易金额 ¥{{ Number(row.transactionAmount).toFixed(2) }}</text>
+          <template v-else>
+            <view class="ledger-heading">
+              <text class="ledger-summary">{{ summary }}</text>
+              <text class="ledger-money ledger-money-income">{{ amount }}</text>
+            </view>
+            <view class="ledger-meta">
+              <text v-if="summary !== category" class="ledger-detail" :class="themeClass('ledger-detail')">{{ category }}</text>
+              <text class="ledger-date" :class="themeClass('ledger-detail')">{{ String(row.incomeDate || '').slice(0, 10) }}</text>
+            </view>
+          </template>
         </view>
         <view v-if="actionVisible && !selecting" class="ledger-delete" :aria-hidden="!actionEnabled">
           <ConfirmAction :label="'删除' + kindLabel" :action="remove" :trigger-disabled="!actionEnabled"
@@ -152,15 +172,35 @@ border-radius: 12px;
 .ledger-content { position: relative; overflow: visible; display: flex; flex-direction: row; align-items: center; gap: $space-inline; background-color: #fff; transition: left 180ms ease; touch-action: pan-y; }
 .ledger-content-dark { background-color: #1c1e22; }
 .ledger-dragging { transition: none; }
-.ledger-select { padding-left: $space-card; flex-shrink: 0; }
+
 .ledger-body { flex: 1; min-width: 0; min-height: $space-controlMin; padding: $space-card; display: flex; flex-direction: column; gap: $space-detail; cursor: pointer; }
 .ledger-heading { display: flex; flex-direction: row; align-items: flex-start; justify-content: space-between; gap: $space-inline; }
 .ledger-summary { flex: 1; min-width: 0; @include type-style('body'); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ledger-money { flex-shrink: 0; white-space: nowrap; @include type-style('title'); color: #d67842; }
+.ledger-money { flex-shrink: 0; white-space: nowrap; @include type-style('title'); }
 .ledger-money-income { color: #2f9e75; }
 .ledger-meta { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: space-between; gap: $space-detail $space-inline; }
 .ledger-detail { @include type-style('caption'); color: $text-secondary-light; overflow-wrap: anywhere; }
 .ledger-date { margin-left: auto; @include type-style('caption'); color: $text-secondary-light; flex-shrink: 0; }
+.expense-body { flex-direction: row; align-items: center; gap: $space-card; }
+.expense-checked { background-color: #eff5ff; }
+.expense-checked-dark { background-color: #1d2c43; }
+.expense-divider { margin: 0 $space-card 0 ($space-card * 2 + $space-compactRowMin + $space-detail); }
+.expense-badge {
+  position: relative; flex-shrink: 0; width: $space-compactRowMin + $space-detail;
+  height: $space-compactRowMin + $space-detail; justify-content: center; align-items: center;
+}
+.badge-tint { position: absolute; left: 0; right: 0; top: 0; bottom: 0; border-radius: 50%; opacity: 0.12; }
+.badge-tint-dark { opacity: 0.2; }
+.initial { @include type-style('title'); }
+.expense-copy { flex: 1; min-width: 0; gap: $space-detail; }
+.expense-line { display: flex; flex-direction: row; align-items: center; gap: $space-inline; }
+.merchant { @include type-style('card-title'); color: #202734; }
+.expense-amount { font-weight: type-weight('strong'); color: #202734; max-width: 65%; overflow-wrap: anywhere; white-space: normal; }
+.expense-amount, .ledger-date { text-align: right; font-variant-numeric: tabular-nums; }
+.expense-meta { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; @include type-style('caption'); color: $text-secondary-light; }
+.ink-dark { color: #f2f4f7; }
+.credit { color: #087852; }
+.credit-dark { color: #50d5a4; }
 .ledger-detail-dark { color: $text-secondary-dark; }
 .ledger-delete { position: absolute; overflow: visible; left: 100%; top: 0; bottom: 0; width: $space-controlMin + $space-inline * 2; display: flex; align-items: center; justify-content: center; }
 </style>
