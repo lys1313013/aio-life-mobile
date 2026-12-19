@@ -1,0 +1,160 @@
+<script setup lang="ts">
+// #ifdef WEB
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import AdaptiveModal from './AdaptiveModal.uvue'
+import { session } from '../services/session.ts'
+import { secondaryLock } from '../services/secondary-lock.ts'
+import { themeClass } from '../services/theme.ts'
+
+const opened = ref(false)
+const ready = ref(false)
+const failure = ref('')
+const preview = ref()
+let pending: { resolve: (value: string) => void; reject: (error: Error) => void } | null = null
+let video: HTMLVideoElement | null = null
+let stream: MediaStream | null = null
+let timer: ReturnType<typeof setTimeout> | undefined
+let revision = 0
+
+function stop() {
+  revision++
+  clearTimeout(timer)
+  stream?.getTracks().forEach(track => track.stop())
+  stream = null
+  if (video) {
+    video.srcObject = null
+    video.remove()
+    video = null
+  }
+  ready.value = false
+}
+function finish(content?: string) {
+  if (!pending) return
+  stop()
+  document.removeEventListener('visibilitychange', visibilityChanged)
+  window.removeEventListener('pagehide', cancel)
+  window.removeEventListener('keydown', escape)
+  opened.value = false
+  const request = pending
+  pending = null
+  if (content != null) request.resolve(content)
+  else request.reject(Object.assign(new Error('已取消扫码'), { name: 'ScanCancelledError' }))
+}
+function cancel() { finish() }
+function visibilityChanged() { if (document.hidden) cancel() }
+function escape(event: KeyboardEvent) { if (event.key === 'Escape') cancel() }
+watch(() => session.token, cancel, { flush: 'sync' })
+watch(() => secondaryLock.visible, locked => { if (locked) cancel() }, { flush: 'sync' })
+onBeforeUnmount(cancel)
+
+function fail(message: string) {
+  stop()
+  failure.value = message
+}
+async function start() {
+  if (!pending) return
+  stop()
+  const version = revision
+  failure.value = ''
+  if (!window.isSecureContext) return fail('请使用 HTTPS 或 localhost 打开页面后扫码')
+  if (!navigator.mediaDevices?.getUserMedia) return fail('当前浏览器无法使用摄像头，请换用其他浏览器')
+  try {
+    const media = await navigator.mediaDevices.getUserMedia({
+      audio: false, video: { facingMode: { ideal: 'environment' } },
+    })
+    // 权限对话框可能在用户取消或离页后才返回。
+    if (version !== revision) {
+      media.getTracks().forEach(track => track.stop())
+      return
+    }
+    stream = media
+    media.getVideoTracks()[0].onended = () => {
+      if (version === revision) fail('摄像头已断开，请重试')
+    }
+    await nextTick()
+    if (version !== revision) return
+    const player = document.createElement('video')
+    video = player
+    player.muted = true
+    player.playsInline = true
+    player.style.cssText = 'width:100%;height:100%;object-fit:cover'
+    player.srcObject = media
+    const host = preview.value?.$el ?? preview.value
+    host.appendChild(player)
+    await player.play()
+    if (version !== revision) return
+    const { default: decode } = await import('jsqr')
+    if (version !== revision) return
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return fail('当前浏览器无法读取相机画面')
+    ready.value = true
+    function readFrame() {
+      if (version !== revision) return
+      try {
+        // 只识别取景框内的中心正方形，限制每帧像素数和解码频率。
+        const width = player.videoWidth, height = player.videoHeight
+        const side = Math.min(width, height)
+        if (side && player.readyState >= 2) {
+          const size = Math.min(side, 640)
+          if (canvas.width !== size || canvas.height !== size) canvas.width = canvas.height = size
+          ctx!.drawImage(player, (width - side) / 2, (height - side) / 2, side, side, 0, 0, size, size)
+          const code = decode(ctx!.getImageData(0, 0, size, size).data, size, size, { inversionAttempts: 'dontInvert' })
+          if (code) return finish(code.data)
+        }
+        timer = setTimeout(readFrame, 160)
+      } catch {
+        fail('无法识别相机画面，请重试')
+      }
+    }
+    readFrame()
+  } catch (error) {
+    if (version !== revision) return
+    if (error.name === 'NotAllowedError') return fail('未获得相机权限，请在浏览器中允许访问摄像头后重试')
+    if (error.name === 'NotFoundError') return fail('未找到摄像头，请连接摄像头后重试')
+    if (error.name === 'NotReadableError') return fail('无法使用摄像头，请关闭占用相机的应用后重试')
+    fail('无法启动扫码，请重试')
+  }
+}
+function scan(): Promise<string> {
+  if (pending) return Promise.reject(new Error('正在扫码'))
+  return new Promise((resolve, reject) => {
+    pending = { resolve, reject }
+    opened.value = true
+    document.addEventListener('visibilitychange', visibilityChanged)
+    window.addEventListener('pagehide', cancel)
+    window.addEventListener('keydown', escape)
+    void start()
+  })
+}
+defineExpose({ scan, cancel })
+// #endif
+</script>
+<template>
+  <!-- #ifdef WEB -->
+  <AdaptiveModal v-if="opened" label="扫一扫" show-close :max-width="420" :load-error="failure" @close="cancel" @retry="start">
+    <view class="scan-body">
+      <view ref="preview" class="scan-preview" aria-hidden="true" />
+      <text class="scan-hint" :class="themeClass('scan-hint')" role="status">{{ ready ? '对准网页上的 App 登录二维码' : '正在打开摄像头…' }}</text>
+    </view>
+  </AdaptiveModal>
+  <!-- #endif -->
+</template>
+<style scoped lang="scss">
+/* #ifdef WEB */
+@use '../styles/spacing-tokens' as *;
+@use '../styles/typography' as *;
+@use '../styles/theme-tokens' as *;
+.scan-body { gap: $space-section; align-items: center; }
+.scan-preview {
+  width: 100%;
+  max-width: 55vh;
+  aspect-ratio: 1;
+  background-color: $theme-page-dark;
+  overflow: hidden;
+  border-radius: 16px;
+}
+.scan-hint { @include type-style('body'); color: #27272a; text-align: center; }
+.scan-hint-dark { color: #eeeeef; }
+/* #endif */
+</style>

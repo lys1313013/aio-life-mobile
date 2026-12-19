@@ -1,8 +1,5 @@
+// #ifndef WEB
 export function scanWithCamera(): Promise<string> {
-  // #ifdef WEB
-  return Promise.reject(new Error('请在 AIO Life App 或微信小程序中使用扫一扫'))
-  // #endif
-  // #ifndef WEB
   return new Promise((resolve, reject) => {
     uni.scanCode({
       onlyFromCamera: true, scanType: ['qrCode'],
@@ -15,8 +12,8 @@ export function scanWithCamera(): Promise<string> {
       },
     })
   })
-  // #endif
 }
+// #endif
 
 // 扫码结果只在内存中单次交接，不写入路由或本地存储。
 let pending: { content: string; token: string; expiresAt: number } | null = null

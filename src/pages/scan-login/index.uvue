@@ -8,7 +8,17 @@ import LoadingIndicator from '../../components/LoadingIndicator.uvue'
 import FormActions from '../../components/FormActions.uvue'
 import { fetchUser } from '../../services/api.ts'
 import { restoreSession, session } from '../../services/session.ts'
-import { scanWithCamera, takeScanResult } from '../../services/scan-camera.ts'
+import { takeScanResult } from '../../services/scan-camera.ts'
+// #ifndef WEB
+import { scanWithCamera } from '../../services/scan-camera.ts'
+// #endif
+// #ifdef WEB
+import WebScanCamera from '../../components/WebScanCamera.uvue'
+const webCamera = ref<InstanceType<typeof WebScanCamera> | null>(null)
+const scanWithCamera = () => webCamera.value!.scan()
+import { onHide } from '@dcloudio/uni-app'
+onHide(() => webCamera.value?.cancel())
+// #endif
 import { themeClass } from '../../services/theme.ts'
 import { parseLoginQr, scanLoginQr, decideLoginQr, type LoginQrInfo } from './services/qr-login.ts'
 
@@ -34,10 +44,6 @@ let revision = 0
 let deadline = 0
 let unloaded = false
 let timer: ReturnType<typeof setInterval> | null = null
-const supported = ref(true)
-// #ifdef WEB
-supported.value = false
-// #endif
 function reset() {
   revision++
   info.value = null; qr = null; error.value = ''; busy.value = false; result.value = ''
@@ -117,29 +123,29 @@ async function decide(approve: boolean) {
     <MobilePage :refresh-disabled="true">
       <view class="ui-page-body ui-gap-section">
         <view class="login-panel ui-pad-card" :class="themeClass('login-panel')">
-          <text v-if="!supported" class="login-text" :class="themeClass('login-text')">请在 AIO Life App 或微信小程序中使用扫一扫</text>
-          <template v-else>
-            <LoadingIndicator v-if="busy" label="处理中" />
-            <text v-if="result" class="login-title" :class="themeClass('login-title')" role="status">{{ result }}</text>
-            <template v-else-if="info">
-              <text class="login-title" :class="themeClass('login-title')">确认登录 AIO Life 网页版</text>
-              <text class="login-text" :class="themeClass('login-text')">{{ accountLabel }}</text>
-              <text class="login-text" :class="themeClass('login-text')">{{ info.browser }}</text>
-              <text class="login-note" :class="themeClass('login-note')">请求时间 {{ requestTime }}</text>
-              <text class="login-note" :class="themeClass('login-note')">{{ remaining > 0 ? remaining + ' 秒后过期' : '二维码已过期，请刷新网页后重新扫码' }}</text>
-              <FormActions v-if="remaining > 0">
-                <MobileButton label="取消" variant="quiet" :disabled="busy || !user" @click="decide(false)" />
-                <MobileButton label="确认登录" :loading="busy" :disabled="busy || !user" @click="decide(true)" />
-              </FormActions>
-            </template>
-            <text v-else class="login-text" :class="themeClass('login-text')">扫描网页上的 App 登录二维码</text>
-            <text v-if="error" class="login-error" :class="themeClass('login-error')" role="alert">{{ error }}</text>
-            <MobileButton v-if="error" label="重试" variant="quiet" :loading="busy" @click="retry" />
-            <MobileButton v-if="!info || remaining <= 0 || result" :label="info ? '重新扫码' : '扫一扫'" :loading="busy" @click="scan()" />
+          <LoadingIndicator v-if="busy" label="处理中" />
+          <text v-if="result" class="login-title" :class="themeClass('login-title')" role="status">{{ result }}</text>
+          <template v-else-if="info">
+            <text class="login-title" :class="themeClass('login-title')">确认登录 AIO Life 网页版</text>
+            <text class="login-text" :class="themeClass('login-text')">{{ accountLabel }}</text>
+            <text class="login-text" :class="themeClass('login-text')">{{ info.browser }}</text>
+            <text class="login-note" :class="themeClass('login-note')">请求时间 {{ requestTime }}</text>
+            <text class="login-note" :class="themeClass('login-note')">{{ remaining > 0 ? remaining + ' 秒后过期' : '二维码已过期，请刷新网页后重新扫码' }}</text>
+            <FormActions v-if="remaining > 0">
+              <MobileButton label="取消" variant="quiet" :disabled="busy || !user" @click="decide(false)" />
+              <MobileButton label="确认登录" :loading="busy" :disabled="busy || !user" @click="decide(true)" />
+            </FormActions>
           </template>
+          <text v-else class="login-text" :class="themeClass('login-text')">扫描网页上的 App 登录二维码</text>
+          <text v-if="error" class="login-error" :class="themeClass('login-error')" role="alert">{{ error }}</text>
+          <MobileButton v-if="error" label="重试" variant="quiet" :loading="busy" @click="retry" />
+          <MobileButton v-if="!info || remaining <= 0 || result" :label="info ? '重新扫码' : '扫一扫'" :loading="busy" @click="scan()" />
         </view>
       </view>
     </MobilePage>
+  <!-- #ifdef WEB -->
+  <WebScanCamera ref="webCamera" />
+  <!-- #endif -->
   </view>
 </template>
 
