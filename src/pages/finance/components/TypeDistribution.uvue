@@ -2,14 +2,20 @@
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { themeClass } from '../../../services/theme.ts';
 import { financeChartColor } from '../services/ledger-trend.ts';
+import { billMoney } from '../services/import-preview.ts';
 import MobileButton from '../../../components/MobileButton.uvue';
+import AppIcon from '../../../components/AppIcon.uvue';
 // #ifdef MP-WEIXIN
 import { modalOpen } from '../../../services/modal-presence.ts';
 // #endif
 
-const props = defineProps<{ label: string; items: { name: string; value: number; color?: string }[]; iconToggle?: boolean; negativeLabel?: string }>();
+const props = defineProps<{ label: string; items: { name: string; value: number; color?: string; count?: number }[]; iconToggle?: boolean; negativeLabel?: string; selectable?: boolean }>();
+const emit = defineEmits(['select']);
+function select(name: string) {
+  if (props.selectable) emit('select', name);
+}
 const rows = computed(() => props.items
-  .filter((item) => Number.isFinite(Number(item.value)) && Number(item.value) !== 0)
+  .filter((item) => Number.isFinite(Number(item.value)) && (Number(item.value) !== 0 || item.count))
   .slice().sort((a, b) => Number(b.value) - Number(a.value))
   .map((item, index) => ({ ...item, value: Number(item.value), color: item.color || financeChartColor(index) })));
 const expanded = ref(false);
@@ -18,7 +24,7 @@ const canExpand = computed(() => rows.value.length > 5);
 const displayRows = computed(() => expanded.value ? rows.value : rows.value.slice(0, 5));
 // Refund-only categories remain visible, but cannot form a negative pie sector.
 const positiveTotal = computed(() => rows.value.reduce((sum, item) => sum + Math.max(0, item.value), 0));
-const total = computed(() => rows.value.reduce((sum, item) => sum + item.value, 0));
+const total = computed(() => rows.value.reduce((sum, item) => sum + Math.round(item.value * 100), 0) / 100);
 const error = ref('');
 const instance = getCurrentInstance();
 const canvasId = 'finance-type-distribution-' + instance?.uid;
@@ -91,11 +97,17 @@ onUnmounted(() => { alive = false; });
       </view>
       <view v-if="error" class="distribution-error"><text class="distribution-caption">{{ error }}</text><MobileButton label="重试" variant="quiet" @click="draw" /></view>
       <text v-if="positiveTotal === 0" class="distribution-caption" :class="themeClass('distribution-caption')">暂无正向金额可展示占比</text>
-      <view v-for="(item, index) in displayRows" :key="index" class="distribution-row">
+      <view v-for="item in displayRows" :key="item.name" class="distribution-row"
+        :class="{ 'distribution-selectable': selectable }" :role="selectable ? 'button' : undefined"
+        :tabindex="selectable ? 0 : undefined" :aria-label="selectable ? '查看' + item.name + '明细' : undefined"
+        :aria-description="selectable ? item.count + ' 笔，' + item.value.toFixed(2) + ' 元，' + percentage(item.value) : undefined"
+        @click="select(item.name)" @keydown.enter.prevent="select(item.name)" @keydown.space.prevent="select(item.name)">
         <view class="distribution-swatch" :style="{ backgroundColor: item.color }" />
         <text class="distribution-name">{{ item.name }}</text>
-        <text class="distribution-amount">¥{{ item.value.toFixed(2) }}</text>
+        <text v-if="item.count" class="distribution-caption" :class="themeClass('distribution-caption')">{{ item.count }} 笔</text>
+        <text class="distribution-amount">{{ selectable ? billMoney(item.value) : '¥' + item.value.toFixed(2) }}</text>
         <text class="distribution-percent" :class="themeClass('distribution-caption')">{{ percentage(item.value) }}</text>
+        <AppIcon v-if="selectable" name="ant-design:right-outlined" :size="14" />
       </view>
       <view v-if="canExpand" class="distribution-toggle">
         <MobileButton
@@ -123,8 +135,9 @@ onUnmounted(() => { alive = false; });
 .distribution-canvas { width: 180px; height: 180px; }
 .distribution-center { position: absolute; left: 32px; right: 32px; top: 0; bottom: 0; justify-content: center; align-items: center; pointer-events: none; }
 .distribution-caption { @include type-style('caption'); color: $text-secondary-light; }
-.distribution-total { @include type-style('body-strong'); font-variant-numeric: tabular-nums; }
+.distribution-total { @include type-style('body-strong'); font-variant-numeric: tabular-nums; text-align: center; overflow-wrap: anywhere; }
 .distribution-row { display: flex; flex-direction: row; align-items: center; gap: $space-inline; }
+.distribution-selectable { min-height: $space-controlMin; }
 .distribution-swatch { width: 8px; height: 8px; border-radius: 4px; flex-shrink: 0; }
 .distribution-name { flex: 1; min-width: 0; overflow-wrap: anywhere; @include type-style('label'); }
 .distribution-amount { @include type-style('label-strong'); font-variant-numeric: tabular-nums; }

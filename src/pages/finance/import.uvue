@@ -1,402 +1,494 @@
 <script setup lang="ts">
-import ModalMotion from "../../components/ModalMotion.uvue";
-import { isRequired, missingRequired } from '../../services/form-required.ts';
-import { computed, ref } from 'vue';
-import MobilePage from '../../components/MobilePage.uvue';
-import PageHeader from '../../components/PageHeader.uvue';
-import FilterTrigger from '../../components/FilterTrigger.uvue';
-import FilterSheet from '../../components/FilterSheet.uvue';
-import FormField from '../../components/FormField.uvue';
-import FormActions from '../../components/FormActions.uvue';
-import MobileButton from '../../components/MobileButton.uvue';
-import ConfirmAction from '../../components/ConfirmAction.uvue';
+import { computed, nextTick, ref } from 'vue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
+import ConfirmAction from '../../components/ConfirmAction.uvue';
+import FilterSheet from '../../components/FilterSheet.uvue';
+import FilterTrigger from '../../components/FilterTrigger.uvue';
+import FormActions from '../../components/FormActions.uvue';
+import FormField from '../../components/FormField.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import MobilePage from '../../components/MobilePage.uvue';
+import ModalMotion from '../../components/ModalMotion.uvue';
+import PageHeader from '../../components/PageHeader.uvue';
 import PageState from '../../components/PageState.uvue';
-import { fetchDictionary, importExpenses } from './services/finance.ts';
-import { parseCSV, parseMobileCSV } from './services/import-parser.ts';
-import { chooseBill, parseBillFile } from './services/import-files.ts';
 import { useDomainPage } from '../../services/domains/page-session.ts';
+import { displayError } from '../../services/display-error.ts';
+import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { themeClass } from '../../services/theme.ts';
-const modalMotion0 = ref<{ close: () => void } | null>(null);
+import spacing from '../../styles/spacing.json';
+import BillFileSource from './components/BillFileSource.uvue';
+import BillPreviewList from './components/BillPreviewList.uvue';
+import BillStatistics from './components/BillStatistics.uvue';
+import BillSummary from './components/BillSummary.uvue';
+import { fetchDictionary, importExpenses } from './services/finance.ts';
+import { chooseBill, parseBillFile } from './services/import-files.ts';
+import { billDateTime, type Transaction } from './services/import-parser.ts';
+import { billGroups, billIssues, billMoney, billStatistics, billSummary, originalCategory, validBillAmount, type BillOption } from './services/import-preview.ts';
 
-const text = ref(''),
-  types = ref<any[]>([]),
-  payments = ref<any[]>([]),
-  rows = ref<any[]>([]),
-  error = ref(''),
-  busy = ref(false),
-  initializing = ref(false),
-  ready = ref(false),
-  modal = ref(false),
-  pasteOpen = ref(false),
-  sourceOpen = ref(false),
-  filtersOpen = ref(false),
-  totalsOpen = ref(false),
-  draftErrors = ref<Record<string, string>>({}),
-  draft = ref<any>({}),
-  editIndex = ref(-1),
-  type = ref(''),
-  payment = ref(''),
-  selected = ref<number[]>([]);
-let alive = true,
-  stamp = 0;
+const types = ref<BillOption[]>([]);
+const payments = ref<BillOption[]>([]);
+const typeLabels = computed(() => types.value.map(item => item.dictLabel));
+const payLabels = computed(() => payments.value.map(item => item.dictLabel));
+const defaultType = ref('');
+const ready = ref(false);
+const initializing = ref(false);
+const error = ref('');
+const rows = ref<Transaction[]>([]);
+const fileName = ref('');
+const sourceOpen = ref(false);
+const statsOpen = ref(false);
+const importError = ref('');
+const reading = ref(false);
+const submitting = ref(false);
+const busy = computed(() => reading.value || submitting.value);
+const filtersOpen = ref(false);
+const defaultFilters = { category: '全部', sort: '日期降序' };
+const filters = ref({ ...defaultFilters });
+const filterDraft = ref({ ...defaultFilters });
+const summary = computed(() => billSummary(rows.value));
+// 微信组件只接收统计结果，避免把整份账单、备注和交易号再传到图表层。
+const statistics = computed(() => billStatistics(rows.value, types.value));
+const localIssues = computed(() => billIssues(rows.value, types.value, payments.value, summary.value.duplicates));
+const issues = computed(() => {
+  const result = new Map(localIssues.value);
+  // 服务器批量校验已有交易时，仍保留原错误与重试入口，只标注能精确匹配的行。
+  const duplicate = /^交易号已存在[:：]\s*(.+)$/.exec(importError.value);
+  if (duplicate) {
+    const ids = new Set(duplicate[1].split(/[,，]\s*/));
+    rows.value.forEach((row, index) => {
+      if (ids.has(row.transactionId)) result.set(index, '交易号已存在');
+    });
+  }
+  return result;
+});
+const review = ref(false);
+const issuesOnly = computed(() => review.value && issues.value.size > 0);
+const groups = computed(() => billGroups(rows.value, types.value, payments.value,
+  filters.value.category, filters.value.sort, summary.value, issues.value, issuesOnly.value));
+const visibleIndices = computed(() => groups.value.flatMap(group => group.items.map(item => item.index)));
+const filtered = computed(() => issuesOnly.value || filters.value.category !== defaultFilters.category);
+const multi = ref(false);
+const selected = ref<number[]>([]);
+const selectedAmount = computed(() => billMoney(selected.value.reduce((sum, index) =>
+  sum + Math.round(rows.value[index].bookkeepingAmount * 100), 0) / 100));
+const batchOpen = ref(false);
+const unchanged = '不修改';
+const batchType = ref(unchanged);
+const batchPay = ref(unchanged);
+const editing = ref(false);
+const draftErrors = ref<Record<string, string>>({});
+const draft = ref<any>({});
+const draftDate = ref('');
+const draftTime = ref('');
+const editIndex = ref(-1);
+type ModalRef = { close: () => void };
+const editorModal = ref<ModalRef | null>(null);
+const batchModal = ref<ModalRef | null>(null);
+const sourceModal = ref<ModalRef | null>(null);
+const scrollTop = ref(0);
+let lastTop = 0;
+function trackScroll(event) { lastTop = event.detail.scrollTop; }
+function returnToTop() {
+  scrollTop.value = lastTop;
+  nextTick(() => { scrollTop.value = 0; });
+}
+function exitSelection() {
+  multi.value = false;
+  selected.value = [];
+  batchOpen.value = false;
+  batchType.value = unchanged;
+  batchPay.value = unchanged;
+}
+function back() {
+  if (multi.value) exitSelection();
+  else if (statsOpen.value) showDetails();
+  else uni.navigateBack();
+}
+function setPreview(transactions: Transaction[], name = '') {
+  rows.value = transactions;
+  fileName.value = name;
+  draft.value = {};
+  draftDate.value = '';
+  draftTime.value = '';
+  editIndex.value = -1;
+  draftErrors.value = {};
+  editing.value = false;
+  exitSelection();
+  filters.value = { ...defaultFilters };
+  filterDraft.value = { ...defaultFilters };
+  filtersOpen.value = false;
+  sourceOpen.value = false;
+  statsOpen.value = false;
+  review.value = false;
+  importError.value = '';
+  returnToTop();
+}
+
+let alive = true;
+let stamp = 0;
+function topPage() { return getCurrentPages().slice(-1)[0]; }
+type PendingOperation = { page: ReturnType<typeof topPage>; resume?: () => void };
+let pending: PendingOperation | null = null;
+function resetOperation() {
+  pending = null;
+  reading.value = false;
+  submitting.value = false;
+}
+// 微信聊天文件选择器会触发 onHide。等原页面恢复且权限复核完成，再展示结果。
+function finish(operation: PendingOperation, apply: () => void) {
+  if (pending !== operation) return;
+  if (!alive) {
+    operation.resume = () => finish(operation, apply);
+    return;
+  }
+  resetOperation();
+  if (topPage() === operation.page) apply();
+}
 async function initialize() {
   if (initializing.value || busy.value) return;
   const current = ++stamp;
   error.value = '';
   initializing.value = true;
   try {
-    const data = await Promise.all([
-      fetchDictionary('exp_type'),
-      fetchDictionary('pay_type'),
-    ]);
+    const [expense, pay] = await Promise.all([fetchDictionary('exp_type'), fetchDictionary('pay_type')]);
     if (!alive || stamp !== current) return;
-    types.value = data[0].dictDetailList;
-    payments.value = data[1].dictDetailList;
-    type.value = types.value[0]?.dictLabel || '';
+    types.value = expense.dictDetailList;
+    payments.value = pay.dictDetailList;
+    if (!typeLabels.value.includes(defaultType.value)) defaultType.value = typeLabels.value[0] || '';
     ready.value = true;
   } catch (e) {
-    error.value = e.message;
+    if (alive && stamp === current) error.value = e.message;
   } finally {
-    initializing.value = false;
+    if (stamp === current) initializing.value = false;
   }
 }
 useDomainPage(
   (refresh) => {
     alive = true;
+    pending?.resume?.();
     if (refresh) return initialize();
   },
   (clear) => {
     alive = false;
     stamp++;
-    if (clear) rows.value = [];
-    if (clear) text.value = '';
-    draft.value = {};
-    modal.value = false;
-    selected.value = [];
-    if (clear) ready.value = false;
-    busy.value = false;
     initializing.value = false;
+    if (clear) {
+      setPreview([]);
+      types.value = [];
+      payments.value = [];
+      defaultType.value = '';
+      ready.value = false;
+      error.value = '';
+      resetOperation();
+      return;
+    }
+    editing.value = false;
+    draft.value = {};
+    exitSelection();
+    filtersOpen.value = false;
+    if (!reading.value) sourceOpen.value = false;
+    if (pending) {
+      const operation = pending;
+      nextTick(() => {
+        if (pending === operation && topPage() !== operation.page) resetOperation();
+      });
+    }
   },
   { loading: () => initializing.value, error: () => error.value, keys: () => ['userDictData', 'userDictType'] },
 );
-const categoryFilter = ref('全部'),
-  sort = ref('日期降序');
-const defaultFilters = { category: '全部', sort: '日期降序' };
-const filterDraft = ref({ ...defaultFilters });
+async function choose() {
+  if (!alive || busy.value || initializing.value || !ready.value) return;
+  const operation = { page: topPage() };
+  pending = operation;
+  reading.value = true;
+  try {
+    const file = await chooseBill();
+    if (pending !== operation) return;
+    const result = await parseBillFile(file.name, file.buffer, {
+      dictOptions: types.value.map(item => ({ ...item, label: item.dictLabel })),
+      payTypeOptions: payments.value.map(item => ({ ...item, label: item.dictLabel })),
+      defaultExpTypeId: types.value.find(item => item.dictLabel === defaultType.value)?.id || '',
+    });
+    if (!result.transactions.length) throw new Error('账单没有可导入的成功支出');
+    finish(operation, () => setPreview(result.transactions, file.name));
+  } catch (e) {
+    finish(operation, () => {
+      if (e.name !== 'FileSelectionCancelledError')
+        uni.showToast({ title: e.message || '账单读取失败，请重新选择', icon: 'none' });
+    });
+  }
+}
+
 function openFilters() {
-  filterDraft.value = { category: categoryFilter.value, sort: sort.value };
+  filterDraft.value = { ...filters.value };
   filtersOpen.value = true;
 }
 function applyFilters() {
-  categoryFilter.value = filterDraft.value.category;
-  sort.value = filterDraft.value.sort;
+  review.value = false;
+  filters.value = { ...filterDraft.value };
   filtersOpen.value = false;
+  returnToTop();
 }
-const categoryOptions = computed(() => [
-  '全部',
-  ...Array.from(
-    new Set(rows.value.map((row) => row.transactionType || row.type || '未分类')),
-  ),
-]);
-const visibleIndices = computed(() =>
-  rows.value
-    .map((_, index) => index)
-    .filter(
-      (index) =>
-        categoryFilter.value === '全部' ||
-        (rows.value[index].transactionType || rows.value[index].type || '未分类') ===
-          categoryFilter.value,
-    )
-    .sort((a, b) =>
-      sort.value === '金额降序'
-        ? Number(rows.value[b].bookkeepingAmount) - Number(rows.value[a].bookkeepingAmount)
-        : String(rows.value[b].expenseTime).localeCompare(String(rows.value[a].expenseTime)),
-    ),
-);
-const categoryTotals = computed(() =>
-  categoryOptions.value.slice(1).map((name) => ({
-    name,
-    count: rows.value.filter(
-      (row) => (row.transactionType || row.type || '未分类') === name,
-    ).length,
-    bookkeepingAmount:
-      rows.value
-        .filter((row) => (row.transactionType || row.type || '未分类') === name)
-        .reduce((n, row) => n + Math.round(Number(row.bookkeepingAmount) * 100), 0) / 100,
-  })),
-);
-const total = computed(
-  () => rows.value.reduce((sum, row) => sum + Math.round(Number(row.bookkeepingAmount) * 100), 0) / 100,
-);
-function setPreview(transactions: any[]) {
-  rows.value = transactions;
-  selected.value = [];
-  categoryFilter.value = '全部';
-  sourceOpen.value = false;
-  pasteOpen.value = false;
-  filtersOpen.value = false;
-  totalsOpen.value = false;
+function showDetails(category?: string) {
+  if (category) {
+    review.value = false;
+    filters.value.category = category;
+  }
+  statsOpen.value = false;
+  returnToTop();
 }
-function dictionaryLabel(items: any[], id: string, missing: string) {
-  return items.find((item) => item.id === id)?.dictLabel || missing;
+function activate(index: number) {
+  if (busy.value) return;
+  if (multi.value) {
+    selected.value = selected.value.includes(index)
+      ? selected.value.filter(value => value !== index)
+      : [...selected.value, index];
+    return;
+  }
+  const row = rows.value[index];
+  draftDate.value = '';
+  draftTime.value = '';
+  draft.value = { ...row, bookkeepingAmount: String(row.bookkeepingAmount), transactionAmount: String(row.transactionAmount ?? '') };
+  editIndex.value = index;
+  draftErrors.value = {};
+  editing.value = true;
 }
-const allVisibleSelected = computed(() =>
-  visibleIndices.value.length > 0 && visibleIndices.value.every((index) => selected.value.includes(index)),
-);
+const allVisibleSelected = computed(() => visibleIndices.value.length > 0 && selected.value.length === visibleIndices.value.length);
 function toggleVisible() {
   selected.value = allVisibleSelected.value ? [] : [...visibleIndices.value];
 }
-async function choose() {
-  if (busy.value || !ready.value) return;
-  busy.value = true;
-  error.value = '';
-  try {
-    const current = stamp;
-    const file = await chooseBill();
-    if (!alive || stamp !== current) return;
-    const ctx = {
-      dictOptions: types.value.map((item) => ({
-        ...item,
-        label: item.dictLabel,
-      })),
-      payTypeOptions: payments.value.map((item) => ({
-        ...item,
-        label: item.dictLabel,
-      })),
-      defaultExpTypeId:
-        types.value.find((item) => item.dictLabel === type.value)?.id || '',
-    };
-    const result = await parseBillFile(file.name, file.buffer, ctx);
-    if (!alive || stamp !== current) return;
-    if (!result.transactions.length) throw new Error('账单没有可导入的成功支出');
-    setPreview(result.transactions);
-  } catch (e) {
-    error.value = e.message;
-  } finally {
-    busy.value = false;
-  }
-}
-function parse() {
-  error.value = '';
-  try {
-    if (!ready.value) throw new Error('请先加载分类');
-    const ctx = {
-      dictOptions: types.value.map((item) => ({
-        ...item,
-        label: item.dictLabel,
-      })),
-      payTypeOptions: payments.value.map((item) => ({
-        ...item,
-        label: item.dictLabel,
-      })),
-      defaultExpTypeId:
-        types.value.find((item) => item.dictLabel === type.value)?.id || '',
-    };
-    const result = text.value.includes('交易分类')
-      ? parseMobileCSV(text.value, ctx)
-      : parseCSV(text.value, ctx);
-    if (!result.transactions.length)
-      throw new Error('未识别到成功支出记录，请检查账单内容');
-    setPreview(result.transactions);
-  } catch (e) {
-    error.value = e.message;
-  }
-}
-function toggle(index: number) {
-  selected.value = selected.value.includes(index)
-    ? selected.value.filter((value) => value !== index)
-    : [...selected.value, index];
+function openBatch() {
+  batchType.value = unchanged;
+  batchPay.value = unchanged;
+  batchOpen.value = true;
 }
 function batch() {
-  const expenseTypeId = types.value.find((item) => item.dictLabel === type.value)?.id,
-    payTypeId = payments.value.find((item) => item.dictLabel === payment.value)?.id;
-  rows.value = rows.value.map((row, index) =>
-    selected.value.includes(index)
-      ? {
-          ...row,
-          ...(expenseTypeId ? { expenseTypeId } : {}),
-          ...(payTypeId ? { payTypeId } : {}),
-        }
-      : row,
-  );
+  const expenseTypeId = batchType.value === unchanged ? '' : types.value.find(item => item.dictLabel === batchType.value)?.id;
+  const payTypeId = batchPay.value === unchanged ? '' : payments.value.find(item => item.dictLabel === batchPay.value)?.id;
+  for (const index of selected.value) {
+    if (expenseTypeId) rows.value[index].expenseTypeId = expenseTypeId;
+    if (payTypeId) rows.value[index].payTypeId = payTypeId;
+  }
+  importError.value = '';
+  exitSelection();
 }
-function edit(row: any, index: number) {
-  draft.value = { ...row };
-  editIndex.value = index;
-  draftErrors.value = {};
-  modal.value = true;
+function remove(indices: number[]) {
+  const removed = new Set(indices);
+  rows.value = rows.value.filter((_, index) => !removed.has(index));
+  editing.value = false;
+  exitSelection();
+  importError.value = '';
+  if (!rows.value.length) setPreview([]);
+  else if (filters.value.category !== '全部' && !summary.value.categories.includes(filters.value.category)) showDetails('全部');
 }
+async function removeSelected() { remove(selected.value); }
+async function removeDraft() { remove([editIndex.value]); }
 const draftType = computed({
-  get: () =>
-    types.value.find((item) => item.id === draft.value.expenseTypeId)?.dictLabel || '',
-  set: (value) => {
-    draft.value.expenseTypeId =
-      types.value.find((item) => item.dictLabel === value)?.id || '';
-  },
+  get: () => types.value.find(item => item.id === draft.value.expenseTypeId)?.dictLabel || '',
+  set: value => { draft.value.expenseTypeId = types.value.find(item => item.dictLabel === value)?.id || ''; },
 });
 const draftPay = computed({
-  get: () =>
-    payments.value.find((item) => item.id === draft.value.payTypeId)?.dictLabel || '',
-  set: (value) => {
-    draft.value.payTypeId =
-      payments.value.find((item) => item.dictLabel === value)?.id || '';
-  },
+  get: () => payments.value.find(item => item.id === draft.value.payTypeId)?.dictLabel || '',
+  set: value => { draft.value.payTypeId = payments.value.find(item => item.dictLabel === value)?.id || ''; },
 });
 function saveRow() {
   const errors: Record<string, string> = {};
-  if (draft.value.bookkeepingAmount == null || String(draft.value.bookkeepingAmount).trim() === '' || !Number.isFinite(Number(draft.value.bookkeepingAmount)))
-    errors.bookkeepingAmount = '请输入有效记账金额';
-  if (draft.value.transactionAmount == null || String(draft.value.transactionAmount).trim() === '' || !Number.isFinite(Number(draft.value.transactionAmount)))
-    errors.transactionAmount = '请输入有效交易金额';
-  if (missingRequired('importExpense', draft.value, 'expenseTypeId')) errors.expenseTypeId = '请选择类型';
-  if (missingRequired('importExpense', draft.value, 'payTypeId')) errors.payTypeId = '请选择支付方式';
+  for (const key of ['bookkeepingAmount', 'transactionAmount']) {
+    if (!validBillAmount(String(draft.value[key]))) errors[key] = '请填写金额，最多两位小数';
+  }
+  if (missingRequired('importExpense', draft.value, 'expenseTypeId') || !draftType.value) errors.expenseTypeId = '请选择类型';
+  if (missingRequired('importExpense', draft.value, 'payTypeId') || !draftPay.value) errors.payTypeId = '请选择支付方式';
+  const expenseTime = draft.value.expenseTime || billDateTime(draftDate.value + ' ' + draftTime.value);
+  if (!expenseTime) {
+    if (!draftDate.value) errors.date = '请选择日期';
+    if (!draftTime.value) errors.time = '请选择时间';
+  }
   draftErrors.value = errors;
   if (Object.keys(errors).length) return;
   rows.value[editIndex.value] = {
     ...draft.value,
+    expenseTime,
     bookkeepingAmount: Number(draft.value.bookkeepingAmount),
     transactionAmount: Number(draft.value.transactionAmount),
   };
-  modal.value = false;
+  importError.value = '';
+  editing.value = false;
+}
+function reportError(message: string) {
+  importError.value = message;
+  if (issues.value.size) {
+    review.value = true;
+    filters.value = { ...defaultFilters };
+    statsOpen.value = false;
+  }
+  returnToTop();
 }
 async function submit() {
-  const mutationStamp = stamp;
-  if (busy.value) return;
-  const ids = rows.value.map((row) => row.transactionId).filter(Boolean);
-  if (new Set(ids).size !== ids.length) {
-    error.value = '预览包含重复交易号，请删除重复记录后导入';
-    return;
-  }
-  if (rows.value.some((row) => !row.expenseTypeId || !row.payTypeId || !row.expenseTime)) {
-    error.value = '请补全每笔记录的类型、支付方式及日期';
-    return;
-  }
-  busy.value = true;
-  error.value = '';
+  if (!alive || !rows.value.length || busy.value || initializing.value || multi.value) return;
+  if (localIssues.value.size) return reportError(summary.value.duplicates.size
+    ? '预览包含重复交易号，请删除重复记录后导入' : '请点开标记的记录，补全信息后再导入');
+  const operation = { page: topPage() };
+  pending = operation;
+  submitting.value = true;
+  importError.value = '';
   try {
     await importExpenses(rows.value);
-    if (!alive || stamp !== mutationStamp) return;
-    rows.value = [];
-    text.value = '';
-    selected.value = [];
-    uni.showToast({ title: '导入成功', icon: 'success' });
+    finish(operation, () => {
+      setPreview([]);
+      uni.showToast({ title: '导入成功', icon: 'success' });
+    });
   } catch (e) {
-    error.value = e.message;
-  } finally {
-    busy.value = false;
+    finish(operation, () => reportError(displayError(e.message || '导入失败，请重试')));
   }
 }
-async function removeSelected() {
-  rows.value = rows.value.filter((_, index) => !selected.value.includes(index));
-  selected.value = [];
-}
 </script>
+
 <template>
-  <MobilePage :refreshing="initializing" @refresh="initialize">
-    <PageHeader title="账单导入" back @back="uni.navigateBack()" />
-    <view class="body ui-page-body" :class="themeClass('body')">
-      <PageState skeleton="form" :loading="initializing && !ready" :error="error" :has-content="rows.length > 0" @retry="initialize">
-        <view v-if="!rows.length || sourceOpen" class="source-section ui-section">
-          <view class="upload-panel ui-pad-card ui-gap-sm" :class="themeClass('upload-panel')">
-            <text class="upload-title" :class="themeClass('primary-text')">选择账单文件</text>
-            <text class="upload-hint" :class="themeClass('secondary-text')">支持支付宝 ZIP、CSV 或微信账单 Excel</text>
-            <MobileButton label="选择文件" icon="ant-design:upload-outlined" :loading="busy" :disabled="!ready" @click="choose" />
-            <MobileButton label="粘贴 CSV 内容" variant="quiet" :disabled="busy" @click="pasteOpen = !pasteOpen" />
-          </view>
-          <FormField class="ui-mt-section" label="默认类型" kind="selector" :options="types.map((item) => item.dictLabel)" v-model="type" :disabled="busy" />
-          <view v-if="pasteOpen">
-            <FormField label="支付宝 CSV 内容" kind="textarea" v-model="text" :disabled="busy" />
-            <MobileButton label="解析预览" :disabled="!ready || busy" @click="parse" />
-          </view>
+  <MobilePage :refreshing="initializing" :refresh-disabled="busy" :scroll-top="scrollTop"
+    @scroll="trackScroll" @refresh="initialize">
+    <PageHeader :title="multi ? '已选 ' + selected.length + ' 笔' : '账单导入'" :back="!multi" compact-actions
+      :content-min-width="multi ? spacing.controlMin * 2 : spacing.compactRowMin * 2"
+      :actions-min-width="!rows.length ? 0 : multi ? spacing.controlMin * 3 + spacing.modal : spacing.modalActionMin + spacing.inline"
+      @back="back">
+      <template #actions>
+        <!-- 微信会为具名插槽生成额外的 view，操作组需自行保持横排。 -->
+        <view v-if="multi" class="toolbar-actions">
+          <MobileButton label="批量编辑" icon="aio:edit-square" variant="ghost" :disabled="!selected.length" @click="openBatch" />
+          <ConfirmAction label="删除选中" :trigger-disabled="!selected.length" :action="removeSelected"
+            :message="'从预览中删除选中的 ' + selected.length + ' 笔记录？删除后将不再导入。'" confirm-label="删除" />
+          <MobileButton label="取消" variant="ghost" @click="exitSelection" />
         </view>
-        <view v-if="rows.length">
-          <view class="preview-heading ui-toolbar">
-            <text class="summary primary-text" :class="themeClass('primary-text')">{{ rows.length }} 笔 · ¥{{ total.toFixed(2) }}</text>
-            <MobileButton :label="sourceOpen ? '收起文件选择' : '更换账单文件'" icon="ant-design:upload-outlined" variant="ghost" :disabled="busy" @click="sourceOpen = !sourceOpen" />
-            <MobileButton :label="totalsOpen ? '收起分类统计' : '分类统计'" icon="ant-design:bar-chart-outlined" :variant="totalsOpen ? 'primary' : 'ghost'" :disabled="busy" @click="totalsOpen = !totalsOpen" />
-            <FilterTrigger label="筛选排序" :open="filtersOpen" :active="categoryFilter !== defaultFilters.category || sort !== defaultFilters.sort"
-              :disabled="busy" @click="openFilters" />
+        <MobileButton v-else-if="rows.length" compact :loading="submitting" :disabled="initializing || reading"
+          :label="filtered && visibleIndices.length < rows.length ? '导入全部' : '确认导入'" @click="submit" />
+      </template>
+    </PageHeader>
+    <view class="ui-page-body">
+      <PageState skeleton="form" :loading="initializing" :error="error" :has-content="ready" @retry="initialize">
+        <template #loading><BillFileSource loading :types="[]" model-value="" /></template>
+        <BillFileSource v-if="!rows.length" :types="typeLabels" v-model="defaultType" :busy="reading"
+          :disabled="!ready || initializing" @choose="choose" />
+        <view v-else>
+          <BillSummary v-if="!multi" :file-name="fileName" :count="rows.length" :amount="summary.amount" :range="summary.range"
+            :stats="statsOpen" :disabled="busy" @replace="sourceOpen = true" @toggle="statsOpen = !statsOpen" />
+          <view v-if="importError" class="import-error ui-mt-sm" :class="themeClass('import-error')"
+            role="alert" :aria-label="'导入失败：' + importError">
+            <text class="error-message" :class="themeClass('error-message')">{{ importError.length > 100 && issues.size ? '交易号已存在，请检查标记的记录' : importError }}</text>
           </view>
-          <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
-            <FormField label="原交易分类" kind="selector" :options="categoryOptions" v-model="filterDraft.category" />
-            <FormField label="排序" kind="selector" :options="['日期降序', '金额降序']" v-model="filterDraft.sort" />
-          </FilterSheet>
-          <text v-if="!filtersOpen && categoryFilter !== '全部'" class="filter-summary secondary-text ui-mb-section" :class="themeClass('secondary-text')">{{ categoryFilter }} · {{ visibleIndices.length }} 笔</text>
-          <view v-if="totalsOpen" class="category-totals ui-section ui-gap-sm">
-            <text v-for="group in categoryTotals" :key="group.name" class="secondary-text" :class="themeClass('secondary-text')">{{ group.name }} · {{ group.count }} 笔 · ¥{{ group.bookkeepingAmount.toFixed(2) }}</text>
-          </view>
-          <view class="selection-actions ui-toolbar">
-            <MobileButton :label="allVisibleSelected ? '取消全选' : '全选'" :icon="allVisibleSelected ? 'ant-design:check-square-outlined' : 'ant-design:border-outlined'" variant="ghost" :disabled="busy" @click="toggleVisible" />
-            <text v-if="selected.length" class="selection-summary secondary-text" :class="themeClass('secondary-text')">已选 {{ selected.length }} 笔</text>
-            <ConfirmAction v-if="selected.length" label="删除选中" :disabled="busy" :action="removeSelected" />
-          </view>
-          <view v-if="selected.length" class="batch-section ui-section">
-            <view class="ui-field-row">
-              <FormField compact stretch label="批量类型" kind="selector" :options="types.map((item) => item.dictLabel)" v-model="type" :disabled="busy" />
-              <FormField compact stretch label="批量支付方式" kind="selector" :options="payments.map((item) => item.dictLabel)" v-model="payment" :disabled="busy" />
+          <BillStatistics v-if="statsOpen" :stats="statistics" @select="showDetails" />
+          <view v-else>
+            <view class="toolbar">
+              <text class="heading" :class="themeClass('ink')">{{ multi ? '已选金额 ' + selectedAmount : '账单明细' }}</text>
+              <view v-if="multi" class="toolbar-actions">
+                <MobileButton :label="allVisibleSelected ? '取消全选' : '全选'" variant="ghost" @click="toggleVisible" />
+              </view>
+              <view v-else class="toolbar-actions">
+                <MobileButton label="多选" variant="ghost" :disabled="busy" @click="multi = true" />
+                <FilterTrigger label="筛选排序" :open="filtersOpen" :active="filtered || filters.sort !== defaultFilters.sort"
+                  :disabled="busy" @click="openFilters" />
+              </view>
             </view>
-            <MobileButton label="应用到选中记录" variant="quiet" :disabled="busy" @click="batch" />
-          </view>
-          <text v-if="!visibleIndices.length" class="secondary-text ui-mb-section" :class="themeClass('secondary-text')">没有匹配的账单</text>
-          <view v-for="index in visibleIndices" :key="rows[index].transactionId || index" class="record ui-card" :class="themeClass('record')">
-            <view class="record-heading ui-row">
-              <MobileButton :label="selected.includes(index) ? '取消选择' : '选择'" :icon="selected.includes(index) ? 'ant-design:check-square-outlined' : 'ant-design:border-outlined'" variant="ghost" :disabled="busy" @click="toggle(index)" />
-              <text class="record-date secondary-text" :class="themeClass('secondary-text')">{{ rows[index].expenseTime }}</text>
-              <text class="record-amount primary-text" :class="themeClass('primary-text')">¥{{ Number(rows[index].bookkeepingAmount).toFixed(2) }}</text>
-              <MobileButton label="编辑" icon="ant-design:edit-outlined" variant="ghost" :disabled="busy" @click="edit(rows[index], index)" />
+            <view v-if="filtered" class="filtered ui-mb-sm" :class="themeClass('filtered')">
+              <text class="filter-caption" :class="themeClass('filter-caption')">{{ issuesOnly ? '待处理' : filters.category }} · {{ visibleIndices.length }} 笔</text>
+              <MobileButton v-if="!multi" :label="issuesOnly ? '查看全部明细' : '清除分类筛选'" icon="ant-design:close-outlined" variant="ghost"
+                :disabled="busy" @click="showDetails('全部')" />
             </view>
-            <text class="record-description primary-text" :class="themeClass('primary-text')">{{ [rows[index].counterparty, rows[index].expenseDesc].filter(Boolean).join(' · ') }}</text>
-            <text class="record-mapping secondary-text" :class="themeClass('secondary-text')">{{ dictionaryLabel(types, rows[index].expenseTypeId, '类型待补全') }} · {{ dictionaryLabel(payments, rows[index].payTypeId, '支付方式待补全') }}</text>
-            <text v-if="Number(rows[index].successfulRefund) > 0" class="secondary-text" :class="themeClass('secondary-text')">退款 ¥{{ Number(rows[index].successfulRefund).toFixed(2) }}</text>
+            <BillPreviewList :groups="groups" :selected="selected" :selecting="multi" :disabled="busy" @activate="activate" />
           </view>
-          <MobileButton label="确认导入" :loading="busy" @click="submit" />
         </view>
       </PageState>
     </view>
-    <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="modal" label="导入记录" @close="modal = false">
-      <FormField label="记账金额" input-type="digit" v-model="draft.bookkeepingAmount" :error="draftErrors.bookkeepingAmount" />
-      <FormField label="交易金额" input-type="digit" v-model="draft.transactionAmount" :error="draftErrors.transactionAmount" />
-      <FormField :required="isRequired('importExpense', 'expenseTypeId')" label="类型" kind="selector" :options="types.map((item) => item.dictLabel)" v-model="draftType" :error="draftErrors.expenseTypeId" />
-      <FormField :required="isRequired('importExpense', 'payTypeId')" label="支付方式" kind="selector" :options="payments.map((item) => item.dictLabel)" v-model="draftPay" :error="draftErrors.payTypeId" />
-      <FormField label="备注" kind="textarea" v-model="draft.remark" />
-      <text v-if="draft.transactionId" class="transaction-detail secondary-text" :class="themeClass('secondary-text')">交易号 {{ draft.transactionId }}</text>
-      <template #footer>
-        <FormActions>
-          <MobileButton label="取消" variant="quiet" @click="modalMotion0?.close()" />
-          <MobileButton label="保存预览" @click="saveRow" />
-        </FormActions>
-      </template>
-    </AdaptiveModal></ModalMotion>
+
+    <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
+      <FormField label="原交易分类" kind="selector" :options="['全部', ...summary.categories]" v-model="filterDraft.category" />
+      <FormField label="排序" kind="selector" :options="['日期降序', '金额降序']" v-model="filterDraft.sort" />
+    </FilterSheet>
+    <ModalMotion>
+      <AdaptiveModal v-if="sourceOpen" ref="sourceModal" dense label="更换账单文件" :max-width="480" :busy="reading" @close="sourceOpen = false">
+        <view class="dialog-heading ui-mb-section">
+          <text class="heading" :class="themeClass('ink')">更换账单文件</text>
+          <MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" :disabled="reading" @click="sourceModal?.close()" />
+        </view>
+        <BillFileSource :types="typeLabels" v-model="defaultType" :busy="reading" :disabled="initializing" @choose="choose" />
+        <text class="detail ui-mt-section" :class="themeClass('detail')">新文件解析成功后，将替换当前预览和修改。当前文件为 {{ fileName }}</text>
+      </AdaptiveModal>
+    </ModalMotion>
+    <ModalMotion>
+      <AdaptiveModal v-if="batchOpen" ref="batchModal" dense label="批量编辑" :max-width="480" @close="batchOpen = false">
+        <text class="heading ui-mb-section" :class="themeClass('ink')">批量编辑 · {{ selected.length }} 笔</text>
+        <FormField label="批量类型" kind="selector" :options="[unchanged, ...typeLabels]" v-model="batchType" />
+        <FormField compact label="批量支付方式" kind="selector" :options="[unchanged, ...payLabels]" v-model="batchPay" />
+        <template #footer>
+          <FormActions>
+            <MobileButton label="取消" variant="quiet" @click="batchModal?.close()" />
+            <MobileButton label="应用" :disabled="batchType === unchanged && batchPay === unchanged" @click="batch" />
+          </FormActions>
+        </template>
+      </AdaptiveModal>
+    </ModalMotion>
+    <ModalMotion>
+      <AdaptiveModal v-if="editing" ref="editorModal" dense label="导入记录" :max-width="500" @close="editing = false">
+        <view class="ui-gap-xs ui-mb-section">
+          <text class="heading" :class="themeClass('ink')">{{ draft.counterparty || draft.expenseDesc || '导入记录' }}</text>
+          <text class="detail" :class="themeClass('detail')">{{ [draft.expenseTime, originalCategory(draft), draft.transactionStatus].filter(Boolean).join(' · ') }}</text>
+          <text v-if="draft.counterparty && draft.expenseDesc && draft.expenseDesc !== draft.counterparty && draft.expenseDesc !== '/'"
+            class="description" :class="themeClass('ink')">{{ draft.expenseDesc }}</text>
+          <text v-if="draft.successfulRefund > 0" class="detail" :class="themeClass('detail')">已退款 {{ billMoney(draft.successfulRefund) }}</text>
+        </view>
+        <view class="ui-field-row">
+          <FormField compact stretch label="记账金额" input-type="digit" v-model="draft.bookkeepingAmount" :error="draftErrors.bookkeepingAmount" />
+          <FormField compact stretch label="交易金额" input-type="digit" v-model="draft.transactionAmount" :error="draftErrors.transactionAmount" />
+        </view>
+        <view class="ui-field-row">
+          <FormField compact stretch :required="isRequired('importExpense', 'expenseTypeId')" label="类型" kind="selector"
+            :options="typeLabels" v-model="draftType" :error="draftErrors.expenseTypeId" />
+          <FormField compact stretch :required="isRequired('importExpense', 'payTypeId')" label="支付方式" kind="selector"
+            :options="payLabels" v-model="draftPay" :error="draftErrors.payTypeId" />
+        </view>
+        <view v-if="!draft.expenseTime" class="ui-field-row">
+          <FormField compact stretch required label="交易日期" kind="date" v-model="draftDate" :error="draftErrors.date" />
+          <FormField compact stretch required label="交易时间" kind="time" v-model="draftTime" :error="draftErrors.time" />
+        </view>
+        <FormField label="备注" kind="textarea" textarea-size="compact" v-model="draft.remark" />
+        <view class="ui-gap-xs">
+          <text v-if="draft.transactionId" class="detail" :class="themeClass('detail')">交易号 {{ draft.transactionId }}</text>
+          <text v-if="draft.merchantOrderNo" class="detail" :class="themeClass('detail')">商家订单号 {{ draft.merchantOrderNo }}</text>
+        </view>
+        <template #footer>
+          <FormActions>
+            <template #secondary>
+              <ConfirmAction label="删除" message="从预览中删除这笔记录？删除后将不再导入。" confirm-label="删除" :action="removeDraft" />
+            </template>
+            <MobileButton label="取消" variant="quiet" @click="editorModal?.close()" />
+            <MobileButton label="保存预览" @click="saveRow" />
+          </FormActions>
+        </template>
+      </AdaptiveModal>
+    </ModalMotion>
   </MobilePage>
 </template>
+
 <style scoped lang="scss">
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 
-.upload-panel {
-  border: 1px dashed #6c93e7;
-  border-radius: 12px;
-  background-color: #eef5ff;
-  align-items: center;
+.toolbar, .toolbar-actions, .dialog-heading, .filtered {
+  display: flex; flex-direction: row; align-items: center; justify-content: space-between;
 }
-.upload-panel-dark { background-color: #202b40; }
-.upload-title { @include type-style('title'); color: #263248; }
-.upload-hint { @include type-style('caption'); color: $text-secondary-light; text-align: center; }
-.body, .primary-text { color: #263248; }
-.body-dark, .primary-text-dark { color: #e7e9ee; }
-.secondary-text { @include type-style('caption'); color: $text-secondary-light; }
-.secondary-text-dark { color: $text-secondary-dark; }
-.preview-heading, .selection-actions, .record-heading { align-items: center; flex-wrap: wrap; }
-.summary { flex: 1; @include type-style('body'); min-width: 0; }
-.selection-summary { flex: 1; }
-.record { display: flex; flex-direction: column; border-radius: 12px; background-color: #ffffff; }
-.record-dark { background-color: #1c1e22; }
-.record-date { flex: 1; min-width: 0; }
-.record-amount { @include type-style('body'); flex-shrink: 0; }
-.record-description { @include type-style('body'); overflow-wrap: anywhere; }
-.record-mapping, .transaction-detail { overflow-wrap: anywhere; }
-.category-totals { display: flex; flex-direction: row; flex-wrap: wrap; }
+.toolbar { min-height: $space-controlMin; margin: $space-detail 0; }
+.heading { @include type-style('title'); font-weight: type-weight('strong'); color: #232b39; overflow-wrap: anywhere; }
+.filtered { min-height: $space-controlMin; padding-left: $space-card; border-radius: 12px; background-color: #e6eeff; }
+.filtered-dark { background-color: #203451; }
+.filter-caption { @include type-style('label-strong'); color: $theme-accent-light; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.filter-caption-dark { color: $theme-accent-dark; }
+.description { @include type-style('label'); color: #354052; overflow-wrap: anywhere; }
+.ink-dark { color: #f1f3f7; }
+.detail { @include type-style('caption'); color: $text-secondary-light; overflow-wrap: anywhere; }
+.detail-dark { color: $text-secondary-dark; }
+.import-error { padding: $space-inline $space-card; border-radius: 12px; background-color: #fef0ee; }
+.import-error-dark { background-color: #41282d; }
+.error-message { @include type-style('label'); color: #b42318; overflow-wrap: anywhere; }
+.error-message-dark { color: #ff9a91; }
 </style>

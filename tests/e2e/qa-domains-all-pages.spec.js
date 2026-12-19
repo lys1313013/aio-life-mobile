@@ -1,3 +1,4 @@
+const { selectBillFile } = require('./support/finance-import');
 const { dismissModal } = require('./modal');
 const {test,expect}=require('./support/test');const fs=require('node:fs');const path=require('node:path');
 const {start,shot,panel,close,picker,entries,inspectPickers}=require('./qa-domains-ui');
@@ -5,7 +6,6 @@ const reports=[];test.afterAll(()=>{const file=path.resolve('test-results/page-a
 async function refreshScroller(page) {
   return await page.locator('.category-pager').count() ? '.category-pager-scroll:has(.category-pager-active)' : '.mobile-page-scroll';
 }
-const csv='交易号,商户订单号,交易创建时间,付款时间,最近修改时间,交易来源地,交易类型,交易对方,商品名称,金额（元）,收/支,交易状态,服务费（元）,成功退款（元）,备注,资金状态\nfixture1,fixtureM,2026-10-01 01:00:00,2026-10-01 01:00:00,,PC,餐饮,商店,商品,99,支出,交易成功,0,72.6,fixture,已支付';
 for(const [route] of entries)for(const [width,theme] of [[390,'light'],[390,'dark'],[768,'light'],[768,'dark'],[1440,'light'],[1440,'dark']])test(`逐页真实点击 ${route} ${width} ${theme}`,async({page})=>{
  test.setTimeout(60000);await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme:theme});const variant=width+'-'+theme,evidence=[],checks=['登录→生活目录入口点击','横向溢出','浏览器异常'],issues=[];const errors=[];page.on('pageerror',e=>errors.push(e.message));const state=await start(page,route);evidence.push(await shot(page,route,variant,'page'));
  try{
@@ -19,7 +19,7 @@ for(const [route] of entries)for(const [width,theme] of [[390,'light'],[390,'dar
  await expect(page.getByRole('button',{name:'统计',exact:true})).toHaveCount(0);await expect(page.locator('.statistics-panel')).toBeVisible();await expect(page.locator('.summary-total')).toContainText('总'+kind);evidence.push(await shot(page,route,variant,'statistics'));checks.push('新增/编辑弹窗顶部底部/遮罩取消','编辑内删除确认/取消','统计常驻展示');
  }
  if(route==='finance/import'){
- await page.getByRole('button',{name:'粘贴 CSV 内容',exact:true}).click();await page.locator('[aria-label="支付宝 CSV 内容"] textarea').fill(csv);await page.locator('[role=button][aria-label="解析预览"]').click();await expect(page.getByText('1 笔 · ¥26.40',{exact:true})).toBeVisible();await page.locator('[role=button][aria-label="编辑"]').click();await panel(page,route,variant,'导入记录',evidence);await page.locator('[role=dialog]').locator('[role=button][aria-label="保存预览"]').click();state.fail=true;await page.locator('[role=button][aria-label="确认导入"]').click();await expect(page.getByRole('alert',{name:'更新失败：交易号已存在: fixture1',exact:true})).toBeVisible();evidence.push(await shot(page,route,variant,'import-error'));checks.push('CSV解析/退款26.40','预览编辑保存','导入失败保留');
+ await selectBillFile(page);await expect(page.getByText('1 笔 · ¥26.40',{exact:true})).toBeVisible();await page.locator('[role=button][aria-label="编辑"]').click();await panel(page,route,variant,'导入记录',evidence);await page.locator('[role=dialog]').locator('[role=button][aria-label="保存预览"]').click();state.fail=true;await page.locator('[role=button][aria-label="确认导入"]').click();await expect(page.getByRole('alert',{name:'导入失败：交易号已存在: fixture1',exact:true})).toBeVisible();await expect(page.getByText('待处理 · 1 笔',{exact:true})).toBeVisible();evidence.push(await shot(page,route,variant,'import-error'));checks.push('CSV解析/退款26.40','预览编辑保存','导入失败保留');
  }
  if(route==='finance/cards'){
  for(const action of ['新增银行卡','编辑']){if(action==='编辑'){await page.getByRole('button', { name: '银行卡更多操作', exact: true }).first().click();await page.getByRole('menuitem', { name: '编辑银行卡', exact: true }).click();}else await page.locator('[role=button][aria-label="'+action+'"]').first().click();await expect(page).toHaveURL(/finance\/card-edit/);evidence.push(await shot(page,route,variant,action));await page.locator('.record-edit-page').getByRole('button',{name:'取消',exact:true}).click();}

@@ -1,0 +1,88 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import AppIcon from '../../../components/AppIcon.uvue';
+import { isDark, themeClass, themePalette } from '../../../services/theme.ts';
+
+const props = defineProps<{
+  fileName: string;
+  range: string;
+  count: number;
+  amount: string;
+  stats: boolean;
+  disabled: boolean;
+}>();
+defineEmits(['replace', 'toggle']);
+const wechat = computed(() => props.fileName.toLowerCase().endsWith('.xlsx'));
+</script>
+
+<template>
+  <view class="bill-summary" :class="themeClass('bill-summary')">
+    <view class="summary-row">
+      <button class="source" role="button" hover-class="none" aria-label="更换账单文件" :aria-description="fileName"
+        :disabled="disabled" @click="$emit('replace')">
+        <AppIcon v-if="wechat" name="ant-design:wechat-outlined" :size="20" :color="isDark ? '#41cf91' : '#129960'" />
+        <AppIcon v-else name="ant-design:alipay-outlined" :size="20" :color="isDark ? '#68b9ff' : '#1677ff'" />
+        <text class="source-name" :class="themeClass('ink')">{{ wechat ? '微信账单' : '支付宝账单' }}</text>
+        <AppIcon name="ant-design:down-outlined" :size="12" />
+      </button>
+      <text class="date-range" :class="themeClass('muted')">{{ range }}</text>
+    </view>
+    <view class="summary-row">
+      <view class="summary-total">
+        <text class="amount" :class="[themeClass('ink'), { 'amount-long': amount.length > 11, 'amount-wide': amount.length > 16 }]">{{ amount }}</text>
+        <text class="count" :class="themeClass('muted')">待导入 {{ count }} 笔</text>
+      </view>
+      <button role="button" class="stats" :class="themeClass('stats')" hover-class="none" :disabled="disabled"
+        :aria-label="stats ? '返回明细' : '统计'" :aria-expanded="stats" @click="$emit('toggle')">
+        <AppIcon :name="stats ? 'ant-design:account-book-outlined' : 'ant-design:bar-chart-outlined'" :size="18" :color="themePalette().accentColor" />
+        <text class="stats-label" :class="themeClass('stats-label')">{{ stats ? '明细' : '统计' }}</text>
+      </button>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/platform' as *;
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/theme-tokens' as *;
+@use '../../../styles/text-colors' as *;
+@use '../../../styles/typography' as *;
+.bill-summary {
+  padding: $space-detail $space-modal $space-card;
+  border-radius: 16px; background-color: $theme-surface-light;
+}
+.bill-summary-dark { background-color: $theme-surface-dark; }
+.summary-row {
+  display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: $space-inline;
+}
+.source, .stats {
+  display: flex; flex-direction: row; justify-content: center; align-items: center; gap: $space-detail;
+  margin: 0; padding: 0; min-height: $space-controlMin; flex-shrink: 0; border: 0;
+  @include button-background(transparent); @include borderless-button;
+}
+.source-name { @include type-style('body-strong'); color: #253044; }
+.date-range { @include type-style('caption'); color: $text-secondary-light; text-align: right; flex-shrink: 1; }
+.summary-total {
+  flex: 1; min-width: 0; display: flex; flex-direction: row; align-items: baseline;
+  flex-wrap: wrap; column-gap: $space-inline;
+}
+.amount {
+  @include type-style('hero'); font-weight: type-weight('strong'); font-variant-numeric: tabular-nums;
+  max-width: 100%; color: #182337; overflow-wrap: anywhere;
+}
+.amount-long { @include type-style('metric-compact'); font-weight: type-weight('strong'); }
+.amount-wide { @include type-style('title'); font-weight: type-weight('strong'); }
+.count { @include type-style('label'); color: $text-secondary-light; }
+.ink-dark { color: #f5f7fb; }
+.muted-dark { color: $text-secondary-dark; }
+.stats {
+  padding: 0 $space-card; border-radius: 12px;
+  @include button-background(#edf4ff);
+}
+.stats-dark { @include button-background(#203451); }
+.stats-label { @include type-style('body-strong'); color: $theme-accent-light; }
+.stats-label-dark { color: $theme-accent-dark; }
+/* #ifdef WEB */
+.source:focus-visible, .stats:focus-visible { outline: $space-micro solid $theme-accent-light; }
+/* #endif */
+</style>

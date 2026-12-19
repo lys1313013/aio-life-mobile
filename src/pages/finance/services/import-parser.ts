@@ -60,6 +60,16 @@ function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+// 先校验整列再去掉千分位。parseFloat 会把 1,234.56 截成 1，也容易把非法金额当作 0。
+function readBillAmount(raw: string, line: number, label: string): number {
+  const text = raw.trim().replace(/^[¥￥]\s*/, '');
+  if (/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(text)) {
+    const value = Number(text.replace(/,/g, ''));
+    if (Number.isSafeInteger(Math.round(value * 100))) return value;
+  }
+  throw new Error('第 ' + line + ' 行' + label + '格式有误，请检查文件');
+}
+
 function findPayTypeId(
   payTypeOptions: DictOption[],
   dictValue: string,
@@ -81,6 +91,18 @@ function matchExpTypeId(transactionType: string, ctx: ParseContext): string {
     }
   }
   return ctx.defaultExpTypeId;
+}
+
+/** 同一笔交易在 Excel 和 CSV 中的分隔符、补零可能不同。无效时间留给预览补全。 */
+export function billDateTime(value: string): string {
+  const parts = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(value.trim());
+  if (!parts) return '';
+  const [, year, month, day, hour, minute, second = '00'] = parts;
+  const date = new Date(Number(year), Number(month) - 1, Number(day));
+  if (date.getFullYear() !== Number(year) || date.getMonth() + 1 !== Number(month)
+    || date.getDate() !== Number(day) || Number(hour) > 23 || Number(minute) > 59 || Number(second) > 59) return '';
+  return year + '-' + month.padStart(2, '0') + '-' + day.padStart(2, '0')
+    + ' ' + hour.padStart(2, '0') + ':' + minute + ':' + second;
 }
 
 function computeDateRange(validTimes: Date[]): {
@@ -220,17 +242,17 @@ export function parseCSV(csvText: string, ctx: ParseContext): ParseResult {
       continue;
     }
 
-    // 简单的CSV解析
-    const columns = line.split(',').map((col) => col.trim());
+    const columns = splitCsvLine(line);
 
     if (columns.length >= 15) {
       // 收集所有记录的时间（包含收入和支出）
       const createdTime = columns[2] || '';
-      const expenseTime = columns[3] || '';
+      const expenseTime = billDateTime(columns[3] || '');
       pushValidTime(expenseTime || createdTime, validTimes);
 
-      const grossAmt = Number.parseFloat(columns[9] || '0') || 0;
-      const successfulRefund = Number.parseFloat(columns[13] || '0') || 0;
+      if (columns[10] !== '支出' || columns[11] !== '交易成功') continue;
+      const grossAmt = readBillAmount(columns[9], i + 1, '交易金额');
+      const successfulRefund = columns[13] ? readBillAmount(columns[13], i + 1, '退款金额') : 0;
 
       const transaction: Transaction = {
         transactionId: columns[0] || '', // 交易号
@@ -252,19 +274,12 @@ export function parseCSV(csvText: string, ctx: ParseContext): ParseResult {
         successfulRefund,
         remark: columns[14] || '',
         fundStatus: columns[15] ? columns[15] : '',
-        expenseTypeId: ctx.defaultExpTypeId, // 初始化支出类型字段
+        expenseTypeId: matchExpTypeId(columns[6] || '', ctx),
         payTypeId: alipayTypeId, // 支付宝支付类型
       };
 
-      // 只保留"支出"的数据，收入数据不处理（"不计收支"，"收入"不处理）
-      // 过滤出状态为"成功"的支出记录
-      if (
-        transaction.flow === '支出' &&
-        transaction.transactionStatus === '交易成功'
-      ) {
-        applyRefundRemark(transaction);
-        transactions.push(transaction);
-      }
+      applyRefundRemark(transaction);
+      transactions.push(transaction);
     }
   }
 
@@ -280,8 +295,12 @@ export function splitCsvLine(line: string): string[] {
   let currentColumn = '';
   let inQuotes = false;
 
-  for (const char of line) {
-    if (char === '"') {
+  for (let i = 0; i < line.length; i++) {
+    const char = line[i];
+    if (char === '"' && inQuotes && line[i + 1] === '"') {
+      currentColumn += '"';
+      i++;
+    } else if (char === '"') {
       inQuotes = !inQuotes;
     } else if (char === ',' && !inQuotes) {
       columns.push(currentColumn.trim());
@@ -366,17 +385,21 @@ export function parseMobileCSV(
     // 手机端CSV格式：交易时间,交易分类,交易对方,对方账号,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号,备注
     if (columns.length >= 12) {
       // 收集所有记录的时间（包含收入和支出）
-      pushValidTime(columns[0] || '', validTimes);
+      const expenseTime = billDateTime(columns[0] || '');
+      pushValidTime(expenseTime, validTimes);
 
       // 获取交易分类
       const transactionType = columns[1] || '';
-      const amount = Number.parseFloat(columns[6] || '0') || 0;
+      const refund = columns[8] === '退款成功';
+      // 收入和已关闭交易只参与交易号匹配，不把这些行的占位字符当作支出金额。
+      const amount = refund || isExpenseRow(columns[5], columns[8])
+        ? readBillAmount(columns[6], i + 1, refund ? '退款金额' : '交易金额') : 0;
 
       const transaction: Transaction = {
         transactionId: columns[9] || '', // 交易订单号
         merchantOrderNo: columns[10] || '', // 商家订单号
         createdTime: columns[0] || '', // 交易时间
-        expenseTime: columns[0] || '', // 交易时间作为支出时间
+        expenseTime,
         lastModifiedTime: columns[0] || '', // 交易时间作为最后修改时间
         source: '支付宝手机端',
         type: transactionType, // 交易分类
@@ -402,7 +425,7 @@ export function parseMobileCSV(
         allRowsByOriginalId.set(transaction.transactionId, transaction);
       }
 
-      if (transaction.transactionStatus === '退款成功') {
+      if (refund) {
         refundRows.push(transaction);
         continue;
       }
@@ -444,7 +467,7 @@ export function excelDateToString(excelDate: any): string {
  */
 
 /** 微信部分退款状态中的金额提取，兼容 已退款(￥X) 与 已退款￥X 两种格式 */
-const WECHAT_PARTIAL_REFUND_RE = /已退款[（(]?￥?([\d.]+)/;
+const WECHAT_PARTIAL_REFUND_RE = /已退款\s*[（(]?\s*([^）)]*)/;
 
 /** 微信全额退款/退回状态（支出不应计入） */
 const WECHAT_FULL_REFUND_STATUSES = new Set(['对方已退还', '已全额退款']);
@@ -535,19 +558,19 @@ export function parseWechatExcel(
 
     // 获取各字段值
     const transactionTimeRaw = getRowValue(row, columnIndex.transactionTime);
-    const transactionTime = excelDateToString(transactionTimeRaw);
+    const transactionTime = billDateTime(excelDateToString(transactionTimeRaw));
 
     pushValidTime(transactionTime, validTimes);
 
     const transactionType = String(
       getRowValue(row, columnIndex.transactionType) || '',
-    );
+    ).trim();
     const counterparty = String(
       getRowValue(row, columnIndex.counterparty) || '',
     );
     const goods = String(getRowValue(row, columnIndex.goods) || '');
     const flow = String(getRowValue(row, columnIndex.flow) || '');
-    const amountStr = String(getRowValue(row, columnIndex.amount) || '');
+    const amountStr = String(getRowValue(row, columnIndex.amount) ?? '');
     const paymentMethod = String(
       getRowValue(row, columnIndex.paymentMethod) || '',
     );
@@ -562,10 +585,6 @@ export function parseWechatExcel(
     );
     const remark = String(getRowValue(row, columnIndex.remark) || '');
 
-    // 处理金额，去除¥符号和其他非数字字符
-    const amount =
-      Number.parseFloat(amountStr.replaceAll(/[^0-9.-]/g, '')) || 0;
-
     // 只处理支出记录
     if (flow === '支出') {
       // 全额退款/转账退回：钱已全部退回，不计入支出
@@ -573,10 +592,11 @@ export function parseWechatExcel(
         continue;
       }
 
+      const amount = readBillAmount(amountStr, i + 1, '交易金额');
       // 部分退款：状态形如 已退款(￥18.00) / 已退款￥11.73，从金额中扣减
       const refundMatch = WECHAT_PARTIAL_REFUND_RE.exec(transactionStatus);
       const successfulRefund = refundMatch
-        ? Number.parseFloat(refundMatch[1] || '0') || 0
+        ? readBillAmount(refundMatch[1], i + 1, '退款金额')
         : 0;
 
       const transaction: Transaction = {
@@ -599,7 +619,7 @@ export function parseWechatExcel(
         successfulRefund,
         remark: remark || '',
         fundStatus: paymentMethod || '',
-        expenseTypeId: ctx.defaultExpTypeId, // 默认支出类型
+        expenseTypeId: matchExpTypeId(transactionType, ctx),
         payTypeId: wechatTypeId, // 微信支付类型
       };
 

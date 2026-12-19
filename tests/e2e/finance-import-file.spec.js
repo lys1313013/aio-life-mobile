@@ -1,0 +1,325 @@
+const { test, expect } = require('./support/test');
+const { selectBillFile, billDictionaries, longBill, longMerchant, billColumns } = require('./support/finance-import');
+const { waitForMotion } = require('./support/motion');
+const { stableBox } = require('./support/geometry');
+const { pullDown } = require('./gestures');
+
+const ok = data => ({ json: { code: 0, message: null, data } });
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const dialog = (page, name) => page.getByRole('dialog', { name, exact: true });
+
+async function openImport(page, apiMock, options = {}) {
+  const writes = [];
+  apiMock({
+    'GET /api/user/info': ok({ id: '1', nickname: '模拟用户' }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
+    'GET /api/userDictType/getByDictType': async request => {
+      const key = new URL(request.url()).searchParams.get('dictType');
+      expect(billDictionaries).toHaveProperty(key);
+      await options.dictionaryWait;
+      if (options.dictionaryError) return { json: { code: 1, message: options.dictionaryError, data: null } };
+      return ok({ dictDetailList: billDictionaries[key] });
+    },
+    'POST /api/expense/saveBatch': async request => {
+      writes.push(request.postDataJSON());
+      await options.writeWait;
+      return ok(true);
+    },
+  });
+  await page.setViewportSize({ width: options.width || 390, height: options.height || 900 });
+  await page.emulateMedia({ colorScheme: options.theme || 'light' });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'import-fixture'));
+  await page.goto('/#/pages/finance/import');
+  return writes;
+}
+
+function deferred() {
+  let release;
+  const wait = new Promise(resolve => { release = resolve; });
+  return { wait, release };
+}
+
+async function selectOption(page, scope, label, value) {
+  const field = scope.locator('uni-picker[aria-label="' + label + '"]');
+  await field.click();
+  const menu = page.locator('.uni-picker-select:visible');
+  const wheel = page.locator('.uni-picker-content:visible .uni-picker-view-group');
+  await expect(menu.or(wheel)).toBeVisible();
+  if (await menu.isVisible()) {
+    await menu.getByText(value, { exact: true }).click();
+  } else {
+    const indicator = wheel.locator('.uni-picker-view-indicator');
+    const option = wheel.getByText(value, { exact: true });
+    await waitForMotion(page);
+    const offset = async () => (await option.boundingBox()).y - (await indicator.boundingBox()).y;
+    const height = (await stableBox(indicator)).height;
+    const steps = Math.round(await offset() / height);
+    await wheel.hover();
+    for (let i = 0; i < Math.abs(steps); i++) {
+      await page.mouse.wheel(0, Math.sign(steps) * height);
+      await expect.poll(async () => Math.abs(await offset() - (steps - (i + 1) * Math.sign(steps)) * height)).toBeLessThan(1);
+    }
+    await page.locator('.uni-picker-action-confirm:visible').click();
+  }
+  await expect(field).toContainText(value);
+}
+
+for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
+  test(`支付宝 GBK 账单文件 105 笔，整页预览、统计、编辑、滚动后顶部导入 ${width} ${theme}`, async ({ page, apiMock }, testInfo) => {
+    const { utils } = await import('xlsx/dist/cpexcel.full.mjs');
+    const dictionary = deferred(), save = deferred();
+    const writes = await openImport(page, apiMock, { width, theme, dictionaryWait: dictionary.wait, writeWait: save.wait });
+    const shot = async name => {
+      await waitForMotion(page);
+      await page.screenshot({ path: testInfo.outputPath(name + '.png') });
+    };
+    await expect(page.getByRole('status', { name: '正在加载默认类型' })).toBeVisible();
+    await shot('loading');
+    const initial = await page.locator('.source-section').boundingBox();
+    dictionary.release();
+    await expect(button(page, '选择文件')).toBeEnabled();
+    await expect(button(page, '粘贴 CSV 内容')).toHaveCount(0);
+    await shot('source');
+    expect(await page.locator('.source-section').boundingBox()).toEqual(initial);
+    await selectBillFile(page, Buffer.from(utils.encode(936, longBill)));
+    const submit = button(page, '确认导入');
+    await expect(page.getByText('待导入 105 笔', { exact: true })).toBeVisible();
+    await expect(page.getByText('¥2,770.40', { exact: true })).toBeVisible();
+    await expect(button(page, '编辑')).toHaveCount(105);
+    await expect(button(page, '选择')).toHaveCount(0);
+    const firstDay = page.locator('.day').filter({ hasText: '11月30日' });
+    await expect(firstDay.getByText('3 笔 · ¥29.20', { exact: true })).toBeVisible();
+    await expect(firstDay).not.toContainText('_102030405060708090');
+    await expect(firstDay.getByText(longMerchant, { exact: true })).toHaveCount(1);
+    await expect(firstDay).toContainText('地铁 星河路 湖畔广场');
+    await expect(page.getByText('-¥21.80', { exact: true })).toBeVisible();
+    await expect(page.getByText('退 ¥10.00', { exact: true })).toBeVisible();
+    await shot('preview');
+    const headerPosition = await submit.boundingBox();
+    expect(headerPosition.y).toBeLessThan((await page.locator('.bill-summary').boundingBox()).y);
+    await button(page, '统计').click();
+    await expect(page.getByRole('figure', { name: '月度支出', exact: true })).toBeVisible();
+    await expect(page.locator('.aio-chart-renderer')).toHaveAttribute('aria-busy', 'false');
+    await expect(button(page, '查看交通出行明细')).toContainText('18 笔');
+    await expect(button(page, '查看餐饮美食明细')).toContainText('¥717.80');
+    await shot('statistics');
+    await button(page, '查看交通出行明细').click();
+    await expect(page.getByText('交通出行 · 18 笔', { exact: true })).toBeVisible();
+    await expect(button(page, '编辑')).toHaveCount(18);
+    await expect(button(page, '导入全部')).toBeInViewport();
+    await shot('filtered');
+    await button(page, '清除分类筛选').click();
+    await button(page, '多选').click();
+    await button(page, '全选').click();
+    await expect(page.getByText('已选 105 笔', { exact: true })).toBeVisible();
+    await expect(page.getByText('已选金额 ¥2,770.40', { exact: true })).toBeVisible();
+    const actions = ['批量编辑', '删除选中', '取消'].map(label => button(page, label));
+    for (const action of actions) await expect(action).toBeInViewport({ ratio: 1 });
+    const positions = await Promise.all(actions.map(action => action.boundingBox()));
+    expect(new Set(positions.map(box => box.y)).size).toBe(1);
+    expect(positions[0].x + positions[0].width).toBeLessThanOrEqual(positions[1].x);
+    expect(positions[1].x + positions[1].width).toBeLessThanOrEqual(positions[2].x);
+    await shot('multi');
+    await button(page, '取消').click();
+    await expect(submit).toBeInViewport();
+    await button(firstDay, '编辑').filter({ hasText: '模拟城市轨道交通' }).click();
+    const editor = dialog(page, '导入记录');
+    await expect(editor.getByText('交易号 fixture2', { exact: true })).toBeVisible();
+    await expect(editor).toContainText('地铁_星河路_2026-11-30 08:12:30');
+    await shot('editor');
+    await editor.getByRole('textbox', { name: '备注', exact: true }).fill('模拟备注');
+    await button(editor, '保存预览').click();
+    await expect(editor).toHaveCount(0);
+    await button(page, '更换账单文件').click();
+    await expect(dialog(page, '更换账单文件')).toBeVisible();
+    await shot('replace');
+    await selectBillFile(page, Buffer.from('模拟空账单'));
+    await expect(page.getByText('账单没有可导入的成功支出', { exact: true })).toBeVisible();
+    await button(dialog(page, '更换账单文件'), '关闭').click();
+    await expect(dialog(page, '更换账单文件')).toHaveCount(0);
+    await expect(page.getByText('待导入 105 笔', { exact: true })).toBeVisible();
+    await button(page, '编辑').last().scrollIntoViewIfNeeded();
+    await expect(page.locator('.bill-summary')).not.toBeInViewport();
+    await expect(submit).toBeInViewport();
+    expect(await submit.boundingBox()).toEqual(headerPosition);
+    await shot('bottom');
+    expect(writes).toHaveLength(0);
+    await submit.click();
+    await expect(submit).toHaveAttribute('aria-busy', 'true');
+    await expect(submit).toBeDisabled();
+    save.release();
+    await expect(button(page, '选择文件')).toBeInViewport();
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toHaveLength(105);
+    expect(writes[0]).toContainEqual(expect.objectContaining({
+      transactionId: 'fixture2', bookkeepingAmount: 3.9, payTypeId: '99', expenseTypeId: '82', remark: '模拟备注',
+      expenseDesc: '地铁_星河路_2026-11-30 08:12:30_湖畔广场_2026-11-30 09:00:03',
+    }));
+  });
+}
+
+const smallBill = [
+  billColumns,
+  '2026-11-01 00:00:00,餐饮美食,模拟商店,fixture,"商品,餐点",支出,12.3,余额,交易成功,fixture2,fixture3,',
+  '2026-11-02 09:01:00,餐饮美食,模拟早餐店,fixture,早餐,支出,6.5,余额,交易成功,fixture4,fixture5,',
+  '2026-11-05 19:10:00,日用百货,模拟超市,fixture,日用品,支出,60.2,余额,交易成功,fixture6,fixture7,',
+].join('\r\n');
+
+test('账单文件完整读取千分位，换入金额错误的文件后保留原预览和提交金额', async ({ page, apiMock }) => {
+  const writes = await openImport(page, apiMock);
+  const original = smallBill.replace('12.3', '"1,234.56"').replace('6.5,余额', '￥52.00,余额');
+  await selectBillFile(page, Buffer.from(original));
+  const total = page.getByText('¥1,346.76', { exact: true });
+  await expect(total).toBeVisible();
+  await button(page, '更换账单文件').click();
+  const replacement = dialog(page, '更换账单文件');
+  await expect(replacement).toBeVisible();
+  await selectBillFile(page, Buffer.from(original.replace('1,234.56', '1,23.45')));
+  await expect(page.getByText('第 2 行交易金额格式有误，请检查文件', { exact: true })).toBeVisible();
+  await button(replacement, '关闭').click();
+  await expect(replacement).toHaveCount(0);
+  await expect(total).toBeVisible();
+  expect(writes).toHaveLength(0);
+  await button(page, '确认导入').click();
+  await expect(button(page, '选择文件')).toBeEnabled();
+  expect(writes).toHaveLength(1);
+  expect(writes[0].map(row => row.bookkeepingAmount)).toEqual([1234.56, 52, 60.2]);
+});
+
+test('账单文件按金额排序，仅修改指定字段，筛选全选不误删隐藏记录', async ({ page, apiMock }, testInfo) => {
+  const writes = await openImport(page, apiMock);
+  await selectBillFile(page, Buffer.from(smallBill));
+  await expect(page.getByText('¥79.00', { exact: true })).toBeVisible();
+  await expect(page.getByText('餐饮美食 · 支付宝 · 商品,餐点', { exact: true })).toBeVisible();
+  await button(page, '筛选排序').click();
+  const sheet = dialog(page, '快捷筛选');
+  await selectOption(page, sheet, '排序', '金额降序');
+  await button(sheet, '确定').click();
+  await expect(button(page, '编辑').first()).toContainText('模拟超市');
+  await button(page, '多选').click();
+  await button(page, '全选').click();
+  await expect(page.getByText('已选金额 ¥79.00', { exact: true })).toBeVisible();
+  await button(page, '取消选择').filter({ hasText: '模拟早餐店' }).click();
+  await expect(page.getByText('已选金额 ¥72.50', { exact: true })).toBeVisible();
+  await waitForMotion(page);
+  await page.screenshot({ path: testInfo.outputPath('selected.png') });
+  await button(page, '批量编辑').click();
+  const batch = dialog(page, '批量编辑');
+  await expect(button(batch, '应用')).toBeDisabled();
+  await selectOption(page, batch, '批量支付方式', '微信');
+  await button(batch, '应用').click();
+  await expect(batch).toHaveCount(0);
+  await expect(button(page, '编辑').filter({ hasText: '模拟超市' })).toContainText('日用百货 · 微信');
+  await expect(button(page, '编辑').filter({ hasText: '模拟商店' })).toContainText('餐饮美食 · 微信');
+  await button(page, '统计').click();
+  await button(page, '查看餐饮美食明细').click();
+  await button(page, '多选').click();
+  await button(page, '全选').click();
+  await expect(page.getByText('已选 2 笔', { exact: true })).toBeVisible();
+  await button(page, '删除选中').click();
+  const confirm = dialog(page, '删除选中');
+  await button(confirm, '取消').click();
+  await expect(button(page, '取消选择')).toHaveCount(2);
+  await button(page, '删除选中').click();
+  await button(confirm, '删除').click();
+  await expect(page.getByText('待导入 1 笔', { exact: true })).toBeVisible();
+  await expect(button(page, '编辑')).toHaveCount(1);
+  await button(page, '确认导入').click();
+  await expect(button(page, '选择文件')).toBeEnabled();
+  expect(writes[0]).toHaveLength(1);
+  expect(writes[0][0]).toMatchObject({ transactionId: 'fixture6', expenseTypeId: '83', payTypeId: '98' });
+});
+
+test('账单文件只显示重复交易，单笔删除与小数校验后，筛选状态导入整份预览', async ({ page, apiMock }) => {
+  const writes = await openImport(page, apiMock);
+  await selectBillFile(page, Buffer.from(smallBill.replace('fixture4', 'fixture2')));
+  await button(page, '确认导入').click();
+  await expect(page.getByText('待处理 · 2 笔', { exact: true })).toBeVisible();
+  await expect(page.getByText('交易号重复', { exact: true })).toHaveCount(2);
+  expect(writes).toHaveLength(0);
+  await button(page, '编辑').filter({ hasText: '模拟早餐店' }).click();
+  const editor = dialog(page, '导入记录');
+  await button(editor, '删除').click();
+  await button(dialog(page, '删除'), '删除').click();
+  await expect(button(page, '编辑')).toHaveCount(2);
+  await button(page, '编辑').filter({ hasText: '模拟商店' }).click();
+  const amount = editor.locator('[aria-label="记账金额"] input');
+  await amount.fill('2.675');
+  await button(editor, '保存预览').click();
+  await expect(editor.getByText('请填写金额，最多两位小数')).toBeVisible();
+  await amount.fill('2.67');
+  await button(editor, '保存预览').click();
+  await expect(page.getByText('¥62.87', { exact: true })).toBeVisible();
+  await button(page, '统计').click();
+  await expect(button(page, '查看餐饮美食明细')).toContainText('¥2.67');
+  await button(page, '查看餐饮美食明细').click();
+  await expect(button(page, '编辑')).toHaveCount(1);
+  await button(page, '导入全部').click();
+  await expect(button(page, '选择文件')).toBeEnabled();
+  expect(writes[0]).toHaveLength(2);
+  expect(writes[0]).toContainEqual(expect.objectContaining({ transactionId: 'fixture2', bookkeepingAmount: 2.67 }));
+});
+
+test('账单文件缺少交易时间时可原地补全并继续导入', async ({ page, apiMock }, testInfo) => {
+  const writes = await openImport(page, apiMock);
+  await selectBillFile(page, Buffer.from(smallBill.replace('2026-11-05 19:10:00', '2026-11-31 19:10:00')));
+  await button(page, '确认导入').click();
+  await expect(page.getByText('待处理 · 1 笔', { exact: true })).toBeVisible();
+  await button(page, '编辑').click();
+  const editor = dialog(page, '导入记录');
+  await button(editor, '保存预览').click();
+  await expect(editor.getByText('请选择时间', { exact: true })).toBeVisible();
+  await waitForMotion(page);
+  await page.screenshot({ path: testInfo.outputPath('missing-date.png') });
+  await button(editor, '交易日期').click();
+  const today = dialog(page, '交易日期日历').locator('.calendar-today');
+  const date = await today.getAttribute('aria-label');
+  await today.click();
+  await expect(dialog(page, '交易日期日历')).toHaveCount(0);
+  const time = editor.locator('uni-picker[aria-label="交易时间"]');
+  await time.click();
+  await page.locator('.uni-picker-action-confirm:visible').click();
+  await expect(time).toHaveText(/\d\d:\d\d/);
+  const hhmm = await time.innerText();
+  await button(editor, '保存预览').click();
+  await expect(button(page, '编辑')).toHaveCount(3);
+  await button(page, '确认导入').click();
+  await expect(button(page, '选择文件')).toBeEnabled();
+  expect(writes[0]).toContainEqual(expect.objectContaining({ transactionId: 'fixture6', expenseTime: date + ' ' + hhmm.trim() + ':00' }));
+});
+
+test('账单文件窄屏大额和长商户名不截断金额，加载失败重试和下拉刷新保留预览', async ({ page, apiMock }, testInfo) => {
+  const options = { width: 320, height: 680, dictionaryError: '模拟字典失败' };
+  const writes = await openImport(page, apiMock, options);
+  await expect(page.getByText('模拟字典失败', { exact: true })).toBeVisible();
+  const failed = await stableBox(page.locator('.page-state-initial-error'));
+  options.dictionaryError = '';
+  await button(page, '重试').click();
+  await expect(button(page, '选择文件')).toBeEnabled();
+  const ready = await stableBox(page.locator('.source-section'));
+  expect(ready.height).toBeCloseTo(failed.height, 0);
+  await selectBillFile(page, Buffer.from(longBill.replaceAll('21.8', '98765432.61')));
+  const amount = page.locator('.bill-summary .amount');
+  await expect(amount).toHaveText(/¥1,\d{3},\d{3},\d{3}\.\d\d/);
+  expect(await amount.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('large-amount.png') });
+  const heading = page.locator('.day-heading').first();
+  const before = await stableBox(heading);
+  const refresh = deferred();
+  options.dictionaryWait = refresh.wait;
+  options.dictionaryError = '模拟刷新失败';
+  await pullDown(page, '.mobile-page-scroll');
+  await expect(page.locator('.page-state')).toHaveAttribute('aria-busy', 'true');
+  await expect(button(page, '编辑')).toHaveCount(105);
+  refresh.release();
+  await expect(page.getByRole('alert', { name: '更新失败：模拟刷新失败', exact: true })).toBeVisible();
+  await expect(button(page, '编辑')).toHaveCount(105);
+  options.dictionaryError = '';
+  await button(page, '重试').click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('.page-state')).toHaveAttribute('aria-busy', 'false');
+  await waitForMotion(page);
+  expect(await stableBox(heading)).toEqual(before);
+  expect(writes).toHaveLength(0);
+});

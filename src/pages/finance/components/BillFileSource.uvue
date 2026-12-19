@@ -1,0 +1,66 @@
+<script setup lang="ts">
+import AppIcon from '../../../components/AppIcon.uvue';
+import FormField from '../../../components/FormField.uvue';
+import FormSkeleton from '../../../components/FormSkeleton.uvue';
+import LoadingIndicator from '../../../components/LoadingIndicator.uvue';
+import { isDark, themeClass, themePalette } from '../../../services/theme.ts';
+
+defineProps<{ types: string[]; modelValue: string; loading?: boolean; busy?: boolean; disabled?: boolean }>();
+defineEmits(['choose', 'update:modelValue']);
+</script>
+<template>
+  <view class="source-section ui-gap-md">
+    <button class="upload-panel" :class="themeClass('upload-panel')" role="button" hover-class="none"
+      :aria-label="loading ? '正在加载账单导入' : '选择文件'" :aria-busy="busy || loading"
+      :disabled="loading || busy || disabled" @click="$emit('choose')">
+      <view class="file-icon" :class="themeClass('file-icon')">
+        <LoadingIndicator v-if="busy" ring label="正在解析账单" />
+        <AppIcon v-else name="ant-design:upload-outlined" :size="26" :color="themePalette().accentColor" />
+      </view>
+      <text class="upload-title" :class="themeClass('upload-title')">{{ busy ? '正在解析账单' : '选择账单文件' }}</text>
+      <view class="formats">
+        <view class="format">
+          <AppIcon name="ant-design:alipay-outlined" :size="16" :color="isDark ? '#68b9ff' : '#1677ff'" />
+          <text class="format-label" :class="themeClass('format-label')">支付宝 CSV / ZIP</text>
+        </view>
+        <view class="format">
+          <AppIcon name="ant-design:wechat-outlined" :size="17" :color="isDark ? '#41cf91' : '#129960'" />
+          <text class="format-label" :class="themeClass('format-label')">微信 Excel</text>
+        </view>
+      </view>
+    </button>
+    <FormSkeleton v-if="loading" :rows="['selector']" :actions="false" label="正在加载默认类型" />
+    <FormField v-else compact label="默认类型" kind="selector" :options="types" :model-value="modelValue"
+      :disabled="busy || disabled" @update:model-value="$emit('update:modelValue', $event)">
+      <template #labelAction><text class="format-label" :class="themeClass('format-label')">未匹配到分类时使用</text></template>
+    </FormField>
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../../../styles/platform' as *;
+@use '../../../styles/spacing.scss';
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/theme-tokens' as *;
+@use '../../../styles/text-colors' as *;
+@use '../../../styles/typography' as *;
+.upload-panel {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  box-sizing: border-box; width: 100%; margin: 0; padding: $space-overlayBlock $space-inline;
+  border-radius: 16px; border: $space-hairline dashed #93b4f5;
+  @include button-background(#f3f7ff);
+  @include borderless-button;
+}
+.upload-panel-dark { border-color: #395a8b; @include button-background(#1a263c); }
+.file-icon {
+  width: $space-floatingActionCompactSize; height: $space-floatingActionCompactSize;
+  align-items: center; justify-content: center; border-radius: 16px;
+  background-color: #e1ecff; margin-bottom: $space-inline;
+}
+.file-icon-dark { background-color: #243b60; }
+.upload-title { @include type-style('title'); color: $theme-accent-light; }
+.upload-title-dark { color: $theme-accent-dark; }
+.formats { flex-direction: row; align-items: center; justify-content: center; flex-wrap: wrap; gap: $space-section; margin-top: $space-detail; }
+.format { flex-direction: row; align-items: center; gap: $space-detail; }
+.format-label { @include type-style('caption'); color: $text-secondary-light; }
+.format-label-dark { color: $text-secondary-dark; }
+</style>

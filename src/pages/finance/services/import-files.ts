@@ -1,5 +1,9 @@
 import { chooseDocument, readDocument, releaseDocument, IMPORT_FILE_LIMIT } from '../../../services/native-files.ts'
 import JSZip from 'jszip'
+// #ifndef WEB
+// 微信构建会把动态 import 改写为分包路径字符串，直接引用财务分包内的编码表。
+import { utils as codepage } from 'xlsx/dist/cpexcel.full.mjs'
+// #endif
 import { parseCSV, parseMobileCSV, parseWechatExcel } from './import-parser.ts'
 import type { ParseContext } from './import-parser.ts'
 export async function decodeBill(buffer: ArrayBuffer): Promise<string> {
@@ -10,7 +14,7 @@ export async function decodeBill(buffer: ArrayBuffer): Promise<string> {
   // #ifndef WEB
   const bytes=new Uint8Array(buffer)
   let encoded='';bytes.forEach(value=>{encoded+='%'+value.toString(16).padStart(2,'0')})
-  try{return decodeURIComponent(encoded)}catch{const codepage=await import('xlsx/dist/cpexcel.full.mjs');return codepage.utils.decode(936,bytes)}
+  try{return decodeURIComponent(encoded)}catch{return codepage.decode(936,bytes)}
   // #endif
 }
 export async function parseBillFile(name: string, buffer: ArrayBuffer, ctx: ParseContext) {

@@ -1,0 +1,106 @@
+<script setup lang="ts">
+import CategoryIcon from '../../../components/CategoryIcon.uvue';
+import AppIcon from '../../../components/AppIcon.uvue';
+import { isDark, themeClass, themePalette } from '../../../services/theme.ts';
+import { billMoney } from '../services/import-preview.ts';
+import type { billGroups } from '../services/import-preview.ts';
+
+defineProps<{
+  groups: ReturnType<typeof billGroups>;
+  selected: number[];
+  selecting: boolean;
+  disabled: boolean;
+}>();
+defineEmits(['activate']);
+</script>
+<template>
+  <view class="bill-groups ui-gap-md">
+    <view v-for="group in groups" :key="group.label" class="day" :class="themeClass('day')">
+      <view class="day-heading">
+        <text class="day-label" :class="themeClass('ink')">{{ group.label }}</text>
+        <text class="day-total" :class="themeClass('muted')">{{ group.items.length }} 笔 · {{ billMoney(group.cents / 100) }}</text>
+      </view>
+      <button v-for="(item, position) in group.items" :key="item.index" role="button" hover-class="none"
+        class="record" :class="[{ 'record-checked': selected.includes(item.index), 'record-checked-dark': isDark && selected.includes(item.index) }]"
+        :aria-label="selecting ? (selected.includes(item.index) ? '取消选择' : '选择') : '编辑'"
+        :aria-description="[item.title, item.amount, group.label, item.time, item.subtitle, item.issue].filter(Boolean).join('，')"
+        :aria-pressed="selecting ? selected.includes(item.index) : undefined" :disabled="disabled" @click="$emit('activate', item.index)">
+        <view v-if="position" class="divider" :class="themeClass('divider')" />
+        <view v-if="selecting" class="badge">
+          <AppIcon :name="selected.includes(item.index) ? 'ant-design:check-square-filled' : 'ant-design:border-outlined'"
+            :size="22" :color="selected.includes(item.index) ? themePalette().accentColor : undefined" />
+        </view>
+        <view v-else class="badge" aria-hidden="true">
+          <view class="badge-tint" :class="themeClass('badge-tint')" :style="{ backgroundColor: item.color }" />
+          <CategoryIcon v-if="item.icon" :icon="item.icon" :color="item.color" :size="20" />
+          <text v-else class="initial" :class="themeClass('ink')" :style="{ color: item.color }">{{ item.initial }}</text>
+        </view>
+        <view class="record-body ui-gap-xs">
+          <view class="record-line">
+            <text class="merchant" :class="themeClass('ink')" :max-lines="1">{{ item.title }}</text>
+            <text class="amount" :class="[themeClass('ink'), { 'refund': item.credit, 'refund-dark': isDark && item.credit }]">{{ item.amount }}</text>
+          </view>
+          <view class="record-line">
+            <text class="metadata" :class="themeClass('muted')" :max-lines="1">{{ item.subtitle }}</text>
+            <text v-if="item.refund" class="refund-label refund" :class="themeClass('refund')">退 {{ item.refund }}</text>
+            <text class="time" :class="themeClass('muted')">{{ item.time }}</text>
+          </view>
+          <text v-if="item.issue" class="warning" :class="themeClass('warning')">{{ item.issue }}</text>
+        </view>
+      </button>
+    </view>
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../../../styles/platform' as *;
+@use '../../../styles/spacing.scss';
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/theme-tokens' as *;
+@use '../../../styles/text-colors' as *;
+@use '../../../styles/typography' as *;
+.day { border-radius: 16px; overflow: hidden; background-color: $theme-surface-light; }
+.day-dark { background-color: $theme-surface-dark; }
+.day-heading {
+  display: flex; flex-direction: row; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: $space-detail; padding: $space-card $space-card $space-detail;
+}
+.day-label { @include type-style('label-strong'); color: #364154; }
+.day-total { @include type-style('caption'); color: $text-secondary-light; font-variant-numeric: tabular-nums; }
+.record {
+  position: relative; display: flex; flex-direction: row; align-items: center;
+  width: 100%; min-height: $space-controlMin; margin: 0; padding: $space-card;
+  box-sizing: border-box; border: 0; border-radius: 0; text-align: left; gap: $space-card;
+  @include button-background(transparent); @include borderless-button;
+}
+.record-checked { @include button-background(#eff5ff); }
+.record-checked-dark { @include button-background(#1d2c43); }
+.divider {
+  position: absolute; top: 0; left: $space-card * 2 + $space-compactRowMin + $space-detail; right: $space-card;
+  height: $space-hairline; background-color: #edf0f4;
+}
+.divider-dark { background-color: #30343b; }
+.badge {
+  position: relative; flex-shrink: 0; width: $space-compactRowMin + $space-detail;
+  height: $space-compactRowMin + $space-detail; justify-content: center; align-items: center;
+}
+.badge-tint { position: absolute; left: 0; right: 0; top: 0; bottom: 0; border-radius: 50%; opacity: 0.12; }
+.badge-tint-dark { opacity: 0.2; }
+.initial { @include type-style('title'); }
+.record-body { flex: 1; min-width: 0; }
+.record-line { display: flex; flex-direction: row; align-items: center; gap: $space-inline; }
+.merchant, .metadata { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.merchant { @include type-style('card-title'); color: #202734; }
+.amount { @include type-style('title'); font-weight: type-weight('strong'); color: #202734; max-width: 65%; overflow-wrap: anywhere; white-space: normal; }
+.amount, .time { text-align: right; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.time, .metadata { @include type-style('caption'); color: $text-secondary-light; }
+.ink-dark { color: #f2f4f7; }
+.muted-dark { color: $text-secondary-dark; }
+.refund-label { @include type-style('caption'); max-width: 52%; text-align: right; white-space: normal; overflow-wrap: anywhere; }
+.refund { color: #087852; }
+.refund-dark { color: #50d5a4; }
+.warning { color: #b42318; @include type-style('caption'); }
+.warning-dark { color: #ff938a; }
+/* #ifdef WEB */
+.record:focus-visible { outline: $space-micro solid $theme-accent-light; outline-offset: -$space-micro; }
+/* #endif */
+</style>

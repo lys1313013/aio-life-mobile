@@ -1,0 +1,34 @@
+<script setup lang="ts">
+import AioChart from '../../../components/AioChart.uvue';
+import { useAppLayout } from '../../../services/app-layout.ts';
+import TypeDistribution from './TypeDistribution.uvue';
+import type { billStatistics } from '../services/import-preview.ts';
+
+defineProps<{ stats: ReturnType<typeof billStatistics> }>();
+defineEmits(['select']);
+const { appGridItem } = useAppLayout();
+</script>
+
+<template>
+  <view class="chart-grid ui-gap-md ui-mt-section">
+    <TypeDistribution :style="appGridItem(1, 'section', [[700, 2]], false)" label="原交易分类" selectable
+      :items="stats.series" @select="$emit('select', $event)" />
+    <AioChart :style="appGridItem(1, 'section', [[700, 2]], false)" label="月度支出" kind="bar" unit="元"
+      stacked period-controls fit-legend :labels="stats.labels" :series="stats.series" />
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/platform' as *;
+@use '../../../styles/spacing.scss';
+.chart-grid {
+  align-items: start;
+  @include grid-layout;
+  /* #ifndef APP */
+  grid-template-columns: minmax(0, 1fr);
+  /* #endif */
+}
+@media (min-width: 700px) {
+  .chart-grid { @include grid-columns(2); }
+}
+</style>

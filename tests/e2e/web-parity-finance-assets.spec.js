@@ -1,3 +1,4 @@
+const { selectBillFile } = require('./support/finance-import');
 const { attachmentKey } = require('./fixtures.js');
 const { dismissModal } = require('./modal');
 const { deviceStatistics } = require('./support/device-statistics');
@@ -150,13 +151,10 @@ for (const width of [390, 768, 1440])
           if (editingPage) await editor.getByRole('button', { name: '取消', exact: true }).click();
           else await dismissModal(p);
         } else if (route === 'finance/import') {
-          await expect(
-            p.getByRole('textbox', { name: '支付宝 CSV 内容', exact: true }),
-          ).toHaveCount(0);
-          await p.getByRole('button', { name: '粘贴 CSV 内容', exact: true }).click();
-          await expect(
-            p.getByRole('textbox', { name: '支付宝 CSV 内容', exact: true }),
-          ).toBeVisible();
+          await expect(p.getByRole('button', { name: '粘贴 CSV 内容', exact: true })).toHaveCount(0);
+          await expect(p.locator('.source-section textarea')).toHaveCount(0);
+          await selectBillFile(p);
+          await expect(p.getByText('1 笔 · ¥26.40', { exact: true })).toBeVisible();
         }
       }
     });
