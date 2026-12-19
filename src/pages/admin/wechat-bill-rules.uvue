@@ -1,0 +1,221 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import AdaptiveModal from '../../components/AdaptiveModal.uvue'
+import ConfirmAction from '../../components/ConfirmAction.uvue'
+import DictTypePicker from '../../components/DictTypePicker.uvue'
+import FloatingActionButton from '../../components/FloatingActionButton.uvue'
+import FormActions from '../../components/FormActions.uvue'
+import FormField from '../../components/FormField.uvue'
+import MobileButton from '../../components/MobileButton.uvue'
+import MobilePage from '../../components/MobilePage.uvue'
+import ModalMotion from '../../components/ModalMotion.uvue'
+import PageHeader from '../../components/PageHeader.uvue'
+import PageState from '../../components/PageState.uvue'
+import { appTextColor } from '../../services/app-layout.ts'
+import { useDomainPage } from '../../services/domains/page-session.ts'
+import { session } from '../../services/session.ts'
+import { themeClass } from '../../services/theme.ts'
+import type { WechatRule } from '../../services/wechat-bill-rule.ts'
+import { deleteRule, getRuleSettings, saveRule } from './services/wechat-bill-rules.ts'
+
+const admin = computed(() => !!session.token && !!session.user?.roles?.includes('admin'))
+const rows = ref<WechatRule[]>([])
+const types = ref<Awaited<ReturnType<typeof getRuleSettings>>['types']>([])
+const options = computed(() => types.value.filter(type => !type.disabled))
+const labels = computed(() => new Map(types.value.map(type => [type.id, type.dictLabel + (type.disabled ? '（已停用）' : '')])))
+const search = ref('')
+function describe(row: WechatRule) {
+  return [row.keyword, row.goodsKeyword && '商品说明「' + row.goodsKeyword + '」',
+    row.transactionTypeKeyword && '交易类型「' + row.transactionTypeKeyword + '」'].filter(Boolean).join(' · ')
+}
+
+function compareRules(a: WechatRule, b: WechatRule) {
+  const left = [a.keyword, a.goodsKeyword, a.transactionTypeKeyword]
+  const right = [b.keyword, b.goodsKeyword, b.transactionTypeKeyword]
+  return right.filter(Boolean).length - left.filter(Boolean).length
+    || Array.from(right.join('')).length - Array.from(left.join('')).length
+    || a.id.length - b.id.length || a.id.localeCompare(b.id)
+}
+const visible = computed(() => rows.value.filter(row => describe(row).includes(search.value.trim())
+  || labels.value.get(row.expenseTypeId)?.includes(search.value.trim())))
+const loaded = ref(false), loading = ref(false), error = ref('')
+const modal = ref<{ close: () => void } | null>(null)
+const form = ref<WechatRule | null>(null)
+const saving = ref(false), formError = ref(''), choosing = ref(false)
+const deleting = ref<string[]>([])
+let generation = 0, revision = 0
+function back() { uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/profile/index' }) }) }
+function invalidateRead() { revision++; loading.value = false }
+
+async function load() {
+  if (loading.value) return
+  const version = ++revision
+  loading.value = true
+  error.value = ''
+  try {
+    if (!admin.value) throw Error('仅管理员可管理微信账单分类')
+    const data = await getRuleSettings()
+    if (version !== revision || !admin.value) return
+    rows.value = data.rules
+    types.value = data.types
+    loaded.value = true
+  } catch (e) {
+    if (version === revision) error.value = e.message || '加载失败，请重试'
+  } finally {
+    if (version === revision) loading.value = false
+  }
+}
+
+useDomainPage(refresh => {
+  if (refresh) return load()
+}, clear => {
+  generation++
+  invalidateRead()
+  form.value = null
+  choosing.value = saving.value = false
+  deleting.value = []
+  if (clear) {
+    loaded.value = false
+    types.value = []
+    rows.value = []
+    search.value = error.value = ''
+  }
+}, { loading: () => loading.value, error: () => error.value, keys: () => ['system', 'userDictData'] })
+
+function open(row?: WechatRule) {
+  if (!loaded.value || !admin.value || (row && deleting.value.includes(row.id))) return
+  formError.value = ''
+  form.value = {
+    id: row?.id || '', keyword: row?.keyword || '',
+    goodsKeyword: row?.goodsKeyword ?? '',
+    transactionTypeKeyword: row?.transactionTypeKeyword ?? '',
+    expenseTypeId: options.value.find(type => type.id === row?.expenseTypeId)?.id || '',
+  }
+}
+function selectType(id: string) {
+  if (form.value) form.value.expenseTypeId = id
+  choosing.value = false
+}
+async function save() {
+  if (!admin.value || !form.value || saving.value) return
+  const { id, expenseTypeId } = form.value
+  const keyword = form.value.keyword.trim()
+  const goodsKeyword = form.value.goodsKeyword.trim()
+  const transactionTypeKeyword = form.value.transactionTypeKeyword.trim()
+  const conditions = [keyword, goodsKeyword, transactionTypeKeyword]
+  if (!conditions.some(Boolean) || conditions.some(value => value.length > 100)) {
+    formError.value = '请至少填写一个匹配条件，每项不超过100字'
+    return
+  }
+  if (!expenseTypeId || !options.value.some(type => type.id === expenseTypeId)) {
+    formError.value = '请选择公共支出类型'
+    return
+  }
+  const current = generation
+  saving.value = true
+  formError.value = ''
+  try {
+    const saved = await saveRule({ keyword, goodsKeyword, transactionTypeKeyword, expenseTypeId }, id)
+    if (generation !== current) return
+    invalidateRead()
+    rows.value = [...rows.value.filter(row => row.id !== saved.id), saved].sort(compareRules)
+    form.value = null
+  } catch (e) {
+    if (current === generation) formError.value = e.message || '保存失败，请重试'
+  } finally {
+    if (current === generation) saving.value = false
+  }
+}
+async function remove(id: string) {
+  if (!admin.value || deleting.value.includes(id) || form.value?.id === id) throw Error('请稍后重试')
+  const current = generation
+  deleting.value.push(id)
+  try {
+    await deleteRule(id)
+    if (current !== generation) return
+    invalidateRead()
+    rows.value = rows.value.filter(row => row.id !== id)
+  } finally {
+    if (current === generation) deleting.value = deleting.value.filter(value => value !== id)
+  }
+}
+</script>
+
+<template>
+  <view class="rules-page">
+    <PageHeader title="微信账单分类" back @back="back" />
+    <MobilePage :refreshing="loading && loaded" :reserve-for-floating-action="true" @refresh="load">
+      <view class="ui-page-body ui-gap-md">
+        <text class="hint" :class="themeClass('hint')">所有用户共用。已填条件须同时命中，优先匹配条件多、关键词总长度长的规则。</text>
+        <FormField v-model="search" label="搜索规则" compact hide-label placeholder="搜索关键词或支出类型" />
+        <PageState :loading="loading" :error="error" :has-content="loaded" :empty="loaded && !visible.length"
+          :empty-text="search.trim() ? '未找到匹配的规则' : '暂无规则'" @retry="load">
+          <template #loading>
+            <view v-for="n in 6" :key="n" class="rule ui-row skeleton-row" :class="themeClass('rule')">
+              <view class="placeholder" :class="themeClass('placeholder')" />
+              <view class="placeholder" :class="themeClass('placeholder')" />
+            </view>
+          </template>
+          <view v-if="admin">
+            <view v-for="row in visible" :key="row.id" class="rule ui-row" :class="themeClass('rule')">
+              <text class="keyword" :style="appTextColor()">{{ describe(row) }}</text>
+              <text class="hint" :class="themeClass('hint')">→</text>
+              <text class="type-name" :class="themeClass('hint')">{{ labels.get(row.expenseTypeId) || '类型不可用' }}</text>
+              <view class="actions">
+                <MobileButton icon="aio:edit-square" :label="'编辑' + describe(row)" variant="ghost" :disabled="deleting.includes(row.id)" @click="open(row)" />
+                <ConfirmAction :label="'删除' + describe(row)" :message="'删除「' + describe(row) + '」？所有用户下次导入时不再应用此规则。'"
+                  :trigger-disabled="deleting.includes(row.id)" :action="() => remove(row.id)" />
+              </view>
+            </view>
+          </view>
+        </PageState>
+      </view>
+      <template #fixed>
+        <FloatingActionButton v-if="admin && loaded && !form" label="新增规则" @click="open()" />
+      </template>
+    </MobilePage>
+    <ModalMotion>
+      <AdaptiveModal v-if="form && admin && !choosing" ref="modal" :label="form.id ? '编辑' : '新增'" :max-width="420" :busy="saving" @close="form = null">
+        <FormField v-model="form.keyword" label="交易对方关键词" placeholder="例如美团" :disabled="saving" />
+        <FormField v-model="form.goodsKeyword" label="商品说明关键词" placeholder="例如单车" :disabled="saving" />
+        <FormField v-model="form.transactionTypeKeyword" label="交易类型关键词" placeholder="例如商户消费" :disabled="saving" />
+        <text class="hint" :class="themeClass('hint')">至少填写一项，每项按包含匹配，留空不限。</text>
+        <FormField label="公共支出类型" kind="dialog" required :model-value="labels.get(form.expenseTypeId) || ''"
+          placeholder="请选择" :disabled="saving || !options.length" @open="choosing = true" />
+        <text v-if="!options.length" class="hint" :class="themeClass('hint')">请先在用户字典管理中启用公共支出类型</text>
+        <text v-else-if="formError" class="form-error" role="alert">{{ formError }}</text>
+        <template #footer>
+          <FormActions>
+            <MobileButton label="取消" variant="quiet" :disabled="saving" @click="modal?.close()" />
+            <MobileButton label="保存" :disabled="!options.length" :loading="saving" @click="save" />
+          </FormActions>
+        </template>
+      </AdaptiveModal>
+    </ModalMotion>
+    <ModalMotion>
+      <DictTypePicker v-if="form && admin && choosing" label="公共支出类型" :types="options"
+        :selected-id="form.expenseTypeId" @select="selectType" @close="choosing = false" />
+    </ModalMotion>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/skeleton';
+.rules-page { height: 100%; min-height: 0; }
+.rule { min-height: $space-controlMin; align-items: center; padding: $space-detail $space-inline; background-color: $theme-surface-light; }
+.rule-dark { background-color: $theme-surface-dark; }
+.keyword { @include type-style('body-strong'); flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.actions { flex-direction: row; align-items: center; }
+.hint { @include type-style('label'); color: $theme-text-secondary-light; }
+.type-name { @include type-style('body'); flex: 1; min-width: 0; overflow-wrap: anywhere; color: $theme-text-secondary-light; }
+.hint-dark { color: $theme-text-secondary-dark; }
+.form-error { @include type-style('caption'); color: #d44756; }
+.skeleton-row { min-height: $space-controlMin + $space-detail * 2; }
+.placeholder { @include skeleton.metric('body', 32%); @include skeleton.pulse; }
+.placeholder-dark { @include skeleton.dark; }
+@include skeleton.motion('.placeholder');
+</style>

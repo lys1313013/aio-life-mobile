@@ -254,6 +254,12 @@
           }
         },
         {
+          "path": "wechat-bill-rules",
+          "style": {
+            "navigationBarTitleText": "微信账单分类"
+          }
+        },
+        {
           "path": "wardrobe-categories",
           "style": {
             "navigationBarTitleText": "衣橱分类"

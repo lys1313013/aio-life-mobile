@@ -1,3 +1,4 @@
+const { expect } = require('./test');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const refundCsv = readFileSync(join(__dirname, '../qa-domains-fixtures/alipay.csv'));
@@ -10,6 +11,12 @@ async function selectBillFile(page, buffer = refundCsv) {
   await chooser.setFiles({ name: '支付宝交易明细(模拟).csv', mimeType: 'text/csv', buffer });
 }
 
+async function expectSingleRefundPreview(page) {
+  const row = page.getByRole('button', { name: '编辑', exact: true });
+  await expect(row).toHaveCount(1);
+  await expect(row.getByText('¥26.40', { exact: true })).toBeVisible();
+  await expect(page.locator('.day-heading')).toHaveText('10月1日 周四');
+}
 
 // 本地生成，覆盖同名商户、长描述、原交易分类、部分退款和跨月退款。
 const billDictionaries = {
@@ -40,4 +47,4 @@ const longBill = [billColumns, ...Array.from({ length: 105 }, (_, i) => {
     'merchant-fixture-' + i, ''].join(',');
 }), '2026-11-29 20:29:02,日用百货,模拟便利店,fixture,日用品,收入,10,余额,退款成功,fixture3_partial,fixture-refund,'].join('\r\n');
 
-module.exports = { selectBillFile, billDictionaries, longBill, longMerchant, billColumns };
+module.exports = { selectBillFile, expectSingleRefundPreview, billDictionaries, longBill, longMerchant, billColumns };

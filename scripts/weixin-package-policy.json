@@ -11,6 +11,7 @@
     "services/card-order.ts",
     "services/canvas-surface.ts",
     "services/records/record-pin.ts",
+    "services/wechat-bill-rule.ts",
     "services/dictionary.ts",
     "services/admin/contract.ts",
     "services/binding-platforms.ts"

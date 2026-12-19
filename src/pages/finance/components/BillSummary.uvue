@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import AppIcon from '../../../components/AppIcon.uvue';
-import { themeClass, themePalette } from '../../../services/theme.ts';
+import { themeClass } from '../../../services/theme.ts';
 import BillProviderIcon from './BillProviderIcon.uvue';
 
 const props = defineProps<{
@@ -12,19 +12,17 @@ const props = defineProps<{
   stats: boolean;
   disabled: boolean;
 }>();
-defineEmits(['replace', 'toggle']);
+defineEmits(['toggle']);
 const wechat = computed(() => props.fileName.toLowerCase().endsWith('.xlsx'));
 </script>
 
 <template>
   <view class="bill-summary" :class="themeClass('bill-summary')">
     <view class="summary-row">
-      <button class="source" role="button" hover-class="none" aria-label="更换账单文件" :aria-description="fileName"
-        :disabled="disabled" @click="$emit('replace')">
+      <view class="source">
         <BillProviderIcon :wechat="wechat" compact />
-        <text class="source-name" :class="themeClass('ink')">{{ wechat ? '微信账单' : '支付宝账单' }}</text>
-        <AppIcon name="ant-design:right-outlined" :size="12" />
-      </button>
+        <text class="source-name" :aria-description="fileName" :class="themeClass('ink')">{{ wechat ? '微信账单' : '支付宝账单' }}</text>
+      </view>
       <text class="date-range" :class="themeClass('muted')">{{ range }}</text>
     </view>
     <view class="summary-row">
@@ -32,9 +30,9 @@ const wechat = computed(() => props.fileName.toLowerCase().endsWith('.xlsx'));
         <text class="amount" :class="[themeClass('ink'), { 'amount-long': amount.length > 11, 'amount-wide': amount.length > 16 }]">{{ amount }}</text>
         <text class="count" :class="themeClass('muted')">待导入 {{ count }} 笔</text>
       </view>
-      <button role="button" class="stats" :class="themeClass('stats')" hover-class="none" :disabled="disabled"
+      <button role="button" class="stats" hover-class="none" :disabled="disabled"
         :aria-label="stats ? '返回明细' : '统计'" :aria-expanded="stats" @click="$emit('toggle')">
-        <AppIcon :name="stats ? 'ant-design:account-book-outlined' : 'ant-design:bar-chart-outlined'" :size="18" :color="themePalette().accentColor" />
+        <AppIcon :name="stats ? 'ant-design:account-book-outlined' : 'ant-design:bar-chart-outlined'" :size="18" />
         <text class="stats-label" :class="themeClass('stats-label')">{{ stats ? '明细' : '统计' }}</text>
       </button>
     </view>
@@ -48,14 +46,17 @@ const wechat = computed(() => props.fileName.toLowerCase().endsWith('.xlsx'));
 @use '../../../styles/text-colors' as *;
 @use '../../../styles/typography' as *;
 .bill-summary {
-  padding: $space-detail $space-modal $space-card;
+  padding: $space-card $space-modal;
   border-radius: 16px; background-color: $theme-surface-light;
 }
 .bill-summary-dark { background-color: $theme-surface-dark; }
 .summary-row {
   display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: $space-inline;
 }
-.source, .stats {
+.source {
+  display: flex; flex-direction: row; align-items: center; gap: $space-detail; flex-shrink: 0;
+}
+.stats {
   display: flex; flex-direction: row; justify-content: center; align-items: center; gap: $space-detail;
   margin: 0; padding: 0; min-height: $space-controlMin; flex-shrink: 0; border: 0;
   @include button-background(transparent); @include borderless-button;
@@ -75,14 +76,9 @@ const wechat = computed(() => props.fileName.toLowerCase().endsWith('.xlsx'));
 .count { @include type-style('label'); color: $text-secondary-light; }
 .ink-dark { color: #f5f7fb; }
 .muted-dark { color: $text-secondary-dark; }
-.stats {
-  padding: 0 $space-card; border-radius: 12px;
-  @include button-background(#edf4ff);
-}
-.stats-dark { @include button-background(#203451); }
-.stats-label { @include type-style('body-strong'); color: $theme-accent-light; }
-.stats-label-dark { color: $theme-accent-dark; }
+.stats-label { @include type-style('body-strong'); color: #52525b; }
+.stats-label-dark { color: #e2e4e9; }
 /* #ifdef WEB */
-.source:focus-visible, .stats:focus-visible { outline: $space-micro solid $theme-accent-light; }
+.stats:focus-visible { outline: $space-micro solid $theme-accent-light; }
 /* #endif */
 </style>

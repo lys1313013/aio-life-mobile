@@ -2,7 +2,7 @@ const { test, expect } = require('./support/test');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const JSZip = require('jszip');
-const { selectBillFile, billDictionaries, longBill, longMerchant, billColumns } = require('./support/finance-import');
+const { expectSingleRefundPreview, selectBillFile, billDictionaries, longBill, longMerchant, billColumns } = require('./support/finance-import');
 const { waitForMotion } = require('./support/motion');
 const { stableBox } = require('./support/geometry');
 const { pullDown } = require('./gestures');
@@ -25,6 +25,7 @@ async function openImport(page, apiMock, options = {}) {
       if (options.dictionaryError) return { json: { code: 1, message: options.dictionaryError, data: null } };
       return ok({ dictDetailList: (options.dictionaries || billDictionaries)[key] });
     },
+    'GET /api/bill-import/wechat-rules': ok([]),
     'POST /api/expense/saveBatch': async request => {
       writes.push(request.postDataJSON());
       await options.writeWait;
@@ -76,8 +77,32 @@ async function expectSourceLayout(page, wide) {
   }
 }
 
-async function openReplacement(page) {
-  await button(page, '更换账单文件').click();
+async function expectStaticProvider(page, name) {
+  const provider = page.getByText(name, { exact: true });
+  await expect(button(page, '更换账单文件')).toHaveCount(0);
+  await expect(page.getByText(/更换文件|重选文件|返回预览/)).toHaveCount(0);
+  await page.locator('.bill-summary .provider-icon').click();
+  await provider.click();
+  await expect(button(page, '确认导入')).toBeVisible();
+  await expect(button(page, '选择文件')).toHaveCount(0);
+}
+
+async function requestCancel(page) {
+  await button(page, '返回').click();
+  const confirm = dialog(page, '取消导入');
+  await expect(confirm.getByText('是否取消导入？', { exact: true })).toBeVisible();
+  await expect(confirm.getByRole('button')).toHaveText(['取消', '确定']);
+  await expect(confirm).toContainText('将返回文件选择页，本次修改不会保留。');
+  await expect(button(confirm, '取消')).toBeInViewport({ ratio: 1 });
+  await expect(button(confirm, '确定')).toBeInViewport({ ratio: 1 });
+  return confirm;
+}
+
+async function cancelPreview(page) {
+  const confirm = await requestCancel(page);
+  await button(confirm, '确定').click();
+  await waitForMotion(page);
+  await expect(button(page, '返回预览')).toHaveCount(0);
   await expect(button(page, '选择文件')).toBeInViewport({ ratio: 1 });
   await expectGuidesClosed(page);
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -121,6 +146,14 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await page.screenshot({ path: testInfo.outputPath(name + '.png') });
     };
     await expect(page.getByRole('status', { name: '正在加载默认类型' })).toBeVisible();
+    await expect(button(page, '正在加载账单导入')).toBeDisabled();
+    const pendingType = page.locator('.type-loading');
+    await expect(pendingType).toHaveText('加载中');
+    const spinner = pendingType.locator('.loading-spinner');
+    const gray = /^rgb\((\d+), \1, \1\)$/;
+    await expect(spinner).toHaveCSS('border-top-color', gray);
+    await expect(spinner).toHaveCSS('border-right-color', gray);
+    const initialType = await stableBox(pendingType);
     await shot('loading');
     const initial = await page.locator('.source-section').boundingBox();
     const guide = page.locator('.guide');
@@ -129,6 +162,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(button(page, '选择文件')).toBeEnabled();
     await expect(button(page, '粘贴 CSV 内容')).toHaveCount(0);
     await shot('source');
+    expect(await stableBox(button(page, '默认类型'))).toEqual(initialType);
     expect(await page.locator('.source-section').boundingBox()).toEqual(initial);
     expect(await guide.boundingBox()).toEqual(initialGuide);
     await expectGuidesClosed(page);
@@ -142,6 +176,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await shot('selecting');
     await chooser.element().dispatchEvent('cancel');
     await expect(choose).toBeEnabled();
+    const actionColor = await choose.locator('.file-cta').evaluate(node => getComputedStyle(node).backgroundColor);
     expect(writes).toHaveLength(0);
     await button(page, '默认类型').click();
     const picker = dialog(page, '选择默认类型');
@@ -171,10 +206,19 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(firstDay).toContainText('地铁 星河路 湖畔广场');
     await expect(page.getByText('-¥21.80', { exact: true })).toBeVisible();
     await expect(page.getByText('退 ¥10.00', { exact: true })).toBeVisible();
+    await expectStaticProvider(page, '支付宝账单');
     await shot('preview');
     const headerPosition = await submit.boundingBox();
+    expect(headerPosition.height).toBeGreaterThanOrEqual(spacing.controlMin);
+    await expect(submit.locator('.mobile-button-compact-surface')).toHaveCSS('background-color', actionColor);
     expect(headerPosition.y).toBeLessThan((await page.locator('.bill-summary').boundingBox()).y);
-    await button(page, '统计').click();
+    const stats = button(page, '统计');
+    const statsPosition = await stableBox(stats);
+    expect(statsPosition.width).toBeGreaterThanOrEqual(spacing.controlMin);
+    expect(statsPosition.height).toBeGreaterThanOrEqual(spacing.controlMin);
+    await expect(stats).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await stats.click();
+    await expect(button(page, '返回明细')).toHaveText('明细');
     await expect(page.getByRole('figure', { name: '月度支出', exact: true })).toBeVisible();
     await expect(page.locator('.aio-chart-renderer')).toHaveAttribute('aria-busy', 'false');
     await expect(button(page, '查看交通出行明细')).toContainText('18 笔');
@@ -184,8 +228,11 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.getByText('交通出行 · 18 笔', { exact: true })).toBeVisible();
     await expect(button(page, '编辑')).toHaveCount(18);
     await expect(button(page, '导入全部')).toBeInViewport();
+    await expect(firstDay.locator('.day-heading')).toHaveText('11月30日 周一');
+    await expect(firstDay.getByText('¥3.90', { exact: true })).toBeVisible();
     await shot('filtered');
     await button(page, '清除分类筛选').click();
+    await expect(firstDay.getByText('3 笔 · ¥29.20', { exact: true })).toBeVisible();
     await button(page, '多选').click();
     await button(page, '全选').click();
     await expect(page.getByText('已选 105 笔', { exact: true })).toBeVisible();
@@ -207,13 +254,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await editor.getByRole('textbox', { name: '备注', exact: true }).fill('模拟备注');
     await button(editor, '保存预览').click();
     await expect(editor).toHaveCount(0);
-    await openReplacement(page);
-    expect(await page.locator('.source-section').boundingBox()).toEqual(initial);
-    expect(await guide.boundingBox()).toEqual(initialGuide);
-    await shot('replace');
-    await selectBillFile(page, Buffer.from('模拟空账单'));
-    await expect(page.getByText('账单没有可导入的成功支出', { exact: true })).toBeVisible();
-    await button(page, '返回').click();
+    const cancel = await requestCancel(page);
+    await shot('cancel-import');
+    await button(cancel, '取消').click();
+    await expect(cancel).toHaveCount(0);
     await expect(guide).toHaveCount(0);
     await expect(page.getByText('待导入 105 笔', { exact: true })).toBeVisible();
     await button(page, '编辑').last().scrollIntoViewIfNeeded();
@@ -221,12 +265,23 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(submit).toBeInViewport();
     expect(await submit.boundingBox()).toEqual(headerPosition);
     await shot('bottom');
+    const backAtBottom = await requestCancel(page);
+    await button(backAtBottom, '取消').click();
+    await expect(backAtBottom).toHaveCount(0);
+    await expect(button(page, '编辑').last()).toBeInViewport();
     expect(writes).toHaveLength(0);
     await submit.click();
     await expect(submit).toHaveAttribute('aria-busy', 'true');
     await expect(submit).toBeDisabled();
+    expect(await submit.boundingBox()).toEqual(headerPosition);
+    await shot('submitting');
+    await button(page, '返回').click();
+    await expect(dialog(page, '取消导入')).toHaveCount(0);
+    await expect(submit).toBeDisabled();
     save.release();
     await expect(button(page, '选择文件')).toBeInViewport();
+    expect(await page.locator('.source-section').boundingBox()).toEqual(initial);
+    expect(await guide.boundingBox()).toEqual(initialGuide);
     expect(writes).toHaveLength(1);
     expect(writes[0]).toHaveLength(105);
     expect(writes[0]).toContainEqual(expect.objectContaining({
@@ -250,21 +305,36 @@ test('微信与支付宝导出步骤独立展开，微信压缩包提示解压�
   await wechat.click();
   await expect(wechat).toHaveAttribute('aria-expanded', 'true');
   await expect(alipay).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.getByText(/我 → 服务 → 钱包 → 账单/)).toBeVisible();
-  await expect(page.getByText('右上角「…」→ 下载账单 → 用于个人对账', { exact: true })).toBeVisible();
+  const wechatGuide = page.locator('.provider').filter({ has: wechat });
+  await expect(wechatGuide.locator('.step-copy')).toHaveText([
+    '打开微信。',
+    '进入「我」→「服务」→「钱包」→「账单」→ 右上角「…」→「下载账单」。',
+    '选择「用于个人对账」，交易类型选「全部」，选择时间范围和接收方式。',
+    '导入下载好的 XLSX 文件。',
+  ]);
+  await expect(wechatGuide.locator('.step').filter({ hasText: '接收方式' }).locator('.delivery-method')).toHaveText([
+    '发到邮箱下载并解压邮件附件。解压码在「微信支付」通知里。',
+    '微信内接收打开「账单流水文件」消息，点「查看详情」下载账单。',
+  ]);
   await expect(page.getByText(/常见问题|开具交易流水证明|ZIP/i)).toHaveCount(0);
-  await expect(page.getByText(/全部.*日期.*邮箱/)).toBeVisible();
   await expect(page.getByText(/解压码.*微信支付/)).toBeVisible();
-  await expect(page.getByText(/\.xlsx.*确认导入/)).toBeVisible();
   await alipay.press('Enter');
   await expect(alipay).toHaveAttribute('aria-expanded', 'true');
   await expect(wechat).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByText(/用于个人对账/)).toHaveCount(2);
-  await expect(page.getByText(/右上角.*开具交易流水证明/)).toBeVisible();
-  await expect(page.getByText(/用于个人对账.*PDF/)).toBeVisible();
-  await expect(page.getByText(/全部.*退款/)).toBeVisible();
-  await expect(page.getByText('选日期、填邮箱并提交，再下载邮件附件。', { exact: true })).toBeVisible();
-  const lastStep = page.getByText(/选择 \.csv 文件.*确认导入/);
+  const alipayGuide = page.locator('.provider').filter({ has: alipay });
+  const steps = alipayGuide.locator('.step-copy');
+  await expect(steps).toHaveText([
+    '打开支付宝。',
+    '进入「我的」→「账单」→ 右上角「…」→「开具交易流水证明」。',
+    '选择「用于个人对账」，交易类型选「全部交易」，选择时间范围和接收方式。',
+    '导入下载好的 CSV 文件。',
+  ]);
+  await expect(alipayGuide.locator('.step').filter({ hasText: '接收方式' }).locator('.delivery-method')).toHaveText([
+    '发到邮箱下载并解压邮件附件。解压码在支付宝的「服务消息」里。',
+    '支付宝内接收在「消息」里打开账单通知，下载账单。',
+  ]);
+  const lastStep = steps.last();
   await lastStep.scrollIntoViewIfNeeded();
   await expect(lastStep).toBeInViewport({ ratio: 1 });
   await expect(page.getByText(/文件传输助手/)).toHaveCount(0);
@@ -273,8 +343,10 @@ test('微信与支付宝导出步骤独立展开，微信压缩包提示解压�
   await wechat.press('Space');
   await expect(wechat).toHaveAttribute('aria-expanded', 'false');
   await expect(alipay).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByText(/下载账单|微信支付/)).toHaveCount(0);
-  await expect(page.getByText(/ZIP|压缩包|解压/i)).toHaveCount(0);
+  await expect(wechatGuide.locator('.step')).toHaveCount(0);
+  await expect(page.getByText(/「下载账单」|微信支付/)).toHaveCount(0);
+  await expect(page.getByText(/ZIP|压缩包/i)).toHaveCount(0);
+  await expect(page.getByText(/解压码/)).toHaveText('下载并解压邮件附件。解压码在支付宝的「服务消息」里。');
   await expect(lastStep).toBeVisible();
   await alipay.click();
   await expectGuidesClosed(page);
@@ -298,9 +370,13 @@ test('微信与支付宝导出步骤独立展开，微信压缩包提示解压�
   await expect(wechat).toHaveAttribute('aria-expanded', 'true');
   await expect(alipay).toHaveAttribute('aria-expanded', 'false');
   await select('模拟微信账单.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', workbook);
-  await expect(page.getByText('1 笔 · ¥26.40', { exact: true })).toBeVisible();
+  await expectSingleRefundPreview(page);
+  await expectStaticProvider(page, '微信账单');
+  await expect(page.getByText(/微信账单请先解压.*\.xlsx/)).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath('wechat-preview.png') });
   await expect(wechat).toHaveCount(0);
   await expect(alipay).toHaveCount(0);
+  await cancelPreview(page);
   expect(writes).toHaveLength(0);
 });
 
@@ -312,7 +388,7 @@ const smallBill = [
 ].join('\r\n');
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
-  test(`默认类型弹窗搜索点选、取消和更换文件保留选择，只补未匹配的分类 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+  test(`默认类型弹窗搜索点选、取消导入后保留选择，只补未匹配的分类 ${width} ${theme}`, async ({ page, apiMock }, info) => {
     const names = ['住房物业', '充值缴费', '医疗健康', '教育培训', '运动健身', '数码电器', '家居家装', '服饰装扮',
       '美容美发', '旅行度假', '爱车养车', '宠物用品', '亲子家庭', '人情往来', '快递物流', '酒店住宿',
       '保险', '公益捐赠', '办公用品', '维修服务', '商业服务', '公共交通月票与长途出行'];
@@ -341,9 +417,11 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(trigger).toHaveText('交通出行');
     await button(page, '如何导出支付宝账单').click();
     await expect(source).toContainText('交通出行');
-    await selectBillFile(page, Buffer.from(smallBill.replace('餐饮美食', '模拟未知分类')));
+    const file = Buffer.from(smallBill.replace('餐饮美食', '模拟未知分类'));
+    await selectBillFile(page, file);
     await expect(button(page, '编辑')).toHaveCount(3);
-    await openReplacement(page);
+    await cancelPreview(page);
+    await page.screenshot({ path: info.outputPath('cancelled.png') });
     await trigger.click();
     await expect(search).toHaveValue('');
     await expect(button(picker, '交通出行')).toHaveAttribute('aria-pressed', 'true');
@@ -351,7 +429,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await button(picker, '关闭').click();
     await expect(picker).toHaveCount(0);
     await expect(trigger).toHaveText('交通出行');
-    await button(page, '返回').click();
+    await selectBillFile(page, file);
+    await expect(button(page, '编辑')).toHaveCount(3);
     expect(writes).toHaveLength(0);
     await button(page, '确认导入').click();
     await expect(button(page, '选择文件')).toBeEnabled();
@@ -360,16 +439,20 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   });
 }
 
-test('账单文件完整读取千分位，换入金额错误的文件后保留原预览和提交金额', async ({ page, apiMock }) => {
+test('账单取消导入后可重选，空账单和错误金额不恢复旧预览，千分位金额可正确提交', async ({ page, apiMock }) => {
   const writes = await openImport(page, apiMock);
   const original = smallBill.replace('12.3', '"1,234.56"').replace('6.5,余额', '￥52.00,余额');
   await selectBillFile(page, Buffer.from(original));
   const total = page.getByText('¥1,346.76', { exact: true });
   await expect(total).toBeVisible();
-  await openReplacement(page);
+  await cancelPreview(page);
+  await selectBillFile(page, Buffer.from('模拟空账单'));
+  await expect(page.getByText('账单没有可导入的成功支出', { exact: true })).toBeVisible();
   await selectBillFile(page, Buffer.from(original.replace('1,234.56', '1,23.45')));
   await expect(page.getByText('第 2 行交易金额格式有误，请检查文件', { exact: true })).toBeVisible();
-  await button(page, '返回').click();
+  await expect(total).toHaveCount(0);
+  await expect(button(page, '选择文件')).toBeEnabled();
+  await selectBillFile(page, Buffer.from(original));
   await expect(button(page, '选择文件')).toHaveCount(0);
   await expect(total).toBeVisible();
   expect(writes).toHaveLength(0);
@@ -379,19 +462,19 @@ test('账单文件完整读取千分位，换入金额错误的文件后保留�
   expect(writes[0].map(row => row.bookkeepingAmount)).toEqual([1234.56, 52, 60.2]);
 });
 
-test('统计页更换文件直达导入页，返回保留统计，选对新文件后只导入新账单', async ({ page, apiMock }) => {
+test('统计页返回可继续预览，确认取消后只导入新账单', async ({ page, apiMock }) => {
   const writes = await openImport(page, apiMock);
   await selectBillFile(page, Buffer.from(smallBill));
   await button(page, '统计').click();
   const chart = page.getByRole('figure', { name: '月度支出', exact: true });
   await expect(chart).toBeVisible();
-  await openReplacement(page);
-  await expect(chart).toHaveCount(0);
-  await button(page, '返回').click();
+  const cancel = await requestCancel(page);
+  await button(cancel, '取消').click();
+  await expect(cancel).toHaveCount(0);
   await expect(chart).toBeVisible();
   await expect(page.getByText('待导入 3 笔', { exact: true })).toBeVisible();
 
-  await openReplacement(page);
+  await cancelPreview(page);
   await selectBillFile(page, Buffer.from(smallBill.split('\r\n').slice(0, 2).join('\r\n')));
   await expect(button(page, '编辑')).toHaveCount(1);
   await expect(page.getByText('待导入 1 笔', { exact: true })).toBeVisible();
@@ -408,7 +491,7 @@ test('账单文件按金额排序，仅修改指定字段，筛选全选不误�
   await expect(page.getByText('¥79.00', { exact: true })).toBeVisible();
   await expect(page.getByText('餐饮美食 · 支付宝 · 商品,餐点', { exact: true })).toBeVisible();
   await button(page, '筛选排序').click();
-  const sheet = dialog(page, '快捷筛选');
+  const sheet = dialog(page, '筛选');
   await selectOption(page, sheet, '排序', '金额降序');
   await button(sheet, '确定').click();
   await expect(button(page, '编辑').first()).toContainText('模拟超市');
@@ -437,7 +520,7 @@ test('账单文件按金额排序，仅修改指定字段，筛选全选不误�
   await button(confirm, '取消').click();
   await expect(button(page, '取消选择')).toHaveCount(2);
   await button(page, '删除选中').click();
-  await button(confirm, '删除').click();
+  await button(confirm, '确定').click();
   await expect(page.getByText('待导入 1 笔', { exact: true })).toBeVisible();
   await expect(button(page, '编辑')).toHaveCount(1);
   await button(page, '确认导入').click();
@@ -456,7 +539,7 @@ test('账单文件只显示重复交易，单笔删除与小数校验后，筛�
   await button(page, '编辑').filter({ hasText: '模拟早餐店' }).click();
   const editor = dialog(page, '导入记录');
   await button(editor, '删除').click();
-  await button(dialog(page, '删除'), '删除').click();
+  await button(dialog(page, '删除'), '确定').click();
   await expect(button(page, '编辑')).toHaveCount(2);
   await button(page, '编辑').filter({ hasText: '模拟商店' }).click();
   const amount = editor.locator('[aria-label="记账金额"] input');

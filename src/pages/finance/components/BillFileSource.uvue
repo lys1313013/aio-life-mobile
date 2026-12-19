@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import FormField from '../../../components/FormField.uvue';
-import FormSkeleton from '../../../components/FormSkeleton.uvue';
 import LoadingIndicator from '../../../components/LoadingIndicator.uvue';
 import { themeClass, themePalette } from '../../../services/theme.ts';
 import { billReceipts } from './bill-receipts.ts';
@@ -37,7 +36,10 @@ function choose() {
         <text class="type-hint" :class="themeClass('muted')">未匹配到分类时使用</text>
       </view>
       <view class="type-picker">
-        <FormSkeleton v-if="loading" :rows="['control']" :actions="false" label="正在加载默认类型" />
+        <view v-if="loading" class="type-loading" :class="themeClass('type-loading')">
+          <text class="loading-label" :class="themeClass('muted')" aria-hidden="true">加载中</text>
+          <LoadingIndicator inline-ring neutral label="正在加载默认类型" />
+        </view>
         <FormField v-else compact hide-label label="默认类型" kind="dialog" :model-value="typeLabel"
           :disabled="unavailable" :expanded="choosingType" @open="emit('chooseType')" />
       </view>
@@ -46,6 +48,7 @@ function choose() {
 </template>
 
 <style scoped lang="scss">
+@use '../../../styles/form-control' as form-control;
 @use '../../../styles/platform' as *;
 @use '../../../styles/spacing-tokens' as *;
 @use '../../../styles/theme-tokens' as *;
@@ -78,6 +81,13 @@ function choose() {
 .type-title-dark { color: #f1f3f7; }
 .type-hint { @include type-style('caption'); color: $text-secondary-light; }
 .type-picker { width: 44%; min-width: 0; }
+.type-loading {
+  @include form-control.surface;
+  min-height: $space-controlMin; padding: 0 $space-card;
+  display: flex; flex-direction: row; align-items: center; justify-content: space-between;
+}
+.type-loading-dark { @include form-control.dark; }
+.loading-label { @include type-style('body'); color: $text-secondary-light; }
 .muted-dark { color: $text-secondary-dark; }
 @media (min-width: 700px) {
   .source-section { flex-direction: row; align-items: center; padding: $space-overlayBlock 0; gap: $space-modal; }

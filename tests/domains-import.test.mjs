@@ -82,7 +82,7 @@ async function fixture(t, save) {
   load('services/page-refresh-state.ts', env)
   load('services/page-refresh.ts', env)
   load('services/domains/page-session.ts', env)
-  effects.run(() => load('pages/finance/import.uvue', env, '\nexport { choose, rows, busy, filePhase, submit, fileName, importError, replaceFile, showSource, back }'))
+  effects.run(() => load('pages/finance/import.uvue', env, '\nexport { choose, rows, busy, filePhase, submit, fileName, importError, cancelOpen, cancelImport, interceptBack, showSource, back, filtersOpen, statsOpen, multi }'))
   fire('show')
   await tick()
   const select = () => choices.at(-1).success({ tempFiles: [{ name: '支付宝交易明细(模拟).csv', path: 'wxfile://tmp/bill', size: 256 }] })
@@ -118,29 +118,50 @@ for (const early of [true, false]) test('微信选择GBK账单，文件回调' +
   assert.equal(f.writes[0][0].payTypeId, '99')
 })
 
-test('微信更换账单时回到导入页，取消和返回不丢预览，迟到的回调不覆盖修改', async t => {
+test('微信预览分层返回，继续预览保留修改，确认取消清空且不提交', async t => {
   const f = await fixture(t)
+  assert.equal(f.interceptBack(), false)
   const initial = f.choose()
   f.select()
   await initial
   f.rows.value[0].remark = '模拟修改'
-  f.replaceFile()
-  assert.equal(f.showSource.value, true)
+  for (const layer of [f.filtersOpen, f.multi]) {
+    layer.value = true
+    assert.equal(f.interceptBack(), true)
+    assert.equal(layer.value, false)
+    assert.equal(f.cancelOpen.value, false)
+  }
+  f.statsOpen.value = true
+  f.back()
+  assert.equal(f.cancelOpen.value, true)
   await f.submit()
   assert.equal(f.writes.length, 0)
-  const cancelled = f.choose()
-  f.hide()
-  f.choices.at(-1).fail({ errMsg: 'chooseMessageFile:fail cancel' })
-  await tick()
-  f.show()
-  await cancelled
+  assert.equal(f.interceptBack(), true)
+  assert.equal(f.cancelOpen.value, false)
+  assert.equal(f.statsOpen.value, true)
+  assert.equal(f.rows.value[0].remark, '模拟修改')
+  f.back()
+  f.cancelImport()
+  assert.equal(f.cancelOpen.value, false)
+  assert.equal(f.statsOpen.value, false)
   assert.equal(f.showSource.value, true)
-  assert.deepEqual(f.messages, [])
+  assert.equal(f.rows.value.length, 0)
+  assert.equal(f.fileName.value, '')
+  assert.equal(f.writes.length, 0)
+  assert.equal(f.interceptBack(), false)
+})
+
+test('微信返回中断文件读取，迟到的回调不覆盖新预览', async t => {
+  const f = await fixture(t)
   const delayed = f.choose()
+  const old = f.choices.at(-1)
   f.back()
   assert.equal(f.busy.value, false)
-  assert.equal(f.showSource.value, false)
+  const next = f.choose()
   f.select()
+  await next
+  f.rows.value[0].remark = '模拟修改'
+  old.success({ tempFiles: [{ name: 'old.csv', path: 'wxfile://tmp/old', size: 256 }] })
   await delayed
   assert.equal(f.filePhase.value, 'idle')
   assert.equal(f.rows.value[0].remark, '模拟修改')
@@ -194,6 +215,8 @@ for (const changeAccount of [false, true]) test('提交中重复点击只写一�
   f.select()
   await reading
   const submitted = f.submit()
+  assert.equal(f.interceptBack(), true)
+  assert.equal(f.cancelOpen.value, false)
   await f.submit()
   assert.equal(f.writes.length, 1)
   f.hide()
@@ -343,4 +366,32 @@ test('无效日期、重复交易、金额精度、字典失效定位到具体�
   const groups = preview.billGroups(rows, options, paymentTypes, '全部', '日期降序', summary, issues, true)
   assert.equal(groups.at(-1).label, '日期待补全')
   assert.equal(groups.flatMap(group => group.items).length, 6)
+})
+
+test('微信三项条件按列同时命中，跳过不可见类型，支持仅商品或交易类型', () => {
+  const book = XLSX.utils.book_new()
+  const rows = [
+    ['商户消费', '模拟平台', '单车骑行'],
+    ['扫码支付', '模拟平台', '单车骑行'],
+    ['商户消费', '模拟平台', '酒店'],
+    ['微信红包（单发）', '其他', '单车骑行'],
+    ['扫码支付', '其他', '地铁乘车费'],
+    ['扫码支付', '单车骑行', '模拟平台'],
+  ]
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+    ['交易时间', '交易类型', '交易对方', '商品说明', '收/支', '金额', '支付方式', '当前状态'],
+    ...rows.map(row => ['2026-10-01 01:02:03', ...row, '支出', '8.00', '零钱', '支付成功']),
+  ]), '模拟账单')
+  const { transactions } = parser.parseWechatExcel(XLSX.write(book, {type:'array',bookType:'xlsx'}), {
+    ...ctx, dictOptions: [...ctx.dictOptions, {id: '1', label: '交通'}, {id:'2', label: '其他'}],
+    wechatRules: [
+      {keyword:'平台', goodsKeyword:'单车', transactionTypeKeyword:'商户', expenseTypeId:'hidden'},
+      {keyword:'平台', goodsKeyword:'单车', transactionTypeKeyword:'商户', expenseTypeId:'1'},
+      {keyword:'平台', goodsKeyword:'单车', transactionTypeKeyword:'', expenseTypeId:'2'},
+      {keyword:'', goodsKeyword:'地铁乘车费', transactionTypeKeyword:'', expenseTypeId:'1'},
+      {keyword:'', goodsKeyword:'', transactionTypeKeyword:'微信红包', expenseTypeId:'2'},
+      {keyword:'', goodsKeyword:'', transactionTypeKeyword:'', expenseTypeId:'2'},
+    ],
+  })
+  assert.deepEqual(transactions.map(row => row.expenseTypeId), ['1', '2', ctx.defaultExpTypeId, '2', '1', ctx.defaultExpTypeId])
 })

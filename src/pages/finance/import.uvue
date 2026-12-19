@@ -13,6 +13,7 @@ import FilterSheet from '../../components/FilterSheet.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
+import ConfirmationFooter from '../../components/ConfirmationFooter.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import ModalMotion from '../../components/ModalMotion.uvue';
@@ -21,6 +22,7 @@ import PageState from '../../components/PageState.uvue';
 import { useDomainPage } from '../../services/domains/page-session.ts';
 import { displayError } from '../../services/display-error.ts';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
+import { navigationContentLayout, readNavigationCapsule } from '../../services/navigation-layout.ts';
 import { themeClass } from '../../services/theme.ts';
 import spacing from '../../styles/spacing.json';
 import BillExportGuide from './components/BillExportGuide.uvue';
@@ -28,7 +30,7 @@ import BillFileSource from './components/BillFileSource.uvue';
 import BillPreviewList from './components/BillPreviewList.uvue';
 import BillStatistics from './components/BillStatistics.uvue';
 import BillSummary from './components/BillSummary.uvue';
-import { fetchDictionary, importExpenses } from './services/finance.ts';
+import { fetchDictionary, fetchWechatRules, importExpenses } from './services/finance.ts';
 import { chooseBill, parseBillFile } from './services/import-files.ts';
 import { billDateTime, type Transaction } from './services/import-parser.ts';
 import { billGroups, billIssues, billMoney, billStatistics, billSummary, billTypeOptions, originalCategory, validBillAmount, type BillOption } from './services/import-preview.ts';
@@ -47,8 +49,13 @@ const pullRefreshing = ref(false);
 const error = ref('');
 const rows = ref<Transaction[]>([]);
 const fileName = ref('');
-const replacing = ref(false);
-const showSource = computed(() => !rows.value.length || replacing.value);
+const showSource = computed(() => !rows.value.length);
+const cancelOpen = ref(false);
+const cancelAnchor = computed(() => {
+  if (!cancelOpen.value) return undefined;
+  const layout = navigationContentLayout(uni.getWindowInfo(), readNavigationCapsule(), spacing, { back: true });
+  return { left: layout.leftInset, top: layout.statusBarHeight, width: spacing.controlMin, height: layout.navigationHeight };
+});
 const statsOpen = ref(false);
 const importError = ref('');
 const filePhase = ref<'idle' | 'selecting' | 'parsing'>('idle');
@@ -116,31 +123,28 @@ function selectDefaultType(id: string) {
   defaultTypeId.value = id;
   choosingType.value = false;
 }
-function replaceFile() {
-  if (busy.value || multi.value || showSource.value) return;
-  replacing.value = true;
-  returnToTop();
-}
-function closeSourceLayer() {
-  if (choosingType.value) {
-    choosingType.value = false;
-    return true;
-  }
-  if (!replacing.value) return false;
-  // 返回原预览后，忽略尚未完成的文件读取。
-  if (reading.value) resetOperation();
-  replacing.value = false;
-  returnToTop();
+function interceptBack() {
+  // 提交已发出时无法撤销，等待结果后再决定是否退出预览。
+  if (submitting.value) return true;
+  if (cancelOpen.value) cancelOpen.value = false;
+  else if (choosingType.value) choosingType.value = false;
+  else if (editing.value) editing.value = false;
+  else if (batchOpen.value) batchOpen.value = false;
+  else if (filtersOpen.value) filtersOpen.value = false;
+  else if (multi.value) exitSelection();
+  else if (reading.value) resetOperation();
+  else if (!showSource.value) cancelOpen.value = true;
+  else return false;
   return true;
 }
 // #ifndef MP-WEIXIN
-onBackPress(event => event.from === 'backbutton' && closeSourceLayer());
+onBackPress(event => event.from === 'backbutton' && interceptBack());
 // #endif
 function back() {
-  if (closeSourceLayer()) return;
-  if (multi.value) exitSelection();
-  else if (statsOpen.value) showDetails();
-  else uni.navigateBack();
+  if (!interceptBack()) uni.navigateBack();
+}
+function cancelImport() {
+  if (cancelOpen.value && !submitting.value) setPreview([]);
 }
 function setPreview(transactions: Transaction[], name = '') {
   rows.value = transactions;
@@ -155,7 +159,7 @@ function setPreview(transactions: Transaction[], name = '') {
   filters.value = { ...defaultFilters };
   filterDraft.value = { ...defaultFilters };
   filtersOpen.value = false;
-  replacing.value = false;
+  cancelOpen.value = false;
   statsOpen.value = false;
   review.value = false;
   importError.value = '';
@@ -214,6 +218,7 @@ useDomainPage(
   },
   (clear) => {
     alive = false;
+    cancelOpen.value = false;
     choosingType.value = false;
     stamp++;
     initializing.value = false;
@@ -251,7 +256,10 @@ async function choose() {
       if (pending === operation) filePhase.value = 'parsing';
     });
     if (pending !== operation) return;
+    const wechatRules = file.name.toLowerCase().endsWith('.xlsx') ? await fetchWechatRules() : undefined;
+    if (pending !== operation) return;
     const result = await parseBillFile(file.name, file.buffer, {
+      wechatRules,
       dictOptions: types.value.map(item => ({ ...item, label: item.dictLabel })),
       payTypeOptions: payments.value.map(item => ({ ...item, label: item.dictLabel })),
       defaultExpTypeId: defaultTypeId.value,
@@ -371,7 +379,7 @@ function reportError(message: string) {
   returnToTop();
 }
 async function submit() {
-  if (!alive || showSource.value || busy.value || initializing.value || multi.value) return;
+  if (!alive || showSource.value || cancelOpen.value || busy.value || initializing.value || multi.value) return;
   if (localIssues.value.size) return reportError(summary.value.duplicates.size
     ? '预览包含重复交易号，请删除重复记录后导入' : '请点开标记的记录，补全信息后再导入');
   const operation = { page: topPage() };
@@ -391,9 +399,10 @@ async function submit() {
 </script>
 
 <template>
-  <MobilePage :refreshing="pullRefreshing" :refresh-disabled="busy || choosingType" :scroll-top="scrollTop"
+  <MobilePage :refreshing="pullRefreshing" :refresh-disabled="busy || choosingType || cancelOpen" :scroll-top="scrollTop"
     @scroll="trackScroll" @refresh="initialize(true)">
-    <PageHeader :title="multi ? '已选 ' + selected.length + ' 笔' : '账单导入'" :back="!multi" compact-actions
+    <PageHeader :title="multi ? '已选 ' + selected.length + ' 笔' : '账单导入'"
+      :back="!multi" compact-actions
       :content-min-width="multi ? spacing.controlMin * 2 : spacing.compactRowMin * 2"
       :actions-min-width="showSource ? 0 : multi ? spacing.controlMin * 3 + spacing.modal : spacing.modalActionMin + spacing.inline"
       @back="back">
@@ -402,10 +411,10 @@ async function submit() {
         <view v-if="multi" class="toolbar-actions">
           <MobileButton label="批量编辑" icon="aio:edit-square" variant="ghost" :disabled="!selected.length" @click="openBatch" />
           <ConfirmAction label="删除选中" :trigger-disabled="!selected.length" :action="removeSelected"
-            :message="'从预览中删除选中的 ' + selected.length + ' 笔记录？删除后将不再导入。'" confirm-label="删除" />
+            :message="'从预览中删除选中的 ' + selected.length + ' 笔记录？删除后将不再导入。'" />
           <MobileButton label="取消" variant="ghost" @click="exitSelection" />
         </view>
-        <MobileButton v-else-if="!showSource" compact :loading="submitting" :disabled="initializing || reading"
+        <MobileButton v-else-if="!showSource" compact variant="contrast" :loading="submitting" :disabled="initializing || reading"
           :label="filtered && visibleIndices.length < rows.length ? '导入全部' : '确认导入'" @click="submit" />
       </template>
     </PageHeader>
@@ -418,7 +427,7 @@ async function submit() {
           :disabled="!ready || initializing" @choose="choose" @choose-type="choosingType = true" />
         <view v-else>
           <BillSummary v-if="!multi" :file-name="fileName" :count="rows.length" :amount="summary.amount" :range="summary.range"
-            :stats="statsOpen" :disabled="busy" @replace="replaceFile" @toggle="statsOpen = !statsOpen" />
+            :stats="statsOpen" :disabled="busy" @toggle="statsOpen = !statsOpen" />
           <view v-if="importError" class="import-error ui-mt-sm" :class="themeClass('import-error')"
             role="alert" :aria-label="'导入失败：' + importError">
             <text class="error-message" :class="themeClass('error-message')">{{ importError.length > 100 && issues.size ? '交易号已存在，请检查标记的记录' : importError }}</text>
@@ -450,8 +459,20 @@ async function submit() {
 
     <template #fixed>
       <!-- #ifdef MP-WEIXIN -->
-      <WeixinModalBackGuard v-if="replacing" @close="closeSourceLayer" />
+      <WeixinModalBackGuard v-if="!showSource" :busy="submitting" @close="interceptBack" />
       <!-- #endif -->
+      <ModalMotion>
+        <AdaptiveModal v-if="cancelOpen" dense flush-footer label="取消导入" :anchor="cancelAnchor" :max-width="300"
+          @close="cancelOpen = false">
+          <view class="ui-gap-xs">
+            <text class="heading" :class="themeClass('ink')">是否取消导入？</text>
+            <text class="detail" :class="themeClass('detail')">将返回文件选择页，本次修改不会保留。</text>
+          </view>
+          <template #footer>
+            <ConfirmationFooter @cancel="cancelOpen = false" @confirm="cancelImport" />
+          </template>
+        </AdaptiveModal>
+      </ModalMotion>
       <ModalMotion>
         <DictTypePicker v-if="choosingType" label="默认类型" :types="defaultTypeOptions" :selected-id="defaultTypeId"
           @select="selectDefaultType" @close="choosingType = false" />
@@ -505,7 +526,7 @@ async function submit() {
         <template #footer>
           <FormActions>
             <template #secondary>
-              <ConfirmAction label="删除" message="从预览中删除这笔记录？删除后将不再导入。" confirm-label="删除" :action="removeDraft" />
+              <ConfirmAction label="删除" message="从预览中删除这笔记录？删除后将不再导入。" :action="removeDraft" />
             </template>
             <MobileButton label="取消" variant="quiet" @click="editorModal?.close()" />
             <MobileButton label="保存预览" @click="saveRow" />

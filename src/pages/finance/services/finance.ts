@@ -1,3 +1,5 @@
+import type { WechatBillRuleVO } from '../../../services/api-payload.ts'
+import { readWechatRule } from '../../../services/wechat-bill-rule.ts'
 import { queryPath } from '../../../services/query-path.ts'
 export { queryPath } from '../../../services/query-path.ts'
 import { request } from '../../../services/domains/session-guard.ts'
@@ -5,6 +7,10 @@ export { ledgerId, ledgerPayload, fetchDictionary, saveLedger, deleteLedger } fr
 export const fetchLedger = (kind: string, params: Record<string, any>) => request<{items: any[], total: number | null, totalAmount: string}>(queryPath('/' + kind + '/query', params))
 export const deleteExpenses = (idList: string[]) => request('/expense/deleteBatch', 'POST', {idList})
 export const fetchFinanceStatistics = (kind: string, period: string = 'Month') => request<any[]>('/' + kind + '/statisticsBy' + period)
+export async function fetchWechatRules() {
+  const rules = await request<WechatBillRuleVO[]>('/bill-import/wechat-rules')
+  return rules.map(readWechatRule)
+}
 export const importExpenses = (rows: any[]) => request('/expense/saveBatch', 'POST', rows as any)
 export const fetchCards = () => request<any[]>('/bank-cards')
 export const fetchCard = (id: string) => request<any>('/bank-cards/' + encodeURIComponent(id))

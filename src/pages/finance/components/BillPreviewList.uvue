@@ -18,7 +18,7 @@ defineEmits(['activate']);
     <view v-for="group in groups" :key="group.label" class="day" :class="themeClass('day')">
       <view class="day-heading">
         <text class="day-label" :class="themeClass('ink')">{{ group.label }}</text>
-        <text class="day-total" :class="themeClass('muted')">{{ group.items.length }} 笔 · {{ billMoney(group.cents / 100) }}</text>
+        <text v-if="group.items.length > 1" class="day-total" :class="themeClass('muted')">{{ group.items.length }} 笔 · {{ billMoney(group.cents / 100) }}</text>
       </view>
       <button v-for="(item, position) in group.items" :key="item.index" role="button" hover-class="none"
         class="record" :class="[{ 'record-checked': selected.includes(item.index), 'record-checked-dark': isDark && selected.includes(item.index) }]"

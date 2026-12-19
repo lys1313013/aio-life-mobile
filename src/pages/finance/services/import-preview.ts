@@ -14,11 +14,11 @@ export function validBillAmount(value: string) {
     && Number.isSafeInteger(Math.round(Number(value) * 100));
 }
 
-export function originalCategory(row: Transaction) {
+export function originalCategory(row: Pick<Transaction, 'transactionType' | 'type'>) {
   return row.transactionType || row.type || '未分类';
 }
 
-function dateLabel(day: string, year: boolean) {
+export function dateLabel(day: string, year: boolean) {
   if (!day) return '日期待补全';
   const [y, m, d] = day.split('-').map(Number);
   const weekday = new Date(y, m - 1, d).getDay();
@@ -46,7 +46,7 @@ export function billSummary(rows: Transaction[]) {
 }
 
 // 仅清理列表摘要，完整商品说明、交易号和商家订单号仍用于详情与提交。
-export function billDescription(row: Transaction) {
+export function billDescription(row: Pick<Transaction, 'counterparty' | 'expenseDesc' | 'transactionType' | 'type'>) {
   const merchant = row.counterparty.trim() === '/' ? '' : row.counterparty.trim();
   const description = row.expenseDesc.trim() === '/' ? '' : row.expenseDesc.trim();
   const detail = description === merchant ? '' : description

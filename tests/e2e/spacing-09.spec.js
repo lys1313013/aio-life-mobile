@@ -1,4 +1,4 @@
-const { selectBillFile } = require('./support/finance-import');
+const { expectSingleRefundPreview, selectBillFile } = require('./support/finance-import');
 const { waitForMotion } = require('./support/motion');
 const {test,expect}=require('./support/test');
 const {start,close}=require('./qa-domains-ui');
@@ -9,7 +9,7 @@ for(const route of ['index','income','expense','import','cards'])for(const [widt
  if(['income','expense'].includes(route))await page.route('**/api/'+route+'/query**',r=>r.fulfill({json:{code:0,data:{items:[...Array(3)].map((_,i)=>({id:String(92250+i),bookkeepingAmount: 100+i*15, grossAmount: 100+i*15,incomeTypeId:'81',expenseTypeId:'81',payTypeId:'82',incomeDate:'2026-10-01',expenseTime:'2026-10-01T12:00:00',remark:'模拟家庭日常收支记录 '+i,transactionAmount:99,transactionNo:'fixture-'+i})),total:3,totalAmount:'345.00'}}}));
  if(['cards','income','expense'].includes(route)){await page.getByRole('button',{name:'返回',exact:true}).click();await page.getByRole('button',{name:({cards:'银行卡',income:'收入',expense:'支出'})[route],exact:true}).last().click();await page.waitForLoadState('networkidle');}
  const ledger = route === 'income' || route === 'expense';
- const filter = page.getByRole('dialog', { name: '快捷筛选', exact: true });
+ const filter = page.getByRole('dialog', { name: '筛选', exact: true });
  if (ledger) {
    const title = route === 'income' ? '收入' : '支出';
    await page.getByRole('button', { name: '筛选' + title, exact: true }).click();
@@ -19,8 +19,8 @@ for(const route of ['index','income','expense','import','cards'])for(const [widt
  const prefix=`${dir}/${route}-${width}-${theme}`,evidence=[];
  async function shot(label){const file=prefix+'-'+label+'.png';await page.screenshot({path:file,fullPage:true});evidence.push(file);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);}
  async function modal(action){if(action==='编辑银行卡'){await page.getByRole('button',{name:'银行卡更多操作',exact:true}).first().click();await page.getByRole('menuitem',{name:'编辑银行卡',exact:true}).click();}else if(action==='编辑'&&['income','expense'].includes(route)){await page.locator('.ledger-body').first().click();}else{await page.getByRole('button',{name:action,exact:true}).first().click();}const dialog=action.includes('银行卡') ? page.locator('.record-edit-page') : page.locator('[role=dialog]').last();await expect(dialog).toBeVisible();await shot(action+'-top');await dialog.locator('.uni-scroll-view').evaluateAll(ns=>ns.forEach(n=>n.scrollTop=n.scrollHeight));await shot(action+'-bottom');if(action.includes('银行卡')){await dialog.getByRole('button',{name:'取消',exact:true}).click();}else{await close(page);}await page.waitForTimeout(180);}
- if(route==='import'){await selectBillFile(page);await expect(page.getByText('1 笔 · ¥26.40',{exact:true})).toBeVisible();}
- await shot('page');const geometry=await page.evaluate(()=>{const css=n=>n?{rect:n.getBoundingClientRect().toJSON(),padding:getComputedStyle(n).padding,gap:getComputedStyle(n).gap,marginBottom:getComputedStyle(n).marginBottom}:null;const root=document.querySelector('.ui-page-body'),filter=document.querySelector('[role="dialog"][aria-label="快捷筛选"] .ui-field-row') || document.querySelector('.ui-field-row');return{root:css(root),card:css(document.querySelector('.record.ui-card,.card.ui-card')),toolbar:css(document.querySelector('.ui-toolbar')),filter:css(filter),fields:filter?[...filter.children].slice(0,2).map(css):[],chart:[...document.querySelectorAll('.mini-chart')].map(css)}});
+ if(route==='import'){await selectBillFile(page);await expectSingleRefundPreview(page);}
+ await shot('page');const geometry=await page.evaluate(()=>{const css=n=>n?{rect:n.getBoundingClientRect().toJSON(),padding:getComputedStyle(n).padding,gap:getComputedStyle(n).gap,marginBottom:getComputedStyle(n).marginBottom}:null;const root=document.querySelector('.ui-page-body'),filter=document.querySelector('[role="dialog"][aria-label="筛选"] .ui-field-row') || document.querySelector('.ui-field-row');return{root:css(root),card:css(document.querySelector('.record.ui-card,.card.ui-card')),toolbar:css(document.querySelector('.ui-toolbar')),filter:css(filter),fields:filter?[...filter.children].slice(0,2).map(css):[],chart:[...document.querySelectorAll('.mini-chart')].map(css)}});
  if (route === 'cards' && width === 1440) {
    await expect(page.locator('.card-grid-three > .card')).toHaveCount(3);
    expect(geometry.root.rect.x).toBe(12);
