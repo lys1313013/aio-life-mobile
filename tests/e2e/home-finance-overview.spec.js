@@ -58,6 +58,7 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']
     const folder = path.resolve('artifacts/home-finance-overview'); fs.mkdirSync(folder, { recursive: true }); await page.screenshot({ path: path.join(folder, `calendar-${width}-${theme}.png`), fullPage: true });
     expect(await card.evaluate(el => el.scrollWidth > el.clientWidth + 1)).toBe(false);
     await card.getByRole('button', { name: '收支：年', exact: true }).click(); await expect(card).toHaveAttribute('aria-busy', 'false'); await expect(card.locator('.calendar-date-controls')).toHaveCount(0);
+    await expect(card.locator('.calendar-scroll .uni-scroll-view[style]').first()).toHaveCSS('scrollbar-width', 'none');
     expect((await rows.first().boundingBox()).height).toBe(40);
     expect(fixture.calls.some(value => value.includes('statisticsByMonth'))).toBe(false);
   });

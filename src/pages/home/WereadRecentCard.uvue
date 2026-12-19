@@ -305,7 +305,7 @@ async function openBook(book, webOnly = false) {
     </view>
     <view v-if="locked" class="placeholder shelf-locked" :style="bodyStyle"><button hover-class="none" class="heading-link" role="button" aria-label="解锁微信读书" :disabled="sorting" @click.stop="unlockCard"><text class="caption" :class="{ 'caption-dark': isDark }">解锁</text></button></view>
     <scroll-view v-else class="book-scroll" :style="scrollStyle" :scroll-x="!sorting" :scroll-y="false"
-      :direction="sorting ? 'none' : 'horizontal'" :show-scrollbar="false" :scroll-left="scrollLeft" :lower-threshold="32"
+      :direction="sorting ? 'none' : 'horizontal'" enhanced :show-scrollbar="false" :scroll-left="scrollLeft" :lower-threshold="32"
       @wheel="onShelfWheel" @touchstart="beginShelfTouch" @touchend="endShelfTouch" @touchcancel="endShelfTouch"
       :aria-label="withStats ? '微信读书，左右滑动查看本月、本周和最近阅读' : '最近阅读书架，左右滑动查看更多'"
       @scroll="onScroll" @scrolltolower="onScrollLower" @click.stop="manualRefresh">

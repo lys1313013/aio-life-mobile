@@ -129,7 +129,7 @@ defineExpose({ refresh, checkAccess, loading: computed(() => state.loading), err
         <view v-if="kind === 'finance'" class="calendar-metrics" role="group" aria-label="收支指标"><button hover-class="none" v-for="item in metrics" :key="item.key" role="button" class="calendar-metric" :class="{ 'calendar-metric-selected': metric === item.key, 'calendar-metric-selected-dark': isDark && metric === item.key }" :aria-label="'查看' + item.label" :aria-pressed="metric === item.key" @click.stop="metric = item.key"><text class="calendar-metric-label" :class="{ 'calendar-muted-dark': isDark }">{{ item.label }}</text><text class="calendar-metric-value" :class="{ 'calendar-text-dark': isDark }">{{ initial ? '—' : calendarMoney(display[item.key]) }}</text></button></view>
         <view class="calendar-chart">
           <view v-if="display.granularity === 'day'" class="calendar-weekdays"><text v-for="day in weekdays" :key="day" class="calendar-weekday" :class="{ 'calendar-muted-dark': isDark }">{{ day }}</text></view>
-          <scroll-view direction="vertical" :scroll-y="display.granularity === 'year'" class="calendar-scroll">
+          <scroll-view direction="vertical" :scroll-y="display.granularity === 'year'" enhanced :show-scrollbar="false" class="calendar-scroll">
             <view class="calendar-grid" :class="{ 'calendar-grid-year': display.granularity === 'year' }">
               <view v-for="(row, rowIndex) in rows" :key="rowIndex" class="calendar-row" :class="{ 'calendar-row-last': rowIndex === rows.length - 1, 'calendar-row-compact': display.granularity === 'week' || display.granularity === 'year' }">
                 <view

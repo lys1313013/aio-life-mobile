@@ -24,7 +24,7 @@ function loadMore() {
 </script>
 
 <template>
-  <scroll-view :scroll-y="true" :show-scrollbar="false" :lower-threshold="40" class="movie-scroll" :style="{ height: height + 'px' }" aria-label="观影列表" @scrolltolower="loadMore">
+  <scroll-view :scroll-y="true" enhanced :show-scrollbar="false" :lower-threshold="40" class="movie-scroll" :style="{ height: height + 'px' }" aria-label="观影列表" @scrolltolower="loadMore">
     <view class="movie-grid" :class="{ 'movie-pending': pending }" :role="pending ? 'status' : undefined" :aria-label="pending ? '正在加载观影' : undefined">
       <template v-if="pending">
         <view v-for="index in 6" :key="index" class="movie-cell" :style="{ height: rowHeight + 'px' }" aria-hidden="true">

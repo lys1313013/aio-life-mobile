@@ -33,6 +33,21 @@ function propName(prop) {
   return prop.name === 'bind' ? prop.arg?.content : prop.name;
 }
 
+test('首页卡片保留滚动能力并隐藏微信和 H5 滚动条', () => {
+  const home = path.resolve('src/pages/home') + path.sep;
+  const missing = [];
+  visitTemplateElements((node, file) => {
+    if (!file.startsWith(home) || node.tag !== 'scroll-view') return;
+    const classes = node.props.find(prop => prop.name === 'class')?.value?.content.split(/\s+/);
+    if (classes?.includes('dashboard-scroll')) return; // 整页下拉刷新容器
+    // 微信的 show-scrollbar 仅在增强模式下生效。
+    const enhanced = node.props.some(prop => prop.name === 'enhanced' && !prop.value);
+    const hidden = node.props.some(prop => propName(prop) === 'show-scrollbar' && prop.exp?.content === 'false');
+    if (!enhanced || !hidden) missing.push(`${file}:${node.loc.start.line}`);
+  });
+  assert.deepEqual(missing, []);
+});
+
 test('所有多行输入框统一隐藏键盘上方的完成栏', () => {
   const missing = [];
   visitTemplateElements((node, file) => {

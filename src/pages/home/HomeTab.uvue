@@ -1144,7 +1144,7 @@ function trendLines(points) {
                 ><view class="quick-empty-icon" :class="themeClass('quick-empty-icon')"><AppIcon name="ant-design:plus-outlined" :size="20" color="#427bea" /></view
                 ><text class="quick-empty-title" :class="themeClass('quick-empty-title')">添加你的第一个快捷方式</text
                 ><text class="quick-empty-caption">从菜单挑选常用功能，首页一触即达</text></button
-              ><scroll-view v-else scroll-y :show-scrollbar="false" class="quick-scroll"><view class="quick-grid"
+              ><scroll-view v-else scroll-y enhanced :show-scrollbar="false" class="quick-scroll"><view class="quick-grid"
                 ><button hover-class="none"
                   v-for="link in links"
                   :key="link.menuId"
@@ -1171,7 +1171,7 @@ function trendLines(points) {
               :locked="states.watched.locked" :refresh-disabled="interactionDisabled" @unlock="unlockSection('watched')"
               navigable @navigate="openLink('/task/todo')"
               @refresh="loadSection('watched')"
-              ><template #loading><view class="watched-loading" :class="{ 'watched-loading-auto': watchedAutoHeight }" role="status" aria-label="正在加载待办"><view class="watched-skeleton-row" aria-hidden="true"><view class="time-skeleton-fill watched-skeleton-check" :class="themeClass('time-skeleton-fill')" /><view class="watched-skeleton-copy"><view class="time-skeleton-fill watched-skeleton-line" :class="themeClass('time-skeleton-fill')" /><view class="time-skeleton-fill watched-skeleton-line watched-skeleton-detail" :class="themeClass('time-skeleton-fill')" /></view></view></view></template><scroll-view scroll-y :show-scrollbar="false" class="list-scroll" :class="{ 'list-scroll-auto': watchedAutoHeight }" :style="watchedAutoHeight ? { maxHeight: (sectionHeight('watched') - sectionInset('watched')) + 'px' } : {}"
+              ><template #loading><view class="watched-loading" :class="{ 'watched-loading-auto': watchedAutoHeight }" role="status" aria-label="正在加载待办"><view class="watched-skeleton-row" aria-hidden="true"><view class="time-skeleton-fill watched-skeleton-check" :class="themeClass('time-skeleton-fill')" /><view class="watched-skeleton-copy"><view class="time-skeleton-fill watched-skeleton-line" :class="themeClass('time-skeleton-fill')" /><view class="time-skeleton-fill watched-skeleton-line watched-skeleton-detail" :class="themeClass('time-skeleton-fill')" /></view></view></view></template><scroll-view scroll-y enhanced :show-scrollbar="false" class="list-scroll" :class="{ 'list-scroll-auto': watchedAutoHeight }" :style="watchedAutoHeight ? { maxHeight: (sectionHeight('watched') - sectionInset('watched')) + 'px' } : {}"
                 ><view
                   v-for="task in watched"
                   :key="task.id"
@@ -1197,7 +1197,7 @@ function trendLines(points) {
               @refresh="loadSection('thoughts')"
               ><template #actions><DashboardAction label="新增闪念" @click="addThought" /></template><template #loading><HomeListSkeleton label="正在加载闪念" :rows="2" :row-height="thoughtRowHeight" single-line /></template><view v-if="thoughts.length === 0" class="empty-state ui-pad-card"
                 ><AppIcon name="ant-design:inbox-outlined" :size="32" color="#8b8f99" /><text class="empty-label" :class="themeClass('empty-label')">暂无固定的闪念</text></view
-              ><scroll-view v-else scroll-y :show-scrollbar="false" class="list-scroll" :class="{ 'list-scroll-auto': thoughtsAutoHeight }" :style="thoughtsAutoHeight ? { maxHeight: (cardHeightLimit - sectionInset('thoughts')) + 'px' } : {}"
+              ><scroll-view v-else scroll-y enhanced :show-scrollbar="false" class="list-scroll" :class="{ 'list-scroll-auto': thoughtsAutoHeight }" :style="thoughtsAutoHeight ? { maxHeight: (cardHeightLimit - sectionInset('thoughts')) + 'px' } : {}"
                 ><view
                   v-for="thought in thoughts"
                   :key="thought.id"
@@ -1226,7 +1226,7 @@ function trendLines(points) {
               :locked="states.exercise.locked" :refresh-disabled="interactionDisabled" @unlock="unlockSection('exercise')"
               navigable @navigate="openLink('/record/exercise')"
               @refresh="loadSection('exercise')"
-              ><template #actions><DashboardAction label="新增运动" @click="addExercise" /></template><template #loading><HomeListSkeleton label="正在加载运动" :rows="3" :row-height="40" single-line flush-top /></template><scroll-view scroll-y :show-scrollbar="false" class="list-scroll exercise-scroll" :lower-threshold="40" @scrolltolower="maybeLoadMore('exercise')" @touchstart="startCardSwipe('exercise', $event)" @touchend="finishCardSwipe('exercise', $event)"
+              ><template #actions><DashboardAction label="新增运动" @click="addExercise" /></template><template #loading><HomeListSkeleton label="正在加载运动" :rows="3" :row-height="40" single-line flush-top /></template><scroll-view scroll-y enhanced :show-scrollbar="false" class="list-scroll exercise-scroll" :lower-threshold="40" @scrolltolower="maybeLoadMore('exercise')" @touchstart="startCardSwipe('exercise', $event)" @touchend="finishCardSwipe('exercise', $event)"
                 ><view
                   v-for="day in exercise.days"
                   :key="day.date"
@@ -1285,7 +1285,7 @@ function trendLines(points) {
               @refresh="loadSection('commits')"
               ><template #loading><HomeListSkeleton label="正在加载最近提交" :rows="2" :row-height="commitRowHeight" /></template><view v-if="commits.length === 0" class="empty-state ui-pad-card"
                 ><text class="empty-label" :class="themeClass('empty-label')">暂无最近提交</text></view
-              ><scroll-view v-else scroll-y :show-scrollbar="false" class="list-scroll commits-scroll" :lower-threshold="40" @scrolltolower="maybeLoadMore('commits')" @touchstart="startCardSwipe('commits', $event)" @touchend="finishCardSwipe('commits', $event)"
+              ><scroll-view v-else scroll-y enhanced :show-scrollbar="false" class="list-scroll commits-scroll" :lower-threshold="40" @scrolltolower="maybeLoadMore('commits')" @touchstart="startCardSwipe('commits', $event)" @touchend="finishCardSwipe('commits', $event)"
                 ><view
                   v-for="(commit, index) in commits"
                   :key="commit.id || index"

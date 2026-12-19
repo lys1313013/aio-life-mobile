@@ -53,7 +53,7 @@ function loadMore(group) {
         <text class="reading-label-text" :class="{ 'reading-label-dark': isDark }">{{ group.first }}</text>
         <text class="reading-label-text" :class="{ 'reading-label-dark': isDark }">{{ group.second }}</text>
       </view>
-      <scroll-view direction="horizontal" :scroll-x="true" :scroll-y="false" :show-scrollbar="false" :lower-threshold="40" class="reading-scroll" :style="{ height: coverHeight + 'px' }" :aria-label="group.label + '书架'" @scrolltolower="loadMore(group)">
+      <scroll-view direction="horizontal" :scroll-x="true" :scroll-y="false" enhanced :show-scrollbar="false" :lower-threshold="40" class="reading-scroll" :style="{ height: coverHeight + 'px' }" :aria-label="group.label + '书架'" @scrolltolower="loadMore(group)">
         <view class="reading-track" :style="{ width: trackWidth(group) + 'px', height: coverHeight + 'px' }">
           <template v-if="pending">
             <view v-for="index in 3" :key="index" class="reading-placeholder" :class="{ 'reading-placeholder-spaced': index > 1 }" :style="{ width: coverWidth + 'px', height: coverHeight + 'px' }">

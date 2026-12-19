@@ -161,6 +161,7 @@ for (const width of [390, 768, 1440]) {
     });
     const scroll = page.locator('.exercise-scroll');
     await expect(scroll).toBeVisible();
+    await expect(scroll.locator('.uni-scroll-view[style]').first()).toHaveCSS('scrollbar-width', 'none');
     await scroll.evaluate(el => el.scrollIntoView({block:'center'}));
     const section = page.locator('.dashboard-section').filter({has:scroll});
     const before = await stableBox(section);
