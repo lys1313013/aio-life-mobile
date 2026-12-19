@@ -23,7 +23,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits(['edit', 'extra']);
 const instance = getCurrentInstance();
-const itemIconSize = 18;
+const itemIconSize = 20;
 const placement = ref<{ left: number; top: number; width: number } | null>(null);
 let measurement = 0;
 
@@ -120,7 +120,7 @@ onBeforeUnmount(close);
           </button>
           <button hover-class="none" class="row-menu-item" role="button" tabindex="0" :aria-label="editLabel"
             @click="edit" @keydown.enter.prevent="edit" @keydown.space.prevent="edit">
-            <AppIcon name="ant-design:edit-outlined" :size="itemIconSize" />
+            <AppIcon name="aio:edit-square" :size="itemIconSize" />
             <text class="row-menu-text" :class="themeClass('row-menu-text')">{{ editLabel }}</text>
           </button>
           <button v-if="props.remove" hover-class="none" class="row-menu-item" role="button" tabindex="0" :aria-label="deleteLabel"

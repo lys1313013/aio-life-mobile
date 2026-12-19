@@ -171,7 +171,13 @@ test('待办任务与明细保存使用统一日期时间格式和完整字符�
   state.details[0].startTime = '2026-10-22 09:30:45'
   state.details[0].endTime = '2026-10-22 10:30:45'
   await page.goto('/#/pages/tasks/todo')
-  await page.getByRole('button', { name: '编辑清单：模拟待办', exact: true }).click()
+  const editList = page.getByRole('button', { name: '编辑清单：模拟待办', exact: true })
+  const icon = editList.locator('.category-icon-image img')
+  await expect.poll(() => icon.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true)
+  const svg = Buffer.from((await icon.getAttribute('src')).split(',')[1], 'base64').toString()
+  const edit = require('../../src/services/icons/catalog.generated.json').icons['aio:edit-square']
+  expect(svg.replace(/#[\da-f]{6}/gi, 'currentColor')).toContain(edit.body)
+  await editList.click()
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await expect(page.getByRole('dialog', { name: '编辑待办', exact: true })).toHaveCount(0)
   expect(state.writes.at(-1)).toMatchObject({ path: '/api/tasks/' + id, method: 'PUT', body: { columnId: '8', dueDate: '2026-10-22 10:30:45' } })

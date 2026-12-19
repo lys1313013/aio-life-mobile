@@ -99,7 +99,7 @@ function openPage(path: string) {
               <view class="account-row">
                 <text class="account-label" :class="themeClass('account-label')">邮箱</text>
                 <text v-if="user.email" class="account-value" :class="themeClass('account-value')" selectable>{{ maskedEmail(user.email) }}</text>
-                <MobileButton v-if="user.email" label="修改邮箱" icon="ant-design:edit-outlined" variant="ghost" :disabled="loading" @click="binding = true" />
+                <MobileButton v-if="user.email" label="修改邮箱" icon="aio:edit-square" variant="ghost" :disabled="loading" @click="binding = true" />
                 <MobileButton v-else label="绑定邮箱" variant="ghost" :disabled="loading" @click="binding = true" />
               </view>
             </view>

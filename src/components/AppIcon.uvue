@@ -8,7 +8,7 @@ defineProps<{ name: string; size?: number; color?: string; appearance?: ThemeApp
   <CategoryIcon
     :icon="name"
     :size="size || 20"
-    :color="color || (isThemeDark(appearance) ? '#e2e4e9' : '#52525b')"
+    :color="color || (isThemeDark(appearance) ? '#e2e4e9' : name === 'aio:edit-square' ? '#23262b' : '#52525b')"
     aria-hidden="true"
   />
 </template>

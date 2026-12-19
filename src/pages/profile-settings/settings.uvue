@@ -240,7 +240,7 @@ function back() {
           <view class="settings-inline-row">
             <text class="settings-label settings-inline-label" :class="themeClass('settings-label')">邮箱</text>
             <text v-if="session.user?.email" class="settings-readonly ui-px-card" :class="themeClass('settings-readonly')" selectable>{{ email }}</text>
-            <MobileButton v-if="session.user?.email" label="修改邮箱" icon="ant-design:edit-outlined" variant="ghost" :disabled="loading || saving || uploading" @click="binding = true" />
+            <MobileButton v-if="session.user?.email" label="修改邮箱" icon="aio:edit-square" variant="ghost" :disabled="loading || saving || uploading" @click="binding = true" />
             <MobileButton v-else label="绑定邮箱" variant="ghost" :disabled="loading || saving || uploading" @click="binding = true" />
           </view>
           <text class="settings-label ui-mb-section ui-mt-section" :class="themeClass('settings-label')"

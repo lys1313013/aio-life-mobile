@@ -75,7 +75,7 @@ async function save() {
 </script>
 
 <template>
-  <MobileButton label="修改登录账号" icon="ant-design:edit-outlined" variant="ghost" :loading="loading" :disabled="disabled" @click="open" />
+  <MobileButton label="修改登录账号" icon="aio:edit-square" variant="ghost" :loading="loading" :disabled="disabled" @click="open" />
   <ModalMotion>
     <AdaptiveModal v-if="status" label="修改登录账号" :max-width="420" :busy="saving" @close="close">
       <view class="username-form">

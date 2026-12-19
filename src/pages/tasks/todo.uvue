@@ -319,7 +319,7 @@ async function move(type, item, offset) {
             <view class="group-heading">
               <text class="group-title" :class="{ 'primary-text-dark': isDark }">{{ group.task.content }}</text>
               <text v-if="group.state.loaded" class="group-count" :class="{ 'secondary-text-dark': isDark }">{{ group.task.unCompletedCount }}</text>
-              <MobileButton :label="'编辑清单：' + group.task.content" icon="ant-design:more-outlined" variant="ghost" :disabled="writing" @click="open('task', group.task)" />
+              <MobileButton :label="'编辑清单：' + group.task.content" icon="aio:edit-square" variant="ghost" :disabled="writing" @click="open('task', group.task)" />
             </view>
             <PageState :loading="group.state.loading || (!group.state.loaded && !group.state.error)" :error="group.state.error" :has-content="group.state.loaded" @retry="loadDetails(group.task.id)">
               <template #loading><view class="group-skeleton"><view v-for="n in Math.min(3, Math.max(1, Number(group.task.unCompletedCount) || 1))" :key="n" class="skeleton-todo-row"><view class="skeleton-check" :class="{ 'skeleton-dark': isDark }" /><view class="skeleton-line" :class="{ 'skeleton-dark': isDark }" /></view><view class="skeleton-todo-row"><view class="skeleton-add" :class="{ 'skeleton-dark': isDark }" /></view></view></template>
@@ -344,7 +344,7 @@ async function move(type, item, offset) {
       <ModalMotion><AdaptiveModal v-if="managing && !form" label="管理任务列" show-close @close="managing = false">
         <view v-for="column in columns" :key="column.id" class="group-heading">
           <text class="group-title" :class="{ 'primary-text-dark': isDark }">{{ column.title }}</text>
-          <MobileButton label="编辑任务列" icon="ant-design:edit-outlined" variant="ghost" :disabled="loading || writing" @click="open('column', column)" />
+          <MobileButton label="编辑任务列" icon="aio:edit-square" variant="ghost" :disabled="loading || writing" @click="open('column', column)" />
         </view>
         <MobileButton label="新增列" icon="ant-design:plus-outlined" variant="ghost" :disabled="loading || writing" @click="open('column')" />
       </AdaptiveModal></ModalMotion>

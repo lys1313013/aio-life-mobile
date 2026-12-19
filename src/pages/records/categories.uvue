@@ -476,7 +476,7 @@ function cannotMove(offset: number) {
                 <MobileSwitch :checked="item.isEnabled === 1" :disabled="moving || !categoryPage.loaded || deleting[item.id]"
                   :readonly="pendingStatus[item.id] !== undefined" :aria-label="'启用分类：' + item.dictLabel"
                   @change="toggle(item, $event.detail.value)" />
-                <MobileButton label="编辑分类" icon="ant-design:edit-outlined" variant="ghost"
+                <MobileButton label="编辑分类" icon="aio:edit-square" variant="ghost"
                   :interaction-locked="pendingStatus[item.id] !== undefined"
                   :disabled="item.isReadonly === 1 || moving || !categoryPage.loaded || deleting[item.id]" @click="open(item)" />
                 <view :id="'category-delete-' + item.id" @click.stop>

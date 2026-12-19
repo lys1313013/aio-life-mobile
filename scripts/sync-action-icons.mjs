@@ -11,7 +11,11 @@ if (process.argv.includes('--tabs-only')) {
 }
 
 const webIcons = resolve(root, '../aio-life-front/packages/@core/base/icons/src/local-icons/generated')
-const names = new Set()
+// 分类选择器和动态菜单也可引用这些图标，不能只依赖页面上的静态引用。
+const names = new Set([
+  'ant-design:clear-outlined', 'ant-design:edit-outlined', 'ant-design:sync-outlined',
+  'ant-design:zoom-in-outlined', 'ant-design:zoom-out-outlined',
+])
 // 保留公共操作图标集合中的导航图形；底栏使用独立手绘源文件。
 const tabs = { 'home-house': 'lucide:house', time: 'lucide:clock', life: 'lucide:layout-grid', profile: 'lucide:user' }
 for (const name of Object.values(tabs)) names.add(name)
@@ -37,9 +41,17 @@ for (const prefix of ['ant-design', 'lucide']) {
     icons[name] = { body: icon.body, width: icon.width || collection.width || 24, height: icon.height || collection.height || 24 }
   }
 }
+// 移动端自绘的方框编辑图标，20px 显示时框线中心位于 2.5px 和 17.5px。
+icons['aio:edit-square'] = {
+  width: 24,
+  height: 24,
+  body: '<path fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" d="' +
+    'M12.5 3H5.5A2.5 2.5 0 0 0 3 5.5v13A2.5 2.5 0 0 0 5.5 21h13a2.5 2.5 0 0 0 2.5-2.5v-7' +
+    'M8.5 15.5l3.4-.9 9.25-9.25a1.77 1.77 0 0 0-2.5-2.5L9.4 12.1Z"/>',
+}
 if (!process.argv.includes('--tabs-only')) {
   writeFileSync(resolve(root, 'src/services/icons/action-icons.json'), JSON.stringify({ sources, icons }, null, 2) + '\n')
-  console.log(`已同步 ${Object.keys(icons).length} 个 Web 同款图标`)
+  console.log(`已同步 ${Object.keys(icons).length} 个操作图标`)
 }
 
 // 兼容原有命令；底栏图形与 Web 公共操作图标分别维护。

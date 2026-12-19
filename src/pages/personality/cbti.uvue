@@ -516,7 +516,7 @@ function preview(url) {
         ><view class="cbti-actions ui-toolbar"
           ><MobileButton
             label="编辑人格"
-            icon="ant-design:edit-outlined"
+            icon="aio:edit-square"
             variant="quiet"
             @click="edit(row)" /><MobileButton
             label="上传人格图片"

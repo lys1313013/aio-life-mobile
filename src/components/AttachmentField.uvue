@@ -219,7 +219,7 @@ function remove(file) {
         <text v-else-if="replacingImage" class="attachment-replace-label" :class="themeClass('attachment-replace-label')">更换</text>
         <slot v-else-if="cover && !$slots.coverPreview && $slots.emptyCover" name="emptyCover" />
         <template v-else-if="cover">
-          <AppIcon :name="$slots.coverPreview ? 'ant-design:edit-outlined' : 'lucide:book-open'" :size="$slots.coverPreview ? 18 : 24" />
+          <AppIcon :name="$slots.coverPreview ? 'aio:edit-square' : 'lucide:book-open'" :size="$slots.coverPreview ? 20 : 24" />
           <text v-if="!$slots.coverPreview" class="attachment-cover-label" :class="themeClass('attachment-cover-label')">添加封面</text>
         </template>
         <view v-else class="attachment-add-icon">

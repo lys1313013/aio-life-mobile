@@ -347,7 +347,7 @@ const parentOptions = computed(() => {
             <text class="category-name">{{ row.name }}</text>
             <text v-if="row.preset === true" class="muted" :class="themeClass('secondary-text')">预设</text>
             <view v-else class="tools ui-row">
-              <MobileButton :label="'编辑分类' + row.name" icon="ant-design:edit-outlined" variant="ghost" @click="openCategory(row)" />
+              <MobileButton :label="'编辑分类' + row.name" icon="aio:edit-square" variant="ghost" @click="openCategory(row)" />
               <ConfirmAction :label="'删除分类' + row.name" :action="() => removeCategory(row)" />
             </view>
           </view>

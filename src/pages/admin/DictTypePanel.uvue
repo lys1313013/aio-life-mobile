@@ -122,7 +122,7 @@ onUnmounted(() => clearTimeout(timer));
           </ConfirmAction>
         </template>
         <MobileButton v-if="!showingDetails" label="查看详情" icon="ant-design:eye-outlined" variant="ghost" :disabled="actionBusy" @click="showingDetails = true" />
-        <MobileButton label="编辑" icon="ant-design:edit-outlined" variant="ghost" :disabled="actionBusy" @click="editSelected" />
+        <MobileButton label="编辑" icon="aio:edit-square" variant="ghost" :disabled="actionBusy" @click="editSelected" />
         <MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" :disabled="actionBusy" @click="selected = null" />
       </FormActions>
     </AdaptiveModal></ModalMotion>

@@ -861,10 +861,10 @@ async function removeTag(value: any) {
                     <view class="menu-backdrop" @click="menuCardId = ''" />
                   <!-- #endif -->
                   <view v-if="menuCardId === card.id" class="card-menu ui-pad-sm ui-gap-xs" :style="{ left: menuLeft + 'px', top: menuTop + 'px' }" :class="themeClass('card-menu')" role="menu">
-                    <button hover-class="none" :style="appTextColor()" class="card-menu-item ui-row" role="menuitem" @click="edit(card)"><AppIcon name="ant-design:edit-outlined" :size="18" /><text class="ui-type-body">编辑银行卡</text></button>
-                    <button hover-class="none" :style="appTextColor()" v-if="card.cardNoLast4" class="card-menu-item ui-row" role="menuitem" @click="reveal(card)"><AppIcon name="ant-design:eye-outlined" :size="18" /><text class="ui-type-body">查看卡号</text></button>
-                    <button hover-class="none" :style="appTextColor()" v-if="card.cardNoLast4" class="card-menu-item ui-row" role="menuitem" @click="reveal(card, true)"><AppIcon name="ant-design:copy-outlined" :size="18" /><text class="ui-type-body">复制卡号</text></button>
-                    <button hover-class="none" :style="appTextColor()" class="card-menu-item card-menu-danger ui-row" role="menuitem" @click="menuCardId = ''; open()"><AppIcon name="ant-design:delete-outlined" :size="18" color="#dc5454" /><text class="ui-type-body">删除银行卡</text></button>
+                    <button hover-class="none" :style="appTextColor()" class="card-menu-item ui-row" role="menuitem" @click="edit(card)"><AppIcon name="aio:edit-square" :size="20" /><text class="ui-type-body">编辑银行卡</text></button>
+                    <button hover-class="none" :style="appTextColor()" v-if="card.cardNoLast4" class="card-menu-item ui-row" role="menuitem" @click="reveal(card)"><AppIcon name="ant-design:eye-outlined" :size="20" /><text class="ui-type-body">查看卡号</text></button>
+                    <button hover-class="none" :style="appTextColor()" v-if="card.cardNoLast4" class="card-menu-item ui-row" role="menuitem" @click="reveal(card, true)"><AppIcon name="ant-design:copy-outlined" :size="20" /><text class="ui-type-body">复制卡号</text></button>
+                    <button hover-class="none" :style="appTextColor()" class="card-menu-item card-menu-danger ui-row" role="menuitem" @click="menuCardId = ''; open()"><AppIcon name="ant-design:delete-outlined" :size="20" color="#dc5454" /><text class="ui-type-body">删除银行卡</text></button>
                   </view>
                   <!-- #ifdef MP-WEIXIN -->
                   </root-portal>
@@ -913,7 +913,7 @@ async function removeTag(value: any) {
       <view class="tag-management-list ui-gap-sm ui-mt-section">
         <view v-for="item in tags" :key="item.id" class="tag-management-row ui-row">
           <text class="tag-management-name editor-text ui-type-body" :class="themeClass('editor-text')">{{ item.name }}</text>
-          <MobileButton label="编辑标签" icon="ant-design:edit-outlined" variant="quiet" :disabled="saving" @click="editTag(item)" />
+          <MobileButton label="编辑标签" icon="aio:edit-square" variant="quiet" :disabled="saving" @click="editTag(item)" />
           <ConfirmAction label="删除标签" message="删除标签并移除所有卡片上的关联？" :action="() => removeTag(item)" :trigger-disabled="saving" />
         </view>
         <text v-if="!tags.length" class="secondary-text ui-type-body" :class="themeClass('secondary-text')">暂无标签</text>

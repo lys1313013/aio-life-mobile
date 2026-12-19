@@ -34,7 +34,8 @@ const foregroundColor = computed(() => {
   if (quietPill.value) return isDark.value ? '#f5f5f7' : '#161619';
   if (primaryPill.value) return isDark.value ? '#a8ccff' : '#1f5ccb';
   if (props.danger || (props.variant !== 'quiet' && props.variant !== 'ghost')) return '#ffffff';
-  return isDark.value ? '#e2e4e9' : '#52525b';
+  // 常规 ghost / quiet 图标由 AppIcon 按主题和图形取色。
+  return undefined;
 });
 // 行内背景覆盖 uni-app 的 disabled/type 默认底色，跨端保留组件自身的主题与变体。
 const backgroundColor = computed(() => {
@@ -100,7 +101,7 @@ function activate() {
     </view>
     <view v-if="successIcon" class="mobile-button-success mobile-button-glyph" aria-hidden="true"
       :class="{ 'mobile-button-glyph-hidden': !succeeded || loading, 'mobile-button-glyph-pending': loading }">
-      <AppIcon :name="successIcon" :size="20" :color="foregroundColor" />
+      <AppIcon :name="successIcon" :appearance="appearance" :color="foregroundColor" />
     </view>
     <view class="mobile-button-content" :class="{
       'mobile-button-pill-content': quietPill,
@@ -112,7 +113,7 @@ function activate() {
     <AppIcon
       v-if="icon"
       :name="icon"
-      :size="20"
+      :appearance="appearance"
       :color="foregroundColor"
     />
     <slot v-else-if="!icon"><text

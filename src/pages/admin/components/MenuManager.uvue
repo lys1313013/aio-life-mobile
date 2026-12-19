@@ -276,7 +276,7 @@ async function removeSelected(row) {
       <view class="menu-detail-actions">
         <MobileButton
           label="编辑菜单"
-          icon="ant-design:edit-outlined"
+          icon="aio:edit-square"
           variant="quiet"
           :disabled="busy"
           @click="edit(selected)"

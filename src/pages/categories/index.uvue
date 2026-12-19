@@ -523,7 +523,7 @@ function privateCategory(row) {
           <template #labelAction>
             <button hover-class="none" role="button" class="category-inline-action" :class="themeClass('category-inline-action')" :disabled="saving" :aria-expanded="showColorValue" aria-label="自定义颜色" @click="showColorValue = !showColorValue">
               <view class="category-current-color" :style="{ backgroundColor: form.color }" />
-              <AppIcon name="ant-design:edit-outlined" :size="16" />
+              <AppIcon name="aio:edit-square" />
             </button>
           </template>
           <view class="category-palette">
@@ -542,7 +542,7 @@ function privateCategory(row) {
               <text class="category-control-text" :class="themeClass('category-control-text')">{{ form.icon ? '更换图标' : '选择图标' }}</text>
               <AppIcon name="ant-design:right-outlined" :size="14" />
             </button>
-            <MobileButton label="自定义图标" icon="ant-design:edit-outlined" variant="quiet" :disabled="saving" @click="showIconValue = !showIconValue" />
+            <MobileButton label="自定义图标" icon="aio:edit-square" variant="quiet" :disabled="saving" @click="showIconValue = !showIconValue" />
             <MobileButton v-if="form.icon" label="清除图标" icon="ant-design:close-outlined" variant="quiet" :disabled="saving" @click="form.icon = ''" />
           </view>
         </FormField>

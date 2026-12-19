@@ -221,7 +221,7 @@ function back() {
             ><text class="notification-name"
               >飞书 ·
               {{ config.isEnabled ? '已启用' : config.configured ? '已配置' : '未配置' }}</text
-            ><MobileButton label="配置飞书" icon="ant-design:edit-outlined" variant="quiet" @click="edit" /></view
+            ><MobileButton label="配置飞书" icon="aio:edit-square" variant="quiet" @click="edit" /></view
           ><text v-if="config.receiverName" class="notification-muted" :class="themeClass('notification-muted')">{{
             config.receiverName
           }}</text

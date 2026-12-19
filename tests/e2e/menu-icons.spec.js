@@ -16,6 +16,7 @@ const samples = [
   ['人民币', 'ri:money-cny-box-line'],
   ['技术社区', 'simple-icons:csdn'],
   ['游戏', 'tabler:pacman'],
+  ['运动', 'tabler:run'],
   ['平板支撑', 'svg:plank'],
 ];
 

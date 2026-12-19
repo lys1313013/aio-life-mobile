@@ -64,6 +64,15 @@ for (const width of [390, 768, 1024, 1440]) for (const theme of ['light', 'dark'
     await page.getByRole('button', { name: '身体数据', exact: true }).click();
     await expect(page).toHaveURL(/pages\/body-profile\/index/);
     await expect(page.locator('[data-testid="body-bmi"]')).toHaveText('22.7');
+    const editButton = page.getByRole('button', { name: '编辑身体数据', exact: true });
+    const editIcon = editButton.locator('.category-icon-image img');
+    await expect.poll(() => editIcon.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+    const svg = Buffer.from((await editIcon.getAttribute('src')).split(',')[1], 'base64').toString();
+    const icon = require('../../src/services/icons/catalog.generated.json').icons['aio:edit-square'];
+    expect(svg).toContain(icon.body.replaceAll('currentColor', theme === 'dark' ? '#e2e4e9' : '#23262b'));
+    expect(await editIcon.boundingBox()).toMatchObject({ width: 20, height: 20 });
+    const editArea = await editButton.boundingBox();
+    expect(Math.min(editArea.width, editArea.height)).toBeGreaterThanOrEqual(44);
     await expect(page.getByRole('combobox', { name: '性别' })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const figure = page.locator('.body-figure');

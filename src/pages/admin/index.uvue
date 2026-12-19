@@ -711,7 +711,7 @@ async function download() {
             <template v-if="!spec.readOnly"
               ><MobileButton
                 label="编辑"
-                icon="ant-design:edit-outlined"
+                icon="aio:edit-square"
                 variant="quiet"
                 :disabled="loading || !!busyId"
                 @click="edit(row)" /><ConfirmAction
