@@ -7,7 +7,7 @@ const entries = [
   ["9223372036854775807", "/time/time-tracker", "时迹", "mdi:clock-outline"],
   ["todo", "/task/todo", "待办", "mdi:format-list-checks"],
   ["goal", "/task/goal", "目标", "mdi:target"],
-  ["read", "/record/read", "阅读记录", "lucide:book-open"],
+  ["read", "/record/read", "阅读", "lucide:book-open"],
   ["exercise", "/record/exercise", "运动", "mdi:run"],
   ["weread", "/record/weread", "微信读书", "svg:weread"],
   ["think", "/record/think", "闪念", "mdi:lightbulb-on-outline"],

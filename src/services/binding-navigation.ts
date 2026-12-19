@@ -5,7 +5,6 @@ import { invalidateMenuAccessCache } from './menu-access-cache.ts'
 import { menuVisuals, menuVisualState } from './menu-visuals.ts'
 import { session } from './session.ts'
 
-export const ACCOUNT_BINDINGS_PAGE = '/pages/profile-settings/bindings'
 export const bindingNavigationRevision = ref(0)
 
 export function isAccountBindingWrite(url: string, method: string) {

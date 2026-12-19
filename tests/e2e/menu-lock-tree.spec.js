@@ -23,6 +23,7 @@ async function setup(page, hasPassword = true) {
       { name: '关于', meta: { menuId: 'about', title: '关于' } },
     ];
     if (path === '/api/auth/secondary-password/status') data = { hasPassword };
+    if (path === '/api/auth/secondary-lock/unlocks') data = {};
     if (path === '/api/auth/secondary-lock/menus') {
       if (route.request().method() === 'PUT') {
         state.writes.push(route.request().postDataJSON());

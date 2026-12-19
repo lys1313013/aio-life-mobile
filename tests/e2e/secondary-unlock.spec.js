@@ -11,6 +11,7 @@ async function setup(page, initial = {}) {
     if (path === '/api/user/info') data = { id: 'fixture', nickname: '菜单锁测试' };
     if (path === '/api/quick-nav/candidates') data = [{ menuId: 'memo', path: '/my-hub/memo', title: '笔记' }];
     if (path === '/api/menu/preferences') data = { menus: [{ id: 'memo', title: '笔记', children: [] }], hiddenMenuIds: [] };
+    if (path === '/api/auth/secondary-lock/unlocks') data = state.unlocked ? { '/my-hub': 1500000 } : {};
     if (path === '/api/auth/secondary-lock/menus') {
       state.checks++;
       if (state.delayCheck) await state.delayCheck;

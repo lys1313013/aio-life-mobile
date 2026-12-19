@@ -9,6 +9,7 @@ const {
   buildCatalog,
   catalogSections,
   nativeDestination,
+  nativeMenuTitle,
   readQuickLinks,
   visibleQuickLinks,
   quickLinkPayload,
@@ -18,6 +19,24 @@ const {
 );
 const item = (menuId, path, title = path) => ({ menuId, path, title });
 const menu = (id, title, children = []) => ({ id, title, children });
+test('导航标题按菜单入口及页面模式解析，附加查询不改变菜单，子页不继承标题', () => {
+  const menus = [
+    item('1', '/record/movie', '电影院'), item('2', '/record/read', ' 我的书架 '),
+    item('3', '/time/my-categories', '个人分类'), item('4', '/time/category-admin', '公共分类'),
+    item('5', '/system/menu', '菜单配置'), item('6', '/record/exercise', '运动'),
+    item('7', '/profile', '个人中心'), item('8', '/my-hub/device', '   '),
+  ];
+  const title = url => nativeMenuTitle(url, menus);
+  assert.equal(title('/pages/records/library?title=xxx&kind=read'), '我的书架');
+  assert.equal(title('/pages/records/library?kind=movie'), '电影院');
+  assert.equal(title('/pages/categories/index'), '个人分类');
+  assert.equal(title('/pages/categories/index?admin=1'), '公共分类');
+  assert.equal(title('/pages/admin/index?kind=menus'), '菜单配置');
+  assert.equal(title('/pages/records/exercise'), '运动');
+  for (const url of ['/pages/records/library', '/pages/admin/index?kind=users', '/pages/records/read-edit?id=2',
+    '/pages/records/ranking?kind=read', '/pages/profile/index', '/pages/goods/devices']) assert.equal(title(url), '');
+});
+
 test("生活用品按服务端配置显示在资产下，支持原生跳转并尊重个人隐藏设置", () => {
   const entries = [item("1703", "/membership"), item("1704", "/household")];
   const prefs = { menus: [menu("1700", "资产", [menu("1703", "订阅"), menu("1704", "生活用品")])], hiddenMenuIds: [] };
@@ -107,6 +126,15 @@ test("常用项显示授权启用项，保存保留停用和目录外配置、�
   assert.deepEqual(quickLinkPayload([]), []);
   assert.equal(nativeDestination("/time/time-tracker"), "/pages/time/index");
   assert.equal(nativeDestination("/finance/expense"), "/pages/finance/expense");
+});
+
+test("成就图鉴从我进入，全部目录和搜索仅保留荣誉", () => {
+  const entries = [item("1513", "/profile/achievement", "成就图鉴"), item("1510", "/my-hub/honor", "荣誉")];
+  const prefs = { menus: [menu("1513", "成就图鉴"), menu("1500", "记录", [menu("1510", "荣誉")])], hiddenMenuIds: [] };
+  const catalog = buildCatalog(entries, prefs);
+  assert.equal(nativeDestination("/profile/achievement"), "/pages/records/achievement");
+  assert.deepEqual(catalog.map(entry => entry.menuId), ["1510"]);
+  assert.deepEqual(catalogSections(catalog, "成就"), []);
 });
 
 test("个人分类只移出全部目录，保留快捷导航和管理员入口", () => {

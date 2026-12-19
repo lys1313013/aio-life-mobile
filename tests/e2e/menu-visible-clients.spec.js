@@ -1,3 +1,4 @@
+const { chooseCategory } = require('./support/category-field');
 const { test, expect } = require('./support/test');
 const ok = data => ({ json: { code: 0, message: null, data } });
 const id = '9223372036854775807';
@@ -67,18 +68,17 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
 test('显示所需账号保存在菜单元数据，清空时保留其他设置', async ({ page, apiMock }) => {
   const state = await setup(page, apiMock);
   const dialog = page.getByRole('dialog', { name: '菜单管理', exact: true });
-  const field = dialog.locator('uni-picker[aria-label="显示所需账号"]');
+  const field = dialog.getByRole('button', { name: '显示所需账号', exact: true });
+  await expect(dialog.getByRole('button', { name: '父菜单', exact: true })).toContainText('无（根菜单）');
   await expect(field).toContainText('不限制');
-  await field.click();
-  await page.locator('.uni-picker-select:visible').getByText('微信读书', { exact: true }).click();
+  await chooseCategory(page, '显示所需账号', '微信读书');
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect(state.writes.at(-1).meta).toMatchObject({ requiredBindingPlatform: 'weread', keepAlive: true });
 
   await page.getByRole('button', { name: '编辑模拟菜单', exact: true }).click();
   await expect(field).toContainText('微信读书');
-  await field.click();
-  await page.locator('.uni-picker-select:visible').getByText('不限制', { exact: true }).click();
+  await chooseCategory(page, '显示所需账号', '不限制');
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect(state.writes.at(-1).meta).toMatchObject({ keepAlive: true });

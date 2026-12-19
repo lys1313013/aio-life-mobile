@@ -1,11 +1,11 @@
-import { ACCOUNT_BINDINGS_PAGE } from './binding-navigation.ts'
+import { ACCOUNT_BINDINGS_PAGE } from './binding-route.ts'
 import { reactive, ref, watch } from 'vue'
 import { session } from './session.ts'
 // #if defined(APP) || defined(WEB)
 import { configurePageMotion } from './page-motion.ts'
 // #endif
 
-export const secondaryLock = reactive({ menuPath: '', token: '', visible: false, checking: false })
+export const secondaryLock = reactive({ menuPath: '', token: '', visible: false, checking: false, verified: 0 })
 const pending: Array<{ path: string; token: string; resolve: () => void; reject: (reason: Error) => void }> = []
 let navigationRevision = 0
 let lifecycleInstalled = false
@@ -86,23 +86,45 @@ export function requestUnlock(path: string, token: string): Promise<void> {
     if (!secondaryLock.visible) next()
   })
 }
+const unlockTtl = 29 * 60 * 1000
+
+function rememberUnlock(path: string, expires: number) {
+  const ttl = expires - Date.now()
+  if (ttl <= 0) return
+  const timer = unlockTimers.get(path)
+  if (timer !== undefined) clearTimeout(timer)
+  unlockedPaths.set(path, expires)
+  unlockVersion.value++
+  unlockTimers.set(path, setTimeout(() => {
+    if (unlockedPaths.get(path) !== expires) return
+    unlockTimers.delete(path)
+    unlockedPaths.delete(path)
+    unlockVersion.value++
+  }, ttl))
+}
+
+function clearUnlocks() {
+  for (const timer of unlockTimers.values()) clearTimeout(timer)
+  unlockTimers.clear()
+  unlockedPaths.clear()
+  unlockVersion.value++
+}
+
+export function restoreMenuUnlocks(remaining: Map<string, number>, startedAt: number) {
+  // 按发起查询时刻折算截止时间，扣除等待菜单树和网络传输的时间。
+  // 等待期间刚完成的密码验证优先于旧快照。
+  const recent = [...unlockedPaths].filter(([, expires]) => expires > startedAt + unlockTtl)
+  clearUnlocks()
+  for (const [path, ttl] of remaining) rememberUnlock(path, startedAt + Math.min(ttl, unlockTtl))
+  for (const [path, expires] of recent) rememberUnlock(path, expires)
+}
+
 export function finishUnlock() {
   const path = secondaryLock.menuPath
   const token = secondaryLock.token
-  // 与服务端 30 分钟解锁期一致，提前少量过期避免边界漂移。
   if (token === session.token) {
-    const ttl = 29 * 60 * 1000
-    const expires = Date.now() + ttl
-    const timer = unlockTimers.get(path)
-    if (timer !== undefined) clearTimeout(timer)
-    unlockedPaths.set(path, expires)
-    unlockVersion.value++
-    unlockTimers.set(path, setTimeout(() => {
-      if (unlockedPaths.get(path) !== expires) return
-      unlockTimers.delete(path)
-      unlockedPaths.delete(path)
-      unlockVersion.value++
-    }, ttl))
+    rememberUnlock(path, Date.now() + unlockTtl)
+    secondaryLock.verified++
   }
   for (let i = pending.length - 1; i >= 0; i--) {
     if (pending[i].path === path && pending[i].token === token) {
@@ -118,9 +140,6 @@ export function cancelUnlock() {
   next()
 }
 watch(() => session.token, () => {
-  for (const timer of unlockTimers.values()) clearTimeout(timer)
-  unlockTimers.clear()
-  unlockedPaths.clear()
-  unlockVersion.value++
+  clearUnlocks()
   invalidateUnlocks()
 }, { flush: 'sync' })

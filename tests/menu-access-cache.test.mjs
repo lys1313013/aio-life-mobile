@@ -11,18 +11,26 @@ function setup() {
   const session = reactive({ token: 'account-a' })
   let now = 1000
   let cleared = 0
+  const restores = []
   const module = { exports: {} }
   new Function('require', 'module', 'exports', 'Date', code)(
     (name) => {
       if (name === 'vue') return { watch }
+      if (name === './secondary-lock.ts') return { restoreMenuUnlocks: (map, startedAt) => restores.push({ map, startedAt }) }
       if (name === './session.ts') return { session }
       if (name === './life-catalog-cache.ts') return { clearLifeCatalogCache: () => { cleared++ } }
       throw Error(name)
     }, module, module.exports, { now: () => now },
   )
   const calls = []
-  const fetch = async (path) => { calls.push(path); return path === '/menu/all?client=mobile' ? tree : ['9223372036854775807'] }
-  return { ...module.exports, session, calls, fetch, cleared: () => cleared, advance: (ms) => { now += ms } }
+  const fetch = async (path) => {
+    calls.push(path)
+    if (path === '/auth/secondary-lock/menus') return ['9223372036854775807']
+    if (path === '/auth/secondary-lock/unlocks') return {}
+    assert.equal(path, '/menu/all?client=mobile')
+    return tree
+  }
+  return { ...module.exports, session, calls, fetch, restores, cleared: () => cleared, advance: (ms) => { now += ms } }
 }
 function deferred() {
   let resolve, reject
@@ -37,11 +45,11 @@ test('锁配置和菜单树复用，12小时到期后刷新', async () => {
   c.advance(12 * 60 * 60 * 1000 - 1)
   assert.equal(c.cachedMenuAccess(), first)
   assert.equal(await c.loadMenuAccess(c.fetch), first)
-  assert.equal(c.calls.length, 2)
+  assert.equal(c.calls.length, 3)
   c.advance(1)
   assert.equal(c.cachedMenuAccess(), null)
   await c.loadMenuAccess(c.fetch)
-  assert.equal(c.calls.length, 4)
+  assert.equal(c.calls.length, 6)
 })
 
 test('空锁列表也缓存，不请求菜单树', async () => {
@@ -64,7 +72,7 @@ test('并发检查合并，失败不缓存且可重试', async () => {
   await assert.rejects(first, /网络失败/)
   assert.equal(c.cachedMenuAccess(), null)
   await c.loadMenuAccess(c.fetch)
-  assert.equal(c.calls.length, 2)
+  assert.equal(c.calls.length, 3)
 })
 
 test('切换账号清缓存，迟到的旧请求不能覆盖或清除新请求', async () => {
@@ -83,7 +91,7 @@ test('切换账号清缓存，迟到的旧请求不能覆盖或清除新请求',
   assert.equal(c.cachedMenuAccess(), null)
   c.session.token = 'account-a'
   await c.loadMenuAccess(c.fetch)
-  assert.equal(c.calls.length, 2)
+  assert.equal(c.calls.length, 3)
 })
 
 test('修改配置时废弃在途结果；新检查重新请求', async () => {
@@ -95,7 +103,7 @@ test('修改配置时废弃在途结果；新检查重新请求', async () => {
   await rejected
   assert.equal(c.cachedMenuAccess(), null)
   await c.loadMenuAccess(c.fetch)
-  assert.equal(c.calls.length, 2)
+  assert.equal(c.calls.length, 3)
 })
 
 test('菜单锁、密码和菜单管理写入失效，读取和普通业务写入不失效', async () => {
@@ -135,4 +143,45 @@ test('管理端切换任一端状态和个人菜单写入使目录失效，读�
   c.invalidateMenuAccessAfterWrite('/menu/preferences?client=mobile', 'PUT')
   c.invalidateMenuAccessAfterWrite('/menu/preferences?client=mobile', 'GET')
   assert.equal(c.cleared(), 3)
+})
+
+test('按原始锁路径恢复，继承父锁且多重锁取最短有效期，不授予无关菜单', async () => {
+  const c = setup()
+  const nodes = [{ path: '/group', meta: { menuId: 'group' }, children: [
+    ...tree,
+    { path: '/other', meta: { menuId: 'other' } },
+    { path: '/child', meta: { menuId: 'child' } },
+  ] }]
+  const granted = { '/group': 2200, '/my-hub/memo': 1234, '/unrelated': 6000 }
+  const fetch = async path => {
+    if (path === '/auth/secondary-lock/menus') return ['group', '9223372036854775807', 'child']
+    if (path === '/menu/all?client=mobile') return nodes
+    c.advance(100)
+    return granted
+  }
+  await c.loadMenuAccess(fetch)
+  assert.deepEqual(c.restores[0], { startedAt: 1000, map: new Map([
+    ['/group', 2200], ['/my-hub/memo', 1234], ['/other', 2200],
+  ]) })
+  for (const value of [null, '1000', 0, -1, 1.1, 1800001]) {
+    granted['/group'] = value
+    c.invalidateMenuAccessCache()
+    await c.loadMenuAccess(fetch)
+    assert.equal(c.restores.at(-1).map.size, 0)
+  }
+})
+
+test('剩余时间接口失败保留手动验证，旧会话返回不能恢复授权', async () => {
+  const c = setup(), gate = deferred()
+  const fetch = path => path === '/auth/secondary-lock/unlocks' ? gate.promise : c.fetch(path)
+  const pending = c.loadMenuAccess(fetch)
+  await Promise.resolve()
+  c.session.token = 'another-account'
+  gate.resolve({ '/my-hub/memo': 9000 })
+  await assert.rejects(pending, /配置已变化/)
+  assert.equal(c.restores.length, 0)
+  const config = await c.loadMenuAccess(path => path === '/auth/secondary-lock/unlocks'
+    ? Promise.reject(Error('模拟查询失败')) : c.fetch(path))
+  assert.deepEqual(config.ids, ['9223372036854775807'])
+  assert.equal(c.restores[0].map.size, 0)
 })

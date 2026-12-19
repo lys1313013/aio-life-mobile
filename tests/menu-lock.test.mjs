@@ -86,6 +86,9 @@ test('笔记整页编辑继承笔记菜单锁，不能命中闪念权限', () =>
 
 test('新增独立编辑入口继承对应业务菜单锁，观影与阅读隔离', () => {
   const editors = [
+    ['body-profile/edit', '/record/body-profile'],
+    ['finance/expense-edit', '/finance-management/expense'],
+    ['finance/expense-edit', '/finance/expense'],
     ['finance/card-edit', '/finance-management/bank-cards'],
     ['tasks/goal-edit', '/task/goal'],
     ['tasks/task-edit', '/task/todo'],
@@ -93,6 +96,8 @@ test('新增独立编辑入口继承对应业务菜单锁，观影与阅读隔�
     ['life-footprints/edit', '/record/life-footprints'],
     ['records/movie-edit', '/record/movie'],
     ['records/video-edit', '/record/videoWatch'],
+    ['records/activity-edit', '/record/event-records'],
+    ['records/activity-edit', '/my-hub/event-record'],
     ['records/honor-edit', '/record/honor'],
     ['goods/device-edit', '/record/device'],
     ['goods/wardrobe-edit', '/wardrobe'],

@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { onLoad, onUnload } from '@dcloudio/uni-app'
 import PageHeader from '../../components/PageHeader.uvue'
 import MobilePage from '../../components/MobilePage.uvue'
+import FormActions from '../../components/FormActions.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
 import { fetchUser } from '../../services/api.ts'
 import { restoreSession, session } from '../../services/session.ts'
@@ -110,10 +111,10 @@ function leave() {
         <text v-if="status === 'SCANNED'" class="web-login-account ink" :class="themeClass('ink')">{{ nickname }}</text>
         <text class="web-login-note muted" :class="themeClass('muted')">{{ note }}</text>
         <text v-if="error" class="error-text" :class="themeClass('error-text')">{{ error }}</text>
-        <view v-if="status === 'SCANNED'" class="web-login-actions">
-          <MobileButton :label="action.confirm" :loading="busy" @click="decide(true)" />
+        <FormActions v-if="status === 'SCANNED'">
           <MobileButton label="取消" variant="quiet" :disabled="busy" @click="decide(false)" />
-        </view>
+          <MobileButton :label="action.confirm" :loading="busy" @click="decide(true)" />
+        </FormActions>
         <MobileButton v-else-if="status === 'ERROR'" label="重试" :loading="busy" @click="load" />
         <MobileButton v-else-if="status !== 'LOADING'" label="完成" variant="quiet" @click="leave" />
       </view>
@@ -130,5 +131,4 @@ function leave() {
 .web-login-title { @include type-style('title'); text-align: center; }
 .web-login-account { @include type-style('body'); text-align: center; }
 .web-login-note { @include type-style('caption'); text-align: center; }
-.web-login-actions { display: flex; flex-direction: column; gap: $space-inline; width: 100%; max-width: 360px; margin-top: $space-section; }
 </style>

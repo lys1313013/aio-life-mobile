@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useMenuPageTitle } from '../../services/menu-access.ts';
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { ref } from "vue";
 import MobilePage from "../../components/MobilePage.uvue";
@@ -15,6 +16,7 @@ import { session } from "../../services/session.ts";
 import { useDomainPage } from "../../services/domains/page-session.ts";
 import { isRequired, missingRequired } from "../../services/form-required.ts";
 import { themeClass } from "../../services/theme.ts";
+const menuTitle = useMenuPageTitle();
 const modalMotion0 = ref<{ close: () => void } | null>(null);
 
 
@@ -135,11 +137,11 @@ function closeGeneratedKey() {
   <MobilePage :refreshing="loading" :refresh-disabled="saving" @refresh="load">
     <PageHeader title="API Key 管理" back @back="back">
       <text class="key-heading" :class="themeClass('key-heading')"
-        >API Key 管理</text
+        >{{ menuTitle || 'API Key 管理' }}</text
       >
-      <MobileButton
+      <MobileButton navigation
         label="创建 API Key"
-        icon="ant-design:plus-outlined"
+        icon="lucide:plus"
         variant="ghost"
         :disabled="!ready"
         @click="edit()"

@@ -297,12 +297,12 @@ async function save() {
           aria-label="重试功能目录"
           @click="loadPart('catalog')"
         >
-          <AppIcon name="lucide:rotate-cw" :color="secondaryColor" />
+          <AppIcon navigation name="lucide:rotate-cw" />
         </button>
         <view class="life-header-search" :class="{ 'life-header-search-open': searchOpen }">
           <view class="life-search-outline" :class="[themeClass('life-search-outline'), { 'life-search-outline-visible': searchOpen }]" />
           <view class="life-search-icon" aria-hidden="true">
-            <AppIcon name="lucide:search" :color="secondaryColor" />
+            <AppIcon navigation name="aio:search" />
           </view>
           <button
             v-if="!searchOpen"
@@ -333,7 +333,7 @@ async function save() {
             aria-label="清空搜索"
             @click="query = ''"
           >
-            <AppIcon name="ant-design:close-outlined" :size="14" :color="secondaryColor" />
+            <AppIcon navigation name="lucide:x" />
           </button>
         </view>
       </view>

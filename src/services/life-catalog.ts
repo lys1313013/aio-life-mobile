@@ -1,6 +1,7 @@
 // 目录只整理服务端返回的授权菜单，不凭空补齐入口。
 export const QUICK_NAV_MAX = 15;
 const nativePages = {
+  "/profile/achievement": "/pages/records/achievement",
   "/record/life-footprints": "/pages/life-footprints/index",
   "/record/body-profile": "/pages/body-profile/index",
   "/time/dashboard": "/pages/time/dashboard",
@@ -90,12 +91,15 @@ export function nativeDestination(path) {
 
 const recordEditorMenus = {
   '/pages/messages/weekly-analysis': '/pages/messages/index',
+  '/pages/body-profile/edit': '/pages/body-profile/index',
   '/pages/tasks/goal-edit': '/pages/tasks/goals',
   '/pages/tasks/task-edit': '/pages/tasks/todo',
+  '/pages/finance/expense-edit': '/pages/finance/expense',
   '/pages/finance/card-edit': '/pages/finance/cards',
   '/pages/life-footprints/edit': '/pages/life-footprints/index',
   '/pages/records/movie-edit': '/pages/records/library?kind=movie',
   '/pages/records/video-edit': '/pages/records/video',
+  '/pages/records/activity-edit': '/pages/records/activity',
   '/pages/records/honor-edit': '/pages/records/honor',
   '/pages/goods/device-edit': '/pages/goods/devices',
   '/pages/goods/wardrobe-edit': '/pages/goods/wardrobe',
@@ -123,11 +127,27 @@ export function matchesNativeMenu(url, path) {
     const targets = kind === 'finance' ? ['/pages/finance/index', '/pages/finance/income', '/pages/finance/expense'] : kind === 'income' || kind === 'expense' ? ['/pages/finance/' + kind] : [];
     return targets.some(target => matchesNativeMenu(target, path));
   }
+  return matchesMenuDestination(page, query, destination);
+}
+
+function matchesMenuDestination(page, query, destination) {
   const [target, required = ''] = destination.split('?');
   if (page !== target) return false;
   const values = query.split('&');
   if (target === '/pages/categories/index' && values.includes('admin=1') !== required.split('&').includes('admin=1')) return false;
   return !required || required.split('&').every((value) => values.includes(value));
+}
+
+// 只有菜单入口页使用菜单名称。编辑、榜单等页面继承权限，保留各自的标题。
+export function nativeMenuTitle(url, menus) {
+  const [page, query = ''] = url.split('?');
+  for (const menu of menus) {
+    // 底栏四个固定入口不随业务菜单改名。
+    const destination = nativePages[menu?.path];
+    if (typeof destination !== 'string' || !matchesMenuDestination(page, query, destination)) continue;
+    if (typeof menu.title === 'string' && menu.title.trim()) return menu.title.trim();
+  }
+  return '';
 }
 
 export function isBusinessDestination(url) {
@@ -180,10 +200,10 @@ export function buildCatalog(candidates, preferences) {
       const item = byId.get(node.id);
       if (!item || !item.path.startsWith("/") || item.path.startsWith("//") ||
           /[\\\s?#]/.test(item.path)) continue;
-      // 首页由底栏进入；关于与个人分类统一从“我”进入。
+      // 首页由底栏进入；成就图鉴、关于与个人分类统一从“我”进入。
       // 菜单路径可由管理端调整，不能只依赖初始数据中的首页路径。
       const destination = nativeDestination(item.path);
-      if (["/pages/home/index", "/pages/about/index"].includes(destination) ||
+      if (["/pages/home/index", "/pages/about/index", "/pages/records/achievement"].includes(destination) ||
           ["首页", "主页", "关于"].includes(node.title.trim())) continue;
       result.push({
         ...item,

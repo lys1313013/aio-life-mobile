@@ -1,11 +1,11 @@
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { request } from './api.ts'
-import { isBusinessDestination, lockedMenuPaths, matchesNativeMenu } from './life-catalog.ts'
-import { requestUnlock, unlockNavigationRevision, isMenuUnlocked, setMenuChecking } from './secondary-lock.ts'
+import { isBusinessDestination, lockedMenuPaths, matchesNativeMenu, nativeMenuTitle } from './life-catalog.ts'
+import { requestUnlock, secondaryLock, unlockNavigationRevision, isMenuUnlocked, setMenuChecking } from './secondary-lock.ts'
 import { session } from './session.ts'
 import { cachedMenuAccess, loadMenuAccess } from './menu-access-cache.ts'
 import { menuVisuals, menuVisualState } from './menu-visuals.ts'
-import { ACCOUNT_BINDINGS_PAGE } from './binding-navigation.ts'
+import { ACCOUNT_BINDINGS_PAGE } from './binding-route.ts'
 
 function requiresBinding(url: string) {
   return menuVisualState.bindingRequiredPaths.some(path => matchesNativeMenu(url, path))
@@ -26,9 +26,22 @@ function currentPageUrl() {
   return route
 }
 
+// 每个页面固定自己的路由，避免后台刷新菜单时读到栈顶其他页面的标题。
+export function useMenuPageTitle() {
+  const url = ref('')
+  onMounted(() => { url.value = currentPageUrl() })
+  return computed(() => url.value ? nativeMenuTitle(url.value, menuVisualState.menus) : '')
+}
+
 /** 直达、回退与解锁过期时，已挂载的页面也按本地菜单锁限制展示。 */
 export function useMenuPageDisplay() {
   const path = ref('')
+  // #ifdef WEB
+  // 只同步当前页面的浏览器标题，保留隐藏页面和详情页各自的导航状态。
+  watch(() => path.value ? nativeMenuTitle(path.value, menuVisualState.menus) : '', title => {
+    if (title && path.value === currentPageUrl()) uni.setNavigationBarTitle({ title })
+  })
+  // #endif
   const initialized = ref(false)
   const config = ref<Awaited<ReturnType<typeof loadMenuAccess>> | null>(null)
   // 首次挂载前尚未检查，不能把未初始化当作读取失败。
@@ -39,7 +52,9 @@ export function useMenuPageDisplay() {
   const locked = computed(() => config.value
     ? lockedMenuPaths(path.value, config.value.menus, config.value.ids).some(menu => !isMenuUnlocked(menu))
     : false)
+  let refreshVersion = 0
   async function refresh() {
+    const version = ++refreshVersion
     if (!initialized.value) {
       path.value = currentPageUrl()
       initialized.value = true
@@ -60,16 +75,21 @@ export function useMenuPageDisplay() {
     loading.value = true
     try {
       const [current] = await Promise.all([loadMenuAccess(request), menuVisuals.load(request)])
-      if (session.token === token) config.value = current
+      if (version === refreshVersion && session.token === token) config.value = current
     } catch (_) {
       // 配置读取失败时保留页面占位，可手动重试。
     } finally {
-      if (session.token === token) loading.value = false
+      if (version === refreshVersion && session.token === token) loading.value = false
     }
   }
   watch(() => session.token, () => {
     config.value = null
     if (initialized.value) void refresh()
+  })
+  // 直达时业务请求可能先返回 2001，导致正在读取的配置失效。验证后重新确认父子菜单的授权。
+  watch(() => secondaryLock.verified, () => {
+    if (initialized.value && needsMenuCheck(path.value) && !cachedMenuAccess() && (!ready.value || locked.value))
+      void refresh()
   })
   async function unlock() {
     if (!ready.value) await refresh()

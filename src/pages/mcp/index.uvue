@@ -9,6 +9,7 @@ import spacing from '../../styles/spacing.json';
 import MobileButton from "../../components/MobileButton.uvue";
 import AppIcon from "../../components/AppIcon.uvue";
 import PageState from "../../components/PageState.uvue";
+import CategoryField from "../../components/CategoryField.uvue";
 import FormField from "../../components/FormField.uvue";
 import FormActions from "../../components/FormActions.uvue";
 import AdaptiveModal from "../../components/AdaptiveModal.uvue";
@@ -179,7 +180,7 @@ function manageKeys() {
   <MobilePage :scroll-locked="true" :refresh-disabled="true">
     <PageSearch title="MCP 工具" v-model="keyword" v-model:open="searchOpen" label="搜索工具" @layout="pager?.measure()" back :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
       <template #actions>
-        <MobileButton label="连接配置" icon="ant-design:setting-outlined" variant="ghost" @click="guideOpen = true" />
+        <MobileButton navigation label="连接配置" icon="lucide:settings" variant="ghost" @click="guideOpen = true" />
       </template>
     </PageSearch>
     <view class="body ui-page-body" :class="themeClass('body')" @click="searchOpen = false">
@@ -400,21 +401,21 @@ function manageKeys() {
         >无需填写参数，可直接调用。</text
       >
       <view v-for="field in fields" :key="field.name" class="parameter-field">
-        <FormField
+        <CategoryField v-if="field.enum" compact :label="field.name" :required="field.isRequired" :disabled="busy"
+          :options="field.enum.map(value => String(value))" v-model="args[field.name]" />
+        <FormField v-else
           compact
           :label="field.name"
           :required="field.isRequired"
           :disabled="busy"
           :kind="
-            field.enum || field.type === 'boolean'
+            field.type === 'boolean'
               ? 'selector'
               : field.type === 'object' || field.type === 'array'
                 ? 'textarea'
                 : 'text'
           "
-          :options="
-            field.enum?.map((value) => String(value)) || ['true', 'false']
-          "
+          :options="['true', 'false']"
           :placeholder="
             field.type === 'object' || field.type === 'array'
               ? '输入 JSON'
