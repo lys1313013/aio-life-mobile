@@ -6,7 +6,7 @@ import { keyboardRuntime, modalHarness, modalSource, platforms, setupModalCompon
 
 const explicitFields = new Map([
   ['components/FormField', 3], ['components/TimeRecordEditor', 7],
-  ['pages/tasks/todo', 1], ['pages/profile-settings/bindings', 2],
+  ['pages/tasks/todo', 0], ['pages/tasks/components/TaskEditor', 0], ['pages/profile-settings/bindings', 2],
   ['components/TimeRelatedSelector', 1], ['pages/home/QuickNavEditor', 1], ['pages/life/LifeTab', 1],
 ])
 // 普通页面输入框保留原行为。所有新加在弹窗内的原生控件都要经过相同检查。
@@ -96,7 +96,7 @@ for (const platform of platforms) {
     }
     const search = inputs(modalSource('components/PageSearch', platform).template)
     assert.equal(binding(search[0], 'adjust-position'), 'false')
-    for (const file of ['pages/tasks/todo', 'pages/life/LifeTab']) {
+    for (const file of ['pages/life/LifeTab']) {
       const [inline] = inputs(modalSource(file, platform).template)
       assert.equal(binding(inline, 'adjust-position'), undefined)
       assert.equal(binding(inline, 'focus'), undefined)

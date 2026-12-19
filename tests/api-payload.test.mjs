@@ -37,11 +37,13 @@ test('会员平台关联保留长 ID、明确解绑和停用，剔除只读派�
   }), { name: '腾讯视频', category: 'video', iconKey: null, sortOrder: 0, isEnabled: 0 })
 })
 
-test('动态路由创建、更新、排序保留业务字段和字符串 ID', () => {
-  const row = { id: '9007199254740993', content: '任务', userId: '11', isDeleted: 1, sortOrder: 0, columnId: '2', unCompletedCount: 9 }
-  assert.deepEqual(minimalRequestPayload('/tasks', 'POST', row), { content: '任务', columnId: '2', sortOrder: 0 })
-  assert.deepEqual(minimalRequestPayload('/tasks/9007199254740993', 'PUT', row), { content: '任务', columnId: '2', sortOrder: 0 })
-  assert.deepEqual(minimalRequestPayload('/tasks/reSort', 'POST', [row]), [{ id: row.id, columnId: '2', sortOrder: 0 }])
+test('任务新增、更新、状态、删除保留版本与嵌套步骤字符串 ID', () => {
+  const fields = { title: '任务', projectId: null, priority: 0, steps: [{ id: '9007199254740992', title: '步骤', isCompleted: 0 }] }
+  const row = { ...fields, id: '9007199254740993', userId: '11', isDeleted: 1, version: 0, projectName: '只读' }
+  assert.deepEqual(minimalRequestPayload('/tasks', 'POST', row), fields)
+  assert.deepEqual(minimalRequestPayload('/tasks/9007199254740993', 'PUT', row), { ...fields, version: 0 })
+  assert.deepEqual(minimalRequestPayload('/tasks/9007199254740993/state', 'PUT', { ...row, status: 0 }), { status: 0, version: 0 })
+  assert.deepEqual(minimalRequestPayload('/tasks/projects/9007199254740993/delete', 'POST', row), { version: 0 })
 })
 
 test('嵌套事件、空附件及明确 null 保留清空语义', () => {
@@ -56,7 +58,7 @@ test('GET 精确路径优先，筛选保留 false 和零', () => {
 })
 
 test('移动分页白名单统一保留 page/pageSize，游标及业务筛选不被误删', () => {
-  for (const path of ['/taskColumn/query', '/tasks', '/read-record/page', '/movie/page', '/message/admin/list', '/github/recent-commits']) {
+  for (const path of ['/tasks/projects', '/tasks', '/read-record/page', '/movie/page', '/message/admin/list', '/github/recent-commits']) {
     assert.deepEqual(pickQuery(path, { page: 2, pageSize: 20, ignored: true }), { page: 2, pageSize: 20 }, path)
   }
   assert.deepEqual(pickQuery('/weread/recent', { cursor: '1791163200:9007199254740993', pageSize: 6, ignored: true }), { cursor: '1791163200:9007199254740993', pageSize: 6 })
@@ -85,12 +87,12 @@ test('实际 uni.request 边界执行筛选且不修改原对象', async () => {
   let sent
   globalThis.uni = { request(options) { sent = options; options.success({statusCode: 200, data: {code:0, data: {items:[],total:0}}}) } }
   try {
-    const row = {id:'9007199254740993',content:'任务',userId:'11',isDeleted:1}
+    const row = {id:'9007199254740993',title:'任务',userId:'11',isDeleted:1}
     const original = structuredClone(row)
     const watchedRevision = homeDataRevision('watched')
     await request('/tasks/9007199254740993','PUT',row)
     assert.equal(homeDataRevision('watched'), watchedRevision + 1)
-    assert.deepEqual(sent.data,{content:'任务'})
+    assert.deepEqual(sent.data,{title:'任务'})
     await request('/message/9007199254740993/weekly-analysis', 'GET', { userId: 'other', weeklyStart: '2026-01-01' })
     assert.deepEqual(sent.data, {})
     assert.deepEqual(row,original)

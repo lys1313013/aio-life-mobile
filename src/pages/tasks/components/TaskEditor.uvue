@@ -1,0 +1,60 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { priorities, stages, type TaskDraft } from '../../../services/task-model.ts'
+import { isRequired } from '../../../services/form-required.ts'
+import { themeClass } from '../../../services/theme.ts'
+import type { Project } from '../services/board.ts'
+import TaskSchedule from '../../../components/TaskSchedule.uvue'
+import MobileButton from '../../../components/MobileButton.uvue'
+import FormField from '../../../components/FormField.uvue'
+import ArtPicker from './ArtPicker.uvue'
+const props = defineProps<{ draft: TaskDraft; projects: Project[]; busy: boolean }>()
+const stars = ['普通', '重点关注']
+const options = computed(() => {
+  const names = props.projects.map(p => p.name)
+  return ['不加入项目', ...props.projects.map((p, i) =>
+    names.indexOf(p.name) !== names.lastIndexOf(p.name) || p.name === '不加入项目' ? p.name + ' · ' + (i + 1) : p.name)]
+})
+const choice = computed(() => options.value[1 + props.projects.findIndex(p => p.id === props.draft.projectId)])
+function assign(label: string) { props.draft.projectId = props.projects[options.value.indexOf(label) - 1]?.id ?? null }
+let serial = 0
+function addStep() {
+  props.draft.steps.push({ title: '', isCompleted: 0, draftKey: 'new-' + (++serial) })
+}
+function shift(index: number, offset: number) {
+  const list = props.draft.steps
+  list.splice(index + offset, 0, ...list.splice(index, 1))
+}
+</script>
+<template>
+  <FormField label="任务名称" :required="isRequired('task','title')" placeholder="准备做什么？" v-model="draft.title" :disabled="busy" />
+  <view class="ui-field-row">
+    <FormField compact stretch label="所属项目" kind="selector" :model-value="choice" :options="options" :disabled="busy" @update:model-value="assign" />
+    <FormField compact stretch label="阶段" kind="selector" :model-value="stages[draft.status]" :options="stages" :disabled="busy" @update:model-value="draft.status = stages.indexOf($event)" />
+  </view>
+  <view class="ui-field-row">
+    <FormField compact stretch label="优先级" kind="selector" :model-value="priorities[draft.priority]" :options="priorities" :disabled="busy" @update:model-value="draft.priority = priorities.indexOf($event)" />
+    <FormField compact stretch label="关注" kind="selector" :model-value="stars[draft.isStarred]" :options="stars" :disabled="busy" @update:model-value="draft.isStarred = stars.indexOf($event)" />
+  </view>
+  <TaskSchedule :draft="draft" :disabled="busy" />
+  <ArtPicker :draft="draft" :disabled="busy" />
+  <FormField label="备注" kind="textarea" textarea-size="compact" :model-value="draft.remark || ''" :disabled="busy" @update:model-value="draft.remark = $event" />
+  <view class="line">
+    <text class="label" :class="themeClass('label')">任务步骤</text>
+    <MobileButton label="添加步骤" icon="ant-design:plus-outlined" variant="quiet" :disabled="busy" @click="addStep" />
+  </view>
+  <view v-for="(step, index) in draft.steps" :key="step.id || step.draftKey" class="line ui-mt-sm">
+    <MobileButton :label="(step.isCompleted ? '重开步骤' : '完成步骤') + (index + 1)" :icon="step.isCompleted ? 'lucide:circle-check' : 'lucide:circle'" variant="ghost" :disabled="busy" @click="step.isCompleted = 1 - step.isCompleted" />
+    <FormField compact stretch hide-label :label="'步骤' + (index + 1)" :required="isRequired('taskStep','title')" placeholder="步骤内容" v-model="step.title" :disabled="busy" />
+    <MobileButton v-if="index > 0" :label="'上移步骤' + (index + 1)" icon="ant-design:arrow-up-outlined" variant="ghost" :disabled="busy" @click="shift(index, -1)" />
+    <MobileButton v-if="index < draft.steps.length - 1" :label="'下移步骤' + (index + 1)" icon="ant-design:arrow-down-outlined" variant="ghost" :disabled="busy" @click="shift(index, 1)" />
+    <MobileButton :label="'删除步骤' + (index + 1)" icon="ant-design:close-outlined" variant="ghost" danger :disabled="busy" @click="draft.steps.splice(index,1)" />
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../../../styles/typography' as *;
+@use '../../../styles/spacing.scss';
+.line { flex-direction: row; align-items: center; }
+.label { flex: 1; @include type-style('label'); color: #27272a; }
+.label-dark { color: #eeeeef; }
+</style>

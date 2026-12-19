@@ -5,7 +5,7 @@ import test from 'node:test'
 import { build } from 'esbuild'
 const importSource = source => import(`data:text/javascript;base64,${Buffer.from(withFormRequired(source)).toString('base64')}`)
 const contractSource = await readFile(new URL('../src/services/records/contracts.ts', import.meta.url), 'utf8')
-const { recordId, goalPayload, taskPayload, reordered, goalDateRange } = await importSource(contractSource)
+const { recordId, goalPayload, goalDateRange } = await importSource(contractSource)
 const id = '9223372036854775807'
 const billing = await build({ entryPoints: ['src/pages/member/services/member-billing.ts'], bundle: true, format: 'esm', write: false })
 const { monthlyAmountFor, expiryDateFor } = await importSource(billing.outputFiles[0].text)
@@ -44,18 +44,25 @@ test('目标保留长 ID、父子关联、行动计划和标签，校验数值�
   assert.throws(() => goalPayload({ ...payload, targetValue: '-1' }), /非负数/)
   assert.throws(() => goalPayload({ ...payload, endDate: '2026-09-01 00:00:00' }), /结束时间/)
 })
-test('待办新增要求字符串关联 ID，日期时间保持统一空格格式且不丢失秒', () => {
-  for (const value of [undefined, null, '', ' ', 12]) {
-    assert.throws(() => taskPayload({ content: '任务', columnId: value }, 'task'), /ID/)
-    assert.throws(() => taskPayload({ content: '明细', taskId: value, priority: 1 }, 'detail'), /ID/)
+const model = await build({ entryPoints: ['src/services/task-model.ts'], bundle: true, format: 'esm', write: false })
+const { taskPayload, setPlan, setClock, newestFirst } = await importSource(model.outputFiles[0].text)
+const draft = { id, title: ' 模拟任务 ', version: 4, status: 0, isStarred: 0, priority: 0, projectId: null, steps: [] }
+test('独立任务允许无项目，排期调整保留秒数，清空排期时保留截止日', () => {
+  for (const value of ['', ' ', 12]) {
+    assert.throws(() => taskPayload({ ...draft, projectId: value }), /ID/)
+    assert.throws(() => taskPayload({ ...draft, steps: [{ id: value, title: '步骤' }] }), /ID/)
   }
-  const task = taskPayload({ content: '任务', columnId: id, dueDate: '2026-10-22 10:30:45' }, 'task')
-  assert.equal(task.columnId, id)
-  assert.equal(task.dueDate, '2026-10-22 10:30:45')
-  const detail = taskPayload({ content: '明细', taskId: id, priority: 1, startTime: '2026-10-22 10:30:45', endTime: '2026-10-22 11:30:45' }, 'detail')
-  assert.equal(detail.taskId, id)
-  assert.equal(detail.startTime, '2026-10-22 10:30:45')
-  assert.equal(detail.endTime, '2026-10-22 11:30:45')
+  const task = { ...draft, plannedDate: '2026-10-22', dueDate: '2026-10-21', startTime: '2026-10-22 10:30:45', endTime: '2026-10-22 11:30:45' }
+  setPlan(task, '2026-10-23')
+  assert.equal(taskPayload(task).projectId, null)
+  assert.equal(taskPayload(task).startTime, '2026-10-23 10:30:45')
+  assert.equal(taskPayload(task).endTime, '2026-10-23 11:30:45')
+  setClock(task, 'endTime', '10:30')
+  assert.throws(() => taskPayload(task), /结束时间/)
+  setPlan(task, '')
+  assert.equal(task.startTime, null)
+  assert.equal(task.endTime, null)
+  assert.equal(task.dueDate, '2026-10-21')
 })
 test('目标周期计算覆盖年末周、季度、半年、终生', () => {
   const now = new Date(2026, 11, 31)
@@ -64,22 +71,25 @@ test('目标周期计算覆盖年末周、季度、半年、终生', () => {
   assert.equal(goalDateRange(5, now).startDate, '2026-07-01 00:00:00')
   assert.deepEqual(goalDateRange(10, now), { startDate: null, endDate: null })
 })
-test('待办排序只提交字符串 ID 和排序字段，越界不请求；明细关联保留', () => {
-  const rows = [{ id, columnId: '8', content: '模拟甲' }, { id: '9', columnId: '8', content: '模拟乙' }]
-  assert.deepEqual(reordered(rows, id, 1, 'task').payload, [{ id: '9', columnId: '8', sortOrder: 1 }, { id, columnId: '8', sortOrder: 2 }])
-  assert.equal(reordered(rows, id, -1, 'task'), null)
-  const detail = taskPayload({ id, taskId: '8', content: ' 模拟明细 ', priority: 1, isStarred: 1, isCompleted: 0, sortOrder: 2 }, 'detail')
-  assert.equal(detail.isStarred, 1); assert.equal(detail.sortOrder, 2); assert.equal(detail.content, '模拟明细')
+test('步骤按提交顺序保存稳定字符串 ID，移除界面临时字段，合法零值保留', () => {
+  const payload = taskPayload({ ...draft, steps: [{ id, title: ' 甲 ', isCompleted: 1, sortOrder: 2 }, { draftKey: 'new', title: '乙', isCompleted: 0 }] })
+  assert.deepEqual(payload.steps, [{ id, title: '甲', isCompleted: 1 }, { title: '乙', isCompleted: 0 }])
+  assert.equal(payload.priority, 0)
+  assert.equal(payload.status, 0)
+  assert.equal(payload.isStarred, 0)
+  assert.equal(payload.version, 4)
+  assert.equal(payload.title, '模拟任务')
+  assert.ok(newestFirst({ id, createTime: '2026' }, { id: '9223372036854775806', createTime: '2026' }) < 0)
 })
-test('待办 API 使用统一 page/pageSize 分页、PUT路径、数组排序、星标和批删契约', async () => {
+test('目标批删契约', async () => {
   const calls = []; globalThis.__recordsRequest = async (...args) => { calls.push(args); return {} }
   let source = await readFile(new URL('../src/pages/tasks/services/tasks.ts', import.meta.url), 'utf8')
   source = source.replace("import { request } from '../../../services/api.ts'", 'const request = globalThis.__recordsRequest').replace("import { recordId } from '../../../services/records/contracts.ts'", `const recordId = ${recordId.toString()}`).replace(/request<any(?:\[\])?>/g, 'request')
   const goalSource = await readFile(new URL('../src/services/goal-progress.ts', import.meta.url), 'utf8')
   source = source.replace("import { session } from '../../../services/session.ts'", 'const session = { token: \'fixture\' }').replace("import { goalDisplayStatus, refreshGoalRows } from '../../../services/goal-progress.ts'", '') + '\n' + goalSource
   const api = await importSource(source)
-  await api.fetchTasks(2); await api.fetchDetailsBatch([id, '8']); await api.saveTaskRecord('task', { id, columnId: '8', content: '模拟' }); await api.saveTaskRecord('detail', { id }); await api.sortTaskRecords('detail', [{ id, sortOrder: 1 }]); await api.starDetail(id, false); await api.deleteGoal(id)
-  assert.deepEqual(calls, [['/tasks', 'GET', { page: 2, pageSize: 100 }], ['/taskDetails/batch?taskIds='+id+'&taskIds=8'], ['/tasks/' + id, 'PUT', { id, columnId: '8', content: '模拟' }], ['/taskDetails', 'PUT', { id }], ['/taskDetails/reSort', 'POST', [{ id, sortOrder: 1 }]], ['/taskDetails/unstar/' + id, 'POST'], ['/goals/batchDelete', 'POST', { idList: [id] }]])
+  await api.deleteGoal(id)
+  assert.deepEqual(calls, [['/goals/batchDelete', 'POST', { idList: [id] }]])
   delete globalThis.__recordsRequest
 })
 

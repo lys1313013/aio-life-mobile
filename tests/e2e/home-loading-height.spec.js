@@ -1,3 +1,4 @@
+const { task: mockTask } = require('./task-fixture');
 const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures');
 const { pullDown } = require('./gestures');
@@ -10,7 +11,7 @@ function gate() {
 }
 
 async function setup(page) {
-  const state = { pending: gate(), failLinks: false, empty: false, profiles: 0, watched: [{ id: '1', content: '模拟待办：整理本周记录', taskName: '生活计划', isCompleted: 0 }] };
+  const state = { pending: gate(), failLinks: false, empty: false, profiles: 0, watched: [mockTask({ id: '1', title: '模拟待办：整理本周记录', projectName: '生活计划', isStarred: 1 })] };
   pendingRequests.set(page, state);
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'height-fixture'));
   await page.route(`${test.info().project.use.baseURL}/api/**`, async route => {
@@ -26,7 +27,7 @@ async function setup(page) {
     if (path !== '/api/home/cards' && path !== '/api/dashboard/tasks' && !path.startsWith('/api/dashboard/card/')) await state.pending.promise;
     if (path === '/api/quick-nav/my' && state.failLinks) return route.fulfill({ json: { code: 1, message: '模拟加载失败' } });
     let data = dashboardFixture(path) ?? [];
-    if (path === '/api/taskDetails/watched') data = state.watched;
+    if (path === '/api/tasks/watched') data = state.watched;
     if (state.empty && ['/api/quick-nav/my', '/api/thought/dashboard'].includes(path)) data = [];
     await route.fulfill({ json: { code: 0, data } });
   });
@@ -124,7 +125,7 @@ test('home card height survives error, retry and empty content', async ({ page }
 test('single-column watched tasks cap height and keep long content scrollable', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 1000 });
   const state = await setup(page);
-  state.watched = Array.from({ length: 8 }, (_, index) => ({ id: String(index + 1), content: `模拟待办 ${index + 1}：整理本周记录并补充需要跟进的项目内容和验收说明`, taskName: '生活计划', isCompleted: 0 }));
+  state.watched = Array.from({ length: 8 }, (_, index) => mockTask({ id: String(index + 1), title: `模拟待办 ${index + 1}：整理本周记录并补充需要跟进的项目内容和验收说明`, projectName: '生活计划', isStarred: 1 }));
   state.pending.release();
   await page.goto('/#/pages/home/index');
   await expect(page.locator('.task-row')).toHaveCount(8);

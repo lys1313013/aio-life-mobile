@@ -1,3 +1,4 @@
+const { task: mockTask } = require('./task-fixture');
 const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures');
 const { homeCardFixture } = require('./home-card-fixture');
@@ -10,7 +11,7 @@ async function setup(page, extra = {}) {
     '/auth/secondary-lock/menus': [], '/menu/visuals': { menus: [], cards: {} },
     '/quick-nav/candidates': ['/task-center/goal', '/my-hub/anniversary', '/my-hub/read-record', '/membership', '/my-hub/movie'].map(path => ({path})),
     '/userbinds/list': [{platform:'github',platformUsername:'fixture-user'}],
-    '/taskDetails/watched': [{id:'9223372036854775807',content:'模拟待办长标题：检查刷新、日期和编辑入口是否保留完整信息',taskName:'模拟主任务',isCompleted:0,priority:1,startTime:'2026-10-09 09:00:00',endTime:'2026-10-10 18:30:00'}],
+    '/tasks/watched': [mockTask({title:'模拟待办长标题：检查刷新、日期和编辑入口是否保留完整信息',projectName:'模拟主任务',isStarred:1,priority:1,plannedDate:'2026-10-09',startTime:'2026-10-09 09:00:00',endTime:'2026-10-09 18:30:00',dueDate:'2026-10-10'})],
     '/anniversaryRecords': [{id:'9223372036854775806',title:'模拟纪念日',targetDate:'2027-01-01',isPinned:1}],
     '/read-record/page': {items:[{id:'9223372036854775805',title:'模拟图书',status:'in_progress'}],total:1},
     '/movie/page': {items:[{id:'9223372036854775804',title:'模拟观影',status:'in_progress'}],total:1},
@@ -64,7 +65,7 @@ for(const width of [390,768,1440])for(const theme of ['light','dark'])test(`单�
   await page.getByRole('button',{name:'刷新时迹',exact:true}).focus();await page.keyboard.press('Space');
   await expect.poll(()=>f.timeDates.slice(beforeTimeRefresh)).toEqual(prefetchedDates);
   expect(f.count('/user/info')).toBe(baseline['/user/info']);
-  await expect(section(page,'待办')).toContainText('10/9 09:00 - 10/10 18:30');
+  await expect(section(page,'待办')).toContainText('10/9 09:00 - 18:30 截止 10/10');
   await section(page,'待办').scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('dates-and-titles.png'),fullPage:true});
   expect(f.errors).toEqual([]);
 });
@@ -133,13 +134,13 @@ test('主动解锁留在首页显示提交，前台锁过期撤下旧内容并�
 });
 
 test('待办日期单边与无日期降级、提交无链接仍可完整查看',async({page})=>{
-  const f=await setup(page,{'/taskDetails/watched':[
-    {id:'1',content:'模拟无日期待办',isCompleted:0},
-    {id:'2',content:'模拟仅开始待办',isCompleted:0,startTime:'2026-10-09T09:00:00'},
-    {id:'3',content:'模拟仅结束待办',isCompleted:0,endTime:'2026-10-10 18:30:00'},
+  const f=await setup(page,{'/tasks/watched':[
+    mockTask({id:'1',title:'模拟无日期待办',isStarred:1}),
+    mockTask({id:'2',title:'模拟仅开始待办',isStarred:1,plannedDate:'2026-10-09',startTime:'2026-10-09 09:00:00'}),
+    mockTask({id:'3',title:'模拟仅截止待办',isStarred:1,dueDate:'2026-10-10'}),
   ],'/github/recent-commits':[{id:'no-link',repo:'fixture/no-link',message:'模拟无链接的完整摘要'}]});
   const rows=section(page,'待办').locator('.task-row');
-  await expect(rows.nth(0).locator('.task-dates')).toHaveCount(0);await expect(rows.nth(1)).toContainText('10/9 09:00');await expect(rows.nth(2)).toContainText('10/10 18:30');
+  await expect(rows.nth(0).locator('.task-dates')).toHaveCount(0);await expect(rows.nth(1)).toContainText('10/9 09:00');await expect(rows.nth(2)).toContainText('截止 10/10');
   await section(page,'最近提交').getByRole('button',{name:/查看提交：/}).click();
   await expect(page.getByText('模拟无链接的完整摘要',{exact:true}).last()).toBeVisible();await expect(page.getByText('查看提交',{exact:true})).toHaveCount(0);
   await page.getByText('关闭',{exact:true}).click();expect(page.context().pages()).toHaveLength(1);expect(f.errors).toEqual([]);

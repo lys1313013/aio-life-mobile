@@ -62,7 +62,7 @@ function handlers(state) {
     '/api/quick-nav/candidates': [],
     '/api/quick-nav/my': [],
     '/api/thought/dashboard': [],
-    '/api/taskDetails/watched': [],
+    '/api/tasks/watched': [],
     '/api/dashboard/tasks': [],
   };
   return {

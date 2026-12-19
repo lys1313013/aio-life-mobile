@@ -1,470 +1,468 @@
 <script setup lang="ts">
-import ModalMotion from "../../components/ModalMotion.uvue";
-import CategoryTabs from "../../components/CategoryTabs.uvue";
-import CategoryPager from '../../components/CategoryPager.uvue';
-import { computed, onUnmounted, ref } from 'vue';
-import { onHide, onLoad, onShow } from '@dcloudio/uni-app';
-import MobilePage from '../../components/MobilePage.uvue';
-import PageSearch from '../../components/PageSearch.uvue';
-import MobileButton from '../../components/MobileButton.uvue';
-import { useModalInput } from '../../services/modal-keyboard.ts';
-import FormField from '../../components/FormField.uvue';
-import FormActions from '../../components/FormActions.uvue';
-import ConfirmAction from '../../components/ConfirmAction.uvue';
-import PageState from '../../components/PageState.uvue';
-import AdaptiveModal from '../../components/AdaptiveModal.uvue';
-import AppIcon from '../../components/AppIcon.uvue';
-import TodoDetailRow from './components/TodoDetailRow.uvue';
-import { appTextColor, useAppLayout } from '../../services/app-layout.ts';
-import { displayError } from '../../services/display-error.ts';
-import { isRequired } from '../../services/form-required.ts';
-import { isDark } from '../../services/theme.ts';
-import { usePageRefresh } from '../../services/page-refresh.ts';
-import { createRecordScope } from '../../services/records/page-scope.ts';
-import { dateTime, taskPayload, reordered } from '../../services/records/contracts.ts';
-import { session } from '../../services/session.ts';
-import { fetchColumns, fetchTasks, fetchDetailsBatch, saveTaskRecord, deleteTaskRecord, sortTaskRecords, starDetail } from './services/tasks.ts';
-const contentInput = useModalInput({ edge: 'start' });
-const modalMotion0 = ref<{ close: () => void } | null>(null);
+import { computed, reactive, ref, watch } from 'vue'
+import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app'
+import MobilePage from '../../components/MobilePage.uvue'
+import PageSearch from '../../components/PageSearch.uvue'
+import FloatingActionButton from '../../components/FloatingActionButton.uvue'
+import MobileButton from '../../components/MobileButton.uvue'
+import PageState from '../../components/PageState.uvue'
+import CategoryTabs from '../../components/CategoryTabs.uvue'
+import CategoryPager from '../../components/CategoryPager.uvue'
+import ModalMotion from '../../components/ModalMotion.uvue'
+import AdaptiveModal from '../../components/AdaptiveModal.uvue'
+import FormActions from '../../components/FormActions.uvue'
+import FormField from '../../components/FormField.uvue'
+import ConfirmAction from '../../components/ConfirmAction.uvue'
+import TaskSchedule from '../../components/TaskSchedule.uvue'
+import AppIcon from '../../components/AppIcon.uvue'
+import BoardCard from './components/BoardCard.uvue'
+import ArtPicker from './components/ArtPicker.uvue'
+import TaskEditor from './components/TaskEditor.uvue'
+import { themeClass, themePalette } from '../../services/theme.ts'
+import { todayDate } from '../../services/dashboard.ts'
+import { usePageRefresh } from '../../services/page-refresh.ts'
+import { createRecordScope } from '../../services/records/page-scope.ts'
+import { displayError } from '../../services/display-error.ts'
+import { isRequired } from '../../services/form-required.ts'
+import { newestFirst, stages, type Task, type TaskDraft } from '../../services/task-model.ts'
+import { applyState, boardSnapshot, changeTask, matchTasks, removeRecord, saveProject, saveTask, ungroup,
+  type Project, type ProjectDraft, type StateChange } from './services/board.ts'
+import { cover, glyph } from './services/art.ts'
+import spacing from '../../styles/spacing.json'
 
-
-const pager = ref(null);
-const loaded = ref(false);
-const columns = ref<any[]>([]), tasks = ref<any[]>([]), groups = ref<any>({});
-const { appGridItem } = useAppLayout();
-const searchOpen = ref(false);
-const selected = ref('all'), keyword = ref(''), loading = ref(false), refreshing = ref(false), error = ref('');
-const form = ref<any>(null), kind = ref('task'), saving = ref(false), formError = ref(''), busy = ref(''), managing = ref(false);
-type DetailFlag = 'isStarred' | 'isCompleted';
-const pendingDetails = ref<Record<string, DetailFlag>>({});
-const priorityLabels = ['高', '中', '低'], priorityValues = [1, 10, 20];
-const colors = ['', '#e8f4ff', '#e6ffed', '#fff7e6', '#fff0f6', '#f9f0ff', '#e6fffb', '#ffece8'];
-const colorLabels = ['默认', '蓝', '绿', '橙', '粉', '紫', '青', '红'];
-let alive = true, visible = true, generation = 0, requestedDetail = '', requestedTask = '';
-const scope = createRecordScope((clearData) => {
-  generation++;
-  form.value = null;
-  managing.value = false;
-  loading.value = false;
-  refreshing.value = false;
-  Object.values(groups.value).forEach((group: any) => { group.revision++; group.loading = false; });
-  if (clearData) { pendingDetails.value = {}; loaded.value = false; columns.value = []; tasks.value = []; groups.value = {}; keyword.value = ''; selected.value = 'all'; }
-});
-onUnmounted(() => { alive = false; generation++; });
-onLoad((options) => { requestedDetail = options?.detailId || ''; requestedTask = options?.taskId || ''; });
-function groupFor(id) {
-  if (!groups.value[id]) groups.value[id] = { items: [], loaded: false, loading: false, error: '', draft: '', adding: false, addError: '', expanded: false, revision: 0 };
-  return groups.value[id];
-}
-const writing = computed(() => saving.value || !!busy.value);
-function hasPendingDetails(group) {
-  return group.items.some(item => pendingDetails.value[item.id]);
-}
-function updateCount(taskId) {
-  const task = tasks.value.find((item) => item.id === taskId);
-  if (task) task.unCompletedCount = groupFor(taskId).items.filter((item) => item.isCompleted !== 1).length;
-}
-function openRequested(taskId) {
-  if (requestedTask && requestedTask !== taskId) return;
-  const group = groupFor(taskId);
-  if (requestedDetail) {
-    const detail = group.items.find((item) => item.id === requestedDetail);
-    if (!detail) return;
-    open('detail', detail);
-  } else if (requestedTask) {
-    open('task', tasks.value.find((item) => item.id === taskId));
-  } else return;
-  requestedDetail = ''; requestedTask = '';
-}
-async function loadDetails(taskId) {
-  await loadDetailsBatch([taskId]);
-}
-async function loadDetailsBatch(taskIds: string[]) {
-  const pending = taskIds.flatMap(taskId => {
-    const group = groupFor(taskId);
-    if (group.loading || group.adding) return [];
-    const protectedFields = new Map<string, DetailFlag>();
-    for (const row of group.items) {
-      const field = pendingDetails.value[row.id];
-      if (field) protectedFields.set(row.id, field);
-    }
-    group.loading = true;
-    group.error = '';
-    return [{ taskId, group, protectedFields, revision: ++group.revision }];
-  });
-  if (!pending.length) return;
-  try {
-    const rows = await scope.wait(fetchDetailsBatch(pending.map(item => item.taskId)));
-    const byTask = new Map<string, any[]>();
-    for (const row of rows) {
-      if (!byTask.has(row.taskId)) byTask.set(row.taskId, []);
-      byTask.get(row.taskId)?.push(row);
-    }
-    for (const { taskId, group, protectedFields, revision } of pending) {
-      if (!alive || revision !== group.revision || groups.value[taskId] !== group) continue;
-      const local = new Map<string, any>(group.items.map(row => [row.id, row]));
-      group.items = (byTask.get(taskId) || []).map(row => {
-        const field = protectedFields.get(row.id);
-        const previous = local.get(row.id);
-        return field && previous ? { ...row, [field]: previous[field] } : row;
-      });
-      group.loaded = true;
-      updateCount(taskId);
-    }
-  } catch (e) {
-    for (const { group, revision } of pending) {
-      if (alive && e.name !== 'PageInactiveError' && revision === group.revision) group.error = e.message;
-    }
-  } finally {
-    for (const { taskId, group, revision } of pending) {
-      if (!alive || revision !== group.revision || groups.value[taskId] !== group) continue;
-      group.loading = false;
-      if (group.loaded && !group.error) openRequested(taskId);
+const tasks = ref<Task[]>([]), projects = ref<Project[]>([])
+const loading = ref(false), loaded = ref(false), refreshing = ref(false), error = ref('')
+const filters = reactive({ keyword: '', starred: false, hideDone: false, sort: false, compact: false })
+const filterRows = [
+  { key: 'starred', label: '只看关注' }, { key: 'hideDone', label: '隐藏已完成' },
+  { key: 'sort', label: '按计划日期排序' }, { key: 'compact', label: '隐藏卡片插画' },
+]
+const searchOpen = ref(false), today = ref(todayDate())
+const selected = ref<string | null>('all'), lane = ref(0)
+const taskDraft = ref<TaskDraft | null>(null), projectDraft = ref<ProjectDraft | null>(null)
+const pager = ref(null)
+type Panel = '' | 'manage' | 'filter' | 'task' | 'project' | 'move' | 'assign' | 'schedule'
+const panel = ref<Panel>(''), formError = ref(''), saving = ref(false)
+const pending = ref<Record<string, boolean>>({})
+const removingProject = ref('')
+const savedViews = new Map<string | null, { lane: number; filters: typeof filters }>()
+const current = computed(() => projects.value.find(p => p.id === selected.value))
+const title = computed(() => current.value?.name ?? (selected.value === null ? '独立任务' : '全部任务'))
+const all = computed(() => selected.value === 'all' ? tasks.value : tasks.value.filter(t => t.projectId === selected.value))
+const solos = computed(() => tasks.value.filter(t => t.projectId === null).length)
+const visible = computed(() => matchTasks(all.value, filters))
+const filtering = computed(() => filters.starred || filters.hideDone || !!filters.keyword.trim())
+const summary = computed(() => '命中 ' + visible.value.length + ' / ' + all.value.length + ' 项')
+const showProjects = computed(() => selected.value === 'all' && projects.value.length > 0)
+const groups = computed(() => {
+  const map = new Map(projects.value.map(p => [p.id, { ...p, totalCount: 0, completedCount: 0 }]))
+  for (const task of tasks.value) {
+    const project = task.projectId && map.get(task.projectId)
+    if (project) {
+      project.totalCount++
+      if (task.status === 2) project.completedCount++
     }
   }
+  return map
+})
+const project = computed(() => selected.value && groups.value.get(selected.value))
+const percent = computed(() => project.value?.totalCount ? Math.round(100 * project.value.completedCount / project.value.totalCount) : 0)
+const batch = 24
+const limits = ref([batch, batch, batch])
+const pages = computed(() => stages.slice(0, filters.hideDone ? 2 : 3).map((label, status) => {
+  const matches = visible.value.filter(t => t.status === status)
+  return { label, id: String(status), status, count: matches.length, rows: matches.slice(0, limits.value[status]) }
+}))
+function more(index: number) {
+  if (pages.value[index]?.count > limits.value[index]) limits.value[index] += batch
 }
+function changeLane(index: number) { if (pages.value[index]) lane.value = index }
+function firstMatch() {
+  if (!pages.value[lane.value]?.count) lane.value = pages.value.find(page => page.count)?.status ?? 0
+}
+watch(() => [filters.keyword, filters.hideDone, filters.starred], firstMatch, { flush: 'sync' })
+function resetFilters() { Object.assign(filters, { keyword: '', starred: false, hideDone: false, sort: false, compact: false }) }
+function notify(message: string) { uni.showToast({ title: message, icon: 'none' }) }
+function show(next: Panel = '') {
+  panel.value = next
+  formError.value = ''
+  if (!next) { taskDraft.value = null; projectDraft.value = null }
+}
+function visit(id: string | null, status?: number) {
+  show()
+  if (selected.value === id) return
+  savedViews.set(selected.value, { lane: lane.value, filters: { ...filters } })
+  const saved = savedViews.get(id)
+  selected.value = id
+  if (saved) Object.assign(filters, saved.filters)
+  else resetFilters()
+  lane.value = status ?? saved?.lane ?? 0
+  limits.value = [batch, batch, batch]
+  firstMatch()
+}
+function back() {
+  if (selected.value === 'all') uni.navigateBack()
+  else visit('all')
+}
+onBackPress(() => {
+  if (panel.value) { if (!saving.value) show(); return true }
+  if (selected.value === 'all') return false
+  visit('all')
+  return true
+})
+
+let requestedTask = '', requestedProject = '', generation = 0
+let read: ReturnType<typeof boardSnapshot> | null = null
+const scope = createRecordScope(clear => {
+  generation++
+  show()
+  read = null
+  loading.value = refreshing.value = saving.value = false
+  const uncertain = Object.keys(pending.value).length > 0
+  pending.value = {}
+  removingProject.value = ''
+  if (clear || uncertain) {
+    savedViews.clear()
+    if (uncertain) error.value = '待办需要刷新'
+    tasks.value = []; projects.value = []; loaded.value = false
+    selected.value = 'all'; resetFilters()
+  }
+})
+onLoad(options => {
+  requestedTask = options?.taskId || ''
+  requestedProject = options?.projectId || ''
+})
 async function load(refresh = false) {
-  if (writing.value || loading.value) return;
-  const current = ++generation;
-  loading.value = true; refreshing.value = refresh; error.value = '';
+  if (loading.value || saving.value || Object.keys(pending.value).length) return
+  const revision = ++generation
+  loading.value = true
+  refreshing.value = refresh
+  error.value = ''
   try {
-    const columnRows = [], rows = [];
-    let columnPage = 1, page = 1;
-    while (true) {
-      const response = await scope.wait(fetchColumns(columnPage++));
-      columnRows.push(...response.items);
-      if (!response.items.length || (response.total != null && columnRows.length >= Number(response.total)) || response.items.length < 200) break;
-    }
-    while (true) {
-      const response = await scope.wait(fetchTasks(page++));
-      rows.push(...response.items);
-      if (!response.items.length || (response.total != null && rows.length >= Number(response.total)) || response.items.length < 100) break;
-    }
-    if (!alive || current !== generation) return;
-    columns.value = columnRows;
-    tasks.value = rows;
-    loaded.value = true;
-    rows.forEach((task) => {
-      if (groupFor(task.id).loaded) updateCount(task.id);
-    });
-    Object.keys(groups.value).forEach((id) => { if (!rows.some((task) => task.id === id)) delete groups.value[id]; });
-    if (selected.value === 'unassigned' && !rows.some(task => !columnRows.some(column => column.id === task.columnId))) selected.value = 'all';
-    if (!['all', 'unassigned'].includes(selected.value) && !columnRows.some((column) => column.id === selected.value)) selected.value = 'all';
-    const ids = rows.map(task => task.id);
-    if (requestedTask && ids.includes(requestedTask)) {
-      ids.splice(ids.indexOf(requestedTask), 1);
-      ids.unshift(requestedTask);
-    }
-    for (let offset = 0; offset < ids.length && alive && current === generation; offset += 50) {
-      await loadDetailsBatch(ids.slice(offset, offset + 50));
+    if (!read || refresh) read = boardSnapshot()
+    const data = await read(scope.wait)
+    if (revision !== generation) return
+    read = null
+    projects.value = data.projects
+    tasks.value = data.tasks
+    if (requestedProject && groups.value.has(requestedProject)) selected.value = requestedProject
+    requestedProject = ''
+    if (selected.value && !current.value) selected.value = 'all'
+    if (!loaded.value) firstMatch()
+    loaded.value = true
+    if (requestedTask) {
+      const task = tasks.value.find(t => t.id === requestedTask)
+      requestedTask = ''
+      if (task) { lane.value = task.status; edit(task) }
+      else notify('任务不存在或已删除')
     }
   } catch (e) {
-    if (e.name !== 'PageInactiveError' && alive && current === generation) error.value = e.message;
+    if (revision === generation && e.name !== 'PageInactiveError') error.value = e.message
   } finally {
-    if (current === generation) { loading.value = false; refreshing.value = false; }
+    if (revision === generation) loading.value = refreshing.value = false
   }
 }
-const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => (error.value || Object.values(groups.value).some((group: any) => group.error || !group.loaded)) ? '待办加载未完成' : '', keys: () => ['tasks', 'taskColumn', 'taskDetails'] });
-onShow(() => { visible = true; refreshOnShow(); });
-onHide(() => { visible = false; });
-const orphanCount = computed(() => tasks.value.filter((task) => !columns.value.some((column) => column.id === task.columnId)).length);
-function groupsFor(selectedValue) {
-  const search = keyword.value.trim().toLowerCase();
-  return tasks.value.filter((task) => selectedValue === 'all' || (selectedValue === 'unassigned' ? !columns.value.some((column) => column.id === task.columnId) : task.columnId === selectedValue))
-    .map((task) => {
-      const state = groups.value[task.id];
-      const matchesGroup = !search || (task.content + ' ' + (task.detail || '')).toLowerCase().includes(search);
-      const items = state.items.filter((item) => matchesGroup || item.content.toLowerCase().includes(search));
-      return { task, state, pending: items.filter((item) => item.isCompleted !== 1), completed: items.filter((item) => item.isCompleted === 1), matches: matchesGroup || items.length > 0 || !state.loaded || !!state.error };
-    }).filter((group) => group.matches);
+const refreshPage = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => ['tasks'] })
+onShow(() => { today.value = todayDate(); refreshPage() })
+
+function invalidateRead() {
+  generation++
+  read = null
+  refreshing.value = loading.value = false
 }
-const taskPages = computed(() => [{ id: 'all', label: '全部', ariaLabel: '全部清单' }, ...columns.value.map(column => ({ id: column.id, label: column.title })), ...(orphanCount.value ? [{ id: 'unassigned', label: '未归类' }] : [])].map(tab => ({ ...tab, groups: groupsFor(tab.id) })));
-const taskIndex = computed(() => Math.max(0, taskPages.value.findIndex(tab => tab.id === selected.value)));
-function open(type, item = null) {
-  if (pager.value?.ignoreClick()) return;
-  if (writing.value || (item && type === 'detail' && (groupFor(item.taskId).loading || pendingDetails.value[item.id]))) return;
-  kind.value = type; formError.value = '';
-  form.value = item ? { ...item } : type === 'column' ? { title: '', bgColor: '' } : { content: '', detail: '', columnId: columns.value.some((column) => column.id === selected.value) ? selected.value : columns.value[0]?.id, dueDate: null };
+function editProject(p?: Project) {
+  projectDraft.value = p ? { ...p } : { name: '', icon: 'plane', color: '#24899a', coverKey: 'camping' }
+  show('project')
 }
-function setDate(key, date) { form.value[key] = dateTime(date, form.value[key]?.slice(11, 16) || '00:00'); }
-function setTime(key, time) {
-  const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  form.value[key] = dateTime(form.value[key]?.slice(0, 10) || today, time);
+function edit(t?: Task, mode: Panel = 'task', status = 0) {
+  if (t && (pending.value[t.id] || t.projectId === removingProject.value)) return
+  taskDraft.value = t ? { ...t, steps: t.steps.map(step => ({ ...step })) }
+    : { title: '', remark: null, projectId: current.value?.id ?? null, status, priority: 0, isStarred: Number(filters.starred),
+      plannedDate: today.value, startTime: null, endTime: null, dueDate: null, coverKey: null, steps: [] }
+  show(mode)
 }
-async function quickAdd(task) {
-  const group = groupFor(task.id), draft = group.draft, content = draft.trim();
-  if (!content || group.adding || group.loading || !group.loaded || saving.value || busy.value) return;
-  group.adding = true; group.addError = '';
-  const payload = taskPayload({ content, taskId: task.id, priority: 20, isCompleted: 0, isStarred: 0, startTime: null, endTime: null }, 'detail');
+function replace(task: Task) {
+  tasks.value = tasks.value.map(row => row.id === task.id ? task : row)
+}
+function reveal(task: Task) {
+  if (selected.value !== 'all' && task.projectId !== selected.value) notify(task.projectId ? '已移至' + task.projectName : '已保留为独立任务')
+  else if (!visible.value.some(row => row.id === task.id)) notify('当前筛选已隐藏这项任务')
+  else lane.value = task.status
+}
+async function quick(task: Task, change: StateChange) {
+  const busy = pending.value
+  if (busy[task.id] || task.projectId === removingProject.value) return
+  busy[task.id] = true
+  invalidateRead()
+  const next = applyState(task, change)
+  replace(next)
   try {
-    const response = await scope.wait(saveTaskRecord('detail', payload));
-    group.items.push({ ...payload, ...response, taskId: task.id });
-    if (group.draft === draft) group.draft = '';
-    updateCount(task.id);
+    const saved = await scope.wait(changeTask(task, change))
+    if (pending.value !== busy) return
+    replace({ ...saved, projectName: saved.projectId ? groups.value.get(saved.projectId)?.name ?? saved.projectName : null })
+    if ((filters.hideDone && saved.status === 2) || (filters.starred && !saved.isStarred)) notify('当前筛选已隐藏这项任务')
   } catch (e) {
-    if (e.name !== 'PageInactiveError') group.addError = e.message;
-  } finally { group.adding = false; }
+    if (pending.value === busy) {
+      replace({ ...task, projectName: task.projectId ? groups.value.get(task.projectId)?.name ?? task.projectName : null })
+      notify(displayError(e.message))
+    }
+  } finally { delete busy[task.id] }
 }
 async function save() {
-  if (writing.value || loading.value || (kind.value === 'detail' && pendingDetails.value[form.value?.id])) return;
-  let payload;
+  if (saving.value) return
+  invalidateRead()
+  saving.value = true
+  formError.value = ''
   try {
-    payload = taskPayload(form.value, kind.value);
-    if (kind.value === 'task' && !payload.columnId) throw new Error('请先创建任务列');
-  } catch (e) { formError.value = e.message; return; }
-  saving.value = true; formError.value = '';
-  const type = kind.value;
-  try {
-    const response = await scope.wait(saveTaskRecord(type, payload));
-    const row = payload.id ? payload : { ...payload, ...response };
-    const list = type === 'column' ? columns.value : type === 'task' ? tasks.value : groupFor(payload.taskId).items;
-    const index = list.findIndex((item) => item.id === row.id);
-    if (index >= 0) list[index] = row; else list.push(row);
-    if (type === 'task') {
-      const group = groupFor(row.id);
-      if (!payload.id) group.loaded = true;
-      else if (group.loaded) updateCount(row.id);
-      if (selected.value !== 'all') selected.value = row.columnId;
+    if (panel.value === 'project' && projectDraft.value) {
+      const p = await scope.wait(saveProject(projectDraft.value))
+      projects.value = [p, ...projects.value.filter(item => item.id !== p.id)].sort(newestFirst)
+      tasks.value = tasks.value.map(t => t.projectId === p.id ? { ...t, projectName: p.name } : t)
+      if (!projectDraft.value.id) visit(p.id)
+      else show()
+    } else if (taskDraft.value) {
+      const result = await scope.wait(saveTask(taskDraft.value))
+      tasks.value = [result, ...tasks.value.filter(item => item.id !== result.id)].sort(newestFirst)
+      show()
+      reveal(result)
     }
-    if (type === 'detail') updateCount(payload.taskId);
-    form.value = null;
   } catch (e) {
-    if (e.name !== 'PageInactiveError') formError.value = e.message;
-  } finally { saving.value = false; }
+    if (e.name !== 'PageInactiveError') formError.value = displayError(e.message)
+  } finally { saving.value = false }
 }
-async function remove(type, item) {
-  if (writing.value || loading.value) throw new Error('正在更新，请稍后重试');
-  if ((type === 'detail' && pendingDetails.value[item.id]) ||
-      (type === 'task' && (groupFor(item.id).adding || hasPendingDetails(groupFor(item.id))))) {
-    throw new Error('该清单仍有待办正在保存，请稍后重试');
-  }
-  saving.value = true;
-  try {
-    await scope.wait(deleteTaskRecord(type, item.id));
-    if (type === 'column') { columns.value = columns.value.filter((column) => column.id !== item.id); selected.value = 'all'; }
-    else if (type === 'task') { tasks.value = tasks.value.filter((task) => task.id !== item.id); delete groups.value[item.id]; }
-    else { const group = groupFor(item.taskId); group.items = group.items.filter((detail) => detail.id !== item.id); updateCount(item.taskId); }
-    form.value = null;
-  } finally { saving.value = false; }
+function assign(id: string | null) {
+  if (!taskDraft.value || saving.value) return
+  taskDraft.value.projectId = id
+  save()
 }
-async function changeDetail(item, field: DetailFlag) {
-  const group = groupFor(item.taskId);
-  const pending = pendingDetails.value;
-  if (writing.value || group.loading || pending[item.id]) return;
-  const previous = item[field];
-  const value = previous === 1 ? 0 : 1;
-  const owner = session.token;
-  pending[item.id] = field;
-  item[field] = value;
-  if (field === 'isCompleted') updateCount(item.taskId);
+function move(status: number) {
+  if (!taskDraft.value || saving.value) return
+  const task = tasks.value.find(row => row.id === taskDraft.value?.id)
+  show()
+  if (!task || task.status === status) return
+  quick(task, { status })
+  if (!(filters.hideDone && status === 2)) lane.value = status
+}
+async function remove(kind: 'task' | 'project', record: { id?: string; version?: number }) {
+  if (saving.value || !record.id || record.version == null) throw new Error('请重新加载')
+  if (kind === 'project' && tasks.value.some(t => t.projectId === record.id && pending.value[t.id])) throw new Error('项目内的任务正在更新，请稍后重试')
+  invalidateRead()
+  saving.value = true
+  if (kind === 'project') removingProject.value = record.id
   try {
-    // 临时离页不会终止已发出的写入，在响应前继续锁住该记录。
-    const saved = await (field === 'isStarred'
-      ? starDetail(item.id, value === 1)
-      : saveTaskRecord('detail', { id: item.id, isCompleted: value }));
-    if (saved !== true) throw new Error('保存失败，请重试');
-  } catch (e) {
-    if (!alive || session.token !== owner || pendingDetails.value !== pending) return;
-    const row = groups.value[item.taskId] === group && group.items.find(row => row.id === item.id);
-    if (row) {
-      row[field] = previous;
-      if (field === 'isCompleted') updateCount(item.taskId);
-      if (visible) uni.showToast({ title: displayError(e.message || '保存失败，请重试'), icon: 'none' });
+    await scope.wait(removeRecord(kind, record.id, record.version))
+    if (kind === 'task') {
+      tasks.value = tasks.value.filter(t => t.id !== record.id)
+      show()
+    } else {
+      projects.value = projects.value.filter(p => p.id !== record.id)
+      tasks.value = ungroup(tasks.value, record.id)
+      if (selected.value === record.id) visit('all')
+      else if (panel.value !== 'manage') show()
+      savedViews.delete(record.id)
     }
-  } finally { delete pending[item.id]; }
+  } finally { removingProject.value = ''; saving.value = false }
 }
-async function move(type, item, offset) {
-  if (writing.value || loading.value) return;
-  const list = type === 'column' ? columns.value : type === 'task' ? tasks.value.filter((task) => task.columnId === item.columnId) : groupFor(item.taskId).items;
-  const result = reordered(list, item.id, offset, type);
-  if (!result) return;
-  busy.value = type + ':' + item.id; formError.value = '';
-  try {
-    await scope.wait(sortTaskRecords(type, result.payload));
-    const sortField = 'sortOrder';
-    result.items.forEach((row, index) => { row[sortField] = index + 1; });
-    if (form.value?.id === item.id) form.value[sortField] = result.items.find((row) => row.id === item.id)?.[sortField];
-    if (type === 'column') columns.value = result.items;
-    else if (type === 'task') tasks.value = [...tasks.value.filter((task) => task.columnId !== item.columnId), ...result.items];
-    else groupFor(item.taskId).items = result.items;
-  } catch (e) {
-    if (e.name !== 'PageInactiveError') formError.value = e.message;
-  } finally { busy.value = ''; }
+function deletion(p: Project) {
+  return '删除「' + p.name + '」？' + (p.totalCount ? '将保留全部 ' + p.totalCount + ' 项任务（已完成 ' + p.completedCount + ' 项），并转为独立任务。步骤、关注和日期不变。' : '项目内没有任务。')
 }
+const formLabel = computed(() => panel.value === 'project' ? (projectDraft.value?.id ? '编辑项目' : '新建项目')
+  : panel.value === 'schedule' ? '调整计划日期' : taskDraft.value?.id ? '编辑任务' : '添加任务')
 </script>
 <template>
   <MobilePage :scroll-locked="true" :refresh-disabled="true">
-    <view class="todo-page ui-page-body" @click="searchOpen = false" :class="{ 'todo-page-dark': isDark }">
-      <PageSearch v-model="keyword" v-model:open="searchOpen" title="待办" label="搜索任务" back
-        @layout="pager?.measure()" @back="uni.navigateBack()" />
-      <view class="ui-toolbar">
-        <MobileButton label="新增清单" icon="ant-design:plus-outlined" :disabled="!columns.length || loading || writing" @click="open('task')" />
-        <MobileButton label="管理任务列" icon="ant-design:more-outlined" variant="ghost" @click="managing = true" />
-      </view>
-      <CategoryTabs class="column-scroll ui-section" :items="taskPages" :current="taskIndex" label="任务列" id-prefix="todo-column" item-class="column-tab" :disabled="!!form || managing || writing" @change="selected = taskPages[$event].id" />
-      <CategoryPager ref="pager" :items="taskPages" :current="taskIndex" :disabled="!!form || managing || writing" :refreshing="refreshing" tabs-selector=".column-scroll" @change="selected = taskPages[$event].id" @refresh="load(true)"><template #default="{ item: taskPage, active }"><view :class="{ 'todo-page-active': active }">
-      <PageState :loading="loading" :error="error" :empty="!taskPage.groups.length" :has-content="loaded" :empty-text="keyword ? '没有找到相关待办' : '还没有清单'" @retry="load()">
-        <template #loading>
-          <view class="task-groups" role="status" aria-label="正在加载待办清单">
-            <view class="task-card ui-pad-card" :style="appGridItem(1, 'section', [[768, 2]])" :class="{ 'task-card-dark': isDark }" aria-hidden="true">
-              <view class="group-heading"><view class="skeleton-line" :class="{ 'skeleton-dark': isDark }" /></view>
-              <view class="skeleton-todo-row"><view class="skeleton-check" :class="{ 'skeleton-dark': isDark }" /><view class="skeleton-line" :class="{ 'skeleton-dark': isDark }" /></view>
-              <view class="skeleton-todo-row"><view class="skeleton-add" :class="{ 'skeleton-dark': isDark }" /></view>
+    <view class="todo-page ui-page-body" @click="searchOpen = false">
+      <PageSearch v-model="filters.keyword" v-model:open="searchOpen" :title="title" back clearable label="搜索任务"
+        :actions-min-width="spacing.controlMin" @layout="pager?.measure()" @back="back">
+        <template #trailing-actions>
+          <MobileButton label="筛选与排序" icon="ant-design:filter-outlined" :variant="filtering || filters.sort || filters.compact ? 'quiet' : 'ghost'" @click="show('filter')" />
+        </template>
+      </PageSearch>
+      <view v-if="showProjects" class="projects line ui-section" :class="themeClass('projects')">
+        <scroll-view class="project-scroll" scroll-x :show-scrollbar="false">
+          <view class="strip ui-gap-sm">
+            <view class="chip" role="button" aria-label="查看独立任务" @click="visit(null)">
+              <text class="label" :class="themeClass('label')">独立任务 {{ solos }}</text>
+            </view>
+            <view v-for="p in projects" :key="p.id" class="chip" role="button" :aria-label="'进入' + p.name" @click="visit(p.id)">
+              <view class="mark" :style="{ backgroundColor: p.color }"><image class="icon" :src="glyph(p.icon)" /></view>
+              <text class="label truncate" :class="themeClass('label')">{{ p.name }}</text>
             </view>
           </view>
-        </template>
-        <view class="task-groups">
-          <view v-for="group in taskPage.groups" :key="group.task.id" class="task-card ui-pad-card" :style="appGridItem(1, 'section', [[768, 2]])" :class="{ 'task-card-dark': isDark }" :aria-label="'清单：' + group.task.content">
-            <view class="group-heading">
-              <text class="group-title" :class="{ 'primary-text-dark': isDark }">{{ group.task.content }}</text>
-              <text v-if="group.state.loaded" class="group-count" :class="{ 'secondary-text-dark': isDark }">{{ group.task.unCompletedCount }}</text>
-              <MobileButton :label="'编辑清单：' + group.task.content" icon="aio:edit-square" variant="ghost" :disabled="writing" @click="open('task', group.task)" />
+        </scroll-view>
+        <MobileButton label="新建项目" icon="ant-design:plus-outlined" variant="ghost" @click="editProject()" />
+        <MobileButton label="管理项目" icon="lucide:settings-2" variant="ghost" @click="show('manage')" />
+      </view>
+      <view v-if="project" class="banner ui-section" :class="themeClass('banner')">
+        <view class="scene" :style="{ backgroundColor: project.color }">
+          <image v-if="cover(project.coverKey)" :src="cover(project.coverKey)" class="scene-art" mode="aspectFill" />
+          <image v-else :src="glyph(project.icon)" class="scene-icon" />
+        </view>
+        <view class="grow ui-pad-sm">
+          <view class="line">
+            <view class="grow link" role="button" aria-label="切换项目" @click="show('manage')">
+              <text class="label" :class="themeClass('label')">项目进度</text><AppIcon name="lucide:chevron-down" :size="14" />
             </view>
-            <PageState :loading="group.state.loading || (!group.state.loaded && !group.state.error)" :error="group.state.error" :has-content="group.state.loaded" @retry="loadDetails(group.task.id)">
-              <template #loading><view class="group-skeleton"><view v-for="n in Math.min(3, Math.max(1, Number(group.task.unCompletedCount) || 1))" :key="n" class="skeleton-todo-row"><view class="skeleton-check" :class="{ 'skeleton-dark': isDark }" /><view class="skeleton-line" :class="{ 'skeleton-dark': isDark }" /></view><view class="skeleton-todo-row"><view class="skeleton-add" :class="{ 'skeleton-dark': isDark }" /></view></view></template>
-              <TodoDetailRow v-for="detail in group.pending" :key="detail.id" :detail="detail" :locked="!!pendingDetails[detail.id]" :disabled="writing || group.state.loading" @change="changeDetail" @edit="open('detail', $event)" />
-              <view class="quick-add" >
-                <view class="quick-add-icon"><AppIcon name="ant-design:plus-outlined" :size="18" :color="isDark ? '#8f9bab' : '#8893a3'" /></view>
-                <input class="quick-add-input" :style="appTextColor()" :aria-label="'添加待办到' + group.task.content" :value="group.state.draft" placeholder="添加待办…" :maxlength="-1" confirm-type="done" :disabled="writing || group.state.loading || !group.state.loaded" @input="group.state.draft = $event.detail.value" @confirm="quickAdd(group.task)" />
-                <MobileButton v-if="group.state.draft.trim() || group.state.adding" label="添加待办" icon="ant-design:arrow-up-outlined" variant="ghost" :loading="group.state.adding" :disabled="writing || group.state.loading || !group.state.loaded" @click="quickAdd(group.task)" />
+            <MobileButton label="编辑项目" icon="aio:edit-square" variant="ghost" @click="editProject(project)" />
+            <ConfirmAction label="删除项目" :action="() => remove('project', project)" :message="deletion(project)" :trigger-disabled="saving" />
+          </view>
+          <view class="line"><text class="percent" :class="themeClass('percent')">{{ percent }}%</text>
+            <text class="muted ui-ml-sm" :class="themeClass('muted')">{{ project.completedCount }} / {{ project.totalCount }} 项已完成</text>
+          </view>
+          <view class="track ui-mt-sm" :class="themeClass('track')"><view class="fill" :style="{ width: percent + '%', backgroundColor: project.color }" /></view>
+          <text v-if="filtering" class="muted ui-mt-sm" :class="themeClass('muted')">{{ summary }}</text>
+        </view>
+      </view>
+      <text v-if="filtering && !project && loaded" class="muted ui-mb-sm" :class="themeClass('muted')">{{ summary }}</text>
+      <view class="line ui-section">
+        <CategoryTabs class="column-scroll" :items="pages" :current="lane" label="阶段" id-prefix="task-stage" item-class="column-tab" :loading="!loaded" :disabled="!!panel" @change="changeLane" />
+        <MobileButton v-if="selected === 'all' && !projects.length" label="新建项目" variant="ghost" :disabled="!loaded" @click="editProject()">
+          <view class="line ui-gap-xs">
+            <AppIcon name="ant-design:plus-outlined" :size="14" />
+            <text class="label" :class="themeClass('label')">项目</text>
+          </view>
+        </MobileButton>
+      </view>
+      <CategoryPager ref="pager" :key="selected ?? 'solo'" :items="pages" :current="lane" reserve-for-floating-action :disabled="!!panel" :refreshing="refreshing" tabs-selector=".column-scroll"
+        :layout-key="String(!!project) + String(showProjects) + String(filtering && loaded)" @refresh="load(true)" @reachbottom="more" @change="changeLane">
+        <template #default="{ item, active }">
+          <view :class="{ 'todo-page-active': active }">
+            <PageState :loading="loading" :error="error" :has-content="loaded" @retry="load()">
+              <template #loading>
+                <view class="groups" role="status" aria-label="正在加载待办清单">
+                  <view v-for="n in 3" :key="n" class="placeholder ui-pad-card ui-gap-md" :class="themeClass('placeholder')" aria-hidden="true">
+                    <view v-if="n === 1" class="skeleton-art" :class="themeClass('skeleton-art')" />
+                    <view class="skeleton-line" :class="themeClass('skeleton-line')" />
+                    <view class="skeleton-meta" :class="themeClass('skeleton-meta')" />
+                  </view>
+                </view>
+              </template>
+              <view class="groups">
+                <BoardCard v-for="row in item.rows" :key="row.id" :task="row" :detail="!!project" :project="groups.get(row.projectId)"
+                  :has-projects="projects.length > 0" :compact="filters.compact" :busy="!!pending[row.id]" :today="today" @edit="edit(row)" @assign="edit(row, 'assign')"
+                  @state="quick(row, $event)" @move="edit(row, 'move')" @schedule="edit(row, 'schedule')" @project="visit(row.projectId, row.status)" />
               </view>
-              <text v-if="group.state.addError" class="task-error" role="alert">{{ group.state.addError }}</text>
-              <view v-if="group.completed.length" class="completed-toggle" role="button" tabindex="0" :aria-label="(group.state.expanded ? '收起' : '展开') + '已完成：' + group.task.content" :aria-expanded="group.state.expanded" @click="group.state.expanded = !group.state.expanded" @keydown.enter.prevent="group.state.expanded = !group.state.expanded" @keydown.space.prevent="group.state.expanded = !group.state.expanded">
-                <AppIcon :name="group.state.expanded ? 'ant-design:down-outlined' : 'ant-design:right-outlined'" :size="12" :color="isDark ? '#a1aaba' : '#8893a3'" />
-                <text class="completed-label" :class="{ 'secondary-text-dark': isDark }">已完成 · {{ group.completed.length }}</text>
+              <view v-if="item.count === item.rows.length && loaded" class="ui-mt-section">
+                <text v-if="!item.count && filtering" class="muted ui-mb-sm" :class="themeClass('muted')">当前阶段没有匹配的任务</text>
+                <MobileButton :label="'添加到' + item.label" variant="quiet" @click="edit(undefined, 'task', item.status)" />
               </view>
-              <template v-if="group.state.expanded"><TodoDetailRow v-for="detail in group.completed" :key="detail.id" :detail="detail" :locked="!!pendingDetails[detail.id]" :disabled="writing || group.state.loading" @change="changeDetail" @edit="open('detail', $event)" /></template>
             </PageState>
           </view>
+        </template>
+      </CategoryPager>
+
+      <ModalMotion><AdaptiveModal v-if="panel === 'filter'" label="筛选与排序" show-close @close="show()">
+        <text class="heading" :class="themeClass('heading')">筛选与排序</text>
+        <view v-for="row in filterRows" :key="row.key" role="button" :aria-label="row.label" :aria-pressed="filters[row.key]" class="option" @click="filters[row.key] = !filters[row.key]">
+          <text class="label grow" :class="themeClass('label')">{{ row.label }}</text>
+          <AppIcon :name="filters[row.key] ? 'lucide:circle-check' : 'lucide:circle'" :color="filters[row.key] ? themePalette().accentColor : undefined" />
         </view>
-        <MobileButton v-if="!tasks.length && !loading && !error" :label="columns.length ? '新增清单' : '新增任务列'" variant="quiet" @click="open(columns.length ? 'task' : 'column')" />
-      </PageState>
-      </view></template></CategoryPager>
-      <ModalMotion><AdaptiveModal v-if="managing && !form" label="管理任务列" show-close @close="managing = false">
-        <view v-for="column in columns" :key="column.id" class="group-heading">
-          <text class="group-title" :class="{ 'primary-text-dark': isDark }">{{ column.title }}</text>
-          <MobileButton label="编辑任务列" icon="aio:edit-square" variant="ghost" :disabled="loading || writing" @click="open('column', column)" />
-        </view>
-        <MobileButton label="新增列" icon="ant-design:plus-outlined" variant="ghost" :disabled="loading || writing" @click="open('column')" />
+        <FormActions><template #secondary><MobileButton label="清空筛选" variant="ghost" @click="resetFilters" /></template>
+          <MobileButton :label="'查看 ' + visible.length + ' 项'" @click="show()" />
+        </FormActions>
       </AdaptiveModal></ModalMotion>
-      <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="form" label="编辑待办" :busy="writing" @close="form = null">
-        <template v-if="kind === 'column'"
-          ><FormField :required="isRequired('column', 'title')" label="列名称" v-model="form.title" /><FormField
-            label="背景"
-            kind="selector"
-            :model-value="colorLabels[colors.indexOf(form.bgColor)] || '默认'"
-            :options="colorLabels"
-            @update:model-value="form.bgColor = colors[colorLabels.indexOf($event)]"
-        /></template>
-        <template v-else
-          ><FormField :required="isRequired(kind, 'content')" :label="kind === 'task' ? '清单名称' : '内容'">
-            <textarea class="task-content-input" :class="{ 'task-content-input-dark': isDark }"
-              :show-confirm-bar="false"
-              v-model="form.content" :auto-height="true" :fixed="true" :adjust-position="false"
-              @focus="contentInput.focus" @blur="contentInput.blur" :maxlength="-1"
-              :aria-label="kind === 'task' ? '清单名称' : '内容'" :aria-required="isRequired(kind, 'content')" :disabled="writing" />
-          </FormField><FormField v-if="kind === 'task'" label="任务列" kind="selector" :model-value="columns.find((column) => column.id === form.columnId)?.title || ''" :options="columns.map((column) => column.title)" @update:model-value="form.columnId = columns.find((column) => column.title === $event)?.id" /><FormField
-            v-if="kind === 'task'"
-            label="说明"
-            kind="textarea"
-            v-model="form.detail"
-          /><FormField :required="isRequired(kind, 'priority')"
-            v-if="kind === 'detail'"
-            label="优先级"
-            kind="selector"
-            :model-value="priorityLabels[priorityValues.indexOf(form.priority)]"
-            :options="priorityLabels"
-            @update:model-value="form.priority = priorityValues[priorityLabels.indexOf($event)]"
-          />
-          <template v-if="kind === 'detail'"
-            ><view class="field-pair ui-field-row"
-              ><FormField compact stretch
-                label="开始日期"
-                kind="date"
-                :model-value="form.startTime?.slice(0, 10) || ''"
-                @update:model-value="setDate('startTime', $event)" /><FormField compact stretch
-                label="开始时间"
-                kind="time"
-                :model-value="form.startTime?.slice(11, 16) || ''"
-                @update:model-value="setTime('startTime', $event)" /></view
-            ><view class="field-pair ui-field-row"
-              ><FormField compact stretch
-                label="结束日期"
-                kind="date"
-                :model-value="form.endTime?.slice(0, 10) || ''"
-                @update:model-value="setDate('endTime', $event)" /><FormField compact stretch
-                label="结束时间"
-                kind="time"
-                :model-value="form.endTime?.slice(11, 16) || ''"
-                @update:model-value="setTime('endTime', $event)" /></view
-          ></template>
-          <view v-if="kind === 'task'" class="field-pair ui-field-row"
-            ><FormField compact stretch
-              label="截止日期"
-              kind="date"
-              :model-value="form.dueDate?.slice(0, 10) || ''"
-              @update:model-value="setDate('dueDate', $event)" /><FormField compact stretch
-              label="截止时间"
-              kind="time"
-              :model-value="form.dueDate?.slice(11, 16) || ''"
-              @update:model-value="setTime('dueDate', $event)"
-          /></view> </template
-        ><text v-if="formError" class="task-error ui-section ui-type-body">{{ formError }}</text
-        ><template #footer><FormActions>
-          <template #secondary><ConfirmAction v-if="form.id" :label="kind === 'column' ? '删除列' : kind === 'task' ? '删除清单' : '删除明细'" :action="() => remove(kind, form)" /><MobileButton v-if="form.id" label="向前移动" icon="ant-design:arrow-up-outlined" variant="quiet" :disabled="writing || loading" @click="move(kind, form, -1)" /><MobileButton v-if="form.id" label="向后移动" icon="ant-design:arrow-down-outlined" variant="quiet" :disabled="writing || loading" @click="move(kind, form, 1)" /></template>
-          <MobileButton
-            label="取消"
-            variant="quiet"
-            :disabled="writing"
-            @click="modalMotion0?.close()" /><MobileButton label="保存" :loading="saving" :disabled="writing || loading" @click="save"
-        />
-        </FormActions></template>
-      </AdaptiveModal></ModalMotion> </view
-  ></MobilePage>
+      <ModalMotion><AdaptiveModal v-if="panel === 'manage' || panel === 'assign' || panel === 'move'" :label="panel === 'manage' ? '管理项目' : panel === 'move' ? '移动任务' : '更改所属项目'" :busy="saving" :content-key="panel + formError + projects.length" show-close @close="show()">
+        <text class="heading" :class="themeClass('heading')">{{ panel === 'manage' ? '我的项目 ' + projects.length : panel === 'move' ? '移动至' : '更改所属项目' }}</text>
+        <template v-if="panel === 'move' && taskDraft">
+          <view v-for="(stage, index) in stages" :key="stage" role="button" :aria-label="'移至' + stage" class="option" @click="move(index)">
+            <text class="label grow" :class="themeClass('label')">{{ stage }}</text>
+            <AppIcon v-if="taskDraft.status === index" name="ant-design:check-outlined" :color="themePalette().accentColor" />
+          </view>
+          <MobileButton v-if="projects.length" :label="taskDraft.projectId ? '更改所属项目' : '加入项目'" variant="quiet" :disabled="saving" @click="show('assign')" />
+        </template>
+        <template v-else>
+          <view v-for="p in projects" :key="p.id" class="line ui-mb-sm">
+            <view class="option grow ui-gap-sm" role="button" :aria-label="p.name" @click="panel === 'assign' ? assign(p.id) : visit(p.id)">
+              <view class="thumb" :style="{ backgroundColor: p.color }">
+                <image v-if="cover(p.coverKey)" :src="cover(p.coverKey)" mode="aspectFill" class="scene-art" />
+                <image v-else :src="glyph(p.icon)" class="icon" />
+              </view>
+              <view class="grow">
+                <text class="label" :class="themeClass('label')">{{ p.name }}</text>
+                <text class="muted" :class="themeClass('muted')">{{ groups.get(p.id)?.completedCount }} / {{ groups.get(p.id)?.totalCount }} 项已完成</text>
+              </view>
+              <AppIcon v-if="panel === 'assign' && taskDraft?.projectId === p.id" name="ant-design:check-outlined" />
+            </view>
+            <template v-if="panel === 'manage'">
+              <MobileButton label="编辑项目" icon="aio:edit-square" variant="ghost" :disabled="saving" @click="editProject(p)" />
+              <ConfirmAction label="删除项目" :action="() => remove('project', p)" :message="deletion(groups.get(p.id))" :trigger-disabled="saving" />
+            </template>
+          </view>
+          <text v-if="!projects.length" class="muted ui-section" :class="themeClass('muted')">暂无项目</text>
+          <MobileButton v-if="panel === 'manage'" label="新建项目" :disabled="saving" @click="editProject()" />
+        </template>
+        <MobileButton v-if="panel !== 'manage' && taskDraft?.projectId" label="移出项目，保留为独立任务" variant="ghost" :disabled="saving" @click="assign(null)" />
+        <text v-if="formError" class="error" role="alert">{{ formError }}</text>
+      </AdaptiveModal></ModalMotion>
+      <ModalMotion><AdaptiveModal v-if="panel === 'task' || panel === 'project' || panel === 'schedule'" :label="formLabel" :busy="saving"
+        :content-key="formLabel + formError + taskDraft?.steps.length + taskDraft?.plannedDate" @close="show()">
+        <text class="heading" :class="themeClass('heading')">{{ formLabel }}</text>
+        <template v-if="panel === 'project' && projectDraft">
+          <FormField label="项目名称" :required="isRequired('taskProject', 'name')" v-model="projectDraft.name" :disabled="saving" />
+          <ArtPicker :draft="projectDraft" :project="projectDraft" :disabled="saving" />
+        </template>
+        <TaskSchedule v-else-if="panel === 'schedule' && taskDraft" :draft="taskDraft" :disabled="saving" />
+        <TaskEditor v-else-if="taskDraft" :draft="taskDraft" :projects="projects" :busy="saving" />
+        <template #footer>
+          <text v-if="formError" role="alert" class="error">{{ formError }}</text>
+          <FormActions>
+            <template #secondary>
+              <ConfirmAction v-if="panel === 'task' && taskDraft?.id" label="删除任务" :message="'删除「' + taskDraft.title + '」及全部步骤？'" :action="() => remove('task', taskDraft)" :trigger-disabled="saving" />
+            </template>
+            <MobileButton label="取消" variant="quiet" :disabled="saving" @click="show()" />
+            <MobileButton label="保存" :loading="saving" @click="save" />
+          </FormActions>
+        </template>
+      </AdaptiveModal></ModalMotion>
+    </view>
+    <template #fixed>
+      <FloatingActionButton v-if="!panel" label="添加任务" :disabled="!loaded" @click="edit()" />
+    </template>
+  </MobilePage>
 </template>
 <style scoped lang="scss">
 @use '../../styles/typography' as *;
-@use '../../styles/text-colors' as *;
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-@include type-utilities('body');
-.todo-page { color: #27272a; }
-.todo-page-dark { color: #eeeeef; }
-.column-scroll { width: 100%; }
-
-
-
-
-
-.task-groups { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: $space-section; }
-.task-card { width: 100%; box-sizing: border-box; min-width: 0; background-color: #ffffff; border-radius: 16px; }
-@media (min-width: 768px) { .task-card { width: calc((100% - #{$space-section}) / 2); } }
+.line, .link, .option, .chip, .strip, .banner { flex-direction: row; align-items: center; }
+.link, .option, .chip, .strip { min-height: $space-controlMin; }
+.grow { flex: 1; min-width: 0; }
+.link, .chip { gap: $space-detail; }
+.muted { @include type-style('caption'); color: $theme-text-secondary-light; }
+.muted-dark { color: $theme-text-secondary-dark; }
+.label { @include type-style('body'); color: #27272a; overflow-wrap: anywhere; }
+.heading { @include type-style('title'); color: #27272a; margin-bottom: $space-section; }
+.percent { @include type-style('title'); color: #27272a; }
+.label-dark, .heading-dark, .percent-dark { color: #eeeeef; }
+.error { @include type-style('label'); color: #df5252; }
+.projects, .banner, .placeholder { background-color: $theme-surface-light; border-radius: 16px; }
+.projects-dark, .banner-dark, .placeholder-dark { background-color: $theme-surface-dark; }
+.projects { padding: 0 $space-card; }
+.project-scroll, .column-scroll { flex: 1; min-width: 0; }
+.strip { flex-wrap: nowrap; }
+.chip { flex-shrink: 0; max-width: 200px; padding-right: $space-inline; }
+.truncate { flex-shrink: 1; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.mark, .thumb, .scene { align-items: center; justify-content: center; overflow: hidden; }
+.mark { width: 24px; height: 24px; border-radius: 8px; }
+.thumb { width: 52px; height: 44px; border-radius: 10px; }
+.icon { width: 17px; height: 17px; }
+.banner { overflow: hidden; }
+.scene { width: 32%; height: 114px; }
+.scene-art { width: 100%; height: 100%; }
+.scene-icon { width: 46px; height: 46px; }
+.track { height: 5px; border-radius: 3px; overflow: hidden; background-color: $theme-skeleton-light; }
+.track-dark { background-color: $theme-skeleton-dark; }
+.fill { height: 100%; }
+.groups { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: $space-section; }
 /* #ifdef APP */
-.task-groups { justify-content: space-between; }
+.groups { justify-content: space-between; }
 /* #endif */
-.task-card-dark { background-color: #1c1e22; }
-.task-content-input { width: 100%; min-height: $space-controlMin; padding: $space-card; box-sizing: border-box; border: $space-hairline solid #d8dde4; border-radius: 10px; background-color: #ffffff; color: #27272a; @include type-style('body'); }
-.task-content-input-dark { background-color: #1c1e22; border-color: #363940; color: #eeeeef; }
-.group-heading { display: flex; flex-direction: row; align-items: center; gap: $space-inline; min-height: $space-controlMin; }
-.group-title { flex: 1; min-width: 0; @include type-style('body-strong'); color: #27272a; overflow-wrap: anywhere; }
-.group-count { @include type-style('caption'); color: $text-secondary-light; }
-.quick-add { display: flex; flex-direction: row; align-items: center; min-height: $space-controlMin; gap: $space-detail; }
-.quick-add-icon { width: $space-controlMin; height: $space-controlMin; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
-.quick-add-input { flex: 1; min-width: 0; min-height: $space-controlMin; @include type-style('body'); }
-.completed-toggle { display: flex; flex-direction: row; align-items: center; gap: $space-inline; min-height: $space-controlMin; padding: 0 $space-card; }
-.completed-label { @include type-style('caption'); color: $text-secondary-light; }
-.skeleton-todo-row { display: flex; flex-direction: row; align-items: center; min-height: $space-controlMin; gap: $space-inline; padding: 0 $space-card; }
-.skeleton-check { width: 18px; height: 18px; border-radius: 4px; background-color: #eef1f5; }
-.skeleton-line { width: 60%; height: 14px; border-radius: 4px; background-color: #eef1f5; }
-.skeleton-add { width: 30%; height: 14px; border-radius: 4px; background-color: #eef1f5; }
-.skeleton-dark { background-color: #2b3039; }
-.task-error { @include type-style('label'); color: #d45454; padding: $space-detail $space-card; }
-.field-pair { flex-direction: row; flex-wrap: wrap; }
-.primary-text-dark { color: #eeeeef; }
-.secondary-text-dark { color: $text-secondary-dark; }
-/* #ifdef WEB */
-.completed-toggle { cursor: pointer; }
-.completed-toggle:focus-visible { outline: 2px solid #427bea; outline-offset: 2px; }
-/* #endif */
+.placeholder { width: 100%; box-sizing: border-box; }
+@media (min-width: 768px) { .placeholder { width: calc((100% - #{$space-section}) / 2); } }
+.skeleton-art, .skeleton-line, .skeleton-meta { background-color: $theme-skeleton-light; border-radius: 8px; }
+.skeleton-art-dark, .skeleton-line-dark, .skeleton-meta-dark { background-color: $theme-skeleton-dark; }
+.skeleton-art { width: 100%; aspect-ratio: 460 / 210; }
+.skeleton-line { width: 80%; height: 20px; }
+.skeleton-meta { width: 40%; height: 14px; }
 </style>

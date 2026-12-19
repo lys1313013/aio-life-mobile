@@ -13,7 +13,7 @@ async function setup(page, extra = {}) {
     '/dashboard/card/EXERCISE': { type: 'EXERCISE', title: '今日运动', value: '3', totalValue: '10' },
     '/dashboard/card/READ': { type: 'READ', title: '今日阅读', value: '30', totalValue: '90' },
     '/quick-nav/my': [], '/thought/dashboard': [{ id: 'thought-1', content: '模拟长文本闪念，用来检查排序过程中卡片高度和后续内容位置。', createTime: '2026-10-05 12:00' }],
-    '/taskDetails/watched': [], '/exerciseRecord/dashboardSummary': { days: [] },
+    '/tasks/watched': [], '/exerciseRecord/dashboardSummary': { days: [] },
     '/timeTrackerCategory/list': [], '/timeRecord/query': [],
     '/goals': [{ id: '9223372036854775801', title: '固定目标', type: 1, status: 'in_progress', isPinned: 1, targetValue: 12, currentValue: 3 }],
     ...extra,

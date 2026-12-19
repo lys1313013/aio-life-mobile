@@ -201,9 +201,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await audit.panel('edit'); await dismissAll(page);
     }
     if (item[0] === 'todo') {
-      await page.getByRole('button', { name: '管理任务列', exact: true }).click();
+      await page.getByRole('button', { name: '管理项目', exact: true }).click();
       await audit.panel('columns');
-      await page.getByRole('button', { name: '编辑任务列', exact: true }).first().click();
+      await page.getByRole('button', { name: '编辑项目', exact: true }).first().click();
       await audit.panel('column-editor'); await dismissAll(page);
     }
     if (item[0] === 'weread') {

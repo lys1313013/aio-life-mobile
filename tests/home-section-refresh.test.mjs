@@ -9,15 +9,15 @@ const timeCache = source.slice(source.indexOf('const timePreloads = '), source.i
 const loader = source.slice(source.indexOf('async function loadSection('), source.indexOf('\nasync function loadMore('))
 const complete = source.slice(source.indexOf('async function completeWatched('), source.indexOf('\nfunction overviewVisual('))
 const code = (await transform(`
-export function fixture(getTime, getWatched, update = async () => true) {
+export function fixture(getTime, getWatched, update = async () => {}) {
   const tab = {preload: null};
   const states = {time: {loading:false,error:'',loaded:false,revision:-1},watched:{loading:false,error:'',loaded:true,revision:0}};
   const time = {value:{records:[]}}, timeDate = {value:''}, selectedTimeDate = {value:''}, sectionVersions = {};
   const timeDays = {value:{}};
-  const watched = {value:[{id:'9223372036854775807',content:'模拟待办',isCompleted:0}]}, taskBusy = {value:''};
+  const watched = {value:[{id:'9223372036854775807',title:'模拟待办',status:1,version:0}]}, taskBusy = {value:{}}, priorStatus = new Map();
   let revision = 0, homeGeneration = 0, active = true;
   const session = {token:'fixture'}, editVersions = {watched:0}, pageVersions = {};
-  const request = async (...args) => {const result = await update(...args);revision++;return result};
+  const request = async (...args) => {const result = await update(...args);revision++;return {...watched.value[0],...args[2],version:revision}};
   const sectionEnabled = () => true, todayDate = () => '2026-10-05';
   const isCurrent = token => active && token === session.token;
   const homeDataRevision = () => revision, handleError = error => error.message;
@@ -66,12 +66,12 @@ test('待办完成保留原条目，可取消完成，下一次刷新才移除',
   const writes=[];let reads=0
   const page=fixture(null,async()=>{reads++;return []},async(...args)=>writes.push(args))
   await page.completeWatched(page.watched.value[0])
-  assert.equal(page.watched.value[0].isCompleted,1)
+  assert.equal(page.watched.value[0].status,2)
   assert.equal(reads,0)
-  assert.deepEqual(writes[0],['/taskDetails','PUT',{id:'9223372036854775807',isCompleted:1}])
+  assert.deepEqual(writes[0],['/tasks/9223372036854775807/state','PUT',{version:0,status:2}])
   await page.completeWatched(page.watched.value[0])
-  assert.equal(page.watched.value[0].isCompleted,0)
-  assert.equal(writes[1][2].isCompleted,0)
+  assert.equal(page.watched.value[0].status,1)
+  assert.equal(writes[1][2].status,1)
   await page.completeWatched(page.watched.value[0])
   await page.loadSection('watched')
   assert.deepEqual(page.watched.value,[])
@@ -85,7 +85,7 @@ test('完成期间旧查询失效，不覆盖已勾选条目或触发立即补�
   await new Promise(resolve=>setImmediate(resolve))
   await page.completeWatched(page.watched.value[0])
   old.resolve([]);await refresh
-  assert.equal(page.watched.value[0].isCompleted,1)
+  assert.equal(page.watched.value[0].status,2)
   assert.equal(page.states.watched.loading,false)
   assert.equal(page.states.watched.revision,1)
   assert.equal(reads,1)
@@ -95,12 +95,12 @@ test('完成失败保留原状态并可重试，请求中不重复提交，离�
   let calls=0;const save=gate()
   const page=fixture(null,async()=>[],()=>{calls++;if(calls===1)throw Error('offline');return save.promise})
   await page.completeWatched(page.watched.value[0])
-  assert.equal(page.watched.value[0].isCompleted,0)
+  assert.equal(page.watched.value[0].status,1)
   assert.equal(page.states.watched.error,'offline')
   const retry=page.completeWatched(page.watched.value[0])
-  assert.equal(page.taskBusy.value,'9223372036854775807')
+  assert.deepEqual(page.taskBusy.value,{'9223372036854775807': true})
   await page.completeWatched(page.watched.value[0]);assert.equal(calls,2)
   page.hide();save.resolve(true);await retry
-  assert.equal(page.watched.value[0].isCompleted,0)
-  assert.equal(page.taskBusy.value,'')
+  assert.equal(page.watched.value[0].status,1)
+  assert.deepEqual(page.taskBusy.value,{})
 })

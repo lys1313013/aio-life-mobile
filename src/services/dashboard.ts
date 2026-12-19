@@ -34,18 +34,7 @@ export interface Thought {
   hiddenContent?: boolean
   createTime?: string
 }
-export interface WatchedTask {
-  taskId?: string
-  id: string
-  content: string
-  taskName?: string
-  isCompleted: number
-  priority?: number
-  sortOrder?: number
-  isStarred?: number
-  startTime?: string | null
-  endTime?: string | null
-}
+export type WatchedTask = import('./task-model.ts').Task
 export interface ExerciseItem {
   icon?: string
   exerciseTypeId: string
@@ -100,7 +89,7 @@ export const getCard = (type: string) =>
   homeRequest<OverviewCard>('/dashboard/card/' + encodeURIComponent(type))
 export const getQuickLinks = () => homeRequest<QuickLink[]>('/quick-nav/my?client=mobile')
 export const getThoughts = () => homeRequest<Thought[]>('/thought/dashboard')
-export const getWatched = () => homeRequest<WatchedTask[]>('/taskDetails/watched')
+export const getWatched = () => homeRequest<WatchedTask[]>('/tasks/watched')
 export const getExercises = (lastDate = '') =>
   homeRequest<ExercisePage>(
     '/exerciseRecord/dashboardSummary?pageSize=7' +

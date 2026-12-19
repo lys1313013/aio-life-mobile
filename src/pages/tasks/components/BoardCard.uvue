@@ -1,0 +1,105 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import AppIcon from '../../../components/AppIcon.uvue'
+import MobileButton from '../../../components/MobileButton.uvue'
+import { themeClass, themePalette } from '../../../services/theme.ts'
+import { useAppLayout } from '../../../services/app-layout.ts'
+import { priorities, type Task } from '../../../services/task-model.ts'
+import type { Project } from '../services/board.ts'
+import { cover, glyph } from '../services/art.ts'
+const props = defineProps<{ task: Task; project?: Project; hasProjects: boolean; detail: boolean; compact: boolean; today: string; busy: boolean }>()
+const emit = defineEmits(['edit', 'state', 'move', 'assign', 'project', 'schedule'])
+const { appGridItem } = useAppLayout()
+const expanded = ref(props.detail)
+const completed = computed(() => props.task.steps.filter(step => step.isCompleted === 1).length)
+const overdue = computed(() => props.task.status !== 2 && props.task.dueDate && props.task.dueDate < props.today)
+const planned = computed(() => {
+  const t = props.task
+  if (!t.plannedDate) return '未排期'
+  const day = t.plannedDate === props.today ? '今天' : t.plannedDate
+  const clocks = [t.startTime, t.endTime].filter(Boolean).map(time => time!.slice(11,16)).join('–')
+  return [day, clocks].filter(Boolean).join(' ')
+})
+function openCover() { if (props.project) emit('project'); else emit('edit') }
+</script>
+<template>
+  <view class="task-card ui-pad-card" :class="themeClass('task-card')" :style="appGridItem(1, 'section', [[768, 2]])">
+    <view v-if="!detail && !compact && cover(task.coverKey)" class="card-art" role="button" :aria-label="project ? '进入' + project.name : '查看' + task.title" @click="openCover">
+      <image class="picture" mode="aspectFit" :src="cover(task.coverKey)" />
+    </view>
+    <view v-if="project && !detail" class="card-line">
+      <view class="project-tag" role="button" :aria-label="'打开' + project.name" @click="emit('project')">
+        <view class="project-mark" :style="{ backgroundColor: project.color }"><image class="mark" :src="glyph(project.icon)" /></view>
+        <text class="tag-name" :class="themeClass('tag-name')">{{ project.name }}</text>
+        <AppIcon name="ant-design:right-outlined" :size="12" />
+      </view>
+      <view class="grow" />
+      <MobileButton :label="task.isStarred ? '取消关注' : '关注'" :icon="task.isStarred ? 'ant-design:star-filled' : 'ant-design:star-outlined'" variant="ghost" :interaction-locked="busy" @click="emit('state', { isStarred: 1 - task.isStarred })" />
+    </view>
+    <view class="card-line">
+      <MobileButton :label="task.status === 2 ? '重新打开' : '完成任务'" :icon="task.status === 2 ? 'lucide:circle-check' : 'lucide:circle'" variant="ghost" :interaction-locked="busy" @click="emit('state', { status: task.status === 2 ? 0 : 2 })" />
+      <view class="task-title" role="button" tabindex="0" :aria-label="'编辑任务：' + task.title" @click="emit('edit')" @keydown.enter.prevent="emit('edit')">
+        <text class="title" :class="[themeClass('title'), { struck: task.status === 2 }]">{{ task.title }}</text>
+      </view>
+      <view v-if="task.priority" :aria-label="priorities[task.priority] + '优先级'"><AppIcon name="mdi:flag-variant" :size="16" :color="task.priority === 2 ? '#e15c64' : '#dd9133'" /></view>
+      <MobileButton v-if="detail || !project" :label="task.isStarred ? '取消关注' : '关注'" :icon="task.isStarred ? 'ant-design:star-filled' : 'ant-design:star-outlined'" variant="ghost" :interaction-locked="busy" @click="emit('state', { isStarred: 1 - task.isStarred })" />
+    </view>
+    <text v-if="task.dueDate" class="detail-text" :class="[themeClass('detail-text'), { overdue }]">{{ overdue ? '已逾期' : '截止' }} {{ task.dueDate }}</text>
+    <view v-if="task.steps.length" class="track" :class="themeClass('track')">
+      <view class="fill" :style="{ width: (100 * completed / task.steps.length) + '%', backgroundColor: project?.color || themePalette().accentColor }" />
+    </view>
+    <template v-if="expanded">
+      <view v-for="step in task.steps" :key="step.id" class="step" role="button" :aria-label="step.title" :aria-pressed="step.isCompleted === 1" @click="emit('state', { stepId: step.id, isCompleted: 1 - step.isCompleted })">
+        <AppIcon v-if="step.isCompleted" name="ant-design:check-square-filled" :size="16" :color="themePalette().accentColor" />
+        <view v-else class="unchecked" :style="{ borderColor: themePalette().secondaryTextColor }" />
+        <text class="step-title" :class="[themeClass('step-title'), { struck: step.isCompleted === 1 }]">{{ step.title }}</text>
+      </view>
+    </template>
+    <view class="card-line wrap">
+      <view class="meta" role="button" aria-label="更改排期" @click="emit('schedule')">
+        <AppIcon name="ant-design:calendar-outlined" :size="16" />
+        <text class="detail-text" :class="themeClass('detail-text')">{{ planned }}</text>
+      </view>
+      <view v-if="task.steps.length" class="meta" role="button" :aria-label="expanded ? '收起步骤' : '查看步骤'" @click="expanded = !expanded">
+        <AppIcon name="lucide:list-checks" :size="17" />
+        <text class="detail-text" :class="themeClass('detail-text')">{{ completed }}/{{ task.steps.length }}</text>
+      </view>
+      <view class="grow" />
+      <MobileButton v-if="!project && hasProjects" label="加入项目" icon="lucide:folder" variant="ghost" :interaction-locked="busy" @click="emit('assign')" />
+      <MobileButton label="移动任务" icon="ant-design:more-outlined" variant="ghost" :interaction-locked="busy" @click="emit('move')" />
+    </view>
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../../../styles/typography' as *;
+@use '../../../styles/theme-tokens' as *;
+@use '../../../styles/spacing.scss';
+@use '../../../styles/spacing-tokens' as *;
+.task-card { width: 100%; box-sizing: border-box; min-width: 0; background-color: $theme-surface-light; border-radius: 16px; }
+.task-card-dark { background-color: $theme-surface-dark; }
+@media (min-width: 768px) { .task-card { width: calc((100% - #{$space-section}) / 2); } }
+.card-art { width: 100%; aspect-ratio: 460 / 210; overflow: hidden; border-radius: 12px; }
+.picture { height: 100%; width: 100%; }
+.card-line { flex-direction: row; align-items: center; }
+.wrap { flex-wrap: wrap; gap: $space-inline; }
+.grow { flex: 1; }
+.project-tag, .meta, .step { min-height: $space-controlMin; flex-direction: row; align-items: center; gap: $space-detail; }
+.project-tag { max-width: 80%; }
+.meta { min-width: $space-controlMin; }
+.project-mark { width: 22px; height: 22px; border-radius: 7px; align-items: center; justify-content: center; }
+.mark { width: 15px; height: 15px; }
+.tag-name { flex-shrink: 1; min-width: 0; @include type-style('label'); color: $theme-text-secondary-light; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.task-title { flex: 1; min-width: 0; min-height: $space-controlMin; justify-content: center; }
+.title { @include type-style('body-strong'); color: #27272a; overflow-wrap: anywhere; }
+.unchecked { width: 16px; height: 16px; box-sizing: border-box; border-radius: 4px; border: $space-hairline solid; }
+.step { gap: $space-inline; }
+.step-title { flex: 1; min-width: 0; @include type-style('body'); color: #27272a; overflow-wrap: anywhere; }
+.title-dark, .step-title-dark { color: #eeeeef; }
+.struck { text-decoration: line-through; color: #8893a3; }
+.detail-text { @include type-style('caption'); color: $theme-text-secondary-light; }
+.detail-text-dark, .tag-name-dark { color: $theme-text-secondary-dark; }
+.overdue { color: #e15c64; }
+.track { height: 4px; background-color: $theme-skeleton-light; border-radius: 2px; overflow: hidden; margin: $space-inline 0; }
+.track-dark { background-color: $theme-skeleton-dark; }
+.fill { height: 100%; }
+</style>

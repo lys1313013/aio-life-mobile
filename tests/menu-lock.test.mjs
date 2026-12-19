@@ -54,7 +54,7 @@ test('共用页面按模式隔离菜单锁，详情/新增参数保留', () => {
   assert.equal(matchesNativeMenu('/pages/records/read-edit?id=9223372036854775807', '/my-hub/read-record'), true);
   assert.equal(matchesNativeMenu('/pages/records/read-edit?id=9223372036854775807', '/record/movie'), false);
   assert.equal(matchesNativeMenu('/pages/admin/index?kind=menus', '/system/user'), false);
-  assert.equal(matchesNativeMenu('/pages/tasks/todo?detailId=123&taskId=456', '/task-center/todo'), true);
+  assert.equal(matchesNativeMenu('/pages/tasks/todo?projectId=123&taskId=456', '/task-center/todo'), true);
 });
 
 test('新增系统管理页面继承父菜单锁并隔离各自叶菜单', () => {

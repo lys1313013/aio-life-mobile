@@ -1,3 +1,4 @@
+const { task, project } = require('./task-fixture');
 const { test, expect } = require('./support/test');
 const { detail } = require('../../src/styles/spacing.json');
 const ok = data => ({ json: { code: 0, data } });
@@ -5,10 +6,9 @@ function gate() { let release; const promise = new Promise(resolve => { release 
 const scenarios = [
   { name: '待办', route: 'tasks/todo', tabs: '.column-tab', rows: '.task-card', secondCount: 1,
     handlers: {
-      'GET /api/taskColumn/query': ok({ items: [{ id: '11', title: '工作' }, { id: '12', title: '生活' }], total: 2 }),
-      'GET /api/tasks': ok({ items: [{ id: '21', columnId: '11', content: '模拟工作清单', unCompletedCount: 0 }, { id: '22', columnId: '12', content: '模拟生活清单', unCompletedCount: 0 }], total: 2 }),
-      'GET /api/taskDetails/batch': ok([]),
-    }, request: 'GET /api/taskColumn/query' },
+      'GET /api/tasks/projects': ok({ items: [project()], total: 1 }),
+      'GET /api/tasks': ok({ items: [task({ id: '21', title: '模拟工作计划' }), task({ id: '22', title: '模拟生活计划', status: 1 })], total: 2 }),
+    }, request: 'GET /api/tasks/projects' },
   { name: 'MCP', route: 'mcp/index', tabs: '.group-tab', rows: '.tool-row', secondCount: 1,
     handlers: { 'GET /api/mcp/tools': ok([{ name: 'time_record_queryByDateRange', description: '模拟工具', inputSchema: { type: 'object', properties: {} } }, { name: 'goal_query', description: '模拟目标工具', inputSchema: { type: 'object', properties: {} } }]) }, request: 'GET /api/mcp/tools' },
   { name: '消息', route: 'messages/index', tabs: '.filter-tabs [role=tab]', rows: '.conversation', secondCount: 0,
@@ -107,9 +107,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) for
     const tabs = page.locator(scenario.tabs);
     const tabBackgrounds = await tabs.evaluateAll(nodes => nodes.map(node => getComputedStyle(node).backgroundColor));
     if (scenario.name === '待办') {
-      await active.locator('[aria-label="添加待办到模拟工作清单"] input').fill('保留输入草稿');
-      await expect(active.locator('[aria-label="添加待办到模拟工作清单"] input')).toHaveValue('保留输入草稿');
-      await active.getByRole('button', { name: '编辑清单：模拟工作清单', exact: true }).click();
+      await active.getByRole('button', { name: '编辑任务：模拟生活计划', exact: true }).click();
+      const title = page.getByRole('textbox', { name: '任务名称', exact: true });
+      await title.fill('保留输入草稿');
+      await expect(title).toHaveValue('保留输入草稿');
     } else if (scenario.name === 'MCP') await active.locator('.tool-row').click();
     else if (scenario.name === '分类管理') {
       const lastRow = active.locator(scenario.rows).filter({ hasText: '模拟分类 18' });

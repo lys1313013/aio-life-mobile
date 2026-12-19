@@ -1,3 +1,4 @@
+const { task: mockTask } = require('./task-fixture');
 const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures');
 const { pullDown } = require('./gestures');
@@ -20,7 +21,7 @@ test('平板首页隐藏空待办后紧凑排列，刷新有数据后恢复卡�
     const path = new URL(route.request().url()).pathname;
     const data = path === '/api/user/info' ? { id: '1', nickname: '模拟用户' }
       : path === '/api/home/cards' ? cards
-      : path === '/api/taskDetails/watched' ? watched
+      : path === '/api/tasks/watched' ? watched
       : dashboardFixture(path) ?? [];
     return route.fulfill({ json: { code: 0, data } });
   });
@@ -38,7 +39,7 @@ test('平板首页隐藏空待办后紧凑排列，刷新有数据后恢复卡�
   expect(Math.abs(thoughts.y - exercise.y)).toBeLessThan(2);
   await page.screenshot({ path: info.outputPath('tablet-empty-watched.png'), fullPage: true });
 
-  watched = [{ id: '9223372036854775807', content: '模拟关注待办', isCompleted: 0 }];
+  watched = [mockTask({ title: '模拟关注待办', isStarred: 1 })];
   await pullDown(page, '.dashboard-scroll');
   await expect(cell('watched')).toBeVisible();
   const restored = await cell('watched').boundingBox();

@@ -1,0 +1,111 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { covers, coverGroups } from '../services/cover-catalog.ts'
+import { glyphs, swatches, cover, glyph } from '../services/art.ts'
+import { themeClass, themePalette } from '../../../services/theme.ts'
+import AppIcon from '../../../components/AppIcon.uvue'
+import type { ProjectDraft } from '../services/board.ts'
+import type { TaskDraft } from '../../../services/task-model.ts'
+const props = defineProps<{ draft: ProjectDraft | TaskDraft; project?: ProjectDraft; disabled: boolean }>()
+const selected = computed(() => covers.find(item => item.key === props.draft.coverKey))
+const group = ref(selected.value?.group ?? coverGroups[0])
+const visible = computed(() => covers.filter(item => item.group === group.value))
+watch(selected, item => { if (item) group.value = item.group })
+function shuffle() {
+  const choices = covers.filter(item => item.key !== props.draft.coverKey)
+  const next = choices[Math.floor(Math.random() * choices.length)]
+  if (next) choose('coverKey', next.key)
+}
+function choose(key: string, value: string | null) {
+  if (!props.disabled) props.draft[key] = value
+}
+</script>
+<template>
+  <view v-if="project">
+    <view class="preview ui-section" :style="{ backgroundColor: project.color }">
+      <image v-if="cover(project.coverKey)" class="backdrop" :src="cover(project.coverKey)" mode="aspectFill" />
+      <view class="preview-label ui-pad-sm"><image class="mark" :src="glyph(project.icon)" />
+        <text class="preview-text">{{ project.name.trim() || '项目名称' }}</text>
+      </view>
+    </view>
+    <text class="label" :class="themeClass('label')">项目图标</text>
+    <view class="picks ui-section">
+      <view v-for="item in glyphs" :key="item.key" class="pick" role="button" :aria-label="'图标' + item.name" :aria-pressed="project.icon === item.key"
+        :style="{ borderColor: project.icon === item.key ? themePalette().accentColor : 'transparent' }" @click="choose('icon', item.key)">
+        <view class="swatch" :style="{ backgroundColor: project.color }"><image class="mark" :src="item.src" /></view>
+      </view>
+    </view>
+    <text class="label" :class="themeClass('label')">项目标识色</text>
+    <view class="picks ui-section">
+      <view v-for="item in swatches" :key="item[0]" class="pick" role="button" :aria-label="item[1]" :aria-pressed="project.color === item[0]" @click="choose('color', item[0])">
+        <view class="swatch" :style="{ backgroundColor: item[0] }">
+          <AppIcon v-if="project.color === item[0]" name="ant-design:check-outlined" color="#ffffff" :size="16" />
+        </view>
+      </view>
+    </view>
+  </view>
+  <view class="ui-section">
+    <view class="cover-header">
+      <text class="cover-label" :class="themeClass('cover-label')">{{ project ? '项目封面' : '卡片封面' }}</text>
+      <view v-if="selected" role="button" class="mini" :aria-label="'定位封面' + selected.name" @click="group = selected.group">
+        <image class="small" :src="selected.src" mode="aspectFill" />
+        <text class="caption" :class="themeClass('caption')">{{ selected.name }}</text>
+      </view>
+      <view class="space" />
+      <view role="button" class="mini" aria-label="无封面" :aria-pressed="!draft.coverKey" @click="choose('coverKey', null)">
+        <text class="caption" :class="themeClass('caption')" :style="!draft.coverKey ? { color: themePalette().accentColor } : {}">无封面</text>
+      </view>
+      <view role="button" class="mini" aria-label="随机封面" @click="shuffle">
+        <AppIcon name="ant-design:reload-outlined" :size="14" :color="themePalette().accentColor" />
+        <text class="caption" :style="{ color: themePalette().accentColor }">随机</text>
+      </view>
+    </view>
+    <view class="picks groups" :class="themeClass('groups')">
+      <view v-for="name in coverGroups" :key="name" class="tab" role="button" :aria-label="name" :aria-pressed="group === name"
+        :style="group === name ? { backgroundColor: themePalette().surfaceColor } : {}" @click="group = name">
+        <text class="caption" :class="themeClass('caption')" :style="group === name ? { color: themePalette().accentColor } : {}">{{ name }}</text>
+      </view>
+    </view>
+    <view class="picks">
+      <view v-for="item in visible" :key="item.key" class="cover" role="button" :aria-label="item.name" :aria-pressed="draft.coverKey === item.key"
+        @click="choose('coverKey', item.key)">
+        <view class="frame" :style="{ borderColor: draft.coverKey === item.key ? themePalette().accentColor : 'transparent' }">
+          <image class="thumbnail" mode="aspectFill" :src="item.src" />
+        </view>
+        <text class="caption" :class="themeClass('caption')" :style="draft.coverKey === item.key ? { color: themePalette().accentColor } : {}">{{ item.name }}</text>
+      </view>
+    </view>
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../../../styles/typography' as *;
+@use '../../../styles/spacing.scss';
+@use '../../../styles/theme-tokens' as *;
+@use '../../../styles/spacing-tokens' as *;
+.label { @include type-style('label'); color: #27272a; margin-bottom: $space-fieldLabel; }
+.label-dark { color: #eeeeef; }
+.picks { flex-direction: row; flex-wrap: wrap; }
+.pick { box-sizing: border-box; min-width: $space-controlMin; width: 12.5%; height: $space-controlMin; border-radius: 10px; align-items: center; justify-content: center; border: $space-micro solid transparent; }
+@media (max-width: 490px) { .pick { width: 25%; } }
+.cover-header, .mini { flex-direction: row; align-items: center; min-height: $space-controlMin; gap: $space-detail; }
+.cover-header { flex-wrap: wrap; gap: $space-inline; }
+.mini { min-width: $space-controlMin; justify-content: center; }
+.cover-label { @include type-style('label'); color: #27272a; }
+.cover-label-dark { color: #eeeeef; }
+.small { width: 28px; height: 16px; border-radius: 4px; }
+.space { flex: 1; }
+.caption { @include type-style('caption'); color: $theme-text-secondary-light; }
+.caption-dark { color: $theme-text-secondary-dark; }
+.groups { background-color: $theme-page-light; border-radius: 10px; padding: $space-detail; }
+.groups-dark { background-color: $theme-page-dark; }
+.tab { width: 25%; min-height: $space-compactRowMin; border-radius: 7px; align-items: center; justify-content: center; }
+.cover { width: 25%; align-items: center; margin-top: $space-fieldLabel; }
+.frame { width: 98%; padding: $space-micro; border: $space-micro solid transparent; box-sizing: border-box; border-radius: 10px; }
+.thumbnail { width: 100%; height: 40px; border-radius: 6px; }
+.swatch { width: 30px; height: 30px; border-radius: 10px; align-items: center; justify-content: center; }
+.mark { width: 19px; height: 19px; }
+.preview { height: 108px; align-items: flex-start; justify-content: flex-end; overflow: hidden; border-radius: 14px; position: relative; }
+.backdrop { position: absolute; width: 100%; height: 100%; top: 0; left: 0; }
+.preview-label { flex-direction: row; align-items: center; border-radius: 10px; background-color: rgba(20,25,38,.65); gap: $space-inline; margin: $space-card; max-width: 90%; }
+.preview-text { flex-shrink: 1; @include type-style('body-strong'); color: #ffffff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>

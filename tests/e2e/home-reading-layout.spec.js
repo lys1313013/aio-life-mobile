@@ -44,7 +44,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       '/api/menu/visuals': { menus: [], cards: {} },
       '/api/auth/secondary-lock/menus': [], '/api/menu/all': [],
       '/api/quick-nav/candidates': [{ path: '/my-hub/read-record' }],
-      '/api/quick-nav/my': [], '/api/dashboard/tasks': [], '/api/thought/dashboard': [], '/api/taskDetails/watched': [],
+      '/api/quick-nav/my': [], '/api/dashboard/tasks': [], '/api/thought/dashboard': [], '/api/tasks/watched': [],
     };
     apiMock({
       ...Object.fromEntries(Object.entries(data).map(([path, value]) => ['GET ' + path, { json: { code: 0, message: null, data: value } }])),

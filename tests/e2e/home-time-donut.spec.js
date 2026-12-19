@@ -419,7 +419,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     });
     await setup(page, {
       '/home/cards': cards,
-      '/taskDetails/watched': [],
+      '/tasks/watched': [],
       '/thought/dashboard': [{ id: 'layout-thought', content: '用于检查滚动和重排后的圆环位置', createTime: '2026-10-06 10:00' }],
     });
     const scroller = page.locator('.dashboard-scroll > .uni-scroll-view > .uni-scroll-view');

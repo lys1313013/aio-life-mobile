@@ -1,3 +1,4 @@
+const { task: mockTask } = require('./task-fixture');
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
 const { dashboardFixture } = require('./fixtures.js');
@@ -75,7 +76,7 @@ test('空账号不伪造统计和记录，不请求未绑定 GitHub，手机可�
   let github = 0;
   await setup(page, async (route, path) => {
     if (path === '/api/github/recent-commits') github++;
-    const empty = { '/api/dashboard/tasks': [], '/api/quick-nav/my': [], '/api/thought/dashboard': [], '/api/taskDetails/watched': [], '/api/exerciseRecord/dashboardSummary': { days: [] }, '/api/timeRecord/query': [] };
+    const empty = { '/api/dashboard/tasks': [], '/api/quick-nav/my': [], '/api/thought/dashboard': [], '/api/tasks/watched': [], '/api/exerciseRecord/dashboardSummary': { days: [] }, '/api/timeRecord/query': [] };
     if (path in empty) { await route.fulfill({ json: { code: 0, data: empty[path] } }); return true; }
   });
   await expect(page.getByText('今日暂无记录')).toBeVisible();
@@ -107,16 +108,16 @@ test('运动分页失败保留已有记录，重试使用同一游标', async ({
 });
 
 test('首页关注待办失败可重试，完成保留到刷新且可取消完成',async({page})=>{
-  let fail=true,reads=0;const writes=[];const detail={id:'9223372036854775807',taskId:'9223372036854775806',content:'模拟关注待办',isCompleted:0};
+  let fail=true,reads=0;const writes=[];const detail=mockTask({title:'模拟关注待办',isStarred:1,status:1});
   await page.route(new URL('/api/**',test.info().project.use.baseURL).href,async route=>{
     const path=new URL(route.request().url()).pathname;let data=dashboardFixture(path);
     if(path==='/api/auth/login')data={accessToken:'dashboard-action-fixture'};
     if(path==='/api/user/info')data={id:'fixture-user',nickname:'模拟首页'};
-    if(path==='/api/taskDetails/watched'){reads++;data=detail.isCompleted===1?[]:[detail]}
-    if(path==='/api/taskDetails'&&route.request().method()==='PUT'){
+    if(path==='/api/tasks/watched'){reads++;data=detail.status===2?[]:[detail]}
+    if(path==='/api/tasks/'+detail.id+'/state'&&route.request().method()==='PUT'){
       const payload=route.request().postDataJSON();writes.push(payload);
       if(fail)return route.fulfill({json:{code:1,message:'模拟更新失败'}});
-      detail.isCompleted=payload.isCompleted;data=true;
+      detail.status=payload.status;detail.version++;data=detail;
     }
     return route.fulfill({json:{code:0,data:data??[]}});
   });
@@ -124,22 +125,25 @@ test('首页关注待办失败可重试，完成保留到刷新且可取消完�
   await page.getByRole('button',{name:'完成待办',exact:true}).click();await expect(page.getByRole('button',{name:'重试待办：模拟更新失败',exact:true})).toBeVisible();
   fail=false;await page.getByRole('button',{name:'重试待办：模拟更新失败',exact:true}).click();await page.getByRole('button',{name:'完成待办',exact:true}).click();
   await expect(page.getByRole('button',{name:'标记未完成',exact:true})).toBeVisible();
+  await expect(page.locator('.task-check')).toHaveAttribute('aria-disabled','false');
   expect(reads).toBe(2);
-  await expect(page.locator('.task-copy .completed')).toHaveText(detail.content);
-  expect(writes.at(-1)).toEqual({id:'9223372036854775807',isCompleted:1});
+  await expect(page.locator('.task-copy .completed')).toHaveText(detail.title);
+  await expect.poll(()=>writes.at(-1)).toEqual({version:1,status:2});
   await page.getByRole('button',{name:'标记未完成',exact:true}).click();
   await expect(page.getByRole('button',{name:'完成待办',exact:true})).toBeVisible();
-  expect(writes.at(-1)).toEqual({id:'9223372036854775807',isCompleted:0});
+  await expect.poll(()=>writes.at(-1)).toEqual({version:2,status:1});
+  await expect(page.locator('.task-check')).toHaveAttribute('aria-disabled','false');
   expect(reads).toBe(2);
   const home=page.url();
   await page.getByRole('button',{name:'编辑待办 模拟关注待办',exact:true}).click();
   const editor=page.getByRole('dialog',{name:'编辑待办',exact:true});
   await expect(editor).toBeVisible();
-  await expect(editor.getByRole('textbox',{name:'内容',exact:true})).toHaveValue(detail.content);
+  await expect(editor.getByRole('textbox',{name:'内容',exact:true})).toHaveValue(detail.title);
   await expect(page).toHaveURL(home);
   await editor.getByRole('button',{name:'取消',exact:true}).click();
   await page.getByRole('button',{name:'完成待办',exact:true}).click();
   await expect(page.getByRole('button',{name:'标记未完成',exact:true})).toBeVisible();
+  await expect(page.locator('.task-check')).toHaveAttribute('aria-disabled','false');
   expect(reads).toBe(2);
   await page.getByRole('button',{name:'刷新待办',exact:true}).click();
   await expect(page.getByRole('button',{name:'编辑待办 模拟关注待办',exact:true})).toHaveCount(0);

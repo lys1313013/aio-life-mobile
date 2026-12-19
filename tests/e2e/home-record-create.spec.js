@@ -1,3 +1,4 @@
+const { task: mockTask } = require('./task-fixture');
 const { test, expect } = require('./support/test');
 const { waitForMotion } = require('./support/motion');
 const { dashboardFixture } = require('./fixtures.js');
@@ -5,14 +6,14 @@ const { dashboardFixture } = require('./fixtures.js');
 async function setup(page) {
   const state = { calls: {}, writes: [], failSave: false, failTypes: false, failThought: false, holdSave: null, holdTypes: null };
   state.thought = { id: '1', content: '模拟完整闪念', isPinned: 1, hiddenContent: true, remark: '原有备注' };
-  state.task = { id: '9223372036854775806', taskId: '9223372036854775805', content: '模拟关注待办', priority: 20, isCompleted: 0, isStarred: 1, startTime: '2026-10-03 09:00:00', endTime: '2026-10-03 10:00:00' };
+  state.task = mockTask({ id: '9223372036854775806', title: '模拟关注待办', priority: 0, isStarred: 1, plannedDate: '2026-10-03', startTime: '2026-10-03 09:00:00', endTime: '2026-10-03 10:00:00' });
   await page.route(/^http:\/\/127\.0\.0\.1:\d+\/api\//, async route => {
     const request = route.request(), path = new URL(request.url()).pathname;
     state.calls[path] = (state.calls[path] || 0) + 1;
     let data = dashboardFixture(path) ?? [];
     if (path === '/api/auth/login') data = { accessToken: 'home-create-fixture' };
     if (path === '/api/user/info') data = { id: '1', nickname: '模拟用户' };
-    if (path === '/api/taskDetails/watched') data = [state.task];
+    if (path === '/api/tasks/watched') data = [state.task];
     if (path === '/api/thought/query') {
       if (state.failThought) return route.fulfill({ json: { code: 1, message: '模拟闪念加载失败' } });
       data = { items: [state.thought], total: 1 };
@@ -29,12 +30,11 @@ async function setup(page) {
       ] };
     }
     if ((request.method() === 'POST' && ['/api/thought', '/api/exerciseRecord'].includes(path)) ||
-      (request.method() === 'PUT' && ['/api/thought/1', '/api/taskDetails'].includes(path)) ||
-      (request.method() === 'POST' && path.startsWith('/api/taskDetails/unstar/'))) {
+      (request.method() === 'PUT' && ['/api/thought/1', '/api/tasks/' + state.task.id].includes(path))) {
       state.writes.push({ path, body: request.postDataJSON() });
       if (state.holdSave) await state.holdSave;
       if (state.failSave) return route.fulfill({ json: { code: 1, message: '模拟保存失败' } });
-      data = true;
+      data = path === '/api/tasks/' + state.task.id ? { ...state.task, ...request.postDataJSON(), version: 2 } : true;
     }
     await route.fulfill({ json: { code: 0, data } });
   });
@@ -114,7 +114,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect.poll(() => state.calls['/api/dashboard/card/EXERCISE']).toBe(before['/api/dashboard/card/EXERCISE'] + 1);
     expect(state.writes[1].body).toMatchObject({ exerciseTypeId: '9223372036854775806', exerciseCount: 12, description: '模拟运动备注' });
     expect(state.writes[1].body.exerciseDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    for (const path of ['/api/dashboard/tasks', '/api/timeRecord/query', '/api/taskDetails/watched']) expect(state.calls[path]).toBe(before[path]);
+    for (const path of ['/api/dashboard/tasks', '/api/timeRecord/query', '/api/tasks/watched']) expect(state.calls[path]).toBe(before[path]);
     expect(state.calls['/api/thought/query']).toBeUndefined();
     expect(state.calls['/api/exerciseRecord/query']).toBeUndefined();
   });
@@ -207,7 +207,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.getByRole('button', { name: '编辑待办 模拟关注待办', exact: true }).click();
     const task = page.getByRole('dialog', { name: '编辑待办', exact: true });
     await expect(task).toBeVisible();
-    await expect(task.getByText('2026-10-03', { exact: true })).toHaveCount(2);
+    await expect(task.getByText('2026-10-03', { exact: true })).toHaveCount(1);
     await expect(task.getByText('09:00', { exact: true })).toBeVisible();
     await expect(task.getByText('10:00', { exact: true })).toBeVisible();
     await expect(page).toHaveURL(home);
@@ -222,12 +222,13 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await task.getByRole('button', { name: '保存', exact: true }).click();
     await expect(task).toHaveCount(0);
     await expect(page.getByRole('button', { name: '编辑待办 已编辑的模拟待办', exact: true })).toHaveCount(0);
-    expect(state.writes[1]).toEqual({ path: '/api/taskDetails', body: {
-      id: state.task.id, taskId: state.task.taskId, content: '已编辑的模拟待办', priority: 20,
-      startTime: state.task.startTime, endTime: state.task.endTime,
+    expect(state.writes[1]).toEqual({ path: '/api/tasks/' + state.task.id, body: {
+      title: '已编辑的模拟待办', version: 1, priority: 0, isStarred: 0, status: 0, projectId: '8',
+      plannedDate: '2026-10-03', startTime: state.task.startTime, endTime: state.task.endTime,
+      dueDate: null, remark: null, coverKey: null, steps: [{ id: '7', title: '模拟步骤', isCompleted: 0 }],
     } });
-    expect(state.writes[2].path).toBe('/api/taskDetails/unstar/' + state.task.id);
-    for (const path of ['/api/dashboard/tasks', '/api/timeRecord/query', '/api/taskDetails/watched']) expect(state.calls[path]).toBe(before[path]);
+    expect(state.writes).toHaveLength(2);
+    for (const path of ['/api/dashboard/tasks', '/api/timeRecord/query', '/api/tasks/watched']) expect(state.calls[path]).toBe(before[path]);
     expect(state.calls['/api/tasks']).toBeUndefined();
     await expect(page).toHaveURL(home);
   });

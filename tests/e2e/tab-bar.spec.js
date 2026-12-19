@@ -1,3 +1,4 @@
+const { task: mockTask } = require('./task-fixture');
 const { test, expect } = require('./support/test');
 const { waitForMotion } = require('./support/motion');
 const { dashboardFixture } = require('./fixtures');
@@ -28,8 +29,8 @@ async function openHome(page, apiMock, width, colorScheme) {
     },
     'GET /api/quick-nav/candidates': ok(links),
     'GET /api/menu/preferences': ok({ menus: links.map(link => ({ id: link.menuId, title: link.title, children: [] })), hiddenMenuIds: [] }),
-    'GET /api/taskDetails/watched': ok(['整理本周阅读笔记', '晚饭后散步', '准备周末出行清单'].map((content, i) =>
-      ({ id: String(i + 1), content, taskName: '日常计划' }))),
+    'GET /api/tasks/watched': ok(['整理本周阅读笔记', '晚饭后散步', '准备周末出行清单'].map((content, i) =>
+      mockTask({ id: String(i + 1), title: content, isStarred: 1, projectName: '日常计划' }))),
   };
   for (const name of [
     'message/unread-count', 'auth/secondary-lock/menus', 'menu/visuals', 'dashboard/tasks',

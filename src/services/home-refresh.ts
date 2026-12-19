@@ -24,7 +24,7 @@ export function invalidateHomeAfterWrite(path: string, method: string) {
     thought: ['thoughts'],
     memo: ['memo'], 'b-video': ['video'], device: ['device'],
     income: ['finance', 'income'], expense: ['finance', 'expense', 'device'],
-    taskDetails: ['watched'], tasks: ['watched'], taskColumn: ['watched'],
+    tasks: ['watched'],
     'quick-nav': ['links'],
     goals: ['goal'], anniversaryRecords: ['anniversary'],
     'read-record': ['read'], movie: ['movie'], membership: ['member'],

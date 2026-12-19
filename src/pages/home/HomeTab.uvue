@@ -71,6 +71,7 @@ import type {
 } from '../../services/dashboard.ts'
 import TimeRecordEditor from '../../components/TimeRecordEditor.uvue'
 import RecordCreateModal from './RecordCreateModal.uvue'
+import { newestFirst, priorities } from '../../services/task-model.ts'
 import WatchedTaskEditModal from './WatchedTaskEditModal.uvue'
 import { takeRecordChange } from '../../services/time-changes.ts'
 import { shiftDate } from '../../services/time-format.ts'
@@ -244,6 +245,8 @@ function quickNavSaved(items: QuickLink[]) {
 }
 const thoughts = ref<Thought[]>([])
 const watched = ref<WatchedTask[]>([])
+const taskBusy = ref<Record<string, boolean>>({})
+const priorStatus = new Map<string, number>()
 const exercise = ref<ExercisePage>({ days: [] })
 const commits = ref<Commit[]>([])
 const time = ref(timeSummary([], []))
@@ -470,7 +473,7 @@ watch(() => session.token, () => {
   preferencesRevision = profileRevision = overviewRevision = -1
   for (const key of Object.keys(cardRevisions)) delete cardRevisions[key]
   for (const key of Object.keys(states)) { states[key].loading = false; states[key].error = ''; states[key].loaded = false; states[key].locked = false; states[key].revision = -1 }
-  savedQuickLinks.value = []; thoughts.value = []; watched.value = []; commits.value = []
+  savedQuickLinks.value = []; thoughts.value = []; watched.value = []; priorStatus.clear(); taskBusy.value = {}; commits.value = []
   exercise.value = { days: [] }; time.value = timeSummary([], [])
 }, { flush: 'sync' })
 
@@ -517,7 +520,7 @@ function lockSection(key: string) {
   Object.assign(states[key], { loaded: true, locked: true, loading: false, error: '', revision: -1 })
   if (key === 'time') { time.value = timeSummary([], []); timeDate.value = ''; selectedTimeDate.value = ''; clearTimeDays(); timeSwipe.cancel(); timeEditor.value = null }
   if (key === 'thoughts') { thoughts.value = []; if (recordCreateKind.value === 'think') { recordCreateKind.value = null; thoughtEditId.value = '' } }
-  if (key === 'watched') { watched.value = []; watchedEditor.value = null }
+  if (key === 'watched') { watched.value = []; priorStatus.clear(); taskBusy.value = {}; watchedEditor.value = null }
   if (key === 'exercise') { exercise.value = { days: [] }; if (recordCreateKind.value === 'exercise') recordCreateKind.value = null }
   if (key === 'commits') { commits.value = []; githubProfile.value = '' }
   if (key === 'links') savedQuickLinks.value = []
@@ -548,7 +551,7 @@ function syncHomeSchedule() {
   for (const [key, seconds] of Object.entries(homeSectionRefreshSeconds)) {
     homeScheduler.set('section.' + key, sectionEnabled(key) && !states[key].locked
       && (key !== 'commits' || githubBound.value) ? seconds : 0, () => {
-      if (!orderDisabled.value && !taskBusy.value && !timeEditor.value && !recordCreateKind.value && !watchedEditor.value) return loadSection(key)
+      if (!orderDisabled.value && !Object.keys(taskBusy.value).length && !timeEditor.value && !recordCreateKind.value && !watchedEditor.value) return loadSection(key)
     })
   }
   for (const type of Object.keys(cardRevisions)) {
@@ -825,7 +828,10 @@ async function loadSection(key: string, force = false, timeMode?: 'reuse-preload
     }
     if (key === 'watched') {
       const data = await getWatched()
-      if (accept() && editVersion === editVersions.watched) watched.value = data
+      if (accept() && editVersion === editVersions.watched && !Object.keys(taskBusy.value).length) {
+        watched.value = data
+        priorStatus.clear()
+      }
     }
     if (key === 'exercise') {
       const data = await getExercises()
@@ -914,12 +920,9 @@ function viewCommit(commit: Commit) {
     confirmText: linked ? '查看提交' : '关闭', success: result => { if (linked && result.confirm) openExternalLink(commit.commitUrl!) } })
 }
 function taskTimeRange(task: WatchedTask) {
-  const label = (value?: string | null) => {
-    if (!value) return ''
-    const match = value.match(/^\d{4}-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/)
-    return match ? Number(match[1]) + '/' + Number(match[2]) + ' ' + match[3] + ':' + match[4] : value
-  }
-  return [label(task.startTime), label(task.endTime)].filter(Boolean).join(' - ')
+  const date = (value?: string | null) => value ? value.slice(5).split('-').map(Number).join('/') : ''
+  const clock = [task.startTime, task.endTime].filter(Boolean).map(value => value!.slice(11, 16)).join(' - ')
+  return [date(task.plannedDate), clock, task.dueDate ? '截止 ' + date(task.dueDate) : ''].filter(Boolean).join(' ')
 }
 function openOverviewLink(item: OverviewCard, destination?: string) {
   // 与 Web 一致：未配置链接的图标/标题和卡片正文都只刷新当前卡片。
@@ -932,16 +935,18 @@ function openOverviewLink(item: OverviewCard, destination?: string) {
   if (destination === 'action:open-exercise-modal') { openBusinessLink('/record/exercise'); return }
   openBusinessLink(destination)
 }
-const taskBusy = ref('')
-function openWatched(task: WatchedTask) { if (!taskBusy.value) watchedEditor.value = { ...task } }
+function openWatched(task: WatchedTask) { if (!taskBusy.value[task.id]) watchedEditor.value = { ...task } }
 function openThought(thought: Thought) { thoughtEditId.value = thought.id; recordCreateKind.value = 'think' }
 function addThought() { thoughtEditId.value = ''; recordCreateKind.value = 'think' }
 function addExercise() { recordCreateKind.value = 'exercise' }
 function handleWatchedSaved(task: WatchedTask) {
   editVersions.watched++
+  sectionVersions.watched = (sectionVersions.watched || 0) + 1
+  states.watched.loading = false
+  states.watched.revision = homeDataRevision('watched')
   watched.value = watched.value.map(item => item.id === task.id ? task : item)
-    .filter(item => item.isStarred !== 0)
-    .sort((a, b) => (a.priority ?? 10) - (b.priority ?? 10) || (a.sort ?? 0) - (b.sort ?? 0) || a.id.length - b.id.length || a.id.localeCompare(b.id))
+    .filter(item => item.isStarred === 1)
+    .sort((a, b) => b.priority - a.priority || newestFirst(a, b))
   watchedEditor.value = null
 }
 function handleThoughtDeleted(id: string) {
@@ -967,25 +972,35 @@ function handleRecordCreated(savedThought) {
   }
 }
 async function completeWatched(task: WatchedTask) {
-  if (taskBusy.value) return
-  taskBusy.value = task.id
+  const pending = taskBusy.value
+  if (pending[task.id]) return
+  pending[task.id] = true
   states.watched.error = ''
   const token = session.token
   const generation = homeGeneration
-  const isCompleted = task.isCompleted === 1 ? 0 : 1
+  const status = task.status === 2 ? (priorStatus.get(task.id) ?? 0) : 2
+  const replace = (next: WatchedTask) => {
+    watched.value = watched.value.map(item => item.id === task.id ? next : item)
+  }
+  const valid = () => isCurrent(token) && generation === homeGeneration && pending === taskBusy.value
+  replace({ ...task, status })
+  editVersions.watched++
   try {
-    await request('/taskDetails', 'PUT', { id: task.id, isCompleted })
-    if (!isCurrent(token) || generation !== homeGeneration) return
-    // 保留条目到下一次刷新，并阻止旧查询及其 finally 触发补刷。
+    const saved = await request<WatchedTask>('/tasks/' + task.id + '/state', 'PUT', { version: task.version, status })
+    if (!valid()) { if (pending === taskBusy.value) replace(task); return }
+    // 完成后原位保留到刷新。在此之前允许恢复原阶段。
+    if (status === 2) priorStatus.set(task.id, task.status)
+    else priorStatus.delete(task.id)
     sectionVersions.watched = (sectionVersions.watched || 0) + 1
     editVersions.watched++
     states.watched.loading = false
     states.watched.revision = homeDataRevision('watched')
-    watched.value = watched.value.map(item => item.id === task.id ? { ...item, isCompleted } : item)
+    replace(saved)
   } catch (error) {
-    if (isCurrent(token) && generation === homeGeneration) states.watched.error = error.message
+    if (pending === taskBusy.value) replace(task)
+    if (valid()) states.watched.error = error.message
   } finally {
-    taskBusy.value = ''
+    delete pending[task.id]
   }
 }
 
@@ -1176,8 +1191,8 @@ function trendLines(points) {
                   v-for="task in watched"
                   :key="task.id"
                   class="list-row task-row ui-pad-sm"
-                  ><button hover-class="none" role="button" class="task-check ui-type-body" :aria-label="task.isCompleted === 1 ? '标记未完成' : '完成待办'" :aria-busy="taskBusy === task.id" :loading="taskBusy === task.id" :disabled="!!taskBusy" @click="completeWatched(task)"><CategoryIcon v-if="taskBusy !== task.id" :icon="task.isCompleted === 1 ? 'lucide:circle-check' : 'lucide:circle'" :size="20" :color="task.isCompleted === 1 ? '#5b8ff9' : isDark ? '#a1a1aa' : '#71717a'" /></button><view class="task-copy" role="button" :aria-label="'编辑待办 '+task.content" @click="openWatched(task)"
-                    ><view class="task-main"><text v-if="task.priority === 1 || task.priority === 10 || task.priority === 20" class="task-priority" :class="task.priority === 1 ? 'priority-high' : task.priority === 10 ? 'priority-medium' : 'priority-low'">{{ task.priority === 1 ? '高' : task.priority === 10 ? '中' : '低' }}</text><text class="body-text" :class="[{ completed: task.isCompleted === 1 }, themeClass('body-text')]">{{ task.content }}</text></view><text v-if="task.taskName" class="tag" :class="themeClass('tag')">{{ task.taskName }}</text><text v-if="task.startTime || task.endTime" class="task-dates" :class="themeClass('task-dates')">{{ taskTimeRange(task) }}</text></view
+                  ><button hover-class="none" role="button" class="task-check ui-type-body" :aria-label="task.status === 2 ? '标记未完成' : '完成待办'" :aria-disabled="!!taskBusy[task.id]" @click="completeWatched(task)"><CategoryIcon :icon="task.status === 2 ? 'lucide:circle-check' : 'lucide:circle'" :size="20" :color="task.status === 2 ? '#5b8ff9' : isDark ? '#a1a1aa' : '#71717a'" /></button><view class="task-copy" role="button" :aria-label="'编辑待办 '+task.title" @click="openWatched(task)"
+                    ><view class="task-main"><text class="task-priority" :class="task.priority === 2 ? 'priority-high' : task.priority === 1 ? 'priority-medium' : 'priority-low'">{{ priorities[task.priority] }}</text><text class="body-text" :class="[{ completed: task.status === 2 }, themeClass('body-text')]">{{ task.title }}</text></view><text v-if="task.projectName" class="tag" :class="themeClass('tag')">{{ task.projectName }}</text><text v-if="task.plannedDate || task.dueDate" class="task-dates" :class="themeClass('task-dates')">{{ taskTimeRange(task) }}</text></view
                   ></view
                 ></scroll-view
               ></DashboardSection

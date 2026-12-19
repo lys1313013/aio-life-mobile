@@ -1,0 +1,30 @@
+<script setup lang="ts">
+import FormField from './FormField.uvue'
+import MobileButton from './MobileButton.uvue'
+import { setClock, setPlan, type TaskDraft } from '../services/task-model.ts'
+const props = defineProps<{ draft: TaskDraft; disabled?: boolean }>()
+const clocks = [{ key: 'startTime', label: '开始时间' }, { key: 'endTime', label: '结束时间' }] as const
+function setDue(value: string) { props.draft.dueDate = value || null }
+</script>
+<template>
+  <view class="schedule-row">
+    <FormField compact stretch kind="date" label="计划日期" placeholder="未排期" clear-label="清空排期" :model-value="draft.plannedDate || ''" :disabled="disabled" @update:model-value="setPlan(draft, $event)" />
+    <FormField compact stretch kind="date" label="截止日期" placeholder="不限" clear-label="清空截止日期" :model-value="draft.dueDate || ''" :disabled="disabled" @update:model-value="setDue" />
+  </view>
+  <text v-if="draft.plannedDate && draft.dueDate && draft.plannedDate > draft.dueDate" class="schedule-warning">计划日期晚于截止日期</text>
+  <view v-if="draft.plannedDate" class="schedule-row">
+    <view v-for="clock in clocks" :key="clock.key" class="clock-row">
+      <FormField compact stretch :label="clock.label" kind="time" :model-value="draft[clock.key]?.slice(11,16) || ''"
+        :disabled="disabled || (clock.key === 'endTime' && !draft.startTime)" @update:model-value="setClock(draft, clock.key, $event)" />
+      <MobileButton v-if="draft[clock.key]" variant="ghost" :label="'清空' + clock.label" icon="ant-design:close-outlined" :disabled="disabled" @click="setClock(draft, clock.key, '')" />
+    </view>
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../styles/spacing-tokens' as *;
+@use '../styles/typography' as *;
+// 首页与任务分包共用，按 spacing 的字段行规则排列，避免引入整套工具类。
+.schedule-row { display: flex; flex-direction: row; gap: $space-inline; margin-bottom: $space-form; }
+.clock-row { flex: 1; min-width: 0; flex-direction: row; align-items: flex-end; }
+.schedule-warning { @include type-style('caption'); color: #ca652e; }
+</style>

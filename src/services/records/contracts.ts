@@ -38,23 +38,6 @@ export function goalPayload(form, preview = false) {
   }
   return payload
 }
-export function taskPayload(form, kind) {
-  const field = kind === 'column' ? 'title' : 'content'
-  if (missingRequired(kind, form, field)) throw new Error(kind === 'column' ? '请输入列名称' : '请输入任务内容')
-  const payload = { ...form, [field]: form[field].trim() }
-  if (form.id) payload.id = recordId(form.id)
-  if (kind === 'task' && (!form.id || form.columnId != null)) payload.columnId = recordId(form.columnId)
-  if (kind === 'detail' && (!form.id || form.taskId != null)) payload.taskId = recordId(form.taskId)
-  if (kind === 'detail' && ![1, 10, 20].includes(Number(form.priority))) throw new Error('请选择优先级')
-  if (payload.startTime && payload.endTime && payload.endTime < payload.startTime) throw new Error('结束时间不能早于开始时间')
-  return payload
-}
-export function reordered(items, id, offset, kind) {
-  const copy = items.slice(); const index = copy.findIndex(item => item.id === id); const next = index + offset
-  if (index < 0 || next < 0 || next >= copy.length) return null
-  const item = copy.splice(index, 1)[0]; copy.splice(next, 0, item)
-  return { items: copy, payload: copy.map((row, position) => kind === 'detail' ? { id: recordId(row.id), sortOrder: position + 1 } : kind === 'task' ? { id: recordId(row.id), columnId: recordId(row.columnId), sortOrder: position + 1 } : { id: recordId(row.id), sortOrder: position + 1 }) }
-}
 export function goalDateRange(type, now = new Date()) {
   let start = new Date(now.getFullYear(), now.getMonth(), now.getDate()), end = new Date(start)
   if (type === 2) { start.setDate(start.getDate() - start.getDay()); end = new Date(start); end.setDate(end.getDate() + 6) }

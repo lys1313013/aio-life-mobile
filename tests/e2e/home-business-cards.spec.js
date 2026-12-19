@@ -14,7 +14,7 @@ async function setup(page, { locked = false, failMore = false, readAccess = true
     '/auth/secondary-lock/menus': locked ? ['read-menu'] : [],
     '/menu/all': [{ path: '/my-hub/read-record', meta: { menuId: 'read-menu' } }],
     '/quick-nav/candidates': ['/task-center/goal', '/my-hub/anniversary', '/my-hub/read-record', '/membership', '/my-hub/movie'].map(path => ({ path })),
-    '/dashboard/tasks': [], '/quick-nav/my': [], '/thought/dashboard': [], '/taskDetails/watched': [],
+    '/dashboard/tasks': [], '/quick-nav/my': [], '/thought/dashboard': [], '/tasks/watched': [],
     '/exerciseRecord/dashboardSummary': { days: [] }, '/timeTrackerCategory/list': [], '/timeRecord/query': [],
     '/goals': [{ id: '9223372036854775801', title: '固定目标', type: 1, content: '保留行动计划', tags: ['运动'], status: 'on_hold', isPinned: 1, targetValue: 12, currentValue: 3 }],
     '/anniversaryRecords': [], '/membership/list': [], '/movie/page': { items: [], total: 0 },
