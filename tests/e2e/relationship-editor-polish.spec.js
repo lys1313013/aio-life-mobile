@@ -118,7 +118,7 @@ for (const reload of [false, true]) {
     await expect(confirmation).toHaveCount(0);
     expect(state.deleted).toBe(false);
     await remove.click();
-    await confirmation.getByRole('button', { name: '确认', exact: true }).click();
+    await confirmation.getByRole('button', { name: '确定', exact: true }).click();
     await expect(page).toHaveURL(/relationship\/index$/);
     await expect(page.getByText('暂无人物', { exact: true })).toBeVisible();
     expect(state.deleted).toBe(true);

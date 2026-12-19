@@ -4,12 +4,45 @@ import { readFile } from 'node:fs/promises';
 import { build, transform } from 'esbuild';
 const source = await readFile(new URL('../src/pages/relationship/services/relationship-layout.ts', import.meta.url), 'utf8');
 const { code } = await transform(source, { loader: 'ts', format: 'esm' });
-const { layoutGraph, layoutEdges } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+const { layoutGraph, layoutEdges, isOneWayType, relationDirection, isBidirectional } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
 const motionBundle = await build({
   entryPoints: [new URL('../src/pages/relationship/services/relationship-motion.ts', import.meta.url).pathname],
   bundle: true, format: 'esm', write: false,
 });
 const { createRelationshipMotion } = await import('data:text/javascript;base64,' + Buffer.from(motionBundle.outputFiles[0].text).toString('base64'));
+
+test('微信增量更新时，新增关系后换位的人物不能复用旧位置的按钮', () => {
+  const people = ['other', 'child', 'mother'].map(id => ({ id, name: id }));
+  const edge = { source: 'child', target: 'mother', relationType: '母亲' };
+  const initial = layoutGraph(people, [], 390, 760).nodes;
+  const sorted = layoutGraph(people, [edge], 390, 760).nodes;
+  const keys = new Set(initial.map(node => node.renderKey));
+  assert.deepEqual(sorted.map(node => node.id), ['child', 'mother', 'other']);
+  for (const [index, node] of sorted.entries()) {
+    // 同一下标坐标没变，不会出现在 setData 补丁中，换位必须使旧 key 失效。
+    assert.equal(node.x, initial[index].x);
+    assert.ok(!keys.has(node.renderKey));
+  }
+  const resized = layoutGraph(people, [edge], 768, 760).nodes;
+  assert.deepEqual(resized.map(node => node.renderKey), sorted.map(node => node.renderKey));
+  const [line] = layoutEdges(sorted, [edge])[0].segments;
+  assert.equal(line.x, sorted[0].x + sorted[0].radius);
+  assert.ok(Math.abs(line.x + line.dx - sorted[1].x + sorted[1].radius) < 1e-6);
+});
+
+test('固定单向类型在详情、保存和图谱中方向一致，其余类型可选', () => {
+  for (const relationType of ['父母', '父亲', '母亲', '子女', '老师', '学生', 'mentor', '暗恋']) {
+    assert.equal(isOneWayType(relationType), true);
+    for (const direction of [undefined, '双向', '单向']) {
+      assert.equal(relationDirection(relationType, direction), '单向');
+      assert.equal(isBidirectional({ relationType, direction }), false);
+    }
+  }
+  assert.equal(isOneWayType('朋友'), false);
+  assert.equal(relationDirection('朋友', undefined), '双向');
+  assert.equal(relationDirection('同学', '单向'), '单向');
+  assert.equal(isBidirectional({ relationType: '同学', direction: '双向' }), true);
+});
 
 for (const count of [0, 1, 2, 3, 13, 30]) {
   test(`relationship layout keeps ${count} nodes readable and IDs intact`, () => {

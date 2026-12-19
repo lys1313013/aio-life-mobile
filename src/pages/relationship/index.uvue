@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { onLoad } from '@dcloudio/uni-app';
+import GraphStylePicker from './components/GraphStylePicker.uvue';
+import GraphPreview from './components/GraphPreview.uvue';
+import { previewStyle, type ViewKey } from './services/graph-preview.ts';
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { useWindowResize } from '../../services/window-resize.ts'
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
@@ -17,6 +21,28 @@ import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import { fetchGraph } from './services/relationship.ts';
 import { useDomainPage } from '../../services/domains/page-session.ts';
 import { isDark, themeClass } from '../../services/theme.ts';
+// 临时预览沿用原路由、二级锁和数据生命周期，直达参数不改变用户偏好。
+const viewKey = ref<ViewKey | ''>('');
+const design = computed(() => previewStyle(viewKey.value));
+const picking = ref(false);
+onLoad(query => { viewKey.value = previewStyle(String(query?.view || ''))?.key || ''; });
+function showPicker() {
+  closeSearch();
+  picking.value = true;
+}
+function switchView(key: ViewKey | '') {
+  picking.value = false;
+  if (viewKey.value === key) return;
+  viewKey.value = key;
+  if (!key) {
+    fitGraph();
+    resizeGraph();
+  }
+}
+function leavePreview() {
+  if (getCurrentPages().length > 1) uni.navigateBack();
+  else switchView('');
+}
 const graph = ref<any>({ nodes: [], edges: [] }),
   keyword = ref(''),
   searchOpen = ref(false),
@@ -41,7 +67,7 @@ const viewport = ref({ left: 0, top: 48, width: initialWindow.windowWidth, heigh
 const pins = ref<Record<string, { x: number; y: number }>>({});
 const layout = computed(() => layoutGraph(graph.value.nodes, graph.value.edges, viewport.value.width, viewport.value.height));
 const graphNodes = computed(() => layout.value.nodes.map(node => ({ ...node, ...pins.value[node.id] })));
-const graphEdges = computed(() => layoutEdges(graphNodes.value, graph.value.edges));
+const graphEdges = computed(() => design.value ? [] : layoutEdges(graphNodes.value, graph.value.edges));
 const graphLabels = computed(() => graphEdges.value.filter(edge => edge.showLabel && isFocused(edge)));
 const categoryById = computed(() => new Map(graphNodes.value.map(node => [node.id, node.category])));
 const connected = computed(() => {
@@ -60,7 +86,7 @@ const showMatches = computed(() => searchOpen.value && !!keyword.value.trim());
 const motion = createRelationshipMotion();
 const dots = ref<GraphDot[]>([]);
 const reducedMotion = ref(false);
-const canAnimate = computed(() => visible.value && graphEdges.value.length > 0 && !helpOpen.value && !reducedMotion.value);
+const canAnimate = computed(() => visible.value && !picking.value && graphEdges.value.length > 0 && !helpOpen.value && !reducedMotion.value);
 let motionTimer = 0;
 let previousFrame = 0;
 let pathsChanged = false;
@@ -129,7 +155,7 @@ function resetGraph() {
 }
 async function resizeGraph() {
   await nextTick();
-  if (!instance?.proxy) return;
+  if (design.value || !instance?.proxy) return;
   uni.createSelectorQuery().in(instance.proxy).select('.topology').boundingClientRect(rect => {
     if (!rect || Array.isArray(rect) || !rect.width || !rect.height) return;
     const changed = rect.width !== viewport.value.width || rect.height !== viewport.value.height;
@@ -239,6 +265,9 @@ function openPerson(id: string) {
 function addPerson() {
   navigatePerson('/pages/relationship/person-edit');
 }
+function editPerson(id: string) {
+  navigatePerson('/pages/relationship/person-edit?id=' + encodeURIComponent(id));
+}
 function closeSearch() {
   searchFocus.value = false;
   searchOpen.value = false;
@@ -281,7 +310,7 @@ async function load() {
       if (selectedId.value && !data.nodes.some(node => node.id === selectedId.value)) selectedId.value = '';
       const firstLoad = !loaded.value;
       loaded.value = true;
-      if (firstLoad) fitGraph();
+      if (firstLoad && !design.value) fitGraph();
     }
   } catch (e) {
     if (alive && current === stamp) error.value = e.message;
@@ -309,6 +338,7 @@ useDomainPage(
     }
     graphCancel();
     closeSearch();
+    picking.value = false;
     helpOpen.value = false;
     loading.value = false;
   },
@@ -317,13 +347,21 @@ useDomainPage(
 </script>
 <template>
   <MobilePage full-bleed>
-    <PageHeader title="关系图谱" back paper :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
+    <GraphPreview v-if="design" :key="design.key" :design="design" :graph="graph" :active="visible"
+      :loading="loading" :loaded="loaded" :error="error" @switch="showPicker" @retry="load" @back="leavePreview"
+      @open="openPerson" @add="addPerson" @edit="editPerson" />
+    <PageHeader v-else title="关系图谱" back paper :content-min-width="spacing.controlMin * 1.5"
+      :actions-min-width="spacing.controlMin * 3" @back="uni.navigateBack()">
       <template #actions>
+        <button class="styles-button" hover-class="none" role="button" aria-label="试用款式" :aria-expanded="picking" @click="showPicker">
+          <text class="styles-label" :class="themeClass('styles-label')">试用款式</text>
+          <AppIcon name="lucide:chevron-down" :size="15" />
+        </button>
         <MobileButton :label="searchOpen ? '收起人物搜索' : '展开人物搜索'" icon="lucide:search" variant="ghost"
           :aria-expanded="searchOpen" @click="toggleSearch" />
       </template>
     </PageHeader>
-    <view class="graph-panel" :class="themeClass('graph-panel')" @click="closeSearch">
+    <view v-if="!design" class="graph-panel" :class="themeClass('graph-panel')" @click="closeSearch">
       <view
         class="topology"
         aria-label="关系拓扑图"
@@ -347,14 +385,14 @@ useDomainPage(
                 class="graph-arrow" :style="{ borderLeftColor: lineColor(edge) }" />
             </view>
           </view>
-          <text v-for="edge in graphLabels" :key="edge.index" class="graph-edge-label" :class="themeClass('graph-edge-label')"
+          <text v-for="(edge, index) in graphLabels" :key="index" class="graph-edge-label" :class="themeClass('graph-edge-label')"
             :style="{ left: edge.labelX + 'px', top: edge.labelY + 'px', color: relationColor(edge.relationType) }">{{ edge.relationType }}</text>
           <view v-for="(dot, index) in dots" :key="index" class="graph-light" aria-hidden="true"
             :style="{ left: (dot.x - 1.6 / zoom) + 'px', top: (dot.y - 1.6 / zoom) + 'px',
               width: 3.2 / zoom + 'px', height: 3.2 / zoom + 'px', backgroundColor: categoryColor(categoryById.get(dot.target), isDark) }" />
           <button
             v-for="node in graphNodes"
-            :key="node.id"
+            :key="node.renderKey"
             hover-class="none"
             role="button"
             class="graph-node-button"
@@ -418,8 +456,9 @@ useDomainPage(
       </view>
     </view>
     <template #fixed>
-      <FloatingActionButton full-width label="新增人物" :right="spacing.overlayBlock" :bottom="spacing.overlayBlock" @click="addPerson" />
+      <FloatingActionButton v-if="!design" full-width label="新增人物" :right="spacing.overlayBlock" :bottom="spacing.overlayBlock" @click="addPerson" />
     </template>
+    <ModalMotion><GraphStylePicker v-if="picking" :current="design?.key" @choose="switchView" @close="picking = false" /></ModalMotion>
     <ModalMotion><AdaptiveModal v-if="helpOpen" label="图谱操作说明" :max-width="380" @close="helpOpen = false">
       <text class="detail detail-ink" :class="themeClass('detail-ink')">轻点人物查看详情，拖动可调整人物位置。拖动画布可平移，双指或滚轮可缩放。</text>
     </AdaptiveModal></ModalMotion>
@@ -434,6 +473,9 @@ useDomainPage(
 @use '../../styles/spacing-tokens' as *;
 @include type-utilities('label', 'body', 'badge');
 
+.styles-button { display: flex; flex-direction: row; gap: $space-detail; align-items: center; min-height: $space-controlMin; padding: 0 $space-inline; margin: 0; @include button-background(transparent); @include borderless-button; }
+.styles-label { @include type-style('label'); color: $theme-text-secondary-light; }
+.styles-label-dark { color: $theme-text-secondary-dark; }
 .graph-panel { position: relative; flex: 1; min-height: 0; overflow: hidden; background-color: $theme-surface-light; }
 .graph-panel-dark { background-color: $theme-surface-dark; }
 .topology { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden; }

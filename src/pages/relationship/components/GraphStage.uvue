@@ -1,0 +1,261 @@
+<script setup lang="ts">
+import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { configureCanvasSurface } from '../../../services/canvas-surface.ts';
+import { useWindowResize } from '../../../services/window-resize.ts';
+import spacing from '../../../styles/spacing.json';
+import MobileButton from '../../../components/MobileButton.uvue';
+import { homeCamera, neighbourhood, placeNetwork, zoomAt } from '../services/graph-preview.ts';
+import type { GraphStyle, IndexedNetwork, Point } from '../services/graph-preview.ts';
+import { drawGraph, personAt, projectGraph } from '../services/preview-drawing.ts';
+// #ifdef MP-WEIXIN
+import { modalOpen } from '../../../services/modal-presence.ts';
+// #endif
+
+const props = defineProps<{
+  network: IndexedNetwork; design: GraphStyle; selected: string; depth: number; active: boolean;
+}>();
+const emit = defineEmits<{ pick: [id: string]; open: [id: string] }>();
+const instance = getCurrentInstance();
+const canvasId = 'relationship-stage-' + instance?.uid;
+const frame = shallowRef({ width: 0, height: 0, left: 0, top: 0 });
+const camera = shallowRef(homeCamera());
+const pins = shallowRef(new Map<string, Point>());
+const error = ref(false);
+const ready = ref(false);
+const visible = computed(() => {
+  // #ifdef MP-WEIXIN
+  if (modalOpen.value) return false;
+  // #endif
+  return props.active;
+});
+const placed = computed(() => placeNetwork(props.network, props.design.key, frame.value));
+const focus = computed(() => neighbourhood(props.network, props.selected, props.depth));
+const scene = computed(() => projectGraph(props.network, placed.value, frame.value, props.design, focus.value, camera.value, pins.value));
+const targets = computed(() => scene.value.nodes.filter(p =>
+  p.x >= 0 && p.y >= 0 && p.x <= frame.value.width && p.y <= frame.value.height)
+  // 微信按下标提交位置差异，缩放进出视口后不要复用已换位的旧按钮。
+  .map((node, index) => ({ ...node, renderKey: index + ':' + node.id })));
+let revision = 0;
+let context: any = null;
+let alive = true;
+
+function paint() {
+  if (!context || !frame.value.width || !visible.value) return;
+  try {
+    drawGraph(context, scene.value);
+    ready.value = true;
+  } catch (_) {
+    context = null;
+    error.value = true;
+  }
+}
+function fit() {
+  camera.value = homeCamera();
+}
+function reset() {
+  fit();
+  pins.value = new Map();
+}
+function zoom(factor: number, center = { x: frame.value.width/2, y: frame.value.height/2 }) {
+  camera.value = zoomAt(camera.value, factor, center);
+}
+function locate(id: string) {
+  const p = pins.value.get(id) || placed.value.find(n => n.id === id);
+  if (!p) return;
+  const scale = Math.max(1, camera.value.scale);
+  camera.value = { x: frame.value.width / 2 - p.x * scale, y: frame.value.height / 2 - p.y * scale, scale };
+}
+defineExpose({ fit, reset, zoom, locate });
+
+async function measure() {
+  const current = ++revision;
+  await nextTick();
+  if (!alive || !visible.value || !instance?.proxy) return;
+  uni.createSelectorQuery().in(instance.proxy).select('.preview-stage').boundingClientRect(rect => {
+    if (!alive || current !== revision || !visible.value) return;
+    if (!rect || Array.isArray(rect) || !rect.width || !rect.height) {
+      context = null;
+      error.value = true;
+      return;
+    }
+    const changed = rect.width !== frame.value.width || rect.height !== frame.value.height;
+    if (changed) { cancelDrag(); reset(); }
+    if (context && !changed && rect.left === frame.value.left && rect.top === frame.value.top) return;
+    frame.value = { width: rect.width, height: rect.height, left: rect.left, top: rect.top };
+    if (context && !changed) { paint(); return; }
+    context = null;
+    ready.value = false;
+    error.value = false;
+    uni.createCanvasContextAsync({
+      id: canvasId, component: instance.proxy,
+      success(canvas) {
+        if (!alive || current !== revision || !visible.value) return;
+        try {
+          context = canvas.getContext('2d');
+          configureCanvasSurface(context, rect.width, rect.height);
+          paint();
+        } catch (_) { context = null; error.value = true; }
+      },
+      fail() { if (alive && current === revision) error.value = true; },
+    });
+  }).exec();
+}
+// H5 的窗口回调有延迟，旋转、分屏时先按实际绘图区调整坐标，避免点到旧位置。
+// #ifdef WEB
+let observer: ResizeObserver | null = null;
+onMounted(() => {
+  const root = instance?.proxy?.$el;
+  if (root && typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(() => measure());
+    observer.observe(root);
+  }
+});
+onUnmounted(() => observer?.disconnect());
+// #endif
+useWindowResize(measure);
+onMounted(measure);
+watch(scene, paint);
+watch(() => props.network, () => {
+  pins.value = new Map([...pins.value].filter(([id]) => props.network.indices.has(id)));
+  if (!props.selected) fit();
+});
+watch(visible, value => {
+  if (value) measure();
+  else { revision++; context = null; ready.value = false; cancelDrag(); }
+});
+onUnmounted(() => { alive = false; revision++; context = null; });
+
+function local(input: any): Point {
+  return { x: input.clientX - frame.value.left, y: input.clientY - frame.value.top };
+}
+function wheel(event: any) {
+  if (Number.isFinite(event.deltaY)) zoom(Math.exp(-Math.max(-100, Math.min(100, event.deltaY)) * 0.0025), local(event));
+}
+let last: Point | null = null, dragged = false, dragId = '', distance = 0;
+let lastTouch = 0;
+function start(point: Point) {
+  last = point;
+  dragged = false;
+  distance = 0;
+  dragId = personAt(scene.value, point);
+}
+function move(point: Point) {
+  if (!last) return;
+  const dx = point.x - last.x, dy = point.y - last.y;
+  if (!dragged && Math.hypot(dx, dy) < spacing.inline) return;
+  dragged = true;
+  const current = camera.value;
+  const node = dragId ? pins.value.get(dragId) || placed.value.find(p => p.id === dragId) : null;
+  if (node) {
+    pins.value = new Map(pins.value).set(dragId, { x: node.x + dx / current.scale, y: node.y + dy / current.scale });
+  } else {
+    camera.value = { x: current.x + dx, y: current.y + dy, scale: current.scale };
+  }
+  last = point;
+}
+function pinch(a: Point, b: Point) {
+  const next = Math.hypot(a.x - b.x, a.y - b.y);
+  const center = { x: (a.x + b.x)/2, y: (a.y + b.y)/2 };
+  if (distance && next && last) {
+    const current = zoomAt(camera.value, next / distance, last);
+    camera.value = { ...current, x: current.x + center.x - last.x, y: current.y + center.y - last.y };
+  }
+  last = center;
+  distance = next;
+  dragged = true;
+  dragId = '';
+}
+function touchStart(event: any) {
+  const [a,b] = event.touches;
+  if (a && b) pinch(local(a), local(b));
+  else if (a) start(local(a));
+}
+function touchMove(event: any) {
+  const [a,b] = event.touches;
+  if (a && b) pinch(local(a), local(b));
+  else if (a) move(local(a));
+}
+function activate(id: string) {
+  if (id && props.selected === id) emit('open', id);
+  else emit('pick', id);
+}
+function touchEnd(event: any) {
+  if (event.touches?.length) {
+    distance = 0;
+    last = local(event.touches[0]);
+    return;
+  }
+  // 手指抬起只执行一次，忽略宿主随后合成的 click。
+  // #ifdef WEB
+  if (event.cancelable) event.preventDefault();
+  // #endif
+  lastTouch = Date.now();
+  if (last && !dragged) activate(dragId);
+  cancelDrag();
+}
+function cancelDrag() {
+  last = null;
+  distance = 0;
+  dragId = '';
+  dragged = true;
+}
+function mouseDown(event: any) {
+  if (event.button === 0 && !event.sourceCapabilities?.firesTouchEvents) {
+    lastTouch = 0;
+    start(local(event));
+  }
+}
+function mouseMove(event: any) {
+  if (last && event.buttons === 1) move(local(event));
+}
+function mouseUp() {
+  last = null;
+}
+function click(event: any, id = '') {
+  // 键盘激活不带客户区坐标，直接按可访问按钮绑定的 ID 定位。
+  if (id && event.detail === 0 && !event.clientX && !event.clientY) { activate(id); return; }
+  if (Date.now() - lastTouch < 480 || dragged) return;
+  activate(Number.isFinite(event.clientX) ? personAt(scene.value, local(event)) : id);
+}
+</script>
+
+<template>
+  <view class="preview-stage" role="group" :aria-label="design.name + '关系图，' + network.nodes.length + ' 人'"
+    @touchstart.stop="touchStart" @touchmove.stop.prevent="touchMove" @touchend.stop="touchEnd" @touchcancel.stop="cancelDrag"
+    @wheel.prevent="wheel" @mousedown="mouseDown" @mousemove="mouseMove" @mouseup="mouseUp" @mouseleave="mouseUp"
+    @click="click($event)">
+    <canvas v-if="visible" type="2d" :id="canvasId" :canvas-id="canvasId" class="preview-canvas" aria-hidden="true" />
+    <template v-if="ready && !error">
+      <button v-for="node in targets" :key="node.renderKey" role="button" class="preview-hit" hover-class="none" tabindex="0"
+        :aria-label="node.name || '未命名'" :aria-pressed="node.id === selected"
+        :aria-description="node.degree + ' 位联系人'"
+        :style="{ left: node.x - spacing.controlMin / 2 + 'px', top: node.y - spacing.controlMin / 2 + 'px' }"
+        @keydown.enter.prevent="activate(node.id)" @keydown.space.prevent="activate(node.id)" @click.stop="click($event, node.id)" />
+    </template>
+    <view v-if="error" class="canvas-error" @touchstart.stop @touchend.stop @click.stop>
+      <text class="canvas-message" :style="{color: design.ink}">图谱绘制失败</text>
+      <MobileButton label="重试" variant="quiet" @click="measure" />
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/platform' as *;
+.preview-stage { flex: 1; position: relative; min-height: 0; overflow: hidden; }
+.preview-canvas { position: absolute; width: 100%; height: 100%; top: 0; left: 0; pointer-events: none; }
+.preview-hit {
+  position: absolute; width: $space-controlMin; height: $space-controlMin; min-height: $space-controlMin;
+  padding: 0; margin: 0; border: 0; border-radius: 50%;
+  @include button-background(transparent); @include borderless-button;
+}
+.canvas-error { flex: 1; gap: $space-inline; align-items: center; justify-content: center; }
+.canvas-message { @include type-style('body'); }
+/* #ifdef WEB */
+.preview-stage { touch-action: none; user-select: none; cursor: grab; overflow: clip; }
+.preview-hit { cursor: pointer; clip-path: circle(50%); }
+.preview-hit:focus-visible { outline: 2px solid #6693ff; outline-offset: -3px; }
+/* #endif */
+</style>
+

@@ -1,0 +1,65 @@
+<script setup lang="ts">
+import AdaptiveModal from '../../../components/AdaptiveModal.uvue';
+import AppIcon from '../../../components/AppIcon.uvue';
+import MobileButton from '../../../components/MobileButton.uvue';
+import { graphStyles } from '../services/graph-preview.ts';
+import type { ViewKey } from '../services/graph-preview.ts';
+
+defineProps<{ current?: ViewKey }>();
+const emit = defineEmits<{ choose: [style: ViewKey | '']; close: [] }>();
+</script>
+
+<template>
+  <AdaptiveModal label="试用款式" :max-width="410" @close="emit('close')">
+    <view class="picker-grid">
+      <button v-for="option in graphStyles" :key="option.key" class="sample" role="button" hover-class="none"
+        :aria-label="option.name + ' · ' + option.reference" :aria-pressed="current === option.key"
+        @click="emit('choose', option.key)">
+        <view class="sample-surface" :style="{ backgroundColor: option.background }">
+          <view class="sample-art" aria-hidden="true">
+            <view class="preview-wire wire-a" :style="{backgroundColor: option.muted}" />
+            <view class="preview-wire wire-b" :style="{backgroundColor: option.muted}" />
+            <view class="preview-wire wire-c" :style="{backgroundColor: option.muted}" />
+            <view class="sample-point point-a" :style="{backgroundColor: option.muted}" />
+            <view class="sample-point point-b" :style="{backgroundColor: option.ink}" />
+            <view class="sample-point point-c" :style="{backgroundColor: option.muted}" />
+            <view class="sample-point point-hub" :class="{ 'point-glow': option.key === 'narcos' }"
+              :style="{backgroundColor: option.key === 'narcos' || option.key === 'paper' ? option.ink : option.key === 'kinnetly' ? '#eaa041' : '#a1a1a1'}" />
+          </view>
+          <text class="sample-name" :style="{color: option.ink}">{{ option.name }}</text>
+          <text class="sample-reference" :style="{color: option.muted}">{{ option.reference }}</text>
+          <view v-if="current === option.key" class="sample-check"><AppIcon name="ant-design:check-outlined" :color="option.ink" :size="17" /></view>
+        </view>
+      </button>
+    </view>
+    <view class="picker-exit">
+      <MobileButton :label="current ? '返回原版' : '取消'" variant="ghost" @click="current ? emit('choose', '') : emit('close')" />
+    </view>
+  </AdaptiveModal>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/platform' as *;
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+.picker-grid { flex-direction: row; flex-wrap: wrap; margin: 0; }
+.sample { position: relative; display: flex; width: 50%; align-items: stretch; padding: $space-detail; margin: 0; box-sizing: border-box; @include button-background(transparent); @include borderless-button; }
+.sample-surface { position: relative; flex: 1; align-items: center; padding: $space-modal $space-inline; border-radius: 16px; gap: $space-micro; }
+.sample-name { @include type-style('body-strong'); }
+.sample-reference { @include type-style('caption'); }
+.sample-check { position: absolute; top: $space-inline; right: $space-inline; }
+.picker-exit { margin-top: $space-inline; align-items: center; }
+/* 缩略图使用固定画布坐标，中心点连接三条线。 */
+.sample-art { position: relative; width: 66px; height: 38px; margin-bottom: $space-detail; }
+.preview-wire { position: absolute; top: 18px; left: 30px; height: $space-hairline; transform-origin: 0 50%; opacity: 0.7; }
+.wire-a { width: 27px; transform: rotate(162deg); }
+.wire-b { width: 26px; transform: rotate(-29deg); }
+.wire-c { width: 22px; transform: rotate(41deg); }
+.sample-point { position: absolute; border-radius: 50%; width: 6px; height: 6px; }
+.point-a { left: 2px; top: 24px; }
+.point-b { left: 49px; top: 2px; width: 8px; height: 8px; }
+.point-c { left: 44px; top: 30px; }
+.point-hub { width: 13px; height: 13px; left: 24px; top: 12px; }
+.point-glow { box-shadow: 0 0 12px #83a9ff; }
+</style>
+

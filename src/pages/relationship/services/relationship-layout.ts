@@ -15,8 +15,14 @@ export function categoryColor(category: string | undefined, dark: boolean) {
   return (categoryColors[category ?? ''] ?? ['#5f6b79', '#b0bacb'])[dark ? 1 : 0];
 }
 const oneWayTypes = new Set(['mentor', '子女', '学生', '暗恋', '母亲', '父亲', '父母', '老师']);
+export function isOneWayType(type: string) {
+  return oneWayTypes.has(type);
+}
+export function relationDirection(type: string | null, direction?: string | null) {
+  return isOneWayType(type ?? '') || direction === '单向' ? '单向' : '双向';
+}
 export function isBidirectional(edge: GraphEdge) {
-  return (edge.direction || '双向') === '双向' && !oneWayTypes.has(edge.relationType);
+  return relationDirection(edge.relationType, edge.direction) === '双向';
 }
 const relationColors: Record<string, string> = {
   父母: '#e91e63', 母亲: '#e91e63', 父亲: '#e91e63', 子女: '#4caf50',
@@ -51,7 +57,10 @@ export function layoutGraph(nodes: GraphNode[], edges: GraphEdge[], viewportWidt
     const angle = -Math.PI / 2 + Math.PI / count + (index - 1) * Math.PI * 2 / count;
     const orbit = [0.94, 1.04, 0.89, 1.01][index % 4];
     return {
-      ...node, x: width / 2 + (index ? Math.cos(angle) * rx * orbit : 0),
+      ...node,
+      // 微信按数组下标增量更新样式，按 wx:key 复用按钮。换位时重建，避免沿用旧坐标。
+      renderKey: index + ':' + node.id,
+      x: width / 2 + (index ? Math.cos(angle) * rx * orbit : 0),
       y: height / 2 + (index ? Math.sin(angle) * ry * orbit : 0),
       radius: !index && sorted.length > 2 ? 8 : (degree.get(node.id)?.size ?? 0) >= 3 ? 6 : 4,
     };

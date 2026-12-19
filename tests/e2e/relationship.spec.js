@@ -237,3 +237,109 @@ test.describe('relationship canvas clipping', () => {
     }
   });
 });
+
+for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
+  test(`relationship fixed direction and endpoints ${width} ${theme}`, async ({ page, apiMock }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme: theme });
+    await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'relationship-direction-fixture'));
+    const [other, child, mother] = ['模拟外婆', '模拟本人', '模拟妈妈'].map((name, i) => ({
+      id: String(i + 1), name, category: i === 1 ? '其他' : '亲属',
+    }));
+    const edge = { source: child.id, target: mother.id, relationType: '母亲', direction: '双向' };
+    const writes = [];
+    const ok = data => ({ json: { code: 0, message: null, data } });
+    apiMock({
+      'GET /api/auth/secondary-lock/menus': ok([]),
+      'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+      'GET /api/user/info': ok({ id: '1', nickname: '模拟用户' }),
+      'GET /api/relationships/graph': () => ok({ nodes: [other, child, mother], edges: [edge] }),
+      [`GET /api/relationships/persons/${child.id}`]: () => ok({
+        ...child, relationships: [{ id: 'r1', relationType: edge.relationType, direction: edge.direction, target: mother }],
+      }),
+      'PUT /api/relationships/r1': request => {
+        const body = request.postDataJSON();
+        writes.push(body);
+        Object.assign(edge, body);
+        return ok({ id: 'r1', ...body });
+      },
+    });
+    const node = person => page.getByRole('button', { name: person.name, exact: true });
+    const snap = async name => {
+      await waitForMotion(page);
+      await page.screenshot({ path: path.resolve(`test-results/relationship-${name}-${width}-${theme}.png`) });
+    };
+    await page.goto('/#/pages/relationship/index');
+    await node(child).click();
+    const row = page.getByRole('button', { name: '编辑关系：' + mother.name, exact: true });
+    await expect(row).toContainText('母亲 · 单向');
+    await snap('one-way-detail');
+    await row.click();
+    const form = page.getByRole('dialog', { name: '关系', exact: true });
+    const fixed = form.getByRole('textbox', { name: '方向', exact: true });
+    await expect(fixed).toBeDisabled();
+    await expect(fixed).toHaveValue('单向');
+    await expect(form.locator('uni-picker[aria-label="方向"]')).toHaveCount(0);
+    await snap('one-way-form');
+    await form.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(form).toHaveCount(0);
+    expect(writes).toMatchObject([{ relationType: '母亲', direction: '单向' }]);
+    await page.getByRole('button', { name: '返回', exact: true }).click();
+    await expect(page.locator('.graph-arrow')).toBeVisible();
+    await expect(page.locator('.graph-edge-label')).toHaveText('母亲');
+    await expect(node(other)).toHaveClass(/graph-node-muted/);
+    await expect(node(mother)).not.toHaveClass(/graph-node-muted/);
+    await snap('one-way-graph');
+    const line = await page.locator('.graph-link').boundingBox();
+    const a = await node(child).locator('.graph-node-dot').boundingBox();
+    const b = await node(mother).locator('.graph-node-dot').boundingBox();
+    expect(line.x).toBeCloseTo(a.x + a.width, 0);
+    expect(line.x + line.width).toBeCloseTo(b.x, 0);
+  });
+}
+
+test('relationship creation locks one-way types and restores the optional direction picker', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'relationship-create-fixture'));
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  const source = { id: '1', name: '模拟本人' };
+  const target = { id: '2', name: '模拟老师' };
+  const relationships = [];
+  const writes = [];
+  apiMock({
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/user/info': ok({ id: '1', nickname: '模拟用户' }),
+    'GET /api/relationships/graph': ok({ nodes: [source, target], edges: [] }),
+    'GET /api/relationships/persons/1': () => ok({ ...source, relationships }),
+    'POST /api/relationships': request => {
+      const body = request.postDataJSON();
+      writes.push(body);
+      const record = { id: 'r2', relationType: body.relationType, direction: body.direction };
+      relationships.push({ ...record, target });
+      return ok(record);
+    },
+  });
+  await page.goto('/#/pages/relationship/person?id=1');
+  await page.getByRole('button', { name: '新增关系', exact: true }).click();
+  const form = page.getByRole('dialog', { name: '关系', exact: true });
+  const direction = form.locator('uni-picker[aria-label="方向"]');
+  const choose = async label => {
+    await form.locator('uni-picker[aria-label="关系类型"]').click();
+    await page.locator('.uni-picker-select:visible').getByText(label, { exact: true }).click();
+  };
+  await expect(direction).toContainText('双向');
+  await choose('母亲');
+  await expect(direction).toHaveCount(0);
+  await choose('同学');
+  await expect(direction).toContainText('双向');
+  await choose('老师');
+  await expect(form.getByRole('textbox', { name: '方向', exact: true })).toHaveValue('单向');
+  await form.getByRole('button', { name: /^选择关联人物/ }).click();
+  const chooser = page.getByRole('dialog', { name: '选择关联人物', exact: true });
+  await chooser.getByRole('button', { name: target.name, exact: true }).click();
+  await chooser.getByRole('button', { name: '完成（已选 1 人）', exact: true }).click();
+  await form.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('button', { name: '编辑关系：模拟老师' })).toContainText('老师 · 单向');
+  expect(writes).toMatchObject([{ sourcePersonId: '1', targetPersonId: '2', relationType: '老师', direction: '单向' }]);
+});

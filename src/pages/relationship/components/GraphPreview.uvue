@@ -1,0 +1,295 @@
+<script setup lang="ts">
+import { computed, getCurrentInstance, nextTick, ref, shallowRef, watch } from 'vue';
+import AdaptiveModal from '../../../components/AdaptiveModal.uvue';
+import AppIcon from '../../../components/AppIcon.uvue';
+import MobileButton from '../../../components/MobileButton.uvue';
+import ModalMotion from '../../../components/ModalMotion.uvue';
+import LoadingIndicator from '../../../components/LoadingIndicator.uvue';
+import PageState from '../../../components/PageState.uvue';
+import { navigationLayout, readNavigationCapsule } from '../../../services/navigation-layout.ts';
+import { useWindowResize } from '../../../services/window-resize.ts';
+import { themeClass } from '../../../services/theme.ts';
+import spacing from '../../../styles/spacing.json';
+import { indexNetwork } from '../services/graph-preview.ts';
+import type { GraphStyle, Network } from '../services/graph-preview.ts';
+import GraphStage from './GraphStage.uvue';
+
+const props = defineProps<{
+  graph: Network; design: GraphStyle; active: boolean; loaded: boolean; loading: boolean; error: string;
+}>();
+const emit = defineEmits<{
+  back: []; switch: []; add: []; retry: []; open: [id: string]; edit: [id: string];
+}>();
+const stage = ref<InstanceType<typeof GraphStage> | null>(null);
+const instance = getCurrentInstance();
+function navigation() {
+  const win = uni.getWindowInfo();
+  const header = navigationLayout(win, readNavigationCapsule(), spacing);
+  const compact = win.windowHeight < spacing.controlMin * 10 && win.windowWidth - header.rightInset > spacing.controlMin * 10;
+  return { ...header, compact };
+}
+const nav = shallowRef(navigation());
+const inlineStyle = computed(() => nav.value.compact ? {
+  top: nav.value.statusBarHeight + 'px',
+  height: nav.value.navigationHeight + 'px',
+  right: nav.value.rightInset + spacing.controlMin * 2 + 'px',
+} : {});
+useWindowResize(() => { nav.value = navigation(); });
+const network = computed(() => indexNetwork(props.graph));
+const selectedId = ref('');
+const selected = computed(() => {
+  const index = network.value.indices.get(selectedId.value);
+  if (index === undefined) return null;
+  return { ...network.value.nodes[index], count: network.value.neighbours[index].size };
+});
+const depth = ref(1);
+const depths = [1, 2, 3];
+const panel = ref<'search' | 'tools' | ''>('');
+const query = ref('');
+const focused = ref(false);
+const stars = computed(() => props.design.key === 'narcos');
+const paper = computed(() => props.design.key === 'paper');
+const cards = computed(() => props.design.key === 'kinnetly');
+const quiet = computed(() => props.design.key === 'obsidian');
+const color = computed(() => props.design.dark ? 'dark' : 'light');
+const count = computed(() => network.value.nodes.length + ' 人 · ' + network.value.lines.length + ' 条关系');
+const results = computed(() => {
+  const keyword = query.value.trim().toLowerCase();
+  return network.value.order.filter(i => (network.value.nodes[i].name || '未命名').toLowerCase().includes(keyword))
+    .map(i => ({ ...network.value.nodes[i], count: network.value.neighbours[i].size }));
+});
+function dismiss() {
+  panel.value = '';
+  focused.value = false;
+  query.value = '';
+}
+function pick(id: string) {
+  if (panel.value) { dismiss(); return; }
+  selectedId.value = id;
+  if (!id) {
+    depth.value = 1;
+    fit();
+  }
+}
+function fit() {
+  stage.value?.fit();
+}
+function choose(id: string) {
+  dismiss();
+  selectedId.value = id;
+  stage.value?.locate(id);
+}
+function back() {
+  if (panel.value) dismiss();
+  else if (selected.value) pick('');
+  else emit('back');
+}
+function openTools() {
+  dismiss();
+  panel.value = 'tools';
+}
+function browse() {
+  dismiss();
+  emit('switch');
+}
+async function search() {
+  if (panel.value === 'search') { dismiss(); return; }
+  panel.value = 'search';
+  await nextTick();
+  if (panel.value !== 'search') return;
+  // #ifdef WEB
+  instance?.proxy?.$el?.querySelector?.('.preview-query input')?.setAttribute('aria-label', '搜索人物并定位');
+  // #endif
+  focused.value = true;
+}
+function tool(action: string) {
+  dismiss();
+  if (action === 'add') emit('add');
+  if (action === 'fit') pick('');
+  if (action === 'reset') { pick(''); stage.value?.reset(); }
+  if (action === 'in') stage.value?.zoom(1.4);
+  if (action === 'out') stage.value?.zoom(1 / 1.4);
+}
+watch(() => props.active, value => { if (!value) dismiss(); });
+watch(() => props.design.key, () => {
+  dismiss();
+  pick('');
+  stage.value?.reset();
+});
+watch(network, net => {
+  if (selectedId.value && !net.indices.has(selectedId.value)) pick('');
+});
+</script>
+
+<template>
+  <view class="preview" :class="'preview-' + design.key" :style="{backgroundColor: design.background}" @keydown.esc="back">
+    <view class="preview-nav" :style="{height: nav.navigationHeight + 'px', marginTop: nav.statusBarHeight + 'px', paddingRight: nav.rightInset + 'px'}">
+      <MobileButton :label="selected ? '返回全图' : '返回'" icon="weui:back-outlined" variant="ghost" :icon-color="design.ink" @click="back" />
+      <button class="preview-title" role="button" hover-class="none" :aria-label="'试用款式，当前' + design.name" @click="browse">
+        <text class="nav-name" :style="{color: design.ink}">{{ design.name }}</text>
+        <AppIcon name="lucide:chevron-down" :color="design.muted" :size="16" />
+      </button>
+      <view class="nav-actions">
+        <MobileButton v-if="!cards || nav.compact" :label="panel === 'search' ? '收起人物搜索' : '展开人物搜索'" :aria-expanded="panel === 'search'"
+          :icon="panel === 'search' ? 'lucide:x' : 'lucide:search'" :icon-color="design.ink" variant="ghost" @click="search" />
+        <MobileButton label="图谱工具" :icon="stars ? 'lucide:settings-2' : 'ant-design:more-outlined'" :icon-color="design.ink" variant="ghost" @click="openTools" />
+      </view>
+    </view>
+
+    <view v-if="stars" class="star-top" :class="{'nav-inline': nav.compact}" :style="inlineStyle">
+      <button v-if="selected" class="star-profile" hover-class="none" role="button" :aria-label="'查看' + selected.name + '的资料'" @click="emit('open', selected.id)">
+        <text class="star-name" :style="{color: design.accent}">{{ selected.name }}</text>
+        <text class="subtitle" :style="{color: design.muted}">{{ selected.count }} 位直接关联 ›</text>
+      </button>
+    </view>
+
+    <view v-if="cards && (!nav.compact || selected)" :class="nav.compact ? 'nav-inline' : 'card-controls'" :style="inlineStyle">
+      <button v-if="!nav.compact" class="card-query" role="button" hover-class="none" aria-label="展开人物搜索" @click="search">
+        <AppIcon name="lucide:search" :color="design.muted" :size="17" />
+        <text class="query-placeholder" :style="{color: design.muted}">搜索人物</text>
+      </button>
+      <view v-if="selected" class="depths" aria-label="关系层数">
+        <button v-for="n in depths" :key="n" class="depth" role="button" hover-class="none" :aria-label="n + ' 度关系'" :aria-pressed="depth === n" @click="depth = n">
+          <text class="depth-number" :class="{'depth-chosen': depth === n}">{{ n }}</text>
+        </button>
+      </view>
+      <MobileButton v-if="!selected" label="新增人物" icon="lucide:plus" :icon-color="design.ink" variant="ghost" @click="emit('add')" />
+    </view>
+
+    <view class="preview-body">
+      <GraphStage v-if="loaded && graph.nodes.length" ref="stage" :active="active" :network="network" :design="design"
+        :selected="selectedId" :depth="depth" @pick="pick" @open="emit('open', $event)" />
+      <view v-if="loaded && !graph.nodes.length" class="preview-empty">
+        <text class="subtitle" :style="{color: design.muted}">暂无人物</text>
+        <MobileButton v-if="!cards && !paper" label="新增人物" icon="lucide:plus" :appearance="color" variant="quiet" @click="emit('add')" />
+      </view>
+      <view class="preview-state" :class="[{ 'preview-updating': loaded, 'preview-failure': error && !loaded }, themeClass({'preview-failure': error && !loaded})]">
+        <PageState :loading="loading" :has-content="loaded" :error="error"
+          :style="loaded && (loading || error) ? { minHeight: spacing.controlMin + 'px' } : {}" @retry="emit('retry')">
+          <template #loading><LoadingIndicator ring label="正在加载关系图谱" /></template>
+        </PageState>
+      </view>
+    </view>
+
+    <view class="preview-bottom" :class="{'compact-bottom': nav.compact}">
+      <view v-if="selected && !stars" class="selection" :class="{'card-selection': cards, 'paper-selection': paper}">
+        <button class="person-action" hover-class="none" role="button" :aria-label="'查看' + selected.name + '的资料'" @click="emit('open', selected.id)">
+          <view class="selected-copy" :class="{'card-copy': cards}">
+            <text class="selected-name" :class="{'card-name': cards}" :style="{color: design.ink}">{{ selected.name }}</text>
+            <text class="subtitle" :style="{color: quiet ? design.accent : design.muted}">{{ selected.count }} 位直接关联</text>
+          </view>
+          <AppIcon name="ant-design:right-outlined" :size="14" :color="design.muted" />
+        </button>
+        <MobileButton v-if="cards" label="编辑人物" icon="aio:edit-square" variant="ghost" :icon-color="design.ink" @click="emit('edit', selected.id)" />
+        <MobileButton label="取消选中" icon="lucide:x" variant="ghost" :icon-color="design.muted" @click="pick('')" />
+      </view>
+      <view v-else-if="!quiet && loaded" class="overview">
+        <text class="summary" :class="{'summary-paper': paper}" :style="{color: design.muted}">{{ count }}</text>
+        <MobileButton v-if="stars && selected" label="取消选中" icon="lucide:x" variant="ghost" :icon-color="design.muted" @click="pick('')" />
+        <MobileButton v-else-if="paper || (stars && graph.nodes.length)" label="新增人物" icon="lucide:plus" :icon-color="design.ink" variant="ghost" @click="emit('add')" />
+        <MobileButton v-else-if="cards" label="适应画布" icon="ant-design:fullscreen-outlined" variant="ghost" :icon-color="design.muted" @click="fit" />
+      </view>
+    </view>
+
+    <view v-if="panel === 'search'" class="search-shade" :style="{top: nav.navigationHeight + nav.statusBarHeight + 'px'}" @click="dismiss">
+      <view class="search-panel" :style="{ backgroundColor: design.panel }" @click.stop>
+        <view class="search-row">
+          <AppIcon name="lucide:search" :size="18" :color="design.muted" />
+          <input v-model="query" class="preview-query" :style="{color: design.ink}" confirm-type="search" placeholder="搜索人物" :focus="focused"
+            aria-label="搜索人物并定位" @confirm="results.length && choose(results[0].id)" />
+          <MobileButton v-if="cards && !nav.compact" label="关闭搜索" variant="ghost" icon="lucide:x" :icon-color="design.muted" @click="dismiss" />
+        </view>
+        <scroll-view scroll-y direction="vertical" class="search-matches"
+          :style="{height: Math.max(1, Math.min(6, results.length)) * spacing.controlMin + 'px'}">
+          <button v-for="person in results" :key="person.id" class="search-match" role="button" hover-class="none"
+            :aria-label="person.name" @click="choose(person.id)">
+            <text class="match-name" :style="{ color: design.ink }">{{ person.name }}</text>
+            <text class="subtitle" :style="{ color: design.muted }">{{ person.count }} 位关联</text>
+          </button>
+          <text v-if="!results.length" class="no-match" :style="{ color: design.muted }">未找到匹配人物</text>
+        </scroll-view>
+      </view>
+    </view>
+
+    <ModalMotion>
+      <AdaptiveModal v-if="panel === 'tools'" label="图谱工具" :max-width="380" show-close @close="dismiss">
+        <view class="preview-options">
+          <view class="preview-option-row">
+            <MobileButton label="放大" icon="ant-design:zoom-in-outlined" variant="quiet" @click="tool('in')" />
+            <MobileButton label="缩小" icon="ant-design:zoom-out-outlined" variant="quiet" @click="tool('out')" />
+            <MobileButton label="适应画布" icon="ant-design:fullscreen-outlined" variant="quiet" @click="tool('fit')" />
+            <MobileButton label="重置布局" icon="ant-design:reload-outlined" variant="quiet" @click="tool('reset')" />
+          </view>
+          <MobileButton label="新增人物" variant="quiet" @click="tool('add')" />
+          <text class="options-help" :class="themeClass('options-help')">点人看关联，再点看资料。点空白回到全图。可以拖动人物或画布，双指或滚轮缩放。</text>
+        </view>
+      </AdaptiveModal>
+    </ModalMotion>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/platform' as *;
+@use '../../../styles/theme-tokens' as *;
+
+.preview { position: relative; flex: 1; min-height: 0; }
+.preview-nav, .preview-title, .nav-actions, .overview, .selection, .card-controls, .card-query, .depths, .person-action, .search-row, .search-match, .preview-option-row {
+  display: flex; flex-direction: row; align-items: center; flex-shrink: 0;
+}
+.preview-nav { padding-left: $space-page; box-sizing: border-box; }
+.preview-title, .star-profile, .person-action, .card-query, .depth, .search-match {
+  min-width: 0; min-height: $space-controlMin; margin: 0; padding: 0; border: 0;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.preview-title { gap: $space-detail; padding: 0 $space-detail; }
+.nav-name { @include type-style('title'); }
+.nav-actions { margin-left: auto; }
+.preview-body { position: relative; flex: 1; min-height: 0; }
+.preview-state, .preview-empty { position: absolute; left: $space-page; right: $space-page; top: 50%; transform: translateY(-50%); align-items: center; }
+.preview-empty { gap: $space-card; }
+.preview-failure { background-color: $theme-surface-light; border-radius: 16px; }
+.preview-failure-dark { background-color: $theme-surface-dark; }
+.preview-updating { width: $space-controlMin; right: auto; top: $space-detail; transform: none; z-index: 1; }
+.star-top { height: $space-floatingActionSize; flex-shrink: 0; align-items: center; justify-content: center; }
+.star-profile { align-items: center; justify-content: center; display: flex; flex-direction: column; max-width: 85%; }
+.star-name { @include type-style('heading'); max-width: 100%; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.subtitle, .summary { @include type-style('caption'); flex-shrink: 0; }
+.summary-paper { @include type-style('badge'); padding: $space-detail $space-inline; border-radius: 14px; border: $space-hairline solid #d6cfb9; }
+.preview-bottom {
+  min-height: $space-controlMin + $space-modal;
+  flex-shrink: 0; padding: $space-inline $space-overlayInline calc($space-inline + env(safe-area-inset-bottom));
+  justify-content: center; box-sizing: content-box;
+}
+.overview { justify-content: space-between; }
+.selection { gap: $space-inline; justify-content: space-between; }
+.person-action { flex: 1; justify-content: flex-start; gap: $space-inline; text-align: left; }
+.selected-copy { min-width: 0; flex-shrink: 1; flex-direction: row; align-items: center; gap: $space-inline; }
+.selected-name, .match-name { @include type-style('body-strong'); flex-shrink: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.paper-selection { border-top: $space-hairline solid #d6cfb9; }
+.card-selection { background-color: $theme-surface-light; border: $space-hairline solid #ede8dd; padding: $space-fieldLabel $space-detail $space-fieldLabel $space-modal; border-radius: 16px; box-shadow: 0 3px 12px rgba(49, 44, 35, 0.06); }
+.card-controls { margin: $space-inline $space-overlayInline; background-color: $theme-surface-light; border: $space-hairline solid #e9e7e0; padding: 0 $space-detail 0 $space-card; border-radius: 16px; gap: $space-detail; }
+.nav-inline { position: absolute; left: $space-controlMin * 3; align-items: center; justify-content: center; }
+.compact-bottom { padding-top: 0; padding-bottom: env(safe-area-inset-bottom); }
+.card-query { flex: 1; gap: $space-inline; justify-content: flex-start; }
+.query-placeholder { @include type-style('label'); white-space: nowrap; }
+.card-copy { flex: 1; flex-direction: column; gap: 0; align-items: flex-start; }
+.card-name { @include type-style('title'); max-width: 100%; }
+.depth { width: $space-controlMin; display: flex; align-items: center; justify-content: center; }
+.depth-number { width: $space-compactRowMin; height: $space-compactRowMin; border-radius: 50%; text-align: center; @include type-style('label-strong'); line-height: type-leading('compactControl'); color: #384459; }
+.depth-chosen { background-color: #f8e3ba; color: #89500f; }
+.search-shade { position: absolute; left: 0; right: 0; bottom: 0; background-color: rgba(15, 18, 22, 0.20); padding: $space-inline $space-page; z-index: 4; align-items: center; }
+.search-panel { border-radius: 16px; box-shadow: 0 6px 20px rgba(25, 32, 47, 0.12); padding: $space-detail $space-card; max-width: 480px; width: 100%; box-sizing: border-box; }
+.search-row { gap: $space-inline; border-bottom: $space-hairline solid rgba(127,127,127,0.2); }
+.preview-query { flex: 1; height: $space-controlMin; min-width: 0; @include type-style('body'); }
+.search-match { width: 100%; justify-content: space-between; gap: $space-detail; }
+.search-matches { max-height: 38vh; }
+.no-match { @include type-style('label'); line-height: $space-controlMin; }
+.preview-options { gap: $space-card; }
+.preview-option-row { justify-content: space-around; }
+.options-help { @include type-style('label'); color: $theme-text-secondary-light; }
+.options-help-dark { color: $theme-text-secondary-dark; }
+</style>
+

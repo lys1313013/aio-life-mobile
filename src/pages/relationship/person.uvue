@@ -17,7 +17,7 @@ import { useDomainPage } from '../../services/domains/page-session.ts';
 import { isRequired } from '../../services/form-required.ts';
 import { isDark, themeClass } from '../../services/theme.ts';
 import { schoolFields } from './services/person-fields.ts';
-import { categoryColor } from './services/relationship-layout.ts';
+import { categoryColor, isOneWayType, relationDirection } from './services/relationship-layout.ts';
 import { deleteRelationship, fetchGraph, fetchPerson, fetchUniversity, saveRelationship } from './services/relationship.ts';
 
 const id = ref('');
@@ -219,11 +219,17 @@ function editRelation(item: RelationshipDetailVO | null = null) {
     id: item?.id ?? null,
     targetName: item?.target?.name ?? '',
     relationType: item?.relationType ?? '朋友',
-    direction: item?.direction ?? '双向',
+    direction: relationDirection(item?.relationType ?? null, item?.direction),
     description: item?.description ?? '',
     tags: item?.tags ?? '',
   };
   formError.value = '';
+}
+function changeRelationType(type: string) {
+  const draft = relation.value;
+  if (!draft || busy.value || type === draft.relationType) return;
+  draft.direction = relationDirection(type, isOneWayType(draft.relationType) ? null : draft.direction);
+  draft.relationType = type;
 }
 function closeRelation() {
   relation.value = null;
@@ -255,7 +261,7 @@ async function saveRel() {
   }
   const version = generation;
   const { relationType, direction, description, tags } = current;
-  const details = { relationType, direction, description, tags };
+  const details = { relationType, direction: relationDirection(relationType, direction), description, tags };
   busy.value = true;
   formError.value = '';
   try {
@@ -372,7 +378,7 @@ function relationRemoved() {
                 @click="editRelation(item)">
                 <view class="relation-copy">
                   <text class="relation-name profile-ink" :class="themeClass('profile-ink')">{{ item.target.name }}</text>
-                  <text class="profile-caption" :class="themeClass('profile-caption')">{{ item.relationType }}{{ item.direction ? ' · ' + item.direction : '' }}</text>
+                  <text class="profile-caption" :class="themeClass('profile-caption')">{{ item.relationType }} · {{ relationDirection(item.relationType, item.direction) }}</text>
                   <text v-if="item.description" class="relation-description profile-ink" :class="themeClass('profile-ink')">{{ item.description }}</text>
                   <text v-if="item.tags" class="profile-caption" :class="themeClass('profile-caption')">{{ item.tags }}</text>
                 </view>
@@ -450,8 +456,9 @@ function relationRemoved() {
               </button>
             </FormField>
             <view class="ui-field-row">
-              <FormField compact stretch label="关系类型" kind="selector" :options="relationTypes" v-model="relation.relationType" :disabled="busy" />
-              <FormField compact stretch label="方向" kind="selector" :options="['单向', '双向']" v-model="relation.direction" :disabled="busy" />
+              <FormField compact stretch label="关系类型" kind="selector" :options="relationTypes" :model-value="relation.relationType" @update:model-value="changeRelationType" :disabled="busy" />
+              <FormField v-if="isOneWayType(relation.relationType)" compact stretch label="方向" model-value="单向" disabled />
+              <FormField v-else compact stretch label="方向" kind="selector" :options="['单向', '双向']" v-model="relation.direction" :disabled="busy" />
             </view>
             <FormField label="说明" kind="textarea" textarea-size="compact" v-model="relation.description" :disabled="busy" />
             <FormField label="标签" placeholder="多个标签用逗号分隔" v-model="relation.tags" :disabled="busy" />
