@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/test')
 const { waitForMotion } = require('./support/motion')
+const { chooseCategory } = require('./support/category-field')
 const { pullDown } = require('./gestures')
 const root = '900719925474099399'
 const id = '900719925474099401'
@@ -23,7 +24,9 @@ async function setup(page, apiMock, admin = true) {
   apiMock({
     'GET /api/user/info': ok({ id: '1', accountUsername: 'fixture', nickname: '模拟管理员', roles: admin ? ['admin'] : ['user'] }),
     'GET /api/auth/secondary-lock/menus': ok([]),
-    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/menu/visuals': ok({ menus: admin ? [
+      { menuId: '1913', path, title: '衣橱分类', icon: 'ant-design:skin-outlined', iconColor: null },
+    ] : [], cards: {}, bindingRequiredPaths: [] }),
     'GET /api/menu/all': ok(admin ? [{ path, meta: { menuId: '1913', title: '衣橱分类' } }] : []),
     ['GET /api' + path]: async () => {
       state.reads++
@@ -45,6 +48,23 @@ test('普通用户不能访问公共分类管理', async ({page,apiMock}) => {
   await expect(page.getByText('仅管理员可管理衣橱公共分类')).toBeVisible()
   await expect(button(page,'新增公共分类')).toHaveCount(0)
   expect(state.reads).toBe(0)
+})
+test('公共分类已有子项时锁定父级，新建时允许选中名为「无」的真实分类', async ({page,apiMock}) => {
+  const state = await setup(page,apiMock)
+  const actualId = '900719925474099402'
+  state.rows.push({ id: actualId, name: '无', parentId: null, icon: null, sortOrder: 15 })
+  await page.goto('/#/pages/admin/wardrobe-categories')
+  await expect(page.locator('.navigation-title')).toHaveText('衣橱分类')
+  await button(page,'编辑上衣').click()
+  await expect(button(page,'父分类')).toBeDisabled()
+  await button(page,'取消').click()
+  await button(page,'新增公共分类').click()
+  await page.getByRole('textbox',{ name: '分类名称' }).fill('模拟配件')
+  await expect(button(page,'父分类')).toHaveText('无父分类')
+  await chooseCategory(page,'父分类','无')
+  await button(page,'保存').click()
+  await expect(button(page,'编辑模拟配件')).toBeVisible()
+  expect(state.writes).toEqual([{ name:'模拟配件', parentId:actualId, icon:null, sortOrder:0 }])
 })
 test('从管理菜单维护公共子分类，失败保留输入，慢刷新不覆盖新增', async ({page,apiMock}) => {
   const state = await setup(page, apiMock)

@@ -27,9 +27,17 @@ export function adminPayload(kind, form, original = null) {
     } else if (value != null) result[item.key] = String(value).trim()
   }
   if (original) result[spec.id] = original[spec.id]
+  if (kind === 'users' && original && form.email !== undefined) {
+    const email = result.email || null
+    if (email === (original.email || null)) delete result.email
+    else result.email = email
+  }
   if (kind === 'menus') {
-    if (result.parentId === '') result.parentId = null
-    result.iconColor = String(form.iconColor || '').trim()
+    for (const key of ['parentId', 'component', 'redirect', 'roles', 'iconColor']) {
+      if (key in form && !result[key]) result[key] = null
+    }
+    if (result.sortOrder === '') result.sortOrder = 0
+    if (result.visibleClients === '') delete result.visibleClients
     if (result.iconColor && !/^#[0-9a-fA-F]{6}$/.test(result.iconColor)) throw Error('请输入六位颜色值，如 #427bea')
     const meta = JSON.parse(result.metaText || '{}')
     if (!meta || Array.isArray(meta) || typeof meta !== 'object') throw Error('菜单属性必须为 JSON 对象')
@@ -51,7 +59,19 @@ export function adminPayload(kind, form, original = null) {
     result.isReadonly = Number(result.isReadonly)
     if (![0, 1].includes(result.isReadonly)) throw Error('只读状态只能为 0 或 1')
   }
-  if (kind === 'user-dict' && form.parentId) result.parentId = form.parentId
+  if (['dict-data', 'dict-types', 'user-dict'].includes(kind)) {
+    if ('sortOrder' in result && !Number.isInteger(result.sortOrder)) throw Error('排序必须为非负整数')
+    for (const item of spec.fields) {
+      const key = item.key
+      if (!(key in form)) continue
+      if (['icon', 'color', 'remark'].includes(key)) {
+        result[key] = result[key] || null
+        if (!original?.[key] && !result[key]) delete result[key]
+      }
+      if (original && result[key] === original[key]) delete result[key]
+    }
+  }
+  if (kind === 'user-dict' && !original && form.parentId) result.parentId = form.parentId
   if (kind === 'user-dict' && original && !original.preset) throw Error('只能编辑基础值')
   return result
 }

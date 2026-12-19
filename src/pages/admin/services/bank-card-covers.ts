@@ -44,7 +44,10 @@ export function coverPayload(form, original = null) {
   return { name, bankId, cardType, sourceUrl: sourceUrl || null, fileId: fileId(form.fileId), isEnabled: form.isEnabled, sortOrder }
 }
 export async function saveCoverTemplate(form, original = null) {
-  return readCover(await request(path + (original ? '/' + id(original.id) : ''), original ? 'PUT' : 'POST', coverPayload(form, original)))
+  const data = coverPayload(form, original)
+  const { fileId: image, ...fields } = data
+  return readCover(await request(path + (original ? '/' + id(original.id) : ''), original ? 'PUT' : 'POST',
+    original && original.fileId === image ? fields : data))
 }
 export async function setCoverEnabled(row) {
   return readCover(await request(path + '/' + id(row.id) + '/enabled', 'PUT', { isEnabled: row.isEnabled === 1 ? 0 : 1 }))

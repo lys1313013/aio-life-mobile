@@ -87,6 +87,9 @@ test('管理员CRUD与个人/公共分类接口分离，不将长ID转number',as
  assert.deepEqual(calls.at(-1), ['/timeTrackerCategory/admin/order', 'PUT', move])
  await categories.saveCategory({ name: '编辑分类', color: '#427bea', sortOrder: 10 }, { id, sortOrder: 10 }, true)
  assert.equal('sortOrder' in calls.at(-1)[2], false)
+ const originalCategory = { id, name: '分类', color: '#427bea', description: '说明', isTrackTime: 1, sortOrder: 10, parentId: '9', inheritParent: true, preset: true }
+ await categories.saveCategory({ ...originalCategory, description: '', isTrackTime: 0, sortOrder: 0, parentId: '', inheritParent: false }, originalCategory)
+ assert.deepEqual(calls.at(-1)[2], { id, templateId: id, description: null, isTrackTime: 0, sortOrder: 0, parentId: null, inheritParent: false })
  delete globalThis.__adminMock
 })
 
@@ -102,7 +105,9 @@ test('菜单图标颜色作为独立字段保存、清空并校验，不写入me
  const saved = adminPayload('menus', form)
  assert.equal(saved.iconColor, '#427bea')
  assert.equal(saved.meta.iconColor, undefined)
- assert.equal(adminPayload('menus', {...form,iconColor:''}).iconColor, '')
+ const cleared = adminPayload('menus', {...form,iconColor:'',roles:'',component:'',redirect:'',sortOrder:'0'})
+ for (const key of ['iconColor','parentId','roles','component','redirect']) assert.equal(cleared[key], null)
+ assert.equal(cleared.sortOrder, 0)
  assert.throws(() => adminPayload('menus', {...form,iconColor:'red'}), /六位颜色/)
 })
 
@@ -129,4 +134,19 @@ test('菜单展示端位掩码保存零值与组合值，拒绝未知位和非�
   assert.equal("mobileIsEnabled" in payload, false)
  }
  for (const visibleClients of [-1,4,5,1.5,4294967296]) assert.throws(() => adminPayload('menus', {...form, visibleClients}), /展示端/)
+})
+
+test('字典编辑省略未变字段，清空文本显式提交 null 且保留数字 0', () => {
+  const row = { id, preset: true, dictType: 'exercise_type', dictLabel: '跑步', isEnabled: 1, sortOrder: 8, icon: 'run' }
+  assert.deepEqual(adminPayload('user-dict', { ...row, icon: '', isEnabled: 0, sortOrder: 0 }, row),
+    { id, icon: null, isEnabled: 0, sortOrder: 0 })
+  const type = { id, dictName: '设备', dictType: 'device_type', remark: '旧备注' }
+  assert.deepEqual(adminPayload('dict-types', { ...type, remark: '' }, type), { id, remark: null })
+})
+
+test('管理员修改用户时省略未变更的邮箱，清除邮箱发送 null', () => {
+  const original = { id, username: 'fixture', role: 'user', nickname: '用户', email: 'user@example.test' }
+  assert.equal('email' in adminPayload('users', original, original), false)
+  assert.equal(adminPayload('users', { ...original, email: '' }, original).email, null)
+  assert.equal(adminPayload('users', { ...original, email: 'other@example.test' }, original).email, 'other@example.test')
 })

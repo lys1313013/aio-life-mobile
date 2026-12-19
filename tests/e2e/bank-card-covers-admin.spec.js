@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/test');
 const { picker } = require('./qa-domains-ui');
+const { chooseCategory } = require('./support/category-field');
 const fileId = 'b3863ef5-d24e-4120-964e-9cc49f01c879', uploadedId = 'b3863ef5-d24e-4120-964e-9cc49f01c880', id = '9223372036854775807', bankId = '9007199254740999';
 const cover = { id, bankId, name: '模拟银行经典储蓄卡面', bankName: '模拟银行', fileId, cardType: 'debit', sourceUrl: 'https://example.com/card', isEnabled: 1, sortOrder: 0, usageCount: 0 };
 const image = '<svg xmlns="http://www.w3.org/2000/svg" width="960" height="605"><rect width="960" height="605" rx="32" fill="#31567a"/><text x="55" y="110" fill="white" font-size="45">DEMO BANK</text><text x="55" y="490" fill="#d5e3ef" font-size="30">PUBLIC CARD COVER</text></svg>';
@@ -46,13 +47,13 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: `artifacts/bank-card-covers-admin/${width}-${theme}-list.png`, fullPage: true });
     await page.getByRole('button', { name: '筛选银行卡卡面', exact: true }).click();
     const filters = page.getByRole('dialog', { name: '筛选', exact: true });
-    await expect(filters.locator('uni-picker[aria-label="银行"]')).toBeVisible();
+    await expect(filters.getByRole('button', { name: '银行', exact: true })).toBeVisible();
     await page.screenshot({ path: `artifacts/bank-card-covers-admin/${width}-${theme}-filters.png` });
     await filters.getByRole('button', { name: '关闭筛选', exact: true }).click();
     await expect(filters).toBeHidden();
     await page.getByRole('button', { name: '编辑模拟银行信用卡面（已有引用）', exact: true }).click();
     const editor = page.getByRole('dialog', { name: '编辑公共卡面', exact: true });
-    await expect(editor.locator('uni-picker[aria-label="银行"]')).toHaveAttribute('disabled', 'true');
+    await expect(editor.getByRole('button', { name: '银行', exact: true })).toHaveAttribute('aria-disabled', 'true');
     await expect(editor.locator('uni-picker[aria-label="银行卡类型"]')).toHaveAttribute('disabled', 'true');
     await page.screenshot({ path: `artifacts/bank-card-covers-admin/${width}-${theme}-editor.png`, fullPage: true });
     await editor.getByRole('textbox', { name: '卡面名称', exact: true }).fill('模拟修改后卡面');
@@ -81,7 +82,7 @@ test('公共卡面PNG选择、画布调整、管理员上传与新增闭环', as
   await editor.getByRole('button', { name: '保存', exact: true }).click();
   await expect(editor.getByRole('alert')).toContainText('卡面名称');
   await editor.getByRole('textbox', { name: '卡面名称', exact: true }).fill('模拟上传新卡面');
-  await picker(page, '银行', '模拟银行');
+  await chooseCategory(page, '银行', '模拟银行');
   const png = await page.evaluate(() => { const canvas = document.createElement('canvas'); canvas.width = 500; canvas.height = 350; const ctx = canvas.getContext('2d'); ctx.fillStyle = '#31567a'; ctx.fillRect(0, 0, 500, 350); return canvas.toDataURL('image/png').split(',')[1]; });
   const fileChooser = page.waitForEvent('filechooser');
   await editor.getByRole('button', { name: '上传卡面', exact: true }).click();

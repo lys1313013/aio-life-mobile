@@ -13,6 +13,7 @@ import spacing from '../../styles/spacing.json';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageState from '../../components/PageState.uvue';
 import FormField from '../../components/FormField.uvue';
+import CategoryField from '../../components/CategoryField.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
@@ -53,7 +54,16 @@ function applyFilters() {
   statusFilter.value = filterDraft.value.status;
   filtersOpen.value = false;
 }
-const editableBanks = computed(() => banks.value.filter(bank => bank.isEnabled || bank.id === original.value?.bankId));
+const bankOptions = computed(() => {
+  const counts = new Map<string, number>();
+  for (const bank of banks.value) counts.set(bank.name, (counts.get(bank.name) || 0) + 1);
+  return banks.value.map(bank => ({
+    id: bank.id,
+    name: bank.name + (bank.code && (counts.get(bank.name) || 0) > 1 ? ' · ' + bank.code : '') + (bank.isEnabled ? '' : '（已停用）'),
+    enabled: !!bank.isEnabled,
+  }));
+});
+const editableBanks = computed(() => bankOptions.value.filter(bank => bank.enabled || bank.id === original.value?.bankId));
 const shown = computed(() => rows.value.filter(row =>
   (!keyword.value.trim() || (row.name + ' ' + row.bankName).includes(keyword.value.trim())) &&
   (!bankFilter.value || row.bankId === bankFilter.value) &&
@@ -70,8 +80,6 @@ const order = useCardOrder({
 const { dragging: orderDragging, saving: orderSaving, scrollTop: orderScrollTop } = order;
 watch([keyword, bankFilter, typeFilter, statusFilter], () => order.cancel());
 function current(token) { return alive && token === session.token; }
-function bankLabel(bank) { return bank.name + (bank.isEnabled ? '' : '（已停用）'); }
-function changeBank(value) { form.value.bankId = editableBanks.value.find(bank => bankLabel(bank) === value)?.id || ''; }
 function back() { uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/profile/index' }) }); }
 async function load(refresh = false) {
   if (orderDragging.value || orderSaving.value) return;
@@ -164,12 +172,11 @@ onUnload(() => { alive = false; order.reset(); generation++; editorGeneration++;
     <PageSearch title="银行卡卡面" label="搜索卡面" v-model="keyword" v-model:open="searchOpen" back
       :enabled="authorized" :actions-min-width="authorized ? spacing.controlMin : 0" @back="back">
       <template v-if="authorized" #trailing-actions>
-        <FilterTrigger label="筛选银行卡卡面" :open="filtersOpen" :active="!!bankFilter || typeFilter !== defaultFilters.type || statusFilter !== defaultFilters.status" :disabled="!!orderSaving || !!orderDragging" @click="openFilters" />
+        <FilterTrigger navigation label="筛选银行卡卡面" :open="filtersOpen" :active="!!bankFilter || typeFilter !== defaultFilters.type || statusFilter !== defaultFilters.status" :disabled="!!orderSaving || !!orderDragging" @click="openFilters" />
       </template>
     </PageSearch>
     <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
-      <FormField label="银行" kind="selector" :model-value="banks.find(bank => bank.id === filterDraft.bank)?.name || '全部银行'"
-        :options="['全部银行', ...banks.map(bank => bank.name)]" @update:model-value="filterDraft.bank = banks.find(bank => bank.name === $event)?.id || ''" />
+      <CategoryField label="银行" v-model="filterDraft.bank" :options="bankOptions" empty-label="全部银行" />
       <FormField label="类型" kind="selector" v-model="filterDraft.type" :options="[defaultFilters.type, '储蓄卡', '信用卡']" />
       <FormField label="状态" kind="selector" v-model="filterDraft.status" :options="[defaultFilters.status, '启用', '停用']" />
     </FilterSheet>
@@ -202,7 +209,7 @@ onUnload(() => { alive = false; order.reset(); generation++; editorGeneration++;
         <FormField label="卡面图片" display-label="图片" required><BankCardCoverUpload :file-id="form.fileId" :disabled="saving" @change="form.fileId = $event" @busy="uploading = $event" /></FormField>
         <FormField label="卡面名称" display-label="名称" required v-model="form.name" :disabled="locked" />
         <view class="ui-field-row">
-          <FormField compact stretch label="银行" required kind="selector" :model-value="editableBanks.find(bank => bank.id === form.bankId) ? bankLabel(editableBanks.find(bank => bank.id === form.bankId)) : ''" :options="editableBanks.map(bankLabel)" :disabled="locked || !!original?.usageCount" @update:model-value="changeBank" />
+          <CategoryField compact stretch label="银行" required v-model="form.bankId" :options="editableBanks" :disabled="locked || !!original?.usageCount" />
           <FormField compact stretch label="银行卡类型" display-label="类型" required kind="selector" :model-value="form.cardType === 'credit' ? '信用卡' : '储蓄卡'" :options="['储蓄卡', '信用卡']" :disabled="locked || !!original?.usageCount" @update:model-value="form.cardType = $event === '信用卡' ? 'credit' : 'debit'" />
         </view>
         <MobileButton v-if="original?.usageCount" label="查看银行与类型不可修改的原因" icon="ant-design:question-circle-outlined" variant="quiet" @click="explainUsedCover" />

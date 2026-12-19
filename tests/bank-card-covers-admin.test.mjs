@@ -19,6 +19,7 @@ test('卡面写入只包含后端字段，长ID保留字符串且清空出处为
   await service.saveCoverTemplate(cover, cover)
   assert.equal(calls.at(-1)[0], '/system/bank-card-covers/' + id)
   assert.equal(calls.at(-1)[1], 'PUT')
+  assert.equal('fileId' in calls.at(-1)[2], false)
   await service.setCoverEnabled(cover)
   assert.deepEqual(calls.at(-1), ['/system/bank-card-covers/' + id + '/enabled', 'PUT', { isEnabled: 0 }])
   await service.deleteCoverTemplate(cover)

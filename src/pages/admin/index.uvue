@@ -8,7 +8,8 @@ import IconAudit from './components/IconAudit.uvue';
 import DictDataPanel from './DictDataPanel.uvue';
 import DictTypePanel from './DictTypePanel.uvue';
 import UserDictPanel from './UserDictPanel.uvue';
-import UserDictAppearancePicker from './UserDictAppearancePicker.uvue';
+import CategoryAppearancePicker from '../../components/CategoryAppearancePicker.uvue';
+import CategoryField from '../../components/CategoryField.uvue';
 import UserPanel from './UserPanel.uvue';
 import AccessLogPanel from './AccessLogPanel.uvue';
 import WechatConfigEditor from './WechatConfigEditor.uvue';
@@ -260,33 +261,33 @@ async function load(more = false, refresh = false) {
     }
   }
 }
-function fieldOptions(field) {
-  if (field.key === 'requiredBindingPlatform') return [{ label: '不限制', value: '' }, ...platforms];
-  if (field.options.length) return field.options;
-  if (kind.value === 'user-dict' && field.key === 'dictType' && original.value && !editingNestedType.value)
-    return options.value.filter(option => option.maxLevel !== 2);
-  if (field.key === 'dictTypeId' || field.key === 'dictType') return options.value;
-  if (field.key === 'parentId')
-    return [
-      { label: '无（根菜单）', value: '' },
-      ...rows.value
-        .filter((row) => row.id !== form.value.id && !descendant(row, form.value.id))
-        .map((row) => ({ label: '　'.repeat(row.depth || 0) + row.title + ' · ' + row.path, value: row.id })),
-    ];
-  return [];
-}
-function fieldValue(field) {
-  const value = form.value[field.key];
-  return field.kind === 'selector'
-    ? fieldOptions(field).find((option) => option.value === (value == null ? '' : String(value)))?.label || ''
-    : String(value == null ? '' : value);
-}
-function setField(field, value) {
-  form.value[field.key] =
-    field.kind === 'selector'
-      ? fieldOptions(field).find((option) => option.label === value)?.value || ''
-      : value;
-}
+const dictionaryTypes = computed(() => {
+  const types = kind.value === 'user-dict' && original.value && !editingNestedType.value
+    ? options.value.filter(option => option.maxLevel !== 2) : options.value;
+  return types.map(option => ({
+    id: option.value, name: option.type ? option.label + ' · ' + option.type : option.label,
+  }));
+});
+const platformOptions = platforms.map(item => ({ id: item.value, name: item.label }));
+const feedbackTypeOptions = feedbackTypes.map(item => ({ id: item.value, name: item.label }));
+const feedbackStatusOptions = feedbackStatuses.map(item => ({ id: item.value, name: item.label }));
+const parentOptions = computed(() => {
+  const menus = new Map(rows.value.map(row => [row.id, row]));
+  const options = [];
+  for (const row of rows.value) {
+    const names = [];
+    const seen = new Set();
+    let current = row;
+    while (current && current.id !== form.value.id && !seen.has(current.id)) {
+      seen.add(current.id);
+      names.unshift(current.title);
+      current = menus.get(current.parentId);
+    }
+    // 排除自身、子孙和异常循环，重名菜单按完整层级和路由区分。
+    if (!current) options.push({ id: row.id, name: names.join(' / ') + ' · ' + row.path });
+  }
+  return options;
+});
 function edit(row = null, parentId = '') {
   if (loading.value || busyId.value || dictWorking.value || dictDragging.value || !authorized.value) return;
   if (kind.value === 'user-dict' && row && !row.preset) return;
@@ -394,16 +395,6 @@ async function move(row, delta) {
       }
     } else await sortUserDict(row, target, delta);
   });
-}
-function descendant(row, id) {
-  let parent = row.parentId,
-    seen = [];
-  while (parent && !seen.includes(parent)) {
-    if (parent === id) return true;
-    seen.push(parent);
-    parent = rows.value.find((row) => row.id === parent)?.parentId;
-  }
-  return false;
 }
 function label(key) {
   return (
@@ -589,7 +580,7 @@ async function download() {
       :actions-min-width="authorized ? spacing.controlMin : 0"
       @search="searchUsers" @dismiss="userSearchDraft = keyword" @back="uni.navigateBack()">
       <template v-if="authorized" #trailing-actions>
-        <MobileButton label="新增" icon="ant-design:plus-outlined" variant="ghost" :disabled="loading || !!busyId" @click="edit()" />
+        <MobileButton navigation label="新增" icon="lucide:plus" variant="ghost" :disabled="loading || !!busyId" @click="edit()" />
       </template>
     </PageSearch>
     <PageHeader v-else :title="spec.title" back
@@ -597,11 +588,11 @@ async function download() {
       :actions-min-width="!authorized ? 0 : kind === 'menus' ? spacing.controlMin * 2 : kind === 'feedback' ? spacing.controlMin : 0" @back="uni.navigateBack()">
       <template v-if="authorized" #actions>
         <MobileButton v-if="kind === 'menus'" label="检查图标" variant="ghost" @click="iconAuditOpen = true" />
-        <FilterTrigger v-else-if="kind === 'feedback'" label="筛选反馈管理" :open="feedbackFiltersOpen" :active="!!(keyword || typeFilter || statusFilter)" @click="openFeedbackFilters" />
+        <FilterTrigger navigation v-else-if="kind === 'feedback'" label="筛选反馈管理" :open="feedbackFiltersOpen" :active="!!(keyword || typeFilter || statusFilter)" @click="openFeedbackFilters" />
       </template>
       <template v-if="['dict-data', 'dict-types', 'user-dict'].includes(kind)" #default>
         <text class="admin-dict-heading" :class="themeClass('admin-dict-heading')">{{ spec.title }}</text>
-        <MobileButton v-if="authorized" label="新增" icon="ant-design:plus-outlined" variant="ghost" :disabled="loading || !!busyId || dictWorking || dictDragging" @click="edit()" />
+        <MobileButton navigation v-if="authorized" label="新增" icon="lucide:plus" variant="ghost" :disabled="loading || !!busyId || dictWorking || dictDragging" @click="edit()" />
       </template>
     </PageHeader><MobilePage
       :refreshing="refreshing"
@@ -625,12 +616,8 @@ async function download() {
       <FilterSheet v-if="kind === 'feedback'" :open="feedbackFiltersOpen" @close="feedbackFiltersOpen = false"
         @reset="feedbackFilterDraft = { ...defaultFeedbackFilters }" @apply="applyFeedbackFilters">
         <FormField label="关键词" v-model="feedbackFilterDraft.keyword" />
-        <FormField label="类型" kind="selector" :model-value="feedbackTypes.find(item => item.value === feedbackFilterDraft.type)?.label || '全部'"
-          :options="['全部', ...feedbackTypes.map(item => item.label)]"
-          @update:model-value="feedbackFilterDraft.type = feedbackTypes.find(item => item.label === $event)?.value || ''" />
-        <FormField label="状态" kind="selector" :model-value="feedbackStatuses.find(item => item.value === feedbackFilterDraft.status)?.label || '全部'"
-          :options="['全部', ...feedbackStatuses.map(item => item.label)]"
-          @update:model-value="feedbackFilterDraft.status = feedbackStatuses.find(item => item.label === $event)?.value || ''" />
+        <CategoryField label="类型" v-model="feedbackFilterDraft.type" empty-label="全部" :options="feedbackTypeOptions" />
+        <CategoryField label="状态" v-model="feedbackFilterDraft.status" empty-label="全部" :options="feedbackStatusOptions" />
       </FilterSheet>
       <view v-if="kind !== 'feedback' || selected.length" class="admin-actions ui-toolbar ui-mt-sm"
         ><MobileButton v-if="kind !== 'feedback' && (keyword || typeFilter || statusFilter || startDate || endDate)" label="重置筛选" icon="ant-design:close-outlined" variant="ghost" :disabled="loading" @click="keyword = ''; typeFilter = ''; statusFilter = ''; startDate = ''; endDate = ''; load()" /><MobileButton v-if="kind !== 'feedback'" label="查询" icon="ant-design:search-outlined" :loading="loading" @click="load()" /><ConfirmAction
@@ -769,17 +756,33 @@ async function download() {
       :busy="saving"
       :content-key="editorError + ':' + menuAdvanced"
       @close="opened = false"
-      ><text v-if="!original" class="admin-title ui-mb-section" :class="themeClass('admin-ink')">新增</text><FormField
+      ><text v-if="!original" class="admin-title ui-mb-section" :class="themeClass('admin-ink')">新增</text>
+      <template
         v-for="field in editorFields.filter(item => (kind !== 'menus' || item.key !== 'visibleClients') && (kind !== 'user-dict' || !['icon', 'color'].includes(item.key)))"
-        :key="field.key"
-        :label="field.label"
-        :required="field.required"
-        :kind="field.kind === 'number' ? 'text' : field.kind"
-        :input-type="field.kind === 'number' ? 'number' : 'text'"
-        :model-value="fieldValue(field)"
-        :options="fieldOptions(field).map((item) => item.label)"
-        :disabled="saving || (kind === 'user-dict' && field.key === 'dictType' && !!(dictParent || editingNestedType)) || (kind === 'menus' && protectedMenu(original || form) && ['path', 'visibleClients'].includes(field.key))"
-        @update:model-value="(value) => setField(field, value)" /><UserDictAppearancePicker v-if="kind === 'user-dict'" v-model:icon="form.icon" v-model:color="form.color" :disabled="saving" /><text
+        :key="field.key">
+        <CategoryField v-if="field.kind === 'selector' && (field.key === 'dictTypeId' || field.key === 'dictType')"
+          v-model="form[field.key]" :label="field.label" :required="field.required" :options="dictionaryTypes"
+          :disabled="saving || (kind === 'user-dict' && !!(dictParent || editingNestedType))" />
+        <CategoryField v-else-if="field.key === 'parentId'" :label="field.label"
+          :model-value="form.parentId === '0' ? '' : form.parentId" @update:model-value="form.parentId = $event"
+          :options="parentOptions" empty-label="无（根菜单）" :disabled="saving" />
+        <CategoryField v-else-if="field.key === 'requiredBindingPlatform'" :label="field.label" v-model="form.requiredBindingPlatform"
+          :options="platformOptions" empty-label="不限制" :disabled="saving" />
+        <CategoryField v-else-if="field.kind === 'selector'" :label="field.label" :required="field.required"
+          :options="field.options.map(item => ({ id: item.value, name: item.label }))" :disabled="saving"
+          :model-value="String(form[field.key] ?? '')" @update:model-value="form[field.key] = $event" />
+        <FormField v-else
+          :label="field.label"
+          :required="field.required"
+          :kind="field.kind === 'number' ? 'text' : field.kind"
+          :input-type="field.kind === 'number' ? 'number' : 'text'"
+          :model-value="String(form[field.key] ?? '')"
+          :disabled="saving || (kind === 'menus' && protectedMenu(original || form) && ['path', 'visibleClients'].includes(field.key))"
+          @update:model-value="form[field.key] = $event" />
+      </template>
+      <CategoryAppearancePicker v-if="kind === 'user-dict'" :dict-type="form.dictType || typeFilter"
+        v-model:icon="form.icon" v-model:color="form.color" :disabled="saving" />
+      <text
         v-if="kind === 'menus' && menuAdvanced && options.length"
         class="admin-muted ui-mb-section" :class="themeClass('admin-muted')"
         >{{ '可用角色：' + options.join('、') }}</text
@@ -833,16 +836,9 @@ async function download() {
             :loading="busyId === file.id"
             @click="preview(file)" /></view
       ></PageState>
-      <view class="admin-status-controls ui-field-row"><FormField
-        compact stretch label="状态"
-        kind="selector"
-        :model-value="feedbackStatuses.find((item) => item.value === newStatus)?.label || ''"
-        :options="feedbackStatuses.map((item) => item.label)"
+      <view class="admin-status-controls ui-field-row"><CategoryField
+        compact stretch label="状态" v-model="newStatus" :options="feedbackStatusOptions"
         :disabled="saving || detailLoading || !!detailError"
-        @update:model-value="
-          (value) =>
-            (newStatus = feedbackStatuses.find((item) => item.label === value)?.value || '')
-        "
       /><MobileButton
         label="更新状态"
         icon="ant-design:check-outlined"

@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { themeClass } from '../../../services/theme.ts';
 import { useImageSource } from '../../../services/use-image-source.ts';
-import ContentSkeleton from '../../../components/ContentSkeleton.uvue';
-import MobileButton from '../../../components/MobileButton.uvue';
+import ImagePlaceholder from '../../../components/ImagePlaceholder.uvue';
 const props = defineProps<{ fileId: string; publicUrl?: string; name: string }>();
 const { source, loading, failed: error, load, imageLoad, imageError } = useImageSource(
   () => props.publicUrl ? { url: props.publicUrl } : { fileId: props.fileId },
@@ -11,18 +10,17 @@ const { source, loading, failed: error, load, imageLoad, imageError } = useImage
 <template>
   <view class="cover-preview" :class="themeClass('cover-preview')">
     <image v-if="source && !error" class="cover-image" :src="source" mode="aspectFit" :aria-label="name" @load="imageLoad" @error="imageError" />
-    <view v-if="!source || loading || error" class="cover-placeholder ui-pad-card">
-      <ContentSkeleton v-if="loading" variant="cover" label="正在加载卡面" />
-      <template v-else><text class="cover-placeholder-text">{{ error ? '卡面加载失败' : '卡面预览' }}</text><view v-if="error" @click.stop><MobileButton label="重试卡面" icon="ant-design:reload-outlined" variant="quiet" @click="load" /></view></template>
-    </view>
+    <ImagePlaceholder v-if="!source || loading || error" :loading="loading" :failed="error"
+      label="正在加载卡面" retry-label="重试卡面" retry-variant="quiet" @retry="load">
+      <template #failed><text class="cover-placeholder-text">卡面加载失败</text></template>
+      <text class="cover-placeholder-text">卡面预览</text>
+    </ImagePlaceholder>
   </view>
 </template>
 <style scoped lang="scss">
-@use '../../../styles/spacing.scss';
 @use '../../../styles/typography' as *;
 .cover-preview { position: relative; width: 100%; aspect-ratio: 960 / 605; overflow: hidden; border-radius: 14px; background-color: #edf0f4; }
 .cover-preview-dark { background-color: #282d35; }
 .cover-image { position: absolute; width: 100%; height: 100%; }
-.cover-placeholder { position: absolute; top: 0; right: 0; bottom: 0; left: 0; align-items: center; justify-content: center; }
 .cover-placeholder-text { @include type-style('caption'); color: #858c97; }
 </style>
