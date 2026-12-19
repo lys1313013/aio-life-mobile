@@ -27,8 +27,8 @@ export function installMiniProgramUpdates(runtime) {
     prompting = true
     runtime.showModal({
       title: '发现新版本',
-      content: '重启后生效，请先保存未提交内容。',
-      confirmText: '立即更新', cancelText: '稍后', showCancel: true,
+      content: '立即重启并更新小程序？请先保存未提交内容。',
+      confirmText: '确定', cancelText: '取消', showCancel: true,
       success(result) {
         prompting = false
         if (result.confirm) apply()

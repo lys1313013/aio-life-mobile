@@ -201,10 +201,10 @@ test('超过 99 条未读时角标简写，全部已读失败重试后保留原�
   await button(page, '全部已读').click();
   const confirm = dialog(page, '全部已读');
   await expect(confirm).toContainText('101 条未读消息');
-  await button(confirm, '确认').click();
+  await button(confirm, '确定').click();
   await expect(confirm.getByRole('alert')).toHaveText('模拟全部已读失败');
   await expect(systemRow(page).locator('.unread-badge')).toHaveText('99+');
-  await button(confirm, '确认').click();
+  await button(confirm, '确定').click();
   await expect(page.locator('.messages-page-active')).toContainText('暂无未读会话');
   await expect(button(page, '全部已读')).toHaveCount(0);
   await page.getByRole('tab', { name: '全部' }).click();
@@ -339,9 +339,9 @@ test('H5 管理页区分收件人和筛选条件，通知按系统类型发送�
   await button(page, '管理员删除').click();
   const confirm = dialog(page, '管理员删除');
   await expect(confirm).toContainText(notice.title);
-  await button(confirm, '删除').click();
+  await button(confirm, '确定').click();
   await expect(confirm.getByRole('alert')).toHaveText('模拟删除失败');
-  await button(confirm, '删除').click();
+  await button(confirm, '确定').click();
   await expect(page.getByText('没有匹配的消息')).toBeVisible();
   await button(page, '清除筛选').click();
   await expect(page.locator('.message')).toHaveCount(inbox.length);
@@ -577,10 +577,10 @@ test.describe('手机触屏', () => {
     await bubble.tap();
     await button(options, '删除').tap();
     const remove = dialog(page, '删除消息');
-    await button(remove, '确认删除').tap();
+    await button(remove, '确定').tap();
     await expect(remove.getByRole('alert')).toHaveText('模拟单条删除失败');
     await expect(page.locator('.bubble-title').filter({ hasText: noticeTitle })).toBeVisible();
-    await button(remove, '确认删除').tap();
+    await button(remove, '确定').tap();
     await expect(remove).toHaveCount(0);
     await expect(bubble).toHaveCount(0);
     await expect(page.locator('.chat-messages').getByText('模拟历史通知 14', { exact: true })).toBeVisible();
@@ -588,11 +588,11 @@ test.describe('手机触屏', () => {
     await button(page, '删除当前会话').tap();
     const removeAll = dialog(page, '删除当前会话');
     try {
-      await button(removeAll, '确认删除').tap();
+      await button(removeAll, '确定').tap();
       await expect(removeAll.getByRole('alert')).toHaveText('模拟会话删除失败');
       await expect(page.locator('.chat-messages').getByText('模拟历史通知 14', { exact: true })).toBeVisible();
-      await button(removeAll, '确认删除').tap();
-      await expect(button(removeAll, '确认删除')).toBeDisabled();
+      await button(removeAll, '确定').tap();
+      await expect(button(removeAll, '确定')).toBeDisabled();
       await expect(button(removeAll, '取消')).toBeDisabled();
     } finally {
       finishDelete();

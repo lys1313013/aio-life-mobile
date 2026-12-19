@@ -45,7 +45,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('button', { name: '删除模拟银行信用卡面（已有引用）', exact: true })).toBeDisabled();
     await page.screenshot({ path: `artifacts/bank-card-covers-admin/${width}-${theme}-list.png`, fullPage: true });
     await page.getByRole('button', { name: '筛选银行卡卡面', exact: true }).click();
-    const filters = page.getByRole('dialog', { name: '快捷筛选', exact: true });
+    const filters = page.getByRole('dialog', { name: '筛选', exact: true });
     await expect(filters.locator('uni-picker[aria-label="银行"]')).toBeVisible();
     await page.screenshot({ path: `artifacts/bank-card-covers-admin/${width}-${theme}-filters.png` });
     await filters.getByRole('button', { name: '关闭筛选', exact: true }).click();
@@ -116,9 +116,9 @@ test('列表、启停、删除失败保留内容并可重试；非管理员不�
   await expect(page.getByRole('button', { name: '启用' + cover.name, exact: true })).toBeVisible();
   state.failDelete = true; await page.getByRole('button', { name: '删除' + cover.name, exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '删除' + cover.name, exact: true });
-  await confirm.getByRole('button', { name: '确认', exact: true }).click();
+  await confirm.getByRole('button', { name: '确定', exact: true }).click();
   await expect(confirm.getByRole('alert')).toHaveText('模拟删除失败');
-  state.failDelete = false; await confirm.getByRole('button', { name: '确认', exact: true }).click();
+  state.failDelete = false; await confirm.getByRole('button', { name: '确定', exact: true }).click();
   await expect(page.getByRole('button', { name: '编辑' + cover.name, exact: true })).toHaveCount(0);
 });
 

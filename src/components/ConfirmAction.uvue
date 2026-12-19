@@ -2,6 +2,7 @@
 import spacing from '../styles/spacing.json';
 import { computed, getCurrentInstance, nextTick, onUnmounted, ref, watch } from 'vue';
 import MobileButton from './MobileButton.uvue';
+import ConfirmationFooter from './ConfirmationFooter.uvue';
 import AppIcon from './AppIcon.uvue';
 import { themeClass, type ThemeAppearance } from '../services/theme.ts';
 // #ifdef MP-WEIXIN
@@ -16,13 +17,12 @@ const props = withDefaults(
     action: () => Promise<unknown>;
     icon?: string;
     danger?: boolean;
-    confirmLabel?: string;
     compact?: boolean;
     triggerDisabled?: boolean;
     triggerIconColor?: string;
     triggerAppearance?: ThemeAppearance;
   }>(),
-  { icon: 'ant-design:delete-outlined', danger: true, confirmLabel: '确认', compact: false },
+  { icon: 'ant-design:delete-outlined', danger: true, compact: false },
 );
 const deleteTrigger = computed(() => props.danger && props.icon === 'ant-design:delete-outlined');
 const emit = defineEmits(['success', 'close']);
@@ -64,7 +64,7 @@ async function place() {
 function show(anchor: AnchorRect) {
   error.value = '';
   const info = uni.getWindowInfo();
-  panelHeight.value = Math.max(80, Math.min(200, info.windowHeight - spacing.overlayInline * 2));
+  panelHeight.value = Math.max(80, Math.min(200, info.windowHeight - spacing.overlayInline * 2 - spacing.controlMin - spacing.detail));
   width.value = Math.min(props.compact ? 280 : 240, info.windowWidth - spacing.overlayInline * 2);
   position(anchor, panelHeight.value);
   opened.value = true;
@@ -118,29 +118,20 @@ onUnmounted(() => {
     <!-- #endif -->
     <view
       v-if="opened"
-      class="confirm-panel ui-pad-card"
-      :class="[themeClass('confirm-panel'), { 'confirm-panel-compact': compact, 'confirm-panel-anchored': !!anchor }]"
+      class="confirm-panel"
+      :class="themeClass('confirm-panel')"
       :style="{ left: left + 'px', width: width + 'px', top: top + 'px' }"
       @click.stop
       role="dialog"
       :aria-label="label"
     >
       <scroll-view direction="vertical" :scroll-y="true" :style="{ maxHeight: panelHeight + 'px' }">
-        <view>
-          <text class="confirm-message" :class="{ 'confirm-message-compact': compact }">{{ message || '确定' + label + '？' }}</text>
-          <text v-if="error" class="confirm-error ui-mt-sm" role="alert">{{ error }}</text>
-        </view>
-        <view class="confirm-actions ui-gap-sm" :class="{ 'ui-mt-sm': compact && !anchor, 'ui-mt-section': !compact && !anchor }">
-          <MobileButton label="取消" :variant="compact ? 'ghost' : 'quiet'" :compact="compact"
-            :popover-action="!!anchor" :disabled="busy" @click="close">
-            <text class="confirm-cancel-label" :class="[themeClass('confirm-cancel-label'), { 'confirm-button-label-compact': compact }]">取消</text>
-          </MobileButton>
-          <MobileButton :label="confirmLabel" :compact="compact"
-            :popover-action="!!anchor" :danger="danger" :loading="busy" @click="confirm">
-            <text class="confirm-submit-label" :class="{ 'confirm-button-label-compact': compact }">{{ confirmLabel }}</text>
-          </MobileButton>
+        <view class="confirm-body">
+          <text class="confirm-message" :class="themeClass('confirm-message')">{{ message || '确定' + label + '？' }}</text>
+          <text v-if="error" class="confirm-error ui-mt-sm" :class="themeClass('confirm-error')" role="alert">{{ error }}</text>
         </view>
       </scroll-view>
+      <ConfirmationFooter :busy="busy" @cancel="close" @confirm="confirm" />
     </view>
     <!-- #ifdef MP-WEIXIN -->
     </root-portal>
@@ -149,6 +140,7 @@ onUnmounted(() => {
 </template>
 <style scoped lang="scss">
 @use '../styles/platform' as *;
+@use '../styles/theme-tokens' as *;
 @use '../styles/typography' as *;
 @use '../styles/spacing.scss';
 @use '../styles/spacing-tokens' as *;
@@ -178,53 +170,21 @@ onUnmounted(() => {
   z-index: 1300;
   /* #endif */
 
-  border-radius: 14px;
-  background-color: #ffffff;
-  color: #27272a;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  border-radius: 16px;
+  background-color: $theme-overlay-light;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14);
 }
-.confirm-panel-dark {
-  background-color: #292c32;
-  color: #eeeeef;
-}
-.confirm-panel-compact {
-  box-sizing: border-box;
-  border-radius: 12px;
-  // compact 按钮有透明触控边缘，底部扣除该边缘后，可见上下留白才一致。
-  padding: $space-modal $space-modal ($space-modal - $space-fieldLabel);
-}
-.confirm-panel-anchored {
-  // 按钮下方的透明点击区已经提供了大部分留白。
-  padding-bottom: $space-detail;
-}
+.confirm-panel-dark { background-color: $theme-overlay-dark; }
+.confirm-body { padding: $space-modal; }
 .confirm-message {
   overflow-wrap: anywhere;
-  @include type-style('body');
+  @include type-style('body-strong');
+  color: #20232a;
 }
-.confirm-message-compact {
-  @include type-style('title');
-}
-.confirm-cancel-label {
-  @include type-style('body');
-  color: #334155;
-}
-.confirm-cancel-label-dark { color: #eeeeef; }
-.confirm-submit-label {
-  @include type-style('body');
-  color: #ffffff;
-}
-.confirm-button-label-compact {
-  @include type-style('title');
-}
+.confirm-message-dark { color: #f5f5f7; }
 .confirm-error {
   @include type-style('label');
-  color: #e05260;
-
+  color: $theme-text-secondary-light;
 }
-.confirm-actions {
-  flex-shrink: 0;
-  flex-direction: row;
-  justify-content: flex-end;
-
-}
+.confirm-error-dark { color: $theme-text-secondary-dark; }
 </style>

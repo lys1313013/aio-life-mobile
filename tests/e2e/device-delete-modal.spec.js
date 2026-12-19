@@ -41,10 +41,10 @@ test('设备删除只在编辑页内出现，确认失败可重试，成功后�
   await confirmation.getByRole('button', { name: '取消', exact: true }).click();
   expect(calls).toBe(0);
   await remove.click();
-  await confirmation.getByRole('button', { name: '确认', exact: true }).click();
+  await confirmation.getByRole('button', { name: '确定', exact: true }).click();
   await expect(confirmation.getByRole('alert')).toHaveText('模拟删除失败');
   await expect(editor).toBeVisible();
-  await confirmation.getByRole('button', { name: '确认', exact: true }).click();
+  await confirmation.getByRole('button', { name: '确定', exact: true }).click();
   await expect(editor.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
   await expect(editor.locator('.form-actions-primary').getByRole('button', { name: '取消', exact: true })).toBeDisabled();
   await expect(remove).toHaveAttribute('aria-busy', 'true');

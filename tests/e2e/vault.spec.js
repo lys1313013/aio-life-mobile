@@ -103,6 +103,6 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) tes
  await page.goto('/#/pages/life/index');await page.goto('/#/pages/vault/index');await expect(page.getByRole('button',{name:'解锁',exact:true})).toBeVisible();await expect(page.getByText('fixture-user',{exact:true})).toHaveCount(0);
  await card.click();await unlock.locator('[aria-label="主密码"] input').fill(master);await unlock.getByRole('button',{name:'解锁',exact:true}).click();await expect(form).toBeVisible();
  await form.getByRole('button',{name:'删除密码',exact:true}).click();
- const confirmation=page.getByRole('dialog',{name:'删除密码',exact:true});await expect(confirmation).toBeVisible();await confirmation.getByRole('button',{name:'确认',exact:true}).click();
+ const confirmation=page.getByRole('dialog',{name:'删除密码',exact:true});await expect(confirmation).toBeVisible();await confirmation.getByRole('button',{name:'确定',exact:true}).click();
  await expect(form).toHaveCount(0);await expect(card).toHaveCount(0);await expect(page.getByText('暂无密码记录',{exact:true})).toBeVisible();expect(deleted).toBe(true);
 });

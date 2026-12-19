@@ -176,10 +176,10 @@ test('概览内编辑当前收入与支出，删除失败保留表单且重试�
   const expense = page.getByRole('dialog', { name: '编辑支出', exact: true });
   state.fail = true;
   await expense.getByRole('button', { name: '删除支出', exact: true }).click();
-  await page.getByRole('button', { name: '确认', exact: true }).click();
+  await page.getByRole('button', { name: '确定', exact: true }).click();
   await expect(expense).toContainText('模拟保存失败');
   state.fail = false;
-  await page.getByRole('button', { name: '确认', exact: true }).click();
+  await page.getByRole('button', { name: '确定', exact: true }).click();
   await expect(expense).toHaveCount(0);
   await expect(details).toContainText('暂无支出记录');
   await expect(details.locator('.details-total')).toHaveText('0.00');
@@ -204,12 +204,12 @@ for (const kind of ['expense', 'income']) test(`首页${kind}删除须确认，�
   const folder = path.resolve('artifacts/home-finance-edit'); fs.mkdirSync(folder, { recursive: true });
   await page.screenshot({ path: path.join(folder, kind + '-delete-confirm.png') });
   state.fail = true;
-  await confirmation.getByRole('button', { name: '确认', exact: true }).click();
+  await confirmation.getByRole('button', { name: '确定', exact: true }).click();
   await expect(confirmation).toContainText('模拟保存失败');
   await expect(editor).toBeVisible();
   await expect(details).toContainText(kind === 'expense' ? '模拟地铁出行' : '模拟工资收入');
   state.fail = false;
-  await confirmation.getByRole('button', { name: '确认', exact: true }).click();
+  await confirmation.getByRole('button', { name: '确定', exact: true }).click();
   await expect(editor).toHaveCount(0);
   await expect(details).toContainText('暂无' + label + '记录');
   await expect(details.locator('.details-total')).toHaveText('0.00');

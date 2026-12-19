@@ -141,7 +141,7 @@ test('观影切换状态与剧集进度，补充信息和放弃填写可撤销',
   await button(editor, '看过').click();
   await expect(button(editor, '5 星')).toHaveAttribute('aria-pressed', 'true');
   await button(editor, '返回').click();
-  await button(sheet(page, '放弃本次填写？'), '继续填写').click();
+  await button(sheet(page, '放弃本次填写？'), '取消').click();
   await expect(editor.getByRole('textbox', { name: '短评' })).toHaveValue('记住第七集的雨声');
   await button(editor, '保存').click();
   await expect(editor).toHaveCount(0);
@@ -267,7 +267,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await button(more, '完成').click();
     await expect(more).toHaveCount(0);
     await button(editor, '取消').click();
-    await button(sheet(page, '放弃本次填写？'), '放弃').click();
+    await button(sheet(page, '放弃本次填写？'), '确定').click();
     await expect(editor).toHaveCount(0);
     expect(writes).toEqual([]);
   });

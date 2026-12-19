@@ -81,7 +81,7 @@ async function closeAccount() {
             <FormField required label="输入“注销账号”确认" v-model="confirmation" :disabled="saving" />
             <FormActions>
               <MobileButton label="取消" variant="quiet" :disabled="saving" @click="back" />
-              <ConfirmAction label="注销账号" confirm-label="确认注销" message="账号将立即停用并开始不可撤销的数据清理，确定注销？" :action="closeAccount" :trigger-disabled="saving || confirmation !== '注销账号'" />
+              <ConfirmAction label="注销账号" message="账号将立即停用并开始不可撤销的数据清理，确定注销？" :action="closeAccount" :trigger-disabled="saving || confirmation !== '注销账号'" />
             </FormActions>
           </view>
         </PageState>

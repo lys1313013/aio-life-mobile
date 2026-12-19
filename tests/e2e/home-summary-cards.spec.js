@@ -183,7 +183,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     expect(saved.id).toBeUndefined(); expect(saved.remark).toBe(detail.remark); expect(saved.purchasePrice).toBeNull(); expect(saved.purchaseDate).toBeNull();
     await page.getByRole('button', { name: '查看设备已修改', exact: true }).click();
     await editor.getByRole('button', { name: '删除设备', exact: true }).click();
-    await page.getByRole('button', { name: '确认', exact: true }).click();
+    await page.getByRole('button', { name: '确定', exact: true }).click();
     await expect(editor).toHaveCount(0);
     await expect(page.locator('[aria-label="我的设备首页卡片"]')).toContainText('暂无在用设备');
     await expect(page).toHaveURL(/pages\/home\/index/);

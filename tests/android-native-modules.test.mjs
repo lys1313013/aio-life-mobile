@@ -52,16 +52,17 @@ test('MobileButton 在 Android Vapor 的表面、加载图标和文字样式始�
     if (style) {
       const name = node.props.find(prop => prop.name === 'class').value.content;
       bindings.set(name, new Function('quietPill', 'primaryPill', 'ghostDanger', 'backgroundColor',
-        'pillBorderColor', 'foregroundColor', 'return (' + style.exp.content + ')'));
+        'pillBorderColor', 'foregroundColor', 'contrast', 'return (' + style.exp.content + ')'));
     }
     for (const child of node.children || []) visit(child);
   }
   visit(parse(source.split('<template>')[1].split('</template>')[0]));
-  const render = (quiet, primary, danger) => {
-    const style = name => bindings.get('mobile-button-' + name)(quiet, primary, danger, 'bg', 'border', 'text');
+  const render = (quiet, primary, danger, contrast = false) => {
+    const style = name => bindings.get('mobile-button-' + name)(quiet, primary, danger, 'bg', 'border', 'text', contrast);
     return [style('compact-surface'), style('spinner'), style('label')];
   };
   assert.deepEqual(render(false, false, false), [{ backgroundColor: 'bg' }, {}, {}]);
+  assert.deepEqual(render(false, false, false, true), [{ backgroundColor: 'bg' }, {}, { color: 'text' }]);
   assert.deepEqual(render(true, false, false), [{}, {}, { color: 'text' }]);
   assert.deepEqual(render(false, true, false), [
     { backgroundColor: 'bg', borderColor: 'border' },

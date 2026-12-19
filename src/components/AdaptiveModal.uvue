@@ -43,6 +43,7 @@ const props = withDefaults(defineProps<{
   bare?: boolean
   fill?: boolean
   glass?: boolean
+  flushFooter?: boolean
   dense?: boolean
   contentKey?: string
   focusTarget?: string
@@ -443,7 +444,7 @@ onUnmounted(() => {
       <!-- #endif -->
       <view v-if="fill" class="modal-fill" :style="{ height: height + 'px' }">
         <view class="modal-fill-body"><PageState v-if="loading || loadError" :loading="loading" :error="loadError" :inherit-initializing="false" @retry="emit('retry')"><template #loading><slot name="loading"><ContentSkeleton variant="form" :rows="loadingRows" /></slot></template></PageState><slot v-else /></view>
-        <view v-if="$slots.footer && !loading && !loadError" class="modal-fill-footer"><slot name="footer" /></view>
+        <view v-if="$slots.footer && !loading && !loadError" class="modal-fill-footer" :class="{ 'modal-footer-flush': flushFooter }"><slot name="footer" /></view>
       </view>
       <template v-else>
       <!-- #ifdef MP-WEIXIN -->
@@ -480,7 +481,7 @@ onUnmounted(() => {
         <view id="modal-end" aria-hidden="true" />
       </scroll-view>
       <!-- #endif -->
-      <view v-if="$slots.footer && !loading && !loadError" class="modal-footer"><slot name="footer" /></view>
+      <view v-if="$slots.footer && !loading && !loadError" class="modal-footer" :class="{ 'modal-footer-flush': flushFooter }"><slot name="footer" /></view>
       </template>
       <view v-if="closing" class="modal-exit-guard" @click.stop />
     </view>
@@ -539,6 +540,7 @@ onUnmounted(() => {
 .modal-fill-body { padding: $space-modal; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
 .modal-footer,
 .modal-fill-footer { position: relative; flex-shrink: 0; padding: 0 $space-modal $space-modal; }
+.modal-footer-flush { padding: 0; }
 /* #ifndef WEB || MP-WEIXIN */
 .modal-mask { background-color: rgba(18, 24, 38, 0.28); }
 .modal-mask-dark { background-color: rgba(0, 0, 0, 0.48); }

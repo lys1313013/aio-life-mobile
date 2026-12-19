@@ -81,7 +81,7 @@ test('从管理菜单维护公共子分类，失败保留输入，慢刷新不�
   await expect(page.getByText(/所有用户将无法再选择/)).toBeVisible()
   await waitForMotion(page)
   await page.screenshot({ path: 'artifacts/wardrobe-admin/confirm.png' })
-  await button(page,'删除').click()
+  await button(page,'确定').click()
   await expect(button(page,'编辑开衫')).toHaveCount(0)
   expect(state.writes.at(-1)).toBe('delete')
   expect(state.reads).toBe(3)

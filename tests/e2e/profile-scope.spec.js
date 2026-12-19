@@ -29,7 +29,7 @@ async function signInAsB(page) {
   await page.goto('/#/pages/profile/index');
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await page.getByRole('button', { name: '退出登录', exact: true }).click();
-  await page.getByRole('button', { name: '退出', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '确定', exact: true }).click();
   await page.locator('[aria-label="账号"] input').fill('account-b');
   await page.locator('[aria-label="密码"] input').fill('fixture-password');
   await page.getByRole('button', { name: '登录', exact: true }).click();

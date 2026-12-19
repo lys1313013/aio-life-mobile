@@ -30,6 +30,11 @@ async function setup(page, remaining = 5, jobs = []) {
         data = state.jobs[0];
       } else data = { items: state.jobs, total: state.jobs.length };
     }
+    if (method === 'DELETE' && path === '/api/me/data-exports/9223372036854775806/artifact') {
+      state.writes.push({ method, path });
+      state.jobs[0].artifactStatus = 'DELETED';
+      data = null;
+    }
     if (path.endsWith('/cancel')) { state.jobs[0].status = 'CANCELLED'; state.remaining++; data = null; }
     if (data === undefined) return route.fulfill({ status: 404, body: path });
     return route.fulfill({ json: { code: 0, data } });
@@ -50,7 +55,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`导出布局 ${width} ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 }); await page.emulateMedia({ colorScheme: theme });
     const errors = []; page.on('pageerror', e => errors.push(e.message));
-    await setup(page, 5, [{
+    const state = await setup(page, 5, [{
       id: '9223372036854775806', status: 'SUCCEEDED', createTime: '2026-10-25 12:00:00',
       expiresAt: '2026-10-26 12:00:00', artifactStatus: 'AVAILABLE', rowCount: 12,
     }]);
@@ -59,6 +64,19 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('button', { name: '删除文件', exact: true })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: `test-results/data-export-${width}-${theme}.png`, fullPage: true });
+    await page.getByRole('button', { name: '删除文件', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '删除导出文件', exact: true });
+    await expect(dialog.getByRole('button')).toHaveText(['取消', '确定']);
+    await expect(dialog).toContainText('文件将立即删除，不退还生成次数。');
+    await dialog.screenshot({ path: test.info().outputPath('export-confirmation.png') });
+    await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('button', { name: '下载', exact: true })).toBeVisible();
+    expect(state.writes).toEqual([]);
+    await page.getByRole('button', { name: '删除文件', exact: true }).click();
+    await dialog.getByRole('button', { name: '确定', exact: true }).click();
+    await expect(page.getByText(/文件已失效/)).toBeVisible();
+    expect(state.writes).toEqual([{ method: 'DELETE', path: '/api/me/data-exports/9223372036854775806/artifact' }]);
     expect(errors).toEqual([]);
   });
 }
@@ -85,7 +103,13 @@ test('核验失败不建单，正确核验后携带凭证和幂等键，排队�
   expect(created.body).toEqual({ datasetKeys: ['user'], catalogVersion: 'v2' });
   await expect(page.getByRole('button', { name: '生成 Excel', exact: true })).toBeDisabled();
   await page.getByText('取消导出', { exact: true }).click();
-  await page.getByText('确定', { exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '取消导出', exact: true });
+  await expect(dialog).toContainText('已开始处理的任务取消后仍计次。');
+  await dialog.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(state.jobs[0].status).toBe('QUEUED');
+  await page.getByRole('button', { name: '取消导出', exact: true }).click();
+  await dialog.getByRole('button', { name: '确定', exact: true }).click();
   await expect(page.getByText('已取消', { exact: true })).toBeVisible();
   await expect(page.getByText('本月剩余 5 / 5 次')).toBeVisible();
 });

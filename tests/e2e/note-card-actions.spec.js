@@ -157,10 +157,10 @@ test('笔记列表收藏和显隐仅写入对应字段，删除可取消及重�
   await expect(shownMore).toBeVisible();
   await button(actions, '删除').click();
   state.deleteFailed = true;
-  await button(confirm, '删除').click();
+  await button(confirm, '确定').click();
   await expect(confirm.getByRole('alert')).toHaveText('模拟删除失败');
   state.deleteFailed = false;
-  await button(confirm, '删除').click();
+  await button(confirm, '确定').click();
   await expect(actions).toHaveCount(0);
   await expect(shownMore).toHaveCount(0);
   await expect(button(page, '编辑笔记')).toBeVisible();
@@ -208,7 +208,7 @@ test('闪念看板置顶跨卡片并发，重复操作隔离，失败只回退�
   await button(actions, '删除').click();
   const confirm = dialog(page, '删除闪念');
   await expect(confirm).toContainText('删除这条闪念？删除后无法恢复。');
-  await button(confirm, '删除').click();
+  await button(confirm, '确定').click();
   await expect(first).toHaveCount(0);
   await expect(secondMore).toBeVisible();
 });
@@ -222,7 +222,7 @@ test('笔记列表删除后触底会补齐前移的记录，再继续分页', as
   await expect(cards).toHaveCount(30);
   await button(page, '更多操作：模拟书摘').click();
   await button(actions, '删除').click();
-  await button(dialog(page, '删除笔记'), '删除').click();
+  await button(dialog(page, '删除笔记'), '确定').click();
   await expect(actions).toHaveCount(0);
   await expect(cards).toHaveCount(29);
 

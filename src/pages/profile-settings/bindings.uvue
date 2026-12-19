@@ -6,6 +6,7 @@ import { buttonLabelClasses } from '../../services/button-label.ts'
 import { useModalInput } from '../../services/modal-keyboard.ts'
 import FormField from '../../components/FormField.uvue'
 import FormActions from '../../components/FormActions.uvue'
+import ConfirmationFooter from '../../components/ConfirmationFooter.uvue';
 import MobileButton from '../../components/MobileButton.uvue'
 import FloatingActionButton from '../../components/FloatingActionButton.uvue'
 import { bindingUsesApiKey, isRequired } from '../../services/form-required.ts';
@@ -439,7 +440,7 @@ function back() {
       <AdaptiveModal
         v-if="unbindTarget"
         ref="unbindModal"
-        label="解除账号绑定"
+        label="解除账号绑定" flush-footer
         :busy="deleting"
         :max-width="320"
         :content-key="unbindError"
@@ -450,10 +451,7 @@ function back() {
         <text class="binding-name unbind-message" :class="themeClass('binding-name')">确定解除 {{ platformInfo(unbindTarget.platform).label }}{{ unbindTarget.platformUsername ? '（' + unbindTarget.platformUsername + '）' : '' }}的绑定吗？</text>
         <text v-if="unbindError" role="alert" class="error-text unbind-message" :class="themeClass('error-text')">{{ unbindError }}</text>
         <template #footer>
-          <FormActions>
-            <MobileButton label="取消" variant="quiet" :disabled="deleting" @click="unbindModal?.close()" />
-            <MobileButton label="解除绑定" danger :loading="deleting" @click="unbind" />
-          </FormActions>
+          <ConfirmationFooter :busy="deleting" @cancel="unbindModal?.close()" @confirm="unbind" />
         </template>
       </AdaptiveModal>
     </ModalMotion>

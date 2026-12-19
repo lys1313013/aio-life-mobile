@@ -4,6 +4,7 @@ import { computed, ref, watch } from "vue";
 import { onShow, onHide, onUnload } from "@dcloudio/uni-app";
 import MobilePage from "../../components/MobilePage.uvue";
 import PageHeader from "../../components/PageHeader.uvue";
+import ConfirmationFooter from "../../components/ConfirmationFooter.uvue";
 import MobileButton from "../../components/MobileButton.uvue";
 import MobileSwitch from "../../components/MobileSwitch.uvue";
 import PageState from "../../components/PageState.uvue";
@@ -188,33 +189,26 @@ async function submit() {
     }
   }
 }
-async function change(job: ExportJob, remove: boolean) {
-  if (busy.value) return;
+const pendingChange = ref<{ id: string; remove: boolean } | null>(null);
+async function confirmChange() {
+  if (busy.value || !pendingChange.value) return;
+  const { id, remove } = pendingChange.value;
   const version = revision;
-  uni.showModal({
-    confirmText: '确定',
-    cancelText: '取消',
-    title: remove ? "删除导出文件" : "取消导出",
-    content: remove
-      ? "立即删除文件，不退还生成次数。"
-      : "已开始处理的任务取消后仍计次。",
-    success: async (result) => {
-      if (!result.confirm || !current(version)) return;
-      busy.value = job.id;
-      try {
-        if (remove) await api.remove(job.id);
-        else await api.cancel(job.id);
-        if (current(version)) await load(false);
-      } catch (error) {
-        if (current(version)) errorText.value = error.message || "操作失败";
-      } finally {
-        if (current(version)) busy.value = "";
-      }
-    },
-  });
+  busy.value = id;
+  pendingChange.value = null;
+  try {
+    if (remove) await api.remove(id);
+    else await api.cancel(id);
+    if (current(version)) await load(false);
+  } catch (error) {
+    if (current(version)) errorText.value = error.message || "操作失败";
+  } finally {
+    if (current(version)) busy.value = "";
+  }
 }
 function reset() {
   revision++;
+  pendingChange.value = null;
   stop();
   catalog.value = null;
   quota.value = null;
@@ -247,6 +241,7 @@ onShow(() => {
 onHide(() => {
   visible = false;
   revision++;
+  pendingChange.value = null;
   stop();
   password.value = "";
   loading.value = false;
@@ -349,8 +344,8 @@ onUnload(() => {
         <view class="export-toolbar">
           <MobileButton v-if="job.status === 'SUCCEEDED' && job.artifactStatus === 'AVAILABLE'" label="下载" :loading="busy === job.id" :disabled="!!busy" @click="verify(job)" />
           <MobileButton v-if="job.status === 'SUCCEEDED' && job.artifactStatus === 'AVAILABLE'" label="删除文件" icon="ant-design:delete-outlined"
-            variant="ghost" danger :loading="busy === job.id" :disabled="!!busy" @click="change(job, true)" />
-          <MobileButton v-if="['QUEUED', 'RUNNING'].includes(job.status)" label="取消导出" variant="quiet" :loading="busy === job.id" :disabled="!!busy" @click="change(job, false)" />
+            variant="ghost" danger :loading="busy === job.id" :disabled="!!busy" @click="pendingChange = { id: job.id, remove: true }" />
+          <MobileButton v-if="['QUEUED', 'RUNNING'].includes(job.status)" label="取消导出" variant="quiet" :loading="busy === job.id" :disabled="!!busy" @click="pendingChange = { id: job.id, remove: false }" />
         </view>
       </view>
       <LoadMore
@@ -361,6 +356,20 @@ onUnload(() => {
       />
       </PageState>
     </view>
+    <template #fixed>
+      <ModalMotion>
+        <AdaptiveModal v-if="pendingChange" dense flush-footer :max-width="300"
+          :label="pendingChange.remove ? '删除导出文件' : '取消导出'" @close="pendingChange = null">
+          <view class="ui-gap-xs" :class="themeClass('export-page')">
+            <text class="export-label">{{ pendingChange.remove ? '删除导出文件？' : '取消导出？' }}</text>
+            <text class="export-caption">{{ pendingChange.remove ? '文件将立即删除，不退还生成次数。' : '已开始处理的任务取消后仍计次。' }}</text>
+          </view>
+          <template #footer>
+            <ConfirmationFooter @cancel="pendingChange = null" @confirm="confirmChange" />
+          </template>
+        </AdaptiveModal>
+      </ModalMotion>
+    </template>
   </MobilePage>
 </template>
 <style scoped lang="scss">

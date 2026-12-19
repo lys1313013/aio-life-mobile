@@ -85,7 +85,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await row.getByRole('button', { name: '删除 API Key', exact: true }).click();
     const confirmation = page.getByRole('dialog', { name: '删除 API Key', exact: true });
     await expect(confirmation).toContainText('使用此密钥的应用将无法访问');
-    await confirmation.getByRole('button', { name: '确认', exact: true }).click();
+    await confirmation.getByRole('button', { name: '确定', exact: true }).click();
     await expect(row).toHaveCount(0);
     expect(reads).toBe(beforeDelete);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

@@ -231,7 +231,7 @@ onUnmounted(() => {
     <view v-if="menuOpen || exitOpen" class="note-menu-shade" @click="menuOpen = false; exitOpen = false" />
     <view v-if="menuOpen" class="note-menu" :class="{ 'note-panel-dark': isDark }" :style="{ left: menuLeft + 'px', top: menuTop + 'px', width: menuWidth + 'px' }" role="group" aria-label="笔记更多操作">
       <button hover-class="none" class="note-menu-item" role="button" :aria-label="form.hiddenContent ? '在列表中显示正文' : '在列表中隐藏正文'" :disabled="busy" @click="changeFlag('hiddenContent')"><LoadingIndicator v-if="flagLoading === 'hiddenContent'" ring compact label="正在保存显隐" /><AppIcon v-else :name="form.hiddenContent ? 'ant-design:eye-outlined' : 'ant-design:eye-invisible-outlined'" /><text class="note-menu-label" :class="{ 'note-text-dark': isDark }">{{ form.hiddenContent ? '在列表中显示正文' : '在列表中隐藏正文' }}</text></button>
-      <ConfirmAction v-if="id" label="删除笔记" message="删除这篇笔记？删除后无法恢复。" :action="remove" confirm-label="删除">
+      <ConfirmAction v-if="id" label="删除笔记" message="删除这篇笔记？删除后无法恢复。" :action="remove">
         <template #default="{ open }"><button hover-class="none" class="note-menu-item" role="button" aria-label="删除笔记" :disabled="busy" @click="open"><AppIcon name="ant-design:delete-outlined" color="#e05260" /><text class="note-menu-label note-danger">删除笔记</text></button></template>
       </ConfirmAction>
     </view>

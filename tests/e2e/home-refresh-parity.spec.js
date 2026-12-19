@@ -94,7 +94,8 @@ test('标题导航不触发刷新，提交可完整查看并访问，GitHub 主�
   const other=page.context().pages().find(item=>item!==page);await expect(other).toHaveURL('https://github.com/fixture-user');await other.close();
   await commits.getByRole('button',{name:/查看提交：/}).click();
   await expect(page.getByText('需要在触摸端完整查看的长摘要。'.repeat(12),{exact:false}).last()).toBeVisible();
-  await page.getByText('查看提交',{exact:true}).click();
+  await expect(page.getByText(/前往 GitHub 查看提交？/)).toBeVisible();
+  await page.getByText('确定',{exact:true}).click();
   await expect.poll(()=>page.context().pages().length).toBe(2);
   const commitPage=page.context().pages().find(item=>item!==page);await expect(commitPage).toHaveURL('https://github.com/fixture/repo/commit/fixture');await commitPage.close();
   expect(f.count('/github/recent-commits')).toBe(before);

@@ -15,7 +15,7 @@ test('系统设置清缓存先确认，清理登录及本地设置后进入登�
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
   expect(await page.evaluate(() => localStorage.getItem('aio-life-mobile.access-token.v1'))).toContain('reset-fixture');
   await page.getByRole('button', { name: '清除缓存', exact: true }).click();
-  await confirm.getByRole('button', { name: '确认', exact: true }).click();
+  await confirm.getByRole('button', { name: '确定', exact: true }).click();
   await expect(page).toHaveURL(/\/pages\/login\/index/);
   expect(await page.evaluate(() => ['aio-life-mobile.access-token.v1', 'aio-life-mobile.theme.v1', 'aio-life-mobile.password-vault.mock', 'mock-old-cache'].map(key => localStorage.getItem(key)))).toEqual([null, null, null, null]);
 });

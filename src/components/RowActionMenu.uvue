@@ -14,7 +14,6 @@ const props = defineProps<{
   editLabel: string;
   deleteLabel?: string;
   deleteMessage?: string;
-  confirmLabel?: string;
   remove?: () => Promise<unknown>;
   extraLabel?: string;
   extraIcon?: string;
@@ -96,7 +95,7 @@ onBeforeUnmount(close);
 <template>
   <view class="row-menu" :class="{ 'row-menu-open': !!placement }" @keydown.esc="escape"
     @focusout="leave">
-    <ConfirmAction :label="deleteLabel || '删除'" :message="deleteMessage" :confirm-label="confirmLabel"
+    <ConfirmAction :label="deleteLabel || '删除'" :message="deleteMessage"
       :action="remove" :trigger-disabled="disabled">
       <template #default="{ open: confirm, busy }">
         <button hover-class="none" class="row-menu-trigger" role="button" :aria-label="label"

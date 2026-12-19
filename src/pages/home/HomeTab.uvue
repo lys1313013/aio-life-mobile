@@ -916,8 +916,8 @@ function openGithub() {
 function viewCommit(commit: Commit) {
   if (cardOrder.clickBlocked() || states.commits.locked) return
   const linked = typeof commit.commitUrl === 'string' && /^https:\/\/github\.com\//i.test(commit.commitUrl)
-  uni.showModal({ title: commit.repo, content: commit.message, showCancel: linked,
-    confirmText: linked ? '查看提交' : '关闭', success: result => { if (linked && result.confirm) openExternalLink(commit.commitUrl!) } })
+  uni.showModal({ title: commit.repo, content: linked ? commit.message + '\n\n前往 GitHub 查看提交？' : commit.message, showCancel: linked,
+    cancelText: '取消', confirmText: linked ? '确定' : '关闭', success: result => { if (linked && result.confirm) openExternalLink(commit.commitUrl!) } })
 }
 function taskTimeRange(task: WatchedTask) {
   const date = (value?: string | null) => value ? value.slice(5).split('-').map(Number).join('/') : ''
@@ -1545,7 +1545,8 @@ flex-shrink: 0;
   width: 100%;
 }
 .section-grid {
-
+  // 末行卡片已有半个网格间距，与左右外缘一样抵消，底部留白由页面统一提供。
+  margin-bottom: -$space-detail;
 }
 .subtle,
 .empty-label {

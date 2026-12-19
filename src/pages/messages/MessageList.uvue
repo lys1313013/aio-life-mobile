@@ -71,7 +71,7 @@ function removalPrompt(name: string, last: string) {
           </view>
         </button>
         <!-- 小程序视图层只能接收布尔值，函数本身不会随 setData 下发。 -->
-        <ConfirmAction v-if="!!remove" label="管理员删除" confirm-label="删除" :action="() => remove(item.id)"
+        <ConfirmAction v-if="!!remove" label="管理员删除" :action="() => remove(item.id)"
           :message="removalPrompt(item.name, item.last)" />
         <view v-if="index" class="row-divider" :class="themeClass('row-divider')" aria-hidden="true" />
       </view>

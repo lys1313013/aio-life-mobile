@@ -498,7 +498,7 @@ function displayMemoDate(value: string) {
           <text class="note-menu-label" :class="{ 'note-menu-label-dark': isDark }">{{ actionsNote.isPinned === 1 ? '取消看板展示' : '展示到看板' }}</text>
         </button>
         <ConfirmAction :label="'删除' + title" :message="'删除这条' + title + '？删除后无法恢复。'"
-          confirm-label="删除" :action="() => remove(actionsNote)">
+          :action="() => remove(actionsNote)">
           <template #default="{ open, busy }">
             <button hover-class="none" class="note-menu-item" role="button" :disabled="busy" @click="open">
               <AppIcon name="ant-design:delete-outlined" :size="noteMenuIconSize" color="#e05260" />

@@ -11,6 +11,7 @@ import FormField from '../../components/FormField.uvue';
 import FormSkeleton from '../../components/FormSkeleton.uvue';
 import ImagePlaceholder from '../../components/ImagePlaceholder.uvue';
 import LibraryCover from '../../components/LibraryCover.uvue';
+import ConfirmationFooter from '../../components/ConfirmationFooter.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import ModalMotion from '../../components/ModalMotion.uvue';
 import RecordEditPage from '../../components/RecordEditPage.uvue';
@@ -307,7 +308,7 @@ async function remove() {
     <template #overlay>
       <ModalMotion>
         <AdaptiveModal v-if="form && panel" :label="panelTitle" :content-key="panel" placement="bottom" :max-width="480"
-          dense :busy="parsing" @close="panel = ''">
+          dense :flush-footer="panel === 'discard'" :busy="parsing" @close="panel = ''">
           <template #header>
             <view class="movie-sheet-header">
               <text class="movie-sheet-title" :class="themeClass('movie-sheet-title')">{{ panelTitle }}</text>
@@ -343,10 +344,7 @@ async function remove() {
               <MobileButton label="取消" class="movie-cancel" variant="quiet" @click="panel = ''" />
               <MobileButton label="完成" class="movie-submit" @click="applyDetails" />
             </FormActions>
-            <FormActions v-else>
-              <MobileButton label="继续填写" class="movie-cancel" variant="quiet" @click="panel = ''" />
-              <MobileButton label="放弃" class="movie-submit" danger @click="finish" />
-            </FormActions>
+            <ConfirmationFooter v-else @cancel="panel = ''" @confirm="finish" />
           </template>
         </AdaptiveModal>
       </ModalMotion>

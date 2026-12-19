@@ -193,7 +193,7 @@ test('删除后返回列表，未保存退出不提交正文', async ({ page, ap
   expect(state.writes).toEqual([]);
   await page.getByRole('button', { name: '更多操作', exact: true }).click();
   await page.getByRole('button', { name: '删除笔记', exact: true }).click();
-  await page.getByRole('dialog', { name: '删除笔记', exact: true }).getByRole('button', { name: '删除', exact: true }).click();
+  await page.getByRole('dialog', { name: '删除笔记', exact: true }).getByRole('button', { name: '确定', exact: true }).click();
   await expect(page).toHaveURL(/records\/notes\?kind=memo/);
   await expect(page.getByRole('button', { name: '编辑笔记', exact: true })).toHaveCount(0);
   expect(state.deleted).toBe(true);

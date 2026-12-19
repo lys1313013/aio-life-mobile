@@ -35,8 +35,9 @@ export function openBusinessLink(path: string) {
   uni.showModal({
     title: "在网页版继续",
     content:
-      "该功能目前在网页版提供，复制链接后可在浏览器打开。网页版需单独登录。",
-    confirmText: "复制链接",
+      "确认复制链接？可在浏览器中打开，网页版需单独登录。",
+    cancelText: "取消",
+    confirmText: "确定",
     success: (result) => {
       if (result.confirm) uni.setClipboardData({ data: url });
     },

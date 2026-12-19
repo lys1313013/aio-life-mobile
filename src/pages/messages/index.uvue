@@ -5,10 +5,10 @@ import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import CategoryPager from '../../components/CategoryPager.uvue';
 import CategoryTabs from '../../components/CategoryTabs.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
-import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import LoadMore from '../../components/LoadMore.uvue';
+import ConfirmationFooter from '../../components/ConfirmationFooter.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import ModalMotion from '../../components/ModalMotion.uvue';
@@ -553,7 +553,7 @@ async function sendChat() {
         </view>
       </view>
       <ModalMotion>
-        <AdaptiveModal v-if="chatAction" :label="chatAction === 'message' ? '消息操作' : chatAction === 'delete-message' ? '删除消息' : '删除当前会话'"
+        <AdaptiveModal v-if="chatAction" :flush-footer="chatAction !== 'message'" :label="chatAction === 'message' ? '消息操作' : chatAction === 'delete-message' ? '删除消息' : '删除当前会话'"
           placement="bottom" :max-width="420" dense :busy="actionBusy" @close="closeChatAction">
           <view class="chat-action-body" @keydown.esc.stop="closeChatAction">
             <template v-if="chatAction === 'message'">
@@ -571,10 +571,7 @@ async function sendChat() {
             <text v-if="actionError" class="chat-error" :class="themeClass('chat-error')" role="alert">{{ actionError }}</text>
           </view>
           <template v-if="chatAction !== 'message'" #footer>
-            <FormActions>
-              <MobileButton label="取消" variant="ghost" :disabled="actionBusy" @click="closeChatAction" />
-              <MobileButton label="确认删除" danger :loading="actionBusy" @click="confirmChatDelete" />
-            </FormActions>
+            <ConfirmationFooter :busy="actionBusy" @cancel="closeChatAction" @confirm="confirmChatDelete" />
           </template>
         </AdaptiveModal>
       </ModalMotion>

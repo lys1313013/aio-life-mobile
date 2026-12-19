@@ -1,0 +1,37 @@
+<script setup lang="ts">
+import MobileButton from './MobileButton.uvue';
+import { themeClass, type ThemeAppearance } from '../services/theme.ts';
+
+defineProps<{ busy?: boolean; appearance?: ThemeAppearance }>();
+const emit = defineEmits(['cancel', 'confirm']);
+</script>
+
+<template>
+  <view class="confirmation-footer">
+    <MobileButton label="取消" variant="ghost" compact :appearance="appearance" :disabled="busy" @click="emit('cancel')">
+      <text class="confirmation-cancel" :class="themeClass('confirmation-cancel', appearance)">取消</text>
+    </MobileButton>
+    <MobileButton label="确定" variant="ghost" compact :appearance="appearance" :loading="busy" @click="emit('confirm')">
+      <text class="confirmation-submit" :class="themeClass('confirmation-submit', appearance)">确定</text>
+    </MobileButton>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../styles/typography' as *;
+@use '../styles/spacing-tokens' as *;
+@use '../styles/theme-tokens' as *;
+
+.confirmation-footer {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: $space-detail;
+  padding: 0 $space-detail $space-detail;
+}
+.confirmation-cancel { @include type-style('body'); color: $theme-text-secondary-light; }
+.confirmation-cancel-dark { color: $theme-text-secondary-dark; }
+.confirmation-submit { @include type-style('body-strong'); color: #20232a; }
+.confirmation-submit-dark { color: #f5f5f7; }
+</style>

@@ -108,7 +108,7 @@ test('活动晚到的下拉刷新不会还原本地保存或删除', async ({ pa
     await changed.click();
     await editor.getByRole('button', { name: '删除活动', exact: true }).click();
     const confirm = page.getByRole('dialog', { name: '删除活动', exact: true });
-    await confirm.getByRole('button', { name: '确认', exact: true }).click();
+    await confirm.getByRole('button', { name: '确定', exact: true }).click();
     await expect(page.getByText('暂无记录', { exact: true })).toBeVisible();
     await settleOldRefresh(page, removing);
     await expect(changed).toHaveCount(0);
@@ -181,7 +181,7 @@ test('活动删除后触底补齐移到上一页的记录', async ({ page, apiMo
   await row(page, removed.title).click();
   const editor = page.getByRole('dialog', { name: '编辑活动', exact: true });
   await editor.getByRole('button', { name: '删除活动', exact: true }).click();
-  await page.getByRole('dialog', { name: '删除活动', exact: true }).getByRole('button', { name: '确认', exact: true }).click();
+  await page.getByRole('dialog', { name: '删除活动', exact: true }).getByRole('button', { name: '确定', exact: true }).click();
   await expect(row(page, removed.title)).toHaveCount(0);
   await expect(editor).toHaveCount(0);
   expect(calls).toEqual([1]);

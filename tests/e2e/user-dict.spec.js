@@ -147,10 +147,10 @@ test('左滑删除、单行展开、纵滑不展开、失败原位重试', async
   await page.getByRole('button', { name: '删除手机', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '删除手机', exact: true });
   state.failDelete = true;
-  await confirm.getByRole('button', { name: '确认', exact: true }).click();
+  await confirm.getByRole('button', { name: '确定', exact: true }).click();
   await expect(confirm.getByRole('alert')).toHaveText('模拟删除失败'); await ready(page);
   state.failDelete = false;
-  await confirm.getByRole('button', { name: '确认', exact: true }).click();
+  await confirm.getByRole('button', { name: '确定', exact: true }).click();
   await ready(page, 7); await expect(page.locator('.user-dict-count')).toHaveText('7 项');
   expect(state.deleted).toEqual([fixture()[0].id, fixture()[0].id]); expect(state.queries).toHaveLength(1);
 });
@@ -158,7 +158,7 @@ test('左滑删除、单行展开、纵滑不展开、失败原位重试', async
 test('触底分页失败恢复、去重、删除后边界不漏项与末页停止', async ({ page }) => {
   const state = await setup(page, 25); await ready(page, 20);
   await swipe(page, 0, -110); await page.getByRole('button', { name: '删除手机', exact: true }).click();
-  await page.getByRole('button', { name: '确认', exact: true }).click(); await ready(page, 19);
+  await page.getByRole('button', { name: '确定', exact: true }).click(); await ready(page, 19);
   await bottom(page); await ready(page, 20);
   state.failMore = true;
   await bottom(page); await expect(page.getByText('模拟分页失败', { exact: true })).toBeVisible(); await ready(page, 20);

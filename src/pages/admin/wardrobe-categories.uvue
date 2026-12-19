@@ -142,7 +142,7 @@ onUnload(deactivate)
               <view class="actions">
                 <MobileButton v-if="!row.parentId" icon="ant-design:plus-outlined" :label="'为' + row.name + '新增子分类'" variant="ghost" :disabled="deleting.includes(row.id)" @click="open(null,row.id)" />
                 <MobileButton icon="aio:edit-square" :label="'编辑' + row.name" variant="ghost" :disabled="deleting.includes(row.id)" @click="open(row)" />
-                <ConfirmAction :label="'删除' + row.name" :message="'删除公共分类「' + row.name + '」？所有用户将无法再选择它。'" confirm-label="删除" :trigger-disabled="deleting.includes(row.id)" :action="() => remove(row.id)" />
+                <ConfirmAction :label="'删除' + row.name" :message="'删除公共分类「' + row.name + '」？所有用户将无法再选择它。'" :trigger-disabled="deleting.includes(row.id)" :action="() => remove(row.id)" />
               </view>
             </view>
           </view>

@@ -56,7 +56,7 @@ test('未绑定 GitHub 时直达提示绑定，保存与解绑后同步更新全
   await page.goto('/#/pages/profile-settings/bindings');
   await page.getByRole('button', { name: '解除GitHub绑定', exact: true }).click();
   await page.getByRole('dialog', { name: '解除账号绑定', exact: true })
-    .getByRole('button', { name: '解除绑定', exact: true }).click();
+    .getByRole('button', { name: '确定', exact: true }).click();
   await expect(page.getByText('还没有绑定账号', { exact: true })).toBeVisible();
 
   await page.goto('/#/pages/life/index');

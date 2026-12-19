@@ -464,12 +464,12 @@ try {
     await notice.getByRole('button', { name: '发送测试', exact: true }).click();
     await testConfirmation.getByText('发送测试将消耗一次订阅机会，确认发送？', { exact: true }).waitFor();
     assert.equal(writes.length, 1);
-    await testConfirmation.getByRole('button', { name: '确认', exact: true }).click();
+    await testConfirmation.getByRole('button', { name: '确定', exact: true }).click();
     await notice.getByText('测试已发送', { exact: true }).waitFor();
     assert.equal(writes.length, 2);
     failTest = true;
     await notice.getByRole('button', { name: '发送测试', exact: true }).click();
-    await testConfirmation.getByRole('button', { name: '确认', exact: true }).click();
+    await testConfirmation.getByRole('button', { name: '确定', exact: true }).click();
     await notice.getByText('没有可用的订阅机会，请先在小程序点击订阅一次', { exact: true }).waitFor();
     await testConfirmation.getByRole('button', { name: '取消', exact: true }).click();
     await notice.getByText('测试已发送', { exact: true }).waitFor({ state: 'hidden' });

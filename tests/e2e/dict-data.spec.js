@@ -163,11 +163,11 @@ test('单行详情保留完整信息，更多菜单编辑及删除失败恢复',
   const confirm=page.getByRole('dialog').last();
   await expect(confirm).toContainText('确定删除');
   state.failWrite=true;
-  await confirm.getByRole('button',{name:'确认',exact:true}).click();
+  await confirm.getByRole('button',{name:'确定',exact:true}).click();
   await expect(confirm).toContainText('模拟删除失败');
   await expect(page.locator('.dict-row')).toHaveCount(20);
   state.failWrite=false;
-  await confirm.getByRole('button',{name:'确认',exact:true}).click();
+  await confirm.getByRole('button',{name:'确定',exact:true}).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('.dict-title').first()).toHaveText('模拟设备状态 2');
   expect(state.changes.filter(item=>item.method==='DELETE').map(item=>item.id)).toEqual([row(1).id,row(1).id]);

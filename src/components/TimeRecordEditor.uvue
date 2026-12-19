@@ -924,7 +924,7 @@ function closeSelection() {
         <!-- #endif -->
         <FormActions :expand-primary="compact && ready">
           <template v-if="ready && id" #secondary>
-          <ConfirmAction label="删除记录" message="删除这条时间记录？" confirm-label="确认删除" :action="remove"
+          <ConfirmAction label="删除记录" message="删除这条时间记录？" :action="remove"
             :trigger-disabled="saving || deleting" trigger-icon-color="#df5661" />
           </template>
           <button hover-class="none"

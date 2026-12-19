@@ -146,7 +146,7 @@ test('平台新增、删除失败保留弹窗并重试', async ({ page }) => {
   await page.getByRole('button', { name: '编辑平台：模拟新增平台', exact: true }).click();
   await page.getByRole('button', { name: '删除平台', exact: true }).click();
   state.fail = true;
-  const confirm = page.getByRole('dialog', { name: '删除平台', exact: true }).getByRole('button', { name: '确认', exact: true });
+  const confirm = page.getByRole('dialog', { name: '删除平台', exact: true }).getByRole('button', { name: '确定', exact: true });
   await expect(confirm).toHaveCSS('background-color', 'rgb(220, 53, 69)');
   await confirm.click();
   await expect(page.getByRole('alert')).toContainText('模拟平台保存失败');
