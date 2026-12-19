@@ -12,8 +12,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.4
+          cache: npm
+      - run: npm ci --prefer-offline
+      - run: npm test
+
   build:
-    name: Unit tests and H5 build
+    name: H5 build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -25,7 +38,6 @@ jobs:
           node-version: 22.23.4
           cache: npm
       - run: npm ci --prefer-offline
-      - run: npm test
       - run: npm run build
       - name: Read locked Playwright version
         id: playwright
@@ -60,7 +72,7 @@ jobs:
           retention-days: 7
 
   e2e:
-    name: Browser regression (${{ matrix.suite }} ${{ matrix.shard }}/7)
+    name: Browser regression (${{ matrix.suite }} ${{ matrix.shard }}/9)
     needs: build
     runs-on: ubuntu-latest
     container:
@@ -69,14 +81,14 @@ jobs:
     timeout-minutes: 45
     env:
       AIO_E2E_PREBUILT: '1'
-      PLAYWRIGHT_WORKERS: '2'
+      PLAYWRIGHT_WORKERS: '3'
       # 多页巡检和时迹用例耗时较长。两组共用同一表达式，新增用例自动落入其中一组。
-      AUDIT_SPECS: '(^|[ /])(qa-|time[.-]|ui-fix-|web-parity-)'
+      AUDIT_SPECS: '(^|[ /])(qa-|time[.-]|ui-fix-|web-parity-|spacing-|tab-bar[.])'
     strategy:
       fail-fast: false
       matrix:
         suite: [audit, regular]
-        shard: [1, 2, 3, 4, 5, 6, 7]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -91,7 +103,7 @@ jobs:
       - name: Run browser regression
         env:
           FILTER: ${{ matrix.suite == 'audit' && '--grep' || '--grep-invert' }}
-        run: npm run test:e2e -- "$FILTER" "$AUDIT_SPECS" --shard=${{ matrix.shard }}/7
+        run: npm run test:e2e -- "$FILTER" "$AUDIT_SPECS" --shard=${{ matrix.shard }}/9
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
