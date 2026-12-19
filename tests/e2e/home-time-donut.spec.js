@@ -1,6 +1,10 @@
 const { test, expect } = require('./support/test');
 const { homeCardFixture } = require('./home-card-fixture');
+const { pullDown } = require('./gestures');
 const { dismissModal } = require('./modal');
+const spacing = require('../../src/styles/spacing.json');
+const { icons } = require('../../src/services/icons/catalog.generated.json');
+const { stableBox } = require('./support/geometry');
 const { readFileSync } = require('node:fs');
 const { resolve } = require('node:path');
 const imageRenderer = process.env.AIO_TEST_TIME_DONUT_IMAGE === '1';
@@ -11,12 +15,12 @@ const donutRotation = import(`data:text/javascript;base64,${Buffer.from(formatSo
 
 // 与问题截图相同的六分类比例，尤其覆盖聚集在左上角的小扇区。
 const groups = [
-  { name: '休息', minutes: 476, color: '#faad14' },
-  { name: '项目', minutes: 437, color: '#722ed1' },
-  { name: '吃饭', minutes: 145, color: '#fa8c16' },
-  { name: '娱乐', minutes: 62, color: '#eb2f96' },
-  { name: '交通', minutes: 15, color: '#2f54eb' },
-  { name: '卫生', minutes: 11, color: '#13c2c2' },
+  { name: '休息', icon: 'lucide:moon', minutes: 476, color: '#faad14' },
+  { name: '项目', icon: 'lucide:briefcase', minutes: 437, color: '#722ed1' },
+  { name: '吃饭', icon: 'lucide:utensils', minutes: 145, color: '#fa8c16' },
+  { name: '娱乐', icon: 'lucide:gamepad-2', minutes: 62, color: '#eb2f96' },
+  { name: '交通', icon: 'lucide:car', minutes: 15, color: '#2f54eb' },
+  { name: '卫生', icon: 'lucide:bath', minutes: 11, color: '#13c2c2' },
 ];
 async function setup(page, extra = {}, initialTotal = '19h6m') {
   let minute = 0;
@@ -41,11 +45,13 @@ async function setup(page, extra = {}, initialTotal = '19h6m') {
   }
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', JSON.stringify({ type: 'string', data: 'donut-fixture' })));
   await page.goto('/#/pages/home/index');
-  await expect(page.locator('.time-date-active .donut-total')).toHaveText(initialTotal);
+  if (initialTotal !== null) await expect(page.locator('.time-date-active .donut-total')).toHaveText(initialTotal);
   return fixtures;
 }
 
 async function expectRingAligned(page) {
+  // 卡片重排会重建微信图片，等当前日期的图像加载完成再测量。
+  if (imageRenderer) await page.locator(surfaceSelector).evaluate(node => node.decode());
   await expect.poll(() => page.locator('.time-date-active .donut').evaluate(node => {
     const chart = node.getBoundingClientRect();
     const canvas = node.querySelector('.time-donut-canvas canvas, .time-donut-image img').getBoundingClientRect();
@@ -91,8 +97,161 @@ async function ringPixels(surface, empty = false) {
   }, { groups, rotation: await donutRotation, empty });
 }
 
+async function expectTimeTitleIcon(card, { icon, iconColor }) {
+  const image = card.getByRole('button', { name: '查看时迹', exact: true }).locator('.category-icon-image img');
+  await expect.poll(async () => {
+    const src = await image.getAttribute('src');
+    return Buffer.from(src.split(',')[1], 'base64').toString('utf8');
+  }).toContain(icons[icon].body.replaceAll('currentColor', iconColor));
+}
+
+for (const width of [440, 820, 1440]) for (const theme of ['light', 'dark']) {
+  test(`首页时迹标题在移动菜单缺项时跟随菜单配置和下拉刷新 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+    apiMock({});
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+    const time = { cardKey: 'section.time', group: 'section', title: '时迹', isEnabled: 1, sortOrder: 0,
+      icon: 'mdi:history', iconColor: '#4776ed' };
+    // 仅 /home/cards 带有时迹菜单派生的图标，移动菜单接口只返回公共缺省值。
+    await setup(page, {
+      '/home/cards': [time],
+      '/menu/visuals': { menus: [], cards: {
+        'section.time': { menuId: null, path: null, icon: 'lucide:layout-dashboard', iconColor: null },
+      } },
+    });
+    const card = page.locator('[data-card-key="section.time"] .dashboard-section');
+    await expectTimeTitleIcon(card, time);
+    await card.screenshot({ path: info.outputPath('time-menu.png') });
+    Object.assign(time, { icon: 'mdi:clock-outline', iconColor: '#16865b' });
+    await pullDown(page, '.dashboard-scroll');
+    await expectTimeTitleIcon(card, time);
+    await expect(card.locator('.time-date-active .donut-total')).toHaveText('19h6m');
+    await expect(card.getByRole('button', { name: '刷新时迹', exact: true })).toBeEnabled();
+    await card.screenshot({ path: info.outputPath('time-menu-changed.png') });
+  });
+}
+
+for (const width of [320, 390, 820, 1440]) for (const theme of ['light', 'dark']) {
+  test(`首页时迹明细图标与刷新布局 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+    apiMock({});
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+    const cards = homeCardFixture().map(item => ({ ...item, isEnabled: Number(['section.time', 'section.links'].includes(item.cardKey)) }));
+    // 时迹由底栏进入，移动菜单列表不含该入口，卡片仍引用服务端派生的菜单外观。
+    const timeVisual = { menuId: '1301', path: '/time/time-tracker', icon: 'mdi:history', iconColor: '#4776ed' };
+    const longName = '阅读与学习'.repeat(10);
+    let release;
+    let pending = new Promise(resolve => { release = resolve; });
+    const card = page.locator('[data-card-key="section.time"] .dashboard-section');
+    const rows = card.locator('.time-date-active .time-record');
+    const geometry = () => page.locator('[data-card-key="section.time"], [data-card-key="section.links"]')
+      .evaluateAll(nodes => nodes.map(node => [node.offsetHeight, node.offsetTop]));
+    const refresh = page.getByRole('button', { name: '刷新时迹', exact: true });
+    const records = [[541, 762], [532, 9], [504, 28], [471, 33], [21, 450], [0, 21]]
+      .map(([startMinute, minutes], index) => ({ id: String(index), categoryId: String(index), startMinute, endMinute: startMinute + minutes - 1 }));
+    const categories = [groups[1], groups[4], groups[2], groups[5], groups[0], { name: longName, color: '#5879ce' }]
+      .map((item, index) => ({ ...item, id: String(index) }));
+    try {
+      await setup(page, {
+        '/home/cards': cards,
+        '/menu/visuals': { menus: [], cards: { 'section.time': timeVisual } },
+        '/timeTrackerCategory/list': categories,
+        '/timeRecord/query': async route => route.fulfill({ json: await pending }),
+      }, null);
+      await expect(card.locator('.time-card-skeleton')).toBeVisible();
+      await expectTimeTitleIcon(card, timeVisual);
+      await expect(card.locator('.skeleton-record')).toHaveCount(5);
+      const initial = await geometry();
+      expect(initial).toHaveLength(2);
+      release({ code: 1, message: '模拟时迹读取失败' });
+      const retry = page.getByRole('button', { name: '重试时迹', exact: true });
+      await expect(retry).toBeVisible();
+      expect(await geometry()).toEqual(initial);
+      const add = card.getByRole('button', { name: '新增时迹', exact: true });
+      const glass = node => {
+        const style = getComputedStyle(node);
+        return [style.backgroundColor, style.backgroundImage, style.backdropFilter];
+      };
+      const tabGlass = await page.getByRole('navigation', { name: '底部导航' }).evaluate(glass);
+      for (const count of [0, 1, 5, records.length]) {
+        pending = new Promise(resolve => { release = resolve; });
+        const previous = await rows.count();
+        await (count === 0 ? retry : refresh).click();
+        await expect(count === 0 ? refresh : card.locator('.dashboard-action')).toHaveAttribute('aria-busy', 'true');
+        await expect(rows).toHaveCount(previous);
+        expect(await geometry()).toEqual(initial);
+        release({ code: 0, message: null, data: records.slice(0, count) });
+        await expect(card.locator('.dashboard-action')).toHaveAttribute('aria-busy', 'false');
+        await expect(rows).toHaveCount(count);
+        // 仅有加号和带待记录时长时共用底栏玻璃，行内胶囊的投影更短。
+        expect(await add.locator('.action-content').evaluate(glass)).toEqual(tabGlass);
+        if (!count) await card.screenshot({ path: info.outputPath('time-empty.png') });
+        if (count >= 5) {
+          await expect(rows.first().locator('.time-record-content')).toBeInViewport({ ratio: 1 });
+          await expect(rows.nth(4).locator('.time-record-content')).toBeInViewport({ ratio: 1 });
+        }
+        if (!count) await expect(card.locator('.time-date-active .empty-label')).toHaveText('今日暂无记录');
+        expect(await geometry()).toEqual(initial);
+      }
+      await expect(rows.locator('.category-icon-image')).toHaveCount(records.length);
+      await expect(rows.first()).toHaveAccessibleName('编辑时迹 09:01 12h42m 项目');
+      await expect(rows.first()).not.toContainText('项目');
+      await expect(rows.last()).toHaveAccessibleName('编辑时迹 00:00 21m ' + longName);
+      const layout = await rows.evaluateAll(nodes => {
+        const pane = nodes[0].closest('.time-date-active');
+        const viewport = pane.getBoundingClientRect();
+        const labels = Array.from(pane.querySelectorAll('.donut-label'), el => el.getBoundingClientRect());
+        const center = rect => (rect.top + rect.bottom) / 2;
+        const anchors = pane.querySelectorAll('.axis-label');
+        return {
+          listHeight: pane.querySelector('.recent-times').getBoundingClientRect().height,
+          labelsFit: labels.length > 0 && labels.every(label => label.top >= viewport.top && label.bottom <= viewport.bottom),
+          centers: [anchors[0], pane.querySelector('.donut'), anchors[1]].map(el => center(el.getBoundingClientRect())),
+          rows: nodes.map(node => {
+            const box = node.getBoundingClientRect();
+            const clock = node.querySelector('.record-clock').getBoundingClientRect();
+            const duration = node.querySelector('.record-duration').getBoundingClientRect();
+            const icon = node.querySelector('.category-icon').getBoundingClientRect();
+            return {
+              height: box.height, center: center(box), columns: [clock.left, duration.right, icon.left],
+              offsets: [clock, duration, icon].map(rect => center(rect) - center(box)),
+              gaps: [duration.left - clock.right, icon.left - duration.right],
+              fits: clock.left >= box.left - 1 && icon.right <= box.right + 1 &&
+                node.querySelector('.record-duration').scrollWidth <= duration.width + 1,
+            };
+          }),
+        };
+      });
+      expect(layout.labelsFit).toBe(true);
+      expect(layout.listHeight).toBe(width >= 1024 ? 212 : width >= 640 ? 182 : 172);
+      for (const row of layout.rows) {
+        expect(row.fits).toBe(true);
+        expect(row.columns).toEqual(layout.rows[0].columns);
+        expect(row.gaps).toEqual([spacing.detail, spacing.inline]);
+        expect(Math.abs(row.height * 5 - layout.listHeight)).toBeLessThan(1);
+        for (const offset of row.offsets) expect(Math.abs(offset)).toBeLessThan(1);
+      }
+      expect(Math.abs(layout.centers[0] - layout.rows[0].center)).toBeLessThan(1);
+      expect(Math.abs(layout.centers[2] - layout.rows[4].center)).toBeLessThan(1);
+      // 此组标注上方多出约 21px，环图整体下移 5px，五行保持等距。
+      expect(layout.centers[1] - layout.rows[2].center).toBeCloseTo(5, 0);
+      for (let i = 1; i < 5; i++) {
+        expect(layout.rows[i].center - layout.rows[i - 1].center).toBeCloseTo(layout.listHeight / 5, 0);
+      }
+      await card.screenshot({ path: info.outputPath('time-icons.png') });
+      // 行高可能带小数，滚动后检查实际图标与时刻，不把按钮透明边缘算作可见内容。
+      const lastIcon = rows.last().locator('.category-icon');
+      await expect(lastIcon).not.toBeInViewport();
+      await rows.last().scrollIntoViewIfNeeded();
+      await expect(lastIcon).toBeInViewport({ ratio: 1 });
+      await expect(rows.last().locator('.record-clock')).toBeInViewport({ ratio: 1 });
+      await expect(rows.first().locator('.category-icon')).not.toBeInViewport();
+    } finally { release({ code: 0, message: null, data: [] }); }
+  });
+}
+
 for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
-  test(`首页时迹加号可新增保存并再次编辑 ${width} ${theme}`, async ({ page, apiMock }) => {
+  test(`首页时迹加号可新增保存并再次编辑 ${width} ${theme}`, async ({ page, apiMock }, info) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
     const errors = []; page.on('pageerror', error => errors.push(error.message));
@@ -116,12 +275,13 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     await add.click();
     const editor = page.getByRole('dialog', { name: '记录时间', exact: true });
     await expect(editor.locator('.compact-fields')).toBeVisible();
+    await editor.screenshot({ path: info.outputPath('time-create.png') });
     await editor.getByRole('button', { name: '保存', exact: true }).click();
     await expect(editor).toHaveCount(0);
     await expect(page.locator('.time-date-active .donut-total')).toHaveText('20h6m');
     expect(saved).toMatchObject({ categoryId: '0', startMinute: 1200, endMinute: 1259 });
     // 新记录排在最前；验证修正引用后，内容区编辑与页头新增都可继续使用。
-    await page.locator('.time-date-active').getByRole('button', { name: '编辑时迹 休息', exact: true }).first().click();
+    await page.locator('.time-date-active').getByRole('button', { name: '编辑时迹 20:00 1h 休息', exact: true }).locator('.category-icon').click();
     await expect(page.getByRole('dialog', { name: '编辑时迹', exact: true }).locator('.compact-fields')).toBeVisible();
     await dismissModal(page);
     await add.click();
@@ -198,7 +358,8 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     });
     const image = page.locator(surfaceSelector);
     await expect.poll(() => ringPixels(image)).toEqual({ wrong: 0, gaps: 0 });
-    const before = await page.locator('.time-donut-renderer').boundingBox();
+    const renderer = page.locator('.time-date-active .time-donut-renderer');
+    const before = await stableBox(renderer);
     await page.getByRole('button', { name: '新增时迹', exact: true }).click();
     await expect(page.getByRole('dialog', { name: '记录时间', exact: true }).locator('.compact-fields')).toBeVisible();
     // 图像和普通文字一起处于遮罩下，不需要打开弹窗时销毁原生画布。
@@ -208,13 +369,13 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     await dismissModal(page);
     await expectRingAligned(page);
     // 模拟框架 image 的解码失败回调，再验证重试会真实重建并加载图像。
-    await page.locator('.time-donut-image').evaluate(node => {
+    await renderer.locator('.time-donut-image').evaluate(node => {
       node.__vueParentComponent.emit('error', { detail: { errMsg: '模拟图片解码失败' } });
     });
-    await page.locator('.time-donut-retry').click();
+    await renderer.getByLabel('重试时迹图表', { exact: true }).click();
     await expect.poll(() => ringPixels(image)).toEqual({ wrong: 0, gaps: 0 });
     await expect(page.locator('.time-donut-retry')).toHaveCount(0);
-    expect(await page.locator('.time-donut-renderer').boundingBox()).toEqual(before);
+    expect(await stableBox(renderer)).toEqual(before);
   });
 
   test(`首页时迹圆环连续且小分类比例正确 ${width} ${theme}`, async ({ page, apiMock }, info) => {

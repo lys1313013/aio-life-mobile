@@ -75,7 +75,7 @@ import WatchedTaskEditModal from './WatchedTaskEditModal.uvue'
 import { takeRecordChange } from '../../services/time-changes.ts'
 import { shiftDate } from '../../services/time-format.ts'
 import { freeMinutesBefore, freeTimeRanges } from '../../services/time-selection.ts'
-import { homeLayout } from './services/home-layout.ts'
+import { homeLayout, timeCardRows } from './services/home-layout.ts'
 import { todayDate } from '../../services/dashboard.ts'
 import { durationLabel, timeSummary } from '../../services/dashboard-format.ts'
 import { openBusinessLink } from '../../services/navigation.ts'
@@ -196,6 +196,7 @@ function sectionVisible(section) {
 const businessCardRefs = ref<Record<string, any>>({})
 const homeSections = computed(() => cardOrder.ordered('section', homeCardPreferences.items.filter(item =>
   item.group === 'section' && item.isEnabled && !(mergeWeread.value && item.cardKey === 'section.weread-stats'))))
+const timeCardVisual = computed(() => menuVisuals.visual('section.time', homeCardPreferences.items))
 const sectionEnabled = (key: string) => homeCards.enabled('section.' + (key === 'commits' ? 'github' : key))
 const businessActive = ref(false)
 const workspaceLocked = ref(false)
@@ -246,7 +247,7 @@ const watched = ref<WatchedTask[]>([])
 const exercise = ref<ExercisePage>({ days: [] })
 const commits = ref<Commit[]>([])
 const time = ref(timeSummary([], []))
-// 与 Web 一致的响应式上限；多列等高，单列按首屏内容量收缩。
+// 常规卡片多列等高，单列按首屏内容量收缩。
 const cardHeightLimit = computed(() => viewportWidth.value >= 1024 ? 280 : viewportWidth.value >= 640 ? 250 : 240)
 const multiColumnCardHeight = computed(() => viewportWidth.value >= 768 ? cardHeightLimit.value : undefined)
 const thoughtRowHeight = spacing.compactRowMin
@@ -260,6 +261,8 @@ function sectionInset(_section: string) {
   return spacing.controlMin + spacing.card + spacing.hairline * 2
 }
 function sectionHeight(section: string) {
+  // 时迹每行收紧一个微间距，加载占位和实际明细共用同一高度。
+  if (section === 'time') return cardHeightLimit.value - timeCardRows * spacing.micro
   if (multiColumnCardHeight.value != null) return multiColumnCardHeight.value
   const limit = cardHeightLimit.value
   const inset = sectionInset(section)
@@ -1095,7 +1098,7 @@ function trendLines(points) {
   </view><view v-if="showHomeCards" class="section-grid"><HomeCardSortCell v-for="section in homeSections" :key="section.cardKey" :visible="sectionVisible(section)" :card-key="section.cardKey" :title="section.title" group="section" :order="cardOrder" :disabled="orderDisabled">
           <view v-if="section.cardKey === 'section.time'" class="section-content ui-pad-xs"
             ><DashboardSection
-              title="时迹" :caption="timeDayLabel === '今日' ? '' : timeDayLabel" title-label="查看时迹" :icon="menuVisuals.visual('section.time').icon" :icon-color="menuVisuals.visual('section.time').iconColor"
+              title="时迹" :caption="timeDayLabel === '今日' ? '' : timeDayLabel" title-label="查看时迹" :icon="timeCardVisual.icon" :icon-color="timeCardVisual.iconColor"
               :height="sectionHeight('time')"
               :loading="sectionPending(states.time)"
               :retain-content="states.time.loaded"
@@ -1105,7 +1108,8 @@ function trendLines(points) {
               @refresh="refreshTimeSection"
             >
               <template #actions>
-                <DashboardAction v-if="timeDate && states.time.error" label="时迹更新失败，点击重试" icon="ant-design:reload-outlined" @click="refreshTimeSection" /><DashboardAction v-else label="新增时迹" :text="timeUnrecordedText" :loading="states.time.loading && !!timeDate" :disabled="states.time.loading" @click="openTimeRecord()" />
+                <DashboardAction v-if="timeDate && states.time.error" label="时迹更新失败，点击重试" icon="ant-design:reload-outlined" @click="refreshTimeSection" />
+                <DashboardAction v-else pill label="新增时迹" :text="timeUnrecordedText" :loading="states.time.loading && !!timeDate" :disabled="states.time.loading" @click="openTimeRecord()" />
               </template><template #loading>
                 <view class="time-loading">
                   <TimeCardSkeleton :height="sectionHeight('time') - sectionInset('time')" />

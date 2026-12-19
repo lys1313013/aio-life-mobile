@@ -613,7 +613,7 @@ test('首页待记录时长与加号、统一精简弹窗、遮罩关闭不保�
   await closeEditor(page);
   await expect(dialog).toHaveCount(0);
   expect(state.creates).toHaveLength(0);
-  await page.getByRole('button', { name: '编辑时迹 运动', exact: true }).click();
+  await page.getByRole('button', { name: '编辑时迹 09:00 1h 运动', exact: true }).click();
   await expect(page.locator('.modal-panel[aria-label="编辑时迹"] .compact-fields')).toBeVisible();
 });
 
@@ -819,7 +819,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
   const fields = await dialog.locator('.compact-fields').innerText();
   await closeEditor(page);
   await page.locator('uni-tabbar').getByText('首页', { exact: true }).click();
-  await page.getByRole('button', { name: '编辑时迹 运动', exact: true }).click();
+  await page.getByRole('button', { name: '编辑时迹 09:00 1h 运动', exact: true }).click();
   await expect(dialog.locator('.compact-fields')).toHaveText(fields, { useInnerText: true });
   await page.screenshot({ path: `artifacts/time-compact/home-unified-${width}-${colorScheme}.png` });
   if (width === 390) {

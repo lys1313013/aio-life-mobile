@@ -1,9 +1,11 @@
 import { reactive, watch } from 'vue'
 import { session } from './session.ts'
 
+const defaultMenuIcon = 'lucide:layout-dashboard'
+
 export function normalizeMenuVisual(menu) {
   return {
-    icon: typeof menu?.icon === 'string' && menu.icon.trim() ? menu.icon.trim() : 'lucide:layout-dashboard',
+    icon: typeof menu?.icon === 'string' && menu.icon.trim() ? menu.icon.trim() : defaultMenuIcon,
     iconColor: /^#[\da-f]{6}$/i.test(menu?.iconColor || '') ? menu.iconColor : undefined,
   }
 }
@@ -44,9 +46,18 @@ export function createMenuVisuals(state, identity) {
     path = path.split('?')[0]
     if (method !== 'GET' && (path === '/menu/admin' || path.startsWith('/menu/admin/')) && lastFetch && identity()) void load(lastFetch, true)
   }
+  function visual(key: string, homeCards?: { cardKey: string; icon?: string; iconColor?: string | null }[]) {
+    const source = state.cards[key]
+    const resolved = normalizeMenuVisual(source)
+    // 时迹有独立底栏，移动菜单可能缺少关联。/home/cards 的图标和颜色由时迹菜单一起派生。
+    if (key === 'section.time' && !source?.menuId && resolved.icon === defaultMenuIcon) {
+      const card = homeCards?.find(item => item.cardKey === key)
+      if (card?.icon) return normalizeMenuVisual(card)
+    }
+    return resolved
+  }
   return {
-    clear, load, afterWrite,
-    visual: key => normalizeMenuVisual(state.cards[key]),
+    clear, load, afterWrite, visual,
     menuVisual: (menuId, currentMenu = null) => normalizeMenuVisual(state.menus.find(menu => menu.menuId === menuId) || currentMenu),
   }
 }

@@ -39,6 +39,7 @@ function card(page, title) {
 
 function expectLoadedHeights(before, after, width) {
   const limit = width >= 1024 ? 280 : width >= 640 ? 250 : 240;
+  expect(after['时迹']).toBe(width >= 1024 ? 270 : width >= 640 ? 240 : 230);
   for (const height of Object.values(after)) expect(height).toBeLessThanOrEqual(limit);
   if (width < 768) {
     // 首次加载按合理行数占位；真实导航/空闪念较少时应收缩，刷新仍保留已有高度。
@@ -53,7 +54,9 @@ function expectLoadedHeights(before, after, width) {
     expect(after['最近提交']).toBeLessThan(210);
   } else {
     expect(after).toEqual(before);
-    for (const height of Object.values(after)) expect(height).toBe(limit);
+    for (const [title, height] of Object.entries(after)) {
+      if (title !== '时迹') expect(height).toBe(limit);
+    }
   }
 }
 

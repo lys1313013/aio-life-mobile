@@ -128,7 +128,7 @@ $compact-x: .85;
 }
 
 // 中性半透明玻璃，背景色来自实际滚动的内容。无模糊能力时适当加深底色保证可读。
-@mixin surface($dark: false, $compact: false) {
+@mixin surface($dark: false, $compact: false, $outer-shadow: null) {
   // 行内标签缩短投影，避免阴影延伸到下一行。
   $offset: if($compact, $space-micro, $space-inline);
   $blur: if($compact, $space-inline, $space-overlayBlock);
@@ -139,7 +139,7 @@ $compact-x: .85;
   /* #ifdef APP */
   // App 悬浮按钮使用原生支持的单层投影和模糊。
   background-color: rgba($surface, .34);
-  box-shadow: 0 $offset $blur $shade;
+  box-shadow: if($outer-shadow, $outer-shadow, 0 $offset $blur $shade);
   backdrop-filter: blur(7px);
   /* #endif */
   /* #ifdef WEB || MP-WEIXIN */
@@ -149,7 +149,7 @@ $compact-x: .85;
   box-shadow: inset 0 0 0 $space-hairline rgba(255, 255, 255, $rim),
     inset 0 $space-hairline $space-micro rgba(255, 255, 255, .30),
     inset 0 (-$space-micro) $space-inline rgba(255, 255, 255, .10),
-    0 $offset $blur $shade, 0 $space-micro $space-detail rgba(0, 0, 0, .06);
+    if($outer-shadow, $outer-shadow, (0 $offset $blur $shade, 0 $space-micro $space-detail rgba(0, 0, 0, .06)));
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     background-color: rgba($surface, .34) !important;
     /* autoprefixer: ignore next */

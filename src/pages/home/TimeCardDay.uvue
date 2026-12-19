@@ -1,13 +1,17 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import CategoryIcon from '../../components/CategoryIcon.uvue'
+import { timeAxisHeight, timeCardRows } from './services/home-layout.ts'
 import TimeDonut from './TimeDonut.uvue'
-import { summaryDonutLabels } from '../../services/dashboard-format.ts'
+import { summaryDonutLabels, summaryDonutOffset } from '../../services/dashboard-format.ts'
 import { themeClass } from '../../services/theme.ts'
-defineProps<{ day: any; dayDate: string; today: string; height: number; active: boolean; loading: boolean; chartActive: boolean; animate: boolean }>()
+const props = defineProps<{ day: any; dayDate: string; today: string; height: number; active: boolean; loading: boolean; chartActive: boolean; animate: boolean }>()
+const labels = computed(() => summaryDonutLabels(props.day.groups))
 defineEmits<{ edit: [id: string] }>()
 </script>
 <template>
 <view class="time-layout" :style="{ height: height + 'px' }">
-                <view class="timeline-labels"
+                <view class="timeline-labels" :style="{ height: timeAxisHeight(height) + 'px' }"
                   ><text class="axis-label">0</text
                   ><view class="timeline"
                      :class="themeClass('timeline')"><view
@@ -19,23 +23,34 @@ defineEmits<{ edit: [id: string] }>()
                   ><text class="axis-label">24</text></view
                 ><view class="donut-stage"><view
                   class="donut"
+                  :style="{ top: summaryDonutOffset(labels) + 'px' }"
                   role="img"
                   :aria-label="(dayDate === today ? '今日' : dayDate) + '已记录 ' + day.total"
-                  ><TimeDonut :groups="day.groups" :active="chartActive" :animate-on-mount="animate" /><view v-if="day.groups.length" class="donut-center"><text class="donut-total" :class="themeClass('donut-total')">{{ day.total }}</text></view><view v-for="label in summaryDonutLabels(day.groups)" :key="label.id" class="donut-annotation">
+                  ><TimeDonut :groups="day.groups" :active="chartActive" :animate-on-mount="animate" /><view v-if="day.groups.length" class="donut-center"><text class="donut-total" :class="themeClass('donut-total')">{{ day.total }}</text></view><view v-for="label in labels" :key="label.id" class="donut-annotation">
                     <view class="donut-label" :class="['donut-label-' + label.side, themeClass('donut-label')]" :style="label.position">
                       <text class="donut-label-name" :class="themeClass('donut-label-text')">{{ label.name }}</text><text class="donut-label-duration" :class="themeClass('donut-label-text')">{{ label.duration }}</text>
                     </view>
                   </view>
-                </view></view><scroll-view scroll-y :show-scrollbar="false" class="recent-times ui-ml-sm"><view class="recent-time-list"
+                </view></view><scroll-view scroll-y enhanced :show-scrollbar="false" class="recent-times ui-ml-sm"><view class="recent-time-list"
                   ><text v-if="day.recent.length === 0" class="empty-label"
                      :class="themeClass('empty-label')">{{ dayDate === today ? '今日' : dayDate }}暂无记录</text
                   ><button role="button"
                     v-for="record in day.recent"
                     :key="record.id"
-                    class="time-record" hover-class="none" :disabled="!active || loading" :aria-label="'编辑时迹 ' + record.name" @click="$emit('edit', record.id)"
-                    :style="{ color: record.color, backgroundColor: 'transparent', height: (height / 5) + 'px' }"
-                    ><view class="time-record-content"><text :style="{ color: record.color }" class="record-clock">{{ record.startLabel }}</text><text :style="{ color: record.color }" class="record-duration">{{ record.durationLabel }}</text><text :style="{ color: record.color }" class="record-name">{{ record.shortName }}</text></view></button
-                  ></view></scroll-view>
+                    class="time-record" hover-class="none" :disabled="!active || loading"
+                    :aria-label="'编辑时迹 ' + record.startLabel + ' ' + record.durationLabel + ' ' + record.name"
+                    :title="record.name"
+                    :style="{ color: record.color, backgroundColor: 'transparent', height: height / timeCardRows + 'px' }"
+                    @click="$emit('edit', record.id)"
+                  >
+                    <view class="time-record-content">
+                      <text :style="{ color: record.color }" class="record-clock">{{ record.startLabel }}</text>
+                      <text :style="{ color: record.color }" class="record-duration">{{ record.durationLabel }}</text>
+                      <view class="record-icon" aria-hidden="true">
+                        <CategoryIcon :icon="record.icon" :color="record.color" :size="14" />
+                      </view>
+                    </view>
+                  </button></view></scroll-view>
               </view>
 </template>
 <style scoped lang="scss">
@@ -51,7 +66,6 @@ defineEmits<{ edit: [id: string] }>()
 }
 .timeline-labels {
   width: 14px;
-  height: 164px;
   flex-shrink: 0;
   align-items: center;
   margin-right: $space-detail;
@@ -177,12 +191,13 @@ flex-grow: 1;
   align-items: center;
   justify-content: flex-end;
   width: 100%;
-  height: 100%;
 }
-.record-clock { flex-shrink: 0; }
-.record-duration { flex-shrink: 0; margin-left: $space-detail; }
-.record-clock, .record-duration, .record-name {
+.record-icon, .record-clock { flex-shrink: 0; }
+// 为最长的 12h59m 预留六个等宽字符，短时长靠右，开始时刻始终在同一列。
+.record-duration { flex-shrink: 0; width: 40px; text-align: right; margin-left: $space-detail; margin-right: $space-inline; }
+.record-clock, .record-duration {
   @include type-style('badge');
+  font-family: type-family('mono');
 
 /* #ifndef APP */
 color: inherit;
@@ -190,28 +205,16 @@ color: inherit;
 
   white-space: nowrap;
 }
-.record-name {
-  min-width: 0;
-  max-width: 44px;
-  flex-shrink: 1;
-  margin-left: $space-detail;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 @media (max-width: 374px) {
   .donut { transform: scale(0.8); }
   .recent-times { width: 100px; }
 }
 @media (min-width: 1400px) {
-  .time-record, .record-clock, .record-duration, .record-name { @include type-style('caption'); }
+  .time-record, .record-clock, .record-duration { @include type-style('caption'); }
+  .record-duration { width: 44px; }
 }
 @media (min-width: 1200px) {
-  /* 三列卡片按可用宽度分配明细，名称独占一行，时间与时长保留在次级行。 */
   .donut { transform: scale(0.8); }
-  .recent-times { width: 32%; }
-  .time-record-content { flex-wrap: wrap; align-content: center; height: auto; }
-  .record-name { order: -1; width: 100%; max-width: 100%; margin-left: 0; }
 }
 .donut-total-dark { color: #eeeeef; }
 .timeline-dark { background-color: #292d35; }

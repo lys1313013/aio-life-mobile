@@ -41,7 +41,7 @@ export function timeSummary(categories, records) {
         color: category?.color || '#94a3b8',
         name:
           (parent ? parent.name + ' / ' : '') + (category?.name || '未分类'),
-        shortName: category?.name || '未分类',
+        icon: category?.icon || 'lucide:tag',
         startLabel: clockLabel(record.startMinute),
         durationLabel: durationLabel(duration),
         label: clockLabel(record.startMinute) + '  ' + durationLabel(duration),
@@ -79,6 +79,13 @@ function visibleDonutGroups(groups) {
   return [...groups].filter(group => group.minutes >= 30)
     .sort((a, b) => b.minutes - a.minutes).slice(0, 6)
 }
+// 176px 图面，左右各为两行标注预留 32px 宽度。
+const ringRadius = 54
+const labelLimit = 88 - 32
+const labelRadius = 66
+const labelHeight = 28
+// 手机卡片内容区高 172px，176px 画布上下各有 2px 不可见。
+const labelEdge = (176 - 172) / 2
 // 保留扇区顺序和占比，只调整整个圆环朝向，让标签尽量均分且减少同侧拥挤。
 // 返回相对十二点方向的旋转角；圆环与标签必须共用。
 export function summaryDonutRotation(groups) {
@@ -97,14 +104,17 @@ export function summaryDonutRotation(groups) {
   for (let step = -60; step <= 60; step++) {
     const rotation = step * Math.PI / 60
     const sides = [[], []]
-    for (const { angle } of angles) {
-      sides[Math.sin(angle + rotation) >= 0 ? 1 : 0].push(88 - Math.cos(angle + rotation) * 72)
-    }
     let crowding = 0
+    for (const { angle } of angles) {
+      const y = Math.cos(angle + rotation) * labelRadius
+      sides[Math.sin(angle + rotation) >= 0 ? 1 : 0].push(88 - y)
+      // 水平直径两端只剩 2px，尽量把标注移到能容纳短引导线的位置。
+      crowding += Math.pow(Math.max(0, 32 - Math.abs(y)), 2)
+    }
     for (const side of sides) {
       side.sort((a, b) => a - b)
       for (let index = 1; index < side.length; index++) {
-        crowding += Math.pow(Math.max(0, 27 - (side[index] - side[index - 1])), 2)
+        crowding += Math.pow(Math.max(0, labelHeight - (side[index] - side[index - 1])), 2)
       }
     }
     const score = Math.abs(sides[0].length - sides[1].length) * 10000
@@ -112,6 +122,37 @@ export function summaryDonutRotation(groups) {
     if (score < bestScore) { bestScore = score; bestRotation = rotation }
   }
   return bestRotation
+}
+// 以圆心为原点在右半边计算，再镜像到标签所在的一侧。
+function donutAnnotation(label) {
+  const side = label.right ? 'right' : 'left'
+  const direction = label.right ? 1 : -1
+  const startX = Math.abs(label.x - 88)
+  const startY = label.y - 88
+  const endY = label.labelY - 88
+  // 上下方的标签沿半径 70 的圆弧内收，缩短引导线，末端与文字留出间隙。
+  const y = Math.min(labelRadius, Math.abs(endY))
+  const textX = Math.min(labelLimit, Math.max(startX + 4, Math.sqrt(70 * 70 - y * y)))
+  const gap = Math.hypot(textX - 3, endY) > ringRadius + 1 ? 3 : 1
+  const endX = Math.max(startX + 1, textX - gap)
+  let bendX = startX + Math.min(8, (endX - startX) / 2)
+  let bendY = endY
+  // 默认斜出再水平收尾。若避让后首段指向环内，取起止方向的切线交点并稍向外移。
+  if (startX * (bendX - startX) + startY * (endY - startY) < 0) {
+    const scale = ringRadius / Math.hypot(endX, endY)
+    const divisor = 1 + (startX * endX + startY * endY) * scale / (ringRadius * ringRadius)
+    bendX = Math.min(endX, (startX + endX * scale) / divisor + 1)
+    bendY = (startY + endY * scale) / divisor + Math.sign(startY) * 2
+  }
+  return {
+    id: label.id, name: label.name, duration: durationLabel(label.minutes), side, color: label.color,
+    position: { top: (label.labelY - labelHeight / 2) + 'px', [side]: (labelLimit - textX) + 'px' },
+    points: [
+      { x: label.x, y: label.y },
+      { x: 88 + direction * bendX, y: 88 + bendY },
+      { x: 88 + direction * endX, y: label.labelY },
+    ],
+  }
 }
 // 与圆环扇区使用同一顺序与旋转角；每侧分别避让。
 export function summaryDonutLabels(groups) {
@@ -124,35 +165,36 @@ export function summaryDonutLabels(groups) {
     const angle = ((elapsed + group.minutes / 2) / total) * Math.PI * 2 + rotation
     elapsed += group.minutes
     const right = Math.sin(angle) >= 0
-    return { ...group, right, x: 88 + Math.sin(angle) * 54,
-      y: 88 - Math.cos(angle) * 54, labelY: 88 - Math.cos(angle) * 72 }
+    return { ...group, right, x: 88 + Math.sin(angle) * ringRadius,
+      y: 88 - Math.cos(angle) * ringRadius, labelY: 88 - Math.cos(angle) * labelRadius }
   }).filter(group => visible.some(item => item.id === group.id))
   for (const right of [false, true]) {
     const side = labels.filter(label => label.right === right).sort((a, b) => a.labelY - b.labelY)
+    // 相邻标注先均分重叠区域，同时为后面的标注预留高度。
+    let top = labelEdge + labelHeight / 2
     side.forEach((label, index) => {
-      label.labelY = Math.max(14, label.labelY, index ? side[index - 1].labelY + 27 : 14)
+      const next = side[index + 1]
+      const overlap = next ? Math.max(0, label.labelY + labelHeight - next.labelY) : 0
+      const bottom = 176 - labelEdge - labelHeight / 2 - (side.length - index - 1) * labelHeight
+      label.labelY = Math.max(top, Math.min(bottom, label.labelY - overlap / 2))
+      top = label.labelY + labelHeight
     })
-    for (let index = side.length - 1; index >= 0; index--) {
-      side[index].labelY = Math.min(side[index].labelY, index === side.length - 1 ? 162 : side[index + 1].labelY - 27)
-    }
   }
-  return labels.map(label => {
-    // 先沿半径向外离开圆环，再在外侧转向标签；避让文字不能让线穿过扇区。
-    const outerX = 88 + (label.x - 88) * 60 / 54
-    const outerY = 88 + (label.y - 88) * 60 / 54
-    const railX = label.right ? 143 : 33
-    return { id: label.id, name: label.name, duration: durationLabel(label.minutes),
-      side: label.right ? 'right' : 'left', color: label.color,
-      position: { top: (label.labelY - 12) + 'px' },
-      points: [
-        { x: label.x, y: label.y },
-        { x: outerX, y: outerY },
-        { x: railX, y: outerY },
-        { x: railX, y: label.labelY },
-      ],
-    }
-  })
+  return labels.map(donutAnnotation)
 }
+
+// 上方标注更突出时，圆心与含标注的图形中心各占一半权重，避免圆环本身落得太低。
+export function summaryDonutOffset(labels) {
+  let above = ringRadius
+  let below = ringRadius
+  for (const label of labels) {
+    const y = label.points[2].y - 88
+    above = Math.max(above, labelHeight / 2 - y)
+    below = Math.max(below, labelHeight / 2 + y)
+  }
+  return Math.max(0, Math.round((above - below) / 4))
+}
+
 export function webLink(path) {
   if (typeof path !== 'string') return ''
   if (path.startsWith('/') && !path.startsWith('//'))
