@@ -46,7 +46,7 @@ import { restoreSession, session } from '../../services/session.ts'
 
 const date = ref(todayDate())
 const timelineActive = ref(tab.initial)
-const mode = ref('day')
+const mode = ref('week')
 const showFilters = ref(false)
 const selectedCategories = ref<string[]>([])
 const draftCategories = ref<string[]>([])
@@ -119,7 +119,7 @@ const comparisonReady = ref(true)
 const periodCache = createPeriodCache(getPeriodRecords)
 const neighbours = ref<{ date: string; records: TimeRecord[]; ready: boolean; error: string }[]>([])
 const range = computed(() => periodRange(date.value, mode.value))
-const queryKey = computed(() => mode.value + ':' + date.value)
+const queryKey = computed(() => mode.value + ':' + range.value.start)
 const loadedQueryKey = ref('')
 const loadedOwner = ref('')
 const recordsReady = computed(() => !!session.token && loadedOwner.value === session.token && loadedQueryKey.value === queryKey.value)
@@ -168,17 +168,6 @@ const average = computed(() =>
   Math.round(total.value / Math.max(1, recordedDays.value)),
 )
 let generation = 0, shown = false
-// #ifdef MP-WEIXIN
-// 在隐藏面板排好时间轴。统计请求和相邻日期的查询仍等首次真正展示。
-if (tab.preload && !tab.initial) {
-  watch(tab.preload.day, day => {
-    if (shown) return
-    date.value = todayDate()
-    categories.value = day?.categories || []
-    records.value = day?.records || []
-  }, { immediate: true })
-}
-// #endif
 function clearRecords() {
   generation++
   periodCache.clear()
@@ -204,12 +193,7 @@ onShow(() => {
   measureTimelineHeight()
   restoreSession()
   // #ifdef MP-WEIXIN
-  if (!shown && tab.preload) {
-    date.value = todayDate()
-    // load 在同一轮渲染中重新校验并接收快照，失效的预览不能显示。
-    categories.value = []
-    records.value = []
-  }
+  if (!shown && tab.preload) date.value = todayDate()
   // #endif
   if (shown && currentPageAccess(tab.pagePath).expired) clearRecords()
   shown = true
@@ -306,7 +290,8 @@ async function load(useCache = false) {
   try {
     const previousDate = shiftDate(targetDate, -1, targetMode)
     // #ifdef MP-WEIXIN
-    let day = tab.preload?.takeDay()
+    // 首页只预取今天和昨天，周、月视图必须查询完整周期。
+    let day = targetMode === 'day' && targetDate === todayDate() ? tab.preload?.takeDay() : null
     if (day instanceof Promise) {
       day = await day
       if (stale()) return
@@ -364,9 +349,10 @@ function changePeriod() {
   neighbours.value = []
   load(true)
 }
-function selectDate(event) {
-  date.value = event.detail.value
-  changePeriod()
+function selectDate(value: string) {
+  const current = queryKey.value
+  date.value = value
+  if (queryKey.value !== current) changePeriod()
 }
 function moveDate(days: number) {
   date.value = shiftDate(date.value, days, mode.value)
@@ -401,28 +387,53 @@ function closeEditor() {
   <view class="tab-page time-page" :class="themeClass('tab-page')">
     <PageHeader title="时迹" compact-actions :content-min-width="timeHeaderLayout.contentMinWidth" :actions-min-width="timeHeaderLayout.actionsMinWidth">
       <template #default>
-      <view class="date-switch" :class="themeClass('date-switch')">
+      <view class="date-switch">
+        <view class="date-glass" :class="themeClass('date-glass')" aria-hidden="true" />
         <button role="button" class="date-step" hover-class="none"  :aria-label="mode === 'day' ? '前一天' : '上一周期'" @click="moveDate(-1)"><AppIcon name="ant-design:left-outlined" :size="16" /></button>
-        <CalendarPicker label="选择日期" :value="date" @change="selectDate"><view class="date-picker"><text class="date-value" :class="themeClass('date-value')">{{ date }}</text></view></CalendarPicker>
+        <CalendarPicker label="选择日期" :value="date" @change="selectDate($event.detail.value)"><view class="date-picker"><text class="date-value" :class="themeClass('date-value')">{{ date }}</text></view></CalendarPicker>
         <button role="button" class="date-step" hover-class="none"  :aria-label="mode === 'day' ? '后一天' : '下一周期'" @click="moveDate(1)"><AppIcon name="ant-design:right-outlined" :size="16" /></button>
       </view>
       </template>
       <template #actions="{ wrapped }">
-          <view class="toolbar-view-group" :class="{ 'toolbar-view-group-wide': wrapped }">
-            <view class="period-tabs" :class="themeClass('period-tabs')" role="group" aria-label="统计周期">
-              <button v-for="item in modeOptions" :key="item.key" role="button" :aria-label="item.label + '视图'" :aria-pressed="mode === item.key" class="period-tab" hover-class="none"  :class="[{ 'period-active': mode === item.key }, themeClass(['period-tab', { 'period-active': mode === item.key }])]" @click="selectMode(item.key)"><view class="segment-face" :class="[themeClass({ 'segment-selected': mode === item.key }), { 'segment-selected': mode === item.key }]"><text :class="buttonLabelClasses(['period-tab', [{ 'period-active': mode === item.key }, themeClass(['period-tab', { 'period-active': mode === item.key }])]])">{{ item.label }}</text></view></button>
-            </view>
-            <view class="view-tools">
+        <view class="toolbar-view-group" :class="{ 'toolbar-view-group-wide': wrapped }">
+          <view class="period-tabs" :class="themeClass('period-tabs')" role="group" aria-label="统计周期">
+            <view class="segment-lens" aria-hidden="true"
+              :class="[themeClass('segment-lens'), { 'segment-second': mode === 'week', 'segment-third': mode === 'month' }]" />
+            <button v-for="item in modeOptions" :key="item.key" role="button" :aria-label="item.label + '视图'"
+              :aria-pressed="mode === item.key" class="period-tab" hover-class="none"
+              @click="selectMode(item.key)">
+              <view class="segment-face">
+                <text :class="buttonLabelClasses(['period-tab', { 'period-active': mode === item.key }, themeClass(['period-tab', { 'period-active': mode === item.key }])])">{{ item.label }}</text>
+              </view>
+            </button>
+          </view>
+          <view class="view-tools">
             <view class="view-tabs" :class="themeClass('view-tabs')" role="group" aria-label="记录展示方式">
-              <button role="button" class="view-tab" hover-class="none"  :class="[{ 'view-active': viewMode === 'timeline' }, themeClass(['view-tab', { 'view-active': viewMode === 'timeline' }])]" aria-label="时间轴视图" :aria-pressed="viewMode === 'timeline'" @click="selectView('timeline')"><view class="segment-face" :class="[themeClass({ 'segment-selected': viewMode === 'timeline' }), { 'segment-selected': viewMode === 'timeline' }]"><AppIcon name="lucide:clock" :size="18" :color="viewMode === 'timeline' ? (isDark ? '#4096ff' : '#1677ff') : (isDark ? '#c6ced8' : '#737985')" /></view></button>
-              <button role="button" class="view-tab" hover-class="none"  :class="[{ 'view-active': viewMode === 'card' }, themeClass(['view-tab', { 'view-active': viewMode === 'card' }])]" aria-label="卡片视图" :aria-pressed="viewMode === 'card'" @click="selectView('card')"><view class="segment-face" :class="[themeClass({ 'segment-selected': viewMode === 'card' }), { 'segment-selected': viewMode === 'card' }]"><AppIcon name="lucide:layout-grid" :size="18" :color="viewMode === 'card' ? (isDark ? '#4096ff' : '#1677ff') : (isDark ? '#c6ced8' : '#737985')" /></view></button>
+              <view class="segment-lens" aria-hidden="true"
+                :class="[themeClass('segment-lens'), { 'segment-second': viewMode === 'card' }]" />
+              <button role="button" class="view-tab" hover-class="none" aria-label="时间轴视图"
+                :aria-pressed="viewMode === 'timeline'" @click="selectView('timeline')">
+                <view class="segment-face">
+                  <AppIcon name="lucide:clock" :size="18" :color="viewMode === 'timeline' ? (isDark ? '#4096ff' : '#1677ff') : (isDark ? '#c6ced8' : '#737985')" />
+                </view>
+              </button>
+              <button role="button" class="view-tab" hover-class="none" aria-label="卡片视图"
+                :aria-pressed="viewMode === 'card'" @click="selectView('card')">
+                <view class="segment-face">
+                  <AppIcon name="lucide:layout-grid" :size="18" :color="viewMode === 'card' ? (isDark ? '#4096ff' : '#1677ff') : (isDark ? '#c6ced8' : '#737985')" />
+                </view>
+              </button>
             </view>
-            <button role="button" class="filter-trigger" hover-class="none"  :class="[themeClass(['filter-trigger', { 'filter-active': selectedCategories.length > 0 }]), { 'filter-active': selectedCategories.length > 0 }]" aria-label="筛选分类" :aria-description="filterLabel" @click="openFilters">
-              <AppIcon name="ant-design:filter-outlined" :size="18" :color="selectedCategories.length ? (isDark ? '#4096ff' : '#1677ff') : (isDark ? '#a4a8b2' : '#737985')" />
+            <button role="button" class="filter-trigger" hover-class="none" aria-label="筛选分类"
+              :aria-pressed="selectedCategories.length > 0" :aria-description="filterLabel" @click="openFilters">
+              <view class="segment-face filter-face" :class="themeClass('filter-face')">
+                <view v-if="selectedCategories.length" class="segment-lens" :class="themeClass('segment-lens')" aria-hidden="true" />
+                <AppIcon name="ant-design:filter-outlined" :size="18" :color="selectedCategories.length ? (isDark ? '#4096ff' : '#1677ff') : (isDark ? '#a4a8b2' : '#737985')" />
+              </view>
               <view v-if="selectedCategories.length" class="filter-dot" />
             </button>
-            </view>
           </view>
+        </view>
       </template>
     </PageHeader>
     <view class="time-viewport">
@@ -457,7 +468,7 @@ function closeEditor() {
             :available-height="timelineHeight" :active="timelineActive" :loading="loading && !recordsReady"
             :disabled="loading || !!editor || showFilters || !!errorText"
             :records="records" :categories="categories" :selected="selectedCategories" :neighbours="neighbours"
-            @change-period="swipePeriod" @edit="edit"
+            @change-period="swipePeriod" @select-date="selectDate" @edit="edit"
           />
           </view>
           <view class="time-stats-panel">
@@ -475,7 +486,7 @@ function closeEditor() {
                 <text class="summary-value" :class="themeClass('summary-value')">{{ durationLabel(item.minutes) }}</text>
               </view>
             </view>
-            <TimeStatistics :records="records" :categories="categories" :selected="selectedCategories" :date="date" :mode="mode" :revision="revision" /></view>
+            <TimeStatistics :records="records" :categories="categories" :selected="selectedCategories" :date="range.start" :mode="mode" :revision="revision" /></view>
           </view>
           </view>
           <view
@@ -586,25 +597,64 @@ function closeEditor() {
 .time-stats-panel { margin-top: $space-section; }
 /* #endif */
 // 胶囊可见高度为紧凑行高，按钮保留完整触控区，不压缩系统导航与微信胶囊避让。
-.toolbar-view-group, .view-tools { display: flex; flex-direction: row; flex-wrap: nowrap; flex-shrink: 0; align-items: center; gap: $space-inline; }
+.toolbar-view-group, .view-tools { display: flex; flex-direction: row; flex-wrap: nowrap; flex-shrink: 0; align-items: center; gap: $space-inline; overflow: visible; }
 .toolbar-view-group { min-height: $space-controlMin; }
 .toolbar-view-group-wide { width: 100%; justify-content: space-between; }
 .date-switch, .period-tabs, .view-tabs { display: flex; flex-direction: row; flex-shrink: 0; align-items: center; }
-.date-switch { background-color: transparent; }
-.period-tabs, .view-tabs { height: $space-compactRowMin; border-radius: $space-controlMin; background-color: #e8ebf0; }
+.date-switch, .period-tabs, .view-tabs, .filter-face { position: relative; }
+// 模糊只施加在底层，避免影响日历弹窗的全屏定位。
+.date-glass {
+  position: absolute;
+  top: ($space-controlMin - $space-compactRowMin) * .5;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+.date-glass, .period-tabs, .view-tabs, .filter-face {
+  height: $space-compactRowMin;
+  border-radius: $space-controlMin;
+  @include tab.surface($outer-shadow: 0 $space-hairline $space-tight rgba(0, 0, 0, .10));
+}
+.date-glass-dark, .period-tabs-dark, .view-tabs-dark, .filter-face-dark {
+  @include tab.surface(true, $outer-shadow: 0 $space-hairline $space-tight rgba(0, 0, 0, .18));
+}
 .date-step, .period-tab, .view-tab, .filter-trigger, .today-button { display: flex; flex-direction: row; align-items: center; justify-content: center; flex-shrink: 0; box-sizing: border-box; width: $space-controlMin; height: $space-controlMin; margin: 0; padding: 0; border: 0; border-radius: $space-controlMin; background-color: transparent; color: #737985; @include type-style('body'); }
 .date-picker { width: 2 * $space-controlMin; min-height: $space-controlMin; box-sizing: border-box; align-items: center; justify-content: center; padding: 0 $space-micro; }
 .date-value { @include type-style('label-strong'); color: #343944; white-space: nowrap; }
 .segment-face { display: flex; flex-direction: row; align-items: center; justify-content: center; width: $space-controlMin; height: $space-compactRowMin; border-radius: $space-controlMin; }
-.segment-selected { background-color: #ffffff; }
-.filter-trigger { position: relative; }
-.filter-active { background-color: #e3ecff; }
+// 玻璃选中层只在原有胶囊内平移，按钮仍占完整触控区。
+.segment-lens {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: $space-controlMin;
+  height: $space-compactRowMin;
+  @include tab.motion;
+  /* #ifdef WEB || MP-WEIXIN */
+  @include tab.selection;
+  /* #endif */
+  /* #ifdef APP */
+  border-radius: $space-controlMin;
+  background-color: rgba(255, 255, 255, .68);
+  /* #endif */
+}
+.segment-lens-dark {
+  /* #ifdef WEB || MP-WEIXIN */
+  @include tab.selection(true);
+  /* #endif */
+  /* #ifdef APP */
+  background-color: rgba(255, 255, 255, .16);
+  /* #endif */
+}
+.segment-second { transform: translateX($space-controlMin); }
+.segment-third { transform: translateX(2 * $space-controlMin); }
+.filter-trigger { position: relative; overflow: visible; }
 .filter-dot { position: absolute; top: $space-detail; right: $space-detail; width: 5px; height: 5px; border-radius: 3px; background-color: #1677ff; }
 /* #ifdef WEB */
 .date-step, .period-tab, .view-tab, .filter-trigger, .today-button { transition: background-color 160ms ease, color 160ms ease, opacity 120ms ease; }
 .date-step:focus-visible, .period-tab:focus-visible, .view-tab:focus-visible, .filter-trigger:focus-visible, .today-button:focus-visible { outline: 2px solid #5b8ff9; outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) {
-  .date-step, .period-tab, .view-tab, .filter-trigger, .today-button { transition: none; }
+  .date-step, .period-tab, .view-tab, .filter-trigger, .today-button, .segment-lens { transition: none; }
 }
 /* #endif */
 .time-pending-stats { gap: $space-section; }
@@ -627,9 +677,6 @@ function closeEditor() {
 .diff-down { color: #20a574; }
 .date-value-dark, .summary-value-dark { color: #eeeeef; }
 .summary-card-dark { background-color: #1c1e22; }
-.period-tabs-dark, .view-tabs-dark { background-color: #1c1e22; }
-.segment-selected-dark { background-color: #343842; }
-.filter-active-dark { background-color: #24364f; }
 /* #ifndef APP */
 @media (min-width: 1025px) {
   .time-layout { flex-direction: row; align-items: flex-start; }

@@ -29,6 +29,7 @@ for (const view of ['时间轴视图', '卡片视图']) for (const width of [390
       },
     });
     await page.goto('/#/pages/time/index');
+    await page.getByRole('button', { name: '日视图', exact: true }).click();
     await expect(page.locator('.time-main-panel')).toHaveAttribute('aria-busy', 'false');
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });

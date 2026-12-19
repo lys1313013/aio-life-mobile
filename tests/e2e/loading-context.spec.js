@@ -41,8 +41,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     apiMock({
       ...common(),
       'GET /api/timeTrackerCategory/list': ok([category]),
-      'GET /api/timeRecord/query': async () => { const hold = pending; if (hold) await hold.promise; return ok([]); },
-      'GET /api/timeRecord/queryByDateRange': ok([]),
+      'GET /api/timeRecord/queryByDateRange': async () => { const hold = pending; if (hold) await hold.promise; return ok([]); },
     });
     try {
       await page.goto('/#/pages/time/index');

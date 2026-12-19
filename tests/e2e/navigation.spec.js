@@ -39,6 +39,7 @@ test('四栏切换、日期查询、退出清理与重新登录', async ({ page 
   await page.locator('uni-tabbar').getByText('时迹', { exact: true }).click();
   await expect(page).toHaveURL(/pages\/time\/index/);
   await expect(homeIcon).toHaveAttribute('src', /home-house\.png(?:\?.*)?$/);
+  await page.getByRole('button', { name: '日视图', exact: true }).click();
   await expect(page.locator('.timeline-event')).toHaveCount(8);
   const today = await page.locator('.date-value').innerText();
   await page.getByRole('button', { name: '前一天' }).click();

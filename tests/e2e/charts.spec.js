@@ -32,6 +32,7 @@ async function openTime(page, records = trendRecords()) {
     await route.fulfill({ json: { code: 0, data } });
   });
   await page.goto('/#/pages/time/index');
+  await page.getByRole('button', { name: '日视图', exact: true }).click();
   return page.getByRole('figure', { name: '近 10 天', exact: true });
 }
 async function painted(canvas) {
@@ -80,7 +81,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
 }
 test('图表引擎加载失败可重试，空记录仍展示空状态', async ({ page }) => {
   let failures = 0;
-  const pattern = '**/assets/*chart-engine-runtime*.js';
+  // 从周切到日可能再次加载引擎，带 retry 参数的请求也应保持失败，直到手动重试。
+  const pattern = url => url.pathname.includes('chart-engine-runtime') && url.pathname.endsWith('.js');
   await page.route(pattern, route => { failures++; return route.abort(); });
   const chart = await openTime(page);
   await expect(chart.getByText('图表加载失败', { exact: true })).toBeVisible();
@@ -91,6 +93,7 @@ test('图表引擎加载失败可重试，空记录仍展示空状态', async ({
   await expect.poll(() => painted(chart.locator('.aio-chart-canvas canvas'))).toBeGreaterThan(500);
   await page.route(url => url.pathname === '/api/timeRecord/queryByDateRange', route => route.fulfill({ json: { code: 0, data: [] } }));
   await page.reload();
+  await page.getByRole('button', { name: '日视图', exact: true }).click();
   await expect(page.locator('.time-statistics').getByText('暂无记录', { exact: true }).first()).toBeVisible();
   await expect(page.locator('.time-statistics .aio-chart-canvas')).toHaveCount(0);
 });

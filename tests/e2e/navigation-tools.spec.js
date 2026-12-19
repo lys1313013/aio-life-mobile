@@ -11,6 +11,7 @@ for (const width of [320, 390, 768, 1440]) {
         code: 0, data: { menus: [{ id: 'category', title: '个人分类', children: [] }, { id: 'dashboard', title: '时间看板', children: [] }], hiddenMenuIds: [] },
       } }));
       await page.goto('/#/pages/time/index');
+      await page.getByRole('button', { name: '日视图', exact: true }).click();
       const header = page.locator('.page-navigation');
       const date = header.locator('.date-value');
       await expect(date).toBeVisible();

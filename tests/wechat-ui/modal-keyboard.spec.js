@@ -466,7 +466,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await waitForMotion(page);
     const original = await stableBox(editor);
     const background = async () => ({
-      track: await page.locator('.day-track').boundingBox(),
+      track: await page.locator('.timeline-column:has(.timeline-event) .day-track').boundingBox(),
       tabs: await page.locator('uni-tabbar .uni-tabbar').boundingBox(),
       add: await page.getByRole('button', { name: '新增时迹', exact: true }).boundingBox(),
       offset: await page.locator('.tab-scroll > .uni-scroll-view > .uni-scroll-view').evaluate(node => node.scrollTop),

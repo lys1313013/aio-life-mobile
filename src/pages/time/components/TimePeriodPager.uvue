@@ -16,7 +16,7 @@ const props = defineProps<{
   neighbours: { date: string; records: TimeRecord[]; ready: boolean; error: string }[]
   active: boolean; loading: boolean; disabled: boolean; availableHeight: number
 }>()
-const emit = defineEmits(['change-period', 'edit'])
+const emit = defineEmits(['change-period', 'select-date', 'edit'])
 const root = ref(null), timeline = ref(null)
 const instance = getCurrentInstance()
 const width = ref(0), offset = ref(0), phase = ref('idle'), previews = ref(false)
@@ -25,9 +25,10 @@ const stride = computed(() => width.value + spacing.section)
 let targetStep = 0, timer: ReturnType<typeof setTimeout> | undefined, disposed = false
 const panes = computed(() => [0, ...(previews.value ? [-1, 1] : [])].map(step => {
   const date = shiftDate(props.date, step, props.mode)
-  const neighbour = props.neighbours.find(item => item.date === date)
+  const range = periodRange(date, props.mode)
+  const neighbour = props.neighbours.find(item => item.date >= range.start && item.date <= range.end)
   const records = step === 0 ? props.records : neighbour?.records || []
-  return { step, date, range: periodRange(date, props.mode), records,
+  return { step, date, range, records,
     filtered: records.filter(record => matchesCategories(record.categoryId, props.selected, props.categories)),
     loading: step === 0 ? props.loading : !neighbour?.ready && !neighbour?.error,
     error: step === 0 ? '' : neighbour?.error || '' }
@@ -148,7 +149,8 @@ onUnmounted(() => {
         <TimeTimeline v-else-if="view === 'timeline'" :ref="value => setTimeline(value, pane.date)"
           :available-height="availableHeight" :active="active && pane.step === 0" :loading="pane.loading" :records="pane.records" :selected="selected"
           :start-at-end="mode === 'month' && pane.step < 0"
-          :categories="categories" :start-date="pane.range.start" :days="pane.range.days" :ignore-click="ignoreClick" @edit="edit" />
+          :categories="categories" :start-date="pane.range.start" :days="pane.range.days" :selected-date="pane.date"
+          :ignore-click="ignoreClick" @select-date="emit('select-date', $event)" @edit="edit" />
         <TimeRecordCards v-else :loading="pane.loading" :records="pane.filtered" :show-date="mode !== 'day'" :categories="categories" :ignore-click="ignoreClick" @edit="edit" />
       </view>
     </view>

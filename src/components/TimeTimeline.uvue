@@ -25,6 +25,7 @@ const props = defineProps<{
   records: TimeRecord[]
   categories: Category[]
   startDate: string
+  selectedDate: string
   days: number
   active: boolean
   selected?: string[]
@@ -33,8 +34,9 @@ const props = defineProps<{
   availableHeight: number
   ignoreClick?: () => boolean
 }>()
-const emit = defineEmits(['edit'])
+const emit = defineEmits(['edit', 'select-date'])
 const selectedDay = ref('')
+const markedDate = computed(() => props.days > 1 ? props.selectedDate : '')
 const instance = getCurrentInstance()
 const scrollLeft = ref(0)
 const scrollWidth = ref(0)
@@ -63,8 +65,16 @@ function canChangePeriod(offset: number) {
   return offset < 0 ? scrollLeft.value <= 1 : scrollLeft.value + viewportWidth.value >= contentWidth - 1
 }
 defineExpose({ canChangePeriod })
-function openDay(date: string) {
-  if (!props.loading && !props.ignoreClick?.()) selectedDay.value = date
+function headingTextClass(date: string, base: string) {
+  return date === markedDate.value ? ['column-accent', themeClass('column-accent')] : [themeClass(base)]
+}
+function onHeadingClick(date: string) {
+  if (props.loading || props.ignoreClick?.()) return
+  if (props.days === 1) {
+    selectedDay.value = date
+  } else if (date !== props.selectedDate) {
+    emit('select-date', date)
+  }
 }
 // 全天随视口缩放；短记录从日期列表 / 卡片进入，保持真实时间比例。
 const windowWidth = ref(uni.getWindowInfo().windowWidth)
@@ -176,6 +186,7 @@ function edit(record: TimeRecord) {
       direction="horizontal"
       :scroll-x="days > 1"
       :scroll-left="initialScrollLeft"
+      :scroll-into-view="days === 7 ? 'timeline-day-' + selectedDate : ''"
       class="timeline-scroll"
       @scroll="trackScroll"
     >
@@ -186,6 +197,7 @@ function edit(record: TimeRecord) {
         <view
           v-for="column in columns"
           :key="column.date"
+          :id="'timeline-day-' + column.date"
           class="timeline-column"
         >
           <button hover-class="none"
@@ -193,12 +205,15 @@ function edit(record: TimeRecord) {
             class="column-heading ui-type-body"
             :disabled="loading"
             :aria-disabled="!!loading"
+            :aria-current="column.date === selectedDate ? 'date' : 'false'"
             :class="themeClass('column-heading')"
-            :aria-label="'查看 ' + column.date + ' 记录列表'"
-            @click="openDay(column.date)"
+            :aria-label="days === 1 ? '查看 ' + column.date + ' 记录列表' : '选择 ' + column.date"
+            @click="onHeadingClick(column.date)"
           >
-            <text class="column-weekday" :class="themeClass('column-weekday')">{{ column.weekday }}</text>
-            <text class="column-date" :class="themeClass('column-date')">{{ column.date.slice(5) }}</text>
+            <view class="column-label" :class="column.date === markedDate ? ['column-selected', themeClass('column-selected')] : []">
+              <text class="column-weekday" :class="headingTextClass(column.date, 'column-weekday')">{{ column.weekday }}</text>
+              <text class="column-date" :class="headingTextClass(column.date, 'column-date')">{{ column.date.slice(5) }}</text>
+            </view>
           </button>
           <view
             class="day-track"
@@ -241,7 +256,7 @@ function edit(record: TimeRecord) {
       </view>
     </scroll-view>
   </view>
-  <!-- 短记录保持真实比例，通过日期标题打开大触控区域的记录列表。 -->
+  <!-- 日视图保留记录列表，方便点选时间轴上的短记录。 -->
   <ModalMotion><AdaptiveModal
     v-if="selected"
     :label="selected.date + ' 记录列表'"
@@ -310,8 +325,18 @@ function edit(record: TimeRecord) {
 .timeline-columns { flex-direction: row; width: 100%; }
 .timeline-column { flex: 1; min-width: 0; }
 .column-heading { display: flex; flex-direction: column; justify-content: center; align-items: center; height: $space-controlMin; box-sizing: border-box; width: 100%; margin: 0; padding: 0; border: 0; border-bottom: 1px solid #eef0f3; @include button-background(transparent); border-radius: 0; line-height: type-line('caption'); }
+.column-label { align-items: center; justify-content: center; }
+.column-selected {
+  width: $space-controlMin - 2 * $space-detail;
+  height: $space-controlMin - 2 * $space-detail;
+  border-radius: 10px;
+  background-color: rgba($theme-text-secondary-light, 0.08);
+}
+.column-selected-dark { background-color: rgba($theme-text-secondary-dark, 0.12); }
 .column-weekday { @include type-style('caption'); color: #52525b; }
 .column-date { @include type-style('chart-detail');  color: #8b8f99; }
+.column-accent { color: $theme-accent-light; font-weight: type-weight('medium'); }
+.column-accent-dark { color: $theme-accent-dark; }
 .day-track { position: relative; border-right: 1px solid #eef0f3; }
 .timeline-event { display: flex; position: absolute; left: 8px; right: 8px; margin: 0; padding: 0 $space-detail; border: 0; box-shadow: inset 0 -1px 0 #ffffff; min-height: 0; border-radius: 4px; align-items: center; justify-content: center; overflow: hidden; line-height: type-line('badge'); }
 .event-info { flex-direction: row; align-items: center; justify-content: center; width: 100%; gap: $space-detail; }

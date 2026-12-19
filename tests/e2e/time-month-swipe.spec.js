@@ -35,7 +35,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const preview = pager.locator('.time-period-preview');
     const date = page.locator('.date-value');
     await expect(panel).toHaveAttribute('aria-busy', 'false');
-    await expect(current.getByRole('button', { name: `查看 ${monthStart} 记录列表` })).toBeInViewport();
+    await expect(current.getByRole('button', { name: `选择 ${monthStart}` })).toBeInViewport();
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
     async function drag(step) {
@@ -51,13 +51,13 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(date).toHaveText(targetDate);
       await expect(pager).toHaveAttribute('data-phase', 'idle');
       await expect(panel).toHaveAttribute('aria-busy', 'false');
-      await expect(current.getByRole('button', { name: `查看 ${targetDate} 记录列表` })).toBeInViewport();
+      await expect(current.getByRole('button', { name: `选择 ${targetDate}` })).toBeInViewport();
       await expect(current.getByText(`模拟时迹 ${targetDate}`, { exact: true })).toBeInViewport();
       await expect(page.getByRole('dialog')).toHaveCount(0);
     }
     try {
       await drag(-1);
-      const previousPreview = preview.filter({ has: page.locator(`[aria-label="查看 ${previousMonthEnd} 记录列表"]`) });
+      const previousPreview = preview.filter({ has: page.locator(`[aria-label="选择 ${previousMonthEnd}"]`) });
       await expect.poll(() => previousPreview.locator('.timeline-scroll > .uni-scroll-view > .uni-scroll-view').evaluate(offsetFromEnd)).toBeLessThan(2);
       await land(previousMonthEnd);
       await expect.poll(() => currentScroll.evaluate(offsetFromEnd)).toBeLessThan(2);

@@ -27,6 +27,10 @@ async function fixture(page, hold = {}, commitPageSize = 20) {
     const url = new URL(route.request().url()), path = url.pathname;
     if (hold[path]) await hold[path].promise;
     let data = dashboardFixture(path) ?? [];
+    if (path === '/api/timeRecord/queryByDateRange') {
+      const date = url.searchParams.get('startDate');
+      data = dashboardFixture('/api/timeRecord/query').map(record => ({ ...record, date }));
+    }
     if (path === '/api/user/info') data = { id: '1', accountUsername: 'fixture', nickname: '模拟用户', roles: ['admin'] };
     if (path === '/api/userbinds/list') data = [{ platform: 'github', platformUsername: 'fixture' }];
     if (path === '/api/github/recent-commits') {
@@ -314,7 +318,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const started = new Date(); started.setHours(10, 0, 0, 0);
     await page.clock.setFixedTime(started);
     const firstLoad = gate();
-    const hold = { '/api/timeRecord/query': firstLoad };
+    const hold = { '/api/timeRecord/queryByDateRange': firstLoad };
     // 首页提交摘要每页 10 条，独立 GitHub 页面每页 20 条。
     await fixture(page, hold, 10);
     await page.goto('/#/pages/time/index');
@@ -335,7 +339,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(page.locator('.dashboard-page')).toBeVisible();
       await expect(page.locator('.dashboard-page .time-date-active .time-record-content')).toHaveCount(2);
       const pending = gate();
-      hold['/api/timeRecord/query'] = pending;
+      hold['/api/timeRecord/queryByDateRange'] = pending;
       try {
         // 自动刷新只在缓存过期后执行；普通切换 tab 会保留当前数据。
         await page.clock.setFixedTime(new Date(started.getTime() + ++refreshRound * 61 * 60 * 1000));
@@ -362,6 +366,8 @@ for (const width of [390, 768, 1440]) test(`time loading preserves real day week
   await fixture(page, { '/api/timeRecord/query': pending, '/api/timeRecord/queryByDateRange': pending });
   await page.goto('/#/pages/time/index');
   await expect(page.locator('.timeline[aria-busy="true"]')).toBeVisible();
+  await expect(page.locator('.timeline-column')).toHaveCount(7);
+  await page.getByRole('button', { name: '日视图', exact: true }).click();
   await expect(page.locator('.timeline-column')).toHaveCount(1);
   await expect(page.locator('.column-heading')).toBeDisabled();
   await expect(page.locator('.skeleton-timeline-row')).toHaveCount(0);

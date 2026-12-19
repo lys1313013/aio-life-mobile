@@ -493,7 +493,7 @@ test('日周月查询、跳过上午空档补录下午、保存拦截并发重�
     records: [{ id: '101', date: today, categoryId: '1', startMinute: 660, endMinute: 720, title: '晨间运动' }],
     recommendation: { startMinute: 0, endMinute: 659 },
   });
-  await page.getByRole('button', { name: '周视图' }).click();
+  await expect(page.getByRole('button', { name: '周视图' })).toHaveAttribute('aria-pressed', 'true');
   const currentWeek = () => state.ranges.find(([start, end]) => start <= today && end >= today && Math.round((new Date(end + 'T12:00:00') - new Date(start + 'T12:00:00')) / 86400000) === 6);
   await expect.poll(currentWeek).toBeTruthy();
   const start = new Date(currentWeek()[0] + 'T12:00:00');
@@ -538,6 +538,8 @@ test('日周月查询、跳过上午空档补录下午、保存拦截并发重�
 
 test('三页下拉刷新、失败收起与恢复，移除常驻刷新按钮', async ({ page, waitForGetFailure }) => {
   const state = await setup(page);
+  await page.getByRole('button', { name: '日视图', exact: true }).click();
+  await expect(page.locator('.time-main-panel')).toHaveAttribute('aria-busy', 'false');
   // 整张概览卡的点击刷新沿用 Web；其余位置均不得出现独立刷新控件。
   const refreshControls = page.getByRole('button', { name: /^刷新/ });
   const countStandaloneRefreshControls = () => refreshControls.evaluateAll((nodes) =>
@@ -631,6 +633,8 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme });
     await setup(page, { records: timelineRecords(), categories: [{ id: '1', name: '学习', color: '#1677ff' }, { id: '2', name: '运动', color: '#13bdbd' }, { id: '3', name: '休息', color: '#faad14' }, { id: '4', name: '吃饭', color: '#fa8c16' }] });
+    await page.getByRole('button', { name: '日视图', exact: true }).click();
+    await expect(page.locator('.timeline-event')).toHaveCount(7);
     const timeline = page.locator('.timeline');
     const bar = await page.getByRole('navigation', { name: '底部导航' }).boundingBox();
     async function checkBounds() {
@@ -689,6 +693,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
 test('短记录通过日期列表编辑，跨日记录沿用所属日期，空日期保留刻度', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const state = await setup(page, { records: timelineRecords(), categories: [{ id: '1', name: '学习', color: '#1677ff' }, { id: '2', name: '运动', color: '#13bdbd' }, { id: '3', name: '休息', color: '#faad14' }, { id: '4', name: '吃饭', color: '#fa8c16' }] });
+  await page.getByRole('button', { name: '日视图', exact: true }).click();
   await page.getByRole('button', { name: `查看 ${today} 记录列表`, exact: true }).click();
   const row = page.locator('.day-sheet').getByRole('button', { name: '编辑记录 一分钟回顾', exact: true });
   expect((await row.boundingBox()).height).toBeGreaterThanOrEqual(44);
@@ -838,7 +843,7 @@ for (const colorScheme of ['light', 'dark']) test(`短视口长表单滚动与�
   await setup(page, { records: [{ id: '9223372036854775807', date: today, categoryId: '2', startMinute: 540, endMinute: 599,
     title: '晨间运动', description: '模拟长备注：缩小窗口后保留内容，保存按钮在弹窗内部滚动可达。',
     exercises: Array.from({ length: 20 }, (_, index) => ({ id: String(100 + index), exerciseTypeId: '9223372036854775806', exerciseCount: 10 + index })) }] });
-  const track = await page.locator('.day-track').boundingBox();
+  const track = await page.locator('.timeline-column:has(.timeline-event) .day-track').boundingBox();
   const tabbar = await expectTabBarState(page, null, false);
   await page.getByRole('button', { name: /^编辑记录 晨间运动(?:，|$)/ }).click();
   const dialog = page.getByRole('dialog', { name: '编辑时迹', exact: true });
@@ -846,7 +851,7 @@ for (const colorScheme of ['light', 'dark']) test(`短视口长表单滚动与�
   await save.scrollIntoViewIfNeeded();
   await expect(save).toBeInViewport();
   await expectTabBarState(page, tabbar);
-  expect(await page.locator('.day-track').boundingBox()).toEqual(track);
+  expect(await page.locator('.timeline-column:has(.timeline-event) .day-track').boundingBox()).toEqual(track);
   const box = await dialog.boundingBox();
   expect(box.y).toBeGreaterThanOrEqual(spacing.overlayBlock);
   expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize().height - spacing.overlayBlock);
@@ -868,7 +873,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme });
     await setup(page, { records: timelineRecords(), categories: categoryPalette, recommendation: { startMinute: 720, endMinute: 779 } });
-    const track = page.locator('.day-track');
+    const track = page.locator('.timeline-column:has(.timeline-event) .day-track');
     const tabbar = page.locator('uni-tabbar .uni-tabbar');
     const add = page.getByRole('button', { name: '新增时迹', exact: true });
     // 浏览器可为极短记录滚动定位；比较内容坐标中的尺寸和位置，单独验证固定入口的视口坐标。
@@ -943,7 +948,26 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     expect(initial.height).toBe(width <= 1024 ? 48 : 56);
     expect(initial.y + initial.height).toBeLessThan(tabbar.y);
     const rgb = palettes[colorScheme].tabBackgroundColor.slice(1).match(/../g).map(hex => parseInt(hex, 16)).join(', ');
-    for (const surface of [navigation, add]) {
+    const toolbar = page.locator('.toolbar-view-group');
+    const controls = toolbar.getByRole('button');
+    await expect(controls).toHaveCount(6);
+    const geometry = () => controls.evaluateAll(items => items.map(item => {
+      const { x, y, width, height } = item.getBoundingClientRect();
+      return { x, y, width, height };
+    }));
+    const original = await geometry();
+    for (const box of original) {
+      expect(box.width).toBe(spacing.controlMin);
+      expect(box.height).toBe(spacing.controlMin);
+    }
+    const surfaces = [];
+    for (const [selector, count] of [['.date-glass', 4], ['.period-tabs', 3], ['.view-tabs', 2], ['.filter-face', 1]]) {
+      const surface = page.locator(selector);
+      await expect(surface).toHaveCSS('height', spacing.compactRowMin + 'px');
+      await expect(surface).toHaveCSS('width', count * spacing.controlMin + 'px');
+      surfaces.push(surface);
+    }
+    for (const surface of [navigation, add, ...surfaces]) {
       await expect(surface).toHaveCSS('background-color', `rgba(${rgb}, 0.34)`);
       await expect(surface).toHaveCSS('backdrop-filter', 'blur(7px)');
     }
@@ -963,6 +987,11 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await expect(page.locator('.record-card')).toHaveCount(5);
     await expect(page.getByRole('button', { name: '筛选分类', exact: true })).toHaveAttribute('aria-description', '2 个分类');
     await waitForMotion(page);
+    expect(await geometry()).toEqual(original);
+    for (const group of ['.period-tabs', '.view-tabs']) {
+      const lens = await toolbar.locator(group + ' .segment-lens').boundingBox();
+      expect(lens).toEqual(await toolbar.locator(group + ' [aria-pressed="true"] .segment-face').boundingBox());
+    }
     await page.screenshot({ path: `test-results/time-cards-${width}-${colorScheme}.png` });
     await page.getByRole('button', { name: /^编辑记录 一分钟回顾(?:，|$)/ }).click();
     await expect(page.getByRole('dialog', { name: '编辑时迹', exact: true })).toBeVisible();
@@ -986,6 +1015,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
 test('分类统计、周月分布精简、十期趋势失败恢复与分类口径', async ({ page, waitForGetFailure }) => {
   const cats = [{ id: 'a', name: '学习', isTrackTime: 1 }, { id: '1', name: '阅读', parentId: 'a' }, { id: '2', name: '运动' }, { id: '3', name: '休息' }, { id: '4', name: '吃饭' }];
   await setup(page, { records: timelineRecords(), categories: cats });
+  await page.getByRole('button', { name: '日视图', exact: true }).click();
   await expect(page.locator('.time-statistics')).toBeVisible();
   await expect(page.locator('.tracked-item').first()).toContainText('学习');
   await expect(page.locator('.stat-name').getByText('学习', { exact: true })).toBeVisible();
@@ -1470,6 +1500,8 @@ for (const view of ['时间轴视图', '卡片视图']) for (const width of [390
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ colorScheme: theme });
     await setup(page);
+    await page.getByRole('button', { name: '日视图', exact: true }).click();
+    await expect(page.locator('.time-main-panel')).toHaveAttribute('aria-busy', 'false');
     await page.getByRole('button', { name: view, exact: true }).click();
     await waitForMotion(page);
     const cdp = await page.context().newCDPSession(page);

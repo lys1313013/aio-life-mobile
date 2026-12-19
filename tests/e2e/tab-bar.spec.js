@@ -115,8 +115,9 @@ async function checkTimeLayout(page, bar) {
   const { width, height } = page.viewportSize();
   const scroll = await page.locator('.time-scroll').boundingBox();
   expect(scroll.y + scroll.height).toBeCloseTo(height, 0);
-  for (const selector of ['.timeline', '.day-track']) {
-    const box = await page.locator(selector).boundingBox();
+  await expect(page.locator('.day-track')).toHaveCount(7);
+  for (const item of await page.locator('.timeline, .day-track').all()) {
+    const box = await item.boundingBox();
     expect(box.y + box.height).toBeCloseTo(bar.y, 0);
   }
   const button = page.getByRole('button', { name: '新增时迹', exact: true });

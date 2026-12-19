@@ -19,12 +19,11 @@ async function fixtures(page) {
   await route('/auth/secondary-lock/menus', []);
   await route('/user/info', { id: 'fixture-user', nickname: '模拟用户', roles: [] });
   await route('/timeTrackerCategory/list', []);
-  await route('/timeRecord/query', url => {
-    const date = url.searchParams.get('date');
+  await route('/timeRecord/queryByDateRange', url => {
+    const date = url.searchParams.get('startDate');
     timeQueries[date] = (timeQueries[date] || 0) + 1;
     return [];
   });
-  await route('/timeRecord/queryByDateRange', []);
   // 回到前台会重查账号绑定状态，业务请求计数单独验证页面数据是否保留。
   await page.route('**/api/menu/visuals?client=mobile', route =>
     route.fulfill({ json: { code: 0, data: { menus: [], cards: {}, bindingRequiredPaths: [] } } }));
@@ -49,30 +48,32 @@ async function visibility(page, value) {
   }, value);
 }
 for (const width of [390, 820]) {
-  test(`时迹页空态返回浏览器保留当前数据，仅重新预取相邻日 ${width}`, async ({ page }) => {
+  test(`时迹页空态返回浏览器保留当前数据，仅重新预取相邻周 ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const { calls, timeQueries, errors } = await fixtures(page);
     await page.goto('/#/pages/time/index');
-    await expect.poll(() => calls['/timeRecord/query'] || 0).toBeGreaterThan(0);
+    await expect(page.getByRole('button', { name: '周视图' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByText('加载失败，请重试', { exact: true })).toHaveCount(0);
     await expect(page.locator('.time-main-panel')).toHaveAttribute('aria-busy', 'false');
-    await expect.poll(() => calls['/timeRecord/queryByDateRange'] || 0).toBe(1);
-    await expect.poll(() => calls['/timeRecord/query'] || 0).toBe(3);
+    // 本周、上周、下周预取和十周趋势。
+    await expect.poll(() => calls['/timeRecord/queryByDateRange'] || 0).toBe(4);
     const current = await page.locator('.date-value').innerText();
     const next = new Date(current + 'T12:00:00Z');
-    next.setUTCDate(next.getUTCDate() + 1);
+    next.setUTCDate(next.getUTCDate() - (next.getUTCDay() + 6) % 7);
+    const monday = next.toISOString().slice(0, 10);
+    next.setUTCDate(next.getUTCDate() + 7);
     const nextDate = next.toISOString().slice(0, 10);
     const queries = { ...timeQueries };
-    expect(queries[current]).toBe(1);
+    expect(queries[monday]).toBe(1);
     expect(queries[nextDate]).toBe(1);
     const counts = { ...calls };
-    // 离页会清理预取缓存；返回时保留当前日和对比日，只重新预取下一日。
+    // 离页会清理预取缓存；返回时保留本周和上周，只重新预取下周。
     for (let i = 0; i < 3; i++) {
       await visibility(page, 'hidden'); await visibility(page, 'visible');
       await expect.poll(() => timeQueries[nextDate]).toBe(queries[nextDate] + i + 1);
     }
     expect(timeQueries).toEqual({ ...queries, [nextDate]: queries[nextDate] + 3 });
-    expect(calls).toEqual({ ...counts, '/timeRecord/query': counts['/timeRecord/query'] + 3 });
+    expect(calls).toEqual({ ...counts, '/timeRecord/queryByDateRange': counts['/timeRecord/queryByDateRange'] + 3 });
     await expect(page.locator('.date-value')).toHaveText(current);
     await expect(page).toHaveURL(/pages\/time\/index/);
     expect(errors).toEqual([]);

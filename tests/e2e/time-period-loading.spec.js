@@ -59,6 +59,7 @@ for (const [width, height] of [[390, 844], [440, 956], [768, 844], [1440, 844]])
     };
     try {
       await page.goto('/#/pages/time/index');
+      await page.getByRole('button', { name: '日视图', exact: true }).click();
       await expect(loader).toBeVisible();
       await expect.poll(async () => (await timeline.boundingBox()).height).toBeGreaterThan(300);
       const initialBox = await geometry();
