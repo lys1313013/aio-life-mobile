@@ -12,6 +12,11 @@ export function formatWereadDuration(seconds: number) {
   return rest > 0 ? hours + ' 小时 ' + rest + ' 分' : hours + ' 小时'
 }
 
+// 看板和排行只收紧数字与单位间的空格，分钟取整与首页、图表提示一致。
+export function formatCompactWereadDuration(seconds: number | null | undefined) {
+  return seconds == null ? '—' : formatWereadDuration(seconds).replaceAll(' ', '')
+}
+
 export function readingBars(points: WereadChartPoint[]): BarPoint[] {
   return points.map(point => {
     const duration = point.seconds > 0 ? formatWereadDuration(point.seconds) : '未阅读'

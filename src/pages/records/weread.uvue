@@ -20,7 +20,7 @@ import PageState from '../../components/PageState.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import MetricCard from '../../components/MetricCard.uvue';
 import BarChart from '../../components/BarChart.uvue';
-import { readingBars } from '../../services/weread-chart.ts';
+import { formatCompactWereadDuration as readingTime, readingBars } from '../../services/weread-chart.ts';
 import { wereadTrend } from './services/weread-trend.ts';
 import { isDark, themeClass } from '../../services/theme.ts';
 import { session } from '../../services/session.ts';
@@ -292,12 +292,6 @@ const noteItems = computed(() => {
     (item.text + ' ' + item.thought).toLowerCase().includes(noteQuery.value.toLowerCase()),
   );
 });
-function readingTime(seconds) {
-  if (seconds == null) return '—';
-  const minutes = Math.floor(Math.max(0, Number(seconds)) / 60);
-  const hours = Math.floor(minutes / 60);
-  return hours ? hours + '小时' + (minutes % 60 ? minutes % 60 + '分' : '') : minutes + '分钟';
-}
 function readingDate(seconds) {
   return seconds ? new Date(Number(seconds) * 1000).toLocaleString('zh-CN') : '—';
 }

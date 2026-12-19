@@ -12,7 +12,7 @@ async function load(relativePath) {
   })
   return import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'))
 }
-const { formatWereadDuration, readingBars } = await load('../src/services/weread-chart.ts')
+const { formatCompactWereadDuration, formatWereadDuration, readingBars } = await load('../src/services/weread-chart.ts')
 const { barHeights } = await load('../src/services/bar-chart.ts')
 const { wereadTrend } = await load('../src/pages/records/services/weread-trend.ts')
 const {
@@ -71,6 +71,18 @@ test('时段粒度按账号保存，未知值回退周', () => {
   assert.equal(readWereadStatsGranularity('user2', storage), 'year')
   values.set('aio-life-mobile:home:weread-stats:granularity:user3', 'day')
   assert.equal(readWereadStatsGranularity('user3', storage), 'week')
+})
+
+test('首页与紧凑看板按同一规则取整，缺失值、零和不足一分钟可以区分', () => {
+  assert.equal(formatCompactWereadDuration(undefined), '—')
+  assert.equal(formatCompactWereadDuration(null), '—')
+  assert.equal(formatCompactWereadDuration(0), '0分钟')
+  assert.equal(formatCompactWereadDuration(35), '不足1分钟')
+  assert.equal(formatCompactWereadDuration(3590), '1小时')
+  for (const seconds of [60, 89, 90, 3599, 3600, 6150, 7200]) {
+    assert.equal(formatCompactWereadDuration(seconds), formatWereadDuration(seconds).replaceAll(' ', ''))
+  }
+  assert.equal(formatCompactWereadDuration(6150), '1小时43分')
 })
 
 test('时长格式化与同期变化覆盖零值、增长和下降', () => {
