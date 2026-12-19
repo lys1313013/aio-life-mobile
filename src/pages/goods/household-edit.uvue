@@ -9,6 +9,8 @@ import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import ModalMotion from '../../components/ModalMotion.uvue';
 import RecordEditPage from '../../components/RecordEditPage.uvue';
+import catalog from '../../services/icons/catalog.ts';
+import { menuVisualState, normalizeMenuVisual } from '../../services/menu-visuals.ts';
 import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { session } from '../../services/session.ts';
@@ -16,8 +18,6 @@ import { themeClass } from '../../services/theme.ts';
 import HouseholdCategoryPicker from './HouseholdCategoryPicker.uvue';
 import { householdTypes, removeHousehold, saveHousehold, statuses, type HouseholdType, type Item } from './services/household.ts';
 
-const names = [['brand','品牌'],['spec','规格'],['color','颜色 / 色号'],['location','存放位置'],['purchasePlace','购买地点']];
-const dates = [['purchaseDate','购买日期'],['expiryDate','包装到期日'],['startDate','开始使用 / 开封'],['endDate','结束使用']];
 const id = ref('');
 const types = ref<HouseholdType[]>([]);
 const form = ref<ReturnType<typeof draft> | null>(null);
@@ -25,10 +25,14 @@ const choosing = ref(false), loading = ref(false);
 const saving = ref(false), deleting = ref(false), uploading = ref(false);
 const busy = computed(() => saving.value || uploading.value || deleting.value);
 const formError = ref(''), loadError = ref('');
-const categoryName = computed(() => {
-  const typeId = form.value?.typeId;
-  if (!typeId) return '未分类';
-  return types.value.find(type => type.id === typeId)?.label || form.value?.typeName || '已停用';
+const category = computed(() => types.value.find(type => type.id === form.value?.typeId));
+const categoryName = computed(() => form.value?.typeId ? category.value?.label || form.value.typeName || '已停用' : '未分类');
+const categoryVisual = computed(() => {
+  const type = category.value;
+  const visual = type?.icon && catalog.icons[type.icon]
+    ? normalizeMenuVisual({ icon: type.icon, iconColor: type.color })
+    : normalizeMenuVisual(menuVisualState.menus.find(menu => menu.path === '/household'));
+  return { icon: visual.icon, color: visual.iconColor };
 });
 let source: ReturnType<typeof takeRecordEditorSource> = null;
 function clear() {
@@ -47,7 +51,10 @@ function draft(row?: Item, typeId = '') {
     status: row?.status ?? 0, quantity: '1',
     purchasePrice: String(row?.purchasePrice ?? ''), afterOpenMonths: String(row?.afterOpenMonths ?? ''),
     replacementDays: String(row?.replacementDays ?? ''), remark: row?.remark ?? '',
-    ...Object.fromEntries([...names, ...dates].map(([key]) => [key, row?.[key] ?? ''])),
+    brand: row?.brand ?? '', spec: row?.spec ?? '', color: row?.color ?? '',
+    location: row?.location ?? '', purchasePlace: row?.purchasePlace ?? '',
+    purchaseDate: row?.purchaseDate ?? '', expiryDate: row?.expiryDate ?? '',
+    startDate: row?.startDate ?? '', endDate: row?.endDate ?? '',
     files: row?.fileId ? [{ id: row.fileId, fileName: row.name + ' 图片' }] : [],
   };
 }
@@ -109,33 +116,47 @@ async function remove() {
 }
 </script>
 <template>
-  <RecordEditPage outlined show-title :title="id ? '编辑' : '新增'" :editing="!!id" :ready="!!form"
+  <RecordEditPage show-title :title="id ? '编辑' : '新增'" :editing="!!id" :ready="!!form"
     :loading="loading" :error="loadError" :form-error="formError" @back="cancel" @retry="load"
-    skeleton-label="正在加载生活用品" :skeleton="['field', 'pair', 'pair', 'field', 'field', 'field', 'field', 'field', 'field', 'field', 'field', 'field', 'pair', 'textarea-regular', 'attachment']">
+    skeleton-label="正在加载生活用品" :skeleton="['field', 'pair', 'pair', id ? 'field' : 'pair', 'pair', 'pair', 'pair', 'pair', 'textarea', 'attachment']">
     <template v-if="form">
       <FormField label="用品名称" display-label="名称" required v-model="form.name" />
       <view class="ui-field-row">
         <FormField compact stretch label="分类">
           <button hover-class="none" role="button" class="choice" :class="themeClass('choice')" aria-haspopup="dialog"
-            aria-label="选择分类" :disabled="busy" @click="choosing = true">
+            aria-label="选择分类" :aria-expanded="choosing" :disabled="busy" @click="choosing = true">
+            <AppIcon :name="categoryVisual.icon" :color="categoryVisual.color" :size="20" />
             <text class="choice-value" :class="themeClass('choice-value')" :max-lines="1">{{ categoryName }}</text>
-            <AppIcon name="lucide:chevron-down" :size="16" />
           </button>
         </FormField>
         <FormField compact stretch label="使用状态" display-label="状态" kind="selector" :options="statuses" :model-value="statuses[form.status]" @update:model-value="form.status = statuses.indexOf($event)" />
       </view>
       <view class="ui-field-row">
-        <FormField v-if="!form.id" compact stretch label="数量（按件建档）" input-type="number" v-model="form.quantity" />
-        <FormField compact stretch label="购买单价（元）" input-type="digit" v-model="form.purchasePrice" />
+        <FormField compact stretch label="品牌" v-model="form.brand" />
+        <FormField compact stretch label="规格" placeholder="容量、色号等" v-model="form.spec" />
       </view>
-      <FormField v-for="field in names" :key="field[0]" :label="field[1]" v-model="form[field[0]]" />
-      <FormField v-for="field in dates" :key="field[0]" :label="field[1]" kind="date" v-model="form[field[0]]" />
+      <view class="ui-field-row">
+        <FormField compact stretch label="存放位置" v-model="form.location" />
+        <FormField v-if="!form.id" compact stretch label="数量" input-type="number" v-model="form.quantity" />
+      </view>
+      <view class="ui-field-row">
+        <FormField compact stretch label="购买单价（元）" display-label="购入单价" placeholder="¥ 0.00" input-type="digit" v-model="form.purchasePrice" />
+        <FormField compact stretch label="购买地点" v-model="form.purchasePlace" />
+      </view>
+      <view class="ui-field-row">
+        <FormField compact stretch label="购买日期" kind="date" v-model="form.purchaseDate" />
+        <FormField compact stretch label="到期日期" kind="date" v-model="form.expiryDate" />
+      </view>
+      <view class="ui-field-row">
+        <FormField compact stretch label="开始使用 / 开封" kind="date" v-model="form.startDate" />
+        <FormField compact stretch label="结束使用" kind="date" placeholder="未结束" v-model="form.endDate" />
+      </view>
       <view class="ui-field-row">
         <FormField compact stretch label="开封有效期（月）" input-type="number" v-model="form.afterOpenMonths" />
         <FormField compact stretch label="更换周期（天）" input-type="number" v-model="form.replacementDays" />
       </view>
       <FormField label="备注" kind="textarea" v-model="form.remark" />
-      <AttachmentField images-only replace-image :max-count="1" :files="form.files" upload-path="/file/upload"
+      <AttachmentField images-only replace-image :fallback-icon="categoryVisual" :max-count="1" :files="form.files" upload-path="/file/upload"
         :form-data="{ bizType: 'household_item_cover' }" :disabled="saving || deleting" @update:files="form.files = $event.slice(-1)" @busy-change="uploading = $event" />
     </template>
     <template #overlay>
@@ -161,11 +182,10 @@ async function remove() {
 @use '../../styles/platform' as *;
 @use '../../styles/form-control' as form-control;
 @use '../../styles/spacing-tokens' as *;
-@use '../../styles/theme-tokens' as *;
 @use '../../styles/typography' as *;
 .choice {
-  @include form-control.surface;
-  @include button-background($theme-surface-light);
+  @include form-control.filled;
+  @include button-background(form-control.$soft-light);
   @include type-style('body');
   display: flex;
   flex-direction: row;
@@ -177,7 +197,7 @@ async function remove() {
   margin: 0;
   @include borderless-button;
 }
-.choice-dark { @include form-control.dark; @include button-background($theme-surface-dark); }
+.choice-dark { @include button-background(form-control.$soft-dark); }
 .choice-value { @include type-style('body'); flex: 1; min-width: 0; text-align: left; color: #27272a; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .choice-value-dark { color: #eeeeef; }
 </style>

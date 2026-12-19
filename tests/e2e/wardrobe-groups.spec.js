@@ -315,10 +315,10 @@ test('子分类新增、改名、收起和移到一级后保留正确层级，�
   const beforeDelete = reads;
   await button(page, '删除分类通勤短袖').click();
   const confirm = page.getByRole('dialog', { name: '删除分类通勤短袖' });
-  await button(confirm, '确认').click();
+  await button(confirm, '确定').click();
   await expect(confirm.getByRole('alert')).toContainText('请先转移衣物');
   await expect(button(page, '编辑分类通勤短袖')).toBeVisible();
-  await button(confirm, '确认').click();
+  await button(confirm, '确定').click();
   await expect(button(page, '查看分类通勤短袖')).toHaveCount(0);
   expect(deletes).toBe(2);
   expect(reads).toBe(beforeDelete);
@@ -344,7 +344,7 @@ test('初载失败不允许新增，重试后有子分类的一级分类不可�
   await button(dialog, '取消').click();
   await button(page, '删除分类日常').click();
   const confirm = page.getByRole('dialog', { name: '删除分类日常' });
-  await button(confirm, '确认').click();
+  await button(confirm, '确定').click();
   await expect(confirm.getByRole('alert')).toContainText('请先移动或删除子分类');
   await button(confirm, '取消').click();
   await expect(button(page, '查看分类通勤')).toBeVisible();

@@ -1,10 +1,12 @@
 const { test, expect } = require('./support/test')
+const { stableBox } = require('./support/geometry')
 const { waitForMotion } = require('./support/motion')
+const { selectCalendarDate } = require('./calendar')
 const root = '900719925474099399'
 const id = '900719925474099401'
 const ok = data => ({ json: { code: 0, message: null, data } })
 const failed = message => ({ json: { code: 1, message, data: null } })
-const dict = [{id: root, dictLabel: '口腔护理'}, {id, parentId:root, dictLabel:'牙膏'}]
+const dict = [{id: root, dictLabel: '口腔护理'}, {id, parentId:root, dictLabel:'牙膏',icon:'lucide:heart',color:'#266ADB'}]
 const makeup = '900719925474099415'
 const lipstick = '900719925474099416'
 const categories = [
@@ -22,7 +24,7 @@ async function setup(page,apiMock,handlers) {
   apiMock({
     'GET /api/user/info':ok({id:'1',nickname:'模拟用户',roles:['admin']}),
     'GET /api/auth/secondary-lock/menus':ok([]),
-    'GET /api/menu/visuals':ok({menus:[],cards:{},bindingRequiredPaths:[]}),
+    'GET /api/menu/visuals':ok({menus:[{menuId:'1704',path:'/household',icon:'svg:household',iconColor:'#687BD1'}],cards:{},bindingRequiredPaths:[]}),
     'GET /api/menu/all':ok([{path:'/household',meta:{title:'生活用品',menuId:'1704'}}]),
     'GET /api/userDictType/getByDictType':ok({dictDetailList:categories}),
     ...handlers,
@@ -47,10 +49,18 @@ test('生活用品失败重试、多件新增、编辑零元和删除',async({pa
   await expect(page.getByRole('region',{name:'新增',exact:true})).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.getByRole('textbox',{name:'用品名称'}).fill('薄荷牙膏')
-  await page.getByRole('spinbutton',{name:'数量（按件建档）'}).fill('2')
+  await page.getByRole('textbox',{name:'规格'}).fill('120g')
+  await page.getByRole('spinbutton',{name:'数量',exact:true}).fill('2')
+  await button(page,'购买日期').click()
+  const calendar=page.getByRole('dialog',{name:'购买日期日历'})
+  await expect(calendar.locator('.calendar-day')).toHaveCount(42)
+  const day=calendar.locator('.calendar-day').nth(14)
+  const purchaseDate=await day.getAttribute('aria-label')
+  await day.click()
+  await expect(button(page,'购买日期')).toHaveText(purchaseDate)
   await button(page,'保存').click()
   await expect(button(page,'编辑薄荷牙膏')).toHaveCount(2)
-  expect(writes[0].quantity).toBe(2)
+  expect(writes[0]).toMatchObject({quantity:2,spec:'120g',purchaseDate,fileId:null})
   await button(page,'编辑薄荷牙膏').first().click()
   await page.getByRole('textbox',{name:'用品名称'}).fill('新牙膏')
   await button(page,'保存').click()
@@ -58,7 +68,7 @@ test('生活用品失败重试、多件新增、编辑零元和删除',async({pa
   expect(writes[1].typeId).toBe(id)
   expect(writes[1].purchasePrice).toBe('0')
   await button(page,'删除生活用品').click()
-  await button(page,'确认').click()
+  await button(page,'确定').click()
   await expect(button(page,'编辑薄荷牙膏')).toHaveCount(1)
   await expect(button(page,'编辑新牙膏')).toHaveCount(0)
   expect(writes[2]).toBe('delete')
@@ -90,6 +100,44 @@ test('生活用品触底失败重试原页且末页停止',async({page,apiMock})
   expect(reads).toEqual(['1','2','2'])
 })
 for(const width of [390,820,1440])for(const theme of ['light','dark']){
+  test('生活用品新增骨架与图片更换 '+width+' '+theme,async({page,apiMock})=>{
+    await page.setViewportSize({width,height:850})
+    await page.emulateMedia({colorScheme:theme})
+    const image=require('node:fs').readFileSync(require.resolve('../../src/static/book.png'))
+    const fileId='b3863ef5-d24e-4120-964e-9cc49f01c880'
+    let release
+    const gate=new Promise(resolve=>{release=resolve})
+    await setup(page,apiMock,{
+      'GET /api/userDictType/getByDictType':async()=>{await gate;return ok({dictDetailList:categories})},
+      'POST /api/file/upload':req=>{
+        expect(req.postDataBuffer().includes(Buffer.from('household_item_cover'))).toBe(true)
+        return ok({id:fileId,fileName:'用品.png',fileType:'image/png'})
+      },
+      ['GET /api/file/preview/'+fileId]:{contentType:'image/png',body:image},
+    })
+    const path='artifacts/household/'+width+'-'+theme
+    try {
+      await page.goto('/#/pages/goods/household-edit')
+      const placeholder=await stableBox(page.locator('.form-skeleton-upload'))
+      release()
+      const tile=page.locator('.attachment-tile')
+      expect(await stableBox(tile)).toEqual(placeholder)
+      await expect(button(page,'结束使用')).toHaveText('未结束')
+      await expect(page.getByRole('spinbutton',{name:'数量',exact:true})).toHaveValue('1')
+      await expect(page.getByRole('textbox',{name:'颜色 / 色号'})).toHaveCount(0)
+      await page.screenshot({path:path+'-new.png'})
+      const chooser=page.waitForEvent('filechooser')
+      await button(page,'更换图片').click()
+      await (await chooser).setFiles({name:'fixture.png',mimeType:'image/png',buffer:image})
+      await expect(button(page,'预览附件')).toBeEnabled()
+      const uploaded=await stableBox(tile)
+      expect(uploaded).toMatchObject({width:placeholder.width,height:placeholder.height})
+      await button(page,'移除附件').click()
+      await expect(page.locator('.attachment-fallback')).toBeVisible()
+      expect(await stableBox(tile)).toEqual(uploaded)
+    } finally {release()}
+  })
+
   test('生活用品长名称与独立编辑页 '+width+' '+theme,async({page,apiMock})=>{
     await page.setViewportSize({width,height:850})
     await page.emulateMedia({colorScheme:theme})
@@ -125,9 +173,22 @@ for(const width of [390,820,1440])for(const theme of ['light','dark']){
     await expect(page.getByRole('region',{name:'编辑',exact:true})).toBeVisible()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByRole('textbox',{name:'用品名称'})).toHaveValue('薄荷牙膏')
+    await expect(page.getByRole('textbox',{name:'规格',exact:true})).toHaveValue(item.spec)
+    await expect(page.getByRole('textbox',{name:'颜色 / 色号'})).toHaveCount(0)
+    await expect(page.getByRole('spinbutton',{name:'数量'})).toHaveCount(0)
     await waitForMotion(page)
     await expect(button(page,'保存')).toBeInViewport()
+    for(const [left,right] of [['购买日期','到期日期'],['开始使用 / 开封','结束使用']]){
+      const a=await button(page,left).boundingBox()
+      const b=await button(page,right).boundingBox()
+      expect(a.y).toBe(b.y)
+      expect(a.width).toBe(b.width)
+      expect(a.x+a.width).toBeLessThan(b.x)
+    }
     await page.screenshot({path:path+'-form.png'})
+    const cover=page.locator('.attachment-fallback .category-icon-image img')
+    await expect(cover).toHaveAttribute('src',/^data:image\/svg/)
+    const previousIcon=await cover.getAttribute('src')
     await button(page,'选择分类').click()
     await expect(button(page,'口腔护理 / 牙膏')).toHaveAttribute('aria-pressed','true')
     await button(page,'美妆彩妆').click()
@@ -138,6 +199,11 @@ for(const width of [390,820,1440])for(const theme of ['light','dark']){
     await button(page,'美妆彩妆 / 口红').click()
     await expect(button(page,'选择分类')).toContainText('美妆彩妆 / 口红')
     await expect(page.getByRole('textbox',{name:'用品名称'})).toHaveValue('薄荷牙膏')
+    await expect(cover).not.toHaveAttribute('src',previousIcon)
+    await button(page,'更换图片').scrollIntoViewIfNeeded()
+    await waitForMotion(page)
+    await expect(button(page,'更换图片')).toBeInViewport({ratio:1})
+    await page.screenshot({path:path+'-cover.png'})
   })
 }
 
@@ -232,23 +298,29 @@ test('分类搜索跨组直达、取消保留草稿、按 ID 保存和筛选整�
 
 test('长表单滚动后仍可保存，失败保留草稿，重试后返回原筛选',async({page,apiMock})=>{
   const reads=[], writes=[]
+  const finished={...item,status:2,endDate:'2026-06-20',color:'薄荷绿'}
   await setup(page,apiMock,{
-    'GET /api/household/items':req=>{reads.push(req.url());return ok({items:[item],total:1})},
+    'GET /api/household/items':req=>{reads.push(req.url());return ok({items:[finished],total:1})},
     ['PUT /api/household/items/'+id]:req=>{
       const data=req.postDataJSON()
       writes.push(data)
-      return writes.length===1 ? failed('模拟保存失败') : ok({...item,...data})
+      return writes.length===1 ? failed('模拟保存失败') : ok({...finished,...data})
     },
   })
   await page.setViewportSize({width:390,height:760})
   await page.goto('/#/pages/goods/household')
   await button(page,'筛选').click()
-  await button(page,'使用中').click()
+  await button(page,'已用完').click()
   await button(page,'确定').click()
   await expect.poll(()=>reads.length).toBe(2)
+  await expect(button(page,'编辑薄荷牙膏')).not.toContainText(finished.color)
   await button(page,'编辑薄荷牙膏').click()
   const name=page.getByRole('textbox',{name:'用品名称'})
   await name.fill('新牙膏')
+  const end=button(page,'结束使用')
+  await expect(end).toHaveText(finished.endDate)
+  await selectCalendarDate(page,end,'2026-06-21')
+  await expect(end).toHaveText('2026-06-21')
   await waitForMotion(page)
   const save=button(page,'保存')
   const before=await save.boundingBox()
@@ -265,7 +337,7 @@ test('长表单滚动后仍可保存，失败保留草稿，重试后返回原�
   await expect(remark).toHaveValue('保留草稿')
   await save.click()
   await expect(button(page,'编辑新牙膏')).toBeVisible()
-  await expect(button(page,'清除状态筛选')).toContainText('使用中')
+  await expect(button(page,'清除状态筛选')).toContainText('已用完')
   expect(reads).toHaveLength(2)
-  expect(writes[1]).toMatchObject({name:'新牙膏',remark:'保留草稿'})
+  expect(writes[1]).toMatchObject({name:'新牙膏',remark:'保留草稿',endDate:'2026-06-21',color:finished.color})
 })

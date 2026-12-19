@@ -129,7 +129,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(confirmation).toContainText('优化后衬衫');
     await waitForMotion(page);
     await shot(page, `${width}-${theme}-delete`);
-    await confirmation.getByRole('button', { name: '确认', exact: true }).click();
+    await confirmation.getByRole('button', { name: '确定', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect(editSaved).toHaveCount(0);
     expect(state.writes.at(-1)).toMatchObject({ method: 'DELETE', path: '/api/wardrobe/items/' + firstId });

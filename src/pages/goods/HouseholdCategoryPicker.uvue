@@ -5,11 +5,12 @@ import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import { themeClass, themePalette } from '../../services/theme.ts';
+import { filterLabels } from '../../services/filter-labels.ts';
 import spacing from '../../styles/spacing.json';
 import { statuses, type HouseholdType } from './services/household.ts';
 
 const props = defineProps<{ types: HouseholdType[]; selectedId: string; filter: boolean; status: number }>();
-const title = computed(() => props.filter ? '筛选' : '选择分类');
+const title = computed(() => props.filter ? filterLabels.title : '选择分类');
 const emit = defineEmits(['select', 'close']);
 const search = ref('');
 const query = computed(() => search.value.trim().toLowerCase());
@@ -57,7 +58,7 @@ function reset() {
     <view class="ui-row heading">
       <text class="title ink" :class="themeClass('ink')">{{ title }}</text>
       <MobileButton v-if="!filter" label="未分类" variant="ghost" @click="select('')" />
-      <MobileButton :label="filter ? '关闭筛选' : '关闭分类选择'" icon="ant-design:close-outlined" variant="ghost" @click="emit('close')" />
+      <MobileButton :label="filter ? filterLabels.close : '关闭分类选择'" icon="ant-design:close-outlined" variant="ghost" @click="emit('close')" />
     </view>
     <view v-if="filter" class="grid" role="group" aria-label="使用状态">
       <view v-for="(name, index) in statusOptions" :key="name" class="cell state">
@@ -103,8 +104,8 @@ function reset() {
     </scroll-view>
     <view v-if="filter" class="ui-mt-sm">
       <FormActions>
-        <template #secondary><MobileButton label="重置" variant="quiet" @click="reset" /></template>
-        <MobileButton label="确定" @click="emit('select', draftId, draftStatus)" />
+        <template #secondary><MobileButton :label="filterLabels.reset" variant="quiet" @click="reset" /></template>
+        <MobileButton :label="filterLabels.confirm" @click="emit('select', draftId, draftStatus)" />
       </FormActions>
     </view>
   </AdaptiveModal>

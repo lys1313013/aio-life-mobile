@@ -6,6 +6,7 @@ import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import { isDark, themeClass, themePalette } from '../../services/theme.ts';
+import { filterLabels } from '../../services/filter-labels.ts';
 import spacing from '../../styles/spacing.json';
 import { categoryArt } from './services/wardrobe/category-art.ts';
 import { categoryPath } from './services/wardrobe/category-path.ts';
@@ -62,12 +63,12 @@ const panelHeight = computed(() => {
 </script>
 
 <template>
-  <AdaptiveModal :label="filter ? '筛选' : '选择衣物分类'" :placement="filter ? 'bottom' : 'center'"
+  <AdaptiveModal :label="filter ? filterLabels.title : '选择衣物分类'" :placement="filter ? 'bottom' : 'center'"
     fill :max-width="filter ? 480 : 500" :fill-max-height="panelHeight" @close="emit('close')">
     <view class="picker-heading ui-row">
-      <text class="picker-title" :class="themeClass('picker-title')">{{ filter ? '筛选' : '分类' }}</text>
+      <text class="picker-title" :class="themeClass('picker-title')">{{ filter ? filterLabels.title : '分类' }}</text>
       <text v-if="filter" class="selection" :class="themeClass('selection')" :max-lines="1" aria-live="polite">{{ selection }}</text>
-      <MobileButton :label="filter ? '关闭筛选' : '关闭'" icon="ant-design:close-outlined" variant="ghost" @click="emit('close')" />
+      <MobileButton :label="filter ? filterLabels.close : '关闭'" icon="ant-design:close-outlined" variant="ghost" @click="emit('close')" />
     </view>
     <view v-if="showSearch" class="ui-row ui-mt-sm">
       <FormField v-model="search" hide-label compact stretch label="搜索分类" placeholder="搜索分类" />
@@ -97,8 +98,8 @@ const panelHeight = computed(() => {
     <!-- 微信会静态注册条件插槽，操作区放在列表外，避免编辑时保留空底栏。 -->
     <view v-if="filter" class="ui-mt-modal">
       <FormActions>
-        <MobileButton label="重置" pill variant="quiet" @click="reset" />
-        <MobileButton label="确定" pill @click="emit('apply')" />
+        <MobileButton :label="filterLabels.reset" pill variant="quiet" @click="reset" />
+        <MobileButton :label="filterLabels.confirm" pill @click="emit('apply')" />
       </FormActions>
     </view>
   </AdaptiveModal>

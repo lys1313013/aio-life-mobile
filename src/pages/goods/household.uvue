@@ -148,7 +148,7 @@ function open(row?: Item) {
           <HouseholdCover v-if="row.fileId" :file-id="row.fileId" />
           <view class="copy">
             <text class="ui-type-body-strong">{{ row.name }}</text>
-            <text class="secondary" :class="themeClass('secondary')">{{ [row.typeName || '未分类', row.brand, row.spec, row.color, row.location].filter(Boolean).join(' · ') }}</text>
+          <text class="secondary" :class="themeClass('secondary')">{{ [row.typeName || '未分类', row.brand, row.spec, row.location].filter(Boolean).join(' · ') }}</text>
             <text v-if="row.status < 2 && row.effectiveExpiryDate" class="secondary" :class="themeClass('secondary')">到期 {{ row.effectiveExpiryDate }}</text>
             <text v-if="row.status === 1 && row.replacementDate" class="secondary" :class="themeClass('secondary')">建议更换 {{ row.replacementDate }}</text>
           </view>

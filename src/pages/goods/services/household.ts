@@ -6,7 +6,7 @@ export const householdPageSize = 20;
 export const statuses = ['未使用', '使用中', '已用完', '已丢弃'];
 export type Item = HouseholdItemVO & { id: string };
 
-export type HouseholdType = { id: string; parentId?: string; name: string; label: string };
+export type HouseholdType = { id: string; parentId?: string; name: string; label: string; icon?: string; color?: string };
 
 export async function householdTypes(): Promise<HouseholdType[]> {
   const data = await request<{ dictDetailList: UserDictDataVO[] }>('/userDictType/getByDictType', 'GET', { dictType: 'household_type' });
@@ -16,7 +16,7 @@ export async function householdTypes(): Promise<HouseholdType[]> {
   return rows.map(row => {
     const { id, parentId, dictLabel: name } = row;
     if (typeof id !== 'string' || !name || (parentId && !roots.has(parentId))) throw Error('分类读取失败，请重试');
-    return { id, parentId, name, label: parentId ? roots.get(parentId) + ' / ' + name : name };
+    return { id, parentId, name, icon: row.icon, color: row.color, label: parentId ? roots.get(parentId) + ' / ' + name : name };
   });
 }
 export function householdPage(page: number, keyword: string, typeId: string, status: number) {
