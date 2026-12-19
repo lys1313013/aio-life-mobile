@@ -167,10 +167,10 @@ test('荣誉独立编辑页置顶并在删除失败后保留编辑内容', async
   await editor.getByRole('button', { name: '删除荣誉', exact: true }).click();
   const confirmation = page.getByRole('dialog', { name: '删除荣誉', exact: true });
   await expect(confirmation).toContainText(record.title);
-  await confirmation.getByRole('button', { name: '确认', exact: true }).click();
+  await confirmation.getByRole('button', { name: '确定', exact: true }).click();
   await expect(confirmation.getByRole('alert')).toHaveText('模拟删除失败');
   await expect(editor.getByRole('textbox', { name: '颁发机构', exact: true })).toHaveValue('留在表单中的草稿');
-  await confirmation.getByRole('button', { name: '确认', exact: true }).click();
+  await confirmation.getByRole('button', { name: '确定', exact: true }).click();
   await expect(page).toHaveURL(/records\/honor$/);
   await expect(opening).toHaveCount(0);
   await expect(page.getByRole('button', { name: '编辑荣誉：' + previous.title, exact: true })).toBeVisible();

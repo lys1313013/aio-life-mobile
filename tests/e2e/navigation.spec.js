@@ -73,7 +73,7 @@ test('四栏切换、日期查询、退出清理与重新登录', async ({ page 
   await page.locator('uni-tabbar').getByText('我', { exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await page.getByRole('button', { name: '退出登录', exact: true }).click();
-  await page.getByRole('button', { name: '退出', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '确定', exact: true }).click();
   await expect(page.getByText('欢迎回来', { exact: true })).toBeVisible();
   await expect(page.locator('uni-tabbar')).toBeHidden();
   await login();

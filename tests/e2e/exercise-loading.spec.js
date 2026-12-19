@@ -3,7 +3,7 @@ const { selectCalendarDate } = require('./calendar');
 const { test, expect } = require('./support/test');
 async function openFilters(page) {
   await page.getByRole('button', { name: '筛选运动记录', exact: true }).click();
-  const sheet = page.getByRole('dialog', { name: '快捷筛选', exact: true });
+  const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
   await expect(sheet).toBeVisible();
   return sheet;
 }
@@ -299,11 +299,11 @@ test('运动行纵向滚动不触发编辑，左滑删除失败可重试并保�
   await swipeRecord(page, row, -110);
   await page.getByRole('button', { name: '删除运动', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '删除运动' });
-  await dialog.getByRole('button', { name: '确认', exact: true }).click();
+  await dialog.getByRole('button', { name: '确定', exact: true }).click();
   await expect(dialog).toContainText('模拟删除失败');
   await expect(page.locator('.record-row')).toHaveCount(4);
   fail = false;
-  await dialog.getByRole('button', { name: '确认', exact: true }).click();
+  await dialog.getByRole('button', { name: '确定', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('.record-row')).toHaveCount(3);
   expect(calls).toEqual([{ idList: [data[0].id] }, { idList: [data[0].id] }]);
@@ -384,7 +384,7 @@ test('删除后重置分页位置，后续滚动不会跳过记录', async ({ pa
   await page.getByRole('button', { name: '批量选择', exact: true }).click();
   await page.getByRole('checkbox').first().click();
   await page.getByRole('button', { name: '删除所选 1 条记录', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: '确认', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '确定', exact: true }).click();
   await expect(page.locator('.record-row')).toHaveCount(20);
   await expect.poll(() => calls).toEqual([1, 1]);
   await bottom(page);

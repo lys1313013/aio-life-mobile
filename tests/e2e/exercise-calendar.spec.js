@@ -338,7 +338,7 @@ test('筛选同步到图标与浮层，下拉刷新及增删更新月历', async
   await open(page);
   await expect(tile(card, earlier, 3, '深蹲')).toBeVisible();
   await page.getByRole('button', { name: '筛选运动记录', exact: true }).tap();
-  const filters = page.getByRole('dialog', { name: '快捷筛选', exact: true });
+  const filters = page.getByRole('dialog', { name: '筛选', exact: true });
   await filters.locator('uni-picker[aria-label="运动类型"]').tap();
   await page.locator('.uni-picker-select:visible').getByText('跑步', { exact: true }).click();
   await filters.getByRole('button', { name: '确定', exact: true }).tap();
@@ -377,7 +377,7 @@ test('筛选同步到图标与浮层，下拉刷新及增删更新月历', async
   await page.getByRole('button', { name: '批量选择', exact: true }).tap();
   await page.locator('.record-row').filter({ hasText: '新增当天运动' }).getByRole('checkbox').tap();
   await page.getByRole('button', { name: '删除所选 1 条记录', exact: true }).tap();
-  await page.getByRole('dialog').getByRole('button', { name: '确认', exact: true }).tap();
+  await page.getByRole('dialog').getByRole('button', { name: '确定', exact: true }).tap();
   await tile(card, today, 1, '跑步').tap();
   await expect(current).toContainText('当天模拟跑步');
   await expect(current).not.toContainText('新增当天运动');

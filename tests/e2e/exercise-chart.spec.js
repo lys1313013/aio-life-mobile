@@ -1,7 +1,7 @@
 const { test, expect } = require('./support/test');
 async function openFilters(page) {
   await page.getByRole('button', { name: '筛选运动记录', exact: true }).click();
-  const sheet = page.getByRole('dialog', { name: '快捷筛选', exact: true });
+  const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
   await expect(sheet).toBeVisible();
   return sheet;
 }

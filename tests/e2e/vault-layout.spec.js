@@ -124,7 +124,7 @@ for(const width of [390,820,1280])for(const theme of ['light','dark']){
     await expect(cards).toHaveCount(1);
     await filter.click();
     await expect(search).toBeHidden();
-    const sheet = page.getByRole('dialog', { name: '快捷筛选', exact: true });
+    const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
     await stableBox(sheet);
     await page.screenshot({ path: testInfo.outputPath('filter.png') });
     await sheet.locator('uni-picker[aria-label="分类"]').click();

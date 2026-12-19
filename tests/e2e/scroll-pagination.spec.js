@@ -110,7 +110,7 @@ test('支出空末页停止请求，刷新后忽略旧分页结果', async ({ pa
     reset = false;
     empty = true;
     await page.getByRole('button', { name: '筛选支出', exact: true }).click();
-    const filter = page.getByRole('dialog', { name: '快捷筛选', exact: true });
+    const filter = page.getByRole('dialog', { name: '筛选', exact: true });
     await filter.getByRole('textbox', { name: '备注', exact: true }).fill('模拟筛选');
     await filter.getByRole('button', { name: '确定', exact: true }).click();
     await expect(expenses).toHaveCount(50);

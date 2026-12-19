@@ -174,7 +174,7 @@ test('搜索、重置、新增、编辑失败恢复与删除确认保留字符�
   expect(state.writes.filter(write => write.method === 'DELETE')).toHaveLength(0);
   await menu.click();
   await card.getByRole('button', { name: '删除', exact: true }).click();
-  await confirm.getByRole('button', { name: '确认', exact: true }).click(); await ready(page, 2);
+  await confirm.getByRole('button', { name: '确定', exact: true }).click(); await ready(page, 2);
   expect(state.writes.at(-1).path).toBe('/api/user-center/9223372036854775000');
   await page.getByRole('button', { name: '新增', exact: true }).click();
   await modal.getByRole('textbox', { name: '用户名', exact: true }).fill('new_fixture');

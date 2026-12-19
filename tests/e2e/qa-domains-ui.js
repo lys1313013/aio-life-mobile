@@ -11,6 +11,7 @@ async function start(page,routeName,options={}){
  if(p==='/api/auth/login')data={accessToken:'qa-domain-fixture'};
  if(p==='/api/quick-nav/candidates')data=entries.map(([r,path,title],i)=>({menuId:String(i+1),path,title,icon:'mdi:circle'}));
  if(p==='/api/menu/preferences')data={menus:[{id:'qa-finance',title:'财务',children:entries.slice(0,5).map((e,i)=>({id:String(i+1),title:e[2]}))},{id:'qa-coding',title:'编程看板',children:entries.slice(5,8).map((e,i)=>({id:String(i+6),title:e[2]}))},...entries.slice(8).map((e,i)=>({id:String(i+9),title:e[2]}))],hiddenMenuIds:[]};
+ if(p==='/api/bill-import/wechat-rules')data=[];
  if(p==='/api/quick-nav/my')data=[];
  if(p==='/api/user/info')data={id:'1',nickname:'模拟用户',roles:['admin']};
  if(p==='/api/password/list')data=state.vaultRow?(options.vaultCount?Array.from({length:options.vaultCount},(_,i)=>({...state.vaultRow,id:String(9220+i),title:['模拟邮件账号','模拟代码托管与长标题账号','模拟学习平台'][i]})):[state.vaultRow]):[];if(state.vaultRow&&p==='/api/password/'+state.vaultRow.id){data=state.vaultRow;if(m==='PUT'){state.calls.push({path:p,body:route.request().postDataJSON()});if(state.fail)return route.fulfill({json:{code:1,message:'模拟保存失败'}});state.vaultRow={...state.vaultRow,...route.request().postDataJSON()};data=state.vaultRow;}}

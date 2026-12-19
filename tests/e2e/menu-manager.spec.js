@@ -256,10 +256,10 @@ test("菜单搜索、编辑失败恢复、父级新增、保护菜单、排序�
   const confirm = page.getByRole("dialog", { name: "删除菜单", exact: true });
   await expect(confirm).toBeVisible();
   state.fail = true;
-  await confirm.getByRole("button", { name: "确认", exact: true }).click();
+  await confirm.getByRole("button", { name: "确定", exact: true }).click();
   await expect(confirm.getByText("模拟保存失败")).toBeVisible();
   state.fail = false;
-  await confirm.getByRole("button", { name: "确认", exact: true }).click();
+  await confirm.getByRole("button", { name: "确定", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "编辑新增记录", exact: true }),
   ).toHaveCount(0);

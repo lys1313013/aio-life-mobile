@@ -41,8 +41,10 @@ for (const width of [390, 1440]) for (const theme of ['light', 'dark']) {
     await page.getByRole('button', { name: '更多操作：模拟非预设图标纪念日', exact: true }).click();
     await page.getByRole('button', { name: '编辑纪念日', exact: true }).click();
     await page.getByRole('button', { name: '外观设置', exact: true }).click();
-    await expect(page.locator('.emoji-choice')).toHaveCount(33);
-    await expect(page.getByRole('button', { name: '图标 🦊', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.emoji-choice')).toHaveCount(10);
+    await expect(page.locator('.emoji-choice[aria-pressed="true"]')).toHaveCount(0);
+    await expect(page.locator('.anniversary-preview')).toHaveText('🦊');
+    await expect(page.getByRole('button', { name: '图标 🦊', exact: true })).toHaveCount(0);
     await expect(page.locator('.color-choice')).toHaveCount(6);
     await shot('anniversary-appearance-top');
     await page.locator('.color-choice').last().scrollIntoViewIfNeeded();
@@ -52,6 +54,20 @@ for (const width of [390, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(state.writes.at(-1).body.icon).toBe('🦊');
     expect(state.writes.at(-1).body.color).toBe('from-purple-400 to-indigo-500');
+    state.anniversaries[0].icon = '🎉';
+    await page.reload();
+    await page.getByRole('button', { name: '更多操作：模拟非预设图标纪念日', exact: true }).click();
+    await page.getByRole('button', { name: '编辑纪念日', exact: true }).click();
+    await page.getByRole('button', { name: '外观设置', exact: true }).click();
+    const preview = page.locator('.anniversary-preview img');
+    await expect(preview).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/);
+    await expect(page.locator('.emoji-choice')).toHaveCount(10);
+    await expect(page.locator('.emoji-choice[aria-pressed="true"]')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '图标 庆祝', exact: true })).toHaveCount(0);
+    await page.locator('[aria-label="标题"] input').fill('模拟已更名纪念日');
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(state.writes.at(-1).body).toMatchObject({ title: '模拟已更名纪念日', icon: '🎉' });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }

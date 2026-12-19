@@ -25,7 +25,7 @@ test('收入CRUD失败恢复保留大ID和附属字段', async ({ page }) => {
 
   await page.getByRole('button', { name: /^编辑收入：模拟收入/ }).click();
   await editor.getByRole('button', { name: '删除收入', exact: true }).click();
-  await page.getByRole('button', { name: '确认', exact: true }).click();
+  await page.getByRole('button', { name: '确定', exact: true }).click();
   await expect(page.getByText('模拟收入', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '新增', exact: true }).click();
   await amount.fill('88');

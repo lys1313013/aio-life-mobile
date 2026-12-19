@@ -5,7 +5,7 @@ const { setup: recordsSetup, openWardrobeCategories } = require('./qa-records-fi
 const { start: domainStart } = require('./qa-domains-ui');
 const { setup: platformSetup, admin } = require('./qa-platform-fixtures');
 const { setupMapFixture } = require('./footprint-map-fixture.cjs');
-const { dashboardFixture } = require('./fixtures');
+const { waitForMotion } = require('./support/motion');
 async function dismissModal(page) {
   const dialog = page.locator('[role=dialog]').last();
   const label = await dialog.getAttribute('aria-label');
@@ -300,20 +300,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await audit.finish();
   });
 
-  test(`ui-fix footprints ${width} ${theme}`, async ({ page }, info) => {
+  test(`ui-fix footprints ${width} ${theme}`, async ({ page, apiMock }, info) => {
     await configure(page, width, theme);
     const audit = evidence(page, info);
-    const state = await setupMapFixture(page);
-    await page.route(`${info.project.use.baseURL}/api/**`, async route => {
-      if (await state.handle(route)) return;
-      const pathname = new URL(route.request().url()).pathname;
-      let data = dashboardFixture(pathname);
-      if (pathname === '/api/auth/login') data = { accessToken: 'synthetic-footprint-token' };
-      if (pathname === '/api/user/info') data = { id: '7', nickname: '模拟用户', accountUsername: 'fixture' };
-      if (pathname === '/api/quick-nav/candidates') data = [{ menuId: '1512', path: '/record/life-footprints', title: '生活足迹' }];
-      if (pathname === '/api/menu/preferences') data = { menus: [{ id: '1512', title: '生活足迹', children: [] }], hiddenMenuIds: [] };
-      return route.fulfill({ json: { code: 0, data: data ?? [] } });
-    });
+    const state = await setupMapFixture(page, apiMock);
     await page.goto('/');
     await page.locator('[aria-label="账号"] input').fill('fixture');
     await page.locator('[aria-label="密码"] input').fill('fixture-password');
@@ -321,13 +311,24 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.locator('.dashboard-scroll')).toBeVisible();
     await page.locator('uni-tabbar').getByText('全部', { exact: true }).click();
     await page.getByRole('button', { name: '生活足迹', exact: true }).click();
+    await expect(page.locator('.tencent-fixture-canvas[data-ready="true"]')).toBeVisible();
+    await audit.shot('map-fullscreen');
+    await page.getByRole('button', { name: '时间线', exact: true }).click();
     await expect(page.locator('.period-place').first()).toBeVisible();
+    await waitForMotion(page);
     await audit.shot('map-periods');
     await page.getByRole('button', { name: '新增生活足迹', exact: true }).click();
+    await expect(page.locator('.record-edit-page .tencent-fixture-canvas[data-ready="true"]')).toBeVisible();
+    await waitForMotion(page);
     await auditEditPage(page, audit, 'create', '新增生活足迹');
     await page.getByRole('button', { name: /^定位地点 / }).first().click();
+    await expect(page.locator('.detail-address')).toBeVisible();
+    await waitForMotion(page);
+    await expect(page.locator('.footprint-detail .period-time')).toBeInViewport({ ratio: 1 });
     await audit.shot('place-detail');
     await page.getByRole('button', { name: '编辑生活足迹', exact: true }).click();
+    await expect(page.locator('.record-edit-page .tencent-fixture-canvas[data-ready="true"]')).toBeVisible();
+    await waitForMotion(page);
     await auditEditPage(page, audit, 'edit', '编辑生活足迹');
     expect(state.writes).toHaveLength(0);
     await audit.finish();
