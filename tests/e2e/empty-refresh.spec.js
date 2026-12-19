@@ -111,7 +111,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
         toolbar: await page.locator('.pending-toolbar:visible').boundingBox(),
         overview: await pending.locator('.ledger-overview-skeleton').boundingBox(),
         footer: await pending.locator('.pending-footer').boundingBox(),
-        list: await pending.locator(':scope > .content-skeleton').boundingBox(),
+        list: await pending.getByRole('status', { name: '正在加载' + title + '明细', exact: true }).boundingBox(),
       };
       // 筛选入口位于标题栏，概览占位和列表操作区分开。
       expect(layout.overview.y).toBeGreaterThan(layout.toolbar.y + layout.toolbar.height);

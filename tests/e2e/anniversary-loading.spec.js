@@ -63,7 +63,8 @@ for (const [width, columns] of [[390, 2], [768, 3], [1280, 4]]) for (const theme
       await expect(page.locator('.page-state')).toHaveAttribute('aria-busy', 'true');
       expect(await layout()).toEqual(before);
       response.resolve(ok([record]));
-      await expect(page.locator('.event-title')).toHaveText(record.title);
+      // 刷新期间保留旧卡片，等待列表整体切换到唯一的新标题。
+      await expect(page.locator('.event-title')).toHaveText([record.title]);
       expect(await layout()).toEqual(before.slice(0, 1));
 
       response = Promise.withResolvers();

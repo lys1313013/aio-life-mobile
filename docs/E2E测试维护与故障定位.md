@@ -22,10 +22,16 @@ npm run e2e:check
 
 不要求页面每改一次就运行全量验证。修复时用具体失败用例定位；提交前按 AGENTS.md 执行最终验证。用户明确不测试时，只做静态检查并如实标记未运行。
 
+## CI 分片
+
+[工作流](../.github/workflows/ci.yml) 将多页巡检、时迹和界面对照等耗时用例分到 `audit`，其余用例分到 `regular`。两组用同一个 `AUDIT_SPECS` 表达式分别执行 `--grep` 和 `--grep-invert`，每组 7 个分片，每片 2 个 worker。所有分片复用同次构建的 H5 产物。
+
+调整分组或分片数后，用 `playwright test --list` 对比各分片和未筛选的用例清单，确保每条用例恰好出现一次。比较 Actions 各分片的实际耗时，避免把耗时长的整页巡检集中到少数分片。
+
 ## 从失败证据定位
 
 1. 先看 Actions 对应 job 的 Summary。显示失败用例数和“测试声明 + 首个失败位置 + 状态”的分组，避免把同一断言在六种视口/主题下的失败误当成六个根因。分片分别汇总；分组只是线索，不自动认定是测试问题。
-2. 下载 `playwright-<分片>` 附件，查看 `artifacts/e2e-diagnostics/summary.json`：包含示例步骤、首个错误片段、用例与附件路径。启动失败、全局错误、跳过、重试后通过、中断分别保留；摘要有本次时间与耗时。
+2. 下载 `playwright-<组名>-<分片>` 附件，查看 `artifacts/e2e-diagnostics/summary.json`：包含示例步骤、首个错误片段、用例与附件路径。启动失败、全局错误、跳过、重试后通过、中断分别保留；摘要有本次时间与耗时。
 3. 打开 HTML 报告，查看该用例的 `failure-context`：最近 80 条 API/导航/页面异常事件、未结束请求、当前页面和视口。API 记录区分 response 与 requestfinished，响应头到达不等于正文处理完成。页面错误只记录类型，具体堆栈从 trace 查看。
 4. 对照截图和 trace 的失败动作、DOM、请求响应及实际业务状态，再判断修哪里。故意模拟的 401/403、业务失败和取消请求不是自动判错依据；HTTP 200 也不能证明业务成功。
 
@@ -49,7 +55,7 @@ npm run test:e2e -- tests/e2e/auth-policy.spec.js --grep '390 light' --workers=1
 npm run test:e2e -- tests/e2e/auth-policy.spec.js --grep '390 light' --workers=2 --repeat-each=3
 ```
 
-本地执行仍构建当前 H5；不要设置 `AIO_E2E_PREBUILT=1` 偷用历史产物。保留 CI 的六分片完整覆盖、固定 Playwright 版本和 `retries: 0`。本地与 CI 都生成 HTML 与分组摘要，CI 上传到同一分片附件。诊断文件为忽略的运行产物，不提交。
+本地执行仍构建当前 H5；不要设置 `AIO_E2E_PREBUILT=1` 偷用历史产物。CI 使用固定 Playwright 版本和 `retries: 0`。本地与 CI 都生成 HTML 与分组摘要，CI 上传到同一分片附件。诊断文件为忽略的运行产物，不提交。
 
 预览与浏览器 fixture 的地址统一由 `tests/support/base-url.cjs` 读取 `E2E_BASE_URL`，默认使用本机 5180。端口被开发服务占用时可执行 `E2E_BASE_URL=http://127.0.0.1:5196 npm run test:commit`；不要停止其他任务的服务。测试导航优先用相对 URL，API mock、图片 fixture 和独立诊断脚本需要绝对地址时引用公共 `baseURL`，不得写死开发端口。
 

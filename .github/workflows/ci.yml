@@ -24,7 +24,7 @@ jobs:
         with:
           node-version: 22.23.4
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline
       - run: npm test
       - run: npm run build
       - name: Read locked Playwright version
@@ -48,7 +48,7 @@ jobs:
         with:
           node-version: 22.23.4
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline
       - name: Build Weixin and enforce package size
         run: npm run check:weixin-size
       - uses: actions/upload-artifact@v4
@@ -60,7 +60,7 @@ jobs:
           retention-days: 7
 
   e2e:
-    name: Browser regression (${{ matrix.shard }}/6)
+    name: Browser regression (${{ matrix.suite }} ${{ matrix.shard }}/7)
     needs: build
     runs-on: ubuntu-latest
     container:
@@ -70,26 +70,32 @@ jobs:
     env:
       AIO_E2E_PREBUILT: '1'
       PLAYWRIGHT_WORKERS: '2'
+      # 多页巡检和时迹用例耗时较长。两组共用同一表达式，新增用例自动落入其中一组。
+      AUDIT_SPECS: '(^|[ /])(qa-|time[.-]|ui-fix-|web-parity-)'
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        suite: [audit, regular]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22.23.4
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline
       - uses: actions/download-artifact@v4
         with:
           name: h5-${{ github.sha }}
           path: dist/build/h5/
-      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/6
+      - name: Run browser regression
+        env:
+          FILTER: ${{ matrix.suite == 'audit' && '--grep' || '--grep-invert' }}
+        run: npm run test:e2e -- "$FILTER" "$AUDIT_SPECS" --shard=${{ matrix.shard }}/7
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: playwright-${{ matrix.shard }}
+          name: playwright-${{ matrix.suite }}-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/
