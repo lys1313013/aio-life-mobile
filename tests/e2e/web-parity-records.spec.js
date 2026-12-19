@@ -23,14 +23,19 @@ for(const width of [390,768,1440])for(const dark of [false,true])for(const entry
   if(entry.menuId==='anniversary') {await page.getByRole('button',{name:/更多操作/}).first().click();await page.getByRole('button',{name:'编辑纪念日',exact:true}).click();}
   else if(entry.menuId==='milestones') await page.getByRole('button',{name:/^编辑里程碑：/}).first().click();
   else await page.getByRole('button',{name:new RegExp('^编辑'+entry.title+'：')}).first().click();
-  const dialog = entry.menuId === 'honor'
-    ? page.getByRole('region', { name: '编辑荣誉', exact: true })
+  const standalone = entry.menuId === 'honor' || entry.menuId === 'activity';
+  const editor = standalone
+    ? page.getByRole('region', { name: '编辑' + entry.title, exact: true })
     : page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
+  await expect(editor).toBeVisible();
+  if (standalone) {
+    await expect(page).toHaveURL(new RegExp('/pages/records/' + entry.menuId + '-edit[?]id=10[0-3]$'));
+    await expect(editor.getByRole('button', { name: '保存', exact: true })).toBeVisible();
+  }
   await waitForMotion(page);
   await page.screenshot({path:prefix+'-dialog.png'});
-  if(entry.menuId==='anniversary') {await dialog.getByRole('button',{name:'外观设置',exact:true}).click();await expect(page.getByRole('button',{name:'浪漫粉',exact:true})).toBeVisible();await page.getByRole('button',{name:'清新蓝',exact:true}).click();}
-  await dialog.getByRole('button',{name:'取消',exact:true}).click();await expect(dialog).toHaveCount(0);
-  if (entry.menuId === 'honor') await expect(page).toHaveURL(/pages\/records\/honor$/);
+  if(entry.menuId==='anniversary') {await editor.getByRole('button',{name:'外观设置',exact:true}).click();await expect(page.getByRole('button',{name:'浪漫粉',exact:true})).toBeVisible();await page.getByRole('button',{name:'清新蓝',exact:true}).click();}
+  await editor.getByRole('button',{name:'取消',exact:true}).click();await expect(editor).toHaveCount(0);
+  if (standalone) await expect(page).toHaveURL(new RegExp('/pages/records/' + entry.menuId + '$'));
   expect(state.writes).toHaveLength(0);
 });

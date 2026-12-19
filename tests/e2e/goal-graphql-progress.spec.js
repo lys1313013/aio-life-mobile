@@ -145,10 +145,13 @@ test('查询预览不要求先填写目标标题', async ({ page, apiMock }) => 
 
 test('运动和收入类型直接输入名称，预览与保存原样提交名称变量', async ({ page, apiMock }) => {
   const { state, rows } = await setup(page, apiMock);
-  for (const [index, variable, name] of [[0, 'exerciseTypeName', '俯卧撑'], [2, 'incomeTypeName', '工资']]) {
+  for (const [index, variable, original, name] of [
+    [0, 'exerciseTypeName', '俯卧撑', '引体向上'],
+    [2, 'incomeTypeName', '工资', '年终奖'],
+  ]) {
     await page.getByRole('button', { name: '编辑目标：' + rows[index].title, exact: true }).click();
     const dialog = page.getByRole('region', { name: '编辑目标', exact: true });
-    await expect(dialog.getByRole('textbox', { name: variable, exact: true })).toHaveValue(name);
+    await expect(dialog.getByRole('textbox', { name: variable, exact: true })).toHaveValue(original);
     await dialog.getByRole('textbox', { name: variable, exact: true }).fill(name);
     await dialog.getByRole('button', { name: '执行预览', exact: true }).click();
     await expect(dialog.getByRole('status')).toContainText('当前值 25');
@@ -156,6 +159,8 @@ test('运动和收入类型直接输入名称，预览与保存原样提交名�
     expect(state.previewCalls.at(-1).progressQuery).not.toMatch(/(?:exercise|income)TypeId/);
     await dialog.getByRole('button', { name: '保存', exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    expect(JSON.parse(state.writes.at(-1).progressVariables)).toEqual({ [variable]: name });
+    expect(state.writes.at(-1)).toEqual({ id: rows[index].id, progressVariables: JSON.stringify({ [variable]: name }) });
+    expect(JSON.parse(rows[index].progressVariables)).toEqual({ [variable]: name });
   }
+  expect(state.writes).toHaveLength(2);
 });

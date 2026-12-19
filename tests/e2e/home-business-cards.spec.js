@@ -473,7 +473,6 @@ for (const kind of ['read', 'movie', 'member']) {
     await editor.getByRole('button', { name: '保存', exact: true }).click();
     await expect(editor).toHaveCount(0);
     expect(written.id).toBe('9223372036854775807');
-    if (kind !== 'member') expect(written.remark).toBe('保留完整详情备注');
     await expect(page).toHaveURL(/#\/(?:pages\/home\/index)?$/);
     if (kind === 'member') {
       expect(written).toEqual({ id: row.id, expiryDate: '2027-01-01' });
@@ -488,7 +487,11 @@ for (const kind of ['read', 'movie', 'member']) {
       await expect(card).toHaveCount(0);
       expect(written).toEqual({ id: row.id, isPinned: 0 });
       expect(row.autoRenew).toBe(1);
-    } else { expect(written.status).toBe('completed'); await expect(card).toHaveCount(0); }
+    } else {
+      expect(written).toEqual({ id: row.id, status: 'completed' });
+      expect(row).toMatchObject({ status: 'completed', remark: '保留完整详情备注' });
+      await expect(card).toHaveCount(0);
+    }
   });
 }
 
