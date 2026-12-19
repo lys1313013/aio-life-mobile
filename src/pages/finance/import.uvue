@@ -1,5 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
+// #ifdef MP-WEIXIN
+import WeixinModalBackGuard from '../../components/WeixinModalBackGuard.uvue';
+// #endif
+// #ifndef MP-WEIXIN
+import { onBackPress } from '@dcloudio/uni-app';
+// #endif
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import FilterSheet from '../../components/FilterSheet.uvue';
@@ -16,6 +22,7 @@ import { displayError } from '../../services/display-error.ts';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { themeClass } from '../../services/theme.ts';
 import spacing from '../../styles/spacing.json';
+import BillExportGuide from './components/BillExportGuide.uvue';
 import BillFileSource from './components/BillFileSource.uvue';
 import BillPreviewList from './components/BillPreviewList.uvue';
 import BillStatistics from './components/BillStatistics.uvue';
@@ -32,10 +39,12 @@ const payLabels = computed(() => payments.value.map(item => item.dictLabel));
 const defaultType = ref('');
 const ready = ref(false);
 const initializing = ref(false);
+const pullRefreshing = ref(false);
 const error = ref('');
 const rows = ref<Transaction[]>([]);
 const fileName = ref('');
-const sourceOpen = ref(false);
+const replacing = ref(false);
+const showSource = computed(() => !rows.value.length || replacing.value);
 const statsOpen = ref(false);
 const importError = ref('');
 const reading = ref(false);
@@ -84,7 +93,6 @@ const editIndex = ref(-1);
 type ModalRef = { close: () => void };
 const editorModal = ref<ModalRef | null>(null);
 const batchModal = ref<ModalRef | null>(null);
-const sourceModal = ref<ModalRef | null>(null);
 const scrollTop = ref(0);
 let lastTop = 0;
 function trackScroll(event) { lastTop = event.detail.scrollTop; }
@@ -99,7 +107,24 @@ function exitSelection() {
   batchType.value = unchanged;
   batchPay.value = unchanged;
 }
+function replaceFile() {
+  if (busy.value || multi.value || showSource.value) return;
+  replacing.value = true;
+  returnToTop();
+}
+function cancelReplacement() {
+  if (!replacing.value) return false;
+  // 返回原预览后，忽略尚未完成的文件读取。
+  if (reading.value) resetOperation();
+  replacing.value = false;
+  returnToTop();
+  return true;
+}
+// #ifndef MP-WEIXIN
+onBackPress(event => event.from === 'backbutton' && cancelReplacement());
+// #endif
 function back() {
+  if (cancelReplacement()) return;
   if (multi.value) exitSelection();
   else if (statsOpen.value) showDetails();
   else uni.navigateBack();
@@ -117,7 +142,7 @@ function setPreview(transactions: Transaction[], name = '') {
   filters.value = { ...defaultFilters };
   filterDraft.value = { ...defaultFilters };
   filtersOpen.value = false;
-  sourceOpen.value = false;
+  replacing.value = false;
   statsOpen.value = false;
   review.value = false;
   importError.value = '';
@@ -144,8 +169,11 @@ function finish(operation: PendingOperation, apply: () => void) {
   resetOperation();
   if (topPage() === operation.page) apply();
 }
-async function initialize() {
-  if (initializing.value || busy.value) return;
+async function initialize(fromPull = false) {
+  if (!alive || busy.value) return;
+  // 只有下拉手势需要撑开原生刷新区，点重试时保持文件入口和导出步骤原位。
+  if (fromPull) pullRefreshing.value = true;
+  if (initializing.value) return;
   const current = ++stamp;
   error.value = '';
   initializing.value = true;
@@ -159,7 +187,10 @@ async function initialize() {
   } catch (e) {
     if (alive && stamp === current) error.value = e.message;
   } finally {
-    if (stamp === current) initializing.value = false;
+    if (stamp === current) {
+      initializing.value = false;
+      pullRefreshing.value = false;
+    }
   }
 }
 useDomainPage(
@@ -172,6 +203,7 @@ useDomainPage(
     alive = false;
     stamp++;
     initializing.value = false;
+    pullRefreshing.value = false;
     if (clear) {
       setPreview([]);
       types.value = [];
@@ -186,7 +218,6 @@ useDomainPage(
     draft.value = {};
     exitSelection();
     filtersOpen.value = false;
-    if (!reading.value) sourceOpen.value = false;
     if (pending) {
       const operation = pending;
       nextTick(() => {
@@ -197,7 +228,7 @@ useDomainPage(
   { loading: () => initializing.value, error: () => error.value, keys: () => ['userDictData', 'userDictType'] },
 );
 async function choose() {
-  if (!alive || busy.value || initializing.value || !ready.value) return;
+  if (!alive || busy.value || initializing.value || !ready.value || !showSource.value) return;
   const operation = { page: topPage() };
   pending = operation;
   reading.value = true;
@@ -324,7 +355,7 @@ function reportError(message: string) {
   returnToTop();
 }
 async function submit() {
-  if (!alive || !rows.value.length || busy.value || initializing.value || multi.value) return;
+  if (!alive || showSource.value || busy.value || initializing.value || multi.value) return;
   if (localIssues.value.size) return reportError(summary.value.duplicates.size
     ? '预览包含重复交易号，请删除重复记录后导入' : '请点开标记的记录，补全信息后再导入');
   const operation = { page: topPage() };
@@ -344,11 +375,11 @@ async function submit() {
 </script>
 
 <template>
-  <MobilePage :refreshing="initializing" :refresh-disabled="busy" :scroll-top="scrollTop"
-    @scroll="trackScroll" @refresh="initialize">
+  <MobilePage :refreshing="pullRefreshing" :refresh-disabled="busy" :scroll-top="scrollTop"
+    @scroll="trackScroll" @refresh="initialize(true)">
     <PageHeader :title="multi ? '已选 ' + selected.length + ' 笔' : '账单导入'" :back="!multi" compact-actions
       :content-min-width="multi ? spacing.controlMin * 2 : spacing.compactRowMin * 2"
-      :actions-min-width="!rows.length ? 0 : multi ? spacing.controlMin * 3 + spacing.modal : spacing.modalActionMin + spacing.inline"
+      :actions-min-width="showSource ? 0 : multi ? spacing.controlMin * 3 + spacing.modal : spacing.modalActionMin + spacing.inline"
       @back="back">
       <template #actions>
         <!-- 微信会为具名插槽生成额外的 view，操作组需自行保持横排。 -->
@@ -358,18 +389,19 @@ async function submit() {
             :message="'从预览中删除选中的 ' + selected.length + ' 笔记录？删除后将不再导入。'" confirm-label="删除" />
           <MobileButton label="取消" variant="ghost" @click="exitSelection" />
         </view>
-        <MobileButton v-else-if="rows.length" compact :loading="submitting" :disabled="initializing || reading"
+        <MobileButton v-else-if="!showSource" compact :loading="submitting" :disabled="initializing || reading"
           :label="filtered && visibleIndices.length < rows.length ? '导入全部' : '确认导入'" @click="submit" />
       </template>
     </PageHeader>
     <view class="ui-page-body">
-      <PageState skeleton="form" :loading="initializing" :error="error" :has-content="ready" @retry="initialize">
+      <PageState skeleton="form" :loading="initializing" :error="error" :has-content="ready"
+        :show-refresh-indicator="!pullRefreshing" @retry="initialize()">
         <template #loading><BillFileSource loading :types="[]" model-value="" /></template>
-        <BillFileSource v-if="!rows.length" :types="typeLabels" v-model="defaultType" :busy="reading"
+        <BillFileSource v-if="showSource" :types="typeLabels" v-model="defaultType" :busy="reading"
           :disabled="!ready || initializing" @choose="choose" />
         <view v-else>
           <BillSummary v-if="!multi" :file-name="fileName" :count="rows.length" :amount="summary.amount" :range="summary.range"
-            :stats="statsOpen" :disabled="busy" @replace="sourceOpen = true" @toggle="statsOpen = !statsOpen" />
+            :stats="statsOpen" :disabled="busy" @replace="replaceFile" @toggle="statsOpen = !statsOpen" />
           <view v-if="importError" class="import-error ui-mt-sm" :class="themeClass('import-error')"
             role="alert" :aria-label="'导入失败：' + importError">
             <text class="error-message" :class="themeClass('error-message')">{{ importError.length > 100 && issues.size ? '交易号已存在，请检查标记的记录' : importError }}</text>
@@ -396,22 +428,16 @@ async function submit() {
           </view>
         </view>
       </PageState>
+      <BillExportGuide v-if="showSource" />
     </view>
 
+    <!-- #ifdef MP-WEIXIN -->
+    <WeixinModalBackGuard v-if="replacing" @close="cancelReplacement" />
+    <!-- #endif -->
     <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
       <FormField label="原交易分类" kind="selector" :options="['全部', ...summary.categories]" v-model="filterDraft.category" />
       <FormField label="排序" kind="selector" :options="['日期降序', '金额降序']" v-model="filterDraft.sort" />
     </FilterSheet>
-    <ModalMotion>
-      <AdaptiveModal v-if="sourceOpen" ref="sourceModal" dense label="更换账单文件" :max-width="480" :busy="reading" @close="sourceOpen = false">
-        <view class="dialog-heading ui-mb-section">
-          <text class="heading" :class="themeClass('ink')">更换账单文件</text>
-          <MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" :disabled="reading" @click="sourceModal?.close()" />
-        </view>
-        <BillFileSource :types="typeLabels" v-model="defaultType" :busy="reading" :disabled="initializing" @choose="choose" />
-        <text class="detail ui-mt-section" :class="themeClass('detail')">新文件解析成功后，将替换当前预览和修改。当前文件为 {{ fileName }}</text>
-      </AdaptiveModal>
-    </ModalMotion>
     <ModalMotion>
       <AdaptiveModal v-if="batchOpen" ref="batchModal" dense label="批量编辑" :max-width="480" @close="batchOpen = false">
         <text class="heading ui-mb-section" :class="themeClass('ink')">批量编辑 · {{ selected.length }} 笔</text>
@@ -474,7 +500,7 @@ async function submit() {
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 
-.toolbar, .toolbar-actions, .dialog-heading, .filtered {
+.toolbar, .toolbar-actions, .filtered {
   display: flex; flex-direction: row; align-items: center; justify-content: space-between;
 }
 .toolbar { min-height: $space-controlMin; margin: $space-detail 0; }

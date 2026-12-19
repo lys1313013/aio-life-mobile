@@ -39,6 +39,14 @@ test('原生GBK账单复用xlsx既有codepage能力', async () => {
   assert.equal(await files.decodeBill(new TextEncoder().encode('UTF-8模拟').buffer), 'UTF-8模拟')
 })
 
+test('加密账单提示解压后的文件类型，损坏的 ZIP 提示重新下载', async () => {
+  const files = { JSZip: { loadAsync: async () => { throw new Error('Encrypted zip are not supported') } } }
+  load('pages/finance/services/import-files.ts', files)
+  await assert.rejects(files.parseBillFile('模拟账单.zip', new ArrayBuffer(0), ctx), /已加密.*解压.*支付宝 \.csv.*微信 \.xlsx/)
+  files.JSZip.loadAsync = async () => { throw new Error('Corrupted zip') }
+  await assert.rejects(files.parseBillFile('模拟账单.zip', new ArrayBuffer(0), ctx), /无法读取 ZIP.*重新下载/)
+})
+
 const csv = '交易时间,交易分类,交易对方,对方账号,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号,备注\r\n' +
   '2026-11-01 07:00:00,餐饮,模拟早餐店,fixture,早餐,支出,9.50,余额,交易成功,fixture-1,fixture-2,\r\n'
 const tick = () => new Promise(resolve => setImmediate(resolve))
@@ -74,7 +82,7 @@ async function fixture(t, save) {
   load('services/page-refresh-state.ts', env)
   load('services/page-refresh.ts', env)
   load('services/domains/page-session.ts', env)
-  effects.run(() => load('pages/finance/import.uvue', env, '\nexport { choose, rows, busy, submit, fileName, importError }'))
+  effects.run(() => load('pages/finance/import.uvue', env, '\nexport { choose, rows, busy, submit, fileName, importError, replaceFile, showSource, back }'))
   fire('show')
   await tick()
   const select = () => choices.at(-1).success({ tempFiles: [{ name: '支付宝交易明细(模拟).csv', path: 'wxfile://tmp/bill', size: 256 }] })
@@ -105,6 +113,34 @@ for (const early of [true, false]) test('微信选择GBK账单，文件回调' +
   await f.submit()
   assert.equal(f.writes.length, 1)
   assert.equal(f.writes[0][0].payTypeId, '99')
+})
+
+test('微信更换账单时回到导入页，取消和返回不丢预览，迟到的回调不覆盖修改', async t => {
+  const f = await fixture(t)
+  const initial = f.choose()
+  f.select()
+  await initial
+  f.rows.value[0].remark = '模拟修改'
+  f.replaceFile()
+  assert.equal(f.showSource.value, true)
+  await f.submit()
+  assert.equal(f.writes.length, 0)
+  const cancelled = f.choose()
+  f.hide()
+  f.choices.at(-1).fail({ errMsg: 'chooseMessageFile:fail cancel' })
+  await tick()
+  f.show()
+  await cancelled
+  assert.equal(f.showSource.value, true)
+  assert.deepEqual(f.messages, [])
+  const delayed = f.choose()
+  f.back()
+  assert.equal(f.busy.value, false)
+  assert.equal(f.showSource.value, false)
+  f.select()
+  await delayed
+  assert.equal(f.rows.value[0].remark, '模拟修改')
+  assert.equal(f.writes.length, 0)
 })
 
 test('微信取消选账单静默退出，失败返回原页可重选', async t => {

@@ -20,9 +20,16 @@ export async function decodeBill(buffer: ArrayBuffer): Promise<string> {
 export async function parseBillFile(name: string, buffer: ArrayBuffer, ctx: ParseContext) {
   if(name.toLowerCase().endsWith('.xlsx')) return parseWechatExcel(buffer,ctx)
   if(name.toLowerCase().endsWith('.zip')) {
-    const zip=await JSZip.loadAsync(buffer)
-    const csvName=Object.keys(zip.files).find(key=>key.toLowerCase().endsWith('.csv'))
-    if(!csvName)throw new Error('压缩包中没有 CSV 账单')
+    const zip = await JSZip.loadAsync(buffer).catch(error => {
+      if (/encrypted/i.test(error.message)) throw new Error('ZIP 已加密，请解压后选支付宝 .csv 或微信 .xlsx')
+      throw new Error('无法读取 ZIP，请重新下载账单')
+    })
+    const names = Object.keys(zip.files)
+    const csvName = names.find(key => key.toLowerCase().endsWith('.csv'))
+    if (!csvName) {
+      if (names.some(key => key.toLowerCase().endsWith('.xlsx'))) throw new Error('微信账单请先解压，再选择 .xlsx 文件')
+      throw new Error('压缩包中没有 CSV 账单')
+    }
     buffer=await zip.file(csvName)!.async('arraybuffer')
   } else if(!name.toLowerCase().endsWith('.csv')) throw new Error('请选择 CSV、ZIP 或微信 xlsx 账单')
   const text=await decodeBill(buffer)

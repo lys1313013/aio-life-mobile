@@ -267,6 +267,7 @@ test('all asynchronous business pages expose loading placeholders', async ({ con
     'admin/index': '.user-card-loading',
     'finance/index': '.finance-overview-loading [role="status"].summary-skeleton',
     'finance/cards': '.card-loading',
+    'finance/import': '.source-section [role="status"][aria-label="正在加载默认类型"]',
     'member/index': '.member-grid .skeleton-title',
     'mcp/index': '.tool-skeleton',
     'messages/index': '.conversation-skeleton',

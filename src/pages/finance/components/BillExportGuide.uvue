@@ -1,0 +1,108 @@
+<script setup lang="ts">
+import { ref } from 'vue';
+import AppIcon from '../../../components/AppIcon.uvue';
+import { isDark, themeClass, themePalette } from '../../../services/theme.ts';
+
+const guides = ref([
+  {
+    question: '如何导出微信账单',
+    icon: 'ant-design:wechat-outlined',
+    color: '#129960',
+    darkColor: '#41cf91',
+    format: 'XLSX',
+    expanded: false,
+    steps: [
+      '我 → 服务 → 钱包 → 账单',
+      '点右上角「…」→ 下载账单 → 用于个人对账。',
+      '交易类型选「全部」，选好日期，填好邮箱后提交。',
+      '下载邮件附件，解压码见「微信支付」通知。',
+      // #ifdef MP-WEIXIN
+      '把 .xlsx 文件发给「文件传输助手」，回到这里从聊天中选取，核对后点「确认导入」。',
+      // #endif
+      // #ifndef MP-WEIXIN
+      '选择解压后的 .xlsx 文件，核对后点「确认导入」。',
+      // #endif
+    ],
+  },
+  {
+    question: '如何导出支付宝账单',
+    icon: 'ant-design:alipay-outlined',
+    color: '#1677ff',
+    darkColor: '#68b9ff',
+    format: 'CSV / ZIP',
+    expanded: false,
+    steps: [
+      '我的 → 账单 → 右上角「…」→ 开具交易流水证明',
+      '选「用于个人对账」。PDF 证明无法导入。',
+      '交易类型选「全部」，以免漏掉退款。选好日期后填写邮箱并提交。',
+      '下载邮件附件，解压码见支付宝通知或「申请记录」。',
+      // #ifdef MP-WEIXIN
+      '把 .csv 文件或未加密的 ZIP 发给「文件传输助手」，回到这里从聊天中选取，核对后点「确认导入」。',
+      // #endif
+      // #ifndef MP-WEIXIN
+      '选择 .csv 或未加密的 ZIP，核对后点「确认导入」。',
+      // #endif
+    ],
+  },
+]);
+
+function toggle(index: number) {
+  const guide = guides.value[index];
+  guide.expanded = !guide.expanded;
+}
+</script>
+
+<template>
+  <view class="guide ui-mt-section ui-px-card" :class="themeClass('guide')">
+    <view v-for="(guide, index) in guides" :key="guide.question">
+      <view v-if="index > 0" class="divider" :class="themeClass('divider')" />
+      <button class="question" role="button" hover-class="none" :aria-label="guide.question" :aria-expanded="guide.expanded"
+        :tabindex="0" @click="toggle(index)" @keydown.enter.space.prevent="toggle(index)">
+        <AppIcon :name="guide.icon" :size="20" :color="isDark ? guide.darkColor : guide.color" />
+        <text class="question-title" :class="themeClass('question-title')">{{ guide.question }}？</text>
+        <text class="format" :class="themeClass('muted')">{{ guide.format }}</text>
+        <AppIcon :name="guide.expanded ? 'ant-design:up-outlined' : 'ant-design:down-outlined'" :size="14" :color="themePalette().secondaryTextColor" />
+      </button>
+      <view v-if="guide.expanded" class="steps ui-gap-sm">
+        <view v-for="(step, i) in guide.steps" :key="step" class="ui-row">
+          <text class="number" :class="themeClass('number')">{{ i + 1 }}</text>
+          <text class="instruction" :class="themeClass('muted')">{{ step }}</text>
+        </view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/platform' as *;
+@use '../../../styles/spacing.scss';
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/theme-tokens' as *;
+@use '../../../styles/text-colors' as *;
+@use '../../../styles/typography' as *;
+
+.guide { background-color: $theme-surface-light; border-radius: 16px; }
+.guide-dark { background-color: $theme-surface-dark; }
+.divider { height: $space-hairline; background-color: #edf0f4; }
+.divider-dark { background-color: #30343c; }
+.question {
+  display: flex; flex-direction: row; align-items: center; gap: $space-inline;
+  min-height: $space-controlMin + $space-inline; width: 100%; margin: 0; padding: 0; border: 0;
+  @include button-background(transparent); @include borderless-button;
+}
+.question-title { flex: 1; min-width: 0; text-align: left; @include type-style('body-strong'); color: #232b39; }
+.question-title-dark { color: #f1f3f7; }
+.format { flex-shrink: 0; @include type-style('caption'); color: $text-secondary-light; }
+.steps { padding-bottom: $space-card; }
+.number {
+  @include type-style('label-strong'); width: type-line('label'); height: type-line('label');
+  text-align: center; border-radius: 50%; flex-shrink: 0;
+  background-color: $theme-page-light; color: $text-secondary-light;
+}
+.number-dark { background-color: $theme-skeleton-dark; color: #e2e4e9; }
+.instruction { flex: 1; min-width: 0; @include type-style('label'); color: $text-secondary-light; }
+.muted-dark { color: $text-secondary-dark; }
+/* #ifdef WEB */
+.question:focus-visible { outline: $space-micro solid $theme-accent-light; }
+/* #endif */
+</style>

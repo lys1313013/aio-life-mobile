@@ -23,7 +23,7 @@ const wechat = computed(() => props.fileName.toLowerCase().endsWith('.xlsx'));
         <AppIcon v-if="wechat" name="ant-design:wechat-outlined" :size="20" :color="isDark ? '#41cf91' : '#129960'" />
         <AppIcon v-else name="ant-design:alipay-outlined" :size="20" :color="isDark ? '#68b9ff' : '#1677ff'" />
         <text class="source-name" :class="themeClass('ink')">{{ wechat ? '微信账单' : '支付宝账单' }}</text>
-        <AppIcon name="ant-design:down-outlined" :size="12" />
+        <AppIcon name="ant-design:right-outlined" :size="12" />
       </button>
       <text class="date-range" :class="themeClass('muted')">{{ range }}</text>
     </view>
