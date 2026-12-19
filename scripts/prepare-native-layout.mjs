@@ -259,7 +259,11 @@ function transform(component, slots) {
       }
       return true;
     }
-    if (!x && !y) return;
+    if (!x && !y) {
+      // 紧凑模式可把基础类的 gap 清零，此时已由条件分支取消边距。未知单位仍交给编译器。
+      const values = [box['row-gap'], box['column-gap']].filter(Boolean);
+      return values.length > 0 && values.every(value => /^0(px)?$/.test(value));
+    }
     const row = box['flex-direction'] === 'row';
     if (node && row && box['flex-wrap'] === 'wrap' && wrap(node, box, flow, x, y, apply)) return true;
     const gap = row ? x : y;

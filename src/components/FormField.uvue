@@ -56,7 +56,6 @@ const inputClasses = computed(() => [
     'writing-note': props.appearance === 'glass' && props.textareaSize === 'compact',
     'form-field-input-soft': filledSurface.value,
     'form-field-input-filled': filledAppearance.value,
-    'form-field-inline-input': inlineSelector.value,
     'form-field-input-search': !insideModal && props.appearance === 'search',
     'form-field-textarea-filled': props.kind === 'textarea' && filledAppearance.value && !props.textareaSize,
     'form-field-textarea-compact': props.kind === 'textarea' && (props.textareaSize === 'compact' || (props.appearance === 'soft' && props.textareaSize !== 'regular')),
@@ -129,7 +128,7 @@ function change(event) {
         :aria-label="label"
         :aria-required="!!required"
         @change="change"
-        ><view class="form-field-input form-field-picker-input" :class="inputClasses"
+        ><view class="form-field-input form-field-picker-input" :class="[inputClasses, { 'form-field-inline-input': inlineSelector }]"
           ><text :style="modelValue ? appTextColor() : {}" class="form-field-picker-value" :class="[{ 'form-field-placeholder': !modelValue, 'form-field-inline-value': inlineSelector }, themeClass({ 'form-field-placeholder': !modelValue })]">{{ modelValue || placeholder || '请选择' }}</text
           ><view v-if="kind === 'selector' && !filledAppearance" class="form-field-picker-arrow"><AppIcon name="lucide:chevron-down" :size="16" /></view></view
         ></picker

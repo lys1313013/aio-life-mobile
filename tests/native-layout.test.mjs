@@ -124,6 +124,16 @@ test('横竖切换、稀疏与密集间距跟随绑定，循环只插入一次�
   assert.equal(styles('cell', { small: false }), 'margin-left: 8px;');
 });
 
+test('普通、行内与无间距模式混用计算类时，箭头只保留当前模式的间距', t => {
+  const { styles, gaps } = snapshot(t, `<view class="picker" :class="[inputClasses, { 'inline': inline, 'flush': flush }]">
+    <text/><view id="arrow"/>
+  </view>`, '.picker { flex-direction: row; gap: 8px; } .inline { gap: 4px; } .flush { gap: 0; }');
+  assert.equal(styles('arrow', { inline: false, flush: false }), 'margin-left: 8px;');
+  assert.equal(styles('arrow', { inline: true, flush: false }), 'margin-left: 4px;');
+  assert.equal(styles('arrow', { inline: true, flush: true }), '');
+  assert.ok(gaps['pages/index.uvue'].includes('.flush'));
+});
+
 test('切换布局时原有 margin 被清零才恢复间距，条件项隐藏仍保留前一项', t => {
   const { styles } = snapshot(t, `<view class="column">
     <text/><view class="cover" v-if="visible" :class="{ 'large': featured }"/>
