@@ -23,7 +23,7 @@ const script = weixinBranch(source.match(/<script setup lang="ts">([\s\S]*?)<\/s
   .replace(/^import[^\n]*\n/gm, '')
 const { code } = await transform(script, { loader: 'ts' })
 const { outputFiles } = await build({
-  entryPoints: ['src/services/chart-engine-weixin.ts', 'src/services/chart-options.ts'],
+  entryPoints: ['src/services/chart-engine-weixin.ts', 'src/services/chart-options.ts', 'src/services/bar-chart.ts'],
   outdir: 'test-bundle', bundle: true, write: false, format: 'cjs', platform: 'browser',
 })
 const readJson = async path => JSON.parse(await readFile(path, 'utf8'))
@@ -44,6 +44,7 @@ function loadBundle(name) {
 }
 const engine = loadBundle('chart-engine-weixin')
 const options = loadBundle('chart-options')
+const { createBarEntrance, layoutBarColumns } = loadBundle('bar-chart')
 
 function harness(t, option, loadChartEngine = async () => engine) {
   const props = reactive({ option, label: '模拟图表' })
@@ -156,4 +157,46 @@ test('收支分类的角分与净退款都按有符号金额堆叠', async t => 
   assert.ok(Math.abs(food.y + food.height - travel.y) < 1, '正向分类从上一段的顶端开始')
   assert.equal(food.y, household.y)
   assert.ok(food.height < 0 && travel.height < 0 && household.height > 0, '退款从零轴向下绘制')
+})
+
+test('微信静态网格保留柱体布局，动画层按零轴合并同向色块并跳过空月', async t => {
+  const series = [
+    { name: '餐饮', color: '#427bea', values: [20, 0, 15] },
+    { name: '交通', color: '#20a574', values: [10, 0, -5] },
+  ]
+  const settings = { kind: 'bar', stacked: true, separateBars: true, roundedBars: true, showScale: true, width: 360 }
+  const option = options.buildChartOption(['1月', '2月', '3月'], series, settings)
+  const chart = harness(t, option)
+  await chart.initialize()
+  const layout = chart.events.find(([event]) => event === 'layout')[1]
+  const bars = layoutBarColumns(layout.series, true)
+  assert.equal(bars.length, 3)
+  assert.deepEqual(bars[0].segments.map(segment => segment.color), ['#427bea', '#20a574'])
+  assert.ok(Math.abs(bars[0].bottom - bars[0].top - bars[0].segments.reduce((sum, s) => sum + s.height, 0)) < 0.01)
+  assert.equal(bars[1].left, bars[2].left)
+  assert.equal(bars[1].negative, false)
+  assert.equal(bars[2].negative, true)
+  assert.equal(bars[1].bottom, bars[2].top)
+  for (const path of chart.svg().match(/<path[^>]+fill="#(?:427bea|20a574)"[^>]*>/g) ?? []) {
+    assert.match(path, /(?:fill-)?opacity="0"/)
+  }
+  const grouped = harness(t, options.buildChartOption(['1月', '2月', '3月'], series, { ...settings, stacked: false }))
+  await grouped.initialize()
+  const columns = layoutBarColumns(grouped.events.find(([event]) => event === 'layout')[1].series, false)
+  assert.equal(columns.length, 4)
+  assert.ok(columns.every((bar, index) => !index || bar.left > columns[index - 1].left))
+})
+
+test('逐柱入场复用阅读节奏，切换周期才重播', () => {
+  const entrance = createBarEntrance()
+  assert.deepEqual(entrance('周', []), {})
+  assert.deepEqual(entrance('周', ['a', 'b', 'c']), { a: 0, b: 44, c: 88 })
+  assert.deepEqual(entrance('周', ['b', 'c']), { b: 44, c: 88 })
+  assert.deepEqual(entrance('周', ['a', 'b', 'c']), { b: 44, c: 88 })
+  assert.deepEqual(entrance('周', ['b'], false), {})
+  assert.deepEqual(entrance('周', ['b']), {})
+  const keys = Array.from({ length: 12 }, (_, i) => String(i))
+  const delays = entrance('年', keys)
+  assert.equal(delays['0'], 0)
+  assert.equal(delays['11'], 220)
 })

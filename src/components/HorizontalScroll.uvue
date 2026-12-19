@@ -1,0 +1,31 @@
+<script setup lang="ts">
+withDefaults(defineProps<{
+  scrollable?: boolean
+  scrollLeft?: number
+  lowerThreshold?: number
+  label?: string
+}>(), { scrollable: true, scrollLeft: 0, lowerThreshold: 50 })
+const emit = defineEmits(['scroll', 'scrolltolower'])
+</script>
+
+<template>
+  <view class="horizontal-viewport">
+    <!-- 微信的 scroll-into-view 只能查找同一作用域内的 ID。带锚点时由调用方把
+         原生 scroll-view 和目标一起传入，并复用 horizontal-scroll 样式。 -->
+    <slot v-if="$slots.anchored" name="anchored" />
+    <scroll-view v-else class="horizontal-native" :direction="scrollable ? 'horizontal' : 'none'"
+      :scroll-x="scrollable" :scroll-y="false" enhanced :show-scrollbar="false"
+      :scroll-left="scrollLeft" :lower-threshold="lowerThreshold" :aria-label="label"
+      @scroll="emit('scroll', $event)" @scrolltolower="emit('scrolltolower', $event)">
+      <slot />
+      <!-- #ifdef MP-WEIXIN -->
+      <view class="horizontal-gutter" aria-hidden="true" />
+      <!-- #endif -->
+    </scroll-view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../styles/horizontal-scroll';
+.horizontal-viewport { min-width: 0; overflow: hidden; }
+</style>

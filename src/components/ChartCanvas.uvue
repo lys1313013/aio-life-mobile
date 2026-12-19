@@ -111,10 +111,10 @@ function paint() {
     const points = labels.map((_, index) => chart.convertToPixel({ xAxisIndex: 0 }, index))
     const annotations = props.option.series.map((item, seriesIndex) => {
       const values = item.data.map(row => row.value)
-      const data = item.stack ? chart.getModel().getSeriesByIndex(seriesIndex).getData() : null
+      const data = item.type === 'bar' ? chart.getModel().getSeriesByIndex(seriesIndex).getData() : null
       return { name: item.name, color: item.itemStyle.color, points: values.map((value, index) => ({
         x: points[index], y: chart.convertToPixel({ yAxisIndex: 0 }, value), value,
-        ...(item.stack ? { bar: data.getItemLayout(index) } : {}),
+        ...(data ? { bar: data.getItemLayout(index) } : {}),
       })) }
     })
     renderChart()

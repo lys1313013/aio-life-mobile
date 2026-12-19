@@ -1,16 +1,28 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import LoadingIndicator from './LoadingIndicator.uvue'
-import { formatWereadDuration, wereadBarHeights } from '../services/weread-chart.ts'
-import type { WereadChartPoint } from '../services/weread-chart.ts'
+import AioChart from './AioChart.uvue'
+import { barHeights, createBarEntrance, type BarPoint } from '../services/bar-chart.ts'
+import type { ChartSeries } from '../services/chart-options.ts'
 import { isDark } from '../services/theme.ts'
 import spacing from '../styles/spacing.json'
 import typography from '../styles/typography.json'
 
 const props = withDefaults(defineProps<{
-  points?: WereadChartPoint[]
-  periodKey: string
-  height: number
+  variant?: 'simple' | 'comparison' | 'stacked' | 'trend' | 'values'
+  labels?: string[]
+  xLabels?: string[]
+  series?: ChartSeries[]
+  unit?: string
+  stacked?: boolean
+  integerValues?: boolean
+  loading?: boolean
+  plotMinWidth?: number
+  scrollKey?: string
+  points?: BarPoint[]
+  periodKey?: string
+  initialIndex?: number
+  height?: number
   label?: string
   weekly?: boolean
   labelEvery?: number
@@ -19,47 +31,45 @@ const props = withDefaults(defineProps<{
   updating?: boolean
   active?: boolean
   reserveTipSpace?: boolean
-}>(), { labelEvery: 1, active: true })
+}>(), { variant: 'simple', periodKey: '', initialIndex: -1, height: 92, labelEvery: 1, active: true })
 
 const selectedIndex = ref(-1)
 const delays = ref<Partial<Record<string, number>>>({})
-let hasAnimated = false
-let animatedPeriod = ''
+const entrance = createBarEntrance()
 const dense = computed(() => props.labelEvery > 1)
 const selected = computed(() => props.points?.[selectedIndex.value])
 const heights = computed(() => {
   const clearance = props.reserveTipSpace ? typography.roles.caption.lineHeight + 2 * spacing.micro : 0
-  return wereadBarHeights(props.points ?? [], props.height - spacing.fieldLabel - clearance)
+  return barHeights(props.points ?? [], props.height - spacing.fieldLabel - clearance)
 })
-const tipText = computed(() => selected.value ? selected.value.detail + ' · ' + duration(selected.value) : '')
+const tipText = computed(() => selected.value?.tip ?? selected.value?.description ?? '')
 
-watch(() => [props.periodKey, props.points, props.active] as const, ([period, points, active]) => {
-  selectedIndex.value = -1
-  if (period !== animatedPeriod) {
-    animatedPeriod = period
-    hasAnimated = false
-    delays.value = {}
+watch(() => [props.periodKey, props.points, props.active] as const, ([period, points, active], previous) => {
+  if (props.variant !== 'simple') return
+  if (props.initialIndex < 0 || period !== previous?.[0] || !points?.[selectedIndex.value]) {
+    selectedIndex.value = props.initialIndex
   }
-  if (!active) { delays.value = {}; return }
-  const bars = (points ?? []).filter(point => point.seconds > 0)
-  if (hasAnimated) {
-    // 同周期刷新保留仍在展示的柱子及入场进度，不让动画重新开始。
-    const previous = delays.value
-    delays.value = Object.fromEntries(bars.filter(point => previous[point.key] != null).map(point => [point.key, previous[point.key]]))
-  } else if (bars.length > 0) {
-    hasAnimated = true
-    const step = Math.min(44, 220 / Math.max(1, bars.length - 1))
-    delays.value = Object.fromEntries(bars.map((point, index) => [point.key, Math.round(index * step)]))
-  }
+  const keys = (points ?? []).filter(point => point.value > 0).map(point => point.key)
+  delays.value = entrance(period, keys, active)
 }, { immediate: true })
 
-function duration(point: WereadChartPoint) { return point.seconds > 0 ? formatWereadDuration(point.seconds) : '未阅读' }
 function selectBar(index: number) { selectedIndex.value = selectedIndex.value === index ? -1 : index }
 function skeletonHeight(index: number) { return Math.round(14 + (index * 19 % 60) * (props.height - 20) / 100) }
 </script>
 
 <template>
-  <view class="weread-bar-chart">
+  <!-- 简单柱保留轻量绘制和逐柱动画。分组、堆叠与带坐标轴的趋势图共用图表引擎。 -->
+  <AioChart v-if="variant !== 'simple'" kind="bar" :bar-period="periodKey || scrollKey" :label="label ?? ''" :unit="unit ?? ''"
+    :labels="labels ?? []" :x-labels="xLabels" :series="series ?? []" :loading="loading"
+    selectable hide-values tooltip-only compact :integer-values="integerValues" :hide-unit="variant === 'stacked'"
+    :stacked="stacked || variant === 'stacked'" :hide-stack-labels="variant === 'stacked'"
+    :period-controls="variant === 'trend'" :fit-legend="variant === 'trend'"
+    :floating-tooltip="variant === 'comparison'" :show-bar-values="variant === 'values' || variant === 'comparison'"
+    :slim-bars="variant === 'stacked' || variant === 'trend'"
+    :plot-min-width="plotMinWidth" :scroll-key="scrollKey" :scroll-to-end="variant !== 'trend'">
+    <template #actions><slot name="actions" /></template>
+  </AioChart>
+  <view v-else class="weread-bar-chart">
     <view class="weread-stats-chart" :style="{ height: height + 'px' }">
       <view v-if="skeletonBars" class="weread-stats-bars" :class="{ 'weread-stats-dense': dense }" aria-hidden="true">
         <view v-for="n in skeletonBars" :key="n" class="weread-stats-bar-hit">
@@ -69,9 +79,9 @@ function skeletonHeight(index: number) { return Math.round(14 + (index * 19 % 60
       <view v-else class="weread-stats-bars" :class="{ 'weread-stats-dense': dense }" role="group" :aria-label="label">
         <!-- 日、月视图可能包含同一天。切换周期重建柱子，同周期刷新复用节点。 -->
         <button v-for="(point, index) in points" :key="periodKey + ':' + point.key" hover-class="none" role="button" class="weread-stats-bar-hit"
-          tabindex="0" :aria-label="point.detail + '，' + duration(point)" :aria-pressed="selectedIndex === index"
+          tabindex="0" :aria-label="point.description" :aria-pressed="selectedIndex === index"
           @click.stop="selectBar(index)" @keydown.enter.stop.prevent="selectBar(index)" @keydown.space.stop.prevent="selectBar(index)">
-          <view v-if="point.seconds > 0" class="weread-stats-bar" :class="{ 'weread-stats-bar-week': weekly, 'weread-stats-bar-animated': delays[point.key] != null }"
+          <view v-if="point.value > 0" class="weread-stats-bar" :class="{ 'weread-stats-bar-week': weekly, 'weread-stats-bar-animated': delays[point.key] != null }"
             :style="{ height: heights[index] + 'px', animationDelay: (delays[point.key] ?? 0) + 'ms' }" />
         </button>
       </view>
@@ -102,6 +112,7 @@ function skeletonHeight(index: number) { return Math.round(14 + (index * 19 % 60
 
 <style scoped lang="scss">
 @use '../styles/platform' as *;
+@use '../styles/bar-motion';
 @use '../styles/spacing-tokens' as *;
 @use '../styles/typography' as *;
 @use '../styles/theme-tokens' as *;
@@ -114,13 +125,9 @@ function skeletonHeight(index: number) { return Math.round(14 + (index * 19 % 60
 .weread-stats-bar-hit { display: flex; flex-direction: row; flex: 1; min-width: 0; height: 100%; align-items: flex-end; justify-content: center; padding: 0; margin: 0; border: 0; @include button-background(transparent); @include borderless-button; }
 .weread-stats-bar { width: 60%; max-width: 16px; border-radius: 4px 4px 0 0; background-color: #34a6ff; }
 .weread-stats-bar-week { width: 48%; max-width: 24px; }
-.weread-stats-bar-animated { transform-origin: center bottom; animation: weread-bar-grow 320ms cubic-bezier(0.22, 0.45, 0.30, 1) backwards; }
-@keyframes weread-bar-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@include bar-motion.grow('.weread-stats-bar-animated');
 /* #ifdef WEB */
 .weread-stats-bar-hit:focus-visible { outline: 2px solid $theme-accent-light; outline-offset: -2px; }
-@media (prefers-reduced-motion: reduce) {
-  .weread-stats-bar-animated { animation: none; }
-}
 /* #endif */
 .weread-stats-label-cell { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: center; }
 .weread-stats-label { @include type-style('chart-label'); color: #71717a; white-space: nowrap; }

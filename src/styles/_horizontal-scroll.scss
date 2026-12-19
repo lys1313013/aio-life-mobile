@@ -1,0 +1,19 @@
+@use './spacing-tokens' as *;
+
+// 由 HorizontalScroll 裁掉微信横向滚动条。占位撑开原生滚动区，负边距抵消
+// 同等高度，固定高度和随内容撑开的容器都保留原来的可见高度。
+.horizontal-native {
+  width: 100%;
+  min-width: 0;
+  flex-grow: 1;
+  /* #ifdef MP-WEIXIN */
+  margin-bottom: -$space-horizontalScrollbar;
+  /* #endif */
+}
+/* #ifdef MP-WEIXIN */
+.horizontal-gutter {
+  height: $space-horizontalScrollbar;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+/* #endif */

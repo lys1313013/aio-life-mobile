@@ -1,3 +1,5 @@
+import type { BarPoint } from './bar-chart.ts'
+
 export type WereadChartPoint = { key: string; label: string; detail: string; seconds: number }
 
 export function formatWereadDuration(seconds: number) {
@@ -10,9 +12,10 @@ export function formatWereadDuration(seconds: number) {
   return rest > 0 ? hours + ' 小时 ' + rest + ' 分' : hours + ' 小时'
 }
 
-// 柱高按周期最大值等比缩放；零值不绘制柱体，日期位置与点击区域由组件保留。
-export function wereadBarHeights(buckets: Array<{ seconds: number }>, height: number) {
-  const usable = Math.max(16, height)
-  const max = Math.max(1, ...buckets.map(bucket => bucket.seconds))
-  return buckets.map(bucket => bucket.seconds > 0 ? Math.max(3, Math.round(bucket.seconds / max * usable)) : 0)
+export function readingBars(points: WereadChartPoint[]): BarPoint[] {
+  return points.map(point => {
+    const duration = point.seconds > 0 ? formatWereadDuration(point.seconds) : '未阅读'
+    return { key: point.key, label: point.label, value: point.seconds,
+      description: point.detail + '，' + duration, tip: point.detail + ' · ' + duration }
+  })
 }

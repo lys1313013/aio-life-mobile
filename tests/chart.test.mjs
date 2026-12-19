@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { build, transform } from 'esbuild'
 
 const bundle = await build({ entryPoints: [new URL('../src/services/chart-options.ts', import.meta.url).pathname], bundle: true, write: false, format: 'esm', platform: 'node' })
-const { buildChartOption, chartAxisLabel, colorChartSeries, createChartSurface, layoutChartAxisLabels } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`)
+const { buildChartOption, chartAxisLabel, colorChartSeries, createChartSurface, layoutChartAxisLabels, layoutGroupedBarLabels } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`)
 const settings = { dark: false, kind: 'line', selected: 1, selectionActive: true, showScale: true, width: 300 }
 
 test('公共 ECharts 配置保留负值、单点和全零，非法数据不能被画成零', () => {
@@ -44,6 +44,47 @@ test('圆角只应用于每月可见堆叠柱的正负外端', () => {
   assert.deepEqual(radii([series[0], series[2]], barSettings), [[top, bottom, top], [null, null, null]])
   assert.deepEqual(radii(series, { ...barSettings, roundedBars: false }), series.map(() => [null, null, null]))
   assert.equal(buildChartOption(labels, series, barSettings).series[0].barWidth, '72%')
+})
+test('收支图表切换总额和分类时保持相同的细柱宽度和上限', () => {
+  const labels = ['一月', '二月']
+  const options = { ...settings, kind: 'bar', roundedBars: true, slimBars: true }
+  const total = buildChartOption(labels, [{ name: '收入', values: [120, 150] }], options)
+  const categories = buildChartOption(labels, [
+    { name: '工资', values: [100, 100] }, { name: '奖金', values: [20, 50] },
+  ], { ...options, stacked: true })
+  for (const series of [...total.series, ...categories.series]) {
+    assert.equal(series.barWidth, '50%')
+    assert.equal(series.barMaxWidth, 32)
+  }
+})
+test('收支对比按可见系列分配并列柱宽，正负结余保留外端圆角和原色', () => {
+  const items = [
+    { name: '收入', values: [100, 0] },
+    { name: '支出', values: [30, 20] },
+    { name: '结余', values: [70, -20] },
+  ]
+  for (const visible of [items, items.slice(1)]) {
+    const option = buildChartOption(['01', '02'], visible, { ...settings, kind: 'bar', roundedBars: true, selectionActive: false })
+    for (const series of option.series) {
+      assert.equal(series.barWidth, undefined)
+      assert.equal(series.stack, undefined)
+      assert.deepEqual(series.data.map(row => row.itemStyle.opacity), [1, 1])
+    }
+    assert.deepEqual(option.series.at(-1).data.map(row => row.itemStyle.borderRadius), [[4, 4, 0, 0], [0, 0, 4, 4]])
+  }
+})
+test('并列柱的金额对准各自柱顶，保留负号，同高标签错开', () => {
+  const column = (name, x, value, height) => ({ name, points: [{ value, bar: { x, y: 160, width: 12, height } }] })
+  const rows = layoutGroupedBarLabels([
+    column('收入', 36, 123456, -80), column('支出', 56, 123456, -80), column('结余', 76, 0, 0),
+  ], 180, 20)
+  assert.deepEqual(rows.map(row => row.left + row.width / 2), [42, 62, 82])
+  assert.equal(rows[0].text, '12.3万')
+  assert.ok(rows[1].top < rows[0].top && rows[0].top < 80)
+  assert.equal(rows[2].text, '0')
+  const [negative] = layoutGroupedBarLabels([column('结余', 50, -32000, 30)], 180, 20)
+  assert.equal(negative.text, '-3.2万')
+  assert.ok(negative.top < 160)
 })
 test('每张图表拥有独立画布和分辨率，不能全局覆盖另一张图的 context', () => {
   const a = { canvas: { width: 100, height: 100 } }, b = { canvas: { width: 200, height: 200 } }

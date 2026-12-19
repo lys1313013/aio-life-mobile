@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import HorizontalScroll from '../../../components/HorizontalScroll.uvue'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import ChartCanvas from '../../../components/ChartCanvas.uvue'
 import LoadingIndicator from '../../../components/LoadingIndicator.uvue'
@@ -71,7 +72,7 @@ const option = computed(() => ({
       </template>
       <view v-else class="distribution-state"><text class="distribution-secondary" :class="{ 'distribution-secondary-dark': isDark }">暂无数据</text></view>
     </view>
-    <scroll-view direction="horizontal" :scroll-x="true" :show-scrollbar="false" class="distribution-legend-scroll" aria-label="运动类型图例，可横向滚动">
+    <HorizontalScroll class="distribution-legend-scroll" label="运动类型图例，可横向滚动">
       <view class="distribution-legend">
         <button hover-class="none" v-for="item in items" :key="item.name" class="distribution-legend-button" :class="{ 'distribution-legend-hidden': hidden.includes(item.name) }"
           role="button" :aria-label="item.name + '，' + item.value + '次'" :aria-pressed="!hidden.includes(item.name)" :disabled="loading" @click="toggle(item.name)">
@@ -79,7 +80,7 @@ const option = computed(() => ({
           <text class="distribution-legend-label" :class="{ 'distribution-text-dark': isDark }">{{ item.name }}</text>
         </button>
       </view>
-    </scroll-view>
+    </HorizontalScroll>
   </view>
 </template>
 

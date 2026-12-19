@@ -42,6 +42,43 @@ export function layoutChartAxisLabels(labels: string[], points: number[], width:
   return visible
 }
 
+// 并列柱的横轴坐标是整组中心，金额需对准各自的实际柱顶。
+export function layoutGroupedBarLabels(series: any[], width: number, left: number) {
+  const { size, lineHeight } = typography.roles['chart-label']
+  const bars = series.flatMap(item => item.points.flatMap(({ bar, value }, index) => {
+    if (!bar || !Number.isFinite(bar.x) || !Number.isFinite(bar.y + bar.height)) return []
+    return [{ key: item.name + index, index, value, left: bar.x, width: bar.width,
+      top: Math.min(bar.y, bar.y + bar.height), bottom: Math.max(bar.y, bar.y + bar.height) }]
+  }))
+  const labels: { key: string; index: number; text: string; left: number; top: number; width: number }[] = []
+  for (const bar of bars) {
+    const magnitude = Math.abs(bar.value)
+    const unit = magnitude >= 1e8 ? '亿' : magnitude >= 1e4 ? '万' : ''
+    const scaled = bar.value / (unit === '亿' ? 1e8 : unit === '万' ? 1e4 : 1)
+    const text = unit ? Number(scaled.toFixed(1)) + unit : String(bar.value)
+    const short = unit ? Number(scaled.toFixed(0)) + unit : magnitude >= 1000 ? Number((scaled / 1000).toFixed(1)) + '千' : text
+    const center = bar.left + bar.width / 2
+    // 同高的相邻金额错开一行，仍放不下时由点选明细保留精确值。
+    const candidates = text === short ? [text] : [text, short]
+    for (let i = 0; i <= candidates.length; i++) {
+      const stagger = i === candidates.length
+      const candidate = stagger ? short : candidates[i]
+      const top = bar.top - lineHeight - spacing.detail - (stagger ? lineHeight + spacing.micro : 0)
+      if (top < 0) break
+      const w = Math.ceil(size * (candidate.length * 0.6 + (/[万亿千]/.test(candidate) ? 0.4 : 0)))
+      if (w > width - left) continue
+      const x = Math.max(left, Math.min(center - w / 2, width - w))
+      const overlaps = (other: { left: number; width: number }) =>
+        x < other.left + other.width + spacing.hairline && x + w + spacing.hairline > other.left
+      if (labels.some(other => Math.abs(top - other.top) < lineHeight + spacing.micro && overlaps(other))) continue
+      if (bars.some(other => other.top < top + lineHeight && other.bottom > top && overlaps(other))) continue
+      labels.push({ key: bar.key, index: bar.index, text: candidate, left: x, top, width: w })
+      break
+    }
+  }
+  return labels
+}
+
 // 使用引擎实际绘制的色块尺寸，窄柱和薄色块不强塞标签。
 export function layoutStackedBarLabels(series: any[], width: number, left: number) {
   const segments: any[] = [], totals: any[] = []
@@ -73,11 +110,16 @@ export function layoutStackedBarLabels(series: any[], width: number, left: numbe
   return { segments, totals }
 }
 export function buildChartOption(labels: string[], series: ChartSeries[], settings: {
-  dark: boolean; kind: string; selected: number; selectionActive: boolean; showScale: boolean; width: number; gridTop?: number; roundedBars?: boolean; stacked?: boolean; integerValues?: boolean
+  dark: boolean; kind: string; selected: number; selectionActive: boolean; showScale: boolean; width: number; gridTop?: number; roundedBars?: boolean; separateBars?: boolean; stacked?: boolean; slimBars?: boolean; integerValues?: boolean
 }) {
   validateChartData(labels, series)
   const axisColor = settings.dark ? '#737985' : '#c9cdd5'
   const gridColor = settings.dark ? '#34373d' : '#e8eaef'
+  // 并列柱由 ECharts 按可见系列数分配组内宽度，不能每根都占半个周期。
+  const barSize = !settings.stacked && settings.roundedBars && series.length > 1
+    ? { barGap: '50%', barCategoryGap: '25%', barMaxWidth: 24 }
+    : settings.stacked && !settings.slimBars ? { barWidth: '72%', barMaxWidth: 64 }
+    : settings.slimBars || settings.roundedBars ? { barWidth: '50%', barMaxWidth: 32 } : { barMaxWidth: 24 }
   const positiveEnds: number[] = [], negativeEnds: number[] = []
   if (settings.roundedBars && settings.stacked) {
     // ECharts 分别堆叠正值和负值，末端以当前可见分类为准。
@@ -107,13 +149,15 @@ export function buildChartOption(labels: string[], series: ChartSeries[], settin
     },
     series: series.map((item, seriesIndex) => ({
       name: item.name, type: settings.kind === 'bar' ? 'bar' : 'line',
-      ...(settings.stacked ? { stack: 'total', barWidth: '72%' } : {}),
+      ...(settings.stacked ? { stack: 'total' } : {}),
+      ...barSize,
       data: item.values.map((value, index) => {
         const isStackEnd = (value < 0 ? negativeEnds[index] : positiveEnds[index]) === seriesIndex && value !== 0
         return { value,
           symbolSize: settings.selectionActive && index === settings.selected ? 6 : 4,
           itemStyle: {
-            opacity: settings.kind === 'bar' && settings.selectionActive && index !== settings.selected ? 0.45 : 1,
+            // 动画柱由视图层绘制，画布和微信静态 SVG 只保留坐标与网格。
+            opacity: settings.separateBars ? 0 : settings.kind === 'bar' && settings.selectionActive && index !== settings.selected ? 0.45 : 1,
             ...(settings.roundedBars && (!settings.stacked || isStackEnd)
               ? { borderRadius: value < 0 ? [0, 0, 4, 4] : [4, 4, 0, 0] } : {}),
           },
@@ -122,8 +166,6 @@ export function buildChartOption(labels: string[], series: ChartSeries[], settin
       itemStyle: { color: item.color }, lineStyle: { width: 2, color: item.color },
       showSymbol: labels.length <= 18, symbol: 'circle', smooth: false,
       clip: true, emphasis: { disabled: true },
-      barMaxWidth: settings.stacked ? 64 : settings.roundedBars ? 32 : 24,
-      ...(!settings.stacked && settings.roundedBars ? { barWidth: '50%' } : {}),
     })),
   }
 }

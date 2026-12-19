@@ -21,12 +21,12 @@ function trendRecords() {
 async function openTime(page, records = trendRecords()) {
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'chart-fixture'));
   const base = test.info().project.use.baseURL;
-  const routes = ['/api/user/info', '/api/auth/secondary-lock/menus', '/api/timeTrackerCategory/list', '/api/timeRecord/query', '/api/timeRecord/queryByDateRange'];
+  const routes = ['/api/user/info', '/api/auth/secondary-lock/menus', '/api/timeTrackerCategory/all', '/api/timeRecord/query', '/api/timeRecord/queryByDateRange'];
   for (const path of routes) await page.route(url => url.origin === base && url.pathname === path, async route => {
     const url = new URL(route.request().url());
     let data = [];
     if (path === '/api/user/info') data = { id: '1', nickname: '图表模拟用户' };
-    if (path === '/api/timeTrackerCategory/list') data = categories;
+    if (path === '/api/timeTrackerCategory/all') data = categories;
     if (path === '/api/timeRecord/query') data = records.filter(row => row.date === url.searchParams.get('date'));
     if (path === '/api/timeRecord/queryByDateRange') data = records.filter(row => row.date >= url.searchParams.get('startDate') && row.date <= url.searchParams.get('endDate'));
     await route.fulfill({ json: { code: 0, data } });

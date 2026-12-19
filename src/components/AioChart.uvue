@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import HorizontalScroll from './HorizontalScroll.uvue'
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import ChartCanvas from './ChartCanvas.uvue'
 import LoadingIndicator from './LoadingIndicator.uvue'
 import { appTextColor } from '../services/app-layout.ts'
+import { createBarEntrance, layoutBarColumns } from '../services/bar-chart.ts'
 import { isDark, themeClass } from '../services/theme.ts'
-import { buildChartOption, chartHeight, colorChartSeries, layoutChartAxisLabels, layoutStackedBarLabels, validateChartData } from '../services/chart-options.ts'
+import { buildChartOption, chartHeight, colorChartSeries, layoutChartAxisLabels, layoutGroupedBarLabels, layoutStackedBarLabels, validateChartData } from '../services/chart-options.ts'
 import type { ChartSeries } from '../services/chart-options.ts'
 import typography from '../styles/typography.json'
 import spacing from '../styles/spacing.json'
@@ -15,8 +17,8 @@ const props = withDefaults(defineProps<{
   compact?: boolean; periodControls?: boolean; selectable?: boolean; flushBottom?: boolean; avoidFloatingAction?: boolean;
   hidePeriodSelector?: boolean; hideLegend?: boolean; fitLegend?: boolean; hideScale?: boolean; hideTitle?: boolean; hideUnit?: boolean;
   hideValues?: boolean; showEndValues?: boolean; showBarValues?: boolean; hideZeroBarValues?: boolean; xLabels?: string[]; loading?: boolean;
-  stacked?: boolean; swipeable?: boolean; floatingTooltip?: boolean; showExtremes?: boolean;
-  integerValues?: boolean; tooltipInHeader?: boolean;
+  stacked?: boolean; slimBars?: boolean; barPeriod?: string; swipeable?: boolean; floatingTooltip?: boolean; showExtremes?: boolean;
+  integerValues?: boolean; tooltipInHeader?: boolean; tooltipOnly?: boolean;
   hideStackLabels?: boolean; plotMinWidth?: number; visiblePoints?: number; scrollToEnd?: boolean; scrollKey?: string;
   height?: number;
 }>(), { kind: 'line', unit: '', plotMinWidth: 0, height: chartHeight })
@@ -30,11 +32,24 @@ const plotHeight = computed(() => props.fitLegend
   : props.height)
 const instance = getCurrentInstance()
 const scrollLeft = ref(0), viewportWidth = ref(0)
-// 折线按点之间的间隔计算宽度，扣除纵轴和右侧留白，避免一屏挤入更多点。
+const groupedBars = computed(() => props.kind === 'bar' && props.floatingTooltip && !props.stacked)
+function barValueText(value: number) {
+  return displayNumber(value) + (props.unit === '%' ? '%' : '')
+}
 const plotWidth = computed(() => {
+  const inset = layout.value.left + spacing.inline
+  if (props.showBarValues && props.kind === 'bar' && viewportWidth.value) {
+    // 给每个周期留出最长数字标签的宽度，窄屏横向滚动时仍能逐柱对齐。
+    const chars = groupedBars.value ? 0 : Math.max(0, ...props.series.flatMap(item => item.values.map(value => barValueText(value).length)))
+    const size = typography.roles['chart-label'].size
+    // 并列柱为每个缩写金额预留约三个汉字的宽度，隐藏图例时保留滚动位置。
+    const slot = groupedBars.value ? props.series.length * size * 3 : Math.ceil(chars * size * 0.65) + spacing.detail
+    const minimum = inset + props.labels.length * slot
+    return Math.max(props.plotMinWidth, minimum > viewportWidth.value ? minimum : 0)
+  }
+  // 折线按点之间的间隔计算宽度，扣除纵轴和右侧留白。
   const count = props.visiblePoints ?? 0
   if (count <= 1 || props.labels.length <= count || !viewportWidth.value) return props.plotMinWidth
-  const inset = layout.value.left + spacing.inline
   return Math.max(props.plotMinWidth, inset + Math.max(0, viewportWidth.value - inset) * (props.labels.length - 1) / (count - 1))
 })
 async function resetScroll() {
@@ -55,26 +70,58 @@ function plotScroll(event) {
 const colored = computed(() => colorChartSeries(props.series))
 const visible = computed(() => colored.value.filter(item => (!props.stacked && props.series.length <= 1) || !hidden.value.includes(item.name)))
 const interactive = computed(() => props.periodControls || props.selectable || !props.hidePeriodSelector)
-const periodTrend = computed(() => props.periodControls && props.kind === 'bar')
+const periodTrend = computed(() => props.kind === 'bar' && (props.periodControls || (props.showBarValues && !groupedBars.value)))
 const selectionTooltip = computed(() => periodTrend.value || props.stacked || props.floatingTooltip)
-const tooltipVisible = computed(() => selectionTooltip.value && touched.value && !props.loading && !!props.labels.length)
+const tooltipVisible = computed(() => selectionTooltip.value && touched.value && !props.loading && !!props.labels.length
+  && visible.value.length > 0)
 let tooltipTimer: ReturnType<typeof setTimeout> | undefined
-function dismissTooltip() {
+function pauseTooltip() {
   clearTimeout(tooltipTimer)
+}
+function scheduleDismiss() {
+  pauseTooltip()
+  tooltipTimer = setTimeout(dismissTooltip, 3000)
+}
+function dismissTooltip() {
+  pauseTooltip()
   if (selectionTooltip.value) touched.value = false
 }
-onUnmounted(() => clearTimeout(tooltipTimer))
+onUnmounted(pauseTooltip)
 watch(() => [props.loading, props.series], dismissTooltip)
 const showScale = computed(() => props.kind !== 'bar' || !props.hideScale)
 const error = computed(() => {
   try { validateChartData(props.labels, props.series); return '' }
   catch (reason) { return reason.message }
 })
+const canvasReady = ref(false)
+const columns = ref<ReturnType<typeof layoutBarColumns>>([])
+const entrance = createBarEntrance()
+const delays = ref<Partial<Record<string, number>>>({})
+// 等微信图片就绪、坐标完成测量后再入场。点击提示和同周期重绘复用柱体节点。
+watch([layout, canvasReady], () => {
+  if (props.kind !== 'bar') return
+  const period = (props.stacked ? 'stack:' : 'bar:') + (props.barPeriod ?? '')
+  const bars = canvasReady.value ? layoutBarColumns(layout.value.series, !!props.stacked) : []
+  for (const bar of bars) bar.key = period + ':' + bar.key
+  columns.value = bars
+  delays.value = entrance(period, bars.map(bar => bar.key))
+}, { flush: 'post' })
+watch(() => props.loading || !props.labels.length || !!error.value, hidden => {
+  if (hidden) canvasReady.value = false
+})
+function updateLayout(next) {
+  const previousWidth = plotWidth.value
+  layout.value = next
+  // 纵轴测量可能改变滚动宽度并重建画布，跳过尚未定宽的首帧。
+  if (previousWidth !== plotWidth.value) canvasReady.value = false
+}
 const option = computed(() => buildChartOption(props.xLabels ?? props.labels, visible.value, {
-  dark: isDark.value, kind: props.kind, selected: selected.value,
-  selectionActive: interactive.value && (touched.value || (props.kind === 'bar' && !periodTrend.value && !props.stacked)),
-  showScale: showScale.value, width: width.value, roundedBars: periodTrend.value || (!props.stacked && props.showBarValues),
-  stacked: props.stacked, integerValues: props.integerValues, gridTop: props.fitLegend ? amountLabelHeight : undefined,
+  // 只显示提示时，切换月份无需重绘柱体。
+  dark: isDark.value, kind: props.kind, selected: props.tooltipOnly ? -1 : selected.value,
+  selectionActive: !props.tooltipOnly && interactive.value && (touched.value || (props.kind === 'bar' && !periodTrend.value && !props.stacked)),
+  showScale: showScale.value, width: width.value, roundedBars: props.kind === 'bar', separateBars: props.kind === 'bar',
+  stacked: props.stacked, slimBars: props.slimBars, integerValues: props.integerValues,
+  gridTop: props.fitLegend || props.showBarValues || groupedBars.value ? amountLabelHeight : undefined,
 }))
 watch(() => props.labels.join('|'), (_, previous) => {
   const oldLabel = previous?.split('|')[selected.value]
@@ -86,10 +133,7 @@ function select(index: number) {
   if (props.loading || !interactive.value || !props.labels.length) return
   selected.value = Math.max(0, Math.min(props.labels.length - 1, index))
   touched.value = true
-  if (selectionTooltip.value) {
-    clearTimeout(tooltipTimer)
-    tooltipTimer = setTimeout(dismissTooltip, 3000)
-  }
+  if (selectionTooltip.value) scheduleDismiss()
 }
 function selectWithKeyboard(index: number) {
   select(index)
@@ -103,7 +147,7 @@ function selectWithKeyboard(index: number) {
 function hoverSelect(index: number) {
   if (!selectionTooltip.value) return
   select(index)
-  clearTimeout(tooltipTimer)
+  pauseTooltip()
 }
 function toggle(name: string) {
   dismissTooltip()
@@ -131,13 +175,16 @@ const endLabels = computed(() => {
 })
 const barLabels = computed(() => {
   if (!props.showBarValues || props.kind !== 'bar' || props.loading) return []
+  if (groupedBars.value) {
+    return layoutGroupedBarLabels(layout.value.series, width.value, layout.value.left)
+      .filter(row => !barTooltip.value || row.index !== selected.value)
+  }
   return layout.value.series.flatMap(item => item.points.flatMap((point, index) => {
-    if (props.hideZeroBarValues && point.value === 0) return []
-    const text = displayNumber(point.value)
-    const labelWidth = Math.min(width.value - layout.value.left, text.length * typography.roles['chart-label'].size)
+    if ((props.hideZeroBarValues && point.value === 0) || (barTooltip.value && index === selected.value)) return []
+    const text = barValueText(point.value)
+    const labelWidth = (width.value - layout.value.left - spacing.inline) / item.points.length
     return [{ key: item.name + index, text, width: labelWidth,
-      left: Math.max(layout.value.left, Math.min(width.value - labelWidth, point.x - labelWidth / 2)),
-      top: Math.max(0, point.y - typography.roles['chart-label'].lineHeight - spacing.detail) }]
+      left: point.x - labelWidth / 2, top: Math.max(0, barTop(index) - amountLabelHeight) }]
   }))
 })
 const stackLabels = computed(() => props.stacked && !periodTrend.value && !props.loading
@@ -145,22 +192,90 @@ const stackLabels = computed(() => props.stacked && !periodTrend.value && !props
   : { segments: [], totals: [] })
 const tooltipText = computed(() => (props.stacked ? visible.value.filter(item => item.values[selected.value] !== 0) : visible.value)
   .map(item => ((props.stacked || visible.value.length > 1) ? item.name + ' ' : '') + displayNumber(item.values[selected.value] ?? 0) + props.unit).join('，'))
-const stackTooltip = computed(() => props.labels[selected.value] + ' · 合计 ' + displayNumber(visible.value.reduce((sum, item) => sum + (item.values[selected.value] ?? 0), 0)) + props.unit + '\n' + tooltipText.value)
+const stackTotal = computed(() => props.labels[selected.value] + ' · 合计 ' + displayNumber(visible.value.reduce((sum, item) => sum + (item.values[selected.value] ?? 0), 0)) + props.unit)
+const stackTooltip = computed(() => stackTotal.value + '\n' + tooltipText.value)
+// 正负金额从零轴向两侧堆叠，合计值的坐标不一定是柱顶。
+function barTop(index: number) {
+  let top = Infinity
+  for (const item of layout.value.series) {
+    const bar = item.points[index]?.bar
+    if (bar) top = Math.min(top, bar.y, bar.y + bar.height)
+  }
+  return Number.isFinite(top) ? top : layout.value.axisTop
+}
+const barTooltip = computed(() => props.kind === 'bar' && tooltipVisible.value && !props.tooltipInHeader)
+const stackTotals = computed(() => barTooltip.value
+  ? stackLabels.value.totals.filter(row => row.key !== selected.value)
+  : stackLabels.value.totals)
+const tipLineHeight = typography.roles.caption.lineHeight + 2 * spacing.detail
+const compactTip = computed(() => barTooltip.value && !props.stacked && !groupedBars.value && barTop(selected.value) < tipLineHeight + spacing.detail)
+const tipSize = ref<{ width: number; height: number } | null>(null)
+const tipRight = computed(() => viewportWidth.value || width.value)
+// 分类按当月非零金额降序，对比柱按图例顺序保留各项（包括零值），避免把结余重复计入合计。
+const categoryTip = computed(() => {
+  if (!barTooltip.value || (!props.stacked && !groupedBars.value)) return null
+  const title = props.stacked ? stackTotal.value : props.labels[selected.value]
+  const items = visible.value.map(item => ({ name: item.name, color: item.color, value: item.values[selected.value] }))
+  const ordered = props.stacked ? items.filter(item => item.value !== 0).sort((a, b) => b.value - a.value) : items
+  const rows = ordered.map(item => ({ name: item.name, color: item.color, amount: displayNumber(item.value) + props.unit }))
+  const { size, lineHeight } = typography.roles.caption
+  const room = layout.value.axisTop - tipLineHeight - 2 * spacing.detail
+  const capacity = Math.max(1, Math.floor(room / lineHeight))
+  const nameWidth = Math.max(0, ...rows.map(row => row.name.length)) * size
+  const amountWidth = Math.max(0, ...rows.map(row => row.amount.length)) * size * 0.65
+  const contentWidth = Math.max(title.length * size * 0.75, nameWidth + spacing.inline + amountWidth + (groupedBars.value ? size + spacing.inline : 0))
+  return { title, rows, scroll: rows.length > capacity, height: Math.min(rows.length, capacity) * lineHeight,
+    width: Math.max(0, Math.min(tipRight.value - layout.value.left - 2 * spacing.inline, Math.ceil(contentWidth))) }
+})
+function leavePlot() {
+  // 鼠标从画布进入可滚动明细时，保留提示供继续查看。
+  if (categoryTip.value?.scroll) scheduleDismiss()
+  else dismissTooltip()
+}
+watch([barTooltip, selected, compactTip, tipRight, () => layout.value.left, () => categoryTip.value?.height], async (_, __, onCleanup) => {
+  if (!barTooltip.value) return
+  let active = true
+  onCleanup(() => { active = false })
+  tipSize.value = null
+  await nextTick()
+  if (!active) return
+  uni.createSelectorQuery().in(instance?.proxy).select('.chart-tooltip').boundingClientRect(bounds => {
+    if (!active) return
+    tipSize.value = bounds && !Array.isArray(bounds) ? { width: bounds.width, height: bounds.height }
+      : { width: (categoryTip.value?.width ?? tooltipText.value.length * typography.roles.caption.size) + 2 * spacing.inline,
+        height: tipLineHeight + (categoryTip.value?.height ? categoryTip.value.height + spacing.detail : 0) }
+  }).exec()
+})
+const barTooltipStyle = computed(() => {
+  if (!barTooltip.value) return {}
+  const maxWidth = (tipRight.value - layout.value.left) + 'px'
+  if (!tipSize.value) return { maxWidth, top: '0px', opacity: 0 }
+  const x = (layout.value.points[selected.value] ?? layout.value.left) - scrollLeft.value
+  const { width: tipWidth, height: tipHeight } = tipSize.value
+  let left = Math.max(layout.value.left, Math.min(x - tipWidth / 2, tipRight.value - tipWidth))
+  const above = barTop(selected.value) - tipHeight - (compactTip.value ? spacing.micro : spacing.detail)
+  // 柱顶放不下三行明细时，优先靠在这组柱子的空闲一侧。
+  if (groupedBars.value && above < 0) {
+    const bars = layout.value.series.map(item => item.points[selected.value]?.bar).filter(Boolean)
+    if (bars.length) {
+      const after = Math.max(...bars.map(bar => bar.x + bar.width)) - scrollLeft.value + spacing.detail
+      const before = Math.min(...bars.map(bar => bar.x)) - scrollLeft.value - spacing.detail - tipWidth
+      if (after + tipWidth <= tipRight.value) left = after
+      else if (before >= layout.value.left) left = before
+    }
+  }
+  // 固定测量起点，用平移定位，避免靠近右边缘时分类明细重新换行。
+  return { maxWidth, top: Math.max(0, above) + 'px', opacity: 1, transform: 'translateX(' + left + 'px)' }
+})
 const extremeLabels = computed(() => {
   if ((!periodTrend.value && !props.showExtremes) || props.showBarValues || props.loading || !props.labels.length) return []
   const left = props.showExtremes ? scrollLeft.value + layout.value.left : layout.value.left
   const right = props.showExtremes && viewportWidth.value ? scrollLeft.value + viewportWidth.value - spacing.inline : width.value
   let series = layout.value.series
   if (props.stacked && series.length) {
-    // 走势图只标记月合计的高低点。正负分段分别从零轴堆叠，标签放在整根柱子的上沿。
     const points = series[0].points.map((point, index) => {
-      let value = 0, top = Infinity
-      for (const item of series) {
-        const segment = item.points[index]
-        value += segment.value
-        if (segment.bar) top = Math.min(top, segment.bar.y, segment.bar.y + segment.bar.height)
-      }
-      return { x: point.x, y: Number.isFinite(top) ? top : point.y, value }
+      const value = series.reduce((sum, item) => sum + item.points[index].value, 0)
+      return { x: point.x, y: barTop(index), value }
     })
     series = [{ name: '合计', points }]
   }
@@ -171,7 +286,7 @@ const extremeLabels = computed(() => {
     const values = points.map(point => point.value)
     if (!values.length) return []
     const indices = [...new Set([values.indexOf(Math.max(...values)), values.indexOf(Math.min(...values))])]
-    const rows = indices.map(index => {
+    const rows = indices.filter(index => !barTooltip.value || points[index].index !== selected.value).map(index => {
       const point = points[index]
       const text = displayNumber(point.value)
       const labelWidth = Math.min(right - left, text.length * typography.roles['chart-label'].size)
@@ -203,7 +318,7 @@ const extremeLabels = computed(() => {
       </view>
       <slot name="actions" />
     </view>
-    <scroll-view v-if="!hideLegend && stacked" direction="horizontal" :scroll-x="true" :show-scrollbar="false" class="chart-legend-scroll" aria-label="分类图例，可横向滚动">
+    <HorizontalScroll v-if="!hideLegend && stacked" class="chart-legend-scroll" label="分类图例，可横向滚动">
       <view class="chart-legend-row">
         <button hover-class="none" v-for="item in colored" :key="item.name" class="chart-legend-button" role="button"
           :class="{ 'chart-legend-hidden': hidden.includes(item.name) }" :aria-label="item.name"
@@ -212,7 +327,7 @@ const extremeLabels = computed(() => {
           <text class="chart-legend-name" :class="[themeClass('chart-legend-name'), { 'chart-legend-name-hidden': hidden.includes(item.name), 'chart-legend-name-hidden-dark': hidden.includes(item.name) && isDark }]">{{ item.name }}</text>
         </button>
       </view>
-    </scroll-view>
+    </HorizontalScroll>
     <view v-else-if="!hideLegend && series.length > 1" class="chart-legend-compact">
       <button hover-class="none" v-for="item in colored" :key="item.name" class="chart-legend-button" role="button"
         :class="{ 'chart-legend-hidden': hidden.includes(item.name) }" :aria-label="item.name"
@@ -224,8 +339,8 @@ const extremeLabels = computed(() => {
     <text v-if="error" class="mini-chart-error" role="alert">{{ error }}</text>
     <template v-else-if="loading || labels.length || periodTrend || stacked">
       <view class="mini-chart-viewport" :class="{ 'chart-viewport-flush': fitLegend }" :style="{ height: plotHeight + 'px' }">
-      <scroll-view class="chart-plot-scroll" direction="horizontal" :scroll-x="plotWidth > 0" :show-scrollbar="false"
-        :scroll-left="scrollLeft" :aria-label="plotWidth > 0 ? label + '，可横向滚动查看数据' : undefined" @scroll="plotScroll">
+      <HorizontalScroll class="chart-plot-scroll" :scrollable="plotWidth > 0" :scroll-left="scrollLeft"
+        :label="plotWidth > 0 ? label + '，可横向滚动查看数据' : undefined" @scroll="plotScroll">
       <view class="mini-chart-plot" :style="{ minWidth: plotWidth + 'px', height: plotHeight + 'px' }" :role="interactive && labels.length ? 'slider' : undefined" :tabindex="interactive && labels.length ? 0 : undefined"
         :aria-label="interactive ? label + '，点击图表查看数值' : undefined" :aria-valuemin="interactive ? 0 : undefined"
         :aria-valuemax="interactive ? labels.length - 1 : undefined" :aria-valuenow="interactive ? selected : undefined"
@@ -235,7 +350,14 @@ const extremeLabels = computed(() => {
         <view v-if="loading" class="chart-loading-plot" aria-busy="true"><LoadingIndicator ring label="正在加载图表" /></view>
         <view v-else-if="!labels.length" class="chart-empty-plot"><text class="mini-chart-empty" :class="themeClass('mini-chart-empty')">暂无数据</text></view>
         <ChartCanvas v-else :key="avoidFloatingAction ? 'inset-' + plotWidth : plotWidth" :height="plotHeight" :option="option" :label="label" :hoverable="selectionTooltip" :swipeable="swipeable"
-          @swipe="dismissTooltip(); emit('swipe', $event)" @hover="hoverSelect" @leave="dismissTooltip" @layout="layout = $event" @width="width = $event" @select="select" />
+          @swipe="dismissTooltip(); emit('swipe', $event)" @hover="hoverSelect" @leave="leavePlot" @layout="updateLayout" @ready="canvasReady = $event" @width="width = $event" @select="select" />
+        <view v-for="bar in columns" :key="bar.key" class="chart-bar-column" aria-hidden="true"
+          :class="{ 'chart-bar-animated': delays[bar.key] != null, 'chart-bar-negative': bar.negative }"
+          :style="{ left: bar.left + 'px', width: bar.width + 'px', top: bar.top + 'px',
+            height: (bar.bottom - bar.top) + 'px', animationDelay: (delays[bar.key] ?? 0) + 'ms' }">
+          <view v-for="segment in bar.segments" :key="segment.key" class="chart-bar-segment"
+            :style="{ top: (segment.top - bar.top) + 'px', height: segment.height + 'px', backgroundColor: segment.color }" />
+        </view>
         <text v-for="item in axisLabels" :key="item.index" class="chart-x-label" :class="themeClass('chart-x-label')"
           :style="{ top: layout.axisTop + 'px', left: item.left + 'px', width: item.width + 'px' }">{{ item.label }}</text>
         <text v-for="item in endLabels" :key="item.name" class="chart-end-label" :class="themeClass('chart-end-label')"
@@ -246,25 +368,42 @@ const extremeLabels = computed(() => {
           :style="{ top: item.top + 'px', left: item.left + 'px', width: item.width + 'px' }">{{ item.text }}</text>
         <text v-for="item in (hideStackLabels ? [] : stackLabels.segments)" :key="item.key" class="chart-stack-label"
           :style="{ top: item.top + 'px', left: item.left + 'px', width: item.width + 'px', color: item.color }">{{ item.text }}</text>
-        <text v-for="item in stackLabels.totals" :key="item.key" class="chart-stack-total chart-extreme-label" :class="themeClass('chart-extreme-label')"
+        <text v-for="item in stackTotals" :key="item.key" class="chart-stack-total chart-extreme-label" :class="themeClass('chart-extreme-label')"
           :style="{ top: item.top + 'px', left: item.left + 'px', width: item.width + 'px' }">{{ item.text }}</text>
       </view>
-      </scroll-view>
+      </HorizontalScroll>
         <view v-if="showScale && !loading && labels.length" class="chart-y-axis"
           :class="{ 'chart-y-axis-mask': plotWidth > 0 && !isDark, 'chart-y-axis-mask-dark': plotWidth > 0 && isDark }"
           :style="{ width: layout.left + 'px' }" :aria-label="'Y 轴，单位 ' + unit">
           <text v-for="tick in layout.axisTicks" :key="tick.value" class="chart-y-tick" :class="themeClass('chart-y-tick')"
             :style="{ top: tick.top + 'px', width: Math.max(0, layout.left - spacing.micro) + 'px' }">{{ tick.label }}</text>
         </view>
-        <view v-if="!tooltipInHeader && tooltipVisible" class="chart-tooltip chart-tooltip-overlay" :class="themeClass('chart-tooltip')" role="tooltip" aria-live="polite">
-          <template v-if="floatingTooltip">
+        <view v-if="!tooltipInHeader && tooltipVisible" class="chart-tooltip"
+          :class="[barTooltip ? themeClass('chart-bar-tooltip') : themeClass('chart-tooltip'), barTooltip ? 'chart-bar-tooltip' : 'chart-tooltip-overlay',
+            { 'chart-bar-tooltip-compact': compactTip, 'chart-category-tip': categoryTip && !isDark, 'chart-category-tip-dark': categoryTip && isDark }]"
+          :style="barTooltipStyle" role="tooltip" aria-live="polite">
+          <template v-if="floatingTooltip && !groupedBars">
             <text class="chart-tooltip-date" :class="themeClass('chart-tooltip-date')">{{ labels[selected] }}</text>
             <view v-for="item in visible" :key="item.name" class="chart-tooltip-row">
               <view class="chart-legend-swatch" :style="{ backgroundColor: item.color }" />
               <text class="chart-tooltip-text" :class="themeClass('chart-tooltip-text')">{{ item.name + ' ' + displayNumber(item.values[selected] ?? 0) + unit }}</text>
             </view>
           </template>
-          <text v-else class="chart-tooltip-text" :class="themeClass('chart-tooltip-text')">{{ stacked ? stackTooltip : tooltipText }}</text>
+          <template v-else-if="categoryTip">
+            <text class="chart-tooltip-text chart-category-total" :class="themeClass('chart-tooltip-text')">{{ categoryTip.title }}</text>
+            <scroll-view v-if="categoryTip.rows.length" :key="selected" class="chart-category-list"
+              :class="{ 'chart-category-scroll': categoryTip.scroll }" direction="vertical" :scroll-y="categoryTip.scroll"
+              :style="{ width: categoryTip.width + 'px', height: categoryTip.height + 'px' }" enhanced :show-scrollbar="false"
+              @mouseenter="pauseTooltip" @mouseleave="scheduleDismiss" @mousedown.prevent="pauseTooltip"
+              @touchstart="pauseTooltip" @touchend="scheduleDismiss" @touchcancel="scheduleDismiss">
+              <view v-for="row in categoryTip.rows" :key="row.name" class="chart-category-row">
+                <view v-if="groupedBars" class="chart-legend-swatch" :style="{ backgroundColor: row.color }" />
+                <text class="chart-tooltip-text chart-category-name" :class="themeClass('chart-tooltip-text')" :max-lines="1">{{ row.name + ' ' }}</text>
+                <text class="chart-tooltip-text chart-category-amount" :class="themeClass('chart-tooltip-text')">{{ row.amount }}</text>
+              </view>
+            </scroll-view>
+          </template>
+          <text v-else class="chart-tooltip-text" :class="[themeClass('chart-tooltip-text'), { 'chart-bar-tooltip-small': compactTip }]">{{ stacked ? stackTooltip : tooltipText }}</text>
         </view>
       </view>
       <template v-if="!periodControls && !hideValues">
@@ -284,6 +423,7 @@ const extremeLabels = computed(() => {
 
 <style scoped lang="scss">
 @use '../styles/platform' as *;
+@use '../styles/bar-motion';
 @use '../styles/typography' as *;
 @use '../styles/spacing.scss';
 @use '../styles/spacing-tokens' as *;
@@ -302,6 +442,10 @@ const extremeLabels = computed(() => {
 .chart-viewport-flush { margin-top: 0; }
 .chart-plot-scroll { width: 100%; height: 100%; }
 .mini-chart-plot { position: relative; width: 100%; }
+@include bar-motion.grow('.chart-bar-animated');
+.chart-bar-column { position: absolute; pointer-events: none; overflow: hidden; border-radius: 4px 4px 0 0; }
+.chart-bar-negative { transform-origin: center top; border-radius: 0 0 4px 4px; }
+.chart-bar-segment { position: absolute; pointer-events: none; width: 100%; left: 0; }
 .chart-loading-plot { height: 100%; display: flex; align-items: center; justify-content: center; }
 .chart-y-axis { position: absolute; left: 0; top: 0; bottom: 0; pointer-events: none; }
 .chart-y-axis-mask { background-color: #ffffff; }
@@ -337,11 +481,23 @@ const extremeLabels = computed(() => {
 .chart-selected-label { @include type-style('caption'); color: $text-secondary-light; margin-top: $space-detail; }
 .chart-tooltip { max-width: 100%; padding: $space-detail $space-inline; box-sizing: border-box; border-radius: 6px; background-color: #f4f6fa; border: $space-hairline solid #e8ecf1; pointer-events: none; }
 .chart-tooltip-overlay { position: absolute; top: $space-detail; right: $space-detail; }
+.chart-bar-tooltip { position: absolute; left: 0; background-color: rgba(244, 246, 250, 0.35); border: 0; }
+.chart-bar-tooltip-dark { background-color: rgba(42, 46, 54, 0.45); }
+.chart-category-tip { background-color: rgba(244, 246, 250, 0.94); }
+.chart-category-tip-dark { background-color: rgba(42, 46, 54, 0.94); }
+.chart-bar-tooltip-compact { padding: 0 $space-detail; }
 .chart-tooltip-dark { background-color: #2a2e36; border-color: #3c414b; }
 .chart-tooltip-date { @include type-style('caption'); color: $text-secondary-light; }
 .chart-tooltip-date-dark { color: $text-secondary-dark; }
 .chart-tooltip-row { display: flex; flex-direction: row; align-items: center; gap: $space-detail; margin-top: $space-detail; }
 .chart-tooltip-text { @include type-style('caption'); color: #27272a; font-variant-numeric: tabular-nums; }
+.chart-category-total { @include type-style('caption-strong'); white-space: nowrap; }
+.chart-category-list { margin-top: $space-detail; }
+.chart-category-scroll { pointer-events: auto; }
+.chart-category-row { display: flex; flex-direction: row; align-items: center; gap: $space-inline; }
+.chart-category-name { flex: 1; min-width: 0; @include clamp-text(1); }
+.chart-category-amount { flex-shrink: 0; white-space: nowrap; }
+.chart-bar-tooltip-small { @include type-style('chart-label'); }
 .chart-tooltip-text-dark { color: #eeeeef; }
 .chart-extreme-label { position: absolute; text-align: center; @include type-style('chart-label'); color: $text-secondary-light; pointer-events: none; }
 .chart-extreme-label-dark { color: $text-secondary-dark; }

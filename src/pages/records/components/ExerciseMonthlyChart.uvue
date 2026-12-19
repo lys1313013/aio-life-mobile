@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import AioChart from '../../../components/AioChart.uvue'
+import BarChart from '../../../components/BarChart.uvue'
 import MobileButton from '../../../components/MobileButton.uvue'
 import { isDark } from '../../../services/theme.ts'
 import type { ChartSeries } from '../../../services/chart-options.ts'
@@ -24,8 +24,8 @@ function changePage(older: boolean) {
 </script>
 
 <template>
-  <AioChart label="每月运动次数" kind="bar" unit="次" stacked integer-values hide-unit hide-values hide-stack-labels
-    :plot-min-width="plotMinWidth" :scroll-key="monthWindow.year" scroll-to-end
+  <BarChart label="每月运动次数" variant="stacked" unit="次" integer-values
+    :plot-min-width="plotMinWidth" :scroll-key="monthWindow.year"
     :loading="loading" :labels="monthWindow.labels" :x-labels="monthWindow.xLabels" :series="monthWindow.series"
   >
     <template #actions>
@@ -35,7 +35,7 @@ function changePage(older: boolean) {
         <MobileButton label="查看下一年" icon="ant-design:right-outlined" variant="ghost" :disabled="loading || !monthWindow.hasNewer" @click="changePage(false)" />
       </view>
     </template>
-  </AioChart>
+  </BarChart>
 </template>
 
 <style scoped lang="scss">
