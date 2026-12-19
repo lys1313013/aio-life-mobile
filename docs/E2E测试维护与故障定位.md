@@ -24,7 +24,7 @@ npm run e2e:check
 
 ## CI 分片
 
-[工作流](../.github/workflows/ci.yml) 让单元测试、H5 构建和微信构建并行运行。浏览器回归只等待 H5 构建。多页巡检、时迹、界面对照、间距和底栏用例分到 `audit`，其余用例分到 `regular`。两组用同一个 `AUDIT_SPECS` 表达式分别执行 `--grep` 和 `--grep-invert`，每组 9 个分片，每片 3 个 worker。所有分片复用同次构建的 H5 产物。
+[工作流](../.github/workflows/ci.yml) 让单元测试、H5 构建和微信构建并行运行。浏览器回归只等待 H5 构建。多页巡检、时迹、界面对照、间距、底栏和足迹地图用例分到 `audit`，其余用例分到 `regular`。两组用同一个 `AUDIT_SPECS` 表达式分别执行 `--grep` 和 `--grep-invert`，每组 10 个分片，每片 2 个 worker。所有分片复用同次构建的 H5 产物。
 
 调整分组或分片数后，用 `playwright test --list` 对比各分片和未筛选的用例清单，确保每条用例恰好出现一次。比较 Actions 各分片的实际耗时，避免把耗时长的整页巡检集中到少数分片。
 
