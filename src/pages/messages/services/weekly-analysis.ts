@@ -24,10 +24,10 @@ export function analysisView(report: WeeklyAnalysisVO) {
     workouts,
     activity: weekdays.map((label, index) => ({ label, active: workouts.some(day => day.weekday === index + 1) })),
     peakIndex: Math.max(0, days.findIndex(day => day.seconds === peak)),
-    days: days.map((day, index) => ({
-      label: weekdays[index],
-      height: peak ? day.seconds * 100 / peak : 0,
-      description: day.weekday + ' · ' + day.value + (peak > 0 && day.seconds === peak ? ' · 本期最多' : ''),
-    })),
+    days: days.map((day, index) => {
+      const label = day.weekday || '周' + weekdays[index]
+      return { key: label, label, value: day.seconds,
+        description: label + ' · ' + (day.value ?? '—') + (peak > 0 && day.seconds === peak ? ' · 本期最多' : '') }
+    }),
   };
 }

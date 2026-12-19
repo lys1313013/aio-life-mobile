@@ -114,6 +114,10 @@ for (const width of [390, 820, 1440])
       await page.getByRole('button', { name: '重试' }).click();
       await expect(page.locator('.headline')).toHaveText('一周生活分析');
       await expect(page.getByText('周六 · 50分钟 · 本期最多', { exact: true })).toBeVisible();
+      const reading = page.getByRole('group', { name: '每日阅读时长' });
+      await expect(reading.getByRole('button')).toHaveCount(7);
+      await expect(reading.locator('.weread-stats-bar')).toHaveCount(6);
+      await expect(reading.getByRole('button', { name: '周六 · 50分钟 · 本期最多' })).toHaveAttribute('aria-pressed', 'true');
       const stack = page.locator('.stack:has(.headline)');
       const bounds = await stack.boundingBox();
       expect(Math.abs(initial.height - bounds.height)).toBeLessThan(75);
@@ -137,6 +141,7 @@ for (const width of [390, 820, 1440])
       await page.getByLabel('周三 · 0分钟', { exact: true }).click();
       await expect(page.getByText('周三 · 0分钟', { exact: true })).toBeVisible();
       await expect(page.getByLabel('周三 · 0分钟', { exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(reading.locator('.weread-stats-bar').first()).toHaveCSS('background-color', 'rgb(52, 166, 255)');
       await page.screenshot({ path: info.outputPath('weekly-activity.png') });
       await page.getByRole('button', { name: '返回', exact: true }).click();
       await expect(page.getByRole('button', { name: '查看本期分析' })).toBeInViewport();

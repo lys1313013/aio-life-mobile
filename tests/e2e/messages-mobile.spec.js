@@ -520,6 +520,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(removeAll).toBeInViewport({ ratio: 1 });
     await expect(removeAll).toContainText('删除「系统通知」会话？');
     await expect(removeAll).toContainText('全部消息都将删除');
+    await expect(removeAll).not.toContainText('对方');
     await page.screenshot({ path: info.outputPath('confirmation.png') });
     await button(removeAll, '取消').click();
     await expect(removeAll).toHaveCount(0);
@@ -528,6 +529,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await button(page, '与模拟好友的会话').click();
     await expect(page.locator('.chat-input textarea')).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: info.outputPath('private-conversation.png') });
+    await button(page, '删除当前会话').click();
+    await expect(removeAll).toContainText('不影响对方的聊天记录。');
+    await button(removeAll, '取消').click();
   });
 }
 
