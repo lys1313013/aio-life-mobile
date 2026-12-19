@@ -1,0 +1,166 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
+import RecordEditPage from '../../components/RecordEditPage.uvue';
+import FormActions from '../../components/FormActions.uvue';
+import FormField from '../../components/FormField.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import MobileSwitch from '../../components/MobileSwitch.uvue';
+import { fetchUser } from '../../services/api.ts';
+import { isRequired } from '../../services/form-required.ts';
+import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
+import { createRecordScope } from '../../services/records/page-scope.ts';
+import { restoreSession, session } from '../../services/session.ts';
+import { entityId, personalityDimensionCount, vectorValue } from './services/contract.ts';
+import { getPersonalities, getQuestions, savePersonality } from './services/index.ts';
+
+const levels = ['低', '中', '高'];
+const formFields = [
+  { key: 'code', label: '人格代码' },
+  { key: 'name', label: '名称' },
+  { key: 'motto', label: '格言' },
+  { key: 'color', label: '颜色' },
+  { key: 'description', label: '描述', kind: 'textarea' },
+  { key: 'strengths', label: '优势（每行一项）', kind: 'textarea' },
+  { key: 'weaknesses', label: '弱点（每行一项）', kind: 'textarea' },
+  { key: 'techStack', label: '技术栈' },
+  { key: 'spirit', label: '精神' },
+];
+const skeleton = [
+  ...formFields.map(field => field.kind === 'textarea' ? 'textarea-regular' : 'field'),
+  'switch', 'switch', ...Array(personalityDimensionCount).fill('field'),
+];
+const id = ref('');
+const form = ref<any>(null), dimensions = ref<any[]>([]);
+const vectorJson = ref(''), vectorJsonMode = ref(false);
+const loading = ref(false), saving = ref(false), loadError = ref(''), formError = ref('');
+const isAdmin = computed(() => session.user?.roles?.includes('admin'));
+let source: ReturnType<typeof takeRecordEditorSource> = null;
+function clear() {
+  source = null;
+  form.value = null;
+  dimensions.value = [];
+  vectorJson.value = '';
+  vectorJsonMode.value = false;
+  formError.value = '';
+  loadError.value = '';
+}
+const scope = createRecordScope(reset => { if (reset) clear(); });
+watch(() => session.token, clear, { flush: 'sync' });
+watch(isAdmin, allowed => {
+  if (allowed || !form.value) return;
+  clear();
+  loadError.value = '仅管理员可编辑人格';
+}, { flush: 'sync' });
+function back() { if (!saving.value) leaveRecordEditor('/pages/personality/cbti'); }
+onBackPress(event => event.from === 'backbutton' && saving.value);
+onLoad(options => {
+  id.value = options?.id || '';
+  source = takeRecordEditorSource('/pages/personality/cbti-edit', id.value);
+});
+onShow(() => {
+  restoreSession();
+  if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return; }
+  if (!form.value && !loading.value) void load();
+});
+
+async function load() {
+  if (loading.value) return;
+  loading.value = true;
+  loadError.value = '';
+  try {
+    if (!session.user) await scope.wait(fetchUser());
+    if (!isAdmin.value) throw Error('仅管理员可编辑人格');
+    if (id.value) entityId(id.value);
+    // 从管理列表进入时复用快照。独立打开编辑页时仅有管理列表接口，必须按字符串 ID 找到原记录。
+    let { row, dimensionDefs } = source?.record || {};
+    if (!source) {
+      const [questions, rows] = await scope.wait(Promise.all([
+        getQuestions(), id.value ? getPersonalities(true) : Promise.resolve([]),
+      ]));
+      dimensionDefs = questions?.dimensionDefs;
+      row = rows.find(item => item.id === id.value);
+    }
+    if (id.value && row?.id !== id.value) throw Error('人格不存在或已删除');
+    if (!isAdmin.value) throw Error('仅管理员可编辑人格');
+    if (!Array.isArray(dimensionDefs) || dimensionDefs.length !== personalityDimensionCount) throw Error('人格维度加载失败，请重试');
+    dimensions.value = dimensionDefs;
+    form.value = row ? {
+      ...row,
+      vector: vectorValue(row.vector),
+      strengths: (row.strengths || []).join('\n'),
+      weaknesses: (row.weaknesses || []).join('\n'),
+    } : {
+      code: '', name: '', color: '#427bea', isSpecial: false, vector: Array(personalityDimensionCount).fill(1),
+      strengths: '', weaknesses: '',
+    };
+  } catch (error) {
+    source = null;
+    if (error.name !== 'PageInactiveError') loadError.value = error.message || '人格加载失败';
+  } finally {
+    loading.value = false;
+  }
+}
+function toggleVectorMode() {
+  formError.value = '';
+  try {
+    if (vectorJsonMode.value) form.value.vector = vectorValue(vectorJson.value);
+    else vectorJson.value = JSON.stringify(form.value.vector);
+    vectorJsonMode.value = !vectorJsonMode.value;
+  } catch (error) {
+    formError.value = error.message;
+  }
+}
+function vectorChange(index: number, value: string) {
+  form.value.vector[index] = levels.indexOf(value);
+}
+async function save() {
+  if (saving.value || !form.value || !isAdmin.value) return;
+  saving.value = true;
+  formError.value = '';
+  try {
+    if (vectorJsonMode.value) form.value.vector = vectorValue(vectorJson.value);
+    const saved = await scope.wait(savePersonality(form.value, id.value || null));
+    const savedId = entityId(saved?.id);
+    if (!saved.code || !saved.name || (id.value && savedId !== id.value)) throw Error('人格保存结果异常');
+    source?.saved(saved);
+    leaveRecordEditor('/pages/personality/cbti');
+  } catch (error) {
+    if (error.name !== 'PageInactiveError') formError.value = error.message || '保存失败';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <RecordEditPage :title="id ? '编辑人格' : '新增人格'" :editing="!!id" show-title outlined
+    :ready="!!form && !!isAdmin" :loading="loading" :error="loadError" :form-error="formError"
+    :skeleton="skeleton"
+    skeleton-label="正在加载人格" loading-actions-label="正在加载人格操作" @back="back" @retry="load">
+    <FormField v-for="field in formFields" :key="field.key"
+      :label="field.label" :required="isRequired('personality', field.key)"
+      :kind="field.kind || 'text'" v-model="form[field.key]" :disabled="saving" />
+    <FormField label="特殊人格">
+      <MobileSwitch :checked="form.isSpecial" :disabled="saving" aria-label="特殊人格"
+        @change="form.isSpecial = $event.detail.value" />
+    </FormField>
+    <FormField label="JSON 编辑向量">
+      <MobileSwitch :checked="vectorJsonMode" :disabled="saving" aria-label="JSON 编辑向量" @change="toggleVectorMode" />
+    </FormField>
+    <FormField v-if="vectorJsonMode" label="15 项向量（0低/1中/2高）" :required="isRequired('personality', 'vector')"
+      kind="textarea" v-model="vectorJson" :disabled="saving" />
+    <template v-else>
+      <FormField v-for="(dimension, i) in dimensions" :key="dimension.code"
+        :required="isRequired('personality', 'vector')" :label="dimension.modelName + ' · ' + dimension.name"
+        kind="selector" :model-value="levels[form.vector[i]]" :options="levels" :disabled="saving"
+        @update:model-value="vectorChange(i, $event)" />
+    </template>
+    <template #actions>
+      <FormActions>
+        <MobileButton label="取消" variant="ghost" :disabled="saving" @click="back" />
+        <MobileButton label="保存" :loading="saving" @click="save" />
+      </FormActions>
+    </template>
+  </RecordEditPage>
+</template>

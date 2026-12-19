@@ -34,7 +34,7 @@ export function bindingPayload(form) {
   return {
     ...(form.id ? { id: form.id } : {}),
     platform: form.platform,
-    ...(form.platform === 'shanbay' ? {} : { platformUsername: form.platform === 'weread' ? '' : username }),
+    ...(bindingUsesApiKey(form.platform) ? {} : { platformUsername: username }),
     ...((form.platform === 'github' || bindingUsesApiKey(form.platform)) && credential ? { accessToken: credential } : {})
   }
 }

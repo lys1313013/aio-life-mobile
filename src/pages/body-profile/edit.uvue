@@ -1,21 +1,17 @@
 <script setup lang="ts">
-import { computed, provide, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { onBackPress, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
 import FormSkeleton from '../../components/FormSkeleton.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
-import MobilePage from '../../components/MobilePage.uvue';
-import PageHeader from '../../components/PageHeader.uvue';
-import PageState from '../../components/PageState.uvue';
+import RecordEditPage from '../../components/RecordEditPage.uvue';
 import { restoreSession, session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
 import { getBodyProfile, saveBodyProfile } from './api.ts';
 import { bodyProfileUrl, takeBodyEditorSource } from './editor-navigation.ts';
-import { clothing, emptyProfile, measurements, parseMeasurement, profilePayload } from './model.ts';
+import { clothing, emptyProfile, measurements, parseMeasurement, profileChanges, profilePayload } from './model.ts';
 import type { BodyProfile, BodyProfileRequest } from './model.ts';
-
-provide('filled-page-form', true);
 
 type EditorField = {
   key: string;
@@ -70,10 +66,10 @@ const sections = computed<EditorSection[]>(() => {
   if (limbFields.includes(editing.value)) rows.push(contextRow);
   return [{ title: '', rows }];
 });
-const skeletonRows = computed(() => sections.value.flatMap(section => {
-  const rows = section.rows.map(row => row.length === 2 ? 'pair' : 'field');
-  return section.title ? ['section', ...rows] : rows;
-}));
+const skeletonSections = computed(() => sections.value.map(section => ({
+  title: section.title,
+  rows: section.rows.map(row => row.length === 2 ? 'pair' : 'field'),
+})));
 
 const draft = ref<Record<string, string> | null>(null);
 const loading = ref(false), saving = ref(false), showHelp = ref(false);
@@ -176,7 +172,7 @@ async function save() {
   saving.value = true;
   formError.value = '';
   try {
-    const data = await saveBodyProfile(payload);
+    const data = await saveBodyProfile(profileChanges(payload, snapshot));
     if (!valid(version, token)) return;
     setDraft(data);
     acceptProfile?.(data);
@@ -191,78 +187,52 @@ async function save() {
 </script>
 
 <template>
-  <MobilePage refresh-disabled>
-    <PageHeader title="" back @back="leave" />
-    <view class="ui-page-body">
-      <PageState :loading="loading" :error="loadError" :has-content="!!draft" @retry="load">
-        <template #loading>
-          <view class="editor-card" :class="themeClass('editor-card')">
-            <FormSkeleton :rows="skeletonRows" :actions="false" label="正在读取身体数据" />
-          </view>
-        </template>
-        <view v-if="draft" class="body-editor" role="region" :aria-label="title">
-          <view v-for="(section, index) in sections" :key="index" class="editor-card" :class="themeClass('editor-card')">
-            <text v-if="section.title" class="editor-section-title" :class="themeClass('editor-section-title')" role="heading" aria-level="2">{{ section.title }}</text>
-            <view v-for="row in section.rows" :key="row[0].key" class="editor-row">
-              <FormField v-for="field in row" :key="field.key" v-model="draft[field.key]" compact stretch
-                :label="field.label" :kind="field.options ? 'selector' : 'text'" :options="field.options"
-                :input-type="field.inputType" :placeholder="field.placeholder" :disabled="saving || loading" />
-            </view>
-          </view>
-        </view>
-      </PageState>
-    </view>
-    <template #fixed>
-      <view v-if="draft" class="editor-footer" :class="themeClass('editor-footer')" role="region" aria-label="表单操作">
-        <view class="editor-footer-content ui-page-inset">
-          <text v-if="formError" class="editor-error" :class="themeClass('editor-error')" role="alert">{{ formError }}</text>
-          <text v-if="showHelp" class="editor-help" :class="themeClass('editor-help')">留空并保存可清除对应数据。鞋码按所选类型填写，欧码例如 38、42，中国码以毫米计。</text>
-          <FormActions>
-            <template #secondary>
-              <MobileButton label="填写说明" icon="ant-design:question-circle-outlined" variant="ghost"
-                :aria-expanded="showHelp" :disabled="saving || loading" @click="showHelp = !showHelp" />
-              <MobileButton v-if="formError" label="放弃并重新读取" variant="ghost" :disabled="saving || loading" @click="load" />
-            </template>
-            <MobileButton label="取消" pill variant="quiet" :disabled="saving" @click="leave" />
-            <MobileButton label="保存" pill :loading="saving" :disabled="loading" @click="save" />
-          </FormActions>
+  <RecordEditPage :title="title" editing :ready="!!draft" :loading="loading" :error="loadError" :form-error="formError"
+    loading-actions-label="正在加载身体数据操作" @back="leave" @retry="load">
+    <template #loading>
+      <view class="body-editor" role="status" aria-label="正在读取身体数据">
+        <view v-for="(section, index) in skeletonSections" :key="index" class="editor-section" aria-hidden="true">
+          <text v-if="section.title" class="editor-section-title" :class="themeClass('editor-section-title')">{{ section.title }}</text>
+          <FormSkeleton :rows="section.rows" :actions="false" />
         </view>
       </view>
     </template>
-  </MobilePage>
+    <view v-if="draft" class="body-editor">
+      <view v-for="(section, index) in sections" :key="index" class="editor-section">
+        <text v-if="section.title" class="editor-section-title" :class="themeClass('editor-section-title')" role="heading" aria-level="2">{{ section.title }}</text>
+        <view v-for="row in section.rows" :key="row[0].key" class="editor-row">
+          <FormField v-for="field in row" :key="field.key" v-model="draft[field.key]" compact stretch
+            :label="field.label" :kind="field.options ? 'selector' : 'text'" :options="field.options"
+            :input-type="field.inputType" :placeholder="field.placeholder" :disabled="saving || loading" />
+        </view>
+      </view>
+    </view>
+    <template #actions>
+      <text v-if="showHelp" class="editor-help ui-mb-xs" :class="themeClass('editor-help')">留空并保存可清除对应数据。鞋码按所选类型填写，欧码例如 38、42，中国码以毫米计。</text>
+      <FormActions>
+        <template #secondary>
+          <MobileButton label="填写说明" icon="ant-design:question-circle-outlined" variant="ghost"
+            :aria-expanded="showHelp" :disabled="saving || loading" @click="showHelp = !showHelp" />
+          <MobileButton v-if="formError" label="放弃并重新读取" variant="ghost" :disabled="saving || loading" @click="load" />
+        </template>
+        <MobileButton label="取消" pill variant="quiet" :disabled="saving" @click="leave" />
+        <MobileButton label="保存" pill :loading="saving" :disabled="loading" @click="save" />
+      </FormActions>
+    </template>
+  </RecordEditPage>
 </template>
 
 <style scoped lang="scss">
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-@use '../../styles/theme-tokens' as *;
 @use '../../styles/text-colors' as *;
 @use '../../styles/typography' as *;
 
-.body-editor { display: flex; flex-direction: column; gap: $space-section; }
-.editor-card { display: flex; flex-direction: column; box-sizing: border-box; padding: $space-card; gap: $space-form; border-radius: 16px; background-color: $theme-surface-light; }
-.editor-card-dark { background-color: $theme-surface-dark; }
+.body-editor { display: flex; flex-direction: column; gap: $space-overlayBlock; }
+.editor-section { display: flex; flex-direction: column; gap: $space-form; }
 .editor-row { display: flex; flex-direction: row; gap: $space-inline; }
 .editor-section-title { @include type-style('body-strong'); color: #27272a; }
 .editor-section-title-dark { color: #eeeeef; }
-.editor-footer {
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  align-items: center;
-  border-top: $space-hairline solid #e4e6eb;
-  background-color: $theme-surface-light;
-}
-.editor-footer-dark { border-top-color: #373b44; background-color: $theme-surface-dark; }
-.editor-footer-content {
-  display: flex;
-  flex-direction: column;
-  gap: $space-detail;
-  padding-top: $space-inline;
-  padding-bottom: calc($space-inline + env(safe-area-inset-bottom));
-}
-.editor-help, .editor-error { @include type-style('caption'); color: $text-secondary-light; }
+.editor-help { @include type-style('caption'); color: $text-secondary-light; }
 .editor-help-dark { color: $text-secondary-dark; }
-.editor-error { color: #b54747; }
-.editor-error-dark { color: #f28b82; }
 </style>

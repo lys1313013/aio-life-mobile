@@ -6,23 +6,26 @@ import PageHeader from '../../components/PageHeader.uvue';
 import PageState from '../../components/PageState.uvue';
 const url = ref(''),
   error = ref('');
+function back() {
+  if (getCurrentPages().length > 1) uni.navigateBack();
+  else uni.redirectTo({ url: '/pages/personality/mbti' });
+}
 onLoad((options) => {
   try {
     url.value = safeExternalUrl(decodeURIComponent(options?.url || ''));
-  } catch (reason) {
-    error.value = reason.message;
+  } catch {
+    error.value = '外部地址无效，请返回重新选择';
   }
 });
 </script>
 <template>
-  <view class="external-page"
-    ><PageHeader title="人格测试" back @back="uni.navigateBack()" /><PageState class="questionnaire-content" :error="error"
-      ><web-view
-        v-if="url"
-        class="questionnaire-view"
-        :src="url"
-        @error="error = '外部测试无法打开，可返回后重试或复制地址到浏览器'" /></PageState
-  ></view>
+  <view class="external-page">
+    <PageHeader title="人格测试" back @back="back" />
+    <PageState v-if="url" class="questionnaire-content" :error="error" :retain-content="false" @retry="error = ''">
+      <web-view class="questionnaire-view" :src="url" @error="error = '外部测试无法打开，请重试或返回复制地址'" />
+    </PageState>
+    <PageState v-else-if="error" empty :empty-text="error" />
+  </view>
 </template>
 <style scoped lang="scss">
 @use '../../styles/spacing.scss';

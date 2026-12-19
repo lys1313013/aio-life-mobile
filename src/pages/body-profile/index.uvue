@@ -136,7 +136,7 @@ function back() { uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/li
   <MobilePage :refreshing="refreshing" :content-max-width="viewport.windowWidth" @refresh="refresh">
     <PageHeader title="身体数据" back :content-max-width="viewport.windowWidth" :actions-min-width="spacing.controlMin" @back="back">
       <template #actions>
-        <MobileButton label="编辑身体数据" icon="aio:edit-square" variant="ghost"
+        <MobileButton navigation label="编辑身体数据" icon="lucide:square-pen" variant="ghost"
           :disabled="!ready || loading || openingEditor" @click="edit()" />
       </template>
     </PageHeader>

@@ -5,7 +5,7 @@ import { transform } from 'esbuild';
 
 const source = await readFile(new URL('../src/pages/body-profile/model.ts', import.meta.url), 'utf8');
 const { code } = await transform(source, { loader: 'ts', format: 'esm' });
-const { calculateBmi, emptyProfile, parseMeasurement, profilePayload, shoeText } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+const { calculateBmi, emptyProfile, parseMeasurement, profileChanges, profilePayload, shoeText } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
 
 test('BMI自动计算，不足或无效数据为未填写', () => {
   assert.equal(calculateBmi(178, 72), 22.7);
@@ -15,9 +15,10 @@ test('BMI自动计算，不足或无效数据为未填写', () => {
     assert.equal(calculateBmi(178, value), null);
   }
 });
-test('当前档案完整覆盖且不提交身份、BMI和审计字段', () => {
+test('当前档案只提交变更字段和版本，不提交身份、BMI和审计字段', () => {
   const data = profilePayload({ ...emptyProfile(), id: '9223372036854775807', version: 2, topSize: ' L ', upperArmCm: 32.5, shoeSize: '42' });
   assert.equal(data.version, 2);
+  assert.deepEqual(profileChanges({ ...data, upperArmCm: null }, data), { upperArmCm: null, version: 2 });
   assert.equal(data.upperArmCm, 32.5);
   assert.equal(data.heightCm, null);
   assert.equal(data.topSize, 'L');

@@ -2,6 +2,7 @@ const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures.js');
 const { pullDown } = require('./gestures.js');
 const { stableBox } = require('./support/geometry.js');
+const { chooseCategory } = require('./support/category-field');
 
 const fixtureRows = [
   { id:'9223372036854775807',title:'DeepSeek',category:'学习',favorite:true },
@@ -127,21 +128,7 @@ for(const width of [390,820,1280])for(const theme of ['light','dark']){
     const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
     await stableBox(sheet);
     await page.screenshot({ path: testInfo.outputPath('filter.png') });
-    await sheet.locator('uni-picker[aria-label="分类"]').click();
-    const dropdown = page.locator('.uni-picker-select:visible');
-    const wheel = page.locator('.uni-picker-content:visible .uni-picker-view-group');
-    await expect(dropdown.or(wheel)).toBeVisible();
-    if (await dropdown.isVisible()) {
-      await dropdown.getByText('其他', { exact: true }).click();
-    } else {
-      const indicator = wheel.locator('.uni-picker-view-indicator');
-      const { height } = await stableBox(indicator);
-      await wheel.hover();
-      await page.mouse.wheel(0, height);
-      const option = wheel.getByText('其他', { exact: true });
-      await expect.poll(async () => Math.abs((await option.boundingBox()).y - (await indicator.boundingBox()).y)).toBeLessThan(1);
-      await page.locator('.uni-picker-action-confirm:visible').click();
-    }
+    await chooseCategory(page, '分类', '其他');
     await expect(cards).toHaveCount(1);
     await sheet.getByRole('button', { name: '确定', exact: true }).click();
     await expect(filter).toHaveAccessibleDescription('分类：其他');
@@ -159,7 +146,7 @@ for(const width of [390,820,1280])for(const theme of ['light','dark']){
     await expect(sheet).toBeHidden();
     await expect(cards).toHaveCount(2);
     await filter.click();
-    await expect(sheet.locator('uni-picker[aria-label="分类"]')).toContainText('其他');
+    await expect(sheet.getByRole('button', { name: '分类', exact: true })).toContainText('其他');
     await reset.click();
     await sheet.getByRole('button', { name: '确定', exact: true }).click();
     await expect(cards).toHaveCount(6);

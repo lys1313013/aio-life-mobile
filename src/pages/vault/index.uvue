@@ -17,6 +17,7 @@ import MobilePage from '../../components/MobilePage.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import FormField from '../../components/FormField.uvue';
+import CategoryField from '../../components/CategoryField.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import PageState from '../../components/PageState.uvue';
@@ -91,10 +92,6 @@ const categoryTabs = computed(() => [
   ...usedCategories.value.map((label) => ({ label, value: label })),
 ]);
 const categoryTabIndex = computed(() => categoryTabs.value.findIndex((tab) => tab.value === category.value));
-const draftCategoryLabel = computed({
-  get: () => draftCategory.value || allCategoryLabel.value,
-  set: (label: string) => { draftCategory.value = label === allCategoryLabel.value ? '' : label; },
-});
 const filtered = computed(() =>
   rows.value
     .filter(
@@ -300,11 +297,11 @@ async function save() {
     const salt = form.value.salt || (await newSalt());
     const payload = {
       title: form.value.title.trim(),
-      website: form.value.website,
-      category: form.value.category,
-      username: form.value.username,
+      website: form.value.website || null,
+      category: form.value.category || null,
+      username: form.value.username || null,
       password: await encryptSecret(form.value.password, key, salt),
-      remark: form.value.remark ? await encryptSecret(form.value.remark, key, salt) : '',
+      remark: form.value.remark ? await encryptSecret(form.value.remark, key, salt) : null,
       favorite: !!form.value.favorite,
       salt,
     };
@@ -384,10 +381,10 @@ function back() {
     <PageSearch title="密码管理" label="搜索标题或网站" v-model="query" v-model:open="searchOpen"
       back clearable :content-min-width="typography.roles.title.size * 4" :actions-min-width="spacing.controlMin * 2" @back="back">
       <template #trailing-actions>
-        <FilterTrigger label="筛选密码" :open="filtersOpen" :active="!!category" :description="'分类：' + (category || allCategoryLabel)" @click="openFilters" />
-        <MobileButton
+        <FilterTrigger navigation label="筛选密码" :open="filtersOpen" :active="!!category" :description="'分类：' + (category || allCategoryLabel)" @click="openFilters" />
+        <MobileButton navigation
           :label="master ? '锁定' : '解锁'"
-          :icon="master ? 'ant-design:unlock-outlined' : 'ant-design:lock-outlined'"
+          :icon="master ? 'lucide:lock-open' : 'lucide:lock'"
           variant="ghost"
           :disabled="!ready"
           @click="master ? lock() : askUnlock()"
@@ -395,7 +392,7 @@ function back() {
       </template>
     </PageSearch>
     <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="draftCategory = ''" @apply="applyFilters">
-      <FormField label="分类" kind="selector" v-model="draftCategoryLabel" :options="[allCategoryLabel, ...categoryOptions]" />
+      <CategoryField label="分类" v-model="draftCategory" :empty-label="allCategoryLabel" :options="categoryOptions" />
     </FilterSheet>
     <MobilePage :refreshing="loading" @refresh="load">
       <view class="ui-page-body">

@@ -1,3 +1,4 @@
+const { chooseCategory } = require('./support/category-field');
 const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures.js');
 const { retainedProfilePages } = require('./profile-navigation');
@@ -98,6 +99,8 @@ for (const width of [390, 768, 1440]) {
       await expect(page.getByRole('button', { name: '账号与安全', exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: '账号绑定', exact: true })).toBeVisible();
       await expect(page.locator('.account-card')).toHaveCount(0);
+      // 该用户的授权菜单为空，个人中心不补出图鉴入口。
+      await expect(page.getByRole('button', { name: '成就图鉴', exact: true })).toHaveCount(0);
       await expect(page.locator('.profile-menu .menu-row')).toHaveCount(4);
       await expect(page.locator('.profile-shortcuts .shortcut-button')).toHaveCount(4);
       await expect(page.locator('.unread-badge')).toHaveText('3');
@@ -128,6 +131,11 @@ for (const width of [390, 768, 1440]) {
       const themeBox = await toggle.boundingBox(), scanBox = await scanner.boundingBox();
       expect(themeBox.x + themeBox.width).toBeLessThanOrEqual(scanBox.x);
       expect(themeBox.y).toBe(scanBox.y);
+      const nav = await page.locator('.navigation-content').filter({ has: scanner }).boundingBox();
+      expect(themeBox.x).toBeGreaterThanOrEqual(nav.x);
+      expect(scanBox.x + scanBox.width).toBeLessThanOrEqual(nav.x + nav.width);
+      expect(themeBox.y).toBeGreaterThanOrEqual(nav.y);
+      expect(scanBox.y + scanBox.height).toBeLessThanOrEqual(nav.y + nav.height);
       await expect(page.locator('.navigation-title:visible')).toHaveCount(0);
       await waitForMotion(page);
       await page.screenshot({ path: `test-results/profile-shortcuts-${width}-${system}.png`, fullPage: true });
@@ -239,7 +247,7 @@ test('基本设置保存失败保留表单，重试保存并更新我的资料',
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page).toHaveURL(/pages\/profile\/index/);
   await expect(page.getByText('新的昵称', { exact: true })).toBeVisible();
-  expect(state.writes[1].data).toEqual({ nickname: '新的昵称', introduction: '新的简介', avatarFileId: null });
+  expect(state.writes[1].data).toEqual({ nickname: '新的昵称', introduction: '新的简介' });
 });
 
 test('绑定加载失败重试、新增失败重试、编辑留空保留凭证、确认解绑失败重试', async ({ page, waitForGetFailure }) => {
@@ -360,14 +368,13 @@ test('微信读书新建必填密钥，编辑不回显且留空保留', async ({
   await expect(page.locator('.account-value').last()).toHaveText('fi***@example.com');
   await page.getByRole('button', { name: '账号绑定', exact: true }).click();
   await page.getByRole('button', { name: '新增绑定', exact: true }).click();
-  await page.locator('uni-picker').click();
-  await page.locator('.uni-picker-select .uni-picker-item').getByText('微信读书', { exact: true }).click();
+  await chooseCategory(page, '平台', '微信读书');
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('请输入微信读书 API Key');
   await page.locator('[aria-label="API Key"] input').fill('wrk-fixture');
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
-  expect(state.writes.at(-1).data).toEqual({ platform: 'weread', platformUsername: '', accessToken: 'wrk-fixture' });
+  expect(state.writes.at(-1).data).toEqual({ platform: 'weread', accessToken: 'wrk-fixture' });
   await page.getByRole('button', { name: '编辑微信读书绑定', exact: true }).click();
   const apiKey = page.locator('[aria-label="API Key"] input');
   await expect(apiKey).toHaveValue('');
@@ -376,7 +383,7 @@ test('微信读书新建必填密钥，编辑不回显且留空保留', async ({
   await expect(toast).toBeVisible();
   await expect(page.locator('uni-toast')).toHaveCSS('z-index', '1300');
   await expect(page.getByRole('dialog')).toBeVisible();
-  expect(state.verifications.at(-1)).toEqual({ id: '9223372036854775806', platform: 'weread', platformUsername: '' });
+  expect(state.verifications.at(-1)).toEqual({ id: '9223372036854775806', platform: 'weread' });
   await apiKey.fill('wrk-invalid');
   await expect(toast).toBeHidden();
   await page.getByRole('button', { name: '验证', exact: true }).click();

@@ -23,6 +23,7 @@ const errorText = ref('')
 const loadError = ref('')
 const form = ref<{ nickname: string; introduction: string; avatarFileId: string | null; avatarUrl: string }>({ nickname: '', introduction: '', avatarFileId: null, avatarUrl: '' })
 const localAvatar = ref('')
+let savedAvatar: string | null = null
 const avatarSource = computed(() => localAvatar.value || publicImageUrl(form.value.avatarUrl))
 const binding = ref(false)
 const email = computed(() => session.user?.email ? maskedEmail(session.user.email) : '未设置')
@@ -31,6 +32,7 @@ function topPage() { return getCurrentPages().slice(-1)[0] }
 let avatarSelection: { token: string; version: number; page: ReturnType<typeof topPage> } | null = null
 function clearPage() {
   revision++
+  savedAvatar = null
   avatarSelection = null
   ready.value = false
   loading.value = false
@@ -87,10 +89,11 @@ async function load() {
     const user = await fetchUser()
     if (!current(token, version)) return
     localAvatar.value = ''
+    savedAvatar = user.avatarFileId ?? null
     form.value = {
       nickname: user.nickname,
       introduction: user.introduction,
-      avatarFileId: user.avatarFileId,
+      avatarFileId: savedAvatar,
       avatarUrl: user.avatarUrl
     }
     ready.value = true
@@ -149,7 +152,11 @@ async function save() {
   saving.value = true
   errorText.value = ''
   const token = session.token, version = revision
-  const data = { nickname, introduction: form.value.introduction, avatarFileId: form.value.avatarFileId }
+  const data = {
+    nickname,
+    introduction: form.value.introduction || null,
+    ...(form.value.avatarFileId === savedAvatar ? {} : { avatarFileId: form.value.avatarFileId }),
+  }
   try {
     await request('/users', 'PUT', data)
     if (!current(token, version)) return

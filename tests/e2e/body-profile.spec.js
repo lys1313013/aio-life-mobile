@@ -25,7 +25,8 @@ async function setup(page) {
         expect(data.version).toBe(state.profile.version);
         for (const field of ['id', 'bmi', 'userId', 'updateTime']) expect(data).not.toHaveProperty(field);
         state.profile = { ...state.profile, ...data, id: state.profile.id || fixture.id, version: data.version + 1, updateTime: '2026-10-20T12:01:00' };
-        state.profile.bmi = data.heightCm && data.weightKg ? Number((data.weightKg / (data.heightCm / 100) ** 2).toFixed(1)) : null;
+        const { heightCm, weightKg } = state.profile;
+        state.profile.bmi = heightCm && weightKg ? Number((weightKg / (heightCm / 100) ** 2).toFixed(1)) : null;
       } else {
         state.reads++;
         if (state.readGate) await state.readGate;
@@ -68,9 +69,13 @@ for (const width of [390, 768, 1024, 1440]) for (const theme of ['light', 'dark'
     const editIcon = editButton.locator('.category-icon-image img');
     await expect.poll(() => editIcon.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
     const svg = Buffer.from((await editIcon.getAttribute('src')).split(',')[1], 'base64').toString();
-    const icon = require('../../src/services/icons/catalog.generated.json').icons['aio:edit-square'];
-    expect(svg).toContain(icon.body.replaceAll('currentColor', theme === 'dark' ? '#e2e4e9' : '#23262b'));
-    expect(await editIcon.boundingBox()).toMatchObject({ width: 20, height: 20 });
+    const icon = require('../../src/services/icons/catalog.generated.json').icons['lucide:square-pen'];
+    const { navigationIconColor } = require('../../src/theme.json')[theme];
+    const box = await editIcon.boundingBox();
+    expect(box).toMatchObject({ width: 20, height: 20 });
+    const stroke = svg.match(/stroke-width="([\d.]+)"/)[1];
+    expect(Number(stroke) * box.width / icon.width).toBeCloseTo(1.5);
+    expect(svg).toContain(icon.body.replaceAll('currentColor', navigationIconColor).replace('stroke-width="2"', 'stroke-width="' + stroke + '"'));
     const editArea = await editButton.boundingBox();
     expect(Math.min(editArea.width, editArea.height)).toBeGreaterThanOrEqual(44);
     await expect(page.getByRole('combobox', { name: '性别' })).toHaveCount(0);
@@ -121,12 +126,13 @@ for (const width of [390, 768, 1024, 1440]) for (const theme of ['light', 'dark'
     await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(page.getByRole('alert')).toHaveText('模拟保存失败');
     await expect(editor.locator('[aria-label="上臂围（cm）"] input')).toHaveValue('33.5');
-    await expectPageAlignment(page, editor, page.getByRole('button', { name: '保存', exact: true }));
+    await expectPageAlignment(editor, editor.locator('.editor-row').first(), editor.getByRole('button', { name: '保存', exact: true }));
     await page.screenshot({ path: testInfo.outputPath('editor-error.png'), fullPage: true });
     state.failSave = false;
     const reads = state.reads;
     await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(page).toHaveURL(/pages\/body-profile\/index$/);
+    expect(state.writes.at(-1)).toEqual({ version: 1, upperArmCm: 33.5 });
     expect(state.profile.upperArmCm).toBe(33.5);
     expect(state.reads).toBe(reads);
     await page.getByRole('button', { name: '编辑体重', exact: true }).click();

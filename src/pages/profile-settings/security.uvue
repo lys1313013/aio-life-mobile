@@ -6,7 +6,6 @@ import { computed, ref, watch } from 'vue';
 import { onShow, onHide } from '@dcloudio/uni-app';
 import PageHeader from '../../components/PageHeader.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
-import MobileButton from '../../components/MobileButton.uvue';
 import NumericPasswordPad from '../../components/NumericPasswordPad.uvue';
 import SecondaryPasswordEditor from '../../components/SecondaryPasswordEditor.uvue';
 import PageState from '../../components/PageState.uvue';
@@ -191,7 +190,7 @@ function back() {
         :disabled="!ready || !hasPassword || saving"
         :aria-disabled="!ready || !hasPassword || saving"
         @click="open('menus')"
-      ><AppIcon name="ant-design:check-outlined" :size="22" :color="isDark ? '#409cff' : '#007aff'" /></button>
+      ><AppIcon navigation name="lucide:check" :color="isDark ? '#409cff' : '#007aff'" /></button>
     </PageHeader>
     <MobilePage :refreshing="loading" @refresh="load">
       <PageState skeleton="form" :loading="loading" :error="error" @retry="load">

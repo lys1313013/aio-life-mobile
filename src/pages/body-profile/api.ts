@@ -5,6 +5,8 @@ export function getBodyProfile() {
   return request<BodyProfile>('/body-profile');
 }
 
-export function saveBodyProfile(data: BodyProfileRequest) {
+export function saveBodyProfile(
+  data: Partial<BodyProfileRequest> & { version: number },
+) {
   return request<BodyProfile>('/body-profile', 'PUT', data);
 }

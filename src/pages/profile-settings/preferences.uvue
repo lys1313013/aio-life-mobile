@@ -239,15 +239,15 @@ function back() {
   <view class="tab-page" :class="themeClass('tab-page')">
     <PageSearch :title="title" v-model="menuQuery" v-model:open="searchOpen" label="搜索菜单" :enabled="mode === 'menus' && ready" back :actions-min-width="mode === 'menus' ? 96 : 0" @back="back">
       <template v-if="mode === 'menus'" #actions>
-        <ConfirmAction
+        <ConfirmAction navigation
           label="恢复默认菜单"
           message="恢复全部菜单的默认显示设置？"
           :action="resetMenus"
           v-if="ready && !loading && !saving"
-          icon="ant-design:undo-outlined"
+          icon="lucide:undo-2"
           :danger="false"
         />
-        <MobileButton label="保存" icon="ant-design:check-outlined" variant="ghost" :loading="saving" :disabled="!ready || loading" @click="saveMenus" />
+        <MobileButton navigation label="保存" icon="lucide:check" variant="ghost" :loading="saving" :disabled="!ready || loading" @click="saveMenus" />
       </template>
     </PageSearch>
     <MobilePage :refreshing="mode === 'menus' ? menuPullRefreshing : loading" @refresh="refreshFromPull"

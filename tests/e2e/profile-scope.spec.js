@@ -43,9 +43,10 @@ test('资料页切账号清空旧表单并保存当前账号数据', async ({ pa
   const state = await setup(page);
   await page.locator('[aria-label="昵称"] input').fill('A未保存');
   await signInAsB(page);
+  await page.locator('[aria-label="签名"] textarea').fill('');
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect.poll(() => state.writes.length).toBe(1);
-  expect(state.writes[0]).toEqual({ account: 'B', body: { nickname: '用户B', introduction: 'B简介', avatarFileId: null } });
+  expect(state.writes[0]).toEqual({ account: 'B', body: { nickname: '用户B', introduction: null } });
 });
 
 test('资料页离页旧加载不能覆盖返回后的当前加载', async ({ page }) => {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { usePageRefresh } from '../../services/page-refresh.ts'
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { onShow, onHide, onUnload } from '@dcloudio/uni-app';
 import PageHeader from '../../components/PageHeader.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
@@ -9,6 +9,7 @@ import MobileButton from '../../components/MobileButton.uvue';
 import PageState from '../../components/PageState.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
+import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import { themeClass } from '../../services/theme.ts';
 import { fetchUser } from '../../services/api.ts';
 import { restoreSession, session } from '../../services/session.ts';
@@ -50,6 +51,7 @@ const resultRows = computed(() =>
     })),
 );
 const task = createLatestTask();
+const detailTask = createLatestTask();
 let active = true,
   visible = true,
   timer = null,
@@ -69,11 +71,14 @@ onUnload(() => {
   active = false;
   stop();
   task.invalidate();
+  detailTask.invalidate();
 });
 onHide(() => {
   visible = false;
   stop();
+  if (detailLoading.value) closeDetail();
 });
+watch(() => session.token, closeDetail, { flush: 'sync' });
 const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => ['mbti'] })
 onShow(async () => {
   visible = true;
@@ -188,19 +193,26 @@ async function save() {
     saving.value = false;
   }
 }
+function closeDetail() {
+  detailTask.invalidate();
+  detail.value = null;
+  detailLoading.value = false;
+  detailError.value = '';
+}
 async function inspect(row) {
+  const generation = detailTask.begin(), token = session.token;
+  const current = () => detailTask.isCurrent(generation) && token === session.token;
   detail.value = { ...row };
   detailLoading.value = true;
   detailError.value = '';
-  const token = session.token,
-    id = row.id;
   try {
-    const data = await getHistory('mbti', id);
-    if (active && detail.value?.id === id && token === session.token) detail.value = data;
+    const data: any = await getHistory('mbti', row.id);
+    if (data?.id !== row.id) throw Error('测试记录不存在或已删除');
+    if (current()) detail.value = data;
   } catch (reason) {
-    if (active) detailError.value = reason.message || '详情加载失败';
+    if (current()) detailError.value = reason.message || '详情加载失败';
   } finally {
-    detailLoading.value = false;
+    if (current()) detailLoading.value = false;
   }
 }
 async function remove(row) {
@@ -287,10 +299,11 @@ function formatted(value) {
     ><ModalMotion><AdaptiveModal
       v-if="detail"
       label="MBTI 详情"
-      :content-key="detail.id + ':' + detailLoading"
-      @close="detail = null"
-      ><PageState skeleton="tile" :retain-content="false" :loading="detailLoading" :error="detailError" @retry="inspect(detail)"
-        ><text class="mbti-title ui-mb-section">{{ detail.mbtiType }}</text
+      :loading="detailLoading" :load-error="detailError"
+      :content-key="detail.id + ':' + detailLoading + ':' + detailError"
+      @close="closeDetail" @retry="inspect(detail)">
+        <template #loading><ContentSkeleton variant="tile" label="正在加载测试详情" /></template>
+        <text class="mbti-title ui-mb-section">{{ detail.mbtiType }}</text
         ><view
           v-for="key in ['predictions', 'traitOrderConscious', 'traitOrderShadow', 'matches']"
           :key="key"
@@ -300,7 +313,7 @@ function formatted(value) {
           label="原始结果"
           icon="ant-design:export-outlined"
           variant="quiet"
-          @click="open(detail.resultsPage)" /></PageState></AdaptiveModal
+          @click="open(detail.resultsPage)" /></AdaptiveModal
   ></ModalMotion></view>
 </template>
 <style scoped lang="scss">

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { publicImageUrl } from '../../services/image-path.ts';
 import ModalMotion from "../../components/ModalMotion.uvue";
-import MobileSwitch from '../../components/MobileSwitch.uvue';
+import { openRecordEditor } from '../../services/record-editor-navigation.ts';
+import { pageDataSignature } from '../../services/page-refresh-state.ts';
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import { appButtonTextColor } from '../../services/app-layout.ts'
 import { buttonLabelClasses } from '../../services/button-label.ts'
-import { isRequired } from '../../services/form-required.ts';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { onShow, onUnload } from '@dcloudio/uni-app';
 import PageHeader from '../../components/PageHeader.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
@@ -27,11 +27,10 @@ import {
   history,
   getHistory,
   deleteHistory,
-  savePersonality,
   deletePersonality,
   uploadPersonality,
 } from './services/index.ts';
-import { shareText, vectorValue } from './services/contract.ts';
+import { personalityDimensionCount, shareText } from './services/contract.ts';
 const loading = ref(false),
   refreshing = ref(false),
   saving = ref(false),
@@ -49,18 +48,22 @@ const phase = ref('home'),
   result = ref<any>(null),
   selectedType = ref<any>(null);
 const adminOpen = ref(false),
-  adminSearch = ref(''),
-  editorOpen = ref(false),
-  editingId = ref(null),
-  form = ref<any>({}),
-  vectorJson = ref(''),
-  vectorJsonMode = ref(false);
+  adminSearch = ref('');
+const dataVersion = () => pageDataSignature(['cbti']);
+let version = dataVersion();
 const task = createLatestTask();
 let active = true,
   account = '';
 const questions = computed(() => data.value?.questions || []),
   current = computed(() => questions.value[index.value]);
 const isAdmin = computed(() => session.user?.roles?.includes('admin'));
+watch(() => session.token, () => {
+  adminOpen.value = false;
+  admins.value = [];
+  adminSearch.value = '';
+  editorError.value = '';
+  selectedType.value = null;
+}, { flush: 'sync' });
 const adminShown = computed(() =>
   admins.value.filter((row) =>
     [row.name, row.code].some((value) =>
@@ -69,17 +72,6 @@ const adminShown = computed(() =>
   ),
 );
 const levels = ['低', '中', '高'];
-const formFields = [
-  { key: 'code', label: '人格代码' },
-  { key: 'name', label: '名称' },
-  { key: 'motto', label: '格言' },
-  { key: 'color', label: '颜色' },
-  { key: 'description', label: '描述', kind: 'textarea' },
-  { key: 'strengths', label: '优势（每行一项）', kind: 'textarea' },
-  { key: 'weaknesses', label: '弱点（每行一项）', kind: 'textarea' },
-  { key: 'techStack', label: '技术栈' },
-  { key: 'spirit', label: '精神' },
-];
 let site = '';
 // #ifdef WEB
 site = window.location.origin + '/#/pages/personality/cbti';
@@ -88,14 +80,16 @@ onUnload(() => {
   active = false;
   task.invalidate();
 });
-const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => ['cbti'] })
+const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => [] })
 onShow(() => {
   restoreSession();
   if (!session.token) {
     uni.reLaunch({ url: '/pages/login/index' });
     return;
   }
-  refreshOnShow();
+  // 编辑页已把这次保存结果写回本页，其他来源的变更仍按版本重新加载。
+  if (data.value && version !== dataVersion()) void load();
+  else refreshOnShow();
 });
 async function load(refresh = false) {
   const generation = task.begin(),
@@ -119,13 +113,14 @@ async function load(refresh = false) {
       !Array.isArray(q.questions) ||
       !q.questions.length ||
       !Array.isArray(q.dimensionDefs) ||
-      q.dimensionDefs.length !== 15 ||
+      q.dimensionDefs.length !== personalityDimensionCount ||
       !Array.isArray(q.hiddenQuestions) ||
       q.hiddenQuestions.length < 2
     )
       throw Error('题目数据异常，请重试');
     if (active && task.isCurrent(generation) && token === session.token) {
       data.value = q;
+      version = dataVersion();
       personalities.value = p;
       histories.value = h;
     }
@@ -251,52 +246,23 @@ async function openAdmin() {
   }
 }
 function edit(row = null) {
-  editingId.value = row?.id || null;
-  form.value = row
-    ? {
-        ...row,
-        vector: [...(row.vector || [])],
-        strengths: (row.strengths || []).join('\n'),
-        weaknesses: (row.weaknesses || []).join('\n'),
-      }
-    : {
-        code: '',
-        name: '',
-        color: '#427bea',
-        isSpecial: false,
-        vector: Array.from({ length: 15 }, () => 1),
-        strengths: '',
-        weaknesses: '',
-      };
-  vectorJson.value = JSON.stringify(form.value.vector);
-  vectorJsonMode.value = false;
+  if (!isAdmin.value || !data.value || uploading.value === row?.id) return;
   editorError.value = '';
-  editorOpen.value = true;
-}
-function vectorChange(index, value) {
-  const vector = [...form.value.vector];
-  vector[index] = levels.indexOf(value);
-  form.value.vector = vector;
-  vectorJson.value = JSON.stringify(vector);
-}
-async function save() {
-  if (saving.value) return;
-  saving.value = true;
-  editorError.value = '';
-  const token = session.token;
-  try {
-    if (vectorJsonMode.value) form.value.vector = vectorValue(vectorJson.value);
-    await savePersonality(form.value, editingId.value);
-    if (active && token === session.token) {
-      editorOpen.value = false;
-      admins.value = await getPersonalities(true);
-      personalities.value = await getPersonalities();
-    }
-  } catch (reason) {
-    if (active) editorError.value = reason.message || '保存失败';
-  } finally {
-    saving.value = false;
-  }
+  openRecordEditor('/pages/personality/cbti-edit', {
+    id: row?.id,
+    record: { row, dimensionDefs: data.value.dimensionDefs },
+    saved(saved) {
+      if (!active || !isAdmin.value) return;
+      // 与服务端一致，普通人格在前，同组按代码排列。管理员列表与公开列表来自同一批记录。
+      admins.value = [...admins.value.filter(item => item.id !== saved.id), saved]
+        .sort((a, b) => Number(a.isSpecial) - Number(b.isSpecial) || a.code.localeCompare(b.code));
+      personalities.value = admins.value;
+      histories.value = histories.value.map(item => item.personalityCode === saved.code
+        ? { ...item, name: saved.name, color: saved.color, imageUrl: saved.imageUrl, isSpecial: saved.isSpecial }
+        : item);
+      version = dataVersion();
+    },
+  });
 }
 async function removePersonality(row) {
   await deletePersonality(row.id);
@@ -502,7 +468,7 @@ function preview(url) {
       ></AdaptiveModal
     ></ModalMotion>
     <ModalMotion><AdaptiveModal
-      v-if="adminOpen"
+      v-if="adminOpen && isAdmin"
       label="CBTI 人格管理"
       :busy="saving || !!uploading"
       :content-key="adminShown.length + ':' + editorError"
@@ -518,6 +484,7 @@ function preview(url) {
             label="编辑人格"
             icon="aio:edit-square"
             variant="quiet"
+            :disabled="uploading === row.id"
             @click="edit(row)" /><MobileButton
             label="上传人格图片"
             icon="ant-design:plus-outlined"
@@ -533,50 +500,6 @@ function preview(url) {
             label="删除人格"
             :action="() => removePersonality(row)" /></view></view
     ></AdaptiveModal></ModalMotion>
-    <ModalMotion><AdaptiveModal
-      v-if="editorOpen"
-      label="编辑人格"
-      :busy="saving"
-      :content-key="editorError + ':' + vectorJsonMode"
-      @close="editorOpen = false"
-      ><FormField
-        v-for="field in formFields"
-        :key="field.key"
-        :label="field.label"
-        :required="isRequired('personality', field.key)"
-        :kind="field.kind || 'text'"
-        v-model="form[field.key]"
-        :disabled="saving" /><FormField label="特殊人格"
-        ><MobileSwitch
-          :checked="form.isSpecial"
-          :disabled="saving"
-          aria-label="特殊人格"
-          @change="(event) => (form.isSpecial = event.detail.value)" /></FormField
-      ><FormField label="JSON 编辑向量"
-        ><MobileSwitch
-          :checked="vectorJsonMode"
-          :disabled="saving"
-          aria-label="JSON 编辑向量"
-          @change="(event) => (vectorJsonMode = event.detail.value)" /></FormField
-      ><FormField
-        v-if="vectorJsonMode"
-        label="15 项向量（0低/1中/2高）" :required="isRequired('personality', 'vector')"
-        kind="textarea"
-        v-model="vectorJson"
-        :disabled="saving" /><template v-else
-        ><FormField
-          v-for="(dimension, i) in data.dimensionDefs"
-          :key="dimension.code"
-          :required="isRequired('personality', 'vector')"
-          :label="dimension.modelName + ' · ' + dimension.name"
-          kind="selector"
-          :model-value="levels[form.vector[i]]"
-          :options="levels"
-          :disabled="saving"
-          @update:model-value="(value) => vectorChange(i, value)" /></template
-      ><text v-if="editorError" class="cbti-error ui-mb-section ui-mt-section ui-type-body" role="alert">{{ editorError }}</text
-      ><MobileButton label="保存" :loading="saving" @click="save"
-    /></AdaptiveModal></ModalMotion>
   </view>
 </template>
 <style scoped lang="scss">

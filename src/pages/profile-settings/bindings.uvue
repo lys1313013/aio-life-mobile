@@ -4,6 +4,7 @@ import PageState from "../../components/PageState.uvue";
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import { buttonLabelClasses } from '../../services/button-label.ts'
 import { useModalInput } from '../../services/modal-keyboard.ts'
+import CategoryField from '../../components/CategoryField.uvue'
 import FormField from '../../components/FormField.uvue'
 import FormActions from '../../components/FormActions.uvue'
 import ConfirmationFooter from '../../components/ConfirmationFooter.uvue';
@@ -11,8 +12,6 @@ import MobileButton from '../../components/MobileButton.uvue'
 import FloatingActionButton from '../../components/FloatingActionButton.uvue'
 import { bindingUsesApiKey, isRequired } from '../../services/form-required.ts';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
-import LoadingIndicator from '../../components/LoadingIndicator.uvue';
-import AppIcon from '../../components/AppIcon.uvue'
 import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
 import PlatformIcon from './PlatformIcon.uvue'
 import CategoryIcon from '../../components/CategoryIcon.uvue'
@@ -69,12 +68,7 @@ const credentialPlaceholder = computed(() => {
   if (form.value.id) return '留空保留原凭证'
   return apiKeyBinding.value ? 'wrk-xxxxxxxx' : '选填'
 })
-const platformIndex = computed(() =>
-  Math.max(
-    0,
-    platforms.findIndex((item) => item.value === form.value.platform)
-  )
-)
+const platformOptions = platforms.map(item => ({ id: item.value, name: item.label }))
 let active = true
 let visible = false
 let verification = 0
@@ -165,8 +159,9 @@ function resetVerification() {
   verificationError.value = ''
   verifying.value = false
 }
-function selectPlatform(event) {
-  form.value.platform = platforms[Number(event.detail.value)].value
+function selectPlatform(platform: string) {
+  if (platform === form.value.platform) return
+  form.value.platform = platform
   form.value.accessToken = ''
   form.value.platformUsername = ''
   modalError.value = ''
@@ -354,7 +349,7 @@ function back() {
     >
       <view class="binding-editor-heading">
         <view class="binding-editor-identity">
-          <PlatformIcon v-if="form.id" :platform="form.platform" />
+          <PlatformIcon :platform="form.platform" />
           <text class="binding-editor-title" :class="themeClass('binding-editor-title')">{{ form.id ? currentPlatform.label : '绑定账号' }}</text>
         </view>
         <MobileButton
@@ -365,26 +360,8 @@ function back() {
         />
       </view>
       <text v-if="showHelp" class="binding-hint ui-mb-section" :class="themeClass('binding-hint')">{{ currentPlatform.hint }}</text>
-      <FormField v-if="!form.id" label="平台" :required="isRequired('binding', 'platform', form)">
-        <picker
-          :range="platforms"
-          range-key="label"
-          :value="platformIndex"
-          aria-label="平台"
-          :aria-required="isRequired('binding', 'platform', form)"
-          :disabled="saving"
-          :aria-disabled="saving"
-          @change="selectPlatform"
-        >
-          <view class="binding-input ui-px-card" :class="themeClass('binding-input')">
-            <view class="binding-editor-identity">
-              <PlatformIcon :platform="form.platform" />
-              <text class="binding-name" :class="themeClass('binding-name')">{{ currentPlatform.label }}</text>
-            </view>
-            <AppIcon name="ant-design:down-outlined" :size="14" />
-          </view>
-        </picker>
-      </FormField>
+      <CategoryField v-if="!form.id" label="平台" :required="isRequired('binding', 'platform', form)"
+        :options="platformOptions" :model-value="form.platform" :disabled="saving" @update:model-value="selectPlatform" />
       <FormField
         v-if="!apiKeyBinding"
         :label="form.platform === 'douban' ? '豆瓣账号 ID' : '账号 / 用户名'"
@@ -565,14 +542,6 @@ function back() {
   @include type-style('caption');
 
 }
-.binding-input {
-  min-height: $space-controlMin;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-
-  @include form-control.surface;
-}
 .binding-field {
   height: $space-controlMin;
 
@@ -591,7 +560,6 @@ function back() {
 .binding-action-dark {
   color: #b4b4bd;
 }
-.binding-input-dark,
 .binding-field-dark { @include form-control.dark; }
 .binding-edit,
 .binding-action { @include borderless-button; }

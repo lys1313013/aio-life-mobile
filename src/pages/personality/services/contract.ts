@@ -17,17 +17,28 @@ export function cbtiPayload(questions,answers,hiddenAnswers) {
   if(hidden.drink === 'coffee') {if(!hiddenAnswers.drinkAttitude) throw Error('请选择咖啡态度'); hidden.drinkAttitude=hiddenAnswers.drinkAttitude}
   return {answers:normalized,hiddenAnswers:hidden}
 }
+export const personalityDimensionCount = 15;
 export function vectorValue(value) {
-  const vector=typeof value === 'string' ? JSON.parse(value) : value
-  if(!Array.isArray(vector) || vector.length !== 15 || vector.some(value=>typeof value !== 'number' || ![0,1,2].includes(value))) throw Error('向量需要15项，每项只能为0/1/2（低/中/高）')
+  let vector = value
+  if (typeof value === 'string') {
+    try { vector = JSON.parse(value) } catch { throw Error('向量 JSON 格式有误，请检查括号和逗号') }
+  }
+  if(!Array.isArray(vector) || vector.length !== personalityDimensionCount || vector.some(value=>typeof value !== 'number' || ![0,1,2].includes(value))) throw Error('向量需要15项，每项只能为0/1/2（低/中/高）')
   return [...vector]
 }
 export function personalityPayload(form) {
   if(missingRequired('personality', form, 'code') || missingRequired('personality', form, 'name')) throw Error('请输入人格代码和名称')
   if(form.color && !/^#([\da-fA-F]{3}|[\da-fA-F]{6})$/.test(form.color)) throw Error('颜色必须为十六进制格式')
-  const result={code:form.code.trim(),name:form.name.trim(),vector:vectorValue(form.vector),isSpecial:!!form.isSpecial}
-  for(const key of ['motto','color','description','techStack','spirit']) if(form[key] != null) result[key]=form[key]
-  for(const key of ['strengths','weaknesses']) result[key]=Array.isArray(form[key]) ? form[key] : String(form[key] || '').split('\n').map(line=>line.trim()).filter(Boolean)
+  const result = {
+    code: form.code.trim(), name: form.name.trim(), vector: vectorValue(form.vector),
+    ...(form.isSpecial === undefined ? {} : { isSpecial: form.isSpecial }),
+  }
+  for(const key of ['motto','color','description','techStack','spirit']) if(form[key] !== undefined) result[key]=form[key] || null
+  for (const key of ['strengths', 'weaknesses']) {
+    const value = form[key]
+    if (value !== undefined) result[key] = value === null || Array.isArray(value)
+      ? value : String(value).split('\n').map(line => line.trim()).filter(Boolean)
+  }
   return result
 }
 export function shareText(result,site='') { const p=result.personality; return '我在 CBTI 程序员人格测试中测出了【'+p.code+' · '+p.name+'】！\n「'+(p.motto || '')+'」\n匹配度 '+result.similarity+'%'+(site ? '\n'+site : '') }

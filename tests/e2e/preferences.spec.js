@@ -2,7 +2,7 @@ const { waitForMotion } = require('./support/motion');
 const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures.js');
 async function setup(page) {
- const state={writes:[],fail:false,unlock:false,security:[] ,notifications:[],wechat:{enabled:false,bound:false,bizType:'LEETCODE_REMINDER',templateId:null}};
+ const state={writes:[],fail:false,unlock:false,security:[] ,notifications:[],wechat:{enabled:false,bound:false,bizType:'HOME_CARD_REMINDER',templateId:null}};
  await page.route(/^https?:\/\/[^/]+\/api\//, async route=>{
   const path=new URL(route.request().url()).pathname,method=route.request().method();
   let data=dashboardFixture(path);
@@ -290,7 +290,7 @@ test('H5显示微信渠道状态并引导到小程序，不调起原生订阅',a
  const state=await setup(page);
  await page.goto('/#/pages/profile-settings/notifications');
  await expect(page.getByText('暂未开通订阅消息',{exact:true})).toBeVisible();
- state.wechat={enabled:true,bound:false,bizType:'LEETCODE_REMINDER',templateId:'fixture-template'};
+ state.wechat={enabled:true,bound:false,bizType:'HOME_CARD_REMINDER',templateId:'fixture-template'};
  await page.reload();
  await expect(page.getByText('请先通过微信登录绑定当前账号',{exact:true})).toBeVisible();
  state.wechat.bound=true;
@@ -298,4 +298,66 @@ test('H5显示微信渠道状态并引导到小程序，不调起原生订阅',a
  await expect(page.getByText('请在微信小程序内订阅',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'订阅一次',exact:true})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'发送测试',exact:true})).toHaveCount(0);
+});
+
+test('首页概览提醒默认不选，跨卡保存、失败回退与重试互不影响', async ({ page, apiMock }) => {
+ const ok = data => ({ json: { code: 0, message: null, data } });
+ const cards = ['今日阅读', '今日运动', '扇贝单词', '多邻国', 'GitHub', '每日一题'].map((title, index) => ({
+  title, cardKey: 'overview.' + ['read','exercise','shanbay','duolingo','github','leetcode'][index], isEnabled: 0,
+ }));
+ const calls = [];
+ let release;
+ const gate = new Promise(resolve => { release = resolve; });
+ const write = index => async request => {
+  const body = request.postDataJSON();
+  calls.push([index, body]);
+  if (calls.length === 1) {
+   await gate;
+   return { json: { code: 1, message: '提醒保存失败' } };
+  }
+  cards[index].isEnabled = body.isEnabled;
+  return ok(cards[index]);
+ };
+ apiMock({
+  'GET /api/user/info': ok({ id: '9007199254740993', accountUsername: 'u_fixture' }),
+  'GET /api/auth/secondary-lock/menus': ok([]),
+  'GET /api/menu/all': ok([]),
+  'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+  'GET /api/notification/channels/feishu': ok({ configured:false, isEnabled:0 }),
+  'GET /api/notification/channels/wechat-mini': ok({ enabled:false, bound:false, bizType:'HOME_CARD_REMINDER' }),
+  'GET /api/notification/preferences': ok(['首页卡片提醒', '新反馈通知', '反馈回复通知'].map((description, index) => ({
+    description, bizType:['HOME_CARD_REMINDER','FEEDBACK_ADMIN','FEEDBACK_REPLY'][index], visible:true,
+    channels:['STATION','EMAIL','FEISHU',...(index ? [] : ['WECHAT_MINI'])].map(channel => ({channel,isEnabled:channel==='WECHAT_MINI'?0:1})),
+  }))),
+  'GET /api/notification/home-cards': () => ok(cards),
+  'PUT /api/notification/home-cards/overview.read': write(0),
+  'PUT /api/notification/home-cards/overview.exercise': write(1),
+ });
+ await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'fixture'));
+ await page.goto('/#/pages/profile-settings/notifications');
+ const read = page.getByRole('switch',{ name:'今日阅读未完成提醒' });
+ const exercise = page.getByRole('switch',{ name:'今日运动未完成提醒' });
+ await expect(read).not.toBeChecked();
+ await read.click();
+ await expect(read).toBeChecked();
+ await expect.poll(() => calls.length).toBe(1);
+ await read.click();
+ await exercise.click();
+ await expect(exercise).toBeChecked();
+ await expect.poll(() => calls.length).toBe(2);
+ release();
+ await expect(read).not.toBeChecked();
+ await expect(exercise).toBeChecked();
+ await read.click();
+ await expect.poll(() => cards[0].isEnabled).toBe(1);
+ expect(calls).toEqual([[0,{isEnabled:1}],[1,{isEnabled:1}],[0,{isEnabled:1}]]);
+ for (const width of [390,820,1440]) for (const mode of ['light','dark']) {
+  await page.setViewportSize({width,height:1280});
+  await page.evaluate(value => localStorage.setItem('aio-life-mobile.theme.v1',value), mode);
+  await page.reload();
+  await expect(read).toBeChecked();
+  await expect(exercise).toBeChecked();
+  await expect(page.getByText('反馈回复通知',{exact:true})).toBeVisible();
+  await page.screenshot({path:`artifacts/home-card-reminders/${width}-${mode}.png`,animations:'disabled'});
+ }
 });

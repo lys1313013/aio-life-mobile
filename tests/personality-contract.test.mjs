@@ -14,3 +14,10 @@ test('CBTI逐题校验，非coffee不传陈旧态度，coffee需要第二隐藏�
 test('15维向量只允许数字0/1/2，管理员字段完整且过滤元数据',()=>{const vector=Array(15).fill(1);assert.deepEqual(vectorValue(JSON.stringify(vector)),vector);assert.throws(()=>vectorValue(Array(15).fill('1')),/15项/);assert.throws(()=>vectorValue(Array(14).fill(1)),/15项/);const payload=personalityPayload({id,code:' CODE ',name:'演示',vector,strengths:'一\n 二 ',weaknesses:'三',isSpecial:true,userId:'99'});assert.deepEqual(payload.strengths,['一','二']);assert.deepEqual(payload.weaknesses,['三']);assert.equal('imageObject' in payload,false);assert.equal('userId' in payload,false);assert.equal('id' in payload,false)})
 test('注册和重置严格密码确认，提交不包含确认/客户端字段',()=>{const form={username:'demo',email:'demo@example.test',password:'fixture-secret',confirmPassword:'fixture-secret',code:'123456',remember:true};assert.deepEqual(authPayload('register',form),{username:'demo',email:'demo@example.test',password:'fixture-secret',code:'123456'});assert.equal('username' in authPayload('reset',form),false);assert.throws(()=>authPayload('reset',{...form,confirmPassword:'different'}),/不一致/);assert.throws(()=>authPayload('register',{...form,email:'broken'}),/邮箱/)})
 test('分享文案保留人格和匹配度',()=>{assert.match(shareText({personality:{code:'CODE',name:'演示',motto:'格言'},similarity:90},'https://example.test'),/CODE · 演示.*\n「格言」\n匹配度 90%\nhttps:\/\/example.test/)})
+
+test('人格保存区分未提供、清空和 false', () => {
+  const form = { code: 'SUDO', name: '示例', vector: Array(15).fill(0) }
+  assert.deepEqual(personalityPayload(form), form)
+  assert.deepEqual(personalityPayload({ ...form, motto: '', spirit: null, strengths: '', isSpecial: false }),
+    { ...form, motto: null, spirit: null, strengths: [], isSpecial: false })
+})

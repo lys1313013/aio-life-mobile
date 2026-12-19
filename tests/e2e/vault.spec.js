@@ -96,9 +96,9 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) tes
  await expect(form).toHaveCount(0);
  await card.focus();await page.keyboard.press('Enter');
  await expect(form.locator('[aria-label="账号"] input')).toHaveValue('fixture-user');
- await expect(form.locator('[aria-label="备注"] textarea')).toHaveValue('fixture-remark');await form.locator('[aria-label="密码"] input').fill('changed-fixture');await form.getByRole('button',{name:'保存',exact:true}).click();
+ await expect(form.locator('[aria-label="备注"] textarea')).toHaveValue('fixture-remark');await remark.fill('');await form.locator('[aria-label="密码"] input').fill('changed-fixture');await form.getByRole('button',{name:'保存',exact:true}).click();
  await expect(form.getByRole('alert')).toContainText('保存失败');await expect(form.locator('[aria-label="密码"] input')).toHaveValue('changed-fixture');fail=false;await form.locator('[aria-label="收藏密码"]').click();await form.getByRole('button',{name:'保存',exact:true}).click();await expect(form).toHaveCount(0);
- expect(writes).toHaveLength(2);expect(decrypt(writes.at(-1).password)).toBe('changed-fixture');expect(writes.at(-1).salt).toBe(salt);expect(writes.at(-1).username).toBe('fixture-user');
+ expect(writes).toHaveLength(2);expect(writes.at(-1).remark).toBeNull();expect(decrypt(writes.at(-1).password)).toBe('changed-fixture');expect(writes.at(-1).salt).toBe(salt);expect(writes.at(-1).username).toBe('fixture-user');
  await expect(card.getByRole('img',{name:'已收藏',exact:true})).toBeVisible();
  await page.goto('/#/pages/life/index');await page.goto('/#/pages/vault/index');await expect(page.getByRole('button',{name:'解锁',exact:true})).toBeVisible();await expect(page.getByText('fixture-user',{exact:true})).toHaveCount(0);
  await card.click();await unlock.locator('[aria-label="主密码"] input').fill(master);await unlock.getByRole('button',{name:'解锁',exact:true}).click();await expect(form).toBeVisible();
