@@ -18,9 +18,11 @@ export function goalPayload(form, preview = false) {
   if (!preview && missingRequired('goal', form, 'title')) throw new Error('请输入目标标题')
   if (!Number.isInteger(Number(form.type)) || form.type < 1 || form.type > 10) throw new Error('请选择目标类型')
   if (!statuses.includes(form.status)) throw new Error('请选择目标状态')
-  const payload = { ...form, title: form.title.trim(), type: Number(form.type), tags: tagsList(form.tags) }
+  const payload = { ...form, title: form.title.trim(), type: Number(form.type) }
+  if (form.tags != null) payload.tags = tagsList(form.tags)
   if (form.id) payload.id = recordId(form.id)
   for (const key of ['targetValue', 'currentValue']) {
+    if (form[key] === undefined) continue
     if (form[key] === '' || form[key] == null) payload[key] = null
     else { const value = Number(form[key]); if (!Number.isFinite(value) || value < 0 || value > 999999999999.99 || !/^\d+(?:\.\d{1,2})?$/.test(String(value))) throw new Error('目标值和当前值必须为非负数，最多两位小数'); payload[key] = value }
   }
@@ -53,10 +55,25 @@ export function goalDateRange(type, now = new Date()) {
 export function memberPayload(form) {
   if (missingRequired('member', form)) throw new Error('请输入会员名称和到期日期')
   if (form.startDate && form.expiryDate < form.startDate) throw new Error('到期日期不能早于开通日期')
-  const payload = { ...form, name: form.name.trim(), autoRenew: Number(form.autoRenew || 0) }
-  if (Object.prototype.hasOwnProperty.call(form, 'providerId')) payload.providerId = form.providerId ? recordId(form.providerId) : null
+  const payload = { ...form, name: form.name.trim() }
+  if (!form.id || form.autoRenew !== undefined) payload.autoRenew = Number(form.autoRenew ?? 0)
+  if (!form.id || form.isPinned !== undefined) payload.isPinned = form.isPinned === 1 ? 1 : 0
+  if (form.providerId !== undefined) payload.providerId = form.providerId ? recordId(form.providerId) : null
   if (form.id) payload.id = recordId(form.id)
-  for (const key of ['price', 'monthlyAmount']) { if (form[key] === '' || form[key] == null) payload[key] = null; else { const number = Number(form[key]); if (!Number.isFinite(number) || number < 0) throw new Error('金额必须为非负数字'); payload[key] = number } }
+  for (const key of ['provider', 'remark', 'startDate']) {
+    if (form[key] === '') payload[key] = null
+  }
+  for (const key of ['price', 'monthlyAmount']) {
+    if (form[key] === undefined) continue
+    if (form[key] === '' || form[key] === null) {
+      if (form.id && key === 'monthlyAmount') delete payload[key]
+      else payload[key] = null
+      continue
+    }
+    const number = Number(form[key])
+    if (!Number.isFinite(number) || number < 0) throw new Error('金额必须为非负数字')
+    payload[key] = number
+  }
   return payload
 }
 export function addMonthsClamped(date, months) {

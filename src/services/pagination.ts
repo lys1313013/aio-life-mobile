@@ -24,3 +24,12 @@ export function mergePageItems<T extends { id: string }>(previous: T[], incoming
   }
   return result
 }
+
+// 依据实际合并后的条数判定末页，不能用页码乘 pageSize 估算已加载数量。
+export function mergePageResult<T extends { id: string }>(
+  previous: T[], result: { items: T[]; total?: number | null },
+) {
+  const total = readPageTotal(result.total)
+  const items = mergePageItems(previous, result.items)
+  return { items, total, hasMore: hasMorePageItems(items.length, total, result.items.length === 0) }
+}

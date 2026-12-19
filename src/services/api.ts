@@ -20,7 +20,7 @@ export function apiUrl(path: string) {
   return baseURL + path
 }
 
-export function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'GET', data: any = null, authenticated = true, tokenOverride: string | null = null, unlockAttempt = false, timeoutMs = 15000): Promise<T> {
+export function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'GET', data: any = null, authenticated = true, tokenOverride: string | null = null, unlockAttempt = false, timeoutMs = 60000): Promise<T> {
   const token = tokenOverride != null ? tokenOverride : (authenticated ? session.token : '')
   const navigationRevision = unlockNavigationRevision()
   const sessionToken = session.token
@@ -39,7 +39,7 @@ export function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELET
       }
       return false
     }
-    // 只重试传输失败，业务解包、解锁和成功后的缓存更新仍只执行一次。
+    // 仅 GET 遇到非超时网络故障或 HTTP 5xx 时退避重试。
     const retry = () => {
       if (method !== 'GET' || retries >= 5) return false
       const delay = 1000 * 2 ** retries
@@ -98,10 +98,20 @@ export function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELET
           },
           fail: (error) => {
             if (rejectStaleSession()) return
-            if (/abort|cancel/i.test(error.errMsg || '')) {
+            const message = error.errMsg || ''
+            if (/abort|cancel/i.test(message)) {
               const cancelled = new Error('请求已取消')
               cancelled.name = 'RequestCancelledError'
               reject(cancelled)
+              return
+            }
+            let timedOut = /timed?\s*out|超时/i.test(message)
+            // H5 的 XHR 网络错误和超时都可能返回 5，只有超时会带 timeout。
+            // #ifndef WEB
+            timedOut = timedOut || error.errCode === 5
+            // #endif
+            if (timedOut) {
+              reject(new Error('请求超时，请重试'))
               return
             }
             if (retry()) return

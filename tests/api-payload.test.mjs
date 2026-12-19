@@ -6,7 +6,16 @@ import { transform } from 'esbuild'
 const source = await readFile(new URL('../src/services/api-payload.ts', import.meta.url), 'utf8')
 const code = (await transform(source, { loader: 'ts', format: 'esm' })).code
 const payloadUrl = 'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
-const { minimalRequestPayload, pickQuery } = await import(payloadUrl)
+const { changedFields, minimalRequestPayload, pickQuery } = await import(payloadUrl)
+
+test('局部更新不回写未动字段，清空和零值能穿过请求白名单', () => {
+  const before = { name: '设备', purchasePrice: 1, endDate: '2026-01-01', rating: 1 }
+  const changes = changedFields(before, { name: '设备', purchasePrice: 0, endDate: null, rating: undefined })
+  assert.deepEqual(minimalRequestPayload('/device/1', 'PUT', changes), { purchasePrice: 0, endDate: null })
+  assert.deepEqual(changedFields({ items: [{ a: 1, b: 2 }] }, { items: [{ b: 2, a: 1 }] }), {})
+  assert.deepEqual(changedFields({ items: [1], enabled: true }, { items: [], enabled: false }), { items: [], enabled: false })
+  assert.deepEqual(minimalRequestPayload('/timeRecord/1', 'PUT', { exercises: [null] }), { exercises: [null] })
+})
 
 test('时迹更新保留明细字符串ID、零次数及清空描述，新增项无ID且剔除归属审计字段', () => {
   const exercises = [

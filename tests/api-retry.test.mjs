@@ -1,8 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { transform } from 'esbuild'
 
+const require = createRequire(import.meta.url)
+const { preprocess } = require('@dcloudio/uni-cli-shared/lib/preprocess')
+const { initScopedPreContext } = require('@dcloudio/uni-cli-shared/dist/preprocess/context.js')
 const moduleUrl = code => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
 async function sourceModule(path) {
   const source = await readFile(new URL(path, import.meta.url), 'utf8')
@@ -38,10 +42,15 @@ const invalidateHomeAfterWrite = () => {};
 const invalidatePageAfterWrite = () => {};
 const invalidateMenuAccessCache = () => { fixture.invalidations++; };
 `
-const compiled = (await transform(prelude + source.replace(/^import .*\n/gm, '').replaceAll('import.meta.env', '{}'), { loader: 'ts', format: 'esm' })).code
+const compiled = new Map()
 let instance = 0
-async function harness(handle) {
-  const api = await import(moduleUrl(compiled) + '#' + instance++)
+async function harness(handle, platform = 'h5') {
+  if (!compiled.has(platform)) {
+    const context = initScopedPreContext(platform, {}, platform === 'app' ? 'app-android' : undefined, true).preUVueContext
+    const script = preprocess(source, context, { type: 'js' }).replace(/^import .*\n/gm, '').replaceAll('import.meta.env', '{}')
+    compiled.set(platform, moduleUrl((await transform(prelude + script, { loader: 'ts', format: 'esm' })).code))
+  }
+  const api = await import(compiled.get(platform) + '#' + instance++)
   api.fixture.handle = handle
   return { ...api, tick: () => { assert.ok(api.fixture.timers.length); api.fixture.timers.shift()() } }
 }
@@ -61,8 +70,7 @@ test('周报详情重试保持原消息 ID', async () => {
 
 for (const [label, fail] of [
   ['500', response(500)], ['502', response(502)], ['503', response(503)],
-  ['网络失败', options => options.fail({ errMsg: 'request:fail network error' })],
-  ['超时', options => options.fail({ errMsg: 'request:fail timeout' })],
+  ['H5 网络失败', options => options.fail({ errCode: 5, errMsg: 'request:fail' })],
 ]) {
   test(`GET ${label} 后成功：保留参数、超时和字符串 ID，只解包及通知一次`, async () => {
     const { request, fixture, tick } = await harness(fail)
@@ -89,9 +97,39 @@ for (const [label, fail] of [
   })
 }
 
+for (const [platform, error] of [
+  ['h5', { errCode: 5, errMsg: 'request:fail timeout' }],
+  ['mp-weixin', { errMsg: 'request:fail timeout' }],
+  ['app', { errCode: 5, errMsg: 'request:fail' }],
+  ['app', { errMsg: 'request:fail Connection timed out' }],
+  ['app', { errMsg: '请求超时' }],
+]) {
+  test(`${platform} GET 超时立即返回错误且不重试（${error.errMsg}）`, async () => {
+    const { request, fixture } = await harness(options => options.fail(error), platform)
+    await assert.rejects(request('/life-footprints'), /请求超时，请重试/)
+    assert.equal(fixture.calls.length, 1)
+    assert.equal(fixture.calls[0].timeout, 60000)
+    assert.deepEqual(fixture.delays, [])
+  })
+}
+
+test('GET 在重试中超时立即停止，允许手动重新请求', async () => {
+  const { request, fixture, tick } = await harness(response(503))
+  const path = '/life-footprints/map/config'
+  const pending = request(path)
+  fixture.handle = options => options.fail({ errMsg: 'request:fail timeout' })
+  tick()
+  await assert.rejects(pending, /请求超时/)
+  assert.equal(fixture.calls.length, 2)
+  assert.deepEqual(fixture.delays, [1000])
+  assert.equal(fixture.timers.length, 0)
+  fixture.handle = ok
+  await request(path)
+  assert.equal(fixture.calls.length, 3)
+})
+
 for (const [label, fail, message] of [
   ['503', response(503), /服务暂时不可用/],
-  ['超时', options => options.fail({ errMsg: 'request:fail timeout' }), /连接失败/],
   ['网络失败', options => options.fail({ errMsg: 'request:fail network error' }), /连接失败/],
 ]) {
   test(`GET ${label} 持续失败：最多六次尝试，按 1、2、4、8、16 秒退避后拒绝`, async () => {
@@ -101,6 +139,7 @@ for (const [label, fail, message] of [
     for (let i = 0; i < 5; i++) { assert.equal(fixture.calls.length, i + 1); tick() }
     await rejected
     assert.equal(fixture.calls.length, 6)
+    assert.ok(fixture.calls.every(call => call.timeout === 60000))
     assert.deepEqual(fixture.delays, [1000, 2000, 4000, 8000, 16000])
     assert.equal(fixture.timers.length, 0)
     assert.equal(fixture.updates, 0)
@@ -125,6 +164,7 @@ test('非 GET 的服务器故障和网络失败均不重发', async () => {
       const { request, fixture } = await harness(fail)
       await assert.rejects(request('/tasks/1', method))
       assert.equal(fixture.calls.length, 1)
+      assert.equal(fixture.calls[0].timeout, 60000)
       assert.equal(fixture.timers.length, 0)
     }
   }

@@ -108,3 +108,17 @@ for (const [kind, file] of targets) {
     assert.equal(calls, 3);
   });
 }
+
+test('短页和跨页重复项按实际合并数量继续，已读完或空页才结束', () => {
+  const { mergePageResult } = pagination;
+  const first = mergePageResult([], { items: [{ id: '81', name: '旧' }], total: 3 });
+  assert.equal(first.hasMore, true);
+  const next = mergePageResult(first.items, { items: [{ id: '81', name: '新' }, { id: '82' }], total: 3 });
+  assert.equal(next.hasMore, true);
+  assert.deepEqual(next.items, [{ id: '81', name: '新' }, { id: '82' }]);
+  assert.equal(mergePageResult(next.items, { items: [{ id: '83' }], total: 3 }).hasMore, false);
+  const unknown = mergePageResult(next.items, { items: [{ id: '83' }], total: null });
+  assert.equal(unknown.hasMore, true);
+  assert.equal(mergePageResult(unknown.items, { items: [], total: null }).hasMore, false);
+  assert.throws(() => mergePageResult(unknown.items, { items: [], total: '3' }), /列表读取失败/);
+});
