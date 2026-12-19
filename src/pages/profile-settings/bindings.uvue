@@ -13,7 +13,7 @@ import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import AppIcon from '../../components/AppIcon.uvue'
 import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
-import PlatformIcon from '../../components/PlatformIcon.uvue'
+import PlatformIcon from './PlatformIcon.uvue'
 import CategoryIcon from '../../components/CategoryIcon.uvue'
 import { isDark, themeClass } from '../../services/theme.ts'
 import { computed, nextTick, ref } from 'vue'

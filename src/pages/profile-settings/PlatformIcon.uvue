@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import CategoryIcon from './CategoryIcon.uvue'
-import { isDark } from '../services/theme.ts'
+import CategoryIcon from '../../components/CategoryIcon.uvue'
+import { isDark } from '../../services/theme.ts'
+import csdnIcon from './static/csdn.png'
+import shanbayIcon from './static/shanbay.png'
 const props = defineProps<{ platform: string }>()
 const icon = computed(() => {
   if (props.platform === 'duolingo') return 'svg:duolingo'
@@ -28,7 +30,7 @@ const color = computed(() => {
     <image
       v-if="platform === 'csdn' || platform === 'shanbay'"
       class="platform-brand"
-      :src="'/static/platforms/' + platform + '.png'"
+      :src="platform === 'csdn' ? csdnIcon : shanbayIcon"
       mode="aspectFit"
     />
     <CategoryIcon
