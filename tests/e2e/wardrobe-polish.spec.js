@@ -1,4 +1,6 @@
 const { test, expect } = require('./support/test');
+const { stableBox } = require('./support/geometry');
+const spacing = require('../../src/styles/spacing.json');
 const { waitForMotion } = require('./support/motion');
 const fs = require('node:fs');
 const { setup } = require('./qa-records-fixtures');
@@ -14,6 +16,7 @@ const clothes = Array.from({ length: 6 }, (_, index) => ({
   fileId: index % 2 ? null : 'b3863ef5-d24e-4120-964e-9cc49f01c879', purchaseDate: '2026-10-01',
   remark: '适合日常通勤，可与深色长裤搭配。轻柔清洗，避免高温烘干。',
 }));
+const shirtPhoto = { contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><rect width="300" height="300" fill="#eae7df"/><path d="M106 62 63 90 31 147 76 170 94 134 92 247 208 247 206 134 224 170 269 147 237 90 194 62 172 77 128 77Z" fill="#faf8f2" stroke="#c2bcae" stroke-width="3"/><path d="M128 77 150 104 172 77M150 104V247" fill="none" stroke="#c2bcae" stroke-width="2"/><circle cx="156" cy="136" r="2" fill="#a89b88"/><circle cx="156" cy="168" r="2" fill="#a89b88"/></svg>' };
 function gate() { let release; const promise = new Promise(resolve => { release = resolve; }); return { promise, release }; }
 async function fixture(page) {
   await setup(page);
@@ -42,7 +45,7 @@ async function fixture(page) {
     } else data = state.rows.find(row => path.endsWith('/' + row.id));
     await route.fulfill({ json: { code: 0, data } });
   });
-  await page.route('**/api/file/preview/*', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><rect width="300" height="300" fill="#eae7df"/><path d="M106 62 63 90 31 147 76 170 94 134 92 247 208 247 206 134 224 170 269 147 237 90 194 62 172 77 128 77Z" fill="#faf8f2" stroke="#c2bcae" stroke-width="3"/><path d="M128 77 150 104 172 77M150 104V247" fill="none" stroke="#c2bcae" stroke-width="2"/><circle cx="156" cy="136" r="2" fill="#a89b88"/><circle cx="156" cy="168" r="2" fill="#a89b88"/></svg>' }));
+  await page.route('**/api/file/preview/*', route => route.fulfill(shirtPhoto));
   return state;
 }
 async function shot(page, name) {
@@ -96,7 +99,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.locator('.item-title')).toHaveCount(6);
     await page.getByRole('button', { name: '编辑衣物' + clothes[0].name, exact: true }).click();
     const dialog = page.locator('.record-edit-page');
-    await expect(dialog.locator('.edit-photo.goods-media')).toBeVisible();
+    await expect(dialog.locator('.navigation-title')).toHaveText('编辑衣物');
+    await expect(dialog.getByRole('button', { name: '预览衣物照片' })).toBeEnabled();
+    await expect(dialog.locator('.photo-image')).toBeVisible();
     await waitForMotion(page);
     await shot(page, `${width}-${theme}-edit`);
     await dialog.locator('[aria-label="名称"] input').fill('优化后衬衫');
@@ -115,13 +120,16 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await editSaved.click();
     await dialog.getByRole('button', { name: deleteLabel, exact: true }).click();
     const confirmation = page.getByRole('dialog', { name: deleteLabel, exact: true });
+    await expect(confirmation).toContainText('优化后衬衫');
+    await waitForMotion(page);
+    await shot(page, `${width}-${theme}-delete`);
     await confirmation.getByRole('button', { name: '确认', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect(editSaved).toHaveCount(0);
     expect(state.writes.at(-1)).toMatchObject({ method: 'DELETE', path: '/api/wardrobe/items/' + firstId });
     await page.getByRole('button', { name: '新增衣物', exact: true }).click();
     await expect(dialog).toHaveAccessibleName('新增衣物');
-    await expect(dialog.locator('.navigation-title')).toHaveText('新增');
+    await expect(dialog.locator('.navigation-title')).toHaveText('新增衣物');
     await expect(dialog.getByRole('button', { name: '保存', exact: true })).toHaveText('保存');
     await expect(dialog.getByRole('button', { name: '上传衣物照片', exact: true })).toBeVisible();
     await waitForMotion(page);
@@ -137,6 +145,92 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await category.getByRole('button', { name: '取消', exact: true }).click();
     expect(errors).toEqual([]);
   });
+  test(`编辑衣物 加载重试、图片与季节多选 ${width} ${theme}`, async ({ page, apiMock }) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 960 });
+    await page.emulateMedia({ colorScheme: theme });
+    await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'wardrobe-fixture'));
+    const record = { ...clothes[0], name: clothes[1].name, remark: clothes[0].remark.repeat(6) };
+    const detail = gate(), photo = gate();
+    const ok = data => ({ json: { code: 0, message: null, data } });
+    let reads = 0, previews = 0, saved;
+    apiMock({
+      'GET /api/user/info': ok({ id: '1', nickname: '模拟用户' }),
+      'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+      'GET /api/auth/secondary-lock/menus': ok([]),
+      'GET /api/wardrobe/categories': ok([{ id: '81', name: '上衣', parentId: '0', preset: true }]),
+      ['GET /api/wardrobe/items/' + firstId]: async () => {
+        await detail.promise;
+        return ++reads === 1 ? { json: { code: 1, message: '模拟详情失败' } } : ok(record);
+      },
+      ['GET /api/file/preview/' + record.fileId]: async () => {
+        await photo.promise;
+        return ++previews === 1 ? { status: 404 } : shirtPhoto;
+      },
+      ['PUT /api/wardrobe/items/' + firstId]: request => {
+        saved = request.postDataJSON();
+        return { json: { code: 1, message: '模拟保存失败' } };
+      },
+    });
+    try {
+      await page.goto('/#/pages/goods/wardrobe-edit?id=' + firstId);
+      const editor = page.getByRole('region', { name: '编辑衣物' });
+      const button = name => editor.getByRole('button', { name, exact: true });
+      const field = editor.locator('.photo-field');
+      const frame = field.locator('.photo-frame');
+      await expect(editor.getByRole('status', { name: '正在加载衣物详情' })).toBeVisible();
+      const before = await stableBox(field);
+      const preview = await stableBox(frame);
+      expect(preview).toMatchObject({ width: 120, height: 160 });
+      const formHeight = (await stableBox(editor.locator('.page-state'))).height;
+      await shot(page, `${width}-${theme}-editor-loading`);
+      detail.release();
+      await expect(editor.getByRole('alert')).toContainText('模拟详情失败');
+      await expect(button('保存')).toHaveCount(0);
+      await button('重试').click();
+      await expect(field.getByRole('status', { name: '正在加载衣物照片' })).toBeVisible();
+      expect(await stableBox(field)).toEqual(before);
+      expect(await stableBox(frame)).toEqual(preview);
+      expect((await stableBox(editor.locator('.page-state'))).height).toBe(formHeight);
+      photo.release();
+      await button('重试编辑照片').click();
+      await expect(button('预览衣物照片')).toBeEnabled();
+      expect(await stableBox(field)).toEqual(before);
+      expect(await stableBox(field.locator('.photo-image'))).toEqual(preview);
+      expect((await stableBox(button('更换照片'))).height).toBeGreaterThanOrEqual(spacing.controlMin);
+      await shot(page, `${width}-${theme}-long`);
+      await button('移除衣物照片').click();
+      await expect(button('上传衣物照片')).toBeEnabled();
+      expect(await stableBox(field)).toEqual(before);
+      expect(await stableBox(frame)).toEqual(preview);
+      const seasons = editor.getByRole('group', { name: '适用季节' }).getByRole('button');
+      await expect(seasons).toHaveCount(4);
+      const sizes = await Promise.all((await seasons.all()).map(option => option.boundingBox()));
+      for (const box of sizes) {
+        expect(box.y).toBe(sizes[0].y);
+        expect(box.width).toBeCloseTo(sizes[0].width, 0);
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(spacing.controlMin);
+      }
+      await button('适用季节春').click();
+      await button('适用季节冬').click();
+      await expect(button('适用季节春')).toHaveAttribute('aria-pressed', 'false');
+      await expect(button('适用季节冬')).toHaveAttribute('aria-pressed', 'true');
+      await button('购买日期').click();
+      const calendar = page.getByRole('dialog', { name: '购买日期日历' });
+      await expect(calendar.getByRole('button', { name: record.purchaseDate })).toHaveAttribute('aria-pressed', 'true');
+      await waitForMotion(page);
+      await shot(page, `${width}-${theme}-calendar`);
+      await calendar.getByRole('button', { name: '清除日期' }).click();
+      await expect(button('购买日期')).toHaveText('请选择日期');
+      await button('保存').click();
+      await expect(editor.getByRole('alert')).toContainText('模拟保存失败');
+      expect(saved).toMatchObject({ name: record.name, remark: record.remark, fileId: null, purchaseDate: null,
+        purchasePrice: record.purchasePrice, season: ['秋', '冬'] });
+    } finally {
+      detail.release();
+      photo.release();
+    }
+  });
+
   test(`衣柜优化 首载空单多与刷新 ${width} ${theme}`, async ({ page }) => {
     test.setTimeout(90000);
     await page.setViewportSize({ width, height: 900 }); await page.emulateMedia({ colorScheme: theme });

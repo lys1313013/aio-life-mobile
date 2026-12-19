@@ -10,7 +10,7 @@ const routes = [
 const ok = data => ({ json: { code: 0, message: null, data } });
 
 for (const route of routes) for (const theme of ['light', 'dark']) {
-  test(`独立表单的填充输入框和底部操作 ${route} ${theme}`, async ({ page, apiMock }) => {
+  test(`独立表单的输入框和底部操作 ${route} ${theme}`, async ({ page, apiMock }) => {
     await page.emulateMedia({ colorScheme: theme });
     await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'page-form-fixture'));
     apiMock({
@@ -39,7 +39,12 @@ for (const route of routes) for (const theme of ['light', 'dark']) {
       return [css.backgroundColor, css.borderTopColor, css.borderRadius].join('/');
     }))]);
     const background = theme === 'dark' ? 'rgb(39, 42, 48)' : 'rgb(242, 244, 247)';
-    expect(surfaces).toEqual([background + '/rgba(0, 0, 0, 0)/12px']);
+    if (route === 'goods/wardrobe-edit') {
+      const surface = theme === 'dark' ? 'rgb(28, 30, 34)/rgb(54, 57, 64)' : 'rgb(255, 255, 255)/rgb(216, 221, 228)';
+      expect(surfaces).toEqual([surface + '/10px']);
+    } else {
+      expect(surfaces).toEqual([background + '/rgba(0, 0, 0, 0)/12px']);
+    }
     await expect(cancel.locator('.mobile-button-pill-quiet')).toBeVisible();
     await expect(save.locator('.mobile-button-pill-primary')).toHaveCSS('background-color', theme === 'dark' ? 'rgb(32, 54, 84)' : 'rgb(234, 242, 255)');
     await expect(save.locator('.mobile-button-label')).toHaveCSS('color', theme === 'dark' ? 'rgb(168, 204, 255)' : 'rgb(31, 92, 203)');
