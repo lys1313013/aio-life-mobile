@@ -153,10 +153,9 @@ test('下拉刷新单一提示、包含过期与分类联动、保存后退回�
   const state = await prepare(page, undefined, { menuAfterStats: true });
   await expect(page.locator('.summary-amount')).toHaveText('¥1240.00');
   // 挂起两个接口，在同一刷新帧检查原生提示和保留的页面内容。
-  let finishRefresh;
-  const refreshGate = new Promise(resolve => { finishRefresh = resolve; });
+  let refreshGate = Promise.withResolvers();
   await page.route('**/api/membership/{list,stats}', async route => {
-    await refreshGate;
+    await refreshGate.promise;
     await route.fallback();
   });
   const spinner = page.locator('.uni-scroll-view-refresh__spinner');
@@ -170,7 +169,7 @@ test('下拉刷新单一提示、包含过期与分类联动、保存后退回�
     await expect(page.locator('.member-page-active .member-card')).toHaveCount(4);
     await expect(page.locator('.summary-amount')).toHaveText('¥1240.00');
     await page.screenshot({ path: 'artifacts/member-filters/pull-refresh.png' });
-  } finally { finishRefresh(); }
+  } finally { refreshGate.resolve(); }
   await expect(spinner).toHaveCount(0);
   await expiredSwitch(page).click();
   await expect(page.locator('.member-page-active .member-card')).toHaveCount(7);
@@ -182,8 +181,16 @@ test('下拉刷新单一提示、包含过期与分类联动、保存后退回�
   await expect(page.locator('.member-page-active .member-card')).toHaveCount(4);
   await tabs(page).nth(1).click();
   await page.locator('.member-page-active .member-card').click();
-  await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  refreshGate = Promise.withResolvers();
+  try {
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(page.getByRole('region', { name: '编辑订阅', exact: true })).toBeHidden();
+    await waitForMotion(page);
+    await expect(page.locator('.member-page-active .page-state')).toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('.member-page-active .member-status')).toHaveText('生效中');
+    await expect(page.locator('.member-page .loading-indicator-floating')).toHaveCount(0);
+    await page.screenshot({ path: 'artifacts/member-filters/return-refresh.png' });
+  } finally { refreshGate.resolve(); }
   await expect(tabs(page).first()).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.member-page-active .member-card')).toHaveCount(3);
   expect(state.writes.at(-1).id).toBe(records[0].id);
