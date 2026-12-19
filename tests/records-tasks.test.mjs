@@ -44,6 +44,46 @@ test('目标保留长 ID、父子关联、行动计划和标签，校验数值�
   assert.throws(() => goalPayload({ ...payload, targetValue: '-1' }), /非负数/)
   assert.throws(() => goalPayload({ ...payload, endDate: '2026-09-01 00:00:00' }), /结束时间/)
 })
+test('目标省略数量和标签时不写入默认值，显式清空与零值分别提交', () => {
+  const base = { id, title: '目标', type: 3, status: 'in_progress' }
+  const payload = goalPayload(base)
+  for (const key of ['currentValue', 'targetValue', 'tags']) assert.equal(Object.hasOwn(payload, key), false)
+  const cleared = goalPayload({ ...base, currentValue: 0, targetValue: '', tags: '', startDate: null, endDate: null })
+  assert.equal(cleared.currentValue, 0)
+  assert.equal(cleared.targetValue, null)
+  assert.deepEqual(cleared.tags, [])
+  assert.equal(cleared.startDate, null)
+  assert.equal(cleared.endDate, null)
+})
+const goals = await build({ entryPoints: ['src/pages/tasks/services/goal-changes.ts'], bundle: true, format: 'esm', write: false })
+const { goalDraft, goalUpdate } = await importSource(goals.outputFiles[0].text)
+const existingGoal = {
+  id, title: '模拟目标', type: 3, status: 'in_progress', parentId: '9223372036854775806', isPinned: 1,
+  startDate: '2026-10-01 00:00:00', endDate: '2026-10-31 23:59:59', currentValue: 2, targetValue: 10,
+  tags: '阅读，学习', progressMode: 'manual', targetOperator: 'gte',
+}
+test('目标编辑比较规范化快照，忽略未修改的进度、关联和日期，保留明确的清空及零值', () => {
+  const original = goalDraft(existingGoal)
+  const patch = changes => goalUpdate(original, goalPayload({ ...existingGoal, ...changes }))
+  assert.equal(patch({ currentValue: '2.00', tags: '阅读, 学习', description: '' }), null)
+  assert.deepEqual(patch({ title: ' 新标题 ' }), { id, title: '新标题' })
+  assert.deepEqual(patch({ startDate: null }), { id, startDate: null })
+  assert.deepEqual(patch({ endDate: null, currentValue: '0', targetValue: '', tags: '', isPinned: 0 }),
+    { id, endDate: null, currentValue: 0, targetValue: null, tags: [], isPinned: 0 })
+})
+test('自动目标仅上传已变化的查询字段，切换模式不回填旧进度', () => {
+  const query = {
+    progressMode: 'graphql', progressQuery: 'query P { progress { count } }', progressValuePath: 'progress.count',
+    progressVariables: '{}', progressVariableBindings: '{}',
+  }
+  const automatic = { ...existingGoal, ...query }
+  assert.deepEqual(goalUpdate(goalDraft(existingGoal), goalPayload(automatic)), { id, ...query })
+  const patch = changes => goalUpdate(goalDraft(automatic), goalPayload({ ...automatic, ...changes }))
+  assert.deepEqual(patch({ description: '修改说明' }), { id, description: '修改说明' })
+  assert.deepEqual(patch({ progressValuePath: 'progress.total' }), { id, progressValuePath: 'progress.total' })
+  assert.deepEqual(patch({ progressMode: 'manual' }), { id, progressMode: 'manual' })
+  assert.deepEqual(patch({ progressMode: 'manual', currentValue: '' }), { id, progressMode: 'manual', currentValue: null })
+})
 const model = await build({ entryPoints: ['src/services/task-model.ts'], bundle: true, format: 'esm', write: false })
 const { taskPayload, setPlan, setClock, newestFirst } = await importSource(model.outputFiles[0].text)
 const draft = { id, title: ' 模拟任务 ', version: 4, status: 0, isStarred: 0, priority: 0, projectId: null, steps: [] }

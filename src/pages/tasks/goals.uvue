@@ -155,7 +155,7 @@ const { isPinned, isPinning, togglePin } = useRecordPin(async (id, value) => {
         :actions-min-width="spacing.controlMin" manual :active="!!appliedKeyword" :loading="loading"
         @search="submitSearch" @dismiss="keyword = appliedKeyword" @back="uni.navigateBack()">
         <template #trailing-actions>
-          <FilterTrigger label="筛选目标" :open="filtersOpen" :active="hasFilters" @click="openFilters" />
+          <FilterTrigger navigation label="筛选目标" :open="filtersOpen" :active="hasFilters" @click="openFilters" />
         </template>
       </PageSearch>
       <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">

@@ -4,12 +4,14 @@ import RecordEditPage from '../../components/RecordEditPage.uvue';
 import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
 import { request } from '../../services/api.ts';
 import { refreshGoalRows } from '../../services/goal-progress.ts';
+import { goalDraft, goalUpdate } from './services/goal-changes.ts';
 import { queryVariables, readVariableValues, variableKind, variableSources, writeVariableValues } from './services/goal-query-variables.ts';
 import MobileSwitch from '../../components/MobileSwitch.uvue';
 import { computed, ref, watch } from 'vue';
 import AppIcon from '../../components/AppIcon.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import FormActions from '../../components/FormActions.uvue';
+import CategoryField from '../../components/CategoryField.uvue';
 import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import { isRequired } from '../../services/form-required.ts';
@@ -19,6 +21,7 @@ import { session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
 import { dateTime, goalDateRange, goalPayload, goalTypes, statuses, statusLabels, tagsText } from '../../services/records/contracts.ts';
 const form = ref<any>(null), saving = ref(false), formError = ref('');
+let original: ReturnType<typeof goalDraft> = {};
 const detailsOpen = ref(false);
 const previewing = ref(false), previewText = ref('');
 const variableValues = ref<any>({});
@@ -43,7 +46,7 @@ const detailSummary = computed(() => {
   if (!form.value) return '';
   return [form.value.description ? '描述' : '', form.value.content ? '行动计划' : '', form.value.tags ? '标签' : ''].filter(Boolean).join('、');
 });
-function clearForm() { source = null; form.value = null; }
+function clearForm() { source = null; form.value = null; original = {}; }
 const scope = createRecordScope(clear => { if (clear) clearForm(); });
 watch(() => session.token, clearForm, { flush: 'sync' });
 function open(item = null, pinned = false) {
@@ -68,6 +71,10 @@ function open(item = null, pinned = false) {
         endDate: null,
       };
   resetVariables();
+  if (item) {
+    try { original = goalDraft(queryForm()); }
+    catch (error) { original = goalDraft(form.value); formError.value = error.message; }
+  } else original = {};
 }
 function setType(label) {
   const type = goalTypes.indexOf(label) + 1;
@@ -86,13 +93,17 @@ function setTime(key, time) {
 async function save() {
   if (saving.value || previewing.value || !form.value) return;
   let payload;
-  try { payload = goalPayload(queryForm()); }
+  try {
+    const values = goalPayload(queryForm());
+    payload = values.id ? goalUpdate(original, values) : values;
+    if (!payload) { finish(); return; }
+  }
   catch (error) { formError.value = error.message; return; }
   saving.value = true;
   formError.value = '';
   try {
     const saved = await scope.wait(saveGoal(payload));
-    const [latest] = await scope.wait(refreshGoalRows([{ ...payload, ...saved, id: payload.id || saved.id }], request));
+    const [latest] = await scope.wait(refreshGoalRows([saved], request));
     source?.saved(latest);
     finish();
   } catch (error) {
@@ -169,7 +180,7 @@ async function load() {
           <text v-if="variableDefinition.error" role="alert" class="record-error ui-type-body">{{ variableDefinition.error }}</text>
           <view v-for="variable in variableDefinition.fields" :key="variable.name">
             <template v-if="variableValues[variable.name]">
-              <FormField v-if="variable.type.replaceAll('!', '') === 'String'" :label="variable.name + '来源'" kind="selector" :model-value="sourceLabel(variable)" :options="variableSources.map(source => source.label)" @update:model-value="selectSource(variable, $event)" />
+              <CategoryField v-if="variable.type.replaceAll('!', '') === 'String'" :label="variable.name + '来源'" :model-value="sourceLabel(variable)" :options="variableSources.map(source => source.label)" @update:model-value="selectSource(variable, $event)" />
               <template v-if="variableValues[variable.name].source === 'fixed'">
                 <FormField v-if="variableKind(variable) === 'boolean'" :required="variable.required" :label="variable.name" kind="selector" :model-value="variableValues[variable.name].value === 'true' ? '是' : variableValues[variable.name].value === 'false' ? '否' : ''" :options="['是', '否']" @update:model-value="variableValues[variable.name].value = $event === '是' ? 'true' : 'false'" />
                 <FormField v-else :required="variable.required" :label="variable.name" :kind="variableKind(variable) === 'json' ? 'textarea' : 'text'" :input-type="variableKind(variable) === 'number' ? 'digit' : 'text'" v-model="variableValues[variable.name].value" />
@@ -184,6 +195,7 @@ async function load() {
           ><FormField compact stretch
             label="开始日期"
             kind="date"
+            clear-label="清除日期"
             :model-value="form.startDate?.slice(0, 10) || ''"
             @update:model-value="setDate('startDate', $event)" /><FormField compact stretch
             label="开始时间"
@@ -195,6 +207,7 @@ async function load() {
           ><FormField compact stretch
             label="结束日期"
             kind="date"
+            clear-label="清除日期"
             :model-value="form.endDate?.slice(0, 10) || ''"
             @update:model-value="setDate('endDate', $event)" /><FormField compact stretch
             label="结束时间"

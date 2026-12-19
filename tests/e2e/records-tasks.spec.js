@@ -14,7 +14,7 @@ async function setup(page) {
       const body = request.postData() ? request.postDataJSON() : null
       state.writes.push({ path, method, body })
       if (state.failSave) return route.fulfill({ json: { code: 1, message: '模拟保存失败' } })
-      if (path === '/api/goals') { data = { ...body }; Object.assign(state.goals.find(g => g.id === body.id), body) }
+      if (path === '/api/goals') data = Object.assign(state.goals.find(g => g.id === body.id), body)
       else data = true
     }
     await route.fulfill({ json: { code: 0, data: data === undefined ? [] : data } })
@@ -39,11 +39,13 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.locator('[aria-label="保存"]').click()
     await expect(page.getByText('模拟保存失败', { exact: true })).toBeVisible()
     await expect(page.locator('[aria-label="标题"] input')).toHaveValue('模拟目标更新')
+    Object.assign(state.goals[0], { currentValue: 5, tags: ['同步修改'] })
     state.failSave = false
     await page.locator('[aria-label="保存"]').click()
     await expect(page.getByRole('region', { name: '编辑目标', exact: true })).toHaveCount(0)
     const write = state.writes.filter(w => w.path === '/api/goals').at(-1)
-    expect(write.body.id).toBe(id); expect(write.body.parentId).toBe('9223372036854775806'); expect(write.body.content).toBe('每日记录')
+    expect(write.body).toEqual({ id, title: '模拟目标更新' })
+    expect(state.goals[0]).toMatchObject({ currentValue: 5, tags: ['同步修改'], parentId: '9223372036854775806', content: '每日记录' })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   })
 }
@@ -66,6 +68,39 @@ async function board(page, mock, tasks, handlers = {}, route = '') {
   })
   await page.goto('/#/pages/tasks/todo' + route)
 }
+test('所属项目可搜索重名项目，关闭保留草稿，清空再选按 ID 保存', async ({ page, apiMock }, info) => {
+  const projects = [project(), project({ id: '9', name: '同名项目' }), project({ id: '10', name: '同名项目' })]
+  const writes = []
+  await board(page, apiMock, [task()], {
+    'GET /api/tasks/projects': ok({ items: projects, total: projects.length }),
+    ['PUT /api/tasks/' + id]: req => {
+      writes.push(req.postDataJSON())
+      return ok(task({ ...writes[0], version: 2 }))
+    },
+  }, '?taskId=' + id)
+  const editor = page.getByRole('region', { name: '编辑任务' })
+  const field = button(editor, '所属项目')
+  const picker = page.getByRole('dialog', { name: '选择所属项目', exact: true })
+  await input(editor, '任务名称').fill('测试草稿')
+  await field.click()
+  await expect(button(picker, '模拟计划')).toHaveAttribute('aria-pressed', 'true')
+  await button(picker, '关闭').click()
+  await expect(field).toContainText('模拟计划')
+  await field.click()
+  await button(picker, '不加入项目').click()
+  await expect(field).toContainText('不加入项目')
+  await field.click()
+  await input(picker, '搜索所属项目').fill('同名')
+  await expect(button(picker, '模拟计划')).toHaveCount(0)
+  await expect(button(picker, '同名项目 · 1')).toBeVisible()
+  await waitForMotion(page)
+  await page.screenshot({ path: info.outputPath('project-options.png') })
+  await button(picker, '同名项目 · 2').click()
+  await expect(field).toContainText('同名项目 · 2')
+  await button(editor, '保存').click()
+  await expect(editor).toHaveCount(0)
+  expect(writes[0]).toMatchObject({ title: '测试草稿', projectId: '9' })
+})
 test('任务状态按行乐观更新，阻止重复点击，失败只回退本行', async ({ page, apiMock }) => {
   let release
   const delay = new Promise(resolve => { release = resolve })
@@ -422,4 +457,45 @@ test('任务编辑取消保留项目、筛选和滚动位置，步骤草稿不�
   await row.click()
   await expect(input(editor, '步骤1')).toHaveValue('模拟步骤')
   expect(reads).toBe(1)
+})
+
+test('组合筛选先预览，关闭和取消重置都保留原搜索、阶段及筛选', async ({ page, apiMock }) => {
+  await board(page, apiMock, [
+    task({ title: '团队待办' }),
+    task({ id: '9', title: '团队归档', isStarred: 1, status: 2 }),
+    task({ id: '10', title: '个人待办', isStarred: 1 }),
+  ])
+  await expect(active(page)).toContainText('团队待办')
+  await button(page, '展开搜索').click()
+  await page.getByRole('searchbox', { name: '搜索任务' }).fill('团队')
+  await button(page, '已完成').click()
+  const trigger = button(page, '筛选与排序')
+  const sheet = page.getByRole('dialog', { name: '筛选', exact: true })
+  await expect(active(page)).toContainText('团队归档')
+  await trigger.click()
+  await button(sheet, '隐藏已完成').click()
+  await expect(button(sheet, '查看 1 项')).toBeVisible()
+  await expect(active(page)).toContainText('团队归档')
+  await button(sheet, '关闭筛选').click()
+  await expect(sheet).toHaveCount(0)
+  await expect(active(page)).toContainText('团队归档')
+  await expect(page.getByText('命中 2 / 3 项', { exact: true })).toBeVisible()
+  await trigger.click()
+  await expect(button(sheet, '隐藏已完成')).toHaveAttribute('aria-pressed', 'false')
+  await button(sheet, '只看关注').click()
+  await button(sheet, '查看 1 项').click()
+  await expect(page.getByText('命中 1 / 3 项', { exact: true })).toBeVisible()
+  await trigger.click()
+  await button(sheet, '重置').click()
+  await expect(button(sheet, '查看 3 项')).toBeVisible()
+  await button(sheet, '关闭筛选').click()
+  await expect(sheet).toHaveCount(0)
+  await expect(active(page)).toContainText('团队归档')
+  await expect(page.getByText('命中 1 / 3 项', { exact: true })).toBeVisible()
+  await trigger.click()
+  await expect(button(sheet, '只看关注')).toHaveAttribute('aria-pressed', 'true')
+  await button(sheet, '重置').click()
+  await button(sheet, '查看 3 项').click()
+  await expect(trigger).not.toHaveAttribute('aria-description')
+  await expect(page.getByText(/^命中 /)).toHaveCount(0)
 })

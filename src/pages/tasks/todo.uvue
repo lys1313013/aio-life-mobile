@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import HorizontalScroll from '../../components/HorizontalScroll.uvue'
 import { computed, reactive, ref, watch } from 'vue'
 import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app'
 import MobilePage from '../../components/MobilePage.uvue'
 import PageSearch from '../../components/PageSearch.uvue'
+import FilterTrigger from '../../components/FilterTrigger.uvue'
+import FilterSheet from '../../components/FilterSheet.uvue'
 import FloatingActionButton from '../../components/FloatingActionButton.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
 import PageState from '../../components/PageState.uvue'
@@ -33,11 +36,13 @@ import spacing from '../../styles/spacing.json'
 
 const tasks = ref<Task[]>([]), projects = ref<Project[]>([])
 const loading = ref(false), loaded = ref(false), refreshing = ref(false), error = ref('')
-const filters = reactive({ keyword: '', starred: false, hideDone: false, sort: false, compact: false })
+const defaultFilters = { keyword: '', starred: false, hideDone: false, sort: false, compact: false }
+const filters = reactive({ ...defaultFilters })
+const filterDraft = reactive({ ...defaultFilters })
 const filterRows = [
   { key: 'starred', label: '只看关注' }, { key: 'hideDone', label: '隐藏已完成' },
   { key: 'sort', label: '按计划日期排序' }, { key: 'compact', label: '隐藏卡片插画' },
-]
+] as const
 const searchOpen = ref(false), today = ref(todayDate())
 const selected = ref<string | null>('all'), lane = ref(0)
 const taskDraft = ref<TaskDraft | null>(null), projectDraft = ref<ProjectDraft | null>(null)
@@ -52,6 +57,7 @@ const title = computed(() => current.value?.name ?? (selected.value === null ? '
 const all = computed(() => selected.value === 'all' ? tasks.value : tasks.value.filter(t => t.projectId === selected.value))
 const solos = computed(() => tasks.value.filter(t => t.projectId === null).length)
 const visible = computed(() => matchTasks(all.value, filters))
+const previewCount = computed(() => panel.value === 'filter' ? matchTasks(all.value, filterDraft).length : 0)
 const filtering = computed(() => filters.starred || filters.hideDone || !!filters.keyword.trim())
 const summary = computed(() => '命中 ' + visible.value.length + ' / ' + all.value.length + ' 项')
 const showProjects = computed(() => selected.value === 'all' && projects.value.length > 0)
@@ -81,8 +87,17 @@ function changeLane(index: number) { if (pages.value[index]) lane.value = index 
 function firstMatch() {
   if (!pages.value[lane.value]?.count) lane.value = pages.value.find(page => page.count)?.status ?? 0
 }
-watch(() => [filters.keyword, filters.hideDone, filters.starred], firstMatch, { flush: 'sync' })
-function resetFilters() { Object.assign(filters, { keyword: '', starred: false, hideDone: false, sort: false, compact: false }) }
+// 组合筛选一次应用后再定位阶段，避免按中间状态跳页。
+watch(() => [filters.keyword, filters.hideDone, filters.starred], firstMatch)
+function openFilters() {
+  Object.assign(filterDraft, filters)
+  show('filter')
+}
+function resetDraft() { Object.assign(filterDraft, defaultFilters) }
+function applyFilters() {
+  Object.assign(filters, filterDraft)
+  show()
+}
 function notify(message: string) { uni.showToast({ title: message, icon: 'none' }) }
 function show(next: Panel = '') {
   panel.value = next
@@ -95,8 +110,7 @@ function visit(id: string | null, status?: number) {
   savedViews.set(selected.value, { lane: lane.value, filters: { ...filters } })
   const saved = savedViews.get(id)
   selected.value = id
-  if (saved) Object.assign(filters, saved.filters)
-  else resetFilters()
+  Object.assign(filters, saved?.filters || defaultFilters)
   lane.value = status ?? saved?.lane ?? 0
   limits.value = [batch, batch, batch]
   firstMatch()
@@ -131,7 +145,7 @@ const scope = createRecordScope(clear => {
   }
   if (clear) {
     savedViews.clear()
-    selected.value = 'all'; resetFilters()
+    selected.value = 'all'; Object.assign(filters, defaultFilters)
   }
 })
 onLoad(options => {
@@ -295,14 +309,14 @@ const formLabel = computed(() => panel.value === 'project' ? (projectDraft.value
 <template>
   <MobilePage :scroll-locked="true" :refresh-disabled="true">
     <view class="todo-page ui-page-body" @click="searchOpen = false">
-      <PageSearch v-model="filters.keyword" v-model:open="searchOpen" :title="title" back clearable label="搜索任务"
+      <PageSearch v-model="filters.keyword" v-model:open="searchOpen" :title="title" :local-title="selected !== 'all'" back clearable label="搜索任务"
         :actions-min-width="spacing.controlMin" @layout="pager?.measure()" @back="back">
         <template #trailing-actions>
-          <MobileButton label="筛选与排序" icon="ant-design:filter-outlined" :variant="filtering || filters.sort || filters.compact ? 'quiet' : 'ghost'" @click="show('filter')" />
+          <FilterTrigger navigation label="筛选与排序" :open="panel === 'filter'" :active="filtering || filters.sort || filters.compact" @click="openFilters" />
         </template>
       </PageSearch>
       <view v-if="showProjects" class="projects line ui-section" :class="themeClass('projects')">
-        <scroll-view class="project-scroll" scroll-x :show-scrollbar="false">
+        <HorizontalScroll class="project-scroll">
           <view class="strip ui-gap-sm">
             <view class="chip" role="button" aria-label="查看独立任务" @click="visit(null)">
               <text class="label" :class="themeClass('label')">独立任务 {{ solos }}</text>
@@ -312,7 +326,7 @@ const formLabel = computed(() => panel.value === 'project' ? (projectDraft.value
               <text class="label truncate" :class="themeClass('label')">{{ p.name }}</text>
             </view>
           </view>
-        </scroll-view>
+        </HorizontalScroll>
         <MobileButton label="新建项目" icon="ant-design:plus-outlined" variant="ghost" @click="editProject()" />
         <MobileButton label="管理项目" icon="lucide:settings-2" variant="ghost" @click="show('manage')" />
       </view>
@@ -374,16 +388,16 @@ const formLabel = computed(() => panel.value === 'project' ? (projectDraft.value
         </template>
       </CategoryPager>
 
-      <ModalMotion><AdaptiveModal v-if="panel === 'filter'" label="筛选与排序" show-close @close="show()">
-        <text class="heading" :class="themeClass('heading')">筛选与排序</text>
-        <view v-for="row in filterRows" :key="row.key" role="button" :aria-label="row.label" :aria-pressed="filters[row.key]" class="option" @click="filters[row.key] = !filters[row.key]">
+      <FilterSheet :open="panel === 'filter'" :confirm-label="'查看 ' + previewCount + ' 项'"
+        @close="show()" @reset="resetDraft" @apply="applyFilters">
+        <view v-for="row in filterRows" :key="row.key" role="button" :aria-label="row.label" :aria-pressed="filterDraft[row.key]" class="option"
+          tabindex="0" @click="filterDraft[row.key] = !filterDraft[row.key]"
+          @keydown.enter.prevent="filterDraft[row.key] = !filterDraft[row.key]"
+          @keydown.space.prevent="filterDraft[row.key] = !filterDraft[row.key]">
           <text class="label grow" :class="themeClass('label')">{{ row.label }}</text>
-          <AppIcon :name="filters[row.key] ? 'lucide:circle-check' : 'lucide:circle'" :color="filters[row.key] ? themePalette().accentColor : undefined" />
+          <AppIcon :name="filterDraft[row.key] ? 'lucide:circle-check' : 'lucide:circle'" :color="filterDraft[row.key] ? themePalette().accentColor : undefined" />
         </view>
-        <FormActions><template #secondary><MobileButton label="清空筛选" variant="ghost" @click="resetFilters" /></template>
-          <MobileButton :label="'查看 ' + visible.length + ' 项'" @click="show()" />
-        </FormActions>
-      </AdaptiveModal></ModalMotion>
+      </FilterSheet>
       <ModalMotion><AdaptiveModal v-if="panel === 'manage' || panel === 'assign' || panel === 'move'" :label="panel === 'manage' ? '管理项目' : panel === 'move' ? '移动任务' : '更改所属项目'" :busy="saving" :content-key="panel + formError + projects.length" show-close @close="show()">
         <text class="heading" :class="themeClass('heading')">{{ panel === 'manage' ? '我的项目 ' + projects.length : panel === 'move' ? '移动至' : '更改所属项目' }}</text>
         <template v-if="panel === 'move' && taskDraft">
@@ -459,7 +473,7 @@ const formLabel = computed(() => panel.value === 'project' ? (projectDraft.value
 .projects-dark, .banner-dark, .placeholder-dark { background-color: $theme-surface-dark; }
 .projects { padding: 0 $space-card; }
 .project-scroll, .column-scroll { flex: 1; min-width: 0; }
-.strip { flex-wrap: nowrap; }
+.strip { flex-wrap: nowrap; overflow: visible; }
 .chip { flex-shrink: 0; max-width: 200px; padding-right: $space-inline; }
 .truncate { flex-shrink: 1; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .mark, .thumb, .scene { align-items: center; justify-content: center; overflow: hidden; }

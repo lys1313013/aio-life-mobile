@@ -24,8 +24,7 @@ async function setup(page) {
       else {
         const body = request.postDataJSON();
         writes.push(body);
-        Object.assign(goals.find(goal => goal.id === body.id), body);
-        data = { ...body };
+        data = Object.assign(goals.find(goal => goal.id === body.id), body);
       }
     }
     await route.fulfill({ json: { code: 0, data: data === undefined ? [] : data } });
@@ -37,14 +36,14 @@ async function setup(page) {
   await expect(page.locator('.dashboard-scroll')).toBeVisible();
   await page.goto('/#/pages/tasks/goals');
   await expect(page.getByText('模拟跨年长期目标', { exact: true })).toBeVisible();
-  return writes;
+  return { writes, goals };
 }
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test('目标日期、折叠资料与固定操作栏 ' + width + ' ' + theme, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ colorScheme: theme });
-    const writes = await setup(page);
+    const { writes, goals } = await setup(page);
     const longCard = page.getByRole('button', { name: '编辑目标：模拟跨年长期目标', exact: true });
     await expect(longCard).toContainText('2026-10-25 ~ 2031-10-25');
     await expect(page.getByRole('button', { name: '编辑目标：模拟同年短期目标', exact: true })).toContainText('10-01 ~ 10-31');
@@ -65,8 +64,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await dialog.getByRole('textbox', { name: '标题', exact: true }).fill('模拟跨年长期目标已更新');
     await save.click();
     await expect(dialog).toHaveCount(0);
-    expect(writes.at(-1)).toMatchObject({ id, parentId: '9223372036854775806', description: '模拟目标描述', content: '模拟行动计划' });
-    expect(writes.at(-1).tags).toEqual(['阅读', '学习']);
+    expect(writes.at(-1)).toEqual({ id, title: '模拟跨年长期目标已更新' });
+    expect(goals[0]).toMatchObject({ id, parentId: '9223372036854775806', description: '模拟目标描述', content: '模拟行动计划', tags: ['阅读', '学习'] });
 
     await page.getByRole('button', { name: '编辑目标：模拟跨年长期目标已更新', exact: true }).click();
     await dialog.getByRole('button', { name: '补充资料', exact: true }).click();
@@ -76,5 +75,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(dialog.getByRole('button', { name: '取消', exact: true })).toBeInViewport();
     await page.screenshot({ path: path.join(output, width + '-' + theme + '-expanded.png') });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await dialog.getByRole('button', { name: '结束日期', exact: true }).click();
+    await page.getByRole('button', { name: '清除日期', exact: true }).click();
+    await save.click();
+    await expect(dialog).toHaveCount(0);
+    expect(writes.at(-1)).toEqual({ id, endDate: null });
   });
 }

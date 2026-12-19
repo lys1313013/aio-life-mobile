@@ -12,6 +12,7 @@ async function setup(page, apiMock, locks = []) {
   const state = { previewCalls: [], writes: [], refreshCalls: [], failRefresh: false, holdRefresh: null, previewFail: false };
   apiMock({
     'GET /api/user/info': reply({ id: '101', nickname: '模拟用户' }),
+    'GET /api/auth/secondary-lock/unlocks': reply({}),
     'GET /api/auth/secondary-lock/menus': reply(locks),
     'GET /api/menu/all': reply([
       { path: '/task/goal', meta: { menuId: 'goal-menu' } },
@@ -98,11 +99,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: info.outputPath('query-editor.png'), fullPage: true });
     await expect(dialog.getByRole('button', { name: '保存', exact: true })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await categoryName.fill('运动');
     await dialog.getByRole('button', { name: '保存', exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    expect(state.writes[0]).toMatchObject({ id: rows[1].id, progressMode: 'graphql', progressQuery: rows[1].progressQuery, progressValuePath: 'progress.date.countDistinct', targetOperator: 'gt' });
-    expect(state.writes[0].currentValue).toBeUndefined();
-    expect(JSON.parse(state.writes[0].progressVariables)).toEqual({ categoryName: '休息' });
+    expect(state.writes[0]).toEqual({ id: rows[1].id, progressVariables: JSON.stringify({ categoryName: '运动' }) });
     await expect(cards.nth(1)).toContainText('31%');
   });
 }
