@@ -3,6 +3,7 @@ const { stableBox } = require('./support/geometry');
 const { test, expect } = require('./support/test');
 const { setup, id } = require('./qa-records-fixtures.js');
 const spacing = require('../../src/styles/spacing.json');
+const palette = require('../../src/theme.json');
 const fs = require('node:fs');
 const cover = fs.readFileSync(
   require('node:path').join(__dirname, '../..', 'src/static/book.png'),
@@ -90,11 +91,30 @@ for (const kind of ['movie', 'read'])
           await expect(selected).toHaveAttribute('aria-pressed', 'true');
           await expect(firstPoster).not.toContainText(/想看|在看|看过|搁置|进行中/);
           await waitForMotion(page);
-          const [tabBox, posterBox, underlineBox] = await Promise.all([
-            stableBox(selected), stableBox(firstPoster), stableBox(tabs.locator('.category-underline-moving')),
+          const surface = tabs.locator('.category-glass-surface');
+          const [tabBox, posterBox, glass, lens, label, count] = await Promise.all([
+            stableBox(selected), stableBox(firstPoster), stableBox(surface), stableBox(tabs.locator('.category-glass-lens')),
+            stableBox(selected.locator('.category-tab-label')), stableBox(selected.locator('.category-tab-count')),
           ]);
           expect(posterBox.y - tabBox.y - tabBox.height).toBeCloseTo(spacing.section, 0);
-          expect(tabBox.y + tabBox.height - underlineBox.y - underlineBox.height).toBeCloseTo(spacing.micro, 0);
+          expect(tabBox.height).toBeGreaterThanOrEqual(spacing.controlMin);
+          expect(glass.height).toBe(spacing.compactRowMin + 2 * spacing.detail);
+          expect(glass.x).toBeCloseTo(tabBox.x, 0);
+          expect(glass.y + glass.height / 2).toBeCloseTo(tabBox.y + tabBox.height / 2, 0);
+          expect(glass.x + glass.width).toBeLessThanOrEqual(width - spacing.page);
+          expect(lens.x).toBeCloseTo(tabBox.x + spacing.detail, 0);
+          expect(lens.width).toBeCloseTo(tabBox.width - 2 * spacing.detail, 0);
+          expect(lens.height).toBe(spacing.compactRowMin);
+          expect(lens.y - glass.y).toBeCloseTo(spacing.detail, 0);
+          expect(label.y + label.height / 2 - count.y - count.height / 2).toBeCloseTo(spacing.tight, 0);
+          expect(count.height).toBeLessThan(label.height);
+          const channels = hex => hex.slice(1).match(/../g).map(pair => parseInt(pair, 16)).join(', ');
+          const rgb = hex => 'rgb(' + channels(hex) + ')';
+          await expect(selected.locator('.category-tab-count')).toHaveCSS('color', rgb(palette[theme].tabSelectedColor));
+          await expect(tabs.locator('.category-tab-count').last()).toHaveCSS('color', rgb(palette[theme].tabColor));
+          await expect(surface).toHaveCSS('backdrop-filter', 'blur(7px)');
+          await expect(surface).toHaveCSS('background-image', /radial-gradient.*linear-gradient/);
+          await expect(surface).toHaveCSS('background-color', `rgba(${channels(palette[theme].tabBackgroundColor)}, 0.34)`);
         }
         else await expect(page.locator('.shelf-label')).toHaveText(['在读', '读过', '想读', '搁置']);
         await expect(page.locator(kind === 'movie' ? '.library-date' : '.shelf-date').first()).toHaveText(
@@ -151,7 +171,7 @@ for (const kind of ['movie', 'read'])
         const searchButton = page.getByRole('button', { name: '展开搜索', exact: true });
         const search = await searchButton.boundingBox();
         const filter = page.getByRole('button', { name: kind === 'movie' ? '筛选观影' : '筛选阅读记录', exact: true });
-        const sheet = page.getByRole('dialog', { name: '快捷筛选', exact: true });
+        const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
         await expect(filter).toHaveAttribute('aria-expanded', 'false');
         await expect(sheet).toBeHidden();
         await expect(page.getByText('共 9 条', { exact: true })).toBeHidden();
@@ -238,10 +258,10 @@ for (const kind of ['movie', 'read'])
     const confirm = page.getByRole('dialog', { name: '删除记录', exact: true });
     await expect(confirm).toContainText('确定删除“模拟修改”？');
     state.fail = true;
-    await confirm.getByRole('button', { name: '确认', exact: true }).click();
+    await confirm.getByRole('button', { name: '确定', exact: true }).click();
     await expect(confirm).toContainText('模拟保存失败');
     state.fail = false;
-    await confirm.getByRole('button', { name: '确认', exact: true }).click();
+    await confirm.getByRole('button', { name: '确定', exact: true }).click();
     await expect(editor).toHaveCount(0);
     await expect(page.getByRole('button', { name: kind === 'movie' ? '编辑记录' : /^编辑《/ })).toHaveCount(8);
     expect(state.writes.at(-1).method).toBe('DELETE');
@@ -259,7 +279,7 @@ for (const kind of ['movie', 'read'])
     await search;
     await waitForMotion(page);
     const filter = page.getByRole('button', { name: kind === 'movie' ? '筛选观影' : '筛选阅读记录', exact: true });
-    const sheet = page.getByRole('dialog', { name: '快捷筛选', exact: true });
+    const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
     const ranking = sheet.getByRole('button', { name: '豆瓣 Top250', exact: true });
     const type = sheet.getByRole('button', { name: '电影', exact: true });
     const choice = kind === 'movie' ? type : ranking;
@@ -296,7 +316,7 @@ for (const kind of ['movie', 'read'])
     expect(query.get('pageSize')).toBe(kind === 'movie' ? '30' : '7');
     expect(query.getAll('statuses')).toEqual(['in_progress']);
     expect(query.get('rankingListId')).toBe('12');
-    await expect(page.locator('[role="dialog"][aria-label="快捷筛选"]')).toHaveCount(0);
+    await expect(page.locator('[role="dialog"][aria-label="筛选"]')).toHaveCount(0);
     await expect(filter).toHaveAttribute('aria-description', '已启用筛选');
     await page.screenshot({ path: info.outputPath('library-filter-active.png') });
 
@@ -333,7 +353,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await page.setViewportSize({ width, height: 850 });
     await page.emulateMedia({ colorScheme });
     await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'movie-skeleton-fixture'));
-    const totals = { in_progress: 3, not_started: 1, on_hold: 0, completed: 48 };
+    const totals = { in_progress: 3, not_started: 1, on_hold: 0, completed: 660 };
     const attempts = {};
     function gate() {
       let release;
@@ -385,6 +405,10 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
       await expect(placeholders).toHaveCount(9);
       lists.in_progress[0].release();
       await expect(cards).toHaveCount(3);
+      // 等进场遮罩撤下再操作，避免浏览器在过渡期间为点击目标滚动外层容器。
+      await waitForMotion(page);
+      const initialTabs = await stableBox(tabs);
+      expect(initialTabs.x).toBeCloseTo(spacing.page + Math.max(0, (width - spacing.contentMax) / 2), 0);
 
       await tabs.getByRole('button', { name: '已暂停，0 条', exact: true }).click();
       await expect(loading).toBeInViewport();
@@ -415,7 +439,18 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
       expect(loadedPoster.y).toBeCloseTo(loadingPoster.y, 0);
       expect(loadedPoster.height).toBeCloseTo(loadingPoster.height, 0);
 
-      await tabs.getByRole('button', { name: '已完成，48 条', exact: true }).click();
+      const completed = tabs.getByRole('button', { name: '已完成，660 条', exact: true });
+      await completed.click();
+      await expect(completed.locator('.category-tab-count')).toHaveText('660');
+      await waitForMotion(page);
+      const [target, lens, loadedTabs] = await Promise.all([
+        stableBox(completed), stableBox(tabs.locator('.category-glass-lens')), stableBox(tabs),
+      ]);
+      expect(loadedTabs.width).toBeCloseTo(initialTabs.width, 0);
+      expect(loadedTabs.x).toBeCloseTo(initialTabs.x, 0);
+      expect(loadedTabs.y).toBeCloseTo(initialTabs.y, 0);
+      expect(lens.x).toBeCloseTo(target.x + spacing.detail, 0);
+      expect(lens.width).toBeCloseTo(target.width - 2 * spacing.detail, 0);
       await expect(placeholders).toHaveCount(30);
       await expect.poll(async () => (await placeholders.first().boundingBox()).x).toBeCloseTo(loadedPoster.x, 0);
       await page.screenshot({ path: info.outputPath('movie-loading.png') });
@@ -479,8 +514,9 @@ test('观影状态各自分页，失败后在原状态重试', async ({ page, ap
   await expect(retry).toBeHidden();
   const completed = tabs.getByRole('button', { name: '已完成，2 条', exact: true });
   const notStarted = tabs.getByRole('button', { name: '未开始，1 条', exact: true });
-  const underline = tabs.locator('.category-underline-moving');
-  const [before, destination] = await Promise.all([stableBox(underline), stableBox(completed)]);
+  const lens = tabs.locator('.category-glass-lens');
+  const [before, destination] = await Promise.all([stableBox(lens), stableBox(completed)]);
+  const destinationX = destination.x + spacing.detail;
   const viewport = await stableBox(page.locator('.category-pager'));
   const firstDragX = Math.round(viewport.x + viewport.width * 0.7);
   const dragY = Math.round(viewport.y + 80);
@@ -488,19 +524,19 @@ test('观影状态各自分页，失败后在原状态重试', async ({ page, ap
   await page.mouse.down();
   await page.mouse.move(firstDragX - viewport.width / 3, dragY, { steps: 6 });
   try {
-    const during = await stableBox(underline);
-    expect(during.x).toBeCloseTo(before.x + (destination.x - before.x) / 3, 0);
+    const during = await stableBox(lens);
+    expect(during.x).toBeCloseTo(before.x + (destinationX - before.x) / 3, 0);
     await expect(completed).toHaveAttribute('aria-pressed', 'false');
     await page.mouse.move(firstDragX, dragY, { steps: 6 });
   } finally {
     await page.mouse.up();
   }
-  await expect.poll(async () => (await underline.boundingBox()).x).toBeCloseTo(before.x, 0);
+  await expect.poll(async () => (await lens.boundingBox()).x).toBeCloseTo(before.x, 0);
   await waitForMotion(page);
   await page.mouse.move(190, 460);
   for (let step = 0; step < 4; step++) await page.mouse.wheel(65, 0);
   await page.waitForFunction(() => {
-    const animation = document.querySelector('.category-underline-moving')?.getAnimations()
+    const animation = document.querySelector('.category-glass-lens')?.getAnimations()
       .find(item => item.transitionProperty === 'transform');
     if (!animation) return false;
     animation.pause();
@@ -508,11 +544,11 @@ test('观影状态各自分页，失败后在原状态重试', async ({ page, ap
     return true;
   });
   try {
-    const moving = await stableBox(underline);
+    const moving = await stableBox(lens);
     expect(moving.x).toBeGreaterThan(before.x);
-    expect(moving.x).toBeLessThan(destination.x);
+    expect(moving.x).toBeLessThan(destinationX);
   } finally {
-    await underline.evaluate(element => element.getAnimations().forEach(animation => animation.play()));
+    await lens.evaluate(element => element.getAnimations().forEach(animation => animation.play()));
   }
   await expect(completed).toHaveAttribute('aria-pressed', 'true');
   await expect(cards).toHaveCount(2);
@@ -548,8 +584,8 @@ test('观影状态各自分页，失败后在原状态重试', async ({ page, ap
     for (let step = 1; step <= 10; step++) {
       await contentTouch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: touchX + step * 22, y: dragY }] });
       if (step === 5) {
-        const during = await stableBox(underline);
-        expect(during.x).toBeLessThan(destination.x);
+        const during = await stableBox(lens);
+        expect(during.x).toBeLessThan(destinationX);
         expect(during.x).toBeGreaterThan(before.x);
         await expect(completed).toHaveAttribute('aria-pressed', 'true');
       }
@@ -561,7 +597,7 @@ test('观影状态各自分页，失败后在原状态重试', async ({ page, ap
   await expect(tabs.getByRole('button', { name: '进行中，32 条', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(cards).toHaveCount(32);
   await expect(cards.last()).toBeInViewport();
-  await expect.poll(async () => (await underline.boundingBox()).x).toBeCloseTo(before.x, 0);
+  await expect.poll(async () => (await lens.boundingBox()).x).toBeCloseTo(before.x, 0);
   const paused = tabs.getByRole('button', { name: '已暂停，0 条', exact: true });
   await paused.click();
   await expect(paused).toHaveAttribute('aria-pressed', 'true');

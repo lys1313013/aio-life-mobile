@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test');
+const { waitForMotion } = require('./support/motion');
 
 test('榜单封面首次按需下载，往返滚动沿用已加载的图片', async ({ page, apiMock }) => {
   const ok = data => ({ json: { code: 0, message: null, data } });
@@ -140,7 +141,7 @@ for (const media of ['movie', 'read']) {
     await expect(unfinishedSwitch).not.toBeChecked();
     await unfinishedSwitch.click();
     await expect(unfinishedSwitch).toBeChecked();
-    await filterDialog.getByRole('button', { name: '取消', exact: true }).click();
+    await filterDialog.getByRole('button', { name: '关闭筛选', exact: true }).click();
     await openFilter.click();
     await expect(unfinishedSwitch).not.toBeChecked();
     await unfinishedSwitch.click();
@@ -148,5 +149,18 @@ for (const media of ['movie', 'read']) {
     await expect(page.locator('.ranking-body:visible .work')).toHaveCount(200);
     await expect(page.locator('.ranking-body:visible .work .stamp')).toHaveCount(0);
     await expect(page.getByRole('button', { name: progress })).toBeVisible();
+    await openFilter.click();
+    await expect(unfinishedSwitch).toBeChecked();
+    for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
+      await page.setViewportSize({ width, height: 850 });
+      await page.emulateMedia({ colorScheme: theme });
+      await waitForMotion(page);
+      await filterDialog.screenshot({ path: info.outputPath(`filter-${width}-${theme}.png`) });
+    }
+    await filterDialog.getByRole('button', { name: '重置', exact: true }).click();
+    await expect(unfinishedSwitch).not.toBeChecked();
+    await expect(page.locator('.ranking-body:visible .work')).toHaveCount(200);
+    await filterDialog.getByRole('button', { name: '确定', exact: true }).click();
+    await expect(page.locator('.ranking-body:visible .work')).toHaveCount(250);
   });
 }

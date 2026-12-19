@@ -53,14 +53,18 @@ test('阅读书架的六本预览、榜单标识、刷新保留和分组返回',
   try {
     await page.goto('/#/pages/records/library?kind=read');
     const shelf = page.getByRole('group', { name: '读过', exact: true });
+    const featured = page.getByRole('group', { name: '在读', exact: true });
+    const wishlist = page.getByRole('group', { name: '想读', exact: true });
     const covers = shelf.locator('.shelf-cover');
     await expect(covers).toHaveCount(6);
     await expect(shelf.getByRole('status', { name: '正在加载封面', exact: true })).toHaveCount(6);
     const before = await covers.first().boundingBox();
+    const wishlistBefore = await wishlist.boundingBox();
     release();
     await expect(shelf.locator('.shelf-count')).toHaveText('10本');
     await expect(page.locator('.shelf-title')).toHaveCount(12);
     expect((await covers.first().boundingBox()).y).toBeCloseTo(before.y, 0);
+    expect((await wishlist.boundingBox()).y).toBeCloseTo(wishlistBefore.y, 0);
     await expect(page.locator('.shelf-rank-name')).toHaveText(Array(5).fill('豆瓣 Top250'));
     await expect(page.locator('.shelf-rank')).toHaveText(['No.156', 'No.163', 'No.170', 'No.171']);
     const unnumbered = page.getByRole('button', { name: '编辑《' + titles[1] + '》', exact: true });
@@ -90,6 +94,29 @@ test('阅读书架的六本预览、榜单标识、刷新保留和分组返回',
         await page.emulateMedia({ colorScheme: theme });
         await expect(page.locator('.library-page')).toHaveClass(theme === 'dark' ? /library-page-dark/ : /^(?!.*library-page-dark)/);
         await expect(pendingImage).toBeVisible();
+        for (const group of [featured, shelf, wishlist]) {
+          await expect(group.locator('.shelf-label')).toHaveCSS('color',
+            theme === 'light' ? 'rgb(0, 0, 0)' : 'rgb(238, 238, 239)');
+        }
+        const large = await featured.locator('.shelf-cover').evaluateAll(nodes =>
+          nodes.map(node => node.getBoundingClientRect().toJSON()));
+        expect(large).toHaveLength(3);
+        expect(large.every(box => box.top === large[0].top)).toBe(true);
+        expect((await featured.locator('.shelf-title').first().boundingBox()).y).toBeGreaterThan(large[0].bottom);
+        const timeline = await shelf.locator('.shelf-book').evaluateAll(rows => rows.map(row => {
+          const box = selector => row.querySelector(selector).getBoundingClientRect();
+          return { date: box('.shelf-date').right, dot: box('.shelf-dot').left,
+            cover: box('.shelf-cover').toJSON(), title: box('.shelf-title').left };
+        }));
+        for (const [index, row] of timeline.entries()) {
+          expect(row.date).toBeLessThan(row.dot);
+          expect(row.dot).toBe(timeline[0].dot);
+          expect(row.dot).toBeLessThan(row.cover.left);
+          expect(row.cover.right).toBeLessThan(row.title);
+          expect(row.cover.width).toBeLessThan(large[0].width);
+          if (index) expect(row.cover.top).toBeGreaterThan(timeline[index - 1].cover.bottom);
+        }
+        await expect(wishlist.locator('.shelf-marker')).toHaveCount(0);
         await page.screenshot({ path: info.outputPath('reading-' + width + '-' + theme + '.png') });
       }
     }
@@ -110,6 +137,7 @@ test('阅读书架的六本预览、榜单标识、刷新保留和分组返回',
     const navigation = page.locator('.page-navigation');
     const scrollArea = page.locator('.mobile-page-scroll');
     const scroller = scrollArea.locator('.uni-scroll-view[style]').first();
+    await expect(scroller).toHaveCSS('scrollbar-width', 'none');
     const header = await navigation.boundingBox();
     expect((await scrollArea.boundingBox()).y).toBeCloseTo(header.y + header.height, 0);
     await page.mouse.move(190, 280);
@@ -122,19 +150,36 @@ test('阅读书架的六本预览、榜单标识、刷新保留和分组返回',
     await shelf.getByRole('button', { name: '查看全部读过记录' }).click();
     await expect(page).toHaveURL(/shelf=completed/);
     await expect(page.locator('.shelf-cover[role=button]:visible')).toHaveCount(10);
+    await expect(page.locator('.mobile-page-scroll:visible .uni-scroll-view[style]').first()).toHaveCSS('scrollbar-width', 'none');
     await expect(page).toHaveTitle('阅读记录');
     await expect(filter).toBeHidden();
     await expect(page.getByRole('button', { name: '展开搜索', exact: true })).toBeInViewport();
     await expect(shelf.getByText('No.163', { exact: true })).toBeVisible();
+    await expect(shelf.locator('.shelf-marker')).toHaveCount(0);
+    await expect(shelf.locator('.shelf-date')).toHaveCount(10);
+    const rows = await shelf.locator('.shelf-book').evaluateAll(items => items.map(item => {
+      const box = selector => item.querySelector(selector).getBoundingClientRect();
+      return { cover: box('.shelf-cover').toJSON(), title: box('.shelf-title').toJSON(), date: box('.shelf-date').toJSON() };
+    }));
+    for (const [index, row] of rows.entries()) {
+      expect(row.cover.left).toBe(rows[0].cover.left);
+      expect(row.cover.right).toBeLessThan(row.title.left);
+      expect(row.title.left).toBeCloseTo(row.date.left, 0);
+      expect(row.title.bottom).toBeLessThanOrEqual(row.date.top);
+      if (index) expect(row.cover.top).toBeGreaterThan(rows[index - 1].cover.bottom);
+    }
     await page.getByRole('button', { name: '返回', exact: true }).click();
     await expect(page).toHaveURL(/kind=read$/);
     await expect(shelf.locator('.shelf-title')).toHaveCount(6);
+    await expect(shelf.locator('.shelf-marker')).toHaveCount(6);
     await expect(page).toHaveTitle('阅读记录');
     await expect(filter).toBeInViewport();
     await waitForMotion(page);
     pending = new Promise(resolve => { release = resolve; });
     await pullDown(page, '.mobile-page-scroll');
     await expect(page.locator('.page-state')).toHaveAttribute('aria-busy', 'true');
+    await expect(page.getByRole('status', { name: '正在更新内容', includeHidden: true })).toHaveCount(0);
+    await expect(scrollArea.locator('.uni-scroll-view-refresher')).not.toHaveCSS('height', '0px');
     await expect(shelf.locator('.shelf-title')).toHaveCount(6);
     fail = true;
     release();

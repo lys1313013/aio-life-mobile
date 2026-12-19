@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { isDark } from '../../../services/theme.ts'
 import { rankingRoute } from '../services/ranking.ts'
-const props = defineProps<{ kind: string; listId: string; workId?: string; rank?: number | null }>()
+const props = defineProps<{ kind: string; listId: string; workId?: string; rank?: number | null; compact?: boolean }>()
 function open() {
   if (!props.workId || !props.listId) {
     uni.showToast({ title: '缺少榜单作品信息，请刷新重试', icon: 'none' })
@@ -13,8 +13,8 @@ function open() {
 <template>
   <button role="button" hover-class="none" class="ranking-hit" :aria-label="'查看豆瓣 Top250' + (rank == null ? '' : ' 第' + rank + '名')" @click.stop="open">
     <view :class="[kind === 'read' ? 'shelf-badge' : 'library-ranking', 'tag', { 'tag-dark': isDark }]">
-      <text v-if="rank != null" class="shelf-rank" :class="{ 'rank-dark': isDark }">No.{{ rank }}</text>
-      <text class="shelf-rank-name" :class="{ 'name-dark': isDark }">豆瓣 Top250</text>
+      <text v-if="rank != null" class="shelf-rank" :class="{ 'rank-dark': isDark, 'tag-compact': compact }">No.{{ rank }}</text>
+      <text class="shelf-rank-name" :class="{ 'name-dark': isDark, 'tag-compact': compact }">豆瓣 Top250</text>
     </view>
   </button>
 </template>
@@ -29,4 +29,10 @@ function open() {
 .shelf-rank-name { @include type-style('badge'); padding:0 $space-detail; color:#624407; }
 .rank-dark { color:#ffdc96; background-color:#624407; }
 .name-dark { color:#ffdc96; }
+@media (max-width: 389px) {
+  .tag-compact { @include type-style('badge-compact'); padding: 0 $space-micro; }
+}
+@media (max-width: 335px) {
+  .tag-compact { padding: 0 $space-hairline; }
+}
 </style>

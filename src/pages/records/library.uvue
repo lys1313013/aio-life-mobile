@@ -13,7 +13,7 @@ import { onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import spacing from '../../styles/spacing.json';
 import PageSearch from '../../components/PageSearch.uvue';
-import MovieStatusTabs from './components/MovieStatusTabs.uvue';
+import RecordStatusTabs from './components/RecordStatusTabs.uvue';
 import CategoryPager from '../../components/CategoryPager.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
 import FilterSheet from '../../components/FilterSheet.uvue';
@@ -498,14 +498,14 @@ async function submitImport() {
       </template>
     </PageSearch>
     <view class="library-scroll-region">
-      <MobilePage :reserve-for-floating-action="kind === 'read'" :scroll-locked="kind === 'movie'" :refreshing="kind === 'read' && readList.refreshing"
+      <MobilePage :hide-scrollbar="kind === 'read'" :reserve-for-floating-action="kind === 'read'" :scroll-locked="kind === 'movie'" :refreshing="kind === 'read' && readList.refreshing"
         @refresh="reload(true)" @reachbottom="loadMore"
       ><view class="library-page ui-page-body" :class="{ 'library-page-dark': isDark }">
       <template v-if="kind === 'movie'">
-        <MovieStatusTabs :items="movieTabs" :current="movieIndex" :progress="movieProgress"
+        <RecordStatusTabs label="观影状态" id-prefix="movie-status" :items="movieTabs" :current="movieIndex" :progress="movieProgress"
           :disabled="movieSwitcherDisabled" @change="selectMovieStatus" />
         <CategoryPager ref="moviePager" :items="moviePages" :current="movieIndex" track-progress reserve-for-floating-action :disabled="movieSwitcherDisabled"
-          :refreshing="currentList.refreshing" :layout-key="searchOpen" tabs-selector=".movie-status-tabs"
+          :refreshing="currentList.refreshing" :layout-key="searchOpen" tabs-selector=".record-status-tabs"
           @change="selectMovieStatus" @progress="movieProgress = $event" @refresh="reload(true)" @reachbottom="loadMore">
           <template #default="{ item: moviePage }">
             <PageState skeleton="media"
@@ -562,19 +562,19 @@ async function submitImport() {
         </CategoryPager>
       </template>
       <template v-else>
-        <PageState skeleton="media" :loading="readList.loading && !readList.loadingMore"
+        <PageState skeleton="media" :loading="readList.loading && !readList.loadingMore" :show-refresh-indicator="false"
           :has-content="readList.loaded" :content-key="listKey"
           :error="readList.error" :empty="overview ? !previews.length : !readList.rows.length" @retry="load()">
           <template #loading>
             <view class="ui-gap-md">
               <ReadingShelf v-for="group in (overview ? readingGroups.slice(0, 3) : readingShelves)" :key="group.status"
-                :status="group.status" :label="group.label" :items="[]" :total="null" :placeholders="group.status === 'completed' ? 6 : 3" />
+                :status="group.status" :label="group.label" :items="[]" :total="null" :overview="overview" loading />
             </view>
           </template>
           <view class="ui-gap-md">
             <ReadingShelf v-for="group in readingShelves" v-show="group.items.length > 0" :key="group.status"
               :status="group.status" :label="group.label" :items="group.items" :total="group.total"
-              :has-more="group.hasMore" @open="open" @all="openShelf(group.status)" />
+              :overview="overview" :has-more="group.hasMore" @open="open" @all="openShelf(group.status)" />
           </view>
         </PageState>
         <LoadMore v-if="!overview" :error="readList.moreError" :loading="readList.loadingMore"

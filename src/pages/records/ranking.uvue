@@ -9,7 +9,8 @@ import MobileButton from '../../components/MobileButton.uvue'
 import MobileSwitch from '../../components/MobileSwitch.uvue'
 import AppIcon from '../../components/AppIcon.uvue'
 import AdaptiveModal from '../../components/AdaptiveModal.uvue'
-import FormActions from '../../components/FormActions.uvue'
+import FilterSheet from '../../components/FilterSheet.uvue'
+import { filterLabels } from '../../services/filter-labels.ts'
 import CompletionStamp from './components/CompletionStamp.uvue'
 import { themeClass, isDark } from '../../services/theme.ts'
 import { session } from '../../services/session.ts'
@@ -126,8 +127,8 @@ function openSource() {
     <view class="ranking-body" :class="themeClass('ranking-body')">
       <view class="heading-row">
         <view class="heading-copy"><text class="heading" :class="inkClass">{{ heading }}</text><text v-if="!completedView" class="heading accent">Top 250</text></view>
-        <button role="button" v-if="!completedView" class="plain filter" hover-class="none" aria-label="筛选" :aria-expanded="filterOpen" @click="draft = onlyUnfinished; filterOpen = true">
-          <AppIcon name="ant-design:filter-outlined" :size="16" /><text class="label" :class="onlyUnfinished ? 'green' : inkClass">筛选</text>
+        <button role="button" v-if="!completedView" class="plain filter" hover-class="none" :aria-label="filterLabels.title" :aria-expanded="filterOpen" @click="draft = onlyUnfinished; filterOpen = true">
+          <AppIcon name="ant-design:filter-outlined" :size="16" /><text class="label" :class="onlyUnfinished ? 'green' : inkClass">{{ filterLabels.title }}</text>
         </button>
       </view>
       <button role="button" v-if="loaded && !completedView" class="plain progress" hover-class="none" :aria-label="progress" @click="showCompleted">
@@ -158,8 +159,7 @@ function openSource() {
       </view>
     </view>
     <template #fixed>
-      <AdaptiveModal v-if="filterOpen" label="筛选" placement="bottom" dense @close="filterOpen = false">
-        <text class="modal-title" :class="inkClass">筛选</text>
+      <FilterSheet :open="filterOpen" @close="filterOpen = false" @reset="draft = false" @apply="applyFilter">
         <view class="choice">
           <view class="choice-copy">
             <text class="label" :class="inkClass">未标“{{ verb }}”</text>
@@ -167,11 +167,7 @@ function openSource() {
           </view>
           <MobileSwitch :checked="draft" :aria-label="'未标' + verb" @change="draft = $event.detail.value" />
         </view>
-        <template #footer><FormActions expand-primary>
-          <button role="button" class="plain filter-action" hover-class="none" aria-label="取消" @click="filterOpen = false"><text class="label" :class="inkClass">取消</text></button>
-          <button role="button" class="plain filter-action" hover-class="none" aria-label="确定" @click="applyFilter"><text class="label green">确定</text></button>
-        </FormActions></template>
-      </AdaptiveModal>
+      </FilterSheet>
       <AdaptiveModal v-if="detail" label="作品详情" placement="bottom" show-close @close="detail = null">
         <view class="detail-row"><view class="cover detail-cover"><LibraryCover file-id="" :url="detail.coverPath || ''" :title="detail.title" :kind="kind" compact /></view><view class="choice-copy"><text class="modal-title" :class="inkClass">{{ detail.title }}</text><text class="label" :class="inkClass">豆瓣 Top 250 · 第 {{ detail.rank }} 名</text></view><CompletionStamp v-if="detail.completed" :label="verb" :date="detail.finishDate" /></view>
         <MobileButton label="在豆瓣查看" variant="quiet" @click="openSource" />
@@ -200,7 +196,6 @@ function openSource() {
 .progress { margin:0 $space-page; align-self:flex-start; }
 .track { width:36px; height:4px; margin-top:$space-detail; border-radius:2px; overflow:hidden; background-color:#888; }
 .fill { height:100%; background-color:#46bd69; }
-.filter-action { flex:1; align-items:center; justify-content:center; min-height:$space-controlMin; }
 .green { color:#308550; }
 .columns { flex:1; min-height:0; flex-direction:row; }
 .rail { flex-shrink:0; width:76px; background-color:$theme-page-light; }
@@ -216,7 +211,7 @@ function openSource() {
 .detail-cover { width:70px; height:98px; }
 .work-info { flex:1; min-width:0; flex-direction:row; align-items:center; justify-content:space-between; gap:$space-inline; }
 .work-title { min-width:0; max-width:100%; flex-shrink:1; @include type-style('body-strong'); line-height:type-line('label'); @include clamp-text(2); }
-.notice,.choice { padding:$space-card; }
+.notice { padding:$space-card; }
 .choice-copy { flex:1; gap:$space-detail; }
 .modal-title { @include type-style('title'); }
 .help { @include type-style('caption'); }

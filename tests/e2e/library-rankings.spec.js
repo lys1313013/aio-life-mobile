@@ -42,7 +42,7 @@ test('观影榜单请求中断后返回补取，局部重试保留记录', async
       return attempt === 2 ? unavailable : ok([{ id: '12', name: '模拟榜单' }]);
     });
     const trigger = page.getByRole('button', { name: '筛选观影', exact: true });
-    const sheet = page.getByRole('dialog', { name: '快捷筛选', exact: true });
+    const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
     await trigger.click();
     await expect(sheet.getByRole('button', { name: '加载榜单' })).toBeDisabled();
     await page.evaluate(() => {
@@ -82,7 +82,7 @@ test('阅读下拉复用在途榜单请求，失败可补取，成功空榜单�
       await expect.poll(listCalls).toBe(before + 4);
     };
     const trigger = page.getByRole('button', { name: '筛选阅读记录', exact: true });
-    const filter = page.getByRole('dialog', { name: '快捷筛选', exact: true });
+    const filter = page.getByRole('dialog', { name: '筛选', exact: true });
     const close = async () => {
       await filter.getByRole('button', { name: '关闭筛选', exact: true }).click();
       await expect(filter).toBeHidden();
