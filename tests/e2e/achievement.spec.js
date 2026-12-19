@@ -176,6 +176,8 @@ for (const section of ['highlights', 'grid']) {
     await expect(dialog.locator('.modal-surface')).toHaveCount(0);
     await expect(pin).toHaveCSS('opacity', '0');
     await expect(target).toHaveCSS('opacity', '0');
+    await expect(art).toHaveCSS('opacity', '1');
+    await expect(flight.locator('.spark')).toHaveCount(4);
     await expect(page.locator('.detail-copy')).toHaveCSS('opacity', '0');
     const end = await target.boundingBox();
     const actions = await Promise.all(['关闭', '收藏', '分享'].map(label => button(dialog, label).boundingBox()));
@@ -225,6 +227,7 @@ for (const section of ['highlights', 'grid']) {
     await expect(pin).toHaveCSS('opacity', '0');
     await expect(target).toHaveCSS('opacity', '0');
     await expect(flight).toHaveCSS('opacity', '1');
+    await expect(flight.locator('.spark')).toHaveCount(4);
     const shade = page.locator('.detail-shade');
     const back = [];
     for (const progress of [0, 0.14, 0.5, 0.82, 0.999]) {
@@ -283,33 +286,51 @@ test('放大途中点关闭就从当前帧折返，减少动态效果时直接�
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await pin.click();
   await expect(page.locator('.badge-image')).toHaveCSS('opacity', '1');
+  await expect(page.locator('.badge-image img')).toHaveCount(1);
   await expect(flight).toHaveCount(0);
   await button(page, '关闭').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('未解锁徽章转屏后按新位置收回，落位前恢复原色', async ({ page, apiMock }) => {
+test('未解锁徽章全程低亮无星光，转屏后按新位置收回', async ({ page, apiMock }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await open(page, apiMock, {}, 390, 'dark', true);
   const pin = page.locator('#highlight-05');
+  const flight = page.locator('.badge-flight');
+  const dim = async image => {
+    await expect(image).toHaveCSS('opacity', '0.54');
+    await expect(image).toHaveCSS('filter', 'saturate(0.25)');
+    await expect(flight.locator('.spark')).toHaveCount(0);
+  };
+  await dim(pin);
   const original = await pin.boundingBox();
+  await pauseFlights(page);
   await pin.click();
+  await waitForFlight(page);
+  await seekFlight(flight, 0.53);
+  await dim(flight.locator('.flight-art'));
+  await expect(pin).toHaveCSS('opacity', '0');
+  await expect(page.locator('.badge-image')).toHaveCSS('opacity', '0');
+  await flight.evaluate(el => el.getAnimations({ subtree: true }).forEach(animation => animation.finish()));
   await expect(page.locator('.detail-copy')).toHaveCSS('opacity', '1');
+  await dim(page.locator('.badge-image'));
+  await expect(page.locator('.detail-progress')).toHaveText('23 / 25 本');
+  await expect(button(page, '收藏')).toHaveCount(0);
+  await expect(button(page, '分享')).toHaveCount(0);
   await page.setViewportSize({ width: 844, height: 390 });
   await waitForMotion(page);
   const moved = await pin.boundingBox();
   expect(distance(moved, original)).toBeGreaterThan(50);
-  await pauseFlights(page);
   await page.keyboard.press('Escape');
   await waitForFlight(page, true);
-  const flight = page.locator('.badge-return');
+  await seekFlight(flight, 0.14);
+  await dim(flight.locator('.flight-art'));
   await seekFlight(flight, 0.999);
   expect(distance(await flight.boundingBox(), moved)).toBeLessThan(1);
-  await expect(flight.locator('.flight-art')).toHaveCSS('opacity', '0.54');
-  await expect(flight.locator('.flight-art')).toHaveCSS('filter', 'saturate(0.35)');
+  await dim(flight.locator('.flight-art'));
   await flight.evaluate(el => el.getAnimations().forEach(animation => animation.finish()));
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(pin).toHaveCSS('opacity', '0.54');
+  await dim(pin);
   expect(await pin.boundingBox()).toEqual(moved);
 });
 
@@ -330,6 +351,7 @@ test('取消分享保持详情，不支持系统分享时复制文案', async ({
   await page.evaluate(() => Object.defineProperty(navigator, 'share', { value: undefined }));
   await button(page, '分享').click();
   await expect.poll(() => page.evaluate(() => window.copied)).toEqual(['我解锁了「初次翻阅」\n阅读 1 本书\n2026-12-01']);
+  await expect(page.locator('.detail-copy')).toHaveCSS('opacity', '1');
 });
 
 test('图鉴错误重试，空态下拉后同步单枚长文本成就', async ({ page, apiMock }) => {
@@ -356,7 +378,13 @@ test('图鉴错误重试，空态下拉后同步单枚长文本成就', async ({
   await expect(page.getByText('暂无可展示的成就')).toBeVisible();
   pending.release();
   await button(page, '初次翻阅，2026-12-01').last().click();
+  // 文字提前占位。等待图片完成加载和动画交接，再检查长文案及关闭后的列表。
+  await expect(page.locator('.detail-copy')).toHaveCSS('opacity', '1');
   await expect(page.getByText(first.condition)).toBeVisible();
+  await expect(page.locator('.badge-image')).toBeInViewport({ ratio: 0.99 });
+  await button(page, '关闭').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('#badge-01')).toHaveCSS('opacity', '1');
 });
 
 test('来源菜单验证过期，立即收起详情并遮蔽已解锁记录', async ({ page, apiMock }) => {

@@ -1,0 +1,7 @@
+// 图鉴、飞行动画和详情共用同一套未达成样式，交接时保持明暗一致。
+.badge-dim {
+  opacity: .54;
+  /* #ifdef WEB || MP-WEIXIN */
+  filter: saturate(.25);
+  /* #endif */
+}

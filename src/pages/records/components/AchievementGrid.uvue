@@ -65,7 +65,7 @@ async function selectBadge(code: string, artId: string, locked: boolean) {
             <AppIcon name="ant-design:lock-outlined" :size="26" />
           </view>
           <AppIcon v-else-if="failed.includes(badge.code)" name="ant-design:picture-outlined" :size="36" />
-          <image v-else :id="badge.artId" :src="badge.src" lazy-load mode="aspectFit" class="pin" :class="{ 'dim': badge.dim, 'lifted': lifted === badge.artId }"
+          <image v-else :id="badge.artId" :src="badge.src" lazy-load mode="aspectFit" class="pin" :class="{ 'badge-dim': badge.dim, 'lifted': lifted === badge.artId }"
             @error="failed.push(badge.code)" />
           <view v-if="badge.favorite" class="star">
             <AppIcon name="ant-design:star-filled" color="#bf7b18" :size="14" />
@@ -87,6 +87,7 @@ async function selectBadge(code: string, artId: string, locked: boolean) {
 @use '../../../styles/spacing-tokens' as *;
 @use '../../../styles/typography' as *;
 @use '../../../styles/theme-tokens' as *;
+@use './achievement-badge';
 
 .badge-section {
   border-radius: 16px;
@@ -137,12 +138,6 @@ async function selectBadge(code: string, artId: string, locked: boolean) {
 .art-small { height: 46px; }
 .no-badges { height: 46px + $space-detail * 2; justify-content: center; align-items: center; }
 .pin { width: 100%; height: 100%; }
-.dim {
-  opacity: .54;
-  /* #ifdef WEB */
-  filter: saturate(.35);
-  /* #endif */
-}
 .lifted { opacity: 0; }
 .star { position: absolute; right: 0; top: 0; }
 .name { @include type-style('label-strong'); color: $theme-navigation-light; text-align: center; }

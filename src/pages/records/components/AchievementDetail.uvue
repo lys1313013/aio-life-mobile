@@ -156,7 +156,7 @@ onUnmounted(() => {
     <view class="detail ui-gap-sm" :class="{ 'detail-fade': phase === 'fading' }">
       <view class="badge-stage" :style="frame.dimensions">
         <MobileButton v-if="failed" label="重试加载徽章" variant="quiet" appearance="dark" @click="failed = false" />
-        <image v-else class="badge-image" :class="{ 'badge-wait': !parked }" mode="aspectFit" :src="src"
+        <image v-else class="badge-image" :class="{ 'badge-dim': dim, 'badge-wait': !parked }" mode="aspectFit" :src="src"
           @load="loaded(false)" @error="failed = true; complete()" />
       </view>
       <!-- 飞行路径可能跨过文字，落位后再显示，返程先淡出。 -->
@@ -173,11 +173,10 @@ onUnmounted(() => {
       <!-- 停靠时保留已解码的图片，返程无需重新请求或等待加载。 -->
       <view v-if="origin" class="badge-flight" :class="{ 'badge-wait': parked, 'badge-return': phase === 'returning' }"
         :style="flightStyle" aria-hidden="true" @transitionend.self="flightEnded">
-        <image class="flight-art" :class="{ 'flight-bounce': bounce, 'flight-fold': !bounce && phase === 'returning',
-          'flight-dim': dim && (phase === 'waiting' || phase === 'returning') }"
+        <image class="flight-art" :class="{ 'badge-dim': dim, 'flight-bounce': bounce, 'flight-fold': !bounce && phase === 'returning' }"
           :style="{ animationDuration: (bounce ? enterMs : returnMs) + 'ms' }"
           mode="aspectFit" :src="src" @load="loaded(true)" @error="complete" />
-        <view v-if="phase === 'entering' || phase === 'returning'" class="sparks"
+        <view v-if="!dim && (phase === 'entering' || phase === 'returning')" class="sparks"
           :class="{ 'sparks-gather': phase === 'returning' }">
           <text v-for="edge in ['left', 'top', 'right', 'bottom']" :key="edge"
             class="spark" :class="['spark-' + edge, { 'spark-return': phase === 'returning' }]">✦</text>
@@ -191,6 +190,7 @@ onUnmounted(() => {
 @use '../../../styles/spacing.scss';
 @use '../../../styles/spacing-tokens' as *;
 @use '../../../styles/typography' as *;
+@use './achievement-badge';
 
 .detail-shade {
   position: absolute;
@@ -222,24 +222,7 @@ onUnmounted(() => {
 .copy-wait { opacity: 0; pointer-events: none; transition-duration: 110ms; }
 .badge-stage { max-width: 100%; align-items: center; justify-content: center; }
 .badge-image, .flight-art { width: 100%; height: 100%; }
-.flight-art {
-  position: relative;
-  z-index: 1;
-  opacity: 1;
-  transition: opacity 260ms ease-out;
-  /* #ifdef WEB */
-  filter: saturate(1);
-  transition: opacity 260ms ease-out, filter 260ms ease-out;
-  /* #endif */
-}
-// 未解锁徽章在靠近原格时逐渐恢复列表中的明暗和饱和度。
-.flight-dim {
-  opacity: .54;
-  transition-delay: 450ms;
-  /* #ifdef WEB */
-  filter: saturate(.35);
-  /* #endif */
-}
+.flight-art { position: relative; z-index: 1; }
 .badge-wait { opacity: 0; }
 .badge-flight {
   position: fixed;
