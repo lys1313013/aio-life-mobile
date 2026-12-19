@@ -238,7 +238,7 @@ function applyFilters() {
           :mode="mode"
           :revision="revision" /></PageState></MobilePage
   >
-    <FilterSheet :open="showFilters" label="筛选分类" apply-label="应用筛选"
+    <FilterSheet :open="showFilters"
       @close="showFilters = false" @reset="draftSelected = []" @apply="applyFilters">
       <text v-if="!categories.length" class="time-dashboard-range" :class="themeClass('time-dashboard-range')">暂无分类</text>
       <view class="time-dashboard-filter-options">

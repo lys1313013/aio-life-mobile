@@ -10,7 +10,7 @@ import AppIcon from '../../components/AppIcon.uvue'
 // #ifndef MP-WEIXIN
 import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
 // #endif
-import { isDark, themeClass } from '../../services/theme.ts'
+import { isDark, themeClass, themePalette } from '../../services/theme.ts'
 import { useTabPanel } from '../../services/tab-window.ts'
 const tab = useTabPanel('pages/time/index')
 const { refreshTheme, onShow, onHide, onReady } = tab
@@ -21,8 +21,7 @@ import { useWindowResize } from '../../services/window-resize.ts'
 import PageHeader from '../../components/PageHeader.uvue'
 import spacing from '../../styles/spacing.json'
 import FloatingActionButton from '../../components/FloatingActionButton.uvue'
-import AdaptiveModal from '../../components/AdaptiveModal.uvue'
-import FormActions from '../../components/FormActions.uvue'
+import FilterSheet from '../../components/FilterSheet.uvue'
 import CategoryIcon from '../../components/CategoryIcon.uvue'
 import TimePeriodPager from './components/TimePeriodPager.uvue'
 import { createPeriodCache } from './services/period-cache.ts'
@@ -60,6 +59,7 @@ try {
   /* 默认时间轴 */
 }
 const viewMode = ref(savedView)
+const selectedColor = computed(() => themePalette().tabSelectedColor)
 const pageInstance = getCurrentInstance()
 let initialTimelineHeight = 0
 // #ifdef MP-WEIXIN
@@ -414,23 +414,23 @@ function closeEditor() {
               <button role="button" class="view-tab" hover-class="none" aria-label="时间轴视图"
                 :aria-pressed="viewMode === 'timeline'" @click="selectView('timeline')">
                 <view class="segment-face">
-                  <AppIcon name="lucide:clock" :size="18" :color="viewMode === 'timeline' ? (isDark ? '#4096ff' : '#1677ff') : (isDark ? '#c6ced8' : '#737985')" />
+                  <AppIcon name="lucide:clock" :size="18" :color="viewMode === 'timeline' ? selectedColor : (isDark ? '#c6ced8' : '#737985')" />
                 </view>
               </button>
               <button role="button" class="view-tab" hover-class="none" aria-label="卡片视图"
                 :aria-pressed="viewMode === 'card'" @click="selectView('card')">
                 <view class="segment-face">
-                  <AppIcon name="lucide:layout-grid" :size="18" :color="viewMode === 'card' ? (isDark ? '#4096ff' : '#1677ff') : (isDark ? '#c6ced8' : '#737985')" />
+                  <AppIcon name="lucide:layout-grid" :size="18" :color="viewMode === 'card' ? selectedColor : (isDark ? '#c6ced8' : '#737985')" />
                 </view>
               </button>
             </view>
             <button role="button" class="filter-trigger" hover-class="none" aria-label="筛选分类"
-              :aria-pressed="selectedCategories.length > 0" :aria-description="filterLabel" @click="openFilters">
+              :aria-expanded="showFilters" :aria-pressed="selectedCategories.length > 0" :aria-description="filterLabel" @click="openFilters">
               <view class="segment-face filter-face" :class="themeClass('filter-face')">
                 <view v-if="selectedCategories.length" class="segment-lens" :class="themeClass('segment-lens')" aria-hidden="true" />
-                <AppIcon name="ant-design:filter-outlined" :size="18" :color="selectedCategories.length ? (isDark ? '#4096ff' : '#1677ff') : (isDark ? '#a4a8b2' : '#737985')" />
+                <AppIcon name="ant-design:filter-outlined" :size="18" :color="selectedCategories.length ? selectedColor : (isDark ? '#a4a8b2' : '#737985')" />
               </view>
-              <view v-if="selectedCategories.length" class="filter-dot" />
+              <view v-if="selectedCategories.length" class="filter-dot" :style="{ backgroundColor: selectedColor }" />
             </button>
           </view>
         </view>
@@ -439,6 +439,8 @@ function closeEditor() {
     <view class="time-viewport">
     <scroll-view
       scroll-y
+      enhanced
+      :show-scrollbar="false"
       class="tab-scroll ui-tab-scroll time-scroll"
       @scroll="onTabScroll"
       :refresher-enabled="true"
@@ -486,12 +488,12 @@ function closeEditor() {
                 <text class="summary-value" :class="themeClass('summary-value')">{{ durationLabel(item.minutes) }}</text>
               </view>
             </view>
-            <TimeStatistics :records="records" :categories="categories" :selected="selectedCategories" :date="range.start" :mode="mode" :revision="revision" /></view>
+            <TimeStatistics :records="records" :categories="categories" :selected="selectedCategories" :date="range.start" :mode="mode" :revision="revision" :avoid-floating-action="filtered.length > 0" /></view>
           </view>
           </view>
           <view
             v-if="recordsReady && filtered.length === 0"
-            class="state-card"
+            class="state-card ui-mt-section"
             :class="themeClass('state-card')"
             ><text class="empty-title" :class="themeClass('empty-title')">{{
               selectedCategories.length
@@ -511,21 +513,8 @@ function closeEditor() {
     <!-- #ifndef MP-WEIXIN -->
     <SecondaryUnlock />
     <!-- #endif -->
-    <ModalMotion><AdaptiveModal
-      v-if="showFilters"
-      label="筛选分类"
-      :max-width="420"
-      @close="showFilters = false"
-    >
-      <view class="filter-heading ui-mb-sm"
-        ><text class="filter-title" :class="themeClass('filter-title')"
-          >分类筛选</text
-        ><button hover-class="none"
-          role="button"
-          class="today-button"
-          @click="draftCategories = []"
-        ><text :class="buttonLabelClasses(['today-button'])">重置</text></button></view
-      >
+    <FilterSheet :open="showFilters"
+      @close="showFilters = false" @reset="draftCategories = []" @apply="applyFilters">
       <text v-if="!categories.length" class="muted-text">暂无分类</text>
       <view class="filter-grid">
         <button hover-class="none"
@@ -549,13 +538,7 @@ function closeEditor() {
           </view>
         </button>
       </view>
-      <view class="ui-mt-section">
-        <FormActions>
-          <button hover-class="none" role="button" class="filter-cancel" @click="showFilters = false"><text :class="buttonLabelClasses(['filter-cancel'])">取消</text></button>
-          <button hover-class="none" role="button" class="filter-apply" @click="applyFilters"><text :class="buttonLabelClasses(['filter-apply'])">应用筛选</text></button>
-        </FormActions>
-      </view>
-    </AdaptiveModal></ModalMotion>
+    </FilterSheet>
     <ModalMotion><TimeRecordEditor
       v-if="editor"
       :record-id="editor.recordId"
@@ -573,6 +556,7 @@ function closeEditor() {
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/tab-bar' as tab;
 @use '../../styles/text-colors' as *;
+@use '../../styles/theme-tokens' as *;
 @include tab.page-frame;
 @include tab.page-inset;
 @include type-utilities('body');
@@ -618,7 +602,7 @@ function closeEditor() {
 .date-glass-dark, .period-tabs-dark, .view-tabs-dark, .filter-face-dark {
   @include tab.surface(true, $outer-shadow: 0 $space-hairline $space-tight rgba(0, 0, 0, .18));
 }
-.date-step, .period-tab, .view-tab, .filter-trigger, .today-button { display: flex; flex-direction: row; align-items: center; justify-content: center; flex-shrink: 0; box-sizing: border-box; width: $space-controlMin; height: $space-controlMin; margin: 0; padding: 0; border: 0; border-radius: $space-controlMin; background-color: transparent; color: #737985; @include type-style('body'); }
+.date-step, .period-tab, .view-tab, .filter-trigger { display: flex; flex-direction: row; align-items: center; justify-content: center; flex-shrink: 0; box-sizing: border-box; width: $space-controlMin; height: $space-controlMin; margin: 0; padding: 0; border: 0; border-radius: $space-controlMin; background-color: transparent; color: #737985; @include type-style('body'); }
 .date-picker { width: 2 * $space-controlMin; min-height: $space-controlMin; box-sizing: border-box; align-items: center; justify-content: center; padding: 0 $space-micro; }
 .date-value { @include type-style('label-strong'); color: #343944; white-space: nowrap; }
 .segment-face { display: flex; flex-direction: row; align-items: center; justify-content: center; width: $space-controlMin; height: $space-compactRowMin; border-radius: $space-controlMin; }
@@ -649,12 +633,12 @@ function closeEditor() {
 .segment-second { transform: translateX($space-controlMin); }
 .segment-third { transform: translateX(2 * $space-controlMin); }
 .filter-trigger { position: relative; overflow: visible; }
-.filter-dot { position: absolute; top: $space-detail; right: $space-detail; width: 5px; height: 5px; border-radius: 3px; background-color: #1677ff; }
+.filter-dot { position: absolute; top: $space-detail; right: $space-detail; width: 5px; height: 5px; border-radius: 3px; }
 /* #ifdef WEB */
-.date-step, .period-tab, .view-tab, .filter-trigger, .today-button { transition: background-color 160ms ease, color 160ms ease, opacity 120ms ease; }
-.date-step:focus-visible, .period-tab:focus-visible, .view-tab:focus-visible, .filter-trigger:focus-visible, .today-button:focus-visible { outline: 2px solid #5b8ff9; outline-offset: -2px; }
+.date-step, .period-tab, .view-tab, .filter-trigger { transition: background-color 160ms ease, color 160ms ease, opacity 120ms ease; }
+.date-step:focus-visible, .period-tab:focus-visible, .view-tab:focus-visible, .filter-trigger:focus-visible { outline: 2px solid #5b8ff9; outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) {
-  .date-step, .period-tab, .view-tab, .filter-trigger, .today-button, .segment-lens { transition: none; }
+  .date-step, .period-tab, .view-tab, .filter-trigger, .segment-lens { transition: none; }
 }
 /* #endif */
 .time-pending-stats { gap: $space-section; }
@@ -684,17 +668,6 @@ function closeEditor() {
   .time-stats-panel { flex: 1; }
 }
 /* #endif */
-.filter-heading {
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-
-}
-.filter-title {
-  @include type-style('title');
-
-  color: #27272a;
-}
 .filter-grid {
   display: flex;
   flex-direction: row;
@@ -737,49 +710,21 @@ function closeEditor() {
   top: $space-micro;
   right: $space-micro;
 }
-.filter-cancel,
-.filter-apply {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: $space-modalActionMin;
-  min-height: $space-controlMin;
-  padding: 0 $space-modal;
-  line-height: $space-controlMin;
-  border: 0;
-  border-radius: 10px;
-  margin: 0;
-  @include type-style('body');
-}
-.filter-cancel {
-  background-color: transparent;
-  color: #8b8f99;
-}
-.filter-apply {
-  background-color: #4e7ee3;
-  color: #ffffff;
-}
-.filter-title-dark, .filter-option-name-dark { color: #eeeeef; }
+.filter-option-name-dark { color: #eeeeef; }
 .date-step,
 .period-tab,
-.today-button,
 .stats-toggle,
 .filter-trigger,
 .view-tab,
-.filter-option,
-.filter-cancel,
-.filter-apply { @include borderless-button; }
+.filter-option { @include borderless-button; }
 
 
 /* 按钮文字独立声明样式，兼容 App 不继承容器排版。 */
 .app-button-label { @include type-style('body'); color: #27272a; }
 .app-button-label-dark { color: #eeeeef; }
 .text-action-label { @include type-style('body'); color: #5b8ff9; }
-.period-tab-label, .today-button-label { color: #737985; @include type-style('body'); }
-.period-active-label { color: #1677ff; font-weight: type-weight('medium'); }
+.period-tab-label { color: #737985; @include type-style('body'); }
+.period-active-label { color: $theme-tab-selected-light; font-weight: type-weight('strong'); }
 .period-tab-dark-label { color: #aeb8c5; }
-.period-active-dark-label { color: #4096ff; }
-.filter-cancel-label, .filter-apply-label { @include type-style('body'); }
-.filter-cancel-label { color: #8b8f99; }
-.filter-apply-label { color: #ffffff; }
+.period-active-dark-label { color: $theme-tab-selected-dark; }
 </style>

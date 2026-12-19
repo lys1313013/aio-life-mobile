@@ -12,7 +12,7 @@ import { useWindowResize } from '../services/window-resize.ts'
 
 const props = withDefaults(defineProps<{
   label: string; labels: string[]; series: ChartSeries[]; kind?: string; unit?: string;
-  compact?: boolean; periodControls?: boolean; selectable?: boolean;
+  compact?: boolean; periodControls?: boolean; selectable?: boolean; flushBottom?: boolean; avoidFloatingAction?: boolean;
   hidePeriodSelector?: boolean; hideLegend?: boolean; fitLegend?: boolean; hideScale?: boolean; hideTitle?: boolean; hideUnit?: boolean;
   hideValues?: boolean; showEndValues?: boolean; showBarValues?: boolean; hideZeroBarValues?: boolean; xLabels?: string[]; loading?: boolean;
   stacked?: boolean; swipeable?: boolean; floatingTooltip?: boolean; showExtremes?: boolean;
@@ -193,7 +193,7 @@ const extremeLabels = computed(() => {
 </script>
 
 <template>
-  <view class="mini-chart aio-chart" :class="[themeClass('mini-chart'), { 'mini-chart-period': periodControls, 'mini-chart-with-summary': !!$slots.summary }]" role="figure" :aria-label="label">
+  <view class="mini-chart aio-chart" :class="[themeClass('mini-chart'), { 'mini-chart-flush': flushBottom || periodControls || !!$slots.summary, 'mini-chart-inset': avoidFloatingAction }]" role="figure" :aria-label="label">
     <slot name="summary" />
     <view class="mini-chart-header" :class="{ 'chart-header-title-hidden': hideTitle, 'chart-header-with-tooltip': tooltipInHeader }">
       <text v-if="!hideTitle" class="mini-chart-title" :style="appTextColor()">{{ label }}</text>
@@ -234,7 +234,7 @@ const extremeLabels = computed(() => {
         @keydown.esc="dismissTooltip" @blur="dismissTooltip">
         <view v-if="loading" class="chart-loading-plot" aria-busy="true"><LoadingIndicator ring label="正在加载图表" /></view>
         <view v-else-if="!labels.length" class="chart-empty-plot"><text class="mini-chart-empty" :class="themeClass('mini-chart-empty')">暂无数据</text></view>
-        <ChartCanvas v-else :key="plotWidth" :height="plotHeight" :option="option" :label="label" :hoverable="selectionTooltip" :swipeable="swipeable"
+        <ChartCanvas v-else :key="avoidFloatingAction ? 'inset-' + plotWidth : plotWidth" :height="plotHeight" :option="option" :label="label" :hoverable="selectionTooltip" :swipeable="swipeable"
           @swipe="dismissTooltip(); emit('swipe', $event)" @hover="hoverSelect" @leave="dismissTooltip" @layout="layout = $event" @width="width = $event" @select="select" />
         <text v-for="item in axisLabels" :key="item.index" class="chart-x-label" :class="themeClass('chart-x-label')"
           :style="{ top: layout.axisTop + 'px', left: item.left + 'px', width: item.width + 'px' }">{{ item.label }}</text>
@@ -287,10 +287,12 @@ const extremeLabels = computed(() => {
 @use '../styles/typography' as *;
 @use '../styles/spacing.scss';
 @use '../styles/spacing-tokens' as *;
+@use '../styles/floating-action';
 @use '../styles/text-colors' as *;
 .mini-chart { min-width: 0; padding: $space-card; border-radius: 16px; background-color: #ffffff; margin-bottom: $space-section; }
 .mini-chart-dark { background-color: #1c1e22; }
-.mini-chart-period, .mini-chart-with-summary { margin-bottom: 0; }
+.mini-chart-flush { margin-bottom: 0; }
+.mini-chart-inset { @include floating-action.card-right-inset; }
 .mini-chart-header { display: flex; flex-direction: row; align-items: center; gap: $space-inline; }
 .chart-header-title-hidden { justify-content: flex-end; }
 .chart-header-with-tooltip { min-height: type-line('caption') + 2 * ($space-detail + $space-hairline); }

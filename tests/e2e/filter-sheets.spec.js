@@ -45,6 +45,9 @@ async function prepare(page, apiMock) {
       { id: '11', username: '模拟账号一', accessType: 'Web', success: true, createTime: date },
       { id: '12', username: '模拟账号二', accessType: '小程序', success: false, createTime: date },
     ]),
+    'GET /api/system/logs/operation': paged([
+      { id: '21', username: '模拟账号一', functionName: '模拟操作', success: true, createTime: date },
+    ]),
     'GET /api/system/membership-providers': ok([
       { id: '11', name: '模拟会员平台', code: 'fixture-video', category: 'video', iconKey: null, isEnabled: 1, sortOrder: 0 },
       { id: '12', name: '模拟其他平台', code: 'fixture-other', category: 'other', iconKey: null, isEnabled: 1, sortOrder: 1 },
@@ -64,9 +67,10 @@ const pages = [
   { route: 'records/milestones', trigger: '筛选里程碑', ready: '模拟工作里程碑', field: '标签' },
   { route: 'records/feedback', trigger: '筛选反馈', ready: '模拟待处理反馈', field: '状态', before: '提交反馈' },
   { route: 'admin/index?kind=feedback', trigger: '筛选反馈管理', ready: '模拟待处理反馈', field: '状态' },
-  { route: 'admin/index?kind=access', trigger: '日期筛选', ready: '模拟账号一', field: '开始日期', before: '导出日志', dialog: '筛选访问日志' },
+  { route: 'admin/index?kind=access', trigger: '日期筛选', ready: '模拟账号一', field: '开始日期', before: '导出日志' },
+  { route: 'admin/index?kind=operation', trigger: '日期筛选', ready: '模拟操作', field: '开始日期', before: '导出日志' },
   { route: 'admin/membership-providers', trigger: '筛选会员平台', ready: '模拟会员平台', field: '分类', search: true },
-  { route: 'time/dashboard', trigger: '筛选分类', choice: '模拟学习', dialog: '筛选分类' },
+  { route: 'time/dashboard', trigger: '筛选分类', choice: '模拟学习' },
 ];
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
@@ -89,8 +93,12 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
         expect(before.x + before.width).toBeLessThanOrEqual(position.x);
       }
       await trigger.click();
-      const sheet = page.getByRole('dialog', { name: entry.dialog || '快捷筛选', exact: true });
+      const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
       await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      await expect(sheet.getByText('筛选', { exact: true })).toBeVisible();
+      for (const name of ['重置', '确定']) {
+        await expect(sheet.getByRole('button', { name, exact: true })).toHaveText(name);
+      }
       if (entry.field) await expect(sheet.locator(`[aria-label="${entry.field}"]`)).toBeVisible();
       if (entry.choice) await expect(sheet.getByRole('button', { name: entry.choice, exact: true })).toBeVisible();
       const panel = await stableBox(sheet);
@@ -110,7 +118,7 @@ test('反馈状态仅在确定后生效，重置后恢复完整列表', async ({
   const pending = page.getByText('模拟待处理反馈', { exact: true });
   const resolved = page.getByText('模拟已解决反馈', { exact: true });
   const trigger = page.getByRole('button', { name: '筛选反馈', exact: true });
-  const sheet = page.getByRole('dialog', { name: '快捷筛选', exact: true });
+  const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
   await expect(pending).toBeVisible();
   await trigger.click();
   await sheet.locator('uni-picker[aria-label="状态"]').click();

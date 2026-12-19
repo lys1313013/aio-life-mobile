@@ -473,7 +473,7 @@ function open(item = null) {
        </view
   >
     <template #fixed>
-      <FilterSheet :open="filtersOpen" label="筛选设备" :error="filterError"
+      <FilterSheet :open="filtersOpen" :error="filterError"
         @close="filtersOpen = false" @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
         <view class="ui-field-row">
           <FormField compact stretch label="购买开始日期" kind="date" placeholder="不限" clear-label="清除"

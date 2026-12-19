@@ -82,7 +82,7 @@ function result(row) { return row.success === true ? '成功' : row.success === 
       </view>
     </PageState>
     <LoadMore :loading="loading" :error="moreError" :has-more="hasMore" @load="emit('more')" />
-    <FilterSheet :open="opened" :label="operation ? '筛选操作日志' : '筛选访问日志'" :error="filterError"
+    <FilterSheet :open="opened" :error="filterError"
       @close="opened = false" @reset="resetDates" @apply="applyFilters">
       <view class="ui-field-row">
         <FormField compact stretch label="开始日期" kind="date" v-model="draftStart" />

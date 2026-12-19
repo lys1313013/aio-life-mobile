@@ -16,6 +16,7 @@ const props = defineProps<{
   date: string
   mode: string
   revision: number
+  avoidFloatingAction?: boolean
 }>()
 const trend = ref<TimeRecord[]>([])
 const queryKey = computed(() => props.mode + ':' + props.date)
@@ -85,10 +86,10 @@ onUnmounted(() => generation++)
 <template>
   <view class="time-statistics">
     <PageState skeleton="chart" :content-key="queryKey" :loading="loading" :retain-content="trendReady" :error="error" :has-content="trendReady" @retry="loadTrend">
-      <AioChart v-if="trendReady && trendSeries.length" :label="trendTitle" :labels="trendLabels" :series="trendSeries" unit="h" selectable hide-period-selector hide-legend hide-title />
+      <AioChart v-if="trendReady && trendSeries.length" :label="trendTitle" :labels="trendLabels" :series="trendSeries" unit="h" selectable hide-period-selector hide-legend hide-title flush-bottom :avoid-floating-action="avoidFloatingAction && !panels.length" />
       <view v-else-if="trendReady" class="stats-card" :class="themeClass('stats-card')" :aria-label="trendTitle"><text class="stats-empty" :class="themeClass('stats-empty')">暂无记录</text></view>
     </PageState>
-    <view v-for="panel in panels" :key="panel.id" class="stats-card" :class="themeClass('stats-card')" role="figure" :aria-label="panel.title">
+    <view v-for="panel in panels" :key="panel.id" class="stats-card ui-mt-section" :class="themeClass('stats-card')" role="figure" :aria-label="panel.title">
       <text class="stats-caption" :class="themeClass('stats-caption')">{{ panel.title }}</text>
       <text v-if="!panel.rows.length" class="stats-empty" :class="themeClass('stats-empty')">暂无记录</text>
       <view v-else class="distribution-overview">
@@ -97,7 +98,7 @@ onUnmounted(() => generation++)
           <text class="distribution-total" :class="themeClass('distribution-total')">{{ durationLabel(total) }}</text>
         </view>
       </view>
-      <view v-for="item in panel.id === 'category' ? visibleDistribution : panel.rows" :key="item.id" class="stat-row">
+      <view v-for="item in panel.id === 'category' ? visibleDistribution : panel.rows" :key="item.id" class="stat-row" :class="{ 'stat-row-inset': avoidFloatingAction }">
         <view class="stat-heading"><text class="stat-name" :class="themeClass('stat-name')">{{ item.name }}</text><text class="stat-value" :class="themeClass('stat-value')">{{ durationLabel(item.minutes) }} · {{ Math.round(item.minutes / Math.max(1, total) * 100) }}%</text></view>
         <view class="stat-track" :class="themeClass('stat-track')"><view class="stat-fill" :style="{ width: item.minutes / Math.max(1, total) * 100 + '%', backgroundColor: item.color }" /></view>
       </view>
@@ -112,6 +113,7 @@ onUnmounted(() => generation++)
 @use '../styles/typography' as *;
 @use '../styles/spacing.scss';
 @use '../styles/spacing-tokens' as *;
+@use '../styles/floating-action';
 @use '../styles/text-colors' as *;
 .distribution-overview { align-items: center; margin-top: $space-section; }
 .distribution-ring { position: relative; width: 132px; height: 132px; align-items: center; justify-content: center; }
@@ -123,8 +125,8 @@ onUnmounted(() => generation++)
   padding: $space-card;
   border-radius: 8px;
   background-color: #ffffff;
-  margin-bottom: $space-section;
 }
+.stat-row-inset { @include floating-action.card-right-inset($space-card); }
 .stats-tabs {
   flex-direction: row;
   margin-bottom: $space-section;

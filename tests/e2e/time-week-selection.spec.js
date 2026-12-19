@@ -1,5 +1,7 @@
 const { test, expect } = require('./support/test');
 const { dismissModal } = require('./modal');
+const palettes = require('../../src/theme.json');
+const { weights } = require('../../src/styles/typography.json');
 
 const ok = data => ({ json: { code: 0, message: null, data } });
 const today = '2026-12-19';
@@ -36,19 +38,29 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']
     });
     const button = name => page.getByRole('button', { name, exact: true });
     const marked = page.locator('.column-heading[aria-current="date"]');
+    const unmarked = page.locator('.column-heading[aria-current="false"]').first();
+    const selectedRgb = palettes[theme].tabSelectedColor.slice(1).match(/../g).map(hex => parseInt(hex, 16)).join(', ');
     async function checkDate(date) {
       await expect(page.locator('.date-value')).toHaveText(date);
       await expect(marked).toHaveCount(1);
       await expect(marked).toHaveAccessibleName('选择 ' + date);
       await expect(marked).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-      await expect(marked.locator('.column-label')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-      await expect(page.locator('.column-heading:not([aria-current="date"]) .column-label').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(marked.locator('.column-label')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(unmarked.locator('.column-label')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      for (const label of ['.column-weekday', '.column-date']) {
+        await expect(marked.locator(label)).toHaveCSS('color', `rgb(${selectedRgb})`);
+        await expect(marked.locator(label)).toHaveCSS('font-weight', String(weights.strong));
+        await expect(unmarked.locator(label)).toHaveCSS('font-weight', String(weights.regular));
+      }
     }
     await page.goto('/#/pages/time/index');
     await expect(button('周视图')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.timeline-column')).toHaveCount(7);
     await expect(page.locator('.timeline-event')).toHaveCount(12);
     await expect(page.locator('.time-statistics .mini-chart')).toBeVisible();
+    const scroll = page.locator('.time-scroll > .uni-scroll-view > .uni-scroll-view');
+    await expect(scroll).toHaveCSS('scrollbar-width', 'none');
+    await expect(scroll).toHaveCSS('overflow-y', 'auto');
     await checkDate(today);
     await expect(marked).toBeInViewport({ ratio: 0.99 });
     expect(ranges).toContainEqual(['2026-12-14', '2026-12-20']);

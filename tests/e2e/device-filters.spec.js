@@ -41,7 +41,7 @@ async function prepare(page, apiMock, items = rows) {
   const active = page.locator('.device-page-active');
   await expect(active.getByText(items[0].name, { exact: true })).toBeVisible();
   const trigger = page.getByRole('button', { name: '筛选设备', exact: true });
-  const sheet = page.getByRole('dialog', { name: '筛选设备', exact: true });
+  const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
   const min = sheet.locator('[aria-label="最低价（元）"] input');
   const max = sheet.locator('[aria-label="最高价（元）"] input');
   const apply = sheet.getByRole('button', { name: '确定', exact: true });

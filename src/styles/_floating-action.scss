@@ -11,6 +11,14 @@
   }
 }
 
+// 末张卡片与按钮共用页面外缘，按钮两侧各留一个行内间距。
+@mixin card-right-inset($existing: 0px) {
+  padding-right: $space-floatingActionSize + 2 * $space-inline - $existing;
+  @media (max-width: 1024px) {
+    padding-right: $space-floatingActionCompactSize + 2 * $space-inline - $existing;
+  }
+}
+
 @mixin page-bottom-inset($padding) {
   padding-bottom: $padding;
   /* #ifdef APP */

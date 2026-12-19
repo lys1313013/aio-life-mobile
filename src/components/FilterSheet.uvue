@@ -4,35 +4,34 @@ import ModalMotion from './ModalMotion.uvue';
 import AdaptiveModal from './AdaptiveModal.uvue';
 import FormActions from './FormActions.uvue';
 import MobileButton from './MobileButton.uvue';
+import { filterLabels } from '../services/filter-labels.ts';
 import { themeClass } from '../services/theme.ts';
 
-withDefaults(defineProps<{
+defineProps<{
   open: boolean;
-  label?: string;
   summary?: string;
   contentKey?: string;
   error?: string;
-  applyLabel?: string;
-}>(), { label: '快捷筛选', applyLabel: '确定' });
+}>();
 defineEmits(['close', 'reset', 'apply']);
 const modal = ref<{ close: () => void } | null>(null);
 </script>
 
 <template>
   <ModalMotion>
-    <AdaptiveModal v-if="open" ref="modal" :label="label" placement="bottom" :max-width="480" dense
+    <AdaptiveModal v-if="open" ref="modal" :label="filterLabels.title" placement="bottom" :max-width="480" dense
       :content-key="(contentKey || '') + ':' + (error || '')" @close="$emit('close')">
       <view class="filter-sheet-heading">
-        <text class="filter-sheet-title" :class="themeClass('filter-sheet-title')">{{ label }}</text>
+        <text class="filter-sheet-title" :class="themeClass('filter-sheet-title')">{{ filterLabels.title }}</text>
         <text v-if="summary" class="filter-sheet-summary" :class="themeClass('filter-sheet-summary')">{{ summary }}</text>
-        <MobileButton label="关闭筛选" icon="ant-design:close-outlined" variant="ghost" @click="modal?.close()" />
+        <MobileButton :label="filterLabels.close" icon="ant-design:close-outlined" variant="ghost" @click="modal?.close()" />
       </view>
       <slot />
       <text v-if="error" class="filter-sheet-error" :class="themeClass('filter-sheet-error')" role="alert">{{ error }}</text>
       <template #footer>
         <FormActions>
-          <template #secondary><MobileButton label="重置" variant="quiet" @click="$emit('reset')" /></template>
-          <MobileButton :label="applyLabel" :disabled="!!error" @click="$emit('apply')" />
+          <template #secondary><MobileButton :label="filterLabels.reset" variant="quiet" @click="$emit('reset')" /></template>
+          <MobileButton :label="filterLabels.confirm" :disabled="!!error" @click="$emit('apply')" />
         </FormActions>
       </template>
     </AdaptiveModal>

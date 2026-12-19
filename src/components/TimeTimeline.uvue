@@ -210,7 +210,7 @@ function edit(record: TimeRecord) {
             :aria-label="days === 1 ? '查看 ' + column.date + ' 记录列表' : '选择 ' + column.date"
             @click="onHeadingClick(column.date)"
           >
-            <view class="column-label" :class="column.date === markedDate ? ['column-selected', themeClass('column-selected')] : []">
+            <view class="column-label">
               <text class="column-weekday" :class="headingTextClass(column.date, 'column-weekday')">{{ column.weekday }}</text>
               <text class="column-date" :class="headingTextClass(column.date, 'column-date')">{{ column.date.slice(5) }}</text>
             </view>
@@ -326,17 +326,10 @@ function edit(record: TimeRecord) {
 .timeline-column { flex: 1; min-width: 0; }
 .column-heading { display: flex; flex-direction: column; justify-content: center; align-items: center; height: $space-controlMin; box-sizing: border-box; width: 100%; margin: 0; padding: 0; border: 0; border-bottom: 1px solid #eef0f3; @include button-background(transparent); border-radius: 0; line-height: type-line('caption'); }
 .column-label { align-items: center; justify-content: center; }
-.column-selected {
-  width: $space-controlMin - 2 * $space-detail;
-  height: $space-controlMin - 2 * $space-detail;
-  border-radius: 10px;
-  background-color: rgba($theme-text-secondary-light, 0.08);
-}
-.column-selected-dark { background-color: rgba($theme-text-secondary-dark, 0.12); }
 .column-weekday { @include type-style('caption'); color: #52525b; }
 .column-date { @include type-style('chart-detail');  color: #8b8f99; }
-.column-accent { color: $theme-accent-light; font-weight: type-weight('medium'); }
-.column-accent-dark { color: $theme-accent-dark; }
+.column-accent { color: $theme-tab-selected-light; font-weight: type-weight('strong'); }
+.column-accent-dark { color: $theme-tab-selected-dark; }
 .day-track { position: relative; border-right: 1px solid #eef0f3; }
 .timeline-event { display: flex; position: absolute; left: 8px; right: 8px; margin: 0; padding: 0 $space-detail; border: 0; box-shadow: inset 0 -1px 0 #ffffff; min-height: 0; border-radius: 4px; align-items: center; justify-content: center; overflow: hidden; line-height: type-line('badge'); }
 .event-info { flex-direction: row; align-items: center; justify-content: center; width: 100%; gap: $space-detail; }
