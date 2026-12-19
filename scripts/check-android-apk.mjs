@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import JSZip from 'jszip';
 import { assertVaporVersion, vaporSdk } from './android-toolchain.mjs';
-import { androidModulePlan } from './android-native-modules.mjs';
+import { androidHookClasses, androidModulePlan } from './android-native-modules.mjs';
 import { assertAndroidStyles } from './check-android-styles.mjs';
 
 const appAssets = /^assets\/apps\/[^/]+\/www\/app-service\.js$/;
@@ -75,6 +75,7 @@ export async function checkAndroidApk(apk, { libraries, plugins = new Map() }) {
     for (const name of dexClasses(await dex.async('nodebuffer'))) definitions.add(name);
   }
   const expected = new Map([...registrars, ['UTS 自动注册入口', { classes: [registry] }], ...plugins]);
+  expected.set('UTS 生命周期回调', { classes: androidHookClasses(modules) });
   const missing = [...expected].flatMap(([name, { classes }]) => classes
     .filter(className => !definitions.has(className)).map(className => `${name} (${className})`));
   if (missing.length) throw new Error(`APK 缺少原生模块或注册类：\n  ${missing.join('\n  ')}`);

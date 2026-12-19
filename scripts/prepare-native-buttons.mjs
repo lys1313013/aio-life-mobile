@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { parse as parseSfc } from '@vue/compiler-sfc';
 import { parse as parseTemplate } from '@vue/compiler-dom';
 
@@ -28,22 +26,4 @@ export function transformNativeButtons(source) {
     source = source.slice(0, edit.start) + edit.text + source.slice(edit.end);
   }
   return source;
-}
-
-export function prepareNativeButtons(stage) {
-  let count = 0;
-  function walk(directory) {
-    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-      if (['node_modules', 'unpackage', '.hbuilderx', 'uni_modules'].includes(entry.name)) continue;
-      const file = path.join(directory, entry.name);
-      if (entry.isDirectory()) walk(file);
-      else if (entry.name.endsWith('.uvue')) {
-        const source = fs.readFileSync(file, 'utf8');
-        const result = transformNativeButtons(source);
-        if (result !== source) { fs.writeFileSync(file, result); count++; }
-      }
-    }
-  }
-  walk(stage);
-  console.log(`App 自定义按钮已适配：${count} 个组件/页面`);
 }

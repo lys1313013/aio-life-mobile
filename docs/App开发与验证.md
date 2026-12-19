@@ -30,6 +30,44 @@
 
 2026-10-21 使用 HBuilderX 5.32 GUI 导入工程时出现界面无响应。当时通过 `QT_QPA_PLATFORM=offscreen` 启动已安装的 HBuilderX，再使用其 CLI 完成编译。日志及本地验证报告保存在忽略目录 `artifacts/uni-5.32-upgrade/app/`。
 
+## iOS 本地测试包
+
+面向个人 iPhone 开发调试，目标为 iOS 15.6 及以上、arm64。使用完整 Xcode、XcodeGen（`brew install xcodegen`）、HBuilderX 5.39 正式版及其 Vapor 和 iOS UTS 插件。首次使用先安装仓库锁定的 npm 依赖，打开 HBuilderX 完成插件安装。可用 `AIO_HBUILDERX_ROOT` 指向应用内的 `Contents/HBuilderX`。
+
+首次执行会从 [DCloud 官方下载页](https://doc.dcloud.net.cn/uni-app-x/native/download/ios.html)对应的地址下载约 777 MB 的 5.39 蒸汽模式 SDK，核对固定的 SHA-256 后解压所需文件。离线机器可预先放置同一份压缩包到 `artifacts/ios/sdk.zip`。项目模板在 [native/ios](../native/ios)，实际生成的工程、账号配置、资源和日志都在 Git 忽略目录内。
+
+### 首次运行
+
+1. 在本仓库根目录的 `.env.ios.local` 配置本机参数。已在共用 App 工程配置过 DCloud AppID 时可以省略该项。Bundle ID 默认建议值为 `com.lys1313013.aiolife`，若已被占用请换成自己可注册的标识。地图 Key 需要和最终 Bundle ID 匹配。
+2. 执行 `npm run prepare:ios`，然后 `open artifacts/ios/host/AIOLife.xcodeproj`。纯编译可直接执行 `npm run build:ios -- --unsigned`，无需先执行准备命令。
+3. 在 Xcode 设置的 Apple Accounts 中登录自己的 Apple 账号。连接 iPhone、信任电脑，按提示打开开发者模式。选择 AIOLife 应用 Target，在 Signing & Capabilities 保持自动签名，选 Personal Team，选择已连接的 iPhone，按 ⌘R。Xcode 负责申请开发签名和描述文件。
+4. 脚本每次会重新生成工程。要保留团队设置，在本地配置写入 Xcode 选定的 10 位 Team ID。设备使用 Xcode 设备详情中的硬件 Identifier。不要把 Apple 密码、签名私钥或描述文件写入项目。
+
+```dotenv
+# .env.ios.local，按需要填写，Shell 环境变量优先
+AIO_DCLOUD_APP_ID=
+AIO_IOS_BUNDLE_ID=com.lys1313013.aiolife
+AIO_IOS_TEAM_ID=
+AIO_IOS_DEVICE_UDID=
+AIO_TENCENT_MAP_IOS_KEY=
+```
+
+| 命令 | 作用 |
+| --- | --- |
+| `npm run prepare:ios` | 编译当前业务资源和 UTS，生成可由 Xcode 打开的工程 |
+| `npm run build:ios -- --unsigned` | 编译 iphoneos 并检查 AppID、架构和嵌入资源，产物为 `artifacts/ios/DerivedData/Build/Products/Debug-iphoneos/AIOLife.app`，不能直接安装 |
+| `npm run build:ios -- --device <UDID>` | 使用 Xcode 自动开发签名，可向 Apple 注册指定设备，检查签名后封装 `artifacts/ios/AIO-Life-local.ipa` |
+| `npm run install:ios -- --device <UDID>` | 自动完成构建和签名，再用 `devicectl` 安装同一份 .app。脚本不卸载旧应用，安装完成后在手机上打开 |
+
+已设置 `AIO_IOS_DEVICE_UDID` 时可省略 `--device`。免费 [Personal Team](https://developer.apple.com/help/account/basics/about-your-developer-account) 描述文件 7 天到期，届时使用原账号和相同 Bundle ID 重新签名安装。开发包仅供已授权设备使用。脚本不上传 App Store Connect、不创建 TestFlight 版本。
+
+### 资源与原生模块
+
+- iOS 与 Android 共用 `artifacts/android/AIO-Life-App` 及打包锁，避免 HBuilderX 对相同 AppID 选错工程。iOS 准备阶段跳过 Android 运行库校验，按 iOS 条件编译布局。构建时不要手动运行 `prepare:app` 或通过 HBuilderX 同时编译此工程。API 沿用根目录 `.env.local` 的 `VITE_API_BASE_URL`，未设置时使用生产地址。真机调试请使用手机可访问的 HTTPS 地址。
+- 默认先用 `compile app-ios` 生成并保存 UTS Swift 源码，再用 `launch app-ios --iosTarget simulator --compile true` 生成调试 JS 和 Vapor 字节码。两条命令会重建同一个输出目录。Xcode 按 iphoneos 编译原生模块。追加 `--release` 使用 HBuilderX 的 `publish app-ios --type appResource` 和 Xcode Release 配置，需要先登录 HBuilderX。此参数不改变开发签名用途。
+- 按 [iOS 原生 SDK 接入说明](https://doc.dcloud.net.cn/uni-app-x/native/use/ios.html) 加载业务资源，使用 SDK 随附的 `TemporarySampleFramework/DCloudUTSExtAPI` 预编译示例库，另编译 Canvas 和安全随机数桥接。示例库含额外原生模块，仅用于本地测试。若要上架，应按实际功能裁剪并重新制作扩展库、核对隐私清单、权限和签名。当前图标复用项目已有位图。未配置腾讯地图 Key 时无法保证地图显示。
+- 排查时先看 `artifacts/ios/` 中对应的 `compile.log`、`plugin.log`、`publish.log`、`generate.log`、`xcode.log` 或 `install.log`。真机重点验证冷启动、网络登录、图表、扫码、文件选择、相册、地图、密码库及切换前后台。
+
 ## Android 本地测试包
 
 1. 启动 HBuilderX 5.39 正式版。默认路径为 `/Applications/HBuilderX.app/Contents/HBuilderX`。其他安装位置可设置 `AIO_HBUILDERX_ROOT`。
@@ -44,6 +82,8 @@ npm run build:android
 脚本重新准备 App 工程并编译 Vapor 资源。调试包默认连接线上 API，可通过仓库根目录的 `.env.local` 配置 `VITE_API_BASE_URL`。Gradle 默认使用 SDK 自带的 wrapper。5.39 SDK 附带的校验值对应 Gradle 9.5.0-bin，与 SDK 指定的 9.2.1-all 不符。脚本只在生成的工程中写入 [9.2.1-all 官方 SHA-256](https://gradle.org/release-checksums/)，保留下载校验。已安装 Gradle 9.2.1 时，可以用 `AIO_ANDROID_GRADLE` 指定其可执行文件。`npm run build:android -- --offline` 让 Gradle 仅使用已有缓存。默认使用 Android 调试签名，覆盖已有测试包时可用 `AIO_ANDROID_DEBUG_KEYSTORE` 指定该测试包使用的本地调试密钥库。
 
 打包根据编译后的 Android 组件和 `uni.*` API、manifest 声明及宿主基础能力选择 SDK 模块。动态选择的能力应在 Android manifest 显式声明。打包会检查 SDK 的注册入口，随后检查最终 APK 的 DEX 中是否定义了相关类，覆盖表单、WebSocket、Vapor Canvas 等 SDK 模块和项目 UTS 插件。C++ 符号与 APK 签名也通过后，才导出 `artifacts/android/AIO-Life-local-debug-arm64.apk`。各阶段日志位于 `artifacts/android/`。
+
+离线 SDK 的扫码、系统分享和打开文档还依赖宿主 `BuildConfig.UTSHooksClassArray`。构建时按实际入包模块生成回调列表，APK 校验检查对应的类。使用独立包名做真机测试时，宿主的 `namespace` 与最终 `applicationId` 应一致，避免启动时找不到 `BuildConfig`。模块入包和冷启动都不能代替具体功能的操作验证。
 
 Vapor 的动态样式绑定在收到 `undefined` 或 `null` 时会中断渲染。条件样式在无样式分支使用空对象 `{}`。Android APK 检查会拦截打包资源中可静态识别的这类参数。
 
@@ -83,7 +123,16 @@ HBuilderX 云打包走独立入口。下载 Android APK 后，使用匹配的 `A
 
 App 的 CommonJS 依赖（ZIP、SM4）在构建时转换为 ESM，动态 GBK 解码依赖内联到 Vapor 的 IIFE，保留原导入和密码库能力。App 网格、视口高度和按钮文字使用原生适配；Web/微信保留原样式。编译仍报告 `gap`、部分媒体查询、`aspect-ratio` 等原生 CSS 兼容警告，安装包目前用于设备验证，不能据此声称所有页面和功能已完成 App 验收。
 
-Android Vapor 5.39 仍提示不支持 Flex 的 `gap`。新增或迁移布局时，纵向区块和横向控件用 `spacing.json` 生成的 `ui-mt-*` / `ui-ml-*` 等间距类标记后续项，或在子元素的 SCSS 用同一组变量。可换行的等宽卡片使用 `useAppLayout().appGridCell` 计算 App 的列宽、列距和行距，展示态和骨架使用同一算法。`MobilePage` 或自有滚动内容层负责页面边距，嵌套分页器的 App 内容不重复占用右侧边距。标题和数值的主题前景色直接设在 `text` 上。
+### 原生布局与间距
+
+Android Vapor 5.39 在真机上忽略了 Flex 的 `gap`。页面继续用 [统一间距](../src/styles/spacing.json) 的公共类和 SCSS 变量声明布局。[App 工程准备脚本](../scripts/prepare-native-layout.mjs) 在构建快照中解析 Vue 模板与编译后的简单类，为原生节点生成相应的边距。Web 和小程序沿用源样式。相同容器避免再给后续项补一层 App 专用边距。
+
+- `MobilePage` 或自有滚动内容层负责页面边距。仅避让状态栏的空导航不额外预留标题行。保留微信胶囊和原生底栏的实际占位。
+- 普通行列跟随可见项留白，跳过绝对定位元素。循环、条件分支和 `FormActions` 这类只包含插槽的分组要同时验证首项、空列表和多项。换行容器在末列和末行抵消多余边距。动态布局、复杂插槽和媒体查询仍需实机核对。
+- 等宽网格优先使用 `useAppLayout().appGridCell`，已包含列距并排除末行行距。跨列用 `appGridItem`，卡片明确列宽时恢复 `flex-basis: auto`，避免 `flex: 1` 的零基准压缩卡片。展示态与骨架使用同一算法。标题和数值的前景色直接设在 `text` 上。
+- Android 的 `AdaptiveModal` 按输入法与页面的实际重叠高度避让。只有前台页面最上层的弹窗响应键盘，关闭后交回上一层。开启 `move-only-if-covered` 的居中表单被遮挡时才贴到键盘上沿。检查首页和独立页的输入框切换、收键盘、嵌套选择器及保存栏。
+
+专项回归可运行 `node --test tests/native-layout.test.mjs tests/app-layout.test.mjs tests/navigation-layout.test.mjs tests/adaptive-modal-footer.test.mjs tests/spacing-contract.test.mjs`。重新打包安装后，检查首页月卡和周卡横滑、书封之间的留白、时迹表单、筛选网格、统计卡片及长表单操作栏。图表还需确认真机绘制成功，App 的 Vite 配置将 ECharts 使用的 `global` 映射为 `globalThis`。
 
 Web 与小程序的构建结果不能代替 App Vapor 真机验证。
 

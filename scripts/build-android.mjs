@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { assertVaporVersion, coreSha256, gradleWrapperProperties, hxRoot, vaporSdk } from './android-toolchain.mjs';
-import { androidModulePlan, hostArchives } from './android-native-modules.mjs';
+import { androidHookClasses, androidModulePlan, hostArchives } from './android-native-modules.mjs';
 import { checkAndroidApk, sdkRegistrars } from './check-android-apk.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -150,6 +150,7 @@ async function build() {
     id: manifest.id,
     version: manifest.version,
     archives: [...new Set([...hostArchives, ...modules])].map(name => path.join(libraries, name + '-release.aar')),
+    utsHooks: androidHookClasses(modules),
     sdkRegistrars: [...registrars.values()].filter(entry => entry.autoRegister).flatMap(entry => entry.classes),
     pluginPackages: [...plugins.values()].map(plugin => plugin.packageName),
     dependencies: [...dependencies],

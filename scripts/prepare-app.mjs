@@ -1,10 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { prepareAndroidRuntime } from './prepare-android-runtime.mjs';
-import { prepareNativeButtons } from './prepare-native-buttons.mjs';
+import { prepareNativeComponents } from './prepare-native-layout.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const ios = process.argv.includes('--ios');
+// Android 工具链会加载 .env.android.local，必须在读取 manifest 配置前引入。
+const android = ios ? null : await import('./prepare-android-runtime.mjs');
 const stage = path.join(root, 'artifacts/android/AIO-Life-App');
 const manifestPath = path.join(stage, 'manifest.json');
 const previous = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, 'utf8')) : {};
@@ -28,8 +30,10 @@ for (const entry of fs.readdirSync(path.join(root, 'src'))) {
   fs.cpSync(path.join(root, 'src', entry), destination, { recursive: true });
 }
 fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
-prepareAndroidRuntime(stage);
-prepareNativeButtons(stage);
+android?.prepareAndroidRuntime(stage);
+const { buttons, layouts, gaps } = prepareNativeComponents(stage, ios ? 'app-ios' : 'app-android');
+fs.writeFileSync(path.join(stage, 'native-layout.json'), JSON.stringify(gaps));
+console.log(`App 自定义按钮已适配：${buttons} 个组件/页面，原生布局已适配：${layouts} 个组件/页面`);
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({ ...pkg, scripts: {} }, null, 2) + '\n');
 // pages/profile/about imports ../../../package.json in the original src layout.
@@ -43,9 +47,13 @@ fs.writeFileSync(path.join(stage, '.env.local'), publicEnv + '\n');
 fs.writeFileSync(path.join(stage, 'vite.config.js'), `import { defineConfig } from 'vite';
 import uni from '@dcloudio/vite-plugin-uni';
 import { appVendors } from '../../../scripts/app-vendors.mjs';
+import { nativeLayoutCss } from '../../../scripts/native-layout-css.mjs';
+import gaps from './native-layout.json';
 export default defineConfig({
   plugins: [appVendors(), uni()],
-  define: { 'import.meta.env.VITE_APP_BUILD_TIME': JSON.stringify(new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ')) },
+  css: { postcss: { plugins: [nativeLayoutCss(gaps)] } },
+  // ECharts 在无 window 的开发运行时通过 global 读取默认渲染器。
+  define: { global: 'globalThis', 'import.meta.env.VITE_APP_BUILD_TIME': JSON.stringify(new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ')) },
 });
 `);
 console.log(`HBuilderX App 工程已准备：${stage}`);

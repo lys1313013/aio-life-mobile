@@ -5,6 +5,9 @@
   "description": "AIO Life 的 uni-app x Vapor 客户端",
   "scripts": {
     "prepare:app": "node scripts/prepare-app.mjs",
+    "prepare:ios": "node scripts/build-ios.mjs --prepare",
+    "build:ios": "node scripts/build-ios.mjs",
+    "install:ios": "node scripts/build-ios.mjs --install",
     "build:android": "node scripts/build-android.mjs",
     "check:android-apk": "node scripts/check-android-apk.mjs",
     "predev": "npm run theme:generate && npm run spacing:generate && npm run typography:generate && node scripts/patch-uni-h5-picker.cjs",
@@ -67,6 +70,7 @@
     "@playwright/test": "1.57.0",
     "esbuild": "0.20.2",
     "miniprogram-ci": "2.1.31",
+    "postcss": "8.5.28",
     "sass": "^1.77.8",
     "vite": "5.2.8"
   }

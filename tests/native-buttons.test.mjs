@@ -9,7 +9,7 @@ import { parse } from '@vue/compiler-sfc';
 import { parse as parseTemplate } from '@vue/compiler-dom';
 import { transformNativeButtons } from '../scripts/prepare-native-buttons.mjs';
 
-function visitTemplateElements(check) {
+function visitTemplateElements(check, options = {}) {
   function visit(node, file, descriptor) {
     if (node.type === 1) {
       check(node, file, descriptor);
@@ -22,7 +22,7 @@ function visitTemplateElements(check) {
       if (entry.isDirectory() && entry.name !== 'uni_modules') walk(file);
       else if (entry.isFile() && entry.name.endsWith('.uvue')) {
         const { descriptor } = parse(fs.readFileSync(file, 'utf8'));
-        if (descriptor.template) visit(parseTemplate(descriptor.template.content), file, descriptor);
+        if (descriptor.template) visit(parseTemplate(descriptor.template.content, options), file, descriptor);
       }
     }
   }
@@ -32,6 +32,65 @@ function visitTemplateElements(check) {
 function propName(prop) {
   return prop.name === 'bind' ? prop.arg?.content : prop.name;
 }
+
+test('分类和动态长列表可搜索，年份、周期和评分等有序值保留原生选择器', () => {
+  const wheels = [];
+  const dialogs = [];
+  const searchable = new Set(['所属项目', '笔记本', '父菜单', '字典类型', '显示所需账号', '关系类型', '平台']);
+  const ordered = new Set(['年份', '选择年份', '计费周期', '级别', '评分']);
+  visitTemplateElements((node, file) => {
+    const field = node.props.find(prop => prop.name === 'label')?.value?.content.trim();
+    if (ordered.has(field) && ['CategoryField', 'category-field', 'DictTypePicker', 'dict-type-picker'].includes(node.tag)) {
+      dialogs.push(`${file}:${node.loc.start.line} ${field}`);
+    }
+    const native = node.tag === 'picker';
+    if (!native && node.tag !== 'FormField' && node.tag !== 'form-field') return;
+    const mode = node.props.find(prop => propName(prop) === (native ? 'mode' : 'kind'));
+    // picker 省略 mode 时默认为 selector。接口和变量提供的选项数量由业务用例验证。
+    if (mode ? mode.value?.content !== 'selector' : !native) return;
+    const label = node.props.find(prop => ['label', 'display-label', 'aria-label'].includes(prop.name)
+      && (prop.value?.content.trim().endsWith('分类') || searchable.has(prop.value?.content.trim())));
+    const options = node.props.find(prop => propName(prop) === (native ? 'range' : 'options'))?.exp?.ast;
+    if (label || (!ordered.has(field) && options?.type === 'ArrayExpression' && options.elements.length >= 5)) {
+      wheels.push(`${file}:${node.loc.start.line} ${label?.value.content || '长列表'}`);
+    }
+  }, { prefixIdentifiers: true, expressionPlugins: ['typescript'] });
+  assert.deepEqual(wheels, [], '分类和长列表应使用可搜索、可直接点选的通用选择器');
+  assert.deepEqual(dialogs, [], '有固定顺序的年份、周期、级别和评分无需搜索弹窗');
+});
+
+test('横向滚动统一经公共视口裁剪，微信锚点与滚动节点保留在同一作用域', () => {
+  const component = path.resolve('src/components/HorizontalScroll.uvue');
+  const anchored = new Set();
+  const viewports = new Map();
+  const className = node => node.props.find(prop => prop.name === 'class')?.value?.content;
+  visitTemplateElements((node, file, descriptor) => {
+    if (node.tag === 'HorizontalScroll') {
+      const name = className(node);
+      viewports.set(name, (viewports.get(name) ?? 0) + 1);
+      const slot = node.children.find(child => child.tag === 'template'
+        && child.props.some(prop => prop.name === 'slot' && prop.arg?.content === 'anchored'));
+      if (slot) anchored.add(slot.children.find(child => child.tag === 'scroll-view'));
+    }
+    if (node.tag !== 'scroll-view' || !node.props.some(prop => propName(prop) === 'scroll-x')) return;
+    const at = `${file}:${node.loc.start.line}`;
+    if (file !== component) {
+      assert.ok(anchored.has(node), `${at} 应使用 HorizontalScroll`);
+      assert.ok(node.props.some(prop => propName(prop) === 'scroll-into-view'), at);
+      assert.match(node.loc.source, /:id=/, at);
+    }
+    assert.equal(className(node), 'horizontal-native', at);
+    assert.ok(node.props.some(prop => prop.name === 'enhanced' && !prop.value), at);
+    assert.ok(node.props.some(prop => propName(prop) === 'show-scrollbar' && prop.exp?.content === 'false'), at);
+    assert.ok(node.children.some(child => child.tag === 'view' && className(child) === 'horizontal-gutter'), at);
+    assert.ok(descriptor.styles.some(style => style.content.includes('styles/horizontal-scroll')), at);
+  });
+  assert.ok(viewports.get('calendar-scroll') >= 2, '日期选择器和提交热力图都要隐藏横向滚动条');
+  for (const name of ['book-scroll', 'reading-scroll', 'shelf-scroll', 'category-tabs',
+    'timeline-scroll', 'exercise-tab-scroll', 'chart-legend-scroll', 'chart-plot-scroll', 'distribution-legend-scroll', 'project-scroll']) {
+    assert.ok(viewports.has(name), name);
+  }
+});
 
 test('首页卡片保留滚动能力并隐藏微信和 H5 滚动条', () => {
   const home = path.resolve('src/pages/home') + path.sep;

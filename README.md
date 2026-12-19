@@ -86,6 +86,8 @@ npm run prepare:app
 
 Android 真机测试包使用 `npm run build:android`。它从当前源码生成 arm64 调试 APK，并检查 SDK 原生模块、项目 UTS 插件、C++ 符号和签名，全部通过后才导出到 `artifacts/android/AIO-Life-local-debug-arm64.apk`。本地 SDK 配置和云端 APK 检查命令见 [App 开发与验证](docs/App开发与验证.md#android-本地测试包)。
 
+iPhone 本地开发包使用 `npm run prepare:ios` 生成 Xcode 工程，`npm run build:ios -- --unsigned` 可在没有 Apple 签名时验证真机架构。配置个人团队后使用 `npm run install:ios -- --device <UDID>` 签名安装。详见 [iOS 本地测试包](docs/App开发与验证.md#ios-本地测试包)。
+
 ## 构建与验证
 
 | 命令 | 用途 |
@@ -95,13 +97,15 @@ Android 真机测试包使用 `npm run build:android`。它从当前源码生成
 | `npm test` | 单元、接口契约与静态规范检查，包含间距、排版和底栏生成物检查 |
 | `npm run test:e2e` | 构建当前 H5，使用模拟 API 验证业务与布局 |
 | `npm run e2e:check` | E2E 统一入口、诊断与历史脆弱写法预算检查 |
-| `npm run test:commit` | 提交前依次执行单元/规范、完整 H5 E2E、微信构建与包体检查 |
+| `npm run test:commit` | 手动执行本地完整验证，依次运行单元与规范检查、完整 H5 E2E、微信构建与包体检查 |
 | `node tests/wechat-ui/run.mjs` | 在独立测试副本模拟微信登录分支，不调用真实微信 |
 | `node tests/wechat-ui/modal-keyboard.mjs` | 在隔离的 H5 副本模拟微信键盘高度，检查时迹两个独立输入框、原生选区、切换与保存、首次弹键盘及遮挡边界、背景与滚动位置、连续回车、运动子弹窗和闪念输入 |
 
-日常开发按需运行受影响用例；准备提交最终代码时执行一次 `npm run test:commit`，纯文档或注释修改只检查差异。该入口是手动命令，不是自动 Git hook，也不会提交代码。E2E 已包含 H5 构建，无需重复执行 `npm run build`；运行前释放 5180 端口，测试不复用开发服务器或历史预览。微信授权分支另做专项模拟，视觉改动检查手机、平板、桌面及深浅主题。
+按 [AGENTS.md](AGENTS.md#测试执行时机与成本) 执行。日常开发和提交前默认不在本地运行测试或构建，常规验证交给推送后的 GitHub Actions。对某个功能有疑问或排查故障时，只运行相关用例。
 
-统一验证遇到失败立即停止，完整日志保存在 `artifacts/commit-validation/` 的独立运行目录中。修复后只重跑受影响阶段，影响不明确时重新完整验证；相同代码与环境不重复已通过检查。提交前检查生成物差异，不能漏交需要同步的资源。
+需要本地完整验证时手动运行 `npm run test:commit`，该命令不会提交代码。E2E 已包含 H5 构建，无需重复执行 `npm run build`。使用空闲端口，默认 5180，不复用开发服务器或历史预览。微信授权可单独模拟，完整视觉验收覆盖手机、平板、桌面及深浅主题。
+
+本地完整验证遇到失败立即停止，完整日志保存在 `artifacts/commit-validation/` 的独立运行目录中。修复后只重跑受影响阶段，相同代码与环境不重复已通过检查。提交前检查生成物差异，不能漏交需要同步的资源。
 
 E2E 的 `failure-context`、HTML、trace 和截图用于定位失败，分组摘要在 `artifacts/e2e-diagnostics/`。本地默认 1 个 worker，可用 `PLAYWRIGHT_WORKERS=4 npm run test:commit` 调整；CI 复用同次工作流的 H5 产物并分片回归，配置以 [ci.yml](.github/workflows/ci.yml) 与 [playwright.config.js](playwright.config.js) 为准。用例维护与失败分类见 [E2E 测试维护与故障定位](docs/E2E测试维护与故障定位.md)。这些检查不替代真实后端联调、微信 / App 真机或发布验证。
 

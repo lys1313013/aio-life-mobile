@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { parse } from '@vue/compiler-dom';
-import { androidModulePlan } from '../scripts/android-native-modules.mjs';
+import { androidHookClasses, androidModulePlan } from '../scripts/android-native-modules.mjs';
 import { assertAndroidStyles } from '../scripts/check-android-styles.mjs';
 
 test('Android Vapor selects form, debug WebSocket and both Canvas archives', () => {
@@ -29,6 +29,15 @@ test('Android Vapor resolves host components and preserves declared SDK dependen
     assert.ok(modules.includes(name), name);
   }
   assert.equal(modules.length, new Set(modules).size);
+  assert.deepEqual(androidHookClasses(modules), ['uts.sdk.modules.DCloudUniBarcodeScanning.AppHookProxy']);
+});
+
+test('Android 宿主仅装载实际打包模块的 UTS 生命周期回调', () => {
+  assert.deepEqual(androidHookClasses(androidModulePlan('', {})), []);
+  assert.deepEqual(androidHookClasses(androidModulePlan('uni.openDocument({}); uni.shareWithSystem({});', {})), [
+    'uts.sdk.modules.DCloudUniShareWithSystem.ShareWithSystemHook',
+    'uts.sdk.modules.DCloudUniOpenDocument.UniOpenDocumentHookProxy',
+  ]);
 });
 
 test('Android Vapor rejects nullish results in compiled dynamic style bindings', () => {

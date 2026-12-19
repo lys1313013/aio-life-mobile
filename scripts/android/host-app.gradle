@@ -10,6 +10,7 @@ android {
     namespace 'top.aiolife.mobile.localtest'
     compileSdk 36
     buildToolsVersion '36.0.0'
+    buildFeatures { buildConfig = true }
 
     defaultConfig {
         applicationId 'top.aiolife.mobile.localtest'
@@ -19,6 +20,7 @@ android {
         versionCode app.version.code
         versionName app.version.name
         manifestPlaceholders = [aioAppId: app.id]
+        buildConfigField 'String[]', 'UTSHooksClassArray', '{' + app.utsHooks.collect { groovy.json.JsonOutput.toJson(it) }.join(', ') + '}'
     }
     if (app.debugKeystore) {
         signingConfigs.debug.storeFile = file(app.debugKeystore)

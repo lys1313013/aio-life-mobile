@@ -1,0 +1,116 @@
+name: AIOLife
+options:
+  deploymentTarget:
+    iOS: "15.6"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SUPPORTED_PLATFORMS: iphoneos
+    SUPPORTS_MACCATALYST: NO
+    TARGETED_DEVICE_FAMILY: "1"
+    CODE_SIGN_STYLE: Automatic
+    OTHER_LDFLAGS: "$(inherited) -ObjC"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    # SDK 的 Swift 接口由 Xcode 26 生成，使用当前工具链编译。
+    SWIFT_ENABLE_EXPLICIT_MODULES: NO
+configFiles:
+  Debug: Local.xcconfig
+  Release: Local.xcconfig
+targets:
+  AIOLife:
+    type: application
+    platform: iOS
+    sources:
+      - App.swift
+      - Assets.xcassets
+      - path: uni-app-x
+        type: folder
+        buildPhase: resources
+      - ../sdk/uni-app-x-sdk-vapor-ios/SDK/Resources/uni-prompt.bundle
+      - ../sdk/uni-app-x-sdk-vapor-ios/SDK/Resources/uni-map-tencent.bundle
+      - ../sdk/uni-app-x-sdk-vapor-ios/SDK/Resources/DCMediaEditingController.bundle
+      - ../sdk/uni-app-x-sdk-vapor-ios/SDK/Resources/DCTZImagePickerController.bundle
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "$(AIO_BUNDLE_ID)"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: AIO Life
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations: {}
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSCameraUsageDescription: 用于扫码登录、拍摄衣物和上传照片。
+        NSPhotoLibraryUsageDescription: 用于选择头像、衣物照片和记录附件。
+        NSPhotoLibraryAddUsageDescription: 用于保存分享海报和图片。
+        NSMicrophoneUsageDescription: 用于拍摄视频附件时录制声音。
+        NSLocationWhenInUseUsageDescription: 用于在生活足迹地图中显示当前位置。
+        TencentLBSAPIKey: "$(AIO_MAP_KEY)"
+        uniapp-x:
+          appid: "$(AIO_APP_ID)"
+          ipatype: 2
+          uniRuntimeVersion: "5.39"
+          channel: local
+    dependencies:
+      - target: unimoduleAioSecureRandom
+      - target: DCloudUTSExtCanvas
+      - framework: ../sdk/uni-app-x-sdk-vapor-ios/SDK/libs/DCloudUTSFoundation.xcframework
+      - framework: ../sdk/uni-app-x-sdk-vapor-ios/SDK/libs/DCloudUniappRuntime.xcframework
+      - framework: ../sdk/uni-app-x-sdk-vapor-ios/SDK/libs/DCloudUniExtComponent.xcframework
+      - framework: ../sdk/uni-app-x-sdk-vapor-ios/SDK/libs/DCloudUniCanvas.xcframework
+      - framework: ../sdk/uni-app-x-sdk-vapor-ios/SDK/libs/KSCrash.xcframework
+      - framework: ../sdk/uni-app-x-sdk-vapor-ios/SDK/libs/SDWebImage.xcframework
+      - framework: ../sdk/uni-app-x-sdk-vapor-ios/SDK/libs/UasmUniZstdDecompress.xcframework
+      - framework: ../sdk/uni-app-x-sdk-vapor-ios/TemporarySampleFramework/DCloudUTSExtAPI.xcframework
+      - framework: ../sdk/uni-app-x-sdk-vapor-ios/SDK/libs/DCloudPermissionAlbum.xcframework
+        embed: false
+      - framework: ../sdk/uni-app-x-sdk-vapor-ios/SDK/libs/DCloudPermissionCamera.xcframework
+        embed: false
+      - framework: ../sdk/uni-app-x-sdk-vapor-ios/SDK/libs/DCloudPermissionMicrophone.xcframework
+        embed: false
+      - framework: ../sdk/uni-app-x-sdk-vapor-ios/SDK/libs/DCloudPermissionLocation.xcframework
+        embed: false
+      - sdk: JavaScriptCore.framework
+      - sdk: libc++.tbd
+  unimoduleAioSecureRandom:
+    templates: [Bridge]
+    sources: [SecureRandom]
+    dependencies:
+      - sdk: Security.framework
+  DCloudUTSExtCanvas:
+    templates: [Bridge]
+    sources: [../sdk/uni-app-x-sdk-vapor-ios/SDK/ExtApiSrc/uni-canvas-dom2-index.swift]
+    dependencies:
+      - framework: ../sdk/uni-app-x-sdk-vapor-ios/SDK/libs/DCloudUniCanvas.xcframework
+        embed: false
+      - framework: ../sdk/uni-app-x-sdk-vapor-ios/TemporarySampleFramework/DCloudUTSExtAPI.xcframework
+        embed: false
+targetTemplates:
+  Bridge:
+    type: framework
+    platform: iOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "$(AIO_BUNDLE_ID).$(PRODUCT_NAME)"
+        GENERATE_INFOPLIST_FILE: YES
+        SKIP_INSTALL: YES
+        ENABLE_MODULE_VERIFIER: NO
+    dependencies:
+      - framework: ../sdk/uni-app-x-sdk-vapor-ios/SDK/libs/DCloudUTSFoundation.xcframework
+        embed: false
+      - framework: ../sdk/uni-app-x-sdk-vapor-ios/SDK/libs/DCloudUniappRuntime.xcframework
+        embed: false
+schemes:
+  AIOLife:
+    build:
+      targets:
+        AIOLife: all
+    run:
+      config: Debug

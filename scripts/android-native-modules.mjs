@@ -18,6 +18,18 @@ const moduleArchives = {
   'uni-swiper': ['ext-component'],
 };
 
+// 5.39 离线 SDK 的 xvnativeproject/app/build.gradle 通过宿主 BuildConfig 装载这些生命周期回调。
+// UTS 方法自动注册不包含此入口。只注册实际随包交付的模块。
+const hookClasses = {
+  'uni-barcode-scanning': 'uts.sdk.modules.DCloudUniBarcodeScanning.AppHookProxy',
+  'uni-shareWithSystem': 'uts.sdk.modules.DCloudUniShareWithSystem.ShareWithSystemHook',
+  'uni-openDocument': 'uts.sdk.modules.DCloudUniOpenDocument.UniOpenDocumentHookProxy',
+};
+
+export function androidHookClasses(modules) {
+  return Object.entries(hookClasses).filter(([name]) => modules.includes(name)).map(([, name]) => name);
+}
+
 export function androidModulePlan(service, manifest) {
   // Vapor exposes native component lookups in the compiled JS, after platform preprocessing.
   const apis = new Set([...service.matchAll(/\buni\s*(?:\.\s*([\w$]+)|\[\s*["']([\w$]+)["']\s*\])/g)]
