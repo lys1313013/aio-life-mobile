@@ -105,13 +105,14 @@ test('月度分类型按运动日去重，保留跨年顺序、Web 类型顺序�
   assert.deepEqual(exerciseMonthlyChart([], types), { labels: [], series: [] })
 })
 
-test('堆叠共用基线、整数刻度和直角宽柱，不改变普通图表', () => {
+test('运动堆叠共用基线和整数刻度，细柱仅在最外端显示圆角', () => {
   const settings = { dark: false, kind: 'bar', selected: 0, selectionActive: false, showScale: true, width: 300 }
   const series = [{ name: '散步', values: [3] }, { name: '深蹲', values: [2] }]
-  const stacked = buildChartOption(['2026-01'], series, { ...settings, stacked: true, integerValues: true })
+  const stacked = buildChartOption(['2026-01'], series, { ...settings, stacked: true, integerValues: true, roundedBars: true, slimBars: true })
   assert.deepEqual(stacked.series.map(item => item.stack), ['total', 'total'])
-  assert.equal(stacked.series[0].barWidth, '72%')
+  assert.equal(stacked.series[0].barWidth, '50%')
   assert.equal(stacked.series[0].data[0].itemStyle.borderRadius, undefined)
+  assert.deepEqual(stacked.series[1].data[0].itemStyle.borderRadius, [4, 4, 0, 0])
   assert.equal(stacked.yAxis.minInterval, 1)
   assert.equal(buildChartOption(['2026-01'], series, settings).series[0].stack, undefined)
 })

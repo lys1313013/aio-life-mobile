@@ -32,11 +32,6 @@ export interface ExerciseCalendarDay {
   anchor?: ModalAnchor
 }
 const exercisePageSize = 20
-export function exercisePageFinished(result: ExercisePage, page: number) {
-  const total = result.total
-  if (total != null && (!Number.isSafeInteger(total) || total < 0)) throw new Error('运动记录读取失败，请重试')
-  return result.items.length < exercisePageSize || (total != null && page * exercisePageSize >= total)
-}
 export function fetchExercisePage(page = 1, exerciseTypeId = '', startDate = '', endDate = '') {
   return request<ExercisePage>('/exerciseRecord/query', 'GET', { page, pageSize: exercisePageSize, exerciseTypeId, startDate, endDate })
 }
@@ -54,6 +49,20 @@ export function fetchCategoryTypes() { return request<any[]>('/userDictType/dict
 export const categoryPageSize = 30
 export function fetchCategoryPage(page = 1, dictType = 'exercise_type', isEnabled: number | null = null, parentId?: string) {
   return request<any>('/userDictData/query', 'GET', { page, pageSize: categoryPageSize, dictType, isEnabled, parentId })
+}
+/** 编辑个人分类时只覆盖实际改动，避免把基础值固化到个人配置。 */
+export function categoryChanges(original, form) {
+  const patch: Record<string, unknown> = { id: original.id }
+  for (const key of ['dictLabel', 'dictValue', 'color', 'icon', 'sortOrder', 'isEnabled', 'remark']) {
+    if (!(key in form)) continue
+    let value = form[key]
+    if (['dictValue', 'color', 'icon', 'remark'].includes(key)) {
+      value = value || null
+      if (!value && !original[key]) continue
+    }
+    if (value !== original[key]) patch[key] = value
+  }
+  return patch
 }
 export function saveCategory(payload) { return request<boolean>('/userDictData', payload.id ? 'PUT' : 'POST', payload) }
 export function deleteCategory(id) { return request('/userDictData/' + recordId(id), 'DELETE') }

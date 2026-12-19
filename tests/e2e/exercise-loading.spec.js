@@ -110,7 +110,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.locator('.aio-chart')).toHaveCount(3);
     await expect(page.getByRole('figure', { name: '每日运动量', exact: true })).toBeVisible();
     await page.screenshot({ path: info.outputPath('loaded.png') });
-    await page.locator('uni-picker[aria-label="每日运动量类型"]').scrollIntoViewIfNeeded();
+    await page.getByRole('button', { name: '每日运动量类型', exact: true }).scrollIntoViewIfNeeded();
     await page.getByRole('figure', { name: '每日运动量', exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath('daily-selected.png') });
     await bottom(page);
@@ -161,9 +161,9 @@ test('每日统计默认最近类型，仅可切换具体类型和无记录类�
   await page.goto('/#/pages/records/exercise');
   await expect(page.getByRole('figure', { name: '每日运动量', exact: true })).toBeVisible();
   for (const [label, value] of [['模拟运动0', '1'], ['模拟运动15', null]]) {
-    await page.locator('uni-picker[aria-label="每日运动量类型"]').click();
-    await expect(page.locator('.uni-picker-select:visible').getByText('全部类型', { exact: true })).toHaveCount(0);
-    await page.locator('.uni-picker-select:visible').getByText(label, { exact: true }).click();
+    await page.getByRole('button', { name: '每日运动量类型', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: '选择每日运动量类型' }).getByRole('button', { name: '全部类型', exact: true })).toHaveCount(0);
+    await page.getByRole('dialog', { name: '选择每日运动量类型' }).getByRole('button', { name: label, exact: true }).click();
     const chart = page.getByRole('figure', { name: '每日运动量', exact: true });
     await expect(chart).toBeVisible();
     if (value) {
@@ -188,8 +188,8 @@ test('切换筛选后迟到的统计不覆盖新结果，也不拉取历史明�
   await page.goto('/#/pages/records/exercise');
   await expect(page.locator('.record-header')).toHaveCount(20);
   const sheet = await openFilters(page);
-  await sheet.locator('uni-picker[aria-label="运动类型"]').click();
-  await page.locator('.uni-picker-select:visible').getByText('模拟运动1', { exact: true }).click();
+  await sheet.getByRole('button', { name: '运动类型', exact: true }).click();
+  await page.getByRole('dialog', { name: '选择运动类型' }).getByRole('button', { name: '模拟运动1', exact: true }).click();
   await sheet.getByRole('button', { name: '确定', exact: true }).click();
   const total = page.locator('.metric-card').filter({ has: page.getByText('记录', { exact: true }) });
   await expect(total.locator('.metric-number')).toHaveText('38');
@@ -340,8 +340,8 @@ test('旧分页晚于新筛选返回时不能覆盖或追加到新列表', async
   await bottom(page);
   await expect.poll(() => calls).toEqual([1, 2]);
   const sheet = await openFilters(page);
-  await sheet.locator('uni-picker[aria-label="运动类型"]').click();
-  await page.locator('.uni-picker-select:visible').getByText('模拟运动1', { exact: true }).click();
+  await sheet.getByRole('button', { name: '运动类型', exact: true }).click();
+  await page.getByRole('dialog', { name: '选择运动类型' }).getByRole('button', { name: '模拟运动1', exact: true }).click();
   await sheet.getByRole('button', { name: '确定', exact: true }).click();
   await expect(page.locator('.record-type .title')).toHaveText(Array(20).fill('模拟运动1'));
   release();

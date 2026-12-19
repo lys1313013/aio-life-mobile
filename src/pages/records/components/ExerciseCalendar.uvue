@@ -4,7 +4,8 @@ import CategoryIcon from '../../../components/CategoryIcon.uvue'
 import LoadingIndicator from '../../../components/LoadingIndicator.uvue'
 import MobileButton from '../../../components/MobileButton.uvue'
 import { calendarBounds, calendarMonth, calendarToday } from '../../../services/calendar.ts'
-import { createDaySwipe, daySwipeStyle } from '../../../services/day-swipe.ts'
+import { usePeriodPager } from '../../../services/use-period-pager.ts'
+import spacing from '../../../styles/spacing.json'
 // #ifdef WEB
 import { bindHorizontalWheel } from '../../../services/pager-mouse-drag.ts'
 // #endif
@@ -30,26 +31,22 @@ const bounds = computed(() => calendarBounds(props.start, props.end || today.val
 const lastDate = computed(() => bounds.value.end < today.value ? bounds.value.end : today.value)
 const firstDate = computed(() => bounds.value.start)
 const month = computed(() => (monthCursor.value || lastDate.value).slice(0, 7))
-const days = computed(() => calendarMonth(Number(month.value.slice(0, 4)), Number(month.value.slice(5, 7))))
 const typeById = computed(() => new Map(props.types.map(type => [type.id, type])))
-const daily = computed(() => {
-  const result = new Map<string, { count: number; main: ExerciseStatisticsPoint }>()
+function buildMonth(key: string, step: number) {
+  const days = calendarMonth(Number(key.slice(0, 4)), Number(key.slice(5, 7)))
+  const daily = new Map<string, { count: number; main: ExerciseStatisticsPoint }>()
   for (const point of props.summary ?? []) {
     const date = point.exerciseDate
-    if (!point.recordCount || !date.startsWith(month.value + '-') || !dateAllowed(date)) continue
-    const previous = result.get(date)
+    if (!point.recordCount || !date.startsWith(key + '-') || !dateAllowed(date)) continue
+    const previous = daily.get(date)
     const main = previous?.main
     // 接口已按同日同类型汇总。数量并列时优先选记录较多的类型，之后按字符串 ID 固定顺序。
     const wins = !main || point.exerciseCount > main.exerciseCount || (point.exerciseCount === main.exerciseCount
       && (point.recordCount > main.recordCount || (point.recordCount === main.recordCount && point.exerciseTypeId < main.exerciseTypeId)))
-    result.set(date, { count: (previous?.count ?? 0) + point.recordCount, main: wins ? point : main })
+    daily.set(date, { count: (previous?.count ?? 0) + point.recordCount, main: wins ? point : main })
   }
-  return result
-})
-const monthLabel = computed(() => Number(month.value.slice(0, 4)) + '年' + Number(month.value.slice(5, 7)) + '月')
-const weeks = computed(() => {
-  const cells = days.value.map((day, index) => {
-    const activity = daily.value.get(day.value)
+  const cells = days.map((day, index) => {
+    const activity = daily.get(day.value)
     const type = activity ? typeById.value.get(activity.main.exerciseTypeId) : undefined
     const available = dateAllowed(day.value)
     let label = day.value
@@ -68,9 +65,12 @@ const weeks = computed(() => {
       title: Number(day.value.slice(5, 7)) + '月' + day.day + '日 · 周' + weekdays[index % 7],
     }
   })
-  return Array.from({ length: 6 }, (_, index) => cells.slice(index * 7, index * 7 + 7))
+  const weeks = Array.from({ length: 6 }, (_, index) => cells.slice(index * 7, index * 7 + 7))
     .filter(week => week.some(day => !day.outside))
-})
+  return { key, step, weeks, daily }
+}
+const monthLabel = computed(() => Number(month.value.slice(0, 4)) + '年' + Number(month.value.slice(5, 7)) + '月')
+const current = computed(() => buildMonth(month.value, 0))
 function dateAllowed(date: string) {
   return date >= firstDate.value && date <= lastDate.value
 }
@@ -88,32 +88,47 @@ function moveMonth(step: number) {
   monthCursor.value = adjacentMonth(step)
 }
 const root = ref(null)
-const offset = ref(0)
-const dragging = ref(false)
-const gridStyle = computed(() => daySwipeStyle(offset.value, dragging.value))
 const swipeEnabled = () => props.active && !props.selectedDate
-const swipe = createDaySwipe(swipeEnabled, moveMonth, (distance, active) => {
-  offset.value = distance
-  dragging.value = active
-}, canMove)
-watch([swipeEnabled, month, firstDate, lastDate], swipe.cancel)
+const { phase, stride, offset, surfaceStyle, transition, start: beginSwipe, move, end: endSwipe, cancel, turn, finish, reset, ignoreClick } = usePeriodPager({
+  root, viewport: '.exercise-calendar-grid', enabled: swipeEnabled, canChange: canMove, change: moveMonth,
+})
+// 按下日期或纵向滚动时只绘制当月，横滑期间保留相邻月直至动画结束。
+const sliding = computed(() => phase.value !== 'idle')
+const panes = computed(() => {
+  const pages = [current.value]
+  if (sliding.value) {
+    for (const step of [-1, 1]) {
+      if (canMove(step)) pages.push(buildMonth(adjacentMonth(step), step))
+    }
+  }
+  return pages
+})
+const viewportStyle = computed(() => {
+  // 月份有四至六周，随拖动进度同步变高或变矮，避免落位时下方图表跳动。
+  const rows = current.value.weeks.length
+  const target = panes.value.find(pane => pane.step === -Math.sign(offset.value))
+  const progress = Math.min(1, Math.abs(offset.value) / stride.value)
+  const height = (rows + ((target?.weeks.length ?? rows) - rows) * progress) * (spacing.controlMin + spacing.inline)
+  return { height: height + 'px', transition: transition('height') }
+})
+watch([swipeEnabled, month, firstDate, lastDate], reset)
 // #ifdef WEB
 let releaseWheel: (() => void) | undefined
 onMounted(() => {
   const element = root.value?.$el || root.value
-  if (element) releaseWheel = bindHorizontalWheel(element, moveMonth, swipeEnabled)
+  if (element) releaseWheel = bindHorizontalWheel(element, turn, swipeEnabled)
 })
 onUnmounted(() => releaseWheel?.())
 // #endif
 function selectDate(date: string, label: string) {
-  if (!dateAllowed(date) || props.summary == null || !props.active || props.selectedDate) return
+  if (phase.value !== 'idle' || !dateAllowed(date) || props.summary == null || !props.active || props.selectedDate) return
   const revision = ++selectionRevision
   uni.createSelectorQuery().in(instance?.proxy).select('#exercise-day-' + date).boundingClientRect(rect => {
-    if (revision !== selectionRevision || !props.active || !dateAllowed(date) || props.summary == null || props.selectedDate) return
+    if (phase.value !== 'idle' || revision !== selectionRevision || !props.active || !dateAllowed(date) || props.summary == null || props.selectedDate) return
     const anchor = rect && !Array.isArray(rect) && rect.height > 0
       ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
       : undefined
-    emit('select', { date, label, count: daily.value.get(date)?.count ?? 0, anchor })
+    emit('select', { date, label, count: current.value.daily.get(date)?.count ?? 0, anchor })
   }).exec()
 }
 watch(() => [props.start, props.end], () => {
@@ -124,57 +139,70 @@ watch([() => props.active, () => props.summary], ([active]) => {
   if (active) today.value = calendarToday()
   else selectionRevision++
 })
-onUnmounted(() => { swipe.cancel(); selectionRevision++ })
+onUnmounted(() => { selectionRevision++ })
 </script>
 
 <template>
   <view ref="root" class="exercise-calendar day-swipe-viewport" :class="{ 'exercise-calendar-dark': isDark }" role="region" aria-label="运动日历"
-    @touchstart="swipe.touchStart" @touchmove="swipe.touchMove" @touchend="swipe.touchEnd" @touchcancel="swipe.cancel">
+    :data-phase="phase" @touchstart="beginSwipe" @touchmove="move" @touchend="endSwipe" @touchcancel="cancel">
     <text class="exercise-calendar-title" :class="{ 'exercise-calendar-text-dark': isDark }">运动日历</text>
     <view class="exercise-calendar-toolbar">
-      <MobileButton label="运动日历上个月" icon="ant-design:left-outlined" variant="ghost" :disabled="!canMove(-1)" @click="!swipe.ignoreClick() && moveMonth(-1)" />
+      <MobileButton label="运动日历上个月" icon="ant-design:left-outlined" variant="ghost" :disabled="!canMove(-1)" @click="!ignoreClick() && turn(-1)" />
       <view class="exercise-calendar-period" aria-live="polite">
         <text class="exercise-calendar-month" :class="{ 'exercise-calendar-text-dark': isDark }">{{ monthLabel }}</text>
         <LoadingIndicator v-if="summary == null && statisticsLoading" inline-ring label="正在加载运动日历" />
-        <text v-else class="exercise-calendar-caption" :class="{ 'exercise-calendar-caption-dark': isDark }">{{ summary == null ? '—' : '运动 ' + daily.size + ' 天' }}</text>
+        <text v-else class="exercise-calendar-caption" :class="{ 'exercise-calendar-caption-dark': isDark }">{{ summary == null ? '—' : '运动 ' + current.daily.size + ' 天' }}</text>
       </view>
-      <MobileButton label="运动日历下个月" icon="ant-design:right-outlined" variant="ghost" :disabled="!canMove(1)" @click="!swipe.ignoreClick() && moveMonth(1)" />
+      <MobileButton label="运动日历下个月" icon="ant-design:right-outlined" variant="ghost" :disabled="!canMove(1)" @click="!ignoreClick() && turn(1)" />
     </view>
 
-    <view class="exercise-calendar-grid day-swipe-surface" :style="gridStyle" :aria-busy="summary == null && statisticsLoading">
-      <view class="exercise-calendar-week" aria-hidden="true">
-        <view v-for="weekday in weekdays" :key="weekday" class="exercise-calendar-cell">
-          <text class="exercise-calendar-caption" :class="{ 'exercise-calendar-caption-dark': isDark }">{{ weekday }}</text>
-        </view>
-      </view>
-      <view v-for="week in weeks" :key="week[0].value" class="exercise-calendar-week">
-        <template v-for="day in week" :key="day.value">
-          <view v-if="day.outside" class="exercise-calendar-cell" aria-hidden="true" />
-          <button v-else :id="'exercise-day-' + day.value" class="exercise-calendar-cell exercise-calendar-day"
-            hover-class="none" role="button" :disabled="!day.enabled" :aria-label="day.label"
-            :aria-disabled="!day.enabled" :tabindex="day.enabled ? 0 : -1"
-            aria-haspopup="dialog" :aria-expanded="day.value === selectedDate"
-            :aria-current="day.value === today ? 'date' : undefined"
-            @click="!swipe.ignoreClick() && selectDate(day.value, day.title)"
-            @keydown.enter.prevent="selectDate(day.value, day.title)"
-            @keydown.space.prevent="selectDate(day.value, day.title)">
-            <view class="exercise-calendar-square" :class="{
-              'exercise-calendar-square-active': day.count > 0 && !isDark,
-              'exercise-calendar-square-active-dark': day.count > 0 && isDark,
-              'exercise-calendar-square-marked': (day.value === today || day.value === selectedDate) && !isDark,
-              'exercise-calendar-square-marked-dark': (day.value === today || day.value === selectedDate) && isDark,
-            }">
-              <text class="exercise-calendar-number" :class="{
-                'exercise-calendar-text-dark': isDark,
-                'exercise-calendar-number-soft': !day.available && !isDark,
-                'exercise-calendar-number-soft-dark': !day.available && isDark,
-              }">{{ day.day }}</text>
-              <view v-if="day.icon" class="exercise-calendar-activity-icon" aria-hidden="true">
-                <CategoryIcon :icon="day.icon" :color="day.color || (isDark ? '#9bbcff' : '#2563eb')" :size="16" />
+    <view class="exercise-calendar-grid" :aria-busy="summary == null && statisticsLoading">
+      <view class="day-swipe-viewport">
+        <view class="exercise-calendar-track day-swipe-surface" :style="surfaceStyle" @transitionend.self="finish">
+          <view v-if="sliding" class="exercise-calendar-divider exercise-calendar-divider-left" :class="{ 'exercise-calendar-divider-dark': isDark }" aria-hidden="true" />
+          <view v-if="sliding" class="exercise-calendar-divider exercise-calendar-divider-right" :class="{ 'exercise-calendar-divider-dark': isDark }" aria-hidden="true" />
+          <view v-for="pane in panes" :key="pane.key" class="exercise-calendar-pane"
+            :class="{ 'exercise-calendar-preview': pane.step !== 0 }"
+            :style="pane.step ? { left: pane.step * stride + 'px' } : {}"
+            :aria-hidden="pane.step !== 0" :inert="pane.step !== 0 ? '' : null">
+            <view class="exercise-calendar-week" aria-hidden="true">
+              <view v-for="weekday in weekdays" :key="weekday" class="exercise-calendar-cell">
+                <text class="exercise-calendar-caption" :class="{ 'exercise-calendar-caption-dark': isDark }">{{ weekday }}</text>
               </view>
             </view>
-          </button>
-        </template>
+            <view class="day-swipe-surface" :style="viewportStyle">
+              <view v-for="week in pane.weeks" :key="week[0].value" class="exercise-calendar-week">
+                <template v-for="day in week" :key="day.value">
+                  <view v-if="day.outside" class="exercise-calendar-cell" aria-hidden="true" />
+                  <button v-else :id="'exercise-day-' + day.value" class="exercise-calendar-cell exercise-calendar-day"
+                    hover-class="none" role="button" :disabled="!day.enabled" :aria-label="day.label"
+                    :aria-disabled="!day.enabled" :tabindex="pane.step === 0 && day.enabled ? 0 : -1"
+                    aria-haspopup="dialog" :aria-expanded="day.value === selectedDate"
+                    :aria-current="day.value === today ? 'date' : undefined"
+                    @click="pane.step === 0 && !ignoreClick() && selectDate(day.value, day.title)"
+                    @keydown.enter.prevent="pane.step === 0 && selectDate(day.value, day.title)"
+                    @keydown.space.prevent="pane.step === 0 && selectDate(day.value, day.title)">
+                    <view class="exercise-calendar-square" :class="{
+                      'exercise-calendar-square-active': day.count > 0 && !isDark,
+                      'exercise-calendar-square-active-dark': day.count > 0 && isDark,
+                      'exercise-calendar-square-marked': (day.value === today || day.value === selectedDate) && !isDark,
+                      'exercise-calendar-square-marked-dark': (day.value === today || day.value === selectedDate) && isDark,
+                    }">
+                      <text class="exercise-calendar-number" :class="{
+                        'exercise-calendar-text-dark': isDark,
+                        'exercise-calendar-number-soft': !day.available && !isDark,
+                        'exercise-calendar-number-soft-dark': !day.available && isDark,
+                      }">{{ day.day }}</text>
+                      <view v-if="day.icon" class="exercise-calendar-activity-icon" aria-hidden="true">
+                        <CategoryIcon :icon="day.icon" :color="day.color || (isDark ? '#9bbcff' : '#2563eb')" :size="16" />
+                      </view>
+                    </view>
+                  </button>
+                </template>
+              </view>
+            </view>
+          </view>
+        </view>
       </view>
     </view>
   </view>
@@ -190,7 +218,8 @@ onUnmounted(() => { swipe.cancel(); selectionRevision++ })
 
 .exercise-calendar { padding: $space-card; background-color: $theme-surface-light; border-radius: 14px; margin-bottom: $space-section; }
 /* #ifdef WEB */
-.exercise-calendar { touch-action: pan-y pinch-zoom; }
+.exercise-calendar { touch-action: pan-y pinch-zoom; user-select: none; cursor: grab; }
+.exercise-calendar:active { cursor: grabbing; }
 /* #endif */
 .exercise-calendar-dark { background-color: $theme-surface-dark; }
 .exercise-calendar-title { @include type-style('card-title'); color: #27272a; }
@@ -217,6 +246,13 @@ onUnmounted(() => { swipe.cancel(); selectionRevision++ })
   align-self: center;
   margin-top: $space-inline;
 }
+.exercise-calendar-track { position: relative; width: 100%; overflow: visible; }
+.exercise-calendar-divider { position: absolute; top: 0; bottom: 0; width: $space-hairline; background-color: $theme-page-light; }
+.exercise-calendar-divider-dark { background-color: $theme-skeleton-dark; }
+.exercise-calendar-divider-left { left: $space-section * -0.5; }
+.exercise-calendar-divider-right { right: $space-section * -0.5; }
+.exercise-calendar-pane { width: 100%; flex-shrink: 0; }
+.exercise-calendar-preview { position: absolute; top: 0; pointer-events: none; }
 .exercise-calendar-week { display: flex; flex-direction: row; }
 .exercise-calendar-cell { flex: 1; min-width: 0; align-items: center; justify-content: center; }
 .exercise-calendar-day {

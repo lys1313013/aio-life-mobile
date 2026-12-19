@@ -1,5 +1,6 @@
 import { request } from './api.ts'
 import { getDateRecords } from './dashboard.ts'
+import type { TimeRecordUpdateReq } from './api-payload.ts'
 import type { Category, TimeRecord } from './dashboard.ts'
 import { periodRange } from './time-format.ts'
 import { statuses } from './records/contracts.ts'
@@ -28,7 +29,7 @@ export const recommendNext = (date: string) =>
   )
 export const createRecord = (data: TimeRecord) =>
   request<string>('/timeRecord', 'POST', data)
-export const updateRecord = (data: TimeRecord) =>
+export const updateRecord = (data: TimeRecordUpdateReq & { id: string }) =>
   request('/timeRecord/' + encodeURIComponent(data.id), 'PUT', data)
 export const deleteRecord = (id: string) =>
   request('/timeRecord/' + encodeURIComponent(id), 'DELETE')
@@ -47,13 +48,7 @@ export const getRelatedRecord = (type: number, id: string) =>
   request<RelatedRecord | null>((type === 1 ? '/read-record/' : '/movie/') + encodeURIComponent(id))
 export async function updateRelatedStatus(type: number, id: string, status: string) {
   if (![1, 2].includes(type) || !id || !statuses.includes(status)) throw new Error('关联状态无效')
-  const record = await getRelatedRecord(type, id)
-  if (!record || record.id !== id) throw new Error('关联记录暂时无法读取')
-  if (record.status === status) return
-  // 后端会为进行中/已完成补齐日期；带回已有日期，避免覆盖原来的开始、完成日期。
-  await request(type === 1 ? '/read-record' : '/movie', 'PUT', {
-    id, status, startDate: record.startDate, finishDate: record.finishDate,
-  })
+  await request(type === 1 ? '/read-record' : '/movie', 'PUT', { id, status })
 }
 export function getRelated(
   type: number,

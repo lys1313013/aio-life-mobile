@@ -17,12 +17,14 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']
     await page.clock.install({ time: new Date(today + 'T15:00:00') });
     await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'week-fixture'));
     const ranges = [];
+    const categories = ok([
+      { id: '1', name: '休息', color: '#faad14' }, { id: '2', name: '工作', color: '#1677ff' },
+    ]);
     apiMock({
       'GET /api/auth/secondary-lock/menus': ok([]),
       'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
-      'GET /api/timeTrackerCategory/list': ok([
-        { id: '1', name: '休息', color: '#faad14' }, { id: '2', name: '工作', color: '#1677ff' },
-      ]),
+      'GET /api/timeTrackerCategory/list': categories,
+      'GET /api/timeTrackerCategory/all': categories,
       'GET /api/timeRecord/queryByDateRange': request => {
         const params = new URL(request.url()).searchParams;
         const start = params.get('startDate'), end = params.get('endDate');

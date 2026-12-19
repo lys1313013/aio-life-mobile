@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import HorizontalScroll from './HorizontalScroll.uvue'
 import ModalMotion from "./ModalMotion.uvue";
 import CalendarPicker from './CalendarPicker.uvue';
 import { buttonLabelClasses } from '../services/button-label.ts'
@@ -164,6 +165,7 @@ const displayDuration = computed(() => {
   const hours = Math.floor(duration.value / 60), minutes = duration.value % 60
   return (hours ? hours + '小时' : '') + (minutes || !hours ? minutes + '分' : '')
 })
+let originalRecord: TimeRecord | null = null
 const isExercise = computed(
   () =>
     categoryName.value.split(' / ').includes('运动') ||
@@ -216,13 +218,10 @@ const editingExerciseNumber = computed(() => {
   ).length + 1
 })
 const relateTypes = ref<{ label: string; value: number }[]>([])
-const relatedType = computed(
-  () =>
-    relateTypes.value.find((t) => categoryName.value.includes(t.label))
-      ?.value ||
-    form.value.relateType ||
-    0,
+const categoryRelatedType = computed(
+  () => relateTypes.value.find((t) => categoryName.value.includes(t.label))?.value || 0,
 )
+const relatedType = computed(() => categoryRelatedType.value || form.value.relateType || 0)
 const relatedError = ref('')
 const relatedStatus = ref('')
 watch(() => [form.value.relateId, relatedType.value], () => { relatedStatus.value = '' }, { flush: 'sync' })
@@ -310,6 +309,7 @@ async function initialize(targetDate = date.value) {
           description: e.description,
         })),
       }
+      originalRecord = { ...form.value, exercises: form.value.exercises?.map(item => ({ ...item })) }
     } else {
       const [cats, result] = await Promise.all([
         getCategories(),
@@ -370,10 +370,10 @@ async function loadExercises() {
   }
 }
 function selectCategory(category: Category) {
-  const previousRelatedType = relatedType.value
+  const changed = form.value.categoryId !== category.id
   form.value.categoryId = category.id
   if (errorText.value === '请选择分类') errorText.value = ''
-  if (relatedType.value !== previousRelatedType) clearRelated()
+  if (changed && form.value.relateId && form.value.relateType !== categoryRelatedType.value) clearRelated()
   choosingCategory.value = false
   if (isExercise.value && exerciseTypes.value.length === 0) loadExercises()
 }
@@ -452,7 +452,7 @@ async function submit() {
       endMinute: form.value.endMinute,
       relateId: form.value.relateId,
       relateType: form.value.relateType,
-      title: form.value.title?.trim() || '',
+      title: form.value.title === originalRecord?.title ? form.value.title || '' : form.value.title?.trim() || '',
       description: form.value.description || '',
       exercises: (form.value.exercises || []).map((e) => ({
         ...e,
@@ -468,8 +468,22 @@ async function submit() {
       errorText.value = overlapError
       return
     }
-    if (id.value) await updateRecord(payload)
-    else {
+    if (id.value) {
+      const previous = originalRecord
+      if (!previous) throw new Error('请重新加载时迹')
+      const relationChanged = previous.relateId !== payload.relateId || previous.relateType !== payload.relateType
+      await updateRecord({
+        id: id.value,
+        ...(payload.startMinute !== previous.startMinute && { startMinute: payload.startMinute }),
+        ...(payload.endMinute !== previous.endMinute && { endMinute: payload.endMinute }),
+        ...(payload.date !== previous.date && { date: payload.date }),
+        ...(payload.categoryId !== previous.categoryId && { categoryId: payload.categoryId }),
+        ...(payload.title !== (previous.title || '') && { title: payload.title || null }),
+        ...(payload.description !== (previous.description || '') && { description: payload.description || null }),
+        ...(relationChanged && { relateId: payload.relateId ?? null, relateType: payload.relateType ?? null }),
+        ...(JSON.stringify(payload.exercises) !== JSON.stringify(previous.exercises || []) && { exercises: payload.exercises }),
+      })
+    } else {
       const body = Object.assign({}, payload)
       delete body.id
       payload.id = await createRecord(body as TimeRecord)
@@ -478,6 +492,7 @@ async function submit() {
       form.value.id = payload.id
     }
     if (!active || token !== session.token) return
+    originalRecord = payload
     recordChanged(payload)
     if (relatedStatus.value && payload.relateId && payload.relateType) {
       try {
@@ -849,22 +864,28 @@ function closeSelection() {
               <AppIcon name="ant-design:plus-outlined" :size="20" color="#4e7ee3" />
             </button>
           </view>
-          <scroll-view v-if="exerciseGroups.length" direction="horizontal" :scroll-x="true" :show-scrollbar="false"
-            :scroll-into-view="'time-exercise-tab-' + activeExerciseTabIndex" :scroll-with-animation="true"
-            class="exercise-tab-scroll">
-            <view class="exercise-tabs">
-              <button hover-class="none" v-for="(group, groupIndex) in exerciseGroups" :key="group.typeId" :id="'time-exercise-tab-' + groupIndex" role="button" class="exercise-tab"
-                :aria-label="exerciseName(group.typeId) + '，' + group.indices.length + '组，共' + group.total + '次'"
-                :aria-pressed="activeExerciseGroup?.typeId === group.typeId"
-                @click="selectedExerciseTypeId = group.typeId">
-                <view class="exercise-tab-heading">
-                  <CategoryIcon :icon="exerciseType(group.typeId)?.icon || 'lucide:dumbbell'" :color="exerciseType(group.typeId)?.color || '#4e7ee3'" :size="16" />
-                  <text class="exercise-tab-name" :class="[{ 'exercise-tab-name-active': activeExerciseGroup?.typeId === group.typeId }, themeClass('exercise-tab-name')]">{{ exerciseName(group.typeId) }}</text>
+          <HorizontalScroll class="exercise-tab-scroll" v-if="exerciseGroups.length">
+            <template #anchored>
+              <scroll-view class="horizontal-native" enhanced :show-scrollbar="false" :scroll-y="false" direction="horizontal" scroll-x
+                :scroll-into-view="'time-exercise-tab-' + activeExerciseTabIndex" :scroll-with-animation="true">
+                <view class="exercise-tabs">
+                  <button hover-class="none" v-for="(group, groupIndex) in exerciseGroups" :key="group.typeId" :id="'time-exercise-tab-' + groupIndex" role="button" class="exercise-tab"
+                    :aria-label="exerciseName(group.typeId) + '，' + group.indices.length + '组，共' + group.total + '次'"
+                    :aria-pressed="activeExerciseGroup?.typeId === group.typeId"
+                    @click="selectedExerciseTypeId = group.typeId">
+                    <view class="exercise-tab-heading">
+                      <CategoryIcon :icon="exerciseType(group.typeId)?.icon || 'lucide:dumbbell'" :color="exerciseType(group.typeId)?.color || '#4e7ee3'" :size="16" />
+                      <text class="exercise-tab-name" :class="[{ 'exercise-tab-name-active': activeExerciseGroup?.typeId === group.typeId }, themeClass('exercise-tab-name')]">{{ exerciseName(group.typeId) }}</text>
+                    </view>
+                    <text class="exercise-tab-summary" :class="[{ 'exercise-tab-summary-active': activeExerciseGroup?.typeId === group.typeId }, themeClass('exercise-tab-summary')]">{{ group.indices.length }}组 · {{ group.total }}</text>
+                  </button>
                 </view>
-                <text class="exercise-tab-summary" :class="[{ 'exercise-tab-summary-active': activeExerciseGroup?.typeId === group.typeId }, themeClass('exercise-tab-summary')]">{{ group.indices.length }}组 · {{ group.total }}</text>
-              </button>
-            </view>
-          </scroll-view>
+                <!-- #ifdef MP-WEIXIN -->
+                <view class="horizontal-gutter" aria-hidden="true" />
+                <!-- #endif -->
+              </scroll-view>
+            </template>
+          </HorizontalScroll>
           <view v-if="activeExerciseGroup" class="exercise-set-grid">
             <view v-for="(exerciseIndex, groupIndex) in activeExerciseGroup.indices" :key="exerciseIndex"
               class="exercise-set-tile" :class="themeClass('exercise-set-tile')">
@@ -1032,6 +1053,7 @@ function closeSelection() {
 </template>
 
 <style scoped lang="scss">
+@use '../styles/horizontal-scroll';
 @use '../styles/form-control' as form-control;
 @use 'sass:color';
 @use '../styles/platform' as *;
@@ -1568,12 +1590,6 @@ function closeSelection() {
   .compact-notes { gap: $space-detail; padding-bottom: $space-detail; }
   .compact-description { height: $space-controlMin; min-height: $space-controlMin; }
 }
-/* #endif */
-/* #ifdef APP */
-// 原生渲染器不支持 gap，使用同一组间距 token 给实际相邻项留白。
-.compact-date, .compact-category, .compact-title { margin-bottom: $space-form; }
-.compact-value { margin-left: $space-section; margin-right: $space-section; }
-.compact-duration { margin-bottom: $space-detail; }
 /* #endif */
 .compact-row-dark,
 .compact-title-dark,

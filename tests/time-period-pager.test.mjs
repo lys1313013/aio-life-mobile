@@ -6,7 +6,7 @@ async function loadModule(path) {
   const { outputFiles } = await build({ entryPoints: [path], bundle: true, write: false, format: 'esm', platform: 'node' })
   return import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].text).toString('base64'))
 }
-const { createPeriodSwipe } = await loadModule('src/pages/time/services/period-swipe.ts')
+const { createPeriodSwipe } = await loadModule('src/services/period-swipe.ts')
 const { createPeriodCache } = await loadModule('src/pages/time/services/period-cache.ts')
 const { initialTimeViewportHeight, timeHeaderLayout } = await loadModule('src/pages/time/services/viewport-layout.ts')
 

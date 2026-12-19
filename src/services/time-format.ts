@@ -86,7 +86,7 @@ export function validateRecord(record) {
   if (
     (record.exercises || []).some(
       (item) =>
-        !item.exerciseTypeId ||
+        !item || !/^[1-9]\d*$/.test(item.exerciseTypeId) ||
         (item.exerciseCount != null &&
           (!Number.isFinite(Number(item.exerciseCount)) ||
             Number(item.exerciseCount) < 0)),

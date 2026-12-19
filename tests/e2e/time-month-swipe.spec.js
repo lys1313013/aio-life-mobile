@@ -19,7 +19,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     apiMock({
       'GET /api/auth/secondary-lock/menus': response([]),
       'GET /api/menu/visuals': response({ menus: [], cards: {}, bindingRequiredPaths: [] }),
-      'GET /api/timeTrackerCategory/list': response([{ id: '1', name: '工作', color: '#1677ff' }]),
+      'GET /api/timeTrackerCategory/all': response([{ id: '1', name: '工作', color: '#1677ff' }]),
       'GET /api/timeRecord/query': request => response(records.filter(record => record.date === new URL(request.url()).searchParams.get('date'))),
       'GET /api/timeRecord/queryByDateRange': request => {
         const query = new URL(request.url()).searchParams;
@@ -31,10 +31,12 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const panel = page.locator('.time-main-panel');
     const pager = page.locator('.time-period-pager');
     const current = pager.locator('.time-period-pane[aria-hidden="false"]');
-    const currentScroll = current.locator('.timeline-scroll > .uni-scroll-view > .uni-scroll-view');
+    const timelineScroll = '.timeline-scroll .uni-scroll-view-scrollbar-hidden';
+    const currentScroll = current.locator(timelineScroll);
     const preview = pager.locator('.time-period-preview');
     const date = page.locator('.date-value');
     await expect(panel).toHaveAttribute('aria-busy', 'false');
+    await expect(currentScroll).toHaveCSS('scrollbar-width', 'none');
     await expect(current.getByRole('button', { name: `选择 ${monthStart}` })).toBeInViewport();
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
@@ -58,7 +60,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     try {
       await drag(-1);
       const previousPreview = preview.filter({ has: page.locator(`[aria-label="选择 ${previousMonthEnd}"]`) });
-      await expect.poll(() => previousPreview.locator('.timeline-scroll > .uni-scroll-view > .uni-scroll-view').evaluate(offsetFromEnd)).toBeLessThan(2);
+      await expect.poll(() => previousPreview.locator(timelineScroll).evaluate(offsetFromEnd)).toBeLessThan(2);
       await land(previousMonthEnd);
       await expect.poll(() => currentScroll.evaluate(offsetFromEnd)).toBeLessThan(2);
       await page.screenshot({ path: `artifacts/time-month-swipe/${width}-${theme}-previous.png` });

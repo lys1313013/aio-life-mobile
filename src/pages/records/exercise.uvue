@@ -4,6 +4,9 @@ import { usePageRefresh } from '../../services/page-refresh.ts'
 import { useAppLayout } from '../../services/app-layout.ts'
 const { appGridItem } = useAppLayout()
 
+import CategoryField from '../../components/CategoryField.uvue';
+import DictTypePicker from '../../components/DictTypePicker.uvue';
+import { mergePageResult } from '../../services/pagination.ts';
 import ExerciseRecordModal from '../../components/ExerciseRecordModal.uvue';
 import { missingRequired } from '../../services/form-required.ts';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
@@ -34,13 +37,12 @@ import { createRecordScope } from '../../services/records/page-scope.ts';
 import { getExerciseTypes, type ExerciseType } from '../../services/exercise-types.ts';
 import { todayDate } from '../../services/dashboard.ts';
 import {
-  exercisePageFinished,
   fetchExercisePage,
   fetchExerciseStatistics,
   saveExercise,
   deleteExercises,
 } from './services/exercise.ts';
-import type { ExerciseCalendarDay, ExerciseStatisticsPoint } from './services/exercise.ts';
+import type { ExerciseCalendarDay, ExerciseRecord, ExerciseStatisticsPoint } from './services/exercise.ts';
 
 const rows = ref<ExerciseStatisticsPoint[]>([]),
   recordRows = ref<any[]>([]),
@@ -48,7 +50,7 @@ const rows = ref<ExerciseStatisticsPoint[]>([]),
   loading = ref(false),
   refreshing = ref(false),
   error = ref(''),
-  typeFilter = ref('全部类型'),
+  typeFilter = ref(''),
   startDate = ref(''),
   endDate = ref(''),
   form = ref<any>(null),
@@ -57,7 +59,7 @@ const rows = ref<ExerciseStatisticsPoint[]>([]),
   saved = ref(false),
   selected = ref<string[]>([]);
 const filtersOpen = ref(false);
-const defaultFilters = { type: '全部类型', start: '', end: '' };
+const defaultFilters = { type: '', start: '', end: '' };
 const filterDraft = ref({ ...defaultFilters });
 const hasFilters = computed(() => typeFilter.value !== defaultFilters.type || !!startDate.value || !!endDate.value);
 const filterError = computed(() => filterDraft.value.start && filterDraft.value.end && filterDraft.value.start > filterDraft.value.end
@@ -78,6 +80,11 @@ const selecting = ref(false), swipedId = ref('');
 const page = ref(0), hasMoreRows = ref(false), revealing = ref(false), moreError = ref('');
 const statisticsLoading = ref(false), statisticsError = ref('');
 const chartType = ref('');
+const chartPickerOpen = ref(false);
+function chooseChartType(id: string) {
+  chartType.value = id;
+  chartPickerOpen.value = false;
+}
 const statisticsReady = ref(false), recordsReady = ref(false);
 // 首帧和等待运动类型期间也展示骨架。请求标记只反映实际请求，避免阻塞 onShow 首次加载。
 const statisticsPending = computed(() => !statisticsReady.value && (statisticsLoading.value || (!statisticsError.value && !error.value)));
@@ -92,6 +99,7 @@ let generation = 0,
 let statisticsRevision = 0;
 const scope = createRecordScope((clear) => {
   calendarActive.value = false;
+  chartPickerOpen.value = false;
   calendarDay.value = null;
   filtersOpen.value = false;
   generation++;
@@ -139,13 +147,14 @@ const recordGroups = computed(() => {
   return groups;
 });
 watch([typeFilter, startDate, endDate], () => {
+  if (typeFilter.value) chartType.value = typeFilter.value;
   calendarDay.value = null;
   selected.value = [];
   swipedId.value = '';
   load();
 });
 function filters() {
-  return [types.value.find((t) => t.dictLabel === typeFilter.value)?.id || '', startDate.value, endDate.value] as const;
+  return [typeFilter.value, startDate.value, endDate.value] as const;
 }
 function loadCalendarDay(date: string, typeId: string, page: number) {
   return scope.wait(fetchExercisePage(page, typeId, date, date));
@@ -158,16 +167,10 @@ async function revealMore(retry = false) {
   try {
     const result = await scope.wait(fetchExercisePage(next, ...filters()));
     if (current !== generation) return;
-    const finished = exercisePageFinished(result, next);
-    const seen = new Set(recordRows.value.map(item => item.id));
-    const additional = result.items.filter(item => {
-      if (seen.has(item.id)) return false;
-      seen.add(item.id);
-      return true;
-    });
-    recordRows.value = [...recordRows.value, ...additional];
+    const merged = mergePageResult(recordRows.value, result);
+    recordRows.value = merged.items;
     page.value = next;
-    hasMoreRows.value = !finished;
+    hasMoreRows.value = merged.hasMore;
   } catch (e) {
     if (e.name !== 'PageInactiveError' && current === generation) moreError.value = e.message;
   } finally {
@@ -259,11 +262,11 @@ async function load() {
       (async () => {
         const result = await scope.wait(fetchExercisePage(1, ...filters()));
         if (current !== generation) return;
-        const finished = exercisePageFinished(result, 1);
-        recordRows.value = result.items;
+        const merged = mergePageResult([], result);
+        recordRows.value = merged.items;
         recordsReady.value = true;
         page.value = 1;
-        hasMoreRows.value = !finished;
+        hasMoreRows.value = merged.hasMore;
         loading.value = false;
         if (!chartType.value) chartType.value = result.items[0]?.exerciseTypeId || types.value[0]?.id || '';
         if (autoCreate) { autoCreate = false; open(); }
@@ -275,7 +278,9 @@ async function load() {
     if (current === generation) loading.value = false;
   }
 }
-function open(item = null) {
+let originalExercise: ExerciseRecord | null = null;
+function open(item: ExerciseRecord | null = null) {
+  originalExercise = item ? { ...item } : null;
   swipedId.value = '';
   saved.value = false;
   formError.value = '';
@@ -283,7 +288,7 @@ function open(item = null) {
     ? { ...item, exerciseCount: String(item.exerciseCount ?? '') }
     : {
         exerciseTypeId:
-          types.value.find((t) => t.dictLabel === typeFilter.value)?.id ||
+          typeFilter.value ||
           types.value[0]?.id ||
           '',
         exerciseDate: todayDate(),
@@ -297,8 +302,8 @@ async function save() {
     formError.value = '请选择运动类型和日期';
     return;
   }
-  const count = form.value.exerciseCount === '' ? null : Number(form.value.exerciseCount);
-  if (count != null && (!Number.isInteger(count) || count < 0)) {
+  const count = Number(form.value.exerciseCount);
+  if (!Number.isInteger(count) || count < 0) {
     formError.value = '运动数量必须为非负整数';
     return;
   }
@@ -306,7 +311,14 @@ async function save() {
   formError.value = '';
   try {
     if (!saved.value) {
-      const payload = { ...form.value, exerciseCount: count };
+      const { id, exerciseTypeId, exerciseDate, description } = form.value;
+      const payload: Partial<ExerciseRecord> = { id, exerciseTypeId, exerciseDate, exerciseCount: count, description: description || null };
+      if (originalExercise) {
+        if (exerciseTypeId === originalExercise.exerciseTypeId) delete payload.exerciseTypeId;
+        if (exerciseDate === originalExercise.exerciseDate) delete payload.exerciseDate;
+        if (count === originalExercise.exerciseCount) delete payload.exerciseCount;
+        if (payload.description === (originalExercise.description || null)) delete payload.description;
+      }
       const ok = await scope.wait(saveExercise(payload));
       if (!ok) throw new Error('保存失败');
       saved.value = true;
@@ -341,27 +353,26 @@ function toggleSelection() {
 }
 </script>
 <template>
-  <MobilePage reserve-for-floating-action :refreshing="refreshing" :scroll-locked="!!form || !!calendarDay" @refresh="refresh" @reachbottom="revealMore()" @scroll="swipedId = ''"
+  <MobilePage hide-scrollbar reserve-for-floating-action :refreshing="refreshing" :scroll-locked="!!form || !!calendarDay || chartPickerOpen" @refresh="refresh" @reachbottom="revealMore()" @scroll="swipedId = ''"
     ><view class="exercise-page ui-page-body" :class="{ 'exercise-page-dark': isDark }"
       ><PageHeader title="运动记录" back :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
         <template #actions>
-          <FilterTrigger label="筛选运动记录" :open="filtersOpen" :active="hasFilters" @click="openFilters" />
+          <FilterTrigger navigation label="筛选运动记录" :open="filtersOpen" :active="hasFilters" @click="openFilters" />
         </template>
       </PageHeader>
       <FilterSheet :open="filtersOpen" :error="filterError" @close="filtersOpen = false"
         @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
-        <FormField label="运动类型" display-label="类型" kind="selector" v-model="filterDraft.type"
-          :options="[defaultFilters.type, ...types.map(t => t.dictLabel)]" />
+        <CategoryField label="运动类型" display-label="类型" v-model="filterDraft.type" empty-label="全部类型" :options="types" />
         <view class="ui-field-row">
           <FormField compact stretch label="开始日期" kind="date" v-model="filterDraft.start" />
           <FormField compact stretch label="结束日期" kind="date" v-model="filterDraft.end" />
         </view>
       </FilterSheet>
-      <view class="metrics ui-row ui-section" :class="{ 'metrics-three': typeFilter !== '全部类型' }"
-        ><MetricCard :style="appGridItem(2, 'inline', [[600, typeFilter === '全部类型' ? 2 : 3]], false)" :loading="statisticsPending" label="运动次数" :value="statisticsReady ? counts : '—'" /><MetricCard :style="appGridItem(2, 'inline', [[600, typeFilter === '全部类型' ? 2 : 3]], false)" :loading="statisticsPending"
-          v-if="typeFilter !== '全部类型'"
+      <view class="metrics ui-row ui-section" :class="{ 'metrics-three': !!typeFilter }"
+        ><MetricCard :style="appGridItem(2, 'inline', [[600, !typeFilter ? 2 : 3]], false)" :loading="statisticsPending" label="运动次数" :value="statisticsReady ? counts : '—'" /><MetricCard :style="appGridItem(2, 'inline', [[600, !typeFilter ? 2 : 3]], false)" :loading="statisticsPending"
+          v-if="!!typeFilter"
           label="运动量"
-          :value="statisticsReady ? quantity : '—'" /><MetricCard :style="appGridItem(2, 'inline', [[600, typeFilter === '全部类型' ? 2 : 3]], false)" :loading="statisticsPending" label="记录" :value="statisticsReady ? recordCount : '—'" /></view
+          :value="statisticsReady ? quantity : '—'" /><MetricCard :style="appGridItem(2, 'inline', [[600, !typeFilter ? 2 : 3]], false)" :loading="statisticsPending" label="记录" :value="statisticsReady ? recordCount : '—'" /></view
       ><ExerciseCalendar :summary="calendarSummary" :statistics-loading="statisticsPending || (statisticsReady && (statisticsLoading || loading))"
         :start="startDate" :end="endDate" :types="types" :active="calendarActive"
         :selected-date="calendarDay?.date" @select="calendarDay = $event" />
@@ -387,16 +398,12 @@ function toggleSelection() {
           :series="[{ name: dailyGroup.label, values: dailyGroup.points.map((item) => item.value) }]"
         >
           <template #actions>
-            <picker class="daily-type-picker" mode="selector" aria-label="每日运动量类型"
-              :value="Math.max(0, visibleTypes.findIndex(type => type.id === chartType))"
-              :range="visibleTypes.map(type => type.dictLabel)"
-              :disabled="!visibleTypes.length"
-              @change="chartType = visibleTypes[Number($event.detail.value)]?.id || ''">
-              <view class="daily-type-control">
-                <text class="daily-type-label" :class="{ 'daily-type-label-dark': isDark }">{{ dailyGroup.label || '选择类型' }}</text>
-                <AppIcon name="ant-design:down-outlined" :size="12" />
-              </view>
-            </picker>
+            <button class="daily-type-picker" role="button" hover-class="none" aria-label="每日运动量类型"
+              aria-haspopup="dialog" :aria-expanded="chartPickerOpen" :disabled="!visibleTypes.length"
+              :aria-disabled="!visibleTypes.length" @click="chartPickerOpen = true">
+              <text class="daily-type-label" :class="{ 'daily-type-label-dark': isDark }">{{ dailyGroup.label || '选择类型' }}</text>
+              <AppIcon name="ant-design:down-outlined" :size="12" />
+            </button>
           </template>
         </AioChart>
       </view>
@@ -427,6 +434,10 @@ function toggleSelection() {
         <LoadMore :loading="revealing" :has-more="hasMoreRows" :error="moreError" @load="revealMore(true)" /></PageState></view></view>
     <template #fixed>
       <FloatingActionButton v-if="!form && !calendarDay" label="新增运动" :disabled="loading || !!error" @click="open()" />
+      <ModalMotion>
+        <DictTypePicker v-if="chartPickerOpen" label="每日运动量类型" fallback-icon="lucide:dumbbell"
+          :types="visibleTypes" :selected-id="chartType" @select="chooseChartType" @close="chartPickerOpen = false" />
+      </ModalMotion>
       <ModalMotion>
         <ExerciseDayDetails v-if="calendarDay" :day="calendarDay" :type-id="calendarTypeId" :types="types"
           :load-day="loadCalendarDay" @close="calendarDay = null" />
@@ -463,8 +474,13 @@ function toggleSelection() {
   color: #e05252;
 }
 .statistics-region { position: relative; }
-.daily-type-picker { min-width: 0; max-width: 50%; flex-shrink: 1; }
-.daily-type-control { display: flex; flex-direction: row; align-items: center; justify-content: flex-end; gap: $space-detail; min-width: $space-controlMin; min-height: $space-controlMin; }
+.daily-type-picker {
+  display: flex; flex-direction: row; align-items: center; justify-content: flex-end; gap: $space-detail;
+  min-width: $space-controlMin; min-height: $space-controlMin; max-width: 50%; flex-shrink: 1;
+  margin: 0; padding: 0; border: 0;
+  @include button-background(transparent);
+  @include borderless-button;
+}
 .daily-type-label { @include type-style('body'); min-width: 0; color: $text-secondary-light; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .daily-type-label-dark { color: $text-secondary-dark; }
 .record-region { position: relative; }

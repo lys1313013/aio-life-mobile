@@ -5,7 +5,8 @@ import CategoryIcon from '../../../components/CategoryIcon.uvue'
 import LoadMore from '../../../components/LoadMore.uvue'
 import MobileButton from '../../../components/MobileButton.uvue'
 import { isDark, themeClass } from '../../../services/theme.ts'
-import { exercisePageFinished } from '../services/exercise.ts'
+import { mergePageResult } from '../../../services/pagination.ts'
+import spacing from '../../../styles/spacing.json'
 import type { ExerciseCalendarDay, ExercisePage, ExerciseRecord, ExerciseType } from '../services/exercise.ts'
 
 const props = defineProps<{
@@ -31,6 +32,7 @@ let pending = false
 async function load(pageNumber: number) {
   if (pending || !active) return
   pending = true
+  let fill = false
   if (pageNumber === 1) {
     loading.value = true
     error.value = ''
@@ -41,18 +43,14 @@ async function load(pageNumber: number) {
   try {
     const result = await props.loadDay(props.day.date, props.typeId, pageNumber)
     if (!active) return
-    const finished = exercisePageFinished(result, pageNumber)
-    const nextRows = pageNumber === 1 ? [] : [...rows.value]
-    const seen = new Set(nextRows.map(row => row.id))
-    for (const row of result.items) {
-      if (row.exerciseDate !== props.day.date || (props.typeId && row.exerciseTypeId !== props.typeId) || seen.has(row.id)) continue
-      seen.add(row.id)
-      nextRows.push(row)
-    }
-    rows.value = nextRows
-    total.value = result.total ?? (finished ? nextRows.length : Math.max(total.value, nextRows.length))
+    const items = result.items.filter(row => row.exerciseDate === props.day.date && (!props.typeId || row.exerciseTypeId === props.typeId))
+    const merged = mergePageResult(pageNumber === 1 ? [] : rows.value, { items, total: result.total })
+    rows.value = merged.items
+    total.value = merged.total ?? (merged.hasMore ? Math.max(total.value, rows.value.length) : rows.value.length)
     page.value = pageNumber
-    hasMore.value = !finished
+    hasMore.value = merged.hasMore
+    // 浮层容不下滚动手势时继续读短页，标题的关闭按钮和每条记录均占一个最小控件高度。
+    fill = merged.hasMore && (merged.items.length + 1) * spacing.controlMin < uni.getWindowInfo().windowHeight
   } catch (e) {
     if (!active || e.name === 'PageInactiveError') return
     if (pageNumber === 1) error.value = e.message
@@ -62,6 +60,7 @@ async function load(pageNumber: number) {
       pending = false
       loading.value = false
       paging.value = false
+      if (fill) loadNext()
     }
   }
 }

@@ -27,6 +27,10 @@ test('时迹表单校验分类、日期、分钟闭区间及运动明细', () =>
   assert.equal(recordMinutes({ startMinute: 0, endMinute: 1439 }), 1440);
   assert.equal(validateRecord({ ...record, startMinute: 1439, endMinute: 1439 }), '');
   assert.match(validateRecord({ ...record, exercises: [{ exerciseTypeId: '', exerciseCount: -1 }] }), /运动/);
+  for (const item of [null, { id: '7' }, { id: '7', exerciseTypeId: '0' }]) {
+    assert.match(validateRecord({ ...record, exercises: [item] }), /运动/);
+  }
+  assert.equal(validateRecord({ ...record, exercises: [{ id: '7', exerciseTypeId: '9223372036854775001' }] }), '');
 });
 
 test('Web 同口径快捷调时和小时分钟联动不跨相邻记录，23:10-23:33为24分钟', () => {

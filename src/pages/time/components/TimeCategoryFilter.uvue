@@ -1,0 +1,144 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import AppIcon from '../../../components/AppIcon.uvue'
+import CategoryIcon from '../../../components/CategoryIcon.uvue'
+import FilterSheet from '../../../components/FilterSheet.uvue'
+import FormField from '../../../components/FormField.uvue'
+import type { Category } from '../../../services/dashboard.ts'
+import { isDark, themeClass } from '../../../services/theme.ts'
+import { categoryPath } from '../../../services/time-format.ts'
+
+const props = defineProps<{
+  categories: Category[]
+  modelValue: string[]
+  open: boolean
+  labelPrefix?: string
+}>()
+const emit = defineEmits(['update:modelValue', 'close'])
+const draft = ref<string[]>([])
+const search = ref('')
+watch(() => props.open, open => {
+  if (open) {
+    draft.value = [...props.modelValue]
+    search.value = ''
+  }
+}, { immediate: true })
+
+const options = computed(() => props.categories.map(item => {
+  const path = categoryPath(item.id, props.categories)
+  // 占满一行的长选项保留上级路径，避免看起来像另一个分组。
+  return { ...item, path, label: item.name.length > 4 ? path : item.name }
+}))
+// 三列内的小集合直接点选。层级分类和超过三行的集合可以跨组搜索。
+const searchable = computed(() => props.categories.length > 9 || props.categories.some(item => item.parentId))
+const query = computed(() => searchable.value ? search.value.trim().toLowerCase() : '')
+const groups = computed(() => {
+  const items = options.value
+  if (query.value) {
+    const hits = items.filter(item => item.path.toLowerCase().includes(query.value))
+    return hits.length ? [{ parent: '', items: hits }] : []
+  }
+  // 父分类也能单独选中，匹配规则由时迹和看板沿用原有的 matchesCategories。
+  const children = new Map<string, typeof items>()
+  const ids = new Set(items.map(item => item.id))
+  for (const item of items) {
+    if (!item.parentId || !ids.has(item.parentId)) continue
+    const list = children.get(item.parentId) || []
+    list.push(item)
+    children.set(item.parentId, list)
+  }
+  const sections = items.filter(item => children.has(item.id))
+    .map(item => ({ parent: item.id, items: [item, ...children.get(item.id)!] }))
+  const others = items.filter(item => !children.has(item.id) && !(item.parentId && ids.has(item.parentId)))
+  if (others.length) sections.push({ parent: '', items: others })
+  return sections
+})
+function toggle(id: string) {
+  draft.value = draft.value.includes(id) ? draft.value.filter(value => value !== id) : [...draft.value, id]
+}
+function reset() {
+  draft.value = []
+  search.value = ''
+}
+function apply() {
+  emit('update:modelValue', [...draft.value])
+  emit('close')
+}
+</script>
+
+<template>
+  <FilterSheet :open="open" :content-key="query" :summary="draft.length ? '已选 ' + draft.length + ' 项' : ''"
+    @close="emit('close')" @reset="reset" @apply="apply">
+    <FormField v-if="searchable" v-model="search" label="搜索分类" placeholder="搜索分类" hide-label />
+    <text v-if="!groups.length" class="filter-option-name" :class="themeClass('filter-option-name')">{{ query ? '未找到匹配的分类' : '暂无分类' }}</text>
+    <view v-else class="filter-groups">
+      <view v-for="group in groups" :key="group.parent" class="filter-grid">
+        <button v-for="item in group.items" :key="item.id" role="button" class="filter-option" hover-class="none"
+          :class="[themeClass('filter-option'), {
+            'filter-option-active': draft.includes(item.id),
+            'filter-option-active-dark': isDark && draft.includes(item.id),
+            'filter-option-wide': group.parent === item.id || (query ? item.path : item.name).length > 4,
+          }]"
+          :aria-label="(labelPrefix || '') + item.path" :aria-pressed="draft.includes(item.id)" @click="toggle(item.id)">
+          <CategoryIcon :icon="item.icon" :color="item.color" :size="20" />
+          <text class="filter-option-name" :class="[themeClass('filter-option-name'), { 'filter-parent-name': group.parent === item.id }]">{{ query ? item.path : item.label }}</text>
+          <view v-if="draft.includes(item.id)" class="filter-check">
+            <AppIcon name="ant-design:check-outlined" :size="12" :color="isDark ? '#a9c3ff' : '#427bea'" />
+          </view>
+        </button>
+      </view>
+    </view>
+  </FilterSheet>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/typography' as *;
+@use '../../../styles/platform' as *;
+@use '../../../styles/spacing-tokens' as *;
+.filter-groups { gap: $space-section; }
+.filter-grid {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: $space-inline;
+}
+.filter-option {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: $space-detail;
+  min-height: $space-controlMin;
+  width: calc((100% - 2 * #{$space-inline}) / 3);
+  box-sizing: border-box;
+  margin: 0;
+  padding: $space-inline;
+  border: 0;
+  border-radius: 10px;
+  background-color: #f3f4f6;
+  text-align: left;
+  line-height: type-line('body');
+  @include borderless-button;
+}
+.filter-option-wide {
+  width: 100%;
+  justify-content: flex-start;
+}
+.filter-option-dark { background-color: #282b31; }
+.filter-option-active { background-color: #e3ecff; }
+.filter-option-active-dark { background-color: #2c3953; }
+.filter-option-name {
+  min-width: 0;
+  flex-shrink: 1;
+  color: #52525b;
+  @include type-style('body');
+}
+.filter-check {
+  position: absolute;
+  top: $space-micro;
+  right: $space-micro;
+}
+.filter-option-name-dark { color: #eeeeef; }
+.filter-parent-name { @include type-style('body-strong'); }
+</style>

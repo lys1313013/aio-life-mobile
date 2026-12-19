@@ -7,7 +7,25 @@ const source = await readFile(new URL('../src/services/dashboard.ts', import.met
 const responseSource = await readFile(new URL('../src/services/time-response.ts', import.meta.url), 'utf8')
 const code = (await transform(responseSource + '\n' + source.replace(/^import .*$/gm, '')
   + '\nconst request = (...args) => globalThis.__timeDayRequest(...args);', { loader: 'ts', format: 'esm' })).code
-const { getDateRecords } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'))
+const { getDateRecords, getTime, getTimeHistoryCategories } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'))
+
+test('首页预加载和时迹筛选都保留已停用分类，仅首页静默处理二级锁', async () => {
+  const calls = []
+  const categories = [{ id: '9223372036854775807', name: '历史分类', isEnabled: 0 }]
+  globalThis.__timeDayRequest = async (...args) => {
+    calls.push(args)
+    return args[0] === '/timeTrackerCategory/all' ? categories : []
+  }
+  try {
+    assert.deepEqual(await getTime('2026-11-12'), { categories, records: [] })
+    assert.deepEqual(await getTimeHistoryCategories(), categories)
+    assert.deepEqual(calls.map(args => [args[0], args[5]]), [
+      ['/timeTrackerCategory/all', true],
+      ['/timeRecord/query?date=2026-11-12', true],
+      ['/timeTrackerCategory/all', false],
+    ])
+  } finally { delete globalThis.__timeDayRequest }
+})
 
 test('单日超过原分页上限仍一次完整返回，保留长ID，不发送分页参数', async () => {
   const rows = Array.from({ length: 151 }, (_, i) => ({ id: String(9223372036854775807n - BigInt(i)), startMinute: i }))

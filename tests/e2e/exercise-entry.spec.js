@@ -1,6 +1,7 @@
 const { test, expect } = require('./support/test');
 const { waitForMotion } = require('./support/motion');
 const { setup } = require('./qa-domains-fixtures');
+const { roles } = require('../../src/styles/typography.json');
 
 test.use({ hasTouch: true, timezoneId: 'Asia/Shanghai' });
 
@@ -64,13 +65,29 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const picker = page.getByRole('dialog', { name: '选择运动', exact: true });
     await type.tap();
     const search = picker.getByRole('textbox', { name: '搜索运动' });
+    const title = picker.getByText('分类', { exact: true });
+    const close = picker.getByRole('button', { name: '关闭', exact: true });
+    await expect(title).toBeVisible();
+    await expect(title).toHaveCSS('font-size', roles.title.size + 'px');
+    await expect(title).toHaveCSS('font-weight', String(roles.title.weight));
+    await expect(close.locator('.glass-lens')).toBeVisible();
+    await waitForMotion(page);
+    const bar = picker.locator('.picker-search');
+    await expect(bar).toHaveCSS('border-radius', (await bar.boundingBox()).height / 2 + 'px');
+    const [heading, dismiss, input] = await Promise.all([title, close, search].map(item => item.boundingBox()));
+    expect(heading.x + heading.width).toBeLessThanOrEqual(dismiss.x + 1);
+    expect(heading.y + heading.height / 2).toBeCloseTo(dismiss.y + dismiss.height / 2, 0);
+    expect(input.y).toBeGreaterThanOrEqual(dismiss.y + dismiss.height);
+    const jump = picker.getByRole('button', { name: '跳绳', exact: true });
+    const originalIcon = await jump.locator('img').getAttribute('src');
     await search.fill('跳');
-    await picker.getByRole('button', { name: '跳绳' }).tap();
+    await jump.tap();
     await expect(picker).toHaveCount(0);
     await expect(type).toContainText('跳绳');
     await type.tap();
     await expect(search).toHaveValue('');
-    await expect(picker.getByRole('button', { name: '跳绳' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(jump).toHaveAttribute('aria-pressed', 'true');
+    await expect(jump.locator('img')).toHaveAttribute('src', originalIcon);
     await expect(picker.getByRole('button', { name: '跑步' })).toHaveAttribute('aria-pressed', 'false');
     await waitForMotion(page);
     await picker.screenshot({ path: info.outputPath('exercise-picker.png') });

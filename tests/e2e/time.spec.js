@@ -14,7 +14,7 @@ async function setup(page, options = {}) {
   await page.route(`${test.info().project.use.baseURL}/api/**`, async route => {
     const req = route.request(), url = new URL(req.url()), path = url.pathname, method = req.method();
     let data = dashboardFixture(path);
-    if (path === '/api/timeTrackerCategory/list' && state.categories) data = state.categories;
+    if (['/api/timeTrackerCategory/list', '/api/timeTrackerCategory/all'].includes(path) && state.categories) data = state.categories;
     if (path === '/api/auth/login') data = { accessToken: 'time-fixture' };
     if (path === '/api/user/info') { state.profiles++; data = { id: '1', nickname: '时迹测试用户' }; }
     if (path === '/api/timeRecord/query') {
@@ -282,7 +282,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
   await expect(end).toHaveText('11:00');
   await editor.getByRole('button', { name: '保存', exact: true }).click();
   await expect(editor).toHaveCount(0);
-  expect(state.updates[0]).toMatchObject({ startMinute: 540, endMinute: 660 });
+  expect(state.updates[0]).toEqual({ endMinute: 660 });
 });
 
 for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark']) test(`时迹开始跨空档保留时长，结束停在相邻记录边界，起止均支持禁选 ${width} ${colorScheme}`, async ({ page }) => {
@@ -420,7 +420,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await expect(editor.locator('[aria-label="记录时长"]')).toHaveText('2小时23分');
     await editor.getByRole('button', { name: '保存', exact: true }).click();
     await expect(editor).toHaveCount(0);
-    expect(state.updates[0]).toMatchObject({ date: today, startMinute: 541, endMinute: 683 });
+    expect(state.updates[0]).toEqual({ startMinute: 541, endMinute: 683 });
   });
 }
 
@@ -453,7 +453,8 @@ test('时迹新增、失败保留、重复提交、编辑保留附属字段、�
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.getByRole('button', { name: '编辑记录 晨间运动' })).toBeVisible();
   await expect(page.getByRole('dialog', { name: '编辑时迹', exact: true })).toHaveCount(0);
-  expect(state.updates[0]).toMatchObject({ endMinute: 598, relateId: '9223372036854775805', relateType: 1, description: '保留原有备注', exercises: [{ id: '9223372036854775001', exerciseTypeId: '9223372036854775806', exerciseCount: 20, description: '三组' }] });
+  expect(state.updates[0]).toEqual({ endMinute: 598 });
+  expect(state.records[0]).toMatchObject({ endMinute: 598, relateId: '9223372036854775805', relateType: 1, description: '保留原有备注', exercises: [{ id: '9223372036854775001', exerciseTypeId: '9223372036854775806', exerciseCount: 20, description: '三组' }] });
   expect(state.updates[0]).not.toHaveProperty('id');
   expect(state.updates[0]).not.toHaveProperty('durationMinutes');
   await page.getByRole('button', { name: '编辑记录 专注学习' }).click();
@@ -533,7 +534,7 @@ test('日周月查询、跳过上午空档补录下午、保存拦截并发重�
   await page.locator('[aria-label="记录标题"] input').fill('整理笔记');
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.getByRole('button', { name: '编辑记录 整理笔记' })).toBeVisible();
-  expect(state.updates).toMatchObject([{ startMinute: 780, endMinute: 1438, title: '整理笔记' }]);
+  expect(state.updates).toEqual([{ title: '整理笔记' }]);
 });
 
 test('三页下拉刷新、失败收起与恢复，移除常驻刷新按钮', async ({ page, waitForGetFailure }) => {
@@ -714,7 +715,8 @@ test('短记录通过日期列表编辑，跨日记录沿用所属日期，空�
   await expect(page.locator('[aria-label="记录标题"] input')).toHaveValue('跨日记录');
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '编辑时迹', exact: true })).toHaveCount(0);
-  expect(state.updates.at(-1).date).toBe(otherDate);
+  expect(state.updates.at(-1)).not.toHaveProperty('date');
+  expect(state.records.find(row => row.id === '107').date).toBe(otherDate);
 });
 
 const categoryPalette = [
@@ -834,7 +836,8 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
   }
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  expect(state.updates[0]).toMatchObject({ date: today, endMinute: width === 390 ? 598 : 599, description: '保留原有备注', relateId: '9223372036854775805', exercises: [{ id: '9223372036854775001', exerciseTypeId: '9223372036854775806', exerciseCount: 20, description: '三组' }] });
+  expect(state.updates[0]).toEqual(width === 390 ? { endMinute: 598 } : {});
+  expect(state.records[0]).toMatchObject({ date: today, endMinute: width === 390 ? 598 : 599, description: '保留原有备注', relateId: '9223372036854775805', exercises: [{ id: '9223372036854775001', exerciseTypeId: '9223372036854775806', exerciseCount: 20, description: '三组' }] });
 });
 
 for (const colorScheme of ['light', 'dark']) test(`短视口长表单滚动与窗口恢复 ${colorScheme}`, async ({ page }) => {
@@ -843,9 +846,13 @@ for (const colorScheme of ['light', 'dark']) test(`短视口长表单滚动与�
   await setup(page, { records: [{ id: '9223372036854775807', date: today, categoryId: '2', startMinute: 540, endMinute: 599,
     title: '晨间运动', description: '模拟长备注：缩小窗口后保留内容，保存按钮在弹窗内部滚动可达。',
     exercises: Array.from({ length: 20 }, (_, index) => ({ id: String(100 + index), exerciseTypeId: '9223372036854775806', exerciseCount: 10 + index })) }] });
+  // 320px 下周末列可能在横向视口外。先让记录完整可点击，再测开弹窗是否移动时间轴。
+  const record = page.getByRole('button', { name: /^编辑记录 晨间运动(?:，|$)/ });
+  await record.scrollIntoViewIfNeeded();
+  await expect(record).toBeInViewport({ ratio: 1 });
   const track = await page.locator('.timeline-column:has(.timeline-event) .day-track').boundingBox();
   const tabbar = await expectTabBarState(page, null, false);
-  await page.getByRole('button', { name: /^编辑记录 晨间运动(?:，|$)/ }).click();
+  await record.click();
   const dialog = page.getByRole('dialog', { name: '编辑时迹', exact: true });
   const save = dialog.getByRole('button', { name: '保存', exact: true });
   await save.scrollIntoViewIfNeeded();
@@ -1386,9 +1393,9 @@ for (const type of [1, 2]) {
     await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(page.locator('.modal-panel[aria-label="编辑时迹"]')).toHaveCount(0);
     expect(state.relatedUpdates).toEqual([{ path: type === 1 ? '/api/read-record' : '/api/movie', payload: {
-      id: original.id, status: 'completed', startDate: original.startDate, finishDate: original.finishDate,
+      id: original.id, status: 'completed',
     } }]);
-    expect(state.relatedRecords[0]).toMatchObject({ rating: 4, remark: '保留书评影评' });
+    expect(state.relatedRecords[0]).toMatchObject({ ...original, status: 'completed' });
   });
 }
 test('新增时迹后状态保存失败，保留草稿并重试同一条时迹', async ({ page }) => {
@@ -1465,7 +1472,9 @@ for (const type of [1, 2]) for (const width of [390, 768, 1440]) for (const colo
     await expect(editor.locator('[aria-label="记录标题"] input')).toHaveValue('《' + state.relatedRecords[1].title + '》');
     await editor.getByRole('button', { name: '保存', exact: true }).click();
     await expect(editor).toHaveCount(0);
-    expect(state.updates[0]).toMatchObject({ relateId: state.relatedRecords[1].id, relateType: type, description: '保留备注' });
+    expect(state.updates[0]).toMatchObject({ relateId: state.relatedRecords[1].id, relateType: type });
+    expect(state.updates[0]).not.toHaveProperty('description');
+    expect(state.records[0].description).toBe('保留备注');
     await page.getByRole('button', { name: '编辑记录 《' + state.relatedRecords[1].title + '》' }).click();
     await editor.getByRole('button', { name: '清除关联记录' }).click();
     await expect(editor.locator('.related-empty')).toBeVisible();

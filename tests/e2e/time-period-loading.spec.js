@@ -20,14 +20,16 @@ for (const [width, height] of [[390, 844], [440, 956], [768, 844], [1440, 844]])
     const initial = gate(), next = gate(), comparison = gate();
     let refresh = gate();
     let refreshing = false, failed = false, nextRecords = [];
+    const categories = response([
+      { id: '1', name: '休息', color: '#faad14' }, { id: '2', name: '工作', color: '#1677ff' },
+    ]);
     apiMock({
       'GET /api/auth/secondary-lock/menus': response([]),
       'GET /api/timeRecord/9223372036854775805': response(records[2]),
       'GET /api/timeRecord/relateTypes': response([]),
       'GET /api/menu/visuals': response({ menus: [], cards: {}, bindingRequiredPaths: [] }),
-      'GET /api/timeTrackerCategory/list': response([
-        { id: '1', name: '休息', color: '#faad14' }, { id: '2', name: '工作', color: '#1677ff' },
-      ]),
+      'GET /api/timeTrackerCategory/list': categories,
+      'GET /api/timeTrackerCategory/all': categories,
       'GET /api/timeRecord/query': async request => {
         const date = new URL(request.url()).searchParams.get('date');
         if (date === '2026-11-10') await comparison.promise;

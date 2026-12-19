@@ -79,10 +79,14 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await chart.evaluate(element => element.scrollIntoView({ block: 'center' }));
     await expect(chart.locator('.chart-x-label')).toHaveText(monthLabels(10));
     await expect(chart.locator('.monthly-year')).toHaveText('2026');
+    await expect(chart.locator('.chart-bar-animated')).toHaveCount(10);
     await chart.screenshot({ path: info.outputPath('stacked.png') });
     const plot = chart.getByRole('slider');
     await plot.focus(); await plot.press('ArrowLeft');
     await expect(chart.getByRole('tooltip')).toContainText('2026-09 · 合计 37次');
+    await expect(chart.getByRole('tooltip').locator('.chart-category-amount')).toHaveText(
+      ['10次', '7次', '6次', '6次', '3次', '2次', '1次', '1次', '1次']);
+    await expect(chart.locator('.chart-stack-total')).not.toContainText(['37']);
     await chart.getByRole('button', { name: '散步', exact: true }).click();
     await expect(chart.getByRole('button', { name: '散步', exact: true })).toHaveAttribute('aria-pressed', 'false');
     await expect(chart.locator('.chart-stack-total')).toHaveText(values.slice(2).map(row => String(row.reduce((sum, v) => sum + v, 0) - row[0])));
@@ -112,6 +116,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await chart.getByRole('button', { name: '查看上一年' }).click();
     await expect(chart.locator('.monthly-year')).toHaveText('2025');
     await expect(chart.locator('.chart-stack-total')).toHaveText(totals.slice(0, 2));
+    await expect(chart.locator('.chart-bar-animated')).toHaveCount(2);
     await expect(chart.locator('.chart-x-label')).toHaveText(monthLabels(12));
     await expect(chart.getByRole('tooltip')).toHaveCount(0);
     await expect(chart.getByRole('button', { name: '查看上一年' })).toBeDisabled();
@@ -157,8 +162,8 @@ test('空数据与单条数据保留柱图高度，失败重试恢复且单类�
   state.fail = true;
   // 通过筛选触发局部统计失败，重试后恢复。
   const sheet = await openFilters(page);
-  await sheet.locator('uni-picker[aria-label="运动类型"]').click();
-  await page.locator('.uni-picker-select:visible').getByText('散步', { exact: true }).click();
+  await sheet.getByRole('button', { name: '运动类型', exact: true }).click();
+  await page.getByRole('dialog', { name: '选择运动类型' }).getByRole('button', { name: '散步', exact: true }).click();
   await sheet.getByRole('button', { name: '确定', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('模拟统计失败');
   state.fail = false;
@@ -185,8 +190,8 @@ test('月图切换全局筛选回到最新年份，切年不重复查询统计',
   await chart.getByRole('button', { name: '查看上一年' }).click();
   await expect(chart.locator('.monthly-year')).toHaveText('2025');
   const sheet = await openFilters(page);
-  await sheet.locator('uni-picker[aria-label="运动类型"]').click();
-  await page.locator('.uni-picker-select:visible').getByText('散步', { exact: true }).click();
+  await sheet.getByRole('button', { name: '运动类型', exact: true }).click();
+  await page.getByRole('dialog', { name: '选择运动类型' }).getByRole('button', { name: '散步', exact: true }).click();
   await sheet.getByRole('button', { name: '确定', exact: true }).click();
   await expect(chart.locator('.chart-stack-total')).toHaveText(values.slice(3).map(row => String(row[0])));
   await expect(chart.locator('.monthly-year')).toHaveText('2026');
