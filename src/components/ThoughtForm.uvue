@@ -1,49 +1,63 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue';
+import AppIcon from './AppIcon.uvue';
 import FormActions from './FormActions.uvue';
 import FormField from './FormField.uvue';
 import MobileButton from './MobileButton.uvue';
 import { isRequired } from '../services/form-required.ts';
-import { computed, ref } from 'vue';
+import { isDark, themeClass } from '../services/theme.ts';
 import { useWindowResize } from '../services/window-resize.ts';
 import spacing from '../styles/spacing.json';
 
-// 首页属于主包，记录列表属于分包；两处共用轻量表单，接口仍由入口管理。
+// 首页与记录列表共用表单，增删改仍由各自入口管理。
 const props = defineProps<{
   form: { content: string; isPinned: number; hiddenContent: boolean; remark: string };
   editing?: boolean;
   disabled?: boolean;
   error?: string;
 }>();
+const pinned = computed(() => props.form.isPinned === 1);
+const expanded = ref(!!props.form.remark);
+const focusRemark = ref(false);
+const remarkLabel = computed(() => expanded.value ? '收起备注' : props.form.remark ? '查看备注' : '添加备注');
+function toggleRemark() {
+  expanded.value = !expanded.value;
+  // 已有备注随详情展开，只有手动展开时才唤起键盘。
+  focusRemark.value = expanded.value;
+}
 const windowWidth = ref(uni.getWindowInfo().windowWidth);
 useWindowResize(() => { windowWidth.value = uni.getWindowInfo().windowWidth; });
-const stacked = computed(() => {
-  const tools = props.editing ? 3 : 1;
-  const requiredWidth = tools * spacing.controlMin + (tools - 1) * spacing.detail
-    + 2 * spacing.modalActionMin + 2 * spacing.inline;
-  return windowWidth.value - 2 * (spacing.overlayInline + spacing.modal) < requiredWidth;
-});
+const stacked = computed(() => windowWidth.value - 2 * (spacing.overlayInline + spacing.modal)
+  < spacing.modalActionMin + 4 * spacing.controlMin + 2 * spacing.inline);
 </script>
 
 <template>
   <view class="thought-form">
-    <FormField
-      label="内容" hide-label :required="isRequired('thought', 'content')"
-      kind="textarea" textarea-size="regular"
-      placeholder="这一刻的想法…" v-model="form.content" :disabled="disabled"
-    />
-    <FormField
-      label="备注" kind="textarea" textarea-size="compact"
-      v-model="form.remark" :disabled="disabled"
-    />
-    <text v-if="error" class="thought-error" role="alert">{{ error }}</text>
+    <view class="thought-header">
+      <text class="thought-title" :class="themeClass('thought-title')">闪念</text>
+      <slot name="secondary" />
+      <MobileButton v-if="editing" :label="form.hiddenContent ? '显示内容' : '隐藏内容'"
+        :icon="form.hiddenContent ? 'ant-design:eye-outlined' : 'ant-design:eye-invisible-outlined'"
+        variant="ghost" :disabled="disabled" @click="form.hiddenContent = !form.hiddenContent" />
+      <MobileButton glass variant="ghost" :label="pinned ? '取消看板展示' : '展示到看板'"
+        :icon="pinned ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined'"
+        :icon-color="pinned ? (isDark ? '#ffba55' : '#d98212') : undefined"
+        :aria-pressed="pinned" :disabled="disabled" @click="form.isPinned = pinned ? 0 : 1" />
+    </view>
+    <FormField label="内容" hide-label :required="isRequired('thought', 'content')"
+      kind="textarea" appearance="glass" :textarea-size="expanded ? 'regular' : 'expanded'"
+      placeholder="刚刚想到了什么？" v-model="form.content" :disabled="disabled" />
+    <FormField v-if="expanded" label="备注" hide-label kind="textarea" appearance="glass"
+      textarea-size="compact" :focus="focusRemark" placeholder="补充细节或背景…"
+      v-model="form.remark" :disabled="disabled" />
+    <text v-if="error" class="thought-error" :class="themeClass('thought-error')" role="alert">{{ error }}</text>
     <FormActions :stacked="stacked">
       <template #secondary>
-        <!-- 显式横排容器兼容微信具名插槽；窄屏以整组换行，图标不再各占一行。 -->
-        <view class="thought-tools">
-          <slot name="secondary" />
-          <MobileButton v-if="editing" :label="form.hiddenContent ? '显示内容' : '隐藏内容'" :icon="form.hiddenContent ? 'ant-design:eye-outlined' : 'ant-design:eye-invisible-outlined'" variant="ghost" :disabled="disabled" @click="form.hiddenContent = !form.hiddenContent" />
-          <MobileButton :label="form.isPinned === 1 ? '取消看板展示' : '展示到看板'" :icon="form.isPinned === 1 ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined'" :variant="form.isPinned === 1 ? 'quiet' : 'ghost'" :aria-pressed="form.isPinned === 1" :disabled="disabled" @click="form.isPinned = form.isPinned === 1 ? 0 : 1" />
-        </view>
+        <button class="remark-toggle" role="button" hover-class="none" :aria-label="remarkLabel"
+          :aria-expanded="expanded" :disabled="disabled" @click="toggleRemark">
+          <AppIcon :name="expanded ? 'ant-design:up-outlined' : form.remark ? 'ant-design:down-outlined' : 'lucide:plus'" :size="18" />
+          <text class="remark-label" :class="themeClass('remark-label')">{{ remarkLabel }}</text>
+        </button>
       </template>
       <slot />
     </FormActions>
@@ -53,7 +67,25 @@ const stacked = computed(() => {
 <style scoped lang="scss">
 @use '../styles/spacing-tokens' as *;
 @use '../styles/typography' as *;
+@use '../styles/platform' as *;
+@use '../styles/theme-tokens' as *;
 .thought-form { min-width: 0; }
-.thought-tools { display: flex; flex-direction: row; align-items: center; flex-shrink: 0; gap: $space-detail; }
-.thought-error { display: flex; @include type-style('body'); color: #e05252; margin-bottom: $space-section; }
+.thought-header { display: flex; flex-direction: row; align-items: center; margin-bottom: $space-fieldLabel; }
+.thought-title { flex: 1; @include type-style('heading'); font-weight: type-weight('strong'); color: #27272a; }
+.thought-title-dark { color: #f5f5f7; }
+.remark-toggle {
+  @include button-background(transparent);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: $space-fieldLabel;
+  min-height: $space-controlMin;
+  margin: 0;
+  padding: 0;
+  @include borderless-button;
+}
+.remark-label { @include type-style('body'); color: $theme-text-secondary-light; }
+.remark-label-dark { color: $theme-text-secondary-dark; }
+.thought-error { @include type-style('body'); color: #bc2639; margin-bottom: $space-section; }
+.thought-error-dark { color: #fb7185; }
 </style>

@@ -32,8 +32,8 @@ const props = withDefaults(
     password?: boolean;
     revealable?: boolean;
     inputType?: string;
-    appearance?: 'soft' | 'search' | 'inline' | 'filled';
-    textareaSize?: 'regular' | 'compact';
+    appearance?: 'soft' | 'search' | 'inline' | 'filled' | 'glass';
+    textareaSize?: 'regular' | 'compact' | 'expanded';
   }>(),
   { modelValue: '', kind: 'text', options: () => [], hideLabel: false },
 );
@@ -48,6 +48,9 @@ const inlineSelector = computed(() => props.kind === 'selector' && props.appeara
 const inputClasses = computed(() => [
   themeClass('form-field-input'),
   {
+    'writing-input': props.appearance === 'glass',
+    'writing-full': props.textareaSize === 'expanded',
+    'writing-note': props.appearance === 'glass' && props.textareaSize === 'compact',
     'form-field-input-soft': filledSurface.value,
     'form-field-input-filled': filledAppearance.value,
     'form-field-inline-input': inlineSelector.value,
@@ -55,7 +58,7 @@ const inputClasses = computed(() => [
     'form-field-textarea-filled': props.kind === 'textarea' && filledAppearance.value && !props.textareaSize,
     'form-field-textarea-compact': props.kind === 'textarea' && (props.textareaSize === 'compact' || (props.appearance === 'soft' && props.textareaSize !== 'regular')),
   },
-  themeClass({ 'form-field-input-soft': filledSurface.value }),
+  themeClass({ 'form-field-input-soft': filledSurface.value, 'writing-input': props.appearance === 'glass' }),
 ]);
 const instance = getCurrentInstance();
 const passwordVisible = ref(false);
@@ -125,6 +128,7 @@ function change(event) {
         :disabled="disabled"
         :aria-label="label"
         :aria-required="!!required"
+        :focus="focus"
         :fixed="insideModal"
         :adjust-position="modalInput.adjustPosition"
         @focus="modalInput.focus"
@@ -190,6 +194,7 @@ function change(event) {
 @use '../styles/platform' as *;
 @use '../styles/typography' as *;
 @use '../styles/text-colors' as *;
+@use '../styles/theme-tokens' as *;
 @use '../styles/spacing-tokens' as *;
 @include type-utilities('body');
 
@@ -340,5 +345,19 @@ color: inherit;
   // 两行短备注；长内容仍可在输入框内滚动。
   height: 64px;
 }
+
+.writing-input {
+  @include type-style('title');
+  font-weight: type-weight('regular');
+  // 展开时留出六个完整行高，避免末行只显示半截。
+  padding: $space-inline $space-card;
+  height: form-control.$writing-height - form-control.$remark-height - $space-form;
+  border-width: 0;
+  border-radius: 15px;
+  background-color: rgba($theme-surface-light, .68);
+}
+.writing-input-dark { background-color: rgba(255,255,255,.075); }
+.writing-full { padding: $space-card; height: form-control.$writing-height; }
+.writing-note { @include type-style('body'); padding: $space-card; height: form-control.$remark-height; }
 
 </style>

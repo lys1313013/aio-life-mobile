@@ -27,3 +27,7 @@ $filled-textarea-height: type-line('body') * 3 + ($space-card + $space-hairline)
   border-radius: $filled-radius;
   background-color: $soft-light;
 }
+
+// 闪念展开备注时从九行书写区中划出两行及其内边距，弹窗总高度不变。
+$writing-height: type-line('title') * 9 + 2 * $space-card;
+$remark-height: type-line('body') * 2 + 2 * $space-card;

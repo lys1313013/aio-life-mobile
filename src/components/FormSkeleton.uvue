@@ -12,7 +12,7 @@ withDefaults(defineProps<{ rows: string[]; footer?: boolean; actions?: boolean; 
       <view v-for="(row, index) in rows" :key="index" class="form-skeleton-row"
         :class="{ 'form-skeleton-section': row === 'section', 'form-skeleton-section-action': row === 'section-action', 'form-skeleton-flush': row === 'toggle' || row === 'attachment' || (!actions && index === rows.length - 1) }">
         <view v-for="column in (row === 'pair' ? 2 : 1)" :key="column" class="form-skeleton-field">
-          <view v-if="!['section', 'section-action', 'picker-control', 'control', 'controls', 'appearance', 'toggle', 'attachment', 'thought'].includes(row)" class="form-skeleton-label">
+          <view v-if="!['section', 'section-action', 'picker-control', 'control', 'controls', 'appearance', 'toggle', 'attachment', 'thought', 'writing'].includes(row)" class="form-skeleton-label">
             <view class="form-skeleton-line form-skeleton-caption" :class="themeClass('form-skeleton-line')" />
           </view>
           <view v-if="row === 'section'" class="form-skeleton-line form-skeleton-caption" :class="themeClass('form-skeleton-line')" />
@@ -27,7 +27,7 @@ withDefaults(defineProps<{ rows: string[]; footer?: boolean; actions?: boolean; 
             <view v-if="row === 'switch'" class="form-skeleton-block form-skeleton-switch" :class="themeClass('form-skeleton-block')" />
             <view v-else class="form-skeleton-line form-skeleton-caption" :class="themeClass('form-skeleton-line')" />
           </view>
-          <view v-else class="form-skeleton-input form-skeleton-block" :class="[themeClass('form-skeleton-block'), { 'form-skeleton-picker': row === 'picker-control', 'form-skeleton-textarea': row === 'textarea', 'form-skeleton-textarea-filled': filledPage && row === 'textarea', 'form-skeleton-textarea-regular': row === 'thought' || row === 'textarea-regular', 'form-skeleton-upload': row === 'attachment' }]" />
+          <view v-else class="form-skeleton-input form-skeleton-block" :class="[themeClass('form-skeleton-block'), { 'form-skeleton-picker': row === 'picker-control', 'form-skeleton-textarea': row === 'textarea', 'form-skeleton-textarea-filled': filledPage && row === 'textarea', 'form-skeleton-textarea-regular': row === 'thought' || row === 'textarea-regular', 'form-skeleton-writing': row === 'writing', 'form-skeleton-upload': row === 'attachment' }]" />
         </view>
       </view>
       <view v-if="actions" class="form-skeleton-actions" :class="{ 'form-skeleton-footer': footer }">
@@ -57,6 +57,7 @@ withDefaults(defineProps<{ rows: string[]; footer?: boolean; actions?: boolean; 
 .form-skeleton-picker { height: $space-controlMin + $space-inline; }
 .form-skeleton-textarea { height: 64px; }
 .form-skeleton-textarea-filled { height: form-control.$filled-textarea-height; }
+.form-skeleton-writing { height: form-control.$writing-height; }
 .form-skeleton-textarea-regular { height: 120px; }
 .form-skeleton-upload { width: 104px; height: 104px; }
 .form-skeleton-inline { height: $space-controlMin; justify-content: center; }

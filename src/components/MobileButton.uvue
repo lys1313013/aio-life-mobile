@@ -6,6 +6,8 @@ const props = withDefaults(
   defineProps<{
     label: string;
     icon?: string;
+    iconColor?: string;
+    glass?: boolean;
     successIcon?: string;
     succeeded?: boolean;
     loading?: boolean;
@@ -39,7 +41,7 @@ const foregroundColor = computed(() => {
 });
 // 行内背景覆盖 uni-app 的 disabled/type 默认底色，跨端保留组件自身的主题与变体。
 const backgroundColor = computed(() => {
-  if (props.variant === 'ghost') return 'transparent';
+  if (props.glass || props.variant === 'ghost') return 'transparent';
   if (props.danger) return isDark.value ? '#c94050' : '#dc3545';
   if (primaryPill.value) return isDark.value ? '#203654' : '#eaf2ff';
   if (insideModal && props.variant === 'quiet' && (props.icon || !isCompact.value)) return 'transparent';
@@ -67,13 +69,14 @@ function activate() {
         'mobile-button-pill': pill,
         'mobile-button-quiet-hover': quietPill && !unavailable,
         'mobile-button-popover': popoverAction,
+        'glass-action': glass && !icon,
         'mobile-button-modal': insideModal && !icon && !isCompact,
-        'mobile-button-modal-quiet': insideModal && !icon && !isCompact && variant === 'quiet' && !danger,
+        'mobile-button-modal-quiet': insideModal && !glass && !icon && !isCompact && variant === 'quiet' && !danger,
       },
       themeClass([
         'mobile-button',
         { 'mobile-button-quiet': variant === 'quiet', 'mobile-button-ghost': variant === 'ghost', 'mobile-button-danger': danger,
-          'mobile-button-modal-quiet': insideModal && !icon && !isCompact && variant === 'quiet' && !danger },
+          'mobile-button-modal-quiet': insideModal && !glass && !icon && !isCompact && variant === 'quiet' && !danger },
       ], appearance),
     ]"
     :style="{ backgroundColor: isCompact ? 'transparent' : backgroundColor }"
@@ -84,7 +87,9 @@ function activate() {
     hover-class="none"
     @click="activate"
   >
-    <view v-if="isCompact" class="mobile-button-compact-surface"
+    <view v-if="glass" class="glass-lens" aria-hidden="true"
+      :class="{ 'glass-lens-dark': isDark, 'glass-pin': !!icon, 'glass-primary': variant === 'primary', 'glass-primary-dark': isDark && variant === 'primary' }" />
+    <view v-else-if="isCompact" class="mobile-button-compact-surface"
       :class="{
         'mobile-button-pill-surface': pill,
         'mobile-button-pill-primary': primaryPill,
@@ -97,7 +102,7 @@ function activate() {
       :class="{ 'mobile-button-glyph': successIcon, 'mobile-button-glyph-hidden': !loading, 'mobile-button-glyph-pending': successIcon && loading }">
       <view class="mobile-button-spinner"
         :style="primaryPill ? { borderColor: pillBorderColor, borderTopColor: foregroundColor } : {}"
-        :class="{ 'mobile-button-spinner-muted': variant === 'ghost' || (variant === 'quiet' && !danger), 'mobile-button-spinner-paused': !loading }" />
+        :class="{ 'mobile-button-spinner-muted': glass || variant === 'ghost' || (variant === 'quiet' && !danger), 'mobile-button-spinner-paused': !loading }" />
     </view>
     <view v-if="successIcon" class="mobile-button-success mobile-button-glyph" aria-hidden="true"
       :class="{ 'mobile-button-glyph-hidden': !succeeded || loading, 'mobile-button-glyph-pending': loading }">
@@ -114,13 +119,13 @@ function activate() {
       v-if="icon"
       :name="icon"
       :appearance="appearance"
-      :color="foregroundColor"
+      :color="iconColor || foregroundColor"
     />
     <slot v-else-if="!icon"><text
       class="mobile-button-label"
       :style="ghostDanger || quietPill || primaryPill ? { color: foregroundColor } : {}"
       :class="[
-        { 'mobile-button-label-muted': !danger && (variant === 'quiet' || variant === 'ghost'), 'mobile-button-label-pill': pill },
+        { 'mobile-button-label-muted': !danger && (variant === 'quiet' || variant === 'ghost'), 'mobile-button-label-pill': pill || glass, 'glass-label': glass, 'glass-label-dark': glass && isDark, 'glass-confirm': glass && variant === 'primary' },
         themeClass({ 'mobile-button-label-muted': !danger && (variant === 'quiet' || variant === 'ghost') }, appearance),
       ]"
     >{{ label }}</text></slot>
@@ -236,6 +241,45 @@ function activate() {
   border-top-color: #505259;
   border-bottom-color: #3d3f45;
 }
+.glass-action {
+  width: $space-controlMin * 2;
+  height: $space-controlMin;
+  padding: 0 $space-inline;
+  border-radius: 24px;
+}
+.glass-label { color: #242427; }
+.glass-label-dark { color: #f6f6f8; }
+.glass-confirm { font-weight: type-weight('strong'); }
+.glass-lens {
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  border-radius: 24px;
+  border: $space-hairline solid rgba(64,64,72,.12);
+  border-top-color: rgba(255,255,255,.95);
+  background-color: rgba(255,255,255,.42);
+  box-shadow: 0 3px 7px -3px rgba(30,30,40,.25);
+}
+.glass-pin {
+  top: $space-tight; right: $space-tight; bottom: $space-tight; left: $space-tight;
+}
+.glass-primary { background-color: rgba(255,255,255,.78); }
+.glass-lens-dark {
+  background-color: rgba(255,255,255,.11);
+  border-color: rgba(255,255,255,.12);
+  border-top-color: rgba(255,255,255,.35);
+  box-shadow: 0 3px 7px -3px rgba(0,0,0,.55);
+}
+.glass-primary-dark { background-color: rgba(255,255,255,.19); }
+/* #ifdef WEB || MP-WEIXIN */
+.glass-lens {
+  background-image: linear-gradient(150deg, rgba(255,255,255,.8), transparent 48%, rgba(255,255,255,.55));
+  box-shadow: inset 1px 2px 2px white, inset -1px -2px 2px rgba(255,255,255,.92), inset 0 -5px 8px rgba(60,60,70,.1), 0 4px 9px -4px rgba(30,30,40,.28);
+}
+.glass-lens-dark {
+  background-image: linear-gradient(150deg, rgba(255,255,255,.14), transparent 45%, rgba(255,255,255,.05));
+  box-shadow: inset 1px 1px 2px rgba(255,255,255,.22), inset -1px -1px 2px rgba(255,255,255,.12), inset 0 -4px 8px rgba(0,0,0,.14), 0 4px 9px -4px rgba(0,0,0,.55);
+}
+/* #endif */
 .mobile-button-popover { padding: 0 $space-modal; }
 .mobile-button-popover-surface {
   top: calc(($space-controlMin - $space-popoverActionHeight) / 2);

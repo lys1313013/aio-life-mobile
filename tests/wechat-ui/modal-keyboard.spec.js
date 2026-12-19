@@ -563,6 +563,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
   await keyboard(page, 400);
   await expectField(dialog, content, 400);
   expect((await dialog.boundingBox()).y).toBeLessThan(original.y);
+  await dialog.getByRole('button', { name: '添加备注' }).click();
   await remark.fill('模拟备注');
   // 键盘加高到必须滚动正文，备注在输入区域末尾，滚动目标必须属于弹窗本身。
   await keyboard(page, 540);

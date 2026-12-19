@@ -122,17 +122,17 @@ async function save() {
     :retry-types="!loading && !types.length" :saving="saving" :error="error"
     @retry="loadTypes" @close="emit('close')" @save="save" />
   <ModalMotion v-else><AdaptiveModal ref="modalMotion0" :loading="thoughtLoading" :load-error="!thoughtReady ? error : ''"
-    @retry="loadThought" :label="thoughtId ? '编辑闪念' : '新增闪念'" :max-width="560"
+    @retry="loadThought" :label="thoughtId ? '编辑闪念' : '新增闪念'" glass :max-width="440"
     :busy="saving" :content-key="contentKey" @close="emit('close')">
-    <template #loading><FormSkeleton :rows="['thought', 'textarea', 'controls']" :footer="false" label="正在加载闪念" /></template>
+    <template #loading><FormSkeleton :rows="['controls', 'writing']" :footer="false" label="正在加载闪念" /></template>
     <ThoughtForm v-if="thoughtReady" :form="thought" :editing="!!thoughtId" :disabled="saving" :error="error">
       <template #secondary>
         <ConfirmAction v-if="thoughtId" label="删除闪念" :action="removeThought">
           <template #default="{ open }"><MobileButton label="删除闪念" icon="ant-design:delete-outlined" variant="ghost" :disabled="saving" @click="open" /></template>
         </ConfirmAction>
       </template>
-      <MobileButton label="取消" variant="quiet" :disabled="saving" @click="modalMotion0?.close()" />
-      <MobileButton label="保存" :loading="saving" @click="save" />
+      <MobileButton glass label="取消" variant="quiet" :disabled="saving" @click="modalMotion0?.close()" />
+      <MobileButton label="保存" glass :loading="saving" @click="save" />
     </ThoughtForm>
     <template v-else>
       <text v-if="error" class="form-error" role="alert">{{ error }}</text>

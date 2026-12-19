@@ -461,15 +461,15 @@ function displayMemoDate(value: string) {
         </view></view></view>
       </PageState>
       <LoadMore :error="moreError" :loading="loadingMore" :has-more="hasMorePageItems(rows.length, total, pageEnded)" @load="load(false, true)" />
-      <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="form && kind === 'think'" :label="form.id ? '编辑闪念' : '新增闪念'" :max-width="560" :busy="saving" :content-key="formError" @close="form = null">
+      <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="form && kind === 'think'" :label="form.id ? '编辑闪念' : '新增闪念'" glass :max-width="440" :busy="saving" :content-key="formError" @close="form = null">
         <ThoughtForm :form="form" :editing="!!form.id" :disabled="saving || created" :error="formError">
           <template #secondary>
             <ConfirmAction v-if="form.id" label="删除闪念" :action="async () => { await remove(form); form = null; }">
               <template #default="{ open, busy: deleting }"><MobileButton label="删除闪念" icon="ant-design:delete-outlined" variant="ghost" :disabled="saving || created" :loading="deleting" @click="open" /></template>
             </ConfirmAction>
           </template>
-          <MobileButton label="取消" variant="quiet" :disabled="saving" @click="modalMotion0?.close()" />
-          <MobileButton :label="created && !saving ? '重新读取' : '保存'" :loading="saving" @click="save" />
+          <MobileButton glass label="取消" variant="quiet" :disabled="saving" @click="modalMotion0?.close()" />
+          <MobileButton :label="created && !saving ? '重新读取' : '保存'" glass :loading="saving" @click="save" />
         </ThoughtForm>
       </AdaptiveModal></ModalMotion> </view>
     <template #fixed>
