@@ -8,7 +8,7 @@ import MobileButton from './MobileButton.uvue';
 import SecondaryUnlock from './SecondaryUnlock.uvue';
 provide('mobile-page-inset', true);
 const refreshIndicatorStyle = useRefreshTheme();
-const props = withDefaults(defineProps<{ fullBleed?: boolean; dragScrolling?: boolean; scrollTop?: number; refreshing?: boolean; requiresAuth?: boolean; scrollLocked?: boolean; refreshDisabled?: boolean; paper?: boolean; contentMaxWidth?: number; reserveForFloatingAction?: boolean }>(), {
+const props = withDefaults(defineProps<{ fullBleed?: boolean; dragScrolling?: boolean; scrollTop?: number; refreshing?: boolean; requiresAuth?: boolean; scrollLocked?: boolean; hideScrollbar?: boolean; refreshDisabled?: boolean; paper?: boolean; contentMaxWidth?: number; reserveForFloatingAction?: boolean }>(), {
   requiresAuth: true,
 });
 const display = useMenuPageDisplay();
@@ -48,6 +48,8 @@ const emit = defineEmits(['refresh', 'reachbottom', 'scroll']);
       @scroll="emit('scroll', $event)"
       :direction="scrollEnabled ? 'vertical' : 'none'"
       :scroll-y="scrollEnabled"
+      :show-scrollbar="!hideScrollbar"
+      :enhanced="hideScrollbar"
       :refresher-enabled="!scrollLocked && !refreshDisabled"
       :refresher-triggered="!!refreshing"
       :refresher-default-style="refreshIndicatorStyle"

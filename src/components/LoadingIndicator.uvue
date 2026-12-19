@@ -6,6 +6,7 @@ withDefaults(defineProps<{
   floating?: boolean;
   ring?: boolean;
   inlineRing?: boolean;
+  neutral?: boolean;
   onImage?: boolean;
 }>(), { label: '正在加载', compact: false, floating: false, ring: false, inlineRing: false });
 </script>
@@ -19,11 +20,13 @@ withDefaults(defineProps<{
     }, themeClass({ 'loading-indicator-floating': floating })]"
     role="status" :aria-label="label" aria-live="polite">
     <view v-if="floating || ring || inlineRing" class="loading-spinner"
-      :class="[{ 'loading-spinner-ring': ring, 'loading-spinner-inline-ring': inlineRing, 'loading-spinner-image': onImage }, themeClass('loading-spinner')]" />
+      :class="[{ 'loading-spinner-ring': ring, 'loading-spinner-inline-ring': inlineRing, 'loading-spinner-image': onImage,
+        'loading-spinner-neutral': neutral }, themeClass(neutral ? 'loading-spinner-neutral' : 'loading-spinner')]" />
     <view v-else class="loading-track" :class="themeClass('loading-track')"><view class="loading-runner" :class="themeClass('loading-runner')" /></view>
   </view>
 </template>
 <style scoped lang="scss">
+@use 'sass:color';
 @use "../styles/theme-tokens" as *;
 @use '../styles/spacing-tokens' as *;
 @use '../styles/typography' as *;
@@ -38,6 +41,8 @@ withDefaults(defineProps<{
 .loading-indicator-floating-dark { background-color: $theme-surface-dark; }
 .loading-spinner { width: 18px; height: 18px; box-sizing: border-box; border: 2px solid #e8edf5; border-top-color: #7198df; border-radius: 50%; animation: loading-spin 0.8s linear infinite; }
 .loading-spinner-dark { border-color: #2a303a; border-top-color: #91b4ff; }
+.loading-spinner-neutral { border-color: color.grayscale($theme-skeleton-light); border-top-color: color.grayscale($theme-text-secondary-light); }
+.loading-spinner-neutral-dark { border-color: color.grayscale($theme-skeleton-dark); border-top-color: color.grayscale($theme-text-secondary-dark); }
 .loading-spinner-image { border-color: rgba(255, 255, 255, 0.36); border-top-color: #ffffff; }
 .loading-indicator-ring { height: $space-controlMin; padding: 0; align-items: center; justify-content: center; }
 .loading-spinner-ring { width: 26px; height: 26px; }

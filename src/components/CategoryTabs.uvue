@@ -2,30 +2,36 @@
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { onResize } from '@dcloudio/uni-app';
 import { isDark } from '../services/theme.ts';
+import spacing from '../styles/spacing.json';
+import typography from '../styles/typography.json';
 const props = withDefaults(defineProps<{
-  items: any[]; current: number; label?: string; variant?: 'underline' | 'solid' | 'soft';
+  items: any[]; current: number; label?: string; variant?: 'underline' | 'solid' | 'soft' | 'glass';
   idPrefix: string; itemClass?: string; labelClass?: string; countClass?: string;
   loading?: boolean; disabled?: boolean; tabRole?: boolean; scrollable?: boolean; progress?: number | null;
 }>(), { label: '分类', variant: 'soft', itemClass: '', labelClass: '', countClass: '', loading: false, disabled: false, tabRole: false, scrollable: true });
 const emit = defineEmits(['change', 'fit']);
 const instance = getCurrentInstance();
 const tabRects = ref<Array<{ left: number; width: number }>>([]);
-const underline = computed(() => {
+const glass = computed(() => props.variant === 'glass');
+const hasIndicator = computed(() => glass.value || props.variant === 'underline');
+const indicator = computed(() => {
   const tabs = tabRects.value;
-  if (!tabs[props.current]?.width || props.variant !== 'underline') return null;
+  if (!hasIndicator.value || !tabs[props.current]?.width) return null;
   const position = Math.max(0, Math.min(tabs.length - 1, props.progress ?? props.current));
   const start = tabs[Math.floor(position)], end = tabs[Math.ceil(position)];
   const fraction = position % 1;
+  const inset = glass.value ? spacing.detail : 0;
+  const left = start.left - tabs[0].left + (end.left - start.left) * fraction;
   return {
-    left: start.left - tabs[0].left + (end.left - start.left) * fraction,
-    width: start.width + (end.width - start.width) * fraction,
+    transform: 'translateX(' + (left + inset) + 'px)',
+    width: (start.width + (end.width - start.width) * fraction - 2 * inset) + 'px',
   };
 });
 let measurement = 0, disposed = false;
 async function measure() {
   const revision = ++measurement;
   await nextTick();
-  if (disposed || !instance?.proxy || props.variant !== 'underline') return;
+  if (disposed || !instance?.proxy || !hasIndicator.value) return;
   uni.createSelectorQuery().in(instance.proxy)
     .select('.category-tabs').boundingClientRect()
     .selectAll('.category-tab').boundingClientRect()
@@ -35,14 +41,31 @@ async function measure() {
       if (!viewport || !Array.isArray(tabs) || !tabs.length) return;
       const left = tabs[0].left;
       const last = tabs[tabs.length - 1];
-      emit('fit', last.right - left <= viewport.width + 1);
+      const shadowSpace = glass.value ? 2 * spacing.inline : 0;
+      emit('fit', last.right - left + shadowSpace <= viewport.width + 1);
       tabRects.value = tabs;
     });
 }
 onMounted(measure);
 onResize(measure);
-watch(() => [props.variant, props.loading, props.items.map(item => [item.label, item.count])], measure, { flush: 'post' });
+// 玻璃标签的选中文字会加粗，数字位数或字重变化后重新对齐选中层。
+watch(() => [props.variant, props.loading, glass.value ? props.current : null, props.items.map(item => [item.label, item.count])], measure, { flush: 'post' });
 
+function textState(index: number) {
+  const selected = index === props.current;
+  if (glass.value) {
+    if (selected) return isDark.value ? 'category-glass-selected-dark' : 'category-glass-selected';
+    return isDark.value ? 'category-glass-muted-dark' : 'category-glass-muted';
+  }
+  if (selected && props.variant === 'solid') return 'category-tab-label-inverse';
+  if (selected) return isDark.value ? 'category-tab-label-selected-dark' : 'category-tab-label-selected';
+  return isDark.value ? 'category-tab-label-dark' : '';
+}
+// WebKit 的等宽数字加粗后仍会变宽。按位预留约 2/3 个字宽，避免切换时推动相邻标签。
+function countStyle(count: number | string) {
+  if (!glass.value) return {};
+  return { minWidth: (String(count).length * typography.roles.badge.size * 2 / 3) + 'px' };
+}
 function select(index: number) { if (!props.disabled && index >= 0 && index < props.items.length) emit('change', index); }
 function keydown(event, index: number) {
   const next = event.key === 'ArrowRight' ? Math.min(props.items.length - 1, index + 1) : event.key === 'ArrowLeft' ? Math.max(0, index - 1) : event.key === 'Home' ? 0 : event.key === 'End' ? props.items.length - 1 : -1;
@@ -57,20 +80,24 @@ function keydown(event, index: number) {
 onUnmounted(() => { disposed = true; });
 </script>
 <template>
-  <scroll-view class="category-tabs" :direction="scrollable ? 'horizontal' : 'none'" :scroll-x="scrollable" :show-scrollbar="false"
+  <scroll-view class="category-tabs" :class="{ 'category-tabs-shadow': glass }" :direction="scrollable ? 'horizontal' : 'none'" :scroll-x="scrollable" :show-scrollbar="false"
     :scroll-into-view="idPrefix + '-' + current" :scroll-with-animation="true">
-    <view class="category-tabs-track" :role="tabRole ? 'tablist' : 'group'" :aria-label="label">
+    <view class="category-tabs-track" :class="{ 'category-tabs-glass': glass }" :role="tabRole ? 'tablist' : 'group'" :aria-label="label">
       <button hover-class="none" v-for="(item, index) in items" :id="idPrefix + '-' + index" :key="item.id ?? item.value ?? item.label"
-        class="category-tab" :class="[itemClass, 'category-tab-' + variant, { 'category-tab-next': index > 0, ['category-tab-' + variant + '-selected']: current === index, ['category-tab-' + variant + '-selected-dark']: current === index && isDark }]"
+        class="category-tab" :class="[itemClass, 'category-tab-' + variant, { 'category-tab-next': !glass && index > 0, ['category-tab-' + variant + '-selected']: current === index, ['category-tab-' + variant + '-selected-dark']: current === index && isDark }]"
         :role="tabRole ? 'tab' : 'button'" :aria-label="item.ariaLabel || item.label" :aria-pressed="tabRole ? undefined : current === index" :aria-selected="tabRole ? current === index : undefined"
         :aria-disabled="disabled" :disabled="disabled" :tabindex="disabled || (tabRole && current !== index) ? -1 : 0"
         @click="select(index)" @keydown="keydown($event, index)" @keydown.enter.prevent="select(index)" @keydown.space.prevent="select(index)">
-        <text class="category-tab-label" :class="[labelClass, { 'category-tab-label-dark': isDark, 'category-tab-label-selected': current === index, 'category-tab-label-selected-dark': current === index && isDark, 'category-tab-label-inverse': current === index && variant === 'solid' }]">{{ item.label }}</text>
-        <text v-if="item.count != null" class="category-tab-count" :class="[countClass, { 'category-tab-label-dark': isDark, 'category-tab-label-selected': current === index, 'category-tab-label-selected-dark': current === index && isDark, 'category-tab-label-inverse': current === index && variant === 'solid' }]">{{ loading ? '—' : item.count }}</text>
+        <text class="category-tab-label" :class="[labelClass, textState(index), { 'category-glass-label': glass }]">{{ item.label }}</text>
+        <text v-if="item.count != null" class="category-tab-count" :class="[countClass, textState(index), { 'category-glass-count': glass }]"
+          :style="countStyle(item.count)">{{ loading ? '—' : item.count }}</text>
       </button>
-      <view v-if="variant === 'underline' && underline" class="category-underline category-underline-moving"
-        :class="{ 'category-underline-dark': isDark, 'category-underline-tracking': progress != null }"
-        :style="{ width: underline.width + 'px', transform: 'translateX(' + underline.left + 'px)' }" aria-hidden="true" />
+      <view v-if="glass" class="category-glass-surface" :class="{ 'category-glass-surface-dark': isDark }" aria-hidden="true">
+        <view v-if="indicator" class="category-glass-lens" :class="{ 'category-glass-lens-dark': isDark, 'category-indicator-tracking': progress != null }" :style="indicator" />
+      </view>
+      <view v-else-if="variant === 'underline' && indicator" class="category-underline category-underline-moving"
+        :class="{ 'category-underline-dark': isDark, 'category-indicator-tracking': progress != null }"
+        :style="indicator" aria-hidden="true" />
     </view>
   </scroll-view>
 </template>
@@ -80,6 +107,7 @@ onUnmounted(() => { disposed = true; });
 @use '../styles/typography' as *;
 @use '../styles/text-colors' as *;
 @use '../styles/theme-tokens' as *;
+@use '../styles/tab-bar' as tab;
 .category-tabs { width: 100%; min-width: 0; }
 .category-tabs-track { @include intrinsic-width; flex-direction: row; position: relative; }
 /* #ifndef APP */
@@ -99,13 +127,79 @@ onUnmounted(() => { disposed = true; });
 .category-tab-underline { border-radius: 0; border-bottom: $space-micro solid transparent; @include button-background(transparent); padding: 0 $space-detail; }
 .category-underline { position: absolute; bottom: $space-micro; left: 0; height: $space-micro; background-color: $theme-accent-light; }
 .category-underline-moving { transition: transform 360ms cubic-bezier(0.33, 1, 0.68, 1), width 360ms cubic-bezier(0.33, 1, 0.68, 1); pointer-events: none; }
-.category-underline-tracking { transition: none; }
 .category-underline-dark { background-color: $theme-accent-dark; }
 .category-tab-label-selected-dark { color: $theme-accent-dark; }
 .category-tab-label-inverse { color: #ffffff; }
 .category-tab { @include borderless-button; }
+// 给滚动容器内的投影留出绘制空间，保持按钮触控区与下方内容的位置。
+.category-tabs-shadow { margin-top: -$space-inline; margin-bottom: -$space-inline; }
+.category-tabs-glass { min-width: 0; align-self: flex-start; padding: $space-inline; }
+.category-tab-glass { position: relative; z-index: 1; border-radius: $space-controlMin; }
+.category-glass-surface {
+  position: absolute;
+  left: $space-inline;
+  right: $space-inline;
+  top: $space-inline + ($space-controlMin - $space-compactRowMin) * .5 - $space-detail;
+  height: $space-compactRowMin + 2 * $space-detail;
+  border-radius: $space-controlMin;
+  overflow: hidden;
+  pointer-events: none;
+  // 顶部状态栏只留一层贴边浅影，避免在列表上方形成灰带。
+  @include tab.surface($outer-shadow: 0 $space-hairline $space-tight rgba(0, 0, 0, .04));
+}
+.category-glass-surface-dark {
+  @include tab.surface(true, $outer-shadow: 0 $space-hairline $space-tight rgba(0, 0, 0, .09));
+}
+.category-glass-lens {
+  position: absolute;
+  top: $space-detail;
+  left: 0;
+  height: $space-compactRowMin;
+  @include tab.motion;
+  transition-property: transform, width;
+  /* #ifdef WEB || MP-WEIXIN */
+  @include tab.selection;
+  /* #endif */
+  /* #ifdef APP */
+  border-radius: $space-controlMin;
+  background-color: rgba(255, 255, 255, .68);
+  /* #endif */
+}
+.category-glass-lens-dark {
+  /* #ifdef WEB || MP-WEIXIN */
+  @include tab.selection(true);
+  /* #endif */
+  /* #ifdef APP */
+  background-color: rgba(255, 255, 255, .16);
+  /* #endif */
+}
+.category-indicator-tracking { transition: none; }
+.category-glass-label { @include type-style('body'); }
+.category-glass-count {
+  @include type-style('badge');
+  text-align: center;
+  white-space: nowrap;
+  margin-left: $space-tight;
+  transform: translateY(-$space-tight);
+  /* #ifdef WEB || MP-WEIXIN */
+  font-variant-numeric: tabular-nums;
+  /* #endif */
+}
+/* #ifdef WEB || MP-WEIXIN */
+@media (max-width: 364px) { .category-tab-glass { padding: 0 ($space-inline + $space-micro); } }
+@media (max-width: 343px) {
+  .category-tab-glass { padding: 0 $space-inline; }
+  .category-glass-label { @include type-style('label'); }
+}
+/* #endif */
+.category-glass-muted { color: $theme-tab-label-light; }
+.category-glass-muted-dark { color: $theme-tab-label-dark; }
+.category-glass-selected, .category-glass-selected-dark { font-weight: type-weight('strong'); }
+.category-glass-selected { color: $theme-tab-selected-light; }
+.category-glass-selected-dark { color: $theme-tab-selected-dark; }
 /* #ifdef WEB */
 .category-tab:focus-visible { outline: 2px solid $theme-accent-light; outline-offset: -2px; }
-@media (prefers-reduced-motion: reduce) { .category-underline-moving { transition: none; } }
+.category-tab-glass:focus-visible { outline-color: $theme-tab-label-light; }
+@media (prefers-reduced-motion: reduce) { .category-underline-moving, .category-glass-lens { transition: none; } }
 /* #endif */
 </style>

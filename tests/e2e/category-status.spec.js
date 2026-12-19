@@ -150,7 +150,7 @@ test('状态筛选立即生效，失败回到原位，旧刷新保留已确认�
   });
   try {
     const trigger = page.locator('.page-navigation').getByRole('button', { name: '筛选通用分类', exact: true });
-    const sheet = page.getByRole('dialog', { name: '快捷筛选', exact: true });
+    const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
     await trigger.click();
     await sheet.locator('uni-picker[aria-label="状态"]').click();
     await page.locator('.uni-picker-select .uni-picker-item').getByText('已启用', { exact: true }).click();
@@ -256,7 +256,7 @@ test('通用分类触底分页，失败只重试该页，删除后保留已加�
     await expect(toggle(page, '模拟分类57')).toHaveCount(0);
     await scroll(-10000);
     await row(page, '跑步').getByRole('button', { name: '删除分类：跑步', exact: true }).click();
-    await page.getByRole('dialog', { name: '删除跑步', exact: true }).getByRole('button', { name: '删除', exact: true }).click();
+    await page.getByRole('dialog', { name: '删除跑步', exact: true }).getByRole('button', { name: '确定', exact: true }).click();
     await expect(list).toHaveCount(59);
     expect(calls).toEqual([1, 2, 2]);
 
@@ -286,7 +286,7 @@ test('删除只更新该行，公共分类停用，私有分类移除', async ({
     const confirm = page.getByRole('dialog', { name: '停用散步', exact: true });
     await expect(confirm).toContainText('在我的分类中停用「散步」？');
     // 底色上方的透明区域也应能提交。
-    await confirm.getByRole('button', { name: '停用', exact: true }).click({ position: { x: 12, y: 2 } });
+    await confirm.getByRole('button', { name: '确定', exact: true }).click({ position: { x: 12, y: 2 } });
     await expect(toggle(page, '散步')).toBeDisabled();
     await expect(toggle(page, '跑步')).toBeEnabled();
     await row(page, '跑步').getByRole('button', { name: '删除分类：跑步', exact: true }).click();
@@ -295,38 +295,41 @@ test('删除只更新该行，公共分类停用，私有分类移除', async ({
     wait.release();
     await expect(confirm).toHaveCount(0);
     await expect(toggle(page, '散步')).not.toBeChecked();
-    await next.getByRole('button', { name: '删除', exact: true }).click();
+    await next.getByRole('button', { name: '确定', exact: true }).click();
     await expect(next.getByRole('alert')).toHaveText('模拟删除失败');
     await expect(toggle(page, '跑步')).toBeChecked();
-    await next.getByRole('button', { name: '删除', exact: true }).click();
+    await next.getByRole('button', { name: '确定', exact: true }).click();
     await expect(toggle(page, '跑步')).toHaveCount(0);
     await expect(toggle(page, '平板支撑')).toBeChecked();
     expect(reads).toBe(1);
   } finally { wait.release(); }
 });
 
-async function expectConfirmationFooter(dialog, message, action) {
+async function expectConfirmationFooter(dialog, message) {
+  await expect(dialog.getByRole('button')).toHaveText(['取消', '确定']);
   const prompt = dialog.getByText(message, { exact: true });
   const [panel, title, cancel, submit] = await Promise.all([
     dialog, prompt, dialog.getByRole('button', { name: '取消', exact: true }),
-    dialog.getByRole('button', { name: action, exact: true }),
+    dialog.getByRole('button', { name: '确定', exact: true }),
   ].map(part => part.boundingBox()));
   expect(cancel.y).toBeGreaterThanOrEqual(title.y + title.height);
   expect(Math.abs(cancel.y - submit.y)).toBeLessThan(1);
   expect(submit.x).toBeGreaterThan(cancel.x + cancel.width);
-  for (const label of ['取消', action]) {
+  expect(Math.abs(cancel.width - submit.width)).toBeLessThan(1);
+  expect(cancel.x - panel.x).toBeGreaterThan(submit.width);
+  expect(panel.x + panel.width - submit.x - submit.width).toBeCloseTo(spacing.detail, 0);
+  expect(panel.y + panel.height - submit.y - submit.height).toBeCloseTo(spacing.detail, 0);
+  await expect(dialog.locator('.confirmation-divider')).toHaveCount(0);
+  for (const label of ['取消', '确定']) {
     const button = dialog.getByRole('button', { name: label, exact: true });
-    const [hit, surface, content] = await Promise.all([
-      button.boundingBox(), button.locator('.mobile-button-compact-surface').boundingBox(),
-      button.locator('.mobile-button-content').boundingBox(),
-    ]);
+    const hit = await button.boundingBox();
     expect(hit.height).toBeGreaterThanOrEqual(spacing.controlMin);
-    expect(surface.height).toBe(spacing.popoverActionHeight);
-    expect(surface.width).toBeCloseTo(content.width + spacing.modal * 2, 0);
-    expect(surface.y).toBeGreaterThan(title.y + title.height);
+    expect(hit.width).toBeGreaterThanOrEqual(spacing.controlMin);
+    await expect(button).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    const rgb = await button.getByText(label, { exact: true }).evaluate(el =>
+      getComputedStyle(el).color.match(/\d+/g).slice(0, 3).map(Number));
+    expect(Math.max(...rgb) - Math.min(...rgb)).toBeLessThan(40);
   }
-  const rightInset = panel.x + panel.width - submit.x - submit.width;
-  expect(Math.abs(rightInset - (title.x - panel.x))).toBeLessThan(1);
   expect(await prompt.evaluate(el => {
     const range = document.createRange();
     range.selectNodeContents(el);
@@ -351,7 +354,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const dialogs = page.getByRole('dialog');
     await first.click();
     await expect(dialogs).toHaveAccessibleName('停用羽毛球');
-    await expectConfirmationFooter(dialogs, '在我的分类中停用「羽毛球」？', '停用');
+    await expectConfirmationFooter(dialogs, '在我的分类中停用「羽毛球」？');
     await page.screenshot({ path: info.outputPath('category-disable.png') });
     if (width === 390 && theme === 'dark') await dialogs.screenshot({ path: info.outputPath('popover.png') });
     await second.click();
@@ -359,7 +362,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(dialogs).toHaveAccessibleName('删除跑步');
     await expect(dialogs).toContainText('删除「跑步」？');
     await expect(dialogs).toBeInViewport({ ratio: 1 });
-    await expectConfirmationFooter(dialogs, '删除「跑步」？', '删除');
+    await expectConfirmationFooter(dialogs, '删除「跑步」？');
     await expect.poll(async () => {
       const [panel, button] = await Promise.all([dialogs.boundingBox(), second.boundingBox()]);
       return Math.abs(panel.y + panel.height / 2 - button.y - button.height / 2) < 1

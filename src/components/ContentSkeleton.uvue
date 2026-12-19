@@ -129,17 +129,31 @@ border-radius: 8px;
  }
 .skeleton-cover-dark { background-color: $theme-skeleton-dark; }
 .skeleton-tile { gap: $space-section; min-height: 96px; }
-.skeleton-date-icon { width: $space-controlMin; height: $space-controlMin; }
+// 只画出字形占用的部分，保留完整行高，避免切换到纪念日正文时挪动下一行。
+@mixin date-placeholder($line, $inset) {
+  height: $line - $inset * 2;
+  margin-top: $inset;
+  margin-bottom: $inset;
+}
+.skeleton-date-icon {
+  @include date-placeholder($space-controlMin, $space-fieldLabel);
+  width: $space-controlMin - $space-fieldLabel * 2;
+  border-radius: 50%;
+}
 .skeleton-date-count { align-items: center; margin-top: $space-inline; margin-bottom: $space-section + $space-inline; }
-.skeleton-date-label { width: 26%; height: type-line('caption') - $space-detail; margin-bottom: $space-detail; }
-.skeleton-date-value { width: 48%; height: type-line('display'); }
-.skeleton-date-title { width: 70%; height: type-line('title'); }
-.skeleton-date-chip { width: 46%; height: type-line('caption') + $space-micro * 2; margin-top: $space-inline; }
+.skeleton-date-label { @include date-placeholder(type-line('caption'), $space-detail); width: 20%; }
+.skeleton-date-value { @include date-placeholder(type-line('display'), $space-inline); width: 40%; border-radius: 8px; }
+.skeleton-date-title { @include date-placeholder(type-line('title'), $space-fieldLabel); width: 64%; }
+.skeleton-date-chip {
+  @include date-placeholder(type-line('caption') + $space-micro * 2, $space-fieldLabel);
+  margin-top: $space-inline + $space-fieldLabel;
+  width: 44%;
+}
 .skeleton-progress { width: 100%; height: 5px; margin-top: auto; }
 .skeleton-ring { width: 132px; height: 132px; border-radius: 50%; border: 20px solid #e8ecf1; align-self: center; margin: $space-section 0; box-sizing: border-box; }
 .skeleton-ring-dark { border-color: #30343c; }
 @include skeleton.motion('.skeleton-content');
-@media (min-width: 600px) { .skeleton-date-value { height: type-line('display-wide'); } }
+@media (min-width: 600px) { .skeleton-date-value { @include date-placeholder(type-line('display-wide'), $space-inline); } }
 @media (min-width: 768px) { .skeleton-metrics {
 @include grid-columns(4);
  } .skeleton-media {

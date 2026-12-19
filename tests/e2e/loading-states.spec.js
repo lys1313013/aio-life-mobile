@@ -404,7 +404,7 @@ for (const width of [390, 768, 1440]) test(`loading matches page grids and cover
     await route.fulfill({ json: { code: 0, data: { id: '1', nickname: '模拟用户' } } });
   });
   const entries = [
-    ['records/library?kind=read', '.shelf-book', '.shelf-cover', 2, 4 / 3],
+    ['records/library?kind=read', '.shelf-book', '.shelf-cover', 3, 4 / 3],
     ['records/video', '.video-page-active .video-card', '.video-page-active .video-poster', width < 600 ? 2 : width < 1000 ? 3 : 4, 0.625],
     ['tasks/goals', '.goal-grid .record-card', null, width < 600 ? 2 : width < 960 ? 3 : 4],
     ['goods/devices', '.goods-card', '.goods-media', width < 700 ? 2 : width < 1000 ? 3 : 4],
