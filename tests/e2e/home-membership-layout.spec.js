@@ -5,7 +5,7 @@ const rows = [
   ['星云 Pro', 'AI'], ['蓝鲸云盘', 'cloud'], ['森林课堂', 'study'], ['晨间咖啡', 'lifestyle'],
   ['模拟家庭影音会员年度套餐（多设备共享超长名称）', 'video'], ['星河音乐', 'music'], ['城市书房', 'reading'],
 ].map(([name, category], index) => ({
-  id: String(index + 1), name, category, status: 'active', autoRenew: index % 4 === 0 ? 1 : 0,
+  id: String(index + 1), name, category, isPinned: 1, status: 'active', autoRenew: index % 4 === 0 ? 1 : 0,
   expiryDate: '2027-0' + (index + 1) + '-15',
 }));
 

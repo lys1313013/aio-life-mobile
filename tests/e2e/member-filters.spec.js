@@ -13,7 +13,7 @@ const records = [
   { id: '9223372036854775805', name: '模拟 Kimi', category: 'AI', providerIconKey: 'kimi', status: 'expired', remainingDays: -30 },
   { id: '9223372036854775806', name: '模拟爱奇艺', category: 'video', providerIconKey: 'iqiyi', status: 'expired', remainingDays: -20 },
   { id: '9223372036854775807', name: '模拟学习会员', category: 'study', status: 'expired', remainingDays: -10 },
-].map((row, index) => ({ ...row, provider: row.name, startDate: '2026-10-01', expiryDate: '2027-01-01', price: 30, monthlyAmount: 30, billingCycle: 'month', autoRenew: index === 0 ? 1 : 0, color: ['#13c2c2', '#1677ff', '#f5222d', '#eb2f96', '#722ed1', '#52c41a', '#faad14'][index] }));
+].map((row, index) => ({ ...row, remainingDays: String(row.remainingDays), isPinned: 0, provider: row.name, startDate: '2026-10-01', expiryDate: '2027-01-01', price: 30, monthlyAmount: 30, billingCycle: 'month', autoRenew: index === 0 ? 1 : 0, color: ['#13c2c2', '#1677ff', '#f5222d', '#eb2f96', '#722ed1', '#52c41a', '#faad14'][index] }));
 records[0].price = 1140;
 records[0].monthlyAmount = 1150;
 records[6].name = '模拟学习会员：很长的订阅名称用于检查卡片高度一致';
@@ -53,7 +53,7 @@ async function prepare(page, onLoading, { menuAfterStats = false } = {}) {
   await page.route('**/api/membership', route => {
     const body = route.request().postDataJSON();
     state.writes.push(body);
-    const saved = { ...state.members.find(row => row.id === body.id), ...body, status: 'expired', remainingDays: -1 };
+    const saved = { ...state.members.find(row => row.id === body.id), ...body, status: 'expired', remainingDays: '-1' };
     state.members = state.members.map(row => row.id === saved.id ? saved : row);
     return fulfill(route, saved);
   });
@@ -181,6 +181,9 @@ test('下拉刷新单一提示、包含过期与分类联动、保存后退回�
   await expect(page.locator('.member-page-active .member-card')).toHaveCount(4);
   await tabs(page).nth(1).click();
   await page.locator('.member-page-active .member-card').click();
+  const pin = page.getByRole('switch', { name: '固定到首页' });
+  await expect(pin).toHaveAttribute('aria-checked', 'false');
+  await pin.click();
   refreshGate = Promise.withResolvers();
   try {
     await page.getByRole('button', { name: '保存', exact: true }).click();
@@ -194,6 +197,7 @@ test('下拉刷新单一提示、包含过期与分类联动、保存后退回�
   await expect(tabs(page).first()).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.member-page-active .member-card')).toHaveCount(3);
   expect(state.writes.at(-1).id).toBe(records[0].id);
+  expect(state.writes.at(-1).isPinned).toBe(1);
   state.members = records.filter(row => row.status === 'expired');
   await page.reload();
   await expect(page.getByText('暂无生效中的会员', { exact: true })).toBeVisible();

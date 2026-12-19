@@ -11,13 +11,14 @@ import MobilePage from '../../components/MobilePage.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import PageState from '../../components/PageState.uvue';
+import AppIcon from '../../components/AppIcon.uvue';
 import MembershipLogo from '../../components/MembershipLogo.uvue';
 import { memberCategories as categories, memberCategoryLabels as categoryLabels } from '../../services/membership-provider.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 
 import { billingCycleFor } from './services/member-billing.ts';
 import { memberCardStyle } from './services/member-card.ts';
-import { isDark } from '../../services/theme.ts';
+import { isDark, themePalette } from '../../services/theme.ts';
 import {
   fetchMembers,
   fetchMemberStats,
@@ -206,6 +207,9 @@ function open(item = null) {
               <view class="member-identity">
                 <text class="member-title" :class="{ 'text-dark': isDark }">{{ item.name }}</text>
                 <view class="member-tags">
+                  <view v-if="item.isPinned === 1" role="img" aria-label="已固定到首页">
+                    <AppIcon name="ant-design:pushpin-filled" :size="16" :color="themePalette().accentColor" />
+                  </view>
                   <text class="category-label" :class="{ 'secondary-text-dark': isDark }">{{ categoryLabels[categories.indexOf(item.category)] || '其他' }}</text>
                   <text v-if="!item.providerIconKey && (item.providerName || item.provider) && (item.providerName || item.provider).trim() !== (item.name || '').trim()" class="member-provider" :class="{ 'secondary-text-dark': isDark }">· {{ item.providerName || item.provider }}</text>
                 </view>

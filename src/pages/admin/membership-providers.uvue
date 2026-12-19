@@ -10,6 +10,7 @@ import spacing from '../../styles/spacing.json';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageState from '../../components/PageState.uvue';
 import FormField from '../../components/FormField.uvue';
+import CategoryField from '../../components/CategoryField.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
@@ -19,14 +20,14 @@ import MembershipLogo from '../../components/MembershipLogo.uvue';
 import { themeClass } from '../../services/theme.ts';
 import { fetchUser } from '../../services/api.ts';
 import { restoreSession, session } from '../../services/session.ts';
-import { memberCategories as categories, memberCategoryLabels as categoryLabels } from '../../services/membership-provider.ts';
+import { memberCategoryOptions } from '../../services/membership-provider.ts';
 import { listMembershipProviders, listMembershipIcons, saveMembershipProvider, deleteMembershipProvider } from './services/membership-providers.ts';
 const searchOpen = ref(false);
 const filtersOpen = ref(false);
 const modalMotion0 = ref<{ close: () => void } | null>(null);
 
-const rows = ref<any[]>([]), icons = ref<any[]>([]), keyword = ref(''), categoryFilter = ref('全部分类');
-const draftCategory = ref('全部分类');
+const rows = ref<any[]>([]), icons = ref<any[]>([]), keyword = ref(''), categoryFilter = ref('');
+const draftCategory = ref('');
 function openFilters() {
   searchOpen.value = false;
   draftCategory.value = categoryFilter.value;
@@ -39,7 +40,7 @@ function applyFilters() {
 const loading = ref(false), refreshing = ref(false), loaded = ref(false), error = ref('');
 const form = ref<any>(null), original = ref<any>(null), saving = ref(false), formError = ref('');
 const authorized = computed(() => !!session.token && !!session.user?.roles?.includes('admin'));
-const shown = computed(() => rows.value.filter(row => (categoryFilter.value === '全部分类' || row.category === categories[categoryLabels.indexOf(categoryFilter.value)]) && (row.name + ' ' + row.code).toLowerCase().includes(keyword.value.trim().toLowerCase())).slice().sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)));
+const shown = computed(() => rows.value.filter(row => (!categoryFilter.value || row.category === categoryFilter.value) && (row.name + ' ' + row.code).toLowerCase().includes(keyword.value.trim().toLowerCase())).slice().sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)));
 let active = true, generation = 0, revision = 0, editorRevision = 0;
 function current(token, version) { return active && token === session.token && version === revision; }
 function back() { uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/profile/index' }) }); }
@@ -95,11 +96,11 @@ onUnload(deactivate);
     <PageSearch title="会员平台" label="搜索平台" v-model="keyword" v-model:open="searchOpen" back
       :enabled="authorized" :actions-min-width="authorized ? spacing.controlMin : 0" @back="back">
       <template v-if="authorized" #trailing-actions>
-        <FilterTrigger label="筛选会员平台" :open="filtersOpen" :active="categoryFilter !== '全部分类'" @click="openFilters" />
+        <FilterTrigger navigation label="筛选会员平台" :open="filtersOpen" :active="!!categoryFilter" @click="openFilters" />
       </template>
     </PageSearch>
-    <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="draftCategory = '全部分类'" @apply="applyFilters">
-      <FormField label="分类" kind="selector" v-model="draftCategory" :options="['全部分类', ...categoryLabels]" />
+    <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="draftCategory = ''" @apply="applyFilters">
+      <CategoryField label="分类" v-model="draftCategory" empty-label="全部分类" :options="memberCategoryOptions" />
     </FilterSheet>
     <MobilePage :reserve-for-floating-action="authorized && shown.length > 0" :refreshing="refreshing" @refresh="load(true)">
       <view class="ui-page-body">
@@ -107,7 +108,7 @@ onUnload(deactivate);
           <view v-if="authorized" class="provider-grid">
             <button hover-class="none" role="button" tabindex="0" v-for="row in shown" :key="row.id" class="provider-item" :class="themeClass('provider-item')" :aria-label="'编辑平台：' + row.name" :disabled="loading" @click="open(row)" @keydown.enter.prevent="open(row)" @keydown.space.prevent="open(row)">
               <MembershipLogo :icon-key="row.iconKey" :category="row.category" :name="row.name" :size="36" />
-              <view class="provider-info"><text class="provider-name">{{ row.name }}</text><text class="provider-meta" :class="themeClass('provider-meta')">{{ categoryLabels[categories.indexOf(row.category)] }} · {{ row.code }}</text></view>
+              <view class="provider-info"><text class="provider-name">{{ row.name }}</text><text class="provider-meta" :class="themeClass('provider-meta')">{{ memberCategoryOptions.find(option => option.id === row.category)?.name }} · {{ row.code }}</text></view>
               <text v-if="row.isEnabled === 0" class="provider-meta" :class="themeClass('provider-meta')">停用</text>
             </button>
           </view>
@@ -116,9 +117,9 @@ onUnload(deactivate);
       <template #fixed><FloatingActionButton v-if="authorized && !form" label="新增会员平台" :disabled="!loaded || loading || !!error" @click="open()" /></template>
     </MobilePage>
     <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="form" :label="original ? '编辑会员平台' : '新增会员平台'" :max-width="560" :busy="saving" @close="close">
-      <FormField appearance="soft" required label="平台名称" display-label="名称" v-model="form.name" :disabled="saving" />
-      <FormField appearance="soft" required label="分类" kind="selector" :model-value="categoryLabels[categories.indexOf(form.category)]" :options="categoryLabels" :disabled="saving" @update:model-value="form.category = categories[categoryLabels.indexOf($event)]" />
-      <FormField appearance="soft" label="图标" compact>
+      <FormField required label="平台名称" display-label="名称" v-model="form.name" :disabled="saving" />
+      <CategoryField required label="分类" v-model="form.category" :options="memberCategoryOptions" :disabled="saving" />
+      <FormField label="图标" compact>
         <view class="provider-current-icon"><MembershipLogo :icon-key="form.iconKey" :category="form.category" :name="form.name" :size="28" /><text class="icon-label">当前图标</text></view>
         <scroll-view scroll-y class="icon-scroll" :class="{ 'icon-scroll-compact': icons.length < 4 }">
           <view class="icon-options">
@@ -128,8 +129,8 @@ onUnload(deactivate);
         </scroll-view>
       </FormField>
       <view class="ui-field-row ui-mt-section">
-        <FormField appearance="soft" compact stretch label="排序" v-model="form.sortOrder" input-type="number" :disabled="saving" />
-        <FormField appearance="soft" compact stretch label="状态" kind="selector" :model-value="form.isEnabled === 1 ? '启用' : '停用'" :options="['启用', '停用']" :disabled="saving" @update:model-value="form.isEnabled = $event === '启用' ? 1 : 0" />
+        <FormField compact stretch label="排序" v-model="form.sortOrder" input-type="number" :disabled="saving" />
+        <FormField compact stretch label="状态" kind="selector" :model-value="form.isEnabled === 1 ? '启用' : '停用'" :options="['启用', '停用']" :disabled="saving" @update:model-value="form.isEnabled = $event === '启用' ? 1 : 0" />
       </view>
       <text v-if="formError" class="provider-error ui-mt-section" role="alert">{{ formError }}</text>
       <template #footer>

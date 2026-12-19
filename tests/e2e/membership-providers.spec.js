@@ -4,6 +4,7 @@ const { test, expect } = require('./support/test');
 const { waitForMotion } = require('./support/motion');
 const { dismissModal } = require('./modal');
 const { picker } = require('./qa-domains-ui');
+const { chooseCategory } = require('./support/category-field');
 const { setup, id } = require('./qa-records-fixtures');
 const entries = [{ menuId: 'member', path: '/membership', title: '订阅' }, { menuId: 'platforms', path: '/system/membership-providers', title: '会员平台' }];
 const providers = [{ id: '9007199254740993', name: '腾讯视频', code: 'tencent_video', category: 'video', iconKey: 'tencent_video', sortOrder: 0, isEnabled: 1 }, { id: '9007199254740994', name: '网易云音乐', code: 'netease_music', category: 'music', iconKey: 'netease_music', sortOrder: 1, isEnabled: 1 }, { id: '9007199254740995', name: 'Claude', code: 'claude', category: 'AI', iconKey: 'claude', sortOrder: 2, isEnabled: 1 }, { id: '195034', name: 'OpenCode Go', code: 'opencode_go', category: 'AI', iconKey: 'opencode_go', sortOrder: 3, isEnabled: 1 }];
@@ -77,11 +78,11 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('button', { name: '选择会员平台', exact: true })).toContainText('腾讯视频');
     await waitForMotion(page);
     await page.screenshot({ path: `artifacts/membership-providers/member-${width}-${theme}.png` });
-    await picker(page, '分类', 'AI');
+    await chooseCategory(page, '分类', 'AI');
     await customProvider(page, '其他', ['其他', ...aiOptions.map(row => row.name)], `artifacts/membership-providers/category-AI-${width}-${theme}.png`);
-    await picker(page, '分类', '音乐');
+    await chooseCategory(page, '分类', '音乐');
     await customProvider(page, '网易云音乐', ['其他', '网易云音乐']);
-    await expect(page.locator('uni-picker[aria-label="分类"]')).toContainText('音乐');
+    await expect(page.getByRole('button', { name: '分类', exact: true })).toContainText('音乐');
     await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(state.writes.at(-1).body).toMatchObject({ id, providerId: providers[1].id, category: 'music' });
@@ -100,6 +101,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await waitForMotion(page);
     await page.screenshot({ path: `artifacts/membership-providers/admin-${width}-${theme}.png` });
     await page.getByRole('button', { name: '选择网易云音乐图标', exact: true }).click();
+    await chooseCategory(page, '分类', '购物');
     await picker(page, '状态', '停用');
     state.fail = true;
     await page.getByRole('button', { name: '保存', exact: true }).click();
@@ -107,11 +109,19 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     state.fail = false;
     await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    expect(state.writes.at(-1)).toMatchObject({ method: 'PUT', body: { isEnabled: 0, iconKey: 'netease_music' } });
+    expect(state.writes.at(-1)).toMatchObject({ method: 'PUT', body: { category: 'shopping', isEnabled: 0, iconKey: 'netease_music' } });
     expect(state.writes.at(-1).body).not.toHaveProperty('code');
     expect(state.providers.find(row => row.id === providers[0].id).code).toBe('tencent_video');
     await expect(page.getByRole('button', { name: '编辑平台：腾讯视频', exact: true })).toContainText('停用');
+    await waitForMotion(page);
     await page.screenshot({ path: `artifacts/membership-providers/admin-list-${width}-${theme}.png` });
+    await page.getByRole('button', { name: '筛选会员平台' }).click();
+    await chooseCategory(page, '分类', '音乐');
+    const video = page.getByRole('button', { name: '编辑平台：腾讯视频' });
+    await expect(video).toHaveCount(1);
+    await page.getByRole('button', { name: '确定', exact: true }).click();
+    await expect(video).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '编辑平台：网易云音乐' })).toBeVisible();
   });
 }
 

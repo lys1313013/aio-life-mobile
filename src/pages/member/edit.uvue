@@ -7,6 +7,7 @@ import { computed, ref, watch } from 'vue';
 import { session } from '../../services/session.ts';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import FormField from '../../components/FormField.uvue';
+import CategoryField from '../../components/CategoryField.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
@@ -14,11 +15,12 @@ import MobileSwitch from '../../components/MobileSwitch.uvue';
 import { isRequired } from '../../services/form-required.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { request } from '../../services/api.ts';
+import { changedFields, pickPayload } from '../../services/api-payload.ts';
 import AppIcon from '../../components/AppIcon.uvue';
 import MembershipLogo from '../../components/MembershipLogo.uvue';
 import { appTextColor } from '../../services/app-layout.ts';
 import { isDark } from '../../services/theme.ts';
-import { editableProviders, readMemberProviders, memberCategories as categories, memberCategoryLabels as categoryLabels } from '../../services/membership-provider.ts';
+import { editableProviders, readMemberProviders, memberCategoryOptions } from '../../services/membership-provider.ts';
 import { memberPayload } from '../../services/records/contracts.ts';
 import { billingCycleFor, billingCycles, cycleLabels, expiryDateFor, monthlyAmountFor } from './services/member-billing.ts';
 
@@ -26,12 +28,13 @@ const form = ref<any>(null), saving = ref(false), deleting = ref(false), formErr
 const scope = createRecordScope(clear => { if (clear) clearForm(); });
 const choosingProvider = ref(false), editingCustomProvider = ref(false);
 let autoName = '';
+let fromHome = false;
 function fetchMemberProviders() { return request('/membership/providers').then(readMemberProviders); }
 function saveMember(payload) { return request<any>('/membership', payload.id ? 'PUT' : 'POST', payload); }
-const originalProviderRecord = ref<any>(null);
+const initialRecord = ref<any>(null);
 const providers = ref<any[]>([]), providersLoading = ref(false), providersError = ref('');
 let providersGeneration = 0;
-const providerOptions = computed(() => editableProviders(providers.value, form.value?.providerId === originalProviderRecord.value?.providerId ? originalProviderRecord.value : null, form.value?.category));
+const providerOptions = computed(() => editableProviders(providers.value, form.value?.providerId === initialRecord.value?.providerId ? initialRecord.value : null, form.value?.category));
 const otherProviderLabel = '其他';
 const providerLabel = (row) => row.name + (row.name === otherProviderLabel || providerOptions.value.filter(item => item.name === row.name).length > 1 ? '（' + (row.code || row.id) + '）' : '') + (row.isEnabled === 0 ? '（已停用）' : '');
 const selectedProvider = computed(() => providerOptions.value.find(item => item.id === form.value?.providerId));
@@ -57,9 +60,8 @@ function changeProvider(row) {
   }
   choosingProvider.value = false;
 }
-function changeCategory(label) {
-  const category = categories[categoryLabels.indexOf(label)];
-  const selected = editableProviders(providers.value, originalProviderRecord.value).find(row => row.id === form.value.providerId);
+function changeCategory(category: string) {
+  const selected = editableProviders(providers.value, initialRecord.value).find(row => row.id === form.value.providerId);
   form.value.category = category;
   if (selected && selected.category !== category) {
     form.value.providerId = null;
@@ -71,14 +73,16 @@ function changeCategory(label) {
   }
 }
 function open(item = null) {
-  originalProviderRecord.value = item ? { ...item } : null;
+  initialRecord.value = item
+    ? { provider: null, providerId: null, startDate: null, price: null, remark: null, ...item }
+    : null;
   const providerName = item?.providerName || item?.provider || '';
   autoName = item?.providerId && item.name === providerName ? providerName : '';
   choosingProvider.value = false;
   formError.value = '';
   editingCustomProvider.value = false;
-  form.value = item
-    ? { ...item }
+  form.value = initialRecord.value
+    ? { ...initialRecord.value }
     : {
         name: '',
         provider: '',
@@ -90,6 +94,7 @@ function open(item = null) {
         monthlyAmount: '',
         billingCycle: 'month',
         autoRenew: 0,
+        isPinned: fromHome ? 1 : 0,
         remark: '',
         color: '#1677ff',
       };
@@ -99,7 +104,7 @@ function changeStartDate(date) {
   const item = form.value;
   if (item.startDate === date && item.expiryDate) return;
   item.startDate = date;
-  item.expiryDate = expiryDateFor(date, item.billingCycle);
+  if (date) item.expiryDate = expiryDateFor(date, item.billingCycle);
 }
 function changeBillingCycle(label) {
   const item = form.value;
@@ -110,11 +115,16 @@ function changeBillingCycle(label) {
   }
   updateBilling(item.price, cycle);
 }
+function numericPrice(value) {
+  const text = String(value ?? '').trim();
+  return text === '' ? null : Number(text);
+}
 function updateBilling(price, cycle) {
   const item = form.value;
   // 输入框失焦会再次上报原值，不能覆盖用户手填的月均。
-  if (String(item.price ?? '') === String(price ?? '') && item.billingCycle === cycle) return;
+  const unchanged = numericPrice(item.price) === numericPrice(price) && item.billingCycle === cycle;
   item.price = price;
+  if (unchanged) return;
   item.billingCycle = cycle;
   item.monthlyAmount = monthlyAmountFor(price, cycle);
 }
@@ -123,6 +133,12 @@ async function save() {
   let payload;
   try {
     payload = memberPayload(form.value);
+    if (initialRecord.value) {
+      const original = pickPayload('MembershipReq', memberPayload(initialRecord.value));
+      const changes = changedFields(original, pickPayload('MembershipReq', payload));
+      if (!Object.keys(changes).length) { finish(); return; }
+      payload = { ...changes, id: original.id };
+    }
   } catch (e) {
     if (e.name === 'PageInactiveError') return;
     formError.value = e.message;
@@ -152,7 +168,7 @@ async function remove(item) {
 const id = ref('');
 const title = computed(() => (id.value ? '编辑' : '新增') + '订阅');
 let source: ReturnType<typeof takeRecordEditorSource> = null;
-function clearForm() { source = null; form.value = null; providersGeneration++; choosingProvider.value = false; }
+function clearForm() { source = null; form.value = null; initialRecord.value = null; providersGeneration++; choosingProvider.value = false; }
 watch(() => session.token, clearForm, { flush: 'sync' });
 function finish() { leaveRecordEditor('/pages/member/index'); }
 function cancel() {
@@ -166,6 +182,7 @@ onBackPress(event => {
 });
 onLoad(options => {
   id.value = options?.id || '';
+  fromHome = options?.home === '1';
   source = takeRecordEditorSource('/pages/member/edit', id.value);
 });
 onShow(() => {
@@ -189,11 +206,10 @@ async function load() {
 </script>
 <template>
   <RecordEditPage :title="title" :editing="!!id" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
-    :skeleton="['pair', 'field', 'pair', 'pair', 'pair', 'textarea']" @back="cancel" @retry="load">
+    :skeleton="['pair', 'field', 'pair', 'pair', 'triple', 'textarea']" @back="cancel" @retry="load">
     <view class="ui-field-row">
-      <FormField compact stretch appearance="filled" label="分类" kind="selector"
-        :model-value="categoryLabels[categories.indexOf(form.category)] || form.category"
-        :options="categoryLabels" @update:model-value="changeCategory" />
+      <CategoryField compact stretch label="分类" :model-value="form.category" :options="memberCategoryOptions"
+        :disabled="saving || deleting" @update:model-value="changeCategory" />
       <FormField compact stretch label="平台">
         <button class="provider-trigger" :class="{ 'provider-trigger-dark': isDark }" hover-class="none"
           role="button" aria-label="选择会员平台" :disabled="providersLoading || !!providersError || saving || deleting"
@@ -211,7 +227,7 @@ async function load() {
       :label="otherProviderLabel" placeholder="请输入平台名称" :disabled="saving || deleting" v-model="form.provider" />
     <FormField appearance="filled" :required="isRequired('member', 'name')" label="名称" placeholder="请输入订阅名称" v-model="form.name" />
     <view class="ui-field-row">
-      <FormField compact stretch appearance="filled" label="开通日期" kind="date" hide-calendar-heading
+      <FormField compact stretch appearance="filled" label="开通日期" kind="date" hide-calendar-heading clear-label="清空开通日期"
         :model-value="form.startDate" @update:model-value="changeStartDate" />
       <FormField compact stretch appearance="filled" label="价格" placeholder="¥ 0.00" input-type="digit"
         :model-value="form.price" @update:model-value="updateBilling($event, form.billingCycle)" />
@@ -227,6 +243,10 @@ async function load() {
       <FormField compact stretch label="是否自动续费">
         <MobileSwitch aria-label="是否自动续费" :checked="form.autoRenew === 1" :disabled="saving || deleting"
           @change="form.autoRenew = $event.detail.value ? 1 : 0" />
+      </FormField>
+      <FormField compact stretch label="固定到首页">
+        <MobileSwitch aria-label="固定到首页" :checked="form.isPinned === 1" :disabled="saving || deleting"
+          @change="form.isPinned = $event.detail.value ? 1 : 0" />
       </FormField>
     </view>
     <FormField compact appearance="filled" label="备注" kind="textarea" placeholder="请输入备注" v-model="form.remark" />

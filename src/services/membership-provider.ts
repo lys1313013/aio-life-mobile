@@ -2,6 +2,9 @@
 export const memberCategories = ['AI', 'video', 'music', 'shopping', 'lifestyle', 'cloud', 'reading', 'study', 'game', 'other'];
 export const memberCategoryLabels = ['AI', '视频', '音乐', '购物', '生活服务', '云盘', '阅读', '学习', '游戏', '其他'];
 export const memberCategoryIcons = ['lucide:sparkle', 'ant-design:video-camera-outlined', 'ant-design:customer-service-outlined', 'ant-design:shopping-outlined', 'lucide:coffee', 'ant-design:cloud-outlined', 'ant-design:read-outlined', 'ant-design:read-outlined', 'ant-design:trophy-outlined', 'ant-design:appstore-outlined'];
+export const memberCategoryOptions = memberCategories.map((id, index) => ({
+  id, name: memberCategoryLabels[index], icon: memberCategoryIcons[index],
+}));
 export function providerIconPath(key, dark = false) {
   return typeof key === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(key) ? '/membership/provider-icons/' + key + (dark ? '?dark=true' : '') : '';
 }

@@ -1,8 +1,8 @@
+const { selectOption } = require('./support/select-option');
 const { waitForMotion } = require('./support/motion');
 const { expectPageAlignment } = require('./support/geometry');
 const { test, expect } = require('./support/test');
 const { setup, id } = require('./qa-records-fixtures');
-const { picker } = require('./qa-domains-ui');
 const { selectCalendarDate } = require('./calendar');
 const spacing = require('../../src/styles/spacing.json');
 const { roles } = require('../../src/styles/typography.json');
@@ -62,6 +62,39 @@ async function checkCancelHover(editor, theme) {
   }
 }
 
+test('只改备注时保留其他端更新的价格、手填月均、平台和到期日', async ({ page }) => {
+  const state = await setup(page);
+  Object.assign(state.members[0], { monthlyAmount: 18, remark: '旧备注' });
+  await page.route('**/api/membership/providers', route => route.fulfill({ json: { code: 0, data: [] } }));
+  await page.goto('/#/pages/member/index');
+  await page.reload();
+  await page.getByRole('button', { name: '编辑订阅：模拟会员', exact: true }).click();
+  const editor = page.getByRole('region', { name: '编辑订阅', exact: true });
+  await expect(editor.getByRole('textbox', { name: '备注' })).toHaveValue('旧备注');
+  const latest = { price: 60, monthlyAmount: 30, providerId: '9007199254740993', expiryDate: '2027-11-01' };
+  Object.assign(state.members[0], latest);
+  await editor.locator('input[aria-label="价格"]').fill('20.00');
+  await editor.getByRole('textbox', { name: '备注' }).fill('新备注');
+  await expect(editor.locator('input[aria-label="当前月均"]')).toHaveValue('18');
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  expect(state.writes.filter(w => w.path === '/api/membership').at(-1).body).toEqual({ id, remark: '新备注' });
+  expect(state.members[0]).toMatchObject(latest);
+
+  await page.getByRole('button', { name: '编辑订阅：模拟会员', exact: true }).click();
+  await editor.getByRole('button', { name: '开通日期', exact: true }).click();
+  await page.getByRole('button', { name: '清空开通日期', exact: true }).click();
+  await editor.locator('input[aria-label="价格"]').fill('');
+  await editor.locator('input[aria-label="当前月均"]').fill('0');
+  await editor.getByRole('textbox', { name: '备注' }).fill('');
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  expect(state.writes.filter(w => w.path === '/api/membership').at(-1).body).toEqual({
+    id, startDate: null, price: null, monthlyAmount: 0, remark: null,
+  });
+  expect(state.members[0].expiryDate).toBe(latest.expiryDate);
+});
+
 for (const width of [320, 390, 768, 1440]) {
   for (const theme of ['light', 'dark']) {
     test(`订阅紧凑表单 ${width} ${theme}`, async ({ page }) => {
@@ -71,7 +104,7 @@ for (const width of [320, 390, 768, 1440]) {
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
       const state = await setup(page);
-      state.members[0] = { ...state.members[0], startDate: '2026-01-31', expiryDate: '2026-03-31', monthlyAmount: 18, remark: '模拟备注，保存失败后必须保留', color: '#722ed1' };
+      state.members[0] = { ...state.members[0], isPinned: 1, startDate: '2026-01-31', expiryDate: '2026-03-31', monthlyAmount: 18, remark: '模拟备注，保存失败后必须保留', color: '#722ed1' };
       await page.route('**/api/membership/providers', route => route.fulfill({ json: { code: 0, data: [] } }));
       await page.route('**/api/quick-nav/candidates?client=mobile', route => route.fulfill({ json: { code: 0, data: entries } }));
       await page.route('**/api/menu/preferences?client=mobile', route => route.fulfill({ json: { code: 0, data: { menus: entries.map(e => ({ id: e.menuId, title: e.title, children: [] })), hiddenMenuIds: [] } } }));
@@ -80,6 +113,8 @@ for (const width of [320, 390, 768, 1440]) {
       await page.getByRole('button', { name: '编辑订阅：模拟会员', exact: true }).click();
       const dialog = page.getByRole('region', { name: '编辑订阅', exact: true });
       const note = dialog.getByRole('textbox', { name: '备注', exact: true });
+      const pin = dialog.getByRole('switch', { name: '固定到首页', exact: true });
+      await expect(pin).toHaveAttribute('aria-checked', 'true');
       const renew = dialog.getByRole('switch', { name: '是否自动续费', exact: true });
       await expect(dialog.getByRole('button', { name: '到期日期', exact: true })).toHaveText('2026-03-31');
       await expect(note).toHaveValue('模拟备注，保存失败后必须保留');
@@ -119,6 +154,8 @@ for (const width of [320, 390, 768, 1440]) {
       await editMonthly.fill('22');
       await dialog.locator('input[aria-label="价格"]').focus();
       await renew.click();
+      await expect(pin).toHaveAttribute('aria-checked', 'true');
+      await pin.click();
       await expect(renew).toHaveAttribute('aria-checked', 'false');
       await note.fill('模拟备注修改');
       state.fail = true;
@@ -141,13 +178,15 @@ for (const width of [320, 390, 768, 1440]) {
       await expect(dialog.getByRole('alert')).toHaveText('模拟保存失败');
       await expect(note).toHaveValue('模拟备注修改');
       await expect(editMonthly).toHaveValue('22');
+      await expect(pin).toHaveAttribute('aria-checked', 'false');
       await expect(renew).toHaveAttribute('aria-checked', 'false');
       state.fail = false;
       await dialog.getByRole('button', { name: '保存', exact: true }).click();
       await expect(dialog).toHaveCount(0);
-      expect(state.writes.filter(w => w.path === '/api/membership').at(-1).body).toMatchObject({
-        id, remark: '模拟备注修改', color: '#722ed1', autoRenew: 0, expiryDate: '2026-02-25', price: 25, monthlyAmount: 22,
+      expect(state.writes.filter(w => w.path === '/api/membership').at(-1).body).toEqual({
+        id, remark: '模拟备注修改', autoRenew: 0, isPinned: 0, expiryDate: '2026-02-25', price: 25, monthlyAmount: 22,
       });
+      expect(state.members[0].color).toBe('#722ed1');
       await page.getByRole('button', { name: '新增订阅', exact: true }).click();
       const create = page.getByRole('region', { name: '新增订阅', exact: true });
       await expect(create.locator('.navigation-title')).toHaveText('新增');
@@ -158,8 +197,9 @@ for (const width of [320, 390, 768, 1440]) {
       await expect(create.locator('.form-field-textarea')).toHaveCSS('background-color', background);
       await expect(create.getByRole('textbox', { name: '备注', exact: true })).toHaveValue('');
       await expect(create.getByRole('switch', { name: '是否自动续费', exact: true })).toHaveAttribute('aria-checked', 'false');
+      await expect(create.getByRole('switch', { name: '固定到首页', exact: true })).toHaveAttribute('aria-checked', 'false');
       await expect(create.locator('.ui-field-row .form-field-label')).toHaveText([
-        '分类', '平台', '开通日期', '价格', '计费周期', '到期日期', '当前月均', '是否自动续费',
+        '分类', '平台', '开通日期', '价格', '计费周期', '到期日期', '当前月均', '是否自动续费', '固定到首页',
       ]);
       await expect(create.getByRole('button', { name: '选择会员平台', exact: true })).toBeEnabled();
       await waitForMotion(page);
@@ -189,11 +229,11 @@ for (const width of [320, 390, 768, 1440]) {
         ['三年', '2031-01-31', '2.78'],
         ['五年', '2033-01-31', '1.67'],
       ]) {
-        await picker(page, '计费周期', label);
+        await selectOption(page, create, '计费周期', label);
         await expect(expiry).toHaveText(date);
         await expect(monthly).toHaveValue(amount);
       }
-      await picker(page, '计费周期', '季');
+      await selectOption(page, create, '计费周期', '季');
       await expect(expiry).toHaveText('2028-04-30');
       await expect(monthly).toHaveValue('33.33');
       await waitForMotion(page);
@@ -222,7 +262,7 @@ for (const width of [320, 390, 768, 1440]) {
       await create.getByRole('button', { name: '保存', exact: true }).click();
       await expect(create).toHaveCount(0);
       expect(state.writes.filter(w => w.path === '/api/membership').at(-1).body).toMatchObject({
-        name: '模拟季卡', price: 100, billingCycle: 'quarter', monthlyAmount: 33.33,
+        name: '模拟季卡', isPinned: 0, price: 100, billingCycle: 'quarter', monthlyAmount: 33.33,
         startDate: '2028-11-30', expiryDate: '2029-02-28',
       });
       expect(errors).toEqual([]);

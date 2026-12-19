@@ -20,6 +20,24 @@ test('平台选择保留字符串长ID与停用原平台，不将停用项开放
   assert.equal(options[0].id, id); assert.equal(options[0].isEnabled, 0); assert.equal(options[0].iconKey, provider.iconKey);
   assert.equal(editableProviders([provider], { providerId: id }).length, 1);
 });
+test('订阅默认不固定，开关独立于自动续费并保留取消值', () => {
+  const form = { name: '测试', expiryDate: '2027-01-01', autoRenew: 1 };
+  assert.equal(memberPayload(form).isPinned, 0);
+  assert.equal(memberPayload({ ...form, isPinned: 1 }).isPinned, 1);
+  const changed = memberPayload({ ...form, id, isPinned: 0 });
+  assert.equal(changed.isPinned, 0);
+  assert.equal(changed.autoRenew, 1);
+});
+test('订阅编辑保留未提交字段，清空可空值，空月均交由服务端计算', () => {
+  const form = { id, name: '测试', expiryDate: '2027-01-01' };
+  assert.equal('price' in memberPayload(form), false);
+  assert.equal('autoRenew' in memberPayload(form), false);
+  assert.equal('isPinned' in memberPayload(form), false);
+  const edit = memberPayload({ ...form, startDate: '', price: '', monthlyAmount: '', provider: '', remark: '' });
+  for (const key of ['provider', 'remark', 'price', 'startDate']) assert.equal(edit[key], null);
+  assert.equal('monthlyAmount' in edit, false);
+  assert.equal(memberPayload({ ...form, monthlyAmount: 0 }).monthlyAmount, 0);
+});
 test('会员修改区分保留平台和显式解除平台，拒绝数字ID', () => {
   const form = { name: '测试', expiryDate: '2027-01-01' };
   assert.equal('providerId' in memberPayload(form), false);
