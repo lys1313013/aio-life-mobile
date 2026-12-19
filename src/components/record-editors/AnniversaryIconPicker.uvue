@@ -1,0 +1,124 @@
+<script setup lang="ts">
+import { computed, nextTick, ref } from 'vue'
+import { anniversaryError, anniversaryPicker, anniversaryReady, loadAnniversaryGlyphs } from '../../services/icons/anniversary.ts'
+import { anniversaryCardStyle } from '../../services/records/anniversary-colors.ts'
+import { appTextColor } from '../../services/app-layout.ts'
+import { isDark } from '../../services/theme.ts'
+import AdaptiveModal from '../AdaptiveModal.uvue'
+import AnniversaryIcon from '../AnniversaryIcon.uvue'
+import CategoryTabs from '../CategoryTabs.uvue'
+import FormField from '../FormField.uvue'
+import MobileButton from '../MobileButton.uvue'
+import PageState from '../PageState.uvue'
+
+defineProps<{ icon: string; color: string }>()
+const emit = defineEmits(['close', 'select'])
+const categories = computed(() => anniversaryPicker.value.tabs.map(label => ({
+  label,
+  count: label === '常用' ? anniversaryPicker.value.common.length : label === '全部' ? anniversaryPicker.value.total : null,
+})))
+const tab = ref('常用')
+const query = ref('')
+const anchor = ref('')
+const maxHeight = 640
+const batch = 60
+const limit = ref(batch)
+const matches = computed(() => anniversaryPicker.value.search(tab.value, query.value))
+const visible = computed(() => matches.value.slice(0, limit.value))
+
+async function filter(label: string, text = '') {
+  if (label === tab.value && query.value === text) return
+  tab.value = label
+  query.value = text
+  limit.value = batch
+  // 微信不会因普通节点的 key 改变而重建滚动容器。始终定位到已渲染的固定锚点。
+  anchor.value = ''
+  await nextTick()
+  anchor.value = 'anniversary-grid'
+}
+function search(text: string) {
+  if (text !== query.value) filter('全部', text)
+}
+function more() {
+  if (limit.value < matches.value.length) limit.value += batch
+}
+function checkScrollEnd(event) {
+  // H5 的 scrolltolower 会节流，快速连续触底时在滚动结束后再检查剩余内容。
+  const { scrollHeight, scrollTop } = event.detail
+  if (scrollTop > 0 && scrollHeight - scrollTop <= maxHeight) more()
+}
+loadAnniversaryGlyphs()
+</script>
+
+<template>
+  <AdaptiveModal label="选择纪念日图标" fill :max-width="600" :fill-max-height="maxHeight" @close="emit('close')">
+    <view class="picker-header ui-row ui-section">
+      <MobileButton label="返回编辑" variant="ghost" icon="lucide:arrow-left" @click="emit('close')" />
+      <text class="picker-heading" :style="appTextColor()">选择图标</text>
+      <view class="picker-preview" :style="anniversaryCardStyle(color)">
+        <AnniversaryIcon :icon="icon" :size="24" plate />
+      </view>
+    </view>
+    <FormField label="搜索全部图标" hide-label placeholder="搜索全部图标，如 生日、旅行、猫"
+      :model-value="query" @update:model-value="search" />
+    <view v-if="anniversaryReady" class="picker-tabs ui-section">
+      <CategoryTabs label="图标分类" id-prefix="anniversary-tab" :items="categories"
+        :current="anniversaryPicker.tabs.indexOf(tab)" @change="filter(categories[$event].label)" />
+    </view>
+    <PageState v-if="!anniversaryReady" :loading="!anniversaryError" :error="anniversaryError"
+      :inherit-initializing="false" @retry="loadAnniversaryGlyphs" />
+    <scroll-view v-else class="picker-scroll" direction="vertical" scroll-y :scroll-into-view="anchor"
+      :show-scrollbar="false" enhanced :lower-threshold="100" @scrolltolower="more" @scrollend="checkScrollEnd">
+      <view id="anniversary-grid" class="picker-grid">
+        <button v-for="option in visible" :key="option.icon" hover-class="none" role="button"
+          class="picker-choice ui-gap-xs" :class="{ 'picker-selected': icon === option.icon }"
+          :aria-label="'图标 ' + option.label" :aria-pressed="icon === option.icon" @click="emit('select', option.icon)">
+          <AnniversaryIcon :icon="option.icon" :size="30" />
+          <text class="picker-label" :max-lines="1" :class="{ 'picker-label-dark': isDark }">{{ option.label }}</text>
+        </button>
+      </view>
+      <text v-if="!visible.length" class="picker-label" :class="{ 'picker-label-dark': isDark }">没有匹配的图标</text>
+    </scroll-view>
+  </AdaptiveModal>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/theme-tokens' as *;
+
+.picker-header { align-items: center; flex-shrink: 0; }
+.picker-heading { flex: 1; @include type-style('card-title'); }
+.picker-preview { width: $space-floatingActionSize; height: $space-floatingActionCompactSize; align-items: center; justify-content: center; border-radius: 12px; }
+.picker-tabs { flex-shrink: 0; }
+.picker-scroll { height: 0; flex: 1; min-height: 0; }
+.picker-grid { flex-direction: row; flex-wrap: wrap; }
+.picker-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 20%;
+  min-width: $space-controlMin;
+  margin: 0;
+  padding: $space-inline $space-micro;
+  border-radius: 12px;
+  background-color: transparent;
+  box-sizing: border-box;
+  @include borderless-button;
+}
+/* #ifndef APP */
+@media (min-width: 600px) { .picker-choice { width: 12.5%; } }
+/* #endif */
+.picker-selected { background-color: rgba(65, 124, 232, 0.13); }
+.picker-label {
+  @include type-style('caption');
+  @include clamp-text(1);
+  width: 100%;
+  text-align: center;
+  color: $theme-text-secondary-light;
+}
+.picker-label-dark { color: $theme-text-secondary-dark; }
+</style>

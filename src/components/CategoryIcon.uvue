@@ -1,15 +1,22 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import catalog from '../services/icons/catalog.ts'
+import { localIcon } from '../services/icons/catalog.ts'
 import { iconSource } from '../services/icon-source.ts'
-const props = defineProps<{ icon?: string; color?: string; size?: number }>()
+const props = defineProps<{ icon?: string; color?: string; size?: number; strokeWidth?: number; filled?: boolean }>()
 const color = computed(() =>
   /^#[\da-f]{3,8}$/i.test(props.color || '') ? props.color : '#94a3b8',
 )
 const source = computed(() => {
-  const item = catalog.icons[props.icon || '']
+  const item = localIcon(props.icon || '')
   if (!item) return ''
-  const body = item.body.replace(/currentColor/g, color.value || '#94a3b8')
+  let body = item.body
+  // 将显示像素换算为 viewBox 单位，避免小尺寸线性图标的描边随图形缩细。
+  if (props.strokeWidth) {
+    const width = props.strokeWidth * Math.max(item.width, item.height) / (props.size || 24)
+    body = body.replace(/stroke-width="[^"]+"/g, 'stroke-width="' + width + '"')
+  }
+  if (props.filled) body = body.replace(/fill="none"/g, 'fill="currentColor"')
+  body = body.replace(/currentColor/g, color.value || '#94a3b8')
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" width="' +
     item.width +

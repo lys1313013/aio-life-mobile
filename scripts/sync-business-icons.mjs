@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { buildSync } from 'esbuild'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const web = resolve(root, '../aio-life-front')
@@ -22,10 +23,21 @@ for (const file of readdirSync(svgDirectory).filter(file => file.endsWith('.svg'
   const inherited = attributes.filter(attr => !['width', 'height', 'viewBox', 'version'].includes(attr[1])).map(attr => attr[0]).join(' ')
   icons[`svg:${file.slice(0, -4)}`] = { body: `<g ${inherited}>${match[2].trim()}</g>`, left, top, width, height }
 }
-const config = readFileSync(resolve(web, 'apps/web-antd/src/constants/dict-category.ts'), 'utf8')
-const exercisePresets = [...new Set([...config.matchAll(/\{ icon: '([^']+)' \}/g)].map(match => match[1]))]
+// 仅同步时解析 Web 的常量模块，保留分类顺序、中文标签以及动态生成的运动预设。
+const constants = resolve(web, 'apps/web-antd/src/constants')
+const presetSource = readFileSync(resolve(constants, 'dict-icon-presets.ts'), 'utf8')
+const { outputFiles } = buildSync({
+  stdin: {
+    contents: presetSource + '\nexport const presets = { ...DICT_ICON_PRESETS, default: DEFAULT_ICONS };',
+    loader: 'ts', resolveDir: constants, sourcefile: 'dict-icon-presets.ts',
+  },
+  bundle: true, write: false, format: 'esm',
+})
+const { presets: dictIconPresets } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
+const exercisePresets = dictIconPresets.exercise_type.map(item => item.icon)
 const availableCollections = requireWeb('@iconify/json/collections.json')
-const names = new Set(exercisePresets)
+// 动态菜单和分类仍可选用 WeUI 返回图标，独立于导航栏的图标选择。
+const names = new Set([...Object.values(dictIconPresets).flat().map(item => item.icon), 'weui:back-outlined'])
 const categories = JSON.parse(readFileSync(resolve(root, 'src/services/icons/category-icons.json'), 'utf8'))
 const actions = JSON.parse(readFileSync(resolve(root, 'src/services/icons/action-icons.json'), 'utf8'))
 const legacy = categories.icons
@@ -47,10 +59,21 @@ scan(resolve(web, 'apps/web-antd/src/router/routes'))
 scan(resolve(web, 'apps/web-antd/src/constants'))
 const webConfig = JSON.parse(readFileSync(resolve(web, 'scripts/icons/local-icons.config.json'), 'utf8'))
 for (const name of webConfig.icons) names.add(name)
-const anniversaryIcons = JSON.parse(readFileSync(resolve(web, 'apps/web-antd/src/constants/anniversary-icons.json'), 'utf8'))
-if (!anniversaryIcons.presets.length) throw new Error('未找到 Web 纪念日预设')
-for (const item of [...anniversaryIcons.presets, ...anniversaryIcons.displayOnly]) {
-  if (!webConfig.icons.includes(item.name)) throw new Error(`Web 未预置纪念日图标: ${item.name}`)
+const anniversaryIcons = JSON.parse(readFileSync(resolve(constants, 'anniversary-icons.json'), 'utf8'))
+if (!anniversaryIcons.base.some(item => item.quick)) throw new Error('未找到 Web 纪念日预设')
+const { base: primary, groups, library } = anniversaryIcons
+const webIcons = resolve(web, 'packages/@core/base/icons/src/local-icons/generated')
+const base = JSON.parse(readFileSync(resolve(webIcons, 'base.json'), 'utf8')).find(item => item.prefix === 'ph')
+const extended = JSON.parse(readFileSync(resolve(webIcons, 'ph.json'), 'utf8'))
+const anniversaryGlyphs = {}
+for (const { name } of [...primary, ...[...groups, ...library].flatMap(group => group.items)]) {
+  const key = name.slice(3)
+  if (base?.icons[key]) names.add(name)
+  else {
+    const svg = extended.icons[key]
+    if (!svg) throw new Error(`Web 未预置纪念日图标: ${name}`)
+    anniversaryGlyphs[name] = { ...svg, width: extended.width, height: extended.height }
+  }
 }
 const collections = new Map()
 for (const name of [...names].sort()) {
@@ -69,19 +92,23 @@ if (!exercisePresets.length) throw new Error('未找到 Web 运动预设')
 const sources = [...collections.values()].map(({ prefix, info }) => ({ prefix, author: info.author, license: info.license }))
 // 在生成阶段按原覆盖顺序合并，避免小程序同时打包三份重复 SVG。
 const outputs = {
-  'business-icons.json': { sources, exercisePresets, anniversaryIcons, icons },
+  'business-icons.json': { sources, exercisePresets, dictIconPresets, anniversaryIcons, icons },
   'catalog.generated.json': {
     sources: [...categories.sources, ...actions.sources, ...sources],
     exercisePresets,
+    dictIconPresets,
     anniversaryIcons,
+    anniversaryGlyphs,
     icons: { ...categories.icons, ...actions.icons, ...icons },
   },
 }
-for (const [filename, data] of Object.entries(outputs)) {
-  const output = JSON.stringify(data, null, 2) + '\n'
+function sync(filename, output) {
   const target = resolve(root, 'src/services/icons', filename)
   if (process.argv.includes('--check')) {
     if (readFileSync(target, 'utf8') !== output) throw new Error('业务图标已变化，请执行 npm run icons:sync')
   } else writeFileSync(target, output)
 }
+for (const [filename, data] of Object.entries(outputs)) sync(filename, JSON.stringify(data, null, 2) + '\n')
+sync('anniversary-picker.generated.ts', '// 由 npm run icons:sync 同步 Web 的图标筛选规则，请勿手改。\n' +
+  readFileSync(resolve(constants, 'anniversary-picker.ts'), 'utf8'))
 console.log(`业务图标 ${Object.keys(icons).length} 个，覆盖 ${collections.size} 个 Iconify 集合，运动预设 ${exercisePresets.length} 个`)

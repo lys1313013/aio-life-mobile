@@ -14,6 +14,7 @@ const webIcons = resolve(root, '../aio-life-front/packages/@core/base/icons/src/
 // 分类选择器和动态菜单也可引用这些图标，不能只依赖页面上的静态引用。
 const names = new Set([
   'ant-design:clear-outlined', 'ant-design:edit-outlined', 'ant-design:sync-outlined',
+  'ant-design:import-outlined', 'ant-design:tags-outlined', 'ant-design:unlock-outlined',
   'ant-design:zoom-in-outlined', 'ant-design:zoom-out-outlined',
 ])
 // 保留公共操作图标集合中的导航图形；底栏使用独立手绘源文件。
@@ -48,6 +49,13 @@ icons['aio:edit-square'] = {
   body: '<path fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" d="' +
     'M12.5 3H5.5A2.5 2.5 0 0 0 3 5.5v13A2.5 2.5 0 0 0 5.5 21h13a2.5 2.5 0 0 0 2.5-2.5v-7' +
     'M8.5 15.5l3.4-.9 9.25-9.25a1.77 1.77 0 0 0-2.5-2.5L9.4 12.1Z"/>',
+}
+// 搜索图形占 20px，镜圈外径 17.3px，手柄从圆周的 45° 位置起笔。
+icons['aio:search'] = {
+  width: 22,
+  height: 22,
+  body: '<g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">' +
+    '<circle cx="9.65" cy="9.65" r="7.85"/><path d="M15.2 15.2L20.2 20.2"/></g>',
 }
 if (!process.argv.includes('--tabs-only')) {
   writeFileSync(resolve(root, 'src/services/icons/action-icons.json'), JSON.stringify({ sources, icons }, null, 2) + '\n')

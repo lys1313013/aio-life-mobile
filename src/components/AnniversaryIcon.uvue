@@ -1,18 +1,36 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { anniversaryIconName } from '../services/icons/catalog.ts'
+import { computed, watch } from 'vue'
+import { anniversaryError, anniversaryOption, anniversaryReady, loadAnniversaryGlyphs } from '../services/icons/anniversary.ts'
+import { isDeferredAnniversaryIcon } from '../services/icons/catalog.ts'
+import { isDark } from '../services/theme.ts'
 import AppIcon from './AppIcon.uvue'
 
-const props = defineProps<{ icon?: string; size: number }>()
-const name = computed(() => anniversaryIconName(props.icon))
+const props = defineProps<{ icon?: string; size: number; plate?: boolean }>()
+const option = computed(() => anniversaryOption(props.icon))
+const deferred = computed(() => !anniversaryReady.value && !!props.icon && isDeferredAnniversaryIcon?.(props.icon))
+const outer = computed(() => (props.plate ? Math.round(props.size * 1.4) : props.size) + 'px')
+const foreground = computed(() => {
+  const color = option.value?.color || ''
+  if (!color || props.plate || !isDark.value) return color
+  // 与选择器深色背景的提亮效果一致，卡面白底保留原色。
+  return '#' + [1, 3, 5].map(start => Math.min(255, Math.round(parseInt(color.slice(start, start + 2), 16) * 1.48)).toString(16).padStart(2, '0')).join('')
+})
+watch(deferred, needed => {
+  if (needed) loadAnniversaryGlyphs()
+}, { immediate: true })
 </script>
 
 <template>
-  <AppIcon v-if="name" :name="name" :size="size" />
+  <view v-if="option || deferred" class="anniversary-icon" :class="{ 'anniversary-plate': plate }" :style="{ width: outer, height: outer }">
+    <AppIcon v-if="option" :name="option.name" :color="foreground" :size="size" />
+    <AppIcon v-else-if="anniversaryError" name="lucide:calendar" :color="foreground" :size="size" />
+  </view>
   <text v-else class="custom-emoji" aria-hidden="true">{{ icon }}</text>
 </template>
 
 <style scoped lang="scss">
 @use '../styles/typography' as *;
+.anniversary-icon { flex-shrink: 0; align-items: center; justify-content: center; }
+.anniversary-plate { background-color: #fff; border-radius: 12px; }
 .custom-emoji { @include type-style('glyph-large'); }
 </style>

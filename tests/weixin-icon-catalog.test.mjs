@@ -21,8 +21,8 @@ function catalogModule(project) {
   return {
     source,
     load() {
-      const watched = [];
-      const code = plugin.load.call({ addWatchFile: name => watched.push(name) }, id);
+      const watched = [], assets = [];
+      const code = plugin.load.call({ addWatchFile: name => watched.push(name), emitFile: asset => assets.push(asset) }, id);
       assert.deepEqual(watched, [source]);
       // 模拟没有 Node、DOM、TextDecoder 的小程序 JS 环境，记录每组实际还原次数。
       let reads = 0;
@@ -31,7 +31,7 @@ function catalogModule(project) {
         module,
         JSON: { parse(text) { reads++; return JSON.parse(text); } },
       });
-      return { code, catalog: module.exports.default, reads: () => reads };
+      return { code, assets, catalog: module.exports.default, reads: () => reads };
     },
   };
 }
@@ -51,7 +51,7 @@ test('仅微信小程序构建启用图标压缩', t => {
 test('微信图标模块按需还原，共享同组结果，完整保留名称顺序、图形、预设及来源', () => {
   const entry = catalogModule(root);
   const original = JSON.parse(readFileSync(entry.source, 'utf8'));
-  const { code, catalog, reads } = entry.load();
+  const { code, assets, catalog, reads } = entry.load();
   assert.ok(Buffer.byteLength(code) < Buffer.byteLength(JSON.stringify(original)) * 0.65);
   const names = Object.keys(catalog.icons);
   assert.deepEqual(names, Object.keys(original.icons));
@@ -64,6 +64,24 @@ test('微信图标模块按需还原，共享同组结果，完整保留名称�
   assert.equal(reads(), 2);
   assert.deepEqual(catalog.sources, original.sources);
   assert.equal(reads(), 3, '来源及许可只在读取时单独还原');
+  assert.equal(assets.length, 1);
+  assert.equal(assets[0].fileName, 'pages/records/anniversary-glyphs.js');
+  assert.equal(Object.keys(catalog.anniversaryGlyphs).length, 0);
+  assert.equal(catalog.anniversaryIcons.base.length, 32);
+  assert.equal(catalog.anniversaryIcons.groups.length, 0);
+  assert.equal(catalog.anniversaryIcons.library.length, 0);
+  assert.equal(catalog.isDeferredAnniversaryIcon('🎁'), false);
+  assert.equal(catalog.isDeferredAnniversaryIcon('🦊'), false);
+  assert.equal(catalog.isDeferredAnniversaryIcon('💟'), true);
+  assert.equal(catalog.isDeferredAnniversaryIcon('ph.address-book'), true);
+  const module = { exports: {} };
+  runInNewContext(assets[0].source, { module });
+  catalog.installAnniversaryGlyphs(module.exports);
+  assert.equal(reads(), 4, '加载分包只解压选项，图形仍按需还原');
+  const extras = Object.keys(original.anniversaryGlyphs);
+  assert.deepEqual(Object.keys(catalog.anniversaryGlyphs), extras);
+  for (const key of extras.slice(0, 2)) assert.deepEqual(catalog.anniversaryGlyphs[key], original.anniversaryGlyphs[key]);
+  assert.equal(reads(), 5, '同一批图形仅解压一次');
   assert.deepEqual(JSON.parse(JSON.stringify(catalog)), original);
 });
 

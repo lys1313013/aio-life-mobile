@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import { buildSync } from 'esbuild';
+import { deferredIconMatcher, splitAnniversaryCatalog } from './anniversary-catalog.mjs';
 
 function packGroup(items, keys) {
   const data = JSON.stringify(keys.map(key => items[key]));
@@ -36,7 +37,18 @@ export function weixinIconCatalog() {
     load(id) {
       if (id !== file + '.js') return;
       this.addWatchFile(file);
-      const { icons, exercisePresets, ...metadata } = JSON.parse(readFileSync(file, 'utf8'));
+      const { main, extra, symbols } = splitAnniversaryCatalog(JSON.parse(readFileSync(file, 'utf8')));
+      const { icons, exercisePresets, ...metadata } = main;
+      // 首页也能展示分包里的纪念日。用微信异步分包加载图形，和主包共用解压器。
+      if (extra) {
+        const directory = packGroup(extra, ['groups', 'library']);
+        const blocks = packIcons(extra.glyphs);
+        this.emitFile({
+          type: 'asset',
+          fileName: 'pages/records/anniversary-glyphs.js',
+          source: `module.exports=${JSON.stringify({ directory, blocks })};`,
+        });
+      }
       // 输出独立模块，只打包同步解码所需的代码，避免依赖浏览器或微信的全局 API。
       const contents = `
         import { inflateSync, strFromU8 } from 'fflate';
@@ -55,6 +67,15 @@ export function weixinIconCatalog() {
           });
         }
         const catalog = { icons: {}, exercisePresets: ${JSON.stringify(exercisePresets)} };
+        catalog.anniversaryGlyphs = {};
+        ${deferredIconMatcher(symbols)}
+        catalog.installAnniversaryGlyphs = ({ directory, blocks }) => {
+          const extra = {};
+          addGroup(extra, directory);
+          catalog.anniversaryIcons.groups.push(...extra.groups);
+          catalog.anniversaryIcons.library = extra.library;
+          for (const block of blocks) addGroup(catalog.anniversaryGlyphs, block);
+        };
         for (const block of ${JSON.stringify(packIcons(icons))}) addGroup(catalog.icons, block);
         // 来源及许可单独保留，避免未被页面直接引用的字段被构建器裁掉。
         addGroup(catalog, ${JSON.stringify(packGroup(metadata, Object.keys(metadata)))});

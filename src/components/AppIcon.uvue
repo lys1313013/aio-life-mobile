@@ -1,14 +1,30 @@
 <script setup lang="ts">
 import CategoryIcon from './CategoryIcon.uvue'
-import { isThemeDark, type ThemeAppearance } from '../services/theme.ts'
-defineProps<{ name: string; size?: number; color?: string; appearance?: ThemeAppearance }>()
+import { computed } from 'vue'
+import { isThemeDark, themePalette, type ThemeAppearance } from '../services/theme.ts'
+const props = defineProps<{
+  name: string
+  size?: number
+  color?: string
+  appearance?: ThemeAppearance
+  navigation?: boolean
+  filled?: boolean
+}>()
+const iconColor = computed(() => {
+  if (props.color) return props.color
+  if (props.navigation) return themePalette(props.appearance).navigationIconColor
+  if (isThemeDark(props.appearance)) return '#e2e4e9'
+  return props.name === 'aio:edit-square' ? '#23262b' : '#52525b'
+})
 </script>
 
 <template>
   <CategoryIcon
     :icon="name"
-    :size="size || 20"
-    :color="color || (isThemeDark(appearance) ? '#e2e4e9' : name === 'aio:edit-square' ? '#23262b' : '#52525b')"
+    :size="navigation ? 20 : size || 20"
+    :stroke-width="navigation ? 1.5 : undefined"
+    :filled="filled"
+    :color="iconColor"
     aria-hidden="true"
   />
 </template>

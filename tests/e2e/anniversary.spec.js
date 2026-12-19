@@ -3,6 +3,10 @@ const { waitForMotion } = require('./support/motion');
 const spacing = require('../../src/styles/spacing.json');
 const { setup, id } = require('./qa-records-fixtures.js');
 
+// 白色图标底板始终使用原色，深色选择区仅提亮前景。
+const svg = src => Buffer.from(src.split(',')[1], 'base64').toString();
+const shape = src => svg(src).replace(/#[0-9a-f]{6}/gi, 'currentColor');
+
 for (const width of [390, 768, 1280]) {
   for (const theme of ['light', 'dark']) {
     test(`纪念日卡片与菜单 ${width} ${theme}`, async ({ page }, info) => {
@@ -59,8 +63,11 @@ for (const width of [390, 768, 1280]) {
       const birthday = page.getByRole('button', { name: '图标 生日', exact: true });
       await birthday.click();
       await expect(birthday).toHaveAttribute('aria-pressed', 'true');
-      const cake = await birthday.locator('img').getAttribute('src');
-      await expect(preview).toHaveAttribute('src', cake);
+      const birthdayImage = await birthday.locator('img').getAttribute('src');
+      await expect.poll(async () => shape(await preview.getAttribute('src'))).toBe(shape(birthdayImage));
+      const cake = await preview.getAttribute('src');
+      if (theme === 'light') expect(cake).toBe(birthdayImage);
+      else expect(cake).not.toBe(birthdayImage);
       await page.screenshot({ path: info.outputPath('anniversary-picker.png') });
       await page.getByRole('button', { name: '保存', exact: true }).click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -71,7 +78,7 @@ for (const width of [390, 768, 1280]) {
       await page.getByRole('button', { name: '外观设置', exact: true }).click();
       const gift = page.getByRole('button', { name: '图标 礼物', exact: true });
       await expect(gift).toHaveAttribute('aria-pressed', 'true');
-      await expect(preview).toHaveAttribute('src', await gift.locator('img').getAttribute('src'));
+      expect(shape(await preview.getAttribute('src'))).toBe(shape(await gift.locator('img').getAttribute('src')));
       await expect(buttons).toHaveCount(10);
       await page.screenshot({ path: info.outputPath('anniversary-default.png') });
       await page.getByRole('button', { name: '取消', exact: true }).click();
@@ -100,3 +107,127 @@ for (const width of [390, 768, 1280]) {
     });
   }
 }
+
+for (const width of [390, 768, 1280]) for (const theme of ['light', 'dark']) {
+  test(`纪念日完整图库、搜索和保存 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: theme });
+    await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'anniversary-picker-fixture'));
+    const ok = data => ({ json: { code: 0, message: null, data } });
+    const record = { id, title: '纪念日测试', type: 'countdown', targetDate: '2026-07-20', icon: '💟', color: 'from-pink-400 to-rose-500', remark: '模拟备注' };
+    const writes = [];
+    apiMock({
+      'GET /api/user/info': ok({ id: '1', nickname: '模拟用户' }),
+      'GET /api/auth/secondary-lock/menus': ok([]),
+      'GET /api/auth/secondary-lock/unlocks': ok({}),
+      'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
+      'GET /api/menu/all': ok([{ path: '/my-hub/anniversary', meta: { title: '纪念日', menuId: '1' } }]),
+      'GET /api/anniversaryRecords': () => ok([record]),
+      'PUT /api/anniversaryRecords': req => {
+        writes.push(req.postDataJSON());
+        Object.assign(record, writes.at(-1));
+        return ok(record);
+      },
+    });
+    const button = name => page.getByRole('button', { name, exact: true });
+    await page.goto('/#/pages/records/anniversary');
+    const tile = page.locator('.event-card .anniversary-plate img');
+    await expect(tile).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/);
+    const calendarImage = await tile.getAttribute('src');
+    await button('更多操作：纪念日测试').click();
+    await button('编辑纪念日').click();
+    const title = page.getByRole('textbox', { name: '标题', exact: true });
+    await title.fill('同学聚会');
+    await button('外观设置').click();
+    await button('清新蓝').click();
+    await button('全部图标').click();
+    const dialog = page.getByRole('dialog', { name: '选择纪念日图标', exact: true });
+    await expect(dialog).toBeVisible();
+    const options = page.locator('.picker-grid .picker-choice');
+    await expect(options).toHaveCount(60);
+    await expect(button('常用')).toHaveAttribute('aria-pressed', 'true');
+    await expect(button('常用')).toContainText('192');
+    await expect(button('全部')).toContainText('1512');
+    await expect(button('图标 纪念日')).toHaveAttribute('aria-pressed', 'true');
+    await expect(dialog.locator('.picker-preview img')).toHaveAttribute('src', calendarImage);
+    await waitForMotion(page);
+    await expect.poll(() => options.locator('img').evaluateAll(images => images.length > 0 && images.every(img => img.naturalWidth > 0))).toBe(true);
+    const gridBounds = await page.locator('.picker-grid').boundingBox();
+    const cells = await options.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()));
+    expect(cells.every(cell => cell.width >= spacing.controlMin && cell.height >= spacing.controlMin && cell.left >= gridBounds.x - 1 && cell.right <= gridBounds.x + gridBounds.width + 1)).toBe(true);
+    await page.screenshot({ path: info.outputPath('anniversary-library.png') });
+    await options.last().scrollIntoViewIfNeeded();
+    await expect(options).toHaveCount(120);
+    await options.last().scrollIntoViewIfNeeded();
+    await expect(options).toHaveCount(180);
+    await button('旅行与探索').click();
+    await expect(button('图标 飞机')).toBeInViewport();
+    await expect(options).toHaveCount(60);
+    await button('爱情与纪念').click();
+    await expect(button('图标 纪念日')).toBeInViewport();
+    await button('返回编辑').click();
+    await expect(title).toHaveValue('同学聚会');
+    await expect(page.locator('.anniversary-preview img')).toHaveAttribute('src', calendarImage);
+    await expect(button('清新蓝')).toHaveAttribute('aria-pressed', 'true');
+    await button('全部图标').click();
+    await button('全部').click();
+    const search = page.getByRole('textbox', { name: '搜索全部图标', exact: true });
+    await search.fill('结婚');
+    await expect(button('图标 婚姻')).toBeVisible();
+    await search.fill('没有这个结果');
+    await expect(dialog.getByText('没有匹配的图标')).toBeVisible();
+    await search.fill('ph:address-book-duotone');
+    await expect(options).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath('anniversary-search.png') });
+    await button('图标 通讯录').click();
+    await expect(title).toHaveValue('同学聚会');
+    await expect(page.locator('.emoji-choice[aria-pressed="true"]')).toHaveCount(0);
+    const chosen = await page.locator('.anniversary-preview img').getAttribute('src');
+    expect(svg(chosen)).toContain('#d87a23');
+    expect(writes).toHaveLength(0);
+    await button('保存').click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({ id, title: '同学聚会', type: 'countdown', targetDate: '2026-07-20', remark: '模拟备注', icon: 'ph.address-book', color: 'from-cyan-400 to-blue-500' });
+    await expect(tile).toHaveAttribute('src', chosen);
+    await page.reload();
+    await expect(tile).toHaveAttribute('src', chosen);
+  });
+}
+
+test('纪念日快捷项无需加载完整图库，图库加载失败可重试并保留草稿', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'anniversary-loading-fixture'));
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  apiMock({
+    'GET /api/user/info': ok({ id: '1', nickname: '模拟用户' }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/auth/secondary-lock/unlocks': ok({}),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
+    'GET /api/menu/all': ok([{ path: '/my-hub/anniversary', meta: { title: '纪念日', menuId: '1' } }]),
+    'GET /api/anniversaryRecords': ok([]),
+  });
+  let requests = 0;
+  await page.route(/anniversary-glyphs[^/]*\.js/, route => {
+    requests++;
+    return requests === 1 ? route.abort('failed') : route.continue();
+  });
+  const button = name => page.getByRole('button', { name, exact: true });
+  await page.goto('/#/pages/records/anniversary');
+  await button('新增纪念日').click();
+  const title = page.getByRole('textbox', { name: '标题', exact: true });
+  await title.fill('初次远行');
+  await button('外观设置').click();
+  await button('图标 飞机').click();
+  expect(requests).toBe(0);
+  await button('全部图标').click();
+  await expect(page.getByText('图标库加载失败')).toBeVisible();
+  expect(requests).toBe(1);
+  await button('重试').click();
+  await expect(page.locator('.picker-choice')).toHaveCount(60);
+  await button('图标 纪念日').click();
+  await expect(title).toHaveValue('初次远行');
+  await button('全部图标').click();
+  await expect(button('图标 纪念日')).toHaveAttribute('aria-pressed', 'true');
+  expect(requests).toBe(2);
+});

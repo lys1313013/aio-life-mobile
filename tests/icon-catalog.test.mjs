@@ -1,12 +1,49 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
+import { parse } from '@vue/compiler-sfc';
 
 function read(name) {
   return JSON.parse(readFileSync(new URL(`../src/services/icons/${name}.json`, import.meta.url), 'utf8'));
 }
 
-test('移动端编辑操作统一使用方框细笔，保留动态分类可选的原图标', () => {
+test('顶部导航和编辑页使用自绘搜索图标及 Lucide 线性图标', () => {
+  const { icons } = read('catalog.generated');
+  const root = new URL('../src/', import.meta.url);
+  const timeToolIcons = [];
+  for (const file of readdirSync(root, { recursive: true })) {
+    if (!file.endsWith('.uvue')) continue;
+    const source = readFileSync(new URL(file, root), 'utf8');
+    if (!/PageHeader|PageSearch|#headerActions|preview-nav|footprint-nav/.test(source)) continue;
+    function check(node, inside, inTimeTools = false) {
+      if (!node.tag) return;
+      const attrs = Object.fromEntries(node.props.map(prop =>
+        [prop.arg?.content || prop.name, prop.value?.content ?? prop.exp?.content ?? true]));
+      const navigation = inside || ['PageHeader', 'PageSearch'].includes(node.tag) || attrs.headerActions ||
+        /\b(preview-nav|footprint-nav|footprint-add)\b/.test(attrs.class);
+      const timeTools = inTimeTools || (file === 'pages/time/TimeTab.uvue' && attrs.class === 'view-tools');
+      if (timeTools && node.tag === 'AppIcon') {
+        timeToolIcons.push(attrs.name);
+        assert.equal(attrs.size, '18');
+        assert.equal(attrs.navigation, undefined);
+        assert.ok(icons[attrs.name]);
+      } else if (navigation && (['AppIcon', 'FilterTrigger'].includes(node.tag) || attrs.icon)) {
+        const location = `${file}:${node.loc.start.line}`;
+        assert.ok(attrs.navigation, `${location} 缺少 navigation`);
+        for (const name of String(attrs.icon || attrs.name).match(/[\w-]+:[\w-]+/g) || []) {
+          assert.notEqual(name, 'lucide:search', location);
+          if (name !== 'aio:search') assert.match(name, /^lucide:/, location);
+          assert.match(icons[name]?.body || '', /stroke-width=/, `${location} ${name}`);
+        }
+      }
+      for (const child of node.children) check(child, navigation, timeTools);
+    }
+    for (const node of parse(source).descriptor.template.ast.children) check(node, false);
+  }
+  assert.deepEqual(timeToolIcons, ['lucide:clock', 'lucide:layout-grid', 'ant-design:filter-outlined']);
+});
+
+test('正文编辑操作使用方框细笔，保留动态分类可选的原图标', () => {
   const { icons } = read('catalog.generated');
   const edit = icons['aio:edit-square'];
   assert.equal(edit.width, 24);
@@ -30,6 +67,16 @@ test('发布图标目录去重后保留所有图形、覆盖顺序和运动预�
   const catalog = read('catalog.generated');
   assert.deepEqual(catalog.icons, { ...categories.icons, ...actions.icons, ...business.icons });
   assert.deepEqual(catalog.exercisePresets, business.exercisePresets);
+  assert.deepEqual(catalog.dictIconPresets, business.dictIconPresets);
+  assert.deepEqual(catalog.dictIconPresets.exercise_type.map(item => item.icon), catalog.exercisePresets);
+  for (const [type, presets] of Object.entries(catalog.dictIconPresets)) {
+    assert.ok(presets.length > 0, type);
+    assert.equal(new Set(presets.map(item => item.icon)).size, presets.length, type);
+    for (const { icon, label } of presets) {
+      assert.ok(catalog.icons[icon]?.body, type + ' ' + icon);
+      assert.ok(label.trim(), icon);
+    }
+  }
   assert.deepEqual(catalog.sources, [...categories.sources, ...actions.sources, ...business.sources]);
   const originals = [categories, actions, business].reduce((size, item) => size + JSON.stringify(item.icons).length, 0);
   assert.ok(originals - JSON.stringify(catalog.icons).length > 50_000, '重复图标应在发布前去除');
@@ -37,20 +84,39 @@ test('发布图标目录去重后保留所有图形、覆盖顺序和运动预�
   assert.equal((source.match(/import .* from/g) || []).length, 1, '运行时仅导入合并后的目录');
 });
 
-test('纪念日只提供精选图标，其他已存图标保留本地彩色图形', () => {
-  const { icons, anniversaryIcons } = read('catalog.generated');
+test('纪念日快捷项、常用分类与扩展图形使用唯一的短标识', () => {
+  const { icons, anniversaryIcons, anniversaryGlyphs, sources } = read('catalog.generated');
   assert.deepEqual(anniversaryIcons, read('business-icons').anniversaryIcons);
-  const { presets, displayOnly } = anniversaryIcons;
+  const { base, groups, library } = anniversaryIcons;
+  const presets = base.filter(item => item.quick);
+  assert.equal(base.length, 32);
   assert.deepEqual(presets.map(item => item.icon), ['🎁', '🎂', '❤️', '💍', '🏠', '🌱', '✈️', '🔑', '🏆', '🌟']);
-  assert.equal(new Set(presets.map(item => item.label)).size, presets.length);
-  assert.ok(presets.every(item => item.label));
-  const all = [...presets, ...displayOnly];
-  assert.equal(all.length, 32);
-  for (const key of ['icon', 'name']) {
+  const common = [...base, ...groups.flatMap(group => group.items)];
+  const all = [...common, ...library.flatMap(group => group.items)];
+  assert.equal(common.length, 192);
+  assert.equal(all.length, 1512);
+  assert.equal(Object.keys(anniversaryGlyphs).length, 1480);
+  assert.ok(sources.some(item => item.prefix === 'ph' && item.license.spdx === 'MIT'));
+  for (const key of ['icon', 'name', 'label']) {
     assert.equal(new Set(all.map(item => item[key])).size, all.length);
   }
-  for (const { name } of all) {
-    assert.match(name, /^fluent-emoji-flat:/);
-    assert.match(icons[name].body, /fill="#/);
+  for (const [index, { name, icon, label, color }] of all.entries()) {
+    assert.ok(label && icon && icon.length <= 20, name);
+    assert.match(color, /^#[0-9a-f]{6}$/i);
+    assert.match(name, /^ph:.*-duotone$/);
+    const primary = index < base.length;
+    assert.equal(!!icons[name], primary, name);
+    assert.equal(!!anniversaryGlyphs[name], !primary, name);
+    assert.match((icons[name] || anniversaryGlyphs[name]).body, /currentColor/);
   }
+});
+
+test('财务菜单的圆环、收支钱袋和账单图标可以离线使用菜单颜色', () => {
+  const { icons } = read('catalog.generated');
+  for (const key of ['tabler:chart-donut-filled', 'svg:finance-sack-plus', 'svg:finance-sack-minus', 'svg:finance-bill-in']) {
+    assert.match(icons[key].body, /currentColor/, key);
+    assert.equal(icons[key].width, 24, key);
+    assert.equal(icons[key].height, 24, key);
+  }
+  assert.notEqual(icons['svg:finance-sack-plus'].body, icons['svg:finance-sack-minus'].body);
 });

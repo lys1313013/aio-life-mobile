@@ -141,7 +141,7 @@ async function remove(item) {
             <view v-for="(item, index) in sortedRows" :key="item.id" class="event-card ui-pad-card"
               :style="[anniversaryCardStyle(item.color), eventCell(index, sortedRows.length)]">
               <view class="event-card-header">
-                <AnniversaryIcon :icon="item.icon" :size="36" />
+                <AnniversaryIcon :icon="item.icon" :size="30" plate />
                 <view class="event-actions">
                   <view v-if="isPinned(item)" class="pin-status" role="img" aria-label="已固定到首页">
                     <AppIcon name="ant-design:pushpin-filled" :size="16" color="#ffffff" />

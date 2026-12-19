@@ -1,4 +1,6 @@
 const { test, expect } = require('./support/test');
+const { openAppearance } = require('./support/category-field');
+const { waitForMotion } = require('./support/motion');
 const { setup } = require('./qa-records-fixtures.js');
 const catalog = require('../../src/services/icons/business-icons.json');
 
@@ -7,7 +9,17 @@ const labels = ['健腹轮', '爬坡', '登山', '平板支撑', '俯卧撑', '�
 
 async function loadedImages(locator, count) {
   await expect(locator).toHaveCount(count);
-  await expect.poll(() => locator.evaluateAll(images => images.every(img => img.complete && img.naturalWidth > 0))).toBe(true);
+  // uni-app 的 input 包装节点会干扰 evaluateAll 在页面上下文中重算角色选择器。
+  const images = await locator.all();
+  await expect.poll(() => Promise.all(images.map(image => image.evaluate(img => img.complete && img.naturalWidth > 0))))
+    .toEqual(Array(count).fill(true));
+}
+
+async function expectIcon(image, name, color) {
+  await expect.poll(async () => {
+    const src = await image.getAttribute('src');
+    return Buffer.from(src.split(',')[1], 'base64').toString().includes(catalog.icons[name].body.replaceAll('currentColor', color));
+  }).toBe(true);
 }
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
@@ -43,6 +55,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await loadedImages(page.locator('.record-type .category-icon-image img'), state.exercise.length);
     await expect(page.locator('.record-type .category-icon-dot')).toHaveCount(0);
     await page.locator('.record-header').first().scrollIntoViewIfNeeded();
+    await waitForMotion(page);
     await page.screenshot({ path: testInfo.outputPath('exercise.png') });
 
     await page.goto('/#/pages/records/categories');
@@ -53,23 +66,47 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       const src = await row.locator(':scope > .category-icon .category-icon-image img').getAttribute('src');
       expect(Buffer.from(src.split(',')[1], 'base64').toString()).toContain(catalog.icons[icon].body.replaceAll('currentColor', '#5b8ff9'));
     }
+    await waitForMotion(page);
     await page.screenshot({ path: testInfo.outputPath('categories.png') });
     await page.getByRole('button', { name: '编辑分类', exact: true }).first().click();
-    const dialog = page.locator('[role="dialog"]');
-    await expect(dialog).toBeVisible();
+    const editor = page.getByRole('dialog', { name: '编辑分类', exact: true });
+    await expect(editor).toBeVisible();
+    const field = editor.getByRole('button', { name: '图标和颜色', exact: true });
+    await expect(field).toContainText('健腹轮');
+    const images = field.locator('.category-icon-image img');
+    await loadedImages(images, 2); // 左侧分类预览、右侧展开箭头。
+    await expectIcon(images.first(), 'svg:ab-wheel', categories[0].color);
+    await waitForMotion(page);
+    await page.screenshot({ path: testInfo.outputPath('category-edit.png') });
+    const dialog = await openAppearance(page, editor);
     // 已保存的 svg 名称可回显、预览、更新，不能退化成圆点。
     await expect(dialog.getByRole('button', { name: '选择图标 svg:ab-wheel', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(dialog.getByRole('button', { name: '选择图标 svg:uphill-walk', exact: true })).toBeVisible();
     await loadedImages(dialog.locator('.appearance-current .category-icon-image img'), 1);
+    await dialog.getByRole('button', { name: '清除图标', exact: true }).click();
+    await expect(dialog.locator('.appearance-current')).toHaveText('使用颜色标记');
+    await expect(dialog.locator('.appearance-current .category-icon-dot')).toHaveCount(1);
     await dialog.getByRole('button', { name: '选择图标 svg:push-up', exact: true }).click();
-    await expect.poll(async () => {
-      const src = await dialog.locator('.appearance-current .category-icon-image img').getAttribute('src');
-      return Buffer.from(src.split(',')[1], 'base64').toString().includes(catalog.icons['svg:push-up'].body.replaceAll('currentColor', '#5b8ff9'));
-    }).toBe(true);
+    await expectIcon(dialog.locator('.appearance-current .category-icon-image img'), 'svg:push-up', '#5b8ff9');
     await page.screenshot({ path: testInfo.outputPath('editor.png') });
-    await page.locator('[aria-label="保存"]').click();
+    const color = dialog.getByRole('button', { name: '选择颜色 #22c55e', exact: true });
+    await color.click();
+    await expect(color).toHaveAttribute('aria-pressed', 'true');
+    await dialog.getByRole('button', { name: '自定义图标与颜色值', exact: true }).click();
+    const colorField = dialog.getByRole('textbox', { name: '颜色值', exact: true });
+    await expect(colorField).toHaveValue('#22c55e');
+    await expect(dialog.getByRole('textbox', { name: '图标代码', exact: true })).toHaveValue('svg:push-up');
+    await colorField.scrollIntoViewIfNeeded();
+    await waitForMotion(page);
+    await page.screenshot({ path: testInfo.outputPath('category-appearance.png') });
+    await dialog.getByRole('button', { name: '确定', exact: true }).click();
     await expect(dialog).toHaveCount(0);
+    await expect(field).toContainText('俯卧撑');
+    await expectIcon(images.first(), 'svg:push-up', '#22c55e');
+    await editor.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(editor).toHaveCount(0);
     expect(saved.icon).toBe('svg:push-up');
+    expect(saved.color).toBe('#22c55e');
     expect(saved.id).toBe('81');
     expect(externalIcons).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

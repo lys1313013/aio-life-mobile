@@ -14,6 +14,7 @@ import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { request } from '../../services/api.ts';
 import AnniversaryIcon from '../AnniversaryIcon.uvue';
+import AnniversaryIconPicker from './AnniversaryIconPicker.uvue';
 import { anniversaryIconPresets, defaultAnniversaryIcon } from '../../services/icons/catalog.ts';
 import { isDark } from '../../services/theme.ts';
 const modalMotion0 = ref<{ close: () => void } | null>(null);
@@ -25,7 +26,14 @@ const scope = createRecordScope(() => emit('close'));
 watch(() => session.token, () => emit('close'), { flush: 'sync' });
 const colorLabels = ['浪漫粉', '清新蓝', '活力橙', '神秘紫', '自然绿', '暗夜黑'];
 const showAppearance = ref(false);
+const choosing = ref(false);
+function selectIcon(icon: string) {
+  form.value.icon = icon;
+  choosing.value = false;
+}
 function open(item = null) {
+  choosing.value = false;
+  showAppearance.value = false;
   formError.value = '';
   form.value = item
     ? { ...item, icon: item.icon || defaultAnniversaryIcon, isPinned: item.isPinned === 1 ? 1 : 0 }
@@ -47,7 +55,9 @@ async function save() {
   const payload = {
     ...form.value,
     title: form.value.title.trim(),
-    type: daysFromToday(form.value.targetDate) > 0 ? 'countdown' : 'anniversary',
+    type: props.record?.targetDate === form.value.targetDate && props.record?.type
+      ? props.record.type
+      : daysFromToday(form.value.targetDate) > 0 ? 'countdown' : 'anniversary',
   };
   saving.value = true;
   formError.value = '';
@@ -78,12 +88,18 @@ async function remove(item) {
 
 </script>
 <template>
-<ModalMotion><AdaptiveModal ref="modalMotion0" :loading="loading" :load-error="loadError" :loading-rows="3" @retry="emit('retry')" v-if="form || loading || loadError" label="编辑纪念日" :busy="deleting || saving" @close="emit('close')"
+<AnniversaryIconPicker v-if="choosing && form" :icon="form.icon" :color="form.color"
+  @close="choosing = false" @select="selectIcon" />
+<ModalMotion v-else><AdaptiveModal ref="modalMotion0" :loading="loading" :load-error="loadError" :loading-rows="3" @retry="emit('retry')" v-if="form || loading || loadError" label="编辑纪念日" :busy="deleting || saving" @close="emit('close')"
           >
           <template #loading><FormSkeleton :rows="['field', 'field', 'appearance', 'textarea', 'switch']" :footer="true" /></template><FormField :required="isRequired('anniversary', 'title')" label="标题" v-model="form.title" />
           <FormField :required="isRequired('anniversary', 'targetDate')" label="日期" kind="date" v-model="form.targetDate" />
-          <view class="appearance-row ui-row ui-section"><view class="anniversary-preview" :style="anniversaryCardStyle(form.color)"><AnniversaryIcon :icon="form.icon" :size="30" /></view><MobileButton :label="showAppearance ? '收起外观设置' : '外观设置'" variant="quiet" :aria-expanded="showAppearance" @click="showAppearance = !showAppearance" /></view>
-          <view v-if="showAppearance"><text class="choice-label" :class="{ 'choice-label-dark': isDark }">选择图标</text>
+          <view class="appearance-row ui-row ui-section"><view class="anniversary-preview" :style="anniversaryCardStyle(form.color)"><AnniversaryIcon :icon="form.icon" :size="24" plate /></view><MobileButton :label="showAppearance ? '收起外观设置' : '外观设置'" variant="quiet" :aria-expanded="showAppearance" @click="showAppearance = !showAppearance" /></view>
+          <view v-if="showAppearance">
+          <view class="choice-heading ui-row">
+            <text class="choice-label" :class="{ 'choice-label-dark': isDark }">选择图标</text>
+            <MobileButton label="全部图标" variant="ghost" :disabled="saving || deleting" @click="choosing = true" />
+          </view>
           <view class="emoji-options ui-section">
             <view v-for="option in anniversaryIconPresets" :key="option.icon" class="emoji-cell">
               <button hover-class="none" role="button" class="emoji-choice" :class="{ 'choice-active': form.icon === option.icon }"
@@ -92,7 +108,7 @@ async function remove(item) {
               </button>
             </view>
           </view>
-          <text class="choice-label" :class="{ 'choice-label-dark': isDark }">选择主题色</text>
+          <text class="choice-label ui-field-label" :class="{ 'choice-label-dark': isDark }">选择主题色</text>
           <view class="color-options ui-section">
             <button hover-class="none" v-for="(color, index) in anniversaryColors" :key="color" role="button" class="color-choice" :aria-label="colorLabels[index]" :aria-pressed="form.color === color" @click="form.color = color">
               <view class="color-swatch" :class="{ 'swatch-active': form.color === color }" :style="anniversaryCardStyle(color)" />
@@ -121,8 +137,9 @@ async function remove(item) {
 @use '../../styles/spacing-tokens' as *;
 @include type-utilities('body');
 .appearance-row { align-items: center; }
-.anniversary-preview { width: $space-controlMin; height: $space-controlMin; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 12px; }
-.choice-label { @include type-style('label'); color: #27272a; margin-bottom: $space-fieldLabel; }
+.choice-heading { align-items: center; justify-content: space-between; }
+.anniversary-preview { width: $space-floatingActionSize; height: $space-floatingActionCompactSize; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 12px; }
+.choice-label { @include type-style('label'); color: #27272a; }
 .choice-label-dark { color: #eeeeef; }
 .emoji-options { flex-direction: row; flex-wrap: wrap; row-gap: $space-detail; }
 .emoji-cell { width: 20%; min-width: $space-controlMin; align-items: center; }

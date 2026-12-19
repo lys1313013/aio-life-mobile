@@ -3,6 +3,7 @@ import uni from '@dcloudio/vite-plugin-uni';
 import { weixinSubpackageVendors } from './scripts/weixin-subpackage-vendors.mjs';
 import { weixinSharedServices } from './scripts/weixin-shared-services.mjs';
 import { weixinNextTick } from './scripts/weixin-next-tick.mjs';
+import { h5AnniversaryCatalog } from './scripts/anniversary-catalog.mjs';
 import { weixinIconCatalog } from './scripts/weixin-icon-catalog.mjs';
 import { appVendors } from './scripts/app-vendors.mjs';
 import { chartRuntime } from './scripts/chart-runtime.mjs';
@@ -18,13 +19,15 @@ export default defineConfig(({ command, mode }) => {
     define: {
       'import.meta.env.VITE_APP_BUILD_TIME': JSON.stringify(buildTime),
     },
-    plugins: [weixinNextTick(), weixinIconCatalog(), weixinSharedServices(), weixinSubpackageVendors(), appVendors(), chartRuntime(), uni(), weixinOutput()],
+    plugins: [weixinNextTick(), h5AnniversaryCatalog(), weixinIconCatalog(), weixinSharedServices(), weixinSubpackageVendors(), appVendors(), chartRuntime(), uni(), weixinOutput()],
     // Compile object rest/spread before DevTools Babel; its helper modules are
     // otherwise missing from lazy-loaded subpackages. Keep other targets intact.
     ...(process.env.UNI_PLATFORM === 'mp-weixin' ? {
       build: { target: 'es2017' },
     } : {}),
     server: {
+      // SDK、测试报告和临时工程会批量写入 HTML 与 tsconfig，避免触发 H5 重载和缓存清空。
+      watch: { ignored: ['**/artifacts/**'] },
       proxy: {
         '/leetcode-api': {
           target: 'https://leetcode.cn', changeOrigin: true,

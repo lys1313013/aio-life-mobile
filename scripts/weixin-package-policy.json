@@ -8,6 +8,7 @@
     "services/tab-swipe.ts",
     "services/use-card-order.ts",
     "services/use-clipboard-copy.ts",
+    "services/use-page-fill.ts",
     "services/card-order.ts",
     "services/canvas-surface.ts",
     "services/records/record-pin.ts",
