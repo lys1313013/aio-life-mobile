@@ -1,22 +1,21 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, getCurrentInstance, nextTick, ref, watch } from 'vue';
 import { onBackPress, onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import AppIcon from '../../components/AppIcon.uvue';
 import FormSkeleton from '../../components/FormSkeleton.uvue';
 import ImagePlaceholder from '../../components/ImagePlaceholder.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
+import ModalMotion from '../../components/ModalMotion.uvue';
+import WardrobeCategoryPicker from './WardrobeCategoryPicker.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
 import RecordEditPage from '../../components/RecordEditPage.uvue';
-// #ifdef MP-WEIXIN
+import WardrobePhotoCrop from './WardrobePhotoCrop.uvue';
+import { renderPhoto, uploadPhoto, type Placement } from './services/wardrobe/photo.ts';
 import { uploadAttachment } from '../../services/attachments.ts';
 import { fileSelectionError } from '../../services/native-files.ts';
-// #endif
-// #ifndef MP-WEIXIN
-import { chooseAndUploadAttachment } from '../../services/attachments.ts';
-// #endif
 import { isAttachmentKey } from '../../services/contract.ts';
 import { isRequired } from '../../services/form-required.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
@@ -33,17 +32,30 @@ const title = computed(() => id.value ? '编辑衣物' : '新增衣物');
 const form = ref<any>(null), categories = ref<any[]>([]);
 const loading = ref(false), loadError = ref(''), formError = ref('');
 const busy = ref(false), uploading = ref(false);
+const instance = getCurrentInstance();
+const canvasId = 'wardrobe-photo-' + instance?.uid;
+const cropSource = ref(''), cropError = ref('');
+const photoBusy = computed(() => uploading.value || !!cropSource.value);
+const choosingCategory = ref(false);
+watch(form, () => { choosingCategory.value = false; });
 const scope = createRecordScope(clear => { if (clear) form.value = null; });
 watch(() => session.token, () => { form.value = null; categories.value = []; }, { flush: 'sync' });
 const { source: photoSource, loading: photoPending, failed: photoError, load: loadPhoto, imageLoad, imageError } =
   useImageSource(() => ({ fileId: form.value?.fileId }));
-const itemCategoryNames = computed(() => ['未分类', ...categories.value.map(row => categoryPath(row, categories.value))]);
-const categoryName = computed(() => itemCategoryNames.value[categories.value.findIndex(row => row.id === form.value?.categoryId) + 1]);
+const categoryName = computed(() => {
+  const category = categories.value.find(row => row.id === form.value?.categoryId);
+  return category ? categoryPath(category, categories.value) : '未分类';
+});
 const seasonOptions = computed(() => seasons.map(value => ({ value, selected: form.value?.season.includes(value) })));
 
 function finish() { leaveRecordEditor('/pages/goods/wardrobe'); }
-function cancel() { if (!busy.value && !uploading.value) finish(); }
-onBackPress(event => event.from === 'backbutton' && (busy.value || uploading.value));
+function cancel() { if (!busy.value && !photoBusy.value) finish(); }
+onBackPress(event => {
+  if (event.from !== 'backbutton') return false;
+  if (cropSource.value) { if (!uploading.value) closeCrop(); return true; }
+  if (choosingCategory.value) { choosingCategory.value = false; return true; }
+  return busy.value || uploading.value;
+});
 onLoad(options => { id.value = options?.id || ''; });
 onShow(() => {
   if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return; }
@@ -88,10 +100,9 @@ function toggleSeason(value) {
 }
 
 function preview() {
-  if (photoSource.value && !photoError.value) uni.previewImage({ urls: [photoSource.value] });
+  if (!photoBusy.value && photoSource.value && !photoError.value) uni.previewImage({ urls: [photoSource.value] });
 }
-// #ifdef MP-WEIXIN
-// 相册和相机会暂时隐藏小程序。只保留选图，等原页面恢复并完成权限检查后再发请求。
+// 相册和相机会暂时隐藏应用。只保留选图，等原页面恢复并完成权限检查后再发请求。
 function topPage() { return getCurrentPages().slice(-1)[0]; }
 let visible = true;
 type Selection = { page: ReturnType<typeof topPage>; cancel: () => void; resume?: () => void };
@@ -102,6 +113,7 @@ function cancelSelection() {
 }
 onHide(() => {
   visible = false;
+  closeCrop();
   const pending = selection;
   if (pending) nextTick(() => {
     if (selection === pending && topPage() !== pending.page) cancelSelection();
@@ -111,54 +123,97 @@ onShow(() => {
   visible = true;
   selection?.resume?.();
 });
-onUnload(cancelSelection);
-watch(form, cancelSelection, { flush: 'sync' });
+function releaseSelection(path: string) {
+  // #ifdef WEB
+  if (path.startsWith('blob:')) URL.revokeObjectURL(path);
+  // #endif
+}
+function closeCrop() {
+  if (cropSource.value !== photoSource.value) releaseSelection(cropSource.value);
+  cropSource.value = '';
+  cropError.value = '';
+}
+function resetPhoto() {
+  cancelSelection();
+  closeCrop();
+}
+onUnload(resetPhoto);
+watch(form, resetPhoto, { flush: 'sync' });
 function choosePhoto(): Promise<string> {
   return new Promise((resolve, reject) => {
     const pending: Selection = { page: topPage(), cancel: () => resolve('') };
     selection = pending;
     function complete(path: string, error?: Error) {
-      if (selection !== pending) return;
-      if (!visible) { pending.resume = () => complete(path, error); return; }
+      if (selection !== pending) { releaseSelection(path); return; }
+      if (!visible) {
+        pending.resume = () => complete(path, error);
+        pending.cancel = () => { releaseSelection(path); resolve(''); };
+        return;
+      }
       selection = null;
-      if (pending.page !== topPage()) resolve('');
+      if (pending.page !== topPage()) { releaseSelection(path); resolve(''); }
       else if (error) reject(error);
       else if (!path) reject(new Error('无法读取照片，请重新选择'));
       else resolve(path);
     }
+    // #ifdef MP-WEIXIN
     uni.chooseMedia({
       count: 1, mediaType: ['image'], sourceType: ['album', 'camera'], sizeType: ['compressed'],
       success: result => complete(result.tempFiles?.[0]?.tempFilePath || ''),
       fail: error => complete('', fileSelectionError(error, '图片')),
     });
+    // #endif
+    // #ifndef MP-WEIXIN
+    uni.chooseImage({
+      count: 1, sourceType: ['album', 'camera'],
+      success: result => complete(result.tempFilePaths[0] || ''),
+      fail: error => complete('', fileSelectionError(error, '图片')),
+    });
+    // #endif
   });
 }
-// #endif
 async function upload() {
-  if (!form.value || busy.value || uploading.value) return;
+  if (!form.value || busy.value || photoBusy.value) return;
   const draft = form.value;
   uploading.value = true;
   formError.value = '';
   try {
-    const data = { bizType: 'wardrobe_item_cover' };
-    let file: { id: string };
-    // #ifdef MP-WEIXIN
     const path = await choosePhoto();
-    if (!path || !visible || form.value !== draft) return;
-    file = await scope.wait(uploadAttachment('/file/upload', path, data));
-    // #endif
-    // #ifndef MP-WEIXIN
-    file = await scope.wait(chooseAndUploadAttachment('/file/upload', data));
-    // #endif
-    if (!isAttachmentKey(file.id)) throw new Error('照片上传结果异常，请重试');
-    if (form.value === draft) draft.fileId = file.id;
+    if (visible && form.value === draft) cropSource.value = path;
+    else releaseSelection(path);
   } catch (error) {
-    if (form.value === draft && error.name !== 'PageInactiveError' && error.name !== 'FileSelectionCancelledError')
-      formError.value = error.name === 'SyntaxError' ? '照片上传失败，请重试' : error.message || '照片上传失败，请重试';
+    if (form.value === draft && error.name !== 'FileSelectionCancelledError')
+      formError.value = error.message || '无法选择照片，请重试';
+  } finally { uploading.value = false; }
+}
+async function confirmCrop(box?: Placement) {
+  if (!form.value || !cropSource.value || busy.value || uploading.value) return;
+  const draft = form.value, source = cropSource.value;
+  const current = () => visible && form.value === draft && cropSource.value === source;
+  uploading.value = true;
+  cropError.value = '';
+  try {
+    let file: { id: string };
+    if (box) {
+      const data = await scope.wait(renderPhoto(instance?.proxy, canvasId, source, box));
+      if (!current()) return;
+      file = await scope.wait(uploadPhoto(data, current));
+    } else {
+      if (source === photoSource.value) return;
+      file = await scope.wait(uploadAttachment('/file/upload', source, { bizType: 'wardrobe_item_cover' }));
+    }
+    if (!isAttachmentKey(file.id)) throw new Error('照片上传结果异常，请重试');
+    if (current()) {
+      closeCrop();
+      draft.fileId = file.id;
+    }
+  } catch (error) {
+    if (current() && error.name !== 'PageInactiveError')
+      cropError.value = error.name === 'SyntaxError' ? '照片上传失败，请重试' : error.message || '照片上传失败，请重试';
   } finally { uploading.value = false; }
 }
 async function save() {
-  if (!form.value || busy.value || uploading.value) return;
+  if (!form.value || busy.value || photoBusy.value) return;
   busy.value = true;
   formError.value = '';
   try {
@@ -173,14 +228,14 @@ async function remove() {
   try { await scope.wait(deleteItem({ id: id.value })); }
   finally { busy.value = false; }
 }
-function chooseCategory(value) {
-  const index = itemCategoryNames.value.indexOf(value) - 1;
-  form.value.categoryId = categories.value[index]?.id || '';
+function chooseCategory(categoryId: string) {
+  form.value.categoryId = categoryId;
+  choosingCategory.value = false;
 }
 </script>
 
 <template>
-  <RecordEditPage outlined show-title :title="title" :editing="!!id" :ready="!!form" :loading="loading"
+  <RecordEditPage outlined :show-title="!!id" :title="title" :editing="!!id" :ready="!!form" :loading="loading"
     :error="loadError" :form-error="formError" @back="cancel" @retry="load">
     <template #loading>
       <view class="item-form-heading ui-row ui-form-field">
@@ -206,7 +261,7 @@ function chooseCategory(value) {
         <view class="photo-field">
           <FormField compact label="照片">
             <button v-if="!form.fileId" hover-class="none" class="photo-button photo-upload" role="button"
-              aria-label="上传衣物照片" :aria-busy="uploading" :disabled="busy || uploading" @click="upload">
+              aria-label="上传衣物照片" :aria-busy="uploading" :disabled="busy || photoBusy" @click="upload">
               <view class="photo-frame" :class="themeClass('photo-frame')">
                 <LoadingIndicator v-if="uploading" label="正在上传衣物照片" ring />
                 <AppIcon v-else name="solar:camera-line-duotone" :size="32" :color="themePalette().accentColor" />
@@ -217,30 +272,41 @@ function chooseCategory(value) {
             </button>
             <view v-else class="photo-frame" :class="themeClass('photo-frame')">
               <button v-if="photoSource && !photoError" hover-class="none" class="photo-button photo-preview"
-                role="button" aria-label="预览衣物照片" :disabled="photoPending" @click="preview">
+                role="button" aria-label="预览衣物照片" :disabled="photoBusy || photoPending" @click="preview">
                 <image class="photo-image" :src="photoSource" mode="aspectFit" @load="imageLoad" @error="imageError" />
               </button>
               <ImagePlaceholder v-if="photoPending || photoError" :loading="photoPending" :failed="photoError"
                 label="正在加载衣物照片" retry-label="重试编辑照片" @retry="loadPhoto" />
               <button hover-class="none" class="photo-button photo-remove" role="button" aria-label="移除衣物照片"
-                :disabled="busy || uploading" @click="form.fileId = ''">
+                :disabled="busy || photoBusy" @click="form.fileId = ''">
                 <view class="photo-remove-badge" :class="themeClass('photo-remove-badge')">
                   <AppIcon name="ant-design:close-outlined" :size="14" />
                 </view>
               </button>
             </view>
-            <button v-if="form.fileId" hover-class="none" class="photo-button photo-action" role="button" aria-label="更换照片"
-              :aria-busy="uploading" :disabled="busy || uploading" @click="upload">
-              <LoadingIndicator v-if="uploading" label="正在上传衣物照片" inline-ring />
-              <AppIcon v-else name="solar:camera-line-duotone" :size="18" :color="themePalette().accentColor" />
-              <text class="photo-label" :class="themeClass('photo-label')">更换照片</text>
-            </button>
+            <view v-if="form.fileId" class="photo-actions">
+              <button hover-class="none" class="photo-button photo-action photo-option" role="button" aria-label="更换照片"
+                :aria-busy="uploading" :disabled="busy || photoBusy" @click="upload">
+                <LoadingIndicator v-if="uploading" label="正在上传衣物照片" inline-ring />
+                <text v-else class="photo-label" :class="themeClass('photo-label')">更换</text>
+              </button>
+              <button hover-class="none" class="photo-button photo-action photo-option" role="button" aria-label="裁剪衣物照片"
+                :disabled="busy || photoBusy || !photoSource || photoPending || photoError" @click="cropSource = photoSource">
+                <text class="photo-label" :class="themeClass('photo-label')">裁剪</text>
+              </button>
+            </view>
           </FormField>
         </view>
         <view class="ui-field-stretch">
           <FormField :required="isRequired('wardrobe', 'name')" label="名称" placeholder="衣物名称" v-model="form.name" :disabled="busy" />
-          <FormField label="衣物分类" kind="selector" :model-value="categoryName" :options="itemCategoryNames"
-            :disabled="busy" @update:model-value="chooseCategory" />
+          <FormField label="衣物分类">
+            <button hover-class="none" class="category-trigger" :class="themeClass('category-trigger')"
+              role="button" aria-label="衣物分类" aria-haspopup="dialog" :aria-expanded="choosingCategory"
+              :disabled="busy" @click="choosingCategory = true">
+              <text class="category-value" :class="themeClass('category-value')" :max-lines="1">{{ categoryName }}</text>
+              <AppIcon name="lucide:chevron-down" :size="16" />
+            </button>
+          </FormField>
           <FormField compact label="品牌" placeholder="选填" v-model="form.brand" :disabled="busy" />
         </view>
         <view class="item-attributes">
@@ -270,13 +336,24 @@ function chooseCategory(value) {
       <FormField compact label="备注" kind="textarea" placeholder="穿搭、保养等，选填" v-model="form.remark" :disabled="busy" />
     </template>
 
+    <template #overlay>
+      <ModalMotion>
+        <WardrobePhotoCrop v-if="form && cropSource" :source="cropSource" :busy="uploading"
+          :allow-original="cropSource !== photoSource" :error="cropError" @close="closeCrop" @confirm="confirmCrop" @original="confirmCrop()" />
+      </ModalMotion>
+      <canvas v-if="cropSource" :id="canvasId" :canvas-id="canvasId" type="2d" class="crop-canvas" />
+      <ModalMotion>
+        <WardrobeCategoryPicker v-if="form && choosingCategory" :categories="categories"
+          :selected-id="form.categoryId || ''" @select="chooseCategory" @close="choosingCategory = false" />
+      </ModalMotion>
+    </template>
     <template #actions>
       <FormActions v-if="form">
         <template #secondary>
-          <ConfirmAction v-if="form.id" label="删除衣物" :message="'确定删除衣物「' + form.name + '」？'" :action="remove" :trigger-disabled="busy || uploading" @success="finish" />
+          <ConfirmAction v-if="form.id" label="删除衣物" :message="'确定删除衣物「' + form.name + '」？'" :action="remove" :trigger-disabled="busy || photoBusy" @success="finish" />
         </template>
-        <MobileButton label="取消" pill variant="quiet" :disabled="busy || uploading" @click="cancel" />
-        <MobileButton label="保存" pill :loading="busy" :disabled="uploading" @click="save" />
+        <MobileButton label="取消" pill variant="quiet" :disabled="busy || photoBusy" @click="cancel" />
+        <MobileButton label="保存" pill :loading="busy" :disabled="photoBusy" @click="save" />
       </FormActions>
     </template>
   </RecordEditPage>
@@ -292,6 +369,31 @@ function chooseCategory(value) {
 
 .item-form-heading { align-items: stretch; flex-wrap: wrap; row-gap: $space-form; }
 .item-attributes { width: 100%; }
+.category-trigger {
+  @include form-control.surface;
+  @include button-background($theme-surface-light);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: $space-inline;
+  min-height: $space-controlMin;
+  margin: 0;
+  padding: 0 $space-card;
+  width: 100%;
+  @include borderless-button;
+}
+.category-trigger-dark { @include form-control.dark; @include button-background($theme-surface-dark); }
+.category-value {
+  @include type-style('body');
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  color: #27272a;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.category-value-dark { color: #eeeeef; }
 // 衣物缩略图固定为 3:4，添加和更换操作独立占一行。
 .photo-field { width: 120px; flex-shrink: 0; }
 .photo-frame {
@@ -345,7 +447,13 @@ function chooseCategory(value) {
   background-color: rgba($theme-surface-light, 0.9);
 }
 .photo-remove-badge-dark { background-color: rgba($theme-surface-dark, 0.9); }
+// 离屏画布仅用于导出，像素尺寸由 renderPhoto 控制。
+.crop-canvas { position: fixed; top: 0; left: -100px; width: 1px; height: 1px; pointer-events: none; }
+.photo-actions { flex-direction: row; }
+.photo-option { flex: 1; }
 .photo-action {
+  align-items: center;
+  justify-content: center;
   flex-direction: row;
   align-items: center;
   justify-content: center;

@@ -1,0 +1,122 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, ref } from 'vue';
+import AdaptiveModal from '../../components/AdaptiveModal.uvue';
+import AppIcon from '../../components/AppIcon.uvue';
+import FormField from '../../components/FormField.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import { themeClass, themePalette } from '../../services/theme.ts';
+import spacing from '../../styles/spacing.json';
+import iconCatalog from '../../services/icons/catalog.ts';
+
+type Category = { id: string; name: string; icon?: string | null; children?: Category[]; depth?: number };
+const props = defineProps<{ categories: Category[]; selectedId: string }>();
+const emit = defineEmits(['select', 'close']);
+const search = ref('');
+const query = computed(() => search.value.trim().toLowerCase());
+
+// H5 初次挂载会先把滚动位置归零，等选项渲染完再定位当前分类。
+const scrollTarget = ref('');
+onMounted(async () => {
+  await nextTick();
+  if (props.selectedId) scrollTarget.value = 'option-' + props.selectedId;
+});
+
+// 接口最多两级。展平后的一级分类仍保留 children，按服务端顺序直接分组。
+const groups = computed(() => props.categories.filter(item => item.depth === 0).map(parent => {
+  const children = (parent.children || []).map(item => ({ ...item, path: parent.name + ' / ' + item.name }));
+  return [{ ...parent, path: parent.name }, ...children];
+}));
+const flat = computed(() => groups.value.every(row => row.length === 1));
+const visibleGroups = computed(() => {
+  if (!query.value) return groups.value;
+  return groups.value.flatMap(([parent, ...children]) => {
+    const matches = children.filter(item => item.path.toLowerCase().includes(query.value));
+    return matches.length || parent.name.toLowerCase().includes(query.value) ? [[parent, ...matches]] : [];
+  });
+});
+// 每组左侧为父分类，右侧每排三个子分类。搜索时保持面板位置不变。
+const panelHeight = computed(() => {
+  const rows = flat.value ? Math.ceil(groups.value.length / 4)
+    : groups.value.reduce((sum, row) => sum + Math.max(1, Math.ceil((row.length - 1) / 3)), 0);
+  const header = props.categories.length ? 2 : 1;
+  return spacing.modal * 2 + (header + Math.max(1, Math.min(8, rows))) * (spacing.controlMin + spacing.inline);
+});
+</script>
+
+<template>
+  <AdaptiveModal label="选择衣物分类" fill :max-width="500" :fill-max-height="panelHeight" @close="emit('close')">
+    <view class="picker-heading ui-row">
+      <text class="picker-title" :class="themeClass('picker-title')">分类</text>
+      <MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" @click="emit('close')" />
+    </view>
+    <view v-if="categories.length" class="ui-row ui-mt-sm">
+      <FormField v-model="search" hide-label compact stretch label="搜索分类" placeholder="搜索分类" />
+      <MobileButton v-if="search" label="清空搜索" icon="ant-design:clear-outlined" variant="ghost" @click="search = ''" />
+    </view>
+    <scroll-view :key="query" class="options" scroll-y :scroll-into-view="query ? '' : scrollTarget">
+      <text v-if="!visibleGroups.length" class="empty" :class="themeClass('empty')">
+        {{ categories.length ? '没有匹配的分类' : '暂无分类' }}
+      </text>
+      <view class="grid">
+        <view v-for="row in visibleGroups" :key="row[0].id" class="group" :class="{ standalone: flat }" role="group" :aria-label="row[0].path">
+          <view v-for="(item, index) in row" :id="'option-' + item.id" :key="item.id" class="cell"
+            :class="{ single: flat, continuation: index > 1 && index % 3 === 1 }">
+            <button hover-class="none" role="button" class="option" :aria-label="item.path"
+              :aria-pressed="item.id === selectedId" @click="emit('select', item.id === selectedId ? '' : item.id)"
+              :class="[{ child: flat || index > 0, selected: item.id === selectedId },
+                themeClass({ child: flat || index > 0, selected: item.id === selectedId })]">
+              <AppIcon v-if="item.icon && iconCatalog.icons[item.icon]" :name="item.icon" :size="16" />
+              <text class="option-name" :class="[themeClass('option-name'), { 'parent-name': index === 0 }]"
+                :style="item.id === selectedId ? { color: themePalette().accentColor } : {}">{{ item.name }}</text>
+            </button>
+          </view>
+        </view>
+      </view>
+    </scroll-view>
+  </AdaptiveModal>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+
+.picker-heading { align-items: center; }
+.picker-title { flex: 1; @include type-style('title'); color: #27272a; }
+.picker-title-dark { color: #eeeeef; }
+.options { flex: 1; height: 0; margin-top: $space-inline; }
+.grid, .group { display: flex; flex-direction: row; flex-wrap: wrap; }
+.group { width: 100%; }
+.standalone { width: 25%; }
+.cell { width: 25%; box-sizing: border-box; padding: $space-detail; }
+.single { width: 100%; }
+.continuation { margin-left: 25%; }
+.option {
+  @include button-background(transparent);
+  @include type-style('body');
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: $space-detail;
+  min-height: $space-controlMin;
+  width: 100%;
+  margin: 0;
+  padding: $space-detail;
+  box-sizing: border-box;
+  border-radius: 10px;
+  border: $space-hairline solid transparent;
+  @include borderless-button;
+}
+.child { @include button-background(rgba($theme-skeleton-light, 0.55)); }
+.child-dark { @include button-background(rgba($theme-skeleton-dark, 0.6)); }
+.selected { border-color: $theme-accent-light; @include button-background(rgba($theme-accent-light, 0.09)); }
+.selected-dark { border-color: $theme-accent-dark; @include button-background(rgba($theme-accent-dark, 0.14)); }
+.option-name { @include type-style('body'); @include wrap-long-text; color: #27272a; min-width: 0; flex-shrink: 1; }
+.option-name-dark { color: #eeeeef; }
+.parent-name { @include type-style('body-strong'); }
+.empty { @include type-style('body'); color: $theme-text-secondary-light; text-align: center; margin-top: $space-modal; }
+.empty-dark { color: $theme-text-secondary-dark; }
+</style>

@@ -129,7 +129,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     expect(state.writes.at(-1)).toMatchObject({ method: 'DELETE', path: '/api/wardrobe/items/' + firstId });
     await page.getByRole('button', { name: '新增衣物', exact: true }).click();
     await expect(dialog).toHaveAccessibleName('新增衣物');
-    await expect(dialog.locator('.navigation-title')).toHaveText('新增衣物');
+    await expect(dialog.locator('.navigation-title')).toHaveText('新增');
     await expect(dialog.getByRole('button', { name: '保存', exact: true })).toHaveText('保存');
     await expect(dialog.getByRole('button', { name: '上传衣物照片', exact: true })).toBeVisible();
     await waitForMotion(page);

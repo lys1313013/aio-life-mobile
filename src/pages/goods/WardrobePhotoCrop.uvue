@@ -1,0 +1,138 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import AdaptiveModal from '../../components/AdaptiveModal.uvue';
+import FormActions from '../../components/FormActions.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import { themeClass, themePalette } from '../../services/theme.ts';
+import { useWindowResize } from '../../services/window-resize.ts';
+import spacing from '../../styles/spacing.json';
+import { aspect, placePhoto } from './services/wardrobe/photo.ts';
+
+const props = defineProps<{ source: string; busy: boolean; error: string; allowOriginal: boolean }>();
+const emit = defineEmits(['close', 'confirm', 'original']);
+const ratio = ref(0), failed = ref(false), attempt = ref(0);
+const zoom = ref(100), x = ref(0), y = ref(0);
+const panelWidth = 424;
+function frameWidth() {
+  const { windowWidth, windowHeight } = uni.getWindowInfo();
+  const available = Math.min(panelWidth, windowWidth - spacing.overlayInline * 2) - spacing.modal * 2;
+  return Math.floor(Math.min(available, Math.max(180, windowHeight * 0.56 * aspect)));
+}
+const width = ref(frameWidth());
+useWindowResize(() => { width.value = frameWidth(); });
+const box = computed(() => placePhoto(ratio.value || aspect, zoom.value / 100, x.value, y.value));
+const imageStyle = computed(() => ({
+  width: box.value.width * 100 + '%', height: box.value.height * 100 + '%',
+  left: box.value.left * 100 + '%', top: box.value.top * 100 + '%',
+  opacity: ratio.value ? 1 : 0,
+}));
+function loaded(event: any) {
+  const { width, height } = event.detail;
+  if (width > 0 && height > 0) ratio.value = width / height;
+  else failed.value = true;
+}
+function reset() {
+  zoom.value = 100;
+  x.value = 0;
+  y.value = 0;
+}
+function adjust(value: number, dx = 0, dy = 0) {
+  if (props.busy || !ratio.value) return;
+  const next = Math.max(100, Math.min(400, Math.round(value)));
+  const scale = next / zoom.value;
+  const position = placePhoto(ratio.value, next / 100, x.value * scale + dx, y.value * scale + dy);
+  zoom.value = next;
+  x.value = position.left + (position.width - 1) / 2;
+  y.value = position.top + (position.height - 1) / 2;
+}
+function point(event: any) {
+  const a = event.touches?.[0] || event;
+  const b = event.touches?.[1] || a;
+  return {
+    x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2,
+    distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+  };
+}
+let last: ReturnType<typeof point> | null = null;
+function start(event: any) { last = point(event); }
+function move(event: any) {
+  if (!last) return;
+  const p = point(event);
+  const scale = last.distance && p.distance ? p.distance / last.distance : 1;
+  adjust(zoom.value * scale, (p.x - last.x) / width.value, (p.y - last.y) * aspect / width.value);
+  last = p;
+}
+function end(event: any) { last = event.touches?.length ? point(event) : null; }
+</script>
+
+<template>
+  <AdaptiveModal dense label="裁剪衣物照片" :max-width="panelWidth" :busy="busy" @close="emit('close')">
+    <view class="ui-row crop-heading">
+      <text class="crop-title" :class="themeClass('crop-title')">裁剪照片</text>
+      <MobileButton v-if="allowOriginal" label="用原图" compact variant="ghost" :disabled="busy || !ratio" @click="emit('original')" />
+      <MobileButton label="重置" compact variant="ghost" :disabled="busy || !ratio" @click="reset" />
+    </view>
+    <view class="crop-frame" :class="themeClass('crop-frame')" :style="{ width: width + 'px', height: width / aspect + 'px' }"
+      @touchstart.stop="start" @touchmove.stop.prevent="move" @touchend.stop="end" @touchcancel="end"
+      @mousedown.prevent="start" @mousemove="move" @mouseup="end" @mouseleave="end">
+      <image v-if="!failed" :key="attempt" class="crop-image" :src="source" mode="scaleToFill" :style="imageStyle"
+        aria-label="裁剪预览" @load="loaded" @error="failed = true" />
+      <view v-if="ratio" class="crop-grid">
+        <view class="grid-columns" />
+        <view class="grid-rows" />
+      </view>
+      <MobileButton v-else-if="failed" label="重新加载照片" variant="quiet" @click="attempt++; failed = false" />
+      <text v-else class="crop-caption" :class="themeClass('crop-caption')">正在加载照片…</text>
+    </view>
+    <view class="ui-row crop-controls">
+      <text class="crop-caption" :class="themeClass('crop-caption')">拖动调整位置</text>
+      <slider class="crop-slider" aria-label="照片缩放" :min="100" :max="400" :value="zoom" :block-size="20"
+        :active-color="themePalette().accentColor" :disabled="busy || !ratio"
+        @changing="adjust($event.detail.value)" @change="adjust($event.detail.value)" />
+      <text class="crop-caption" :class="themeClass('crop-caption')">{{ zoom }}%</text>
+    </view>
+    <text v-if="error" class="crop-error" role="alert">{{ error }}</text>
+    <template #footer>
+      <FormActions>
+        <MobileButton label="取消" pill variant="quiet" :disabled="busy" @click="emit('close')" />
+        <MobileButton label="确认裁剪" pill :loading="busy" :disabled="!ratio || failed" @click="emit('confirm', box)" />
+      </FormActions>
+    </template>
+  </AdaptiveModal>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/typography' as *;
+
+.crop-heading, .crop-controls { align-items: center; }
+.crop-heading { margin-bottom: $space-inline; }
+.crop-title { flex: 1; @include type-style('title'); color: #27272a; }
+.crop-title-dark { color: #eeeeef; }
+.crop-frame {
+  position: relative;
+  align-self: center;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background-color: $theme-page-light;
+  /* #ifdef WEB */
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  /* #endif */
+}
+.crop-frame-dark { background-color: $theme-page-dark; }
+.crop-image { position: absolute; pointer-events: none; background-color: #ffffff; }
+.crop-grid { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+.grid-columns, .grid-rows { position: absolute; border: 0 solid rgba(255,255,255,0.55); }
+.grid-columns { left: 33.333%; width: 33.333%; height: 100%; border-left-width: $space-hairline; border-right-width: $space-hairline; }
+.grid-rows { top: 33.333%; height: 33.333%; width: 100%; border-top-width: $space-hairline; border-bottom-width: $space-hairline; }
+.crop-controls { margin-top: $space-inline; min-height: $space-controlMin; }
+.crop-slider { flex: 1; min-width: 0; margin: 0 $space-inline; }
+.crop-caption { @include type-style('caption'); color: $theme-text-secondary-light; }
+.crop-caption-dark { color: $theme-text-secondary-dark; }
+.crop-error { @include type-style('body'); color: #df6573; }
+</style>
