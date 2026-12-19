@@ -6,6 +6,7 @@ export function pageDataSignature(keys: string[]) {
 }
 export function invalidatePageAfterWrite(path: string, method: string) {
   if (method === 'GET') return
+  if (method === 'DELETE' && path.startsWith('/wardrobe/draft-photos/')) return
   const root = path.split('?')[0].split('/')[1]
   if (root) revisions[root] = (revisions[root] || 0) + 1
   if (/^\/expense\/[^/]+\/device$/.test(path.split('?')[0])) revisions.device = (revisions.device || 0) + 1

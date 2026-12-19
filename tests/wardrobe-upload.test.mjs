@@ -31,7 +31,7 @@ async function fixture(t, editing = false) {
   const session = reactive({ token: 'fixture-owner' });
   const temporary = [], removed = [], choices = [], uploads = [], writes = [], previews = [];
   const row = { id: '9223372036854775807', name: '模拟衬衣', fileId: oldId };
-  const access = { expired: false };
+  const access = { expired: false, write: null };
   const env = {
     computed, ref, watch, nextTick, session, getCurrentInstance: () => ({ uid: 9 }), getCurrentPages: () => pages,
     currentPageAccess: () => access, unlockNavigationRevision: () => 0,
@@ -58,7 +58,7 @@ async function fixture(t, editing = false) {
       downloadFile(options) { previews.push(options.url); options.success({ statusCode: 200, tempFilePath: 'wxfile://tmp/preview.jpg' }); },
     },
     async request(path, method, body) {
-      if (method) { writes.push({ path, method, body }); return true; }
+      if (method) { writes.push({ path, method, body }); return access.write && method !== 'DELETE' ? access.write() : true; }
       if (path === '/wardrobe/categories') return [];
       if (path === '/wardrobe/items/' + row.id) return row;
       throw Error('未声明接口 ' + path);
@@ -71,13 +71,13 @@ async function fixture(t, editing = false) {
   load('services/attachments.ts', env, 'chooseAndUploadAttachment, uploadAttachment, authFileUrl');
   load('services/use-image-source.ts', env, 'useImageSource');
   load('services/records/page-scope.ts', env, 'createRecordScope');
-  load('pages/goods/services/wardrobe/photo.ts', env, 'renderPhoto, uploadPhoto, placePhoto');
+  load('pages/goods/services/wardrobe/photo.ts', env, 'renderPhoto, prepareCrop, releasePhoto, useDraftPhoto, placePhoto');
   const wardrobe = { ...env };
   load('pages/goods/services/wardrobe/contract.ts', wardrobe, 'seasons, itemPayload, flattenCategories, id');
   load('pages/goods/services/wardrobe/index.ts', wardrobe, 'itemDetail, fetchWardrobeCategories, saveItem');
   const { itemDetail, fetchWardrobeCategories, saveItem } = wardrobe;
   Object.assign(env, { itemDetail, fetchWardrobeCategories, saveItem });
-  effects.run(() => load('pages/goods/wardrobe-edit.uvue', env, 'form, formError, uploading, upload, save, photoSource, confirmCrop, closeCrop, cropSource, cropError'));
+  effects.run(() => load('pages/goods/wardrobe-edit.uvue', env, 'form, formError, preparing, upload, save, photo, retryUpload, removePhoto, photoSource, confirmCrop, closeCrop, cropSource, cropError'));
   fire('show'); await tick();
   env.form.value.name = '未保存的衣名';
   const path = 'wxfile://tmp/fixture.jpg';
@@ -91,7 +91,7 @@ for (const editing of [false, true]) test(`微信衣橱${editing ? '替换' : '�
   const f = await fixture(t, editing);
   const pending = f.upload();
   f.fire('hide'); await tick();
-  assert.equal(f.uploading.value, true);
+  assert.equal(f.preparing.value, true);
   if (editing) { f.select(); await tick(); assert.equal(f.uploads.length, 0); }
   f.fire('show');
   if (!editing) f.select();
@@ -110,31 +110,32 @@ for (const editing of [false, true]) test(`微信衣橱${editing ? '替换' : '�
   const request = f.uploads[0];
   assert.equal(request.url, '/api/file/upload');
   assert.equal(request.filePath, f.temporary[0]);
-  assert.match(request.filePath, /^wxfile:\/\/usr\/wardrobe-\d+\.jpg$/);
+  assert.match(request.filePath, /^wxfile:\/\/usr\/wardrobe-\d+-\d+\.jpg$/);
   assert.equal(request.name, 'file');
   assert.deepEqual(request.header, { Authorization: 'Bearer fixture-owner' });
   assert.deepEqual(request.formData, { bizType: 'wardrobe_item_cover' });
   f.succeed(); await pending; await confirming; await tick();
-  assert.deepEqual(f.removed, f.temporary);
-  assert.equal(f.uploading.value, false);
-  assert.equal(f.form.value.fileId, newId);
-  assert.equal(f.previews.at(-1), '/api/file/preview/' + newId);
-  assert.equal(f.photoSource.value, 'wxfile://tmp/preview.jpg');
+  assert.equal(f.preparing.value, false);
+  assert.equal(f.photo.value.fileId, newId);
+  assert.equal(f.previews.length, editing ? 1 : 0);
+  assert.equal(f.photoSource.value, f.temporary[0]);
   await f.save();
+  f.fire('unload');
+  assert.deepEqual(f.removed, f.temporary);
   assert.equal(f.writes.length, 1);
   assert.equal(f.writes[0].method, editing ? 'PUT' : 'POST');
   assert.equal(f.writes[0].body.name, '未保存的衣名');
   assert.equal(f.writes[0].body.fileId, newId);
 });
 
-test('取消选图静默退出，空文件、上传失败和无效附件保留原照片及草稿，可重新上传', async t => {
+test('取消选图静默退出，空文件、上传失败和无效附件保留本地预览及草稿，可重新上传', async t => {
   const f = await fixture(t, true);
   let pending = f.upload();
   f.fire('hide');
   f.choices.at(-1).fail({ errMsg: 'chooseMedia:fail cancel' });
   f.fire('show'); await pending;
   assert.equal(f.formError.value, '');
-  assert.equal(f.uploading.value, false);
+  assert.equal(f.preparing.value, false);
   pending = f.upload();
   f.choices.at(-1).success({ tempFiles: [] });
   await pending;
@@ -145,20 +146,27 @@ test('取消选图静默退出，空文件、上传失败和无效附件保留�
   assert.equal(f.form.value.fileId, oldId);
   assert.equal(f.uploads.length, 0);
   pending = f.upload(); f.select(); await pending;
+  await f.confirm();
   for (const fail of [() => f.uploads.at(-1).fail(), () => f.succeed('bad-id')]) {
-    pending = f.confirm(); await tick();
-    fail(); await pending;
-    assert.match(f.cropError.value, /重试/);
-    assert.equal(f.cropSource.value, f.path);
-    assert.equal(f.form.value.fileId, oldId);
+    fail(); await tick();
+    assert.match(f.photo.value.error, /重试/);
+    assert.equal(f.cropSource.value, '');
+    assert.equal(f.photoSource.value, f.temporary[0]);
     assert.equal(f.form.value.name, '未保存的衣名');
-    assert.equal(f.uploading.value, false);
+    assert.equal(f.photo.value.uploading, false);
+    await f.save();
+    assert.deepEqual(f.writes, []);
+    void f.retryUpload();
+    await f.retryUpload();
   }
-  pending = f.confirm(); await tick();
-  f.succeed(); await pending;
+  assert.equal(f.uploads.length, 3);
+  f.succeed(); await tick();
+  assert.equal(f.photo.value.error, '');
+  assert.equal(f.photo.value.fileId, newId);
+  f.removePhoto();
+  f.fire('unload');
   assert.deepEqual(f.removed, f.temporary);
-  assert.equal(f.formError.value, '');
-  assert.equal(f.form.value.fileId, newId);
+  assert.deepEqual(f.writes.map(row => row.path), ['/wardrobe/draft-photos/' + newId]);
 });
 
 for (const change of ['离页后返回', '卸载', '切换账号', '权限过期']) test(`微信选图时${change}，迟到的选择不再上传`, async t => {
@@ -174,22 +182,76 @@ for (const change of ['离页后返回', '卸载', '切换账号', '权限过期
   assert.equal(f.uploads.length, 0);
   assert.equal(f.cropSource.value, '');
   await pending;
-  assert.equal(f.uploading.value, false);
+  assert.equal(f.preparing.value, false);
 });
 
-test('网络上传期间离页，迟到的照片不能覆盖下一次选择', async t => {
-  const f = await fixture(t, true);
+async function stagePhoto(f) {
   const chosen = f.upload(); f.select(); await chosen;
-  const pending = f.confirm(); await tick();
-  f.fire('hide'); await pending;
+  await f.confirm();
+  assert.equal(f.cropSource.value, '');
+  assert.equal(f.photo.value.uploading, true);
+}
+
+test('临时切后台保留上传，换图后乱序完成只清理旧草稿，卸载清理新草稿', async t => {
+  const f = await fixture(t, true);
+  await stagePhoto(f);
+  f.fire('hide');
   f.fire('show');
-  const retry = f.upload();
+  assert.equal(f.photo.value.uploading, true);
+  await stagePhoto(f);
+  const latest = '33333333-3333-4333-8333-333333333333';
+  f.succeed(latest); await tick();
+  f.uploads[0].success({ statusCode: 200, data: { code: 0, message: null, data: { id: newId } } });
+  await tick();
+  assert.equal(f.photo.value.fileId, latest);
+  assert.deepEqual(f.writes.map(row => row.path), ['/wardrobe/draft-photos/' + newId]);
+  f.fire('unload');
+  assert.deepEqual(f.writes.map(row => row.path), [newId, latest].map(id => '/wardrobe/draft-photos/' + id));
+  assert.deepEqual(f.removed, f.temporary);
+});
+
+for (const action of ['卸载', '移除', '换账号']) test('上传期间' + action + '，迟到的附件仅在原账号下清理', async t => {
+  const f = await fixture(t, true);
+  await stagePhoto(f);
+  if (action === '移除') f.removePhoto();
+  if (action === '换账号') f.session.token = 'fixture-other';
+  if (action === '卸载') f.fire('unload');
   f.succeed(); await tick();
-  assert.equal(f.form.value.fileId, oldId);
-  assert.equal(f.uploading.value, true);
-  f.select(); await retry;
-  const confirming = f.confirm(); await tick(); f.succeed(); await confirming;
-  assert.equal(f.form.value.fileId, newId);
+  assert.equal(f.photo.value, null);
+  assert.deepEqual(f.removed, f.temporary);
+  assert.deepEqual(f.writes.map(row => row.path), action === '换账号' ? [] : ['/wardrobe/draft-photos/' + newId]);
+});
+
+for (const success of [true, false]) test('保存中卸载，等待保存' + (success ? '成功后保留' : '失败后删除') + '附件', async t => {
+  const f = await fixture(t);
+  await stagePhoto(f);
+  f.succeed(); await tick();
+  let complete;
+  f.access.write = () => new Promise((resolve, reject) => { complete = () => success ? resolve(true) : reject(Error('模拟失败')); });
+  const pending = f.save();
+  f.fire('unload');
+  assert.equal(f.writes.length, 1);
+  complete(); await pending;
+  assert.deepEqual(f.writes.map(row => row.method), success ? ['POST'] : ['POST', 'DELETE']);
+});
+
+test('已上传后重新裁剪，保存失败保留当前照片供重试', async t => {
+  const f = await fixture(t, true);
+  await stagePhoto(f);
+  f.succeed(); await tick();
+  f.cropSource.value = f.photoSource.value;
+  await f.confirm();
+  assert.equal(f.writes[0].path, '/wardrobe/draft-photos/' + newId);
+  const latest = '33333333-3333-4333-8333-333333333333';
+  f.succeed(latest); await tick();
+  f.access.write = () => Promise.reject(Error('模拟失败'));
+  await f.save();
+  assert.equal(f.photo.value.fileId, latest);
+  f.access.write = null;
+  await f.save();
+  f.fire('unload');
+  assert.deepEqual(f.writes.map(row => row.method), ['DELETE', 'PUT', 'PUT']);
+  assert.deepEqual(f.removed, f.temporary);
 });
 
 test('新选照片可保留整张，原图上传不创建裁剪文件', async t => {
@@ -198,8 +260,10 @@ test('新选照片可保留整张，原图上传不创建裁剪文件', async t 
   const saving = f.confirmCrop();
   assert.equal(f.uploads[0].filePath, f.path);
   assert.deepEqual(f.temporary, []);
-  f.succeed(); await saving;
-  assert.equal(f.form.value.fileId, newId);
+  f.succeed(); await saving; await tick();
+  assert.equal(f.photo.value.fileId, newId);
+  f.fire('unload');
+  assert.deepEqual(f.removed, []);
 });
 
 test('竖图上下拖动和放大到边缘时裁剪框仍然铺满', async t => {

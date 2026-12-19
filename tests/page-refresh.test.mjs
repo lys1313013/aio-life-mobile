@@ -152,3 +152,11 @@ test('支出关联写入刷新设备页，设备变更刷新支出关联名称',
   state.invalidatePageAfterWrite('/device/9223372036854775805', 'PUT')
   assert.notEqual(state.pageDataSignature(['expense']), beforeExpense)
 })
+
+test('清理未绑定衣物照片不刷新列表，保存衣物仍刷新', () => {
+  const before = state.pageDataSignature(['wardrobe'])
+  state.invalidatePageAfterWrite('/wardrobe/draft-photos/22222222-2222-4222-8222-222222222222', 'DELETE')
+  assert.equal(state.pageDataSignature(['wardrobe']), before)
+  state.invalidatePageAfterWrite('/wardrobe/items/55', 'PUT')
+  assert.notEqual(state.pageDataSignature(['wardrobe']), before)
+})

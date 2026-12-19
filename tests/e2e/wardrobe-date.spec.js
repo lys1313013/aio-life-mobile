@@ -32,7 +32,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.goto('/#/pages/goods/wardrobe');
     await expect(page.getByText('暂无衣物', { exact: true })).toBeVisible();
     for (const [index, name] of ['直筒牛仔裤', '微喇牛仔裤'].entries()) {
-      await button('新增衣物').click();
+      await button('新增').click();
       await page.getByRole('textbox', { name: '名称', exact: true }).fill(name);
       await button('衣物分类').click();
       await button('下装 / 牛仔裤').click();

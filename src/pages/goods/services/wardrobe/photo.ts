@@ -1,3 +1,7 @@
+import { ref } from 'vue';
+import { apiUrl, request } from '../../../../services/api.ts';
+import { isAttachmentKey } from '../../../../services/contract.ts';
+import { session } from '../../../../services/session.ts';
 import { uploadAttachment } from '../../../../services/attachments.ts';
 
 // 以裁剪框的宽、高为单位，预览和导出共用同一张图的位置，屏幕旋转不改变取景。
@@ -38,30 +42,112 @@ export async function renderPhoto(component: any, id: string, source: string, bo
   return data;
 }
 
-export async function uploadPhoto(data: string, current: () => boolean) {
-  const fields = { bizType: 'wardrobe_item_cover' };
+let sequence = 0;
+export async function prepareCrop(data: string): Promise<string> {
   // #ifdef WEB
-  // H5 的 uploadFile 可直接将 Data URL 转为带正确扩展名的 File。
-  return uploadAttachment('/file/upload', data, fields);
+  return data;
   // #endif
   // #ifndef WEB
-  const name = '/wardrobe-' + Date.now() + (data.startsWith('data:image/png') ? '.png' : '.jpg');
+  const name = '/wardrobe-' + Date.now() + '-' + (++sequence) + (data.startsWith('data:image/png') ? '.png' : '.jpg');
   // #ifdef MP-WEIXIN
   const path = uni.env.USER_DATA_PATH + name;
   // #endif
   // #ifdef APP
   const path = uni.env.CACHE_PATH + name;
   // #endif
-  const fs = uni.getFileSystemManager();
-  try {
-    await new Promise<void>((resolve, reject) => fs.writeFile({
-      filePath: path, data: uni.base64ToArrayBuffer(data.split(',')[1]),
-      success: () => resolve(), fail: () => reject(Error('无法生成裁剪照片，请重试')),
-    }));
-    if (!current()) throw Error('页面已变化，请重新选择');
-    return await uploadAttachment('/file/upload', path, fields);
-  } finally {
-    fs.unlink({ filePath: path, fail: () => {} });
-  }
+  await new Promise<void>((resolve, reject) => uni.getFileSystemManager().writeFile({
+    filePath: path, data: uni.base64ToArrayBuffer(data.split(',')[1]),
+    success: () => resolve(), fail: () => { releasePhoto(path, true); reject(Error('无法生成裁剪照片，请重试')); },
+  }));
+  return path;
   // #endif
+}
+
+export function releasePhoto(path: string, cropped = false) {
+  // #ifdef WEB
+  if (path.startsWith('blob:')) URL.revokeObjectURL(path);
+  // #endif
+  // #ifndef WEB
+  if (cropped) uni.getFileSystemManager().unlink({ filePath: path, fail: () => {} });
+  // #endif
+}
+
+type DraftPhoto = {
+  path: string; cropped: boolean; owner: string; fileId: string;
+  uploading: boolean; error: string; state: 'draft' | 'saving' | 'saved';
+};
+
+// 每张照片单独跟踪。换图或退出后仍接收上传结果，拿到文件 ID 才能清理。
+export function useDraftPhoto() {
+  const photo = ref<DraftPhoto | null>(null);
+
+  function discard(item: DraftPhoto, closingDocument = false) {
+    if (!item.fileId || item.state !== 'draft' || item.owner !== session.token) return;
+    const path = '/wardrobe/draft-photos/' + item.fileId;
+    // #ifdef WEB
+    // 关闭标签页或刷新文档时，浏览器可能中止普通请求。页面内返回仍用统一请求。
+    if (closingDocument) {
+      void fetch(apiUrl(path), {
+        method: 'DELETE', keepalive: true, credentials: 'omit', redirect: 'error',
+        headers: { Authorization: 'Bearer ' + item.owner },
+      }).catch(() => {});
+      return;
+    }
+    // #endif
+    void request(path, 'DELETE').catch(() => {
+      // 网络中断时，服务端的未绑定附件过期任务仍会回收。
+      if (item.owner === session.token) uni.showToast({ title: '照片清理失败，将由系统稍后回收', icon: 'none' });
+    });
+  }
+
+  function clear(closingDocument = false) {
+    const item = photo.value;
+    photo.value = null;
+    if (!item) return;
+    if (!item.uploading) releasePhoto(item.path, item.cropped);
+    discard(item, closingDocument);
+  }
+
+  async function send() {
+    const item = photo.value;
+    if (!item || item.uploading || item.fileId || item.owner !== session.token) return;
+    item.error = '';
+    item.uploading = true;
+    try {
+      const file = await uploadAttachment('/file/upload', item.path, { bizType: 'wardrobe_item_cover' });
+      if (!isAttachmentKey(file.id)) throw Error('照片上传结果异常，请重试');
+      item.fileId = file.id;
+    } catch (error) {
+      item.error = error.name === 'SyntaxError' ? '照片上传失败，请重试' : error.message || '照片上传失败，请重试';
+    } finally {
+      item.uploading = false;
+      if (item !== photo.value) {
+        releasePhoto(item.path, item.cropped);
+        discard(item);
+      }
+    }
+  }
+
+  function stage(path: string, cropped: boolean) {
+    clear();
+    photo.value = { path, cropped, owner: session.token, fileId: '', uploading: false, error: '', state: 'draft' };
+    void send();
+  }
+
+  // 保存响应可能晚于页面卸载。成功移交给衣物，失败且已退出才清理。
+  async function commit(write: () => Promise<unknown>) {
+    const item = photo.value;
+    if (item) item.state = 'saving';
+    try {
+      await write();
+      if (item) item.state = 'saved';
+    } catch (error) {
+      if (item) {
+        item.state = 'draft';
+        if (item !== photo.value) discard(item);
+      }
+      throw error;
+    }
+  }
+  return { photo, stage, clear, send, commit };
 }
