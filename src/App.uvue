@@ -166,10 +166,6 @@ onHide(invalidateUnlocks)
 :global(.aio-theme-transition::view-transition-new(root)) { z-index: 2; }
 :global(.aio-theme-transition-dark::view-transition-old(root)) { z-index: 2; }
 :global(.aio-theme-transition-dark::view-transition-new(root)) { z-index: 1; }
-// 快照捕获最终的开关状态，避免把滑块的初始帧冻结在新主题中。
-:global(.aio-theme-transition .mobile-switch-track),
-:global(.aio-theme-transition .mobile-switch-thumb) { transition: none !important; }
-:global(.aio-theme-transition .mobile-switch-disabled) { opacity: 1 !important; }
 page { min-height: 100%; }
 // 框架自带的导航仍负责路由。原生栏有内联尺寸和底部安全区，视觉层只计算一次。
 :global(.uni-tabbar) {

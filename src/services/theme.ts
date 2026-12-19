@@ -50,6 +50,34 @@ export function tabIconPath(path: string, dark: boolean): string {
 type WindowTheme = { dark: boolean; navigation: boolean; background: boolean }
 let windowThemes = new WeakMap<object, WindowTheme>()
 
+// iPhone 录屏中，同一页的深浅色交替间隔可达 1.1 秒。只合并微信的外观通知，
+// 首屏读取和用户手动选择保持同步，避免每次通知都重绘页面并回写原生窗口。
+function listenForIosWeixinTheme(apply: (appearance: ThemeAppearance) => void) {
+  const settleMs = 1250
+  let hidden = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function schedule() {
+    if (hidden) return
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      const current = uni.getAppBaseInfo().theme
+      if ((current === 'light' || current === 'dark') && current !== theme.system) {
+        apply(current)
+      }
+    }, settleMs)
+  }
+  uni.onAppHide(() => {
+    hidden = true
+    clearTimeout(timer)
+  })
+  uni.onAppShow(() => {
+    if (!hidden) return
+    hidden = false
+    schedule()
+  })
+  uni.onThemeChange(schedule)
+}
+
 function applyWindowTheme(dark: boolean, backgroundColor: string) {
   const pages = getCurrentPages()
   const page = pages[pages.length - 1]
@@ -150,14 +178,21 @@ export function initializeTheme() {
   runtime.apply()
   // #endif
   // #ifndef APP
-  uni.onThemeChange((event) => {
+  function applyHostTheme(appearance: ThemeAppearance) {
     // #ifdef MP-WEIXIN
     // 宿主切换主题可能重置缓存窗口的原生颜色，手动主题也须重新覆盖。
-    if (theme.system !== event.theme) windowThemes = new WeakMap()
+    if (theme.system !== appearance) windowThemes = new WeakMap()
     // #endif
-    theme.system = event.theme
+    theme.system = appearance
     runtime.apply()
-  })
+  }
+  // #ifdef MP-WEIXIN
+  if (uni.getDeviceInfo().platform === 'ios') {
+    listenForIosWeixinTheme(applyHostTheme)
+    return
+  }
+  // #endif
+  uni.onThemeChange(event => applyHostTheme(event.theme))
   // #endif
   // #ifdef APP
   uni.onOsThemeChange((event) => {

@@ -1,8 +1,8 @@
 const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures.js');
 const { retainedProfilePages } = require('./profile-navigation');
-const themeColors = require('../../src/theme.json');
-const darkSwitchColor = `rgb(${themeColors.dark.switchActiveColor.slice(1).match(/.{2}/g).map(value => parseInt(value, 16)).join(', ')})`;
+const { waitForMotion } = require('./support/motion');
+const themeButton = page => page.getByRole('button', { name: /^切换到[深浅]色模式$/ });
 
 async function setup(page) {
   const state = { unread: 3, failUnread: false, profile: { id: '9223372036854775807', accountUsername: 'fixture', nickname: '测试用户', email: 'fixture@example.com', introduction: '测试简介', avatarFileId: null }, binds: [], writes: [], verifications: [], failSave: false, failList: false, failDelete: false, expired: false, delay: 0 };
@@ -29,7 +29,7 @@ async function setup(page) {
     }
     if (path === '/api/userbinds') {
       const body = route.request().postDataJSON(); state.writes.push({ path, method, data: body });
-      if (state.delay) await new Promise(resolve => setTimeout(resolve, state.delay));
+      await state.bindSavePending;
       if (state.failSave) return route.fulfill({ json: { code: 1, message: '保存失败，请重试' } });
       if (method === 'POST') state.binds.push({ ...body, id: '9223372036854775806' });
       else Object.assign(state.binds.find(item => item.id === body.id), body);
@@ -76,7 +76,7 @@ async function captureThemeMotion(page, snapshot, path) {
       const effect = document.getAnimations().find(item => item.effect?.pseudoElement === pseudoElement).effect;
       return { clipPath: effect.getKeyframes().map(frame => frame.clipPath), duration: effect.getTiming().duration };
     }, snapshot);
-    await expect(page.getByRole('switch', { name: '深色模式', exact: true })).toHaveCSS('opacity', '1');
+    await expect(themeButton(page)).toHaveCSS('opacity', '1');
     await page.screenshot({ path, fullPage: true });
     return frames;
   } finally {
@@ -113,25 +113,41 @@ for (const width of [390, 768, 1440]) {
         await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
       }
       await expect(page.getByRole('switch', { name: '深色模式', exact: true })).toHaveCount(0);
+      const toggle = themeButton(page);
+      const selected = system === 'dark' ? '浅色' : '深色';
+      const forward = '切换到' + selected + '模式';
+      const reverse = system === 'dark' ? '切换到深色模式' : '切换到浅色模式';
+      await expect(toggle).toHaveAccessibleName(forward);
+      await expect(toggle.locator('.category-icon-image')).toBeVisible();
+      await expect(toggle).toHaveCSS('width', '44px');
+      await expect(toggle).toHaveCSS('height', '44px');
+      const scanner = page.getByRole('button', { name: '扫码登录', exact: true });
+      await expect(scanner).toBeVisible();
+      await expect(scanner).toHaveCSS('width', '44px');
+      await expect(scanner).toHaveCSS('height', '44px');
+      const themeBox = await toggle.boundingBox(), scanBox = await scanner.boundingBox();
+      expect(themeBox.x + themeBox.width).toBeLessThanOrEqual(scanBox.x);
+      expect(themeBox.y).toBe(scanBox.y);
+      await expect(page.locator('.navigation-title:visible')).toHaveCount(0);
+      await waitForMotion(page);
       await page.screenshot({ path: `test-results/profile-shortcuts-${width}-${system}.png`, fullPage: true });
       await page.getByRole('button', { name: '设置', exact: true }).click();
       for (const name of ['反馈', '关于', '退出登录']) {
         await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
       }
-      const darkModeSwitch = page.getByRole('switch', { name: '深色模式', exact: true });
-      await expect(darkModeSwitch).toHaveAttribute('aria-checked', String(system === 'dark'));
-      // 未手动选择前跟随系统；开关始终显示当前实际主题。
-      await page.emulateMedia({ colorScheme: system === 'dark' ? 'light' : 'dark' });
-      await expect(darkModeSwitch).toHaveAttribute('aria-checked', String(system !== 'dark'));
-      await page.emulateMedia({ colorScheme: system });
-      await expect(darkModeSwitch).toHaveAttribute('aria-checked', String(system === 'dark'));
-      if (system === 'dark') {
-        await expect(darkModeSwitch.locator('.mobile-switch-track')).toHaveCSS('background-color', darkSwitchColor);
-      }
+      await expect(page.getByText('深色模式', { exact: true })).toHaveCount(0);
+      await expect(page.getByRole('switch', { name: '深色模式' })).toHaveCount(0);
+      await waitForMotion(page);
       await page.screenshot({ path: `test-results/settings-center-${width}-${system}.png`, fullPage: true });
-      const selected = system === 'dark' ? '浅色' : '深色';
+      await page.getByRole('button', { name: '返回', exact: true }).click();
+      await waitForMotion(page);
+      // 首次手动切换前跟随系统，按钮名称和图标表示下一次操作。
+      await page.emulateMedia({ colorScheme: system === 'dark' ? 'light' : 'dark' });
+      await expect(toggle).toHaveAccessibleName(reverse);
+      await page.emulateMedia({ colorScheme: system });
+      await expect(toggle).toHaveAccessibleName(forward);
       const bg = selected === '深色' ? 'rgb(17, 18, 21)' : 'rgb(240, 242, 245)';
-      await darkModeSwitch.click();
+      await toggle.click();
       const snapshot = selected === '深色' ? '::view-transition-old(root)' : '::view-transition-new(root)';
       const frames = await captureThemeMotion(page, snapshot, `test-results/theme-transition-${width}-${system}.png`);
       expect(frames.duration).toBe(800);
@@ -139,23 +155,22 @@ for (const width of [390, 768, 1440]) {
       expect(collapsed).toEqual(selected === '深色' ? [false, true] : [true, false]);
       // Chromium 会把纵向零坐标序列化为 0% 或 0px；两者均是右上角。
       for (const frame of frames.clipPath) expect(frame).toMatch(new RegExp(`at ${width}px 0(?:px|%)\\)$`));
-      await expect(darkModeSwitch).toBeEnabled();
+      await expect(toggle).toBeEnabled();
       await expect(page.locator('html')).not.toHaveClass(/aio-theme-transition/);
-      await expect(darkModeSwitch).toHaveAttribute('aria-checked', String(selected === '深色'));
+      await expect(toggle).toHaveAccessibleName(reverse);
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect(page.locator('.tab-page').last()).toHaveCSS('background-color', bg);
       await expect(page.locator('.page-navigation').last()).toHaveCSS('background-color', bg);
       // 不离开页面连续往返：第二次必须原路倒放，不能换圆心再做一次展开。
-      await darkModeSwitch.click();
+      await toggle.click();
       const reverseSnapshot = selected === '深色' ? '::view-transition-new(root)' : '::view-transition-old(root)';
       const reverseFrames = await captureThemeMotion(page, reverseSnapshot, `test-results/theme-transition-return-${width}-${system}.png`);
       expect(reverseFrames.clipPath).toEqual([...frames.clipPath].reverse());
-      await expect(darkModeSwitch).toBeEnabled();
-      await expect(darkModeSwitch).toHaveAttribute('aria-checked', String(system === 'dark'));
-      await darkModeSwitch.click();
-      await expect(darkModeSwitch).toBeEnabled();
-      await expect(darkModeSwitch).toHaveAttribute('aria-checked', String(selected === '深色'));
-      await page.getByRole('button', { name: '返回', exact: true }).last().click();
+      await expect(toggle).toBeEnabled();
+      await expect(toggle).toHaveAccessibleName(forward);
+      await toggle.click();
+      await expect(toggle).toBeEnabled();
+      await expect(toggle).toHaveAccessibleName(reverse);
       const bar = page.getByRole('navigation', { name: '底部导航' });
       await expect(bar).toHaveCSS('background-color', selected === '深色' ? 'rgba(30, 30, 30, 0.34)' : 'rgba(255, 255, 255, 0.34)');
       await expect(bar.locator('[aria-current="page"]')).toHaveText('我');
@@ -185,23 +200,22 @@ for (const width of [390, 768, 1440]) {
       await expect(page.getByText('账号与安全', { exact: true })).toBeVisible();
       await page.getByRole('button', { name: '返回', exact: true }).last().click();
       await page.reload();
+      await expect(toggle).toHaveAccessibleName(reverse);
       await page.getByRole('button', { name: '设置', exact: true }).click();
-      await expect(darkModeSwitch).toHaveAttribute('aria-checked', String(selected === '深色'));
       await expect(page.locator('.tab-page').last()).toHaveCSS('background-color', bg);
       await page.getByRole('button', { name: '返回', exact: true }).last().click();
       await page.locator('uni-tabbar').getByText('时迹', { exact: true }).click();
       await expect(page.locator('.tab-page').last()).toHaveCSS('background-color', bg);
       await page.locator('uni-tabbar').getByText('我', { exact: true }).click();
-      await page.getByRole('button', { name: '设置', exact: true }).click();
       await page.emulateMedia({ reducedMotion: 'reduce' });
-      await darkModeSwitch.click();
-      await expect(darkModeSwitch).toBeEnabled();
-      await expect(darkModeSwitch).toHaveAttribute('aria-checked', String(system === 'dark'));
+      await toggle.click();
+      await expect(toggle).toBeEnabled();
+      await expect(toggle).toHaveAccessibleName(forward);
       await expect(page.locator('html')).not.toHaveClass(/aio-theme-transition/);
       await expect(page.locator('.tab-page').last()).toHaveCSS('background-color', system === 'dark' ? 'rgb(17, 18, 21)' : 'rgb(240, 242, 245)');
       // 手动选择保存后，系统主题变化不覆盖用户选择。
       await page.emulateMedia({ colorScheme: system === 'dark' ? 'light' : 'dark' });
-      await expect(darkModeSwitch).toHaveAttribute('aria-checked', String(system === 'dark'));
+      await expect(toggle).toHaveAccessibleName(forward);
       await expect(page.locator('.tab-page').last()).toHaveCSS('background-color', system === 'dark' ? 'rgb(17, 18, 21)' : 'rgb(240, 242, 245)');
       expect(errors).toEqual([]);
     });
@@ -247,10 +261,17 @@ test('绑定加载失败重试、新增失败重试、编辑留空保留凭证�
   await expect(page.locator('uni-toast').getByText('验证成功 · fixture-github', { exact: true })).toBeVisible();
   expect(state.verifications).toEqual([{ platform: 'github', platformUsername: 'fixture-github', accessToken: 'fake-token-for-test' }]);
   expect(state.writes).toHaveLength(0);
-  state.failSave = true; state.delay = 250;
-  await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.getByRole('button', { name: '保存', exact: true })).toHaveAttribute('aria-busy', 'true');
-  await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
+  state.failSave = true;
+  let releaseSave;
+  state.bindSavePending = new Promise(resolve => { releaseSave = resolve; });
+  const save = page.getByRole('button', { name: '保存', exact: true });
+  try {
+    await save.click();
+    await expect(save).toHaveAttribute('aria-busy', 'true');
+    await expect(save).toBeDisabled();
+  } finally {
+    releaseSave();
+  }
   await expect(page.getByRole('alert')).toContainText('保存失败');
   await expect(page.locator('[aria-label="账号或用户名"] input')).toHaveValue('fixture-github');
   state.failSave = false;
@@ -265,7 +286,7 @@ test('绑定加载失败重试、新增失败重试、编辑留空保留凭证�
   const unbind = page.getByRole('button', { name: '解除GitHub绑定', exact: true });
   const dialog = page.getByRole('dialog', { name: '解除账号绑定', exact: true });
   const cancel = dialog.getByRole('button', { name: '取消', exact: true });
-  const confirm = dialog.getByRole('button', { name: '解除绑定', exact: true });
+  const confirm = dialog.getByRole('button', { name: '确定', exact: true });
   const deletes = () => state.writes.filter(item => item.method === 'DELETE');
   await unbind.click();
   await expect(dialog).toContainText('GitHub（changed-github）');

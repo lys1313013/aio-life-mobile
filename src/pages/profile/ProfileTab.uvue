@@ -9,7 +9,16 @@ import AppIcon from '../../components/AppIcon.uvue'
 // #ifndef MP-WEIXIN
 import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
 // #endif
-import { isDark, themeClass } from '../../services/theme.ts'
+import { isDark, setThemeMode, themeClass, type ThemeAppearance } from '../../services/theme.ts'
+import spacing from '../../styles/spacing.json'
+import { themeTransitionDuration } from './theme-transition.ts'
+import { useWeixinThemeReveal } from './weixin-theme-reveal.ts'
+// #ifdef MP-WEIXIN
+import { secondaryLock } from '../../services/secondary-lock.ts'
+// #endif
+// #ifndef MP-WEIXIN
+import { animateThemeChange } from './theme-transition.ts'
+// #endif
 import { useTabPanel } from '../../services/tab-window.ts'
 const tab = useTabPanel('pages/profile/index')
 const { refreshTheme, onShow, onHide, onUnload } = tab
@@ -18,7 +27,15 @@ import { nextTick, computed, ref, watch } from 'vue'
 import PageHeader from '../../components/PageHeader.uvue'
 import { fetchUser, request } from '../../services/api.ts'
 import { restoreSession, session } from '../../services/session.ts'
-import { scanWithCamera, rememberScanResult, clearScanResult } from '../../services/scan-camera.ts'
+import { rememberScanResult, clearScanResult } from '../../services/scan-camera.ts'
+// #ifndef WEB
+import { scanWithCamera } from '../../services/scan-camera.ts'
+// #endif
+// #ifdef WEB
+import WebScanCamera from '../../components/WebScanCamera.uvue'
+const webCamera = ref<InstanceType<typeof WebScanCamera> | null>(null)
+const scanWithCamera = () => webCamera.value!.scan()
+// #endif
 
 const shortcutLinks = [
   { title: '消息中心', path: '/pages/messages/index', icon: 'ant-design:message-outlined', message: true },
@@ -34,6 +51,42 @@ const preferenceLinks = [
 
 function openPage(name: string) {
   uni.navigateTo({ url: name.startsWith('/') ? name : '/pages/profile-settings/' + name })
+}
+const actionsWidth = spacing.controlMin * 2
+const themeChanging = ref(false)
+const { revealMode, revealTheme, finishReveal } = useWeixinThemeReveal()
+const revealStyle = { '--profile-theme-duration': themeTransitionDuration + 'ms' }
+// #ifdef MP-WEIXIN
+watch(() => secondaryLock.visible, locked => { if (locked) finishReveal() }, { flush: 'sync' })
+// #endif
+const themeLayers = computed(() => {
+  // 微信在深色正文上展开或收起浅色副本，保持正文和滚动位置不变。
+  const appearance: ThemeAppearance = revealMode.value || isDark.value ? 'dark' : 'light'
+  const live = { id: 'live', preview: false, appearance }
+  return revealMode.value ? [live, { id: 'preview', preview: true, appearance: 'light' as const }] : [live]
+})
+let profileScrollTop = 0
+function scrollProfile(event: { detail: { scrollTop: number } }) {
+  profileScrollTop = Math.max(0, event.detail.scrollTop)
+  onTabScroll(event)
+}
+async function changeTheme() {
+  if (!visible || themeChanging.value) return
+  const appearance = isDark.value ? 'light' : 'dark'
+  const update = () => setThemeMode(appearance)
+  themeChanging.value = true
+  try {
+    // #ifdef MP-WEIXIN
+    await revealTheme(appearance, update)
+    // #endif
+    // #ifndef MP-WEIXIN
+    await animateThemeChange(update)
+    // #endif
+  } catch (error) {
+    uni.showToast({ title: error.message || '切换失败，请重试', icon: 'none' })
+  } finally {
+    themeChanging.value = false
+  }
 }
 const scanning = ref(false)
 let scanUnloaded = false
@@ -80,6 +133,12 @@ let loadTask: Promise<void> | null = null
 let visible = false
 let revision = 0
 function suspend() {
+  // #ifdef WEB
+  webCamera.value?.cancel()
+  // #endif
+  // #ifdef MP-WEIXIN
+  finishReveal()
+  // #endif
   revision++
   loadTask = null
   loading.value = false
@@ -158,21 +217,30 @@ async function loadUnread() {
 
 <template>
   <TabPage page-path="pages/profile/index">
-  <view class="tab-page" :class="themeClass('tab-page')">
-    <!-- #ifndef WEB -->
-    <PageHeader title="" :actions-min-width="44">
+  <view v-for="layer in themeLayers" :key="layer.id" class="tab-page"
+    :class="{ 'tab-page-dark': layer.appearance === 'dark', 'profile-theme-overlay': layer.preview, 'profile-theme-overlay-closing': layer.preview && isDark }"
+    :aria-hidden="layer.preview || undefined"
+    :style="layer.preview ? revealStyle : {}"
+    @animationend.self="layer.preview && finishReveal()"
+  >
+    <PageHeader title="" :actions-min-width="actionsWidth" :appearance="layer.appearance">
       <template #actions>
+        <button hover-class="none" role="button" class="profile-icon-button"
+          :aria-label="layer.appearance === 'dark' ? '切换到浅色模式' : '切换到深色模式'"
+          :disabled="themeChanging" @click="changeTheme">
+          <AppIcon :name="layer.appearance === 'dark' ? 'lucide:sun' : 'lucide:moon'" :appearance="layer.appearance" />
+        </button>
         <button hover-class="none" role="button" class="profile-icon-button" aria-label="扫码登录" :disabled="scanning" :loading="scanning" @click="startScan">
-          <AppIcon name="lucide:scan-line" />
+          <AppIcon name="lucide:scan-line" :appearance="layer.appearance" />
         </button>
       </template>
     </PageHeader>
-    <!-- #endif -->
     <scroll-view
       scroll-y
       class="tab-scroll ui-tab-scroll"
-      @scroll="onTabScroll"
-      :refresher-enabled="true"
+      :scroll-top="layer.preview ? profileScrollTop : 0"
+      @scroll="!layer.preview && scrollProfile($event)"
+      :refresher-enabled="!layer.preview"
       :refresher-triggered="refreshing"
       refresher-background="transparent"
       :refresher-default-style="refreshTheme"
@@ -183,11 +251,11 @@ async function loadUnread() {
         <view
           v-if="errorText"
           class="state-card"
-          :class="themeClass('state-card')"
+          :class="themeClass('state-card', layer.appearance)"
           ><text
             class="error-text"
             role="alert"
-            :class="themeClass('error-text')"
+            :class="themeClass('error-text', layer.appearance)"
             >{{ errorText }}</text
           ><button hover-class="none" role="button" class="text-action" @click="load"><text :class="buttonLabelClasses(['text-action'])">重试账户信息</text></button></view
         >
@@ -197,61 +265,64 @@ async function loadUnread() {
             class="profile-avatar"
             :src="publicImageUrl(user.avatarUrl)"
             mode="aspectFill"
-            :class="themeClass('profile-avatar')"
+            :class="themeClass('profile-avatar', layer.appearance)"
           />
           <view
             v-else
             class="profile-avatar"
-            :class="themeClass('profile-avatar')"
-            ><text class="avatar-letter" :class="themeClass('avatar-letter')">{{
+            :class="themeClass('profile-avatar', layer.appearance)"
+            ><text class="avatar-letter" :class="themeClass('avatar-letter', layer.appearance)">{{
               user.name.slice(0, 1)
             }}</text></view
           >
           <view class="profile-details">
-          <text class="profile-name" :class="themeClass('profile-name')">{{
+          <text class="profile-name" :class="themeClass('profile-name', layer.appearance)">{{
             user.name
           }}</text>
           <text
             v-if="user.introduction"
             class="profile-intro"
-            :class="themeClass('profile-intro')"
+            :class="themeClass('profile-intro', layer.appearance)"
             >{{ user.introduction }}</text
           >
           </view>
-          <AppIcon name="ant-design:right-outlined" :size="16" />
+          <AppIcon :appearance="layer.appearance" name="ant-design:right-outlined" :size="16" />
         </button>
         <view
           v-else-if="loading"
           class="profile-loading"
           ><ContentSkeleton variant="profile-row" label="正在加载个人资料" /></view
         >
-        <view class="profile-shortcuts ui-pad-card" :class="themeClass('profile-shortcuts')">
+        <view class="profile-shortcuts ui-pad-card" :class="themeClass('profile-shortcuts', layer.appearance)">
           <button hover-class="none" v-for="entry in shortcutLinks" :key="entry.path" role="button" class="shortcut-button" :aria-label="entry.title" @click="openPage(entry.path)">
             <view class="shortcut-icon-anchor">
-              <AppIcon :name="entry.icon" :size="24" :color="isDark ? '#e2e4e9' : '#3f3f46'" />
+              <AppIcon :name="entry.icon" :size="24" :color="layer.appearance === 'dark' ? '#e2e4e9' : '#3f3f46'" />
               <text v-if="entry.message && unreadCount > 0" class="unread-badge" :aria-label="unreadCount + '条未读消息'">{{ unreadLabel }}</text>
             </view>
-            <text class="shortcut-label" :class="themeClass('shortcut-label')">{{ entry.title }}</text>
+            <text class="shortcut-label" :class="themeClass('shortcut-label', layer.appearance)">{{ entry.title }}</text>
           </button>
         </view>
         <view v-if="unreadError" class="unread-error ui-mt-section">
-          <text class="error-text" role="alert" :class="themeClass('error-text')">{{ unreadError }}</text>
+          <text class="error-text" role="alert" :class="themeClass('error-text', layer.appearance)">{{ unreadError }}</text>
           <button hover-class="none" role="button" class="text-action" aria-label="重试未读消息" :disabled="unreadLoading" @click="loadUnread"><text :class="buttonLabelClasses(['text-action'])">重试</text></button>
         </view>
-        <view class="profile-menu ui-pad-card ui-mt-section" :class="themeClass('profile-menu')">
+        <view class="profile-menu ui-pad-card ui-mt-section" :class="themeClass('profile-menu', layer.appearance)">
           <button hover-class="none" role="button" class="menu-row" aria-label="账号与安全" @click="openPage('account-security')">
-            <AppIcon name="mdi:shield-account-outline" /><text class="menu-label" :class="themeClass('menu-label')">账号与安全</text><AppIcon name="ant-design:right-outlined" :size="16" />
+            <AppIcon :appearance="layer.appearance" name="mdi:shield-account-outline" /><text class="menu-label" :class="themeClass('menu-label', layer.appearance)">账号与安全</text><AppIcon :appearance="layer.appearance" name="ant-design:right-outlined" :size="16" />
           </button>
         </view>
-        <view class="profile-menu ui-pad-card ui-mt-section" :class="themeClass('profile-menu')">
-          <button hover-class="none" v-for="entry in preferenceLinks" :key="entry.path" role="button" class="menu-row" :aria-label="entry.title" @click="openPage(entry.path)"><AppIcon :name="entry.icon" /><text class="menu-label" :class="themeClass('menu-label')">{{ entry.title }}</text><AppIcon name="ant-design:right-outlined" :size="16" /></button>
+        <view class="profile-menu ui-pad-card ui-mt-section" :class="themeClass('profile-menu', layer.appearance)">
+          <button hover-class="none" v-for="entry in preferenceLinks" :key="entry.path" role="button" class="menu-row" :aria-label="entry.title" @click="openPage(entry.path)"><AppIcon :name="entry.icon" :appearance="layer.appearance" /><text class="menu-label" :class="themeClass('menu-label', layer.appearance)">{{ entry.title }}</text><AppIcon :appearance="layer.appearance" name="ant-design:right-outlined" :size="16" /></button>
         </view>
       </view>
     </scroll-view>
+  </view>
+  <!-- #ifdef WEB -->
+  <WebScanCamera ref="webCamera" />
+  <!-- #endif -->
   <!-- #ifndef MP-WEIXIN -->
   <SecondaryUnlock />
   <!-- #endif -->
-  </view>
   </TabPage>
 </template>
 
@@ -264,6 +335,47 @@ async function loadUnread() {
 @include tab.page-frame;
 @include tab.page-inset;
 @include type-utilities('body');
+
+/* #ifdef APP */
+.profile-menu, .profile-shortcuts, .menu-label, .shortcut-label, .profile-name, .profile-intro {
+  transition: background-color 800ms ease-in, color 800ms ease-in;
+}
+/* #endif */
+/* #ifdef MP-WEIXIN */
+.tab-page { position: relative; z-index: 0; }
+.profile-theme-overlay {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  // 与正文同层，后绘制的微信底栏保持可见。
+  z-index: 0;
+  pointer-events: none;
+  // 让固定定位的公共导航栏跟随这一层一起裁剪。
+  transform: translateZ(0);
+  animation-name: profile-theme-expand;
+  animation-duration: var(--profile-theme-duration);
+  animation-timing-function: ease-in;
+  animation-fill-mode: both;
+}
+.profile-theme-overlay-closing { animation-name: profile-theme-contract; }
+// circle() 的百分比半径以归一化对角线为基准，142% 覆盖任意窗口的对角。
+@keyframes profile-theme-expand {
+  from { clip-path: circle(0 at 100% 0); }
+  to { clip-path: circle(142% at 100% 0); }
+}
+@keyframes profile-theme-contract {
+  from { clip-path: circle(142% at 100% 0); }
+  to { clip-path: circle(0 at 100% 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .profile-theme-overlay { animation-duration: 1ms; }
+}
+@supports not (clip-path: circle(0 at 100% 0)) {
+  .profile-theme-overlay { visibility: hidden; animation-duration: 1ms; }
+}
+/* #endif */
 
 .profile-menu {
 

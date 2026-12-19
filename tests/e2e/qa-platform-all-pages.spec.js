@@ -70,7 +70,7 @@ await page.locator('uni-tabbar').getByText('全部',{exact:true}).click();
 for(const entry of ['个人分类','时间看板']){if(entry==='个人分类'){await page.locator('uni-tabbar').getByText('我',{exact:true}).click();await click(page,'分类管理');await click(page,'时迹分类');}else{await page.locator('uni-tabbar').getByText('全部',{exact:true}).click();await click(page,entry);}await page.waitForTimeout(200);await shot(page,`${width}-${theme}-${entry}`);if(entry!=='时间看板'){await click(page,'编辑分类：学习');await shot(page,`${width}-${theme}-${entry}-edit`);await dismissModal(page);}await back(page);}
 });
 for(const width of [390,768,1440])for(const theme of ['light','dark'])test(`登录真实点击注册与重置密码页面 ${width} ${theme}`,async({page})=>{
-await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme:theme});await setup(page);await page.locator('uni-tabbar').getByText('我',{exact:true}).click();await click(page,'退出登录');await click(page,'退出');await shot(page,`${width}-${theme}-login`);
+await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme:theme});await setup(page);await page.locator('uni-tabbar').getByText('我',{exact:true}).click();await click(page,'退出登录');await page.getByRole('alertdialog').getByRole('button', { name: '确定', exact: true }).click();await shot(page,`${width}-${theme}-login`);
 for(const entry of ['注册账号','忘记密码']){await click(page,entry);await shot(page,`${width}-${theme}-auth-${entry}`);await page.getByRole('textbox',{name:'邮箱',exact:true}).fill('fixture@example.test');await click(page,'发送验证码');await shot(page,`${width}-${theme}-auth-${entry}-sent`);await back(page);}
 });
 for(const width of [390,768,1440])for(const theme of ['light','dark'])test(`人格测试真实点击外部问卷和管理 ${width} ${theme}`,async({page})=>{
@@ -158,7 +158,7 @@ await click(page,'账号绑定');await click(page,'新增绑定');await page.loc
 await click(page,'菜单锁');for(const action of ['保存菜单锁','忘记密码']){await click(page,action);await shot(page,`${width}-${theme}-security-${action}`);await dismissModal(page);}await back(page);
 await openProfileEntry(page,'CBTI 测试');await click(page,'开始测试');await click(page,'模拟选项');await click(page,'完成问卷');await shot(page,`${width}-${theme}-cbti-hidden`);await click(page,'茶');await expect(page.getByRole('button',{name:'生成海报',exact:true})).toBeVisible();await shot(page,`${width}-${theme}-cbti-result`);await click(page,'生成海报');await expect(page.getByRole('button',{name:'保存海报',exact:true})).toBeVisible();await shot(page,`${width}-${theme}-cbti-poster`);await back(page);
 await openProfileEntry(page,'管理与配置');await click(page,'管理分类');await shot(page,`${width}-${theme}-category-admin`);await click(page,'编辑分类：模拟管理分类');await page.getByRole('button',{name:'选择分类图标',exact:true}).click();const icons=page.getByRole('dialog',{name:'选择分类图标',exact:true});await expect(icons).toBeVisible();await expect(icons.getByRole('button',{name:/^选择图标 /}).first()).toBeVisible();await shot(page,`${width}-${theme}-category-icon-picker`);await icons.getByRole('button',{name:'关闭',exact:true}).click();await expect(icons).toHaveCount(0);await dismissModal(page);await back(page);await back(page);
-await click(page,'退出登录');await click(page,'退出');
+await click(page,'退出登录');await page.getByRole('alertdialog').getByRole('button', { name: '确定', exact: true }).click();
 await page.locator('[aria-label="账号"] input').fill('fixture');await page.locator('[aria-label="密码"] input').fill('fixture-password');await click(page,'登录');await page.locator('.dashboard-scroll').waitFor();await page.goto('/#/pages/time/edit?id=9223372036854775807&date=2026-10-01');await page.getByRole('dialog').waitFor();await shot(page,`${width}-${theme}-time-edit-compat`);await click(page,'选择分类');await shot(page,`${width}-${theme}-time-category-select`);await page.getByRole('dialog',{name:'选择分类',exact:true}).getByRole('button',{name:'学习',exact:true}).click();await click(page,'删除记录');await shot(page,`${width}-${theme}-time-delete-confirm`);await page.getByRole('dialog', { name: '删除记录', exact: true }).getByRole('button',{name:'取消',exact:true}).click();await dismissModal(page);await expect(page.locator('.dashboard-scroll')).toBeVisible();
 });
 test('真实点击错误重试401403与生成API Key',async({page})=>{
@@ -227,7 +227,20 @@ await openProfileEntry(page,'管理与配置');await click(page,'反馈管理');
 });
 test('390补漏：资料与设置深层picker逐个开关',async({page})=>{
 await page.setViewportSize({width:390,height:900});const errors=[];page.on('pageerror',e=>errors.push(e.message));await setup(page,true);await page.locator('uni-tabbar').getByText('我',{exact:true}).click();
-for(const [entry,action,label,key] of [['API Key','新增','有效期','key-expiry'],['系统设置',null,'深色模式','theme']]){await openProfileEntry(page,entry);if(action)await click(page,action);await nativePicker(page,page.locator(`[aria-label="${label}"]`),key);if(action)await dismissModal(page);await back(page);}
+await openProfileEntry(page, 'API Key');
+await click(page, '新增');
+await nativePicker(page, page.locator('[aria-label="有效期"]'), 'key-expiry');
+await dismissModal(page);
+await back(page);
+await openProfileEntry(page, '系统设置');
+await expect(page.getByRole('button', { name: '清除缓存' })).toBeVisible();
+await expect(page.getByText('深色模式', { exact: true })).toHaveCount(0);
+await back(page);
+await click(page, '切换到深色模式');
+await expect(page.getByRole('button', { name: '切换到浅色模式' })).toBeEnabled();
+await shot(page, '390-dark-deep-theme');
+await click(page, '切换到浅色模式');
+await expect(page.getByRole('button', { name: '切换到深色模式' })).toBeEnabled();
 expect(errors).toEqual([]);
 });
 test('390补漏：管理深层picker逐个开关',async({page})=>{

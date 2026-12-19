@@ -8,7 +8,7 @@ const colors = require('../../src/theme.json');
 const tabs = require('../../src/services/tab-bar.generated.json');
 
 const ok = data => ({ json: { code: 0, message: null, data } });
-async function openHome(page, apiMock, width, colorScheme) {
+async function openHome(page, apiMock, width, colorScheme, deviceResponse) {
   await page.setViewportSize({ width, height: width < 768 ? 812 : 720 });
   await page.emulateMedia({ colorScheme });
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'tab-navigation-fixture'));
@@ -38,6 +38,19 @@ async function openHome(page, apiMock, width, colorScheme) {
     'quick-nav/my', 'thought/dashboard', 'timeTrackerCategory/list', 'timeRecord/query',
     'exerciseRecord/dashboardSummary', 'github/recent-commits',
   ]) responses['GET /api/' + name] = ok(dashboardFixture('/api/' + name));
+  if (deviceResponse) {
+    cards.push({ cardKey: 'section.device', title: '我的设备', group: 'section', isEnabled: 1, sortOrder: cards.at(-1).sortOrder + 1 });
+    responses['GET /api/home/sections/device'] = deviceResponse;
+    const items = [
+      ['任务', '待办', '/task/todo'], ['计划', '目标', '/task/goal'], ['财务', '收入', '/finance/income'],
+      ['记录', '闪念', '/record/think'], ['阅读', '书库', '/record/read'], ['运动', '锻炼', '/record/exercise'],
+      ['物品', '设备', '/my-hub/device'],
+    ].map(([group, title, path], i) => ({ group, title, path, menuId: String(i + 1) }));
+    responses['GET /api/quick-nav/candidates'] = ok(items);
+    responses['GET /api/menu/preferences'] = ok({ hiddenMenuIds: [], menus: items.map(item => ({
+      id: 'group-' + item.menuId, title: item.group, children: [{ id: item.menuId, title: item.title }],
+    })) });
+  }
   apiMock(responses);
   await page.goto('/');
   await expect(page.getByText('整理本周阅读笔记', { exact: true })).toBeVisible();
@@ -142,6 +155,66 @@ async function checkTimeLayout(page, bar) {
   })).toBe(true);
 }
 
+for (const width of [440, 768, 1440]) for (const scheme of ['light', 'dark']) {
+  test(`首页、时迹、全部滚到底后卡片与底栏间距一致 ${width} ${scheme}`, async ({ page, apiMock }) => {
+    const pending = Promise.withResolvers();
+    await openHome(page, apiMock, width, scheme, () => pending.promise);
+    const bar = page.getByRole('navigation', { name: '底部导航' });
+    const device = page.locator('[aria-label="我的设备首页卡片"] .dashboard-section');
+    async function checkEnd(card, name) {
+      await expect(card).toBeVisible();
+      const list = page.locator('.ui-tab-scroll:visible > .uni-scroll-view > .uni-scroll-view');
+      const remaining = await list.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight);
+      if (remaining > 0) {
+        await page.mouse.move(spacing.detail, page.viewportSize().height / 2);
+        await page.mouse.wheel(0, remaining);
+      }
+      await expect.poll(() => list.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1);
+      await expect(bar).toHaveClass(/aio-tab-compact/);
+      await waitForMotion(page);
+      const box = await card.boundingBox();
+      expect((await bar.boundingBox()).y - box.y - box.height).toBeCloseTo(spacing.inline, 0);
+      await page.screenshot({ path: `artifacts/tab-glass/${width}-${scheme}-end-${name}.png` });
+      return box;
+    }
+    await expect(device.getByRole('status', { name: '正在加载我的设备' })).toBeVisible();
+    const loading = await checkEnd(device, 'loading');
+    pending.resolve(ok({ refreshInterval: 600, items: ['平板电脑', '笔记本电脑', '无线耳机'].map((name, i) =>
+      ({ id: String(i + 1), name, fileId: null, typeIcon: null, typeColor: null, usageDays: 90, dailyCost: 3.5 })) }));
+    await expect(device).toContainText('无线耳机');
+    expect((await checkEnd(device, 'home')).height).toBeCloseTo(loading.height, 0);
+    await bar.getByRole('link', { name: '时迹' }).click();
+    await expect(page.locator('.time-statistics .mini-chart')).toBeVisible();
+    await checkEnd(page.getByRole('figure', { name: '时间分布', exact: true }), 'time');
+    const add = await page.getByRole('button', { name: '新增时迹' }).boundingBox();
+    const right = await page.locator('.time-statistics .stat-value, .time-statistics .stat-track')
+      .evaluateAll(items => items.map(item => item.getBoundingClientRect().right));
+    expect(right.length).toBeGreaterThan(0);
+    expect(Math.max(...right)).toBeLessThanOrEqual(add.x - spacing.inline);
+    await page.getByRole('button', { name: '筛选分类' }).click();
+    const filter = page.getByRole('dialog', { name: '筛选', exact: true });
+    await filter.getByRole('button', { name: '筛选 学习' }).click();
+    await filter.getByRole('button', { name: '确定' }).click();
+    await expect(page.getByRole('figure', { name: '时间分布', exact: true })).toHaveCount(0);
+    await waitForMotion(page);
+    const chart = page.locator('.time-statistics .mini-chart');
+    if (width <= 1024) {
+      // 筛选会缩短列表、自动向上回滚并展开底栏，重新从内容区滚到底。
+      const list = page.locator('.time-scroll > .uni-scroll-view > .uni-scroll-view');
+      await page.mouse.move(spacing.detail, page.viewportSize().height / 2);
+      await page.mouse.wheel(0, -spacing.controlMin);
+      await expect.poll(() => list.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeGreaterThanOrEqual(spacing.page * 2);
+      await checkEnd(chart, 'filtered');
+    }
+    const plot = await chart.locator('.mini-chart-viewport').boundingBox();
+    expect(plot.x + plot.width).toBeLessThanOrEqual(add.x - spacing.inline);
+    await expect.poll(() => chart.locator('.chart-x-label').evaluateAll((labels, edge) =>
+      labels.length > 0 && labels.every(label => label.getBoundingClientRect().right <= edge), plot.x + plot.width + 1)).toBe(true);
+    await bar.getByRole('link', { name: '全部' }).click();
+    await checkEnd(page.locator('.life-section').filter({ hasText: '物品' }), 'life');
+  });
+}
+
 for (const width of [320, 390, 440, 768, 1440]) for (const scheme of ['light', 'dark']) {
   test(`玻璃底栏滚动收放、末行避让和切换 ${width} ${scheme}`, async ({ page, apiMock }) => {
     await openHome(page, apiMock, width, scheme);
@@ -230,12 +303,9 @@ test('缓存的首页和我跟随系统，手动切换后四页、底栏和图�
   await page.emulateMedia({ colorScheme: 'light' });
   await tab(3).click();
   await checkTheme(3, 'light');
-  await page.getByRole('button', { name: '设置', exact: true }).click();
-  const toggle = page.getByRole('switch', { name: '深色模式', exact: true });
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('button', { name: '切换到深色模式' }).click();
+  await expect(page.getByRole('button', { name: '切换到浅色模式' })).toBeEnabled();
   await waitForMotion(page);
-  await page.getByRole('button', { name: '返回', exact: true }).click();
   await checkTheme(3, 'dark');
   for (const index of [0, 1, 2, 3, 0]) {
     await tab(index).click();

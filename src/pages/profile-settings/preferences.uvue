@@ -9,6 +9,7 @@ import { computed, ref, watch } from 'vue';
 import { onLoad, onHide, onShow, onUnload } from '@dcloudio/uni-app';
 import PageSearch from '../../components/PageSearch.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
+import ConfirmationFooter from '../../components/ConfirmationFooter.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import FormField from '../../components/FormField.uvue';
 import FormActions from '../../components/FormActions.uvue';
@@ -19,15 +20,7 @@ import { fetchUser, logout, request } from '../../services/api.ts';
 import { session, restoreSession } from '../../services/session.ts';
 import { clearClientData } from './services/client-reset.ts';
 import { menuVisuals } from '../../services/menu-visuals.ts';
-import { isThemeDark, themeClass, themePalette, setThemeMode } from '../../services/theme.ts';
-import { themeTransitionDuration } from './theme-transition.ts';
-import { useWeixinThemeReveal } from './weixin-theme-reveal.ts';
-// #ifdef MP-WEIXIN
-import { secondaryLock } from '../../services/secondary-lock.ts';
-// #endif
-// #ifndef MP-WEIXIN
-import { animateThemeChange } from './theme-transition.ts';
-// #endif
+import { themeClass, themePalette } from '../../services/theme.ts';
 import {
   flattenMenuOptions,
   needsWechatPassword,
@@ -58,43 +51,6 @@ async function signOut() {
 }
 function openPage(path: string) {
   uni.navigateTo({ url: path });
-}
-const themeChanging = ref(false);
-const { revealMode, revealTheme, finishReveal } = useWeixinThemeReveal();
-const themeLayers = computed(() => {
-  // 微信的子组件需要收到显式主题值，避免移除属性时保留上一帧的颜色。
-  let liveAppearance: 'light' | 'dark' | undefined;
-  // #ifdef MP-WEIXIN
-  liveAppearance = revealMode.value || isThemeDark() ? 'dark' : 'light';
-  // #endif
-  const live = { id: 'live', preview: false, appearance: liveAppearance };
-  return revealMode.value ? [live, { id: 'preview', preview: true, appearance: 'light' as const }] : [live];
-});
-const revealStyle = { '--settings-theme-duration': themeTransitionDuration + 'ms' };
-let settingsScrollTop = 0;
-function rememberSettingsScroll(event: { detail: { scrollTop: number } }) {
-  settingsScrollTop = Math.max(0, event.detail.scrollTop);
-}
-// #ifdef MP-WEIXIN
-watch(() => secondaryLock.visible, visible => { if (visible) finishReveal(); }, { flush: 'sync' });
-// #endif
-async function changeTheme(event: { detail: { value: boolean } }) {
-  if (!active || themeChanging.value) return;
-  const appearance = event.detail.value ? 'dark' : 'light';
-  const update = () => setThemeMode(appearance);
-  themeChanging.value = true;
-  try {
-    // #ifdef MP-WEIXIN
-    await revealTheme(appearance, update);
-    // #endif
-    // #ifndef MP-WEIXIN
-    await animateThemeChange(update);
-    // #endif
-  } catch (error) {
-    uni.showToast({ title: error.message || '切换失败，请重试', icon: 'none' });
-  } finally {
-    themeChanging.value = false;
-  }
 }
 let canVerifyWechat = false;
 // #ifdef MP-WEIXIN
@@ -152,9 +108,6 @@ let revision = 0,
 watch(
   () => session.token,
   () => {
-    // #ifdef MP-WEIXIN
-    finishReveal();
-    // #endif
     revision++;
     menuRoots.value = [];
     menuQuery.value = '';
@@ -183,9 +136,6 @@ onShow(() => {
 });
 function suspend() {
   active = false;
-  // #ifdef MP-WEIXIN
-  finishReveal();
-  // #endif
   confirmLogout.value = false;
   revision++;
   resetPasswordForm();
@@ -286,18 +236,8 @@ function back() {
 }
 </script>
 <template>
-  <template v-for="layer in themeLayers" :key="layer.id">
-  <view class="tab-page"
-    :class="[
-      themeClass('tab-page', layer.appearance),
-      layer.preview ? 'settings-theme-overlay' : '',
-      layer.preview && revealMode === 'dark' ? 'settings-theme-overlay-closing' : '',
-    ]"
-    :aria-hidden="layer.preview || undefined"
-    :style="layer.preview ? revealStyle : {}"
-    @animationend.self="layer.preview && finishReveal()"
-  >
-    <PageSearch :title="title" v-model="menuQuery" v-model:open="searchOpen" label="搜索菜单" :enabled="mode === 'menus' && ready" :appearance="layer.appearance" back :actions-min-width="mode === 'menus' ? 96 : 0" @back="back">
+  <view class="tab-page" :class="themeClass('tab-page')">
+    <PageSearch :title="title" v-model="menuQuery" v-model:open="searchOpen" label="搜索菜单" :enabled="mode === 'menus' && ready" back :actions-min-width="mode === 'menus' ? 96 : 0" @back="back">
       <template v-if="mode === 'menus'" #actions>
         <ConfirmAction
           label="恢复默认菜单"
@@ -311,60 +251,36 @@ function back() {
       </template>
     </PageSearch>
     <MobilePage :refreshing="mode === 'menus' ? menuPullRefreshing : loading" @refresh="refreshFromPull"
-      :style="layer.appearance ? { backgroundColor: themePalette(layer.appearance).backgroundColor } : {}"
-      :requires-auth="!layer.preview" :refresh-disabled="layer.preview || (mode === 'password' && saving)"
-      :scroll-top="layer.preview ? settingsScrollTop : undefined"
-      @scroll="!layer.preview && rememberSettingsScroll($event)"
+      :refresh-disabled="mode === 'password' && saving"
     >
       <view v-if="mode === 'general'" class="ui-page-body">
-        <view class="preference-surface ui-px-card" :class="themeClass('preference-surface', layer.appearance)">
-          <view class="settings-entry">
-            <text class="entry-label" :class="themeClass('entry-label', layer.appearance)">深色模式</text>
-            <view class="theme-switch-control"><MobileSwitch :checked="isThemeDark(layer.appearance)" :appearance="layer.appearance" :disabled="themeChanging && !revealMode" aria-label="深色模式" @change="changeTheme" /></view>
-          </view>
-        </view>
-        <view class="preference-surface ui-pad-card ui-mt-section" :class="themeClass('preference-surface', layer.appearance)">
+        <view class="preference-surface ui-pad-card" :class="themeClass('preference-surface')">
           <button hover-class="none" v-for="entry in supportLinks" :key="entry.path" role="button" class="settings-entry" :aria-label="entry.title" @click="openPage(entry.path)">
-            <view class="settings-entry-icon ui-mr-section"><AppIcon :name="entry.icon" :appearance="layer.appearance" /></view>
-            <text class="entry-label" :class="themeClass('entry-label', layer.appearance)">{{ entry.title }}</text>
-            <view class="settings-entry-icon ui-ml-section"><AppIcon name="ant-design:right-outlined" :size="16" :appearance="layer.appearance" /></view>
+            <view class="settings-entry-icon ui-mr-section"><AppIcon :name="entry.icon" /></view>
+            <text class="entry-label" :class="themeClass('entry-label')">{{ entry.title }}</text>
+            <view class="settings-entry-icon ui-ml-section"><AppIcon name="ant-design:right-outlined" :size="16" /></view>
           </button>
         </view>
         <view class="signout-anchor ui-mt-section">
           <view
             v-if="confirmLogout"
             class="signout-confirm"
-            :class="themeClass('signout-confirm', layer.appearance)"
+            :class="themeClass('signout-confirm')"
             role="alertdialog"
             aria-label="退出当前账号？"
-            ><text class="signout-message" :class="themeClass('signout-message', layer.appearance)"
-              >退出当前账号？</text
-            ><view class="signout-actions"
-              ><MobileButton
-                label="取消"
-                compact
-                variant="quiet"
-                :appearance="layer.appearance"
-                :disabled="leaving"
-                @click="confirmLogout = false"
-              /><MobileButton
-                label="退出"
-                compact
-                :appearance="layer.appearance"
-                :danger="true"
-                :loading="leaving"
-                @click="signOut"
-              /></view
-            ><view class="signout-arrow" :class="themeClass('signout-arrow', layer.appearance)" /></view
           >
+            <text class="signout-message" :class="themeClass('signout-message')">退出当前账号？</text>
+            <ConfirmationFooter :busy="leaving" @cancel="confirmLogout = false" @confirm="signOut" />
+            <view class="signout-arrow" :class="themeClass('signout-arrow')" />
+          </view>
           <button hover-class="none"
             role="button"
             class="signout-button"
             :aria-expanded="confirmLogout"
             :disabled="leaving" :aria-disabled="leaving"
             @click="confirmLogout = !confirmLogout"
-            :class="themeClass('signout-button', layer.appearance)"
-          ><text :class="buttonLabelClasses(['signout-button', themeClass('signout-button', layer.appearance)])">退出登录</text></button>
+            :class="themeClass('signout-button')"
+          ><text :class="buttonLabelClasses(['signout-button', themeClass('signout-button')])">退出登录</text></button>
         </view>
       </view>
       <PageState v-else skeleton="form" :loading="loading" :error="error" :has-content="ready || (mode === 'password' && !!session.user)"
@@ -373,17 +289,17 @@ function back() {
           <view class="ui-page-body menu-list" aria-hidden="true">
             <view v-for="rows in menuSkeletonRows" :key="rows">
               <view v-if="rows > 1" class="menu-group-toggle">
-                <view class="menu-skeleton menu-skeleton-icon" :class="themeClass('menu-skeleton', layer.appearance)" />
-                <view class="menu-skeleton menu-skeleton-title" :class="themeClass('menu-skeleton', layer.appearance)" />
+                <view class="menu-skeleton menu-skeleton-icon" :class="themeClass('menu-skeleton')" />
+                <view class="menu-skeleton menu-skeleton-title" :class="themeClass('menu-skeleton')" />
               </view>
-              <view class="menu-options" :class="[themeClass('menu-options', layer.appearance), rows > 1 ? 'menu-options-grouped' : '']">
+              <view class="menu-options" :class="[themeClass('menu-options'), rows > 1 ? 'menu-options-grouped' : '']">
                 <view v-for="index in rows" :key="index" class="menu-option" :class="{ 'menu-option-grouped': rows > 1 }">
-                  <view class="menu-skeleton menu-skeleton-icon" :class="themeClass('menu-skeleton', layer.appearance)" />
+                  <view class="menu-skeleton menu-skeleton-icon" :class="themeClass('menu-skeleton')" />
                   <view class="menu-option-title">
-                    <view class="menu-skeleton menu-skeleton-title" :class="themeClass('menu-skeleton', layer.appearance)" />
+                    <view class="menu-skeleton menu-skeleton-title" :class="themeClass('menu-skeleton')" />
                   </view>
                   <view class="menu-skeleton-switch">
-                    <view class="menu-skeleton menu-skeleton-track" :class="themeClass('menu-skeleton', layer.appearance)" />
+                    <view class="menu-skeleton menu-skeleton-track" :class="themeClass('menu-skeleton')" />
                   </view>
                 </view>
               </view>
@@ -411,48 +327,42 @@ function back() {
             <button v-if="group.title" hover-class="none" role="button" class="menu-group-toggle"
               :aria-label="(group.expanded ? '收起' : '展开') + group.title" :aria-expanded="group.expanded"
               :aria-disabled="menuFiltering" @click="toggleMenuGroup(group.id)">
-              <LifeMenuIcon :icon="group.visual?.icon" :color="group.visual?.iconColor || themePalette(layer.appearance).accentColor" :size="18" aria-hidden="true" />
-              <text class="menu-group-title" :class="themeClass('menu-group-title', layer.appearance)">{{ group.title }}</text>
-              <AppIcon v-if="!menuFiltering" :name="group.expanded ? 'ant-design:down-outlined' : 'ant-design:right-outlined'" :size="16" :appearance="layer.appearance" />
+              <LifeMenuIcon :icon="group.visual?.icon" :color="group.visual?.iconColor || themePalette().accentColor" :size="18" aria-hidden="true" />
+              <text class="menu-group-title" :class="themeClass('menu-group-title')">{{ group.title }}</text>
+              <AppIcon v-if="!menuFiltering" :name="group.expanded ? 'ant-design:down-outlined' : 'ant-design:right-outlined'" :size="16" />
             </button>
-            <view v-if="!group.title || group.expanded" class="menu-options" :class="[themeClass('menu-options', layer.appearance), group.title ? 'menu-options-grouped' : '']">
+            <view v-if="!group.title || group.expanded" class="menu-options" :class="[themeClass('menu-options'), group.title ? 'menu-options-grouped' : '']">
               <view v-for="item in group.items" :key="item.id" class="menu-option" :class="{ 'menu-option-grouped': !!group.title }">
-                <LifeMenuIcon :icon="item.visual.icon" :color="item.visual.iconColor || themePalette(layer.appearance).tabColor" :size="18" aria-hidden="true" />
-                <text class="menu-option-title preference-name" :class="themeClass('preference-name', layer.appearance)">{{ item.label }}</text>
+                <LifeMenuIcon :icon="item.visual.icon" :color="item.visual.iconColor || themePalette().tabColor" :size="18" aria-hidden="true" />
+                <text class="menu-option-title preference-name" :class="themeClass('preference-name')">{{ item.label }}</text>
                 <view class="menu-option-switch">
-                  <MobileSwitch :checked="item.checked" :disabled="saving" :appearance="layer.appearance" :aria-label="'显示' + item.title" @change="toggle(item.id)" />
+                  <MobileSwitch :checked="item.checked" :disabled="saving" :aria-label="'显示' + item.title" @change="toggle(item.id)" />
                 </view>
               </view>
             </view>
           </view>
-          <view v-if="!menuGroups.length" class="menu-empty menu-options" :class="themeClass('menu-options', layer.appearance)">
-            <text class="menu-empty-text" :class="themeClass('menu-empty-text', layer.appearance)">{{ menuFiltering ? '未找到匹配菜单' : '暂无可配置菜单' }}</text>
-            <MobileButton v-if="menuFiltering" label="清空搜索" variant="ghost" :appearance="layer.appearance" @click="menuQuery = ''" />
+          <view v-if="!menuGroups.length" class="menu-empty menu-options" :class="themeClass('menu-options')">
+            <text class="menu-empty-text" :class="themeClass('menu-empty-text')">{{ menuFiltering ? '未找到匹配菜单' : '暂无可配置菜单' }}</text>
+            <MobileButton v-if="menuFiltering" label="清空搜索" variant="ghost" @click="menuQuery = ''" />
           </view>
         </view>
         <view
           v-if="mode === 'system'"
           class="preference-surface ui-card"
-          :class="themeClass('preference-surface', layer.appearance)"
+          :class="themeClass('preference-surface')"
         >
-          <view class="preference-row ui-row">
-            <text class="preference-name" :class="themeClass('preference-name', layer.appearance)">深色模式</text>
-            <view class="theme-switch-control"><MobileSwitch :checked="isThemeDark(layer.appearance)" :appearance="layer.appearance" :disabled="themeChanging && !revealMode" aria-label="深色模式" @change="changeTheme" /></view>
-          </view>
           <view class="preference-row ui-row"
-            ><text class="preference-name" :class="themeClass('preference-name', layer.appearance)">清除缓存</text
+            ><text class="preference-name" :class="themeClass('preference-name')">清除缓存</text
             ><ConfirmAction
               label="清除缓存"
               message="清除本机缓存、登录状态和本地设置，需要重新登录。云端数据不受影响，请先保存未提交的内容。"
               :action="clearCache"
               icon="ant-design:undo-outlined"
-              :trigger-appearance="layer.appearance"
           /></view>
         </view>
       </PageState>
     </MobilePage>
   </view>
-  </template>
 </template>
 <style scoped lang="scss">
 @use '../../styles/platform' as *;
@@ -482,45 +392,6 @@ function back() {
 .entry-label { flex: 1; text-align: left; @include type-style('body'); color: #27272a; }
 .entry-label-dark { color: #eeeeef; }
 .settings-entry-icon { flex-shrink: 0; }
-.theme-switch-control { flex-shrink: 0; }
-/* #ifdef APP */
-.entry-label, .preference-surface, .preference-name, .signout-button {
-  transition: background-color 800ms ease-in, color 800ms ease-in;
-}
-/* #endif */
-/* #ifdef MP-WEIXIN */
-.settings-theme-overlay {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 200;
-  pointer-events: none;
-  // 让固定定位的公共导航栏跟随这一层一起裁剪。
-  transform: translateZ(0);
-  animation-name: settings-theme-expand;
-  animation-duration: var(--settings-theme-duration);
-  animation-timing-function: ease-in;
-  animation-fill-mode: both;
-}
-.settings-theme-overlay-closing { animation-name: settings-theme-contract; }
-// circle() 的百分比半径以归一化对角线为基准，142% 覆盖任意窗口的对角。
-@keyframes settings-theme-expand {
-  from { clip-path: circle(0 at 100% 0); }
-  to { clip-path: circle(142% at 100% 0); }
-}
-@keyframes settings-theme-contract {
-  from { clip-path: circle(142% at 100% 0); }
-  to { clip-path: circle(0 at 100% 0); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .settings-theme-overlay { animation-duration: 1ms; }
-}
-@supports not (clip-path: circle(0 at 100% 0)) {
-  .settings-theme-overlay { visibility: hidden; animation-duration: 1ms; }
-}
-/* #endif */
 .signout-button,
 .settings-entry { @include borderless-button; }
 
@@ -650,26 +521,18 @@ function back() {
 
   box-sizing: border-box;
   overflow: visible;
-  padding: $space-modal;
-  // 按钮自带透明触摸边缘，底部只留细节间距，避免留白叠加。
-  padding-bottom: $space-detail;
   border-radius: 16px;
   background-color: #ffffff;
   color: #27272a;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
 }
 .signout-message {
+  display: block;
+  padding: $space-modal;
   @include type-style('body-strong');
   color: #27272a;
 }
 .signout-message-dark { color: #eeeeef; }
-.signout-actions {
-  display: flex;
-  flex-direction: row;
-  justify-content: flex-end;
-  gap: $space-inline;
-  margin-top: $space-section;
-}
 .signout-arrow {
   // 小箭头是定位几何，指向下方退出入口。
   position: absolute;

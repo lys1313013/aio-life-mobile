@@ -83,6 +83,8 @@ test('微信在页面脚本运行前可解析窗口底色，四个 Tab 延迟注
   const config = platform => JSON.parse(preprocess(pages,
     initScopedPreContext(platform, {}, undefined, true).preUVueContext, { type: 'js' }))
   const mp = config('mp-weixin')
+  assert.equal(mp.pages.find(page => page.path === 'pages/profile/index').style.navigationBarTitleText, '')
+  assert.equal(mp.tabBar.list.find(tab => tab.pagePath === 'pages/profile/index').text, '我')
   const { mergeThemeJSONToAppJSON } = require('miniprogram-ci/dist/modules/corecompiler/original/json/theme')
   const { appJSONLight, appJSONDark } = mergeThemeJSONToAppJSON(colors, { window: mp.globalStyle })
   for (const [config, palette] of [[appJSONLight, colors.light], [appJSONDark, colors.dark]]) {
@@ -116,15 +118,18 @@ test('四个 Tab 的微信背景配置位于页面首节点，同时覆盖窗口
   }
 })
 
-async function nativeThemeLifecycle(platform) {
+async function nativeThemeLifecycle(platform, device = 'android', mode = 'dark', initial = 'light') {
   const backgrounds = [], navigations = [], loads = [], shows = [], ticks = []
-  let pages = [], hostChange
+  let pages = [], hostChange, host = initial, hide, show
   const runtime = await loadTheme(platform, { getCurrentPages: () => pages, uni: {
     setBackgroundColor: options => backgrounds.push(options),
     setNavigationBarColor: options => navigations.push(options),
-    getAppBaseInfo: () => ({ theme: 'light' }),
-    getStorageSync: () => 'dark',
+    getAppBaseInfo: () => ({ theme: host }),
+    getDeviceInfo: () => ({ platform: device }),
+    getStorageSync: () => mode,
     onThemeChange: cb => { hostChange = cb },
+    onAppHide: cb => { hide = cb },
+    onAppShow: cb => { show = cb },
     setStorageSync() {},
   } })
   const register = new Function('computed', 'nextTick', 'onLoad', 'onShow', 'isDark', 'refreshNativeTheme',
@@ -133,8 +138,85 @@ async function nativeThemeLifecycle(platform) {
       callback => shows.push(callback), runtime.isDark, runtime.refreshNativeTheme)
   register()
   return { ...runtime, register, backgrounds, navigations, loads, shows, ticks,
-    enter(page) { pages = [page] }, changeHost(theme) { hostChange({ theme }) } }
+    enter(page) { pages = [page] },
+    changeHost(theme) { host = theme; hostChange({ theme }) },
+    hide() { hide() }, resume(theme) { host = theme; show() },
+    setHostSilently(theme) { host = theme } }
 }
+
+test('iOS 微信按录屏节奏交替上报主题，页面和原生窗口仅切换到最终颜色一次', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const h = await nativeThemeLifecycle('mp-weixin', 'ios', 'system', 'dark')
+  h.initializeTheme()
+  h.enter({})
+  h.loads[0]()
+  for (const [elapsed, color] of [[767, 'light'], [1100, 'dark'], [766, 'light'], [700, 'dark'], [734, 'light']]) {
+    t.mock.timers.tick(elapsed)
+    h.changeHost(color)
+    assert.equal(h.isDark.value, true)
+    assert.equal(h.backgrounds.length, 1)
+    assert.equal(h.navigations.length, 1)
+  }
+  t.mock.timers.tick(1300)
+  assert.equal(h.isDark.value, false)
+  assert.deepEqual(h.backgrounds.map(b => b.backgroundColor), [colors.dark.backgroundColor, colors.light.backgroundColor])
+  assert.deepEqual(h.navigations.map(n => n.frontColor), ['#ffffff', '#000000'])
+})
+
+test('iOS 微信忽略过期主题及后台回调，恢复前台时重新读取微信外观', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const h = await nativeThemeLifecycle('mp-weixin', 'ios', 'system')
+  h.initializeTheme()
+  h.enter({})
+  h.loads[0]()
+  h.changeHost('dark')
+  h.setHostSilently('light')
+  t.mock.timers.tick(2000)
+  assert.equal(h.isDark.value, false)
+  h.changeHost('dark')
+  h.hide()
+  t.mock.timers.tick(2000)
+  h.changeHost('light')
+  h.changeHost('dark')
+  t.mock.timers.tick(2000)
+  assert.equal(h.backgrounds.length, 1)
+  assert.equal(h.isDark.value, false)
+  h.resume('dark')
+  t.mock.timers.tick(2000)
+  assert.equal(h.isDark.value, true)
+  assert.equal(h.backgrounds.length, 2)
+})
+
+test('iOS 微信手动主题立即生效，晚到的系统变更不覆盖用户选择', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const h = await nativeThemeLifecycle('mp-weixin', 'ios', 'system')
+  h.initializeTheme()
+  h.enter({})
+  h.loads[0]()
+  h.changeHost('dark')
+  h.setThemeMode('dark')
+  assert.equal(h.isDark.value, true)
+  h.setThemeMode('light')
+  assert.equal(h.isDark.value, false)
+  t.mock.timers.tick(2000)
+  assert.equal(h.theme.system, 'dark')
+  assert.equal(h.isDark.value, false)
+  assert.equal(h.navigations.at(-1).frontColor, '#000000')
+  h.setThemeMode('system')
+  assert.equal(h.isDark.value, true)
+})
+
+test('安卓微信继续立即跟随系统切换，不合并相邻事件', async () => {
+  const h = await nativeThemeLifecycle('mp-weixin', 'android', 'system')
+  h.initializeTheme()
+  h.enter({})
+  h.loads[0]()
+  h.changeHost('dark')
+  assert.equal(h.isDark.value, true)
+  h.changeHost('light')
+  assert.equal(h.isDark.value, false)
+  assert.deepEqual(h.navigations.map(n => n.frontColor), ['#000000', '#ffffff', '#000000'])
+})
 
 test('微信按窗口同步原生颜色，首次加载立即生效，缓存页和挂载不重复设置', async () => {
   const h = await nativeThemeLifecycle('mp-weixin')

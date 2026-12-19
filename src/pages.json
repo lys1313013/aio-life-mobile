@@ -45,7 +45,7 @@
           "secondary-unlock": "view"
         },
         // #endif
-        "navigationBarTitleText": "我"
+        "navigationBarTitleText": ""
       }
     },
     {

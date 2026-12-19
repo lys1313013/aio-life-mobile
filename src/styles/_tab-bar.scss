@@ -14,11 +14,11 @@ $compact-x: .85;
   }
 }
 
-// 列表、时间轴和悬浮按钮始终按展开高度避让，不跟随收放动画跳动。
-@mixin with-inset {
+// 视口、时间轴和悬浮按钮按展开高度避让，不跟随收放动画跳动。
+@mixin with-inset($height: $space-tabBarHeight, $tablet-height: $space-tabBarTabletHeight) {
   $safe: var(--aio-tab-safe-bottom, env(safe-area-inset-bottom));
-  @content(calc($space-tabBarHeight + $safe));
-  @include tablet { @content(calc($space-tabBarTabletHeight + $safe)); }
+  @content(calc($height + $safe));
+  @include tablet { @content(calc($tablet-height + $safe)); }
 }
 
 // 原生页面和微信隔离组件使用相同的滚动视口与状态样式。
@@ -41,11 +41,13 @@ $compact-x: .85;
   .error-text-dark { color: #ffb4a8; }
 }
 
-// 仅四个 Tab 页需要末行占位，避免在每份通用间距样式中重复输出。
+// 滚到底时按收起的胶囊上沿留一个行内间距，固定滚动范围，展开时仍不遮挡末行。
 @mixin page-inset {
   /* #ifdef WEB || MP-WEIXIN */
   .ui-tab-page-inset {
-    @include with-inset using ($inset) { padding-bottom: calc($space-page + $inset); }
+    @include with-inset($space-tabBarCompactHeight, $space-tabBarTabletCompactHeight) using ($inset) {
+      padding-bottom: calc($space-inline + $space-tabBarBottom + $inset);
+    }
   }
   /* #endif */
 }
@@ -128,7 +130,7 @@ $compact-x: .85;
 }
 
 // 中性半透明玻璃，背景色来自实际滚动的内容。无模糊能力时适当加深底色保证可读。
-@mixin surface($dark: false, $compact: false, $outer-shadow: null) {
+@mixin surface($dark: false, $compact: false, $outer-shadow: null, $tint-opacity: .34, $backdrop-blur: 7px) {
   // 行内标签缩短投影，避免阴影延伸到下一行。
   $offset: if($compact, $space-micro, $space-inline);
   $blur: if($compact, $space-inline, $space-overlayBlock);
@@ -138,9 +140,9 @@ $compact-x: .85;
   $shade: if($dark, rgba(0, 0, 0, .28), rgba(0, 0, 0, .10));
   /* #ifdef APP */
   // App 悬浮按钮使用原生支持的单层投影和模糊。
-  background-color: rgba($surface, .34);
+  background-color: rgba($surface, $tint-opacity);
   box-shadow: if($outer-shadow, $outer-shadow, 0 $offset $blur $shade);
-  backdrop-filter: blur(7px);
+  backdrop-filter: blur($backdrop-blur);
   /* #endif */
   /* #ifdef WEB || MP-WEIXIN */
   background-color: rgba($surface, .86) !important;
@@ -151,10 +153,10 @@ $compact-x: .85;
     inset 0 (-$space-micro) $space-inline rgba(255, 255, 255, .10),
     if($outer-shadow, $outer-shadow, (0 $offset $blur $shade, 0 $space-micro $space-detail rgba(0, 0, 0, .06)));
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    background-color: rgba($surface, .34) !important;
+    background-color: rgba($surface, $tint-opacity) !important;
     /* autoprefixer: ignore next */
-    -webkit-backdrop-filter: blur(7px) !important;
-    backdrop-filter: blur(7px) !important;
+    -webkit-backdrop-filter: blur($backdrop-blur) !important;
+    backdrop-filter: blur($backdrop-blur) !important;
   }
   @media (prefers-reduced-transparency: reduce) {
     background-color: $surface !important;
