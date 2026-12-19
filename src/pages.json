@@ -192,6 +192,7 @@
     {
       "root": "pages/finance",
       "pages": [
+        { "path": "expense-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
         { "path": "card-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
         { "path": "calendar-details", "style": { "navigationBarTitleText": "收支明细" } },
         {
@@ -215,7 +216,8 @@
         {
           "path": "import",
           "style": {
-            "navigationBarTitleText": "账单导入"
+            "navigationBarTitleText": "账单导入",
+            "disableScroll": true
           }
         },
         {
@@ -307,6 +309,7 @@
             "navigationBarTitleText": "纪念日"
           }
         },
+        { "path": "achievement", "style": { "navigationBarTitleText": "成就图鉴" } },
         {
           "path": "milestones",
           "style": {
@@ -359,6 +362,7 @@
             "navigationBarTitleText": "活动"
           }
         },
+        { "path": "activity-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
         {
           "path": "video",
           "style": {
@@ -500,6 +504,7 @@
             "navigationBarTitleText": "CBTI"
           }
         },
+        { "path": "cbti-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
         {
           "path": "external",
           "style": {

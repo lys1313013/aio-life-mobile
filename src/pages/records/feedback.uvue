@@ -13,6 +13,7 @@ import FilterSheet from '../../components/FilterSheet.uvue';
 import spacing from '../../styles/spacing.json';
 import MobileButton from '../../components/MobileButton.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
+import CategoryField from '../../components/CategoryField.uvue';
 import FormField from '../../components/FormField.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import PageState from '../../components/PageState.uvue';
@@ -233,13 +234,13 @@ async function cancel(item) {
       ><PageHeader title="反馈中心" back :actions-min-width="spacing.controlMin * 2 + spacing.inline" @back="uni.navigateBack()">
         <template #actions>
           <view class="ui-row">
-            <MobileButton label="提交反馈" icon="ant-design:plus-outlined" variant="ghost" @click="open" />
-            <FilterTrigger label="筛选反馈" :open="filtersOpen" :active="status !== '全部状态'" @click="openFilters" />
+            <MobileButton navigation label="提交反馈" icon="lucide:plus" variant="ghost" @click="open" />
+            <FilterTrigger navigation label="筛选反馈" :open="filtersOpen" :active="status !== '全部状态'" @click="openFilters" />
           </view>
         </template>
       </PageHeader>
       <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="draftStatus = '全部状态'" @apply="applyFilters">
-        <FormField label="状态" kind="selector" v-model="draftStatus" :options="['全部状态', ...statusLabels]" />
+        <CategoryField label="状态" v-model="draftStatus" :options="['全部状态', ...statusLabels]" />
       </FilterSheet>
       <PageState skeleton="list" :loading="loading && !loadingMore" :has-content="loaded" :error="error" :empty="!filtered.length" @retry="load()"
         ><view class="feedback-list">

@@ -1,0 +1,228 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
+import AttachmentField from '../../components/AttachmentField.uvue';
+import CategoryField from '../../components/CategoryField.uvue';
+import ConfirmAction from '../../components/ConfirmAction.uvue';
+import FormActions from '../../components/FormActions.uvue';
+import FormField from '../../components/FormField.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import RecordEditPage from '../../components/RecordEditPage.uvue';
+import { fetchDictionary } from '../../services/dictionary.ts';
+import { isRequired, missingRequired } from '../../services/form-required.ts';
+import { hasMorePageItems, readPageTotal } from '../../services/pagination.ts';
+import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
+import { recordId } from '../../services/records/contracts.ts';
+import { createRecordScope } from '../../services/records/page-scope.ts';
+import { session } from '../../services/session.ts';
+import { fetchEventRecordPage, saveEventRecord, deleteEventRecord } from './services/event-record.ts';
+
+const id = ref(''), form = ref<any>(null);
+const types = ref<{ id: string; name: string }[]>([]);
+const showMore = ref(false), loading = ref(false), loadError = ref(''), formError = ref('');
+const saving = ref(false), deleting = ref(false), attachmentBusy = ref(false);
+const working = computed(() => saving.value || deleting.value || attachmentBusy.value);
+let source: ReturnType<typeof takeRecordEditorSource> = null;
+function clear() {
+  source = null;
+  form.value = null;
+  types.value = [];
+  showMore.value = false;
+  formError.value = '';
+  loadError.value = '';
+}
+const scope = createRecordScope(reset => { if (reset) clear(); });
+watch(() => session.token, clear, { flush: 'sync' });
+function finish() { leaveRecordEditor('/pages/records/activity'); }
+function cancel() { if (!working.value) finish(); }
+onBackPress(event => event.from === 'backbutton' && working.value);
+onLoad(options => {
+  id.value = options?.id || '';
+  source = takeRecordEditorSource('/pages/records/activity-edit', id.value);
+});
+onShow(() => {
+  if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return; }
+  if (!form.value && !loading.value) void load();
+});
+
+// 服务端只有分页查询。正常导航直接用列表快照，独立进入时才逐页找回这条记录。
+async function findRecord() {
+  const seen = new Set<string>();
+  for (let page = 1; ; page++) {
+    const result = await scope.wait(fetchEventRecordPage(page));
+    const total = readPageTotal(result.total);
+    for (const record of result.items) {
+      if (recordId(record.id) === id.value) return record;
+      seen.add(record.id);
+    }
+    if (!hasMorePageItems(seen.size, total, result.items.length === 0)) throw Error('活动不存在或已删除');
+  }
+}
+async function load() {
+  if (loading.value) return;
+  loading.value = true;
+  loadError.value = '';
+  try {
+    const options = source?.record.types || (await scope.wait(fetchDictionary('event_type'))).dictDetailList;
+    const item = id.value ? source?.record.item || await findRecord() : null;
+    if (id.value && item?.id !== id.value) throw Error('活动不存在或已删除');
+    types.value = (options || []).map(option => ({ id: String(option.value), name: option.label }));
+    if (item?.eventType && !types.value.some(option => option.id === item.eventType)) {
+      types.value.push({ id: item.eventType, name: item.eventType });
+    }
+    open(item);
+  } catch (error) {
+    if (error.name !== 'PageInactiveError') loadError.value = error.message || '活动加载失败';
+  } finally {
+    loading.value = false;
+  }
+}
+function open(item = null) {
+  formError.value = '';
+  showMore.value = false;
+  form.value = item
+    ? {
+        ...item,
+        original: item,
+        ticketPrice: String(item.ticketPrice ?? ''),
+        durationMinutes: String(item.durationMinutes ?? ''),
+        rating: String(item.rating ?? ''),
+        files: (item.files || []).map(file => ({ ...file })),
+      }
+    : {
+        title: '',
+        participants: '',
+        eventType: '',
+        eventDate: '',
+        city: '',
+        venue: '',
+        ticketPrice: '',
+        seatInfo: '',
+        durationMinutes: '',
+        rating: '',
+        review: '',
+        purchasePlatform: '',
+        orderNumber: '',
+        files: [],
+      };
+}
+async function save() {
+  if (!form.value || working.value) return;
+  if (missingRequired('activity', form.value)) {
+    formError.value = form.value.id ? '请输入活动名称和地点' : '请输入活动名称、参与人和地点';
+    return;
+  }
+  const price = form.value.ticketPrice === '' ? null : Number(form.value.ticketPrice),
+    durationMinutes = form.value.durationMinutes === '' ? null : Number(form.value.durationMinutes),
+    rating = form.value.rating === '' ? null : Number(form.value.rating);
+  if (
+    (price != null && (!Number.isFinite(price) || price < 0)) ||
+    (durationMinutes != null && (!Number.isInteger(durationMinutes) || durationMinutes < 0)) ||
+    (rating != null && (!Number.isInteger(rating) || rating < 1 || rating > 5))
+  ) {
+    formError.value = '请检查票价、时长和评分';
+    return;
+  }
+  saving.value = true;
+  formError.value = '';
+  try {
+    const payload = {
+      ...form.value,
+      ticketPrice: price,
+      durationMinutes,
+      rating,
+      fileIds: form.value.files.map(file => recordId(file.id)),
+    };
+    let request = payload;
+    const original = form.value.original;
+    if (original) {
+      request = { id: original.id };
+      for (const key of ['title', 'eventDate', 'eventType', 'city', 'venue', 'ticketPrice']) {
+        const before = key === 'ticketPrice' && original[key] != null ? Number(original[key]) : original[key];
+        if ((payload[key] ?? null) !== (before ?? null)) {
+          if (payload[key] == null || payload[key] === '') throw Error('请填写活动名称、类型、日期、城市、地点和票价');
+          request[key] = payload[key];
+        }
+      }
+      for (const key of ['participants', 'seatInfo', 'durationMinutes', 'rating', 'review', 'purchasePlatform', 'orderNumber']) {
+        const value = payload[key] === '' ? null : payload[key] ?? null;
+        if (value !== (original[key] === '' ? null : original[key] ?? null)) request[key] = value;
+      }
+      const files = (original.files || []).map(file => file.id);
+      if (JSON.stringify(payload.fileIds) !== JSON.stringify(files)) request.fileIds = payload.fileIds;
+    }
+    const response = await scope.wait(saveEventRecord(request));
+    const savedId = recordId(response?.id);
+    if (id.value && savedId !== id.value) throw Error('活动保存结果异常');
+    source?.saved({ ...response, files: response.files ?? payload.files });
+    finish();
+  } catch (e) {
+    if (e.name !== 'PageInactiveError') formError.value = e.message;
+  } finally {
+    saving.value = false;
+  }
+}
+async function remove() {
+  if (working.value) throw new Error('正在更新，请稍后重试');
+  deleting.value = true;
+  try {
+    const ok = await scope.wait(deleteEventRecord(id.value));
+    if (!ok) throw new Error('删除失败');
+    source?.deleted(id.value);
+  } finally {
+    deleting.value = false;
+  }
+}
+</script>
+
+<template>
+  <RecordEditPage :title="id ? '编辑活动' : '新增活动'" :editing="!!id" outlined show-title
+    :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
+    :skeleton="['field', 'pair', 'pair', 'pair', 'control', 'attachment']" skeleton-label="正在加载活动"
+    loading-actions-label="正在加载活动操作" @back="cancel" @retry="load">
+    <FormField :required="isRequired('activity', 'title')" label="活动名称" display-label="名称" v-model="form.title" :disabled="working" />
+    <view class="ui-field-row">
+      <CategoryField compact stretch label="活动类型" display-label="类型" v-model="form.eventType"
+        empty-label="未分类" :options="types" :disabled="working" />
+      <FormField :required="isRequired('activity', 'participants', form)" compact stretch label="参与人" v-model="form.participants" :disabled="working" />
+    </view>
+    <view class="ui-field-row">
+      <FormField compact stretch label="日期" kind="date" v-model="form.eventDate" :disabled="working" />
+      <FormField compact stretch label="票价" input-type="digit" v-model="form.ticketPrice" :disabled="working" />
+    </view>
+    <view class="ui-field-row">
+      <FormField compact stretch label="城市" v-model="form.city" :disabled="working" />
+      <FormField :required="isRequired('activity', 'venue')" compact stretch label="地点" v-model="form.venue" :disabled="working" />
+    </view>
+    <view class="ui-mb-section">
+      <MobileButton :label="showMore ? '收起更多信息' : '更多信息'" variant="quiet" @click="showMore = !showMore" />
+    </view>
+    <view v-if="showMore">
+      <FormField label="座位" v-model="form.seatInfo" :disabled="working" />
+      <view class="ui-field-row">
+        <FormField compact stretch label="时长（分钟）" input-type="number" v-model="form.durationMinutes" :disabled="working" />
+        <FormField compact stretch label="评分" kind="selector" :options="['未评分', '1', '2', '3', '4', '5']" :disabled="working"
+          :model-value="form.rating || '未评分'" @update:model-value="form.rating = $event === '未评分' ? '' : $event" />
+      </view>
+      <FormField label="评价" kind="textarea" textarea-size="compact" v-model="form.review" :disabled="working" />
+      <FormField label="购票平台" v-model="form.purchasePlatform" :disabled="working" />
+      <FormField label="订单号" v-model="form.orderNumber" :disabled="working" />
+    </view>
+    <AttachmentField images-only :files="form.files" upload-path="/file/upload" :form-data="{ bizType: 'event_record' }"
+      :disabled="saving || deleting" @update:files="form.files = $event" @busy-change="attachmentBusy = $event" />
+    <template #actions>
+      <FormActions>
+        <template #secondary>
+          <ConfirmAction v-if="id" label="删除活动" :message="'删除「' + form.title + '」后无法恢复。'"
+            :trigger-disabled="working" :action="remove" @success="finish" />
+        </template>
+        <MobileButton label="取消" variant="ghost" :disabled="working" @click="cancel" />
+        <MobileButton label="保存" :loading="saving" :disabled="deleting || attachmentBusy" @click="save" />
+      </FormActions>
+    </template>
+  </RecordEditPage>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/spacing.scss';
+</style>

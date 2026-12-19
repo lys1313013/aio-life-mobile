@@ -122,7 +122,7 @@ function openSource() {
 <template>
   <MobilePage full-bleed paper>
     <PageHeader :title="completedView ? '豆瓣 Top250' : (read ? '阅读' : '观影')" back paper :actions-min-width="completedView ? 0 : 44" @back="back">
-      <template #actions><MobileButton v-if="!completedView" label="定位到来源作品" icon="lucide:crosshair" variant="ghost" :disabled="anchorIndex < 0" @click="locate" /></template>
+      <template #actions><MobileButton navigation v-if="!completedView" label="定位到来源作品" icon="lucide:crosshair" variant="ghost" :disabled="anchorIndex < 0" @click="locate" /></template>
     </PageHeader>
     <view class="ranking-body" :class="themeClass('ranking-body')">
       <view class="heading-row">

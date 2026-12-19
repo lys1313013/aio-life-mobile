@@ -244,7 +244,7 @@ useDomainPage(
             :loading="sections.calendar.loading && !sections.calendar.loaded"
             unit="天" /></view
         ><PageState skeleton="calendar" :loading="sections.calendar.loading" :error="sections.calendar.error" @retry="load('calendar')"
-        ><view class="calendar-surface ui-card" :class="themeClass('calendar-surface')"><CodingHeatmap :days="days" start-at-latest hide-scrollbar /></view></PageState>
+        ><view class="calendar-surface ui-card" :class="themeClass('calendar-surface')"><CodingHeatmap :days="days" start-at-latest /></view></PageState>
         <view class="section-tabs ui-toolbar">
           <view class="section-tab-buttons ui-row">
             <MobileButton v-for="tab in ['仓库', '最近提交']" :key="tab" :label="tab" :variant="activeSection === tab ? 'primary' : 'ghost'" compact @click="activeSection = tab" />

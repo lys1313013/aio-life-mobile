@@ -15,7 +15,7 @@ function pagesFor(platform, utsPlatform) {
 const pages = pagesFor('mp-weixin')
 const routes=[...pages.pages.map(p=>p.path),...(pages.subPackages||[]).flatMap(pack=>pack.pages.map(p=>pack.root+'/'+p.path))]
 const businessPaths=[
- '/','/workspace','/profile','/profile/category-management','/vben-admin/about',
+ '/','/workspace','/profile','/profile/achievement','/profile/category-management','/vben-admin/about',
  '/task/todo','/task/goal','/task-center/todo','/task-center/goal',
  '/time/time-tracker','/time/dashboard','/time/my-categories','/time/category-admin',
  '/record/exercise','/my-hub/exercise/category-config','/record/videoWatch','/record/movie','/record/read','/record/weread',

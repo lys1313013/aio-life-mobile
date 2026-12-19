@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import HorizontalScroll from '../../components/HorizontalScroll.uvue'
 import { computed, ref } from 'vue';
 import spacing from '../../styles/spacing.json';
 import { themeClass } from '../../services/theme.ts';
@@ -6,7 +7,6 @@ const props = defineProps<{
   days: { date: string; count: number }[];
   loading?: boolean;
   startAtLatest?: boolean;
-  hideScrollbar?: boolean;
 }>();
 const selected = ref('');
 const ordered = computed(() => [...props.days].sort((a, b) => a.date.localeCompare(b.date)));
@@ -54,7 +54,7 @@ const monthLabels = computed(() => weeks.value.flatMap((week, index) => week.mon
 <template>
   <view class="heatmap" :class="themeClass('heatmap')" :aria-busy="!!loading" :role="loading ? 'status' : undefined" :aria-label="loading ? '正在加载提交日历' : undefined">
     <text class="calendar-range" :class="themeClass('calendar-label')">{{ range }}</text>
-    <scroll-view direction="horizontal" scroll-x :scroll-left="initialScrollLeft" :show-scrollbar="!hideScrollbar" class="calendar-scroll">
+    <HorizontalScroll class="calendar-scroll" :scroll-left="initialScrollLeft">
       <view class="calendar-canvas" :style="{ width: chartWidth + 'px' }">
         <view class="month-track"><text v-for="month in monthLabels" :key="month.key" class="month-label" :class="themeClass('calendar-label')" :style="{ left: month.left + 'px' }">{{ month.text }}</text></view>
         <view class="calendar-weeks">
@@ -63,7 +63,7 @@ const monthLabels = computed(() => weeks.value.flatMap((week, index) => week.mon
         </view>
         </view>
       </view>
-    </scroll-view>
+    </HorizontalScroll>
     <view class="calendar-footer"><text class="calendar-detail" :class="themeClass('calendar-label')" aria-live="polite">{{ loading ? '' : selected }}</text><view class="legend"><text class="legend-label" :class="themeClass('calendar-label')">少</text><view v-for="level in [0, 1, 2, 3, 4]" :key="level" class="day" :class="['level-' + level, themeClass('level-' + level)]" /><text class="legend-label" :class="themeClass('calendar-label')">多</text></view></view>
   </view>
 </template>

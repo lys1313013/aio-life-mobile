@@ -209,12 +209,12 @@ const labels: Record<string, string> = { EASY: '简单', MEDIUM: '中等', HARD:
           <template #loading>
             <text class="muted" :class="themeClass('muted')">过去一年共提交 — 次 · 连续提交 — 天</text>
             <view class="calendar-surface ui-card" :class="themeClass('calendar-surface')">
-              <CodingHeatmap :days="[]" loading hide-scrollbar />
+              <CodingHeatmap :days="[]" loading />
             </view>
           </template>
           <text class="muted" :class="themeClass('muted')">过去一年共提交 {{ summary.total }} 次 · 连续提交 {{ calendar?.recentStreak || summary.streak }} 天</text>
           <view class="calendar-surface ui-card" :class="themeClass('calendar-surface')">
-            <CodingHeatmap :days="days" start-at-latest hide-scrollbar />
+            <CodingHeatmap :days="days" start-at-latest />
           </view>
         </PageState>
         <text class="heading ui-mt-section ui-section">每日一题</text>

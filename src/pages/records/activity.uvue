@@ -1,35 +1,26 @@
 <script setup lang="ts">
-import ModalMotion from "../../components/ModalMotion.uvue";
-import { readPageTotal, mergePageItems, hasMorePageItems } from '../../services/pagination.ts';
-import { fetchDictionary } from '../../services/dictionary.ts';
-import { usePageRefresh } from '../../services/page-refresh.ts'
-import FormActions from '../../components/FormActions.uvue';
-import { isRequired, missingRequired } from '../../services/form-required.ts';
-import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import { computed, ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
+import { mergePageResult } from '../../services/pagination.ts';
+import { usePageFill } from '../../services/use-page-fill.ts';
+import { fetchDictionary } from '../../services/dictionary.ts';
+import { usePageRefresh } from '../../services/page-refresh.ts';
+import { pageDataSignature } from '../../services/page-refresh-state.ts';
+import { openRecordEditor } from '../../services/record-editor-navigation.ts';
+import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
-import MobileButton from '../../components/MobileButton.uvue';
-import FormField from '../../components/FormField.uvue';
 import PageState from '../../components/PageState.uvue';
 import LoadMore from '../../components/LoadMore.uvue';
-import ConfirmAction from '../../components/ConfirmAction.uvue';
-import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import RecordCover from './components/RecordCover.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
-import AttachmentField from '../../components/AttachmentField.uvue';
 import { isDark } from '../../services/theme.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
-import {
-  fetchEventRecordPage,
-  saveEventRecord,
-  deleteEventRecord,
-} from './services/event-record.ts';
-const modalMotion0 = ref<{ close: () => void } | null>(null);
+import { fetchEventRecordPage } from './services/event-record.ts';
 
-const showMore = ref(false);
+const dataVersion = () => pageDataSignature(['event-records']);
+let version = dataVersion();
 const rows = ref<any[]>([]),
   types = ref<any[]>([]),
   loading = ref(false),
@@ -38,18 +29,12 @@ const rows = ref<any[]>([]),
   error = ref(''),
   paging = ref(false),
   hasMore = ref(false),
-  moreError = ref(''),
-  form = ref<any>(null),
-  saving = ref(false),
-  deleting = ref(false),
-  formError = ref(''),
-  attachmentBusy = ref(false);
+  moreError = ref('');
 let generation = 0;
 let page = 0;
 let loadedThrough = 0;
 const scope = createRecordScope((clear) => {
   stopListRequests();
-  form.value = null;
   if (clear) {
     rows.value = [];
     types.value = [];
@@ -61,8 +46,14 @@ const scope = createRecordScope((clear) => {
     moreError.value = '';
   }
 });
-const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => ['event_record', 'userDictData', 'userDictType'] })
-onShow(() => refreshOnShow());
+const refreshOnShow = usePageRefresh(() => load(), {
+  loading: () => loading.value, error: () => error.value,
+  keys: () => ['userDictData', 'userDictType', 'sysDictData', 'sysDictType'],
+});
+onShow(() => {
+  if (loaded.value && version !== dataVersion()) void load();
+  else refreshOnShow();
+});
 const sortedRows = computed(() =>
   [...rows.value].sort((a, b) => String(b.eventDate || '').localeCompare(String(a.eventDate || ''))),
 );
@@ -90,13 +81,14 @@ async function load(refresh = false) {
       fetchDictionary('event_type'), fetchEventRecordPage(1),
     ]));
     if (current !== generation) return;
-    const total = readPageTotal(result.total);
-    rows.value = mergePageItems([], result.items);
+    const merged = mergePageResult([], result);
+    rows.value = merged.items;
     types.value = dictionary.dictDetailList || [];
-    hasMore.value = hasMorePageItems(rows.value.length, total, result.items.length === 0);
+    hasMore.value = merged.hasMore;
     page = 1;
     loadedThrough = 1;
     loaded.value = true;
+    version = dataVersion();
   } catch (e) {
     if (e.name !== 'PageInactiveError' && current === generation) error.value = e.message;
   } finally {
@@ -107,7 +99,7 @@ async function load(refresh = false) {
   }
 }
 async function loadMore(retry = false) {
-  if (!loaded.value || !hasMore.value || loading.value || paging.value || error.value || form.value || (moreError.value && !retry)) return;
+  if (!loaded.value || !hasMore.value || loading.value || paging.value || error.value || (moreError.value && !retry)) return;
   const current = ++generation;
   const previousBoundary = loadedThrough;
   paging.value = true;
@@ -117,12 +109,12 @@ async function loadMore(retry = false) {
       const nextPage = page + 1;
       const result = await scope.wait(fetchEventRecordPage(nextPage));
       if (current !== generation) return;
-      const total = readPageTotal(result.total);
+      const merged = mergePageResult(rows.value, result);
       const previousCount = rows.value.length;
-      rows.value = mergePageItems(rows.value, result.items);
+      rows.value = merged.items;
       page = nextPage;
       loadedThrough = Math.max(loadedThrough, nextPage);
-      hasMore.value = hasMorePageItems(rows.value.length, total, result.items.length === 0);
+      hasMore.value = merged.hasMore;
       if (nextPage > previousBoundary || rows.value.length > previousCount) break;
     }
   } catch (e) {
@@ -131,97 +123,34 @@ async function loadMore(retry = false) {
     if (current === generation) paging.value = false;
   }
 }
+const loadMoreRef = usePageFill(
+  () => rows.value,
+  () => loaded.value && hasMore.value && !error.value && !moreError.value,
+  () => { void loadMore(); },
+);
 function afterWrite(orderChanged: boolean) {
   stopListRequests();
+  version = dataVersion();
   // 新增、删除或日期改变会移动分页边界。下次触底从重叠页继续，补齐移到上一页的记录。
   if (orderChanged && hasMore.value) page = Math.max(0, page - 1);
 }
 function open(item = null) {
-  formError.value = '';
-  showMore.value = false;
-  form.value = item
-    ? {
-        ...item,
-        ticketPrice: String(item.ticketPrice ?? ''),
-        durationMinutes: String(item.durationMinutes ?? ''),
-        rating: String(item.rating ?? ''),
-        files: [...(item.files || [])],
-      }
-    : {
-        title: '',
-        participants: '',
-        eventType: '',
-        eventDate: '',
-        city: '',
-        venue: '',
-        ticketPrice: '',
-        seatInfo: '',
-        durationMinutes: '',
-        rating: '',
-        review: '',
-        purchasePlatform: '',
-        orderNumber: '',
-        files: [],
-      };
-}
-async function save() {
-  if (!form.value || saving.value || deleting.value || attachmentBusy.value) return;
-  if (
-    missingRequired('activity', form.value)
-  ) {
-    formError.value = '请输入活动名称、参与人和地点';
-    return;
-  }
-  const price = form.value.ticketPrice === '' ? null : Number(form.value.ticketPrice),
-    durationMinutes = form.value.durationMinutes === '' ? null : Number(form.value.durationMinutes),
-    rating = form.value.rating === '' ? null : Number(form.value.rating);
-  if (
-    (price != null && (!Number.isFinite(price) || price < 0)) ||
-    (durationMinutes != null && (!Number.isInteger(durationMinutes) || durationMinutes < 0)) ||
-    (rating != null && (!Number.isInteger(rating) || rating < 1 || rating > 5))
-  ) {
-    formError.value = '请检查票价、时长和评分';
-    return;
-  }
-  saving.value = true;
-  formError.value = '';
-  try {
-    const payload = {
-      ...form.value,
-      ticketPrice: price,
-      durationMinutes,
-      rating,
-      fileIds: form.value.files.map((file) => (typeof file === 'string' ? file : file.id)),
-    };
-    const response = await scope.wait(saveEventRecord(payload));
-    const saved = { ...payload, ...response, files: payload.files };
-    const previous = rows.value.find((row) => row.id === payload.id);
-    afterWrite(!previous || previous.eventDate !== saved.eventDate);
-    rows.value = payload.id
-      ? rows.value.map((row) => (row.id === payload.id ? saved : row))
-      : [saved, ...rows.value];
-    form.value = null;
-  } catch (e) {
-    if (e.name !== 'PageInactiveError') formError.value = e.message;
-  } finally {
-    saving.value = false;
-  }
-}
-async function remove(item) {
-  if (saving.value || deleting.value || attachmentBusy.value) throw new Error('正在更新，请稍后重试');
-  deleting.value = true;
-  try {
-    const ok = await scope.wait(deleteEventRecord(item.id));
-    if (!ok) throw new Error('删除失败');
-    afterWrite(true);
-    rows.value = rows.value.filter((row) => row.id !== item.id);
-  } finally {
-    deleting.value = false;
-  }
+  openRecordEditor('/pages/records/activity-edit', {
+    id: item?.id,
+    record: { item, types: types.value },
+    saved(saved) {
+      afterWrite(!item || item.eventDate !== saved.eventDate);
+      rows.value = item ? rows.value.map(row => row.id === saved.id ? saved : row) : [saved, ...rows.value];
+    },
+    deleted(id) {
+      afterWrite(true);
+      rows.value = rows.value.filter(row => row.id !== id);
+    },
+  });
 }
 </script>
 <template>
-  <MobilePage reserve-for-floating-action :refreshing="refreshing" @refresh="load(true)" @reachbottom="loadMore()"
+  <MobilePage hide-scrollbar reserve-for-floating-action :refreshing="refreshing" @refresh="load(true)" @reachbottom="loadMore()"
     ><view class="activity-page ui-page-body" :class="{ 'activity-page-dark': isDark }"
       ><PageHeader title="活动" :back="true" @back="uni.navigateBack()" />
       <PageState skeleton="list" :loading="loading" :error="error" :has-content="loaded" :empty="!sortedRows.length" @retry="load()">
@@ -242,50 +171,11 @@ async function remove(item) {
             </view>
           </view>
         </view>
-        <LoadMore :has-more="hasMore" :loading="paging" :error="moreError" @load="loadMore(true)" />
-      </PageState
-      ><ModalMotion><AdaptiveModal ref="modalMotion0"
-        v-if="form"
-        label="编辑活动"
-        :busy="saving || deleting || attachmentBusy"
-        @close="form = null"
-        >
-        <FormField :required="isRequired('activity', 'title')" label="活动名称" display-label="名称" v-model="form.title" />
-        <view class="ui-field-row">
-          <FormField compact stretch label="活动类型" display-label="类型" kind="selector" :model-value="typeName(form.eventType)" :options="['未分类', ...types.map((item) => item.label)]" @update:model-value="form.eventType = types.find((item) => item.label === $event)?.value || ''" />
-          <FormField :required="isRequired('activity', 'participants')" compact stretch label="参与人" v-model="form.participants" />
-        </view>
-        <view class="ui-field-row"><FormField compact stretch label="日期" kind="date" v-model="form.eventDate" /><FormField compact stretch label="票价" input-type="digit" v-model="form.ticketPrice" /></view>
-        <view class="ui-field-row"><FormField compact stretch label="城市" v-model="form.city" /><FormField :required="isRequired('activity', 'venue')" compact stretch label="地点" v-model="form.venue" /></view>
-        <MobileButton :label="showMore ? '收起更多信息' : '更多信息'" variant="quiet" @click="showMore = !showMore" />
-        <view v-if="showMore" class="ui-mt-section">
-          <FormField label="座位" v-model="form.seatInfo" />
-          <view class="ui-field-row"><FormField compact stretch label="时长（分钟）" input-type="number" v-model="form.durationMinutes" /><FormField compact stretch label="评分" kind="selector" v-model="form.rating" :options="['', '1', '2', '3', '4', '5']" /></view>
-          <FormField label="评价" kind="textarea" textarea-size="compact" v-model="form.review" />
-          <FormField label="购票平台" v-model="form.purchasePlatform" /><FormField label="订单号" v-model="form.orderNumber" />
-        </view>
-        <AttachmentField images-only
-          :files="form.files"
-          upload-path="/file/upload"
-          :form-data="{ bizType: 'event_record' }"
-          :disabled="saving || deleting"
-          @update:files="form.files = $event"
-          @busy-change="attachmentBusy = $event" /><text v-if="formError" class="error ui-section ui-type-body">{{
-          formError
-        }}</text
-        ><FormActions>
-          <template #secondary><ConfirmAction v-if="form.id" label="删除活动" :message="'删除「' + form.title + '」后无法恢复。'" :trigger-disabled="saving || attachmentBusy" :action="() => remove(form)" @success="form = null" /></template>
-          <MobileButton
-            label="取消"
-            variant="quiet"
-            :disabled="saving || deleting || attachmentBusy"
-            @click="modalMotion0?.close()" /><MobileButton
-            label="保存"
-            :loading="saving"
-            :disabled="deleting || attachmentBusy"
-            @click="save" />
-        </FormActions></AdaptiveModal></ModalMotion></view
-  ><template #fixed><FloatingActionButton label="新增活动" :disabled="loading || !!error" @click="open()" /></template></MobilePage>
+        <LoadMore ref="loadMoreRef" :has-more="hasMore" :loading="paging" :error="moreError" @load="loadMore(true)" />
+      </PageState>
+    </view>
+    <template #fixed><FloatingActionButton label="新增活动" :disabled="loading || !!error" @click="open()" /></template>
+  </MobilePage>
 </template>
 <style scoped lang="scss">
 @use '../../styles/platform' as *;
@@ -293,38 +183,12 @@ async function remove(item) {
 @use '../../styles/text-colors' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-@include type-utilities('body');
 
 .activity-page {
   color: #27272a;
 }
 .activity-page-dark {
   color: #eeeeef;
-}
-.toolbar,
-.metrics {
-  flex-direction: row;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.card {
-  border-radius: 16px;
-  background-color: #ffffff;
-}
-.card-dark {
-  background-color: #1c1e22;
-}
-.title {
-  flex: 1;
-  @include type-style('title');
-
-}
-.secondary {
-  color: $text-secondary-light;
-  @include type-style('label');
-}
-.error {
-  color: #e05252;
 }
 .activity-grid { flex-direction: row; flex-wrap: wrap; gap: $space-section; }
 .activity-card { width: calc((100% - #{$space-section}) / 2); min-width: 0; overflow: hidden; border-radius: 12px; background-color: #ffffff; }
@@ -340,7 +204,7 @@ async function remove(item) {
 .activity-card { border: 1px solid rgba(128,138,156,.12); }
 .activity-concert { background-color: #5986db; }
 .activity-other { background-color: #cd8d55; }
-.secondary { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; @include type-style('caption');  }
+.secondary { color: $text-secondary-light; flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; @include type-style('caption');  }
 @media (min-width: 1000px) { .activity-card { width: calc((100% - #{$space-section * 3}) / 4); } }
 /* #ifdef WEB */
 .activity-card:focus-visible { outline: 2px solid #5986db; outline-offset: 2px; }

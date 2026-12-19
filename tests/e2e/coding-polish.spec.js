@@ -70,7 +70,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
     }
     if (route === 'records/activity') {
       const card = page.getByRole('button', { name: /^编辑活动：/ }).first(); await card.focus(); await card.press('Enter');
-      await expect(page.getByRole('dialog', { name: '编辑活动' })).toBeVisible(); await page.getByRole('button', { name: '取消', exact: true }).click();
+      await expect(page.getByRole('region', { name: '编辑活动' })).toBeVisible(); await page.getByRole('button', { name: '取消', exact: true }).click();
     }
   }
   expect(errors).toEqual([]);

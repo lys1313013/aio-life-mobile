@@ -8,7 +8,7 @@ import PageSearch from '../../components/PageSearch.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
 import FilterSheet from '../../components/FilterSheet.uvue';
 import spacing from '../../styles/spacing.json';
-import MobileButton from '../../components/MobileButton.uvue';
+import CategoryField from '../../components/CategoryField.uvue';
 import FormField from '../../components/FormField.uvue';
 import PageState from '../../components/PageState.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
@@ -35,11 +35,11 @@ const rows = ref<any[]>([]),
   error = ref('');
 import { levels, levelLabels } from './services/honor-levels.ts';
 const keyword = ref(''),
-  categoryFilter = ref('全部分类'),
+  categoryFilter = ref(''),
   levelFilter = ref('全部级别');
 const searchOpen = ref(false);
 const filtersOpen = ref(false);
-const defaultFilters = { category: '全部分类', level: '全部级别' };
+const defaultFilters = { category: '', level: '全部级别' };
 const filterDraft = ref({ ...defaultFilters });
 const hasFilters = computed(() => categoryFilter.value !== defaultFilters.category || levelFilter.value !== defaultFilters.level);
 function openFilters() {
@@ -60,8 +60,7 @@ const filtered = computed(() =>
           [item.title, item.description, item.issuer, tagsText(item.tags)].some((text) =>
             (text || '').toLowerCase().includes(keyword.value.toLowerCase()),
           )) &&
-        (categoryFilter.value === '全部分类' ||
-          item.categoryId === categories.value.find((c) => c.name === categoryFilter.value)?.id) &&
+        (!categoryFilter.value || item.categoryId === categoryFilter.value) &&
         (levelFilter.value === '全部级别' ||
           item.level === levels[levelLabels.indexOf(levelFilter.value)]),
     )
@@ -119,11 +118,11 @@ function categoryName(item) {
       ><PageSearch v-model="keyword" v-model:open="searchOpen" title="荣誉" label="搜索荣誉" back
         :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
         <template #trailing-actions>
-          <FilterTrigger label="筛选荣誉" :open="filtersOpen" :active="hasFilters" @click="openFilters" />
+          <FilterTrigger navigation label="筛选荣誉" :open="filtersOpen" :active="hasFilters" @click="openFilters" />
         </template>
       </PageSearch>
       <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
-        <FormField label="分类" kind="selector" v-model="filterDraft.category" :options="[defaultFilters.category, ...categories.map(c => c.name)]" />
+        <CategoryField label="分类" v-model="filterDraft.category" :options="categories" empty-label="全部分类" />
         <FormField label="级别" kind="selector" v-model="filterDraft.level" :options="[defaultFilters.level, ...levelLabels]" />
       </FilterSheet>
       <PageState skeleton="list" :loading="loading" :error="error" :empty="!filtered.length" @retry="load()">

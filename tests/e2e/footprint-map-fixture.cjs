@@ -47,7 +47,25 @@ async function setupMapFixture(page, apiMock, options = {}) {
     return route.fulfill({ contentType: 'application/javascript', body: `
       let mapSequence=0;
       class FixtureMap {
-        constructor(el, options) { this.el=el;this.center=options.center;this.zoom=options.zoom;this.events={};this.click=e=>{const bounds=el.getBoundingClientRect();const scale=256*2**this.zoom;this.emit('click',{latLng:{lat:this.center.lat-(e.clientY-bounds.top-el.clientHeight/2)/scale*360,lng:this.center.lng+(e.clientX-bounds.left-el.clientWidth/2)/scale*360}})};el.addEventListener('click',this.click);this.canvas=document.createElement('canvas');this.canvas.dataset.mapInstance=String(++mapSequence);this.canvas.dataset.zoom=String(this.zoom);this.canvas.className='tencent-fixture-canvas';this.canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;z-index:2';el.append(this.canvas);this.wheel=e=>{e.preventDefault();this.setZoom(Math.max(3,Math.min(20,this.zoom+(e.deltaY<0?1:-1))))};el.addEventListener('wheel',this.wheel,{passive:false});setTimeout(()=>this.tiles(),0); }
+        constructor(el, options) { this.el=el;this.center=options.center;this.zoom=options.zoom;this.events={};this.click=e=>{const bounds=el.getBoundingClientRect();const scale=256*2**this.zoom;this.emit('click',{latLng:{lat:this.center.lat-(e.clientY-bounds.top-el.clientHeight/2)/scale*360,lng:this.center.lng+(e.clientX-bounds.left-el.clientWidth/2)/scale*360}})};el.addEventListener('click',this.click);this.canvas=document.createElement('canvas');this.canvas.dataset.mapInstance=String(++mapSequence);this.canvas.dataset.zoom=String(this.zoom);this.canvas.className='tencent-fixture-canvas';this.canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;z-index:2';el.append(this.canvas);this.wheel=e=>{e.preventDefault();this.setZoom(Math.max(3,Math.min(20,this.zoom+(e.deltaY<0?1:-1))))};el.addEventListener('wheel',this.wheel,{passive:false});setTimeout(()=>this.tiles(),0);
+          this.setCenter(options.center);
+          // 模拟 SDK 的单指平移。容器提前截断 touchmove 时，地图不会跟随手指。
+          let start;
+          this.touchStart = e => {
+            const finger = e.touches[0];
+            start = e.touches.length === 1 ? { x: finger.clientX, y: finger.clientY, center: this.center } : null;
+          };
+          this.touchMove = e => {
+            if (!start || e.cancelBubble || e.touches.length !== 1) return;
+            const finger = e.touches[0], scale = 360 / (256 * 2 ** this.zoom);
+            this.setCenter({
+              lng: start.center.lng - (finger.clientX - start.x) * scale,
+              lat: start.center.lat + (finger.clientY - start.y) * scale,
+            });
+          };
+          el.addEventListener('touchstart', this.touchStart);
+          el.addEventListener('touchmove', this.touchMove);
+        }
         on(event,callback) { (this.events[event]??=[]).push(callback); }
         emit(event,data) { for(const callback of this.events[event]||[])callback(data); }
         async tiles() { try { const r=await fetch('https://footprint-tiles.test/0/0/0.svg');if(!r.ok)throw Error();const image=new Image();image.src=URL.createObjectURL(await r.blob());await image.decode();URL.revokeObjectURL(image.src);
@@ -69,7 +87,14 @@ async function setupMapFixture(page, apiMock, options = {}) {
           })) this.zoom--;
           this.setZoom(this.zoom);
         }
-        destroy(){this.el.removeEventListener('wheel',this.wheel);this.el.removeEventListener('click',this.click);this.events={};this.canvas.remove()}
+        destroy() {
+          this.el.removeEventListener('touchstart', this.touchStart);
+          this.el.removeEventListener('touchmove', this.touchMove);
+          this.el.removeEventListener('wheel', this.wheel);
+          this.el.removeEventListener('click', this.click);
+          this.events = {};
+          this.canvas.remove();
+        }
       }
       window.TMap={Map:FixtureMap,LatLng:class{constructor(lat,lng){this.lat=lat;this.lng=lng}},LatLngBounds:class{constructor(a,b){this.points=[a,b]}extend(p){this.points.push(p)}}};window['${callback}']();
     ` });
@@ -137,7 +162,7 @@ async function setupMapFixture(page, apiMock, options = {}) {
   const dashboardPaths = [
     'message/unread-count', 'auth/secondary-lock/menus', 'menu/visuals', 'home/cards',
     'dashboard/tasks', 'quick-nav/my', 'thought/dashboard', 'tasks/watched',
-    'timeTrackerCategory/list', 'timeRecord/query', 'exerciseRecord/dashboardSummary', 'github/recent-commits',
+    'timeTrackerCategory/list', 'timeTrackerCategory/all', 'timeRecord/query', 'exerciseRecord/dashboardSummary', 'github/recent-commits',
     ...dashboardFixture('/api/dashboard/tasks').map(task => 'dashboard/card/' + task.type),
   ];
   for (const path of dashboardPaths) routes['GET /api/' + path] = ok(dashboardFixture('/api/' + path));

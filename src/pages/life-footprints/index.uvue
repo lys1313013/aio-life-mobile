@@ -255,12 +255,11 @@ function edit(record?: Footprint) {
       </view>
       <view class="footprint-nav map-float" :style="{ top: layout.top + 'px' }">
         <view v-if="!listOnly" class="map-lens" :class="themeClass('map-lens')" aria-hidden="true" />
-        <MobileButton label="返回" icon="weui:back-outlined" :icon-color="themePalette().tabSelectedColor" variant="ghost" @click="back" />
-        <text class="page-title" :class="themeClass('ink')">生活足迹</text>
+        <MobileButton navigation label="返回" icon="lucide:chevron-left" variant="ghost" @click="back" />
       </view>
       <view class="footprint-add map-float" :style="{ top: layout.top + 'px', right: layout.right + 'px' }">
         <view v-if="!listOnly" class="map-lens" :class="themeClass('map-lens')" aria-hidden="true" />
-        <MobileButton label="新增生活足迹" icon="ant-design:plus-outlined" variant="ghost" :icon-color="themePalette().accentColor" :disabled="!ready" @click="edit()" />
+        <MobileButton navigation label="新增生活足迹" icon="lucide:plus" variant="ghost" :icon-color="themePalette().accentColor" :disabled="!ready" @click="edit()" />
       </view>
       <view v-if="!panel" class="footprint-dock" :style="{ bottom: layout.dockBottom + 'px' }">
         <view v-if="ready && !records.length" class="map-float">
@@ -269,11 +268,10 @@ function edit(record?: Footprint) {
         </view>
         <view class="dock-actions map-float">
           <view class="map-lens" :class="themeClass('map-lens')" aria-hidden="true" />
-          <button class="dock-button" role="button" aria-label="时间线" hover-class="none" @click="showPanel('timeline')">
+          <button class="dock-button" role="button" aria-label="时间线" :aria-busy="loading" hover-class="none" @click="showPanel('timeline')">
             <AppIcon name="mdi:clock-outline" :size="20" :color="themePalette().accentColor" />
             <text class="dock-label" :class="themeClass('ink')">时间线</text>
-            <LoadingIndicator v-if="loading" label="读取足迹" compact />
-            <text v-else-if="ready" class="dock-count" :class="themeClass('ink')">{{ records.length }}</text>
+            <text class="dock-count" :class="themeClass('ink')">{{ ready ? records.length : '' }}</text>
           </button>
           <view class="dock-divider" :class="themeClass('place-divider')" />
           <button class="dock-button" role="button" aria-label="统计" hover-class="none" @click="showPanel('stats')">
@@ -432,8 +430,7 @@ function edit(record?: Footprint) {
 /* #endif */
 .map-float { position: relative; z-index: 0; border-radius: $space-controlMin; }
 .footprint-nav, .footprint-add { position: absolute; z-index: 4; flex-direction: row; align-items: center; }
-.footprint-nav { left: $space-page; padding-right: $space-modal; }
-.page-title { @include type-style('title'); color: #252930; }
+.footprint-nav { left: $space-page; }
 .footprint-dock { position: absolute; align-self: center; z-index: 3; align-items: center; gap: $space-inline; }
 .dock-actions, .panel-head, .panel-actions { flex-direction: row; align-items: center; }
 .dock-actions { padding: $space-detail; }
@@ -444,7 +441,7 @@ function edit(record?: Footprint) {
   @include borderless-button;
 }
 .dock-label { @include type-style('card-title'); color: #252930; }
-.dock-count { @include type-style('label-strong'); color: $theme-tab-label-light; }
+.dock-count { @include type-style('label-strong'); min-width: type-line('label-strong'); color: $theme-tab-label-light; }
 .dock-divider { width: $space-hairline; height: $space-overlayBlock; background-color: $theme-skeleton-light; }
 .footprint-feed { position: absolute; z-index: 3; box-sizing: border-box; overflow: hidden; border-radius: 24px 24px 0 0;
   background-color: $theme-page-light; box-shadow: 0 -2px 20px #14244329; }

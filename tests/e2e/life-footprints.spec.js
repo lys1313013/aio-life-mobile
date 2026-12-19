@@ -1,3 +1,4 @@
+const { chooseCategory } = require('./support/category-field');
 const { waitForMotion } = require('./support/motion');
 const { stableBox } = require('./support/geometry');
 const { selectCalendarDate } = require('./calendar');
@@ -252,15 +253,23 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: theme });
     const region = page.locator('.footprint-map-region');
     const list = page.getByLabel('生活足迹记录', { exact: true });
-    const mapLoading = region.getByRole('status', { name: '加载地图', exact: true });
+    const mapLoading = region.locator('.footprint-map[aria-busy="true"]');
     const firstRead = Promise.withResolvers(), config = Promise.withResolvers();
     let state, initial, listTop;
     try {
       state = await setup(page, apiMock, { readGate: firstRead.promise, configGate: config.promise, records: [] });
       await expect(mapLoading).toBeVisible();
+      const nav = page.locator('.footprint-nav');
+      await expect(nav).not.toContainText('生活足迹');
+      const back = await stableBox(nav);
+      expect(back.width).toBe(back.height);
+      await expect(button(page, '时间线')).toHaveAttribute('aria-busy', 'true');
+      await expect(page.locator('.dock-count')).toHaveText('');
+      await expect(page.locator('.footprint-page .loading-indicator')).toHaveCount(0);
+      await expect(region.locator('.map-tools, .map-zoom')).toHaveCount(0);
       await button(page, '时间线').click();
-      await expect(region.getByRole('status')).toHaveCount(1);
-      await expect(region.locator('.loading-track')).toHaveCount(0);
+      await expect(mapLoading).toBeVisible();
+      await expect(region.locator('.loading-track, .loading-spinner')).toHaveCount(0);
       await expect(list).toHaveAttribute('aria-busy', 'true');
       await waitForMotion(page);
       initial = await stableBox(region);
@@ -366,11 +375,6 @@ test('腾讯地图缩放与编辑共用 SDK，不暴露 Key', async ({ page, api
   await expect(dialog.getByText('底图加载失败', { exact: true })).toHaveCount(0);
 });
 
-async function selectRegion(page, label, value) {
-  await page.locator(`uni-picker[aria-label="${label}"]`).click();
-  await page.locator('.uni-picker-select:visible').getByText(value, { exact: true }).click();
-}
-
 test('缺少地区的旧足迹可按坐标补充，识别失败、取消、保存和统计联动', async ({ page, apiMock }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const source = { ...initialRecords()[0], city: null, regionCode: null };
@@ -403,10 +407,10 @@ test('缺少地区的旧足迹可按坐标补充，识别失败、取消、保�
   await edit.click();
   await expect(identify).toBeEnabled();
   await identify.click();
-  await expect(editor.locator('uni-picker[aria-label="市"]')).toContainText('杭州市');
+  await expect(editor.getByRole('button', { name: '市', exact: true })).toContainText('杭州市');
   await expect(editor).toContainText('已识别为杭州市，保存后生效');
   await expect(editor).toContainText('位置已确认');
-  await editor.locator('uni-picker[aria-label="地区（选填）"]').scrollIntoViewIfNeeded();
+  await editor.getByRole('button', { name: '地区（选填）', exact: true }).scrollIntoViewIfNeeded();
   await waitForMotion(page);
   await page.screenshot({ path: info.outputPath('identified.png') });
   expect(state.writes).toEqual([]);
@@ -432,11 +436,11 @@ test('识别地区的迟到响应不会覆盖用户手选的地区和坐标状�
   try {
     await button(editor, '识别地区').click();
     await expect.poll(() => state.reverseCalls.length).toBe(1);
-    await selectRegion(page, '地区（选填）', '北京市');
-    await expect(editor.locator('uni-picker[aria-label="市"]')).toContainText('不细分');
+    await chooseCategory(page, '地区（选填）', '北京市');
+    await expect(editor.getByRole('button', { name: '市', exact: true })).toContainText('不细分');
   } finally { pending.resolve(); }
   await (await response).finished();
-  await expect(editor.locator('uni-picker[aria-label="地区（选填）"]')).toContainText('北京市');
+  await expect(editor.getByRole('button', { name: '地区（选填）', exact: true })).toContainText('北京市');
   await button(editor, '保存').click();
   await expect(editor.getByRole('alert')).toContainText('选择并确认地图位置');
   expect(state.writes).toEqual([]);
@@ -451,11 +455,11 @@ test('四级地区按需加载、失败重试、地址解析上下文与编辑�
   state.failRegions = false;
   await dialog.getByRole('button', { name: '重试地区', exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveCount(0);
-  await selectRegion(page, '地区（选填）', '浙江省');
+  await chooseCategory(page, '地区（选填）', '浙江省');
   await expect.poll(() => state.regionCalls.some(path => path.includes('parentCode=33'))).toBe(true);
-  await selectRegion(page, '市', '杭州市');
-  await selectRegion(page, '区/县', '西湖区');
-  await selectRegion(page, '乡镇/街道', '三墩镇');
+  await chooseCategory(page, '市', '杭州市');
+  await chooseCategory(page, '区/县', '西湖区');
+  await chooseCategory(page, '乡镇/街道', '三墩镇');
   await dialog.locator('[aria-label="地点"] input').fill('模拟住所');
   await dialog.locator('[aria-label="详细地址"] input').fill('甲路1号');
   await dialog.getByRole('button', { name: '解析地址到地图', exact: true }).click();
@@ -467,9 +471,9 @@ test('四级地区按需加载、失败重试、地址解析上下文与编辑�
   await expect(dialog).toHaveCount(0);
   expect(state.writes.at(-1)).toMatchObject({ regionCode: '330106012', city: '杭州市' });
   await page.getByRole('button', { name: '编辑生活足迹', exact: true }).click();
-  await expect(dialog.locator('uni-picker[aria-label="乡镇/街道"]')).toContainText('三墩镇');
-  await selectRegion(page, '地区（选填）', '北京市');
-  await expect(dialog.locator('uni-picker[aria-label="市"]')).toContainText('不细分');
+  await expect(dialog.getByRole('button', { name: '乡镇/街道', exact: true })).toContainText('三墩镇');
+  await chooseCategory(page, '地区（选填）', '北京市');
+  await expect(dialog.getByRole('button', { name: '市', exact: true })).toContainText('不细分');
   await expect(dialog).toContainText('点选地图标记具体位置');
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('选择并确认地图位置');
@@ -496,7 +500,7 @@ test('未配置腾讯地图时不加载 SDK，配置恢复后可单独重试', a
   state.tencentEnabled = true;
   try {
     await page.getByRole('button', { name: '重试地图', exact: true }).click();
-    await expect(page.getByRole('status', { name: '加载地图', exact: true })).toBeVisible();
+    await expect(page.locator('.footprint-map')).toHaveAttribute('aria-busy', 'true');
     await expect(page.locator('.period-place')).toHaveCount(3);
   } finally { gate.resolve(); }
   await expect(page.locator('.tencent-fixture-canvas[data-ready="true"]')).toBeVisible();
@@ -525,7 +529,14 @@ test.describe('地图触屏与刷新保持视角', () => {
       await cdp.detach();
     }
   }
-  test('地图内拖动不触发页面刷新，连续缩放保持地图实例', async ({ page, apiMock }) => {
+  async function panDown(page, map, offsetY) {
+    const canvas = map.locator('.tencent-fixture-canvas');
+    const latitude = () => canvas.evaluate(el => Number(el.dataset.center.split(',')[1]));
+    const before = await latitude();
+    await pull(page, map, offsetY);
+    await expect.poll(latitude, { message: '向下拖动地图后中心纬度应增大' }).toBeGreaterThan(before);
+  }
+  test('地图内拖动平移视野且不触发页面刷新，连续缩放保持地图实例', async ({ page, apiMock }) => {
     await page.setViewportSize({ width: 390, height: 900 });
     const state = await setup(page, apiMock);
     const map = page.locator('.footprint-h5-canvas');
@@ -537,13 +548,27 @@ test.describe('地图触屏与刷新保持视角', () => {
     for (let i = 1; i <= 8; i++) { await page.mouse.wheel(0, -100); await expect(canvas).toHaveAttribute('data-zoom', String(initialZoom + i)); }
     await expect(canvas).toHaveAttribute('data-zoom', String(initialZoom + 8));
     const reads = state.reads;
-    await pull(page, map, 90);
+    await panDown(page, map, 90);
     await button(page, '时间线').click();
-    await pull(page, map, 90);
+    await expect(page.locator('.footprint-feed')).toBeVisible();
+    await panDown(page, map, 90);
     await waitForMotion(page);
     expect(state.reads).toBe(reads);
     await expect(canvas).toHaveAttribute('data-map-instance', '1');
     await expect(canvas).toHaveAttribute('data-zoom', String(initialZoom + 8));
+  });
+  test('新增足迹时拖动地图不滚动表单或触发选点', async ({ page, apiMock }) => {
+    await page.setViewportSize({ width: 440, height: 956 });
+    const state = await setup(page, apiMock);
+    await button(page, '新增生活足迹').click();
+    const map = page.locator('.record-edit-page .footprint-h5-canvas');
+    await expect(map.locator('.tencent-fixture-canvas')).toHaveAttribute('data-ready', 'true');
+    await map.scrollIntoViewIfNeeded();
+    const before = await stableBox(map);
+    await panDown(page, map, 60);
+    expect((await stableBox(map)).y).toBeCloseTo(before.y, 0);
+    expect(state.reverseCalls).toHaveLength(0);
+    await expect(map.locator('.footprint-map-hit')).toHaveCount(0);
   });
   test('页面主动下拉刷新相同地图配置时保留缩放和实例', async ({ page, apiMock }) => {
     await page.setViewportSize({ width: 390, height: 900 });
@@ -685,7 +710,7 @@ test('地图配置慢或失败不阻塞阅读，重试后回到最后选中的�
   const list = page.locator('.footprint-scroll');
   const region = page.locator('.footprint-map-region');
   try {
-    await expect(region.getByRole('status', { name: '加载地图' })).toBeVisible();
+    await expect(region.locator('.footprint-map')).toHaveAttribute('aria-busy', 'true');
     await button(page, '时间线').click();
     await expect(list.locator('.period-place')).toHaveCount(3);
     await button(list, '定位地点 丁香公寓').click();

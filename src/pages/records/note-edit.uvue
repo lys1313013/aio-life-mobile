@@ -103,12 +103,13 @@ function interceptBack() {
 onBackPress(interceptBack);
 async function save(exit = false) {
   if (!ready.value || busy.value || created) return;
-  if (!form.value.title.trim() || !form.value.content.trim()) { error.value = '请输入标题和内容'; return; }
-  saving.value = true; error.value = '';
   const payload = { title: form.value.title.trim(), content: form.value.content.trim() };
+  if (id.value && !payload.title && !payload.content) { error.value = '请填写标题或内容'; return; }
+  if (!id.value && (!payload.title || !payload.content)) { error.value = '请输入标题和内容'; return; }
+  saving.value = true; error.value = '';
   try {
     const result = await scope.wait(saveNote('memo', id.value
-      ? { id: id.value, ...payload }
+      ? { id: id.value, title: payload.title || null, content: payload.content || null }
       : { ...payload, favorite: form.value.favorite, hiddenContent: form.value.hiddenContent }));
     if (result !== true) throw Error('保存失败，请重试');
     form.value.title = payload.title; form.value.content = payload.content;
@@ -203,11 +204,11 @@ onUnmounted(() => {
       <template #actions>
         <view class="note-actions">
           <button hover-class="none" class="note-action" :style="{ backgroundColor: 'transparent' }" role="button" :aria-label="form.favorite ? '取消收藏' : '收藏笔记'" :aria-pressed="form.favorite" :aria-busy="flagLoading === 'favorite'" :disabled="!ready || busy || created" @click="changeFlag('favorite')">
-            <AppIcon :name="form.favorite ? 'ant-design:star-filled' : 'ant-design:star-outlined'" :color="form.favorite ? (isDark ? '#f6c94c' : '#bd8700') : (isDark ? '#eeeeef' : '#52525b')" />
+            <AppIcon navigation name="lucide:star" :filled="form.favorite" :color="form.favorite ? (isDark ? '#f6c94c' : '#bd8700') : undefined" />
             <view v-if="flagLoading === 'favorite'" class="note-flag-spinner" role="status" aria-label="正在保存收藏" />
           </button>
           <MobileButton label="保存" variant="ghost" :loading="saving" :disabled="!ready || busy || created" @click="save()"><text class="note-save-label" :class="{ 'note-save-dark': isDark }">保存</text></MobileButton>
-          <MobileButton label="更多操作" icon="ant-design:more-outlined" variant="ghost" :disabled="!ready || busy || created" :aria-expanded="menuOpen" @click="more" />
+          <MobileButton navigation label="更多操作" icon="lucide:ellipsis-vertical" variant="ghost" :disabled="!ready || busy || created" :aria-expanded="menuOpen" @click="more" />
         </view>
       </template>
     </PageHeader>

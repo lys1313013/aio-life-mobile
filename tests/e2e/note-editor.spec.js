@@ -42,6 +42,15 @@ async function setup(page, apiMock, { delay = false, failure = false } = {}) {
 const titleInput = page => page.getByRole('textbox', { name: '标题', exact: true });
 const bodyInput = page => page.getByRole('textbox', { name: '内容', exact: true });
 
+test('编辑笔记可以清空标题，不改正文或收藏状态', async ({ page, apiMock }) => {
+  const { state } = await setup(page, apiMock);
+  await page.goto('/#/pages/records/note-edit?id=' + id);
+  await expect(bodyInput(page)).toHaveValue(content);
+  await titleInput(page).fill('');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect.poll(() => state.writes).toEqual([{ title: null, content }]);
+});
+
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`无标题笔记显示浅色提示，输入后隐藏、清空后恢复 ${width} ${theme}`, async ({ page, apiMock }) => {
     await page.setViewportSize({ width, height: 900 });

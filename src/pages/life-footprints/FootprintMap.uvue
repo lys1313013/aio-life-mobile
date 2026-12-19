@@ -3,7 +3,6 @@ import type { Coordinate, Footprint, LocationGroup, MapInsets } from './model.ts
 import type { TencentMapConfig } from './map-config.ts';
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import MobileButton from '../../components/MobileButton.uvue';
-import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import { isDark, themeClass, themePalette } from '../../services/theme.ts';
 import { validCoordinate } from './model.ts';
@@ -184,7 +183,8 @@ defineExpose({ focus, china });
 <template>
   <view class="footprint-map" :class="[themeClass('footprint-map'), { 'map-full': !!insets }]" :style="{ height: height + 'px' }" :aria-busy="mapLoading">
     <!-- #ifdef WEB -->
-    <view class="footprint-h5-canvas" aria-label="生活足迹地图" @touchstart.stop @touchmove.stop @touchend.stop @touchcancel.stop />
+    <!-- 腾讯地图需要完整的触摸手势，页面滚动由 touch-action 限制。 -->
+    <view class="footprint-h5-canvas" aria-label="生活足迹地图" />
     <!-- #endif -->
     <!-- #ifndef WEB -->
     <NativeFootprintMap v-if="!failure" ref="nativeMap" :height="height" :records="records" :insets="insets"
@@ -196,14 +196,11 @@ defineExpose({ focus, china });
       <text class="map-error" :class="themeClass('map-error')">{{ failure }}</text>
       <MobileButton label="重试地图" variant="quiet" pill @click="retry" />
     </view>
-    <view v-else-if="mapLoading" class="map-loading" :style="coverStyle">
-      <view class="map-loading-badge" :class="themeClass('map-loading-badge')"><LoadingIndicator label="加载地图" ring /></view>
-    </view>
-    <view v-else-if="tilesFailed" class="map-tile-error" :class="[themeClass('map-tile-error'), { 'tile-full': !!insets }]" :style="toolStyle" role="alert">
+    <view v-else-if="!mapLoading && tilesFailed" class="map-tile-error" :class="[themeClass('map-tile-error'), { 'tile-full': !!insets }]" :style="toolStyle" role="alert">
       <text class="map-error" :class="themeClass('map-error')">底图加载失败</text>
       <MobileButton label="重试底图" icon="ant-design:reload-outlined" variant="ghost" @click="retry" />
     </view>
-    <view v-else class="map-tools" :class="[themeClass('map-tools'), { 'tools-full': !!insets }]" :style="toolStyle">
+    <view v-if="available" class="map-tools" :class="[themeClass('map-tools'), { 'tools-full': !!insets }]" :style="toolStyle">
       <view v-if="insets" class="map-lens" :class="themeClass('map-lens')" aria-hidden="true" />
       <MobileButton label="返回中国地图" icon="mdi:map-outline" :icon-color="themePalette().tabSelectedColor" variant="ghost" @click="china" />
       <MobileButton v-if="point || records.length > 0" :label="point ? '定位所选位置' : '查看全部地点'"
@@ -226,13 +223,12 @@ defineExpose({ focus, china });
 .footprint-map { position: relative; width: 100%; flex-shrink: 0; border-radius: 14px; background-color: $theme-skeleton-light; }
 .footprint-map-dark { background-color: $theme-skeleton-dark; }
 .map-full { border-radius: 0; }
-.map-cover, .map-loading { z-index: 2; position: absolute; top: 0; right: 0; bottom: 0; left: 0; align-items: center; justify-content: center; }
-.map-cover { gap: $space-inline; border-radius: 14px; background-color: $theme-surface-light; }
+.map-cover {
+  z-index: 2; position: absolute; top: 0; right: 0; bottom: 0; left: 0; align-items: center; justify-content: center;
+  gap: $space-inline; border-radius: 14px; background-color: $theme-surface-light;
+}
 .map-cover-dark { background-color: $theme-surface-dark; }
 .full-cover { background-color: transparent; }
-.map-loading { pointer-events: none; }
-.map-loading-badge { width: $space-controlMin; height: $space-controlMin; border-radius: 50%; background-color: $theme-surface-light; }
-.map-loading-badge-dark { background-color: $theme-surface-dark; }
 .map-error { @include type-style('body'); color: $text-secondary-light; }
 .map-error-dark { color: $text-secondary-dark; }
 .map-tools, .map-tile-error, .map-zoom { position: absolute; z-index: 1; align-items: center; border-radius: $space-controlMin; }

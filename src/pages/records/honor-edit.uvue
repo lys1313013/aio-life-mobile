@@ -4,6 +4,7 @@ import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
 import RecordEditPage from '../../components/RecordEditPage.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
+import CategoryField from '../../components/CategoryField.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import { session } from '../../services/session.ts';
@@ -56,7 +57,7 @@ async function load() {
 function open(item = null) {
   formError.value = '';
   form.value = item
-    ? { ...item, tags: tagsText(item.tags), files: (item.files || []).map((file) => ({ ...file })) }
+    ? { ...item, original: item, tags: tagsText(item.tags), files: (item.files || []).map((file) => ({ ...file })) }
     : {
         title: '',
         honorDate: new Date().toLocaleDateString('sv-SE'),
@@ -86,7 +87,20 @@ async function save() {
   saving.value = true;
   formError.value = '';
   try {
-    await scope.wait(saveHonor(payload));
+    const original = form.value.original;
+    if (original) {
+      const changes: Record<string, any> = { id: original.id };
+      for (const key of ['title', 'honorDate', 'isPublic', 'description', 'issuer', 'level', 'categoryId', 'customCategory']) {
+        const value = payload[key] === '' ? null : payload[key] ?? null;
+        if (value !== (original[key] === '' ? null : original[key] ?? null)) changes[key] = value;
+      }
+      if (JSON.stringify(payload.tags) !== JSON.stringify(original.tags || [])) changes.tags = payload.tags;
+      const files = (original.files || []).map(file => file.id);
+      if (JSON.stringify(payload.fileIds) !== JSON.stringify(files)) changes.fileIds = payload.fileIds;
+      await scope.wait(saveHonor(changes));
+    } else {
+      await scope.wait(saveHonor(payload));
+    }
     finish();
   } catch (e) {
     if (e.name === 'PageInactiveError') return;
@@ -119,11 +133,13 @@ async function top(item) {
 <FormField :required="isRequired('honor', 'title')" label="标题" v-model="form.title" />
         <view class="ui-field-row">
           <FormField :required="isRequired('honor', 'honorDate')" compact stretch label="获得日期" kind="date" v-model="form.honorDate" />
-          <FormField class="honor-field-next" compact stretch label="级别" kind="selector" :model-value="levelLabels[levels.indexOf(form.level)] || '未设置'" :options="['未设置', ...levelLabels]" @update:model-value="form.level = levels[levelLabels.indexOf($event)] || ''" />
+          <FormField compact stretch label="级别" kind="selector" :options="['未设置', ...levelLabels]"
+            :model-value="levelLabels[levels.indexOf(form.level)] || '未设置'" @update:model-value="form.level = levels[levelLabels.indexOf($event)] || ''" />
         </view>
         <view class="ui-field-row">
           <FormField compact stretch label="颁发机构" v-model="form.issuer" />
-          <FormField class="honor-field-next" compact stretch label="分类" kind="selector" :model-value="categories.find((c) => c.id === form.categoryId)?.name || '自定义'" :options="['自定义', ...categories.map((c) => c.name)]" @update:model-value="form.categoryId = categories.find((c) => c.name === $event)?.id || null" />
+          <CategoryField compact stretch label="分类" :model-value="form.categoryId" :options="categories" empty-label="自定义"
+            :disabled="working" @update:model-value="form.categoryId = $event || null" />
         </view>
         <FormField
           v-if="!form.categoryId"
