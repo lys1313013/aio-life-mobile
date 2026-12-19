@@ -87,10 +87,14 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     }
     await expect(editor.locator('.compact-title')).toBeVisible();
     await expect(loading).toHaveCount(0);
-    for (const selector of ['.compact-title input', '.compact-description textarea']) {
-      const input = editor.locator(selector);
+    for (const selector of ['.compact-title', '.compact-description']) {
+      const field = editor.locator(selector);
+      // Vapor 在外层绘制系统底色，原生输入本身透明也会透出错误的颜色。
+      await expect(field).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      const input = field.locator('input, textarea');
       await input.fill('模拟内容：检查夜间输入、聚焦及长文本换行。');
       await expect(input).toBeFocused();
+      await expect(field).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       await expect(input).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     }
     await press(page, editor.getByRole('button', { name: '记录日期', exact: true }), `${prefix}-date-pressed.png`);

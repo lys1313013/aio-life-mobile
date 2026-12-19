@@ -659,6 +659,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
   test(`快捷导航添加选择器分组层级、搜索与按钮间距 ${width} ${colorScheme}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme });
+    await page.addInitScript(mode => localStorage.setItem('aio-life-mobile.theme.v1', mode), colorScheme);
     const candidates = entries.slice(0, 15).map((item, index) => ({ ...item,
       parentTitle: index < 3 ? '任务与时间' : index < 10 ? '生活记录' : index < 12 ? '编程' : '财务',
       title: item.menuId === 'memo' ? '一条很长的笔记功能名称，检查换行后的图标对齐' : item.title,
@@ -693,6 +694,10 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await expect(add).toHaveCount(0);
     const search = picker.locator('[aria-label="搜索快捷方式"] input');
     await search.fill('生活记录');
+    // 保持应用主题不变，系统切换深浅色时搜索内容仍须可读。
+    await page.emulateMedia({ colorScheme: colorScheme === 'light' ? 'dark' : 'light' });
+    await expect(picker.locator('.quick-picker-search')).toHaveCSS('background-color', colorScheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(28, 30, 34)');
+    await expect(search).toHaveCSS('color', colorScheme === 'light' ? 'rgb(39, 39, 42)' : 'rgb(238, 238, 239)');
     await expect(picker.locator('.quick-picker-group')).toHaveCount(1);
     await expect(picker.locator('.quick-picker-choice')).toHaveCount(7);
     await picker.screenshot({ path: testInfo.outputPath('picker-search.png') });

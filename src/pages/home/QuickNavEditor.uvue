@@ -214,7 +214,7 @@ function visual(item: QuickLink) {
 .quick-editor-hidden { text-decoration: line-through; opacity: 0.5; }
 .quick-editor-add-label { @include type-style('caption'); color: #8b8f99; margin-top: $space-detail; }
 .quick-picker-muted { @include type-style('caption'); color: #8b8f99; }
-.quick-picker-search { min-height: $space-controlMin; margin-bottom: $space-inline; padding: 0 $space-card; @include form-control.surface; @include type-style('body'); }
+.quick-picker-search { min-height: $space-controlMin; margin-bottom: $space-inline; padding: 0 $space-card; @include form-control.surface; @include type-style('body'); color: #27272a; }
 .quick-picker-search-dark { @include form-control.dark; color: #eeeeef; }
 .quick-picker-group { margin-top: $space-inline; }
 .quick-picker-group-toggle { display: flex; flex-direction: row; align-items: center; gap: $space-inline; width: 100%; min-height: $space-controlMin; margin: 0; padding: 0; border: 0; background-color: transparent; text-align: left; }
