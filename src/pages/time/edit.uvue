@@ -3,14 +3,37 @@ import ModalMotion from "../../components/ModalMotion.uvue";
 import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
 import { themeClass } from '../../services/theme.ts'
 import { ref } from 'vue'
+// #ifdef MP-WEIXIN
+import { getCurrentInstance } from 'vue'
+import { dismissModalBack } from '../../services/modal-back.ts'
+// #endif
 import { onLoad } from '@dcloudio/uni-app'
 import TimeRecordEditor from '../../components/TimeRecordEditor.uvue'
+// #ifdef MP-WEIXIN
+const owner = getCurrentInstance()!.root
+let closing = false
+// #endif
 const options = ref<{ recordId?: string; initialDate?: string } | null>(null)
 onLoad((query) => {
   options.value = { recordId: query.id, initialDate: query.date }
 })
-function close() {
+async function close() {
+  // #ifdef MP-WEIXIN
+  if (closing) return
+  closing = true
+  const page = getCurrentPages().slice(-1)[0]
+  await dismissModalBack(owner)
+  if (owner.isUnmounted || page !== getCurrentPages().slice(-1)[0]) { closing = false; return }
+  function failed() {
+    closing = false
+    uni.showToast({ title: '返回失败，请重试', icon: 'none' })
+  }
+  if (getCurrentPages().length < 2) uni.switchTab({ url: '/pages/time/index', fail: failed })
+  else uni.navigateBack({ fail: failed })
+  // #endif
+  // #ifndef MP-WEIXIN
   uni.navigateBack()
+  // #endif
 }
 </script>
 <template>

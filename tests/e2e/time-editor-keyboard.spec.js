@@ -102,6 +102,7 @@ for (const selectFirst of [true, false]) {
         recommend: { startMinute: 660, endMinute: 730, categoryId: '' }, records: [],
       }),
       'GET /api/timeRecord/query': response([]),
+      'GET /api/timeRecord/queryByDateRange': response([]),
       'POST /api/timeRecord': request => {
         saved = request.postDataJSON();
         return response(recordId);
@@ -161,5 +162,7 @@ for (const selectFirst of [true, false]) {
     await expect.poll(() => saved).toMatchObject({
       title: '模拟健身', description: draft, categoryId: '2', date: day,
     });
+    await expect(page).toHaveURL(/#\/pages\/time\/index$/);
+    await expect(page.locator('.time-main-panel')).toHaveAttribute('aria-busy', 'false');
   });
 }

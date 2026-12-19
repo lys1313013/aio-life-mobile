@@ -5,9 +5,9 @@ import { transformSync } from 'esbuild'
 import { computed, nextTick, ref, shallowRef } from 'vue'
 
 const source = await readFile('src/services/modal-back.ts', 'utf8')
-const service = transformSync(source.replace(/^import .* from 'vue'\n/m, '').replace('export function', 'function'), { loader: 'ts' }).code
-const { registerModalBack } = new Function('computed', 'nextTick', 'ref', 'shallowRef',
-  service + '\nreturn { registerModalBack }')(computed, nextTick, ref, shallowRef)
+const service = transformSync(source.replace(/^import .* from 'vue'\n/m, '').replaceAll('export function', 'function'), { loader: 'ts' }).code
+const { registerModalBack, dismissModalBack } = new Function('computed', 'nextTick', 'ref', 'shallowRef',
+  service + '\nreturn { registerModalBack, dismissModalBack }')(computed, nextTick, ref, shallowRef)
 const componentSource = await readFile('src/components/WeixinModalBackGuard.uvue', 'utf8')
 const component = transformSync(componentSource.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   .replace(/^import .*\n/gm, ''), { loader: 'ts' }).code
@@ -149,4 +149,39 @@ test('等待微信视图收到隐藏状态后才重新启用，期间卸载不�
     await pending
     assert.equal(modal.shown.value, false)
   } finally { finishNative(); modal.unmount() }
+})
+
+test('独立编辑页主动退出等待原生 afterleave，不重复触发关闭或影响其他页面', async () => {
+  const page = {}
+  const host = mount(page, () => assert.fail('主动退出不再触发关闭'))
+  const inner = mount(page, () => assert.fail('不能误关内层'))
+  const other = mount({}, () => assert.fail('不能误关其他页'))
+  try {
+    const pending = dismissModalBack(page)
+    assert.equal(dismissModalBack(page), pending)
+    let exited = false
+    pending.then(() => { exited = true })
+    host.beforeLeave()
+    await nextTick()
+    assert.equal(exited, false)
+    assert.equal(host.shown.value, false)
+    assert.equal(other.shown.value, true)
+    await host.afterLeave()
+    assert.equal(exited, true)
+    assert.equal(host.shown.value, false)
+  } finally { inner.unmount(); host.unmount(); other.unmount() }
+})
+
+test('原生返回处理中主动退出不恢复拦截，卸载也能结束等待', async () => {
+  const page = {}
+  const host = mount(page, () => dismissModalBack(page))
+  try {
+    await back(host)
+    assert.equal(host.shown.value, false)
+  } finally { host.unmount() }
+  const next = mount(page, () => assert.fail())
+  const pending = dismissModalBack(page)
+  next.unmount()
+  await pending
+  assert.equal(dismissModalBack(page), undefined)
 })

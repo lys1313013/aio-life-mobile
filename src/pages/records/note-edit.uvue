@@ -12,6 +12,7 @@ import ConfirmAction from '../../components/ConfirmAction.uvue';
 import SecondaryUnlock from '../../components/SecondaryUnlock.uvue';
 // #ifdef MP-WEIXIN
 import WeixinModalBackGuard from '../../components/WeixinModalBackGuard.uvue';
+import { dismissModalBack } from '../../services/modal-back.ts';
 // #endif
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { session } from '../../services/session.ts';
@@ -37,6 +38,9 @@ const count = computed(() => Array.from(form.value.content.replace(/\s/g, '')).l
 const meta = computed(() => dirty.value ? '未保存' : form.value.updateTime.slice(0, 16));
 const instance = getCurrentInstance();
 const allowLeave = ref(false);
+// #ifdef MP-WEIXIN
+let leaving = false;
+// #endif
 let created = false;
 const scope = createRecordScope(clearData => {
   menuOpen.value = false; exitOpen.value = false;
@@ -61,11 +65,28 @@ async function load() {
   } finally { loading.value = false; }
 }
 async function leave() {
+  // #ifdef MP-WEIXIN
+  if (leaving) return;
+  leaving = true;
+  const page = getCurrentPages().slice(-1)[0];
+  await dismissModalBack(instance!.root);
+  if (instance!.isUnmounted || page !== getCurrentPages().slice(-1)[0]) { leaving = false; return; }
+  // #endif
   allowLeave.value = true;
-  // 小程序先撤掉表单的原生返回拦截层，再退出编辑路由。
+  // #ifndef MP-WEIXIN
   await nextTick();
-  if (getCurrentPages().length < 2) { uni.redirectTo({ url: '/pages/records/notes?kind=memo' }); return; }
-  uni.navigateBack({ fail: () => uni.redirectTo({ url: '/pages/records/notes?kind=memo' }) });
+  // #endif
+  function redirect() {
+    uni.redirectTo({ url: '/pages/records/notes?kind=memo', fail: () => {
+      // #ifdef MP-WEIXIN
+      leaving = false;
+      // #endif
+      allowLeave.value = false;
+      error.value = '返回失败，请重试';
+    } });
+  }
+  if (getCurrentPages().length < 2) redirect();
+  else uni.navigateBack({ fail: redirect });
 }
 function back() {
   if (saving.value || !!flagLoading.value || removing.value) return;
@@ -93,9 +114,9 @@ async function save(exit = false) {
     form.value.title = payload.title; form.value.content = payload.content;
     savedText.value = textSnapshot(); exitOpen.value = false;
     // 新增接口返回布尔值；成功后返回列表，离开失败也不能再次发送 POST。
-    if (!id.value) { created = true; leave(); }
+    if (!id.value) { created = true; await leave(); }
     else {
-      if (exit) leave();
+      if (exit) await leave();
       else uni.showToast({ title: '已保存', icon: 'none' });
     }
   } catch (reason) {
@@ -127,7 +148,7 @@ async function remove() {
   try {
     const result = await scope.wait(deleteNote('memo', id.value));
     if (result !== true) throw Error('删除失败，请重试');
-    savedText.value = textSnapshot(); leave();
+    savedText.value = textSnapshot(); await leave();
   } finally { removing.value = false; }
 }
 async function positionPanel() {

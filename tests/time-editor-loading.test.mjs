@@ -210,7 +210,7 @@ test('iPad 微信横屏用满安全区到键盘的高度，时间留在标题上
 for (const first of ['title', 'description']) test('微信时迹从 ' + first + ' 开始，短表单上推一次，换栏、短暂零高度及迟到失焦不重复滚动', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   let moves = 0
-  const modal = await modalHarness({ content: 242, footerSize: 204, flushNative: async () => { moves++ } })
+  const modal = await modalHarness({ content: 242, footerSize: 204, onScrollAnchor: () => { moves++ } })
   modal.props.moveOnlyIfCovered = true
   const h = harness({ initialDate: day }, 'mp-weixin', modal.runtime)
   const controls = { title: h.compactTitleInput, description: h.compactDescriptionInput }
@@ -337,7 +337,7 @@ test('iPad 微信首次输入和换栏保持原位，键盘只盖留白不动，
 test('微信时迹切到描述后连续 20 次回车，背景、弹窗和运动草稿保持稳定，子弹窗独立避让', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   let moves = 0
-  const modal = await modalHarness({ content: 1200, footerSize: 204, flushNative: async () => { moves++ } })
+  const modal = await modalHarness({ content: 1200, footerSize: 204, onScrollAnchor: () => { moves++ } })
   modal.props.moveOnlyIfCovered = true
   const { runtime } = modal
   const h = harness({ initialDate: day }, 'mp-weixin', runtime)

@@ -301,7 +301,13 @@ async function measure() {
     return
   }
   measuring = true
+  // #ifdef MP-WEIXIN
+  // 全局 nextTick 会等其他页面尚未回执的 setData，测高只需等本弹窗的视图更新。
+  await instance?.proxy?.$nextTick()
+  // #endif
+  // #ifndef MP-WEIXIN
   await nextTick()
+  // #endif
   if (!active) { measuring = false; return }
   // #ifdef WEB
   const root = instance?.proxy?.$el

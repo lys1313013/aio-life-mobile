@@ -207,8 +207,8 @@ test('微信键盘高度早于聚焦，只给实际聚焦的弹窗预留空间�
 
 test('微信切换输入法只跟随有效高度，重复通知不重复定位，收起后迟到的正高度不再挤压弹窗', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  let flushes = 0
-  const h = await modalHarness({ content: 1200, flushNative: async () => { flushes++ } })
+  let moves = 0
+  const h = await modalHarness({ content: 1200, onScrollAnchor: () => { moves++ } })
   const field = h.input()
   field.focus({ detail: { height: -1 } })
   h.runtime.emit(0)
@@ -220,11 +220,11 @@ test('微信切换输入法只跟随有效高度，重复通知不重复定位�
     await h.flush()
     assert.equal(h.height.value, 258)
   }
-  assert.equal(flushes, 1)
+  assert.equal(moves, 1)
   h.runtime.emit(380)
   await h.flush()
   assert.equal(h.height.value, 188)
-  assert.equal(flushes, 2)
+  assert.equal(moves, 2)
   h.runtime.emit(0)
   h.runtime.emit(380)
   field.blur()
@@ -266,7 +266,8 @@ test('微信漏发归零时按失焦恢复，先失焦再聚焦不会闪回全�
 
 test('微信等待视图提交时切换、收起或销毁，已失效的输入框 ID 不能再写回', async () => {
   const pending = []
-  const h = await modalHarness({ content: 1200, flushNative: () => new Promise(resolve => pending.push(resolve)) })
+  const h = await modalHarness({ content: 1200 })
+  h.proxy.$nextTick = () => new Promise(resolve => pending.push(resolve))
   const first = h.input({ edge: 'start' }), second = h.input()
   first.focus({ detail: { height: 340 } })
   await h.flush()
@@ -295,8 +296,8 @@ test('微信等待视图提交时切换、收起或销毁，已失效的输入�
 })
 
 test('微信短表单保持原高，添加校验错误导致溢出时才定位，内容继续变化不抢用户滚动', async () => {
-  let flushes = 0
-  const h = await modalHarness({ content: 120, flushNative: async () => { flushes++ } })
+  let moves = 0
+  const h = await modalHarness({ content: 120, onScrollAnchor: () => { moves++ } })
   const field = h.input()
   field.focus({ detail: { height: 360 } })
   await h.flush()
@@ -311,7 +312,7 @@ test('微信短表单保持原高，添加校验错误导致溢出时才定位�
   h.measurements['.modal-content'] = 540
   await h.measure()
   await h.flush()
-  assert.equal(flushes, 1)
+  assert.equal(moves, 1)
   h.measurements['.modal-content'] = 90
   await h.measure()
   await h.flush()
@@ -439,7 +440,7 @@ test('微信公共表单按当前字段识别首尾，中间字段不强制跳�
 test('微信标题先失焦后描述再聚焦，分两次原生回调仍只定位一次', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   let moves = 0
-  const h = await modalHarness({ content: 1200, flushNative: async () => { moves++ } })
+  const h = await modalHarness({ content: 1200, onScrollAnchor: () => { moves++ } })
   const title = h.input(), notes = h.input()
   title.focus({ detail: { height: 340 } })
   await h.flush()

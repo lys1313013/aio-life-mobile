@@ -2,6 +2,24 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { modalHarness as harness, modalSource, platforms } from './support/modal.mjs'
 
+test('微信连续新增衣物，上一页的 setData 未完成不阻塞新日历显示和切换月份面板', async () => {
+  const first = await harness({ footer: false })
+  assert.equal(first.motionReady.value, true)
+  first.close()
+
+  // 微信全局 nextTick 会等待所有未回执的组件，当前弹窗自身的 $nextTick 仍能完成。
+  const previousPage = new Promise(() => {})
+  const second = await harness({ footer: false, content: 460, globalTick: () => previousPage })
+  try {
+    assert.equal(second.motionReady.value, true)
+    assert.equal(second.height.value, 460)
+    second.measurements['.modal-content'] = 360
+    second.props.contentKey = 'month'
+    await second.flush()
+    assert.equal(second.height.value, 360)
+  } finally { second.close() }
+})
+
 test('短正文按内容收缩，长正文给固定footer预留空间', async () => {
   const h = await harness()
   assert.equal(h.height.value, 240)
@@ -208,7 +226,7 @@ test('微信时迹按保存按钮下沿避让，分屏、旋转和表单变化�
 
 test('iPad 分屏缩窄时避让胶囊，键盘不变仍显示紧邻标题的时间，旋转时忽略上一方向的底部安全区', async () => {
   let moves = 0
-  const h = await harness({ content: 242, footerSize: 204, flushNative: async () => { moves++ } })
+  const h = await harness({ content: 242, footerSize: 204, onScrollAnchor: () => { moves++ } })
   Object.assign(h.props, { maxWidth: 440, verticalInset: 40, moveOnlyIfCovered: true })
   Object.assign(h.windowInfo, { windowWidth: 1152, windowHeight: 752, safeAreaInsets: { top: 32, bottom: 20 } })
   h.resize()

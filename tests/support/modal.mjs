@@ -79,14 +79,14 @@ export function setupModalComponent(name, platform, dependencies, exposed, runti
 }
 
 export async function modalHarness({ platform = 'mp-weixin', footer = true, footerSize = 60, fill = false, content = 240,
-  runtime = keyboardRuntime(platform), flushNative = nextTick, root } = {}) {
+  runtime = keyboardRuntime(platform), globalTick = nextTick, onScrollAnchor, root } = {}) {
   const mounted = [], cleanups = [], events = [], queries = [], listeners = new Map()
   const shown = [], hidden = []
   const props = reactive({ focusTarget: '', fill, label: '模拟弹窗', busy: false })
   const measurements = { '.modal-content': content, '.modal-footer': footerSize,
     '.modal-scroll': { top: 64, bottom: 364, height: 300 },
     '.focused-input': { top: 400, bottom: 444, height: 44 } }
-  const instance = { slots: footer ? { footer: () => {} } : {}, proxy: { $nextTick: flushNative, $el: { querySelector: () => null } } }
+  const instance = { slots: footer ? { footer: () => {} } : {}, proxy: { $nextTick: nextTick, $el: { querySelector: () => null } } }
   const windowInfo = { windowHeight: 700, windowWidth: 390, safeAreaInsets: { top: 24, bottom: 0 } }
   const viewport = {
     height: 700, offsetTop: 0,
@@ -95,7 +95,7 @@ export async function modalHarness({ platform = 'mp-weixin', footer = true, foot
   }
   const provided = {}
   const fixtures = {
-    root, useWindowResize: () => {}, getCurrentInstance: () => instance,
+    root, nextTick: globalTick, useWindowResize: () => {}, getCurrentInstance: () => instance,
     onMounted: callback => mounted.push(callback), onUnmounted: callback => cleanups.push(callback),
     onShow: callback => shown.push(callback), onHide: callback => hidden.push(callback),
     onUpdated: () => {}, provide: (key, value) => { provided[key] = value },
@@ -129,13 +129,16 @@ export async function modalHarness({ platform = 'mp-weixin', footer = true, foot
       }),
     },
   }
-  const exposed = 'props, height, availableHeight, footerHeight, measure, resize, viewportTop, windowHeight, useViewportFrame, maskBottom, safeBottom, anchorStyle, onScrollToLower, requestClose: close, closing'
+  const exposed = 'props, motionReady, height, availableHeight, footerHeight, measure, resize, viewportTop, windowHeight, useViewportFrame, maskBottom, safeBottom, anchorStyle, onScrollToLower, requestClose: close, closing'
   const component = setupModalComponent('AdaptiveModal', platform, fixtures,
     exposed + (platform === 'mp-weixin' ? ', keyboardHeight, keyboardEdge, scrollAnchor, scrollStyle, docked' : ', scrollTop, onScroll, revealFocusedInput'), runtime)
+  if (onScrollAnchor) cleanups.push(watch(component.scrollAnchor, target => {
+    if (target) onScrollAnchor(target)
+  }, { flush: 'sync' }))
   for (const callback of mounted) callback()
   const flush = async () => { for (let i = 0; i < 5; i++) await nextTick() }
   await flush()
-  return { ...component, measurements, windowInfo, viewport, listeners, events, queries, flush, provided, runtime,
+  return { ...component, proxy: instance.proxy, measurements, windowInfo, viewport, listeners, events, queries, flush, provided, runtime,
     input: options => runtime.bind(fixtures).useModalInput(options),
     hide: () => hidden.forEach(fn => fn()), show: () => shown.forEach(fn => fn()),
     pageHooks: { shown, hidden },
