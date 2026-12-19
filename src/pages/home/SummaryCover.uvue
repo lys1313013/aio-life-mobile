@@ -1,91 +1,92 @@
 <script setup lang="ts">
 import { computed, ref, watch, onUnmounted } from 'vue'
 import AppIcon from '../../components/AppIcon.uvue'
-import ContentSkeleton from '../../components/ContentSkeleton.uvue'
-import { authFileUrl } from '../../services/attachments.ts'
+import ImagePlaceholder from '../../components/ImagePlaceholder.uvue'
+import { useImageSource } from '../../services/use-image-source.ts'
 import { request } from '../../services/api.ts'
 import { deviceTypeVisual } from '../../services/icons/device-type.ts'
 import { session } from '../../services/session.ts'
 import { isDark } from '../../services/theme.ts'
 const props = defineProps<{ fileId?: string | null; coverState?: string | null; videoId?: string; typeIcon?: string | null; typeColor?: string | null; label: string; active: boolean }>()
 const deviceVisual = computed(() => deviceTypeVisual(props.typeIcon, props.typeColor))
-const source = ref(''), loading = ref(false), failed = ref(false), coverState = ref(''), fileId = ref('')
+const coverState = ref(''), fileId = ref('')
+const retrying = ref(false), pollFailed = ref(false)
 let version = 0, polls = 0, timer: ReturnType<typeof setTimeout> | undefined
-function release(url: string) {
-  // #ifdef WEB
-  if (url.startsWith('blob:')) URL.revokeObjectURL(url)
-  // #endif
-}
-function stop() { version++; clearTimeout(timer) }
-async function load() {
-  const current = ++version, owner = session.token
-  release(source.value); source.value = ''; failed.value = false
-  loading.value = !!fileId.value
-  if (!fileId.value || !owner) { loading.value = false; return }
-  try {
-    const url = await authFileUrl(fileId.value)
-    if (current !== version || owner !== session.token) { release(url); return }
-    source.value = url
-  } catch { if (current === version) { failed.value = true; loading.value = false } }
+function stop() {
+  version++
+  clearTimeout(timer)
+  retrying.value = false
 }
 function poll() {
   clearTimeout(timer)
-  if (!props.active || !props.videoId || coverState.value !== 'PENDING' || !session.token) return
-  if (polls >= 20) { failed.value = true; return }
-  polls++
+  if (!props.active || !props.videoId || coverState.value !== 'PENDING' || !session.token || pollFailed.value) return
+  if (polls >= 20) { pollFailed.value = true; return }
   const owner = session.token, current = version
   timer = setTimeout(async () => {
+    polls++
     try {
       const rows = await request<any[]>('/b-video/covers?ids=' + encodeURIComponent(props.videoId!), 'GET', null, true, null, true)
       if (!props.active || current !== version || owner !== session.token) return
       const row = rows.find(item => item.id === props.videoId)
       if (row) {
         coverState.value = row.coverState || ''
-        if (row.coverFileId !== fileId.value) { fileId.value = row.coverFileId || ''; await load() }
+        fileId.value = row.coverFileId || ''
       }
       poll()
-    } catch { if (current === version) failed.value = true }
+    } catch { if (current === version) pollFailed.value = true }
   }, 3000)
 }
-async function retry() {
-  if (!props.active || loading.value) return
-  failed.value = false; polls = 0
-  if (props.videoId && coverState.value === 'FAILED') {
-    const owner = session.token, current = ++version
-    loading.value = true
-    try {
-      await request('/b-video/' + encodeURIComponent(props.videoId) + '/cover/retry', 'POST', null, true, null, true)
-      if (owner !== session.token || current !== version) return
-      coverState.value = 'PENDING'
-    } catch { if (current === version) failed.value = true }
-    finally { if (current === version) loading.value = false }
-    poll()
-  } else { await load(); poll() }
-}
-watch(() => [props.fileId, props.coverState, session.token], async () => {
-  stop(); polls = 0; fileId.value = props.fileId || ''; coverState.value = props.coverState || ''
-  await load(); poll()
+watch(() => [props.videoId, props.fileId, props.coverState, session.token], () => {
+  stop()
+  polls = 0
+  pollFailed.value = false
+  fileId.value = props.fileId || ''
+  coverState.value = props.coverState || ''
+  poll()
 }, { immediate: true })
-watch(() => props.active, active => { if (active) { if (fileId.value && !source.value) void load().then(poll); else poll() } else stop() })
-onUnmounted(() => { stop(); release(source.value) })
+watch(() => props.active, active => { if (active) poll(); else stop() })
+onUnmounted(stop)
+
+// 附件下载和解码由公共组件管理。只有视频需要查询生成状态或重新生成。
+const { source, loading, failed, load, imageLoad, imageError } = useImageSource(
+  () => ({ fileId: props.active ? fileId.value : '' }),
+)
+const busy = computed(() => loading.value || retrying.value || (coverState.value === 'PENDING' && !pollFailed.value))
+const canRetry = computed(() => !!props.videoId && (failed.value || pollFailed.value || coverState.value === 'FAILED'))
+async function retry() {
+  if (!props.active || !props.videoId || !session.token || busy.value) return
+  polls = 0
+  if (pollFailed.value) {
+    pollFailed.value = false
+    poll()
+    return
+  }
+  if (coverState.value !== 'FAILED') return load()
+  const current = ++version
+  retrying.value = true
+  try {
+    await request('/b-video/' + encodeURIComponent(props.videoId) + '/cover/retry', 'POST', null, true, null, true)
+    if (current !== version) return
+    coverState.value = 'PENDING'
+    poll()
+  } catch (error) {
+    if (current === version) uni.showToast({ title: error.message || '重试失败', icon: 'none' })
+  } finally {
+    if (current === version) retrying.value = false
+  }
+}
 </script>
 <template>
-  <view class="summary-cover" :class="{ 'summary-cover-dark': isDark }" :aria-label="label + '图片'" :aria-busy="loading || coverState === 'PENDING'">
-    <image v-if="source && !failed" class="summary-cover-image" :src="source" mode="aspectFill" :aria-label="label + '图片'" @load="loading = false" @error="failed = true; loading = false" />
-    <view v-if="!source || failed || loading" class="summary-cover-placeholder">
-      <ContentSkeleton v-if="loading || (coverState === 'PENDING' && !failed)" variant="cover" label="正在加载图片" />
-      <button hover-class="none" v-else-if="videoId && (failed || coverState === 'FAILED')" class="summary-cover-retry" role="button" :aria-label="'重试' + label + '图片'" @click.stop="retry"><AppIcon name="lucide:rotate-cw" :size="18" color="#8b8f99" /></button>
-      <AppIcon v-else :name="videoId ? 'lucide:clapperboard' : deviceVisual.icon" :size="20" :color="videoId ? '#8b8f99' : deviceVisual.color" />
-    </view>
+  <view class="summary-cover" :class="{ 'summary-cover-dark': isDark }" :aria-label="label + '图片'" :aria-busy="busy">
+    <image v-if="source && !failed" :key="source" class="summary-cover-image" :src="source" mode="aspectFill" :aria-label="label + '图片'" @load="imageLoad" @error="imageError" />
+    <ImagePlaceholder v-if="!source || failed || busy || canRetry" :loading="busy" :failed="canRetry"
+      label="正在加载图片" :retry-label="'重试' + label + '图片'" @retry="retry">
+      <AppIcon :name="videoId ? 'lucide:clapperboard' : deviceVisual.icon" :size="20" :color="videoId ? '#8b8f99' : deviceVisual.color" />
+    </ImagePlaceholder>
   </view>
 </template>
 <style scoped lang="scss">
-@use '../../styles/platform' as *;
-@use '../../styles/spacing-tokens' as *;
 .summary-cover { width: 100%; height: 100%; position: relative; background-color: #eef0f3; border-radius: 6px; overflow: hidden; }
 .summary-cover-dark { background-color: #30343c; }
 .summary-cover-image { width: 100%; height: 100%; }
-.summary-cover-placeholder { position: absolute; inset: 0; align-items: center; justify-content: center; }
-.summary-cover-retry { width: $space-controlMin; height: $space-controlMin; margin: 0; padding: 0; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; }
-.summary-cover-retry { @include borderless-button; }
 </style>

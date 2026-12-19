@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test');
+const { selectOption } = require('./support/select-option');
 const { calendarFixture } = require('./fixtures-finance-calendar');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -18,6 +19,7 @@ async function setup(page, { theme = 'light', profileHold, delay = 0, empty = fa
     if (pathname === '/user/info') data = { id: 'finance-fixture', nickname: '模拟用户' };
     if (pathname === '/menu/all') data = routes.map((path, index) => ({ path, meta: { menuId: index === 2 ? 'expense-lock' : 'finance-' + index } }));
     if (pathname === '/quick-nav/candidates') data = routes.map(path => ({ path }));
+    if (pathname === '/auth/secondary-lock/unlocks') data = {};
     if (pathname === '/auth/secondary-lock/menus') data = locked ? ['expense-lock'] : [];
     if (pathname === '/menu/visuals') data = { menus: [], cards: {} };
     if (pathname.endsWith('/calendar')) {
@@ -57,6 +59,11 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']
     await card.getByRole('button', { name: '收支：月', exact: true }).click(); await expect(card).toHaveAttribute('aria-busy', 'false'); await expect(card.locator('.calendar-cell')).toHaveCount(12);
     const folder = path.resolve('artifacts/home-finance-overview'); fs.mkdirSync(folder, { recursive: true }); await page.screenshot({ path: path.join(folder, `calendar-${width}-${theme}.png`), fullPage: true });
     expect(await card.evaluate(el => el.scrollWidth > el.clientWidth + 1)).toBe(false);
+    const year = card.locator('uni-picker[aria-label="选择年份"] .calendar-date');
+    const previous = String(Number.parseInt(await year.innerText(), 10) - 1);
+    await selectOption(page, card, '选择年份', previous);
+    await expect(year).toHaveText(previous + '年');
+    await expect(card).toHaveAttribute('aria-busy', 'false');
     await card.getByRole('button', { name: '收支：年', exact: true }).click(); await expect(card).toHaveAttribute('aria-busy', 'false'); await expect(card.locator('.calendar-date-controls')).toHaveCount(0);
     await expect(card.locator('.calendar-scroll .uni-scroll-view[style]').first()).toHaveCSS('scrollbar-width', 'none');
     expect((await rows.first().boundingBox()).height).toBe(40);

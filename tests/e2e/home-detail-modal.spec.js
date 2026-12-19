@@ -8,7 +8,7 @@ const coverId = '013f8595-bfbb-463c-ade1-c77c8821b30f';
 const entries = [
   { key: 'read', label: '阅读', base: '/read-record', title: '模拟长书名：阅读明细与进度', type: 1, status: 'in_progress', currentProgress: 32, totalProgress: 180, author: '模拟作者', remark: '把枯燥的时间线写成了鲜活的故事。下次读到城市变迁的章节，想回头对照前面的地图。', url: '', fileId: coverId, startDate: '2026-11-12' },
   { key: 'movie', label: '观影', base: '/movie', title: '模拟电影：长片名的详情编辑', type: 2, status: 'in_progress', currentProgress: 4, totalProgress: 24, director: '模拟导演', remark: '详情中保留的影评', url: '' },
-  { key: 'member', label: '会员', base: '/membership', name: '模拟订阅', provider: '模拟平台', category: 'other', startDate: '2026-01-31', expiryDate: '2030-01-31', billingCycle: 'month', price: 20, monthlyAmount: 20, autoRenew: 1, remark: '完整详情备注', color: '#722ed1' },
+  { key: 'member', label: '会员', base: '/membership', isPinned: 1, name: '模拟订阅', provider: '模拟平台', category: 'other', startDate: '2026-01-31', expiryDate: '2030-01-31', billingCycle: 'month', price: 20, monthlyAmount: 20, autoRenew: 1, remark: '完整详情备注', color: '#722ed1' },
   { key: 'anniversary', label: '纪念日', base: '/anniversaryRecords', title: '模拟周年纪念', targetDate: '2027-02-14', isPinned: 1, icon: '🎉', remark: '完整纪念日备注', color: 'from-pink-400 to-rose-500' },
 ];
 async function setup(page) {
@@ -23,7 +23,7 @@ async function setup(page) {
     '/menu/visuals': { menus: [], cards: {} },
     '/quick-nav/candidates': ['/my-hub/read-record', '/my-hub/movie', '/membership', '/my-hub/anniversary'].map(path => ({ path })),
     '/dashboard/tasks': [], '/quick-nav/my': [], '/thought/dashboard': [], '/tasks/watched': [],
-    '/exerciseRecord/dashboardSummary': { days: [] }, '/timeTrackerCategory/list': [], '/timeRecord/query': [],
+    '/exerciseRecord/dashboardSummary': { days: [] }, '/timeTrackerCategory/all': [], '/timeRecord/query': [],
     '/membership/providers': [],
   };
   for (const [path, data] of Object.entries(fixtures)) {
@@ -68,6 +68,7 @@ const editorPages = {
 };
 function editorURL(entry, editId = '') {
   const path = editorPages[entry.key]?.path || '/pages/home/index';
+  if (entry.key === 'member' && !editId) return /pages\/member\/edit\?home=1$/;
   return new RegExp(path + (editId ? '\\?id=' + editId : '') + '$');
 }
 function editorField(surface, entry) {
@@ -78,9 +79,7 @@ async function create(page, entry) {
   await page.locator(`[aria-label="${entry.label}首页卡片"]`).getByRole('button', { name: '新增' + entry.label, exact: true }).click();
   await expect(page).toHaveURL(editorURL(entry));
   const config = editorPages[entry.key];
-  const editor = entry.key === 'read'
-    ? page.locator('.read-edit-page')
-    : config ? page.getByRole('region', { name: '新增' + config.title, exact: true }) : page.getByRole('dialog');
+  const editor = config ? page.getByRole('region', { name: '新增' + config.title, exact: true }) : page.getByRole('dialog');
   await expect(editorField(editor, entry)).toHaveValue('');
   return editor;
 }
@@ -91,26 +90,31 @@ async function expectFlatField(field, theme) {
   await expect(field.locator('.form-skeleton-line')).toHaveCount(0);
 }
 async function checkReadingEditor(page, state, entry, info, theme) {
-  const editor = page.locator('.read-edit-page');
+  const editor = page.locator('.record-edit-page');
+  const footer = editor.getByRole('region', { name: '表单操作', exact: true });
   const progress = editor.locator('.read-progress');
   const paper = editor.locator('.mobile-page');
   let release;
   state.waitDetail = new Promise(resolve => { release = resolve; });
-  let progressTop;
+  let progressTop, loadingFooter;
   try {
     const card = page.locator('[aria-label="阅读首页卡片"]');
     await card.getByRole('button', { name: '编辑' + entry.title, exact: true }).click();
     await expect(page).toHaveURL(new RegExp('read-edit\\?id=' + id + '$'));
+    await expect(editor).toHaveAttribute('aria-label', '编辑阅读记录');
     await expect(editor.getByRole('status', { name: '正在加载记录详情', exact: true })).toBeVisible();
     await waitForMotion(page);
     await expectFlatField(editor.getByRole('status', { name: '正在加载豆瓣链接', exact: true }).locator('.form-skeleton-input'), theme);
     progressTop = (await progress.boundingBox()).y;
+    await expect(footer.getByRole('status', { name: '正在加载阅读操作', exact: true })).toBeInViewport();
+    loadingFooter = await stableBox(footer);
     await page.screenshot({ path: info.outputPath('read-loading.png') });
   } finally {
     release();
     state.waitDetail = null;
   }
   await expect(editor.locator('[aria-label="书名"] input')).toHaveValue(entry.title);
+  expect(await stableBox(footer)).toEqual(loadingFooter);
   await expect(editor.locator('[aria-label="类型"]')).toHaveCount(0);
   await expect(editor.locator('[aria-label="书评"] textarea')).toHaveValue(entry.remark);
   await expect(editor.locator('.attachment-image img')).toBeVisible();
@@ -175,7 +179,8 @@ async function checkReadingEditor(page, state, entry, info, theme) {
   await expect(titleHint).toHaveCount(0);
   await editor.getByRole('button', { name: '保存', exact: true }).click();
   await expect(titleHint).toHaveText('请输入书名');
-  await expect(editor.locator('.read-edit-footer').getByRole('alert')).toHaveCount(0);
+  await expect(footer).toBeInViewport();
+  await expect(footer.getByRole('alert')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('read-title-error.png') });
   await titleField.locator('input').fill('  ');
   await expect(titleHint).toBeVisible();
@@ -316,7 +321,7 @@ test('首页详情失败可重试，关闭后忽略晚到响应', async ({ page 
     await page.getByRole('button', { name: '返回', exact: true }).click();
     const response = page.waitForResponse('**/api/read-record/' + id);
     release(); await response;
-    await expect(page.locator('.read-edit-page')).toHaveCount(0);
+    await expect(page.getByRole('region', { name: '编辑阅读记录', exact: true })).toHaveCount(0);
     await expect(page).toHaveURL(/pages\/home\/index/);
   } finally { release(); await page.unrouteAll({ behavior: 'ignoreErrors' }); }
 });

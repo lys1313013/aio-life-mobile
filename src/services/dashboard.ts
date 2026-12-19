@@ -112,9 +112,13 @@ export function todayDate() {
     String(now.getDate()).padStart(2, '0')
   )
 }
+// 时迹历史和筛选要能还原已停用的分类路径。新增、编辑的可选项仍由 time.ts 按 /list 读取。
+export function getTimeHistoryCategories(silent = false) {
+  return request<Category[]>('/timeTrackerCategory/all', 'GET', null, true, null, silent)
+}
 export async function getTime(date = todayDate()) {
   const [categories, records] = await Promise.all([
-    homeRequest<Category[]>('/timeTrackerCategory/list'),
+    getTimeHistoryCategories(true),
     getDateRecords(date, true),
   ])
   return { categories, records }

@@ -98,7 +98,7 @@ test('首页有其他请求未完成时查看支出明细，返回只续载未�
   }
 });
 for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) for (const kind of ['expense', 'income']) {
-  test(`首页${kind}详情页复用编辑弹窗并同步明细与合计 ${width} ${theme}`, async ({ page }) => {
+  test(`首页${kind}详情页编辑并同步明细与合计 ${width} ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 960 });
     const state = await setup(page, theme), label = kind === 'expense' ? '支出' : '收入';
     const card = page.locator('[aria-label="' + label + '首页卡片"]');
@@ -110,7 +110,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) for
     fs.mkdirSync(path.resolve('artifacts/home-finance-edit'), { recursive: true });
     await page.screenshot({ path: path.resolve('artifacts/home-finance-edit', kind + '-details-' + width + '-' + theme + '.png') });
     await details.getByRole('button', { name: new RegExp('^编辑' + label + '：') }).click();
-    const editor = page.getByRole('dialog', { name: '编辑' + label, exact: true });
+    const editor = kind === 'expense' ? page.getByRole('region', { name: '编辑支出', exact: true }) : page.getByRole('dialog', { name: '编辑收入', exact: true });
     await expect(editor).toBeVisible();
     await expect(editor.getByRole('spinbutton', { name: kind === 'expense' ? '记账金额' : '金额', exact: true })).toHaveValue(String(kind === 'expense' ? state.rows[kind].bookkeepingAmount : state.rows[kind].grossAmount));
     const folder = path.resolve('artifacts/home-finance-edit'); fs.mkdirSync(folder, { recursive: true });
@@ -132,8 +132,14 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) for
     ].sort());
     expect(state.writes).toHaveLength(1);
     expect(state.writes[0].body.id || state.writes[0].pathname.split('/').pop()).toBe(state.rows[kind].id);
-    if (kind === 'expense') { expect(state.writes[0].body.transactionId).toBe('fixture-order'); expect(state.writes[0].body.transactionAmount).toBe(99); }
-    else expect(state.writes[0].body.taxAmount).toBe(120);
+    if (kind === 'expense') {
+      expect(state.writes[0].body).not.toHaveProperty('transactionId');
+      expect(state.rows.expense.transactionId).toBe('fixture-order');
+      expect(state.writes[0].body.transactionAmount).toBe(99);
+    } else {
+      expect(state.writes[0].body).not.toHaveProperty('taxAmount');
+      expect(state.rows.income.taxAmount).toBe(120);
+    }
     expect(await page.locator('body').evaluate(el => el.scrollWidth > el.clientWidth + 1)).toBe(false);
   });
 }
@@ -173,7 +179,7 @@ test('概览内编辑当前收入与支出，删除失败保留表单且重试�
   await expect(details.locator('.details-total')).toHaveText('9,000.00');
   await details.getByRole('button', { name: '支出明细', exact: true }).click();
   await details.getByRole('button', { name: /^编辑支出：/ }).click();
-  const expense = page.getByRole('dialog', { name: '编辑支出', exact: true });
+  const expense = page.getByRole('region', { name: '编辑支出', exact: true });
   state.fail = true;
   await expense.getByRole('button', { name: '删除支出', exact: true }).click();
   await page.getByRole('button', { name: '确定', exact: true }).click();
@@ -192,10 +198,10 @@ for (const kind of ['expense', 'income']) test(`首页${kind}删除须确认，�
   await card.locator('.calendar-cell').first().click();
   const details = page.getByRole('region', { name: label + '明细', exact: true });
   await details.getByRole('button', { name: new RegExp('^编辑' + label + '：') }).click();
-  const editor = page.getByRole('dialog', { name: '编辑' + label, exact: true });
+  const editor = kind === 'expense' ? page.getByRole('region', { name: '编辑支出', exact: true }) : page.getByRole('dialog', { name: '编辑收入', exact: true });
   await editor.getByRole('button', { name: '删除' + label, exact: true }).click();
   const confirmation = page.getByRole('dialog', { name: '删除' + label, exact: true });
-  await expect(confirmation).toContainText('确认删除？');
+  await expect(confirmation).toContainText(kind === 'expense' ? '确定删除这笔支出？' : '确认删除？');
   expect(state.writes).toHaveLength(0);
   await confirmation.getByRole('button', { name: '取消', exact: true }).click();
   await expect(editor).toBeVisible();
@@ -207,7 +213,10 @@ for (const kind of ['expense', 'income']) test(`首页${kind}删除须确认，�
   await confirmation.getByRole('button', { name: '确定', exact: true }).click();
   await expect(confirmation).toContainText('模拟保存失败');
   await expect(editor).toBeVisible();
-  await expect(details).toContainText(kind === 'expense' ? '模拟地铁出行' : '模拟工资收入');
+  if (kind === 'expense') {
+    await expect(editor.getByRole('textbox', { name: '备注', exact: true })).toHaveValue('原始备注');
+    expect(state.rows.expense.expenseDesc).toBe('模拟地铁出行');
+  } else await expect(details).toContainText('模拟工资收入');
   state.fail = false;
   await confirmation.getByRole('button', { name: '确定', exact: true }).click();
   await expect(editor).toHaveCount(0);

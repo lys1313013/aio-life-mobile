@@ -21,6 +21,7 @@ async function setup(page, { count = 3, delay = 0, locked = false, fail = false,
   const fixtures = {
     '/home/cards': keys.map((key, sortOrder) => ({ cardKey: 'section.' + key, title: titles[sortOrder], group: 'section', isEnabled: enabled ? 1 : 0, sortOrder })),
     '/menu/visuals': { menus: [], cards: {} }, '/user/info': { id: 'fixture-user', nickname: '测试用户' }, '/dashboard/tasks': [],
+    '/auth/secondary-lock/unlocks': {},
     '/auth/secondary-lock/menus': locked ? ['finance-expense'] : [],
     '/menu/all': routes.map((path, i) => ({ path, meta: { menuId: i === 3 ? 'finance-expense' : 'menu-' + i } })),
     '/quick-nav/candidates': routes.map(path => ({ path })),
@@ -161,7 +162,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     const id = '9223372036854775807';
     fixture.data.device.items[0].id = id;
     let saved;
-    const detail = { id, name: '设备0', spec: '完整配置', purchasePrice: null, purchaseDate: null, endDate: null, status: '1', type: '81', purchasePlace: '模拟渠道', remark: '需要保留的备注', fileId: '' };
+    const detail = { id, isPinned: 1, rating: 3, name: '设备0', spec: '完整配置', purchasePrice: null, purchaseDate: null, endDate: null, status: '1', type: '81', purchasePlace: '模拟渠道', remark: '需要保留的备注', fileId: '' };
     await page.route('**/api/*DictType/getByDictType?*', route => route.fulfill({ json: { code: 0, data: { dictDetailList: [] } } }));
     await page.route('**/api/device/' + id, async route => {
       if (route.request().method() === 'PUT') { saved = route.request().postDataJSON(); Object.assign(detail, saved); fixture.data.device.items[0].name = saved.name; }
@@ -176,16 +177,21 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page).toHaveURL(/pages\/goods\/device-edit/);
     const output = path.join(__dirname, '../../artifacts/home-device'); fs.mkdirSync(output, { recursive: true });
     await page.screenshot({ path: path.join(output, `editor-${width}-${theme}.png`) });
+    await expect(editor.getByRole('switch', { name: '固定到首页' })).toHaveAttribute('aria-checked', 'true');
+    const hearts = editor.getByRole('button', { name: '喜爱度 3 颗红心' });
+    await expect(hearts).toHaveAttribute('aria-pressed', 'true');
+    await hearts.click();
     await editor.getByRole('textbox', { name: '名称', exact: true }).fill('设备已修改');
     await editor.getByRole('button', { name: '保存', exact: true }).click();
     await expect(editor).toHaveCount(0);
     await expect(page.getByRole('button', { name: '查看设备已修改', exact: true })).toBeVisible();
+    expect(saved).toMatchObject({ isPinned: 1, rating: 0 });
     expect(saved.id).toBeUndefined(); expect(saved.remark).toBe(detail.remark); expect(saved.purchasePrice).toBeNull(); expect(saved.purchaseDate).toBeNull();
     await page.getByRole('button', { name: '查看设备已修改', exact: true }).click();
     await editor.getByRole('button', { name: '删除设备', exact: true }).click();
     await page.getByRole('button', { name: '确定', exact: true }).click();
     await expect(editor).toHaveCount(0);
-    await expect(page.locator('[aria-label="我的设备首页卡片"]')).toContainText('暂无在用设备');
+    await expect(page.locator('[aria-label="我的设备首页卡片"]')).toBeHidden();
     await expect(page).toHaveURL(/pages\/home\/index/);
     expect(fixture.calls.some(path => path.startsWith('/device/query'))).toBe(false);
   });

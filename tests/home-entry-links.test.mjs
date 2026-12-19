@@ -67,7 +67,7 @@ for (const [page, end] of [['records/notes', 'function open(']]) {
 
 test('设备深链按字符串 ID 读取详情，失败可重试，删除记录不会打开空白表单', async () => {
   const source = await readFile(new URL('../src/pages/goods/device-edit.uvue', import.meta.url), 'utf8');
-  const loader = source.slice(source.indexOf('async function load()'), source.indexOf('function statusName'));
+  const loader = source.match(/^async function load\(\) \{[\s\S]*?^\}/m)[0];
   const { load, fixture, loading, loadError, form } = await import(moduleUrl(`
     const fixture = { detailCalls: [], fail: false, missing: false };
     const id = { value: ${JSON.stringify(id)} }, loading = { value: false }, loadError = { value: '' };

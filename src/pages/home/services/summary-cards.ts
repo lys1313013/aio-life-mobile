@@ -5,7 +5,8 @@ export const summaryCards = {
   income: { title: '收入', route: '/pages/finance/income', access: ['/pages/finance/income'], empty: '' },
   expense: { title: '支出', route: '/pages/finance/expense', access: ['/pages/finance/expense'], empty: '' },
   video: { title: '视频', route: '/pages/records/video', access: ['/pages/records/video'], empty: '暂无正在观看的视频' },
-  device: { title: '我的设备', route: '/pages/goods/devices', access: ['/pages/goods/devices'], empty: '暂无在用设备' },
+  device: { title: '我的设备', route: '/pages/goods/devices', access: ['/pages/goods/devices'], empty: '' },
+  wardrobe: { title: '衣橱', route: '/pages/goods/wardrobe', access: ['/pages/goods/wardrobe'], empty: '' },
 }
 export function summaryState() {
   return { data: null, loading: false, error: '', locked: false, available: true, unlockRoute: '', at: 0, revision: -1, day: '', period: 'month' }
@@ -25,13 +26,15 @@ export function readSummary(key, data) {
   }
   if (!Array.isArray(data.items) || data.items.some(item => !item || typeof item.id !== 'string' || !item.id)) throw Error('卡片数据异常，请重试')
   const seen = new Set()
-  const items = data.items.filter(item => { if (seen.has(item.id)) return false; seen.add(item.id); return true }).slice(0, 3)
+  const distinct = data.items.filter(item => { if (seen.has(item.id)) return false; seen.add(item.id); return true })
+  const items = key === 'device' || key === 'wardrobe' ? distinct : distinct.slice(0, 3)
   // 首页状态仅保留笔记摘要，禁止把正文带入首页缓存。
   return { items: key === 'memo' ? items.map(({ id, title, hiddenContent, updateTime }) => ({ id, title, hiddenContent, updateTime })) : items, refreshInterval: data.refreshInterval }
 }
 export function summaryMoney(value) { return value == null || !Number.isFinite(Number(value)) ? '—' : '¥' + Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }
 export function summaryCaption(key, row) {
   if (key === 'memo') return (row.hiddenContent ? '正文已隐藏 · ' : '') + (row.updateTime || '').replace('T', ' ').slice(0, 16)
+  if (key === 'wardrobe') return [row.brand, row.color, row.size].filter(Boolean).join(' · ')
   if (key === 'device') return (row.usageDays == null ? '购买日期未设置' : '使用 ' + row.usageDays + ' 天') + ' · ' + (row.dailyCost == null ? '日均费用未设置' : summaryMoney(row.dailyCost) + '/天')
   const progress = Number.isFinite(row.progressPercent) ? Math.max(0, Math.min(100, row.progressPercent)) : 0
   return '第 ' + (row.currentEpisode || 1) + (row.episodes > 0 ? ' / ' + row.episodes : '') + ' 集 · ' + Math.round(progress) + '%'

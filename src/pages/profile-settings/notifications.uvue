@@ -9,10 +9,12 @@ import MobilePage from '../../components/MobilePage.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
+import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import PageState from '../../components/PageState.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
+import type { HomeCardReminderVO } from '../../services/api-payload.ts';
 import { request } from '../../services/api.ts';
 import { session, restoreSession } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
@@ -34,6 +36,10 @@ const config = ref<any>({}),
   recipients = ref<any[]>([]),
   form = ref<any>({});
 const channels = { STATION: '站内', EMAIL: '邮件', FEISHU: '飞书', WECHAT_MINI: '微信' };
+type ReminderCard = HomeCardReminderVO & { cardKey: string; title: string };
+const cards = ref<ReminderCard[]>([]);
+const pending = ref<Record<string, boolean>>({});
+let writes = 0;
 let revision = 0,
   active = true;
 watch(
@@ -42,6 +48,8 @@ watch(
     revision++;
     config.value = {};
     preferences.value = [];
+    cards.value = [];
+    pending.value = {};
     recipients.value = [];
     form.value = {};
     editing.value = false;
@@ -53,7 +61,7 @@ watch(
   },
   { flush: 'sync' },
 );
-const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => ['notification'] })
+const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => ['notification', 'home', 'userbinds'] })
 onShow(() => {
   active = true;
   restoreSession();
@@ -71,20 +79,26 @@ onHide(() => {
   loading.value = false;
 });
 async function load() {
+  const startWrites = writes;
+  const writing = Object.values(pending.value).some(Boolean);
   const v = ++revision,
     token = session.token;
   loading.value = true;
   error.value = '';
   try {
-    const [c, p, w]: any = await Promise.all([
+    const [c, p, w, list]: any = await Promise.all([
       request('/notification/channels/feishu'),
       request('/notification/preferences'),
       request('/notification/channels/wechat-mini'),
+      request<HomeCardReminderVO[]>('/notification/home-cards'),
     ]);
     if (v !== revision || !active || token !== session.token) return;
-    if (!Array.isArray(p)) throw new Error('通知偏好数据异常');
+    if (!Array.isArray(p) || !Array.isArray(list)) throw new Error('通知偏好数据异常');
     config.value = c;
-    preferences.value = p;
+    if (!ready.value || (!writing && startWrites === writes)) {
+      preferences.value = p;
+      cards.value = list.filter(card => card.cardKey && card.title);
+    }
     wechat.value = w;
     ready.value = true;
   } catch (e) {
@@ -104,7 +118,7 @@ function edit() {
   editing.value = true;
 }
 async function subscribeWechat() {
-  if (subscribing.value || saving.value || !wechat.value.enabled || !wechat.value.bound || !wechat.value.templateId) return;
+  if (subscribing.value || pending.value[wechat.value.bizType + ':WECHAT_MINI'] || !wechat.value.enabled || !wechat.value.bound || !wechat.value.templateId) return;
   const token = session.token, v = revision;
   subscribing.value = true;
   wechatError.value = '';
@@ -112,11 +126,16 @@ async function subscribeWechat() {
     // 必须直接在用户点击调用链中触发；模板已在页面加载时取得，不先等待网络请求。
     await subscribeWechatOnce(wechat.value.templateId);
     if (!active || token !== session.token || v !== revision) return;
-    const data: any = await request('/notification/preferences', 'PUT', {
+    writes++;
+    await request('/notification/preferences', 'PUT', {
       items: [{ bizType: wechat.value.bizType, channel: 'WECHAT_MINI', isEnabled: 1 }],
     });
-    if (!active || token !== session.token || v !== revision) return;
-    preferences.value = data;
+    if (token !== session.token) return;
+    const item = preferences.value.find(p => p.bizType === wechat.value.bizType);
+    const channel = item?.channels.find(c => c.channel === 'WECHAT_MINI');
+    if (channel) channel.isEnabled = 1;
+    writes++;
+    if (!active) return;
     uni.showToast({ title: '已订阅一次', icon: 'success' });
   } catch (e) {
     if (active && token === session.token && v === revision) wechatError.value = e.message;
@@ -135,9 +154,20 @@ async function saveConfig() {
   formError.value = '';
   const token = session.token;
   try {
-    const payload: any = { isEnabled: form.value.isEnabled };
-    for (const key of ['appId', 'appSecret', 'openId'])
+    const payload: any = {};
+    for (const key of ['appId', 'appSecret'])
       if (form.value[key]?.trim()) payload[key] = form.value[key].trim();
+    const openId = form.value.openId?.trim() || null;
+    const changedApp = payload.appId && payload.appId !== config.value.appId;
+    if (openId && (!changedApp || openId !== config.value.receiverOpenId)) {
+      payload.openId = openId;
+      payload.isEnabled = form.value.isEnabled;
+    } else if (config.value.configured && !changedApp) {
+      payload.openId = null;
+      payload.isEnabled = 0;
+    } else {
+      payload.isEnabled = form.value.isEnabled;
+    }
     const result = await request('/notification/channels/feishu', 'PUT', payload);
     if (!active || token !== session.token) return;
     config.value = result;
@@ -166,23 +196,32 @@ async function recipientsLoad() {
     recipientLoading.value = false;
   }
 }
-async function savePreferences() {
-  if (saving.value || subscribing.value || !ready.value) return;
-  saving.value = true;
-  error.value = '';
+async function toggle(key: string, row: { isEnabled: number }, save: () => Promise<unknown>) {
+  if (pending.value[key] || !ready.value) return;
   const token = session.token;
+  const previous = row.isEnabled;
+  pending.value[key] = true;
+  writes++;
+  row.isEnabled = previous === 1 ? 0 : 1;
   try {
-    const data: any = await request(
-      '/notification/preferences',
-      'PUT',
-      notificationPayload(preferences.value),
-    );
-    if (active && token === session.token) preferences.value = data;
+    await save();
   } catch (e) {
-    if (active) error.value = e.message;
+    row.isEnabled = previous;
+    if (active && token === session.token) uni.showToast({ title: e.message, icon: 'none' });
   } finally {
-    saving.value = false;
+    if (token === session.token) pending.value[key] = false;
   }
+}
+function toggleCard(card: ReminderCard) {
+  const key = card.cardKey;
+  if (!key) return;
+  return toggle(key, card, () => request('/notification/home-cards/' + encodeURIComponent(key), 'PUT', {
+    isEnabled: card.isEnabled,
+  }));
+}
+function toggleChannel(bizType: string, channel: { channel: string; isEnabled: number }) {
+  return toggle(bizType + ':' + channel.channel, channel, () =>
+    request('/notification/preferences', 'PUT', notificationPayload([{ bizType, channels: [channel] }])));
 }
 async function testChannel() {
   if (testing.value) return;
@@ -216,7 +255,18 @@ function back() {
       :refreshing="loading"
       @refresh="load"
       ><PageState skeleton="form" :loading="loading && !ready" :error="error" :has-content="ready" @retry="load"
-        ><view v-if="ready" class="notification-panel ui-card" :class="themeClass('notification-panel')"
+        >
+        <template #loading>
+          <ContentSkeleton variant="list" :rows="2" compact />
+          <view class="notification-panel ui-card" :class="themeClass('notification-panel')">
+            <ContentSkeleton variant="caption" />
+            <view v-for="row in 6" :key="row" class="notification-row ui-row">
+              <ContentSkeleton variant="caption" />
+            </view>
+            <ContentSkeleton variant="list" :rows="3" compact />
+          </view>
+        </template>
+        <view v-if="ready" class="notification-panel ui-card" :class="themeClass('notification-panel')"
           ><view class="notification-row ui-row"
             ><text class="notification-name"
               >飞书 ·
@@ -245,7 +295,7 @@ function back() {
           <template v-else>
             <!-- #ifdef MP-WEIXIN -->
             <view class="notification-actions ui-row">
-              <MobileButton label="订阅一次" :loading="subscribing" :disabled="saving" @click="subscribeWechat" />
+              <MobileButton label="订阅一次" :loading="subscribing" :disabled="!!pending[wechat.bizType + ':WECHAT_MINI']" @click="subscribeWechat" />
               <ConfirmAction label="发送测试" icon="" :danger="false" message="发送测试将消耗一次订阅机会，确认发送？" :action="testWechat" />
             </view>
             <!-- #endif -->
@@ -260,19 +310,29 @@ function back() {
             :key="item.bizType"
             class="notification-group ui-section"
             ><text class="notification-group-title" :class="themeClass('notification-group-title')">{{ item.description }}</text
-            ><view v-for="channel in item.channels" :key="channel.channel" class="notification-row ui-row"
-              ><text class="notification-name">{{
-                channels[channel.channel] || channel.channel
-              }}</text
-              ><MobileSwitch
-                :checked="channel.isEnabled === 1"
-                :disabled="saving || subscribing || (channel.channel === 'WECHAT_MINI' && (!wechat.enabled || !wechat.bound))"
-                :aria-label="item.description + channels[channel.channel]"
-                @change="channel.isEnabled = $event.detail.value ? 1 : 0" /></view></view
-          ><FormActions><MobileButton label="取消" variant="quiet" :disabled="saving || subscribing" @click="back" /><MobileButton
-            label="保存"
-            :loading="saving"
-            @click="savePreferences" /></FormActions></view></PageState></MobilePage
+            >
+            <template v-if="item.bizType === 'HOME_CARD_REMINDER'">
+              <text class="notification-muted" :class="themeClass('notification-muted')">{{ cards.length ? '每晚合并提醒已选卡片中未完成的项目' : '暂无可提醒的首页概览卡片' }}</text>
+              <view v-for="card in cards" :key="card.cardKey" class="notification-row ui-row">
+                <text class="notification-name">{{ card.title }}</text>
+                <MobileSwitch :checked="card.isEnabled === 1" :readonly="!!pending[card.cardKey]"
+                  :aria-label="card.title + '未完成提醒'" @change="toggleCard(card)" />
+              </view>
+              <text class="notification-muted" :class="themeClass('notification-muted')">提醒方式</text>
+            </template>
+            <view class="notification-channels">
+              <view v-for="channel in item.channels" :key="channel.channel" class="notification-channel ui-row">
+                <text class="notification-name">{{ channels[channel.channel] || channel.channel }}</text>
+                <MobileSwitch
+                  :checked="channel.isEnabled === 1"
+                  :readonly="!!pending[item.bizType + ':' + channel.channel]"
+                  :disabled="channel.channel === 'WECHAT_MINI' && (subscribing || !wechat.enabled || !wechat.bound)"
+                  :aria-label="item.description + channels[channel.channel]"
+                  @change="toggleChannel(item.bizType, channel)" />
+              </view>
+            </view>
+          </view>
+        </view></PageState></MobilePage
     ><ModalMotion><AdaptiveModal
       v-if="editing"
       label="飞书通知配置"
@@ -330,6 +390,17 @@ function back() {
   align-items: center;
   min-height: 48px;
 
+}
+.notification-channels {
+  flex-direction: row;
+  flex-wrap: wrap;
+  column-gap: $space-section;
+}
+.notification-channel {
+  flex-direction: row;
+  align-items: center;
+  width: calc(50% - $space-section * 0.5);
+  min-height: $space-controlMin;
 }
 .notification-name {
   flex: 1;

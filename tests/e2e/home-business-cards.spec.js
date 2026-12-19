@@ -1,7 +1,7 @@
 const { test, expect } = require('./support/test');
 const { homeCardFixture } = require('./home-card-fixture');
 const { pullDown } = require('./gestures');
-const { picker } = require('./qa-domains-ui');
+const { chooseCategory } = require('./support/category-field');
 const { selectCalendarDate } = require('./calendar');
 
 async function setup(page, { locked = false, failMore = false, readAccess = true, twoGoals = false, goalCount = 0, anniversaryCount = 0, navigate = true, requests = [] } = {}) {
@@ -11,11 +11,12 @@ async function setup(page, { locked = false, failMore = false, readAccess = true
     '/menu/visuals': { menus: [], cards: {} },
     '/user/info': { id: 'fixture-user', nickname: '测试用户' },
     '/message/unread-count': 0,
+    '/auth/secondary-lock/unlocks': {},
     '/auth/secondary-lock/menus': locked ? ['read-menu'] : [],
     '/menu/all': [{ path: '/my-hub/read-record', meta: { menuId: 'read-menu' } }],
     '/quick-nav/candidates': ['/task-center/goal', '/my-hub/anniversary', '/my-hub/read-record', '/membership', '/my-hub/movie'].map(path => ({ path })),
     '/dashboard/tasks': [], '/quick-nav/my': [], '/thought/dashboard': [], '/tasks/watched': [],
-    '/exerciseRecord/dashboardSummary': { days: [] }, '/timeTrackerCategory/list': [], '/timeRecord/query': [],
+    '/exerciseRecord/dashboardSummary': { days: [] }, '/timeTrackerCategory/all': [], '/timeRecord/query': [],
     '/goals': [{ id: '9223372036854775801', title: '固定目标', type: 1, content: '保留行动计划', tags: ['运动'], status: 'on_hold', isPinned: 1, targetValue: 12, currentValue: 3 }],
     '/anniversaryRecords': [], '/membership/list': [], '/movie/page': { items: [], total: 0 },
   };
@@ -259,7 +260,7 @@ test('首页目标进入独立页编辑、新增和取消固定，保存失败�
   await page.route('**/api/goals', async route => {
     written = route.request().postDataJSON();
     if (fail) return route.fulfill({ json: { code: 1, message: '模拟保存失败' } });
-    const saved = { ...written, id: written.id || '9223372036854775803' };
+    const saved = { ...goals.find(row => row.id === written.id), ...written, id: written.id || '9223372036854775803' };
     goals = [saved, ...goals.filter(row => row.id !== saved.id)];
     await route.fulfill({ json: { code: 0, data: saved } });
   });
@@ -276,14 +277,13 @@ test('首页目标进入独立页编辑、新增和取消固定，保存失败�
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(card).toContainText('更新目标');
-  expect(written.id).toBe('9223372036854775801');
-  expect(written.content).toBe('保留行动计划');
-  expect(written.tags).toEqual(['运动']);
+  expect(written).toEqual({ id: '9223372036854775801', title: '更新目标' });
+  expect(goals[0]).toMatchObject({ content: '保留行动计划', tags: ['运动'] });
   await card.getByRole('button', { name: '编辑更新目标', exact: true }).click();
   await dialog.locator('[role="switch"][aria-label="添加到首页"]').click();
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(card.locator('.business-row')).toHaveCount(1);
-  expect(written.isPinned).toBe(0);
+  expect(written).toEqual({ id: '9223372036854775801', isPinned: 0 });
   await card.getByRole('button', { name: '新增目标', exact: true }).click();
   await expect(dialog).toBeVisible();
   await dialog.locator('[aria-label="标题"] input').fill('首页新目标');
@@ -297,8 +297,8 @@ async function setupMembershipCreate(page) {
   const state = { requests: [], writes: [], failSave: false, failProviders: false, holdSave: null };
   await setup(page, { navigate: false, requests: state.requests });
   const members = [
-    { id: '9223372036854775805', name: '模拟音乐会员', category: 'music', expiryDate: '2099-11-30', autoRenew: 1 },
-    { id: '9223372036854775806', name: '已有模拟会员', category: 'other', expiryDate: '2099-12-31', autoRenew: 0 },
+    { id: '9223372036854775805', name: '模拟音乐会员', isPinned: 1, category: 'music', expiryDate: '2099-11-30', autoRenew: 1 },
+    { id: '9223372036854775806', name: '已有模拟会员', isPinned: 1, category: 'other', expiryDate: '2099-12-31', autoRenew: 0 },
   ];
   const providers = [
     { id: '9007199254740993', name: '模拟视频平台', code: 'fixture_video', category: 'video', isEnabled: 1 },
@@ -338,14 +338,15 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await card.getByRole('button', { name: '新增会员', exact: true }).click();
     const dialog = page.getByRole('region', { name: '新增订阅', exact: true });
     await expect(dialog).toBeVisible();
-    await expect(page).toHaveURL(/pages\/member\/edit$/);
-    const category = await dialog.locator('uni-picker[aria-label="分类"]').boundingBox();
+    await expect(page).toHaveURL(/pages\/member\/edit\?home=1$/);
+    await expect(dialog.getByRole('switch', { name: '固定到首页' })).toHaveAttribute('aria-checked', 'true');
+    const category = await dialog.getByRole('button', { name: '分类', exact: true }).boundingBox();
     const platform = await dialog.getByRole('button', { name: '选择会员平台', exact: true }).boundingBox();
     const name = dialog.locator('[aria-label="名称"] input');
     const nameBox = await name.boundingBox();
     expect(category.x).toBeLessThan(platform.x);
     expect(nameBox.y).toBeGreaterThan(category.y + category.height);
-    await picker(page, '分类', '视频');
+    await chooseCategory(page, '分类', '视频');
     await dialog.getByRole('button', { name: '选择会员平台', exact: true }).click();
     const choices = page.getByRole('dialog', { name: '选择会员平台', exact: true });
     await expect(choices.locator('.provider-option-name')).toHaveText(['其他', '模拟视频平台']);
@@ -367,7 +368,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page).toHaveURL(home);
     expect(state.writes).toHaveLength(1);
     expect(state.writes[0]).toMatchObject({ method: 'POST', body: {
-      name: '首页新增模拟会员', category: 'video', providerId: '9007199254740993', expiryDate,
+      name: '首页新增模拟会员', isPinned: 1, category: 'video', providerId: '9007199254740993', expiryDate,
     } });
     expect(state.writes[0].body.id).toBeUndefined();
     expect(state.requests.slice(before.length)).toEqual(['GET /membership/list']);
@@ -383,17 +384,17 @@ test('首页会员新增失败恢复、分类切换及取消后重开', async ({
   await expect(dialog.getByText('模拟平台加载失败', { exact: true })).toBeVisible();
   state.failProviders = false;
   await dialog.getByRole('button', { name: '重试平台加载', exact: true }).click();
-  await picker(page, '分类', '视频');
+  await chooseCategory(page, '分类', '视频');
   await dialog.getByRole('button', { name: '选择会员平台', exact: true }).click();
   await page.getByRole('button', { name: '选择平台：模拟视频平台', exact: true }).click();
   const name = dialog.locator('[aria-label="名称"] input');
   await expect(name).toHaveValue('模拟视频平台');
-  await picker(page, '分类', '音乐');
+  await chooseCategory(page, '分类', '音乐');
   await expect(name).toHaveValue('');
   await dialog.getByRole('button', { name: '选择会员平台', exact: true }).click();
   await page.getByRole('button', { name: '选择平台：模拟音乐平台', exact: true }).click();
   await name.fill('保留自定义名称');
-  await picker(page, '分类', '视频');
+  await chooseCategory(page, '分类', '视频');
   await expect(name).toHaveValue('保留自定义名称');
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveText('请输入会员名称和到期日期');
@@ -427,13 +428,13 @@ test('首页会员新增失败恢复、分类切换及取消后重开', async ({
 for (const kind of ['read', 'movie', 'member']) {
   test(`首页 ${kind} 条目从首页进入编辑，保存后同步卡片`, async ({ page }) => {
     await page.setViewportSize({ width: 820, height: 1000 });
-    // 本场景编辑有效会员，固定时间起点，避免自然日期越过夹具的到期日。
+    // 固定日期，验证已过期的固定订阅仍在首页，可延长有效期并取消固定。
     if (kind === 'member') await page.clock.install({ time: new Date('2026-10-29T04:00:00Z') });
     await setup(page);
     const label = kind === 'read' ? '阅读' : kind === 'movie' ? '观影' : '会员';
     const base = kind === 'read' ? '/read-record' : kind === 'movie' ? '/movie' : '/membership';
     let row = kind === 'member'
-      ? { id: '9223372036854775807', name: '首页编辑会员', provider: '测试平台', category: 'other', startDate: '2026-01-01', expiryDate: '2026-10-30', autoRenew: 1, billingCycle: 'month', monthlyAmount: 20, price: 20, remark: '保留会员备注', color: '#722ed1' }
+      ? { id: '9223372036854775807', name: '首页编辑会员', isPinned: 1, provider: '测试平台', category: 'other', startDate: '2026-01-01', expiryDate: '2026-10-28', status: 'expired', autoRenew: 1, billingCycle: 'month', monthlyAmount: 20, price: 20, remark: '保留会员备注', color: '#722ed1' }
       : { id: '9223372036854775807', title: '首页编辑作品', type: 1, status: 'in_progress', totalProgress: 100, currentProgress: 30, author: '原作者', director: '原导演', remark: '保留完整详情备注', url: '', fileId: '', coverImgUrl: '' };
     let written;
     if (kind === 'member') {
@@ -452,12 +453,14 @@ for (const kind of ['read', 'movie', 'member']) {
     await page.route('**/api' + base, route => {
       written = route.request().postDataJSON();
       row = { ...row, ...written };
+      if (kind === 'member') row.status = 'active';
       return route.fulfill({ json: { code: 0, data: row } });
     });
     await page.reload();
     const card = page.locator(`[aria-label="${label}首页卡片"]`);
+    if (kind === 'member') await expect(card).toContainText('已过期 1 天');
     await card.getByRole('button', { name: '编辑' + (row.title || row.name), exact: true }).click();
-    const editor = kind === 'read' ? page.locator('.read-edit-page') : page.locator('.record-edit-page');
+    const editor = page.locator('.record-edit-page');
     await expect(editor).toBeVisible();
     await expect(page).toHaveURL(kind === 'read' ? /read-edit\?id=9223372036854775807$/ : /(?:movie-edit|member\/edit)\?id=9223372036854775807$/);
     if (kind === 'member') {
@@ -470,10 +473,22 @@ for (const kind of ['read', 'movie', 'member']) {
     await editor.getByRole('button', { name: '保存', exact: true }).click();
     await expect(editor).toHaveCount(0);
     expect(written.id).toBe('9223372036854775807');
-    expect(kind === 'member' ? written.remark : written.remark).toBe(kind === 'member' ? '保留会员备注' : '保留完整详情备注');
+    if (kind !== 'member') expect(written.remark).toBe('保留完整详情备注');
     await expect(page).toHaveURL(/#\/(?:pages\/home\/index)?$/);
-    if (kind === 'member') await expect(card).toContainText('2027-01-01');
-    else { expect(written.status).toBe('completed'); await expect(card).toHaveCount(0); }
+    if (kind === 'member') {
+      expect(written).toEqual({ id: row.id, expiryDate: '2027-01-01' });
+      expect(row).toMatchObject({ isPinned: 1, remark: '保留会员备注' });
+      await expect(card).toContainText('2027-01-01');
+      await card.getByRole('button', { name: '编辑首页编辑会员', exact: true }).click();
+      const pin = editor.getByRole('switch', { name: '固定到首页' });
+      await expect(pin).toHaveAttribute('aria-checked', 'true');
+      await pin.click();
+      await editor.getByRole('button', { name: '保存', exact: true }).click();
+      await expect(editor).toHaveCount(0);
+      await expect(card).toHaveCount(0);
+      expect(written).toEqual({ id: row.id, isPinned: 0 });
+      expect(row.autoRenew).toBe(1);
+    } else { expect(written.status).toBe('completed'); await expect(card).toHaveCount(0); }
   });
 }
 
@@ -483,7 +498,7 @@ test('成功写入后返回首页只更新受影响的目标卡片', async ({ pa
   await expect(page.locator('[aria-label="阅读首页卡片"] .reading-book')).toHaveCount(20);
   let goal;
   await page.route('**/api/goals', async route => {
-    goal = route.request().postDataJSON();
+    goal = { type: 1, isPinned: 1, status: 'on_hold', ...route.request().postDataJSON() };
     return route.fulfill({ json: { code: 0, data: goal } });
   });
   await page.route('**/api/goals?*', route => {

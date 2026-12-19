@@ -64,7 +64,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       '/api/goals': [{ id: '1', title: '模拟目标', status: 'in_progress', isPinned: 1, targetValue: 10, currentValue: 2 }],
       '/api/anniversaryRecords': [{ id: '1', title: '模拟纪念日', targetDate: '2026-12-01', isPinned: 1 }],
       '/api/read-record/page': { items: [{ id: '1', title: '模拟阅读', status: 'in_progress' }], total: 1 },
-      '/api/membership/list': [{ id: '1', name: '模拟会员', status: 'active', expiryDate: '2099-01-01' }],
+      '/api/membership/list': [{ id: '1', name: '模拟会员', isPinned: 1, status: 'active', expiryDate: '2099-01-01' }],
       '/api/movie/page': { items: [{ id: '1', title: '模拟观影', status: 'not_started' }], total: 1 },
     };
     await page.route(`${info.project.use.baseURL}/api/**`, async route => {

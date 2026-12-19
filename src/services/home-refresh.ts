@@ -22,7 +22,7 @@ export function invalidateHomeAfterWrite(path: string, method: string) {
     exerciseRecord: ['exercise', 'overview.EXERCISE'],
     exerciseType: ['exercise', 'time'],
     thought: ['thoughts'],
-    memo: ['memo'], 'b-video': ['video'], device: ['device'],
+    memo: ['memo'], 'b-video': ['video'], device: ['device'], wardrobe: ['wardrobe'],
     income: ['finance', 'income'], expense: ['finance', 'expense', 'device'],
     tasks: ['watched'],
     'quick-nav': ['links'],

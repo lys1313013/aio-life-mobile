@@ -93,7 +93,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
 
       // 第二排最后一本必须可直接点击，不能被卡片 overflow 裁切。
       await card.getByRole('button', { name: '编辑模拟文集', exact: true }).click();
-      const editor = page.locator('.read-edit-page');
+      const editor = page.getByRole('region', { name: '编辑阅读记录', exact: true });
       await expect(page).toHaveURL(/read-edit\?id=5$/);
       await expect(editor.locator('[aria-label="书名"] input')).toHaveValue('模拟文集');
       await editor.getByRole('button', { name: '取消', exact: true }).click();

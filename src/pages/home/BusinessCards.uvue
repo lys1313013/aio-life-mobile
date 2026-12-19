@@ -9,9 +9,6 @@ import DashboardAction from '../../components/DashboardAction.uvue'
 import HomeCardHeader from '../../components/HomeCardHeader.uvue'
 import ReadingShelf from './ReadingShelf.uvue'
 import MovieList from './MovieList.uvue'
-import AdaptiveModal from '../../components/AdaptiveModal.uvue'
-import FormActions from '../../components/FormActions.uvue'
-import MobileButton from '../../components/MobileButton.uvue'
 import AnniversaryRecordEditor from '../../components/record-editors/AnniversaryRecordEditor.uvue'
 import BusinessCardSkeleton from './BusinessCardSkeleton.uvue'
 import LoadingIndicator from '../../components/LoadingIndicator.uvue'
@@ -213,7 +210,10 @@ function open(card, item = null, create = false) {
   }
   if ((card.key === 'movie' || card.key === 'member') && (item || create)) {
     if (states[card.key].locked) return
-    openRecordEditor(card.key === 'movie' ? '/pages/records/movie-edit' : '/pages/member/edit', { id: item?.id })
+    openRecordEditor(card.key === 'movie' ? '/pages/records/movie-edit' : '/pages/member/edit', {
+      id: item?.id,
+      query: card.key === 'member' && create ? 'home=1' : undefined,
+    })
     return
   }
   if (create) {

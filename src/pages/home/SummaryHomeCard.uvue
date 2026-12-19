@@ -22,6 +22,9 @@ const props = defineProps<{ kind: string; active: boolean; preparing?: boolean; 
 const emit = defineEmits(['visibility'])
 const card = summaryCards[props.kind]
 const state = reactive(summaryState())
+const pinnedOnly = props.kind === 'wardrobe' || props.kind === 'device'
+const visible = computed(() => state.available && (!pinnedOnly || !!state.error || state.locked || state.data?.items.length !== 0))
+const editorRoute = props.kind === 'wardrobe' ? '/pages/goods/wardrobe-edit' : props.kind === 'device' ? '/pages/goods/device-edit' : '/pages/records/video-edit'
 const financial = financeSummaryKinds.includes(props.kind)
 const metrics = props.kind === 'finance' ? [{ key: 'income', label: '收入' }, { key: 'expense', label: '支出' }, { key: 'balance', label: '结余' }] : [{ key: 'amount', label: props.kind === 'income' ? '收入' : '支出' }]
 const actionLabel = props.kind === 'finance' ? '记一笔' : props.kind === 'income' ? '记收入' : props.kind === 'expense' ? '记支出' : '新增' + card.title
@@ -58,7 +61,7 @@ watch(() => props.active, active => {
 }, { immediate: true })
 watch(() => props.preparing, preparing => { if (preparing) checkAccess() })
 watch(() => session.token, () => { scheduler.clear(); controller.invalidate(true) }, { flush: 'sync' })
-watch(() => state.available, available => emit('visibility', available), { immediate: true })
+watch(visible, available => emit('visibility', available), { immediate: true })
 onUnmounted(() => { scheduler.clear(); controller.invalidate() })
 defineExpose({ refresh, checkAccess })
 async function changePeriod(period) {
@@ -74,8 +77,8 @@ function unlockCard() {
 }
 function navigate(id = '') {
   if (!props.active || props.refreshDisabled) return
-  if (id && (props.kind === 'device' || props.kind === 'video')) {
-    if (!state.locked && state.available) openRecordEditor(props.kind === 'device' ? '/pages/goods/device-edit' : '/pages/records/video-edit', { id })
+  if (id && (pinnedOnly || props.kind === 'video')) {
+    if (!state.locked && state.available) openRecordEditor(editorRoute, { id })
     return
   }
   const url = summaryEntry(props.kind, id)
@@ -86,24 +89,25 @@ function create() {
   if (!props.active || props.refreshDisabled || state.locked) return
   if (props.kind === 'finance') {
     uni.showActionSheet({ itemList: ['记支出', '记收入'], success: result => {
-      if (props.active && !state.locked) uni.navigateTo({ url: '/pages/finance/' + (result.tapIndex === 0 ? 'expense' : 'income') + '?create=1' })
+      if (props.active && !state.locked) uni.navigateTo({ url: result.tapIndex === 0 ? '/pages/finance/expense-edit' : '/pages/finance/income?create=1' })
     } })
     return
   }
-  if (props.kind === 'device' || props.kind === 'video') {
-    openRecordEditor(props.kind === 'device' ? '/pages/goods/device-edit' : '/pages/records/video-edit')
+  if (pinnedOnly || props.kind === 'video') {
+    openRecordEditor(editorRoute, pinnedOnly ? { query: 'home=1' } : {})
     return
   }
+  if (props.kind === 'expense') { uni.navigateTo({ url: '/pages/finance/expense-edit' }); return }
   if (props.kind === 'memo') { uni.navigateTo({ url: '/pages/records/note-edit' }); return }
   uni.navigateTo({ url: card.route + (card.route.includes('?') ? '&' : '?') + 'create=1' })
 }
 function resume(row) { if (props.active && !props.refreshDisabled && !state.locked && row.resumeUrl) openExternalLink(row.resumeUrl) }
 </script>
 <template>
-  <view v-if="state.available" class="summary-card" :aria-label="card.title + '首页卡片'" :aria-busy="state.loading" :class="{ 'summary-dark': isDark }">
+  <view v-if="visible" class="summary-card" :aria-label="card.title + '首页卡片'" :aria-busy="state.loading" :class="{ 'summary-dark': isDark }">
     <DashboardSection :title="card.title" :icon="visual.icon" :icon-color="visual.iconColor" :height="height" :auto-height="!height" :loading="!financial && !state.data && !state.error && !state.locked" :updating="state.loading && !!state.data" :retain-content="financial || !!state.data" :error="state.error" :locked="state.locked" :refresh-disabled="refreshDisabled" navigable @navigate="navigate()" @unlock="unlockCard" @refresh="manualRefresh">
       <template #actions><DashboardAction :label="actionLabel" @click="create" /></template>
-      <template #loading><view class="summary-pending" role="status" :aria-label="'正在加载' + card.title"><view v-for="n in 3" :key="n" class="summary-skeleton-row"><view v-if="kind === 'video' || kind === 'device'" class="summary-image-placeholder" :class="{ 'summary-video-image': kind === 'video', 'summary-skeleton-dark': isDark }" /><view class="summary-skeleton-copy"><view class="summary-skeleton-line" :class="{ 'summary-skeleton-dark': isDark }" /><view class="summary-skeleton-caption summary-skeleton-detail" :class="{ 'summary-skeleton-dark': isDark }" /></view></view></view></template>
+      <template #loading><view class="summary-pending" role="status" :aria-label="'正在加载' + card.title"><view v-for="n in 3" :key="n" class="summary-skeleton-row"><view v-if="kind === 'video' || pinnedOnly" class="summary-image-placeholder" :class="{ 'summary-video-image': kind === 'video', 'summary-skeleton-dark': isDark }" /><view class="summary-skeleton-copy"><view class="summary-skeleton-line" :class="{ 'summary-skeleton-dark': isDark }" /><view class="summary-skeleton-caption summary-skeleton-detail" :class="{ 'summary-skeleton-dark': isDark }" /></view></view></view></template>
       <view v-if="financial" class="finance-summary">
         <view class="finance-range" role="group" :aria-label="card.title + '统计范围'">
           <button hover-class="none" v-for="period in summaryPeriods" :key="period.key" class="finance-range-button" :class="{ 'finance-range-selected': (state.data?.period || state.period) === period.key, 'finance-range-dark': isDark, 'finance-range-selected-dark': isDark && (state.data?.period || state.period) === period.key }" role="button" :aria-label="card.title + '：' + period.label" :aria-pressed="(state.data?.period || state.period) === period.key" :aria-busy="state.loading && state.period === period.key" :disabled="refreshDisabled || state.locked" @click.stop="changePeriod(period.key)"><text class="finance-range-label" :class="{ 'finance-range-label-dark': isDark }">{{ period.label }}</text><LoadingIndicator v-if="state.loading && state.period === period.key" class="finance-range-updating" compact :label="'正在加载' + period.label" /></button>
@@ -112,14 +116,16 @@ function resume(row) { if (props.active && !props.refreshDisabled && !state.lock
         <view v-else-if="state.error" class="finance-pending"><text class="finance-error">{{ state.error }}</text></view><view v-else class="finance-pending" role="status" :aria-label="'正在加载' + card.title"><view class="summary-skeleton-line" :class="{ 'summary-skeleton-dark': isDark }" /><view class="finance-metrics"><view v-for="metric in metrics" :key="metric.key" class="finance-metric"><view class="summary-skeleton-caption" :class="{ 'summary-skeleton-dark': isDark }" /><view class="summary-skeleton-line" :class="{ 'summary-skeleton-dark': isDark }" /></view></view></view>
       </view>
       <view v-else-if="state.data && !state.data.items.length" class="summary-empty"><text class="summary-caption" :class="{ 'summary-caption-dark': isDark }">{{ card.empty }}</text></view>
-      <view v-else-if="state.data" class="summary-list">
+      <scroll-view v-else-if="state.data" scroll-y enhanced :show-scrollbar="false" class="summary-list"
+        :class="{ 'summary-list-fixed': !!height, 'summary-list-limited': !height && pinnedOnly }">
         <view v-for="row in state.data.items" :key="row.id" class="summary-row">
-          <view v-if="kind === 'video' || kind === 'device'" class="summary-image" :class="{ 'summary-video-image': kind === 'video' }"><SummaryCover :file-id="kind === 'video' ? row.coverFileId : row.fileId" :cover-state="kind === 'video' ? row.coverState : ''" :video-id="kind === 'video' ? row.id : ''" :type-icon="row.typeIcon" :type-color="row.typeColor" :label="row.title || row.name || '未命名'" :active="active && !state.locked" /></view>
+          <view v-if="kind === 'video' || pinnedOnly" class="summary-image" :class="{ 'summary-video-image': kind === 'video' }"><SummaryCover :file-id="kind === 'video' ? row.coverFileId : row.fileId" :cover-state="kind === 'video' ? row.coverState : ''" :video-id="kind === 'video' ? row.id : ''" :type-icon="kind === 'wardrobe' ? visual.icon : row.typeIcon" :type-color="kind === 'wardrobe' ? visual.iconColor : row.typeColor" :label="row.title || row.name || '未命名'" :active="active && !state.locked" /></view>
           <button hover-class="none" class="summary-entry" role="button" :aria-label="(kind === 'video' && row.resumeUrl ? '继续观看' : '查看') + (row.title || row.name || '未命名')" @click.stop="kind === 'video' && row.resumeUrl ? resume(row) : navigate(row.id)">
             <text class="summary-title" :class="{ 'summary-text-dark': isDark }">{{ row.title || row.name || '未命名' }}</text><text class="summary-caption" :class="{ 'summary-caption-dark': isDark }">{{ summaryCaption(kind, row) }}</text>
           </button>
+          <text v-if="pinnedOnly && row.rating > 0" class="summary-rating" :aria-label="'喜爱度 ' + row.rating + ' 颗红心'">{{ '♥♥♥♥♥'.slice(0, row.rating) }}</text>
         </view>
-      </view>
+      </scroll-view>
     </DashboardSection>
   </view>
 </template>
@@ -129,7 +135,10 @@ function resume(row) { if (props.active && !props.refreshDisabled && !state.lock
 @use '../../styles/spacing-tokens' as *;
 .summary-card { width: 100%; }
 .summary-pending { padding: 0 $space-card $space-card; }
-.summary-list { display: flex; flex-direction: column; }
+.summary-list { width: 100%; }
+.summary-list-fixed { flex: 1; min-height: 0; }
+.summary-list-limited { max-height: 192px; }
+.summary-rating { @include type-style('body'); color: #ef334e; flex-shrink: 0; }
 .summary-row { gap: $space-inline; display: flex; flex-direction: row; align-items: center; min-height: 64px; }
 .summary-entry { min-height: 64px; min-width: 0; flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: $space-detail; padding: $space-inline 0; margin: 0; border: 0; background: transparent; text-align: left; }
 .summary-title { @include type-style('body'); color: #27272a; overflow: hidden; text-overflow: ellipsis; width: 100%; white-space: nowrap; }

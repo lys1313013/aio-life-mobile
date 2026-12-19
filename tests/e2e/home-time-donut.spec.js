@@ -32,6 +32,7 @@ async function setup(page, extra = {}, initialTotal = '19h6m') {
     '/quick-nav/candidates': [], '/quick-nav/my': [], '/dashboard/tasks': [],
     '/home/cards': homeCardFixture().map(item => ({ ...item, isEnabled: Number(item.cardKey === 'section.time') })),
     '/timeTrackerCategory/list': groups.map((item, index) => ({ ...item, id: String(index) })),
+    '/timeTrackerCategory/all': groups.map((item, index) => ({ ...item, id: String(index) })),
     '/timeRecord/query': groups.map((item, index) => {
       const startMinute = minute; minute += item.minutes;
       return { id: String(index), categoryId: String(index), startMinute, endMinute: minute - 1 };
@@ -155,7 +156,7 @@ for (const width of [320, 390, 820, 1440]) for (const theme of ['light', 'dark']
       await setup(page, {
         '/home/cards': cards,
         '/menu/visuals': { menus: [], cards: { 'section.time': timeVisual } },
-        '/timeTrackerCategory/list': categories,
+        '/timeTrackerCategory/all': categories,
         '/timeRecord/query': async route => route.fulfill({ json: await pending }),
       }, null);
       await expect(card.locator('.time-card-skeleton')).toBeVisible();
@@ -602,7 +603,7 @@ test.describe('首页时迹日期横滑', () => {
         'GET /api/quick-nav/candidates': reply([]),
         'GET /api/dashboard/tasks': reply([]),
         'GET /api/home/cards': reply(homeCardFixture().map(item => ({ ...item, isEnabled: Number(item.cardKey === 'section.time') }))),
-        'GET /api/timeTrackerCategory/list': reply(groups.map((item, index) => ({ ...item, id: String(index) }))),
+        'GET /api/timeTrackerCategory/all': reply(groups.map((item, index) => ({ ...item, id: String(index) }))),
         'GET /api/timeRecord/query': async request => {
           const date = new URL(request.url()).searchParams.get('date');
           dates.push(date);
@@ -663,7 +664,7 @@ test.describe('首页时迹日期横滑', () => {
       'GET /api/menu/visuals': reply({ menus: [], cards: {} }),
       'GET /api/dashboard/tasks': reply([]),
       'GET /api/home/cards': reply(homeCardFixture().map(item => ({ ...item, isEnabled: Number(item.cardKey === 'section.time') }))),
-      'GET /api/timeTrackerCategory/list': reply([{ id: '0', name: '休息', color: '#faad14' }]),
+      'GET /api/timeTrackerCategory/all': reply([{ id: '0', name: '休息', color: '#faad14' }]),
       'GET /api/timeRecord/query': request => {
         const date = new URL(request.url()).searchParams.get('date');
         dates.push(date);

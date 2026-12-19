@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import DashboardSection from '../../components/DashboardSection.uvue'
-import WereadBarChart from '../../components/WereadBarChart.uvue'
-import { formatWereadDuration, wereadBarHeights } from '../../services/weread-chart.ts'
+import BarChart from '../../components/BarChart.uvue'
+import { barHeights } from '../../services/bar-chart.ts'
+import { formatWereadDuration, readingBars } from '../../services/weread-chart.ts'
 import { request } from '../../services/api.ts'
 import { session } from '../../services/session.ts'
 import { menuVisualState, menuVisuals } from '../../services/menu-visuals.ts'
@@ -53,7 +54,8 @@ const chartPoints = computed(() => (state.data?.buckets || []).map(bucket => ({
   seconds: bucket.seconds,
 })))
 const chartLabel = computed(() => state.data ? periodLabel.value + '阅读 ' + totalText.value + '，日均 ' + averageText.value : '阅读统计')
-const monthBars = computed(() => wereadBarHeights(chartPoints.value, 100))
+const bars = computed(() => readingBars(chartPoints.value))
+const monthBars = computed(() => barHeights(bars.value, 100))
 const previewAverage = computed(() => averageText.value.replace(/ /g, '').replace('小时', '时'))
 const previewLabel = computed(() => {
   if (state.error) return '重试' + periodLabel.value + '阅读'
@@ -228,7 +230,7 @@ defineExpose({ refresh, checkAccess })
         <view class="weread-stats-pending" role="status" aria-label="正在加载阅读统计">
           <view class="weread-stats-pending-total" :class="{ 'weread-stats-skeleton-dark': isDark }" />
           <view class="weread-stats-pending-caption" :class="{ 'weread-stats-skeleton-dark': isDark }" />
-          <WereadBarChart :period-key="granularity" :height="chartHeight" :skeleton-bars="skeletonBars"
+          <BarChart :period-key="granularity" :height="chartHeight" :skeleton-bars="skeletonBars"
             :weekly="granularity === 'week'" :label-every="granularity === 'month' ? 7 : 1" />
         </view>
       </template>
@@ -245,7 +247,7 @@ defineExpose({ refresh, checkAccess })
             </view>
           </view>
         </view>
-        <WereadBarChart :period-key="displayGranularity" :height="chartHeight" :points="chartPoints" :label="chartLabel"
+        <BarChart :period-key="displayGranularity" :height="chartHeight" :points="bars" :label="chartLabel"
           :weekly="displayGranularity === 'week'" :label-every="displayGranularity === 'month' ? 7 : 1"
           :empty-text="state.data.totalSeconds === 0 ? emptyText : ''" :updating="state.loading" :active="active" />
       </view>

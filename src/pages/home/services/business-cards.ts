@@ -22,11 +22,10 @@ export function dateDistance(date, today = new Date()) {
   const [year, month, day] = text.split('-').map(Number)
   return Math.round((Date.UTC(year, month - 1, day) - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 86400000)
 }
-export function sortMemberships(rows, today = new Date()) {
-  return rows.filter(row => {
-    const days = dateDistance(row.expiryDate, today)
-    return row.status !== 'expired' && days != null && days >= 0
-  }).sort((a, b) => a.expiryDate.localeCompare(b.expiryDate) || compareId(String(b.id), String(a.id)))
+export function sortMemberships(rows) {
+  return rows
+    .filter(row => row.isPinned === 1 && row.expiryDate)
+    .sort((a, b) => a.expiryDate.localeCompare(b.expiryDate) || compareId(b.id, a.id))
 }
 export function cardPath(card, page = 1) {
   if (card.pinned) return card.endpoint + '?isPinned=1'

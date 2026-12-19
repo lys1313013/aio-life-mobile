@@ -8,6 +8,7 @@ async function setup(page, extra = {}) {
   page.on('pageerror', error => state.errors.push(error.message));
   const fixtures = {
     '/home/cards': homeCardFixture(), '/user/info': { id: 'fixture-refresh', nickname: '模拟用户' },
+    '/auth/secondary-lock/unlocks': {},
     '/auth/secondary-lock/menus': [], '/menu/visuals': { menus: [], cards: {} },
     '/quick-nav/candidates': ['/task-center/goal', '/my-hub/anniversary', '/my-hub/read-record', '/membership', '/my-hub/movie'].map(path => ({path})),
     '/userbinds/list': [{platform:'github',platformUsername:'fixture-user'}],
@@ -15,7 +16,7 @@ async function setup(page, extra = {}) {
     '/anniversaryRecords': [{id:'9223372036854775806',title:'模拟纪念日',targetDate:'2027-01-01',isPinned:1}],
     '/read-record/page': {items:[{id:'9223372036854775805',title:'模拟图书',status:'in_progress'}],total:1},
     '/movie/page': {items:[{id:'9223372036854775804',title:'模拟观影',status:'in_progress'}],total:1},
-    '/membership/list': [{id:'9223372036854775803',name:'模拟会员',expiryDate:'2029-10-09'}],
+    '/membership/list': [{id:'9223372036854775803',name:'模拟会员', isPinned: 1,expiryDate:'2029-10-09'}],
     '/github/recent-commits': [{id:'c1',repo:'fixture/repo',message:'模拟提交：'+ '需要在触摸端完整查看的长摘要。'.repeat(12),date:'2026-10-09T09:00:00',commitUrl:'https://github.com/fixture/repo/commit/fixture'}],
     ...extra,
   };

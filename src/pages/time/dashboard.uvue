@@ -5,17 +5,16 @@ import { computed, ref, watch } from 'vue';
 import { onShow, onHide, onUnload } from '@dcloudio/uni-app';
 import PageHeader from '../../components/PageHeader.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
-import FilterSheet from '../../components/FilterSheet.uvue';
+import TimeCategoryFilter from './components/TimeCategoryFilter.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import PageState from '../../components/PageState.uvue';
 import CalendarPicker from '../../components/CalendarPicker.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import TimeStatistics from '../../components/TimeStatistics.uvue';
-import AioChart from '../../components/AioChart.uvue';
-import { request } from '../../services/api.ts';
+import BarChart from '../../components/BarChart.uvue';
 import { restoreSession, session } from '../../services/session.ts';
-import { todayDate } from '../../services/dashboard.ts';
+import { getTimeHistoryCategories, todayDate, type Category } from '../../services/dashboard.ts';
 import { getPeriodRecords } from '../../services/time.ts';
 import {
   categoryPath,
@@ -34,13 +33,12 @@ const date = ref(todayDate()),
   selected = ref<string[]>([]),
   records = ref<any[]>([]),
   previous = ref<any[]>([]),
-  categories = ref<any[]>([]),
+  categories = ref<Category[]>([]),
   loading = ref(false),
   refreshing = ref(false),
   error = ref(''),
   revision = ref(0);
 const showFilters = ref(false);
-const draftSelected = ref<string[]>([]);
 const task = createLatestTask();
 let active = true, shown = false;
 const modes = [
@@ -95,7 +93,6 @@ function clearRecords() {
   previous.value = [];
   categories.value = [];
   selected.value = [];
-  draftSelected.value = [];
   showFilters.value = false;
   error.value = '';
   loading.value = false;
@@ -126,7 +123,7 @@ async function load(refresh = false) {
     currentKey = queryKey.value;
   try {
     const [categoryRows, current, prev] = await Promise.all([
-      request('/timeTrackerCategory/all'),
+      getTimeHistoryCategories(),
       getPeriodRecords(currentDate, currentMode),
       getPeriodRecords(shiftDate(currentDate, -1, currentMode), currentMode),
     ]);
@@ -164,26 +161,13 @@ function move(delta) {
   date.value = shiftDate(date.value, delta, mode.value);
   load();
 }
-function openFilters() {
-  draftSelected.value = [...selected.value];
-  showFilters.value = true;
-}
-function toggle(id) {
-  draftSelected.value = draftSelected.value.includes(id)
-    ? draftSelected.value.filter((value) => value !== id)
-    : [...draftSelected.value, id];
-}
-function applyFilters() {
-  selected.value = [...draftSelected.value];
-  showFilters.value = false;
-}
 </script>
 <template>
   <view class="time-dashboard-page"
     ><PageHeader title="时间看板" back :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
       <template #actions>
-        <FilterTrigger label="筛选分类" :open="showFilters" :active="selected.length > 0"
-          :description="selected.length + ' 个分类'" @click="openFilters" />
+        <FilterTrigger navigation label="筛选分类" :open="showFilters" :active="selected.length > 0"
+          :description="selected.length + ' 个分类'" @click="showFilters = true" />
       </template>
     </PageHeader><MobilePage
       :refreshing="refreshing"
@@ -220,15 +204,15 @@ function applyFilters() {
                 : (card.difference > 0 ? '↑ ' : '↓ ') + durationLabel(Math.abs(card.difference))
             }}</text></view
           ></view
-        ><AioChart
+        ><BarChart
           v-if="recordsReady && cards.length"
           label="追踪分类与上期对比"
           :labels="cards.map((card) => card.name)"
           :series="[
             { name: '上期', color: '#94a3b8', values: cards.map((card) => card.before) },
-            { name: '本期', color: '#427bea', values: cards.map((card) => card.current) },
+            { name: '本期', color: '#34a6ff', values: cards.map((card) => card.current) },
           ]"
-          kind="bar"
+          variant="comparison" integer-values
           unit="分钟" /><TimeStatistics
           v-if="recordsReady"
           :records="records"
@@ -238,17 +222,7 @@ function applyFilters() {
           :mode="mode"
           :revision="revision" /></PageState></MobilePage
   >
-    <FilterSheet :open="showFilters"
-      @close="showFilters = false" @reset="draftSelected = []" @apply="applyFilters">
-      <text v-if="!categories.length" class="time-dashboard-range" :class="themeClass('time-dashboard-range')">暂无分类</text>
-      <view class="time-dashboard-filter-options">
-        <MobileButton v-for="category in categories" :key="category.id"
-          :label="categoryPath(category.id, categories)"
-          :variant="draftSelected.includes(category.id) ? 'primary' : 'quiet'"
-          :aria-pressed="draftSelected.includes(category.id)"
-          @click="toggle(category.id)" />
-      </view>
-    </FilterSheet>
+    <TimeCategoryFilter v-model="selected" :open="showFilters" :categories="categories" @close="showFilters = false" />
   </view>
 </template>
 <style scoped lang="scss">
@@ -267,7 +241,6 @@ function applyFilters() {
 .time-dashboard-date-face-dark { background-color: #1c1e22; }
 .time-dashboard-date-value { @include type-style('body'); color: #27272a; }
 .time-dashboard-range { color: $text-secondary-light; @include type-style('label'); }
-.time-dashboard-filter-options { flex-direction: row; flex-wrap: wrap; gap: $space-inline; }
 .time-dashboard-range-dark { color: $text-secondary-dark; }
 .time-dashboard-date-value-dark { color: #eeeeef; }
 .time-dashboard-cards {

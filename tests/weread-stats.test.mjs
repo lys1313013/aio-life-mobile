@@ -12,7 +12,8 @@ async function load(relativePath) {
   })
   return import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'))
 }
-const { formatWereadDuration, wereadBarHeights } = await load('../src/services/weread-chart.ts')
+const { formatWereadDuration, readingBars } = await load('../src/services/weread-chart.ts')
+const { barHeights } = await load('../src/services/bar-chart.ts')
 const { wereadTrend } = await load('../src/pages/records/services/weread-trend.ts')
 const {
   readWereadStats,
@@ -86,12 +87,17 @@ test('时长格式化与同期变化覆盖零值、增长和下降', () => {
 })
 
 test('柱高按最大值等比缩放，零值不绘制柱体', () => {
-  const heights = wereadBarHeights([{ seconds: 3600 }, { seconds: 1800 }, { seconds: 0 }], 100)
+  const points = readingBars([3600, 1800, 0].map((seconds, index) => ({
+    key: String(index), label: String(index + 1), detail: '11月' + (index + 1) + '日', seconds,
+  })))
+  assert.deepEqual(points.map(point => point.description), ['11月1日，1 小时', '11月2日，30 分钟', '11月3日，未阅读'])
+  assert.deepEqual(points.map(point => point.tip), ['11月1日 · 1 小时', '11月2日 · 30 分钟', '11月3日 · 未阅读'])
+  const heights = barHeights(points, 100)
   assert.equal(heights[0], 100)
   assert.equal(heights[1], 50)
   assert.equal(heights[2], 0)
-  assert.deepEqual(wereadBarHeights([], 100), [])
-  assert.deepEqual(wereadBarHeights([{ seconds: 0 }, { seconds: 0 }], 4), [0, 0])
+  assert.deepEqual(barHeights([], 100), [])
+  assert.deepEqual(barHeights([{ value: 0 }, { value: 0 }], 4), [0, 0])
 })
 
 test('年视图按月、周与月视图按日生成提示日期', () => {

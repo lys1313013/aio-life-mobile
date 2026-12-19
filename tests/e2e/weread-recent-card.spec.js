@@ -16,9 +16,10 @@ async function setup(page, { connected = true, locked = false, compare = false }
   const fixtures = {
     '/home/cards': cards, '/user/info': { id: 'fixture-user', nickname: '测试用户' },
     '/menu/visuals': { menus: [visual, memberVisual], cards: { 'section.weread': visual, 'section.membership': memberVisual } },
+    '/auth/secondary-lock/unlocks': {},
     '/auth/secondary-lock/menus': locked ? ['weread-menu'] : [],
     '/menu/all': [{ path: '/record/weread', meta: { menuId: 'weread-menu' } }, { path: '/membership', meta: { menuId: 'member-menu' } }],
-    '/membership/list': Array.from({ length: 4 }, (_, i) => ({ id: 'member-' + i, name: '模拟会员 ' + i, expiryDate: '2099-12-31', status: 'active', category: 'other', autoRenew: 0 })),
+    '/membership/list': Array.from({ length: 4 }, (_, i) => ({ id: 'member-' + i, name: '模拟会员 ' + i, isPinned: 1, expiryDate: '2099-12-31', status: 'active', category: 'other', autoRenew: 0 })),
     '/quick-nav/candidates': [{ path: '/membership' }],
     '/dashboard/tasks': [], '/thought/dashboard': [{ id: 'thought-1', content: '后续卡片位置对照', createTime: '2026-10-05 10:00:00' }],
     '/weread/connection': { connected: false },
@@ -226,7 +227,9 @@ for (const width of [390, 820, 900, 1440]) for (const theme of ['light', 'dark']
       nextTop: document.querySelector('#home-order-section\\.thoughts').getBoundingClientRect().top,
     }));
     const initial = await geometry();
-    const scroller = card.locator('.book-scroll .uni-scroll-view[style]').first();
+    const scroller = card.locator('.book-scroll .uni-scroll-view-scrollbar-hidden');
+    await expect(scroller).toHaveCSS('scrollbar-width', 'none');
+    await expect(card.locator('.book-scroll')).toHaveCSS('overflow', 'hidden');
     // uni-app H5 的触底事件有 200ms 节流，按真实手势间隔滚动。
     const scrollEnd = async () => { await page.waitForTimeout(220); await scroller.hover(); await page.mouse.wheel(4000, 0); };
     const axes = await scroller.evaluate(el => ({ horizontal: el.scrollWidth > el.clientWidth, vertical: el.scrollHeight > el.clientHeight }));
@@ -299,7 +302,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     await setCardHeight(card, 520);
     await card.screenshot({ path: info.outputPath('tall-loading.png') });
     state.release(); await expect(card.locator('.book-button').first()).toBeVisible();
-    const scroller = card.locator('.book-scroll .uni-scroll-view[style]').first();
+    const scroller = card.locator('.book-scroll .uni-scroll-view-scrollbar-hidden');
     // 6 本在三排卡片内不溢出时应自动补页，不能卡在不可滚动的首屏。
     await expect.poll(() => scroller.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
     await expect(card.locator('.book-column').first().locator('.book-button')).toHaveCount(3);

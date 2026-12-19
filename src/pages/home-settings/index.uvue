@@ -132,7 +132,7 @@ function rowStyle(item) {
         <view v-if="state.ready">
           <ConfirmAction label="恢复默认" message="恢复全部卡片的默认显示和顺序？" :danger="false" :trigger-disabled="resettingDisabled || !!dragging" :action="reset">
             <template #default="{ open, busy: resetting }">
-              <MobileButton label="恢复默认" icon="ant-design:undo-outlined" variant="ghost" :loading="resetting" :interaction-locked="resettingDisabled || !!dragging" @click="open" />
+              <MobileButton navigation label="恢复默认" icon="lucide:undo-2" variant="ghost" :loading="resetting" :interaction-locked="resettingDisabled || !!dragging" @click="open" />
             </template>
           </ConfirmAction>
         </view>
