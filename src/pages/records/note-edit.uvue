@@ -195,7 +195,10 @@ onUnmounted(() => {
         <PageState :loading="loading || (!ready && !loadError)" :error="loadError" :has-content="ready" @retry="load">
           <template #loading><NoteSkeleton /></template>
           <view v-if="ready" class="note-document">
-            <textarea v-model="form.title" class="note-title" :class="{ 'note-input-dark': isDark }" aria-label="标题" placeholder="标题" :maxlength="100" auto-height :disabled="saving || removing || created" :cursor-spacing="spacing.controlMin" :show-confirm-bar="false" />
+            <view class="note-title-field">
+              <textarea v-model="form.title" class="note-title" :class="{ 'note-input-dark': isDark }" aria-label="标题" :maxlength="100" auto-height :disabled="saving || removing || created" :cursor-spacing="spacing.controlMin" :show-confirm-bar="false" />
+              <text v-if="!form.title.trim()" class="note-title-placeholder" :class="{ 'note-muted-dark': isDark }" aria-hidden="true">标题</text>
+            </view>
             <view class="note-meta"><text class="note-meta-text">{{ meta }}</text><text v-if="meta" class="note-meta-text">·</text><text class="note-meta-text">{{ count }}字</text><AppIcon v-if="form.hiddenContent" name="ant-design:eye-invisible-outlined" :size="14" aria-label="列表正文已隐藏" color="#8b8f99" /></view>
             <view v-if="error" class="note-error" role="alert"><text class="note-error-text">{{ error }}</text></view>
             <MobileButton v-if="created" label="返回笔记列表" variant="ghost" @click="leave" />
@@ -239,7 +242,9 @@ onUnmounted(() => {
 @keyframes note-flag-spin { to { transform: rotate(360deg); } }
 .note-navigation-label { @include type-style('label'); color: #73767e; }
 .note-save-label { @include type-style('body-strong'); color: $theme-accent-light; }
+.note-title-field { position: relative; width: 100%; }
 .note-title { @include type-style('hero'); width: 100%; padding: 0; min-height: type-line('hero'); background-color: transparent; color: #27272a; }
+.note-title-placeholder { position: absolute; top: 0; left: 0; pointer-events: none; @include type-style('hero'); font-weight: type-weight('regular'); color: #8b8f99; }
 .note-content { @include type-style('prose'); width: 100%; padding: 0; min-height: $space-controlMin * 6; background-color: transparent; color: #27272a; }
 .note-input-dark { color: #eeeeef; }
 .note-meta { flex-direction: row; align-items: center; gap: $space-inline; margin-top: $space-inline; margin-bottom: $space-section * 2; }

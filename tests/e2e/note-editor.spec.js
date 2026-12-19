@@ -2,6 +2,7 @@ const { waitForMotion } = require('./support/motion');
 const { test, expect } = require('./support/test');
 const fs = require('node:fs');
 const path = require('node:path');
+const { weights } = require('../../src/styles/typography.json');
 const id = '9223372036854775807';
 const content = Array.from({ length: 14 }, (_, i) => `模拟段落 ${i + 1}\n记录生活中的想法，长笔记应当随整页自然滚动。编辑、收藏和保存都应保留完整正文。`).join('\n\n');
 const ok = data => ({ json: { code: 0, message: null, data } });
@@ -42,6 +43,36 @@ const titleInput = page => page.getByRole('textbox', { name: '标题', exact: tr
 const bodyInput = page => page.getByRole('textbox', { name: '内容', exact: true });
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
+  test(`无标题笔记显示浅色提示，输入后隐藏、清空后恢复 ${width} ${theme}`, async ({ page, apiMock }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: theme });
+    const { state } = await setup(page, apiMock);
+    state.detail.title = '';
+    await page.goto('/#/pages/records/note-edit?id=' + id);
+    await expect(bodyInput(page)).toHaveValue(content);
+    const title = titleInput(page);
+    const hint = page.getByText('标题', { exact: true });
+    await expect(hint).toBeVisible();
+    await expect(hint).toHaveCSS('font-weight', String(weights.regular));
+    await expect(hint).toHaveCSS('color', theme === 'dark' ? 'rgb(150, 155, 165)' : 'rgb(139, 143, 153)');
+    await waitForMotion(page);
+    const meta = page.locator('.note-meta');
+    const metaOffset = () => meta.evaluate(element => element.offsetTop);
+    const originalTop = await metaOffset();
+    await page.screenshot({ path: `artifacts/note-editor/untitled-${width}-${theme}.png` });
+    await title.click({ position: { x: 12, y: 16 } });
+    await expect(title).toBeFocused();
+    await title.fill('新的标题');
+    await expect(hint).toBeHidden();
+    expect(await metaOffset()).toBe(originalTop);
+    await title.fill('   ');
+    await expect(hint).toBeVisible();
+    await title.fill('');
+    await expect(hint).toBeVisible();
+    await expect(meta).not.toContainText('未保存');
+    await expect(bodyInput(page)).toHaveValue(content);
+  });
+
   test(`整页笔记加载、长文滚动、收藏与保存恢复 ${width} ${theme}`, async ({ page, apiMock }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
@@ -138,6 +169,7 @@ test('新增笔记收藏随创建保存，重复点击只发送一次', async ({
   try {
     await page.goto('/#/pages/records/note-edit');
     await expect(page.locator('.note-navigation-label')).toHaveText('新增');
+    await expect(page.getByText('标题', { exact: true })).toBeVisible();
     await titleInput(page).fill('模拟新增'); await bodyInput(page).fill('模拟正文');
     await page.getByRole('button', { name: '收藏笔记', exact: true }).click();
     await page.getByRole('button', { name: '保存', exact: true }).click();
