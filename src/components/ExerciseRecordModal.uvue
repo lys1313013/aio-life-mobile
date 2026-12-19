@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import AdaptiveModal from './AdaptiveModal.uvue'
 import AppIcon from './AppIcon.uvue'
 import CategoryIcon from './CategoryIcon.uvue'
-import ExerciseTypePicker from './ExerciseTypePicker.uvue'
+import DictTypePicker from './DictTypePicker.uvue'
 import FormActions from './FormActions.uvue'
 import FormField from './FormField.uvue'
 import LoadingIndicator from './LoadingIndicator.uvue'
@@ -40,7 +40,7 @@ function selectType(id: string) {
   <!-- #endif -->
   <AdaptiveModal ref="modal" :label="form.id ? '编辑运动记录' : '新增运动记录'" :busy="saving"
     :content-key="JSON.stringify([loading, error])" @close="emit('close')">
-    <FormField label="运动类型" :required="required">
+    <FormField label="运动类型" display-label="类型" :required="required">
       <button hover-class="none" role="button" class="exercise-type-control" :class="{ 'exercise-type-control-dark': isDark }"
         aria-label="选择运动类型" :aria-expanded="choosing" :aria-required="required"
         :disabled="saving || loading || retryTypes" @click="choosing = true">
@@ -53,7 +53,7 @@ function selectType(id: string) {
       </button>
     </FormField>
     <view class="ui-field-row">
-      <FormField compact stretch :required="isRequired('exercise', 'exerciseDate')" label="运动日期" kind="date"
+      <FormField compact stretch :required="isRequired('exercise', 'exerciseDate')" label="运动日期" display-label="日期" kind="date"
         v-model="form.exerciseDate" :disabled="saving" />
       <FormField compact stretch label="运动数量" input-type="number" v-model="form.exerciseCount" :disabled="saving" />
     </view>
@@ -68,7 +68,7 @@ function selectType(id: string) {
     </FormActions>
   </AdaptiveModal>
   <ModalMotion>
-    <ExerciseTypePicker v-if="choosing" :types="types" :selected-id="form.exerciseTypeId"
+    <DictTypePicker v-if="choosing" label="运动" fallback-icon="lucide:dumbbell" :types="types" :selected-id="form.exerciseTypeId"
       @select="selectType" @close="choosing = false" />
   </ModalMotion>
   <!-- #ifdef WEB -->

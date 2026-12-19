@@ -366,7 +366,7 @@ async function save() {
             :class="{ 'color-selected': cardColor(draft) === color }"
             :style="{ backgroundColor: color }" /></button></view>
       <view class="ui-field-row">
-        <FormField compact stretch label="卡名称" v-model="draft.cardName" />
+        <FormField compact stretch label="卡名称" display-label="名称" v-model="draft.cardName" />
         <FormField compact stretch label="别名" v-model="draft.alias" />
       </view>
       <FormField :label="draft.cardNoLast4 ? '新卡号（留空保留）' : '卡号（选填）'" v-model="draft.cardNo" password />

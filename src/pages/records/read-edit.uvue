@@ -244,7 +244,7 @@ function finish() {
               </view>
               <view class="read-column">
                 <view class="read-status" role="group" aria-label="阅读状态">
-                  <text class="read-label" :class="themeClass('read-label')">阅读状态</text>
+                  <text class="read-label" :class="themeClass('read-label')">状态</text>
                   <button v-for="(status, index) in statuses" :key="status" hover-class="none" role="button"
                     class="read-status-option"
                     :aria-label="statusLabels[index]" :aria-pressed="status === form.status" :disabled="locked" @click="selectStatus(status)">

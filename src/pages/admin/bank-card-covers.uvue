@@ -199,11 +199,11 @@ onUnload(() => { alive = false; order.reset(); generation++; editorGeneration++;
     <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="opened" :label="original ? '编辑公共卡面' : '新增公共卡面'" :max-width="560" :busy="locked" @close="close">
       <view class="cover-form">
         <view class="cover-form-preview ui-mb-section"><BankCardCoverPreview :file-id="form.fileId" :public-url="form.fileId === original?.fileId ? original?.publicUrl : undefined" :name="form.name || '卡面预览'" /></view>
-        <FormField label="卡面图片" required><BankCardCoverUpload :file-id="form.fileId" :disabled="saving" @change="form.fileId = $event" @busy="uploading = $event" /></FormField>
-        <FormField label="卡面名称" required v-model="form.name" :disabled="locked" />
+        <FormField label="卡面图片" display-label="图片" required><BankCardCoverUpload :file-id="form.fileId" :disabled="saving" @change="form.fileId = $event" @busy="uploading = $event" /></FormField>
+        <FormField label="卡面名称" display-label="名称" required v-model="form.name" :disabled="locked" />
         <view class="ui-field-row">
           <FormField compact stretch label="银行" required kind="selector" :model-value="editableBanks.find(bank => bank.id === form.bankId) ? bankLabel(editableBanks.find(bank => bank.id === form.bankId)) : ''" :options="editableBanks.map(bankLabel)" :disabled="locked || !!original?.usageCount" @update:model-value="changeBank" />
-          <FormField compact stretch label="银行卡类型" required kind="selector" :model-value="form.cardType === 'credit' ? '信用卡' : '储蓄卡'" :options="['储蓄卡', '信用卡']" :disabled="locked || !!original?.usageCount" @update:model-value="form.cardType = $event === '信用卡' ? 'credit' : 'debit'" />
+          <FormField compact stretch label="银行卡类型" display-label="类型" required kind="selector" :model-value="form.cardType === 'credit' ? '信用卡' : '储蓄卡'" :options="['储蓄卡', '信用卡']" :disabled="locked || !!original?.usageCount" @update:model-value="form.cardType = $event === '信用卡' ? 'credit' : 'debit'" />
         </view>
         <MobileButton v-if="original?.usageCount" label="查看银行与类型不可修改的原因" icon="ant-design:question-circle-outlined" variant="quiet" @click="explainUsedCover" />
         <FormField label="图片出处" v-model="form.sourceUrl" placeholder="https://" :disabled="locked" />

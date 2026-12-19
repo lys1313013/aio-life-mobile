@@ -14,7 +14,7 @@ import AdaptiveModal from './AdaptiveModal.uvue'
 import ConfirmAction from './ConfirmAction.uvue'
 import FormActions from './FormActions.uvue'
 import FormField from './FormField.uvue'
-import ExerciseTypePicker from './ExerciseTypePicker.uvue'
+import DictTypePicker from './DictTypePicker.uvue'
 import { getExerciseTypes, type ExerciseType } from '../services/exercise-types.ts'
 import TimeEndPicker from './TimeEndPicker.uvue'
 import CategoryIcon from './CategoryIcon.uvue'
@@ -1014,7 +1014,8 @@ function closeSelection() {
     </template>
   </AdaptiveModal></ModalMotion>
   <ModalMotion>
-    <ExerciseTypePicker v-if="choosingExercise" :types="exerciseTypes"
+    <DictTypePicker v-if="choosingExercise" label="运动" fallback-icon="lucide:dumbbell"
+      loading-label="正在加载运动项目" retry-label="重试运动类型" :types="exerciseTypes"
       :selected-id="addingExerciseType ? '' : exerciseTypeDraft" :loading="exerciseLoading" :error="exerciseError"
       @select="selectExercise" @retry="loadExercises" @close="choosingExercise = false" />
   </ModalMotion>

@@ -250,9 +250,9 @@ async function remove(item) {
         :busy="saving || deleting || attachmentBusy"
         @close="form = null"
         >
-        <FormField :required="isRequired('activity', 'title')" label="活动名称" v-model="form.title" />
+        <FormField :required="isRequired('activity', 'title')" label="活动名称" display-label="名称" v-model="form.title" />
         <view class="ui-field-row">
-          <FormField compact stretch label="活动类型" kind="selector" :model-value="typeName(form.eventType)" :options="['未分类', ...types.map((item) => item.label)]" @update:model-value="form.eventType = types.find((item) => item.label === $event)?.value || ''" />
+          <FormField compact stretch label="活动类型" display-label="类型" kind="selector" :model-value="typeName(form.eventType)" :options="['未分类', ...types.map((item) => item.label)]" @update:model-value="form.eventType = types.find((item) => item.label === $event)?.value || ''" />
           <FormField :required="isRequired('activity', 'participants')" compact stretch label="参与人" v-model="form.participants" />
         </view>
         <view class="ui-field-row"><FormField compact stretch label="日期" kind="date" v-model="form.eventDate" /><FormField compact stretch label="票价" input-type="digit" v-model="form.ticketPrice" /></view>

@@ -5,17 +5,22 @@ import CategoryIcon from './CategoryIcon.uvue'
 import FormField from './FormField.uvue'
 import LoadingIndicator from './LoadingIndicator.uvue'
 import MobileButton from './MobileButton.uvue'
-import type { ExerciseType } from '../services/exercise-types.ts'
 import { themeClass } from '../services/theme.ts'
 
 const props = defineProps<{
-  types: ExerciseType[]
+  label: string
+  types: { id: string; dictLabel: string; icon?: string; color?: string }[]
+  fallbackIcon?: string
+  loadingLabel?: string
+  retryLabel?: string
   selectedId: string
   loading?: boolean
   error?: string
 }>()
 const emit = defineEmits(['select', 'close', 'retry'])
 const pickerHeight = Math.min(540, uni.getWindowInfo().windowHeight * 0.65)
+// 短列表按内容收缩，超过三行时固定搜索栏，仅滚动选项。
+const scrollOptions = computed(() => props.types.length > 12)
 const search = ref('')
 const filteredTypes = computed(() => {
   const query = search.value.trim().toLowerCase()
@@ -24,24 +29,29 @@ const filteredTypes = computed(() => {
 </script>
 
 <template>
-  <AdaptiveModal label="选择运动" :max-width="500" fill :fill-max-height="pickerHeight" @close="emit('close')">
-    <LoadingIndicator v-if="loading" label="正在加载运动项目" />
+  <AdaptiveModal dense :content-key="search" :label="'选择' + label" :max-width="500" :fill="scrollOptions" :fill-max-height="pickerHeight" @close="emit('close')">
+    <LoadingIndicator v-if="loading" :label="loadingLabel || '正在加载' + label" />
     <view v-else-if="error" class="picker-error">
       <text class="error-text" role="alert" :class="themeClass('error-text')">{{ error }}</text>
-      <MobileButton label="重试运动类型" variant="ghost" @click="emit('retry')" />
+      <MobileButton :label="retryLabel || '重试'" variant="ghost" @click="emit('retry')" />
     </view>
     <template v-else>
-      <view class="exercise-search">
-        <FormField v-model="search" label="搜索运动" hide-label compact placeholder="搜索" />
+      <view class="picker-search">
+        <FormField v-model="search" :label="'搜索' + label" hide-label compact stretch placeholder="搜索" />
+        <MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" @click="emit('close')" />
       </view>
-      <scroll-view :key="search" class="exercise-options" scroll-y :show-scrollbar="false" enhanced>
-        <text v-if="!filteredTypes.length" class="muted-text" :class="themeClass('muted-text')">{{ types.length ? '未找到匹配的运动' : '暂无运动类型' }}</text>
+      <scroll-view :key="search" class="picker-options" :class="{ 'picker-scroll': scrollOptions }" :scroll-y="scrollOptions" :show-scrollbar="false" enhanced>
+        <text v-if="!filteredTypes.length" class="muted-text" :class="themeClass('muted-text')">{{ types.length ? '未找到匹配的' + label : '暂无' + label }}</text>
         <view v-else class="category-grid">
           <button v-for="item in filteredTypes" :key="item.id" hover-class="none" role="button"
             class="category-option ui-type-body" :aria-label="item.dictLabel" :aria-pressed="item.id === selectedId"
             :class="[{ 'category-selected': item.id === selectedId }, themeClass({ 'category-selected': item.id === selectedId })]"
             @click="emit('select', item.id)">
-            <CategoryIcon :icon="item.icon || 'lucide:dumbbell'" :color="item.color || '#1890ff'" :size="24" />
+            <CategoryIcon v-if="item.icon || fallbackIcon" :icon="item.icon || fallbackIcon" :color="item.color || '#1890ff'" :size="24" />
+            <view v-else class="initial" aria-hidden="true">
+              <view class="initial-tint" :style="{ backgroundColor: item.color }" />
+              <text class="initial-letter" :style="{ color: item.color }">{{ item.dictLabel.slice(0, 1) }}</text>
+            </view>
             <text class="category-name" :class="themeClass('category-name')">{{ item.dictLabel }}</text>
           </button>
         </view>
@@ -57,8 +67,12 @@ const filteredTypes = computed(() => {
 @use '../styles/text-colors' as *;
 @include type-utilities('body');
 
-.exercise-search { width: 50%; align-self: flex-end; flex-shrink: 0; }
-.exercise-options { flex: 1; height: 0; margin-top: $space-inline; }
+.picker-search { flex-direction: row; align-items: center; flex-shrink: 0; gap: $space-inline; }
+.picker-options { margin-top: $space-inline; }
+.picker-scroll { flex: 1; height: 0; }
+.initial { width: 24px; height: 24px; position: relative; align-items: center; justify-content: center; }
+.initial-tint { position: absolute; top: 0; bottom: 0; left: 0; right: 0; border-radius: 50%; opacity: 0.12; }
+.initial-letter { @include type-style('body-strong'); }
 .picker-error { align-items: flex-start; gap: $space-inline; }
 .muted-text { @include type-style('label'); color: $text-secondary-light; }
 .muted-text-dark { color: $text-secondary-dark; }

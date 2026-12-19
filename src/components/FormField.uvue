@@ -13,6 +13,7 @@ const filledPage = inject('filled-page-form', false);
 const props = withDefaults(
   defineProps<{
     label: string;
+    displayLabel?: string;
     required?: boolean;
     hideLabel?: boolean;
     hideCalendarHeading?: boolean;
@@ -27,6 +28,7 @@ const props = withDefaults(
     options?: string[];
     error?: string;
     disabled?: boolean;
+    expanded?: boolean;
     focus?: boolean;
     placeholder?: string;
     password?: boolean;
@@ -76,7 +78,7 @@ function syncWebLabel() {
 }
 onMounted(syncWebLabel);
 onUpdated(syncWebLabel);
-const emit = defineEmits(['update:modelValue', 'extraAction']);
+const emit = defineEmits(['update:modelValue', 'extraAction', 'open']);
 function blurInput(event) {
   modalInput.blur();
   change(event);
@@ -89,7 +91,7 @@ function change(event) {
   <view class="form-field" :class="[themeClass('form-field'), { 'form-field-compact': compact, 'form-field-stretch': stretch }]">
     <view v-if="!hideLabel" class="form-field-heading">
       <RequiredMark v-if="required" />
-      <text :style="softAppearance ? {} : appTextColor()" class="form-field-label" :class="[{ 'form-field-label-soft': softAppearance }, themeClass({ 'form-field-label-soft': softAppearance })]">{{ label }}</text>
+      <text :style="softAppearance ? {} : appTextColor()" class="form-field-label" :class="[{ 'form-field-label-soft': softAppearance }, themeClass({ 'form-field-label-soft': softAppearance })]">{{ displayLabel || label }}</text>
       <view v-if="$slots.labelAction" class="form-field-label-action"><slot name="labelAction" /></view>
     </view>
     <slot>
@@ -102,6 +104,13 @@ function change(event) {
           <view v-if="!filledAppearance" class="form-field-picker-arrow"><AppIcon name="ant-design:calendar-outlined" :size="20" /></view>
         </view>
       </CalendarPicker>
+      <button v-else-if="kind === 'dialog'" hover-class="none" role="button" aria-haspopup="dialog"
+        class="form-field-input form-field-picker-input form-field-dialog" :class="inputClasses"
+        :aria-label="label" :aria-expanded="expanded" :aria-required="!!required"
+        :style="{ backgroundColor: themePalette().surfaceColor }" :disabled="disabled" @click="emit('open')">
+        <text class="form-field-picker-value" :style="modelValue ? appTextColor() : { color: themePalette().secondaryTextColor }">{{ modelValue || placeholder || '请选择' }}</text>
+        <view class="form-field-picker-arrow"><AppIcon name="lucide:chevron-down" :size="16" /></view>
+      </button>
       <picker
         v-else-if="kind === 'time' || kind === 'selector'"
         class="form-field-picker"
@@ -236,6 +245,12 @@ function change(event) {
 .form-field-picker {
   min-width: 0;
   width: 100%;
+}
+.form-field-dialog {
+  width: 100%;
+  margin: 0;
+  text-align: left;
+  @include borderless-button;
 }
 .form-field-password {
   padding: 0;

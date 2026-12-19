@@ -132,7 +132,7 @@ const shown = computed(() => {
   );
 });
 const parents = computed(() => [
-  { id: '', name: '无（一级分类）' },
+  { id: '', name: rows.value.some(row => !row.parentId && row.name === '无') ? '无父分类' : '无' },
   ...rows.value.filter(
     (row) =>
       !row.parentId &&
@@ -509,10 +509,11 @@ function privateCategory(row) {
           <CategoryIcon :icon="form.icon" :color="form.color" :size="28" />
           <text class="category-preview-name" :class="themeClass('category-preview-name')">{{ form.name || '新分类' }}</text>
         </view>
-        <FormField appearance="soft" :required="isRequired('category', 'name')" label="分类名称" v-model="form.name" :disabled="saving" />
+        <FormField appearance="soft" :required="isRequired('category', 'name')" label="分类名称" display-label="名称" v-model="form.name" :disabled="saving" />
         <FormField
           appearance="soft"
           label="上级分类"
+          display-label="父分类"
           kind="selector"
           :model-value="parentName"
           :options="parents.map((row) => row.name)"

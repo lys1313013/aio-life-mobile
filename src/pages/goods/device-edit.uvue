@@ -171,7 +171,7 @@ onShow(() => {
     skeleton-label="正在加载设备详情" :skeleton="['field', 'field', 'pair', 'pair', 'pair', 'textarea', 'attachment']" @back="cancel" @retry="load">
     <!-- 微信小程序在父页面求值插槽绑定，需在这里等待表单初始化。 -->
     <template v-if="!!form">
-      <FormField :required="isRequired('device', 'name')" label="名称" placeholder="设备名称" v-model="form.name" />
+      <FormField :required="isRequired('device', 'name')" label="名称" v-model="form.name" />
       <FormField label="配置" placeholder="型号、容量等" v-model="form.spec" />
       <view class="ui-field-row device-options" :aria-busy="optionsLoading">
         <LoadingIndicator v-if="optionsLoading" floating label="正在加载设备选项" />
@@ -192,14 +192,14 @@ onShow(() => {
           @update:model-value="form.status = String(statuses.find((t) => t.label === $event)?.value || '1')" />
       </view>
       <view class="ui-field-row">
-        <FormField compact stretch label="购买价格" placeholder="¥ 0.00" input-type="digit" v-model="form.purchasePrice" />
-        <FormField compact stretch label="购买平台" placeholder="选填" v-model="form.purchasePlace" />
+        <FormField compact stretch label="购买价格" display-label="购入价" placeholder="¥ 0.00" input-type="digit" v-model="form.purchasePrice" />
+        <FormField compact stretch label="购买平台" v-model="form.purchasePlace" />
       </view>
       <view class="ui-field-row">
         <FormField compact stretch label="购买日期" kind="date" v-model="form.purchaseDate" />
         <FormField compact stretch label="退役日期" kind="date" placeholder="未退役" v-model="form.endDate" />
       </view>
-      <FormField label="备注" kind="textarea" placeholder="选填" v-model="form.remark" />
+      <FormField label="备注" kind="textarea" v-model="form.remark" />
       <AttachmentField images-only replace-image :max-count="1"
         :fallback-icon="typeVisual"
         :files="form.files"

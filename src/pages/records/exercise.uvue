@@ -350,7 +350,7 @@ function toggleSelection() {
       </PageHeader>
       <FilterSheet :open="filtersOpen" :error="filterError" @close="filtersOpen = false"
         @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
-        <FormField label="运动类型" kind="selector" v-model="filterDraft.type"
+        <FormField label="运动类型" display-label="类型" kind="selector" v-model="filterDraft.type"
           :options="[defaultFilters.type, ...types.map(t => t.dictLabel)]" />
         <view class="ui-field-row">
           <FormField compact stretch label="开始日期" kind="date" v-model="filterDraft.start" />

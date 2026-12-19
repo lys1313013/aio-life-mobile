@@ -150,10 +150,10 @@ onMounted(initialize);
           <LoadMore :loading="choicesBusy" :error="choicesError" :has-more="choicesBusy || !!choicesError || hasMorePageItems(choices.length, total, choicesEnded)" @load="retryChoices" />
         </template>
         <template v-else>
-          <FormField label="设备名称" required v-model="draft.name" :disabled="saving" />
+          <FormField label="设备名称" display-label="名称" required v-model="draft.name" :disabled="saving" />
           <FormField label="配置" v-model="draft.spec" :disabled="saving" />
-          <FormField label="设备类型" kind="selector" :options="['未分类', ...types.map(item => item.dictLabel)]" v-model="typeName" :disabled="saving" />
-          <FormField label="购买价格" input-type="digit" v-model="draft.purchasePrice" :disabled="saving" />
+          <FormField label="设备类型" display-label="类型" kind="selector" :options="['未分类', ...types.map(item => item.dictLabel)]" v-model="typeName" :disabled="saving" />
+          <FormField label="购买价格" display-label="购入价" input-type="digit" v-model="draft.purchasePrice" :disabled="saving" />
           <FormField label="购买日期" kind="date" v-model="draft.purchaseDate" :disabled="saving" />
           <FormField label="购买地点" v-model="draft.purchasePlace" :disabled="saving" />
           <FormField label="备注" kind="textarea" v-model="draft.remark" :disabled="saving" />

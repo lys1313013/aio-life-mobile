@@ -209,7 +209,7 @@ function play(url) {
           <FormField :required="isRequired('video', 'url')" compact stretch label="视频链接" placeholder="粘贴 B 站视频链接" v-model="form.url" />
           <MobileButton label="解析视频" variant="quiet" :loading="parsing" :disabled="saving" @click="parse" />
         </view>
-        <FormField :required="isRequired('video', 'title')" label="标题" placeholder="视频标题" v-model="form.title" />
+        <FormField :required="isRequired('video', 'title')" label="标题" v-model="form.title" />
         <view class="ui-field-row">
           <FormField compact stretch label="状态" kind="selector"
             :model-value="statusLabels[form.status]"
@@ -239,7 +239,7 @@ function play(url) {
             <FormField compact stretch label="最近观看日期" kind="date" v-model="form.date" />
             <FormField compact stretch label="最近观看时间" kind="time" v-model="form.time" />
           </view>
-          <FormField label="视频简介" kind="textarea" v-model="form.description" />
+          <FormField label="视频简介" display-label="简介" kind="textarea" v-model="form.description" />
         </view>
 
         <template #actions><FormActions>

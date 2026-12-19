@@ -116,7 +116,7 @@ onUnload(deactivate);
       <template #fixed><FloatingActionButton v-if="authorized && !form" label="新增会员平台" :disabled="!loaded || loading || !!error" @click="open()" /></template>
     </MobilePage>
     <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="form" :label="original ? '编辑会员平台' : '新增会员平台'" :max-width="560" :busy="saving" @close="close">
-      <FormField appearance="soft" required label="平台名称" v-model="form.name" :disabled="saving" />
+      <FormField appearance="soft" required label="平台名称" display-label="名称" v-model="form.name" :disabled="saving" />
       <FormField appearance="soft" required label="分类" kind="selector" :model-value="categoryLabels[categories.indexOf(form.category)]" :options="categoryLabels" :disabled="saving" @update:model-value="form.category = categories[categoryLabels.indexOf($event)]" />
       <FormField appearance="soft" label="图标" compact>
         <view class="provider-current-icon"><MembershipLogo :icon-key="form.iconKey" :category="form.category" :name="form.name" :size="28" /><text class="icon-label">当前图标</text></view>
