@@ -286,7 +286,7 @@ for (const entry of entries.filter(item => ['anniversary', 'movie', 'read'].incl
     expect(payload.title).toBe(title);
     if (entry.key === 'read' || entry.key === 'movie') expect(payload.fileId).toBeNull();
     if (entry.key === 'read') expect(payload).not.toHaveProperty('type');
-    if (entry.key === 'anniversary') expect(payload.isPinned).toBe(1);
+    if (entry.key === 'anniversary') expect(payload).toMatchObject({ isPinned: 1, icon: '🎁' });
     else expect(payload.status).toBe('not_started');
     await expect(page.locator(`[aria-label="${entry.label}首页卡片"]`).getByRole('button', { name: '编辑' + title, exact: true })).toBeVisible();
     await expect(page).toHaveURL(/pages\/home\/index$/);
@@ -332,6 +332,6 @@ test('首页纪念日保存失败保留表单，重试后更新原卡片', async
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('[aria-label="纪念日首页卡片"]')).toContainText('更新后的模拟纪念日');
-  expect(state.writes.at(-1)).toMatchObject({ id, remark: '完整纪念日备注', isPinned: 1 });
+  expect(state.writes.at(-1)).toMatchObject({ id, remark: '完整纪念日备注', isPinned: 1, icon: '🎉' });
   await expect(page).toHaveURL(/pages\/home\/index/);
 });

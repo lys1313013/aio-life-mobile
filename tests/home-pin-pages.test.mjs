@@ -25,7 +25,7 @@ async function pageHarness(kind) {
   const pinSource = await readFile(new URL('../src/services/records/record-pin.ts', import.meta.url), 'utf8');
   const pinCode = (await transform(pinSource, { loader: 'ts', format: 'esm' })).code
     .replace(/^import.*\n/gm, '').replace(/export \{[\s\S]*?\};/, '');
-  const uni = { showToast: value => toasts.push(value) };
+  const uni = { getWindowInfo: () => ({ windowWidth: 390 }), showToast: value => toasts.push(value) };
   const useRecordPin = new Function('reactive', 'uni', pinCode + 'return useRecordPin;')(value => value, uni);
   const fixture = { ...goalRules, anniversaryColors, useRecordPin,
     openRecordEditor(route, options) {
@@ -34,6 +34,8 @@ async function pageHarness(kind) {
     },
     ref: value => ({ value }), computed: fn => ({ get value() { return fn(); } }),
     onMounted: fn => { hooks.mount = fn; }, onLoad: fn => { hooks.load = fn; }, onShow: () => {}, onUnmounted: () => {},
+    useWindowResize: () => {},
+    defaultAnniversaryIcon: '🎁',
     useAppLayout: () => ({ appGridCell: () => ({}) }),
     usePageRefresh: load => load,
     createRecordScope: () => ({ wait: promise => promise }),

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { inject } from 'vue'
+import AnniversaryIcon from '../../components/AnniversaryIcon.uvue'
 import AppIcon from '../../components/AppIcon.uvue'
 import LibraryCover from '../../components/LibraryCover.uvue'
 import MembershipLogo from '../../components/MembershipLogo.uvue'
@@ -29,7 +30,7 @@ function rowStyle() {
     @keydown.alt.up.prevent="order && order.keyboard(item.id, -1)" @keydown.alt.down.prevent="order && order.keyboard(item.id, 1)">
     <view class="record-link" :class="{ 'member-link': card.key === 'member' }" role="button" tabindex="0" :aria-label="'编辑' + title(item)" @click="emit('edit')" @keydown.enter="emit('edit')" @keydown.space.prevent="emit('edit')">
       <view v-if="card.paged" class="record-cover"><LibraryCover :file-id="item.fileId || ''" :url="item.coverImgUrl || ''" :title="title(item)" :kind="card.key" compact tiny /></view>
-      <text v-else-if="card.key === 'anniversary'" class="record-emoji">{{ item.icon || '🎉' }}</text>
+      <AnniversaryIcon v-else-if="card.key === 'anniversary'" :icon="item.icon" :size="26" />
       <MembershipLogo v-else-if="card.key === 'member'" :icon-key="item.providerIconKey" :category="item.category" :name="item.providerName || item.provider || title(item)" :size="22" />
       <view class="record-copy">
         <text :max-lines="card.key === 'member' ? 1 : 2" class="record-title" :class="{ 'member-title': card.key === 'member', 'text-dark': isDark }">{{ title(item) }}</text>
@@ -66,7 +67,6 @@ function rowStyle() {
 // 整行可点，留白放到内容下方，自动续费标签的阴影可延伸到行内边距。
 .member-link { box-sizing: border-box; height: 100%; padding-bottom: $space-inline; overflow: visible; }
 .record-cover { width: 32px; height: 48px; flex-shrink: 0; border-radius: 4px; overflow: hidden; }
-.record-emoji { @include type-style('glyph-display'); }
 .record-copy { flex: 1; min-width: 0; gap: $space-micro; }
 .goal-meta { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: $space-detail; }
 .goal-due { display: flex; flex-direction: row; align-items: center; gap: $space-detail; flex-shrink: 0; }

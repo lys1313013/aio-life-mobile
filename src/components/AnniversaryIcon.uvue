@@ -1,0 +1,18 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { anniversaryIconName } from '../services/icons/catalog.ts'
+import AppIcon from './AppIcon.uvue'
+
+const props = defineProps<{ icon?: string; size: number }>()
+const name = computed(() => anniversaryIconName(props.icon))
+</script>
+
+<template>
+  <AppIcon v-if="name" :name="name" :size="size" />
+  <text v-else class="custom-emoji" aria-hidden="true">{{ icon }}</text>
+</template>
+
+<style scoped lang="scss">
+@use '../styles/typography' as *;
+.custom-emoji { @include type-style('glyph-large'); }
+</style>

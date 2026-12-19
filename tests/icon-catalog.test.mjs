@@ -36,3 +36,21 @@ test('发布图标目录去重后保留所有图形、覆盖顺序和运动预�
   const source = readFileSync(new URL('../src/services/icons/catalog.ts', import.meta.url), 'utf8');
   assert.equal((source.match(/import .* from/g) || []).length, 1, '运行时仅导入合并后的目录');
 });
+
+test('纪念日只提供精选图标，其他已存图标保留本地彩色图形', () => {
+  const { icons, anniversaryIcons } = read('catalog.generated');
+  assert.deepEqual(anniversaryIcons, read('business-icons').anniversaryIcons);
+  const { presets, displayOnly } = anniversaryIcons;
+  assert.deepEqual(presets.map(item => item.icon), ['🎁', '🎂', '❤️', '💍', '🏠', '🌱', '✈️', '🔑', '🏆', '🌟']);
+  assert.equal(new Set(presets.map(item => item.label)).size, presets.length);
+  assert.ok(presets.every(item => item.label));
+  const all = [...presets, ...displayOnly];
+  assert.equal(all.length, 32);
+  for (const key of ['icon', 'name']) {
+    assert.equal(new Set(all.map(item => item[key])).size, all.length);
+  }
+  for (const { name } of all) {
+    assert.match(name, /^fluent-emoji-flat:/);
+    assert.match(icons[name].body, /fill="#/);
+  }
+});

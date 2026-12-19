@@ -47,6 +47,11 @@ scan(resolve(web, 'apps/web-antd/src/router/routes'))
 scan(resolve(web, 'apps/web-antd/src/constants'))
 const webConfig = JSON.parse(readFileSync(resolve(web, 'scripts/icons/local-icons.config.json'), 'utf8'))
 for (const name of webConfig.icons) names.add(name)
+const anniversaryIcons = JSON.parse(readFileSync(resolve(web, 'apps/web-antd/src/constants/anniversary-icons.json'), 'utf8'))
+if (!anniversaryIcons.presets.length) throw new Error('未找到 Web 纪念日预设')
+for (const item of [...anniversaryIcons.presets, ...anniversaryIcons.displayOnly]) {
+  if (!webConfig.icons.includes(item.name)) throw new Error(`Web 未预置纪念日图标: ${item.name}`)
+}
 const collections = new Map()
 for (const name of [...names].sort()) {
   if (icons[name]) continue
@@ -64,10 +69,11 @@ if (!exercisePresets.length) throw new Error('未找到 Web 运动预设')
 const sources = [...collections.values()].map(({ prefix, info }) => ({ prefix, author: info.author, license: info.license }))
 // 在生成阶段按原覆盖顺序合并，避免小程序同时打包三份重复 SVG。
 const outputs = {
-  'business-icons.json': { sources, exercisePresets, icons },
+  'business-icons.json': { sources, exercisePresets, anniversaryIcons, icons },
   'catalog.generated.json': {
     sources: [...categories.sources, ...actions.sources, ...sources],
     exercisePresets,
+    anniversaryIcons,
     icons: { ...categories.icons, ...actions.icons, ...icons },
   },
 }

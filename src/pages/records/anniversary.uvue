@@ -8,6 +8,8 @@ import { computed, onUnmounted, ref } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
+import AnniversaryIcon from '../../components/AnniversaryIcon.uvue';
+import { defaultAnniversaryIcon } from '../../services/icons/catalog.ts';
 import AppIcon from '../../components/AppIcon.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import RowActionMenu from '../../components/RowActionMenu.uvue';
@@ -15,6 +17,7 @@ import PageState from '../../components/PageState.uvue';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { useRecordPin } from '../../services/records/record-pin.ts';
 import { useAppLayout } from '../../services/app-layout.ts';
+import { useWindowResize } from '../../services/window-resize.ts';
 import { isDark } from '../../services/theme.ts';
 import {
   fetchEvents,
@@ -40,11 +43,13 @@ const sortedRows = computed(() => [...rows.value].sort((a, b) =>
 ));
 const { appGridCell } = useAppLayout();
 const gridBreakpoints = [[600, 3], [1000, 4]];
-const skeletonCount = 6;
+// 窄屏三行、平板两行，四列布局补齐第二行。
+const windowWidth = ref(uni.getWindowInfo().windowWidth);
+useWindowResize(() => { windowWidth.value = uni.getWindowInfo().windowWidth; });
+const skeletonCount = computed(() => windowWidth.value >= gridBreakpoints[1][0] ? 8 : 6);
 function eventCell(index: number, length: number) {
   return appGridCell(index, length, 2, 'section', gridBreakpoints);
 }
-const emoji = ['🎉', '🎂', '❤️', '💍', '🎓', '👶', '🏠', '🚗', '✈️', '💼', '💪', '🌟'];
 const scope = createRecordScope((clearData) => {
   form.value = null;
   if (clearData) rows.value = [];
@@ -93,7 +98,7 @@ function open(item = null) {
         targetDate: new Date().toLocaleDateString('sv-SE'),
         remark: '',
         color: anniversaryColors[0],
-        icon: emoji[0],
+        icon: defaultAnniversaryIcon,
       };
 }
 function saved(row) {
@@ -124,9 +129,9 @@ async function remove(item) {
       <view class="event-page ui-page-body" :class="{ 'event-page-dark': isDark }">
         <PageState skeleton="list" :loading="loading" :error="error" :empty="!rows.length" @retry="load()">
           <template #loading>
-            <view class="event-grid">
-              <view v-for="n in skeletonCount" :key="n" class="event-card ui-pad-card"
-                :style="[anniversaryCardStyle(''), eventCell(n - 1, skeletonCount)]">
+            <view class="event-grid" role="status" aria-label="正在加载纪念日">
+              <view v-for="n in skeletonCount" :key="n" class="event-card event-placeholder ui-pad-card"
+                :class="{ 'event-placeholder-dark': isDark }" :style="eventCell(n - 1, skeletonCount)" aria-hidden="true">
                 <ContentSkeleton variant="date-tile" />
               </view>
             </view>
@@ -136,13 +141,13 @@ async function remove(item) {
             <view v-for="(item, index) in sortedRows" :key="item.id" class="event-card ui-pad-card"
               :style="[anniversaryCardStyle(item.color), eventCell(index, sortedRows.length)]">
               <view class="event-card-header">
-                <text class="event-emoji">{{ item.icon || '🎉' }}</text>
+                <AnniversaryIcon :icon="item.icon" :size="36" />
                 <view class="event-actions">
                   <view v-if="isPinned(item)" class="pin-status" role="img" aria-label="已固定到首页">
                     <AppIcon name="ant-design:pushpin-filled" :size="16" color="#ffffff" />
                   </view>
                   <RowActionMenu :label="'更多操作：' + item.title" edit-label="编辑纪念日" delete-label="删除"
-                    :delete-message="'确定删除纪念日“' + item.title + '”？删除后无法恢复。'" confirm-label="删除"
+                    :delete-message="'确定删除纪念日“' + item.title + '”？删除后无法恢复。'"
                     :remove="() => remove(item)" trigger-color="#ffffff"
                     :extra-label="isPinned(item) ? '取消固定到首页' : '固定到首页'"
                     :extra-icon="isPinned(item) ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined'"
@@ -173,6 +178,7 @@ async function remove(item) {
 <style scoped lang="scss">
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @include type-utilities('body');
@@ -200,10 +206,11 @@ async function remove(item) {
   min-width: 0;
   border-radius: 16px;
 }
+.event-placeholder { background-color: $theme-surface-light; }
+.event-placeholder-dark { background-color: $theme-surface-dark; }
 .event-card-header { flex-direction: row; justify-content: space-between; align-items: center; }
 .event-actions { flex-direction: row; align-items: center; margin-right: -$space-fieldLabel; }
 .pin-status { flex-shrink: 0; }
-.event-emoji { @include type-style('emoji'); line-height: $space-controlMin; }
 .event-count { align-items: center; margin-top: $space-inline; }
 .event-label { @include type-style('caption'); }
 .count-row { flex-direction: row;

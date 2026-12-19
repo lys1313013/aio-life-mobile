@@ -2,7 +2,7 @@
 import { anniversaryCardStyle, anniversaryColors } from '../../services/records/anniversary-colors.ts';
 import ModalMotion from "../ModalMotion.uvue";
 import MobileSwitch from '../../components/MobileSwitch.uvue';
-import { computed, ref, watch } from 'vue';
+import { ref, watch } from 'vue';
 import { session } from '../../services/session.ts';
 import FormSkeleton from '../FormSkeleton.uvue';
 import AdaptiveModal from '../AdaptiveModal.uvue';
@@ -13,7 +13,8 @@ import ConfirmAction from '../ConfirmAction.uvue';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { request } from '../../services/api.ts';
-import { buttonLabelClasses } from '../../services/button-label.ts';
+import AnniversaryIcon from '../AnniversaryIcon.uvue';
+import { anniversaryIconPresets, defaultAnniversaryIcon } from '../../services/icons/catalog.ts';
 import { isDark } from '../../services/theme.ts';
 const modalMotion0 = ref<{ close: () => void } | null>(null);
 
@@ -23,20 +24,18 @@ const form = ref<any>(null), saving = ref(false), deleting = ref(false), formErr
 const scope = createRecordScope(() => emit('close'));
 watch(() => session.token, () => emit('close'), { flush: 'sync' });
 const colorLabels = ['浪漫粉', '清新蓝', '活力橙', '神秘紫', '自然绿', '暗夜黑'];
-const emoji = ['🎉', '🎂', '❤️', '💍', '🎓', '👶', '🏠', '🚗', '✈️', '💼', '💪', '🌟', '💐', '🥂', '🎁', '🍼', '🧸', '🏢', '🖥️', '🤝', '📚', '🔑', '🌱', '🧳', '🌍', '🏖️', '🏆', '🎯', '🐱', '🐶', '🎨', '📷'];
 const showAppearance = ref(false);
-const iconOptions = computed(() => form.value?.icon && !emoji.includes(form.value.icon) ? [form.value.icon, ...emoji] : emoji);
 function open(item = null) {
   formError.value = '';
   form.value = item
-    ? { ...item, isPinned: item.isPinned === 1 ? 1 : 0 }
+    ? { ...item, icon: item.icon || defaultAnniversaryIcon, isPinned: item.isPinned === 1 ? 1 : 0 }
     : {
         title: '',
         isPinned: props.home ? 1 : 0,
         targetDate: new Date().toLocaleDateString('sv-SE'),
         remark: '',
         color: anniversaryColors[0],
-        icon: emoji[0],
+        icon: defaultAnniversaryIcon,
       };
 }
 async function save() {
@@ -83,10 +82,15 @@ async function remove(item) {
           >
           <template #loading><FormSkeleton :rows="['field', 'field', 'appearance', 'textarea', 'switch']" :footer="true" /></template><FormField :required="isRequired('anniversary', 'title')" label="标题" v-model="form.title" />
           <FormField :required="isRequired('anniversary', 'targetDate')" label="日期" kind="date" v-model="form.targetDate" />
-          <view class="appearance-row ui-row ui-section"><view class="anniversary-preview" :style="anniversaryCardStyle(form.color)"><text class="preview-emoji">{{ form.icon }}</text></view><MobileButton :label="showAppearance ? '收起外观设置' : '外观设置'" variant="quiet" :aria-expanded="showAppearance" @click="showAppearance = !showAppearance" /></view>
+          <view class="appearance-row ui-row ui-section"><view class="anniversary-preview" :style="anniversaryCardStyle(form.color)"><AnniversaryIcon :icon="form.icon" :size="30" /></view><MobileButton :label="showAppearance ? '收起外观设置' : '外观设置'" variant="quiet" :aria-expanded="showAppearance" @click="showAppearance = !showAppearance" /></view>
           <view v-if="showAppearance"><text class="choice-label" :class="{ 'choice-label-dark': isDark }">选择图标</text>
           <view class="emoji-options ui-section">
-            <button hover-class="none" v-for="icon in iconOptions" :key="icon" role="button" class="emoji-choice" :class="{ 'choice-active': form.icon === icon }" :aria-label="'图标 ' + icon" :aria-pressed="form.icon === icon" @click="form.icon = icon"><text :class="buttonLabelClasses(['emoji-choice', { 'choice-active': form.icon === icon }])">{{ icon }}</text></button>
+            <view v-for="option in anniversaryIconPresets" :key="option.icon" class="emoji-cell">
+              <button hover-class="none" role="button" class="emoji-choice" :class="{ 'choice-active': form.icon === option.icon }"
+                :aria-label="'图标 ' + option.label" :aria-pressed="form.icon === option.icon" @click="form.icon = option.icon">
+                <AnniversaryIcon :icon="option.icon" :size="28" />
+              </button>
+            </view>
           </view>
           <text class="choice-label" :class="{ 'choice-label-dark': isDark }">选择主题色</text>
           <view class="color-options ui-section">
@@ -99,7 +103,7 @@ async function remove(item) {
             v-if="formError"
             class="event-error ui-section ui-type-body"
             >{{ formError }}</text
-          ><template #footer><FormActions><template #secondary><ConfirmAction v-if="form.id && !saving" label="删除纪念日" confirm-label="删除" compact :action="() => remove(form)" /></template>
+          ><template #footer><FormActions><template #secondary><ConfirmAction v-if="form.id && !saving" label="删除纪念日" compact :action="() => remove(form)" /></template>
           <MobileButton
               label="取消"
               variant="quiet"
@@ -118,18 +122,18 @@ async function remove(item) {
 @include type-utilities('body');
 .appearance-row { align-items: center; }
 .anniversary-preview { width: $space-controlMin; height: $space-controlMin; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 12px; }
-.preview-emoji { @include type-style('glyph-large'); }
 .choice-label { @include type-style('label'); color: #27272a; margin-bottom: $space-fieldLabel; }
 .choice-label-dark { color: #eeeeef; }
-.emoji-options, .color-options { flex-direction: row; flex-wrap: wrap; gap: $space-detail; }
-.emoji-choice, .color-choice { display: flex; align-items: center; justify-content: center; width: $space-controlMin; height: $space-controlMin; margin: 0; padding: 0; border: 0; border-radius: 8px; background-color: transparent; @include type-style('glyph-large'); }
+.emoji-options { flex-direction: row; flex-wrap: wrap; row-gap: $space-detail; }
+.emoji-cell { width: 20%; min-width: $space-controlMin; align-items: center; }
+/* #ifndef APP */
+@media (min-width: 600px) { .emoji-cell { width: 10%; } }
+/* #endif */
+.color-options { flex-direction: row; flex-wrap: wrap; gap: $space-detail; }
+.emoji-choice, .color-choice { display: flex; align-items: center; justify-content: center; width: $space-controlMin; height: $space-controlMin; margin: 0; padding: 0; border: 0; border-radius: 8px; background-color: transparent; }
 .choice-active { background-color: rgba(65,124,232,0.13); }
 .color-swatch { width: 32px; height: 32px; border-radius: 16px; }
 .swatch-active { border: 2px solid #ffffff; outline: 2px solid #417ce8; }
 .emoji-choice, .color-choice { @include borderless-button; }
 .event-error { color: #e05252; }
-.app-button-label { @include type-style('body'); color: #27272a; }
-.app-button-label-dark { color: #eeeeef; }
-.emoji-choice-label { @include type-style('glyph-large'); }
-
 </style>
