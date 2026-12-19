@@ -30,7 +30,7 @@ async function setup(page, apiMock, admin = true, menuHandler) {
   });
 }
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
-  test(`我下分类管理双入口 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+  test(`无衣橱权限时分类管理保留通用和时迹入口 ${width} ${theme}`, async ({ page, apiMock }, info) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
     await setup(page, apiMock, false);

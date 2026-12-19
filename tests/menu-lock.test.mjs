@@ -95,6 +95,7 @@ test('新增独立编辑入口继承对应业务菜单锁，观影与阅读隔�
     ['goods/device-edit', '/record/device'],
     ['goods/wardrobe-edit', '/wardrobe'],
     ['goods/household-edit', '/household'],
+    ['goods/wardrobe-categories', '/wardrobe'],
     ['member/edit', '/membership'],
   ];
   for (const [editor, path] of editors) {

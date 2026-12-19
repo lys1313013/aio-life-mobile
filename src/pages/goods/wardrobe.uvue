@@ -4,7 +4,6 @@ import ModalMotion from "../../components/ModalMotion.uvue";
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import { appTextColor } from '../../services/app-layout.ts'
 
-import { isRequired } from '../../services/form-required.ts';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import { computed, ref, onUnmounted, watch } from 'vue';
 import { onShow, onHide } from '@dcloudio/uni-app';
@@ -12,25 +11,14 @@ import MobilePage from '../../components/MobilePage.uvue';
 import CategoryTabs from '../../components/CategoryTabs.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
-import FilterSheet from '../../components/FilterSheet.uvue';
+import WardrobeCategoryPicker from './WardrobeCategoryPicker.uvue';
 import spacing from '../../styles/spacing.json';
 import PageState from '../../components/PageState.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
-import ConfirmAction from '../../components/ConfirmAction.uvue';
-import FormField from '../../components/FormField.uvue';
-import FormActions from '../../components/FormActions.uvue';
-import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
-import iconCatalog from '../../services/icons/catalog.ts';
-const categoryIconOptions = computed(() => [...new Set([...(form.value.icon ? [form.value.icon] : []), ...Object.keys(iconCatalog.icons)])]);
-import {
-  loadWardrobe,
-  saveCategory,
-  deleteCategory,
-} from './services/wardrobe/index.ts';
-import { categoryPath } from './services/wardrobe/category-path.ts';
+import { loadWardrobe } from './services/wardrobe/index.ts';
 import { matchesItem, seasons } from './services/wardrobe/contract.ts';
 import { useGoodsGrid } from './services/goods-grid.ts';
 import { authFileUrl } from '../../services/attachments.ts';
@@ -38,7 +26,6 @@ import { session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
 const searchOpen = ref(false);
 const { needsFloatingActionInset } = useGoodsGrid();
-const modalMotion0 = ref<{ close: () => void } | null>(null);
 
 const items = ref<any[]>([]),
   categories = ref<any[]>([]),
@@ -48,15 +35,9 @@ const items = ref<any[]>([]),
   error = ref(''),
   keyword = ref(''),
   category = ref(''),
-  season = ref(''),
-  section = ref('衣物');
+  season = ref('');
 const filtersOpen = ref(false);
 const draftCategory = ref('');
-const modal = ref(''),
-  original = ref<any>(null),
-  form = ref<any>({}),
-  busy = ref(false),
-  formError = ref('');
 const photos = ref<Record<string, string>>({}),
   loadedPhotoUrls = ref<Record<string, string>>({}),
   photoErrors = ref<Record<string, string>>({}),
@@ -73,15 +54,10 @@ function clearPrivate() {
   loadedPhotoUrls.value = {};
   photoErrors.value = {};
   photoBusy.value = {};
-  modal.value = '';
-  form.value = {};
-  original.value = null;
   items.value = [];
   categories.value = [];
   stats.value = {};
   loaded.value = false;
-  busy.value = false;
-  formError.value = '';
   error.value = '';
 }
 onHide(() => {
@@ -90,7 +66,6 @@ onHide(() => {
   sequence++; photoSequence++;
   loading.value = false;
   photoBusy.value = {};
-  modal.value = ''; form.value = {}; original.value = null;
 });
 watch(
   () => session.token,
@@ -127,17 +102,6 @@ onUnmounted(() => {
   alive = false;
   sequence++;
 });
-function categoryLabel(row) { return categoryPath(row, categories.value); }
-const categoryNames = computed(() => [
-  '全部分类',
-  ...categories.value.map(categoryLabel),
-]);
-const filterName = computed(
-  () =>
-    categoryNames.value[
-      categories.value.findIndex((row) => row.id === draftCategory.value) + 1
-    ] || '全部分类',
-);
 function openFilters() {
   searchOpen.value = false;
   draftCategory.value = category.value;
@@ -165,7 +129,6 @@ function toggleSeason(index: number) {
 const summary = computed(() => [
   { label: '总价值', value: '¥ ' + (stats.value.totalValue ?? 0) },
   { label: '衣物', value: String(stats.value.totalCount ?? 0) },
-  { label: '购入均价', value: '¥ ' + (stats.value.avgPurchasePrice ?? 0) },
 ]);
 async function load() {
   const task = ++sequence,
@@ -177,6 +140,7 @@ async function load() {
     if (alive && task === sequence && token === session.token) {
       items.value = value.items;
       categories.value = value.categories;
+      if (category.value && !categories.value.some(row => row.id === category.value)) category.value = '';
       stats.value = value.stats;
       loaded.value = true;
       value.items.forEach((row) => {
@@ -198,85 +162,24 @@ onShow(() => {
 function edit(row = null) {
   openRecordEditor('/pages/goods/wardrobe-edit', { id: row?.id });
 }
-function openCategory(row = null) {
-  original.value = row;
-  form.value = row
-    ? {
-        ...row,
-        sortOrder: String(row.sortOrder || 0),
-        parentId: row.parentId || '',
-      }
-    : { name: '', icon: '', parentId: '', sortOrder: '0' };
-  formError.value = '';
-  modal.value = 'category';
-}
-function close() {
-  if (!busy.value) modal.value = '';
-}
 async function preview(fileId) {
   await photo(fileId);
   if (photos.value[fileId]) uni.previewImage({ urls: [photos.value[fileId]] });
 }
-async function save() {
-  if (busy.value) return;
-  busy.value = true;
-  formError.value = '';
-  const token = session.token,
-    task = sequence;
-  try {
-    await saveCategory(form.value, original.value);
-    if (alive && visible && task === sequence && token === session.token) {
-      modal.value = '';
-      await load();
-    }
-  } catch (reason) {
-    if (alive && visible && task === sequence) formError.value = reason.message;
-  } finally {
-    busy.value = false;
-  }
-}
-async function removeCategory(row) {
-  if (
-    categories.value.some((value) => value.parentId === row.id) ||
-    items.value.some((value) => value.categoryId === row.id)
-  )
-    throw Error('请先转移该分类的衣物和子分类');
-  await deleteCategory(row);
-  await load();
-}
-const parentOptions = computed(() => {
-  const excluded = new Set([original.value?.id]);
-  let changed = true;
-  while (changed) {
-    changed = false;
-    categories.value.forEach((row) => {
-      if (excluded.has(row.parentId) && !excluded.has(row.id)) {
-        excluded.add(row.id);
-        changed = true;
-      }
-    });
-  }
-  return categories.value.filter((row) => !excluded.has(row.id));
-});
 </script>
 <template>
-  <MobilePage :reserve-for-floating-action="section === '衣物' ? needsFloatingActionInset(loading && !loaded ? 6 : shown.length) : !!categories.length"
-    :refreshing="loading" @refresh="load">
+  <MobilePage :reserve-for-floating-action="needsFloatingActionInset(loading && !loaded ? 6 : shown.length)" :refreshing="loading" @refresh="load">
     <PageSearch v-model="keyword" v-model:open="searchOpen" title="衣橱" label="搜索衣物" back
-      :enabled="section === '衣物'" :actions-min-width="section === '衣物' ? spacing.controlMin : 0" @back="uni.navigateBack()">
-      <template v-if="section === '衣物'" #trailing-actions>
-        <FilterTrigger label="筛选衣物" :open="filtersOpen" :active="!!category" @click="openFilters" />
+      :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
+      <template #trailing-actions>
+        <FilterTrigger label="筛选" :open="filtersOpen" :active="!!category" @click="openFilters" />
       </template>
     </PageSearch>
-    <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="draftCategory = ''" @apply="applyFilters">
-      <FormField label="分类" kind="selector" :model-value="filterName" :options="categoryNames"
-        @update:model-value="(value) => (draftCategory = categories[categoryNames.indexOf(value) - 1]?.id || '')" />
-    </FilterSheet>
+    <ModalMotion>
+      <WardrobeCategoryPicker v-if="filtersOpen" filter :categories="categories" :selected-id="draftCategory"
+        @select="draftCategory = $event" @apply="applyFilters" @close="filtersOpen = false" />
+    </ModalMotion>
     <view class="wardrobe ui-page-body" @click="searchOpen = false" :class="themeClass('wardrobe')">
-      <view class="section-tabs ui-row ui-section">
-        <MobileButton v-for="tab in ['衣物', '分类']" :key="tab" :label="tab" compact
-          :variant="section === tab ? 'quiet' : 'ghost'" @click="section = tab" />
-      </view>
       <view class="summary ui-pad-card ui-section" :class="themeClass('summary')">
         <view v-for="metric in summary" :key="metric.label" class="summary-cell">
           <text class="summary-label" :class="themeClass('secondary-text')">{{ metric.label }}</text>
@@ -288,28 +191,26 @@ const parentOptions = computed(() => {
           </view>
         </view>
       </view>
-      <CategoryTabs v-if="section === '衣物'" class="ui-section" :items="seasonTabs"
+      <CategoryTabs class="ui-section" :items="seasonTabs"
         :current="seasonLabels.indexOf(season)" label="衣物季节筛选" id-prefix="wardrobe-season"
         variant="solid" @change="toggleSeason" />
       <view class="wardrobe-content">
-      <LoadingIndicator v-if="loaded && loading" label="正在更新内容" floating />
-      <PageState :loading="loading && !loaded" :has-content="loaded" :error="error" @retry="load">
-        <template #loading>
-          <view v-if="section === '衣物'" class="item-grid ui-gap-md">
-            <view v-for="n in 6" :key="n" class="item-card ui-pad-card ui-gap-sm" :class="themeClass('item-card')">
-              <view class="item-photo goods-media" :class="themeClass('goods-media')">
-                <view class="goods-image-skeleton"><ContentSkeleton variant="cover" label="正在加载衣物照片" /></view>
-              </view>
-              <view class="item-details-skeleton" aria-hidden="true">
-                <view class="item-skeleton-title" :class="themeClass('item-skeleton-bar')" />
-                <view class="item-skeleton-meta" :class="themeClass('item-skeleton-bar')" />
-                <view class="item-skeleton-price" :class="themeClass('item-skeleton-bar')" />
+        <LoadingIndicator v-if="loaded && loading" label="正在更新内容" floating />
+        <PageState :loading="loading && !loaded" :has-content="loaded" :error="error" @retry="load">
+          <template #loading>
+            <view class="item-grid ui-gap-md">
+              <view v-for="n in 6" :key="n" class="item-card ui-pad-card ui-gap-sm" :class="themeClass('item-card')">
+                <view class="item-photo goods-media" :class="themeClass('goods-media')">
+                  <view class="goods-image-skeleton"><ContentSkeleton variant="cover" label="正在加载衣物照片" /></view>
+                </view>
+                <view class="item-details-skeleton" aria-hidden="true">
+                  <view class="item-skeleton-title" :class="themeClass('item-skeleton-bar')" />
+                  <view class="item-skeleton-meta" :class="themeClass('item-skeleton-bar')" />
+                  <view class="item-skeleton-price" :class="themeClass('item-skeleton-bar')" />
+                </view>
               </view>
             </view>
-          </view>
-          <ContentSkeleton v-else variant="list" />
-        </template>
-        <template v-if="section === '衣物'">
+          </template>
           <view v-if="loaded && !items.length" class="wardrobe-empty filter-empty ui-pad-card ui-gap-sm">
             <AppIcon name="ant-design:skin-outlined" :size="36" color="#8b8f99" />
             <text class="muted" :class="themeClass('secondary-text')">暂无衣物</text>
@@ -340,43 +241,11 @@ const parentOptions = computed(() => {
               </button>
             </view>
           </view>
-        </template>
-        <template v-else>
-          <view v-for="row in categories" :key="row.id" class="category-row ui-row" :class="{ 'category-row-preset': row.preset === true }" :style="{ marginLeft: row.depth * 16 + 'px' }">
-            <AppIcon v-if="row.icon && iconCatalog.icons[row.icon]" :name="row.icon" :size="20" />
-            <text class="category-name">{{ row.name }}</text>
-            <text v-if="row.preset === true" class="muted" :class="themeClass('secondary-text')">预设</text>
-            <view v-else class="tools ui-row">
-              <MobileButton :label="'编辑分类' + row.name" icon="aio:edit-square" variant="ghost" @click="openCategory(row)" />
-              <ConfirmAction :label="'删除分类' + row.name" :action="() => removeCategory(row)" />
-            </view>
-          </view>
-        </template>
-      </PageState>
+        </PageState>
       </view>
     </view>
     <template #fixed>
-      <FloatingActionButton v-if="!modal" :label="section === '衣物' ? '新增衣物' : '新增衣橱分类'"
-        @click="section === '衣物' ? edit() : openCategory()" />
-      <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="modal" label="衣橱分类编辑" :busy="busy" @close="close">
-          <FormField appearance="soft" :required="isRequired('wardrobe', 'name')" label="名称" v-model="form.name" :disabled="busy" />
-          <view class="ui-field-row">
-            <FormField appearance="soft" compact stretch label="分类图标（可选）" kind="selector" :options="['无图标', ...categoryIconOptions]" :model-value="form.icon || '无图标'" @update:model-value="form.icon = $event === '无图标' ? '' : $event" />
-            <view class="category-icon-preview"><AppIcon v-if="form.icon && iconCatalog.icons[form.icon]" :name="form.icon" :size="28" /><text v-else class="muted">无预览</text></view>
-          </view>
-          <view class="ui-field-row">
-            <FormField appearance="soft" compact stretch label="父分类" kind="selector"
-              :model-value="form.parentId ? categoryLabel(parentOptions.find((row) => row.id === form.parentId) || { name: '未知', id: form.parentId }) : '无父分类'"
-              :options="['无父分类', ...parentOptions.map(categoryLabel)]"
-              @update:model-value="(value) => (form.parentId = parentOptions.find((row) => categoryLabel(row) === value)?.id || '')" />
-            <FormField appearance="soft" compact stretch label="分类排序" input-type="number" v-model="form.sortOrder" />
-          </view>
-        <text v-if="formError" class="error ui-section" role="alert">{{ formError }}</text>
-        <template #footer><FormActions>
-          <MobileButton label="取消" variant="quiet" :disabled="busy" @click="modalMotion0?.close()" />
-          <MobileButton label="保存" :loading="busy" @click="save" />
-        </FormActions></template>
-      </AdaptiveModal></ModalMotion>
+      <FloatingActionButton @click="edit()" />
     </template>
   </MobilePage>
 </template>
@@ -394,10 +263,6 @@ const parentOptions = computed(() => {
 }
 .wardrobe-dark {
   color: #eeeeef;
-}
-.tabs {
-  flex-direction: row;
-  flex-wrap: wrap;
 }
 .summary {
   flex-direction: row;
@@ -459,33 +324,13 @@ const parentOptions = computed(() => {
   color: $text-secondary-light;
   @include type-style('caption');
 }
-.tools {
-  flex-direction: row;
-  overflow: visible;
-}
-.category-row {
-  /* 16px per depth is the category tree indentation geometry. */
-  padding: $space-card;
-  flex-direction: row;
-  align-items: center;
-  min-height: $space-controlMin;
-  gap: $space-inline;
-  border-radius: 12px;
-}
-.category-row-preset { padding-top: $space-inline; padding-bottom: $space-inline; min-height: 0; }
-.category-icon-preview { justify-content: center; align-items: center; min-width: $space-controlMin; }
-.category-name { @include type-style('body'); flex: 1; min-width: 0; }
-.error {
-  color: #e05260;
-  @include type-style('body');
-}
 @media (min-width: 700px) {
   .item-card {
-  min-width: 0;
+    min-width: 0;
     width: calc((100% - #{$space-section} * 2) / 3);
   }
 }
-.section-tabs { align-items: center; }
+
 .item-placeholder {
   align-items: center;
   justify-content: center;

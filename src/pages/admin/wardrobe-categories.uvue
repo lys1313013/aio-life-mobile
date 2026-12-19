@@ -22,7 +22,7 @@ import type { Draft, Preset } from './services/wardrobe-categories.ts'
 import { deletePreset, listPresets, presetTree, savePreset } from './services/wardrobe-categories.ts'
 
 const icons = [
-  { name: '无图标', key: '' },
+  { name: '无', key: '' },
   { name: '衣物', key: 'ant-design:skin-outlined' },
   { name: '上衣', key: 'mdi:tshirt-crew' },
   { name: '鞋子', key: 'mdi:shoe-sneaker' },
@@ -37,14 +37,15 @@ const modal = ref<{ close: () => void } | null>(null)
 const form = ref<Draft | null>(null), saving = ref(false), formError = ref('')
 const deleting = ref<string[]>([])
 const parents = computed(() => tree.value.filter(row => !row.parentId && row.id !== form.value?.id && !deleting.value.includes(row.id)))
-const parentLabels = computed(() => ['无父分类', ...parents.value.map(row => row.name)])
-const parentName = computed(() => parents.value.find(row => row.id === form.value?.parentId)?.name || '无父分类')
+const emptyParentLabel = computed(() => parents.value.some(row => row.name === '无') ? '无父分类' : '无')
+const parentLabels = computed(() => [emptyParentLabel.value, ...parents.value.map(row => row.name)])
+const parentName = computed(() => parents.value.find(row => row.id === form.value?.parentId)?.name || emptyParentLabel.value)
 const hasChildren = computed(() => rows.value.some(row => row.parentId === form.value?.id))
 const iconOptions = computed(() => {
   const current = form.value?.icon
   return current && !icons.some(row => row.key === current) ? [...icons, { name: current, key: current }] : icons
 })
-const iconName = computed(() => iconOptions.value.find(row => row.key === form.value?.icon)?.name || '无图标')
+const iconName = computed(() => iconOptions.value.find(row => row.key === form.value?.icon)?.name || '无')
 let generation = 0, revision = 0
 function back() { uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/profile/index' }) }) }
 function invalidateRead() { revision++; loading.value = false }
@@ -72,7 +73,7 @@ function open(row: Preset | null = null, parentId = '') {
   form.value = { id: row?.id || '', name: row?.name || '', parentId: row?.parentId || parentId, icon: row?.icon || '', sortOrder: String(row?.sortOrder ?? 0) }
 }
 function selectParent(label: string) {
-  if (form.value) form.value.parentId = parents.value.find(row => row.name === label)?.id || ''
+  if (form.value) form.value.parentId = label === emptyParentLabel.value ? '' : parents.value.find(row => row.name === label)?.id || ''
 }
 function selectIcon(label: string) {
   if (form.value) form.value.icon = iconOptions.value.find(row => row.name === label)?.key || ''
@@ -153,7 +154,7 @@ onUnload(deactivate)
     </MobilePage>
     <ModalMotion>
       <AdaptiveModal v-if="form && authorized" ref="modal" :label="form.id ? '编辑公共分类' : '新增公共分类'" :max-width="460" :busy="saving" @close="form = null">
-        <FormField label="分类名称" v-model="form.name" required :disabled="saving" />
+        <FormField label="分类名称" display-label="名称" v-model="form.name" required :disabled="saving" />
         <FormField label="父分类" kind="selector" :model-value="parentName" :options="parentLabels" :disabled="saving || hasChildren" @update:model-value="selectParent" />
         <view class="ui-field-row">
           <FormField label="图标" compact stretch kind="selector" :model-value="iconName" :options="iconOptions.map(row => row.name)" :disabled="saving" @update:model-value="selectIcon" />

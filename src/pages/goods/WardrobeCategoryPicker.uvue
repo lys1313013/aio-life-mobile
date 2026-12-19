@@ -2,17 +2,24 @@
 import { computed, nextTick, onMounted, ref } from 'vue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
+import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
-import { themeClass, themePalette } from '../../services/theme.ts';
+import { isDark, themeClass, themePalette } from '../../services/theme.ts';
 import spacing from '../../styles/spacing.json';
-import iconCatalog from '../../services/icons/catalog.ts';
+import { categoryArt } from './services/wardrobe/category-art.ts';
+import { categoryPath } from './services/wardrobe/category-path.ts';
 
-type Category = { id: string; name: string; icon?: string | null; children?: Category[]; depth?: number };
-const props = defineProps<{ categories: Category[]; selectedId: string }>();
-const emit = defineEmits(['select', 'close']);
+type Category = { id: string; name: string; icon?: string | null; preset?: boolean; children?: Category[]; depth?: number };
+const props = defineProps<{ categories: Category[]; selectedId: string; filter?: boolean }>();
+const emit = defineEmits(['select', 'apply', 'close']);
 const search = ref('');
 const query = computed(() => search.value.trim().toLowerCase());
+const showSearch = computed(() => props.filter ? props.categories.length > 8 : props.categories.length > 0);
+const selection = computed(() => {
+  const item = props.categories.find(row => row.id === props.selectedId);
+  return item ? categoryPath(item, props.categories) : '全部分类';
+});
 
 // H5 初次挂载会先把滚动位置归零，等选项渲染完再定位当前分类。
 const scrollTarget = ref('');
@@ -20,11 +27,21 @@ onMounted(async () => {
   await nextTick();
   if (props.selectedId) scrollTarget.value = 'option-' + props.selectedId;
 });
+function reset() {
+  search.value = '';
+  scrollTarget.value = '';
+  emit('select', '');
+}
+
+function option(item: Category, path: string) {
+  const art = item.preset || item.icon ? categoryArt(item, isDark.value) : null;
+  return { id: item.id, name: item.name, path, art };
+}
 
 // 接口最多两级。展平后的一级分类仍保留 children，按服务端顺序直接分组。
 const groups = computed(() => props.categories.filter(item => item.depth === 0).map(parent => {
-  const children = (parent.children || []).map(item => ({ ...item, path: parent.name + ' / ' + item.name }));
-  return [{ ...parent, path: parent.name }, ...children];
+  const children = (parent.children || []).map(item => option(item, parent.name + ' / ' + item.name));
+  return [option(parent, parent.name), ...children];
 }));
 const flat = computed(() => groups.value.every(row => row.length === 1));
 const visibleGroups = computed(() => {
@@ -38,18 +55,21 @@ const visibleGroups = computed(() => {
 const panelHeight = computed(() => {
   const rows = flat.value ? Math.ceil(groups.value.length / 4)
     : groups.value.reduce((sum, row) => sum + Math.max(1, Math.ceil((row.length - 1) / 3)), 0);
-  const header = props.categories.length ? 2 : 1;
-  return spacing.modal * 2 + (header + Math.max(1, Math.min(8, rows))) * (spacing.controlMin + spacing.inline);
+  const header = showSearch.value ? 2 : 1;
+  const footer = props.filter ? spacing.controlMin + spacing.modal : 0;
+  return spacing.modal * 2 + (header + Math.max(1, Math.min(8, rows))) * (spacing.controlMin + spacing.inline) + footer;
 });
 </script>
 
 <template>
-  <AdaptiveModal label="选择衣物分类" fill :max-width="500" :fill-max-height="panelHeight" @close="emit('close')">
+  <AdaptiveModal :label="filter ? '筛选' : '选择衣物分类'" :placement="filter ? 'bottom' : 'center'"
+    fill :max-width="filter ? 480 : 500" :fill-max-height="panelHeight" @close="emit('close')">
     <view class="picker-heading ui-row">
-      <text class="picker-title" :class="themeClass('picker-title')">分类</text>
-      <MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" @click="emit('close')" />
+      <text class="picker-title" :class="themeClass('picker-title')">{{ filter ? '筛选' : '分类' }}</text>
+      <text v-if="filter" class="selection" :class="themeClass('selection')" :max-lines="1" aria-live="polite">{{ selection }}</text>
+      <MobileButton :label="filter ? '关闭筛选' : '关闭'" icon="ant-design:close-outlined" variant="ghost" @click="emit('close')" />
     </view>
-    <view v-if="categories.length" class="ui-row ui-mt-sm">
+    <view v-if="showSearch" class="ui-row ui-mt-sm">
       <FormField v-model="search" hide-label compact stretch label="搜索分类" placeholder="搜索分类" />
       <MobileButton v-if="search" label="清空搜索" icon="ant-design:clear-outlined" variant="ghost" @click="search = ''" />
     </view>
@@ -58,14 +78,15 @@ const panelHeight = computed(() => {
         {{ categories.length ? '没有匹配的分类' : '暂无分类' }}
       </text>
       <view class="grid">
-        <view v-for="row in visibleGroups" :key="row[0].id" class="group" :class="{ standalone: flat }" role="group" :aria-label="row[0].path">
+        <view v-for="row in visibleGroups" :key="row[0].id" class="group" :class="{ standalone: flat, grow: flat && groups.length < 4 }"
+          role="group" :aria-label="row[0].path">
           <view v-for="(item, index) in row" :id="'option-' + item.id" :key="item.id" class="cell"
-            :class="{ single: flat, continuation: index > 1 && index % 3 === 1 }">
+            :class="{ single: flat, continuation: index > 1 && index % 3 === 1, grow: index > 0 && item.name.length > 4 }">
             <button hover-class="none" role="button" class="option" :aria-label="item.path"
               :aria-pressed="item.id === selectedId" @click="emit('select', item.id === selectedId ? '' : item.id)"
               :class="[{ child: flat || index > 0, selected: item.id === selectedId },
                 themeClass({ child: flat || index > 0, selected: item.id === selectedId })]">
-              <AppIcon v-if="item.icon && iconCatalog.icons[item.icon]" :name="item.icon" :size="16" />
+              <AppIcon v-if="item.art" :name="item.art.icon" :color="item.art.color" :size="16" />
               <text class="option-name" :class="[themeClass('option-name'), { 'parent-name': index === 0 }]"
                 :style="item.id === selectedId ? { color: themePalette().accentColor } : {}">{{ item.name }}</text>
             </button>
@@ -73,6 +94,13 @@ const panelHeight = computed(() => {
         </view>
       </view>
     </scroll-view>
+    <!-- 微信会静态注册条件插槽，操作区放在列表外，避免编辑时保留空底栏。 -->
+    <view v-if="filter" class="ui-mt-modal">
+      <FormActions>
+        <MobileButton label="重置" pill variant="quiet" @click="reset" />
+        <MobileButton label="确定" pill @click="emit('apply')" />
+      </FormActions>
+    </view>
   </AdaptiveModal>
 </template>
 
@@ -83,9 +111,11 @@ const panelHeight = computed(() => {
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/theme-tokens' as *;
 
-.picker-heading { align-items: center; }
-.picker-title { flex: 1; @include type-style('title'); color: #27272a; }
+.picker-heading { align-items: center; justify-content: space-between; }
+.picker-title { flex-shrink: 0; @include type-style('title'); color: #27272a; }
 .picker-title-dark { color: #eeeeef; }
+.selection { flex: 1; min-width: 0; text-align: right; @include type-style('label'); @include clamp-text(1); color: $theme-text-secondary-light; }
+.selection-dark { color: $theme-text-secondary-dark; }
 .options { flex: 1; height: 0; margin-top: $space-inline; }
 .grid, .group { display: flex; flex-direction: row; flex-wrap: wrap; }
 .group { width: 100%; }
@@ -93,28 +123,37 @@ const panelHeight = computed(() => {
 .cell { width: 25%; box-sizing: border-box; padding: $space-detail; }
 .single { width: 100%; }
 .continuation { margin-left: 25%; }
+.grow { flex-grow: 1; }
 .option {
   @include button-background(transparent);
   @include type-style('body');
   display: flex;
-  flex-direction: row;
+  flex-grow: 1;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: $space-detail;
   min-height: $space-controlMin;
   width: 100%;
   margin: 0;
-  padding: $space-detail;
+  padding: $space-micro;
   box-sizing: border-box;
   border-radius: 10px;
   border: $space-hairline solid transparent;
   @include borderless-button;
 }
+// 四列布局下优先保留四字名称和点击高度，宽屏再将图标移到文字左侧。
+@media (max-width: 352px) {
+  .cell { padding: $space-detail $space-micro; }
+  .option { padding: $space-micro 0; }
+}
+@media (min-width: 448px) {
+  .option { flex-direction: row; gap: $space-detail; padding: $space-detail; }
+}
 .child { @include button-background(rgba($theme-skeleton-light, 0.55)); }
 .child-dark { @include button-background(rgba($theme-skeleton-dark, 0.6)); }
 .selected { border-color: $theme-accent-light; @include button-background(rgba($theme-accent-light, 0.09)); }
 .selected-dark { border-color: $theme-accent-dark; @include button-background(rgba($theme-accent-dark, 0.14)); }
-.option-name { @include type-style('body'); @include wrap-long-text; color: #27272a; min-width: 0; flex-shrink: 1; }
+.option-name { @include type-style('body'); @include wrap-long-text; color: #27272a; min-width: 0; flex-shrink: 1; text-align: center; }
 .option-name-dark { color: #eeeeef; }
 .parent-name { @include type-style('body-strong'); }
 .empty { @include type-style('body'); color: $theme-text-secondary-light; text-align: center; margin-top: $space-modal; }

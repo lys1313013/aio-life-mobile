@@ -1,7 +1,7 @@
 const { test, expect } = require('./support/test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { setup: recordsSetup } = require('./qa-records-fixtures');
+const { setup: recordsSetup, openWardrobeCategories } = require('./qa-records-fixtures');
 const { start: domainStart } = require('./qa-domains-ui');
 const { setup: platformSetup, admin } = require('./qa-platform-fixtures');
 const { setupMapFixture } = require('./footprint-map-fixture.cjs');
@@ -213,7 +213,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await audit.panel('book-detail'); await dismissAll(page);
     }
     if (item[0] === 'wardrobe') {
-      await page.getByRole('button', { name: '分类', exact: true }).click();
+      await openWardrobeCategories(page);
       await audit.shot('wardrobe-categories'); await safeEditors(page, audit);
     }
     await audit.finish();

@@ -1,0 +1,114 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import AdaptiveModal from '../../components/AdaptiveModal.uvue';
+import AppIcon from '../../components/AppIcon.uvue';
+import FormField from '../../components/FormField.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import { isDark, themeClass, themePalette } from '../../services/theme.ts';
+import spacing from '../../styles/spacing.json';
+import { categoryArt, wardrobeIcons } from './services/wardrobe/category-art.ts';
+
+type Parent = { id: string; name: string; icon?: string | null };
+const props = defineProps<{ icons: boolean; selected: string; parents: Parent[] }>();
+const emit = defineEmits(['select', 'close']);
+const title = computed(() => props.icons ? '选择图标' : '选择父分类');
+const search = ref('');
+const query = computed(() => search.value.trim().toLowerCase());
+const searchable = computed(() => props.icons || props.parents.length > 8);
+const iconOptions = computed(() => wardrobeIcons.filter(item => item.keywords.includes(query.value)));
+const parentsShown = computed(() => props.parents
+  .filter(row => row.name.toLowerCase().includes(query.value))
+  .map(row => ({ ...row, art: categoryArt(row, isDark.value) })));
+const height = computed(() => {
+  if (props.icons) {
+    const rowHeight = spacing.controlMin + spacing.modal + spacing.inline;
+    return spacing.modal * 2 + 2 * (spacing.controlMin + spacing.inline) + Math.ceil(wardrobeIcons.length / 5) * rowHeight;
+  }
+  const rows = Math.min(7, Math.ceil((props.parents.length + 1) / 2));
+  return spacing.modal * 2 + (rows + (searchable.value ? 2 : 1)) * (spacing.controlMin + spacing.inline);
+});
+</script>
+
+<template>
+  <AdaptiveModal :label="title" fill :max-width="464" :fill-max-height="height" @close="emit('close')">
+    <view class="heading ui-row">
+      <text class="title" :class="themeClass('value')">{{ title }}</text>
+      <MobileButton v-if="icons" label="无" variant="ghost" @click="emit('select', '')" />
+      <MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" @click="emit('close')" />
+    </view>
+    <view v-if="searchable" class="ui-row ui-mt-sm">
+      <FormField v-model="search" compact stretch hide-label :label="icons ? '搜索图标' : '搜索父分类'"
+        :placeholder="icons ? '搜索图标，如上衣、鞋子、配饰' : '搜索父分类'" />
+      <MobileButton v-if="search" label="清空搜索" icon="ant-design:clear-outlined" variant="ghost" @click="search = ''" />
+    </view>
+    <scroll-view :key="query" class="options ui-mt-sm" scroll-y>
+      <view v-if="icons" class="grid ui-gap-sm">
+        <button v-for="item in iconOptions" :key="item.icon" hover-class="none" role="button" class="option icon"
+          :class="[themeClass('option'), { chosen: selected === item.icon }, themeClass({ chosen: selected === item.icon })]"
+          :aria-label="'选择图标' + item.name" :aria-pressed="selected === item.icon" @click="emit('select', item.icon)">
+          <AppIcon :name="item.icon" :size="24" :color="selected === item.icon ? themePalette().accentColor : undefined" />
+          <text class="icon-name" :class="themeClass('value')">{{ item.name }}</text>
+        </button>
+      </view>
+      <view v-else class="grid ui-gap-sm">
+        <button v-if="!query" hover-class="none" role="button" class="option parent" aria-label="无"
+          :class="[themeClass('option'), { chosen: !selected }, themeClass({ chosen: !selected })]"
+          :aria-pressed="!selected" @click="emit('select', '')">
+          <text class="value" :class="themeClass('value')">无</text>
+        </button>
+        <button v-for="row in parentsShown" :key="row.id" hover-class="none" role="button" class="option parent"
+          :class="[themeClass('option'), { chosen: selected === row.id }, themeClass({ chosen: selected === row.id })]"
+          :aria-label="row.name" :aria-pressed="selected === row.id" @click="emit('select', row.id)">
+          <AppIcon :name="row.art.icon" :color="row.art.color" :size="20" />
+          <text class="value" :class="themeClass('value')">{{ row.name }}</text>
+        </button>
+      </view>
+      <text v-if="icons ? !iconOptions.length : query && !parentsShown.length" class="empty" :class="themeClass('empty')">
+        {{ icons ? '没有匹配的图标' : '没有匹配的分类' }}
+      </text>
+    </scroll-view>
+  </AdaptiveModal>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+
+.heading { align-items: center; }
+.title { flex: 1; color: #27272a; @include type-style('title'); }
+.options { flex: 1; height: 0; }
+.grid { flex-direction: row; flex-wrap: wrap; }
+.option {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: $space-controlMin;
+  margin: 0;
+  padding: 0;
+  border: $space-hairline solid transparent;
+  border-radius: 10px;
+  @include button-background(rgba($theme-skeleton-light, .55));
+  @include borderless-button;
+}
+.option-dark { @include button-background(rgba($theme-skeleton-dark, .65)); }
+.chosen { border-color: $theme-accent-light; @include button-background(rgba($theme-accent-light, .1)); }
+.chosen-dark { border-color: $theme-accent-dark; @include button-background(rgba($theme-accent-dark, .14)); }
+.icon {
+  flex-direction: column;
+  width: calc((100% - #{$space-inline} * 4) / 5);
+  min-width: $space-controlMin;
+  height: $space-controlMin + $space-modal;
+  gap: $space-detail;
+}
+.icon-name { @include type-style('caption'); color: #27272a; }
+.parent { width: calc((100% - #{$space-inline}) / 2); padding: $space-detail $space-inline; gap: $space-inline; }
+.value { @include type-style('body'); @include wrap-long-text; color: #27272a; min-width: 0; flex-shrink: 1; }
+.value-dark { color: #eeeeef; }
+.empty { @include type-style('body'); color: $theme-text-secondary-light; text-align: center; margin-top: $space-modal; }
+.empty-dark { color: $theme-text-secondary-dark; }
+</style>

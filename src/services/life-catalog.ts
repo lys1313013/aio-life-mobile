@@ -98,6 +98,7 @@ const recordEditorMenus = {
   '/pages/goods/device-edit': '/pages/goods/devices',
   '/pages/goods/wardrobe-edit': '/pages/goods/wardrobe',
   '/pages/goods/household-edit': '/pages/goods/household',
+  '/pages/goods/wardrobe-categories': '/pages/goods/wardrobe',
   '/pages/member/edit': '/pages/member/index',
 };
 

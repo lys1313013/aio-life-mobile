@@ -1,0 +1,435 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { onShow, onHide, onUnload } from '@dcloudio/uni-app';
+import AdaptiveModal from '../../components/AdaptiveModal.uvue';
+import AppIcon from '../../components/AppIcon.uvue';
+import ConfirmAction from '../../components/ConfirmAction.uvue';
+import FloatingActionButton from '../../components/FloatingActionButton.uvue';
+import FormActions from '../../components/FormActions.uvue';
+import FormField from '../../components/FormField.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import MobilePage from '../../components/MobilePage.uvue';
+import ModalMotion from '../../components/ModalMotion.uvue';
+import PageHeader from '../../components/PageHeader.uvue';
+import PageState from '../../components/PageState.uvue';
+import { isRequired } from '../../services/form-required.ts';
+import iconCatalog from '../../services/icons/catalog.ts';
+import { usePageRefresh } from '../../services/page-refresh.ts';
+import { session } from '../../services/session.ts';
+import { useWindowResize } from '../../services/window-resize.ts';
+import { isDark, themeClass, themePalette } from '../../services/theme.ts';
+import WardrobeCategoryOptions from './WardrobeCategoryOptions.uvue';
+import { categoryArt, wardrobeIcons } from './services/wardrobe/category-art.ts';
+import { fetchWardrobeCategories, saveCategory, deleteCategory } from './services/wardrobe/index.ts';
+
+type Category = {
+  id: string;
+  name: string;
+  icon: string | null;
+  parentId: string | null;
+  sortOrder: number;
+  preset: boolean;
+};
+
+const expandedIds = ref<string[]>([]);
+const wide = ref(uni.getWindowInfo().windowWidth >= 700);
+useWindowResize(() => { wide.value = uni.getWindowInfo().windowWidth >= 700; });
+const rows = ref<Category[]>([]);
+const loading = ref(false), loaded = ref(false), error = ref('');
+const deleting = ref<string[]>([]);
+const modal = ref<'' | 'category' | 'icon' | 'parent' | 'detail'>('');
+const editor = ref<{ close: () => void } | null>(null);
+const original = ref<Category | null>(null);
+const emptyForm = () => ({ name: '', icon: '', parentId: '', sortOrder: '0' });
+const form = ref(emptyForm());
+const busy = ref(false), formError = ref('');
+let generation = 0, revision = 0;
+
+const roots = computed(() => rows.value.filter(row => !row.parentId));
+const children = computed(() => {
+  const groups = new Map<string, Category[]>();
+  for (const row of rows.value) {
+    if (!row.parentId) continue;
+    const siblings = groups.get(row.parentId);
+    if (siblings) siblings.push(row);
+    else groups.set(row.parentId, [row]);
+  }
+  return groups;
+});
+// 宽屏两列独立排版，展开一组不会把另一列的卡片撑高。
+const columns = computed(() => {
+  const groups = roots.value.map(root => {
+    const expanded = expandedIds.value.includes(root.id);
+    const items = children.value.get(root.id) || [];
+    const entries = (expanded ? [root, ...items] : [root]).map(row => ({
+      row, art: categoryArt(row, isDark.value),
+    }));
+    return { root, expanded, entries, preview: expanded ? [] : items };
+  });
+  if (!wide.value) return [groups];
+  return [groups.filter((_, i) => i % 2 === 0), groups.filter((_, i) => i % 2 === 1)];
+});
+const hasChildren = computed(() => !!original.value && children.value.has(original.value.id));
+const parentOptions = computed(() => roots.value.filter(row => row.id !== original.value?.id && !deleting.value.includes(row.id)));
+const parentName = computed(() => parentOptions.value.find(row => row.id === form.value.parentId)?.name || '无');
+const iconLabel = computed(() => wardrobeIcons.find(item => item.icon === form.value.icon)?.name || (form.value.icon ? '更换图标' : '无'));
+const detailArt = computed(() => categoryArt(form.value, isDark.value));
+
+function back() {
+  uni.navigateBack({ fail: () => uni.redirectTo({ url: '/pages/categories/directory' }) });
+}
+async function load() {
+  const version = ++revision;
+  loading.value = true;
+  error.value = '';
+  try {
+    const data = await fetchWardrobeCategories();
+    if (version !== revision) return;
+    // 以接口返回的树层级为准，缺失上级的分类也可在根目录维护。
+    rows.value = data.map(({ id, name, icon, parentId, sortOrder, preset, depth }) => ({
+      id, name, icon, parentId: depth ? parentId : null, sortOrder, preset,
+    }));
+    expandedIds.value = expandedIds.value.filter(id => roots.value.some(root => root.id === id));
+    loaded.value = true;
+  } catch (reason) {
+    if (version === revision) error.value = reason.message || '分类加载失败，请重试';
+  } finally {
+    if (version === revision) loading.value = false;
+  }
+}
+function deactivate() {
+  generation++;
+  revision++;
+  loading.value = false;
+  busy.value = false;
+  deleting.value = [];
+  modal.value = '';
+  original.value = null;
+  form.value = emptyForm();
+  formError.value = '';
+}
+const refreshOnShow = usePageRefresh(load, {
+  loading: () => loading.value, error: () => error.value, keys: () => ['wardrobe'],
+});
+onShow(() => { refreshOnShow(); });
+onHide(deactivate);
+onUnload(deactivate);
+watch(() => session.token, () => {
+  deactivate();
+  loaded.value = false;
+  rows.value = [];
+  expandedIds.value = [];
+  error.value = '';
+}, { flush: 'sync' });
+
+function viewCategory(row: Category) {
+  if (deleting.value.includes(row.id)) return;
+  if (row.parentId) { openCategory(row); return; }
+  if (expandedIds.value.includes(row.id)) expandedIds.value = expandedIds.value.filter(id => id !== row.id);
+  else expandedIds.value.push(row.id);
+}
+function openCategory(row: Category | null = null, parentId = '') {
+  if (!loaded.value || (row && deleting.value.includes(row.id)) || deleting.value.includes(parentId)) return;
+  original.value = row;
+  form.value = {
+    name: row?.name || '', icon: row?.icon || '', parentId: row?.parentId || parentId,
+    sortOrder: String(row?.sortOrder ?? 0),
+  };
+  formError.value = '';
+  modal.value = row?.preset ? 'detail' : 'category';
+}
+function selectOption(value: string) {
+  if (modal.value === 'icon') form.value.icon = value;
+  else if (modal.value === 'parent') form.value.parentId = value;
+  modal.value = 'category';
+}
+async function save() {
+  if (busy.value || modal.value !== 'category') return;
+  const current = generation, row = original.value;
+  busy.value = true;
+  formError.value = '';
+  try {
+    if (hasChildren.value && form.value.parentId) throw Error('请先移动或删除子分类');
+    if (form.value.parentId && !parentOptions.value.some(option => option.id === form.value.parentId)) throw Error('请重新选择父分类');
+    const saved = await saveCategory(form.value, row);
+    if (current !== generation) return;
+    modal.value = '';
+    if (row) {
+      if (saved.parentId) expandedIds.value = expandedIds.value.filter(id => id !== row.id);
+      rows.value = rows.value.map(item => item.id === row.id ? { ...item, ...saved } : item)
+        .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+    }
+    // 新增接口不返回 ID。写入期间若已有查询在途，替换旧查询以免覆盖刚保存的结果。
+    if (!row || loading.value) void load();
+  } catch (reason) {
+    if (current === generation) formError.value = reason.message || '保存失败，请重试';
+  } finally {
+    if (current === generation) busy.value = false;
+  }
+}
+async function removeCategory(row: Category) {
+  if (deleting.value.includes(row.id)) return;
+  if (children.value.has(row.id)) throw Error('请先移动或删除子分类');
+  const current = generation;
+  deleting.value.push(row.id);
+  try {
+    await deleteCategory(row);
+    if (current !== generation) return;
+    rows.value = rows.value.filter(item => item.id !== row.id);
+    expandedIds.value = expandedIds.value.filter(id => id !== row.id);
+    if (loading.value) void load();
+  } finally {
+    if (current === generation) deleting.value = deleting.value.filter(id => id !== row.id);
+  }
+}
+</script>
+
+<template>
+  <view class="categories-page">
+    <PageHeader title="衣橱分类" back @back="back" />
+    <MobilePage :refreshing="loading && loaded" :reserve-for-floating-action="!!roots.length" @refresh="load">
+      <view class="ui-page-body">
+        <PageState :loading="loading" :has-content="loaded" :error="error" :empty="loaded && !roots.length"
+          empty-text="暂无分类" @retry="load">
+          <template #loading>
+            <view class="category-loading ui-gap-md" role="status" aria-label="正在加载衣橱分类">
+              <view v-for="n in 8" :key="n" class="category-card loading-card ui-px-card ui-py-xs ui-gap-md" :class="themeClass('category-card')">
+                <view class="category-art category-skeleton" :class="themeClass('category-skeleton')" />
+                <view class="category-placeholder ui-gap-sm">
+                  <view class="category-skeleton category-skeleton-title" :class="themeClass('category-skeleton')" />
+                  <view class="category-skeleton category-skeleton-line" :class="themeClass('category-skeleton')" />
+                </view>
+              </view>
+            </view>
+          </template>
+          <view v-if="roots.length" class="category-grid ui-gap-md">
+            <view v-for="(column, index) in columns" :key="index" class="category-column ui-gap-md">
+              <view v-for="card in column" :key="card.root.id" class="category-card ui-px-card ui-py-xs"
+                :class="themeClass('category-card')" role="group" :aria-label="card.root.name">
+                <view v-for="entry in card.entries" :key="entry.row.id" class="category-entry"
+                  :class="entry.row.parentId ? 'subcategory-row' : 'category-head'" @click="viewCategory(entry.row)">
+                  <view class="category-art" :class="{ 'small-art': !!entry.row.parentId }"
+                    :style="{ backgroundColor: entry.art.backgroundColor }" aria-hidden="true">
+                    <AppIcon :name="entry.art.icon" :size="entry.row.parentId ? 20 : 28" :color="entry.art.color" />
+                  </view>
+                  <view class="category-body">
+                    <view class="category-line">
+                      <button hover-class="none" role="button" class="category-link category-link-wide"
+                        :class="{ 'group-link': !!card.preview.length }" :aria-label="'查看分类' + entry.row.name"
+                        :aria-expanded="entry.row.parentId ? undefined : card.expanded"
+                        :disabled="deleting.includes(entry.row.id)" :aria-disabled="deleting.includes(entry.row.id)"
+                        @click.stop="viewCategory(entry.row)">
+                        <text :class="[entry.row.parentId ? 'child-name' : 'category-title', themeClass('choice-value')]">{{ entry.row.name }}</text>
+                        <view v-if="!entry.row.parentId" class="chevron" :class="{ 'chevron-up': card.expanded }">
+                          <AppIcon name="lucide:chevron-down" :size="18" :color="themePalette().secondaryTextColor" />
+                        </view>
+                        <AppIcon v-else-if="entry.row.preset" name="ant-design:right-outlined" :size="14" :color="themePalette().secondaryTextColor" />
+                      </button>
+                      <view v-if="!entry.row.preset" class="tools" @click.stop>
+                        <MobileButton :label="'编辑分类' + entry.row.name" icon="aio:edit-square" variant="ghost"
+                          :disabled="deleting.includes(entry.row.id)" @click="openCategory(entry.row)" />
+                        <ConfirmAction :label="'删除分类' + entry.row.name" :message="'删除分类「' + entry.row.name + '」？'"
+                          :trigger-disabled="deleting.includes(entry.row.id)" :action="() => removeCategory(entry.row)" />
+                      </view>
+                    </view>
+                    <view v-if="card.preview.length" class="category-preview">
+                      <button v-for="child in card.preview" :key="child.id" hover-class="none" role="button" class="category-link preview-link"
+                        :aria-label="'查看分类' + child.name" @click.stop="openCategory(child)">
+                        <view class="child-label" :class="themeClass('child-label')">
+                          <text class="category-child" :class="themeClass('choice-value')">{{ child.name }}</text>
+                        </view>
+                      </button>
+                    </view>
+                  </view>
+                </view>
+                <button v-if="card.expanded" hover-class="none" role="button" class="category-link add-child"
+                  :aria-label="'为' + card.root.name + '新增子分类'" :disabled="deleting.includes(card.root.id)"
+                  @click="openCategory(null, card.root.id)">
+                  <view class="small-art"><AppIcon name="ant-design:plus-outlined" :size="18" :color="themePalette().accentColor" /></view>
+                  <text class="add-text" :style="{ color: themePalette().accentColor }">新增子分类</text>
+                </button>
+              </view>
+            </view>
+          </view>
+        </PageState>
+      </view>
+      <template #fixed>
+        <FloatingActionButton v-if="loaded && !modal" label="新增衣橱分类" @click="openCategory()" />
+        <ModalMotion>
+          <AdaptiveModal v-if="modal === 'detail'" label="衣橱分类详情" :max-width="400" @close="modal = ''">
+            <view class="detail-heading ui-row ui-section">
+              <view class="category-art" :style="{ backgroundColor: detailArt.backgroundColor }">
+                <AppIcon :name="detailArt.icon" :size="28" :color="detailArt.color" />
+              </view>
+              <text class="category-title" :class="themeClass('choice-value')">{{ form.name }}</text>
+              <MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" @click="modal = ''" />
+            </view>
+            <view class="detail-row ui-row"><text class="secondary" :class="themeClass('secondary')">父分类</text><text class="detail-value" :class="themeClass('choice-value')">{{ parentName }}</text></view>
+            <view class="detail-row ui-row"><text class="secondary" :class="themeClass('secondary')">排序</text><text class="detail-value" :class="themeClass('choice-value')">{{ form.sortOrder }}</text></view>
+            <view class="detail-row ui-row"><text class="secondary" :class="themeClass('secondary')">来源</text><text class="detail-value" :class="themeClass('choice-value')">系统预设</text></view>
+          </AdaptiveModal>
+        </ModalMotion>
+        <ModalMotion>
+          <AdaptiveModal ref="editor" v-if="modal === 'category'" label="衣橱分类编辑" :max-width="460" :busy="busy" @close="modal = ''">
+            <FormField :required="isRequired('wardrobe', 'name')" label="名称" v-model="form.name" :disabled="busy" />
+            <FormField label="图标">
+              <button hover-class="none" role="button" class="choice" :class="themeClass('choice')" aria-haspopup="dialog"
+                aria-label="选择图标" :disabled="busy" :aria-disabled="busy" @click="modal = 'icon'">
+                <AppIcon v-if="form.icon && iconCatalog.icons[form.icon]" :name="form.icon" :size="22" />
+                <text class="choice-value" :class="themeClass('choice-value')">{{ iconLabel }}</text>
+                <AppIcon name="lucide:chevron-down" :size="16" />
+              </button>
+            </FormField>
+            <view class="ui-field-row">
+              <FormField compact stretch label="父分类">
+                <button hover-class="none" role="button" class="choice" :class="themeClass('choice')" aria-haspopup="dialog"
+                  aria-label="选择父分类" :disabled="busy || hasChildren" :aria-disabled="busy || hasChildren"
+                  @click="modal = 'parent'">
+                  <text class="choice-value" :class="themeClass('choice-value')" :max-lines="1">{{ parentName }}</text>
+                  <AppIcon v-if="!hasChildren" name="lucide:chevron-down" :size="16" />
+                </button>
+              </FormField>
+              <FormField compact stretch label="排序" :disabled="busy" input-type="number" v-model="form.sortOrder" />
+            </view>
+            <text v-if="formError" class="error ui-section" role="alert">{{ formError }}</text>
+            <template #footer><FormActions>
+              <MobileButton label="取消" variant="quiet" :disabled="busy" @click="editor?.close()" />
+              <MobileButton label="保存" :loading="busy" @click="save" />
+            </FormActions></template>
+          </AdaptiveModal>
+        </ModalMotion>
+        <ModalMotion>
+          <WardrobeCategoryOptions v-if="modal === 'icon' || modal === 'parent'" :icons="modal === 'icon'"
+            :selected="(modal === 'icon' ? form.icon : form.parentId) || ''" :parents="parentOptions"
+            @select="selectOption" @close="modal = 'category'" />
+        </ModalMotion>
+      </template>
+    </MobilePage>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/form-control' as form-control;
+@use '../../styles/typography' as *;
+@use '../../styles/skeleton';
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+
+.categories-page { flex: 1; height: 100%; min-height: 0; }
+.detail-heading, .detail-row { align-items: center; }
+.detail-row { min-height: $space-controlMin; }
+.detail-value { @include type-style('body'); @include wrap-long-text; color: #27272a; text-align: right; flex: 1; min-width: 0; }
+.secondary { @include type-style('body'); color: $theme-text-secondary-light; }
+.secondary-dark { color: $theme-text-secondary-dark; }
+.category-grid { flex-direction: row; align-items: flex-start; }
+.category-column { flex: 1; min-width: 0; }
+.category-loading { flex-direction: row; flex-wrap: wrap; }
+.category-card {
+  width: 100%;
+  box-sizing: border-box;
+  background-color: $theme-surface-light;
+  border-radius: 16px;
+}
+.category-entry, .loading-card { flex-direction: row; align-items: center; }
+.category-head { min-height: $space-controlMin + $space-modal; gap: $space-section; }
+.category-card-dark { background-color: $theme-surface-dark; }
+.category-art {
+  width: $space-controlMin + $space-detail;
+  height: $space-controlMin + $space-detail;
+  flex-shrink: 0;
+  border-radius: 14px;
+  align-items: center;
+  justify-content: center;
+}
+.small-art {
+  width: $space-compactRowMin;
+  height: $space-compactRowMin;
+  border-radius: 10px;
+  align-items: center;
+  justify-content: center;
+}
+.chevron { flex-shrink: 0; }
+.chevron-up { transform: rotate(180deg); }
+.child-name { @include type-style('body'); @include wrap-long-text; color: #27272a; flex: 1; min-width: 0; }
+.add-text { @include type-style('body-strong'); }
+.category-body { flex: 1; min-width: 0; }
+.category-line { flex-direction: row; align-items: center; min-height: $space-controlMin; }
+.category-preview { flex-direction: row; align-items: center; flex-wrap: wrap; column-gap: $space-inline; }
+.category-link {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-height: $space-controlMin;
+  min-width: $space-controlMin;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  text-align: left;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.subcategory-row, .add-child {
+  margin-left: $space-controlMin + $space-detail + $space-section;
+  gap: $space-inline;
+  min-height: $space-controlMin + $space-detail;
+}
+.category-link-wide { flex: 1; min-width: 0; }
+.group-link { padding-top: $space-inline; box-sizing: border-box; }
+.preview-link { padding-bottom: $space-inline; box-sizing: border-box; }
+.category-title { @include type-style('title'); @include wrap-long-text; color: #27272a; flex: 1; min-width: 0; }
+.child-label {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: $space-detail;
+  box-sizing: border-box;
+  min-width: $space-controlMin;
+  max-width: 100%;
+  padding: $space-detail $space-inline;
+  border-radius: 8px;
+  background-color: $theme-page-light;
+}
+.child-label-dark { background-color: $theme-skeleton-dark; }
+.category-child { @include type-style('label'); @include wrap-long-text; color: #444c5b; flex-shrink: 1; min-width: 0; }
+.tools { flex-direction: row; flex-shrink: 0; margin-left: auto; overflow: visible; }
+.choice {
+  @include form-control.surface;
+  @include button-background($theme-surface-light);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  width: 100%;
+  min-height: $space-controlMin;
+  gap: $space-inline;
+  padding: 0 $space-card;
+  margin: 0;
+  @include borderless-button;
+}
+.choice-dark { @include form-control.dark; @include button-background($theme-surface-dark); }
+.choice-value {
+  @include type-style('body');
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  color: #27272a;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.choice-value-dark { color: #eeeeef; }
+.category-placeholder { flex: 1; min-width: 0; min-height: $space-controlMin * 2; justify-content: space-around; }
+.category-skeleton { @include skeleton.shape; @include skeleton.pulse; }
+.category-skeleton-title { width: 27%; height: type-line('title') - $space-inline; }
+.category-skeleton-line { width: 68%; height: type-line('label') - $space-inline; }
+.category-skeleton-dark { @include skeleton.dark; }
+@include skeleton.motion('.category-skeleton');
+.error {
+  color: #e05260;
+  @include type-style('body');
+}
+@media (min-width: 700px) {
+  .loading-card { width: calc((100% - #{$space-section}) / 2); }
+}
+</style>

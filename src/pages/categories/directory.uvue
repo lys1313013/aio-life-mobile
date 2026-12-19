@@ -14,6 +14,7 @@ import { themeClass } from '../../services/theme.ts';
 const entries = [
   { path: '/my-hub/exercise/category-config', title: '通用分类' },
   { path: '/time/my-categories', title: '时迹分类' },
+  { path: '/wardrobe', title: '衣橱分类', page: '/pages/goods/wardrobe-categories', icon: 'lucide-lab:coat-hanger' },
 ];
 const items = ref<any[]>([]);
 const loading = ref(false), loaded = ref(false), refreshing = ref(false), error = ref('');
@@ -43,7 +44,7 @@ async function load(refresh = false) {
     const nodes = flatten(menus);
     items.value = entries.flatMap(entry => {
       const menu = nodes.find(node => node.path === entry.path);
-      return menu ? [{ ...entry, icon: menu.meta?.icon || 'mdi:tag-multiple-outline' }] : [];
+      return menu ? [{ ...entry, icon: entry.icon || menu.meta?.icon || 'mdi:tag-multiple-outline' }] : [];
     });
     loaded.value = true;
   } catch (reason) {
@@ -61,9 +62,9 @@ function back() {
     <PageHeader title="分类管理" back @back="back" />
     <MobilePage :refreshing="refreshing" @refresh="load(true)">
       <PageState :loading="loading" :has-content="loaded" :error="error" :empty="!items.length" empty-text="暂无可用分类" @retry="load()">
-        <template #loading><view class="directory-loading" role="status" aria-label="正在加载分类入口"><view v-for="index in 2" :key="index" class="directory-row directory-row-loading" :class="themeClass('directory-row')"><view class="directory-placeholder" :class="themeClass('directory-placeholder')" /></view></view></template>
+        <template #loading><view class="directory-loading" role="status" aria-label="正在加载分类入口"><view v-for="index in entries.length" :key="index" class="directory-row directory-row-loading" :class="themeClass('directory-row')"><view class="directory-placeholder" :class="themeClass('directory-placeholder')" /></view></view></template>
         <view class="ui-page-body">
-          <button v-for="entry in items" :key="entry.path" hover-class="none" role="button" class="directory-row" :class="themeClass('directory-row')" :aria-label="entry.title" @click="openBusinessLink(entry.path)">
+          <button v-for="entry in items" :key="entry.path" hover-class="none" role="button" class="directory-row" :class="themeClass('directory-row')" :aria-label="entry.title" @click="entry.page ? uni.navigateTo({ url: entry.page }) : openBusinessLink(entry.path)">
             <AppIcon :name="entry.icon" :size="20" />
             <text class="directory-title" :class="themeClass('directory-title')">{{ entry.title }}</text>
             <AppIcon name="ant-design:right-outlined" :size="16" />

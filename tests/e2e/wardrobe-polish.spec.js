@@ -3,7 +3,7 @@ const { stableBox } = require('./support/geometry');
 const spacing = require('../../src/styles/spacing.json');
 const { waitForMotion } = require('./support/motion');
 const fs = require('node:fs');
-const { setup } = require('./qa-records-fixtures');
+const { setup, openWardrobeCategories } = require('./qa-records-fixtures');
 const { pullDown } = require('./gestures');
 const out = 'artifacts/wardrobe-layout';
 const firstId = '9223372036854775807';
@@ -61,7 +61,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const state = await fixture(page);
     await page.goto('/#/pages/goods/wardrobe');
     await expect(page.locator('.item-title')).toHaveCount(6);
-    await expect(page.locator('.summary-cell')).toHaveCount(3);
+    await expect(page.locator('.summary-label')).toHaveText(['总价值', '衣物']);
+    await waitForMotion(page);
     const seasonFilters = page.getByRole('group', { name: '衣物季节筛选' });
     for (const [season, count] of [['春', 4], ['夏', 1], ['秋', 4], ['冬', 1]]) {
       const button = seasonFilters.getByRole('button', { name: `筛选${season}季衣物`, exact: true });
@@ -77,13 +78,18 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     expect((await page.locator('.item-card').first().boundingBox()).y).toBeLessThan(360);
     await shot(page, `${width}-${theme}-page`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    const filter = page.getByRole('button', { name: '筛选衣物', exact: true });
-    const sheet = page.getByRole('dialog', { name: '快捷筛选', exact: true });
+    const filter = page.getByRole('button', { name: '筛选', exact: true });
+    const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
     await filter.click();
-    await expect(sheet.locator('uni-picker[aria-label="分类"]')).toBeVisible();
+    await expect(sheet.getByText('全部分类', { exact: true })).toBeVisible();
+    await expect(sheet.getByRole('textbox', { name: '搜索分类' })).toHaveCount(0);
+    await sheet.getByRole('button', { name: '配饰', exact: true }).click();
+    await expect(sheet.getByRole('button', { name: '配饰', pressed: true })).toBeVisible();
+    await waitForMotion(page);
     await shot(page, `${width}-${theme}-filter`);
     await sheet.getByRole('button', { name: '关闭筛选', exact: true }).click();
     await expect(sheet).toBeHidden();
+    await expect(page.locator('.item-title')).toHaveCount(6);
     const summer = seasonFilters.getByRole('button', { name: '筛选夏季衣物', exact: true });
     await summer.click();
     await expect(summer).toHaveAttribute('aria-pressed', 'true');
@@ -99,7 +105,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.locator('.item-title')).toHaveCount(6);
     await page.getByRole('button', { name: '编辑衣物' + clothes[0].name, exact: true }).click();
     const dialog = page.locator('.record-edit-page');
-    await expect(dialog.locator('.navigation-title')).toHaveText('编辑衣物');
+    await expect(dialog.locator('.navigation-title')).toHaveText('编辑');
     await expect(dialog.getByRole('button', { name: '预览衣物照片' })).toBeEnabled();
     await expect(dialog.locator('.photo-image')).toBeVisible();
     await waitForMotion(page);
@@ -127,15 +133,17 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(dialog).toHaveCount(0);
     await expect(editSaved).toHaveCount(0);
     expect(state.writes.at(-1)).toMatchObject({ method: 'DELETE', path: '/api/wardrobe/items/' + firstId });
-    await page.getByRole('button', { name: '新增衣物', exact: true }).click();
-    await expect(dialog).toHaveAccessibleName('新增衣物');
+    await page.getByRole('button', { name: '新增', exact: true }).click();
+    await expect(dialog).toHaveAccessibleName('新增');
     await expect(dialog.locator('.navigation-title')).toHaveText('新增');
     await expect(dialog.getByRole('button', { name: '保存', exact: true })).toHaveText('保存');
     await expect(dialog.getByRole('button', { name: '上传衣物照片', exact: true })).toBeVisible();
     await waitForMotion(page);
     await shot(page, `${width}-${theme}-add`);
     await dialog.getByRole('button', { name: '取消', exact: true }).click();
-    await page.getByRole('button', { name: '分类', exact: true }).click();
+    await expect(page.getByRole('button', { name: '新增', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '分类', exact: true })).toHaveCount(0);
+    await openWardrobeCategories(page);
     await page.getByRole('button', { name: '编辑分类配饰', exact: true }).click();
     const category = page.getByRole('dialog', { name: '衣橱分类编辑', exact: true });
     await expect(category).toBeVisible();
@@ -173,7 +181,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     });
     try {
       await page.goto('/#/pages/goods/wardrobe-edit?id=' + firstId);
-      const editor = page.getByRole('region', { name: '编辑衣物' });
+      const editor = page.getByRole('region', { name: '编辑', exact: true });
       const button = name => editor.getByRole('button', { name, exact: true });
       const field = editor.locator('.photo-field');
       const frame = field.locator('.photo-frame');
@@ -239,6 +247,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       state.rows = structuredClone(clothes.slice(0, count)); state.hold = gate();
       await page.goto('/#/pages/goods/wardrobe'); await page.reload();
       await expect(page.locator('.item-photo .goods-image-skeleton').first()).toBeVisible();
+      await expect(page.locator('.summary-loading')).toHaveCount(2);
       await expect(page.getByRole('status', { name: '正在加载总价值', exact: true })).toHaveClass(/\bsummary-loading\b/);
       const summaryHeight = (await page.locator('.summary').boundingBox()).height;
       const initial = await page.locator('.item-grid').first().boundingBox();
