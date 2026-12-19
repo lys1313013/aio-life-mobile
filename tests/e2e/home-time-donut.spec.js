@@ -447,14 +447,15 @@ test.describe('首页时迹日期横滑', () => {
     const x = box.x + (dx < 0 ? box.width * 0.8 : box.width * 0.2);
     const y = box.y + box.height / 2;
     const client = await page.context().newCDPSession(page);
+    // uni-h5 的 swiper 用 Date.now() 计算速度。固定手势时钟，避免 CDP 往返耗时改变翻页结果。
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
     try {
       await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
       for (let step = 1; step <= 6; step++) {
+        await page.clock.runFor(20);
         await client.send('Input.dispatchTouchEvent', {
           type: 'touchMove', touchPoints: [{ x: x + dx * step / 6, y: y + dy * step / 6 }],
         });
-        // 控制手势速度，让原生 swiper 识别拖动而非快速甩动。
-        await page.waitForTimeout(20);
         if (inspect && step === 3) {
           const dragged = await surface.boundingBox();
           expect(Math.abs(dragged.x - box.x - dx / 2)).toBeLessThan(12);
@@ -462,9 +463,12 @@ test.describe('首页时迹日期横滑', () => {
         }
       }
       await client.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
-      // 同时覆盖不翻页的负向手势，等待原生 360ms 吸附动画结束。
-      await page.waitForTimeout(450);
-    } finally { await client.detach(); }
+      // 推进 360ms 吸附动画和后续帧，短滑、取消也必须回到稳定位置。
+      await page.clock.runFor(400);
+    } finally {
+      await page.clock.resume();
+      await client.detach();
+    }
   }
 
   for (const [today, previous, older] of [['2026-03-01', '2026-02-28', '2026-02-27'], ['2026-01-01', '2025-12-31', '2025-12-30']]) {

@@ -391,7 +391,7 @@ try {
     context.setDefaultTimeout(15000);
     const notice = await context.newPage();
     const writes = [];
-    let enabled = true, bound = true, failTest = false, delay = false, reads = 0;
+    let enabled = true, bound = true, failTest = false, refreshGate, reads = 0;
     let current = [{ bizType: 'LEETCODE_REMINDER', description: '力扣未打卡提醒', visible: true,
       channels: [{ channel: 'EMAIL', isEnabled: 1 }, { channel: 'WECHAT_MINI', isEnabled: 0 }] }];
     const errors = [];
@@ -421,7 +421,7 @@ try {
         if (failTest) return route.fulfill({ json: { code: 1, message: '没有可用的订阅机会，请先在小程序点击订阅一次' } });
         data = null;
       }
-      if (delay && url.includes('/notification/')) await new Promise(resolve => setTimeout(resolve, 250));
+      if (refreshGate && url.includes('/notification/')) await refreshGate;
       return route.fulfill({ json: { code: 0, data } });
     });
     await notice.goto(origin + '/#/pages/login/index');
@@ -475,19 +475,43 @@ try {
     await notice.getByText('测试已发送', { exact: true }).waitFor({ state: 'hidden' });
     await notice.locator('.notification-panel').last().waitFor({ state: 'visible' });
     await notice.screenshot({ path: path.join(output, `subscription-${width}-${colorScheme}.png`), fullPage: true, animations: 'disabled' });
-    const before = await notice.locator('.notification-panel').last().boundingBox();
-    delay = true;
-    const previousReads = reads;
-    await notice.locator('.mobile-page-scroll').evaluate(element => {
-      let component = element.__vueParentComponent;
-      while (component && component.type.__name !== 'MobilePage') component = component.parent;
-      if (!component) throw new Error('Missing MobilePage');
-      component.emit('refresh');
+    // uni-h5 的下拉动画会移动整个滚动内容，刷新过程中测量面板相对内容区的位置。
+    // 回弹结束后再核对屏幕坐标，避免在动画第一帧取样造成误判。
+    const panel = notice.locator('.notification-panel').last();
+    const measure = () => panel.evaluate(node => {
+      const { y, height } = node.getBoundingClientRect();
+      return { y, height, offset: y - node.closest('.mobile-page-content').getBoundingClientRect().y };
     });
-    await notice.waitForFunction(() => document.querySelector('[aria-label="正在更新消息通知"]'));
-    const after = await notice.locator('.notification-panel').last().boundingBox();
+    const before = await measure();
+    const previousReads = reads;
+    let releaseRefresh;
+    refreshGate = new Promise(resolve => { releaseRefresh = resolve; });
+    const updating = notice.locator('[aria-label="正在更新消息通知"]');
+    try {
+      const request = notice.waitForRequest(req => req.method() === 'GET' && req.url().includes('/notification/preferences'));
+      await notice.locator('.mobile-page-scroll').evaluate(element => {
+        let component = element.__vueParentComponent;
+        while (component && component.type.__name !== 'MobilePage') component = component.parent;
+        if (!component) throw new Error('Missing MobilePage');
+        component.emit('refresh');
+      });
+      await request;
+      await updating.waitFor({ state: 'visible' });
+      const during = await measure();
+      assert.ok(Math.abs(before.offset - during.offset) < 2);
+      assert.ok(Math.abs(before.height - during.height) < 2);
+      assert.ok(reads > previousReads);
+    } finally {
+      releaseRefresh();
+      refreshGate = null;
+    }
+    await updating.waitFor({ state: 'hidden' });
+    await notice.waitForFunction(() => document.querySelector('.mobile-page-scroll')
+      .getAnimations({ subtree: true }).every(a => a.effect?.getComputedTiming().iterations === Infinity
+        || (!a.pending && a.playState !== 'running')));
+    const after = await measure();
     assert.ok(Math.abs(before.y - after.y) < 2);
-    assert.ok(reads > previousReads);
+    assert.ok(Math.abs(before.height - after.height) < 2);
     assert.equal(await notice.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     bound = false;
     await notice.reload();

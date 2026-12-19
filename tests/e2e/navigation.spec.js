@@ -58,7 +58,8 @@ test('四栏切换、日期查询、退出清理与重新登录', async ({ page 
   await expect(homeIcon).toHaveAttribute('src', /home-house\.png(?:\?.*)?$/);
   await expect(page.getByText('导航测试用户', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '账号与安全', exact: true }).click();
-  await expect(page.getByText('fixture@example.com')).toBeVisible();
+  await expect(page.getByText('fi***@example.com', { exact: true })).toBeVisible();
+  await expect(page.getByText('fixture@example.com', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '返回', exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await page.getByRole('button', { name: '退出登录', exact: true }).click();

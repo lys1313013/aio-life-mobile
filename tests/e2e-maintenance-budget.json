@@ -36,9 +36,6 @@
   "home-refresh-parity.spec.js": {
     "networkIdle": 1
   },
-  "home-time-donut.spec.js": {
-    "fixedWait": 2
-  },
   "life-footprints.spec.js": {
     "fixedWait": 2
   },

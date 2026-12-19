@@ -12,7 +12,10 @@ async function waitForMotion(page) {
 
 async function capturePageMotion(page, direction, path) {
   await page.waitForFunction(() => {
-    const animations = document.getAnimations().filter(a => ['::view-transition-new(root)', '::view-transition-old(root)'].includes(a.effect?.pseudoElement));
+    // 导航点击前，上一轮的快照动画可能仍在列表中。只暂停本轮正在播放的两个快照。
+    if (!document.documentElement.classList.contains('aio-page-motion')) return false;
+    const animations = document.getAnimations().filter(a => a.playState === 'running'
+      && ['::view-transition-new(root)', '::view-transition-old(root)'].includes(a.effect?.pseudoElement));
     if (animations.length !== 2) return false;
     animations.forEach(animation => { animation.pause(); animation.currentTime = 120; });
     return true;
