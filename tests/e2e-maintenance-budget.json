@@ -12,9 +12,6 @@
   "device-type-scroll.spec.js": {
     "fixedWait": 1
   },
-  "dict-data.spec.js": {
-    "fixedWait": 8
-  },
   "dict-types.spec.js": {
     "fixedWait": 4
   },
@@ -53,11 +50,7 @@
     "fixedWait": 2
   },
   "qa-domains-all-pages.spec.js": {
-    "fixedWait": 2,
     "networkIdle": 2
-  },
-  "qa-domains-picker-repro.js": {
-    "fixedWait": 4
   },
   "qa-domains-touch-repro.js": {
     "fixedWait": 5
@@ -67,7 +60,7 @@
     "networkIdle": 1
   },
   "qa-platform-all-pages.spec.js": {
-    "fixedWait": 9
+    "fixedWait": 8
   },
   "qa-records-all-pages.spec.js": {
     "fixedWait": 7
@@ -85,7 +78,7 @@
     "fixedWait": 3
   },
   "spacing-09.spec.js": {
-    "fixedWait": 2,
+    "fixedWait": 1,
     "networkIdle": 1
   },
   "spacing-10.spec.js": {

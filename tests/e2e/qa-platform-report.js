@@ -17,7 +17,8 @@ const defs=[
 ['admin/directory',['default'],'admin-directory','我的管理与配置；9kind与管理分类入口逐一点击'],
 ['about/index',['default'],'关于','我的关于；版本／logo展示、返回'],
 ['personality/mbti',['home','pending','history'],'mbti','我的MBTI；开始测试实际进入external、返回待完成页；历史详情与删除确认'],
-['personality/cbti',['home','question','hidden','result','admin'],'cbti','我的CBTI；答题、隐藏题、结果、生成海报；类型详情、历史结果与删除确认、管理新增编辑失败保留和删除确认'],
+['personality/cbti',['home','question','hidden','result','admin'],'cbti','我的CBTI；答题、隐藏题、结果、生成海报；类型详情、历史结果与删除确认、管理员筛选和删除确认'],
+['personality/cbti-edit',['new','edit','invalid','fail'],'cbti-admin-','管理员新增和编辑人格、校验和保存失败保留、取消返回管理列表'],
 ['personality/external',['mock-test'],'mbti-external','MBTI开始测试实际打开web-view；第三方页面mock，返回'],
 ['auth/index',['register','reset'],'auth-','登录页注册／忘记密码；模拟验证码发送与倒计时；隐私政策和服务条款层关闭']
 ];

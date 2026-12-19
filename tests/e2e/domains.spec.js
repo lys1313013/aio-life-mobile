@@ -19,7 +19,8 @@ test('收入CRUD失败恢复保留大ID和附属字段', async ({ page }) => {
   await save.click();
   await expect(editor).toHaveCount(0);
   await expect(page.getByText('¥200.00', { exact: true })).toBeVisible();
-  expect(state.writes.at(-1).data.taxAmount).toBe(8);
+  expect(state.writes.at(-1).data).not.toHaveProperty('taxAmount');
+  expect(state.rows[0].taxAmount).toBe(8);
   expect(state.writes.at(-1).path).toBe('/api/income/9223372036854775807');
   expect(state.writes.at(-1).data).not.toHaveProperty('id');
 
@@ -29,8 +30,8 @@ test('收入CRUD失败恢复保留大ID和附属字段', async ({ page }) => {
   await expect(page.getByText('模拟收入', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '新增', exact: true }).click();
   await amount.fill('88');
-  await editor.locator('uni-picker[aria-label="类型"]').click();
-  await page.locator('.uni-picker-select:visible').getByText('工资', { exact: true }).click();
+  await editor.getByRole('button', { name: '类型', exact: true }).click();
+  await page.getByRole('dialog', { name: '选择类型', exact: true }).getByRole('button', { name: '工资', exact: true }).click();
   await editor.locator('[aria-label="备注"] textarea').fill('模拟新增');
   await save.click();
   await expect(editor).toHaveCount(0);

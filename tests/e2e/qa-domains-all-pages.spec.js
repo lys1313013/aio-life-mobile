@@ -1,7 +1,8 @@
+const { selectOption } = require('./support/select-option');
 const { expectSingleRefundPreview, selectBillFile } = require('./support/finance-import');
 const { dismissModal } = require('./modal');
 const {test,expect}=require('./support/test');const fs=require('node:fs');const path=require('node:path');
-const {start,shot,panel,close,picker,entries,inspectPickers}=require('./qa-domains-ui');
+const {start,shot,panel,close,entries,inspectPickers}=require('./qa-domains-ui');
 const reports=[];test.afterAll(()=>{const file=path.resolve('test-results/page-audit/domains-coverage.json');fs.mkdirSync(path.dirname(file),{recursive:true});const saved=fs.existsSync(file)?file:'/tmp/qa-domains-evidence/domains-coverage.json';const old=fs.existsSync(saved)?JSON.parse(fs.readFileSync(saved,'utf8')).pages:[];const keys=new Set(reports.map(r=>r.route+'|'+r.variants.join(',')));fs.writeFileSync(file,JSON.stringify({pages:[...old.filter(r=>!keys.has(r.route+'|'+r.variants.join(','))),...reports]},null,2));fs.copyFileSync(file,'/tmp/qa-domains-evidence/domains-coverage.json')});
 async function refreshScroller(page) {
   return await page.locator('.category-pager').count() ? '.category-pager-scroll:has(.category-pager-active)' : '.mobile-page-scroll';
@@ -10,13 +11,30 @@ for(const [route] of entries)for(const [width,theme] of [[390,'light'],[390,'dar
  test.setTimeout(60000);await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme:theme});const variant=width+'-'+theme,evidence=[],checks=['登录→生活目录入口点击','横向溢出','浏览器异常'],issues=[];const errors=[];page.on('pageerror',e=>errors.push(e.message));const state=await start(page,route);evidence.push(await shot(page,route,variant,'page'));
  try{
  await inspectPickers(page,page.locator('.mobile-page').last(),route,variant,evidence);checks.push('页面选择器逐一打开取消');
- if(route==='finance/index'){await expect(page.getByText('总收入',{exact:true})).toBeVisible();await picker(page,'年份','2026');await expect(page.getByRole('figure',{name:'月度收支趋势',exact:true})).toBeVisible();await expect(page.getByRole('region',{name:'月度明细',exact:true})).toBeVisible();checks.push('财务统计年份切换与月度明细');evidence.push(await shot(page,route,variant,'year'));}
+ if(route==='finance/index'){await expect(page.getByText('总收入',{exact:true})).toBeVisible();await selectOption(page, page, '年份', '2026');await expect(page.getByRole('figure',{name:'月度收支趋势',exact:true})).toBeVisible();await expect(page.getByRole('region',{name:'月度明细',exact:true})).toBeVisible();checks.push('财务统计年份切换与月度明细');evidence.push(await shot(page,route,variant,'year'));}
  if(['finance/income','finance/expense'].includes(route)){
  const kind=route.endsWith('income')?'收入':'支出';
- await page.getByRole('button',{name:'新增',exact:true}).click();await panel(page,route,variant,'编辑'+kind,evidence);await close(page);
- await page.getByRole('button',{name:new RegExp('^编辑'+kind+'：')}).click();await panel(page,route,variant,'编辑'+kind,evidence);
- await page.getByRole('button',{name:'删除'+kind,exact:true}).click();evidence.push(await shot(page,route,variant,'delete-confirm'));await page.getByRole('dialog',{name:'删除'+kind,exact:true}).getByRole('button',{name:'取消',exact:true}).click();await close(page);
- await expect(page.getByRole('button',{name:'统计',exact:true})).toHaveCount(0);await expect(page.locator('.statistics-panel')).toBeVisible();await expect(page.locator('.summary-total')).toContainText('总'+kind);evidence.push(await shot(page,route,variant,'statistics'));checks.push('新增/编辑弹窗顶部底部/遮罩取消','编辑内删除确认/取消','统计常驻展示');
+ for (const action of ['新增', '编辑']) {
+   const label = action === '新增' ? '新增' : new RegExp('^编辑' + kind + '：');
+   await page.getByRole('button', { name: label, exact: true }).click();
+   if (kind === '支出') {
+     const editor = page.getByRole('region', { name: action + kind, exact: true });
+     await expect(editor).toBeVisible();
+     evidence.push(await shot(page, route, variant, action + kind));
+     await editor.getByRole('button', { name: '更多', exact: true }).click();
+     await editor.getByRole('spinbutton', { name: '退款金额', exact: true }).scrollIntoViewIfNeeded();
+     evidence.push(await shot(page, route, variant, action + kind + '-bottom'));
+     await inspectPickers(page, editor, route, variant + '-' + action, evidence);
+   } else await panel(page, route, variant, '编辑收入', evidence);
+   if (action === '编辑') {
+     await page.getByRole('button', { name: '删除' + kind, exact: true }).click();
+     evidence.push(await shot(page, route, variant, 'delete-confirm'));
+     await page.getByRole('dialog', { name: '删除' + kind, exact: true }).getByRole('button', { name: '取消', exact: true }).click();
+   }
+   if (kind === '支出') await page.getByRole('region', { name: action + kind }).getByRole('button', { name: '取消', exact: true }).click();
+   else await close(page);
+ }
+ await expect(page.getByRole('button',{name:'统计',exact:true})).toHaveCount(0);await expect(page.locator('.statistics-panel')).toBeVisible();await expect(page.locator('.summary-total')).toContainText('总'+kind);evidence.push(await shot(page,route,variant,'statistics'));checks.push(kind === '支出' ? '新增/编辑页顶部底部/取消返回' : '新增/编辑弹窗顶部底部/遮罩取消','编辑内删除确认/取消','统计常驻展示');
  }
  if(route==='finance/import'){
  await selectBillFile(page);await expectSingleRefundPreview(page);await page.locator('[role=button][aria-label="编辑"]').click();await panel(page,route,variant,'导入记录',evidence);await page.locator('[role=dialog]').locator('[role=button][aria-label="保存预览"]').click();state.fail=true;await page.locator('[role=button][aria-label="确认导入"]').click();await expect(page.getByRole('alert',{name:'导入失败：交易号已存在: fixture1',exact:true})).toBeVisible();await expect(page.getByText('待处理 · 1 笔',{exact:true})).toBeVisible();evidence.push(await shot(page,route,variant,'import-error'));checks.push('CSV解析/退款26.40','预览编辑保存','导入失败保留');
@@ -29,7 +47,10 @@ for(const [route] of entries)for(const [width,theme] of [[390,'light'],[390,'dar
  await page.getByRole('button',{name:'银行卡更多操作'}).first().click();await page.getByRole('menuitem',{name:'查看卡号',exact:true}).click();await expect(page.getByText('6222 0000 1234',{exact:true})).toBeVisible();await page.getByRole('dialog',{name:'银行卡卡号',exact:true}).getByRole('button',{name:'关闭',exact:true}).click();checks.push('银行卡新增编辑独立页','标签新增编辑弹窗','卡与标签删除确认取消','完整卡号显示');}
  if(route.startsWith('coding/')){await page.locator('[role=button][aria-label="账号绑定"]').click();await expect(page).toHaveURL(/profile-settings\/bindings/);checks.push('账号绑定入口点击');evidence.push(await shot(page,route,variant,'bindings-destination'));}
  if(route==='relationship/index'){
- await page.getByRole('button',{name:'适应画布',exact:true}).click();await page.getByRole('button',{name:'重置布局',exact:true}).click();
+ for (const action of ['适应画布', '重置布局']) {
+   await page.getByRole('button', { name: '图谱工具', exact: true }).click();
+   await page.getByRole('dialog', { name: '图谱工具' }).getByRole('button', { name: action, exact: true }).click();
+ }
  const inspectPersonForm = async (label) => {
    const form = page.getByRole('region', { name: label, exact: true });
    await expect(form.getByRole('textbox', { name: '姓名', exact: true })).toBeInViewport();
@@ -39,7 +60,7 @@ for(const [route] of entries)for(const [width,theme] of [[390,'light'],[390,'dar
    evidence.push(await shot(page, route, variant, label));
    await inspectPickers(page, form, route, variant + '-' + label, evidence);
    const save = form.getByRole('button', { name: '保存', exact: true });
-   await save.scrollIntoViewIfNeeded();
+   await form.getByRole('textbox', { name: '备注', exact: true }).scrollIntoViewIfNeeded();
    await expect(save).toBeInViewport();
    evidence.push(await shot(page, route, variant, label + '-bottom'));
    return form;
@@ -49,7 +70,8 @@ for(const [route] of entries)for(const [width,theme] of [[390,'light'],[390,'dar
  const newPerson = await inspectPersonForm('新增人物');
  await newPerson.getByRole('button', { name: '取消', exact: true }).click();
  await expect(page).toHaveURL(/relationship\/index$/);
- await page.getByRole('button',{name:'模拟人物',exact:true}).click();await expect(page).toHaveURL(/relationship\/person\?id=/);
+ await page.getByRole('button',{name:'模拟人物',exact:true}).click();
+ await page.getByRole('button', { name: '查看模拟人物的资料', exact: true }).click();await expect(page).toHaveURL(/relationship\/person\?id=/);
  const info=page.getByRole('button',{name:'编辑人物',exact:true});await expect(info).toBeVisible();evidence.push(await shot(page,route,variant,'人物详情'));
  await info.click();
  await expect(page).toHaveURL(/relationship\/person-edit\?id=11$/);
@@ -153,6 +175,7 @@ for (const [route] of entries) test(`逐页下拉失败重试和空态 ${route}`
       },
     }));
     await page.getByRole('button', { name: '模拟人物', exact: true }).click();
+    await page.getByRole('button', { name: '查看模拟人物的资料', exact: true }).click();
     await expect(page.getByRole('button', { name: '编辑关系：模拟朋友', exact: true })).toBeVisible();
   }
   const pull = async () => require('./gestures').pullDown(page, await refreshScroller(page));
@@ -177,4 +200,32 @@ for (const [route] of entries) test(`逐页下拉失败重试和空态 ${route}`
   reports.push({ route, variants: ['390-light-recovery'], checks: ['真实下拉触摸事件加载失败可见', 'UI重试成功', '模拟空结果显示/未绑定语义（编程页）'], evidence, status: 'passed', issues: [] });
 });
 
-test('桌面选择器快速取消关闭与立即重开无生命周期异常',async({page})=>{const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.setViewportSize({width:768,height:900});await start(page,'finance/income');const evidence=[];await page.locator('[role=button][aria-label="新增"]').click();const modal=page.locator('[role=dialog][aria-label="编辑收入"]');const field=modal.locator('uni-picker[aria-label="类型"]');await field.click();await page.locator('.uni-picker-select .uni-picker-item:visible').first().waitFor();await page.locator('.uni-picker-mask:visible').last().click({position:{x:5,y:5}});await dismissModal(page);await page.waitForTimeout(350);expect(errors).toEqual([]);await page.locator('[role=button][aria-label="新增"]').click();const next=page.locator('[role=dialog][aria-label="编辑收入"] uni-picker[aria-label="类型"]');await next.click();await page.locator('.uni-picker-select .uni-picker-item:visible').first().waitFor();await page.locator('.uni-picker-mask:visible').last().click({position:{x:5,y:5}});await next.click();await page.waitForTimeout(350);await expect(page.locator('.uni-picker-select .uni-picker-item:visible').first()).toBeVisible();evidence.push(await shot(page,'finance/income','768-light-rapid','reopened-selector'));expect(errors).toEqual([]);reports.push({route:'finance/income',variants:['768-light-rapid'],checks:['取消选择器后立即关闭modal无null.remove','取消后立即重开选择器不被旧回调移走'],evidence,status:'passed',issues:[]})});
+test('桌面选择器快速取消关闭与立即重开无生命周期异常', async ({ page }) => {
+  const errors = [], evidence = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.setViewportSize({ width: 768, height: 900 });
+  await start(page, 'finance/income');
+  // 排序仍走原生选择器，保留遮罩取消和立即重开的回归。
+  const filter = page.getByRole('button', { name: '筛选收入', exact: true });
+  const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
+  const sort = sheet.locator('uni-picker[aria-label="排序"]');
+  const option = page.locator('.uni-picker-select .uni-picker-item:visible').first();
+  async function cancelSort() {
+    await sort.click();
+    await expect(option).toBeVisible();
+    await page.locator('.uni-picker-mask:visible').last().click({ position: { x: 5, y: 5 } });
+  }
+  await filter.click();
+  await cancelSort();
+  await dismissModal(page);
+  await filter.click();
+  await cancelSort();
+  await sort.click();
+  await expect(option).toBeVisible();
+  evidence.push(await shot(page, 'finance/income', '768-light-rapid', 'reopened-selector'));
+  await expect(option).toBeVisible();
+  expect(errors).toEqual([]);
+  reports.push({ route: 'finance/income', variants: ['768-light-rapid'],
+    checks: ['取消排序后立即关闭筛选无生命周期错误', '取消后立即重开选择器不被旧回调移走'],
+    evidence, status: 'passed', issues: [] });
+});

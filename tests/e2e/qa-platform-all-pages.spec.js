@@ -81,7 +81,18 @@ await expect.poll(async () => {
   return box && Math.abs(box.x) <= 1 && Math.abs(box.width - width) <= 1 &&
     Math.abs(box.y + box.height - page.viewportSize().height) <= 1;
 }).toBe(true);
-await shot(page,`${width}-${theme}-mbti-external`);await back(page);await shot(page,`${width}-${theme}-mbti-pending`);await back(page);await openProfileEntry(page,'CBTI 测试');await click(page,'人格管理');await shot(page,`${width}-${theme}-cbti-admin`);await click(page,'新增人格');await shot(page,`${width}-${theme}-cbti-admin-new`);await page.getByRole('dialog',{name:'编辑人格',exact:true}).getByRole('button',{name:'保存',exact:true}).click();await shot(page,`${width}-${theme}-cbti-admin-invalid`);await dismissModal(page);await dismissModal(page);
+await shot(page,`${width}-${theme}-mbti-external`);await back(page);await shot(page,`${width}-${theme}-mbti-pending`);await back(page);await openProfileEntry(page,'CBTI 测试');await click(page,'人格管理');await shot(page,`${width}-${theme}-cbti-admin`);
+const editor = page.getByRole('region', { name: '新增人格', exact: true });
+await click(page, '新增人格');
+await expect(editor.getByRole('textbox', { name: '人格代码' })).toBeEditable();
+await waitForMotion(page);
+await shot(page, `${width}-${theme}-cbti-admin-new`);
+await editor.getByRole('button', { name: '保存', exact: true }).click();
+await expect(editor.getByRole('alert')).toContainText('请输入人格代码和名称');
+await shot(page, `${width}-${theme}-cbti-admin-invalid`);
+await editor.getByRole('button', { name: '取消', exact: true }).click();
+await expect(page.getByRole('dialog', { name: 'CBTI 人格管理' })).toBeVisible();
+await dismissModal(page);
 });
 // 每个业务使用独立上下文和原有测试时限，避免累计导航与截图时间挤占后续业务验证。
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
@@ -154,7 +165,13 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
 }
 for(const width of [390,768,1440])for(const theme of ['light','dark'])test(`补充选择器菜单锁海报和独立编辑 ${width} ${theme}`,async({page})=>{
 await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme:theme});await setup(page);await page.locator('uni-tabbar').getByText('我',{exact:true}).click();
-await click(page,'账号绑定');await click(page,'新增绑定');await page.locator('uni-picker').click();await shot(page,`${width}-${theme}-bindings-platform-picker`);if(await page.locator('.uni-picker-action-confirm:visible').count())await page.locator('.uni-picker-action-confirm:visible').click();else await page.locator('.uni-picker-select .uni-picker-item').getByText('GitHub',{exact:true}).click();await shot(page,`${width}-${theme}-bindings-picker-confirm`);await click(page,'取消');await back(page);
+await click(page,'账号绑定');await click(page,'新增绑定');await click(page,'平台');
+const platforms = page.getByRole('dialog', { name: '选择平台', exact: true });
+await expect(platforms.getByRole('textbox', { name: '搜索平台' })).toBeVisible();
+await shot(page,`${width}-${theme}-bindings-platform-picker`);
+await platforms.getByRole('button', { name: 'GitHub', exact: true }).click();
+await expect(platforms).toHaveCount(0);
+await shot(page,`${width}-${theme}-bindings-picker-confirm`);await click(page,'取消');await back(page);
 await click(page,'菜单锁');for(const action of ['保存菜单锁','忘记密码']){await click(page,action);await shot(page,`${width}-${theme}-security-${action}`);await dismissModal(page);}await back(page);
 await openProfileEntry(page,'CBTI 测试');await click(page,'开始测试');await click(page,'模拟选项');await click(page,'完成问卷');await shot(page,`${width}-${theme}-cbti-hidden`);await click(page,'茶');await expect(page.getByRole('button',{name:'生成海报',exact:true})).toBeVisible();await shot(page,`${width}-${theme}-cbti-result`);await click(page,'生成海报');await expect(page.getByRole('button',{name:'保存海报',exact:true})).toBeVisible();await shot(page,`${width}-${theme}-cbti-poster`);await back(page);
 await openProfileEntry(page,'管理与配置');await click(page,'管理分类');await shot(page,`${width}-${theme}-category-admin`);await click(page,'编辑分类：模拟管理分类');await page.getByRole('button',{name:'选择分类图标',exact:true}).click();const icons=page.getByRole('dialog',{name:'选择分类图标',exact:true});await expect(icons).toBeVisible();await expect(icons.getByRole('button',{name:/^选择图标 /}).first()).toBeVisible();await shot(page,`${width}-${theme}-category-icon-picker`);await icons.getByRole('button',{name:'关闭',exact:true}).click();await expect(icons).toHaveCount(0);await dismissModal(page);await back(page);await back(page);
@@ -188,9 +205,32 @@ expect(await page.evaluate(() => localStorage.getItem('aio-life-mobile.access-to
 await shot(page, '390-light-admin-401');
 });
 for(const width of [390,768,1440])for(const theme of ['light','dark'])test(`CBTI类型详情历史编辑删除逐层 ${width} ${theme}`,async({page})=>{
-await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme:theme});const state=await setup(page,true);await page.locator('uni-tabbar').getByText('我',{exact:true}).click();await openProfileEntry(page,'CBTI 测试');await click(page,'QA · 模拟人格');await shot(page,`${width}-${theme}-cbti-type-detail`);await dismissModal(page);await click(page,'删除测试记录');await shot(page,`${width}-${theme}-cbti-history-delete`);await click(page,'取消');await click(page,'查看历史');await shot(page,`${width}-${theme}-cbti-history-result`);await click(page,'返回');await click(page,'人格管理');await click(page,'编辑人格');await shot(page,`${width}-${theme}-cbti-admin-edit`);state.fail=true;await page.getByRole('dialog',{name:'编辑人格',exact:true}).getByRole('button',{name:'保存',exact:true}).click();await expect(page.getByRole('dialog').last().getByRole('alert')).toContainText('模拟保存失败');await shot(page,`${width}-${theme}-cbti-admin-fail`);state.fail=false;await dismissModal(page);await click(page,'删除人格');await shot(page,`${width}-${theme}-cbti-admin-delete`);await click(page,'取消');await dismissModal(page);
+await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme:theme});const state=await setup(page,true);await page.locator('uni-tabbar').getByText('我',{exact:true}).click();await openProfileEntry(page,'CBTI 测试');await click(page,'QA · 模拟人格');await shot(page,`${width}-${theme}-cbti-type-detail`);await dismissModal(page);await click(page,'删除测试记录');await shot(page,`${width}-${theme}-cbti-history-delete`);await click(page,'取消');await click(page,'查看历史');await shot(page,`${width}-${theme}-cbti-history-result`);await click(page,'返回');await click(page,'人格管理');
+const editor = page.getByRole('region', { name: '编辑人格', exact: true });
+await click(page, '编辑人格');
+await expect(editor.getByRole('textbox', { name: '名称', exact: true })).toHaveValue('模拟人格');
+await waitForMotion(page);
+await shot(page, `${width}-${theme}-cbti-admin-edit`);
+state.fail = true;
+await editor.getByRole('button', { name: '保存', exact: true }).click();
+await expect(editor.getByRole('alert')).toContainText('模拟保存失败');
+await shot(page, `${width}-${theme}-cbti-admin-fail`);
+state.fail = false;
+await editor.getByRole('button', { name: '取消', exact: true }).click();
+await expect(page.getByRole('dialog', { name: 'CBTI 人格管理' })).toBeVisible();
+await click(page,'删除人格');await shot(page,`${width}-${theme}-cbti-admin-delete`);await click(page,'取消');await dismissModal(page);
 });
 async function nativePicker(page, locator, name) {
+  if (await locator.evaluate(node => node.classList.contains('form-field-dialog'))) {
+    const label = await locator.getAttribute('aria-label');
+    await locator.click();
+    const sheet = page.getByRole('dialog', { name: '选择' + label, exact: true });
+    await expect(sheet.getByRole('textbox', { name: '搜索' + label, exact: true })).toBeVisible();
+    await shot(page, `390-light-deep-${name}-picker`);
+    await sheet.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    return;
+  }
   const isSwitch = await locator.getAttribute('role') === 'switch';
   const previousChecked = isSwitch ? await locator.getAttribute('aria-checked') : null;
   await locator.click();
@@ -251,8 +291,23 @@ expect(errors).toEqual([]);
 test('390补漏：筛选深层picker逐个开关',async({page})=>{
 await page.setViewportSize({width:390,height:900});const errors=[];page.on('pageerror',e=>errors.push(e.message));await setup(page,true);await page.locator('uni-tabbar').getByText('我',{exact:true}).click();
 await openProfileEntry(page,'管理与配置');
-for(const [title,fields] of [['字典数据',['字典类型筛选','排序']],['用户字典管理',['字典类型筛选','状态筛选']],['反馈管理',['类型','状态']]]){await click(page,title);if(title==='反馈管理')await click(page,'筛选反馈管理');for(const field of fields){if(title==='字典数据' && field==='排序')await click(page,'排序设置');const fieldNode=page.locator(`[aria-label="${field}"]`);if(await fieldNode.count())await nativePicker(page,fieldNode,`${title}-${field}`);}if(title==='反馈管理')await click(page,'关闭筛选');await back(page);}
-await page.waitForTimeout(400);expect(errors).toEqual([]);
+for (const [title, fields] of [['字典数据', ['字典类型筛选', '排序']], ['用户字典管理', ['状态筛选']], ['反馈管理', ['类型', '状态']]]) {
+  await click(page, title);
+  if (title === '用户字典管理') {
+    const tabs = page.getByRole('group', { name: '字典分类', exact: true });
+    await expect(tabs.getByRole('button', { name: '模拟字典', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  }
+  if (title === '反馈管理') await click(page, '筛选反馈管理');
+  for (const field of fields) {
+    if (title === '字典数据' && field === '排序') await click(page, '排序设置');
+    const fieldNode = page.locator(`[aria-label="${field}"]`);
+    await expect(fieldNode).toBeVisible();
+    await nativePicker(page, fieldNode, `${title}-${field}`);
+  }
+  if (title === '反馈管理') await click(page, '关闭筛选');
+  await back(page);
+}
+await waitForMotion(page);expect(errors).toEqual([]);
 });
 test('390最终补齐：绑定说明与时迹周期视图日期时间picker',async({page})=>{
 await page.setViewportSize({width:390,height:900});const errors=[];page.on('pageerror',e=>errors.push(e.message));await setup(page,true);await page.locator('uni-tabbar').getByText('我',{exact:true}).click();await click(page,'账号绑定');await click(page,'新增绑定');await click(page,'填写说明');await expect(page.locator('.binding-hint')).toBeVisible();await shot(page,'390-light-final-binding-help-open');await click(page,'填写说明');await expect(page.locator('.binding-hint')).toHaveCount(0);await shot(page,'390-light-final-binding-help-closed');await click(page,'取消');await back(page);
