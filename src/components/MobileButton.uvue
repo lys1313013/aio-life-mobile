@@ -136,6 +136,7 @@ function activate() {
 @use '../styles/platform' as *;
 @use '../styles/typography' as *;
 @use '../styles/spacing-tokens' as *;
+@use '../styles/theme-tokens' as *;
 .mobile-button {
   position: relative;
   display: flex;
@@ -242,7 +243,7 @@ function activate() {
   border-bottom-color: #3d3f45;
 }
 .glass-action {
-  width: $space-controlMin * 2;
+  min-width: $space-modalActionMin;
   height: $space-controlMin;
   padding: 0 $space-inline;
   border-radius: 24px;
@@ -250,36 +251,45 @@ function activate() {
 .glass-label { color: #242427; }
 .glass-label-dark { color: #f6f6f8; }
 .glass-confirm { font-weight: type-weight('strong'); }
+@mixin glass-surface($dark: false) {
+  $shade: if($dark, #000, #263145);
+  $shadow: 0 $space-hairline $space-micro rgba($shade, if($dark, .32, .13));
+  background-color: rgba($theme-surface-light, if($dark, .09, .14));
+  /* #ifdef APP */
+  backdrop-filter: blur(7px);
+  border: $space-hairline solid rgba($theme-surface-light, if($dark, .14, .32));
+  box-shadow: $shadow;
+  /* #endif */
+  /* #ifdef WEB || MP-WEIXIN */
+  /* autoprefixer: ignore next */
+  -webkit-backdrop-filter: blur(7px) saturate(135%);
+  backdrop-filter: blur(7px) saturate(135%);
+  // 亮斑沿对角分布在两侧弧面，顶部只保留均匀的薄边。
+  background-image:
+    radial-gradient(ellipse at 4% 24%, rgba($theme-surface-light, if($dark, .15, .54)), transparent 40%),
+    radial-gradient(ellipse at 96% 80%, rgba($theme-surface-light, if($dark, .09, .42)), transparent 38%),
+    linear-gradient(150deg, transparent 22%, rgba($shade, .045) 60%, transparent 88%);
+  box-shadow:
+    inset 0 0 0 $space-hairline rgba($theme-surface-light, if($dark, .12, .32)),
+    inset $space-hairline 0 $space-micro rgba($theme-surface-light, if($dark, .18, .55)),
+    inset (-$space-hairline) (-$space-hairline) $space-micro rgba($theme-surface-light, if($dark, .12, .38)),
+    inset 0 (-$space-tight) $space-fieldLabel rgba($shade, if($dark, .24, .1)),
+    $shadow;
+  /* #endif */
+}
 .glass-lens {
   position: absolute;
-  top: 0; right: 0; bottom: 0; left: 0;
+  // 给投影留出空间，原生按钮仍保留完整的点击区。
+  top: $space-micro; right: $space-micro; bottom: $space-micro; left: $space-micro;
   border-radius: 24px;
-  border: $space-hairline solid rgba(64,64,72,.12);
-  border-top-color: rgba(255,255,255,.95);
-  background-color: rgba(255,255,255,.42);
-  box-shadow: 0 3px 7px -3px rgba(30,30,40,.25);
+  @include glass-surface;
 }
 .glass-pin {
   top: $space-tight; right: $space-tight; bottom: $space-tight; left: $space-tight;
 }
-.glass-primary { background-color: rgba(255,255,255,.78); }
-.glass-lens-dark {
-  background-color: rgba(255,255,255,.11);
-  border-color: rgba(255,255,255,.12);
-  border-top-color: rgba(255,255,255,.35);
-  box-shadow: 0 3px 7px -3px rgba(0,0,0,.55);
-}
-.glass-primary-dark { background-color: rgba(255,255,255,.19); }
-/* #ifdef WEB || MP-WEIXIN */
-.glass-lens {
-  background-image: linear-gradient(150deg, rgba(255,255,255,.8), transparent 48%, rgba(255,255,255,.55));
-  box-shadow: inset 1px 2px 2px white, inset -1px -2px 2px rgba(255,255,255,.92), inset 0 -5px 8px rgba(60,60,70,.1), 0 4px 9px -4px rgba(30,30,40,.28);
-}
-.glass-lens-dark {
-  background-image: linear-gradient(150deg, rgba(255,255,255,.14), transparent 45%, rgba(255,255,255,.05));
-  box-shadow: inset 1px 1px 2px rgba(255,255,255,.22), inset -1px -1px 2px rgba(255,255,255,.12), inset 0 -4px 8px rgba(0,0,0,.14), 0 4px 9px -4px rgba(0,0,0,.55);
-}
-/* #endif */
+.glass-primary { background-color: rgba($theme-surface-light, .34); }
+.glass-lens-dark { @include glass-surface(true); }
+.glass-primary-dark { background-color: rgba($theme-surface-light, .16); }
 .mobile-button-popover { padding: 0 $space-modal; }
 .mobile-button-popover-surface {
   top: calc(($space-controlMin - $space-popoverActionHeight) / 2);

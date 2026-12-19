@@ -28,7 +28,7 @@ function toggleRemark() {
 const windowWidth = ref(uni.getWindowInfo().windowWidth);
 useWindowResize(() => { windowWidth.value = uni.getWindowInfo().windowWidth; });
 const stacked = computed(() => windowWidth.value - 2 * (spacing.overlayInline + spacing.modal)
-  < spacing.modalActionMin + 4 * spacing.controlMin + 2 * spacing.inline);
+  < 3 * spacing.modalActionMin + 2 * spacing.inline);
 </script>
 
 <template>

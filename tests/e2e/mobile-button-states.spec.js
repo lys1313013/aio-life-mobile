@@ -1,8 +1,10 @@
 const { waitForMotion } = require('./support/motion');
+const { stableBox } = require('./support/geometry');
 const { test, expect } = require('./support/test');
 const { setup, id } = require('./qa-records-fixtures.js');
+const spacing = require('../../src/styles/spacing.json');
 
-for (const width of [390, 480, 768, 1440]) for (const theme of ['light', 'dark']) {
+for (const width of [320, 390, 480, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`按钮按下、禁用与保存加载保持背景及尺寸 ${width} ${theme}`, async ({ page, baseURL }, info) => {
     await page.setViewportSize({ width, height: 900 });
     // 应用浅色也在系统暗色下检查，避免框架媒体查询覆盖应用主题。
@@ -14,6 +16,19 @@ for (const width of [390, 480, 768, 1440]) for (const theme of ['light', 'dark']
     const dialog = page.getByRole('dialog', { name: '编辑闪念', exact: true });
     await expect(dialog).toBeVisible();
     await waitForMotion(page);
+    // 玻璃实际绘制在内层。保留透光、弧面反光，避免重新叠加白色上边框。
+    for (const name of ['展示到看板', '取消', '保存']) {
+      const lens = dialog.getByRole('button', { name, exact: true }).locator('.glass-lens');
+      await expect(lens).toHaveCSS('background-color', /^rgba\(/);
+      await expect(lens).toHaveCSS('backdrop-filter', /blur\(/);
+      await expect(lens).toHaveCSS('background-image', /radial-gradient/);
+      await expect(lens).toHaveCSS('box-shadow', /inset/);
+      await expect(lens).toHaveCSS('border-top-width', '0px');
+    }
+    const save = dialog.getByRole('button', { name: '保存', exact: true });
+    const remark = dialog.getByRole('button', { name: '收起备注', exact: true });
+    const [saveBox, remarkBox] = await Promise.all([stableBox(save), stableBox(remark)]);
+    expect(remarkBox.y).toBeCloseTo(saveBox.y, 0);
     const visibility = dialog.getByRole('button', { name: /^(显示|隐藏)内容$/ });
     const idle = await visibility.evaluate(node => {
       const style = getComputedStyle(node);
@@ -54,7 +69,6 @@ for (const width of [390, 480, 768, 1440]) for (const theme of ['light', 'dark']
       await readPending;
       await route.fulfill({ json: { code: 1, message: '模拟读取失败' } });
     });
-    const save = dialog.getByRole('button', { name: '保存', exact: true });
     await save.click();
     await expect(save).toBeDisabled();
     await expect(dialog.locator('.mobile-button-loading')).toBeVisible();
@@ -71,10 +85,12 @@ for (const width of [390, 480, 768, 1440]) for (const theme of ['light', 'dark']
     await expect(dialog.getByRole('alert')).toHaveText('模拟读取失败');
     const retry = dialog.getByRole('button', { name: '重新读取', exact: true });
     await expect(retry).toBeEnabled();
+    expect((await stableBox(retry)).width).toBeCloseTo(saveBox.width, 0);
     const bounds = await dialog.boundingBox();
     for (const button of await buttons.all()) {
       const rect = await button.boundingBox();
-      expect(rect.width).toBeGreaterThanOrEqual(44);
+      expect(rect.width).toBeGreaterThanOrEqual(spacing.controlMin);
+      expect(rect.height).toBeGreaterThanOrEqual(spacing.controlMin);
       expect(rect.x).toBeGreaterThanOrEqual(bounds.x);
       expect(rect.x + rect.width).toBeLessThanOrEqual(bounds.x + bounds.width);
     }
