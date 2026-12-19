@@ -14,7 +14,7 @@ import AppIcon from '../../components/AppIcon.uvue';
 import { isDark } from '../../services/theme.ts';
 import { appTextColor } from '../../services/app-layout.ts';
 import { openExternalLink } from '../../services/external-link.ts';
-import { statuses, dateTime } from '../../services/records/contracts.ts';
+import { statuses } from '../../services/records/contracts.ts';
 import { fetchVideoById, saveVideo, deleteVideo, parseVideoLink, extractVideoId } from './services/video.ts';
 import { statusLabels, clockDuration } from './services/video-display.ts';
 
@@ -76,12 +76,11 @@ function open(item = null) {
   form.value = item
     ? {
         ...item,
+        original: item,
         durationSeconds: String(item.durationSeconds || 0),
         watchedDurationSeconds: String(item.watchedDurationSeconds || 0),
         episodes: String(item.episodes || 1),
         currentEpisode: String(item.currentEpisode || 1),
-        date: (item.lastWatched || '').slice(0, 10),
-        time: (item.lastWatched || '').slice(11, 16),
       }
     : {
         title: '',
@@ -92,8 +91,6 @@ function open(item = null) {
         episodes: '1',
         currentEpisode: '1',
         status: 'not_started',
-        date: '',
-        time: '',
         notes: '',
         bvid: '',
         aid: '',
@@ -173,16 +170,26 @@ async function save() {
   saving.value = true;
   formError.value = '';
   try {
+    const original = form.value.original;
     const payload = {
       ...form.value,
-      ...extractVideoId(form.value.url),
+      ...(form.value.url === original?.url ? {} : extractVideoId(form.value.url)),
       durationSeconds: duration,
-      watchedDurationSeconds: form.value.status === 'completed' ? duration : watchedDuration,
+      watchedDurationSeconds: !original && form.value.status === 'completed' ? duration : watchedDuration,
       episodes,
       currentEpisode,
-      lastWatched: dateTime(form.value.date, form.value.time),
     };
-    if (!(await scope.wait(saveVideo(payload)))) throw new Error('保存失败');
+    let request = payload;
+    if (original) {
+      request = { id: original.id };
+      for (const key of ['title', 'url', 'cover', 'durationSeconds', 'watchedDurationSeconds', 'episodes',
+        'currentEpisode', 'status', 'notes', 'bvid', 'aid', 'description', 'ownerName', 'pagesInfo']) {
+        const initial = original[key] === '' ? null : original[key] ?? (key === 'episodes' || key === 'currentEpisode' ? 1 : null);
+        const value = payload[key] === '' ? null : payload[key] ?? null;
+        if (initial !== value) request[key] = value;
+      }
+    }
+    if (!(await scope.wait(saveVideo(request)))) throw new Error('保存失败');
     finish();
   } catch (e) {
     if (e.name !== 'PageInactiveError') formError.value = e.message;
@@ -235,10 +242,7 @@ function play(url) {
             <FormField compact stretch label="总集数" input-type="number" v-model="form.episodes" />
             <FormField compact stretch label="总时长" placeholder="00:00:00（时:分:秒）" v-model="durationInput" />
           </view>
-          <view class="ui-field-row">
-            <FormField compact stretch label="最近观看日期" kind="date" v-model="form.date" />
-            <FormField compact stretch label="最近观看时间" kind="time" v-model="form.time" />
-          </view>
+          <text v-if="form.lastWatched" class="video-field-context" :class="{ 'record-secondary-dark': isDark }">最近观看 {{ form.lastWatched }}</text>
           <FormField label="视频简介" display-label="简介" kind="textarea" v-model="form.description" />
         </view>
 

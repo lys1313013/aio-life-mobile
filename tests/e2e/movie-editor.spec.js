@@ -1,3 +1,4 @@
+const { chooseCategory } = require('./support/category-field');
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
 const { waitForMotion } = require('./support/motion');
@@ -47,7 +48,7 @@ test('观影只填片名即可加入想看，保存期间拦截重复操作', as
   const editor = await openEditor(page);
   const submit = button(editor, '加入想看');
   await expect(button(editor, '想看')).toHaveAttribute('aria-pressed', 'true');
-  await expect(editor.locator('uni-picker[aria-label="类型"] .form-field-picker-value')).toHaveText('电影');
+  await expect(editor.getByRole('button', { name: '类型', exact: true })).toHaveText('电影');
   await expect(editor.locator('.form-field')).toHaveCount(3);
   await submit.click();
   await expect(editor.getByText('请输入片名', { exact: true })).toBeVisible();
@@ -109,8 +110,7 @@ test('观影切换状态与剧集进度，补充信息和放弃填写可撤销',
   const writes = await setup(page, apiMock);
   const editor = await openEditor(page);
   await field(editor, '片名').fill('小城来信');
-  await editor.locator('uni-picker[aria-label="类型"]').click();
-  await page.locator('.uni-picker-select:visible').getByText('剧集', { exact: true }).click();
+  await chooseCategory(page, '类型', '剧集');
   await button(editor, '在看').click();
   await field(editor, '当前集数').fill('7');
   await field(editor, '总集数').fill('12');
@@ -183,7 +183,7 @@ test('观影编辑加载失败可恢复，日历互限并可清空原有评分�
   await button(editor, '保存').click();
   await expect(editor).toHaveCount(0);
   expect(reads).toBe(2);
-  expect(writes[0]).toMatchObject({ id, startDate: '2026-12-11', finishDate: null, rating: null, director: '林知夏' });
+  expect(writes[0]).toEqual({ id, startDate: '2026-12-11', finishDate: null, rating: null });
 });
 
 test('观影豆瓣导入失败保留链接，重试只更新解析到的资料', async ({ page, apiMock }) => {

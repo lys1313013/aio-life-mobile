@@ -81,3 +81,9 @@ test('豆瓣工作簿保留原样标题和长 ID，并校验日期和评分', as
     delete globalThis.__mediaXlsx
   }
 })
+
+test('个人分类编辑保留未改动的预设字段并显式清除自定义图标', async () => {
+  const { categoryChanges } = await service('exercise')
+  const row = { id: '83', dictLabel: '跑步', isEnabled: 1, color: '#f0f', icon: 'run', sortOrder: 20 }
+  assert.deepEqual(categoryChanges(row, { ...row, isEnabled: 0, icon: '' }), { id: '83', isEnabled: 0, icon: null })
+})

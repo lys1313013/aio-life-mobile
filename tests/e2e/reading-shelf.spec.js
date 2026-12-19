@@ -151,7 +151,8 @@ test('阅读书架的六本预览、榜单标识、刷新保留和分组返回',
     await expect(page).toHaveURL(/shelf=completed/);
     await expect(page.locator('.shelf-cover[role=button]:visible')).toHaveCount(10);
     await expect(page.locator('.mobile-page-scroll:visible .uni-scroll-view[style]').first()).toHaveCSS('scrollbar-width', 'none');
-    await expect(page).toHaveTitle('阅读记录');
+    await expect(page).toHaveTitle('阅读');
+    await expect(page.locator('.page-navigation:visible .navigation-title')).toHaveCount(0);
     await expect(filter).toBeHidden();
     await expect(page.getByRole('button', { name: '展开搜索', exact: true })).toBeInViewport();
     await expect(shelf.getByText('No.163', { exact: true })).toBeVisible();
@@ -172,7 +173,7 @@ test('阅读书架的六本预览、榜单标识、刷新保留和分组返回',
     await expect(page).toHaveURL(/kind=read$/);
     await expect(shelf.locator('.shelf-title')).toHaveCount(6);
     await expect(shelf.locator('.shelf-marker')).toHaveCount(6);
-    await expect(page).toHaveTitle('阅读记录');
+    await expect(page).toHaveTitle('阅读');
     await expect(filter).toBeInViewport();
     await waitForMotion(page);
     pending = new Promise(resolve => { release = resolve; });
@@ -191,3 +192,72 @@ test('阅读书架的六本预览、榜单标识、刷新保留和分组返回',
     await expect(page.locator('.shelf-book')).toHaveCount(0);
   } finally { release(); releaseCover(); }
 });
+
+test('在读每屏最多三本，左右滑动后可以编辑对应书籍', async ({ page, apiMock }, info) => {
+  const books = ['远山手记', '河流与城市的漫长对话', '花园来信', '海边的观察者'].map((title, index) => ({
+    id: String(index + 1), title, type: 1, status: 'in_progress', rankings: [],
+  }));
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'mock-reading'));
+  apiMock({
+    'GET /api/user/info': ok({ id: '1', nickname: '模拟读者' }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
+    'GET /api/creative-works/rankings': ok([]),
+    'GET /api/read-record/page': request => {
+      const status = new URL(request.url()).searchParams.get('statuses');
+      const items = books.filter(book => book.status === status);
+      return ok({ items, total: items.length });
+    },
+    'GET /api/read-record/4': ok(books[3]),
+  });
+  await page.goto('/#/pages/records/library?kind=read');
+  const shelf = page.getByRole('group', { name: '在读', exact: true });
+  const covers = shelf.getByRole('button', { name: /^编辑《/ });
+  await expect(covers).toHaveCount(4);
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const index of [0, 1, 2]) await expect(covers.nth(index)).toBeInViewport({ ratio: 0.99 });
+    await expect(covers.nth(3)).not.toBeInViewport();
+    const tops = await covers.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
+    expect(new Set(tops).size).toBe(1);
+  }
+  const touch = await page.context().newCDPSession(page);
+  const box = await covers.nth(1).boundingBox();
+  const swipe = async direction => {
+    const point = step => [{ x: box.x + box.width * (0.5 + direction * step / 4), y: box.y + box.height / 2 }];
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(0) });
+    for (let i = 1; i <= 6; i++) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(i) });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(covers.nth(direction < 0 ? 3 : 0)).toBeInViewport({ ratio: 0.99 });
+    await expect(covers.nth(direction < 0 ? 0 : 3)).not.toBeInViewport();
+  };
+  await swipe(-1);
+  await page.screenshot({ path: info.outputPath('reading-swiped.png') });
+  await swipe(1);
+  await swipe(-1);
+  await covers.nth(3).click();
+  await expect(page).toHaveURL(/read-edit\?id=4$/);
+  await expect(page.locator('[aria-label="书名"] input')).toHaveValue(books[3].title);
+});
+
+for (const [kind, title] of [['read', '我的书架'], ['movie', '我的片单']]) {
+  test(`直达 ${kind} 时导航与浏览器标题跟随菜单名称`, async ({ page, apiMock }) => {
+    const ok = data => ({ json: { code: 0, message: null, data } });
+    const menus = [
+      { menuId: '1', path: '/record/movie', title: '我的片单', icon: 'lucide:film', iconColor: null },
+      { menuId: '2', path: '/record/read', title: '我的书架', icon: 'lucide:book', iconColor: null },
+    ];
+    await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'mock-menu-titles'));
+    apiMock({
+      'GET /api/user/info': ok({ id: '1', nickname: '模拟读者' }),
+      'GET /api/auth/secondary-lock/menus': ok([]),
+      'GET /api/menu/visuals': ok({ menus, cards: {} }),
+      'GET /api/creative-works/rankings': ok([]),
+      ['GET /api/' + (kind === 'read' ? 'read-record' : 'movie') + '/page']: ok({ items: [], total: 0 }),
+    });
+    await page.goto('/#/pages/records/library?kind=' + kind);
+    await expect(page.locator('.page-navigation:visible .navigation-title')).toHaveText(title);
+    await expect(page).toHaveTitle(title);
+  });
+}

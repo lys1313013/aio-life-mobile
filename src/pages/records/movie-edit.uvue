@@ -7,6 +7,7 @@ import AttachmentField from '../../components/AttachmentField.uvue';
 import CalendarPicker from '../../components/CalendarPicker.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import FormActions from '../../components/FormActions.uvue';
+import CategoryField from '../../components/CategoryField.uvue';
 import FormField from '../../components/FormField.uvue';
 import FormSkeleton from '../../components/FormSkeleton.uvue';
 import ImagePlaceholder from '../../components/ImagePlaceholder.uvue';
@@ -193,7 +194,7 @@ async function save() {
   try {
     const payload = libraryPayload(form.value, true);
     await scope.wait(saveLibrary('movie', payload));
-    source?.saved({ id: payload.id, status: payload.status });
+    source?.saved({ id: payload.id, status: form.value.status });
     finish();
   } catch (error) {
     if (error.name !== 'PageInactiveError') formError.value = error.message;
@@ -215,7 +216,7 @@ async function remove() {
     <template #headerActions>
       <button class="movie-import" role="button" hover-class="none" aria-label="豆瓣导入"
         :aria-disabled="!form || locked" :disabled="!form || locked" @click="openPanel('link')">
-        <AppIcon name="ant-design:link-outlined" :size="18" :color="themePalette().accentColor" />
+        <AppIcon navigation name="lucide:link" :color="themePalette().accentColor" />
         <text class="movie-import-label" :class="themeClass('movie-import-label')">豆瓣导入</text>
       </button>
     </template>
@@ -273,7 +274,7 @@ async function remove() {
           <view class="movie-fields">
             <FormField label="片名" placeholder="输入片名" :required="isRequired('library', 'title')" :disabled="locked"
               :error="validateTitle && titleMissing ? '请输入片名' : ''" v-model="form.title" />
-            <FormField compact label="类型" kind="selector" :model-value="typeLabels[form.type - 1]" :options="typeLabels"
+            <CategoryField compact label="类型" :model-value="typeLabels[form.type - 1]" :options="typeLabels"
               :disabled="locked" @update:model-value="form.type = typeLabels.indexOf($event) + 1" />
           </view>
         </view>

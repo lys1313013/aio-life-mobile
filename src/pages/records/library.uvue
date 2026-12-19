@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useMenuPageTitle } from '../../services/menu-access.ts';
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import Top250Badge from "./components/Top250Badge.uvue";
 import ReadingShelf from './components/ReadingShelf.uvue';
@@ -40,7 +41,9 @@ import {
   importDouban,
 } from './services/media.ts';
 const kind = ref<'read' | 'movie'>('movie'),
-  title = computed(() => (kind.value === 'movie' ? '观影' : '阅读记录'));
+  recordLabel = computed(() => (kind.value === 'movie' ? '观影' : '阅读记录'));
+const menuTitle = useMenuPageTitle();
+const title = computed(() => menuTitle.value || (kind.value === 'movie' ? '观影' : '阅读'));
 const movieTypes = ['电影', '剧集', '动漫', '纪录片', '其他'];
 const movieStatuses = [
   { status: 'in_progress', label: '进行中' },
@@ -487,14 +490,14 @@ async function submitImport() {
 </script>
 <template>
   <view class="library-shell">
-    <PageSearch v-model="searchDraft" v-model:open="searchOpen" :title="title" :label="'搜索' + title"
+    <PageSearch v-model="searchDraft" v-model:open="searchOpen" local-title :title="activeShelf ? '' : title" :label="'搜索' + recordLabel"
       :content-min-width="spacing.controlMin" :actions-min-width="activeShelf ? 0 : spacing.controlMin * 2" back manual :active="!!keyword" :loading="currentList.loading"
       @search="submitSearch" @dismiss="searchDraft = keyword" @layout="moviePager?.measure()" @back="uni.navigateBack()">
       <template v-if="!activeShelf" #actions>
-        <MobileButton label="豆瓣导入" icon="ant-design:upload-outlined" variant="ghost" @click="openImport" />
+        <MobileButton navigation label="豆瓣导入" icon="lucide:upload" variant="ghost" @click="openImport" />
       </template>
       <template #trailing-actions>
-        <FilterTrigger v-if="!activeShelf" :label="'筛选' + title" :open="filtersOpen" :active="hasFilters" @click="openFilters" />
+        <FilterTrigger navigation v-if="!activeShelf" :label="'筛选' + recordLabel" :open="filtersOpen" :active="hasFilters" @click="openFilters" />
       </template>
     </PageSearch>
     <view class="library-scroll-region">
@@ -662,7 +665,7 @@ async function submitImport() {
       </AdaptiveModal></ModalMotion> </view
     ><template #fixed
       ><FloatingActionButton
-        :label="'新增' + title"
+        :label="'新增' + recordLabel"
         @click="open()" /></template
       ></MobilePage>
     </view>

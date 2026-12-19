@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import ReadingShelfTrack from './ReadingShelfTrack.uvue'
 import Top250Badge from './Top250Badge.uvue'
 import LibraryCover from '../../../components/LibraryCover.uvue'
 import AppIcon from '../../../components/AppIcon.uvue'
@@ -50,7 +51,7 @@ function rankingDescription(rankings: Array<{ name: string; rank: number | null 
         <AppIcon name="ant-design:right-outlined" :size="14" />
       </button>
     </view>
-    <view class="shelf-grid" :class="{ 'shelf-featured': featured }">
+    <ReadingShelfTrack :featured="featured">
       <view v-for="book in books" :key="book.id" class="shelf-book"
         :class="{ 'shelf-feature': featured, 'shelf-row': !featured }" @click="!loading && emit('open', book)">
         <template v-if="timeline">
@@ -89,7 +90,7 @@ function rankingDescription(rankings: Array<{ name: string; rank: number | null 
           </view>
         </view>
       </view>
-    </view>
+    </ReadingShelfTrack>
   </view>
 </template>
 
@@ -109,18 +110,13 @@ function rankingDescription(rankings: Array<{ name: string; rank: number | null 
   background-color: transparent; border: 0; @include borderless-button;
 }
 .shelf-more-label { @include type-style('label'); color: $text-secondary-light; }
-.shelf-grid { flex-direction: column; }
-.shelf-featured { flex-direction: row; flex-wrap: wrap; gap: $space-inline; }
 .shelf-book { min-width: 0; align-items: center; }
-.shelf-feature { width: calc((100% - #{$space-inline * 2}) / 3); gap: $space-inline; }
+.shelf-feature { flex-shrink: 0; width: calc((100% - #{$space-inline * 2}) / 3); gap: $space-inline; }
 .shelf-row { flex-direction: row; gap: $space-section; }
 // 封面统一 3:4。宽屏限制单本宽度，避免三本书占满整屏。
 .shelf-cover { width: 54px; margin: $space-detail 0; flex-shrink: 0; position: relative; border-radius: 4px; overflow: hidden; }
 .shelf-large-cover { width: 88%; height: 0; margin: 0; padding-top: 88% * math.div(4, 3); border-radius: 6px; }
 .shelf-small-cover { width: 45px; height: 60px; }
-@media (min-width: 540px) {
-  .shelf-feature { width: 156px; }
-}
 .shelf-caption { width: 100%; align-items: center; }
 .shelf-feature-loading {
   width: 100%; justify-content: center;
@@ -157,6 +153,7 @@ function rankingDescription(rankings: Array<{ name: string; rank: number | null 
 .shelf-text-dark { color: #eeeeef; }
 .shelf-secondary-dark { color: $text-secondary-dark; }
 /* #ifdef WEB */
+.shelf-feature { scroll-snap-align: start; }
 .shelf-cover:focus-visible, .shelf-all:focus-visible { outline: 2px solid #427bea; outline-offset: $space-micro; }
 /* #endif */
 </style>

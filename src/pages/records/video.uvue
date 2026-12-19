@@ -7,7 +7,6 @@ import { useAppLayout } from '../../services/app-layout.ts'
 
 import VideoCover from './components/VideoCover.uvue';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
-import AppIcon from '../../components/AppIcon.uvue';
 import { computed, ref, onUnmounted, watch } from 'vue';
 import { onLoad, onShow, onHide } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';

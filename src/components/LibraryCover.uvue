@@ -51,10 +51,13 @@ function imageError() {
       @load="imageLoad"
       @error="imageError"
     />
-    <ImagePlaceholder v-if="loading || !source || failed" :loading="loading" :failed="failed" :retryable="!tiny" @retry="load"><view class="library-cover-fallback" :class="{ 'library-cover-compact': compact }">
-      <AppIcon :name="kind === 'movie' ? 'lucide:clapperboard' : 'lucide:book-open'" :size="28" color="#8b8f99" />
-      <text v-if="!compact" class="library-cover-title">{{ title }}</text>
-    </view></ImagePlaceholder>
+    <ImagePlaceholder v-if="loading || !source || failed" :loading="loading" :failed="failed" :retryable="!tiny" @retry="load">
+      <template #failed><text v-if="!compact" class="library-cover-title">{{ title }}</text></template>
+      <view class="library-cover-fallback" :class="{ 'library-cover-compact': compact }">
+        <AppIcon :name="kind === 'movie' ? 'lucide:clapperboard' : 'lucide:book-open'" :size="28" color="#8b8f99" />
+        <text v-if="!compact" class="library-cover-title">{{ title }}</text>
+      </view>
+    </ImagePlaceholder>
   </view>
 </template>
 <style scoped lang="scss">

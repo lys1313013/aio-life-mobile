@@ -9,6 +9,25 @@ const cover = fs.readFileSync(
   require('node:path').join(__dirname, '../..', 'src/static/book.png'),
 );
 const coverKey = index => '6256d79c-07ba-499c-82f6-' + String(index).padStart(12, '0');
+async function expectNavigationIcon(button, color) {
+  const image = button.locator('.category-icon-image');
+  await expect(image).toBeVisible();
+  await expect.poll(() => image.evaluate(container => {
+    const img = container.querySelector('img');
+    if (!img?.complete || !img.naturalWidth) return null;
+    const svg = new DOMParser().parseFromString(atob(img.src.split(',')[1]), 'image/svg+xml');
+    const stroke = svg.querySelector('[stroke-width]');
+    const box = container.getBoundingClientRect();
+    return {
+      size: [box.width, box.height],
+      color: stroke?.getAttribute('stroke'),
+      width: Number(stroke?.getAttribute('stroke-width')) * box.width / svg.documentElement.viewBox.baseVal.width,
+    };
+  })).toEqual({ size: [20, 20], color, width: expect.closeTo(1.5, 2) });
+  const box = await button.boundingBox();
+  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(spacing.controlMin);
+}
+
 async function library(page, kind) {
   const state = await setup(page);
   state.movies = Array.from({ length: 9 }, (_, i) => ({
@@ -56,7 +75,7 @@ async function library(page, kind) {
   await page.goto('/#/pages/records/library?kind=' + kind);
   await page.reload();
   await expect(page.getByRole('button', { name: kind === 'movie' ? '编辑记录' : /^编辑《/ })).toHaveCount(9);
-  const title = kind === 'movie' ? '观影' : '阅读记录';
+  const title = kind === 'movie' ? '观影' : '阅读';
   await expect(page.getByText(title, { exact: true })).toBeVisible();
   await expect(page).toHaveTitle(title);
   return state;
@@ -171,6 +190,13 @@ for (const kind of ['movie', 'read'])
         const searchButton = page.getByRole('button', { name: '展开搜索', exact: true });
         const search = await searchButton.boundingBox();
         const filter = page.getByRole('button', { name: kind === 'movie' ? '筛选观影' : '筛选阅读记录', exact: true });
+        const header = page.locator('.page-navigation');
+        for (const button of [
+          header.getByRole('button', { name: '返回', exact: true }),
+          header.getByRole('button', { name: '豆瓣导入', exact: true }),
+          filter,
+          searchButton,
+        ]) await expectNavigationIcon(button, palette[theme].navigationIconColor);
         const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
         await expect(filter).toHaveAttribute('aria-expanded', 'false');
         await expect(sheet).toBeHidden();
@@ -207,7 +233,7 @@ for (const kind of ['movie', 'read'])
           .getByRole('button', { name: kind === 'movie' ? '编辑记录' : '编辑《' + state.movies[0].title + '》', exact: true })
           .first()
           .click();
-        const editor = kind === 'read' ? page.locator('.read-edit-page') : page.getByRole('region', { name: '编辑观影' });
+        const editor = page.getByRole('region', { name: kind === 'read' ? '编辑阅读记录' : '编辑观影', exact: true });
         await expect(editor).toBeVisible();
         await expect(editor.locator('.navigation-title')).toHaveCount(0);
         if (kind === 'read') await expect(page).toHaveURL(/read-edit\?id=/);
@@ -221,7 +247,7 @@ for (const kind of ['movie', 'read'])
             exact: true,
           })
           .click();
-        const createEditor = kind === 'read' ? editor : page.getByRole('region', { name: '新增观影', exact: true });
+        const createEditor = page.getByRole('region', { name: kind === 'read' ? '新增阅读记录' : '新增观影', exact: true });
         await expect(createEditor).toBeVisible();
         await expect(createEditor.locator('.navigation-title')).toHaveText('新增');
         await expect(page).toHaveURL(kind === 'read' ? /read-edit$/ : /movie-edit$/);
@@ -234,7 +260,7 @@ for (const kind of ['movie', 'read'])
   test(`编辑恢复、删除和筛选 ${kind}`, async ({ page }, info) => {
     await page.setViewportSize({ width: 390, height: 900 });
     const state = await library(page, kind);
-    const editor = kind === 'read' ? page.locator('.read-edit-page') : page.getByRole('region', { name: '编辑观影' });
+    const editor = page.getByRole('region', { name: kind === 'read' ? '编辑阅读记录' : '编辑观影', exact: true });
     await page
       .getByRole('button', { name: kind === 'movie' ? '编辑记录' : '编辑《' + state.movies[0].title + '》', exact: true })
       .first()
@@ -246,7 +272,8 @@ for (const kind of ['movie', 'read'])
     state.fail = false;
     await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(editor).toHaveCount(0);
-    expect(state.writes.at(-1).body.fileId).toBe(coverKey(0));
+    expect(state.writes.at(-1).body).not.toHaveProperty('fileId');
+    expect(state.movies[0].fileId).toBe(coverKey(0));
     expect(state.writes.at(-1).body).not.toHaveProperty('doubanSubjectId');
     expect(state.movies[0].doubanSubjectId).toBe('9223372036854775806');
     expect(state.writes.at(-1).body.id).toBe(id);
@@ -267,6 +294,7 @@ for (const kind of ['movie', 'read'])
     expect(state.writes.at(-1).method).toBe('DELETE');
     const base = kind === 'movie' ? '/movie/page' : '/read-record/page';
     await page.getByRole('button', { name: '展开搜索', exact: true }).click();
+    await expectNavigationIcon(page.getByRole('button', { name: '提交搜索', exact: true }), palette.light.navigationIconColor);
     const searchInput = page.locator(kind === 'movie' ? '[aria-label="搜索观影"] input' : '[aria-label="搜索阅读记录"] input');
     await searchInput.fill('模拟搜索');
     const search = page.waitForRequest(
@@ -318,6 +346,7 @@ for (const kind of ['movie', 'read'])
     expect(query.get('rankingListId')).toBe('12');
     await expect(page.locator('[role="dialog"][aria-label="筛选"]')).toHaveCount(0);
     await expect(filter).toHaveAttribute('aria-description', '已启用筛选');
+    await expectNavigationIcon(filter, palette.light.accentColor);
     await page.screenshot({ path: info.outputPath('library-filter-active.png') });
 
     await filter.click();

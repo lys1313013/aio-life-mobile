@@ -58,8 +58,7 @@ test('视频更新集数保留折叠数据，保存失败可重试', async ({ pa
   await expect(page.locator('input[aria-label="当前集数"]')).toHaveValue('2');
   await page.getByRole('button', { name: '更多信息', exact: true }).click();
   await expect(page.locator('input[aria-label="UP主"]')).toHaveValue(original.ownerName);
-  await expect(page.locator('.form-field').filter({ hasText: '最近观看日期' })).toContainText('2026-10-20');
-  await expect(page.locator('.form-field').filter({ hasText: '最近观看时间' })).toContainText('20:30');
+  await expect(page.getByText('最近观看 2026-10-20 20:30:00', { exact: true })).toBeVisible();
   state.fail = false;
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.locator('.record-edit-page')).toHaveCount(0);
@@ -69,7 +68,8 @@ test('视频更新集数保留折叠数据，保存失败可重试', async ({ pa
   const writes = state.writes.filter(write => write.path.startsWith('/api/b-video/'));
   expect(writes).toHaveLength(2);
   expect(writes[1].path).toBe('/api/b-video/' + original.id);
-  expect(writes[1].body).toMatchObject({ currentEpisode: 2, watchedDurationSeconds: 50,
+  expect(writes[1].body).toEqual({ currentEpisode: 2, watchedDurationSeconds: 50 });
+  expect(state.video[0]).toMatchObject({
     cover: original.cover, ownerName: original.ownerName,
     description: original.description, pagesInfo: original.pagesInfo,
     durationSeconds: original.durationSeconds, episodes: original.episodes,

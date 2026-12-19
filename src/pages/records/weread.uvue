@@ -13,12 +13,14 @@ import { onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
+import CategoryField from '../../components/CategoryField.uvue';
 import FormField from '../../components/FormField.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import PageState from '../../components/PageState.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import MetricCard from '../../components/MetricCard.uvue';
-import WereadBarChart from '../../components/WereadBarChart.uvue';
+import BarChart from '../../components/BarChart.uvue';
+import { readingBars } from '../../services/weread-chart.ts';
 import { wereadTrend } from './services/weread-trend.ts';
 import { isDark, themeClass } from '../../services/theme.ts';
 import { session } from '../../services/session.ts';
@@ -203,6 +205,7 @@ onShow(() => {
   if (selectedBook.value && !notesReady.value && !notesLoading.value) void selectNotebook(selectedBook.value);
 });
 const notebooks = computed(() => snapshot.value?.notebooks?.books || []);
+const notebookOptions = computed(() => notebooks.value.map(item => ({ id: item.bookId, name: item.book.title })));
 const notesReady = computed(() => !!session.token && loadedBookOwner.value === session.token && !!selectedBook.value && loadedBook.value === selectedBook.value);
 const notebookMap = computed(() => new Map<string, any>(notebooks.value.map((notebook) => [notebook.bookId, notebook])));
 const books = computed(() =>
@@ -250,6 +253,7 @@ const readingMetrics = computed(() => {
   ];
 });
 const trend = computed(() => wereadTrend(stats.value.readTimes, mode.value, date.value));
+const trendBars = computed(() => readingBars(trend.value));
 const trendPeriod = computed(() => mode.value === '累计' ? '累计' : mode.value + ':' + date.value);
 const trendEmpty = computed(() => !trend.value.some(point => point.seconds > 0));
 const trendLabelEvery = computed(() => mode.value === '月' ? 7 : Math.max(1, Math.ceil(trend.value.length / 12)));
@@ -500,7 +504,7 @@ function openLink(url) {
                   </view>
                 </view>
                 <view class="dashboard-placeholder-shape placeholder-chart-title" :class="themeClass('dashboard-placeholder-shape')" />
-                <WereadBarChart period-key="loading" :height="readingPlotHeight" :skeleton-bars="mode === '周' ? 7 : mode === '月' ? 31 : 12"
+                <BarChart period-key="loading" :height="readingPlotHeight" :skeleton-bars="mode === '周' ? 7 : mode === '月' ? 31 : 12"
                   :weekly="mode === '周'" :label-every="mode === '月' ? 7 : 1" />
               </view>
               <view class="card dashboard-ranking ui-pad-card" :class="{ 'card-dark': isDark }">
@@ -560,7 +564,7 @@ function openLink(url) {
                   </view>
                 </view>
                 <text class="dashboard-trend-title" :style="appTextColor()">阅读时长分布</text>
-                <WereadBarChart :period-key="trendPeriod" :height="readingPlotHeight" :points="trend" label="各时段阅读时长"
+                <BarChart :period-key="trendPeriod" :height="readingPlotHeight" :points="trendBars" label="各时段阅读时长"
                   :weekly="mode === '周'" :label-every="trendLabelEvery" :empty-text="trendEmpty ? '暂无阅读趋势' : ''"
                   :updating="statsLoading || syncing" reserve-tip-space />
               </view>
@@ -628,15 +632,8 @@ function openLink(url) {
             <PageState v-else empty empty-text="没有匹配的图书" />
           </view>
           <view v-else-if="wereadTab.label === '阅读笔记'"
-            ><FormField
-              label="笔记本"
-              kind="selector"
-              :model-value="notebooks.find((n) => n.bookId === selectedBook)?.book.title || ''"
-              :options="notebooks.map((n) => n.book.title)"
-              @update:model-value="
-                selectNotebook(notebooks.find((n) => n.book.title === $event)?.bookId || '')
-              "
-            /><view class="toolbar ui-row ui-section"
+            ><CategoryField label="笔记本" :model-value="selectedBook" :options="notebookOptions"
+              @update:model-value="selectNotebook" /><view class="toolbar ui-row ui-section"
               ><FormField compact stretch
                 label="笔记类型"
                 kind="selector"

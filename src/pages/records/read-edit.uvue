@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, provide, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import AppIcon from '../../components/AppIcon.uvue';
 import AttachmentField from '../../components/AttachmentField.uvue';
@@ -10,9 +10,7 @@ import FormSkeleton from '../../components/FormSkeleton.uvue';
 import ImagePlaceholder from '../../components/ImagePlaceholder.uvue';
 import LibraryCover from '../../components/LibraryCover.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
-import MobilePage from '../../components/MobilePage.uvue';
-import PageHeader from '../../components/PageHeader.uvue';
-import PageState from '../../components/PageState.uvue';
+import RecordEditPage from '../../components/RecordEditPage.uvue';
 import { request } from '../../services/api.ts';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { statuses } from '../../services/records/contracts.ts';
@@ -21,8 +19,6 @@ import { createRecordScope } from '../../services/records/page-scope.ts';
 import { session } from '../../services/session.ts';
 import { isDark, themeClass } from '../../services/theme.ts';
 import { deleteLibrary, fetchLibraryDetail, parseDouban, saveLibrary } from './services/media.ts';
-
-provide('filled-page-form', true);
 
 const id = ref('');
 const title = computed(() => id.value ? '编辑阅读记录' : '新增阅读记录');
@@ -166,126 +162,118 @@ function finish() {
 </script>
 
 <template>
-  <view class="read-edit-page" :class="themeClass('read-edit-page')">
-    <PageHeader :title="id ? '' : '新增'" back paper @back="cancel" />
-    <MobilePage refresh-disabled paper>
-      <view class="ui-page-body">
-        <PageState :loading="loading" :error="loadError" :has-content="!!form" @retry="load">
-          <template #loading>
-            <view class="read-layout">
-              <FormSkeleton :rows="['control']" :actions="false" label="正在加载豆瓣链接" />
-              <view class="read-columns">
-                <view class="read-column">
-                  <view class="read-identity ui-row">
-                    <view class="read-cover read-cover-skeleton"><ImagePlaceholder loading /></view>
-                    <view class="read-identity-fields">
-                      <FormSkeleton :rows="['field', 'field']" :actions="false" label="正在加载记录详情" />
-                    </view>
-                  </view>
-                </view>
-                <view class="read-column">
-                  <FormSkeleton :rows="['controls']" :actions="false" label="正在加载阅读状态" />
-                  <view class="read-progress">
-                    <FormSkeleton :rows="['control', 'pair', 'pair', 'textarea']" :actions="false" label="正在加载阅读进度和书评" />
-                  </view>
-                </view>
-              </view>
-            </view>
-          </template>
-          <view v-if="form" class="read-layout" role="region" :aria-label="title">
-            <view>
-              <FormField hide-label compact label="豆瓣链接">
-                <view class="read-link-row" :class="themeClass('read-link-row')">
-                  <AppIcon name="ant-design:link-outlined" :size="18" :color="isDark ? '#b2b5bf' : '#676b77'" />
-                  <input class="read-link-input" :class="themeClass('read-link-input')" aria-label="豆瓣链接" placeholder="粘贴豆瓣链接"
-                    :value="form.url" :disabled="locked" @input="form.url = $event.detail.value" />
-                  <MobileButton label="解析豆瓣链接" variant="ghost" :loading="parsing"
-                    :disabled="locked || !form.url?.trim()" @click="parse">
-                    <text class="read-link-action" :class="themeClass('read-link-action')">解析</text>
-                  </MobileButton>
-                </view>
-              </FormField>
-              <text v-if="linkError" class="read-edit-error ui-mt-sm" :class="themeClass('read-edit-error')" role="alert">{{ linkError }}</text>
-            </view>
-            <view class="read-columns">
-              <view class="read-column">
-                <view class="read-identity ui-row">
-                  <view class="read-cover">
-                    <AttachmentField :files="form.files" :cover-fallback="form.coverImgUrl" cover images-only :max-count="1" upload-path="/file/upload"
-                      :form-data="{ bizType: 'read_cover' }" :disabled="locked"
-                      @update:files="setLibraryCover(form, $event)" @busy-change="attachmentBusy = $event">
-                      <template #emptyCover>
-                        <view class="read-cover-art" aria-hidden="true">
-                          <LibraryCover file-id="" url="" title="" kind="read" compact tiny />
-                        </view>
-                        <view class="read-cover-caption"><AppIcon name="ant-design:plus-outlined" :size="14" color="#ffffff" /><text class="read-cover-caption-text">添加封面</text></view>
-                      </template>
-                      <template v-if="!form.fileId && form.coverImgUrl" #coverPreview>
-                        <view class="library-external-cover">
-                          <LibraryCover file-id="" :url="form.coverImgUrl" :title="form.title" kind="read" compact />
-                        </view>
-                      </template>
-                    </AttachmentField>
-                    <MobileButton v-if="form.retryCoverWorkId && !form.fileId" label="重试封面" variant="ghost"
-                      :loading="retryingCover" :disabled="locked" @click="retryCover" />
-                  </view>
-                  <view class="read-identity-fields">
-                    <FormField :compact="!book" :required="isRequired('library', 'title')" :label="titleLabel"
-                      :placeholder="'输入' + titleLabel" :error="titleError" :focus="validateTitle" :disabled="locked" v-model="form.title" />
-                    <FormField v-if="book" compact label="作者" placeholder="输入作者" :disabled="locked" v-model="form.author" />
-                  </view>
-                </view>
-                <view v-if="form.publication || form.rating || form.markedDate" class="ui-gap-sm">
-                  <text v-if="form.publication" class="read-label" :class="themeClass('read-label')">出版信息 · {{ form.publication }}</text>
-                  <text v-if="form.rating" class="read-label" :class="themeClass('read-label')">个人评分 · {{ form.rating }}/5</text>
-                  <text v-if="form.markedDate" class="read-label" :class="themeClass('read-label')">豆瓣标记日期 · {{ form.markedDate }}</text>
-                </view>
-                <text v-if="coverError" class="read-edit-error ui-section" :class="themeClass('read-edit-error')" role="alert">{{ coverError }}</text>
-              </view>
-              <view class="read-column">
-                <view class="read-status" role="group" aria-label="阅读状态">
-                  <text class="read-label" :class="themeClass('read-label')">状态</text>
-                  <button v-for="(status, index) in statuses" :key="status" hover-class="none" role="button"
-                    class="read-status-option"
-                    :aria-label="statusLabels[index]" :aria-pressed="status === form.status" :disabled="locked" @click="selectStatus(status)">
-                    <text class="read-status-label" :class="[themeClass('read-status-label'), { 'read-status-selected': status === form.status, 'read-status-selected-dark': status === form.status && isDark }]">{{ statusLabels[index] }}</text>
-                    <view v-if="status === form.status" class="read-status-mark" :class="themeClass('read-status-mark')" aria-hidden="true" />
-                  </button>
-                </view>
-                <view class="read-progress">
-                  <button hover-class="none" class="read-disclosure" role="button" aria-label="阅读进度" :aria-expanded="progressOpen"
-                    :disabled="locked" @click="progressOverride = !progressOpen">
-                    <text class="read-label" :class="themeClass('read-label')">阅读进度</text>
-                    <text v-if="percent != null" class="read-percent" :class="themeClass('read-percent')">{{ percent }}%</text>
-                    <AppIcon :name="progressOpen ? 'ant-design:up-outlined' : 'lucide:chevron-down'" :size="16" />
-                  </button>
-                  <view v-if="progressOpen" class="read-progress-fields">
-                    <view class="ui-field-row">
-                      <FormField compact stretch :label="book ? '已读页数' : '当前进度'" input-type="number" placeholder="0"
-                        :model-value="form.currentProgress || ''" :disabled="locked" @update:model-value="form.currentProgress = $event" />
-                      <FormField compact stretch :label="book ? '总页数' : '总进度'" input-type="number" placeholder="0"
-                        :model-value="form.totalProgress || ''" :disabled="locked" @update:model-value="form.totalProgress = $event" />
-                    </view>
-                    <view class="ui-field-row">
-                      <FormField compact stretch label="开始日期" kind="date" :disabled="locked"
-                        :model-value="form.startDate || ''" @update:model-value="form.startDate = $event || null" />
-                      <FormField v-if="showFinishDate" compact stretch label="完成日期" kind="date" :disabled="locked"
-                        :model-value="form.finishDate || ''" @update:model-value="form.finishDate = $event || null" />
-                    </view>
-                  </view>
-                </view>
-                <FormField compact label="书评" kind="textarea" placeholder="写下阅读感受…"
-                  :disabled="locked" v-model="form.remark" />
+  <RecordEditPage :title="title" :editing="!!id" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
+    loading-actions-label="正在加载阅读操作" @back="cancel" @retry="load">
+    <template #loading>
+      <view class="read-layout">
+        <FormSkeleton :rows="['control']" :actions="false" label="正在加载豆瓣链接" />
+        <view class="read-columns">
+          <view class="read-column">
+            <view class="read-identity ui-row">
+              <view class="read-cover read-cover-skeleton"><ImagePlaceholder loading /></view>
+              <view class="read-identity-fields">
+                <FormSkeleton :rows="['field', 'field']" :actions="false" label="正在加载记录详情" />
               </view>
             </view>
           </view>
-        </PageState>
+          <view class="read-column">
+            <FormSkeleton :rows="['controls']" :actions="false" label="正在加载阅读状态" />
+            <view class="read-progress">
+              <FormSkeleton :rows="['control', 'pair', 'pair', 'textarea']" :actions="false" label="正在加载阅读进度和书评" />
+            </view>
+          </view>
+        </view>
       </view>
-    </MobilePage>
-    <view v-if="form || loading" class="read-edit-footer ui-page-inset" :class="themeClass('read-edit-footer')">
-      <text v-if="formError" class="read-edit-error ui-mb-sm" :class="themeClass('read-edit-error')" role="alert">{{ formError }}</text>
-      <FormSkeleton v-if="loading" :rows="[]" :footer="false" label="正在加载阅读操作" />
-      <FormActions v-else-if="form">
+    </template>
+    <view v-if="form" class="read-layout">
+      <view>
+        <FormField hide-label compact label="豆瓣链接">
+          <view class="read-link-row" :class="themeClass('read-link-row')">
+            <AppIcon name="ant-design:link-outlined" :size="18" :color="isDark ? '#b2b5bf' : '#676b77'" />
+            <input class="read-link-input" :class="themeClass('read-link-input')" aria-label="豆瓣链接" placeholder="粘贴豆瓣链接"
+              :value="form.url" :disabled="locked" @input="form.url = $event.detail.value" />
+            <MobileButton label="解析豆瓣链接" variant="ghost" :loading="parsing"
+              :disabled="locked || !form.url?.trim()" @click="parse">
+              <text class="read-link-action" :class="themeClass('read-link-action')">解析</text>
+            </MobileButton>
+          </view>
+        </FormField>
+        <text v-if="linkError" class="read-edit-error ui-mt-sm" :class="themeClass('read-edit-error')" role="alert">{{ linkError }}</text>
+      </view>
+      <view class="read-columns">
+        <view class="read-column">
+          <view class="read-identity ui-row">
+            <view class="read-cover">
+              <AttachmentField :files="form.files" :cover-fallback="form.coverImgUrl" cover images-only :max-count="1" upload-path="/file/upload"
+                :form-data="{ bizType: 'read_cover' }" :disabled="locked"
+                @update:files="setLibraryCover(form, $event)" @busy-change="attachmentBusy = $event">
+                <template #emptyCover>
+                  <view class="read-cover-art" aria-hidden="true">
+                    <LibraryCover file-id="" url="" title="" kind="read" compact tiny />
+                  </view>
+                  <view class="read-cover-caption"><AppIcon name="ant-design:plus-outlined" :size="14" color="#ffffff" /><text class="read-cover-caption-text">添加封面</text></view>
+                </template>
+                <template v-if="!form.fileId && form.coverImgUrl" #coverPreview>
+                  <view class="library-external-cover">
+                    <LibraryCover file-id="" :url="form.coverImgUrl" :title="form.title" kind="read" compact />
+                  </view>
+                </template>
+              </AttachmentField>
+              <MobileButton v-if="form.retryCoverWorkId && !form.fileId" label="重试封面" variant="ghost"
+                :loading="retryingCover" :disabled="locked" @click="retryCover" />
+            </view>
+            <view class="read-identity-fields">
+              <FormField :compact="!book" :required="isRequired('library', 'title')" :label="titleLabel"
+                :placeholder="'输入' + titleLabel" :error="titleError" :focus="validateTitle" :disabled="locked" v-model="form.title" />
+              <FormField v-if="book" compact label="作者" placeholder="输入作者" :disabled="locked" v-model="form.author" />
+            </view>
+          </view>
+          <view v-if="form.publication || form.rating || form.markedDate" class="ui-gap-sm">
+            <text v-if="form.publication" class="read-label" :class="themeClass('read-label')">出版信息 · {{ form.publication }}</text>
+            <text v-if="form.rating" class="read-label" :class="themeClass('read-label')">个人评分 · {{ form.rating }}/5</text>
+            <text v-if="form.markedDate" class="read-label" :class="themeClass('read-label')">豆瓣标记日期 · {{ form.markedDate }}</text>
+          </view>
+          <text v-if="coverError" class="read-edit-error ui-section" :class="themeClass('read-edit-error')" role="alert">{{ coverError }}</text>
+        </view>
+        <view class="read-column">
+          <view class="read-status" role="group" aria-label="阅读状态">
+            <text class="read-label" :class="themeClass('read-label')">状态</text>
+            <button v-for="(status, index) in statuses" :key="status" hover-class="none" role="button"
+              class="read-status-option"
+              :aria-label="statusLabels[index]" :aria-pressed="status === form.status" :disabled="locked" @click="selectStatus(status)">
+              <text class="read-status-label" :class="[themeClass('read-status-label'), { 'read-status-selected': status === form.status, 'read-status-selected-dark': status === form.status && isDark }]">{{ statusLabels[index] }}</text>
+              <view v-if="status === form.status" class="read-status-mark" :class="themeClass('read-status-mark')" aria-hidden="true" />
+            </button>
+          </view>
+          <view class="read-progress">
+            <button hover-class="none" class="read-disclosure" role="button" aria-label="阅读进度" :aria-expanded="progressOpen"
+              :disabled="locked" @click="progressOverride = !progressOpen">
+              <text class="read-label" :class="themeClass('read-label')">阅读进度</text>
+              <text v-if="percent != null" class="read-percent" :class="themeClass('read-percent')">{{ percent }}%</text>
+              <AppIcon :name="progressOpen ? 'ant-design:up-outlined' : 'lucide:chevron-down'" :size="16" />
+            </button>
+            <view v-if="progressOpen" class="read-progress-fields">
+              <view class="ui-field-row">
+                <FormField compact stretch :label="book ? '已读页数' : '当前进度'" input-type="number" placeholder="0"
+                  :model-value="form.currentProgress || ''" :disabled="locked" @update:model-value="form.currentProgress = $event" />
+                <FormField compact stretch :label="book ? '总页数' : '总进度'" input-type="number" placeholder="0"
+                  :model-value="form.totalProgress || ''" :disabled="locked" @update:model-value="form.totalProgress = $event" />
+              </view>
+              <view class="ui-field-row">
+                <FormField compact stretch label="开始日期" kind="date" :disabled="locked"
+                  :model-value="form.startDate || ''" @update:model-value="form.startDate = $event || null" />
+                <FormField v-if="showFinishDate" compact stretch label="完成日期" kind="date" :disabled="locked"
+                  :model-value="form.finishDate || ''" @update:model-value="form.finishDate = $event || null" />
+              </view>
+            </view>
+          </view>
+          <FormField compact label="书评" kind="textarea" placeholder="写下阅读感受…"
+            :disabled="locked" v-model="form.remark" />
+        </view>
+      </view>
+    </view>
+    <template #actions>
+      <FormActions v-if="form">
         <template #secondary>
           <ConfirmAction v-if="id" label="删除记录" :message="'确定删除“' + form.title + '”？'"
             :action="remove" :trigger-disabled="locked" @success="finish" />
@@ -294,19 +282,16 @@ function finish() {
         <MobileButton pill :label="finished ? '完成' : '保存'" :loading="saving"
           :disabled="deleting || parsing || attachmentBusy || retryingCover" @click="save" />
       </FormActions>
-    </view>
-  </view>
+    </template>
+  </RecordEditPage>
 </template>
 
 <style scoped lang="scss">
 @use '../../styles/platform' as *;
 @use '../../styles/form-control' as form-control;
-@use '../../styles/theme-tokens' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-.read-edit-page { display: flex; flex-direction: column; height: 100%; min-height: 0; background-color: $theme-surface-light; }
-.read-edit-page-dark { background-color: $theme-page-dark; }
 .read-identity-fields { flex: 1; min-width: 0; }
 .read-cover { width: 100px; flex-shrink: 0; }
 // 与附件封面的 2:3 展示区域等高。
@@ -339,8 +324,6 @@ function finish() {
 .read-percent { margin-left: auto; color: #484b55; @include type-style('metric-inline'); }
 .read-percent-dark { color: #c5c7d1; }
 .read-progress-fields { margin-top: $space-inline; }
-.read-edit-footer { flex-shrink: 0; background-color: $theme-surface-light; }
-.read-edit-footer-dark { background-color: $theme-page-dark; }
 .read-edit-error { color: #b8353b; @include type-style('body'); }
 .read-edit-error-dark { color: #ff989f; }
 </style>
