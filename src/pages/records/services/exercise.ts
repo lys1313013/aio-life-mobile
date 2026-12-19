@@ -52,8 +52,8 @@ export function saveExercise(payload) { return request<boolean>('/exerciseRecord
 export function deleteExercises(ids: string[]) { return request('/exerciseRecord/deleteBatch', 'POST', { idList: ids.map(recordId) }) }
 export function fetchCategoryTypes() { return request<any[]>('/userDictType/dictTypeEnum') }
 export const categoryPageSize = 30
-export function fetchCategoryPage(page = 1, dictType = 'exercise_type', isEnabled: number | null = null) {
-  return request<any>('/userDictData/query', 'GET', { page, pageSize: categoryPageSize, dictType, isEnabled })
+export function fetchCategoryPage(page = 1, dictType = 'exercise_type', isEnabled: number | null = null, parentId?: string) {
+  return request<any>('/userDictData/query', 'GET', { page, pageSize: categoryPageSize, dictType, isEnabled, parentId })
 }
 export function saveCategory(payload) { return request<boolean>('/userDictData', payload.id ? 'PUT' : 'POST', payload) }
 export function deleteCategory(id) { return request('/userDictData/' + recordId(id), 'DELETE') }

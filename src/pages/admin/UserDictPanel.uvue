@@ -10,7 +10,7 @@ import UserDictRow from './UserDictRow.uvue';
 import { useUserDictOrder } from './services/use-user-dict-order.ts';
 import { isDark } from '../../services/theme.ts';
 const props = defineProps<{
-  rows: any[]; options: any[]; total: number; loading: boolean; error: string;
+  parent?: any; rows: any[]; options: any[]; total: number; loading: boolean; error: string;
   moreError: string; hasMore: boolean; busy: boolean; busyId: string; type: string;
   remove: (row: any) => Promise<unknown>;
   reorder: (row: any, target: any, delta: number) => Promise<any>;
@@ -31,11 +31,11 @@ watch(() => props.loading, (value, previous) => {
   if (value) { order.reset(); revealed.value = ''; }
   else if (previous && !props.error) settled.value = true;
 });
-function search(type = props.type) {
+function search(type = props.type, parent = props.parent) {
   clearTimeout(timer);
   if (locked.value) return;
   order.reset(); revealed.value = '';
-  emit('search', { keyword: keyword.value.trim(), type, isEnabled: status.value });
+  emit('search', { parent, keyword: keyword.value.trim(), type, isEnabled: status.value });
 }
 function input(value: string) {
   keyword.value = value; clearTimeout(timer);
@@ -43,7 +43,12 @@ function input(value: string) {
 }
 function selectType(type: string) {
   if (type === props.type || locked.value) return;
-  search(type);
+  search(type, null);
+}
+function openLevel(parent: any) {
+  keyword.value = '';
+  status.value = '';
+  search(props.type, parent);
 }
 function selectStatus(event: any) { status.value = ['', '1', '0'][Number(event.detail.value)] || ''; search(); }
 function resetFilters() { keyword.value = ''; status.value = ''; search(); }
@@ -62,6 +67,7 @@ defineExpose({ cancel, scrolled: order.scrolled });
         </button>
       </view>
     </scroll-view>
+    <MobileButton v-if="parent" :label="'‹ 一级分类 / ' + parent.dictLabel" variant="ghost" :disabled="locked" @click="openLevel(null)" />
     <view class="user-dict-search" :class="{ 'user-dict-surface-dark': isDark }">
       <MobileButton label="查询" icon="ant-design:search-outlined" variant="ghost" :loading="loading" :disabled="locked" @click="search()" />
       <FormField label="字典名称" hide-label compact stretch><input class="user-dict-search-input" :class="{ 'user-dict-text-dark': isDark }" aria-label="字典名称" placeholder="搜索字典名称" :value="keyword" :disabled="locked" @input="input($event.detail.value)" @confirm="search()" /></FormField>
@@ -86,7 +92,7 @@ defineExpose({ cancel, scrolled: order.scrolled });
       </template>
       <view v-if="rows.length" class="user-dict-list" :class="{ 'user-dict-surface-dark': isDark, 'user-dict-list-dragging': !!dragging }">
         <view v-for="row in rows" :key="row.id" class="user-dict-sort-item" :class="{ 'user-dict-sort-active': dragging === row.id }" :style="order.style(row.id)" :data-dict-id="row.id" :aria-busy="saving === row.id || busyId === row.id">
-          <UserDictRow :row="row" :revealed="revealed === row.id" :dragging="dragging === row.id" :sorting="saving === row.id" :disabled="loading || busy || !!saving" :busy="busyId === row.id" :remove="() => remove(row)" :click-blocked="order.clickBlocked"
+          <UserDictRow :nested="selectedType?.maxLevel === 2 && !parent" @children="openLevel(row)" :row="row" :revealed="revealed === row.id" :dragging="dragging === row.id" :sorting="saving === row.id" :disabled="loading || busy || !!saving" :busy="busyId === row.id" :remove="() => remove(row)" :click-blocked="order.clickBlocked"
             @edit="revealed = ''; emit('edit', row)" @reveal="revealed = row.id" @close="revealed = revealed === row.id ? '' : revealed"
             @start="order.start(row.id, $event)" @move="order.move" @finish="order.finish" @cancel="order.cancel" @keyboard="order.keyboard(row.id, $event)" />
         </view>

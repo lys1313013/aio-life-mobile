@@ -107,6 +107,17 @@ const loadedType = ref('');
 const editingIndex = computed(() => form.value?.id ? rows.value.findIndex((item) => item.id === form.value.id) : -1);
 const categoryTabs = computed(() => types.value.filter((item) => item.value !== 'bank_tag'));
 const categoryIndex = computed(() => Math.max(0, categoryTabs.value.findIndex((item) => item.value === type.value)));
+const parent = ref<any>(null);
+function openLevel(row = null) {
+  if (moving.value || saving.value || pager.value?.ignoreClick()) return;
+  dismissRemoval();
+  parent.value = row;
+  rows.value = [];
+  loadedType.value = '';
+  statusFilter.value = '全部';
+  delete categoryCache.value[type.value];
+  void load();
+}
 let generation = 0;
 const scope = createRecordScope((clear) => {
   form.value = null;
@@ -114,6 +125,7 @@ const scope = createRecordScope((clear) => {
     dismissRemoval();
     rows.value = [];
     types.value = [];
+    parent.value = null;
     loadedType.value = '';
     page.value = 0;
     total.value = null;
@@ -135,7 +147,7 @@ onUnload(() => { visible = false; dismissRemoval(); pendingStatus.value = {}; pe
 function selectType(value: string) {
   if (type.value === value || form.value || moving.value || saving.value) return;
   dismissRemoval();
-  if (loadedType.value === type.value) {
+  if (!parent.value && loadedType.value === type.value) {
     categoryCache.value[type.value] = {
       rows: rows.value, loaded: true, error: error.value, page: page.value,
       total: total.value, ended: ended.value, moreError: moreError.value,
@@ -143,6 +155,7 @@ function selectType(value: string) {
     };
   }
   generation++;
+  parent.value = null;
   type.value = value;
   const cached = categoryCache.value[value];
   rows.value = cached?.rows || [];
@@ -166,7 +179,7 @@ const categoryPages = computed(() => (categoryTabs.value.length ? categoryTabs.v
     ? item : { ...item, isEnabled: pendingStatus.value[item.id] });
   if (enabledFilter.value !== null) {
     for (const [id, item] of pendingItems) {
-      if (item.dictType === tab.value && pendingStatus.value[id] === enabledFilter.value && !displayed.some(row => row.id === id)) {
+      if ((item.parentId || undefined) === (tab.value === type.value ? parent.value?.id : undefined) && item.dictType === tab.value && pendingStatus.value[id] === enabledFilter.value && !displayed.some(row => row.id === id)) {
         displayed.push({ ...item, isEnabled: pendingStatus.value[id] });
       }
     }
@@ -201,7 +214,7 @@ async function load() {
   moreError.value = '';
   try {
     const [options, result] = await scope.wait(Promise.all([
-      fetchCategoryTypes(), fetchCategoryPage(1, selectedType, status),
+      fetchCategoryTypes(), fetchCategoryPage(1, selectedType, status, parent.value?.id),
     ]));
     if (current !== generation) return;
     applyPage(result, 1, status, true);
@@ -238,7 +251,7 @@ async function loadMore(retry = false) {
   moreError.value = '';
   try {
     while (true) {
-      const result = await scope.wait(fetchCategoryPage(nextPage, type.value, status));
+      const result = await scope.wait(fetchCategoryPage(nextPage, type.value, status, parent.value?.id));
       if (current !== generation || initialChanges !== offsetChanges.value) return;
       applyPage(result, nextPage, status);
       if (nextPage === targetPage || !hasMorePageItems(nextPage * categoryPageSize, total.value, ended.value)) {
@@ -267,6 +280,7 @@ function open(item = null) {
     ? { ...item, sortOrder: String(item.sortOrder ?? 0) }
     : {
         dictType: type.value,
+        parentId: parent.value?.id,
         dictLabel: '',
         dictValue: '',
         color: '#4ecdc4',
@@ -316,6 +330,7 @@ function applyRowChange(items: any[], item, status: number | null, filter: numbe
   }
 }
 function commitRowChange(dictType: string, item, status: number | null) {
+  if ((item.parentId || undefined) !== (type.value === dictType ? parent.value?.id : undefined)) return;
   const current = type.value === dictType;
   const cached = categoryCache.value[dictType];
   const items = current ? rows.value : cached?.rows;
@@ -394,7 +409,7 @@ async function move(id: string, offset: number) {
       ordered = [];
       let currentPage = 1;
       while (true) {
-        const result = await scope.wait(fetchCategoryPage(currentPage, type.value));
+        const result = await scope.wait(fetchCategoryPage(currentPage, type.value, null, parent.value?.id));
         const currentTotal = readPageTotal(result.total);
         ordered = mergePageItems(ordered, result.items);
         if (!hasMorePageItems(currentPage * categoryPageSize, currentTotal, result.items.length === 0)) break;
@@ -443,6 +458,7 @@ function cannotMove(offset: number) {
       </view>
       <CategoryPager ref="pager" :items="categoryPages" :current="categoryIndex" reserve-for-floating-action :disabled="!!form || moving || saving" :refreshing="refreshing" tabs-selector=".category-type-scroll" @change="selectType(categoryPages[$event].value)" @refresh="refresh" @reachbottom="loadMore()" @scroll="dismissRemoval"><template #default="{ item: categoryPage, active }">
       <view class="category-list" :class="{ 'category-page-active': active }">
+        <MobileButton v-if="active && parent" :label="'‹ 一级分类 / ' + parent.dictLabel" variant="ghost" @click="openLevel()" />
         <PageState :loading="categoryPage.loading || (!categoryPage.loaded && !categoryPage.error)" :has-content="categoryPage.loaded" :error="categoryPage.error" :empty="!categoryPage.filtered.length" empty-text="暂无符合条件的分类" @retry="load()">
           <template #refreshing>
             <view v-if="!refreshing" class="category-update-progress" role="status" aria-label="正在更新分类">
@@ -473,6 +489,7 @@ function cannotMove(offset: number) {
                 <text v-if="item.isReadonly === 1" class="secondary" :class="{ 'record-secondary-dark': isDark }">只读分类</text>
               </view>
               <view class="category-actions">
+                <MobileButton v-if="categoryPage.maxLevel === 2 && !item.parentId" label="子分类" variant="ghost" @click="openLevel(item)" />
                 <MobileSwitch :checked="item.isEnabled === 1" :disabled="moving || !categoryPage.loaded || deleting[item.id]"
                   :readonly="pendingStatus[item.id] !== undefined" :aria-label="'启用分类：' + item.dictLabel"
                   @change="toggle(item, $event.detail.value)" />

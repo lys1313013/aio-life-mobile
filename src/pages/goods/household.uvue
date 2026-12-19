@@ -1,0 +1,205 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { onShow } from '@dcloudio/uni-app';
+import AppIcon from '../../components/AppIcon.uvue';
+import FilterTrigger from '../../components/FilterTrigger.uvue';
+import spacing from '../../styles/spacing.json';
+import FloatingActionButton from '../../components/FloatingActionButton.uvue';
+import MobilePage from '../../components/MobilePage.uvue';
+import ModalMotion from '../../components/ModalMotion.uvue';
+import LoadMore from '../../components/LoadMore.uvue';
+import PageSearch from '../../components/PageSearch.uvue';
+import PageState from '../../components/PageState.uvue';
+import { openRecordEditor } from '../../services/record-editor-navigation.ts';
+import { pageDataSignature } from '../../services/page-refresh-state.ts';
+import { usePageRefresh } from '../../services/page-refresh.ts';
+import { readPageTotal, hasMorePageItems, mergePageItems } from '../../services/pagination.ts';
+import { createRecordScope } from '../../services/records/page-scope.ts';
+import { themeClass, themePalette } from '../../services/theme.ts';
+import HouseholdCategoryPicker from './HouseholdCategoryPicker.uvue';
+import HouseholdCover from './HouseholdCover.uvue';
+import { householdPage, householdTypes, householdPageSize, statuses, type HouseholdType, type Item } from './services/household.ts';
+
+const rows = ref<Item[]>([]), types = ref<HouseholdType[]>([]);
+const choosing = ref(false);
+const searchDraft = ref('');
+const keyword = ref(''), selected = ref(''), status = ref(-1);
+const searchOpen = ref(false), loading = ref(false), loaded = ref(false);
+const refreshing = ref(false);
+const error = ref(''), moreError = ref(''), more = ref(false), loadingMore = ref(false);
+const activeFilters = computed(() => [
+  ...(selected.value ? [{ name: '分类', value: label(selected.value, '全部分类') }] : []),
+  ...(status.value >= 0 ? [{ name: '状态', value: statuses[status.value] }] : []),
+]);
+const dataVersion = () => pageDataSignature(['household']);
+let version = dataVersion();
+let page = 0, revision = 0;
+const scope = createRecordScope(clear => {
+  if (loading.value) version = '';
+  if (clear) {
+    choosing.value = false;
+    rows.value = []; types.value = []; loaded.value = false;
+    selected.value = ''; status.value = -1; keyword.value = ''; searchDraft.value = ''; more.value = false; page = 0;
+  }
+});
+function label(id: string, fallback: string) {
+  return types.value.find(row => row.id === id)?.label || fallback;
+}
+function chooseType(id: string, nextStatus = status.value) {
+  choosing.value = false;
+  if (id !== selected.value || nextStatus !== status.value) {
+    status.value = nextStatus;
+    selected.value = id;
+    void load();
+  }
+}
+async function load(append = false, retry = false) {
+  if (append && (!more.value || loading.value || loadingMore.value || error.value || (moreError.value && !retry))) return;
+  const current = ++revision;
+  const next = append ? page + 1 : 1;
+  loadingMore.value = append;
+  loading.value = !append;
+  error.value = ''; moreError.value = '';
+  try {
+    const [data, options] = await scope.wait(Promise.all([
+      householdPage(next, keyword.value, selected.value, status.value), append ? Promise.resolve(types.value) : householdTypes(),
+    ]));
+    if (current !== revision) return;
+    const total = readPageTotal(data.total);
+    rows.value = mergePageItems(append ? rows.value : [], data.items);
+    types.value = options;
+    if (selected.value && !options.some(option => option.id === selected.value)) {
+      selected.value = '';
+      return load();
+    }
+    page = next;
+    version = dataVersion();
+    more.value = hasMorePageItems(rows.value.length, total, !data.items.length);
+    loaded.value = true;
+  } catch (reason) {
+    if (current === revision && reason.name !== 'PageInactiveError') {
+      if (append) moreError.value = reason.message;
+      else error.value = reason.message;
+    }
+  } finally {
+    if (current === revision) { loading.value = false; loadingMore.value = false; }
+  }
+}
+async function pullRefresh() {
+  if (refreshing.value || loading.value) return;
+  refreshing.value = true;
+  try { await load(); }
+  finally { refreshing.value = false; }
+}
+const refresh = usePageRefresh(() => load(), {
+  loading: () => loading.value, error: () => error.value, keys: () => ['userDictData','userDictType'],
+});
+onShow(() => !loaded.value || version === dataVersion() ? refresh() : load());
+
+function matches(row: Item) {
+  if (status.value >= 0 && status.value !== row.status) return false;
+  if (selected.value && row.typeId !== selected.value &&
+      !types.value.some(type => type.id === row.typeId && type.parentId === selected.value)) return false;
+  const query = keyword.value.trim().toLowerCase();
+  return !query || [row.name, row.brand, row.spec, row.location].some(value => value?.toLowerCase().includes(query));
+}
+function applyChange(id: string | undefined, result: Item[]) {
+  const visible = result.filter(matches);
+  rows.value = id
+    ? rows.value.flatMap(row => row.id === id ? visible : [row])
+    : [...visible, ...rows.value];
+  // 增删会移动分页边界。下次从最后一个不完整页续读，按 ID 去重。
+  if (more.value) page = Math.floor(rows.value.length / householdPageSize);
+  version = dataVersion();
+}
+function open(row?: Item) {
+  if (!loaded.value) return;
+  openRecordEditor('/pages/goods/household-edit', {
+    id: row?.id,
+    record: { item: row, typeId: row ? '' : selected.value, types: types.value },
+    saved: (result: Item[]) => applyChange(row?.id, result),
+    deleted: id => applyChange(id, []),
+  });
+}
+</script>
+<template>
+  <MobilePage :refreshing="refreshing" reserve-for-floating-action @refresh="pullRefresh" @reachbottom="load(true)">
+    <view class="ui-page-body">
+      <PageSearch v-model="searchDraft" v-model:open="searchOpen" title="生活用品" label="搜索生活用品" manual back clearable
+        :actions-min-width="spacing.controlMin" :active="!!keyword" @back="uni.navigateBack()" @search="keyword = $event; load()">
+        <template #trailing-actions>
+          <FilterTrigger label="筛选" :open="choosing" :active="activeFilters.length > 0"
+            :disabled="!loaded" @click="searchOpen = false; choosing = true" />
+        </template>
+      </PageSearch>
+      <view v-if="activeFilters.length" class="ui-row ui-section filters">
+        <button v-for="entry in activeFilters" :key="entry.name" hover-class="none" role="button"
+          class="chip" :class="themeClass('chip')" :aria-label="'清除' + entry.name + '筛选'"
+          @click="entry.name === '分类' ? chooseType('', status) : chooseType(selected, -1)">
+          <text class="chip-text" :style="{ color: themePalette().accentColor }" :max-lines="1">{{ entry.value }}</text>
+          <AppIcon name="ant-design:close-outlined" :size="14" :color="themePalette().accentColor" />
+        </button>
+      </view>
+      <PageState :loading="loading" :has-content="loaded" :error="error" :empty="!rows.length" empty-text="暂无生活用品" @retry="load()">
+        <template #loading>
+          <view v-for="n in 6" :key="n" class="ui-card supply skeleton" :class="themeClass('skeleton')" />
+        </template>
+        <button v-for="row in rows" :key="row.id" hover-class="none" role="button" class="ui-card supply" :class="themeClass('supply')" :aria-label="'编辑' + row.name" @click="open(row)">
+          <HouseholdCover v-if="row.fileId" :file-id="row.fileId" />
+          <view class="copy">
+            <text class="ui-type-body-strong">{{ row.name }}</text>
+            <text class="secondary" :class="themeClass('secondary')">{{ [row.typeName || '未分类', row.brand, row.spec, row.color, row.location].filter(Boolean).join(' · ') }}</text>
+            <text v-if="row.status < 2 && row.effectiveExpiryDate" class="secondary" :class="themeClass('secondary')">到期 {{ row.effectiveExpiryDate }}</text>
+            <text v-if="row.status === 1 && row.replacementDate" class="secondary" :class="themeClass('secondary')">建议更换 {{ row.replacementDate }}</text>
+          </view>
+          <view class="state">
+            <text class="ui-type-body">{{ statuses[row.status] }}</text>
+            <text v-if="row.purchasePrice != null" class="ui-type-body-strong">¥{{ row.purchasePrice }}</text>
+          </view>
+        </button>
+        <LoadMore :has-more="more" :loading="loadingMore" :error="moreError" @load="load(true,true)" />
+      </PageState>
+    </view>
+    <template #fixed>
+      <FloatingActionButton v-if="loaded && !choosing" @click="open()" />
+      <ModalMotion>
+        <HouseholdCategoryPicker v-if="choosing" :types="types" filter :status="status"
+          :selected-id="selected" @select="chooseType" @close="choosing = false" />
+      </ModalMotion>
+    </template>
+  </MobilePage>
+</template>
+<style scoped lang="scss">
+@use '../../styles/spacing.scss';
+@use '../../styles/platform' as *;
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/typography' as *;
+@include type-utilities('body', 'body-strong');
+.supply { @include type-style('body'); display: flex; flex-direction: row; align-items: center; width: 100%; min-height: $space-controlMin * 2; border: none; border-radius: 14px; background: $theme-surface-light; text-align: left; color: inherit; }
+.supply-dark { background: $theme-surface-dark; }
+.skeleton { background: $theme-skeleton-light; }
+.skeleton-dark { background: $theme-skeleton-dark; }
+.copy { flex: 1; min-width: 0; gap: $space-detail; }
+.state { align-items: flex-end; gap: $space-detail; }
+.secondary { @include type-style('label'); color: $theme-text-secondary-light; }
+.secondary-dark { color: $theme-text-secondary-dark; }
+.filters { flex-wrap: wrap; }
+.chip {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: $space-detail;
+  margin: 0;
+  min-height: $space-controlMin;
+  max-width: 100%;
+  padding: 0 $space-card;
+  border: 0;
+  border-radius: 12px;
+  @include type-style('body');
+  @include button-background(rgba($theme-accent-light, .09));
+  @include borderless-button;
+}
+.chip-dark { @include button-background(rgba($theme-accent-dark, .13)); }
+.chip-text { @include type-style('body'); flex-shrink: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+</style>

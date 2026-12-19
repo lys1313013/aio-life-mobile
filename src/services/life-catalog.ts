@@ -22,6 +22,7 @@ const nativePages = {
   "/record/weread": "/pages/records/weread",
   "/my-hub/weread": "/pages/records/weread",
   "/wardrobe": "/pages/goods/wardrobe",
+  "/household": "/pages/goods/household",
   "/task/todo": "/pages/tasks/todo",
   "/task-center/todo": "/pages/tasks/todo",
   "/task/goal": "/pages/tasks/goals",
@@ -96,6 +97,7 @@ const recordEditorMenus = {
   '/pages/records/honor-edit': '/pages/records/honor',
   '/pages/goods/device-edit': '/pages/goods/devices',
   '/pages/goods/wardrobe-edit': '/pages/goods/wardrobe',
+  '/pages/goods/household-edit': '/pages/goods/household',
   '/pages/member/edit': '/pages/member/index',
 };
 

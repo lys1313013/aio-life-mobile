@@ -525,6 +525,8 @@
       "pages": [
         { "path": "device-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
         { "path": "wardrobe-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
+        { "path": "household", "style": { "navigationStyle": "custom", "navigationBarTitleText": "生活用品" } },
+        { "path": "household-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
         {
           "path": "devices",
           "style": {

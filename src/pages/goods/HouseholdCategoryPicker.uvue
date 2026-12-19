@@ -1,0 +1,153 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import AdaptiveModal from '../../components/AdaptiveModal.uvue';
+import FormActions from '../../components/FormActions.uvue';
+import FormField from '../../components/FormField.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import { themeClass, themePalette } from '../../services/theme.ts';
+import spacing from '../../styles/spacing.json';
+import { statuses, type HouseholdType } from './services/household.ts';
+
+const props = defineProps<{ types: HouseholdType[]; selectedId: string; filter: boolean; status: number }>();
+const title = computed(() => props.filter ? '筛选' : '选择分类');
+const emit = defineEmits(['select', 'close']);
+const search = ref('');
+const query = computed(() => search.value.trim().toLowerCase());
+const allTypes = { id: '', name: '全部分类', label: '全部分类' };
+const roots = computed(() => {
+  const list = props.types.filter(item => !item.parentId);
+  return props.filter ? [allTypes, ...list] : list;
+});
+const statusOptions = ['全部', ...statuses];
+const draftStatus = ref(props.status);
+const draftId = ref(props.selectedId);
+const selected = props.types.find(item => item.id === props.selectedId);
+const activeId = ref(selected?.parentId || selected?.id || '');
+const active = computed(() => roots.value.find(item => item.id === activeId.value) || roots.value[0]);
+const children = computed(() => active.value?.id ? props.types.filter(item => item.parentId === active.value.id) : []);
+const matches = computed(() => props.types.filter(item => item.label.toLowerCase().includes(query.value)));
+const panelHeight = computed(() => {
+  // 标题、搜索和一级网格。筛选额外包含状态和底部操作，选中父级时展开子分类。
+  const rows = Math.max(1, Math.min(4, Math.ceil(roots.value.length / 4)));
+  const nested = !props.filter || children.value.length ? 3 : 0;
+  return 2 * spacing.modal + (2 + rows + nested) * (spacing.controlMin + spacing.inline)
+    + (props.filter ? 2 * (spacing.controlMin + spacing.modal) : 0);
+});
+function select(id: string) {
+  if (!props.filter) {
+    emit('select', id);
+    return;
+  }
+  draftId.value = id;
+  activeId.value = props.types.find(item => item.id === id)?.parentId || id;
+  search.value = '';
+}
+function browse(id: string) {
+  if (!props.filter && props.types.some(item => item.parentId === id)) activeId.value = id;
+  else select(id);
+}
+function reset() {
+  draftStatus.value = -1;
+  select('');
+}
+</script>
+
+<template>
+  <AdaptiveModal :label="title" :placement="filter ? 'bottom' : 'center'" fill :max-width="520" :fill-max-height="panelHeight" @close="emit('close')">
+    <view class="ui-row heading">
+      <text class="title ink" :class="themeClass('ink')">{{ title }}</text>
+      <MobileButton v-if="!filter" label="未分类" variant="ghost" @click="select('')" />
+      <MobileButton :label="filter ? '关闭筛选' : '关闭分类选择'" icon="ant-design:close-outlined" variant="ghost" @click="emit('close')" />
+    </view>
+    <view v-if="filter" class="grid" role="group" aria-label="使用状态">
+      <view v-for="(name, index) in statusOptions" :key="name" class="cell state">
+        <button role="button" hover-class="none" class="option" :aria-label="index ? name : '全部状态'"
+          :aria-pressed="draftStatus === index - 1" @click="draftStatus = index - 1"
+          :class="[themeClass('option'), { current: draftStatus === index - 1 }, themeClass({ current: draftStatus === index - 1 })]">
+          <text class="name ink" :class="themeClass('ink')" :style="draftStatus === index - 1 ? { color: themePalette().accentColor } : {}">{{ name }}</text>
+        </button>
+      </view>
+    </view>
+    <view class="ui-row ui-mt-sm">
+      <FormField v-model="search" compact stretch hide-label label="搜索分类" placeholder="搜索分类，如牙膏、口红" />
+      <MobileButton v-if="search" label="清空搜索" icon="ant-design:clear-outlined" variant="ghost" @click="search = ''" />
+    </view>
+    <scroll-view :key="query" scroll-y class="options">
+      <view v-if="!query && active">
+        <view class="grid" role="group" aria-label="一级分类">
+          <view v-for="item in roots" :key="item.id" class="cell">
+            <button role="button" hover-class="none" class="option" :aria-label="item.name" :aria-pressed="item.id === active.id"
+              :class="[themeClass('option'), { current: item.id === active.id }, themeClass({ current: item.id === active.id })]"
+              @click="browse(item.id)">
+              <text class="name ink" :class="themeClass('ink')" :style="item.id === active.id ? { color: themePalette().accentColor } : {}">{{ item.name }}</text>
+            </button>
+          </view>
+        </view>
+        <view v-if="children.length" class="ui-row heading ui-mt-sm">
+          <text class="group-title ink" :class="themeClass('ink')">{{ active.name }}</text>
+          <MobileButton v-if="!filter || draftId !== active.id" :label="filter ? '筛选整类' : '仅选一级'" variant="ghost" @click="select(active.id)" />
+        </view>
+      </view>
+      <view class="grid">
+        <view v-for="item in (query ? matches : children)" :key="item.id" class="cell child" :class="{ result: !!query }">
+          <button role="button" hover-class="none" class="option" :aria-label="item.label" :aria-pressed="item.id === draftId"
+            :class="[themeClass('option'), { current: item.id === draftId }, themeClass({ current: item.id === draftId })]"
+            @click="select(item.id)">
+            <text class="name ink" :class="themeClass('ink')" :style="item.id === draftId ? { color: themePalette().accentColor } : {}">{{ query ? item.label : item.name }}</text>
+          </button>
+        </view>
+      </view>
+      <text v-if="!types.length || (query && !matches.length)" class="empty" :class="themeClass('empty')">
+        {{ types.length ? '没有匹配的分类' : '暂无分类' }}
+      </text>
+    </scroll-view>
+    <view v-if="filter" class="ui-mt-sm">
+      <FormActions>
+        <template #secondary><MobileButton label="重置" variant="quiet" @click="reset" /></template>
+        <MobileButton label="确定" @click="emit('select', draftId, draftStatus)" />
+      </FormActions>
+    </view>
+  </AdaptiveModal>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+.heading { align-items: center; min-height: $space-controlMin; }
+.title { flex: 1; @include type-style('title'); }
+.group-title { flex: 1; min-width: 0; @include type-style('body-strong'); @include wrap-long-text; }
+.options { flex: 1; height: 0; margin-top: $space-inline; }
+.grid { display: flex; flex-direction: row; flex-wrap: wrap; }
+.cell { width: 25%; box-sizing: border-box; padding: $space-detail; }
+.state { width: 20%; }
+.child { width: 33.333%; }
+.result { width: 100%; }
+.option {
+  display: flex;
+  flex-grow: 1;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0 $space-micro;
+  width: 100%;
+  min-height: $space-controlMin;
+  box-sizing: border-box;
+  border: $space-hairline solid transparent;
+  border-radius: 10px;
+  @include type-style('body');
+  @include button-background(rgba($theme-skeleton-light, .55));
+  @include borderless-button;
+}
+.option-dark { @include button-background(rgba($theme-skeleton-dark, .65)); }
+.current { border-color: $theme-accent-light; @include button-background(rgba($theme-accent-light, .1)); }
+.current-dark { border-color: $theme-accent-dark; @include button-background(rgba($theme-accent-dark, .14)); }
+.name { @include type-style('body'); @include wrap-long-text; min-width: 0; flex-shrink: 1; text-align: center; }
+.ink { color: #27272a; }
+.ink-dark { color: #eeeeef; }
+.empty { @include type-style('body'); color: $theme-text-secondary-light; text-align: center; margin-top: $space-modal; }
+.empty-dark { color: $theme-text-secondary-dark; }
+</style>

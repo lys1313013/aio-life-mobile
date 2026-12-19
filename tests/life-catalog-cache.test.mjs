@@ -87,6 +87,18 @@ test('分类入口迁移后忽略未过期的旧导航缓存并重新请求', ()
   assert.equal(restart.lifeCatalogNeedsRefresh(), false)
 })
 
+test('新增生活用品后首次打开全部页时忽略一小时内的旧资产目录', () => {
+  const c = setup()
+  c.session.token = 'account-a'
+  const subscription = { menuId: '1703', title: '订阅', path: '/membership', parentTitle: '资产', ancestors: [{ menuId: '1700', title: '资产' }] }
+  c.cacheLifeCatalog([subscription], c.session.token)
+  const stored = [...c.storage.values()][0]
+  const restart = setup(new Map([['aio-life-mobile.life-catalog.v6', stored]]))
+  restart.session.token = c.session.token
+  assert.equal(restart.lifeCatalogNeedsRefresh(), true)
+  assert.equal(restart.readCachedLifeCatalog(), null)
+})
+
 test('损坏缓存回退请求，存储异常仍能使用内存', () => {
   const c = setup()
   c.session.token = 'account-a'

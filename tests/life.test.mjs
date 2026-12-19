@@ -18,6 +18,16 @@ const {
 );
 const item = (menuId, path, title = path) => ({ menuId, path, title });
 const menu = (id, title, children = []) => ({ id, title, children });
+test("生活用品按服务端配置显示在资产下，支持原生跳转并尊重个人隐藏设置", () => {
+  const entries = [item("1703", "/membership"), item("1704", "/household")];
+  const prefs = { menus: [menu("1700", "资产", [menu("1703", "订阅"), menu("1704", "生活用品")])], hiddenMenuIds: [] };
+  const [assets] = catalogSections(buildCatalog(entries, prefs));
+  assert.equal(assets.title, "资产");
+  assert.deepEqual(assets.items.map(i => i.title), ["订阅", "生活用品"]);
+  assert.equal(nativeDestination(assets.items[1].path), "/pages/goods/household");
+  prefs.hiddenMenuIds.push("1704");
+  assert.deepEqual(catalogSections(buildCatalog(entries, prefs))[0].items.map(i => i.title), ["订阅"]);
+});
 test("按菜单树授权、隐藏父级、过滤危险路径，ID 不转数字", () => {
   const entries = [item("9223372036854775807", "/record/read", "阅读"),
     item("hidden", "/record/memo"), item("admin", "/system/menu"),

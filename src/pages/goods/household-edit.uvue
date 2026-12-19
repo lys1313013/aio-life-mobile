@@ -1,0 +1,183 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
+import AppIcon from '../../components/AppIcon.uvue';
+import AttachmentField from '../../components/AttachmentField.uvue';
+import ConfirmAction from '../../components/ConfirmAction.uvue';
+import FormActions from '../../components/FormActions.uvue';
+import FormField from '../../components/FormField.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import ModalMotion from '../../components/ModalMotion.uvue';
+import RecordEditPage from '../../components/RecordEditPage.uvue';
+import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
+import { createRecordScope } from '../../services/records/page-scope.ts';
+import { session } from '../../services/session.ts';
+import { themeClass } from '../../services/theme.ts';
+import HouseholdCategoryPicker from './HouseholdCategoryPicker.uvue';
+import { householdTypes, removeHousehold, saveHousehold, statuses, type HouseholdType, type Item } from './services/household.ts';
+
+const names = [['brand','品牌'],['spec','规格'],['color','颜色 / 色号'],['location','存放位置'],['purchasePlace','购买地点']];
+const dates = [['purchaseDate','购买日期'],['expiryDate','包装到期日'],['startDate','开始使用 / 开封'],['endDate','结束使用']];
+const id = ref('');
+const types = ref<HouseholdType[]>([]);
+const form = ref<ReturnType<typeof draft> | null>(null);
+const choosing = ref(false), loading = ref(false);
+const saving = ref(false), deleting = ref(false), uploading = ref(false);
+const busy = computed(() => saving.value || uploading.value || deleting.value);
+const formError = ref(''), loadError = ref('');
+const categoryName = computed(() => {
+  const typeId = form.value?.typeId;
+  if (!typeId) return '未分类';
+  return types.value.find(type => type.id === typeId)?.label || form.value?.typeName || '已停用';
+});
+let source: ReturnType<typeof takeRecordEditorSource> = null;
+function clear() {
+  source = null;
+  form.value = null;
+  types.value = [];
+  choosing.value = false;
+  formError.value = '';
+}
+const scope = createRecordScope(reset => { if (reset) clear(); });
+watch(() => session.token, clear, { flush: 'sync' });
+
+function draft(row?: Item, typeId = '') {
+  return {
+    id: row?.id, name: row?.name ?? '', typeId: row?.typeId ?? typeId, typeName: row?.typeName,
+    status: row?.status ?? 0, quantity: '1',
+    purchasePrice: String(row?.purchasePrice ?? ''), afterOpenMonths: String(row?.afterOpenMonths ?? ''),
+    replacementDays: String(row?.replacementDays ?? ''), remark: row?.remark ?? '',
+    ...Object.fromEntries([...names, ...dates].map(([key]) => [key, row?.[key] ?? ''])),
+    files: row?.fileId ? [{ id: row.fileId, fileName: row.name + ' 图片' }] : [],
+  };
+}
+function finish() { leaveRecordEditor('/pages/goods/household'); }
+function cancel() { if (!busy.value) finish(); }
+onBackPress(event => {
+  if (event.from !== 'backbutton') return false;
+  if (choosing.value) { choosing.value = false; return true; }
+  return busy.value;
+});
+onLoad(options => {
+  id.value = options?.id || '';
+  source = takeRecordEditorSource('/pages/goods/household-edit', id.value);
+});
+onShow(() => {
+  if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return; }
+  if (!form.value && !loading.value) void load();
+});
+async function load() {
+  if (loading.value) return;
+  const record = source?.record;
+  // 列表返回完整记录。编辑快照失效时不能用空表单覆盖原记录。
+  if (id.value && record?.item?.id !== id.value) {
+    uni.showToast({ title: '请从列表重新打开', icon: 'none' });
+    finish();
+    return;
+  }
+  loading.value = true;
+  loadError.value = '';
+  try {
+    types.value = record?.types ?? await scope.wait(householdTypes());
+    form.value = draft(record?.item, record?.typeId);
+  } catch (reason) {
+    if (reason.name !== 'PageInactiveError') loadError.value = reason.message || '分类读取失败';
+  } finally { loading.value = false; }
+}
+function selectType(typeId: string) {
+  if (form.value) form.value.typeId = typeId;
+  choosing.value = false;
+}
+async function save() {
+  if (busy.value || !form.value) return;
+  formError.value = '';
+  saving.value = true;
+  try {
+    const result = await scope.wait(saveHousehold(form.value));
+    source?.saved(result);
+    finish();
+  } catch (reason) {
+    if (reason.name !== 'PageInactiveError') formError.value = reason.message;
+  } finally { saving.value = false; }
+}
+async function remove() {
+  deleting.value = true;
+  try {
+    await scope.wait(removeHousehold(id.value));
+    source?.deleted(id.value);
+  } finally { deleting.value = false; }
+}
+</script>
+<template>
+  <RecordEditPage outlined show-title :title="id ? '编辑' : '新增'" :editing="!!id" :ready="!!form"
+    :loading="loading" :error="loadError" :form-error="formError" @back="cancel" @retry="load"
+    skeleton-label="正在加载生活用品" :skeleton="['field', 'pair', 'pair', 'field', 'field', 'field', 'field', 'field', 'field', 'field', 'field', 'field', 'pair', 'textarea-regular', 'attachment']">
+    <template v-if="form">
+      <FormField label="用品名称" display-label="名称" required v-model="form.name" />
+      <view class="ui-field-row">
+        <FormField compact stretch label="分类">
+          <button hover-class="none" role="button" class="choice" :class="themeClass('choice')" aria-haspopup="dialog"
+            aria-label="选择分类" :disabled="busy" @click="choosing = true">
+            <text class="choice-value" :class="themeClass('choice-value')" :max-lines="1">{{ categoryName }}</text>
+            <AppIcon name="lucide:chevron-down" :size="16" />
+          </button>
+        </FormField>
+        <FormField compact stretch label="使用状态" display-label="状态" kind="selector" :options="statuses" :model-value="statuses[form.status]" @update:model-value="form.status = statuses.indexOf($event)" />
+      </view>
+      <view class="ui-field-row">
+        <FormField v-if="!form.id" compact stretch label="数量（按件建档）" input-type="number" v-model="form.quantity" />
+        <FormField compact stretch label="购买单价（元）" input-type="digit" v-model="form.purchasePrice" />
+      </view>
+      <FormField v-for="field in names" :key="field[0]" :label="field[1]" v-model="form[field[0]]" />
+      <FormField v-for="field in dates" :key="field[0]" :label="field[1]" kind="date" v-model="form[field[0]]" />
+      <view class="ui-field-row">
+        <FormField compact stretch label="开封有效期（月）" input-type="number" v-model="form.afterOpenMonths" />
+        <FormField compact stretch label="更换周期（天）" input-type="number" v-model="form.replacementDays" />
+      </view>
+      <FormField label="备注" kind="textarea" v-model="form.remark" />
+      <AttachmentField images-only replace-image :max-count="1" :files="form.files" upload-path="/file/upload"
+        :form-data="{ bizType: 'household_item_cover' }" :disabled="saving || deleting" @update:files="form.files = $event.slice(-1)" @busy-change="uploading = $event" />
+    </template>
+    <template #overlay>
+      <ModalMotion>
+        <HouseholdCategoryPicker v-if="choosing && form" :types="types" :filter="false" :status="form.status"
+          :selected-id="form.typeId" @select="selectType" @close="choosing = false" />
+      </ModalMotion>
+    </template>
+    <template #actions>
+      <FormActions v-if="form">
+        <template #secondary>
+          <ConfirmAction v-if="id" label="删除生活用品" :message="'删除「' + form.name + '」？'"
+            :trigger-disabled="busy" :action="remove" @success="finish" />
+        </template>
+        <MobileButton label="取消" pill variant="quiet" :disabled="busy" @click="cancel" />
+        <MobileButton label="保存" pill :loading="saving" :disabled="uploading || deleting" @click="save" />
+      </FormActions>
+    </template>
+  </RecordEditPage>
+</template>
+<style scoped lang="scss">
+@use '../../styles/spacing.scss';
+@use '../../styles/platform' as *;
+@use '../../styles/form-control' as form-control;
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/typography' as *;
+.choice {
+  @include form-control.surface;
+  @include button-background($theme-surface-light);
+  @include type-style('body');
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  width: 100%;
+  min-height: $space-controlMin;
+  gap: $space-inline;
+  padding: 0 $space-card;
+  margin: 0;
+  @include borderless-button;
+}
+.choice-dark { @include form-control.dark; @include button-background($theme-surface-dark); }
+.choice-value { @include type-style('body'); flex: 1; min-width: 0; text-align: left; color: #27272a; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.choice-value-dark { color: #eeeeef; }
+</style>

@@ -7,10 +7,11 @@ import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import spacing from '../../styles/spacing.json';
 import { isDark } from '../../services/theme.ts';
 const props = defineProps<{
+  nested?: boolean;
   row: any; revealed: boolean; dragging: boolean; sorting: boolean; disabled: boolean;
   busy: boolean; remove: () => Promise<unknown>; clickBlocked: () => boolean;
 }>();
-const emit = defineEmits(['edit', 'reveal', 'close', 'start', 'move', 'finish', 'cancel', 'keyboard']);
+const emit = defineEmits(['children', 'edit', 'reveal', 'close', 'start', 'move', 'finish', 'cancel', 'keyboard']);
 const actionWidth = spacing.controlMin + spacing.card * 2;
 const offset = ref(0), swiping = ref(false);
 let origin: { x: number; y: number; offset: number } | null = null;
@@ -117,6 +118,7 @@ function revealWithKeyboard() { if (!props.disabled && editable.value) emit('rev
         <view class="user-dict-title-row"><text class="user-dict-title">{{ row.dictLabel || '未命名' }}</text><AppIcon v-if="row.isReadonly === 1" name="ant-design:lock-outlined" :size="14" :color="isDark ? '#a9b0ba' : '#7a8596'" /></view>
         <text class="user-dict-rank" :class="{ 'user-dict-muted-dark': isDark }">排序 {{ row.sortOrder ?? '—' }}</text>
       </view>
+      <button v-if="nested" hover-class="none" role="button" class="dict-children" style="background-color: transparent" :aria-label="'管理' + row.dictLabel + '子分类'" :disabled="disabled" @click.stop="emit('children')">子分类 ›</button>
       <view class="user-dict-state" :aria-label="status">
         <LoadingIndicator v-if="sorting || busy" ring label="保存中" />
         <template v-else><view class="user-dict-status" :class="{ 'user-dict-status-enabled': enabled }" /><text v-if="!enabled" class="user-dict-state-label" :class="{ 'user-dict-muted-dark': isDark }">{{ status }}</text></template>
@@ -149,4 +151,5 @@ function revealWithKeyboard() { if (!props.disabled && editable.value) emit('rev
 .user-dict-delete-button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: $space-detail; width: 100%; min-height: calc(#{$space-controlMin} + #{$space-card} * 2); margin: 0; padding: $space-inline 0; border: 0; border-radius: 0; @include button-background(#e54555); }
 .user-dict-delete-label { @include type-style('caption'); color: #ffffff; }
 .user-dict-delete-button { @include borderless-button; }
+.dict-children { @include type-style('body'); min-height: 44px; padding: 0; background: transparent; color: inherit; border: none; }
 </style>

@@ -51,6 +51,7 @@ export function adminPayload(kind, form, original = null) {
     result.isReadonly = Number(result.isReadonly)
     if (![0, 1].includes(result.isReadonly)) throw Error('只读状态只能为 0 或 1')
   }
+  if (kind === 'user-dict' && form.parentId) result.parentId = form.parentId
   if (kind === 'user-dict' && original && !original.preset) throw Error('只能编辑基础值')
   return result
 }
