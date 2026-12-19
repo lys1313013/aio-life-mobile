@@ -72,7 +72,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     });
     try {
       await page.goto('/#/pages/relationship/index');
-      const canvas = page.locator('.topology');
+      const canvas = page.locator('.preview-body');
       const search = page.getByRole('button', { name: '展开人物搜索', exact: true });
       const add = page.getByRole('button', { name: '新增人物', exact: true });
       const spinner = page.getByRole('status', { name: '正在加载关系图谱', exact: true }).locator('.loading-spinner');
@@ -93,6 +93,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
 
       const node = page.getByRole('button', { name: person.name, exact: true });
       await node.click();
+      await page.getByRole('button', { name: '查看' + person.name + '的资料', exact: true }).click();
       await expect(page).toHaveURL(/relationship\/person\?id=/);
       await expect(page.getByRole('status', { name: '正在加载人物详情', exact: true })).toBeVisible();
       detail.release();
@@ -253,7 +254,7 @@ test('relationship retry and refresh keep the graph canvas and empty state stabl
   });
   try {
     await page.goto('/#/pages/relationship/index');
-    const canvas = page.locator('.topology');
+    const canvas = page.locator('.preview-body');
     const bounds = await stableBox(canvas);
     const initial = page.getByRole('status', { name: '正在加载关系图谱', exact: true });
     const updating = page.getByRole('status', { name: '正在更新内容', exact: true });
@@ -300,5 +301,91 @@ test('relationship retry and refresh keep the graph canvas and empty state stabl
     expect(reads).toBe(responses.length);
   } finally {
     for (const response of responses) response.release();
+  }
+});
+
+test('关系图谱手动解锁后刷新恢复，父锁先到期时收起内容', async ({ page, apiMock }) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 440, height: 956 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'menu-restore-fixture'));
+  let checks = 0, verifies = 0;
+  const locked = page.getByRole('button', { name: '解锁页面', exact: true });
+  const node = page.getByRole('button', { name: person.name, exact: true });
+  const modal = page.getByRole('dialog', { name: '解锁菜单', exact: true });
+  apiMock({
+    ...sessionFixtures,
+    'GET /api/auth/secondary-lock/menus': success(['parent', 'graph']),
+    'GET /api/menu/all': success([{ path: '/group', meta: { menuId: 'parent' }, children: [
+      { path: '/relationship', meta: { menuId: 'graph' } },
+    ] }]),
+    'GET /api/auth/secondary-lock/unlocks': () => {
+      checks++;
+      return success(verifies ? { '/group': 120000, '/relationship': 300000 } : {});
+    },
+    'POST /api/auth/secondary-verify': request => {
+      expect(request.postDataJSON().menuPath).toBe('/relationship');
+      verifies++;
+      return success({ menuPath: '/relationship' });
+    },
+    'GET /api/relationships/graph': success(graph),
+  });
+  await page.goto('/#/pages/relationship/index');
+  await expect(locked).toBeVisible();
+  await expect(node).toHaveCount(0);
+  await locked.click();
+  await modal.locator('input').fill('001234');
+  await modal.getByRole('button', { name: '确认密码', exact: true }).click();
+  await expect(node).toBeVisible();
+  await page.reload();
+  await expect(node).toBeVisible();
+  await expect(locked).toHaveCount(0);
+  await expect(modal).toHaveCount(0);
+  expect(checks).toBe(2);
+  expect(verifies).toBe(1);
+  await page.clock.fastForward(120000);
+  await expect(locked).toBeVisible();
+  await expect(node).toHaveCount(0);
+});
+
+test('刷新时业务先要求二级密码，验证后恢复父菜单锁且忽略旧状态响应', async ({ page, apiMock }) => {
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'menu-restore-fixture'));
+  const started = gate(), stale = gate();
+  let verified = false, reads = 0;
+  apiMock({
+    ...sessionFixtures,
+    'GET /api/auth/secondary-lock/menus': success(['group']),
+    'GET /api/menu/all': success([{ path: '/group', meta: { menuId: 'group' }, children: [
+      { path: '/relationship', meta: { menuId: 'graph' } },
+    ] }]),
+    'GET /api/auth/secondary-lock/unlocks': async () => {
+      if (verified) return success({ '/group': 1500000 });
+      started.release();
+      await stale.promise;
+      return success({});
+    },
+    'POST /api/auth/secondary-verify': request => {
+      expect(request.postDataJSON().menuPath).toBe('/group');
+      verified = true;
+      return success({ menuPath: '/group' });
+    },
+    'GET /api/relationships/graph': async () => {
+      reads++;
+      await started.promise;
+      return verified ? success(graph) : { json: { code: 2001, message: '需要二级密码验证', data: { menuPath: '/group' } } };
+    },
+  });
+  const modal = page.getByRole('dialog', { name: '解锁菜单', exact: true });
+  try {
+    await page.goto('/#/pages/relationship/index');
+    await modal.locator('input').fill('001234');
+    await modal.getByRole('button', { name: '确认密码', exact: true }).click();
+    await expect(modal).toHaveCount(0);
+    const previous = page.waitForResponse(response => response.url().endsWith('/auth/secondary-lock/unlocks') && response.status() === 200);
+    stale.release();
+    await previous;
+    await expect(page.getByRole('button', { name: person.name, exact: true })).toBeVisible();
+    expect(reads).toBe(2);
+  } finally {
+    stale.release();
   }
 });

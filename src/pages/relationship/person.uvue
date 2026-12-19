@@ -6,6 +6,7 @@ import AppIcon from '../../components/AppIcon.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import FormActions from '../../components/FormActions.uvue';
+import CategoryField from '../../components/CategoryField.uvue';
 import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
@@ -266,7 +267,7 @@ async function saveRel() {
   formError.value = '';
   try {
     if (current.id) {
-      await saveRelationship({ id: current.id, ...details });
+      await saveRelationship({ id: current.id, ...details, description: description || null, tags: tags || null });
     } else {
       const targets = selectedTargets.value;
       const results = await Promise.allSettled(targets.map(targetPersonId =>
@@ -456,7 +457,7 @@ function relationRemoved() {
               </button>
             </FormField>
             <view class="ui-field-row">
-              <FormField compact stretch label="关系类型" kind="selector" :options="relationTypes" :model-value="relation.relationType" @update:model-value="changeRelationType" :disabled="busy" />
+              <CategoryField compact stretch label="关系类型" :options="relationTypes" :model-value="relation.relationType" @update:model-value="changeRelationType" :disabled="busy" />
               <FormField v-if="isOneWayType(relation.relationType)" compact stretch label="方向" model-value="单向" disabled />
               <FormField v-else compact stretch label="方向" kind="selector" :options="['单向', '双向']" v-model="relation.direction" :disabled="busy" />
             </view>

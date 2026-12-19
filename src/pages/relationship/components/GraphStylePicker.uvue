@@ -5,12 +5,12 @@ import MobileButton from '../../../components/MobileButton.uvue';
 import { graphStyles } from '../services/graph-preview.ts';
 import type { ViewKey } from '../services/graph-preview.ts';
 
-defineProps<{ current?: ViewKey }>();
-const emit = defineEmits<{ choose: [style: ViewKey | '']; close: [] }>();
+defineProps<{ current: ViewKey }>();
+const emit = defineEmits<{ choose: [style: ViewKey]; close: [] }>();
 </script>
 
 <template>
-  <AdaptiveModal label="试用款式" :max-width="410" @close="emit('close')">
+  <AdaptiveModal label="切换款式" :max-width="410" @close="emit('close')">
     <view class="picker-grid">
       <button v-for="option in graphStyles" :key="option.key" class="sample" role="button" hover-class="none"
         :aria-label="option.name + ' · ' + option.reference" :aria-pressed="current === option.key"
@@ -33,7 +33,7 @@ const emit = defineEmits<{ choose: [style: ViewKey | '']; close: [] }>();
       </button>
     </view>
     <view class="picker-exit">
-      <MobileButton :label="current ? '返回原版' : '取消'" variant="ghost" @click="current ? emit('choose', '') : emit('close')" />
+      <MobileButton label="取消" variant="ghost" @click="emit('close')" />
     </view>
   </AdaptiveModal>
 </template>

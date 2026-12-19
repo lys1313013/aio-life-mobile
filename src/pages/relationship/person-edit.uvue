@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import { onLoad } from '@dcloudio/uni-app';
-import { computed, provide, ref } from 'vue';
+import { computed, ref } from 'vue';
+import CategoryField from '../../components/CategoryField.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
-import FormSkeleton from '../../components/FormSkeleton.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
-import MobilePage from '../../components/MobilePage.uvue';
-import PageHeader from '../../components/PageHeader.uvue';
-import PageState from '../../components/PageState.uvue';
+import RecordEditPage from '../../components/RecordEditPage.uvue';
 import type { PersonReq } from '../../services/api-payload.ts';
 import { useDomainPage } from '../../services/domains/page-session.ts';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
@@ -16,8 +14,6 @@ import { themeClass } from '../../services/theme.ts';
 import UniversityField from './components/UniversityField.uvue';
 import { schoolFields } from './services/person-fields.ts';
 import { deletePerson, fetchPerson, savePerson } from './services/relationship.ts';
-
-provide('filled-page-form', true);
 
 const graphUrl = '/pages/relationship/index';
 const personUrl = '/pages/relationship/person';
@@ -67,8 +63,8 @@ async function load() {
     const person = await fetchPerson(id.value);
     if (!active || version !== revision) return;
     if (person?.id !== id.value) throw new Error('人物不存在或已删除');
-    const { companies, relationships, ...fields } = person;
-    draft.value = fields;
+    const { companies, relationships, avatar, socialLinks, ...fields } = person;
+    draft.value = { ...fields, name: person.name ?? '' };
     companyRows.value = (companies ?? []).map(company => ({
       key: ++companyRowKey,
       name: company.name ?? '',
@@ -142,7 +138,17 @@ async function save() {
   busy.value = true;
   formError.value = '';
   try {
-    await savePerson({ ...draft.value, companies });
+    const form = draft.value;
+    await savePerson({
+      ...form, companies,
+      birthday: form.birthday || null,
+      category: form.category || null,
+      description: form.description || null,
+      email: form.email || null,
+      notes: form.notes || null,
+      phone: form.phone || null,
+      tags: form.tags || null,
+    });
     if (active && version === revision) leave();
   } catch (reason) {
     if (active && version === revision) {
@@ -166,90 +172,77 @@ async function remove() {
 }
 </script>
 <template>
-  <MobilePage refresh-disabled>
-    <PageHeader :title="id ? '' : '新增'" back @back="cancel" />
-    <view class="ui-page-body">
-      <PageState :loading="loading" :error="loadError" :has-content="!!draft" @retry="load">
-        <template #loading>
-          <view class="editor-card ui-pad-card" :class="themeClass('editor-card')">
-            <FormSkeleton :rows="['pair', 'textarea', 'section', 'pair', 'field', 'section', 'pair', 'pair', 'pair', 'section-action', 'section', 'field', 'textarea']"
-              :footer="false" label="正在加载人物资料" />
-          </view>
-        </template>
-        <view v-if="draft" role="region" :aria-label="title" class="editor-card ui-pad-card" :class="themeClass('editor-card')">
-          <view class="ui-field-row">
-            <FormField compact stretch :required="isRequired('person', 'name')" label="姓名" placeholder="请输入姓名" :disabled="busy" v-model="draft.name" />
-            <FormField compact stretch label="分类" kind="selector" :options="['亲属', '社会', '情感', '其他']" :disabled="busy" v-model="draft.category" />
-          </view>
-          <FormField label="介绍" kind="textarea" placeholder="简短描述这个人" :disabled="busy" v-model="draft.description" />
-          <view>
-            <view class="ui-mb-sm"><text role="heading" aria-level="2" class="editor-section-title" :class="themeClass('editor-section-title')">联系信息</text></view>
-            <view class="ui-field-row">
-              <FormField compact stretch label="生日" kind="date" :disabled="busy" v-model="draft.birthday" />
-              <FormField compact stretch label="电话" placeholder="电话号码" :disabled="busy" v-model="draft.phone" />
-            </view>
-            <FormField label="邮箱" :disabled="busy" v-model="draft.email" />
-          </view>
-          <view>
-            <view class="ui-mb-sm"><text role="heading" aria-level="2" class="editor-section-title" :class="themeClass('editor-section-title')">教育经历</text></view>
-            <view v-for="row in schoolRows" :key="row[0].key" class="ui-field-row">
-              <template v-for="field in row" :key="field.key">
-                <UniversityField v-if="'idKey' in field" :label="field.label"
-                  :school="draft[field.key] ?? ''" :disabled="busy"
-                  @change="(school, universityId) => setUniversity(field, school, universityId)" />
-                <FormField v-else compact stretch :label="field.label" :disabled="busy" v-model="draft[field.key]" />
-              </template>
-            </view>
-          </view>
-          <view>
-            <view class="company-heading">
-              <text role="heading" aria-level="2" class="editor-section-title" :class="themeClass('editor-section-title')">公司经历</text>
-              <MobileButton label="新增公司" icon="ant-design:plus-outlined" variant="ghost" :disabled="busy" @click="addCompany" />
-            </view>
-            <view v-for="(company, index) in companyRows" :key="company.key">
-              <view class="ui-toolbar">
-                <FormField compact stretch required label="公司名称" :disabled="busy" v-model="company.name" />
-                <MobileButton label="移除公司" icon="ant-design:delete-outlined" variant="ghost" danger
-                  :disabled="busy" @click="companyRows.splice(index, 1)" />
-              </view>
-              <view class="ui-field-row">
-                <FormField compact stretch label="开始日期" kind="date" :disabled="busy"
-                  :clear-label="company.startDate ? '清除日期' : undefined" v-model="company.startDate" />
-                <FormField compact stretch label="结束日期" kind="date" :disabled="busy"
-                  extra-action-label="至今" :clear-label="company.ongoing || company.endDate ? '清除' : undefined"
-                  :placeholder="company.ongoing ? '至今' : '请选择日期'" :model-value="company.endDate"
-                  @update:model-value="setCompanyEndDate(company, $event)" @extra-action="setCompanyEndDate(company, '', true)" />
-              </view>
-            </view>
-          </view>
-          <view>
-            <view class="ui-mb-sm"><text role="heading" aria-level="2" class="editor-section-title" :class="themeClass('editor-section-title')">更多资料</text></view>
-            <FormField label="标签" placeholder="多个标签用逗号分隔" :disabled="busy" v-model="draft.tags" />
-            <FormField label="备注" kind="textarea" :disabled="busy" v-model="draft.notes" />
-          </view>
-          <text v-if="formError" role="alert" class="error ui-py-section ui-type-body">{{ formError }}</text>
-          <FormActions class="ui-mt-sm">
-            <template #secondary>
-              <ConfirmAction v-if="id" label="删除人物和关联关系" :action="remove" :trigger-disabled="busy" @success="leave(true)" />
-            </template>
-            <MobileButton label="取消" pill variant="quiet" :disabled="busy" @click="cancel" />
-            <MobileButton label="保存" pill :loading="busy" @click="save" />
-          </FormActions>
+  <RecordEditPage :title="title" :editing="!!id" :ready="!!draft" :loading="loading" :error="loadError" :form-error="formError"
+    :skeleton="['pair', 'textarea', 'section', 'pair', 'field', 'section', 'pair', 'pair', 'pair', 'section-action', 'section', 'field', 'textarea']"
+    skeleton-label="正在加载人物资料" loading-actions-label="正在加载人物操作" @back="cancel" @retry="load">
+    <view v-if="draft">
+      <view class="ui-field-row">
+        <FormField compact stretch :required="isRequired('person', 'name')" label="姓名" placeholder="请输入姓名" :disabled="busy" v-model="draft.name" />
+        <CategoryField compact stretch label="分类" :options="['亲属', '社会', '情感', '其他']" :disabled="busy" v-model="draft.category" />
+      </view>
+      <FormField label="介绍" kind="textarea" placeholder="简短描述这个人" :disabled="busy" v-model="draft.description" />
+      <view>
+        <view class="ui-mb-sm"><text role="heading" aria-level="2" class="editor-section-title" :class="themeClass('editor-section-title')">联系信息</text></view>
+        <view class="ui-field-row">
+          <FormField compact stretch label="生日" kind="date" :disabled="busy" v-model="draft.birthday" />
+          <FormField compact stretch label="电话" placeholder="电话号码" :disabled="busy" v-model="draft.phone" />
         </view>
-      </PageState>
+        <FormField label="邮箱" :disabled="busy" v-model="draft.email" />
+      </view>
+      <view>
+        <view class="ui-mb-sm"><text role="heading" aria-level="2" class="editor-section-title" :class="themeClass('editor-section-title')">教育经历</text></view>
+        <view v-for="row in schoolRows" :key="row[0].key" class="ui-field-row">
+          <template v-for="field in row" :key="field.key">
+            <UniversityField v-if="'idKey' in field" :label="field.label"
+              :school="draft[field.key] ?? ''" :disabled="busy"
+              @change="(school, universityId) => setUniversity(field, school, universityId)" />
+            <FormField v-else compact stretch :label="field.label" :disabled="busy" v-model="draft[field.key]" />
+          </template>
+        </view>
+      </view>
+      <view>
+        <view class="company-heading">
+          <text role="heading" aria-level="2" class="editor-section-title" :class="themeClass('editor-section-title')">公司经历</text>
+          <MobileButton label="新增公司" icon="ant-design:plus-outlined" variant="ghost" :disabled="busy" @click="addCompany" />
+        </view>
+        <view v-for="(company, index) in companyRows" :key="company.key">
+          <view class="ui-toolbar">
+            <FormField compact stretch required label="公司名称" :disabled="busy" v-model="company.name" />
+            <MobileButton label="移除公司" icon="ant-design:delete-outlined" variant="ghost" danger
+              :disabled="busy" @click="companyRows.splice(index, 1)" />
+          </view>
+          <view class="ui-field-row">
+            <FormField compact stretch label="开始日期" kind="date" :disabled="busy"
+              :clear-label="company.startDate ? '清除日期' : undefined" v-model="company.startDate" />
+            <FormField compact stretch label="结束日期" kind="date" :disabled="busy"
+              extra-action-label="至今" :clear-label="company.ongoing || company.endDate ? '清除' : undefined"
+              :placeholder="company.ongoing ? '至今' : '请选择日期'" :model-value="company.endDate"
+              @update:model-value="setCompanyEndDate(company, $event)" @extra-action="setCompanyEndDate(company, '', true)" />
+          </view>
+        </view>
+      </view>
+      <view>
+        <view class="ui-mb-sm"><text role="heading" aria-level="2" class="editor-section-title" :class="themeClass('editor-section-title')">更多资料</text></view>
+        <FormField label="标签" placeholder="多个标签用逗号分隔" :disabled="busy" v-model="draft.tags" />
+        <FormField compact label="备注" kind="textarea" :disabled="busy" v-model="draft.notes" />
+      </view>
     </view>
-  </MobilePage>
+    <template #actions>
+      <FormActions>
+        <template #secondary>
+          <ConfirmAction v-if="id" label="删除人物和关联关系" :action="remove" :trigger-disabled="busy" @success="leave(true)" />
+        </template>
+        <MobileButton label="取消" pill variant="quiet" :disabled="busy" @click="cancel" />
+        <MobileButton label="保存" pill :loading="busy" @click="save" />
+      </FormActions>
+    </template>
+  </RecordEditPage>
 </template>
 <style scoped lang="scss">
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
-@use '../../styles/theme-tokens' as *;
 @use '../../styles/spacing.scss';
-@include type-utilities('body');
-.editor-card { border-radius: 16px; background-color: $theme-surface-light; }
-.editor-card-dark { background-color: $theme-surface-dark; }
 .editor-section-title { @include type-style('body-strong'); color: $text-secondary-light; }
 .editor-section-title-dark { color: $text-secondary-dark; }
 .company-heading { display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
-.error { color: #dc5454; }
 </style>

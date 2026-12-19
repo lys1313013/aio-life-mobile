@@ -36,18 +36,18 @@ async function enter(page, apiMock, view, handler, extra = {}) {
   return page.locator('.preview-stage');
 }
 
-test('临时入口共用原图数据，切换四款时可点人聚焦、取消和返回原版', async ({ page, apiMock }) => {
+test('无效参数回到星光，切换四款共用图谱数据，取消保留当前款式', async ({ page, apiMock }) => {
   let calls = 0;
   const stage = await enter(page, apiMock, 'unknown', () => { calls++; return ok(graph(72)); });
-  await expect(page.locator('.graph-node-button')).toHaveCount(72);
-  let menu = button(page, '试用款式');
+  await expect(stage.getByRole('button')).toHaveCount(72);
+  let menu = button(page, '切换款式，当前星光');
   for (const [, name, reference] of styles) {
     await menu.click();
-    const picker = page.getByRole('dialog', { name: '试用款式', exact: true });
+    const picker = page.getByRole('dialog', { name: '切换款式', exact: true });
     await button(picker, name + ' · ' + reference).click();
     await expect(picker).toHaveCount(0);
     await expect(stage.getByRole('button')).toHaveCount(72);
-    await expect(page.locator('.graph-node-button')).toHaveCount(0);
+    await expect(button(page, '切换款式，当前' + name)).toBeVisible();
     const node = button(stage, person.name);
     const initial = await stableBox(node);
     expect(initial.width).toBeGreaterThanOrEqual(44);
@@ -58,12 +58,13 @@ test('临时入口共用原图数据，切换四款时可点人聚焦、取消�
     expect(await stableBox(node)).toEqual(initial);
     await stage.tap({ position: { x: 2, y: 2 } });
     await expect(node).toHaveAttribute('aria-pressed', 'false');
-    menu = button(page, '试用款式，当前' + name);
+    menu = button(page, '切换款式，当前' + name);
   }
   await menu.click();
-  await button(page, '返回原版').click();
-  await expect(page.locator('.graph-node-button')).toHaveCount(72);
-  await expect(stage).toHaveCount(0);
+  await expect(button(page, '返回原版')).toHaveCount(0);
+  await button(page, '取消').click();
+  await expect(menu).toBeVisible();
+  await expect(stage.getByRole('button')).toHaveCount(72);
   expect(calls).toBe(1);
 });
 
@@ -72,16 +73,28 @@ for (const [key, name] of styles) {
     await page.setViewportSize({ width: 320, height: 568 });
     const stage = await enter(page, apiMock, key, ok(graph(100)));
     await expect(stage.getByRole('button')).toHaveCount(100);
-    await expect(button(page, '试用款式，当前' + name)).toBeVisible();
+    await expect(button(page, '切换款式，当前' + name)).toBeVisible();
     const node = button(stage, person.name);
-    await button(page, '展开人物搜索').click();
+    const nav = page.locator('.preview-nav');
+    const toggle = button(nav, '展开人物搜索');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByRole('searchbox')).toHaveCount(0);
+    await expect(page.getByText('搜索人物', { exact: true })).toHaveCount(0);
+    const initial = await stableBox(stage);
+    await toggle.click();
     const search = page.getByRole('searchbox', { name: '搜索人物并定位', exact: true });
+    await expect(search).toBeFocused();
+    expect(await stableBox(stage)).toEqual(initial);
+    await button(nav, '收起人物搜索').click();
+    await expect(search).toHaveCount(0);
+    await toggle.click();
     await expect(search).toBeFocused();
     await search.fill('未收录');
     await expect(page.getByText('未找到匹配人物')).toBeVisible();
     await search.fill('乔安');
     await button(page.locator('.search-matches'), person.name).click();
     await expect(node).toHaveAttribute('aria-pressed', 'true');
+    await expect(search).toHaveCount(0);
     const before = await stableBox(node);
     expect(before.x + before.width / 2).toBeCloseTo(160, 0);
     await node.tap();
@@ -217,4 +230,18 @@ test('拖动人物、双指缩放不误选，收起的工具可重置布局', as
   await expect(node).toHaveAttribute('aria-pressed', 'true');
   await node.press('Escape');
   await expect(node).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('直达名片后返回全部菜单，再进入默认显示星光', async ({ page, apiMock }) => {
+  const stage = await enter(page, apiMock, 'kinnetly', ok(graph(3)), {
+    'GET /api/quick-nav/candidates': ok([{ menuId: '1', path: '/relationship', title: '关系图谱', icon: 'lucide:users' }]),
+    'GET /api/menu/preferences': ok({ menus: [{ id: '1', title: '关系图谱', children: [] }], hiddenMenuIds: [] }),
+    'GET /api/quick-nav/my': ok([]),
+  });
+  await expect(stage.getByRole('button')).toHaveCount(3);
+  await button(page, '返回').click();
+  await expect(page).toHaveURL(/pages\/life\/index$/);
+  await button(page, '关系图谱').click();
+  await expect(button(page, '切换款式，当前星光')).toBeVisible();
+  await expect(stage.getByRole('button')).toHaveCount(3);
 });

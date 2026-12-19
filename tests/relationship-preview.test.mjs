@@ -23,10 +23,10 @@ const nodes = people(100);
 const edges = nodes.slice(1).map((node, i) => edge(nodes[i % 8 ? Math.floor(i / 5) : 0], node));
 const frame = { width: 390, height: 658 };
 
-test('试用参数只认四个入口，关系保留平行边，联系人双向去重并按最短路径分层', () => {
+test('款式缺省或无效时默认星光，关系保留平行边，联系人双向去重并按最短路径分层', () => {
   assert.deepEqual(graphStyles.map(s => s.key), ['narcos', 'paper', 'obsidian', 'kinnetly']);
   for (const style of graphStyles) assert.equal(previewStyle(style.key), style);
-  for (const unknown of ['', 'invalid', '__proto__']) assert.equal(previewStyle(unknown), undefined);
+  for (const unknown of ['', 'invalid', '__proto__']) assert.equal(previewStyle(unknown), graphStyles[0]);
   const [a, b, c, d, e] = nodes;
   const net = indexNetwork({ nodes: [d,b,c,a,e], edges: [
     { ...edge(b, a), direction: '单向' }, edge(a, b), edge(b, c), edge(c, d), edge(a, a), edge(a, nodes[8]),
@@ -108,4 +108,25 @@ test('选中后仅单向关系绘制箭头，画布缺少渐变和文字描边�
   draw('母亲', pair[1].id);
   assert.equal(arrows.length, 1);
   assert.ok(names.includes(pair[0].name));
+});
+
+test('选中时连线从两端圆周起止，保留单向箭头、关系标签和可见邻居', () => {
+  const pair = nodes.slice(0, 3);
+  const net = indexNetwork({ nodes: pair, edges: [{ ...edge(...pair), relationType: '母亲' }] });
+  for (const style of graphStyles) {
+    const layout = placeNetwork(net, style.key, frame);
+    const scene = projectGraph(net, layout, frame, style, neighbourhood(net, pair[0].id, 1), homeCamera(), new Map());
+    const [from, to, other] = scene.nodes;
+    assert.equal(to.distance, 1);
+    assert.equal(other.distance, Infinity);
+    assert.ok(scene.labels.some(label => label.secondary && label.text === '母亲'));
+    const lines = [];
+    const ctx = { fillRect() {}, beginPath() {}, arc() {}, fill() {}, stroke() {}, closePath() {}, fillText() {},
+      moveTo(x,y) { lines.push([{x,y}]); }, lineTo(x,y) { lines.at(-1).push({x,y}); } };
+    drawGraph(ctx, scene);
+    const [start,end] = lines[0];
+    assert.ok(Math.abs(Math.hypot(start.x - from.x, start.y - from.y) - from.radius) < 1e-6);
+    assert.ok(Math.abs(Math.hypot(end.x - to.x, end.y - to.y) - to.radius) < 1e-6);
+    assert.deepEqual(lines[1][0], end);
+  }
 });

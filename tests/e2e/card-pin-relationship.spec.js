@@ -1,5 +1,4 @@
 const { test, expect } = require('./support/test');
-const { stableBox } = require('./support/geometry');
 const { waitForMotion } = require('./support/motion');
 
 const success = data => ({ json: { code: 0, message: null, data } });
@@ -148,28 +147,13 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const form = page.getByRole('dialog', { name: '关系', exact: true });
     const chooser = page.getByRole('dialog', { name: '选择关联人物', exact: true });
     const trigger = form.getByRole('button', { name: /^选择关联人物/ });
-    const relationType = form.locator('uni-picker[aria-label="关系类型"]');
-    await relationType.click();
-    const menuType = page.locator('.uni-picker-select:visible');
-    const wheelType = page.locator('.uni-picker-view-group:visible');
-    await expect(menuType.or(wheelType)).toBeVisible();
-    if (await menuType.isVisible()) {
-      await menuType.getByText('同学', { exact: true }).click();
-    } else {
-      const indicator = wheelType.locator('.uni-picker-view-indicator');
-      await wheelType.hover();
-      for (const label of ['挚友', '同学']) {
-        await page.mouse.wheel(0, 40);
-        const option = wheelType.getByText(label, { exact: true });
-        await expect.poll(async () => {
-          const selected = await stableBox(indicator);
-          const candidate = await stableBox(option);
-          return Math.abs(selected.y + selected.height / 2 - candidate.y - candidate.height / 2);
-        }).toBeLessThanOrEqual(2);
-      }
-      await page.locator('.uni-picker-action-confirm:visible').click();
-    }
-    await expect(relationType).toContainText('同学');
+    await form.getByRole('button', { name: '关系类型', exact: true }).click();
+    const types = page.getByRole('dialog', { name: '选择关系类型', exact: true });
+    await types.getByRole('textbox', { name: '搜索关系类型' }).fill('同学');
+    await expect(types.getByRole('button', { name: '朋友', exact: true })).toHaveCount(0);
+    await types.getByRole('button', { name: '同学', exact: true }).click();
+    await expect(types).toHaveCount(0);
+    await expect(form.getByRole('button', { name: '关系类型', exact: true })).toContainText('同学');
     await form.getByRole('textbox', { name: '说明', exact: true }).fill('同一班级');
     await form.getByRole('textbox', { name: '标签', exact: true }).fill('模拟标签');
     await trigger.click();

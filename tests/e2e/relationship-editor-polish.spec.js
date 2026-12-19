@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/test');
-const { stableBox } = require('./support/geometry');
+const { chooseCategory } = require('./support/category-field');
+const { stableBox, expectPageAlignment } = require('./support/geometry');
 const { waitForMotion } = require('./support/motion');
 const spacing = require('../../src/styles/spacing.json');
 
@@ -18,13 +19,13 @@ const editor = page => page.getByRole('region', { name: '编辑人物', exact: t
 
 async function start(page, apiMock, { failEditorLoad = false, pendingLoad } = {}) {
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'person-editor-fixture'));
-  const state = { requests: [], paths: [], fail: false, deleted: false };
+  const state = { requests: [], paths: [], fail: false, deleted: false, saved: { ...person } };
   let reads = 0;
   apiMock({
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
     'GET /api/user/info': ok({ id: '1', nickname: '模拟用户' }),
-    'GET /api/relationships/graph': () => ok({ nodes: state.deleted ? [] : [person], edges: [] }),
+    'GET /api/relationships/graph': () => ok({ nodes: state.deleted ? [] : [state.saved], edges: [] }),
     'GET /api/relationships/universities/search': request => {
       expect(new URL(request.url()).searchParams.get('keyword')).toBe('模拟博士学校');
       return ok([]);
@@ -34,12 +35,14 @@ async function start(page, apiMock, { failEditorLoad = false, pendingLoad } = {}
         await pendingLoad;
         if (failEditorLoad) return failure('模拟加载失败');
       }
-      return ok(person);
+      return ok(state.saved);
     },
     [`PUT /api/relationships/persons/${person.id}`]: request => {
       state.requests.push(request.postDataJSON());
       state.paths.push(new URL(request.url()).pathname);
-      return state.fail ? failure('模拟保存失败') : ok(person);
+      if (state.fail) return failure('模拟保存失败');
+      Object.assign(state.saved, state.requests.at(-1));
+      return ok(state.saved);
     },
     [`DELETE /api/relationships/persons/${person.id}`]: () => {
       state.deleted = true;
@@ -48,6 +51,7 @@ async function start(page, apiMock, { failEditorLoad = false, pendingLoad } = {}
   });
   await page.goto('/#/pages/relationship/index');
   await page.getByRole('button', { name: person.name, exact: true }).click();
+  await page.getByRole('button', { name: '查看' + person.name + '的资料', exact: true }).click();
   await page.getByRole('button', { name: '编辑人物', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`relationship/person-edit\\?id=${person.id}$`));
   return state;
@@ -61,6 +65,14 @@ test('person editor shows fields directly and retains edits after failure', asyn
     await expect(form.getByRole('heading', { name, exact: true })).toBeVisible();
   }
   await form.getByRole('textbox', { name: '电话', exact: true }).fill('13900000000');
+  const category = form.getByRole('button', { name: '分类', exact: true });
+  const choices = page.getByRole('dialog', { name: '选择分类', exact: true });
+  await category.click();
+  await expect(choices.getByRole('button', { name: '社会', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await choices.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(choices).toHaveCount(0);
+  await expect(category).toHaveText('社会');
+  await chooseCategory(page, '分类', '亲属');
   await expect(form.getByRole('textbox', { name: '本科学校', exact: true })).toHaveValue('模拟大学');
   const search = page.waitForResponse(response => new URL(response.url()).pathname === '/api/relationships/universities/search');
   await form.getByRole('textbox', { name: '博士学校', exact: true }).fill('模拟博士学校');
@@ -71,10 +83,11 @@ test('person editor shows fields directly and retains edits after failure', asyn
   state.fail = true;
   await form.getByRole('button', { name: '保存', exact: true }).click();
   await expect(form.getByRole('alert')).toHaveText('模拟保存失败');
-  const { id, relationships, ...editableFields } = person;
+  const { id, relationships, avatar, socialLinks, ...editableFields } = person;
+  expect(state.saved).toEqual(person);
   expect(state.paths[0]).toBe(`/api/relationships/persons/${id}`);
   expect(state.requests[0]).toEqual({
-    ...editableFields, phone: '13900000000', notes: '更新后的晨跑安排', doctoralSchool: '模拟博士学校', doctoralSchoolId: null,
+    ...editableFields, category: '亲属', phone: '13900000000', notes: '更新后的晨跑安排', doctoralSchool: '模拟博士学校', doctoralSchoolId: null,
   });
   await expect(form.getByRole('textbox', { name: '备注', exact: true })).toHaveValue('更新后的晨跑安排');
   state.fail = false;
@@ -82,6 +95,7 @@ test('person editor shows fields directly and retains edits after failure', asyn
   await expect(page).toHaveURL(new RegExp(`relationship/person\\?id=${person.id}$`));
   await expect(page.getByRole('button', { name: '编辑人物', exact: true })).toContainText(person.name);
   expect(state.requests[1]).toEqual(state.requests[0]);
+  expect(state.saved).toMatchObject({ avatar, socialLinks, category: '亲属', notes: '更新后的晨跑安排' });
   expect(state.paths).toEqual([`/api/relationships/persons/${id}`, `/api/relationships/persons/${id}`]);
 });
 
@@ -134,13 +148,18 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     let releaseLoad;
     const pendingLoad = new Promise(resolve => { releaseLoad = resolve; });
     const screenshot = state => page.screenshot({ path: `artifacts/relationship-person-editor/editor-${width}-${theme}-${state}.png` });
-    let loadingBox;
+    const form = editor(page);
+    const footer = form.getByRole('region', { name: '表单操作', exact: true });
+    let loadingBox, pendingFooter;
     try {
       await start(page, apiMock, { pendingLoad });
       const loading = page.getByRole('status', { name: '正在加载人物资料', exact: true });
       await expect(loading).toBeVisible();
       await waitForMotion(page);
-      loadingBox = await stableBox(page.locator('.page-state-placeholder .editor-card'));
+      loadingBox = await stableBox(loading);
+      await expect(footer.getByRole('status', { name: '正在加载人物操作', exact: true })).toBeInViewport();
+      await expect(footer.getByRole('button')).toHaveCount(0);
+      pendingFooter = await stableBox(footer);
       const fields = loading.locator('.form-skeleton-input');
       await expect(fields).toHaveCount(14);
       await expect(loading.locator('.form-skeleton-input .form-skeleton-line')).toHaveCount(0);
@@ -150,25 +169,36 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     } finally {
       releaseLoad();
     }
-    const form = editor(page);
     await expect(form.getByRole('textbox', { name: '电话', exact: true })).toBeInViewport();
-    const loadedBox = await stableBox(form);
+    const loadedBox = await stableBox(form.locator('.page-state'));
     expect(loadedBox.y).toBeCloseTo(loadingBox.y, 0);
     expect(loadedBox.width).toBeCloseTo(loadingBox.width, 0);
     expect(Math.abs(loadedBox.height - loadingBox.height)).toBeLessThanOrEqual(spacing.section);
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    const saveButton = footer.getByRole('button', { name: '保存', exact: true });
+    await expect(saveButton).toBeInViewport({ ratio: 1 });
+    await expectPageAlignment(form, form.locator('.ui-field-row').first(), saveButton);
+    expect(await stableBox(footer)).toEqual(pendingFooter);
     await waitForMotion(page);
     await screenshot('top');
-    const fieldSurfaces = await page.locator('.editor-card[role="region"] .form-field-input').evaluateAll((fields, surface) => fields.map(field => {
+    const fieldSurfaces = await page.locator('.record-edit-page .form-field-input').evaluateAll((fields, surface) => fields.map(field => {
       const style = getComputedStyle(field);
       return style.backgroundColor === surface && style.borderTopColor === 'rgba(0, 0, 0, 0)' && style.borderRadius === '12px';
     }), theme === 'dark' ? 'rgb(39, 42, 48)' : 'rgb(242, 244, 247)');
     expect(fieldSurfaces).toHaveLength(14);
     expect(fieldSurfaces.every(Boolean)).toBe(true);
+    await form.getByRole('button', { name: '分类', exact: true }).click();
+    const choices = page.getByRole('dialog', { name: '选择分类', exact: true });
+    await expect(choices.getByRole('button', { name: '其他', exact: true })).toBeInViewport();
+    await waitForMotion(page);
+    await screenshot('category');
+    await choices.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(choices).toHaveCount(0);
     await page.mouse.move(width / 2, 580);
     await page.mouse.wheel(0, 1200);
     await expect(form.getByRole('textbox', { name: '备注', exact: true })).toBeInViewport();
-    await expect(form.getByRole('button', { name: '保存', exact: true })).toBeInViewport();
+    await expect(saveButton).toBeInViewport({ ratio: 1 });
+    expect(await stableBox(footer)).toEqual(pendingFooter);
     await expect(form.getByRole('button', { name: '取消', exact: true })).toBeInViewport();
     const remove = form.getByRole('button', { name: '删除人物和关联关系', exact: true });
     await expect(remove).toBeInViewport();

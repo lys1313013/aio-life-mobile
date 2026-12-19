@@ -16,7 +16,7 @@ export type Camera = Point & { scale: number };
 export const homeCamera = (): Camera => ({ x: 0, y: 0, scale: 1 });
 
 export function previewStyle(key: string) {
-  return graphStyles.find(style => style.key === key);
+  return graphStyles.find(style => style.key === key) ?? graphStyles[0];
 }
 
 // 人数按另一端 ID 去重，关系条数保留平行边。单向关系也可以从两端查到。
