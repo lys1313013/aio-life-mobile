@@ -4,6 +4,7 @@
     "services/domains/page-session.ts",
     "services/domains/session-guard.ts",
     "services/query-path.ts",
+    "services/day-swipe.ts",
     "services/tab-swipe.ts",
     "services/use-card-order.ts",
     "services/use-clipboard-copy.ts",

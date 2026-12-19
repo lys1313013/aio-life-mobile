@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { computed, getCurrentInstance, onUnmounted, ref, watch } from 'vue'
+import { computed, getCurrentInstance, onMounted, onUnmounted, ref, watch } from 'vue'
 import CategoryIcon from '../../../components/CategoryIcon.uvue'
 import LoadingIndicator from '../../../components/LoadingIndicator.uvue'
 import MobileButton from '../../../components/MobileButton.uvue'
 import { calendarBounds, calendarMonth, calendarToday } from '../../../services/calendar.ts'
+import { createDaySwipe, daySwipeStyle } from '../../../services/day-swipe.ts'
+// #ifdef WEB
+import { bindHorizontalWheel } from '../../../services/pager-mouse-drag.ts'
+// #endif
 import { addMonthsClamped } from '../../../services/records/contracts.ts'
 import { isDark } from '../../../services/theme.ts'
 import type { ExerciseCalendarDay, ExerciseStatisticsPoint, ExerciseType } from '../services/exercise.ts'
@@ -42,7 +46,6 @@ const daily = computed(() => {
   }
   return result
 })
-const monthCount = computed(() => [...daily.value.values()].reduce((sum, day) => sum + day.count, 0))
 const monthLabel = computed(() => Number(month.value.slice(0, 4)) + '年' + Number(month.value.slice(5, 7)) + '月')
 const weeks = computed(() => {
   const cells = days.value.map((day, index) => {
@@ -84,6 +87,24 @@ function moveMonth(step: number) {
   selectionRevision++
   monthCursor.value = adjacentMonth(step)
 }
+const root = ref(null)
+const offset = ref(0)
+const dragging = ref(false)
+const gridStyle = computed(() => daySwipeStyle(offset.value, dragging.value))
+const swipeEnabled = () => props.active && !props.selectedDate
+const swipe = createDaySwipe(swipeEnabled, moveMonth, (distance, active) => {
+  offset.value = distance
+  dragging.value = active
+}, canMove)
+watch([swipeEnabled, month, firstDate, lastDate], swipe.cancel)
+// #ifdef WEB
+let releaseWheel: (() => void) | undefined
+onMounted(() => {
+  const element = root.value?.$el || root.value
+  if (element) releaseWheel = bindHorizontalWheel(element, moveMonth, swipeEnabled)
+})
+onUnmounted(() => releaseWheel?.())
+// #endif
 function selectDate(date: string, label: string) {
   if (!dateAllowed(date) || props.summary == null || !props.active || props.selectedDate) return
   const revision = ++selectionRevision
@@ -103,23 +124,24 @@ watch([() => props.active, () => props.summary], ([active]) => {
   if (active) today.value = calendarToday()
   else selectionRevision++
 })
-onUnmounted(() => { selectionRevision++ })
+onUnmounted(() => { swipe.cancel(); selectionRevision++ })
 </script>
 
 <template>
-  <view class="exercise-calendar" :class="{ 'exercise-calendar-dark': isDark }" role="region" aria-label="运动日历">
+  <view ref="root" class="exercise-calendar day-swipe-viewport" :class="{ 'exercise-calendar-dark': isDark }" role="region" aria-label="运动日历"
+    @touchstart="swipe.touchStart" @touchmove="swipe.touchMove" @touchend="swipe.touchEnd" @touchcancel="swipe.cancel">
     <text class="exercise-calendar-title" :class="{ 'exercise-calendar-text-dark': isDark }">运动日历</text>
     <view class="exercise-calendar-toolbar">
-      <MobileButton label="运动日历上个月" icon="ant-design:left-outlined" variant="ghost" :disabled="!canMove(-1)" @click="moveMonth(-1)" />
+      <MobileButton label="运动日历上个月" icon="ant-design:left-outlined" variant="ghost" :disabled="!canMove(-1)" @click="!swipe.ignoreClick() && moveMonth(-1)" />
       <view class="exercise-calendar-period" aria-live="polite">
         <text class="exercise-calendar-month" :class="{ 'exercise-calendar-text-dark': isDark }">{{ monthLabel }}</text>
         <LoadingIndicator v-if="summary == null && statisticsLoading" inline-ring label="正在加载运动日历" />
-        <text v-else class="exercise-calendar-caption" :class="{ 'exercise-calendar-caption-dark': isDark }">{{ summary == null ? '—' : '运动 ' + daily.size + ' 天 · ' + monthCount + ' 条记录' }}</text>
+        <text v-else class="exercise-calendar-caption" :class="{ 'exercise-calendar-caption-dark': isDark }">{{ summary == null ? '—' : '运动 ' + daily.size + ' 天' }}</text>
       </view>
-      <MobileButton label="运动日历下个月" icon="ant-design:right-outlined" variant="ghost" :disabled="!canMove(1)" @click="moveMonth(1)" />
+      <MobileButton label="运动日历下个月" icon="ant-design:right-outlined" variant="ghost" :disabled="!canMove(1)" @click="!swipe.ignoreClick() && moveMonth(1)" />
     </view>
 
-    <view class="exercise-calendar-grid" :aria-busy="summary == null && statisticsLoading">
+    <view class="exercise-calendar-grid day-swipe-surface" :style="gridStyle" :aria-busy="summary == null && statisticsLoading">
       <view class="exercise-calendar-week" aria-hidden="true">
         <view v-for="weekday in weekdays" :key="weekday" class="exercise-calendar-cell">
           <text class="exercise-calendar-caption" :class="{ 'exercise-calendar-caption-dark': isDark }">{{ weekday }}</text>
@@ -133,7 +155,7 @@ onUnmounted(() => { selectionRevision++ })
             :aria-disabled="!day.enabled" :tabindex="day.enabled ? 0 : -1"
             aria-haspopup="dialog" :aria-expanded="day.value === selectedDate"
             :aria-current="day.value === today ? 'date' : undefined"
-            @click="selectDate(day.value, day.title)"
+            @click="!swipe.ignoreClick() && selectDate(day.value, day.title)"
             @keydown.enter.prevent="selectDate(day.value, day.title)"
             @keydown.space.prevent="selectDate(day.value, day.title)">
             <view class="exercise-calendar-square" :class="{
@@ -160,12 +182,16 @@ onUnmounted(() => { selectionRevision++ })
 
 <style scoped lang="scss">
 @use '../../../styles/platform' as *;
+@use '../../../styles/day-swipe';
 @use '../../../styles/spacing-tokens' as *;
 @use '../../../styles/typography' as *;
 @use '../../../styles/text-colors' as *;
 @use '../../../styles/theme-tokens' as *;
 
 .exercise-calendar { padding: $space-card; background-color: $theme-surface-light; border-radius: 14px; margin-bottom: $space-section; }
+/* #ifdef WEB */
+.exercise-calendar { touch-action: pan-y pinch-zoom; }
+/* #endif */
 .exercise-calendar-dark { background-color: $theme-surface-dark; }
 .exercise-calendar-title { @include type-style('card-title'); color: #27272a; }
 .exercise-calendar-toolbar {
