@@ -1,0 +1,252 @@
+<script setup lang="ts">
+import { computed, ref, shallowRef, watch } from 'vue';
+import { onBackPress } from '@dcloudio/uni-app';
+import FilterSheet from '../../components/FilterSheet.uvue';
+import FilterTrigger from '../../components/FilterTrigger.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import MobilePage from '../../components/MobilePage.uvue';
+import ModalMotion from '../../components/ModalMotion.uvue';
+import PageSearch from '../../components/PageSearch.uvue';
+import PageState from '../../components/PageState.uvue';
+import { themeClass } from '../../services/theme.ts';
+import spacing from '../../styles/spacing.json';
+import AchievementDetail from './components/AchievementDetail.uvue';
+import AchievementGrid from './components/AchievementGrid.uvue';
+import { badgeUrl, concealed, grouped, progressText, ratio, timeline, titleOf } from './services/achievements.ts';
+import type { BadgeOrigin, BadgeSelection } from './services/badge-motion.ts';
+import { useAchievementShare } from './services/use-achievement-share.ts';
+import { useAchievements } from './services/use-achievements.ts';
+
+const query = ref('');
+const history = ref(false);
+const filtersOpen = ref(false);
+const defaults = { category: '', status: '全部状态' };
+const filter = ref({ ...defaults });
+const draft = ref({ ...defaults });
+const statuses = ['全部状态', '已解锁', '未解锁', '已收藏'];
+const pageSize = 30;
+const limit = ref(pageSize);
+const { overview, loading, refreshing, error, syncing, selected, activeCode, favorites, load, choose, toggleFavorite } =
+  useAchievements(() => {
+    filtersOpen.value = false;
+    filter.value = { ...defaults };
+    query.value = '';
+    history.value = false;
+    limit.value = pageSize;
+  });
+const detail = ref<{ close: () => void } | null>(null);
+const origin = shallowRef<BadgeOrigin | null>(null);
+const lifted = ref('');
+watch(activeCode, code => {
+  lifted.value = '';
+  if (!code) origin.value = null;
+}, { flush: 'sync' });
+onBackPress(event => {
+  if (event.from !== 'backbutton' || !detail.value) return false;
+  detail.value.close();
+  return true;
+});
+function openBadge(event: BadgeSelection) {
+  if (activeCode.value) return;
+  origin.value = event.origin ?? null;
+  choose(event.code);
+}
+const { share, sharing } = useAchievementShare(selected);
+const items = computed(() => overview.value?.items || []);
+const categories = computed(() => ['', ...new Set(items.value.map(item => item.category))]);
+const regular = computed(() => items.value.filter(item => !item.hidden));
+const unlocked = computed(() => timeline(regular.value));
+const percent = computed(() => regular.value.length ? Math.floor(unlocked.value.length * 100 / regular.value.length) : 0);
+const nearing = computed(() => regular.value.filter(item => !item.unlocked && ratio(item) > 0)
+  .sort((a, b) => ratio(b) - ratio(a)).slice(0, 3));
+const activeFilter = computed(() => !!filter.value.category || (!history.value && filter.value.status !== defaults.status));
+const filterLabel = computed(() => [filter.value.category,
+  !history.value && filter.value.status !== defaults.status ? filter.value.status : '', query.value].filter(Boolean).join(' · '));
+const filtered = computed(() => {
+  const term = query.value.trim().toLowerCase();
+  const { category, status } = filter.value;
+  const source = history.value ? timeline(items.value) : items.value;
+  return source.filter(item => {
+    if (category && item.category !== category) return false;
+    if (!history.value) {
+      if (status === '已解锁' && (!item.unlocked || item.lockedMenuPath)) return false;
+      if (status === '未解锁' && (item.unlocked || item.lockedMenuPath)) return false;
+      if (status === '已收藏' && (!item.unlocked || item.lockedMenuPath || !favorites.value.includes(item.code))) return false;
+    }
+    return !term || [item.category, titleOf(item), concealed(item) ? '' : item.condition]
+      .some(label => label.toLowerCase().includes(term));
+  });
+});
+const discoveries = computed(() => history.value ? [] : timeline(filtered.value.filter(item => item.hidden)));
+const rows = computed(() => history.value ? filtered.value : filtered.value.filter(item => !item.hidden));
+const groups = computed(() => grouped(rows.value.slice(0, limit.value), history.value));
+const favorite = computed(() => favorites.value.includes(activeCode.value));
+const sourceNames: Record<string, string> = { local: '本地记录', github: 'GitHub', leetcode: 'LeetCode', weread: '微信读书', duolingo: '多邻国', shanbay: '扇贝' };
+const warning = computed(() => {
+  if (error.value) return error.value;
+  const failed = overview.value?.failedSources || [];
+  return failed.length ? failed.map(key => sourceNames[key] || '部分数据').join('、') + '同步失败' : '';
+});
+watch(categories, values => {
+  if (overview.value && !values.includes(filter.value.category)) filter.value = { ...filter.value, category: '' };
+  if (!values.includes(draft.value.category)) draft.value = { ...draft.value, category: '' };
+});
+watch([filter, history, query], () => { limit.value = pageSize; });
+function openFilters() {
+  draft.value = { ...filter.value };
+  filtersOpen.value = true;
+}
+function applyFilters() {
+  filter.value = { ...draft.value };
+  filtersOpen.value = false;
+}
+function more() {
+  if (limit.value < rows.value.length) limit.value += pageSize;
+}
+</script>
+
+<template>
+  <MobilePage hide-scrollbar :refreshing="refreshing" @refresh="load(true)" @reachbottom="more">
+    <view class="ui-page-body">
+      <PageSearch v-model="query" back title="成就图鉴" label="搜索成就"
+        :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
+        <template #actions>
+          <FilterTrigger navigation label="筛选成就" :active="activeFilter" :open="filtersOpen" @click="openFilters" />
+        </template>
+      </PageSearch>
+      <PageState :retain-content="!!overview" :has-content="!!overview" :loading="!overview && loading" :error="overview ? '' : error"
+        :empty="!!overview && !items.length" empty-text="暂无可展示的成就" @retry="load()">
+        <template #loading>
+          <view class="ui-gap-md pending" aria-label="加载成就" role="status">
+            <view class="placeholder-summary shape" :class="themeClass('shape')" />
+            <view class="ui-row">
+              <view v-for="n in 2" :key="n" class="placeholder-strip shape" :class="themeClass('shape')" />
+            </view>
+            <view class="placeholder-tools shape" :class="themeClass('shape')" />
+            <view v-for="n in 3" :key="n" class="placeholder-row shape" :class="themeClass('shape')" />
+          </view>
+        </template>
+        <view v-if="overview" class="ui-gap-md">
+          <view v-if="regular.length" class="summary surface ui-pad-card ui-gap-sm" :class="themeClass('surface')">
+            <view class="summary-line ui-row">
+              <text class="summary-count ink" :class="themeClass('ink')">{{ unlocked.length }}</text>
+              <text class="secondary" :class="themeClass('secondary')">/ {{ regular.length }} 枚</text>
+              <template v-if="warning && !loading">
+                <text class="issue" role="alert">{{ warning }}</text>
+                <MobileButton label="重试" variant="ghost" icon="ant-design:reload-outlined" @click="load()" />
+              </template>
+              <text v-else-if="syncing || loading" class="sync" :class="themeClass('secondary')" role="status">同步中…</text>
+            </view>
+            <view class="track" :class="themeClass('track')">
+              <view class="bar" :style="{ width: percent + '%' }" />
+            </view>
+          </view>
+          <view v-if="!regular.length && warning && !loading" class="notice ui-row">
+            <text class="issue" role="alert">{{ warning }}</text>
+            <MobileButton label="重试" variant="quiet" icon="ant-design:reload-outlined" @click="load()" />
+          </view>
+          <template v-if="items.length">
+            <view v-if="regular.length && !activeFilter && !query && !history" class="highlights ui-row">
+              <view class="focus"><AchievementGrid compact title="最近解锁" :items="unlocked.slice(0,3)" :favorites="favorites" empty="暂无解锁" :lifted="lifted" :choose="openBadge" /></view>
+              <view class="focus"><AchievementGrid compact title="即将达成" :items="nearing" :favorites="favorites" empty="暂无进度" :lifted="lifted" :choose="openBadge" /></view>
+            </view>
+            <view class="summary-line ui-row">
+              <button v-for="mode in ['图鉴', '历程']" :key="mode" class="choice" role="button" hover-class="none"
+                :aria-pressed="history === (mode === '历程')" @click="history = mode === '历程'">
+                <text class="mode" :class="[themeClass('secondary'), { 'active': history === (mode === '历程') }, themeClass({ 'active': history === (mode === '历程') })]">{{ mode }}</text>
+              </button>
+              <text v-if="rows.length || !discoveries.length" class="sync" :class="themeClass('secondary')">{{ discoveries.length ? '公开 ' : '' }}{{ rows.length }} 枚</text>
+            </view>
+            <view v-if="query || activeFilter" class="summary-line ui-row">
+              <text class="filter-info" :class="themeClass('secondary')">{{ filterLabel }}</text>
+              <MobileButton label="清除筛选" icon="ant-design:close-outlined" variant="ghost" @click="filter = { ...defaults }; query = ''" />
+            </view>
+            <AchievementGrid v-if="discoveries.length" title="隐藏成就" :items="discoveries" :favorites="favorites" :lifted="lifted" :choose="openBadge" />
+            <AchievementGrid v-for="group in groups" :key="group.title" :title="group.title" :history="history"
+              :items="group.items" :favorites="favorites" :lifted="lifted" :choose="openBadge" />
+            <text v-if="!groups.length && !discoveries.length" class="empty ui-pad-card" :class="themeClass('secondary')">{{ history ? '暂无解锁记录' : '没有符合条件的成就' }}</text>
+          </template>
+        </view>
+      </PageState>
+      <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="draft = { ...defaults }" @apply="applyFilters">
+        <text class="heading ink" :class="themeClass('ink')">分类</text>
+        <view class="choices ui-row">
+          <button v-for="category in categories" :key="category || 'all'" class="choice" hover-class="none" role="button"
+            :aria-pressed="draft.category === category" @click="draft.category = category">
+            <text class="option ink" :class="[themeClass('ink'), { 'active': draft.category === category }, themeClass({ 'active': draft.category === category })]">{{ category || '全部分类' }}</text>
+          </button>
+        </view>
+        <template v-if="!history">
+          <text class="heading ink" :class="themeClass('ink')">状态</text>
+          <view class="choices ui-row">
+            <button v-for="status in statuses" :key="status" role="button" class="choice" hover-class="none"
+              :aria-pressed="draft.status === status" @click="draft.status = status">
+              <text class="option ink" :class="[themeClass('ink'), { 'active': draft.status === status }, themeClass({ 'active': draft.status === status })]">{{ status }}</text>
+            </button>
+          </view>
+        </template>
+      </FilterSheet>
+      <ModalMotion>
+        <AchievementDetail v-if="selected && !selected.lockedMenuPath" ref="detail" :key="activeCode"
+          :name="titleOf(selected)" :src="badgeUrl(selected)" :origin="origin" :dim="!selected.unlocked"
+          @lift="lifted = origin?.artId || ''" @close="activeCode = ''">
+          <text class="detail-name">{{ titleOf(selected) }}</text>
+          <text class="condition">{{ selected.condition }}</text>
+          <text class="detail-progress">{{ selected.hidden ? '隐藏成就 · ' : '' }}{{ progressText(selected) }}</text>
+          <text v-if="selected.trackingSince" class="detail-progress">{{ selected.trackingSince }} 起统计</text>
+          <template v-if="selected.unlocked" #actions>
+            <MobileButton :label="favorite ? '取消收藏' : '收藏'" variant="ghost" appearance="dark"
+              :icon="favorite ? 'ant-design:star-filled' : 'ant-design:star-outlined'" :icon-color="favorite ? '#ffd277' : '#ffffff'" @click="toggleFavorite" />
+            <MobileButton label="分享" icon="ant-design:share-alt-outlined" icon-color="#ffffff" variant="ghost" appearance="dark" :loading="sharing" @click="share" />
+          </template>
+        </AchievementDetail>
+      </ModalMotion>
+    </view>
+  </MobilePage>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/platform' as *;
+@use '../../styles/skeleton';
+.focus { flex: 1; min-width: 0; }
+.summary { border-radius: 16px; }
+.surface { background-color: $theme-surface-light; }
+.surface-dark { background-color: $theme-surface-dark; }
+.summary-line { align-items: center; min-height: $space-controlMin; }
+.summary-count { @include type-style('metric'); }
+.ink { color: $theme-navigation-light; }
+.ink-dark { color: $theme-navigation-dark; }
+.secondary { @include type-style('label'); text-align: center; }
+.sync { @include type-style('caption'); text-align: right; flex: 1; }
+.filter-info { @include type-style('body'); flex: 1; @include wrap-long-text; }
+.secondary, .sync, .filter-info, .mode, .unknown, .empty { color: $theme-text-secondary-light; }
+.secondary-dark { color: $theme-text-secondary-dark; }
+.track { height: 6px; border-radius: 3px; overflow: hidden; background-color: $theme-skeleton-light; }
+.track-dark { background-color: $theme-skeleton-dark; }
+.bar { height: 100%; border-radius: 3px; background-color: #ce9035; }
+.notice { align-items: center; }
+.issue { @include type-style('label'); color: #d84949; flex: 1; }
+.choice { min-height: $space-controlMin; min-width: $space-controlMin; background-color: transparent; margin: 0; padding: 0; display: flex; align-items: center; justify-content: center; @include borderless-button; }
+.mode { @include type-style('card-title'); padding: $space-detail $space-card; border-radius: 14px; }
+.heading { @include type-style('body-strong'); }
+.choices { flex-wrap: wrap; }
+.option { @include type-style('label'); padding: $space-detail $space-inline; border-radius: 10px; }
+.active { color: #875511; background-color: #faeacd; }
+.active-dark { color: #f7c77d; background-color: #503716; }
+.empty { @include type-style('body'); text-align: center; }
+.detail-name { @include type-style('heading'); color: $theme-surface-light; text-align: center; }
+.detail-progress { @include type-style('label'); color: rgba($theme-surface-light, .82); text-align: center; }
+.condition { @include type-style('body'); color: $theme-surface-light; text-align: center; }
+.pending { @include skeleton.pulse; }
+.shape { @include skeleton.shape; border-radius: 16px; }
+.shape-dark { @include skeleton.dark; }
+.placeholder-summary { height: $space-card * 2 + $space-inline + $space-controlMin + 6px; }
+.placeholder-strip { flex: 1; height: $space-card * 2 + type-line('card-title') + $space-inline + 46px + $space-detail * 2; }
+.placeholder-tools { height: $space-controlMin; }
+.placeholder-row { height: $space-card * 2 + $space-detail * 4 + type-line('label-strong') + type-line('caption') + 82px; }
+@include skeleton.motion('.pending');
+</style>

@@ -1,0 +1,157 @@
+<script setup lang="ts">
+import { computed, getCurrentInstance, onUnmounted, ref } from 'vue';
+import AppIcon from '../../../components/AppIcon.uvue';
+import { themeClass } from '../../../services/theme.ts';
+import { useAppLayout } from '../../../services/app-layout.ts';
+import { badgeUrl, concealed, progressText, ratio, titleOf, type Achievement } from '../services/achievements.ts';
+import { measureBadge, reducedBadgeMotion, type BadgeSelection } from '../services/badge-motion.ts';
+
+const props = defineProps<{
+  title: string;
+  items: Achievement[];
+  favorites: string[];
+  choose: (event: BadgeSelection) => void;
+  lifted?: string;
+  compact?: boolean;
+  history?: boolean;
+  empty?: string;
+}>();
+const instance = getCurrentInstance();
+let revision = 0;
+onUnmounted(() => { revision++; });
+const { appGridCell } = useAppLayout();
+const failed = ref<string[]>([]);
+const cells = computed(() => props.items.map((item, index) => ({
+  code: item.code,
+  artId: (props.compact ? 'highlight-' : 'badge-') + item.code,
+  name: titleOf(item),
+  src: badgeUrl(item),
+  caption: (props.history && item.hidden ? '隐藏成就 · ' : '') + progressText(item),
+  favorite: item.unlocked && !concealed(item) && props.favorites.includes(item.code),
+  locked: !!item.lockedMenuPath,
+  dim: !item.unlocked && !concealed(item),
+  meter: !item.unlocked && !concealed(item) && item.current != null && !!item.target,
+  width: Math.floor(ratio(item) * 100) + '%',
+  cellStyle: appGridCell(index, props.items.length, 3, 'inline', props.compact ? [] : [[600, 5], [900, 6]]),
+})));
+async function selectBadge(code: string, artId: string, locked: boolean) {
+  const request = ++revision;
+  // 同一成就可能同时出现在顶部和图鉴，按本次点中的图片取视口坐标。
+  if (locked || failed.value.includes(code) || reducedBadgeMotion()) {
+    props.choose({ code });
+    return;
+  }
+  const locate = async () => {
+    if (request !== revision || !props.items.some(item => item.code === code)) return null;
+    return measureBadge(instance?.proxy, '#' + artId);
+  };
+  const rect = await locate();
+  if (request !== revision || !props.items.some(item => item.code === code)) return;
+  // 测量函数保留在 Vue 组件间，避免经过小程序原生事件序列化。
+  props.choose({ code, origin: rect ? { ...rect, artId, locate } : null });
+}
+</script>
+
+<template>
+  <view class="badge-section ui-gap-sm" :class="themeClass('badge-section')">
+    <text class="section-name" :class="themeClass('section-name')">{{ title }}</text>
+    <view v-if="compact && !items.length" class="no-badges"><text class="caption" :class="themeClass('caption')">{{ empty }}</text></view>
+    <view v-else class="grid" :class="{ 'grid-compact': compact }">
+      <button v-for="badge in cells" :key="badge.code" role="button" hover-class="none"
+        class="slot ui-gap-xs" :style="badge.cellStyle" :aria-label="badge.name + '，' + badge.caption"
+        @click="selectBadge(badge.code, badge.artId, badge.locked)">
+        <view class="art" :class="{ 'art-small': compact }">
+          <view v-if="badge.locked" class="silhouette" :class="themeClass('silhouette')">
+            <AppIcon name="ant-design:lock-outlined" :size="26" />
+          </view>
+          <AppIcon v-else-if="failed.includes(badge.code)" name="ant-design:picture-outlined" :size="36" />
+          <image v-else :id="badge.artId" :src="badge.src" lazy-load mode="aspectFit" class="pin" :class="{ 'dim': badge.dim, 'lifted': lifted === badge.artId }"
+            @error="failed.push(badge.code)" />
+          <view v-if="badge.favorite" class="star">
+            <AppIcon name="ant-design:star-filled" color="#bf7b18" :size="14" />
+          </view>
+        </view>
+        <text v-if="!compact" class="name" :class="themeClass('name')">{{ badge.name }}</text>
+        <text v-if="!compact" class="caption" :class="themeClass('caption')">{{ badge.caption }}</text>
+        <view v-if="badge.meter && !compact" class="meter" :class="themeClass('meter')">
+          <view class="progress" :style="{ width: badge.width }" />
+        </view>
+      </button>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/spacing.scss';
+@use '../../../styles/platform' as *;
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/theme-tokens' as *;
+
+.badge-section {
+  border-radius: 16px;
+  padding: $space-card;
+  background-color: $theme-surface-light;
+}
+.badge-section-dark { background-color: $theme-surface-dark; }
+.section-name { @include type-style('card-title'); color: $theme-navigation-light; }
+.section-name-dark { color: $theme-navigation-dark; }
+.grid {
+  flex-direction: row;
+  flex-wrap: wrap;
+  /* #ifndef APP */
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: $space-inline;
+  /* #endif */
+}
+/* #ifndef APP */
+@media (min-width: 600px) {
+  .grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+@media (min-width: 900px) {
+  .grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+.grid-compact { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* #endif */
+.slot {
+  margin: 0;
+  min-width: 0;
+  min-height: $space-controlMin;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: $space-detail 0;
+  border: none;
+  background-color: transparent;
+  @include borderless-button;
+}
+.art {
+  position: relative;
+  width: 100%;
+  height: 82px;
+  max-width: 92px;
+  align-items: center;
+  justify-content: center;
+}
+.art-small { height: 46px; }
+.no-badges { height: 46px + $space-detail * 2; justify-content: center; align-items: center; }
+.pin { width: 100%; height: 100%; }
+.dim {
+  opacity: .54;
+  /* #ifdef WEB */
+  filter: saturate(.35);
+  /* #endif */
+}
+.lifted { opacity: 0; }
+.star { position: absolute; right: 0; top: 0; }
+.name { @include type-style('label-strong'); color: $theme-navigation-light; text-align: center; }
+.name-dark { color: $theme-navigation-dark; }
+.caption { @include type-style('caption'); color: $theme-text-secondary-light; text-align: center; }
+.silhouette { width: 62px; height: 62px; border-radius: 31px; background-color: $theme-skeleton-light; align-items: center; justify-content: center; }
+.silhouette-dark { background-color: $theme-skeleton-dark; }
+.caption-dark { color: $theme-text-secondary-dark; }
+.meter { height: 4px; border-radius: 2px; width: 72%; background-color: $theme-skeleton-light; overflow: hidden; }
+.meter-dark { background-color: $theme-skeleton-dark; }
+.progress { height: 100%; border-radius: 2px; background-color: #d09a44; }
+</style>

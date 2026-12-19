@@ -1,0 +1,306 @@
+<script setup lang="ts">
+import { computed, getCurrentInstance, onUnmounted, ref } from 'vue';
+import AdaptiveModal from '../../../components/AdaptiveModal.uvue';
+import MobileButton from '../../../components/MobileButton.uvue';
+import type { ModalAnchor } from '../../../services/modal-motion.ts';
+import { navigationLayout, readNavigationCapsule } from '../../../services/navigation-layout.ts';
+import { badgeSquare, measureBadge, reducedBadgeMotion, type BadgeOrigin } from '../services/badge-motion.ts';
+import spacing from '../../../styles/spacing.json';
+import { useWindowResize } from '../../../services/window-resize.ts';
+
+const props = defineProps<{ src: string; name: string; origin?: BadgeOrigin | null; dim: boolean }>();
+const emit = defineEmits(['close', 'lift']);
+const instance = getCurrentInstance();
+const enterMs = 880;
+const returnMs = 760;
+const fadeMs = 180;
+
+function layout() {
+  const info = uni.getWindowInfo();
+  const safe = info.safeAreaInsets;
+  const nav = navigationLayout(info, readNavigationCapsule(), spacing);
+  const top = Math.max(nav.statusBarHeight, safe?.top || 0);
+  // 横屏缩小图案，顶部操作和底部安全区始终留在滚动正文之外。
+  const size = Math.min(192, Math.round((info.windowHeight - top - (safe?.bottom || 0)) * .38));
+  return {
+    size,
+    dimensions: { width: size + 'px', height: size + 'px' },
+    inset: top - (safe?.top || 0) + nav.navigationHeight,
+    toolbar: {
+      top: top + 'px', height: nav.navigationHeight + 'px',
+      left: ((safe?.left || 0) + spacing.page) + 'px',
+      right: Math.max(nav.rightInset, (safe?.right || 0) + spacing.page) + 'px',
+    },
+  };
+}
+const frame = ref(layout());
+type Phase = 'waiting' | 'entering' | 'open' | 'preparing' | 'returning' | 'fading';
+const phase = ref<Phase>(props.origin ? 'waiting' : 'open');
+const position = ref<ModalAnchor | null>(props.origin ?? null);
+const leaving = computed(() => phase.value === 'returning' || phase.value === 'fading');
+const parked = computed(() => phase.value === 'open' || phase.value === 'fading');
+const bounce = ref(false);
+const failed = ref(false);
+let destinationLoaded = false;
+let flightLoaded = false;
+let disposed = false;
+let closing = false;
+let fallback: ReturnType<typeof setTimeout> | undefined;
+
+const flightStyle = computed(() => {
+  const { dimensions, size } = frame.value;
+  const rect = position.value;
+  if (!rect) return dimensions;
+  const { x, y, side } = badgeSquare(rect);
+  let transition = 'none';
+  if (phase.value === 'entering') transition = `transform ${enterMs}ms cubic-bezier(.22,.78,.2,1)`;
+  if (phase.value === 'returning') transition = `transform ${returnMs}ms cubic-bezier(.46,0,.2,1)`;
+  return { ...dimensions, transform: `translate(${x}px, ${y}px) scale(${side / size})`, transition };
+});
+
+function complete() {
+  if (fallback) clearTimeout(fallback);
+  if (disposed) return;
+  if (closing) {
+    emit('close');
+    return;
+  }
+  bounce.value = false;
+  phase.value = 'open';
+}
+
+function trackMotion(ms: number) {
+  if (fallback) clearTimeout(fallback);
+  // 部分原生渲染器不发送 transitionend。
+  // #ifndef WEB
+  fallback = setTimeout(complete, ms + 80);
+  // #endif
+}
+
+function flightEnded() {
+  if (phase.value === 'returning' || (phase.value === 'entering' && !closing)) complete();
+}
+
+async function loaded(flight: boolean) {
+  if (flight) {
+    flightLoaded = true;
+    if (phase.value === 'waiting') emit('lift');
+  } else destinationLoaded = true;
+  if (phase.value !== 'waiting' || !flightLoaded || !destinationLoaded) return;
+  const rect = await measureBadge(instance?.proxy, '.badge-image');
+  if (disposed || closing || phase.value !== 'waiting') return;
+  if (!rect) return complete();
+  position.value = rect;
+  bounce.value = true;
+  phase.value = 'entering';
+  trackMotion(enterMs);
+}
+
+function fade() {
+  // 原格已被筛选移除或移出屏幕时，原地淡出，避免飞向另一枚徽章。
+  phase.value = 'fading';
+  fallback = setTimeout(complete, fadeMs);
+}
+
+async function close() {
+  if (disposed || closing) return;
+  closing = true;
+  if (fallback) clearTimeout(fallback);
+  if (reducedBadgeMotion() || phase.value === 'waiting') return complete();
+  if (!props.origin || failed.value || !flightLoaded || !destinationLoaded) return fade();
+
+  const pin = await props.origin.locate();
+  if (disposed) return;
+  const info = uni.getWindowInfo();
+  if (!pin || pin.top + pin.height <= 0 || pin.top >= info.windowHeight
+    || pin.left + pin.width <= 0 || pin.left >= info.windowWidth) return fade();
+
+  // 途中关闭从当前帧折返。已落位时，按正文实际滚动后的位置接回同一张图。
+  const start = await measureBadge(instance?.proxy, parked.value ? '.badge-image' : '.badge-flight');
+  if (disposed) return;
+  if (!start || (parked.value && start.top < frame.value.inset)) return fade();
+  const from = badgeSquare(start), to = badgeSquare(pin);
+  // 在飞起的第一帧马上关闭时，两端可能重合，此时不会产生 transitionend。
+  if (Math.abs(from.x - to.x) < .5 && Math.abs(from.y - to.y) < .5 && Math.abs(from.side - to.side) < .5) {
+    return complete();
+  }
+  position.value = start;
+  phase.value = 'preparing';
+  await instance?.proxy?.$nextTick();
+  // 提交没有过渡的起始帧，避免浏览器把返程当作上一个 transition 的自动短反转。
+  await measureBadge(instance?.proxy, '.badge-flight');
+  if (disposed) return;
+  position.value = pin;
+  phase.value = 'returning';
+  trackMotion(returnMs);
+}
+defineExpose({ close });
+
+useWindowResize(() => {
+  frame.value = layout();
+  if (phase.value !== 'waiting') complete();
+});
+onUnmounted(() => {
+  disposed = true;
+  if (fallback) clearTimeout(fallback);
+});
+</script>
+
+<template>
+  <AdaptiveModal :label="name" :max-width="400" :vertical-inset="frame.inset" lightbox dense
+    :opening-motion="false" @close="close">
+    <template #backdrop>
+      <view class="detail-shade" aria-hidden="true" :class="{ 'shade-visible': phase !== 'waiting' && !leaving }"
+        :style="{ transitionDuration: (phase === 'returning' ? returnMs : phase === 'fading' ? fadeMs : 300) + 'ms' }" />
+    </template>
+    <view class="detail ui-gap-sm" :class="{ 'detail-fade': phase === 'fading' }">
+      <view class="badge-stage" :style="frame.dimensions">
+        <MobileButton v-if="failed" label="重试加载徽章" variant="quiet" appearance="dark" @click="failed = false" />
+        <image v-else class="badge-image" :class="{ 'badge-wait': !parked }" mode="aspectFit" :src="src"
+          @load="loaded(false)" @error="failed = true; complete()" />
+      </view>
+      <!-- 飞行路径可能跨过文字，落位后再显示，返程先淡出。 -->
+      <view class="detail-copy ui-gap-sm" :class="{ 'copy-wait': !parked }" :aria-hidden="!parked">
+        <slot />
+      </view>
+    </view>
+    <template #overlay>
+      <view class="detail-toolbar" :class="{ 'detail-fade': leaving || phase === 'waiting' }" :style="frame.toolbar"
+        :aria-hidden="leaving" @click.stop>
+        <MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" icon-color="#ffffff" @click="close" />
+        <view v-if="$slots.actions" class="ui-row"><slot name="actions" /></view>
+      </view>
+      <!-- 停靠时保留已解码的图片，返程无需重新请求或等待加载。 -->
+      <view v-if="origin" class="badge-flight" :class="{ 'badge-wait': parked, 'badge-return': phase === 'returning' }"
+        :style="flightStyle" aria-hidden="true" @transitionend.self="flightEnded">
+        <image class="flight-art" :class="{ 'flight-bounce': bounce, 'flight-fold': !bounce && phase === 'returning',
+          'flight-dim': dim && (phase === 'waiting' || phase === 'returning') }"
+          :style="{ animationDuration: (bounce ? enterMs : returnMs) + 'ms' }"
+          mode="aspectFit" :src="src" @load="loaded(true)" @error="complete" />
+        <view v-if="phase === 'entering' || phase === 'returning'" class="sparks"
+          :class="{ 'sparks-gather': phase === 'returning' }">
+          <text v-for="edge in ['left', 'top', 'right', 'bottom']" :key="edge"
+            class="spark" :class="['spark-' + edge, { 'spark-return': phase === 'returning' }]">✦</text>
+        </view>
+      </view>
+    </template>
+  </AdaptiveModal>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/spacing.scss';
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+
+.detail-shade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background-color: rgba(9, 13, 23, .76);
+  /* #ifdef WEB || MP-WEIXIN */
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  /* #endif */
+  opacity: 0;
+  transition-property: opacity;
+  transition-timing-function: cubic-bezier(.66, 0, .56, 1);
+}
+.shade-visible { opacity: 1; transition-timing-function: ease-out; }
+.detail-toolbar {
+  position: fixed;
+  z-index: 1;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+.detail { align-items: center; }
+.detail, .detail-toolbar { opacity: 1; transition: opacity 180ms ease-out; }
+.detail-fade { opacity: 0; pointer-events: none; }
+.detail-copy { width: 100%; align-items: center; opacity: 1; transition: opacity 150ms ease-out; }
+.copy-wait { opacity: 0; pointer-events: none; transition-duration: 110ms; }
+.badge-stage { max-width: 100%; align-items: center; justify-content: center; }
+.badge-image, .flight-art { width: 100%; height: 100%; }
+.flight-art {
+  position: relative;
+  z-index: 1;
+  opacity: 1;
+  transition: opacity 260ms ease-out;
+  /* #ifdef WEB */
+  filter: saturate(1);
+  transition: opacity 260ms ease-out, filter 260ms ease-out;
+  /* #endif */
+}
+// 未解锁徽章在靠近原格时逐渐恢复列表中的明暗和饱和度。
+.flight-dim {
+  opacity: .54;
+  transition-delay: 450ms;
+  /* #ifdef WEB */
+  filter: saturate(.35);
+  /* #endif */
+}
+.badge-wait { opacity: 0; }
+.badge-flight {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  overflow: visible;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+// 外层只负责从点击位置移到落点，内层围绕自身中心回弹。
+.flight-bounce { animation-name: badge-bounce; animation-timing-function: ease-in-out; }
+@keyframes badge-bounce {
+  0% { transform: scale(1) rotate(0deg); }
+  23% { transform: scale(1) rotate(-4deg); }
+  53% { transform: scale(1.2) rotate(2deg); }
+  72% { transform: scale(.96) rotate(-1deg); }
+  87% { transform: scale(1.035) rotate(0deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+.flight-fold { animation-name: badge-fold; animation-timing-function: ease-in-out; }
+@keyframes badge-fold {
+  0% { transform: scale(1) rotate(0deg); }
+  14% { transform: scale(1.09) rotate(-2deg); }
+  50% { transform: scale(1) rotate(4deg); }
+  82% { transform: scale(.96) rotate(-1deg); }
+  93% { transform: scale(1.025) rotate(0deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+.sparks {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.sparks-gather { animation: badge-gather 520ms ease-in both; }
+@keyframes badge-gather {
+  from { transform: rotate(-14deg) scale(1.16); }
+  to { transform: rotate(16deg) scale(.65); }
+}
+.spark {
+  position: absolute;
+  opacity: 0;
+  color: #ffdc88;
+  animation: badge-spark 420ms ease-out 310ms;
+}
+.spark-left { @include type-style('glyph-large'); left: -12%; top: 18%; }
+.spark-top { @include type-style('glyph-small'); right: 4%; top: -6%; animation-delay: 370ms; }
+.spark-right { @include type-style('glyph-action'); right: -14%; bottom: 20%; animation-delay: 400ms; }
+.spark-bottom { @include type-style('glyph-small'); left: -5%; bottom: 2%; animation-delay: 350ms; }
+.spark-return { animation: badge-flash 480ms ease-in-out; }
+@keyframes badge-flash {
+  0% { opacity: 0; transform: scale(.15) rotate(35deg); }
+  35% { opacity: 1; transform: scale(1) rotate(0deg); }
+  100% { opacity: 0; transform: scale(.35) rotate(-45deg); }
+}
+@keyframes badge-spark {
+  0% { opacity: 0; transform: translateY($space-inline) scale(.2) rotate(-30deg); }
+  38% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); }
+  100% { opacity: 0; transform: translateY(-$space-modal) scale(.3) rotate(45deg); }
+}
+</style>

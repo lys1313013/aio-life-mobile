@@ -26,6 +26,8 @@ const { onTabScroll, onTabPull } = useTabBarScroll(tab)
 import { nextTick, computed, ref, watch } from 'vue'
 import PageHeader from '../../components/PageHeader.uvue'
 import { fetchUser, request } from '../../services/api.ts'
+import { nativeDestination } from '../../services/life-catalog.ts'
+import { menuVisuals, menuVisualState, normalizeMenuVisual } from '../../services/menu-visuals.ts'
 import { restoreSession, session } from '../../services/session.ts'
 import { rememberScanResult, clearScanResult } from '../../services/scan-camera.ts'
 // #ifndef WEB
@@ -36,6 +38,16 @@ import WebScanCamera from '../../components/WebScanCamera.uvue'
 const webCamera = ref<InstanceType<typeof WebScanCamera> | null>(null)
 const scanWithCamera = () => webCamera.value!.scan()
 // #endif
+
+const achievement = computed(() => {
+  const menu = menuVisualState.menus.find(item => item.path === '/profile/achievement')
+  if (!menu || menuVisualState.bindingRequiredPaths.includes(menu.path)) return null
+  return {
+    title: menu.title || '成就图鉴',
+    path: nativeDestination(menu.path),
+    ...normalizeMenuVisual(menu),
+  }
+})
 
 const shortcutLinks = [
   { title: '消息中心', path: '/pages/messages/index', icon: 'ant-design:message-outlined', message: true },
@@ -118,7 +130,7 @@ async function pullRefresh() {
   await nextTick()
   try {
     if (loadTask) await loadTask
-    if (version === revision) await load()
+    if (version === revision) await Promise.all([load(), menuVisuals.load(request, true)])
   } finally {
     if (version === revision) refreshing.value = false
   }
@@ -159,6 +171,7 @@ onShow(() => {
     uni.reLaunch({ url: '/pages/login/index' })
     return
   }
+  void menuVisuals.load(request)
   refreshOnShow()
   loadUnread()
 })
@@ -225,14 +238,17 @@ async function loadUnread() {
   >
     <PageHeader title="" :actions-min-width="actionsWidth" :appearance="layer.appearance">
       <template #actions>
-        <button hover-class="none" role="button" class="profile-icon-button"
-          :aria-label="layer.appearance === 'dark' ? '切换到浅色模式' : '切换到深色模式'"
-          :disabled="themeChanging" @click="changeTheme">
-          <AppIcon :name="layer.appearance === 'dark' ? 'lucide:sun' : 'lucide:moon'" :appearance="layer.appearance" />
-        </button>
-        <button hover-class="none" role="button" class="profile-icon-button" aria-label="扫码登录" :disabled="scanning" :loading="scanning" @click="startScan">
-          <AppIcon name="lucide:scan-line" :appearance="layer.appearance" />
-        </button>
+        <!-- 微信多根插槽会生成额外容器，按钮方向由本页显式控制。 -->
+        <view class="profile-actions">
+          <button hover-class="none" role="button" class="profile-icon-button"
+            :aria-label="layer.appearance === 'dark' ? '切换到浅色模式' : '切换到深色模式'"
+            :disabled="themeChanging" @click="changeTheme">
+            <AppIcon navigation :name="layer.appearance === 'dark' ? 'lucide:sun' : 'lucide:moon'" :appearance="layer.appearance" />
+          </button>
+          <button hover-class="none" role="button" class="profile-icon-button" aria-label="扫码登录" :disabled="scanning" :loading="scanning" @click="startScan">
+            <AppIcon navigation name="lucide:scan-line" :appearance="layer.appearance" />
+          </button>
+        </view>
       </template>
     </PageHeader>
     <scroll-view
@@ -307,6 +323,19 @@ async function loadUnread() {
           <button hover-class="none" role="button" class="text-action" aria-label="重试未读消息" :disabled="unreadLoading" @click="loadUnread"><text :class="buttonLabelClasses(['text-action'])">重试</text></button>
         </view>
         <view class="profile-menu ui-pad-card ui-mt-section" :class="themeClass('profile-menu', layer.appearance)">
+          <button v-if="achievement" hover-class="none" role="button" class="menu-row"
+            :aria-label="achievement.title" @click="openPage(achievement.path)">
+            <AppIcon :name="achievement.icon" :color="achievement.iconColor" :appearance="layer.appearance" />
+            <text class="menu-label" :class="themeClass('menu-label', layer.appearance)">{{ achievement.title }}</text>
+            <AppIcon :appearance="layer.appearance" name="ant-design:right-outlined" :size="16" />
+          </button>
+          <view v-else-if="!menuVisualState.ready && menuVisualState.loading" class="menu-row">
+            <ContentSkeleton variant="caption" label="正在加载菜单" />
+          </view>
+          <button v-else-if="!menuVisualState.ready && menuVisualState.error" hover-class="none"
+            role="button" class="menu-row" aria-label="重试加载菜单" @click="menuVisuals.load(request)">
+            <text class="error-text" :class="themeClass('error-text', layer.appearance)">菜单加载失败，点击重试</text>
+          </button>
           <button hover-class="none" role="button" class="menu-row" aria-label="账号与安全" @click="openPage('account-security')">
             <AppIcon :appearance="layer.appearance" name="mdi:shield-account-outline" /><text class="menu-label" :class="themeClass('menu-label', layer.appearance)">账号与安全</text><AppIcon :appearance="layer.appearance" name="ant-design:right-outlined" :size="16" />
           </button>
@@ -406,8 +435,15 @@ async function loadUnread() {
 .menu-row,
 .profile-icon-button,
 .profile-card { @include borderless-button; }
+.profile-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-shrink: 0;
+}
 .profile-icon-button {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   width: $space-controlMin;
