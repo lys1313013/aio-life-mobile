@@ -1,6 +1,6 @@
 # iOS / Android 开发与验证
 
-当前工具链为 DCloud 5.32 Alpha 对应 npm 版本；下文 5.31 的云包与真机结果是历史记录，不能作为 5.32 的通过证明。命令从移动端仓库根目录执行。
+当前使用 DCloud 5.39 正式版。下文 5.31、5.32 的结果为历史记录。命令从移动端仓库根目录执行。
 
 `src/manifest.json` 已设置：
 
@@ -14,27 +14,34 @@
 }
 ```
 
-项目 npm 编译器统一固定为 **5.32 Alpha 对应版本 `3.0.0-alpha-5030220261016001`**；App 需要匹配的 HBuilderX 5.32 Alpha。2026-10-21 本机已安装 HBuilderX `5.32.2026101609-alpha`（Apple Silicon），官方 Vapor 基座 `5.32.2026101614.0312` 的 55 个 arm64 原生库通过 C++ 符号检查。`prepare:app` 校验匹配版本及原生库 SHA-256，不再注入旧版云包运行库补丁；本次仅验证本地编译，云打包 APK 与真机结果仍需独立验证。页面使用组合式 API，`.ts` 中使用 JS/TS 业务逻辑；浏览器专属能力（如打开网页、DOM 下载、鼠标事件和腾讯 GL 地图）通过 `WEB` 条件编译隔离；App / 小程序使用相应平台适配，公共纯逻辑不依赖 `window` 或 `document`。统计折线图和柱状图统一使用 `AioChart.uvue`，内部由 ECharts 6.1.0 绘制；页面只提供数据、单位和交互选项。Canvas 获取、尺寸变化与触摸处理集中在 `ChartCanvas.uvue`，深浅主题、坐标轴和数值格式统一管理。微信图表引擎由构建插件按需裁剪后放入 `chart-runtime` 共享分包，通过 `require.async` 加载；加载失败可重试，不静态进入主包。该分包登记的空 `bootstrap` 页面仅满足微信分包规则，没有业务导航入口。Web 和 App 使用同一套 ECharts 配置与 Canvas 适配。该版本属于 Alpha 通道，升级编译器时须重新执行跨端验证。2026-10-04 本机已安装 HBuilderX 5.31 Alpha（保留原 5.26 正式版），Android 原生编译和云打包通过，iOS App 资源编译通过。未安装完整 Xcode，未生成签名 IPA；资源编译不能代替 iOS 原生联编和真机验证。
+项目 npm 编译器统一固定为 **`3.0.0-5030920261208003`**，对应 HBuilderX 正式版 `5.39.2026120809`，Vapor 基座插件为 `5.39.2026120812.4648`。从 5.32 升级跨越[字节码编译规则变更](https://doc.dcloud.net.cn/uni-app-x/app-vapor.html#compiler-rule-version)，5.39 资源使用规则 2，不能把新 WGT 安装到规则 1 的旧基座。需先更新基座或重新安装完整 App。
+
+页面使用组合式 API，`.ts` 中使用 JS/TS 业务逻辑；浏览器专属能力（如打开网页、DOM 下载、鼠标事件和腾讯 GL 地图）通过 `WEB` 条件编译隔离；App / 小程序使用相应平台适配，公共纯逻辑不依赖 `window` 或 `document`。统计折线图和柱状图统一使用 `AioChart.uvue`，内部由 ECharts 6.1.0 绘制；页面只提供数据、单位和交互选项。Canvas 获取、尺寸变化与触摸处理集中在 `ChartCanvas.uvue`，深浅主题、坐标轴和数值格式统一管理。微信图表引擎由构建插件按需裁剪后放入 `chart-runtime` 共享分包，通过 `require.async` 加载；加载失败可重试，不静态进入主包。该分包登记的空 `bootstrap` 页面仅满足微信分包规则，没有业务导航入口。Web 和 App 使用同一套 ECharts 配置与 Canvas 适配。升级编译器时须重新执行跨端验证。
+
+2026-10-04 本机已安装 HBuilderX 5.31 Alpha（保留原 5.26 正式版），Android 原生编译和云打包通过，iOS App 资源编译通过。未安装完整 Xcode，未生成签名 IPA；资源编译不能代替 iOS 原生联编和真机验证。
 
 执行 `npm run prepare:app` 生成 `artifacts/android/AIO-Life-App`，再用匹配版本的 HBuilderX 打开这个工程。该步骤复制当前源码、保留本地 DCloud AppID，并提供 App 专用依赖转换和生产 API 配置；生成物全部被 Git 忽略。首次在生成工程的 manifest 可视化界面获取自己的 DCloud AppID，或通过本地环境变量 `AIO_DCLOUD_APP_ID` 配置，再选择「发行 → 原生 App 云打包」。Android 可使用云端证书；iOS 需自己的 Bundle ID、Apple 签名证书和描述文件。不要提交证书、私钥或真实 AppID；源码 manifest 保持空 AppID。
 
 生活足迹使用的腾讯原生地图还需要平台 SDK Key：在运行 `prepare:app` 前设置 `AIO_TENCENT_MAP_ANDROID_KEY` / `AIO_TENCENT_MAP_IOS_KEY`，或保留忽略工程 manifest 中已有的 Key；脚本会沿用这些值，源码 Key 保持空值。Key 的平台绑定与自定义基座要求见[功能与接口](功能与接口.md)的生活足迹说明。
 
-2026-10-04 小米 14 真机定位到 5.31 云包的 C++ 运行库不匹配：`libuniappx.so` 引用了云包中 `libc++_shared.so` 缺失的 `__from_chars_floating_point` 符号，导致页面初始化前黑屏。当时通过从官方 Vapor 基座提取匹配的 arm64 C++ 库、注入忽略工程的 UTS `libs` 目录修复。5.32 本地编译已取消这一注入，准备工程时会清理旧覆盖库，并校验官方基座；云包如再出现问题，应先检查实际 APK 的符号依赖，不能直接复用 5.31 补丁。默认 HBuilderX 路径为 `/Applications/HBuilderX-Alpha.app/Contents/HBuilderX`，可用 `AIO_HBUILDERX_ROOT` 指定；升级 HBuilderX 后必须重新验证，不能继续套用旧运行库。二进制不进入源码仓库。
+2026-10-04 小米 14 真机定位到 5.31 云包的 C++ 运行库不匹配：`libuniappx.so` 引用了云包中 `libc++_shared.so` 缺失的 `__from_chars_floating_point` 符号，导致页面初始化前黑屏。当时通过从官方 Vapor 基座提取匹配的 arm64 C++ 库、注入忽略工程的 UTS `libs` 目录修复。5.32 本地编译已取消这一注入，准备工程时会清理旧覆盖库，并校验官方基座；云包如再出现问题，应先检查实际 APK 的符号依赖，不能直接复用 5.31 补丁。升级 HBuilderX 后必须重新验证，不能继续套用旧运行库。二进制不进入源码仓库。
 
 2026-10-21 本地编译验证使用 `cli launch app-android --compile true`，57 个页面编译通过，三个 UTS 插件（安全随机数、微信读书跳转、原生图标）均生成 DEX/JAR。本地标准基座不自动解析图标插件的 Maven 依赖，验证工程临时使用 Maven Central 的 `com.caverock:androidsvg:1.4` JAR（校验官方 SHA-1），并仅在该忽略工程中移除相同 Maven 声明以避免重复类；源码依赖配置保留。再次执行 `prepare:app` 会还原源码配置，本地标准基座编译需重新准备该依赖。`cli launch app-ios --iosTarget simulator --compile true` 的页面资源编译通过，但明确跳过了 UTS 原生编译：本机没有完整 Xcode / iOS SDK。未生成签名 APK/IPA，未连接模拟器或真机，也未执行云打包、上传或发布。
 
-HBuilderX 5.32 本机 GUI 导入工程时出现界面无响应；本次通过 `QT_QPA_PLATFORM=offscreen` 启动已安装的 HBuilderX，再使用其 CLI 完成编译。日志及本地验证报告保存在忽略目录 `artifacts/uni-5.32-upgrade/app/`。
+2026-10-21 使用 HBuilderX 5.32 GUI 导入工程时出现界面无响应。当时通过 `QT_QPA_PLATFORM=offscreen` 启动已安装的 HBuilderX，再使用其 CLI 完成编译。日志及本地验证报告保存在忽略目录 `artifacts/uni-5.32-upgrade/app/`。
 
 ## Android 本地测试包
 
-启动 HBuilderX 5.32 Alpha。将 `AIO_ANDROID_VAPOR_SDK` 指向已解压的 DCloud Android Vapor 5.32 离线 SDK 根目录（含 `SDK/libs`、`plugins` 和 `xvnativeproject`）。Android SDK 需要 API 36 和 Build Tools 36.0.0，可通过 `ANDROID_HOME` 指定安装目录。将 `JAVA_HOME` 指向 JDK 25，然后执行：
+1. 启动 HBuilderX 5.39 正式版。默认路径为 `/Applications/HBuilderX.app/Contents/HBuilderX`。其他安装位置可设置 `AIO_HBUILDERX_ROOT`。
+2. 安装匹配的 [Android Vapor 5.39 离线 SDK](https://doc.dcloud.net.cn/uni-app-x/native/download/android.html)，默认目录为 `~/Android/uni-app-x-vapor-5.39`，也可将 `AIO_ANDROID_VAPOR_SDK` 指向包含 `SDK/libs`、`plugins` 和 `xvnativeproject` 的解压根目录。
+3. 安装 Android SDK Platform 36 和 Build Tools 36.0.0。将 `ANDROID_HOME` 指向 Android SDK，`JAVA_HOME` 指向 JDK 25。上述路径可在移动端根目录的 `.env.android.local` 按行写入 `变量名=绝对路径`，该文件被 Git 忽略。已有环境变量优先。
+4. 执行以下命令。首次编译需要等待 HBuilderX 安装 Vapor 基座、UTS 和 Sass 插件，若因安装插件停止，完成后重新构建。
 
 ```bash
 npm run build:android
 ```
 
-脚本重新准备 App 工程并编译 Vapor 资源。调试包默认连接线上 API，可通过仓库根目录的 `.env.local` 配置 `VITE_API_BASE_URL`。Gradle 默认使用 SDK 自带的 wrapper。已安装 Gradle 9.2.1 时，可以用 `AIO_ANDROID_GRADLE` 指定其可执行文件。`npm run build:android -- --offline` 让 Gradle 仅使用已有缓存。默认使用 Android 调试签名，覆盖已有测试包时可用 `AIO_ANDROID_DEBUG_KEYSTORE` 指定该测试包使用的本地调试密钥库。
+脚本重新准备 App 工程并编译 Vapor 资源。调试包默认连接线上 API，可通过仓库根目录的 `.env.local` 配置 `VITE_API_BASE_URL`。Gradle 默认使用 SDK 自带的 wrapper。5.39 SDK 附带的校验值对应 Gradle 9.5.0-bin，与 SDK 指定的 9.2.1-all 不符。脚本只在生成的工程中写入 [9.2.1-all 官方 SHA-256](https://gradle.org/release-checksums/)，保留下载校验。已安装 Gradle 9.2.1 时，可以用 `AIO_ANDROID_GRADLE` 指定其可执行文件。`npm run build:android -- --offline` 让 Gradle 仅使用已有缓存。默认使用 Android 调试签名，覆盖已有测试包时可用 `AIO_ANDROID_DEBUG_KEYSTORE` 指定该测试包使用的本地调试密钥库。
 
 打包根据编译后的 Android 组件和 `uni.*` API、manifest 声明及宿主基础能力选择 SDK 模块。动态选择的能力应在 Android manifest 显式声明。打包会检查 SDK 的注册入口，随后检查最终 APK 的 DEX 中是否定义了相关类，覆盖表单、WebSocket、Vapor Canvas 等 SDK 模块和项目 UTS 插件。C++ 符号与 APK 签名也通过后，才导出 `artifacts/android/AIO-Life-local-debug-arm64.apk`。各阶段日志位于 `artifacts/android/`。
 
@@ -52,7 +59,7 @@ HBuilderX 云打包走独立入口。下载 Android APK 后，使用匹配的 `A
 
 微信小程序的弹窗输入框统一关闭 `adjust-position`，避免微信把整页和底栏一起上推。`AdaptiveModal` 根据微信报告的键盘高度给当前弹窗留出底部空间。普通长表单用 `scroll-into-view` 显示正文首尾，中间字段保留用户的手动滚动位置。标记由滚动容器所在的弹窗渲染。嵌套弹窗仅最上层响应输入，页面隐藏和弹窗销毁时清理监听。普通页面输入框维持原行为。App 弹窗仍按监听编号释放键盘监听，H5 仍跟随 `visualViewport`。
 
-项目保持 uni-app x 和 `vapor: true`。按 [DCloud 的平台说明](https://doc.dcloud.net.cn/uni-app-x/app-vapor.html)，小程序没有独立的蒸汽渲染模式。当前 5.32 编译器构建 `mp-weixin` 时显示 `uni-app x VDOM模式`。排查微信端输入问题时核对实际生成的 WXML 和微信端事件。
+项目保持 uni-app x 和 `vapor: true`。按 [DCloud 的平台说明](https://doc.dcloud.net.cn/uni-app-x/app-vapor.html)，小程序没有独立的蒸汽渲染模式。5.39 编译器构建 `mp-weixin` 时显示 `Compiler version: 5.39（uni-app x）`，样式隔离版本为 2.0。排查微信端输入问题时核对实际生成的 WXML 和微信端事件。
 
 微信时迹弹窗的标题用独立原生 `input`，上限 50 字。标题开启 [`always-embed`](https://doc.dcloud.net.cn/uni-app-x/component/input.html)，使 iOS 聚焦时保持同层渲染。描述用独立原生 `textarea`，上限 200 字，支持换行和框内滚动。两栏始终位于保存按钮上方。微信处理点击、光标、选区、回车和焦点切换。应用只观察换栏触摸，不替换输入控件，不主动收起键盘。
 
@@ -76,9 +83,9 @@ HBuilderX 云打包走独立入口。下载 Android APK 后，使用匹配的 `A
 
 App 的 CommonJS 依赖（ZIP、SM4）在构建时转换为 ESM，动态 GBK 解码依赖内联到 Vapor 的 IIFE，保留原导入和密码库能力。App 网格、视口高度和按钮文字使用原生适配；Web/微信保留原样式。编译仍报告 `gap`、部分媒体查询、`aspect-ratio` 等原生 CSS 兼容警告，安装包目前用于设备验证，不能据此声称所有页面和功能已完成 App 验收。
 
-Android Vapor 5.32 会忽略 Flex 的 `gap`。新增或迁移布局时，纵向区块和横向控件用 `spacing.json` 生成的 `ui-mt-*` / `ui-ml-*` 等间距类标记后续项，或在子元素的 SCSS 用同一组变量。可换行的等宽卡片使用 `useAppLayout().appGridCell` 计算 App 的列宽、列距和行距，展示态和骨架使用同一算法。`MobilePage` 或自有滚动内容层负责页面边距，嵌套分页器的 App 内容不重复占用右侧边距。标题和数值的主题前景色直接设在 `text` 上。
+Android Vapor 5.39 仍提示不支持 Flex 的 `gap`。新增或迁移布局时，纵向区块和横向控件用 `spacing.json` 生成的 `ui-mt-*` / `ui-ml-*` 等间距类标记后续项，或在子元素的 SCSS 用同一组变量。可换行的等宽卡片使用 `useAppLayout().appGridCell` 计算 App 的列宽、列距和行距，展示态和骨架使用同一算法。`MobilePage` 或自有滚动内容层负责页面边距，嵌套分页器的 App 内容不重复占用右侧边距。标题和数值的主题前景色直接设在 `text` 上。
 
-Web 与小程序按官方机制仍使用 VDOM 运行；它们构建成功只能证明这两个目标的编译，不能代替 App Vapor 真机验证。
+Web 与小程序的构建结果不能代替 App Vapor 真机验证。
 
 2026-10-29 使用 BlueStacks Air 的 Android 标准调试基座及授权测试账号复现并修复：首页局部渲染、概览图标异常放大以及时迹白屏。原生 `scroll-view` 的 `scroll-top` 不能传 `undefined`，否则运行时抛出 `Cannot round NaN value`，后续绑定和页面渲染可能中断；公共页面及业务列表始终提供有限数字，首页滚动 ref 通过顶层绑定传入。微信读书卡片的窗口监听复用 `useWindowResize`，App 不调用 `uni.onWindowResize`。已查看浅色手机视口的首页、时迹日/周/月切换、历史记录列表、录入与详情弹窗及分类选择；未提交或删除测试账号记录。该验证不等于 Android 实体手机、平板、深色主题或完整业务验收，凭据与真实数据截图不得进入 Git。
 

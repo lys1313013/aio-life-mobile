@@ -4,6 +4,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { assertVaporVersion, coreSha256, gradleWrapperProperties, hxRoot, vaporSdk } from './android-toolchain.mjs';
 import { androidModulePlan, hostArchives } from './android-native-modules.mjs';
 import { checkAndroidApk, sdkRegistrars } from './check-android-apk.mjs';
 
@@ -62,18 +63,20 @@ async function prepareLocalIcons() {
 }
 
 async function build() {
-  const vaporSdk = process.env.AIO_ANDROID_VAPOR_SDK;
-  if (!vaporSdk) throw new Error('请将 AIO_ANDROID_VAPOR_SDK 指向解压的 DCloud Android Vapor 5.32 离线 SDK');
   const libraries = path.resolve(vaporSdk, 'SDK/libs');
   const sdkProject = path.resolve(vaporSdk, 'xvnativeproject');
   const androidSdk = path.resolve(process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || path.join(os.homedir(), 'Library/Android/sdk'));
-  const hxRoot = process.env.AIO_HBUILDERX_ROOT || '/Applications/HBuilderX-Alpha.app/Contents/HBuilderX';
   const cli = path.resolve(hxRoot, '../MacOS/cli');
   const apksigner = path.join(androidSdk, 'build-tools/36.0.0/apksigner');
   for (const file of [cli, apksigner, path.join(androidSdk, 'platforms/android-36/android.jar'),
     path.join(sdkProject, 'build.gradle'), path.resolve(vaporSdk, 'plugins/auto-register-gradle-plugin-1.0.0.jar'),
     ...hostArchives.map(name => path.join(libraries, name + '-release.aar'))]) {
     if (!fs.existsSync(file)) throw new Error(`缺少 Android 打包工具或 SDK 文件：${file}`);
+  }
+  const runtime = execFileSync('unzip', ['-p', path.join(libraries, 'app-runtime-release.aar'), 'jni/arm64-v8a/libuniappx.so'],
+    { maxBuffer: 128 * 1024 * 1024 });
+  if (createHash('sha256').update(runtime).digest('hex') !== coreSha256) {
+    throw new Error('离线 SDK 运行库与 5.39 Vapor 基座不一致，请检查 AIO_ANDROID_VAPOR_SDK');
   }
   fs.rmSync(destination, { force: true });
   execFileSync(process.execPath, [path.join(root, 'scripts/prepare-app.mjs')], { stdio: 'inherit' });
@@ -90,14 +93,12 @@ async function build() {
   execFileSync(cli, ['open', '--path', stage], { stdio: 'inherit' });
   console.log('正在编译 Android Vapor 业务资源');
   runLogged(cli, ['launch', 'app-android', '--project', stage, '--compile', 'true', '--cleanCache', 'true'], 'local-vapor-compile.log');
-  if (!fs.existsSync(path.join(dist, 'manifest.json'))) {
-    throw new Error('HBuilderX 未生成 Android 编译产物，详见 artifacts/android/local-vapor-compile.log');
+  if (!['manifest.json', 'app-service.js'].every(name => fs.existsSync(path.join(dist, name)))) {
+    throw new Error('HBuilderX 未生成完整 Android 编译产物，请检查 UTS、Sass 等插件是否已安装，详见 artifacts/android/local-vapor-compile.log');
   }
   const manifest = readJson(path.join(dist, 'manifest.json'));
-  if (manifest.id !== stageManifest.appid || manifest['uni-app-x']?.vapor !== true
-      || manifest['uni-app-x']?.compilerVersion !== '5.32') {
-    throw new Error('Android 编译产物的 AppID 或 Vapor 编译器版本不匹配');
-  }
+  assertVaporVersion(manifest);
+  if (manifest.id !== stageManifest.appid) throw new Error('Android 编译产物的 AppID 不匹配');
   const service = fs.readFileSync(path.join(dist, 'app-service.js'), 'utf8');
   const modules = androidModulePlan(service, manifest);
   const registrars = await sdkRegistrars(libraries, modules);
@@ -105,10 +106,12 @@ async function build() {
   const main = path.join(app, 'src/main');
   fs.rmSync(main, { recursive: true, force: true });
   fs.mkdirSync(main, { recursive: true });
-  for (const file of ['build.gradle', 'gradle/libs.versions.toml', 'gradlew',
+  for (const file of ['build.gradle', 'gradle.properties', 'gradle/libs.versions.toml', 'gradlew',
     'gradle/wrapper/gradle-wrapper.jar', 'gradle/wrapper/gradle-wrapper.properties']) {
     copy(path.join(sdkProject, file), path.join(host, file));
   }
+  const wrapper = path.join(host, 'gradle/wrapper/gradle-wrapper.properties');
+  fs.writeFileSync(wrapper, gradleWrapperProperties(fs.readFileSync(wrapper, 'utf8')));
   // DCloud 的顶层脚本从 Gradle 工程的上一级读取插件。
   const buildFile = path.join(host, 'build.gradle');
   const pluginDirectory = path.resolve(vaporSdk, 'plugins').replaceAll('\\', '\\\\').replaceAll("'", "\\'");

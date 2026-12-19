@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import JSZip from 'jszip';
+import { assertVaporVersion, vaporSdk } from './android-toolchain.mjs';
 import { androidModulePlan } from './android-native-modules.mjs';
 import { assertAndroidStyles } from './check-android-styles.mjs';
 
@@ -62,7 +63,7 @@ export async function checkAndroidApk(apk, { libraries, plugins = new Map() }) {
   const appManifest = zip.file(path.posix.join(path.posix.dirname(service.name), 'manifest.json'));
   if (!appManifest) throw new Error('APK 缺少 App Vapor manifest.json');
   const manifest = JSON.parse(await appManifest.async('string'));
-  if (manifest['uni-app-x']?.vapor !== true) throw new Error('APK 业务资源未启用 Vapor');
+  assertVaporVersion(manifest);
   const code = await service.async('string');
   assertAndroidStyles(code);
   const modules = androidModulePlan(code, manifest);
@@ -84,9 +85,8 @@ export async function checkAndroidApk(apk, { libraries, plugins = new Map() }) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [apk] = process.argv.slice(2);
-  const sdk = process.env.AIO_ANDROID_VAPOR_SDK;
-  if (!apk || !sdk) throw new Error('设置 AIO_ANDROID_VAPOR_SDK 后执行 npm run check:android-apk -- <APK 路径>');
+  if (!apk) throw new Error('执行 npm run check:android-apk -- <APK 路径>');
   await checkAndroidApk(path.resolve(apk), {
-    libraries: path.resolve(sdk, 'SDK/libs'),
+    libraries: path.resolve(vaporSdk, 'SDK/libs'),
   });
 }

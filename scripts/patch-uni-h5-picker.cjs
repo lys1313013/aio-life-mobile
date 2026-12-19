@@ -5,7 +5,7 @@ const path = require('node:path');
 
 const packageDir = path.resolve(__dirname, '../node_modules/@dcloudio/uni-h5');
 const version = JSON.parse(fs.readFileSync(path.join(packageDir, 'package.json'), 'utf8')).version;
-const pinnedVersion = '3.0.0-alpha-5030220261016001';
+const pinnedVersion = '3.0.0-5030920261208003';
 if (version !== pinnedVersion) {
   throw new Error(`uni-h5 ${version}: 请重新验证 picker / scroll-view / image 生命周期，并评估移除 H5 补丁。`);
 }
@@ -54,7 +54,7 @@ const pickerScrollReplacement = `        spring: new Spring(2, 90, 20),
           }
         }
       });`;
-// uni-app x 的开发/构建入口与普通 uni-app 分离，必须覆盖 x/Vapor。
+// 5.39 的 dist-x-vapor 改用独立的 dialogPage 和原生滚动实现，行为由 uni-vapor-h5 测试覆盖。
 const closeOriginal = `    setTimeout(() => {
       let $picker = pickerRef.value;
       $picker.remove();
@@ -76,7 +76,7 @@ const scrollPatches = [
   const before = `  function ${name}(val) {\n    if (${axis}.value) {`;
   return [before, before.replace(`if (${axis}.value)`, `if (${axis}.value && main.value)`)];
 });
-// H5 的 VDOM image 也被 Vapor 依赖引用；图片完成时所有者可能已经卸载。
+// VDOM 图片完成时所有者可能已经卸载。
 // 在回调入口停止过期事件，并保护随后排队的尺寸更新，不吞掉正常加载错误。
 const imagePatches = ['onload', 'onerror'].map(event => {
   const before = `    img.${event} = (evt) => {`;
@@ -97,13 +97,11 @@ imagePatches.push([
       });
       img.draggable = props2.draggable;`,
 ]);
-for (const entry of ['dist', 'dist-x', 'dist-x-vapor']) {
+for (const entry of ['dist', 'dist-x']) {
   const filename = path.join(packageDir, entry, 'uni-h5.es.js');
   let source = fs.readFileSync(filename, 'utf8');
   let changed = false;
-  const patches = [[original, replacement], [pickerScrollOriginal, pickerScrollReplacement], [closeOriginal, closeReplacement], ...scrollPatches];
-  // Vapor 自身使用 Vue 内置 image 实现；旧 image loader 仅存在于另外两个入口。
-  if (entry !== 'dist-x-vapor') patches.push(...imagePatches);
+  const patches = [[original, replacement], [pickerScrollOriginal, pickerScrollReplacement], [closeOriginal, closeReplacement], ...scrollPatches, ...imagePatches];
   for (const [before, after] of patches) {
     if (!source.includes(after)) {
       if (source.split(before).length !== 2) {

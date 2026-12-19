@@ -4,7 +4,7 @@ import test from 'node:test'
 import vm from 'node:vm'
 
 // 执行安装包的真实函数，验证首页解锁/离页时先卸载、后 nextTick 的顺序。
-for (const entry of ['dist', 'dist-x', 'dist-x-vapor']) {
+for (const entry of ['dist', 'dist-x']) {
   test(`H5 ${entry} 延迟滚动初始化不访问已卸载 DOM，正常滚动与动画保留`, () => {
     const source = readFileSync(new URL(`../node_modules/@dcloudio/uni-h5/${entry}/uni-h5.es.js`, import.meta.url), 'utf8')
     for (const [name, axis, field] of [['_scrollTopChanged', 'y', 'scrollTop'], ['_scrollLeftChanged', 'x', 'scrollLeft']]) {

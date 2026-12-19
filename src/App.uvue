@@ -144,6 +144,8 @@ onHide(invalidateUnlocks)
 /* #endif */
 
 /* #ifdef WEB */
+// 5.39 Vapor 外层输入控件会带上系统底色。按包装层匹配，避免编译器将 input 改写为 uni-input。
+:global(:has(> .uni-input-wrapper)) { background-color: transparent; }
 // 页面进退与主题切换分别管理快照，返回时旧页面位于上层向右退场。
 :global(.aio-page-motion::view-transition-old(root)),
 :global(.aio-page-motion::view-transition-new(root)) { animation: none; mix-blend-mode: normal; }

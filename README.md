@@ -9,9 +9,9 @@ AIO Life 的跨端客户端，采用 **uni-app x + Vapor**，连接 [aio-life-se
 | 通用开发 | Node.js **20.19+**、npm；CI 使用 Node 22，以 `package-lock.json` 锁定依赖 |
 | H5 | 浏览器、可访问的 AIO Life 后端；本地 E2E 使用已安装的 Google Chrome |
 | 微信小程序 | 微信开发者工具；本地 AppID 配置见下文 |
-| Android / iOS App | 与 npm 编译器匹配的 **HBuilderX 5.32 Alpha**；签名、SDK 与原生模块要求见 [App 开发与验证](docs/App开发与验证.md) |
+| Android / iOS App | 与 npm 编译器匹配的 **HBuilderX 5.39 正式版**；签名、SDK 与原生模块要求见 [App 开发与验证](docs/App开发与验证.md) |
 
-DCloud 编译相关 npm 包统一固定为 `3.0.0-alpha-5030220261016001`，不要单独升级其中一个包。保留 `src/manifest.json` 的 `uni-app-x.vapor: true`。H5、微信编译与 App Vapor 真机验证各有边界，构建成功不代表所有平台功能已验收。
+DCloud 编译相关 npm 包统一固定为 `3.0.0-5030920261208003`，不要单独升级其中一个包。保留 `src/manifest.json` 的 `uni-app-x.vapor: true`。H5、微信编译与 App Vapor 真机验证各有边界，构建成功不代表所有平台功能已验收。
 
 ## 快速启动 H5
 

@@ -4,7 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 // 对安装包中实际执行的 snap 方法回归，而非复制一份修复实现。
-for (const entry of ['dist', 'dist-x', 'dist-x-vapor']) {
+for (const entry of ['dist', 'dist-x']) {
   test(`H5 ${entry} 取消后立即卸载或重开不会运行过期清理`, () => {
     const source = readFileSync(new URL(`../node_modules/@dcloudio/uni-h5/${entry}/uni-h5.es.js`, import.meta.url), 'utf8');
     const callback = source.match(/setTimeout\(\(\) => \{\n      let \$picker = pickerRef.value;([\s\S]*?)\n    \}, 260\);/);
