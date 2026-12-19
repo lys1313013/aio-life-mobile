@@ -2,6 +2,8 @@ import { defineConfig, loadEnv } from 'vite';
 import uni from '@dcloudio/vite-plugin-uni';
 import { weixinSubpackageVendors } from './scripts/weixin-subpackage-vendors.mjs';
 import { weixinSharedServices } from './scripts/weixin-shared-services.mjs';
+import { weixinNextTick } from './scripts/weixin-next-tick.mjs';
+import { weixinIconCatalog } from './scripts/weixin-icon-catalog.mjs';
 import { appVendors } from './scripts/app-vendors.mjs';
 import { chartRuntime } from './scripts/chart-runtime.mjs';
 import { weixinOutput } from './scripts/weixin-output.mjs';
@@ -16,7 +18,7 @@ export default defineConfig(({ command, mode }) => {
     define: {
       'import.meta.env.VITE_APP_BUILD_TIME': JSON.stringify(buildTime),
     },
-    plugins: [weixinSharedServices(), weixinSubpackageVendors(), appVendors(), chartRuntime(), uni(), weixinOutput()],
+    plugins: [weixinNextTick(), weixinIconCatalog(), weixinSharedServices(), weixinSubpackageVendors(), appVendors(), chartRuntime(), uni(), weixinOutput()],
     // Compile object rest/spread before DevTools Babel; its helper modules are
     // otherwise missing from lazy-loaded subpackages. Keep other targets intact.
     ...(process.env.UNI_PLATFORM === 'mp-weixin' ? {

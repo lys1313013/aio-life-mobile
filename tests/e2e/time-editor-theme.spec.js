@@ -3,9 +3,13 @@ const { waitForMotion } = require('./support/motion');
 
 const day = '2026-10-15';
 const categories = [
-  { id: '1', name: '学习', color: '#5b8ff9' },
-  { id: '2', name: '运动', color: '#3fb27f' },
-  { id: '3', name: '阅读', color: '#d4942b', relateType: 1 },
+  { id: '1', name: '学习', color: '#5b8ff9', icon: 'lucide:book-open' },
+  { id: '2', name: '运动', color: '#3fb27f', icon: 'lucide:dumbbell' },
+  { id: '3', name: '阅读', color: '#d4942b', icon: 'mdi:book-open-page-variant', relateType: 1 },
+  { id: '4', name: '吃饭', color: '#f59e0b', icon: 'lucide:soup' },
+  { id: '5', name: '购物', color: '#d97706', icon: 'lucide:shopping-bag' },
+  { id: '6', name: '旅游', color: '#167d9a', icon: 'lucide:plane' },
+  { id: '7', name: '医疗', color: '#db4359', icon: 'lucide:briefcase-medical' },
 ];
 const response = data => ({ json: { code: 0, message: null, data } });
 
@@ -102,6 +106,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await press(page, editor.getByRole('button', { name: '选择分类', exact: true }));
     const category = page.getByRole('dialog', { name: '选择分类', exact: true });
     await expect(category).toBeVisible();
+    for (const { name, icon } of categories) {
+      const option = category.getByRole('button', { name, exact: true });
+      await expect(option.locator('.category-icon-image'), icon).toBeVisible();
+    }
     await press(page, category.getByRole('button', { name: '运动', exact: true }), `${prefix}-category-pressed.png`);
     await press(page, editor.getByRole('button', { name: '添加运动', exact: true }));
     await press(page, page.getByRole('dialog', { name: '选择运动', exact: true }).getByRole('button', { name: '俯卧撑', exact: true }));

@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
+import { transformSync } from 'esbuild';
+import { weixinIconCatalog } from '../scripts/weixin-icon-catalog.mjs';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const request = './catalog.generated.json';
+
+function catalogModule(project) {
+  const plugin = weixinIconCatalog();
+  plugin.configResolved({ root: project });
+  const dir = path.resolve(project, 'src/services/icons').replaceAll('\\', '/');
+  const id = plugin.resolveId(request, dir + '/catalog.ts');
+  assert.ok(id);
+  assert.equal(plugin.resolveId(request, dir + '/other.ts'), undefined);
+  const source = dir + '/catalog.generated.json';
+  return {
+    source,
+    load() {
+      const watched = [];
+      const code = plugin.load.call({ addWatchFile: name => watched.push(name) }, id);
+      assert.deepEqual(watched, [source]);
+      // 模拟没有 Node、DOM、TextDecoder 的小程序 JS 环境，记录每组实际还原次数。
+      let reads = 0;
+      const module = { exports: {} };
+      runInNewContext(transformSync(code, { format: 'cjs' }).code, {
+        module,
+        JSON: { parse(text) { reads++; return JSON.parse(text); } },
+      });
+      return { code, catalog: module.exports.default, reads: () => reads };
+    },
+  };
+}
+
+test('仅微信小程序构建启用图标压缩', t => {
+  const platform = process.env.UNI_PLATFORM;
+  t.after(() => {
+    if (platform === undefined) delete process.env.UNI_PLATFORM;
+    else process.env.UNI_PLATFORM = platform;
+  });
+  for (const name of ['h5', 'app', 'app-android', 'app-ios', 'mp-weixin']) {
+    process.env.UNI_PLATFORM = name;
+    assert.equal(weixinIconCatalog().apply(), name === 'mp-weixin');
+  }
+});
+
+test('微信图标模块按需还原，共享同组结果，完整保留名称顺序、图形、预设及来源', () => {
+  const entry = catalogModule(root);
+  const original = JSON.parse(readFileSync(entry.source, 'utf8'));
+  const { code, catalog, reads } = entry.load();
+  assert.ok(Buffer.byteLength(code) < Buffer.byteLength(JSON.stringify(original)) * 0.65);
+  const names = Object.keys(catalog.icons);
+  assert.deepEqual(names, Object.keys(original.icons));
+  assert.equal(reads(), 0);
+  const first = catalog.icons[names[0]];
+  assert.strictEqual(catalog.icons[names[0]], first);
+  assert.deepEqual(catalog.icons[names[1]], original.icons[names[1]]);
+  assert.equal(reads(), 1);
+  assert.deepEqual(catalog.icons[names.at(-1)], original.icons[names.at(-1)]);
+  assert.equal(reads(), 2);
+  assert.deepEqual(catalog.sources, original.sources);
+  assert.equal(reads(), 3, '来源及许可只在读取时单独还原');
+  assert.deepEqual(JSON.parse(JSON.stringify(catalog)), original);
+});
+
+test('微信增量构建复用模块 ID 时重新压缩最新图标，支持中文和特殊字符', t => {
+  const project = mkdtempSync(path.join(root, '.wx-icon-test-'));
+  t.after(() => rmSync(project, { recursive: true, force: true }));
+  const entry = catalogModule(project);
+  mkdirSync(path.dirname(entry.source), { recursive: true });
+  for (const body of ['<title>测试 ~1 📚</title>', '<path fill="currentColor" d="M0 0"/>']) {
+    const icons = { 'aio:test': { body, width: 24, height: 24, left: -2 } };
+    writeFileSync(entry.source, JSON.stringify({ icons }));
+    assert.deepEqual(entry.load().catalog.icons['aio:test'], icons['aio:test']);
+  }
+});
