@@ -1,3 +1,4 @@
+const { chooseCategory } = require('./support/category-field');
 const { test, expect } = require('./support/test');
 const { pullDown } = require('./gestures');
 
@@ -40,7 +41,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     let pending = null;
     apiMock({
       ...common(),
-      'GET /api/timeTrackerCategory/list': ok([category]),
+      'GET /api/timeTrackerCategory/all': ok([category]),
       'GET /api/timeRecord/queryByDateRange': async () => { const hold = pending; if (hold) await hold.promise; return ok([]); },
     });
     try {
@@ -93,6 +94,13 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     try {
       await page.goto('/#/pages/time/dashboard');
       await expect(page.locator('.time-dashboard-value')).toHaveText('1h');
+      const comparison = page.getByRole('figure', { name: '追踪分类与上期对比', exact: true });
+      await expect(comparison.locator('.chart-x-label')).toHaveText(['模拟学习']);
+      await expect(comparison.locator('.chart-bar-animated')).toHaveCount(1);
+      await expect(comparison.locator('.mini-chart-values, .chart-selected-label')).toHaveCount(0);
+      await comparison.getByRole('slider').press('ArrowRight');
+      await expect(comparison.getByRole('tooltip').locator('.chart-category-row')).toHaveText(['上期 0分钟', '本期 60分钟']);
+      await comparison.getByRole('slider').press('Escape');
       await expect(page.locator('.time-statistics .content-skeleton')).toHaveCount(0);
       round = 1;
       await page.getByRole('button', { name: '下一时段', exact: true }).click();
@@ -106,6 +114,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect.poll(() => calls.some(call => call.round === 2 && call.start === '2026-11-09')).toBe(true);
       holds[2].release();
       await expect(page.locator('.time-dashboard-value')).toHaveText('3h');
+      await expect(comparison.locator('.chart-bar-animated')).toHaveCount(2);
       const obsolete = page.waitForResponse(response => {
         const url = new URL(response.url());
         return url.pathname === '/api/timeRecord/queryByDateRange' && url.searchParams.get('startDate') === '2026-11-02' && url.searchParams.get('endDate') === '2026-11-08';
@@ -144,26 +153,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
         return Math.abs(element.getBoundingClientRect().x - viewport.x);
       }), { message: '等待当前页签完成翻页后再操作内容' }).toBeLessThan(1);
     }
-    async function selectBook(title) {
-      await page.locator('uni-picker[aria-label="笔记本"]').click();
-      await page.locator('.uni-picker-select:visible, .uni-picker-view-indicator:visible').first().waitFor();
-      if (await page.locator('.uni-picker-select:visible').count()) {
-        await page.locator('.uni-picker-select:visible .uni-picker-item').getByText(title, { exact: true }).click();
-        await expect(page.locator('.uni-picker-select:visible')).toHaveCount(0);
-        return;
-      }
-      const wheel = page.locator('.uni-picker-content:visible .uni-picker-view-group');
-      await wheel.hover();
-      await page.mouse.wheel(0, 34);
-      const item = wheel.locator('.uni-picker-item').getByText(title, { exact: true });
-      await expect.poll(() => item.evaluate(element => {
-        const indicator = element.closest('uni-picker-view-column').querySelector('.uni-picker-view-indicator').getBoundingClientRect();
-        const rect = element.getBoundingClientRect();
-        return Math.abs(rect.y + rect.height / 2 - indicator.y - indicator.height / 2) < 0.5;
-      }), { message: '等待原生滚轮将目标书籍对齐选中行' }).toBe(true);
-      await page.locator('.uni-picker-action-confirm:visible').click();
-      await expect(page.locator('.uni-picker-content:visible')).toHaveCount(0);
-    }
+    const selectBook = title => chooseCategory(page, '笔记本', title);
     try {
       await page.goto('/#/pages/records/weread');
       await page.getByRole('button', { name: '我的书架', exact: true }).click();

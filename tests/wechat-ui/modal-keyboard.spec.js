@@ -90,6 +90,7 @@ test.describe('微信首页时迹触屏切换', () => {
       'GET /api/dashboard/tasks': response([]),
       'GET /api/home/cards': response(homeCardFixture().map(item => ({ ...item, isEnabled: Number(item.cardKey === 'section.time') }))),
       'GET /api/timeTrackerCategory/list': response([{ id: '3', name: '卫生', color: '#13c2c2' }]),
+      'GET /api/timeTrackerCategory/all': response([{ id: '3', name: '卫生', color: '#13c2c2' }]),
       'GET /api/timeRecord/relateTypes': response([]),
       'GET /api/timeRecord/recommendNext': response({
         recommend: { startMinute: 471, endMinute: 471, categoryId: '3' }, records: [],
@@ -448,6 +449,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     apiMock({
       ...common,
       'GET /api/timeTrackerCategory/list': response([{ id: '2', name: '运动', color: '#3fb27f' }]),
+      'GET /api/timeTrackerCategory/all': response([{ id: '2', name: '运动', color: '#3fb27f' }]),
       'GET /api/timeRecord/relateTypes': response([]),
       'GET /api/userDictType/getByDictType': response({ dictDetailList: [{ id: type, dictLabel: '俯卧撑' }] }),
       'GET /api/timeRecord/query': request => response(new URL(request.url()).searchParams.get('date') === date ? [record] : []),

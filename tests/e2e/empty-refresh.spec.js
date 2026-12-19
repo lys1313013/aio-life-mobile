@@ -43,8 +43,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       const empty = page.getByText(entry.empty, { exact: true });
       await expect(empty).toBeVisible();
       const graph = entry.route === 'relationship/index';
-      const region = graph ? page.locator('.graph-state .page-state') : page.locator('.page-state').filter({ has: empty });
-      const layout = graph ? page.locator('.graph-panel') : region;
+      const region = graph ? page.locator('.preview-state .page-state') : page.locator('.page-state').filter({ has: empty });
+      const layout = graph ? page.locator('.preview-body') : region;
       await expect(region).toHaveAttribute('aria-busy', 'false');
       const before = await layout.boundingBox();
       const emptyHeight = (await empty.boundingBox()).height;

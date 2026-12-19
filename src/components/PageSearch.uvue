@@ -8,6 +8,7 @@ import spacing from '../styles/spacing.json';
 
 const props = withDefaults(defineProps<{
   title: string;
+  localTitle?: boolean;
   label: string;
   modelValue: string;
   enabled?: boolean;
@@ -92,7 +93,7 @@ onUnmounted(cancelBlur);
 </script>
 
 <template>
-  <PageHeader :title="title" :back="back" @back="emit('back')" :content-min-width="contentMinWidth" :appearance="appearance" :extension-open="expanded"
+  <PageHeader :title="title" :local-title="localTitle" :back="back" @back="emit('back')" :content-min-width="contentMinWidth" :appearance="appearance" :extension-open="expanded"
     :actions-min-width="actionsMinWidth + (enabled ? spacing.controlMin : 0)">
     <template #actions>
       <view class="page-search-actions">
@@ -101,7 +102,7 @@ onUnmounted(cancelBlur);
           <button hover-class="none" role="button" class="page-search-trigger"
             :aria-label="expanded ? '收起搜索' : '展开搜索'" :aria-expanded="expanded"
             @click="setOpen(!expanded)">
-            <AppIcon name="lucide:search" :size="20" :appearance="appearance"
+            <AppIcon navigation name="aio:search" :appearance="appearance"
               :color="filtered ? themePalette(appearance).accentColor : undefined" />
           </button>
         </view>
@@ -116,9 +117,9 @@ onUnmounted(cancelBlur);
             :aria-label="label" :value="modelValue" :focus="focused" :adjust-position="false"
             placeholder="搜索" confirm-type="search" @input="emit('update:modelValue', $event.detail.value)"
             @confirm="submit" @blur="onNativeBlur" />
-          <MobileButton v-if="expanded && clearable && modelValue" label="清空搜索" icon="ant-design:close-outlined"
+          <MobileButton navigation v-if="expanded && clearable && modelValue" label="清空搜索" icon="lucide:x"
             variant="ghost" :appearance="appearance" @click="emit('update:modelValue', '')" />
-          <MobileButton v-if="expanded && manual" label="提交搜索" icon="lucide:search" variant="ghost"
+          <MobileButton navigation v-if="expanded && manual" label="提交搜索" icon="aio:search" variant="ghost"
             :appearance="appearance" :loading="loading" @click="submit" />
         </view>
       </view>

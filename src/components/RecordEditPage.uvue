@@ -12,11 +12,13 @@ const props = defineProps<{
   editing?: boolean;
   showTitle?: boolean;
   outlined?: boolean;
+  hideScrollbar?: boolean;
   ready: boolean;
   loading?: boolean;
   error?: string;
   skeleton?: string[];
   skeletonLabel?: string;
+  loadingActionsLabel?: string;
   formError?: string;
 }>();
 provide('filled-page-form', !props.outlined);
@@ -30,7 +32,7 @@ const emit = defineEmits(['back', 'retry']);
       :actions-min-width="$slots.headerActions ? spacing.controlMin * 2 : 0" @back="emit('back')">
       <template #actions><slot name="headerActions" /></template>
     </PageHeader>
-    <MobilePage refresh-disabled paper>
+    <MobilePage refresh-disabled paper :hide-scrollbar="hideScrollbar">
       <view class="ui-page-body">
         <PageState :loading="!!loading" :error="error || ''" :has-content="ready" @retry="emit('retry')">
           <template #loading>
@@ -41,14 +43,21 @@ const emit = defineEmits(['back', 'retry']);
           <slot v-if="ready" />
         </PageState>
       </view>
-      <template #fixed><slot name="overlay" /></template>
+      <template #fixed>
+        <!-- 操作栏与正文一起受菜单解锁状态控制，浮层仍覆盖整个编辑区。 -->
+        <view v-if="$slots.actions && (ready || (loading && loadingActionsLabel))" class="record-edit-footer"
+          :class="themeClass('record-edit-footer')" role="region" aria-label="表单操作">
+          <view class="ui-page-inset">
+            <template v-if="ready">
+              <text v-if="formError" class="record-edit-error" role="alert">{{ formError }}</text>
+              <slot name="actions" />
+            </template>
+            <FormSkeleton v-else :rows="[]" :footer="false" :label="loadingActionsLabel" />
+          </view>
+        </view>
+        <slot name="overlay" />
+      </template>
     </MobilePage>
-    <view v-if="ready && $slots.actions" class="record-edit-footer" :class="themeClass('record-edit-footer')">
-      <view class="ui-page-inset">
-        <text v-if="formError" class="record-edit-error" role="alert">{{ formError }}</text>
-        <slot name="actions" />
-      </view>
-    </view>
   </view>
 </template>
 

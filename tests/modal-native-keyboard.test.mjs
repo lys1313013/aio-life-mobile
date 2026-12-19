@@ -40,7 +40,12 @@ for (const platform of platforms) {
     const { useModalInput } = runtime.bind({})
     const modalInput = useModalInput(), searchInput = useModalInput({ adjustPosition: true })
     assert.doesNotMatch(runtime.source, /createSelectorQuery|pageScrollTo|scrollTop|scrollOffset|boundingClientRect|hideKeyboard/)
-    if (!weixin) assert.doesNotMatch(runtime.source, /KeyboardHeightChange|setTimeout|onHide|onShow/)
+    if (!weixin) assert.doesNotMatch(runtime.source, /KeyboardHeightChange|setTimeout/)
+    if (platform === 'app-android') {
+      assert.match(runtime.source, /useAndroidKeyboardLayer/)
+      assert.match(runtime.source, /onHide\(/)
+      assert.match(runtime.source, /onShow\(/)
+    } else if (!weixin) assert.doesNotMatch(runtime.source, /onHide|onShow/)
     for (const file of modalFiles) {
       const { script, template } = modalSource(file, platform)
       assert.doesNotMatch(script + template, /keyboardheightchange|modal-input-focus|modal-focus-|adjust-keyboard-to/i)
@@ -129,6 +134,34 @@ for (const platform of platforms) {
     modal.close()
   })
 }
+
+test('Android 键盘广播只移动前台顶层弹窗，关闭后父层恢复接收并按编号释放', async () => {
+  const platform = 'app-android'
+  const runtime = keyboardRuntime(platform)
+  const outer = await modalHarness({ runtime, platform })
+  const send = (modal, height) => modal.listeners.get('keyboard')({ height })
+  send(outer, 260)
+  assert.equal(outer.maskBottom.value, 284)
+  const inner = await modalHarness({ runtime, platform })
+  assert.equal(outer.maskBottom.value, 24)
+  send(outer, 310)
+  send(inner, 310)
+  assert.equal(outer.maskBottom.value, 24)
+  assert.equal(inner.maskBottom.value, 334)
+  outer.hide()
+  send(inner, 250)
+  assert.equal(inner.maskBottom.value, 24)
+  outer.show()
+  send(inner, 250)
+  assert.equal(inner.maskBottom.value, 274)
+  inner.close()
+  assert.equal(inner.listeners.size, 0)
+  send(outer, 300)
+  assert.equal(outer.maskBottom.value, 324)
+  outer.close()
+  assert.equal(outer.listeners.size, 0)
+  assert.equal(runtime.hideCount, 0)
+})
 
 test('微信只观察焦点，子弹窗、系统收起、离页和销毁均不主动操作键盘', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })

@@ -2,6 +2,8 @@
   "light": {
     "backgroundColor": "#f0f2f5",
     "navigationBarTextStyle": "black",
+    "navigationColor": "#242428",
+    "navigationIconColor": "#565e6c",
     "accentColor": "#2563eb",
     "tabColor": "#555555",
     "tabSelectedColor": "#151515",
@@ -16,6 +18,8 @@
   "dark": {
     "backgroundColor": "#111215",
     "navigationBarTextStyle": "white",
+    "navigationColor": "#eeeeef",
+    "navigationIconColor": "#c6ced8",
     "accentColor": "#7aa7ff",
     "tabColor": "#c8c8c8",
     "tabSelectedColor": "#ffffff",

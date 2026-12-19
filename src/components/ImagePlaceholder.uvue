@@ -1,19 +1,28 @@
 <script setup lang="ts">
 import ContentSkeleton from './ContentSkeleton.uvue';
 import MobileButton from './MobileButton.uvue';
-withDefaults(defineProps<{ loading?: boolean; failed?: boolean; label?: string; retryLabel?: string; retryable?: boolean }>(), { label: '正在加载封面', retryLabel: '重试封面', retryable: true });
+withDefaults(defineProps<{
+  loading?: boolean;
+  failed?: boolean;
+  label?: string;
+  retryLabel?: string;
+  retryable?: boolean;
+  retryVariant?: 'quiet' | 'ghost';
+}>(), { label: '正在加载封面', retryLabel: '重试封面', retryable: true, retryVariant: 'ghost' });
 const emit = defineEmits(['retry']);
 </script>
 <template>
   <view class="image-placeholder" :aria-busy="loading">
     <ContentSkeleton v-if="loading" variant="cover" :label="label" />
-    <slot v-else />
-    <view v-if="failed && retryable && !loading" class="image-placeholder-retry" @click.stop @keydown.stop>
-      <MobileButton :label="retryLabel" icon="ant-design:reload-outlined" variant="ghost" @click="emit('retry')" />
+    <!-- 重试按钮与缺图图标互斥。需要保留的说明放在按钮上方，避免两个图标重叠。 -->
+    <view v-else-if="failed && retryable" class="image-placeholder-retry" @click.stop @keydown.stop>
+      <slot name="failed" />
+      <MobileButton :label="retryLabel" icon="ant-design:reload-outlined" :variant="retryVariant" @click="emit('retry')" />
     </view>
+    <slot v-else />
   </view>
 </template>
 <style scoped lang="scss">
 .image-placeholder { position: absolute; top: 0; left: 0; right: 0; bottom: 0; align-items: center; justify-content: center; }
-.image-placeholder-retry { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); }
+.image-placeholder-retry { max-width: 100%; align-items: center; justify-content: center; }
 </style>

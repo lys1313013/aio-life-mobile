@@ -25,6 +25,8 @@ test('必填只拒绝缺失和空白，金额 0、布尔 false 和密码原文�
   assert.equal(missingRequired('password', { oldPassword: ' old ', password: ' ', confirm: ' ' }), false);
   assert.equal(isRequired('member', 'price'), false);
   assert.equal(isRequired('exercise', 'exerciseCount'), false);
+  assert.equal(isRequired('activity', 'participants'), true);
+  assert.equal(missingRequired('activity', { id: '1', title: '演出', venue: '剧场', participants: '' }), false);
 });
 
 test('订阅标记字段与实际保存校验一致，非必填金额保留 null 和 0', async () => {
@@ -36,6 +38,32 @@ test('订阅标记字段与实际保存校验一致，非必填金额保留 null
   }
   assert.equal(memberPayload(form).price, 0);
   assert.equal(memberPayload(form).monthlyAmount, null);
+});
+
+test('编辑阅读和观影只提交已改动的封面，移除时显式清空', async () => {
+  const { libraryDraft, movieDraft, libraryPayload, setLibraryCover } = await load('../src/pages/records/services/library-form.ts');
+  const fileId = '6256d79c-07ba-499c-82f6-000000000001';
+  const replacement = '6256d79c-07ba-499c-82f6-000000000002';
+  for (const movie of [false, true]) {
+    const draft = movie ? movieDraft : libraryDraft;
+    const form = draft({ id: '9007199254740993', title: '模拟条目', type: 1, status: 'in_progress',
+      fileId, currentProgress: 23, finishDate: '2026-12-10', rating: 3 });
+    form.status = 'completed';
+    const unchanged = libraryPayload(form, movie);
+    assert.deepEqual(unchanged, { id: form.id, status: 'completed' });
+    form.currentProgress = 0;
+    form.finishDate = null;
+    form.rating = null;
+    assert.deepEqual(libraryPayload(form, movie), {
+      id: form.id, status: 'completed', currentProgress: 0, finishDate: null, ...(movie ? { rating: null } : {}),
+    });
+    setLibraryCover(form, [{ id: replacement }]);
+    assert.equal(libraryPayload(form, movie).fileId, replacement);
+    setLibraryCover(form, []);
+    assert.equal(libraryPayload(form, movie).fileId, null);
+    const empty = draft({ id: '9007199254740994', title: '无图条目', fileId: null });
+    assert.equal('fileId' in libraryPayload(empty, movie), false);
+  }
 });
 
 test('绑定凭证根据平台和新增编辑状态切换，编辑留空不覆盖凭证', async () => {

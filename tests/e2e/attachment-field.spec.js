@@ -31,7 +31,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`单图附件缩略图和 loading 高度 ${width} ${theme}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ colorScheme: theme });
-    await device(page);
+    const state = await device(page);
     let release;
     const pending = new Promise(resolve => { release = resolve; });
     await page.route('**/api/file/preview/' + fileId, async route => {
@@ -78,6 +78,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     expect((await stableBox(tile)).height).toBe(before.height);
     await expect(editor.locator('.attachment-field [role=button]')).toHaveCount(1);
     await page.screenshot({ path: info.outputPath(`add-image-${width}-${theme}.png`) });
+    await editor.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    expect(state.writes.at(-1).body).toEqual({ fileId: null });
   });
 }
 
@@ -148,8 +151,7 @@ for (const [scenario, width, colorScheme] of [['下载失败', 390, 'light'], ['
         await editor.getByRole('textbox', { name: '名称', exact: true }).fill('只修改设备名称');
         await save.click();
         await expect(editor).toHaveCount(0);
-        expect(saved.name).toBe('只修改设备名称');
-        expect(saved).not.toHaveProperty('fileId');
+        expect(saved).toEqual({ name: '只修改设备名称' });
         expect(uploads).toBe(0);
         return;
       }
@@ -187,7 +189,8 @@ for (const [scenario, width, colorScheme] of [['下载失败', 390, 'light'], ['
       await expect(preview).toHaveCount(0);
       await save.click();
       await expect(editor).toHaveCount(0);
-      expect(saved).toMatchObject({ type: '82', fileId: uploadedId, remark: '原设备备注' });
+      expect(saved).toEqual({ type: '82', fileId: uploadedId });
+      expect(record.remark).toBe('原设备备注');
       expect(uploads).toBe(2);
     } finally {
       pendingPreview.release();

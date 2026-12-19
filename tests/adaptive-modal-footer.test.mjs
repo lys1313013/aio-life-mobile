@@ -142,6 +142,29 @@ for (const platform of ['app-android', 'app-ios']) test(`${platform} 键盘弹�
   assert.equal(h.listeners.size, 0)
 })
 
+test('Android 原生底栏与键盘的重叠只扣一次，受遮挡的居中表单可用到状态栏下沿', async () => {
+  const h = await harness({ platform: 'app-android', content: 420, footerSize: 60 })
+  Object.assign(h.props, { moveOnlyIfCovered: true, verticalInset: 40 })
+  Object.assign(h.windowInfo, { screenHeight: 890, windowHeight: 840, screenTop: 0, safeAreaInsets: { top: 44, bottom: 0 } })
+  h.resize()
+  await h.flush()
+  assert.equal(h.maskBottom.value, 40)
+  h.listeners.get('keyboard')({ height: 120 })
+  await h.flush()
+  assert.equal(h.maskBottom.value, 40, '低矮输入面板未遮挡时不改变居中位置')
+  h.listeners.get('keyboard')({ height: 340 })
+  await h.flush()
+  assert.equal(h.maskBottom.value, 290)
+  assert.equal(h.availableHeight.value, 506)
+  assert.equal(h.height.value, 420)
+  h.measurements['.modal-content'] = 800
+  await h.measure()
+  assert.equal(h.height.value, 446)
+  h.listeners.get('keyboard')({ height: 0 })
+  assert.equal(h.maskBottom.value, 40)
+  h.close()
+})
+
 test('微信首次聚焦早于操作栏测量时，确认遮挡前不移动弹窗', async () => {
   for (const keyboard of [336, 390]) {
     const h = await harness({ content: 242, footerSize: 0 })

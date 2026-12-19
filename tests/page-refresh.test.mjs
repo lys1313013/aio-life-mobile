@@ -160,3 +160,15 @@ test('清理未绑定衣物照片不刷新列表，保存衣物仍刷新', () =>
   state.invalidatePageAfterWrite('/wardrobe/items/55', 'PUT')
   assert.notEqual(state.pageDataSignature(['wardrobe']), before)
 })
+
+test('已回填支出只抵消本页本次写入，其他页面及额外写入仍触发刷新', () => {
+  const keys = ['expense', 'userDictData'];
+  const previous = state.pageDataSignature(keys);
+  state.invalidatePageAfterWrite('/expense', 'PUT');
+  assert.equal(state.pageDataSignature(keys, { expense: 1 }), previous);
+  assert.notEqual(state.pageDataSignature(keys), previous);
+  state.invalidatePageAfterWrite('/expense', 'POST');
+  assert.notEqual(state.pageDataSignature(keys, { expense: 1 }), previous);
+  state.invalidatePageAfterWrite('/userDictData', 'PUT');
+  assert.notEqual(state.pageDataSignature(keys, { expense: 2 }), previous);
+});

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import HorizontalScroll from './HorizontalScroll.uvue'
 import ModalMotion from "./ModalMotion.uvue";
 import { computed, ref, watch } from 'vue';
 import AdaptiveModal from './AdaptiveModal.uvue';
@@ -103,7 +104,7 @@ watch(() => props.disabled, value => { if (value) opened.value = false; });
         <MobileButton :label="panel === 'day' ? '下个月' : panel === 'month' ? '下一年' : '下一组年份'" icon="ant-design:right-outlined" variant="ghost" :disabled="!canMove(1)" @click="move(1)" />
       </view>
       <!-- 七列各保留 44px 点击区；极窄设备允许横向滚动，不压缩点击区。 -->
-      <scroll-view v-if="panel === 'day'" scroll-x direction="horizontal" class="calendar-scroll">
+      <HorizontalScroll v-if="panel === 'day'" class="calendar-scroll">
         <view class="calendar-days">
           <view class="calendar-week"><view v-for="weekday in weekdays" :key="weekday" class="calendar-cell"><text class="calendar-caption calendar-muted" :class="themeClass('calendar-muted')">{{ weekday }}</text></view></view>
           <view v-for="(week, index) in weeks" :key="index" class="calendar-week">
@@ -112,7 +113,7 @@ watch(() => props.disabled, value => { if (value) opened.value = false; });
             </button>
           </view>
         </view>
-      </scroll-view>
+      </HorizontalScroll>
       <view v-else class="calendar-options">
         <template v-if="panel === 'month'"><button hover-class="none" v-for="item in months" :key="item" class="calendar-option" :class="{ 'calendar-selected': value.slice(0, 7) === calendarDate(year, item, 1).slice(0, 7), 'calendar-unavailable': !monthAllowed(year, item) }" role="button" :aria-label="item + '月'" :disabled="!monthAllowed(year, item)" @click="selectMonth(item)"><text class="calendar-text" :class="[themeClass('calendar-text'), { 'calendar-selected-text': value.slice(0, 7) === calendarDate(year, item, 1).slice(0, 7) }]">{{ item }}月</text></button></template>
         <template v-else><button hover-class="none" v-for="item in years" :key="item" class="calendar-option" :class="{ 'calendar-unavailable': !yearAllowed(item) }" role="button" :aria-label="item + '年'" :disabled="!yearAllowed(item)" @click="selectYear(item)"><text class="calendar-text" :class="themeClass('calendar-text')">{{ item }}</text></button></template>

@@ -16,6 +16,7 @@ const props = withDefaults(
     message?: string;
     action: () => Promise<unknown>;
     icon?: string;
+    navigation?: boolean;
     danger?: boolean;
     compact?: boolean;
     triggerDisabled?: boolean;
@@ -24,7 +25,7 @@ const props = withDefaults(
   }>(),
   { icon: 'ant-design:delete-outlined', danger: true, compact: false },
 );
-const deleteTrigger = computed(() => props.danger && props.icon === 'ant-design:delete-outlined');
+const deleteTrigger = computed(() => props.danger && (props.icon === 'ant-design:delete-outlined' || props.icon === 'lucide:trash-2'));
 const emit = defineEmits(['success', 'close']);
 const opened = ref(false);
 const busy = ref(false);
@@ -106,9 +107,9 @@ onUnmounted(() => {
     <slot v-if="!anchor" :open="open" :busy="busy">
       <button hover-class="none" v-if="triggerIconColor" role="button" class="confirm-icon-trigger" :aria-label="label"
         :disabled="triggerDisabled || busy" :aria-disabled="triggerDisabled || busy" :aria-busy="busy" @click="open">
-        <AppIcon :name="icon" :color="triggerIconColor" />
+        <AppIcon :navigation="navigation" :name="icon" :color="triggerIconColor" />
       </button>
-      <MobileButton v-else :label="label" :icon="icon" :variant="deleteTrigger ? 'ghost' : 'quiet'" :danger="deleteTrigger"
+      <MobileButton v-else :navigation="navigation" :label="label" :icon="icon" :variant="deleteTrigger ? 'ghost' : 'quiet'" :danger="deleteTrigger"
         :appearance="triggerAppearance" :loading="busy" :disabled="triggerDisabled" @click="open" />
     </slot>
     <!-- 保留原位按钮测量，只有确认面板脱离滚动容器和卡片的 transform。 -->

@@ -1,36 +1,39 @@
-// #ifdef MP-WEIXIN
+// #ifdef MP-WEIXIN || APP-ANDROID
 import { getCurrentInstance, inject, onUnmounted, provide, ref } from 'vue'
 import { onHide, onShow } from '@dcloudio/uni-app'
 
-// 微信只有一个窗口键盘。只让最上层弹窗响应自己的输入，页面隐藏时退出登记。
+// 同一窗口只有一个键盘。只让可见页面最上层弹窗响应，页面隐藏时撤下。
 type KeyboardLayer = {
+  // #ifdef MP-WEIXIN
   touch: (input: object) => void
   focus: (input: object, height: number, edge: string) => void
   blur: (input: object) => void
   change: (height: number) => void
+  // #endif
   clear: () => void
 }
 type ModalPage = { layers: KeyboardLayer[]; visible: boolean }
 const pages = new WeakMap<object, ModalPage>()
 let activePage: ModalPage | null = null
-const focusGraceMs = 150
-// 只在时迹换栏或失焦后一直没有键盘通知时兜底。
-const fieldTransferLimitMs = 1500
 function top() {
   const layers = activePage?.layers
   return layers?.[layers.length - 1]
 }
+// #ifdef MP-WEIXIN
 function keyboardChanged(event: { height: number }) {
   if (Number.isFinite(event.height) && event.height >= 0) top()?.change(event.height)
 }
+// #endif
 function activate(page: ModalPage | null) {
   if (activePage === page) return
   top()?.clear()
+  // #ifdef MP-WEIXIN
   if (page && !activePage) uni.onKeyboardHeightChange(keyboardChanged)
   if (!page && activePage) uni.offKeyboardHeightChange(keyboardChanged)
+  // #endif
   activePage = page
 }
-// 微信把组件的 onShow / onHide 挂在所属页面上，同一页反复开关弹窗只登记一组。
+// 同一页反复开关弹窗只登记一组页面生命周期。
 function modalPage() {
   const root = getCurrentInstance()!.root
   const existing = pages.get(root)
@@ -48,8 +51,35 @@ function modalPage() {
   return page
 }
 
-export function useModalKeyboard(busy?: () => boolean) {
+function registerLayer(layer: KeyboardLayer) {
   const page = modalPage()
+  if (page.visible) {
+    activate(page)
+    top()?.clear()
+  }
+  page.layers.push(layer)
+  onUnmounted(() => {
+    layer.clear()
+    page.layers.splice(page.layers.indexOf(layer), 1)
+    if (activePage === page && !page.layers.length) activate(null)
+  })
+}
+// #endif
+
+// #ifdef APP-ANDROID
+// 保留 App 按监听编号释放的方式，只过滤原生窗口广播给下层弹窗的高度。
+export function useAndroidKeyboardLayer(clear: () => void) {
+  const layer = { clear }
+  registerLayer(layer)
+  return () => top() === layer
+}
+// #endif
+
+// #ifdef MP-WEIXIN
+const focusGraceMs = 150
+// 只在时迹换栏或失焦后一直没有键盘通知时兜底。
+const fieldTransferLimitMs = 1500
+export function useModalKeyboard(busy?: () => boolean) {
   const height = ref(0)
   const edge = ref('')
   const fields: object[] = []
@@ -128,17 +158,7 @@ export function useModalKeyboard(busy?: () => boolean) {
       deferReset(height.value && edge.value === 'footer' ? fieldTransferLimitMs : focusGraceMs)
     }
   }
-  const layer = { touch, focus, blur, change, clear }
-  if (page.visible) {
-    activate(page)
-    top()?.clear()
-  }
-  page.layers.push(layer)
-  onUnmounted(() => {
-    clear()
-    page.layers.splice(page.layers.indexOf(layer), 1)
-    if (activePage === page && !page.layers.length) activate(null)
-  })
+  registerLayer({ touch, focus, blur, change, clear })
   return { height, edge }
 }
 // #endif

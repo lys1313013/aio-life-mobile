@@ -16,6 +16,7 @@
   "floatingActionSize": 56,
   "floatingActionCompactSize": 48,
   "compactRowMin": 32,
+  "horizontalScrollbar": 16,
   "hairline": 1,
   "micro": 2,
   "tight": 3,

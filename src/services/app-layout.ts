@@ -8,6 +8,10 @@ let app = false
 app = true
 // #endif
 
+// 卡片的 flex: 1 会留下 0% 的 flex-basis。指定列宽后必须同时恢复为 auto，
+// 否则原生布局在 flex-grow 为 0 时只剩下左右内边距。
+const fixedColumn = { flexBasis: 'auto', flexGrow: 0, flexShrink: 0 }
+
 /** 原生布局差异集中处理；Web/小程序继续使用现有 CSS。 */
 export function useAppLayout() {
   const size = ref(app ? uni.getWindowInfo() : { windowWidth: 0, windowHeight: 0 })
@@ -22,7 +26,7 @@ export function useAppLayout() {
     if (!app) return {}
     const gap = spacing[gapToken]
     columns = gridColumns(columns, breakpoints, full)
-    return { width: `calc((100% - ${gap * (columns - 1)}px) / ${columns})`, marginBottom: `${gap}px`, flexGrow: 0, flexShrink: 0 }
+    return { ...fixedColumn, width: `calc((100% - ${gap * (columns - 1)}px) / ${columns})`, marginBottom: `${gap}px` }
   }
   function appGridCell(index: number, length: number, columns: number, gapToken: keyof typeof spacing, breakpoints: number[][] = []) {
     if (!app) return {}
@@ -33,8 +37,7 @@ export function useAppLayout() {
       width: `calc((100% - ${gap * (columns - 1)}px) / ${columns})`,
       marginRight: column < columns - 1 ? `${gap}px` : '0px',
       marginBottom: index - column + columns < length ? `${gap}px` : '0px',
-      flexGrow: 0,
-      flexShrink: 0,
+      ...fixedColumn,
     }
   }
   function appWidthBelow(width: number) {
@@ -46,7 +49,7 @@ export function useAppLayout() {
   function appLedgerCell(first: boolean) {
     if (!app) return {}
     const periodWidth = size.value.windowWidth <= 360 ? 64 : 72
-    return { width: first ? `${periodWidth}px` : `calc((100% - ${periodWidth + spacing.detail * 3}px) / 3)`, flexGrow: 0, flexShrink: 0 }
+    return { ...fixedColumn, width: first ? `${periodWidth}px` : `calc((100% - ${periodWidth + spacing.detail * 3}px) / 3)` }
   }
   return { appGridItem, appGridCell, appViewport, appLedgerCell, appWidthBelow }
 }

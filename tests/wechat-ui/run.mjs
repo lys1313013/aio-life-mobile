@@ -354,6 +354,14 @@ try {
       await button(scanPage, '暂不设置').click();
       await scanPage.getByText('扫码测试用户', { exact: true }).waitFor();
       assert.equal(scanCalls.filter(call => call.url.endsWith('/web/confirm')).length, 0);
+      const checkActions = async label => {
+        const cancel = await button(scanPage, '取消').boundingBox();
+        const submit = await button(scanPage, label).boundingBox();
+        assert.ok(cancel && submit && cancel.x + cancel.width <= submit.x && Math.abs(cancel.y - submit.y) < 1,
+          '扫码确认操作应同排，取消在确认左侧');
+        assert.ok(submit.x + submit.width <= width && cancel.height >= 44 && submit.height >= 44);
+      };
+      await checkActions('确认登录');
       await scanPage.screenshot({ path: path.join(output, `web-confirm-${width}-${colorScheme}.png`), fullPage: true });
       const confirm = width !== 768;
       await button(scanPage, confirm ? '确认登录' : '取消').click();
@@ -364,6 +372,7 @@ try {
       await scanPage.route('**/api/user/info', route => route.fulfill({ json: { code: 0, data: { id: fixtureLogin.id, accountUsername: 'u_fixture', hasPassword: false, wechatBound: true } } }));
       await scanPage.evaluate(scene => uni.reLaunch({ url: '/pages/auth/web-login?scene=' + scene }), 'b'.repeat(32));
       await scanPage.getByText('u_fixture', { exact: true }).waitFor();
+      await checkActions('确认设置密码');
       await scanPage.screenshot({ path: path.join(output, `web-password-${width}-${colorScheme}.png`), animations: 'disabled' });
       await button(scanPage, confirm ? '确认设置密码' : '取消').click();
       await scanPage.getByText(confirm ? '已确认设密请求' : '已取消设密', { exact: true }).waitFor();
@@ -371,12 +380,14 @@ try {
       await scanPage.route('**/api/auth/wechat/web/scan', route => route.fulfill({ json: { code: 0, data: { status: 'SCANNED', purpose: 'EMAIL' } } }));
       await scanPage.evaluate(scene => uni.reLaunch({ url: '/pages/auth/web-login?scene=' + scene }), 'c'.repeat(32));
       await scanPage.getByText('u_fixture', { exact: true }).waitFor();
+      await checkActions('确认绑定邮箱');
       await button(scanPage, confirm ? '确认绑定邮箱' : '取消').click();
       await scanPage.getByText(confirm ? '已确认绑定请求' : '已取消绑定', { exact: true }).waitFor();
       if (confirm) assert.deepEqual(scanCalls.at(-1).body, { scene: 'c'.repeat(32), purpose: 'EMAIL', loginCode: 'fixture-fresh-code' });
       await scanPage.route('**/api/auth/wechat/web/scan', route => route.fulfill({ json: { code: 0, data: { status: 'SCANNED', purpose: 'CHANGE_EMAIL' } } }));
       await scanPage.evaluate(scene => uni.reLaunch({ url: '/pages/auth/web-login?scene=' + scene }), 'd'.repeat(32));
       await scanPage.getByText('在网页版更换绑定邮箱', { exact: true }).waitFor();
+      await checkActions('确认换绑邮箱');
       await button(scanPage, confirm ? '确认换绑邮箱' : '取消').click();
       await scanPage.getByText(confirm ? '已确认换绑请求' : '已取消换绑', { exact: true }).waitFor();
       if (confirm) assert.deepEqual(scanCalls.at(-1).body, { scene: 'd'.repeat(32), purpose: 'CHANGE_EMAIL', loginCode: 'fixture-fresh-code' });
@@ -392,7 +403,7 @@ try {
     const notice = await context.newPage();
     const writes = [];
     let enabled = true, bound = true, failTest = false, refreshGate, reads = 0;
-    let current = [{ bizType: 'LEETCODE_REMINDER', description: '力扣未打卡提醒', visible: true,
+    let current = [{ bizType: 'HOME_CARD_REMINDER', description: '首页卡片提醒', visible: true,
       channels: [{ channel: 'EMAIL', isEnabled: 1 }, { channel: 'WECHAT_MINI', isEnabled: 0 }] }];
     const errors = [];
     notice.on('pageerror', error => errors.push(error.message));
@@ -405,13 +416,14 @@ try {
       if (url.endsWith('/capabilities')) data = { enabled: false };
       if (url.endsWith('/user/info')) data = { id: '9223372036854775807', nickname: '通知测试用户' };
       if (url.endsWith('/channels/feishu')) data = { configured: false, isEnabled: 0 };
-      if (url.endsWith('/channels/wechat-mini')) data = { enabled, bound, bizType: 'LEETCODE_REMINDER', templateId: 'fixture-template' };
+      if (url.endsWith('/channels/wechat-mini')) data = { enabled, bound, bizType: 'HOME_CARD_REMINDER', templateId: 'fixture-template' };
+      if (url.endsWith('/notification/home-cards')) data = [{ cardKey: 'overview.exercise', title: '今日运动', isEnabled: 0 }];
       if (url.endsWith('/notification/preferences')) {
         if (method === 'GET') reads++;
         if (method === 'PUT') {
           const body = route.request().postDataJSON();
           writes.push({ url, body });
-          assert.deepEqual(body, { items: [{ bizType: 'LEETCODE_REMINDER', channel: 'WECHAT_MINI', isEnabled: 1 }] });
+          assert.deepEqual(body, { items: [{ bizType: 'HOME_CARD_REMINDER', channel: 'WECHAT_MINI', isEnabled: 1 }] });
           current[0].channels[1].isEnabled = 1;
         }
         data = current;

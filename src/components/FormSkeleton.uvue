@@ -11,7 +11,7 @@ withDefaults(defineProps<{ rows: string[]; footer?: boolean; actions?: boolean; 
     <view aria-hidden="true">
       <view v-for="(row, index) in rows" :key="index" class="form-skeleton-row"
         :class="{ 'form-skeleton-section': row === 'section', 'form-skeleton-section-action': row === 'section-action', 'form-skeleton-flush': row === 'toggle' || row === 'attachment' || (!actions && index === rows.length - 1) }">
-        <view v-for="column in (row === 'pair' ? 2 : 1)" :key="column" class="form-skeleton-field">
+        <view v-for="column in (row === 'triple' ? 3 : row === 'pair' ? 2 : 1)" :key="column" class="form-skeleton-field">
           <view v-if="!['section', 'section-action', 'picker-control', 'control', 'controls', 'appearance', 'toggle', 'attachment', 'thought', 'writing'].includes(row)" class="form-skeleton-label">
             <view class="form-skeleton-line form-skeleton-caption" :class="themeClass('form-skeleton-line')" />
           </view>
@@ -21,7 +21,8 @@ withDefaults(defineProps<{ rows: string[]; footer?: boolean; actions?: boolean; 
             <view class="form-skeleton-button form-skeleton-block" :class="themeClass('form-skeleton-block')" />
           </view>
           <view v-else-if="row === 'controls' || row === 'appearance' || row === 'choices'" class="form-skeleton-options">
-            <view v-for="n in (row === 'appearance' ? 2 : 4)" :key="n" class="form-skeleton-option form-skeleton-block" :class="[themeClass('form-skeleton-block'), { 'form-skeleton-choice': row === 'choices', 'form-skeleton-appearance-button': row === 'appearance' && n === 2 }]" />
+            <view v-for="n in (row === 'appearance' ? 2 : 4)" :key="n" class="form-skeleton-option form-skeleton-block"
+              :class="[themeClass('form-skeleton-block'), { 'form-skeleton-choice': row === 'choices', 'form-skeleton-appearance-preview': row === 'appearance' && n === 1, 'form-skeleton-appearance-button': row === 'appearance' && n === 2 }]" />
           </view>
           <view v-else-if="row === 'switch' || row === 'toggle'" class="form-skeleton-inline">
             <view v-if="row === 'switch'" class="form-skeleton-block form-skeleton-switch" :class="themeClass('form-skeleton-block')" />
@@ -65,7 +66,8 @@ withDefaults(defineProps<{ rows: string[]; footer?: boolean; actions?: boolean; 
 .form-skeleton-options, .form-skeleton-actions { flex-direction: row; gap: $space-inline; }
 .form-skeleton-option { width: $space-controlMin; height: $space-controlMin; }
 .form-skeleton-choice { flex: 1; border-radius: $space-controlMin * 0.5; }
-.form-skeleton-appearance-button { width: $space-modalActionMin; }
+.form-skeleton-appearance-preview { width: $space-floatingActionSize; height: $space-floatingActionCompactSize; }
+.form-skeleton-appearance-button { width: $space-modalActionMin; align-self: center; }
 .form-skeleton-actions { justify-content: flex-end; }
 .form-skeleton-button { width: $space-modalActionMin; height: $space-controlMin; align-items: center; justify-content: center; }
 .form-skeleton-pill { width: $space-modalActionMin + $space-overlayBlock; border-radius: 24px; }

@@ -35,6 +35,11 @@ test('App 网格随窗口变化、整行摘要在平板恢复等宽，账本保�
   const code = transformSync(prefix + source + '\nexport {resize,windowInfo,isDark}', { loader: 'ts', format: 'esm' }).code;
   const m = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
   const layout = m.useAppLayout();
+  for (const style of [layout.appGridItem(2, 'inline'), layout.appGridCell(0, 2, 2, 'inline'), layout.appLedgerCell(false)]) {
+    assert.equal(style.flexBasis, 'auto', '列宽优先于卡片 flex: 1 的零基准');
+    assert.equal(style.flexGrow, 0);
+    assert.equal(style.flexShrink, 0);
+  }
   assert.equal(layout.appGridItem(2, 'section', [[700, 3]], true).width, 'calc((100% - 0px) / 1)');
   assert.equal(layout.appGridItem(2, 'section').width, `calc((100% - ${spacing.section}px) / 2)`);
   const gutter = `${spacing.section}px`;

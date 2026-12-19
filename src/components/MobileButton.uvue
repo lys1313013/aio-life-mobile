@@ -6,6 +6,7 @@ const props = withDefaults(
   defineProps<{
     label: string;
     icon?: string;
+    navigation?: boolean;
     iconColor?: string;
     glass?: boolean;
     successIcon?: string;
@@ -107,7 +108,7 @@ function activate() {
     </view>
     <view v-if="successIcon" class="mobile-button-success mobile-button-glyph" aria-hidden="true"
       :class="{ 'mobile-button-glyph-hidden': !succeeded || loading, 'mobile-button-glyph-pending': loading }">
-      <AppIcon :name="successIcon" :appearance="appearance" :color="foregroundColor" />
+      <AppIcon :navigation="navigation" :name="successIcon" :appearance="appearance" :color="foregroundColor" />
     </view>
     <view class="mobile-button-content" :class="{
       'mobile-button-pill-content': quietPill,
@@ -119,6 +120,7 @@ function activate() {
     <AppIcon
       v-if="icon"
       :name="icon"
+      :navigation="navigation"
       :appearance="appearance"
       :color="iconColor || foregroundColor"
     />

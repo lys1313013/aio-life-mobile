@@ -1,4 +1,5 @@
 const {test,expect}=require('./support/test');
+const { expectPageAlignment } = require('./support/geometry');
 const {start,close,picker,entries}=require('./qa-domains-ui');
 const fs=require('node:fs');const dir='artifacts/spacing-audit/10';fs.mkdirSync(dir,{recursive:true});
 const routes=['coding/github','coding/leetcode','coding/csdn','relationship/index','messages/index','mcp/index','vault/index'];
@@ -17,17 +18,18 @@ for(const route of routes)for(const [width,theme]of [[390,'light'],[390,'dark'],
      await expect(page).toHaveURL(editing ? /relationship\/person-edit\?id=11$/ : /relationship\/person-edit$/);
      const form = page.getByRole('region', { name: label, exact: true });
      await expect(form.getByRole('textbox', { name: '姓名', exact: true })).toBeInViewport();
-     await expect(form).toHaveCSS('padding', '12px');
-     await shot(label + '-top');
      const save = form.getByRole('button', { name: '保存', exact: true });
-     await save.scrollIntoViewIfNeeded();
+     await expectPageAlignment(form, form.locator('.ui-field-row').first(), save);
+     await shot(label + '-top');
+     await form.getByRole('textbox', { name: '备注', exact: true }).scrollIntoViewIfNeeded();
      await expect(save).toBeInViewport();
      await shot(label + '-bottom');
      await form.getByRole('button', { name: '取消', exact: true }).click();
      await expect(page).toHaveURL(editing ? /relationship\/person\?id=11$/ : /relationship\/index$/);
    };
    await personForm('新增人物', false);
-   await page.getByRole('button', { name: '模拟人物', exact: true }).first().click();
+   await page.getByRole('button', { name: '模拟人物', exact: true }).click();
+   await page.getByRole('button', { name: '查看模拟人物的资料', exact: true }).click();
    await expect(page).toHaveURL(/relationship\/person\?id=11$/);
    await expect(page.getByRole('button', { name: '编辑人物', exact: true })).toBeVisible();
    await shot('人物详情');

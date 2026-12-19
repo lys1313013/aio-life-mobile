@@ -22,6 +22,7 @@ for(const [i,c]of cases.entries())for(const width of (['read','movie','anniversa
    return;
  }
  const editors = {
+   activity: { title: '新增活动', route: /records\/activity-edit$/, list: /records\/activity$/ },
    honor: { title: '新增荣誉', route: /records\/honor-edit$/, list: /records\/honor$/ },
    movie: { title: '新增观影', route: /records\/movie-edit$/, list: /records\/library\?kind=movie$/ },
    video: { title: '新增学习视频', route: /records\/video-edit$/, list: /records\/video$/ },
@@ -34,6 +35,7 @@ for(const [i,c]of cases.entries())for(const width of (['read','movie','anniversa
    await expect(save).toBeInViewport({ ratio: 1 });
    expect(await form.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
    await page.screenshot({ path: prefix + '-editor-top.png' });
+   if (c[0] === 'activity') await form.getByRole('button', { name: '更多信息', exact: true }).click();
    const lastField = form.locator('.form-field:visible').last();
    await lastField.scrollIntoViewIfNeeded();
    await expect(lastField).toBeInViewport();

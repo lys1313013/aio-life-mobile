@@ -37,6 +37,8 @@ const emit = defineEmits(['refresh', 'reachbottom', 'scroll']);
 </script>
 <template>
   <view class="mobile-page" :class="[themeClass('mobile-page'), { 'mobile-page-paper': paper }, themeClass({ 'mobile-page-paper': paper })]">
+    <!-- 微信下拉刷新会移动 scroll-view 内的固定元素，导航应与滚动区平级。 -->
+    <slot v-if="pageVisible" name="header" />
     <view v-if="!pageVisible" class="mobile-page-locked">
       <MobileButton v-if="!display.loading.value" :label="display.bindingRequired.value ? '去绑定账号' : display.ready.value ? '解锁页面' : '重新加载菜单'" @click="retryPageAccess" />
     </view>

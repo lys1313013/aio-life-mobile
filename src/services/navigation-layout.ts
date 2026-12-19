@@ -13,6 +13,8 @@ export function readNavigationCapsule() {
 export function navigationLayout(windowInfo, capsule, spacing, spacerOnly = false) {
   const statusBarHeight = Math.max(0, windowInfo.statusBarHeight || 0);
   const windowWidth = windowInfo.windowWidth || 375;
+  // 无胶囊且没有标题、操作栏时，只需避让状态栏。
+  if (spacerOnly && !capsule) return { statusBarHeight, navigationHeight: 0, rightInset: spacing.page };
   const validCapsule = capsule && capsule.height > 0 && capsule.width > 0
     && capsule.top >= statusBarHeight && capsule.left > spacing.page
     && capsule.right <= windowWidth;

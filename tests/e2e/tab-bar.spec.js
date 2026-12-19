@@ -35,7 +35,7 @@ async function openHome(page, apiMock, width, colorScheme, deviceResponse) {
   for (const name of [
     'message/unread-count', 'auth/secondary-lock/menus', 'menu/visuals', 'dashboard/tasks',
     'dashboard/card/LEETCODE', 'dashboard/card/GITHUB', 'dashboard/card/EXERCISE', 'dashboard/card/SHANBAY',
-    'quick-nav/my', 'thought/dashboard', 'timeTrackerCategory/list', 'timeRecord/query',
+    'quick-nav/my', 'thought/dashboard', 'timeTrackerCategory/list', 'timeTrackerCategory/all', 'timeRecord/query',
     'exerciseRecord/dashboardSummary', 'github/recent-commits',
   ]) responses['GET /api/' + name] = ok(dashboardFixture('/api/' + name));
   if (deviceResponse) {

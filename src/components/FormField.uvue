@@ -28,6 +28,7 @@ const props = withDefaults(
     options?: string[];
     error?: string;
     disabled?: boolean;
+    dialogLocked?: boolean;
     expanded?: boolean;
     focus?: boolean;
     placeholder?: string;
@@ -79,6 +80,10 @@ function syncWebLabel() {
 onMounted(syncWebLabel);
 onUpdated(syncWebLabel);
 const emit = defineEmits(['update:modelValue', 'extraAction', 'open']);
+// 临时锁定弹窗入口时保留已选值的颜色，避免系统 disabled 样式覆盖文字。
+function openDialog() {
+  if (!props.disabled && !props.dialogLocked) emit('open');
+}
 function blurInput(event) {
   modalInput.blur();
   change(event);
@@ -106,10 +111,11 @@ function change(event) {
       </CalendarPicker>
       <button v-else-if="kind === 'dialog'" hover-class="none" role="button" aria-haspopup="dialog"
         class="form-field-input form-field-picker-input form-field-dialog" :class="inputClasses"
-        :aria-label="label" :aria-expanded="expanded" :aria-required="!!required"
-        :style="{ backgroundColor: themePalette().surfaceColor }" :disabled="disabled" @click="emit('open')">
+        :aria-label="label" :aria-expanded="expanded" :aria-required="!!required" :aria-disabled="!!disabled || !!dialogLocked"
+        :style="filledAppearance ? {} : { backgroundColor: themePalette().surfaceColor }" :disabled="disabled" @click="openDialog">
+        <slot v-if="$slots.dialogPrefix" name="dialogPrefix" />
         <text class="form-field-picker-value" :style="modelValue ? appTextColor() : { color: themePalette().secondaryTextColor }">{{ modelValue || placeholder || '请选择' }}</text>
-        <view class="form-field-picker-arrow"><AppIcon name="lucide:chevron-down" :size="16" /></view>
+        <view v-if="!filledAppearance" class="form-field-picker-arrow"><AppIcon name="lucide:chevron-down" :size="16" /></view>
       </button>
       <picker
         v-else-if="kind === 'time' || kind === 'selector'"
@@ -119,6 +125,7 @@ function change(event) {
         :value="kind === 'selector' ? Math.max(0, options.indexOf(modelValue)) : modelValue"
         :range="options"
         :disabled="disabled"
+        :aria-disabled="!!disabled"
         :aria-label="label"
         :aria-required="!!required"
         @change="change"

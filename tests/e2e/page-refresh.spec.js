@@ -18,7 +18,7 @@ async function fixtures(page) {
   }
   await route('/auth/secondary-lock/menus', []);
   await route('/user/info', { id: 'fixture-user', nickname: '模拟用户', roles: [] });
-  await route('/timeTrackerCategory/list', []);
+  await route('/timeTrackerCategory/all', []);
   await route('/timeRecord/queryByDateRange', url => {
     const date = url.searchParams.get('startDate');
     timeQueries[date] = (timeQueries[date] || 0) + 1;

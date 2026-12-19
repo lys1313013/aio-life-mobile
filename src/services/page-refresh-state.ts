@@ -1,8 +1,9 @@
 // 只记录成功写入的版本；页面数据仍由当前页面持有，不持久化到本地存储。
 export const PAGE_REFRESH_INTERVAL_MS = 60 * 60 * 1000
 const revisions: Record<string, number> = {}
-export function pageDataSignature(keys: string[]) {
-  return keys.map(key => key + ':' + (revisions[key] || 0)).join('|')
+// 仅抵消当前页面已通过编辑回调同步的写入。其他页面、并发写入和过期机制仍独立生效。
+export function pageDataSignature(keys: string[], applied?: Record<string, number>) {
+  return keys.map(key => key + ':' + ((revisions[key] || 0) - (applied?.[key] || 0))).join('|')
 }
 export function invalidatePageAfterWrite(path: string, method: string) {
   if (method === 'GET') return

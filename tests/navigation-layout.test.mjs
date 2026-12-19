@@ -5,6 +5,14 @@ const source = await readFile(new URL('../src/services/navigation-layout.ts', im
 const { navigationLayout, navigationContentLayout } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 const spacing = JSON.parse(await readFile(new URL('../src/styles/spacing.json', import.meta.url), 'utf8'));
 
+test('App 首页仅避让状态栏，普通页面保留导航高度', () => {
+  const info = { windowWidth: 400, statusBarHeight: 44 };
+  const home = navigationContentLayout(info, null, spacing, { spacerOnly: true });
+  assert.equal(home.statusBarHeight, info.statusBarHeight);
+  assert.equal(home.headerHeight, 0);
+  assert.ok(navigationContentLayout(info, null, spacing, {}).navigationHeight >= spacing.controlMin);
+});
+
 test('不同状态栏与胶囊尺寸下，导航避让系统区域且保留触控高度', () => {
   for (const [width, status, top, capsuleWidth] of [[320, 20, 26, 87], [390, 54, 60, 87], [430, 59, 65, 101], [768, 24, 32, 87]]) {
     const capsule = { top, height: 32, width: capsuleWidth, left: width - capsuleWidth - 7, right: width - 7 };
@@ -14,6 +22,11 @@ test('不同状态栏与胶囊尺寸下，导航避让系统区域且保留触�
     assert.equal(width - layout.rightInset, capsule.left - spacing.inline);
     assert.ok(width - layout.rightInset - spacing.page >= 168, '日期与前后切换能完整显示');
     assert.equal(status + layout.navigationHeight / 2, capsule.top + capsule.height / 2);
+    const profile = navigationContentLayout({ windowWidth: width, statusBarHeight: status }, capsule, spacing, {
+      contentMinWidth: 0, actionsMinWidth: spacing.controlMin * 2,
+    });
+    assert.equal(profile.wrapActions, false, '主题和扫码按钮与胶囊同排');
+    assert.ok(width - profile.rightInset <= capsule.left - spacing.inline, '扫码按钮与胶囊留出间距');
   }
 });
 test('胶囊尺寸尚不可用时保留避让；窗口变化后采用新位置', () => {
@@ -33,7 +46,7 @@ test('电脑微信已显示独立标题栏时，首页不占位，操作栏使�
   for (const capsule of [{ desktop: true, ...rect }, { desktop: true }, { desktop: true, ...rect, top: 25 }]) {
     const home = navigationContentLayout(info, capsule, spacing, { spacerOnly: true });
     assert.equal(home.statusBarHeight + home.headerHeight, 0);
-    const profile = navigationContentLayout(info, capsule, spacing, { actionsMinWidth: spacing.controlMin });
+    const profile = navigationContentLayout(info, capsule, spacing, { contentMinWidth: 0, actionsMinWidth: spacing.controlMin * 2 });
     assert.equal(profile.statusBarHeight + profile.headerHeight, spacing.controlMin);
     assert.equal(profile.availableWidth, info.windowWidth - 2 * spacing.page);
     const child = navigationContentLayout(info, capsule, spacing, { back: true });

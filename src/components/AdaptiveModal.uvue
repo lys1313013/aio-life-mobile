@@ -8,6 +8,9 @@ import MobileButton from './MobileButton.uvue'
 import { modalAvailableHeight } from '../services/mobile-ui.ts'
 import type { ModalAnchor } from '../services/modal-motion.ts'
 import { themeClass } from '../services/theme.ts'
+// #ifdef APP-ANDROID
+import { useAndroidKeyboardLayer } from '../services/modal-keyboard.ts'
+// #endif
 // #ifdef MP-WEIXIN
 import { registerModal } from '../services/modal-presence.ts'
 import { useModalKeyboard } from '../services/modal-keyboard.ts'
@@ -41,6 +44,7 @@ const props = withDefaults(defineProps<{
   busy?: boolean
   showClose?: boolean
   bare?: boolean
+  lightbox?: boolean
   fill?: boolean
   glass?: boolean
   flushFooter?: boolean
@@ -123,11 +127,31 @@ watch(keyboardHeight, () => fitKeyboard(false), { flush: 'sync' })
 watch([windowHeight, windowWidth, safeTop, windowSafeBottom, verticalInset, contentHeight, footerHeight, checkCoverage],
   () => fitKeyboard(true), { flush: 'sync' })
 // #endif
-// #ifndef MP-WEIXIN
+// #ifdef APP-ANDROID
+// 原生 tabBar 已在页面窗口之外，只有输入法与窗口重叠的部分需要避让。
+const receivesKeyboard = useAndroidKeyboardLayer(() => { keyboardHeight.value = 0 })
+const outsideWindow = ref(0)
+const checkCoverage = computed(() => props.moveOnlyIfCovered && !bottomSheet.value && !props.anchor && !props.fill)
+const keyboardInset = computed(() => {
+  const overlap = Math.max(0, keyboardHeight.value - outsideWindow.value)
+  if (!checkCoverage.value || !overlap) return overlap
+  const bottom = windowHeight.value - windowSafeBottom.value
+  const centeredBottom = (bottom + safeTop.value + contentHeight.value + footerHeight.value) / 2
+  return Math.min(bottom - verticalInset.value, centeredBottom) > windowHeight.value - overlap ? overlap : 0
+})
+const docked = computed(() => checkCoverage.value && keyboardInset.value > 0)
+// #endif
+// #ifndef APP-ANDROID || MP-WEIXIN
 const docked = computed(() => false)
+// #ifdef APP
+const keyboardInset = keyboardHeight
+// #endif
 // #endif
 const bottomInset = computed(() => bottomSheet.value || docked.value ? 0 : verticalInset.value)
 const topInset = computed(() => {
+  // #ifdef APP
+  if (docked.value) return 0
+  // #endif
   // #ifdef MP-WEIXIN
   // 宽屏居中的面板与微信胶囊错开时，键盘上方可一直用到状态栏下沿。
   if (docked.value && keyboardEdge.value === 'footer') {
@@ -139,10 +163,10 @@ const topInset = computed(() => {
   // #endif
   return verticalInset.value
 })
-// #ifdef APP
-const keyboardInset = keyboardHeight
-// #endif
 const safeBottom = computed(() => {
+  // #ifdef APP-ANDROID
+  if (keyboardInset.value > 0) return 0
+  // #endif
   // #ifdef MP-WEIXIN
   // 微信给出的键盘高度已经包含屏幕底部的安全区。
   if (keyboardInset.value > 0) return 0
@@ -353,6 +377,9 @@ async function measure() {
 }
 function resize() {
   const info = uni.getWindowInfo()
+  // #ifdef APP-ANDROID
+  outsideWindow.value = Math.max(0, (info.screenHeight || info.windowHeight) - (info.screenTop || 0) - info.windowHeight)
+  // #endif
   windowHeight.value = info.windowHeight
   windowWidth.value = info.windowWidth
   safeTop.value = info.safeAreaInsets?.top || 0
@@ -374,6 +401,9 @@ function resize() {
 }
 // #ifdef APP
 function keyboard(event) {
+  // #ifdef APP-ANDROID
+  if (!receivesKeyboard()) return
+  // #endif
   keyboardHeight.value = event.height || 0
   resize()
 }
@@ -388,7 +418,7 @@ onMounted(() => {
   window.visualViewport?.addEventListener('scroll', resize)
   if (typeof ResizeObserver !== 'undefined') contentObserver = new ResizeObserver(measure)
   nextTick(measure)
-  if (props.anchor) nextTick(() => instance?.proxy?.$el?.querySelector?.('.modal-panel')?.focus({ preventScroll: true }))
+  if (props.anchor || props.lightbox) nextTick(() => instance?.proxy?.$el?.querySelector?.('.modal-panel')?.focus({ preventScroll: true }))
   // #endif
 
   // #ifdef APP
@@ -424,23 +454,27 @@ onUnmounted(() => {
   <root-portal :enable="true">
     <WeixinModalBackGuard :busy="busy || closing" @close="close" />
   <!-- #endif -->
-  <view class="modal-mask" :data-modal-motion="openingMotion && !bare ? 'on' : 'off'" :class="[themeClass('modal-mask'), { 'modal-mask-bottom': bottomSheet, 'modal-mask-docked': docked, 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor, 'modal-mask-enter': openingMotion && !bare, 'modal-mask-leave': closing }, themeClass({ 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor })]" :style="{ paddingTop: (topInset + safeTop) + 'px', paddingBottom: maskBottom + 'px', ...(useViewportFrame ? { top: viewportTop + 'px', height: windowHeight + 'px', bottom: 'auto' } : {}) }" @click="close">
+  <view class="modal-mask"
+    :role="lightbox ? 'dialog' : undefined" :aria-label="lightbox ? label : undefined" :aria-modal="lightbox ? 'true' : undefined"
+    @keydown.esc="lightbox && close()"
+    :data-modal-motion="openingMotion && !bare ? 'on' : 'off'" :class="[themeClass('modal-mask'), { 'modal-mask-lightbox': lightbox, 'modal-mask-bottom': bottomSheet, 'modal-mask-docked': docked, 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor, 'modal-mask-enter': openingMotion && !bare, 'modal-mask-leave': closing }, themeClass({ 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor })]" :style="{ paddingTop: (topInset + safeTop) + 'px', paddingBottom: maskBottom + 'px', ...(useViewportFrame ? { top: viewportTop + 'px', height: windowHeight + 'px', bottom: 'auto' } : {}) }" @click="close">
+    <slot v-if="lightbox" name="backdrop" />
     <!-- 模糊层独立于内容，避免改变内嵌确认框 / picker 的 fixed 定位参照。 -->
     <!-- #ifdef WEB || MP-WEIXIN -->
-    <view v-if="!bare" class="modal-backdrop" :class="[themeClass('modal-backdrop'), themeClass({ 'modal-backdrop-anchored': !!anchor }), { 'modal-backdrop-anchored': !!anchor, 'modal-backdrop-enter': openingMotion, 'modal-backdrop-leave': closing }]" aria-hidden="true" />
+    <view v-if="!bare && !lightbox" class="modal-backdrop" :class="[themeClass('modal-backdrop'), themeClass({ 'modal-backdrop-anchored': !!anchor }), { 'modal-backdrop-anchored': !!anchor, 'modal-backdrop-enter': openingMotion, 'modal-backdrop-leave': closing }]" aria-hidden="true" />
     <!-- #endif -->
     <view
       class="modal-panel"
       :style="{ maxWidth: (maxWidth || 600) + 'px', transformOrigin: openingOrigin || (bottomSheet ? '50% 100%' : '50% 50%'), paddingBottom: bottomSheet ? safeBottom + 'px' : undefined, ...anchorStyle }"
-      role="dialog"
-      :aria-label="label"
-      aria-modal="true"
-      :tabindex="anchor ? -1 : undefined"
+      :role="lightbox ? undefined : 'dialog'"
+      :aria-label="lightbox ? undefined : label"
+      :aria-modal="lightbox ? undefined : 'true'"
+      :tabindex="anchor || lightbox ? -1 : undefined"
       @keydown.esc="anchor && close()"
       @click.stop
-      :class="[themeClass('modal-panel'), { 'modal-panel-frost': glass, 'modal-panel-bottom': bottomSheet, 'modal-panel-anchored': !!anchor, 'modal-panel-bare': bare, 'modal-panel-wait': openingMotion && !bare && !motionReady, 'modal-panel-enter': openingMotion && !bare && motionReady, 'modal-panel-leave': closing }]">
+      :class="[themeClass('modal-panel'), { 'modal-panel-lightbox': lightbox, 'modal-panel-frost': glass, 'modal-panel-bottom': bottomSheet, 'modal-panel-anchored': !!anchor, 'modal-panel-bare': bare, 'modal-panel-wait': openingMotion && !bare && !motionReady, 'modal-panel-enter': openingMotion && !bare && motionReady, 'modal-panel-leave': closing }]">
       <!-- #ifdef WEB || MP-WEIXIN -->
-      <view v-if="!bare" class="modal-surface" :class="[themeClass('modal-surface'), { 'modal-surface-bottom': bottomSheet, 'modal-glass': glass }, themeClass({ 'modal-glass': glass })]" aria-hidden="true" />
+      <view v-if="!bare && !lightbox" class="modal-surface" :class="[themeClass('modal-surface'), { 'modal-surface-bottom': bottomSheet, 'modal-glass': glass }, themeClass({ 'modal-glass': glass })]" aria-hidden="true" />
       <!-- #endif -->
       <view v-if="fill" class="modal-fill" :style="{ height: height + 'px' }">
         <view class="modal-fill-body"><PageState v-if="loading || loadError" :loading="loading" :error="loadError" :inherit-initializing="false" @retry="emit('retry')"><template #loading><slot name="loading"><ContentSkeleton variant="form" :rows="loadingRows" /></slot></template></PageState><slot v-else /></view>
@@ -485,6 +519,8 @@ onUnmounted(() => {
       </template>
       <view v-if="closing" class="modal-exit-guard" @click.stop />
     </view>
+    <!-- 跨越面板边界的过渡在测高后挂载，与滚动区和圆角裁切隔离。 -->
+    <slot v-if="motionReady && !closing && $slots.overlay" name="overlay" :close="close" />
   </view>
   <!-- #ifdef MP-WEIXIN -->
   </root-portal>
@@ -615,7 +651,9 @@ onUnmounted(() => {
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
 }
-.modal-panel-bare { background-color: transparent; border-radius: 0; box-shadow: none; outline: none; }
+// 灯箱的专用遮罩由插槽绘制，与浮动内容共用进出时间。
+.modal-mask-lightbox { background-color: transparent; }
+.modal-panel-bare, .modal-panel-lightbox { background-color: transparent; border-radius: 0; box-shadow: none; outline: none; }
 .modal-mask-loading { background-color: rgba(18, 24, 38, 0.08); }
 .modal-mask-loading-dark { background-color: rgba(0, 0, 0, 0.16); }
 // 动画结束后不保留 transform，避免改变内部 picker / 确认框的 fixed 参照。
@@ -636,8 +674,9 @@ onUnmounted(() => {
 /* #ifndef WEB || MP-WEIXIN */
 .modal-mask-enter { animation: modal-mask-appear 220ms ease-out; }
 .modal-mask-leave { animation: modal-mask-disappear 240ms ease-in both; }
-@keyframes modal-mask-appear { from { background-color: transparent; } }
-@keyframes modal-mask-disappear { to { background-color: transparent; } }
+// Vapor 的单端背景色关键帧会把遮罩停在透明态。由主题类提供底色，动画只控制透明度。
+@keyframes modal-mask-appear { from { opacity: 0; } to { opacity: 1; } }
+@keyframes modal-mask-disappear { from { opacity: 1; } to { opacity: 0; } }
 /* #endif */
 /* #ifdef WEB */
 @media (prefers-reduced-motion: reduce) {

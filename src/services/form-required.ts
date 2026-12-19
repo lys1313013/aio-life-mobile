@@ -39,6 +39,7 @@ export function bindingUsesApiKey(platform) {
 }
 
 export function requiredFields(kind, form = {}) {
+  if (kind === 'activity' && form.id) return ['title', 'venue'];
   if (kind === 'binding') return ['platform', ...(bindingUsesApiKey(form.platform)
     ? (form.id ? [] : ['accessToken']) : ['platformUsername'])];
   if (kind === 'card') return [form.bankId ? 'bankId' : 'customBankName'];

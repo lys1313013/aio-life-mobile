@@ -23,6 +23,7 @@ export type PageRefreshOptions = {
   loading: () => boolean
   error: () => string
   keys: () => string[]
+  appliedWrites?: () => Record<string, number> | undefined
   context?: () => string
 }
 
@@ -33,7 +34,7 @@ export function usePageRefresh(load: () => unknown, options: PageRefreshOptions)
   let started: { owner: string; data: string; access: string; context: string } | null = null
   let waiting = false
   let generation = 0
-  const dataSignature = () => pageDataSignature([...options.keys(), 'menu', 'auth'])
+  const dataSignature = () => pageDataSignature([...options.keys(), 'menu', 'auth'], options.appliedWrites?.())
   const accessState = () => currentPageAccess(options.tab?.pagePath)
   const signature = () => JSON.stringify([dataSignature(), accessState().signature, options.context?.() || ''])
   watch(options.loading, (loading, previous) => {

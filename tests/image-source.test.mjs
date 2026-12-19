@@ -11,8 +11,13 @@ function harness(input = { fileId: 'first' }) {
   const pending = [], revoked = [], cleanup = [], session = reactive({ token: 'image-owner' }), props = reactive(input);
   const authFileUrl = (id, fallback) => new Promise((resolve, reject) => pending.push({ id, fallback, resolve, reject }));
   const create = new Function('ref', 'watch', 'onUnmounted', 'authFileUrl', 'session', 'URL', policyScript + script + '\nreturn useImageSource;')(ref, watch, fn => cleanup.push(fn), authFileUrl, session, { revokeObjectURL: url => revoked.push(url) });
-  const scope = effectScope();
-  return { ...scope.run(() => create(() => props)), pending, revoked, props, session, close: () => { cleanup.forEach(fn => fn()); scope.stop(); } };
+  function mount(props) {
+    const scope = effectScope();
+    const image = scope.run(() => create(() => props));
+    const unmount = cleanup.pop();
+    return { ...image, close: () => { unmount(); scope.stop(); } };
+  }
+  return { ...mount(props), pending, revoked, props, session, mount };
 }
 const tick = async () => { await nextTick(); await new Promise(setImmediate); };
 test('封面切换时晚到旧下载不能覆盖当前图，且旧 Blob 全部释放', async () => {
@@ -22,7 +27,9 @@ test('封面切换时晚到旧下载不能覆盖当前图，且旧 Blob 全部�
   h.pending[0].resolve('blob:first'); await tick();
   assert.equal(h.source.value, 'blob:second'); assert.deepEqual(h.revoked, ['blob:first']);
   assert.equal(h.loading.value, true); h.imageLoad(); assert.equal(h.loading.value, false);
-  h.close(); assert.deepEqual(h.revoked, ['blob:first', 'blob:second']);
+  h.close(); assert.deepEqual(h.revoked, ['blob:first']);
+  h.session.token = '';
+  assert.deepEqual(h.revoked, ['blob:first', 'blob:second']);
 });
 test('封面失败可重试，离页后完成的下载立即释放', async () => {
   const h = harness(); h.pending[0].reject(new Error('mock')); await tick();
@@ -45,5 +52,56 @@ test('共享封面交给鉴权入口，公共外链直接交给图片组件', as
   h.props.url = '/creative-works/9007199254740993/cover'; await tick();
   assert.equal(h.source.value, '');
   assert.equal(h.pending[0].fallback, h.props.url);
+  h.close();
+});
+
+test('同附件并发只下载一次，列表、编辑和再次进入共享已显示的图片', async () => {
+  const h = harness();
+  const editor = h.mount(h.props);
+  assert.equal(h.pending.length, 1);
+  h.pending[0].resolve('blob:shirt'); await tick();
+  h.imageLoad();
+  assert.equal(editor.source.value, 'blob:shirt');
+  editor.close();
+  const next = h.mount(h.props);
+  assert.equal(next.source.value, 'blob:shirt');
+  assert.equal(next.loading.value, false);
+  next.close(); h.close();
+  const reopened = h.mount(h.props);
+  assert.equal(reopened.source.value, 'blob:shirt');
+  assert.equal(reopened.loading.value, false);
+  assert.equal(h.pending.length, 1);
+  assert.deepEqual(h.revoked, []);
+  h.session.token = 'other-account'; await tick();
+  assert.equal(reopened.source.value, '');
+  assert.deepEqual(h.revoked, ['blob:shirt']);
+  assert.equal(h.pending.length, 2);
+  reopened.close();
+});
+test('图片解码失败后手动重试重新下载，其他页面仍在用的地址最后释放', async () => {
+  const h = harness();
+  h.pending[0].resolve('blob:old'); await tick(); h.imageLoad();
+  const editor = h.mount(h.props);
+  editor.imageError();
+  const retry = editor.load();
+  assert.equal(h.pending.length, 2);
+  assert.deepEqual(h.revoked, []);
+  h.pending[1].resolve('blob:new'); await retry;
+  assert.equal(editor.source.value, 'blob:new');
+  h.close();
+  assert.deepEqual(h.revoked, ['blob:old']);
+  editor.close();
+});
+test('缓存只保留最近离开的 32 张图，不淘汰仍在使用的地址', async () => {
+  const h = harness();
+  h.pending[0].resolve('blob:active'); await tick(); h.imageLoad();
+  for (let i = 1; i <= 33; i++) {
+    const item = h.mount({ fileId: String(i) });
+    h.pending[i].resolve('blob:' + i); await tick(); item.imageLoad(); item.close();
+  }
+  assert.deepEqual(h.revoked, ['blob:1']);
+  h.session.token = ''; await tick();
+  assert.equal(new Set(h.revoked).size, 34);
+  assert.equal(h.revoked.length, 34);
   h.close();
 });

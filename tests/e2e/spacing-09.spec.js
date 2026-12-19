@@ -18,7 +18,25 @@ for(const route of ['index','income','expense','import','cards'])for(const [widt
  }
  const prefix=`${dir}/${route}-${width}-${theme}`,evidence=[];
  async function shot(label){const file=prefix+'-'+label+'.png';await page.screenshot({path:file,fullPage:true});evidence.push(file);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);}
- async function modal(action){if(action==='编辑银行卡'){await page.getByRole('button',{name:'银行卡更多操作',exact:true}).first().click();await page.getByRole('menuitem',{name:'编辑银行卡',exact:true}).click();}else if(action==='编辑'&&['income','expense'].includes(route)){await page.locator('.ledger-body').first().click();}else{await page.getByRole('button',{name:action,exact:true}).first().click();}const dialog=action.includes('银行卡') ? page.locator('.record-edit-page') : page.locator('[role=dialog]').last();await expect(dialog).toBeVisible();await shot(action+'-top');await dialog.locator('.uni-scroll-view').evaluateAll(ns=>ns.forEach(n=>n.scrollTop=n.scrollHeight));await shot(action+'-bottom');if(action.includes('银行卡')){await dialog.getByRole('button',{name:'取消',exact:true}).click();}else{await close(page);}await page.waitForTimeout(180);}
+ async function inspectEditor(action) {
+   if (action === '编辑银行卡') {
+     await page.getByRole('button', { name: '银行卡更多操作', exact: true }).first().click();
+     await page.getByRole('menuitem', { name: '编辑银行卡', exact: true }).click();
+   } else if (action === '编辑' && ledger) {
+     await page.locator('.ledger-body').first().click();
+   } else await page.getByRole('button', { name: action, exact: true }).first().click();
+   const editingPage = route === 'expense' || route === 'cards';
+   const editor = editingPage ? page.locator('.record-edit-page') : page.getByRole('dialog').last();
+   await expect(editor).toBeVisible();
+   await waitForMotion(page);
+   await shot(action + '-top');
+   await editor.locator('.uni-scroll-view').evaluateAll(nodes => nodes.forEach(n => n.scrollTop = n.scrollHeight));
+   await shot(action + '-bottom');
+   if (editingPage) await editor.getByRole('button', { name: '取消', exact: true }).click();
+   else await close(page);
+   await expect(editor).toBeHidden();
+   await waitForMotion(page);
+ }
  if(route==='import'){await selectBillFile(page);await expectSingleRefundPreview(page);}
  await shot('page');const geometry=await page.evaluate(()=>{const css=n=>n?{rect:n.getBoundingClientRect().toJSON(),padding:getComputedStyle(n).padding,gap:getComputedStyle(n).gap,marginBottom:getComputedStyle(n).marginBottom}:null;const root=document.querySelector('.ui-page-body'),filter=document.querySelector('[role="dialog"][aria-label="筛选"] .ui-field-row') || document.querySelector('.ui-field-row');return{root:css(root),card:css(document.querySelector('.record.ui-card,.card.ui-card')),toolbar:css(document.querySelector('.ui-toolbar')),filter:css(filter),fields:filter?[...filter.children].slice(0,2).map(css):[],chart:[...document.querySelectorAll('.mini-chart')].map(css)}});
  if (route === 'cards' && width === 1440) {
@@ -34,6 +52,21 @@ for(const route of ['index','income','expense','import','cards'])for(const [widt
    await expect(filter).toBeHidden();
    await waitForMotion(page);
  }
- if(['income','expense','cards'].includes(route)){await modal(route==='cards'?'新增银行卡':'新增');await modal(route==='cards'?'编辑银行卡':'编辑');if(route==='cards')await page.getByRole('button',{name:'银行卡更多操作'}).first().click();else await page.locator('.ledger-body').first().click();await page.getByRole(route==='cards'?'menuitem':'button',{name:route==='cards'?'删除银行卡':route==='income'?'删除收入':'删除支出',exact:true}).first().click();await shot('delete-confirm');await page.getByRole('dialog').last().getByRole('button',{name:'取消',exact:true}).click();if(route!=='cards')await close(page);}
- if(route==='import')await modal('编辑');await page.locator('.mobile-page-scroll:visible .uni-scroll-view').last().evaluate(async n=>{n.scrollTop=0});const height=await page.locator('.mobile-page-content:visible').last().evaluate(n=>n.scrollHeight);for(let y=0;y<height;y+=800){await page.locator('.mobile-page-scroll:visible .uni-scroll-view').last().evaluate((n,y)=>n.scrollTop=y,y);await page.waitForTimeout(120);await shot('scroll-'+y)}expect(errors).toEqual([]);expect(state.calls).toEqual([]);fs.writeFileSync(prefix+'.json',JSON.stringify({route,width,theme,geometry,evidence,errors,scope:'H5 mocked login and life menu navigation; no writes'},null,2));
+ if (ledger || route === 'cards') {
+   await inspectEditor(ledger ? '新增' : '新增银行卡');
+   await inspectEditor(ledger ? '编辑' : '编辑银行卡');
+   if (ledger) await page.locator('.ledger-body').first().click();
+   else await page.getByRole('button', { name: '银行卡更多操作' }).first().click();
+   const name = { cards: '删除银行卡', income: '删除收入', expense: '删除支出' }[route];
+   await page.getByRole(ledger ? 'button' : 'menuitem', { name, exact: true }).first().click();
+   const confirm = page.getByRole('dialog').last();
+   await expect(confirm).toBeVisible();
+   await shot('delete-confirm');
+   await confirm.getByRole('button', { name: '取消', exact: true }).click();
+   if (route === 'expense') await page.getByRole('region', { name: '编辑支出', exact: true }).getByRole('button', { name: '取消', exact: true }).click();
+   else if (route === 'income') await close(page);
+   await waitForMotion(page);
+ }
+ if (route === 'import') await inspectEditor('编辑');
+ await page.locator('.mobile-page-scroll:visible .uni-scroll-view').last().evaluate(async n=>{n.scrollTop=0});const height=await page.locator('.mobile-page-content:visible').last().evaluate(n=>n.scrollHeight);for(let y=0;y<height;y+=800){await page.locator('.mobile-page-scroll:visible .uni-scroll-view').last().evaluate((n,y)=>n.scrollTop=y,y);await page.waitForTimeout(120);await shot('scroll-'+y)}expect(errors).toEqual([]);expect(state.calls).toEqual([]);fs.writeFileSync(prefix+'.json',JSON.stringify({route,width,theme,geometry,evidence,errors,scope:'H5 mocked login and life menu navigation; no writes'},null,2));
 });
