@@ -103,21 +103,27 @@ test('person editor retries loading, discards cancelled edits and requires a nam
   await expect(form.getByRole('textbox', { name: '姓名', exact: true })).toBeVisible();
 });
 
-test('person deletion returns past the deleted detail to the updated graph', async ({ page, apiMock }) => {
-  const state = await start(page, apiMock);
-  const form = editor(page);
-  const remove = form.getByRole('button', { name: '删除人物和关联关系', exact: true });
-  const confirmation = page.getByRole('dialog', { name: '删除人物和关联关系', exact: true });
-  await remove.click();
-  await confirmation.getByRole('button', { name: '取消', exact: true }).click();
-  await expect(confirmation).toHaveCount(0);
-  expect(state.deleted).toBe(false);
-  await remove.click();
-  await confirmation.getByRole('button', { name: '确认', exact: true }).click();
-  await expect(page).toHaveURL(/relationship\/index$/);
-  await expect(page.getByText('暂无人物', { exact: true })).toBeVisible();
-  expect(state.deleted).toBe(true);
-});
+for (const reload of [false, true]) {
+  test(`person deletion returns past the deleted detail to the updated graph${reload ? ' after reload' : ''}`, async ({ page, apiMock }) => {
+    const state = await start(page, apiMock);
+    const form = editor(page);
+    if (reload) {
+      await expect(form).toBeVisible();
+      await page.reload();
+    }
+    const remove = form.getByRole('button', { name: '删除人物和关联关系', exact: true });
+    const confirmation = page.getByRole('dialog', { name: '删除人物和关联关系', exact: true });
+    await remove.click();
+    await confirmation.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(confirmation).toHaveCount(0);
+    expect(state.deleted).toBe(false);
+    await remove.click();
+    await confirmation.getByRole('button', { name: '确认', exact: true }).click();
+    await expect(page).toHaveURL(/relationship\/index$/);
+    await expect(page.getByText('暂无人物', { exact: true })).toBeVisible();
+    expect(state.deleted).toBe(true);
+  });
+}
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`person editor visual ${width} ${theme}`, async ({ page, apiMock }) => {

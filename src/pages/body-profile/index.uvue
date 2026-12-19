@@ -133,7 +133,7 @@ function edit(key = 'all') {
 function metricLabel(key: MeasurementKey) {
   return '编辑' + measurements.find((field) => field.key === key)!.label;
 }
-function back() { uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/profile/index' }) }); }
+function back() { uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/life/index' }) }); }
 </script>
 
 <template>

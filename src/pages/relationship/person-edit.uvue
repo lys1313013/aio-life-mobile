@@ -101,7 +101,8 @@ function setCompanyEndDate(company: CompanyRow, value: string, ongoing = false) 
 function leave(removed = false) {
   const pages = getCurrentPages();
   const previous = pages[pages.length - 2]?.route;
-  if (removed && previous === 'pages/relationship/person') {
+  // 刷新后栈里没有上级页，浏览器历史仍可能指向刚删除的人物。
+  if (removed && (!previous || previous === 'pages/relationship/person')) {
     const beforePerson = pages[pages.length - 3]?.route;
     if (beforePerson === 'pages/relationship/index' || beforePerson === 'pages/relationship/person') {
       uni.navigateBack({ delta: 2, fail: () => uni.reLaunch({ url: graphUrl }) });

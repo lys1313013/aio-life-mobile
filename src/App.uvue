@@ -11,6 +11,7 @@ import { initializeTheme } from './services/theme.ts'
 // #ifdef WEB
 import { getCurrentInstance } from 'vue'
 import { installPageMotion } from './services/page-motion.ts'
+import { installWebBackNavigation } from './services/web-back-navigation.ts'
 const pageRouter = getCurrentInstance()?.appContext.config.globalProperties.$router
 onLaunch(() => installPageMotion(pageRouter))
 // #endif
@@ -22,6 +23,9 @@ import { installWeixinTabSwitch } from './services/tab-window.ts'
 
 onLaunch(() => {
   installUnlockLifecycle(needsMenuCheck, checkMenuAccess)
+  // #ifdef WEB
+  installWebBackNavigation(pageRouter)
+  // #endif
   // #ifdef MP-WEIXIN
   // 必须在菜单权限校验后处理同窗切换，任何入口都不能跳过校验。
   installWeixinTabSwitch()
