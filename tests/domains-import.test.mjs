@@ -82,7 +82,7 @@ async function fixture(t, save) {
   load('services/page-refresh-state.ts', env)
   load('services/page-refresh.ts', env)
   load('services/domains/page-session.ts', env)
-  effects.run(() => load('pages/finance/import.uvue', env, '\nexport { choose, rows, busy, submit, fileName, importError, replaceFile, showSource, back }'))
+  effects.run(() => load('pages/finance/import.uvue', env, '\nexport { choose, rows, busy, filePhase, submit, fileName, importError, replaceFile, showSource, back }'))
   fire('show')
   await tick()
   const select = () => choices.at(-1).success({ tempFiles: [{ name: '支付宝交易明细(模拟).csv', path: 'wxfile://tmp/bill', size: 256 }] })
@@ -94,17 +94,20 @@ for (const early of [true, false]) test('微信选择GBK账单，文件回调' +
   const pending = f.choose()
   await f.choose()
   assert.equal(f.choices.length, 1)
+  assert.equal(f.filePhase.value, 'selecting')
   f.hide()
   await tick()
   assert.equal(f.busy.value, true)
   if (early) {
     f.select()
     await tick()
+    assert.equal(f.filePhase.value, 'parsing')
     assert.equal(f.rows.value.length, 0)
   }
   f.show()
   if (!early) f.select()
   await pending
+  assert.equal(f.filePhase.value, 'idle')
   assert.equal(f.busy.value, false)
   assert.equal(f.rows.value.length, 1)
   assert.equal(f.rows.value[0].counterparty, '模拟早餐店')
@@ -139,6 +142,7 @@ test('微信更换账单时回到导入页，取消和返回不丢预览，迟�
   assert.equal(f.showSource.value, false)
   f.select()
   await delayed
+  assert.equal(f.filePhase.value, 'idle')
   assert.equal(f.rows.value[0].remark, '模拟修改')
   assert.equal(f.writes.length, 0)
 })

@@ -1,46 +1,43 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import AppIcon from '../../../components/AppIcon.uvue';
-import { isDark, themeClass, themePalette } from '../../../services/theme.ts';
+import { themeClass, themePalette } from '../../../services/theme.ts';
+import BillProviderIcon from './BillProviderIcon.uvue';
 
+// 每步按语义分段，窄屏优先在短句之间换行。
 const guides = ref([
   {
-    question: '如何导出微信账单',
-    icon: 'ant-design:wechat-outlined',
-    color: '#129960',
-    darkColor: '#41cf91',
-    format: 'XLSX',
+    title: '微信账单',
+    wechat: true,
     expanded: false,
     steps: [
-      '我 → 服务 → 钱包 → 账单',
-      '点右上角「…」→ 下载账单 → 用于个人对账。',
-      '交易类型选「全部」，选好日期，填好邮箱后提交。',
-      '下载邮件附件，解压码见「微信支付」通知。',
+      ['我 → 服务 → 钱包 → 账单'],
+      ['右上角「…」→ 下载账单 →\u00a0', '用于个人对账'],
+      ['交易类型选「全部」，', '选日期、填邮箱后提交。'],
+      ['下载邮件附件，', '解压码见「微信支付」通知。'],
       // #ifdef MP-WEIXIN
-      '把 .xlsx 文件发给「文件传输助手」，回到这里从聊天中选取，核对后点「确认导入」。',
+      ['将 .xlsx 发给「文件传输助手」，', '回到这里从聊天中选取，', '核对后点「确认导入」。'],
       // #endif
       // #ifndef MP-WEIXIN
-      '选择解压后的 .xlsx 文件，核对后点「确认导入」。',
+      ['选择解压后的 .xlsx，', '核对后点「确认导入」。'],
       // #endif
     ],
   },
   {
-    question: '如何导出支付宝账单',
-    icon: 'ant-design:alipay-outlined',
-    color: '#1677ff',
-    darkColor: '#68b9ff',
-    format: 'CSV / ZIP',
+    title: '支付宝账单',
+    wechat: false,
     expanded: false,
     steps: [
-      '我的 → 账单 → 右上角「…」→ 开具交易流水证明',
-      '选「用于个人对账」。PDF 证明无法导入。',
-      '交易类型选「全部」，以免漏掉退款。选好日期后填写邮箱并提交。',
-      '下载邮件附件，解压码见支付宝通知或「申请记录」。',
+      ['我的 → 账单'],
+      ['右上角「…」→ 开具交易流水证明'],
+      ['选「用于个人对账」，', 'PDF 无法导入。'],
+      ['交易类型选「全部」，', '以免漏掉退款。'],
+      ['选日期、填邮箱并提交，', '再下载邮件附件。'],
       // #ifdef MP-WEIXIN
-      '把 .csv 文件或未加密的 ZIP 发给「文件传输助手」，回到这里从聊天中选取，核对后点「确认导入」。',
+      ['将 .csv 发给「文件传输助手」，', '回到这里从聊天中选取，', '核对后点「确认导入」。'],
       // #endif
       // #ifndef MP-WEIXIN
-      '选择 .csv 或未加密的 ZIP，核对后点「确认导入」。',
+      ['选择 .csv 文件，', '核对后点「确认导入」。'],
       // #endif
     ],
   },
@@ -53,20 +50,29 @@ function toggle(index: number) {
 </script>
 
 <template>
-  <view class="guide ui-mt-section ui-px-card" :class="themeClass('guide')">
-    <view v-for="(guide, index) in guides" :key="guide.question">
-      <view v-if="index > 0" class="divider" :class="themeClass('divider')" />
-      <button class="question" role="button" hover-class="none" :aria-label="guide.question" :aria-expanded="guide.expanded"
-        :tabindex="0" @click="toggle(index)" @keydown.enter.space.prevent="toggle(index)">
-        <AppIcon :name="guide.icon" :size="20" :color="isDark ? guide.darkColor : guide.color" />
-        <text class="question-title" :class="themeClass('question-title')">{{ guide.question }}？</text>
-        <text class="format" :class="themeClass('muted')">{{ guide.format }}</text>
-        <AppIcon :name="guide.expanded ? 'ant-design:up-outlined' : 'ant-design:down-outlined'" :size="14" :color="themePalette().secondaryTextColor" />
-      </button>
-      <view v-if="guide.expanded" class="steps ui-gap-sm">
-        <view v-for="(step, i) in guide.steps" :key="step" class="ui-row">
-          <text class="number" :class="themeClass('number')">{{ i + 1 }}</text>
-          <text class="instruction" :class="themeClass('muted')">{{ step }}</text>
+  <view class="guide ui-mt-modal ui-gap-sm">
+    <text class="guide-title ui-px-xs" :class="themeClass('ink')">如何导出账单？</text>
+    <view class="providers" :class="themeClass('providers')">
+      <view v-for="(guide, index) in guides" :key="guide.title" class="provider ui-px-modal" :class="themeClass('provider')">
+        <view v-if="index > 0" class="divider" :class="themeClass('divider')" />
+        <button class="question" role="button" hover-class="none" :aria-label="'如何导出' + guide.title"
+          :aria-expanded="guide.expanded" :tabindex="0" @click="toggle(index)" @keydown.enter.space.prevent="toggle(index)">
+          <BillProviderIcon :wechat="guide.wechat" />
+          <text class="question-title" :class="themeClass('ink')">{{ guide.title }}</text>
+          <view :class="{ 'chevron-up': guide.expanded }">
+            <AppIcon name="lucide:chevron-down" :size="16" :color="themePalette().secondaryTextColor" />
+          </view>
+        </button>
+        <view v-if="guide.expanded" class="steps">
+          <view v-for="(step, i) in guide.steps" :key="i" class="step">
+            <view class="step-index">
+              <text class="number" :class="themeClass('number')">{{ i + 1 }}</text>
+              <view v-if="i + 1 < guide.steps.length" class="connector" :class="themeClass('connector')" />
+            </view>
+            <view class="step-copy">
+              <text v-for="phrase in step" :key="phrase" class="instruction" :class="themeClass('instruction')">{{ phrase }}</text>
+            </view>
+          </view>
         </view>
       </view>
     </view>
@@ -81,28 +87,41 @@ function toggle(index: number) {
 @use '../../../styles/text-colors' as *;
 @use '../../../styles/typography' as *;
 
-.guide { background-color: $theme-surface-light; border-radius: 16px; }
-.guide-dark { background-color: $theme-surface-dark; }
-.divider { height: $space-hairline; background-color: #edf0f4; }
-.divider-dark { background-color: #30343c; }
+.guide-title { @include type-style('body-strong'); color: #24262a; }
+.providers, .provider { background-color: $theme-surface-light; border-radius: 16px; }
+.providers-dark, .provider-dark { background-color: $theme-surface-dark; }
+.divider {
+  height: $space-hairline; margin-left: $space-compactRowMin + $space-card;
+  background-color: $theme-skeleton-light;
+}
+.divider-dark { background-color: $theme-skeleton-dark; }
 .question {
-  display: flex; flex-direction: row; align-items: center; gap: $space-inline;
-  min-height: $space-controlMin + $space-inline; width: 100%; margin: 0; padding: 0; border: 0;
+  display: flex; flex-direction: row; align-items: center; gap: $space-card;
+  width: 100%; min-height: $space-controlMin; margin: 0; padding: ($space-card + $space-micro) 0; border: 0;
   @include button-background(transparent); @include borderless-button;
 }
-.question-title { flex: 1; min-width: 0; text-align: left; @include type-style('body-strong'); color: #232b39; }
-.question-title-dark { color: #f1f3f7; }
-.format { flex-shrink: 0; @include type-style('caption'); color: $text-secondary-light; }
-.steps { padding-bottom: $space-card; }
+.chevron-up { transform: rotate(180deg); }
+.question-title { flex: 1; min-width: 0; text-align: left; @include type-style('card-title'); color: #24262a; }
+.ink-dark { color: #f1f3f7; }
+.steps { padding-bottom: $space-inline; }
+.step { display: flex; flex-direction: row; gap: $space-card; }
+.step-index { width: $space-compactRowMin; align-items: center; flex-shrink: 0; }
 .number {
-  @include type-style('label-strong'); width: type-line('label'); height: type-line('label');
-  text-align: center; border-radius: 50%; flex-shrink: 0;
-  background-color: $theme-page-light; color: $text-secondary-light;
+  @include type-style('caption-strong'); width: type-line('body'); height: type-line('body'); line-height: type-line('body');
+  text-align: center; border-radius: 50%; background-color: $theme-page-light; color: $text-secondary-light;
 }
 .number-dark { background-color: $theme-skeleton-dark; color: #e2e4e9; }
-.instruction { flex: 1; min-width: 0; @include type-style('label'); color: $text-secondary-light; }
-.muted-dark { color: $text-secondary-dark; }
+.connector { width: $space-hairline; flex: 1; background-color: $theme-skeleton-light; }
+.connector-dark { background-color: $theme-skeleton-dark; }
+.step-copy { flex: 1; min-width: 0; flex-direction: row; flex-wrap: wrap; padding-bottom: $space-card; }
+.instruction { max-width: 100%; @include type-style('body'); color: #474b52; }
+.instruction-dark { color: #c3c9d4; }
+@media (min-width: 700px) {
+  .providers { flex-direction: row; align-items: flex-start; gap: $space-modal; background-color: transparent; }
+  .provider { flex: 1; min-width: 0; }
+  .divider { display: none; }
+}
 /* #ifdef WEB */
-.question:focus-visible { outline: $space-micro solid $theme-accent-light; }
+.question:focus-visible { outline: $space-micro solid $theme-accent-light; outline-offset: -$space-micro; }
 /* #endif */
 </style>

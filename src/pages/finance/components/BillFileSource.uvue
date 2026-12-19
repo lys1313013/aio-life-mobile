@@ -1,61 +1,91 @@
 <script setup lang="ts">
-import AppIcon from '../../../components/AppIcon.uvue';
+import { computed } from 'vue';
 import FormField from '../../../components/FormField.uvue';
 import FormSkeleton from '../../../components/FormSkeleton.uvue';
 import LoadingIndicator from '../../../components/LoadingIndicator.uvue';
 import { themeClass, themePalette } from '../../../services/theme.ts';
+import { billReceipts } from './bill-receipts.ts';
 
-defineProps<{ types: string[]; modelValue: string; loading?: boolean; busy?: boolean; disabled?: boolean }>();
-defineEmits(['choose', 'update:modelValue']);
+const props = defineProps<{ typeLabel?: string; choosingType?: boolean; loading?: boolean; selecting?: boolean; busy?: boolean; disabled?: boolean }>();
+const emit = defineEmits(['choose', 'chooseType']);
+
+const illustration = computed(billReceipts);
+const unavailable = computed(() => !!(props.loading || props.selecting || props.busy || props.disabled));
+function choose() {
+  if (!unavailable.value) emit('choose');
+}
 </script>
+
 <template>
-  <view class="source-section ui-pad-card ui-gap-md" :class="themeClass('source-section')">
+  <view class="source-section" :class="themeClass('source-section')">
     <button class="file-action" role="button" hover-class="none"
       :aria-label="loading ? '正在加载账单导入' : '选择文件'" :aria-busy="busy || loading"
-      :disabled="loading || busy || disabled" @click="$emit('choose')">
-      <view class="file-icon" :class="themeClass('file-icon')">
-        <LoadingIndicator v-if="busy" ring label="正在解析账单" />
-        <AppIcon v-else name="ant-design:upload-outlined" :size="24" :color="themePalette().accentColor" />
-      </view>
-      <view class="file-copy">
+      :disabled="unavailable" :aria-disabled="unavailable" :tabindex="unavailable ? -1 : 0"
+      @click="choose" @keydown.enter.space.prevent="choose">
+      <image class="receipts" :src="illustration" mode="aspectFit" aria-hidden="true" />
+      <view class="file-cta" :class="themeClass('file-cta')"
+        :style="disabled || loading ? { backgroundColor: themePalette().secondaryTextColor } : {}">
+        <view v-if="busy" class="file-progress">
+          <LoadingIndicator inline-ring label="正在解析账单" />
+        </view>
         <text class="file-title" :class="themeClass('file-title')">{{ busy ? '正在解析账单' : '选择账单文件' }}</text>
-        <text class="hint" :class="themeClass('hint')">导入前可预览，加密 ZIP 请先解压</text>
       </view>
-      <AppIcon name="ant-design:right-outlined" :size="14" :color="themePalette().secondaryTextColor" />
     </button>
-    <FormSkeleton v-if="loading" :rows="['selector']" :actions="false" label="正在加载默认类型" />
-    <FormField v-else compact label="默认类型" kind="selector" :options="types" :model-value="modelValue"
-      :disabled="busy || disabled" @update:model-value="$emit('update:modelValue', $event)">
-      <template #labelAction><text class="hint" :class="themeClass('hint')">未匹配到分类时使用</text></template>
-    </FormField>
+    <view class="default-type" :class="themeClass('default-type')">
+      <view class="type-copy">
+        <text class="type-title" :class="themeClass('type-title')">默认类型</text>
+        <text class="type-hint" :class="themeClass('muted')">未匹配到分类时使用</text>
+      </view>
+      <view class="type-picker">
+        <FormSkeleton v-if="loading" :rows="['control']" :actions="false" label="正在加载默认类型" />
+        <FormField v-else compact hide-label label="默认类型" kind="dialog" :model-value="typeLabel"
+          :disabled="unavailable" :expanded="choosingType" @open="emit('chooseType')" />
+      </view>
+    </view>
   </view>
 </template>
+
 <style scoped lang="scss">
 @use '../../../styles/platform' as *;
-@use '../../../styles/spacing.scss';
 @use '../../../styles/spacing-tokens' as *;
 @use '../../../styles/theme-tokens' as *;
 @use '../../../styles/text-colors' as *;
 @use '../../../styles/typography' as *;
-.source-section { background-color: $theme-surface-light; border-radius: 16px; }
+
+.source-section { padding: 0 $space-modal; background-color: $theme-surface-light; border-radius: 16px; }
 .source-section-dark { background-color: $theme-surface-dark; }
 .file-action {
-  display: flex; flex-direction: row; align-items: center; gap: $space-card;
-  width: 100%; min-height: $space-controlMin; margin: 0; padding: 0; border: 0; text-align: left;
+  display: flex; flex-direction: column; align-items: center; gap: $space-card;
+  width: 100%; margin: 0; padding: $space-modal 0 $space-overlayBlock; border: 0;
   @include button-background(transparent); @include borderless-button;
 }
-.file-icon {
-  width: $space-controlMin; height: $space-controlMin; flex-shrink: 0;
-  align-items: center; justify-content: center; border-radius: 12px;
-  background-color: #edf4ff;
+.receipts { width: 96px; height: 96px; }
+.file-cta {
+  position: relative; align-items: center; justify-content: center; min-height: $space-controlMin;
+  padding: 0 ($space-overlayBlock + $space-card); border-radius: 24px; background-color: #24262a;
 }
-.file-icon-dark { background-color: #203451; }
-.file-copy { flex: 1; min-width: 0; gap: $space-micro; align-items: flex-start; }
-.file-title { @include type-style('card-title'); color: #232b39; }
-.file-title-dark { color: #f1f3f7; }
-.hint { @include type-style('caption'); color: $text-secondary-light; }
-.hint-dark { color: $text-secondary-dark; }
+.file-cta-dark { background-color: #e8ebee; }
+.file-progress { position: absolute; left: $space-card; top: 0; bottom: 0; justify-content: center; }
+.file-title { @include type-style('card-title'); color: #ffffff; }
+.file-title-dark { color: #1e2023; }
+.default-type {
+  display: flex; flex-direction: row; align-items: center; gap: $space-card;
+  padding: $space-modal 0; border-top: $space-hairline solid $theme-skeleton-light;
+}
+.default-type-dark { border-top-color: $theme-skeleton-dark; }
+.type-copy { flex-grow: 1; min-width: 0; gap: $space-micro; }
+.type-title { @include type-style('card-title'); color: #24262a; }
+.type-title-dark { color: #f1f3f7; }
+.type-hint { @include type-style('caption'); color: $text-secondary-light; }
+.type-picker { width: 44%; min-width: 0; }
+.muted-dark { color: $text-secondary-dark; }
+@media (min-width: 700px) {
+  .source-section { flex-direction: row; align-items: center; padding: $space-overlayBlock 0; gap: $space-modal; }
+  .file-action, .default-type { flex: 1; min-width: 0; padding: 0 $space-modal; }
+  .default-type { flex-direction: column; align-items: stretch; border-top-width: 0; }
+  .type-picker { width: 100%; }
+}
 /* #ifdef WEB */
-.file-action:focus-visible { outline: $space-micro solid $theme-accent-light; }
+.file-action:focus-visible { outline: $space-micro solid $theme-accent-light; outline-offset: -$space-micro; }
 /* #endif */
 </style>

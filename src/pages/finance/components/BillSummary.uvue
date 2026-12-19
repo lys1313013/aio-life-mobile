@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import AppIcon from '../../../components/AppIcon.uvue';
-import { isDark, themeClass, themePalette } from '../../../services/theme.ts';
+import { themeClass, themePalette } from '../../../services/theme.ts';
+import BillProviderIcon from './BillProviderIcon.uvue';
 
 const props = defineProps<{
   fileName: string;
@@ -20,8 +21,7 @@ const wechat = computed(() => props.fileName.toLowerCase().endsWith('.xlsx'));
     <view class="summary-row">
       <button class="source" role="button" hover-class="none" aria-label="更换账单文件" :aria-description="fileName"
         :disabled="disabled" @click="$emit('replace')">
-        <AppIcon v-if="wechat" name="ant-design:wechat-outlined" :size="20" :color="isDark ? '#41cf91' : '#129960'" />
-        <AppIcon v-else name="ant-design:alipay-outlined" :size="20" :color="isDark ? '#68b9ff' : '#1677ff'" />
+        <BillProviderIcon :wechat="wechat" compact />
         <text class="source-name" :class="themeClass('ink')">{{ wechat ? '微信账单' : '支付宝账单' }}</text>
         <AppIcon name="ant-design:right-outlined" :size="12" />
       </button>

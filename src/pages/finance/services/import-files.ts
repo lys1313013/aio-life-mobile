@@ -35,7 +35,12 @@ export async function parseBillFile(name: string, buffer: ArrayBuffer, ctx: Pars
   const text=await decodeBill(buffer)
   return text.includes('交易分类') ? parseMobileCSV(text,ctx) : parseCSV(text,ctx)
 }
-export async function chooseBill(): Promise<{name:string,buffer:ArrayBuffer}> {
-  const file=await chooseDocument({extensions:['csv','zip','xlsx'],maxBytes:IMPORT_FILE_LIMIT})
-  try{return {name:file.name,buffer:await readDocument(file) as ArrayBuffer}}finally{await releaseDocument(file)}
+export async function chooseBill(onSelected: () => void): Promise<{ name: string; buffer: ArrayBuffer }> {
+  const file = await chooseDocument({ extensions: ['csv', 'zip', 'xlsx'], maxBytes: IMPORT_FILE_LIMIT })
+  try {
+    onSelected()
+    return { name: file.name, buffer: await readDocument(file) as ArrayBuffer }
+  } finally {
+    await releaseDocument(file)
+  }
 }

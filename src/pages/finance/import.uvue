@@ -8,6 +8,7 @@ import { onBackPress } from '@dcloudio/uni-app';
 // #endif
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
+import DictTypePicker from '../../components/DictTypePicker.uvue';
 import FilterSheet from '../../components/FilterSheet.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
 import FormActions from '../../components/FormActions.uvue';
@@ -30,13 +31,16 @@ import BillSummary from './components/BillSummary.uvue';
 import { fetchDictionary, importExpenses } from './services/finance.ts';
 import { chooseBill, parseBillFile } from './services/import-files.ts';
 import { billDateTime, type Transaction } from './services/import-parser.ts';
-import { billGroups, billIssues, billMoney, billStatistics, billSummary, originalCategory, validBillAmount, type BillOption } from './services/import-preview.ts';
+import { billGroups, billIssues, billMoney, billStatistics, billSummary, billTypeOptions, originalCategory, validBillAmount, type BillOption } from './services/import-preview.ts';
 
 const types = ref<BillOption[]>([]);
 const payments = ref<BillOption[]>([]);
 const typeLabels = computed(() => types.value.map(item => item.dictLabel));
 const payLabels = computed(() => payments.value.map(item => item.dictLabel));
-const defaultType = ref('');
+const defaultTypeOptions = computed(() => billTypeOptions(types.value));
+const defaultTypeId = ref('');
+const defaultType = computed(() => types.value.find(item => item.id === defaultTypeId.value));
+const choosingType = ref(false);
 const ready = ref(false);
 const initializing = ref(false);
 const pullRefreshing = ref(false);
@@ -47,7 +51,8 @@ const replacing = ref(false);
 const showSource = computed(() => !rows.value.length || replacing.value);
 const statsOpen = ref(false);
 const importError = ref('');
-const reading = ref(false);
+const filePhase = ref<'idle' | 'selecting' | 'parsing'>('idle');
+const reading = computed(() => filePhase.value !== 'idle');
 const submitting = ref(false);
 const busy = computed(() => reading.value || submitting.value);
 const filtersOpen = ref(false);
@@ -107,12 +112,20 @@ function exitSelection() {
   batchType.value = unchanged;
   batchPay.value = unchanged;
 }
+function selectDefaultType(id: string) {
+  defaultTypeId.value = id;
+  choosingType.value = false;
+}
 function replaceFile() {
   if (busy.value || multi.value || showSource.value) return;
   replacing.value = true;
   returnToTop();
 }
-function cancelReplacement() {
+function closeSourceLayer() {
+  if (choosingType.value) {
+    choosingType.value = false;
+    return true;
+  }
   if (!replacing.value) return false;
   // 返回原预览后，忽略尚未完成的文件读取。
   if (reading.value) resetOperation();
@@ -121,10 +134,10 @@ function cancelReplacement() {
   return true;
 }
 // #ifndef MP-WEIXIN
-onBackPress(event => event.from === 'backbutton' && cancelReplacement());
+onBackPress(event => event.from === 'backbutton' && closeSourceLayer());
 // #endif
 function back() {
-  if (cancelReplacement()) return;
+  if (closeSourceLayer()) return;
   if (multi.value) exitSelection();
   else if (statsOpen.value) showDetails();
   else uni.navigateBack();
@@ -156,7 +169,7 @@ type PendingOperation = { page: ReturnType<typeof topPage>; resume?: () => void 
 let pending: PendingOperation | null = null;
 function resetOperation() {
   pending = null;
-  reading.value = false;
+  filePhase.value = 'idle';
   submitting.value = false;
 }
 // 微信聊天文件选择器会触发 onHide。等原页面恢复且权限复核完成，再展示结果。
@@ -182,7 +195,7 @@ async function initialize(fromPull = false) {
     if (!alive || stamp !== current) return;
     types.value = expense.dictDetailList;
     payments.value = pay.dictDetailList;
-    if (!typeLabels.value.includes(defaultType.value)) defaultType.value = typeLabels.value[0] || '';
+    if (!defaultType.value) defaultTypeId.value = types.value[0]?.id || '';
     ready.value = true;
   } catch (e) {
     if (alive && stamp === current) error.value = e.message;
@@ -201,6 +214,7 @@ useDomainPage(
   },
   (clear) => {
     alive = false;
+    choosingType.value = false;
     stamp++;
     initializing.value = false;
     pullRefreshing.value = false;
@@ -208,7 +222,7 @@ useDomainPage(
       setPreview([]);
       types.value = [];
       payments.value = [];
-      defaultType.value = '';
+      defaultTypeId.value = '';
       ready.value = false;
       error.value = '';
       resetOperation();
@@ -231,14 +245,16 @@ async function choose() {
   if (!alive || busy.value || initializing.value || !ready.value || !showSource.value) return;
   const operation = { page: topPage() };
   pending = operation;
-  reading.value = true;
+  filePhase.value = 'selecting';
   try {
-    const file = await chooseBill();
+    const file = await chooseBill(() => {
+      if (pending === operation) filePhase.value = 'parsing';
+    });
     if (pending !== operation) return;
     const result = await parseBillFile(file.name, file.buffer, {
       dictOptions: types.value.map(item => ({ ...item, label: item.dictLabel })),
       payTypeOptions: payments.value.map(item => ({ ...item, label: item.dictLabel })),
-      defaultExpTypeId: types.value.find(item => item.dictLabel === defaultType.value)?.id || '',
+      defaultExpTypeId: defaultTypeId.value,
     });
     if (!result.transactions.length) throw new Error('账单没有可导入的成功支出');
     finish(operation, () => setPreview(result.transactions, file.name));
@@ -375,7 +391,7 @@ async function submit() {
 </script>
 
 <template>
-  <MobilePage :refreshing="pullRefreshing" :refresh-disabled="busy" :scroll-top="scrollTop"
+  <MobilePage :refreshing="pullRefreshing" :refresh-disabled="busy || choosingType" :scroll-top="scrollTop"
     @scroll="trackScroll" @refresh="initialize(true)">
     <PageHeader :title="multi ? '已选 ' + selected.length + ' 笔' : '账单导入'" :back="!multi" compact-actions
       :content-min-width="multi ? spacing.controlMin * 2 : spacing.compactRowMin * 2"
@@ -396,9 +412,10 @@ async function submit() {
     <view class="ui-page-body">
       <PageState skeleton="form" :loading="initializing" :error="error" :has-content="ready"
         :show-refresh-indicator="!pullRefreshing" @retry="initialize()">
-        <template #loading><BillFileSource loading :types="[]" model-value="" /></template>
-        <BillFileSource v-if="showSource" :types="typeLabels" v-model="defaultType" :busy="reading"
-          :disabled="!ready || initializing" @choose="choose" />
+        <template #loading><BillFileSource loading /></template>
+        <BillFileSource v-if="showSource" :type-label="defaultType?.dictLabel" :choosing-type="choosingType"
+          :selecting="filePhase === 'selecting'" :busy="filePhase === 'parsing'"
+          :disabled="!ready || initializing" @choose="choose" @choose-type="choosingType = true" />
         <view v-else>
           <BillSummary v-if="!multi" :file-name="fileName" :count="rows.length" :amount="summary.amount" :range="summary.range"
             :stats="statsOpen" :disabled="busy" @replace="replaceFile" @toggle="statsOpen = !statsOpen" />
@@ -431,9 +448,15 @@ async function submit() {
       <BillExportGuide v-if="showSource" />
     </view>
 
-    <!-- #ifdef MP-WEIXIN -->
-    <WeixinModalBackGuard v-if="replacing" @close="cancelReplacement" />
-    <!-- #endif -->
+    <template #fixed>
+      <!-- #ifdef MP-WEIXIN -->
+      <WeixinModalBackGuard v-if="replacing" @close="closeSourceLayer" />
+      <!-- #endif -->
+      <ModalMotion>
+        <DictTypePicker v-if="choosingType" label="默认类型" :types="defaultTypeOptions" :selected-id="defaultTypeId"
+          @select="selectDefaultType" @close="choosingType = false" />
+      </ModalMotion>
+    </template>
     <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
       <FormField label="原交易分类" kind="selector" :options="['全部', ...summary.categories]" v-model="filterDraft.category" />
       <FormField label="排序" kind="selector" :options="['日期降序', '金额降序']" v-model="filterDraft.sort" />

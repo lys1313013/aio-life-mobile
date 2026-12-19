@@ -56,6 +56,10 @@ export function billDescription(row: Transaction) {
   return { title: merchant || detail || originalCategory(row), detail: merchant && detail !== merchant ? detail : '' };
 }
 
+export function billTypeOptions(types: BillOption[]) {
+  return types.map((type, index) => ({ ...type, color: categoryColor(type, index) }));
+}
+
 function categoryColor(type: BillOption | undefined, index: number) {
   return type?.color && /^#[\da-f]{6}$/i.test(type.color) ? type.color : financeChartColor(index);
 }
@@ -77,7 +81,7 @@ export function billIssues(rows: Transaction[], types: BillOption[], payments: B
 export function billGroups(rows: Transaction[], types: BillOption[], payments: BillOption[],
   category: string, sort: string, summary: ReturnType<typeof billSummary>, issues: Map<number, string>, issuesOnly: boolean) {
   const byAmount = sort === '金额降序';
-  const expenseTypes = new Map(types.map((type, i) => [type.id, { ...type, color: categoryColor(type, i) }]));
+  const expenseTypes = new Map(billTypeOptions(types).map(type => [type.id, type]));
   const payTypes = new Map(payments.map(p => [p.id, p.dictLabel]));
   const items = rows.map((row, index) => ({ row, index }))
     .filter(({ row, index }) => issuesOnly ? issues.has(index) : category === '全部' || originalCategory(row) === category)
