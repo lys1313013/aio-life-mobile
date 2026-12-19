@@ -1,3 +1,5 @@
+import { mergePageResult } from '../../../services/pagination.ts'
+
 export type LedgerKind = 'income' | 'expense'
 export type LedgerSort = 'DATE_DESC' | 'DATE_ASC' | 'AMOUNT_ASC' | 'AMOUNT_DESC'
 export type FinanceKind = LedgerKind | 'finance'
@@ -92,27 +94,35 @@ export function detailQuery(kind: LedgerKind, bucket: CalendarBucket, page = 1, 
 export function detailState() { return { items: [], page: 0, hasMore: true, loading: false, loaded: false, error: '' } }
 // 明细共用触底分页；错误重试原页，离页与账号切换的响应不回填。
 export function createDetailsController(state, fetch, active, commit = (_result) => {}) {
-  let version = 0, replacePending = false
+  let version = 0, reloadThrough = 1
   function invalidate() { version++; state.loading = false }
-  function reset(retain = false) {
-    invalidate(); replacePending = true; state.page = 0; state.hasMore = true; state.error = ''
+  function reset(retain = false, through = 1) {
+    reloadThrough = through
+    invalidate(); state.page = 0; state.hasMore = true; state.error = ''
     if (!retain) { state.items = []; state.loaded = false }
   }
   async function load() {
     if (!active() || state.loading || !state.hasMore) return
-    const stamp = ++version, nextPage = state.page + 1
+    const stamp = ++version
     state.loading = true; state.error = ''
     try {
-      const result = await fetch(nextPage)
-      if (!active() || stamp !== version) return
-      const total = typeof result?.total === 'string' && /^\d+$/.test(result.total) ? Number(result.total) : result?.total
-      if (!Array.isArray(result?.items) || result.items.some(row => typeof row?.id !== 'string') || (total != null && (!Number.isSafeInteger(total) || total < 0))) throw Error('明细数据异常，请重试')
-      const previous = replacePending ? [] : state.items
-      const known = new Set(previous.map(row => row.id))
-      state.items = [...previous, ...result.items.filter(row => { if (known.has(row.id)) return false; known.add(row.id); return true })]
-      state.page = nextPage; state.loaded = true; replacePending = false
-      commit(result)
-      state.hasMore = result.items.length > 0 && (total == null ? result.items.length === detailPageSize : state.items.length < total)
+      let items = state.page === 0 ? [] : state.items
+      let firstResult
+      for (let page = state.page + 1; ; page++) {
+        const result = await fetch(page)
+        if (!active() || stamp !== version) return
+        if (!Array.isArray(result?.items)) throw Error('明细数据异常，请重试')
+        if (!firstResult) firstResult = result
+        const merged = mergePageResult(items, result)
+        items = merged.items
+        if (page < reloadThrough && merged.hasMore) continue
+        state.items = items
+        state.page = page; state.loaded = true
+        state.hasMore = merged.hasMore
+        reloadThrough = 1
+        commit(firstResult)
+        break
+      }
     } catch (error) {
       if (active() && stamp === version) {
         if (error.name === 'ForbiddenError' || error.name === 'SecondaryLockRequiredError') { state.items = []; state.loaded = false; state.page = 0 }

@@ -16,15 +16,18 @@ function deviceStatistics(items, keyword = '', range = {}) {
   return ['', ...typeIds].map(type => {
     const rows = type ? matched.filter(item => item.type === type) : matched;
     const countStatus = status => rows.filter(item => item.status === status).length;
-    const total = calculate => rows.reduce((sum, item) => sum + calculate(item), 0).toFixed(2);
+    const total = (known, calculate) => rows.length && !known.length
+      ? null
+      : Number(known.reduce((sum, item) => sum + calculate(item), 0).toFixed(2));
+    const priced = rows.filter(item => item.purchasePrice != null);
     return {
       type,
       count: rows.length,
-      amount: total(item => Number(item.purchasePrice || 0)),
-      dailyCost: total(item => {
+      amount: total(priced, item => Number(item.purchasePrice)),
+      dailyCost: total(priced.filter(item => item.purchaseDate), item => {
         const date = item.endDate || new Date().toISOString().slice(0, 10);
-        const days = item.purchaseDate ? (Date.parse(date) - Date.parse(item.purchaseDate)) / 86_400_000 : 1;
-        return Number(item.purchasePrice || 0) / Math.max(1, days);
+        const days = (Date.parse(date) - Date.parse(item.purchaseDate)) / 86_400_000;
+        return Number(item.purchasePrice) / Math.max(1, days);
       }),
       usingCount: countStatus('1'),
       idleCount: countStatus('4'),

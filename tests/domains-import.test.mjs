@@ -333,12 +333,19 @@ test('按日和跨年月份统计记账金额，保留负退款和净额为零�
     ['交通', 1, 5201.59, [0, 5201.59]], ['餐饮', 3, 0, [0.3, -0.3]],
   ])
   const groups = (category, sort) => preview.billGroups(rows, options, paymentTypes, category, sort, summary, new Map(), false)
-  assert.deepEqual(groups('全部', '日期降序').map(g => [g.label, g.cents]), [['2027年1月1日 周五', 520129], ['2026年12月31日 周四', 30]])
+  assert.deepEqual(groups('', '日期降序').map(g => [g.label, g.cents]), [['2027年1月1日 周五', 520129], ['2026年12月31日 周四', 30]])
   const items = groups('餐饮', '金额降序')[0].items
   assert.deepEqual(items.map(r => r.index), [1, 0, 2])
   assert.equal(items[2].time, '2027-01-01 10:00')
   assert.equal(items[2].amount, '-¥0.30')
   assert.deepEqual(rows.map(row => row.transactionId), ['1', '2', '3', '4'])
+})
+
+test('原交易分类名为「全部」时，按该名称筛选与清空筛选互不混淆', () => {
+  const rows = [sample, { ...sample, transactionId: '2', transactionType: '全部' }]
+  const groups = category => preview.billGroups(rows, options, paymentTypes, category, '日期降序', preview.billSummary(rows), new Map(), false)
+  assert.deepEqual(groups('全部').flatMap(group => group.items.map(item => item.index)), [1])
+  assert.equal(groups('').flatMap(group => group.items).length, 2)
 })
 
 test('商户重复、时间串和长订单号只清理摘要，保留原文及有效商品说明', () => {
@@ -363,7 +370,7 @@ test('无效日期、重复交易、金额精度、字典失效定位到具体�
   const summary = preview.billSummary(rows)
   const issues = preview.billIssues(rows, options, paymentTypes, summary.duplicates)
   assert.deepEqual([...issues.keys()], [0, 1, 2, 3, 4, 5])
-  const groups = preview.billGroups(rows, options, paymentTypes, '全部', '日期降序', summary, issues, true)
+  const groups = preview.billGroups(rows, options, paymentTypes, '', '日期降序', summary, issues, true)
   assert.equal(groups.at(-1).label, '日期待补全')
   assert.equal(groups.flatMap(group => group.items).length, 6)
 })

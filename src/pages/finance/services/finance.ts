@@ -11,7 +11,7 @@ export async function fetchWechatRules() {
   const rules = await request<WechatBillRuleVO[]>('/bill-import/wechat-rules')
   return rules.map(readWechatRule)
 }
-export const importExpenses = (rows: any[]) => request('/expense/saveBatch', 'POST', rows as any)
+export const importExpenses = (rows: any[]) => request('/expense/saveBatch', 'POST', rows.map(row => ({ ...row, refundAmount: row.successfulRefund })))
 export const fetchCards = () => request<any[]>('/bank-cards')
 export const fetchCard = (id: string) => request<any>('/bank-cards/' + encodeURIComponent(id))
 export const fetchBanks = () => request<any[]>('/bank-cards/banks')

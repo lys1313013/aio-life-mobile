@@ -1,113 +1,157 @@
 <script setup lang="ts">
-import ModalMotion from "../../../components/ModalMotion.uvue";
-import { readPageTotal, mergePageItems, hasMorePageItems } from '../../../services/pagination.ts';
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import ModalMotion from '../../../components/ModalMotion.uvue';
+import { mergePageResult } from '../../../services/pagination.ts';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import AdaptiveModal from '../../../components/AdaptiveModal.uvue';
+import AppIcon from '../../../components/AppIcon.uvue';
+import CategoryField from '../../../components/CategoryField.uvue';
+import CategoryTabs from '../../../components/CategoryTabs.uvue';
+import ContentSkeleton from '../../../components/ContentSkeleton.uvue';
 import FormField from '../../../components/FormField.uvue';
 import FormActions from '../../../components/FormActions.uvue';
 import MobileButton from '../../../components/MobileButton.uvue';
 import ConfirmAction from '../../../components/ConfirmAction.uvue';
-import PageState from '../../../components/PageState.uvue';
+import FormSkeleton from '../../../components/FormSkeleton.uvue';
+import LoadingIndicator from '../../../components/LoadingIndicator.uvue';
 import LoadMore from '../../../components/LoadMore.uvue';
-import { themeClass } from '../../../services/theme.ts';
-import { fetchDictionary } from '../services/finance.ts';
-import { getExpenseDevice, searchDevices, bindExpenseDevice, createExpenseDevice, unbindExpenseDevice } from '../services/expense-device.ts';
-const modalMotion0 = ref<{ close: () => void } | null>(null);
+import ExpenseDeviceCover from './ExpenseDeviceCover.uvue';
+import type { DeviceVO, ExpenseDeviceContextVO, UserDictDataVO } from '../../../services/api-payload.ts';
+import { isDark, themeClass, themePalette } from '../../../services/theme.ts';
+import spacing from '../../../styles/spacing.json';
+import { searchDevices, bindExpenseDevice, createExpenseDevice, unbindExpenseDevice } from '../services/expense-device.ts';
+const modal = ref<{ close: () => void } | null>(null);
+defineExpose({ close: () => modal.value?.close() });
 
-
-const props = defineProps<{ expenseId?: string; expenseDraft?: Record<string, any>; selection?: any }>();
-const emit = defineEmits(['close', 'updated', 'staged']);
-const mode = ref('已有设备'), current = ref<any>(null), draft = ref<any>({});
-const selectedId = ref(''), keyword = ref(''), types = ref<any[]>([]);
+const props = defineProps<{
+  expenseId?: string;
+  expenseDraft: Record<string, any>;
+  context: ExpenseDeviceContextVO | null;
+  types: UserDictDataVO[] | null;
+  loadError: string;
+}>();
+const emit = defineEmits(['close', 'updated', 'staged', 'retry']);
+const modes = [{ label: '已有设备' }, { label: '新建设备' }];
+const mode = ref(props.expenseDraft.newDevice ? 1 : 0);
+const existing = computed(() => mode.value === 0);
+const current = ref<any>(null), draft = ref<any>({});
+const linked = computed(() => !!props.expenseId && !!current.value);
+const keyword = ref('');
 const selectedDevice = ref<any>(null);
-const loading = ref(false), ready = ref(false), saving = ref(false), error = ref(''), saveError = ref('');
-const choices = ref<any[]>([]), choicesBusy = ref(false), choicesError = ref(''), total = ref<number | null>(null), choicesEnded = ref(false);
-let alive = true, sequence = 0, page = 0, searchName = '', retryReset = true;
-onUnmounted(() => { alive = false; sequence++; });
-const typeName = computed({
-  get: () => types.value.find(item => String(item.id) === draft.value.type)?.dictLabel || '未分类',
-  set: value => { draft.value.type = String(types.value.find(item => item.dictLabel === value)?.id || ''); },
+const selectedId = computed(() => selectedDevice.value?.id || '');
+const ready = ref(false), saving = ref(false), saveError = ref('');
+const choices = ref<any[]>([]), choicesBusy = ref(false), choicesError = ref(''), hasMoreChoices = ref(false);
+const categories = computed(() => Object.fromEntries((props.types || []).map(type => [type.id, type])));
+const deviceRows = computed(() => {
+  let items = choices.value;
+  // 已关联设备可能不在第一页。只在未筛选时置顶，且不参与接口分页计数。
+  if (current.value && !keyword.value.trim()) {
+    const id = current.value.id;
+    items = [items.find(item => item.id === id) || current.value, ...items.filter(item => item.id !== id)];
+  }
+  return items;
 });
+// 保持输入时的搜索栏和底部操作位置，短列表按未筛选的行数收缩。
+const maxRows = 7;
+const visibleRows = ref(maxRows);
+const panelHeight = computed(() => spacing.modal * 3 + spacing.controlMin * 3 + spacing.inline * 2
+  + visibleRows.value * (spacing.controlMin + spacing.inline * 2));
+watch(choicesBusy, busy => {
+  if (busy || keyword.value.trim()) return;
+  const rows = deviceRows.value.length + (choicesError.value ? 2 : 0);
+  visibleRows.value = Math.max(1, Math.min(maxRows, rows));
+});
+let alive = true, sequence = 0, page = 0, searchName = '', retryReset = true;
+let searchTimer: ReturnType<typeof setTimeout>;
+onUnmounted(() => { alive = false; sequence++; clearTimeout(searchTimer); });
+watch(() => keyword.value.trim(), term => {
+  // 防抖等待期间就作废上次查询，避免旧结果仍能被点选或触发下一页。
+  clearTimeout(searchTimer);
+  sequence++;
+  choices.value = [];
+  choicesError.value = '';
+  choicesBusy.value = true;
+  if (term) searchTimer = setTimeout(() => loadChoices(true), 250);
+  else void loadChoices(true);
+});
+function switchMode(index: number) {
+  if (saving.value || linked.value || mode.value === index) return;
+  saveError.value = '';
+  mode.value = index;
+  if (existing.value && !page && !choicesBusy.value && !choicesError.value) void loadChoices(true);
+}
 async function loadChoices(reset = false) {
-  if (!reset && (choicesBusy.value || choicesError.value || !hasMorePageItems(choices.value.length, total.value, choicesEnded.value))) return;
+  if (!ready.value || (!reset && (choicesBusy.value || choicesError.value || !hasMoreChoices.value))) return;
   retryReset = reset;
-  const stamp = ++sequence, next = reset ? 1 : page + 1;
+  const stamp = ++sequence;
+  let next = reset ? 1 : page + 1;
   if (reset) searchName = keyword.value.trim();
   choicesBusy.value = true; choicesError.value = '';
   try {
-    const result = await searchDevices(next, searchName);
-    if (!alive || stamp !== sequence) return;
-    const nextTotal = readPageTotal(result.total);
-    const nextChoices = mergePageItems(reset ? [] : choices.value, result.items);
-    choices.value = nextChoices;
-    total.value = nextTotal;
-    choicesEnded.value = result.items.length === 0;
-    page = next;
+    do {
+      const result = await searchDevices(next, searchName);
+      if (!alive || stamp !== sequence) return;
+      const merged = mergePageResult(next === 1 ? [] : choices.value, result);
+      choices.value = merged.items;
+      hasMoreChoices.value = merged.hasMore;
+      page = next++;
+      retryReset = false;
+      // 刚好填满弹窗也无法触底。补到列表能滚动即可，无需填满整个屏幕。
+    } while (hasMoreChoices.value && choices.value.length <= maxRows);
   } catch (e) { if (alive && stamp === sequence) choicesError.value = e.message; }
   finally { if (alive && stamp === sequence) choicesBusy.value = false; }
 }
 function retryChoices() { choicesError.value = ''; void loadChoices(retryReset); }
-async function initialize() {
-  loading.value = true; error.value = '';
-  try {
-    const [context, dictionary] = await Promise.all([
-      props.expenseId ? getExpenseDevice(props.expenseId) : Promise.resolve(draftContext()),
-      fetchDictionary('device_type'),
-    ]);
-    if (!alive) return;
-    current.value = context.device;
-    selectedId.value = context.device?.id || '';
-    selectedDevice.value = context.device;
-    mode.value = props.selection?.newDevice ? '新建设备' : '已有设备';
-    draft.value = { ...context.defaults, purchasePrice: context.defaults.purchasePrice == null ? '' : String(context.defaults.purchasePrice),
-      name: context.defaults.name || '', spec: context.defaults.spec || '', type: context.defaults.type || '', purchaseDate: context.defaults.purchaseDate || '',
-      purchasePlace: context.defaults.purchasePlace || '', remark: context.defaults.remark || '' };
-    types.value = dictionary.dictDetailList || [];
-    ready.value = true;
-    void loadChoices(true);
-  } catch (e) { if (alive) error.value = e.message; }
-  finally { if (alive) loading.value = false; }
-}
-function draftContext() {
-  const expense = props.expenseDraft || {};
+function draftDefaults() {
+  const expense = props.expenseDraft;
   const text = (value: any) => {
     const trimmed = String(value ?? '').trim();
     return trimmed && trimmed !== '/' ? trimmed.slice(0, 255) : '';
   };
-  return {
-    device: props.selection?.deviceId ? { id: props.selection.deviceId, name: props.selection.deviceName } : null,
-    defaults: props.selection?.newDevice || {
-      name: text(expense.expenseDesc) || text(expense.remark),
-      purchasePrice: expense.bookkeepingAmount === '' || expense.bookkeepingAmount == null ? null : Number(expense.bookkeepingAmount),
-      purchaseDate: expense.expenseTime?.slice(0, 10) || '',
-      purchasePlace: text(expense.counterparty), remark: text(expense.remark), status: '1',
-    },
+  return expense.newDevice || {
+    name: text(expense.expenseDesc) || text(expense.remark),
+    purchasePrice: expense.bookkeepingAmount === '' || expense.bookkeepingAmount == null ? null : Number(expense.bookkeepingAmount),
+    purchaseDate: expense.expenseTime?.slice(0, 10) || '',
+    purchasePlace: text(expense.counterparty), remark: text(expense.remark), status: '1',
   };
 }
-function selectDevice(item: any) { selectedId.value = item.id; selectedDevice.value = item; }
-function publish(device: any) {
-  emit('updated', { expenseId: props.expenseId, deviceId: device?.id || null, deviceName: device?.name || null });
+watch(() => [props.context, props.types], () => {
+  if (ready.value || !props.context || !props.types) return;
+  current.value = props.context.device;
+  selectedDevice.value = props.context.device;
+  const defaults = props.expenseId ? props.context.defaults || {} : draftDefaults();
+  draft.value = { ...defaults, purchasePrice: defaults.purchasePrice == null ? '' : String(defaults.purchasePrice),
+    name: defaults.name || '', spec: defaults.spec || '', type: defaults.type || '', purchaseDate: defaults.purchaseDate || '',
+    purchasePlace: defaults.purchasePlace || '', remark: defaults.remark || '' };
+  ready.value = true;
+  if (existing.value) void loadChoices(true);
+}, { immediate: true });
+function selectDevice(item: any) {
+  if (saving.value) return;
+  selectedDevice.value = item;
+  saveError.value = '';
+}
+function publish(device: DeviceVO | null) {
+  emit('updated', device);
   emit('close');
 }
 async function save() {
   if (saving.value || !ready.value) return;
   saveError.value = '';
-  if (mode.value === '已有设备' && !selectedId.value) { saveError.value = '请选择设备'; return; }
-  if (mode.value === '新建设备' && !draft.value.name.trim()) { saveError.value = '请填写设备名称'; return; }
+  if (existing.value && !selectedId.value) { saveError.value = '请选择设备'; return; }
+  if (!existing.value && !draft.value.name.trim()) { saveError.value = '请填写设备名称'; return; }
   const price = draft.value.purchasePrice === '' ? null : Number(draft.value.purchasePrice);
-  if (mode.value === '新建设备' && price != null && (!Number.isFinite(price) || price < 0 || price > 99999999.99 || !/^\d+(\.\d{1,2})?$/.test(draft.value.purchasePrice))) {
+  if (!existing.value && price != null && (!Number.isFinite(price) || price < 0 || price > 99999999.99 || !/^\d+(\.\d{1,2})?$/.test(draft.value.purchasePrice))) {
     saveError.value = '请填写有效的购买价格，最多两位小数'; return;
   }
   if (!props.expenseId) {
-    emit('staged', mode.value === '已有设备'
-      ? { deviceId: selectedId.value, newDevice: null, deviceName: selectedDevice.value.name }
-      : { deviceId: null, newDevice: { ...draft.value, name: draft.value.name.trim(), purchasePrice: price, purchaseDate: draft.value.purchaseDate || null }, deviceName: draft.value.name.trim() });
+    emit('staged', existing.value ? selectedDevice.value : null, existing.value ? null
+      : { ...draft.value, name: draft.value.name.trim(), purchasePrice: price, purchaseDate: draft.value.purchaseDate || null });
     emit('close');
     return;
   }
   saving.value = true;
   try {
-    const result = mode.value === '已有设备'
+    const result = existing.value
       ? await bindExpenseDevice(props.expenseId, selectedId.value)
       : await createExpenseDevice(props.expenseId, { ...draft.value, purchasePrice: price, purchaseDate: draft.value.purchaseDate || null });
     if (alive) publish(result);
@@ -123,64 +167,161 @@ async function unbind() {
     if (alive) publish(null);
   } finally { if (alive) saving.value = false; }
 }
-onMounted(initialize);
 </script>
 <template>
-  <ModalMotion><AdaptiveModal ref="modalMotion0" label="关联设备" :busy="saving" :max-width="520" show-close @close="emit('close')"
-    @reachbottom="mode === '已有设备' && loadChoices()">
-    <PageState :loading="loading" :error="error" @retry="initialize">
-      <view v-if="ready">
-        <FormField label="关联方式" kind="selector" v-model="mode" :disabled="saving"
-          :options="expenseId && current ? ['已有设备'] : ['已有设备', '新建设备']" />
-        <template v-if="mode === '已有设备'">
-          <text v-if="current" class="device-copy">当前：{{ current.name }}</text>
-          <view class="ui-toolbar">
-            <FormField label="搜索设备" placeholder="设备名称" compact stretch v-model="keyword" :disabled="saving" />
-            <MobileButton label="搜索设备" icon="ant-design:search-outlined" :loading="choicesBusy" :disabled="saving" @click="loadChoices(true)" />
+  <ModalMotion>
+    <AdaptiveModal ref="modal" label="关联设备" :busy="saving" :max-width="520" dense :show-close="!ready"
+      :fill="ready && existing" :fill-max-height="panelHeight"
+      :loading="!ready && !loadError" :load-error="loadError" :content-key="mode + ':' + saveError"
+      @close="emit('close')" @retry="emit('retry')">
+      <template #loading>
+        <FormSkeleton v-if="expenseDraft.newDevice" label="正在加载设备关联" :rows="['control', 'pair', 'pair', 'pair', 'textarea']" />
+        <template v-else>
+          <FormSkeleton label="正在加载设备关联" :rows="['control']" :actions="false" />
+          <ContentSkeleton class="ui-mt-sm" label="正在加载设备列表" compact :rows="maxRows - 1" />
+          <FormSkeleton :rows="[]" label="正在加载操作" />
+        </template>
+      </template>
+      <template v-if="ready">
+        <view class="device-header ui-row">
+          <template v-if="linked">
+            <text class="device-title" :class="themeClass('device-ink')">关联设备</text>
+            <text class="device-meta device-context" :class="themeClass('device-meta')" :max-lines="1" aria-live="polite">已选 {{ selectedDevice.name }}</text>
+          </template>
+          <view v-else class="device-modes">
+            <CategoryTabs :items="modes" :current="mode" variant="glass" :scrollable="false"
+              id-prefix="expense-device" label="关联方式" :disabled="saving" @change="switchMode" />
           </view>
-          <view v-for="item in choices" :key="item.id" class="device-choice">
-            <view class="device-description">
-              <text class="device-copy">{{ item.name }}</text>
-              <text class="device-meta" :class="themeClass('device-meta')">{{ [item.spec, item.purchaseDate].filter(Boolean).join(' · ') }}</text>
-            </view>
-            <MobileButton :label="'选择设备：' + item.name" :icon="selectedId === item.id ? 'ant-design:check-circle-outlined' : 'ant-design:border-outlined'"
-              :disabled="saving" variant="quiet" @click="selectDevice(item)" />
+          <MobileButton label="关闭" icon="lucide:x" variant="ghost" :disabled="saving" @click="modal?.close()" />
+        </view>
+        <template v-if="existing">
+          <view class="device-search" :class="themeClass('device-search')">
+            <LoadingIndicator v-if="choicesBusy && keyword.trim() && !choices.length" inline-ring label="正在搜索设备" />
+            <AppIcon v-else name="aio:search" :size="18" :color="themePalette().secondaryTextColor" />
+            <FormField v-model="keyword" label="搜索设备" placeholder="搜索设备名称" appearance="filled"
+              hide-label compact stretch :disabled="saving" />
+            <MobileButton v-if="keyword" label="清空搜索" icon="lucide:x" variant="ghost" :disabled="saving" @click="keyword = ''" />
           </view>
-          <text v-if="!choicesBusy && !choicesError && !choices.length" class="device-meta" :class="themeClass('device-meta')">暂无设备</text>
-          <LoadMore :loading="choicesBusy" :error="choicesError" :has-more="choicesBusy || !!choicesError || hasMorePageItems(choices.length, total, choicesEnded)" @load="retryChoices" />
+          <scroll-view :key="keyword.trim()" class="device-options" direction="vertical" scroll-y enhanced
+            :show-scrollbar="false" :aria-busy="choicesBusy" @scrolltolower="loadChoices()">
+            <ContentSkeleton v-if="choicesBusy && !keyword.trim() && !deviceRows.length" compact label="正在加载设备列表" :rows="Math.max(1, visibleRows - 1)" />
+            <button v-for="item in deviceRows" :key="item.id" hover-class="none" role="button"
+              class="device-choice" :class="{ 'device-picked': selectedId === item.id, 'device-picked-dark': isDark && selectedId === item.id }"
+              :aria-label="'选择设备：' + item.name" :aria-pressed="selectedId === item.id"
+              :aria-description="[item.spec, item.purchaseDate].filter(Boolean).join('，')" :disabled="saving" @click="selectDevice(item)">
+              <ExpenseDeviceCover :name="item.name" :file-id="item.fileId" :category="categories[item.type]" :selected="selectedId === item.id" />
+              <view class="device-description">
+                <text class="device-name" :class="themeClass('device-ink')" :max-lines="2">{{ item.name }}</text>
+                <text v-if="item.spec" class="device-meta device-spec" :class="themeClass('device-meta')" :max-lines="2">{{ item.spec }}</text>
+              </view>
+              <view v-if="item.purchaseDate || current?.id === item.id" class="device-info">
+                <text v-if="current?.id === item.id" class="device-current" :class="themeClass('device-current')">{{ expenseId ? '已关联' : '当前' }}</text>
+                <text v-if="item.purchaseDate" class="device-meta device-date" :class="themeClass('device-meta')">{{ item.purchaseDate }}</text>
+              </view>
+            </button>
+            <text v-if="!choicesBusy && !choicesError && !deviceRows.length" class="device-empty" :class="themeClass('device-meta')">
+              {{ keyword.trim() ? '未找到匹配的设备' : '暂无设备' }}
+            </text>
+            <LoadMore :loading="choicesBusy && !!choices.length" :error="choicesError" :has-more="choicesBusy || !!choicesError || hasMoreChoices" @load="retryChoices" />
+          </scroll-view>
         </template>
         <template v-else>
-          <FormField label="设备名称" display-label="名称" required v-model="draft.name" :disabled="saving" />
-          <FormField label="配置" v-model="draft.spec" :disabled="saving" />
-          <FormField label="设备类型" display-label="类型" kind="selector" :options="['未分类', ...types.map(item => item.dictLabel)]" v-model="typeName" :disabled="saving" />
-          <FormField label="购买价格" display-label="购入价" input-type="digit" v-model="draft.purchasePrice" :disabled="saving" />
-          <FormField label="购买日期" kind="date" v-model="draft.purchaseDate" :disabled="saving" />
-          <FormField label="购买地点" v-model="draft.purchasePlace" :disabled="saving" />
-          <FormField label="备注" kind="textarea" v-model="draft.remark" :disabled="saving" />
+          <view class="ui-field-row">
+            <FormField compact stretch label="设备名称" display-label="名称" required v-model="draft.name" :disabled="saving" />
+            <CategoryField compact stretch label="设备类型" display-label="类型" empty-label="未分类" :options="types || []" v-model="draft.type" :disabled="saving" />
+          </view>
+          <view class="ui-field-row">
+            <FormField compact stretch label="购买价格" display-label="购入价" input-type="digit" v-model="draft.purchasePrice" :disabled="saving" />
+            <FormField compact stretch label="购买日期" v-model="draft.purchaseDate" kind="date" :disabled="saving" />
+          </view>
+          <view class="ui-field-row">
+            <FormField compact stretch label="配置" v-model="draft.spec" :disabled="saving" />
+            <FormField compact stretch label="购买地点" v-model="draft.purchasePlace" :disabled="saving" />
+          </view>
+          <FormField compact label="备注" kind="textarea" textarea-size="compact" v-model="draft.remark" :disabled="saving" />
         </template>
-        <text v-if="saveError" role="alert" class="device-error">{{ saveError }}</text>
-      </view>
-    </PageState>
-    <FormActions>
-      <template v-if="current" #secondary>
-        <ConfirmAction label="解除设备关联" :action="unbind">
-          <template #default="{ open, busy }"><MobileButton label="解除设备关联" icon="ant-design:disconnect-outlined" danger :disabled="saving" :loading="busy" @click="open" /></template>
-        </ConfirmAction>
       </template>
-      <MobileButton label="取消" variant="quiet" :disabled="saving" @click="modalMotion0?.close()" />
-      <MobileButton label="保存" :loading="saving" :disabled="!ready" @click="save" />
-    </FormActions>
-  </AdaptiveModal></ModalMotion>
+      <template #footer>
+        <text v-if="saveError" role="alert" class="device-error" :class="themeClass('device-error')">{{ saveError }}</text>
+        <FormActions>
+          <template #secondary>
+            <ConfirmAction v-if="current && existing" label="解除设备关联" :message="'确定解除与「' + current.name + '」的关联？'" :action="unbind">
+              <template #default="{ open, busy }">
+                <MobileButton label="解除设备关联" icon="ant-design:disconnect-outlined" variant="ghost" danger :disabled="saving" :loading="busy" @click="open" />
+              </template>
+            </ConfirmAction>
+            <view v-if="existing && selectedDevice && !linked" class="device-summary" aria-live="polite">
+              <text class="device-meta" :class="themeClass('device-meta')">已选</text>
+              <text class="device-selection" :class="themeClass('device-ink')" :max-lines="1">{{ selectedDevice.name }}</text>
+            </view>
+          </template>
+          <MobileButton label="取消" variant="ghost" :disabled="saving" @click="modal?.close()" />
+          <MobileButton label="保存" :loading="saving" :disabled="!ready || (existing && !selectedId)" @click="save" />
+        </FormActions>
+      </template>
+    </AdaptiveModal>
+  </ModalMotion>
 </template>
 <style scoped lang="scss">
+@use '../../../styles/form-control' as form-control;
+@use '../../../styles/platform' as *;
 @use '../../../styles/spacing.scss';
 @use '../../../styles/spacing-tokens' as *;
 @use '../../../styles/typography' as *;
+@use '../../../styles/theme-tokens' as *;
 @use '../../../styles/text-colors' as *;
-.device-choice { display: flex; flex-direction: row; align-items: center; gap: $space-inline; padding: $space-inline 0; }
-.device-description { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: $space-detail; }
-.device-copy { @include type-style('body'); overflow-wrap: anywhere; }
-.device-meta { @include type-style('caption'); color: $text-secondary-light; overflow-wrap: anywhere; }
+
+.device-header { flex-shrink: 0; align-items: center; justify-content: space-between; margin-bottom: $space-inline; }
+.device-title { @include type-style('title'); color: $theme-navigation-light; flex-shrink: 0; }
+.device-context { flex: 1; min-width: 0; text-align: right; @include clamp-text(1); }
+.device-modes { flex: 1; min-width: 0; }
+.device-search {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-shrink: 0;
+  padding-left: $space-card;
+  border-radius: $space-controlMin * 0.5;
+  overflow: hidden;
+  background-color: form-control.$soft-light;
+}
+.device-search-dark { background-color: form-control.$soft-dark; }
+.device-options { flex: 1; height: 0; margin-top: $space-inline; }
+.device-choice {
+  @include button-background(transparent);
+  @include type-style('body');
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  box-sizing: border-box;
+  gap: $space-card;
+  width: 100%;
+  min-height: $space-controlMin + 2 * $space-inline;
+  margin: 0;
+  padding: $space-inline;
+  border: 0;
+  border-radius: 12px;
+  text-align: left;
+  @include borderless-button;
+}
+.device-picked { @include button-background(rgba($theme-accent-light, .08)); }
+.device-picked-dark { @include button-background(rgba($theme-accent-dark, .14)); }
+.device-description { flex: 1; min-width: 0; gap: $space-micro; }
+.device-name { @include type-style('card-title'); @include wrap-long-text; @include clamp-text(2); color: $theme-navigation-light; }
+.device-meta { @include type-style('caption'); color: $text-secondary-light; }
+.device-spec { @include wrap-long-text; @include clamp-text(2); }
+.device-info { flex-shrink: 0; align-items: flex-end; gap: $space-micro; }
+.device-current { @include type-style('caption-strong'); color: $theme-accent-light; }
+.device-current-dark { color: $theme-accent-dark; }
+.device-date { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.device-empty { @include type-style('body'); color: $text-secondary-light; text-align: center; padding: $space-modal 0; }
+.device-summary { flex: 1; width: 0; min-width: 0; }
+.device-selection { @include type-style('label-strong'); @include clamp-text(1); color: $theme-navigation-light; }
+.device-ink-dark { color: $theme-navigation-dark; }
 .device-meta-dark { color: $text-secondary-dark; }
-.device-error { @include type-style('body'); color: #dc5454; }
+.device-error { @include type-style('label'); color: #b74437; margin-bottom: $space-inline; }
+.device-error-dark { color: #ffb4a8; }
+/* #ifdef WEB */
+.device-choice:focus-visible { outline: $space-micro solid $theme-accent-light; outline-offset: -$space-micro; }
+/* #endif */
 </style>

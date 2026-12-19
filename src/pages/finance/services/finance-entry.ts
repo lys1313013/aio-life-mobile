@@ -1,26 +1,71 @@
 import { missingRequired } from '../../../services/form-required.ts';
 import { request } from '../../../services/api.ts'
 export function ledgerId(row: Record<string, any>): string { return typeof row.id === 'string' ? row.id : '' }
+function netAmount(draft: Record<string, any>) {
+  const gross = String(draft.transactionAmount ?? '').trim()
+  if (!gross) return ''
+  const cents = Math.round(Number(gross) * 100)
+  const returned = Math.round(Number(draft.refundAmount ?? 0) * 100)
+  if (!Number.isFinite(cents) || !Number.isFinite(returned)) return ''
+  return String((cents - returned) / 100)
+}
+
+export function updateExpenseAmount(draft: Record<string, any>, key: 'transactionAmount' | 'refundAmount', value: string) {
+  const current = String(draft.bookkeepingAmount ?? '').trim()
+  const previousNet = netAmount(draft)
+  draft[key] = value
+  if (!current || (previousNet !== '' && Number(current) === Number(previousNet))) {
+    draft.bookkeepingAmount = netAmount(draft)
+  }
+}
+
 export function ledgerPayload(kind: string, draft: Record<string, any>) {
   const amountKey = kind === 'income' ? 'grossAmount' : 'bookkeepingAmount'
-  const data = { ...draft, [amountKey]: Number(draft[amountKey]) }
+  const data: Record<string, any> = {
+    [amountKey]: Number(draft[amountKey]),
+    remark: draft.remark === '' ? null : draft.remark,
+  }
   if (!Number.isFinite(data[amountKey]) || missingRequired(kind, draft, amountKey)) throw new Error('请输入有效金额')
   if (kind === 'income') {
     if (missingRequired(kind, draft, 'incomeTypeId')) throw new Error('请选择收入类型')
     if (missingRequired(kind, draft, 'incomeDate')) throw new Error('请选择收入日期')
+    data.incomeDate = draft.incomeDate
+    data.incomeTypeId = draft.incomeTypeId
   } else {
+    data.expenseTime = draft.expenseTime
+    data.expenseTypeId = draft.expenseTypeId
+    data.payTypeId = draft.payTypeId
+    if (ledgerId(draft)) data.id = draft.id
+    else {
+      data.deviceId = draft.deviceId
+      data.newDevice = draft.newDevice
+    }
     if (draft.transactionAmount !== undefined) {
       const amount = draft.transactionAmount
       data.transactionAmount = amount == null || String(amount).trim() === '' ? null : Number(amount)
       if (data.transactionAmount != null && !Number.isFinite(data.transactionAmount)) throw new Error('请输入交易金额')
+    }
+    if (draft.refundAmount !== undefined) {
+      const refund = String(draft.refundAmount ?? '').trim()
+      if (refund && !/^(?:\d{1,8}(?:\.\d{0,2})?|\.\d{1,2})$/.test(refund)) throw new Error('请输入非负退款金额，最多两位小数')
+      if (Number(refund) > 0 && !(data.transactionAmount >= Number(refund))) throw new Error('请填写交易金额，退款金额不能超过交易金额')
+      data.refundAmount = refund ? Number(refund) : null
     }
     if (missingRequired(kind, draft, 'expenseTypeId') || missingRequired(kind, draft, 'payTypeId') || missingRequired(kind, draft, 'expenseTime')) throw new Error('请选择支出类型、支付方式和日期')
   }
   return data
 }
 export const fetchDictionary = (dictType: string) => request<{dictDetailList: any[]}>('/userDictType/getByDictType', 'GET', {dictType})
-export const saveLedger = async (kind: string, draft: Record<string, any>) => {
-  const data = ledgerPayload(kind, draft), id = ledgerId(draft)
+export const saveLedger = async (kind: string, draft: Record<string, any>) =>
+  submitLedger(kind, ledgerId(draft), ledgerPayload(kind, draft))
+
+// 支出写入只返回成功标志。回填实际提交的字段，保留列表中的交易单号等只读信息。
+export async function saveExpense(draft: Record<string, any>) {
+  const data = ledgerPayload('expense', draft)
+  await submitLedger('expense', ledgerId(draft), data)
+  return data
+}
+async function submitLedger(kind: string, id: string, data: Record<string, any>) {
   const result=await request('/' + kind + (kind === 'income' && id ? '/' + encodeURIComponent(id) : ''), id ? 'PUT' : 'POST', data)
   if(result===false)throw new Error('记录未保存，请重试')
   return result

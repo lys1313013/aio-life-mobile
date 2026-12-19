@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { useAppLayout } from '../../services/app-layout.ts'
+import spacing from '../../styles/spacing.json'
 const { appGridItem } = useAppLayout()
 
 import { computed, onUnmounted, ref } from "vue";
 import MobilePage from "../../components/MobilePage.uvue";
 import PageHeader from "../../components/PageHeader.uvue";
 import PageState from "../../components/PageState.uvue";
-import FormField from "../../components/FormField.uvue";
+import OverviewSummary from "./components/OverviewSummary.uvue";
 import AioChart from "../../components/AioChart.uvue";
+import BarChart from "../../components/BarChart.uvue";
 import MobileButton from "../../components/MobileButton.uvue";
 import FinanceLedger from "./components/FinanceLedger.uvue";
 import TypeDistribution from "./components/TypeDistribution.uvue";
@@ -80,8 +82,9 @@ useDomainPage(
   },
   { loading: () => loading.value, error: () => error.value, keys: () => ['income', 'expense', 'userDictData', 'userDictType'] },
 );
-function navigate(kind: string, create = false) { uni.navigateTo({ url: '/pages/finance/' + kind + (create ? '?create=1' : '') }) }
-function create() { uni.showActionSheet({ itemList: ['记支出', '记收入'], success: event => { if (alive) navigate(event.tapIndex === 0 ? 'expense' : 'income', true) } }) }
+function navigate(kind: 'income' | 'expense') {
+  uni.navigateTo({ url: '/pages/finance/' + kind })
+}
 const years = computed(() => [
   "全部",
   ...Array.from(
@@ -168,6 +171,7 @@ function categories(rows: any[]) {
 const incCategories = computed(() => categories(filteredIncome.value)),
   expCategories = computed(() => categories(filteredExpense.value));
 const comparisonMode = ref("收支");
+const showBalanceRate = computed(() => comparisonMode.value === "结余率");
 const comparisonRows = computed(() =>
   year.value === "全部" ? annual.value : months.value,
 );
@@ -178,7 +182,7 @@ const trendAxisLabels = computed(() => comparisonRows.value.map((row) =>
 const comparisonTitle = computed(
   () =>
     (year.value === "全部" ? "年度" : "月度") +
-    (comparisonMode.value === "收支" ? "收支对比" : "结余率"),
+    (showBalanceRate.value ? "结余率" : "收支对比"),
 );
 const colors = { income: "#269b72", expense: "#df6573", balance: "#5589e8" };
 function money(value: number) {
@@ -234,24 +238,15 @@ const categoryGroups = computed(() => [
       load();
     "
   >
-    <PageHeader title="财务概览" back :content-min-width="80" :actions-min-width="132" compact-actions @back="uni.navigateBack()">
-      <template #actions><view class="finance-actions"><MobileButton label="收入" variant="quiet" @click="navigate('income')" /><MobileButton label="支出" variant="quiet" @click="navigate('expense')" /><MobileButton label="记一笔" icon="ant-design:plus-outlined" @click="create" /></view></template>
+    <PageHeader title="财务概览" back :content-min-width="80" :actions-min-width="spacing.controlMin * 2 + spacing.inline" compact-actions @back="uni.navigateBack()">
+      <template #actions>
+        <view class="finance-actions">
+          <MobileButton label="收入" variant="quiet" @click="navigate('income')" />
+          <MobileButton label="支出" variant="quiet" @click="navigate('expense')" />
+        </view>
+      </template>
     </PageHeader>
     <view class="body ui-page-body" :class="themeClass('body')">
-      <view class="overview-filter ui-toolbar">
-        <text class="muted" :class="themeClass('muted')">统计年份</text>
-        <view class="year-field">
-          <FormField
-            compact
-            stretch
-            hide-label
-            label="年份"
-            kind="selector"
-            :options="years"
-            v-model="year"
-          />
-        </view>
-      </view>
       <PageState
         skeleton="overview"
         :loading="loading"
@@ -262,37 +257,13 @@ const categoryGroups = computed(() => [
         @retry="load"
       >
         <template #loading>
-          <view class="metrics ui-section finance-overview-loading">
-            <view v-for="metric in metrics" :key="metric.label" class="summary-card" :class="themeClass('summary-card')" :style="appGridItem(2, 'inline', [[700, 4]], false)">
-              <text class="muted" :class="themeClass('muted')">{{ metric.label }}</text>
-              <view class="summary-value">
-                <view class="summary-skeleton" :class="themeClass('summary-skeleton')" role="status" :aria-label="'正在加载' + metric.label" aria-live="polite">
-                  <view class="summary-shimmer" :class="themeClass('summary-shimmer')" aria-hidden="true" />
-                </view>
-              </view>
-            </view>
-          </view>
+          <OverviewSummary loading :metrics="metrics" :year="year" :years="years" />
           <view class="chart-grid">
             <AioChart v-for="label in ['年度收支趋势', '累计结余趋势']" :key="label" :style="appGridItem(1, 'section', [[700, 2]], false)" loading compact hide-period-selector :label="label" :labels="[]" :series="[]" unit="元" />
           </view>
         </template>
         <template v-if="income.length || expense.length">
-          <view class="metrics ui-section">
-            <view :style="appGridItem(2, 'inline', [[700, 4]], false)"
-              v-for="metric in metrics"
-              :key="metric.label"
-              class="summary-card"
-              :class="themeClass('summary-card')"
-            >
-              <text class="muted" :class="themeClass('muted')">{{
-                metric.label
-              }}</text>
-              <view class="summary-value">
-                <text class="summary-number" :style="{ color: metric.color }">{{ metric.value }}</text
-                ><text class="summary-unit" :style="{ color: metric.color }">{{ metric.unit }}</text>
-              </view>
-            </view>
-          </view>
+          <OverviewSummary v-model:year="year" :years="years" :metrics="metrics" :reserve-action="loading || !!error" />
           <view class="chart-grid">
             <AioChart :style="appGridItem(1, 'section', [[700, 2]], false)"
               compact
@@ -366,16 +337,14 @@ const categoryGroups = computed(() => [
             show-cumulative
           />
           <view class="chart-grid">
-          <AioChart :style="appGridItem(1, 'section', [[700, 2]], false)"
+          <BarChart :style="appGridItem(1, 'section', [[700, 2]], false)"
             :key="comparisonMode + year"
-            compact
             :label="comparisonTitle"
-            kind="bar"
-            selectable
+            :variant="showBalanceRate ? 'values' : 'comparison'"
             :labels="comparisonRows.map((row) => row.key)"
             :x-labels="trendAxisLabels"
             :series="
-              comparisonMode === '收支'
+              !showBalanceRate
                 ? [
                     {
                       name: '收入',
@@ -405,7 +374,7 @@ const categoryGroups = computed(() => [
                     },
                   ]
             "
-            :unit="comparisonMode === '收支' ? '元' : '%'"
+            :unit="showBalanceRate ? '%' : '元'"
           >
             <template #actions>
               <view class="comparison-tabs">
@@ -419,7 +388,7 @@ const categoryGroups = computed(() => [
                 />
               </view>
             </template>
-          </AioChart>
+          </BarChart>
           <TypeDistribution :style="appGridItem(1, 'section', [[700, 2]], false)"
             class="category-panel"
             :label="year === '全部' ? '每年结余占比' : '每月结余占比'"
@@ -439,13 +408,8 @@ const categoryGroups = computed(() => [
   </MobilePage>
 </template>
 <style scoped lang="scss">
-@use '../../styles/typography' as *;
-@use "../../styles/text-colors" as *;
-@use "../../styles/theme-tokens" as *;
 @use "../../styles/spacing.scss";
 @use "../../styles/spacing-tokens" as *;
-@use "../../styles/skeleton";
-@include type-utilities('label');
 
 .finance-actions { flex-direction: row; justify-content: flex-end; gap: $space-inline; }
 .body {
@@ -453,75 +417,6 @@ const categoryGroups = computed(() => [
 }
 .body-dark {
   color: #e7e9ee;
-}
-.overview-filter {
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: $space-section;
-}
-.year-field {
-  width: 132px;
-}
-.muted {
-  @include type-style('caption');
-  color: $text-secondary-light;
-}
-.muted-dark {
-  color: $text-secondary-dark;
-}
-.metrics {
-
-/* #ifndef APP */
-display: grid;
-/* #endif */
-/* #ifdef APP */
-display: flex; flex-direction: row; flex-wrap: wrap; justify-content: space-between;
-/* #endif */
-
-/* #ifndef APP */
-grid-template-columns: repeat(2, minmax(0, 1fr));
-/* #endif */
-
-  gap: $space-inline;
-}
-.summary-card {
-  min-width: 0;
-  padding: $space-card;
-  border-radius: 14px;
-  background-color: $theme-surface-light;
-}
-.summary-card-dark {
-  background-color: $theme-surface-dark;
-}
-.summary-value {
-  display: flex;
-  flex-direction: row;
-  min-height: type-line('metric-compact');
-
-/* #ifndef APP */
-align-items: baseline;
-/* #endif */
-/* #ifdef APP */
-align-items: flex-end;
-/* #endif */
-
-  flex-wrap: wrap;
-  gap: $space-detail;
-  margin-top: $space-inline;
-}
-.summary-skeleton { @include skeleton.metric('metric-compact', $space-section * 6); }
-.summary-skeleton-dark { @include skeleton.dark; }
-.summary-shimmer { @include skeleton.sweep; }
-.summary-shimmer-dark { @include skeleton.sweep-dark; }
-@include skeleton.sweep-motion('.summary-shimmer');
-.summary-number {
-  @include type-style('metric-compact');
-
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-.summary-unit {
-  @include type-style('badge');
 }
 .chart-grid {
 
@@ -547,22 +442,7 @@ grid-template-columns: minmax(0, 1fr);
   flex-direction: row;
   gap: $space-detail;
 }
-@media (max-width: 360px) {
-  .summary-number {
-    @include type-style('metric-compact');
-  }
-}
 @media (min-width: 700px) {
-  .metrics {
-
-/* #ifndef APP */
-grid-template-columns: repeat(4, minmax(0, 1fr));
-/* #endif */
-
-  }
-  .summary-number {
-    @include type-style('metric-compact');
-  }
   .chart-grid {
 
 /* #ifndef APP */

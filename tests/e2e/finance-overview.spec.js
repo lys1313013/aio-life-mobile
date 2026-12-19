@@ -1,5 +1,5 @@
+const { selectOption } = require('./support/select-option');
 const { test, expect } = require('./support/test');
-const { picker } = require('./qa-domains-ui');
 const { pullDown } = require('./gestures');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -42,12 +42,17 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']
     const pending = gate();
     try {
       const state = await setup(page, apiMock, { theme, pending });
-      const metrics = page.locator('.metrics');
+      const metrics = page.getByRole('region', { name: '收支汇总', exact: true });
+      const year = metrics.locator('uni-picker[aria-label="年份"]');
       await expect(page.getByRole('status', { name: '正在加载总收入', exact: true })).toHaveClass(/\bsummary-skeleton\b/);
+      await expect(year).toHaveAttribute('aria-disabled', 'true');
       const before = await metrics.boundingBox();
       await metrics.screenshot({ path: info.outputPath('finance-metrics-loading.png') });
       pending.release();
       await expect(page.locator('.summary-number')).toHaveText(['6,000.00', '1,200.00', '4,800.00', '80.0']);
+      await expect(year).toHaveAttribute('aria-disabled', 'false');
+      await expect(year.locator('.form-field-picker-value')).toHaveText('全部年份');
+      expect((await year.boundingBox()).height).toBeGreaterThanOrEqual(44);
       expect(Math.abs((await metrics.boundingBox()).height - before.height)).toBeLessThanOrEqual(2);
       await expect(page.getByRole('figure', { name: '年度收支趋势', exact: true })).toBeVisible();
       await expect(page.getByRole('figure', { name: '累计结余趋势', exact: true })).toBeAttached();
@@ -58,9 +63,50 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']
       await expect(page.locator('[aria-label="收支首页卡片"]')).toHaveCount(0);
       const folder = path.resolve('artifacts/finance-overview'); fs.mkdirSync(folder, { recursive: true });
       await page.screenshot({ path: path.join(folder, `statistics-${width}-${theme}.png`), fullPage: true });
-      await picker(page, '年份', '2026');
+      const annualComparison = page.getByRole('figure', { name: '年度收支对比', exact: true });
+      await expect(annualComparison.locator('.mini-chart-values, .chart-selected-label')).toHaveCount(0);
+      await expect(annualComparison.locator('.chart-extreme-label')).toHaveText(['1000', '5000', '400', '800', '600', '4200']);
+      await expect(annualComparison.locator('.chart-bar-animated')).toHaveCount(6);
+      const annualTip = annualComparison.getByRole('tooltip');
+      await annualComparison.getByRole('slider').press('ArrowLeft');
+      await expect(annualTip.locator('.chart-category-total')).toHaveText('2025');
+      await expect(annualTip.locator('.chart-category-row')).toHaveText(['收入 1,000.00元', '支出 400.00元', '结余 600.00元']);
+      await annualComparison.getByRole('slider').press('ArrowRight');
+      await expect(annualTip.locator('.chart-category-total')).toHaveText('2026');
+      await expect(annualTip.locator('.chart-category-row')).toHaveText(['收入 5,000.00元', '支出 800.00元', '结余 4,200.00元']);
+      await annualComparison.getByRole('button', { name: '结余', exact: true }).click();
+      await expect(annualTip).toHaveCount(0);
+      await expect(annualComparison.locator('.chart-extreme-label')).toHaveText(['1000', '5000', '400', '800']);
+      await annualComparison.getByRole('slider').press('ArrowRight');
+      await expect(annualTip.locator('.chart-category-row')).toHaveText(['收入 5,000.00元', '支出 800.00元']);
+      await annualComparison.getByRole('button', { name: '结余率', exact: true }).click();
+      const annualRate = page.getByRole('figure', { name: '年度结余率', exact: true });
+      await expect(annualRate.locator('.chart-extreme-label')).toHaveText(['60.0%', '84.0%']);
+      await expect(annualRate.locator('.mini-chart-values, .chart-selected-label, .chart-unit')).toHaveCount(0);
+      await expect(annualRate.locator('.chart-bar-animated')).toHaveCount(2);
+      await annualRate.getByRole('slider').press('ArrowLeft');
+      await expect(annualRate.getByRole('tooltip')).toHaveText('60.0%');
+      await expect(annualRate.locator('.chart-extreme-label')).toHaveText(['84.0%']);
+      await annualRate.getByRole('slider').press('Escape');
+      await expect(annualRate.locator('.chart-extreme-label')).toHaveText(['60.0%', '84.0%']);
+      await selectOption(page, metrics, '年份', '2026');
       await expect(page.locator('.summary-number')).toHaveText(['5,000.00', '800.00', '4,200.00', '84.0']);
       await expect(page.getByRole('figure', { name: '月度收支趋势', exact: true })).toBeVisible();
+      const monthlyRate = page.getByRole('figure', { name: '月度结余率', exact: true });
+      await expect(monthlyRate.locator('.chart-extreme-label')).toHaveText(['75.0%', '90.0%']);
+      await expect(monthlyRate.locator('.mini-chart-values, .chart-selected-label')).toHaveCount(0);
+      await monthlyRate.getByRole('button', { name: '收支', exact: true }).click();
+      const monthlyComparison = page.getByRole('figure', { name: '月度收支对比', exact: true });
+      await expect(monthlyComparison.locator('.mini-chart-values, .chart-selected-label')).toHaveCount(0);
+      await expect(monthlyComparison.locator('.chart-x-label')).toHaveText(['01', '02']);
+      await expect(monthlyComparison.locator('.chart-extreme-label')).toHaveText(['2000', '3000', '500', '300', '1500', '2700']);
+      const monthlyPlot = monthlyComparison.getByRole('slider');
+      const box = await monthlyPlot.boundingBox();
+      await monthlyPlot.click({ position: { x: box.width * 0.75, y: box.height / 2 } });
+      const monthlyTip = monthlyComparison.getByRole('tooltip');
+      await expect(monthlyTip.locator('.chart-category-total')).toHaveText('2026-02');
+      await expect(monthlyTip.locator('.chart-category-row')).toHaveText(['收入 3,000.00元', '支出 300.00元', '结余 2,700.00元']);
+      await monthlyPlot.press('Escape');
       const detail = page.getByRole('region', { name: '月度明细', exact: true });
       await detail.scrollIntoViewIfNeeded();
       await expect(detail).toContainText('2026-02');
@@ -68,6 +114,9 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']
       await expect(detail).toContainText('所选范围累计结余');
       await page.screenshot({ path: path.join(folder, `statistics-detail-${width}-${theme}.png`), fullPage: true });
       expect(await page.locator('.ui-page-body').evaluate(el => el.scrollWidth > el.clientWidth + 1)).toBe(false);
+      await selectOption(page, metrics, '年份', '全部年份');
+      await expect(metrics.locator('.summary-number')).toHaveText(['6,000.00', '1,200.00', '4,800.00', '80.0']);
+      await expect(page.getByRole('region', { name: '年度明细', exact: true })).toBeVisible();
       expect(state.calls.sort()).toEqual(['/api/expense/statisticsByMonth', '/api/income/statisticsByMonth']);
     } finally { pending.release(); }
   });
@@ -78,6 +127,7 @@ test('概览失败重试、空态刷新和已有统计刷新保持内容', async
   state.fail = false;
   await page.getByRole('button', { name: '重试', exact: true }).click();
   await expect(page.getByText('暂无收支记录', { exact: true })).toBeVisible();
+  await expect(page.locator('uni-picker[aria-label="年份"]')).toHaveCount(0);
   const pending = gate(); state.pending = pending;
   try {
     await pullDown(page, '.mobile-page-scroll');
@@ -100,11 +150,15 @@ test('概览失败重试、空态刷新和已有统计刷新保持内容', async
     await expect(page.getByRole('alert')).toHaveCount(0);
   } finally { pending.release(); state.pending?.release(); }
 });
-test('概览保留收入支出导航与记一笔入口', async ({ page, apiMock }) => {
-  await setup(page, apiMock);
-  await expect(page.locator('.summary-number').first()).toHaveText('6,000.00');
-  await page.getByRole('button', { name: '记一笔', exact: true }).click();
-  await page.getByText('记收入', { exact: true }).click();
-  await expect(page).toHaveURL(/income\?create=1/);
-  await expect(page.getByRole('dialog')).toBeVisible();
-});
+for (const [kind, label] of [['income', '收入'], ['expense', '支出']]) {
+  test(`概览不显示记一笔，可进入${label}页新增记录`, async ({ page, apiMock }) => {
+    await setup(page, apiMock);
+    await expect(page.locator('.summary-number').first()).toHaveText('6,000.00');
+    const actions = page.locator('.finance-actions');
+    await expect(actions.getByRole('button')).toHaveCount(2);
+    await actions.getByRole('button', { name: label, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/pages/finance/${kind}$`));
+    await page.getByRole('button', { name: '新增', exact: true }).click();
+    await expect(kind === 'expense' ? page.getByRole('region', { name: '新增支出', exact: true }) : page.getByRole('dialog', { name: '编辑收入', exact: true })).toBeVisible();
+  });
+}

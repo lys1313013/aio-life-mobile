@@ -41,7 +41,7 @@ function choose() {
           <LoadingIndicator inline-ring neutral label="正在加载默认类型" />
         </view>
         <FormField v-else compact hide-label label="默认类型" kind="dialog" :model-value="typeLabel"
-          :disabled="unavailable" :expanded="choosingType" @open="emit('chooseType')" />
+          :dialog-locked="unavailable" :expanded="choosingType" @open="emit('chooseType')" />
       </view>
     </view>
   </view>

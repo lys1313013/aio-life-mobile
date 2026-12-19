@@ -7,6 +7,7 @@ import WeixinModalBackGuard from '../../components/WeixinModalBackGuard.uvue';
 import { onBackPress } from '@dcloudio/uni-app';
 // #endif
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
+import CategoryField from '../../components/CategoryField.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import DictTypePicker from '../../components/DictTypePicker.uvue';
 import FilterSheet from '../../components/FilterSheet.uvue';
@@ -37,9 +38,7 @@ import { billGroups, billIssues, billMoney, billStatistics, billSummary, billTyp
 
 const types = ref<BillOption[]>([]);
 const payments = ref<BillOption[]>([]);
-const typeLabels = computed(() => types.value.map(item => item.dictLabel));
-const payLabels = computed(() => payments.value.map(item => item.dictLabel));
-const defaultTypeOptions = computed(() => billTypeOptions(types.value));
+const typeOptions = computed(() => billTypeOptions(types.value));
 const defaultTypeId = ref('');
 const defaultType = computed(() => types.value.find(item => item.id === defaultTypeId.value));
 const choosingType = ref(false);
@@ -63,7 +62,7 @@ const reading = computed(() => filePhase.value !== 'idle');
 const submitting = ref(false);
 const busy = computed(() => reading.value || submitting.value);
 const filtersOpen = ref(false);
-const defaultFilters = { category: '全部', sort: '日期降序' };
+const defaultFilters = { category: '', sort: '日期降序' };
 const filters = ref({ ...defaultFilters });
 const filterDraft = ref({ ...defaultFilters });
 const summary = computed(() => billSummary(rows.value));
@@ -93,9 +92,8 @@ const selected = ref<number[]>([]);
 const selectedAmount = computed(() => billMoney(selected.value.reduce((sum, index) =>
   sum + Math.round(rows.value[index].bookkeepingAmount * 100), 0) / 100));
 const batchOpen = ref(false);
-const unchanged = '不修改';
-const batchType = ref(unchanged);
-const batchPay = ref(unchanged);
+const batchTypeId = ref('');
+const batchPayId = ref('');
 const editing = ref(false);
 const draftErrors = ref<Record<string, string>>({});
 const draft = ref<any>({});
@@ -116,8 +114,8 @@ function exitSelection() {
   multi.value = false;
   selected.value = [];
   batchOpen.value = false;
-  batchType.value = unchanged;
-  batchPay.value = unchanged;
+  batchTypeId.value = '';
+  batchPayId.value = '';
 }
 function selectDefaultType(id: string) {
   defaultTypeId.value = id;
@@ -284,11 +282,9 @@ function applyFilters() {
   filtersOpen.value = false;
   returnToTop();
 }
-function showDetails(category?: string) {
-  if (category) {
-    review.value = false;
-    filters.value.category = category;
-  }
+function showDetails(category: string) {
+  review.value = false;
+  filters.value.category = category;
   statsOpen.value = false;
   returnToTop();
 }
@@ -313,16 +309,14 @@ function toggleVisible() {
   selected.value = allVisibleSelected.value ? [] : [...visibleIndices.value];
 }
 function openBatch() {
-  batchType.value = unchanged;
-  batchPay.value = unchanged;
+  batchTypeId.value = '';
+  batchPayId.value = '';
   batchOpen.value = true;
 }
 function batch() {
-  const expenseTypeId = batchType.value === unchanged ? '' : types.value.find(item => item.dictLabel === batchType.value)?.id;
-  const payTypeId = batchPay.value === unchanged ? '' : payments.value.find(item => item.dictLabel === batchPay.value)?.id;
   for (const index of selected.value) {
-    if (expenseTypeId) rows.value[index].expenseTypeId = expenseTypeId;
-    if (payTypeId) rows.value[index].payTypeId = payTypeId;
+    if (batchTypeId.value) rows.value[index].expenseTypeId = batchTypeId.value;
+    if (batchPayId.value) rows.value[index].payTypeId = batchPayId.value;
   }
   importError.value = '';
   exitSelection();
@@ -334,25 +328,17 @@ function remove(indices: number[]) {
   exitSelection();
   importError.value = '';
   if (!rows.value.length) setPreview([]);
-  else if (filters.value.category !== '全部' && !summary.value.categories.includes(filters.value.category)) showDetails('全部');
+  else if (filters.value.category && !summary.value.categories.includes(filters.value.category)) showDetails('');
 }
 async function removeSelected() { remove(selected.value); }
 async function removeDraft() { remove([editIndex.value]); }
-const draftType = computed({
-  get: () => types.value.find(item => item.id === draft.value.expenseTypeId)?.dictLabel || '',
-  set: value => { draft.value.expenseTypeId = types.value.find(item => item.dictLabel === value)?.id || ''; },
-});
-const draftPay = computed({
-  get: () => payments.value.find(item => item.id === draft.value.payTypeId)?.dictLabel || '',
-  set: value => { draft.value.payTypeId = payments.value.find(item => item.dictLabel === value)?.id || ''; },
-});
 function saveRow() {
   const errors: Record<string, string> = {};
   for (const key of ['bookkeepingAmount', 'transactionAmount']) {
     if (!validBillAmount(String(draft.value[key]))) errors[key] = '请填写金额，最多两位小数';
   }
-  if (missingRequired('importExpense', draft.value, 'expenseTypeId') || !draftType.value) errors.expenseTypeId = '请选择类型';
-  if (missingRequired('importExpense', draft.value, 'payTypeId') || !draftPay.value) errors.payTypeId = '请选择支付方式';
+  if (missingRequired('importExpense', draft.value, 'expenseTypeId') || !types.value.some(item => item.id === draft.value.expenseTypeId)) errors.expenseTypeId = '请选择类型';
+  if (missingRequired('importExpense', draft.value, 'payTypeId') || !payments.value.some(item => item.id === draft.value.payTypeId)) errors.payTypeId = '请选择支付方式';
   const expenseTime = draft.value.expenseTime || billDateTime(draftDate.value + ' ' + draftTime.value);
   if (!expenseTime) {
     if (!draftDate.value) errors.date = '请选择日期';
@@ -401,23 +387,25 @@ async function submit() {
 <template>
   <MobilePage :refreshing="pullRefreshing" :refresh-disabled="busy || choosingType || cancelOpen" :scroll-top="scrollTop"
     @scroll="trackScroll" @refresh="initialize(true)">
-    <PageHeader :title="multi ? '已选 ' + selected.length + ' 笔' : '账单导入'"
-      :back="!multi" compact-actions
-      :content-min-width="multi ? spacing.controlMin * 2 : spacing.compactRowMin * 2"
-      :actions-min-width="showSource ? 0 : multi ? spacing.controlMin * 3 + spacing.modal : spacing.modalActionMin + spacing.inline"
-      @back="back">
-      <template #actions>
-        <!-- 微信会为具名插槽生成额外的 view，操作组需自行保持横排。 -->
-        <view v-if="multi" class="toolbar-actions">
-          <MobileButton label="批量编辑" icon="aio:edit-square" variant="ghost" :disabled="!selected.length" @click="openBatch" />
-          <ConfirmAction label="删除选中" :trigger-disabled="!selected.length" :action="removeSelected"
-            :message="'从预览中删除选中的 ' + selected.length + ' 笔记录？删除后将不再导入。'" />
-          <MobileButton label="取消" variant="ghost" @click="exitSelection" />
-        </view>
-        <MobileButton v-else-if="!showSource" compact variant="contrast" :loading="submitting" :disabled="initializing || reading"
-          :label="filtered && visibleIndices.length < rows.length ? '导入全部' : '确认导入'" @click="submit" />
-      </template>
-    </PageHeader>
+    <template #header>
+      <PageHeader :title="multi ? '已选 ' + selected.length + ' 笔' : '账单导入'"
+        :local-title="multi" :back="!multi" compact-actions
+        :content-min-width="multi ? spacing.controlMin * 2 : spacing.compactRowMin * 2"
+        :actions-min-width="showSource ? 0 : multi ? spacing.controlMin * 3 + spacing.modal : spacing.modalActionMin + spacing.inline"
+        @back="back">
+        <template #actions>
+          <!-- 微信会为具名插槽生成额外的 view，操作组需自行保持横排。 -->
+          <view v-if="multi" class="toolbar-actions">
+            <MobileButton navigation label="批量编辑" icon="lucide:square-pen" variant="ghost" :disabled="!selected.length" @click="openBatch" />
+            <ConfirmAction navigation label="删除选中" icon="lucide:trash-2" :trigger-disabled="!selected.length" :action="removeSelected"
+              :message="'从预览中删除选中的 ' + selected.length + ' 笔记录？删除后将不再导入。'" />
+            <MobileButton label="取消" variant="ghost" @click="exitSelection" />
+          </view>
+          <MobileButton v-else-if="!showSource" compact variant="contrast" :loading="submitting" :disabled="initializing || reading"
+            :label="filtered && visibleIndices.length < rows.length ? '导入全部' : '确认导入'" @click="submit" />
+        </template>
+      </PageHeader>
+    </template>
     <view class="ui-page-body">
       <PageState skeleton="form" :loading="initializing" :error="error" :has-content="ready"
         :show-refresh-indicator="!pullRefreshing" @retry="initialize()">
@@ -448,7 +436,7 @@ async function submit() {
             <view v-if="filtered" class="filtered ui-mb-sm" :class="themeClass('filtered')">
               <text class="filter-caption" :class="themeClass('filter-caption')">{{ issuesOnly ? '待处理' : filters.category }} · {{ visibleIndices.length }} 笔</text>
               <MobileButton v-if="!multi" :label="issuesOnly ? '查看全部明细' : '清除分类筛选'" icon="ant-design:close-outlined" variant="ghost"
-                :disabled="busy" @click="showDetails('全部')" />
+                :disabled="busy" @click="showDetails('')" />
             </view>
             <BillPreviewList :groups="groups" :selected="selected" :selecting="multi" :disabled="busy" @activate="activate" />
           </view>
@@ -474,23 +462,24 @@ async function submit() {
         </AdaptiveModal>
       </ModalMotion>
       <ModalMotion>
-        <DictTypePicker v-if="choosingType" label="默认类型" :types="defaultTypeOptions" :selected-id="defaultTypeId"
+        <DictTypePicker v-if="choosingType" label="默认类型" :types="typeOptions" :selected-id="defaultTypeId"
           @select="selectDefaultType" @close="choosingType = false" />
       </ModalMotion>
     </template>
     <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
-      <FormField label="原交易分类" kind="selector" :options="['全部', ...summary.categories]" v-model="filterDraft.category" />
+      <CategoryField label="原交易分类" :options="summary.categories" v-model="filterDraft.category"
+        :empty-label="summary.categories.includes('全部') ? '全部分类' : '全部'" />
       <FormField label="排序" kind="selector" :options="['日期降序', '金额降序']" v-model="filterDraft.sort" />
     </FilterSheet>
     <ModalMotion>
       <AdaptiveModal v-if="batchOpen" ref="batchModal" dense label="批量编辑" :max-width="480" @close="batchOpen = false">
         <text class="heading ui-mb-section" :class="themeClass('ink')">批量编辑 · {{ selected.length }} 笔</text>
-        <FormField label="批量类型" kind="selector" :options="[unchanged, ...typeLabels]" v-model="batchType" />
-        <FormField compact label="批量支付方式" kind="selector" :options="[unchanged, ...payLabels]" v-model="batchPay" />
+        <CategoryField label="批量类型" :options="typeOptions" empty-label="不修改" v-model="batchTypeId" />
+        <CategoryField compact label="批量支付方式" :options="payments" empty-label="不修改" v-model="batchPayId" />
         <template #footer>
           <FormActions>
             <MobileButton label="取消" variant="quiet" @click="batchModal?.close()" />
-            <MobileButton label="应用" :disabled="batchType === unchanged && batchPay === unchanged" @click="batch" />
+            <MobileButton label="应用" :disabled="!batchTypeId && !batchPayId" @click="batch" />
           </FormActions>
         </template>
       </AdaptiveModal>
@@ -509,10 +498,10 @@ async function submit() {
           <FormField compact stretch label="交易金额" input-type="digit" v-model="draft.transactionAmount" :error="draftErrors.transactionAmount" />
         </view>
         <view class="ui-field-row">
-          <FormField compact stretch :required="isRequired('importExpense', 'expenseTypeId')" label="类型" kind="selector"
-            :options="typeLabels" v-model="draftType" :error="draftErrors.expenseTypeId" />
-          <FormField compact stretch :required="isRequired('importExpense', 'payTypeId')" label="支付方式" kind="selector"
-            :options="payLabels" v-model="draftPay" :error="draftErrors.payTypeId" />
+          <CategoryField compact stretch :required="isRequired('importExpense', 'expenseTypeId')" label="类型"
+            :options="typeOptions" v-model="draft.expenseTypeId" :error="draftErrors.expenseTypeId" />
+          <CategoryField compact stretch :required="isRequired('importExpense', 'payTypeId')" label="支付方式"
+            :options="payments" v-model="draft.payTypeId" :error="draftErrors.payTypeId" />
         </view>
         <view v-if="!draft.expenseTime" class="ui-field-row">
           <FormField compact stretch required label="交易日期" kind="date" v-model="draftDate" :error="draftErrors.date" />

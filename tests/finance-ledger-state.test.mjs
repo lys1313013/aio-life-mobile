@@ -14,15 +14,20 @@ function gate() { let resolve; const promise = new Promise(r => { resolve = r; }
 async function fixture(kind = 'expense', count = 101, initialCreate = false) {
   const id = ++fixtureNumber;
   const calls = [], hooks = {};
-  const server = Array.from({ length: count }, (_, i) => ({ id: String(i + 1), bookkeepingAmount: 1, grossAmount: 1, transactionAmount: 1, expenseTime: '2026-10-03 12:00:00' }));
+  const currentYear = new Date().getFullYear();
+  const server = Array.from({ length: count }, (_, i) => ({ id: String(i + 1), bookkeepingAmount: 1, grossAmount: 1, transactionAmount: 1, incomeDate: currentYear + '-10-03', expenseTime: currentYear + '-10-03 12:00:00' }));
   const controls = { listFailure: false, statsFailure: false, mutationFailure: false, pendingList: null, pendingMutation: null, pendingStatistics: null };
   const api = {
+    openRecordEditor: (route, options) => calls.push(['editor', route, options]),
     ledgerId: row => row.id || '',
     fetchDictionary: async () => ({ dictDetailList: [{ id: 'type', dictLabel: '模拟分类' }] }),
-    fetchLedger: async (_kind, { page, pageSize }) => {
-      calls.push(['list', page]);
+    fetchLedger: async (_kind, params) => {
+      const { page, pageSize, year } = params;
+      calls.push(['list', page, params]);
       if (controls.listFailure) throw Error('模拟列表失败');
-      const snapshot = { items: server.slice((page - 1) * pageSize, page * pageSize).map(x => ({ ...x })), total: server.length, totalAmount: server.reduce((sum, row) => sum + Number(row[kind === 'expense' ? 'bookkeepingAmount' : 'grossAmount']), 0).toFixed(2) };
+      const dateKey = kind === 'expense' ? 'expenseTime' : 'incomeDate';
+      const matched = year ? server.filter(row => row[dateKey].startsWith(year + '-')) : server;
+      const snapshot = { items: matched.slice((page - 1) * pageSize, page * pageSize).map(x => ({ ...x })), total: matched.length, totalAmount: matched.reduce((sum, row) => sum + Number(row[kind === 'expense' ? 'bookkeepingAmount' : 'grossAmount']), 0).toFixed(2) };
       const pending = controls.pendingList; controls.pendingList = null;
       if (pending) await pending.promise;
       return snapshot;
@@ -30,7 +35,7 @@ async function fixture(kind = 'expense', count = 101, initialCreate = false) {
     fetchFinanceStatistics: async (_kind, period) => {
       calls.push(['statistics', period]);
       if (controls.statsFailure) throw Error('模拟统计失败');
-      const snapshot = [{ year: 2026, month: period === 'Month' ? 10 : undefined, detail: [{ bookkeepingAmount: server.reduce((n, x) => n + x.bookkeepingAmount, 0), grossAmount: server.reduce((n, x) => n + x.grossAmount, 0) }] }];
+      const snapshot = [{ year: currentYear, month: period === 'Month' ? 10 : undefined, detail: [{ bookkeepingAmount: server.reduce((n, x) => n + x.bookkeepingAmount, 0), grossAmount: server.reduce((n, x) => n + x.grossAmount, 0) }] }];
       const pending = controls.pendingStatistics; controls.pendingStatistics = null;
       if (pending) await pending.promise;
       return snapshot;
@@ -58,16 +63,46 @@ async function fixture(kind = 'expense', count = 101, initialCreate = false) {
   const prefix = `import { readPageTotal, hasMorePageItems } from ${JSON.stringify(paginationURL)};
 import { ref, computed, watch } from ${JSON.stringify(vue)};
 const {api,hooks}=globalThis.__ledgerFixtures[${id}];
-const {fetchLedger,fetchDictionary,saveLedger,deleteLedger,deleteExpenses,ledgerId,fetchFinanceStatistics}=api;
+const {openRecordEditor,fetchLedger,fetchDictionary,saveLedger,deleteLedger,deleteExpenses,ledgerId,fetchFinanceStatistics}=api;
 const useAppLayout=()=>({appGridItem:()=>({})});
 const defineExpose=()=>{};
 const onMounted=fn=>{hooks.mount=fn},onUnmounted=fn=>{hooks.unmount=fn},defineProps=()=>({kind:${JSON.stringify(kind)},initialCreate:${initialCreate}});`;
-  const exports = 'export {initialize,load,loadMore,loadStatistics,refresh,save,remove,removeSelected,rows,page,total,pageEnded,moreError,error,statisticsError,statisticsBusy,overviewRows,loading,refreshing,draft,selected,modal,formError};';
+  const exports = 'export {initialize,edit,resume,suspend,appliedWrites,load,loadMore,loadStatistics,refresh,save,remove,removeSelected,rows,page,total,pageEnded,moreError,error,statisticsError,statisticsBusy,overviewRows,loading,refreshing,draft,selected,modal,formError,changeOverviewYear,overviewYear,filters,sort,totalAmount};';
   const code = transformSync(prefix + source + exports, { loader: 'ts', format: 'esm' }).code;
   const state = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
   delete globalThis.__ledgerFixtures[id];
   return { state, server, controls, calls, hooks };
 }
+for (const kind of ['expense', 'income']) test(`${kind} 切年保留筛选与排序，旧年度分页晚到不覆盖新年度明细和合计`, async () => {
+  const { state: s, server, controls, calls } = await fixture(kind);
+  const year = String(new Date().getFullYear() - 1);
+  server.push({ ...server[0], id: '102', incomeDate: year + '-01-01', expenseTime: year + '-01-01 00:00:00', grossAmount: 12, bookkeepingAmount: 12 });
+  const typeKey = kind + 'TypeId';
+  s.filters.value[typeKey] = 'type';
+  s.sort.value = '金额降序';
+  await s.initialize();
+  assert.equal(s.total.value, 101);
+  s.selected.value = ['1'];
+  const pending = gate();
+  controls.pendingList = pending;
+  const oldPage = s.load(false);
+  await s.changeOverviewYear(year);
+  pending.resolve();
+  await oldPage;
+  assert.equal(s.overviewYear.value, year);
+  assert.deepEqual(s.selected.value, []);
+  assert.deepEqual(s.rows.value.map(row => row.id), ['102']);
+  assert.equal(s.totalAmount.value, '12.00');
+  assert.equal(s.total.value, 1);
+  assert.equal(s.page.value, 1);
+  const params = calls.at(-1)[2];
+  assert.equal(params.year, year);
+  assert.equal(params[typeKey], 'type');
+  assert.equal(params.sort, 'AMOUNT_DESC');
+  const count = calls.length;
+  await s.changeOverviewYear(year);
+  assert.equal(calls.length, count);
+});
 for (const kind of ['expense', 'income']) test(`${kind} 删除首屏记录后重新建立分页，不跳过第51条`, async () => {
   const { state: s, server } = await fixture(kind);
   await s.initialize();
@@ -89,14 +124,15 @@ test('批量删除后分页完整；空页停止，重复触底不重入', async
 });
 test('收入增改删及下拉刷新同步更新月度概览和逐笔明细', async () => {
   const { state: s, server, calls } = await fixture('income', 1);
+  const incomeDate = server[0].incomeDate;
   await s.initialize();
-  s.draft.value = { grossAmount: 200 }; await s.save();
+  s.draft.value = { incomeDate, grossAmount: 200 }; await s.save();
   assert.equal(s.overviewRows.value[0].detail[0].amount, 201);
   assert.equal(s.rows.value.find(row => row.id === 'new').grossAmount, 200);
-  s.draft.value = { id: 'new', grossAmount: 300 }; await s.save();
+  s.draft.value = { id: 'new', incomeDate, grossAmount: 300 }; await s.save();
   assert.equal(s.overviewRows.value[0].detail[0].amount, 301);
   await s.remove({ id: 'new' }); assert.equal(s.overviewRows.value[0].detail[0].amount, 1);
-  server.push({ id: 'external', grossAmount: 40 }); await s.refresh();
+  server.push({ id: 'external', incomeDate, grossAmount: 40 }); await s.refresh();
   assert.equal(s.overviewRows.value[0].detail[0].amount, 41);
   assert.deepEqual(s.rows.value.map(row => row.id), ['1', 'external']);
   assert.ok(calls.filter(([type]) => type === 'statistics').every(([, period]) => period === 'Month'));
@@ -143,24 +179,82 @@ test('旧分页晚于写入后重查返回也不能覆盖；离页响应忽略',
   hooks.unmount(); leaving.resolve(); await final; assert.equal(s.rows.value.length, 50);
 });
 test('写入失败保留列表和表单，批量删除 false 不伪装成功', async () => {
+  const { state: income, controls: incomeControls } = await fixture('income');
+  await income.initialize();
+  incomeControls.mutationFailure = true;
+  income.modal.value = true; income.draft.value = { grossAmount: 5 }; await income.save();
+  assert.equal(income.modal.value, true); assert.equal(income.formError.value, '模拟写入失败');
   const { state: s, controls, server } = await fixture(); await s.initialize(); controls.mutationFailure = true;
-  s.modal.value = true; s.draft.value = { bookkeepingAmount: 5 }; await s.save();
-  assert.equal(s.modal.value, true); assert.equal(s.formError.value, '模拟写入失败');
   assert.equal(s.rows.value.length, 50); s.selected.value = ['1'];
   await assert.rejects(s.removeSelected(), /记录未更新/); assert.equal(server.length, 101); assert.deepEqual(s.selected.value, ['1']);
 });
 
 test('首页记一笔等待真实账单加载，失败可重试且只自动打开一次', async () => {
-  const { state: s, controls } = await fixture('expense', 1, true);
+  const { state: s, controls, calls } = await fixture('expense', 1, true);
+  const entries = () => calls.filter(([name]) => name === 'editor');
   controls.listFailure = true;
   await s.initialize();
-  assert.equal(s.modal.value, false);
+  assert.equal(entries().length, 0);
   controls.listFailure = false;
   await s.initialize();
-  assert.equal(s.modal.value, true);
-  assert.equal(s.draft.value.bookkeepingAmount, '');
-  assert.equal(s.draft.value.id, undefined);
-  s.modal.value = false;
-  await s.initialize();
   assert.equal(s.modal.value, false);
+  const [, route, options] = entries()[0];
+  assert.equal(route, '/pages/finance/expense-edit');
+  assert.equal(options.id, '');
+  assert.equal(options.record.item, null);
+  assert.equal(options.record.types[0].id, 'type');
+  assert.equal(options.record.payments[0].id, 'type');
+  await s.initialize();
+  assert.equal(entries().length, 1);
+});
+
+test('支出第二页编辑原位更新，设备和备注不查询，改金额仅更新合计和统计', async () => {
+  const { state: s, server, calls } = await fixture();
+  await s.initialize();
+  await s.load(false);
+  const row = s.rows.value[65];
+  s.edit(row);
+  const [, , editor] = calls.at(-1);
+  const before = calls.length;
+  s.suspend(false);
+  editor.saved({ id: row.id, deviceName: '模拟设备' });
+  editor.saved({ id: row.id, remark: '模拟备注' });
+  await s.resume(false);
+  assert.equal(calls.length, before);
+  assert.equal(s.rows.value[65].deviceName, '模拟设备');
+  assert.equal(s.rows.value[65].remark, '模拟备注');
+  s.suspend(false);
+  server[65].bookkeepingAmount = 2.25;
+  editor.saved({ id: row.id, bookkeepingAmount: 2.25 });
+  await s.resume(false);
+  assert.deepEqual(calls.slice(before), [['statistics', 'Month']]);
+  assert.equal(s.totalAmount.value, '102.25');
+  assert.equal(s.appliedWrites.expense, 3);
+  assert.equal(s.page.value, 2);
+  await s.load(false);
+  assert.equal(s.rows.value.length, 101);
+});
+
+test('支出编辑改变排序后同步已浏览页，保留筛选和分页深度', async () => {
+  const { state: s, server, calls } = await fixture();
+  s.sort.value = '金额降序';
+  s.filters.value.payTypeId = '9';
+  await s.initialize();
+  await s.load(false);
+  s.edit(s.rows.value[72]);
+  const [, , editor] = calls.at(-1);
+  s.suspend(false);
+  const [moved] = server.splice(72, 1);
+  moved.bookkeepingAmount = 20;
+  server.unshift(moved);
+  editor.saved(moved);
+  assert.equal(s.appliedWrites.expense, 0);
+  await s.resume(true);
+  assert.equal(s.page.value, 2);
+  assert.equal(s.rows.value.length, 100);
+  assert.equal(s.rows.value[0].id, moved.id);
+  assert.equal(s.filters.value.payTypeId, '9');
+  assert.equal(s.sort.value, '金额降序');
+  await s.load(false);
+  assert.deepEqual(s.rows.value.map(row => row.id), server.map(row => row.id));
 });

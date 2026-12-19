@@ -1,0 +1,75 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import AppIcon from '../../../components/AppIcon.uvue';
+import ImagePlaceholder from '../../../components/ImagePlaceholder.uvue';
+import type { UserDictDataVO } from '../../../services/api-payload.ts';
+import { deviceTypeVisual } from '../../../services/icons/device-type.ts';
+import { themeClass, themePalette } from '../../../services/theme.ts';
+import { useImageSource } from '../../../services/use-image-source.ts';
+
+const props = defineProps<{
+  name: string;
+  fileId?: string | null;
+  category?: UserDictDataVO;
+  pending?: boolean;
+  selected?: boolean;
+}>();
+const visual = computed(() => deviceTypeVisual(props.category?.icon, props.category?.color));
+const { source, loading, failed, imageLoad, imageError } = useImageSource(() => ({ fileId: props.fileId || '' }));
+</script>
+
+<template>
+  <view class="device-badge" :aria-busy="pending || loading">
+    <view class="device-cover">
+      <image v-if="source && !failed" :key="source" class="device-photo" :src="source" mode="aspectFit"
+        :aria-label="name + '图片'" @load="imageLoad" @error="imageError" />
+      <ImagePlaceholder v-if="pending || loading" loading label="正在加载设备图片" />
+      <template v-else-if="!source || failed">
+        <view class="device-tint" :class="themeClass('device-tint')" :style="{ backgroundColor: visual.color || themePalette().secondaryTextColor }" />
+        <AppIcon :name="visual.icon" :color="visual.color" :size="22" />
+      </template>
+    </view>
+    <view v-if="selected" class="device-check" :class="themeClass('device-check')" aria-hidden="true">
+      <AppIcon name="lucide:check" :size="14" :color="themePalette().surfaceColor" />
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/theme-tokens' as *;
+.device-badge {
+  position: relative;
+  overflow: visible;
+  flex-shrink: 0;
+  width: $space-compactRowMin + $space-inline;
+  height: $space-compactRowMin + $space-inline;
+}
+.device-cover {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 10px;
+  align-items: center;
+  justify-content: center;
+}
+.device-photo { width: 100%; height: 100%; }
+.device-tint { position: absolute; left: 0; top: 0; right: 0; bottom: 0; opacity: .12; }
+.device-tint-dark { opacity: .2; }
+.device-check {
+  position: absolute;
+  right: -$space-detail;
+  bottom: -$space-micro;
+  align-items: center;
+  justify-content: center;
+  width: type-line('label');
+  height: type-line('label');
+  box-sizing: border-box;
+  border: $space-micro solid $theme-surface-light;
+  border-radius: 50%;
+  background-color: $theme-accent-light;
+}
+.device-check-dark { background-color: $theme-accent-dark; border-color: $theme-surface-dark; }
+</style>

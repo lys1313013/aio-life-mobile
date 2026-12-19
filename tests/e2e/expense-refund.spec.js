@@ -1,0 +1,212 @@
+const { waitForMotion } = require('./support/motion');
+const { stableBox } = require('./support/geometry');
+const { test, expect } = require('./support/test');
+const { selectBillFile, billDictionaries, expectSingleRefundPreview } = require('./support/finance-import');
+
+const ok = data => ({ json: { code: 0, message: null, data } });
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+
+async function setup(page, apiMock, handlers) {
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'refund-fixture'));
+  apiMock({
+    'GET /api/user/info': ok({ id: '1', nickname: '模拟用户' }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
+    'GET /api/userDictType/getByDictType': request => ok({
+      dictDetailList: billDictionaries[new URL(request.url()).searchParams.get('dictType')],
+    }),
+    ...handlers,
+  });
+}
+
+test('支出更多可填写、回显和清空退款，连续录入清除上一笔退款', async ({ page, apiMock }) => {
+  const writes = [];
+  const row = { id: '9007199254741099', expenseTime: '2026-10-01 09:00:00', remark: '模拟午餐',
+    transactionAmount: 30, bookkeepingAmount: 30, expenseTypeId: '81', payTypeId: '99' };
+  await setup(page, apiMock, {
+    'GET /api/expense/query': () => ok({ items: [row], total: 1, totalAmount: row.bookkeepingAmount.toFixed(2) }),
+    'GET /api/expense/statisticsByMonth': ok([]),
+    'PUT /api/expense': request => {
+      const data = request.postDataJSON();
+      Object.assign(row, data);
+      writes.push(data);
+      return ok(true);
+    },
+    'POST /api/expense': request => { writes.push(request.postDataJSON()); return ok(true); },
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#/pages/finance/expense');
+  const editor = page.getByRole('region', { name: /^(新增|编辑)支出$/ });
+  const field = name => editor.getByRole('spinbutton', { name, exact: true });
+  const refund = field('退款金额'), booked = field('记账金额');
+  const edit = page.getByRole('button', { name: /^编辑支出：/ }).first();
+  await edit.click();
+  await expect(refund).toHaveCount(0);
+  await button(editor, '更多').click();
+  await refund.fill('30.01');
+  await button(editor, '保存').click();
+  await expect(editor.getByRole('alert')).toContainText('退款金额不能超过交易金额');
+  expect(writes).toHaveLength(0);
+  await refund.fill('30');
+  await expect(booked).toHaveValue('0');
+  await refund.fill('12.25');
+  await expect(booked).toHaveValue('17.75');
+  await button(editor, '更多').click();
+  await button(editor, '保存').click();
+  await expect(editor).toHaveCount(0);
+  expect(writes[0]).toMatchObject({ id: row.id, refundAmount: 12.25, bookkeepingAmount: 17.75 });
+  await expect(page.locator('.ledger-money')).toHaveText('¥17.75');
+  await edit.click();
+  await button(editor, '更多').click();
+  await expect(refund).toHaveValue('12.25');
+  await refund.fill('');
+  await expect(booked).toHaveValue('30');
+  await button(editor, '保存').click();
+  await expect(editor).toHaveCount(0);
+  expect(writes[1]).toMatchObject({ refundAmount: null, bookkeepingAmount: 30 });
+  await expect(page.locator('.ledger-money')).toHaveText('¥30.00');
+  await button(page, '新增').click();
+  await expect(page).toHaveURL(/pages\/finance\/expense-edit$/);
+  await field('交易金额').fill('10');
+  await button(editor, '更多').click();
+  await refund.fill('3');
+  await expect(booked).toHaveValue('7');
+  for (const [label, option] of [['类型', '餐饮美食'], ['支付方式', '支付宝']]) {
+    await button(editor, label).click();
+    await button(page.getByRole('dialog', { name: '选择' + label }), option).click();
+  }
+  await editor.getByLabel('连续录入', { exact: true }).click();
+  await button(editor, '保存').click();
+  await expect(booked).toHaveValue('');
+  await button(editor, '更多').click();
+  await expect(refund).toHaveValue('');
+  expect(writes[2]).toMatchObject({ refundAmount: 3, bookkeepingAmount: 7 });
+});
+
+test('直接新增支出时字典失败可重试，保存失败保留草稿，重试成功后回到账本', async ({ page, apiMock }) => {
+  let failOptions = true;
+  const writes = [];
+  await setup(page, apiMock, {
+    'GET /api/userDictType/getByDictType': request => {
+      const type = new URL(request.url()).searchParams.get('dictType');
+      if (type === 'pay_type' && failOptions) return { json: { code: 1, message: '模拟支付方式加载失败' } };
+      return ok({ dictDetailList: billDictionaries[type] });
+    },
+    'POST /api/expense': request => {
+      writes.push(request.postDataJSON());
+      return writes.length === 1 ? { json: { code: 1, message: '模拟保存失败' } } : ok(true);
+    },
+    'GET /api/expense/query': () => ok({ items: [{ ...writes[1], id: '901' }], total: 1, totalAmount: '12.50' }),
+    'GET /api/expense/statisticsByMonth': ok([]),
+  });
+  await page.goto('/#/pages/finance/expense-edit');
+  const editor = page.getByRole('region', { name: '新增支出', exact: true });
+  await expect(editor.getByRole('alert')).toContainText('模拟支付方式加载失败');
+  await expect(button(editor, '保存')).toHaveCount(0);
+  failOptions = false;
+  await button(editor, '重试').click();
+  const amount = editor.getByRole('spinbutton', { name: '记账金额', exact: true });
+  await amount.fill('12.5');
+  for (const [label, option] of [['类型', '餐饮美食'], ['支付方式', '支付宝']]) {
+    await button(editor, label).click();
+    await button(page.getByRole('dialog', { name: '选择' + label }), option).click();
+  }
+  await button(editor, '保存').click();
+  await expect(editor.getByRole('alert')).toContainText('模拟保存失败');
+  await expect(amount).toHaveValue('12.5');
+  await button(editor, '保存').click();
+  await expect(page).toHaveURL(/pages\/finance\/expense$/);
+  await expect(page.locator('.ledger-money')).toHaveText('¥12.50');
+  expect(writes).toHaveLength(2);
+  expect(writes[1]).toEqual(writes[0]);
+  expect(writes[1]).toMatchObject({ bookkeepingAmount: 12.5, expenseTypeId: '81', payTypeId: '99' });
+});
+
+test('部分退款的导入请求保留原额、退款和净额', async ({ page, apiMock }) => {
+  const writes = [];
+  await setup(page, apiMock, {
+    'GET /api/bill-import/wechat-rules': ok([]),
+    'POST /api/expense/saveBatch': request => { writes.push(request.postDataJSON()); return ok(true); },
+  });
+  await page.goto('/#/pages/finance/import');
+  await selectBillFile(page);
+  await expectSingleRefundPreview(page);
+  await button(page, '确认导入').click();
+  await expect(button(page, '选择文件')).toBeVisible();
+  expect(writes[0][0]).toMatchObject({ transactionAmount: 99, refundAmount: 72.6, bookkeepingAmount: 26.4 });
+});
+
+test('支出第二页反复取消、返回和保存保留原位，不重复查账，触底继续下一页', async ({ page, apiMock }) => {
+  const rows = Array.from({ length: 105 }, (_, index) => ({
+    id: String(1000 + index), expenseTime: '2026-10-01 09:00:00', remark: '模拟午餐' + index,
+    transactionAmount: 30, bookkeepingAmount: 30, expenseTypeId: '81', payTypeId: '99',
+  }));
+  const pages = [], writes = [];
+  let stats = 0;
+  await setup(page, apiMock, {
+    'GET /api/expense/query': request => {
+      const index = Number(new URL(request.url()).searchParams.get('page'));
+      pages.push(index);
+      return ok({ items: rows.slice((index - 1) * 50, index * 50), total: rows.length, totalAmount: (rows.length * 30).toFixed(2) });
+    },
+    'GET /api/expense/statisticsByMonth': () => { stats++; return ok([]); },
+    'POST /api/expense': request => {
+      rows.unshift({ ...request.postDataJSON(), id: '2000' });
+      return ok(true);
+    },
+    'PUT /api/expense': request => {
+      const data = request.postDataJSON();
+      writes.push(data);
+      Object.assign(rows.find(row => row.id === data.id), data);
+      return ok(true);
+    },
+  });
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.goto('/#/pages/finance/expense');
+  const entries = page.locator('.ledger-body');
+  await expect(entries).toHaveCount(50);
+  await page.mouse.move(180, 580);
+  await page.mouse.wheel(0, 100000);
+  await expect(entries).toHaveCount(100);
+  const entry = entries.nth(68);
+  await entry.scrollIntoViewIfNeeded();
+  const original = await stableBox(entry);
+  const editor = page.getByRole('region', { name: '编辑支出', exact: true });
+  for (const action of ['取消', '返回', '保存']) {
+    await entry.click();
+    const field = editor.getByRole('textbox', { name: '备注', exact: true });
+    await expect(field).toHaveValue('模拟午餐68');
+    await field.fill('修改备注');
+    await button(editor, action).click();
+    await expect(page).toHaveURL(/pages\/finance\/expense$/);
+    await waitForMotion(page);
+    await expect(entry).toBeInViewport();
+    expect((await stableBox(entry)).y).toBeCloseTo(original.y, 0);
+    await expect(entry).toContainText(action === '保存' ? '修改备注' : '模拟午餐68');
+    expect(pages).toEqual([1, 2]);
+    expect(stats).toBe(1);
+  }
+  expect(writes).toHaveLength(1);
+  await page.mouse.move(180, 580);
+  await page.mouse.wheel(0, 100000);
+  await expect(entries).toHaveCount(105);
+  expect(pages).toEqual([1, 2, 3]);
+
+  // 新增只返回成功标志，重新核对已读页时不得缩短列表或跳回顶部。
+  const edited = entries.filter({ hasText: '修改备注' });
+  await edited.scrollIntoViewIfNeeded();
+  const beforeAdd = await stableBox(edited);
+  await button(page, '新增').click();
+  const create = page.getByRole('region', { name: '新增支出', exact: true });
+  await create.getByRole('spinbutton', { name: '交易金额', exact: true }).fill('30');
+  for (const [label, option] of [['类型', '餐饮美食'], ['支付方式', '支付宝']]) {
+    await button(create, label).click();
+    await button(page.getByRole('dialog', { name: '选择' + label }), option).click();
+  }
+  await button(create, '保存').click();
+  await expect(entries).toHaveCount(106);
+  await waitForMotion(page);
+  await expect(edited).toBeInViewport();
+  await expect(entries.nth(69)).toContainText('修改备注');
+  expect((await stableBox(edited)).y).toBeCloseTo(beforeAdd.y, 0);
+});

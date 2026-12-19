@@ -84,7 +84,7 @@ export function billGroups(rows: Transaction[], types: BillOption[], payments: B
   const expenseTypes = new Map(billTypeOptions(types).map(type => [type.id, type]));
   const payTypes = new Map(payments.map(p => [p.id, p.dictLabel]));
   const items = rows.map((row, index) => ({ row, index }))
-    .filter(({ row, index }) => issuesOnly ? issues.has(index) : category === '全部' || originalCategory(row) === category)
+    .filter(({ row, index }) => issuesOnly ? issues.has(index) : !category || originalCategory(row) === category)
     .sort((a, b) => byAmount ? b.row.bookkeepingAmount - a.row.bookkeepingAmount
       : b.row.expenseTime.localeCompare(a.row.expenseTime));
   const records = items.map(({ row, index }) => {

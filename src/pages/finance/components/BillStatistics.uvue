@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import AioChart from '../../../components/AioChart.uvue';
+import BarChart from '../../../components/BarChart.uvue';
 import { useAppLayout } from '../../../services/app-layout.ts';
 import TypeDistribution from './TypeDistribution.uvue';
 import type { billStatistics } from '../services/import-preview.ts';
@@ -13,8 +13,8 @@ const { appGridItem } = useAppLayout();
   <view class="chart-grid ui-gap-md ui-mt-section">
     <TypeDistribution :style="appGridItem(1, 'section', [[700, 2]], false)" label="原交易分类" selectable
       :items="stats.series" @select="$emit('select', $event)" />
-    <AioChart :style="appGridItem(1, 'section', [[700, 2]], false)" label="月度支出" kind="bar" unit="元"
-      stacked period-controls fit-legend :labels="stats.labels" :series="stats.series" />
+    <BarChart :style="appGridItem(1, 'section', [[700, 2]], false)" label="月度支出" variant="trend" unit="元"
+      stacked :labels="stats.labels" :series="stats.series" />
   </view>
 </template>
 

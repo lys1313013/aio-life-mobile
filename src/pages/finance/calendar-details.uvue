@@ -5,15 +5,18 @@ import { onLoad, onBackPress } from '@dcloudio/uni-app'
 import { useDomainPage } from '../../services/domains/page-session.ts'
 import MobilePage from '../../components/MobilePage.uvue'
 import PageHeader from '../../components/PageHeader.uvue'
+import PageState from '../../components/PageState.uvue'
 import AppIcon from '../../components/AppIcon.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
 import LoadMore from '../../components/LoadMore.uvue'
 import LoadingIndicator from '../../components/LoadingIndicator.uvue'
+import { openRecordEditor } from '../../services/record-editor-navigation.ts'
 import FinanceRecordModal from './components/FinanceRecordModal.uvue'
 import { saveLedger, deleteLedger } from './services/finance-entry.ts'
 import { isDark } from '../../services/theme.ts'
 import { request } from '../../services/api.ts'
 import { session } from '../../services/session.ts'
+import { usePageFill } from '../../services/use-page-fill.ts'
 import { calendarMoney, calendarPeriod, createDetailsController, detailQuery, detailState, readCalendar, readCalendarDetailsRoute } from '../home/services/finance-calendar.ts'
 import type { CalendarBucket, LedgerKind, LedgerSort } from '../home/services/finance-calendar.ts'
 const selection = ref<ReturnType<typeof readCalendarDetailsRoute> | null>(null)
@@ -32,10 +35,16 @@ function back() {
 }
 onBackPress(() => { if (!draft.value) return false; draft.value = null; return true })
 const draft = ref<Record<string, any> | null>(null), saving = ref(false), formError = ref('')
-const editingKind = ref<LedgerKind>('expense')
 function edit(row) {
-  if (state.loading || state.page === 0 || saving.value) return
-  editingKind.value = displayedKind.value
+  if (editDisabled.value) return
+  if (displayedKind.value === 'expense') {
+    openRecordEditor('/pages/finance/expense-edit', {
+      id: row.id,
+      record: { item: row, types: categories.value, payments: payments.value },
+      saved: applyExpenseEdit,
+    })
+    return
+  }
   draft.value = { ...row }
   formError.value = ''
 }
@@ -56,8 +65,8 @@ async function mutate(action: () => Promise<any>, rethrow = false) {
     if (rethrow) throw error
   } finally { if (valid()) saving.value = false }
 }
-function save() { return mutate(() => saveLedger(editingKind.value, draft.value!)) }
-function remove() { return mutate(() => deleteLedger(editingKind.value, draft.value!.id), true) }
+function save() { return mutate(() => saveLedger('income', draft.value!)) }
+function remove() { return mutate(() => deleteLedger('income', draft.value!.id), true) }
 const detailKind = ref<LedgerKind>('expense')
 const displayedKind = ref<LedgerKind>(detailKind.value)
 const sortOptions: { key: LedgerSort; label: string }[] = [
@@ -75,13 +84,32 @@ const title = computed(() => kind.value === 'finance' ? '收支' : kind.value ==
 const detailTitle = computed(() => displayedKind.value === 'income' ? '收入' : '支出')
 const total = computed(() => !bucket.value ? null : kind.value === 'finance' ? bucket.value[displayedKind.value] || 0 : bucket.value.amount)
 const state = reactive(detailState()), categories = ref<any[]>([]), payments = ref<any[]>([])
+const editDisabled = computed(() => state.loading || state.page === 0 || saving.value)
 let active = false, owner = '', lifecycle = 0
+const appliedWrites = { expense: 0 }
+function applyExpenseEdit(change: Record<string, any>) {
+  const row = state.items.find(item => item.id === change.id)
+  if (!row || !bucket.value || state.error || displayedKind.value !== 'expense') return
+  const next = { ...row, ...change }
+  const cents = Math.round(Number(next.bookkeepingAmount) * 100) - Math.round(Number(row.bookkeepingAmount) * 100)
+  if (next.expenseTime !== row.expenseTime || (cents && sortOptions[sortIndex.value].key.startsWith('AMOUNT'))) return
+  if (cents) {
+    const updated = (value: number) => (Math.round(value * 100) + cents) / 100
+    if (kind.value === 'finance') {
+      bucket.value.expense = updated(bucket.value.expense || 0)
+      bucket.value.balance = (Math.round((bucket.value.income || 0) * 100) - Math.round(bucket.value.expense * 100)) / 100
+      bucket.value.amount = bucket.value.balance
+    } else bucket.value.amount = updated(bucket.value.amount)
+  }
+  Object.assign(row, change)
+  appliedWrites.expense++
+}
 let reloadCalendar = true
 const dictionaries = new Map()
 function current() { return active && !!selection.value && !!owner && session.token === owner }
-function resetDetails(retain: boolean, refreshCalendar = true) {
+function resetDetails(retain: boolean, refreshCalendar = true, through = 1) {
   reloadCalendar = reloadCalendar || refreshCalendar
-  controller.reset(retain)
+  controller.reset(retain, through)
 }
 const controller = createDetailsController(state, async page => {
   const requestedKind = detailKind.value, selected = selection.value!
@@ -114,20 +142,23 @@ async function refresh() {
   resetDetails(true)
   try { await controller.load() } finally { if (version === lifecycle) refreshing.value = false }
 }
-function loadMore() { if (!draft.value && !saving.value) void controller.load() }
+function loadMore() {
+  if (!draft.value && !saving.value && state.page > 0 && !state.error) void controller.load()
+}
+const loadMoreRef = usePageFill(() => state.items, () => current() && state.page > 0 && state.hasMore && !state.error, loadMore)
 const { initializing } = useDomainPage(needsRefresh => {
   active = true; owner = session.token
   if (!selection.value || state.loading) return
-  if (needsRefresh || !state.loaded) {
-    resetDetails(state.loaded)
+  if (needsRefresh) {
+    resetDetails(state.loaded, true, state.page)
     return controller.load()
   }
-  if (state.page === 0 && !state.error) return controller.load()
+  if (state.loaded && state.page === 0 && !state.error) return controller.load()
 }, clear => {
   active = false; lifecycle++; controller.invalidate(); refreshing.value = false
   draft.value = null; saving.value = false
   if (clear) { resetDetails(false); sortIndex.value = 0; bucket.value = null; categories.value = []; payments.value = []; dictionaries.clear() }
-}, { loading: () => state.loading, error: () => state.error, keys: () => [kind.value === 'finance' ? 'income' : kind.value, 'expense', 'userDictData', 'userDictType'] })
+}, { loading: () => state.loading, error: () => state.error, appliedWrites: () => appliedWrites, keys: () => [kind.value === 'finance' ? 'income' : kind.value, 'expense', 'userDictData', 'userDictType'] })
 function description(row) { return displayedKind.value === 'income' ? row.remark || dictionary(categories.value, row.incomeTypeId) || '收入' : row.expenseDesc || row.counterparty || row.remark || '未填写描述' }
 function dictionary(rows, id) { const row = rows.find(item => item.id === id); return row?.dictLabel || row?.label || '' }
 function metadata(row) {
@@ -139,7 +170,7 @@ function captions(row) {
 }
 function switchKind(kind: LedgerKind) {
   if (draft.value || saving.value) return
-  if (kind === detailKind.value) { if (state.error) void controller.load(); return }
+  if (kind === detailKind.value) return
   resetDetails(true); detailKind.value = kind; void controller.load()
 }
 function switchSort(event: { detail: { value: number | string } }) {
@@ -152,7 +183,7 @@ function switchSort(event: { detail: { value: number | string } }) {
 }
 </script>
 <template>
-  <MobilePage :refreshing="refreshing" :scroll-locked="!!draft" :refresh-disabled="!!routeError || saving" @refresh="refresh" @reachbottom="loadMore">
+  <MobilePage hide-scrollbar :refreshing="refreshing" :scroll-locked="!!draft" :refresh-disabled="!!routeError || saving" @refresh="refresh" @reachbottom="loadMore">
     <view class="ui-page-body" role="region" :aria-label="title + '明细'">
       <PageHeader :title="title + '明细'" back @back="back" />
       <text v-if="routeError" class="details-error" role="alert">{{ routeError }}</text>
@@ -160,7 +191,7 @@ function switchSort(event: { detail: { value: number | string } }) {
         <view v-if="kind === 'finance'" class="details-tabs" role="group" aria-label="明细类型"><button hover-class="none" v-for="item in [{ key: 'income', label: '收入' }, { key: 'expense', label: '支出' }]" :key="item.key" role="button" class="details-tab" :class="{ 'details-tab-active': displayedKind === item.key, 'details-tab-active-dark': isDark && displayedKind === item.key }" :aria-label="item.label + '明细'" :aria-pressed="displayedKind === item.key" :aria-busy="state.loading && detailKind === item.key" @click="switchKind(item.key)"><text class="details-tab-label" :class="{ 'details-text-dark': isDark }">{{ item.label }}</text></button></view>
         <view class="details-summary" :class="{ 'details-summary-dark': isDark }">
           <view class="details-summary-heading">
-            <text class="details-period" :class="{ 'details-muted-dark': isDark }">{{ bucket ? calendarPeriod(bucket) : '正在加载所选时段' }}</text>
+            <text class="details-period" :class="{ 'details-muted-dark': isDark }">{{ bucket ? calendarPeriod(bucket) : state.error ? '所选时段' : '正在加载所选时段' }}</text>
             <picker
               class="details-sort"
               mode="selector"
@@ -187,30 +218,51 @@ function switchSort(event: { detail: { value: number | string } }) {
           </view>
         </view>
         <view class="details-list" :aria-busy="state.loading || initializing">
-          <view v-if="!state.loaded && (state.loading || initializing)" class="details-pending"><LoadingIndicator ring :label="'正在加载' + title + '明细'" /></view>
-          <view v-else-if="state.loaded && !state.items.length" class="details-pending"><text class="details-caption" :class="{ 'details-muted-dark': isDark }">暂无{{ detailTitle }}记录</text></view>
-          <view v-for="(row, index) in state.items" :key="row.id" class="details-row" :class="{ 'details-row-dark': isDark, 'details-row-first': index === 0, 'details-row-last': index === state.items.length - 1 }">
-            <view v-if="index > 0" class="details-divider" :class="{ 'details-divider-dark': isDark }" />
-            <button hover-class="none" role="button" class="details-edit" :aria-label="'编辑' + detailTitle + '：' + description(row)" :disabled="state.loading || state.page === 0" @click.stop="edit(row)">
-            <view class="details-main"><text class="details-description" :class="{ 'details-text-dark': isDark }">{{ description(row) }}</text><text class="details-amount" :class="{ 'details-text-dark': isDark, 'details-amount-income': displayedKind === 'income' }">{{ rowAmount(row) == null ? '—' : '¥' + calendarMoney(rowAmount(row)) }}</text></view>
-            <text v-for="(line, lineIndex) in captions(row)" :key="lineIndex" class="details-caption" :class="{ 'details-muted-dark': isDark }">{{ line }}</text>
-            <text v-if="row.transactionAmount != null && row.transactionAmount !== rowAmount(row)" class="details-caption" :class="{ 'details-muted-dark': isDark }">交易金额：{{ calendarMoney(row.transactionAmount) }}</text>
-            </button>
-          </view>
-          <view v-if="state.loaded && state.page === 0 && (state.loading || state.error)" class="details-switching" :class="{ 'details-switching-dark': isDark }">
+          <PageState
+            :loading="!state.loaded && state.loading"
+            :error="state.loaded ? '' : state.error"
+            :has-content="state.loaded"
+            :retain-content="state.loaded"
+            :empty="state.loaded && !state.items.length"
+            :empty-text="'暂无' + detailTitle + '记录'"
+            @retry="controller.load()"
+          >
+            <template #loading>
+              <view class="details-row details-row-first details-row-last" :class="{ 'details-row-dark': isDark }" role="status" :aria-label="'正在加载' + title + '明细'">
+                <view class="details-preview" aria-hidden="true">
+                  <view v-for="n in 7" :key="n" class="details-preview-row">
+                    <view class="details-main details-preview-main">
+                      <view class="details-preview-title" :class="{ 'details-preview-dark': isDark }" />
+                      <view class="details-preview-amount" :class="{ 'details-preview-dark': isDark }" />
+                    </view>
+                    <view class="details-preview-caption" :class="{ 'details-preview-dark': isDark }" />
+                  </view>
+                </view>
+              </view>
+            </template>
+            <view v-for="(row, index) in state.items" :key="row.id" class="details-row" :class="{ 'details-row-dark': isDark, 'details-row-first': index === 0, 'details-row-last': index === state.items.length - 1 }">
+              <view v-if="index > 0" class="details-divider" :class="{ 'details-divider-dark': isDark }" />
+              <button hover-class="none" role="button" class="details-edit" :aria-label="'编辑' + detailTitle + '：' + description(row)" :disabled="editDisabled" :aria-disabled="editDisabled" @click.stop="edit(row)">
+                <view class="details-main"><text class="details-description" :class="{ 'details-text-dark': isDark }">{{ description(row) }}</text><text class="details-amount" :class="{ 'details-text-dark': isDark, 'details-amount-income': displayedKind === 'income' }">{{ rowAmount(row) == null ? '—' : '¥' + calendarMoney(rowAmount(row)) }}</text></view>
+                <text v-for="(line, lineIndex) in captions(row)" :key="lineIndex" class="details-caption" :class="{ 'details-muted-dark': isDark }">{{ line }}</text>
+                <text v-if="row.transactionAmount != null && row.transactionAmount !== rowAmount(row)" class="details-caption" :class="{ 'details-muted-dark': isDark }">交易金额：{{ calendarMoney(row.transactionAmount) }}</text>
+              </button>
+            </view>
+          </PageState>
+          <view v-if="state.loaded && (!state.items.length || (state.page === 0 && (state.loading || state.error)))" class="details-switching" :class="{ 'details-switching-dark': isDark, 'details-switching-empty': !state.items.length }">
             <view v-if="state.loading" class="details-pending">
               <LoadingIndicator ring :label="'正在加载' + (detailKind === 'income' ? '收入' : '支出') + '明细'" />
             </view>
-            <view v-else class="details-switching-error">
+            <view v-else-if="state.error" class="details-switching-error" :class="{ 'details-switching-error-dark': isDark }">
               <text class="details-error" role="alert">{{ state.error }}</text>
               <MobileButton label="重试加载明细" icon="ant-design:reload-outlined" variant="ghost" @click="controller.load()" />
             </view>
           </view>
-          <LoadMore :loading="state.loaded && state.page > 0 && state.loading" :has-more="state.hasMore" :error="state.loaded && state.page === 0 ? '' : state.error" @load="controller.load()" />
+          <LoadMore v-if="state.page > 0" ref="loadMoreRef" :loading="state.loading" :has-more="state.hasMore" :error="state.error" @load="controller.load()" />
         </view>
       </template>
     </view>
-    <template #fixed><ModalMotion><FinanceRecordModal v-if="draft" :kind="editingKind" :draft="draft" :types="categories" :payments="payments" :saving="saving" :form-error="formError" :remove="remove" @close="draft = null" @save="save" /></ModalMotion></template>
+    <template #fixed><ModalMotion><FinanceRecordModal v-if="draft" :draft="draft" :types="categories" :saving="saving" :form-error="formError" :remove="remove" @close="draft = null" @save="save" /></ModalMotion></template>
   </MobilePage>
 </template>
 <style scoped lang="scss">
@@ -220,6 +272,7 @@ function switchSort(event: { detail: { value: number | string } }) {
 @use '../../styles/theme-tokens' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
+@use '../../styles/skeleton';
 .details-tabs { flex-direction: row; margin-top: $space-inline; gap: $space-detail; }
 .details-tab { height: $space-controlMin; flex: 1; padding: 0; margin: 0; border: 0; background-color: transparent; display: flex; align-items: center; justify-content: center; border-radius: 6px; }
 .details-tab-active { background-color: #f4f4f5; }
@@ -245,9 +298,20 @@ function switchSort(event: { detail: { value: number | string } }) {
 .details-amount-income { color: #2f9e75; }
 .details-period, .details-caption { @include type-style('caption'); color: $text-secondary-light; overflow-wrap: anywhere; }
 .details-list { position: relative; margin-top: $space-section; }
+.details-preview { @include skeleton.pulse; }
+.details-preview-row { padding: $space-card; gap: $space-detail; box-sizing: border-box; min-height: $space-card * 2 + type-line('title') + $space-detail + type-line('caption') + $space-hairline; }
+.details-preview-main { min-height: type-line('title'); }
+.details-preview-title { @include skeleton.metric('body', 40%); }
+.details-preview-amount { @include skeleton.metric('title', 16%); }
+.details-preview-caption { @include skeleton.metric('caption', 62%); align-self: flex-start; }
+.details-preview-dark { @include skeleton.dark; }
+@include skeleton.motion('.details-preview');
 .details-switching { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background-color: rgba(255, 255, 255, 0.65); align-items: center; padding: 0 $space-card; z-index: 2; }
 .details-switching-dark { background-color: rgba(28, 30, 34, 0.65); }
-.details-switching-error { flex-direction: row; align-items: center; gap: $space-inline; }
+// 空态下预留一行重试按钮，避免被滚动容器裁掉或遮住空态文案。
+.details-switching-empty { position: relative; min-height: $space-controlMin; background-color: transparent; }
+.details-switching-error { flex-direction: row; align-items: center; gap: $space-inline; padding-left: $space-card; border-radius: 12px; background-color: $theme-surface-light; }
+.details-switching-error-dark { background-color: $theme-surface-dark; }
 .details-error { @include type-style('caption'); color: #bc4949; flex-shrink: 1; }
 .details-pending { min-height: $space-controlMin; padding: $space-inline 0; align-items: center; justify-content: center; }
 .details-row { position: relative; gap: 0; background-color: $theme-surface-light; }

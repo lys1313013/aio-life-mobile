@@ -109,7 +109,7 @@ for (const width of [390, 768, 1440])
           if (route === 'finance/cards') {
             await p.getByRole('button', { name: '银行卡更多操作', exact: true }).first().click();await p.getByRole('menuitem', { name: '编辑银行卡', exact: true }).click();
           } else await p.getByRole('button', { name: edit, exact: true }).first().click();
-          const editingPage = !['finance/income', 'finance/expense'].includes(route);
+          const editingPage = route !== 'finance/income';
           const editor = editingPage ? p.locator('.record-edit-page') : p.getByRole('dialog');
           await expect(editor).toBeVisible();
           if (route === 'finance/cards') {

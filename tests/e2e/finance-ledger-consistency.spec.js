@@ -48,10 +48,11 @@ for (const kind of ['expense', 'income']) test(`${kind} 删除首屏后真实滚
   await page.setViewportSize({ width: 390, height: 850 });
   const state = await ledger(page, kind, 101);
   await page.locator('.ledger-body').first().click();
-  const dialog = page.getByRole('dialog', { name: kind === 'expense' ? '编辑支出' : '编辑收入', exact: true });
-  await dialog.getByRole('button', { name: kind === 'expense' ? '删除支出' : '删除收入', exact: true }).click();
+  const editor = kind === 'expense' ? page.getByRole('region', { name: '编辑支出', exact: true }) : page.getByRole('dialog', { name: '编辑收入', exact: true });
+  await editor.getByRole('button', { name: kind === 'expense' ? '删除支出' : '删除收入', exact: true }).click();
   await page.getByRole('button', { name: '确定', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
+  await expect(editor).toHaveCount(0);
+  await expect(page.getByText('100 笔 · 合计 ¥100.00', { exact: true })).toBeVisible();
   await expect(page.locator(`.${kind}-row`)).toHaveCount(50);
   await page.locator('.mobile-page-scroll').hover();
   await page.mouse.wheel(0, 100000);

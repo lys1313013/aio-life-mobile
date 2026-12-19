@@ -5,7 +5,7 @@ const { setup } = require('./qa-domains-fixtures');
 // H5 回归视口几何与滚动行为；微信 root-portal 还需编译及真机验证。
 for (const kind of ['expense', 'income']) {
   for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
-    test(`滚动后收支弹窗保持视口居中 ${kind} ${width} ${theme}`, async ({ page }) => {
+    test(`滚动后支出整页编辑、收入弹窗居中 ${kind} ${width} ${theme}`, async ({ page }) => {
       const height = width === 390 ? 560 : 900;
       await page.setViewportSize({ width, height });
       await page.emulateMedia({ colorScheme: theme });
@@ -32,8 +32,33 @@ for (const kind of ['expense', 'income']) {
           .find(element => element.scrollHeight > element.clientHeight);
         return pageScroll?.scrollTop ?? 0;
       })).toBeGreaterThan(0);
+      const original = await stableBox(edit);
       await edit.click();
-      const dialog = page.getByRole('dialog', { name: kind === 'expense' ? '编辑支出' : '编辑收入', exact: true });
+      if (kind === 'expense') {
+        const editor = page.getByRole('region', { name: '编辑支出', exact: true });
+        await expect(page).toHaveURL(/pages\/finance\/expense-edit\?id=1012$/);
+        await expect(editor).toBeVisible();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        const save = editor.getByRole('button', { name: '保存', exact: true });
+        const before = await stableBox(save);
+        await expect(save).toBeInViewport({ ratio: 1 });
+        await editor.getByRole('button', { name: '更多', exact: true }).click();
+        const refund = editor.getByRole('spinbutton', { name: '退款金额', exact: true });
+        await refund.scrollIntoViewIfNeeded();
+        await expect(refund).toBeInViewport();
+        expect((await stableBox(save)).y).toBeCloseTo(before.y, 0);
+        await page.screenshot({ path: `artifacts/modal-position/${kind}-${width}-${theme}.png` });
+        await editor.getByRole('button', { name: '取消', exact: true }).click();
+        await expect(edit).toBeInViewport();
+        expect((await stableBox(edit)).y).toBeCloseTo(original.y, 0);
+        await edit.click();
+        await editor.getByRole('button', { name: '返回', exact: true }).click();
+        await expect(page).toHaveURL(/pages\/finance\/expense$/);
+        await expect(edit).toBeInViewport();
+        expect(errors).toEqual([]);
+        return;
+      }
+      const dialog = page.getByRole('dialog', { name: '编辑收入', exact: true });
       await expect(dialog).toBeVisible();
       const mask = page.locator('.modal-mask');
       await expect.poll(async () => {

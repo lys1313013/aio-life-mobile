@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { useMenuPageTitle } from '../../services/menu-access.ts';
 import { publicImageUrl } from '../../services/image-path.ts';
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
-import { bankCardColor, statusMap } from './services/card-display.ts';
+import { bankCardColor, releaseCardImage, statusMap } from './services/card-display.ts';
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { useWindowResize } from '../../services/window-resize.ts'
 import { useAppLayout, appTextColor } from '../../services/app-layout.ts'
+const menuTitle = useMenuPageTitle();
 const { appGridCell } = useAppLayout()
 
 import { cardAmountText } from './services/card-amount.ts';
@@ -147,6 +149,7 @@ async function load() {
 }
 function clearCardCover(id: string) {
   coverAttempts[id] = (coverAttempts[id] || 0) + 1;
+  releaseCardImage(coverUrls.value[id]);
   delete coverFileIds.value[id];
   delete coverUrls.value[id];
   delete coverErrors.value[id];
@@ -164,8 +167,11 @@ async function loadCover(card: any, current = stamp) {
   try {
     const url = card.coverTemplatePublicUrl ? publicImageUrl(card.coverTemplatePublicUrl) : await authFileUrl(fileId);
     if (!url) throw Error('图片地址无效');
-    if (alive && stamp === current && coverAttempts[id] === attempt)
-      coverUrls.value[id] = url;
+    if (!alive || stamp !== current || coverAttempts[id] !== attempt) {
+      releaseCardImage(url);
+      return;
+    }
+    coverUrls.value[id] = url;
     // 下载完成不代表图片可见，交给 image 的 load/error 结束骨架。
   } catch (e) {
     if (alive && stamp === current && coverAttempts[id] === attempt) {
@@ -179,6 +185,7 @@ function finishCover(id: string, source: string, failed = false) {
   coverLoading.value[id] = false;
   if (failed) {
     coverErrors.value[id] = '封面加载失败';
+    releaseCardImage(source);
     delete coverUrls.value[id];
   }
 }
@@ -740,17 +747,17 @@ async function removeTag(value: any) {
     "
     ><PageHeader title="" :content-max-width="windowWidth" back @back="back">
       <view class="header-heading">
-        <text class="header-title" :class="themeClass('header-title')">银行卡</text>
+        <text class="header-title" :class="themeClass('header-title')">{{ menuTitle || '银行卡' }}</text>
       </view>
       <view class="header-actions ui-row">
         <button hover-class="none" class="header-action" role="button" :aria-label="viewMode === 'stack' ? '切换为平铺视图' : '切换为堆叠视图'" @click="toggleView">
-          <AppIcon :name="viewMode === 'stack' ? 'ant-design:appstore-outlined' : 'mdi:wallet'" :size="20" />
+          <AppIcon navigation :name="viewMode === 'stack' ? 'lucide:layout-grid' : 'lucide:wallet'" />
         </button>
         <button hover-class="none" class="header-action" role="button" aria-label="管理标签" @click="editTag()">
-          <AppIcon name="ant-design:tags-outlined" :size="20" />
+          <AppIcon navigation name="lucide:tags" />
         </button>
         <button hover-class="none" class="header-action" role="button" aria-label="新增银行卡" @click="edit()">
-          <AppIcon name="ant-design:plus-outlined" :size="22" />
+          <AppIcon navigation name="lucide:plus" />
         </button>
       </view>
     </PageHeader><view

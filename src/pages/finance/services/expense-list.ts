@@ -8,6 +8,7 @@ type Expense = {
   payTypeId: string;
   bookkeepingAmount: number;
   transactionAmount?: number;
+  refundAmount?: number;
   counterparty?: string;
   expenseDesc?: string;
   remark?: string;

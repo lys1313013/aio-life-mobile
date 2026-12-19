@@ -5,6 +5,7 @@ import { useDomainPage } from '../../../services/domains/page-session.ts'
 type LedgerInstance = {
   resume: (refresh: boolean) => unknown
   suspend: (clear: boolean) => void
+  appliedWrites: Record<string, number>
   loading: boolean
   error: string
 }
@@ -39,8 +40,9 @@ export function useLedgerPage(kind: 'expense' | 'income') {
       return resumeReadyLedger()
     },
     clear => {
-      visible.value = false
+      // 普通导航由页面栈保留滚动容器。额外 v-show 隐藏会让 H5 在恢复滚动时读到零高度。
       if (clear) {
+        visible.value = false
         initialCreate.value = false
         awaitingLedger.value = true
       }
@@ -51,6 +53,7 @@ export function useLedgerPage(kind: 'expense' | 'income') {
       loading: () => !!ledger.value?.loading,
       error: () => ledger.value?.error || '',
       keys: () => [kind, 'userDictData', 'userDictType'],
+      appliedWrites: () => ledger.value?.appliedWrites,
     },
   )
   return { mounted, visible, ledger, initialCreate, initializing, awaitingLedger }

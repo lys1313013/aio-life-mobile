@@ -16,5 +16,48 @@ const entrySource = (await readFile(new URL('../src/pages/finance/services/finan
 const entryUrl = 'data:text/javascript;base64,' + Buffer.from(withFormRequired((await transform(entrySource, {loader:'ts',format:'esm'})).code)).toString('base64')
 const finance=await load('../src/pages/finance/services/finance.ts')
 test('财务 GET 条件平铺且保留字符串大 ID',()=>{const id='9223372036854775807';assert.equal(finance.ledgerId({id}),id);assert.equal(finance.ledgerId({incomeId:id}),'');assert.equal(finance.queryPath('/income/query',{page:1,pageSize:50,incomeTypeId:id,year:'',startTime:'2026-10-01'}),'/income/query?page=1&pageSize=50&incomeTypeId='+id+'&startTime=2026-10-01')})
-test('收入更新使用真实 id，保留税与关联数据',async()=>{const id='9223372036854775807',draft={id,incomeTypeId:'7',grossAmount:'100',incomeDate:'2026-10-01',taxAmount:3,remark:'fixture'};const result=await finance.saveLedger('income',draft);assert.equal(result[0],'/income/'+id);assert.equal(result[1],'PUT');assert.equal(result[2].taxAmount,3);assert.equal(result[2].id,id)})
-test('支出更新保留导入明细，非法金额拒绝提交',async()=>{const row={id:'9',bookkeepingAmount:'26.4',transactionAmount:'99',expenseTypeId:'1',payTypeId:'2',expenseTime:'2026-10-01 01:02:00',transactionId:'fixture-order',successfulRefund:72.6};const args=await finance.saveLedger('expense',row);assert.equal(args[0],'/expense');assert.equal(args[2].transactionId,row.transactionId);assert.throws(()=>finance.ledgerPayload('expense',{...row,bookkeepingAmount:'bad'}),/有效金额/);assert.equal(finance.ledgerPayload('expense',{...row,transactionAmount:''}).transactionAmount,null);assert.throws(()=>finance.ledgerPayload('expense',{...row,transactionAmount:'bad'}),/交易金额/);assert.throws(()=>finance.ledgerPayload('expense',{...row,payTypeId:''}),/请选择/);assert.deepEqual(finance.deleteExpenses(['9'])[2],{idList:['9']})})
+test('收入更新用路径 ID，保留零值，清空备注且不覆盖税额', async () => {
+  const id = '9223372036854775807'
+  const draft = { id, incomeTypeId: '7', grossAmount: '0', incomeDate: '2026-10-01', taxAmount: 3, remark: '' }
+  const result = await finance.saveLedger('income', draft)
+  assert.equal(result[0], '/income/' + id)
+  assert.equal(result[1], 'PUT')
+  assert.deepEqual(result[2], { incomeTypeId: '7', grossAmount: 0, incomeDate: '2026-10-01', remark: null })
+})
+test('支出更新省略未编辑的导入信息，非法金额拒绝提交', async () => {
+  const row = { id: '9', bookkeepingAmount: '26.4', transactionAmount: '99', expenseTypeId: '1', payTypeId: '2',
+    expenseTime: '2026-10-01 01:02:00', transactionId: 'fixture-order', successfulRefund: 72.6, remark: '' }
+  const args = await finance.saveLedger('expense', row)
+  assert.equal(args[0], '/expense')
+  assert.equal(args[2].id, row.id)
+  assert.equal(args[2].remark, null)
+  assert.equal(Object.hasOwn(args[2], 'transactionId'), false)
+  assert.equal(Object.hasOwn(args[2], 'successfulRefund'), false)
+  assert.throws(() => finance.ledgerPayload('expense', { ...row, bookkeepingAmount: 'bad' }), /有效金额/)
+  assert.equal(finance.ledgerPayload('expense', { ...row, transactionAmount: '' }).transactionAmount, null)
+  assert.throws(() => finance.ledgerPayload('expense', { ...row, transactionAmount: 'bad' }), /交易金额/)
+  assert.throws(() => finance.ledgerPayload('expense', { ...row, payTypeId: '' }), /请选择/)
+  assert.deepEqual(finance.deleteExpenses(['9'])[2], { idList: ['9'] })
+})
+
+test('退款按分联动，保留手工金额且清空提交 null', async () => {
+  const { updateExpenseAmount } = await import(entryUrl)
+  const row = { transactionAmount: 0.3, bookkeepingAmount: 0.3, expenseTypeId: '1', payTypeId: '2', expenseTime: '2026-10-01 12:00:00' }
+  const payload = () => finance.ledgerPayload('expense', row)
+  updateExpenseAmount(row, 'refundAmount', '0.10')
+  assert.equal(payload().bookkeepingAmount, 0.2)
+  assert.equal(payload().refundAmount, 0.1)
+  updateExpenseAmount(row, 'transactionAmount', '0.10')
+  assert.equal(payload().bookkeepingAmount, 0)
+  updateExpenseAmount(row, 'refundAmount', '')
+  assert.equal(payload().refundAmount, null)
+  assert.equal(payload().bookkeepingAmount, 0.1)
+  row.bookkeepingAmount = '0.02'
+  updateExpenseAmount(row, 'refundAmount', '0.04')
+  assert.equal(payload().bookkeepingAmount, 0.02)
+  for (const amount of ['-1', '0.11', '0.001', 'bad']) {
+    assert.throws(() => finance.ledgerPayload('expense', { ...row, refundAmount: amount }), /退款金额/)
+  }
+  const batch = await finance.importExpenses([{ transactionAmount: 99, bookkeepingAmount: 26.4, successfulRefund: 72.6 }])
+  assert.equal(batch[2][0].refundAmount, 72.6)
+})

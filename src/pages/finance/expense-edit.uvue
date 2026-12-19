@@ -1,0 +1,284 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app'
+import AppIcon from '../../components/AppIcon.uvue'
+import RecordEditPage from '../../components/RecordEditPage.uvue'
+import CategoryField from '../../components/CategoryField.uvue'
+import FormField from '../../components/FormField.uvue'
+import FormActions from '../../components/FormActions.uvue'
+import MobileButton from '../../components/MobileButton.uvue'
+import MobileSwitch from '../../components/MobileSwitch.uvue'
+import ConfirmAction from '../../components/ConfirmAction.uvue'
+import ModalMotion from '../../components/ModalMotion.uvue'
+import type { DeviceCreateReq, DeviceVO, ExpenseDeviceContextVO, UserDictDataVO } from '../../services/api-payload.ts'
+import { calendarToday } from '../../services/calendar.ts'
+import { isRequired } from '../../services/form-required.ts'
+import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts'
+import { createRecordScope } from '../../services/records/page-scope.ts'
+import { session } from '../../services/session.ts'
+import { themeClass, themePalette } from '../../services/theme.ts'
+import ExpenseDeviceCover from './components/ExpenseDeviceCover.uvue'
+import ExpenseDeviceModal from './components/ExpenseDeviceModal.uvue'
+import { getExpenseDevice } from './services/expense-device.ts'
+import { deleteLedger, fetchDictionary, saveExpense, updateExpenseAmount } from './services/finance-entry.ts'
+
+const id = ref('')
+const draft = ref<Record<string, any> | null>(null)
+const types = ref<any[]>([]), payments = ref<any[]>([])
+const loading = ref(false), loadError = ref(''), formError = ref('')
+const saving = ref(false), deleting = ref(false), deviceOpen = ref(false)
+const busy = computed(() => saving.value || deleting.value || deviceOpen.value)
+const continuous = ref(false), moreOpen = ref(false)
+const deviceModal = ref<{ close: () => void } | null>(null)
+const deviceContext = ref<ExpenseDeviceContextVO | null>(null)
+const deviceTypes = ref<UserDictDataVO[] | null>(null)
+const deviceLoading = ref(false), deviceError = ref('')
+const device = computed(() => draft.value?.newDevice || deviceContext.value?.device)
+const deviceCategory = computed(() => deviceTypes.value?.find(type => type.id === device.value?.type))
+let source: ReturnType<typeof takeRecordEditorSource> = null
+const scope = createRecordScope(clear => { if (clear) clearForm() })
+function clearForm() {
+  source = null
+  draft.value = null
+  types.value = []
+  payments.value = []
+  deviceOpen.value = moreOpen.value = continuous.value = false
+  deviceContext.value = deviceTypes.value = null
+  deviceError.value = ''
+  formError.value = loadError.value = ''
+}
+watch(() => session.token, clearForm, { flush: 'sync' })
+
+function finish() { leaveRecordEditor('/pages/finance/expense') }
+function cancel() { if (!busy.value) finish() }
+onBackPress(event => {
+  if (event.from !== 'backbutton') return false
+  if (deviceOpen.value) { deviceModal.value?.close(); return true }
+  return saving.value || deleting.value
+})
+onLoad(options => {
+  id.value = options?.id || ''
+  source = takeRecordEditorSource('/pages/finance/expense-edit', id.value)
+})
+onShow(() => {
+  if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return }
+  if (!draft.value && !loading.value && !loadError.value) void load()
+  else if ((deviceOpen.value || draft.value?.deviceId) && !deviceError.value) void loadDeviceOptions()
+})
+
+async function load() {
+  const record = source?.record
+  // 支出没有按 ID 查询详情的接口。编辑快照失效后须重新选取，不能按新增提交。
+  if (id.value ? record?.item?.id !== id.value : record?.item != null) {
+    uni.showToast({ title: '请重新选择要编辑的支出', icon: 'none' })
+    finish()
+    return
+  }
+  loading.value = true
+  loadError.value = ''
+  try {
+    if (record) {
+      types.value = record.types
+      payments.value = record.payments
+    } else {
+      const [typeDict, payDict] = await scope.wait(Promise.all([fetchDictionary('exp_type'), fetchDictionary('pay_type')]))
+      if (!Array.isArray(typeDict?.dictDetailList) || !Array.isArray(payDict?.dictDetailList)) {
+        throw new Error('支出类型或支付方式加载失败，请重试')
+      }
+      types.value = typeDict.dictDetailList
+      payments.value = payDict.dictDetailList
+    }
+    draft.value = id.value ? {
+      ...record.item, expenseTime: record.item.expenseTime || '',
+    } : {
+      transactionAmount: '', bookkeepingAmount: '',
+      expenseTypeId: '', payTypeId: '', expenseTime: calendarToday() + ' 00:00:00', remark: '',
+    }
+    if (draft.value.deviceId) void loadDeviceOptions()
+  } catch (error) {
+    if (error.name !== 'PageInactiveError') loadError.value = error.message || '加载失败，请重试'
+  } finally { loading.value = false }
+}
+
+// 支出快照只有设备 ID 和名称。入口与选择器共享详情和分类，不阻塞支出表单。
+async function loadDeviceOptions() {
+  if (!draft.value || deviceLoading.value || (deviceContext.value && deviceTypes.value)) return
+  deviceLoading.value = true
+  deviceError.value = ''
+  try {
+    const [context, dictionary] = await scope.wait(Promise.allSettled([
+      deviceContext.value || (id.value ? getExpenseDevice(id.value) : { device: null, defaults: null }),
+      deviceTypes.value || fetchDictionary('device_type').then(result => result.dictDetailList || []),
+    ]))
+    if (context.status === 'fulfilled') {
+      deviceContext.value = context.value
+      if (id.value) {
+        draft.value.deviceId = context.value.device?.id || null
+        draft.value.deviceName = context.value.device?.name || null
+      }
+    }
+    if (dictionary.status === 'fulfilled') deviceTypes.value = dictionary.value
+    if (context.status === 'rejected') throw context.reason
+    if (dictionary.status === 'rejected') throw dictionary.reason
+  } catch (error) {
+    if (error.name !== 'PageInactiveError') deviceError.value = error.message || '加载设备失败，请重试'
+  } finally { deviceLoading.value = false }
+}
+function openDevice() {
+  if (busy.value) return
+  deviceOpen.value = true
+  void loadDeviceOptions()
+}
+function stageDevice(selected: DeviceVO | null, newDevice: DeviceCreateReq | null = null) {
+  if (!draft.value) return
+  if (deviceContext.value) deviceContext.value.device = selected
+  Object.assign(draft.value, {
+    deviceId: selected?.id || null,
+    deviceName: selected?.name || newDevice?.name || null,
+    newDevice,
+  })
+}
+function updateDevice(selected: DeviceVO | null) {
+  stageDevice(selected)
+  source?.saved({ id: id.value, deviceId: selected?.id || null, deviceName: selected?.name || null })
+}
+async function save() {
+  if (!draft.value || busy.value) return
+  saving.value = true
+  formError.value = ''
+  try {
+    const saved = await scope.wait(saveExpense(draft.value))
+    if (id.value) source?.saved(saved)
+    if (!id.value && continuous.value) {
+      draft.value = { ...draft.value, transactionAmount: '', bookkeepingAmount: '', refundAmount: '' }
+      stageDevice(null)
+      moreOpen.value = false
+    } else finish()
+  } catch (error) {
+    if (error.name === 'PageInactiveError') return
+    formError.value = error.message || '保存失败，请重试'
+    if (formError.value.includes('退款金额')) moreOpen.value = true
+  } finally { saving.value = false }
+}
+async function remove() {
+  if (!id.value || !draft.value || busy.value) return
+  deleting.value = true
+  try {
+    await scope.wait(deleteLedger('expense', id.value))
+    finish()
+  } finally { deleting.value = false }
+}
+</script>
+
+<template>
+  <RecordEditPage hide-scrollbar :title="id ? '编辑支出' : '新增支出'" :editing="!!id" :ready="!!draft"
+    :loading="loading" :error="loadError" :form-error="formError" skeleton-label="正在加载支出表单"
+    :skeleton="['pair', 'pair', 'pair', 'textarea', 'field']" @back="cancel" @retry="load">
+    <template v-if="draft">
+      <view class="ui-field-row">
+        <FormField compact stretch label="交易金额" input-type="digit" placeholder="¥ 0.00" :disabled="busy"
+          :model-value="String(draft.transactionAmount ?? '')" @update:model-value="updateExpenseAmount(draft, 'transactionAmount', $event)" />
+        <FormField compact stretch label="记账金额" input-type="digit" placeholder="¥ 0.00" :disabled="busy"
+          :required="isRequired('expense', 'bookkeepingAmount')" :model-value="String(draft.bookkeepingAmount ?? '')"
+          @update:model-value="draft.bookkeepingAmount = $event" />
+      </view>
+      <view class="ui-field-row">
+        <CategoryField compact stretch label="类型" :required="isRequired('expense', 'expenseTypeId')"
+          :options="types" :disabled="busy" v-model="draft.expenseTypeId" />
+        <CategoryField compact stretch label="支付方式" :required="isRequired('expense', 'payTypeId')"
+          :options="payments" :disabled="busy" v-model="draft.payTypeId" />
+      </view>
+      <view class="ui-field-row">
+        <FormField compact stretch label="日期" kind="date" :required="isRequired('expense', 'expenseTime')" :disabled="busy"
+          :model-value="draft.expenseTime.slice(0, 10)" @update:model-value="draft.expenseTime = $event + ' ' + draft.expenseTime.slice(11, 19)" />
+        <FormField compact stretch label="时间" kind="time" :required="isRequired('expense', 'expenseTime')" :disabled="busy"
+          :model-value="draft.expenseTime.slice(11, 16)" @update:model-value="draft.expenseTime = draft.expenseTime.slice(0, 10) + ' ' + $event + ':00'" />
+      </view>
+      <FormField label="备注" kind="textarea" :disabled="busy" :model-value="draft.remark ?? ''" @update:model-value="draft.remark = $event" />
+      <FormField label="关联设备" compact>
+        <view class="entry-device" :class="themeClass('entry-device')">
+          <button hover-class="none" role="button" class="entry-device-action" aria-haspopup="dialog" aria-label="关联设备"
+            :aria-description="draft.deviceName || '选择或新建'" :aria-expanded="deviceOpen" :disabled="busy" @click="openDevice">
+            <template v-if="draft.deviceName">
+              <ExpenseDeviceCover :name="draft.deviceName" :file-id="device?.fileId" :category="deviceCategory"
+                :pending="deviceLoading && !deviceContext" />
+              <view class="entry-device-info">
+                <text class="entry-device-name" :class="themeClass('entry-device-name')" :max-lines="2">{{ draft.deviceName }}</text>
+                <text v-if="device?.spec" class="entry-spec" :class="themeClass('entry-label')" :max-lines="1">{{ device.spec }}</text>
+              </view>
+            </template>
+            <text v-else class="entry-placeholder entry-label" :class="themeClass('entry-label')">选择或新建</text>
+            <AppIcon name="ant-design:right-outlined" :size="14" :color="themePalette().secondaryTextColor" />
+          </button>
+          <MobileButton v-if="!id && (draft.deviceId || draft.newDevice)" label="取消设备关联" icon="lucide:x"
+            variant="ghost" :disabled="busy" @click="stageDevice(null)" />
+        </view>
+      </FormField>
+      <view v-if="deviceError && !deviceOpen" class="ui-row entry-retry">
+        <text class="entry-device-error" role="alert">{{ deviceError }}</text>
+        <MobileButton label="重试加载关联设备" icon="lucide:rotate-cw" variant="ghost" :disabled="busy" @click="loadDeviceOptions" />
+      </view>
+      <MobileButton label="更多" variant="ghost" :aria-expanded="moreOpen" :disabled="busy" @click="moreOpen = !moreOpen">
+        <text class="entry-label ui-mr-xs" :class="themeClass('entry-label')">{{ moreOpen ? '收起' : '更多' }}</text>
+        <AppIcon :name="moreOpen ? 'ant-design:up-outlined' : 'ant-design:down-outlined'" :size="14" :color="themePalette().secondaryTextColor" />
+      </MobileButton>
+      <FormField v-if="moreOpen" label="退款金额" input-type="digit" placeholder="累计退款金额" :disabled="busy"
+        :model-value="String(draft.refundAmount ?? '')" @update:model-value="updateExpenseAmount(draft, 'refundAmount', $event)" />
+      <view v-if="!id" class="ui-field-row">
+        <MobileSwitch aria-label="连续录入" label="连续录入" :disabled="busy" :checked="continuous" @change="continuous = $event.detail.value" />
+      </view>
+    </template>
+    <template #overlay>
+      <ModalMotion>
+        <ExpenseDeviceModal v-if="deviceOpen && draft" ref="deviceModal" :expense-id="id || undefined" :expense-draft="draft"
+          :context="deviceContext" :types="deviceTypes" :load-error="deviceError" @retry="loadDeviceOptions"
+          @close="deviceOpen = false" @staged="stageDevice" @updated="updateDevice" />
+      </ModalMotion>
+    </template>
+    <template #actions>
+      <FormActions v-if="draft">
+        <template #secondary>
+          <ConfirmAction v-if="id" label="删除支出" message="确定删除这笔支出？" :action="remove" :trigger-disabled="busy" />
+        </template>
+        <MobileButton label="取消" pill variant="quiet" :disabled="busy" @click="cancel" />
+        <MobileButton label="保存" pill :loading="saving" :disabled="deviceOpen || deleting" @click="save" />
+      </FormActions>
+    </template>
+  </RecordEditPage>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/form-control' as form-control;
+@use '../../styles/platform' as *;
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/text-colors' as *;
+.entry-device { @include form-control.filled; display: flex; flex-direction: row; align-items: center; }
+.entry-device-dark { background-color: form-control.$soft-dark; }
+.entry-device-action {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  min-height: $space-controlMin;
+  gap: $space-card;
+  margin: 0;
+  padding: $space-inline $space-card;
+  border: 0;
+  text-align: left;
+  box-sizing: border-box;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.entry-device-info, .entry-placeholder { flex: 1; min-width: 0; }
+.entry-device-name { @include type-style('body-strong'); color: $theme-navigation-light; @include wrap-long-text; @include clamp-text(2); }
+.entry-device-name-dark { color: $theme-navigation-dark; }
+.entry-spec { @include type-style('caption'); color: $text-secondary-light; @include clamp-text(1); }
+.entry-label { @include type-style('body'); color: $text-secondary-light; }
+.entry-label-dark { color: $text-secondary-dark; }
+.entry-retry { align-items: center; }
+.entry-device-error { flex: 1; @include type-style('label'); color: #df6573; }
+</style>

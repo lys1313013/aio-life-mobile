@@ -1,21 +1,22 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import AioChart from '../../../components/AioChart.uvue'
+import BarChart from '../../../components/BarChart.uvue'
 import type { ChartSeries } from '../../../services/chart-options.ts'
 import { isDark } from '../../../services/theme.ts'
 
-const props = defineProps<{ title: string; labels: string[]; totals: number[]; categories: ChartSeries[]; loading?: boolean }>()
+const props = defineProps<{ title: string; year?: string; labels: string[]; xLabels?: string[]; totals: number[]; categories: ChartSeries[]; loading?: boolean }>()
 const modes = ['总额', '分类']
 const mode = ref('总额')
+const chartTitle = computed(() => props.title + '趋势')
 const stacked = computed(() => mode.value === '分类')
 const series = computed(() => stacked.value ? props.categories : [{ name: props.title, values: props.totals }])
 </script>
 
 <template>
-  <AioChart :label="title + '走势'" kind="bar" unit="元" period-controls fit-legend :stacked="stacked"
-    :labels="labels" :series="series" :loading="loading">
+  <BarChart :label="chartTitle" variant="trend" :period-key="year" unit="元" :stacked="stacked"
+    :labels="labels" :x-labels="xLabels" :series="series" :loading="loading">
     <template #actions>
-      <view class="trend-modes" role="group" :aria-label="title + '走势显示方式'">
+      <view class="trend-modes" role="group" :aria-label="chartTitle + '显示方式'">
         <view class="mode-track" :class="{ 'mode-track-dark': isDark }" aria-hidden="true" />
         <button v-for="item in modes" :key="item" class="mode-button" role="button" hover-class="none"
           :aria-label="item" :aria-pressed="mode === item" :disabled="loading" @click="mode = item">
@@ -24,7 +25,7 @@ const series = computed(() => stacked.value ? props.categories : [{ name: props.
         </button>
       </view>
     </template>
-  </AioChart>
+  </BarChart>
 </template>
 
 <style scoped lang="scss">

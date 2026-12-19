@@ -1,0 +1,104 @@
+<script setup lang="ts">
+import FormField from '../../../components/FormField.uvue';
+import { useAppLayout } from '../../../services/app-layout.ts';
+import { themeClass } from '../../../services/theme.ts';
+
+defineProps<{
+  year: string;
+  years: string[];
+  metrics: { label: string; value: string; unit: string; color: string }[];
+  loading?: boolean;
+  reserveAction?: boolean;
+}>();
+const emit = defineEmits(['update:year']);
+const { appGridCell } = useAppLayout();
+function yearLabel(year: string) {
+  return year === '全部' ? '全部年份' : year;
+}
+</script>
+
+<template>
+  <view class="metrics ui-section" :class="[themeClass('metrics'), { 'finance-overview-loading': loading }]"
+    role="region" aria-label="收支汇总">
+    <view class="summary-header ui-row" :class="{ 'summary-header-reserved': reserveAction }">
+      <text class="summary-title" :class="themeClass('summary-title')">收支汇总</text>
+      <FormField compact hide-label appearance="inline" label="年份" kind="selector" :options="years.map(yearLabel)"
+        :model-value="yearLabel(year)" :disabled="loading" @update:model-value="emit('update:year', $event === '全部年份' ? '全部' : $event)" />
+    </view>
+    <view class="summary-grid">
+      <view v-for="(metric, index) in metrics" :key="metric.label" class="summary-item"
+        :style="appGridCell(index, metrics.length, 2, 'card', [[700, 4]])">
+        <text class="summary-label" :class="themeClass('summary-label')">{{ metric.label }}</text>
+        <view class="summary-value">
+          <view v-if="loading" class="summary-skeleton" :class="themeClass('summary-skeleton')"
+            role="status" :aria-label="'正在加载' + metric.label" aria-live="polite">
+            <view class="summary-shimmer" :class="themeClass('summary-shimmer')" aria-hidden="true" />
+          </view>
+          <template v-else>
+            <text class="summary-number" :style="{ color: metric.color }">{{ metric.value }}</text>
+            <text class="summary-unit" :style="{ color: metric.color }">{{ metric.unit }}</text>
+          </template>
+        </view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/platform' as *;
+@use '../../../styles/spacing.scss';
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/theme-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/skeleton';
+
+.metrics {
+  padding: $space-detail $space-card $space-card;
+  border-radius: 16px;
+  background-color: $theme-surface-light;
+}
+.metrics-dark { background-color: $theme-surface-dark; }
+.summary-header { align-items: center; margin-bottom: $space-detail; }
+// PageState 在右上角悬浮显示刷新进度或重试按钮。
+.summary-header-reserved { padding-right: $space-controlMin; }
+.summary-title { flex: 1; @include type-style('body-strong'); color: $theme-navigation-light; }
+.summary-title-dark { color: $theme-navigation-dark; }
+.summary-grid {
+  @include grid-layout;
+  @include grid-columns(2);
+  /* #ifndef APP */
+  gap: $space-card;
+  /* #endif */
+}
+@media (min-width: 700px) {
+  .summary-grid { @include grid-columns(4); }
+}
+.summary-item { min-width: 0; }
+.summary-label { @include type-style('caption'); color: $theme-text-secondary-light; }
+.summary-label-dark { color: $theme-text-secondary-dark; }
+.summary-value {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  min-height: type-line('metric-compact');
+  gap: $space-detail;
+  margin-top: $space-detail;
+  /* #ifndef APP */
+  align-items: baseline;
+  /* #endif */
+  /* #ifdef APP */
+  align-items: flex-end;
+  /* #endif */
+}
+.summary-number {
+  @include type-style('metric-compact');
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.summary-unit { @include type-style('badge'); }
+.summary-skeleton { @include skeleton.metric('metric-compact', $space-section * 6); }
+.summary-skeleton-dark { @include skeleton.dark; }
+.summary-shimmer { @include skeleton.sweep; }
+.summary-shimmer-dark { @include skeleton.sweep-dark; }
+@include skeleton.sweep-motion('.summary-shimmer');
+</style>

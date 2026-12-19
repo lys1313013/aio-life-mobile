@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
-import { transform } from 'esbuild'
+import { fileURLToPath } from 'node:url'
+import { build } from 'esbuild'
 async function source(name) {
-  const code = (await transform(await readFile(new URL('../src/pages/home/services/' + name + '.ts', import.meta.url), 'utf8'), { loader: 'ts', format: 'esm' })).code
-  return import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'))
+  const entry = fileURLToPath(new URL('../src/pages/home/services/' + name + '.ts', import.meta.url))
+  const { outputFiles } = await build({ entryPoints: [entry], bundle: true, write: false, format: 'esm' })
+  return import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
 }
 const { modesFor, readCalendarMode, saveCalendarMode, calendarScope, calendarPlaceholder, calendarMoney, calendarWeekLabel, moveCalendarDate, readCalendar, detailQuery, detailState, createDetailsController, calendarDetailsUrl, readCalendarDetailsRoute } = await source('finance-calendar')
 const { summaryState, createSummaryController } = await source('summary-cards')
@@ -72,6 +73,44 @@ test('明细触底去重、原页失败重试、末页停止与关闭后的响�
   state.hasMore = true; delayed = gate(); const pending = controller.load(); const duplicate = controller.load(); await tick(); assert.equal(calls.length, 4)
   active = false; controller.invalidate(); delayed.resolve({ items: [{ id: 'late' }], total: 3 }); await Promise.all([pending, duplicate]); assert.equal(state.items.length, 2)
 })
+test('明细总数未知时短页继续、重复项更新原位、空页才停止', async () => {
+  const state = detailState(), calls = []
+  const pages = [
+    [{ id: '1', amount: 3, remark: '保留' }, { id: '2', amount: 4 }],
+    [{ id: '1', amount: 5 }],
+    [{ id: '3', amount: 7 }],
+    [],
+  ]
+  const controller = createDetailsController(state, async page => {
+    calls.push(page)
+    return { items: pages[page - 1], total: null }
+  }, () => true)
+  for (let i = 0; i < 5; i++) await controller.load()
+  assert.deepEqual(calls, [1, 2, 3, 4])
+  assert.equal(state.hasMore, false)
+  assert.deepEqual(state.items, [{ id: '1', amount: 5, remark: '保留' }, { id: '2', amount: 4 }, { id: '3', amount: 7 }])
+})
+test('明细拒绝字符串总数和无效 ID，不提交错误页，重试成功后按总数停止', async () => {
+  const state = detailState(), calls = [], committed = []
+  let result = { items: [{ id: '1' }], total: '2' }
+  const controller = createDetailsController(state, async page => {
+    calls.push(page)
+    return result
+  }, () => true, response => committed.push(response))
+  await controller.load()
+  assert.ok(state.error); assert.equal(state.loaded, false); assert.equal(state.page, 0)
+  result = { items: [{ id: '1' }], total: 2 }
+  await controller.load()
+  for (const id of ['', 2]) {
+    result = { items: [{ id }], total: 2 }
+    await controller.load()
+    assert.ok(state.error); assert.equal(state.page, 1); assert.deepEqual(state.items, [{ id: '1' }])
+  }
+  result = { items: [{ id: '2' }], total: 2 }
+  await controller.load(); await controller.load()
+  assert.deepEqual(calls, [1, 1, 2, 2, 2])
+  assert.equal(committed.length, 2); assert.equal(state.hasMore, false); assert.equal(state.error, '')
+})
 test('明细权限失效立即清空已展示记录，普通网络失败保留内容', async () => {
   const state = detailState(); let failure = null
   const controller = createDetailsController(state, async () => { if (failure) throw failure; return { items: [{ id: '1' }], total: 2 } }, () => true)
@@ -111,4 +150,23 @@ test('日历明细路由只传范围标识，刷新恢复同一时段和收支�
   assert.throws(() => readCalendarDetailsRoute({ kind: 'income', granularity: 'day', date: '2026-10', bucket: '2026-10-01' }))
   assert.throws(() => readCalendarDetailsRoute({ kind: 'expense', granularity: 'week', date: '2026-13', bucket: '2026-10-01' }))
   assert.throws(() => readCalendarDetailsRoute({}))
+})
+
+test('日历返回需要重新排序时一次替换已浏览的多页并保留第一页的最新合计', async () => {
+  const state = detailState(), held = gate(), commits = []
+  const controller = createDetailsController(state, async page => {
+    if (page === 2) await held.promise
+    return { items: [{ id: String(page) }], total: 3, amount: page === 1 ? 60 : 30 }
+  }, () => true, result => commits.push(result.amount))
+  state.items = [{ id: 'old1' }, { id: 'old2' }]
+  controller.reset(true, 2)
+  const pending = controller.load()
+  await tick()
+  assert.deepEqual(state.items.map(item => item.id), ['old1', 'old2'])
+  held.resolve()
+  await pending
+  assert.deepEqual(state.items.map(item => item.id), ['1', '2'])
+  assert.deepEqual(commits, [60])
+  await controller.load()
+  assert.deepEqual(state.items.map(item => item.id), ['1', '2', '3'])
 })
