@@ -27,7 +27,7 @@ function shift(index: number, offset: number) {
 }
 </script>
 <template>
-  <FormField label="任务名称" :required="isRequired('task','title')" placeholder="准备做什么？" v-model="draft.title" :disabled="busy" />
+  <FormField label="任务名称" display-label="名称" :required="isRequired('task','title')" placeholder="准备做什么？" v-model="draft.title" :disabled="busy" />
   <view class="ui-field-row">
     <FormField compact stretch label="所属项目" kind="selector" :model-value="choice" :options="options" :disabled="busy" @update:model-value="assign" />
     <FormField compact stretch label="阶段" kind="selector" :model-value="stages[draft.status]" :options="stages" :disabled="busy" @update:model-value="draft.status = stages.indexOf($event)" />

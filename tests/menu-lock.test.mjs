@@ -88,6 +88,8 @@ test('新增独立编辑入口继承对应业务菜单锁，观影与阅读隔�
   const editors = [
     ['finance/card-edit', '/finance-management/bank-cards'],
     ['tasks/goal-edit', '/task/goal'],
+    ['tasks/task-edit', '/task/todo'],
+    ['tasks/task-edit', '/task-center/todo'],
     ['life-footprints/edit', '/record/life-footprints'],
     ['records/movie-edit', '/record/movie'],
     ['records/video-edit', '/record/videoWatch'],

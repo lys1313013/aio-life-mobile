@@ -90,6 +90,7 @@ export function nativeDestination(path) {
 const recordEditorMenus = {
   '/pages/messages/weekly-analysis': '/pages/messages/index',
   '/pages/tasks/goal-edit': '/pages/tasks/goals',
+  '/pages/tasks/task-edit': '/pages/tasks/todo',
   '/pages/finance/card-edit': '/pages/finance/cards',
   '/pages/life-footprints/edit': '/pages/life-footprints/index',
   '/pages/records/movie-edit': '/pages/records/library?kind=movie',

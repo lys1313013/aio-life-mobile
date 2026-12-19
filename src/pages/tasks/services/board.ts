@@ -44,8 +44,11 @@ function snapshot<T extends { id: string }>(path: string) {
     return items
   }
 }
+export function projectSnapshot() {
+  return snapshot<Project>('/tasks/projects')
+}
 export function boardSnapshot() {
-  const projects = snapshot<Project>('/tasks/projects')
+  const projects = projectSnapshot()
   const tasks = snapshot<Task>('/tasks')
   return async (wait: Parameters<typeof projects>[0]) => {
     const groups = await projects(wait)

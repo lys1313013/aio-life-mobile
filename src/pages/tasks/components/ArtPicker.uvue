@@ -61,7 +61,7 @@ function choose(key: string, value: string | null) {
       </view>
     </view>
     <view class="picks groups" :class="themeClass('groups')">
-      <view v-for="name in coverGroups" :key="name" class="tab" role="button" :aria-label="name" :aria-pressed="group === name"
+      <view v-for="name in coverGroups" :key="name" class="tab" :class="{ 'task-tab': !project }" role="button" :aria-label="name" :aria-pressed="group === name"
         :style="group === name ? { backgroundColor: themePalette().surfaceColor } : {}" @click="group = name">
         <text class="caption" :class="themeClass('caption')" :style="group === name ? { color: themePalette().accentColor } : {}">{{ name }}</text>
       </view>
@@ -70,7 +70,9 @@ function choose(key: string, value: string | null) {
       <view v-for="item in visible" :key="item.key" class="cover" role="button" :aria-label="item.name" :aria-pressed="draft.coverKey === item.key"
         @click="choose('coverKey', item.key)">
         <view class="frame" :style="{ borderColor: draft.coverKey === item.key ? themePalette().accentColor : 'transparent' }">
-          <image class="thumbnail" mode="aspectFill" :src="item.src" />
+          <view :class="project ? 'project-preview' : 'task-preview'">
+            <image class="thumbnail" mode="aspectFill" :src="item.src" />
+          </view>
         </view>
         <text class="caption" :class="themeClass('caption')" :style="draft.coverKey === item.key ? { color: themePalette().accentColor } : {}">{{ item.name }}</text>
       </view>
@@ -99,9 +101,13 @@ function choose(key: string, value: string | null) {
 .groups { background-color: $theme-page-light; border-radius: 10px; padding: $space-detail; }
 .groups-dark { background-color: $theme-page-dark; }
 .tab { width: 25%; min-height: $space-compactRowMin; border-radius: 7px; align-items: center; justify-content: center; }
+.task-tab { min-height: $space-controlMin; }
+@media (min-width: 768px) { .task-tab { width: 12.5%; } }
 .cover { width: 25%; align-items: center; margin-top: $space-fieldLabel; }
 .frame { width: 98%; padding: $space-micro; border: $space-micro solid transparent; box-sizing: border-box; border-radius: 10px; }
-.thumbnail { width: 100%; height: 40px; border-radius: 6px; }
+.project-preview { width: 100%; height: 40px; }
+.task-preview { width: 100%; aspect-ratio: 460 / 210; }
+.thumbnail { width: 100%; height: 100%; border-radius: 6px; }
 .swatch { width: 30px; height: 30px; border-radius: 10px; align-items: center; justify-content: center; }
 .mark { width: 19px; height: 19px; }
 .preview { height: 108px; align-items: flex-start; justify-content: flex-end; overflow: hidden; border-radius: 14px; position: relative; }

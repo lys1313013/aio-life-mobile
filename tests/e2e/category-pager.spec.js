@@ -111,6 +111,14 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) for
       const title = page.getByRole('textbox', { name: '任务名称', exact: true });
       await title.fill('保留输入草稿');
       await expect(title).toHaveValue('保留输入草稿');
+      const editor = page.getByRole('region', { name: '编辑任务' });
+      await expect(editor).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(tabs.first()).toBeHidden();
+      await editor.getByRole('button', { name: '取消' }).click();
+      await expect(editor).toHaveCount(0);
+      await expect(active).toContainText('模拟生活计划');
+      await page.getByRole('button', { name: '筛选与排序' }).click();
     } else if (scenario.name === 'MCP') await active.locator('.tool-row').click();
     else if (scenario.name === '分类管理') {
       const lastRow = active.locator(scenario.rows).filter({ hasText: '模拟分类 18' });

@@ -1,0 +1,109 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app'
+import RecordEditPage from '../../components/RecordEditPage.uvue'
+import FormActions from '../../components/FormActions.uvue'
+import MobileButton from '../../components/MobileButton.uvue'
+import ConfirmAction from '../../components/ConfirmAction.uvue'
+import TaskEditor from './components/TaskEditor.uvue'
+import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts'
+import { createRecordScope } from '../../services/records/page-scope.ts'
+import { session } from '../../services/session.ts'
+import { request } from '../../services/api.ts'
+import { todayDate } from '../../services/dashboard.ts'
+import { displayError } from '../../services/display-error.ts'
+import { newestFirst, taskId, type Task, type TaskDraft } from '../../services/task-model.ts'
+import { projectSnapshot, removeRecord, saveTask, type Project } from './services/board.ts'
+
+const id = ref('')
+const draft = ref<TaskDraft | null>(null)
+const projects = ref<Project[]>([])
+const loading = ref(false), loadError = ref(''), formError = ref('')
+const saving = ref(false), deleting = ref(false)
+const busy = computed(() => saving.value || deleting.value)
+let source: ReturnType<typeof takeRecordEditorSource> = null
+let readProjects = projectSnapshot()
+
+function clear() {
+  source = null
+  draft.value = null
+  projects.value = []
+  readProjects = projectSnapshot()
+  formError.value = loadError.value = ''
+}
+const scope = createRecordScope(reset => { if (reset) clear() })
+watch(() => session.token, clear, { flush: 'sync' })
+function finish() { leaveRecordEditor('/pages/tasks/todo') }
+function cancel() { if (!busy.value) finish() }
+onBackPress(event => event.from === 'backbutton' && busy.value)
+onLoad(options => {
+  id.value = options?.id || ''
+  source = takeRecordEditorSource('/pages/tasks/task-edit', id.value)
+})
+onShow(() => {
+  if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return }
+  if (!draft.value) void load()
+})
+
+async function load() {
+  if (loading.value) return
+  loading.value = true
+  loadError.value = ''
+  try {
+    // 从看板进入时复用完整快照。独立打开或刷新页面时只补项目选项和当前任务。
+    const record = source?.record
+    projects.value = record?.projects ?? (await readProjects(scope.wait)).sort(newestFirst)
+    if (id.value) {
+      const task: Task = record?.task ?? await scope.wait(request<Task>('/tasks/' + taskId(id.value)))
+      if (task?.id !== id.value) throw new Error('任务不存在或已删除')
+      draft.value = { ...task, steps: task.steps.map(step => ({ ...step })) }
+    } else {
+      draft.value = {
+        title: '', remark: null, projectId: record?.projectId ?? null, status: record?.status ?? 0,
+        priority: 0, isStarred: record?.starred ? 1 : 0, plannedDate: todayDate(),
+        startTime: null, endTime: null, dueDate: null, coverKey: null, steps: [],
+      }
+    }
+  } catch (error) {
+    if (error.name !== 'PageInactiveError') loadError.value = displayError(error.message || '任务加载失败')
+  } finally { loading.value = false }
+}
+async function save() {
+  if (!draft.value || busy.value) return
+  saving.value = true
+  formError.value = ''
+  try {
+    const result = await scope.wait(saveTask(draft.value))
+    source?.saved(result)
+    finish()
+  } catch (error) {
+    if (error.name !== 'PageInactiveError') formError.value = displayError(error.message || '保存失败')
+  } finally { saving.value = false }
+}
+async function remove() {
+  if (busy.value || !id.value || draft.value?.version == null) throw new Error('请重新加载')
+  deleting.value = true
+  try {
+    await scope.wait(removeRecord('task', id.value, draft.value.version))
+    source?.deleted(id.value)
+  } finally { deleting.value = false }
+}
+</script>
+
+<template>
+  <RecordEditPage outlined show-title :title="id ? '编辑任务' : '添加任务'" :editing="!!id" :ready="!!draft"
+    :loading="loading" :error="loadError" :form-error="formError" @back="cancel" @retry="load"
+    skeleton-label="正在加载任务" :skeleton="['field', 'pair', 'pair', 'pair', 'pair', 'section-action', 'choices', 'controls', 'textarea', 'section-action']">
+    <TaskEditor v-if="draft" :draft="draft" :projects="projects" :busy="busy" />
+    <template #actions>
+      <FormActions>
+        <template #secondary>
+          <ConfirmAction v-if="id && draft" label="删除任务" :message="'删除「' + draft.title + '」及全部步骤？'"
+            :action="remove" :trigger-disabled="busy" @success="finish" />
+        </template>
+        <MobileButton label="取消" pill variant="quiet" :disabled="busy" @click="cancel" />
+        <MobileButton label="保存" pill :loading="saving" :disabled="deleting" @click="save" />
+      </FormActions>
+    </template>
+  </RecordEditPage>
+</template>

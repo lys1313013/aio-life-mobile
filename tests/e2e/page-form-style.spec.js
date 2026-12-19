@@ -3,7 +3,7 @@ const { waitForMotion } = require('./support/motion');
 const spacing = require('../../src/styles/spacing.json');
 
 const routes = [
-  'tasks/goal-edit', 'goods/device-edit', 'goods/wardrobe-edit', 'finance/card-edit',
+  'tasks/goal-edit', 'tasks/task-edit', 'goods/device-edit', 'goods/wardrobe-edit', 'goods/household-edit', 'finance/card-edit',
   'records/read-edit', 'records/movie-edit', 'records/video-edit', 'records/honor-edit',
   'relationship/person-edit', 'life-footprints/edit', 'body-profile/edit',
 ];
@@ -19,6 +19,7 @@ for (const route of routes) for (const theme of ['light', 'dark']) {
       'GET /api/auth/secondary-lock/menus': ok([]),
       'GET /api/userDictType/getByDictType': ok({ dictDetailList: [{ id: '81', dictLabel: '模拟电脑' }] }),
       'GET /api/sysDictType/getByDictType': ok({ dictDetailList: [{ label: '使用中', value: '1' }] }),
+      'GET /api/tasks/projects': ok({ items: [], total: 0 }),
       'GET /api/wardrobe/categories': ok([]),
       'GET /api/bank-cards/banks': ok([]),
       'GET /api/bank-cards/tags': ok([]),
@@ -39,7 +40,7 @@ for (const route of routes) for (const theme of ['light', 'dark']) {
       return [css.backgroundColor, css.borderTopColor, css.borderRadius].join('/');
     }))]);
     const background = theme === 'dark' ? 'rgb(39, 42, 48)' : 'rgb(242, 244, 247)';
-    if (route === 'goods/wardrobe-edit') {
+    if (route === 'tasks/task-edit' || route === 'goods/wardrobe-edit' || route === 'goods/household-edit') {
       const surface = theme === 'dark' ? 'rgb(28, 30, 34)/rgb(54, 57, 64)' : 'rgb(255, 255, 255)/rgb(216, 221, 228)';
       expect(surfaces).toEqual([surface + '/10px']);
     } else {

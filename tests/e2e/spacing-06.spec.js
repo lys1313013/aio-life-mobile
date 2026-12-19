@@ -39,7 +39,7 @@ for (const group of [metrics.navigation, metrics.toolbar]) {
   }
 }
 if (metrics.filters.length) expect(Math.abs(metrics.filters[0]-metrics.filters[1])).toBeLessThan(1);
-async function openClose(label,close='取消'){await page.getByRole('button',{name:label==='编辑目标'?/^编辑目标：/:label,exact:true}).first().click();const d=label.endsWith('目标')?page.locator('.record-edit-page'):page.getByRole('dialog').last();await expect(d).toBeVisible();await shot(label+'-top');if(close!=='关闭')await d.getByRole('button',{name:close,exact:true}).scrollIntoViewIfNeeded();await shot(label+'-bottom');if(close==='关闭')await dismissModal(page);else await d.getByRole('button',{name:close,exact:true}).click();await page.waitForTimeout(220)}
+async function openClose(label,close='取消'){await page.getByRole('button',{name:label==='编辑目标'?/^编辑目标：/:label,exact:true}).first().click();const d=label.endsWith('目标')||label==='添加任务'?page.locator('.record-edit-page'):page.getByRole('dialog').last();await expect(d).toBeVisible();await shot(label+'-top');if(close!=='关闭')await d.getByRole('button',{name:close,exact:true}).scrollIntoViewIfNeeded();await shot(label+'-bottom');if(close==='关闭')await dismissModal(page);else await d.getByRole('button',{name:close,exact:true}).click();await expect(d).toHaveCount(0)}
 if(title==='目标'){await openClose('新增目标');await openClose('编辑目标');await page.getByRole('button',{name:/^编辑目标：/}).first().click();await page.getByRole('button',{name:'删除目标',exact:true}).click();await shot('删除目标');await page.getByRole('dialog',{name:'删除目标',exact:true}).getByRole('button',{name:'取消',exact:true}).click();await page.locator('.record-edit-page').getByRole('button',{name:'取消',exact:true}).click();}else{
 await openClose('添加任务');
 await openClose('新建项目');
@@ -53,5 +53,5 @@ await page.getByRole('button',{name:/^编辑任务：/}).first().click();await s
 await page.getByRole('button',{name:'添加步骤',exact:true}).click();await shot('步骤编辑');
 await page.getByRole('button',{name:'删除任务',exact:true}).click();await shot('删除任务');
 await page.getByRole('dialog').last().getByRole('button',{name:'取消',exact:true}).click();
-await page.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();
+await page.getByRole('region',{name:'编辑任务'}).getByRole('button',{name:'取消',exact:true}).click();
 }expect(state.writes).toEqual([]);fs.writeFileSync(`${dir}/${title}-${width}-${theme}.json`,JSON.stringify({metrics,records,checks:['login-life-real-click','add-edit-close-confirm-cancel','no-write','no-overflow','page-card-12','toolbar-align','button-44']},null,2));});

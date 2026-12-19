@@ -73,13 +73,13 @@
     "fixedWait": 9
   },
   "qa-records-all-pages.spec.js": {
-    "fixedWait": 8
+    "fixedWait": 7
   },
   "scroll-pagination.spec.js": {
     "fixedWait": 1
   },
   "spacing-06.spec.js": {
-    "fixedWait": 2
+    "fixedWait": 1
   },
   "spacing-07.spec.js": {
     "fixedWait": 2
