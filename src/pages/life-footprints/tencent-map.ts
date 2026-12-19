@@ -1,14 +1,16 @@
 import type { TencentMapConfig } from './map-config.ts';
 import type { FootprintMapHandle } from './map-handle.ts';
-import type { Coordinate, Footprint, LocationGroup } from './model.ts';
+import type { Coordinate, Footprint, LocationGroup, MapInsets } from './model.ts';
 
-import { groupLocations } from './model.ts';
+import { CHINA_BOUNDS, groupLocations, mapViewport, reframeCenter } from './model.ts';
+import spacing from '../../styles/spacing.json';
 
 type Position = { lat: number; lng: number };
 interface TencentMap {
   destroy(): void;
   fitBounds(bounds: unknown, options: { padding: number }): void;
   getZoom(): number;
+  getCenter(): Position;
   on(event: string, callback: (event: { latLng?: Position }) => void): void;
   projectToContainer(point: Position): { x: number; y: number };
   setCenter(point: Position): void;
@@ -79,6 +81,7 @@ export function loadTencentSdk(serviceHost: string): Promise<TencentSdk> {
 export async function mountTencentFootprintMap(
   container: HTMLElement,
   options: {
+    insets?: () => MapInsets | undefined;
     cancelled?: () => boolean;
     config: TencentMapConfig;
     initialPoint?: Coordinate | null;
@@ -95,9 +98,14 @@ export async function mountTencentFootprintMap(
   if (options.cancelled?.()) throw new Error('地图加载已取消');
   const point = (value: Coordinate) =>
     new sdk.LatLng(value.latitude, value.longitude);
+  const padding = options.insets ? spacing.controlMin : spacing.controlMin + spacing.inline + spacing.overlayBlock;
+  const viewport = (points: Coordinate[], level?: number) =>
+    mapViewport(points, container.clientWidth, container.clientHeight, padding, level, options.insets?.())!;
+  const countryView = () => viewport(CHINA_BOUNDS);
+  const country = countryView();
   const map = new sdk.Map(container, {
-    center: point(options.initialPoint ?? { longitude: 105, latitude: 35 }),
-    zoom: options.initialPoint ? 16 : 4,
+    center: point(options.initialPoint ?? country.center),
+    zoom: options.initialPoint ? 16 : country.zoom,
     minZoom: 3,
     maxZoom: 20,
     pitch: 0,
@@ -209,7 +217,11 @@ export async function mountTencentFootprintMap(
       pendingFocus = { points: [...points], zoom };
       return;
     }
-    if (
+    if (options.insets) {
+      const view = viewport(points, zoom);
+      map.setCenter(point(view.center));
+      map.setZoom(view.zoom);
+    } else if (
       points.every(
         (p) =>
           p.latitude === points[0]!.latitude &&
@@ -221,7 +233,7 @@ export async function mountTencentFootprintMap(
     } else {
       const bounds = new sdk.LatLngBounds(point(points[0]!), point(points[0]!));
       for (const p of points) bounds.extend(point(p));
-      map.fitBounds(bounds, { padding: 40 });
+      map.fitBounds(bounds, { padding });
     }
     schedule();
   }
@@ -244,10 +256,17 @@ export async function mountTencentFootprintMap(
       /* 使用已确认的白浅底图，页面与标记沿用主题变量。 */
     },
     focus,
+    reframe(before, after) {
+      if (disposed) return;
+      const { lng, lat } = map.getCenter();
+      map.setCenter(point(reframeCenter({ longitude: lng, latitude: lat }, map.getZoom(), before, after)));
+      schedule();
+    },
     china() {
       pendingFocus = null;
-      map.setCenter(point({ longitude: 105, latitude: 35 }));
-      map.setZoom(4);
+      const view = countryView();
+      map.setCenter(point(view.center));
+      map.setZoom(view.zoom);
       schedule();
     },
     zoomIn() {

@@ -1,89 +1,225 @@
 <script setup lang="ts">
-import { openRecordEditor } from '../../services/record-editor-navigation.ts';
-import ModalMotion from "../../components/ModalMotion.uvue";
-import type { Footprint, FootprintPeriod, LocationGroup, MapConfig } from './model.ts';
 import { computed, nextTick, ref, watch } from 'vue';
-import { onHide, onShow, onUnload } from '@dcloudio/uni-app';
-import MobilePage from '../../components/MobilePage.uvue';
-import PageHeader from '../../components/PageHeader.uvue';
-import PageState from '../../components/PageState.uvue';
-import MobileButton from '../../components/MobileButton.uvue';
+import { onBackPress, onHide, onShow, onUnload } from '@dcloudio/uni-app';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
+import AppIcon from '../../components/AppIcon.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import MobilePage from '../../components/MobilePage.uvue';
+import ModalMotion from '../../components/ModalMotion.uvue';
+import PageState from '../../components/PageState.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
-import { themeClass } from '../../services/theme.ts';
+import { readNavigationCapsule } from '../../services/navigation-layout.ts';
+import { openRecordEditor } from '../../services/record-editor-navigation.ts';
+import { useRefreshTheme } from '../../services/refresh-theme.ts';
 import { session, restoreSession } from '../../services/session.ts';
+import { themeClass, themePalette } from '../../services/theme.ts';
 import { useWindowResize } from '../../services/window-resize.ts';
 import FootprintMap from './FootprintMap.uvue';
-import { groupPeriods, sortFootprints, timeLabel } from './model.ts';
-import { getFootprintMapConfig, getFootprints } from './api.ts';
+import type { Footprint, FootprintPeriod, LocationGroup } from './model.ts';
+import { groupPeriods, PRESENT_DATE, sortFootprints, timeLabel, todayInChina } from './model.ts';
+import FootprintStats from './FootprintStats.uvue';
+import { footprintLayout, type Panel } from './layout.ts';
+import { statKey, type Dimension, type StatRow } from './statistics.ts';
+import { getFootprints } from './api.ts';
+import { useMapConfig } from './use-map-config.ts';
+// #ifdef MP-WEIXIN
+import WeixinModalBackGuard from '../../components/WeixinModalBackGuard.uvue';
+import { openWeixinMap } from './weixin-map.ts';
+// #endif
 
-
-const records = ref<Footprint[]>([]), selected = ref<Footprint | null>(null), choices = ref<Footprint[]>([]);
-const periods = computed(() => groupPeriods(records.value));
-const selectedIds = computed(() => selected.value ? [selected.value.id] : choices.value.map(record => record.id));
+const records = ref<Footprint[]>([]);
+const selectedId = ref('');
+const clusterIds = ref<string[]>([]);
+const periodKey = ref('');
 const editChoices = ref<Footprint[]>([]);
-const pageScrollTop = ref(0);
-let currentScrollTop = 0;
-function scrolled(event) { currentScrollTop = event.detail?.scrollTop || 0; }
-function showMap() { pageScrollTop.value = currentScrollTop; nextTick(() => { if (active) pageScrollTop.value = 0; }); }
-const config = ref<MapConfig>({ searchEnabled: false, coordinateSystem: 'GCJ02' });
+const selected = computed(() => records.value.find(record => record.id === selectedId.value));
+const highlightedPeriod = computed(() => selected.value
+  ? selected.value.startDate + '/' + selected.value.endDate : periodKey.value);
+const mainMap = ref();
+const panel = ref<Panel>('');
+const listOnly = ref(false);
+const dimension = ref<Dimension>('province');
+const today = ref(todayInChina());
+const filter = ref<{ key: string; title: string } | null>(null);
+const visibleRecords = computed(() => filter.value
+  ? records.value.filter(record => statKey(record, dimension.value) === filter.value?.key) : records.value);
+const periods = computed(() => groupPeriods(clusterIds.value.length
+  ? visibleRecords.value.filter(record => clusterIds.value.includes(record.id)) : visibleRecords.value));
+const scrollTarget = ref('');
+const refreshTheme = useRefreshTheme();
+const { config, loading: configLoading, error: configError, load: loadConfig } = useMapConfig();
 const ready = ref(false), loading = ref(false), refreshing = ref(false);
 const error = ref('');
 const initialLoading = computed(() => !ready.value && !error.value);
 const sessionRevision = ref(0);
-const mainMap = ref();
-const mapHeight = ref(480);
-function resize() { mapHeight.value = Math.max(360, Math.min(640, uni.getWindowInfo().windowHeight - 125)); }
-useWindowResize(resize); resize();
-let active = false, generation = 0, focusOnReturn = false, appliedWrite = false;
-function suspend() { active = false; generation++; loading.value = refreshing.value = false; editChoices.value = []; }
-function reset() { suspend(); appliedWrite = false; focusOnReturn = false; records.value = []; selected.value = null; choices.value = []; ready.value = false; config.value = { searchEnabled: false, coordinateSystem: 'GCJ02' }; error.value = ''; }
-onHide(suspend); onUnload(reset);
-watch(() => session.token, () => { const wasActive = active; sessionRevision.value++; reset(); active = wasActive; if (active && session.token) load(); }, { flush: 'sync' });
+const screen = ref(uni.getWindowInfo());
+const capsule = ref(readNavigationCapsule());
+useWindowResize(() => { screen.value = uni.getWindowInfo(); capsule.value = readNavigationCapsule(); });
+const layout = computed(() => footprintLayout(screen.value, capsule.value, panel.value, listOnly.value));
+const skeletonCount = computed(() => layout.value.wide || screen.value.windowHeight >= 800 ? 3 : 2);
+let active = false, generation = 0, appliedWrite = false;
+function suspend() {
+  active = false;
+  generation++;
+  loading.value = refreshing.value = false;
+  editChoices.value = [];
+}
+function reset() {
+  suspend();
+  appliedWrite = false;
+  records.value = [];
+  closePanel();
+  dimension.value = 'province';
+  ready.value = false;
+  error.value = scrollTarget.value = '';
+}
+onHide(suspend);
+onUnload(reset);
+watch(() => session.token, () => {
+  const wasActive = active;
+  sessionRevision.value++;
+  reset();
+  active = wasActive;
+  if (active && session.token) loadPage();
+}, { flush: 'sync' });
 onShow(() => {
   restoreSession();
+  today.value = todayInChina();
   active = true;
   if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return; }
   if (appliedWrite) {
     appliedWrite = false;
-    if (focusOnReturn && selected.value) mainMap.value?.focus([selected.value], 16);
-    focusOnReturn = false;
+    if (selected.value) choose(selected.value);
+    else mainMap.value?.china();
+    // #ifdef WEB
+    if (!config.value) void loadConfig();
+    // #endif
     return;
   }
-  load();
+  loadPage();
 });
-const valid = (revision: number, token: string) => active && revision === generation && token === session.token;
-
-async function load() {
-  if (!active || loading.value || editChoices.value.length) return;
-  const revision = ++generation, token = session.token;
-  loading.value = true; error.value = '';
-  const results = await Promise.allSettled([getFootprints(), getFootprintMapConfig()]);
-  if (!valid(revision, token)) return;
-  if (results[0].status === 'fulfilled') {
-    records.value = sortFootprints(results[0].value); choices.value = []; ready.value = true;
-    if (selected.value) selected.value = records.value.find(r => r.id === selected.value?.id) || null;
-  } else error.value = results[0].reason?.message || '读取失败，请重试';
-  if (results[1].status === 'fulfilled') config.value = results[1].value;
-  loading.value = false;
+function loadPage() {
+  // 微信和 App 的原生底图无需等待浏览器 SDK 配置。
+  // #ifdef WEB
+  void loadConfig();
+  // #endif
+  return loadRecords();
 }
-async function refresh() { if (refreshing.value) return; refreshing.value = true; try { await load(); } finally { refreshing.value = false; } }
-function back() { uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/life/index' }) }); }
-function choose(record: Footprint) { choices.value = []; selected.value = record; mainMap.value?.focus([record], 16); showMap(); }
+async function loadRecords() {
+  if (!active || loading.value || editChoices.value.length) return;
+  const revision = ++generation;
+  loading.value = true;
+  error.value = '';
+  try {
+    const items = await getFootprints();
+    if (!active || revision !== generation) return;
+    records.value = sortFootprints(items);
+    ready.value = true;
+    today.value = todayInChina();
+    if (filter.value && !visibleRecords.value.length) resetSelection();
+    if (selectedId.value && !visibleRecords.value.some(row => row.id === selectedId.value)) { dismiss(); mainMap.value?.china(); }
+    clusterIds.value = clusterIds.value.filter(id => visibleRecords.value.some(row => row.id === id));
+    if (clusterIds.value.length < 2) clusterIds.value = [];
+    if (periodKey.value && !periods.value.some(period => period.key === periodKey.value)) periodKey.value = '';
+  } catch (failure) {
+    if (active && revision === generation) {
+      error.value = failure.message || '足迹读取失败';
+      showFallback();
+      if (ready.value) uni.showToast({ title: error.value, icon: 'none' });
+    }
+  } finally {
+    if (revision === generation) loading.value = false;
+  }
+}
+async function refresh() {
+  if (refreshing.value || !active) return;
+  refreshing.value = true;
+  try { await loadPage(); } finally { refreshing.value = false; }
+}
+function dismiss() {
+  selectedId.value = periodKey.value = '';
+  clusterIds.value = [];
+}
+function resetSelection() {
+  dismiss();
+  filter.value = null;
+}
+function closePanel() {
+  panel.value = '';
+  listOnly.value = false;
+  resetSelection();
+}
+function withinPage() {
+  if (editChoices.value.length) return false;
+  if (!panel.value) return false;
+  if (filter.value) showPanel('stats');
+  else if (listOnly.value) toggleMap();
+  else closePanel();
+  return true;
+}
+onBackPress(event => event.from === 'backbutton' && withinPage());
+function back() {
+  if (!withinPage()) uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/life/index' }) });
+}
+function showFallback() {
+  if (!panel.value) panel.value = 'timeline';
+}
+function showPanel(next: Panel) {
+  if (panel.value === next) return;
+  resetSelection();
+  panel.value = next;
+  if (next === 'stats') today.value = todayInChina();
+  reveal('timeline-start');
+}
+function showStat(row: StatRow) {
+  filter.value = { key: row.key, title: row.title };
+  panel.value = 'timeline';
+  listOnly.value = false;
+  reveal('timeline-start');
+  nextTick(() => mainMap.value?.focus(visibleRecords.value));
+}
+function clearFilter() {
+  resetSelection();
+  reveal('timeline-start');
+  nextTick(() => mainMap.value?.focus(records.value));
+}
+function reveal(id: string) {
+  scrollTarget.value = '';
+  nextTick(() => { if (active) scrollTarget.value = id; });
+}
+function revealRecord(record: Footprint) {
+  const first = periods.value.some(period => period.records[0].id === record.id);
+  reveal((first ? 'period-' : 'place-') + record.id);
+}
+function toggleMap() {
+  listOnly.value = !listOnly.value;
+  if (selected.value) revealRecord(selected.value);
+}
+function choose(record: Footprint) {
+  dismiss();
+  panel.value = 'timeline';
+  selectedId.value = record.id;
+  nextTick(() => mainMap.value?.focus([record], 16));
+  revealRecord(record);
+}
 function choosePeriod(period: FootprintPeriod) {
-  selected.value = period.records.length === 1 ? period.records[0] : null;
-  choices.value = period.records.length === 1 ? [] : period.records;
-  mainMap.value?.focus(period.records); showMap();
+  if (period.records.length === 1) { choose(period.records[0]); return; }
+  dismiss();
+  periodKey.value = period.key;
+  nextTick(() => mainMap.value?.focus(period.records));
+}
+function selectGroup(group: LocationGroup) {
+  listOnly.value = false;
+  panel.value = 'timeline';
+  if (group.records.length === 1) { choose(group.records[0]); return; }
+  dismiss();
+  clusterIds.value = group.records.map(record => record.id);
+  nextTick(() => mainMap.value?.focus(group.records));
+  reveal('timeline-start');
 }
 function editPeriod(period: FootprintPeriod) {
   if (period.records.length === 1) edit(period.records[0]);
   else editChoices.value = period.records;
-}
-function dismiss() { choices.value = []; selected.value = null; }
-function selectGroup(group: LocationGroup) {
-  if (group.records.length === 1) { choose(group.records[0]); return; }
-  selected.value = null; choices.value = group.records;
-  if (!group.records.every(r => r.longitude === group.records[0].longitude && r.latitude === group.records[0].latitude)) mainMap.value?.focus(group.records);
 }
 function edit(record?: Footprint) {
   editChoices.value = [];
@@ -92,52 +228,183 @@ function edit(record?: Footprint) {
     record: { item: record, mapConfig: config.value },
     saved: item => {
       records.value = sortFootprints([...records.value.filter(row => row.id !== item.id), item]);
-      choices.value = []; selected.value = item; focusOnReturn = true; appliedWrite = true;
+      if (filter.value && statKey(item, dimension.value) !== filter.value.key) filter.value = null;
+      selectedId.value = item.id;
+      appliedWrite = true;
     },
     deleted: id => {
       records.value = records.value.filter(row => row.id !== id);
-      dismiss(); appliedWrite = true;
+      resetSelection();
+      appliedWrite = true;
     },
   });
 }
 </script>
+
 <template>
-  <MobilePage :scroll-top="pageScrollTop" :refreshing="refreshing" :scroll-locked="editChoices.length > 0" :refresh-disabled="editChoices.length > 0" @scroll="scrolled" @refresh="refresh">
-    <PageHeader title="生活足迹" back :actions-min-width="44" :content-min-width="100" @back="back"><template #actions><MobileButton label="新增生活足迹" icon="ant-design:plus-outlined" variant="ghost" :disabled="!ready || loading" @click="edit()" /></template></PageHeader>
+  <MobilePage full-bleed>
     <view class="ui-page-body footprint-page">
-      <view class="footprint-map-region">
-        <view v-if="error" class="footprint-error" :class="themeClass('footprint-error')"><text class="error-text" role="alert">{{ error }}</text><MobileButton label="重试" :loading="loading" variant="quiet" @click="load" /></view>
-        <FootprintMap ref="mainMap" :tencent="config.tencent" :pending="initialLoading" :records="records" :selected-id="selected?.id" :height="mapHeight" @select="selectGroup" />
-        <view v-if="loading && ready" class="footprint-loading"><LoadingIndicator label="更新足迹记录" floating /></view>
-        <view v-if="selected || choices.length > 0" class="footprint-detail" :class="themeClass('footprint-detail')">
-          <view class="detail-heading"><text class="detail-name" :class="themeClass('detail-name')">{{ selected?.placeName || choices.length + ' 条记录' }}</text><view class="detail-actions"><MobileButton v-if="selected" label="编辑生活足迹" icon="aio:edit-square" variant="ghost" @click="edit(selected)" /><MobileButton label="关闭详情" icon="ant-design:close-outlined" variant="ghost" @click="dismiss" /></view></view>
-          <scroll-view class="detail-scroll" :scroll-y="true" direction="vertical"><view v-if="selected" class="detail-content"><text class="detail-time" :class="themeClass('detail-time')">{{ timeLabel(selected) }}</text><text v-if="selected.address" class="detail-address" :class="themeClass('detail-address')">{{ selected.address }}</text><text v-if="selected.remark" class="detail-remark" :class="themeClass('detail-remark')">{{ selected.remark }}</text></view><view v-else class="detail-content"><button hover-class="none" role="button" v-for="record in choices" :key="record.id" class="group-record" @click="choose(record)"><text class="group-name" :class="themeClass('group-name')">{{ record.placeName }}</text><text class="detail-time" :class="themeClass('detail-time')">{{ timeLabel(record) }}</text></button></view></scroll-view>
+      <view class="footprint-map-region" :aria-hidden="listOnly" :inert="listOnly ? true : undefined">
+        <FootprintMap :key="sessionRevision" ref="mainMap" :tencent="config?.tencent" :pending="!config?.tencent?.enabled && configLoading" :config-error="configError"
+          :records="visibleRecords" :all-records="filter ? records : undefined" :selected-id="selectedId" :height="screen.windowHeight"
+          :insets="layout.insets" :zoom-controls="layout.zoom" @retry-config="loadConfig" @select="selectGroup" @reset="resetSelection" @failed="showFallback" />
+        <!-- #ifdef MP-WEIXIN -->
+        <view v-if="!listOnly && layout.statusBarHeight > 0" class="map-status" :class="themeClass('map-status')"
+          :style="{ height: layout.statusBarHeight + 'px' }" aria-hidden="true" />
+        <!-- #endif -->
+      </view>
+      <view class="footprint-nav map-float" :style="{ top: layout.top + 'px' }">
+        <view v-if="!listOnly" class="map-lens" :class="themeClass('map-lens')" aria-hidden="true" />
+        <MobileButton label="返回" icon="weui:back-outlined" :icon-color="themePalette().tabSelectedColor" variant="ghost" @click="back" />
+        <text class="page-title" :class="themeClass('ink')">生活足迹</text>
+      </view>
+      <view class="footprint-add map-float" :style="{ top: layout.top + 'px', right: layout.right + 'px' }">
+        <view v-if="!listOnly" class="map-lens" :class="themeClass('map-lens')" aria-hidden="true" />
+        <MobileButton label="新增生活足迹" icon="ant-design:plus-outlined" variant="ghost" :icon-color="themePalette().accentColor" :disabled="!ready" @click="edit()" />
+      </view>
+      <view v-if="!panel" class="footprint-dock" :style="{ bottom: layout.dockBottom + 'px' }">
+        <view v-if="ready && !records.length" class="map-float">
+          <view class="map-lens" :class="themeClass('map-lens')" aria-hidden="true" />
+          <MobileButton label="记录第一个地点" variant="ghost" @click="edit()" />
+        </view>
+        <view class="dock-actions map-float">
+          <view class="map-lens" :class="themeClass('map-lens')" aria-hidden="true" />
+          <button class="dock-button" role="button" aria-label="时间线" hover-class="none" @click="showPanel('timeline')">
+            <AppIcon name="mdi:clock-outline" :size="20" :color="themePalette().accentColor" />
+            <text class="dock-label" :class="themeClass('ink')">时间线</text>
+            <LoadingIndicator v-if="loading" label="读取足迹" compact />
+            <text v-else-if="ready" class="dock-count" :class="themeClass('ink')">{{ records.length }}</text>
+          </button>
+          <view class="dock-divider" :class="themeClass('place-divider')" />
+          <button class="dock-button" role="button" aria-label="统计" hover-class="none" @click="showPanel('stats')">
+            <AppIcon name="ant-design:bar-chart-outlined" :size="20" :color="themePalette().accentColor" />
+            <text class="dock-label" :class="themeClass('ink')">统计</text>
+          </button>
         </view>
       </view>
-      <PageState :key="sessionRevision" class="footprint-period-list" aria-label="生活足迹记录" :loading="initialLoading || loading" :has-content="ready" :show-refresh-indicator="false">
-        <template #loading>
-          <view class="period-block period-skeleton" aria-hidden="true">
-            <view class="period-heading"><view class="period-skeleton-time" :class="themeClass('period-skeleton-time')" /></view>
-            <view class="period-place"><view class="period-skeleton-place" :class="themeClass('period-skeleton-place')" /></view>
+      <!-- #ifdef MP-WEIXIN -->
+      <WeixinModalBackGuard v-if="panel" @close="withinPage" />
+      <!-- #endif -->
+      <view v-if="panel" class="footprint-feed" :style="layout.feed"
+        :class="[themeClass('footprint-feed'), { 'feed-wide': layout.wide, 'feed-full': listOnly }]">
+        <view class="panel-head">
+          <button role="button" hover-class="none" class="panel-tab" aria-label="时间线" :aria-pressed="panel === 'timeline'" @click="showPanel('timeline')">
+            <text class="panel-label" :class="panel === 'timeline' ? ['accent', themeClass('accent')] : themeClass('muted')">时间线</text>
+          </button>
+          <button role="button" hover-class="none" class="panel-tab" aria-label="统计" :aria-pressed="panel === 'stats'" @click="showPanel('stats')">
+            <text class="panel-label" :class="panel === 'stats' ? ['accent', themeClass('accent')] : themeClass('muted')">统计</text>
+          </button>
+          <view class="panel-actions">
+            <MobileButton :label="listOnly ? '显示地图' : (panel === 'timeline' ? '只看时间线' : '只看统计')"
+              :icon="listOnly ? 'mdi:map-outline' : 'ant-design:fullscreen-outlined'" variant="ghost" @click="toggleMap" />
+            <MobileButton label="收起面板" icon="ant-design:close-outlined" variant="ghost" @click="closePanel" />
           </view>
-        </template>
-        <template v-if="periods.length">
-          <view v-for="period in periods" :key="period.key" class="period-block">
-            <view class="period-heading">
-              <button hover-class="none" role="button" class="period-time-button" :aria-label="'查看时间段 ' + timeLabel(period)" @click="choosePeriod(period)"><text class="period-time" :class="themeClass('period-time')">{{ timeLabel(period) }}</text></button>
-              <MobileButton :label="'编辑时间段 ' + timeLabel(period)" icon="aio:edit-square" variant="ghost" @click="editPeriod(period)" />
-            </view>
-            <button hover-class="none" role="button" v-for="record in period.records" :key="record.id" class="period-place" :aria-pressed="selectedIds.includes(record.id)" :aria-label="'定位地点 ' + record.placeName" @click="choose(record)"><text class="period-place-name" :class="[themeClass('period-place-name'), { 'period-place-selected': selectedIds.includes(record.id) }]">{{ record.placeName }}</text></button>
+        </view>
+        <view v-if="clusterIds.length || filter" class="cluster-heading">
+          <text v-if="clusterIds.length" class="cluster-title" :class="themeClass('ink')">已选 {{ clusterIds.length }} 条记录</text>
+          <text v-else class="cluster-title" :class="themeClass('ink')" :max-lines="1">{{ filter?.title }} · {{ visibleRecords.length }} 条</text>
+          <MobileButton label="显示全部" variant="ghost" @click="clearFilter" />
+        </view>
+        <scroll-view class="footprint-scroll" :scroll-y="!editChoices.length" direction="vertical" :scroll-into-view="scrollTarget"
+          :refresher-enabled="!editChoices.length" :refresher-triggered="refreshing" :refresher-default-style="refreshTheme"
+          @refresherrefresh="refresh">
+          <view id="timeline-start" class="ui-page-inset feed-body">
+            <PageState :key="sessionRevision" class="footprint-period-list" :aria-label="panel === 'stats' ? '生活足迹统计' : '生活足迹记录'"
+              :loading="initialLoading || loading" :error="error" :has-content="ready" @retry="loadRecords">
+              <template #refreshing><LoadingIndicator label="更新足迹记录" floating /></template>
+              <template #loading>
+                <FootprintStats v-if="panel === 'stats'" :records="records" :dimension="dimension" :today="today" loading />
+                <view v-else class="period-skeleton" aria-hidden="true">
+                  <view v-for="n in skeletonCount" :key="n" class="period-block">
+                    <view class="period-heading">
+                      <view class="period-dot" :class="themeClass('period-dot')" />
+                      <view class="period-skeleton-time" :class="themeClass('placeholder')" />
+                    </view>
+                    <view class="period-card skeleton-card" :class="themeClass('period-card')">
+                      <view class="period-skeleton-place" :class="themeClass('placeholder')" />
+                      <view class="period-skeleton-address" :class="themeClass('placeholder')" />
+                    </view>
+                  </view>
+                </view>
+              </template>
+              <FootprintStats v-if="ready && records.length && panel === 'stats'" :records="records" :dimension="dimension" :today="today"
+                @dimension="dimension = $event" @select="showStat" />
+              <view v-else-if="ready && !periods.length" class="period-empty" :class="themeClass('period-card')">
+                <text class="empty-text" :class="themeClass('muted')">暂无足迹</text>
+                <MobileButton label="记录第一个地点" pill @click="edit()" />
+              </view>
+              <view v-for="(period, index) in panel === 'timeline' ? periods : []" :key="period.key" :id="'period-' + period.records[0].id" class="period-block"
+                :class="{ 'footprint-detail': selected && highlightedPeriod === period.key }">
+                <view v-if="periods.length > 1" class="period-rail"
+                  :class="[themeClass('period-rail'), { 'rail-start': index === 0, 'rail-end': index === periods.length - 1 }]" aria-hidden="true" />
+                <view class="period-heading" :class="{ 'with-retry': index === 0 && !!error }">
+                  <button role="button" hover-class="none" class="period-time-button" :aria-label="'查看时间段 ' + timeLabel(period)"
+                    :aria-pressed="highlightedPeriod === period.key" @click="choosePeriod(period)">
+                    <view class="period-dot" :class="[themeClass('period-dot'), { 'dot-current': period.endDate === PRESENT_DATE || highlightedPeriod === period.key }, themeClass({ 'dot-current': period.endDate === PRESENT_DATE || highlightedPeriod === period.key })]" aria-hidden="true" />
+                    <text class="period-time" :class="[themeClass('period-time'), { accent: period.endDate === PRESENT_DATE || highlightedPeriod === period.key }, themeClass({ accent: period.endDate === PRESENT_DATE || highlightedPeriod === period.key })]">{{ timeLabel(period) }}</text>
+                  </button>
+                  <MobileButton v-if="period.records.length > 1 || period.records[0].id !== selectedId"
+                    :label="'编辑时间段 ' + timeLabel(period)" icon="aio:edit-square" variant="ghost" @click="editPeriod(period)" />
+                </view>
+                <view class="period-card" :class="themeClass('period-card')">
+                  <view v-for="(record, rowIndex) in period.records" :id="'place-' + record.id" :key="record.id"
+                    class="place-row" :class="[{ 'selected-row': selectedId === record.id || periodKey === period.key }, themeClass({ 'selected-row': selectedId === record.id || periodKey === period.key })]">
+                    <view v-if="rowIndex > 0" class="place-divider" :class="themeClass('place-divider')" />
+                    <view class="place-main">
+                      <button role="button" hover-class="none" class="period-place" :class="{ 'group-record': clusterIds.length > 0 }"
+                        :aria-pressed="selectedId === record.id || periodKey === period.key" :aria-expanded="selectedId === record.id"
+                        :aria-label="(listOnly ? '查看地点 ' : '定位地点 ') + record.placeName" @click="choose(record)">
+                        <view class="place-copy">
+                          <view class="place-heading">
+                            <text v-if="selectedId === record.id" class="period-place-name accent" :class="themeClass('accent')">{{ record.placeName }}</text>
+                            <text v-else class="period-place-name place-summary" :class="themeClass('ink')" :max-lines="2">{{ record.placeName }}</text>
+                            <text v-if="record.city" class="place-city" :class="themeClass('muted')" :max-lines="1">{{ record.city }}</text>
+                          </view>
+                          <text v-if="selectedId !== record.id && (record.remark || record.address)" class="place-preview" :class="themeClass('muted')" :max-lines="2">{{ record.remark || record.address }}</text>
+                        </view>
+                        <AppIcon v-if="selectedId !== record.id" :name="listOnly ? 'ant-design:down-outlined' : 'lucide:map-pin'" :size="18" :color="themePalette().secondaryTextColor" />
+                      </button>
+                      <template v-if="selectedId === record.id">
+                        <MobileButton label="编辑生活足迹" icon="aio:edit-square" variant="ghost" @click="edit(record)" />
+                        <MobileButton label="关闭详情" icon="ant-design:close-outlined" variant="ghost" @click="dismiss" />
+                      </template>
+                    </view>
+                    <view v-if="selectedId === record.id" class="detail-content">
+                      <text v-if="record.address" class="detail-address" :class="themeClass('muted')">{{ record.address }}</text>
+                      <text v-if="record.remark" class="detail-remark" :class="themeClass('ink')">{{ record.remark }}</text>
+                      <!-- #ifdef MP-WEIXIN -->
+                      <MobileButton label="在微信地图查看" variant="ghost" @click="openWeixinMap(record)">
+                        <text class="detail-link accent" :class="themeClass('accent')">在微信地图查看</text>
+                      </MobileButton>
+                      <!-- #endif -->
+                    </view>
+                  </view>
+                </view>
+              </view>
+            </PageState>
           </view>
-        </template>
-        <text v-else-if="ready" class="period-empty" :class="themeClass('period-empty')">暂无足迹</text>
-      </PageState>
+        </scroll-view>
+      </view>
     </view>
     <template #fixed>
-      <ModalMotion><AdaptiveModal v-if="editChoices.length" label="选择要编辑的地点" :max-width="480" show-close @close="editChoices = []">
-        <text class="period-time" :class="themeClass('period-time')">{{ timeLabel(editChoices[0]) }}</text>
-        <view class="period-edit-choices"><button hover-class="none" role="button" v-for="record in editChoices" :key="record.id" class="group-record" :aria-label="'编辑地点 ' + record.placeName" @click="edit(record)"><text class="group-name" :class="themeClass('group-name')">{{ record.placeName }}</text></button></view>
-      </AdaptiveModal></ModalMotion>
+      <ModalMotion>
+        <AdaptiveModal v-if="editChoices.length" label="选择要编辑的地点" :max-width="480" dense @close="editChoices = []">
+          <template #header="{ close }">
+            <view class="period-heading">
+              <text class="period-place-name" :class="themeClass('ink')">选择要编辑的地点</text>
+              <MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" @click="close" />
+            </view>
+          </template>
+          <text class="period-time" :class="themeClass('period-time')">{{ timeLabel(editChoices[0]) }}</text>
+          <view class="period-edit-choices">
+            <button v-for="record in editChoices" :key="record.id" role="button" hover-class="none" class="edit-choice"
+              :aria-label="'编辑地点 ' + record.placeName" @click="edit(record)">
+              <text class="period-place-name" :class="themeClass('ink')">{{ record.placeName }}</text>
+              <text v-if="record.address || record.remark" class="place-preview" :class="themeClass('muted')" :max-lines="2">{{ record.address || record.remark }}</text>
+            </button>
+          </view>
+        </AdaptiveModal>
+      </ModalMotion>
     </template>
   </MobilePage>
 </template>
@@ -146,52 +413,108 @@ function edit(record?: Footprint) {
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/platform' as *;
 @use '../../styles/skeleton';
-.footprint-page { width: 100%; }
-.footprint-period-list { position: relative; display: flex; flex-direction: column; gap: $space-section; margin-top: $space-section; }
-.period-block { display: flex; flex-direction: column; }
-.period-heading { display: flex; flex-direction: row; align-items: center; gap: $space-detail; min-height: $space-controlMin; }
-.period-time-button { display: flex; align-items: center; flex: 1; min-width: 0; min-height: $space-controlMin; margin: 0; padding: 0; background: transparent; text-align: left; }
-.period-time { @include type-style('label'); color: $text-secondary-light; }
-.period-time-dark { color: $text-secondary-dark; }
-.period-place { display: flex; flex-direction: row; align-items: center; width: 100%; min-height: $space-controlMin; margin: 0; padding: $space-detail 0; background: transparent; text-align: left; }
-.period-place-name { @include type-style('body'); color: #27272a; flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.period-place-name-dark { color: #eeeeef; }
-.period-place-selected { color: #536cec; }
-.period-empty { @include type-style('body'); color: $text-secondary-light; min-height: $space-controlMin; }
-.period-empty-dark { color: $text-secondary-dark; }
-.period-skeleton { @include skeleton.pulse; }
-.period-skeleton-time { @include skeleton.metric('label', 148px); }
-.period-skeleton-place { @include skeleton.metric('body', 96px); }
-.period-skeleton-time-dark { @include skeleton.dark; }
-.period-skeleton-place-dark { @include skeleton.dark; }
-@include skeleton.motion('.period-skeleton');
-.period-edit-choices { display: flex; flex-direction: column; gap: $space-detail; margin-top: $space-inline; }
-/* #ifdef WEB || MP-WEIXIN */
-.period-time-button::after { border: 0; }
-.period-place::after { border: 0; }
+@use './glass';
+
+.footprint-page { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.footprint-map-region { position: relative; width: 100%; height: 100%; }
+/* #ifdef MP-WEIXIN */
+// 底图不一定跟随深浅主题。只在系统时间和电量下方提亮或压暗，渐隐到导航上沿。
+.map-status {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 2; pointer-events: none;
+  background-image: linear-gradient(180deg, rgba($theme-page-light, .82), rgba($theme-page-light, .72) 62%, rgba($theme-page-light, 0));
+}
+.map-status-dark {
+  background-image: linear-gradient(180deg, rgba($theme-page-dark, .67), rgba($theme-page-dark, .6) 62%, rgba($theme-page-dark, 0));
+}
 /* #endif */
-.footprint-loading { position: absolute; z-index: 2; top: 0; left: 0; width: $space-controlMin + $space-detail; pointer-events: none; }
-.footprint-map-region { position: relative; width: 100%; }
-.footprint-error { position: absolute; z-index: 3; top: $space-controlMin + $space-section; left: $space-inline; right: $space-inline; display: flex; align-items: center; justify-content: space-between; flex-direction: row; gap: $space-inline; padding: $space-inline; background-color: #fff; border-radius: 8px; }
-.footprint-error-dark { background-color: #1c1e22; }
-.error-text { @include type-style('caption'); color: #c2414a; }
-.footprint-detail { position: absolute; bottom: $space-section; left: $space-inline; right: $space-inline; padding: $space-card; background-color: #fff; border-radius: 8px; box-shadow: 0 2px 14px #0002; }
-.footprint-detail-dark { background-color: #1c1e22; }
-.detail-heading { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: $space-inline; }
-.detail-name { @include type-style('body-strong'); color: #27272a; flex: 1; }
-.detail-name-dark { color: #eeeeef; }
-.detail-actions { display: flex; flex-direction: row; flex-shrink: 0; }
-// 详情在地图上最多占用紧凑的滚动区域，长备注可以完整阅读。
-.detail-scroll { max-height: 150px; }
-.detail-content { display: flex; flex-direction: column; gap: $space-detail; }
-.detail-time { @include type-style('caption'); color: $text-secondary-light; }
-.detail-time-dark { color: $text-secondary-dark; }
-.detail-address { @include type-style('caption'); color: #27272a; }
-.detail-address-dark { color: #eeeeef; }
-.detail-remark { @include type-style('caption'); color: $text-secondary-light; white-space: pre-wrap; }
-.detail-remark-dark { color: $text-secondary-dark; }
-.group-record { display: flex; flex-direction: column; align-items: flex-start; gap: $space-detail; width: 100%; min-height: $space-controlMin; padding: $space-inline; margin: 0; background: transparent; text-align: left; }
-.group-name { @include type-style('body'); color: #27272a; }
-.group-name-dark { color: #eeeeef; }
+.map-float { position: relative; z-index: 0; border-radius: $space-controlMin; }
+.footprint-nav, .footprint-add { position: absolute; z-index: 4; flex-direction: row; align-items: center; }
+.footprint-nav { left: $space-page; padding-right: $space-modal; }
+.page-title { @include type-style('title'); color: #252930; }
+.footprint-dock { position: absolute; align-self: center; z-index: 3; align-items: center; gap: $space-inline; }
+.dock-actions, .panel-head, .panel-actions { flex-direction: row; align-items: center; }
+.dock-actions { padding: $space-detail; }
+.dock-button, .panel-tab {
+  display: flex; flex-direction: row; gap: $space-inline; justify-content: center; align-items: center;
+  min-height: $space-controlMin; min-width: $space-controlMin; margin: 0; padding: 0 $space-modal;
+  background-color: transparent;
+  @include borderless-button;
+}
+.dock-label { @include type-style('card-title'); color: #252930; }
+.dock-count { @include type-style('label-strong'); color: $theme-tab-label-light; }
+.dock-divider { width: $space-hairline; height: $space-overlayBlock; background-color: $theme-skeleton-light; }
+.footprint-feed { position: absolute; z-index: 3; box-sizing: border-box; overflow: hidden; border-radius: 24px 24px 0 0;
+  background-color: $theme-page-light; box-shadow: 0 -2px 20px #14244329; }
+.footprint-feed-dark { background-color: $theme-page-dark; }
+.feed-wide { border-radius: 20px; }
+.feed-full { border-radius: 0; }
+.panel-head, .cluster-heading { box-sizing: border-box; width: 100%; max-width: $space-contentMax; align-self: center; padding: 0 $space-inline; }
+.panel-head { padding-top: $space-detail; }
+.panel-tab { padding: 0 $space-inline; }
+.panel-label { @include type-style('title'); color: $text-secondary-light; }
+.panel-actions { margin-left: auto; }
+.cluster-heading { padding-left: $space-modal; }
+.feed-body { padding-top: 0; padding-bottom: $space-page; }
+.footprint-scroll { flex: 1; min-height: 0; height: 100%; }
+.footprint-period-list { width: 100%; }
+.period-block { position: relative; flex-direction: column; padding-bottom: $space-detail; }
+.period-heading, .cluster-heading, .place-main, .place-heading { flex-direction: row; align-items: center; }
+.period-heading, .cluster-heading { justify-content: space-between; min-height: $space-controlMin; }
+.with-retry { padding-right: $space-controlMin; }
+.period-time-button, .period-place, .edit-choice {
+  display: flex; min-width: 0; min-height: $space-controlMin; margin: 0; padding: 0; background-color: transparent; text-align: left;
+  @include borderless-button;
+}
+.period-time-button { flex: 1; flex-direction: row; align-items: center; justify-content: flex-start; }
+.period-time { @include type-style('label-strong'); color: $text-secondary-light; }
+.period-time-dark { color: $text-secondary-dark; }
+// 每组只绘制自己范围内的轨道，避免溢出后滚动定位裁掉日期。
+.period-rail { position: absolute; width: $space-hairline; left: $space-inline; top: 0; bottom: 0; background-color: #ced5df; }
+.rail-start { top: $space-controlMin * 0.5; }
+.rail-end { bottom: auto; height: $space-controlMin * 0.5; }
+.period-rail-dark { background-color: #3a414f; }
+.period-dot { box-sizing: border-box; width: 10px; height: 10px; border-radius: 50%; border: 2px solid #8e9db2; background-color: $theme-page-light; margin-left: $space-tight; margin-right: $space-section - $space-hairline; }
+.period-dot-dark { background-color: $theme-page-dark; }
+.dot-current { border-color: $theme-accent-light; background-color: $theme-accent-light; }
+.dot-current-dark { border-color: $theme-accent-dark; background-color: $theme-accent-dark; }
+.period-card, .period-empty { background-color: $theme-surface-light; border-radius: 14px; }
+.period-card { margin-left: $space-overlayBlock; }
+.period-card-dark { background-color: $theme-surface-dark; }
+.period-empty { align-items: center; justify-content: center; gap: $space-inline; padding: $space-modal; margin-top: $space-section; }
+.empty-text { @include type-style('body'); color: $text-secondary-light; }
+.place-row { padding: 0 $space-card; border-radius: 14px; }
+.place-divider { height: $space-hairline; background-color: $theme-skeleton-light; }
+.place-divider-dark { background-color: $theme-skeleton-dark; }
+.place-main { gap: $space-detail; }
+.period-place { flex: 1; flex-direction: row; align-items: center; gap: $space-inline; padding: $space-card 0; }
+.place-copy { flex: 1; min-width: 0; gap: $space-detail; }
+.place-heading { gap: $space-inline; align-items: flex-start; }
+.period-place-name { @include type-style('card-title'); @include wrap-long-text; color: #252930; flex-shrink: 1; min-width: 0; }
+.place-summary { @include clamp-text(2); }
+.place-city { @include type-style('caption'); @include clamp-text(1); flex-shrink: 0; margin-top: $space-tight; max-width: 34%; color: $text-secondary-light; }
+.place-preview { @include type-style('label'); @include wrap-long-text; @include clamp-text(2); color: $text-secondary-light; }
+.cluster-title { flex: 1; @include clamp-text(1); @include type-style('body-strong'); color: #252930; }
+.selected-row { background-color: #e3edff; }
+.selected-row-dark { background-color: #1d304b; }
+.detail-content { gap: $space-inline; padding-bottom: $space-card; }
+.detail-address { @include type-style('label'); @include wrap-long-text; color: $text-secondary-light; }
+.detail-remark { @include type-style('prose'); @include wrap-long-text; color: #252930; white-space: pre-wrap; }
+.detail-link { @include type-style('label-strong'); }
+.period-edit-choices { gap: $space-inline; margin-top: $space-inline; }
+.edit-choice { flex-direction: column; align-items: flex-start; justify-content: center; padding: $space-inline 0; gap: $space-detail; }
+.ink-dark { color: #eeeeef; }
+.muted-dark { color: $text-secondary-dark; }
+.accent { color: $theme-accent-light; }
+.accent-dark { color: $theme-accent-dark; }
+
+.period-skeleton { @include skeleton.pulse; }
+.skeleton-card { box-sizing: border-box; padding: $space-card; gap: $space-inline; min-height: type-line('card-title') + type-line('label') + $space-detail + $space-card * 2; justify-content: center; }
+.period-skeleton-time { @include skeleton.metric('label', 148px); margin-right: auto; }
+.period-skeleton-place { @include skeleton.metric('card-title', 36%); align-self: flex-start; }
+.period-skeleton-address { @include skeleton.metric('label', 66%); align-self: flex-start; }
+.placeholder-dark { @include skeleton.dark; }
+@include skeleton.motion('.period-skeleton');
 </style>

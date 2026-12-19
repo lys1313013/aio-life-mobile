@@ -1,0 +1,15 @@
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/tab-bar' as tab;
+
+// 原生地图的明暗可能与界面不同。磨砂只绘制在控件背后，保留图标、文字的原始对比度。
+.map-lens {
+  position: absolute;
+  top: 0; bottom: 0; left: 0; right: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: $space-controlMin;
+  @include tab.surface($compact: true, $tint-opacity: .84, $backdrop-blur: 3px);
+}
+.map-lens-dark {
+  @include tab.surface(true, $compact: true, $tint-opacity: .9, $backdrop-blur: 3px);
+}

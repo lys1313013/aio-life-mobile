@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Coordinate, Draft, LocationResult, MapConfig } from './model.ts';
+import type { Coordinate, Draft, LocationResult } from './model.ts';
 import { computed, ref, watch } from 'vue';
 import { onBackPress, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import RecordEditPage from '../../components/RecordEditPage.uvue';
@@ -7,6 +7,7 @@ import FormField from '../../components/FormField.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
+import MobileSwitch from '../../components/MobileSwitch.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import { themeClass } from '../../services/theme.ts';
 import { session } from '../../services/session.ts';
@@ -14,27 +15,49 @@ import { useWindowResize } from '../../services/window-resize.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
 import FootprintMap from './FootprintMap.uvue';
-import DateInput from './DateInput.uvue';
+import { useMapConfig } from './use-map-config.ts';
+// #ifdef MP-WEIXIN
+import { getCurrentInstance } from 'vue';
+import { dismissModalBack } from '../../services/modal-back.ts';
+import { openWeixinMap } from './weixin-map.ts';
+// #endif
 import RegionPicker from './RegionPicker.uvue';
 import type { Region } from './regions.ts';
 import { regionAddress, regionCity, regionName } from './regions.ts';
-import { draftPayload, emptyDraft, PRESENT_DATE } from './model.ts';
-import { createFootprint, deleteFootprint, geocodeFootprintAddress, getFootprint, getFootprintMapConfig, reverseFootprintLocation, searchFootprintLocations, updateFootprint } from './api.ts';
+import { footprintRegion, statisticalRegionCode } from './statistics.ts';
+import { draftPayload, emptyDraft, PRESENT_DATE, validCoordinate, todayInChina } from './model.ts';
+import { createFootprint, deleteFootprint, geocodeFootprintAddress, getFootprint, reverseFootprintLocation, searchFootprintLocations, updateFootprint } from './api.ts';
 
 const id = ref('');
 const title = computed(() => id.value ? '编辑生活足迹' : '新增生活足迹');
-const config = ref<MapConfig>({ searchEnabled: false, coordinateSystem: 'GCJ02' });
+const { config, loading: configLoading, error: configError, load: loadConfig } = useMapConfig();
+const today = ref(todayInChina());
+const mapReady = ref(false);
+const adjusting = ref(false);
+const locationChecked = ref(false);
+const canConfirm = computed(() => mapReady.value || locationChecked.value);
+const searchError = ref('');
 const loading = ref(false), saving = ref(false), searching = ref(false), resolving = ref(false);
 const regionPath = ref<Region[]>([]);
+const identifying = ref(false), regionHint = ref('');
+const canIdentify = computed(() => {
+  const item = form.value;
+  return item?.id && item.confirmed && !adjusting.value && !resolving.value && config.value?.searchEnabled
+    && (!item.regionCode || item.regionCode.length === 2) && !footprintRegion(item).city;
+});
 const loadError = ref(''), formError = ref(''), form = ref<Draft | null>(null);
 const candidates = ref<LocationResult[]>([]), mapHint = ref('');
 const editorMap = ref();
+// #ifdef MP-WEIXIN
+const editorOwner = getCurrentInstance()!.root;
+// #endif
 const mapHeight = ref(280);
-function resize() { mapHeight.value = Math.max(220, Math.min(400, Math.floor(uni.getWindowInfo().windowHeight * 0.42))); }
+function resize() { mapHeight.value = Math.max(220, Math.min(340, Math.floor(uni.getWindowInfo().windowHeight * 0.32))); }
 useWindowResize(resize); resize();
 const point = computed<Coordinate | null>(() => form.value?.longitude == null || form.value?.latitude == null ? null : { longitude: form.value.longitude, latitude: form.value.latitude });
 
 let editRevision = 0, searchRevision = 0;
+let pendingKeyword = false;
 let debounce: ReturnType<typeof setTimeout> | undefined;
 let source: ReturnType<typeof takeRecordEditorSource> = null;
 const scope = createRecordScope(clearData => {
@@ -42,7 +65,15 @@ const scope = createRecordScope(clearData => {
   invalidateSearch();
   if (clearData) clear();
 });
-function clear() { editRevision++; invalidateSearch(); source = null; form.value = null; }
+function clear() {
+  editRevision++;
+  invalidateSearch();
+  source = null;
+  form.value = null;
+  adjusting.value = locationChecked.value = false;
+  regionPath.value = [];
+  mapHint.value = regionHint.value = formError.value = '';
+}
 watch(() => session.token, clear, { flush: 'sync' });
 onUnload(clear);
 function finish() { leaveRecordEditor('/pages/life-footprints/index'); }
@@ -51,9 +82,12 @@ onBackPress(event => event.from === 'backbutton' && saving.value);
 onLoad(options => {
   id.value = options?.id || '';
   source = takeRecordEditorSource('/pages/life-footprints/edit', id.value);
+  config.value = source?.record?.mapConfig || null;
 });
 onShow(() => {
   if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return; }
+  today.value = todayInChina();
+  if (!config.value && !configError.value) void loadConfig();
   if (!form.value && !loading.value) void load();
 });
 async function load() {
@@ -61,54 +95,129 @@ async function load() {
   loading.value = true;
   loadError.value = '';
   try {
-    const [record, settings] = await scope.wait(Promise.all([
-      source?.record?.item || (id.value ? getFootprint(id.value) : null),
-      source?.record?.mapConfig || getFootprintMapConfig(),
-    ]));
+    const record = source?.record?.item || (id.value ? await scope.wait(getFootprint(id.value)) : null);
     if (id.value && record?.id !== id.value) throw new Error('记录不存在或已删除');
-    config.value = settings;
     form.value = record ? { ...record, regionCode: record.regionCode || null, confirmed: true } : emptyDraft();
   } catch (error) {
     if (error.name !== 'PageInactiveError') loadError.value = error.message || '详情加载失败';
   } finally { loading.value = false; }
 }
 const validEdit = (revision: number, token: string) => !!form.value && revision === editRevision && token === session.token;
-function invalidateSearch() { clearTimeout(debounce); searchRevision++; candidates.value = []; searching.value = resolving.value = false; }
+function invalidateSearch() {
+  clearTimeout(debounce);
+  searchRevision++;
+  pendingKeyword = false;
+  searchError.value = '';
+  candidates.value = [];
+  searching.value = resolving.value = identifying.value = false;
+}
 function changeRegion(path: Region[]) {
   if (!form.value) return;
-  invalidateSearch(); regionPath.value = path;
+  invalidateSearch();
+  adjusting.value = locationChecked.value = false;
+  regionPath.value = path;
   form.value.city = regionCity(path);
   form.value.longitude = form.value.latitude = null; form.value.confirmed = false; form.value.providerUid = null;
-  mapHint.value = path.length ? '地区已选择，请解析地址或在地图上点选具体位置' : '';
+  mapHint.value = regionHint.value = '';
+}
+async function identifyRegion() {
+  if (!canIdentify.value || !point.value || saving.value || identifying.value) return;
+  invalidateSearch();
+  identifying.value = true;
+  regionHint.value = '';
+  const revision = searchRevision, editing = editRevision, token = session.token;
+  const current = () => validEdit(editing, token) && revision === searchRevision;
+  try {
+    const result = await reverseFootprintLocation(point.value.longitude, point.value.latitude);
+    if (!current() || !form.value) return;
+    const source = { regionCode: result.region?.districtCode || null, city: result.city };
+    const code = statisticalRegionCode(source);
+    const region = footprintRegion(source);
+    if (!code || (form.value.regionCode && (!code.startsWith(form.value.regionCode) || !region.city))) {
+      regionHint.value = '未匹配到对应地区，可重试或手动选择';
+      return;
+    }
+    // 仅补充已确认坐标的省市，保留历史名称、详细地址、备注和位置，保存前仍可取消。
+    form.value.regionCode = code;
+    form.value.city = region.city || region.province;
+    regionHint.value = '已识别为' + form.value.city + '，保存后生效';
+  } catch (failure) {
+    if (current()) regionHint.value = failure.message || '地区识别失败，请重试';
+  } finally { if (current()) identifying.value = false; }
 }
 function nameInput(value: string) {
   if (!form.value || form.value.placeName === value) return;
-  form.value.placeName = value; invalidateSearch();
-  if (!config.value.searchEnabled || !value.trim() || saving.value) return;
+  form.value.placeName = value;
+  invalidateSearch();
+  search();
+}
+// 配置延迟时只补查用户刚输入的关键词，编辑回显或选点回填不触发搜索。
+watch(config, value => { if (value && pendingKeyword) search(); });
+function search() {
+  const keyword = form.value?.placeName.trim();
+  pendingKeyword = !config.value && !!keyword;
+  if (!config.value?.searchEnabled || !keyword || saving.value) return;
   const revision = searchRevision, editing = editRevision, token = session.token;
+  searchError.value = '';
   debounce = setTimeout(async () => {
     searching.value = true;
     try {
-      const result = await searchFootprintLocations(value.trim(), regionName(regionPath.value));
-      if (validEdit(editing, token) && revision === searchRevision) { candidates.value = result; mapHint.value = result.length ? '' : '未找到可选地点，可补充城市名称或在地图选点'; }
-    } catch (failure) { if (validEdit(editing, token) && revision === searchRevision) mapHint.value = failure.message || '搜索失败，可在地图选点'; }
-    finally { if (validEdit(editing, token) && revision === searchRevision) searching.value = false; }
+      const result = await searchFootprintLocations(keyword, regionName(regionPath.value));
+      if (!validEdit(editing, token) || revision !== searchRevision) return;
+      candidates.value = result;
+      searchError.value = result.length ? '' : '未找到地点，试试补充城市或在地图选点';
+    } catch (failure) {
+      if (validEdit(editing, token) && revision === searchRevision) searchError.value = failure.message || '搜索失败';
+    } finally {
+      if (validEdit(editing, token) && revision === searchRevision) searching.value = false;
+    }
   }, 350);
 }
-function addressInput(value: string) { if (!form.value || form.value.address === value) return; form.value.address = value; invalidateSearch(); }
-function selectCandidate(location: LocationResult) {
-  if (!form.value) return;
-  invalidateSearch(); form.value = { ...form.value, longitude: location.longitude, latitude: location.latitude,
-    placeName: location.placeName, address: location.address || null, city: regionCity(regionPath.value) || location.city || null,
-    providerUid: location.providerUid, confirmed: false };
-  mapHint.value = location.precise ? '' : '请确认地图位置，必要时点选调整';
+function addressInput(value: string) {
+  if (!form.value || form.value.address === value) return;
+  form.value.address = value;
+  invalidateSearch();
+  mapHint.value = '';
+}
+function selectCandidate(location: LocationResult, fromAddress = false) {
+  if (!form.value || saving.value) return;
+  invalidateSearch();
+  if (!validCoordinate(location)) { searchError.value = '地点坐标无效，请重新选择'; return; }
+  const previous = form.value;
+  regionHint.value = '';
+  form.value = {
+    ...previous, longitude: location.longitude, latitude: location.latitude,
+    placeName: fromAddress && previous.placeName.trim() ? previous.placeName : location.placeName,
+    address: fromAddress && previous.address?.trim() ? previous.address : location.address || null,
+    city: regionCity(regionPath.value) || location.city || null,
+    providerUid: location.providerUid, confirmed: false,
+  };
+  adjusting.value = locationChecked.value = false;
+  mapHint.value = location.precise ? '' : '结果为大致位置，可点地图微调';
   editorMap.value?.focus([location], 16);
 }
-function confirmPosition() { if (form.value && point.value) { invalidateSearch(); form.value.confirmed = true; mapHint.value = ''; } }
+function confirmPosition() {
+  if (!form.value || !point.value || !canConfirm.value || saving.value) return;
+  invalidateSearch();
+  form.value.confirmed = true;
+  mapHint.value = '';
+}
+// #ifdef MP-WEIXIN
+function viewPosition() {
+  const current = point.value;
+  if (!current) return;
+  openWeixinMap(current, () => {
+    if (point.value === current) locationChecked.value = true;
+  });
+}
+// #endif
 async function pickPosition(location: Coordinate) {
-  if (!form.value || saving.value) return;
-  invalidateSearch(); form.value = { ...form.value, ...location, providerUid: null, confirmed: true }; mapHint.value = '';
-  if (!config.value.searchEnabled) return;
+  if (!form.value || saving.value || !mapReady.value || (form.value.confirmed && !adjusting.value)) return;
+  invalidateSearch();
+  adjusting.value = locationChecked.value = false;
+  form.value = { ...form.value, ...location, providerUid: null, confirmed: true };
+  mapHint.value = regionHint.value = '';
+  if (!config.value?.searchEnabled) return;
   const revision = searchRevision, editing = editRevision, token = session.token;
   resolving.value = true;
   try {
@@ -121,19 +230,19 @@ async function pickPosition(location: Coordinate) {
   finally { if (validEdit(editing, token) && revision === searchRevision) resolving.value = false; }
 }
 async function geocode() {
-  if (!form.value || resolving.value || !config.value.searchEnabled) return;
+  if (!form.value || saving.value || resolving.value || !config.value?.searchEnabled) return;
   invalidateSearch();
   const revision = searchRevision, editing = editRevision, token = session.token;
   const name = form.value.placeName;
   resolving.value = true;
   try {
     const result = await geocodeFootprintAddress(regionAddress(regionPath.value, form.value.address?.trim() || name.trim()));
-    if (validEdit(editing, token) && revision === searchRevision) { selectCandidate(result); if (form.value && name) form.value.placeName = name; }
+    if (validEdit(editing, token) && revision === searchRevision) selectCandidate(result, true);
   } catch (failure) { if (validEdit(editing, token) && revision === searchRevision) mapHint.value = failure.message || '解析失败，请在地图选点'; }
-  finally { if (validEdit(editing, token)) resolving.value = false; }
+  finally { if (validEdit(editing, token) && revision === searchRevision) resolving.value = false; }
 }
 async function save() {
-  if (!form.value || saving.value) return;
+  if (!form.value || saving.value || identifying.value) return;
   let payload;
   try { payload = draftPayload(form.value); } catch (failure) { formError.value = failure.message; return; }
   const editing = editRevision, token = session.token, id = form.value.id;
@@ -152,23 +261,101 @@ async function remove() {
   saving.value = true; invalidateSearch();
   try {
     await deleteFootprint(id);
-    if (validEdit(editing, token)) source?.deleted(id);
+    if (!validEdit(editing, token)) return;
+    source?.deleted(id);
+    // #ifdef MP-WEIXIN
+    // 原生确认层拦截返回。保持它挂载到 afterleave，避免误触发跳转兜底并叠出第二个列表。
+    await dismissModalBack(editorOwner);
+    if (!validEdit(editing, token)) return;
+    // #endif
+    finish();
   } finally { saving.value = false; }
 }
 </script>
 
 <template>
-  <RecordEditPage :title="title" :editing="!!id" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
+  <RecordEditPage :title="title" :editing="!!id" outlined show-title :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
     :skeleton="['pair', 'field', 'controls', 'field', 'attachment', 'textarea']" @back="cancel" @retry="load">
-        <view class="footprint-date-row"><view class="footprint-date-cell"><DateInput label="开始" :model-value="form.startDate" :disabled="saving" @update:model-value="form.startDate = $event" /></view><view class="footprint-date-cell"><DateInput :placeholder="form.endDate === PRESENT_DATE ? '至今' : '请选择'" label="结束" :model-value="form.endDate === PRESENT_DATE ? '' : form.endDate" :disabled="saving || form.endDate === PRESENT_DATE" @update:model-value="form.endDate = $event"><template #action><checkbox-group @change="form.endDate = $event.detail.value.length > 0 ? PRESENT_DATE : ''"><label class="ongoing-label"><checkbox value="ongoing" :checked="form.endDate === PRESENT_DATE" :disabled="saving" /><text class="ongoing-text" :class="themeClass('ongoing-text')">至今</text></label></checkbox-group></template></DateInput></view></view>
-        <FormField label="地点" :model-value="form.placeName" placeholder="搜索地点或填写名称" :disabled="saving" @update:model-value="nameInput"><template #labelAction><LoadingIndicator v-if="searching" compact label="搜索地点" /></template></FormField>
-        <view v-if="candidates.length" class="location-results"><button hover-class="none" role="button" v-for="(location, index) in candidates" :key="location.providerUid || String(index)" class="location-option" :class="themeClass('location-option')" @click="selectCandidate(location)"><text class="group-name" :class="themeClass('group-name')">{{ location.placeName }}</text><text class="detail-time" :class="themeClass('detail-time')">{{ location.city }} {{ location.address }}</text></button></view>
-        <RegionPicker v-model="form.regionCode" :disabled="saving" @ready="regionPath = $event" @change="changeRegion" />
-        <FormField label="详细地址" :model-value="form.address || ''" placeholder="街道、门牌号等（选填）" :disabled="saving" @update:model-value="addressInput"><template #labelAction><MobileButton v-if="config.searchEnabled" label="解析地址到地图" icon="ant-design:environment-outlined" variant="ghost" :loading="resolving" :disabled="saving || !(form.address || form.placeName)" @click="geocode" /></template></FormField>
-        <FormField label="地图位置"><FootprintMap ref="editorMap" :tencent="config.tencent"  :point="point" picking :height="mapHeight" @pick="pickPosition" /><view class="position-state"><text class="detail-time" :class="themeClass('detail-time')">{{ form.confirmed ? '位置已确认' : point ? '请确认所选位置' : '点选地图标记具体位置' }}</text><MobileButton v-if="point && !form.confirmed" label="确认位置" variant="quiet" :disabled="saving" @click="confirmPosition" /><LoadingIndicator v-if="resolving" compact label="解析地址" /></view><text v-if="mapHint" class="detail-time" :class="themeClass('detail-time')">{{ mapHint }}</text></FormField>
-        <FormField label="备注" :model-value="form.remark || ''" kind="textarea" :disabled="saving" @update:model-value="form.remark = $event" />
-        <template #actions><FormActions><template v-if="form.id" #secondary><ConfirmAction label="删除" :message="'确定删除生活足迹「' + form.placeName + '」？'" :action="remove" :trigger-disabled="saving" @success="finish" /></template><MobileButton label="取消" pill variant="quiet" :disabled="saving" @click="cancel" /><MobileButton label="保存" pill :loading="saving" @click="save" /></FormActions></template>
-
+    <template v-if="form">
+      <view class="ui-field-row footprint-date-row">
+        <view class="footprint-date-cell">
+          <FormField label="开始" kind="date" required compact stretch start="1000-01-01" :end="today" :disabled="saving"
+            :model-value="form.startDate" placeholder="请选择" @update:model-value="form.startDate = $event">
+            <template #labelAction><view class="date-label-space" /></template>
+          </FormField>
+        </view>
+        <view class="footprint-date-cell">
+          <FormField label="结束" kind="date" required compact stretch :start="form.startDate || '1000-01-01'" :end="today"
+            :placeholder="form.endDate === PRESENT_DATE ? '至今' : '请选择'" :disabled="saving || form.endDate === PRESENT_DATE"
+            :model-value="form.endDate === PRESENT_DATE ? '' : form.endDate" @update:model-value="form.endDate = $event">
+            <template #labelAction>
+              <MobileSwitch label="至今" aria-label="至今" :checked="form.endDate === PRESENT_DATE" :disabled="saving"
+                @change="form.endDate = $event.detail.value ? PRESENT_DATE : ''" />
+            </template>
+          </FormField>
+        </view>
+      </view>
+      <RegionPicker v-model="form.regionCode" :disabled="saving" @ready="regionPath = $event" @change="changeRegion" />
+      <view v-if="canIdentify || regionHint" class="region-lookup" aria-live="polite">
+        <text class="hint" :class="themeClass('muted')">{{ regionHint || '可按已确认的位置补充省市' }}</text>
+        <MobileButton v-if="canIdentify" label="识别地区" variant="quiet" pill :disabled="saving" :loading="identifying" @click="identifyRegion" />
+      </view>
+      <FormField label="地点" required :model-value="form.placeName" :placeholder="config?.searchEnabled ? '搜索地点或填写名称' : '填写地点名称'"
+        :disabled="saving" @update:model-value="nameInput">
+        <template #labelAction><LoadingIndicator v-if="searching || configLoading" inline-ring label="搜索地点" /></template>
+      </FormField>
+      <view v-if="searchError" class="location-error" role="alert">
+        <text class="hint" :class="themeClass('muted')">{{ searchError }}</text>
+        <MobileButton label="重试搜索" icon="ant-design:reload-outlined" variant="ghost" @click="search" />
+      </view>
+      <!-- #ifndef WEB -->
+      <view v-if="configError" class="location-error" role="alert">
+        <text class="hint" :class="themeClass('muted')">地点搜索暂不可用，可在地图选点</text>
+        <MobileButton label="重试地图配置" icon="ant-design:reload-outlined" variant="ghost" @click="loadConfig" />
+      </view>
+      <!-- #endif -->
+      <view v-if="candidates.length" class="location-results" :class="themeClass('location-results')">
+        <button v-for="(location, index) in candidates" :key="location.providerUid || String(index)" hover-class="none" role="button"
+          class="location-option" @click="selectCandidate(location)">
+          <text class="option-name" :class="themeClass('option-name')">{{ location.placeName }}</text>
+          <text class="hint" :class="themeClass('muted')">{{ location.city }} {{ location.address }}</text>
+        </button>
+      </view>
+      <FormField label="详细地址" :model-value="form.address || ''" placeholder="街道、门牌号等（选填）" :disabled="saving" @update:model-value="addressInput">
+        <template #labelAction>
+          <MobileButton v-if="config?.searchEnabled" label="解析地址到地图" icon="ant-design:environment-outlined" variant="ghost"
+            :loading="resolving" :disabled="saving || !(form.address || form.placeName)" @click="geocode" />
+        </template>
+      </FormField>
+      <FormField label="地图位置" required>
+        <template #labelAction>
+          <MobileButton v-if="form.confirmed" :label="adjusting ? '取消调整' : '调整位置'" variant="ghost" :disabled="saving || !mapReady" @click="adjusting = !adjusting" />
+        </template>
+        <FootprintMap ref="editorMap" :tencent="config?.tencent" :pending="!config?.tencent?.enabled && configLoading" :config-error="configError"
+          :point="point" :picking="!form.confirmed || adjusting" :height="mapHeight"
+          @availability="mapReady = $event" @retry-config="loadConfig" @pick="pickPosition" />
+        <view class="position-state" aria-live="polite">
+          <text class="hint" :class="themeClass('muted')">{{ adjusting ? '点选地图调整位置' : form.confirmed ? '位置已确认' : point ? '请确认所选位置' : '点选地图标记具体位置' }}</text>
+          <!-- #ifdef MP-WEIXIN -->
+          <MobileButton v-if="point && !mapReady" label="在微信地图查看" variant="ghost" :disabled="saving" @click="viewPosition" />
+          <!-- #endif -->
+          <MobileButton v-if="point && !form.confirmed" label="确认位置" pill :disabled="saving || !canConfirm" @click="confirmPosition" />
+          <LoadingIndicator v-if="resolving" inline-ring label="解析地址" />
+        </view>
+        <text v-if="mapHint" class="hint" :class="themeClass('muted')">{{ mapHint }}</text>
+      </FormField>
+      <FormField label="备注" :model-value="form.remark || ''" placeholder="写下在这里的回忆（选填）" kind="textarea" :disabled="saving" @update:model-value="form.remark = $event" />
+    </template>
+    <template v-if="form" #actions>
+      <FormActions>
+        <template v-if="form.id" #secondary>
+          <ConfirmAction label="删除" :message="'确定删除「' + form.placeName + '」的这条足迹？删除后无法恢复。'"
+            :action="remove" :trigger-disabled="saving" />
+        </template>
+        <MobileButton label="取消" pill variant="quiet" :disabled="saving" @click="cancel" />
+        <MobileButton label="保存" pill :disabled="identifying" :loading="saving" @click="save" />
+      </FormActions>
+    </template>
   </RecordEditPage>
 </template>
 
@@ -177,17 +364,18 @@ async function remove() {
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
-.detail-time { @include type-style('caption'); color: $text-secondary-light; }
-.detail-time-dark { color: $text-secondary-dark; }
-.group-name { @include type-style('body'); color: #27272a; }
-.group-name-dark { color: #eeeeef; }
-.footprint-date-row { display: flex; flex-direction: row; gap: $space-inline; margin-bottom: $space-form; }
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/platform' as *;
+
 .footprint-date-cell { flex: 1; min-width: 0; }
-.ongoing-label { display: flex; flex-direction: row; align-items: center; min-height: $space-controlMin; }
-.ongoing-text { @include type-style('caption'); color: $text-secondary-light; }
-.ongoing-text-dark { color: $text-secondary-dark; }
-.location-results { display: flex; flex-direction: column; gap: $space-detail; margin-bottom: $space-section; }
-.location-option { display: flex; flex-direction: column; align-items: flex-start; gap: $space-detail; padding: $space-inline; margin: 0; background-color: #f3f4f7; border-radius: 6px; text-align: left; }
-.location-option-dark { background-color: #282c34; }
-.position-state { display: flex; flex-direction: row; align-items: center; gap: $space-inline; min-height: $space-controlMin; }
+.date-label-space { min-height: $space-controlMin; }
+.location-results { background-color: $theme-page-light; border-radius: 10px; margin-bottom: $space-form; }
+.location-results-dark { background-color: $theme-surface-dark; }
+.location-option { display: flex; flex-direction: column; align-items: flex-start; gap: $space-detail; min-height: $space-controlMin; padding: $space-inline $space-card; margin: 0; background-color: transparent; text-align: left; @include borderless-button; }
+.option-name { @include type-style('body-strong'); @include wrap-long-text; color: #27272a; }
+.option-name-dark { color: #eeeeef; }
+.position-state, .location-error { flex-direction: row; align-items: center; flex-wrap: wrap; gap: $space-inline; min-height: $space-controlMin; }
+.region-lookup { flex-direction: row; align-items: center; justify-content: space-between; gap: $space-inline; margin-bottom: $space-form; }
+.hint { @include type-style('label'); @include wrap-long-text; flex-shrink: 1; color: $text-secondary-light; }
+.muted-dark { color: $text-secondary-dark; }
 </style>

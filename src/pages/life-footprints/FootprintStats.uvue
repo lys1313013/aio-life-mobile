@@ -1,0 +1,110 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import AppIcon from '../../components/AppIcon.uvue';
+import { themeClass, themePalette } from '../../services/theme.ts';
+import type { Footprint } from './model.ts';
+import type { Dimension } from './statistics.ts';
+import { footprintStatistics } from './statistics.ts';
+
+const props = defineProps<{ records: Footprint[]; dimension: Dimension; today: string; loading?: boolean }>();
+const emit = defineEmits(['dimension', 'select']);
+const stats = computed(() => footprintStatistics(props.records, props.today));
+const dimensions = computed(() => [
+  { key: 'province', label: '省份', count: stats.value.province.count },
+  { key: 'city', label: '城市', count: stats.value.city.count },
+  { key: 'year', label: '开始年份', count: stats.value.year.count },
+]);
+const rows = computed(() => stats.value[props.dimension].rows);
+</script>
+
+<template>
+  <view v-if="loading" class="footprint-stats stats-skeleton" aria-hidden="true">
+    <view class="stat-summary" :class="themeClass('stat-summary')">
+      <view class="stat-switch">
+        <view v-for="n in 3" :key="n" class="stat-tab skeleton-tab">
+          <view class="stat-placeholder-total" :class="themeClass('placeholder')" />
+          <view class="stat-placeholder-label" :class="themeClass('placeholder')" />
+        </view>
+      </view>
+      <view class="stat-caption skeleton-caption" :class="themeClass('stat-caption')">
+        <view class="stat-placeholder-label" :class="themeClass('placeholder')" />
+      </view>
+    </view>
+    <view class="stat-list" :class="themeClass('stat-summary')">
+      <view v-for="n in 3" :key="n" class="stat-row skeleton-stat">
+        <view class="stat-copy">
+          <view class="stat-placeholder-name" :class="themeClass('placeholder')" />
+          <view class="stat-placeholder-city" :class="themeClass('placeholder')" />
+        </view>
+      </view>
+    </view>
+  </view>
+  <view v-else class="footprint-stats">
+    <view class="stat-summary" :class="themeClass('stat-summary')">
+      <view class="stat-switch" role="group" aria-label="统计维度">
+        <button v-for="item in dimensions" :key="item.key" class="stat-tab" role="button" hover-class="none"
+          :aria-label="'按' + item.label + '统计，' + item.count" :aria-pressed="dimension === item.key" @click="emit('dimension', item.key)">
+          <text class="stat-total" :class="dimension === item.key ? ['accent', themeClass('accent')] : themeClass('ink')">{{ item.count }}</text>
+          <text class="stat-label" :class="dimension === item.key ? ['accent', themeClass('accent')] : themeClass('muted')">{{ item.label }}</text>
+        </button>
+      </view>
+      <view class="stat-caption" :class="themeClass('stat-caption')">
+        <text class="stat-label" :class="themeClass('muted')">{{ records.length }} 条足迹 · 覆盖 {{ stats.days }} 天</text>
+      </view>
+    </view>
+    <view class="stat-list" :class="themeClass('stat-summary')">
+      <button v-for="row in rows" :key="row.title" class="stat-row" role="button" hover-class="none"
+        :aria-label="'查看' + row.title + '的' + row.count + '条足迹'" @click="emit('select', row)">
+        <view class="stat-copy">
+          <text class="stat-name" :class="themeClass('ink')">{{ row.title }}</text>
+          <text v-if="row.subtitle" class="stat-subtitle" :class="themeClass('muted')" :max-lines="1">{{ row.subtitle }}</text>
+        </view>
+        <text class="stat-count" :class="themeClass('muted')">{{ row.count }} 条</text>
+        <AppIcon name="ant-design:right-outlined" :size="14" :color="themePalette().secondaryTextColor" />
+      </button>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/platform' as *;
+@use '../../styles/skeleton';
+
+.footprint-stats { gap: $space-section; padding-top: $space-inline; }
+.stat-summary, .stat-list { border-radius: 16px; background-color: $theme-surface-light; }
+.stat-summary-dark { background-color: $theme-surface-dark; }
+.stat-switch { flex-direction: row; align-items: center; }
+.stat-tab, .stat-row {
+  display: flex; align-items: center; min-height: $space-controlMin; min-width: 0;
+  margin: 0; padding: $space-card; background-color: transparent; text-align: left;
+  @include borderless-button;
+}
+.stat-tab { flex: 1; flex-direction: column; padding-left: 0; padding-right: 0; }
+.stat-total { @include type-style('metric'); color: #252930; }
+.stat-label, .stat-count { @include type-style('label'); color: $theme-text-secondary-light; }
+.stat-caption { border-top: $space-hairline solid $theme-skeleton-light; align-items: center; padding: $space-inline 0; }
+.stat-caption-dark { border-top-color: $theme-skeleton-dark; }
+.stat-row { flex-direction: row; gap: $space-inline; width: 100%; }
+.stat-copy { flex: 1; min-width: 0; gap: $space-detail; }
+.stat-count { flex-shrink: 0; }
+.stat-name { @include type-style('card-title'); @include wrap-long-text; flex-shrink: 1; color: #252930; }
+.stat-subtitle { @include type-style('caption'); @include clamp-text(1); color: $theme-text-secondary-light; }
+.muted-dark { color: $theme-text-secondary-dark; }
+.ink-dark { color: #eeeeef; }
+.accent { color: $theme-accent-light; }
+.accent-dark { color: $theme-accent-dark; }
+.stats-skeleton { @include skeleton.pulse; }
+.skeleton-tab, .skeleton-caption, .skeleton-stat { box-sizing: border-box; justify-content: center; }
+.skeleton-tab { min-height: type-line('metric') + type-line('label') + 2 * $space-card; gap: $space-inline; }
+.skeleton-caption { min-height: type-line('label') + 2 * $space-inline + $space-hairline; }
+.skeleton-stat { min-height: type-line('card-title') + type-line('caption') + $space-detail + 2 * $space-card; }
+.stat-placeholder-total { @include skeleton.metric('metric', 22%); }
+.stat-placeholder-label { @include skeleton.metric('label', 40%); }
+.stat-placeholder-name { @include skeleton.metric('card-title', 32%); align-self: flex-start; }
+.stat-placeholder-city { @include skeleton.metric('caption', 60%); align-self: flex-start; }
+.placeholder-dark { @include skeleton.dark; }
+@include skeleton.motion('.stats-skeleton');
+</style>

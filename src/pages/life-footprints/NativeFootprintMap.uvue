@@ -1,0 +1,220 @@
+<script setup lang="ts">
+import { computed, getCurrentInstance, onMounted, onUnmounted, ref } from 'vue';
+import type { Coordinate, Footprint, MapInsets } from './model.ts';
+import { CHINA_BOUNDS, groupLocations, mapViewport, reframeCenter, validCoordinate } from './model.ts';
+import spacing from '../../styles/spacing.json';
+import typography from '../../styles/typography.json';
+import { useWindowResize } from '../../services/window-resize.ts';
+// #ifdef MP-WEIXIN
+import { onHide, onShow } from '@dcloudio/uni-app';
+import { useNativeMapTheme } from './native-map-theme.ts';
+import { mapFailureMessage } from './weixin-map.ts';
+// #endif
+
+const props = withDefaults(defineProps<{
+  height: number;
+  insets?: MapInsets;
+  records: Footprint[];
+  selectedId?: string | null;
+  point?: Coordinate | null;
+  picking?: boolean;
+}>(), { point: null, selectedId: null, picking: false });
+const emit = defineEmits(['ready', 'error', 'select', 'pick']);
+// 同一页面只挂载一个原生地图，位置选取使用独立页面。
+const mapId = 'footprint-map';
+const country = { longitude: 104, latitude: 37 };
+const center = ref<Coordinate>(props.point || country);
+const zoom = ref(props.point ? 16 : 3);
+const groups = computed(() => groupLocations(props.records, zoom.value));
+const markerShape = {
+  width: spacing.controlMin, height: spacing.controlMin, anchor: { x: .5, y: .5 },
+};
+const markers = computed(() => {
+  const activeIcon = '/pages/life-footprints/static/active.png';
+  if (props.picking || props.point) return props.point
+    ? [{ ...markerShape, id: 1, longitude: props.point.longitude, latitude: props.point.latitude, iconPath: activeIcon }]
+    : [];
+  return groups.value.map((group, index) => {
+    const cluster = group.records.length > 1;
+    const active = group.records.some(record => record.id === props.selectedId);
+    return {
+      ...markerShape,
+      id: index + 1,
+      longitude: group.longitude,
+      latitude: group.latitude,
+      iconPath: cluster ? '/pages/life-footprints/static/cluster.png' : active ? activeIcon : '/pages/life-footprints/static/dot.png',
+      label: cluster ? {
+        content: String(group.records.length), color: '#ffffff', fontSize: typography.roles.badge.size,
+        anchorX: 0, anchorY: -typography.roles.badge.lineHeight / 2, textAlign: 'center',
+      } : undefined,
+    };
+  });
+});
+let alive = true;
+let ready = false;
+const instance = getCurrentInstance();
+let width = 0;
+let viewportRevision = 0;
+let queuedCenter: Coordinate | null = null;
+
+// #ifdef MP-WEIXIN
+// 微信的 regionchange(end, update) 可能在缩放动画刚开始时发出。此时只改中心会中断
+// 原生缩放（例如从街区退回全国时仍停在 15 级）。仅在有后续平移时核对实际级别。
+let zoomDeadline = 0;
+let scaleCheck: ReturnType<typeof setTimeout> | undefined;
+let scaleTimeout: ReturnType<typeof setTimeout> | undefined;
+function cancelPan() {
+  queuedCenter = null;
+  clearTimeout(scaleCheck);
+  clearTimeout(scaleTimeout);
+}
+function panAfterZoom(position: Coordinate) {
+  const revision = viewportRevision;
+  queuedCenter = position;
+  const current = () => alive && queuedCenter && revision === viewportRevision;
+  function apply() {
+    if (!current()) return;
+    cancelPan();
+    zoomDeadline = 0;
+    center.value = position;
+  }
+  // 部分重建后的原生实例不再响应 getScale。只给平移设上限，首绘和缩放本身不等回调。
+  scaleTimeout = setTimeout(apply, zoomDeadline - Date.now());
+  const context = uni.createMapContext(mapId, instance?.proxy);
+  function check() {
+    if (!current()) return;
+    context.getScale({ success: result => {
+      if (!current()) return;
+      if (Math.abs(result.scale - zoom.value) < 0.01) apply();
+      else scaleCheck = setTimeout(check, 50);
+    } });
+  }
+  check();
+}
+// #endif
+
+function move(position: Coordinate, level: number) {
+  viewportRevision++;
+  // #ifdef MP-WEIXIN
+  cancelPan();
+  if (level !== zoom.value) zoomDeadline = Date.now() + 1500;
+  else if (Date.now() < zoomDeadline) { panAfterZoom(position); return; }
+  // #endif
+  center.value = position;
+  zoom.value = level;
+}
+function measure() {
+  if (props.insets || !instance?.proxy) return;
+  uni.createSelectorQuery().in(instance.proxy).select('.footprint-native-canvas')
+    .boundingClientRect(rect => {
+      if (alive && rect && !Array.isArray(rect) && rect.width > 0) width = rect.width;
+    }).exec();
+}
+onMounted(measure);
+useWindowResize(measure);
+
+function focus(points: Coordinate[], level = 16) {
+  if (!alive || !ready) return;
+  // 原生 map 在微信中可能量不到节点。主地图就是窗口，不能拿竖屏高度代替宽度。
+  const viewportWidth = props.insets ? uni.getWindowInfo().windowWidth : width || props.height;
+  const view = mapViewport(points, viewportWidth, props.height,
+    props.insets ? spacing.controlMin : spacing.controlMin + spacing.inline + spacing.overlayBlock, level, props.insets);
+  if (!view) return;
+  move(view.center, view.zoom);
+}
+function china() {
+  focus(CHINA_BOUNDS);
+}
+function reframe(before: MapInsets, after: MapInsets) {
+  if (!alive || !ready) return;
+  move(reframeCenter(queuedCenter || center.value, zoom.value, before, after), zoom.value);
+}
+function zoomBy(step: number) {
+  if (!alive || !ready) return;
+  move(queuedCenter || center.value, Math.min(20, Math.max(3, zoom.value + step)));
+}
+function markerTap(event) {
+  if (!alive || props.picking || !ready) return;
+  const markerId = event.detail?.markerId ?? event.markerId;
+  const group = groups.value[markerId - 1];
+  if (group) emit('select', group);
+}
+function mapTap(event) {
+  if (!alive || !props.picking || !ready) return;
+  const point = event.detail || event;
+  if (validCoordinate(point)) emit('pick', { longitude: point.longitude, latitude: point.latitude });
+}
+function regionChange(event) {
+  if (!alive || !ready || (event.type !== 'end' && event.detail?.type !== 'end')) return;
+  const { scale, centerLocation } = event.detail || {};
+  const cause = event.causedBy || event.detail?.causedBy;
+  // 接口触发的 end 可能晚于下一次点击，不能用它改写新视野。
+  if (cause === 'update') return;
+  // #ifdef MP-WEIXIN
+  cancelPan();
+  zoomDeadline = 0;
+  // #endif
+  viewportRevision++;
+  if (centerLocation && validCoordinate(centerLocation)) center.value = { longitude: centerLocation.longitude, latitude: centerLocation.latitude };
+  if (Number.isFinite(scale)) zoom.value = scale;
+  // #ifdef APP
+  const current = viewportRevision;
+  if (!Number.isFinite(scale)) uni.createMapContext(mapId, instance?.proxy).getScale({ success: result => {
+    if (alive && current === viewportRevision && Number.isFinite(result.scale)) zoom.value = result.scale;
+  } });
+  // #endif
+}
+// #ifdef MP-WEIXIN
+const { setting, updated, sync } = useNativeMapTheme();
+let timer: ReturnType<typeof setTimeout> | undefined;
+function waitForMap() {
+  clearTimeout(timer);
+  if (!ready && alive) timer = setTimeout(() => fail('微信地图加载超时'), 12000);
+}
+function fail(reason: string) {
+  if (!alive) return;
+  alive = false;
+  cancelPan();
+  clearTimeout(timer);
+  emit('error', reason);
+}
+function mapUpdated() {
+  if (!alive || ready) return;
+  clearTimeout(timer);
+  ready = true;
+  updated();
+  emit('ready');
+}
+// 原生组件创建和 Vue 挂载并不同步，等微信报告首次绘制后再操作视野。
+onMounted(waitForMap);
+onHide(() => { clearTimeout(timer); cancelPan(); });
+onShow(() => { if (ready) void sync(); else waitForMap(); });
+onUnmounted(() => { clearTimeout(timer); cancelPan(); });
+// #endif
+// #ifdef APP
+onMounted(() => { ready = true; emit('ready'); });
+// #endif
+onUnmounted(() => { alive = false; });
+defineExpose({ focus, china, zoomBy, reframe });
+</script>
+
+<template>
+  <!-- #ifdef MP-WEIXIN -->
+  <map :id="mapId" class="footprint-native-canvas" :class="{ 'native-full': !!insets }" :style="{ height: height + 'px' }"
+    :longitude="center.longitude" :latitude="center.latitude" :scale="zoom" :markers="markers"
+    :enable-zoom="true" :enable-scroll="true" :show-location="false" :setting="setting"
+    @updated="mapUpdated" @error="fail(mapFailureMessage($event.detail?.errCode))" @rendererror="fail('微信地图渲染失败')"
+    @markertap="markerTap" @tap="mapTap" @regionchange="regionChange" />
+  <!-- #endif -->
+  <!-- #ifdef APP -->
+  <map :id="mapId" class="footprint-native-canvas" :class="{ 'native-full': !!insets }" :style="{ height: height + 'px' }"
+    :longitude="center.longitude" :latitude="center.latitude" :scale="zoom" :markers="markers"
+    :enable-zoom="true" :enable-scroll="true" :show-location="false"
+    @markertap="markerTap" @tap="mapTap" @regionchange="regionChange" />
+  <!-- #endif -->
+</template>
+
+<style scoped lang="scss">
+.footprint-native-canvas { width: 100%; flex-shrink: 0; border-radius: 14px; }
+.native-full { border-radius: 0; }
+</style>

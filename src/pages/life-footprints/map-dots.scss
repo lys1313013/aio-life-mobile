@@ -4,8 +4,13 @@
 .footprint-map-hit:focus-visible { outline: 2px solid #536cec; }
 // 下列尺寸仅为地图标记几何；透明 44px 点击区域不随视觉圆点一起缩小。
 .footprint-map-dot { box-sizing: border-box; display: flex; width: 8px; height: 8px; color: #fff; align-items: center; justify-content: center; background: #536cec; border: 1px solid #fff; border-radius: 50%; box-shadow: 0 1px 3px #0003; }
-.footprint-map-dot[data-active='true'] { width: 10px; height: 10px; }
-.footprint-map-cluster, .footprint-map-cluster[data-active='true'] { @include type-style('badge'); width: 18px; height: 18px; }
+// 选中位置的光圈隔开底图文字，保留圆点直径和点击区。原生标记以此样式生成。
+.footprint-map-dot[data-active='true'] {
+  width: 10px;
+  height: 10px;
+  box-shadow: 0 0 0 1px #fff, 0 0 0 7px #536cec40, 0 0 0 8px #536ceca6;
+}
+.footprint-map-cluster, .footprint-map-cluster[data-active='true'] { @include type-style('badge'); width: 18px; height: 18px; box-shadow: 0 1px 3px #0003; }
 
 // 腾讯 SDK Canvas 使用 z-index: 2，内置覆盖物为 1000；标记需位于其上，外层 canvas 容器仍约束在业务操作按钮下。
 .footprint-tencent-markers { position: absolute; inset: 0; z-index: 1001; pointer-events: none; overflow: hidden; }

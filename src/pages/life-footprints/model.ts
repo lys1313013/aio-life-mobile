@@ -7,6 +7,7 @@ export interface Coordinate {
   longitude: number;
   latitude: number;
 }
+export const CHINA_BOUNDS: Coordinate[] = [{ longitude: 73, latitude: 54 }, { longitude: 135, latitude: 18 }];
 export interface FootprintRequest extends Coordinate {
   startDate: string;
   endDate: string;
@@ -29,6 +30,7 @@ export interface LocationResult extends Coordinate {
   providerUid: null | string;
   precise: boolean;
   level: string;
+  region?: { districtCode: string; townCode: string | null; townName: string | null } | null;
 }
 export interface MapConfig {
   tencent?: TencentMapConfig;
@@ -76,10 +78,14 @@ export function validDate(value: string): boolean {
   return year >= 1000 && month >= 1 && month <= 12 && day >= 1 && day <= (days[month - 1] ?? 0);
 }
 
+export function todayInChina() {
+  return new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10);
+}
+
 export function draftPayload(draft: Draft): FootprintRequest {
   const startDate = draft.startDate.trim();
   const endDate = draft.endDate.trim();
-  const today = new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10);
+  const today = todayInChina();
   if (!validDate(startDate) || !validDate(endDate))
     throw new Error('请填写有效的完整日期 YYYY-MM-DD');
   if (startDate > today || (endDate !== PRESENT_DATE && endDate > today))
@@ -129,7 +135,7 @@ export function validCoordinate(point: {
 export function sortFootprints(records: Footprint[]): Footprint[] {
   return [...records].sort(
     (a, b) =>
-      a.startDate.localeCompare(b.startDate) || a.id.localeCompare(b.id),
+      b.startDate.localeCompare(a.startDate) || b.endDate.localeCompare(a.endDate) || a.id.localeCompare(b.id),
   );
 }
 export interface FootprintPeriod {
@@ -157,6 +163,57 @@ export function timeLabel(
   return `${record.startDate.replaceAll('-', '.')} — ${record.endDate === PRESENT_DATE ? '至今' : (record.endDate || '').replaceAll('-', '.')}`;
 }
 
+// 使用同一个 Web Mercator 投影计算标记间距和可见范围。业务经纬度始终为 GCJ02。
+function projectedY(latitude: number) {
+  const sin = Math.sin((Math.max(-85.05112878, Math.min(85.05112878, latitude)) * Math.PI) / 180);
+  return 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI);
+}
+
+export interface MapInsets {
+  top: number;
+  left: number;
+  bottom: number;
+}
+const unobstructed: MapInsets = { top: 0, left: 0, bottom: 0 };
+
+/** 只平移面板前后相差的像素，保留用户拖动后的地理中心和缩放。 */
+export function reframeCenter(center: Coordinate, zoom: number, before: MapInsets, after: MapInsets) {
+  const world = 256 * 2 ** zoom;
+  const x = center.longitude - (after.left - before.left) * 180 / world;
+  const delta = (after.bottom - after.top) - (before.bottom - before.top);
+  const y = projectedY(center.latitude) + delta / (2 * world);
+  return {
+    longitude: x < -180 ? x + 360 : x > 180 ? x - 360 : x,
+    latitude: delta ? Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI : center.latitude,
+  };
+}
+
+/** 视野在未被浮层遮住的区域内居中。原生地图和 H5 使用相同的投影及像素偏移。 */
+export function mapViewport(points: Coordinate[], width: number, height: number, padding: number, level = 16,
+  insets: MapInsets = unobstructed) {
+  const first = points[0];
+  if (!first) return null;
+  let west = first.longitude, east = west;
+  let north = projectedY(first.latitude), south = north;
+  for (const point of points) {
+    west = Math.min(west, point.longitude);
+    east = Math.max(east, point.longitude);
+    const y = projectedY(point.latitude);
+    north = Math.min(north, y);
+    south = Math.max(south, y);
+  }
+  const single = west === east && north === south;
+  const available = (size: number) => Math.max(1, size / 2, size - padding * 2);
+  const scale = Math.min(available(width - insets.left) * 360 / (east - west),
+    available(height - insets.top - insets.bottom) / (south - north));
+  const zoom = single ? level : Math.min(20, Math.max(3, Math.floor(Math.log2(scale / 256))));
+  const center = {
+    longitude: (west + east) / 2,
+    latitude: single ? first.latitude : Math.atan(Math.sinh(Math.PI * (1 - north - south))) * 180 / Math.PI,
+  };
+  return { center: reframeCenter(center, zoom, unobstructed, insets), zoom };
+}
+
 /** 按屏幕距离聚合，不合并记录，也不把雪花 ID 转为数值。 */
 export function groupLocations(
   records: Footprint[],
@@ -168,9 +225,8 @@ export function groupLocations(
   for (const record of records) {
     if (!validCoordinate(record)) continue;
     const position = project(record);
-    const sin = Math.sin((Math.max(-85.05112878, Math.min(85.05112878, position.latitude)) * Math.PI) / 180);
     const x = ((position.longitude + 180) / 360) * scale;
-    const y = (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale;
+    const y = projectedY(position.latitude) * scale;
     const group = groups.find((g) => Math.hypot(g.x - x, g.y - y) < 44);
     if (group) {
       const n = group.records.length;
