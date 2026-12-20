@@ -2,6 +2,33 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { modalHarness as harness, modalSource, platforms } from './support/modal.mjs'
 
+test('微信灯箱等正文实测高度提交后才通知浮层定位，重复测高不重播', async () => {
+  let commit
+  const rendered = new Promise(resolve => { commit = resolve })
+  // 第一次允许测量正文，暂停随后更新滚动区高度的视图回执。
+  let initial = true
+  const h = await harness({ lightbox: true, footer: false, content: 370, viewTick() {
+    if (!initial) return rendered
+    initial = false
+    return Promise.resolve()
+  } })
+  try {
+    assert.equal(h.scrollStyle.value.height, '370px')
+    assert.deepEqual(h.events, [])
+    commit()
+    await h.flush()
+    assert.deepEqual(h.events, ['overlayready'])
+    h.measurements['.modal-content'] = 398
+    await h.measure()
+    await h.flush()
+    assert.equal(h.scrollStyle.value.height, '398px')
+    assert.deepEqual(h.events, ['overlayready'])
+  } finally {
+    commit()
+    h.close()
+  }
+})
+
 test('微信连续新增衣物，上一页的 setData 未完成不阻塞新日历显示和切换月份面板', async () => {
   const first = await harness({ footer: false })
   assert.equal(first.motionReady.value, true)

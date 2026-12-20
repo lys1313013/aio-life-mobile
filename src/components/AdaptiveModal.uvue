@@ -53,7 +53,7 @@ const props = withDefaults(defineProps<{
   focusTarget?: string
 }>(), { showClose: false, bare: false, loading: false, loadError: '', loadingRows: 3, openingMotion: true })
 const motionReady = ref(false)
-const emit = defineEmits(['close', 'reachbottom', 'retry'])
+const emit = defineEmits(['close', 'reachbottom', 'retry', 'overlayready', 'fillresize'])
 const closing = ref(false)
 let closeTimer: ReturnType<typeof setTimeout> | null = null
 function close() {
@@ -225,6 +225,13 @@ const anchorStyle = computed(() => {
 let active = true
 let measuring = false
 let pending = false
+// 软键盘可单独改变面板高度，内部自有滚动区也需要同步可用空间。
+if (props.fill) watch(height, value => emit('fillresize', value), { flush: 'post' })
+// 微信可能在浮层插槽显示前就回调缓存图片的 load。等本弹窗提交实测高度，再让浮层取正文坐标。
+if (props.lightbox) watch(motionReady, async () => {
+  await instance?.proxy?.$nextTick()
+  if (active) emit('overlayready')
+}, { flush: 'post' })
 const lowerThreshold = 50
 // #ifdef MP-WEIXIN
 // 微信的 scroll-into-view 找不到插槽和子组件内的 ID。用滚动容器自己

@@ -78,15 +78,15 @@ export function setupModalComponent(name, platform, dependencies, exposed, runti
   return new Function(...Object.keys(fixtures), scriptCode(script) + '\nreturn { ' + exposed + ' }')(...Object.values(fixtures))
 }
 
-export async function modalHarness({ platform = 'mp-weixin', footer = true, footerSize = 60, fill = false, content = 240,
-  runtime = keyboardRuntime(platform), globalTick = nextTick, onScrollAnchor, root } = {}) {
+export async function modalHarness({ platform = 'mp-weixin', footer = true, footerSize = 60, fill = false, lightbox = false, content = 240,
+  runtime = keyboardRuntime(platform), globalTick = nextTick, viewTick = nextTick, onScrollAnchor, root } = {}) {
   const mounted = [], cleanups = [], events = [], queries = [], listeners = new Map()
   const shown = [], hidden = []
-  const props = reactive({ focusTarget: '', fill, label: '模拟弹窗', busy: false })
+  const props = reactive({ focusTarget: '', fill, lightbox, label: '模拟弹窗', busy: false })
   const measurements = { '.modal-content': content, '.modal-footer': footerSize,
     '.modal-scroll': { top: 64, bottom: 364, height: 300 },
     '.focused-input': { top: 400, bottom: 444, height: 44 } }
-  const instance = { slots: footer ? { footer: () => {} } : {}, proxy: { $nextTick: nextTick, $el: { querySelector: () => null } } }
+  const instance = { slots: footer ? { footer: () => {} } : {}, proxy: { $nextTick: viewTick, $el: { querySelector: () => null } } }
   const windowInfo = { windowHeight: 700, windowWidth: 390, safeAreaInsets: { top: 24, bottom: 0 } }
   const viewport = {
     height: 700, offsetTop: 0,
