@@ -23,6 +23,35 @@ export function chartAxisLabel(value: number) {
   if (magnitude >= 10000) return Number((value / 10000).toFixed(1)) + '万'
   return String(Number(value.toFixed(4)))
 }
+function shortBarAmount(value: number) {
+  const magnitude = Math.abs(value)
+  if (magnitude >= 1e8) return Number((value / 1e8).toFixed(0)) + '亿'
+  if (magnitude >= 1e4) return Number((value / 1e4).toFixed(0)) + '万'
+  if (magnitude >= 1000) return Number((value / 1000).toFixed(1)) + '千'
+  return String(value)
+}
+function barAmountWidth(text: string) {
+  const punctuation = text.match(/[.,]/g)?.length ?? 0
+  const width = text.length * 0.6 - punctuation * 0.3 + (/[万亿千]/.test(text) ? 0.4 : 0)
+  return Math.ceil(typography.roles['chart-label'].size * width)
+}
+
+// 趋势图的低点可能夹在两根高柱之间。按标注所在行的空隙排版，点选仍显示完整金额。
+export function layoutTrendAmount(value: number, formatted: string, x: number, top: number, left: number, right: number,
+  columns: { left: number; width: number; top: number; bottom: number }[]) {
+  const { lineHeight } = typography.roles['chart-label']
+  for (const bar of columns) {
+    if (bar.top >= top + lineHeight || bar.bottom <= top) continue
+    if (bar.left + bar.width <= x) left = Math.max(left, bar.left + bar.width)
+    if (bar.left >= x) right = Math.min(right, bar.left)
+  }
+  const compact = formatted.replace(/\.00$/, '')
+  const text = [formatted, compact, compact.replace(/,/g, ''), chartAxisLabel(value)]
+    .find(label => barAmountWidth(label) + spacing.detail <= right - left) ?? shortBarAmount(value)
+  const width = Math.min(right - left, barAmountWidth(text) + spacing.detail)
+  return { text, top, width, left: Math.max(left, Math.min(right - width, x - width / 2)) }
+}
+
 // Reserve both endpoint labels before filling the axis with labels that fit.
 export function layoutChartAxisLabels(labels: string[], points: number[], width: number, labelWidths: number[]) {
   const candidates = labels.flatMap((label, index) => {
@@ -44,7 +73,7 @@ export function layoutChartAxisLabels(labels: string[], points: number[], width:
 
 // 并列柱的横轴坐标是整组中心，金额需对准各自的实际柱顶。
 export function layoutGroupedBarLabels(series: any[], width: number, left: number) {
-  const { size, lineHeight } = typography.roles['chart-label']
+  const { lineHeight } = typography.roles['chart-label']
   const bars = series.flatMap(item => item.points.flatMap(({ bar, value }, index) => {
     if (!bar || !Number.isFinite(bar.x) || !Number.isFinite(bar.y + bar.height)) return []
     return [{ key: item.name + index, index, value, left: bar.x, width: bar.width,
@@ -52,11 +81,7 @@ export function layoutGroupedBarLabels(series: any[], width: number, left: numbe
   }))
   const labels: { key: string; index: number; text: string; left: number; top: number; width: number }[] = []
   for (const bar of bars) {
-    const magnitude = Math.abs(bar.value)
-    const unit = magnitude >= 1e8 ? '亿' : magnitude >= 1e4 ? '万' : ''
-    const scaled = bar.value / (unit === '亿' ? 1e8 : unit === '万' ? 1e4 : 1)
-    const text = unit ? Number(scaled.toFixed(1)) + unit : String(bar.value)
-    const short = unit ? Number(scaled.toFixed(0)) + unit : magnitude >= 1000 ? Number((scaled / 1000).toFixed(1)) + '千' : text
+    const text = chartAxisLabel(bar.value), short = shortBarAmount(bar.value)
     const center = bar.left + bar.width / 2
     // 同高的相邻金额错开一行，仍放不下时由点选明细保留精确值。
     const candidates = text === short ? [text] : [text, short]
@@ -65,7 +90,7 @@ export function layoutGroupedBarLabels(series: any[], width: number, left: numbe
       const candidate = stagger ? short : candidates[i]
       const top = bar.top - lineHeight - spacing.detail - (stagger ? lineHeight + spacing.micro : 0)
       if (top < 0) break
-      const w = Math.ceil(size * (candidate.length * 0.6 + (/[万亿千]/.test(candidate) ? 0.4 : 0)))
+      const w = barAmountWidth(candidate)
       if (w > width - left) continue
       const x = Math.max(left, Math.min(center - w / 2, width - w))
       const overlaps = (other: { left: number; width: number }) =>
@@ -110,7 +135,7 @@ export function layoutStackedBarLabels(series: any[], width: number, left: numbe
   return { segments, totals }
 }
 export function buildChartOption(labels: string[], series: ChartSeries[], settings: {
-  dark: boolean; kind: string; selected: number; selectionActive: boolean; showScale: boolean; width: number; gridTop?: number; roundedBars?: boolean; separateBars?: boolean; stacked?: boolean; slimBars?: boolean; integerValues?: boolean
+  dark: boolean; kind: string; selected: number; selectionActive: boolean; showScale: boolean; width: number; gridTop?: number; gridRight?: number; roundedBars?: boolean; separateBars?: boolean; stacked?: boolean; slimBars?: boolean; integerValues?: boolean
 }) {
   validateChartData(labels, series)
   const axisColor = settings.dark ? '#737985' : '#c9cdd5'
@@ -132,7 +157,7 @@ export function buildChartOption(labels: string[], series: ChartSeries[], settin
     animation: false,
     textStyle: { fontFamily: typography.families.canvas, fontSize: typography.roles.caption.size },
     // ChartCanvas measures the actual formatted Y ticks before flushing the canvas.
-    grid: { left: spacing.detail, right: spacing.inline,
+    grid: { left: spacing.detail, right: settings.gridRight ?? spacing.inline,
       top: settings.gridTop ?? (settings.roundedBars || settings.stacked ? typography.roles['chart-label'].lineHeight * 2 + spacing.inline : spacing.section),
       bottom: typography.roles.caption.lineHeight + spacing.section },
     xAxis: {

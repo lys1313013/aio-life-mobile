@@ -12,7 +12,7 @@ import LoadingIndicator from './LoadingIndicator.uvue'
 import typography from '../styles/typography.json'
 import spacing from '../styles/spacing.json'
 
-const props = defineProps<{ option: any; label: string; height?: number; hoverable?: boolean; swipeable?: boolean }>()
+const props = defineProps<{ option: any; label: string; plotWidth?: number; height?: number; hoverable?: boolean; swipeable?: boolean }>()
 const emit = defineEmits(['layout', 'select', 'width', 'hover', 'leave', 'ready', 'swipe'])
 const instance = getCurrentInstance()
 // #ifndef MP-WEIXIN
@@ -87,7 +87,11 @@ function renderHeight() { return props.height ?? chartHeight }
 function paint() {
   if (!chart || !alive) return
   try {
-    if (chart.getHeight() !== renderHeight()) chart.resize({ width, height: renderHeight(), silent: true })
+    // 微信不会因组件 key 变化重新挂载。滚动轨道定宽后同步更新网格、柱坐标和触摸命中范围。
+    if (props.plotWidth) width = props.plotWidth
+    if (chart.getWidth() !== width || chart.getHeight() !== renderHeight()) {
+      chart.resize({ width, height: renderHeight(), silent: true })
+    }
     chart.setOption(props.option, { notMerge: true })
     error.value = ''
     if (props.option.series[0]?.type === 'pie') {
@@ -118,7 +122,7 @@ function paint() {
       })) }
     })
     renderChart()
-    emit('layout', { axisTicks, points, labelWidths: labelWidths(labels), series: annotations, left,
+    emit('layout', { width, axisTicks, points, labelWidths: labelWidths(labels), series: annotations, left,
       axisTop: renderHeight() - props.option.grid.bottom + spacing.detail })
   } catch (_) { error.value = '图表加载失败'; emit('ready', false) }
 }
@@ -136,7 +140,7 @@ async function initialize() {
       loading.value = false
       return // Hidden tabs resume after a resize/data update.
     }
-    width = bounds.width
+    width = props.plotWidth || bounds.width
     emit('width', width)
     const engine = await loadChartEngine()
     if (!alive || id !== generation) return
@@ -160,6 +164,7 @@ async function initialize() {
   finally { if (alive && id === generation) loading.value = false }
 }
 async function resize() {
+  if (props.plotWidth) return
   await nextTick()
   const bounds = await rect()
   if (!alive || !bounds || Array.isArray(bounds) || bounds.width <= 0) return
@@ -237,7 +242,7 @@ function click(event) {
 }
 useWindowResize(resize)
 onMounted(initialize)
-watch([() => props.option, () => props.height], queuePaint, { deep: true })
+watch([() => props.option, () => props.height, () => props.plotWidth], queuePaint, { deep: true })
 onUnmounted(() => { alive = false; generation++; chart?.dispose(); chart = null; textContext = null })
 </script>
 

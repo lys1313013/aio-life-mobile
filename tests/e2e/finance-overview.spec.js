@@ -1,5 +1,6 @@
 const { selectOption } = require('./support/select-option');
 const { test, expect } = require('./support/test');
+const { expectSequentialBars, waitForMotion } = require('./support/motion');
 const { pullDown } = require('./gestures');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -9,7 +10,7 @@ const row = (year, month, amount, typeName) => ({ year, month, detail: [{ typeId
 const income = [row(2025, 12, 1000, '工资'), row(2026, 1, 2000, '工资'), row(2026, 2, 3000, '年度奖金与其他收入的长分类名称')];
 const expense = [row(2025, 12, 400, '餐饮'), row(2026, 1, 500, '餐饮'), row(2026, 2, 300, '交通')];
 function gate() { let release; const promise = new Promise(resolve => { release = resolve; }); return { promise, release }; }
-async function setup(page, apiMock, { theme = 'light', empty = false, fail = false, pending = null } = {}) {
+async function setup(page, apiMock, { theme = 'light', empty = false, fail = false, pending = null, statisticsRows = { income, expense }, route = 'index' } = {}) {
   const state = { empty, fail, pending, calls: [] };
   await page.addInitScript(theme => {
     localStorage.setItem('aio-life-mobile.access-token.v1', JSON.stringify({ type: 'string', data: 'finance-statistics-fixture' }));
@@ -18,7 +19,7 @@ async function setup(page, apiMock, { theme = 'light', empty = false, fail = fal
   const statistics = kind => async request => {
     state.calls.push(new URL(request.url()).pathname);
     if (state.pending) await state.pending.promise;
-    return state.fail ? { json: { code: 1, message: '模拟概览失败', data: null } } : ok(state.empty ? [] : kind === 'income' ? income : expense);
+    return state.fail ? { json: { code: 1, message: '模拟概览失败', data: null } } : ok(state.empty ? [] : statisticsRows[kind]);
   };
   apiMock({
     'GET /api/user/info': ok({ id: 'finance-fixture', nickname: '模拟用户' }),
@@ -33,8 +34,102 @@ async function setup(page, apiMock, { theme = 'light', empty = false, fail = fal
     'GET /api/userDictType/getByDictType': ok({ dictDetailList: [] }),
     'GET /api/sysDictType/getByDictType': ok({ dictDetailList: [] }),
   });
-  await page.goto('/#/pages/finance/index');
+  await page.goto('/#/pages/finance/' + route);
   return state;
+}
+
+test('年度收支对比按完整年份铺满可见区，屏外历史不占入场时间', async ({ page, apiMock }, info) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  const years = [2021, 2022, 2023, 2024, 2025, 2026];
+  await setup(page, apiMock, { statisticsRows: {
+    income: years.map((year, i) => row(year, 1, 310000 + i * 4400, '工资')),
+    expense: years.map((year, i) => row(year, 1, 115100 - i * 7100, '日用')),
+  } });
+  const chart = page.getByRole('figure', { name: '年度收支对比', exact: true });
+  await chart.scrollIntoViewIfNeeded();
+  await expect(chart.locator('.chart-bar-column')).toHaveCount(18);
+  await expect(chart.locator('.chart-bar-animated')).toHaveCount(9);
+  await expect(chart.locator('.chart-bar-animated').first()).toHaveCSS('animation-delay', '0s');
+  await waitForMotion(page);
+  const visiblePlot = () => chart.evaluate(el => {
+    const left = el.querySelector('.chart-y-axis').getBoundingClientRect().right;
+    const right = el.querySelector('.mini-chart-viewport').getBoundingClientRect().right;
+    const visible = selector => Array.from(el.querySelectorAll(selector), node => ({
+      ...node.getBoundingClientRect().toJSON(), text: node.textContent,
+    })).filter(rect => rect.right > left && rect.left < right);
+    const bars = visible('.chart-bar-column');
+    const amounts = visible('.chart-extreme-label');
+    const years = visible('.chart-x-label');
+    const slot = years[1].left + years[1].width / 2 - years[0].left - years[0].width / 2;
+    const last = years.at(-1);
+    return {
+      years: years.map(r => r.text), bars: bars.length, amounts: amounts.length,
+      singleLine: amounts.every(r => r.height < last.height),
+      inside: [...bars, ...amounts, ...years].every(r => r.left >= left && r.right <= right),
+      rightGap: right - last.left - last.width / 2 - slot / 2,
+    };
+  });
+  const recent = await visiblePlot();
+  expect(recent).toMatchObject({ years: ['2024', '2025', '2026'], bars: 9, amounts: 9, inside: true, singleLine: true });
+  expect(recent.rightGap).toBeCloseTo(0, 0);
+  await chart.screenshot({ path: info.outputPath('annual-recent.png') });
+  const plot = chart.getByRole('slider');
+  for (let i = 0; i < years.length - 1; i++) await plot.press('ArrowLeft');
+  await expect(chart.getByRole('tooltip').locator('.chart-category-total')).toHaveText('2021');
+  await plot.press('Escape');
+  await expect.poll(visiblePlot).toMatchObject({ years: ['2021', '2022', '2023'], bars: 9, amounts: 9, inside: true, singleLine: true, rightGap: expect.closeTo(0, 0) });
+});
+
+for (const [kind, title] of [['income', '收入'], ['expense', '支出']]) {
+  test(title + '全年总额及分类按柱高依次展开', async ({ page, apiMock }) => {
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const amounts = [800, 600, 200, 1200, 500, 300, 950, 650, 1100, 400, 550, 900];
+    const key = kind === 'income' ? 'grossAmount' : 'bookkeepingAmount';
+    const months = amounts.map((value, i) => ({
+      year: new Date().getFullYear(), month: i + 1,
+      detail: [
+        { typeId: '81', typeName: kind === 'income' ? '工资' : '餐饮', [key]: value * 0.8 },
+        { typeId: '82', typeName: kind === 'income' ? '奖金' : '交通', [key]: value * 0.2 },
+      ],
+    }));
+    const pending = gate();
+    try {
+      await setup(page, apiMock, { route: kind, pending, statisticsRows: { [kind]: months } });
+      await page.addStyleTag({ content: '.chart-bar-animated, .chart-label-animated { animation-play-state: paused !important; }' });
+    } finally { pending.release(); }
+    const chart = page.getByRole('figure', { name: title + '趋势', exact: true });
+    const bars = chart.locator('.chart-bar-animated');
+    await expect(bars).toHaveCount(12);
+    const total = await expectSequentialBars(bars);
+    expect(total.times[3].duration).toBeGreaterThan(total.times[2].duration);
+    expect(total.end).toBeGreaterThan(1800);
+    expect(total.end).toBeLessThan(3000);
+    // 最大和最小金额分别在 4 月、3 月，跟随各自的柱子，不能提前悬空。
+    const markers = chart.locator('.chart-label-animated');
+    await expect(markers).toHaveCount(2);
+    const opacity = await markers.evaluateAll((labels, times) => labels.map((label, i) => {
+      const [animation] = label.getAnimations();
+      return [0.5, 0.8, 1].map(progress => {
+        animation.currentTime = times[i].delay + times[i].duration * progress;
+        return Number(getComputedStyle(label).opacity);
+      });
+    }), [total.times[3], total.times[2]]);
+    for (const [early, fading, final] of opacity) {
+      expect(early).toBe(0);
+      expect(fading).toBeGreaterThan(0);
+      expect(fading).toBeLessThan(1);
+      expect(final).toBe(1);
+    }
+    await chart.getByRole('button', { name: '分类', exact: true }).click();
+    await expect(chart.locator('.chart-bar-segment')).toHaveCount(24);
+    await expect(bars).toHaveCount(12);
+    expect(await expectSequentialBars(bars)).toEqual(total);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(bars.first()).toHaveCSS('animation-name', 'none');
+    await expect(markers.first()).toHaveCSS('animation-name', 'none');
+    await expect(markers.first()).toHaveCSS('opacity', '1');
+  });
 }
 for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`财务统计概览 ${width} ${theme}`, async ({ page, apiMock }, info) => {

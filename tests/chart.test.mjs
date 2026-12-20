@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { build, transform } from 'esbuild'
 
 const bundle = await build({ entryPoints: [new URL('../src/services/chart-options.ts', import.meta.url).pathname], bundle: true, write: false, format: 'esm', platform: 'node' })
-const { buildChartOption, chartAxisLabel, colorChartSeries, createChartSurface, layoutChartAxisLabels, layoutGroupedBarLabels } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`)
+const { buildChartOption, chartAxisLabel, colorChartSeries, createChartSurface, layoutChartAxisLabels, layoutGroupedBarLabels, layoutTrendAmount } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`)
 const settings = { dark: false, kind: 'line', selected: 1, selectionActive: true, showScale: true, width: 300 }
 
 test('公共 ECharts 配置保留负值、单点和全零，非法数据不能被画成零', () => {
@@ -72,6 +72,16 @@ test('收支对比按可见系列分配并列柱宽，正负结余保留外端�
     }
     assert.deepEqual(option.series.at(-1).data.map(row => row.itemStyle.borderRadius), [[4, 4, 0, 0], [0, 0, 4, 4]])
   }
+})
+test('收支趋势极值金额优先完整显示，遇到相邻高柱才缩写', () => {
+  const columns = [{ left: 60, width: 21, top: 10, bottom: 180 }, { left: 119, width: 18, top: 10, bottom: 180 }]
+  const label = (value, text, top) => layoutTrendAmount(value, text, 100, top, 0, 200, columns)
+  assert.equal(label(13000, '13,000.00', 80).text, '13,000')
+  const low = label(1234.56, '1,234.56', 80)
+  assert.equal(low.text, '1.2千')
+  assert.ok(low.left >= 81 && low.left + low.width <= 119)
+  assert.equal(label(-1234.56, '-1,234.56', 80).text, '-1.2千')
+  assert.equal(layoutTrendAmount(13000, '13,000.00', 100, 80, 0, 200, []).text, '13,000.00')
 })
 test('并列柱的金额对准各自柱顶，保留负号，同高标签错开', () => {
   const column = (name, x, value, height) => ({ name, points: [{ value, bar: { x, y: 160, width: 12, height } }] })

@@ -339,6 +339,7 @@ const categoryGroups = computed(() => [
           <view class="chart-grid">
           <BarChart :style="appGridItem(1, 'section', [[700, 2]], false)"
             :key="comparisonMode + year"
+            :period-key="comparisonMode + year"
             :label="comparisonTitle"
             :variant="showBalanceRate ? 'values' : 'comparison'"
             :labels="comparisonRows.map((row) => row.key)"

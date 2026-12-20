@@ -53,8 +53,23 @@ async function captureModalMotion(page, leaving, path) {
   }
 }
 
+async function expectBarTimings(bars) {
+  const times = await bars.evaluateAll(elements => elements.map(el => {
+    const style = getComputedStyle(el);
+    return { delay: Math.round(parseFloat(style.animationDelay) * 1000), duration: Math.round(parseFloat(style.animationDuration) * 1000) };
+  }));
+  let end = 0;
+  for (const { delay, duration } of times) {
+    expect(delay).toBe(end);
+    expect(duration).toBeGreaterThanOrEqual(80);
+    end += duration;
+  }
+  return { times, end };
+}
+
 // 在同一时刻读取所有暂停的柱子，逐一核对已完成、正在生长、尚未开始的实际高度。
 async function expectSequentialBars(bars) {
+  const timing = await expectBarTimings(bars);
   const samples = await bars.evaluateAll(elements => {
     const animations = elements.map(el => el.getAnimations()[0]);
     const original = animations.map(animation => animation.currentTime);
@@ -74,10 +89,12 @@ async function expectSequentialBars(bars) {
     if (i < current) expect(height).toBeCloseTo(1);
     else if (i > current) expect(height).toBe(0);
     else {
-      expect(height).toBeGreaterThan(0);
+      // 中段已越过一半，最后一段平滑减速收尾。
+      expect(height).toBeGreaterThan(0.5);
       expect(height).toBeLessThan(1);
     }
   }));
+  return timing;
 }
 
-module.exports = { capturePageMotion, captureModalMotion, waitForMotion, expectSequentialBars };
+module.exports = { capturePageMotion, captureModalMotion, waitForMotion, expectBarTimings, expectSequentialBars };

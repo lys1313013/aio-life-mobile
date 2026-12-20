@@ -138,6 +138,39 @@ test('环图保留中文和扇区点选，图片加载失败可重试', async t 
   assert.deepEqual(h.events.at(-1), ['leave'])
 })
 
+test('微信收支对比在定宽和收回滚动区时同步更新 SVG、并列柱和触摸坐标', async t => {
+  const labels = ['2021', '2022', '2023', '2024', '2025', '2026']
+  const series = [
+    { name: '收入', values: [21, 24, 26, 28, 32, 33] },
+    { name: '支出', values: [10, 12, 13, 11, 9, 8] },
+    { name: '结余', values: [11, 12, 13, 17, 23, 25] },
+  ]
+  const option = options.buildChartOption(labels, series, {
+    kind: 'bar', showScale: true, roundedBars: true, separateBars: true, width: 360,
+  })
+  const h = harness(t, option)
+  await h.initialize()
+  h.imageLoaded()
+  // 仅滚动内容变宽，小程序不会重建子组件，也没有窗口 resize 事件。
+  for (const width of [690, 360]) {
+    h.props.plotWidth = width
+    await nextTick()
+    await nextTick()
+    const layout = h.events.filter(([event]) => event === 'layout').at(-1)[1]
+    assert.equal(layout.width, width)
+    assert.ok(h.svg().includes('width="' + width + '"'))
+    const slot = (width - layout.left - spacing.inline) / labels.length
+    const last = width - spacing.inline - slot / 2
+    assert.equal(layout.points.at(-1), last)
+    const bars = layoutBarColumns(layout.series, false)
+    assert.equal(bars.length, 18)
+    assert.ok(Math.abs(bars.at(-2).left + bars.at(-2).width / 2 - last) < 0.01)
+    h.bounds.left = h.bounds.width - width
+    await h.select({ changedTouches: [{ clientX: h.bounds.left + last - slot }] })
+    assert.deepEqual(h.events.at(-1), ['select', 4])
+  }
+})
+
 test('收支分类的角分与净退款都按有符号金额堆叠', async t => {
   const series = [
     { name: '餐饮', color: '#427bea', values: [0.2, 0] },
@@ -190,29 +223,36 @@ test('微信静态网格保留柱体布局，动画层按零轴合并同向色�
 test('同周期刷新保留原来的动画时段，恢复图例不重播', () => {
   const entrance = createBarEntrance()
   assert.deepEqual(entrance('周', []), {})
-  const first = entrance('周', ['a', 'b', 'c'])
-  assert.deepEqual(first.b, { animationDelay: '267ms', animationDuration: '266ms' })
+  const bars = [{ key: 'a', height: 100 }, { key: 'b', height: 20 }, { key: 'c', height: 100 }]
+  const first = entrance('周', bars)
+  assert.ok(parseInt(first.b.animationDuration) < parseInt(first.a.animationDuration))
+  assert.deepEqual(entrance('周', bars.map(bar => ({ ...bar, height: 50 }))), first)
   const remaining = { b: first.b, c: first.c }
-  assert.deepEqual(entrance('周', ['b', 'c']), remaining)
-  assert.deepEqual(entrance('周', ['a', 'b', 'c']), remaining)
-  assert.deepEqual(entrance('周', ['b'], false), {})
-  assert.deepEqual(entrance('周', ['b']), {})
-  assert.deepEqual(entrance('月', ['b']), { b: { animationDelay: '0ms', animationDuration: '540ms' } })
+  assert.deepEqual(entrance('周', bars.slice(1)), remaining)
+  assert.deepEqual(entrance('周', bars), remaining)
+  assert.deepEqual(entrance('周', bars, false), {})
+  assert.deepEqual(entrance('周', bars), {})
+  assert.deepEqual(entrance('月', [bars[1]]), { b: { animationDelay: '0ms', animationDuration: '600ms' } })
 })
 
-test('每根柱子在前一根结束时才开始，密集图也有独立的生长时间', () => {
+test('等高柱首尾舒缓、中段稍快，每根紧接上一根，密集图也有独立的生长时间', () => {
   const entrance = createBarEntrance()
   for (const count of [1, 2, 3, 6, 7, 10, 12, 20, 21, 31]) {
-    const keys = Array.from({ length: count }, (_, i) => String(i))
-    const animations = entrance(String(count), keys)
+    const bars = Array.from({ length: count }, (_, i) => ({ key: String(i), height: 100 }))
+    const animations = entrance(String(count), bars)
     let end = 0
-    for (const key of keys) {
+    for (const { key } of bars) {
       const { animationDelay, animationDuration } = animations[key]
       assert.equal(animationDelay, end + 'ms')
       const duration = parseInt(animationDuration, 10)
-      assert.ok(duration >= 40)
+      assert.ok(duration >= 80 && duration <= 600)
       end += duration
     }
-    assert.equal(end, count === 1 ? 540 : Math.max(800, count * 40))
+    if (count > 2) {
+      assert.ok(parseInt(animations[0].animationDuration) > parseInt(animations[Math.floor(count / 2)].animationDuration))
+      assert.equal(animations[0].animationDuration, animations[count - 1].animationDuration)
+    }
+    if (count === 12) assert.ok(end > 2000 && end < 3000)
+    assert.ok(end <= 3000)
   }
 })

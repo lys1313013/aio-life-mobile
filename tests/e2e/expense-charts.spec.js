@@ -1,7 +1,7 @@
 const { selectOption } = require('./support/select-option');
 const { test, expect } = require('./support/test');
 const { setup } = require('./qa-domains-fixtures');
-const { expectSequentialBars } = require('./support/motion');
+const { expectBarTimings, expectSequentialBars } = require('./support/motion');
 const { stableBox } = require('./support/geometry');
 const fs = require('node:fs');
 
@@ -32,15 +32,16 @@ test('总额和分类沿用阅读的逐柱入场，点选不重播', async ({ pa
   const chart = page.getByRole('figure', { name: '支出趋势', exact: true });
   const bars = chart.locator('.chart-bar-animated');
   await expect(bars).toHaveCount(3);
-  await expect(bars.nth(1)).toHaveCSS('animation-delay', '0.267s');
+  const total = await expectBarTimings(bars);
+  expect(total.times[2].duration).toBeGreaterThan(total.times[0].duration);
+  expect(total.end).toBeGreaterThan(1000);
   await page.addStyleTag({ content: '.chart-bar-animated { animation-play-state: paused !important; }' });
   await chart.getByRole('button', { name: '分类', exact: true }).click();
   await expect(chart.locator('.chart-bar-segment')).toHaveCount(9);
   await expect(bars).toHaveCount(3);
   const last = bars.last();
-  await expect(last).toHaveCSS('animation-duration', '0.267s');
-  await expect(last).toHaveCSS('animation-delay', '0.533s');
-  await expectSequentialBars(bars);
+  const stacked = await expectSequentialBars(bars);
+  expect(stacked).toEqual(total);
   const halfway = await last.evaluate(el => {
     const [animation] = el.getAnimations();
     const { delay, duration } = animation.effect.getTiming();
