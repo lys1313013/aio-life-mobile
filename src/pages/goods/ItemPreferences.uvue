@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import AppIcon from '../../components/AppIcon.uvue'
 import FormField from '../../components/FormField.uvue'
 import MobileSwitch from '../../components/MobileSwitch.uvue'
+import { itemRating, ratingHeartLabel } from '../../services/item-rating.ts'
 import { themePalette } from '../../services/theme.ts'
 
 const props = defineProps<{ rating: number; isPinned: number; disabled: boolean }>()
@@ -44,9 +45,9 @@ watch(() => props.rating, value => {
 
 // 仅响应主动评分，详情回填不播放。增加时从左往右，减少时反向收回。
 const hearts = computed(() => {
-  const current = props.rating ?? 0
+  const current = props.rating ?? itemRating.unrated
   const from = change.value?.to === current ? change.value.from : current
-  return [1, 2, 3, 4, 5].map(value => {
+  return itemRating.levels.map(value => {
     const added = value > from && value <= current
     const removed = value > current && value <= from
     let delay = 0
@@ -62,8 +63,8 @@ const hearts = computed(() => {
 
 function rate(heart: number) {
   if (props.disabled) return
-  const from = props.rating ?? 0
-  const to = from === heart ? 0 : heart
+  const from = props.rating ?? itemRating.unrated
+  const to = from === heart ? itemRating.unrated : heart
   change.value = { from, to }
   emit('rate', to)
 }
@@ -77,11 +78,11 @@ function finishMotion(value: number) {
 
 <template>
   <view class="preferences">
-    <FormField class="rating-field" compact label="喜爱度">
+    <FormField class="rating-field" compact :label="itemRating.label">
       <view class="hearts">
         <view v-for="heart in hearts" :key="heart.value" class="heart-slot">
           <button class="heart" hover-class="none" role="button"
-            :aria-label="'喜爱度 ' + heart.value + ' 颗红心'" :aria-pressed="rating === heart.value" :disabled="disabled" @click="rate(heart.value)">
+            :aria-label="ratingHeartLabel(heart.value)" :aria-pressed="rating === heart.value" :disabled="disabled" @click="rate(heart.value)">
             <view class="heart-layer" aria-hidden="true">
               <view :style="heart.motion"
                 :class="{ 'heart-hidden': heart.filled, 'heart-outline-out': heart.added, 'heart-outline-in': heart.removed }">

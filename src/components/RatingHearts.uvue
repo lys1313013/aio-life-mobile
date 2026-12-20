@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import AppIcon from './AppIcon.uvue'
+import { ratingHeartLabel } from '../services/item-rating.ts'
 
-defineProps<{ rating: number }>()
+defineProps<{ rating: number; compact?: boolean }>()
 </script>
 
 <template>
-  <view class="rating-hearts" role="img" :aria-label="'喜爱度 ' + rating + ' 颗红心'">
-    <AppIcon v-for="n in rating" :key="n" name="aio:heart-filled" color="#ef334e" :size="14" />
+  <view class="rating-hearts" :class="{ 'rating-hearts-compact': compact }" role="img" :aria-label="ratingHeartLabel(rating)">
+    <AppIcon v-for="n in rating" :key="n" name="aio:heart-filled" color="#ef334e" :size="compact ? 12 : 14" />
   </view>
 </template>
 
@@ -20,4 +21,5 @@ defineProps<{ rating: number }>()
   gap: $space-tight;
   height: type-line('body');
 }
+.rating-hearts-compact { gap: $space-micro; }
 </style>
