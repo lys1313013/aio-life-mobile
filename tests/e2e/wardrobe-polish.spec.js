@@ -112,7 +112,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await waitForMotion(page);
     await expect(dialog.getByRole('button', { name: '使用中' })).toHaveAttribute('aria-pressed', 'true');
     await dialog.getByRole('button', { name: '吃灰中' }).click();
-    await dialog.getByRole('button', { name: '喜欢 4 颗红心' }).click();
+    await dialog.getByRole('button', { name: '喜爱度 4 颗红心' }).click();
     await dialog.getByRole('switch', { name: '固定到首页' }).click();
     await shot(page, `${width}-${theme}-edit`);
     await dialog.locator('[aria-label="名称"] input').fill('优化后衬衫');
@@ -217,6 +217,37 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       expect(await stableBox(frame)).toEqual(preview);
       const seasons = editor.getByRole('group', { name: '适用季节' }).getByRole('button');
       await expect(seasons).toHaveCount(4);
+      await expect(editor.getByText('可多选', { exact: true })).toHaveCount(0);
+      const [price, date, season] = await Promise.all(['价格', '购买日期', '季节'].map(label =>
+        stableBox(editor.getByText(label, { exact: true }))));
+      expect(price.y).toBe(date.y);
+      expect(price.x).toBeLessThan(date.x);
+      expect(date.y).toBeLessThan(season.y);
+      const dark = theme === 'dark';
+      const selectedBorder = dark ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)';
+      const idleBorder = dark ? 'rgb(85, 88, 97)' : 'rgb(224, 226, 230)';
+      for (const [name, selected] of [['适用季节春', true], ['适用季节冬', false], ['使用中', true], ['吃灰中', false]]) {
+        const option = button(name);
+        await expect(option).toHaveCSS('border-radius', spacing.controlMin / 2 + 'px');
+        await expect(option).toHaveCSS('border-top-width', spacing.hairline + 'px');
+        await expect(option).toHaveCSS('border-top-color', selected ? selectedBorder : idleBorder);
+        await expect(option).toHaveCSS('background-color', dark ? 'rgb(73, 75, 82)' : 'rgb(255, 255, 255)');
+        await expect(option).not.toHaveCSS('box-shadow', 'none');
+        await expect(option.locator('.season-label')).toHaveCSS('color', dark ? 'rgb(255, 255, 255)' : 'rgb(34, 35, 38)');
+      }
+      // 按钮自身有阴影时，逐层检查表单内是否有容器在按钮底边截断阴影。
+      for (const name of ['适用季节冬', '已赠出']) {
+        const clippedBy = await button(name).evaluate((node, clearance) => {
+          const bottom = node.getBoundingClientRect().bottom + clearance;
+          for (let parent = node.parentElement; parent && !parent.classList.contains('page-state'); parent = parent.parentElement) {
+            if (getComputedStyle(parent).overflowY !== 'visible' && parent.getBoundingClientRect().bottom < bottom) {
+              return parent.className || parent.tagName;
+            }
+          }
+          return null;
+        }, spacing.inline);
+        expect(clippedBy, name + ' 底部阴影被裁切').toBeNull();
+      }
       const sizes = await Promise.all((await seasons.all()).map(option => option.boundingBox()));
       for (const box of sizes) {
         expect(box.y).toBe(sizes[0].y);
@@ -227,6 +258,12 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await button('适用季节冬').click();
       await expect(button('适用季节春')).toHaveAttribute('aria-pressed', 'false');
       await expect(button('适用季节冬')).toHaveAttribute('aria-pressed', 'true');
+      await expect(button('适用季节春')).toHaveCSS('border-top-color', idleBorder);
+      await expect(button('适用季节冬')).toHaveCSS('border-top-color', selectedBorder);
+      await button('吃灰中').click();
+      await expect(button('使用中')).toHaveCSS('border-top-color', idleBorder);
+      await expect(button('吃灰中')).toHaveCSS('border-top-color', selectedBorder);
+      await button('使用中').click();
       await button('购买日期').click();
       const calendar = page.getByRole('dialog', { name: '购买日期日历' });
       await expect(calendar.getByRole('button', { name: record.purchaseDate })).toHaveAttribute('aria-pressed', 'true');

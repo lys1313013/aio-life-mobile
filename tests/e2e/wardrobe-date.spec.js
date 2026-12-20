@@ -37,7 +37,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await button('衣物分类').click();
       await button('下装 / 牛仔裤').click();
       await button('适用季节冬').click();
-      await page.getByRole('spinbutton', { name: '购入价（元）' }).fill('450');
+      await page.getByRole('spinbutton', { name: '价格', exact: true }).fill('450');
       await expect(date).toHaveText('请选择日期');
       await date.click();
       await expect(calendar.locator('.calendar-day')).toHaveCount(42);

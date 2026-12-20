@@ -29,7 +29,7 @@ for (const route of routes) for (const theme of ['light', 'dark']) {
       'GET /api/body-profile': ok({}),
     });
     await page.goto('/#/pages/' + route);
-    const fields = page.locator('.form-field-input, .device-type, [aria-label="选择分类"].choice, .bank-input-row, .read-link-row, .date-controls');
+    const fields = page.locator('.form-field-input, .device-type, .category-trigger, [aria-label="选择分类"].choice, .bank-input-row, .read-link-row, .date-controls');
     const actions = page.locator('.form-actions-primary');
     const cancel = actions.getByRole('button', { name: '取消', exact: true });
     const save = actions.getByRole('button', { name: route === 'records/movie-edit' ? '加入想看' : '保存', exact: true });
@@ -40,7 +40,7 @@ for (const route of routes) for (const theme of ['light', 'dark']) {
       return [css.backgroundColor, css.borderTopColor, css.borderRadius].join('/');
     }))]);
     const background = theme === 'dark' ? 'rgb(39, 42, 48)' : 'rgb(242, 244, 247)';
-    if (route === 'life-footprints/edit' || route === 'tasks/task-edit' || route === 'goods/wardrobe-edit') {
+    if (route === 'life-footprints/edit' || route === 'tasks/task-edit') {
       const surface = theme === 'dark' ? 'rgb(28, 30, 34)/rgb(54, 57, 64)' : 'rgb(255, 255, 255)/rgb(216, 221, 228)';
       expect(surfaces).toEqual([surface + '/10px']);
     } else {

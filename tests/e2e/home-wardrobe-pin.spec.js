@@ -42,9 +42,9 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page).toHaveURL(/wardrobe-edit\?id=9223372036854775807/);
     const pin = page.getByRole('switch', { name: '固定到首页' });
     await expect(pin).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByRole('button', { name: '已送人' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: '已赠出' })).toHaveAttribute('aria-pressed', 'true');
     await pin.click();
-    await page.getByRole('button', { name: '喜欢 5 颗红心' }).click();
+    await page.getByRole('button', { name: '喜爱度 5 颗红心' }).click();
     await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(page).toHaveURL(/pages\/home\/index/);
     await expect(card).toBeHidden();

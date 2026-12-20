@@ -1,8 +1,23 @@
 const { test, expect } = require('./support/test');
 const { waitForMotion } = require('./support/motion');
+const { stableBox } = require('./support/geometry');
 const spacing = require('../../src/styles/spacing.json');
+const { roles, weights } = require('../../src/styles/typography.json');
+const themes = require('../../src/theme.json');
 
 const childId = '9223372036854775806';
+const tileHeight = spacing.controlMin + spacing.compactRowMin + 2 * spacing.hairline;
+const icons = {
+  上衣: 'shirt', 下装: 'pants', 鞋子: 'shoe', 配饰: 'accessory', 外套: 'jacket',
+  包袋: 'lucide-lab:bag-hand', 首饰: 'lucide:crown', 特色服饰: 'lucide-lab:coat-hanger',
+  T恤: 'shirt', 衬衫: 'shirt', 卫衣: 'shirt', 薄针织衫: 'lucide-lab:sweater', 套头毛衣: 'lucide-lab:sweater',
+  开衫: 'icon-park-outline:clothes-cardigan', 牛仔裤: 'pants', 休闲裤: 'pants', 裙子: 'skirt',
+  运动鞋: 'shoe', 皮鞋: 'shoe', 拖鞋: 'shoe', 帽子: 'hat', 围巾: 'scarf', 手表: 'watch',
+  夹克: 'jacket', 大衣: 'coat', 羽绒服: 'down', 连衣裙: 'lucide-lab:dress', 睡衣: 'icon-park-outline:clothes-cardigan',
+  背心: 'lucide-lab:vest', 运动裤: 'icon-park-outline:clothes-pants-sweat', 打底衫: 'lucide-lab:shirt-long-sleeve',
+  双肩包: 'icon-park-outline:backpack', 手提包: 'lucide-lab:bag-hand', 项链: 'lucide:heart', 耳环: 'lucide:sparkle',
+  汉服: 'lucide-lab:dress', 旗袍: 'lucide-lab:dress',
+};
 const groups = [
   ['上衣', 'T恤', '衬衫', '卫衣', '薄针织衫', '套头毛衣', '开衫'], ['下装', '牛仔裤', '休闲裤', '裙子'],
   ['鞋子', '运动鞋', '皮鞋', '拖鞋'], ['配饰', '帽子', '围巾', '手表'],
@@ -11,10 +26,10 @@ const groups = [
   ['内搭', '打底衫'], ['通勤', '衬衫'],
   ['包袋', '双肩包', '手提包'], ['首饰', '项链', '耳环'], ['特色服饰', '汉服', '旗袍'],
 ].map(([name, ...children], index) => ({
-  id: String(index + 1), name, parentId: null, preset: name !== '通勤', icon: index === 0 ? 'shirt' : null,
+  id: String(index + 1), name, parentId: null, preset: name !== '通勤', icon: icons[name] || null,
   children: children.map((label, offset) => ({
     id: label === '羽绒服' ? childId : String(100 + index * 10 + offset),
-    preset: name !== '通勤', icon: label === '套头毛衣' ? 'lucide-lab:sweater' : null,
+    preset: name !== '通勤', icon: name === '通勤' ? 'lucide-lab:tie' : icons[label] || null,
     name: label, parentId: String(index + 1), children: [],
   })),
 }));
@@ -45,6 +60,39 @@ async function openEditor(page, apiMock, categories, editing = false) {
   const dialog = page.getByRole('dialog', { name: '选择衣物分类' });
   const option = name => dialog.getByRole('button', { name, exact: true });
   return { trigger, dialog, option, writes };
+}
+
+async function expectGroup(dialog, name) {
+  await expect(dialog.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
+  const group = dialog.getByRole('group', { name, exact: true });
+  const viewport = dialog.locator('.options');
+  await expect.poll(async () => Math.abs((await group.boundingBox()).y - (await viewport.boundingBox()).y))
+    .toBeLessThan(0.5);
+}
+
+async function expectHighlight(dialog, name) {
+  const tab = dialog.getByRole('tab', { name, exact: true });
+  const highlight = dialog.locator('.category-side-active');
+  await expect(highlight).toHaveCount(1);
+  await expect.poll(async () => {
+    const [row, fill] = await Promise.all([tab.boundingBox(), highlight.boundingBox()]);
+    return Math.abs((row.y + row.height / 2) - (fill.y + fill.height / 2));
+  }).toBeLessThan(0.5);
+}
+
+async function openGroup(dialog, name) {
+  await dialog.getByRole('tab', { name, exact: true }).click();
+  await expectGroup(dialog, name);
+}
+
+async function expectOutline(button, theme = 'light') {
+  const choice = button.locator('.selected');
+  const rgb = hex => 'rgb(' + hex.slice(1).match(/../g).map(pair => parseInt(pair, 16)).join(', ') + ')';
+  await expect(choice).toHaveCSS('border-width', spacing.hairline + 'px');
+  await expect(choice).toHaveCSS('border-color', rgb(themes[theme].tabSelectedColor));
+  await expect(choice).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(choice.locator('.ink')).toHaveCSS('color', rgb(themes[theme].navigationColor));
+  await expect(button.locator('.mark')).toHaveCount(0);
 }
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
@@ -80,15 +128,20 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await trigger.click();
     await expect(sheet.getByText('全部分类', { exact: true })).toBeVisible();
     await shot('open');
-    expect((await option('上衣 / 套头毛衣').boundingBox()).height).toBe(spacing.controlMin);
+    expect((await option('上衣 / 套头毛衣').boundingBox()).height).toBe(tileHeight);
     const panel = await sheet.boundingBox();
     expect(panel.width).toBeLessThanOrEqual(Math.min(width, 480));
     expect(panel.y + panel.height).toBeCloseTo(height, 0);
     await search.fill('衬衫');
     await expect(option('上衣 / 衬衫')).toBeVisible();
+    await expect(option('上衣 / 衬衫')).toHaveText('上衣 / 衬衫');
+    await expect(option('上衣')).toHaveCount(0);
+    expect((await option('上衣 / 衬衫').boundingBox()).width).toBe(panel.width - spacing.modal * 2);
     await option('通勤 / 衬衫').click();
     await expect(option('通勤 / 衬衫')).toHaveAttribute('aria-pressed', 'true');
-    await expect(sheet.getByText('通勤 / 衬衫', { exact: true })).toBeVisible();
+    await expectOutline(option('通勤 / 衬衫'), theme);
+    await expect(sheet.locator('[aria-live="polite"]')).toBeVisible();
+    await expect(sheet.locator('[aria-live="polite"]')).toHaveText('通勤 / 衬衫');
     await expect(titles).toHaveText(['棉麻衬衫', '通勤衬衫']);
     await shot('search');
     await option('确定').click();
@@ -123,14 +176,30 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(dialog.getByRole('button', { pressed: true })).toHaveCount(0);
     await shot('open');
     const sweater = option('上衣 / 套头毛衣');
-    await expect(sweater.locator('.category-icon')).toBeVisible();
-    await expect(option('上衣').locator('.category-icon')).toBeVisible();
-    expect((await sweater.boundingBox()).height).toBe(spacing.controlMin);
-    const boxes = await Promise.all(['外套', '外套 / 夹克', '外套 / 大衣', '外套 / 羽绒服'].map(name => option(name).boundingBox()));
+    await expect(sweater.locator('.garment')).toBeVisible();
+    await expect(option('上衣').locator('.parent-preview')).toBeVisible();
+    const cellHeight = (await sweater.boundingBox()).height;
+    expect(cellHeight).toBe(tileHeight);
+    const heading = await option('上衣').boundingBox();
+    const boxes = await Promise.all(['T恤', '衬衫', '卫衣', '薄针织衫'].map(name => option('上衣 / ' + name).boundingBox()));
+    expect(heading.height).toBe(spacing.controlMin);
+    expect(boxes[0].y).toBe(heading.y + heading.height);
+    expect(boxes[0].x).toBe(heading.x);
+    expect(boxes[3].x + boxes[3].width).toBe(heading.x + heading.width);
     for (const [index, box] of boxes.entries()) {
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(spacing.controlMin);
       expect(box.y).toBe(boxes[0].y);
       if (index) expect(box.x).toBeGreaterThan(boxes[index - 1].x);
+    }
+    expect((await sweater.boundingBox()).y).toBe(boxes[0].y + cellHeight);
+    await openGroup(dialog, '外套');
+    const outerwear = await option('外套').boundingBox();
+    expect(outerwear.height).toBe(spacing.controlMin);
+    for (const [index, name] of ['夹克', '大衣', '羽绒服'].entries()) {
+      const box = await option('外套 / ' + name).boundingBox();
+      expect(box.y).toBe(outerwear.y + outerwear.height);
+      expect(box.x).toBe(boxes[index].x);
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(spacing.controlMin);
     }
     await option('外套 / 羽绒服').click();
     await expect(dialog).toHaveCount(0);
@@ -138,8 +207,12 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await shot('form');
     await trigger.click();
     await expect(option('外套 / 羽绒服')).toHaveAttribute('aria-pressed', 'true');
+    await expectOutline(option('外套 / 羽绒服'), theme);
     await expect(option('未分类')).toHaveCount(0);
     await shot('selected');
+    await expect(option('外套')).toBeInViewport({ ratio: 1 });
+    await expect(option('外套 / 羽绒服')).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByText('外套 / 羽绒服', { exact: true })).toBeVisible();
     const search = dialog.getByRole('textbox', { name: '搜索分类' });
     await search.fill('没有这个分类');
     await expect(dialog.getByText('没有匹配的分类')).toBeVisible();
@@ -148,6 +221,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(option('运动服 / 卫衣')).toBeVisible();
     await shot('search');
     await option('清空搜索').click();
+    await expectGroup(dialog, '外套');
+    await openGroup(dialog, '上衣');
     await expect(option('上衣 / 卫衣')).toBeVisible();
     await option('关闭').click();
     await expect(dialog).toHaveCount(0);
@@ -171,22 +246,546 @@ test('320px 窄屏下完整分类树保留四字名称，搜索末项后再打�
   }));
   const { trigger, dialog, option } = await openEditor(page, apiMock, categories);
   await trigger.click();
-  const sections = dialog.getByRole('group');
+  const sections = dialog.getByRole('group', { includeHidden: true });
   await expect(sections).toHaveCount(13);
-  await expect(sections.getByRole('button', { pressed: false })).toHaveCount(153);
+  await expect(sections.getByRole('button', { pressed: false, includeHidden: true })).toHaveCount(153);
+  await expectGroup(dialog, '上衣');
   await waitForMotion(page);
-  expect((await option('上衣 / 套头毛衣').boundingBox()).height).toBe(spacing.controlMin);
-  expect((await option('特色服饰').boundingBox()).height).toBe(spacing.controlMin);
+  const tile = option('上衣 / 套头毛衣');
+  const content = await dialog.locator('.options').boundingBox();
+  expect((await tile.boundingBox()).height).toBe(tileHeight);
+  expect((await tile.boundingBox()).width * 3).toBeCloseTo(content.width, 0);
+  expect((await tile.locator('.option-name').boundingBox()).height).toBe(roles.label.lineHeight);
+  await expect(option('特色服饰')).not.toBeInViewport();
   await dialog.getByRole('textbox', { name: '搜索分类' }).fill('旗袍');
   await option('特色服饰 / 旗袍').click();
   await expect(trigger).toHaveText('特色服饰 / 旗袍');
   await trigger.click();
+  await waitForMotion(page);
+  await expect(option('特色服饰 / 旗袍')).toBeInViewport({ ratio: 1 });
+  await expectOutline(option('特色服饰 / 旗袍'));
+  await expect(option('特色服饰')).toBeInViewport({ ratio: 1 });
+  expect((await stableBox(option('特色服饰'))).height).toBeCloseTo(spacing.controlMin, 3);
+  expect((await option('特色服饰 / 旗袍').locator('.choice').boundingBox()).height).toBe(tileHeight);
+  const current = dialog.getByRole('tab', { name: '特色服饰', selected: true });
+  await expect(current).toBeInViewport({ ratio: 1 });
+  await expect(current).toHaveText('特色服饰');
+  // 左侧末屏只展示完整的分类名称，上一行文字不应露在最上方。
+  await expect(dialog.getByRole('tab', { name: '鞋子' }).locator('.category-side-label')).not.toBeInViewport();
+  await expect(dialog.getByRole('tab', { name: '配饰' }).locator('.category-side-label')).toBeInViewport({ ratio: 1 });
+});
+
+test('左侧分类与右侧滚动同步，浏览不改变选择，一级分类描边贴近名称', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { trigger, dialog, option } = await openEditor(page, apiMock, groups);
+  await trigger.click();
+  const nav = dialog.getByRole('tablist', { name: '衣物分类导航' });
+  const tab = name => nav.getByRole('tab', { name, exact: true });
+  const list = dialog.locator('.options');
+  await expect(nav.getByRole('tab')).toHaveText(groups.map(group => group.name));
+  await expect(dialog.getByRole('button', { name: '展开全部分类' })).toHaveCount(0);
+  await waitForMotion(page);
+  await expect(nav).toHaveAttribute('aria-orientation', 'vertical');
+  await expect(dialog.locator('.navigation')).toHaveCSS('border-width', '0px');
+  await expect(dialog.locator('.category-sidebar')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(nav.locator('.category-side-marker, .category-underline')).toHaveCount(0);
+  await expectHighlight(dialog, '上衣');
+  await expect(dialog.locator('.category-pager')).toHaveCount(0);
+  await expect(dialog.getByRole('group')).toHaveCount(groups.length);
+  await expect(tab('上衣').locator('.category-tab-label')).toHaveCSS('font-weight', String(weights.strong));
+  await expect(tab('下装').locator('.category-tab-label')).toHaveCSS('font-weight', String(weights.regular));
+  const side = await stableBox(dialog.locator('.navigation'));
+  const content = await stableBox(list);
+  expect(side.x + side.width + spacing.inline).toBeCloseTo(content.x, 0);
+  expect(side.y).toBeCloseTo(content.y, 0);
+  expect(side.height).toBeCloseTo(content.height, 0);
+  expect(side.height).toBe(groups.length * spacing.controlMin);
+  await expect(tab('特色服饰')).toBeInViewport({ ratio: 1 });
+  const top = content.y;
+  const headingAtTop = async name => {
+    await expectGroup(dialog, name);
+    await expect.poll(async () => (await option(name).boundingBox()).y).toBeCloseTo(top, 0);
+  };
+  const expectHeadingPreview = async (name, child) => {
+    const preview = option(name).locator('.parent-preview');
+    await expect(preview).toHaveCSS('width', '18px');
+    await expect(preview).toHaveCSS('height', '18px');
+    const image = preview.locator('img');
+    await expect.poll(() => image.evaluate(node => node.naturalWidth)).toBeGreaterThan(0);
+    await expect(option(name + ' / ' + child).locator('.garment img')).toHaveAttribute('src', await image.getAttribute('src'));
+  };
+  await tab('下装').click();
+  await headingAtTop('下装');
+  await expectHighlight(dialog, '下装');
+  await expect(tab('上衣')).toBeInViewport({ ratio: 1 });
+  await list.hover();
+  await page.mouse.wheel(0, spacing.controlMin + tileHeight + spacing.inline);
+  await headingAtTop('鞋子');
+  await tab('下装').click();
+  await headingAtTop('下装');
+  await tab('下装').press('End');
+  await headingAtTop('特色服饰');
+  await expectHeadingPreview('特色服饰', '汉服');
+  await expect(tab('首饰')).toBeInViewport({ ratio: 1 });
+  await tab('首饰').click();
+  await headingAtTop('首饰');
+  await expectHeadingPreview('首饰', '项链');
+  await expect(dialog.getByRole('button', { pressed: true })).toHaveCount(0);
+  await option('首饰').click();
+  await expect(trigger).toHaveText('首饰');
+  await trigger.click();
+  const parent = option('首饰');
+  await expect(parent).toHaveAttribute('aria-pressed', 'true');
+  await expect(parent).toBeInViewport({ ratio: 1 });
+  await expectOutline(parent);
+  await expect(parent.locator('.parent-label .parent-preview')).toBeVisible();
+  await expect(parent.locator('.parent-label')).toHaveText('首饰');
+  await expect(dialog.getByRole('textbox', { name: '搜索分类' })).toBeVisible();
+  await dialog.getByRole('textbox', { name: '搜索分类' }).fill('牛仔裤');
+  await expect(nav).toHaveCount(0);
+  await expect(option('下装 / 牛仔裤')).toBeInViewport({ ratio: 1 });
+  await option('清空搜索').click();
+  await expect(tab('首饰')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab('首饰')).toBeInViewport({ ratio: 1 });
+  await expect(parent).toBeInViewport({ ratio: 1 });
+  await parent.click();
+  await expect(trigger).toHaveText('无');
+});
+
+test('款式区连续上下滑动，跨组时左栏跟随，横滑和回拖不触发选择', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { trigger, dialog, option } = await openEditor(page, apiMock, groups);
+  await trigger.click();
+  await waitForMotion(page);
+  const panel = await stableBox(dialog.locator('.options'));
+  const first = dialog.getByRole('group', { name: '上衣' });
+  const second = dialog.getByRole('group', { name: '下装' });
+  const touch = await page.context().newCDPSession(page);
+  const move = (type, x, y) => touch.send('Input.dispatchTouchEvent', {
+    type, touchPoints: type === 'touchEnd' ? [] : [{ x: panel.x + x * panel.width, y: panel.y + y * panel.height }],
+  });
+  try {
+    await move('touchStart', .85, .5);
+    for (const x of [.75, .6, .45, .3, .2]) await move('touchMove', x, .5);
+    await move('touchEnd');
+    await expectGroup(dialog, '上衣');
+    expect((await first.boundingBox()).x).toBeCloseTo(panel.x, 0);
+    await expect(second).toBeInViewport({ ratio: 1 });
+
+    // 以第一组的实际高度作为滑动距离，面板增高不应让手指越过第二组。
+    const distance = (await second.boundingBox()).y - panel.y + spacing.modal;
+    const drag = portion => move('touchMove', .5, .85 - portion * distance / panel.height);
+    await move('touchStart', .5, .85);
+    for (const portion of [.14, .28, .42, .56]) await drag(portion);
+    await expect.poll(async () => (await first.boundingBox()).y).toBeLessThan(panel.y - tileHeight);
+    const a = await first.boundingBox(), b = await second.boundingBox();
+    expect(b.x).toBeCloseTo(a.x, 0);
+    expect(b.y).toBeCloseTo(a.y + a.height + spacing.inline, 0);
+    expect(b.y).toBeGreaterThan(panel.y);
+    for (const portion of [.7, .84, .92, 1]) await drag(portion);
+    await expect(dialog.getByRole('tab', { name: '下装' })).toHaveAttribute('aria-selected', 'true');
+    await expect(option('下装 / 休闲裤')).toBeInViewport({ ratio: 1 });
+    for (const portion of [.86, .66, .46, .26, .06, -.1]) await drag(portion);
+    await move('touchEnd');
+    await expectGroup(dialog, '上衣');
+  } finally {
+    await touch.detach();
+  }
+  await expect(dialog.getByRole('button', { pressed: true })).toHaveCount(0);
+  await expect(option('上衣 / 衬衫')).toBeInViewport({ ratio: 1 });
+  await option('上衣 / 衬衫').click();
+  await expect(trigger).toHaveText('上衣 / 衬衫');
+});
+
+test('长分组可滚到末项，重按左栏回组首，重新打开定位已选款式', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 740 });
+  const categories = structuredClone(groups);
+  categories[0].children.push(...Array.from({ length: 30 }, (_, index) => ({
+    id: String(900 + index), name: '新款' + index, parentId: '1', preset: false, children: [],
+  })));
+  const { trigger, dialog, option } = await openEditor(page, apiMock, categories);
+  await trigger.click();
+  await waitForMotion(page);
+  const list = dialog.locator('.options');
+  const top = (await stableBox(list)).y;
+  await list.hover();
+  await page.mouse.wheel(0, tileHeight * 2);
+  await expect.poll(async () => (await option('上衣').boundingBox()).y).toBeLessThan(top - tileHeight);
+  await expect(dialog.getByRole('tab', { name: '上衣' })).toHaveAttribute('aria-selected', 'true');
+  await openGroup(dialog, '上衣');
+  await openGroup(dialog, '下装');
+  await openGroup(dialog, '上衣');
+  await list.hover();
+  await page.mouse.wheel(0, tileHeight * 7);
+  const last = option('上衣 / 新款29');
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await expect(option('下装')).toBeInViewport({ ratio: 1 });
+  await last.click();
+  await expect(trigger).toHaveText('上衣 / 新款29');
+  await trigger.click();
+  await expect(last).toHaveAttribute('aria-pressed', 'true');
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole('tab', { name: '上衣' })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('右侧滚到末尾和开头，左栏同步定位；搜索后仍能定位到最后一组', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { trigger, dialog, option } = await openEditor(page, apiMock, groups);
+  await trigger.click();
+  const list = dialog.locator('.options');
+  const last = dialog.getByRole('tab', { name: '特色服饰' });
+  await waitForMotion(page);
+  await list.hover();
+  const height = (await dialog.locator('.grid').boundingBox()).height;
+  await page.mouse.wheel(0, height);
+  await expectGroup(dialog, '特色服饰');
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await page.mouse.wheel(0, -height);
+  await expectGroup(dialog, '上衣');
+  await expect(dialog.getByRole('tab', { name: '上衣' })).toBeInViewport({ ratio: 1 });
+  await dialog.getByRole('textbox', { name: '搜索分类' }).fill('旗袍');
+  await option('特色服饰 / 旗袍').click();
+  await trigger.click();
+  await expectGroup(dialog, '特色服饰');
+  await expect(option('特色服饰 / 旗袍')).toBeInViewport({ ratio: 1 });
+  await expectOutline(option('特色服饰 / 旗袍'));
+});
+
+for (const [width, height] of [[440, 760], [640, 320]]) {
+  test(`${width}×${height} 相距最远的分类往返时连续滚过中间各组，内容不跳切、不淡出`, async ({ page, apiMock }) => {
+    await page.setViewportSize({ width, height });
+    const { trigger, dialog } = await openEditor(page, apiMock, groups);
+    await trigger.click();
+    await waitForMotion(page);
+    const list = dialog.locator('.options');
+    for (const [name, direction] of [['特色服饰', 1], ['上衣', -1]]) {
+      const trace = await list.evaluateHandle(element => {
+        const viewport = element.querySelector('.uni-scroll-view-scrollbar-hidden');
+        const grid = element.querySelector('.grid');
+        const samples = [];
+        function record() {
+          const top = viewport.getBoundingClientRect().top - grid.getBoundingClientRect().top;
+          samples.push({ top, scroll: viewport.scrollTop, opacity: getComputedStyle(grid).opacity });
+        }
+        record();
+        viewport.addEventListener('scroll', record);
+        return () => {
+          viewport.removeEventListener('scroll', record);
+          record();
+          return { samples, height: viewport.clientHeight, range: viewport.scrollHeight - viewport.clientHeight };
+        };
+      });
+      await openGroup(dialog, name);
+      await expectHighlight(dialog, name);
+      const { samples, height: visible, range } = await trace.evaluate(stop => stop());
+      await trace.dispose();
+      expect(range).toBeGreaterThan(visible * 2);
+      expect(samples.length).toBeGreaterThan(6);
+      expect(samples.at(-1).scroll - samples[0].scroll).toBeCloseTo(direction * range, 0);
+      for (const [index, item] of samples.entries()) {
+        expect(item.opacity).toBe('1');
+        expect(item.top).toBeCloseTo(item.scroll, 0);
+        if (!index) continue;
+        const step = (item.scroll - samples[index - 1].scroll) * direction;
+        expect(step).toBeGreaterThanOrEqual(0);
+        expect(step).toBeLessThan(visible / 2);
+      }
+    }
+  });
+}
+
+test('减少动态效果时，跨组直接定位至所选分组', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const { trigger, dialog } = await openEditor(page, apiMock, groups);
+  await trigger.click();
+  await expectGroup(dialog, '上衣');
+  await dialog.getByRole('tab', { name: '上衣' }).press('End');
+  await expectGroup(dialog, '特色服饰');
+  await expectHighlight(dialog, '特色服饰');
+  await expect(dialog.getByRole('tab', { name: '特色服饰' })).toBeInViewport({ ratio: 1 });
+  expect(await dialog.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
+});
+
+test('左栏可独立滚动，上下键可切换，窄屏和旋转后当前分类仍可见', async ({ page, apiMock }) => {
+  // 高度仅够显示十行，保留真实溢出的左侧列表。
+  await page.setViewportSize({ width: 390, height: 624 });
+  const { trigger, dialog, option } = await openEditor(page, apiMock, groups);
+  await trigger.click();
+  const tabs = dialog.getByRole('tablist');
+  const first = tabs.getByRole('tab', { name: '上衣' });
+  const last = tabs.getByRole('tab', { name: '特色服饰' });
+  await waitForMotion(page);
+  await expect(first).toBeInViewport({ ratio: 1 });
+  const firstBox = await stableBox(first);
+  expect(firstBox.height).toBe(spacing.controlMin);
+  await first.press('ArrowDown');
+  await expectGroup(dialog, '下装');
+  await page.keyboard.press('ArrowUp');
+  await expectGroup(dialog, '上衣');
+  await first.hover();
+  await page.mouse.wheel(0, firstBox.height * 3);
+  const accessory = tabs.getByRole('tab', { name: '配饰' });
+  await expect.poll(async () => Math.abs((await accessory.boundingBox()).y - firstBox.y)).toBeLessThanOrEqual(spacing.hairline);
+  await expect(first).toHaveAttribute('aria-selected', 'true');
+  await expect(option('上衣')).toBeInViewport({ ratio: 1 });
+  await accessory.press('End');
+  await expectGroup(dialog, '特色服饰');
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await last.hover();
+  await page.mouse.wheel(0, -firstBox.height * groups.length);
+  await expect(first).toBeInViewport({ ratio: 1 });
+  await expect(last).not.toBeInViewport();
+  await page.keyboard.press('End');
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect.poll(async () => (await dialog.boundingBox()).width).toBe(320 - spacing.overlayInline * 2);
+  expect((await stableBox(last)).width).toBe(firstBox.width);
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await expect(option('特色服饰')).toBeInViewport({ ratio: 1 });
+  await expect(option('特色服饰 / 旗袍')).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expectGroup(dialog, '特色服饰');
   await expect(option('特色服饰 / 旗袍')).toBeInViewport({ ratio: 1 });
 });
 
-test('编辑衣物定位已有分类、选择同名子类与父类、恢复未分类', async ({ page, apiMock }) => {
+test('软键盘只改变可视高度，收起后仍能从左栏准确滚到末组', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { trigger, dialog, option } = await openEditor(page, apiMock, groups);
+  await trigger.click();
+  await waitForMotion(page);
+  const right = dialog.locator('.options');
+  const full = await stableBox(right);
+  const search = dialog.getByRole('textbox', { name: '搜索分类' });
+  await search.fill('旗袍');
+  // 模拟仅 visualViewport 缩小的手机键盘，布局视口不变。
+  const keyboard = height => page.evaluate(value => {
+    if (value) Object.defineProperty(window.visualViewport, 'height', { configurable: true, value });
+    else delete window.visualViewport.height;
+    window.visualViewport.dispatchEvent(new Event('resize'));
+  }, height);
+  await keyboard(374);
+  await expect.poll(async () => (await right.boundingBox()).height).toBeLessThan(full.height / 2);
+  await option('清空搜索').click();
+  await expectGroup(dialog, '上衣');
+  await keyboard(0);
+  await expect.poll(async () => (await right.boundingBox()).height).toBeCloseTo(full.height, 0);
+  await dialog.getByRole('tab', { name: '上衣' }).press('End');
+  await expectGroup(dialog, '特色服饰');
+  await expect(dialog.getByRole('tab', { name: '特色服饰' })).toBeInViewport({ ratio: 1 });
+  await expect(option('特色服饰 / 旗袍')).toBeInViewport({ ratio: 1 });
+});
+
+test('选中多行一级分类后浏览其他分组，位置稳定且保留已选提示', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const data = structuredClone(groups);
+  const name = '四季运动训练与户外徒步旅行常用上装';
+  Object.assign(data[0], { name, icon: null, preset: false });
+  await prepare(page, apiMock, data, {
+    'GET /api/wardrobe/items': ok([]),
+    'GET /api/wardrobe/stats': ok({ totalCount: 0, totalValue: 0, avgPurchasePrice: 0, seasonCount: {}, categoryCount: {} }),
+  });
+  await page.goto('/#/pages/goods/wardrobe');
+  await page.getByRole('button', { name: '筛选', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
+  const heading = sheet.getByRole('button', { name, exact: true });
+  await waitForMotion(page);
+  const initial = await stableBox(heading);
+  expect(initial.height).toBeGreaterThan(spacing.controlMin);
+  await heading.click();
+  await expect(heading).toHaveAttribute('aria-pressed', 'true');
+  expect((await stableBox(heading)).height).toBe(initial.height);
+  await openGroup(sheet, '鞋子');
+  await expect(sheet.getByText('已选', { exact: true })).toBeVisible();
+  await expect(sheet.locator('[aria-live="polite"]')).toHaveText(name);
+  await expect(heading).toHaveAttribute('aria-pressed', 'true');
+  await sheet.getByRole('tab', { name: '鞋子' }).press('End');
+  await expectGroup(sheet, '特色服饰');
+});
+
+test('440px 屏完整显示大类，末组九款均分三行且选中框贴合图文', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 440, height: 760 });
+  const data = structuredClone(groups);
+  const end = data.at(-1);
+  end.children.push(...Array.from({ length: 7 }, (_, index) => ({
+    id: String(950 + index), name: '新款' + index, parentId: end.id, preset: false, children: [],
+  })));
+  const { trigger, dialog, option } = await openEditor(page, apiMock, data);
+  await trigger.click();
+  const tab = dialog.getByRole('tab', { name: '特色服饰' });
+  await expect(tab).toBeInViewport({ ratio: 1 });
+  await openGroup(dialog, '特色服饰');
+  const region = await stableBox(dialog.locator('.options'));
+  const selected = option('特色服饰 / 旗袍');
+  const first = await stableBox(selected);
+  const final = await option('特色服饰 / 新款6').boundingBox();
+  expect(first.width * 3).toBeCloseTo(region.width, 0);
+  expect(final.y - first.y).toBeCloseTo(first.height * 2, 0);
+  await expect(selected.locator('.garment')).toHaveCSS('width', '52px');
+  await selected.click();
+  await trigger.click();
+  await expectGroup(dialog, '特色服饰');
+  await expectOutline(selected);
+  const frame = await stableBox(selected.locator('.selected'));
+  expect(frame.height).toBeLessThan(first.height);
+  await expect(option('特色服饰 / 新款6')).toBeInViewport({ ratio: 1 });
+});
+
+for (const timing of ['立即', '滑动中']) {
+  test(`快速切换首尾分组后${timing}反向，左栏与款式列表停在同一组`, async ({ page, apiMock }) => {
+    await page.setViewportSize({ width: 390, height: 624 });
+    const { trigger, dialog, option } = await openEditor(page, apiMock, groups);
+    await trigger.click();
+    const first = dialog.getByRole('tab', { name: '上衣' });
+    const last = dialog.getByRole('tab', { name: '特色服饰' });
+    await waitForMotion(page);
+    await expect(last).not.toBeInViewport();
+    await first.press('End');
+    await expect(last).toHaveAttribute('aria-selected', 'true');
+    if (timing === '滑动中') {
+      // 等真实列表滑出首屏的一部分，在惯性仍在时反向。
+      const scroller = dialog.locator('.options .uni-scroll-view-scrollbar-hidden');
+      await page.waitForFunction(el => el.scrollTop > el.clientHeight / 2, await scroller.elementHandle());
+      await expect(option('特色服饰')).not.toBeInViewport();
+    }
+    await page.keyboard.press('Home');
+    await expectGroup(dialog, '上衣');
+    await expectHighlight(dialog, '上衣');
+    await waitForMotion(page);
+    await expect(first).toBeInViewport({ ratio: 1 });
+    await expect(option('上衣')).toBeInViewport({ ratio: 1 });
+  });
+}
+
+test('分类数据晚于筛选弹窗到达，仍可按标签定位和跨组搜索', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await prepare(page, apiMock, groups, {
+    'GET /api/wardrobe/categories': async () => { await pending; return ok(groups); },
+    'GET /api/wardrobe/items': ok([]),
+    'GET /api/wardrobe/stats': ok({ totalCount: 0, totalValue: 0, avgPurchasePrice: 0, seasonCount: {}, categoryCount: {} }),
+  });
+  await page.goto('/#/pages/goods/wardrobe');
+  const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
+  try {
+    await page.getByRole('button', { name: '筛选', exact: true }).click();
+    await expect(sheet).toBeVisible();
+  } finally {
+    release();
+  }
+  const outerwear = sheet.getByRole('tab', { name: '外套' });
+  const option = name => sheet.getByRole('button', { name, exact: true });
+  await expect(outerwear).toBeVisible();
+  await waitForMotion(page);
+  const top = (await stableBox(sheet.locator('.options'))).y;
+  await outerwear.click();
+  await expectGroup(sheet, '外套');
+  await expect.poll(async () => (await option('外套').boundingBox()).y).toBeCloseTo(top, 0);
+  await expect(sheet.getByText('全部分类', { exact: true })).toBeVisible();
+  await sheet.locator('.options').hover();
+  await page.mouse.wheel(0, spacing.controlMin + tileHeight + spacing.inline);
+  await expectGroup(sheet, '连身装');
+  await sheet.getByRole('textbox', { name: '搜索分类' }).fill('衬衫');
+  await expect(option('上衣 / 衬衫')).toBeInViewport({ ratio: 1 });
+  await option('清空搜索').click();
+  await expect(sheet.getByRole('tab', { name: '上衣', selected: true })).toBeInViewport({ ratio: 1 });
+  await expect(option('上衣')).toBeInViewport({ ratio: 1 });
+});
+
+test('运动装预设使用简写或空图标时仍展示不同款式，选中后回显同一张图', async ({ page, apiMock }) => {
+  const names = ['健身服', '瑜伽服', '跑步服', '运动套装'];
+  const children = names.map((name, index) => ({
+    id: String(801 + index), name, parentId: '8', preset: true, icon: index === 1 ? null : 'sport', children: [],
+  }));
+  const { trigger, option } = await openEditor(page, apiMock, [
+    { id: '8', name: '运动装', parentId: null, preset: true, icon: 'sport', children },
+  ]);
+  await trigger.click();
+  const previews = await Promise.all(names.map(async name => {
+    const image = option('运动装 / ' + name).locator('.garment img');
+    await expect.poll(() => image.evaluate(node => node.naturalWidth)).toBeGreaterThan(0);
+    return image.getAttribute('src');
+  }));
+  expect(new Set(previews).size).toBe(names.length);
+  await expect(option('运动装').locator('.parent-preview img')).toHaveAttribute('src', previews[3]);
+  await option('运动装 / 跑步服').click();
+  await expect(trigger).toHaveText('运动装 / 跑步服');
+  await expect(trigger.locator('.category-preview img')).toHaveAttribute('src', previews[2]);
+});
+
+test('衣物款式图区分共用图标的预设，保留个人和已改图标的分类', async ({ page, apiMock }) => {
+  const categories = structuredClone(groups);
+  categories[0].children.push({ id: '700', name: 'Polo衫', preset: true, icon: 'lucide-lab:tie', parentId: '1', children: [] });
+  const personal = categories.find(row => row.name === '通勤');
+  personal.children.push({ id: '701', name: '薄针织衫', preset: false, icon: 'lucide-lab:sweater', parentId: personal.id, children: [] });
+  const { trigger, dialog, option } = await openEditor(page, apiMock, categories);
+  await trigger.click();
+  const previews = await Promise.all(['薄针织衫', '套头毛衣'].map(async name => {
+    const image = option('上衣 / ' + name).locator('.garment img');
+    await expect.poll(() => image.evaluate(node => node.naturalWidth)).toBeGreaterThan(0);
+    return image.getAttribute('src');
+  }));
+  expect(previews[0]).not.toBe(previews[1]);
+  for (const path of ['上衣 / Polo衫', '通勤 / 衬衫', '通勤 / 薄针织衫']) {
+    if (path === '通勤 / 衬衫') await openGroup(dialog, '通勤');
+    await expect(option(path).locator('.category-icon')).toBeVisible();
+    await expect(option(path).locator('.garment')).toHaveCount(0);
+  }
+});
+
+for (const flat of [false, true]) {
+  test(`320px 无图标的长${flat ? '一级' : '子'}分类名完整显示在选中框内`, async ({ page, apiMock }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const name = '秋冬户外长距离跑步训练服';
+    const path = flat ? name : '通勤 / ' + name;
+    const item = { id: '11', name, parentId: flat ? null : '1', preset: false, icon: null, children: [] };
+    const categories = flat ? [item] : [{ id: '1', name: '通勤', parentId: null, preset: false, icon: null, children: [item] }];
+    const { trigger, option } = await openEditor(page, apiMock, categories);
+    await trigger.click();
+    const row = option(path);
+    await waitForMotion(page);
+    const before = await stableBox(row);
+    await expect(row.locator('.category-art, .garment')).toHaveCount(0);
+    await row.click();
+    await expect(trigger).toHaveText(path);
+    await trigger.click();
+    await expect(row).toHaveAttribute('aria-pressed', 'true');
+    await waitForMotion(page);
+    expect((await stableBox(row)).height).toBe(before.height);
+    const text = row.locator('.option-name');
+    await expectOutline(row);
+    await expect(text).toHaveText(name);
+    await expect(text).toBeInViewport({ ratio: 1 });
+    const label = await text.boundingBox();
+    expect(label.x).toBeGreaterThan(before.x);
+    expect(label.x + label.width).toBeLessThan(before.x + before.width);
+  });
+}
+
+test('新增衣物时分类框跟随所选包袋和双肩包显示对应图案', async ({ page, apiMock }) => {
+  const { trigger, dialog, option } = await openEditor(page, apiMock, groups);
+  await trigger.click();
+  await openGroup(dialog, '包袋');
+  const bag = await option('包袋').locator('.parent-preview img').getAttribute('src');
+  await option('包袋').click();
+  await expect(trigger).toHaveText('包袋');
+  const image = trigger.locator('.category-preview img');
+  await expect(image).toBeVisible();
+  await expect(image).toHaveAttribute('src', bag);
+  await trigger.click();
+  const backpack = option('包袋 / 双肩包');
+  const src = await backpack.locator('.garment img').getAttribute('src');
+  expect(src).not.toBe(bag);
+  await backpack.click();
+  await expect(trigger).toHaveText('包袋 / 双肩包');
+  await expect(image).toHaveAttribute('src', src);
+});
+
+test('编辑衣物定位已有分类、选择同名子类与父类、清空后显示「无」', async ({ page, apiMock }) => {
   const { trigger, dialog, option, writes } = await openEditor(page, apiMock, groups, true);
   await expect(trigger).toHaveText('通勤 / 衬衫');
+  await expect(trigger.locator('.category-visual .category-icon-image')).toBeVisible();
   await trigger.click();
   await expect(option('通勤 / 衬衫')).toBeInViewport({ ratio: 1 });
   await expect(option('通勤 / 衬衫')).toHaveAttribute('aria-pressed', 'true');
@@ -194,12 +793,15 @@ test('编辑衣物定位已有分类、选择同名子类与父类、恢复未�
   await expect(option('通勤 / 衬衫')).toBeVisible();
   await option('上衣 / 衬衫').click();
   await expect(trigger).toHaveText('上衣 / 衬衫');
+  await expect(trigger.locator('.category-preview')).toBeVisible();
   await trigger.click();
+  await openGroup(dialog, '外套');
   await option('外套').click();
   await expect(trigger).toHaveText('外套');
   await trigger.click();
   await option('外套').click();
-  await expect(trigger).toHaveText('未分类');
+  await expect(trigger).toHaveText('无');
+  await expect(trigger.locator('.category-visual')).toHaveCount(0);
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveText('模拟保存失败');
   expect(writes[0]).toEqual({ categoryId: null });
@@ -210,6 +812,7 @@ test('只有一级分类时并排点选，取消搜索不改表单', async ({ pa
   const { trigger, dialog, option } = await openEditor(page, apiMock, groups.map(row => ({ ...row, children: [] })));
   await trigger.click();
   await waitForMotion(page);
+  await expect(dialog.getByRole('tablist')).toHaveCount(0);
   const [first, second] = await Promise.all([option('上衣').boundingBox(), option('下装').boundingBox()]);
   expect(second.y).toBe(first.y);
   expect(second.x).toBeGreaterThan(first.x);
@@ -222,7 +825,7 @@ test('只有一级分类时并排点选，取消搜索不改表单', async ({ pa
   await expect(trigger).toHaveText('下装');
 });
 
-test('无衣物分类时保留未分类且不显示搜索', async ({ page, apiMock }) => {
+test('无衣物分类时显示「无」且不显示搜索', async ({ page, apiMock }) => {
   const { trigger, dialog, option } = await openEditor(page, apiMock, []);
   await trigger.click();
   await expect(dialog.getByText('暂无分类')).toBeVisible();
@@ -230,5 +833,5 @@ test('无衣物分类时保留未分类且不显示搜索', async ({ page, apiMo
   await expect(option('未分类')).toHaveCount(0);
   await option('关闭').click();
   await expect(dialog).toHaveCount(0);
-  await expect(trigger).toHaveText('未分类');
+  await expect(trigger).toHaveText('无');
 });

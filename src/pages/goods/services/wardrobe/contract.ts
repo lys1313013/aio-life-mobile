@@ -4,8 +4,8 @@ export function id(value) {if(typeof value!=='string'||!/^\d+$/.test(value))thro
 export const wardrobeStatuses = [
   { value: '1', label: '使用中' },
   { value: '4', label: '吃灰中' },
-  { value: '2', label: '已损坏' },
-  { value: '3', label: '已送人' },
+  { value: '2', label: '已破损' },
+  { value: '3', label: '已赠出' },
 ]
 export function wardrobeStatusLabel(status) {
   return wardrobeStatuses.find(option => option.value === status)?.label
@@ -15,7 +15,7 @@ export function flattenCategories(rows,depth=0){if(!Array.isArray(rows))throw Er
 export function itemPayload(form) {
   if (missingRequired('wardrobe', form)) throw Error('请输入衣物名称')
   const purchasePrice = form.purchasePrice == null || form.purchasePrice === '' ? null : Number(form.purchasePrice)
-  if (purchasePrice !== null && (!Number.isFinite(purchasePrice) || purchasePrice < 0)) throw Error('购入价必须为非负数')
+  if (purchasePrice !== null && (!Number.isFinite(purchasePrice) || purchasePrice < 0)) throw Error('价格必须为非负数')
   if (!Array.isArray(form.season) || form.season.some(value => !seasons.includes(value))) throw Error('季节数据异常')
   if (form.fileId && !isAttachmentKey(form.fileId)) throw Error('附件 ID 无效')
   return {

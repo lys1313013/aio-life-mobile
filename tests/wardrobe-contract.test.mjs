@@ -23,6 +23,6 @@ test('衣物编辑保留零值，空选项显式清除', () => {
 })
 test('分类树、系统预设保护、自身父级保护与名称校验',()=>{assert.equal(flattenCategories([{id:'1',children:[{id:'2'}]}])[1].depth,1);assert.throws(()=>categoryPayload({name:'a',sortOrder:0},{preset:true}));assert.throws(()=>categoryPayload({name:'a',sortOrder:0,parentId:'2'},{id:'2'}));assert.equal(categoryPayload({name:' 分类 ',sortOrder:'2',parentId:'1',icon:'icon'}).parentId,'1')})
 test('名称颜色品牌搜索、分类/季节联合筛选',()=>{assert.equal(matchesItem({...form,season:['秋','冬']},'白',form.categoryId,'冬'),true);assert.equal(matchesItem({...form,season:['冬']},'白',form.categoryId,'夏'),false);assert.throws(()=>readItems([{...form,id:'1',season:'秋,冬'}]))})
-test('衣物状态值与设备一致', () => {
-  assert.deepEqual(['1', '4', '2', '3'].map(wardrobeStatusLabel), ['使用中', '吃灰中', '已损坏', '已送人'])
+test('衣物状态码对应衣橱展示名称', () => {
+  assert.deepEqual(['1', '4', '2', '3'].map(wardrobeStatusLabel), ['使用中', '吃灰中', '已破损', '已赠出'])
 })

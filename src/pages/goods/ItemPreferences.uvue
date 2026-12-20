@@ -77,11 +77,11 @@ function finishMotion(value: number) {
 
 <template>
   <view class="preferences">
-    <FormField class="rating-field" compact label="喜欢">
+    <FormField class="rating-field" compact label="喜爱度">
       <view class="hearts">
         <view v-for="heart in hearts" :key="heart.value" class="heart-slot">
           <button class="heart" hover-class="none" role="button"
-            :aria-label="'喜欢 ' + heart.value + ' 颗红心'" :aria-pressed="rating === heart.value" :disabled="disabled" @click="rate(heart.value)">
+            :aria-label="'喜爱度 ' + heart.value + ' 颗红心'" :aria-pressed="rating === heart.value" :disabled="disabled" @click="rate(heart.value)">
             <view class="heart-layer" aria-hidden="true">
               <view :style="heart.motion"
                 :class="{ 'heart-hidden': heart.filled, 'heart-outline-out': heart.added, 'heart-outline-in': heart.removed }">

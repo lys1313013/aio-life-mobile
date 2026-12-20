@@ -22,11 +22,12 @@ import { isRequired } from '../../services/form-required.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
 import { session } from '../../services/session.ts';
-import { themeClass, themePalette } from '../../services/theme.ts';
+import { isDark, themeClass, themePalette } from '../../services/theme.ts';
 import { useImageSource } from '../../services/use-image-source.ts';
 import { fetchWardrobeCategories, itemDetail, saveItem, deleteItem } from './services/wardrobe/index.ts';
 import { itemPayload, seasons, wardrobeStatuses } from './services/wardrobe/contract.ts';
 import { categoryPath } from './services/wardrobe/category-path.ts';
+import { categoryVisual } from './services/wardrobe/garment-preview.ts';
 
 const id = ref('');
 const listFileId = ref('');
@@ -49,9 +50,14 @@ const { source: remoteSource, loading: photoPending, failed: photoError, load: l
   useImageSource(() => ({ fileId: form.value ? form.value.fileId : listFileId.value }));
 const photoSource = computed(() => photo.value?.path || remoteSource.value);
 const { preview, viewer, liftedPhoto, openPhoto, clearPreview, backFromPhoto } = usePhotoPreview();
-const categoryName = computed(() => {
+const selectedCategory = computed(() => {
   const category = categories.value.find(row => row.id === form.value?.categoryId);
-  return category ? categoryPath(category, categories.value) : '未分类';
+  if (!category) return { name: '无', preview: '', art: null };
+  const flat = categories.value.every(row => row.depth === 0);
+  return {
+    name: categoryPath(category, categories.value),
+    ...categoryVisual(category, isDark.value, flat ? 'flat' : category.depth === 0 ? 'heading' : 'child'),
+  };
 });
 const seasonOptions = computed(() => seasons.map(value => ({ value, selected: form.value?.season.includes(value) })));
 
@@ -112,6 +118,9 @@ function blank() {
     size: '',
     remark: '',
   };
+}
+function choiceClasses(selected: boolean) {
+  return [themeClass('season-option'), { 'season-selected': selected }, themeClass({ 'season-selected': selected })];
 }
 function toggleSeason(value) {
   form.value.season = form.value.season.includes(value)
@@ -263,7 +272,7 @@ function chooseCategory(categoryId: string) {
 </script>
 
 <template>
-  <RecordEditPage outlined :show-title="!!id" :title="title" :editing="!!id" :ready="!!form" :loading="loading"
+  <RecordEditPage :show-title="!!id" :title="title" :editing="!!id" :ready="!!form" :loading="loading"
     :error="loadError" :form-error="photo?.error || formError" @back="cancel" @retry="load">
     <template #loading>
       <view class="item-form-heading ui-row ui-form-field">
@@ -280,10 +289,10 @@ function chooseCategory(categoryId: string) {
           <FormSkeleton :rows="['field', 'field', 'field']" :actions="false" label="正在加载衣物详情" />
         </view>
         <view class="item-attributes">
-          <FormSkeleton :rows="['pair', 'choices', 'pair']" :actions="false" label="正在加载衣物属性" />
+          <FormSkeleton :rows="['pair', 'pair', 'choices']" :actions="false" label="正在加载衣物属性" />
         </view>
       </view>
-      <FormSkeleton :rows="['choices', 'pair', 'textarea-regular']" :actions="false" label="正在加载状态、喜欢和备注" />
+      <FormSkeleton :rows="['choices', 'pair', 'textarea-regular']" :actions="false" label="正在加载状态、喜爱度和备注" />
     </template>
 
     <template v-if="form">
@@ -339,8 +348,11 @@ function chooseCategory(categoryId: string) {
             <button hover-class="none" class="category-trigger" :class="themeClass('category-trigger')"
               role="button" aria-label="衣物分类" aria-haspopup="dialog" :aria-expanded="choosingCategory"
               :disabled="busy" @click="choosingCategory = true">
-              <text class="category-value" :class="themeClass('category-value')" :max-lines="1">{{ categoryName }}</text>
-              <AppIcon name="lucide:chevron-down" :size="16" />
+              <view v-if="selectedCategory.preview || selectedCategory.art" class="category-visual" aria-hidden="true">
+                <image v-if="selectedCategory.preview" class="category-preview" :src="selectedCategory.preview" mode="aspectFit" />
+                <AppIcon v-else-if="selectedCategory.art" :name="selectedCategory.art.icon" :color="selectedCategory.art.color" :size="20" />
+              </view>
+              <text class="category-value" :class="themeClass('category-value')" :max-lines="1">{{ selectedCategory.name }}</text>
             </button>
           </FormField>
           <FormField compact label="品牌" v-model="form.brand" :disabled="busy" />
@@ -350,40 +362,34 @@ function chooseCategory(categoryId: string) {
             <FormField compact stretch label="颜色" placeholder="如：米白" v-model="form.color" :disabled="busy" />
             <FormField compact stretch label="尺码" placeholder="如：M、42" v-model="form.size" :disabled="busy" />
           </view>
-          <FormField label="季节">
-            <template #labelAction><text class="season-hint" :class="themeClass('season-hint')">可多选</text></template>
-            <view class="ui-row" role="group" aria-label="适用季节">
+          <view class="ui-field-row">
+            <FormField compact stretch label="价格" placeholder="0.00" input-type="digit" v-model="form.purchasePrice" :disabled="busy" />
+            <FormField compact stretch label="购买日期" kind="date" clear-label="清除日期" v-model="form.purchaseDate" :disabled="busy" />
+          </view>
+          <FormField class="choice-field" compact label="季节">
+            <view class="ui-row choice-row" role="group" aria-label="适用季节">
               <button v-for="option in seasonOptions" :key="option.value" hover-class="none" role="button"
-                class="season-option" :class="[themeClass('season-option'), { 'season-selected': option.selected },
-                  themeClass({ 'season-selected': option.selected })]"
+                class="season-option" :class="choiceClasses(option.selected)"
                 :aria-label="'适用季节' + option.value" :aria-pressed="option.selected" :disabled="busy" @click="toggleSeason(option.value)">
-                <text class="season-label" :class="themeClass('season-label')"
-                  :style="option.selected ? { color: themePalette().accentColor } : {}">{{ option.value }}</text>
-                <AppIcon v-if="option.selected" name="ant-design:check-outlined" :size="16" :color="themePalette().accentColor" />
+                <text class="season-label" :class="themeClass('season-label')">{{ option.value }}</text>
               </button>
             </view>
           </FormField>
-          <view class="ui-row">
-            <FormField compact stretch label="购入价（元）" placeholder="0.00" input-type="digit" v-model="form.purchasePrice" :disabled="busy" />
-            <FormField compact stretch label="购买日期" kind="date" clear-label="清除日期" v-model="form.purchaseDate" :disabled="busy" />
-          </view>
         </view>
       </view>
-      <FormField label="状态">
-        <view class="ui-row" role="group" aria-label="衣物状态">
+      <FormField class="choice-field" label="状态">
+        <view class="ui-row choice-row" role="group" aria-label="衣物状态">
           <button v-for="option in wardrobeStatuses" :key="option.value" class="season-option"
             hover-class="none" role="button" :aria-label="option.label" :disabled="busy"
-            :class="[themeClass('season-option'), { 'season-selected': form.status === option.value },
-              themeClass({ 'season-selected': form.status === option.value })]"
+            :class="choiceClasses(form.status === option.value)"
             :aria-pressed="form.status === option.value" @click="form.status = option.value">
-            <text class="season-label" :class="themeClass('season-label')"
-              :style="form.status === option.value ? { color: themePalette().accentColor } : {}">{{ option.label }}</text>
+            <text class="season-label" :class="themeClass('season-label')">{{ option.label }}</text>
           </button>
         </view>
       </FormField>
       <ItemPreferences :is-pinned="form.isPinned" :rating="form.rating" :disabled="busy"
         @pin="form.isPinned = $event" @rate="form.rating = $event" />
-      <FormField compact label="备注" kind="textarea" placeholder="穿搭、保养等，选填" v-model="form.remark" :disabled="busy" />
+      <FormField compact label="备注" kind="textarea" textarea-size="regular" placeholder="穿搭、保养等，选填" v-model="form.remark" :disabled="busy" />
     </template>
 
     <template #overlay>
@@ -422,20 +428,26 @@ function chooseCategory(categoryId: string) {
 
 .item-form-heading { align-items: stretch; flex-wrap: wrap; row-gap: $space-form; }
 .item-attributes { width: 100%; }
-.category-trigger {
-  @include form-control.surface;
-  @include button-background($theme-surface-light);
+// 季节位于属性区末行，阴影需要穿过字段和属性区边界，延伸到已有行距内。
+.item-form-heading, .item-attributes, .choice-field, .choice-row { overflow: visible; }
+.category-trigger, .season-option {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: $space-inline;
   min-height: $space-controlMin;
   margin: 0;
-  padding: 0 $space-card;
-  width: 100%;
   @include borderless-button;
 }
-.category-trigger-dark { @include form-control.dark; @include button-background($theme-surface-dark); }
+.category-trigger {
+  @include form-control.filled;
+  @include button-background(form-control.$soft-light);
+  gap: $space-inline;
+  padding: 0 $space-card;
+  width: 100%;
+}
+.category-trigger-dark { @include button-background(form-control.$soft-dark); }
+.category-visual { flex-shrink: 0; width: 20px; height: 20px; }
+.category-preview { width: 100%; height: 100%; }
 .category-value {
   @include type-style('body');
   flex: 1;
@@ -470,16 +482,18 @@ function chooseCategory(categoryId: string) {
   }
 }
 /* #endif */
-.photo-button, .season-option {
+.photo-button {
   margin: 0;
   padding: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
+  border: 0;
+  border-radius: 0;
+  @include button-background(transparent);
   @include borderless-button;
 }
-.photo-button { border: 0; border-radius: 0; @include button-background(transparent); }
 .photo-upload { width: 100%; flex-direction: column; }
 .photo-label { @include type-style('label-strong'); color: $theme-accent-light; }
 .photo-label-dark { color: $theme-accent-dark; }
@@ -525,26 +539,19 @@ function chooseCategory(categoryId: string) {
   margin-top: $space-detail;
   min-height: $space-controlMin;
 }
-.season-hint { @include type-style('caption'); color: $theme-text-secondary-light; }
-.season-hint-dark { color: $theme-text-secondary-dark; }
 .season-option {
-  @include form-control.surface;
   @include button-background($theme-surface-light);
+  box-sizing: border-box;
+  border: $space-hairline solid #e0e2e6;
   border-radius: $space-controlMin * 0.5;
+  box-shadow: 0 $space-micro 5px rgba(20, 27, 37, 0.125);
   flex: 1;
-  min-height: $space-controlMin;
-  flex-direction: row;
-  gap: $space-detail;
+  padding: 0;
+  justify-content: center;
 }
-.season-option-dark { @include form-control.dark; @include button-background($theme-surface-dark); }
-.season-label { @include type-style('body-strong'); color: $theme-text-secondary-light; }
-.season-label-dark { color: $theme-text-secondary-dark; }
-.season-selected {
-  border-color: rgba($theme-accent-light, 0.5);
-  @include button-background(rgba($theme-accent-light, 0.08));
-}
-.season-selected-dark {
-  border-color: rgba($theme-accent-dark, 0.5);
-  @include button-background(rgba($theme-accent-dark, 0.14));
-}
+.season-option-dark { @include button-background(#494b52); border-color: #555861; }
+.season-label { @include type-style('body'); font-weight: type-weight('strong'); color: #222326; }
+.season-label-dark { color: #ffffff; }
+.season-selected { border-color: #000000; }
+.season-selected-dark { border-color: #ffffff; }
 </style>

@@ -5,7 +5,7 @@ defineProps<{ rating: number }>()
 </script>
 
 <template>
-  <view class="rating-hearts" role="img" :aria-label="'喜欢 ' + rating + ' 颗红心'">
+  <view class="rating-hearts" role="img" :aria-label="'喜爱度 ' + rating + ' 颗红心'">
     <AppIcon v-for="n in rating" :key="n" name="aio:heart-filled" color="#ef334e" :size="14" />
   </view>
 </template>
