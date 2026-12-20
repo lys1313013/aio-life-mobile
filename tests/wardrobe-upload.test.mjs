@@ -66,6 +66,7 @@ async function fixture(t, editing = false, fields = {}) {
   };
   load('services/contract.ts', env, 'isAttachmentKey, readResponse');
   load('services/form-required.ts', env, 'missingRequired');
+  load('services/item-rating.ts', env, 'itemRating');
   load('services/image-path.ts', env, 'privateImagePath, publicImageUrl, isSharedCoverPath');
   load('services/native-files.ts', env, 'fileSelectionError');
   load('services/attachments.ts', env, 'chooseAndUploadAttachment, uploadAttachment, authFileUrl');
@@ -76,9 +77,9 @@ async function fixture(t, editing = false, fields = {}) {
   const wardrobe = { ...env };
   load('services/api-payload.ts', wardrobe, 'changedFields');
   load('pages/goods/services/wardrobe/contract.ts', wardrobe, 'seasons, itemPayload, flattenCategories, id');
-  load('pages/goods/services/wardrobe/index.ts', wardrobe, 'itemDetail, fetchWardrobeCategories, saveItem');
-  const { itemDetail, itemPayload, fetchWardrobeCategories, saveItem } = wardrobe;
-  Object.assign(env, { itemDetail, itemPayload, fetchWardrobeCategories, saveItem });
+  load('pages/goods/services/wardrobe/index.ts', wardrobe, 'itemDetail, createWardrobeCategoryLoader, saveItem');
+  const { itemDetail, itemPayload, createWardrobeCategoryLoader, saveItem } = wardrobe;
+  Object.assign(env, { itemDetail, itemPayload, createWardrobeCategoryLoader, saveItem });
   effects.run(() => load('pages/goods/wardrobe-edit.uvue', env, 'form, formError, preparing, upload, save, photo, retryUpload, removePhoto, photoSource, confirmCrop, closeCrop, cropSource, cropError, openPhoto, preview, liftedPhoto, backFromPhoto'));
   fire('show'); await tick();
   env.form.value.name = '未保存的衣名';
@@ -88,6 +89,34 @@ async function fixture(t, editing = false, fields = {}) {
   const confirm = () => env.confirmCrop(env.placePhoto(1, 1, 0, 0));
   return { ...env, confirm, temporary, removed, fire, pages, choices, uploads, writes, previews, select, succeed, access, path };
 }
+
+test('衣橱预览轻触空白即使没有后续 click 也收起，拖动、取消和照片内触摸不误关', t => {
+  const env = { ref, onUnmounted: fn => t.after(fn) };
+  load('pages/goods/services/wardrobe/photo-geometry.ts', env, 'centered, zoomPhoto');
+  load('pages/goods/services/wardrobe/photo-gestures.ts', env, 'usePhotoGestures');
+  let closed = 0;
+  const gestures = env.usePhotoGestures(
+    () => ({ left: 12, top: 200, width: 366, height: 366 }),
+    () => ({ width: 390, height: 800 }), () => !closed, () => { closed++; },
+  );
+  const touch = y => ({ clientX: 195, clientY: y });
+  const tap = (y, dy = 0, cancel = false) => {
+    gestures.begin({ touches: [touch(y)] });
+    if (dy) gestures.move({ touches: [touch(y + dy)] });
+    gestures.end({ touches: [], changedTouches: [touch(y + dy)] }, cancel);
+  };
+  tap(350);
+  tap(100, 45);
+  tap(100, 0, true);
+  gestures.toggleZoom();
+  tap(100);
+  gestures.toggleZoom();
+  assert.equal(closed, 0);
+  tap(700, 6);
+  assert.equal(closed, 1);
+  gestures.click({ detail: { x: 195, y: 706 } });
+  assert.equal(closed, 1);
+});
 
 test('衣橱照片预览仅打开一份，返回、隐藏和换账号均清除预览', async t => {
   const f = await fixture(t, true);

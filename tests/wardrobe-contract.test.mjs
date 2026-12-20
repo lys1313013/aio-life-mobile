@@ -1,12 +1,13 @@
-import { withFormRequired } from './helpers/form-required-source.mjs';
-import {readFile} from 'node:fs/promises'
+import { build } from 'esbuild'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-const source=await readFile(new URL('../src/pages/goods/services/wardrobe/contract.ts',import.meta.url),'utf8')
-const contract=await readFile(new URL('../src/services/contract.ts',import.meta.url),'utf8')
-const moduleUrl=code=>'data:text/javascript;base64,'+Buffer.from(code).toString('base64')
-const {id,itemPayload,categoryPayload,flattenCategories,matchesItem,readItems,wardrobeStatusLabel}=await import(moduleUrl(withFormRequired(source)
-  .replace("'../../../../services/contract.ts'", JSON.stringify(moduleUrl(contract)))))
+import { fileURLToPath } from 'node:url'
+const { outputFiles } = await build({
+  entryPoints: [fileURLToPath(new URL('../src/pages/goods/services/wardrobe/contract.ts', import.meta.url))],
+  bundle: true, write: false, format: 'esm', platform: 'node',
+})
+const { id, itemPayload, categoryPayload, flattenCategories, wardrobeQuery, readWardrobePage, readItems, wardrobeStatusLabel } =
+  await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
 const form={status:"4",isPinned:1,rating:4,name:' 冬衣 ',categoryId:'9223372036854775807',color:'白',brand:'A',season:['冬'],purchaseDate:'2026-01-01',purchasePrice:'99.50',fileId:'b3863ef5-d24e-4120-964e-9cc49f01c879',size:'M',remark:'保留备注'}
 test('衣物提交长ID与完整字段，季节数组、购入价数字，负价拒绝',()=>{assert.deepEqual(itemPayload(form),{...form,name:'冬衣',purchasePrice:99.5});assert.throws(()=>itemPayload({...form,purchasePrice:'-1'}));assert.throws(()=>itemPayload({...form,season:['未知']}));assert.throws(()=>id(123))})
 test('衣物附件只接受 UUIDv4，清空时发送 null', () => {
@@ -22,7 +23,28 @@ test('衣物编辑保留零值，空选项显式清除', () => {
   assert.equal(itemPayload({ ...form, purchasePrice: 0 }).purchasePrice, 0)
 })
 test('分类树、系统预设保护、自身父级保护与名称校验',()=>{assert.equal(flattenCategories([{id:'1',children:[{id:'2'}]}])[1].depth,1);assert.throws(()=>categoryPayload({name:'a',sortOrder:0},{preset:true}));assert.throws(()=>categoryPayload({name:'a',sortOrder:0,parentId:'2'},{id:'2'}));assert.equal(categoryPayload({name:' 分类 ',sortOrder:'2',parentId:'1',icon:'icon'}).parentId,'1')})
-test('名称颜色品牌搜索、分类/季节联合筛选',()=>{assert.equal(matchesItem({...form,season:['秋','冬']},'白',form.categoryId,'冬'),true);assert.equal(matchesItem({...form,season:['冬']},'白',form.categoryId,'夏'),false);assert.throws(()=>readItems([{...form,id:'1',season:'秋,冬'}]))})
+test('分页查询保留分类长 ID、多选季节和排序方向，重置后不指定排序', () => {
+  for (const [field, prefix] of [['rating', 'RATING'], ['purchasePrice', 'PRICE']]) {
+    for (const direction of ['asc', 'desc']) {
+      assert.deepEqual(wardrobeQuery(' 白 ', form.categoryId, ['春', '秋'], { field, direction }), {
+        keyword: '白', categoryId: form.categoryId, season: ['春', '秋'], sort: prefix + '_' + direction.toUpperCase(),
+      })
+    }
+  }
+  assert.equal(wardrobeQuery('', '', [], null).sort, undefined)
+})
+test('衣橱保留后端页序和完整统计，零价、未定价与跨季结果不按当前页重算', () => {
+  const items = [
+    { ...form, id: '3', season: ['秋', '冬'], purchasePrice: 0 },
+    { ...form, id: '1', purchasePrice: null },
+  ]
+  const page = { items, total: 43, totalValue: 529.02, seasonCount: { 春: 2, 夏: 0, 秋: 19, 冬: 31 } }
+  assert.deepEqual(readWardrobePage(page), { ...page, seasonCount: [2, 0, 19, 31] })
+  assert.throws(() => readWardrobePage({ ...page, total: '43' }))
+  assert.throws(() => readWardrobePage({ ...page, seasonCount: { ...page.seasonCount, 夏: '0' } }))
+  assert.throws(() => readWardrobePage(items))
+  assert.throws(() => readItems([{ ...form, id: '1', season: '秋,冬' }]))
+})
 test('衣物状态码对应衣橱展示名称', () => {
   assert.deepEqual(['1', '4', '2', '3'].map(wardrobeStatusLabel), ['使用中', '吃灰中', '已破损', '已赠出'])
 })

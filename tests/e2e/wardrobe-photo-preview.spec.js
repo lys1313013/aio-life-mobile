@@ -1,3 +1,4 @@
+const { wardrobePage } = require('./support/wardrobe-page');
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
 const { waitForMotion } = require('./support/motion');
@@ -23,7 +24,7 @@ const linen = svg(450, 600, `
   <path fill="none" stroke="#c9c6b9" stroke-width="3" d="M187 158 225 202 263 158M225 202V470"/>
 `);
 
-async function prepare(page, apiMock, rows = [shirt, shoe]) {
+async function prepare(page, apiMock, rows = [shirt, shoe], detail = null) {
   const downloads = [];
   const ok = data => ({ json: { code: 0, message: null, data } });
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'wardrobe-fixture'));
@@ -33,10 +34,11 @@ async function prepare(page, apiMock, rows = [shirt, shoe]) {
     'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/wardrobe/categories': ok([]),
-    'GET /api/wardrobe/items': ok(rows),
+    'GET /api/wardrobe/items': request => ok(wardrobePage(rows, request)),
     'GET /api/wardrobe/stats': ok({ totalCount: rows.length, totalValue, avgPurchasePrice: totalValue / rows.length,
       seasonCount: { 春: 1, 夏: rows.length }, categoryCount: { 上衣: rows.length - 1, 鞋子: 1 } }),
-    ['GET /api/wardrobe/items/' + shoe.id]: ok(shoe),
+    ['GET /api/wardrobe/items/' + shoe.id]: async () => { await detail; return ok(shoe); },
+    ['GET /api/wardrobe/items/' + shirt.id]: ok(shirt),
     ['GET /api/file/preview/' + shoe.fileId]: () => { downloads.push(shoe.fileId); return sneaker; },
     ['GET /api/file/preview/' + shirt.fileId]: () => { downloads.push(shirt.fileId); return linen; },
   });
@@ -56,6 +58,135 @@ async function opened(page, name) {
   await expect(dialog.getByRole('button')).toHaveCount(0);
   return dialog;
 }
+
+async function pauseEditTransfer(page) {
+  await page.waitForFunction(() => {
+    const photo = document.getAnimations().find(a => a.effect.pseudoElement === '::view-transition-group(wardrobe-photo)'
+      && a.playState === 'running');
+    if (!photo) return false;
+    window.editFinished = photo.finished.then(() => true, () => false);
+    const time = photo.effect.getTiming().duration * .35;
+    for (const motion of document.getAnimations().filter(a => a.effect.pseudoElement?.includes('view-transition'))) {
+      motion.pause();
+      motion.currentTime = time;
+    }
+    return true;
+  });
+}
+
+async function finishEditTransfer(page) {
+  const completed = await page.evaluate(() => {
+    document.getAnimations().filter(a => a.effect.pseudoElement?.includes('view-transition')).forEach(a => a.play());
+    return window.editFinished;
+  });
+  expect(completed, '照片须完整移动到编辑页，不能因详情返回提前取消').toBe(true);
+  await waitForMotion(page);
+  await expect(page.locator('html')).not.toHaveClass(/aio-page-motion-shared/);
+  expect(await page.evaluate(() => document.getAnimations().filter(a =>
+    a.effect.pseudoElement === '::view-transition-group(wardrobe-photo)').length)).toBe(0);
+}
+
+test('衣橱编辑转场从所选卡片实图移到加载中的照片框，详情到达不跳位', async ({ page, apiMock }, info) => {
+  await page.setViewportSize({ width: 440, height: 840 });
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const downloads = await prepare(page, apiMock, [shirt, shoe], pending);
+  const start = await stableBox(page.getByRole('button', { name: '预览薄荷绿跑鞋照片' }));
+  const frame = page.locator('#wardrobe-photo-frame');
+  let end;
+  try {
+    await page.getByRole('button', { name: '编辑衣物' + shoe.name }).click();
+    await pauseEditTransfer(page);
+    await expect(page.getByRole('status', { name: '正在加载衣物详情' })).toBeVisible();
+    await page.screenshot({ path: info.outputPath('wardrobe-edit-transfer.png') });
+    const frames = await page.evaluate(() => {
+      const pseudo = '::view-transition-group(wardrobe-photo)';
+      const animation = document.getAnimations().find(a => a.effect.pseudoElement === pseudo);
+      const time = animation.currentTime;
+      try {
+        return [0, .25, .5, .75, 1].map(progress => {
+          animation.currentTime = animation.effect.getTiming().duration * progress;
+          const style = getComputedStyle(document.documentElement, pseudo);
+          const matrix = new DOMMatrix(style.transform);
+          const width = parseFloat(style.width) * matrix.a, height = parseFloat(style.height) * matrix.d;
+          return { x: matrix.e + width / 2, y: matrix.f + height / 2, width, height };
+        });
+      } finally { animation.currentTime = time; }
+    });
+    await finishEditTransfer(page);
+    end = await stableBox(frame);
+    for (const [pose, box] of [[frames[0], start], [frames[4], end]]) {
+      expect(Math.abs(pose.x - (box.x + box.width / 2))).toBeLessThan(1);
+      expect(Math.abs(pose.y - (box.y + box.height / 2))).toBeLessThan(1);
+      expect(Math.abs(pose.width - Math.min(box.width, box.height))).toBeLessThan(1);
+    }
+    for (const pose of frames) expect(pose.width).toBeCloseTo(pose.height, 0);
+    const progress = frames.map(pose => (pose.x - frames[0].x) / (frames[4].x - frames[0].x));
+    for (let i = 1; i < progress.length; i++) expect(progress[i]).toBeGreaterThan(progress[i - 1]);
+    // 旧曲线在四分之一时间就跑完了近八成，造成开头跳跃、后半程停滞。
+    expect(progress[1]).toBeLessThan(.45);
+    expect(progress[2]).toBeLessThan(.85);
+    expect(progress[3]).toBeGreaterThan(.85);
+  } finally { release(); }
+  await expect(page.getByRole('button', { name: '预览衣物照片' })).toBeEnabled();
+  expect(await stableBox(frame)).toEqual(end);
+  expect(downloads.filter(id => id === shoe.fileId)).toHaveLength(1);
+});
+
+test('衣橱编辑转场中途收到详情，照片继续移动且落位后只显示表单照片', async ({ page, apiMock }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await prepare(page, apiMock, [shirt, shoe], pending);
+  try {
+    await page.getByRole('button', { name: '编辑衣物' + shoe.name }).click();
+    await pauseEditTransfer(page);
+    await expect(page.getByRole('status', { name: '正在加载衣物详情' })).toBeVisible();
+  } finally { release(); }
+  const photo = page.getByRole('button', { name: '预览衣物照片' }).locator('.photo-image');
+  await expect(photo).toHaveCSS('opacity', '0');
+  await page.screenshot({ path: info.outputPath('wardrobe-edit-ready.png') });
+  await finishEditTransfer(page);
+  await expect(photo).toHaveCSS('opacity', '1');
+  await expect(page.locator('.photo-transfer')).toHaveCount(0);
+});
+
+test('衣橱无页面快照时竖图等比移入编辑页并交还预览入口', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await prepare(page, apiMock);
+  const trigger = page.getByRole('button', { name: '预览亚麻短袖衬衫照片' });
+  await expect(trigger).toBeEnabled();
+  const origin = await stableBox(trigger);
+  await page.evaluate(() => {
+    document.startViewTransition = undefined;
+    document.addEventListener('transitionrun', event => {
+      if (!event.target.matches('.photo-transfer') || event.propertyName !== 'transform') return;
+      const picture = event.target;
+      const animation = picture.getAnimations().find(a => a.transitionProperty === 'transform');
+      window.editFrames = animation.effect.getKeyframes().map(frame => {
+        const matrix = new DOMMatrix(frame.transform);
+        return { x: picture.offsetLeft + picture.offsetWidth / 2 + matrix.e,
+          y: picture.offsetTop + picture.offsetHeight / 2 + matrix.f,
+          width: picture.offsetWidth * matrix.a, height: picture.offsetHeight * matrix.d };
+      });
+    });
+  });
+  await page.getByRole('button', { name: '编辑衣物' + shirt.name }).click();
+  const target = page.getByRole('button', { name: '预览衣物照片' });
+  await expect(target).toBeEnabled();
+  await expect(target.locator('.photo-image')).toHaveCSS('opacity', '1');
+  await expect(page.locator('.photo-transfer')).toHaveCount(0);
+  const end = await stableBox(target);
+  const frames = await page.evaluate(() => window.editFrames);
+  expect(frames).toHaveLength(2);
+  for (const [pose, box] of [[frames[0], origin], [frames[1], end]]) {
+    expect(Math.abs(pose.x - (box.x + box.width / 2))).toBeLessThan(1);
+    expect(Math.abs(pose.y - (box.y + box.height / 2))).toBeLessThan(1);
+    expect(Math.abs(pose.height - box.height)).toBeLessThan(1);
+    expect(pose.width / pose.height).toBeCloseTo(.75, 2);
+  }
+});
 
 test('衣橱照片从滚动后的卡片放大并回到原位，编辑时复用照片和草稿', async ({ page, apiMock }) => {
   await page.setViewportSize({ width: 390, height: 844 });

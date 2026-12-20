@@ -1,3 +1,4 @@
+const { wardrobePage } = require('./support/wardrobe-page');
 const { test, expect } = require('./support/test');
 const { waitForMotion } = require('./support/motion');
 const { stableBox } = require('./support/geometry');
@@ -85,9 +86,10 @@ async function openGroup(dialog, name) {
   await expectGroup(dialog, name);
 }
 
+const rgb = hex => 'rgb(' + hex.slice(1).match(/../g).map(pair => parseInt(pair, 16)).join(', ') + ')';
+
 async function expectOutline(button, theme = 'light') {
   const choice = button.locator('.selected');
-  const rgb = hex => 'rgb(' + hex.slice(1).match(/../g).map(pair => parseInt(pair, 16)).join(', ') + ')';
   await expect(choice).toHaveCSS('border-width', spacing.hairline + 'px');
   await expect(choice).toHaveCSS('border-color', rgb(themes[theme].tabSelectedColor));
   await expect(choice).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -101,20 +103,68 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ colorScheme: theme });
     const items = [
-      { id: '51', name: '棉麻衬衫', categoryId: '101', categoryName: '衬衫', season: ['春'] },
-      { id: '52', name: '通勤衬衫', categoryId: '190', categoryName: '衬衫', season: ['春'] },
-      { id: '53', name: '短袖衬衫', categoryId: '190', categoryName: '衬衫', season: ['夏'] },
-      { id: '54', name: '轻薄夹克', categoryId: '140', categoryName: '夹克', season: ['春'] },
+      { id: '51', name: '棉麻衬衫', categoryId: '101', categoryName: '衬衫', season: ['春'], purchasePrice: 100.01 },
+      { id: '52', name: '通勤衬衫', categoryId: '190', categoryName: '衬衫', season: ['春'], purchasePrice: 129.01 },
+      { id: '53', name: '短袖衬衫', categoryId: '190', categoryName: '衬衫', season: ['夏'], purchasePrice: 100 },
+      { id: '54', name: '轻薄夹克', categoryId: '140', categoryName: '夹克', season: ['春', '秋'], purchasePrice: 200 },
     ];
     await prepare(page, apiMock, groups, {
-      'GET /api/wardrobe/items': ok(items),
-      'GET /api/wardrobe/stats': ok({ totalCount: items.length, totalValue: 0, avgPurchasePrice: 0,
-        seasonCount: { 春: 3, 夏: 1 }, categoryCount: { 衬衫: 3, 夹克: 1 } }),
+      'GET /api/wardrobe/items': request => ok(wardrobePage(items, request)),
     });
     await page.goto('/#/pages/goods/wardrobe');
     const titles = page.locator('.item-title');
     await expect(titles).toHaveCount(items.length);
-    await page.getByRole('button', { name: '筛选春季衣物' }).click();
+    const summary = page.locator('.summary-value');
+    const seasons = page.getByRole('group', { name: '衣物季节筛选', exact: true });
+    const spring = seasons.getByRole('button', { name: '筛选春季衣物' });
+    const highlights = seasons.locator('.category-glass-lens');
+    const selectedColor = rgb(themes[theme].tabSelectedColor);
+    async function expectSelection(button) {
+      const lens = button.locator('.category-glass-lens');
+      await expect(button).toHaveAttribute('aria-pressed', 'true');
+      await expect(button.locator('.category-tab-label')).toHaveCSS('color', selectedColor);
+      await expect(button.locator('.category-tab-label')).toHaveCSS('font-weight', String(weights.strong));
+      await expect(button.locator('.category-tab-count')).toHaveCSS('font-weight', String(weights.strong));
+      await expect(lens).toBeVisible();
+      await waitForMotion(page);
+      const [tab, highlight] = await Promise.all([stableBox(button), stableBox(lens)]);
+      expect(highlight.x).toBeCloseTo(tab.x + spacing.detail, 0);
+      expect(highlight.width).toBeCloseTo(tab.width - 2 * spacing.detail, 0);
+    }
+    await expect(summary).toHaveText(['¥ 529.02', '4']);
+    await expect(seasons.locator('.category-glass-surface')).toHaveCount(0);
+    await expect(highlights).toHaveCount(0);
+    await spring.click();
+    await expectSelection(spring);
+    await expect(summary).toHaveText(['¥ 429.02', '3']);
+    const tabs = seasons.getByRole('button');
+    await expect(tabs).toHaveCount(4);
+    const boxes = await Promise.all((await tabs.all()).map(tab => stableBox(tab)));
+    for (const box of boxes) {
+      expect(box.width).toBeCloseTo(boxes[0].width, 0);
+      expect(box.height).toBeGreaterThanOrEqual(spacing.controlMin);
+    }
+    const card = await stableBox(page.locator('.summary'));
+    expect(boxes[0].x).toBeCloseTo(card.x, 0);
+    if (width === 390) expect(boxes[3].x + boxes[3].width).toBeCloseTo(card.x + card.width, 0);
+    await page.screenshot({ path: `artifacts/wardrobe-filter/${width}-${theme}-season.png` });
+    const autumn = seasons.getByRole('button', { name: '筛选秋季衣物' });
+    await autumn.click();
+    await expectSelection(autumn);
+    await expectSelection(spring);
+    await expect(highlights).toHaveCount(2);
+    await expect(seasons.locator('.category-glass-surface')).toHaveCount(0);
+    await expect(titles).toHaveText(['棉麻衬衫', '通勤衬衫', '轻薄夹克']);
+    await expect(summary).toHaveText(['¥ 429.02', '3']);
+    await page.screenshot({ path: `artifacts/wardrobe-filter/${width}-${theme}-multi-season.png` });
+    await spring.click();
+    await expect(spring).toHaveAttribute('aria-pressed', 'false');
+    await expect(spring.locator('.category-glass-lens')).toHaveCount(0);
+    await expect(spring.locator('.category-tab-label')).toHaveCSS('font-weight', String(weights.regular));
+    await expect(spring.locator('.category-tab-count')).toHaveCSS('font-weight', String(weights.regular));
+    await expect(titles).toHaveText(['轻薄夹克']);
+    await expect(summary).toHaveText(['¥ 200', '1']);
+    await spring.click();
     await page.getByRole('button', { name: '展开搜索' }).click();
     await page.getByRole('searchbox', { name: '搜索衣物' }).fill('衬衫');
     const trigger = page.getByRole('button', { name: '筛选', exact: true });
@@ -131,6 +181,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     expect((await option('上衣 / 套头毛衣').boundingBox()).height).toBe(tileHeight);
     const panel = await sheet.boundingBox();
     expect(panel.width).toBeLessThanOrEqual(Math.min(width, 480));
+    expect(panel.height).toBe(height === 844 ? 675 : 768);
     expect(panel.y + panel.height).toBeCloseTo(height, 0);
     await search.fill('衬衫');
     await expect(option('上衣 / 衬衫')).toBeVisible();
@@ -143,10 +194,15 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(sheet.locator('[aria-live="polite"]')).toBeVisible();
     await expect(sheet.locator('[aria-live="polite"]')).toHaveText('通勤 / 衬衫');
     await expect(titles).toHaveText(['棉麻衬衫', '通勤衬衫']);
+    await expect(summary).toHaveText(['¥ 229.02', '2']);
     await shot('search');
     await option('确定').click();
     await expect(titles).toHaveText(['通勤衬衫']);
     await expect(trigger).toHaveAccessibleDescription('已启用筛选');
+    await expect(trigger.locator('.filter-trigger-dot')).toHaveCSS('background-color', selectedColor);
+    await expect(summary).toHaveText(['¥ 129.01', '1']);
+    await expect(spring.locator('.category-tab-count')).toHaveText('1');
+    await expect(page.getByRole('button', { name: '筛选夏季衣物' }).locator('.category-tab-count')).toHaveText('1');
     await trigger.click();
     await expect(option('通勤 / 衬衫')).toBeInViewport({ ratio: 1 });
     await expect(option('确定')).toBeInViewport({ ratio: 1 });
@@ -159,6 +215,23 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(titles).toHaveText(['通勤衬衫']);
     await option('确定').click();
     await expect(titles).toHaveText(['棉麻衬衫', '通勤衬衫']);
+    await expect(summary).toHaveText(['¥ 229.02', '2']);
+    await expect(trigger.locator('.filter-trigger-dot')).toHaveCount(0);
+    await expect(autumn).toHaveAttribute('aria-pressed', 'true');
+    await expect(spring).toHaveAttribute('aria-pressed', 'true');
+    await autumn.click();
+    const winter = seasons.getByRole('button', { name: '筛选冬季衣物' });
+    await winter.click();
+    await expectSelection(winter);
+    await expect(summary).toHaveText(['¥ 229.02', '2']);
+    await spring.click();
+    await expect(highlights).toHaveCount(1);
+    await expect(page.getByText('没有符合筛选条件的衣物')).toBeVisible();
+    await expect(summary).toHaveText(['¥ 0', '0']);
+    await page.getByRole('button', { name: '清除筛选' }).click();
+    await expect(summary).toHaveText(['¥ 529.02', '4']);
+    await expect(highlights).toHaveCount(0);
+    await expect(seasons.getByRole('button', { pressed: true })).toHaveCount(0);
   });
 
   test(`衣物分类分组点选、搜索和提交 ${width} ${theme}`, async ({ page, apiMock }) => {
@@ -232,6 +305,142 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     expect(writes).toEqual([expect.objectContaining({ name: '短款羽绒服', categoryId: childId })]);
   });
 }
+
+test('衣橱排序随分类一起确认，关闭丢弃草稿，重置恢复默认顺序', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const items = [
+    { id: '61', name: '白衬衫', categoryId: '101', rating: 2, purchasePrice: 100 },
+    { id: '62', name: '蓝衬衫', categoryId: '101', rating: 5, purchasePrice: 70 },
+    { id: '63', name: '灰夹克', categoryId: '140', rating: 4, purchasePrice: 80 },
+  ];
+  const reads = [];
+  await prepare(page, apiMock, groups, {
+    'GET /api/wardrobe/items': request => {
+      reads.push(new URL(request.url()).searchParams.get('sort'));
+      return ok(wardrobePage(items, request));
+    },
+  });
+  await page.goto('/#/pages/goods/wardrobe');
+  const titles = page.locator('.item-title');
+  const original = items.map(item => item.name);
+  const trigger = page.getByRole('button', { name: '筛选', exact: true });
+  const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
+  const button = name => sheet.getByRole('button', { name, exact: true });
+  const rating = button('按喜爱度排序');
+  const price = button('按价格排序');
+  await expect(titles).toHaveText(original);
+  await trigger.click();
+  await rating.click();
+  await expect(rating).toHaveAccessibleDescription(/从高到低/);
+  await expect(titles).toHaveText(original);
+  await button('确定').click();
+  await expect(titles).toHaveText(['蓝衬衫', '灰夹克', '白衬衫']);
+  await expect(trigger).toHaveAccessibleDescription('已启用筛选');
+  await trigger.click();
+  await expect(rating).toHaveAttribute('aria-pressed', 'true');
+  await rating.click();
+  await expect(rating).toHaveAccessibleDescription(/从低到高/);
+  await rating.click();
+  await expect(rating).toHaveAttribute('aria-pressed', 'false');
+  await button('关闭筛选').click();
+  await expect(sheet).toBeHidden();
+  await expect(titles).toHaveText(['蓝衬衫', '灰夹克', '白衬衫']);
+  await trigger.click();
+  await expect(rating).toHaveAccessibleDescription(/从高到低/);
+  await price.click();
+  await expect(rating).toHaveAttribute('aria-pressed', 'false');
+  await button('确定').click();
+  await expect(titles).toHaveText(['白衬衫', '灰夹克', '蓝衬衫']);
+  await trigger.click();
+  await price.click();
+  await button('上衣 / 衬衫').click();
+  await button('确定').click();
+  await expect(titles).toHaveText(['蓝衬衫', '白衬衫']);
+  await trigger.click();
+  await button('重置').click();
+  await expect(price).toHaveAttribute('aria-pressed', 'false');
+  await button('确定').click();
+  await expect(titles).toHaveText(original);
+  await expect(trigger.locator('.filter-trigger-dot')).toHaveCount(0);
+  expect(reads).toEqual([null, 'RATING_DESC', 'PRICE_DESC', 'PRICE_ASC', null]);
+});
+
+test('衣橱先按全量价格排序，触底失败只重试原页，末页停止', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const items = Array.from({ length: 32 }, (_, i) => ({
+    id: String(i + 1), name: '衣物' + (i + 1), purchasePrice: i + 1, season: ['春', '秋'], rating: 3,
+  }));
+  const reads = [];
+  await prepare(page, apiMock, groups, {
+    'GET /api/wardrobe/items': request => {
+      const params = new URL(request.url()).searchParams;
+      reads.push([params.get('sort'), params.get('page'), params.get('pageSize')]);
+      if (params.get('page') === '2' && reads.length === 3) {
+        return { json: { code: 1, message: '模拟续页失败', data: null } };
+      }
+      return ok(wardrobePage(items, request));
+    },
+  });
+  await page.goto('/#/pages/goods/wardrobe');
+  const titles = page.locator('.item-title');
+  await expect(titles).toHaveCount(30);
+  await page.getByRole('button', { name: '筛选', exact: true }).click();
+  await page.getByRole('button', { name: '按价格排序' }).click();
+  await page.getByRole('button', { name: '确定', exact: true }).click();
+  await expect(titles.first()).toHaveText('衣物32');
+  await expect(page.locator('.summary-value')).toHaveText(['¥ 528', '32']);
+  await expect(page.getByRole('dialog', { name: '筛选' })).toBeHidden();
+  await page.mouse.move(180, 460);
+  await page.mouse.wheel(0, 10000);
+  await expect(page.getByText('模拟续页失败')).toBeVisible();
+  await expect(titles).toHaveCount(30);
+  await page.getByRole('button', { name: '重试加载' }).click();
+  await expect(titles).toHaveText(items.map(item => item.name).reverse());
+  await page.mouse.move(180, 460);
+  await page.mouse.wheel(0, 10000);
+  await expect(titles.last()).toBeInViewport();
+  expect(reads).toEqual([
+    [null, '1', '30'], ['PRICE_DESC', '1', '30'], ['PRICE_DESC', '2', '30'], ['PRICE_DESC', '2', '30'],
+  ]);
+});
+
+test('衣橱改选季节后，较早的响应不能覆盖新列表或汇总', async ({ page, apiMock }) => {
+  const rows = [
+    { id: '11', name: '薄衬衫', season: ['春'], purchasePrice: 60 },
+    { id: '12', name: '风衣', season: ['春', '秋'], purchasePrice: 210 },
+    { id: '13', name: '毛衣', season: ['秋'], purchasePrice: 140 },
+    { id: '14', name: '羽绒服', season: ['冬'], purchasePrice: 500 },
+  ];
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const springOnly = request => {
+    const url = new URL(request.url());
+    return url.pathname === '/api/wardrobe/items' && url.searchParams.getAll('season').join() === '春';
+  };
+  await prepare(page, apiMock, groups, {
+    'GET /api/wardrobe/items': async request => {
+      if (springOnly(request)) await pending;
+      return ok(wardrobePage(rows, request));
+    },
+  });
+  await page.goto('/#/pages/goods/wardrobe');
+  const titles = page.locator('.item-title');
+  await expect(titles).toHaveCount(4);
+  const first = page.waitForRequest(springOnly);
+  try {
+    await page.getByRole('button', { name: '筛选春季衣物' }).click();
+    await first;
+    await page.getByRole('button', { name: '筛选秋季衣物' }).click();
+    await expect(titles).toHaveText(['薄衬衫', '风衣', '毛衣']);
+    const finished = page.waitForEvent('requestfinished', springOnly);
+    release();
+    await finished;
+    await expect(page.locator('.summary-value')).toHaveText(['¥ 410', '3']);
+    await expect(titles).toHaveText(['薄衬衫', '风衣', '毛衣']);
+  } finally {
+    release();
+  }
+});
 
 test('320px 窄屏下完整分类树保留四字名称，搜索末项后再打开能定位选中项', async ({ page, apiMock }) => {
   await page.setViewportSize({ width: 320, height: 640 });
@@ -582,7 +791,7 @@ test('选中多行一级分类后浏览其他分组，位置稳定且保留已�
   const name = '四季运动训练与户外徒步旅行常用上装';
   Object.assign(data[0], { name, icon: null, preset: false });
   await prepare(page, apiMock, data, {
-    'GET /api/wardrobe/items': ok([]),
+    'GET /api/wardrobe/items': request => ok(wardrobePage([], request)),
     'GET /api/wardrobe/stats': ok({ totalCount: 0, totalValue: 0, avgPurchasePrice: 0, seasonCount: {}, categoryCount: {} }),
   });
   await page.goto('/#/pages/goods/wardrobe');
@@ -657,13 +866,84 @@ for (const timing of ['立即', '滑动中']) {
   });
 }
 
+test('每次进入衣橱查询一次分类，筛选、新增、编辑和保存返回复用本页数据', async ({ page, apiMock }) => {
+  const entry = { menuId: '1702', path: '/wardrobe', title: '衣橱', icon: 'lucide:shirt' };
+  const rows = [];
+  let reads = 0;
+  await prepare(page, apiMock, groups, {
+    'GET /api/menu/preferences': ok({ menus: [{ id: entry.menuId, title: entry.title, children: [] }], hiddenMenuIds: [] }),
+    'GET /api/quick-nav/candidates': ok([entry]),
+    'GET /api/quick-nav/my': ok([]),
+    'GET /api/message/unread-count': ok({ count: 0 }),
+    'GET /api/wardrobe/categories': () => ok(++reads === 1 ? [groups[0]] : [groups[1]]),
+    'GET /api/wardrobe/items': request => ok(wardrobePage(rows, request)),
+    'POST /api/wardrobe/items': request => {
+      rows.push({ ...request.postDataJSON(), id: '55', categoryName: '衬衫' });
+      return ok(null);
+    },
+    'GET /api/wardrobe/items/55': () => ok(rows[0]),
+  });
+  const button = name => page.getByRole('button', { name, exact: true });
+  await page.goto('/#/pages/life/index');
+  await button('衣橱').click();
+  await expect(page.getByText('暂无衣物', { exact: true })).toBeVisible();
+  expect(reads).toBe(1);
+  await button('筛选').click();
+  await button('上衣 / 衬衫').click();
+  await button('确定').click();
+  await button('新增').click();
+  await page.getByRole('textbox', { name: '名称', exact: true }).fill('通勤衬衫');
+  await button('衣物分类').click();
+  await button('上衣 / 衬衫').click();
+  await button('保存').click();
+  await button('编辑衣物通勤衬衫').click();
+  await expect(button('衣物分类')).toHaveText('上衣 / 衬衫');
+  await button('取消').click();
+  await expect(button('编辑衣物通勤衬衫')).toBeVisible();
+  expect(reads).toBe(1);
+  await button('返回').click();
+  await button('衣橱').click();
+  await expect(button('编辑衣物通勤衬衫')).toBeVisible();
+  expect(reads).toBe(2);
+  await button('筛选').click();
+  await expect(button('下装 / 牛仔裤')).toBeVisible();
+});
+
+test('衣橱分类失败可重试，重试未完成时新增共用请求并缓存空结果', async ({ page, apiMock }) => {
+  let reads = 0, release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await prepare(page, apiMock, [], {
+    'GET /api/wardrobe/items': request => ok(wardrobePage([], request)),
+    'GET /api/wardrobe/categories': async () => {
+      if (++reads === 1) return { json: { code: 1, message: '模拟分类读取失败', data: null } };
+      await pending;
+      return ok([]);
+    },
+  });
+  const button = name => page.getByRole('button', { name, exact: true });
+  await page.goto('/#/pages/goods/wardrobe');
+  try {
+    await expect(page.getByRole('alert')).toContainText('模拟分类读取失败');
+    await button('重试').click();
+    await expect.poll(() => reads).toBe(2);
+    await button('新增').click();
+    await expect(page.getByRole('status', { name: '正在加载衣物详情' })).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(button('衣物分类')).toHaveText('无');
+  await button('取消').click();
+  await expect(page.getByText('暂无衣物', { exact: true })).toBeVisible();
+  expect(reads).toBe(2);
+});
+
 test('分类数据晚于筛选弹窗到达，仍可按标签定位和跨组搜索', async ({ page, apiMock }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   let release;
   const pending = new Promise(resolve => { release = resolve; });
   await prepare(page, apiMock, groups, {
     'GET /api/wardrobe/categories': async () => { await pending; return ok(groups); },
-    'GET /api/wardrobe/items': ok([]),
+    'GET /api/wardrobe/items': request => ok(wardrobePage([], request)),
     'GET /api/wardrobe/stats': ok({ totalCount: 0, totalValue: 0, avgPurchasePrice: 0, seasonCount: {}, categoryCount: {} }),
   });
   await page.goto('/#/pages/goods/wardrobe');

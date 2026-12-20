@@ -2,6 +2,8 @@ import { onUnmounted, ref } from 'vue';
 import type { ModalAnchor } from '../../../../services/modal-motion.ts';
 import { centered, zoomPhoto, type Point, type Pose, type Viewport } from './photo-geometry.ts';
 
+const touchSlop = 10;
+
 function contact(event: any) {
   const first = event.touches?.[0] ?? event;
   const last = event.touches?.[1] ?? first;
@@ -40,12 +42,15 @@ export function usePhotoGestures(
     const focus = point ?? { x: box.left + box.width / 2, y: box.top + box.height / 2 };
     pose.value = pose.value.scale > 1 ? centered : zoomPhoto(box, viewport(), centered, 2.5, focus, focus);
   }
+  function outsidePhoto(x: number, y: number) {
+    const box = photo(), { scale, x: dx, y: dy } = pose.value;
+    return Math.abs(x - box.left - box.width / 2 - dx) > box.width * scale / 2
+      || Math.abs(y - box.top - box.height / 2 - dy) > box.height * scale / 2;
+  }
   function click(event: any) {
     if (moved || !active()) return;
     const x = event.clientX ?? event.detail?.x, y = event.clientY ?? event.detail?.y;
-    const box = photo(), { scale, x: dx, y: dy } = pose.value;
-    if (Math.abs(x - box.left - box.width / 2 - dx) > box.width * scale / 2
-      || Math.abs(y - box.top - box.height / 2 - dy) > box.height * scale / 2) return close();
+    if (outsidePhoto(x, y)) return close();
     // 背景立即关闭。图片本身留出双击放大的时间。
     if (tap) return toggleZoom(Number.isFinite(x) && Number.isFinite(y) ? { x, y } : undefined);
     tap = setTimeout(close, 240);
@@ -66,7 +71,7 @@ export function usePhotoGestures(
     if (!start || !active()) return;
     const next = contact(event);
     const dx = next.x - start.x, dy = next.y - start.y;
-    if (!moved && Math.hypot(dx, dy) < 5) return;
+    if (!moved && Math.hypot(dx, dy) < (event.touches ? touchSlop : 5)) return;
     cancelTap();
     moved = true;
     tracking.value = true;
@@ -87,8 +92,15 @@ export function usePhotoGestures(
       initial = pose.value;
       return;
     }
+    const down = start;
     start = null;
     tracking.value = false;
+    // 轻微移动后小程序可能不派发 tap。空白处直接在抬手时关闭，照片内仍由 click 区分单双击。
+    if (!cancelled && !moved && event.touches && active()) {
+      const up = event.changedTouches?.[0];
+      const x = up?.clientX ?? down.x, y = up?.clientY ?? down.y;
+      if (Math.hypot(x - down.x, y - down.y) < touchSlop && outsidePhoto(x, y)) return close();
+    }
     if (panning || !moved) return;
     if (!cancelled && pose.value.y >= Math.min(104, viewport().height * .14)) close();
     else reset();

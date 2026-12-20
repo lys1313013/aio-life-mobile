@@ -1,3 +1,4 @@
+const { wardrobePage } = require('./support/wardrobe-page');
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
 const spacing = require('../../src/styles/spacing.json');
@@ -34,7 +35,7 @@ async function fixture(page) {
     if (path === '/api/wardrobe/items' && state.hold) await state.hold.promise;
     if (state.readFail) return route.fulfill({ json: { code: 1, message: '模拟衣柜加载失败' } });
     let data;
-    if (path === '/api/wardrobe/items') data = state.rows;
+    if (path === '/api/wardrobe/items') data = wardrobePage(state.rows, req);
     else if (path === '/api/wardrobe/categories') data = [
       { id: '81', name: '上衣', parentId: '0', preset: true },
       { id: '82', name: '配饰', parentId: '0', preset: false },
@@ -210,8 +211,13 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       expect(await stableBox(field)).toEqual(before);
       expect(await stableBox(field.locator('.photo-image'))).toEqual(preview);
       expect((await stableBox(button('更换照片'))).height).toBeGreaterThanOrEqual(spacing.controlMin);
+      const removePhoto = button('移除衣物照片');
+      const [target, badge] = await Promise.all([stableBox(removePhoto), stableBox(removePhoto.locator('.photo-remove-badge'))]);
+      expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(spacing.controlMin);
+      expect(badge.y - preview.y).toBeCloseTo(spacing.detail, 0);
+      expect(preview.x + preview.width - badge.x - badge.width).toBeCloseTo(spacing.detail, 0);
       await shot(page, `${width}-${theme}-long`);
-      await button('移除衣物照片').click();
+      await removePhoto.click();
       await expect(button('上传衣物照片')).toBeEnabled();
       expect(await stableBox(field)).toEqual(before);
       expect(await stableBox(frame)).toEqual(preview);
@@ -269,7 +275,13 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(calendar.getByRole('button', { name: record.purchaseDate })).toHaveAttribute('aria-pressed', 'true');
       await waitForMotion(page);
       await shot(page, `${width}-${theme}-calendar`);
-      await calendar.getByRole('button', { name: '清除日期' }).click();
+      const clear = calendar.getByRole('button', { name: '清除', exact: true });
+      const [todayBox, clearBox] = await Promise.all([
+        stableBox(calendar.getByRole('button', { name: '今天', exact: true })), stableBox(clear),
+      ]);
+      expect(todayBox.y).toBeCloseTo(clearBox.y, 0);
+      expect(todayBox.x + todayBox.width).toBeLessThanOrEqual(clearBox.x);
+      await clear.click();
       await expect(button('购买日期')).toHaveText('请选择日期');
       await button('保存').click();
       await expect(editor.getByRole('alert')).toContainText('模拟保存失败');
@@ -343,7 +355,7 @@ test('衣橱列表到编辑复用照片，等待详情时保留图片，换图�
     'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/wardrobe/categories': ok([{ id: '81', name: '上衣', parentId: '0', preset: true }]),
-    'GET /api/wardrobe/items': ok([record]),
+    'GET /api/wardrobe/items': request => ok(wardrobePage([record], request)),
     'GET /api/wardrobe/stats': ok({ totalCount: 1, totalValue: 100, avgPurchasePrice: 100, seasonCount: { 春: 1, 秋: 1 }, categoryCount: { 上衣: 1 } }),
     ['GET /api/wardrobe/items/' + record.id]: async () => {
       await detail.promise;

@@ -179,6 +179,8 @@ onUnmounted(() => {
 }
 .viewer-tint-dark { background-color: rgba(0, 0, 0, .48); }
 .viewer-stage {
+  // 整个触摸区盖住弹窗的透明面板，照片四周的点击也由预览处理。
+  z-index: 1;
   overflow: hidden;
   /* #ifdef WEB */
   touch-action: none;

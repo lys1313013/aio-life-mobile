@@ -44,6 +44,44 @@ export function configurePageMotion(name: string, options: any = {}) {
 
 // #ifdef WEB
 let installed = false
+// 懒加载页面的首个 tick 可能只有路由外壳。只量一次落点，不让可被表单替换的
+// 加载节点参与浏览器快照，否则详情一到，浏览器会直接中止整个转场。
+function waitForSharedTarget(): Promise<DOMRect | null> {
+  const measure = () => document.querySelector('.page-motion-target')?.getBoundingClientRect()
+  const rect = measure()
+  if (rect?.width && rect.height) return Promise.resolve(rect)
+  return new Promise(resolve => {
+    const observer = new MutationObserver(() => {
+      const target = measure()
+      if (target?.width && target.height) finish(target)
+    })
+    const timeout = window.setTimeout(() => finish(null), 350)
+    function finish(target: DOMRect | null) {
+      window.clearTimeout(timeout)
+      observer.disconnect()
+      resolve(target)
+    }
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
+  })
+}
+
+function sharedPageAnimations(root: HTMLElement, name: string, from: DOMRect, to: DOMRect) {
+  // 旧图保持原有像素尺寸，仅平移和等比缩放。两页文字错开淡出、淡入。
+  const scale = Math.min(to.width / from.width, to.height / from.height)
+  const x = to.left + (to.width - from.width * scale) / 2
+  const y = to.top + (to.height - from.height * scale) / 2
+  return [
+    root.animate({ transform: [
+      `translate(${from.left}px, ${from.top}px) scale(1)`,
+      `translate(${x}px, ${y}px) scale(${scale})`,
+    ] }, { pseudoElement: `::view-transition-group(${name})`, duration: 360, easing: 'cubic-bezier(.33, .12, .36, 1)', fill: 'both' }),
+    root.animate({ opacity: [1, 0] },
+      { pseudoElement: '::view-transition-old(root)', duration: 130, easing: 'ease-in-out', fill: 'both' }),
+    root.animate({ opacity: [0, 1] },
+      { pseudoElement: '::view-transition-new(root)', delay: 70, duration: 170, easing: 'ease-out', fill: 'both' }),
+  ]
+}
+
 export function installPageMotion(router: any) {
   if (installed || !router?.beforeResolve) return
   installed = true
@@ -68,15 +106,25 @@ export function installPageMotion(router: any) {
       const root = document.documentElement
       root.classList.add('aio-page-motion')
       root.classList.toggle('aio-page-motion-back', direction === 'back')
+      root.classList.remove('aio-page-motion-shared')
+      const source = direction === 'forward' ? document.querySelector('.page-motion-source') : null
+      const name = source && getComputedStyle(source).viewTransitionName
+      const origin = source && name && name !== 'none' ? source.getBoundingClientRect() : null
+      let target: DOMRect | null = null
+      let animations: Animation[] = []
       let transition: ViewTransition
       try {
         transition = document.startViewTransition(async () => {
           allowNavigation()
           await updated
           await nextTick()
+          if (origin?.width && origin.height && active?.release === release) {
+            target = await waitForSharedTarget()
+            if (target && active?.release === release) root.classList.add('aio-page-motion-shared')
+          }
         })
       } catch (_) {
-        root.classList.remove('aio-page-motion', 'aio-page-motion-back')
+        root.classList.remove('aio-page-motion', 'aio-page-motion-back', 'aio-page-motion-shared')
         allowNavigation()
         return
       }
@@ -85,17 +133,20 @@ export function installPageMotion(router: any) {
       const timeout = window.setTimeout(() => { allowNavigation(); release(); transition.skipTransition() }, 1500)
       const finish = () => {
         window.clearTimeout(timeout)
+        // 移除填充末帧的动画，避免下次进入相同快照时沿用上次的位置。
+        animations.forEach(animation => animation.cancel())
         allowNavigation()
         release()
         if (version !== revision) return
         active = null
-        root.classList.remove('aio-page-motion', 'aio-page-motion-back')
+        root.classList.remove('aio-page-motion', 'aio-page-motion-back', 'aio-page-motion-shared')
       }
       transition.ready.then(async () => {
+        if (active?.release !== release) return
         const back = direction === 'back'
         try {
           const options = { duration: 360, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' }
-          const animations = [
+          animations = name && origin && target ? sharedPageAnimations(root, name, origin, target) : [
             root.animate({ transform: back ? ['translateX(-25%)', 'translateX(0)'] : ['translateX(100%)', 'translateX(0)'] },
               { ...options, pseudoElement: '::view-transition-new(root)' }),
             root.animate({ transform: back ? ['translateX(0)', 'translateX(100%)'] : ['translateX(0)', 'translateX(-25%)'] },

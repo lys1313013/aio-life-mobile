@@ -3,6 +3,7 @@ import type { ModalAnchor } from '../../../../services/modal-motion.ts';
 export type Viewport = Pick<ModalAnchor, 'width' | 'height'>;
 export type Point = { x: number; y: number };
 export type Pose = Point & { scale: number };
+export type PhotoTransfer = { fileId: string; origin: ModalAnchor; ratio: number; snapshot: boolean };
 export const centered: Pose = { x: 0, y: 0, scale: 1 };
 
 // aspectFit 留白不属于照片。缩略图、预览和返回位置都按同一宽高比计算。

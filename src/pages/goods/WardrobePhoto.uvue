@@ -4,16 +4,22 @@ import ImagePlaceholder from '../../components/ImagePlaceholder.uvue';
 import { themeClass } from '../../services/theme.ts';
 import { useImageSource } from '../../services/use-image-source.ts';
 
-const props = defineProps<{ fileId?: string; name?: string; placeholder?: boolean }>();
-const emit = defineEmits<{ preview: [source: string] }>();
+const props = defineProps<{ fileId?: string; name?: string; placeholder?: boolean; snapshotRatio?: number }>();
+const emit = defineEmits<{ preview: [source: string]; ratio: [ratio: number] }>();
 const { source, loading, failed, load, imageLoad, imageError } = useImageSource(() => ({ fileId: props.fileId }));
+function loaded(event: any) {
+  imageLoad();
+  const { width, height } = event.detail;
+  if (width > 0 && height > 0) emit('ratio', width / height);
+}
 </script>
 <template>
   <view class="item-photo goods-media" :class="[themeClass('goods-media'), { 'goods-media-loaded': source && !loading && !failed }]">
     <button v-if="source && !failed" class="item-preview" hover-class="none" role="button"
       :aria-label="'预览' + name + '照片'" aria-haspopup="dialog" :disabled="loading" @click="emit('preview', source)">
-      <image :key="source" class="item-image" :src="source" mode="aspectFit" aria-hidden="true"
-        @load="imageLoad" @error="imageError" />
+      <image :key="source" class="item-image" :class="{ 'wardrobe-shared-photo': snapshotRatio, 'page-motion-source': snapshotRatio }"
+        :style="snapshotRatio ? { '--photo-ratio': snapshotRatio } : {}" :src="source" mode="aspectFit" aria-hidden="true"
+        @load="loaded" @error="imageError(); emit('ratio', 0)" />
     </button>
     <ImagePlaceholder v-if="placeholder || loading || !source || failed" :class="{ 'goods-image-skeleton': placeholder || loading }"
       :loading="placeholder || loading" :failed="failed" label="正在加载衣物照片" retry-label="重试衣物照片" retry-variant="quiet" @retry="load">
@@ -37,6 +43,9 @@ const { source, loading, failed, load, imageLoad, imageError } = useImageSource(
   /* #endif */
 }
 .item-preview {
+  /* #ifdef WEB */
+  container-type: size;
+  /* #endif */
   margin: 0;
   padding: 0;
   border: 0;

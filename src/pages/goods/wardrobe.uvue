@@ -8,6 +8,7 @@ import { appTextColor } from '../../services/app-layout.ts'
 import WardrobePhoto from './WardrobePhoto.uvue';
 import WardrobePhotoViewer from './WardrobePhotoViewer.uvue';
 import { usePhotoPreview } from './services/wardrobe/photo-preview.ts';
+import { fitPhoto, type PhotoTransfer } from './services/wardrobe/photo-geometry.ts';
 import { computed, ref, onUnmounted, watch } from 'vue';
 import { onShow, onHide, onBackPress } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
@@ -16,119 +17,216 @@ import PageSearch from '../../components/PageSearch.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
 import WardrobeCategoryPicker from './WardrobeCategoryPicker.uvue';
 import spacing from '../../styles/spacing.json';
+import LoadMore from '../../components/LoadMore.uvue';
+import { mergePageResult } from '../../services/pagination.ts';
 import PageState from '../../components/PageState.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
-import { loadWardrobe } from './services/wardrobe/index.ts';
-import { matchesItem, seasons, wardrobeStatusLabel } from './services/wardrobe/contract.ts';
+import { createWardrobeCategoryLoader, fetchWardrobeItems } from './services/wardrobe/index.ts';
+import { wardrobeQuery, seasons, wardrobeStatusLabel, type WardrobeSort } from './services/wardrobe/contract.ts';
 import { useGoodsGrid } from './services/goods-grid.ts';
 import { session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
 const searchOpen = ref(false);
 const { needsFloatingActionInset } = useGoodsGrid();
-const { preview, viewer, liftedPhoto, openPhoto, clearPreview, backFromPhoto } = usePhotoPreview();
+const { preview, viewer, liftedPhoto, openPhoto, clearPreview, backFromPhoto, locatePhoto } = usePhotoPreview();
 onBackPress(event => event.from === 'backbutton' && backFromPhoto());
 
 const items = ref<any[]>([]),
   categories = ref<any[]>([]),
-  stats = ref<any>({}),
   loading = ref(false),
   loaded = ref(false),
   error = ref(''),
   keyword = ref(''),
   category = ref(''),
-  season = ref('');
+  selectedSeasons = ref<string[]>([]);
 const filtersOpen = ref(false);
 const draftCategory = ref('');
-let alive = true, sequence = 0;
-function clearPrivate() {
-  filtersOpen.value = false;
+const sort = ref<WardrobeSort | null>(null);
+let loadCategories = createWardrobeCategoryLoader();
+const query = computed(() => wardrobeQuery(keyword.value, category.value, selectedSeasons.value, sort.value));
+const queryKey = computed(() => JSON.stringify(query.value));
+const emptyStats = () => ({ total: 0, totalValue: 0, seasonCount: seasons.map(() => 0) });
+const stats = ref(emptyStats());
+const hasMore = ref(false), loadingMore = ref(false), moreError = ref(''), refreshing = ref(false);
+const filtered = ref(false);
+let alive = true, visible = true, sequence = 0, page = 0, loadedKey = '';
+let searchTimer: ReturnType<typeof setTimeout>;
+function stopLoading() {
+  clearTimeout(searchTimer);
   sequence++;
+  loading.value = false;
+  loadingMore.value = false;
+  refreshing.value = false;
+}
+const photoRatios = new Map<string, number>();
+const transferring = ref<{ id: string; ratio: number } | null>(null);
+let editRevision = 0;
+function clearPrivate() {
+  photoRatios.clear();
+  transferring.value = null;
+  editRevision++;
+  filtersOpen.value = false;
+  stopLoading();
+  page = 0;
+  loadedKey = '';
+  hasMore.value = false;
+  moreError.value = '';
+  stats.value = emptyStats();
+  loadCategories = createWardrobeCategoryLoader();
   items.value = [];
   categories.value = [];
-  stats.value = {};
   loaded.value = false;
   error.value = '';
 }
 onHide(() => {
+  editRevision++;
+  transferring.value = null;
   filtersOpen.value = false;
-  sequence++;
-  loading.value = false;
+  visible = false;
+  stopLoading();
 });
-watch(
-  () => session.token,
-  () => clearPrivate(),
-);
+watch(() => session.token, clearPrivate, { flush: 'sync' });
 onUnmounted(() => {
   alive = false;
-  sequence++;
+  stopLoading();
 });
 function openFilters() {
   searchOpen.value = false;
   draftCategory.value = category.value;
   filtersOpen.value = true;
 }
-function applyFilters() {
+function applyFilters(nextSort: WardrobeSort | null) {
   category.value = draftCategory.value;
+  sort.value = nextSort;
   filtersOpen.value = false;
 }
-const shown = computed(() =>
-  items.value.filter((row) =>
-    matchesItem(row, keyword.value, category.value, season.value),
-  ),
-);
-const seasonLabels = computed(() => [...new Set([...seasons, ...Object.keys(stats.value.seasonCount || {})])]);
-const seasonTabs = computed(() => seasonLabels.value.map(value => ({
+const seasonTabs = computed(() => seasons.map((value, index) => ({
   label: value,
+  selected: selectedSeasons.value.includes(value),
   ariaLabel: '筛选' + value + '季衣物',
-  count: loaded.value ? (stats.value.seasonCount?.[value] ?? 0) : '—',
+  count: loaded.value ? stats.value.seasonCount[index] : '—',
 })));
 function toggleSeason(index: number) {
-  const next = seasonLabels.value[index];
-  season.value = season.value === next ? '' : next;
+  const season = seasons[index];
+  const selected = selectedSeasons.value;
+  selectedSeasons.value = selected.includes(season)
+    ? selected.filter(value => value !== season)
+    : [...selected, season];
 }
 const summary = computed(() => [
-  { label: '总价值', value: '¥ ' + (stats.value.totalValue ?? 0) },
-  { label: '衣物', value: String(stats.value.totalCount ?? 0) },
+  { label: '总价值', value: '¥ ' + stats.value.totalValue },
+  { label: '衣物', value: String(stats.value.total) },
 ]);
-async function load() {
-  const task = ++sequence,
-    token = session.token;
-  loading.value = true;
+async function load(append = false, retry = false) {
+  if (!visible || !alive) return;
+  const key = queryKey.value;
+  if (append && (loading.value || loadingMore.value || !hasMore.value || key !== loadedKey
+    || error.value || (moreError.value && !retry))) return;
+  clearTimeout(searchTimer);
+  const task = ++sequence, token = session.token, filters = query.value;
+  const current = () => alive && visible && task === sequence && token === session.token && key === queryKey.value;
+  loading.value = !append;
+  loadingMore.value = append;
   error.value = '';
+  moreError.value = '';
   try {
-    const value = await loadWardrobe();
-    if (alive && task === sequence && token === session.token) {
-      items.value = value.items;
-      categories.value = value.categories;
-      if (category.value && !categories.value.some(row => row.id === category.value)) category.value = '';
-      stats.value = value.stats;
-      loaded.value = true;
+    let next = append ? page + 1 : 1;
+    const [first, options] = await Promise.all([fetchWardrobeItems(next, filters), loadCategories()]);
+    if (!current()) return;
+    categories.value = options;
+    if (category.value && !options.some(row => row.id === category.value)) {
+      category.value = '';
+      return;
     }
+    let result = first;
+    let merged = mergePageResult(append ? items.value : [], result);
+    // 保存后排序位置可能变化，只恢复当前条件下已浏览的页数。
+    while (!append && !refreshing.value && key === loadedKey && next < page && merged.hasMore) {
+      result = await fetchWardrobeItems(++next, filters);
+      if (!current()) return;
+      merged = mergePageResult(merged.items, result);
+    }
+    items.value = merged.items;
+    stats.value = { total: result.total, totalValue: result.totalValue, seasonCount: result.seasonCount };
+    page = next;
+    loadedKey = key;
+    filtered.value = !!(filters.keyword || filters.categoryId || filters.season.length);
+    hasMore.value = merged.hasMore;
+    loaded.value = true;
   } catch (reason) {
-    if (alive && task === sequence) error.value = reason.message;
+    if (!current()) return;
+    if (append) moreError.value = reason.message;
+    else error.value = reason.message;
   } finally {
-    if (alive && task === sequence) loading.value = false;
+    if (task === sequence) {
+      loading.value = false;
+      loadingMore.value = false;
+      refreshing.value = false;
+    }
   }
 }
-const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => ['wardrobe'] })
-onShow(() => { refreshOnShow(); });
-function edit(row = null) {
-  openRecordEditor('/pages/goods/wardrobe-edit', { id: row?.id, record: { fileId: row?.fileId } });
+function refresh() {
+  if (!visible || loading.value) return;
+  refreshing.value = true;
+  loadCategories = createWardrobeCategoryLoader();
+  return load();
+}
+watch([queryKey, keyword], ([key, word], [previousKey, previousWord]) => {
+  if (!visible || key === previousKey) return;
+  stopLoading();
+  if (word.trim() && word !== previousWord) {
+    searchTimer = setTimeout(() => load(), 250);
+  } else void load();
+});
+const refreshOnShow = usePageRefresh(() => load(), {
+  loading: () => loading.value,
+  error: () => error.value,
+  keys: () => ['wardrobe'],
+  context: () => queryKey.value,
+});
+onShow(() => {
+  visible = true;
+  refreshOnShow();
+});
+async function edit(row = null) {
+  const revision = ++editRevision;
+  transferring.value = null;
+  const fileId = row?.fileId;
+  const ratio = photoRatios.get(fileId);
+  let transfer: PhotoTransfer | null = null;
+  let snapshot = false, reduced = false;
+  // #ifdef WEB
+  reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  snapshot = typeof document.startViewTransition === 'function';
+  // #endif
+  if (ratio && !reduced) {
+    const box = await locatePhoto('wardrobe-photo-' + row.id);
+    if (!alive || revision !== editRevision || !items.value.some(item => item.id === row.id && item.fileId === fileId)) return;
+    if (box) {
+      const origin = fitPhoto(box, ratio);
+      const { windowHeight, windowWidth } = uni.getWindowInfo();
+      if (origin.top + origin.height > 0 && origin.top < windowHeight && origin.left + origin.width > 0 && origin.left < windowWidth) {
+        transfer = { fileId, ratio, origin, snapshot };
+        if (snapshot) transferring.value = { id: row.id, ratio };
+      }
+    }
+  }
+  openRecordEditor('/pages/goods/wardrobe-edit', { id: row?.id, record: { fileId, transfer, loadCategories } });
 }
 </script>
 <template>
-  <MobilePage :reserve-for-floating-action="needsFloatingActionInset(loading && !loaded ? 6 : shown.length)" :scroll-locked="!!preview" :refreshing="loading" @refresh="load">
+  <MobilePage :reserve-for-floating-action="needsFloatingActionInset(loading && !loaded ? 6 : items.length)" :scroll-locked="!!preview" hide-scrollbar :refreshing="refreshing" @refresh="refresh" @reachbottom="load(true)">
     <PageSearch v-model="keyword" v-model:open="searchOpen" title="衣橱" label="搜索衣物" back
       :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
       <template #trailing-actions>
-        <FilterTrigger navigation label="筛选" :open="filtersOpen" :active="!!category" @click="openFilters" />
+        <FilterTrigger navigation label="筛选" :open="filtersOpen" :active="!!category || !!sort" @click="openFilters" />
       </template>
     </PageSearch>
     <ModalMotion>
-      <WardrobeCategoryPicker v-if="filtersOpen" filter :categories="categories" :selected-id="draftCategory"
+      <WardrobeCategoryPicker v-if="filtersOpen" filter :categories="categories" :selected-id="draftCategory" :initial-sort="sort"
         @select="draftCategory = $event" @apply="applyFilters" @close="filtersOpen = false" />
     </ModalMotion>
     <view class="wardrobe ui-page-body" @click="searchOpen = false" :class="themeClass('wardrobe')">
@@ -143,12 +241,14 @@ function edit(row = null) {
           </view>
         </view>
       </view>
-      <CategoryTabs class="ui-section" :items="seasonTabs"
-        :current="seasonLabels.indexOf(season)" label="衣物季节筛选" id-prefix="wardrobe-season"
-        variant="solid" @change="toggleSeason" />
+      <view class="season-filter ui-section">
+        <CategoryTabs :items="seasonTabs" multiple
+          label="衣物季节筛选" id-prefix="wardrobe-season" variant="glass"
+          equal-width :scrollable="false" @change="toggleSeason" />
+      </view>
       <view class="wardrobe-content">
         <LoadingIndicator v-if="loaded && loading" label="正在更新内容" floating />
-        <PageState :loading="loading && !loaded" :has-content="loaded" :error="error" @retry="load">
+        <PageState :loading="loading && !loaded" :has-content="loaded" :error="error" @retry="load()">
           <template #loading>
             <view class="item-grid ui-gap-md">
               <view v-for="n in 6" :key="n" class="item-card ui-pad-card ui-gap-sm" :class="themeClass('item-card')">
@@ -161,18 +261,19 @@ function edit(row = null) {
               </view>
             </view>
           </template>
-          <view v-if="loaded && !items.length" class="wardrobe-empty filter-empty ui-pad-card ui-gap-sm">
+          <view v-if="loaded && !items.length && !filtered" class="wardrobe-empty filter-empty ui-pad-card ui-gap-sm">
             <AppIcon name="ant-design:skin-outlined" :size="36" color="#8b8f99" />
             <text class="muted" :class="themeClass('secondary-text')">暂无衣物</text>
           </view>
-          <view v-if="items.length && !shown.length" class="filter-empty ui-pad-card ui-gap-sm">
+          <view v-if="loaded && !items.length && filtered" class="filter-empty ui-pad-card ui-gap-sm">
             <text class="muted" :class="themeClass('secondary-text')">没有符合筛选条件的衣物</text>
-            <MobileButton label="清除筛选" variant="ghost" @click="keyword = ''; category = ''; season = ''" />
+            <MobileButton label="清除筛选" variant="ghost" @click="keyword = ''; category = ''; selectedSeasons = []; sort = null" />
           </view>
           <view class="item-grid ui-gap-md">
-            <view v-for="row in shown" :key="row.id" class="item-card ui-pad-card ui-gap-sm" :class="themeClass('item-card')">
+            <view v-for="row in items" :key="row.id" class="item-card ui-pad-card ui-gap-sm" :class="themeClass('item-card')">
               <view :id="'wardrobe-photo-' + row.id" :class="{ 'photo-lifted': liftedPhoto === 'wardrobe-photo-' + row.id }">
-                <WardrobePhoto :file-id="row.fileId" :name="row.name" @preview="openPhoto($event, row.name, 'wardrobe-photo-' + row.id)" />
+                <WardrobePhoto :file-id="row.fileId" :name="row.name" :snapshot-ratio="transferring?.id === row.id ? transferring.ratio : 0"
+                  @ratio="photoRatios.set(row.fileId, $event)" @preview="openPhoto($event, row.name, 'wardrobe-photo-' + row.id)" />
               </view>
               <button hover-class="none" role="button" class="item-details"
                 :aria-label="'编辑衣物' + row.name" @click="edit(row)">
@@ -183,6 +284,7 @@ function edit(row = null) {
               </button>
             </view>
           </view>
+          <LoadMore :has-more="hasMore" :loading="loadingMore" :error="moreError" @load="load(true, true)" />
         </PageState>
       </view>
     </view>
@@ -201,6 +303,25 @@ function edit(row = null) {
 @use '../../styles/skeleton';
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
+
+/* #ifdef WEB */
+// 只截取列表里已解码的实图。编辑页只提供坐标，加载占位与表单可以随时交替。
+:global(.aio-page-motion:not(.aio-page-motion-back) .wardrobe-shared-photo) {
+  width: min(100cqw, 100cqh * var(--photo-ratio));
+  height: min(100cqh, 100cqw / var(--photo-ratio));
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+:global(.aio-page-motion .wardrobe-shared-photo.page-motion-source) { view-transition-name: wardrobe-photo; }
+:global(.aio-page-motion-shared .wardrobe-shared-photo.page-motion-target) { opacity: 0; }
+:global(.aio-page-motion-shared::view-transition-image-pair(root)) { background-color: rgb(var(--aio-native-surface-rgb)); }
+:global(.aio-page-motion::view-transition-group(wardrobe-photo)) {
+  z-index: 3;
+  transform-origin: 0 0;
+}
+:global(.aio-page-motion-shared::view-transition-old(wardrobe-photo)) { animation: none; }
+/* #endif */
 
 .wardrobe {
   color: #27272a;
@@ -224,6 +345,13 @@ function edit(row = null) {
 .summary-shimmer { @include skeleton.sweep; }
 .summary-shimmer-dark { @include skeleton.sweep-dark; }
 @include skeleton.sweep-motion('.summary-shimmer');
+.season-filter {
+  // 抵消玻璃投影的预留区，使可见边缘与卡片对齐。宽屏限制四个短标签的间距。
+  margin-left: -$space-inline;
+  margin-right: -$space-inline;
+  max-width: $space-controlMin * 10 + $space-inline * 2;
+  overflow: visible;
+}
 .filter-empty { align-items: center; }
 .wardrobe-content { position: relative; }
 .item-grid {

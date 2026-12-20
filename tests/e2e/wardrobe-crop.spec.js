@@ -1,3 +1,4 @@
+const { wardrobePage } = require('./support/wardrobe-page');
 const { test, expect } = require('./support/test');
 const { waitForMotion } = require('./support/motion');
 
@@ -26,7 +27,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       },
       ['DELETE /api/wardrobe/draft-photos/' + fileId]: () => { discarded.push(fileId); return ok(null); },
       'POST /api/wardrobe/items': req => { writes.push(req.postDataJSON()); return ok(null); },
-      'GET /api/wardrobe/items': ok([]),
+      'GET /api/wardrobe/items': request => ok(wardrobePage([], request)),
       'GET /api/wardrobe/stats': ok({ totalCount: 0, totalValue: 0, avgPurchasePrice: 0, seasonCount: {}, categoryCount: {} }),
     });
     const button = name => page.getByRole('button', { name, exact: true });
@@ -152,7 +153,7 @@ for (const action of ['上传中返回', '刷新文档']) {
       'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
       'GET /api/auth/secondary-lock/menus': ok([]),
       'GET /api/wardrobe/categories': ok([]),
-      'GET /api/wardrobe/items': ok([]),
+      'GET /api/wardrobe/items': request => ok(wardrobePage([], request)),
       'GET /api/wardrobe/stats': ok({ totalCount: 0, totalValue: 0, avgPurchasePrice: 0, seasonCount: {}, categoryCount: {} }),
       'POST /api/file/upload': async () => { started = true; await gate; return ok({ id: fileId }); },
       ['DELETE /api/wardrobe/draft-photos/' + fileId]: request => {

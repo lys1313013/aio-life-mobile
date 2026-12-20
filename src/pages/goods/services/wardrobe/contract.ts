@@ -1,5 +1,7 @@
 import { isAttachmentKey } from '../../../../services/contract.ts';
 import { missingRequired } from '../../../../services/form-required.ts';
+import type { WardrobeItemPageVO } from '../../../../services/api-payload.ts';
+import { readPageTotal } from '../../../../services/pagination.ts';
 export function id(value) {if(typeof value!=='string'||!/^\d+$/.test(value))throw Error('ID数据异常');return value}
 export const wardrobeStatuses = [
   { value: '1', label: '使用中' },
@@ -36,4 +38,27 @@ export function itemPayload(form) {
 }
 export function categoryPayload(form,original){if(original?.preset===true)throw Error('系统预设分类不可修改');if(missingRequired('wardrobe', form))throw Error('请输入分类名称');const sortOrder=Number(form.sortOrder);if(!Number.isInteger(sortOrder))throw Error('排序必须为整数');if(form.parentId===original?.id)throw Error('不能选择自身为父分类');return {name:form.name.trim(),icon:form.icon,parentId:form.parentId?id(form.parentId):null,sortOrder}}
 export function readItems(rows){if(!Array.isArray(rows))throw Error('衣物数据异常');rows.forEach(row=>{id(row.id);if(row.categoryId)id(row.categoryId);if(row.season!=null&&(!Array.isArray(row.season)||row.season.some(value=>!seasons.includes(value))))throw Error('季节数据异常')});return rows}
-export function matchesItem(row,keyword,category,season){return (!keyword||[row.name,row.color,row.brand].some(value=>String(value||'').toLowerCase().includes(keyword.toLowerCase())))&&(!category||row.categoryId===category)&&(!season||(row.season||[]).includes(season))}
+export type WardrobeSort = { field: 'rating' | 'purchasePrice'; direction: 'desc' | 'asc' }
+
+export function wardrobeQuery(keyword: string, categoryId: string, season: string[], sort: WardrobeSort | null) {
+  return {
+    keyword: keyword.trim() || undefined,
+    categoryId: categoryId || undefined,
+    season,
+    sort: sort ? (sort.field === 'rating' ? 'RATING_' : 'PRICE_') + sort.direction.toUpperCase() : undefined,
+  }
+}
+
+export function readWardrobePage(data: WardrobeItemPageVO) {
+  const total = readPageTotal(data?.total)
+  const totalValue = data?.totalValue
+  const seasonCount = seasons.map(value => {
+    const count = readPageTotal(data?.seasonCount?.[value])
+    if (count == null) throw Error('衣橱季节统计异常')
+    return count
+  })
+  if (total == null || typeof totalValue !== 'number' || !Number.isFinite(totalValue)) {
+    throw Error('衣橱统计数据异常')
+  }
+  return { items: readItems(data.items), total, totalValue, seasonCount }
+}

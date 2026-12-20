@@ -15,24 +15,29 @@ import FormField from '../../components/FormField.uvue';
 import RecordEditPage from '../../components/RecordEditPage.uvue';
 import WardrobePhotoCrop from './WardrobePhotoCrop.uvue';
 import WardrobePhotoViewer from './WardrobePhotoViewer.uvue';
+import WardrobePhotoTransfer from './WardrobePhotoTransfer.uvue';
+import type { PhotoTransfer } from './services/wardrobe/photo-geometry.ts';
 import { usePhotoPreview } from './services/wardrobe/photo-preview.ts';
 import { renderPhoto, prepareCrop, releasePhoto, useDraftPhoto, type Placement } from './services/wardrobe/photo.ts';
 import { fileSelectionError } from '../../services/native-files.ts';
+import { itemRating } from '../../services/item-rating.ts';
 import { isRequired } from '../../services/form-required.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
 import { session } from '../../services/session.ts';
 import { isDark, themeClass, themePalette } from '../../services/theme.ts';
 import { useImageSource } from '../../services/use-image-source.ts';
-import { fetchWardrobeCategories, itemDetail, saveItem, deleteItem } from './services/wardrobe/index.ts';
+import { createWardrobeCategoryLoader, itemDetail, saveItem, deleteItem } from './services/wardrobe/index.ts';
 import { itemPayload, seasons, wardrobeStatuses } from './services/wardrobe/contract.ts';
 import { categoryPath } from './services/wardrobe/category-path.ts';
 import { categoryVisual } from './services/wardrobe/garment-preview.ts';
 
 const id = ref('');
 const listFileId = ref('');
+const transfer = ref<PhotoTransfer | null>(null);
 const title = computed(() => id.value ? '编辑' : '新增');
 const form = ref<any>(null), categories = ref<any[]>([]);
+let loadCategories = createWardrobeCategoryLoader();
 let original: { id: string; values: ReturnType<typeof itemPayload> } | null = null;
 const loading = ref(false), loadError = ref(''), formError = ref('');
 const busy = ref(false), preparing = ref(false);
@@ -45,11 +50,28 @@ const saveBlocked = computed(() => photoBusy.value || (!!photo.value && !photo.v
 const choosingCategory = ref(false);
 watch(form, () => { choosingCategory.value = false; });
 const scope = createRecordScope(clear => { if (clear) form.value = null; });
-watch(() => session.token, () => { listFileId.value = ''; form.value = null; categories.value = []; }, { flush: 'sync' });
+watch(() => session.token, () => {
+  transfer.value = null;
+  loadCategories = createWardrobeCategoryLoader();
+  listFileId.value = '';
+  form.value = null;
+  categories.value = [];
+}, { flush: 'sync' });
 const { source: remoteSource, loading: photoPending, failed: photoError, load: loadPhoto, imageLoad, imageError } =
   useImageSource(() => ({ fileId: form.value ? form.value.fileId : listFileId.value }));
 const photoSource = computed(() => photo.value?.path || remoteSource.value);
-const { preview, viewer, liftedPhoto, openPhoto, clearPreview, backFromPhoto } = usePhotoPreview();
+const { preview, viewer, liftedPhoto, openPhoto, clearPreview, backFromPhoto, locatePhoto } = usePhotoPreview();
+const movingPhoto = computed(() => transfer.value && !transfer.value.snapshot ? transfer.value : null);
+const transferClasses = computed(() => ({
+  'photo-lifted': !!movingPhoto.value,
+  'wardrobe-shared-photo': transfer.value?.snapshot,
+  'page-motion-target': transfer.value?.snapshot,
+}));
+const snapshotStyle = computed(() => transfer.value?.snapshot ? { '--photo-ratio': transfer.value.ratio } : {});
+watch(() => [form.value ? form.value.fileId : listFileId.value, photoError.value, preview.value, cropSource.value, choosingCategory.value],
+  ([fileId, failed, viewing, cropping, choosing]) => {
+    if (fileId !== transfer.value?.fileId || failed || viewing || cropping || choosing) transfer.value = null;
+  });
 const selectedCategory = computed(() => {
   const category = categories.value.find(row => row.id === form.value?.categoryId);
   if (!category) return { name: '无', preview: '', art: null };
@@ -76,6 +98,8 @@ onLoad(options => {
   fromHome = options?.home === '1';
   const source = takeRecordEditorSource('/pages/goods/wardrobe-edit', id.value);
   listFileId.value = source?.record?.fileId || '';
+  transfer.value = source?.record?.transfer || null;
+  if (source?.record?.loadCategories) loadCategories = source.record.loadCategories;
 });
 onShow(() => {
   if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return; }
@@ -87,7 +111,7 @@ async function load() {
   loading.value = true;
   loadError.value = '';
   try {
-    const [row, options] = await scope.wait(Promise.all([id.value ? itemDetail(id.value) : null, fetchWardrobeCategories()]));
+    const [row, options] = await scope.wait(Promise.all([id.value ? itemDetail(id.value) : null, loadCategories()]));
     if (id.value && row?.id !== id.value) throw new Error('记录不存在或已删除');
     categories.value = options;
     const draft = {
@@ -106,7 +130,7 @@ async function load() {
 }
 function blank() {
   return {
-    isPinned: fromHome ? 1 : 0, rating: 0, status: '1',
+    isPinned: fromHome ? 1 : 0, rating: itemRating.unrated, status: '1',
     name: '',
     categoryId: '',
     color: '',
@@ -139,6 +163,7 @@ function cancelSelection() {
 }
 onHide(() => {
   visible = false;
+  transfer.value = null;
   closeCrop();
   const pending = selection;
   if (pending) nextTick(() => {
@@ -277,9 +302,10 @@ function chooseCategory(categoryId: string) {
     <template #loading>
       <view class="item-form-heading ui-row ui-form-field">
         <view class="photo-field">
-          <FormField compact label="照片">
-            <view class="photo-frame" :class="themeClass('photo-frame')">
+          <FormField compact hide-label label="照片">
+            <view id="wardrobe-photo-frame" class="photo-frame" :class="themeClass('photo-frame')">
               <image v-if="remoteSource && !photoError" class="photo-image" :src="remoteSource" mode="aspectFit"
+                :class="transferClasses" :style="snapshotStyle"
                 @load="imageLoad" @error="imageError" />
               <ImagePlaceholder v-if="!remoteSource || photoPending || photoError" loading label="正在加载衣物照片" />
             </view>
@@ -292,13 +318,13 @@ function chooseCategory(categoryId: string) {
           <FormSkeleton :rows="['pair', 'pair', 'choices']" :actions="false" label="正在加载衣物属性" />
         </view>
       </view>
-      <FormSkeleton :rows="['choices', 'pair', 'textarea-regular']" :actions="false" label="正在加载状态、喜爱度和备注" />
+      <FormSkeleton :rows="['choices', 'pair', 'textarea-regular']" :actions="false" :label="'正在加载状态、' + itemRating.label + '和备注'" />
     </template>
 
     <template v-if="form">
       <view class="item-form-heading ui-row ui-form-field">
         <view class="photo-field">
-          <FormField compact label="照片">
+          <FormField compact hide-label label="照片">
             <button v-if="!form.fileId && !photo" hover-class="none" class="photo-button photo-upload" role="button"
               aria-label="上传衣物照片" :aria-busy="preparing" :disabled="busy || photoBusy" @click="upload">
               <view class="photo-frame" :class="themeClass('photo-frame')">
@@ -309,11 +335,12 @@ function chooseCategory(categoryId: string) {
                 <text class="photo-label" :class="themeClass('photo-label')">添加照片</text>
               </view>
             </button>
-            <view v-else class="photo-frame" :class="themeClass('photo-frame')">
+            <view v-else id="wardrobe-photo-frame" class="photo-frame" :class="themeClass('photo-frame')">
               <button v-if="photoSource && !photoError" id="wardrobe-edit-photo" hover-class="none" class="photo-button photo-preview"
                 :class="{ 'photo-lifted': !!liftedPhoto }" role="button" aria-label="预览衣物照片" aria-haspopup="dialog"
                 :disabled="photoBusy || photoPending" @click="openPhoto(photoSource, form.name, 'wardrobe-edit-photo')">
-                <image class="photo-image" :src="photoSource" mode="aspectFit" @load="imageLoad" @error="imageError" />
+                <image class="photo-image" :class="transferClasses" :style="snapshotStyle"
+                  :src="photoSource" mode="aspectFit" @load="imageLoad" @error="imageError" />
               </button>
               <ImagePlaceholder v-if="photoPending || photoError" :loading="photoPending" :failed="photoError"
                 label="正在加载衣物照片" retry-label="重试编辑照片" @retry="loadPhoto" />
@@ -324,8 +351,8 @@ function chooseCategory(categoryId: string) {
               </view>
               <button hover-class="none" class="photo-button photo-remove" role="button" aria-label="移除衣物照片"
                 :disabled="busy || photoBusy" @click="removePhoto">
-                <view class="photo-remove-badge" :class="themeClass('photo-remove-badge')">
-                  <AppIcon name="ant-design:close-outlined" :size="14" />
+                <view class="photo-remove-badge">
+                  <AppIcon name="ant-design:close-outlined" :size="12" color="#ffffff" />
                 </view>
               </button>
             </view>
@@ -364,10 +391,10 @@ function chooseCategory(categoryId: string) {
           </view>
           <view class="ui-field-row">
             <FormField compact stretch label="价格" placeholder="0.00" input-type="digit" v-model="form.purchasePrice" :disabled="busy" />
-            <FormField compact stretch label="购买日期" kind="date" clear-label="清除日期" v-model="form.purchaseDate" :disabled="busy" />
+            <FormField compact stretch label="购买日期" kind="date" clearable v-model="form.purchaseDate" :disabled="busy" />
           </view>
-          <FormField class="choice-field" compact label="季节">
-            <view class="ui-row choice-row" role="group" aria-label="适用季节">
+          <FormField compact label="季节">
+            <view class="ui-row" role="group" aria-label="适用季节">
               <button v-for="option in seasonOptions" :key="option.value" hover-class="none" role="button"
                 class="season-option" :class="choiceClasses(option.selected)"
                 :aria-label="'适用季节' + option.value" :aria-pressed="option.selected" :disabled="busy" @click="toggleSeason(option.value)">
@@ -377,8 +404,8 @@ function chooseCategory(categoryId: string) {
           </FormField>
         </view>
       </view>
-      <FormField class="choice-field" label="状态">
-        <view class="ui-row choice-row" role="group" aria-label="衣物状态">
+      <FormField label="状态">
+        <view class="ui-row" role="group" aria-label="衣物状态">
           <button v-for="option in wardrobeStatuses" :key="option.value" class="season-option"
             hover-class="none" role="button" :aria-label="option.label" :disabled="busy"
             :class="choiceClasses(form.status === option.value)"
@@ -393,6 +420,8 @@ function chooseCategory(categoryId: string) {
     </template>
 
     <template #overlay>
+      <WardrobePhotoTransfer v-if="movingPhoto && remoteSource" :transfer="movingPhoto" :source="remoteSource"
+        :locate="locatePhoto" @finish="transfer = null" />
       <ModalMotion>
         <WardrobePhotoViewer v-if="preview" ref="viewer" :photo="preview" @lift="liftedPhoto = $event" @close="clearPreview" />
       </ModalMotion>
@@ -428,8 +457,6 @@ function chooseCategory(categoryId: string) {
 
 .item-form-heading { align-items: stretch; flex-wrap: wrap; row-gap: $space-form; }
 .item-attributes { width: 100%; }
-// 季节位于属性区末行，阴影需要穿过字段和属性区边界，延伸到已有行距内。
-.item-form-heading, .item-attributes, .choice-field, .choice-row { overflow: visible; }
 .category-trigger, .season-option {
   display: flex;
   flex-direction: row;
@@ -460,8 +487,16 @@ function chooseCategory(categoryId: string) {
 }
 .category-value-dark { color: #eeeeef; }
 // 衣物缩略图固定为 3:4，添加和更换操作独立占一行。
-.photo-field { width: 120px; flex-shrink: 0; }
+.photo-field {
+  width: 120px;
+  flex-shrink: 0;
+  // 与右侧名称输入框的顶边对齐。
+  padding-top: type-line('label') + $space-fieldLabel;
+}
 .photo-frame {
+  /* #ifdef WEB */
+  container-type: size;
+  /* #endif */
   position: relative;
   width: 100%;
   height: 160px;
@@ -517,14 +552,17 @@ function chooseCategory(categoryId: string) {
   height: $space-controlMin;
 }
 .photo-remove-badge {
-  width: 24px;
-  height: 24px;
-  border-radius: 12px;
+  // 仅将圆钮贴近照片右上角，完整触控区留在相框内。
+  position: absolute;
+  top: $space-detail;
+  right: $space-detail;
+  width: 20px;
+  height: 20px;
+  border-radius: 10px;
   align-items: center;
   justify-content: center;
-  background-color: rgba($theme-surface-light, 0.9);
+  background-color: rgba($theme-page-dark, 0.45);
 }
-.photo-remove-badge-dark { background-color: rgba($theme-surface-dark, 0.9); }
 // 离屏画布仅用于导出，像素尺寸由 renderPhoto 控制。
 .crop-canvas { position: fixed; top: 0; left: -100px; width: 1px; height: 1px; pointer-events: none; }
 .photo-actions { flex-direction: row; }
@@ -544,7 +582,6 @@ function chooseCategory(categoryId: string) {
   box-sizing: border-box;
   border: $space-hairline solid #e0e2e6;
   border-radius: $space-controlMin * 0.5;
-  box-shadow: 0 $space-micro 5px rgba(20, 27, 37, 0.125);
   flex: 1;
   padding: 0;
   justify-content: center;

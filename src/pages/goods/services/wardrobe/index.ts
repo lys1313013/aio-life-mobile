@@ -1,7 +1,11 @@
-import {request} from '../../../../services/api.ts'
-import { changedFields } from '../../../../services/api-payload.ts'
-import {categoryPayload,flattenCategories,id,itemPayload,readItems} from './contract.ts'
-export async function loadWardrobe(){const [items,categories,stats]=await Promise.all([request('/wardrobe/items'),fetchWardrobeCategories(),request('/wardrobe/stats')]);return {items:readItems(items),categories,stats}}
+import { request } from '../../../../services/api.ts'
+import { changedFields, type WardrobeItemPageVO } from '../../../../services/api-payload.ts'
+import { queryPath } from '../../../../services/query-path.ts'
+import { categoryPayload, flattenCategories, id, itemPayload, readWardrobePage, type wardrobeQuery } from './contract.ts'
+export function fetchWardrobeItems(page: number, query: ReturnType<typeof wardrobeQuery>) {
+  const path = queryPath('/wardrobe/items', { page, pageSize: 30, ...query })
+  return request<WardrobeItemPageVO>(path).then(readWardrobePage)
+}
 export async function itemDetail(value){const row=await request('/wardrobe/items/'+id(value));id(row.id);return row}
 export async function saveItem(form, original) {
   const values = itemPayload(form)
@@ -19,3 +23,17 @@ export async function saveCategory(form, original) {
 export function deleteCategory(row){if(row.preset===true)throw Error('系统预设分类不可删除');return request('/wardrobe/categories/'+id(row.id),'DELETE')}
 
 export function fetchWardrobeCategories() { return request('/wardrobe/categories').then(flattenCategories) }
+
+// 每个衣橱页持有一份，首屏还在加载时打开新增也复用同一个请求。
+export function createWardrobeCategoryLoader() {
+  let cached: ReturnType<typeof fetchWardrobeCategories> | null = null
+  return () => {
+    if (!cached) {
+      cached = fetchWardrobeCategories().catch(error => {
+        cached = null
+        throw error
+      })
+    }
+    return cached
+  }
+}
