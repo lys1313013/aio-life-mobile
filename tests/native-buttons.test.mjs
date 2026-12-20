@@ -169,6 +169,15 @@ test('有禁用或加载状态的内置按钮显式保留组件底色', () => {
   assert.deepEqual(missing, [], '内置按钮必须显式设置行内背景，或使用 button-background、tab.surface 保留组件底色');
 });
 
+test('Android 首页卡片的刷新热区在禁用时也用行内透明底色', () => {
+  const source = fs.readFileSync(new URL('../src/components/HomeCardHeader.uvue', import.meta.url), 'utf8');
+  const { descriptor } = parse(transformNativeButtons(source));
+  const header = parseTemplate(descriptor.template.content).children.find(node => node.type === 1);
+  const refresh = header.children.find(node => node.tag === 'button');
+  assert.match(refresh.props.find(prop => prop.name === 'style').value.content, /background-color:\s*transparent/);
+  assert.equal(refresh.props.find(prop => propName(prop) === 'disabled').exp.content, 'loading || disabled');
+});
+
 test('App 工程转换嵌套组件按钮并保留点击、禁用和无障碍属性', () => {
   const source = `<script setup lang="ts">const busy = false</script>
     <template><button :disabled="busy" aria-label="新增" @click.stop="save"><AppIcon /><text>新增</text></button><button @click="back">返回</button></template>`;

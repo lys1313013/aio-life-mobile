@@ -169,6 +169,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const updating = page.getByRole('status', { name: '正在更新快捷导航' });
     await expect(updating).toBeVisible();
     await expect(updating.locator('.refresh-dot')).toHaveCount(3);
+    const refresh = page.getByRole('button', { name: '刷新快捷导航', exact: true });
+    await expect(refresh).toBeDisabled();
+    await expect(refresh).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(page.locator('.section-heading .loading-track')).toHaveCount(0);
     await expect(page.locator('.dashboard-section .content-skeleton')).toHaveCount(0);
     await expect(page.locator('.task-row')).toHaveCount(1);
@@ -179,6 +182,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     state.pending.release();
     await expect(page.getByRole('button', { name: /^重试快捷导航：/ })).toBeVisible();
     await expect(updating).toHaveCount(0);
+    await expect(refresh).toBeEnabled();
+    await expect(refresh).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(page.locator('.quick-link')).toHaveCount(2);
     expect(await heights(page)).toEqual(before);
   });

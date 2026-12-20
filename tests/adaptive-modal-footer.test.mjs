@@ -423,6 +423,15 @@ test('微信时迹长表单只缩小正文，切换标题和描述不动背景�
   assert.equal(h.runtime.listeners.size, 0)
 })
 
+test('原生深色玻璃弹窗的主题渐变最后生效，避免白色文字落在浅底上', () => {
+  const { template } = modalSource('components/AdaptiveModal', 'app-android')
+  const panel = template.match(/class="modal-panel"[^>]*:class="([^"]+)"/)?.[1]
+  assert.ok(panel)
+  const base = panel.indexOf("'modal-panel-frost': glass")
+  const dark = panel.indexOf("themeClass({ 'modal-panel-frost': glass })")
+  assert.ok(base >= 0 && dark > base && dark > panel.indexOf("themeClass('modal-panel')"))
+})
+
 for (const platform of platforms) test(`${platform} 弹窗按平台保留滚动和触底加载`, () => {
   const { script, template } = modalSource('components/AdaptiveModal', platform)
   assert.equal(template.match(/<scroll-view\b/g)?.length, 1)

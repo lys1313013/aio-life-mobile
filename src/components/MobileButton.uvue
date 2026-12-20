@@ -266,9 +266,10 @@ function activate() {
   $shadow: 0 $space-hairline $space-micro rgba($shade, if($dark, .32, .13));
   background-color: rgba($theme-surface-light, if($dark, .09, .14));
   /* #ifdef APP */
-  backdrop-filter: blur(7px);
-  border: $space-hairline solid rgba($theme-surface-light, if($dark, .14, .32));
-  box-shadow: $shadow;
+  // 面板已模糊页面，按钮直接在面板上叠加高光，避免再次取样到灰色遮罩。
+  background-image: linear-gradient(to bottom right, rgba($theme-surface-light, if($dark, .16, .68)), rgba($theme-surface-light, if($dark, .05, .28)));
+  border: $space-hairline solid rgba($theme-surface-light, if($dark, .18, .74));
+  box-shadow: 0 $space-hairline $space-micro rgba($shade, if($dark, .20, .07));
   /* #endif */
   /* #ifdef WEB || MP-WEIXIN */
   /* autoprefixer: ignore next */
@@ -300,6 +301,10 @@ function activate() {
 .glass-primary { background-color: rgba($theme-surface-light, .34); }
 .glass-lens-dark { @include glass-surface(true); }
 .glass-primary-dark { background-color: rgba($theme-surface-light, .16); }
+/* #ifdef APP */
+.glass-primary { background-image: linear-gradient(to bottom right, rgba($theme-surface-light, .96), rgba($theme-surface-light, .62)); }
+.glass-primary-dark { background-image: linear-gradient(to bottom right, rgba($theme-surface-light, .28), rgba($theme-surface-light, .12)); }
+/* #endif */
 .mobile-button-modal-quiet {
   border: $space-hairline solid #e5e7eb;
 }

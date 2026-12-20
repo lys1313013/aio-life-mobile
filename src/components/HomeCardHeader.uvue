@@ -5,7 +5,11 @@ function activate() { if (!props.loading && !props.disabled) emit('refresh') }
 </script>
 <template>
   <view class="home-card-header" :class="{ 'home-card-header-compact': compact }">
-    <button hover-class="none" role="button" tabindex="0" class="home-card-refresh home-card-drag-area" :aria-label="label" :aria-busy="loading" :disabled="loading || disabled" @click.stop="activate" @keydown.enter.stop.prevent="activate" @keydown.space.stop.prevent="activate" />
+    <!-- Android 禁用按钮的默认底色会覆盖类样式，行内透明色让标题在刷新和排序时仍与卡片同底。 -->
+    <button hover-class="none" role="button" tabindex="0" class="home-card-refresh home-card-drag-area"
+      style="background-color: transparent" :aria-label="label" :aria-busy="loading"
+      :disabled="loading || disabled" :aria-disabled="loading || disabled"
+      @click.stop="activate" @keydown.enter.stop.prevent="activate" @keydown.space.stop.prevent="activate" />
     <slot />
   </view>
 </template>
@@ -16,7 +20,6 @@ function activate() { if (!props.loading && !props.disabled) emit('refresh') }
 // 紧凑标题在窄行内居中，透明点击区向上延伸至卡片间隙，下沿与列表相接。
 .home-card-header-compact { margin-top: calc(($space-compactRowMin - $space-controlMin) / 2); }
 // 空白按钮铺在标题与操作下方，既可点按刷新，也可长按整卡排序。
-// 覆盖原生按钮禁用态背景，避免加载或排序期间在卡片标题上出现色块。
 .home-card-refresh { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; padding: 0; margin: 0; border: 0; @include button-background(transparent); border-radius: 0; }
 .home-card-refresh { @include borderless-button; }
 /* #ifdef WEB */
