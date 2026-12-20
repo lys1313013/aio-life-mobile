@@ -194,13 +194,17 @@ test('原生 text 沿用最近一层主题色，已有状态色和显式样式�
 });
 
 test('同一排卡片的末行只占用一次区块间距，独占一行仍沿用实际参数的行距', t => {
-  const { styles } = snapshot(t, `<view class="row" id="stats">
+  const { styles, nodes } = snapshot(t, `<view class="row" id="stats">
     <Metric :style="appGridItem(2, 'inline', [], true)" id="full" />
     <Metric v-for="n in 2" :style="appGridItem(2, 'inline')" id="other"/>
   </view>
   <view class="row" id="group"><Metric :style="appGridItem(2, 'section')" /></view>
   <view class="row" id="ledger"><text v-for="i in 4" :style="appLedgerCell(i === 1)" id="amount"/></view>`,
     '.row { flex-direction: row; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }');
+  for (const id of ['stats', 'group']) {
+    const { props } = nodes.get(id);
+    assert.ok(props.findIndex(p => p.arg?.content === 'class') > props.findIndex(p => p.name === 'class'));
+  }
   assert.equal(styles('stats'), 'margin-bottom: 4px;');
   assert.equal(styles('group'), 'margin-bottom: 0px;');
   for (const id of ['full', 'other', 'ledger', 'amount']) assert.equal(styles(id), '');

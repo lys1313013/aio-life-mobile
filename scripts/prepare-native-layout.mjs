@@ -366,7 +366,10 @@ function transform(component, slots, platform) {
     const expression = '[' + values.join(', ') + ']';
     if (existing) replaceExpression(existing.loc, expression);
     else {
-      const start = node.loc.start.offset + 1 + node.tag.length;
+      // Vapor 按模板中的类顺序合并属性。把补偿类放在静态间距类之后，
+      // 否则 ui-section 会覆盖换行网格已扣除末行间距的 margin-bottom。
+      const staticClass = node.props.find(prop => prop.type === 6 && prop.name === 'class');
+      const start = staticClass?.loc.end.offset ?? node.loc.start.offset + 1 + node.tag.length;
       edits.push({ start, end: start, text: ` :class="${encode(expression)}"` });
     }
   }
