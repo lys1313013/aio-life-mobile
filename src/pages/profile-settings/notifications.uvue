@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import ModalMotion from "../../components/ModalMotion.uvue";
-import MobileSwitch from '../../components/MobileSwitch.uvue';
-import { usePageRefresh } from '../../services/page-refresh.ts'
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { onShow, onHide } from '@dcloudio/uni-app';
+import AppIcon from '../../components/AppIcon.uvue';
+import BusinessIcon from '../../components/BusinessIcon.uvue';
+import ModalMotion from '../../components/ModalMotion.uvue';
+import MobileSwitch from '../../components/MobileSwitch.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
@@ -16,8 +17,9 @@ import ConfirmAction from '../../components/ConfirmAction.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import type { HomeCardReminderVO } from '../../services/api-payload.ts';
 import { request } from '../../services/api.ts';
+import { usePageRefresh } from '../../services/page-refresh.ts';
 import { session, restoreSession } from '../../services/session.ts';
-import { themeClass } from '../../services/theme.ts';
+import { themeClass, themePalette } from '../../services/theme.ts';
 import { notificationPayload } from './services/preferences-contract.ts';
 import { subscribeWechatOnce } from './wechat-subscription.ts';
 const loading = ref(false),
@@ -35,10 +37,38 @@ const config = ref<any>({}),
   preferences = ref<any[]>([]),
   recipients = ref<any[]>([]),
   form = ref<any>({});
-const channels = { STATION: '站内', EMAIL: '邮件', FEISHU: '飞书', WECHAT_MINI: '微信' };
+const channels: Record<string, string> = { STATION: '站内', EMAIL: '邮件', FEISHU: '飞书', WECHAT_MINI: '微信' };
 type ReminderCard = HomeCardReminderVO & { cardKey: string; title: string };
 const cards = ref<ReminderCard[]>([]);
 const pending = ref<Record<string, boolean>>({});
+
+const visiblePreferences = computed(() => preferences.value.filter(item => item.visible));
+const showReminders = computed(() => visiblePreferences.value.some(item => item.bizType === 'HOME_CARD_REMINDER'));
+const selectedCount = computed(() => cards.value.filter(card => card.isEnabled === 1).length);
+// 各类通知支持的渠道不同。按渠道名对齐，保留原始对象供开关写入和回退。
+const channelKeys = computed(() => {
+  const keys = new Set<string>();
+  for (const item of visiblePreferences.value) {
+    for (const channel of item.channels ?? []) {
+      if (channel.channel) keys.add(channel.channel);
+    }
+  }
+  return Array.from(keys);
+});
+const preferenceRows = computed(() => visiblePreferences.value.map(item => ({
+  bizType: item.bizType,
+  description: item.description,
+  cells: channelKeys.value.map(key => ({
+    key,
+    channel: item.channels?.find(channel => channel.channel === key),
+  })),
+})));
+const feishuStatus = computed(() => {
+  if (!config.value.configured) return '未配置';
+  if (!config.value.bound) return '待选择接收人';
+  return config.value.isEnabled === 1 ? '已启用' : '已停用';
+});
+
 let writes = 0;
 let revision = 0,
   active = true;
@@ -108,6 +138,8 @@ async function load() {
   }
 }
 function edit() {
+  recipients.value = [];
+  recipientWarning.value = '';
   form.value = {
     appId: config.value.appId || '',
     appSecret: '',
@@ -226,7 +258,6 @@ function toggleChannel(bizType: string, channel: { channel: string; isEnabled: n
 async function testChannel() {
   if (testing.value) return;
   testing.value = true;
-  error.value = '';
   const token = session.token,
     v = revision;
   try {
@@ -234,7 +265,7 @@ async function testChannel() {
     if (!active || token !== session.token || v !== revision) return;
     uni.showToast({ title: '测试已发送', icon: 'success' });
   } catch (e) {
-    error.value = e.message;
+    if (active && token === session.token && v === revision) uni.showToast({ title: e.message, icon: 'none' });
   } finally {
     testing.value = false;
   }
@@ -250,182 +281,366 @@ function back() {
 }
 </script>
 <template>
-  <view class="tab-page" :class="themeClass('tab-page')"
-    ><PageHeader title="消息通知" back @back="back" /><MobilePage
-      :refreshing="loading"
-      @refresh="load"
-      ><PageState skeleton="form" :loading="loading && !ready" :error="error" :has-content="ready" @retry="load"
-        >
+  <view class="tab-page" :class="themeClass('tab-page')">
+    <PageHeader title="消息通知" back @back="back" />
+    <MobilePage hide-scrollbar :refreshing="loading" @refresh="load">
+      <PageState :loading="loading" :error="error" :has-content="ready" @retry="load">
         <template #loading>
-          <ContentSkeleton variant="list" :rows="2" compact />
-          <view class="notification-panel ui-card" :class="themeClass('notification-panel')">
-            <ContentSkeleton variant="caption" />
-            <view v-for="row in 6" :key="row" class="notification-row ui-row">
-              <ContentSkeleton variant="caption" />
+          <view class="ui-page-body ui-gap-section" role="status" aria-label="正在加载消息通知">
+            <view class="notification-panel providers" :class="themeClass('notification-panel')">
+              <template v-for="row in 2" :key="row">
+                <view v-if="row > 1" class="provider-divider" :class="themeClass('divider')" />
+                <view class="provider">
+                  <view class="provider-icon placeholder" :class="themeClass('placeholder')" />
+                  <view class="provider-info ui-gap-sm">
+                    <view class="placeholder placeholder-title" :class="themeClass('placeholder')" />
+                    <ContentSkeleton variant="caption" />
+                  </view>
+                </view>
+              </template>
             </view>
-            <ContentSkeleton variant="list" :rows="3" compact />
+            <view class="preferences ui-gap-section">
+              <view class="notification-panel preferences-panel" :class="themeClass('notification-panel')">
+                <view class="notification-row heading">
+                  <view class="placeholder placeholder-title" :class="themeClass('placeholder')" />
+                </view>
+                <view v-for="row in 3" :key="row" class="notification-row option-row">
+                  <view class="type-label">
+                    <view class="placeholder placeholder-title" :class="themeClass('placeholder')" />
+                  </view>
+                  <view v-for="col in 4" :key="col" class="channel-cell">
+                    <view class="placeholder placeholder-switch" :class="themeClass('placeholder')" />
+                  </view>
+                </view>
+              </view>
+              <view class="notification-panel preferences-panel" :class="themeClass('notification-panel')">
+                <view class="reminder-heading">
+                  <view class="placeholder placeholder-title" :class="themeClass('placeholder')" />
+                  <ContentSkeleton variant="caption" />
+                </view>
+                <view class="reminder-list">
+                  <view v-for="row in 6" :key="row" class="notification-row reminder">
+                    <view class="placeholder placeholder-title" :class="themeClass('placeholder')" />
+                    <view class="placeholder placeholder-switch" :class="themeClass('placeholder')" />
+                  </view>
+                </view>
+              </view>
+            </view>
           </view>
         </template>
-        <view v-if="ready" class="notification-panel ui-card" :class="themeClass('notification-panel')"
-          ><view class="notification-row ui-row"
-            ><text class="notification-name"
-              >飞书 ·
-              {{ config.isEnabled ? '已启用' : config.configured ? '已配置' : '未配置' }}</text
-            ><MobileButton label="配置飞书" icon="aio:edit-square" variant="quiet" @click="edit" /></view
-          ><text v-if="config.receiverName" class="notification-muted" :class="themeClass('notification-muted')">{{
-            config.receiverName
-          }}</text
-          ><view class="notification-actions ui-row ui-mt-sm"
-            ><MobileButton
-              v-if="config.configured"
-              label="测试通知"
-              :loading="testing"
-              @click="testChannel" /><ConfirmAction
-              v-if="config.configured"
-              label="删除飞书配置"
-              message="删除飞书应用凭证和接收人配置？"
-              :action="removeChannel" /></view></view
-        ><view v-if="ready" class="notification-panel ui-card" :class="themeClass('notification-panel')">
-          <LoadingIndicator v-if="loading" floating label="正在更新消息通知" />
-          <view class="notification-row ui-row">
-            <text class="notification-name">微信 · {{ !wechat.enabled ? '未开通' : wechat.bound ? '已绑定' : '待绑定' }}</text>
+        <template #refreshing>
+          <view class="refresh-progress">
+            <LoadingIndicator label="正在更新消息通知" />
           </view>
-          <text v-if="!wechat.enabled" class="notification-muted" :class="themeClass('notification-muted')">暂未开通订阅消息</text>
-          <text v-else-if="!wechat.bound" class="notification-muted" :class="themeClass('notification-muted')">请先通过微信登录绑定当前账号</text>
-          <template v-else>
-            <!-- #ifdef MP-WEIXIN -->
-            <view class="notification-actions ui-row">
-              <MobileButton label="订阅一次" :loading="subscribing" :disabled="!!pending[wechat.bizType + ':WECHAT_MINI']" @click="subscribeWechat" />
-              <ConfirmAction label="发送测试" icon="" :danger="false" message="发送测试将消耗一次订阅机会，确认发送？" :action="testWechat" />
+        </template>
+
+        <view v-if="ready" class="ui-page-body ui-gap-section">
+          <view class="notification-panel providers" :class="themeClass('notification-panel')">
+            <view class="provider">
+              <view class="provider-icon feishu-icon">
+                <AppIcon name="icon-park-outline:new-lark" color="#ffffff" :size="24" />
+              </view>
+              <view class="provider-info">
+                <view class="provider-heading ui-row">
+                  <text class="notification-group-title" :class="themeClass('ink')">飞书</text>
+                  <text v-if="config.bound" class="status"
+                    :class="config.isEnabled === 1 ? ['active', themeClass('active')] : themeClass('muted')">{{ feishuStatus }}</text>
+                </view>
+                <text v-if="!config.bound || config.receiverName || config.openIdMasked" class="detail" :class="themeClass('muted')">
+                  {{ config.bound ? config.receiverName || config.openIdMasked : feishuStatus }}
+                </text>
+              </view>
+              <view class="provider-actions">
+                <MobileButton v-if="config.configured" label="测试通知" variant="ghost" :disabled="!config.bound" :loading="testing" @click="testChannel">
+                  <text class="link" :class="themeClass('link')">测试</text>
+                </MobileButton>
+                <MobileButton v-if="config.configured" label="配置飞书" icon="aio:edit-square" variant="ghost" @click="edit" />
+                <MobileButton v-else label="配置飞书" variant="ghost" @click="edit">
+                  <text class="link" :class="themeClass('link')">配置</text>
+                  <AppIcon name="lucide:chevron-right" :size="16" :color="themePalette().accentColor" />
+                </MobileButton>
+                <ConfirmAction v-if="config.configured" label="删除飞书配置"
+                  message="删除飞书应用凭证和接收人配置？" :action="removeChannel" />
+              </view>
             </view>
-            <!-- #endif -->
-            <!-- #ifndef MP-WEIXIN -->
-            <text class="notification-muted" :class="themeClass('notification-muted')">请在微信小程序内订阅</text>
-            <!-- #endif -->
+            <view class="provider-divider" :class="themeClass('divider')" />
+            <view class="provider">
+              <view class="provider-icon wechat-icon">
+                <AppIcon name="ant-design:wechat-outlined" color="#ffffff" :size="26" />
+              </view>
+              <view class="provider-info">
+                <view class="provider-heading ui-row">
+                  <text class="notification-group-title" :class="themeClass('ink')">微信</text>
+                  <text v-if="wechat.enabled" class="status" :class="wechat.bound ? ['active', themeClass('active')] : themeClass('muted')">
+                    {{ wechat.bound ? '已绑定' : '待绑定' }}
+                  </text>
+                </view>
+                <text v-if="!wechat.enabled" class="detail" :class="themeClass('muted')">暂未开通订阅消息</text>
+                <text v-else-if="!wechat.bound" class="detail" :class="themeClass('muted')">请先通过微信登录绑定当前账号</text>
+                <!-- #ifndef MP-WEIXIN -->
+                <text v-else class="detail" :class="themeClass('muted')">请在微信小程序内订阅</text>
+                <!-- #endif -->
+              </view>
+              <!-- #ifdef MP-WEIXIN -->
+              <view v-if="wechat.enabled && wechat.bound" class="provider-actions">
+                <MobileButton compact label="订阅一次" :loading="subscribing"
+                  :disabled="!!pending[wechat.bizType + ':WECHAT_MINI']" @click="subscribeWechat" />
+                <ConfirmAction label="发送测试" icon="" :danger="false"
+                  message="发送测试将消耗一次订阅机会，确认发送？" :action="testWechat">
+                  <template #default="{ open, busy }">
+                    <MobileButton label="发送测试" variant="ghost" :loading="busy" @click="open">
+                      <text class="link" :class="themeClass('link')">测试</text>
+                    </MobileButton>
+                  </template>
+                </ConfirmAction>
+              </view>
+              <!-- #endif -->
+            </view>
+          </view>
+          <text v-if="wechatError" class="error-text" :class="themeClass('error-text')" role="alert">{{ wechatError }}</text>
+
+          <view v-if="preferenceRows.length" class="preferences ui-gap-section">
+            <view class="notification-panel preferences-panel" :class="themeClass('notification-panel')">
+              <view class="notification-row heading">
+                <text class="notification-group-title type-label" :class="themeClass('ink')">通知方式</text>
+                <view v-for="key in channelKeys" :key="key" class="channel-cell">
+                  <text class="channel-label" :class="themeClass('muted')">{{ channels[key] || key }}</text>
+                </view>
+              </view>
+              <view v-for="item in preferenceRows" :key="item.bizType" class="notification-row option-row">
+                <text class="option-name type-label" :class="themeClass('ink')">{{ item.description }}</text>
+                <view v-for="cell in item.cells" :key="cell.key" class="channel-cell">
+                  <MobileSwitch
+                    v-if="cell.channel"
+                    :checked="cell.channel.isEnabled === 1"
+                    :readonly="!!pending[item.bizType + ':' + cell.key]"
+                    :disabled="cell.key === 'WECHAT_MINI' && (subscribing || !wechat.enabled || !wechat.bound)"
+                    :aria-label="item.description + (channels[cell.key] || cell.key)"
+                    @change="toggleChannel(item.bizType, cell.channel)"
+                  />
+                  <view v-else class="unsupported" :class="themeClass('unsupported')" aria-hidden="true" />
+                </view>
+              </view>
+            </view>
+
+            <view v-if="showReminders" class="notification-panel preferences-panel" :class="themeClass('notification-panel')">
+              <view class="reminder-heading">
+                <view class="notification-row">
+                  <text class="notification-group-title" :class="themeClass('ink')">提醒卡片</text>
+                  <text v-if="cards.length" class="detail" :class="themeClass('muted')">已选 {{ selectedCount }} / {{ cards.length }}</text>
+                </view>
+                <text class="detail" :class="themeClass('muted')">
+                  {{ cards.length ? '每晚汇总所选首页卡片中未完成的项目' : '暂无可提醒的首页概览卡片' }}
+                </text>
+              </view>
+              <view v-if="cards.length" class="reminder-list">
+                <view v-for="card in cards" :key="card.cardKey" class="notification-row reminder">
+                  <BusinessIcon :card-key="card.cardKey" :size="20" />
+                  <text class="option-name reminder-name" :class="themeClass('ink')">{{ card.title }}</text>
+                  <view>
+                    <MobileSwitch :checked="card.isEnabled === 1" :readonly="!!pending[card.cardKey]"
+                      :aria-label="card.title + '未完成提醒'" @change="toggleCard(card)" />
+                  </view>
+                </view>
+              </view>
+            </view>
+          </view>
+        </view>
+      </PageState>
+    </MobilePage>
+    <ModalMotion>
+      <AdaptiveModal v-if="editing" label="飞书通知配置" :busy="saving" :max-width="520" @close="editing = false">
+        <view class="notification-row ui-mb-section">
+          <view class="provider-heading ui-row">
+            <view class="provider-icon feishu-icon">
+              <AppIcon name="icon-park-outline:new-lark" color="#ffffff" :size="24" />
+            </view>
+            <text class="modal-title" :class="themeClass('ink')">飞书通知配置</text>
+          </view>
+          <view class="provider-actions ui-gap-xs">
+            <text class="detail" :class="themeClass('muted')">启用</text>
+            <MobileSwitch :checked="form.isEnabled === 1" aria-label="启用飞书通知"
+              @change="form.isEnabled = $event.detail.value ? 1 : 0" />
+          </view>
+        </view>
+        <FormField v-model="form.appId" label="App ID" placeholder="飞书应用的 App ID" />
+        <FormField v-model="form.appSecret" label="App Secret" kind="password"
+          :placeholder="config.configured ? '留空保留原凭证' : '飞书应用的 App Secret'" />
+        <FormField v-model="form.openId" label="接收人 Open ID" compact
+          :placeholder="config.configured ? '选择接收人或手动填写' : '可手动填写，保存应用后也可选择'">
+          <template v-if="config.configured" #labelAction>
+            <MobileButton label="选择接收人" variant="ghost" :loading="recipientLoading" @click="recipientsLoad">
+              <text class="link" :class="themeClass('link')">选择接收人</text>
+            </MobileButton>
           </template>
-          <text v-if="wechatError" class="error-text" role="alert">{{ wechatError }}</text>
-        </view><view v-if="ready" class="notification-panel ui-card" :class="themeClass('notification-panel')"
-          ><view
-            v-for="item in preferences.filter((x) => x.visible)"
-            :key="item.bizType"
-            class="notification-group ui-section"
-            ><text class="notification-group-title" :class="themeClass('notification-group-title')">{{ item.description }}</text
-            >
-            <template v-if="item.bizType === 'HOME_CARD_REMINDER'">
-              <text class="notification-muted" :class="themeClass('notification-muted')">{{ cards.length ? '每晚合并提醒已选卡片中未完成的项目' : '暂无可提醒的首页概览卡片' }}</text>
-              <view v-for="card in cards" :key="card.cardKey" class="notification-row ui-row">
-                <text class="notification-name">{{ card.title }}</text>
-                <MobileSwitch :checked="card.isEnabled === 1" :readonly="!!pending[card.cardKey]"
-                  :aria-label="card.title + '未完成提醒'" @change="toggleCard(card)" />
-              </view>
-              <text class="notification-muted" :class="themeClass('notification-muted')">提醒方式</text>
-            </template>
-            <view class="notification-channels">
-              <view v-for="channel in item.channels" :key="channel.channel" class="notification-channel ui-row">
-                <text class="notification-name">{{ channels[channel.channel] || channel.channel }}</text>
-                <MobileSwitch
-                  :checked="channel.isEnabled === 1"
-                  :readonly="!!pending[item.bizType + ':' + channel.channel]"
-                  :disabled="channel.channel === 'WECHAT_MINI' && (subscribing || !wechat.enabled || !wechat.bound)"
-                  :aria-label="item.description + channels[channel.channel]"
-                  @change="toggleChannel(item.bizType, channel)" />
-              </view>
-            </view>
-          </view>
-        </view></PageState></MobilePage
-    ><ModalMotion><AdaptiveModal
-      v-if="editing"
-      label="飞书通知配置"
-      :busy="saving"
-      :max-width="520"
-      @close="editing = false"
-      ><text class="notification-group-title ui-mb-section" :class="themeClass('notification-group-title')">飞书通知配置</text><FormField label="App ID" v-model="form.appId" /><FormField
-        label="App Secret"
-        kind="password"
-        v-model="form.appSecret"
-        :placeholder="config.configured ? '留空保留原凭证' : ''" /><FormField
-        label="接收人 Open ID"
-        v-model="form.openId" /><MobileButton
-        label="选择接收人" variant="quiet"
-        :loading="recipientLoading"
-        @click="recipientsLoad" /><text v-if="recipientWarning" class="notification-muted" :class="themeClass('notification-muted')">{{
-        recipientWarning
-      }}</text
-      ><MobileButton
-        v-for="person in recipients"
-        :key="person.openId"
-        :label="person.name || person.openId"
-        variant="quiet"
-        @click="form.openId = person.openId" /><view class="notification-row ui-row"
-        ><text class="notification-name">启用</text
-        ><MobileSwitch
-          :checked="form.isEnabled === 1"
-          aria-label="启用飞书通知"
-          @change="form.isEnabled = $event.detail.value ? 1 : 0" /></view
-      ><text v-if="formError" class="error-text" role="alert">{{ formError }}</text
-      ><template #footer><FormActions>
-        <MobileButton label="取消" variant="quiet" :disabled="saving" @click="editing = false" />
-        <MobileButton label="保存" :loading="saving" @click="saveConfig" />
-      </FormActions></template></AdaptiveModal
-  ></ModalMotion></view>
+        </FormField>
+        <text v-if="recipientWarning" class="detail ui-mt-sm" :class="themeClass('muted')">{{ recipientWarning }}</text>
+        <view v-if="recipients.length" class="ui-mt-sm">
+          <button v-for="person in recipients" :key="person.openId" class="notification-row recipient"
+            role="button" hover-class="none" :aria-label="person.name || person.openId"
+            :aria-pressed="form.openId === person.openId" @click="form.openId = person.openId">
+            <text class="option-name" :class="form.openId === person.openId ? ['link', themeClass('link')] : themeClass('ink')">{{ person.name || person.openId }}</text>
+            <AppIcon v-if="form.openId === person.openId" name="lucide:check" :color="themePalette().accentColor" :size="18" />
+          </button>
+        </view>
+        <text v-if="formError" class="error-text ui-mt-sm" :class="themeClass('error-text')" role="alert">{{ formError }}</text>
+        <template #footer>
+          <FormActions>
+            <MobileButton label="取消" variant="quiet" :disabled="saving" @click="editing = false" />
+            <MobileButton label="保存" :loading="saving" @click="saveConfig" />
+          </FormActions>
+        </template>
+      </AdaptiveModal>
+    </ModalMotion>
+  </view>
 </template>
+
 <style scoped lang="scss">
+@use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
-@use '../../styles/text-colors' as *;
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-.notification-panel {
-  position: relative;
-  background-color: #fff;
-  color: #27272a;
-  border-radius: 14px;
+@use '../../styles/skeleton';
 
+.notification-panel {
+  border-radius: 18px;
+  box-sizing: border-box;
+  background-color: $theme-surface-light;
 }
-.notification-panel-dark {
-  background-color: #1c1e22;
-  color: #eeeeef;
+.notification-panel-dark { background-color: $theme-surface-dark; }
+.refresh-progress {
+  position: absolute;
+  top: -$space-inline;
+  left: $space-modal;
+  right: $space-modal;
+  z-index: 1;
+  pointer-events: none;
 }
 .notification-row {
+  display: flex;
   flex-direction: row;
   align-items: center;
-  min-height: 48px;
-
+  justify-content: space-between;
 }
-.notification-channels {
+.notification-group-title { @include type-style('card-title'); color: $theme-navigation-light; }
+.modal-title { @include type-style('title'); color: $theme-navigation-light; }
+.option-name { @include type-style('body'); color: $theme-navigation-light; @include wrap-long-text; }
+.ink-dark { color: $theme-navigation-dark; }
+.detail { @include type-style('caption'); color: $theme-text-secondary-light; @include wrap-long-text; }
+.status { @include type-style('caption-strong'); color: $theme-text-secondary-light; }
+.active { color: #087855; }
+.active-dark { color: #6ddaba; }
+.channel-label { @include type-style('label'); color: $theme-text-secondary-light; }
+.muted-dark { color: $theme-text-secondary-dark; }
+.link { @include type-style('body-strong'); color: $theme-accent-light; }
+.link-dark { color: $theme-accent-dark; }
+
+.providers { padding: 0 $space-modal; }
+.provider {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: $space-section;
+  padding: $space-section 0;
+  box-sizing: border-box;
+  min-height: $space-controlMin + $space-section * 2;
+}
+.provider-info { flex: 1; min-width: 0; }
+.provider-heading { align-items: center; flex-wrap: wrap; row-gap: 0; }
+.provider-icon {
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: $space-compactRowMin + $space-detail;
+  height: $space-compactRowMin + $space-detail;
+  border-radius: 11px;
+}
+.feishu-icon { background-color: #3370ff; }
+.wechat-icon { background-color: #08b864; }
+.provider-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-shrink: 0;
+}
+.provider-divider {
+  margin-left: $space-compactRowMin + $space-detail + $space-section;
+  height: $space-hairline;
+  background-color: $theme-page-light;
+}
+.divider-dark { background-color: $theme-skeleton-dark; }
+
+.preferences-panel { padding: $space-card $space-modal $space-inline; }
+.heading { min-height: type-line('card-title'); margin-bottom: $space-fieldLabel; }
+.type-label { flex: 2; min-width: 0; }
+.channel-cell {
+  flex: 1;
+  flex-direction: row;
+  min-width: $space-controlMin;
+  align-items: center;
+  justify-content: center;
+}
+.option-row { min-height: $space-controlMin + $space-inline; }
+.unsupported { width: $space-section; height: $space-micro; background-color: rgba($theme-text-secondary-light, .32); }
+.unsupported-dark { background-color: rgba($theme-text-secondary-dark, .4); }
+.reminder-heading {
+  justify-content: center;
+  gap: $space-detail;
+  min-height: type-line('card-title') + $space-detail + type-line('caption');
+}
+.reminder-list {
   flex-direction: row;
   flex-wrap: wrap;
-  column-gap: $space-section;
+  column-gap: $space-overlayBlock;
+  margin-top: $space-inline;
 }
-.notification-channel {
-  flex-direction: row;
-  align-items: center;
-  width: calc(50% - $space-section * 0.5);
+.reminder {
+  // 以名称的自然宽度参与换行，放不下两个项目时让长名称独占一行。
+  flex-grow: 1;
+  flex-shrink: 1;
+  min-width: calc((100% - #{$space-overlayBlock}) / 2);
+  max-width: 100%;
+  gap: $space-inline;
   min-height: $space-controlMin;
 }
-.notification-name {
-  flex: 1;
-  @include type-style('body');
+.reminder-name { flex-grow: 1; flex-shrink: 1; min-width: 0; }
+.recipient {
+  @include borderless-button;
+  width: 100%;
+  min-height: $space-controlMin;
+  margin: 0;
+  padding: 0 $space-card;
+  gap: $space-inline;
+  text-align: left;
+  background-color: transparent;
+}
 
+@media (max-width: 359px) {
+  .reminder { width: 100%; }
+  .provider { gap: $space-inline; }
+  .provider-heading { column-gap: $space-detail; }
+  .provider-divider { margin-left: $space-compactRowMin + $space-detail + $space-inline; }
 }
-.notification-actions {
-  flex-direction: row;
+@media (min-width: 768px) {
+  .providers { flex-direction: row; align-items: center; }
+  .provider { flex: 1; min-width: 0; }
+  .provider-divider {
+    width: $space-hairline;
+    height: $space-compactRowMin;
+    margin: 0 $space-overlayBlock;
+  }
+  .preferences { flex-direction: row; align-items: flex-start; }
+  .preferences-panel { flex: 1; min-width: 0; }
+}
 
-  align-items: center;
-
+.placeholder { @include skeleton.shape; @include skeleton.pulse; }
+.placeholder-dark { @include skeleton.dark; }
+.placeholder-title { width: $space-modalActionMin; max-width: 55%; height: type-line('caption'); }
+.placeholder-switch {
+  width: $space-switchTrackWidth;
+  height: $space-switchTrackHeight;
+  border-radius: $space-switchTrackHeight;
 }
-.notification-muted {
-  @include type-style('label');
-  color: $text-secondary-light;
-
-}
-.notification-group-title {
-  @include type-style('body-strong');
-  color: #27272a;
-  margin-bottom: $space-detail;
-}
-.notification-group-title-dark { color: #eeeeef; }
-.notification-group { gap: $space-detail; }
-.notification-muted-dark {
-  color: $text-secondary-dark;
-}
+@include skeleton.motion('.placeholder');
 </style>

@@ -20,7 +20,9 @@ if(p==='/api/menu/preferences')data={menus:[{id:'9223372036854775807',title:'模
 if(p==='/api/auth/secondary-password/status')data={hasPassword:true};
 if(p==='/api/auth/secondary-lock/menus')data=[];
 if(p==='/api/userbinds/list'||p==='/api/api-key/list')data=[];
-if(p==='/api/notification/channels/feishu')data={configured:true,isEnabled:1,appId:'fixture',receiverOpenId:'fixture-open'};
+if(p==='/api/notification/channels/feishu')data={configured:true,bound:true,isEnabled:1,appId:'fixture',receiverOpenId:'fixture-open',receiverName:'模拟接收人'};
+if(p==='/api/notification/channels/wechat-mini')data={enabled:false,bound:false,bizType:'HOME_CARD_REMINDER',templateId:null};
+if(p==='/api/notification/home-cards')data=[];
 if(p==='/api/timeTrackerCategory/admin/list')data=[{id:'9223372036854775807',name:'模拟管理分类',parentId:'0',color:'#427bea',preset:true,isEnabled:1,isTrackTime:1}];
 if(p==='/api/notification/preferences')data=[{bizType:'fixture',description:'模拟通知',visible:true,channels:[{channel:'EMAIL',isEnabled:1}]}];
 if(p==='/api/menu/admin/tree')data=[];

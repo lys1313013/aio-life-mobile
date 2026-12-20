@@ -11,8 +11,9 @@ async function setup(page) {
   if(path==='/api/menu/all')data=[{name:'记录',meta:{menuId:'root',title:'记录'},children:[{name:'笔记',meta:{menuId:'9223372036854775807',title:'笔记'}}]}];
   if(path==='/api/auth/secondary-lock/menus'){data=[];if(method==='PUT'){state.security.push(route.request().postDataJSON());data=true;}}
   if(path==='/api/auth/secondary-password/status')data={hasPassword:true};
-  if(path==='/api/notification/channels/feishu'){data={configured:true,isEnabled:1,appId:'fixture-app',receiverOpenId:'fixture-open'};if(method==='PUT')state.notifications.push(route.request().postDataJSON());}
+  if(path==='/api/notification/channels/feishu'){data={configured:true,bound:true,isEnabled:1,appId:'fixture-app',receiverOpenId:'fixture-open',receiverName:'模拟接收人'};if(method==='PUT')state.notifications.push(route.request().postDataJSON());}
   if(path==='/api/notification/channels/wechat-mini')data=state.wechat;
+  if(path==='/api/notification/home-cards')data=[];
   if(path==='/api/notification/preferences')data=[{bizType:'fixture-visible',visible:true,description:'通知事件',channels:[{channel:'EMAIL',isEnabled:1}]},{bizType:'fixture-hidden',visible:false,description:'隐藏事件',channels:[{channel:'STATION',isEnabled:1}]}];
   if(path==='/api/api-key/list'){
    if(!state.unlock)return route.fulfill({json:{code:2001,message:'需要二级密码验证',data:{menuPath:'/mcp/api-keys'}}});
@@ -290,6 +291,9 @@ test('H5显示微信渠道状态并引导到小程序，不调起原生订阅',a
  const state=await setup(page);
  await page.goto('/#/pages/profile-settings/notifications');
  await expect(page.getByText('暂未开通订阅消息',{exact:true})).toBeVisible();
+ await expect(page.getByRole('switch',{name:'通知事件邮件',exact:true})).toBeChecked();
+ await expect(page.getByText('隐藏事件',{exact:true})).toHaveCount(0);
+ await expect(page.getByText('提醒卡片',{exact:true})).toHaveCount(0);
  state.wechat={enabled:true,bound:false,bizType:'HOME_CARD_REMINDER',templateId:'fixture-template'};
  await page.reload();
  await expect(page.getByText('请先通过微信登录绑定当前账号',{exact:true})).toBeVisible();
@@ -322,8 +326,15 @@ test('首页概览提醒默认不选，跨卡保存、失败回退与重试互�
   'GET /api/user/info': ok({ id: '9007199254740993', accountUsername: 'u_fixture' }),
   'GET /api/auth/secondary-lock/menus': ok([]),
   'GET /api/menu/all': ok([]),
-  'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
-  'GET /api/notification/channels/feishu': ok({ configured:false, isEnabled:0 }),
+  'GET /api/menu/visuals': ok({ menus: [], bindingRequiredPaths: [], cards: {
+    'overview.read': { icon:'svg:weread' },
+    'overview.exercise': { icon:'mdi:run', iconColor:'#31B277' },
+    'overview.shanbay': { icon:'svg:shanbay' },
+    'overview.duolingo': { icon:'svg:duolingo' },
+    'overview.github': { icon:'simple-icons:github' },
+    'overview.leetcode': { icon:'platform:leetcode' },
+  } }),
+  'GET /api/notification/channels/feishu': ok({ configured:false, bound:false, isEnabled:0 }),
   'GET /api/notification/channels/wechat-mini': ok({ enabled:false, bound:false, bizType:'HOME_CARD_REMINDER' }),
   'GET /api/notification/preferences': ok(['首页卡片提醒', '新反馈通知', '反馈回复通知'].map((description, index) => ({
     description, bizType:['HOME_CARD_REMINDER','FEEDBACK_ADMIN','FEEDBACK_REPLY'][index], visible:true,
@@ -337,6 +348,9 @@ test('首页概览提醒默认不选，跨卡保存、失败回退与重试互�
  await page.goto('/#/pages/profile-settings/notifications');
  const read = page.getByRole('switch',{ name:'今日阅读未完成提醒' });
  const exercise = page.getByRole('switch',{ name:'今日运动未完成提醒' });
+ await expect(page.getByRole('switch',{name:'首页卡片提醒微信',exact:true})).toBeDisabled();
+ await expect(page.getByRole('switch',{name:'新反馈通知微信',exact:true})).toHaveCount(0);
+ await expect(page.getByText('已选 0 / 6',{exact:true})).toBeVisible();
  await expect(read).not.toBeChecked();
  await read.click();
  await expect(read).toBeChecked();
@@ -344,10 +358,12 @@ test('首页概览提醒默认不选，跨卡保存、失败回退与重试互�
  await read.click();
  await exercise.click();
  await expect(exercise).toBeChecked();
+ await expect(page.getByText('已选 2 / 6',{exact:true})).toBeVisible();
  await expect.poll(() => calls.length).toBe(2);
  release();
  await expect(read).not.toBeChecked();
  await expect(exercise).toBeChecked();
+ await expect(page.getByText('已选 1 / 6',{exact:true})).toBeVisible();
  await read.click();
  await expect.poll(() => cards[0].isEnabled).toBe(1);
  expect(calls).toEqual([[0,{isEnabled:1}],[1,{isEnabled:1}],[0,{isEnabled:1}]]);
@@ -358,6 +374,11 @@ test('首页概览提醒默认不选，跨卡保存、失败回退与重试互�
   await expect(read).toBeChecked();
   await expect(exercise).toBeChecked();
   await expect(page.getByText('反馈回复通知',{exact:true})).toBeVisible();
+  const column = await page.getByText('邮件',{exact:true}).boundingBox();
+  for (const description of ['首页卡片提醒','新反馈通知','反馈回复通知']) {
+   const control = await page.getByRole('switch',{name:description+'邮件',exact:true}).boundingBox();
+   expect(control.x + control.width / 2).toBeCloseTo(column.x + column.width / 2, 0);
+  }
   await page.screenshot({path:`artifacts/home-card-reminders/${width}-${mode}.png`,animations:'disabled'});
  }
 });
