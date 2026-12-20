@@ -6,9 +6,9 @@ import MobilePage from '../../components/MobilePage.uvue'
 import FormActions from '../../components/FormActions.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
 import { fetchUser } from '../../services/api.ts'
-import { restoreSession, session } from '../../services/session.ts'
+import { clearWebLoginScene, rememberWebLoginScene, restoreSession, session } from '../../services/session.ts'
 import { themeClass } from '../../services/theme.ts'
-import { rememberWebLoginScene, clearWebLoginScene, scanWebLogin, confirmWebLogin, cancelWebLogin } from '../../services/wechat-web-login.ts'
+import { scanWebLogin, confirmWebLogin, cancelWebLogin } from './services/wechat-web-login.ts'
 
 const scene = ref(''), status = ref('LOADING'), error = ref(''), busy = ref(false), nickname = ref('')
 const purpose = ref('')

@@ -15,7 +15,9 @@
     "services/wechat-bill-rule.ts",
     "services/dictionary.ts",
     "services/admin/contract.ts",
-    "services/binding-platforms.ts"
+    "services/binding-platforms.ts",
+    "services/legal.ts",
+    "services/wechat-auth.ts"
   ],
   "chartRuntime": {
     "root": "chart-runtime",

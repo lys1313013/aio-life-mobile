@@ -55,18 +55,6 @@
       }
     },
     {
-      "path": "pages/login/index",
-      "style": {
-        // #ifdef MP-WEIXIN
-        "navigationBarTextStyle": "white",
-        "navigationBarBackgroundColor": "#080e17",
-        "backgroundColor": "#080e17",
-        "backgroundColorContent": "#080e17",
-        // #endif
-        "navigationBarTitleText": "登录"
-      }
-    },
-    {
       "path": "pages/time/dashboard",
       "style": {
         "navigationBarTitleText": "时间看板"
@@ -133,6 +121,23 @@
     ]
   },
   "subPackages": [
+    {
+      "root": "pages/login",
+      "pages": [
+        {
+          "path": "index",
+          "style": {
+            // #ifdef MP-WEIXIN
+            "navigationBarTextStyle": "white",
+            "navigationBarBackgroundColor": "#080e17",
+            "backgroundColor": "#080e17",
+            "backgroundColorContent": "#080e17",
+            // #endif
+            "navigationBarTitleText": "登录"
+          }
+        }
+      ]
+    },
     {
       "root": "pages/profile-settings",
       "pages": [

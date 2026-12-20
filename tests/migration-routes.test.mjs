@@ -37,6 +37,17 @@ test('页面注册无重复或失效文件；底栏留在主包',async()=>{
  for(const tab of pages.tabBar.list)assert.ok(pages.pages.some(p=>p.path===tab.pagePath))
 })
 
+test('登录页保留原跳转路径，微信登录背景随登录分包加载', async () => {
+  const login = pages.subPackages.find(pkg => pkg.root === 'pages/login')
+  assert.ok(login?.pages.some(page => page.path === 'index'))
+  await access(new URL('../src/pages/login/static/blue-hour.jpg', import.meta.url))
+  for (const config of [pagesFor('h5'), pagesFor('app', 'app-android'), pagesFor('app', 'app-ios')]) {
+    const paths = [...config.pages.map(page => page.path),
+      ...config.subPackages.flatMap(pkg => pkg.pages.map(page => pkg.root + '/' + page.path))]
+    assert.equal(paths.filter(path => path === 'pages/login/index').length, 1)
+  }
+})
+
 test('微信在 Wi-Fi 和移动网络预下载记录和财务分包，规则仅用于微信端', () => {
   for (const [entry, target] of [['pages/home/index', 'pages/records'], ['pages/life/index', 'pages/finance']]) {
     assert.ok(pages.pages.some(page => page.path === entry), entry)

@@ -6,18 +6,17 @@ import { fetchLegalPolicies, openLegalPolicy, registrationConsent } from '../../
 import AppIcon from '../../components/AppIcon.uvue'
 import FormField from '../../components/FormField.uvue'
 import PageHeader from '../../components/PageHeader.uvue'
-import { webLoginReturnPath } from '../../services/wechat-web-login.ts'
 import { isDark, themeClass } from '../../services/theme.ts'
 import { computed, ref } from 'vue'
 import { onShow, onLoad } from '@dcloudio/uni-app'
 import { login } from '../../services/api.ts'
 import { validateCredentials } from '../../services/contract.ts'
-import { restoreSession, session } from '../../services/session.ts'
+import { restoreSession, session, webLoginReturnPath } from '../../services/session.ts'
 import { fetchWechatCapabilities, startWechatLogin, registerWithWechat, bindWechatAccount, initializeWechatPassword } from '../../services/wechat-auth.ts'
 import { clearRememberedPassword, readRememberedLogin, saveRememberedLogin } from './services/remembered-login.ts'
 // #ifdef MP-WEIXIN
 import WechatLoginHeader from './WechatLoginHeader.uvue'
-import blueHourImage from './assets/blue-hour.jpg'
+import blueHourImage from './static/blue-hour.jpg'
 // #endif
 
 const agreedPolicy = ref(false), policyVersion = ref(''), policyLoading = ref(false), policyError = ref('')
