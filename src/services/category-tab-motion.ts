@@ -82,10 +82,11 @@ export function useTabScrollMotion(initial = 0, highlight = false) {
     if (!highlight) {
       const version = revision
       offset.value = from
-      // 首次打开时末组还在按可用高度排版，等布局提交后再定位，避免被旧的最大值截断。
+      // 微信同批更新时可能先应用 scroll-top，导致跳切。先在当前位置开启动画，
+      // 等视图提交后再写目标，首次打开时也让末组先按可用高度排版。
+      if (native) moving.value = animate && from !== to
       await nextTick()
       if (version !== revision) return
-      if (native) moving.value = animate && from !== to
     }
     // #ifdef WEB
     if (spring && Math.abs(to - from) >= spacing.hairline) {
@@ -102,7 +103,8 @@ export function useTabScrollMotion(initial = 0, highlight = false) {
   }
   // 原生滚动途中仍要记住目的地，快速反向时不能用中间位置判断目标是否可见。
   function observe(top: number) {
-    if (native && Math.abs(top - target) <= spacing.hairline) moving.value = false
+    // 目标尚未下发时，忽略上一次滚动迟到的到达通知。
+    if (native && offset.value === target && Math.abs(top - target) <= spacing.hairline) moving.value = false
   }
   onUnmounted(stop)
   return { offset, moving, native, move, stop, observe, destination: () => target }

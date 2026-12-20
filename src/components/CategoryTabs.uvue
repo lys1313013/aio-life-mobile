@@ -7,15 +7,17 @@ import { useTabScrollMotion } from '../services/category-tab-motion.ts';
 import spacing from '../styles/spacing.json';
 import typography from '../styles/typography.json';
 const props = withDefaults(defineProps<{
-  items: any[]; current: number; label?: string; variant?: 'underline' | 'solid' | 'soft' | 'glass' | 'sidebar';
+  items: any[]; current?: number; multiple?: boolean; label?: string; variant?: 'underline' | 'solid' | 'soft' | 'glass' | 'sidebar';
   idPrefix: string; itemClass?: string; labelClass?: string; countClass?: string;
-  loading?: boolean; disabled?: boolean; tabRole?: boolean; scrollable?: boolean; progress?: number | null;
-}>(), { label: '分类', variant: 'soft', itemClass: '', labelClass: '', countClass: '', loading: false, disabled: false, tabRole: false, scrollable: true });
+  loading?: boolean; disabled?: boolean; tabRole?: boolean; scrollable?: boolean; equalWidth?: boolean; progress?: number | null;
+}>(), { current: -1, label: '分类', variant: 'soft', itemClass: '', labelClass: '', countClass: '', loading: false, disabled: false, tabRole: false, scrollable: true });
 const emit = defineEmits(['change', 'fit']);
 const instance = getCurrentInstance();
 const tabRects = ref<Array<{ left: number; width: number }>>([]);
 const glass = computed(() => props.variant === 'glass');
-const hasIndicator = computed(() => glass.value || props.variant === 'underline');
+// 玻璃多选按钮各自显示选中层，单选翻页仍共用一个移动的高亮。
+const multiSelect = computed(() => glass.value && props.multiple);
+const hasIndicator = computed(() => !multiSelect.value && (glass.value || props.variant === 'underline'));
 const sidebar = computed(() => props.variant === 'sidebar');
 const track = ref(null);
 const motion = useTabScrollMotion();
@@ -109,14 +111,17 @@ onResize(measure);
 // 玻璃标签的选中文字会加粗，数字位数或字重变化后重新对齐选中层。
 watch(() => [props.variant, props.loading, glass.value ? props.current : null, props.items.map(item => [item.label, item.count])], measure, { flush: 'post' });
 
+function isSelected(index: number) {
+  return multiSelect.value ? !!props.items[index].selected : index === props.current;
+}
 function textState(index: number) {
-  const selected = index === props.current;
+  const selected = isSelected(index);
   if (selected && sidebar.value) return isDark.value ? 'category-text-active-dark' : 'category-text-active';
   if (glass.value) {
     if (selected) return isDark.value ? 'category-glass-selected-dark' : 'category-glass-selected';
     return isDark.value ? 'category-glass-muted-dark' : 'category-glass-muted';
   }
-  if (selected && props.variant === 'solid') return 'category-tab-label-inverse';
+  if (selected && props.variant === 'solid') return isDark.value ? 'category-tab-label-inverse-dark' : 'category-tab-label-inverse';
   if (selected) return isDark.value ? 'category-tab-label-selected-dark' : 'category-tab-label-selected';
   return isDark.value ? 'category-tab-label-dark' : '';
 }
@@ -133,7 +138,7 @@ function keydown(event, index: number) {
   if (next < 0 || props.disabled) return;
   event.preventDefault?.();
   if (sidebar.value && next === props.current) revealTab();
-  select(next);
+  if (!multiSelect.value) select(next);
   // #ifdef WEB
   const button = event.currentTarget?.parentElement?.children[next];
   button?.focus({ preventScroll: true });
@@ -159,18 +164,19 @@ onUnmounted(() => { disposed = true; });
   <HorizontalScroll v-else class="category-tabs" :class="{ 'category-tabs-shadow': glass }">
     <template #anchored>
       <scroll-view class="horizontal-native" enhanced :show-scrollbar="false" :scroll-y="false" :direction="scrollable ? 'horizontal' : 'none'" :scroll-x="scrollable"
-        :scroll-into-view="idPrefix + '-' + current" :scroll-with-animation="true">
-        <view class="category-tabs-track" :class="{ 'category-tabs-glass': glass }" :role="tabRole ? 'tablist' : 'group'" :aria-label="label">
+        :scroll-into-view="current < 0 ? '' : idPrefix + '-' + current" :scroll-with-animation="true">
+        <view class="category-tabs-track" :class="{ 'category-tabs-glass': glass, 'category-tabs-fill': equalWidth }" :role="tabRole ? 'tablist' : 'group'" :aria-label="label">
           <button hover-class="none" v-for="(item, index) in items" :id="idPrefix + '-' + index" :key="item.id ?? item.value ?? item.label"
-            class="category-tab" :class="[itemClass, 'category-tab-' + variant, { 'category-tab-next': !glass && index > 0, ['category-tab-' + variant + '-selected']: current === index, ['category-tab-' + variant + '-selected-dark']: current === index && isDark }]"
-            :role="tabRole ? 'tab' : 'button'" :aria-label="item.ariaLabel || item.label" :aria-pressed="tabRole ? undefined : current === index" :aria-selected="tabRole ? current === index : undefined"
+            class="category-tab" :class="[itemClass, 'category-tab-' + variant, { 'category-tab-equal': equalWidth, 'category-tab-next': !glass && index > 0, ['category-tab-' + variant + '-selected']: isSelected(index), ['category-tab-' + variant + '-selected-dark']: isSelected(index) && isDark }]"
+            :role="tabRole ? 'tab' : 'button'" :aria-label="item.ariaLabel || item.label" :aria-pressed="tabRole ? undefined : isSelected(index)" :aria-selected="tabRole ? current === index : undefined"
             :aria-disabled="disabled" :disabled="disabled" :tabindex="disabled || (tabRole && current !== index) ? -1 : 0"
             @click="select(index)" @keydown="keydown($event, index)" @keydown.enter.prevent="select(index)" @keydown.space.prevent="select(index)">
+            <view v-if="multiSelect && item.selected" class="category-glass-lens category-glass-choice" :class="{ 'category-glass-lens-dark': isDark }" aria-hidden="true" />
             <text class="category-tab-label" :class="[labelClass, textState(index), { 'category-glass-label': glass }]">{{ item.label }}</text>
             <text v-if="item.count != null" class="category-tab-count" :class="[countClass, textState(index), { 'category-glass-count': glass }]"
               :style="countStyle(item.count)">{{ loading ? '—' : item.count }}</text>
           </button>
-          <view v-if="glass" class="category-glass-surface" :class="{ 'category-glass-surface-dark': isDark }" aria-hidden="true">
+          <view v-if="glass && !multiSelect" class="category-glass-surface" :class="{ 'category-glass-surface-dark': isDark }" aria-hidden="true">
             <view v-if="indicator" class="category-glass-lens" :class="{ 'category-glass-lens-dark': isDark, 'category-indicator-tracking': progress != null }" :style="indicator" />
           </view>
           <view v-else-if="variant === 'underline' && indicator" class="category-underline category-underline-moving"
@@ -206,8 +212,8 @@ onUnmounted(() => { disposed = true; });
 .category-tab-count { margin-left: $space-detail; @include type-style('caption'); color: $text-secondary-light; }
 .category-tab-label-dark { color: $text-secondary-dark; }
 .category-tab-label-selected { color: $theme-accent-light; }
-.category-tab-solid-selected { @include button-background($theme-accent-light); }
-.category-tab-solid-selected-dark { @include button-background(#315fbb); }
+.category-tab-solid-selected { @include button-background($theme-tab-selected-light); }
+.category-tab-solid-selected-dark { @include button-background($theme-tab-selected-dark); }
 .category-tab-underline { border-radius: 0; border-bottom: $space-micro solid transparent; @include button-background(transparent); padding: 0 $space-detail; }
 .category-sidebar { width: 100%; height: 100%; }
 .category-side-list { position: relative; }
@@ -236,11 +242,14 @@ onUnmounted(() => { disposed = true; });
 .category-underline-moving { transition: transform 360ms cubic-bezier(0.33, 1, 0.68, 1), width 360ms cubic-bezier(0.33, 1, 0.68, 1); pointer-events: none; }
 .category-underline-dark { background-color: $theme-accent-dark; }
 .category-tab-label-selected-dark { color: $theme-accent-dark; }
-.category-tab-label-inverse { color: #ffffff; }
+.category-tab-label-inverse { color: $theme-surface-light; }
+.category-tab-label-inverse-dark { color: $theme-surface-dark; }
 .category-tab { @include borderless-button; }
 // 给滚动容器内的投影留出绘制空间，保持按钮触控区与下方内容的位置。
 .category-tabs-shadow { margin-top: -$space-inline; margin-bottom: -$space-inline; }
 .category-tabs-glass { min-width: 0; align-self: flex-start; padding: $space-inline; }
+.category-tabs-fill { width: 100%; box-sizing: border-box; }
+.category-tab-equal { flex: 1; }
 .category-tab-glass { position: relative; z-index: 1; border-radius: $space-controlMin; }
 .category-glass-surface {
   position: absolute;
@@ -280,8 +289,14 @@ onUnmounted(() => { disposed = true; });
   background-color: rgba(255, 255, 255, .16);
   /* #endif */
 }
+.category-glass-choice {
+  top: ($space-controlMin - $space-compactRowMin) * .5;
+  left: $space-detail;
+  right: $space-detail;
+  pointer-events: none;
+}
 .category-indicator-tracking { transition: none; }
-.category-glass-label { @include type-style('body'); }
+.category-glass-label { position: relative; @include type-style('body'); }
 .category-glass-count {
   @include type-style('badge');
   text-align: center;
