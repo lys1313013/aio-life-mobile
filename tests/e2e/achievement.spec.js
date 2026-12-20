@@ -4,7 +4,7 @@ const { waitForMotion } = require('./support/motion');
 const path = require('node:path');
 
 const ok = data => ({ json: { code: 0, message: null, data } });
-const response = (items, extra = {}) => ok({ items, refreshing: false, updatedAt: '2026-12-20 10:25:00', failedSources: [], ...extra });
+const response = (items, extra = {}) => ok({ items, wornCode: null, refreshing: false, updatedAt: '2026-12-20 10:25:00', failedSources: [], ...extra });
 const items = ['初次翻阅', '猫咪书友', '纸上旅行', '私人图书馆', '经典书架', '七日书香', '秉灯夜读', '沉浸书海', '月月有书']
   .map((name, index) => ({
     name, code: '0' + (index + 1), category: index === 2 || index === 8 ? '隐藏成就' : '阅读', menuPaths: ['/record/read'], condition: index === 4 ? '读完豆瓣图书 Top 250 中的 25 本' : '阅读 ' + (index + 1) + ' 本书',
@@ -19,7 +19,7 @@ function gate() {
   return { release, promise };
 }
 
-async function open(page, apiMock, endpoints, width = 390, theme = 'light', direct = false) {
+async function setup(page, apiMock, endpoints, width, theme) {
   await page.setViewportSize({ width, height: 844 });
   await page.addInitScript(value => {
     localStorage.setItem('aio-life-mobile.access-token.v1', 'achievement-fixture');
@@ -46,6 +46,10 @@ async function open(page, apiMock, endpoints, width = 390, theme = 'light', dire
     ...badges,
     ...endpoints,
   });
+}
+
+async function open(page, apiMock, endpoints, width = 390, theme = 'light', direct = false) {
+  await setup(page, apiMock, endpoints, width, theme);
   if (direct) {
     await page.goto('/#/pages/records/achievement');
     return;
@@ -54,6 +58,87 @@ async function open(page, apiMock, endpoints, width = 390, theme = 'light', dire
   await button(page, '成就图鉴').click();
   await expect(page).toHaveURL(/#\/pages\/records\/achievement$/);
 }
+
+test('我页的星章只读公开数量，主动佩戴后才显示头像挂件，可从挂件摘下', async ({ page, apiMock }) => {
+  let refreshes = 0;
+  let wornCode = null;
+  const writes = [];
+  const introduction = '自信人生二百年，会当水击三千里。'.repeat(2);
+  await setup(page, apiMock, {
+    'GET /api/user/info': ok({ id: '123456789012345678', nickname: '很长的昵称'.repeat(6), introduction, roles: [] }),
+    'GET /api/achievements': () => response(items, { wornCode }),
+    'POST /api/achievements/refresh': () => { refreshes++; return response(items, { wornCode }); },
+    'PUT /api/achievements/02/wear': request => {
+      const payload = request.postDataJSON();
+      writes.push(payload);
+      wornCode = payload.worn ? '02' : null;
+      return ok({ wornCode });
+    },
+  }, 320, 'dark');
+  await page.goto('/#/pages/profile/index');
+  const entry = button(page, '成就图鉴');
+  const pendant = button(page, '查看佩戴的徽章');
+  await expect(entry).toHaveText('2');
+  await expect(entry).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(page.locator('.profile-menu .menu-row')).toHaveCount(4);
+  await expect(page.locator('.profile-intro')).toHaveText(introduction);
+  await expect(pendant).toHaveCount(0);
+  expect(refreshes).toBe(0);
+  const star = await entry.boundingBox();
+  const edit = await button(page, '编辑资料').boundingBox();
+  expect(star.x + star.width).toBeLessThanOrEqual(edit.x);
+  expect(star.height).toBeGreaterThanOrEqual(44);
+  await entry.click();
+  await button(page, '猫咪书友，2026-12-02').last().click();
+  await button(page, '佩戴').click();
+  await expect(button(page, '摘下')).toBeVisible();
+  await button(page, '关闭').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await button(page, '返回').click();
+  await expect(pendant.locator('img')).toHaveAttribute('src', '/api/achievement-badges/02.png');
+  await expect(entry).toHaveText('2');
+  await pendant.click();
+  await expect(page.getByRole('dialog', { name: '猫咪书友' })).toBeVisible();
+  await button(page, '摘下').click();
+  await expect(button(page, '佩戴')).toBeVisible();
+  await button(page, '关闭').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await button(page, '返回').click();
+  await expect(entry).toHaveText('2');
+  await expect(pendant).toHaveCount(0);
+  expect(writes).toEqual([{ worn: true }, { worn: false }]);
+});
+
+test('新设备无本地选择时读取远端佩戴状态，再次进入我页同步其他设备的更换', async ({ page, apiMock }) => {
+  let wornCode = '01';
+  await setup(page, apiMock, {
+    'GET /api/achievements': () => response(items, { wornCode }),
+    'POST /api/achievements/refresh': () => response(items, { wornCode }),
+  }, 390, 'light');
+  await page.goto('/#/pages/profile/index');
+  const image = button(page, '查看佩戴的徽章').locator('img');
+  await expect(image).toHaveAttribute('src', '/api/achievement-badges/01.png');
+  await button(page, '成就图鉴').click();
+  await expect(page.locator('.summary-count')).toHaveText('2');
+  wornCode = '02';
+  await button(page, '返回').click();
+  await expect(image).toHaveAttribute('src', '/api/achievement-badges/02.png');
+});
+
+test('图鉴菜单上锁时我页不自动查询或弹出验证，数量隐藏', async ({ page, apiMock }) => {
+  let reads = 0;
+  await setup(page, apiMock, {
+    'GET /api/auth/secondary-lock/menus': ok(['1513']),
+    'GET /api/auth/secondary-lock/unlocks': ok({}),
+    'GET /api/menu/all': ok([{ path: '/profile/achievement', meta: { menuId: '1513' } }]),
+    'GET /api/achievements': () => { reads++; return response(items); },
+  }, 390, 'light');
+  await page.goto('/#/pages/profile/index');
+  await expect(button(page, '成就图鉴').locator('.category-icon')).toBeVisible();
+  await expect(page.locator('.achievement-count')).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(reads).toBe(0);
+});
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test('图鉴延迟加载、刷新、收藏与分享 ' + width + ' ' + theme, async ({ page, apiMock }, testInfo) => {
@@ -189,7 +274,7 @@ for (const section of ['highlights', 'grid']) {
     await expect(target).toHaveCSS('opacity', '0');
     await expect(art).toHaveCSS('opacity', '1');
     await expect(flight.locator('.spark')).toHaveCount(4);
-    expect((await copyState(page)).map(line => line.opacity)).toEqual([0, 0, 0]);
+    expect((await copyState(page)).map(line => line.opacity)).toEqual([0, 0, 0, 0]);
     const end = await target.boundingBox();
     const actions = await Promise.all(['关闭', '收藏', '分享'].map(label => button(dialog, label).boundingBox()));
     const [close, favorite, share] = actions;
@@ -244,7 +329,7 @@ for (const section of ['highlights', 'grid']) {
     await finishOpening(flight);
     await expect(flight).toHaveCSS('opacity', '0');
     await expect(target).toHaveCSS('opacity', '1');
-    expect((await copyState(page)).map(line => [line.opacity, line.offset])).toEqual([[1, 0], [1, 0], [1, 0]]);
+    expect((await copyState(page)).map(line => [line.opacity, line.offset])).toEqual([[1, 0], [1, 0], [1, 0], [1, 0]]);
     const settled = await target.boundingBox();
     expect(distance(frames.at(-1), settled)).toBeLessThan(1);
     expect(Math.abs(frames.at(-1).width - settled.width)).toBeLessThan(1);
@@ -271,7 +356,7 @@ for (const section of ['highlights', 'grid']) {
       if (title.opacity > 0) expect(title.top).toBeGreaterThan(image.y + image.height);
       if (progress === 0.14) expect(image.width).toBeGreaterThan(settled.width);
       if (progress === 0.5) {
-        expect((await copyState(page)).map(line => line.opacity)).toEqual([0, 0, 0]);
+        expect((await copyState(page)).map(line => line.opacity)).toEqual([0, 0, 0, 0]);
         await expect(page.locator('.detail-toolbar')).toHaveCSS('opacity', '0');
         await page.screenshot({ path: testInfo.outputPath(section + '-return.png') });
       }
@@ -344,7 +429,7 @@ test('放大途中点关闭就从当前帧折返，减少动态效果时直接�
   await expect(page.locator('.badge-image')).toHaveCSS('opacity', '1');
   await expect(page.locator('.badge-image img')).toHaveCount(1);
   await expect(flight).toHaveCount(0);
-  expect((await copyState(page)).map(line => [line.opacity, line.offset])).toEqual([[1, 0], [1, 0], [1, 0]]);
+  expect((await copyState(page)).map(line => [line.opacity, line.offset])).toEqual([[1, 0], [1, 0], [1, 0], [1, 0]]);
   await button(page, '关闭').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
@@ -372,6 +457,7 @@ test('未解锁徽章全程低亮无星光，转屏后按新位置收回', async
   await expect(page.locator('.detail-progress')).toHaveCSS('opacity', '1');
   await dim(page.locator('.badge-image'));
   await expect(page.locator('.detail-progress')).toHaveText('23 / 25 本');
+  await expect(button(page, '佩戴')).toHaveCount(0);
   await expect(button(page, '收藏')).toHaveCount(0);
   await expect(button(page, '分享')).toHaveCount(0);
   await page.setViewportSize({ width: 844, height: 390 });
@@ -425,7 +511,7 @@ test('图鉴错误重试，空态下拉后同步单枚长文本成就', async ({
       await pending.promise;
       return response([], { refreshing: true });
     },
-  });
+  }, 390, 'light', true);
   await button(page, '重试').click();
   await expect(page.getByText('暂无可展示的成就')).toBeVisible();
   await expect.poll(() => writes).toBe(1);

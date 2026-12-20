@@ -1,11 +1,12 @@
 import { computed, onUnmounted, ref, watch } from 'vue';
-import { onShow } from '@dcloudio/uni-app';
+import { onLoad, onShow } from '@dcloudio/uni-app';
 import { fetchUser, request } from '../../../services/api.ts';
 import { restoreSession, session } from '../../../services/session.ts';
 import { createRecordScope } from '../../../services/records/page-scope.ts';
 import { loadMenuAccess } from '../../../services/menu-access-cache.ts';
 import { requestUnlock, isMenuUnlocked } from '../../../services/secondary-lock.ts';
-import { loadOverview, markSeen, sourceLocks, visibleAchievements, type Overview } from './achievements.ts';
+import { saveWornBadge, sourceLocks, visibleAchievements, waitForWear } from '../../../services/records/achievement-badges.ts';
+import { loadOverview, markSeen, type Overview } from './achievements.ts';
 
 export function useAchievements(closePanels: () => void) {
   const snapshot = ref<Overview | null>(null);
@@ -18,6 +19,11 @@ export function useAchievements(closePanels: () => void) {
   });
   const activeCode = ref('');
   const favorites = ref<string[]>([]);
+  const wornCode = computed(() => snapshot.value?.wornCode ?? null);
+  const savingWear = ref(false);
+  let wearVersion = 0;
+  let openWorn = false;
+  onLoad(options => { openWorn = options?.worn === '1'; });
   const loading = ref(false);
   const refreshing = ref(false);
   const syncing = ref(false);
@@ -44,6 +50,8 @@ export function useAchievements(closePanels: () => void) {
     announced.clear();
     error.value = '';
     favorites.value = [];
+    savingWear.value = false;
+    openWorn = false;
     owner.value = '';
     closePanels();
   }
@@ -58,6 +66,29 @@ export function useAchievements(closePanels: () => void) {
 
   function storageKey() {
     return 'aio-life-mobile.achievements.favorites.' + owner.value;
+  }
+  async function toggleWear() {
+    const item = selected.value;
+    if (savingWear.value || !item?.unlocked || item.lockedMenuPath || owner.value !== session.user?.id) return;
+    savingWear.value = true;
+    try {
+      const code = await scope.wait(saveWornBadge(owner.value, item, wornCode.value !== item.code));
+      wearVersion++;
+      if (snapshot.value) snapshot.value.wornCode = code;
+    } catch (e) {
+      if (e.name !== 'PageInactiveError') uni.showToast({ title: e.message || '佩戴保存失败，请重试', icon: 'none' });
+    } finally {
+      savingWear.value = false;
+    }
+  }
+
+  async function readSnapshot(v: number, refresh = false) {
+    const before = wearVersion;
+    const result = await scope.wait(loadOverview(refresh));
+    if (v !== revision) return;
+    // 回算、轮询的旧请求可更新进度，但不能撤销其间已保存的佩戴选择。
+    if (before !== wearVersion) result.wornCode = wornCode.value;
+    snapshot.value = result;
   }
   function toggleFavorite() {
     const item = selected.value;
@@ -104,9 +135,8 @@ export function useAchievements(closePanels: () => void) {
       poll = null;
       if (v !== revision) return;
       try {
-        const result = await scope.wait(loadOverview());
+        await readSnapshot(v);
         if (v !== revision) return;
-        snapshot.value = result;
         schedule(v, remaining - 1);
       } catch (e) {
         if (v === revision) {
@@ -133,15 +163,20 @@ export function useAchievements(closePanels: () => void) {
         favorites.value = Array.isArray(stored) ? stored.filter(id => typeof id === 'string') : [];
       } catch { favorites.value = []; }
       if (!overview.value) {
-        const cached = await scope.wait(loadOverview());
+        await scope.wait(waitForWear(user.id));
         if (v !== revision) return;
-        snapshot.value = cached;
+        await readSnapshot(v);
+        if (v !== revision) return;
+      }
+      if (openWorn) {
+        openWorn = false;
+        const worn = overview.value?.items.find(item => item.code === wornCode.value);
+        if (worn?.unlocked && !worn.lockedMenuPath) activeCode.value = worn.code;
       }
       if (v !== revision) return;
       if (unlockedSource || !overview.value?.refreshing) {
-        const update = await scope.wait(loadOverview(true));
+        await readSnapshot(v, true);
         if (v !== revision) return;
-        snapshot.value = update;
       }
       schedule(v);
     } catch (e) {
@@ -177,5 +212,5 @@ export function useAchievements(closePanels: () => void) {
     restoreSession();
     if (session.token) void load();
   });
-  return { overview, activeCode, selected, favorites, loading, refreshing, syncing, error, choose, load, toggleFavorite };
+  return { overview, activeCode, selected, favorites, wornCode, savingWear, loading, refreshing, syncing, error, choose, load, toggleFavorite, toggleWear };
 }

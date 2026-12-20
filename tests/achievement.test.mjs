@@ -5,27 +5,71 @@ import { transform } from 'esbuild';
 
 const src = await readFile(new URL('../src/pages/records/services/achievements.ts', import.meta.url), 'utf8');
 const { code } = await transform(src, { loader: 'ts', format: 'cjs' });
+const common = await readFile(new URL('../src/services/records/achievement-badges.ts', import.meta.url), 'utf8');
+const { code: sharedCode } = await transform(common, { loader: 'ts', format: 'cjs' });
 function client(items) {
+  const shared = { exports: {} };
   const module = { exports: {} };
   const calls = [];
+  let wornCode = null;
   const api = {
     apiUrl: path => '/api' + path,
     request: async (...args) => {
       calls.push(args);
-      return { items, updatedAt: null, failedSources: [], refreshing: false };
+      if (args[1] === 'PUT') {
+        const code = args[0].split('/')[2];
+        if (args[2].worn) wornCode = code;
+        else if (wornCode === code) wornCode = null;
+        return { wornCode };
+      }
+      return { items, wornCode, updatedAt: null, failedSources: [], refreshing: false };
     },
   };
+  new Function('module', 'require', sharedCode)(shared, id => {
+    assert.equal(id, '../api.ts');
+    return api;
+  });
   new Function('module', 'require', code)(module, id => {
+    if (id === '../../../services/records/achievement-badges.ts') return shared.exports;
     assert.equal(id, '../../../services/api.ts');
     return api;
   });
-  return { calls, ...module.exports };
+  return { calls, ...shared.exports, ...module.exports };
 }
 
 const base = {
   code: '01', category: '阅读', menuPaths: ['/record/read'], name: '初次翻阅', condition: '读完第 1 本书',
   target: 1, unit: '本', hidden: false, unlocked: false, unread: false, current: null,
 };
+
+test('佩戴读取账号快照，保留前导零，公开数量独立统计，锁定来源后隐藏挂件', async () => {
+  const first = { ...base, unlocked: true };
+  const hidden = { ...first, code: '163', hidden: true };
+  const unavailable = { ...first, code: '02', lockedMenuPath: '/record/read' };
+  const items = [first, hidden, unavailable, { ...base, code: '03' }];
+  const api = client(items);
+  const owner = '9223372036854775807';
+  const profile = async () => api.profileBadges(items, (await api.loadOverview()).wornCode);
+  assert.deepEqual(await profile(), { count: 1, worn: undefined });
+  await assert.rejects(api.saveWornBadge(owner, base, true));
+  await assert.rejects(api.saveWornBadge(owner, unavailable, true));
+  await api.saveWornBadge(owner, first, true);
+  assert.equal((await profile()).worn.code, '01');
+  await api.saveWornBadge(owner, hidden, true);
+  assert.deepEqual(await profile(), { count: 1, worn: hidden });
+  const locked = api.visibleAchievements(items, new Map([['/record/read', ['/record']]]), () => false);
+  assert.deepEqual(api.profileBadges(locked, '163'), { count: 0, worn: undefined });
+  await api.saveWornBadge(owner, hidden, false);
+  assert.deepEqual(await profile(), { count: 1, worn: undefined });
+  assert.deepEqual(api.calls.filter(call => call[1] === 'PUT'), [
+    ['/achievements/01/wear', 'PUT', { worn: true }],
+    ['/achievements/163/wear', 'PUT', { worn: true }],
+    ['/achievements/163/wear', 'PUT', { worn: false }],
+  ]);
+  for (const wornCode of ['02', '03', '99', 1, undefined]) {
+    assert.throws(() => api.parseOverview({ items, wornCode, failedSources: [], refreshing: false }), /佩戴数据异常/);
+  }
+});
 
 test('成就快照和刷新共用完整校验，已读按原始字符编号提交', async () => {
   const api = client([base]);

@@ -27,7 +27,8 @@ import { nextTick, computed, ref, watch } from 'vue'
 import PageHeader from '../../components/PageHeader.uvue'
 import { fetchUser, request } from '../../services/api.ts'
 import { nativeDestination } from '../../services/life-catalog.ts'
-import { menuVisuals, menuVisualState, normalizeMenuVisual } from '../../services/menu-visuals.ts'
+import { menuVisuals, menuVisualState } from '../../services/menu-visuals.ts'
+import { albumPath, champagneStar, useProfileBadges } from './profile-badges.ts'
 import { restoreSession, session } from '../../services/session.ts'
 import { rememberScanResult, clearScanResult } from '../../services/scan-camera.ts'
 // #ifndef WEB
@@ -40,14 +41,19 @@ const scanWithCamera = () => webCamera.value!.scan()
 // #endif
 
 const achievement = computed(() => {
-  const menu = menuVisualState.menus.find(item => item.path === '/profile/achievement')
+  const menu = menuVisualState.menus.find(item => item.path === albumPath)
   if (!menu || menuVisualState.bindingRequiredPaths.includes(menu.path)) return null
   return {
     title: menu.title || '成就图鉴',
     path: nativeDestination(menu.path),
-    ...normalizeMenuVisual(menu),
   }
 })
+
+const stars = { light: champagneStar(false), dark: champagneStar(true) }
+const visible = ref(false)
+const { badges, locked: albumLocked, failed: badgeError, load: loadBadges } = useProfileBadges(
+  () => visible.value && achievement.value && session.token ? session.user?.id || '' : '',
+)
 
 const shortcutLinks = [
   { title: '消息中心', path: '/pages/messages/index', icon: 'ant-design:message-outlined', message: true },
@@ -83,7 +89,7 @@ function scrollProfile(event: { detail: { scrollTop: number } }) {
   onTabScroll(event)
 }
 async function changeTheme() {
-  if (!visible || themeChanging.value) return
+  if (!visible.value || themeChanging.value) return
   const appearance = isDark.value ? 'light' : 'dark'
   const update = () => setThemeMode(appearance)
   themeChanging.value = true
@@ -130,7 +136,7 @@ async function pullRefresh() {
   await nextTick()
   try {
     if (loadTask) await loadTask
-    if (version === revision) await Promise.all([load(), menuVisuals.load(request, true)])
+    if (version === revision) await Promise.all([load(), menuVisuals.load(request, true), loadBadges()])
   } finally {
     if (version === revision) refreshing.value = false
   }
@@ -142,7 +148,6 @@ const unreadError = ref('')
 const unreadLoading = ref(false)
 const unreadLabel = computed(() => unreadCount.value > 99 ? '99+' : String(unreadCount.value))
 let loadTask: Promise<void> | null = null
-let visible = false
 let revision = 0
 function suspend() {
   // #ifdef WEB
@@ -165,7 +170,7 @@ watch(() => session.token, () => {
 }, { flush: 'sync' })
 const refreshOnShow = usePageRefresh(() => load(), { tab, loading: () => loading.value, error: () => errorText.value, keys: () => ['user', 'users', 'userbinds', 'message'] })
 onShow(() => {
-  visible = true
+  visible.value = true
   restoreSession()
   if (!session.token) {
     uni.reLaunch({ url: '/pages/login/index' })
@@ -176,16 +181,16 @@ onShow(() => {
   loadUnread()
 })
 onHide(() => {
-  visible = false
+  visible.value = false
   suspend()
 })
 onUnload(() => {
   scanUnloaded = true
-  visible = false
+  visible.value = false
   suspend()
 })
 function load() {
-  if (!visible || !session.token) return Promise.resolve()
+  if (!visible.value || !session.token) return Promise.resolve()
   if (loadTask) return loadTask
   const task = Promise.all([loadProfile(), loadUnread()]).then(() => {}).finally(() => {
     if (loadTask === task) loadTask = null
@@ -200,7 +205,7 @@ async function loadProfile() {
   try {
     await fetchUser()
   } catch (error) {
-    if (!visible || revision !== version || token !== session.token) return
+    if (!visible.value || revision !== version || token !== session.token) return
     if (error.name === 'SessionExpiredError') {
       uni.reLaunch({ url: '/pages/login/index' })
       return
@@ -211,17 +216,17 @@ async function loadProfile() {
   }
 }
 async function loadUnread() {
-  if (!visible || !session.token || unreadLoading.value) return
+  if (!visible.value || !session.token || unreadLoading.value) return
   const version = revision, token = session.token
   unreadLoading.value = true
   unreadError.value = ''
   try {
     const data = await request<{ count: number }>('/message/unread-count')
-    if (!visible || revision !== version || token !== session.token) return
+    if (!visible.value || revision !== version || token !== session.token) return
     if (!data || typeof data.count !== 'number' || !Number.isInteger(data.count) || data.count < 0 || data.count > 2147483647) throw new Error('未读消息数量异常，请重试')
     unreadCount.value = data.count
   } catch (reason) {
-    if (visible && revision === version && token === session.token) unreadError.value = reason.message || '未读消息加载失败'
+    if (visible.value && revision === version && token === session.token) unreadError.value = reason.message || '未读消息加载失败'
   } finally {
     if (revision === version) unreadLoading.value = false
   }
@@ -275,35 +280,43 @@ async function loadUnread() {
             >{{ errorText }}</text
           ><button hover-class="none" role="button" class="text-action" @click="load"><text :class="buttonLabelClasses(['text-action'])">重试账户信息</text></button></view
         >
-        <button hover-class="none" v-if="user" role="button" class="profile-card ui-pad-card" aria-label="编辑资料" @click="openPage('settings')">
-          <image
-            v-if="publicImageUrl(user.avatarUrl)"
-            class="profile-avatar"
-            :src="publicImageUrl(user.avatarUrl)"
-            mode="aspectFill"
-            :class="themeClass('profile-avatar', layer.appearance)"
-          />
-          <view
-            v-else
-            class="profile-avatar"
-            :class="themeClass('profile-avatar', layer.appearance)"
-            ><text class="avatar-letter" :class="themeClass('avatar-letter', layer.appearance)">{{
-              user.name.slice(0, 1)
-            }}</text></view
-          >
-          <view class="profile-details">
-          <text class="profile-name" :class="themeClass('profile-name', layer.appearance)">{{
-            user.name
-          }}</text>
-          <text
-            v-if="user.introduction"
-            class="profile-intro"
-            :class="themeClass('profile-intro', layer.appearance)"
-            >{{ user.introduction }}</text
-          >
+        <view v-if="user" class="profile-card ui-pad-card" @click="openPage('settings')">
+          <view class="profile-portrait">
+            <image v-if="publicImageUrl(user.avatarUrl)" class="profile-avatar"
+              :src="publicImageUrl(user.avatarUrl)" mode="aspectFill" :class="themeClass('profile-avatar', layer.appearance)" />
+            <view v-else class="profile-avatar" :class="themeClass('profile-avatar', layer.appearance)">
+              <text class="avatar-letter" :class="themeClass('avatar-letter', layer.appearance)">{{ user.name.slice(0, 1) }}</text>
+            </view>
+            <button v-if="achievement && badges?.image" class="profile-worn" hover-class="none" role="button"
+              aria-label="查看佩戴的徽章" @click.stop="openPage(achievement.path + '?worn=1')">
+              <image class="worn-art" :class="themeClass('worn-art', layer.appearance)" mode="aspectFit" :src="badges.image" />
+            </button>
           </view>
-          <AppIcon :appearance="layer.appearance" name="ant-design:right-outlined" :size="16" />
-        </button>
+          <view class="profile-details">
+            <view class="profile-identity">
+              <text class="profile-name" :max-lines="1" :class="themeClass('profile-name', layer.appearance)">{{ user.name }}</text>
+              <button v-if="achievement" hover-class="none" role="button" class="profile-achievement"
+                :aria-label="achievement.title" :aria-description="badges ? '已解锁 ' + badges.count : ''"
+                @click.stop="openPage(achievement.path)">
+                <image class="achievement-star" mode="aspectFit" :src="stars[layer.appearance]" aria-hidden="true" />
+                <AppIcon v-if="albumLocked" name="ant-design:lock-outlined" :size="14" :appearance="layer.appearance" />
+                <text v-else class="achievement-count" :class="themeClass('achievement-count', layer.appearance)">{{ badges?.count ?? '–' }}</text>
+              </button>
+              <button v-if="achievement && badgeError" hover-class="none" role="button" class="profile-icon-button profile-retry"
+                aria-label="重试加载成就数量" @click.stop="loadBadges()">
+                <AppIcon name="ant-design:reload-outlined" :size="16" :appearance="layer.appearance" />
+              </button>
+              <button v-else-if="!menuVisualState.ready && menuVisualState.error" hover-class="none" role="button"
+                class="profile-icon-button profile-retry" aria-label="重试加载菜单" @click.stop="menuVisuals.load(request)">
+                <AppIcon name="ant-design:reload-outlined" :size="16" :appearance="layer.appearance" />
+              </button>
+            </view>
+            <text v-if="user.introduction" class="profile-intro" :class="themeClass('profile-intro', layer.appearance)">{{ user.introduction }}</text>
+          </view>
+          <button hover-class="none" role="button" class="profile-icon-button profile-arrow" aria-label="编辑资料" @click.stop="openPage('settings')">
+            <AppIcon :appearance="layer.appearance" name="ant-design:right-outlined" :size="16" />
+          </button>
+        </view>
         <view
           v-else-if="loading"
           class="profile-loading"
@@ -323,19 +336,6 @@ async function loadUnread() {
           <button hover-class="none" role="button" class="text-action" aria-label="重试未读消息" :disabled="unreadLoading" @click="loadUnread"><text :class="buttonLabelClasses(['text-action'])">重试</text></button>
         </view>
         <view class="profile-menu ui-pad-card ui-mt-section" :class="themeClass('profile-menu', layer.appearance)">
-          <button v-if="achievement" hover-class="none" role="button" class="menu-row"
-            :aria-label="achievement.title" @click="openPage(achievement.path)">
-            <AppIcon :name="achievement.icon" :color="achievement.iconColor" :appearance="layer.appearance" />
-            <text class="menu-label" :class="themeClass('menu-label', layer.appearance)">{{ achievement.title }}</text>
-            <AppIcon :appearance="layer.appearance" name="ant-design:right-outlined" :size="16" />
-          </button>
-          <view v-else-if="!menuVisualState.ready && menuVisualState.loading" class="menu-row">
-            <ContentSkeleton variant="caption" label="正在加载菜单" />
-          </view>
-          <button v-else-if="!menuVisualState.ready && menuVisualState.error" hover-class="none"
-            role="button" class="menu-row" aria-label="重试加载菜单" @click="menuVisuals.load(request)">
-            <text class="error-text" :class="themeClass('error-text', layer.appearance)">菜单加载失败，点击重试</text>
-          </button>
           <button hover-class="none" role="button" class="menu-row" aria-label="账号与安全" @click="openPage('account-security')">
             <AppIcon :appearance="layer.appearance" name="mdi:shield-account-outline" /><text class="menu-label" :class="themeClass('menu-label', layer.appearance)">账号与安全</text><AppIcon :appearance="layer.appearance" name="ant-design:right-outlined" :size="16" />
           </button>
@@ -360,6 +360,7 @@ async function loadUnread() {
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/tab-bar' as tab;
 @include tab.page-frame;
 @include tab.page-inset;
@@ -434,7 +435,8 @@ async function loadUnread() {
 .shortcut-button,
 .menu-row,
 .profile-icon-button,
-.profile-card { @include borderless-button; }
+.profile-achievement,
+.profile-worn { @include borderless-button; }
 .profile-actions {
   display: flex;
   flex-direction: row;
@@ -459,6 +461,7 @@ async function loadUnread() {
   flex-direction: row;
   align-items: center;
   gap: $space-section;
+  box-sizing: border-box;
   width: 100%;
   min-height: $space-controlMin;
   margin: 0;
@@ -475,6 +478,60 @@ async function loadUnread() {
   gap: $space-detail;
   align-items: flex-start;
 }
+.profile-arrow {
+  margin-left: -$space-section;
+  margin-right: -$space-section;
+}
+.profile-identity {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  width: 100%;
+  gap: $space-inline;
+}
+.profile-achievement,
+.profile-worn {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-shrink: 0;
+  min-width: $space-controlMin;
+  height: $space-controlMin;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  @include button-background(transparent);
+}
+.profile-achievement {
+  justify-content: flex-start;
+  gap: $space-detail;
+}
+.profile-achievement, .profile-retry {
+  margin-top: -$space-inline;
+  margin-bottom: -$space-inline;
+}
+.achievement-star { width: 21px; height: 21px; }
+.achievement-count { @include type-style('body-strong'); color: #6d522f; }
+.achievement-count-dark { color: #ecd7b8; }
+.profile-portrait {
+  position: relative;
+  flex-shrink: 0;
+  overflow: visible;
+}
+.profile-worn {
+  position: absolute;
+  right: -$space-section;
+  bottom: -$space-section;
+  justify-content: center;
+}
+.worn-art {
+  width: 32px;
+  height: 32px;
+  border-radius: 18px;
+  border: $space-micro solid $theme-page-light;
+  background-color: $theme-page-light;
+}
+.worn-art-dark { border-color: $theme-page-dark; background-color: $theme-page-dark; }
 .profile-avatar {
   flex-shrink: 0;
   height: 72px;
@@ -491,14 +548,16 @@ async function loadUnread() {
 }
 .profile-name {
   @include type-style('heading');
-
+  min-width: 0;
+  flex-shrink: 1;
+  @include clamp-text(1);
   color: #27272a;
 
 }
 .profile-intro {
   @include type-style('label');
   color: #71717a;
-
+  width: 100%;
   text-align: left;
   word-break: break-all;
 }

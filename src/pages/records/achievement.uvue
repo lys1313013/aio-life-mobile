@@ -26,7 +26,7 @@ const draft = ref({ ...defaults });
 const statuses = ['全部状态', '已解锁', '未解锁', '已收藏'];
 const pageSize = 30;
 const limit = ref(pageSize);
-const { overview, loading, refreshing, error, syncing, selected, activeCode, favorites, load, choose, toggleFavorite } =
+const { overview, loading, refreshing, error, syncing, selected, activeCode, favorites, wornCode, savingWear, load, choose, toggleFavorite, toggleWear } =
   useAchievements(() => {
     filtersOpen.value = false;
     filter.value = { ...defaults };
@@ -188,7 +188,7 @@ function more() {
       </FilterSheet>
       <ModalMotion>
         <AchievementDetail v-if="selected && !selected.lockedMenuPath" ref="detail" :key="activeCode"
-          :item="selected" :origin="origin"
+          :item="selected" :origin="origin" :worn="wornCode === activeCode" :saving-wear="savingWear" @wear="toggleWear"
           @lift="lifted = origin?.artId || ''" @close="activeCode = ''">
           <template v-if="selected.unlocked" #actions>
             <MobileButton :label="favorite ? '取消收藏' : '收藏'" variant="ghost" appearance="dark"

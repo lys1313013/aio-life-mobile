@@ -9,11 +9,11 @@ import { badgeSquare, measureBadge, reducedBadgeMotion, type BadgeOrigin } from 
 import spacing from '../../../styles/spacing.json';
 import { useWindowResize } from '../../../services/window-resize.ts';
 
-const props = defineProps<{ item: Achievement; origin?: BadgeOrigin | null }>();
+const props = defineProps<{ item: Achievement; origin?: BadgeOrigin | null; worn: boolean; savingWear: boolean }>();
 const name = computed(() => titleOf(props.item));
 const src = computed(() => badgeUrl(props.item));
 const dim = computed(() => !props.item.unlocked);
-const emit = defineEmits(['close', 'lift']);
+const emit = defineEmits(['close', 'lift', 'wear']);
 const instance = getCurrentInstance();
 const enterMs = 880;
 const returnMs = 760;
@@ -170,6 +170,10 @@ onUnmounted(() => {
         <text class="copy-line condition" :class="{ 'copy-wait': copyHidden }">{{ item.condition }}</text>
         <text class="copy-line detail-progress" :class="{ 'copy-wait': copyHidden }">{{ item.hidden ? '隐藏成就 · ' : '' }}{{ progressText(item) }}</text>
         <text v-if="item.trackingSince" class="copy-line detail-progress" :class="{ 'copy-wait': copyHidden }">{{ item.trackingSince }} 起统计</text>
+        <view v-if="item.unlocked" class="copy-line wear-action" :class="{ 'copy-wait': copyHidden }">
+          <MobileButton :label="worn ? '摘下' : '佩戴'" variant="quiet" pill appearance="dark"
+            :loading="savingWear" :interaction-locked="copyHidden" @click="emit('wear')" />
+        </view>
       </view>
     </view>
     <template #overlay>
@@ -236,6 +240,7 @@ onUnmounted(() => {
 .detail-name { @include type-style('heading'); color: $theme-surface-light; transition-delay: 580ms; }
 .condition { @include type-style('body'); color: $theme-surface-light; transition-delay: 660ms; }
 .detail-progress { @include type-style('label'); color: rgba($theme-surface-light, .82); transition-delay: 740ms; }
+.wear-action { transition-delay: 740ms; }
 // 关闭时取消各行等待，从当前透明度和位置一起退场，给返程留出空间。
 .copy-wait {
   opacity: 0;
