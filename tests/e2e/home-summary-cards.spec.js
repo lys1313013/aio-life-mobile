@@ -179,7 +179,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     const output = path.join(__dirname, '../../artifacts/home-device'); fs.mkdirSync(output, { recursive: true });
     await page.screenshot({ path: path.join(output, `editor-${width}-${theme}.png`) });
     await expect(editor.getByRole('switch', { name: '固定到首页' })).toHaveAttribute('aria-checked', 'true');
-    const hearts = editor.getByRole('button', { name: '喜爱度 3 颗红心' });
+    const hearts = editor.getByRole('button', { name: '喜欢 3 颗红心' });
     await expect(hearts).toHaveAttribute('aria-pressed', 'true');
     await hearts.click();
     await editor.getByRole('textbox', { name: '名称', exact: true }).fill('设备已修改');

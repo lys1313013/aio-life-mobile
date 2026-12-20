@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import AppIcon from '../../components/AppIcon.uvue'
+import RatingHearts from '../../components/RatingHearts.uvue'
 import { themePalette } from '../../services/theme.ts'
 defineProps<{ isPinned?: number; rating?: number }>()
 </script>
@@ -8,12 +9,10 @@ defineProps<{ isPinned?: number; rating?: number }>()
     <view v-if="isPinned === 1" role="img" aria-label="已固定到首页">
       <AppIcon name="ant-design:pushpin-filled" :size="16" :color="themePalette().accentColor" />
     </view>
-    <text v-if="rating > 0" class="preference-hearts" :aria-label="'喜爱度 ' + rating + ' 颗红心'">{{ '♥♥♥♥♥'.slice(0, rating) }}</text>
+    <RatingHearts v-if="rating > 0" :rating="rating" />
   </view>
 </template>
 <style scoped lang="scss">
-@use '../../styles/typography' as *;
 @use '../../styles/spacing-tokens' as *;
 .preference-status { flex-direction: row; align-items: center; gap: $space-detail; }
-.preference-hearts { @include type-style('body'); color: #ef334e; }
 </style>

@@ -1,0 +1,23 @@
+<script setup lang="ts">
+import AppIcon from './AppIcon.uvue'
+
+defineProps<{ rating: number }>()
+</script>
+
+<template>
+  <view class="rating-hearts" role="img" :aria-label="'喜欢 ' + rating + ' 颗红心'">
+    <AppIcon v-for="n in rating" :key="n" name="aio:heart-filled" color="#ef334e" :size="14" />
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../styles/typography' as *;
+@use '../styles/spacing-tokens' as *;
+.rating-hearts {
+  flex-direction: row;
+  align-items: center;
+  flex-shrink: 0;
+  gap: $space-tight;
+  height: type-line('body');
+}
+</style>

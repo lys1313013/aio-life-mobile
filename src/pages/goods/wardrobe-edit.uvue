@@ -282,7 +282,7 @@ function chooseCategory(categoryId: string) {
           <FormSkeleton :rows="['pair', 'choices', 'pair']" :actions="false" label="正在加载衣物属性" />
         </view>
       </view>
-      <FormSkeleton :rows="['choices', 'pair', 'textarea-regular']" :actions="false" label="正在加载状态、喜爱度和备注" />
+      <FormSkeleton :rows="['choices', 'pair', 'textarea-regular']" :actions="false" label="正在加载状态、喜欢和备注" />
     </template>
 
     <template v-if="form">

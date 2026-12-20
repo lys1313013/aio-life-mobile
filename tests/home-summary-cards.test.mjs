@@ -79,7 +79,7 @@ test('北京年月边界按范围计算，全部范围不随日历变化', async
   assert.equal(summaryPeriodKey('all', new Date('2026-12-31T16:00:00Z')), 'all')
 })
 
-test('固定的衣物和设备保留全部条目与喜爱度，视频仍限制三条', () => {
+test('固定的衣物和设备保留全部条目和「喜欢」评分，视频仍限制三条', () => {
   const items = Array.from({ length: 5 }, (_, i) => ({ id: String(i), rating: 5 - i }))
   for (const key of ['device', 'wardrobe']) {
     assert.deepEqual(readSummary(key, { items: [...items, items[0]] }).items, items)

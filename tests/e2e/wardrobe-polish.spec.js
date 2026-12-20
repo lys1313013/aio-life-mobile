@@ -112,7 +112,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await waitForMotion(page);
     await expect(dialog.getByRole('button', { name: '使用中' })).toHaveAttribute('aria-pressed', 'true');
     await dialog.getByRole('button', { name: '吃灰中' }).click();
-    await dialog.getByRole('button', { name: '喜爱度 4 颗红心' }).click();
+    await dialog.getByRole('button', { name: '喜欢 4 颗红心' }).click();
     await dialog.getByRole('switch', { name: '固定到首页' }).click();
     await shot(page, `${width}-${theme}-edit`);
     await dialog.locator('[aria-label="名称"] input').fill('优化后衬衫');

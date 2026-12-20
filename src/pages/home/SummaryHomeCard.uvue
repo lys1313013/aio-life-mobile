@@ -5,6 +5,7 @@ import DashboardSection from '../../components/DashboardSection.uvue'
 import DashboardAction from '../../components/DashboardAction.uvue'
 import SummaryCover from './SummaryCover.uvue'
 import LoadingIndicator from '../../components/LoadingIndicator.uvue'
+import RatingHearts from '../../components/RatingHearts.uvue'
 import { request } from '../../services/api.ts'
 import { session } from '../../services/session.ts'
 import { isDark } from '../../services/theme.ts'
@@ -123,7 +124,7 @@ function resume(row) { if (props.active && !props.refreshDisabled && !state.lock
           <button hover-class="none" class="summary-entry" role="button" :aria-label="(kind === 'video' && row.resumeUrl ? '继续观看' : '查看') + (row.title || row.name || '未命名')" @click.stop="kind === 'video' && row.resumeUrl ? resume(row) : navigate(row.id)">
             <text class="summary-title" :class="{ 'summary-text-dark': isDark }">{{ row.title || row.name || '未命名' }}</text><text class="summary-caption" :class="{ 'summary-caption-dark': isDark }">{{ summaryCaption(kind, row) }}</text>
           </button>
-          <text v-if="pinnedOnly && row.rating > 0" class="summary-rating" :aria-label="'喜爱度 ' + row.rating + ' 颗红心'">{{ '♥♥♥♥♥'.slice(0, row.rating) }}</text>
+          <RatingHearts v-if="pinnedOnly && row.rating > 0" :rating="row.rating" />
         </view>
       </scroll-view>
     </DashboardSection>
@@ -138,7 +139,6 @@ function resume(row) { if (props.active && !props.refreshDisabled && !state.lock
 .summary-list { width: 100%; }
 .summary-list-fixed { flex: 1; min-height: 0; }
 .summary-list-limited { max-height: 192px; }
-.summary-rating { @include type-style('body'); color: #ef334e; flex-shrink: 0; }
 .summary-row { gap: $space-inline; display: flex; flex-direction: row; align-items: center; min-height: 64px; }
 .summary-entry { min-height: 64px; min-width: 0; flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: $space-detail; padding: $space-inline 0; margin: 0; border: 0; background: transparent; text-align: left; }
 .summary-title { @include type-style('body'); color: #27272a; overflow: hidden; text-overflow: ellipsis; width: 100%; white-space: nowrap; }

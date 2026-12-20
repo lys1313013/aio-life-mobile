@@ -42,6 +42,18 @@ for (const prefix of ['ant-design', 'lucide']) {
     icons[name] = { body: icon.body, width: icon.width || collection.width || 24, height: icon.height || collection.height || 24 }
   }
 }
+// 喜爱度展示和编辑共用圆润心形，未选中时只描边。
+const ratingHeart = 'M12 21.5C10.9 21.5 1.3 14.4 1.3 8.3C1.3 2 8.9 0.1 12 5C15.1 0.1 22.7 2 22.7 8.3C22.7 14.4 13.1 21.5 12 21.5Z'
+icons['aio:heart-filled'] = {
+  width: 24,
+  height: 24,
+  body: `<path fill="currentColor" d="${ratingHeart}"/>`,
+}
+icons['aio:heart-outlined'] = {
+  width: 24,
+  height: 24,
+  body: `<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="${ratingHeart}"/>`,
+}
 // 移动端自绘的方框编辑图标，20px 显示时框线中心位于 2.5px 和 17.5px。
 icons['aio:edit-square'] = {
   width: 24,
