@@ -14,6 +14,8 @@ import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
 import RecordEditPage from '../../components/RecordEditPage.uvue';
 import WardrobePhotoCrop from './WardrobePhotoCrop.uvue';
+import WardrobePhotoViewer from './WardrobePhotoViewer.uvue';
+import { usePhotoPreview } from './services/wardrobe/photo-preview.ts';
 import { renderPhoto, prepareCrop, releasePhoto, useDraftPhoto, type Placement } from './services/wardrobe/photo.ts';
 import { fileSelectionError } from '../../services/native-files.ts';
 import { isRequired } from '../../services/form-required.ts';
@@ -46,6 +48,7 @@ watch(() => session.token, () => { listFileId.value = ''; form.value = null; cat
 const { source: remoteSource, loading: photoPending, failed: photoError, load: loadPhoto, imageLoad, imageError } =
   useImageSource(() => ({ fileId: form.value ? form.value.fileId : listFileId.value }));
 const photoSource = computed(() => photo.value?.path || remoteSource.value);
+const { preview, viewer, liftedPhoto, openPhoto, clearPreview, backFromPhoto } = usePhotoPreview();
 const categoryName = computed(() => {
   const category = categories.value.find(row => row.id === form.value?.categoryId);
   return category ? categoryPath(category, categories.value) : '未分类';
@@ -56,6 +59,7 @@ function finish() { leaveRecordEditor('/pages/goods/wardrobe'); }
 function cancel() { if (!busy.value && !photoBusy.value) finish(); }
 onBackPress(event => {
   if (event.from !== 'backbutton') return false;
+  if (backFromPhoto()) return true;
   if (cropSource.value) { if (!preparing.value) closeCrop(); return true; }
   if (choosingCategory.value) { choosingCategory.value = false; return true; }
   return busy.value || preparing.value;
@@ -115,9 +119,6 @@ function toggleSeason(value) {
     : [...form.value.season, value];
 }
 
-function preview() {
-  if (!photoBusy.value && photoSource.value && !photoError.value) uni.previewImage({ urls: [photoSource.value] });
-}
 // 相册和相机会暂时隐藏应用。只保留选图，等原页面恢复并完成权限检查后再发请求。
 function topPage() { return getCurrentPages().slice(-1)[0]; }
 let visible = true, savedWhileHidden = false;
@@ -300,8 +301,9 @@ function chooseCategory(categoryId: string) {
               </view>
             </button>
             <view v-else class="photo-frame" :class="themeClass('photo-frame')">
-              <button v-if="photoSource && !photoError" hover-class="none" class="photo-button photo-preview"
-                role="button" aria-label="预览衣物照片" :disabled="photoBusy || photoPending" @click="preview">
+              <button v-if="photoSource && !photoError" id="wardrobe-edit-photo" hover-class="none" class="photo-button photo-preview"
+                :class="{ 'photo-lifted': !!liftedPhoto }" role="button" aria-label="预览衣物照片" aria-haspopup="dialog"
+                :disabled="photoBusy || photoPending" @click="openPhoto(photoSource, form.name, 'wardrobe-edit-photo')">
                 <image class="photo-image" :src="photoSource" mode="aspectFit" @load="imageLoad" @error="imageError" />
               </button>
               <ImagePlaceholder v-if="photoPending || photoError" :loading="photoPending" :failed="photoError"
@@ -385,6 +387,9 @@ function chooseCategory(categoryId: string) {
     </template>
 
     <template #overlay>
+      <ModalMotion>
+        <WardrobePhotoViewer v-if="preview" ref="viewer" :photo="preview" @lift="liftedPhoto = $event" @close="clearPreview" />
+      </ModalMotion>
       <ModalMotion>
         <WardrobePhotoCrop v-if="form && cropSource" :source="cropSource" :busy="preparing"
           :allow-original="cropSource !== photoSource" :error="cropError" @close="closeCrop" @confirm="confirmCrop" @original="confirmCrop()" />
@@ -479,6 +484,7 @@ function chooseCategory(categoryId: string) {
 .photo-label { @include type-style('label-strong'); color: $theme-accent-light; }
 .photo-label-dark { color: $theme-accent-dark; }
 .photo-preview, .photo-image { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+.photo-lifted { opacity: 0; }
 .photo-overlay {
   position: absolute;
   top: 0;

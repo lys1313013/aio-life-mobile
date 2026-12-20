@@ -1,0 +1,206 @@
+<script setup lang="ts">
+import { computed, getCurrentInstance, onUnmounted, ref } from 'vue';
+import AdaptiveModal from '../../components/AdaptiveModal.uvue';
+import { navigationLayout, readNavigationCapsule, weixinWindowBottom } from '../../services/navigation-layout.ts';
+import { useWindowResize } from '../../services/window-resize.ts';
+import { themeClass } from '../../services/theme.ts';
+import spacing from '../../styles/spacing.json';
+import { fitPhoto, thumbnailPose, type Pose } from './services/wardrobe/photo-geometry.ts';
+import { usePhotoGestures } from './services/wardrobe/photo-gestures.ts';
+import type { PhotoPreview } from './services/wardrobe/photo-preview.ts';
+
+const props = defineProps<{ photo: PhotoPreview }>();
+const emit = defineEmits(['close', 'lift']);
+const instance = getCurrentInstance();
+const enterMs = 310, returnMs = 250, settleMs = 220;
+let reduced = false;
+// #ifdef WEB
+reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+// #endif
+
+function layout() {
+  const info = uni.getWindowInfo();
+  const { windowHeight: height, windowWidth: width, safeAreaInsets: safe } = info;
+  const nav = navigationLayout(info, readNavigationCapsule(), spacing, true);
+  const top = Math.max(nav.statusBarHeight, safe?.top || 0);
+  const left = (safe?.left || 0) + spacing.page;
+  const right = (safe?.right || 0) + spacing.page;
+  const available = width - left - right;
+  const maxWidth = Math.min(available, spacing.contentMax);
+  let bottom = safe?.bottom || 0;
+  // #ifdef MP-WEIXIN
+  bottom = weixinWindowBottom(info) ?? bottom;
+  // #endif
+  const photoTop = top + Math.max(nav.navigationHeight, spacing.page);
+  return {
+    viewport: { width, height },
+    area: { left: left + (available - maxWidth) / 2, top: photoTop, width: maxWidth,
+      height: Math.max(1, height - photoTop - bottom - spacing.page) },
+  };
+}
+const frame = ref(layout());
+const ratio = ref(1);
+const box = computed(() => fitPhoto(frame.value.area, ratio.value));
+const origin = ref<Pose | null>(null);
+type Phase = 'loading' | 'ready' | 'open' | 'returning' | 'fading';
+const phase = ref<Phase>('loading');
+const shown = computed(() => phase.value === 'open');
+const closing = ref(false);
+let disposed = false;
+let finishTimer: ReturnType<typeof setTimeout> | undefined;
+const { pose, pull, tracking, reset, toggleZoom, begin, move, end, click, cancelTap } =
+  usePhotoGestures(() => box.value, () => frame.value.viewport, () => shown.value && !closing.value, close);
+const zoomed = computed(() => pose.value.scale > 1);
+const duration = computed(() => {
+  if (reduced || tracking.value || phase.value === 'ready' || phase.value === 'loading') return 0;
+  if (phase.value === 'returning') return returnMs;
+  if (phase.value === 'fading') return 160;
+  return origin.value ? enterMs : settleMs;
+});
+const picture = computed(() => {
+  const { width, height, left, top } = box.value;
+  const { x, y, scale } = (phase.value === 'ready' || phase.value === 'returning') && origin.value
+    ? origin.value : pose.value;
+  return {
+    left: left + 'px', top: top + 'px', width: width + 'px', height: height + 'px',
+    transform: `translate(${x}px, ${y}px) scale(${scale})`,
+    opacity: phase.value === 'loading' || phase.value === 'fading' || (phase.value === 'ready' && !origin.value) ? 0 : 1,
+    transitionDuration: duration.value + 'ms',
+  };
+});
+const shade = computed(() => {
+  const strength = shown.value ? 1 - pull.value * .78 : 0;
+  const transitionDuration = Math.min(duration.value, 230) + 'ms';
+  // 滤镜层自身改变 opacity 会使部分 WebView 在过渡中停止模糊，着色层单独渐隐。
+  const filter: Record<string, string> = { transitionDuration };
+  // #ifdef WEB || MP-WEIXIN
+  const blur = shown.value ? Math.max(0, 1 - pull.value * 2) : 0;
+  filter.backdropFilter = 'blur(' + (blur * 4) + 'px)';
+  filter.WebkitBackdropFilter = filter.backdropFilter;
+  // #endif
+  return { filter, tint: { opacity: strength, transitionDuration } };
+});
+
+const initialOrigin = reduced ? null : props.photo.locate();
+async function loaded(event: any) {
+  if (phase.value !== 'loading') return;
+  const { width, height } = event.detail;
+  if (!(width > 0 && height > 0)) return failed();
+  ratio.value = width / height;
+  const rect = await initialOrigin;
+  if (disposed || closing.value) return;
+  origin.value = thumbnailPose(rect, box.value, frame.value.viewport);
+  if (reduced) { phase.value = 'open'; return; }
+  // 待同一份本地照片解码后再接替卡片，先提交原位这一帧，再启动缩放。
+  phase.value = 'ready';
+  await instance?.proxy?.$nextTick();
+  if (disposed || closing.value) return;
+  uni.createSelectorQuery().in(instance?.proxy).select('.viewer-picture').boundingClientRect(() => {
+    if (disposed || closing.value) return;
+    if (origin.value) emit('lift', props.photo.originId);
+    phase.value = 'open';
+  }).exec();
+}
+function failed() {
+  if (disposed || closing.value) return;
+  uni.showToast({ title: '无法预览照片，请重试', icon: 'none' });
+  emit('close');
+}
+function finish() {
+  if (finishTimer) clearTimeout(finishTimer);
+  if (!disposed) emit('close');
+}
+function motionEnded() {
+  if (phase.value === 'returning' || phase.value === 'fading') finish();
+  else if (shown.value && !closing.value) origin.value = null;
+}
+async function close() {
+  if (disposed || closing.value) return;
+  closing.value = true;
+  cancelTap();
+  if (reduced || !shown.value) return finish();
+  const rect = await props.photo.locate();
+  if (disposed) return;
+  origin.value = thumbnailPose(rect, box.value, frame.value.viewport);
+  phase.value = origin.value ? 'returning' : 'fading';
+  // 两端重合或渲染器不派发 transitionend 时也能解除滚动锁。
+  finishTimer = setTimeout(finish, duration.value + 80);
+}
+defineExpose({ close });
+
+useWindowResize(() => {
+  if (closing.value) return finish();
+  frame.value = layout();
+  reset();
+});
+onUnmounted(() => {
+  disposed = true;
+  if (finishTimer) clearTimeout(finishTimer);
+});
+</script>
+
+<template>
+  <AdaptiveModal lightbox fill :opening-motion="false" :label="(photo.name || '衣物') + '照片'"
+    aria-description="轻点或下拉关闭，双击或双指缩放" @keydown.space.prevent="toggleZoom()" @close="close">
+    <template #backdrop>
+      <view class="viewer-shade" :style="shade.filter" aria-hidden="true">
+        <view class="viewer-tint" :class="themeClass('viewer-tint')" :style="shade.tint" />
+      </view>
+    </template>
+    <template #overlay>
+      <view class="viewer-stage" :class="{ 'viewer-zoomed': zoomed }" @click.stop="shown ? click($event) : close()"
+        @touchstart.stop="begin" @touchmove.stop.prevent="move" @touchend.stop="end" @touchcancel.stop="end($event, true)"
+        @mousedown.prevent="begin" @mousemove="move" @mouseup="end" @mouseleave="end($event, true)">
+        <view class="viewer-picture" :style="picture" :class="{ 'viewer-raised': shown, 'viewer-return': phase === 'returning' }"
+          @transitionend.self="motionEnded">
+          <image class="viewer-image" :src="photo.source" mode="aspectFit" :aria-label="photo.name || '衣物'"
+            @load="loaded" @error="failed" />
+        </view>
+      </view>
+    </template>
+  </AdaptiveModal>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/theme-tokens' as *;
+
+.viewer-shade, .viewer-tint, .viewer-stage { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+.viewer-shade {
+  /* #ifdef WEB || MP-WEIXIN */
+  transition-property: backdrop-filter, -webkit-backdrop-filter;
+  transition-timing-function: ease-out;
+  /* #endif */
+}
+.viewer-tint {
+  // 保留衣橱的轮廓，不支持背景模糊时也能透出原页面。
+  background-color: rgba(18, 24, 38, .28);
+  transition-property: opacity;
+  transition-timing-function: ease-out;
+}
+.viewer-tint-dark { background-color: rgba(0, 0, 0, .48); }
+.viewer-stage {
+  overflow: hidden;
+  /* #ifdef WEB */
+  touch-action: none;
+  user-select: none;
+  cursor: zoom-out;
+  /* #endif */
+}
+/* #ifdef WEB */
+.viewer-zoomed { cursor: grab; }
+/* #endif */
+.viewer-picture {
+  position: absolute;
+  overflow: hidden;
+  border-radius: 20px;
+  pointer-events: none;
+  background-color: $theme-surface-light;
+  transition-property: transform, opacity;
+  transition-timing-function: cubic-bezier(.22, .78, .2, 1);
+}
+/* #ifdef WEB || MP-WEIXIN */
+.viewer-raised { box-shadow: 0 10px 32px -10px rgba(22, 30, 50, .16), 0 1px 6px rgba(13, 21, 40, .035); }
+/* #endif */
+.viewer-return { transition-timing-function: cubic-bezier(.3, 0, .24, 1); }
+.viewer-image { width: 100%; height: 100%; }
+</style>

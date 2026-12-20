@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { transformSync } from 'esbuild';
-import { computed, effectScope, nextTick, reactive, ref, watch } from 'vue';
+import { computed, effectScope, nextTick, reactive, ref, shallowRef, watch } from 'vue';
 
 const require = createRequire(import.meta.url);
 const { preprocess } = require('@dcloudio/uni-cli-shared/lib/preprocess');
@@ -33,7 +33,7 @@ async function fixture(t, editing = false, fields = {}) {
   const row = { id: '9223372036854775807', name: '模拟衬衣', fileId: oldId, ...fields };
   const access = { expired: false, write: null };
   const env = {
-    computed, ref, watch, nextTick, session, getCurrentInstance: () => ({ uid: 9 }), getCurrentPages: () => pages,
+    computed, ref, shallowRef, watch, nextTick, session, getCurrentInstance: () => ({ uid: 9 }), getCurrentPages: () => pages,
     currentPageAccess: () => access, unlockNavigationRevision: () => 0,
     onShow: fn => hooks.show.push(fn), onHide: fn => hooks.hide.push(fn),
     onLoad: fn => fn(editing ? { id: row.id } : {}), onBackPress() {},
@@ -72,13 +72,14 @@ async function fixture(t, editing = false, fields = {}) {
   load('services/use-image-source.ts', env, 'useImageSource');
   load('services/records/page-scope.ts', env, 'createRecordScope');
   load('pages/goods/services/wardrobe/photo.ts', env, 'renderPhoto, prepareCrop, releasePhoto, useDraftPhoto, placePhoto');
+  load('pages/goods/services/wardrobe/photo-preview.ts', env, 'usePhotoPreview');
   const wardrobe = { ...env };
   load('services/api-payload.ts', wardrobe, 'changedFields');
   load('pages/goods/services/wardrobe/contract.ts', wardrobe, 'seasons, itemPayload, flattenCategories, id');
   load('pages/goods/services/wardrobe/index.ts', wardrobe, 'itemDetail, fetchWardrobeCategories, saveItem');
   const { itemDetail, itemPayload, fetchWardrobeCategories, saveItem } = wardrobe;
   Object.assign(env, { itemDetail, itemPayload, fetchWardrobeCategories, saveItem });
-  effects.run(() => load('pages/goods/wardrobe-edit.uvue', env, 'form, formError, preparing, upload, save, photo, retryUpload, removePhoto, photoSource, confirmCrop, closeCrop, cropSource, cropError'));
+  effects.run(() => load('pages/goods/wardrobe-edit.uvue', env, 'form, formError, preparing, upload, save, photo, retryUpload, removePhoto, photoSource, confirmCrop, closeCrop, cropSource, cropError, openPhoto, preview, liftedPhoto, backFromPhoto'));
   fire('show'); await tick();
   env.form.value.name = '未保存的衣名';
   const path = 'wxfile://tmp/fixture.jpg';
@@ -87,6 +88,27 @@ async function fixture(t, editing = false, fields = {}) {
   const confirm = () => env.confirmCrop(env.placePhoto(1, 1, 0, 0));
   return { ...env, confirm, temporary, removed, fire, pages, choices, uploads, writes, previews, select, succeed, access, path };
 }
+
+test('衣橱照片预览仅打开一份，返回、隐藏和换账号均清除预览', async t => {
+  const f = await fixture(t, true);
+  const open = () => f.openPhoto(f.photoSource.value, f.form.value.name, 'wardrobe-edit-photo');
+  open();
+  f.openPhoto('other.jpg', '另一件', 'other');
+  assert.equal(f.preview.value.source, f.photoSource.value);
+  assert.equal(f.backFromPhoto(), true);
+  assert.equal(f.backFromPhoto(), false);
+  open();
+  f.liftedPhoto.value = f.preview.value.originId;
+  f.fire('hide');
+  assert.equal(f.preview.value, null);
+  assert.equal(f.liftedPhoto.value, '');
+  f.fire('show');
+  open();
+  assert.ok(f.preview.value);
+  f.session.token = '';
+  assert.equal(f.preview.value, null);
+  assert.equal(f.previews.length, 1);
+});
 
 test('只保存首次清空的字段和显式零值，失败重试不回填旧字段', async t => {
   const f = await fixture(t, true, {

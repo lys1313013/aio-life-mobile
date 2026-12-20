@@ -5,15 +5,16 @@ import { themeClass } from '../../services/theme.ts';
 import { useImageSource } from '../../services/use-image-source.ts';
 
 const props = defineProps<{ fileId?: string; name?: string; placeholder?: boolean }>();
+const emit = defineEmits<{ preview: [source: string] }>();
 const { source, loading, failed, load, imageLoad, imageError } = useImageSource(() => ({ fileId: props.fileId }));
-function preview() {
-  if (source.value) uni.previewImage({ urls: [source.value] });
-}
 </script>
 <template>
   <view class="item-photo goods-media" :class="[themeClass('goods-media'), { 'goods-media-loaded': source && !loading && !failed }]">
-    <image v-if="source && !failed" :key="source" class="item-image" :src="source" mode="aspectFit"
-      :aria-label="name + '照片'" @load="imageLoad" @error="imageError" @click="preview" />
+    <button v-if="source && !failed" class="item-preview" hover-class="none" role="button"
+      :aria-label="'预览' + name + '照片'" aria-haspopup="dialog" :disabled="loading" @click="emit('preview', source)">
+      <image :key="source" class="item-image" :src="source" mode="aspectFit" aria-hidden="true"
+        @load="imageLoad" @error="imageError" />
+    </button>
     <ImagePlaceholder v-if="placeholder || loading || !source || failed" :class="{ 'goods-image-skeleton': placeholder || loading }"
       :loading="placeholder || loading" :failed="failed" label="正在加载衣物照片" retry-label="重试衣物照片" retry-variant="quiet" @retry="load">
       <template #failed><AppIcon name="ant-design:skin-outlined" :size="36" color="#8b8f99" /></template>
@@ -22,6 +23,7 @@ function preview() {
   </view>
 </template>
 <style scoped lang="scss">
+@use '../../styles/platform' as *;
 @use "./goods-media";
 .item-photo {
   width: 100%;
@@ -34,7 +36,15 @@ function preview() {
   height: 160px;
   /* #endif */
 }
-.item-image {
+.item-preview {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.item-preview, .item-image {
   position: absolute;
   top: 0;
   left: 0;

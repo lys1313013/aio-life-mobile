@@ -6,8 +6,10 @@ import { usePageRefresh } from '../../services/page-refresh.ts'
 import { appTextColor } from '../../services/app-layout.ts'
 
 import WardrobePhoto from './WardrobePhoto.uvue';
+import WardrobePhotoViewer from './WardrobePhotoViewer.uvue';
+import { usePhotoPreview } from './services/wardrobe/photo-preview.ts';
 import { computed, ref, onUnmounted, watch } from 'vue';
-import { onShow, onHide } from '@dcloudio/uni-app';
+import { onShow, onHide, onBackPress } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import CategoryTabs from '../../components/CategoryTabs.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
@@ -26,6 +28,8 @@ import { session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
 const searchOpen = ref(false);
 const { needsFloatingActionInset } = useGoodsGrid();
+const { preview, viewer, liftedPhoto, openPhoto, clearPreview, backFromPhoto } = usePhotoPreview();
+onBackPress(event => event.from === 'backbutton' && backFromPhoto());
 
 const items = ref<any[]>([]),
   categories = ref<any[]>([]),
@@ -116,7 +120,7 @@ function edit(row = null) {
 }
 </script>
 <template>
-  <MobilePage :reserve-for-floating-action="needsFloatingActionInset(loading && !loaded ? 6 : shown.length)" :refreshing="loading" @refresh="load">
+  <MobilePage :reserve-for-floating-action="needsFloatingActionInset(loading && !loaded ? 6 : shown.length)" :scroll-locked="!!preview" :refreshing="loading" @refresh="load">
     <PageSearch v-model="keyword" v-model:open="searchOpen" title="衣橱" label="搜索衣物" back
       :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
       <template #trailing-actions>
@@ -167,7 +171,9 @@ function edit(row = null) {
           </view>
           <view class="item-grid ui-gap-md">
             <view v-for="row in shown" :key="row.id" class="item-card ui-pad-card ui-gap-sm" :class="themeClass('item-card')">
-              <WardrobePhoto :file-id="row.fileId" :name="row.name" />
+              <view :id="'wardrobe-photo-' + row.id" :class="{ 'photo-lifted': liftedPhoto === 'wardrobe-photo-' + row.id }">
+                <WardrobePhoto :file-id="row.fileId" :name="row.name" @preview="openPhoto($event, row.name, 'wardrobe-photo-' + row.id)" />
+              </view>
               <button hover-class="none" role="button" class="item-details"
                 :aria-label="'编辑衣物' + row.name" @click="edit(row)">
                 <text class="item-title" :style="appTextColor()" :max-lines="2">{{ row.name }}</text>
@@ -182,6 +188,9 @@ function edit(row = null) {
     </view>
     <template #fixed>
       <FloatingActionButton @click="edit()" />
+      <ModalMotion>
+        <WardrobePhotoViewer v-if="preview" ref="viewer" :photo="preview" @lift="liftedPhoto = $event" @close="clearPreview" />
+      </ModalMotion>
     </template>
   </MobilePage>
 </template>
@@ -231,6 +240,7 @@ function edit(row = null) {
 .item-card-dark {
   background-color: #1c1e22;
 }
+.photo-lifted { opacity: 0; }
 .item-title {
   @include type-style('body-strong');
   @include wrap-long-text;
