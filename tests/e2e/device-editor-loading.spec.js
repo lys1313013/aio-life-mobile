@@ -155,7 +155,10 @@ test('设备清空退役日只提交变更字段，返回后显示其他端更�
   const editor = page.getByRole('region', { name: '编辑设备', exact: true });
   await editor.getByRole('button', { name: '退役日期', exact: true }).click();
   record.purchasePrice = 245;
-  await page.getByRole('button', { name: '清除日期', exact: true }).click();
+  const calendar = page.getByRole('dialog', { name: '退役日期日历', exact: true });
+  await expect(calendar).toBeVisible();
+  await expect(calendar.getByText('退役日期', { exact: true })).toHaveCount(0);
+  await calendar.getByRole('button', { name: '清除', exact: true }).click();
   await editor.getByRole('button', { name: '保存', exact: true }).click();
   await expect(editor).toHaveCount(0);
   expect(body).toEqual({ endDate: null });

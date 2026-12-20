@@ -1,0 +1,87 @@
+<script setup lang="ts">
+import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, shallowRef, watch } from 'vue';
+import type { DeviceVO } from '../../services/api-payload.ts';
+import spacing from '../../styles/spacing.json';
+import { goodsCardWidth } from './services/goods-grid.ts';
+
+const props = defineProps<{
+  items: (DeviceVO & { id: string })[];
+  columns: number;
+  viewportWidth: number;
+  active: boolean;
+  statuses: { value: string; label: string }[];
+}>();
+const instance = getCurrentInstance();
+const cellWidth = computed(() => goodsCardWidth(props.columns));
+const layout = shallowRef<{
+  height: number;
+  cells: { id: string; left: string; top: string }[];
+} | null>(null);
+let revision = 0;
+
+// 节点保持接口顺序。未测量的卡片先自然换行，追加分页时接在已有布局下方。
+function cellStyle(index: number) {
+  const cell = layout.value?.cells[index];
+  const width = cellWidth.value;
+  if (cell) return { width, position: 'absolute', left: cell.left, top: cell.top };
+  // 只给尚未定位的卡片加间距，避免 App 把容器 gap 转成绝对定位卡片的外边距。
+  const pendingIndex = index - (layout.value?.cells.length ?? 0);
+  return {
+    width,
+    marginLeft: (pendingIndex % props.columns ? spacing.section : 0) + 'px',
+    marginTop: (layout.value || pendingIndex >= props.columns ? spacing.section : 0) + 'px',
+  };
+}
+
+async function measure() {
+  const current = ++revision;
+  const { items, columns, viewportWidth } = props;
+  if (layout.value?.cells.some((cell, index) => cell.id !== items[index]?.id)) layout.value = null;
+  await nextTick();
+  if (current !== revision || !items.length || !instance?.proxy) return;
+  uni.createSelectorQuery().in(instance.proxy).selectAll('.device-cell').boundingClientRect(rects => {
+    if (current !== revision) return;
+    if (!Array.isArray(rects) || rects.length !== items.length || rects.some(rect => !rect.width || !rect.height)) {
+      layout.value = null;
+      return;
+    }
+    // 一次量完真实行高，包含长标题、购买地点和底栏换行。图片加载不改变预留高度。
+    const bottoms = Array<number>(columns).fill(0);
+    const cells = rects.map((rect, index) => {
+      const column = bottoms.indexOf(Math.min(...bottoms));
+      const top = bottoms[column] ? bottoms[column] + spacing.section : 0;
+      bottoms[column] = top + rect.height;
+      return { id: items[index].id, left: column * (rect.width + spacing.section) + 'px', top: top + 'px' };
+    });
+    // CategoryPager 已包含安全区和页面边距，只补足右下角按钮所缺的空间。
+    const buttonSize = viewportWidth <= spacing.floatingActionCompactMaxWidth ? spacing.floatingActionCompactSize : spacing.floatingActionSize;
+    const height = Math.max(...bottoms, bottoms[columns - 1] + buttonSize + spacing.detail);
+    layout.value = { cells, height };
+  }).exec();
+}
+
+onMounted(measure);
+watch(() => [props.items, props.columns, props.viewportWidth, props.active, props.statuses], measure, { flush: 'post' });
+onUnmounted(() => { revision++; });
+</script>
+
+<template>
+  <view class="device-waterfall">
+    <view v-if="layout" class="device-extent" :style="{ height: layout.height + 'px' }" />
+    <view v-for="(item, index) in items" :key="item.id" class="device-cell" :style="cellStyle(index)">
+      <slot :item="item" />
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+.device-waterfall {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+.device-extent { width: 100%; }
+.device-cell { min-width: 0; }
+</style>

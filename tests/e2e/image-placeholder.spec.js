@@ -1,3 +1,4 @@
+const { wardrobePage } = require('./support/wardrobe-page');
 const { test, expect } = require('./support/test');
 const { attachmentKey } = require('./fixtures');
 const { waitForMotion } = require('./support/motion');
@@ -19,7 +20,7 @@ const cases = [
     name: '衣物照片', route: 'goods/wardrobe', label: '重试衣物照片', host: '.item-photo', result: 'uni-image.item-image img',
     endpoints: {
       'GET /api/wardrobe/categories': ok([]),
-      'GET /api/wardrobe/items': ok([cloth, { ...cloth, id: '4', name: '深蓝长裤', fileId: null }]),
+      'GET /api/wardrobe/items': request => ok(wardrobePage([cloth, { ...cloth, id: '4', name: '深蓝长裤', fileId: null }], request)),
       'GET /api/wardrobe/stats': ok({ totalCount: 2, totalValue: 240, avgPurchasePrice: 120, seasonCount: { 春: 2 }, categoryCount: {} }),
     },
   },

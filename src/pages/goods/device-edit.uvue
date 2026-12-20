@@ -15,6 +15,7 @@ import ModalMotion from '../../components/ModalMotion.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import { deviceTypeVisual } from '../../services/icons/device-type.ts';
+import { itemRating } from '../../services/item-rating.ts';
 import { themeClass } from '../../services/theme.ts';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
@@ -66,7 +67,7 @@ function setForm(item: any) {
     id: item?.id,
     name: item?.name ?? '',
     isPinned: item?.isPinned ?? (fromHome ? 1 : 0),
-    rating: item?.rating ?? 0,
+    rating: item?.rating ?? itemRating.unrated,
     spec: item?.spec ?? '',
     type: item?.type ?? (item?.id ? '' : types.value[0]?.id || ''),
     status: item?.status ?? (item?.id ? '' : '1'),
@@ -221,8 +222,8 @@ onShow(() => {
         <FormField compact stretch label="购买平台" v-model="form.purchasePlace" />
       </view>
       <view class="ui-field-row">
-        <FormField compact stretch label="购买日期" kind="date" clear-label="清除日期" v-model="form.purchaseDate" />
-        <FormField compact stretch label="退役日期" kind="date" clear-label="清除日期" placeholder="未退役" v-model="form.endDate" />
+        <FormField compact stretch label="购买日期" kind="date" clearable v-model="form.purchaseDate" />
+        <FormField compact stretch label="退役日期" kind="date" clearable placeholder="未退役" v-model="form.endDate" />
       </view>
       <ItemPreferences :is-pinned="form.isPinned" :rating="form.rating" :disabled="saving || deleting"
         @pin="form.isPinned = $event" @rate="form.rating = $event" />
