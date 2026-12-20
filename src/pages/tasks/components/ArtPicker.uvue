@@ -80,6 +80,7 @@ function choose(key: string, value: string | null) {
   </view>
 </template>
 <style scoped lang="scss">
+@use '../../../styles/platform' as *;
 @use '../../../styles/typography' as *;
 @use '../../../styles/spacing.scss';
 @use '../../../styles/theme-tokens' as *;
@@ -105,9 +106,9 @@ function choose(key: string, value: string | null) {
 @media (min-width: 768px) { .task-tab { width: 12.5%; } }
 .cover { width: 25%; align-items: center; margin-top: $space-fieldLabel; }
 .frame { width: 98%; padding: $space-micro; border: $space-micro solid transparent; box-sizing: border-box; border-radius: 10px; }
-.project-preview { width: 100%; height: 40px; }
-.task-preview { width: 100%; aspect-ratio: 460 / 210; }
-.thumbnail { width: 100%; height: 100%; border-radius: 6px; }
+.project-preview { position: relative; width: 100%; height: 40px; }
+.task-preview { @include cover-frame(460, 210); }
+.thumbnail { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 6px; }
 .swatch { width: 30px; height: 30px; border-radius: 10px; align-items: center; justify-content: center; }
 .mark { width: 19px; height: 19px; }
 .preview { height: 108px; align-items: flex-start; justify-content: flex-end; overflow: hidden; border-radius: 14px; position: relative; }

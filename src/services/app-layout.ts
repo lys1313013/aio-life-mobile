@@ -58,6 +58,14 @@ export function useAppLayout() {
       const width = Math.round((column + 1) * available / columns) - Math.round(column * available / columns)
       cell.width = Math.max(0, width) + 'px'
     }
+    // #ifdef APP-ANDROID
+    else if (columns > 2 && column === columns - 1) {
+      // 嵌套网格不能从窗口宽度推算。每个满行的末列吃掉余宽，避免百分比累加
+      // 时微小的误差触发换行。未排满的末行保持等宽和左对齐。
+      cell.width = '0px'
+      cell.flexGrow = 1
+    }
+    // #endif
     return {
       ...cell,
       marginRight: column < columns - 1 ? `${gap}px` : '0px',

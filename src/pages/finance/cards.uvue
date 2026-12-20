@@ -787,7 +787,9 @@ async function removeTag(value: any) {
             <view v-for="n in 4" :key="n" class="card ui-gap-sm"
               :style="[cardCell(n - 1, 4), viewMode === 'stack' && n < 4 ? stackFoldedStyle(layerType) : {}]"
               :class="[themeClass('card'), { 'card-stack-folded': viewMode === 'stack' && n < 4 }]">
-              <view class="card-face ui-pad-card ui-gap-sm"><CardFaceLoading :layer="n - 1" /></view>
+              <view class="card-face-frame">
+                <view class="card-face ui-pad-card ui-gap-sm"><CardFaceLoading :layer="n - 1" /></view>
+              </view>
               <text v-if="viewMode !== 'stack'" class="card-meta card-amount-placeholder" aria-hidden="true">余额：未记录</text>
             </view>
           </view>
@@ -801,7 +803,7 @@ async function removeTag(value: any) {
             :aria-busy="orderSaving === card.id"
             :style="[order.style(card.id), stackCardStyle(card, cardIndex, layerType), cardCell(cardIndex, cardsByType[layerType].length)]"
             :class="[order.classes(card.id), themeClass('card'), { 'card-stack-folded': viewMode === 'stack' && !cardExpanded(card) && cardIndex < cardsByType[layerType].length - 1, 'card-stack-expanded': viewMode === 'stack' && cardExpanded(card) }]"
-            ><view class="card-face-shell"><view
+            ><view class="card-face-shell"><view class="card-face-frame"><view
               class="card-face ui-pad-card ui-gap-sm"
               :class="[themeClass('card-face'), { 'card-face-image': !!coverFile(card), 'card-face-draggable': viewMode === 'stack' && cardsByType[layerType].length > 1, 'card-face-dragging': stackHolding }]"
               :style="coverFile(card) ? {} : { backgroundColor: cardColor(card) }"
@@ -848,7 +850,7 @@ async function removeTag(value: any) {
               </view><view v-if="!coverFile(card)" class="face-bottom ui-row"
                 ><text class="face-product ui-type-caption">{{ card.cardName || card.bankCode || 'BANK CARD' }}</text
                 ></view
-              ></view
+              ></view></view
             ><view
               v-if="cardExpanded(card)"
               :class="{ 'card-menu-anchor': !coverFile(card), 'card-menu-active': menuCardId === card.id, 'card-image-footer': !!coverFile(card) }"
@@ -1008,6 +1010,13 @@ grid-template-columns: minmax(0, 1fr);
   width: 100%;
   min-width: 0;
 }
+// 仅卡面按列宽定高，图片卡的名称和菜单仍在其下方独占一行。
+.card-face-frame {
+  @include cover-frame(17, 10);
+  min-width: 0;
+  min-height: 184px;
+  flex-shrink: 0;
+}
 .card-dark {
   color: #e7e9ee;
 }
@@ -1016,14 +1025,16 @@ grid-template-columns: minmax(0, 1fr);
   flex-direction: column;
   width: 100%;
   box-sizing: border-box;
-  // 接近 Web 实体银行卡的比例，窄屏保留三行信息的最小高度。
-  aspect-ratio: 1.7;
-  min-height: 184px;
+  height: 100%;
   padding: $space-card + $space-inline;
+  /* #ifndef APP */
   background-image: linear-gradient(125deg, #ffffff12, #00000015);
+  /* #endif */
   border-radius: 16px;
   color: #f1f4f9;
-  position: relative;
+  position: absolute;
+  top: 0;
+  left: 0;
   justify-content: space-between;
   overflow: hidden;
 }
@@ -1036,7 +1047,7 @@ grid-template-columns: minmax(0, 1fr);
   position: relative;
   overflow: hidden;
   border: $space-hairline solid #ffffff45;
-  background-image: linear-gradient(135deg, #e4d6af95, #cbb98740);
+  background-image: linear-gradient(to bottom right, #e4d6af95, #cbb98740);
 }
 .chip-core {
   position: absolute;

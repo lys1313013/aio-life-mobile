@@ -38,9 +38,15 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     expect(Math.abs(width - fab.x - fab.width - right)).toBeLessThan(2);
     expect(Math.abs(900 - fab.y - fab.height - spacing.page)).toBeLessThan(2);
     const boxes = await cards.evaluateAll(nodes => nodes.map(node => ({ x: node.getBoundingClientRect().x, y: node.getBoundingClientRect().y, width: node.getBoundingClientRect().width })));
+    const inset = Math.max(0, (width - spacing.contentMax) / 2) + spacing.page;
+    const lastInRow = boxes[width >= 768 ? 1 : 0];
+    expect(Math.abs(boxes[0].x - inset)).toBeLessThan(1);
+    expect(Math.abs(width - lastInRow.x - lastInRow.width - inset)).toBeLessThan(1);
+    expect(Math.abs(art.x - boxes[0].x - spacing.card)).toBeLessThan(1);
+    expect(Math.abs(boxes[0].width - art.width - 2 * spacing.card)).toBeLessThan(1);
     if (width >= 768) {
       expect(Math.abs(boxes[1].y - boxes[0].y)).toBeLessThan(2);
-      expect(boxes[1].x).toBeGreaterThan(boxes[0].x + boxes[0].width);
+      expect(Math.abs(boxes[1].x - boxes[0].x - boxes[0].width - spacing.section)).toBeLessThan(1);
       expect(boxes[2].y).toBeGreaterThan(boxes[0].y);
     } else {
       expect(boxes[1].y).toBeGreaterThan(boxes[0].y);

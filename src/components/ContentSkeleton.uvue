@@ -87,7 +87,7 @@ const fieldRows = computed(() => Array.from({ length: props.rows }, () => 'field
 @include grid-columns(3);
  gap: $space-section; }
 .skeleton-media-item { gap: $space-inline; }
-.skeleton-poster { width: 100%; aspect-ratio: 2 / 3; border-radius: 8px; }
+.skeleton-poster { @include cover-frame(2, 3); border-radius: 8px; }
 .skeleton-menu {
 @include grid-layout;
 

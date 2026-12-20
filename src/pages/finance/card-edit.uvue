@@ -323,13 +323,17 @@ async function save() {
           :options="Object.values(statusMap)" v-model="draftStatus" />
       </view>
       <view class="editor-cover-row">
-        <view class="draft-face" :class="{ 'card-face-image': !!coverPreview }" :style="{ backgroundColor: cardColor(draft) }">
-          <view v-if="!coverPreview" class="face-orbit" aria-hidden="true" />
-          <image v-if="coverPreview" :src="coverPreview" mode="aspectFit" class="draft-cover" @load="imageLoad" @error="imageError" />
-          <text v-if="!coverPreview" class="draft-bank-name">{{ draftBank }}</text>
-          <view v-if="!coverPreview" class="draft-chip" aria-hidden="true" />
-          <text v-if="!coverPreview" class="draft-card-type">{{ draftType }}</text>
-          <ImagePlaceholder v-if="previewLoading" loading label="正在加载卡面" />
+        <view class="draft-limit">
+          <view class="draft-ratio">
+            <view class="draft-face" :class="{ 'card-face-image': !!coverPreview }" :style="{ backgroundColor: cardColor(draft) }">
+              <view v-if="!coverPreview" class="face-orbit" aria-hidden="true" />
+              <image v-if="coverPreview" :src="coverPreview" mode="aspectFit" class="draft-cover" @load="imageLoad" @error="imageError" />
+              <text v-if="!coverPreview" class="draft-bank-name">{{ draftBank }}</text>
+              <view v-if="!coverPreview" class="draft-chip" aria-hidden="true" />
+              <text v-if="!coverPreview" class="draft-card-type">{{ draftType }}</text>
+              <ImagePlaceholder v-if="previewLoading" loading label="正在加载卡面" />
+            </view>
+          </view>
         </view>
         <MobileButton v-if="previewFailed" label="重试加载卡面" icon="ant-design:reload-outlined" variant="quiet" @click="loadPreview" />
         <view class="editor-cover-actions">
@@ -434,24 +438,24 @@ async function save() {
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @include type-utilities('label', 'body', 'caption');
+// 在限定宽度后按卡面比例预留高度，封面和文字层都不参与高度计算。
+.draft-limit { width: 100%; max-width: 280px; flex-shrink: 0; }
+.draft-ratio { @include cover-frame(1586, 1000); }
 .draft-face {
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
   display: flex;
   flex-direction: column;
-  width: 100%;
   box-sizing: border-box;
-  // 接近 Web 实体银行卡的比例，窄屏保留三行信息的最小高度。
-  aspect-ratio: 1.7;
-  min-height: 184px;
-  padding: $space-card + $space-inline;
+  padding: $space-modal;
+  /* #ifndef APP */
   background-image: linear-gradient(125deg, #ffffff12, #00000015);
-  border-radius: 16px;
+  /* #endif */
+  border-radius: 14px;
   color: #f1f4f9;
-  position: relative;
   justify-content: space-between;
   overflow: hidden;
 }
-// 卡面保持银行卡比例，独占一行；限制宽屏尺寸，兼顾可读性和表单高度。
-.draft-face { width: 100%; max-width: 280px; height: auto; min-height: 0; flex-shrink: 0; aspect-ratio: 1.586; padding: $space-modal; border-radius: 14px; }
 .editor-cover-row { display: flex; flex-direction: column; align-items: center; gap: $space-inline; margin-bottom: $space-form; }
 .editor-cover-actions { display: flex; flex-direction: row; width: 100%; max-width: 280px; min-width: 0; gap: $space-inline; align-items: center; justify-content: space-between; }
 .draft-bank-name { position: relative; @include type-style('body'); color: #f1f4f9; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -508,8 +512,10 @@ async function save() {
 
   gap: $space-inline;
 }
-.template-media { position: relative; width: 100%; aspect-ratio: 1.586; overflow: hidden; border-radius: 8px; }
+.template-media { @include cover-frame(1586, 1000); overflow: hidden; border-radius: 8px; }
 .template-choice {
+  position: absolute;
+  left: 0; top: 0;
   width: 100%;
   height: 100%;
   padding: $space-detail;

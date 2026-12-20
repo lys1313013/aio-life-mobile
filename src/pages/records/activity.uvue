@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { mergePageResult } from '../../services/pagination.ts';
+import { useAppLayout } from '../../services/app-layout.ts';
 import { usePageFill } from '../../services/use-page-fill.ts';
 import { fetchDictionary } from '../../services/dictionary.ts';
 import { usePageRefresh } from '../../services/page-refresh.ts';
@@ -19,6 +20,8 @@ import { isDark } from '../../services/theme.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { fetchEventRecordPage } from './services/event-record.ts';
 
+const { appGridCell } = useAppLayout();
+const activityBreakpoints = [[600, 3], [1000, 4]];
 const dataVersion = () => pageDataSignature(['event-records']);
 let version = dataVersion();
 const rows = ref<any[]>([]),
@@ -154,13 +157,24 @@ function open(item = null) {
     ><view class="activity-page ui-page-body" :class="{ 'activity-page-dark': isDark }"
       ><PageHeader title="活动" :back="true" @back="uni.navigateBack()" />
       <PageState skeleton="list" :loading="loading" :error="error" :has-content="loaded" :empty="!sortedRows.length" @retry="load()">
-<template #loading><view class="activity-grid"><view v-for="n in 6" :key="n" class="activity-card" :class="{ 'card-dark': isDark }"><view class="activity-cover"><ContentSkeleton variant="cover" /></view><view class="activity-meta"><ContentSkeleton variant="tile" /></view></view></view></template>
+        <template #loading>
+          <view class="activity-grid">
+            <view v-for="(n, index) in 6" :key="n" class="activity-card" :class="{ 'card-dark': isDark }"
+              :style="appGridCell(index, 6, 2, 'section', activityBreakpoints, 'page')">
+              <view class="activity-cover"><ContentSkeleton variant="cover" /></view>
+              <view class="activity-meta"><ContentSkeleton variant="tile" /></view>
+            </view>
+          </view>
+        </template>
 
         <view class="activity-grid">
-          <view v-for="item in sortedRows" :key="item.id" class="activity-card" :class="{ 'card-dark': isDark }"
+          <view v-for="(item, index) in sortedRows" :key="item.id" :style="appGridCell(index, sortedRows.length, 2, 'section', activityBreakpoints, 'page')"
+            class="activity-card" :class="{ 'card-dark': isDark }"
             role="button" :aria-label="'编辑活动：' + item.title" tabindex="0" @click="open(item)" @keydown.enter.self="open(item)" @keydown.space.self.prevent="open(item)">
             <view class="activity-cover">
-              <RecordCover :file-id="item.files?.[0]?.id || ''" placeholder-icon="lucide:music" mode="aspectFit" />
+              <view class="activity-image">
+                <RecordCover :file-id="item.files?.[0]?.id || ''" placeholder-icon="lucide:music" mode="aspectFit" />
+              </view>
             </view>
             <view class="activity-meta">
               <text :max-lines="2" class="activity-title" :class="{ 'activity-title-dark': isDark }">{{ item.title }}</text>
@@ -192,7 +206,8 @@ function open(item = null) {
 }
 .activity-grid { flex-direction: row; flex-wrap: wrap; gap: $space-section; }
 .activity-card { width: calc((100% - #{$space-section}) / 2); min-width: 0; overflow: hidden; border-radius: 12px; background-color: #ffffff; }
-.activity-cover { position: relative; aspect-ratio: 2 / 3; background-color: rgba(148,163,184,0.08); }
+.activity-image { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.activity-cover { @include cover-frame(2, 3); background-color: rgba(148,163,184,0.08); }
 .activity-type { align-self: flex-start; padding: $space-micro $space-detail; border-radius: 4px; color: #ffffff; background-color: #5986db; @include type-style('badge'); }
 .activity-title { color: #27272a; @include type-style('body-strong'); overflow-wrap: anywhere; overflow: hidden; @include clamp-text(2); }
 .activity-title-dark { color: #eeeeef; }

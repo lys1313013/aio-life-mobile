@@ -3,13 +3,11 @@ import { computed, ref } from 'vue'
 import AppIcon from '../../../components/AppIcon.uvue'
 import MobileButton from '../../../components/MobileButton.uvue'
 import { themeClass, themePalette } from '../../../services/theme.ts'
-import { useAppLayout } from '../../../services/app-layout.ts'
 import { priorities, type Task } from '../../../services/task-model.ts'
 import type { Project } from '../services/board.ts'
 import { cover, glyph } from '../services/art.ts'
 const props = defineProps<{ task: Task; project?: Project; hasProjects: boolean; detail: boolean; compact: boolean; today: string; busy: boolean }>()
 const emit = defineEmits(['edit', 'state', 'move', 'assign', 'project', 'schedule'])
-const { appGridItem } = useAppLayout()
 const expanded = ref(props.detail)
 const completed = computed(() => props.task.steps.filter(step => step.isCompleted === 1).length)
 const overdue = computed(() => props.task.status !== 2 && props.task.dueDate && props.task.dueDate < props.today)
@@ -23,7 +21,7 @@ const planned = computed(() => {
 function openCover() { if (props.project) emit('project'); else emit('edit') }
 </script>
 <template>
-  <view class="task-card ui-pad-card" :class="themeClass('task-card')" :style="appGridItem(1, 'section', [[768, 2]])">
+  <view class="task-card ui-pad-card" :class="themeClass('task-card')">
     <view v-if="!detail && !compact && cover(task.coverKey)" class="card-art" role="button" :aria-label="project ? '进入' + project.name : '查看' + task.title" @click="openCover">
       <image class="picture" mode="aspectFit" :src="cover(task.coverKey)" />
     </view>
@@ -71,6 +69,7 @@ function openCover() { if (props.project) emit('project'); else emit('edit') }
   </view>
 </template>
 <style scoped lang="scss">
+@use '../../../styles/platform' as *;
 @use '../../../styles/typography' as *;
 @use '../../../styles/theme-tokens' as *;
 @use '../../../styles/spacing.scss';
@@ -78,8 +77,8 @@ function openCover() { if (props.project) emit('project'); else emit('edit') }
 .task-card { width: 100%; box-sizing: border-box; min-width: 0; background-color: $theme-surface-light; border-radius: 16px; }
 .task-card-dark { background-color: $theme-surface-dark; }
 @media (min-width: 768px) { .task-card { width: calc((100% - #{$space-section}) / 2); } }
-.card-art { width: 100%; aspect-ratio: 460 / 210; overflow: hidden; border-radius: 12px; }
-.picture { height: 100%; width: 100%; }
+.card-art { @include cover-frame(460, 210); overflow: hidden; border-radius: 12px; }
+.picture { position: absolute; top: 0; left: 0; height: 100%; width: 100%; }
 .card-line { flex-direction: row; align-items: center; }
 .wrap { flex-wrap: wrap; gap: $space-inline; }
 .grow { flex: 1; }

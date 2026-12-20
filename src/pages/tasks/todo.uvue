@@ -20,6 +20,7 @@ import TaskSchedule from '../../components/TaskSchedule.uvue'
 import AppIcon from '../../components/AppIcon.uvue'
 import BoardCard from './components/BoardCard.uvue'
 import ArtPicker from './components/ArtPicker.uvue'
+import { useAppLayout } from '../../services/app-layout.ts'
 import { openRecordEditor } from '../../services/record-editor-navigation.ts'
 import { pageDataSignature } from '../../services/page-refresh-state.ts'
 import { themeClass, themePalette } from '../../services/theme.ts'
@@ -34,6 +35,8 @@ import { applyState, boardSnapshot, changeTask, matchTasks, removeRecord, savePr
 import { cover, glyph } from './services/art.ts'
 import spacing from '../../styles/spacing.json'
 
+const { appGridCell } = useAppLayout()
+const taskBreakpoints = [[768, 2]]
 const tasks = ref<Task[]>([]), projects = ref<Project[]>([])
 const loading = ref(false), loaded = ref(false), refreshing = ref(false), error = ref('')
 const defaultFilters = { keyword: '', starred: false, hideDone: false, sort: false, compact: false }
@@ -367,7 +370,7 @@ const formLabel = computed(() => panel.value === 'project' ? (projectDraft.value
             <PageState :loading="loading" :error="error" :has-content="loaded" @retry="load()">
               <template #loading>
                 <view class="groups" role="status" aria-label="正在加载待办清单">
-                  <view v-for="n in 3" :key="n" class="placeholder ui-pad-card ui-gap-md" :class="themeClass('placeholder')" aria-hidden="true">
+                  <view v-for="(n, index) in 3" :key="n" :style="appGridCell(index, 3, 1, 'section', taskBreakpoints, 'page')" class="placeholder ui-pad-card ui-gap-md" :class="themeClass('placeholder')" aria-hidden="true">
                     <view v-if="n === 1" class="skeleton-art" :class="themeClass('skeleton-art')" />
                     <view class="skeleton-line" :class="themeClass('skeleton-line')" />
                     <view class="skeleton-meta" :class="themeClass('skeleton-meta')" />
@@ -375,7 +378,8 @@ const formLabel = computed(() => panel.value === 'project' ? (projectDraft.value
                 </view>
               </template>
               <view class="groups">
-                <BoardCard v-for="row in item.rows" :key="row.id" :task="row" :detail="!!project" :project="groups.get(row.projectId)"
+                <BoardCard v-for="(row, index) in item.rows" :key="row.id" :style="appGridCell(index, item.rows.length, 1, 'section', taskBreakpoints, 'page')"
+                  :task="row" :detail="!!project" :project="groups.get(row.projectId)"
                   :has-projects="projects.length > 0" :compact="filters.compact" :busy="!!pending[row.id]" :today="today" @edit="edit(row)" @assign="openQuick(row, 'assign')"
                   @state="quick(row, $event)" @move="openQuick(row, 'move')" @schedule="openQuick(row, 'schedule')" @project="visit(row.projectId, row.status)" />
               </view>
@@ -454,6 +458,7 @@ const formLabel = computed(() => panel.value === 'project' ? (projectDraft.value
   </MobilePage>
 </template>
 <style scoped lang="scss">
+@use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/theme-tokens' as *;
 @use '../../styles/spacing.scss';
@@ -488,14 +493,11 @@ const formLabel = computed(() => panel.value === 'project' ? (projectDraft.value
 .track-dark { background-color: $theme-skeleton-dark; }
 .fill { height: 100%; }
 .groups { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: $space-section; }
-/* #ifdef APP */
-.groups { justify-content: space-between; }
-/* #endif */
 .placeholder { width: 100%; box-sizing: border-box; }
 @media (min-width: 768px) { .placeholder { width: calc((100% - #{$space-section}) / 2); } }
 .skeleton-art, .skeleton-line, .skeleton-meta { background-color: $theme-skeleton-light; border-radius: 8px; }
 .skeleton-art-dark, .skeleton-line-dark, .skeleton-meta-dark { background-color: $theme-skeleton-dark; }
-.skeleton-art { width: 100%; aspect-ratio: 460 / 210; }
+.skeleton-art { @include cover-frame(460, 210); }
 .skeleton-line { width: 80%; height: 20px; }
 .skeleton-meta { width: 40%; height: 14px; }
 </style>

@@ -72,7 +72,17 @@ test('App 网格随窗口变化、整行摘要在平板恢复等宽，账本保�
   assert.equal(layout.appGridCell(2, 5, 2, 'section', columns).marginRight, '0px');
   assert.equal(layout.appGridCell(3, 5, 2, 'section', columns).marginBottom, '0px');
   m.windowInfo.windowWidth = 1440; m.resize();
-  assert.equal(layout.appGridCell(3, 5, 2, 'section', columns).width, `calc((100% - ${spacing.section * 3}px) / 4)`);
+  assert.equal(layout.appGridCell(2, 5, 2, 'section', columns).width, `calc((100% - ${spacing.section * 3}px) / 4)`);
+  for (const count of [3, 4, 5, 6, 7]) {
+    const cells = Array.from({ length: count * 3 - 1 }, (_, i) => layout.appGridCell(i, count * 3 - 1, count, 'section'));
+    cells.forEach((cell, i) => {
+      const last = i % count === count - 1;
+      assert.equal(cell.flexGrow, last ? 1 : 0);
+      assert.equal(cell.width, last ? '0px' : `calc((100% - ${spacing.section * (count - 1)}px) / ${count})`);
+      assert.equal(cell.marginRight, last ? '0px' : gutter);
+      assert.equal(cell.marginBottom, i >= count * 2 ? '0px' : gutter);
+    });
+  }
   for (const [width, count] of [[320, 3], [400, 3], [640, 4], [768, 5], [1440, 7]]) {
     m.windowInfo.windowWidth = width;
     m.resize();

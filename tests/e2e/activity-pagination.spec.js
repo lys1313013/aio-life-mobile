@@ -119,6 +119,37 @@ test('活动晚到的下拉刷新不会还原本地保存或删除', async ({ pa
   }
 });
 
+test('活动封面加载前后保持两列、页面边距和海报比例', async ({ page, apiMock }) => {
+  const pending = gate();
+  const covers = page.locator('.activity-cover');
+  const geometry = async () => {
+    await waitForMotion(page);
+    const [left, right] = await Promise.all([0, 1].map(i => page.locator('.activity-card').nth(i).boundingBox()));
+    const poster = await covers.first().boundingBox();
+    expect(Math.abs(left.x - spacing.page)).toBeLessThan(1);
+    expect(Math.abs(page.viewportSize().width - right.x - right.width - spacing.page)).toBeLessThan(1);
+    expect(Math.abs(right.x - left.x - left.width - spacing.section)).toBeLessThan(1);
+    expect(Math.abs(poster.height - poster.width * 3 / 2)).toBeLessThan(1);
+    return poster;
+  };
+  let placeholder;
+  try {
+    await open(page, apiMock, {
+      ['GET ' + eventPath]: async () => {
+        await pending.promise;
+        return ok({ items: [activity(1), activity(2)], total: 2 });
+      },
+    });
+    await expect(covers).toHaveCount(6);
+    placeholder = await geometry();
+  } finally {
+    pending.release();
+  }
+  await expect(covers).toHaveCount(2);
+  await expect(row(page, activity(1).title).locator('.activity-title')).toBeInViewport();
+  expect(await geometry()).toEqual(placeholder);
+});
+
 test('活动不足一屏自动补页，保留失败页并在重试后补到空页', async ({ page, apiMock }) => {
   const calls = [];
   const menus = gate();

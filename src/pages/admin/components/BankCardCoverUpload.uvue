@@ -168,7 +168,8 @@ onUnmounted(() => { active = false; clear(); });
 @use '../../../styles/spacing.scss';
 @use '../../../styles/spacing-tokens' as *;
 @use '../../../styles/typography' as *;
-.crop-preview { position: relative; width: 100%; aspect-ratio: 960 / 605; overflow: hidden; border-radius: 14px; background-color: #e6e9ee; margin-bottom: $space-form; }
+@use '../../../styles/platform' as *;
+.crop-preview { @include cover-frame(960, 605); overflow: hidden; border-radius: 14px; background-color: #e6e9ee; margin-bottom: $space-form; }
 .crop-image { position: absolute; top: 50%; left: 50%; }
 .upload-error { @include type-style('caption'); color: #d44756; }
 // 画布尺寸是卡面输出几何规格，不参与表单间距。
