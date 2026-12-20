@@ -130,7 +130,7 @@ async function pauseFlights(page) {
   await page.evaluate(() => {
     document.addEventListener('transitionrun', event => {
       if (!event.target.matches('.badge-flight') || event.propertyName !== 'transform') return;
-      const root = event.target.matches('.badge-return') ? event.target.closest('.modal-mask') : event.target;
+      const root = event.target.closest('.modal-mask');
       root.getAnimations({ subtree: true }).forEach(animation => animation.pause());
     });
   });
@@ -145,9 +145,20 @@ async function waitForFlight(page, returning = false) {
 async function seekFlight(flight, fraction) {
   await flight.evaluate((el, progress) => {
     const time = el.getAnimations().find(animation => animation.transitionProperty === 'transform').effect.getTiming().duration * progress;
-    const root = el.matches('.badge-return') ? el.closest('.modal-mask') : el;
+    const root = el.closest('.modal-mask');
     root.getAnimations({ subtree: true }).forEach(animation => { animation.currentTime = time; });
   }, fraction);
+}
+
+async function finishOpening(flight) {
+  await flight.evaluate(el => el.closest('.modal-mask').getAnimations({ subtree: true }).forEach(animation => animation.finish()));
+}
+
+async function copyState(page) {
+  return page.locator('.copy-line').evaluateAll(lines => lines.map(line => {
+    const style = getComputedStyle(line);
+    return { opacity: Number(style.opacity), offset: new DOMMatrix(style.transform).m42, top: line.getBoundingClientRect().top };
+  }));
 }
 
 for (const section of ['highlights', 'grid']) {
@@ -178,7 +189,7 @@ for (const section of ['highlights', 'grid']) {
     await expect(target).toHaveCSS('opacity', '0');
     await expect(art).toHaveCSS('opacity', '1');
     await expect(flight.locator('.spark')).toHaveCount(4);
-    await expect(page.locator('.detail-copy')).toHaveCSS('opacity', '0');
+    expect((await copyState(page)).map(line => line.opacity)).toEqual([0, 0, 0]);
     const end = await target.boundingBox();
     const actions = await Promise.all(['关闭', '收藏', '分享'].map(label => button(dialog, label).boundingBox()));
     const [close, favorite, share] = actions;
@@ -200,6 +211,23 @@ for (const section of ['highlights', 'grid']) {
       sizes.push(image.width);
       expect(image.y).toBeGreaterThan(close.y + close.height);
       await expect(art).toBeInViewport({ ratio: 0.99 });
+      const [title, condition, progressLine] = await copyState(page);
+      if (progress <= 0.53) expect(title.opacity).toBe(0);
+      if (progress === 0.72) {
+        expect(title.opacity).toBeGreaterThan(0);
+        expect(condition.opacity).toBe(0);
+        expect(progressLine.opacity).toBe(0);
+      }
+      if (progress === 0.87) {
+        expect(title.opacity).toBeLessThan(1);
+        expect(title.opacity).toBeGreaterThan(condition.opacity);
+        expect(condition.opacity).toBeGreaterThan(progressLine.opacity);
+        expect(progressLine.opacity).toBeGreaterThan(0);
+        expect(title.offset).toBeGreaterThan(0);
+        expect(title.offset).toBeLessThan(condition.offset);
+        expect(condition.offset).toBeLessThan(progressLine.offset);
+      }
+      if (title.opacity > 0) expect(title.top).toBeGreaterThan(image.y + image.height);
       await page.screenshot({ path: testInfo.outputPath(section + '-' + progress + '.png') });
     }
     expect(distance(frames[0], start)).toBeLessThan(1);
@@ -213,10 +241,10 @@ for (const section of ['highlights', 'grid']) {
     expect(sizes[3]).toBeLessThan(end.width);
     expect(sizes[4]).toBeGreaterThan(end.width);
     expect(Math.abs(sizes[5] - end.width)).toBeLessThan(1);
-    await flight.evaluate(el => el.getAnimations({ subtree: true }).forEach(animation => animation.finish()));
+    await finishOpening(flight);
     await expect(flight).toHaveCSS('opacity', '0');
     await expect(target).toHaveCSS('opacity', '1');
-    await expect(page.locator('.detail-copy')).toHaveCSS('opacity', '1');
+    expect((await copyState(page)).map(line => [line.opacity, line.offset])).toEqual([[1, 0], [1, 0], [1, 0]]);
     const settled = await target.boundingBox();
     expect(distance(frames.at(-1), settled)).toBeLessThan(1);
     expect(Math.abs(frames.at(-1).width - settled.width)).toBeLessThan(1);
@@ -227,11 +255,11 @@ for (const section of ['highlights', 'grid']) {
     await expect(pin).toHaveCSS('opacity', '0');
     await expect(target).toHaveCSS('opacity', '0');
     await expect(flight).toHaveCSS('opacity', '1');
-    await expect(flight.locator('.spark')).toHaveCount(4);
     const shade = page.locator('.detail-shade');
     const back = [];
-    for (const progress of [0, 0.14, 0.5, 0.82, 0.999]) {
+    for (const progress of [0, 0.08, 0.14, 0.5, 0.82, 0.999]) {
       await seekFlight(flight, progress);
+      await expect(flight.locator('.spark')).toHaveCount(0);
       const box = await flight.boundingBox();
       const image = await art.boundingBox();
       await expect(art).toBeInViewport({ ratio: 0.99 });
@@ -239,9 +267,11 @@ for (const section of ['highlights', 'grid']) {
         expect(distance(image, settled)).toBeLessThan(1);
         expect(Math.abs(image.width - settled.width)).toBeLessThan(1);
       }
+      const [title] = await copyState(page);
+      if (title.opacity > 0) expect(title.top).toBeGreaterThan(image.y + image.height);
       if (progress === 0.14) expect(image.width).toBeGreaterThan(settled.width);
       if (progress === 0.5) {
-        await expect(page.locator('.detail-copy')).toHaveCSS('opacity', '0');
+        expect((await copyState(page)).map(line => line.opacity)).toEqual([0, 0, 0]);
         await expect(page.locator('.detail-toolbar')).toHaveCSS('opacity', '0');
         await page.screenshot({ path: testInfo.outputPath(section + '-return.png') });
       }
@@ -262,6 +292,30 @@ for (const section of ['highlights', 'grid']) {
   });
 }
 
+test('标题刚浮现就关闭，文字从当前状态淡出，进度不会补闪', async ({ page, apiMock }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await open(page, apiMock, {}, 390, 'light', true);
+  await pauseFlights(page);
+  const flight = page.locator('.badge-flight');
+  await page.locator('#badge-02').click();
+  await waitForFlight(page);
+  await seekFlight(flight, 0.8);
+  const before = await copyState(page);
+  expect(before[0].opacity).toBeGreaterThan(0);
+  expect(before[0].opacity).toBeLessThan(1);
+  expect(before[2].opacity).toBe(0);
+  await button(page, '关闭').click();
+  await waitForFlight(page, true);
+  for (const progress of [0, 0.05, 0.25, 0.999]) {
+    await seekFlight(flight, progress);
+    const lines = await copyState(page);
+    lines.forEach((line, i) => expect(line.opacity).toBeLessThanOrEqual(progress >= 0.25 ? 0 : before[i].opacity));
+    await expect(flight.locator('.spark')).toHaveCount(0);
+  }
+  await flight.evaluate(el => el.getAnimations().forEach(animation => animation.finish()));
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
 test('放大途中点关闭就从当前帧折返，减少动态效果时直接开关', async ({ page, apiMock }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await open(page, apiMock, {}, 390, 'light', true);
@@ -270,10 +324,12 @@ test('放大途中点关闭就从当前帧折返，减少动态效果时直接�
   const flight = page.locator('.badge-flight');
   await pin.click();
   await waitForFlight(page);
-  await seekFlight(flight, 0.36);
+  await seekFlight(flight, 0.53);
+  expect(await flight.locator('.spark-left').evaluate(el => Number(getComputedStyle(el).opacity))).toBeGreaterThan(0.9);
   const midway = await flight.boundingBox();
   await button(page, '关闭').click();
   await waitForFlight(page, true);
+  await expect(flight.locator('.spark')).toHaveCount(0);
   await seekFlight(flight, 0);
   const start = await flight.boundingBox();
   expect(distance(start, midway)).toBeLessThan(1);
@@ -288,6 +344,7 @@ test('放大途中点关闭就从当前帧折返，减少动态效果时直接�
   await expect(page.locator('.badge-image')).toHaveCSS('opacity', '1');
   await expect(page.locator('.badge-image img')).toHaveCount(1);
   await expect(flight).toHaveCount(0);
+  expect((await copyState(page)).map(line => [line.opacity, line.offset])).toEqual([[1, 0], [1, 0], [1, 0]]);
   await button(page, '关闭').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
@@ -311,8 +368,8 @@ test('未解锁徽章全程低亮无星光，转屏后按新位置收回', async
   await dim(flight.locator('.flight-art'));
   await expect(pin).toHaveCSS('opacity', '0');
   await expect(page.locator('.badge-image')).toHaveCSS('opacity', '0');
-  await flight.evaluate(el => el.getAnimations({ subtree: true }).forEach(animation => animation.finish()));
-  await expect(page.locator('.detail-copy')).toHaveCSS('opacity', '1');
+  await finishOpening(flight);
+  await expect(page.locator('.detail-progress')).toHaveCSS('opacity', '1');
   await dim(page.locator('.badge-image'));
   await expect(page.locator('.detail-progress')).toHaveText('23 / 25 本');
   await expect(button(page, '收藏')).toHaveCount(0);
@@ -351,7 +408,7 @@ test('取消分享保持详情，不支持系统分享时复制文案', async ({
   await page.evaluate(() => Object.defineProperty(navigator, 'share', { value: undefined }));
   await button(page, '分享').click();
   await expect.poll(() => page.evaluate(() => window.copied)).toEqual(['我解锁了「初次翻阅」\n阅读 1 本书\n2026-12-01']);
-  await expect(page.locator('.detail-copy')).toHaveCSS('opacity', '1');
+  await expect(page.locator('.detail-progress')).toHaveCSS('opacity', '1');
 });
 
 test('图鉴错误重试，空态下拉后同步单枚长文本成就', async ({ page, apiMock }) => {
@@ -379,7 +436,7 @@ test('图鉴错误重试，空态下拉后同步单枚长文本成就', async ({
   pending.release();
   await button(page, '初次翻阅，2026-12-01').last().click();
   // 文字提前占位。等待图片完成加载和动画交接，再检查长文案及关闭后的列表。
-  await expect(page.locator('.detail-copy')).toHaveCSS('opacity', '1');
+  await expect(page.locator('.detail-progress')).toHaveCSS('opacity', '1');
   await expect(page.getByText(first.condition)).toBeVisible();
   await expect(page.locator('.badge-image')).toBeInViewport({ ratio: 0.99 });
   await button(page, '关闭').click();

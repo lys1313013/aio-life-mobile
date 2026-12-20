@@ -12,7 +12,7 @@ import { themeClass } from '../../services/theme.ts';
 import spacing from '../../styles/spacing.json';
 import AchievementDetail from './components/AchievementDetail.uvue';
 import AchievementGrid from './components/AchievementGrid.uvue';
-import { badgeUrl, concealed, grouped, progressText, ratio, timeline, titleOf } from './services/achievements.ts';
+import { concealed, grouped, ratio, timeline, titleOf } from './services/achievements.ts';
 import type { BadgeOrigin, BadgeSelection } from './services/badge-motion.ts';
 import { useAchievementShare } from './services/use-achievement-share.ts';
 import { useAchievements } from './services/use-achievements.ts';
@@ -188,12 +188,8 @@ function more() {
       </FilterSheet>
       <ModalMotion>
         <AchievementDetail v-if="selected && !selected.lockedMenuPath" ref="detail" :key="activeCode"
-          :name="titleOf(selected)" :src="badgeUrl(selected)" :origin="origin" :dim="!selected.unlocked"
+          :item="selected" :origin="origin"
           @lift="lifted = origin?.artId || ''" @close="activeCode = ''">
-          <text class="detail-name">{{ titleOf(selected) }}</text>
-          <text class="condition">{{ selected.condition }}</text>
-          <text class="detail-progress">{{ selected.hidden ? '隐藏成就 · ' : '' }}{{ progressText(selected) }}</text>
-          <text v-if="selected.trackingSince" class="detail-progress">{{ selected.trackingSince }} 起统计</text>
           <template v-if="selected.unlocked" #actions>
             <MobileButton :label="favorite ? '取消收藏' : '收藏'" variant="ghost" appearance="dark"
               :icon="favorite ? 'ant-design:star-filled' : 'ant-design:star-outlined'" :icon-color="favorite ? '#ffd277' : '#ffffff'" @click="toggleFavorite" />
@@ -238,9 +234,6 @@ function more() {
 .active { color: #875511; background-color: #faeacd; }
 .active-dark { color: #f7c77d; background-color: #503716; }
 .empty { @include type-style('body'); text-align: center; }
-.detail-name { @include type-style('heading'); color: $theme-surface-light; text-align: center; }
-.detail-progress { @include type-style('label'); color: rgba($theme-surface-light, .82); text-align: center; }
-.condition { @include type-style('body'); color: $theme-surface-light; text-align: center; }
 .pending { @include skeleton.pulse; }
 .shape { @include skeleton.shape; border-radius: 16px; }
 .shape-dark { @include skeleton.dark; }

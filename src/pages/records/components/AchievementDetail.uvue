@@ -4,11 +4,15 @@ import AdaptiveModal from '../../../components/AdaptiveModal.uvue';
 import MobileButton from '../../../components/MobileButton.uvue';
 import type { ModalAnchor } from '../../../services/modal-motion.ts';
 import { navigationLayout, readNavigationCapsule } from '../../../services/navigation-layout.ts';
+import { badgeUrl, progressText, titleOf, type Achievement } from '../services/achievements.ts';
 import { badgeSquare, measureBadge, reducedBadgeMotion, type BadgeOrigin } from '../services/badge-motion.ts';
 import spacing from '../../../styles/spacing.json';
 import { useWindowResize } from '../../../services/window-resize.ts';
 
-const props = defineProps<{ src: string; name: string; origin?: BadgeOrigin | null; dim: boolean }>();
+const props = defineProps<{ item: Achievement; origin?: BadgeOrigin | null }>();
+const name = computed(() => titleOf(props.item));
+const src = computed(() => badgeUrl(props.item));
+const dim = computed(() => !props.item.unlocked);
 const emit = defineEmits(['close', 'lift']);
 const instance = getCurrentInstance();
 const enterMs = 880;
@@ -40,11 +44,12 @@ const position = ref<ModalAnchor | null>(props.origin ?? null);
 const leaving = computed(() => phase.value === 'returning' || phase.value === 'fading');
 const parked = computed(() => phase.value === 'open' || phase.value === 'fading');
 const bounce = ref(false);
+const closing = ref(false);
+const copyHidden = computed(() => phase.value === 'waiting' || closing.value);
 const failed = ref(false);
 let destinationLoaded = false;
 let flightLoaded = false;
 let disposed = false;
-let closing = false;
 let fallback: ReturnType<typeof setTimeout> | undefined;
 
 const flightStyle = computed(() => {
@@ -54,14 +59,14 @@ const flightStyle = computed(() => {
   const { x, y, side } = badgeSquare(rect);
   let transition = 'none';
   if (phase.value === 'entering') transition = `transform ${enterMs}ms cubic-bezier(.22,.78,.2,1)`;
-  if (phase.value === 'returning') transition = `transform ${returnMs}ms cubic-bezier(.46,0,.2,1)`;
+  if (phase.value === 'returning') transition = `transform ${returnMs}ms cubic-bezier(.58,0,.32,1)`;
   return { ...dimensions, transform: `translate(${x}px, ${y}px) scale(${side / size})`, transition };
 });
 
 function complete() {
   if (fallback) clearTimeout(fallback);
   if (disposed) return;
-  if (closing) {
+  if (closing.value) {
     emit('close');
     return;
   }
@@ -78,7 +83,7 @@ function trackMotion(ms: number) {
 }
 
 function flightEnded() {
-  if (phase.value === 'returning' || (phase.value === 'entering' && !closing)) complete();
+  if (phase.value === 'returning' || (phase.value === 'entering' && !closing.value)) complete();
 }
 
 async function loaded(flight: boolean) {
@@ -88,7 +93,7 @@ async function loaded(flight: boolean) {
   } else destinationLoaded = true;
   if (phase.value !== 'waiting' || !flightLoaded || !destinationLoaded) return;
   const rect = await measureBadge(instance?.proxy, '.badge-image');
-  if (disposed || closing || phase.value !== 'waiting') return;
+  if (disposed || closing.value || phase.value !== 'waiting') return;
   if (!rect) return complete();
   position.value = rect;
   bounce.value = true;
@@ -103,8 +108,8 @@ function fade() {
 }
 
 async function close() {
-  if (disposed || closing) return;
-  closing = true;
+  if (disposed || closing.value) return;
+  closing.value = true;
   if (fallback) clearTimeout(fallback);
   if (reducedBadgeMotion() || phase.value === 'waiting') return complete();
   if (!props.origin || failed.value || !flightLoaded || !destinationLoaded) return fade();
@@ -159,9 +164,12 @@ onUnmounted(() => {
         <image v-else class="badge-image" :class="{ 'badge-dim': dim, 'badge-wait': !parked }" mode="aspectFit" :src="src"
           @load="loaded(false)" @error="failed = true; complete()" />
       </view>
-      <!-- 飞行路径可能跨过文字，落位后再显示，返程先淡出。 -->
-      <view class="detail-copy ui-gap-sm" :class="{ 'copy-wait': !parked }" :aria-hidden="!parked">
-        <slot />
+      <!-- 先按完整文字测量落点。徽章越过放大峰值后，文字随回弹依次浮现。 -->
+      <view class="detail-copy ui-gap-sm" :aria-hidden="copyHidden">
+        <text class="copy-line detail-name" :class="{ 'copy-wait': copyHidden }">{{ name }}</text>
+        <text class="copy-line condition" :class="{ 'copy-wait': copyHidden }">{{ item.condition }}</text>
+        <text class="copy-line detail-progress" :class="{ 'copy-wait': copyHidden }">{{ item.hidden ? '隐藏成就 · ' : '' }}{{ progressText(item) }}</text>
+        <text v-if="item.trackingSince" class="copy-line detail-progress" :class="{ 'copy-wait': copyHidden }">{{ item.trackingSince }} 起统计</text>
       </view>
     </view>
     <template #overlay>
@@ -176,10 +184,9 @@ onUnmounted(() => {
         <image class="flight-art" :class="{ 'badge-dim': dim, 'flight-bounce': bounce, 'flight-fold': !bounce && phase === 'returning' }"
           :style="{ animationDuration: (bounce ? enterMs : returnMs) + 'ms' }"
           mode="aspectFit" :src="src" @load="loaded(true)" @error="complete" />
-        <view v-if="!dim && (phase === 'entering' || phase === 'returning')" class="sparks"
-          :class="{ 'sparks-gather': phase === 'returning' }">
+        <view v-if="!dim && phase === 'entering' && !closing" class="sparks">
           <text v-for="edge in ['left', 'top', 'right', 'bottom']" :key="edge"
-            class="spark" :class="['spark-' + edge, { 'spark-return': phase === 'returning' }]">✦</text>
+            class="spark" :class="'spark-' + edge">✦</text>
         </view>
       </view>
     </template>
@@ -189,6 +196,7 @@ onUnmounted(() => {
 <style scoped lang="scss">
 @use '../../../styles/spacing.scss';
 @use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/theme-tokens' as *;
 @use '../../../styles/typography' as *;
 @use './achievement-badge';
 
@@ -218,8 +226,23 @@ onUnmounted(() => {
 .detail { align-items: center; }
 .detail, .detail-toolbar { opacity: 1; transition: opacity 180ms ease-out; }
 .detail-fade { opacity: 0; pointer-events: none; }
-.detail-copy { width: 100%; align-items: center; opacity: 1; transition: opacity 150ms ease-out; }
-.copy-wait { opacity: 0; pointer-events: none; transition-duration: 110ms; }
+.detail-copy { width: 100%; align-items: center; }
+.copy-line {
+  text-align: center;
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 400ms cubic-bezier(.3, 0, .25, 1), transform 460ms cubic-bezier(.22, .8, .25, 1);
+}
+.detail-name { @include type-style('heading'); color: $theme-surface-light; transition-delay: 580ms; }
+.condition { @include type-style('body'); color: $theme-surface-light; transition-delay: 660ms; }
+.detail-progress { @include type-style('label'); color: rgba($theme-surface-light, .82); transition-delay: 740ms; }
+// 关闭时取消各行等待，从当前透明度和位置一起退场，给返程留出空间。
+.copy-wait {
+  opacity: 0;
+  transform: translateY($space-modal);
+  pointer-events: none;
+  transition: opacity 110ms ease-out, transform 130ms ease-out;
+}
 .badge-stage { max-width: 100%; align-items: center; justify-content: center; }
 .badge-image, .flight-art { width: 100%; height: 100%; }
 .flight-art { position: relative; z-index: 1; }
@@ -243,7 +266,8 @@ onUnmounted(() => {
   87% { transform: scale(1.035) rotate(0deg); }
   100% { transform: scale(1) rotate(0deg); }
 }
-.flight-fold { animation-name: badge-fold; animation-timing-function: ease-in-out; }
+// 返程的小幅回弹从底边向上展开，避免下方的文字还未淡出就被压住。
+.flight-fold { transform-origin: 50% 100%; animation-name: badge-fold; animation-timing-function: ease-in-out; }
 @keyframes badge-fold {
   0% { transform: scale(1) rotate(0deg); }
   14% { transform: scale(1.09) rotate(-2deg); }
@@ -260,11 +284,6 @@ onUnmounted(() => {
   height: 100%;
   overflow: visible;
 }
-.sparks-gather { animation: badge-gather 520ms ease-in both; }
-@keyframes badge-gather {
-  from { transform: rotate(-14deg) scale(1.16); }
-  to { transform: rotate(16deg) scale(.65); }
-}
 .spark {
   position: absolute;
   opacity: 0;
@@ -275,12 +294,6 @@ onUnmounted(() => {
 .spark-top { @include type-style('glyph-small'); right: 4%; top: -6%; animation-delay: 370ms; }
 .spark-right { @include type-style('glyph-action'); right: -14%; bottom: 20%; animation-delay: 400ms; }
 .spark-bottom { @include type-style('glyph-small'); left: -5%; bottom: 2%; animation-delay: 350ms; }
-.spark-return { animation: badge-flash 480ms ease-in-out; }
-@keyframes badge-flash {
-  0% { opacity: 0; transform: scale(.15) rotate(35deg); }
-  35% { opacity: 1; transform: scale(1) rotate(0deg); }
-  100% { opacity: 0; transform: scale(.35) rotate(-45deg); }
-}
 @keyframes badge-spark {
   0% { opacity: 0; transform: translateY($space-inline) scale(.2) rotate(-30deg); }
   38% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); }
