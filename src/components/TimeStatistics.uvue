@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAppLayout } from '../services/app-layout.ts'
 import PageState from './PageState.uvue';
 import { themeClass } from '../services/theme.ts'
 import { computed, ref, watch, onUnmounted } from 'vue'
@@ -82,6 +83,7 @@ watch(() => session.token, () => {
 }, { flush: 'sync' })
 watch(() => [props.date, props.mode, props.revision], loadTrend, { immediate: true })
 onUnmounted(() => generation++)
+const { compactFloatingAction } = useAppLayout()
 </script>
 <template>
   <view class="time-statistics">
@@ -98,7 +100,7 @@ onUnmounted(() => generation++)
           <text class="distribution-total" :class="themeClass('distribution-total')">{{ durationLabel(total) }}</text>
         </view>
       </view>
-      <view v-for="item in panel.id === 'category' ? visibleDistribution : panel.rows" :key="item.id" class="stat-row" :class="{ 'stat-row-inset': avoidFloatingAction }">
+      <view v-for="item in panel.id === 'category' ? visibleDistribution : panel.rows" :key="item.id" class="stat-row" :class="{ 'stat-row-inset': avoidFloatingAction, 'floating-action-compact': avoidFloatingAction && compactFloatingAction() }">
         <view class="stat-heading"><text class="stat-name" :class="themeClass('stat-name')">{{ item.name }}</text><text class="stat-value" :class="themeClass('stat-value')">{{ durationLabel(item.minutes) }} · {{ Math.round(item.minutes / Math.max(1, total) * 100) }}%</text></view>
         <view class="stat-track" :class="themeClass('stat-track')"><view class="stat-fill" :style="{ width: item.minutes / Math.max(1, total) * 100 + '%', backgroundColor: item.color }" /></view>
       </view>

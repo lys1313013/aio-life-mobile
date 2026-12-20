@@ -10,6 +10,7 @@ import MobileSwitch from '../../components/MobileSwitch.uvue'
 import AppIcon from '../../components/AppIcon.uvue'
 import AdaptiveModal from '../../components/AdaptiveModal.uvue'
 import FilterSheet from '../../components/FilterSheet.uvue'
+import FilterTrigger from '../../components/FilterTrigger.uvue'
 import { filterLabels } from '../../services/filter-labels.ts'
 import CompletionStamp from './components/CompletionStamp.uvue'
 import { themeClass, isDark } from '../../services/theme.ts'
@@ -127,9 +128,8 @@ function openSource() {
     <view class="ranking-body" :class="themeClass('ranking-body')">
       <view class="heading-row">
         <view class="heading-copy"><text class="heading" :class="inkClass">{{ heading }}</text><text v-if="!completedView" class="heading accent">Top 250</text></view>
-        <button role="button" v-if="!completedView" class="plain filter" hover-class="none" :aria-label="filterLabels.title" :aria-expanded="filterOpen" @click="draft = onlyUnfinished; filterOpen = true">
-          <AppIcon name="ant-design:filter-outlined" :size="16" /><text class="label" :class="onlyUnfinished ? 'green' : inkClass">{{ filterLabels.title }}</text>
-        </button>
+        <FilterTrigger v-if="!completedView" :label="filterLabels.title" :open="filterOpen" :active="onlyUnfinished"
+          @click="draft = onlyUnfinished; filterOpen = true" />
       </view>
       <button role="button" v-if="loaded && !completedView" class="plain progress" hover-class="none" :aria-label="progress" @click="showCompleted">
         <view><text class="label" :class="inkClass">{{ progress }}</text><view class="track"><view class="fill" :style="{ width: (works.length ? completed.length / works.length * 100 : 0) + '%' }" /></view></view>
@@ -184,19 +184,17 @@ function openSource() {
 .ranking-body { flex:1; min-height:0; width:100%; max-width:$space-contentMax; margin:0 auto; background-color:$theme-surface-light; }
 .ranking-body-dark { background-color:$theme-page-dark; }
 .plain { display:flex; margin:0; padding:0; background-color:transparent; border:0; @include borderless-button; }
-.heading-row,.heading-copy,.filter,.progress,.work,.choice,.detail-row { flex-direction:row; align-items:center; gap:$space-inline; }
+.heading-row,.heading-copy,.progress,.work,.choice,.detail-row { flex-direction:row; align-items:center; gap:$space-inline; }
 .heading-row { padding:0 $space-page; justify-content:space-between; min-height:$space-controlMin; }
 .heading { @include type-style('heading'); }
 .accent { color:#b68335; }
 .ranking-ink { color:#27272a; }
 .ranking-ink-dark { color:#eee; }
 .label { @include type-style('label'); }
-.filter,.range,.progress { min-height:$space-controlMin; justify-content:center; }
-.filter { min-width:$space-controlMin; }
+.range,.progress { min-height:$space-controlMin; justify-content:center; }
 .progress { margin:0 $space-page; align-self:flex-start; }
 .track { width:36px; height:4px; margin-top:$space-detail; border-radius:2px; overflow:hidden; background-color:#888; }
 .fill { height:100%; background-color:#46bd69; }
-.green { color:#308550; }
 .columns { flex:1; min-height:0; flex-direction:row; }
 .rail { flex-shrink:0; width:76px; background-color:$theme-page-light; }
 .rail-dark { background-color:$theme-surface-dark; }

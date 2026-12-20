@@ -147,6 +147,7 @@ for (const media of ['movie', 'read']) {
     await unfinishedSwitch.click();
     await filterDialog.getByRole('button', { name: '确定', exact: true }).click();
     await expect(page.locator('.ranking-body:visible .work')).toHaveCount(200);
+    await expect(openFilter).toHaveAccessibleDescription('已启用筛选');
     await expect(page.locator('.ranking-body:visible .work .stamp')).toHaveCount(0);
     await expect(page.getByRole('button', { name: progress })).toBeVisible();
     await openFilter.click();
@@ -162,5 +163,6 @@ for (const media of ['movie', 'read']) {
     await expect(page.locator('.ranking-body:visible .work')).toHaveCount(200);
     await filterDialog.getByRole('button', { name: '确定', exact: true }).click();
     await expect(page.locator('.ranking-body:visible .work')).toHaveCount(250);
+    await expect(openFilter.locator('.filter-trigger-dot')).toHaveCount(0);
   });
 }

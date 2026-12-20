@@ -12,6 +12,7 @@ import { statuses, type HouseholdType } from './services/household.ts';
 const props = defineProps<{ types: HouseholdType[]; selectedId: string; filter: boolean; status: number }>();
 const title = computed(() => props.filter ? filterLabels.title : '选择分类');
 const emit = defineEmits(['select', 'close']);
+const modal = ref<{ close: () => void } | null>(null);
 const search = ref('');
 const query = computed(() => search.value.trim().toLowerCase());
 const allTypes = { id: '', name: '全部分类', label: '全部分类' };
@@ -28,11 +29,12 @@ const active = computed(() => roots.value.find(item => item.id === activeId.valu
 const children = computed(() => active.value?.id ? props.types.filter(item => item.parentId === active.value.id) : []);
 const matches = computed(() => props.types.filter(item => item.label.toLowerCase().includes(query.value)));
 const panelHeight = computed(() => {
-  // 标题、搜索和一级网格。筛选额外包含状态和底部操作，选中父级时展开子分类。
-  const rows = Math.max(1, Math.min(4, Math.ceil(roots.value.length / 4)));
-  const nested = !props.filter || children.value.length ? 3 : 0;
-  return 2 * spacing.modal + (2 + rows + nested) * (spacing.controlMin + spacing.inline)
-    + (props.filter ? 2 * (spacing.controlMin + spacing.modal) : 0);
+  // 筛选时标题与搜索共用一行，状态随分类滚动，底部操作单独占一行。
+  const rows = Math.max(1, Math.ceil(roots.value.length / 4));
+  const row = spacing.controlMin + spacing.inline;
+  if (!props.filter) return 2 * spacing.modal + (2 + Math.min(4, rows) + 3) * row;
+  const nested = children.value.length ? 1 + Math.ceil(children.value.length / 3) : 0;
+  return 2 * spacing.modal + (3 + rows + nested) * row + spacing.inline;
 });
 function select(id: string) {
   if (!props.filter) {
@@ -54,26 +56,29 @@ function reset() {
 </script>
 
 <template>
-  <AdaptiveModal :label="title" :placement="filter ? 'bottom' : 'center'" fill :max-width="520" :fill-max-height="panelHeight" @close="emit('close')">
-    <view class="ui-row heading">
+  <AdaptiveModal ref="modal" :label="title" :placement="filter ? 'bottom' : 'center'" :slide-from-bottom="filter"
+    :filter-panel="filter" fill :max-width="520" :fill-max-height="panelHeight" @close="emit('close')">
+    <view v-if="!filter" class="ui-row heading">
       <text class="title ink" :class="themeClass('ink')">{{ title }}</text>
-      <MobileButton v-if="!filter" label="未分类" variant="ghost" @click="select('')" />
-      <MobileButton :label="filter ? filterLabels.close : '关闭分类选择'" icon="ant-design:close-outlined" variant="ghost" @click="emit('close')" />
+      <MobileButton label="未分类" variant="ghost" @click="select('')" />
+      <MobileButton label="关闭分类选择" icon="ant-design:close-outlined" variant="ghost" @click="emit('close')" />
     </view>
-    <view v-if="filter" class="grid" role="group" aria-label="使用状态">
-      <view v-for="(name, index) in statusOptions" :key="name" class="cell state">
-        <button role="button" hover-class="none" class="option" :aria-label="index ? name : '全部状态'"
-          :aria-pressed="draftStatus === index - 1" @click="draftStatus = index - 1"
-          :class="[themeClass('option'), { current: draftStatus === index - 1 }, themeClass({ current: draftStatus === index - 1 })]">
-          <text class="name ink" :class="themeClass('ink')" :style="draftStatus === index - 1 ? { color: themePalette().accentColor } : {}">{{ name }}</text>
-        </button>
-      </view>
-    </view>
-    <view class="ui-row ui-mt-sm">
-      <FormField v-model="search" compact stretch hide-label label="搜索分类" placeholder="搜索分类，如牙膏、口红" />
+    <view class="ui-row heading" :class="{ 'ui-mt-sm': !filter }">
+      <text v-if="filter" class="filter-title ink" :class="themeClass('ink')">{{ title }}</text>
+      <FormField v-model="search" compact stretch hide-label label="搜索分类" :placeholder="filter ? '搜索分类' : '搜索分类，如牙膏、口红'" />
       <MobileButton v-if="search" label="清空搜索" icon="ant-design:clear-outlined" variant="ghost" @click="search = ''" />
+      <MobileButton v-if="filter" :label="filterLabels.close" icon="ant-design:close-outlined" variant="ghost" @click="modal?.close()" />
     </view>
-    <scroll-view :key="query" scroll-y class="options">
+    <scroll-view :key="query" direction="vertical" scroll-y enhanced :show-scrollbar="false" class="options">
+      <view v-if="filter" class="grid ui-mb-sm" role="group" aria-label="使用状态">
+        <view v-for="(name, index) in statusOptions" :key="name" class="cell state">
+          <button role="button" hover-class="none" class="option" :aria-label="index ? name : '全部状态'"
+            :aria-pressed="draftStatus === index - 1" @click="draftStatus = index - 1"
+            :class="[themeClass('option'), { current: draftStatus === index - 1 }, themeClass({ current: draftStatus === index - 1 })]">
+            <text class="name ink" :class="themeClass('ink')" :style="draftStatus === index - 1 ? { color: themePalette().accentColor } : {}">{{ name }}</text>
+          </button>
+        </view>
+      </view>
       <view v-if="!query && active">
         <view class="grid" role="group" aria-label="一级分类">
           <view v-for="item in roots" :key="item.id" class="cell">
@@ -119,6 +124,7 @@ function reset() {
 @use '../../styles/theme-tokens' as *;
 .heading { align-items: center; min-height: $space-controlMin; }
 .title { flex: 1; @include type-style('title'); }
+.filter-title { flex-shrink: 0; @include type-style('title'); }
 .group-title { flex: 1; min-width: 0; @include type-style('body-strong'); @include wrap-long-text; }
 .options { flex: 1; height: 0; margin-top: $space-inline; }
 .grid { display: flex; flex-direction: row; flex-wrap: wrap; }

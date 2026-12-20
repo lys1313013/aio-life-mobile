@@ -39,3 +39,8 @@ export function pickerValue(kind, value, options = []) {
 export function modalAvailableHeight(visibleHeight, safeTop = 0, safeBottom = 0, verticalInset = spacing.overlayBlock) {
   return Math.max(80, visibleHeight - safeTop - safeBottom - verticalInset * 2)
 }
+
+// 所有筛选共用整层上限，按完整窗口计算，键盘弹出时只扣除实际遮挡。
+export function filterPanelMaxHeight(windowHeight) {
+  return Math.min(768, Math.floor(windowHeight * 8 / 10))
+}

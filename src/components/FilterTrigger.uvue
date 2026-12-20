@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import AppIcon from './AppIcon.uvue';
+import { computed } from 'vue';
 import { themePalette } from '../services/theme.ts';
 
 defineProps<{ label: string; navigation?: boolean; open?: boolean; active?: boolean; description?: string; disabled?: boolean }>();
 defineEmits(['click']);
+const selectedColor = computed(() => themePalette().tabSelectedColor);
 </script>
 
 <template>
   <button class="filter-trigger" :class="{ 'filter-trigger-disabled': disabled }" role="button" hover-class="none" :aria-label="label"
     :aria-expanded="!!open" :aria-description="active ? (description || '已启用筛选') : undefined" :disabled="disabled"
     @click="$emit('click')">
-    <AppIcon :navigation="navigation" :name="navigation ? 'lucide:funnel' : 'ant-design:filter-outlined'" :color="active ? themePalette().accentColor : undefined" />
-    <view v-if="active" class="filter-trigger-dot" :style="{ backgroundColor: themePalette().accentColor }" aria-hidden="true" />
+    <AppIcon :navigation="navigation" :name="navigation ? 'lucide:funnel' : 'ant-design:filter-outlined'" :color="active ? selectedColor : undefined" />
+    <view v-if="active" class="filter-trigger-dot" :style="{ backgroundColor: selectedColor }" aria-hidden="true" />
   </button>
 </template>
 

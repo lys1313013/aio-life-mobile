@@ -1,3 +1,4 @@
+const { wardrobePage } = require('./support/wardrobe-page');
 const { chooseCategory } = require('./support/category-field');
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
@@ -14,7 +15,7 @@ const feedback = [
   { id: '12', feedbackType: 'SUGGESTION', status: 'RESOLVED', title: '模拟已解决反馈', createTime: date, commentCount: 1 },
 ];
 
-async function prepare(page, apiMock) {
+async function prepare(page, apiMock, extra = {}) {
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'filter-sheets-fixture'));
   apiMock({
     'GET /api/auth/secondary-lock/menus': ok([]),
@@ -59,8 +60,133 @@ async function prepare(page, apiMock) {
       { id: '11', categoryId: '11', date, startTime: 540, endTime: 599 },
       { id: '12', categoryId: '12', date, startTime: 600, endTime: 659 },
     ]),
+    ...extra,
   });
 }
+
+// 点击前开始观察，按动画进度取实际位置，避免慢机器错过起始帧。
+async function sampleSlide(page, click, { leaving = false, pause = false } = {}) {
+  const [samples] = await Promise.all([
+    page.waitForFunction(({ leaving, pause }) => {
+      const panel = document.querySelector('[role="dialog"][aria-label="筛选"]');
+      const animation = panel?.getAnimations()[0];
+      if (!animation || !!panel.closest('[data-modal-leaving]') !== leaving || getComputedStyle(panel).opacity === '0') return false;
+      const time = animation.currentTime;
+      const duration = animation.effect.getTiming().duration;
+      const frames = [0, 0.25, 0.5].map(progress => {
+        animation.currentTime = duration * progress;
+        const { y, height, width } = panel.getBoundingClientRect();
+        return { y, height, width };
+      });
+      if (pause) animation.pause();
+      animation.currentTime = pause ? duration / 4 : time;
+      return frames;
+    }, { leaving, pause }, { timeout: 5000 }),
+    click(),
+  ]);
+  return samples.jsonValue();
+}
+
+const slidingSheets = [
+  { route: 'finance/expense', trigger: '筛选支出', ready: '暂无记录', api: {
+    'GET /api/userDictType/getByDictType': ok({ dictDetailList: [{ id: '1', dictLabel: '模拟分类' }] }),
+    'GET /api/expense/statisticsByMonth': ok([]),
+    'GET /api/expense/query': ok({ items: [], total: 0, totalAmount: '0.00' }),
+  } },
+  { route: 'records/feedback', trigger: '筛选反馈', ready: '模拟待处理反馈' },
+  { route: 'goods/wardrobe', trigger: '筛选', ready: '暂无衣物', api: {
+    'GET /api/wardrobe/items': request => ok(wardrobePage([], request)),
+    'GET /api/wardrobe/categories': ok([{ id: '1', name: '上衣', children: [] }]),
+    'GET /api/wardrobe/stats': ok({ totalCount: 0, totalValue: 0, seasonCount: {}, categoryCount: {} }),
+  } },
+  { route: 'goods/household', trigger: '筛选', ready: '暂无生活用品', api: {
+    'GET /api/userDictType/getByDictType': ok({ dictDetailList: [{ id: '1', dictLabel: '模拟日用品' }] }),
+    'GET /api/household/items': paged([]),
+  } },
+];
+for (const entry of slidingSheets) {
+  test(`筛选面板从屏幕下沿整体滑入 ${entry.route}`, async ({ page, apiMock }) => {
+    const height = 844;
+    await page.setViewportSize({ width: 390, height });
+    await prepare(page, apiMock, entry.api);
+    await page.goto('/#/pages/' + entry.route);
+    await expect(page.getByText(entry.ready, { exact: true })).toBeVisible();
+    const trigger = page.getByRole('button', { name: entry.trigger, exact: true });
+    const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
+    const [start, early, middle] = await sampleSlide(page, () => trigger.click());
+    await expect(sheet).toHaveCSS('transform', 'none');
+    const end = await sheet.boundingBox();
+    expect(start.y).toBeCloseTo(height, 0);
+    expect(start.y).toBeGreaterThan(early.y);
+    expect(early.y).toBeGreaterThan(middle.y);
+    expect(middle.y).toBeGreaterThan(end.y);
+    expect(end.height).toBeLessThanOrEqual(675);
+    expect(end.y + end.height).toBeCloseTo(height, 0);
+    for (const frame of [start, early, middle]) {
+      expect(frame.height).toBeCloseTo(end.height, 0);
+      expect(frame.width).toBeCloseTo(end.width, 0);
+    }
+    await sheet.getByRole('button', { name: '关闭筛选', exact: true }).click();
+    await expect(page.locator('.modal-mask')).toHaveCount(0);
+  });
+}
+
+for (const entry of slidingSheets.filter(item => item.route.startsWith('goods/'))) {
+  test(`横屏筛选可滚到末项，转回手机竖屏和大屏时按窗口限高 ${entry.route}`, async ({ page, apiMock }) => {
+    await page.setViewportSize({ width: 640, height: 320 });
+    const options = Array.from({ length: 44 }, (_, i) => ({ id: String(i + 1), name: '分类' + (i + 1) }));
+    await prepare(page, apiMock, {
+      ...entry.api,
+      'GET /api/wardrobe/categories': ok(options.map(item => ({ ...item, children: [] }))),
+      'GET /api/userDictType/getByDictType': ok({ dictDetailList: options.map(({ id, name }) => ({ id, dictLabel: name })) }),
+    });
+    await page.goto('/#/pages/' + entry.route);
+    await expect(page.getByText(entry.ready, { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: entry.trigger, exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
+    const last = sheet.getByRole('button', { name: options.at(-1).name, exact: true });
+    const apply = sheet.getByRole('button', { name: '确定', exact: true });
+    await expect(sheet).toHaveCSS('transform', 'none');
+    expect((await stableBox(sheet)).height).toBe(256);
+    await expect(last).not.toBeInViewport();
+    await sheet.locator('.options').hover();
+    await page.mouse.wheel(0, (await stableBox(last)).y);
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await last.click();
+    await expect(last).toHaveAttribute('aria-pressed', 'true');
+    await expect(sheet.getByRole('textbox', { name: '搜索分类' })).toBeInViewport({ ratio: 1 });
+    await expect(apply).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 440, height: 960 });
+    await expect(sheet).toHaveCSS('height', '768px');
+    await page.setViewportSize({ width: 768, height: 900 });
+    await expect(sheet).toHaveCSS('height', '720px');
+    await page.setViewportSize({ width: 1440, height: 1100 });
+    await expect(sheet).toHaveCSS('height', '768px');
+    await expect(last).toHaveAttribute('aria-pressed', 'true');
+    await apply.click();
+    await expect(sheet).toBeHidden();
+  });
+}
+
+test('筛选滑入中点遮罩从当前位置收回，减少动态效果时直接展开', async ({ page, apiMock }) => {
+  await prepare(page, apiMock);
+  await page.goto('/#/pages/records/feedback');
+  const trigger = page.getByRole('button', { name: '筛选反馈', exact: true });
+  const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
+  const mask = page.locator('.modal-mask');
+  await expect(page.getByText('模拟待处理反馈', { exact: true })).toBeVisible();
+  const [, paused] = await sampleSlide(page, () => trigger.click(), { pause: true });
+  const [start, , middle] = await sampleSlide(page, () => mask.click({ position: { x: 8, y: 8 } }), { leaving: true });
+  expect(start.y).toBeCloseTo(paused.y, 0);
+  expect(middle.y).toBeGreaterThan(start.y);
+  await expect(mask).toHaveCount(0);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await trigger.click();
+  await expect(sheet).toHaveCSS('opacity', '1');
+  expect(await sheet.evaluate(panel => panel.getAnimations().length)).toBe(0);
+  await expect(sheet).toBeInViewport({ ratio: 1 });
+});
 
 const pages = [
   { route: 'tasks/goals', trigger: '筛选目标', ready: '模拟月目标', field: '类型', search: true },
@@ -104,6 +230,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       if (entry.choice) await expect(sheet.getByRole('button', { name: entry.choice, exact: true })).toBeVisible();
       const panel = await stableBox(sheet);
       expect(panel.width).toBeLessThanOrEqual(Math.min(width, 480));
+      expect(panel.height).toBeLessThanOrEqual(720);
       expect(panel.y + panel.height).toBeCloseTo(900, 0);
       await page.screenshot({ path: info.outputPath(entry.route.replace(/[^a-z0-9-]/g, '-') + '.png') });
       await sheet.getByRole('button', { name: '关闭筛选', exact: true }).click();
