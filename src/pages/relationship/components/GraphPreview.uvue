@@ -26,7 +26,7 @@ function navigation() {
   const win = uni.getWindowInfo();
   const header = navigationLayout(win, readNavigationCapsule(), spacing);
   const compact = win.windowHeight < spacing.controlMin * 10 && win.windowWidth - header.rightInset > spacing.controlMin * 10;
-  return { ...header, compact };
+  return { ...header, compact, searchMaxHeight: Math.floor(win.windowHeight * 0.38) };
 }
 const nav = shallowRef(navigation());
 const inlineStyle = computed(() => nav.value.compact ? {
@@ -194,7 +194,7 @@ watch(network, net => {
           <MobileButton v-if="query" label="清空搜索" variant="ghost" icon="lucide:x" :icon-color="design.muted" @click="query = ''" />
         </view>
         <scroll-view scroll-y direction="vertical" class="search-matches"
-          :style="{height: Math.max(1, Math.min(6, results.length)) * spacing.controlMin + 'px'}">
+          :style="{ height: Math.min(nav.searchMaxHeight, Math.max(1, Math.min(6, results.length)) * spacing.controlMin) + 'px' }">
           <button v-for="person in results" :key="person.id" class="search-match" role="button" hover-class="none"
             :aria-label="person.name" @click="choose(person.id)">
             <text class="match-name" :style="{ color: design.ink }">{{ person.name }}</text>
@@ -277,7 +277,6 @@ watch(network, net => {
 .search-row { gap: $space-inline; border-bottom: $space-hairline solid rgba(127,127,127,0.2); }
 .preview-query { flex: 1; height: $space-controlMin; min-width: 0; @include type-style('body'); }
 .search-match { width: 100%; justify-content: space-between; gap: $space-detail; }
-.search-matches { max-height: 38vh; }
 .no-match { @include type-style('label'); line-height: $space-controlMin; }
 .preview-options { gap: $space-card; }
 .preview-option-row { justify-content: space-around; }

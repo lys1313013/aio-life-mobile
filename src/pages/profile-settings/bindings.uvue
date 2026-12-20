@@ -522,7 +522,7 @@ const { compactFloatingAction } = useAppLayout()
 }
 .unbind-message {
   margin-top: $space-inline;
-  word-break: break-word;
+  @include wrap-long-text;
 }
 .binding-editor-heading {
   display: flex;

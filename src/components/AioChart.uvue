@@ -531,7 +531,7 @@ const { compactFloatingAction } = useAppLayout()
 .chart-bar-tooltip-small { @include type-style('chart-label'); }
 .chart-tooltip-text-dark { color: #eeeeef; }
 .chart-label-position { position: absolute; pointer-events: none; }
-.chart-label-animated { animation: chart-label-enter ease-out backwards; }
+.chart-label-animated { @include delayed-animation(chart-label-enter ease-out, $opacity: 0); }
 @keyframes chart-label-enter {
   0%, 55% { opacity: 0; }
   100% { opacity: 1; }

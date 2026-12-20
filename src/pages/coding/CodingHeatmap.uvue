@@ -79,7 +79,7 @@ const monthLabels = computed(() => weeks.value.flatMap((week, index) => week.mon
 .month-track { position: relative; height: 20px; }
 .calendar-weeks { display: flex; flex-direction: row; gap: $space-detail; }
 .calendar-week { flex-shrink: 0; width: 12px; gap: $space-detail; }
-.month-label { position: absolute; top: 0; height: 20px; width: 40px; max-width: none; white-space: nowrap; }
+.month-label { position: absolute; top: 0; height: 20px; width: 40px; white-space: nowrap; }
 /* Calendar cells use fixed chart geometry; surrounding spacing uses shared tokens. */
 .day { width: 12px; height: 12px; flex-shrink: 0; border-radius: 3px; }
 .day-hidden { visibility: hidden; }

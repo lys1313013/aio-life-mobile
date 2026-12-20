@@ -1,3 +1,17 @@
+@use 'sass:math';
+
+// 全宽封面用父容器的可用宽度定高，App 不识别 aspect-ratio，图片需绝对定位。
+@mixin cover-frame($width, $height) {
+  position: relative;
+  width: 100%;
+  /* #ifdef APP */
+  padding-top: math.percentage(math.div($height, $width));
+  /* #endif */
+  /* #ifndef APP */
+  aspect-ratio: #{$width} / #{$height};
+  /* #endif */
+}
+
 // 必要的渲染器差异集中在这里。App 网格列宽由 useAppLayout 计算。
 // DCloud 在 Sass 读取依赖时处理条件编译，调用方只表达布局用途。
 @mixin grid-layout {
@@ -79,5 +93,24 @@
   /* #endif */
   /* #ifdef APP */
   background-color: $color;
+  /* #endif */
+}
+
+// 原生按钮的文字由内部 text 取主题色，Vapor 不解析 inherit。
+@mixin inherit-button-color {
+  /* #ifndef APP */
+  color: inherit;
+  /* #endif */
+}
+
+// Vapor 只支持 forwards，延迟期间显式保留首帧，结束后交给末帧。
+@mixin delayed-animation($motion, $opacity: null, $transform: null) {
+  /* #ifdef APP */
+  opacity: $opacity;
+  transform: $transform;
+  animation: $motion forwards;
+  /* #endif */
+  /* #ifndef APP */
+  animation: $motion backwards;
   /* #endif */
 }

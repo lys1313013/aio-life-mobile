@@ -146,10 +146,10 @@ function finishMotion(value: number) {
 .heart-hidden { opacity: 0; }
 
 /* 加心时先收紧再弹开，减心时轮廓留在原位，只有填色向下淡出。 */
-.heart-pop { animation: heart-pop 735ms cubic-bezier(0.333, 0, 0.667, 1) backwards; }
-.heart-outline-out { animation: heart-outline-out 735ms cubic-bezier(0.333, 0, 0.667, 1) backwards; }
-.heart-fall { animation: heart-fall 375ms cubic-bezier(0.333, 0, 0.667, 1) backwards; }
-.heart-outline-in { animation: heart-outline-in 375ms cubic-bezier(0.333, 0, 0.667, 1) backwards; }
+.heart-pop { @include delayed-animation(heart-pop 735ms cubic-bezier(0.333, 0, 0.667, 1), $opacity: 0); }
+.heart-outline-out { @include delayed-animation(heart-outline-out 735ms cubic-bezier(0.333, 0, 0.667, 1), $opacity: 1); }
+.heart-fall { @include delayed-animation(heart-fall 375ms cubic-bezier(0.333, 0, 0.667, 1), $opacity: 1); }
+.heart-outline-in { @include delayed-animation(heart-outline-in 375ms cubic-bezier(0.333, 0, 0.667, 1), $opacity: 0); }
 
 @keyframes heart-pop {
   0% { opacity: 0; transform: translateY(0) scale(1); }
@@ -180,14 +180,14 @@ function finishMotion(value: number) {
 /* 外层沿各自的方向减速飞出，内层叠加重力、翻转和淡出。 */
 .paper-flight {
   z-index: 1;
-  animation: paper-flight cubic-bezier(0.333, 0.667, 0.667, 1) backwards;
+  @include delayed-animation(paper-flight cubic-bezier(0.333, 0.667, 0.667, 1));
 }
 .paper-flutter {
   position: relative;
   top: -5px;
   overflow: visible;
   opacity: 0;
-  animation: paper-flutter linear backwards;
+  @include delayed-animation(paper-flutter linear);
 }
 .paper { width: 2px; height: 4.6px; border-radius: 0.8px; }
 .paper-dot { width: 2.72px; height: 2.72px; border-radius: 50%; }

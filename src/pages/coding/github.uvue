@@ -300,7 +300,7 @@ useDomainPage(
         <PageState skeleton="timeline" :loading="sections.commits.loading" :error="sections.commits.error" :empty="!commits.length" empty-text="暂无提交" @retry="load('commits')">
         <view v-for="(item, index) in commits" :key="item.id || index" class="record ui-card" :class="themeClass('record')">
           <view class="record-head"><view class="record-copy"><text class="repo-label" :class="themeClass('repo-label')">{{ item.repo }}</text><text class="record-title">{{ item.message }}</text></view><MobileButton label="打开提交" icon="ant-design:export-outlined" variant="quiet" @click="openExternal(item.commitUrl || item.repoUrl)" /></view>
-          <text class="muted" :class="themeClass('muted')">{{ formatCommitDate(item.date) }}<template v-if="item.actor"> · {{ item.actor }}</template></text>
+          <text class="muted" :class="themeClass('muted')">{{ formatCommitDate(item.date) }}{{ item.actor ? ' · ' + item.actor : '' }}</text>
         </view>
         <LoadMore :loading="moreBusy" :error="moreError" :has-more="hasMore" @load="more" />
         </PageState></view></template></view

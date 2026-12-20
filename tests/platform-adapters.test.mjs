@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { transformSync } from 'esbuild';
 import { parse } from '@vue/compiler-sfc';
+import { compileString } from 'sass';
 const require = createRequire(import.meta.url);
 const { preprocess } = require('@dcloudio/uni-cli-shared/lib/preprocess');
 const { initScopedPreContext } = require('@dcloudio/uni-cli-shared/dist/preprocess/context.js');
@@ -16,6 +17,42 @@ function evaluate(source, dependencies) {
   new Function('exports', 'module', ...Object.keys(dependencies), code)(module.exports, module, ...Object.values(dependencies));
   return module.exports;
 }
+
+for (const platform of ['android', 'mp-weixin', 'h5']) test(`${platform} 封面按可用宽度预留空间，宽高比只计算一次`, () => {
+  const styles = preprocess(fs.readFileSync('src/styles/platform.scss', 'utf8'), context(platform), { type: 'css' });
+  for (const [width, height] of [[460, 210], [2, 3], [960, 605]]) {
+    const css = compileString(styles + `\n.poster { @include cover-frame(${width}, ${height}); }`).css;
+    assert.match(css, /width: 100%/);
+    assert.match(css, /position: relative/);
+    if (platform === 'android') {
+      assert.doesNotMatch(css, /aspect-ratio:/);
+      const padding = parseFloat(css.match(/padding-top: ([\d.]+)%/)?.[1]);
+      assert.ok(Math.abs(padding - 100 * height / width) < 1e-6);
+    } else {
+      assert.ok(css.includes(`aspect-ratio: ${width}/${height}`) || css.includes(`aspect-ratio: ${width} / ${height}`));
+      assert.doesNotMatch(css, /padding-top:/);
+    }
+  }
+});
+
+for (const platform of ['android', 'mp-weixin', 'h5']) test(`${platform} 延迟入场的柱子和标签在等待时保持首帧`, () => {
+  const styles = preprocess(fs.readFileSync('src/styles/platform.scss', 'utf8'), context(platform), { type: 'css' });
+  const css = compileString(styles + `
+    .bar { @include delayed-animation(grow ease, $transform: scaleY(0)); }
+    .label { @include delayed-animation(show ease-out, $opacity: 0); }
+    .button { @include inherit-button-color; }
+  `).css;
+  if (platform === 'android') {
+    assert.match(css, /transform: scaleY\(0\);\s+animation: grow ease forwards;/);
+    assert.match(css, /opacity: 0;\s+animation: show ease-out forwards;/);
+    assert.doesNotMatch(css, /backwards|color: inherit/);
+  } else {
+    assert.match(css, /animation: grow ease backwards;/);
+    assert.match(css, /animation: show ease-out backwards;/);
+    assert.match(css, /color: inherit;/);
+    assert.doesNotMatch(css, /forwards|opacity: 0|scaleY\(0\)/);
+  }
+});
 
 for (const platform of ['android', 'mp-weixin', 'h5']) test(`${platform} 画布逻辑尺寸统一，原生 backing store 不被覆盖`, () => {
   const source = preprocess(fs.readFileSync('src/services/canvas-surface.ts', 'utf8'), context(platform), { type: 'js' });

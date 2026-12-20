@@ -215,7 +215,7 @@ function open(row?: Item) {
   margin: 0;
   border: 0;
   text-align: left;
-  color: inherit;
+  @include inherit-button-color;
   @include button-background(transparent);
   @include borderless-button;
 }

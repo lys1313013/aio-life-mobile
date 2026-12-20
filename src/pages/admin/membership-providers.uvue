@@ -6,6 +6,7 @@ import { onHide, onShow, onUnload } from '@dcloudio/uni-app';
 import PageSearch from '../../components/PageSearch.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
 import FilterSheet from '../../components/FilterSheet.uvue';
+import { appTextColor } from '../../services/app-layout.ts';
 import spacing from '../../styles/spacing.json';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageState from '../../components/PageState.uvue';
@@ -108,7 +109,7 @@ onUnload(deactivate);
           <view v-if="authorized" class="provider-grid">
             <button hover-class="none" role="button" tabindex="0" v-for="row in shown" :key="row.id" class="provider-item" :class="themeClass('provider-item')" :aria-label="'编辑平台：' + row.name" :disabled="loading" @click="open(row)" @keydown.enter.prevent="open(row)" @keydown.space.prevent="open(row)">
               <MembershipLogo :icon-key="row.iconKey" :category="row.category" :name="row.name" :size="36" />
-              <view class="provider-info"><text class="provider-name">{{ row.name }}</text><text class="provider-meta" :class="themeClass('provider-meta')">{{ memberCategoryOptions.find(option => option.id === row.category)?.name }} · {{ row.code }}</text></view>
+              <view class="provider-info"><text class="provider-name" :style="appTextColor()">{{ row.name }}</text><text class="provider-meta" :class="themeClass('provider-meta')">{{ memberCategoryOptions.find(option => option.id === row.category)?.name }} · {{ row.code }}</text></view>
               <text v-if="row.isEnabled === 0" class="provider-meta" :class="themeClass('provider-meta')">停用</text>
             </button>
           </view>
@@ -120,11 +121,11 @@ onUnload(deactivate);
       <FormField required label="平台名称" display-label="名称" v-model="form.name" :disabled="saving" />
       <CategoryField required label="分类" v-model="form.category" :options="memberCategoryOptions" :disabled="saving" />
       <FormField label="图标" compact>
-        <view class="provider-current-icon"><MembershipLogo :icon-key="form.iconKey" :category="form.category" :name="form.name" :size="28" /><text class="icon-label">当前图标</text></view>
+        <view class="provider-current-icon"><MembershipLogo :icon-key="form.iconKey" :category="form.category" :name="form.name" :size="28" /><text class="icon-label" :style="appTextColor()">当前图标</text></view>
         <scroll-view scroll-y class="icon-scroll" :class="{ 'icon-scroll-compact': icons.length < 4 }">
           <view class="icon-options">
-            <button hover-class="none" role="button" tabindex="0" class="icon-option" :class="{ 'icon-selected': !form.iconKey }" aria-label="使用分类图标" :aria-pressed="!form.iconKey" :disabled="saving" @click="form.iconKey = null" @keydown.enter.prevent="form.iconKey = null" @keydown.space.prevent="form.iconKey = null"><MembershipLogo :category="form.category" :size="28" /><text class="icon-label">分类图标</text></button>
-            <button hover-class="none" role="button" tabindex="0" v-for="icon in icons" :key="icon.key" class="icon-option" :class="{ 'icon-selected': form.iconKey === icon.key }" :aria-label="'选择' + icon.name + '图标'" :aria-pressed="form.iconKey === icon.key" :disabled="saving" @click="form.iconKey = icon.key" @keydown.enter.prevent="form.iconKey = icon.key" @keydown.space.prevent="form.iconKey = icon.key"><MembershipLogo :icon-key="icon.key" :category="form.category" :name="icon.name" :size="28" /><text class="icon-label">{{ icon.name }}</text></button>
+            <button hover-class="none" role="button" tabindex="0" class="icon-option" :class="{ 'icon-selected': !form.iconKey }" aria-label="使用分类图标" :aria-pressed="!form.iconKey" :disabled="saving" @click="form.iconKey = null" @keydown.enter.prevent="form.iconKey = null" @keydown.space.prevent="form.iconKey = null"><MembershipLogo :category="form.category" :size="28" /><text class="icon-label" :style="appTextColor()">分类图标</text></button>
+            <button hover-class="none" role="button" tabindex="0" v-for="icon in icons" :key="icon.key" class="icon-option" :class="{ 'icon-selected': form.iconKey === icon.key }" :aria-label="'选择' + icon.name + '图标'" :aria-pressed="form.iconKey === icon.key" :disabled="saving" @click="form.iconKey = icon.key" @keydown.enter.prevent="form.iconKey = icon.key" @keydown.space.prevent="form.iconKey = icon.key"><MembershipLogo :icon-key="icon.key" :category="form.category" :name="icon.name" :size="28" /><text class="icon-label" :style="appTextColor()">{{ icon.name }}</text></button>
           </view>
         </scroll-view>
       </FormField>
@@ -164,7 +165,7 @@ onUnload(deactivate);
 .icon-scroll-compact { height: calc(64px + #{$space-inline}); }
 .provider-current-icon { flex-direction: row; align-items: center; gap: $space-inline; min-height: $space-controlMin; }
 .icon-options { flex-direction: row; flex-wrap: wrap; gap: $space-inline; }
-.icon-option { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: $space-detail; width: calc((100% - #{$space-inline} * 3) / 4); min-height: 64px; margin: 0; padding: $space-detail; border: 1px solid transparent; border-radius: 8px; @include button-background(transparent); color: inherit; }
+.icon-option { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: $space-detail; width: calc((100% - #{$space-inline} * 3) / 4); min-height: 64px; margin: 0; padding: $space-detail; border: 1px solid transparent; border-radius: 8px; @include button-background(transparent); @include inherit-button-color; }
 .icon-selected { border-color: #4285ed; @include button-background(rgba(66, 133, 237, 0.12)); }
 .icon-label { @include type-style('caption'); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* #ifdef WEB || MP-WEIXIN */

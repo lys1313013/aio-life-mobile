@@ -378,7 +378,6 @@ function reset() {
 .sort-options { flex-shrink: 0; }
 .sort-button {
   @include button-background(transparent);
-  @include borderless-button;
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -389,6 +388,7 @@ function reset() {
   padding: 0;
   margin: 0;
   border: 0;
+  @include borderless-button;
 }
 .sort-label { @include type-style('label-strong'); }
 .picker-search {

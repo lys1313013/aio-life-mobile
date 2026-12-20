@@ -24,7 +24,7 @@ $rule: #a28a61;
 $rule-dark: #af986e;
 .stamp { position:relative; flex-shrink:0; align-items:center; justify-content:center; box-sizing:border-box; width:54px; height:54px; margin:0 $space-detail; border:1px solid $rule; border-radius:27px; transform:rotate(-9deg); overflow:visible; }
 .stamp-dark { border-color:$rule-dark; }
-.rim { position:absolute; top:$space-micro; right:$space-micro; bottom:$space-micro; left:$space-micro; border:1px solid $rule; border-radius:inherit; opacity:.52; }
+.rim { position:absolute; top:$space-micro; right:$space-micro; bottom:$space-micro; left:$space-micro; border:1px solid $rule; border-radius:27px; opacity:.52; }
 .rim-dark { border-color:$rule-dark; }
 .stamp-band { flex-shrink:0; align-items:center; justify-content:center; width:60px; height:19px; border-radius:2px; background-color:$ink; }
 .stamp-band-dark { background-color:$ink-dark; }

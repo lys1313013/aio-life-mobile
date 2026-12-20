@@ -1,7 +1,9 @@
+@use './platform' as platform;
+
 @mixin grow($selector) {
   #{$selector} {
     transform-origin: center bottom;
-    animation: bar-grow cubic-bezier(.3, .08, .26, 1) backwards;
+    @include platform.delayed-animation(bar-grow cubic-bezier(.3, .08, .26, 1), $transform: scaleY(0));
   }
   @keyframes bar-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
   /* #ifdef WEB */
