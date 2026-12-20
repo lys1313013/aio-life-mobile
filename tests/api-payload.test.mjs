@@ -106,8 +106,8 @@ test('实际 uni.request 边界执行筛选且不修改原对象', async () => {
     assert.deepEqual(sent.data, {})
     assert.deepEqual(row,original)
     const cursor = '1791163200:9007199254740993'
-    await request('/weread/recent', 'GET', { cursor, pageSize: 6, userId: 'other' })
-    assert.deepEqual(sent.data, { cursor, pageSize: 6 })
+    await request('/weread/recent', 'GET', { cursor, pageSize: 6, includeProgress: false, userId: 'other' })
+    assert.deepEqual(sent.data, { cursor, pageSize: 6, includeProgress: false })
     const data = await request('/movie/page','GET',{page:1,pageSize:20,inProgressFirst:false,userId:'11'})
     assert.deepEqual(sent.data,{page:1,pageSize:20,inProgressFirst:false})
     assert.deepEqual(data,{items:[],total:0})

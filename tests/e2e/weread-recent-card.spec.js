@@ -2,7 +2,7 @@ const { test, expect } = require('./support/test');
 const { homeCardFixture } = require('./home-card-fixture');
 const { pullDown } = require('./gestures');
 const covers = ['#deb241', '#eeeee8', '#6abecb'].map((color, i) => `<svg xmlns="http://www.w3.org/2000/svg" width="84" height="128"><rect width="84" height="128" fill="${color}"/><text x="42" y="56" fill="#333" text-anchor="middle" font-size="12">BOOK ${i + 1}</text></svg>`);
-const books = ['西西弗神话', '思考，快与慢', '动物农场'].map((title, i) => ({ bookId: String(i + 1), title, author: ['阿尔贝·加缪', '丹尼尔·卡尼曼', '乔治·奥威尔'][i], cover: '/mock-shelf-' + i + '.svg', readUpdateTime: String(1791163200 - i * 86400), progress: [42, 68, 15][i], deepLink: 'https://weread.qq.com/web/reader/fixture-' + i }));
+const books = ['西西弗神话', '思考，快与慢', '动物农场'].map((title, i) => ({ bookId: String(i + 1), title, author: ['阿尔贝·加缪', '丹尼尔·卡尼曼', '乔治·奥威尔'][i], cover: '/mock-shelf-' + i + '.svg', readUpdateTime: String(1791163200 - i * 86400), progress: null, deepLink: 'https://weread.qq.com/web/reader/fixture-' + i }));
 async function setup(page, { connected = true, locked = false, compare = false } = {}) {
   await page.route('**/mock-shelf-*.svg', route => {
     const index = Number(route.request().url().match(/(\d+)\.svg/)[1]);
@@ -41,6 +41,7 @@ async function setup(page, { connected = true, locked = false, compare = false }
   const recent = async route => {
     const params = new URL(route.request().url()).searchParams;
     expect(params.get('pageSize')).toBe('6');
+    expect(params.get('includeProgress')).toBe('false');
     expect(params.has('size')).toBe(false);
     const cursor = params.get('cursor');
     const previousBooks = cursor ? [...state.books] : null;
