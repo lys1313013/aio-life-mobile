@@ -3,6 +3,7 @@ const { test, expect } = require('./support/test');
 const { start, picker } = require('./qa-domains-ui');
 const { pullDown } = require('./gestures');
 const { waitForMotion } = require('./support/motion');
+const { stableBox } = require('./support/geometry');
 
 function filterButton(page, kind) {
   return page.getByRole('button', { name: kind === 'expense' ? '筛选支出' : '筛选收入', exact: true });
@@ -96,6 +97,44 @@ test('支出筛选放在导入右侧，确定后提交并保留条件', async ({
   await expect(year).toContainText('2026');
   await expect(sheet.getByRole('textbox', { name: '备注' })).toHaveValue('模拟交通');
   expect(state.calls).toEqual([]);
+});
+
+test('收入多选按所选金额合计，取消后恢复编辑，不提供批量删除', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  const items = [
+    { id: '9007199254740992', grossAmount: 1200.10, incomeDate: '2026-10-02', remark: '模拟工资' },
+    { id: '9007199254740993', grossAmount: 0.20, incomeDate: '2026-10-01', remark: '模拟利息' },
+  ];
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'income-selection-fixture'));
+  apiMock({
+    'GET /api/user/info': ok({ id: '1', nickname: '模拟用户' }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
+    'GET /api/userDictType/getByDictType': ok({ dictDetailList: [] }),
+    'GET /api/income/statisticsByMonth': ok([]),
+    'GET /api/income/query': ok({ items, total: 2, totalAmount: '1200.30' }),
+  });
+  await page.goto('/#/pages/finance/income');
+  const multi = page.getByRole('button', { name: '批量选择', exact: true });
+  const summary = page.locator('.filter-footer .summary');
+  await expect(multi).toHaveText('多选');
+  const target = await stableBox(multi);
+  expect(target.height).toBeGreaterThanOrEqual(44);
+  expect(target.width).toBeGreaterThanOrEqual(44);
+  await multi.click();
+  const salary = page.getByRole('button', { name: '选择收入：模拟工资，¥1200.10', exact: true });
+  await salary.click();
+  await expect(salary).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: '选择收入：模拟利息，¥0.20', exact: true }).click();
+  await expect(summary).toHaveText('已选 2 笔 · 合计 ¥1,200.30');
+  await expect(page.getByRole('button', { name: /删除选中/ })).toHaveCount(0);
+  await salary.click();
+  await expect(summary).toHaveText('已选 1 笔 · 合计 ¥0.20');
+  await page.getByRole('button', { name: '退出批量选择', exact: true }).click();
+  await expect(summary).toHaveText('2 笔 · 合计 ¥1200.30');
+  await expect(page.getByRole('button', { name: '编辑收入：模拟工资，¥1200.10', exact: true })).toBeVisible();
 });
 
 for (const width of [390, 768, 1440]) {

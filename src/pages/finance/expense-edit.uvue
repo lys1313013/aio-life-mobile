@@ -20,7 +20,7 @@ import { themeClass, themePalette } from '../../services/theme.ts'
 import ExpenseDeviceCover from './components/ExpenseDeviceCover.uvue'
 import ExpenseDeviceModal from './components/ExpenseDeviceModal.uvue'
 import { getExpenseDevice } from './services/expense-device.ts'
-import { deleteLedger, fetchDictionary, saveExpense, updateExpenseAmount } from './services/finance-entry.ts'
+import { deleteLedger, expenseDetailFields, fetchDictionary, saveExpense, updateExpenseAmount } from './services/finance-entry.ts'
 
 const id = ref('')
 const draft = ref<Record<string, any> | null>(null)
@@ -147,17 +147,19 @@ async function save() {
   saving.value = true
   formError.value = ''
   try {
-    const saved = await scope.wait(saveExpense(draft.value))
+    const saved = await scope.wait(saveExpense(draft.value, source?.record?.item ?? null))
     if (id.value) source?.saved(saved)
     if (!id.value && continuous.value) {
       draft.value = { ...draft.value, transactionAmount: '', bookkeepingAmount: '', refundAmount: '' }
+      for (const field of expenseDetailFields) draft.value[field.key] = ''
       stageDevice(null)
       moreOpen.value = false
     } else finish()
   } catch (error) {
     if (error.name === 'PageInactiveError') return
     formError.value = error.message || '保存失败，请重试'
-    if (formError.value.includes('退款金额')) moreOpen.value = true
+    if (formError.value.includes('退款金额') || formError.value.includes('交易号')
+      || expenseDetailFields.some(field => formError.value.includes(field.label))) moreOpen.value = true
   } finally { saving.value = false }
 }
 async function remove() {
@@ -183,7 +185,7 @@ async function remove() {
           @update:model-value="draft.bookkeepingAmount = $event" />
       </view>
       <view class="ui-field-row">
-        <CategoryField compact stretch label="类型" :required="isRequired('expense', 'expenseTypeId')"
+        <CategoryField compact stretch show-selected-icon label="类型" :required="isRequired('expense', 'expenseTypeId')"
           :options="types" :disabled="busy" v-model="draft.expenseTypeId" />
         <CategoryField compact stretch label="支付方式" :required="isRequired('expense', 'payTypeId')"
           :options="payments" :disabled="busy" v-model="draft.payTypeId" />
@@ -194,7 +196,7 @@ async function remove() {
         <FormField compact stretch label="时间" kind="time" :required="isRequired('expense', 'expenseTime')" :disabled="busy"
           :model-value="draft.expenseTime.slice(11, 16)" @update:model-value="draft.expenseTime = draft.expenseTime.slice(0, 10) + ' ' + $event + ':00'" />
       </view>
-      <FormField label="备注" kind="textarea" :disabled="busy" :model-value="draft.remark ?? ''" @update:model-value="draft.remark = $event" />
+      <FormField label="备注" kind="textarea" textarea-size="compact" :disabled="busy" :model-value="draft.remark ?? ''" @update:model-value="draft.remark = $event" />
       <FormField label="关联设备" compact>
         <view class="entry-device" :class="themeClass('entry-device')">
           <button hover-class="none" role="button" class="entry-device-action" aria-haspopup="dialog" aria-label="关联设备"
@@ -222,8 +224,22 @@ async function remove() {
         <text class="entry-label ui-mr-xs" :class="themeClass('entry-label')">{{ moreOpen ? '收起' : '更多' }}</text>
         <AppIcon :name="moreOpen ? 'ant-design:up-outlined' : 'ant-design:down-outlined'" :size="14" :color="themePalette().secondaryTextColor" />
       </MobileButton>
-      <FormField v-if="moreOpen" label="退款金额" input-type="digit" placeholder="累计退款金额" :disabled="busy"
-        :model-value="String(draft.refundAmount ?? '')" @update:model-value="updateExpenseAmount(draft, 'refundAmount', $event)" />
+      <template v-if="moreOpen">
+        <view class="ui-field-row">
+          <FormField compact stretch label="退款金额" input-type="digit" placeholder="0.00" :disabled="busy"
+            :model-value="String(draft.refundAmount ?? '')" @update:model-value="updateExpenseAmount(draft, 'refundAmount', $event)" />
+          <FormField compact stretch label="交易状态" :disabled="busy" v-model="draft.transactionStatus" />
+        </view>
+        <view class="ui-field-row">
+          <FormField compact stretch label="交易对方" :disabled="busy" v-model="draft.counterparty" />
+          <FormField compact stretch label="对方账号" :disabled="busy" v-model="draft.counterpartyAcct" />
+        </view>
+        <view class="ui-field-row">
+          <FormField compact stretch label="交易单号" :disabled="busy" v-model="draft.transactionId" />
+          <FormField compact stretch label="商家订单号" :disabled="busy" v-model="draft.merchantOrderNo" />
+        </view>
+        <FormField label="商品说明" kind="textarea" textarea-size="compact" :disabled="busy" v-model="draft.expenseDesc" />
+      </template>
       <view v-if="!id" class="ui-field-row">
         <MobileSwitch aria-label="连续录入" label="连续录入" :disabled="busy" :checked="continuous" @change="continuous = $event.detail.value" />
       </view>

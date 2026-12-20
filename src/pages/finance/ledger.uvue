@@ -13,6 +13,7 @@ import FilterTrigger from '../../components/FilterTrigger.uvue';
 import FilterSheet from '../../components/FilterSheet.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
+import AppIcon from '../../components/AppIcon.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import CategoryField from '../../components/CategoryField.uvue';
@@ -30,7 +31,7 @@ import LedgerRow from './components/LedgerRow.uvue';
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import { calendarToday } from '../../services/calendar.ts';
 import FinanceRecordModal from './components/FinanceRecordModal.uvue';
-import { themeClass } from '../../services/theme.ts';
+import { themeClass, themePalette } from '../../services/theme.ts';
 import {
   fetchLedger,
   fetchDictionary,
@@ -168,8 +169,7 @@ function updateDetails(next: Record<string, string>, nextSort: string) {
     // 明细可单独查看全部年份，年度图表保留上次选择。
     if (next.year) overviewYear.value = next.year;
     rows.value = [];
-    selected.value = [];
-    openedRow.value = '';
+    setSelecting(false);
     total.value = null;
     page.value = 1;
     pageEnded.value = false;
@@ -181,8 +181,15 @@ function updateDetails(next: Record<string, string>, nextSort: string) {
 }
 const selecting = ref(false);
 const openedRow = ref('');
-function toggleSelection() {
-  selecting.value = !selecting.value;
+const selectedIds = computed(() => new Set(selected.value));
+function isSelected(row: any) {
+  return selectedIds.value.has(ledgerId(row));
+}
+const selectedCents = computed(() => rows.value.reduce(
+  (sum, row) => isSelected(row) ? sum + Math.round(recordAmount(row) * 100) : sum, 0,
+));
+function setSelecting(active: boolean) {
+  selecting.value = active;
   selected.value = [];
   openedRow.value = '';
 }
@@ -252,7 +259,7 @@ async function load(reset = true, through = 1) {
     total.value = nextTotal;
     totalAmount.value = result.totalAmount;
     page.value = nextPage;
-    if (reset) { needsReset = false; selected.value = []; openedRow.value = ''; }
+    if (reset) { needsReset = false; setSelecting(false); }
   } catch (e) {
     if (alive && current === version) {
       if (reset) error.value = e.message;
@@ -294,7 +301,7 @@ async function initialize() {
 function suspend(clear = false) {
   alive = false; version++; statisticsSequence++; refreshSequence++;
   loading.value = false; statisticsBusy.value = false; refreshing.value = false;
-  modal.value = false; showFilters.value = false; selected.value = []; openedRow.value = '';
+  modal.value = false; showFilters.value = false; setSelecting(false);
   draft.value = {}; formError.value = '';
   if (clear) {
     statisticsDirty = false;
@@ -314,6 +321,8 @@ function applyExpenseEdit(change: Record<string, any>) {
   // 可能移出筛选或改变排序时保留服务端的分页结果作为准绳。
   if (row.expenseTime !== next.expenseTime || (amountChanged && sort.value !== '日期降序')
     || (filters.value.remark && row.remark !== next.remark)
+    || (filters.value.counterparty && row.counterparty !== next.counterparty)
+    || (filters.value.expenseDesc && row.expenseDesc !== next.expenseDesc)
     || (filters.value.expenseTypeId && row.expenseTypeId !== next.expenseTypeId)
     || (filters.value.payTypeId && row.payTypeId !== next.payTypeId)) return;
   if (amountChanged && totalAmount.value != null) {
@@ -400,13 +409,14 @@ async function removeDraft() {
 }
 function toggle(row: any) {
   const id = ledgerId(row);
-  selected.value = selected.value.includes(id)
+  selected.value = isSelected(row)
     ? selected.value.filter((item) => item !== id)
     : [...selected.value, id];
 }
 async function removeSelected() {
+  if (!expense.value || !selected.value.length) return;
   const ids = [...selected.value];
-  await mutate(() => deleteExpenses(ids), () => { selected.value = []; });
+  await mutate(() => deleteExpenses(ids), () => setSelecting(false));
 }
 </script>
 <template>
@@ -440,7 +450,7 @@ async function removeSelected() {
         </PageState>
       </view>
       <text v-if="!expense" class="section-title ui-section">收入明细</text>
-      <FilterSheet :open="showFilters" :error="filterError" @close="showFilters = false" @reset="resetFilters" @apply="applyFilters">
+      <FilterSheet contrast :open="showFilters" :error="filterError" @close="showFilters = false" @reset="resetFilters" @apply="applyFilters">
         <view class="ui-field-row">
           <FormField compact stretch label="年份" kind="selector" :options="['全部年份', ...overviewYears]"
             :model-value="filterDraft.year || '全部年份'" @update:model-value="filterDraft.year = $event === '全部年份' ? '' : $event" />
@@ -450,24 +460,28 @@ async function removeSelected() {
           <FormField compact stretch label="起始日期" kind="date" v-model="filterDraft.startTime" />
           <FormField compact stretch label="结束日期" kind="date" v-model="filterDraft.endTime" />
         </view>
+        <view :class="expense ? 'ui-field-row' : 'ui-row'">
+          <CategoryField v-if="expense" compact stretch label="支付方式" empty-label="全部支付方式" :options="payments" v-model="filterDraft.payTypeId" />
+          <FormField compact stretch label="排序" kind="selector" :options="Object.keys(ledgerSort)" v-model="draftSort" />
+        </view>
         <template v-if="expense">
-          <CategoryField label="支付方式" empty-label="全部支付方式" :options="payments" v-model="filterDraft.payTypeId" />
           <FormField label="备注" v-model="filterDraft.remark" />
           <FormField label="交易对方" v-model="filterDraft.counterparty" />
-          <FormField label="交易描述" v-model="filterDraft.expenseDesc" />
+          <FormField compact label="交易描述" v-model="filterDraft.expenseDesc" />
         </template>
-        <FormField label="排序" kind="selector" :options="Object.keys(ledgerSort)" v-model="draftSort" />
       </FilterSheet>
       <view class="filter-footer ui-row">
-        <text v-if="totalAmount != null && !error" class="summary">{{ !filters.year ? '全部年份 · ' : '' }}{{ total == null ? '' : total + ' 笔 · ' }}合计 ¥{{ totalAmount }}</text>
-        <MobileButton v-if="expense" class="filter-bulk" :label="selecting ? '退出批量选择' : '批量选择'"
-          :icon="selecting ? 'ant-design:close-outlined' : 'ant-design:check-square-outlined'" variant="ghost" @click="toggleSelection" />
+        <text v-if="selecting" class="summary selection-summary" :class="themeClass('selection-summary')" aria-live="polite">已选 {{ selected.length }} 笔 · 合计 {{ billMoney(selectedCents / 100) }}</text>
+        <text v-else-if="totalAmount != null && !error" class="summary" :class="themeClass('secondary-text')">{{ !filters.year ? '全部年份 · ' : '' }}{{ total == null ? '' : total + ' 笔 · ' }}合计 ¥{{ totalAmount }}</text>
+        <ConfirmAction v-if="expense && selected.length" :label="'删除选中 ' + selected.length + ' 笔'" :action="removeSelected" />
+        <button v-if="rows.length" class="filter-bulk" role="button" hover-class="none"
+          :aria-label="selecting ? '退出批量选择' : '批量选择'" @click="setSelecting(!selecting)">
+          <view class="selection-pill" :class="[{ 'selection-active': selecting }, themeClass(['selection-pill', { 'selection-active': selecting }])]">
+            <AppIcon :name="selecting ? 'lucide:x' : 'lucide:list-checks'" :size="16" :color="themePalette().navigationColor" />
+            <text class="selection-label" :class="themeClass('selection-label')">{{ selecting ? '取消' : '多选' }}</text>
+          </view>
+        </button>
       </view>
-      <ConfirmAction
-        v-if="expense && selected.length"
-        :label="'删除选中 ' + selected.length + ' 笔'"
-        :action="removeSelected"
-      />
       <PageState skeleton="list"
         :content-key="filters.year"
         :loading="loading && rows.length === 0"
@@ -486,7 +500,7 @@ async function removeSelected() {
               <text v-if="group.items.length > 1" class="day-total" :class="themeClass('secondary-text')">{{ hasMore && position === expenseDays.length - 1 ? '已加载 ' : '' }}{{ group.items.length }} 笔 · {{ billMoney(group.cents / 100) }}</text>
             </view>
             <LedgerRow v-for="(item, index) in group.items" :key="item.row.id" :item="item"
-              :first="index === 0" :opened="openedRow === item.row.id" :selecting="selecting" :selected="selected.includes(item.row.id)"
+              :first="index === 0" :opened="openedRow === item.row.id" :selecting="selecting" :selected="isSelected(item.row)"
               :remove="() => remove(item.row)" @edit="edit(item.row)" @select="toggle(item.row)"
               @open="openedRow = item.row.id" @close="openedRow === item.row.id && (openedRow = '')" />
           </view>
@@ -494,6 +508,7 @@ async function removeSelected() {
         <template v-else>
           <LedgerRow v-for="(row, index) in rows" :key="ledgerId(row)"
             :row="row" :category="name(types, row.incomeTypeId)"
+            :selecting="selecting" :selected="isSelected(row)" @select="toggle(row)"
             :first="index === 0" :last="index === rows.length - 1"
             :opened="openedRow === ledgerId(row)" :remove="() => remove(row)" @edit="edit(row)"
             @open="openedRow = ledgerId(row)" @close="openedRow === ledgerId(row) && (openedRow = '')" />
@@ -524,18 +539,34 @@ async function removeSelected() {
 .body-dark {
   color: #e7e9ee;
 }
-.summary {
-
-@include block-content;
-
-  color: #718096;
-}
 .ledger-toolbar { align-items: center; justify-content: flex-end; }
 .statistics-panel { margin-bottom: $space-section; }
 .section-title { @include type-style('title');  }
 .filter-footer { min-height: $space-controlMin; align-items: center; margin-bottom: $space-section; }
-.filter-bulk { margin-left: auto; }
-.summary { @include type-style('caption'); }
+.summary {
+  flex: 1; min-width: 0; color: $text-secondary-light; font-variant-numeric: tabular-nums;
+  @include block-content;
+  @include wrap-long-text;
+  @include type-style('caption');
+}
+.selection-summary, .selection-label { @include type-style('label-strong'); color: $theme-navigation-light; }
+.selection-summary-dark, .selection-label-dark { color: $theme-navigation-dark; }
+.filter-bulk {
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: auto; min-height: $space-controlMin; min-width: $space-controlMin;
+  margin: 0 0 0 auto; padding: 0; border: 0;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.selection-pill {
+  display: flex; flex-direction: row; align-items: center; justify-content: center;
+  gap: $space-detail; padding: 0 $space-card;
+  min-height: $space-compactRowMin; border-radius: $space-compactRowMin; background-color: $theme-surface-light;
+}
+.selection-pill-dark { background-color: $theme-surface-dark; }
+.selection-active { background-color: rgba($theme-navigation-light, .08); }
+.selection-active-dark { background-color: rgba($theme-navigation-dark, .12); }
+.selection-label { white-space: nowrap; }
 .chart-grid {
   align-items: start;
   margin-bottom: $space-section;

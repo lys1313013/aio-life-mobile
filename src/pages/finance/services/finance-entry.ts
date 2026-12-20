@@ -59,9 +59,26 @@ export const fetchDictionary = (dictType: string) => request<{dictDetailList: an
 export const saveLedger = async (kind: string, draft: Record<string, any>) =>
   submitLedger(kind, ledgerId(draft), ledgerPayload(kind, draft))
 
-// 支出写入只返回成功标志。回填实际提交的字段，保留列表中的交易单号等只读信息。
-export async function saveExpense(draft: Record<string, any>) {
+export const expenseDetailFields = [
+  { key: 'counterparty', label: '交易对方', limit: 100 },
+  { key: 'expenseDesc', label: '商品说明', limit: 200 },
+  { key: 'counterpartyAcct', label: '对方账号', limit: 100 },
+  { key: 'transactionId', label: '交易单号', limit: 100 },
+  { key: 'merchantOrderNo', label: '商家订单号', limit: 100 },
+  { key: 'transactionStatus', label: '交易状态', limit: 20 },
+] as const
+
+// 支出写入只返回成功标志。用实际提交的字段回填列表，未改动的交易信息保留原值。
+export async function saveExpense(draft: Record<string, any>, original: Record<string, any> | null) {
   const data = ledgerPayload('expense', draft)
+  for (const { key, label, limit } of expenseDetailFields) {
+    const previous = original?.[key] ?? ''
+    if (draft[key] === undefined || draft[key] === previous) continue
+    const value = (draft[key] ?? '').trim()
+    if (value === previous) continue
+    if (Array.from(value).length > limit) throw new Error(label + '不能超过' + limit + '个字符')
+    data[key] = value || null
+  }
   await submitLedger('expense', ledgerId(draft), data)
   return data
 }

@@ -104,21 +104,21 @@ function finishSlide() {
         :style="{ left: offset + 'px' }"
         @touchstart="start" @touchmove="move" @touchend="finish" @touchcancel="cancel" @transitionend="finishSlide">
         <view class="ledger-body" role="button" tabindex="0"
-          :class="[{ 'expense-body': expense, 'expense-checked': selected, 'expense-checked-dark': selected && isDark }]"
+          :class="{ 'ledger-checked': selected, 'ledger-checked-dark': selected && isDark }"
           :aria-label="(selecting ? '选择' : '编辑') + kindLabel + '：' + summary + '，' + amount"
           :aria-description="description" :aria-pressed="selecting ? selected : undefined"
           @click="activate" @keydown.enter.prevent="activate" @keydown.space.prevent="activate">
-          <view v-if="item" class="expense-badge" aria-hidden="true">
+          <view v-if="item || selecting" :class="{ 'expense-badge': expense }" aria-hidden="true">
             <AppIcon v-if="selecting" class="ledger-select"
-              :name="selected ? 'ant-design:check-square-filled' : 'ant-design:border-outlined'"
-              :size="22" :color="selected ? themePalette().accentColor : undefined" />
-            <template v-else>
+              :name="selected ? 'lucide:circle-check' : 'lucide:circle'"
+              :size="22" :color="selected ? themePalette().navigationColor : themePalette().secondaryTextColor" />
+            <template v-else-if="item">
               <view class="badge-tint" :class="themeClass('badge-tint')" :style="{ backgroundColor: item.color }" />
               <CategoryIcon v-if="item.icon" :icon="item.icon" :color="item.color" :size="20" />
               <text v-else class="initial" :style="{ color: item.color }">{{ item.initial }}</text>
             </template>
           </view>
-          <view v-if="item" class="expense-copy">
+          <view v-if="item" class="ledger-copy">
             <view class="expense-line">
               <text class="ledger-summary merchant" :class="themeClass('ink')" :max-lines="1">{{ summary }}</text>
               <text class="ledger-money expense-amount" :class="[themeClass('ink'), { 'credit': item.cents < 0, 'credit-dark': isDark && item.cents < 0 }]">{{ amount }}</text>
@@ -132,7 +132,7 @@ function finishSlide() {
               <text v-if="item.transaction" class="ledger-date" :class="themeClass('ledger-detail')">{{ item.transaction }}</text>
             </view>
           </view>
-          <template v-else>
+          <view v-else class="ledger-copy">
             <view class="ledger-heading">
               <text class="ledger-summary">{{ summary }}</text>
               <text class="ledger-money ledger-money-income">{{ amount }}</text>
@@ -141,7 +141,7 @@ function finishSlide() {
               <text v-if="summary !== category" class="ledger-detail" :class="themeClass('ledger-detail')">{{ category }}</text>
               <text class="ledger-date" :class="themeClass('ledger-detail')">{{ String(row.incomeDate || '').slice(0, 10) }}</text>
             </view>
-          </template>
+          </view>
         </view>
         <view v-if="actionVisible && !selecting" class="ledger-delete" :aria-hidden="!actionEnabled">
           <ConfirmAction :label="'删除' + kindLabel" :action="remove" :trigger-disabled="!actionEnabled"
@@ -155,6 +155,7 @@ function finishSlide() {
 @use '../../../styles/typography' as *;
 @use '../../../styles/spacing-tokens' as *;
 @use '../../../styles/text-colors' as *;
+@use '../../../styles/theme-tokens' as *;
 .ledger-row { position: relative; background-color: #fff; }
 .ledger-row-first { border-top-left-radius: 14px; border-top-right-radius: 14px; }
 .ledger-row-last { border-bottom-left-radius: 14px; border-bottom-right-radius: 14px; }
@@ -173,7 +174,10 @@ border-radius: 12px;
 .ledger-content-dark { background-color: #1c1e22; }
 .ledger-dragging { transition: none; }
 
-.ledger-body { flex: 1; min-width: 0; min-height: $space-controlMin; padding: $space-card; display: flex; flex-direction: column; gap: $space-detail; cursor: pointer; }
+.ledger-body { flex: 1; min-width: 0; min-height: $space-controlMin; padding: $space-card; display: flex; flex-direction: row; align-items: center; gap: $space-card; cursor: pointer; }
+.ledger-copy { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: $space-detail; }
+.ledger-checked { background-color: rgba($theme-navigation-light, .06); }
+.ledger-checked-dark { background-color: rgba($theme-navigation-dark, .1); }
 .ledger-heading { display: flex; flex-direction: row; align-items: flex-start; justify-content: space-between; gap: $space-inline; }
 .ledger-summary { flex: 1; min-width: 0; @include type-style('body'); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ledger-money { flex-shrink: 0; white-space: nowrap; @include type-style('title'); }
@@ -181,9 +185,6 @@ border-radius: 12px;
 .ledger-meta { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: space-between; gap: $space-detail $space-inline; }
 .ledger-detail { @include type-style('caption'); color: $text-secondary-light; overflow-wrap: anywhere; }
 .ledger-date { margin-left: auto; @include type-style('caption'); color: $text-secondary-light; flex-shrink: 0; }
-.expense-body { flex-direction: row; align-items: center; gap: $space-card; }
-.expense-checked { background-color: #eff5ff; }
-.expense-checked-dark { background-color: #1d2c43; }
 .expense-divider { margin: 0 $space-card 0 ($space-card * 2 + $space-compactRowMin + $space-detail); }
 .expense-badge {
   position: relative; flex-shrink: 0; width: $space-compactRowMin + $space-detail;
@@ -192,7 +193,6 @@ border-radius: 12px;
 .badge-tint { position: absolute; left: 0; right: 0; top: 0; bottom: 0; border-radius: 50%; opacity: 0.12; }
 .badge-tint-dark { opacity: 0.2; }
 .initial { @include type-style('title'); }
-.expense-copy { flex: 1; min-width: 0; gap: $space-detail; }
 .expense-line { display: flex; flex-direction: row; align-items: center; gap: $space-inline; }
 .merchant { @include type-style('card-title'); color: #202734; }
 .expense-amount { font-weight: type-weight('strong'); color: #202734; max-width: 65%; overflow-wrap: anywhere; white-space: normal; }

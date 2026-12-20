@@ -53,7 +53,7 @@ async function fixture(p) {
       expiringThisMonthCount: 1,
       monthlyAmount: 40,
     },
-    '/wardrobe/items': clothes,
+    '/wardrobe/items': { items: clothes, total: 3, totalValue: 240, seasonCount: { 春: 3, 夏: 0, 秋: 3, 冬: 0 } },
     '/wardrobe/items/1': clothes[0],
     '/wardrobe/categories': [{ id: '81', name: '上衣', parentId: '0', preset: true }],
     '/wardrobe/stats': {
@@ -64,7 +64,7 @@ async function fixture(p) {
     },
   };
   for (const [path, data] of Object.entries(map))
-    await p.route('**/api' + path + (path.includes('query') ? '?*' : ''), (r) =>
+    await p.route('**/api' + path + (path.includes('query') || path === '/wardrobe/items' ? '?*' : ''), (r) =>
       r.fulfill({ json: { code: 0, data } }),
     );
   await p.route('**/api/file/preview/*', (r) =>

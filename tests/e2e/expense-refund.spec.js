@@ -19,9 +19,41 @@ async function setup(page, apiMock, handlers) {
   });
 }
 
-test('支出更多可填写、回显和清空退款，连续录入清除上一笔退款', async ({ page, apiMock }) => {
+test('编辑支出时类型回显分类图标，改选后图标和名称同步更新', async ({ page, apiMock }) => {
+  const row = { id: '701', expenseTime: '2026-10-01 09:00:00', bookkeepingAmount: 30, expenseTypeId: '81', payTypeId: '99' };
+  await setup(page, apiMock, {
+    'GET /api/expense/query': ok({ items: [row], total: 1, totalAmount: '30.00' }),
+    'GET /api/expense/statisticsByMonth': ok([]),
+  });
+  await page.goto('/#/pages/finance/expense');
+  await page.getByRole('button', { name: /^编辑支出：/ }).click();
+  const editor = page.getByRole('region', { name: '编辑支出', exact: true });
+  const type = button(editor, '类型');
+  const icon = type.locator('.category-icon-image img');
+  await expect(type).toHaveText('餐饮美食');
+  await expect(icon).toHaveAttribute('src', /^data:image\/svg/);
+  await expect(button(editor, '支付方式').locator('.category-icon')).toHaveCount(0);
+  await type.click();
+  const picker = page.getByRole('dialog', { name: '选择类型' });
+  const transport = button(picker, '交通出行');
+  const expected = await transport.locator('.category-icon-image img').getAttribute('src');
+  await transport.click();
+  await expect(type).toHaveText('交通出行');
+  await expect(icon).toHaveAttribute('src', expected);
+});
+
+test('支出更多可填写、回显和清空退款及交易信息，连续录入清除上一笔数据', async ({ page, apiMock }) => {
   const writes = [];
+  const details = {
+    counterparty: '模拟餐厅', expenseDesc: '模拟套餐', counterpartyAcct: '000123',
+    transactionId: '0009007199254741099', merchantOrderNo: '00123-A', transactionStatus: '交易成功',
+  };
+  const labels = {
+    transactionStatus: '交易状态', counterparty: '交易对方', counterpartyAcct: '对方账号',
+    transactionId: '交易单号', merchantOrderNo: '商家订单号', expenseDesc: '商品说明',
+  };
   const row = { id: '9007199254741099', expenseTime: '2026-10-01 09:00:00', remark: '模拟午餐',
+    ...details,
     transactionAmount: 30, bookkeepingAmount: 30, expenseTypeId: '81', payTypeId: '99' };
   await setup(page, apiMock, {
     'GET /api/expense/query': () => ok({ items: [row], total: 1, totalAmount: row.bookkeepingAmount.toFixed(2) }),
@@ -38,11 +70,26 @@ test('支出更多可填写、回显和清空退款，连续录入清除上一�
   await page.goto('/#/pages/finance/expense');
   const editor = page.getByRole('region', { name: /^(新增|编辑)支出$/ });
   const field = name => editor.getByRole('spinbutton', { name, exact: true });
+  const textField = name => editor.getByRole('textbox', { name, exact: true });
   const refund = field('退款金额'), booked = field('记账金额');
   const edit = page.getByRole('button', { name: /^编辑支出：/ }).first();
   await edit.click();
   await expect(refund).toHaveCount(0);
+  await expect(textField('交易对方')).toHaveCount(0);
   await button(editor, '更多').click();
+  for (const [key, label] of Object.entries(labels)) await expect(textField(label)).toHaveValue(details[key]);
+  for (const [left, right] of [
+    [refund, textField('交易状态')],
+    [textField('交易对方'), textField('对方账号')],
+    [textField('交易单号'), textField('商家订单号')],
+  ]) {
+    const [a, b] = await Promise.all([stableBox(left), stableBox(right)]);
+    expect(a.y).toBeCloseTo(b.y, 0);
+    expect(a.x + a.width).toBeLessThan(b.x);
+  }
+  expect((await stableBox(textField('商品说明'))).width).toBeGreaterThan((await stableBox(refund)).width);
+  await textField('交易对方').fill('模拟新餐厅');
+  await textField('交易单号').fill('');
   await refund.fill('30.01');
   await button(editor, '保存').click();
   await expect(editor.getByRole('alert')).toContainText('退款金额不能超过交易金额');
@@ -54,11 +101,15 @@ test('支出更多可填写、回显和清空退款，连续录入清除上一�
   await button(editor, '更多').click();
   await button(editor, '保存').click();
   await expect(editor).toHaveCount(0);
-  expect(writes[0]).toMatchObject({ id: row.id, refundAmount: 12.25, bookkeepingAmount: 17.75 });
+  expect(writes[0]).toMatchObject({ id: row.id, refundAmount: 12.25, bookkeepingAmount: 17.75, counterparty: '模拟新餐厅', transactionId: null });
+  expect(writes[0]).not.toHaveProperty('counterpartyAcct');
+  await expect(edit).toContainText('模拟新餐厅');
   await expect(page.locator('.ledger-money')).toHaveText('¥17.75');
   await edit.click();
   await button(editor, '更多').click();
   await expect(refund).toHaveValue('12.25');
+  await expect(textField('交易单号')).toHaveValue('');
+  await expect(textField('对方账号')).toHaveValue(details.counterpartyAcct);
   await refund.fill('');
   await expect(booked).toHaveValue('30');
   await button(editor, '保存').click();
@@ -70,6 +121,7 @@ test('支出更多可填写、回显和清空退款，连续录入清除上一�
   await field('交易金额').fill('10');
   await button(editor, '更多').click();
   await refund.fill('3');
+  for (const [key, label] of Object.entries(labels)) await textField(label).fill(details[key]);
   await expect(booked).toHaveValue('7');
   for (const [label, option] of [['类型', '餐饮美食'], ['支付方式', '支付宝']]) {
     await button(editor, label).click();
@@ -80,7 +132,8 @@ test('支出更多可填写、回显和清空退款，连续录入清除上一�
   await expect(booked).toHaveValue('');
   await button(editor, '更多').click();
   await expect(refund).toHaveValue('');
-  expect(writes[2]).toMatchObject({ refundAmount: 3, bookkeepingAmount: 7 });
+  for (const label of Object.values(labels)) await expect(textField(label)).toHaveValue('');
+  expect(writes[2]).toMatchObject({ refundAmount: 3, bookkeepingAmount: 7, ...details });
 });
 
 test('直接新增支出时字典失败可重试，保存失败保留草稿，重试成功后回到账本', async ({ page, apiMock }) => {

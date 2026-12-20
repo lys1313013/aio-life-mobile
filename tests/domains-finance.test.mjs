@@ -40,6 +40,24 @@ test('支出更新省略未编辑的导入信息，非法金额拒绝提交', as
   assert.deepEqual(finance.deleteExpenses(['9'])[2], { idList: ['9'] })
 })
 
+test('支出更多保留单号和账号的前导零，修改只写差异，清空传 null', async () => {
+  const { saveExpense } = await import(entryUrl)
+  const base = { bookkeepingAmount: 15, expenseTypeId: '1', payTypeId: '2', expenseTime: '2026-10-01 12:00:00' }
+  const details = {
+    counterparty: '模拟商家', expenseDesc: '模拟商品', counterpartyAcct: '000123',
+    transactionId: '0009007199254741099', merchantOrderNo: '00123-A', transactionStatus: '交易成功',
+  }
+  const created = await saveExpense({ ...base, ...details }, null)
+  for (const [key, value] of Object.entries(details)) assert.equal(created[key], value)
+  const original = { ...base, ...details, id: '9' }
+  const changed = await saveExpense({ ...original, counterparty: ' 新商家 ', expenseDesc: '', transactionId: '  ' }, original)
+  assert.equal(changed.counterparty, '新商家')
+  assert.equal(changed.expenseDesc, null)
+  assert.equal(changed.transactionId, null)
+  for (const key of ['counterpartyAcct', 'merchantOrderNo', 'transactionStatus']) assert.equal(Object.hasOwn(changed, key), false)
+  await assert.rejects(saveExpense({ ...base, transactionStatus: '长'.repeat(21) }, null), /交易状态不能超过20个字符/)
+})
+
 test('退款按分联动，保留手工金额且清空提交 null', async () => {
   const { updateExpenseAmount } = await import(entryUrl)
   const row = { transactionAmount: 0.3, bookkeepingAmount: 0.3, expenseTypeId: '1', payTypeId: '2', expenseTime: '2026-10-01 12:00:00' }

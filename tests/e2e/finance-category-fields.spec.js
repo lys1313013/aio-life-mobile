@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/test');
 const { waitForMotion } = require('./support/motion');
+const { stableBox } = require('./support/geometry');
 
 const ok = data => ({ json: { code: 0, message: null, data } });
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -59,6 +60,47 @@ async function openLedger(page, apiMock, kind) {
   await expect(page.locator('.ledger-money')).toHaveCount(records.length);
   return { types, payments, typeKey, queries, writes };
 }
+
+test('支出筛选限制整层高度，滚动到最后一项时标题和操作栏留在原位', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  const { queries } = await openLedger(page, apiMock, 'expense');
+  await button(page, '筛选支出').click();
+  const sheet = dialog(page, '筛选');
+  const close = button(sheet, '关闭筛选');
+  const reset = button(sheet, '重置');
+  const apply = button(sheet, '确定');
+  const description = sheet.getByRole('textbox', { name: '交易描述', exact: true });
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await waitForMotion(page);
+  const panel = await stableBox(sheet);
+  expect(panel.height).toBe(512);
+  expect(panel.y + panel.height).toBeCloseTo(640, 0);
+  const payment = await stableBox(button(sheet, '支付方式'));
+  const sort = await stableBox(sheet.locator('uni-picker[aria-label="排序"] .form-field-picker-input'));
+  expect(payment.y).toBeCloseTo(sort.y, 0);
+  expect(payment.width).toBeCloseTo(sort.width, 0);
+  const controls = [close, reset, apply];
+  const before = await Promise.all(controls.map(control => stableBox(control)));
+  await expect(description).not.toBeInViewport();
+  await sheet.locator('.modal-scroll').hover();
+  await page.mouse.wheel(0, 640);
+  await expect(description).toBeInViewport({ ratio: 1 });
+  for (const [index, control] of controls.entries()) {
+    await expect(control).toBeInViewport({ ratio: 1 });
+    expect((await stableBox(control)).y).toBeCloseTo(before[index].y, 0);
+  }
+  await description.fill('模拟公共交通');
+  await page.setViewportSize({ width: 768, height: 1024 });
+  const expanded = await stableBox(sheet);
+  expect(expanded.height).toBeLessThanOrEqual(768);
+  expect(expanded.y + expanded.height).toBeCloseTo(1024, 0);
+  const body = await stableBox(sheet.locator('.modal-content'));
+  expect((await stableBox(sheet.locator('.modal-scroll'))).height).toBeCloseTo(body.height, 0);
+  await expect(description).toHaveValue('模拟公共交通');
+  await apply.click();
+  await expect(sheet).toBeHidden();
+  await expect.poll(() => queries.at(-1)?.expenseDesc).toBe('模拟公共交通');
+});
 
 for (const kind of ['expense', 'income']) {
   const title = kind === 'expense' ? '支出' : '收入';

@@ -28,7 +28,7 @@ const year = String(new Date().getFullYear());
       <text v-if="kind === 'income'" class="pending-title ui-section">收入明细</text>
       <view class="pending-footer ui-section" aria-hidden="true">
         <view class="pending-summary pending-shape" :class="themeClass('pending-shape')" />
-        <view v-if="kind === 'expense'" class="pending-actions pending-shape" :class="themeClass('pending-shape')" />
+        <view class="pending-actions pending-shape" :class="themeClass('pending-shape')" />
       </view>
       <ExpenseListSkeleton v-if="kind === 'expense'" />
       <ContentSkeleton v-else variant="list" :label="'正在加载' + title + '明细'" />
@@ -39,10 +39,11 @@ const year = String(new Date().getFullYear());
 @use '../../../styles/spacing.scss';
 @use '../../../styles/typography' as *;
 @use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/skeleton';
 .pending-footer { display: flex; flex-direction: row; align-items: center; justify-content: space-between; min-height: $space-controlMin; }
 .pending-title { @include type-style('title'); }
 .pending-summary { width: 35%; height: $space-inline; }
-.pending-actions { width: $space-controlMin; height: $space-controlMin; }
-.pending-shape { border-radius: 8px; background-color: #e8ecf1; }
-.pending-shape-dark { background-color: #30343c; }
+.pending-shape { @include skeleton.shape; }
+.pending-shape-dark { @include skeleton.dark; }
+.pending-actions { width: $space-compactRowMin * 2 + $space-inline; height: $space-compactRowMin; border-radius: $space-compactRowMin; }
 </style>

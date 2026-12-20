@@ -1,4 +1,5 @@
 const { dismissModal } = require('./modal');
+const { expectCalendarWithoutTitle } = require('./calendar');
 const { test, expect } = require('./support/test');
 const { calendarFixture } = require('./fixtures-finance-calendar');
 
@@ -46,6 +47,9 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
         await card.locator('.calendar-date-picker').click();
         const calendar = page.getByRole('dialog', { name: /日历$/ });
         await expect(calendar).toBeVisible();
+        await expectCalendarWithoutTitle(calendar);
+        await expect(calendar.getByText('选择月份', { exact: true })).toHaveCount(0);
+        await expect(calendar.getByRole('button', { name: '本月', exact: true })).toBeVisible();
         await dismissModal(page);
         await expect(card.locator('.calendar-date')).toHaveText(originalDate);
         await card.getByRole('button', { name: '上一时间段', exact: true }).click();
