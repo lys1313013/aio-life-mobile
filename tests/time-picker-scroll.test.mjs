@@ -3,6 +3,7 @@ import test from 'node:test'
 import { readFile } from 'node:fs/promises'
 import { transform } from 'esbuild'
 import { computed, effectScope, nextTick, reactive, ref, watch } from 'vue'
+import { modalSource, platforms } from './support/modal.mjs'
 
 // 执行真实组件脚本，手动交错用户滚动与微信 scroll-top 的异步回执。
 const source = await readFile(new URL('../src/components/TimeEndPicker.uvue', import.meta.url), 'utf8')
@@ -13,6 +14,20 @@ const selectionSource = await readFile(new URL('../src/services/time-selection.t
 const selection = await import(`data:text/javascript;base64,${Buffer.from(selectionSource).toString('base64')}`)
 const spacing = JSON.parse(await readFile(new URL('../src/styles/spacing.json', import.meta.url), 'utf8'))
 const row = spacing.controlMin - spacing.detail
+
+test('时间选择器保留两列和选中、禁用状态，Android 不绘制遮住数字的双层渐变', () => {
+  for (const platform of platforms) {
+    const { template, script } = modalSource('components/TimeEndPicker', platform)
+    for (const field of ['hour', 'minute']) {
+      assert.match(template, new RegExp('time-end-' + field + '-scroll'))
+      assert.match(template, new RegExp('v-for="' + field + ' in ' + field + 's"'))
+    }
+    assert.equal(template.match(/:aria-selected=/g)?.length, 2)
+    assert.equal(template.match(/:aria-disabled=/g)?.length, 2)
+    assert.equal((template.match(/time-end-wheel-mask/g) || []).length, platform === 'app-android' ? 0 : 2)
+    assert.equal(script.includes('linear-gradient('), platform !== 'app-android')
+  }
+})
 
 function harness(t, options = {}) {
   const props = reactive({ value: 12 * 60 + 37, min: 0, max: 1439, ...options })

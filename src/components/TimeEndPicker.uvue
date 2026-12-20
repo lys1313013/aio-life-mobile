@@ -97,10 +97,13 @@ function hourDisabled(hour: number) {
   if (props.ranges) return nearestTime(hour * 60, props.ranges, true) < 0
   return !available.value || hour * 60 > props.max || hour * 60 + 59 < props.min
 }
+// #ifndef APP-ANDROID
+// Android Vapor 把多层渐变渲染成实色，挡住整列。原生端直接使用选中和禁用文字样式。
 const maskStyle = computed(() => {
   const color = isDark.value ? '28, 30, 34' : '255, 255, 255'
   return `background-image: linear-gradient(180deg, rgba(${color}, 0.65), rgba(${color}, 0)), linear-gradient(0deg, rgba(${color}, 0.65), rgba(${color}, 0));`
 })
+// #endif
 function changeWheel(event, field: string) {
   if (!available.value) return
   const wheel = wheelState(field)
@@ -238,7 +241,9 @@ function useCurrentTime() {
             </view>
             <view class="time-end-spacer" :style="spacerStyle" />
           </scroll-view>
+          <!-- #ifndef APP-ANDROID -->
           <view class="time-end-wheel-mask" :style="maskStyle" />
+          <!-- #endif -->
         </view>
         <view class="time-end-wheel" :style="wheelStyle">
           <scroll-view class="time-end-scroll time-end-minute-scroll" aria-label="分钟" :scroll-y="true" :scroll-top="minuteScrollTop"
@@ -251,7 +256,9 @@ function useCurrentTime() {
             </view>
             <view class="time-end-spacer" :style="spacerStyle" />
           </scroll-view>
+          <!-- #ifndef APP-ANDROID -->
           <view class="time-end-wheel-mask" :style="maskStyle" />
+          <!-- #endif -->
         </view>
       </view>
       <view class="time-end-toolbar">
@@ -321,8 +328,8 @@ function useCurrentTime() {
   flex-direction: row;
   align-self: center;
   margin-top: $space-section;
-  width: $space-controlMin * 5;
-  max-width: 100%;
+  width: 100%;
+  max-width: $space-controlMin * 5;
 }
 .time-end-wheel {
   position: relative;
@@ -334,6 +341,7 @@ function useCurrentTime() {
 }
 .time-end-scroll { width: 100%; height: 100%; }
 .time-end-spacer { height: ($space-controlMin - $space-detail) * 3; }
+/* #ifndef APP-ANDROID */
 .time-end-wheel-mask {
   position: absolute;
   top: 0;
@@ -346,6 +354,7 @@ function useCurrentTime() {
   background-repeat: no-repeat;
   pointer-events: none;
 }
+/* #endif */
 .time-end-item {
   height: $space-controlMin - $space-detail;
   align-items: center;
