@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const { test, expect } = require('./support/test');
 const { deviceStatistics } = require('./support/device-statistics');
 const { stableBox } = require('./support/geometry');
-const { waitForMotion } = require('./support/motion');
+const { waitForMotion, expectSequentialBars } = require('./support/motion');
 
 function weekFixture(overrides = {}) {
   const labels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -628,10 +628,12 @@ test('阅读统计首次有数据和切换粒度时柱子依次入场', async ({
   await refresh.click();
   const animated = target.locator('.weread-stats-bar-animated');
   await expect(animated).toHaveCount(6);
-  await expect(animated.nth(0)).toHaveCSS('animation-duration', '0.32s');
+  await expect(animated.nth(0)).toHaveCSS('animation-duration', '0.133s');
   await expect(animated.nth(0)).toHaveCSS('animation-delay', '0s');
-  await expect(animated.nth(1)).toHaveCSS('animation-delay', '0.044s');
-  await expect(animated.nth(2)).toHaveCSS('animation-delay', '0.088s');
+  await expect(animated.nth(1)).toHaveCSS('animation-delay', '0.133s');
+  await expect(animated.nth(2)).toHaveCSS('animation-delay', '0.267s');
+  await expect(animated.nth(5)).toHaveCSS('animation-delay', '0.667s');
+  await expectSequentialBars(animated);
 
   const weekDate = target.getByRole('button', { name: '11月7日，10 分钟', exact: true });
   const weekBar = await weekDate.elementHandle();
@@ -676,8 +678,8 @@ test('阅读统计首次有数据和切换粒度时柱子依次入场', async ({
   expect(await weekBar.evaluate(node => node.isConnected)).toBe(false);
   const sharedDate = target.getByRole('button', { name: '11月7日，20 分钟', exact: true });
   const lastDate = target.getByRole('button', { name: lastDateName, exact: true });
-  await expect(sharedDate.locator('.weread-stats-bar')).toHaveCSS('animation-delay', '0.049s');
-  await expect(lastDate.locator('.weread-stats-bar')).toHaveCSS('animation-delay', '0.22s');
+  await expect(sharedDate.locator('.weread-stats-bar')).toHaveCSS('animation-delay', '0.16s');
+  await expect(lastDate.locator('.weread-stats-bar')).toHaveCSS('animation-delay', '0.72s');
   await expect(target.getByRole('button', { name: '11月8日，未阅读', exact: true }).locator('.weread-stats-bar')).toHaveCount(0);
   await expect.poll(() => lastBarHeights.jsonValue()).toHaveLength(2);
   const [startHeight, endHeight] = await lastBarHeights.jsonValue();

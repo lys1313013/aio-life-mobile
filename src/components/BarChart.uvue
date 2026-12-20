@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import LoadingIndicator from './LoadingIndicator.uvue'
 import AioChart from './AioChart.uvue'
-import { barHeights, createBarEntrance, type BarPoint } from '../services/bar-chart.ts'
+import { barHeights, createBarEntrance, type BarAnimations, type BarPoint } from '../services/bar-chart.ts'
 import type { ChartSeries } from '../services/chart-options.ts'
 import { isDark } from '../services/theme.ts'
 import spacing from '../styles/spacing.json'
@@ -34,7 +34,7 @@ const props = withDefaults(defineProps<{
 }>(), { variant: 'simple', periodKey: '', initialIndex: -1, height: 92, labelEvery: 1, active: true })
 
 const selectedIndex = ref(-1)
-const delays = ref<Partial<Record<string, number>>>({})
+const animations = ref<BarAnimations>({})
 const entrance = createBarEntrance()
 const dense = computed(() => props.labelEvery > 1)
 const selected = computed(() => props.points?.[selectedIndex.value])
@@ -50,7 +50,7 @@ watch(() => [props.periodKey, props.points, props.active] as const, ([period, po
     selectedIndex.value = props.initialIndex
   }
   const keys = (points ?? []).filter(point => point.value > 0).map(point => point.key)
-  delays.value = entrance(period, keys, active)
+  animations.value = entrance(period, keys, active)
 }, { immediate: true })
 
 function selectBar(index: number) { selectedIndex.value = selectedIndex.value === index ? -1 : index }
@@ -81,8 +81,8 @@ function skeletonHeight(index: number) { return Math.round(14 + (index * 19 % 60
         <button v-for="(point, index) in points" :key="periodKey + ':' + point.key" hover-class="none" role="button" class="weread-stats-bar-hit"
           tabindex="0" :aria-label="point.description" :aria-pressed="selectedIndex === index"
           @click.stop="selectBar(index)" @keydown.enter.stop.prevent="selectBar(index)" @keydown.space.stop.prevent="selectBar(index)">
-          <view v-if="point.value > 0" class="weread-stats-bar" :class="{ 'weread-stats-bar-week': weekly, 'weread-stats-bar-animated': delays[point.key] != null }"
-            :style="{ height: heights[index] + 'px', animationDelay: (delays[point.key] ?? 0) + 'ms' }" />
+          <view v-if="point.value > 0" class="weread-stats-bar" :class="{ 'weread-stats-bar-week': weekly, 'weread-stats-bar-animated': animations[point.key] != null }"
+            :style="[{ height: heights[index] + 'px' }, animations[point.key]]" />
         </button>
       </view>
       <view v-if="selected" class="weread-stats-tip" role="status" aria-live="polite">

@@ -7,23 +7,31 @@ export function barHeights(points: Array<{ value: number }>, height: number) {
   return points.map(point => point.value > 0 ? Math.max(3, Math.round(point.value / max * usable)) : 0)
 }
 
-// 一个图表实例只在新周期首次有数据时入场。同周期保留原节点的延迟，刷新或恢复图例不重播。
+export type BarAnimations = Partial<Record<string, { animationDelay: string; animationDuration: string }>>
+
+// 同周期刷新保留原节点的时间段，移除后恢复的柱子不重播。
 export function createBarEntrance() {
   let period: string | undefined
-  let delays: Partial<Record<string, number>> | undefined
+  let animations: BarAnimations | undefined
   return (nextPeriod: string, keys: string[], active = true) => {
     if (period !== nextPeriod) {
       period = nextPeriod
-      delays = undefined
+      animations = undefined
     }
-    if (delays) {
-      const previous = delays
-      delays = active ? Object.fromEntries(keys.filter(key => previous[key] != null).map(key => [key, previous[key]])) : {}
+    if (animations) {
+      const previous = animations
+      animations = active ? Object.fromEntries(keys.filter(key => previous[key] != null).map(key => [key, previous[key]])) : {}
     } else if (active && keys.length) {
-      const step = Math.min(44, 220 / Math.max(1, keys.length - 1))
-      delays = Object.fromEntries(keys.map((key, index) => [key, Math.round(index * step)]))
+      // 可见柱依次平分 800ms。单柱沿用 540ms，密集图每根至少留 40ms 展开。
+      const step = Math.max(40, Math.min(540, 800 / keys.length))
+      animations = Object.fromEntries(keys.map((key, index) => {
+        // 共用相邻时间段的边界，避免分别取整造成重叠或间隙。
+        const start = Math.round(index * step)
+        const end = Math.round((index + 1) * step)
+        return [key, { animationDelay: start + 'ms', animationDuration: (end - start) + 'ms' }]
+      }))
     }
-    return delays ?? {}
+    return animations ?? {}
   }
 }
 

@@ -53,4 +53,31 @@ async function captureModalMotion(page, leaving, path) {
   }
 }
 
-module.exports = { capturePageMotion, captureModalMotion, waitForMotion };
+// 在同一时刻读取所有暂停的柱子，逐一核对已完成、正在生长、尚未开始的实际高度。
+async function expectSequentialBars(bars) {
+  const samples = await bars.evaluateAll(elements => {
+    const animations = elements.map(el => el.getAnimations()[0]);
+    const original = animations.map(animation => animation.currentTime);
+    const heights = elements.map(el => parseFloat(getComputedStyle(el).height));
+    try {
+      return animations.map(animation => {
+        const { delay, duration } = animation.effect.getTiming();
+        for (const item of animations) item.currentTime = delay + duration / 2;
+        return elements.map((el, i) => el.getBoundingClientRect().height / heights[i]);
+      });
+    } finally {
+      animations.forEach((animation, i) => { animation.currentTime = original[i]; });
+    }
+  });
+  expect(samples.length).toBeGreaterThan(1);
+  samples.forEach((row, current) => row.forEach((height, i) => {
+    if (i < current) expect(height).toBeCloseTo(1);
+    else if (i > current) expect(height).toBe(0);
+    else {
+      expect(height).toBeGreaterThan(0);
+      expect(height).toBeLessThan(1);
+    }
+  }));
+}
+
+module.exports = { capturePageMotion, captureModalMotion, waitForMotion, expectSequentialBars };

@@ -4,7 +4,7 @@ import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, wa
 import ChartCanvas from './ChartCanvas.uvue'
 import LoadingIndicator from './LoadingIndicator.uvue'
 import { appTextColor } from '../services/app-layout.ts'
-import { createBarEntrance, layoutBarColumns } from '../services/bar-chart.ts'
+import { createBarEntrance, type BarAnimations, layoutBarColumns } from '../services/bar-chart.ts'
 import { isDark, themeClass } from '../services/theme.ts'
 import { buildChartOption, chartHeight, colorChartSeries, layoutChartAxisLabels, layoutGroupedBarLabels, layoutStackedBarLabels, validateChartData } from '../services/chart-options.ts'
 import type { ChartSeries } from '../services/chart-options.ts'
@@ -96,7 +96,7 @@ const error = computed(() => {
 const canvasReady = ref(false)
 const columns = ref<ReturnType<typeof layoutBarColumns>>([])
 const entrance = createBarEntrance()
-const delays = ref<Partial<Record<string, number>>>({})
+const animations = ref<BarAnimations>({})
 // 等微信图片就绪、坐标完成测量后再入场。点击提示和同周期重绘复用柱体节点。
 watch([layout, canvasReady], () => {
   if (props.kind !== 'bar') return
@@ -104,7 +104,7 @@ watch([layout, canvasReady], () => {
   const bars = canvasReady.value ? layoutBarColumns(layout.value.series, !!props.stacked) : []
   for (const bar of bars) bar.key = period + ':' + bar.key
   columns.value = bars
-  delays.value = entrance(period, bars.map(bar => bar.key))
+  animations.value = entrance(period, bars.map(bar => bar.key))
 }, { flush: 'post' })
 watch(() => props.loading || !props.labels.length || !!error.value, hidden => {
   if (hidden) canvasReady.value = false
@@ -352,9 +352,9 @@ const extremeLabels = computed(() => {
         <ChartCanvas v-else :key="avoidFloatingAction ? 'inset-' + plotWidth : plotWidth" :height="plotHeight" :option="option" :label="label" :hoverable="selectionTooltip" :swipeable="swipeable"
           @swipe="dismissTooltip(); emit('swipe', $event)" @hover="hoverSelect" @leave="leavePlot" @layout="updateLayout" @ready="canvasReady = $event" @width="width = $event" @select="select" />
         <view v-for="bar in columns" :key="bar.key" class="chart-bar-column" aria-hidden="true"
-          :class="{ 'chart-bar-animated': delays[bar.key] != null, 'chart-bar-negative': bar.negative }"
-          :style="{ left: bar.left + 'px', width: bar.width + 'px', top: bar.top + 'px',
-            height: (bar.bottom - bar.top) + 'px', animationDelay: (delays[bar.key] ?? 0) + 'ms' }">
+          :class="{ 'chart-bar-animated': animations[bar.key] != null, 'chart-bar-negative': bar.negative }"
+          :style="[{ left: bar.left + 'px', width: bar.width + 'px', top: bar.top + 'px',
+            height: (bar.bottom - bar.top) + 'px' }, animations[bar.key]]">
           <view v-for="segment in bar.segments" :key="segment.key" class="chart-bar-segment"
             :style="{ top: (segment.top - bar.top) + 'px', height: segment.height + 'px', backgroundColor: segment.color }" />
         </view>

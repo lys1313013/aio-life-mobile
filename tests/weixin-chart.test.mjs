@@ -187,16 +187,32 @@ test('微信静态网格保留柱体布局，动画层按零轴合并同向色�
   assert.ok(columns.every((bar, index) => !index || bar.left > columns[index - 1].left))
 })
 
-test('逐柱入场复用阅读节奏，切换周期才重播', () => {
+test('同周期刷新保留原来的动画时段，恢复图例不重播', () => {
   const entrance = createBarEntrance()
   assert.deepEqual(entrance('周', []), {})
-  assert.deepEqual(entrance('周', ['a', 'b', 'c']), { a: 0, b: 44, c: 88 })
-  assert.deepEqual(entrance('周', ['b', 'c']), { b: 44, c: 88 })
-  assert.deepEqual(entrance('周', ['a', 'b', 'c']), { b: 44, c: 88 })
+  const first = entrance('周', ['a', 'b', 'c'])
+  assert.deepEqual(first.b, { animationDelay: '267ms', animationDuration: '266ms' })
+  const remaining = { b: first.b, c: first.c }
+  assert.deepEqual(entrance('周', ['b', 'c']), remaining)
+  assert.deepEqual(entrance('周', ['a', 'b', 'c']), remaining)
   assert.deepEqual(entrance('周', ['b'], false), {})
   assert.deepEqual(entrance('周', ['b']), {})
-  const keys = Array.from({ length: 12 }, (_, i) => String(i))
-  const delays = entrance('年', keys)
-  assert.equal(delays['0'], 0)
-  assert.equal(delays['11'], 220)
+  assert.deepEqual(entrance('月', ['b']), { b: { animationDelay: '0ms', animationDuration: '540ms' } })
+})
+
+test('每根柱子在前一根结束时才开始，密集图也有独立的生长时间', () => {
+  const entrance = createBarEntrance()
+  for (const count of [1, 2, 3, 6, 7, 10, 12, 20, 21, 31]) {
+    const keys = Array.from({ length: count }, (_, i) => String(i))
+    const animations = entrance(String(count), keys)
+    let end = 0
+    for (const key of keys) {
+      const { animationDelay, animationDuration } = animations[key]
+      assert.equal(animationDelay, end + 'ms')
+      const duration = parseInt(animationDuration, 10)
+      assert.ok(duration >= 40)
+      end += duration
+    }
+    assert.equal(end, count === 1 ? 540 : Math.max(800, count * 40))
+  }
 })
