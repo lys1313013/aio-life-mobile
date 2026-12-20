@@ -30,7 +30,6 @@ function fixture(t, count = 100) {
     () => ({}), session, () => {},
     async path => {
       if (path === '/password/list') return rows;
-      if (path === '/password/categories') return [];
       return rows.find(row => path === '/password/' + row.id);
     },
     async (cipher, key, salt) => {

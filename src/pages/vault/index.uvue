@@ -9,15 +9,12 @@ import { computed, ref, watch } from 'vue';
 import { onShow, onHide, onUnload } from '@dcloudio/uni-app';
 import PageSearch from '../../components/PageSearch.uvue';
 import CategoryTabs from '../../components/CategoryTabs.uvue';
-import FilterTrigger from '../../components/FilterTrigger.uvue';
-import FilterSheet from '../../components/FilterSheet.uvue';
 import spacing from '../../styles/spacing.json';
 import typography from '../../styles/typography.json';
 import MobilePage from '../../components/MobilePage.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import FormField from '../../components/FormField.uvue';
-import CategoryField from '../../components/CategoryField.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import PageState from '../../components/PageState.uvue';
@@ -39,11 +36,8 @@ import {
 const modalMotion0 = ref<{ close: () => void } | null>(null);
 const modalMotion1 = ref<{ close: () => void } | null>(null);
 const searchOpen = ref(false);
-const filtersOpen = ref(false);
-const draftCategory = ref('');
 
 const rows = ref<any[]>([]),
-  categories = ref<string[]>([]),
   query = ref(''),
   category = ref(''),
   loading = ref(false),
@@ -81,10 +75,12 @@ const optionNames = {
 const usedCategories = computed(() => Array.from(
   new Set<string>(rows.value.map((row) => row.category).filter(Boolean)),
 ));
-const categoryOptions = computed(() => Array.from(new Set([...categories.value, ...usedCategories.value])));
+watch(usedCategories, (options) => {
+  if (category.value && !options.includes(category.value)) category.value = '';
+});
 const allCategoryLabel = computed(() => {
   let label = '全部';
-  while (categoryOptions.value.includes(label)) label = '查看' + label;
+  while (usedCategories.value.includes(label)) label = '查看' + label;
   return label;
 });
 const categoryTabs = computed(() => [
@@ -116,7 +112,6 @@ watch(
     version++;
     lock();
     rows.value = [];
-    categories.value = [];
     query.value = '';
     category.value = '';
     ready.value = false;
@@ -131,7 +126,6 @@ function touch() {
 function lock() {
   resetCopy();
   searchOpen.value = false;
-  filtersOpen.value = false;
   pendingAction = null;
   master.value = '';
   password.value = '';
@@ -170,16 +164,10 @@ async function load() {
   loading.value = true;
   error.value = '';
   try {
-    const [list, cats]: any = await Promise.all([
-      request('/password/list'),
-      request('/password/categories'),
-    ]);
-    if (!Array.isArray(list) || !Array.isArray(cats)) throw new Error('密码库数据异常');
+    const list = await request('/password/list');
+    if (!Array.isArray(list)) throw new Error('密码库数据异常');
     if (!active || v !== version || token !== session.token) return;
     rows.value = list;
-    categories.value = Array.from(
-      new Set([...cats, '工作', '生活', '学习', '金融', '社交', '游戏', '其他']),
-    );
     ready.value = true;
   } catch (e) {
     if (active && v === version) error.value = e.message;
@@ -363,15 +351,6 @@ async function generate() {
     saving.value = false;
   }
 }
-function openFilters() {
-  searchOpen.value = false;
-  draftCategory.value = category.value;
-  filtersOpen.value = true;
-}
-function applyFilters() {
-  category.value = draftCategory.value;
-  filtersOpen.value = false;
-}
 function back() {
   uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/life/index' }) });
 }
@@ -379,9 +358,8 @@ function back() {
 <template>
   <view class="tab-page" :class="themeClass('tab-page')">
     <PageSearch title="密码管理" label="搜索标题或网站" v-model="query" v-model:open="searchOpen"
-      back clearable :content-min-width="typography.roles.title.size * 4" :actions-min-width="spacing.controlMin * 2" @back="back">
+      back clearable :content-min-width="typography.roles.title.size * 4" :actions-min-width="spacing.controlMin" @back="back">
       <template #trailing-actions>
-        <FilterTrigger navigation label="筛选密码" :open="filtersOpen" :active="!!category" :description="'分类：' + (category || allCategoryLabel)" @click="openFilters" />
         <MobileButton navigation
           :label="master ? '锁定' : '解锁'"
           :icon="master ? 'lucide:lock-open' : 'lucide:lock'"
@@ -391,9 +369,6 @@ function back() {
         />
       </template>
     </PageSearch>
-    <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="draftCategory = ''" @apply="applyFilters">
-      <CategoryField label="分类" v-model="draftCategory" :empty-label="allCategoryLabel" :options="categoryOptions" />
-    </FilterSheet>
     <MobilePage :refreshing="loading" @refresh="load">
       <view class="ui-page-body">
         <CategoryTabs v-if="usedCategories.length > 0" class="ui-section"

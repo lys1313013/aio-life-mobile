@@ -25,7 +25,6 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) tes
   if(path==='/api/auth/login')data={accessToken:'vault-fixture'};
   if(path==='/api/user/info')data={id:'9007199254740993',nickname:'密码库测试'};
   if(path==='/api/password/list'){listReads++;data=deleted?[]:[row];}
-  if(path==='/api/password/categories')data=['工作'];
   if(path==='/api/password/'+row.id){
    data=row;
    if(method==='GET'){

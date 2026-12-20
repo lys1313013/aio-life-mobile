@@ -2,7 +2,6 @@ const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures.js');
 const { pullDown } = require('./gestures.js');
 const { stableBox } = require('./support/geometry.js');
-const { chooseCategory } = require('./support/category-field');
 
 const fixtureRows = [
   { id:'9223372036854775807',title:'DeepSeek',category:'学习',favorite:true },
@@ -21,7 +20,6 @@ async function setup(page, theme) {
     let data=dashboardFixture(path);
     if(path==='/api/auth/login')data={accessToken:'vault-layout-fixture'};
     if(path==='/api/user/info')data={id:'9007199254740993',nickname:'密码卡片模拟用户'};
-    if(path==='/api/password/categories')data=['其他','学习','生活','工作'];
     if(path==='/api/password/list') {
       if(state.hold)await state.hold;
       if(state.error)return route.fulfill({json:{code:1,message:'模拟读取失败'}});
@@ -97,14 +95,12 @@ for(const width of [390,820,1280])for(const theme of ['light','dark']){
     const header = page.locator('.page-navigation');
     const openSearch = header.getByRole('button', { name: '展开搜索', exact: true });
     const search = header.getByRole('searchbox', { name: '搜索标题或网站', exact: true });
-    const filter = header.getByRole('button', { name: '筛选密码', exact: true });
     await expect(search).toBeHidden();
-    await expect(filter).toBeVisible();
+    await expect(header.getByRole('button', { name: '筛选密码', exact: true })).toHaveCount(0);
     await expect(header.getByRole('button', { name: '解锁', exact: true })).toBeVisible();
     await studyShortcut.click();
     await expect(cards).toHaveCount(2);
     await expect(studyShortcut).toHaveAttribute('aria-pressed', 'true');
-    await expect(filter).toHaveAccessibleDescription('分类：学习');
     await allShortcut.click();
     await expect(cards).toHaveCount(6);
     await openSearch.click();
@@ -123,32 +119,18 @@ for(const width of [390,820,1280])for(const theme of ['light','dark']){
     await expect(cards).toContainText('GitHub api token');
     await allShortcut.click();
     await expect(cards).toHaveCount(1);
-    await filter.click();
+    const otherShortcut = shortcuts.getByRole('button', { name: '其他', exact: true });
+    await otherShortcut.click();
     await expect(search).toBeHidden();
-    const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
-    await stableBox(sheet);
-    await page.screenshot({ path: testInfo.outputPath('filter.png') });
-    await chooseCategory(page, '分类', '其他');
-    await expect(cards).toHaveCount(1);
-    await sheet.getByRole('button', { name: '确定', exact: true }).click();
-    await expect(filter).toHaveAccessibleDescription('分类：其他');
-    await expect(shortcuts.getByRole('button', { name: '其他', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(otherShortcut).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByText('没有匹配的密码', { exact: true })).toBeVisible();
 
     await openSearch.click();
     await expect(search).toHaveValue('CODE.EXAMPLE');
     await header.getByRole('button', { name: '清空搜索', exact: true }).click();
     await expect(cards).toHaveCount(2);
-    await filter.click();
-    const reset = sheet.getByRole('button', { name: '重置', exact: true });
-    await reset.click();
-    await sheet.getByRole('button', { name: '关闭筛选', exact: true }).click();
-    await expect(sheet).toBeHidden();
-    await expect(cards).toHaveCount(2);
-    await filter.click();
-    await expect(sheet.getByRole('button', { name: '分类', exact: true })).toContainText('其他');
-    await reset.click();
-    await sheet.getByRole('button', { name: '确定', exact: true }).click();
+    await expect(otherShortcut).toHaveAttribute('aria-pressed', 'true');
+    await allShortcut.click();
     await expect(cards).toHaveCount(6);
     await expect(allShortcut).toHaveAttribute('aria-pressed', 'true');
   });
@@ -174,4 +156,12 @@ test('密码卡片失败重试、空态和单条刷新保留布局',async({page}
   state.rows=[fixtureRows[0]];await pullDown(page,'.mobile-page-scroll');await expect(page.locator('.vault-card[role="button"]')).toHaveCount(1);
   state.error=true;await pullDown(page,'.mobile-page-scroll');await expect(page.getByRole('alert')).toHaveAccessibleName('更新失败：模拟读取失败');await expect(page.locator('.vault-card[role="button"]')).toHaveCount(1);
   state.error=false;await page.getByRole('button',{name:'重试',exact:true}).click();await expect(page.getByRole('alert')).toHaveCount(0);
+  const tabs = page.getByRole('group', { name: '密码分类快捷筛选', exact: true });
+  const study = tabs.getByRole('button', { name: '学习', exact: true });
+  await study.click();
+  await expect(study).toHaveAttribute('aria-pressed', 'true');
+  state.rows = [fixtureRows[2]];
+  await pullDown(page, '.mobile-page-scroll');
+  await expect(tabs.getByRole('button', { name: '全部', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.vault-card[role="button"]')).toContainText('Google');
 });
