@@ -3,10 +3,11 @@ import HorizontalScroll from './HorizontalScroll.uvue'
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { onResize } from '@dcloudio/uni-app';
 import { isDark } from '../services/theme.ts';
+import { useTabScrollMotion } from '../services/category-tab-motion.ts';
 import spacing from '../styles/spacing.json';
 import typography from '../styles/typography.json';
 const props = withDefaults(defineProps<{
-  items: any[]; current: number; label?: string; variant?: 'underline' | 'solid' | 'soft' | 'glass';
+  items: any[]; current: number; label?: string; variant?: 'underline' | 'solid' | 'soft' | 'glass' | 'sidebar';
   idPrefix: string; itemClass?: string; labelClass?: string; countClass?: string;
   loading?: boolean; disabled?: boolean; tabRole?: boolean; scrollable?: boolean; progress?: number | null;
 }>(), { label: '分类', variant: 'soft', itemClass: '', labelClass: '', countClass: '', loading: false, disabled: false, tabRole: false, scrollable: true });
@@ -15,6 +16,41 @@ const instance = getCurrentInstance();
 const tabRects = ref<Array<{ left: number; width: number }>>([]);
 const glass = computed(() => props.variant === 'glass');
 const hasIndicator = computed(() => glass.value || props.variant === 'underline');
+const sidebar = computed(() => props.variant === 'sidebar');
+const track = ref(null);
+const motion = useTabScrollMotion();
+const sideTop = motion.offset;
+const sideAnimated = computed(() => motion.native && motion.moving.value);
+const sideRow = ref(spacing.controlMin);
+const highlight = useTabScrollMotion(props.current * spacing.controlMin, true);
+const highlightTop = highlight.offset;
+let sideHeight = 0, position = 0;
+function rememberPosition(event) {
+  position = Math.max(0, event.detail.scrollTop);
+  motion.observe(position);
+}
+function interruptSide() {
+  motion.stop(position);
+}
+// 只在选中项超出可视范围时滚动。手动浏览目录不影响右侧内容。
+function revealTab(animate = true) {
+  if (!sidebar.value || !sideHeight) return;
+  const row = sideRow.value;
+  const top = props.current * row;
+  const end = motion.moving.value ? motion.destination() : position;
+  if (top >= end && top + row <= end + sideHeight + spacing.hairline) return;
+  const center = top - Math.floor(sideHeight / row / 2) * row;
+  const target = Math.max(0, Math.min(center, props.items.length * row - sideHeight));
+  motion.move(position, target, animate, sideHeight);
+}
+watch(() => [props.current, props.progress], () => {
+  if (!sidebar.value) return;
+  // 跨组时高亮跟随实际进度，最多提前一行牵引弹簧，最后一行自然回弹。
+  const progress = props.progress ?? props.current;
+  const index = Math.max(progress - 1, Math.min(progress + 1, props.current));
+  highlight.move(highlightTop.value, index * sideRow.value);
+});
+watch(() => props.current, () => revealTab());
 const indicator = computed(() => {
   const tabs = tabRects.value;
   if (!hasIndicator.value || !tabs[props.current]?.width) return null;
@@ -32,7 +68,28 @@ let measurement = 0, disposed = false;
 async function measure() {
   const revision = ++measurement;
   await nextTick();
-  if (disposed || !instance?.proxy || !hasIndicator.value) return;
+  if (disposed || !instance?.proxy) return;
+  if (sidebar.value) {
+    uni.createSelectorQuery().in(instance.proxy).select('.category-sidebar').boundingClientRect(rect => {
+      if (disposed || revision !== measurement || !rect || Array.isArray(rect)) return;
+      sideHeight = rect.height;
+      // #ifdef WEB
+      // 弹窗缩放时，以布局高度计算完整可见的行。
+      const list = track.value?.$el ?? track.value;
+      sideHeight = list?.closest('.category-sidebar')?.clientHeight || sideHeight;
+      // #endif
+      // 短屏把不足一行的余量分给可见行，滚到两端时避免只露出半截文字。
+      const rows = Math.floor(sideHeight / spacing.controlMin);
+      const height = rows > 0 && rows < props.items.length ? Math.floor(sideHeight / rows) : spacing.controlMin;
+      if (height !== sideRow.value) {
+        sideRow.value = height;
+        highlight.move(highlightTop.value, props.current * height, false);
+      }
+      revealTab(false);
+    }).exec();
+    return;
+  }
+  if (!hasIndicator.value) return;
   uni.createSelectorQuery().in(instance.proxy)
     .select('.category-tabs').boundingClientRect()
     .selectAll('.category-tab').boundingClientRect()
@@ -54,6 +111,7 @@ watch(() => [props.variant, props.loading, glass.value ? props.current : null, p
 
 function textState(index: number) {
   const selected = index === props.current;
+  if (selected && sidebar.value) return isDark.value ? 'category-text-active-dark' : 'category-text-active';
   if (glass.value) {
     if (selected) return isDark.value ? 'category-glass-selected-dark' : 'category-glass-selected';
     return isDark.value ? 'category-glass-muted-dark' : 'category-glass-muted';
@@ -69,9 +127,12 @@ function countStyle(count: number | string) {
 }
 function select(index: number) { if (!props.disabled && index >= 0 && index < props.items.length) emit('change', index); }
 function keydown(event, index: number) {
-  const next = event.key === 'ArrowRight' ? Math.min(props.items.length - 1, index + 1) : event.key === 'ArrowLeft' ? Math.max(0, index - 1) : event.key === 'Home' ? 0 : event.key === 'End' ? props.items.length - 1 : -1;
+  const forward = event.key === (sidebar.value ? 'ArrowDown' : 'ArrowRight');
+  const back = event.key === (sidebar.value ? 'ArrowUp' : 'ArrowLeft');
+  const next = forward ? Math.min(props.items.length - 1, index + 1) : back ? Math.max(0, index - 1) : event.key === 'Home' ? 0 : event.key === 'End' ? props.items.length - 1 : -1;
   if (next < 0 || props.disabled) return;
   event.preventDefault?.();
+  if (sidebar.value && next === props.current) revealTab();
   select(next);
   // #ifdef WEB
   const button = event.currentTarget?.parentElement?.children[next];
@@ -81,7 +142,21 @@ function keydown(event, index: number) {
 onUnmounted(() => { disposed = true; });
 </script>
 <template>
-  <HorizontalScroll class="category-tabs" :class="{ 'category-tabs-shadow': glass }">
+  <scroll-view v-if="sidebar" class="category-sidebar"
+    direction="vertical" scroll-y enhanced :show-scrollbar="false" :scroll-top="sideTop" :scroll-with-animation="sideAnimated" @scroll="rememberPosition">
+    <view ref="track" class="category-side-list" role="tablist" aria-orientation="vertical" :aria-label="label"
+      @touchstart="interruptSide" @wheel="interruptSide">
+      <button v-for="(item, index) in items" :id="idPrefix + '-' + index" :key="item.id ?? item.label"
+        hover-class="none" class="category-tab category-side-tab" :style="{ height: sideRow + 'px' }" role="tab" :aria-label="item.ariaLabel || item.label"
+        :aria-selected="current === index" :disabled="disabled" :tabindex="disabled || current !== index ? -1 : 0"
+        @click="select(index)" @keydown="keydown($event, index)" @keydown.enter.prevent="select(index)" @keydown.space.prevent="select(index)">
+        <text class="category-tab-label category-side-label" :class="textState(index)">{{ item.label }}</text>
+      </button>
+      <view class="category-side-active" :class="{ 'category-side-active-dark': isDark }" aria-hidden="true"
+        :style="{ top: (sideRow - spacing.compactRowMin) / 2 + 'px', transform: 'translateY(' + highlightTop + 'px)' }" />
+    </view>
+  </scroll-view>
+  <HorizontalScroll v-else class="category-tabs" :class="{ 'category-tabs-shadow': glass }">
     <template #anchored>
       <scroll-view class="horizontal-native" enhanced :show-scrollbar="false" :scroll-y="false" :direction="scrollable ? 'horizontal' : 'none'" :scroll-x="scrollable"
         :scroll-into-view="idPrefix + '-' + current" :scroll-with-animation="true">
@@ -134,6 +209,29 @@ onUnmounted(() => { disposed = true; });
 .category-tab-solid-selected { @include button-background($theme-accent-light); }
 .category-tab-solid-selected-dark { @include button-background(#315fbb); }
 .category-tab-underline { border-radius: 0; border-bottom: $space-micro solid transparent; @include button-background(transparent); padding: 0 $space-detail; }
+.category-sidebar { width: 100%; height: 100%; }
+.category-side-list { position: relative; }
+.category-side-tab { width: 100%; padding: 0; }
+.category-side-active {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: $space-compactRowMin;
+  border-radius: $space-modal;
+  background-color: rgba($theme-navigation-light, .065);
+  pointer-events: none;
+  /* #ifndef WEB */
+  transition: transform 340ms cubic-bezier(.2, .8, .32, 1.05);
+  /* #endif */
+}
+.category-side-active-dark { background-color: rgba($theme-tab-selected-dark, .12); }
+.category-side-label { @include type-style('body'); max-width: 100%; text-align: center; white-space: normal; @include clamp-text(2); }
+.category-text-active, .category-text-active-dark { font-weight: type-weight('strong'); }
+.category-text-active { color: $theme-tab-selected-light; }
+.category-text-active-dark { color: $theme-tab-selected-dark; }
+/* #ifdef WEB || MP-WEIXIN */
+.category-side-label { transition: color 180ms ease, font-weight 180ms ease; }
+/* #endif */
 .category-underline { position: absolute; bottom: $space-micro; left: 0; height: $space-micro; background-color: $theme-accent-light; }
 .category-underline-moving { transition: transform 360ms cubic-bezier(0.33, 1, 0.68, 1), width 360ms cubic-bezier(0.33, 1, 0.68, 1); pointer-events: none; }
 .category-underline-dark { background-color: $theme-accent-dark; }
@@ -208,7 +306,8 @@ onUnmounted(() => { disposed = true; });
 .category-glass-selected-dark { color: $theme-tab-selected-dark; }
 /* #ifdef WEB */
 .category-tab:focus-visible { outline: 2px solid $theme-accent-light; outline-offset: -2px; }
+.category-side-tab:focus-visible { outline-color: $text-secondary-light; }
 .category-tab-glass:focus-visible { outline-color: $theme-tab-label-light; }
-@media (prefers-reduced-motion: reduce) { .category-underline-moving, .category-glass-lens { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .category-underline-moving, .category-glass-lens, .category-side-label, .category-side-active { transition: none; } }
 /* #endif */
 </style>

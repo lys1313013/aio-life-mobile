@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue';
+import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { useWindowResize } from '../../services/window-resize.ts';
+import { useTabScrollMotion } from '../../services/category-tab-motion.ts';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
+import CategoryTabs from '../../components/CategoryTabs.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import { isDark, themeClass, themePalette } from '../../services/theme.ts';
 import { filterLabels } from '../../services/filter-labels.ts';
 import spacing from '../../styles/spacing.json';
-import { categoryArt } from './services/wardrobe/category-art.ts';
+import typography from '../../styles/typography.json';
 import { categoryPath } from './services/wardrobe/category-path.ts';
+import { categoryVisual } from './services/wardrobe/garment-preview.ts';
 
 type Category = { id: string; name: string; icon?: string | null; preset?: boolean; children?: Category[]; depth?: number };
 const props = defineProps<{ categories: Category[]; selectedId: string; filter?: boolean }>();
@@ -17,84 +21,280 @@ const emit = defineEmits(['select', 'apply', 'close']);
 const search = ref('');
 const query = computed(() => search.value.trim().toLowerCase());
 const showSearch = computed(() => props.filter ? props.categories.length > 8 : props.categories.length > 0);
+const roots = computed(() => props.categories.filter(item => item.depth === 0));
+const flat = computed(() => roots.value.every(item => !item.children?.length));
+const hasNavigation = computed(() => !flat.value && roots.value.length > 1);
+const tabs = computed(() => roots.value.map(item => ({ id: item.id, label: item.name })));
+const maxWidth = computed(() => props.filter ? 480 : 500);
+const viewport = ref(uni.getWindowInfo());
+// 左栏容纳四字大类。右侧按每个款式至少能放四个汉字来排三列或四列。
+const sidebarWidth = 4 * typography.roles.body.size + 2 * spacing.fieldLabel;
+const columns = computed(() => {
+  if (!hasNavigation.value) return 4;
+  const panel = Math.min(maxWidth.value, viewport.value.windowWidth - (props.filter ? 0 : 2 * spacing.overlayInline));
+  const width = panel - 2 * spacing.modal - sidebarWidth - spacing.inline;
+  return Math.max(2, Math.min(4, Math.floor(width / (4 * typography.roles.label.size + spacing.inline))));
+});
+const selectedGroup = computed(() => Math.max(0, roots.value.findIndex(root =>
+  root.id === props.selectedId || root.children?.some(item => item.id === props.selectedId))));
+const current = ref(selectedGroup.value);
+
 const selection = computed(() => {
   const item = props.categories.find(row => row.id === props.selectedId);
-  return item ? categoryPath(item, props.categories) : '全部分类';
+  if (!item) return props.filter ? '全部分类' : '';
+  if (!props.filter && hasNavigation.value && !query.value && roots.value[current.value]?.id === item.id) return '';
+  return categoryPath(item, props.categories);
 });
 
-// H5 初次挂载会先把滚动位置归零，等选项渲染完再定位当前分类。
-const scrollTarget = ref('');
-onMounted(async () => {
-  await nextTick();
-  if (props.selectedId) scrollTarget.value = 'option-' + props.selectedId;
-});
-function reset() {
-  search.value = '';
-  scrollTarget.value = '';
-  emit('select', '');
+function option(item: Category, parent?: Category) {
+  const heading = !parent && !flat.value;
+  const { preview, art } = categoryVisual(item, isDark.value, flat.value ? 'flat' : heading ? 'heading' : 'child');
+  const path = parent ? parent.name + ' / ' + item.name : item.name;
+  // 分类名称超过两行后改为横排。
+  const fullWidth = !heading && item.name.length > 8;
+  return { id: item.id, name: item.name, path, heading, art, preview, fullWidth };
 }
 
-function option(item: Category, path: string) {
-  const art = item.preset || item.icon ? categoryArt(item, isDark.value) : null;
-  return { id: item.id, name: item.name, path, art };
-}
-
-// 接口最多两级。展平后的一级分类仍保留 children，按服务端顺序直接分组。
-const groups = computed(() => props.categories.filter(item => item.depth === 0).map(parent => {
-  const children = (parent.children || []).map(item => option(item, parent.name + ' / ' + item.name));
-  return [option(parent, parent.name), ...children];
-}));
-const flat = computed(() => groups.value.every(row => row.length === 1));
+// 一级分类可直接点选，子项在标题下方按可用宽度排列。
+const groups = computed(() => roots.value.map(parent => ({
+  id: parent.id,
+  name: parent.name,
+  options: [option(parent), ...(parent.children || []).map(item => option(item, parent))],
+})));
 const visibleGroups = computed(() => {
   if (!query.value) return groups.value;
-  return groups.value.flatMap(([parent, ...children]) => {
+  return groups.value.flatMap(group => {
+    if (group.name.toLowerCase().includes(query.value)) return [group];
+    const [parent, ...children] = group.options;
     const matches = children.filter(item => item.path.toLowerCase().includes(query.value));
-    return matches.length || parent.name.toLowerCase().includes(query.value) ? [[parent, ...matches]] : [];
+    if (!matches.length) return [];
+    // 只命中一个子项时整行显示路径，避免优先点到不匹配的父类。
+    const options = matches.length === 1
+      ? [{ ...matches[0], name: matches[0].path, fullWidth: true }]
+      : [parent, ...matches];
+    return [{ ...group, options }];
   });
 });
-// 每组左侧为父分类，右侧每排三个子分类。搜索时保持面板位置不变。
-const panelHeight = computed(() => {
-  const rows = flat.value ? Math.ceil(groups.value.length / 4)
-    : groups.value.reduce((sum, row) => sum + Math.max(1, Math.ceil((row.length - 1) / 3)), 0);
-  const header = showSearch.value ? 2 : 1;
-  const footer = props.filter ? spacing.controlMin + spacing.modal : 0;
-  return spacing.modal * 2 + (header + Math.max(1, Math.min(8, rows))) * (spacing.controlMin + spacing.inline) + footer;
+// 按正常浏览时的内容定高，搜索时标题和输入框不随结果数量跳动。
+const tile = spacing.controlMin + spacing.compactRowMin + 2 * spacing.hairline;
+const bodyHeight = computed(() => {
+  let height = 0, column = 0;
+  for (const group of groups.value) {
+    for (const item of group.options) {
+      if (item.heading || item.fullWidth) {
+        column = 0;
+        height += item.heading ? spacing.controlMin : spacing.controlMin + spacing.modal;
+      } else {
+        if (!column) height += tile;
+        column = (column + 1) % columns.value;
+      }
+    }
+  }
+  if (!hasNavigation.value) return Math.max(spacing.controlMin, Math.min(height, spacing.controlMin + 4 * tile));
+  // 空间够时完整展示十三个预设分类，小屏由 AdaptiveModal 限制安全高度。
+  const rows = Math.min(13, Math.ceil(height / spacing.controlMin));
+  return rows * spacing.controlMin;
 });
+const fixedHeight = computed(() => {
+  const header = (showSearch.value ? 2 : 1) * (spacing.controlMin + spacing.inline);
+  const footer = props.filter ? spacing.controlMin + spacing.modal : 0;
+  return spacing.modal * 2 + header + footer;
+});
+const panelHeight = computed(() => fixedHeight.value + bodyHeight.value);
+
+const browsing = computed(() => hasNavigation.value && !query.value);
+const instance = getCurrentInstance();
+const grid = ref(null);
+const motion = useTabScrollMotion();
+const scrollTop = motion.offset;
+const listHeight = ref(0);
+function resizeList(height: number) {
+  listHeight.value = Math.max(0, Math.round(height - fixedHeight.value));
+}
+// 最后一组也要能滚到顶端。行数不变时尽量均分各行，避免末行只剩一件。
+const sections = computed(() => visibleGroups.value.map((group, index) => {
+  const last = browsing.value && index === visibleGroups.value.length - 1;
+  const count = group.options.length - 1;
+  const rows = Math.ceil(count / columns.value);
+  const fit = last && rows > 1 && !group.options.some(item => item.fullWidth);
+  const across = fit ? Math.ceil(count / rows) : columns.value;
+  const height = fit ? Math.floor((listHeight.value - spacing.controlMin) / rows) : tile;
+  return {
+    ...group,
+    style: last ? { minHeight: listHeight.value + 'px' } : {},
+    roomy: across <= 3 && height >= 3 * spacing.controlMin,
+    cellStyle: browsing.value ? {
+      width: 100 / across + '%',
+      minHeight: Math.max(tile, Math.min(3 * spacing.controlMin + spacing.modal, height)) + 'px',
+    } : {},
+  };
+}));
+const animated = computed(() => motion.native && motion.moving.value);
+let offsets: number[] = [];
+let position = 0;
+let revision = 0;
+
+function groupAt(top: number) {
+  let index = 0;
+  while (index + 1 < offsets.length && offsets[index + 1] <= top) index++;
+  return index;
+}
+const progress = computed(() => {
+  if (motion.native || !motion.moving.value || !offsets.length) return null;
+  const top = scrollTop.value;
+  const index = groupAt(top);
+  const distance = offsets[index + 1] - offsets[index];
+  return distance > 0 ? index + (top - offsets[index]) / distance : index;
+});
+
+// 左栏只负责定位，选中衣物仍需点右侧对应的名称或图案。
+function scrollTo(top: number, animate: boolean) {
+  const target = Math.max(0, Math.round(top));
+  revision++;
+  motion.move(position, target, animate, listHeight.value);
+  if (!animate) position = target;
+}
+function switchGroup(index: number) {
+  if (!browsing.value || offsets[index] == null) return;
+  current.value = index;
+  scrollTo(offsets[index], true);
+}
+function interrupt() {
+  if (!motion.moving.value) return;
+  motion.stop(position);
+  syncGroup();
+}
+function onScroll(event) {
+  position = Math.max(0, event.detail.scrollTop);
+  // 点击时锁定目标高亮，只有手动滚动或接管后才按途经的分组更新。
+  motion.observe(position);
+  if (motion.moving.value) return;
+  syncGroup();
+}
+function syncGroup() {
+  if (!browsing.value || !offsets.length) return;
+  current.value = groupAt(position + spacing.controlMin / 2);
+}
+
+// 以渲染后的组首为锚点，兼容长名称换行和用户自定义分类。滚动时无需重复测量。
+async function measure(reveal: boolean) {
+  const version = ++revision;
+  const index = reveal ? selectedGroup.value : current.value;
+  current.value = index;
+  offsets = [];
+  motion.stop();
+  await nextTick();
+  if (version !== revision) return;
+  if (query.value || !groups.value.length) {
+    scrollTo(0, false);
+    return;
+  }
+  const request = uni.createSelectorQuery().in(instance?.proxy)
+    .select('.options').boundingClientRect()
+    .select('.grid').boundingClientRect()
+    .selectAll('.group').boundingClientRect();
+  if (reveal && props.selectedId) request.select('#option-' + props.selectedId).boundingClientRect();
+  request.exec(rects => {
+    const [area, content, sectionRects, item] = rects || [];
+    if (version !== revision || !area?.height || !content || !sectionRects?.length) return;
+    // H5 的弹窗入场会缩放面板。把屏幕坐标还原成 scrollTop 使用的布局像素，
+    // 否则每往下一组，定位误差就会继续累积。
+    let ratio = 1;
+    // #ifdef WEB
+    const element = grid.value?.$el ?? grid.value;
+    if (content.height && element?.offsetHeight) ratio = element.offsetHeight / content.height;
+    // #endif
+    listHeight.value = Math.round(area.height * ratio);
+    offsets = sectionRects.map(section => Math.round((section.top - content.top) * ratio));
+    let top = browsing.value ? offsets[index] || 0 : 0;
+    if (item && (item.bottom - content.top) * ratio > top + listHeight.value + spacing.hairline) {
+      top = Math.max(top, (item.top - content.top) * ratio - listHeight.value / 3);
+      if (!browsing.value) top = Math.min(top, (content.height - area.height) * ratio);
+    }
+    scrollTo(top, false);
+  });
+}
+onMounted(() => measure(true));
+onUnmounted(() => { revision++; });
+useWindowResize(() => {
+  viewport.value = uni.getWindowInfo();
+  measure(false);
+});
+watch([query, roots], () => measure(true));
+function reset() {
+  search.value = '';
+  switchGroup(0);
+  emit('select', '');
+}
 </script>
 
 <template>
   <AdaptiveModal :label="filter ? filterLabels.title : '选择衣物分类'" :placement="filter ? 'bottom' : 'center'"
-    fill :max-width="filter ? 480 : 500" :fill-max-height="panelHeight" @close="emit('close')">
+    fill :max-width="maxWidth" :fill-max-height="panelHeight" @fillresize="resizeList" @close="emit('close')">
     <view class="picker-heading ui-row">
-      <text class="picker-title" :class="themeClass('picker-title')">{{ filter ? filterLabels.title : '分类' }}</text>
-      <text v-if="filter" class="selection" :class="themeClass('selection')" :max-lines="1" aria-live="polite">{{ selection }}</text>
-      <MobileButton :label="filter ? filterLabels.close : '关闭'" icon="ant-design:close-outlined" variant="ghost" @click="emit('close')" />
-    </view>
-    <view v-if="showSearch" class="ui-row ui-mt-sm">
-      <FormField v-model="search" hide-label compact stretch label="搜索分类" placeholder="搜索分类" />
-      <MobileButton v-if="search" label="清空搜索" icon="ant-design:clear-outlined" variant="ghost" @click="search = ''" />
-    </view>
-    <scroll-view :key="query" class="options" scroll-y :scroll-into-view="query ? '' : scrollTarget">
-      <text v-if="!visibleGroups.length" class="empty" :class="themeClass('empty')">
-        {{ categories.length ? '没有匹配的分类' : '暂无分类' }}
-      </text>
-      <view class="grid">
-        <view v-for="row in visibleGroups" :key="row[0].id" class="group" :class="{ standalone: flat, grow: flat && groups.length < 4 }"
-          role="group" :aria-label="row[0].path">
-          <view v-for="(item, index) in row" :id="'option-' + item.id" :key="item.id" class="cell"
-            :class="{ single: flat, continuation: index > 1 && index % 3 === 1, grow: index > 0 && item.name.length > 4 }">
-            <button hover-class="none" role="button" class="option" :aria-label="item.path"
-              :aria-pressed="item.id === selectedId" @click="emit('select', item.id === selectedId ? '' : item.id)"
-              :class="[{ child: flat || index > 0, selected: item.id === selectedId },
-                themeClass({ child: flat || index > 0, selected: item.id === selectedId })]">
-              <AppIcon v-if="item.art" :name="item.art.icon" :color="item.art.color" :size="16" />
-              <text class="option-name" :class="[themeClass('option-name'), { 'parent-name': index === 0 }]"
-                :style="item.id === selectedId ? { color: themePalette().accentColor } : {}">{{ item.name }}</text>
-            </button>
-          </view>
-        </view>
+      <text class="picker-title ink" :class="themeClass('ink')">{{ filter ? filterLabels.title : '分类' }}</text>
+      <view v-if="selection" class="selection">
+        <text v-if="selectedId" class="selection-label muted" :class="themeClass('muted')">已选</text>
+        <text class="selection-name ink" :class="themeClass('ink')" :max-lines="1" aria-live="polite">{{ selection }}</text>
       </view>
-    </scroll-view>
+      <MobileButton :label="filter ? filterLabels.close : '关闭'" icon="lucide:x" variant="ghost" glass @click="emit('close')" />
+    </view>
+    <view v-if="showSearch" class="picker-search ui-mt-sm" :class="themeClass('picker-search')">
+      <AppIcon name="aio:search" :size="18" :color="themePalette().secondaryTextColor" />
+      <FormField v-model="search" hide-label compact stretch appearance="filled" label="搜索分类" placeholder="搜索分类" />
+      <button v-if="search" hover-class="none" class="clear" role="button" aria-label="清空搜索" @click="search = ''">
+        <view class="mark" :style="{ backgroundColor: themePalette().secondaryTextColor }">
+          <AppIcon name="lucide:x" :size="12" :color="themePalette().surfaceColor" />
+        </view>
+      </button>
+    </view>
+    <view class="picker-main ui-mt-sm">
+      <view v-if="browsing" class="navigation" :style="{ width: sidebarWidth + 'px' }">
+        <CategoryTabs :key="viewport.windowWidth + '-' + (listHeight || bodyHeight)" :items="tabs" :current="current" :progress="progress"
+          variant="sidebar" tab-role label="衣物分类导航" id-prefix="wardrobe-group" @change="switchGroup" />
+      </view>
+      <view class="picker-content">
+        <scroll-view class="options" direction="vertical" scroll-y enhanced :show-scrollbar="false"
+          :scroll-top="scrollTop" :scroll-with-animation="animated" @scroll="onScroll"
+          @touchstart="interrupt" @wheel="interrupt">
+          <view v-if="!sections.length" class="empty ui-gap-sm" :class="{ 'empty-search': query }" role="status">
+            <AppIcon v-if="query" name="lucide-lab:coat-hanger" :size="36" :color="themePalette().secondaryTextColor" />
+            <text class="empty-text muted" :class="themeClass('muted')">{{ categories.length ? '没有匹配的分类' : '暂无分类' }}</text>
+          </view>
+          <view v-else ref="grid" class="grid">
+            <view v-for="(group, index) in sections" :key="group.id" class="group"
+              :class="{ standalone: flat && !group.options[0].fullWidth, 'next-group': !flat && index > 0 }"
+              :style="group.style" role="group" :aria-label="group.name">
+              <button v-for="item in group.options" :id="'option-' + item.id" :key="item.id" hover-class="none"
+                role="button" class="option" :aria-label="item.path" :aria-pressed="item.id === selectedId"
+                :style="item.heading || item.fullWidth ? {} : group.cellStyle"
+                :class="{ heading: item.heading, single: flat || item.fullWidth }"
+                @click="emit('select', item.id === selectedId ? '' : item.id)">
+                <template v-if="item.heading">
+                  <view class="parent-label" :class="[{ selected: item.id === selectedId }, themeClass({ selected: item.id === selectedId })]">
+                    <image v-if="item.preview" class="parent-preview" :src="item.preview" mode="aspectFit" aria-hidden="true" />
+                    <AppIcon v-else-if="item.art" :name="item.art.icon" :size="18" :color="item.art.color" />
+                    <text class="parent-name ink" :class="themeClass('ink')">{{ item.name }}</text>
+                  </view>
+                  <!-- 保留提示的占位，避免选中长标题后换行数变化，影响后续分组的位置。 -->
+                  <text v-if="group.options.length > 1" class="hint muted" :class="[themeClass('muted'), { 'hint-hidden': item.id === selectedId }]"
+                    :aria-hidden="item.id === selectedId">仅选此类</text>
+                </template>
+                <view v-else class="choice" :class="[{ result: item.fullWidth, selected: item.id === selectedId },
+                  themeClass({ selected: item.id === selectedId })]">
+                  <image v-if="item.preview" class="garment" :class="{ 'garment-large': browsing, 'garment-roomy': group.roomy }"
+                    :src="item.preview" mode="aspectFit" aria-hidden="true" />
+                  <view v-else-if="item.art" class="category-art" :style="{ backgroundColor: item.art.backgroundColor }">
+                    <AppIcon :name="item.art.icon" :color="item.art.color" :size="24" />
+                  </view>
+                  <text class="option-name ink" :class="[themeClass('ink'), { 'result-name': item.fullWidth }]">{{ item.name }}</text>
+                </view>
+              </button>
+            </view>
+          </view>
+        </scroll-view>
+      </view>
+    </view>
     <!-- 微信会静态注册条件插槽，操作区放在列表外，避免编辑时保留空底栏。 -->
     <view v-if="filter" class="ui-mt-modal">
       <FormActions>
@@ -107,56 +307,131 @@ const panelHeight = computed(() => {
 
 <style scoped lang="scss">
 @use '../../styles/platform' as *;
+@use '../../styles/form-control';
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/theme-tokens' as *;
 
-.picker-heading { align-items: center; justify-content: space-between; }
-.picker-title { flex-shrink: 0; @include type-style('title'); color: #27272a; }
-.picker-title-dark { color: #eeeeef; }
-.selection { flex: 1; min-width: 0; text-align: right; @include type-style('label'); @include clamp-text(1); color: $theme-text-secondary-light; }
-.selection-dark { color: $theme-text-secondary-dark; }
-.options { flex: 1; height: 0; margin-top: $space-inline; }
-.grid, .group { display: flex; flex-direction: row; flex-wrap: wrap; }
+.ink { color: $theme-navigation-light; }
+.ink-dark { color: $theme-navigation-dark; }
+.muted { color: $theme-text-secondary-light; }
+.muted-dark { color: $theme-text-secondary-dark; }
+.picker-heading { align-items: center; justify-content: space-between; flex-shrink: 0; }
+.picker-title { flex-shrink: 0; @include type-style('title'); }
+.selection { flex: 1; min-width: 0; flex-direction: row; align-items: center; justify-content: flex-end; gap: $space-fieldLabel; }
+.selection-label { flex-shrink: 0; @include type-style('caption'); }
+.selection-name { flex-shrink: 1; min-width: 0; @include type-style('label'); @include clamp-text(1); }
+.picker-search {
+  flex-direction: row;
+  align-items: center;
+  flex-shrink: 0;
+  padding-left: $space-card;
+  border-radius: $space-controlMin * 0.5;
+  overflow: hidden;
+  background-color: form-control.$soft-light;
+}
+.picker-search-dark { background-color: form-control.$soft-dark; }
+.clear {
+  @include button-background(transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: $space-controlMin;
+  height: $space-controlMin;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  @include borderless-button;
+}
+.picker-main { flex: 1; min-height: 0; height: 0; flex-direction: row; gap: $space-inline; }
+.navigation { flex-shrink: 0; min-height: 0; overflow: hidden; }
+.picker-content { flex: 1; min-width: 0; overflow: hidden; }
+.options { width: 100%; height: 100%; }
+.grid, .group { display: flex; flex-direction: row; flex-wrap: wrap; align-content: flex-start; }
 .group { width: 100%; }
+.next-group { margin-top: $space-inline; }
 .standalone { width: 25%; }
-.cell { width: 25%; box-sizing: border-box; padding: $space-detail; }
-.single { width: 100%; }
-.continuation { margin-left: 25%; }
-.grow { flex-grow: 1; }
 .option {
   @include button-background(transparent);
-  @include type-style('body');
   display: flex;
-  flex-grow: 1;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   min-height: $space-controlMin;
-  width: 100%;
+  width: 25%;
   margin: 0;
-  padding: $space-micro;
+  padding: 0;
   box-sizing: border-box;
-  border-radius: 10px;
-  border: $space-hairline solid transparent;
+  border: 0;
   @include borderless-button;
 }
-// 四列布局下优先保留四字名称和点击高度，宽屏再将图标移到文字左侧。
-@media (max-width: 352px) {
-  .cell { padding: $space-detail $space-micro; }
-  .option { padding: $space-micro 0; }
+.single { width: 100%; }
+// 整格都可点，选中前后保持相同尺寸。
+.choice {
+  width: 100%;
+  min-height: $space-controlMin + $space-compactRowMin + 2 * $space-hairline;
+  align-items: center;
+  justify-content: center;
+  gap: $space-detail;
+  padding: $space-detail $space-micro;
+  box-sizing: border-box;
+  border-radius: 14px;
+  border: $space-hairline solid transparent;
 }
-@media (min-width: 448px) {
-  .option { flex-direction: row; gap: $space-detail; padding: $space-detail; }
+.result {
+  width: 100%;
+  min-height: $space-controlMin + $space-modal;
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: $space-card;
+  padding: $space-inline $space-card;
 }
-.child { @include button-background(rgba($theme-skeleton-light, 0.55)); }
-.child-dark { @include button-background(rgba($theme-skeleton-dark, 0.6)); }
-.selected { border-color: $theme-accent-light; @include button-background(rgba($theme-accent-light, 0.09)); }
-.selected-dark { border-color: $theme-accent-dark; @include button-background(rgba($theme-accent-dark, 0.14)); }
-.option-name { @include type-style('body'); @include wrap-long-text; color: #27272a; min-width: 0; flex-shrink: 1; text-align: center; }
-.option-name-dark { color: #eeeeef; }
-.parent-name { @include type-style('body-strong'); }
-.empty { @include type-style('body'); color: $theme-text-secondary-light; text-align: center; margin-top: $space-modal; }
-.empty-dark { color: $theme-text-secondary-dark; }
+.heading {
+  width: 100%;
+  min-height: $space-controlMin;
+  flex-direction: row;
+  justify-content: space-between;
+  gap: $space-inline;
+  padding: $space-detail 0;
+}
+.parent-label {
+  flex-direction: row;
+  align-items: center;
+  flex-shrink: 1;
+  min-width: 0;
+  min-height: $space-compactRowMin;
+  gap: $space-fieldLabel;
+  padding: 0 $space-inline;
+  box-sizing: border-box;
+  border: $space-hairline solid transparent;
+  border-radius: $space-modal;
+}
+.parent-preview { width: 18px; height: 18px; flex-shrink: 0; }
+.category-art { width: 40px; height: 40px; border-radius: 14px; align-items: center; justify-content: center; flex-shrink: 0; }
+.garment { width: 40px; height: 40px; flex-shrink: 0; }
+.garment-large { width: 44px; height: 44px; }
+.garment-roomy { width: 52px; height: 52px; }
+.option-name { @include type-style('label'); @include wrap-long-text; min-width: 0; flex-shrink: 1; text-align: center; }
+/* #ifdef WEB */
+.option-name { text-wrap: balance; }
+/* #endif */
+.parent-name { @include type-style('card-title'); @include wrap-long-text; min-width: 0; flex-shrink: 1; text-align: left; }
+.result-name { @include type-style('body'); flex: 1; text-align: left; }
+.hint { @include type-style('caption'); flex-shrink: 0; padding-right: $space-inline; }
+.hint-hidden { opacity: 0; }
+.selected { border-color: $theme-tab-selected-light; }
+.selected-dark { border-color: $theme-tab-selected-dark; }
+.mark {
+  width: 16px;
+  height: 16px;
+  border-radius: 8px;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.empty { min-height: $space-controlMin; align-items: center; justify-content: center; }
+.empty-search { padding: $space-modal 0; }
+.empty-text { @include type-style('body'); }
 </style>
