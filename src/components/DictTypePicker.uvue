@@ -10,6 +10,7 @@ import { themeClass, themePalette } from '../services/theme.ts'
 
 const props = defineProps<{
   label: string
+  filter?: boolean
   types: { id: string; dictLabel: string; icon?: string; color?: string }[]
   fallbackIcon?: string
   loadingLabel?: string
@@ -33,7 +34,8 @@ const filteredTypes = computed(() => {
 </script>
 
 <template>
-  <AdaptiveModal dense :content-key="search" :label="'选择' + label" :max-width="500" :fill="scrollOptions" :fill-max-height="pickerHeight" @close="emit('close')">
+  <AdaptiveModal dense :content-key="search" :label="'选择' + label" :max-width="500" :fill="scrollOptions"
+    :filter-panel="filter" :fill-max-height="filter ? undefined : pickerHeight" @close="emit('close')">
     <view class="picker-header">
       <text class="picker-title" :class="themeClass('picker-title')">{{ textOnly ? label : '分类' }}</text>
       <MobileButton glass variant="ghost" label="关闭" icon="lucide:x" @click="emit('close')" />

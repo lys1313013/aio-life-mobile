@@ -88,7 +88,7 @@ onUnmounted(() => clearTimeout(timer));
       <MobileButton v-if="keyword || type" label="重置筛选" icon="ant-design:close-outlined" variant="ghost" @click="reset" />
     </view>
     <view class="dict-toolbar">
-      <CategoryField label="字典类型筛选" hide-label compact stretch :model-value="type"
+      <CategoryField label="字典类型筛选" filter hide-label compact stretch :model-value="type"
         :options="typeOptions" empty-label="全部类型" @update:model-value="selectType" />
       <text class="dict-count" :class="themeClass('dict-muted')">{{ error ? '加载失败' : loading && !rows.length ? '查询中…' : '共 ' + total + ' 条' }}</text>
       <MobileButton label="排序设置" icon="ant-design:setting-outlined" variant="ghost" @click="showSort = !showSort" />

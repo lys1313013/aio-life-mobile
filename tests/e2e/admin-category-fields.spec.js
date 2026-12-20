@@ -23,6 +23,7 @@ test('同名字典按编码筛选，新增时可搜索切换类型并提交对�
   const types = [
     { id: '10', dictType: 'office', dictName: '设备' },
     { id: secondId, dictType: 'personal', dictName: '设备' },
+    ...Array.from({ length: 16 }, (_, i) => ({ id: String(i + 20), dictType: 'fixture_' + i, dictName: '模拟分类' + i })),
   ];
   await open(page, apiMock, 'index?kind=dict-data', {
     'GET /api/sysDictType/query': ok({ items: types, total: types.length }),
@@ -36,13 +37,20 @@ test('同名字典按编码筛选，新增时可搜索切换类型并提交对�
     },
   });
   await expect(page.getByText('暂无字典数据')).toBeVisible();
-  await chooseCategory(page, '字典类型筛选', '设备 · office');
+  const typeFilter = button(page, '字典类型筛选');
+  await typeFilter.click();
+  const filterPicker = dialog(page, '选择字典类型筛选');
+  await expect(filterPicker).toHaveCSS('height', '675px');
+  await button(filterPicker, '设备 · office').click();
+  await expect(filterPicker).toHaveCount(0);
+  await expect(typeFilter).toContainText('设备 · office');
   await expect.poll(() => filters).toEqual([null, 'office']);
   await button(page, '新增').click();
   const editor = dialog(page, '字典数据');
   await expect(button(editor, '字典类型')).toContainText('设备 · office');
   await button(editor, '字典类型').click();
   const picker = dialog(page, '选择字典类型');
+  await expect(picker).toHaveCSS('height', '540px');
   await picker.getByRole('textbox', { name: '搜索字典类型' }).fill('personal');
   await expect(button(picker, '设备 · office')).toHaveCount(0);
   await button(picker, '设备 · personal').click();
