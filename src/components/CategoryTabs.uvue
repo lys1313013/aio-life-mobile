@@ -93,7 +93,7 @@ async function measure() {
   }
   if (!hasIndicator.value) return;
   uni.createSelectorQuery().in(instance.proxy)
-    .select('.category-tabs').boundingClientRect()
+    .select('.horizontal-native').boundingClientRect()
     .selectAll('.category-tab').boundingClientRect()
     .exec(rects => {
       if (disposed || revision !== measurement) return;
@@ -199,6 +199,12 @@ onUnmounted(() => { disposed = true; });
 @use '../styles/theme-tokens' as *;
 @use '../styles/tab-bar' as tab;
 .category-tabs { width: 100%; min-width: 0; }
+/* #ifdef MP-WEIXIN */
+// 微信的横向 scroll-view 会把单行标签撑到默认高度。只留触控区和玻璃投影，
+// 滚动条占位由 horizontal-scroll 的负边距抵消。
+.category-tabs { height: $space-controlMin; }
+.category-tabs-shadow { height: $space-controlMin + 2 * $space-inline; }
+/* #endif */
 .category-tabs-track { @include intrinsic-width; flex-direction: row; position: relative; }
 /* #ifndef APP */
 .category-tabs-track { min-width: 100%; }
