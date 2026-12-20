@@ -26,7 +26,7 @@ const draft = ref({ ...defaults });
 const statuses = ['全部状态', '已解锁', '未解锁', '已收藏'];
 const pageSize = 30;
 const limit = ref(pageSize);
-const { overview, loading, refreshing, error, syncing, selected, activeCode, favorites, wornCode, savingWear, load, choose, toggleFavorite, toggleWear } =
+const { overview, loading, refreshing, error, selected, activeCode, favorites, wornCode, savingWear, load, choose, toggleFavorite, toggleWear } =
   useAchievements(() => {
     filtersOpen.value = false;
     filter.value = { ...defaults };
@@ -135,7 +135,6 @@ function more() {
                 <text class="issue" role="alert">{{ warning }}</text>
                 <MobileButton label="重试" variant="ghost" icon="ant-design:reload-outlined" @click="load()" />
               </template>
-              <text v-else-if="syncing || loading" class="sync" :class="themeClass('secondary')" role="status">同步中…</text>
             </view>
             <view class="track" :class="themeClass('track')">
               <view class="bar" :style="{ width: percent + '%' }" />

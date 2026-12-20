@@ -26,7 +26,6 @@ export function useAchievements(closePanels: () => void) {
   onLoad(options => { openWorn = options?.worn === '1'; });
   const loading = ref(false);
   const refreshing = ref(false);
-  const syncing = ref(false);
   const error = ref('');
   const owner = ref('');
   const selected = computed(() => overview.value?.items.find(item => item.code === activeCode.value));
@@ -40,7 +39,6 @@ export function useAchievements(closePanels: () => void) {
     poll = null;
     refreshing.value = false;
     loading.value = false;
-    syncing.value = false;
   }
   function clear() {
     stop();
@@ -121,13 +119,11 @@ export function useAchievements(closePanels: () => void) {
 
   function schedule(v: number, remaining = 12) {
     if (revision !== v) return;
-    syncing.value = !!overview.value?.refreshing;
-    if (!syncing.value) {
+    if (!overview.value?.refreshing) {
       if (overview.value) void announce(overview.value);
       return;
     }
     if (!remaining) {
-      syncing.value = false;
       error.value = '仍在同步，请稍后重试';
       return;
     }
@@ -140,7 +136,6 @@ export function useAchievements(closePanels: () => void) {
         schedule(v, remaining - 1);
       } catch (e) {
         if (v === revision) {
-          syncing.value = false;
           error.value = e.message || '进度同步失败';
         }
       }
@@ -212,5 +207,5 @@ export function useAchievements(closePanels: () => void) {
     restoreSession();
     if (session.token) void load();
   });
-  return { overview, activeCode, selected, favorites, wornCode, savingWear, loading, refreshing, syncing, error, choose, load, toggleFavorite, toggleWear };
+  return { overview, activeCode, selected, favorites, wornCode, savingWear, loading, refreshing, error, choose, load, toggleFavorite, toggleWear };
 }

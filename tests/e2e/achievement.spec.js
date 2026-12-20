@@ -171,9 +171,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(skeleton).toBeVisible();
     const start = await skeleton.boundingBox();
     initial.release();
-    await expect(page.getByText('同步中…')).toBeVisible();
-    await waitForMotion(page);
     const summary = page.locator('.summary');
+    await expect(summary).toBeVisible();
+    await expect(summary).not.toContainText('同步中');
+    await waitForMotion(page);
     const position = await summary.boundingBox();
     expect(Math.abs(start.height - position.height)).toBeLessThan(3);
     const card = button(page, '初次翻阅，2026-12-01').last();
