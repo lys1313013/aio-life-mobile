@@ -111,6 +111,16 @@ test('纪念日快捷项、常用分类与扩展图形使用唯一的短标识',
   }
 });
 
+test('纪念日、荣誉、阅读和观影菜单图标均可直接离线着色', () => {
+  const { icons } = read('catalog.generated');
+  for (const key of ['lucide:calendar-heart', 'ph:trophy-bold', 'mdi:book-open-page-variant-outline', 'svg:watch-display-play']) {
+    assert.match(icons[key].body, /currentColor/, key);
+    const size = key === 'ph:trophy-bold' ? 256 : 24;
+    assert.equal(icons[key].width, size, key);
+    assert.equal(icons[key].height, size, key);
+  }
+});
+
 test('财务菜单的圆环、收支钱袋和账单图标可以离线使用菜单颜色', () => {
   const { icons } = read('catalog.generated');
   for (const key of ['tabler:chart-donut-filled', 'svg:finance-sack-plus', 'svg:finance-sack-minus', 'svg:finance-bill-in']) {
