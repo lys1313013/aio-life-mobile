@@ -51,7 +51,7 @@ import { nativeLayoutCss } from '../../../scripts/native-layout-css.mjs';
 import gaps from './native-layout.json';
 export default defineConfig({
   plugins: [appVendors(), uni()],
-  css: { postcss: { plugins: [nativeLayoutCss(gaps)] } },
+  css: { postcss: { plugins: [nativeLayoutCss(gaps, '${ios ? 'app-ios' : 'app-android'}')] } },
   // ECharts 在无 window 的开发运行时通过 global 读取默认渲染器。
   define: { global: 'globalThis', 'import.meta.env.VITE_APP_BUILD_TIME': JSON.stringify(new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ')) },
 });

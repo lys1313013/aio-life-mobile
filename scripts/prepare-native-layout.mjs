@@ -135,7 +135,7 @@ function classBindings(node) {
   return result;
 }
 
-function transform(component, slots) {
+function transform(component, slots, platform) {
   const { source, template, styles, html, root, resolve, layout } = component;
   const edits = [], additions = new Map(), generated = new Map();
   const indexes = new Map();
@@ -293,12 +293,48 @@ function transform(component, slots) {
     }
     return null;
   }
+  // 原生端无法按文字基线排列。纯文字行在底部对齐的基础上，按排版角色的行高和字号
+  // 补偿小字与大字的行框差。跳过已有定位、间距及可能换行的复杂内容。
+  function alignTextRow(children) {
+    if (!children.every(child => child.tag === 'text' && inFlow(child) && !binding(child, 'style')
+        && !attr(child, 'style') && !hasMargin(layout(child)['margin-bottom']))) return;
+    const parts = [];
+    for (const child of children) {
+      let base = 'true';
+      for (const { name, when } of classBindings(child).reverse()) {
+        const style = resolve([name]);
+        if (!style['font-size'] && !style['line-height']) continue;
+        parts.push({ child, style: resolve([...classNames(child), name]), when: both(base, when) });
+        base = both(base, not(when));
+      }
+      parts.push({ child, style: layout(child), when: base });
+    }
+    const fonts = parts.map(part => ({ ...part, size: pixels(part.style['font-size']), line: pixels(part.style['line-height']) }));
+    if (fonts.some(font => !font.size || !font.line)) return;
+    const largest = fonts.reduce((a, b) => a.size >= b.size ? a : b);
+    for (const { child, size, line, when } of fonts) {
+      const offset = Math.min(spacing.tight, (largest.line - largest.size) - (line - size));
+      if (size < largest.size && offset > 0) add(child, `margin-bottom: ${offset}px`, when);
+    }
+  }
   function visit(node, parentColor) {
     const box = layout(node);
     const color = foreground(node, box, parentColor);
     const children = elements(node);
     for (const child of children) visit(child, color);
     if (!children.length) return;
+    if (platform === 'app-android' && box['flex-direction'] === 'row' && box['align-items'] === 'baseline'
+        && !pixels(box['row-gap'])) alignTextRow(children);
+    // 横向滚动区按内容测量后，未指定宽度的轨道应至少铺满视口。
+    // 内容宽于视口时保留整条轨道，已计算总宽的网格和图表继续使用原尺寸。
+    if (platform === 'app-android' && node.tag === 'HorizontalScroll' && children.length === 1) {
+      const [track] = children;
+      const rule = layout(track);
+      if (track.tag === 'view' && !rule.width && !rule.flex && !rule['flex-grow']
+          && !attr(track, 'style') && !binding(track, 'style')) {
+        add(track, 'flex-grow: 1; flex-shrink: 0');
+      }
+    }
     // 如时间轴的日视图横排、周视图纵排，以及图表的稀疏/密集模式。
     // 布局修饰类按自己的激活条件选择一组间距，避免同时添加两个方向的 margin。
     const names = classNames(node);
@@ -365,8 +401,8 @@ export function prepareNativeComponents(stage, platform = 'app-android') {
     }
   }
   for (const [file, { source, component }] of files) {
-    const layout = component ? transform(component, slots) : source;
-    if (component?.gaps.size) gaps[path.relative(stage, file).split(path.sep).join('/')] = [...component.gaps];
+    const layout = component ? transform(component, slots, platform) : source;
+    if (component) gaps[path.relative(stage, file).split(path.sep).join('/')] = [...component.gaps];
     if (layout !== source) layouts++;
     const result = transformNativeButtons(layout);
     if (result !== layout) count++;

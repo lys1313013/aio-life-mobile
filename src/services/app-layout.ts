@@ -12,6 +12,24 @@ app = true
 // 否则原生布局在 flex-grow 为 0 时只剩下左右内边距。
 const fixedColumn = { flexBasis: 'auto', flexGrow: 0, flexShrink: 0 }
 
+function gridColumn(columns: number, gap: number) {
+  return { ...fixedColumn, width: `calc((100% - ${gap * (columns - 1)}px) / ${columns})` }
+}
+
+// 横向滚动时，百分比子项的参照是整条轨道。让视口始终能放下指定列数，
+// 轨道宽度 = (视口宽度 + 列距) * 总列数 / 可见列数 - 列距，末列不留空。
+export function appScrollColumns(length: number, visible: number, gapToken: keyof typeof spacing) {
+  // #ifdef APP-ANDROID
+  if (visible > 0 && length > 0) {
+    const count = Math.max(visible, length)
+    const gap = spacing[gapToken]
+    const width = count === visible ? '100%' : `calc((${100 * count}% + ${gap * (count - visible)}px) / ${visible})`
+    return { track: { ...fixedColumn, width }, cell: gridColumn(count, gap) }
+  }
+  // #endif
+  return { track: {}, cell: {} }
+}
+
 /** 原生布局差异集中处理；Web/小程序继续使用现有 CSS。 */
 export function useAppLayout() {
   const size = ref(app ? uni.getWindowInfo() : { windowWidth: 0, windowHeight: 0 })
@@ -26,7 +44,7 @@ export function useAppLayout() {
     if (!app) return {}
     const gap = spacing[gapToken]
     columns = gridColumns(columns, breakpoints, full)
-    return { ...fixedColumn, width: `calc((100% - ${gap * (columns - 1)}px) / ${columns})`, marginBottom: `${gap}px` }
+    return { ...gridColumn(columns, gap), marginBottom: `${gap}px` }
   }
   function appGridCell(index: number, length: number, columns: number, gapToken: keyof typeof spacing, breakpoints: number[][] = []) {
     if (!app) return {}
@@ -34,10 +52,9 @@ export function useAppLayout() {
     const gap = spacing[gapToken]
     const column = index % columns
     return {
-      width: `calc((100% - ${gap * (columns - 1)}px) / ${columns})`,
+      ...gridColumn(columns, gap),
       marginRight: column < columns - 1 ? `${gap}px` : '0px',
       marginBottom: index - column + columns < length ? `${gap}px` : '0px',
-      ...fixedColumn,
     }
   }
   function appWidthBelow(width: number) {

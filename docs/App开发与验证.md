@@ -131,6 +131,7 @@ Android Vapor 5.39 在真机上忽略了 Flex 的 `gap`。页面继续用 [统�
 - 普通行列跟随可见项留白，跳过绝对定位元素。循环、条件分支和 `FormActions` 这类只包含插槽的分组要同时验证首项、空列表和多项。换行容器在末列和末行抵消多余边距。
 - 影响方向、换行、间距的修饰类直接写在模板 `:class` 的对象、数组或三元表达式里，保留原有条件。脚本不会执行页面逻辑来猜测计算属性中的类名。[App 样式插件](../scripts/native-layout-css.mjs)只移除登记过的简单类像素间距，未知单位、复杂插槽和媒体查询仍需实机核对。
 - 等宽网格优先使用 `useAppLayout().appGridCell`，已包含列距并排除末行行距。跨列用 `appGridItem`，卡片明确列宽时恢复 `flex-basis: auto`，避免 `flex: 1` 的零基准压缩卡片。展示态与骨架使用同一算法。标题和数值的前景色直接设在 `text` 上。
+- 横向内容用 `HorizontalScroll`。Android 沿横轴测量，未指定宽度的单个内容容器至少撑满视口，超出时不收缩。按视口等分的横向列表复用 [appScrollColumns](../src/services/app-layout.ts)，把 `track` 传给整行、`cell` 传给各列。仅设置 `overflow: visible` 无法扩大原生滚动范围。真机检查首屏列数、滑至末项再返回，以及七列日历是否铺满。
 - Android 的 `AdaptiveModal` 按输入法与页面的实际重叠高度避让。只有前台页面最上层的弹窗响应键盘，关闭后交回上一层。开启 `move-only-if-covered` 的居中表单被遮挡时才贴到键盘上沿。检查首页和独立页的输入框切换、收键盘、嵌套选择器及保存栏。
 
 专项回归可运行 `node --test tests/native-layout.test.mjs tests/app-layout.test.mjs tests/navigation-layout.test.mjs tests/adaptive-modal-footer.test.mjs tests/modal-native-keyboard.test.mjs tests/spacing-contract.test.mjs`。重新打包安装后，检查首页月卡和周卡横滑、书封之间的留白、时迹表单、筛选网格、统计卡片及长表单操作栏。图表还需确认真机绘制成功，App 的 Vite 配置将 ECharts 使用的 `global` 映射为 `globalThis`。

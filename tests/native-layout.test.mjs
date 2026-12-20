@@ -42,6 +42,31 @@ function snapshot(t, template, style, components = {}, platform = 'app-android')
   return { styles, nodes, gaps };
 }
 
+test('Android 对齐数值与单位，保留其他平台、媒体查询和非项目样式', t => {
+  const css = '.amount { align-items: baseline } .first { align-items: start } .middle { align-items: center } ' +
+    '@media (min-width: 768px) { .amount { align-items: baseline } }';
+  const { gaps } = snapshot(t, '<view class="amount"><text/><text/></view>', css);
+  const compile = (platform, file = '/snapshot/pages/index.uvue') =>
+    postcss([nativeLayoutCss(gaps, platform)]).process(css, { from: file }).css;
+  const android = compile('app-android');
+  assert.match(android, /\.amount \{ align-items: flex-end/);
+  assert.match(android, /\.first \{ align-items: flex-start/);
+  assert.match(android, /\.middle \{ align-items: center/);
+  assert.match(android, /@media .*?align-items: baseline/);
+  assert.equal(compile('app-ios'), css);
+  assert.equal(compile('app-android', '/other/components/widget.uvue'), css);
+});
+
+test('Android 百分比宽度限制使用原生可解析的长度表达式，固定值、已有运算和普通宽度不变', t => {
+  const css = '.box { min-width: 37.5%; max-width: 100%; width: 50%; } ' +
+    '.fixed { min-width: 44px; max-width: calc(100% - 12px) }';
+  const { gaps } = snapshot(t, '<view class="box"><view class="fixed"/></view>', css);
+  const compile = platform => postcss([nativeLayoutCss(gaps, platform)]).process(css, { from: 'pages/index.uvue' }).css;
+  assert.equal(compile('app-android'), '.box { min-width: calc(37.5% - 0px); max-width: calc(100% - 0px); width: 50%; } ' +
+    '.fixed { min-width: 44px; max-width: calc(100% - 12px) }');
+  assert.equal(compile('app-ios'), css);
+});
+
 test('原生快照仅移除已处理的间距声明，保留其他样式、动态单位和未转换的选择器', t => {
   const source = `.row { display: flex; flex-direction: row; gap: 8px; padding: 12px }
     .vertical { gap: 10% } .other { column-gap: 8px } .ui-gap-md { gap: 12px }
@@ -193,6 +218,22 @@ test('换行按样式表顺序取行距，宽项保留整行，行内计算的�
   assert.doesNotMatch(styles('cell', { theme: '', item: { full: true } }), /100% \/ 3/);
   assert.match(styles('computed'), /justify-content: space-between/);
   assert.equal(styles('sized'), 'margin-bottom: 8px;');
+});
+
+test('Android 横向滚动区让自然宽度轨道铺满视口，保留明确列宽、图表总宽和锚点插槽', t => {
+  for (const platform of ['app-android', 'app-ios']) {
+    const { styles } = snapshot(t, `
+      <HorizontalScroll><view id="calendar" class="calendar"><view /></view></HorizontalScroll>
+      <HorizontalScroll><view id="legend" class="legend"><text /></view></HorizontalScroll>
+      <HorizontalScroll><view id="fixed" class="fixed" /></HorizontalScroll>
+      <HorizontalScroll><view id="dynamic" :style="trackStyle" /></HorizontalScroll>
+      <HorizontalScroll><template #anchored><scroll-view id="scroll"/></template></HorizontalScroll>`,
+    '.calendar { min-width: 308px; } .legend { flex-direction: row; } .fixed { width: 120px; }', {}, platform);
+    for (const id of ['calendar', 'legend']) {
+      assert.equal(styles(id), platform === 'app-android' ? 'flex-grow: 1; flex-shrink: 0;' : '');
+    }
+    for (const id of ['fixed', 'dynamic', 'scroll']) assert.equal(styles(id), '');
+  }
 });
 
 test('各端只处理自己的模板分支，含引号的条件和循环仍是合法 Vue 表达式', t => {
