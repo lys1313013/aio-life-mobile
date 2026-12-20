@@ -1,0 +1,112 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import AdaptiveModal from '../../../components/AdaptiveModal.uvue';
+import AppIcon from '../../../components/AppIcon.uvue';
+import FormField from '../../../components/FormField.uvue';
+import MobileButton from '../../../components/MobileButton.uvue';
+import { themeClass, themePalette } from '../../../services/theme.ts';
+import spacing from '../../../styles/spacing.json';
+import typography from '../../../styles/typography.json';
+
+type Notebook = { bookId: string; title: string; author: string; cover: string; summary: string };
+const props = defineProps<{ items: Notebook[]; selectedId: string }>();
+const emit = defineEmits(['select', 'close', 'coverError']);
+const search = ref('');
+const query = computed(() => search.value.trim().toLowerCase());
+const filtered = computed(() => query.value
+  ? props.items.filter(item => (item.title + ' ' + item.author).toLowerCase().includes(query.value))
+  : props.items);
+// 搜索时标题和输入框保持原位。按 2:3 封面预留至多六行，给长书名多留一行文字。
+const panelHeight = computed(() => {
+  const controls = 2 * (spacing.modal + spacing.controlMin + spacing.inline);
+  const rowHeight = spacing.controlMin * 1.5 + spacing.inline * 2;
+  return controls + Math.min(props.items.length, 6) * rowHeight + typography.roles['body-strong'].lineHeight;
+});
+// 同步结果可能有数千本。搜索整个书单，只为已滚到的部分创建封面节点。
+const batchSize = 30;
+const limit = ref(batchSize);
+const rows = computed(() => filtered.value.slice(0, limit.value));
+watch(query, () => { limit.value = batchSize; });
+function showMore() {
+  if (limit.value < filtered.value.length) limit.value += batchSize;
+}
+</script>
+
+<template>
+  <AdaptiveModal label="选择笔记本" :max-width="500" fill :fill-max-height="panelHeight" @close="emit('close')">
+    <view class="picker-header">
+      <text class="picker-title" :class="themeClass('picker-title')">笔记本</text>
+      <text class="picker-count" :class="themeClass('picker-count')">{{ items.length }} 本</text>
+      <MobileButton label="关闭" icon="lucide:x" glass variant="ghost" @click="emit('close')" />
+    </view>
+    <view class="picker-search" :class="themeClass('picker-search')">
+      <AppIcon name="aio:search" :size="18" :color="themePalette().secondaryTextColor" />
+      <FormField v-model="search" label="搜索笔记本" placeholder="搜索书名或作者" hide-label compact stretch appearance="filled" />
+      <MobileButton v-if="search" label="清空搜索" variant="ghost" icon="lucide:x" @click="search = ''" />
+    </view>
+    <scroll-view :key="query" class="notebooks" scroll-y enhanced :show-scrollbar="false" @scrolltolower="showMore">
+      <text v-if="!filtered.length" class="picker-empty" :class="themeClass('picker-empty')" role="status">未找到匹配的笔记本</text>
+      <button v-for="item in rows" :key="item.bookId" class="notebook-row" role="button" hover-class="none"
+        :class="[{ 'notebook-selected': item.bookId === selectedId }, themeClass({ 'notebook-selected': item.bookId === selectedId })]"
+        :aria-label="item.title" :aria-description="item.author" :aria-pressed="item.bookId === selectedId"
+        @click="emit('select', item.bookId)">
+        <image v-if="item.cover" :key="item.cover" class="row-cover" :src="item.cover" :aria-label="item.title + '封面'"
+          mode="aspectFit" lazy-load @error="emit('coverError', item.cover)" />
+        <view v-else class="row-cover row-placeholder" :class="themeClass('row-placeholder')" aria-hidden="true">
+          <AppIcon name="lucide:book-open" :size="18" :color="themePalette().secondaryTextColor" />
+        </view>
+        <view class="row-info">
+          <text class="row-title" :class="themeClass('row-title')" :max-lines="2">{{ item.title }}</text>
+          <text v-if="item.author" class="row-meta" :class="themeClass('row-meta')" :max-lines="1">{{ item.author }}</text>
+          <text v-if="item.summary" class="row-meta" :class="themeClass('row-meta')" :max-lines="1">{{ item.summary }}</text>
+        </view>
+        <AppIcon v-if="item.bookId === selectedId" name="lucide:check" :size="20" :color="themePalette().accentColor" />
+      </button>
+    </scroll-view>
+  </AdaptiveModal>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/platform' as *;
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/theme-tokens' as *;
+@use '../../../styles/form-control' as form-control;
+
+.picker-header, .picker-search { flex-direction: row; align-items: center; flex-shrink: 0; margin-bottom: $space-inline; }
+.picker-header { gap: $space-inline; }
+.picker-title { @include type-style('title'); color: $theme-navigation-light; }
+.picker-count { @include type-style('caption'); color: $theme-text-secondary-light; flex: 1; }
+.picker-search { padding-left: $space-card; background-color: form-control.$soft-light; border-radius: $space-controlMin * .5; overflow: hidden; }
+.picker-search-dark { background-color: form-control.$soft-dark; }
+.notebooks { height: 0; flex: 1; }
+.picker-empty { @include type-style('body'); color: $theme-text-secondary-light; text-align: center; padding: $space-modal 0; }
+.notebook-row {
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  box-sizing: border-box;
+  align-items: center;
+  gap: $space-card;
+  padding: $space-inline;
+  margin: 0;
+  border: 0;
+  border-radius: 12px;
+  text-align: left;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.notebook-selected { @include button-background(rgba($theme-accent-light, .08)); }
+.notebook-selected-dark { @include button-background(rgba($theme-accent-dark, .14)); }
+.row-cover { flex-shrink: 0; width: $space-controlMin; height: $space-controlMin * 1.5; border-radius: 4px; }
+.row-placeholder { background-color: $theme-page-light; align-items: center; justify-content: center; }
+.row-placeholder-dark { background-color: $theme-skeleton-dark; }
+.row-info { min-width: 0; flex: 1; gap: $space-micro; }
+.row-title { @include type-style('body-strong'); @include wrap-long-text; @include clamp-text(2); color: $theme-navigation-light; }
+.row-meta { @include type-style('caption'); @include clamp-text(1); color: $theme-text-secondary-light; }
+.row-title-dark, .picker-title-dark { color: $theme-navigation-dark; }
+.row-meta-dark, .picker-count-dark, .picker-empty-dark { color: $theme-text-secondary-dark; }
+/* #ifdef WEB */
+.notebook-row:focus-visible { outline: 2px solid $theme-accent-light; outline-offset: -2px; }
+/* #endif */
+</style>

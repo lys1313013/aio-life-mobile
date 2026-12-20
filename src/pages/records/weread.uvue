@@ -13,7 +13,8 @@ import { onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
-import CategoryField from '../../components/CategoryField.uvue';
+import WereadNotebookPicker from './components/WereadNotebookPicker.uvue';
+import WereadOptions from './components/WereadOptions.uvue';
 import FormField from '../../components/FormField.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import PageState from '../../components/PageState.uvue';
@@ -22,7 +23,7 @@ import MetricCard from '../../components/MetricCard.uvue';
 import BarChart from '../../components/BarChart.uvue';
 import { formatCompactWereadDuration as readingTime, readingBars } from '../../services/weread-chart.ts';
 import { wereadTrend } from './services/weread-trend.ts';
-import { isDark, themeClass } from '../../services/theme.ts';
+import { isDark, themeClass, themePalette } from '../../services/theme.ts';
 import { session } from '../../services/session.ts';
 import { dateLabel, parseDate } from '../../services/time-format.ts';
 import { calendarWeek, validCalendarDate } from '../../services/calendar.ts';
@@ -69,6 +70,9 @@ const connection = ref<any>({ connected: false }),
   copyError = ref('');
 const pager = ref(null);
 const tabs = ['阅读看板', '我的书架', '阅读笔记'].map(label => ({ label }));
+const shelfFilters = [{ label: '全部图书', short: '全部' }, { label: '已读完' }, { label: '未读完' }, { label: '有笔记' }];
+const notebookPickerOpen = ref(false);
+const modalOpen = computed(() => !!detail.value || notebookPickerOpen.value);
 const tabIndex = computed(() => tabs.findIndex(item => item.label === tab.value));
 const searchOpen = ref(false);
 const tabQuery = computed({
@@ -78,10 +82,14 @@ const tabQuery = computed({
     else if (tab.value === '阅读笔记') noteQuery.value = value;
   },
 });
-watch(tab, () => { searchOpen.value = false; });
-const canSearch = computed(() => connection.value.connected && !!snapshot.value && tab.value !== '阅读看板');
+watch(tab, () => {
+  searchOpen.value = false;
+  if (tab.value === '阅读笔记' && !notesError.value) loadSelectedNotebook();
+});
+const canSearch = computed(() => connection.value.connected && !!snapshot.value &&
+  (tab.value === '我的书架' || (tab.value === '阅读笔记' && !!selectedBook.value)));
 function selectTab(index: number) {
-  if (!detail.value && tabs[index]) tab.value = tabs[index].label;
+  if (!modalOpen.value && tabs[index]) tab.value = tabs[index].label;
 }
 const openingBooks = ref<Record<string, boolean>>({});
 const bookLinks = ref<Record<string, string>>({});
@@ -126,6 +134,7 @@ async function openWebBook(book) {
 const { appGridCell } = useAppLayout();
 const modes: Record<string, string> = { 周: 'weekly', 月: 'monthly', 年: 'annually', 累计: 'overall' };
 const periods = Object.keys(modes);
+const periodOptions = periods.map(label => ({ label }));
 onLoad(options => {
   mode.value = periods.find(period => modes[period] === options?.mode) || '周';
 });
@@ -168,10 +177,12 @@ function clearContent(clear: boolean) {
   keyInput.value = '';
   settingsError.value = '';
   detail.value = null;
+  notebookPickerOpen.value = false;
   detailRevision++;
-  notesRevision++;
-  notesLoading.value = false;
-  if (clear) {
+  if (!clear) {
+    notesRevision++;
+    notesLoading.value = false;
+  } else {
     generation++;
     syncRevision++;
     statsRevision++;
@@ -183,14 +194,10 @@ function clearContent(clear: boolean) {
     detailLoading.value = false;
     error.value = '';
     failedPeriod.value = null;
-    notesError.value = '';
     connection.value = { connected: false };
     snapshot.value = null;
     stats.value = {};
-    notes.value = null;
-    loadedBook.value = '';
-    loadedBookOwner.value = '';
-    selectedBook.value = '';
+    resetNotes();
     bookLinks.value = {};
     bookLinkErrors.value = {};
     showWebFallback.value = {};
@@ -202,19 +209,52 @@ watch(() => session.token, () => clearContent(true), { flush: 'sync' });
 const refreshOnShow = usePageRefresh(() => initialize(), { loading: () => loading.value, error: () => error.value, keys: () => ['weread', 'userbinds'] })
 onShow(() => {
   refreshOnShow();
-  if (selectedBook.value && !notesReady.value && !notesLoading.value) void selectNotebook(selectedBook.value);
+  if (tab.value === '阅读笔记') loadSelectedNotebook();
 });
 const notebooks = computed(() => snapshot.value?.notebooks?.books || []);
-const notebookOptions = computed(() => notebooks.value.map(item => ({ id: item.bookId, name: item.book.title })));
 const notesReady = computed(() => !!session.token && loadedBookOwner.value === session.token && !!selectedBook.value && loadedBook.value === selectedBook.value);
 const notebookMap = computed(() => new Map<string, any>(notebooks.value.map((notebook) => [notebook.bookId, notebook])));
+const shelfBooks = computed(() => snapshot.value?.shelf?.books || []);
+const shelfMap = computed(() => new Map<string, any>(shelfBooks.value.map(book => [book.bookId, book])));
+// 书架和笔记本独立同步。同名书也可能是不同版本，只按书籍 ID 补全信息。
+const bookCovers = computed(() => {
+  const covers = new Map<string, string>();
+  function add(id: string, source?: string) {
+    if (!id || covers.has(id)) return;
+    const url = publicImageUrl(source);
+    if (url && !failedCovers.value[url]) covers.set(id, url);
+  }
+  for (const book of shelfBooks.value) add(book.bookId, book.cover);
+  for (const item of notebooks.value) add(item.bookId, item.book?.cover);
+  for (const item of stats.value.readLongest || []) add(item.book?.bookId, item.book?.cover);
+  return covers;
+});
+const detailCover = computed(() => bookCovers.value.get(detail.value?.bookId));
+function noteSummary(notebook) {
+  const notes = typeof notebook?.noteCount === 'number' && notebook.noteCount > 0 ? notebook.noteCount + ' 划线' : '';
+  const reviews = typeof notebook?.reviewCount === 'number' && notebook.reviewCount > 0 ? notebook.reviewCount + ' 点评' : '';
+  return [notes, reviews].filter(Boolean).join(' · ');
+}
+function notebookInfo(bookId: string) {
+  const notebook = notebookMap.value.get(bookId);
+  const book = shelfMap.value.get(bookId);
+  return {
+    bookId,
+    title: notebook?.book?.title || book?.title || '未知书籍',
+    author: notebook?.book?.author || book?.author || '',
+    cover: bookCovers.value.get(bookId) || '',
+    summary: noteSummary(notebook),
+  };
+}
+const notebookOptions = computed(() => notebooks.value.map(item => notebookInfo(item.bookId)));
+const currentNotebook = computed(() => selectedBook.value ? notebookInfo(selectedBook.value) : null);
 const books = computed(() =>
-  [...(snapshot.value?.shelf?.books || [])]
+  shelfBooks.value
     .filter(
       (book) =>
         (book.title + ' ' + (book.author || ''))
           .toLowerCase()
-          .includes(keyword.value.toLowerCase()) &&
+          .includes(keyword.value.trim().toLowerCase()) &&
         (status.value === '全部图书' ||
           (status.value === '已读完' && book.finishReading === 1) ||
           (status.value === '未读完' && book.finishReading !== 1) ||
@@ -228,21 +268,23 @@ const books = computed(() =>
 );
 const shelfItems = computed(() => books.value.map(book => {
   const notebook = notebookMap.value.get(book.bookId);
-  const notes = typeof notebook?.noteCount === 'number' && notebook.noteCount > 0 ? notebook.noteCount + ' 划线' : '';
-  const reviews = typeof notebook?.reviewCount === 'number' && notebook.reviewCount > 0 ? notebook.reviewCount + ' 点评' : '';
   const value = notebook?.readingProgress;
   return {
     book,
-    cover: publicImageUrl(book.cover),
-    notes: [notes, reviews].filter(Boolean).join(' · '),
+    cover: bookCovers.value.get(book.bookId),
+    notes: noteSummary(notebook),
     progress: typeof value === 'number' && Number.isFinite(value) ? value : null,
   };
 }));
+const navigationTabs = computed(() => tabs.map(item => item.label === '我的书架'
+  ? { ...item, count: books.value.length + ' 本' }
+  : item));
 function rankTitle(item) {
   return item.book?.title || item.albumInfo?.name || '未知书籍';
 }
 function rankCover(item) {
-  return publicImageUrl(item.book?.cover) || publicImageUrl(item.albumInfo?.cover);
+  const cover = publicImageUrl(item.book?.cover) || publicImageUrl(item.albumInfo?.cover);
+  return cover && !failedCovers.value[cover] ? cover : bookCovers.value.get(item.book?.bookId);
 }
 const readingMetrics = computed(() => {
   const { totalReadTime, readDays, dayAverageReadTime } = stats.value;
@@ -257,6 +299,16 @@ const trendBars = computed(() => readingBars(trend.value));
 const trendPeriod = computed(() => mode.value === '累计' ? '累计' : mode.value + ':' + date.value);
 const trendEmpty = computed(() => !trend.value.some(point => point.seconds > 0));
 const trendLabelEvery = computed(() => mode.value === '月' ? 7 : Math.max(1, Math.ceil(trend.value.length / 12)));
+const noteKinds = computed(() => {
+  if (!notesReady.value) return [{ label: '划线' }, { label: '想法' }, { label: '书评' }];
+  const reviews = notes.value.reviews || [];
+  const thoughts = reviews.filter(item => item.review.type === 1).length;
+  return [
+    { label: '划线', count: notes.value?.marks?.updated?.length ?? 0 },
+    { label: '想法', count: thoughts },
+    { label: '书评', count: reviews.length - thoughts },
+  ];
+});
 const noteItems = computed(() => {
   if (!notes.value) return [];
   const chapters = new Map((notes.value.marks?.chapters || []).map((c) => [c.chapterUid, c.title]));
@@ -289,9 +341,12 @@ const noteItems = computed(() => {
             time: r.createTime,
           }));
   return items.filter((item) =>
-    (item.text + ' ' + item.thought).toLowerCase().includes(noteQuery.value.toLowerCase()),
+    (item.text + ' ' + item.thought).toLowerCase().includes(noteQuery.value.trim().toLowerCase()),
   );
 });
+function formatChapterTitle(title: string) {
+  return /^\d+$/.test(title) ? `第 ${title} 章` : title;
+}
 function readingDate(seconds) {
   return seconds ? new Date(Number(seconds) * 1000).toLocaleString('zh-CN') : '—';
 }
@@ -306,14 +361,10 @@ async function initialize() {
     connection.value = result;
     if (!result.connected) {
       snapshot.value = null;
+      notebookPickerOpen.value = false;
       stats.value = {};
-      notes.value = null;
-      loadedBook.value = '';
-      loadedBookOwner.value = '';
-      notesRevision++;
-      notesLoading.value = false;
       detail.value = null;
-      selectedBook.value = '';
+      resetNotes();
     }
     if (result.connected && !snapshot.value) await refresh();
   } catch (e) {
@@ -335,12 +386,12 @@ async function refresh() {
     stats.value = result.stats || {};
     failedCovers.value = {};
     connection.value.lastSyncTime = result.lastSyncTime;
-    notesRevision++;
-    notesLoading.value = false;
-    notes.value = null;
-    loadedBook.value = '';
-    loadedBookOwner.value = '';
-    selectedBook.value = '';
+    if (!notebooks.value.length) notebookPickerOpen.value = false;
+    const id = selectedBook.value;
+    const retained = notebookMap.value.has(id) || shelfMap.value.has(id) ? id : '';
+    // 只刷新正在查看的笔记。其他页签同步后，下次进入再按原书籍 ID 加载。
+    if (tab.value === '阅读笔记') void selectNotebook(retained || notebooks.value[0]?.bookId || '');
+    else resetNotes(retained);
   } catch (e) {
     if (current === syncRevision && e.name !== 'PageInactiveError') error.value = e.message;
   } finally {
@@ -399,13 +450,8 @@ async function saveConnection() {
     connection.value = result;
     snapshot.value = null;
     stats.value = {};
-    notes.value = null;
-    loadedBook.value = '';
-    loadedBookOwner.value = '';
-    notesRevision++;
-    notesLoading.value = false;
     detail.value = null;
-    selectedBook.value = '';
+    resetNotes();
     keyInput.value = '';
     tab.value = '阅读看板';
     saving.value = false;
@@ -432,15 +478,34 @@ async function showBook(book) {
     if (current === detailRevision) detailLoading.value = false;
   }
 }
-async function selectNotebook(id) {
-  const current = ++notesRevision;
-  const owner = session.token;
-  if (selectedBook.value !== id || loadedBookOwner.value !== owner) { notes.value = null; loadedBook.value = ''; loadedBookOwner.value = ''; }
+function resetNotes(id = '') {
+  notesRevision++;
+  notesLoading.value = false;
+  notesError.value = '';
+  notes.value = null;
+  loadedBook.value = '';
+  loadedBookOwner.value = '';
+  if (!id || selectedBook.value !== id) {
+    noteQuery.value = '';
+    copyError.value = '';
+  }
   selectedBook.value = id;
+}
+function loadSelectedNotebook() {
+  const id = selectedBook.value || notebooks.value[0]?.bookId;
+  if (id && !notesReady.value && !notesLoading.value) void selectNotebook(id);
+}
+function chooseNotebook(id: string) {
+  notebookPickerOpen.value = false;
+  if (id !== selectedBook.value || (!notesReady.value && !notesLoading.value)) void selectNotebook(id);
+}
+async function selectNotebook(id: string) {
+  const owner = session.token;
+  if (!id || selectedBook.value !== id || loadedBookOwner.value !== owner) resetNotes(id);
+  if (!id) return;
+  const current = ++notesRevision;
   notesLoading.value = true;
   notesError.value = '';
-  noteQuery.value = '';
-  if (!id) { notesLoading.value = false; return; }
   try {
     const result = await scope.wait(fetchWereadNotes(id));
     if (current === notesRevision && owner === session.token) { notes.value = result; loadedBook.value = id; loadedBookOwner.value = owner; }
@@ -472,10 +537,11 @@ function openLink(url) {
 }
 </script>
 <template>
-  <MobilePage :scroll-locked="!!(connection.connected && snapshot)" :refreshing="syncing || loading" @refresh="connection.connected ? refresh() : initialize()"
+  <MobilePage hide-scrollbar :scroll-locked="!!(connection.connected && snapshot)" :refreshing="syncing || loading" @refresh="connection.connected ? refresh() : initialize()"
     ><view class="weread-page ui-page-body" :class="{ 'weread-page-dark': isDark }" @click="searchOpen = false"
-      ><PageSearch title="微信读书" back :enabled="canSearch" :label="tab === '我的书架' ? '搜索书名或作者' : '搜索笔记'"
-        v-model="tabQuery" v-model:open="searchOpen" @layout="pager?.measure()" @back="uni.navigateBack()" /><PageState :content-key="String(contentRevision)" :loading="loading" :has-content="!!snapshot" :error="error" @retry="retry">
+      ><PageSearch title="微信读书" back clearable :enabled="canSearch" :label="tab === '我的书架' ? '搜索书名或作者' : '搜索笔记'"
+        v-model="tabQuery" v-model:open="searchOpen" @layout="pager?.measure()" @back="uni.navigateBack()" />
+      <PageState class="weread-content" :content-key="String(contentRevision)" :loading="loading" :has-content="!!snapshot" :error="error" @retry="retry">
         <template #loading>
           <view class="dashboard-placeholder" role="status" aria-label="正在加载微信读书">
             <view class="dashboard-placeholder-tabs ui-section" aria-hidden="true">
@@ -512,23 +578,17 @@ function openLink(url) {
           </view>
         </template>
         <template v-if="connection.connected && snapshot"
-          ><CategoryTabs class="weread-tabs ui-section" :items="tabs" :current="tabIndex"
+          ><CategoryTabs class="weread-tabs ui-section" :items="navigationTabs" :current="tabIndex"
             variant="underline" label="微信读书页签" id-prefix="weread-tab" item-class="weread-tab"
-            :disabled="!!detail" @change="selectTab" />
-          <CategoryPager ref="pager" :items="tabs" :current="tabIndex" :disabled="!!detail"
+            :disabled="modalOpen" @change="selectTab" />
+          <CategoryPager ref="pager" :items="tabs" :current="tabIndex" :disabled="modalOpen"
             :refreshing="syncing || loading" :layout-key="[loading, error]" tabs-selector=".weread-tabs"
             @change="selectTab" @refresh="refresh">
             <template #default="{ item: wereadTab }">
           <view v-if="wereadTab.label === '阅读看板'" class="weread-dashboard">
             <view class="dashboard-filters ui-section" :class="[themeClass('dashboard-filters'), { 'dashboard-filters-overall': mode === '累计' }]">
-              <view class="period-options" role="group" aria-label="统计周期">
-                <button v-for="period in periods" :key="period" hover-class="none" class="period-button" role="button" :aria-label="period"
-                  :aria-pressed="mode === period" :disabled="statsLoading || syncing" :tabindex="statsLoading || syncing ? -1 : 0"
-                  @click="changeMode(period)" @keydown.enter.prevent="changeMode(period)" @keydown.space.prevent="changeMode(period)">
-                  <view class="period-chip" :class="{ 'period-chip-selected': mode === period, 'period-chip-selected-dark': mode === period && isDark }">
-                    <text class="period-label" :class="{ 'period-label-dark': isDark, 'period-label-selected': mode === period, 'period-label-selected-dark': mode === period && isDark }">{{ period }}</text>
-                  </view>
-                </button>
+              <view class="period-options">
+                <WereadOptions label="统计周期" :items="periodOptions" :value="mode" :disabled="statsLoading || syncing" @select="changeMode" />
               </view>
               <view v-if="mode !== '累计'" class="dashboard-date" role="group" aria-label="统计范围">
                 <button hover-class="none" class="dashboard-date-arrow" :class="{ 'dashboard-date-arrow-disabled': previousPeriodDisabled }"
@@ -590,13 +650,16 @@ function openLink(url) {
             </view>
           </view>
           <view v-else-if="wereadTab.label === '我的书架'">
-            <view class="toolbar ui-row ui-section">
-              <FormField compact stretch hide-label label="阅读状态" kind="selector" v-model="status"
-                :options="['全部图书', '已读完', '未读完', '有笔记']" />
-              <FormField compact stretch hide-label label="排序" kind="selector" v-model="sort"
-                :options="['最近阅读', '书名排序']" />
+            <view class="shelf-toolbar ui-row ui-section">
+              <view class="shelf-filters" :class="themeClass('shelf-filters')">
+                <WereadOptions label="阅读状态" :items="shelfFilters" :value="status" @select="status = $event" />
+              </view>
+              <button class="shelf-sort" hover-class="none" role="button" aria-label="排序" :aria-description="sort"
+                @click="sort = sort === '最近阅读' ? '书名排序' : '最近阅读'">
+                <view class="sort-icon"><AppIcon name="lucide:arrow-left-right" :size="16" :color="themePalette().secondaryTextColor" /></view>
+                <text class="secondary" :class="themeClass('record-secondary')">{{ sort }}</text>
+              </button>
             </view>
-            <text class="stat-label" :class="{ 'record-secondary-dark': isDark }">{{ shelfItems.length }} 本</text>
             <view v-if="shelfItems.length" class="weread-shelf">
               <view v-for="(item, index) in shelfItems" :key="item.book.bookId" class="weread-book-card"
                 :class="{ 'weread-book-card-dark': isDark }"
@@ -604,7 +667,7 @@ function openLink(url) {
                 role="button" tabindex="0" :aria-label="'书籍详情：' + item.book.title"
                 @click="showBook(item.book)" @keydown.enter="showBook(item.book)" @keydown.space.prevent="showBook(item.book)">
                 <view class="book-cover-stage">
-                  <image v-if="item.cover && !failedCovers[item.cover]" :src="item.cover" class="book-cover" :aria-label="item.book.title + '封面'" mode="aspectFit" lazy-load @error="failedCovers[item.cover] = true" />
+                  <image v-if="item.cover" :key="item.cover" :src="item.cover" class="book-cover cover-art" :aria-label="item.book.title + '封面'" mode="aspectFit" lazy-load @error="failedCovers[item.cover] = true" />
                   <view v-else class="book-cover cover-placeholder" :class="{ 'cover-placeholder-dark': isDark }" aria-hidden="true">
                     <AppIcon name="lucide:book-open" :size="28" />
                   </view>
@@ -625,40 +688,49 @@ function openLink(url) {
             </view>
             <PageState v-else empty empty-text="没有匹配的图书" />
           </view>
-          <view v-else-if="wereadTab.label === '阅读笔记'"
-            ><CategoryField label="笔记本" :model-value="selectedBook" :options="notebookOptions"
-              @update:model-value="selectNotebook" /><view class="toolbar ui-row ui-section"
-              ><FormField compact stretch
-                label="笔记类型"
-                kind="selector"
-                v-model="noteKind"
-                :options="['划线', '想法', '书评']" /></view
-            ><PageState skeleton="list"
-              :content-key="selectedBook"
-              :loading="notesLoading"
-              :retain-content="notesReady"
-              :has-content="notesReady"
-              :error="notesError"
-              :empty="notesReady && !noteItems.length"
-              @retry="selectNotebook(selectedBook)"
-              ><view
-                v-for="item in notesReady ? noteItems : []"
-                :key="item.id"
-                class="card ui-card"
-                :class="{ 'card-dark': isDark }"
-                ><view class="toolbar ui-row"
-                  ><text :style="appTextColor()" class="title">{{ item.chapter }}</text
-                  ><MobileButton
-                    label="复制笔记"
-                    icon="ant-design:copy-outlined"
-                    variant="ghost"
-                    @click="copy([item.text, item.thought].filter(Boolean).join('\n'))" /></view
-                ><text :style="appTextColor()" class="note-excerpt" selectable>{{ item.text }}</text
-                ><text v-if="item.thought" :style="appTextColor()" class="note-thought" :class="{ 'note-thought-dark': isDark }" selectable>{{ item.thought }}</text
-                ><text class="secondary" :class="{ 'record-secondary-dark': isDark }">{{ readingDate(item.time) }}</text></view
-              ></PageState
-            ><text v-if="copyError" class="error ui-section ui-type-body">{{ copyError }}</text></view
-          ></template></CategoryPager></template
+          <view v-else-if="wereadTab.label === '阅读笔记'">
+            <PageState v-if="!currentNotebook" empty empty-text="暂无笔记本" />
+            <template v-else>
+              <view class="card notebook-panel ui-section" :class="themeClass('card')">
+                <button class="notebook-heading" hover-class="none" role="button" aria-label="笔记本"
+                  aria-haspopup="dialog" :aria-expanded="notebookPickerOpen" :aria-description="currentNotebook.title"
+                  :disabled="!notebooks.length" @click="!pager?.ignoreClick() && (notebookPickerOpen = true)">
+                  <image v-if="currentNotebook.cover" class="notebook-cover cover-art" :key="currentNotebook.cover"
+                    :src="currentNotebook.cover" mode="aspectFit" :aria-label="currentNotebook.title + '封面'"
+                    @error="failedCovers[currentNotebook.cover] = true" />
+                  <view v-else class="notebook-cover cover-placeholder" :class="themeClass('cover-placeholder')" aria-hidden="true">
+                    <AppIcon name="lucide:book-open" :size="22" />
+                  </view>
+                  <view class="notebook-copy">
+                    <text class="notebook-title" :class="themeClass('notebook-title')" :max-lines="2">{{ currentNotebook.title }}</text>
+                    <text v-if="currentNotebook.author" class="notebook-author" :class="themeClass('record-secondary')" :max-lines="1">{{ currentNotebook.author }}</text>
+                  </view>
+                  <view v-if="notebooks.length" class="notebook-switch">
+                    <text class="secondary" :class="themeClass('record-secondary')">切换</text>
+                    <AppIcon name="lucide:chevron-down" :size="16" :color="themePalette().secondaryTextColor" />
+                  </view>
+                </button>
+                <WereadOptions label="笔记类型" :items="noteKinds" :value="noteKind" @select="noteKind = $event" />
+              </view>
+              <PageState skeleton="list" :content-key="selectedBook" :loading="notesLoading"
+                :retain-content="notesReady" :has-content="notesReady" :error="notesError"
+                :empty="notesReady && !noteItems.length" :empty-text="noteQuery.trim() ? '没有匹配的笔记' : '暂无记录'"
+                @retry="selectNotebook(selectedBook)">
+                <view v-for="item in notesReady ? noteItems : []" :key="item.id" class="card note-card" :class="themeClass('card')">
+                  <text class="note-chapter" :class="themeClass('record-secondary')">{{ formatChapterTitle(item.chapter) }}</text>
+                  <text v-if="item.text" :style="appTextColor()" class="note-excerpt" selectable>{{ item.text }}</text>
+                  <text v-if="item.thought" :style="appTextColor()" class="note-thought" :class="themeClass('note-thought')" selectable>{{ item.thought }}</text>
+                  <view class="note-footer ui-row">
+                    <text class="stat-label" :class="themeClass('record-secondary')">{{ readingDate(item.time) }}</text>
+                    <MobileButton label="复制笔记" icon="ant-design:copy-outlined" variant="ghost"
+                      @click="copy([item.text, item.thought].filter(Boolean).join('\n'))" />
+                  </view>
+                </view>
+              </PageState>
+              <text v-if="copyError" class="error ui-section ui-type-body" role="alert">{{ copyError }}</text>
+            </template>
+          </view>
+          </template></CategoryPager></template
         ><view v-if="!loading && !error && !connection.connected" class="weread-binding-panel"
           ><FormField :required="isRequired('weread', 'keyInput')"
           label="微信读书 Key"
@@ -679,7 +751,11 @@ function openLink(url) {
             label="验证并保存"
             :loading="saving"
             @click="saveConnection" /></FormActions></view></PageState
-      ><ModalMotion><AdaptiveModal
+      ><ModalMotion>
+        <WereadNotebookPicker v-if="notebookPickerOpen" :items="notebookOptions" :selected-id="selectedBook"
+          @cover-error="failedCovers[$event] = true" @select="chooseNotebook" @close="notebookPickerOpen = false" />
+      </ModalMotion>
+      <ModalMotion><AdaptiveModal
         v-if="detail"
         label="书籍详情"
         show-close
@@ -688,7 +764,13 @@ function openLink(url) {
           detailRevision++;
           detail = null;
         "
-        ><view class="detail-heading ui-row"><image v-if="publicImageUrl(detail.cover)" class="detail-cover" :src="publicImageUrl(detail.cover)" mode="aspectFit" /><view class="detail-heading-body ui-gap-sm"><text :style="appTextColor()" class="title">{{ detail.title }}</text><text class="secondary" :class="{ 'record-secondary-dark': isDark }">{{ detail.author }}</text></view></view
+        ><view class="detail-heading ui-row">
+          <image v-if="detailCover" :key="detailCover" class="detail-cover cover-art" :src="detailCover" mode="aspectFit"
+            :aria-label="detail.title + '封面'" @error="failedCovers[detailCover] = true" />
+          <view v-else class="detail-cover cover-placeholder" :class="themeClass('cover-placeholder')" aria-hidden="true">
+            <AppIcon name="lucide:book-open" :size="22" />
+          </view>
+          <view class="detail-heading-body ui-gap-sm"><text :style="appTextColor()" class="title">{{ detail.title }}</text><text class="secondary" :class="{ 'record-secondary-dark': isDark }">{{ detail.author }}</text></view></view
         ><PageState :inherit-initializing="false" :error="detailError" @retry="showBook(detail)"
           ><view class="metrics ui-row ui-section"
             ><MetricCard
@@ -754,36 +836,6 @@ function openLink(url) {
   flex: 1;
   flex-direction: row;
 }
-.period-button {
-  display: flex;
-  flex-direction: row;
-  min-width: $space-controlMin;
-  min-height: $space-controlMin;
-  flex: 1;
-  margin: 0;
-  padding: 0 $space-micro;
-  border: 0;
-  border-radius: 10px;
-  box-sizing: border-box;
-  align-items: center;
-  justify-content: center;
-  @include button-background(transparent);
-  @include borderless-button;
-}
-.period-chip {
-  display: flex;
-  width: 100%;
-  height: $space-compactRowMin;
-  align-items: center;
-  justify-content: center;
-  border-radius: 8px;
-}
-.period-chip-selected { background-color: rgba($theme-accent-light, .08); }
-.period-chip-selected-dark { background-color: rgba($theme-accent-dark, .14); }
-.period-label { @include type-style('label'); color: $text-secondary-light; }
-.period-label-dark { color: $text-secondary-dark; }
-.period-label-selected { color: $theme-accent-light; font-weight: type-weight('medium'); }
-.period-label-selected-dark { color: $theme-accent-dark; }
 .dashboard-date {
   min-width: 166px;
   flex: 1;
@@ -862,7 +914,32 @@ function openLink(url) {
 .rank-title { @include clamp-text(2); @include type-style('body'); }
 .ranking-empty { margin-top: $space-inline; min-height: $space-controlMin; }
 
-.weread-shelf { @include grid-layout; @include grid-columns(2); gap: $space-section; margin-top: $space-inline; }
+.shelf-toolbar { align-items: center; justify-content: space-between; }
+.shelf-filters {
+  flex: 1;
+  min-width: $space-controlMin * 4;
+  max-width: 360px;
+  flex-direction: row;
+  padding: 0 $space-detail;
+  border-radius: 14px;
+  background-color: $theme-surface-light;
+}
+.shelf-filters-dark { background-color: $theme-surface-dark; }
+.shelf-sort, .notebook-heading {
+  display: flex;
+  box-sizing: border-box;
+  flex-direction: row;
+  align-items: center;
+  min-height: $space-controlMin;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.sort-icon { transform: rotate(90deg); }
+.shelf-sort { flex-shrink: 0; gap: $space-detail; padding: 0 $space-detail; }
+.weread-shelf { @include grid-layout; @include grid-columns(2); gap: $space-section; }
 .weread-book-card {
   min-width: 0;
   box-sizing: border-box;
@@ -871,14 +948,17 @@ function openLink(url) {
   background-color: $theme-surface-light;
 }
 .weread-book-card-dark { background-color: $theme-surface-dark; }
-.book-cover-stage { height: 148px; align-items: center; justify-content: center; }
+.book-cover-stage { height: 156px; align-items: center; justify-content: center; }
 .book-cover { width: 108px; max-width: 100%; height: 100%; border-radius: 5px; }
-.cover-placeholder { align-items: center; justify-content: center; background-color: #eef1f6; }
-.cover-placeholder-dark { background-color: #272d38; }
-.book-body { min-width: 0; margin-top: $space-inline; gap: $space-detail; }
+/* #ifdef WEB || MP-WEIXIN */
+.cover-art { filter: drop-shadow(0 2px 3px rgba(15, 23, 42, .12)); }
+/* #endif */
+.cover-placeholder { align-items: center; justify-content: center; background-color: $theme-page-light; }
+.cover-placeholder-dark { background-color: $theme-skeleton-dark; }
+.book-body { flex: 1; min-width: 0; margin-top: $space-inline; gap: $space-detail; }
 .book-title { @include clamp-text(2); @include type-style('body-strong'); }
 .book-author { @include clamp-text(1); color: $text-secondary-light; @include type-style('caption'); }
-.book-reading { flex-direction: row; align-items: center; justify-content: space-between; gap: $space-detail; }
+.book-reading { margin-top: auto; flex-direction: row; align-items: center; justify-content: space-between; gap: $space-detail; }
 .book-notes, .book-progress { color: $text-secondary-light; @include type-style('caption'); }
 .book-progress { font-variant-numeric: tabular-nums; }
 .book-status { color: #147044; @include type-style('caption'); }
@@ -901,19 +981,33 @@ function openLink(url) {
 .weread-shelf { gap: 0; }
 /* #endif */
 /* #ifdef WEB */
-.period-button:focus-visible, .dashboard-date-arrow:focus-visible, .rank-row:focus-visible, .weread-book-card:focus-visible {
+// 翻页容器向右扩展一个页间距，避免浏览器聚焦时平移整块内容。
+.weread-content { overflow: clip; }
+.dashboard-date-arrow:focus-visible, .rank-row:focus-visible, .weread-book-card:focus-visible,
+.shelf-sort:focus-visible, .notebook-heading:focus-visible {
   outline: 2px solid $theme-accent-light;
   outline-offset: -2px;
 }
 /* #endif */
 
 .detail-heading { flex-direction: row; align-items: center; }
-.detail-cover { width: 66px; height: 90px; flex-shrink: 0; }
+.detail-cover { width: 66px; height: 90px; flex-shrink: 0; border-radius: 4px; }
 .detail-heading-body { flex: 1; min-width: 0; }
 .detail-meta { align-items: center; flex-wrap: wrap; }
 .detail-status { color: $text-secondary-light; @include type-style('caption'); margin-left: auto; }
-.note-excerpt, .note-thought { @include type-style('prose'); white-space: pre-wrap; overflow-wrap: anywhere; }
-.note-thought { padding: $space-inline $space-card; border-radius: 8px; background-color: #f1f3f6; }
-.note-thought-dark { background-color: #292d35; }
+.notebook-panel { padding: $space-card $space-card $space-detail; gap: $space-detail; }
+.notebook-heading { width: 100%; text-align: left; gap: $space-card; }
+.notebook-cover { width: 52px; height: 76px; border-radius: 4px; flex-shrink: 0; }
+.notebook-copy { flex: 1; min-width: 0; gap: $space-detail; }
+.notebook-title { @include type-style('title'); @include wrap-long-text; @include clamp-text(2); color: $theme-navigation-light; }
+.notebook-title-dark { color: $theme-navigation-dark; }
+.notebook-author { @include type-style('label'); @include clamp-text(1); color: $text-secondary-light; }
+.notebook-switch { flex-direction: row; align-items: center; gap: $space-detail; flex-shrink: 0; }
+.note-card { padding: $space-card $space-card 0; margin-bottom: $space-section; }
+.note-chapter { @include type-style('label-strong'); @include wrap-long-text; color: $text-secondary-light; }
+.note-excerpt, .note-thought { @include type-style('prose'); margin-top: $space-inline; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-thought { padding: $space-inline $space-card; border-radius: 8px; background-color: $theme-page-light; }
+.note-thought-dark { background-color: $theme-skeleton-dark; }
+.note-footer { align-items: center; justify-content: space-between; }
 .record-secondary-dark { color: $text-secondary-dark; }
 </style>

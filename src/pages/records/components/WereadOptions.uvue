@@ -1,0 +1,71 @@
+<script setup lang="ts">
+import { themeClass } from '../../../services/theme.ts';
+
+defineProps<{
+  label: string;
+  items: { label: string; short?: string; count?: number }[];
+  value: string;
+  disabled?: boolean;
+}>();
+const emit = defineEmits(['select']);
+function textClass(active: boolean) {
+  return [themeClass('option-text'), { 'option-active': active }, themeClass({ 'option-active': active })];
+}
+</script>
+
+<template>
+  <view class="options" role="group" :aria-label="label">
+    <button v-for="item in items" :key="item.label" class="option" hover-class="none" role="button"
+      :aria-label="item.label" :aria-pressed="value === item.label" :disabled="disabled" :tabindex="disabled ? -1 : 0"
+      @click="emit('select', item.label)" @keydown.enter.prevent="emit('select', item.label)" @keydown.space.prevent="emit('select', item.label)">
+      <view class="option-chip" :class="[{ 'option-selected': value === item.label }, themeClass({ 'option-selected': value === item.label })]">
+        <text class="option-text" :class="textClass(value === item.label)">{{ item.short || item.label }}</text>
+        <text v-if="item.count != null" class="option-count" :class="textClass(value === item.label)">{{ item.count }}</text>
+      </view>
+    </button>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/platform' as *;
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/theme-tokens' as *;
+
+.options { width: 100%; flex-direction: row; }
+.option {
+  display: flex;
+  box-sizing: border-box;
+  flex-direction: row;
+  min-width: $space-controlMin;
+  min-height: $space-controlMin;
+  flex: 1;
+  margin: 0;
+  padding: 0 $space-micro;
+  border: 0;
+  border-radius: 10px;
+  align-items: center;
+  justify-content: center;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.option-chip {
+  width: 100%;
+  height: $space-compactRowMin;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: $space-detail;
+  border-radius: 8px;
+}
+.option-selected { background-color: rgba($theme-accent-light, .08); }
+.option-selected-dark { background-color: rgba($theme-accent-dark, .14); }
+.option-text { @include type-style('label'); color: $theme-text-secondary-light; }
+.option-count { @include type-style('caption'); color: $theme-text-secondary-light; font-variant-numeric: tabular-nums; }
+.option-text-dark { color: $theme-text-secondary-dark; }
+.option-active { color: $theme-accent-light; font-weight: type-weight('medium'); }
+.option-active-dark { color: $theme-accent-dark; }
+/* #ifdef WEB */
+.option:focus-visible { outline: 2px solid $theme-accent-light; outline-offset: -2px; }
+/* #endif */
+</style>
