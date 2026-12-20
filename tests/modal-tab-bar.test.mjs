@@ -45,11 +45,12 @@ test('微信长弹窗使用完整视口，开关不改变窗口和底栏占位',
   assert.equal(h.runtime.listeners.size, 0)
 })
 
-test('微信运动次数子弹窗独占键盘，带焦点关闭后不改变外层高度和底栏占位', async () => {
+test('微信运动次数子弹窗独占键盘，带焦点关闭后不改变外层高度和底栏占位', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const outer = await harness()
   const editor = outer.input()
   editor.focus({ detail: { height: 350 } })
-  assert.equal(outer.height.value, 278)
+  assert.equal(outer.height.value, 302)
   const { runtime } = outer
   const inner = await modalHarness({ footer: false, content: 1200, runtime })
   assert.equal(runtime.listeners.size, 1)
@@ -60,7 +61,7 @@ test('微信运动次数子弹窗独占键盘，带焦点关闭后不改变外�
   editor.blur()
   await inner.flush()
   assert.equal(inner.scrollAnchor.value, 'modal-end')
-  assert.equal(inner.height.value, 338)
+  assert.equal(inner.height.value, 362)
   assert.equal(outer.height.value, 628)
   inner.close()
   assert.equal(runtime.listeners.size, 1)
@@ -68,8 +69,9 @@ test('微信运动次数子弹窗独占键盘，带焦点关闭后不改变外�
   assert.equal(outer.height.value, 628)
   editor.focus({ detail: { height: 300 } })
   count.blur()
-  assert.equal(outer.height.value, 328)
+  assert.equal(outer.height.value, 352)
   runtime.emit(0)
+  t.mock.timers.tick(150)
   outer.windowInfo.windowHeight = 540
   outer.resize()
   assert.equal(outer.height.value, 468)

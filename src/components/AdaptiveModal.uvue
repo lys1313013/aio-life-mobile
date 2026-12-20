@@ -5,7 +5,7 @@ import { useWindowResize } from '../services/window-resize.ts'
 useWindowResize(resize)
 import spacing from '../styles/spacing.json'
 import MobileButton from './MobileButton.uvue'
-import { modalAvailableHeight } from '../services/mobile-ui.ts'
+import { filterPanelMaxHeight, modalAvailableHeight } from '../services/mobile-ui.ts'
 import type { ModalAnchor } from '../services/modal-motion.ts'
 import { themeClass } from '../services/theme.ts'
 // #ifdef APP-ANDROID
@@ -39,6 +39,8 @@ const props = withDefaults(defineProps<{
   verticalInset?: number
   moveOnlyIfCovered?: boolean
   placement?: 'center' | 'bottom'
+  filterPanel?: boolean
+  slideFromBottom?: boolean
   anchor?: ModalAnchor
   label: string
   busy?: boolean
@@ -71,12 +73,13 @@ function close() {
 defineExpose({ close })
 provide('mobile-modal', true)
 // #ifdef MP-WEIXIN
-const { height: keyboardHeight, edge: keyboardEdge } = useModalKeyboard(() => closing.value || !!(props.moveOnlyIfCovered && props.busy))
+const { height: keyboardHeight, edge: keyboardEdge } = useModalKeyboard(() => closing.value || !!props.busy)
 const releaseModal = registerModal()
 onUnmounted(releaseModal)
 // #endif
 const instance = getCurrentInstance()
 const contentHeight = ref(props.bare ? spacing.controlMin : 160)
+const headerHeight = ref(0)
 const footerHeight = ref(0)
 // #ifndef MP-WEIXIN
 const scrollTop = ref(0)
@@ -84,6 +87,7 @@ let actualScrollTop = 0
 let focusRequest = 0
 // #endif
 const initialWindow = uni.getWindowInfo()
+const layoutHeight = ref(initialWindow.windowHeight)
 const windowHeight = ref(initialWindow.windowHeight)
 const windowWidth = ref(initialWindow.windowWidth)
 const viewportTop = ref(0)
@@ -101,9 +105,21 @@ const windowSafeBottom = ref(initialWindow.safeAreaInsets?.bottom || 0)
 // #endif
 const verticalInset = computed(() => props.verticalInset ?? spacing.overlayBlock)
 const bottomSheet = computed(() => props.placement === 'bottom')
+const filterSheet = computed(() => bottomSheet.value && props.filterPanel)
+const motion = computed(() => {
+  if (!props.openingMotion || props.bare) return 'off'
+  return bottomSheet.value && props.slideFromBottom ? 'slide' : 'on'
+})
+const panelMotionClass = computed(() => {
+  if (motion.value === 'off') return ''
+  if (!motionReady.value) return 'modal-panel-wait'
+  if (motion.value === 'slide') return closing.value ? 'modal-sheet-leave' : 'modal-sheet-enter'
+  return closing.value ? 'modal-panel-leave' : 'modal-panel-enter'
+})
 // #ifdef MP-WEIXIN
 const keyboardInset = ref(0)
-const checkCoverage = computed(() => props.moveOnlyIfCovered && !bottomSheet.value && !props.anchor && !props.fill)
+// 微信居中弹窗统一按实际遮挡避让，包括把操作按钮放在正文末尾的表单。
+const checkCoverage = computed(() => !bottomSheet.value && !props.anchor && !props.fill)
 const docked = computed(() => checkCoverage.value && keyboardInset.value > 0)
 function fitKeyboard(reset: boolean) {
   const keyboard = keyboardHeight.value
@@ -112,19 +128,20 @@ function fitKeyboard(reset: boolean) {
     return
   }
   // 首次点击可能早于操作栏测高回调。等实际位置可用再避让，避免先按整块键盘高度移动一帧。
-  if (!footerHeight.value) return
-  // 未遮挡时保留当前布局。保存按钮在所有输入框下方，面板底部的 padding 不属于按钮。
+  if (!motionReady.value || (instance?.slots?.footer && !footerHeight.value)) return
+  // 正文和独立操作栏均有底部留白，贴边布局除外。
+  const padding = (footerHeight.value ? props.flushFooter : props.bare) ? 0 : spacing.modal
   const current = reset ? 0 : keyboardInset.value
   const screen = windowHeight.value
   const usableBottom = screen - windowSafeBottom.value
   const bottom = current ? screen - current : Math.min(usableBottom - verticalInset.value,
     (usableBottom + safeTop.value + contentHeight.value + footerHeight.value) / 2)
   // 遮挡时直接让面板下沿贴住键盘，长表单仅收缩正文，避免按剩余高度再次居中。
-  keyboardInset.value = bottom - spacing.modal > screen - keyboard ? keyboard : current
+  keyboardInset.value = bottom - padding > screen - keyboard ? keyboard : current
 }
 watch(keyboardHeight, () => fitKeyboard(false), { flush: 'sync' })
 // 旋转、分屏及表单高度变化后，以新的自然居中位置为基准。
-watch([windowHeight, windowWidth, safeTop, windowSafeBottom, verticalInset, contentHeight, footerHeight, checkCoverage],
+watch([windowHeight, windowWidth, safeTop, windowSafeBottom, verticalInset, contentHeight, footerHeight, checkCoverage, motionReady],
   () => fitKeyboard(true), { flush: 'sync' })
 // #endif
 // #ifdef APP-ANDROID
@@ -188,7 +205,16 @@ const maskBottom = computed(() => {
   // #endif
   return inset
 })
-const availableHeight = computed(() => modalAvailableHeight(visibleHeight.value, safeTop.value, safeBottom.value, (topInset.value + bottomInset.value) / 2))
+const availableHeight = computed(() => {
+  const room = modalAvailableHeight(visibleHeight.value, safeTop.value, safeBottom.value, (topInset.value + bottomInset.value) / 2)
+  if (!props.filterPanel) return room
+  // 底部面板的安全区在面板内，居中面板的安全区在遮罩内。
+  const inset = bottomSheet.value ? safeBottom.value : 0
+  return Math.min(room, Math.max(0, filterPanelMaxHeight(layoutHeight.value) - inset))
+})
+// 横屏或键盘上方连一行控件都放不下时，让标题随正文滚动，底部操作仍固定。
+const pinnedHeader = computed(() => filterSheet.value && !props.fill && !!instance?.slots?.header
+  && availableHeight.value - footerHeight.value >= spacing.controlMin * 2 + spacing.inline + spacing.section)
 const anchorLayout = computed(() => {
   const anchor = props.anchor
   if (!anchor || bottomSheet.value || props.fill) return null
@@ -207,11 +233,12 @@ const anchorLayout = computed(() => {
     Math.max(spacing.overlayInline, anchor.left + (anchor.width - width) / 2))
   return { placeAbove, edge: placeAbove ? aboveEdge : belowEdge, space: placeAbove ? above : below, left, width }
 })
-// footer 在滚动区域外；短表单仍按内容收缩，长表单仅正文滚动。
+// 固定区在滚动区域外。短表单按内容收缩，长表单仅正文滚动。
 const height = computed(() => props.fill
   ? Math.min(availableHeight.value, props.fillMaxHeight ?? availableHeight.value)
   : Math.min(contentHeight.value, Math.max(0,
-    Math.min(availableHeight.value, anchorLayout.value?.space ?? availableHeight.value) - footerHeight.value)))
+    Math.min(availableHeight.value, anchorLayout.value?.space ?? availableHeight.value)
+      - (pinnedHeader.value ? headerHeight.value : 0) - footerHeight.value)))
 const anchorStyle = computed(() => {
   const layout = anchorLayout.value
   if (!layout) return {}
@@ -248,7 +275,8 @@ const scrollStyle = computed(() => {
   // 正文滚到底部时已自带内边距。保留全部剩余高度，允许顶部只显示一部分。
   const room = height.value
   const atEnd = keyboardEdge.value === 'footer' && scrollTarget.value === 'end'
-  const gap = checkCoverage.value && room < contentHeight.value && !atEnd ? Math.min(room, spacing.inline) : 0
+  // 仅原有紧凑编辑器需要额外分隔，普通弹窗的正文和操作栏间距保持不变。
+  const gap = props.moveOnlyIfCovered && checkCoverage.value && room < contentHeight.value && !atEnd ? Math.min(room, spacing.inline) : 0
   return { height: (room - gap) + 'px', marginBottom: gap + 'px' }
 })
 // 分屏宽度变化也可能缩短正文，即使键盘高度没变。两栏互切时只要可见高度不变就不重滚。
@@ -323,7 +351,7 @@ let contentObserver: ResizeObserver | null = null
 function measuredHeight(value: number) {
   // #ifdef MP-WEIXIN
   // 微信进场时可能将 242px 报成 242.000015px。先消除浮点尾差，避免向上取整多算一像素。
-  if (props.moveOnlyIfCovered) value = Math.round(value * 1000) / 1000
+  value = Math.round(value * 1000) / 1000
   // #endif
   return Math.ceil(value)
 }
@@ -344,7 +372,7 @@ async function measure() {
   if (!active) { measuring = false; return }
   // #ifdef WEB
   const root = instance?.proxy?.$el
-  for (const selector of ['.modal-content', '.modal-footer']) {
+  for (const selector of ['.modal-content', '.modal-footer', '.modal-sheet-header']) {
     const node = root?.querySelector?.(selector)
     if (node) contentObserver?.observe(node)
   }
@@ -354,6 +382,7 @@ async function measure() {
   const contentNode = root?.querySelector?.('.modal-content')
   if (contentNode) {
     contentHeight.value = contentNode.offsetHeight
+    headerHeight.value = pinnedHeader.value ? root.querySelector('.modal-sheet-header')?.offsetHeight || 0 : 0
     footerHeight.value = root?.querySelector?.('.modal-footer')?.offsetHeight || 0
     motionReady.value = true
     measuring = false
@@ -362,6 +391,13 @@ async function measure() {
   }
   // #endif
   const query = uni.createSelectorQuery().in(instance?.proxy)
+  if (pinnedHeader.value) {
+    query.select('.modal-sheet-header').boundingClientRect((rect) => {
+      if (active) headerHeight.value = rect && !Array.isArray(rect) ? measuredHeight(rect.height) : 0
+    })
+  } else {
+    headerHeight.value = 0
+  }
   if (instance?.slots?.footer) {
     query.select('.modal-footer').boundingClientRect((rect) => {
       if (active) footerHeight.value = rect && !Array.isArray(rect) ? measuredHeight(rect.height) : 0
@@ -387,6 +423,7 @@ function resize() {
   // #ifdef APP-ANDROID
   outsideWindow.value = Math.max(0, (info.screenHeight || info.windowHeight) - (info.screenTop || 0) - info.windowHeight)
   // #endif
+  layoutHeight.value = info.windowHeight
   windowHeight.value = info.windowHeight
   windowWidth.value = info.windowWidth
   safeTop.value = info.safeAreaInsets?.top || 0
@@ -464,7 +501,7 @@ onUnmounted(() => {
   <view class="modal-mask"
     :role="lightbox ? 'dialog' : undefined" :aria-label="lightbox ? label : undefined" :aria-modal="lightbox ? 'true' : undefined"
     @keydown.esc="lightbox && close()"
-    :data-modal-motion="openingMotion && !bare ? 'on' : 'off'" :class="[themeClass('modal-mask'), { 'modal-mask-lightbox': lightbox, 'modal-mask-bottom': bottomSheet, 'modal-mask-docked': docked, 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor, 'modal-mask-enter': openingMotion && !bare, 'modal-mask-leave': closing }, themeClass({ 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor })]" :style="{ paddingTop: (topInset + safeTop) + 'px', paddingBottom: maskBottom + 'px', ...(useViewportFrame ? { top: viewportTop + 'px', height: windowHeight + 'px', bottom: 'auto' } : {}) }" @click="close">
+    :data-modal-motion="motion" :class="[themeClass('modal-mask'), { 'modal-mask-lightbox': lightbox, 'modal-mask-bottom': bottomSheet, 'modal-mask-docked': docked, 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor, 'modal-mask-enter': motion !== 'off', 'modal-mask-leave': closing }, themeClass({ 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor })]" :style="{ paddingTop: (topInset + safeTop) + 'px', paddingBottom: maskBottom + 'px', ...(useViewportFrame ? { top: viewportTop + 'px', height: windowHeight + 'px', bottom: 'auto' } : {}) }" @click="close">
     <slot v-if="lightbox" name="backdrop" />
     <!-- 模糊层独立于内容，避免改变内嵌确认框 / picker 的 fixed 定位参照。 -->
     <!-- #ifdef WEB || MP-WEIXIN -->
@@ -479,7 +516,7 @@ onUnmounted(() => {
       :tabindex="anchor || lightbox ? -1 : undefined"
       @keydown.esc="anchor && close()"
       @click.stop
-      :class="[themeClass('modal-panel'), { 'modal-panel-lightbox': lightbox, 'modal-panel-frost': glass, 'modal-panel-bottom': bottomSheet, 'modal-panel-anchored': !!anchor, 'modal-panel-bare': bare, 'modal-panel-wait': openingMotion && !bare && !motionReady, 'modal-panel-enter': openingMotion && !bare && motionReady, 'modal-panel-leave': closing }]">
+      :class="[themeClass('modal-panel'), themeClass({ 'modal-panel-frost': glass }), panelMotionClass, { 'modal-panel-lightbox': lightbox, 'modal-panel-frost': glass, 'modal-panel-bottom': bottomSheet, 'modal-panel-anchored': !!anchor, 'modal-panel-bare': bare }]">
       <!-- #ifdef WEB || MP-WEIXIN -->
       <view v-if="!bare && !lightbox" class="modal-surface" :class="[themeClass('modal-surface'), { 'modal-surface-bottom': bottomSheet, 'modal-glass': glass }, themeClass({ 'modal-glass': glass })]" aria-hidden="true" />
       <!-- #endif -->
@@ -488,9 +525,11 @@ onUnmounted(() => {
         <view v-if="$slots.footer && !loading && !loadError" class="modal-fill-footer" :class="{ 'modal-footer-flush': flushFooter }"><slot name="footer" /></view>
       </view>
       <template v-else>
+      <view v-if="pinnedHeader" class="modal-sheet-header"><slot name="header" :close="close" /></view>
       <!-- #ifdef MP-WEIXIN -->
       <scroll-view
         :scroll-into-view="scrollAnchor"
+        :enhanced="filterSheet"
         :lower-threshold="lowerThreshold"
         @scrolltolower="onScrollToLower"
         direction="vertical"
@@ -514,7 +553,11 @@ onUnmounted(() => {
         :style="{ height: height + 'px' }"
       >
       <!-- #endif -->
-        <view class="modal-content" :class="{ 'modal-content-glass': glass, 'modal-content-bare': bare, 'modal-content-dense': dense, 'modal-content-with-close': showClose !== false }"><view v-if="showClose !== false" class="modal-close"><MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" :disabled="busy || closing" @click="close" /></view><slot name="header" :close="close" /><PageState v-if="loading || loadError" :loading="loading" :error="loadError" :inherit-initializing="false" @retry="emit('retry')"><template #loading><slot name="loading"><ContentSkeleton variant="form" :rows="loadingRows" /></slot></template></PageState><slot v-else /></view>
+        <view class="modal-content" :class="{ 'modal-content-glass': glass, 'modal-content-bare': bare, 'modal-content-dense': dense, 'modal-content-with-close': showClose !== false, 'modal-content-under-header': pinnedHeader }">
+          <view v-if="showClose !== false" class="modal-close"><MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" :disabled="busy || closing" @click="close" /></view>
+          <slot v-if="!pinnedHeader" name="header" :close="close" />
+          <PageState v-if="loading || loadError" :loading="loading" :error="loadError" :inherit-initializing="false" @retry="emit('retry')"><template #loading><slot name="loading"><ContentSkeleton variant="form" :rows="loadingRows" /></slot></template></PageState><slot v-else />
+        </view>
       <!-- #ifndef MP-WEIXIN -->
       </scroll-view>
       <!-- #endif -->
@@ -522,7 +565,7 @@ onUnmounted(() => {
         <view id="modal-end" aria-hidden="true" />
       </scroll-view>
       <!-- #endif -->
-      <view v-if="$slots.footer && !loading && !loadError" class="modal-footer" :class="{ 'modal-footer-flush': flushFooter }"><slot name="footer" /></view>
+      <view v-if="$slots.footer && !loading && !loadError" class="modal-footer" :class="{ 'modal-sheet-footer': filterSheet, 'modal-footer-flush': flushFooter }"><slot name="footer" /></view>
       </template>
       <view v-if="closing" class="modal-exit-guard" @click.stop />
     </view>
@@ -577,12 +620,15 @@ onUnmounted(() => {
 .modal-content-glass { padding-top: $space-inline; }
 .modal-content-dense { padding-top: $space-modal; }
 .modal-content-with-close { padding-top: $space-detail; }
+.modal-sheet-header { position: relative; display: flex; flex-direction: column; flex-shrink: 0; padding: $space-inline $space-modal 0; }
+.modal-content-under-header { padding-top: 0; padding-bottom: $space-inline; }
 .modal-close { align-items: flex-end; margin-bottom: $space-inline; }
 .modal-content-bare { padding: 0; }
 .modal-fill { display: flex; flex-direction: column; min-height: 0; }
 .modal-fill-body { padding: $space-modal; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
 .modal-footer,
 .modal-fill-footer { position: relative; flex-shrink: 0; padding: 0 $space-modal $space-modal; }
+.modal-sheet-footer { padding-top: $space-inline; }
 .modal-footer-flush { padding: 0; }
 /* #ifndef WEB || MP-WEIXIN */
 .modal-mask { background-color: rgba(18, 24, 38, 0.28); }
@@ -596,7 +642,18 @@ onUnmounted(() => {
   color: #e7e9ee;
   box-shadow: 0 24px 80px -16px rgba(0, 0, 0, 0.6), 0 4px 16px -4px rgba(0, 0, 0, 0.32);
 }
-/* 原生 App 使用上面的实色面板；H5 / 微信按渲染器能力增强。 */
+/* #ifdef APP */
+// 原生只模糊指定的玻璃面板，避免对全屏遮罩及嵌套弹窗重复采样。
+.modal-panel-frost {
+  background-image: linear-gradient(to bottom right, rgba($theme-surface-light, .9), rgba($theme-page-light, .74));
+  backdrop-filter: blur(20px);
+  box-shadow: 0 $space-detail $space-modal rgba(15, 23, 42, .14);
+}
+.modal-panel-frost-dark {
+  background-image: linear-gradient(to bottom right, rgba($theme-surface-dark, .9), rgba($theme-page-dark, .78));
+  box-shadow: 0 $space-detail $space-modal rgba(0, 0, 0, .32);
+}
+/* #endif */
 /* #ifdef WEB || MP-WEIXIN */
 .modal-backdrop { background-color: rgba(18, 24, 38, 0.28); }
 .modal-backdrop-dark { background-color: rgba(0, 0, 0, 0.48); }
@@ -669,18 +726,23 @@ onUnmounted(() => {
 .modal-panel-enter { animation: modal-panel-appear 320ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 // 原生端使用位移淡入，测高不受缩放影响。
 @keyframes modal-panel-appear { from { opacity: 0; transform: translateY($space-section); } to { opacity: 1; transform: translateY(0); } }
-.modal-panel-leave { animation: modal-panel-disappear 240ms ease-in both; }
+.modal-panel-leave { animation: modal-panel-disappear 240ms ease-in forwards; }
 @keyframes modal-panel-disappear { to { opacity: 0; transform: translateY($space-section); } }
+// 等正文和底栏测高后，整块面板从屏幕下沿滑入，长短筛选共用同一段位移。
+.modal-sheet-enter { animation: modal-sheet-up 320ms cubic-bezier(0.22, 0.68, 0.28, 1); }
+.modal-sheet-leave { animation: modal-sheet-down 240ms ease-in forwards; }
+@keyframes modal-sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes modal-sheet-down { from { transform: translateY(0); } to { transform: translateY(100%); } }
 /* #endif */
 /* #ifdef MP-WEIXIN */
 .modal-backdrop-enter { animation: modal-backdrop-appear 160ms ease-out; }
-.modal-backdrop-leave { animation: modal-backdrop-disappear 240ms ease-in both; }
+.modal-backdrop-leave { animation: modal-backdrop-disappear 240ms ease-in forwards; }
 @keyframes modal-backdrop-appear { from { opacity: 0; } }
 @keyframes modal-backdrop-disappear { to { opacity: 0; } }
 /* #endif */
 /* #ifndef WEB || MP-WEIXIN */
 .modal-mask-enter { animation: modal-mask-appear 220ms ease-out; }
-.modal-mask-leave { animation: modal-mask-disappear 240ms ease-in both; }
+.modal-mask-leave { animation: modal-mask-disappear 240ms ease-in forwards; }
 // Vapor 的单端背景色关键帧会把遮罩停在透明态。由主题类提供底色，动画只控制透明度。
 @keyframes modal-mask-appear { from { opacity: 0; } to { opacity: 1; } }
 @keyframes modal-mask-disappear { from { opacity: 1; } to { opacity: 0; } }

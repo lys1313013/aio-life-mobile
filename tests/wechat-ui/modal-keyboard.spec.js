@@ -77,6 +77,57 @@ async function captureFields(dialog) {
     .map(selector => panel.querySelector(selector).getBoundingClientRect().toJSON()));
 }
 
+test.describe('微信收入弹窗触屏输入', () => {
+  test.use({ hasTouch: true });
+  test('iPhone 首次点备注，键盘短暂归零及切换金额时不丢焦，保存始终可见', async ({ page, apiMock }) => {
+    await prepare(page, 402, 'light', 874, { top: 62, bottom: 34 });
+    apiMock({
+      ...common,
+      'GET /api/user/info': response({ id: '7', nickname: '模拟用户' }),
+      'GET /api/userDictType/getByDictType': response({ dictDetailList: [{ id: '1', dictLabel: '模拟收入' }] }),
+      'GET /api/income/statisticsByMonth': response([]),
+      'GET /api/income/query': response({ items: [], total: 0, totalAmount: '0.00' }),
+    });
+    await page.goto('/#/pages/finance/income?create=1');
+    const dialog = page.getByRole('dialog', { name: '编辑收入', exact: true });
+    const remark = dialog.getByRole('textbox', { name: '备注', exact: true });
+    const amount = dialog.getByRole('spinbutton', { name: '金额', exact: true });
+    const save = dialog.getByRole('button', { name: '保存', exact: true });
+    await expect(remark).toBeVisible();
+    await waitForMotion(page);
+    const original = await stableBox(dialog);
+    await remark.tap();
+    await keyboard(page, 373);
+    await expectField(dialog, remark, 373);
+    const raised = await stableBox(dialog);
+    expect(raised.y + raised.height).toBe(874 - 373);
+    expect(raised.height).toBe(original.height);
+    await remark.fill('模拟备注');
+    for (const field of [remark, amount, remark]) {
+      if (!(await field.evaluate(node => node === document.activeElement))) await field.tap();
+      await keyboard(page, 0);
+      const positions = await dialog.evaluate(async node => {
+        const frames = [];
+        for (let i = 0; i < 2; i++) {
+          await new Promise(requestAnimationFrame);
+          frames.push(node.getBoundingClientRect().top);
+        }
+        return frames;
+      });
+      await keyboard(page, 373);
+      expect(positions).toEqual([raised.y, raised.y]);
+      await expectField(dialog, field, 373);
+      const box = await save.boundingBox();
+      expect(box.y + box.height).toBeLessThanOrEqual(874 - 373);
+    }
+    await remark.blur();
+    await keyboard(page, 0);
+    await expect.poll(() => dialog.boundingBox()).toEqual(original);
+    await expect(remark).toHaveValue('模拟备注');
+    expect(await page.evaluate(() => globalThis.mockKeyboard.hideCount)).toBe(0);
+  });
+});
+
 test.describe('微信首页时迹触屏切换', () => {
   test.use({ hasTouch: true });
   async function openHomeEditor(page, apiMock, extra = {}) {

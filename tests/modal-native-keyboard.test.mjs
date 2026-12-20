@@ -29,7 +29,7 @@ function inputs(template, modalOnly = false) {
 }
 
 function binding(node, name) {
-  const directive = ['focus', 'blur', 'input'].includes(name) ? 'on' : 'bind'
+  const directive = ['focus', 'blur', 'input', 'touchstart'].includes(name) ? 'on' : 'bind'
   return node.props.find(prop => prop.name === directive && prop.arg?.content === name)?.exp?.content
 }
 
@@ -39,6 +39,8 @@ for (const platform of platforms) {
     const runtime = keyboardRuntime(platform)
     const { useModalInput } = runtime.bind({})
     const modalInput = useModalInput(), searchInput = useModalInput({ adjustPosition: true })
+    assert.equal(modalInput.alwaysEmbed, weixin)
+    assert.equal(useModalInput({ insideModal: false }).alwaysEmbed, false)
     assert.doesNotMatch(runtime.source, /createSelectorQuery|pageScrollTo|scrollTop|scrollOffset|boundingClientRect|hideKeyboard/)
     if (!weixin) assert.doesNotMatch(runtime.source, /KeyboardHeightChange|setTimeout/)
     if (platform === 'app-android') {
@@ -83,6 +85,11 @@ for (const platform of platforms) {
         const control = binding(field, 'focus')?.split('.')[0]
         assert.ok(control, file + ' 需要聚焦事件')
         assert.equal(binding(field, 'focus'), control + '.focus', file)
+        if (weixin) {
+          assert.equal(binding(field, 'touchstart'), control + '.touch', file)
+          if (field.tag === 'input' && control !== 'compactTitleInput')
+            assert.equal(binding(field, 'always-embed'), control + '.alwaysEmbed', file)
+        }
         assert.equal(binding(field, 'hold-keyboard'), undefined, file)
         if (file === 'components/FormField') {
           assert.equal(value('adjust-position', false), true)
@@ -108,7 +115,8 @@ for (const platform of platforms) {
     }
   })
 
-  for (const kind of ['text', 'password', 'textarea']) test(`${platform} 闪念等公共表单 ${kind} 聚焦、输入和失焦都回写最终内容`, async () => {
+  for (const kind of ['text', 'password', 'textarea']) test(`${platform} 闪念等公共表单 ${kind} 聚焦、输入和失焦都回写最终内容`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
     const modal = await modalHarness({ platform, content: 1200 })
     const values = []
     const field = setupModalComponent('FormField', platform, {
@@ -121,13 +129,14 @@ for (const platform of platforms) {
     await modal.flush()
     if (weixin) {
       assert.equal(modal.scrollAnchor.value, 'modal-start')
-      assert.equal(modal.maskBottom.value, 316)
+      assert.equal(modal.maskBottom.value, 292)
     } else {
       assert.equal(modal.maskBottom.value, 24)
     }
     field.change({ detail: { value: '模拟输入中' } })
     field.blurInput({ detail: { value: '模拟最终内容' } })
     modal.runtime.emit(0)
+    t.mock.timers.tick(150)
     await modal.flush()
     assert.equal(modal.maskBottom.value, 24)
     assert.deepEqual(values, [['update:modelValue', '模拟输入中'], ['update:modelValue', '模拟最终内容']])
@@ -215,6 +224,46 @@ test('时迹保存禁用控件后，迟到的高度和聚焦不再顶起弹窗�
   assert.equal(modal.runtime.hideCount, 0)
 })
 
+test('微信收入等正文表单首次点备注可等到迟来的焦点，短暂归零和慢换栏不触发滚动或回中', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let moves = 0
+  const h = await modalHarness({ footer: false, content: 412, onScrollAnchor: () => { moves++ } })
+  Object.assign(h.windowInfo, { windowWidth: 402, windowHeight: 874, safeAreaInsets: { top: 62, bottom: 34 } })
+  h.resize()
+  const amount = h.input({ edge: 'auto' }), notes = h.input({ edge: 'auto' })
+  const original = h.maskBottom.value
+  notes.touch()
+  h.runtime.emit(373)
+  t.mock.timers.tick(420)
+  assert.equal(h.maskBottom.value, original, '只触摸未聚焦时不移动')
+  notes.focus({ detail: { height: 0 } })
+  await h.flush()
+  assert.equal(h.maskBottom.value, 373)
+  assert.equal(h.height.value, 412)
+  assert.equal(h.keyboardEdge.value, 'end')
+  h.runtime.emit(0)
+  t.mock.timers.tick(60)
+  assert.equal(h.maskBottom.value, 373)
+  h.runtime.emit(373)
+  amount.touch()
+  notes.blur()
+  h.runtime.emit(0)
+  t.mock.timers.tick(830)
+  assert.equal(h.maskBottom.value, 373)
+  amount.focus({ detail: { height: 0 } })
+  h.runtime.emit(310)
+  await h.flush()
+  assert.equal(h.keyboardEdge.value, 'start')
+  assert.equal(h.maskBottom.value, 373)
+  assert.equal(moves, 0)
+  amount.blur()
+  h.runtime.emit(0)
+  t.mock.timers.tick(150)
+  assert.equal(h.maskBottom.value, original)
+  assert.equal(h.runtime.hideCount, 0)
+  h.close()
+})
+
 test('微信键盘高度早于聚焦，只给实际聚焦的弹窗预留空间，普通页面输入无效', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const h = await modalHarness({ content: 1200 })
@@ -232,8 +281,9 @@ test('微信键盘高度早于聚焦，只给实际聚焦的弹窗预留空间�
   field.focus({ detail: {} })
   await h.flush()
   assert.equal(h.scrollAnchor.value, 'modal-end')
-  assert.equal(h.height.value, 268)
+  assert.equal(h.height.value, 292)
   h.runtime.emit(0)
+  t.mock.timers.tick(150)
   assert.equal(h.height.value, 568)
   h.close()
 })
@@ -247,20 +297,21 @@ test('微信切换输入法只跟随有效高度，重复通知不重复定位�
   h.runtime.emit(0)
   h.runtime.emit(310)
   await h.flush()
-  assert.equal(h.height.value, 258)
+  assert.equal(h.height.value, 282)
   for (const value of [310, undefined, -90, NaN, Infinity, '360', null]) {
     h.runtime.emit(value)
     await h.flush()
-    assert.equal(h.height.value, 258)
+    assert.equal(h.height.value, 282)
   }
   assert.equal(moves, 1)
   h.runtime.emit(380)
   await h.flush()
-  assert.equal(h.height.value, 188)
+  assert.equal(h.height.value, 212)
   assert.equal(moves, 2)
   h.runtime.emit(0)
   h.runtime.emit(380)
   field.blur()
+  t.mock.timers.tick(150)
   await h.flush()
   assert.equal(h.scrollAnchor.value, '')
   assert.equal(h.height.value, 568)
@@ -276,12 +327,12 @@ test('微信漏发归零时按失焦恢复，先失焦再聚焦不会闪回全�
   title.focus({ detail: { height: 360 } })
   title.blur()
   t.mock.timers.tick(50)
-  assert.equal(h.height.value, 208)
+  assert.equal(h.height.value, 232)
   notes.focus({ detail: { height: 0 } })
   title.blur()
   t.mock.timers.tick(500)
   await h.flush()
-  assert.equal(h.height.value, 208)
+  assert.equal(h.height.value, 232)
   assert.equal(h.scrollAnchor.value, 'modal-end')
   notes.blur()
   h.runtime.emit(360)
@@ -293,11 +344,12 @@ test('微信漏发归零时按失焦恢复，先失焦再聚焦不会闪回全�
   notes.focus({ detail: { height: 340 } })
   await h.flush()
   assert.equal(h.scrollAnchor.value, 'modal-end')
-  assert.equal(h.height.value, 228)
+  assert.equal(h.height.value, 252)
   h.close()
 })
 
-test('微信等待视图提交时切换、收起或销毁，已失效的输入框 ID 不能再写回', async () => {
+test('微信等待视图提交时切换、收起或销毁，已失效的输入框 ID 不能再写回', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const pending = []
   const h = await modalHarness({ content: 1200 })
   h.proxy.$nextTick = () => new Promise(resolve => pending.push(resolve))
@@ -316,6 +368,7 @@ test('微信等待视图提交时切换、收起或销毁，已失效的输入�
   h.runtime.emit(380)
   await h.flush()
   h.runtime.emit(0)
+  t.mock.timers.tick(150)
   pending[2]()
   await h.flush()
   assert.equal(h.scrollAnchor.value, '')
@@ -336,11 +389,11 @@ test('微信短表单保持原高，添加校验错误导致溢出时才定位�
   await h.flush()
   assert.equal(h.height.value, 120)
   assert.equal(h.scrollAnchor.value, '')
-  assert.equal(h.maskBottom.value, 384)
+  assert.equal(h.maskBottom.value, 360)
   h.measurements['.modal-content'] = 280
   await h.measure()
   await h.flush()
-  assert.equal(h.height.value, 208)
+  assert.equal(h.height.value, 232)
   assert.equal(h.scrollAnchor.value, 'modal-end')
   h.measurements['.modal-content'] = 540
   await h.measure()
@@ -354,7 +407,8 @@ test('微信短表单保持原高，添加校验错误导致溢出时才定位�
   h.close()
 })
 
-test('微信底部弹窗、带锚点弹窗及自管列表的填充弹窗使用同一键盘避让规则', async () => {
+test('微信底部弹窗、带锚点弹窗及自管列表的填充弹窗使用同一键盘避让规则', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const sheet = await modalHarness({ content: 1200 })
   sheet.props.placement = 'bottom'
   sheet.windowInfo.safeAreaInsets.bottom = 34
@@ -366,6 +420,7 @@ test('微信底部弹窗、带锚点弹窗及自管列表的填充弹窗使用�
   assert.equal(sheet.maskBottom.value, 320)
   assert.equal(sheet.height.value, 272)
   sheet.runtime.emit(0)
+  t.mock.timers.tick(150)
   assert.equal(sheet.height.value, 558)
   assert.equal(sheet.safeBottom.value, 34)
   sheet.close()
@@ -378,6 +433,7 @@ test('微信底部弹窗、带锚点弹窗及自管列表的填充弹窗使用�
   assert.deepEqual(anchored.anchorStyle.value, {})
   assert.equal(anchored.height.value, 268)
   anchored.runtime.emit(0)
+  t.mock.timers.tick(150)
   assert.deepEqual(anchored.anchorStyle.value, anchor)
   anchored.close()
 
@@ -391,6 +447,7 @@ test('微信底部弹窗、带锚点弹窗及自管列表的填充弹窗使用�
   assert.equal(filled.maskBottom.value, 324)
   assert.equal(filled.scrollAnchor.value, '')
   filled.runtime.emit(0)
+  t.mock.timers.tick(150)
   assert.equal(filled.height.value, 560)
   filled.close()
 })

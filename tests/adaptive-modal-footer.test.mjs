@@ -55,7 +55,79 @@ test('短正文按内容收缩，长正文给固定footer预留空间', async ()
   await h.measure()
   assert.equal(h.height.value + h.footerHeight.value, h.availableHeight.value)
   assert.equal(h.height.value, 568)
+  assert.deepEqual(h.scrollStyle.value, { height: '568px', marginBottom: '0px' })
   h.close()
+})
+
+for (const platform of platforms) test(`${platform} 所有窗口宽度的筛选整层均限高 80% 且不超过 768px，短内容自然收缩`, async () => {
+  const h = await harness({ platform, content: 900, headerSize: 64, footerSize: 68 })
+  try {
+    Object.assign(h.props, { placement: 'bottom', filterPanel: true })
+    h.windowInfo.safeAreaInsets.bottom = 20
+    h.resize()
+    await h.flush()
+    assert.equal(h.height.value + 64 + 68 + h.safeBottom.value, 560)
+    h.measurements['.modal-footer'] = 98
+    await h.measure()
+    assert.equal(h.height.value + 64 + 98 + h.safeBottom.value, 560)
+    for (const width of [440, 768, 1440]) {
+      h.windowInfo.windowWidth = width
+      for (const [windowHeight, expected] of [[844, 675], [960, 768], [1100, 768]]) {
+        h.viewport.height = h.windowInfo.windowHeight = windowHeight
+        h.resize()
+        await h.flush()
+        assert.equal(h.height.value + 64 + 98 + h.safeBottom.value, expected)
+      }
+    }
+    h.measurements['.modal-content'] = 210
+    await h.measure()
+    assert.equal(h.height.value, 210)
+  } finally { h.close() }
+})
+
+for (const platform of platforms) test(`${platform} 自带滚动区的分类筛选也计入安全区，普通弹窗不受限`, async () => {
+  const h = await harness({ platform, fill: true, footer: false })
+  try {
+    Object.assign(h.props, { placement: 'bottom', filterPanel: true, fillMaxHeight: 900 })
+    h.windowInfo.safeAreaInsets.bottom = 20
+    h.resize()
+    await h.flush()
+    assert.equal(h.height.value + h.safeBottom.value, 560)
+    h.props.fillMaxHeight = 280
+    assert.equal(h.height.value, 280)
+    h.props.fillMaxHeight = 900
+    h.viewport.height = h.windowInfo.windowHeight = 960
+    h.windowInfo.windowWidth = 440
+    h.resize()
+    await h.flush()
+    assert.equal(h.height.value + h.safeBottom.value, 768)
+    h.viewport.height = h.windowInfo.windowHeight = 1100
+    h.windowInfo.windowWidth = 768
+    h.resize()
+    await h.flush()
+    assert.equal(h.height.value + h.safeBottom.value, 768)
+    h.props.placement = 'center'
+    assert.equal(h.height.value, 768)
+    h.props.filterPanel = false
+    assert.equal(h.height.value, 900)
+    h.props.placement = 'bottom'
+    assert.equal(h.height.value, 900)
+  } finally { h.close() }
+})
+
+test('H5 筛选用完整窗口计算上限，键盘弹出后滚动区仍利用剩余空间', async () => {
+  const h = await harness({ platform: 'h5', content: 900, headerSize: 64, footerSize: 68 })
+  try {
+    Object.assign(h.props, { placement: 'bottom', filterPanel: true })
+    h.viewport.height = 360
+    h.resize()
+    await h.flush()
+    assert.equal(h.height.value, 360 - 24 - 24 - 64 - 68)
+    h.viewport.height = 200
+    h.resize()
+    await h.flush()
+    assert.equal(h.height.value, 200 - 24 - 24 - 68)
+  } finally { h.close() }
 })
 
 test('App 底部错误信息或按钮换行后，正文仍预留操作栏和键盘空间', async () => {

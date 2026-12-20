@@ -77,7 +77,7 @@ export function useAndroidKeyboardLayer(clear: () => void) {
 
 // #ifdef MP-WEIXIN
 const focusGraceMs = 150
-// 只在时迹换栏或失焦后一直没有键盘通知时兜底。
+// 触摸和原生焦点回调可能跨过整段键盘动画，超时后丢弃未完成的切换。
 const fieldTransferLimitMs = 1500
 export function useModalKeyboard(busy?: () => boolean) {
   const height = ref(0)
@@ -115,7 +115,7 @@ export function useModalKeyboard(busy?: () => boolean) {
   // 只观察另一栏的触摸。微信可能先发零高度，再异步切换原生输入层。
   // 不改 focus，不阻止点击，手势取消且原字段仍聚焦时也不复位。
   function touch(input: object) {
-    if (!height.value || edge.value !== 'footer' || input === focused || busy?.()) return
+    if (input === focused || busy?.()) return
     switchingTo = input
     deferReset(fieldTransferLimitMs)
   }
@@ -132,23 +132,24 @@ export function useModalKeyboard(busy?: () => boolean) {
     focused = input
     edge.value = target
     const nextHeight = Number.isFinite(reported) && reported > 0 ? reported : pendingHeight
-    if (nextHeight === 0 || (switchingTo === input && nextHeight === null)) return
+    if (nextHeight === 0 || (height.value && switchingTo === input && nextHeight === null)) return
     cancelClose()
     if (nextHeight !== null) height.value = nextHeight
   }
   function change(value: number) {
     if (busy?.()) return clear()
     if (!value) {
-      if (height.value && edge.value === 'footer') {
+      // iOS 首次输入和换栏都可能先报零。保留当前布局和焦点，等真实收起或新高度。
+      if (height.value) {
         if (!switchingTo && pendingHeight !== 0) deferReset()
         pendingHeight = 0
         return
       }
-      if (height.value || pendingHeight !== null) clear()
+      if (pendingHeight !== null) cancelClose()
     } else if (switchingTo && switchingTo !== focused) {
-      // 键盘变高时立即保护保存按钮，保留换栏状态直到新字段聚焦。
+      // 首次触摸只缓存高度，等 focus 确认。换栏时继续保护已经抬起的面板。
       pendingHeight = value
-      height.value = value
+      if (height.value) height.value = value
     } else if (focused) {
       cancelClose()
       height.value = value
@@ -190,8 +191,8 @@ export function useModalInput({ insideModal = true, adjustPosition = false, edge
       blur()
       if (fields) fields.splice(fields.indexOf(input), 1)
     })
-    return { touch, focus, blur, adjustPosition: false }
+    return { touch, focus, blur, adjustPosition: false, alwaysEmbed: true }
   }
   // #endif
-  return { touch: () => {}, focus: () => {}, blur: () => {}, adjustPosition: !insideModal || adjustPosition }
+  return { touch: () => {}, focus: () => {}, blur: () => {}, adjustPosition: !insideModal || adjustPosition, alwaysEmbed: false }
 }

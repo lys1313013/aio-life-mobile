@@ -78,6 +78,8 @@ function editorInput(selector: string, exercise = false) {
   // #ifndef MP-WEIXIN
   const target = exercise ? exerciseFocusTarget : focusTarget
   return {
+    alwaysEmbed: false,
+    touch: () => {},
     focus: () => { target.value = selector },
     blur: () => { if (target.value === selector) target.value = '' },
   }
@@ -650,7 +652,7 @@ function closeSelection() {
       <view v-if="ready" class="editor-form">
         <view v-if="compact" class="compact-fields">
           <CalendarPicker class="compact-date" :value="date" :disabled="!!id || saving || deleting"
-            label="记录日期" hide-heading :dim-when-disabled="false" @change="changeDate">
+            label="记录日期" :dim-when-disabled="false" @change="changeDate">
             <view class="compact-row" :class="themeClass('compact-row')">
               <AppIcon name="ant-design:calendar-outlined" :size="22" color="#8b8f99" />
               <text class="compact-value" :class="themeClass('compact-value')">{{ displayDate }}</text>
@@ -708,6 +710,8 @@ function closeSelection() {
               :adjust-position="false"
               v-model="form.title"
               class="title-input"
+              :always-embed="titleInput.alwaysEmbed"
+              @touchstart="titleInput.touch"
               @focus="titleInput.focus"
               @blur="titleInput.blur"
               :placeholder-class="'time-editor-placeholder ' + themeClass('time-editor-placeholder')"
@@ -811,6 +815,8 @@ function closeSelection() {
               :disabled="saving || deleting"
               class="duration-input"
               aria-label="时长小时"
+              :always-embed="hoursInput.alwaysEmbed"
+              @touchstart="hoursInput.touch"
               @focus="hoursInput.focus"
               @blur="hoursInput.blur"
               @input="changeDuration($event, 'hours')"
@@ -822,6 +828,8 @@ function closeSelection() {
               :disabled="saving || deleting"
               class="duration-input"
               aria-label="时长分钟"
+              :always-embed="minutesInput.alwaysEmbed"
+              @touchstart="minutesInput.touch"
               @focus="minutesInput.focus"
               @blur="minutesInput.blur"
               @input="changeDuration($event, 'minutes')"
@@ -835,6 +843,7 @@ function closeSelection() {
             :show-confirm-bar="false"
             v-model="form.description"
             class="description-input"
+            @touchstart="descriptionInput.touch"
             @focus="descriptionInput.focus"
             @blur="descriptionInput.blur"
             :placeholder-class="'time-editor-placeholder ' + themeClass('time-editor-placeholder')"
@@ -1016,6 +1025,8 @@ function closeSelection() {
       </button>
       <FormField label="本组次数" hide-label compact>
         <input :adjust-position="false"
+          :always-embed="exerciseCountInput.alwaysEmbed"
+          @touchstart="exerciseCountInput.touch"
           @focus="exerciseCountInput.focus" @blur="exerciseCountInput.blur"
           :value="exerciseCountDraft" type="number" class="exercise-edit-field exercise-edit-count" :class="[themeClass('exercise-edit-field'), themeClass('exercise-edit-count')]"
           aria-label="本组次数" placeholder="数量" :placeholder-class="'time-editor-placeholder ' + themeClass('time-editor-placeholder')"

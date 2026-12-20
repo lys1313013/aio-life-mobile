@@ -166,6 +166,8 @@ onUnmounted(() => { active = false; detailSerial++; listSerial++; clearTimeout(s
       <view class="related-toolbar">
         <input v-model="keyword"
           :adjust-position="searchInput.adjustPosition"
+          :always-embed="searchInput.alwaysEmbed"
+          @touchstart="searchInput.touch"
           @focus="searchInput.focus" @blur="searchInput.blur"
           class="related-search" :class="themeClass('related-search')" :placeholder="type === 1 ? '搜索书名或作者' : '搜索影视名称或导演'" aria-label="搜索关联记录" confirm-type="search" @confirm="search" />
         <button hover-class="none" role="button" class="related-icon-button ui-type-body" aria-label="搜索关联记录" @click="search"><AppIcon name="ant-design:search-outlined" :size="20" /></button>
