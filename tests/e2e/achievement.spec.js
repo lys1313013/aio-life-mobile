@@ -59,6 +59,14 @@ async function open(page, apiMock, endpoints, width = 390, theme = 'light', dire
   await expect(page).toHaveURL(/#\/pages\/records\/achievement$/);
 }
 
+async function expectTransparentPendant(pendant) {
+  const art = pendant.locator('.worn-art');
+  await expect(pendant).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(art).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(art).toHaveCSS('border-top-width', '0px');
+  await expect(art).toHaveCSS('border-radius', '0px');
+}
+
 test('我页的星章只读公开数量，主动佩戴后才显示头像挂件，可从挂件摘下', async ({ page, apiMock }) => {
   let refreshes = 0;
   let wornCode = null;
@@ -96,6 +104,7 @@ test('我页的星章只读公开数量，主动佩戴后才显示头像挂件�
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await button(page, '返回').click();
   await expect(pendant.locator('img')).toHaveAttribute('src', '/api/achievement-badges/02.png');
+  await expectTransparentPendant(pendant);
   await expect(entry).toHaveText('2');
   await pendant.click();
   await expect(page.getByRole('dialog', { name: '猫咪书友' })).toBeVisible();
@@ -116,8 +125,10 @@ test('新设备无本地选择时读取远端佩戴状态，再次进入我页�
     'POST /api/achievements/refresh': () => response(items, { wornCode }),
   }, 390, 'light');
   await page.goto('/#/pages/profile/index');
-  const image = button(page, '查看佩戴的徽章').locator('img');
+  const pendant = button(page, '查看佩戴的徽章');
+  const image = pendant.locator('img');
   await expect(image).toHaveAttribute('src', '/api/achievement-badges/01.png');
+  await expectTransparentPendant(pendant);
   await button(page, '成就图鉴').click();
   await expect(page.locator('.summary-count')).toHaveText('2');
   wornCode = '02';
@@ -275,6 +286,7 @@ for (const section of ['highlights', 'grid']) {
     await expect(art).toHaveCSS('opacity', '1');
     await expect(flight.locator('.spark')).toHaveCount(4);
     expect((await copyState(page)).map(line => line.opacity)).toEqual([0, 0, 0, 0]);
+    await expect(button(dialog, '佩戴')).toHaveCount(0);
     const end = await target.boundingBox();
     const actions = await Promise.all(['关闭', '收藏', '分享'].map(label => button(dialog, label).boundingBox()));
     const [close, favorite, share] = actions;
@@ -296,8 +308,9 @@ for (const section of ['highlights', 'grid']) {
       sizes.push(image.width);
       expect(image.y).toBeGreaterThan(close.y + close.height);
       await expect(art).toBeInViewport({ ratio: 0.99 });
-      const [title, condition, progressLine] = await copyState(page);
-      if (progress <= 0.53) expect(title.opacity).toBe(0);
+      const lines = await copyState(page);
+      const [title, condition, progressLine] = lines;
+      if (progress <= 0.53) expect(lines.map(line => line.opacity)).toEqual([0, 0, 0, 0]);
       if (progress === 0.72) {
         expect(title.opacity).toBeGreaterThan(0);
         expect(condition.opacity).toBe(0);
@@ -329,6 +342,7 @@ for (const section of ['highlights', 'grid']) {
     await finishOpening(flight);
     await expect(flight).toHaveCSS('opacity', '0');
     await expect(target).toHaveCSS('opacity', '1');
+    await expect(button(dialog, '佩戴')).toBeEnabled();
     expect((await copyState(page)).map(line => [line.opacity, line.offset])).toEqual([[1, 0], [1, 0], [1, 0], [1, 0]]);
     const settled = await target.boundingBox();
     expect(distance(frames.at(-1), settled)).toBeLessThan(1);

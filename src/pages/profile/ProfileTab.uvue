@@ -289,7 +289,7 @@ async function loadUnread() {
             </view>
             <button v-if="achievement && badges?.image" class="profile-worn" hover-class="none" role="button"
               aria-label="查看佩戴的徽章" @click.stop="openPage(achievement.path + '?worn=1')">
-              <image class="worn-art" :class="themeClass('worn-art', layer.appearance)" mode="aspectFit" :src="badges.image" />
+              <image class="worn-art" mode="aspectFit" :src="badges.image" />
             </button>
           </view>
           <view class="profile-details">
@@ -360,7 +360,6 @@ async function loadUnread() {
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-@use '../../styles/theme-tokens' as *;
 @use '../../styles/tab-bar' as tab;
 @include tab.page-frame;
 @include tab.page-inset;
@@ -527,11 +526,7 @@ async function loadUnread() {
 .worn-art {
   width: 32px;
   height: 32px;
-  border-radius: 18px;
-  border: $space-micro solid $theme-page-light;
-  background-color: $theme-page-light;
 }
-.worn-art-dark { border-color: $theme-page-dark; background-color: $theme-page-dark; }
 .profile-avatar {
   flex-shrink: 0;
   height: 72px;

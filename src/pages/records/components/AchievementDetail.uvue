@@ -40,12 +40,14 @@ function layout() {
 const frame = ref(layout());
 type Phase = 'waiting' | 'entering' | 'open' | 'preparing' | 'returning' | 'fading';
 const phase = ref<Phase>(props.origin ? 'waiting' : 'open');
+const overlayReady = ref(false);
 const position = ref<ModalAnchor | null>(props.origin ?? null);
 const leaving = computed(() => phase.value === 'returning' || phase.value === 'fading');
 const parked = computed(() => phase.value === 'open' || phase.value === 'fading');
 const bounce = ref(false);
 const closing = ref(false);
-const copyHidden = computed(() => phase.value === 'waiting' || closing.value);
+const copyClass = computed(() => closing.value ? 'copy-leave' : phase.value === 'waiting' ? '' : 'copy-visible');
+const copyInactive = computed(() => phase.value !== 'open' || closing.value);
 const failed = ref(false);
 let destinationLoaded = false;
 let flightLoaded = false;
@@ -153,7 +155,7 @@ onUnmounted(() => {
 
 <template>
   <AdaptiveModal :label="name" :max-width="400" :vertical-inset="frame.inset" lightbox dense
-    :opening-motion="false" @close="close">
+    :opening-motion="false" @overlayready="overlayReady = true" @close="close">
     <template #backdrop>
       <view class="detail-shade" aria-hidden="true" :class="{ 'shade-visible': phase !== 'waiting' && !leaving }"
         :style="{ transitionDuration: (phase === 'returning' ? returnMs : phase === 'fading' ? fadeMs : 300) + 'ms' }" />
@@ -165,14 +167,14 @@ onUnmounted(() => {
           @load="loaded(false)" @error="failed = true; complete()" />
       </view>
       <!-- 先按完整文字测量落点。徽章越过放大峰值后，文字随回弹依次浮现。 -->
-      <view class="detail-copy ui-gap-sm" :aria-hidden="copyHidden">
-        <text class="copy-line detail-name" :class="{ 'copy-wait': copyHidden }">{{ name }}</text>
-        <text class="copy-line condition" :class="{ 'copy-wait': copyHidden }">{{ item.condition }}</text>
-        <text class="copy-line detail-progress" :class="{ 'copy-wait': copyHidden }">{{ item.hidden ? '隐藏成就 · ' : '' }}{{ progressText(item) }}</text>
-        <text v-if="item.trackingSince" class="copy-line detail-progress" :class="{ 'copy-wait': copyHidden }">{{ item.trackingSince }} 起统计</text>
-        <view v-if="item.unlocked" class="copy-line wear-action" :class="{ 'copy-wait': copyHidden }">
+      <view class="detail-copy ui-gap-sm" :aria-hidden="copyInactive">
+        <text class="copy-line detail-name" :class="copyClass">{{ name }}</text>
+        <text class="copy-line condition" :class="copyClass">{{ item.condition }}</text>
+        <text class="copy-line detail-progress" :class="copyClass">{{ item.hidden ? '隐藏成就 · ' : '' }}{{ progressText(item) }}</text>
+        <text v-if="item.trackingSince" class="copy-line detail-progress" :class="copyClass">{{ item.trackingSince }} 起统计</text>
+        <view v-if="item.unlocked" class="copy-line wear-action" :class="copyClass">
           <MobileButton :label="worn ? '摘下' : '佩戴'" variant="quiet" pill appearance="dark"
-            :loading="savingWear" :interaction-locked="copyHidden" @click="emit('wear')" />
+            :loading="savingWear" :interaction-locked="copyInactive" @click="emit('wear')" />
         </view>
       </view>
     </view>
@@ -183,7 +185,7 @@ onUnmounted(() => {
         <view v-if="$slots.actions" class="ui-row"><slot name="actions" /></view>
       </view>
       <!-- 停靠时保留已解码的图片，返程无需重新请求或等待加载。 -->
-      <view v-if="origin" class="badge-flight" :class="{ 'badge-wait': parked, 'badge-return': phase === 'returning' }"
+      <view v-if="origin && overlayReady" class="badge-flight" :class="{ 'badge-wait': parked, 'badge-return': phase === 'returning' }"
         :style="flightStyle" aria-hidden="true" @transitionend.self="flightEnded">
         <image class="flight-art" :class="{ 'badge-dim': dim, 'flight-bounce': bounce, 'flight-fold': !bounce && phase === 'returning' }"
           :style="{ animationDuration: (bounce ? enterMs : returnMs) + 'ms' }"
@@ -231,19 +233,24 @@ onUnmounted(() => {
 .detail, .detail-toolbar { opacity: 1; transition: opacity 180ms ease-out; }
 .detail-fade { opacity: 0; pointer-events: none; }
 .detail-copy { width: 100%; align-items: center; }
+// 初始帧只占位，不播放退场过渡，避免缓存图片加载时文字停在半透明状态。
 .copy-line {
   text-align: center;
+  opacity: 0;
+  transform: translateY($space-inline);
+  transition-property: none;
+}
+.copy-visible {
   opacity: 1;
   transform: translateY(0);
-  transition: opacity 400ms cubic-bezier(.3, 0, .25, 1), transform 460ms cubic-bezier(.22, .8, .25, 1);
+  transition: opacity 360ms cubic-bezier(.3, 0, .25, 1), transform 420ms cubic-bezier(.22, .8, .25, 1);
 }
-.detail-name { @include type-style('heading'); color: $theme-surface-light; transition-delay: 580ms; }
-.condition { @include type-style('body'); color: $theme-surface-light; transition-delay: 660ms; }
+.detail-name { @include type-style('heading'); color: $theme-surface-light; transition-delay: 600ms; }
+.condition { @include type-style('body'); color: $theme-surface-light; transition-delay: 670ms; }
 .detail-progress { @include type-style('label'); color: rgba($theme-surface-light, .82); transition-delay: 740ms; }
 .wear-action { transition-delay: 740ms; }
 // 关闭时取消各行等待，从当前透明度和位置一起退场，给返程留出空间。
-.copy-wait {
-  opacity: 0;
+.copy-leave {
   transform: translateY($space-modal);
   pointer-events: none;
   transition: opacity 110ms ease-out, transform 130ms ease-out;
