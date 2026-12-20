@@ -161,6 +161,8 @@ function visual(item: QuickLink) {
       <view class="quick-picker">
         <input v-model="query"
           :adjust-position="searchInput.adjustPosition"
+          :always-embed="searchInput.alwaysEmbed"
+          @touchstart="searchInput.touch"
           @focus="searchInput.focus" @blur="searchInput.blur"
           class="quick-picker-search" :class="themeClass('quick-picker-search')" aria-label="搜索快捷方式" placeholder="搜索功能" />
         <view v-if="loading" class="quick-editor-state"><LoadingIndicator label="正在加载可添加功能" /></view>

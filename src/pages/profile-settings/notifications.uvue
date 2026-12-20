@@ -606,7 +606,6 @@ function back() {
 }
 .reminder-name { flex-grow: 1; flex-shrink: 1; min-width: 0; }
 .recipient {
-  @include borderless-button;
   width: 100%;
   min-height: $space-controlMin;
   margin: 0;
@@ -614,6 +613,7 @@ function back() {
   gap: $space-inline;
   text-align: left;
   background-color: transparent;
+  @include borderless-button;
 }
 
 @media (max-width: 359px) {

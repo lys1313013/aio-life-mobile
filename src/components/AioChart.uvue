@@ -3,7 +3,7 @@ import HorizontalScroll from './HorizontalScroll.uvue'
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import ChartCanvas from './ChartCanvas.uvue'
 import LoadingIndicator from './LoadingIndicator.uvue'
-import { appTextColor } from '../services/app-layout.ts'
+import { appTextColor, useAppLayout } from '../services/app-layout.ts'
 import { createBarEntrance, type BarAnimations, layoutBarColumns } from '../services/bar-chart.ts'
 import { isDark, themeClass } from '../services/theme.ts'
 import { buildChartOption, chartHeight, colorChartSeries, layoutChartAxisLabels, layoutGroupedBarLabels, layoutStackedBarLabels, layoutTrendAmount, validateChartData } from '../services/chart-options.ts'
@@ -330,10 +330,11 @@ const valueLabels = computed(() => {
     return { ...row, key, animation: animations.value[key] }
   })
 })
+const { compactFloatingAction } = useAppLayout()
 </script>
 
 <template>
-  <view class="mini-chart aio-chart" :class="[themeClass('mini-chart'), { 'mini-chart-flush': flushBottom || periodControls || !!$slots.summary, 'mini-chart-inset': avoidFloatingAction }]" role="figure" :aria-label="label">
+  <view class="mini-chart aio-chart" :class="[themeClass('mini-chart'), { 'mini-chart-flush': flushBottom || periodControls || !!$slots.summary, 'mini-chart-inset': avoidFloatingAction, 'floating-action-compact': avoidFloatingAction && compactFloatingAction() }]" role="figure" :aria-label="label">
     <slot name="summary" />
     <view class="mini-chart-header" :class="{ 'chart-header-title-hidden': hideTitle, 'chart-header-with-tooltip': tooltipInHeader }">
       <text v-if="!hideTitle" class="mini-chart-title" :style="appTextColor()">{{ label }}</text>

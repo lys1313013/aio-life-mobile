@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAppLayout } from '../../services/app-layout.ts'
 import ModalMotion from "../../components/ModalMotion.uvue";
 import PageState from "../../components/PageState.uvue";
 import { usePageRefresh } from '../../services/page-refresh.ts'
@@ -256,6 +257,7 @@ function back() {
     fail: () => uni.switchTab({ url: '/pages/profile/index' })
   })
 }
+const { compactFloatingAction } = useAppLayout()
 </script>
 <template>
   <view class="tab-page bindings-page" :class="themeClass('tab-page')">
@@ -269,7 +271,7 @@ function back() {
       :refresher-default-style="refreshTheme"
       @refresherrefresh="pullRefresh"
     >
-      <view class="tab-content ui-page-inset bindings-content">
+      <view class="tab-content ui-page-inset bindings-content" :class="{ 'floating-action-compact': compactFloatingAction() }">
         <PageState :loading="loading" :has-content="loaded" :error="errorText" @retry="load">
           <template #loading><ContentSkeleton variant="list" :rows="3" label="正在加载账号绑定" /></template>
         <view
@@ -376,6 +378,8 @@ function back() {
           :disabled="saving"
           :aria-disabled="saving"
           :adjust-position="false"
+          :always-embed="accountInput.alwaysEmbed"
+          @touchstart="accountInput.touch"
           @focus="accountInput.focus" @blur="accountInput.blur"
           :maxlength="255"
           :placeholder="form.platform === 'douban' ? '填写豆瓣账号 ID' : '填写账号或用户名'"
@@ -397,6 +401,8 @@ function back() {
           :disabled="saving"
           :aria-disabled="saving"
           :adjust-position="false"
+          :always-embed="credentialInput.alwaysEmbed"
+          @touchstart="credentialInput.touch"
           @focus="credentialInput.focus" @blur="credentialInput.blur"
           :maxlength="4096"
           :placeholder="credentialPlaceholder"

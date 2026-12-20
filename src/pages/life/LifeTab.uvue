@@ -549,6 +549,8 @@ async function save() {
             ><LifeMenuIcon icon="lucide:search" color="#8b8f99" /><input
               v-model="editQuery"
               :adjust-position="searchInput.adjustPosition"
+              :always-embed="searchInput.alwaysEmbed"
+              @touchstart="searchInput.touch"
               @focus="searchInput.focus" @blur="searchInput.blur"
               class="life-input"
               :class="themeClass('life-ink')"
