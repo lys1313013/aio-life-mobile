@@ -238,21 +238,21 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
         await expect(option).toHaveCSS('border-top-width', spacing.hairline + 'px');
         await expect(option).toHaveCSS('border-top-color', selected ? selectedBorder : idleBorder);
         await expect(option).toHaveCSS('background-color', dark ? 'rgb(73, 75, 82)' : 'rgb(255, 255, 255)');
-        await expect(option).not.toHaveCSS('box-shadow', 'none');
+        await expect(option).toHaveCSS('box-shadow', 'none');
         await expect(option.locator('.season-label')).toHaveCSS('color', dark ? 'rgb(255, 255, 255)' : 'rgb(34, 35, 38)');
       }
-      // 按钮自身有阴影时，逐层检查表单内是否有容器在按钮底边截断阴影。
+      // 扁平按钮仍须完整显示，逐层检查底边是否被裁切。
       for (const name of ['适用季节冬', '已赠出']) {
-        const clippedBy = await button(name).evaluate((node, clearance) => {
-          const bottom = node.getBoundingClientRect().bottom + clearance;
+        const clippedBy = await button(name).evaluate(node => {
+          const bottom = node.getBoundingClientRect().bottom;
           for (let parent = node.parentElement; parent && !parent.classList.contains('page-state'); parent = parent.parentElement) {
             if (getComputedStyle(parent).overflowY !== 'visible' && parent.getBoundingClientRect().bottom < bottom) {
               return parent.className || parent.tagName;
             }
           }
           return null;
-        }, spacing.inline);
-        expect(clippedBy, name + ' 底部阴影被裁切').toBeNull();
+        });
+        expect(clippedBy, name + ' 底部被裁切').toBeNull();
       }
       const sizes = await Promise.all((await seasons.all()).map(option => option.boundingBox()));
       for (const box of sizes) {

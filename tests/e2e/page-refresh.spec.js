@@ -112,7 +112,7 @@ for (const width of [390, 820]) {
     const { calls, errors } = await fixtures(page);
     await page.goto('/#/pages/records/library?kind=read');
     const shelf = page.getByRole('group', { name: '在读', exact: true });
-    await expect(shelf.locator('.shelf-book')).toHaveCount(6);
+    await expect(shelf.locator('.shelf-book')).toHaveCount(width === 820 ? 8 : 6);
     await expect(shelf.locator('.shelf-count')).toHaveText('35本');
     await shelf.getByRole('button', { name: '查看全部在读记录' }).click();
     await expect(page).toHaveURL(/shelf=in_progress/);

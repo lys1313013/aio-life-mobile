@@ -233,6 +233,11 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await peakDay.click();
     const tooltip = chart.getByRole('status');
     await expect(tooltip).toHaveText('11月25日 · 4 小时 10 分');
+    // 逐柱延迟入场期间，连续两次测量可能都处于 scaleY(0)。
+    await chart.evaluate(root => Promise.all(
+      root.getAnimations({ subtree: true }).filter(animation => animation.animationName?.startsWith('bar-grow'))
+        .map(animation => animation.finished),
+    ));
     const peakBox = await stableBox(peak);
     const shortBox = await stableBox(short);
     expect(peakBox.height).toBeGreaterThan(shortBox.height);

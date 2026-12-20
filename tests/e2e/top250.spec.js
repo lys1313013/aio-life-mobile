@@ -75,6 +75,7 @@ for (const media of ['movie', 'read']) {
     });
     await page.goto('/#/pages/records/library?kind=' + media);
     await page.getByRole('button', { name: '查看豆瓣 Top250 第' + source.rank + '名' }).click();
+    const openFilter = page.getByRole('button', { name: '筛选', exact: true });
     const progress = verb + ' 50/250 ' + unit;
     await expect(page.getByRole('button', { name: progress })).toBeVisible();
     const origin = page.getByRole('button', { name: '第' + source.rank + '名，' + source.title });
@@ -100,11 +101,15 @@ for (const media of ['movie', 'read']) {
       await expect(datedRow.locator('.stamp-dark')).toHaveCount(theme === 'dark' ? 1 : 0);
       await expect(datedRow.locator('.stamp-date')).toHaveText(['2026', '11.18']);
       await expect(datedRow.locator('.work-title')).toHaveCSS('font-size', '14px');
+      const filterIcon = openFilter.locator('.category-icon-image img');
+      await expect(filterIcon).toBeVisible();
+      await expect.poll(() => filterIcon.evaluate(img =>
+        img.complete && img.naturalWidth ? atob(img.src.split(',')[1]) : '',
+      )).toContain(theme === 'dark' ? '#e2e4e9' : '#52525b');
       const textColor = theme === 'dark' ? 'rgb(238, 238, 238)' : 'rgb(39, 39, 42)';
       for (const text of [
         page.getByText(movie ? '豆瓣电影' : '豆瓣读书', { exact: true }),
         page.getByText(progress, { exact: true }),
-        page.getByText('筛选', { exact: true }),
         page.getByText('51–100', { exact: true }),
         datedRow.getByText(dated.title, { exact: true }),
       ]) {
@@ -134,7 +139,6 @@ for (const media of ['movie', 'read']) {
     await expect(page.locator('.ranking-body:visible .work')).toHaveCount(50);
     await expect(datedRow.locator('.stamp')).toContainText(verb);
     await page.getByRole('button', { name: '返回', exact: true }).last().click();
-    const openFilter = page.getByRole('button', { name: '筛选', exact: true });
     const filterDialog = page.getByRole('dialog', { name: '筛选', exact: true });
     const unfinishedSwitch = filterDialog.getByRole('switch', { name: '未标' + verb, exact: true });
     await openFilter.click();

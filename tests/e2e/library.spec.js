@@ -440,7 +440,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
       // 等进场遮罩撤下再操作，避免浏览器在过渡期间为点击目标滚动外层容器。
       await waitForMotion(page);
       const initialTabs = await stableBox(tabs);
-      expect(initialTabs.x).toBeCloseTo(spacing.page + Math.max(0, (width - spacing.contentMax) / 2), 0);
+      expect(initialTabs.x).toBeCloseTo(spacing.page - spacing.inline + Math.max(0, (width - spacing.contentMax) / 2), 0);
 
       await tabs.getByRole('button', { name: '已暂停，0 条', exact: true }).click();
       await expect(loading).toBeInViewport();

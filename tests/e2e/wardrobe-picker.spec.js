@@ -587,7 +587,7 @@ test('款式区连续上下滑动，跨组时左栏跟随，横滑和回拖不�
     await move('touchStart', .5, .85);
     for (const portion of [.14, .28, .42, .56]) await drag(portion);
     await expect.poll(async () => (await first.boundingBox()).y).toBeLessThan(panel.y - tileHeight);
-    const a = await first.boundingBox(), b = await second.boundingBox();
+    const a = await stableBox(first), b = await second.boundingBox();
     expect(b.x).toBeCloseTo(a.x, 0);
     expect(b.y).toBeCloseTo(a.y + a.height + spacing.inline, 0);
     expect(b.y).toBeGreaterThan(panel.y);
@@ -741,7 +741,8 @@ test('左栏可独立滚动，上下键可切换，窄屏和旋转后当前分�
   await accessory.press('End');
   await expectGroup(dialog, '特色服饰');
   await expect(last).toBeInViewport({ ratio: 1 });
-  await last.hover();
+  await stableBox(last);
+  await tabs.hover();
   await page.mouse.wheel(0, -firstBox.height * groups.length);
   await expect(first).toBeInViewport({ ratio: 1 });
   await expect(last).not.toBeInViewport();
