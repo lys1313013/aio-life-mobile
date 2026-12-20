@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import HorizontalScroll from '../../../components/HorizontalScroll.uvue'
-defineProps<{ featured: boolean }>()
+defineProps<{ featured: boolean; trackStyle: Record<string, string | number> }>()
 </script>
 
 <template>
   <HorizontalScroll v-if="featured" class="shelf-scroll" label="在读书架">
-    <view class="shelf-featured"><slot /></view>
+    <view class="shelf-featured" :style="trackStyle"><slot /></view>
   </HorizontalScroll>
   <view v-else class="shelf-grid"><slot /></view>
 </template>
@@ -13,8 +13,7 @@ defineProps<{ featured: boolean }>()
 <style scoped lang="scss">
 @use '../../../styles/spacing-tokens' as *;
 .shelf-grid { flex-direction: column; }
-// 宽屏沿用单本 156px 的上限，滚动窗口始终只放三本和两道间隔。
-.shelf-scroll { width: 100%; max-width: 156px * 3 + $space-inline * 2; }
+.shelf-scroll { width: 100%; }
 // 内层 view 默认裁切溢出内容，需让 scroll-view 接收整行的滚动宽度。
 .shelf-featured { display: flex; flex-direction: row; flex-wrap: nowrap; gap: $space-inline; overflow: visible; }
 /* #ifdef WEB */

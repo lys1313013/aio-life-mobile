@@ -341,7 +341,7 @@ for (const kind of ['movie', 'read'])
     expect(query.get('page')).toBe('1');
     expect(query.get('title')).toBe('模拟搜索');
     expect(query.get('type')).toBe(kind === 'movie' ? '1' : null);
-    expect(query.get('pageSize')).toBe(kind === 'movie' ? '30' : '7');
+    expect(query.get('pageSize')).toBe(kind === 'movie' ? '30' : '11');
     expect(query.getAll('statuses')).toEqual(['in_progress']);
     expect(query.get('rankingListId')).toBe('12');
     await expect(page.locator('[role="dialog"][aria-label="筛选"]')).toHaveCount(0);
@@ -361,7 +361,8 @@ for (const kind of ['movie', 'read'])
     expect(clearedQuery.get('title')).toBe('模拟搜索');
     expect(clearedQuery.has('type')).toBe(false);
     expect(clearedQuery.getAll('statuses')).toHaveLength(1);
-    expect(clearedQuery.get('pageSize')).toBe(kind === 'read' ? '7' : '30');
+    const readSize = clearedQuery.get('statuses') === 'in_progress' ? '11' : '7';
+    expect(clearedQuery.get('pageSize')).toBe(kind === 'read' ? readSize : '30');
     expect(clearedQuery.has('rankingListId')).toBe(false);
     await expect(sheet).toBeHidden();
     await expect(filter).not.toHaveAttribute('aria-description', '已启用筛选');

@@ -7,11 +7,12 @@ import AppIcon from '../../../components/AppIcon.uvue'
 import ContentSkeleton from '../../../components/ContentSkeleton.uvue'
 import ImagePlaceholder from '../../../components/ImagePlaceholder.uvue'
 import { isDark } from '../../../services/theme.ts'
+import { appScrollColumns } from '../../../services/app-layout.ts'
 import spacing from '../../../styles/spacing.json'
 
 const props = defineProps<{
   label: string; status: string; items: any[]; total: number | null;
-  overview: boolean; hasMore?: boolean; loading?: boolean
+  overview: boolean; featuredColumns: number; hasMore?: boolean; loading?: boolean
 }>()
 const emit = defineEmits(['open', 'all'])
 const featured = computed(() => props.overview && props.status === 'in_progress')
@@ -21,6 +22,7 @@ const listCoverHeight = 72
 const coverStyle = computed(() => featured.value || timeline.value ? {} : { height: listCoverHeight + 'px' })
 const placeholders = computed(() => {
   if (!props.loading) return 0
+  if (featured.value) return props.featuredColumns
   if (props.overview) return timeline.value ? 6 : 3
   const available = uni.getWindowInfo().windowHeight - spacing.controlMin * 2 - spacing.page - spacing.inline
   return Math.max(1, Math.ceil(available / (listCoverHeight + spacing.detail * 2)))
@@ -29,6 +31,13 @@ const placeholders = computed(() => {
 const books = computed(() => placeholders.value
   ? Array.from({ length: placeholders.value }, (_, index) => ({ id: 'placeholder-' + index }))
   : props.items)
+const columns = computed(() => {
+  if (!featured.value) return { track: {}, cell: {} }
+  const count = props.featuredColumns
+  const { track, cell } = appScrollColumns(books.value.length, count, 'inline')
+  const width = `calc((100% - ${spacing.inline * (count - 1)}px) / ${count})`
+  return { track, cell: { width, ...cell } }
+})
 function finishedDate(date: string) {
   return Number(date.slice(5, 7)) + '月' + Number(date.slice(8, 10)) + '日'
 }
@@ -51,8 +60,8 @@ function rankingDescription(rankings: Array<{ name: string; rank: number | null 
         <AppIcon name="ant-design:right-outlined" :size="14" />
       </button>
     </view>
-    <ReadingShelfTrack :featured="featured">
-      <view v-for="book in books" :key="book.id" class="shelf-book"
+    <ReadingShelfTrack :featured="featured" :track-style="columns.track">
+      <view v-for="book in books" :key="book.id" class="shelf-book" :style="columns.cell"
         :class="{ 'shelf-feature': featured, 'shelf-row': !featured }" @click="!loading && emit('open', book)">
         <template v-if="timeline">
           <view class="shelf-date-slot">
@@ -111,9 +120,9 @@ function rankingDescription(rankings: Array<{ name: string; rank: number | null 
 }
 .shelf-more-label { @include type-style('label'); color: $text-secondary-light; }
 .shelf-book { min-width: 0; align-items: center; }
-.shelf-feature { flex-shrink: 0; width: calc((100% - #{$space-inline * 2}) / 3); gap: $space-inline; }
+.shelf-feature { flex-shrink: 0; gap: $space-inline; }
 .shelf-row { flex-direction: row; gap: $space-section; }
-// 封面统一 3:4。宽屏限制单本宽度，避免三本书占满整屏。
+// 封面统一 3:4。
 .shelf-cover { width: 54px; margin: $space-detail 0; flex-shrink: 0; position: relative; border-radius: 4px; overflow: hidden; }
 .shelf-large-cover { width: 88%; height: 0; margin: 0; padding-top: 88% * math.div(4, 3); border-radius: 6px; }
 .shelf-small-cover { width: 45px; height: 60px; }

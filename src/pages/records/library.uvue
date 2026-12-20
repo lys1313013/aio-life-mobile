@@ -6,6 +6,7 @@ import ReadingShelf from './components/ReadingShelf.uvue';
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { readPageTotal, mergePageItems, hasMorePageItems } from '../../services/pagination.ts';
 import { usePageRefresh } from '../../services/page-refresh.ts'
+import { useWindowResize } from '../../services/window-resize.ts';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import AppIcon from '../../components/AppIcon.uvue'
@@ -90,14 +91,28 @@ const readingGroups = [
   { status: 'not_started', label: '想读' }, { status: 'on_hold', label: '搁置' },
 ];
 const previewSize = 6;
-type ReadingGroup = { status: string; label: string; items: any[]; total: number | null; hasMore: boolean };
+// 按 MobilePage 内容宽度排整列，单本至少 84px，封面和书名共用列宽。
+function shelfCapacity(width: number) {
+  const available = Math.min(width, spacing.contentMax) - spacing.page * 2;
+  return Math.max(1, Math.floor((available + spacing.inline) / (84 + spacing.inline)));
+}
+const featuredColumns = ref(shelfCapacity(uni.getWindowInfo().windowWidth));
+useWindowResize(() => { featuredColumns.value = shelfCapacity(uni.getWindowInfo().windowWidth); });
+function previewLimit(status: string, columns: number) {
+  // 窄屏保留原有的横滑预览，宽屏至少铺满一行。
+  return status === 'in_progress' ? Math.max(previewSize, columns) : previewSize;
+}
+type ReadingGroup = { status: string; label: string; items: any[]; total: number | null };
 const previews = ref<ReadingGroup[]>([]);
 const activeShelf = ref<(typeof readingGroups)[number]>();
 const overview = computed(() => kind.value === 'read' && !activeShelf.value);
-const readingShelves = computed<ReadingGroup[]>(() => activeShelf.value ? [{
+const readingShelves = computed(() => activeShelf.value ? [{
   ...activeShelf.value,
   items: readList.value.rows, total: readList.value.total, hasMore: false,
-}] : previews.value);
+}] : previews.value.map(group => {
+  const limit = previewLimit(group.status, featuredColumns.value);
+  return { ...group, items: group.items.slice(0, limit), hasMore: (group.total ?? group.items.length) > limit };
+}));
 const listKey = computed(() => JSON.stringify([kind.value, keyword.value, movieType.value, activeShelf.value?.status, rankingId.value]));
 const filtersOpen = ref(false);
 const defaultFilters = { type: 0, ranking: 0 };
@@ -240,13 +255,11 @@ function openShelf(status: string) {
   uni.navigateTo({ url });
 }
 async function fetchPreviews(filters: Record<string, any>) {
-  // 多取一本，在服务端未提供 total 时也能判断是否需要“查看全部”。
+  // 在读预取到最宽一行，旋转屏幕时无需重查。多取一本用于 total 为空时判断“查看全部”。
   const groups = await Promise.all(readingGroups.map(async group => {
-    const data = await fetchLibrary('read', { ...filters, statuses: [group.status], page: 1, pageSize: previewSize + 1 });
-    const count = readPageTotal(data.total);
-    const items = mergePageItems([], data.items);
-    return { ...group, items: items.slice(0, previewSize), total: count,
-      hasMore: (count ?? items.length) > previewSize };
+    const limit = previewLimit(group.status, shelfCapacity(spacing.contentMax));
+    const data = await fetchLibrary('read', { ...filters, statuses: [group.status], page: 1, pageSize: limit + 1 });
+    return { ...group, items: mergePageItems([], data.items), total: readPageTotal(data.total) };
   }));
   return groups.filter(group => group.items.length > 0);
 }
@@ -571,13 +584,13 @@ async function submitImport() {
           <template #loading>
             <view class="ui-gap-md">
               <ReadingShelf v-for="group in (overview ? readingGroups.slice(0, 3) : readingShelves)" :key="group.status"
-                :status="group.status" :label="group.label" :items="[]" :total="null" :overview="overview" loading />
+                :status="group.status" :label="group.label" :items="[]" :total="null" :overview="overview" :featured-columns="featuredColumns" loading />
             </view>
           </template>
           <view class="ui-gap-md">
             <ReadingShelf v-for="group in readingShelves" v-show="group.items.length > 0" :key="group.status"
               :status="group.status" :label="group.label" :items="group.items" :total="group.total"
-              :overview="overview" :has-more="group.hasMore" @open="open" @all="openShelf(group.status)" />
+              :overview="overview" :featured-columns="featuredColumns" :has-more="group.hasMore" @open="open" @all="openShelf(group.status)" />
           </view>
         </PageState>
         <LoadMore v-if="!overview" :error="readList.moreError" :loading="readList.loadingMore"
