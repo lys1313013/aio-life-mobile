@@ -16,10 +16,11 @@ async function prepareEditor(page, theme) {
   }, theme);
 }
 
+const exerciseCategories = response([{ id: '2', name: '运动', color: '#3fb27f' }]);
 const editorMocks = {
   'GET /api/auth/secondary-lock/menus': response([]),
   'GET /api/menu/visuals': response({ menus: [], cards: {}, bindingRequiredPaths: [] }),
-  'GET /api/timeTrackerCategory/list': response([{ id: '2', name: '运动', color: '#3fb27f' }]),
+  'GET /api/timeTrackerCategory/list': exerciseCategories,
   'GET /api/timeRecord/relateTypes': response([]),
   'GET /api/userDictType/getByDictType': response({ dictDetailList: [{ id: typeId, dictLabel: '俯卧撑' }] }),
 };
@@ -98,6 +99,7 @@ for (const selectFirst of [true, false]) {
     let saved;
     apiMock({
       ...editorMocks,
+      'GET /api/timeTrackerCategory/all': exerciseCategories,
       'GET /api/timeRecord/recommendNext': response({
         recommend: { startMinute: 660, endMinute: 730, categoryId: '' }, records: [],
       }),

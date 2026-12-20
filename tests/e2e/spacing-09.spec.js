@@ -26,11 +26,18 @@ for(const route of ['index','income','expense','import','cards'])for(const [widt
      await page.locator('.ledger-body').first().click();
    } else await page.getByRole('button', { name: action, exact: true }).first().click();
    const editingPage = route === 'expense' || route === 'cards';
-   const editor = editingPage ? page.locator('.record-edit-page') : page.getByRole('dialog').last();
+   const editor = editingPage ? page.locator('.record-edit-page')
+     : page.getByRole('dialog', { name: route === 'income' ? '编辑收入' : '导入记录', exact: true });
    await expect(editor).toBeVisible();
    await waitForMotion(page);
    await shot(action + '-top');
-   await editor.locator('.uni-scroll-view').evaluateAll(nodes => nodes.forEach(n => n.scrollTop = n.scrollHeight));
+   // evaluateAll 在页面环境重查角色，会把没有 type 的 uni-input 当作原生 INPUT。
+   const scrollCount = await editor.evaluate(root => {
+     const nodes = root.querySelectorAll('.uni-scroll-view');
+     nodes.forEach(node => { node.scrollTop = node.scrollHeight; });
+     return nodes.length;
+   });
+   expect(scrollCount).toBeGreaterThan(0);
    await shot(action + '-bottom');
    if (editingPage) await editor.getByRole('button', { name: '取消', exact: true }).click();
    else await close(page);

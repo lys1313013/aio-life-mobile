@@ -65,11 +65,14 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const picker = page.getByRole('dialog', { name: '选择运动', exact: true });
     await type.tap();
     const search = picker.getByRole('textbox', { name: '搜索运动' });
-    const title = picker.getByText('分类', { exact: true });
+    // 用标题行盒核对居中，内部 span 的字形高度随系统字体变化。
+    const title = picker.locator('.picker-title');
     const close = picker.getByRole('button', { name: '关闭', exact: true });
     await expect(title).toBeVisible();
+    await expect(title).toHaveText('分类');
     await expect(title).toHaveCSS('font-size', roles.title.size + 'px');
     await expect(title).toHaveCSS('font-weight', String(roles.title.weight));
+    await expect(title).toHaveCSS('line-height', roles.title.lineHeight + 'px');
     await expect(close.locator('.glass-lens')).toBeVisible();
     await waitForMotion(page);
     const bar = picker.locator('.picker-search');
