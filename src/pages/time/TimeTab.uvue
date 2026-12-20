@@ -574,21 +574,10 @@ function closeEditor() {
   width: $space-controlMin;
   height: $space-compactRowMin;
   @include tab.motion;
-  /* #ifdef WEB || MP-WEIXIN */
   @include tab.selection;
-  /* #endif */
-  /* #ifdef APP */
-  border-radius: $space-controlMin;
-  background-color: rgba(255, 255, 255, .68);
-  /* #endif */
 }
 .segment-lens-dark {
-  /* #ifdef WEB || MP-WEIXIN */
   @include tab.selection(true);
-  /* #endif */
-  /* #ifdef APP */
-  background-color: rgba(255, 255, 255, .16);
-  /* #endif */
 }
 .segment-second { transform: translateX($space-controlMin); }
 .segment-third { transform: translateX(2 * $space-controlMin); }

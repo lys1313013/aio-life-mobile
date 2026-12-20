@@ -119,6 +119,7 @@ for (const kind of ['movie', 'read'])
           expect(tabBox.height).toBeGreaterThanOrEqual(spacing.controlMin);
           expect(glass.height).toBe(spacing.compactRowMin + 2 * spacing.detail);
           expect(glass.x).toBeCloseTo(tabBox.x, 0);
+          expect(glass.x).toBeCloseTo((width - Math.min(width, spacing.contentMax)) / 2 + spacing.page, 0);
           expect(glass.y + glass.height / 2).toBeCloseTo(tabBox.y + tabBox.height / 2, 0);
           expect(glass.x + glass.width).toBeLessThanOrEqual(width - spacing.page);
           expect(lens.x).toBeCloseTo(tabBox.x + spacing.detail, 0);

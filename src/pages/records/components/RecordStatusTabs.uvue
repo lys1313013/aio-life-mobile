@@ -80,5 +80,11 @@ onUnmounted(() => release?.());
 
 <style scoped lang="scss">
 @use '../../../styles/spacing-tokens' as *;
-.record-status-tabs { width: 100%; margin-bottom: $space-section; overflow: visible; }
+// 玻璃标签轨道两侧各留了投影空间，可见胶囊与下方列表共用页面边缘。
+.record-status-tabs {
+  margin-left: -$space-inline;
+  margin-right: -$space-inline;
+  margin-bottom: $space-section;
+  overflow: visible;
+}
 </style>
