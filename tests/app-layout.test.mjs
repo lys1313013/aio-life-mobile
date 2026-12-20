@@ -73,6 +73,17 @@ test('App 网格随窗口变化、整行摘要在平板恢复等宽，账本保�
   assert.equal(layout.appGridCell(3, 5, 2, 'section', columns).marginBottom, '0px');
   m.windowInfo.windowWidth = 1440; m.resize();
   assert.equal(layout.appGridCell(3, 5, 2, 'section', columns).width, `calc((100% - ${spacing.section * 3}px) / 4)`);
+  for (const [width, count] of [[320, 3], [400, 3], [640, 4], [768, 5], [1440, 7]]) {
+    m.windowInfo.windowWidth = width;
+    m.resize();
+    const cells = Array.from({ length: count }, (_, i) =>
+      layout.appGridCell(i, count, 3, 'section', [[640, 4], [768, 5], [1200, 7]], 'page'));
+    const widths = cells.map(cell => parseFloat(cell.width));
+    assert.ok(widths.every(Number.isInteger));
+    assert.ok(Math.max(...widths) - Math.min(...widths) <= 1);
+    assert.equal(cells.reduce((sum, cell) => sum + parseFloat(cell.width) + parseFloat(cell.marginRight), 0),
+      Math.min(width, spacing.contentMax) - spacing.page * 2);
+  }
   assert.deepEqual(layout.appViewport(.6), { height: '480px' });
   m.isDark.value = true;
   assert.equal(m.appButtonTextColor().color, '#ffffff');

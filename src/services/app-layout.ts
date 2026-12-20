@@ -46,13 +46,20 @@ export function useAppLayout() {
     columns = gridColumns(columns, breakpoints, full)
     return { ...gridColumn(columns, gap), marginBottom: `${gap}px` }
   }
-  function appGridCell(index: number, length: number, columns: number, gapToken: keyof typeof spacing, breakpoints: number[][] = []) {
+  function appGridCell(index: number, length: number, columns: number, gapToken: keyof typeof spacing, breakpoints: number[][] = [], container: 'parent' | 'page' = 'parent') {
     if (!app) return {}
     columns = gridColumns(columns, breakpoints)
     const gap = spacing[gapToken]
     const column = index % columns
+    const cell = gridColumn(columns, gap)
+    // 页面等宽网格按列边界取整，避免 Vapor 把分数列宽累加后将末列挤到下一行。
+    if (container === 'page' && size.value.windowWidth > 0) {
+      const available = Math.floor(Math.min(size.value.windowWidth, spacing.contentMax)) - 2 * spacing.page - (columns - 1) * gap
+      const width = Math.round((column + 1) * available / columns) - Math.round(column * available / columns)
+      cell.width = Math.max(0, width) + 'px'
+    }
     return {
-      ...gridColumn(columns, gap),
+      ...cell,
       marginRight: column < columns - 1 ? `${gap}px` : '0px',
       marginBottom: index - column + columns < length ? `${gap}px` : '0px',
     }
