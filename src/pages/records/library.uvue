@@ -13,6 +13,7 @@ import AppIcon from '../../components/AppIcon.uvue'
 import { computed, onUnmounted, ref, shallowRef } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
+import { useAppLayout } from '../../services/app-layout.ts';
 import spacing from '../../styles/spacing.json';
 import PageSearch from '../../components/PageSearch.uvue';
 import RecordStatusTabs from './components/RecordStatusTabs.uvue';
@@ -53,6 +54,11 @@ const movieStatuses = [
   { status: 'on_hold', label: '已暂停' },
 ];
 const libraryPageSize = 30;
+const { appGridCell } = useAppLayout();
+const movieGridBreakpoints = [[640, 4], [768, 5], [1200, 7]];
+function movieSkeletonCount(count: number | null) {
+  return Math.min(count ?? 9, libraryPageSize);
+}
 function createList() {
   return {
     rows: [] as any[], page: 1, total: null as number | null, loaded: false, ended: false, revision: 0,
@@ -534,13 +540,15 @@ async function submitImport() {
                   <LoadingIndicator compact label="正在加载观影记录" />
                 </view>
                 <view v-else class="library-grid ui-gap-md ui-section" role="status" aria-label="正在加载观影记录">
-                  <view v-for="n in Math.min(moviePage.count ?? 9, libraryPageSize)" :key="n" class="library-card" aria-hidden="true">
+                  <view v-for="(n, index) in movieSkeletonCount(moviePage.count)" :key="n" class="library-card" aria-hidden="true"
+                    :style="appGridCell(index, movieSkeletonCount(moviePage.count), 3, 'section', movieGridBreakpoints)">
                     <view class="library-poster"><ContentSkeleton variant="cover" /></view>
                   </view>
                 </view>
               </template>
               <view v-if="moviePage.rows.length" class="library-grid ui-gap-md ui-section">
-                <view v-for="item in moviePage.rows" :key="item.id" class="library-card ui-gap-sm">
+                <view v-for="(item, index) in moviePage.rows" :key="item.id" class="library-card ui-gap-sm"
+                  :style="appGridCell(index, moviePage.rows.length, 3, 'section', movieGridBreakpoints)">
                   <view
                     class="library-poster"
                     role="button"
@@ -763,7 +771,9 @@ async function submitImport() {
   justify-content: center;
 }
 .library-card {
+  /* #ifndef APP */
   width: calc((100% - #{$space-section * 2}) / 3);
+  /* #endif */
 
   box-sizing: border-box;
   min-width: 0;
@@ -796,6 +806,7 @@ async function submitImport() {
 .library-filter-option:focus-visible { outline: 2px solid #93b4fc; outline-offset: -2px; }
 .library-poster:focus-visible { outline: 2px solid #427bea; outline-offset: $space-micro; }
 /* #endif */
+/* #ifndef APP */
 @media (min-width: 640px) {
   .library-card {
     width: calc((100% - #{$space-section * 3}) / 4);
@@ -811,6 +822,7 @@ async function submitImport() {
     width: calc((100% - #{$space-section * 6}) / 7);
   }
 }
+/* #endif */
 .library-content {
   @include type-style('body');
 
