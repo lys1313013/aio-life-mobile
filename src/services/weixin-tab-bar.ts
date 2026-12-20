@@ -1,5 +1,5 @@
 import tabs from './tab-bar.generated.json'
-// #ifdef MP-WEIXIN
+// #ifdef MP-WEIXIN || APP-ANDROID
 import { ref } from 'vue'
 
 const readyTabs = new Set<string>()

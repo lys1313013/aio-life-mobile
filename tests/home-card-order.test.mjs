@@ -49,7 +49,7 @@ test('不等高多列卡片按实际二维区域命中，边缘落点可找最�
   assert.equal(closestCard(rects, 100, 600), 'section.reading')
   assert.equal(closestCard(rects, 500, 170), 'section.goal')
 })
-async function harness(web, rows = rects, weixin = false) {
+async function harness(web, rows = rects, weixin = false, floating = web || weixin) {
   let controller = await readFile(new URL('../src/pages/home/services/use-home-card-order.ts', import.meta.url), 'utf8')
   controller = controller.replace(/import[^\n]+\n/g, '')
     .replace(/\/\/ #ifdef WEB\n([\s\S]*?)\/\/ #endif/g, (_, code) => web ? code : '')
@@ -67,7 +67,7 @@ async function harness(web, rows = rects, weixin = false) {
     uni: { vibrateShort() {}, createSelectorQuery: () => ({ in() { return this }, select() { return this }, selectAll(selector) { selectors.push(selector); return this }, boundingClientRect() { return this }, exec(fn) { measure = fn } }) },
   }
   const create = new Function(...Object.keys(fixture), js + '\nreturn useHomeCardOrder')(...Object.values(fixture))
-  const order = create({ bottomInset: () => web || weixin ? spacing.tabBarHeight : 0, rows: () => rows.map(rect => ({ cardKey: rect.key })), disabled: () => disabled, signature: () => version, save: async (group, keys) => saves.push({ group, keys }), openActions: key => actions.push(key) })
+  const order = create({ bottomInset: () => floating ? spacing.tabBarHeight : 0, rows: () => rows.map(rect => ({ cardKey: rect.key })), disabled: () => disabled, signature: () => version, save: async (group, keys) => saves.push({ group, keys }), openActions: key => actions.push(key) })
   const point = (x, y) => ({ touches: [{ clientX: x, clientY: y }], preventDefault() {}, stopPropagation() {} })
   function measured() { measure([{ top: 0, bottom: 700, height: 700 }, { height: 1500 }, rows.map(rect => ({ ...rect, id: 'home-order-' + rect.key }))]) }
   function held() { for (const [id, fn] of timers) { timers.delete(id); fn() } }
@@ -81,13 +81,13 @@ test('微信从首页跨组件测量卡片，H5 保持普通选择器', async ()
   assert.deepEqual(weixin.selectors, ['.dashboard-content >>> .home-order-section'])
   assert.deepEqual(web.selectors, ['.home-order-section'])
 })
-test('整卡拖动到悬浮底栏上沿就能滚动，App 按原生页面下沿计算', async () => {
-  for (const [web, weixin] of [[true, false], [false, true], [false, false]]) {
-    const h = await harness(web, rects, weixin)
+test('整卡拖动到悬浮底栏上沿就能滚动，App 回退原生底栏时使用页面下沿', async () => {
+  for (const [web, weixin, floating] of [[true, false, true], [false, true, true], [false, false, true], [false, false, false]]) {
+    const h = await harness(web, rects, weixin, floating)
     h.begin()
     h.order.move(h.point(100, 620))
     for (const fn of h.intervals.values()) fn()
-    assert.equal(h.order.scrollTop.value, web || weixin ? 8 : 0)
+    assert.equal(h.order.scrollTop.value, floating ? 8 : 0)
     h.order.cancel()
   }
 })

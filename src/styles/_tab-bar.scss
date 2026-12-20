@@ -3,10 +3,6 @@
 @use './theme-tokens' as *;
 @use './typography' as *;
 
-$min-width: $space-tabBarMax * .75;
-$width-ratio: .8;
-$compact-x: .85;
-
 // 与 navigation-layout.ts 的 tabBarHeight 一致，手机横屏仍用小尺寸。
 @mixin tablet {
   @media (min-width: $space-tabBarTabletMinSide) and (min-height: $space-tabBarTabletMinSide) and (max-width: $space-tabBarTabletMaxWidth) {
@@ -64,8 +60,8 @@ $compact-x: .85;
   flex-direction: row;
   align-items: stretch;
   box-sizing: border-box;
-  width: $width-ratio * 100%;
-  min-width: $min-width;
+  width: $space-tabBarWidthRatio * 100%;
+  min-width: $space-tabBarMin;
   max-width: $space-tabBarMax;
   height: $space-tabBarHeight - $space-tabBarBottom;
   padding: $space-micro $space-detail;
@@ -96,17 +92,17 @@ $compact-x: .85;
 }
 
 @mixin compact {
-  --aio-tab-x: #{$compact-x};
+  --aio-tab-x: #{$space-tabBarCompactRatio};
   @include compact-size($space-tabBarHeight, $space-tabBarCompactHeight, $space-tabBarIcon, $space-tabBarCompactIcon, 'navigation-tab');
   @include tablet {
     @include compact-size($space-tabBarTabletHeight, $space-tabBarTabletCompactHeight, $space-tabBarTabletIcon, $space-tabBarTabletCompactIcon, 'label-strong');
   }
 
   // 窄屏按最小宽度与可用宽度之比收缩。不能相除两个长度的内核按小屏宽度保守收缩。
-  @media (max-width: math.div($min-width, $width-ratio * $compact-x)) {
-    --aio-tab-x: #{math.div($min-width, $space-tabBarMax * $width-ratio)};
+  @media (max-width: math.div($space-tabBarMin, $space-tabBarWidthRatio * $space-tabBarCompactRatio)) {
+    --aio-tab-x: #{math.div($space-tabBarMin, $space-tabBarMax * $space-tabBarWidthRatio)};
     @supports (transform: scaleX(calc(1px / 1vw))) {
-      --aio-tab-x: clamp(#{$compact-x}, calc(#{$min-width} / #{$width-ratio * 100vw}), 1);
+      --aio-tab-x: clamp(#{$space-tabBarCompactRatio}, calc(#{$space-tabBarMin} / #{$space-tabBarWidthRatio * 100vw}), 1);
     }
   }
 }

@@ -4,6 +4,9 @@ import tabs from '../services/tab-bar.generated.json'
 import colors from '../theme.json'
 import { isDark, tabIconPath, themeClass } from '../services/theme.ts'
 import { useTabNavigation } from '../services/weixin-tab-bar.ts'
+// #ifdef APP-ANDROID
+import { useAndroidTabBar } from '../services/android-tab-bar.ts'
+// #endif
 const props = defineProps<{ pagePath: string }>()
 const compact = inject('tabCompact', ref(false))
 const slideOffset = inject('tabSlideOffset', ref(0))
@@ -11,19 +14,52 @@ const slideOffset = inject('tabSlideOffset', ref(0))
 const activeIndex = computed(() => tabs.findIndex(item => item.pagePath === props.pagePath))
 const palette = computed(() => isDark.value ? colors.dark : colors.light)
 const { switching, switchTab } = useTabNavigation(props.pagePath)
+// #ifdef APP-ANDROID
+const { layout } = useAndroidTabBar()
+// #endif
+const frame = computed(() => {
+  // #ifdef APP-ANDROID
+  return layout.value.frame
+  // #endif
+  return {}
+})
+const iconSize = computed(() => {
+  // #ifdef APP-ANDROID
+  return layout.value.icon
+  // #endif
+  return {}
+})
+const tablet = computed(() => {
+  // #ifdef APP-ANDROID
+  return layout.value.tablet
+  // #endif
+  return false
+})
+const position = computed(() => ({
+  width: 100 / tabs.length + '%', left: activeIndex.value * 100 / tabs.length + '%',
+  // #ifdef MP-WEIXIN
+  '--aio-tab-from': slideOffset.value * 100 + '%',
+  // #endif
+}))
+const slideClass = computed(() => {
+  if (!slideOffset.value) return ''
+  // #ifdef APP-ANDROID
+  return 'page-tab-from-' + slideOffset.value
+  // #endif
+  return 'page-tab-slide'
+})
 </script>
 <template>
-  <view class="page-tab-bar" role="navigation" aria-label="底部导航">
+  <view class="page-tab-bar" role="navigation" aria-label="底部导航" :style="frame">
     <view class="page-tab-row" :class="[themeClass('page-tab-row'), { 'page-tab-compact': compact }]">
       <view class="page-tab-track" aria-hidden="true">
-        <view class="page-tab-position" :class="{ 'page-tab-slide': slideOffset !== 0 }"
-          :style="{ width: 100 / tabs.length + '%', left: activeIndex * 100 / tabs.length + '%', '--aio-tab-from': slideOffset * 100 + '%' }">
+        <view class="page-tab-position" :class="slideClass" :style="position">
           <view class="page-tab-selection" :class="themeClass('page-tab-selection')" />
         </view>
       </view>
       <view v-for="(item, index) in tabs" :key="item.pagePath" class="page-tab-item" role="button" aria-role="button" :aria-label="item.text" :aria-disabled="switching" :aria-current="item.pagePath === pagePath ? 'page' : false" @click="switchTab(index)">
-        <image class="page-tab-icon" :src="'/' + tabIconPath(index === activeIndex ? item.selectedIconPath : item.iconPath, isDark)" mode="aspectFit" />
-        <text class="page-tab-label" :style="{ color: index === activeIndex ? palette.tabSelectedColor : palette.tabColor }">{{ item.text }}</text>
+        <image class="page-tab-icon" :style="iconSize" :src="'/' + tabIconPath(index === activeIndex ? item.selectedIconPath : item.iconPath, isDark)" mode="aspectFit" />
+        <text class="page-tab-label" :class="{ 'page-tab-label-tablet': tablet }" :style="{ color: index === activeIndex ? palette.tabSelectedColor : palette.tabColor }">{{ item.text }}</text>
       </view>
     </view>
   </view>
@@ -31,6 +67,8 @@ const { switching, switchTab } = useTabNavigation(props.pagePath)
 <style scoped lang="scss">
 @use '../styles/spacing-tokens' as *;
 @use '../styles/tab-bar' as tab;
+@use '../styles/typography' as *;
+/* #ifdef MP-WEIXIN */
 // 处于正常文档流：弹窗开关不影响占位，整屏遮罩自然覆盖菜单与安全区。
 .page-tab-bar {
   display: flex;
@@ -50,8 +88,30 @@ const { switching, switchTab } = useTabNavigation(props.pagePath)
   pointer-events: auto;
   @include tab.row;
 }
-.page-tab-row-dark { @include tab.surface(true); }
 .page-tab-compact { @include tab.compact; }
+/* #endif */
+/* #ifdef APP-ANDROID */
+// 只让可见胶囊接收触摸，四周的列表仍然可以滚动。
+.page-tab-bar {
+  position: absolute;
+  z-index: 90;
+  // 按页面的实际宽度居中，显示密度变化时不依赖旧窗口的左坐标。
+  align-self: center;
+  max-width: calc(100% - #{$space-page * 2});
+  overflow: visible;
+  transition: width 340ms ease-out, height 340ms ease-out;
+}
+.page-tab-row {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  flex-direction: row;
+  padding: $space-micro $space-detail;
+  border-radius: $space-tabBarHeight;
+  @include tab.surface;
+}
+/* #endif */
+.page-tab-row-dark { @include tab.surface(true); }
 // 选中背景位于图文下方，独立于按钮以保留阴影。
 .page-tab-track {
   position: absolute;
@@ -69,18 +129,39 @@ const { switching, switchTab } = useTabNavigation(props.pagePath)
   overflow: visible;
 }
 // 用一整格的宽度计算位移，收放和平板布局下都与按钮中心对齐。
+/* #ifdef MP-WEIXIN */
 .page-tab-slide { animation: page-tab-arrive 320ms cubic-bezier(.22, .86, .28, 1.08); }
 @keyframes page-tab-arrive {
   from { transform: translateX(var(--aio-tab-from)); }
   to { transform: translateX(0); }
 }
+/* #endif */
+/* #ifdef APP-ANDROID */
+// 原生关键帧不能读取 CSS 自定义属性。四个入口最多跨过三格。
+@for $from from -3 through 3 {
+  @if $from != 0 {
+    .page-tab-from-#{$from} { animation: arrive-#{$from} 320ms cubic-bezier(.22, .86, .28, 1.08) forwards; }
+    @keyframes arrive-#{$from} {
+      from { transform: translateX($from * 100%); }
+      to { transform: translateX(0); }
+    }
+  }
+}
+/* #endif */
 .page-tab-selection { position: absolute; top: $space-tight; bottom: $space-tight; left: $space-detail; right: $space-detail; @include tab.selection; }
 .page-tab-selection-dark { @include tab.selection(true); }
 .page-tab-item { position: relative; z-index: 1; display: flex; flex: 1; min-height: $space-controlMin; align-items: center; justify-content: center; flex-direction: column; }
+/* #ifdef APP-ANDROID */
+.page-tab-icon { transition: width 340ms ease-out, height 340ms ease-out; }
+.page-tab-label { margin-top: $space-micro; @include type-style('navigation-tab'); }
+.page-tab-label-tablet { @include type-style('label-strong'); }
+/* #endif */
+/* #ifdef MP-WEIXIN */
 .page-tab-icon { position: relative; display: block; @include tab.icon; }
 .page-tab-label { position: relative; margin-top: $space-micro; @include tab.label; }
 @media (prefers-reduced-motion: reduce) {
   .page-tab-slide { animation: none; }
   .page-tab-row, .page-tab-icon, .page-tab-label { transition: none; }
 }
+/* #endif */
 </style>

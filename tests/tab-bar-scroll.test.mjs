@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { transformSync } from 'esbuild'
-import { nextTick, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 
 const require = createRequire(import.meta.url)
 const { preprocess } = require('@dcloudio/uni-cli-shared/lib/preprocess')
@@ -11,13 +11,84 @@ const { initScopedPreContext } = require('@dcloudio/uni-cli-shared/dist/preproce
 const spacing = require('../src/styles/spacing.json')
 const source = readFileSync('src/services/tab-bar-scroll.ts', 'utf8')
 const layout = readFileSync('src/services/navigation-layout.ts', 'utf8')
-const { weixinTabSafeBottom, tabBarHeight } = await import('data:text/javascript;base64,' + Buffer.from(layout).toString('base64'))
+const { weixinTabSafeBottom, weixinWindowBottom, tabBarHeight } = await import('data:text/javascript;base64,' + Buffer.from(layout).toString('base64'))
 
 function compile(platform) {
-  const context = initScopedPreContext(platform, {}, undefined, true).preUVueContext
+  const context = platform === 'android' ? initScopedPreContext('app', {}, 'app-android', true).preUVueContext
+    : initScopedPreContext(platform, {}, undefined, true).preUVueContext
   const code = preprocess(source, context, { type: 'js' }).replace(/^import .*\n/gm, '').replace(/export /g, '')
   return transformSync(code, { loader: 'ts', define: { 'import.meta.hot': 'hot' } }).code
 }
+
+function androidBar() {
+  const info = { windowWidth: 400, windowHeight: 890, screenHeight: 890, safeAreaInsets: { bottom: 24 } }
+  const hooks = {}, provided = {}, calls = []
+  const provide = (key, value) => { provided[key] = value }
+  const uni = { getWindowInfo: () => ({ ...info }), hideTabBar: options => calls.push(options) }
+  const native = readFileSync('src/services/android-tab-bar.ts', 'utf8').replace(/^import .*$/gm, '').replace(/export /g, '')
+  const script = transformSync(native, { loader: 'ts' }).code + '\n' + compile('android')
+  const api = new Function('uni', 'ref', 'computed', 'nextTick', 'provide', 'spacing', 'tabBarHeight', 'weixinWindowBottom',
+    script + '\nreturn { useTabBarScroll, androidTabLayout }')(uni, ref, computed, nextTick, provide, spacing, tabBarHeight, weixinWindowBottom)
+  const tab = { initial: true }
+  for (const key of ['Show', 'Ready', 'Hide', 'Resize']) {
+    hooks[key] = []
+    tab['on' + key] = fn => hooks[key].push(fn)
+  }
+  const state = api.useTabBarScroll(tab)
+  return { info, calls, ...api, ...state, ...provided, run: name => hooks[name].forEach(fn => fn()) }
+}
+
+test('Android 原生栏隐藏成功才绘制玻璃底栏，失败保留系统导航，首屏 ready 可恢复', async () => {
+  const page = androidBar()
+  page.run('Show')
+  assert.equal(page.calls[0].animation, false)
+  assert.equal(page.androidTabBar.visible.value, false)
+  page.calls[0].fail()
+  page.calls[0].complete()
+  assert.equal(page.appTabInset(), 0)
+  assert.deepEqual(page.tabContentStyle(), {})
+  page.run('Ready')
+  page.calls[1].success()
+  page.calls[1].complete()
+  await nextTick()
+  assert.equal(page.androidTabBar.visible.value, true)
+  assert.equal(page.appTabInset(), spacing.tabBarHeight + 24)
+  assert.equal(page.tabBarInset(), page.appTabInset())
+  const end = page.tabContentStyle()
+  assert.equal(end.paddingBottom, spacing.tabBarCompactHeight + spacing.tabBarBottom + 24 + spacing.inline + 'px')
+  page.onTabScroll({ detail: { scrollTop: 60 } })
+  assert.equal(page.tabBarInset(), spacing.tabBarCompactHeight + spacing.tabBarBottom + 24)
+  assert.equal(page.appTabInset(), spacing.tabBarHeight + 24)
+  assert.deepEqual(page.tabContentStyle(), end)
+  page.run('Hide')
+  page.onTabScroll({ detail: { scrollTop: 0 } })
+  assert.equal(page.tabCompact.value, true)
+  page.info.windowHeight -= 24
+  page.run('Resize')
+  assert.equal(page.appTabInset(), spacing.tabBarHeight)
+  assert.equal(page.androidTabBar.layout.value.frame.bottom, spacing.tabBarBottom + 'px')
+})
+
+test('Android 四个入口在窄屏、手机横屏、平板和分屏保留点击区，收放不改变末行位置', () => {
+  const { androidTabLayout } = androidBar()
+  for (const [windowWidth, windowHeight, tablet] of [[320, 700, false], [400, 890, false], [890, 400, false],
+    [600, 800, true], [1024, 768, true], [512, 768, false], [1440, 900, false]]) {
+    const full = androidTabLayout({ windowWidth, windowHeight }, false)
+    const small = androidTabLayout({ windowWidth, windowHeight }, true)
+    assert.equal(full.inset, small.inset)
+    assert.equal(full.contentBottom, small.contentBottom)
+    assert.equal(full.contentBottom - small.dragInset, spacing.inline)
+    assert.ok(parseFloat(small.frame.width) <= parseFloat(full.frame.width))
+    for (const bar of [full, small]) {
+      assert.equal(bar.tablet, tablet)
+      const width = parseFloat(bar.frame.width)
+      assert.ok(width <= windowWidth - spacing.page * 2)
+      assert.ok(width <= (tablet ? spacing.tabBarTabletMax : spacing.tabBarMax))
+      assert.ok((width - 2 * spacing.detail) / 4 >= spacing.controlMin)
+      assert.ok(parseFloat(bar.frame.height) - 2 * spacing.micro >= spacing.controlMin)
+    }
+  }
+})
 
 function navigation(info = { screenHeight: 844, screenTop: 0, windowHeight: 844, safeAreaInsets: { bottom: 34 } }) {
   const hooks = {}

@@ -4,9 +4,13 @@ import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { computed, ref } from 'vue';
 import { parse } from '@vue/compiler-sfc';
 import { transformSync } from 'esbuild';
+const require = createRequire(import.meta.url);
+const { preprocess } = require('@dcloudio/uni-cli-shared/lib/preprocess');
+const { initScopedPreContext } = require('@dcloudio/uni-cli-shared/dist/preprocess/context.js');
 const read = file => fs.readFileSync(file, 'utf8');
 const tabs = JSON.parse(read('src/services/tab-bar.generated.json'));
 function harness(pagePath = 'pages/time/index') {
@@ -70,15 +74,25 @@ test('首次点击立即切换，目标挂载才解锁，卸载后重建也不�
 test('四个底栏各自绑定本页选中态，只有发起页更新忙碌状态，跨页连点仍只导航一次', () => {
   const h = harness();
   const { scriptSetup } = parse(read('src/components/PageTabBar.uvue')).descriptor;
-  const code = transformSync(scriptSetup.content.replace(/^import .*$/gm, ''), { loader: 'ts' }).code;
+  const context = initScopedPreContext('mp-weixin', {}, undefined, true).preUVueContext;
+  const script = preprocess(scriptSetup.content, context, { type: 'js' });
+  const code = transformSync(script.replace(/^import .*$/gm, ''), { loader: 'ts' }).code;
   const setup = new Function('defineProps', 'computed', 'ref', 'inject', 'tabs', 'useTabNavigation',
-    code + '\nreturn {activeIndex, switching, switchTab}');
-  const bars = tabs.map(({ pagePath }) => {
+    code + '\nreturn {activeIndex, switching, switchTab, position, slideClass, slideOffset}');
+  const bars = tabs.map(({ pagePath }, index) => {
     h.markTabReady(pagePath);
-    return setup(() => ({ pagePath }), computed, ref, (name, fallback) => {
+    const bar = setup(() => ({ pagePath }), computed, ref, (name, fallback) => {
       assert.ok(['tabCompact', 'tabSlideOffset'].includes(name));
       return fallback;
     }, tabs, h.useTabNavigation);
+    assert.equal(bar.position.value.left, index * 100 / tabs.length + '%');
+    assert.equal(bar.position.value.width, 100 / tabs.length + '%');
+    for (const from of tabs.keys()) {
+      bar.slideOffset.value = from - index;
+      assert.equal(bar.position.value['--aio-tab-from'], (from - index) * 100 + '%');
+      assert.equal(bar.slideClass.value, from === index ? '' : 'page-tab-slide');
+    }
+    return bar;
   });
   for (const [i, bar] of bars.entries()) {
     const target = (i + 3) % bars.length;
@@ -139,9 +153,7 @@ test('微信选中背景从来源格滑到本页并回弹，不裁切、不遮�
   assert.match(css, /\.page-tab-track\s*\{[^}]*z-index: 0;[^}]*pointer-events: none;/);
   assert.match(css, /\.page-tab-item\s*\{[^}]*z-index: 1;/);
   assert.match(template.content, /item.pagePath === pagePath/);
-  assert.match(template.content, /left: activeIndex \* 100 \/ tabs.length/);
-  assert.match(template.content, /'page-tab-slide': slideOffset !== 0/);
-  assert.match(template.content, /'--aio-tab-from': slideOffset \* 100 \+ '%'/);
+  assert.match(template.content, /class="page-tab-position" :class="slideClass" :style="position"/);
   assert.match(css, /\.page-tab-slide\s*\{\s*animation: page-tab-arrive 320ms cubic-bezier\(\.22, \.86, \.28, 1\.08\)/);
   assert.match(css, /@keyframes page-tab-arrive\s*\{\s*from \{ transform: translateX\(var\(--aio-tab-from\)\); \}\s*to \{ transform: translateX\(0\); \}/);
   assert.doesNotMatch(css, /\.page-tab-position\s*\{[^}]*transition/);

@@ -11,7 +11,7 @@
 | 头像选择 | `src/components/AvatarPickerButton.uvue` | 平台只负责选取图片，页面统一上传、保存和错误处理。微信 chooseAvatar 与 Android chooseImage 转换成相同事件。 |
 | 文件预览、保存和日志导出 | `src/pages/admin/services/file-output.ts` | 业务层统一鉴权、响应校验、文件名、账号切换保护。适配层负责 Blob / 文件缓存、分享或保存及清理。Android 日志导出由两次下载请求改为一次请求。只被管理分包使用，保留在该分包。 |
 | 通用外链 | `src/services/external-link.ts`、`src/uni_modules/aio-external-link` | 编程、观影等入口共用；Android 使用原生 Intent 打开 HTTPS 网页并反馈失败。小程序保留复制链接能力。 |
-| 四个 tab 页面 | `src/components/TabPage.uvue` | 页面统一使用同一个容器。微信页面内底栏、H5 / App 原生底栏的差异由容器内部处理。 |
+| 四个 tab 页面 | `src/components/TabPage.uvue` | 页面统一使用同一个容器。微信与 Android App 共用页面内底栏，Android 隐藏系统栏失败时回退到原生栏。H5 和其他 App 平台保留原生栏。 |
 | 网格、换行、按钮边框等 | `src/styles/platform.scss` | 重复条件样式收拢到 Sass mixin。保留原有列宽、间距、布局声明；尺寸继续由现有 App 布局服务与 spacing 配置提供。 |
 | 多行文本 | `platform.scss` 与 `text` 的 `max-lines` 属性 | 修复缺失的原生截断属性和无效的 `lines` / `max-lines` CSS；备忘录两端都显示最多 10 行，其余笔记为 8 行。展开摘要共用状态。 |
 | 首页圆环 | `src/services/canvas-surface.ts` | 绘制使用逻辑尺寸，App backing store 由原生布局持有。目标进度的图片、Canvas 和可访问文本统一限制在 0–100；图形业务仍保留在首页组件内。 |

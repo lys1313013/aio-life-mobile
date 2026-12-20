@@ -29,7 +29,7 @@ import { isDark, themeClass } from '../../services/theme.ts'
 import { useTabPanel } from '../../services/tab-window.ts'
 const tab = useTabPanel('pages/home/index')
 const { refreshTheme, onShow, onHide, onUnload, onResize } = tab
-const { onTabScroll, onTabPull, tabBarInset } = useTabBarScroll(tab)
+const { onTabScroll, onTabPull, tabBarInset, tabContentStyle } = useTabBarScroll(tab)
 import { nextTick, computed, getCurrentInstance, reactive, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { homeCards, homeCardPreferences } from '../../services/home-cards.ts'
 import { homeDataRevision } from '../../services/home-refresh.ts'
@@ -1053,7 +1053,7 @@ function trendLines(points) {
     <PageHeader title="" spacer-only />
     <!-- #endif -->
     <scroll-view :scroll-y="!quickNavDragging && !businessSorting && cardOrder.scrollEnabled()" :direction="quickNavDragging || businessSorting || !cardOrder.scrollEnabled() ? 'none' : 'vertical'" :scroll-top="cardScrollTop" @scroll="dashboardScrolled" :show-scrollbar="false" class="dashboard-scroll ui-tab-scroll" :refresher-enabled="!quickNavEditing && !businessSorting && !cardOrder.dragging.value" :refresher-triggered="refreshing" refresher-background="transparent" :refresher-default-style="refreshTheme" @refresherpulling="onTabPull" @refresherrefresh="pullRefresh"
-      ><view class="dashboard-content ui-page-inset ui-tab-page-inset">
+      ><view class="dashboard-content ui-page-inset ui-tab-page-inset" :style="tabContentStyle()">
         <view v-if="errorText" class="global-error" role="alert"
           ><text class="failure-text" :class="themeClass('failure-text')">{{ errorText }}</text
           ><button hover-class="none" role="button" class="text-button ui-pad-sm" @click="refresh"><text :class="buttonLabelClasses(['text-button ui-pad-sm'])">重新加载</text></button></view
@@ -1423,7 +1423,7 @@ function trendLines(points) {
 .card-progress-bar {
   width: 35%;
   height: 100%;
-  background-image: linear-gradient(90deg, transparent, #7196ee, transparent);
+  background-image: linear-gradient(to right, transparent, #7196ee, transparent);
   background-color: transparent;
   animation: card-progress-slide 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }

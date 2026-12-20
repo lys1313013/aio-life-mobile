@@ -80,8 +80,8 @@ async function checkBar(page, bar, index, compact, inset = 0) {
   const box = await bar.boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(spacing.page);
   expect(box.width).toBeLessThanOrEqual(maxWidth);
-  const expectedWidth = Math.min(viewport.width * .8, maxWidth) * (compact ? .85 : 1);
-  expect(box.width).toBeCloseTo(Math.max(spacing.tabBarMax * .75, expectedWidth), 1);
+  const expectedWidth = Math.min(viewport.width * spacing.tabBarWidthRatio, maxWidth) * (compact ? spacing.tabBarCompactRatio : 1);
+  expect(box.width).toBeCloseTo(Math.max(spacing.tabBarMin, expectedWidth), 1);
   expect(box.x * 2 + box.width).toBeCloseTo(viewport.width, 0);
   expect(box.y + box.height).toBeCloseTo(viewport.height - spacing.tabBarBottom - inset, 0);
   const state = await bar.evaluate(nav => {

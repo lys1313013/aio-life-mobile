@@ -17,8 +17,13 @@ onLaunch(() => installPageMotion(pageRouter))
 // #endif
 // #ifdef MP-WEIXIN
 import { installMiniProgramUpdates } from './services/mini-program-updates.ts'
-import { cancelTabTransition } from './services/weixin-tab-bar.ts'
 import { installWeixinTabSwitch } from './services/tab-window.ts'
+// #endif
+// #ifdef MP-WEIXIN || APP-ANDROID
+import { cancelTabTransition } from './services/weixin-tab-bar.ts'
+// #endif
+// #ifdef APP-ANDROID
+import { installAndroidTabSwitch } from './services/tab-window.ts'
 // #endif
 
 onLaunch(() => {
@@ -30,12 +35,17 @@ onLaunch(() => {
   // 必须在菜单权限校验后处理同窗切换，任何入口都不能跳过校验。
   installWeixinTabSwitch()
   // #endif
+  // #ifdef APP-ANDROID
+  installAndroidTabSwitch()
+  // #endif
   initializeTheme()
   restoreSession()
   installMenuAccessWarmup()
 })
 // #ifdef MP-WEIXIN
 onLaunch(() => installMiniProgramUpdates(uni))
+// #endif
+// #ifdef MP-WEIXIN || APP-ANDROID
 onHide(cancelTabTransition)
 // #endif
 // #ifdef WEB

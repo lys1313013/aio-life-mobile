@@ -22,7 +22,7 @@ import { animateThemeChange } from './theme-transition.ts'
 import { useTabPanel } from '../../services/tab-window.ts'
 const tab = useTabPanel('pages/profile/index')
 const { refreshTheme, onShow, onHide, onUnload } = tab
-const { onTabScroll, onTabPull } = useTabBarScroll(tab)
+const { onTabScroll, onTabPull, tabContentStyle } = useTabBarScroll(tab)
 import { nextTick, computed, ref, watch } from 'vue'
 import PageHeader from '../../components/PageHeader.uvue'
 import { fetchUser, request } from '../../services/api.ts'
@@ -268,7 +268,7 @@ async function loadUnread() {
       @refresherpulling="onTabPull"
       @refresherrefresh="pullRefresh"
     >
-      <view class="tab-content ui-page-inset ui-tab-page-inset">
+      <view class="tab-content ui-page-inset ui-tab-page-inset" :style="tabContentStyle()">
         <view
           v-if="errorText"
           class="state-card"

@@ -14,7 +14,7 @@ import { isDark, themeClass, themePalette } from '../../services/theme.ts'
 import { useTabPanel } from '../../services/tab-window.ts'
 const tab = useTabPanel('pages/time/index')
 const { refreshTheme, onShow, onHide, onReady } = tab
-const { onTabScroll, onTabPull } = useTabBarScroll(tab)
+const { onTabScroll, onTabPull, tabContentStyle, appTabInset } = useTabBarScroll(tab)
 import { takeRecordChange } from '../../services/time-changes.ts'
 import { nextTick, computed, ref, getCurrentInstance, onMounted, watch } from 'vue'
 import { useWindowResize } from '../../services/window-resize.ts'
@@ -70,12 +70,15 @@ async function measureTimelineHeight() {
   uni.createSelectorQuery().in(pageInstance?.proxy).select('.time-viewport')
     .boundingClientRect((rect) => {
       if (rect && !Array.isArray(rect) && rect.height > 0) {
-        timelineHeight.value = Math.max(0, rect.height - spacing.detail)
+        timelineHeight.value = Math.max(0, rect.height - spacing.detail - appTabInset())
       }
     }).exec()
 }
 useWindowResize(measureTimelineHeight)
 onMounted(measureTimelineHeight)
+// #ifdef APP-ANDROID
+watch(appTabInset, measureTimelineHeight)
+// #endif
 // App 的 mounted/首次 onShow 可能早于原生布局完成，不能将全天时间轴一直留在 44px。
 onReady(measureTimelineHeight)
 const revision = ref(0)
@@ -434,7 +437,7 @@ function closeEditor() {
       @refresherpulling="onTabPull"
       @refresherrefresh="pullRefresh"
     >
-      <view class="tab-content time-content ui-page-inset ui-tab-page-inset">
+      <view class="tab-content time-content ui-page-inset ui-tab-page-inset" :style="tabContentStyle()">
         <view
           v-if="errorText"
           class="state-card"
@@ -490,6 +493,7 @@ function closeEditor() {
     </scroll-view>
     <FloatingActionButton
       label="新增时迹"
+      :bottom="spacing.page + appTabInset()"
       :disabled="loading || !!errorText"
       @click="edit()"
     />

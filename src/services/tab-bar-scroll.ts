@@ -1,7 +1,12 @@
 import { nextTick, ref, type Ref } from 'vue'
 import spacing from '../styles/spacing.json'
-// #ifdef MP-WEIXIN
+// #ifdef MP-WEIXIN || APP-ANDROID
 import { provide } from 'vue'
+// #endif
+// #ifdef APP-ANDROID
+import { provideAndroidTabBar } from './android-tab-bar.ts'
+// #endif
+// #ifdef MP-WEIXIN
 import { weixinTabSafeBottom } from './navigation-layout.ts'
 // #endif
 // #ifdef WEB
@@ -94,15 +99,21 @@ export function useTabBarScroll(tab: {
   initial: boolean
   onShow: (run: () => void) => void
   onHide: (run: () => void) => void
+  onReady: (run: () => void) => void
   onResize: (run: (event?: { size?: WindowSize }) => void) => void
 }) {
-  // #ifdef WEB || MP-WEIXIN
+  // #ifdef WEB || MP-WEIXIN || APP-ANDROID
   const scroll = createTabScrollState()
   let visible = tab.initial
   // #endif
-  // #ifdef MP-WEIXIN
+  // #ifdef MP-WEIXIN || APP-ANDROID
   // 只让底栏订阅尺寸，滚动收放不经过四个业务页和页面插槽。
   provide('tabCompact', tabCompact)
+  // #endif
+  // #ifdef APP-ANDROID
+  const appBar = provideAndroidTabBar(tab, tabCompact)
+  // #endif
+  // #ifdef MP-WEIXIN
   const safeBottom = ref(weixinTabSafeBottom(uni.getWindowInfo(), spacing))
   function updateSafeBottom(size?: WindowSize) {
     const info = uni.getWindowInfo()
@@ -124,7 +135,7 @@ export function useTabBarScroll(tab: {
     if (visible) document.querySelector('.uni-tabbar')?.classList.toggle('aio-tab-compact', compact)
   })
   // #endif
-  // #ifdef WEB || MP-WEIXIN
+  // #ifdef WEB || MP-WEIXIN || APP-ANDROID
   tab.onShow(() => {
     visible = true
     scroll.resume()
@@ -138,17 +149,29 @@ export function useTabBarScroll(tab: {
   tab.onHide(() => { visible = false })
   // #endif
   function onTabScroll(event) {
-    // #ifdef WEB || MP-WEIXIN
+    // #ifdef WEB || MP-WEIXIN || APP-ANDROID
     if (visible) tabCompact.value = scroll.update(event.detail.scrollTop, tabCompact.value)
     // #endif
   }
   function onTabPull(event) {
-    // #ifdef WEB || MP-WEIXIN
+    // #ifdef WEB || MP-WEIXIN || APP-ANDROID
     // “我”等短页面没有可滚动距离，手指主动下拉仍可展开底栏。
     if (visible && event.detail.dy >= spacing.page) tabCompact.value = false
     // #endif
   }
-  // 拖动时的下边缘以可见底栏的上沿为准，App 的原生栏已在页面视口之外。
+  // 固定的滚动范围与时间轴高度不随胶囊收放变化，拖动则跟随可见上沿。
+  function tabContentStyle() {
+    // #ifdef APP-ANDROID
+    if (appBar.visible.value) return { paddingBottom: appBar.expanded.value.contentBottom + 'px' }
+    // #endif
+    return {}
+  }
+  function appTabInset() {
+    // #ifdef APP-ANDROID
+    if (appBar.visible.value) return appBar.expanded.value.inset
+    // #endif
+    return 0
+  }
   function tabBarInset() {
     // #ifdef WEB || MP-WEIXIN
     const info = uni.getWindowInfo()
@@ -161,8 +184,11 @@ export function useTabBarScroll(tab: {
     // #endif
     // #endif
     // #ifdef APP
+    // #ifdef APP-ANDROID
+    if (appBar.visible.value) return appBar.layout.value.dragInset
+    // #endif
     return 0
     // #endif
   }
-  return { onTabScroll, onTabPull, tabBarInset }
+  return { onTabScroll, onTabPull, tabBarInset, tabContentStyle, appTabInset }
 }

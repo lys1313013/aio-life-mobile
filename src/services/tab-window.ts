@@ -1,10 +1,12 @@
 import { inject, onBeforeUnmount, onMounted, provide, reactive, ref } from 'vue'
 import { onHide, onReady, onResize, onShow, onUnload } from '@dcloudio/uni-app'
 import { useRefreshTheme } from './refresh-theme.ts'
-// #ifdef MP-WEIXIN
+// #ifdef MP-WEIXIN || APP-ANDROID
 import tabs from './tab-bar.generated.json'
-import { createTabPreload } from './tab-preload.ts'
 import { beginTabTransition, leaveTabEntry } from './weixin-tab-bar.ts'
+// #endif
+// #ifdef MP-WEIXIN
+import { createTabPreload } from './tab-preload.ts'
 // #endif
 
 type Handler = () => void
@@ -113,7 +115,9 @@ let activeWindow: TabWindow | null = null
 let installed = false
 let android = false
 let nativeTarget = ''
+// #endif
 
+// #ifdef MP-WEIXIN || APP-ANDROID
 // 原生切页会更换窗口。只记住实际显示过的标签，不让预加载或被拦截的跳转改变起点。
 let lastShown: { index: number } | null = null
 function provideTabSlide(panel: Panel, pagePath: string, initial: boolean) {
@@ -132,7 +136,21 @@ function provideTabSlide(panel: Panel, pagePath: string, initial: boolean) {
     if (lastShown === item) lastShown = null
   })
 }
+// #endif
 
+// #ifdef APP-ANDROID
+export function installAndroidTabSwitch() {
+  // 菜单校验通过后才开始等待目标页，切换和页面缓存仍由原生路由负责。
+  uni.addInterceptor('switchTab', {
+    invoke(options) {
+      const tab = tabs.find(item => '/' + item.pagePath === options.url)
+      if (tab) beginTabTransition(tab.pagePath)
+    },
+  })
+}
+// #endif
+
+// #ifdef MP-WEIXIN
 export function installWeixinTabSwitch() {
   if (installed) return
   installed = true
@@ -181,6 +199,8 @@ export function useTabEntry(entry: string) {
   function leave() {
     // #ifdef MP-WEIXIN
     if (activeWindow === host) activeWindow = null
+    // #endif
+    // #ifdef MP-WEIXIN || APP-ANDROID
     leaveTabEntry(host.current.value)
     // #endif
     host.hide()
@@ -199,7 +219,7 @@ export function useTabPanel(pagePath: string) {
   const { host, refreshTheme } = useTabWindow()
   const panel: Panel = { show: [], hide: new Set(), ready: [], resize: [], unload: [] }
   const initial = host.current.value === pagePath
-  // #ifdef MP-WEIXIN
+  // #ifdef MP-WEIXIN || APP-ANDROID
   provideTabSlide(panel, pagePath, initial)
   // #endif
   provide(hideKey, panel.hide)

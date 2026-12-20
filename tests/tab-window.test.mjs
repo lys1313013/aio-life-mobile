@@ -14,7 +14,8 @@ const [home, time, life, profile] = tabs.map(item => item.pagePath)
 const flush = () => new Promise(resolve => setImmediate(resolve))
 
 function load(name, platform, deps, exports) {
-  const context = initScopedPreContext(platform, {}, undefined, true).preUVueContext
+  const context = platform === 'app-android' ? initScopedPreContext('app', {}, platform, true).preUVueContext
+    : initScopedPreContext(platform, {}, undefined, true).preUVueContext
   const source = preprocess(read('src/services/' + name + '.ts'), context, { type: 'js' })
     .replace(/^import .*$/gm, '').replace(/export /g, '')
   const js = transformSync(source, { loader: 'ts' }).code
@@ -40,14 +41,15 @@ function harness(device = 'android', platform = 'mp-weixin') {
     },
   }
   const deps = {
-    uni, tabs, ref, shallowRef, reactive, watch, session,
+    uni, tabs, ref, shallowRef, reactive, watch, session, configurePageMotion() {},
     setTimeout(fn, ms) { if (ms === 8000) timeouts.add(fn); if (ms === 100) jobs.add(fn); return fn },
     clearTimeout(fn) { timeouts.delete(fn); jobs.delete(fn) },
   }
   const mp = platform === 'mp-weixin'
-  const bar = mp ? load('weixin-tab-bar', platform, deps,
+  const android = platform === 'app-android'
+  const bar = mp || android ? load('weixin-tab-bar', platform, deps,
     'useTabNavigation, markTabReady, beginTabTransition, leaveTabEntry, cancelTabTransition') : {}
-  const lock = mp ? load('secondary-lock', platform, deps,
+  const lock = mp || android ? load('secondary-lock', platform, deps,
     'installUnlockLifecycle, requestUnlock, secondaryLock, finishUnlock, cancelUnlock, invalidateUnlocks') : {}
   const preload = mp ? load('tab-preload', platform, {
     ...deps, ...lock, ...load('life-catalog', platform, {}, 'matchesNativeMenu, lockedMenuPaths'),
@@ -62,12 +64,14 @@ function harness(device = 'android', platform = 'mp-weixin') {
     inject: key => provides.get(key), provide: (key, value) => provides.set(key, value),
     onShow: bind('show'), onHide: bind('hide'), onUnload: bind('unload'), onReady: bind('ready'),
     onResize: bind('resize'), onMounted: bind('mount'), onBeforeUnmount: bind('unmount'),
-  }, 'useTabEntry, useTabWindow, useTabPanel, onTabHide' + (mp ? ', installWeixinTabSwitch' : ''))
+  }, 'useTabEntry, useTabWindow, useTabPanel, onTabHide' + (mp ? ', installWeixinTabSwitch' : android ? ', installAndroidTabSwitch' : ''))
   let protectedUrl = ''
-  if (mp) {
+  if (mp || android) {
     lock.installUnlockLifecycle(url => url === protectedUrl, () => lock.requestUnlock('/time/time-tracker', session.token))
-    runtime.installWeixinTabSwitch()
-    runtime.installWeixinTabSwitch()
+    if (mp) {
+      runtime.installWeixinTabSwitch()
+      runtime.installWeixinTabSwitch()
+    } else runtime.installAndroidTabSwitch()
     assert.equal(interceptors.length, 2)
   } else assert.equal(interceptors.length, 0)
 
@@ -82,7 +86,7 @@ function harness(device = 'android', platform = 'mp-weixin') {
       provides = new Map(context)
       const panel = hooks = {}
       const tab = runtime.useTabPanel(target)
-      if (mp) slides.set(target, provides.get('tabSlideOffset'))
+      if (mp || android) slides.set(target, provides.get('tabSlideOffset'))
       for (const name of ['Show', 'Hide', 'Ready', 'Unload', 'Resize']) {
         tab['on' + name](() => events.push(target + ':' + name))
       }
@@ -192,6 +196,43 @@ test('微信原生切换在首访绘制前确定起点，缓存页再次显示�
   const next = h.entry(home)
   next.mount(home)
   assert.equal(next.slide(home), 0)
+})
+
+test('Android App 玻璃底栏先校验菜单，取消留在原页，放行后只切换一次原生路由', async () => {
+  assert.match(read('src/App.uvue'), /installUnlockLifecycle\(needsMenuCheck, checkMenuAccess\)[\s\S]+installAndroidTabSwitch\(\)/)
+  const h = harness('android', 'app-android'), first = h.entry(home)
+  first.mount(home)
+  first.run('show')
+  h.protect(time)
+  const nav = h.useTabNavigation(home)
+  nav.switchTab(1)
+  nav.switchTab(2)
+  assert.equal(h.secondaryLock.visible, true)
+  assert.deepEqual(h.native, [])
+  assert.equal(h.timeouts.size, 0)
+  h.cancelUnlock()
+  await flush()
+  assert.equal(nav.switching.value, false)
+  assert.equal(first.slide(home), 0)
+  assert.deepEqual(h.native, [])
+  nav.switchTab(1)
+  h.finishUnlock()
+  await flush()
+  assert.deepEqual(h.native, ['/' + time])
+  assert.equal(h.timeouts.size, 1)
+  first.run('hide')
+  const second = h.entry(time)
+  second.mount(time)
+  second.run('show')
+  assert.equal(second.slide(time), -1)
+  assert.equal(nav.switching.value, false)
+  assert.equal(h.timeouts.size, 0)
+  h.useTabNavigation(time).switchTab(0)
+  second.run('hide')
+  first.run('show')
+  assert.equal(first.slide(home), 1)
+  assert.deepEqual(h.native, ['/' + time, '/' + home])
+  assert.deepEqual(h.notices, [])
 })
 
 test('菜单校验先于同窗切换。取消解锁仍在原页，授权成功后只进入目标一次', async () => {

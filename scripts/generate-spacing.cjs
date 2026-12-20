@@ -5,6 +5,7 @@ const root = path.resolve(__dirname, '..');
 const s = JSON.parse(fs.readFileSync(path.join(root, 'src/styles/spacing.json'), 'utf8'));
 for (const [key, value] of Object.entries(s)) {
   if (!Number.isFinite(value) || value <= 0) throw new Error(`Invalid spacing token: ${key}`);
+  if (key.endsWith('Ratio') && value > 1) throw new Error(`Invalid spacing ratio: ${key}`);
 }
 const vars = Object.fromEntries(Object.keys(s).map(key => [key, '$space-' + key]));
 const rules = {
@@ -31,7 +32,8 @@ for (const [name, value] of Object.entries({xs:vars.detail, sm:vars.inline, md:v
   rules[`ui-py-${name}`] = `padding-top: ${value}; padding-bottom: ${value};`;
   for (const [side, prop] of Object.entries({mt:'margin-top', mb:'margin-bottom', ml:'margin-left', mr:'margin-right'})) rules[`ui-${side}-${name}`] = `${prop}: ${value};`;
 }
-const tokens = '/* Generated from spacing.json. Do not hand edit. */\n' + Object.entries(s).map(([key,value])=>`$space-${key}: ${value}px;`).join('\n') + '\n';
+const tokens = '/* Generated from spacing.json. Do not hand edit. */\n' + Object.entries(s)
+  .map(([key, value]) => `$space-${key}: ${value}${key.endsWith('Ratio') ? '' : 'px'};`).join('\n') + '\n';
 const text = "/* Generated utility styles. Every spacing value references a shared variable. */\n@use './spacing-tokens' as *;\n" + Object.entries(rules).map(([name, body]) => `.${name} { ${body} }`).join('\n') + '\n';
 for (const [name, source] of [['_spacing-tokens.scss', tokens], ['spacing.scss', text]]) {
  const file = path.join(root, 'src/styles', name);
