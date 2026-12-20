@@ -68,7 +68,10 @@ export function useAppLayout() {
     const periodWidth = size.value.windowWidth <= 360 ? 64 : 72
     return { ...fixedColumn, width: first ? `${periodWidth}px` : `calc((100% - ${periodWidth + spacing.detail * 3}px) / 3)` }
   }
-  return { appGridItem, appGridCell, appViewport, appLedgerCell, appWidthBelow }
+  function compactFloatingAction() {
+    return app && size.value.windowWidth <= spacing.floatingActionCompactMaxWidth
+  }
+  return { compactFloatingAction, appGridItem, appGridCell, appViewport, appLedgerCell, appWidthBelow }
 }
 
 export function appTextColor(active = false) {

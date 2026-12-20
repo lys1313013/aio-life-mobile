@@ -138,9 +138,17 @@ $compact-x: .85;
   $rim: if($dark, .15, .78);
   $shine: if($dark, .10, .40);
   $shade: if($dark, rgba(0, 0, 0, .28), rgba(0, 0, 0, .10));
+  // 手机端的悬浮控件常跨越高饱和色块，保留地图等显式指定的底色和模糊。
+  /* #ifdef APP || MP-WEIXIN */
+  $tint-opacity: if($tint-opacity == .34, if($dark, .62, .56), $tint-opacity);
+  $backdrop-blur: if($backdrop-blur == 7px, 14px, $backdrop-blur);
+  $offset: if($compact, $space-micro, $space-detail);
+  $blur: if($compact, $space-detail, $space-card);
+  /* #endif */
   /* #ifdef APP */
-  // App 悬浮按钮使用原生支持的单层投影和模糊。
-  background-color: rgba($surface, $tint-opacity);
+  // Vapor 只使用单层渐变与投影，避免透明背景透出整块灰色阴影。
+  // 原生渐变会替换底色，两个色标都要带上玻璃底色。
+  background-image: linear-gradient(to bottom right, rgba($surface, min(1, $tint-opacity + .26)), rgba($surface, $tint-opacity));
   box-shadow: if($outer-shadow, $outer-shadow, 0 $offset $blur $shade);
   backdrop-filter: blur($backdrop-blur);
   /* #endif */

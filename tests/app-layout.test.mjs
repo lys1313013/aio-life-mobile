@@ -8,7 +8,7 @@ test('未传滚动位置或传入非有限数字时，公共页面不向原生�
   const source = fs.readFileSync(new URL('../src/components/MobilePage.uvue', import.meta.url), 'utf8');
   const { descriptor } = parse(source);
   const script = descriptor.scriptSetup.content.replace(/^import .*$/gm, '');
-  const prefix = `const input = {}; const computed = fn => ({ get value() { return fn() } });
+  const prefix = `const useAppLayout = () => ({ compactFloatingAction: () => false }); const input = {}; const computed = fn => ({ get value() { return fn() } });
     const defineProps = () => input, withDefaults = props => props;
     const provide = () => {}, useRefreshTheme = () => 'black', onMounted = () => {}, defineEmits = () => {};
     const useMenuPageDisplay = () => ({ ready: { value: true }, locked: { value: false } });`;
@@ -35,6 +35,11 @@ test('App 网格随窗口变化、整行摘要在平板恢复等宽，账本保�
   const code = transformSync(prefix + source + '\nexport {resize,windowInfo,isDark}', { loader: 'ts', format: 'esm' }).code;
   const m = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
   const layout = m.useAppLayout();
+  for (const width of [400, spacing.floatingActionCompactMaxWidth, spacing.floatingActionCompactMaxWidth + 1, 390]) {
+    m.windowInfo.windowWidth = width;
+    m.resize();
+    assert.equal(layout.compactFloatingAction(), width <= spacing.floatingActionCompactMaxWidth);
+  }
   assert.deepEqual(m.appScrollColumns(0, 3, 'inline'), { track: {}, cell: {} });
   for (const length of [1, 3, 4, 6]) {
     const { track, cell } = m.appScrollColumns(length, 3, 'inline');

@@ -1,10 +1,20 @@
 @use './spacing-tokens' as *;
 
+// Vapor 不执行媒体查询。组件按窗口宽度挂载相同的紧凑尺寸规则。
+@mixin compact {
+  /* #ifdef APP */
+  @at-root .floating-action-compact { @content; }
+  /* #endif */
+  /* #ifndef APP */
+  @media (max-width: $space-floatingActionCompactMaxWidth) { @content; }
+  /* #endif */
+}
+
 @mixin size {
   width: $space-floatingActionSize;
   height: $space-floatingActionSize;
   border-radius: $space-floatingActionSize * 0.5;
-  @media (max-width: 1024px) {
+  @include compact {
     width: $space-floatingActionCompactSize;
     height: $space-floatingActionCompactSize;
     border-radius: $space-floatingActionCompactSize * 0.5;
@@ -14,7 +24,7 @@
 // 末张卡片与按钮共用页面外缘，按钮两侧各留一个行内间距。
 @mixin card-right-inset($existing: 0px) {
   padding-right: $space-floatingActionSize + 2 * $space-inline - $existing;
-  @media (max-width: 1024px) {
+  @include compact {
     padding-right: $space-floatingActionCompactSize + 2 * $space-inline - $existing;
   }
 }
@@ -32,7 +42,7 @@
 @mixin scroll-inset {
   // 按钮底部距安全区一个页面间距，滚到末尾时再与末行留一个细节间距。
   @include page-bottom-inset($space-floatingActionSize + $space-page + $space-detail);
-  @media (max-width: 1024px) {
+  @include compact {
     @include page-bottom-inset($space-floatingActionCompactSize + $space-page + $space-detail);
   }
 }

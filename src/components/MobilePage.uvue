@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAppLayout } from '../services/app-layout.ts'
 import { computed, onMounted, provide } from 'vue';
 import { session } from '../services/session.ts';
 import { themeClass } from '../services/theme.ts';
@@ -34,6 +35,7 @@ function retryPageAccess() {
   });
 }
 const emit = defineEmits(['refresh', 'reachbottom', 'scroll']);
+const { compactFloatingAction } = useAppLayout()
 </script>
 <template>
   <view class="mobile-page" :class="[themeClass('mobile-page'), { 'mobile-page-paper': paper }, themeClass({ 'mobile-page-paper': paper })]">
@@ -57,7 +59,7 @@ const emit = defineEmits(['refresh', 'reachbottom', 'scroll']);
       :refresher-default-style="refreshIndicatorStyle"
       @refresherrefresh="emit('refresh')"
       @scrolltolower="emit('reachbottom')"
-      ><view class="mobile-page-content ui-page-inset" :style="contentMaxWidth ? { maxWidth: contentMaxWidth + 'px' } : {}" :class="{ 'mobile-page-content-dragging': dragScrolling, 'mobile-page-content-with-floating-action': reserveForFloatingAction }"><slot /></view
+      ><view class="mobile-page-content ui-page-inset" :style="contentMaxWidth ? { maxWidth: contentMaxWidth + 'px' } : {}" :class="{ 'mobile-page-content-dragging': dragScrolling, 'mobile-page-content-with-floating-action': reserveForFloatingAction, 'floating-action-compact': reserveForFloatingAction && compactFloatingAction() }"><slot /></view
     ></scroll-view>
     <slot v-if="pageVisible" name="fixed" />
     <SecondaryUnlock />
