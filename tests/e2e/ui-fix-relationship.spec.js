@@ -198,6 +198,14 @@ test('person edit saves ongoing and unknown end dates as separate states', async
   await endDates.first().click();
   const calendar = page.getByRole('dialog', { name: '结束日期日历', exact: true });
   await expect(calendar.getByRole('button', { name: '今天', exact: true })).toBeVisible();
+  await expect(calendar.getByText('结束日期', { exact: true })).toHaveCount(0);
+  await waitForMotion(page);
+  const [today, ongoing, clear] = await Promise.all(['今天', '至今', '清除'].map(name =>
+    stableBox(calendar.getByRole('button', { name, exact: true }))));
+  expect(ongoing.y).toBeCloseTo(today.y, 0);
+  expect(clear.y).toBeCloseTo(today.y, 0);
+  expect(today.x + today.width).toBeLessThanOrEqual(ongoing.x);
+  expect(ongoing.x + ongoing.width).toBeLessThanOrEqual(clear.x);
   await calendar.getByRole('button', { name: '至今', exact: true }).click();
   await expect(calendar).toHaveCount(0);
   await expect(endDates.first()).toContainText('至今');
@@ -210,6 +218,8 @@ test('person edit saves ongoing and unknown end dates as separate states', async
   await expect(names).toHaveCount(3);
   await names.nth(2).fill(updatedCompanies[2].name);
   await endDates.nth(2).click();
+  await expect(calendar).toBeVisible();
+  await expect(calendar.getByRole('button', { name: '清除', exact: true })).toHaveCount(0);
   await calendar.getByRole('button', { name: '至今', exact: true }).click();
   await expect(calendar).toHaveCount(0);
   await waitForMotion(page);

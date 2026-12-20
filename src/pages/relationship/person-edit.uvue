@@ -213,9 +213,9 @@ async function remove() {
           </view>
           <view class="ui-field-row">
             <FormField compact stretch label="开始日期" kind="date" :disabled="busy"
-              :clear-label="company.startDate ? '清除日期' : undefined" v-model="company.startDate" />
+              :clearable="!!company.startDate" v-model="company.startDate" />
             <FormField compact stretch label="结束日期" kind="date" :disabled="busy"
-              extra-action-label="至今" :clear-label="company.ongoing || company.endDate ? '清除' : undefined"
+              extra-action-label="至今" :clearable="!!(company.ongoing || company.endDate)"
               :placeholder="company.ongoing ? '至今' : '请选择日期'" :model-value="company.endDate"
               @update:model-value="setCompanyEndDate(company, $event)" @extra-action="setCompanyEndDate(company, '', true)" />
           </view>

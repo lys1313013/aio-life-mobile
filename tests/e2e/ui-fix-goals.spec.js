@@ -76,7 +76,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: path.join(output, width + '-' + theme + '-expanded.png') });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await dialog.getByRole('button', { name: '结束日期', exact: true }).click();
-    await page.getByRole('button', { name: '清除日期', exact: true }).click();
+    await page.getByRole('dialog', { name: '结束日期日历', exact: true }).getByRole('button', { name: '清除', exact: true }).click();
     await save.click();
     await expect(dialog).toHaveCount(0);
     expect(writes.at(-1)).toEqual({ id, endDate: null });

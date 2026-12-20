@@ -293,7 +293,7 @@ async function remove() {
 
       <FormField compact :label="note.label" kind="textarea" :placeholder="note.placeholder" :disabled="locked" v-model="form.remark">
         <template v-if="!wants" #labelAction>
-          <CalendarPicker :value="form[dateKey] || ''" :label="dateLabel" :clear-label="'清空' + dateLabel"
+          <CalendarPicker :value="form[dateKey] || ''" :label="dateLabel" clearable
             :start="completed ? form.startDate || '' : ''" :end="completed ? '' : form.finishDate || ''"
             :disabled="locked" @change="form[dateKey] = $event.detail.value || null">
             <view class="movie-date">
@@ -324,9 +324,9 @@ async function remove() {
             <MovieWatchFields :type="form.type" :progress="!showProgress" :stars="!completed"
               v-model:current="details.currentProgress" v-model:total="details.totalProgress" v-model:rating="details.rating" />
             <view class="ui-field-row ui-field-compact">
-              <FormField compact stretch label="开始日期" kind="date" clear-label="清空开始日期" :end="details.finishDate || ''"
+              <FormField compact stretch label="开始日期" kind="date" clearable :end="details.finishDate || ''"
                 :model-value="details.startDate || ''" @update:model-value="details.startDate = $event || null" />
-              <FormField v-if="completed || details.finishDate" compact stretch label="看完日期" kind="date" clear-label="清空看完日期"
+              <FormField v-if="completed || details.finishDate" compact stretch label="看完日期" kind="date" clearable
                 :start="details.startDate || ''" :model-value="details.finishDate || ''"
                 @update:model-value="details.finishDate = $event || null" />
             </view>

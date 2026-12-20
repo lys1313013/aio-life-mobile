@@ -83,7 +83,7 @@ test('只改备注时保留其他端更新的价格、手填月均、平台和�
 
   await page.getByRole('button', { name: '编辑订阅：模拟会员', exact: true }).click();
   await editor.getByRole('button', { name: '开通日期', exact: true }).click();
-  await page.getByRole('button', { name: '清空开通日期', exact: true }).click();
+  await page.getByRole('dialog', { name: '开通日期日历', exact: true }).getByRole('button', { name: '清除', exact: true }).click();
   await editor.locator('input[aria-label="价格"]').fill('');
   await editor.locator('input[aria-label="当前月均"]').fill('0');
   await editor.getByRole('textbox', { name: '备注' }).fill('');

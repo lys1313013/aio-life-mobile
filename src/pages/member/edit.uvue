@@ -227,7 +227,7 @@ async function load() {
       :label="otherProviderLabel" placeholder="请输入平台名称" :disabled="saving || deleting" v-model="form.provider" />
     <FormField appearance="filled" :required="isRequired('member', 'name')" label="名称" placeholder="请输入订阅名称" v-model="form.name" />
     <view class="ui-field-row">
-      <FormField compact stretch appearance="filled" label="开通日期" kind="date" hide-calendar-heading clear-label="清空开通日期"
+      <FormField compact stretch appearance="filled" label="开通日期" kind="date" clearable
         :model-value="form.startDate" @update:model-value="changeStartDate" />
       <FormField compact stretch appearance="filled" label="价格" placeholder="¥ 0.00" input-type="digit"
         :model-value="form.price" @update:model-value="updateBilling($event, form.billingCycle)" />
@@ -236,7 +236,7 @@ async function load() {
       <FormField compact stretch appearance="filled" label="计费周期" kind="selector"
         :model-value="billingCycleFor(form.billingCycle)?.label" :options="cycleLabels"
         @update:model-value="changeBillingCycle" />
-      <FormField compact stretch appearance="filled" :required="isRequired('member', 'expiryDate')" label="到期日期" kind="date" hide-calendar-heading v-model="form.expiryDate" />
+      <FormField compact stretch appearance="filled" :required="isRequired('member', 'expiryDate')" label="到期日期" kind="date" v-model="form.expiryDate" />
     </view>
     <view class="ui-field-row">
       <FormField compact stretch appearance="filled" label="当前月均" placeholder="¥ 0.00" input-type="digit" v-model="form.monthlyAmount" />

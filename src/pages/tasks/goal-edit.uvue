@@ -195,7 +195,7 @@ async function load() {
           ><FormField compact stretch
             label="开始日期"
             kind="date"
-            clear-label="清除日期"
+            clearable
             :model-value="form.startDate?.slice(0, 10) || ''"
             @update:model-value="setDate('startDate', $event)" /><FormField compact stretch
             label="开始时间"
@@ -207,7 +207,7 @@ async function load() {
           ><FormField compact stretch
             label="结束日期"
             kind="date"
-            clear-label="清除日期"
+            clearable
             :model-value="form.endDate?.slice(0, 10) || ''"
             @update:model-value="setDate('endDate', $event)" /><FormField compact stretch
             label="结束时间"

@@ -346,7 +346,7 @@ for (const kind of ['movie', 'read'])
     expect(query.get('rankingListId')).toBe('12');
     await expect(page.locator('[role="dialog"][aria-label="筛选"]')).toHaveCount(0);
     await expect(filter).toHaveAttribute('aria-description', '已启用筛选');
-    await expectNavigationIcon(filter, palette.light.accentColor);
+    await expectNavigationIcon(filter, palette.light.tabSelectedColor);
     await page.screenshot({ path: info.outputPath('library-filter-active.png') });
 
     await filter.click();
@@ -366,6 +366,7 @@ for (const kind of ['movie', 'read'])
     expect(clearedQuery.has('rankingListId')).toBe(false);
     await expect(sheet).toBeHidden();
     await expect(filter).not.toHaveAttribute('aria-description', '已启用筛选');
+    await expectNavigationIcon(filter, palette.light.navigationIconColor);
   });
 test('封面失败可局部重试，不误打开编辑', async ({ page }) => {
   const state = await library(page, 'movie');

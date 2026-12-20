@@ -19,6 +19,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await trigger.tap();
     const calendar = page.getByRole('dialog', { name: '运动日期日历', exact: true });
     await expect(calendar.locator('.calendar-day')).toHaveCount(42);
+    await expect(calendar.getByText('运动日期', { exact: true })).toHaveCount(0);
+    await expect(calendar.getByRole('button', { name: '清除', exact: true })).toHaveCount(0);
     await expect(calendar.getByRole('button', { name: '2026-10-25', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await waitForMotion(page);
     const target = await calendar.getByRole('button', { name: '2026-10-26', exact: true }).boundingBox();

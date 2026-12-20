@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test')
+const { expectCalendarWithoutTitle } = require('./calendar')
 const { waitForMotion } = require('./support/motion')
 const { dashboardFixture } = require('./fixtures.js')
 const id = '9223372036854775807'
@@ -163,6 +164,24 @@ test('任务分页短页继续，失败页重试，搜索步骤与隐藏完成�
   await button(page, '返回').click()
   await expect(active(page)).toContainText('当前阶段没有匹配的任务')
   await expect(button(page, '已完成')).toHaveCount(0)
+})
+test('任务计划日期和截止日期的日历不重复显示字段标题，分别清除互不影响', async ({ page, apiMock }) => {
+  const row = task({ plannedDate: '2026-10-20', dueDate: '2026-10-22' })
+  await board(page, apiMock, [row], {}, '?taskId=' + id)
+  const editor = page.getByRole('region', { name: '编辑任务', exact: true })
+  for (const [label, value, placeholder] of [['计划日期', row.plannedDate, '未排期'], ['截止日期', row.dueDate, '不限']]) {
+    const trigger = button(editor, label)
+    await expect(trigger).toHaveText(value)
+    await trigger.click()
+    const calendar = page.getByRole('dialog', { name: label + '日历', exact: true })
+    await expectCalendarWithoutTitle(calendar)
+    await expect(calendar.getByText(label, { exact: true })).toHaveCount(0)
+    await expect(button(calendar, value)).toHaveAttribute('aria-pressed', 'true')
+    await button(calendar, '清除').click()
+    await expect(calendar).toHaveCount(0)
+    await expect(trigger).toHaveText(placeholder)
+  }
+  await expect(button(editor, '计划日期')).toHaveText('未排期')
 })
 test('任务深链打开编辑器，失败保留草稿，步骤稳定 ID 和时间秒数原样保存', async ({ page, apiMock }) => {
   const t = task({ plannedDate: '2026-10-22', startTime: '2026-10-22 09:30:45', endTime: '2026-10-22 10:30:45', dueDate: '2026-10-20' })

@@ -178,7 +178,7 @@ test('观影编辑加载失败可恢复，日历互限并可清空原有评分�
   await button(editor, '看完日期').click();
   const finish = sheet(page, '看完日期日历');
   await expect(button(finish, '2026-12-10')).toHaveAttribute('disabled', 'true');
-  await button(finish, '清空看完日期').click();
+  await button(finish, '清除').click();
   await expect(button(editor, '看完日期')).toHaveText('看完日期');
   await button(editor, '保存').click();
   await expect(editor).toHaveCount(0);

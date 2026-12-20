@@ -8,8 +8,8 @@ function setDue(value: string) { props.draft.dueDate = value || null }
 </script>
 <template>
   <view class="schedule-row">
-    <FormField compact stretch kind="date" label="计划日期" placeholder="未排期" clear-label="清空排期" :model-value="draft.plannedDate || ''" :disabled="disabled" @update:model-value="setPlan(draft, $event)" />
-    <FormField compact stretch kind="date" label="截止日期" placeholder="不限" clear-label="清空截止日期" :model-value="draft.dueDate || ''" :disabled="disabled" @update:model-value="setDue" />
+    <FormField compact stretch kind="date" label="计划日期" placeholder="未排期" clearable :model-value="draft.plannedDate || ''" :disabled="disabled" @update:model-value="setPlan(draft, $event)" />
+    <FormField compact stretch kind="date" label="截止日期" placeholder="不限" clearable :model-value="draft.dueDate || ''" :disabled="disabled" @update:model-value="setDue" />
   </view>
   <text v-if="draft.plannedDate && draft.dueDate && draft.plannedDate > draft.dueDate" class="schedule-warning">计划日期晚于截止日期</text>
   <view v-if="draft.plannedDate" class="schedule-row">

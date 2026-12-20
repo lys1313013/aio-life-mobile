@@ -8,7 +8,7 @@ import MobileButton from './MobileButton.uvue';
 import { themeClass } from '../services/theme.ts';
 import { calendarBounds, calendarDate, calendarMonth, calendarPeriodAllowed, calendarToday, validCalendarDate } from '../services/calendar.ts';
 const props = withDefaults(defineProps<{
-  value?: string; label?: string; hideHeading?: boolean; disabled?: boolean; required?: boolean; clearLabel?: string;
+  value?: string; label?: string; disabled?: boolean; required?: boolean; clearable?: boolean;
   start?: string; end?: string; fields?: string; extraActionLabel?: string; dimWhenDisabled?: boolean;
 }>(), { value: '', label: '选择日期', start: '', end: '', fields: 'day', dimWhenDisabled: true });
 const emit = defineEmits(['change', 'extraAction']);
@@ -94,7 +94,6 @@ watch(() => props.disabled, value => { if (value) opened.value = false; });
       <slot><view class="calendar-default"><text class="calendar-text" :class="themeClass('calendar-text')">{{ value || '请选择日期' }}</text><AppIcon name="ant-design:calendar-outlined" :size="20" /></view></slot>
     </button>
     <ModalMotion><AdaptiveModal v-if="opened" :label="label + '日历'" :max-width="388" dense :content-key="panel" @close="opened = false">
-      <view v-if="!hideHeading" class="calendar-heading"><text class="calendar-title" :class="themeClass('calendar-text')">{{ label }}</text></view>
       <view class="calendar-navigation">
         <MobileButton :label="panel === 'day' ? '上个月' : panel === 'month' ? '上一年' : '上一组年份'" icon="ant-design:left-outlined" variant="ghost" :disabled="!canMove(-1)" @click="move(-1)" />
         <view class="calendar-period">
@@ -121,7 +120,7 @@ watch(() => props.disabled, value => { if (value) opened.value = false; });
       <view class="calendar-footer">
         <MobileButton :label="fields === 'month' ? '本月' : '今天'" variant="ghost" :disabled="!allowed(today)" @click="select(today)" />
         <MobileButton v-if="extraActionLabel" :label="extraActionLabel" variant="ghost" @click="runExtraAction" />
-        <MobileButton v-if="clearLabel" :label="clearLabel" variant="ghost" @click="clearDate" />
+        <MobileButton v-if="clearable" label="清除" variant="ghost" @click="clearDate" />
       </view>
     </AdaptiveModal></ModalMotion>
   </view>
@@ -134,7 +133,6 @@ watch(() => props.disabled, value => { if (value) opened.value = false; });
 .calendar-trigger { display: block; width: 100%; min-height: $space-controlMin; padding: 0; margin: 0; border: 0; @include button-background(transparent); text-align: left; border-radius: 0; }
 .calendar-trigger-disabled { opacity: 0.5; }
 .calendar-default { display: flex; flex-direction: row; align-items: center; justify-content: space-between; min-height: $space-controlMin; gap: $space-inline; }
-.calendar-heading { display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
 .calendar-navigation { display: flex; flex-direction: row; align-items: center; justify-content: space-between; margin-bottom: $space-detail; }
 .calendar-period { display: flex; flex-direction: row; align-items: center; justify-content: center; }
 .calendar-heading-button { min-height: $space-controlMin; min-width: $space-controlMin; padding: 0 $space-detail; margin: 0; border: 0; background-color: transparent; display: flex; align-items: center; justify-content: center; }
@@ -156,6 +154,6 @@ watch(() => props.disabled, value => { if (value) opened.value = false; });
 .calendar-selected { @include button-background(#427bea); }
 .calendar-selected-text { color: #ffffff; }
 .calendar-unavailable { opacity: 0.3; }
-.calendar-footer { display: flex; align-items: center; margin-top: $space-inline; }
+.calendar-footer { display: flex; flex-direction: row; align-items: center; justify-content: center; gap: $space-inline; margin-top: $space-inline; }
 .calendar-trigger, .calendar-heading-button, .calendar-day, .calendar-option { @include borderless-button; }
 </style>
