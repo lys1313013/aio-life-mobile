@@ -123,8 +123,11 @@ test('订阅编辑失败恢复保留完整字段和长ID', async ({ page }) => {
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: '编辑订阅：模拟即将到期订阅更新', exact: true })).toBeVisible();
-  expect(state.writes).toHaveLength(2);
-  expect(state.writes[1]).toMatchObject({ method: 'PUT', body: { id: longId, remark: '模拟备注，保存后应保留', category: 'video', provider: '模拟平台', monthlyAmount: 8.25 } });
+  const update = { method: 'PUT', body: { id: longId, name: '模拟即将到期订阅更新' } };
+  expect(state.writes).toEqual([update, update]);
+  expect(state.rows.find(row => row.id === longId)).toMatchObject({
+    ...update.body, remark: '模拟备注，保存后应保留', category: 'video', provider: '模拟平台', monthlyAmount: 8.25,
+  });
 });
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
