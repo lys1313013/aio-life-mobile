@@ -36,6 +36,30 @@ function retryPageAccess() {
 }
 const emit = defineEmits(['refresh', 'reachbottom', 'scroll']);
 const { compactFloatingAction } = useAppLayout()
+const lowerThreshold = 50;
+// #ifdef WEB
+let reachedHeight = 0;
+// #endif
+function onPageScroll(event) {
+  emit('scroll', event);
+  // #ifdef WEB
+  // H5 会在 200ms 内忽略再次触底，快速滑过新的一页时按真实滚动范围判定。
+  const { scrollTop, scrollHeight, deltaY } = event.detail;
+  const viewport = event.currentTarget?.clientHeight;
+  if (!viewport || !scrollHeight) return;
+  if (scrollTop + viewport + lowerThreshold < scrollHeight) {
+    reachedHeight = 0;
+  } else if (deltaY < 0 && reachedHeight !== scrollHeight) {
+    reachedHeight = scrollHeight;
+    emit('reachbottom');
+  }
+  // #endif
+}
+function onScrollToLower() {
+  // #ifndef WEB
+  emit('reachbottom');
+  // #endif
+}
 </script>
 <template>
   <view class="mobile-page" :class="[themeClass('mobile-page'), { 'mobile-page-paper': paper }, themeClass({ 'mobile-page-paper': paper })]">
@@ -49,7 +73,7 @@ const { compactFloatingAction } = useAppLayout()
       v-else
       class="mobile-page-scroll"
       :scroll-top="nativeScrollTop"
-      @scroll="emit('scroll', $event)"
+      @scroll="onPageScroll"
       :direction="scrollEnabled ? 'vertical' : 'none'"
       :scroll-y="scrollEnabled"
       :show-scrollbar="!hideScrollbar"
@@ -58,7 +82,8 @@ const { compactFloatingAction } = useAppLayout()
       :refresher-triggered="!!refreshing"
       :refresher-default-style="refreshIndicatorStyle"
       @refresherrefresh="emit('refresh')"
-      @scrolltolower="emit('reachbottom')"
+      :lower-threshold="lowerThreshold"
+      @scrolltolower="onScrollToLower"
       ><view class="mobile-page-content ui-page-inset" :style="contentMaxWidth ? { maxWidth: contentMaxWidth + 'px' } : {}" :class="{ 'mobile-page-content-dragging': dragScrolling, 'mobile-page-content-with-floating-action': reserveForFloatingAction, 'floating-action-compact': reserveForFloatingAction && compactFloatingAction() }"><slot /></view
     ></scroll-view>
     <slot v-if="pageVisible" name="fixed" />
