@@ -12,7 +12,13 @@ type KeyboardLayer = {
   // #endif
   clear: () => void
 }
-type ModalPage = { layers: KeyboardLayer[]; visible: boolean }
+type ModalPage = {
+  layers: KeyboardLayer[]
+  visible: boolean
+  // #ifdef MP-WEIXIN
+  formKeyboard?: ReturnType<typeof createFormKeyboard>
+  // #endif
+}
 const pages = new WeakMap<object, ModalPage>()
 let activePage: ModalPage | null = null
 function top() {
@@ -46,6 +52,9 @@ function modalPage() {
   })
   onHide(() => {
     page.visible = false
+    // #ifdef MP-WEIXIN
+    page.formKeyboard?.clear()
+    // #endif
     if (activePage === page) activate(null)
   })
   return page
@@ -79,6 +88,60 @@ export function useAndroidKeyboardLayer(clear: () => void) {
 const focusGraceMs = 150
 // 触摸和原生焦点回调可能跨过整段键盘动画，超时后丢弃未完成的切换。
 const fieldTransferLimitMs = 1500
+
+// hold-keyboard 作用于仍在编辑的旧字段。只在同一表单层触摸另一栏时开启，
+// 平时交给微信处理空白点击、完成键和光标。状态里不保存输入内容。
+type FormInput = { layer: object | null; holding: { value: boolean } }
+function createFormKeyboard() {
+  let focused: FormInput | null = null
+  let from: FormInput | null = null
+  let to: FormInput | null = null
+  let timeout: ReturnType<typeof setTimeout> | null = null
+  function release() {
+    if (timeout !== null) clearTimeout(timeout)
+    timeout = null
+    if (from) from.holding.value = false
+    from = to = null
+  }
+  function expireAfter(delay: number) {
+    if (timeout !== null) clearTimeout(timeout)
+    timeout = setTimeout(release, delay)
+  }
+  function touch(field: FormInput) {
+    release()
+    if (!focused || focused === field || focused.layer !== field.layer) return
+    from = focused
+    to = field
+    from.holding.value = true
+    expireAfter(fieldTransferLimitMs)
+  }
+  function end(field: FormInput) {
+    // 从输入框开始滚动时，微信可能只发 touchend，没有 cancel 和焦点变化。
+    if (to === field && focused === from) expireAfter(focusGraceMs)
+  }
+  function focus(field: FormInput) {
+    release()
+    focused = field
+  }
+  function blur(field: FormInput) {
+    // 旧栏可能先失焦，也可能在新栏聚焦之后才收到 blur。
+    if (focused === field) focused = null
+    if (from === field) expireAfter(fieldTransferLimitMs)
+  }
+  function cancel(field: FormInput) {
+    if (to === field) release()
+  }
+  function remove(field: FormInput) {
+    blur(field)
+    if (from === field || to === field) release()
+  }
+  function clear() {
+    release()
+    focused = null
+  }
+  return { touch, end, focus, blur, cancel, remove, clear }
+}
+
 export function useModalKeyboard(busy?: () => boolean) {
   const height = ref(0)
   const edge = ref('')
@@ -195,4 +258,37 @@ export function useModalInput({ insideModal = true, adjustPosition = false, edge
   }
   // #endif
   return { touch: () => {}, focus: () => {}, blur: () => {}, adjustPosition: !insideModal || adjustPosition, alwaysEmbed: false }
+}
+
+export function useFormFieldInput(insideModal: boolean, disabled: () => boolean) {
+  const control = useModalInput({ insideModal, edge: 'auto' })
+  // #ifdef MP-WEIXIN
+  const page = modalPage()
+  const keyboard = page.formKeyboard ??= createFormKeyboard()
+  const holding = ref(false)
+  const field = { layer: inject<object | null>('modal-keyboard-fields', null), holding }
+  onUnmounted(() => keyboard.remove(field))
+  return {
+    adjustPosition: control.adjustPosition, alwaysEmbed: true, holding,
+    touch() {
+      if (disabled() || !page.visible) return
+      keyboard.touch(field)
+      control.touch()
+    },
+    end() { keyboard.end(field) },
+    cancel() { keyboard.cancel(field) },
+    focus(event: { detail?: { height?: number } }) {
+      if (disabled() || !page.visible) return
+      keyboard.focus(field)
+      control.focus(event)
+    },
+    blur() {
+      keyboard.blur(field)
+      control.blur()
+    },
+  }
+  // #endif
+  // #ifndef MP-WEIXIN
+  return { ...control, holding: false, end: () => {}, cancel: () => {} }
+  // #endif
 }

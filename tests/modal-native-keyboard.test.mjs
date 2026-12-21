@@ -29,7 +29,7 @@ function inputs(template, modalOnly = false) {
 }
 
 function binding(node, name) {
-  const directive = ['focus', 'blur', 'input', 'touchstart'].includes(name) ? 'on' : 'bind'
+  const directive = ['focus', 'blur', 'input', 'touchstart', 'touchend', 'touchcancel'].includes(name) ? 'on' : 'bind'
   return node.props.find(prop => prop.name === directive && prop.arg?.content === name)?.exp?.content
 }
 
@@ -90,8 +90,10 @@ for (const platform of platforms) {
           if (field.tag === 'input' && control !== 'compactTitleInput')
             assert.equal(binding(field, 'always-embed'), control + '.alwaysEmbed', file)
         }
-        assert.equal(binding(field, 'hold-keyboard'), undefined, file)
+        assert.equal(binding(field, 'hold-keyboard'), file === 'components/FormField' ? 'holdKeyboard' : undefined, file)
         if (file === 'components/FormField') {
+          assert.equal(binding(field, 'touchend'), 'modalInput.end')
+          assert.equal(binding(field, 'touchcancel'), 'modalInput.cancel')
           assert.equal(value('adjust-position', false), true)
           assert.equal(binding(field, 'placeholder-style'), 'placeholderStyle')
           assert.equal(binding(field, 'input'), 'change')
@@ -124,7 +126,9 @@ for (const platform of platforms) {
       inject: key => modal.provided[key], getCurrentInstance: () => null,
       onMounted: () => {}, onUpdated: () => {},
       defineEmits: () => (event, value) => values.push([event, value]),
-    }, 'change, blurInput, modalInput', modal.runtime)
+    }, 'change, blurInput, modalInput, holdKeyboard', modal.runtime)
+    assert.equal(weixin ? field.holdKeyboard.value : field.holdKeyboard, false)
+    assert.equal(field.modalInput.alwaysEmbed, weixin)
     field.modalInput.focus({ detail: { height: 292 } })
     await modal.flush()
     if (weixin) {
@@ -143,6 +147,118 @@ for (const platform of platforms) {
     modal.close()
   })
 }
+
+function weixinField(runtime, props, hooks = {}) {
+  const unmount = [], changes = []
+  const field = setupModalComponent('FormField', 'mp-weixin', {
+    defineProps: () => props, withDefaults: value => value,
+    inject: (key, fallback) => hooks.provided?.[key] ?? fallback,
+    getCurrentInstance: () => null, onMounted() {}, onUpdated() {},
+    onUnmounted: callback => unmount.push(callback),
+    defineEmits: () => (_, value) => changes.push(value),
+    ...hooks,
+  }, 'blurInput, modalInput, holdKeyboard, transferText', runtime)
+  return {
+    ...field.modalInput, changes, text: field.transferText, hold: field.holdKeyboard,
+    blur: value => field.blurInput({ detail: { value } }),
+    remove: () => unmount.forEach(callback => callback()),
+  }
+}
+
+test('微信设备表单名称和配置互切，仅旧栏暂时保留键盘和文字，失焦不重复写入', () => {
+  const runtime = keyboardRuntime()
+  const name = weixinField(runtime, { modelValue: '模拟设备' })
+  const spec = weixinField(runtime, { modelValue: '模拟配置' })
+  assert.equal(name.adjustPosition, true)
+  assert.equal(name.alwaysEmbed, true)
+  name.focus()
+  name.touch()
+  assert.equal(name.hold.value, false)
+  spec.touch()
+  assert.equal(spec.hold.value, false)
+  assert.equal(name.hold.value, true)
+  name.blur('模拟设备')
+  assert.equal(name.text.value, '模拟设备')
+  assert.deepEqual(name.changes, [])
+  spec.focus()
+  assert.equal(name.hold.value, false)
+  assert.equal(name.text.value, '')
+  name.touch()
+  assert.equal(spec.text.value, '模拟配置')
+  name.focus()
+  spec.blur('模拟最终配置')
+  assert.deepEqual(spec.changes, ['模拟最终配置'])
+  assert.equal(spec.hold.value, false)
+  spec.touch()
+  assert.equal(name.hold.value, true, '迟到的旧栏失焦不能清除新焦点')
+  spec.cancel()
+  assert.equal(name.hold.value, false)
+  name.blur(undefined)
+  assert.deepEqual(name.changes, [])
+  spec.focus()
+  spec.blur('')
+  assert.deepEqual(spec.changes, ['模拟最终配置', ''])
+  assert.equal(runtime.hideCount, 0)
+  assert.equal(runtime.listeners.size, 0)
+})
+
+test('微信换栏不跨页或弹窗，禁用、取消、超时、销毁、隐藏均不滞留键盘', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const runtime = keyboardRuntime()
+  let hide
+  const first = weixinField(runtime, { modelValue: '示例' }, { onHide: fn => { hide = fn } })
+  const next = weixinField(runtime, { kind: 'textarea' })
+  first.focus()
+  weixinField(runtime, { disabled: true }).touch()
+  weixinField(runtime, {}, { root: {} }).touch()
+  const modal = await modalHarness({ runtime })
+  const inner = weixinField(runtime, {}, { provided: modal.provided })
+  inner.touch()
+  assert.equal(first.hold.value, false)
+  inner.remove()
+  modal.close()
+  next.touch()
+  assert.equal(first.hold.value, true)
+  next.end()
+  t.mock.timers.tick(150)
+  assert.equal(first.hold.value, false, '只滚动不换栏时及时释放')
+  next.touch()
+  t.mock.timers.tick(1500)
+  assert.equal(first.hold.value, false)
+  next.touch()
+  next.remove()
+  assert.equal(first.hold.value, false)
+  weixinField(runtime, {}).touch()
+  assert.equal(first.hold.value, true)
+  hide()
+  assert.equal(first.hold.value, false)
+  assert.equal(first.text.value, '')
+})
+
+test('微信密码、卡号和透明输入框换栏不绘制额外明文，弹窗沿用键盘避让', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const modal = await modalHarness()
+  const mount = props => weixinField(modal.runtime, { ...props, modelValue: '模拟输入' }, { provided: modal.provided })
+  const notes = mount({ kind: 'textarea' })
+  for (const props of [{ kind: 'password' }, { password: true }, { inputType: 'password' }, { appearance: 'glass' }, { appearance: 'search' }]) {
+    const field = mount(props)
+    field.focus({ detail: { height: 320 } })
+    notes.touch()
+    assert.equal(field.hold.value, true)
+    assert.equal(field.text.value, '')
+    notes.end()
+    field.blur('模拟输入')
+    modal.runtime.emit(0)
+    t.mock.timers.tick(250)
+    assert.equal(modal.keyboardHeight.value, 320)
+    assert.equal(field.hold.value, true, '旧栏已失焦，继续等待新栏')
+    notes.focus({ detail: { height: 320 } })
+    assert.equal(field.hold.value, false)
+    field.remove()
+  }
+  notes.remove()
+  modal.close()
+})
 
 test('Android 键盘广播只移动前台顶层弹窗，关闭后父层恢复接收并按编号释放', async () => {
   const platform = 'app-android'

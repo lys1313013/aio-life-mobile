@@ -3,7 +3,7 @@ import { appTextColor } from '../services/app-layout.ts'
 
 import { computed, getCurrentInstance, inject, nextTick, onMounted, onUpdated, ref } from 'vue';
 import { themeClass, themePalette } from '../services/theme.ts';
-import { useModalInput } from '../services/modal-keyboard.ts';
+import { useFormFieldInput } from '../services/modal-keyboard.ts';
 import { pickerValue } from '../services/mobile-ui.ts';
 import AppIcon from './AppIcon.uvue';
 import RequiredMark from './RequiredMark.uvue';
@@ -39,7 +39,14 @@ const props = withDefaults(
   }>(),
   { modelValue: '', kind: 'text', options: () => [], hideLabel: false },
 );
-const modalInput = useModalInput({ insideModal, edge: 'auto' });
+const modalInput = useFormFieldInput(insideModal, () => !!props.disabled);
+const holdKeyboard = modalInput.holding;
+// #ifdef MP-WEIXIN
+// 微信撤下原生输入层时，普通单行框可能短暂空白。密码和透明表面不复制文字。
+const transferText = computed(() => holdKeyboard.value && !props.password && props.kind !== 'password'
+  && props.inputType !== 'password' && props.appearance !== 'search' && props.appearance !== 'glass'
+  ? props.modelValue : '');
+// #endif
 // 微信原生控件的默认占位色可能与表面色接近，显式跟随应用主题。
 const placeholderStyle = computed(() => 'color: ' + themePalette().secondaryTextColor + ';');
 const softAppearance = computed(() => !insideModal && props.appearance === 'soft');
@@ -84,6 +91,10 @@ function openDialog() {
 }
 function blurInput(event) {
   modalInput.blur();
+  // #ifdef MP-WEIXIN
+  // 保留输入法在失焦时提交的最终值（包括清空），缺失或未变的值不回写。
+  if (event.detail?.value == null || event.detail.value === props.modelValue) return;
+  // #endif
   change(event);
 }
 function change(event) {
@@ -144,7 +155,10 @@ function change(event) {
         :focus="focus"
         :fixed="insideModal"
         :adjust-position="modalInput.adjustPosition"
+        :hold-keyboard="holdKeyboard"
         @touchstart="modalInput.touch"
+        @touchend="modalInput.end"
+        @touchcancel="modalInput.cancel"
         @focus="modalInput.focus"
         :show-confirm-bar="false"
         :maxlength="-1"
@@ -167,7 +181,10 @@ function change(event) {
           :aria-required="!!required"
           :adjust-position="modalInput.adjustPosition"
           :always-embed="modalInput.alwaysEmbed"
+          :hold-keyboard="holdKeyboard"
           @touchstart="modalInput.touch"
+          @touchend="modalInput.end"
+          @touchcancel="modalInput.cancel"
           @focus="modalInput.focus"
           @input="change"
           @blur="blurInput"
@@ -183,26 +200,39 @@ function change(event) {
           <AppIcon :name="passwordVisible ? 'ant-design:eye-invisible-outlined' : 'ant-design:eye-outlined'" :size="20" />
         </button>
       </view>
-      <input
-        v-else
-        class="form-field-input"
-        :class="inputClasses"
-        :value="modelValue"
-        :type="inputType || 'text'"
-        :password="password || kind === 'password'"
-        :placeholder="placeholder"
-        :placeholder-style="placeholderStyle"
-        :disabled="disabled"
-        :focus="focus"
-        :aria-label="label"
-        :aria-required="!!required"
-        :adjust-position="modalInput.adjustPosition"
-        :always-embed="modalInput.alwaysEmbed"
-        @touchstart="modalInput.touch"
-        @focus="modalInput.focus"
-        @input="change"
-        @blur="blurInput"
-      />
+      <template v-else>
+        <!-- #ifdef MP-WEIXIN -->
+        <view class="form-field-line">
+        <!-- #endif -->
+        <input
+          class="form-field-input"
+          :class="inputClasses"
+          :value="modelValue"
+          :type="inputType || 'text'"
+          :password="password || kind === 'password'"
+          :placeholder="placeholder"
+          :placeholder-style="placeholderStyle"
+          :disabled="disabled"
+          :focus="focus"
+          :aria-label="label"
+          :aria-required="!!required"
+          :adjust-position="modalInput.adjustPosition"
+          :always-embed="modalInput.alwaysEmbed"
+          :hold-keyboard="holdKeyboard"
+          @touchstart="modalInput.touch"
+          @touchend="modalInput.end"
+          @touchcancel="modalInput.cancel"
+          @focus="modalInput.focus"
+          @input="change"
+          @blur="blurInput"
+        />
+        <!-- #ifdef MP-WEIXIN -->
+          <view v-if="transferText" aria-hidden="true" class="form-field-input form-field-transfer" :class="inputClasses">
+            <text class="form-field-transfer-value">{{ transferText }}</text>
+          </view>
+        </view>
+        <!-- #endif -->
+      </template>
     </slot>
     <text v-if="error" class="form-field-error" role="alert">{{ error }}</text>
   </view>
@@ -251,6 +281,22 @@ function change(event) {
   @include form-control.dark;
   color: #eeeeef;
 }
+/* #ifdef MP-WEIXIN */
+.form-field-line { position: relative; min-width: 0; }
+.form-field-transfer {
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+.form-field-transfer-value {
+  @include type-style('body');
+  color: inherit;
+  white-space: pre;
+  overflow: hidden;
+}
+/* #endif */
 .form-field-picker {
   min-width: 0;
   width: 100%;
