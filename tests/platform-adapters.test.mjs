@@ -18,6 +18,15 @@ function evaluate(source, dependencies) {
   return module.exports;
 }
 
+test('微信弹窗的挂载点脱离表单行，打开选择器不增加列间距', () => {
+  const { descriptor } = parse(fs.readFileSync('src/components/AdaptiveModal.uvue', 'utf8'));
+  const mp = context('mp-weixin');
+  const template = preprocess(descriptor.template.content, mp, { type: 'html' });
+  const styles = preprocess(descriptor.styles[0].content, mp, { type: 'css' });
+  assert.match(template, /<view class="modal-portal-host">\s*<root-portal\b/);
+  assert.match(styles, /\.modal-portal-host\s*\{[^}]*position:\s*absolute\b/);
+});
+
 for (const platform of ['android', 'mp-weixin', 'h5']) test(`${platform} 封面按可用宽度预留空间，宽高比只计算一次`, () => {
   const styles = preprocess(fs.readFileSync('src/styles/platform.scss', 'utf8'), context(platform), { type: 'css' });
   for (const [width, height] of [[460, 210], [2, 3], [960, 605]]) {

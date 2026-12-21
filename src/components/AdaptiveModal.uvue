@@ -493,10 +493,11 @@ onUnmounted(() => {
 })
 </script>
 <template>
-  <!-- 微信滚动容器会影响 fixed 子节点；整层挂到页面根部，嵌套弹窗也不受父层裁切。 -->
   <!-- #ifdef MP-WEIXIN -->
-  <root-portal :enable="true">
-    <WeixinModalBackGuard :busy="busy || closing" @close="close" />
+  <!-- root-portal 将弹窗移到页面根部，原位节点也要脱离布局，避免表单行多算一个 gap。 -->
+  <view class="modal-portal-host">
+    <root-portal :enable="true">
+      <WeixinModalBackGuard :busy="busy || closing" @close="close" />
   <!-- #endif -->
   <view class="modal-mask"
     :role="lightbox ? 'dialog' : undefined" :aria-label="lightbox ? label : undefined" :aria-modal="lightbox ? 'true' : undefined"
@@ -573,7 +574,8 @@ onUnmounted(() => {
     <slot v-if="motionReady && !closing && $slots.overlay" name="overlay" :close="close" />
   </view>
   <!-- #ifdef MP-WEIXIN -->
-  </root-portal>
+    </root-portal>
+  </view>
   <!-- #endif -->
 </template>
 <style scoped lang="scss">
@@ -744,6 +746,7 @@ onUnmounted(() => {
 @keyframes modal-sheet-down { from { transform: translateY(0); } to { transform: translateY(100%); } }
 /* #endif */
 /* #ifdef MP-WEIXIN */
+.modal-portal-host { position: absolute; top: 0; left: 0; width: 0; height: 0; }
 .modal-backdrop-enter { animation: modal-backdrop-appear 160ms ease-out; }
 .modal-backdrop-leave { animation: modal-backdrop-disappear 240ms ease-in forwards; }
 @keyframes modal-backdrop-appear { from { opacity: 0; } }
