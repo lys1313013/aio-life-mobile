@@ -50,10 +50,29 @@ watch(() => props.startDate, () => {
 function trackScroll(event) {
   scrollLeft.value = event.detail.scrollLeft
   scrollWidth.value = event.detail.scrollWidth
+  // #ifdef MP-WEIXIN
+  scrollRevision.value++
+  // #endif
 }
+// #ifdef MP-WEIXIN
+// 快速滑到边缘时，微信最后一次 scroll 可能只报出中途的位置。停滚后按原生位置校正一次。
+const scrollRevision = ref(0)
+watch(scrollRevision, (revision, _, cleanup) => {
+  if (props.days === 1 || scrollWidth.value <= viewportWidth.value) return
+  const date = props.startDate
+  const timer = setTimeout(() => {
+    uni.createSelectorQuery().in(instance?.proxy).select('.horizontal-native').scrollOffset(info => {
+      if (revision !== scrollRevision.value || date !== props.startDate || !info || Array.isArray(info) || info.scrollLeft == null) return
+      scrollLeft.value = info.scrollLeft
+    }).exec()
+  }, 100)
+  cleanup(() => clearTimeout(timer))
+})
+// #endif
 async function measureViewport() {
   await nextTick()
-  uni.createSelectorQuery().in(instance?.proxy).select('.timeline-scroll')
+  // 微信中 HorizontalScroll 的虚拟宿主宽度为 0，翻页边界要按插槽内的原生滚动区计算。
+  uni.createSelectorQuery().in(instance?.proxy).select('.horizontal-native')
     .boundingClientRect((rect) => {
       if (rect && !Array.isArray(rect)) viewportWidth.value = rect.width
     }).exec()

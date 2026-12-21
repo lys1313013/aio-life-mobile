@@ -64,17 +64,21 @@ export function bindPagerMouseDrag(root: HTMLElement, pagerSelector: string, tab
 }
 
 /** 触控板连续发出多次横向 wheel，同一段滚动只翻一页。 */
-export function bindHorizontalWheel(root: HTMLElement, step: (direction: number) => void, enabled: () => boolean) {
-  let distance = 0, lastEvent = 0, turned = false;
+export function bindHorizontalWheel(root: HTMLElement, step: (direction: number) => void, enabled: () => boolean,
+  canStart?: (direction: number) => boolean) {
+  let distance = 0, lastEvent = -Infinity, turned = false, paging = false;
   function wheel(event: WheelEvent) {
     if (!enabled() || event.ctrlKey || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
-    event.preventDefault();
     const now = performance.now();
     if (now - lastEvent > 160) {
       distance = 0;
       turned = false;
+      // 月内滚动即使到达边缘，惯性事件仍归原生滚动区，重新起手才翻月。
+      paging = !canStart || canStart(Math.sign(event.deltaX));
     }
     lastEvent = now;
+    if (!paging) return;
+    event.preventDefault();
     if (turned) return;
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? root.clientWidth : 1;
     distance += event.deltaX * unit;

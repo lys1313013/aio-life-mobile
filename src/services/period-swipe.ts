@@ -37,6 +37,8 @@ export function createPeriodSwipe(options: {
       if (direction === 'horizontal' && !(dx < 0 ? next : previous)) direction = 'scroll'
     }
     if (direction) suppressUntil = Date.now() + 400
+    // 触屏交给原生滚动区，H5 鼠标需要用从按下起的位移拖动日期列。
+    if (direction === 'scroll') return dx
     if (direction !== 'horizontal') return
     event.preventDefault?.()
     const allowed = dx < 0 ? next : previous

@@ -11,6 +11,7 @@ const easing = 'cubic-bezier(0.215, 0.61, 0.355, 1)'
 export function usePeriodPager(options: {
   root: Ref<any>
   viewport: string
+  mouseScrollSelector?: string
   enabled: () => boolean
   canChange: (step: number) => boolean
   change: (step: number) => void
@@ -87,16 +88,23 @@ export function usePeriodPager(options: {
     const element = options.root.value?.$el || options.root.value
     if (!element) return
     let tracking = false
+    let scroll: HTMLElement | null = null, initialLeft = 0
     const eventOf = (event: MouseEvent, ended = false) => ({ touches: ended ? [] : [event], changedTouches: [event], preventDefault: () => event.preventDefault() })
     const down = (event: MouseEvent) => {
       if (event.button !== 0 || (event.target as HTMLElement).closest('input, textarea, [role="dialog"]')) return
       tracking = true
+      scroll = options.mouseScrollSelector ? element.querySelector(options.mouseScrollSelector) : null
+      initialLeft = scroll?.scrollLeft || 0
       event.preventDefault()
       start(eventOf(event))
     }
-    const move = (event: MouseEvent) => { if (tracking) swipe.touchMove(eventOf(event)) }
-    const up = (event: MouseEvent) => { if (tracking) { tracking = false; end(eventOf(event, true)) } }
-    const blur = () => { tracking = false; cancel() }
+    const move = (event: MouseEvent) => {
+      if (!tracking) return
+      const dx = swipe.touchMove(eventOf(event))
+      if (scroll && dx !== undefined) scroll.scrollLeft = initialLeft - dx
+    }
+    const up = (event: MouseEvent) => { if (tracking) { tracking = false; scroll = null; end(eventOf(event, true)) } }
+    const blur = () => { tracking = false; scroll = null; cancel() }
     const click = (event: MouseEvent) => {
       if (event.detail !== 0 && ignoreClick()) { event.preventDefault(); event.stopImmediatePropagation() }
     }

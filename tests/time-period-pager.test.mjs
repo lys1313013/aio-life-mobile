@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { build } from 'esbuild'
+import { readFile } from 'node:fs/promises'
+import { build, transform } from 'esbuild'
+import { computed, effectScope, nextTick, reactive, ref, watch } from 'vue'
 
 async function loadModule(path) {
   const { outputFiles } = await build({ entryPoints: [path], bundle: true, write: false, format: 'esm', platform: 'node' })
@@ -64,6 +66,50 @@ test('短拖与取消回原位，纵滑不会翻周期', () => {
   assert.equal(f.swipe.ignoreClick(), true)
 })
 
+test('微信横向滚动组件宿主宽度为零时，周和月按原生滚动区判断翻页边界', async t => {
+  const source = await readFile(new URL('../src/components/TimeTimeline.uvue', import.meta.url), 'utf8')
+  const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
+    .replace(/^import[\s\S]*?from ['"][^'"]+['"];?[ \t]*\r?\n/gm, '')
+  const { code } = await transform(script, { loader: 'ts' })
+  const props = reactive({ days: 7, active: false })
+  let mount, canChangePeriod, afterScroll, reportOffset
+  const fixture = {
+    computed, nextTick, ref, watch, useWindowResize() {}, getCurrentInstance: () => ({ proxy: {} }),
+    defineProps: () => props, defineEmits: () => () => {}, defineExpose: api => { canChangePeriod = api.canChangePeriod },
+    onMounted: callback => { mount = callback },
+    setTimeout: callback => { afterScroll = callback }, clearTimeout() {},
+    uni: {
+      getWindowInfo: () => ({ windowWidth: 412 }),
+      createSelectorQuery: () => ({
+        in() { return this },
+        select(selector) { this.width = selector === '.horizontal-native' ? 384 : 0; return this },
+        boundingClientRect(callback) { callback({ width: this.width }); return this },
+        scrollOffset(callback) { reportOffset = callback; return this },
+        exec() {},
+      }),
+    },
+  }
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const scroll = scope.run(() => new Function(...Object.keys(fixture), code + '\nreturn trackScroll')(...Object.values(fixture)))
+  await mount()
+  const directions = () => [-1, 1].map(canChangePeriod)
+  assert.deepEqual(directions(), [true, true])
+  props.days = 31
+  assert.deepEqual(directions(), [true, false])
+  scroll({ detail: { scrollLeft: 420, scrollWidth: 1395 } })
+  assert.deepEqual(directions(), [false, false])
+  await nextTick()
+  afterScroll()
+  scroll({ detail: { scrollLeft: 430, scrollWidth: 1395 } })
+  reportOffset({ scrollLeft: 0 })
+  assert.deepEqual(directions(), [false, false], '旧测量不能覆盖后续滑动')
+  await nextTick()
+  afterScroll()
+  reportOffset({ scrollLeft: 1011 })
+  assert.deepEqual(directions(), [false, true])
+})
+
 test('月内滚动到边缘后必须重新起手，禁用期间不提交翻页', () => {
   const f = swipeFixture()
   f.allowNext(false)
@@ -78,6 +124,31 @@ test('月内滚动到边缘后必须重新起手，禁用期间不提交翻页',
   f.enable(false)
   f.swipe.touchEnd(gesture(100, 0, true))
   assert.deepEqual(f.changes, [0])
+})
+
+test('H5 触控板在月内起滑时保留原生滚动，到达月末后同一串惯性事件不翻月', async t => {
+  const { bindHorizontalWheel } = await loadModule('src/services/pager-mouse-drag.ts')
+  const root = new EventTarget(), turns = []
+  let now = 0, atEnd = false
+  t.mock.method(performance, 'now', () => now)
+  const release = bindHorizontalWheel(root, step => turns.push(step), () => true, () => atEnd)
+  function wheel() {
+    const event = Object.assign(new Event('wheel', { cancelable: true }), { deltaX: 80, deltaY: 0 })
+    root.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  assert.equal(wheel(), false)
+  atEnd = true
+  now += 20
+  assert.equal(wheel(), false)
+  assert.deepEqual(turns, [])
+  now += 300
+  assert.equal(wheel(), true)
+  now += 20
+  assert.equal(wheel(), true)
+  assert.deepEqual(turns, [1])
+  release()
+  assert.equal(wheel(), false)
 })
 
 test('相邻周期预取与进入该周期复用同一请求，空列表也是有效缓存', async () => {

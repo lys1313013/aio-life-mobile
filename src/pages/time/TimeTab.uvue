@@ -233,15 +233,18 @@ function applyRecordChange() {
   }
   return false
 }
-function prefetchNeighbours() {
-  const requestId = generation, token = session.token, targetDate = date.value, targetMode = mode.value
-  periodCache.set(targetDate, targetMode, records.value)
-  periodCache.set(shiftDate(targetDate, -1, targetMode), targetMode, previous.value)
-  neighbours.value = [-1, 1].map(step => {
+function cachedNeighbours(targetDate: string, targetMode: string) {
+  return [-1, 1].map(step => {
     const date = shiftDate(targetDate, step, targetMode)
     const cached = periodCache.read(date, targetMode)
     return { date, records: cached || [], ready: cached !== undefined, error: '' }
   })
+}
+function prefetchNeighbours() {
+  const requestId = generation, token = session.token, targetDate = date.value, targetMode = mode.value
+  periodCache.set(targetDate, targetMode, records.value)
+  if (comparisonReady.value) periodCache.set(shiftDate(targetDate, -1, targetMode), targetMode, previous.value)
+  neighbours.value = cachedNeighbours(targetDate, targetMode)
   const nextDate = shiftDate(targetDate, 1, targetMode)
   periodCache.get(nextDate, targetMode).then(items => {
     if (requestId !== generation || session.token !== token) return
@@ -327,8 +330,10 @@ function changePeriod() {
   // 已展示的缓存（包括空态）即为就绪；比较数据补查期间不再覆盖 loading。
   loadedQueryKey.value = cached !== undefined ? queryKey.value : ''
   records.value = cached || []
-  previous.value = periodCache.read(shiftDate(date.value, -1, mode.value), mode.value) || []
-  neighbours.value = []
+  // 对比数据未到时也能滑回已缓存的周期，预览直接沿用该周期的记录。
+  neighbours.value = cachedNeighbours(date.value, mode.value)
+  previous.value = neighbours.value[0].records
+  comparisonReady.value = neighbours.value[0].ready
   load(true)
 }
 function selectDate(value: string) {
@@ -450,7 +455,7 @@ function closeEditor() {
           <TimePeriodPager
             :date="date" :mode="mode" :view="viewMode"
             :available-height="timelineHeight" :active="timelineActive" :loading="loading && !recordsReady"
-            :disabled="loading || !!editor || showFilters || !!errorText"
+            :disabled="refreshing || !!editor || showFilters || !!errorText"
             :records="records" :categories="categories" :selected="selectedCategories" :neighbours="neighbours"
             @change-period="swipePeriod" @select-date="selectDate" @edit="edit"
           />

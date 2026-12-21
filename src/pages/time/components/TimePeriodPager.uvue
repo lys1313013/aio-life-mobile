@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+// #ifdef WEB
+import { onMounted, onUnmounted } from 'vue'
+import { bindHorizontalWheel } from '../../../services/pager-mouse-drag.ts'
+// #endif
 import { onTabHide } from '../../../services/tab-window.ts'
 import TimeTimeline from '../../../components/TimeTimeline.uvue'
 import TimeRecordCards from '../../../components/TimeRecordCards.uvue'
@@ -15,12 +19,24 @@ const props = defineProps<{
 }>()
 const emit = defineEmits(['change-period', 'select-date', 'edit'])
 const root = ref(null), timeline = ref(null)
-const { phase, previews, stride, surfaceStyle, start, move, end, cancel, finish, reset, measure, ignoreClick } = usePeriodPager({
+const enabled = () => !props.disabled && !props.loading
+const canChange = (step: number) => props.view !== 'timeline' || timeline.value?.canChangePeriod(step) === true
+const { phase, previews, stride, surfaceStyle, start, move, end, cancel, turn, finish, reset, measure, ignoreClick } = usePeriodPager({
   root, viewport: '.time-period-pager',
-  enabled: () => !props.disabled && !props.loading,
-  canChange: step => props.view !== 'timeline' || timeline.value?.canChangePeriod(step) === true,
+  // #ifdef WEB
+  mouseScrollSelector: '.timeline-scroll .uni-scroll-view-scrollbar-hidden',
+  // #endif
+  enabled, canChange,
   change: step => emit('change-period', step),
 })
+// #ifdef WEB
+let releaseWheel: (() => void) | undefined
+onMounted(() => {
+  const element = root.value?.$el || root.value
+  if (element) releaseWheel = bindHorizontalWheel(element, turn, enabled, canChange)
+})
+onUnmounted(() => releaseWheel?.())
+// #endif
 const panes = computed(() => [0, ...(previews.value ? [-1, 1] : [])].map(step => {
   const date = shiftDate(props.date, step, props.mode)
   const range = periodRange(date, props.mode)
