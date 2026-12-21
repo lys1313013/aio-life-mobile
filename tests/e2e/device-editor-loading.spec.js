@@ -31,6 +31,36 @@ function fixtures() {
     'GET /api/sysDictType/getByDictType': ok(statuses),
   };
 }
+test('设备卡片点照片只预览，关闭后点底部状态进入编辑', async ({ page, apiMock }) => {
+  const record = { ...device, fileId: attachmentKey(151) };
+  let downloads = 0;
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'device-image-fixture'));
+  apiMock({
+    ...fixtures(),
+    'GET /api/device/query': ok({ items: [record], total: 1 }),
+    ['GET /api/file/preview/' + record.fileId]: () => {
+      downloads++;
+      return { contentType: 'image/avif', body: deviceAvif };
+    },
+  });
+  await page.goto('/#/pages/goods/devices');
+  const active = page.locator('.device-page-active');
+  const preview = active.getByRole('button', { name: '预览' + record.name + '照片', exact: true });
+  const editor = page.getByRole('region', { name: '编辑设备', exact: true });
+  await preview.click();
+  const dialog = page.getByRole('dialog', { name: record.name + '照片', exact: true });
+  await expect(dialog.locator('.viewer-tint')).toHaveCSS('opacity', '1');
+  await waitForMotion(page);
+  await expect(dialog.locator('.viewer-image img')).toHaveJSProperty('naturalWidth', 8);
+  await expect(editor).toHaveCount(0);
+  expect(downloads).toBe(1);
+  await dialog.locator('.viewer-stage').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(preview).toBeVisible();
+  await active.getByRole('button', { name: '编辑设备', exact: true }).getByText('使用中', { exact: true }).click();
+  await expect(editor.getByRole('textbox', { name: '名称', exact: true })).toHaveValue(record.name);
+});
+
 for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
   test(`首页和列表复用同一设备分类图标 ${width} ${theme}`, async ({ page, apiMock }, info) => {
     await page.setViewportSize({ width, height: 900 });

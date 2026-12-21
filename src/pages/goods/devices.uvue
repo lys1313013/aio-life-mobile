@@ -10,7 +10,9 @@ import { usePageRefresh } from '../../services/page-refresh.ts'
 import { useAppLayout, appTextColor } from '../../services/app-layout.ts'
 const { appGridItem } = useAppLayout()
 
-import { buttonLabelClasses } from '../../services/button-label.ts'
+import ModalMotion from '../../components/ModalMotion.uvue';
+import WardrobePhotoViewer from './WardrobePhotoViewer.uvue';
+import { usePhotoPreview } from './services/wardrobe/photo-preview.ts';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
@@ -19,7 +21,7 @@ import RatingHearts from '../../components/RatingHearts.uvue';
 import { deviceTypeVisual } from '../../services/icons/device-type.ts';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import CategoryPager from '../../components/CategoryPager.uvue';
-import { onLoad, onShow } from '@dcloudio/uni-app';
+import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import ItemSortButtons from './ItemSortButtons.uvue';
 import { itemSortParam, type ItemSort } from './services/item-sort.ts';
@@ -37,8 +39,10 @@ import { session } from '../../services/session.ts';
 import { isDark } from '../../services/theme.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { deviceFilterError, deviceQuery, fetchDevicePage, fetchDeviceStatistics } from './services/devices.ts';
-import type { DeviceStatisticsVO } from '../../services/api-payload.ts';
+import type { DeviceStatisticsVO, DeviceVO } from '../../services/api-payload.ts';
 import { goodsCardWidth, useGoodsGrid } from './services/goods-grid.ts';
+const { preview, viewer, liftedPhoto, openPhoto, clearPreview, backFromPhoto } = usePhotoPreview();
+onBackPress(event => event.from === 'backbutton' && backFromPhoto());
 const { columns, width } = useGoodsGrid();
 const cardWidth = computed(() => goodsCardWidth(columns.value));
 const types = ref<any[]>([]),
@@ -150,12 +154,11 @@ const statisticsByType = computed(() => new Map(statistics.value.map(item => [it
 // 相邻页复用「全部」已经取得的记录作为预览，各分类单独维护页码和滚动位置。
 const devicePages = computed(() => typeTabs.value.map(type => {
   const state = pages.value[type.id];
-  const preview = state?.rows || previewRows(type.id);
   const values = statisticsKey.value === queryKey.value ? statisticsByType.value.get(type.id) : null;
   return {
     id: queryKey.value + ':' + type.id,
     type: type.id,
-    items: preview,
+    items: state?.rows || previewRows(type.id),
     amount: values?.amount == null ? '—' : Number(values.amount).toFixed(2),
     count: values?.count ?? '—',
     dailyCost: values?.dailyCost == null ? '—' : Number(values.dailyCost).toFixed(2),
@@ -327,7 +330,18 @@ function loadPhotos(items: any[]) {
     if (item.fileId && !photoBusy.value[item.id] && !photoFailures.value[item.id] && !photos.value[item.id]) void loadPhoto(item);
   }
 }
+// 同一设备可同时出现在「全部」和分类页，预览动画只定位本页的缩略图。
+function photoId(type: string, id: string) {
+  return 'device-photo-' + (type || 'all') + '-' + id;
+}
+function previewDevice(type: string, item: DeviceVO & { id: string }) {
+  if (type !== typeFilter.value || pager.value?.ignoreClick()) return;
+  const url = photos.value[item.id];
+  if (!url || loadedPhotoUrls.value[item.id] !== url) return;
+  openPhoto(url, item.name || '设备', photoId(type, item.id));
+}
 function releasePhoto(url: string) {
+  if (url && preview.value?.source === url) clearPreview();
   // #ifdef WEB
   if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
   // #endif
@@ -413,7 +427,7 @@ function open(item = null) {
         </template>
       </PageSearch>
       <CategoryTabs v-if="availableTypes.length" class="device-type-scroll ui-section" :items="typeTabs" :current="activePage" variant="underline" label="设备类型筛选" id-prefix="device-type" item-class="device-type-tab" @change="pageChanged" />
-      <CategoryPager ref="pager" class="device-pager" :items="devicePages" :current="activePage" :refreshing="refreshing" :layout-key="searchOpen" tabs-selector=".device-type-scroll" @change="pageChanged" @refresh="load(true)" @reachbottom="loadMore"><template #default="{ item: devicePage, index, active }"><view class="device-page-content" :aria-busy="devicePage.state?.loading" :class="{ 'device-page-active': active }">
+      <CategoryPager ref="pager" class="device-pager" :disabled="!!preview" :items="devicePages" :current="activePage" :refreshing="refreshing" :layout-key="searchOpen" tabs-selector=".device-type-scroll" @change="pageChanged" @refresh="load(true)" @reachbottom="loadMore"><template #default="{ item: devicePage, index, active }"><view class="device-page-content" :aria-busy="devicePage.state?.loading" :class="{ 'device-page-active': active }">
       <view class="metrics ui-row ui-section"
         ><MetricCard :style="appGridItem(2, 'section', [[700, 3]], true)" :loading="devicePage.metricsLoading"
           class="metric-wide"
@@ -456,18 +470,15 @@ function open(item = null) {
         >
           <template #default="{ item }">
             <view class="goods-card ui-pad-card ui-gap-sm" :class="{ 'goods-card-dark': isDark }">
-              <view class="goods-media" :class="{ 'goods-media-dark': isDark, 'goods-media-loaded': item.fileId && photos[item.id] && loadedPhotoUrls[item.id] === photos[item.id] }">
-                <image
-                  v-if="item.fileId && photos[item.id]"
-                  :key="photos[item.id]"
-                  class="goods-photo"
-                  :src="photos[item.id]"
-                  mode="aspectFit"
-                  :aria-label="item.name + '图片'"
-                  @load="loadedPhotoUrls[item.id] = photos[item.id]"
-                  @error="photoFailed(item.id, item.fileId)"
-                  @click="open(item)"
-                />
+              <view :id="photoId(devicePage.type, item.id)" class="goods-media"
+                :class="{ 'goods-media-dark': isDark, 'goods-media-loaded': item.fileId && photos[item.id] && loadedPhotoUrls[item.id] === photos[item.id],
+                  'photo-lifted': liftedPhoto === photoId(devicePage.type, item.id) }">
+                <button v-if="item.fileId && photos[item.id]" hover-class="none" role="button" class="goods-preview"
+                  :aria-label="'预览' + (item.name || '设备') + '照片'" aria-haspopup="dialog"
+                  :disabled="loadedPhotoUrls[item.id] !== photos[item.id]" @click="previewDevice(devicePage.type, item)">
+                  <image :key="photos[item.id]" class="goods-photo" :src="photos[item.id]" mode="aspectFit" aria-hidden="true"
+                    @load="loadedPhotoUrls[item.id] = photos[item.id]" @error="photoFailed(item.id, item.fileId)" />
+                </button>
                 <view
                   v-if="item.fileId && !photoFailures[item.id] && (!photos[item.id] || loadedPhotoUrls[item.id] !== photos[item.id])"
                   class="goods-image-skeleton"
@@ -478,28 +489,28 @@ function open(item = null) {
                   <AppIcon :name="deviceVisual(item.type).icon" :color="deviceVisual(item.type).color" :size="64" />
                 </view>
               </view>
-              <view class="goods-heading ui-row">
-                <button hover-class="none" :style="appTextColor()" role="button" class="goods-title-button ui-type-body" aria-label="编辑设备" @click="open(item)">
-                  <text class="goods-title">{{ item.name }}</text>
-                </button>
-                <ItemPreferenceStatus v-if="item.isPinned === 1" :is-pinned="item.isPinned" />
-              </view>
-              <text v-if="item.spec" class="goods-content" :class="{ 'secondary-text-dark': isDark }">{{ item.spec }}</text>
-              <text v-if="item.purchasePlace" class="goods-secondary" :class="{ 'secondary-text-dark': isDark }">{{ item.purchasePlace }}</text>
-              <text v-if="item.remark" class="goods-content" :class="{ 'secondary-text-dark': isDark }">{{ item.remark }}</text>
-              <view class="goods-cost-summary ui-gap-sm">
-                <view class="goods-price-row">
-                  <text class="goods-price">¥ {{ item.purchasePrice ?? '—' }}</text>
-                  <view v-if="item.rating > 0" class="goods-rating">
-                    <RatingHearts compact :rating="item.rating" />
+              <button hover-class="none" role="button" class="goods-details ui-gap-sm" aria-label="编辑设备" @click="open(item)">
+                <view class="goods-heading ui-row">
+                  <text class="goods-title" :style="appTextColor()">{{ item.name }}</text>
+                  <ItemPreferenceStatus v-if="item.isPinned === 1" :is-pinned="item.isPinned" />
+                </view>
+                <text v-if="item.spec" class="goods-content" :class="{ 'secondary-text-dark': isDark }">{{ item.spec }}</text>
+                <text v-if="item.purchasePlace" class="goods-secondary" :class="{ 'secondary-text-dark': isDark }">{{ item.purchasePlace }}</text>
+                <text v-if="item.remark" class="goods-content" :class="{ 'secondary-text-dark': isDark }">{{ item.remark }}</text>
+                <view class="goods-cost-summary ui-gap-sm">
+                  <view class="goods-price-row">
+                    <text class="goods-price" :style="appTextColor()">¥ {{ item.purchasePrice ?? '—' }}</text>
+                    <view v-if="item.rating > 0" class="goods-rating">
+                      <RatingHearts compact :rating="item.rating" />
+                    </view>
+                  </view>
+                  <text class="goods-secondary" :class="{ 'secondary-text-dark': isDark }">{{ item.purchaseDate || '—' }} · {{ usageDays(item) ?? '—' }} 天</text>
+                  <view class="goods-footer">
+                    <text class="goods-secondary" :class="{ 'secondary-text-dark': isDark }">日均 ¥ {{ dailyCost(item) }}</text>
+                    <text class="goods-badge status-tag" :class="'status-' + item.status">{{ statusName(item.status) }}</text>
                   </view>
                 </view>
-                <text class="goods-secondary" :class="{ 'secondary-text-dark': isDark }">{{ item.purchaseDate || '—' }} · {{ usageDays(item) ?? '—' }} 天</text>
-                <view class="goods-footer">
-                  <text class="goods-secondary" :class="{ 'secondary-text-dark': isDark }">日均 ¥ {{ dailyCost(item) }}</text>
-                  <text class="goods-badge status-tag" :class="'status-' + item.status">{{ statusName(item.status) }}</text>
-                </view>
-              </view>
+              </button>
             </view>
           </template>
         </DeviceWaterfall>
@@ -511,6 +522,9 @@ function open(item = null) {
     <template #fixed>
       <FilterSheet :open="filtersOpen" :error="filterError"
         @close="filtersOpen = false" @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
+        <view class="device-filter-sort ui-row">
+          <ItemSortButtons v-model="filterDraft.sort" label="设备排序" />
+        </view>
         <view class="ui-field-row">
           <FormField compact stretch label="购买开始日期" kind="date" placeholder="不限" clearable
             v-model="filterDraft.startDate" :end="filterDraft.endDate" />
@@ -521,9 +535,11 @@ function open(item = null) {
           <FormField compact stretch label="最低价（元）" input-type="digit" placeholder="不限" v-model="filterDraft.minPrice" />
           <FormField compact stretch label="最高价（元）" input-type="digit" placeholder="不限" v-model="filterDraft.maxPrice" />
         </view>
-        <ItemSortButtons v-model="filterDraft.sort" label="设备排序" />
       </FilterSheet>
       <FloatingActionButton v-if="!filtersOpen" label="新增设备" :disabled="loading || !!error" @click="open()" />
+      <ModalMotion>
+        <WardrobePhotoViewer v-if="preview" ref="viewer" :photo="preview" @lift="liftedPhoto = $event" @close="clearPreview" />
+      </ModalMotion>
     </template>
   </MobilePage>
 </template>
@@ -534,7 +550,6 @@ function open(item = null) {
 @use '../../styles/text-colors' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-@include type-utilities('body');
 
 .goods-page {
   color: #27272a;
@@ -544,6 +559,7 @@ function open(item = null) {
   color: #eeeeef;
 }
 .device-update-progress { align-self: center; }
+.device-filter-sort { justify-content: flex-end; }
 .toolbar {
   flex-direction: row;
   align-items: center;
@@ -608,6 +624,7 @@ grid-column: 1 / -1;
   overflow-wrap: anywhere;
 }
 .goods-media,
+.goods-preview,
 .goods-photo,
 .goods-placeholder {
   width: 100%;
@@ -670,34 +687,32 @@ grid-column: auto;
 
   }
 }
-.goods-heading { align-items: center; }
-.goods-title-button {
-  display: flex;
-  flex-direction: row;
+.photo-lifted { opacity: 0; }
+.goods-heading {
   align-items: center;
-  justify-content: flex-start;
-  flex: 1;
-  min-width: 0;
   min-height: $space-controlMin;
+}
+.goods-preview,
+.goods-details {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   margin: 0;
   padding: 0;
   border: 0;
-  background: transparent;
-
-/* #ifndef APP */
-color: inherit;
-/* #endif */
-
-  text-align: left;
-  line-height: type-line('body');
+  @include button-background(transparent);
+  @include borderless-button;
 }
-.goods-price { @include type-style('body-strong');  }
-.goods-title-button { @include borderless-button; }
+.goods-details {
+  width: 100%;
+  min-height: $space-controlMin;
+  /* #ifndef APP */
+  color: inherit;
+  /* #endif */
+  text-align: left;
+}
+.goods-price { @include type-style('body-strong'); }
 
 .secondary-text-dark { color: $text-secondary-dark; }
-
-/* 按钮文字独立声明样式，兼容 App 不继承容器排版。 */
-.app-button-label { @include type-style('body'); color: #27272a; }
-.app-button-label-dark { color: #eeeeef; }
 
 </style>

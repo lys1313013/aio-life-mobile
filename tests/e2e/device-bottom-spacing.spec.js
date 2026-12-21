@@ -3,6 +3,7 @@ const { waitForMotion } = require('./support/motion');
 const { stableBox } = require('./support/geometry');
 const { deviceStatistics } = require('./support/device-statistics');
 const spacing = require('../../src/styles/spacing.json');
+const palette = require('../../src/theme.json');
 
 const ok = data => ({ json: { code: 0, message: null, data } });
 
@@ -27,20 +28,24 @@ async function openDevices(page, apiMock, items) {
 test('设备喜爱度与价格同行靠右，窄屏长金额不遮挡红心', async ({ page, apiMock }, info) => {
   await page.setViewportSize({ width: 440, height: 956 });
   const items = [
+    { name: '已固定平板', rating: 3, purchasePrice: null, isPinned: 1 },
     { name: '模拟平板', rating: 5, purchasePrice: 5099 },
     { name: '未评分平板', rating: 0, purchasePrice: 5099 },
-    { name: '已固定平板', rating: 3, purchasePrice: null, isPinned: 1 },
     { name: '长金额设备', rating: 5, purchasePrice: 99999999.99 },
   ].map((item, index) => ({
     ...item, id: String(index + 1), type: '1', status: '1', spec: '256G', purchaseDate: '2026-10-01',
   }));
   const { cards } = await openDevices(page, apiMock, items);
-  const rated = cards.first();
+  const pinned = cards.first();
+  const rated = cards.nth(1);
+  const unrated = cards.nth(2);
   const hearts = rated.getByRole('img', { name: '喜爱度 5 颗红心', exact: true });
   await expect(hearts.locator('.category-icon')).toHaveCount(5);
-  await expect(cards.nth(1).locator('.rating-hearts')).toHaveCount(0);
-  const pinned = cards.nth(2);
-  await expect(pinned.getByRole('img', { name: '已固定到首页' })).toBeVisible();
+  await expect(unrated.locator('.rating-hearts')).toHaveCount(0);
+  const pin = pinned.getByRole('img', { name: '已固定到首页' });
+  await expect(pin).toBeVisible();
+  const source = await pin.locator('.category-icon-image img').getAttribute('src');
+  expect(Buffer.from(source.split(',')[1], 'base64').toString()).toContain(`fill="${palette.light.pinnedIconColor}"`);
   await expect(pinned.locator('.goods-price')).toHaveText('¥ —');
   await expect(pinned.getByRole('img', { name: '喜爱度 3 颗红心' })).toBeVisible();
   for (const width of [440, 320]) {
@@ -51,7 +56,7 @@ test('设备喜爱度与价格同行靠右，窄屏长金额不遮挡红心', as
     expect(rating.y + rating.height / 2).toBeCloseTo(price.y + price.height / 2, 0);
     expect(rating.x).toBeGreaterThanOrEqual(price.x + price.width);
     expect(rating.x + rating.width).toBeCloseTo(card.x + card.width - spacing.card, 0);
-    expect(card.height).toBeCloseTo((await cards.nth(1).boundingBox()).height, 0);
+    expect(card.height).toBeCloseTo((await unrated.boundingBox()).height, 0);
     await rated.screenshot({ path: info.outputPath('price-rating-' + width + '.png') });
   }
   const expensive = cards.nth(3);
@@ -86,7 +91,7 @@ test('设备瀑布流按卡片实高填入最短列，窗口变化后保持图�
     const boxes = await cards.evaluateAll(nodes => nodes.map(node => {
       const { left, top, bottom, height } = node.getBoundingClientRect();
       const media = node.querySelector('.goods-media').getBoundingClientRect();
-      const title = node.querySelector('.goods-title-button').getBoundingClientRect();
+      const title = node.querySelector('.goods-heading').getBoundingClientRect();
       const price = node.querySelector('.goods-price').getBoundingClientRect();
       return { left, top, bottom, height, imageHeight: media.height, priceGap: price.top - title.bottom };
     }));

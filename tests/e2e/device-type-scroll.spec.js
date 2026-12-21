@@ -64,7 +64,7 @@ for (const width of [390, 768, 1440]) {
       const pagerBox = await pager.boundingBox();
       expect(pagerBox.height).toBeGreaterThan(400);
       // 普通鼠标从设备标题按住拖动，不能选中文字或在松手时打开编辑。
-      const title = await page.locator('.device-page-active .goods-title-button').nth(width < 700 ? 1 : width < 1000 ? 2 : 3).boundingBox();
+      const title = await page.locator('.device-page-active .goods-heading').nth(width < 700 ? 1 : width < 1000 ? 2 : 3).boundingBox();
       await page.mouse.move(title.x + title.width / 2, title.y + title.height / 2);
       await page.mouse.down();
       await page.mouse.move(pagerBox.x + 10, title.y + title.height / 2, { steps: 12 });

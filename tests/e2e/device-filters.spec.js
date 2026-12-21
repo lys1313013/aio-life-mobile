@@ -1,6 +1,8 @@
 const { test, expect } = require('./support/test');
 const { deviceStatistics, filterDevices } = require('./support/device-statistics');
+const { stableBox } = require('./support/geometry');
 const { waitForMotion } = require('./support/motion');
+const spacing = require('../../src/styles/spacing.json');
 
 const ok = data => ({ json: { code: 0, message: null, data } });
 const rows = [
@@ -51,12 +53,30 @@ async function prepare(page, apiMock, items = rows) {
   return { lists, stats, active, trigger, sheet, min, max, apply };
 }
 
-test('设备排序确认后生效，统计不传排序，重置恢复默认顺序', async ({ page, apiMock }) => {
+test('设备排序在关闭按钮下一行靠右，确认后生效，统计不传排序，重置恢复默认顺序', async ({ page, apiMock }, info) => {
+  await page.setViewportSize({ width: 416, height: 900 });
   const { lists, stats, active, trigger, sheet, apply } = await prepare(page, apiMock);
   const first = active.locator('.goods-title').first();
   await trigger.click();
-  const rating = sheet.getByRole('button', { name: '按喜爱度排序' });
-  const price = sheet.getByRole('button', { name: '按价格排序' });
+  const sort = sheet.getByRole('group', { name: '设备排序', exact: true });
+  const rating = sort.getByRole('button', { name: '按喜爱度排序', exact: true });
+  const price = sort.getByRole('button', { name: '按价格排序', exact: true });
+  const close = sheet.getByRole('button', { name: '关闭筛选', exact: true });
+  const startDate = sheet.getByText('购买开始日期', { exact: true });
+  await expect(price).toBeVisible();
+  await waitForMotion(page);
+  const [ratingBox, priceBox, closeBox, dateBox] = await Promise.all([
+    stableBox(rating), stableBox(price), stableBox(close), stableBox(startDate),
+  ]);
+  for (const box of [ratingBox, priceBox]) {
+    expect(box.width).toBeGreaterThanOrEqual(spacing.controlMin);
+    expect(box.height).toBeGreaterThanOrEqual(spacing.controlMin);
+    expect(box.y).toBeGreaterThanOrEqual(closeBox.y + closeBox.height);
+    expect(box.y + box.height).toBeLessThanOrEqual(dateBox.y);
+  }
+  expect(ratingBox.y).toBeCloseTo(priceBox.y, 0);
+  expect(priceBox.x + priceBox.width).toBeCloseTo(closeBox.x + closeBox.width, 0);
+  await sheet.screenshot({ path: info.outputPath('sort-row.png') });
   await rating.click();
   await expect(rating).toHaveAccessibleDescription(/从高到低/);
   await price.click();
