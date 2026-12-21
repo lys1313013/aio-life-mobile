@@ -5,6 +5,7 @@ const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures.js');
 const { pullDown } = require('./gestures.js');
 const spacing = require('../../src/styles/spacing.json');
+const typography = require('../../src/styles/typography.json');
 const palettes = require('../../src/theme.json');
 const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; })();
 async function setup(page, options = {}) {
@@ -144,7 +145,7 @@ async function moveTimeWheel(page, columnIndex, delta, beforeRelease) {
     : page.locator('.time-end-minute-scroll:visible');
   await expect(column).toBeVisible();
   const target = await column.boundingBox();
-  const rowHeight = spacing.controlMin - spacing.detail;
+  const rowHeight = (await column.locator('.time-end-item').first().boundingBox()).height;
   const x = target.x + target.width / 2, y = target.y + target.height / 2;
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
   // 移动与停留时长用于真实手势速度；释放后由选中项回到滚轮中心判断吸附完成。
@@ -169,6 +170,105 @@ async function moveTimeWheel(page, columnIndex, delta, beforeRelease) {
   await cdp.detach();
 }
 
+async function openWheelEditor(page, apiMock, recommend, records = []) {
+  await page.setViewportSize({ width: 440, height: 930 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1',
+    JSON.stringify({ type: 'string', data: 'time-wheel-fixture' })));
+  const response = data => ({ json: { code: 0, message: null, data } });
+  apiMock({
+    'GET /api/auth/secondary-lock/menus': response([]),
+    'GET /api/menu/visuals': response({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/timeTrackerCategory/list': response([{ id: '1', name: '吃饭', color: '#f59e0b', icon: 'lucide:soup' }]),
+    'GET /api/timeRecord/recommendNext': response({ records, recommend }),
+    'GET /api/timeRecord/relateTypes': response([]),
+    'GET /api/userDictType/getByDictType': response({ dictDetailList: [] }),
+  });
+  await page.goto(`/#/pages/time/edit?date=${today}`);
+  return page.getByRole('dialog', { name: '记录时间', exact: true });
+}
+
+async function flickMinutes(page, scroll, direction) {
+  await waitForMotion(page);
+  const box = await scroll.boundingBox();
+  await scroll.evaluate((el, direction) => {
+    el.dataset.peakTop = String(el.scrollTop);
+    // 先于滚轮的 scroll 处理器采样，避免把同一次事件里的回正位置误作惯性峰值。
+    el.addEventListener('scroll', () => {
+      if (direction * (el.scrollTop - Number(el.dataset.peakTop)) > 0) el.dataset.peakTop = String(el.scrollTop);
+    }, { capture: true, passive: true });
+    el.addEventListener('touchend', () => {
+      el.dataset.releaseTop = String(el.scrollTop);
+      el.addEventListener('scrollend', () => { el.dataset.stopped = 'true'; }, { once: true });
+    }, { once: true });
+  }, direction);
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    // 用触摸事件时间戳控制拨动速度，松手前不停顿，让浏览器实际执行惯性滚动。
+    const start = Date.now() / 1000 - .1;
+    for (let step = 0; step <= 6; step++) {
+      const x = box.x + box.width / 2, y = box.y + box.height * (.5 + direction * (.35 - .7 * step / 6));
+      await cdp.send('Input.dispatchTouchEvent', { type: step ? 'touchMove' : 'touchStart',
+        touchPoints: [{ x, y }], timestamp: start + step * .014 });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: start + .09 });
+    await expect(scroll).toHaveAttribute('data-stopped', 'true');
+  } finally {
+    await cdp.detach();
+  }
+  return box;
+}
+
+test('快速拨动分钟后惯性跨小时，选中行与表单预览同步', async ({ page, apiMock }) => {
+  const recommend = { date: today, categoryId: '1', startMinute: 1132, endMinute: 1198 };
+  const editor = await openWheelEditor(page, apiMock, recommend);
+  await editor.getByRole('button', { name: '结束时间', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: '选择结束时间', exact: true });
+  await expectTimeDraft(picker, '19:58');
+  const scroll = picker.locator('.time-end-minute-scroll .uni-scroll-view-scrollbar-hidden');
+  const row = (await scroll.locator('.time-end-item').first().boundingBox()).height;
+  const initialTop = (recommend.endMinute - recommend.startMinute) * row + spacing.inline;
+  await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBe(initialTop);
+  const box = await flickMinutes(page, scroll, 1);
+  await expect.poll(() => scroll.evaluate((el, { size, initialTop }) => {
+    const top = el.scrollTop;
+    return top > Number(el.dataset.releaseTop) + size && (top - initialTop) % size === 0;
+  }, { size: row, initialTop })).toBe(true);
+  const minute = recommend.endMinute + (await scroll.evaluate(el => el.scrollTop) - initialTop) / row;
+  expect(minute).toBeGreaterThanOrEqual(1200);
+  const expected = [Math.floor(minute / 60), minute % 60].map(value => String(value).padStart(2, '0')).join(':');
+  await expectTimeDraft(picker, expected);
+  await expect(editor.locator('.compact-time-number').nth(1)).toHaveText(expected);
+  const selected = await scroll.locator('[aria-selected="true"]').boundingBox();
+  expect(Math.abs(selected.y + selected.height / 2 - box.y - box.height / 2)).toBeLessThan(1);
+  await page.screenshot({ path: 'artifacts/time-end-picker/flick-440-light.png' });
+  await picker.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(editor.locator('.compact-time-number').nth(1)).toHaveText('19:58');
+});
+
+test('松手后的惯性在上下禁选边界刹停，只回弹一小段', async ({ page, apiMock }) => {
+  const recommend = { date: today, categoryId: '1', startMinute: 593, endMinute: 600 };
+  const editor = await openWheelEditor(page, apiMock, recommend, [{ startMinute: 608, endMinute: 659 }]);
+  const picker = page.getByRole('dialog', { name: '选择结束时间', exact: true });
+  const scroll = picker.locator('.time-end-minute-scroll .uni-scroll-view-scrollbar-hidden');
+  for (const [direction, time] of [[-1, '09:53'], [1, '10:07']]) {
+    await editor.getByRole('button', { name: '结束时间', exact: true }).click();
+    await expectTimeDraft(picker, '10:00');
+    const row = (await scroll.locator('.time-end-item').first().boundingBox()).height;
+    const target = spacing.inline + (direction > 0 ? 14 : 0) * row;
+    await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBe(spacing.inline + 7 * row);
+    await flickMinutes(page, scroll, direction);
+    await expectTimeDraft(picker, time);
+    await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBe(target);
+    const [release, peak] = await scroll.evaluate(el => [Number(el.dataset.releaseTop), Number(el.dataset.peakTop)]);
+    expect(direction * (target - release)).toBeGreaterThan(row);
+    expect(direction * (peak - target)).toBe(spacing.inline);
+    await expect(editor.locator('.compact-time-number').nth(1)).toHaveText(time);
+    await picker.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(picker).toHaveCount(0);
+  }
+});
+
 for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark']) test(`时间滚轮半行回弹、点击选中与底部操作 ${width} ${colorScheme}`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
   await page.emulateMedia({ colorScheme });
@@ -191,15 +291,47 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
   const now = picker.getByRole('button', { name: '结束时间设为此刻', exact: true });
   const nowBox = await now.boundingBox();
   const pickerBox = await picker.boundingBox();
+  const row = await minuteWheel.locator('.time-end-item').first().boundingBox();
+  expect(row.height).toBe(spacing.controlMin + spacing.detail);
+  expect(pickerBox.width).toBe(Math.min(spacing.controlMin * 9, width - 2 * spacing.overlayInline));
+  expect(pickerBox.y + pickerBox.height).toBeLessThanOrEqual(900 - spacing.inline);
+  const colon = await picker.locator('.time-end-colon').boundingBox();
+  expect(Math.abs(colon.y + colon.height / 2 - wheels.y - wheels.height / 2)).toBeLessThan(1);
+  const middle = wheels.x + wheels.width / 2;
+  expect(Math.abs(colon.x + colon.width / 2 - middle)).toBeLessThan(1);
+  const [hourCenter, minuteCenter] = await picker.evaluate(panel => Array.from(panel.querySelectorAll('.time-end-number-selected'), node => {
+    const box = node.getBoundingClientRect();
+    return box.x + box.width / 2;
+  }));
+  expect(Math.abs((hourCenter + minuteCenter) / 2 - middle)).toBeLessThan(1);
+  expect(minuteCenter - hourCenter).toBeLessThan(wheels.width / 3);
+  expect(minuteCenter - hourCenter).toBeGreaterThan(spacing.controlMin * 2);
+  expect(row.width).toBeCloseTo(wheels.width / 2, 0);
   expect(Math.abs(nowBox.x + nowBox.width / 2 - pickerBox.x - pickerBox.width / 2)).toBeLessThan(1);
-  await expect(now.locator('uni-text')).toHaveCSS('color', colorScheme === 'dark' ? 'rgb(155, 188, 255)' : 'rgb(29, 78, 216)');
+  const rgb = color => 'rgb(' + color.slice(1).match(/../g).map(hex => parseInt(hex, 16)).join(', ') + ')';
+  const pickerText = picker.locator('.time-end-colon, .time-end-action uni-text');
+  await expect(pickerText).toHaveCount(4);
+  for (const item of await pickerText.all()) {
+    await expect(item).toHaveCSS('color', rgb(palettes[colorScheme].navigationColor));
+  }
   await expect(picker.getByRole('button', { name: '取消', exact: true })).toBeVisible();
   await expect(picker.getByRole('button', { name: '确定', exact: true })).toBeVisible();
   expect(Math.abs(pickerBox.x + pickerBox.width / 2 - width / 2)).toBeLessThan(1);
   const triggerBox = await editor.getByRole('button', { name: '结束时间', exact: true }).boundingBox();
   expect(Math.abs(pickerBox.y - triggerBox.y - triggerBox.height - spacing.detail)).toBeLessThan(1);
   await expect(picker.locator('.time-end-toolbar')).toHaveCSS('border-top-width', '0px');
-  await expect(picker.locator('.time-end-wheel-mask')).toHaveCount(2);
+  await expect(picker.locator('.time-end-wheel')).toHaveCount(2);
+  const selectedNumbers = picker.locator('.time-end-number-selected');
+  await expect(selectedNumbers).toHaveCount(2);
+  for (const number of await selectedNumbers.all()) {
+    await expect(number).toHaveCSS('color', rgb(palettes[colorScheme].tabSelectedColor));
+    await expect(number).toHaveCSS('font-size', typography.roles.metric.size + 'px');
+    await expect(number).toHaveCSS('font-weight', String(typography.roles.metric.weight));
+  }
+  const neighbor = minuteWheel.locator('.time-end-number[aria-selected="false"]').first();
+  await expect(neighbor).toHaveCSS('font-size', typography.roles['metric-compact'].size + 'px');
+  await expect(neighbor).toHaveCSS('line-height', typography.roles.metric.lineHeight + 'px');
+  await expect(picker.locator('.time-end-colon')).toHaveCSS('font-size', typography.roles.metric.size + 'px');
   await waitForMotion(page);
   // 真实鼠标滚轮停在同一分钟的半行内：目标值与原来相同，仍必须重新对齐。
   for (const offset of [0.3, -0.3, 0.3]) {
@@ -212,25 +344,44 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
         element.dataset.wheelMoved = String(element.scrollTop !== original);
       }, { once: true });
     }, original);
-    await page.mouse.wheel(0, (spacing.controlMin - spacing.detail) * offset);
+    await page.mouse.wheel(0, row.height * offset);
     await expect(scroll).toHaveAttribute('data-wheel-moved', 'true');
     await expect.poll(centered).toBeLessThan(1);
     await expect(editor.locator('.compact-time-number').nth(1)).toHaveText('09:59');
   }
+  // 一次滚动跨过整个渲染窗口再反向回来，中心行、小时和表单预览必须同步。
+  for (const [delta, time] of [[123, '12:02'], [-123, '09:59']]) {
+    await scroll.hover();
+    await page.mouse.wheel(0, delta * row.height);
+    await expectTimeDraft(picker, time);
+    await expect.poll(centered).toBeLessThan(1);
+    await expect(editor.locator('.compact-time-number').nth(1)).toHaveText(time);
+    expect(await minuteWheel.locator('.time-end-item').count()).toBeLessThan(60);
+    const geometry = await scroll.evaluate(el => [el.scrollHeight, el.clientHeight]);
+    expect(geometry[0] - geometry[1]).toBe((1439 - state.records[0].startMinute) * row.height + spacing.inline);
+  }
   // 真实触摸手势停在非整格，释放后自动选中并吸附。
   await moveTimeWheel(page, 1, 1.65);
   await expect.poll(centered).toBeLessThan(1);
-  await picker.locator('.time-end-minute-scroll .time-end-item').nth(602).click();
+  await minuteWheel.getByLabel('10:02', { exact: true }).click();
   await expect.poll(centered).toBeLessThan(1);
   await expect(editor.locator('.compact-time-number').nth(1)).toHaveText('10:02');
   await expect(editor.locator('[aria-label="记录时长"]')).toHaveText('1小时3分');
   await expect(picker.locator('.time-end-hour-scroll [aria-selected="true"]')).toHaveText('10');
   await expect(picker.locator('.time-end-minute-scroll .time-end-number-selected')).toHaveText('02');
   await page.screenshot({ path: `artifacts/time-end-picker/snap-footer-${width}-${colorScheme}.png` });
+  if (width === 390) await picker.screenshot({ path: `artifacts/time-end-picker/selection-${colorScheme}.png` });
   await confirmTimePicker(page);
   await expect(editor.locator('.compact-time-number').nth(1)).toHaveText('10:02');
   await editor.getByRole('button', { name: '结束时间', exact: true }).click();
   await expect(picker.locator('.time-end-minute-scroll [aria-selected="true"]')).toHaveText('02');
+  if (width === 390) {
+    await page.setViewportSize({ width: 720, height: 320 });
+    await expect(picker.locator('.time-end-wheels')).toHaveCSS('height', 3 * row.height + 'px');
+    await expect.poll(centered).toBeLessThan(1);
+    await expect(picker.getByRole('button', { name: '确定', exact: true })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: `artifacts/time-end-picker/landscape-${colorScheme}.png` });
+  }
   await confirmTimePicker(page);
   expect(state.updates).toHaveLength(0);
 });
@@ -304,19 +455,24 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
   await expectTimeDraft(picker, '10:00');
   await expect(editor.locator('[aria-label="记录时长"]')).toHaveText('41分');
   const hourColumn = picker.locator('.time-end-hour-scroll');
-  const minuteColumn = picker.locator('.time-end-minute-scroll .time-end-number');
+  const minuteColumn = picker.locator('.time-end-minute-scroll');
+  const rowHeight = (await hourColumn.locator('.time-end-item').first().boundingBox()).height;
   await expect(hourColumn.locator('.time-end-number').nth(11)).toHaveAttribute('aria-disabled', 'true');
-  await expect(minuteColumn.nth(600)).toHaveAttribute('aria-disabled', 'false');
-  await expect(minuteColumn.nth(601)).toHaveAttribute('aria-disabled', 'true');
-  // 拖入禁选小时后按住：预览停在合法边界，滚动位置仍跟随手指，不被回写抢走。
-  for (const delta of [1, 2]) {
-    await moveTimeWheel(page, 0, delta, async () => {
-      await expectTimeDraft(picker, '10:00');
-      await expect(values.nth(1)).toHaveText('10:00');
-      await expect.poll(() => hourColumn.locator('.uni-scroll-view-scrollbar-hidden').evaluate(node => node.scrollTop))
-        .toBeGreaterThan((10 + delta / 2) * (spacing.controlMin - spacing.detail));
+  await expect(minuteColumn.getByLabel('10:00', { exact: true })).toHaveAttribute('aria-disabled', 'false');
+  await expect(minuteColumn.getByLabel('10:01', { exact: true })).toHaveAttribute('aria-disabled', 'true');
+  // 按住继续拖也只能越过中心线一小段，不能把禁用行拖到正中。松手后立即回正。
+  for (const [column, delta, expected] of [[0, 2, '10:00'], [1, 2, '10:00'], [0, -3, '09:20'], [1, -2, '09:20'], [0, 3, '10:00']]) {
+    const wheel = column === 0 ? hourColumn : minuteColumn;
+    await moveTimeWheel(page, column, delta, async () => {
+      await expectTimeDraft(picker, expected);
+      await expect(values.nth(1)).toHaveText(expected);
+      await expect.poll(() => wheel.evaluate(node => {
+        const selected = node.querySelector('[aria-selected="true"]').getBoundingClientRect();
+        const box = node.getBoundingClientRect();
+        return Math.round(selected.y + selected.height / 2 - box.y - box.height / 2);
+      })).toBe(-Math.sign(delta) * spacing.inline);
     });
-    await expectTimeDraft(picker, '10:00');
+    await expectTimeDraft(picker, expected);
   }
   await page.screenshot({ path: `artifacts/time-end-picker/bounds-${width}-${colorScheme}.png` });
   await confirmTimePicker(page);
@@ -331,11 +487,18 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
   await expect(startPicker.locator('[aria-label="可选时间范围"]')).toHaveCount(0);
   await expectTimeDraft(startPicker, '09:19');
   await expect(startPicker.getByRole('button')).toHaveCount(3);
+  // 短拨撞边不跨空档，从边界再次长拨才切换，反向也能回到原来的空档。
+  await moveTimeWheel(page, 1, -1);
+  await expectTimeDraft(startPicker, '09:19');
+  await moveTimeWheel(page, 1, -2);
+  await expectTimeDraft(startPicker, '08:59');
+  await moveTimeWheel(page, 1, 2);
+  await expectTimeDraft(startPicker, '09:19');
   await moveTimeWheel(page, 0, -1, async () => {
     await expectTimeDraft(startPicker, '08:19');
     await expect(values).toHaveText(['08:19', '08:58']);
     await expect.poll(() => startPicker.locator('.time-end-hour-scroll .uni-scroll-view-scrollbar-hidden').evaluate(node => node.scrollTop))
-      .toBeLessThan(8.5 * (spacing.controlMin - spacing.detail));
+      .toBeLessThan(8.5 * rowHeight);
   });
   await expectTimeDraft(startPicker, '08:19');
   await expect(editor.locator('[aria-label="记录时长"]')).toHaveText('40分');
@@ -511,9 +674,12 @@ test('日周月查询、跳过上午空档补录下午、保存拦截并发重�
   const hours = page.locator('.time-end-hour-scroll .time-end-number');
   await expect(hours.nth(11)).toHaveAttribute('aria-disabled', 'true');
   await expect(hours.nth(12)).toHaveAttribute('aria-disabled', 'false');
-  const minutes = page.locator('.time-end-minute-scroll .time-end-number');
-  await expect(minutes.nth(720)).toHaveAttribute('aria-disabled', 'true');
-  await expect(minutes.nth(721)).toHaveAttribute('aria-disabled', 'false');
+  // 分钟按视口渲染，先跳到对应小时，再核对空档起点两侧。
+  await hours.nth(12).click();
+  const minutes = page.locator('.time-end-minute-scroll');
+  await expect(minutes.getByLabel('12:00', { exact: true })).toHaveAttribute('aria-disabled', 'true');
+  await expect(minutes.getByLabel('12:01', { exact: true })).toHaveAttribute('aria-disabled', 'false');
+  await expectTimeDraft(page.locator('.time-end-panel'), '12:01');
   await page.getByRole('button', { name: '开始时间设为此刻' }).click();
   await expect(values).toHaveText(['13:00', '23:59']);
   // 编辑期间另一端刚好占用末分钟，提交时保留表单并刷新可选范围。

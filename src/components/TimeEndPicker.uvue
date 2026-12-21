@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { buttonLabelClasses } from '../services/button-label.ts'
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { computed, getCurrentInstance, nextTick, onUnmounted, ref, watch } from 'vue'
+import { clockLabel } from '../services/dashboard-format.ts'
 import { clampTimeSelection, nearestTime, resolveTimeWheelSelection } from '../services/time-selection.ts'
 import spacing from '../styles/spacing.json'
 import { isDark, themeClass } from '../services/theme.ts'
@@ -20,6 +21,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits(['preview', 'change', 'close'])
 // #ifdef MP-WEIXIN
 onUnmounted(registerModal())
+const pickerInstance = getCurrentInstance()
 // #endif
 const available = computed(() => props.ranges ? props.ranges.length > 0 : props.min <= props.max)
 function initialMinute() {
@@ -27,14 +29,60 @@ function initialMinute() {
   return props.ranges ? nearestTime(props.value, props.ranges) : clampTimeSelection(props.value, props.min, props.max)
 }
 const selected = ref(initialMinute())
-// 滚动和点击选中都实时预览，确认事件仍单独负责应用草稿。
-watch(selected, (value) => emit('preview', value), { immediate: true })
-// 分钟列使用当天绝对分钟，00/59 两侧天然相邻，小时跟随选中分钟。
-const hours = Array.from({ length: 24 }, (_, index) => index)
-const minutes = Array.from({ length: 1440 }, (_, index) => index)
-const minuteRowHeight = spacing.controlMin - spacing.detail
-const hourScrollTop = ref(Math.floor(selected.value / 60) * minuteRowHeight)
-const minuteScrollTop = ref(selected.value * minuteRowHeight)
+const selectedHour = computed(() => Math.floor(selected.value / 60))
+const rowHeight = spacing.controlMin + spacing.detail
+function selectedIndex(field: string) { return field === 'hour' ? selectedHour.value : selected.value }
+const minuteRanges = computed(() => {
+  if (!available.value) return [{ min: props.value, max: props.value }]
+  return props.ranges ?? [{ min: props.min, max: props.max }]
+})
+// 同一张表用于判断禁用状态和定位当前空档，连续拨动不用逐段搜索。
+const minuteSegments = computed(() => {
+  if (!props.ranges) return null
+  const segments = Array(1440).fill(-1)
+  props.ranges.forEach((range, index) => segments.fill(index, range.min, range.max + 1))
+  return segments
+})
+const hourRanges = computed(() => {
+  // 一个小时内只要还有可选分钟就能拨到，只有整小时禁用才截断小时列。
+  const result: { min: number; max: number }[] = []
+  for (const range of minuteRanges.value) {
+    const min = Math.floor(range.min / 60), max = Math.floor(range.max / 60)
+    const last = result[result.length - 1]
+    if (last && min <= last.max + 1) last.max = Math.max(last.max, max)
+    else result.push({ min, max })
+  }
+  return result
+})
+// 用原生滚动范围截住惯性。禁用行仍露在中心线外，只留一小段受力位移。
+function createTrack(field: string) {
+  const ranges = field === 'hour' ? hourRanges : minuteRanges
+  const limit = field === 'hour' ? 23 : 1439
+  const segment = computed(() => {
+    const index = selectedIndex(field)
+    if (field === 'minute') return Math.max(0, minuteSegments.value?.[index] ?? 0)
+    return Math.max(0, ranges.value.findIndex(range => index >= range.min && index <= range.max))
+  })
+  return computed(() => {
+    const at = segment.value
+    const { min, max } = ranges.value[at]
+    const start = min > 0 ? spacing.inline : 0
+    const end = start + (max - min) * rowHeight
+    return {
+      min, max, start, end, extent: end + (max < limit ? spacing.inline : 0),
+      previous: ranges.value[at - 1]?.max, next: ranges.value[at + 1]?.min,
+    }
+  })
+}
+const hourTrack = createTrack('hour')
+const minuteTrack = createTrack('minute')
+function trackFor(field: string) { return field === 'hour' ? hourTrack.value : minuteTrack.value }
+function positionFor(field: string, index: number) {
+  const track = trackFor(field)
+  return track.start + (index - track.min) * rowHeight
+}
+const hourScrollTop = ref(positionFor('hour', selectedHour.value))
+const minuteScrollTop = ref(positionFor('minute', selected.value))
 const viewport = ref(uni.getWindowInfo())
 useWindowResize(() => { viewport.value = uni.getWindowInfo() })
 const placement = computed(() => {
@@ -43,17 +91,18 @@ const placement = computed(() => {
   const minTop = (info.safeAreaInsets?.top || 0) + spacing.inline
   const maxBottom = info.windowHeight - (info.safeAreaInsets?.bottom || 0) - spacing.inline
   // 只水平居中，垂直沿用字段下方优先的定位；空间不足时缩减行数或改放上方。
-  const width = Math.min(spacing.controlMin * 7, info.windowWidth - inset * 2)
-  const toolbarHeight = spacing.controlMin
-  const reservedHeight = toolbarHeight + spacing.section
+  const width = Math.min(spacing.controlMin * 9, info.windowWidth - inset * 2)
+  const reservedHeight = spacing.section + spacing.controlMin + spacing.inline + spacing.detail
   const below = props.anchor.top + props.anchor.height + spacing.detail
   const belowSpace = maxBottom - below
   const aboveSpace = props.anchor.top - spacing.detail - minTop
-  const useAbove = belowSpace < reservedHeight + minuteRowHeight * 3 && aboveSpace > belowSpace
+  const useAbove = belowSpace < reservedHeight + rowHeight * 3 && aboveSpace > belowSpace
   const availableHeight = Math.max(0, useAbove ? aboveSpace : belowSpace)
-  const fittingRows = Math.floor((availableHeight - reservedHeight) / minuteRowHeight)
-  const rows = Math.max(1, Math.min(7, fittingRows % 2 === 0 ? fittingRows - 1 : fittingRows))
-  const height = reservedHeight + rows * minuteRowHeight
+  // 横屏时两侧都不够放三行，允许面板覆盖锚点，保留相邻行和完整操作区。
+  const minRows = maxBottom - minTop >= reservedHeight + rowHeight * 3 ? 3 : 1
+  const fittingRows = Math.floor((availableHeight - reservedHeight) / rowHeight)
+  const rows = Math.max(minRows, Math.min(7, fittingRows % 2 === 0 ? fittingRows - 1 : fittingRows))
+  const height = reservedHeight + rows * rowHeight
   const top = Math.max(minTop, Math.min(
     useAbove ? props.anchor.top - spacing.detail - height : below,
     maxBottom - height,
@@ -63,154 +112,371 @@ const placement = computed(() => {
 const panelStyle = computed(() => ({
   left: placement.value.left + 'px', top: placement.value.top + 'px', width: placement.value.width + 'px',
 }))
-const wheelStyle = computed(() => ({ height: placement.value.rows * minuteRowHeight + 'px' }))
-const spacerStyle = computed(() => ({ height: (placement.value.rows - 1) / 2 * minuteRowHeight + 'px' }))
-// 两列共用同一套停滚吸附，不能在手势途中回写禁选小时并触发原生回弹。
-function createWheelState(top: number) {
-  return {
-    timer: null as ReturnType<typeof setTimeout> | null,
-    actualTop: top, touching: false, request: 0,
+const wheelStyle = computed(() => ({ height: placement.value.rows * rowHeight + 'px' }))
+const centerOffset = computed(() => (placement.value.rows - 1) / 2 * rowHeight)
+
+// 微信按分钟数字固定 60 个节点。原生滚动时若移除最初按住的节点，可能收不到 touchend。
+let fixedMinuteSlots = false
+// #ifdef MP-WEIXIN
+fixedMinuteSlots = true
+// #endif
+const minuteCount = fixedMinuteSlots ? 60 : 49
+const minuteRadius = Math.floor(minuteCount / 2)
+function windowStart(index: number) {
+  return Math.max(0, Math.min(1440 - minuteCount, index - minuteRadius))
+}
+const firstMinute = ref(windowStart(selected.value))
+function coverMinute(index: number) {
+  if (Math.abs(index - firstMinute.value - minuteRadius) > (fixedMinuteSlots ? 5 : minuteRadius / 2)) {
+    firstMinute.value = windowStart(index)
   }
 }
-const hourWheel = createWheelState(hourScrollTop.value)
-const minuteWheel = createWheelState(minuteScrollTop.value)
+function trackStyle(field: string) {
+  return { height: placement.value.rows * rowHeight + trackFor(field).extent + 'px' }
+}
+const hourTrackStyle = computed(() => trackStyle('hour'))
+const minuteTrackStyle = computed(() => trackStyle('minute'))
+const hourWindowStyle = computed(() => ({ top: centerOffset.value + positionFor('hour', 0) + 'px' }))
+const minuteWindowStyle = computed(() => ({
+  top: centerOffset.value + (fixedMinuteSlots ? 0 : positionFor('minute', firstMinute.value)) + 'px',
+}))
+function createWheelState(top: number, extent: number) {
+  return {
+    timer: null as ReturnType<typeof setTimeout> | null,
+    actualTop: top, extent, touching: false, request: 0,
+  }
+}
+const hourWheel = createWheelState(hourScrollTop.value, hourTrack.value.extent)
+const minuteWheel = createWheelState(minuteScrollTop.value, minuteTrack.value.extent)
 // 微信的 scroll-top 回执会延迟到后续手势之后。只有用户取得操作权的列
 // 可以修改草稿；联动定位、初始化和停滚吸附的回执只记录实际位置。
 let inputWheel = ''
+let mouseWheel = false
+let inputStart = -1
+let inputDistance = 0
+let touchY: number | undefined
 function wheelState(field: string) { return field === 'hour' ? hourWheel : minuteWheel }
-function selectedIndex(field: string) { return field === 'hour' ? Math.floor(selected.value / 60) : selected.value }
 let active = true
+// 选中值始终跟随滚轮。微信快速甩动时合并编辑器的预览刷新，停稳时补齐最后一次。
+let previewTimer: ReturnType<typeof setTimeout> | null = null
+let previewed = -1
+let lastPreviewAt = 0
+function previewSelection() {
+  if (previewTimer) clearTimeout(previewTimer)
+  previewTimer = null
+  if (previewed === selected.value) return
+  previewed = selected.value
+  lastPreviewAt = Date.now()
+  emit('preview', selected.value)
+}
+watch(selected, () => {
+  // #ifdef MP-WEIXIN
+  if (inputWheel) {
+    const remaining = lastPreviewAt + 80 - Date.now()
+    if (remaining > 0) {
+      if (!previewTimer) previewTimer = setTimeout(previewSelection, remaining)
+      return
+    }
+  }
+  // #endif
+  previewSelection()
+}, { immediate: true })
 const nowMinute = ref(currentMinute())
 const nowDisabled = computed(() => !available.value || isDisabled(nowMinute.value))
 function currentMinute() { const now = new Date(); return now.getHours() * 60 + now.getMinutes() }
-const enabledMinutes = computed(() => {
-  if (!props.ranges) return null
-  const enabled = Array(1440).fill(false)
-  for (const range of props.ranges) enabled.fill(true, range.min, range.max + 1)
-  return enabled
-})
 function isDisabled(value: number) {
-  if (enabledMinutes.value) return !enabledMinutes.value[value]
+  if (minuteSegments.value) return minuteSegments.value[value] < 0
   return value < props.min || value > props.max
 }
 function hourDisabled(hour: number) {
-  if (props.ranges) return nearestTime(hour * 60, props.ranges, true) < 0
-  return !available.value || hour * 60 > props.max || hour * 60 + 59 < props.min
+  return !available.value || !hourRanges.value.some(range => hour >= range.min && hour <= range.max)
 }
-// #ifndef APP-ANDROID
-// Android Vapor 把多层渐变渲染成实色，挡住整列。原生端直接使用选中和禁用文字样式。
-const maskStyle = computed(() => {
-  const color = isDark.value ? '28, 30, 34' : '255, 255, 255'
-  return `background-image: linear-gradient(180deg, rgba(${color}, 0.65), rgba(${color}, 0)), linear-gradient(0deg, rgba(${color}, 0.65), rgba(${color}, 0));`
+// 选中值变化时复用行数据，只有可选范围或渲染窗口改变才重算。
+const hours = computed(() => Array.from({ length: 24 }, (_, value) => ({
+  value, text: String(value).padStart(2, '0'), disabled: hourDisabled(value),
+})))
+const minutes = computed(() => {
+  const start = firstMinute.value
+  return Array.from({ length: minuteCount }, (_, slot) => {
+    // 例如窗口从 19:40 开始，00 固定在第 0 个节点，显示在 20:00 的位置。
+    const value = start + (fixedMinuteSlots ? (slot + 60 - start % 60) % 60 : slot)
+    return {
+      slot, value, text: String(value % 60).padStart(2, '0'), disabled: isDisabled(value),
+      // #ifndef MP-WEIXIN
+      label: clockLabel(value),
+      // #endif
+    }
+  })
 })
+// #ifdef MP-WEIXIN
+// 位置、读屏标签和禁用状态在微信视图层展开。传入标量，避免对象局部更新后 WXS 保留旧坐标。
+const minuteWindowTop = computed(() => positionFor('minute', firstMinute.value))
+const minuteDisabledSlots = computed(() => minutes.value.map(item => item.disabled ? '1' : '0').join(''))
 // #endif
+
 function changeWheel(event, field: string) {
   if (!available.value) return
   const wheel = wheelState(field)
   const scrollTop = Math.max(0, Number(event.detail.scrollTop) || 0)
-  const index = Math.min(field === 'hour' ? 23 : 1439, Math.round(scrollTop / minuteRowHeight))
   wheel.actualTop = scrollTop
   if (inputWheel !== field) {
-    if (Math.abs(scrollTop - selectedIndex(field) * minuteRowHeight) >= 1) scheduleWheelSnap(field)
+    if (Math.abs(scrollTop - positionFor(field, selectedIndex(field))) >= 1) scheduleWheelSnap(field)
+    else clearWheelSnap(field)
     return
   }
   wheel.request++
-  const next = resolveTimeWheelSelection(selected.value, index, field, props.min, props.max, props.ranges)
-  if (next !== selected.value) {
-    selected.value = next
-    // 只对齐另一列；当前列跟随手指和惯性，停滚后再回到合法项。
-    const other = field === 'hour' ? 'minute' : 'hour'
-    clearWheelSnap(other)
-    snapWheel(other)
-  }
+  updateSelection(field, scrollTop)
   scheduleWheelSnap(field)
+}
+function indexAt(field: string, scrollTop: number) {
+  const track = trackFor(field)
+  return clampTimeSelection(track.min + Math.round((scrollTop - track.start) / rowHeight), track.min, track.max)
+}
+function updateSelection(field: string, scrollTop: number) {
+  const index = indexAt(field, scrollTop)
+  if (field === 'minute') coverMinute(index)
+  if (index !== selectedIndex(field)) {
+    const other = field === 'hour' ? 'minute' : 'hour'
+    const previous = selectedIndex(other)
+    // 分钟已经限制在连续空档内，只有小时列需要查找该小时内可选的分钟。
+    selected.value = field === 'minute' ? index
+      : resolveTimeWheelSelection(selected.value, index, field, props.min, props.max, props.ranges)
+    // 分钟在同一小时内连续滚动时，不打断另一列的定位。
+    if (selectedIndex(other) !== previous) {
+      clearWheelSnap(other)
+      snapWheel(other)
+    }
+  }
 }
 function clearWheelSnap(field: string) {
   const wheel = wheelState(field)
   if (wheel.timer) clearTimeout(wheel.timer)
   wheel.timer = null
 }
-function scheduleWheelSnap(field: string) {
+function finishWheel(field: string) {
+  const wheel = wheelState(field)
+  if (wheel.touching) return
+  clearWheelSnap(field)
+  const userScroll = inputWheel === field
+  if (userScroll) inputWheel = ''
+  // 首次撞边只停住。已停在边界时再向外明确拨动，才跨过占用段到相邻空档。
+  if (userScroll && inputStart === selectedIndex(field) && Math.abs(inputDistance) >= rowHeight * 1.5) {
+    const track = trackFor(field)
+    const adjacent = inputDistance < 0 && inputStart === track.min ? track.previous
+      : inputDistance > 0 && inputStart === track.max ? track.next : undefined
+    if (adjacent != null) {
+      selectWheel(adjacent, field)
+      return
+    }
+  }
+  if (userScroll) previewSelection()
+  snapWheel(field, userScroll)
+}
+function onWheelEnd(event, field: string) {
+  const wheel = wheelState(field)
+  // 触控板的连续小位移可能逐个发出 scrollend，等整串输入结束后再吸附。
+  if (mouseWheel || event.detail?.scrollTop == null) return
+  // 旧手势、另一列联动和程序吸附的结束通知都不能抢走新手势。
+  if (inputWheel !== field || wheel.touching || Math.abs(event.detail.scrollTop - wheel.actualTop) >= 1) return
+  finishWheel(field)
+}
+// #ifdef MP-WEIXIN
+// 微信可能合并最后一次 scroll。只在手势交接和停滚时读原生位置，滑动中不查布局。
+let confirming = false
+const scrollIdleMs = 90
+function readWheelTop(field: string, done: (top: number) => void) {
+  const wheel = wheelState(field)
+  uni.createSelectorQuery().in(pickerInstance?.proxy).select('.time-end-' + field + '-scroll').scrollOffset(info => {
+    if (!active) return
+    done(info && !Array.isArray(info) && info.scrollTop != null ? Math.max(0, info.scrollTop) : wheel.actualTop)
+  }).exec()
+}
+function syncWheelTop(field: string, stopped: boolean) {
+  const wheel = wheelState(field)
+  const request = wheel.request
+  const readAt = Date.now()
+  readWheelTop(field, top => {
+    if (request !== wheel.request || inputWheel !== field || wheel.touching) return
+    wheel.actualTop = top
+    updateSelection(field, top)
+    if (stopped) finishWheel(field)
+    else {
+      previewSelection()
+      scheduleWheelSnap(field, readAt)
+    }
+  })
+}
+// #endif
+function scheduleWheelSnap(field: string, measuredAt?: number) {
   clearWheelSnap(field)
   const wheel = wheelState(field)
   if (wheel.touching) return
-  // 惯性滚动每次通知都重新计时，停滚后再吸附；手指按住时不抢滚动位置。
-  wheel.timer = setTimeout(() => {
-    wheel.timer = null
-    // 先结束输入，再定位；中间 scroll 回执不能取消 nextTick 后的目标位置。
-    if (inputWheel === field) inputWheel = ''
-    snapWheel(field)
-  }, 120)
+  // 手指离开后碰到边界就回正，不等 scrollend 或兜底计时。触控板仍按一整串输入处理。
+  const track = trackFor(field)
+  if (inputWheel === field && !mouseWheel && (wheel.actualTop < track.start || wheel.actualTop > track.end)) {
+    finishWheel(field)
+    return
+  }
+  // #ifdef MP-WEIXIN
+  if (inputWheel === field) {
+    // 从松手时开始计时，不额外等一次跨层查询。惯性仍在继续时，以最后一次滚动为准。
+    if (measuredAt == null) wheel.timer = setTimeout(() => syncWheelTop(field, true), scrollIdleMs)
+    else wheel.timer = setTimeout(() => finishWheel(field), Math.max(0, measuredAt + scrollIdleMs - Date.now()))
+    return
+  }
+  // #endif
+  // 优先使用 scrollend；未发出结束事件的平台在惯性停止后兜底。
+  wheel.timer = setTimeout(() => finishWheel(field), 120)
 }
-async function snapWheel(field: string) {
+const settling = ref('')
+// H5 的 scroll-with-animation 会暂时锁住滚动，改用可被手势打断的 CSS 平滑滚动。
+const animatedWheel = computed(() => {
+  // #ifdef WEB
+  return ''
+  // #endif
+  // #ifndef WEB
+  return settling.value
+  // #endif
+})
+async function snapWheel(field: string, animate = false) {
   const wheel = wheelState(field)
   if (!active || wheel.touching) return
-  const target = selectedIndex(field) * minuteRowHeight
-  if (Math.abs(wheel.actualTop - target) < 1) return
+  const target = positionFor(field, selectedIndex(field))
+  const distance = Math.abs(wheel.actualTop - target)
   const request = ++wheel.request
   const scrollTop = field === 'hour' ? hourScrollTop : minuteScrollTop
-  // scroll-top 不随手势更新；先同步实际位置，再写目标，保证同值回拨也能定位。
-  scrollTop.value = wheel.actualTop
-  await nextTick()
-  if (!active || wheel.touching || request !== wheel.request) return
-  scrollTop.value = selectedIndex(field) * minuteRowHeight
+  if (field === 'minute') coverMinute(selected.value)
+  // 只有目标与上次下发值相同且视图偏离目标时才需要分两次写入。
+  const repeat = distance >= 1 && scrollTop.value === target
+  if (repeat) scrollTop.value = wheel.actualTop
+  // #ifdef MP-WEIXIN
+  // 从短空档往前切入长空档时，微信会用旧高度截断同批下发的位置。先等本组件的轨道更新。
+  const expanding = target > wheel.extent
+  wheel.extent = trackFor(field).extent
+  if (repeat || expanding) {
+    await pickerInstance?.proxy?.$nextTick()
+    if (!active || wheel.touching || request !== wheel.request) return
+  }
+  // #endif
+  // #ifndef MP-WEIXIN
+  if (repeat) {
+    await nextTick()
+    if (!active || wheel.touching || request !== wheel.request) return
+  }
+  // #endif
+  if (animate && distance >= 1 && distance <= rowHeight * 3) settling.value = field
+  else if (settling.value === field) settling.value = ''
+  scrollTop.value = target
 }
-function startWheelInput(field: string) {
+function startWheelInput(field: string, fromMouse = false) {
+  settling.value = ''
+  const wheel = wheelState(field)
   if (inputWheel && inputWheel !== field) {
-    wheelState(inputWheel).touching = false
-    scheduleWheelSnap(inputWheel)
+    // 切列时结束上一次输入，未返回的微信位置查询也随之作废。
+    const previous = inputWheel
+    inputWheel = ''
+    wheelState(previous).touching = false
+    clearWheelSnap(previous)
+    snapWheel(previous)
+  }
+  if (!fromMouse || !mouseWheel || inputWheel !== field) {
+    // 还在减速或回正时，选中行可能已经是边界值。此时接手不算从边界再次拨动。
+    const index = selectedIndex(field)
+    inputStart = Math.abs(wheel.actualTop - positionFor(field, index)) < 1 ? index : -1
+    inputDistance = 0
   }
   inputWheel = field
-  const wheel = wheelState(field)
+  mouseWheel = fromMouse
   wheel.request++
   clearWheelSnap(field)
 }
-function startWheelTouch(field: string) {
+function startWheelTouch(field: string, event?) {
   startWheelInput(field)
-  wheelState(field).touching = true
+  touchY = event?.touches?.[0]?.clientY
+  const wheel = wheelState(field)
+  wheel.touching = true
+  // #ifdef MP-WEIXIN
+  const index = selectedIndex(field), track = trackFor(field)
+  // 回正后立刻再次拨动时，回执可能还没来。只在可跨段的边界核对落指位置。
+  if (inputStart < 0 && ((index === track.min && track.previous != null) || (index === track.max && track.next != null))) {
+    const request = wheel.request
+    readWheelTop(field, top => {
+      if (wheel.request === request && wheel.touching && Math.abs(top - positionFor(field, index)) < 1) inputStart = index
+    })
+  }
+  // #endif
 }
 // H5 鼠标/触控板由 wheel 取得操作权；程序设置 scrollTop 不会触发 wheel。
-function startWheelScroll(field: string) {
-  startWheelInput(field)
+function startWheelScroll(field: string, event?) {
+  startWheelInput(field, true)
+  const unit = event?.deltaMode === 1 ? rowHeight : event?.deltaMode === 2 ? placement.value.rows * rowHeight : 1
+  inputDistance += (event?.deltaY ?? 0) * unit
   scheduleWheelSnap(field)
 }
-function endWheelTouch(field: string) {
+function endWheelTouch(field: string, event?) {
   wheelState(field).touching = false
+  if (inputWheel === field && touchY != null) inputDistance = touchY - (event?.changedTouches?.[0]?.clientY ?? touchY)
+  // #ifdef MP-WEIXIN
+  if (inputWheel === field) {
+    syncWheelTop(field, false)
+    return
+  }
+  // #endif
   scheduleWheelSnap(field)
 }
 function selectWheel(index: number, field: string) {
   if (field === 'hour' ? hourDisabled(index) : isDisabled(index)) return
+  const track = trackFor(field)
   selected.value = resolveTimeWheelSelection(selected.value, index, field, props.min, props.max, props.ranges)
-  alignSelection()
+  alignSelection(index >= track.min && index <= track.max ? field : '')
 }
-function alignSelection() {
+function alignSelection(animateField = '') {
   inputWheel = ''
   for (const field of ['hour', 'minute']) {
     clearWheelSnap(field)
-    snapWheel(field)
+    snapWheel(field, field === animateField)
   }
 }
 watch(() => [props.value, props.min, props.max, props.ranges], () => {
-  const next = initialMinute()
-  // 外部值或可选范围变化时重新对齐，滚轮草稿仅在确认时应用。
-  if (next === selected.value) return
-  selected.value = next
+  // 可选范围变化会移动滚动原点，即使时间不变也要重新对齐。
+  selected.value = initialMinute()
   alignSelection()
 })
 // 弹层停留期间保持“此刻”的禁用状态准确，点击时再次读取最新时间。
 const clockTimer = setInterval(() => { nowMinute.value = currentMinute() }, 1000)
 onUnmounted(() => {
   active = false
+  if (previewTimer) clearTimeout(previewTimer)
   clearInterval(clockTimer)
   for (const field of ['hour', 'minute']) {
     wheelState(field).request++
     clearWheelSnap(field)
   }
 })
-function confirmSelection() {
-  if (isDisabled(selected.value)) return
-  emit('change', selected.value)
+function applyMinute(value: number) {
+  if (isDisabled(value)) return
+  emit('change', value)
   emit('close')
+}
+function confirmSelection() {
+  // #ifdef MP-WEIXIN
+  if (confirming) return
+  if (inputWheel && !wheelState(inputWheel).touching) {
+    // 松手就点确定时，直接取眼前的行，不等吸附也不使用节流过的表单预览。
+    const field = inputWheel, wheel = wheelState(field)
+    inputWheel = ''
+    clearWheelSnap(field)
+    const request = ++wheel.request
+    confirming = true
+    readWheelTop(field, top => {
+      confirming = false
+      if (request !== wheel.request || inputWheel) return
+      applyMinute(resolveTimeWheelSelection(selected.value, indexAt(field, top), field, props.min, props.max, props.ranges))
+    })
+    return
+  }
+  // #endif
+  applyMinute(selected.value)
 }
 function useCurrentTime() {
   nowMinute.value = currentMinute()
@@ -220,54 +486,81 @@ function useCurrentTime() {
 }
 </script>
 
+<!-- #ifdef MP-WEIXIN -->
+<script module="wheelView" lang="wxs" src="./time-wheel.wxs"></script>
+<!-- #endif -->
+
 <template>
   <!-- 脱离编辑弹窗滚动区，水平居中并保持字段附近的垂直位置，避免被表单裁切。 -->
   <!-- #ifdef MP-WEIXIN -->
   <root-portal :enable="true">
     <WeixinModalBackGuard @close="emit('close')" />
   <!-- #endif -->
-  <view class="time-end-mask" @click="emit('close')">
+  <view class="time-end-mask" :class="themeClass('time-end-mask')" @click="emit('close')">
     <view class="time-end-panel" :class="themeClass('time-end-panel')" :style="panelStyle"
       role="dialog" :aria-label="'选择' + label" aria-modal="true" @click.stop>
-      <view class="time-end-wheels">
-        <view class="time-end-wheel" :style="wheelStyle">
-          <scroll-view class="time-end-scroll time-end-hour-scroll" aria-label="小时" :scroll-y="true" :scroll-top="hourScrollTop"
-            :scroll-with-animation="false" :show-scrollbar="false" @scroll="changeWheel($event, 'hour')"
-            @wheel="startWheelScroll('hour')"
-            @touchstart="startWheelTouch('hour')" @touchend="endWheelTouch('hour')" @touchcancel="endWheelTouch('hour')">
-            <view class="time-end-spacer" :style="spacerStyle" />
-            <view v-for="hour in hours" :key="hour" class="time-end-item" @click="selectWheel(hour, 'hour')">
-              <text class="time-end-number" :class="[themeClass('time-end-number'), { 'time-option-disabled': hourDisabled(hour), 'time-end-number-selected': Math.floor(selected / 60) === hour }, themeClass({ 'time-end-number-selected': Math.floor(selected / 60) === hour })]" :aria-selected="Math.floor(selected / 60) === hour" :aria-disabled="hourDisabled(hour)">{{ String(hour).padStart(2, '0') }}</text>
+      <view class="time-end-wheels" :style="wheelStyle">
+        <view class="time-end-separator" aria-hidden="true">
+          <text class="time-end-colon" :class="themeClass('time-end-colon')">:</text>
+        </view>
+        <view class="time-end-wheel" :class="{ 'time-end-settling': settling === 'hour' }">
+          <scroll-view class="time-end-scroll time-end-hour-scroll" aria-label="小时" direction="vertical" scroll-y enhanced :bounces="false"
+            :scroll-top="hourScrollTop" :scroll-with-animation="animatedWheel === 'hour'" :show-scrollbar="false"
+            @scroll="changeWheel($event, 'hour')" @scrollend="onWheelEnd($event, 'hour')"
+            @wheel="startWheelScroll('hour', $event)"
+            @touchstart="startWheelTouch('hour', $event)" @touchend="endWheelTouch('hour', $event)" @touchcancel="endWheelTouch('hour')">
+            <view class="time-end-track" :style="hourTrackStyle">
+              <view class="time-end-window" :style="hourWindowStyle">
+                <view v-for="hour in hours" :key="hour.value" class="time-end-item" @click="selectWheel(hour.value, 'hour')">
+                  <text class="time-end-number time-end-hour-number" :class="{ 'time-end-number-dark': isDark, 'time-option-disabled': hour.disabled,
+                    'time-end-number-selected': selectedHour === hour.value }"
+                    :aria-selected="selectedHour === hour.value" :aria-disabled="hour.disabled">{{ hour.text }}</text>
+                </view>
+              </view>
             </view>
-            <view class="time-end-spacer" :style="spacerStyle" />
           </scroll-view>
-          <!-- #ifndef APP-ANDROID -->
-          <view class="time-end-wheel-mask" :style="maskStyle" />
+          <!-- #ifdef APP-IOS -->
+          <view class="time-end-wheel-mask" :class="themeClass('time-end-wheel-mask')" aria-hidden="true" />
           <!-- #endif -->
         </view>
-        <view class="time-end-wheel" :style="wheelStyle">
-          <scroll-view class="time-end-scroll time-end-minute-scroll" aria-label="分钟" :scroll-y="true" :scroll-top="minuteScrollTop"
-            :scroll-with-animation="false" :show-scrollbar="false" @scroll="changeWheel($event, 'minute')"
-            @wheel="startWheelScroll('minute')"
-            @touchstart="startWheelTouch('minute')" @touchend="endWheelTouch('minute')" @touchcancel="endWheelTouch('minute')">
-            <view class="time-end-spacer" :style="spacerStyle" />
-            <view v-for="minute in minutes" :key="minute" class="time-end-item" @click="selectWheel(minute, 'minute')">
-              <text class="time-end-number" :class="[themeClass('time-end-number'), { 'time-option-disabled': isDisabled(minute), 'time-end-number-selected': selected === minute }, themeClass({ 'time-end-number-selected': selected === minute })]" :aria-selected="selected === minute" :aria-disabled="isDisabled(minute)">{{ String(minute % 60).padStart(2, '0') }}</text>
+        <view class="time-end-wheel" :class="{ 'time-end-settling': settling === 'minute' }">
+          <scroll-view class="time-end-scroll time-end-minute-scroll" aria-label="分钟" direction="vertical" scroll-y enhanced :bounces="false"
+            :scroll-top="minuteScrollTop" :scroll-with-animation="animatedWheel === 'minute'" :show-scrollbar="false"
+            @scroll="changeWheel($event, 'minute')" @scrollend="onWheelEnd($event, 'minute')"
+            @wheel="startWheelScroll('minute', $event)"
+            @touchstart="startWheelTouch('minute', $event)" @touchend="endWheelTouch('minute', $event)" @touchcancel="endWheelTouch('minute')">
+            <view class="time-end-track" :style="minuteTrackStyle">
+              <view class="time-end-window time-end-minute-window" :style="minuteWindowStyle">
+                <!-- #ifdef MP-WEIXIN -->
+                <view v-for="minute in minutes" :key="minute.text" class="time-end-item time-end-minute-item"
+                  :style="wheelView.position(minute.slot, firstMinute, minuteWindowTop, rowHeight)" @click="selectWheel(minute.value, 'minute')">
+                  <text class="time-end-number time-end-minute-number" :class="wheelView.classes(minute.slot, selected % 60, minuteDisabledSlots, isDark)"
+                    :aria-label="wheelView.label(minute.slot, firstMinute)" :aria-selected="wheelView.selected(minute.slot, selected % 60)"
+                    :aria-disabled="wheelView.disabled(minute.slot, minuteDisabledSlots)">{{ minute.text }}</text>
+                </view>
+                <!-- #endif -->
+                <!-- #ifndef MP-WEIXIN -->
+                <view v-for="minute in minutes" :key="minute.text" class="time-end-item" @click="selectWheel(minute.value, 'minute')">
+                  <text class="time-end-number time-end-minute-number" :class="{ 'time-end-number-dark': isDark, 'time-option-disabled': minute.disabled,
+                    'time-end-number-selected': selected === minute.value }"
+                    :aria-label="minute.label" :aria-selected="selected === minute.value" :aria-disabled="minute.disabled">{{ minute.text }}</text>
+                </view>
+                <!-- #endif -->
+              </view>
             </view>
-            <view class="time-end-spacer" :style="spacerStyle" />
           </scroll-view>
-          <!-- #ifndef APP-ANDROID -->
-          <view class="time-end-wheel-mask" :style="maskStyle" />
+          <!-- #ifdef APP-IOS -->
+          <view class="time-end-wheel-mask" :class="themeClass('time-end-wheel-mask')" aria-hidden="true" />
           <!-- #endif -->
         </view>
       </view>
       <view class="time-end-toolbar">
         <button hover-class="none" role="button" class="time-end-action" :class="themeClass('time-end-action')"
           aria-label="取消" @click="emit('close')"><text :class="buttonLabelClasses(['time-end-action', themeClass('time-end-action')])">取消</text></button>
-        <button hover-class="none" role="button" class="time-end-action time-end-primary" :class="[themeClass('time-end-primary'), { 'time-option-disabled': nowDisabled }]"
-          :aria-label="label + '设为此刻'" :disabled="nowDisabled" @click="useCurrentTime"><text :class="buttonLabelClasses(['time-end-action time-end-primary', [themeClass('time-end-primary'), { 'time-option-disabled': nowDisabled }]])">此刻</text></button>
-        <button hover-class="none" role="button" class="time-end-action time-end-primary" :class="[themeClass('time-end-primary'), { 'time-option-disabled': !available }]"
-          aria-label="确定" :disabled="!available" @click="confirmSelection"><text :class="buttonLabelClasses(['time-end-action time-end-primary', [themeClass('time-end-primary'), { 'time-option-disabled': !available }]])">确定</text></button>
+        <button hover-class="none" role="button" class="time-end-action" :class="[themeClass('time-end-action'), { 'time-option-disabled': nowDisabled }]"
+          :aria-label="label + '设为此刻'" :disabled="nowDisabled" @click="useCurrentTime"><text :class="buttonLabelClasses(['time-end-action', themeClass('time-end-action')])">此刻</text></button>
+        <button hover-class="none" role="button" class="time-end-action" :class="[themeClass('time-end-action'), { 'time-option-disabled': !available }]"
+          aria-label="确定" :disabled="!available" @click="confirmSelection"><text :class="buttonLabelClasses(['time-end-action time-end-confirm', themeClass('time-end-action')])">确定</text></button>
       </view>
     </view>
   </view>
@@ -277,9 +570,12 @@ function useCurrentTime() {
 </template>
 
 <style scoped lang="scss">
+@use 'sass:map';
+@use 'sass:math';
 @use '../styles/platform' as *;
 @use '../styles/spacing-tokens' as *;
 @use '../styles/typography' as *;
+@use '../styles/theme-tokens' as *;
 
 .time-end-mask {
   position: fixed;
@@ -288,22 +584,53 @@ function useCurrentTime() {
   bottom: 0;
   left: 0;
   z-index: 1200;
-  background-color: rgba(0, 0, 0, 0.2);
+  background-color: rgba(0, 0, 0, .05);
 }
+.time-end-mask-dark { background-color: rgba(0, 0, 0, .10); }
 .time-end-panel {
   position: absolute;
-  background-color: #ffffff;
-  border-radius: 12px;
-  box-shadow: 0 $space-detail $space-modal rgba(0, 0, 0, 0.18);
+  background-color: rgba($theme-surface-light, .92);
+  border-radius: 20px;
+  box-shadow: 0 $space-detail $space-overlayBlock rgba(0, 0, 0, .10);
   overflow: hidden;
 }
-.time-end-panel-dark { background-color: #1c1e22; }
+.time-end-panel-dark {
+  background-color: rgba($theme-surface-dark, .94);
+  box-shadow: 0 $space-detail $space-overlayBlock rgba(0, 0, 0, .20);
+}
+/* #ifdef MP-WEIXIN */
+// 缩小模糊半径，并去掉底下保存按钮透出的蓝色。
+.time-end-panel {
+  background-color: rgba($theme-surface-light, .89);
+  -webkit-backdrop-filter: blur(16px) saturate(0);
+  backdrop-filter: blur(16px) saturate(0);
+}
+.time-end-panel-dark { background-color: rgba($theme-surface-dark, .93); }
+/* #endif */
+/* #ifdef WEB */
+// 淡化透过面板的表单和保存按钮，保留玻璃质感。
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .time-end-panel {
+    background-color: rgba($theme-surface-light, .72);
+    -webkit-backdrop-filter: blur(24px) saturate(0) contrast(.45) brightness(1.5);
+    backdrop-filter: blur(24px) saturate(0) contrast(.45) brightness(1.5);
+    outline: $space-hairline solid rgba($theme-surface-light, .7);
+    outline-offset: -$space-hairline;
+  }
+  .time-end-panel-dark {
+    background-color: rgba($theme-surface-dark, .78);
+    -webkit-backdrop-filter: blur(24px) saturate(0);
+    backdrop-filter: blur(24px) saturate(0);
+    outline-color: rgba($theme-surface-light, .09);
+  }
+}
+/* #endif */
 .time-end-toolbar {
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  padding: 0 $space-inline;
+  padding: 0 $space-inline $space-detail;
 }
 .time-end-action {
   flex: 1;
@@ -311,37 +638,70 @@ function useCurrentTime() {
   align-items: center;
   justify-content: center;
   min-width: $space-controlMin;
-  min-height: $space-controlMin;
+  min-height: $space-controlMin + $space-inline;
   margin: 0;
   padding: 0 $space-inline;
   border: 0;
   border-radius: 0;
   @include button-background(transparent);
-  @include type-style('body');
-  color: #27272a;
+  @include type-style('title');
+  color: $theme-navigation-light;
 }
 .time-end-action { @include borderless-button; }
-.time-end-action-dark { color: #eeeeef; }
-.time-end-primary { color: #1d4ed8; }
-.time-end-primary-dark { color: #9bbcff; }
+.time-end-action-dark { color: $theme-navigation-dark; }
 .time-end-wheels {
+  position: relative;
   flex-direction: row;
   align-self: center;
   margin-top: $space-section;
   width: 100%;
-  max-width: $space-controlMin * 5;
 }
+.time-end-separator {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.time-end-colon { @include type-style('metric'); color: $theme-navigation-light; opacity: .78; }
+.time-end-colon-dark { color: $theme-navigation-dark; }
 .time-end-wheel {
   position: relative;
   overflow: hidden;
   width: 50%;
-  // 七行滚轮；短视口自动缩减行数。
-  // 滚轮滑动行可更紧凑，工具栏按钮仍保留 controlMin 点击区。
-  height: ($space-controlMin - $space-detail) * 7;
+  height: 100%;
+  /* #ifdef WEB || MP-WEIXIN */
+  // 淡出两端的数字，不在半透明面板上盖白色或深色的渐变层。
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, .24), #000 38%, #000 62%, rgba(0, 0, 0, .24));
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, .24), #000 38%, #000 62%, rgba(0, 0, 0, .24));
+  /* #endif */
 }
 .time-end-scroll { width: 100%; height: 100%; }
-.time-end-spacer { height: ($space-controlMin - $space-detail) * 3; }
-/* #ifndef APP-ANDROID */
+.time-end-track { position: relative; flex-shrink: 0; width: 100%; overflow: hidden; }
+.time-end-window { position: absolute; left: 0; right: 0; }
+/* #ifdef MP-WEIXIN */
+// 微信的 view 默认裁剪溢出内容。分钟行绝对定位，由外层 track 统一裁剪禁用端点。
+.time-end-minute-window { height: 100%; overflow: visible; }
+.time-end-minute-item { position: absolute; left: 0; right: 0; }
+/* #endif */
+/* #ifdef WEB */
+.time-end-scroll, .time-end-scroll :deep(.uni-scroll-view) {
+  overflow-anchor: none;
+  overscroll-behavior-y: none;
+  touch-action: pan-y;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .time-end-settling :deep(.uni-scroll-view-scrollbar-hidden) { scroll-behavior: smooth; }
+}
+/* #endif */
+/* #ifdef APP-IOS */
+// 原生 iOS 保留渐变层。Android Vapor 会将其渲染成实色并挡住数字。
+@mixin fade-edges($color) {
+  background-image: linear-gradient(180deg, rgba($color, .68), rgba($color, 0) 38%, rgba($color, 0) 62%, rgba($color, .68));
+}
 .time-end-wheel-mask {
   position: absolute;
   top: 0;
@@ -349,32 +709,53 @@ function useCurrentTime() {
   bottom: 0;
   left: 0;
   z-index: 1;
-  background-size: 100% 50%, 100% 50%;
-  background-position: top, bottom;
-  background-repeat: no-repeat;
+  @include fade-edges($theme-surface-light);
   pointer-events: none;
 }
+.time-end-wheel-mask-dark { @include fade-edges($theme-surface-dark); }
 /* #endif */
 .time-end-item {
-  height: $space-controlMin - $space-detail;
+  flex-shrink: 0;
+  height: $space-controlMin + $space-detail;
   align-items: center;
   justify-content: center;
 }
 .time-end-number {
-  @include type-style('body');
-  color: #27272a;
+  // 只把数字向冒号靠拢，整行仍保留半个面板的滑动和点选区域。
+  width: 60%;
+  text-align: center;
+  @include type-style('metric-compact');
+  // 选中时只改变数字大小和深浅，行高及滚动步长保持不变。
+  line-height: type-line('metric');
+  font-weight: type-weight('regular');
+  color: $theme-tab-selected-light;
+  opacity: .73;
+  /* #ifdef WEB || MP-WEIXIN */
+  font-variant-numeric: tabular-nums;
+  /* #endif */
 }
-.time-end-number-dark { color: #eeeeef; }
-.time-end-number-selected { @include type-style('body-strong'); color: #1d4ed8; }
-.time-end-number-selected-dark { color: #9bbcff; }
+.time-end-hour-number { align-self: flex-end; }
+.time-end-minute-number { align-self: flex-start; }
+.time-end-number-dark { color: $theme-tab-selected-dark; }
+.time-end-number-selected {
+  opacity: 1;
+  /* #ifdef MP-WEIXIN */
+  // 微信滚动时按两档排版的实际比例放大，不逐行修改字号、重新排版。
+  transform: scale(math.div(map.get(type-role('metric'), size), map.get(type-role('metric-compact'), size)));
+  font-weight: type-weight('medium');
+  /* #endif */
+  /* #ifndef MP-WEIXIN */
+  @include type-style('metric');
+  /* #endif */
+}
 .time-option-disabled { opacity: 0.3; }
 
-
 /* 按钮文字独立声明样式，兼容 App 不继承容器排版。 */
-.app-button-label { @include type-style('body'); color: #27272a; }
-.app-button-label-dark { color: #eeeeef; }
-.time-end-action-label { @include type-style('body'); color: #27272a; }
-.time-end-action-dark-label { color: #eeeeef; }
-.time-end-primary-label {  color: #1d4ed8; }
-.time-end-primary-dark-label {  color: #9bbcff; }
+.time-end-action-label {
+  @include type-style('title');
+  font-weight: type-weight('regular');
+  color: $theme-navigation-light;
+}
+.time-end-action-dark-label { color: $theme-navigation-dark; }
+.time-end-confirm-label { font-weight: type-weight('strong'); }
 </style>

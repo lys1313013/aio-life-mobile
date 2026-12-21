@@ -1,0 +1,29 @@
+// 每个数字固定在同一个节点上，窗口从 start 开始，跨整点后接着排列 00 到 59。
+function offset(slot, start) {
+  return (slot + 60 - start % 60) % 60
+}
+
+function position(slot, start, top, step) {
+  return 'top:' + (top + offset(slot, start) * step) + 'px'
+}
+
+function label(slot, start) {
+  var hour = Math.floor((start + offset(slot, start)) / 60)
+  return (hour < 10 ? '0' : '') + hour + ':' + (slot < 10 ? '0' : '') + slot
+}
+
+function disabled(slot, mask) {
+  return mask.charAt(slot) === '1'
+}
+
+function selected(slot, current) {
+  return slot === current
+}
+
+function classes(slot, current, mask, dark) {
+  return (dark ? 'time-end-number-dark ' : '') +
+    (disabled(slot, mask) ? 'time-option-disabled ' : '') +
+    (selected(slot, current) ? 'time-end-number-selected' : '')
+}
+
+module.exports = { position: position, label: label, disabled: disabled, selected: selected, classes: classes }

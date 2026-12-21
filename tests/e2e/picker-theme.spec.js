@@ -114,11 +114,32 @@ for (const mode of ['light', 'dark']) {
     const timePicker = page.getByRole('dialog', { name: '选择开始时间', exact: true });
     await expect(timePicker).toBeVisible();
     const background = await timePicker.evaluate(node => getComputedStyle(node).backgroundColor);
-    expect(background).toBe(mode === 'dark' ? 'rgb(28, 30, 34)' : 'rgb(255, 255, 255)');
-    const number = timePicker.locator('.time-end-number[aria-disabled="false"]').first();
-    expect(contrast(await number.evaluate(node => getComputedStyle(node).color), background)).toBeGreaterThanOrEqual(4.5);
-    const mask = await timePicker.locator('.time-end-wheel-mask').first().evaluate(node => getComputedStyle(node).backgroundImage);
-    expect(mask).toContain(mode === 'dark' ? 'rgba(28, 30, 34,' : 'rgba(255, 255, 255,');
+    const [r, g, b, alpha] = background.match(/[\d.]+/g).map(Number);
+    expect([r, g, b]).toEqual(mode === 'dark' ? [28, 30, 34] : [255, 255, 255]);
+    expect(alpha).toBeLessThan(1);
+    // 叠在与主题相反的极端底色上时，仍需保证滚轮数字可读。
+    const composite = [r, g, b].map(v => v * alpha + (mode === 'dark' ? 255 : 0) * (1 - alpha));
+    const number = timePicker.locator('.time-end-number[aria-disabled="false"][aria-selected="false"]').first();
+    const ink = await number.evaluate(node => {
+      const style = getComputedStyle(node);
+      return { color: style.color.match(/[\d.]+/g).map(Number), opacity: Number(style.opacity) };
+    });
+    const unselected = ink.color.map((v, i) => v * ink.opacity + composite[i] * (1 - ink.opacity));
+    expect(contrast(unselected.join(','), composite.join(','))).toBeGreaterThanOrEqual(4.5);
+    const masks = await timePicker.evaluate(panel => Array.from(panel.querySelectorAll('.time-end-wheel'), node => getComputedStyle(node).maskImage));
+    expect(masks).toEqual([expect.stringContaining('linear-gradient'), expect.stringContaining('linear-gradient')]);
+    await expect(timePicker).toHaveCSS('backdrop-filter', /saturate\(0\)/);
+    // 选中行只靠数字排版区分，冒号和选中项都没有单独的底色、描边或投影。
+    const center = timePicker.locator('.time-end-separator, .time-end-number-selected');
+    await expect(center).toHaveCount(3);
+    for (const item of await center.all()) {
+      await expect(item).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(item).toHaveCSS('border-width', '0px');
+      await expect(item).toHaveCSS('box-shadow', 'none');
+    }
+    const selected = timePicker.locator('.time-end-number-selected').first();
+    await expect(selected).toHaveCSS('opacity', '1');
+    expect(contrast(await selected.evaluate(node => getComputedStyle(node).color), composite.join(','))).toBeGreaterThanOrEqual(4.5);
     await page.screenshot({ path: `artifacts/picker-theme/开始时间-${mode}.png` });
     await page.locator('.time-end-mask').click({ position: { x: 8, y: 8 } });
     await expect(timePicker).toHaveCount(0);
