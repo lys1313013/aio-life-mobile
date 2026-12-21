@@ -97,10 +97,11 @@ const readingGroups = [
   { status: 'not_started', label: '想读' }, { status: 'on_hold', label: '搁置' },
 ];
 const previewSize = 6;
-// 按 MobilePage 内容宽度排整列，单本至少 84px，封面和书名共用列宽。
+// 手机每屏最多展示三本，宽屏按 MobilePage 内容宽度排整列。
 function shelfCapacity(width: number) {
   const available = Math.min(width, spacing.contentMax) - spacing.page * 2;
-  return Math.max(1, Math.floor((available + spacing.inline) / (84 + spacing.inline)));
+  const columns = Math.max(1, Math.floor((available + spacing.inline) / (84 + spacing.inline)));
+  return width <= 480 ? Math.min(3, columns) : columns;
 }
 const featuredColumns = ref(shelfCapacity(uni.getWindowInfo().windowWidth));
 useWindowResize(() => { featuredColumns.value = shelfCapacity(uni.getWindowInfo().windowWidth); });

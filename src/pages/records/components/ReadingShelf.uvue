@@ -15,7 +15,11 @@ const props = defineProps<{
   overview: boolean; featuredColumns: number; hasMore?: boolean; loading?: boolean
 }>()
 const emit = defineEmits(['open', 'all'])
+const top250Name = '豆瓣读书Top250'
 const featured = computed(() => props.overview && props.status === 'in_progress')
+const hasRankingButton = computed(() => featured.value && (
+  props.loading || props.items.some(book => book.rankings?.some(badge => badge.name === top250Name))
+))
 const timeline = computed(() => props.overview && props.status === 'completed')
 const showDate = computed(() => !props.overview && props.status === 'completed')
 const listCoverHeight = 72
@@ -42,7 +46,7 @@ function finishedDate(date: string) {
   return Number(date.slice(5, 7)) + '月' + Number(date.slice(8, 10)) + '日'
 }
 function rankingName(name: string) {
-  return name === '豆瓣读书Top250' ? '豆瓣 Top250' : name
+  return name === top250Name ? '豆瓣 Top250' : name
 }
 function rankingDescription(rankings: Array<{ name: string; rank: number | null }> | null | undefined) {
   return rankings?.map(badge => rankingName(badge.name) + (badge.rank == null ? '' : ' 第' + badge.rank + '名')).join('，') || undefined
@@ -50,7 +54,7 @@ function rankingDescription(rankings: Array<{ name: string; rank: number | null 
 </script>
 
 <template>
-  <view class="reading-shelf ui-gap-sm" role="group" :aria-label="label">
+  <view class="reading-shelf ui-gap-sm" :class="{ 'shelf-ranked': hasRankingButton }" role="group" :aria-label="label">
     <view class="shelf-heading ui-row">
       <text class="shelf-label" :class="{ 'shelf-text-dark': isDark }">{{ label }}</text>
       <text v-if="!loading" class="shelf-count" :class="{ 'shelf-secondary-dark': isDark }">{{ total == null ? '已显示 ' + items.length + ' 本' : total + '本' }}</text>
@@ -90,7 +94,7 @@ function rankingDescription(rankings: Array<{ name: string; rank: number | null 
           <view v-if="(showDate && book.finishDate) || book.rankings?.length" class="shelf-badges" :class="{ 'shelf-metadata': !overview }">
             <text v-if="showDate && book.finishDate" class="shelf-date" :class="{ 'shelf-secondary-dark': isDark }">{{ finishedDate(book.finishDate) }}</text>
             <template v-for="badge in book.rankings" :key="badge.rankingListId">
-              <Top250Badge v-if="badge.name === '豆瓣读书Top250'" kind="read" :compact="featured" :list-id="badge.rankingListId" :work-id="book.creativeWorkId" :rank="badge.rank" />
+              <Top250Badge v-if="badge.name === top250Name" kind="read" :compact="featured" :list-id="badge.rankingListId" :work-id="book.creativeWorkId" :rank="badge.rank" />
               <view v-else class="shelf-badge" :class="{ 'shelf-badge-dark': isDark }">
                 <text v-if="badge.rank != null" class="shelf-rank" :class="{ 'shelf-rank-dark': isDark }">No.{{ badge.rank }}</text>
                 <text class="shelf-rank-name" :class="{ 'shelf-rank-name-dark': isDark }">{{ rankingName(badge.name) }}</text>
@@ -123,8 +127,12 @@ function rankingDescription(rankings: Array<{ name: string; rank: number | null 
 .shelf-feature { flex-shrink: 0; gap: $space-inline; }
 .shelf-row { flex-direction: row; gap: $space-section; }
 // 封面统一 3:4。
+@mixin featured-cover($width) {
+  width: $width;
+  padding-top: $width * math.div(4, 3);
+}
 .shelf-cover { width: 54px; margin: $space-detail 0; flex-shrink: 0; position: relative; border-radius: 4px; overflow: hidden; }
-.shelf-large-cover { width: 88%; height: 0; margin: 0; padding-top: 88% * math.div(4, 3); border-radius: 6px; }
+.shelf-large-cover { @include featured-cover(88%); height: 0; margin: 0; border-radius: 6px; }
 .shelf-small-cover { width: 45px; height: 60px; }
 .shelf-caption { width: 100%; align-items: center; }
 .shelf-feature-loading {
@@ -134,6 +142,19 @@ function rankingDescription(rankings: Array<{ name: string; rank: number | null 
 .shelf-copy { flex: 1; min-width: 0; align-items: flex-start; }
 .shelf-title { @include type-style('body-strong'); @include wrap-long-text; @include clamp-text(2); color: #27272a; }
 .shelf-feature-title { @include type-style('label-strong'); @include clamp-text(1); width: 100%; text-align: center; }
+@media (max-width: 480px) {
+  // 榜单按钮底部的透明触控区已留出分组间距，避免在滚动容器内裁切按钮。
+  .shelf-ranked { margin-bottom: -$space-section; }
+  .shelf-feature { gap: $space-fieldLabel; }
+  .shelf-large-cover { @include featured-cover(92%); }
+}
+@media (max-width: 335px) {
+  .shelf-large-cover { @include featured-cover(100%); }
+}
+@media (min-width: 390px) and (max-width: 480px) {
+  .shelf-feature-title { @include type-style('body-strong'); }
+  .shelf-feature-loading { min-height: type-line('body-strong') + $space-controlMin; }
+}
 .shelf-badges { max-width: 100%; }
 .shelf-metadata { flex-direction: row; align-items: center; flex-wrap: wrap; gap: $space-inline; }
 .shelf-date-slot { width: type-line('caption') * 3; flex-shrink: 0; align-items: flex-end; }

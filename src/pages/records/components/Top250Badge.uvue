@@ -11,7 +11,8 @@ function open() {
 }
 </script>
 <template>
-  <button role="button" hover-class="none" class="ranking-hit" :aria-label="'查看豆瓣 Top250' + (rank == null ? '' : ' 第' + rank + '名')" @click.stop="open">
+  <button role="button" hover-class="none" class="ranking-hit" :class="{ 'ranking-hit-compact': compact }"
+    :aria-label="'查看豆瓣 Top250' + (rank == null ? '' : ' 第' + rank + '名')" @click.stop="open">
     <view :class="[kind === 'read' ? 'shelf-badge' : 'library-ranking', 'tag', { 'tag-dark': isDark }]">
       <text v-if="rank != null" class="shelf-rank" :class="{ 'rank-dark': isDark, 'tag-compact': compact }">No.{{ rank }}</text>
       <text class="shelf-rank-name" :class="{ 'name-dark': isDark, 'tag-compact': compact }">豆瓣 Top250</text>
@@ -29,10 +30,15 @@ function open() {
 .shelf-rank-name { @include type-style('badge'); padding:0 $space-detail; color:#624407; }
 .rank-dark { color:#ffdc96; background-color:#624407; }
 .name-dark { color:#ffdc96; }
+@media (max-width: 480px) {
+  // 标签靠近书名，按钮下方保留完整的触控区。
+  .ranking-hit-compact { align-items: flex-start; box-sizing: border-box; padding-top: $space-detail; }
+  .tag-compact { padding: $space-micro; }
+}
 @media (max-width: 389px) {
-  .tag-compact { @include type-style('badge-compact'); padding: 0 $space-micro; }
+  .tag-compact { @include type-style('badge-compact'); }
 }
 @media (max-width: 335px) {
-  .tag-compact { padding: 0 $space-hairline; }
+  .tag-compact { padding: $space-micro $space-hairline; }
 }
 </style>

@@ -1,6 +1,8 @@
 const { test, expect } = require('./support/test');
 const { pullDown } = require('./gestures');
 const { waitForMotion } = require('./support/motion');
+const { stableBox } = require('./support/geometry');
+const spacing = require('../../src/styles/spacing.json');
 
 test('阅读书架的六本预览、榜单标识、刷新保留和分组返回', async ({ page, apiMock }, info) => {
   // 虚构书目，覆盖单行、长书名、不同状态和仅部分作品上榜。
@@ -56,14 +58,18 @@ test('阅读书架的六本预览、榜单标识、刷新保留和分组返回',
     const featured = page.getByRole('group', { name: '在读', exact: true });
     const wishlist = page.getByRole('group', { name: '想读', exact: true });
     const covers = shelf.locator('.shelf-cover');
-    await expect(featured.locator('.shelf-cover')).toHaveCount(4);
+    await expect(featured.locator('.shelf-cover')).toHaveCount(3);
     await expect(covers).toHaveCount(6);
     await expect(shelf.getByRole('status', { name: '正在加载封面', exact: true })).toHaveCount(6);
+    const featuredBefore = await featured.locator('.shelf-cover').first().boundingBox();
     const before = await covers.first().boundingBox();
     const wishlistBefore = await wishlist.boundingBox();
     release();
     await expect(shelf.locator('.shelf-count')).toHaveText('10本');
     await expect(page.locator('.shelf-title')).toHaveCount(12);
+    const featuredAfter = await featured.locator('.shelf-cover').first().boundingBox();
+    expect(featuredAfter.width).toBeCloseTo(featuredBefore.width, 0);
+    expect(featuredAfter.height).toBeCloseTo(featuredBefore.height, 0);
     expect((await covers.first().boundingBox()).y).toBeCloseTo(before.y, 0);
     expect((await wishlist.boundingBox()).y).toBeCloseTo(wishlistBefore.y, 0);
     await expect(page.locator('.shelf-rank-name')).toHaveText(Array(5).fill('豆瓣 Top250'));
@@ -99,11 +105,23 @@ test('阅读书架的六本预览、榜单标识、刷新保留和分组返回',
           await expect(group.locator('.shelf-label')).toHaveCSS('color',
             theme === 'light' ? 'rgb(0, 0, 0)' : 'rgb(238, 238, 239)');
         }
+        await stableBox(featured.locator('.shelf-cover').first());
         const large = await featured.locator('.shelf-cover').evaluateAll(nodes =>
           nodes.map(node => node.getBoundingClientRect().toJSON()));
         expect(large).toHaveLength(3);
         expect(large.every(box => box.top === large[0].top)).toBe(true);
-        expect((await featured.locator('.shelf-title').first().boundingBox()).y).toBeGreaterThan(large[0].bottom);
+        const title = await featured.locator('.shelf-title').first().boundingBox();
+        expect(title.y).toBeGreaterThan(large[0].bottom);
+        if (width <= 480) {
+          const hit = featured.getByRole('button', { name: '查看豆瓣 Top250 第156名' });
+          const hitBox = await hit.boundingBox();
+          const badge = await hit.locator('.shelf-badge').boundingBox();
+          expect(hitBox.height).toBeGreaterThanOrEqual(spacing.controlMin);
+          expect(hitBox.y + hitBox.height).toBeLessThanOrEqual((await shelf.boundingBox()).y);
+          expect(badge.y - title.y - title.height).toBeCloseTo(spacing.detail, 0);
+          expect(badge.height).toBeLessThanOrEqual(title.height);
+          expect(badge.x + badge.width / 2).toBeCloseTo(large[0].x + large[0].width / 2, 0);
+        }
         const timeline = await shelf.locator('.shelf-book').evaluateAll(rows => rows.map(row => {
           const box = selector => row.querySelector(selector).getBoundingClientRect();
           return { date: box('.shelf-date').right, dot: box('.shelf-dot').left,
@@ -216,10 +234,10 @@ test('在读随窗口宽度排成一行，窄屏左右滑动后可以编辑对�
   const shelf = page.getByRole('group', { name: '在读', exact: true });
   const covers = shelf.getByRole('button', { name: /^编辑《/ });
   await expect(covers).toHaveCount(4);
-  for (const width of [1440, 768, 390, 320]) {
+  for (const width of [1440, 768, 480, 418, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     for (const index of [0, 1, 2]) await expect(covers.nth(index)).toBeInViewport({ ratio: 0.99 });
-    if (width === 320) await expect(covers.nth(3)).not.toBeInViewport();
+    if (width <= 480) await expect(covers.nth(3)).not.toBeInViewport();
     else await expect(covers.nth(3)).toBeInViewport({ ratio: 0.99 });
     const tops = await covers.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
     expect(new Set(tops).size).toBe(1);
@@ -234,7 +252,13 @@ test('在读随窗口宽度排成一行，窄屏左右滑动后可以编辑对�
     await expect(covers.nth(direction < 0 ? 3 : 0)).toBeInViewport({ ratio: 0.99 });
     await expect(covers.nth(direction < 0 ? 0 : 3)).not.toBeInViewport();
   };
+  // 最后一本进入视口时可能还在回弹，待滚动结束后再检查两侧边缘。
+  const settled = shelf.evaluate(element => new Promise(resolve => {
+    element.addEventListener('scrollend', () => resolve(true), { capture: true, once: true });
+  }));
   await swipe(-1);
+  await settled;
+  await expect(covers.nth(1)).toBeInViewport({ ratio: 0.99 });
   await page.screenshot({ path: info.outputPath('reading-swiped.png') });
   await swipe(1);
   await swipe(-1);
@@ -266,7 +290,7 @@ test('在读宽屏单行可超过六本，缩放时复用预览并保留查看�
   await page.goto('/#/pages/records/library?kind=read');
   const shelf = page.getByRole('group', { name: '在读', exact: true });
   const covers = shelf.getByRole('button', { name: /^编辑《/ });
-  for (const [width, visible] of [[390, 4], [768, 8], [1440, 10], [320, 3]]) {
+  for (const [width, visible] of [[390, 3], [768, 8], [1440, 10], [320, 3]]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(covers).toHaveCount(Math.max(6, visible));
     await expect(covers.first()).toBeInViewport({ ratio: 0.99 });
