@@ -1204,7 +1204,10 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     const state = await setup(page, {
       categories: categoryPalette,
       records: [{ id: '9223372036854775807', date: today, categoryId: '2', startMinute: 540, endMinute: 599, title: '晨间运动', description: '', exercises }],
-      exerciseTypes: [{ id: '9223372036854775806', dictLabel: '俯卧撑' }, { id: '9223372036854775802', dictLabel: '健腹轮' }],
+      exerciseTypes: [
+        { id: '9223372036854775806', dictLabel: '俯卧撑' }, { id: '9223372036854775802', dictLabel: '健腹轮' },
+        ...Array.from({ length: 9 }, (_, i) => ({ id: String(100 + i), dictLabel: '模拟运动' + i })),
+      ],
     });
     await page.getByRole('button', { name: '编辑记录 晨间运动' }).click();
     const dialog = page.locator('.modal-panel[aria-label="编辑时迹"]');

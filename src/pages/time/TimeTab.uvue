@@ -142,13 +142,8 @@ const comparisons = computed(() =>
 const total = computed(() =>
   filtered.value.reduce((sum, r) => sum + recordMinutes(r), 0),
 )
-const unrecorded = computed(() =>
-  Math.max(
-    0,
-    range.value.days * 1440 -
-      records.value.reduce((sum, r) => sum + recordMinutes(r), 0),
-  ),
-)
+const showAverage = computed(() => selectedCategories.value.length > 0 && mode.value !== 'day')
+const summaryCount = computed(() => comparisons.value.length + (showAverage.value ? 1 : 0))
 const recordedDays = computed(
   () => new Set(records.value.map((r) => r.date)).size,
 )
@@ -462,20 +457,20 @@ function closeEditor() {
           </view>
           <view class="time-stats-panel">
             <view v-if="loading && !recordsReady" class="time-pending-stats">
-              <ContentSkeleton variant="metrics" :metrics="2" label="正在加载时间统计" />
+              <ContentSkeleton v-if="summaryCount" variant="metrics" :metrics="summaryCount" label="正在加载时间统计" />
               <ContentSkeleton variant="chart" />
               <ContentSkeleton variant="distribution" :rows="2" />
             </view>
-            <view v-else-if="recordsReady" class="time-statistics-content"><view class="ui-row ui-mb-section summary-grid">
-              <view class="summary-card ui-pad-card" :class="themeClass('summary-card')"><text class="summary-label" :class="themeClass('summary-label')">时长</text><text class="summary-value" :class="themeClass('summary-value')">{{ durationLabel(total) }}</text></view>
-              <view v-if="!selectedCategories.length" class="summary-card ui-pad-card" :class="themeClass('summary-card')"><text class="summary-label" :class="themeClass('summary-label')">空闲</text><text class="summary-value" :class="themeClass('summary-value')">{{ durationLabel(unrecorded) }}</text></view>
-              <view v-else-if="mode !== 'day'" class="summary-card ui-pad-card" :class="themeClass('summary-card')"><text class="summary-label" :class="themeClass('summary-label')">平均</text><text class="summary-value" :class="themeClass('summary-value')">{{ durationLabel(average) }}</text></view>
-              <view v-for="item in comparisons" :key="item.id" class="summary-card tracked-item ui-pad-card" :class="themeClass('summary-card')">
-                <view class="summary-heading"><text class="summary-label" :class="themeClass('summary-label')">{{ item.name }}</text><text v-if="comparisonReady" class="summary-diff" :class="[themeClass('summary-diff'), { 'diff-up': item.diff > 0, 'diff-down': item.diff < 0 }]">{{ item.diff === 0 ? '−' : (item.diff > 0 ? '↑ ' : '↓ ') + durationLabel(Math.abs(item.diff)) }}</text></view>
-                <text class="summary-value" :class="themeClass('summary-value')">{{ durationLabel(item.minutes) }}</text>
+            <view v-else-if="recordsReady" class="time-statistics-content">
+              <view v-if="summaryCount" class="ui-row ui-mb-section summary-grid">
+                <view v-if="showAverage" class="summary-card ui-pad-card" :class="themeClass('summary-card')"><text class="summary-label" :class="themeClass('summary-label')">平均</text><text class="summary-value" :class="themeClass('summary-value')">{{ durationLabel(average) }}</text></view>
+                <view v-for="item in comparisons" :key="item.id" class="summary-card tracked-item ui-pad-card" :class="themeClass('summary-card')">
+                  <view class="summary-heading"><text class="summary-label" :class="themeClass('summary-label')">{{ item.name }}</text><text v-if="comparisonReady" class="summary-diff" :class="[themeClass('summary-diff'), { 'diff-up': item.diff > 0, 'diff-down': item.diff < 0 }]">{{ item.diff === 0 ? '−' : (item.diff > 0 ? '↑ ' : '↓ ') + durationLabel(Math.abs(item.diff)) }}</text></view>
+                  <text class="summary-value" :class="themeClass('summary-value')">{{ durationLabel(item.minutes) }}</text>
+                </view>
               </view>
+              <TimeStatistics :records="records" :categories="categories" :selected="selectedCategories" :date="range.start" :mode="mode" :revision="revision" :avoid-floating-action="filtered.length > 0" />
             </view>
-            <TimeStatistics :records="records" :categories="categories" :selected="selectedCategories" :date="range.start" :mode="mode" :revision="revision" :avoid-floating-action="filtered.length > 0" /></view>
           </view>
           </view>
           <view
