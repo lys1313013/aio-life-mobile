@@ -28,6 +28,9 @@ async function prepare(page, apiMock, items = rows) {
       const params = Object.fromEntries(new URL(request.url()).searchParams);
       lists.push(params);
       const matching = filterDevices(items, params);
+      if (params.sort === 'PRICE_ASC') {
+        matching.sort((a, b) => (a.purchasePrice ?? Infinity) - (b.purchasePrice ?? Infinity));
+      }
       const start = (Number(params.page) - 1) * Number(params.pageSize);
       return ok({ items: matching.slice(start, start + Number(params.pageSize)), total: matching.length });
     },
@@ -47,6 +50,31 @@ async function prepare(page, apiMock, items = rows) {
   const apply = sheet.getByRole('button', { name: '确定', exact: true });
   return { lists, stats, active, trigger, sheet, min, max, apply };
 }
+
+test('设备排序确认后生效，统计不传排序，重置恢复默认顺序', async ({ page, apiMock }) => {
+  const { lists, stats, active, trigger, sheet, apply } = await prepare(page, apiMock);
+  const first = active.locator('.goods-title').first();
+  await trigger.click();
+  const rating = sheet.getByRole('button', { name: '按喜爱度排序' });
+  const price = sheet.getByRole('button', { name: '按价格排序' });
+  await rating.click();
+  await expect(rating).toHaveAccessibleDescription(/从高到低/);
+  await price.click();
+  await expect(rating).toHaveAttribute('aria-pressed', 'false');
+  await price.click();
+  await expect(price).toHaveAccessibleDescription(/从低到高/);
+  expect(lists).toHaveLength(1);
+  await apply.click();
+  await expect(first).toHaveText('备用手机');
+  expect(lists.at(-1)).toMatchObject({ page: '1', sort: 'PRICE_ASC' });
+  expect(stats.at(-1)).not.toHaveProperty('sort');
+  await trigger.click();
+  await expect(price).toHaveAttribute('aria-pressed', 'true');
+  await sheet.getByRole('button', { name: '重置' }).click();
+  await apply.click();
+  await expect(first).toHaveText('随身手机');
+  expect(lists.at(-1)).not.toHaveProperty('sort');
+});
 
 for (const width of [390, 820, 1440]) for (const colorScheme of ['light', 'dark']) {
   test(`设备按购买日期和价格筛选、分类与重置 ${width} ${colorScheme}`, async ({ page, apiMock }, info) => {

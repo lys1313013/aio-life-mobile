@@ -1,0 +1,68 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import AppIcon from '../../components/AppIcon.uvue';
+import { itemRating } from '../../services/item-rating.ts';
+import { themePalette } from '../../services/theme.ts';
+import type { ItemSort } from './services/item-sort.ts';
+
+const props = defineProps<{ label: string; modelValue: ItemSort | null }>();
+const emit = defineEmits(['update:modelValue']);
+const sortFields = [
+  { field: 'rating', label: itemRating.label },
+  { field: 'purchasePrice', label: '价格' },
+] as const;
+const sortButtons = computed(() => sortFields.map(({ field, label }) => {
+  const direction = props.modelValue?.field === field ? props.modelValue.direction : null;
+  return {
+    field, label, active: !!direction,
+    description: direction === 'desc' ? '从高到低，点击改为升序' : direction === 'asc' ? '从低到高，点击取消排序' : '点击从高到低排序',
+    icon: direction === 'desc' ? 'ant-design:arrow-down-outlined' : direction === 'asc' ? 'ant-design:arrow-up-outlined' : '',
+    color: direction ? themePalette().tabSelectedColor : themePalette().secondaryTextColor,
+  };
+}));
+function toggleSort(field: ItemSort['field']) {
+  const current = props.modelValue;
+  if (current?.field !== field) emit('update:modelValue', { field, direction: 'desc' });
+  else if (current.direction === 'desc') emit('update:modelValue', { field, direction: 'asc' });
+  else emit('update:modelValue', null);
+}
+</script>
+
+<template>
+  <view class="sort-options ui-row" role="group" :aria-label="label">
+    <button v-for="item in sortButtons" :key="item.field" class="sort-button" role="button" hover-class="none"
+      :aria-label="'按' + item.label + '排序'" :aria-pressed="item.active" :aria-description="item.description" @click="toggleSort(item.field)">
+      <text class="sort-label" :style="{ color: item.color }">{{ item.label }}</text>
+      <AppIcon v-if="item.active" :name="item.icon" :size="16" :color="item.color" />
+      <view v-else class="sort-directions" aria-hidden="true">
+        <AppIcon name="ant-design:up-outlined" :size="10" :color="item.color" />
+        <AppIcon name="ant-design:down-outlined" :size="10" :color="item.color" />
+      </view>
+    </button>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+
+.sort-directions { width: 16px; align-items: center; flex-direction: column; }
+.sort-options { flex-shrink: 0; }
+.sort-button {
+  @include button-background(transparent);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  min-width: $space-controlMin;
+  height: $space-controlMin;
+  gap: $space-tight;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  @include borderless-button;
+}
+.sort-label { @include type-style('label-strong'); }
+</style>

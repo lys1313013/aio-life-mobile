@@ -66,10 +66,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.locator('.summary-label')).toHaveText(['总价值', '衣物']);
     await waitForMotion(page);
     const seasonFilters = page.getByRole('group', { name: '衣物季节筛选' });
-    for (const [season, count] of [['春', 4], ['夏', 1], ['秋', 4], ['冬', 1]]) {
+    for (const season of ['春', '夏', '秋', '冬']) {
       const button = seasonFilters.getByRole('button', { name: `筛选${season}季衣物`, exact: true });
       await expect(button).toBeVisible();
-      await expect(button).toHaveText(new RegExp(`^${season}\\s*${count}$`), { useInnerText: true });
+      await expect(button).toHaveText(season);
     }
     if (width === 390) {
       const titles = page.locator('.item-title');

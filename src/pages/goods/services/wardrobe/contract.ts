@@ -1,3 +1,4 @@
+import { itemSortParam, type ItemSort } from '../item-sort.ts';
 import { isAttachmentKey } from '../../../../services/contract.ts';
 import { missingRequired } from '../../../../services/form-required.ts';
 import type { WardrobeItemPageVO } from '../../../../services/api-payload.ts';
@@ -38,14 +39,12 @@ export function itemPayload(form) {
 }
 export function categoryPayload(form,original){if(original?.preset===true)throw Error('系统预设分类不可修改');if(missingRequired('wardrobe', form))throw Error('请输入分类名称');const sortOrder=Number(form.sortOrder);if(!Number.isInteger(sortOrder))throw Error('排序必须为整数');if(form.parentId===original?.id)throw Error('不能选择自身为父分类');return {name:form.name.trim(),icon:form.icon,parentId:form.parentId?id(form.parentId):null,sortOrder}}
 export function readItems(rows){if(!Array.isArray(rows))throw Error('衣物数据异常');rows.forEach(row=>{id(row.id);if(row.categoryId)id(row.categoryId);if(row.season!=null&&(!Array.isArray(row.season)||row.season.some(value=>!seasons.includes(value))))throw Error('季节数据异常')});return rows}
-export type WardrobeSort = { field: 'rating' | 'purchasePrice'; direction: 'desc' | 'asc' }
-
-export function wardrobeQuery(keyword: string, categoryId: string, season: string[], sort: WardrobeSort | null) {
+export function wardrobeQuery(keyword: string, categoryId: string, season: string[], sort: ItemSort | null) {
   return {
     keyword: keyword.trim() || undefined,
     categoryId: categoryId || undefined,
     season,
-    sort: sort ? (sort.field === 'rating' ? 'RATING_' : 'PRICE_') + sort.direction.toUpperCase() : undefined,
+    sort: itemSortParam(sort),
   }
 }
 

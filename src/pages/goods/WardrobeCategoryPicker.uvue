@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ItemSort } from './services/item-sort.ts';
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useWindowResize } from '../../services/window-resize.ts';
 import { filterPanelMaxHeight } from '../../services/mobile-ui.ts';
@@ -11,36 +12,16 @@ import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import { isDark, themeClass, themePalette } from '../../services/theme.ts';
 import { filterLabels } from '../../services/filter-labels.ts';
-import { itemRating } from '../../services/item-rating.ts';
+import ItemSortButtons from './ItemSortButtons.uvue';
 import spacing from '../../styles/spacing.json';
 import typography from '../../styles/typography.json';
 import { categoryPath } from './services/wardrobe/category-path.ts';
 import { categoryVisual } from './services/wardrobe/garment-preview.ts';
-import type { WardrobeSort } from './services/wardrobe/contract.ts';
 
 type Category = { id: string; name: string; icon?: string | null; preset?: boolean; children?: Category[]; depth?: number };
-const props = defineProps<{ categories: Category[]; selectedId: string; filter?: boolean; initialSort?: WardrobeSort | null }>();
+const props = defineProps<{ categories: Category[]; selectedId: string; filter?: boolean; initialSort?: ItemSort | null }>();
 const emit = defineEmits(['select', 'apply', 'close']);
-const draftSort = ref<WardrobeSort | null>(props.initialSort ?? null);
-const sortFields = [
-  { field: 'rating', label: itemRating.label },
-  { field: 'purchasePrice', label: '价格' },
-] as const;
-const sortButtons = computed(() => sortFields.map(({ field, label }) => {
-  const direction = draftSort.value?.field === field ? draftSort.value.direction : null;
-  return {
-    field, label, active: !!direction,
-    description: direction === 'desc' ? '从高到低，点击改为升序' : direction === 'asc' ? '从低到高，点击取消排序' : '点击从高到低排序',
-    icon: direction === 'desc' ? 'ant-design:arrow-down-outlined' : direction === 'asc' ? 'ant-design:arrow-up-outlined' : 'ph:arrows-down-up-duotone',
-    color: direction ? themePalette().tabSelectedColor : themePalette().secondaryTextColor,
-  };
-}));
-function toggleSort(field: WardrobeSort['field']) {
-  const current = draftSort.value;
-  if (current?.field !== field) draftSort.value = { field, direction: 'desc' };
-  else if (current.direction === 'desc') draftSort.value = { field, direction: 'asc' };
-  else draftSort.value = null;
-}
+const draftSort = ref<ItemSort | null>(props.initialSort ?? null);
 const modal = ref<{ close: () => void } | null>(null);
 const search = ref('');
 const query = computed(() => search.value.trim().toLowerCase());
@@ -287,13 +268,7 @@ function reset() {
             </view>
           </button>
         </view>
-        <view v-if="filter" class="sort-options ui-row" role="group" aria-label="衣物排序">
-          <button v-for="item in sortButtons" :key="item.field" class="sort-button" role="button" hover-class="none"
-            :aria-label="'按' + item.label + '排序'" :aria-pressed="item.active" :aria-description="item.description" @click="toggleSort(item.field)">
-            <text class="sort-label" :style="{ color: item.color }">{{ item.label }}</text>
-            <AppIcon :name="item.icon" :size="16" :color="item.color" />
-          </button>
-        </view>
+        <ItemSortButtons v-if="filter" v-model="draftSort" label="衣物排序" />
       </view>
       <MobileButton v-if="inlineSearch" :label="filterLabels.close" icon="lucide:x" variant="ghost" glass @click="modal?.close()" />
     </view>
@@ -375,22 +350,6 @@ function reset() {
 .selection-name { flex-shrink: 1; min-width: 0; @include type-style('label'); @include clamp-text(1); }
 .picker-controls { align-items: center; flex-shrink: 0; }
 .picker-controls-inline { flex: 2; min-width: 0; }
-.sort-options { flex-shrink: 0; }
-.sort-button {
-  @include button-background(transparent);
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-  min-width: $space-controlMin;
-  height: $space-controlMin;
-  gap: $space-tight;
-  padding: 0;
-  margin: 0;
-  border: 0;
-  @include borderless-button;
-}
-.sort-label { @include type-style('label-strong'); }
 .picker-search {
   flex-direction: row;
   align-items: center;

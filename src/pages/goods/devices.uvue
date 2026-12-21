@@ -21,6 +21,8 @@ import { computed, onUnmounted, ref, watch } from 'vue';
 import CategoryPager from '../../components/CategoryPager.uvue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
+import ItemSortButtons from './ItemSortButtons.uvue';
+import { itemSortParam, type ItemSort } from './services/item-sort.ts';
 import FilterSheet from '../../components/FilterSheet.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
 import FormField from '../../components/FormField.uvue';
@@ -46,14 +48,15 @@ const types = ref<any[]>([]),
   keyword = ref('');
 const searchOpen = ref(false);
 const queryKeyword = ref('');
-const defaultFilters = { startDate: '', endDate: '', minPrice: '', maxPrice: '' };
+const defaultFilters = { sort: null as ItemSort | null, startDate: '', endDate: '', minPrice: '', maxPrice: '' };
 const filters = ref({ ...defaultFilters });
 const filterDraft = ref({ ...defaultFilters });
 const filtersOpen = ref(false);
 const hasFilters = computed(() => Object.values(filters.value).some(Boolean));
 const filterError = computed(() => deviceFilterError(filterDraft.value));
 const query = computed(() => deviceQuery(queryKeyword.value, filters.value));
-const queryKey = computed(() => JSON.stringify(query.value));
+const sortParam = computed(() => itemSortParam(filters.value.sort));
+const queryKey = computed(() => JSON.stringify([query.value, sortParam.value]));
 const statistics = ref<DeviceStatisticsVO[]>([]);
 const statisticsLoading = ref(false), statisticsError = ref('');
 const statisticsKey = ref<string | null>(null);
@@ -261,7 +264,7 @@ async function loadPage(id: string, more = false, retry = false) {
     target.loading = true;
   }
   try {
-    const result = await scope.wait(fetchDevicePage(nextPage, id, query.value));
+    const result = await scope.wait(fetchDevicePage(nextPage, id, query.value, sortParam.value));
     if (current !== generation) return;
     const total = readPageTotal(result.total);
     target.rows = mergePageItems(more ? target.rows : [], result.items);
@@ -518,6 +521,7 @@ function open(item = null) {
           <FormField compact stretch label="最低价（元）" input-type="digit" placeholder="不限" v-model="filterDraft.minPrice" />
           <FormField compact stretch label="最高价（元）" input-type="digit" placeholder="不限" v-model="filterDraft.maxPrice" />
         </view>
+        <ItemSortButtons v-model="filterDraft.sort" label="设备排序" />
       </FilterSheet>
       <FloatingActionButton v-if="!filtersOpen" label="新增设备" :disabled="loading || !!error" @click="open()" />
     </template>

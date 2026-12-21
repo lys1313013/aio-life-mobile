@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ItemSort } from './services/item-sort.ts';
 import ItemPreferenceStatus from './ItemPreferenceStatus.uvue';
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import ModalMotion from "../../components/ModalMotion.uvue";
@@ -25,7 +26,7 @@ import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import { createWardrobeCategoryLoader, fetchWardrobeItems } from './services/wardrobe/index.ts';
-import { wardrobeQuery, seasons, wardrobeStatusLabel, type WardrobeSort } from './services/wardrobe/contract.ts';
+import { wardrobeQuery, seasons, wardrobeStatusLabel } from './services/wardrobe/contract.ts';
 import { useGoodsGrid } from './services/goods-grid.ts';
 import { session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
@@ -44,11 +45,11 @@ const items = ref<any[]>([]),
   selectedSeasons = ref<string[]>([]);
 const filtersOpen = ref(false);
 const draftCategory = ref('');
-const sort = ref<WardrobeSort | null>(null);
+const sort = ref<ItemSort | null>(null);
 let loadCategories = createWardrobeCategoryLoader();
 const query = computed(() => wardrobeQuery(keyword.value, category.value, selectedSeasons.value, sort.value));
 const queryKey = computed(() => JSON.stringify(query.value));
-const emptyStats = () => ({ total: 0, totalValue: 0, seasonCount: seasons.map(() => 0) });
+const emptyStats = () => ({ total: 0, totalValue: 0 });
 const stats = ref(emptyStats());
 const hasMore = ref(false), loadingMore = ref(false), moreError = ref(''), refreshing = ref(false);
 const filtered = ref(false);
@@ -98,16 +99,15 @@ function openFilters() {
   draftCategory.value = category.value;
   filtersOpen.value = true;
 }
-function applyFilters(nextSort: WardrobeSort | null) {
+function applyFilters(nextSort: ItemSort | null) {
   category.value = draftCategory.value;
   sort.value = nextSort;
   filtersOpen.value = false;
 }
-const seasonTabs = computed(() => seasons.map((value, index) => ({
+const seasonTabs = computed(() => seasons.map(value => ({
   label: value,
   selected: selectedSeasons.value.includes(value),
   ariaLabel: '筛选' + value + '季衣物',
-  count: loaded.value ? stats.value.seasonCount[index] : '—',
 })));
 function toggleSeason(index: number) {
   const season = seasons[index];
@@ -150,7 +150,7 @@ async function load(append = false, retry = false) {
       merged = mergePageResult(merged.items, result);
     }
     items.value = merged.items;
-    stats.value = { total: result.total, totalValue: result.totalValue, seasonCount: result.seasonCount };
+    stats.value = { total: result.total, totalValue: result.totalValue };
     page = next;
     loadedKey = key;
     filtered.value = !!(filters.keyword || filters.categoryId || filters.season.length);

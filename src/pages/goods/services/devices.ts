@@ -27,8 +27,8 @@ export function deviceQuery(keyword: string, filters: DeviceFilters) {
   }
 }
 
-export function fetchDevicePage(page: number, type: string, query: ReturnType<typeof deviceQuery>) {
-  return request<any>('/device/query', 'GET', { page, pageSize: 30, type, ...query })
+export function fetchDevicePage(page: number, type: string, query: ReturnType<typeof deviceQuery>, sort?: string) {
+  return request<any>('/device/query', 'GET', { page, pageSize: 30, type, sort, ...query })
 }
 export function fetchDeviceStatistics(query: ReturnType<typeof deviceQuery>) {
   return request<DeviceStatisticsVO[]>('/device/statistics', 'GET', query)
