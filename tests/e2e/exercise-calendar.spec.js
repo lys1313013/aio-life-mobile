@@ -177,6 +177,8 @@ for (const width of [390, 768, 1440]) for (const color of ['light', 'dark']) {
       await expect(card.locator('.exercise-calendar-grid')).toHaveAttribute('aria-busy', 'true');
       const loadingCard = await stableBox(card);
       const loadingChart = await stableBox(following);
+      const gridWidth = (await stableBox(card.locator('.exercise-calendar-grid'))).width;
+      expect(gridWidth).toBeCloseTo(loadingCard.width - 2 * spacing.card, 0);
       pendingStats.release();
       await expect(card.getByText('运动 2 天', { exact: true })).toBeVisible();
       await expect(card).not.toContainText('条记录');
@@ -251,7 +253,7 @@ for (const width of [390, 768, 1440]) for (const color of ['light', 'dark']) {
   });
 }
 
-test('运动日历鼠标拖动跟手呈现相邻月，五周到六周平滑落位', async ({ page, apiMock }, info) => {
+test('运动日历鼠标拖动跟手呈现相邻月，五周到六周始终等高', async ({ page, apiMock }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const state = await prepare(page, apiMock, [...standardRows, record('93', '2026-11-29', running, 1, '周日跑步')]);
   await open(page);
@@ -259,7 +261,6 @@ test('运动日历鼠标拖动跟手呈现相邻月，五周到六周平滑落�
   const current = tile(card, earlier, 3, '深蹲');
   const start = await stableBox(current);
   const before = await stableBox(card);
-  const grid = await stableBox(card.locator('.exercise-calendar-grid'));
   const dx = 150;
   const x = start.x + start.width / 2, y = start.y + start.height / 2;
   await page.mouse.move(x, y);
@@ -275,18 +276,32 @@ test('运动日历鼠标拖动跟手呈现相邻月，五周到六周平滑落�
   expect(sunday.x + sunday.width / 2).toBeCloseTo(date.x + date.width / 2, 0);
   const pane = await preview.elementHandle();
   expect((await current.boundingBox()).x - start.x).toBeCloseTo(dx, 0);
-  const row = spacing.controlMin + spacing.inline;
-  expect((await card.boundingBox()).height - before.height).toBeCloseTo(row * dx / (grid.width + spacing.section), 0);
+  expect((await card.boundingBox()).height).toBeCloseTo(before.height, 0);
   await card.screenshot({ path: info.outputPath('exercise-calendar-drag.png') });
   await page.mouse.up();
   await expect(card.getByText('2026年11月', { exact: true })).toBeVisible();
   await expect(card).toHaveAttribute('data-phase', 'idle');
   expect(await pane.evaluate(el => el.isConnected && el.getAttribute('aria-hidden') === 'false')).toBe(true);
-  expect((await stableBox(card)).height - before.height).toBeCloseTo(row, 0);
+  expect((await stableBox(card)).height).toBeCloseTo(before.height, 0);
   await expect(tile(card, historical, 3, '跑步')).toBeInViewport();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(state.queries).toEqual([]);
   expect(state.stats).toBe(1);
+});
+
+test('四周的二月与五周的一月等高，日期行均分可用高度', async ({ page, apiMock }) => {
+  await prepare(page, apiMock, standardRows, '2027-02-28');
+  await open(page);
+  const card = calendar(page);
+  const rows = card.locator('.exercise-calendar-row');
+  await expect(rows).toHaveCount(4);
+  const before = await stableBox(card);
+  const february = await stableBox(rows.first());
+  await card.getByRole('button', { name: '运动日历上个月', exact: true }).tap();
+  await expect(card.getByText('2027年1月', { exact: true })).toBeVisible();
+  await expect(rows).toHaveCount(5);
+  expect((await stableBox(card)).height).toBeCloseTo(before.height, 0);
+  expect((await stableBox(rows.first())).height * 5).toBeCloseTo(february.height * 4, 0);
 });
 
 test('日历左右滑跨年切月，短滑、取消和纵向滚动不切月也不打开明细', async ({ page, apiMock }) => {

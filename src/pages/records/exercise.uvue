@@ -24,6 +24,7 @@ import ConfirmAction from '../../components/ConfirmAction.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import MetricCard from '../../components/MetricCard.uvue';
 import AioChart from '../../components/AioChart.uvue';
+import CategoryIcon from '../../components/CategoryIcon.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import { exerciseDistributionChart, exerciseMonthlyChart } from './services/exercise-chart.ts';
 import ExerciseCalendar from './components/ExerciseCalendar.uvue';
@@ -401,6 +402,7 @@ function toggleSelection() {
             <button class="daily-type-picker" role="button" hover-class="none" aria-label="每日运动量类型"
               aria-haspopup="dialog" :aria-expanded="chartPickerOpen" :disabled="!visibleTypes.length"
               :aria-disabled="!visibleTypes.length" @click="chartPickerOpen = true">
+              <CategoryIcon optional :icon="exerciseType(chartType)?.icon" :color="exerciseType(chartType)?.color || '#1890ff'" :size="16" aria-hidden="true" />
               <text class="daily-type-label" :class="{ 'daily-type-label-dark': isDark }">{{ dailyGroup.label || '选择类型' }}</text>
               <AppIcon name="ant-design:down-outlined" :size="12" />
             </button>
@@ -422,7 +424,7 @@ function toggleSelection() {
           <view class="record-surface" :class="{ 'record-surface-dark': isDark }">
             <ExerciseRecordRow v-for="(item, index) in group.items" :key="item.id"
               :item="item" :label="name(item.exerciseTypeId)"
-              :icon="exerciseType(item.exerciseTypeId)?.icon || 'mdi:run'"
+              :icon="exerciseType(item.exerciseTypeId)?.icon"
               :color="exerciseType(item.exerciseTypeId)?.color || '#5b8ff9'"
               :selecting="selecting" :selected="selected.includes(item.id)"
               :revealed="swipedId === item.id" :divided="index > 0"
@@ -435,7 +437,7 @@ function toggleSelection() {
     <template #fixed>
       <FloatingActionButton v-if="!form && !calendarDay" label="新增运动" :disabled="loading || !!error" @click="open()" />
       <ModalMotion>
-        <DictTypePicker v-if="chartPickerOpen" label="每日运动量类型" fallback-icon="lucide:dumbbell"
+        <DictTypePicker v-if="chartPickerOpen" label="每日运动量类型"
           :types="visibleTypes" :selected-id="chartType" @select="chooseChartType" @close="chartPickerOpen = false" />
       </ModalMotion>
       <ModalMotion>

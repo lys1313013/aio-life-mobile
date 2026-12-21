@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import AdaptiveModal from '../../../components/AdaptiveModal.uvue'
+import { localIcon } from '../../../services/icons/catalog.ts'
 import CategoryIcon from '../../../components/CategoryIcon.uvue'
 import LoadMore from '../../../components/LoadMore.uvue'
 import MobileButton from '../../../components/MobileButton.uvue'
@@ -94,8 +95,8 @@ onUnmounted(() => { active = false })
     </template>
     <view v-if="rows.length" class="exercise-day-records">
       <view v-for="row in rows" :key="row.id" class="exercise-day-row">
-        <view class="exercise-day-icon" :class="themeClass('exercise-day-icon')" aria-hidden="true">
-          <CategoryIcon :icon="typeById.get(row.exerciseTypeId)?.icon || 'mdi:run'"
+        <view v-if="localIcon(typeById.get(row.exerciseTypeId)?.icon || '')" class="exercise-day-icon" :class="themeClass('exercise-day-icon')" aria-hidden="true">
+          <CategoryIcon optional :icon="typeById.get(row.exerciseTypeId)?.icon"
             :color="typeById.get(row.exerciseTypeId)?.color || (isDark ? '#9bbcff' : '#2563eb')" :size="16" />
         </view>
         <view class="exercise-day-copy">

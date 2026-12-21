@@ -25,7 +25,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       code: 0, message: null, data: { dictDetailList: [
         { id: typeId, dictLabel: '跑步', icon: 'mdi:run' },
         { id: jumpId, dictLabel: '跳绳', color: '#18a058' },
-        ...['深蹲', '仰卧起坐', '正握引体向上', '健腹轮', '俯卧撑', '平板支撑', '哑铃弯举', '划船'].map(
+        ...['深蹲', '仰卧起坐', '正握引体向上', '健腹轮', '俯卧撑', '平板支撑', '哑铃弯举', '划船', '游泳'].map(
           (dictLabel, i) => ({ id: String(i + 1), dictLabel }),
         ),
       ] },

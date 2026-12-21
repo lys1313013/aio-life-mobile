@@ -5,7 +5,6 @@ import LoadingIndicator from '../../../components/LoadingIndicator.uvue'
 import MobileButton from '../../../components/MobileButton.uvue'
 import { calendarBounds, calendarMonth, calendarToday } from '../../../services/calendar.ts'
 import { usePeriodPager } from '../../../services/use-period-pager.ts'
-import spacing from '../../../styles/spacing.json'
 // #ifdef WEB
 import { bindHorizontalWheel } from '../../../services/pager-mouse-drag.ts'
 // #endif
@@ -60,7 +59,7 @@ function buildMonth(key: string, step: number) {
       available,
       enabled: available && props.summary != null,
       count: activity?.count ?? 0,
-      icon: activity ? (type?.icon || 'mdi:run') : '',
+      icon: activity ? type?.icon : '',
       color: type?.color,
       title: Number(day.value.slice(5, 7)) + '月' + day.day + '日 · 周' + weekdays[index % 7],
     }
@@ -89,7 +88,7 @@ function moveMonth(step: number) {
 }
 const root = ref(null)
 const swipeEnabled = () => props.active && !props.selectedDate
-const { phase, stride, offset, surfaceStyle, transition, start: beginSwipe, move, end: endSwipe, cancel, turn, finish, reset, ignoreClick } = usePeriodPager({
+const { phase, stride, surfaceStyle, start: beginSwipe, move, end: endSwipe, cancel, turn, finish, reset, ignoreClick } = usePeriodPager({
   root, viewport: '.exercise-calendar-grid', enabled: swipeEnabled, canChange: canMove, change: moveMonth,
 })
 // 按下日期或纵向滚动时只绘制当月，横滑期间保留相邻月直至动画结束。
@@ -102,14 +101,6 @@ const panes = computed(() => {
     }
   }
   return pages
-})
-const viewportStyle = computed(() => {
-  // 月份有四至六周，随拖动进度同步变高或变矮，避免落位时下方图表跳动。
-  const rows = current.value.weeks.length
-  const target = panes.value.find(pane => pane.step === -Math.sign(offset.value))
-  const progress = Math.min(1, Math.abs(offset.value) / stride.value)
-  const height = (rows + ((target?.weeks.length ?? rows) - rows) * progress) * (spacing.controlMin + spacing.inline)
-  return { height: height + 'px', transition: transition('height') }
 })
 watch([swipeEnabled, month, firstDate, lastDate], reset)
 // #ifdef WEB
@@ -170,8 +161,8 @@ onUnmounted(() => { selectionRevision++ })
                 <text class="exercise-calendar-caption" :class="{ 'exercise-calendar-caption-dark': isDark }">{{ weekday }}</text>
               </view>
             </view>
-            <view class="day-swipe-surface" :style="viewportStyle">
-              <view v-for="week in pane.weeks" :key="week[0].value" class="exercise-calendar-week">
+            <view class="exercise-calendar-dates">
+              <view v-for="week in pane.weeks" :key="week[0].value" class="exercise-calendar-week exercise-calendar-row">
                 <template v-for="day in week" :key="day.value">
                   <view v-if="day.outside" class="exercise-calendar-cell" aria-hidden="true" />
                   <button v-else :id="'exercise-day-' + day.value" class="exercise-calendar-cell exercise-calendar-day"
@@ -194,7 +185,7 @@ onUnmounted(() => { selectionRevision++ })
                         'exercise-calendar-number-soft-dark': !day.available && isDark,
                       }">{{ day.day }}</text>
                       <view v-if="day.icon" class="exercise-calendar-activity-icon" aria-hidden="true">
-                        <CategoryIcon :icon="day.icon" :color="day.color || (isDark ? '#9bbcff' : '#2563eb')" :size="16" />
+                        <CategoryIcon optional :icon="day.icon" :color="day.color || (isDark ? '#9bbcff' : '#2563eb')" :size="16" />
                       </view>
                     </view>
                   </button>
@@ -230,7 +221,6 @@ onUnmounted(() => { selectionRevision++ })
   justify-content: space-between;
   gap: $space-inline;
   width: 100%;
-  max-width: ($space-controlMin + $space-overlayInline) * 7;
   align-self: center;
   margin-top: $space-inline;
 }
@@ -242,7 +232,6 @@ onUnmounted(() => { selectionRevision++ })
   width: 100%;
   // 小屏用到卡片两边的内边距，七列仍能保留最小触控宽度。
   min-width: $space-controlMin * 7;
-  max-width: ($space-controlMin + $space-overlayInline) * 7;
   align-self: center;
   margin-top: $space-inline;
 }
@@ -254,10 +243,17 @@ onUnmounted(() => { selectionRevision++ })
 .exercise-calendar-pane { width: 100%; flex-shrink: 0; }
 .exercise-calendar-preview { position: absolute; top: 0; pointer-events: none; }
 .exercise-calendar-week { display: flex; flex-direction: row; }
+// 按六周预留日期区，实际周数均分高度，横滑时两个月各自排版。
+.exercise-calendar-dates {
+  display: flex;
+  flex-direction: column;
+  height: ($space-controlMin + $space-detail) * 6;
+}
+.exercise-calendar-row { flex: 1; }
 .exercise-calendar-cell { flex: 1; min-width: 0; align-items: center; justify-content: center; }
 .exercise-calendar-day {
   display: flex;
-  height: $space-controlMin + $space-inline;
+  align-self: stretch;
   padding: 0;
   margin: 0;
   border: 0;

@@ -9,7 +9,7 @@ import { isDark } from '../../../services/theme.ts';
 const props = defineProps<{
   item: any;
   label: string;
-  icon: string;
+  icon?: string;
   color: string;
   selecting: boolean;
   selected: boolean;
@@ -103,7 +103,7 @@ function revealWithKeyboard() {
       <view class="record-header">
         <AppIcon v-if="selecting" :name="selected ? 'ant-design:check-square-filled' : 'ant-design:border-outlined'" :size="20" :color="selected ? '#4e9ae8' : isDark ? '#a0a6b1' : '#626e82'" />
         <view class="record-copy">
-          <view class="record-type"><CategoryIcon :icon="icon" :color="color" :size="20" /><text class="title">{{ label }}</text></view>
+          <view class="record-type"><CategoryIcon optional :icon="icon" :color="color" :size="20" /><text class="title">{{ label }}</text></view>
           <text v-if="item.description" class="record-description" :class="{ 'record-description-dark': isDark }">{{ item.description }}</text>
         </view>
         <text class="record-quantity">{{ item.exerciseCount ?? '—' }}</text>
