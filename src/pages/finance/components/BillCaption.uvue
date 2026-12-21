@@ -1,0 +1,36 @@
+<script setup lang="ts">
+import { localIcon } from '../../../services/icons/catalog.ts'
+import CategoryIcon from '../../../components/CategoryIcon.uvue'
+import { isDark } from '../../../services/theme.ts'
+import type { BillOption } from '../services/import-preview.ts'
+
+defineProps<{
+  category: string
+  payment?: BillOption
+  tail: string
+}>()
+</script>
+
+<template>
+  <text v-if="!payment?.icon || !localIcon(payment.icon)" class="caption tail" :class="{ 'caption-dark': isDark }" :max-lines="1">{{ tail ? category + ' · ' + tail : category }}</text>
+  <view v-else class="bill-caption">
+    <text class="caption category" :class="{ 'caption-dark': isDark }" :max-lines="1">{{ category }}</text>
+    <template v-if="tail">
+      <text class="caption" :class="{ 'caption-dark': isDark }">·</text>
+      <CategoryIcon :icon="payment.icon" :color="payment.color || '#1890ff'" :size="14" aria-hidden="true" />
+      <text class="caption tail" :class="{ 'caption-dark': isDark }" :max-lines="1">{{ tail }}</text>
+    </template>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/text-colors' as *;
+.bill-caption { flex: 1; min-width: 0; flex-direction: row; align-items: center; gap: $space-micro; overflow: hidden; }
+.caption { @include type-style('caption'); color: $text-secondary-light; white-space: nowrap; }
+.caption-dark { color: $text-secondary-dark; }
+.category, .tail { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.category { flex-shrink: 1; max-width: 50%; }
+.tail { flex: 1; }
+</style>

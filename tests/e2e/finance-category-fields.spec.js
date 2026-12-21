@@ -24,7 +24,9 @@ async function openLedger(page, apiMock, kind) {
     } : { grossAmount: 18, incomeDate: '2026-01-12' }),
   }));
   const queries = [], writes = [];
-  const dictionaries = expense ? { exp_type: types, pay_type: payments } : { income_type: types };
+  // 编辑时正好 10 项，筛选时加上“全部类型”共 11 项。
+  const typeOptions = [...types, ...Array.from({ length: 7 }, (_, i) => ({ id: String(100 + i), dictLabel: '模拟类型' + i }))];
+  const dictionaries = expense ? { exp_type: typeOptions, pay_type: payments } : { income_type: typeOptions };
   await page.addInitScript(() => {
     localStorage.setItem('aio-life-mobile.access-token.v1', JSON.stringify({ type: 'string', data: 'fixture-finance-fields' }));
   });
@@ -118,23 +120,38 @@ for (const kind of ['expense', 'income']) {
       await page.screenshot({ path: info.outputPath(name + '.png') });
     }
     async function select(scope, field, previous, next) {
-      await button(scope, field.label).click();
+      const trigger = button(scope, field.label);
+      const selectedIcon = trigger.locator(':scope > .category-icon .category-icon-image img');
+      await expect(selectedIcon).toHaveCount(previous === -1 ? 0 : 1);
+      await trigger.click();
       const picker = dialog(page, '选择' + field.label);
       const duplicate = button(picker, field.options[0].dictLabel);
       await expect(duplicate).toHaveCount(2);
       for (const index of [0, 1]) {
         await expect(duplicate.nth(index)).toHaveAttribute('aria-pressed', String(index === previous));
       }
+      const plain = button(picker, '其他');
+      await expect(plain).toHaveText('其他');
+      await expect(plain.locator('.category-icon, .initial')).toHaveCount(0);
       if (next === null) {
         if (previous === 1) await shot('selected-' + field.label);
         await button(picker, '关闭').click();
       } else if (next === -1) {
         await button(picker, '全部' + field.label).click();
+        await expect(selectedIcon).toHaveCount(0);
       } else {
-        await picker.getByRole('textbox', { name: '搜索' + field.label }).fill(field.options[0].dictLabel);
-        await expect(button(picker, '其他')).toHaveCount(0);
+        const search = picker.getByRole('textbox', { name: '搜索' + field.label });
+        if (scope === sheet && field.label === '类型') {
+          await search.fill(field.options[0].dictLabel);
+          await expect(button(picker, '其他')).toHaveCount(0);
+          await expect(search).toBeVisible();
+        } else {
+          await expect(search).toHaveCount(0);
+        }
         await expect(duplicate.nth(next).locator('.category-icon-image')).toBeVisible();
+        const expected = await duplicate.nth(next).locator('.category-icon-image img').getAttribute('src');
         await duplicate.nth(next).click();
+        await expect(selectedIcon).toHaveAttribute('src', expected);
       }
       await expect(picker).toHaveCount(0);
     }

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import BillCaption from './BillCaption.uvue';
+import { localIcon } from '../../../services/icons/catalog.ts';
 import CategoryIcon from '../../../components/CategoryIcon.uvue';
 import AppIcon from '../../../components/AppIcon.uvue';
 import { isDark, themeClass, themePalette } from '../../../services/theme.ts';
@@ -30,10 +32,9 @@ defineEmits(['activate']);
           <AppIcon :name="selected.includes(item.index) ? 'ant-design:check-square-filled' : 'ant-design:border-outlined'"
             :size="22" :color="selected.includes(item.index) ? themePalette().accentColor : undefined" />
         </view>
-        <view v-else class="badge" aria-hidden="true">
+        <view v-else-if="item.icon && localIcon(item.icon)" class="badge" aria-hidden="true">
           <view class="badge-tint" :class="themeClass('badge-tint')" :style="{ backgroundColor: item.color }" />
-          <CategoryIcon v-if="item.icon" :icon="item.icon" :color="item.color" :size="20" />
-          <text v-else class="initial" :class="themeClass('ink')" :style="{ color: item.color }">{{ item.initial }}</text>
+          <CategoryIcon :icon="item.icon" :color="item.color" :size="20" />
         </view>
         <view class="record-body ui-gap-xs">
           <view class="record-line">
@@ -41,7 +42,7 @@ defineEmits(['activate']);
             <text class="amount" :class="[themeClass('ink'), { 'refund': item.credit, 'refund-dark': isDark && item.credit }]">{{ item.amount }}</text>
           </view>
           <view class="record-line">
-            <text class="metadata" :class="themeClass('muted')" :max-lines="1">{{ item.subtitle }}</text>
+            <BillCaption class="metadata" :category="item.category" :payment="item.payment" :tail="item.tail" />
             <text v-if="item.refund" class="refund-label refund" :class="themeClass('refund')">退 {{ item.refund }}</text>
             <text class="time" :class="themeClass('muted')">{{ item.time }}</text>
           </view>
@@ -85,14 +86,12 @@ defineEmits(['activate']);
 }
 .badge-tint { position: absolute; left: 0; right: 0; top: 0; bottom: 0; border-radius: 50%; opacity: 0.12; }
 .badge-tint-dark { opacity: 0.2; }
-.initial { @include type-style('title'); }
 .record-body { flex: 1; min-width: 0; }
 .record-line { display: flex; flex-direction: row; align-items: center; gap: $space-inline; }
-.merchant, .metadata { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.merchant { @include type-style('card-title'); color: #202734; }
+.merchant { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; @include type-style('card-title'); color: #202734; }
 .amount { @include type-style('title'); font-weight: type-weight('strong'); color: #202734; max-width: 65%; overflow-wrap: anywhere; white-space: normal; }
 .amount, .time { text-align: right; flex-shrink: 0; font-variant-numeric: tabular-nums; }
-.time, .metadata { @include type-style('caption'); color: $text-secondary-light; }
+.time { @include type-style('caption'); color: $text-secondary-light; }
 .ink-dark { color: #f2f4f7; }
 .muted-dark { color: $text-secondary-dark; }
 .refund-label { @include type-style('caption'); max-width: 52%; text-align: right; white-space: normal; overflow-wrap: anywhere; }

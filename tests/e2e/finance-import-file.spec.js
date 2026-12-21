@@ -173,6 +173,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await button(picker, '关闭').click();
     await expect(picker).toHaveCount(0);
     await expect(button(page, '默认类型')).toHaveText('餐饮美食');
+    await expect(button(page, '默认类型').locator(':scope > .category-icon .category-icon-image')).toBeVisible();
     await button(page, '如何导出微信账单').click();
     await expect(page.getByText(/右上角.*下载账单/)).toBeVisible();
     await shot('wechat');

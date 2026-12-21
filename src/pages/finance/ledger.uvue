@@ -210,9 +210,7 @@ onUnmounted(() => {
   refreshSequence++;
 });
 const totalAmount = ref<string | null>(null);
-function name(options: any[], id: string) {
-  return options.find((item) => String(item.id) === String(id))?.dictLabel || '未分类';
-}
+const incomeTypes = computed(() => new Map(types.value.map(type => [type.id, type])));
 const moreError = ref(''), pageEnded = ref(false);
 // 筛选请求完成前，保留当前列表对应的分组方式。
 const groupedByDay = ref(true);
@@ -507,7 +505,7 @@ async function removeSelected() {
         </view>
         <template v-else>
           <LedgerRow v-for="(row, index) in rows" :key="ledgerId(row)"
-            :row="row" :category="name(types, row.incomeTypeId)"
+            :row="row" :income-type="incomeTypes.get(row.incomeTypeId)"
             :selecting="selecting" :selected="isSelected(row)" @select="toggle(row)"
             :first="index === 0" :last="index === rows.length - 1"
             :opened="openedRow === ledgerId(row)" :remove="() => remove(row)" @edit="edit(row)"

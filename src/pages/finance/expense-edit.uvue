@@ -185,7 +185,7 @@ async function remove() {
           @update:model-value="draft.bookkeepingAmount = $event" />
       </view>
       <view class="ui-field-row">
-        <CategoryField compact stretch show-selected-icon label="类型" :required="isRequired('expense', 'expenseTypeId')"
+        <CategoryField compact stretch label="类型" :required="isRequired('expense', 'expenseTypeId')"
           :options="types" :disabled="busy" v-model="draft.expenseTypeId" />
         <CategoryField compact stretch label="支付方式" :required="isRequired('expense', 'payTypeId')"
           :options="payments" :disabled="busy" v-model="draft.payTypeId" />

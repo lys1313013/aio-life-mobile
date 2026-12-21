@@ -15,7 +15,7 @@ type Expense = {
   deviceName?: string;
 };
 
-function expenseItem(row: Expense, type: BillOption | undefined, payment: string | undefined, byDay: boolean) {
+function expenseItem(row: Expense, type: BillOption | undefined, payment: BillOption | undefined, byDay: boolean) {
   const category = type?.dictLabel || '未分类';
   const remark = row.remark?.trim();
   // 只清理列表文案，编辑和提交仍用原始记录。
@@ -27,11 +27,12 @@ function expenseItem(row: Expense, type: BillOption | undefined, payment: string
   });
   const cents = Math.round(row.bookkeepingAmount * 100);
   const different = row.transactionAmount != null && Math.round(row.transactionAmount * 100) !== cents;
+  const tail = [payment?.dictLabel, detail].filter(Boolean).join(' · ');
   return {
-    row, title, cents,
-    subtitle: [category, payment, detail].filter(Boolean).join(' · '),
+    row, title, cents, category, payment, tail,
+    subtitle: [category, tail].filter(Boolean).join(' · '),
     time: row.expenseTime.slice(byDay ? 11 : 0, 16),
-    icon: type?.icon, color: type?.color || '#cf773e', initial: category.slice(0, 1),
+    icon: type?.icon, color: type?.color || '#cf773e',
     amount: billMoney(row.bookkeepingAmount),
     transaction: different ? '交易金额 ' + billMoney(row.transactionAmount!) : '',
   };
@@ -41,7 +42,7 @@ export type ExpenseItem = ReturnType<typeof expenseItem>;
 // 保留服务端顺序。传入已按 ID 去重的全部已加载页，同一天跨页仍归入同一张卡片。
 export function expenseGroups(rows: Expense[], types: BillOption[], payments: BillOption[], byDay: boolean) {
   const categories = new Map(billTypeOptions(types).map(type => [type.id, type]));
-  const methods = new Map(payments.map(payment => [payment.id, payment.dictLabel]));
+  const methods = new Map(payments.map(payment => [payment.id, payment]));
   const groups: { key: string; label: string; cents: number; items: ExpenseItem[] }[] = [];
   const year = String(new Date().getFullYear());
   for (const row of rows) {

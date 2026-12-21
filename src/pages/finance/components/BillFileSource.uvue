@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import CategoryIcon from '../../../components/CategoryIcon.uvue';
+import type { BillOption } from '../services/import-preview.ts';
 import FormField from '../../../components/FormField.uvue';
 import LoadingIndicator from '../../../components/LoadingIndicator.uvue';
 import { themeClass, themePalette } from '../../../services/theme.ts';
 import { billReceipts } from './bill-receipts.ts';
 
-const props = defineProps<{ typeLabel?: string; choosingType?: boolean; loading?: boolean; selecting?: boolean; busy?: boolean; disabled?: boolean }>();
+const props = defineProps<{ category?: BillOption; choosingType?: boolean; loading?: boolean; selecting?: boolean; busy?: boolean; disabled?: boolean }>();
 const emit = defineEmits(['choose', 'chooseType']);
 
 const illustration = computed(billReceipts);
@@ -40,8 +42,12 @@ function choose() {
           <text class="loading-label" :class="themeClass('muted')" aria-hidden="true">加载中</text>
           <LoadingIndicator inline-ring neutral label="正在加载默认类型" />
         </view>
-        <FormField v-else compact hide-label label="默认类型" kind="dialog" :model-value="typeLabel"
-          :dialog-locked="unavailable" :expanded="choosingType" @open="emit('chooseType')" />
+        <FormField v-else compact hide-label label="默认类型" kind="dialog" :model-value="category?.dictLabel"
+          :dialog-locked="unavailable" :expanded="choosingType" @open="emit('chooseType')">
+          <template v-if="category?.icon" #dialogPrefix>
+            <CategoryIcon optional :icon="category.icon" :color="category.color" :size="20" aria-hidden="true" />
+          </template>
+        </FormField>
       </view>
     </view>
   </view>

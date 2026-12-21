@@ -40,7 +40,7 @@ const types = ref<BillOption[]>([]);
 const payments = ref<BillOption[]>([]);
 const typeOptions = computed(() => billTypeOptions(types.value));
 const defaultTypeId = ref('');
-const defaultType = computed(() => types.value.find(item => item.id === defaultTypeId.value));
+const defaultType = computed(() => typeOptions.value.find(item => item.id === defaultTypeId.value));
 const choosingType = ref(false);
 const ready = ref(false);
 const initializing = ref(false);
@@ -410,7 +410,7 @@ async function submit() {
       <PageState skeleton="form" :loading="initializing" :error="error" :has-content="ready"
         :show-refresh-indicator="!pullRefreshing" @retry="initialize()">
         <template #loading><BillFileSource loading /></template>
-        <BillFileSource v-if="showSource" :type-label="defaultType?.dictLabel" :choosing-type="choosingType"
+        <BillFileSource v-if="showSource" :category="defaultType" :choosing-type="choosingType"
           :selecting="filePhase === 'selecting'" :busy="filePhase === 'parsing'"
           :disabled="!ready || initializing" @choose="choose" @choose-type="choosingType = true" />
         <view v-else>

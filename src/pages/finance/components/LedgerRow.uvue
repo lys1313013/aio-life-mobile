@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import ConfirmAction from '../../../components/ConfirmAction.uvue';
+import BillCaption from './BillCaption.uvue';
+import { localIcon } from '../../../services/icons/catalog.ts';
 import CategoryIcon from '../../../components/CategoryIcon.uvue';
 import AppIcon from '../../../components/AppIcon.uvue';
+import type { BillOption } from '../services/import-preview.ts';
 import type { ExpenseItem } from '../services/expense-list.ts';
 import { isDark, themeClass, themePalette } from '../../../services/theme.ts';
 import spacing from '../../../styles/spacing.json';
@@ -10,7 +13,7 @@ import spacing from '../../../styles/spacing.json';
 const props = defineProps<{
   item?: ExpenseItem;
   row?: any;
-  category?: string;
+  incomeType?: BillOption;
   opened: boolean;
   selecting?: boolean;
   selected?: boolean;
@@ -19,6 +22,7 @@ const props = defineProps<{
   remove: () => Promise<unknown>;
 }>();
 const expense = computed(() => !!props.item);
+const hasBadge = computed(() => props.selecting || !!(props.item?.icon && localIcon(props.item.icon)));
 const kindLabel = computed(() => expense.value ? '支出' : '收入');
 const emit = defineEmits(['edit', 'select', 'open', 'close']);
 // 操作区容纳一个至少 44px 的按钮，两侧留公共行内间距。
@@ -34,10 +38,11 @@ watch(() => props.opened, (opened) => {
   offset.value = opened ? -actionWidth : 0;
 });
 watch(() => props.selecting, () => { if (tracking) cancel(); emit('close'); });
+const category = computed(() => props.incomeType?.dictLabel || '未分类');
 const summary = computed(() => {
   if (props.item) return props.item.title;
   const remark = String(props.row.remark || '').trim();
-  return remark && remark !== '/' ? remark : props.category;
+  return remark && remark !== '/' ? remark : category.value;
 });
 const amount = computed(() => props.item?.amount || '¥' + (Number(props.row.grossAmount) || 0).toFixed(2));
 const description = computed(() => {
@@ -97,7 +102,7 @@ function finishSlide() {
 </script>
 <template>
   <view class="ledger-row" :class="[expense ? 'expense-row' : 'income-row', themeClass('ledger-row'), { 'ledger-row-first': !expense && first, 'ledger-row-last': !expense && last }]">
-    <view v-if="!first" class="ledger-divider" :class="[themeClass('ledger-divider'), { 'expense-divider': expense }]" />
+    <view v-if="!first" class="ledger-divider" :class="[themeClass('ledger-divider'), { 'expense-divider': expense && hasBadge }]" />
     <view class="ledger-clip">
       <!-- 内容与末端操作共用位移。相对定位不改变行高，也让确认框按视口定位。 -->
       <view class="ledger-content" :class="[themeClass('ledger-content'), { 'ledger-dragging': dragging }]"
@@ -108,27 +113,27 @@ function finishSlide() {
           :aria-label="(selecting ? '选择' : '编辑') + kindLabel + '：' + summary + '，' + amount"
           :aria-description="description" :aria-pressed="selecting ? selected : undefined"
           @click="activate" @keydown.enter.prevent="activate" @keydown.space.prevent="activate">
-          <view v-if="item || selecting" :class="{ 'expense-badge': expense }" aria-hidden="true">
+          <view v-if="hasBadge" :class="{ 'expense-badge': expense }" aria-hidden="true">
             <AppIcon v-if="selecting" class="ledger-select"
               :name="selected ? 'lucide:circle-check' : 'lucide:circle'"
               :size="22" :color="selected ? themePalette().navigationColor : themePalette().secondaryTextColor" />
             <template v-else-if="item">
               <view class="badge-tint" :class="themeClass('badge-tint')" :style="{ backgroundColor: item.color }" />
-              <CategoryIcon v-if="item.icon" :icon="item.icon" :color="item.color" :size="20" />
-              <text v-else class="initial" :style="{ color: item.color }">{{ item.initial }}</text>
+              <CategoryIcon :icon="item.icon" :color="item.color" :size="20" />
             </template>
           </view>
+          <CategoryIcon v-else-if="incomeType?.icon" optional :icon="incomeType.icon" :color="incomeType.color || '#1890ff'" :size="20" aria-hidden="true" />
           <view v-if="item" class="ledger-copy">
             <view class="expense-line">
               <text class="ledger-summary merchant" :class="themeClass('ink')" :max-lines="1">{{ summary }}</text>
               <text class="ledger-money expense-amount" :class="[themeClass('ink'), { 'credit': item.cents < 0, 'credit-dark': isDark && item.cents < 0 }]">{{ amount }}</text>
             </view>
             <view class="expense-line">
-              <text class="expense-meta" :class="themeClass('ledger-detail')" :max-lines="1">{{ item.subtitle }}</text>
+              <BillCaption class="expense-meta" :category="item.category" :payment="item.payment" :tail="item.tail" />
               <text class="ledger-date" :class="themeClass('ledger-detail')">{{ item.time }}</text>
             </view>
             <view v-if="item.row.deviceName || item.transaction" class="expense-line">
-              <text v-if="item.row.deviceName" class="expense-meta" :class="themeClass('ledger-detail')" :max-lines="1">{{ item.row.deviceName }}</text>
+              <text v-if="item.row.deviceName" class="expense-meta device-meta" :class="themeClass('ledger-detail')" :max-lines="1">{{ item.row.deviceName }}</text>
               <text v-if="item.transaction" class="ledger-date" :class="themeClass('ledger-detail')">{{ item.transaction }}</text>
             </view>
           </view>
@@ -192,12 +197,11 @@ border-radius: 12px;
 }
 .badge-tint { position: absolute; left: 0; right: 0; top: 0; bottom: 0; border-radius: 50%; opacity: 0.12; }
 .badge-tint-dark { opacity: 0.2; }
-.initial { @include type-style('title'); }
 .expense-line { display: flex; flex-direction: row; align-items: center; gap: $space-inline; }
 .merchant { @include type-style('card-title'); color: #202734; }
 .expense-amount { font-weight: type-weight('strong'); color: #202734; max-width: 65%; overflow-wrap: anywhere; white-space: normal; }
 .expense-amount, .ledger-date { text-align: right; font-variant-numeric: tabular-nums; }
-.expense-meta { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; @include type-style('caption'); color: $text-secondary-light; }
+.device-meta { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; @include type-style('caption'); color: $text-secondary-light; }
 .ink-dark { color: #f2f4f7; }
 .credit { color: #087852; }
 .credit-dark { color: #50d5a4; }

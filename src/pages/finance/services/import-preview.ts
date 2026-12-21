@@ -82,7 +82,7 @@ export function billGroups(rows: Transaction[], types: BillOption[], payments: B
   category: string, sort: string, summary: ReturnType<typeof billSummary>, issues: Map<number, string>, issuesOnly: boolean) {
   const byAmount = sort === '金额降序';
   const expenseTypes = new Map(billTypeOptions(types).map(type => [type.id, type]));
-  const payTypes = new Map(payments.map(p => [p.id, p.dictLabel]));
+  const payTypes = new Map(payments.map(p => [p.id, p]));
   const items = rows.map((row, index) => ({ row, index }))
     .filter(({ row, index }) => issuesOnly ? issues.has(index) : !category || originalCategory(row) === category)
     .sort((a, b) => byAmount ? b.row.bookkeepingAmount - a.row.bookkeepingAmount
@@ -92,13 +92,13 @@ export function billGroups(rows: Transaction[], types: BillOption[], payments: B
     const payment = payTypes.get(row.payTypeId);
     const day = row.expenseTime.slice(0, 10);
     const time = row.expenseTime.slice(11, 16);
-    const subtitle = [type?.dictLabel || '类型待补全', payment || '支付方式待补全'];
+    const category = type?.dictLabel || '类型待补全';
     const { title, detail } = billDescription(row);
-    if (detail) subtitle.push(detail);
+    const tail = [payment?.dictLabel || '支付方式待补全', detail].filter(Boolean).join(' · ');
     return {
-      index, day, title, subtitle: subtitle.join(' · '),
+      index, day, title, category, payment, tail, subtitle: category + ' · ' + tail,
       time: byAmount ? (day ? day.slice(summary.crossYear ? 0 : 5) + ' ' + time : '日期待补全') : time,
-      icon: type?.icon, initial: type?.dictLabel.slice(0, 1) || '?', color: type?.color || '#cf773e',
+      icon: type?.icon, color: type?.color || '#cf773e',
       amount: billMoney(row.bookkeepingAmount), refund: row.successfulRefund > 0 ? billMoney(row.successfulRefund) : '',
       credit: row.bookkeepingAmount < 0, issue: issues.get(index) || '',
     };

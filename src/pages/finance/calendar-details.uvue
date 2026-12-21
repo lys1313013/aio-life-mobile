@@ -6,6 +6,7 @@ import { useDomainPage } from '../../services/domains/page-session.ts'
 import MobilePage from '../../components/MobilePage.uvue'
 import PageHeader from '../../components/PageHeader.uvue'
 import PageState from '../../components/PageState.uvue'
+import CategoryIcon from '../../components/CategoryIcon.uvue'
 import AppIcon from '../../components/AppIcon.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
 import LoadMore from '../../components/LoadMore.uvue'
@@ -159,14 +160,16 @@ const { initializing } = useDomainPage(needsRefresh => {
   draft.value = null; saving.value = false
   if (clear) { resetDetails(false); sortIndex.value = 0; bucket.value = null; categories.value = []; payments.value = []; dictionaries.clear() }
 }, { loading: () => state.loading, error: () => state.error, appliedWrites: () => appliedWrites, keys: () => [kind.value === 'finance' ? 'income' : kind.value, 'expense', 'userDictData', 'userDictType'] })
-function description(row) { return displayedKind.value === 'income' ? row.remark || dictionary(categories.value, row.incomeTypeId) || '收入' : row.expenseDesc || row.counterparty || row.remark || '未填写描述' }
-function dictionary(rows, id) { const row = rows.find(item => item.id === id); return row?.dictLabel || row?.label || '' }
+const categoryById = computed(() => new Map(categories.value.map(item => [item.id, item])))
+const paymentById = computed(() => new Map(payments.value.map(item => [item.id, item])))
+function description(row) { return displayedKind.value === 'income' ? row.remark || categoryById.value.get(row.incomeTypeId)?.dictLabel || '收入' : row.expenseDesc || row.counterparty || row.remark || '未填写描述' }
 function metadata(row) {
-  return [displayedKind.value === 'expense' ? row.expenseTime?.replace('T', ' ').slice(0, 16) || '未填日期' : row.incomeDate || '未填日期', dictionary(categories.value, row[displayedKind.value === 'expense' ? 'expenseTypeId' : 'incomeTypeId']), dictionary(payments.value, row.payTypeId)].filter(Boolean).join(' · ')
+  const expense = displayedKind.value === 'expense'
+  return [categoryById.value.get(expense ? row.expenseTypeId : row.incomeTypeId), expense && paymentById.value.get(row.payTypeId)].filter(item => item?.dictLabel)
 }
 function captions(row) {
   const title = description(row)
-  return [row.counterparty !== title ? row.counterparty : '', metadata(row), row.remark !== title ? row.remark : '', displayedKind.value === 'income' && row.taxAmount != null ? '税额：' + calendarMoney(row.taxAmount) : ''].filter(Boolean)
+  return [row.remark !== title ? row.remark : '', displayedKind.value === 'income' && row.taxAmount != null ? '税额：' + calendarMoney(row.taxAmount) : ''].filter(Boolean)
 }
 function switchKind(kind: LedgerKind) {
   if (draft.value || saving.value) return
@@ -244,6 +247,15 @@ function switchSort(event: { detail: { value: number | string } }) {
               <view v-if="index > 0" class="details-divider" :class="{ 'details-divider-dark': isDark }" />
               <button hover-class="none" role="button" class="details-edit" :aria-label="'编辑' + detailTitle + '：' + description(row)" :disabled="editDisabled" :aria-disabled="editDisabled" @click.stop="edit(row)">
                 <view class="details-main"><text class="details-description" :class="{ 'details-text-dark': isDark }">{{ description(row) }}</text><text class="details-amount" :class="{ 'details-text-dark': isDark, 'details-amount-income': displayedKind === 'income' }">{{ rowAmount(row) == null ? '—' : '¥' + calendarMoney(rowAmount(row)) }}</text></view>
+                <text v-if="row.counterparty && row.counterparty !== description(row)" class="details-caption" :class="{ 'details-muted-dark': isDark }">{{ row.counterparty }}</text>
+                <view class="details-metadata">
+                  <text class="details-caption" :class="{ 'details-muted-dark': isDark }">{{ (displayedKind === 'expense' ? row.expenseTime?.replace('T', ' ').slice(0, 16) : row.incomeDate) || '未填日期' }}</text>
+                  <view v-for="(option, optionIndex) in metadata(row)" :key="optionIndex" class="details-option">
+                    <text class="details-caption" :class="{ 'details-muted-dark': isDark }"> · </text>
+                    <CategoryIcon v-if="option.icon" optional :icon="option.icon" :color="option.color || '#1890ff'" :size="14" aria-hidden="true" />
+                    <text class="details-caption" :class="{ 'details-muted-dark': isDark }">{{ option.dictLabel }}</text>
+                  </view>
+                </view>
                 <text v-for="(line, lineIndex) in captions(row)" :key="lineIndex" class="details-caption" :class="{ 'details-muted-dark': isDark }">{{ line }}</text>
                 <text v-if="row.transactionAmount != null && row.transactionAmount !== rowAmount(row)" class="details-caption" :class="{ 'details-muted-dark': isDark }">交易金额：{{ calendarMoney(row.transactionAmount) }}</text>
               </button>
@@ -296,6 +308,7 @@ function switchSort(event: { detail: { value: number | string } }) {
 .details-total { @include type-style('metric'); color: #27272a; min-width: 0; flex-shrink: 1; overflow-wrap: anywhere; }
 .details-amount { @include type-style('title'); color: #d67842; max-width: 100%; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .details-amount-income { color: #2f9e75; }
+.details-metadata, .details-option { flex-direction: row; align-items: center; flex-wrap: wrap; max-width: 100%; gap: $space-micro; }
 .details-period, .details-caption { @include type-style('caption'); color: $text-secondary-light; overflow-wrap: anywhere; }
 .details-list { position: relative; margin-top: $space-section; }
 .details-preview { @include skeleton.pulse; }

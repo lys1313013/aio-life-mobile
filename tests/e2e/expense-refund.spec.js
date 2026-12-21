@@ -19,20 +19,39 @@ async function setup(page, apiMock, handlers) {
   });
 }
 
-test('编辑支出时类型回显分类图标，改选后图标和名称同步更新', async ({ page, apiMock }) => {
+test('支出类型和支付方式回显图标，改选纯文字支付方式后不保留图标', async ({ page, apiMock }) => {
   const row = { id: '701', expenseTime: '2026-10-01 09:00:00', bookkeepingAmount: 30, expenseTypeId: '81', payTypeId: '99' };
   await setup(page, apiMock, {
+    'GET /api/userDictType/getByDictType': request => ok({
+      dictDetailList: new URL(request.url()).searchParams.get('dictType') === 'pay_type'
+        ? [{ id: '99', dictLabel: '支付宝', icon: 'ant-design:alipay-outlined', color: '#1677ff' },
+          { id: '98', dictLabel: '微信', color: '#07c160' }, { id: '97', dictLabel: '现金', icon: 'missing:example' }]
+        : billDictionaries.exp_type,
+    }),
     'GET /api/expense/query': ok({ items: [row], total: 1, totalAmount: '30.00' }),
     'GET /api/expense/statisticsByMonth': ok([]),
   });
   await page.goto('/#/pages/finance/expense');
+  const paymentIcon = page.locator('.expense-meta .category-icon-image img');
+  await expect(paymentIcon).toBeVisible();
+  const alipay = await paymentIcon.getAttribute('src');
   await page.getByRole('button', { name: /^编辑支出：/ }).click();
   const editor = page.getByRole('region', { name: '编辑支出', exact: true });
   const type = button(editor, '类型');
   const icon = type.locator('.category-icon-image img');
   await expect(type).toHaveText('餐饮美食');
   await expect(icon).toHaveAttribute('src', /^data:image\/svg/);
-  await expect(button(editor, '支付方式').locator('.category-icon')).toHaveCount(0);
+  const payment = button(editor, '支付方式');
+  await expect(payment).toHaveText('支付宝');
+  await expect(payment.locator(':scope > .category-icon .category-icon-image img')).toHaveAttribute('src', alipay);
+  await payment.click();
+  const methods = page.getByRole('dialog', { name: '选择支付方式' });
+  await expect(button(methods, '支付宝').locator('.category-icon-image img')).toHaveAttribute('src', alipay);
+  await expect(button(methods, '微信')).toHaveText('微信');
+  await expect(button(methods, '现金').locator('.category-icon')).toHaveCount(0);
+  await button(methods, '微信').click();
+  await expect(payment).toHaveText('微信');
+  await expect(payment.locator(':scope > .category-icon')).toHaveCount(0);
   await type.click();
   const picker = page.getByRole('dialog', { name: '选择类型' });
   const transport = button(picker, '交通出行');
