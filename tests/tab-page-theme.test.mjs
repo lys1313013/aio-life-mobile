@@ -93,7 +93,7 @@ test('微信在页面脚本运行前可解析窗口底色，四个 Tab 延迟注
     }
   }
   for (const [path, components] of [
-    ['pages/home/index', ['time-record-editor', 'record-create-modal', 'watched-task-edit-modal', 'secondary-unlock']],
+    ['pages/home/index', ['time-record-editor', 'record-create-modal', 'watched-task-edit-modal', 'quick-nav-editor', 'anniversary-record-editor', 'secondary-unlock']],
     ['pages/time/index', ['time-record-editor', 'secondary-unlock']],
     ['pages/life/index', ['secondary-unlock']],
     ['pages/profile/index', ['secondary-unlock']],

@@ -374,6 +374,28 @@ test('首页请求早于原生 ready 时先复用结果，不提前挂载其他�
   assert.equal(preload.takeDay().records[0].id, '1')
 })
 
+test('首页首张卡片就绪前，安卓首点时迹复用在途读取且不提前挂载其他面板', async () => {
+  const h = harness(), page = h.entry(home), preload = page.host.preload
+  page.mount(home)
+  page.run('show')
+  page.run('ready')
+  let finish
+  preload.shareDay(h.state.date, new Promise(resolve => { finish = resolve }))
+  assert.equal(h.jobs.size, 0)
+  h.open(time)
+  page.mount(time)
+  const pending = preload.takeDay()
+  finish({ categories: [], records: [{ id: '42' }] })
+  assert.equal((await pending).records[0].id, '42')
+  assert.equal(h.jobs.size, 1)
+  preload.hold()
+  preload.schedule()
+  assert.equal(h.jobs.size, 0)
+  assert.deepEqual(Object.keys(page.host.visited), [home, time])
+  preload.start()
+  assert.equal(h.jobs.size, 1)
+})
+
 test('首页首屏后分批注入，隐藏面板不触发显示；首点直接激活且无原生换页', () => {
   const { h, page } = readyHome()
   for (const path of [time, life, profile]) {

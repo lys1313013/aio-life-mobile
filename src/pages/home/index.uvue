@@ -2,6 +2,8 @@
 import { useTabEntry } from '../../services/tab-window.ts'
 // #ifdef MP-WEIXIN
 import { pageBackgroundColor } from '../../services/theme.ts'
+import { onLoad } from '@dcloudio/uni-app'
+import { restoreSession, session } from '../../services/session.ts'
 import WeixinTabWindow from '../../components/WeixinTabWindow.uvue'
 import SecondaryUnlock from '../../components/SecondaryUnlock.uvue'
 // #endif
@@ -9,14 +11,22 @@ import SecondaryUnlock from '../../components/SecondaryUnlock.uvue'
 import HomeTab from './HomeTab.uvue'
 // #endif
 
+// #ifdef MP-WEIXIN
+// 只在这个入口冷启动时分流，扫码确认、登录后的返回地址仍由原页面处理。
+restoreSession()
+const hasSession = !!session.token
+onLoad(() => {
+  if (!hasSession) uni.reLaunch({ url: '/pages/login/index' })
+})
+// #endif
 useTabEntry('pages/home/index')
 </script>
 
 <template>
   <!-- #ifdef MP-WEIXIN -->
   <page-meta :background-color="pageBackgroundColor" :background-color-top="pageBackgroundColor" :background-color-bottom="pageBackgroundColor" :root-background-color="pageBackgroundColor" :page-style="'background-color: ' + pageBackgroundColor + ';'" />
-  <WeixinTabWindow />
-  <SecondaryUnlock />
+  <WeixinTabWindow v-if="hasSession" />
+  <SecondaryUnlock v-if="hasSession" />
   <!-- #endif -->
   <!-- #ifndef MP-WEIXIN -->
   <HomeTab />

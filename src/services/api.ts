@@ -20,6 +20,10 @@ export function apiUrl(path: string) {
   return baseURL + path
 }
 
+// #ifdef MP-WEIXIN
+let sentRequests = 0
+export function weixinRequestCount() { return sentRequests }
+// #endif
 export function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'GET', data: any = null, authenticated = true, tokenOverride: string | null = null, unlockAttempt = false, timeoutMs = 60000): Promise<T> {
   const token = tokenOverride != null ? tokenOverride : (authenticated ? session.token : '')
   const navigationRevision = unlockNavigationRevision()
@@ -56,6 +60,9 @@ export function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELET
         return
       }
       try {
+        // #ifdef MP-WEIXIN
+        sentRequests++
+        // #endif
         uni.request({
           url,
           method,
@@ -131,11 +138,11 @@ export async function login(username, password) {
   saveToken(data == null ? '' : data.accessToken)
 }
 
-export async function fetchUser() {
+export async function fetchUser(accept: () => boolean = () => true) {
   const token = session.token
   const user = readUser(await request('/user/info'))
   // 忽略退出登录后返回的旧请求，避免重新显示上一账号的信息。
-  if (session.token === token && token.length > 0) session.user = user
+  if (session.token === token && token.length > 0 && accept()) session.user = user
   return user
 }
 

@@ -55,6 +55,17 @@ export function createSummaryController(key, state, options) {
     if (clear) { snapshots.clear(); Object.assign(state, summaryState()) }
   }
   function clearData() { snapshots.clear(); state.data = null; state.at = 0 }
+  function freshUntil(cached, bucket, revision) {
+    if (!cached || cached.bucket !== bucket || cached.revision !== revision) return 0
+    const seconds = cached.data.refreshInterval
+    return cached.at + (typeof seconds === 'number' && seconds > 0 ? seconds * 1000 : 300000)
+  }
+  // 横拖只读已通过权限复查的有效日历，不提前发请求，也不把金额写进本地存储。
+  function preview(scope) {
+    if (!options.query || !options.active() || !state.available || state.locked || !state.data) return null
+    const cached = snapshots.get(scope.key)
+    return Date.now() < freshUntil(cached, summaryDay(), options.revision()) ? cached.data : null
+  }
   async function refresh(force = true) {
     if (!options.active()) return
     if (pending) return pending
@@ -63,11 +74,8 @@ export function createSummaryController(key, state, options) {
     const bucket = scope ? summaryDay() : financial ? summaryPeriodKey(period) : key === 'device' ? summaryDay() : ''
     const valid = () => version === current && options.active() && (options.query ? options.query().key === period : state.period === period)
     const cached = snapshots.get(period)
-    const seconds = cached?.data?.refreshInterval
-    const interval = typeof seconds === 'number' && seconds > 0 ? seconds * 1000 : 300000
-    const freshUntil = !force && !state.error && cached && cached.bucket === bucket && cached.revision === revision
-      ? cached.at + interval : 0
-    state.loading = Date.now() >= freshUntil || state.data !== cached?.data
+    const expires = !force && !state.error ? freshUntil(cached, bucket, revision) : 0
+    state.loading = Date.now() >= expires || state.data !== cached?.data
     state.error = ''
     const task = (async () => {
       try {
@@ -77,7 +85,7 @@ export function createSummaryController(key, state, options) {
         state.locked = !!access.locked; state.unlockRoute = access.unlockRoute || ''
         if (!state.available || state.locked) { clearData(); return }
         if (options.revision() !== revision) return
-        if (cached && Date.now() < freshUntil) {
+        if (cached && Date.now() < expires) {
           state.data = cached.data; state.at = cached.at; state.revision = revision
           return
         }
@@ -117,5 +125,5 @@ export function createSummaryController(key, state, options) {
     // 保留上一完整范围的金额和标签；成功后一起替换，失败也不会串范围。
     return refresh(false)
   }
-  return { refresh, invalidate, setPeriod }
+  return { refresh, invalidate, setPeriod, preview }
 }

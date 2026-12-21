@@ -57,6 +57,23 @@ async function harness(handle, platform = 'h5') {
 const ok = options => options.success({ statusCode: 200, data: { code: 0, data: { id: '9007199254740993' } } })
 const response = (statusCode, data = {}) => options => options.success({ statusCode, data })
 
+test('微信启动计数包含实际重发，已离开的首页不回写用户资料', async () => {
+  const { weixinRequestCount, fetchUser, fixture, tick } = await harness(response(503), 'mp-weixin')
+  assert.equal(weixinRequestCount(), 0)
+  let active = true
+  const pending = fetchUser(() => active)
+  assert.equal(weixinRequestCount(), 1)
+  active = false
+  fixture.handle = ok
+  tick()
+  assert.equal((await pending).id, '9007199254740993')
+  assert.equal(weixinRequestCount(), 2)
+  assert.equal(fixture.session.user, undefined)
+  await fetchUser()
+  assert.equal(fixture.session.user.id, '9007199254740993')
+  assert.equal(weixinRequestCount(), 3)
+})
+
 test('周报详情重试保持原消息 ID', async () => {
   const { request, fixture, tick } = await harness(response(503))
   const path = '/message/9223372036854775601/weekly-analysis'

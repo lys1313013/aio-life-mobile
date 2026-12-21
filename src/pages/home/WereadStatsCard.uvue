@@ -12,6 +12,7 @@ import { lockedMenuPaths } from '../../services/life-catalog.ts'
 import { isMenuUnlocked } from '../../services/secondary-lock.ts'
 import { unlockHomeCard } from './services/card-unlock.ts'
 import { createHomeRefreshScheduler } from './services/refresh-scheduler.ts'
+import { useHomeActivation } from './services/home-activation.ts'
 import { isDark } from '../../services/theme.ts'
 import { readWereadStats, readWereadStatsGranularity, saveWereadStatsGranularity, wereadBucketDate, wereadBucketLabel, wereadStatsChange, wereadStatsModes } from './services/weread-stats.ts'
 import type { WereadStatsData, WereadStatsGranularity } from './services/weread-stats.ts'
@@ -133,6 +134,9 @@ function selectMode(mode: WereadStatsGranularity) {
   if (!props.active || modesDisabled.value) return
   if (mode === granularity.value) { if (state.error) void refresh(true); return }
   granularity.value = mode
+  saveWereadStatsGranularity(owner.value, mode, storage)
+  invalidate()
+  void refresh(false)
 }
 function openPage() {
   if (props.active && !props.refreshDisabled) uni.navigateTo({ url: route })
@@ -143,25 +147,25 @@ function manualRefresh() {
 function unlockCard() {
   return unlockHomeCard(['/pages/home/index', route], () => refresh(true), () => props.active && !props.refreshDisabled && available.value)
 }
-watch(granularity, (value) => {
-  saveWereadStatsGranularity(owner.value, value, storage)
-  if (!props.active || state.locked) return
-  invalidate()
-  void refresh(false)
-})
+const activate = useHomeActivation(props.preview ? 'section.weread' : 'section.weread-stats', () => refresh(false),
+  () => visible.value && !!state.data && !state.error && !state.locked)
+// 微信首页可能先挂载骨架再取得账号。恢复本账号的统计粒度，不把默认值写回存储。
+watch(owner, value => {
+  if (!props.preview && value) granularity.value = readWereadStatsGranularity(value, storage)
+}, { flush: 'sync' })
 watch(() => session.token, () => {
   scheduler.clear(); invalidate(true)
   state.data = null; state.error = ''; state.locked = false; state.unlockRoute = ''; denied.value = false; updatedAt = 0
   granularity.value = props.preview || readWereadStatsGranularity(owner.value, storage)
-  if (props.active) { void refresh(false); scheduler.resume() }
+  if (props.active) { activate(); scheduler.resume() }
 }, { flush: 'sync' })
 watch(() => props.active, (active) => {
-  if (active) { checkAccess(); scheduler.resume(); void refresh(false) }
+  if (active) { checkAccess(); scheduler.resume(); activate() }
   else { scheduler.pause(); invalidate() }
 }, { immediate: true })
 watch(() => props.preparing, (preparing) => { if (preparing) checkAccess() })
 watch(available, (value) => {
-  if (value && props.active && !state.data && !state.loading) void refresh(false)
+  if (value && props.active && !state.data && !state.loading) activate()
 }, { flush: 'sync' })
 onUnmounted(() => { scheduler.clear(); invalidate() })
 defineExpose({ refresh, checkAccess })

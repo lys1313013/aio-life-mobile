@@ -15,6 +15,7 @@ import { loadMenuAccess, cachedMenuAccess } from '../../services/menu-access-cac
 import { lockedMenuPaths } from '../../services/life-catalog.ts'
 import { isMenuUnlocked } from '../../services/secondary-lock.ts'
 import { unlockHomeCard } from './services/card-unlock.ts'
+import { useHomeActivation } from './services/home-activation.ts'
 import { homeDataRevision } from '../../services/home-refresh.ts'
 import { businessCardMaxHeight } from './services/business-cards.ts'
 import { wereadMonthSnapProgress, wereadMonthSnapTarget, wereadShelfWidth, wereadShelfLayout, wereadShelfColumns } from './services/weread-shelf.ts'
@@ -159,6 +160,8 @@ function invalidate(clear = false) {
   if (clear) { lastScrollLeft = scrollLeft.value = monthEnd.value; books.value = []; nextCursor.value = null; connected.value = null; loaded.value = false; error.value = ''; updatedAt = 0; revision = -1 }
 }
 watch(() => session.token, () => invalidate(true), { flush: 'sync' })
+const activate = useHomeActivation('section.weread', () => refreshBooks(false),
+  () => visible.value && loaded.value && !error.value && !locked.value)
 watch(() => [props.active, available.value, session.token], () => {
   if (!available.value) { invalidate(true); return }
   if (!props.active) { invalidate(); return }
@@ -166,7 +169,7 @@ watch(() => [props.active, available.value, session.token], () => {
   if (config && lockedMenuPaths(route, config.menus, config.ids).some(path => !isMenuUnlocked(path))) {
     invalidate(true); locked.value = true
   }
-  void refreshBooks(false)
+  activate()
 }, { immediate: true, flush: 'sync' })
 onUnmounted(() => invalidate(true))
 function checkAccess() {

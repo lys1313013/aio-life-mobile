@@ -48,11 +48,11 @@ test('登录页保留原跳转路径，微信登录背景随登录分包加载',
   }
 })
 
-test('微信在 Wi-Fi 和移动网络预下载记录和财务分包，规则仅用于微信端', () => {
-  for (const [entry, target] of [['pages/home/index', 'pages/records'], ['pages/life/index', 'pages/finance']]) {
+test('微信首页仅在 Wi-Fi 下预下载记录，全部页保留全网络财务预下载', () => {
+  for (const [entry, target, network] of [['pages/home/index', 'pages/records', 'wifi'], ['pages/life/index', 'pages/finance', 'all']]) {
     assert.ok(pages.pages.some(page => page.path === entry), entry)
     assert.ok(pages.subPackages.some(pkg => pkg.root === target), target)
-    assert.deepEqual(pages.preloadRule[entry], { network: 'all', packages: [target] })
+    assert.deepEqual(pages.preloadRule[entry], { network, packages: [target] })
   }
   assert.equal(pagesFor('h5').preloadRule, undefined)
   assert.equal(pagesFor('app', 'app-android').preloadRule, undefined)

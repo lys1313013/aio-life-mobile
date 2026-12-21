@@ -37,19 +37,24 @@ function distributeTabPlaceholders(json, snapshot) {
     (window.componentPlaceholder ??= {})[name] = 'view';
     for (const [component, placeholder] of Object.entries(page.componentPlaceholder || {})) {
       if (page.usingComponents[component]) continue;
-      if (!panel.usingComponents[component]) throw new Error(`${pageFile} 占位组件未注册：${component}`);
-      (panel.componentPlaceholder ??= {})[component] = placeholder;
+      // 纪念日编辑器由 BusinessCards 注册，必须在它的 JSON 上声明占位。
+      const ownerFile = panel.usingComponents[component] ? panelFile :
+        Object.values(panel.usingComponents)
+          .map(child => path.posix.join(path.posix.dirname(panelFile), child + '.json'))
+          .find(file => json.get(file)?.usingComponents?.[component]);
+      if (!ownerFile) throw new Error(`${pageFile} 占位组件未注册：${component}`);
+      (json.get(ownerFile).componentPlaceholder ??= {})[component] = placeholder;
+      save(ownerFile);
       delete page.componentPlaceholder[component];
     }
     save(pageFile);
-    save(panelFile);
   }
   save(windowFile);
 }
 
 // Validate the entire snapshot before touching the project watched by DevTools.
 // In particular app.json must never become visible before its copied theme.
-export function publishWeixinOutput(staging, destination) {
+export function publishWeixinOutput(staging, destination, { mode, recordsPreload } = {}) {
   const snapshot = new Map([...filesIn(staging)]
     .filter(([name]) => name !== privateConfig)
     .map(([name, file]) => [name, fs.readFileSync(file)]));
@@ -62,6 +67,15 @@ export function publishWeixinOutput(staging, destination) {
   }
   distributeTabPlaceholders(json, snapshot);
   const app = json.get('app.json');
+  // 只在开发副本中对照旧策略，发布产物始终以 pages.json 为准。
+  if (mode === 'dev' && recordsPreload === 'all') {
+    const rule = app.preloadRule?.['pages/home/index'];
+    if (rule?.packages?.length !== 1 || rule.packages[0] !== 'pages/records') {
+      throw new Error('首页预下载配置已变化，请先核对记录分包对照条件');
+    }
+    rule.network = 'all';
+    snapshot.set('app.json', Buffer.from(JSON.stringify(app, null, 2)));
+  }
   if (app.themeLocation) {
     const theme = json.get(app.themeLocation);
     if (!theme?.light || !theme?.dark) throw new Error(`微信产物不完整：缺少有效的 ${app.themeLocation}`);
@@ -161,7 +175,9 @@ export function weixinOutput() {
   let building = true, healthy = false;
   const cancel = () => { clearTimeout(timer); timer = undefined; };
   const close = () => { cancel(); watcher?.close(); };
-  const publish = () => publishWeixinOutput(staging, destination);
+  const publish = () => publishWeixinOutput(staging, destination, {
+    mode, recordsPreload: process.env.AIO_WEIXIN_RECORDS_PRELOAD,
+  });
   const record = patch => writeWeixinBuildState(root, destination, {
     mode, compilerPid: process.pid,
     ...(process.env.AIO_WEIXIN_LAUNCHER_PID ? { launcherPid: Number(process.env.AIO_WEIXIN_LAUNCHER_PID) } : {}),

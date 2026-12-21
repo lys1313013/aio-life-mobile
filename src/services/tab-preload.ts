@@ -61,6 +61,11 @@ export function createTabPreload(visited: Record<string, boolean>, idle: () => b
     }, 100)
   }
   function start() { started = true; schedule() }
+  function hold() {
+    started = false
+    if (timer !== null) clearTimeout(timer)
+    timer = null
+  }
   function attached(path: string) {
     if (mounting === path) mounting = ''
     schedule()
@@ -85,7 +90,8 @@ export function createTabPreload(visited: Record<string, boolean>, idle: () => b
   }
   function shareDay(date: string, pending: Promise<{ categories: Category[]; records: TimeRecord[] }>) {
     // 首页请求有可能早于原生 onReady。可以先记录请求，挂载仍要等页面就绪。
-    if (consumed || !started || date !== todayDate() || !permitted(timePath)) return
+    // 交接在途数据不需要先挂载其他 Tab。首页尚未展示第一张卡时，用户也可能切到时迹。
+    if (consumed || date !== todayDate() || !permitted(timePath)) return
     const version = timeVersion(), access = cachedMenuAccess()
     // 注册在首页 await 之前，确保它接着发起的昨日查询能附到同一份数据上。
     function settle(value: FirstDay | null) {
@@ -112,5 +118,5 @@ export function createTabPreload(visited: Record<string, boolean>, idle: () => b
     loadingDay = null
     return value ?? pending?.then(valid) ?? null
   }
-  return { start, schedule, attached, pause, allowed, day, shareDay, sharePrevious, takeDay }
+  return { start, hold, schedule, attached, pause, allowed, day, shareDay, sharePrevious, takeDay }
 }

@@ -8,6 +8,8 @@
           "time-record-editor": "view",
           "record-create-modal": "view",
           "watched-task-edit-modal": "view",
+          "quick-nav-editor": "view",
+          "anniversary-record-editor": "view",
           "secondary-unlock": "view"
         },
         // #endif
@@ -76,7 +78,7 @@
   // #ifdef MP-WEIXIN
   "preloadRule": {
     "pages/home/index": {
-      "network": "all",
+      "network": "wifi",
       "packages": ["pages/records"]
     },
     "pages/life/index": {

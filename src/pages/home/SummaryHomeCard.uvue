@@ -18,6 +18,7 @@ import { isMenuUnlocked } from '../../services/secondary-lock.ts'
 import { unlockHomeCard } from './services/card-unlock.ts'
 import { openExternalLink } from '../../services/external-link.ts'
 import { createHomeRefreshScheduler } from './services/refresh-scheduler.ts'
+import { useHomeActivation } from './services/home-activation.ts'
 import { createSummaryController, summaryCards, summaryState, summaryEntry, summaryCaption, summaryMoney, financeSummaryKinds, summaryPeriods } from './services/summary-cards.ts'
 const props = defineProps<{ kind: string; active: boolean; preparing?: boolean; height?: number; refreshDisabled?: boolean }>()
 const emit = defineEmits(['visibility'])
@@ -56,8 +57,10 @@ async function refresh(force = true) {
   scheduler.set(props.kind, state.available && !state.locked ? state.data?.refreshInterval : 0, () => refresh())
   if (props.active) scheduler.resume()
 }
+const activate = useHomeActivation('section.' + props.kind, () => refresh(false),
+  () => visible.value && !!state.data && !state.error && !state.locked)
 watch(() => props.active, active => {
-  if (active) { checkAccess(); void refresh(false) }
+  if (active) { checkAccess(); activate() }
   else { scheduler.pause(); controller.invalidate() }
 }, { immediate: true })
 watch(() => props.preparing, preparing => { if (preparing) checkAccess() })

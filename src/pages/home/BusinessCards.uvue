@@ -15,6 +15,7 @@ import LoadingIndicator from '../../components/LoadingIndicator.uvue'
 import HomeCardRefreshDots from '../../components/HomeCardRefreshDots.uvue'
 import { recordId } from '../../services/records/contracts.ts'
 import { useBusinessOrder } from './services/use-business-order.ts'
+import { useHomeActivation } from './services/home-activation.ts'
 import BusinessCardRow from './BusinessCardRow.uvue'
 import { isDark } from '../../services/theme.ts'
 import { request } from '../../services/api.ts'
@@ -98,8 +99,10 @@ watch(() => props.active || props.preparing, visible => {
   }
 }, { flush: 'sync', immediate: true })
 // 组件晚挂载或 H5 热更新后也主动加载，不能只依赖父页面一次性的 ref 调用。
+const activate = useHomeActivation('section.' + props.only, () => refreshAll(false),
+  () => shown.value.some(card => states[card.key].loaded && !states[card.key].error && !states[card.key].locked))
 watch(() => props.active, active => {
-  if (active) void refreshAll(false)
+  if (active) activate()
   else invalidate()
 }, { flush: 'sync', immediate: true })
 defineExpose({ refresh: refreshAll, checkAccess })

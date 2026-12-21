@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onHide, onLaunch, onShow } from '@dcloudio/uni-app'
-import { restoreSession } from './services/session.ts'
+import { restoreSession, session } from './services/session.ts'
 import { installUnlockLifecycle, invalidateUnlocks } from './services/secondary-lock.ts'
 import { needsMenuCheck, checkMenuAccess, installMenuAccessWarmup } from './services/menu-access.ts'
 
@@ -18,6 +18,7 @@ onLaunch(() => installPageMotion(pageRouter))
 // #ifdef MP-WEIXIN
 import { installMiniProgramUpdates } from './services/mini-program-updates.ts'
 import { installWeixinTabSwitch } from './services/tab-window.ts'
+import { markHomeLaunch } from './services/weixin-home-timing.ts'
 // #endif
 // #ifdef MP-WEIXIN || APP-ANDROID
 import { cancelTabTransition } from './services/weixin-tab-bar.ts'
@@ -26,7 +27,10 @@ import { cancelTabTransition } from './services/weixin-tab-bar.ts'
 import { installAndroidTabSwitch } from './services/tab-window.ts'
 // #endif
 
-onLaunch(() => {
+onLaunch(options => {
+  // #ifdef MP-WEIXIN
+  const launchAt = Date.now()
+  // #endif
   installUnlockLifecycle(needsMenuCheck, checkMenuAccess)
   // #ifdef WEB
   installWebBackNavigation(pageRouter)
@@ -40,6 +44,9 @@ onLaunch(() => {
   // #endif
   initializeTheme()
   restoreSession()
+  // #ifdef MP-WEIXIN
+  if (session.token) markHomeLaunch(launchAt, options?.path)
+  // #endif
   installMenuAccessWarmup()
 })
 // #ifdef MP-WEIXIN

@@ -40,18 +40,43 @@ test('微信 Tab 保留入口解锁，其他面板和编辑器的占位随实际
   }));
   f.write('pages/home/index.json', JSON.stringify({
     usingComponents: { 'secondary-unlock': '../../components/SecondaryUnlock' },
-    componentPlaceholder: { 'secondary-unlock': 'view', editor: 'view' },
+    componentPlaceholder: { 'secondary-unlock': 'view', editor: 'view', 'anniversary-record-editor': 'view' },
   }));
-  f.write('pages/home/HomeTab.json', JSON.stringify({ usingComponents: { editor: './Editor' } }));
+  f.write('pages/home/HomeTab.json', JSON.stringify({ usingComponents: { editor: './Editor', 'business-cards': './BusinessCards' } }));
+  f.write('pages/home/BusinessCards.json', JSON.stringify({ usingComponents: { 'anniversary-record-editor': './AnniversaryRecordEditor' } }));
   const placeholders = name => JSON.parse(fs.readFileSync(path.join(f.destination, name))).componentPlaceholder;
   publishWeixinOutput(f.staging, f.destination);
   assert.deepEqual(placeholders('pages/home/index.json'), { 'secondary-unlock': 'view' });
   assert.deepEqual(placeholders('pages/home/HomeTab.json'), { editor: 'view' });
+  assert.deepEqual(placeholders('pages/home/BusinessCards.json'), { 'anniversary-record-editor': 'view' });
   assert.deepEqual(placeholders('components/WeixinTabWindow.json'), { 'home-tab': 'view' });
   assert.equal(publishWeixinOutput(f.staging, f.destination), 0);
   f.write('pages/home/HomeTab.json', JSON.stringify({ usingComponents: {} }));
   assert.throws(() => publishWeixinOutput(f.staging, f.destination), /占位组件未注册/);
   assert.deepEqual(placeholders('pages/home/HomeTab.json'), { editor: 'view' });
+});
+
+test('记录分包对照只改变开发副本，默认和发布配置保留 Wi-Fi', t => {
+  const f = fixture(t);
+  const app = {
+    preloadRule: {
+      'pages/home/index': { network: 'wifi', packages: ['pages/records'] },
+      'pages/life/index': { network: 'all', packages: ['pages/finance'] },
+    },
+  };
+  f.write('app.json', JSON.stringify(app));
+  const config = dir => JSON.parse(fs.readFileSync(path.join(dir, 'app.json')));
+  publishWeixinOutput(f.staging, f.destination, { mode: 'dev', recordsPreload: 'all' });
+  assert.deepEqual(config(f.staging), app);
+  const expected = structuredClone(app);
+  expected.preloadRule['pages/home/index'].network = 'all';
+  assert.deepEqual(config(f.destination), expected);
+  publishWeixinOutput(f.staging, f.destination, { mode: 'build', recordsPreload: 'all' });
+  assert.deepEqual(config(f.destination), app);
+  assert.equal(publishWeixinOutput(f.staging, f.destination, { mode: 'dev' }), 0);
+  app.preloadRule['pages/home/index'].packages.push('pages/other');
+  f.write('app.json', JSON.stringify(app));
+  assert.throws(() => publishWeixinOutput(f.staging, f.destination, { mode: 'dev', recordsPreload: 'all' }), /对照条件/);
 });
 
 test('完整产物先验证再同步，未变化的主题和资源不重写，私有设置不被覆盖', t => {

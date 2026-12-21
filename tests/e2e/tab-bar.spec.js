@@ -142,10 +142,12 @@ async function checkTimeLayout(page, bar) {
   expect(await button.evaluate(surface)).toEqual(await navigation.evaluate(surface));
   const add = await button.boundingBox();
   expect(add.y + add.height).toBeCloseTo(bar.y - spacing.page, 0);
+  const card = page.locator('.time-statistics .mini-chart');
+  await expect(card).toBeVisible();
+  await expect(page.locator('.time-stats-panel .summary-grid')).toHaveCount(0);
   if (width > 1024) return;
 
-  // 底栏左侧要能看到真实的统计卡片，不能是时间框的空白或被父容器裁切。
-  const card = page.locator('.summary-card').filter({ has: page.getByText('时长', { exact: true }) });
+  // 底栏左侧要能看到趋势图，不能是时间框的空白或被父容器裁切。
   await expect(card).toBeInViewport();
   const box = await card.boundingBox();
   expect(box.y).toBeCloseTo(bar.y + spacing.section, 0);
