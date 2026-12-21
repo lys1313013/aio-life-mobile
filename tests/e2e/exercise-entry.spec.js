@@ -24,7 +24,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.route('**/api/userDictType/getByDictType?*', route => route.fulfill({ json: {
       code: 0, message: null, data: { dictDetailList: [
         { id: typeId, dictLabel: '跑步', icon: 'mdi:run' },
-        { id: jumpId, dictLabel: '跳绳', color: '#18a058' },
+        { id: jumpId, dictLabel: '跳绳', icon: 'mdi:jump-rope', color: '#18a058' },
         ...['深蹲', '仰卧起坐', '正握引体向上', '健腹轮', '俯卧撑', '平板支撑', '哑铃弯举', '划船', '游泳'].map(
           (dictLabel, i) => ({ id: String(i + 1), dictLabel }),
         ),
@@ -82,11 +82,16 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     expect(heading.y + heading.height / 2).toBeCloseTo(dismiss.y + dismiss.height / 2, 0);
     expect(input.y).toBeGreaterThanOrEqual(dismiss.y + dismiss.height);
     const jump = picker.getByRole('button', { name: '跳绳', exact: true });
+    const squat = picker.getByRole('button', { name: '深蹲', exact: true });
+    await expect(squat).toBeVisible();
+    await expect(squat.locator('img')).toHaveCount(0);
+    await expect(jump.locator('img')).toBeVisible();
     const originalIcon = await jump.locator('img').getAttribute('src');
     await search.fill('跳');
     await jump.tap();
     await expect(picker).toHaveCount(0);
     await expect(type).toContainText('跳绳');
+    await expect(type.locator(`img[src="${originalIcon}"]`)).toBeVisible();
     await type.tap();
     await expect(search).toHaveValue('');
     await expect(jump).toHaveAttribute('aria-pressed', 'true');

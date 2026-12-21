@@ -167,10 +167,13 @@ for(const width of [390,768,1440])for(const theme of ['light','dark'])test(`补�
 await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme:theme});await setup(page);await page.locator('uni-tabbar').getByText('我',{exact:true}).click();
 await click(page,'账号绑定');await click(page,'新增绑定');await click(page,'平台');
 const platforms = page.getByRole('dialog', { name: '选择平台', exact: true });
-await expect(platforms.getByRole('textbox', { name: '搜索平台' })).toBeVisible();
+await expect(platforms.locator('[aria-pressed]')).toHaveText(['GitHub', 'LeetCode', 'CSDN', '扇贝单词', '多邻国', '豆瓣', '微信读书']);
+await expect(platforms.getByRole('button', { name: 'GitHub', exact: true })).toHaveAttribute('aria-pressed', 'true');
+await expect(platforms.getByRole('textbox')).toHaveCount(0);
 await shot(page,`${width}-${theme}-bindings-platform-picker`);
 await platforms.getByRole('button', { name: 'GitHub', exact: true }).click();
 await expect(platforms).toHaveCount(0);
+await expect(page.getByRole('button', { name: '平台', exact: true })).toContainText('GitHub');
 await shot(page,`${width}-${theme}-bindings-picker-confirm`);await click(page,'取消');await back(page);
 await click(page,'菜单锁');for(const action of ['保存菜单锁','忘记密码']){await click(page,action);await shot(page,`${width}-${theme}-security-${action}`);await dismissModal(page);}await back(page);
 await openProfileEntry(page,'CBTI 测试');await click(page,'开始测试');await click(page,'模拟选项');await click(page,'完成问卷');await shot(page,`${width}-${theme}-cbti-hidden`);await click(page,'茶');await expect(page.getByRole('button',{name:'生成海报',exact:true})).toBeVisible();await shot(page,`${width}-${theme}-cbti-result`);await click(page,'生成海报');await expect(page.getByRole('button',{name:'保存海报',exact:true})).toBeVisible();await shot(page,`${width}-${theme}-cbti-poster`);await back(page);

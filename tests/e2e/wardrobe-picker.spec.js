@@ -907,6 +907,8 @@ test('440px 屏完整显示大类，末组九款均分三行且选中框贴合�
 
 for (const timing of ['立即', '滑动中']) {
   test(`快速切换首尾分组后${timing}反向，左栏与款式列表停在同一组`, async ({ page, apiMock }) => {
+    const midway = timing === '滑动中';
+    if (midway) await page.clock.install();
     await page.setViewportSize({ width: 390, height: 624 });
     const { trigger, dialog, option } = await openEditor(page, apiMock, groups);
     await trigger.click();
@@ -914,15 +916,23 @@ for (const timing of ['立即', '滑动中']) {
     const last = dialog.getByRole('tab', { name: '特色服饰' });
     await waitForMotion(page);
     await expect(last).not.toBeInViewport();
-    await first.press('End');
-    await expect(last).toHaveAttribute('aria-selected', 'true');
-    if (timing === '滑动中') {
-      // 等真实列表滑出首屏的一部分，在惯性仍在时反向。
-      const scroller = dialog.locator('.options .uni-scroll-view-scrollbar-hidden');
-      await page.waitForFunction(el => el.scrollTop > el.clientHeight / 2, await scroller.elementHandle());
-      await expect(option('特色服饰')).not.toBeInViewport();
+    // 控制动画帧，避免 CI 上跨进程取样和按键期间列表已滚到终点。
+    if (midway) await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
+    try {
+      await first.press('End');
+      await expect(last).toHaveAttribute('aria-selected', 'true');
+      if (midway) {
+        const scroller = dialog.locator('.options .uni-scroll-view-scrollbar-hidden');
+        await expect.poll(async () => {
+          await page.clock.runFor(16);
+          return scroller.evaluate(el => el.scrollTop / el.clientHeight);
+        }, { intervals: [0] }).toBeGreaterThan(0.5);
+        await expect(option('特色服饰')).not.toBeInViewport();
+      }
+      await page.keyboard.press('Home');
+    } finally {
+      if (midway) await page.clock.resume();
     }
-    await page.keyboard.press('Home');
     await expectGroup(dialog, '上衣');
     await expectHighlight(dialog, '上衣');
     await waitForMotion(page);

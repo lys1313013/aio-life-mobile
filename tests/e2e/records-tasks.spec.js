@@ -69,8 +69,27 @@ async function board(page, mock, tasks, handlers = {}, route = '') {
   })
   await page.goto('/#/pages/tasks/todo' + route)
 }
+test('所属项目含“不加入项目”共 10 项时不显示搜索，直接点选即可回填', async ({ page, apiMock }) => {
+  const projects = Array.from({ length: 9 }, (_, i) => project({ id: String(i + 1), name: '模拟项目' + (i + 1) }))
+  await board(page, apiMock, [task({ projectName: '模拟项目8' })], {
+    'GET /api/tasks/projects': ok({ items: projects, total: projects.length }),
+  }, '?taskId=' + id)
+  const field = button(page.getByRole('region', { name: '编辑任务' }), '所属项目')
+  await field.click()
+  const picker = page.getByRole('dialog', { name: '选择所属项目', exact: true })
+  await expect(button(picker, '不加入项目')).toBeVisible()
+  await expect(picker.getByRole('button', { name: /^模拟项目/ })).toHaveCount(9)
+  await expect(picker.getByRole('textbox')).toHaveCount(0)
+  await button(picker, '模拟项目1').click()
+  await expect(picker).toHaveCount(0)
+  await expect(field).toContainText('模拟项目1')
+})
 test('所属项目可搜索重名项目，关闭保留草稿，清空再选按 ID 保存', async ({ page, apiMock }, info) => {
-  const projects = [project(), project({ id: '9', name: '同名项目' }), project({ id: '10', name: '同名项目' })]
+  // 10 个项目加上“不加入项目”正好达到显示搜索框的 11 项。
+  const projects = [
+    project(), project({ id: '9', name: '同名项目' }), project({ id: '10', name: '同名项目' }),
+    ...Array.from({ length: 7 }, (_, i) => project({ id: String(i + 1), name: '其他计划' + (i + 1) })),
+  ]
   const writes = []
   await board(page, apiMock, [task()], {
     'GET /api/tasks/projects': ok({ items: projects, total: projects.length }),
@@ -92,6 +111,7 @@ test('所属项目可搜索重名项目，关闭保留草稿，清空再选按 I
   await expect(field).toContainText('不加入项目')
   await field.click()
   await input(picker, '搜索所属项目').fill('同名')
+  await expect(input(picker, '搜索所属项目')).toHaveValue('同名')
   await expect(button(picker, '模拟计划')).toHaveCount(0)
   await expect(button(picker, '同名项目 · 1')).toBeVisible()
   await waitForMotion(page)

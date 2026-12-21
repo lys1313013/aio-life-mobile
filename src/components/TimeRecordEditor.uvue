@@ -19,6 +19,7 @@ import DictTypePicker from './DictTypePicker.uvue'
 import { getExerciseTypes, type ExerciseType } from '../services/exercise-types.ts'
 import TimeEndPicker from './TimeEndPicker.uvue'
 import CategoryIcon from './CategoryIcon.uvue'
+import { localIcon } from '../services/icons/catalog.ts'
 import TimeRelatedSelector from './TimeRelatedSelector.uvue'
 import type { Category, TimeRecord } from '../services/dashboard.ts'
 import { getDateRecords, todayDate } from '../services/dashboard.ts'
@@ -1018,8 +1019,8 @@ function closeSelection() {
     <view class="exercise-edit-panel">
       <text class="exercise-edit-order" :class="themeClass('exercise-edit-order')">第{{ editingExerciseNumber }}组</text>
       <button hover-class="none" role="button" class="exercise-edit-field exercise-edit-type" :class="themeClass('exercise-edit-field')" aria-label="修改运动类型" @click="openExerciseSelection(false)">
-        <view class="exercise-edit-icon" :class="themeClass('exercise-edit-icon')">
-          <CategoryIcon optional :icon="editingExerciseType?.icon" :color="editingExerciseType?.color || '#4e7ee3'" :size="20" />
+        <view v-if="editingExerciseType?.icon && localIcon(editingExerciseType.icon)" class="exercise-edit-icon" :class="themeClass('exercise-edit-icon')">
+          <CategoryIcon :icon="editingExerciseType.icon" :color="editingExerciseType.color || '#4e7ee3'" :size="20" />
         </view>
         <text class="exercise-edit-type-name" :class="themeClass('exercise-edit-type-name')">{{ exerciseName(exerciseTypeDraft) }}</text>
       </button>

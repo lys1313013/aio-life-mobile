@@ -12,21 +12,21 @@ const categoryRows = [
   { id: '9223372036854775702', parentId: null, userId: '9223372036854775807', name: '模拟分类与较长的名称，用于检查多行换行及右侧操作按钮对齐', color: '#10b981', icon: 'lucide:book-open', isTrackTime: 1, isEnabled: 1, sortOrder: 20 },
   { id: '9223372036854775703', parentId: '9223372036854775701', userId: '9223372036854775807', name: '模拟子分类', color: '#f59e0b', icon: 'lucide:book-open', isTrackTime: 0, isEnabled: 1, sortOrder: 30 },
 ];
-async function openCategories(page, apiMock, admin = false, { handlers = {}, waitForRows = true } = {}) {
+async function openCategories(page, apiMock, admin = false, { rows = categoryRows, handlers = {}, waitForRows = true } = {}) {
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'category-fixture'));
   const ok = data => ({ json: { code: 0, message: null, data } });
   apiMock({
     'GET /api/user/info': ok({ id: '9223372036854775807', nickname: '分类模拟用户', roles: ['admin'] }),
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
-    'GET /api/timeTrackerCategory/list': ok(categoryRows),
+    'GET /api/timeTrackerCategory/list': ok(rows),
     'GET /api/timeTrackerCategory/hidden': ok([]),
-    'GET /api/timeTrackerCategory/admin/list': ok(categoryRows),
+    'GET /api/timeTrackerCategory/admin/list': ok(rows),
     ...handlers,
   });
   await page.goto('/#/pages/categories/index' + (admin ? '?admin=1' : ''));
   await expect(page.locator('html')).not.toHaveClass(/aio-page-motion/);
-  if (waitForRows) await expect(page.locator('.category-card')).toHaveCount(3);
+  if (waitForRows) await expect(page.locator('.category-card')).toHaveCount(rows.length);
 }
 
 for (const admin of [false, true]) {
@@ -79,9 +79,11 @@ for (const admin of [false, true]) {
 test('个人时迹父分类按 ID 选择，取消搜索保留草稿，恢复公共父级不提交占位值', async ({ page, apiMock }) => {
   const writes = [];
   const preset = { ...categoryRows[2], preset: true, templateId: '9223372036854775654', inheritParent: false };
-  const data = [categoryRows[0], categoryRows[1], preset];
-  await openCategories(page, apiMock, false, { handlers: {
-    'GET /api/timeTrackerCategory/list': { json: { code: 0, message: null, data } },
+  // 9 个父分类加上“无”和“跟随公共分类”，覆盖可搜索的长列表。
+  const data = [categoryRows[0], categoryRows[1], preset, ...Array.from({ length: 7 }, (_, i) => ({
+    ...categoryRows[0], id: String(100 + i), name: '其他一级分类' + (i + 1), sortOrder: 40 + i,
+  }))];
+  await openCategories(page, apiMock, false, { rows: data, handlers: {
     'PUT /api/timeTrackerCategory': request => {
       writes.push(request.postDataJSON());
       return { json: { code: 0, message: null, data: null } };

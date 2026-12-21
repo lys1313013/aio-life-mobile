@@ -111,7 +111,11 @@ test.describe('真实触摸手势', () => {
       const menu = await stableBox(actions);
       expect(menu.y - point.y).toBeGreaterThanOrEqual(0);
       expect(menu.y - point.y).toBeLessThanOrEqual(12);
-      expect(Math.abs(menu.x - point.x)).toBeLessThanOrEqual(12);
+      // 右列长按时菜单需要向左避让，右边缘仍须保留完整的安全间距。
+      const rightLimit = page.viewportSize().width - spacing.overlayInline;
+      expect(menu.x).toBeCloseTo(Math.min(point.x - spacing.inline, rightLimit - menu.width), 0);
+      expect(menu.x).toBeGreaterThanOrEqual(spacing.overlayInline);
+      expect(menu.x + menu.width).toBeLessThanOrEqual(rightLimit);
       await expect(page).toHaveURL(new RegExp('records/notes\\?kind=' + kind));
       await expect(dialog(page, '编辑闪念')).toHaveCount(0);
       await button(actions, '取消').tap();

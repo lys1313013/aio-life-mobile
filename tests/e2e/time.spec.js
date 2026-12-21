@@ -1205,7 +1205,8 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
       categories: categoryPalette,
       records: [{ id: '9223372036854775807', date: today, categoryId: '2', startMinute: 540, endMinute: 599, title: '晨间运动', description: '', exercises }],
       exerciseTypes: [
-        { id: '9223372036854775806', dictLabel: '俯卧撑' }, { id: '9223372036854775802', dictLabel: '健腹轮' },
+        { id: '9223372036854775806', dictLabel: '俯卧撑', icon: 'svg:push-up' },
+        { id: '9223372036854775802', dictLabel: '健腹轮' },
         ...Array.from({ length: 9 }, (_, i) => ({ id: String(100 + i), dictLabel: '模拟运动' + i })),
       ],
     });
@@ -1305,6 +1306,8 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await search.fill(' 腹轮 ');
     await expect(exercisePicker.getByRole('button', { name: '俯卧撑' })).toHaveCount(0);
     await exercisePicker.getByRole('button', { name: '健腹轮', exact: true }).click();
+    await expect(typeButton).toHaveText('健腹轮');
+    await expect(typeButton.locator('.exercise-edit-icon')).toHaveCount(0);
     await editor.locator('[aria-label="本组次数"] input').fill('25');
     await editor.getByRole('button', { name: '保存', exact: true }).click();
     await expect(tabs.filter({ hasText: '俯卧撑' })).toContainText('1组 · 12');
