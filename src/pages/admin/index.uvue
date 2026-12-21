@@ -284,7 +284,7 @@ const parentOptions = computed(() => {
       current = menus.get(current.parentId);
     }
     // 排除自身、子孙和异常循环，重名菜单按完整层级和路由区分。
-    if (!current) options.push({ id: row.id, name: names.join(' / ') + ' · ' + row.path });
+    if (!current) options.push({ id: row.id, icon: row.meta?.icon, color: row.iconColor, name: names.join(' / ') + ' · ' + row.path });
   }
   return options;
 });

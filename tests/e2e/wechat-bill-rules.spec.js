@@ -5,7 +5,7 @@ const XLSX = require('xlsx')
 const path = '/system/wechat-bill-rules'
 const id = '900719925474099401'
 const typeId = '900719925474099399'
-const types = [{ id: '81', dictLabel: '餐饮美食' }, { id: typeId, dictLabel: '交通出行' }]
+const types = [{ id: '81', dictLabel: '餐饮美食' }, { id: typeId, dictLabel: '交通出行', icon: 'mdi:bus', color: '#447de2' }]
 const ok = data => ({ json: { code: 0, message: null, data } })
 const failed = message => ({ json: { code: 1, message, data: null } })
 const button = (page, name) => page.getByRole('button', { name, exact: true })
@@ -80,8 +80,9 @@ test('管理员从菜单维护规则，重复失败保留草稿，刷新慢响�
   await textbox(page, '交易类型关键词').fill('消费')
   await button(page, '公共支出类型').click()
   await expect(button(page, '模拟停用')).toHaveCount(0)
-  await textbox(page, '搜索公共支出类型').fill('交通')
+  await expect(textbox(page, '搜索公共支出类型')).toHaveCount(0)
   await button(page, '交通出行').click()
+  await expect(button(page, '公共支出类型').locator(':scope > .category-icon .category-icon-image')).toBeVisible()
   state.duplicate = true
   await button(page, '保存').click()
   await expect(page.getByText('该关键词已有规则')).toBeVisible()

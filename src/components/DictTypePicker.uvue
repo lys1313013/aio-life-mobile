@@ -1,18 +1,18 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import AdaptiveModal from './AdaptiveModal.uvue'
 import AppIcon from './AppIcon.uvue'
 import CategoryIcon from './CategoryIcon.uvue'
 import FormField from './FormField.uvue'
 import LoadingIndicator from './LoadingIndicator.uvue'
 import MobileButton from './MobileButton.uvue'
+import { localIcon } from '../services/icons/catalog.ts'
 import { themeClass, themePalette } from '../services/theme.ts'
 
 const props = defineProps<{
   label: string
   filter?: boolean
-  types: { id: string; dictLabel: string; icon?: string; color?: string }[]
-  fallbackIcon?: string
+  types: { id: string; dictLabel: string; icon?: string; imageSrc?: string; color?: string }[]
   loadingLabel?: string
   retryLabel?: string
   selectedId: string
@@ -22,11 +22,15 @@ const props = defineProps<{
 const emit = defineEmits(['select', 'close', 'retry'])
 // 滚动区域按整像素布局，避免小屏滚到底时裁掉最后一行的选中边框。
 const pickerHeight = Math.min(540, Math.floor(uni.getWindowInfo().windowHeight * 0.65))
-// 无图标、无颜色的分类使用双列纯文字，给长名称留出换行空间。
-const textOnly = computed(() => !props.fallbackIcon && !props.types.some(item => item.icon || item.color))
+function hasIcon(item: { icon?: string; imageSrc?: string }) {
+  return !!(item.imageSrc || (item.icon && localIcon(item.icon)))
+}
+const textOnly = computed(() => !props.types.some(hasIcon))
 // 短列表按内容收缩，长列表固定搜索栏，仅滚动选项。
 const scrollOptions = computed(() => props.types.length > 12)
+const showSearch = computed(() => props.types.length > 10)
 const search = ref('')
+watch(showSearch, visible => { if (!visible) search.value = '' })
 const filteredTypes = computed(() => {
   const query = search.value.trim().toLowerCase()
   return query ? props.types.filter(item => item.dictLabel.toLowerCase().includes(query)) : props.types
@@ -46,23 +50,19 @@ const filteredTypes = computed(() => {
       <MobileButton :label="retryLabel || '重试'" variant="ghost" @click="emit('retry')" />
     </view>
     <template v-else>
-      <view class="picker-search" :class="themeClass('picker-search')">
+      <view v-if="showSearch" class="picker-search" :class="themeClass('picker-search')">
         <AppIcon name="aio:search" :size="18" :color="themePalette().secondaryTextColor" />
         <FormField v-model="search" :label="'搜索' + label" placeholder="搜索" appearance="filled" hide-label compact stretch />
       </view>
-      <scroll-view :key="search" class="picker-options" :class="{ 'picker-scroll': scrollOptions }" :scroll-y="scrollOptions" :show-scrollbar="false" enhanced>
+      <scroll-view :key="search" :class="{ 'picker-scroll': scrollOptions }" :scroll-y="scrollOptions" :show-scrollbar="false" enhanced>
         <text v-if="!filteredTypes.length" class="muted-text" :class="themeClass('muted-text')">{{ types.length ? '未找到匹配的' + label : '暂无' + label }}</text>
         <view v-else class="category-grid">
           <button v-for="item in filteredTypes" :key="item.id" hover-class="none" role="button"
             class="category-option ui-type-body" :aria-label="item.dictLabel" :aria-pressed="item.id === selectedId"
             :class="[{ 'category-selected': item.id === selectedId, 'category-text-option': textOnly }, themeClass({ 'category-selected': item.id === selectedId })]"
             @click="emit('select', item.id)">
-            <CategoryIcon v-if="item.icon || fallbackIcon" :icon="item.icon || fallbackIcon" :color="item.color || '#1890ff'" :size="24" />
-            <view v-else-if="item.color" class="initial" aria-hidden="true">
-              <view class="initial-tint" :style="{ backgroundColor: item.color }" />
-              <text class="initial-letter" :style="{ color: item.color }">{{ item.dictLabel.slice(0, 1) }}</text>
-            </view>
-            <text class="category-name" :class="[themeClass('category-name'), { 'category-text-name': textOnly }]">{{ item.dictLabel }}</text>
+            <CategoryIcon v-if="hasIcon(item)" :icon="item.icon" :image-src="item.imageSrc" :color="item.color || '#1890ff'" :size="24" aria-hidden="true" />
+            <text class="category-name" :class="[themeClass('category-name'), { 'category-text-name': !hasIcon(item) }]">{{ item.dictLabel }}</text>
           </button>
         </view>
       </scroll-view>
@@ -93,6 +93,7 @@ const filteredTypes = computed(() => {
 }
 .picker-title-dark { color: $theme-navigation-dark; }
 .picker-search {
+  margin-bottom: $space-inline;
   flex-direction: row;
   align-items: center;
   flex-shrink: 0;
@@ -102,13 +103,9 @@ const filteredTypes = computed(() => {
   background-color: form-control.$soft-light;
 }
 .picker-search-dark { background-color: form-control.$soft-dark; }
-.picker-options { margin-top: $space-inline; }
 .picker-scroll { flex: 1; height: 0; }
 .category-text-option { width: 50%; min-height: $space-controlMin; }
 .category-text-name { margin-top: 0; }
-.initial { width: 24px; height: 24px; position: relative; align-items: center; justify-content: center; }
-.initial-tint { position: absolute; top: 0; bottom: 0; left: 0; right: 0; border-radius: 50%; opacity: 0.12; }
-.initial-letter { @include type-style('body-strong'); }
 .picker-error { align-items: flex-start; gap: $space-inline; }
 .muted-text { @include type-style('label'); color: $text-secondary-light; }
 .muted-text-dark { color: $text-secondary-dark; }

@@ -661,7 +661,7 @@ function closeSelection() {
           <button hover-class="none" role="button" aria-label="选择分类" class="compact-row compact-category ui-type-body"
             :class="themeClass('compact-row')" :disabled="saving || deleting"
             @click="choosingCategory = true">
-            <CategoryIcon v-if="selectedCategory" :icon="selectedCategory.icon" :color="selectedCategory.color" :size="22" />
+            <CategoryIcon v-if="selectedCategory?.icon" optional :icon="selectedCategory.icon" :color="selectedCategory.color" :size="22" />
             <AppIcon v-else name="ant-design:appstore-outlined" :size="22" color="#8b8f99" />
             <text class="compact-value" :class="themeClass('compact-value')">{{ categoryName }}</text>
             <AppIcon name="ant-design:right-outlined" :size="18" color="#8b8f99" />
@@ -732,7 +732,7 @@ function closeSelection() {
             <view class="required-field-label"><text class="required-mark">*</text><text class="field-label">分类</text></view
             ><view class="category-value"
               ><CategoryIcon
-                v-if="selectedCategory"
+                v-if="selectedCategory?.icon" optional
                 :icon="selectedCategory.icon"
                 :color="selectedCategory.color"
                 :size="18"
@@ -883,7 +883,7 @@ function closeSelection() {
                     :aria-pressed="activeExerciseGroup?.typeId === group.typeId"
                     @click="selectedExerciseTypeId = group.typeId">
                     <view class="exercise-tab-heading">
-                      <CategoryIcon :icon="exerciseType(group.typeId)?.icon || 'lucide:dumbbell'" :color="exerciseType(group.typeId)?.color || '#4e7ee3'" :size="16" />
+                      <CategoryIcon optional :icon="exerciseType(group.typeId)?.icon" :color="exerciseType(group.typeId)?.color || '#4e7ee3'" :size="16" />
                       <text class="exercise-tab-name" :class="[{ 'exercise-tab-name-active': activeExerciseGroup?.typeId === group.typeId }, themeClass('exercise-tab-name')]">{{ exerciseName(group.typeId) }}</text>
                     </view>
                     <text class="exercise-tab-summary" :class="[{ 'exercise-tab-summary-active': activeExerciseGroup?.typeId === group.typeId }, themeClass('exercise-tab-summary')]">{{ group.indices.length }}组 · {{ group.total }}</text>
@@ -1002,7 +1002,7 @@ function closeSelection() {
             :class="[({ 'category-selected': item.id === form.categoryId }), themeClass(({ 'category-selected': item.id === form.categoryId }))]"
             @click="selectCategory(item)"
           >
-            <CategoryIcon :icon="item.icon" :color="item.color" :size="24" />
+            <CategoryIcon optional :icon="item.icon" :color="item.color" :size="24" />
             <text class="category-name" :class="themeClass('category-name')">{{
               categoryPath(item.id, categories)
             }}</text></button
@@ -1019,7 +1019,7 @@ function closeSelection() {
       <text class="exercise-edit-order" :class="themeClass('exercise-edit-order')">第{{ editingExerciseNumber }}组</text>
       <button hover-class="none" role="button" class="exercise-edit-field exercise-edit-type" :class="themeClass('exercise-edit-field')" aria-label="修改运动类型" @click="openExerciseSelection(false)">
         <view class="exercise-edit-icon" :class="themeClass('exercise-edit-icon')">
-          <CategoryIcon :icon="editingExerciseType?.icon || 'lucide:dumbbell'" :color="editingExerciseType?.color || '#4e7ee3'" :size="20" />
+          <CategoryIcon optional :icon="editingExerciseType?.icon" :color="editingExerciseType?.color || '#4e7ee3'" :size="20" />
         </view>
         <text class="exercise-edit-type-name" :class="themeClass('exercise-edit-type-name')">{{ exerciseName(exerciseTypeDraft) }}</text>
       </button>
@@ -1046,7 +1046,7 @@ function closeSelection() {
     </template>
   </AdaptiveModal></ModalMotion>
   <ModalMotion>
-    <DictTypePicker v-if="choosingExercise" label="运动" fallback-icon="lucide:dumbbell"
+    <DictTypePicker v-if="choosingExercise" label="运动"
       loading-label="正在加载运动项目" retry-label="重试运动类型" :types="exerciseTypes"
       :selected-id="addingExerciseType ? '' : exerciseTypeDraft" :loading="exerciseLoading" :error="exerciseError"
       @select="selectExercise" @retry="loadExercises" @close="choosingExercise = false" />

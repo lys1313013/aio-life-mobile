@@ -225,7 +225,9 @@ async function nativePicker(page, locator, name) {
     const label = await locator.getAttribute('aria-label');
     await locator.click();
     const sheet = page.getByRole('dialog', { name: '选择' + label, exact: true });
-    await expect(sheet.getByRole('textbox', { name: '搜索' + label, exact: true })).toBeVisible();
+    const options = sheet.locator('.category-option');
+    await expect(options.first()).toBeVisible();
+    await expect(sheet.getByRole('textbox', { name: '搜索' + label, exact: true })).toHaveCount((await options.count()) > 10 ? 1 : 0);
     await shot(page, `390-light-deep-${name}-picker`);
     await sheet.getByRole('button', { name: '关闭', exact: true }).click();
     await expect(sheet).toHaveCount(0);

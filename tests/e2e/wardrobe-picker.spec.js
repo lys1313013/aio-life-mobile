@@ -124,7 +124,6 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(button).toHaveAttribute('aria-pressed', 'true');
       await expect(button.locator('.category-tab-label')).toHaveCSS('color', selectedColor);
       await expect(button.locator('.category-tab-label')).toHaveCSS('font-weight', String(weights.strong));
-      await expect(button.locator('.category-tab-count')).toHaveCSS('font-weight', String(weights.strong));
       await expect(lens).toBeVisible();
       await waitForMotion(page);
       const [tab, highlight] = await Promise.all([stableBox(button), stableBox(lens)]);
@@ -161,7 +160,6 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(spring).toHaveAttribute('aria-pressed', 'false');
     await expect(spring.locator('.category-glass-lens')).toHaveCount(0);
     await expect(spring.locator('.category-tab-label')).toHaveCSS('font-weight', String(weights.regular));
-    await expect(spring.locator('.category-tab-count')).toHaveCSS('font-weight', String(weights.regular));
     await expect(titles).toHaveText(['轻薄夹克']);
     await expect(summary).toHaveText(['¥ 200', '1']);
     await spring.click();
@@ -201,8 +199,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(trigger).toHaveAccessibleDescription('已启用筛选');
     await expect(trigger.locator('.filter-trigger-dot')).toHaveCSS('background-color', selectedColor);
     await expect(summary).toHaveText(['¥ 129.01', '1']);
-    await expect(spring.locator('.category-tab-count')).toHaveText('1');
-    await expect(page.getByRole('button', { name: '筛选夏季衣物' }).locator('.category-tab-count')).toHaveText('1');
+    await expect(tabs).toHaveText(['春', '夏', '秋', '冬']);
     await trigger.click();
     await expect(option('通勤 / 衬衫')).toBeInViewport({ ratio: 1 });
     await expect(option('确定')).toBeInViewport({ ratio: 1 });
@@ -330,6 +327,10 @@ test('衣橱排序随分类一起确认，关闭丢弃草稿，重置恢复默�
   const price = button('按价格排序');
   await expect(titles).toHaveText(original);
   await trigger.click();
+  for (const option of [rating, price]) {
+    await expect(option.locator('.category-icon-image')).toHaveCount(2);
+    await expect(option.locator('.category-icon-dot')).toHaveCount(0);
+  }
   await rating.click();
   await expect(rating).toHaveAccessibleDescription(/从高到低/);
   await expect(titles).toHaveText(original);

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
-import AppIcon from '../../components/AppIcon.uvue';
+import CategoryIcon from '../../components/CategoryIcon.uvue';
 import AttachmentField from '../../components/AttachmentField.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import FormActions from '../../components/FormActions.uvue';
@@ -117,7 +117,7 @@ async function remove() {
         <FormField compact stretch label="分类">
           <button hover-class="none" role="button" class="choice" :class="themeClass('choice')" aria-haspopup="dialog"
             aria-label="选择分类" :aria-expanded="choosing" :disabled="busy" @click="choosing = true">
-            <AppIcon :name="categoryVisual.icon" :color="categoryVisual.color" :size="20" />
+            <CategoryIcon optional :icon="category?.icon" :color="category?.color" :size="20" />
             <text class="choice-value" :class="themeClass('choice-value')" :max-lines="1">{{ categoryName }}</text>
           </button>
         </FormField>

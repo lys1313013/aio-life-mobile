@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import AdaptiveModal from '../../components/AdaptiveModal.uvue'
 import ConfirmAction from '../../components/ConfirmAction.uvue'
+import CategoryIcon from '../../components/CategoryIcon.uvue'
 import DictTypePicker from '../../components/DictTypePicker.uvue'
 import FloatingActionButton from '../../components/FloatingActionButton.uvue'
 import FormActions from '../../components/FormActions.uvue'
@@ -22,6 +23,7 @@ const admin = computed(() => !!session.token && !!session.user?.roles?.includes(
 const rows = ref<WechatRule[]>([])
 const types = ref<Awaited<ReturnType<typeof getRuleSettings>>['types']>([])
 const options = computed(() => types.value.filter(type => !type.disabled))
+const typeById = computed(() => new Map(types.value.map(type => [type.id, type])))
 const labels = computed(() => new Map(types.value.map(type => [type.id, type.dictLabel + (type.disabled ? '（已停用）' : '')])))
 const search = ref('')
 function describe(row: WechatRule) {
@@ -41,6 +43,7 @@ const visible = computed(() => rows.value.filter(row => describe(row).includes(s
 const loaded = ref(false), loading = ref(false), error = ref('')
 const modal = ref<{ close: () => void } | null>(null)
 const form = ref<WechatRule | null>(null)
+const selectedType = computed(() => typeById.value.get(form.value?.expenseTypeId || ''))
 const saving = ref(false), formError = ref(''), choosing = ref(false)
 const deleting = ref<string[]>([])
 let generation = 0, revision = 0
@@ -160,6 +163,7 @@ async function remove(id: string) {
             <view v-for="row in visible" :key="row.id" class="rule ui-row" :class="themeClass('rule')">
               <text class="keyword" :style="appTextColor()">{{ describe(row) }}</text>
               <text class="hint" :class="themeClass('hint')">→</text>
+              <CategoryIcon v-if="typeById.get(row.expenseTypeId)?.icon" optional :icon="typeById.get(row.expenseTypeId)?.icon" :color="typeById.get(row.expenseTypeId)?.color || '#1890ff'" :size="16" aria-hidden="true" />
               <text class="type-name" :class="themeClass('hint')">{{ labels.get(row.expenseTypeId) || '类型不可用' }}</text>
               <view class="actions">
                 <MobileButton icon="aio:edit-square" :label="'编辑' + describe(row)" variant="ghost" :disabled="deleting.includes(row.id)" @click="open(row)" />
@@ -181,7 +185,11 @@ async function remove(id: string) {
         <FormField v-model="form.transactionTypeKeyword" label="交易类型关键词" placeholder="例如商户消费" :disabled="saving" />
         <text class="hint" :class="themeClass('hint')">至少填写一项，每项按包含匹配，留空不限。</text>
         <FormField label="公共支出类型" kind="dialog" required :model-value="labels.get(form.expenseTypeId) || ''"
-          placeholder="请选择" :disabled="saving || !options.length" @open="choosing = true" />
+          placeholder="请选择" :disabled="saving || !options.length" @open="choosing = true">
+          <template v-if="selectedType?.icon" #dialogPrefix>
+            <CategoryIcon optional :icon="selectedType.icon" :color="selectedType.color || '#1890ff'" :size="20" aria-hidden="true" />
+          </template>
+        </FormField>
         <text v-if="!options.length" class="hint" :class="themeClass('hint')">请先在用户字典管理中启用公共支出类型</text>
         <text v-else-if="formError" class="form-error" role="alert">{{ formError }}</text>
         <template #footer>

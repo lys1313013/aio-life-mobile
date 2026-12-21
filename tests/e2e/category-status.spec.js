@@ -76,7 +76,7 @@ test('通用分类按字典推荐常用图标，搜索支持中文名称和完�
     await expect(buttons.first()).toHaveAccessibleName('选择图标 svg:ab-wheel');
     await dialog.getByRole('button', { name: '取消', exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(field).toContainText('使用颜色标记');
+    await expect(field).toContainText('无图标');
     await editor.getByRole('button', { name: '取消', exact: true }).click();
     await expect(editor).toHaveCount(0);
   }

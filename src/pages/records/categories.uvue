@@ -492,7 +492,7 @@ function cannotMove(offset: number) {
           </template>
           <view class="category-rows">
             <view v-for="item in categoryPage.filtered" :key="item.id" class="category-row" :class="{ 'category-row-dark': isDark }">
-              <CategoryIcon :icon="item.icon" :color="item.color" />
+              <CategoryIcon optional :icon="item.icon" :color="item.color" />
               <view class="category-copy">
                 <text class="category-name" :class="{ 'category-name-dark': isDark }">{{ item.dictLabel }}</text>
                 <text v-if="item.isReadonly === 1" class="secondary" :class="{ 'record-secondary-dark': isDark }">只读分类</text>

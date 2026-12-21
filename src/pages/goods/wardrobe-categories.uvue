@@ -71,7 +71,12 @@ const columns = computed(() => {
 });
 const hasChildren = computed(() => !!original.value && children.value.has(original.value.id));
 const parentOptions = computed(() => roots.value.filter(row => row.id !== original.value?.id && !deleting.value.includes(row.id)));
-const parentName = computed(() => parentOptions.value.find(row => row.id === form.value.parentId)?.name || '无');
+const selectedParent = computed(() => parentOptions.value.find(row => row.id === form.value.parentId));
+const parentName = computed(() => selectedParent.value?.name || '无');
+const parentArt = computed(() => {
+  const row = selectedParent.value;
+  return row && (row.preset || row.icon) ? categoryArt(row, isDark.value) : null;
+});
 const iconLabel = computed(() => wardrobeIcons.find(item => item.icon === form.value.icon)?.name || (form.value.icon ? '更换图标' : '无'));
 const detailArt = computed(() => categoryArt(form.value, isDark.value));
 
@@ -208,7 +213,7 @@ async function removeCategory(row: Category) {
                 :class="themeClass('category-card')" role="group" :aria-label="card.root.name">
                 <view v-for="entry in card.entries" :key="entry.row.id" class="category-entry"
                   :class="entry.row.parentId ? 'subcategory-row' : 'category-head'" @click="viewCategory(entry.row)">
-                  <view class="category-art" :class="{ 'small-art': !!entry.row.parentId }"
+                  <view v-if="entry.row.preset || entry.row.icon" class="category-art" :class="{ 'small-art': !!entry.row.parentId }"
                     :style="{ backgroundColor: entry.art.backgroundColor }" aria-hidden="true">
                     <AppIcon :name="entry.art.icon" :size="entry.row.parentId ? 20 : 28" :color="entry.art.color" />
                   </view>
@@ -264,7 +269,7 @@ async function removeCategory(row: Category) {
               <text class="category-title" :class="themeClass('choice-value')">{{ form.name }}</text>
               <MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" @click="modal = ''" />
             </view>
-            <view class="detail-row ui-row"><text class="secondary" :class="themeClass('secondary')">父分类</text><text class="detail-value" :class="themeClass('choice-value')">{{ parentName }}</text></view>
+            <view class="detail-row ui-row"><text class="secondary" :class="themeClass('secondary')">父分类</text><AppIcon v-if="parentArt" :name="parentArt.icon" :color="parentArt.color" :size="20" /><text class="detail-value" :class="themeClass('choice-value')">{{ parentName }}</text></view>
             <view class="detail-row ui-row"><text class="secondary" :class="themeClass('secondary')">排序</text><text class="detail-value" :class="themeClass('choice-value')">{{ form.sortOrder }}</text></view>
             <view class="detail-row ui-row"><text class="secondary" :class="themeClass('secondary')">来源</text><text class="detail-value" :class="themeClass('choice-value')">系统预设</text></view>
           </AdaptiveModal>
@@ -285,6 +290,7 @@ async function removeCategory(row: Category) {
                 <button hover-class="none" role="button" class="choice" :class="themeClass('choice')" aria-haspopup="dialog"
                   aria-label="选择父分类" :disabled="busy || hasChildren" :aria-disabled="busy || hasChildren"
                   @click="modal = 'parent'">
+                  <AppIcon v-if="parentArt" :name="parentArt.icon" :color="parentArt.color" :size="20" />
                   <text class="choice-value" :class="themeClass('choice-value')" :max-lines="1">{{ parentName }}</text>
                   <AppIcon v-if="!hasChildren" name="lucide:chevron-down" :size="16" />
                 </button>

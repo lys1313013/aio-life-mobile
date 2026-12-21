@@ -12,7 +12,7 @@ import ConfirmAction from '../../components/ConfirmAction.uvue';
 import AttachmentField from '../../components/AttachmentField.uvue';
 import DictTypePicker from '../../components/DictTypePicker.uvue';
 import ModalMotion from '../../components/ModalMotion.uvue';
-import AppIcon from '../../components/AppIcon.uvue';
+import CategoryIcon from '../../components/CategoryIcon.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import { deviceTypeVisual } from '../../services/icons/device-type.ts';
 import { itemRating } from '../../services/item-rating.ts';
@@ -27,10 +27,10 @@ const form = ref<any>(null), types = ref<any[]>([]), statuses = ref<any[]>([]);
 const optionsLoading = ref(false), optionsError = ref('');
 const choosingType = ref(false);
 const typeOptions = computed(() => types.value.map(item => ({
-  id: item.id, dictLabel: item.dictLabel || item.label, ...deviceTypeVisual(item.icon, item.color),
+  id: item.id, dictLabel: item.dictLabel || item.label, icon: item.icon, color: item.color,
 })));
 const selectedType = computed(() => typeOptions.value.find(item => item.id === form.value?.type));
-const typeVisual = computed(() => selectedType.value || deviceTypeVisual());
+const typeVisual = computed(() => deviceTypeVisual(selectedType.value?.icon, selectedType.value?.color));
 const typeLabel = computed(() => {
   if (selectedType.value) return selectedType.value.dictLabel;
   if (optionsLoading.value) return '加载中…';
@@ -209,7 +209,7 @@ onShow(() => {
             aria-label="选择设备类型" aria-haspopup="dialog" :aria-expanded="choosingType"
             :disabled="optionsLoading || !!optionsError || !typeOptions.length || saving || deleting"
             @click="choosingType = true">
-            <AppIcon v-if="form.type" :name="typeVisual.icon" :color="typeVisual.color" :size="20" />
+            <CategoryIcon v-if="selectedType?.icon" optional :icon="selectedType.icon" :color="selectedType.color || '#1890ff'" :size="20" />
             <text class="device-type-value" :class="themeClass('device-type-value')">{{ typeLabel }}</text>
           </button>
         </FormField>

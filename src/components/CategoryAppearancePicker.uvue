@@ -38,7 +38,7 @@ const presets = computed(() => {
   const type = Object.prototype.hasOwnProperty.call(dictIconPresets, props.dictType) ? props.dictType : 'default';
   return dictIconPresets[type];
 });
-const iconName = (icon?: string) => presets.value.find(item => item.icon === icon)?.label || icon || '使用颜色标记';
+const iconName = (icon?: string) => presets.value.find(item => item.icon === icon)?.label || icon || '无图标';
 const commonIcons = computed(() => presets.value.map(item => item.icon));
 // 普通浏览只需常用预设。首次搜索或展开时再枚举完整目录。
 const allIcons = computed(() => [...new Set([...commonIcons.value, ...Object.keys(catalog.icons)])]);
@@ -54,13 +54,13 @@ const options = computed(() => {
 </script>
 <template>
   <FormField kind="dialog" label="图标和颜色" :model-value="iconName(icon)" :disabled="disabled" :expanded="opened" @open="open">
-    <template #dialogPrefix><CategoryIcon :icon="icon" :color="color" :size="24" /></template>
+    <template v-if="icon" #dialogPrefix><CategoryIcon optional :icon="icon" :color="color" :size="24" /></template>
   </FormField>
   <ModalMotion>
     <AdaptiveModal v-if="opened" label="选择图标和颜色" :content-key="advanced ? 'custom' : 'presets'" @close="opened = false">
       <FormField label="图标" compact>
         <view class="appearance-current">
-          <CategoryIcon :icon="draftIcon" :color="draftColor" :size="28" />
+          <CategoryIcon optional :icon="draftIcon" :color="draftColor" :size="28" />
           <text class="appearance-caption" :class="{ 'appearance-caption-dark': isDark }">{{ iconName(draftIcon) }}</text>
         </view>
       </FormField>

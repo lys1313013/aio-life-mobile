@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { glyphs } from '../services/art.ts'
 import { priorities, stages, type TaskDraft } from '../../../services/task-model.ts'
 import { isRequired } from '../../../services/form-required.ts'
 import { themeClass } from '../../../services/theme.ts'
@@ -15,7 +16,7 @@ const options = computed(() => {
   const names = new Map<string, number>()
   for (const project of props.projects) names.set(project.name, (names.get(project.name) || 0) + 1)
   return props.projects.map((p, i) => ({
-    id: p.id,
+    id: p.id, color: p.color, imageSrc: glyphs.find(item => item.key === p.icon)?.src,
     name: (names.get(p.name) || 0) > 1 || p.name === '不加入项目' ? p.name + ' · ' + (i + 1) : p.name,
   }))
 })

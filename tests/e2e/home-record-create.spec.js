@@ -27,6 +27,7 @@ async function setup(page) {
         { id: '9223372036854775805', dictLabel: '俯卧撑' },
         { id: '9223372036854775804', dictLabel: '跳绳' },
         { id: '9223372036854775803', dictLabel: '正握引体向上' },
+        ...Array.from({ length: 6 }, (_, i) => ({ id: String(100 + i), dictLabel: '模拟运动' + i })),
       ] };
     }
     if ((request.method() === 'POST' && ['/api/thought', '/api/exerciseRecord'].includes(path)) ||

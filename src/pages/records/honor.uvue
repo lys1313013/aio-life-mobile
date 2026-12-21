@@ -12,6 +12,7 @@ import CategoryField from '../../components/CategoryField.uvue';
 import FormField from '../../components/FormField.uvue';
 import PageState from '../../components/PageState.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
+import CategoryIcon from '../../components/CategoryIcon.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { useAppLayout } from '../../services/app-layout.ts';
@@ -108,8 +109,9 @@ async function load(refresh = false) {
 function open(item = null) {
   openRecordEditor('/pages/records/honor-edit', { id: item?.id, record: item });
 }
+const categoryById = computed(() => new Map(categories.value.map(category => [category.id, category])));
 function categoryName(item) {
-  return categories.value.find((c) => c.id === item.categoryId)?.name || item.customCategory || '';
+  return categoryById.value.get(item.categoryId)?.name || item.customCategory || '';
 }
 </script>
 <template>
@@ -150,7 +152,10 @@ function categoryName(item) {
             role="button" :aria-label="'编辑荣誉：' + item.title" tabindex="0" @click="open(item)" @keydown.enter.self="open(item)" @keydown.space.self.prevent="open(item)">
             <view v-if="item.level || categoryName(item) || item.isTop === 1" class="honor-badges ui-row">
               <text v-if="item.level" class="honor-badge level-badge">{{ levelLabels[levels.indexOf(item.level)] || item.level }}</text>
-              <text v-if="categoryName(item)" class="honor-badge" :class="{ 'honor-badge-next': item.level }">{{ categoryName(item) }}</text>
+              <view v-if="categoryName(item)" class="honor-category" :class="{ 'honor-badge-next': item.level }">
+                <CategoryIcon optional :icon="categoryById.get(item.categoryId)?.icon" :color="categoryById.get(item.categoryId)?.color || '#1890ff'" :size="14" aria-hidden="true" />
+                <text class="honor-badge">{{ categoryName(item) }}</text>
+              </view>
               <view v-if="item.isTop === 1" :class="{ 'honor-badge-next': item.level || categoryName(item) }">
                 <AppIcon name="ant-design:star-filled" :size="14" color="#e5ad42" />
               </view>
@@ -240,6 +245,7 @@ function categoryName(item) {
 .honor-tag { margin-right: $space-detail; margin-bottom: $space-detail; }
 /* #endif */
 .honor-badges { flex-wrap: wrap; align-items: center; margin-bottom: $space-inline; }
+.honor-category { flex-direction: row; align-items: center; gap: $space-micro; max-width: 100%; }
 .honor-badge { @include type-style('badge');  color: #4177c1; background-color: rgba(74,144,226,0.12); border-radius: 4px; padding: 0 $space-detail; }
 .level-badge { color: #b77927; background-color: rgba(229,173,66,0.12); }
 .honor-issuer, .honor-content, .honor-tags { margin-top: $space-inline; }

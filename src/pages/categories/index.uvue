@@ -398,7 +398,7 @@ function privateCategory(row) {
             @keydown.enter.prevent="edit(row)"
             @keydown.space.prevent="edit(row)"
           >
-            <CategoryIcon :icon="row.icon" :color="row.color" />
+            <CategoryIcon optional :icon="row.icon" :color="row.color" />
             <AppIcon v-if="row.parentId" name="lucide:corner-down-right" :size="16" />
             <view class="category-summary">
               <text class="category-name" :class="themeClass('category-name')">{{ row.name }}</text>
@@ -502,7 +502,7 @@ function privateCategory(row) {
     >
       <view class="category-editor">
         <view class="category-preview" :class="themeClass('category-preview')">
-          <CategoryIcon :icon="form.icon" :color="form.color" :size="28" />
+          <CategoryIcon optional :icon="form.icon" :color="form.color" :size="28" />
           <text class="category-preview-name" :class="themeClass('category-preview-name')">{{ form.name || '新分类' }}</text>
         </view>
         <FormField :required="isRequired('category', 'name')" label="分类名称" display-label="名称" v-model="form.name" :disabled="saving" />
@@ -534,7 +534,7 @@ function privateCategory(row) {
         <FormField label="图标">
           <view class="category-icon-control" :class="themeClass('category-icon-control')">
             <button hover-class="none" role="button" class="category-icon-trigger" :disabled="saving" aria-label="选择分类图标" @click="openIconPicker">
-              <CategoryIcon :icon="form.icon" :color="form.color" />
+              <CategoryIcon optional :icon="form.icon" :color="form.color" />
               <text class="category-control-text" :class="themeClass('category-control-text')">{{ form.icon ? '更换图标' : '选择图标' }}</text>
               <AppIcon name="ant-design:right-outlined" :size="14" />
             </button>

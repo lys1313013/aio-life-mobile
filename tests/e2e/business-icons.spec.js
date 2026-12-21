@@ -84,8 +84,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(dialog.getByRole('button', { name: '选择图标 svg:uphill-walk', exact: true })).toBeVisible();
     await loadedImages(dialog.locator('.appearance-current .category-icon-image img'), 1);
     await dialog.getByRole('button', { name: '清除图标', exact: true }).click();
-    await expect(dialog.locator('.appearance-current')).toHaveText('使用颜色标记');
-    await expect(dialog.locator('.appearance-current .category-icon-dot')).toHaveCount(1);
+    await expect(dialog.locator('.appearance-current')).toHaveText('无图标');
+    await expect(dialog.locator('.appearance-current .category-icon')).toHaveCount(0);
     await dialog.getByRole('button', { name: '选择图标 svg:push-up', exact: true }).click();
     await expectIcon(dialog.locator('.appearance-current .category-icon-image img'), 'svg:push-up', '#5b8ff9');
     await page.screenshot({ path: testInfo.outputPath('editor.png') });

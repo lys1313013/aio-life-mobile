@@ -5,14 +5,13 @@ import DictTypePicker from './DictTypePicker.uvue'
 import FormField from './FormField.uvue'
 import ModalMotion from './ModalMotion.uvue'
 
-type CategoryItem = { id: string; icon?: string; color?: string }
+type CategoryItem = { id: string; icon?: string; imageSrc?: string; color?: string }
 type CategoryOption = CategoryItem & ({ name: string } | { dictLabel: string })
 
 const props = defineProps<{
   label: string
   displayLabel?: string
   hideLabel?: boolean
-  showSelectedIcon?: boolean
   filter?: boolean
   modelValue?: string | null
   options: (string | CategoryOption)[]
@@ -33,7 +32,7 @@ const items = computed(() => {
   const choices = props.options.map<CategoryItem & { dictLabel: string }>(option => typeof option === 'string'
     ? { id: option, dictLabel: option }
     : 'dictLabel' in option ? option
-    : { id: option.id, dictLabel: option.name, icon: option.icon, color: option.color })
+    : { id: option.id, dictLabel: option.name, icon: option.icon, imageSrc: option.imageSrc, color: option.color })
   if (props.emptyLabel) choices.unshift({ id: '', dictLabel: props.emptyLabel })
   return choices
 })
@@ -53,8 +52,8 @@ function select(id: string) {
     :required="required" :compact="compact" :stretch="stretch" :disabled="disabled" :expanded="opened" :error="error"
     :appearance="appearance" :placeholder="placeholder" @open="opened = !disabled">
     <template v-if="$slots.labelAction" #labelAction><slot name="labelAction" /></template>
-    <template v-if="showSelectedIcon && selected?.icon" #dialogPrefix>
-      <CategoryIcon :icon="selected.icon" :color="selected.color || '#1890ff'" :size="20" aria-hidden="true" />
+    <template v-if="selected?.icon || selected?.imageSrc" #dialogPrefix>
+      <CategoryIcon optional :image-src="selected.imageSrc" :icon="selected.icon" :color="selected.color || '#1890ff'" :size="20" aria-hidden="true" />
     </template>
   </FormField>
   <ModalMotion>

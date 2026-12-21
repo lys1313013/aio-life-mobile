@@ -353,7 +353,10 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     const initial = await preview.getAttribute('src');
     await trigger.click();
     await expect(picker.getByRole('button', { name: phone.dictLabel })).toHaveAttribute('aria-pressed', 'true');
-    await expect(picker.locator('.category-option .category-icon-image img')).toHaveCount(dictDetailList.length);
+    await expect(picker.locator('.category-option .category-icon-image img')).toHaveCount(dictDetailList.filter(item => item.icon).length);
+    const plain = picker.getByRole('button', { name: '其他', exact: true });
+    await expect(plain).toHaveText('其他');
+    await expect(plain.locator('.category-icon')).toHaveCount(0);
     await waitForMotion(page);
     const positions = await picker.evaluate(panel =>
       Array.from(panel.querySelectorAll('.category-option'), item => item.getBoundingClientRect().top));

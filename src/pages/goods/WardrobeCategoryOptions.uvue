@@ -8,7 +8,7 @@ import { isDark, themeClass, themePalette } from '../../services/theme.ts';
 import spacing from '../../styles/spacing.json';
 import { categoryArt, wardrobeIcons } from './services/wardrobe/category-art.ts';
 
-type Parent = { id: string; name: string; icon?: string | null };
+type Parent = { id: string; name: string; preset?: boolean; icon?: string | null };
 const props = defineProps<{ icons: boolean; selected: string; parents: Parent[] }>();
 const emit = defineEmits(['select', 'close']);
 const title = computed(() => props.icons ? '选择图标' : '选择父分类');
@@ -18,7 +18,7 @@ const searchable = computed(() => props.icons || props.parents.length > 8);
 const iconOptions = computed(() => wardrobeIcons.filter(item => item.keywords.includes(query.value)));
 const parentsShown = computed(() => props.parents
   .filter(row => row.name.toLowerCase().includes(query.value))
-  .map(row => ({ ...row, art: categoryArt(row, isDark.value) })));
+  .map(row => ({ ...row, art: row.preset || row.icon ? categoryArt(row, isDark.value) : null })));
 const height = computed(() => {
   if (props.icons) {
     const rowHeight = spacing.controlMin + spacing.modal + spacing.inline;
@@ -59,7 +59,7 @@ const height = computed(() => {
         <button v-for="row in parentsShown" :key="row.id" hover-class="none" role="button" class="option parent"
           :class="[themeClass('option'), { chosen: selected === row.id }, themeClass({ chosen: selected === row.id })]"
           :aria-label="row.name" :aria-pressed="selected === row.id" @click="emit('select', row.id)">
-          <AppIcon :name="row.art.icon" :color="row.art.color" :size="20" />
+          <AppIcon v-if="row.art" :name="row.art.icon" :color="row.art.color" :size="20" />
           <text class="value" :class="themeClass('value')">{{ row.name }}</text>
         </button>
       </view>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import CategoryIcon from '../../components/CategoryIcon.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
@@ -15,7 +16,7 @@ const emit = defineEmits(['select', 'close']);
 const modal = ref<{ close: () => void } | null>(null);
 const search = ref('');
 const query = computed(() => search.value.trim().toLowerCase());
-const allTypes = { id: '', name: '全部分类', label: '全部分类' };
+const allTypes: HouseholdType = { id: '', name: '全部分类', label: '全部分类' };
 const roots = computed(() => {
   const list = props.types.filter(item => !item.parentId);
   return props.filter ? [allTypes, ...list] : list;
@@ -85,6 +86,7 @@ function reset() {
             <button role="button" hover-class="none" class="option" :aria-label="item.name" :aria-pressed="item.id === active.id"
               :class="[themeClass('option'), { current: item.id === active.id }, themeClass({ current: item.id === active.id })]"
               @click="browse(item.id)">
+              <CategoryIcon optional :icon="item.icon" :color="item.color" :size="16" aria-hidden="true" />
               <text class="name ink" :class="themeClass('ink')" :style="item.id === active.id ? { color: themePalette().accentColor } : {}">{{ item.name }}</text>
             </button>
           </view>
@@ -99,6 +101,7 @@ function reset() {
           <button role="button" hover-class="none" class="option" :aria-label="item.label" :aria-pressed="item.id === draftId"
             :class="[themeClass('option'), { current: item.id === draftId }, themeClass({ current: item.id === draftId })]"
             @click="select(item.id)">
+            <CategoryIcon optional :icon="item.icon" :color="item.color" :size="16" aria-hidden="true" />
             <text class="name ink" :class="themeClass('ink')" :style="item.id === draftId ? { color: themePalette().accentColor } : {}">{{ query ? item.label : item.name }}</text>
           </button>
         </view>
@@ -135,6 +138,7 @@ function reset() {
 .option {
   display: flex;
   flex-grow: 1;
+  gap: $space-micro;
   flex-direction: row;
   align-items: center;
   justify-content: center;

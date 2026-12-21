@@ -46,7 +46,7 @@ function selectType(id: string) {
         :disabled="saving || loading || retryTypes" @click="choosing = true">
         <LoadingIndicator v-if="loading" compact label="正在加载运动类型" />
         <template v-else>
-          <CategoryIcon :icon="selected?.icon || 'lucide:dumbbell'" :color="selected?.color || '#1890ff'" :size="24" />
+          <CategoryIcon v-if="selected?.icon" optional :icon="selected.icon" :color="selected?.color || '#1890ff'" :size="24" />
           <text class="exercise-type-value" :class="{ 'exercise-type-text-dark': isDark }">{{ selected?.dictLabel || form.exerciseTypeId || '请选择' }}</text>
           <AppIcon name="ant-design:down-outlined" :size="12" />
         </template>
@@ -68,7 +68,7 @@ function selectType(id: string) {
     </FormActions>
   </AdaptiveModal>
   <ModalMotion>
-    <DictTypePicker v-if="choosing" label="运动" fallback-icon="lucide:dumbbell" :types="types" :selected-id="form.exerciseTypeId"
+    <DictTypePicker v-if="choosing" label="运动" :types="types" :selected-id="form.exerciseTypeId"
       @select="selectType" @close="choosing = false" />
   </ModalMotion>
   <!-- #ifdef WEB -->

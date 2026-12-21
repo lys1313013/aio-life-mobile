@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { localIcon } from '../services/icons/catalog.ts'
 import { iconSource } from '../services/icon-source.ts'
-const props = defineProps<{ icon?: string; color?: string; size?: number; strokeWidth?: number; filled?: boolean }>()
+const props = defineProps<{ icon?: string; imageSrc?: string; optional?: boolean; color?: string; size?: number; strokeWidth?: number; filled?: boolean }>()
 const color = computed(() =>
   /^#[\da-f]{3,8}$/i.test(props.color || '') ? props.color : '#94a3b8',
 )
@@ -34,11 +34,18 @@ const source = computed(() => {
 </script>
 <template>
   <view
+    v-if="imageSrc || source || !optional"
     class="category-icon"
     :style="{ width: (size || 24) + 'px', height: (size || 24) + 'px' }"
   >
     <image
-      v-if="source"
+      v-if="imageSrc"
+      class="category-icon-image"
+      :style="{ width: (size || 24) + 'px', height: (size || 24) + 'px', backgroundColor: color, borderRadius: '4px' }"
+      :src="imageSrc" mode="aspectFit"
+    />
+    <image
+      v-else-if="source"
       class="category-icon-image"
       :style="{ width: (size || 24) + 'px', height: (size || 24) + 'px' }"
       :src="source"

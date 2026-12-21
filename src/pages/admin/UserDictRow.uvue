@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue';
 import AppIcon from '../../components/AppIcon.uvue';
+import { localIcon } from '../../services/icons/catalog.ts';
 import CategoryIcon from '../../components/CategoryIcon.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
@@ -113,7 +114,7 @@ function revealWithKeyboard() { if (!props.disabled && editable.value) emit('rev
       @click="activate" @keydown.enter.self.prevent="activate" @keydown.space.self.prevent="activate"
       @keydown.up.self.prevent="emit('keyboard', -1)" @keydown.down.self.prevent="emit('keyboard', 1)"
       @keydown.delete.self.prevent="revealWithKeyboard" @keydown.esc="emit('close')">
-      <view class="user-dict-icon" :style="{ backgroundColor: color + (isDark ? '24' : '12') }"><CategoryIcon :icon="row.icon" :color="row.color" :size="26" /></view>
+      <view v-if="row.icon && localIcon(row.icon)" class="user-dict-icon" :style="{ backgroundColor: color + (isDark ? '24' : '12') }"><CategoryIcon :icon="row.icon" :color="row.color" :size="26" /></view>
       <view class="user-dict-copy">
         <view class="user-dict-title-row"><text class="user-dict-title">{{ row.dictLabel || '未命名' }}</text><AppIcon v-if="row.isReadonly === 1" name="ant-design:lock-outlined" :size="14" :color="isDark ? '#a9b0ba' : '#7a8596'" /></view>
         <text class="user-dict-rank" :class="{ 'user-dict-muted-dark': isDark }">排序 {{ row.sortOrder ?? '—' }}</text>
