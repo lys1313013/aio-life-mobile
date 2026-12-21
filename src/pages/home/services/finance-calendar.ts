@@ -7,7 +7,7 @@ export type FinanceMetric = 'income' | 'expense' | 'balance'
 export type Granularity = 'day' | 'week' | 'month' | 'year'
 export type CalendarBucket = { key: string; label: string; startDate: string | null; endDate: string | null; amount: number; future: boolean; income?: number; expense?: number; balance?: number }
 export type FinanceCalendar = { granularity: Granularity; date: string | null; today: string; amount: number; buckets: CalendarBucket[]; refreshInterval: number; income?: number; expense?: number; balance?: number }
-export const calendarModes = [{ key: 'day', label: '日' }, { key: 'week', label: '周' }, { key: 'month', label: '月' }, { key: 'year', label: '年' }]
+export const calendarModes: { key: Granularity; label: string }[] = [{ key: 'day', label: '日' }, { key: 'week', label: '周' }, { key: 'month', label: '月' }, { key: 'year', label: '年' }]
 export function modesFor(kind: FinanceKind) { return calendarModes.filter(mode => kind === 'expense' || mode.key !== 'day') }
 export function chinaDay(now = new Date()) { return new Date(now.getTime() + 8 * 3600000).toISOString().slice(0, 10) }
 const storageKey = (kind, owner) => 'aio-life-mobile:home:' + kind + ':granularity:' + owner
@@ -21,7 +21,9 @@ export function saveCalendarMode(kind: FinanceKind, owner: string, mode: Granula
   try { storage.setStorageSync(storageKey(kind, owner), mode) } catch { /* 存储受限时本次切换仍可使用。 */ }
 }
 export function calendarScope(kind: FinanceKind, granularity: Granularity, cursor = '', today = chinaDay()) {
-  const date = granularity === 'year' ? null : (cursor || today).slice(0, granularity === 'month' ? 4 : 7)
+  // 年份选择器只返回 yyyy。切回周或日时与年份箭头一致，从该年一月开始。
+  const anchor = cursor.length === 4 ? cursor + '-01' : cursor || today
+  const date = granularity === 'year' ? null : anchor.slice(0, granularity === 'month' ? 4 : 7)
   return { kind, key: kind + ':' + granularity + ':' + (date || ''), granularity, date, path: '/home/sections/' + kind + '/calendar?granularity=' + granularity + (date ? '&date=' + date : '') }
 }
 export function readCalendar(raw: any, scope): FinanceCalendar {
@@ -51,6 +53,9 @@ export function calendarPlaceholder(scope, today = chinaDay()): FinanceCalendar 
     for (let index = 0; index < 12; index++) push(new Date(Date.UTC(year, index, 1)), new Date(Date.UTC(year, index + 1, 1)), (index + 1) + '月')
   } else push(new Date(Date.UTC(year, 0, 1)), new Date(Date.UTC(year + 1, 0, 1)), year + '年')
   return { granularity, date, today, amount: 0, income: 0, expense: 0, balance: 0, buckets, refreshInterval: 300 }
+}
+export function isEmptyFuture(bucket: CalendarBucket) {
+  return bucket.future && !bucket.amount && !bucket.income && !bucket.expense
 }
 export function calendarMoney(amount: number, compact = false) {
   // 显式格式化，适配小程序运行时的 Intl 支持。

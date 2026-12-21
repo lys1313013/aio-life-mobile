@@ -9,8 +9,55 @@ async function source(name) {
 }
 const { modesFor, readCalendarMode, saveCalendarMode, calendarScope, calendarPlaceholder, calendarMoney, calendarWeekLabel, moveCalendarDate, readCalendar, detailQuery, detailState, createDetailsController, calendarDetailsUrl, readCalendarDetailsRoute } = await source('finance-calendar')
 const { summaryState, createSummaryController } = await source('summary-cards')
+const { calendarDrag } = await source('calendar-swipe')
 const gate = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { resolve, promise } }
 const tick = () => new Promise(resolve => setImmediate(resolve))
+const point = (clientX, clientY = 0) => ({ clientX, clientY })
+test('日历内容等距跟手，短拖停住回位，快甩只切一档，反向收手可取消', () => {
+  let time = 0
+  const start = () => calendarDrag(point(180), 1, 3, 360, -1, () => time)
+  let drag = start()
+  time += 40
+  assert.equal(drag.move(point(144)), 1.1)
+  assert.equal(drag.release(point(144)), 2)
+  time += 120
+  assert.equal(drag.release(point(144)), 1)
+  drag = start()
+  time += 140
+  assert.equal(drag.move(point(0)), 1.5)
+  time += 40
+  drag.move(point(60))
+  assert.equal(drag.release(point(60)), 1)
+  drag = start()
+  time += 30
+  drag.move(point(10))
+  time += 30
+  drag.move(point(57))
+  assert.equal(drag.release(point(57)), 1)
+  drag = start()
+  time += 200
+  drag.move(point(-400))
+  assert.equal(drag.release(point(-400)), 2)
+  drag = start()
+  time += 40
+  assert.equal(drag.move(point(170, 40)), null)
+  assert.equal(drag.move(point(0, 45)), null)
+  assert.equal(drag.release(point(0, 45)), 1)
+})
+test('滑块可跨档拖选，内容首尾弹性限位，反向拖回可继续切换', () => {
+  const tabs = calendarDrag(point(10), 0, 3, 46, 0)
+  assert.equal(tabs.move(point(102)), 2)
+  assert.equal(tabs.release(point(102)), 2)
+  const first = calendarDrag(point(0), 0, 2, 360)
+  const near = first.move(point(80)), far = first.move(point(160))
+  assert.ok(near < 0 && far < near && far > near * 2 && far > -0.125)
+  assert.equal(first.release(point(160)), 0)
+  first.move(point(-155))
+  assert.equal(first.release(point(-155)), 1)
+  const last = calendarDrag(point(300), 2, 2, 360)
+  assert.ok(last.move(point(100)) > 2)
+  assert.equal(last.release(point(100)), 2)
+})
 test('收支粒度按账号和业务隔离，收入默认周且拒绝旧存储的日', () => {
   const values = new Map(), storage = { getStorageSync: key => values.get(key), setStorageSync: (key, value) => values.set(key, value) }
   assert.deepEqual(modesFor('income').map(row => row.key), ['week', 'month', 'year'])
@@ -32,6 +79,8 @@ test('日历覆盖闰月、六行月和跨年切换，千位金额完整显示',
   assert.equal(calendarWeekLabel(january[0]), '12.29 ～ 01.04')
   assert.equal(moveCalendarDate('2026-01', 'week', -1), '2025-12-01')
   assert.equal(moveCalendarDate('2026', 'month', -1), '2025-01-01')
+  assert.equal(calendarScope('expense', 'day', '2025').date, '2025-01')
+  assert.equal(calendarScope('income', 'week', '2025').date, '2025-01')
   assert.equal(calendarScope('income', 'year', '2026-01').date, null)
   assert.equal(calendarMoney(1234.56, true), '1234.56')
   assert.equal(calendarMoney(2563, true), '2563')
@@ -57,6 +106,32 @@ test('共用摘要控制器隔离日历范围慢响应并在失败时保留旧�
   assert.equal(state.data.granularity, 'month'); assert.equal(state.data.date, '2026')
   fail = true; scope = calendarScope('income', 'year'); controller.invalidate(); await controller.refresh()
   assert.equal(state.data.granularity, 'month'); assert.equal(state.error, 'offline')
+})
+test('滑动预览只读匹配的有效缓存，写入、锁定和切换账号后均不展示旧金额', async () => {
+  const state = summaryState(), week = calendarScope('expense', 'week', '2026-09')
+  let revision = 1, active = true, calls = 0, scope = week
+  const controller = createSummaryController('expense', state, {
+    active: () => active, revision: () => revision, access: async () => ({ available: true }),
+    query: () => scope, read: readCalendar, fetch: async () => { calls++; return { ...calendarPlaceholder(scope), amount: calls } },
+  })
+  await controller.refresh()
+  scope = calendarScope('expense', 'month', '2026')
+  await controller.refresh()
+  assert.equal(controller.preview(week).amount, 1)
+  assert.equal(controller.preview(calendarScope('expense', 'week', '2026-08')), null)
+  active = false
+  assert.equal(controller.preview(week), null)
+  active = true; state.locked = true
+  assert.equal(controller.preview(week), null)
+  state.locked = false; revision++
+  assert.equal(controller.preview(week), null)
+  assert.equal(calls, 2)
+  await controller.refresh()
+  assert.equal(controller.preview(scope).amount, 3)
+  controller.invalidate(true)
+  await controller.refresh()
+  assert.equal(controller.preview(scope).amount, 4)
+  assert.equal(controller.preview(week), null)
 })
 test('明细触底去重、原页失败重试、末页停止与关闭后的响应隔离', async () => {
   const state = detailState(); let active = true, fail = true, calls = [], delayed = null

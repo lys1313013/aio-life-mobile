@@ -1,0 +1,100 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { isDark } from '../../services/theme.ts'
+import { calendarMoney, calendarPeriod, calendarWeekLabel, isEmptyFuture } from './services/finance-calendar.ts'
+import type { CalendarBucket, FinanceCalendar, FinanceMetric } from './services/finance-calendar.ts'
+
+const props = defineProps<{
+  display: FinanceCalendar; title: string; color: string; metric: FinanceMetric | 'amount'
+  initial: boolean; disabled: boolean; compact: boolean
+}>()
+const emit = defineEmits<{ detail: [bucket: CalendarBucket] }>()
+const weekdays = ['一', '二', '三', '四', '五', '六', '日']
+const day = computed(() => props.display.granularity === 'day')
+const week = computed(() => props.display.granularity === 'week')
+const year = computed(() => props.display.granularity === 'year')
+const slotSurface = computed(() => {
+  if (!props.initial && !week.value) return ''
+  return isDark.value ? 'calendar-slot-muted-dark' : 'calendar-slot-muted'
+})
+// 只在切换数据或指标时计算一次颜色、金额和读屏文案，拖动中只移动外层轨道。
+const rows = computed(() => {
+  const data = props.display, columns = day.value ? 7 : 3
+  const blank = day.value ? (new Date(data.date + '-01T00:00:00Z').getUTCDay() + 6) % 7 : 0
+  const rgb = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(props.color || '#d27858')
+    ?.slice(1).map(part => parseInt(part, 16)).join(',')
+  const values = data.buckets.map(bucket => bucket[props.metric] ?? 0)
+  const maximum = Math.max(1, ...values.map(Math.abs))
+  const items = data.buckets.map((bucket, index) => {
+    const value = values[index]
+    const amount = props.initial ? ' ' : value ? calendarMoney(value, day.value) : '—'
+    const label = week.value ? calendarWeekLabel(bucket) : bucket.label
+    const period = week.value ? label : calendarPeriod(bucket)
+    const heat = !props.initial && rgb && value ? { backgroundColor: 'rgba(' + rgb + ',' + (0.08 + Math.abs(value) / maximum * 0.24) + ')' } : {}
+    return {
+      bucket, label, amount, heat, future: isEmptyFuture(bucket), long: amount.length > (day.value ? 6 : 12),
+      description: props.initial ? period : period + '，' + calendarMoney(value) + '，查看' + props.title + '明细',
+    }
+  })
+  const cells: (typeof items[number] | null)[] = [...Array(blank).fill(null), ...items]
+  while (cells.length % columns) cells.push(null)
+  return Array.from({ length: cells.length / columns }, (_, i) => cells.slice(i * columns, (i + 1) * columns))
+})
+</script>
+<template>
+  <view class="calendar-page">
+    <view v-if="day" class="calendar-weekdays">
+      <text v-for="label in weekdays" :key="label" class="calendar-weekday" :class="{ 'calendar-muted-dark': isDark }">{{ label }}</text>
+    </view>
+    <scroll-view direction="vertical" :scroll-y="year" enhanced :show-scrollbar="false" class="calendar-scroll">
+      <view class="calendar-grid" :class="{ 'calendar-grid-year': year }">
+        <view v-for="(row, rowIndex) in rows" :key="rowIndex" class="calendar-row"
+          :class="{ 'calendar-row-last': rowIndex === rows.length - 1, 'calendar-row-compact': week || year }">
+          <view v-for="(cell, index) in row" :key="cell ? cell.bucket.key : 'blank-' + index" class="calendar-slot"
+            :class="[cell ? slotSurface : '', { 'calendar-slot-last': index === row.length - 1, 'calendar-slot-future': cell && cell.future }]"
+            :style="cell ? cell.heat : {}">
+            <button v-if="cell" hover-class="none" role="button" class="calendar-cell" :class="{ 'calendar-cell-week': week }"
+              :disabled="initial || disabled || cell.future" :aria-label="cell.description" @click.stop="emit('detail', cell.bucket)">
+              <text class="calendar-cell-label"
+                :class="{ 'calendar-muted-dark': isDark, 'calendar-cell-label-day': day, 'calendar-cell-label-compact': compact }">{{ cell.label }}</text>
+              <text class="calendar-amount"
+                :class="{ 'calendar-text-dark': isDark, 'calendar-amount-day': day || compact, 'calendar-amount-long': cell.long }">{{ cell.amount }}</text>
+            </button>
+          </view>
+        </view>
+      </view>
+    </scroll-view>
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/spacing-tokens' as *;
+.calendar-page { width: 100%; height: 100%; }
+.calendar-weekdays { flex-direction: row; flex-shrink: 0; }
+.calendar-weekday { flex: 1; text-align: center; @include type-style('chart-label'); color: #71717a; }
+.calendar-scroll { flex: 1; min-height: 0; height: 100%; }
+.calendar-grid { height: 100%; flex: 1; }
+.calendar-grid-year { height: auto; flex: none; }
+.calendar-row { flex: 1; min-height: 0; flex-direction: row; margin-bottom: $space-micro; }
+.calendar-row-compact { height: 40px; flex: none; margin-bottom: $space-inline; }
+.calendar-row-last { margin-bottom: 0; }
+.calendar-slot { flex: 1; min-width: 0; margin-right: $space-micro; }
+.calendar-slot-last { margin-right: 0; }
+.calendar-slot-muted { background-color: #f4f4f5; }
+.calendar-slot-muted-dark { background-color: #292b30; }
+.calendar-slot-future { opacity: 0.4; }
+.calendar-slot, .calendar-cell { border-radius: 6px; }
+/* 格子底色由外层绘制，避免内置按钮的禁用背景盖住它。 */
+.calendar-cell { display: flex; flex-direction: column; flex: 1; min-width: 0; width: 100%; height: 100%; padding: 0; margin: 0; border: 0; align-items: center; justify-content: center; @include button-background(transparent); }
+.calendar-cell-week { gap: $space-micro; }
+.calendar-cell-label { @include type-style('caption'); color: #71717a; }
+.calendar-cell-label-compact { @include type-style('chart-label'); }
+.calendar-cell-label-day { @include type-style('chart-detail'); }
+.calendar-amount { @include type-style('caption'); color: #27272a; }
+.calendar-amount-day { @include type-style('chart-label'); }
+.calendar-amount-long { @include type-style('chart-detail'); }
+.calendar-text-dark { color: #ececf0; }
+.calendar-muted-dark { color: #a1a1aa; }
+.calendar-cell { @include borderless-button; }
+</style>

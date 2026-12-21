@@ -3,6 +3,8 @@ import CalendarPicker from '../../components/CalendarPicker.uvue';
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import DashboardSection from '../../components/DashboardSection.uvue'
 import AppIcon from '../../components/AppIcon.uvue'
+import FinanceCalendarGrid from './FinanceCalendarGrid.uvue'
+import { useCalendarPager } from './services/use-calendar-pager.ts'
 import LoadingIndicator from '../../components/LoadingIndicator.uvue'
 import { fetchUser, request } from '../../services/api.ts'
 import { session } from '../../services/session.ts'
@@ -15,8 +17,9 @@ import { lockedMenuPaths, matchesNativeMenu } from '../../services/life-catalog.
 import { isMenuUnlocked } from '../../services/secondary-lock.ts'
 import { unlockHomeCard } from './services/card-unlock.ts'
 import { createHomeRefreshScheduler } from './services/refresh-scheduler.ts'
+import { useHomeActivation } from './services/home-activation.ts'
 import { createSummaryController, summaryCards, summaryState } from './services/summary-cards.ts'
-import { calendarMoney, calendarPlaceholder, calendarScope, chinaDay, modesFor, moveCalendarDate, readCalendar, readCalendarMode, saveCalendarMode, calendarPeriod, calendarWeekLabel, calendarDetailsUrl } from './services/finance-calendar.ts'
+import { calendarMoney, calendarPlaceholder, calendarScope, chinaDay, modesFor, moveCalendarDate, readCalendar, readCalendarMode, saveCalendarMode, isEmptyFuture, calendarDetailsUrl } from './services/finance-calendar.ts'
 import type { CalendarBucket, FinanceKind, FinanceMetric, Granularity } from './services/finance-calendar.ts'
 const props = defineProps<{ kind: FinanceKind; active: boolean; preparing?: boolean; height?: number; refreshDisabled?: boolean; page?: boolean }>()
 const emit = defineEmits(['visibility'])
@@ -28,35 +31,28 @@ const owner = computed(() => String(session.user?.id || ''))
 const mode = ref<Granularity>(readCalendarMode(props.kind, owner.value, storage))
 const metric = ref<FinanceMetric>('balance')
 const metrics = [{ key: 'income', label: '收入' }, { key: 'expense', label: '支出' }, { key: 'balance', label: '结余' }]
-function amount(bucket) { return props.kind === 'finance' ? bucket[metric.value] || 0 : bucket.amount }
 const cursor = ref('')
 const visual = computed(() => menuVisuals.visual('section.' + props.kind))
-const modes = modesFor(props.kind), weekdays = ['一', '二', '三', '四', '五', '六', '日']
+const modes = modesFor(props.kind)
+const tabs = ref<any>(null)
 const query = () => calendarScope(props.kind, mode.value, cursor.value)
 const display = computed(() => state.data || calendarPlaceholder(query()))
 const titleDate = computed(() => { const date = display.value.date || ''; return display.value.granularity === 'month' ? date + '年' : date.slice(0, 4) + '年' + Number(date.slice(5)) + '月' })
 const initial = computed(() => !state.data)
-const showLoading = computed(() => state.loading || (props.preparing && initial.value && !state.error && !state.locked))
-const slotSurface = computed(() => {
-  if (!initial.value && display.value.granularity !== 'week') return ''
-  return isDark.value ? 'calendar-slot-muted-dark' : 'calendar-slot-muted'
+const showLoading = computed(() => state.loading || ((props.preparing || props.active) && initial.value && !state.error && !state.locked))
+// 切换粒度未完成或失败时，日期操作仍按用户看到的年月处理。
+const navigation = computed(() => mode.value === display.value.granularity ? query() : display.value)
+const canNext = computed(() => navigation.value.date && navigation.value.date < chinaDay().slice(0, navigation.value.granularity === 'month' ? 4 : 7))
+const canPrevious = computed(() => (navigation.value.date || '') > (navigation.value.granularity === 'month' ? '1000' : '1000-01'))
+const years = computed(() => {
+  const todayYear = Number(chinaDay().slice(0, 4))
+  const selectedYear = Number(navigation.value.date?.slice(0, 4)) || todayYear
+  return Array.from({ length: Math.max(11, todayYear - selectedYear + 1) }, (_, index) => String(todayYear - index))
 })
-const rows = computed(() => {
-  const data = display.value, columns = data.granularity === 'day' ? 7 : 3
-  const blank = data.granularity === 'day' ? (new Date(data.date + '-01T00:00:00Z').getUTCDay() + 6) % 7 : 0
-  const cells = [...Array(blank).fill(null), ...data.buckets], result = []
-  while (cells.length % columns) cells.push(null)
-  for (let index = 0; index < cells.length; index += columns) result.push(cells.slice(index, index + columns))
-  return result
-})
-const maximum = computed(() => Math.max(1, ...display.value.buckets.map(row => Math.abs(amount(row)))))
-const canNext = computed(() => query().date && query().date < chinaDay().slice(0, mode.value === 'month' ? 4 : 7))
-const canPrevious = computed(() => Number(query().date?.slice(0, 4)) > 1000)
-const years = computed(() => Array.from({ length: Math.max(11, Number(chinaDay().slice(0, 4)) - Number(query().date?.slice(0, 4) || chinaDay().slice(0, 4)) + 1) }, (_, index) => String(Number(chinaDay().slice(0, 4)) - index)))
 function selectYear(index: number) {
   const year = years.value[index]
   if (!year || year === display.value.date || display.value.granularity !== 'month') return
-  if (props.active && state.available && !props.refreshDisabled && !state.locked) pickDate(year)
+  pickDate(year)
 }
 const scheduler = createHomeRefreshScheduler()
 const fetch = path => request(path, 'GET', null, true, null, true)
@@ -70,6 +66,23 @@ async function access() {
   return { available: config.access.every(route => candidates.some(row => matchesNativeMenu(route, row.path))), locked: !!route, unlockRoute: route }
 }
 const controller = createSummaryController(props.kind, state, { active: () => props.active && !!session.token, revision: () => homeDataRevision(props.kind), access, fetch, query, read: readCalendar })
+const current = computed(() => modes.findIndex(item => item.key === display.value.granularity))
+const enabled = () => props.active && !props.refreshDisabled && state.available && !state.locked
+const { viewport, phase, pages, stride, highlight, trackStyle, indicatorStyle, start, move: drag, end, cancel, finish, reset, tap, ignoreClick } = useCalendarPager({
+  count: modes.length, current: () => current.value, enabled, loading: () => state.loading,
+  select: index => selectMode(modes[index].key),
+})
+// 静止时仅挂载当前页。未请求过的粒度预览日期骨架，不能把缺失的金额当作零。
+const panes = computed(() => pages.value.map(index => {
+  const key = modes[index].key
+  const active = index === current.value
+  const left = (index - pages.value[0]) * stride.value + 'px'
+  if (active) return { left, key, active, data: display.value, initial: initial.value }
+  const scope = calendarScope(props.kind, key, cursor.value)
+  const data = controller.preview(scope)
+  return { left, key, active, data: data || calendarPlaceholder(scope), initial: !data }
+}))
+watch([owner, () => session.token, cursor], reset, { flush: 'sync' })
 function checkAccess() {
   const access = cachedMenuAccess(), route = access ? lockedRoute(access) : config.route
   if (route && state.data) { controller.invalidate(true); state.locked = true; state.unlockRoute = route; scheduler.clear() }
@@ -81,38 +94,53 @@ async function refresh(force = true) {
 }
 function changeScope() { controller.invalidate(); scheduler.pause(); void refresh(false) }
 function selectMode(value: Granularity) {
-  if (!props.active || props.refreshDisabled || state.locked) return
+  if (!enabled()) return
   if (mode.value === value) { if (state.error) void refresh(); return }
   mode.value = value; saveCalendarMode(props.kind, owner.value, value, storage); changeScope()
 }
-function move(delta: number) {
-  if (props.refreshDisabled || state.locked || (delta > 0 ? !canNext.value : !canPrevious.value)) return
-  cursor.value = moveCalendarDate(query().date || chinaDay(), mode.value, delta); changeScope()
+function syncTabFocus(index: number) {
+  // #ifdef WEB
+  const element = tabs.value?.$el || tabs.value
+  if (element?.contains(document.activeElement)) element.querySelectorAll('.calendar-tab')[index]?.focus({ preventScroll: true })
+  // #endif
 }
-function pickDate(value: string) { cursor.value = value; changeScope() }
+watch(current, syncTabFocus, { flush: 'post' })
+function tabKey(event, index: number) {
+  const next = event.key === 'ArrowLeft' ? index - 1 : event.key === 'ArrowRight' ? index + 1
+    : event.key === 'Home' ? 0 : event.key === 'End' ? modes.length - 1 : -1
+  if (!enabled() || !modes[next]) return
+  event.preventDefault?.()
+  reset()
+  selectMode(modes[next].key)
+  syncTabFocus(next)
+}
+function move(delta: number) {
+  const { date, granularity } = navigation.value
+  if (!date || (delta > 0 ? !canNext.value : !canPrevious.value)) return
+  pickDate(moveCalendarDate(date, granularity, delta))
+}
+function pickDate(value: string) {
+  if (!enabled()) return
+  const shown = display.value.granularity
+  cursor.value = value
+  if (shown !== mode.value) selectMode(shown)
+  else changeScope()
+}
 function unlockCard() {
   return unlockHomeCard([...(props.page ? [] : ['/pages/home/index']), ...config.access], () => refresh(), () => props.active && !props.refreshDisabled && state.available)
 }
 function navigate() { if (props.active && !props.refreshDisabled) uni.navigateTo({ url: config.route }) }
-function isEmptyFuture(bucket: CalendarBucket) {
-  return bucket.future && !bucket.amount && !bucket.income && !bucket.expense
-}
 function openDetail(bucket: CalendarBucket) {
-  if (!props.active || initial.value || state.loading || state.locked || props.refreshDisabled || isEmptyFuture(bucket)) return
+  if (!enabled() || initial.value || state.loading || state.error || phase.value !== 'idle' || ignoreClick() || isEmptyFuture(bucket)) return
   uni.navigateTo({ url: calendarDetailsUrl(props.kind, display.value, bucket, metric.value === 'income' ? 'income' : 'expense') })
 }
-function heat(bucket: CalendarBucket | null) {
-  // 月历对齐星期时会补空格。Vapor 的动态样式需要对象，undefined 会中断渲染。
-  const value = bucket && !initial.value ? amount(bucket) : 0
-  if (!value) return {}
-  const hex = visual.value.iconColor || '#d27858', match = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(hex)
-  return match ? { backgroundColor: 'rgba(' + match.slice(1).map(part => parseInt(part, 16)).join(',') + ',' + (0.08 + Math.abs(value) / maximum.value * 0.24) + ')' } : {}
-}
-watch(() => props.active, active => { if (active) { checkAccess(); void refresh(false) } else { scheduler.pause(); controller.invalidate() } }, { immediate: true })
+const activate = useHomeActivation('section.' + props.kind, () => refresh(false),
+  () => state.available && !!state.data && !state.error && !state.locked)
+watch(() => props.active, active => { if (active) { checkAccess(); activate() } else { scheduler.pause(); controller.invalidate() } }, { immediate: true })
 watch(() => props.preparing, value => { if (value) checkAccess() })
 const stopChanges = onHomeDataChange(keys => { if (keys.includes(props.kind) && props.active) void refresh(false) })
 watch(() => session.token, () => { cursor.value = ''; scheduler.clear(); controller.invalidate(true) }, { flush: 'sync' })
-watch(owner, () => { cursor.value = ''; mode.value = readCalendarMode(props.kind, owner.value, storage); controller.invalidate(true); if (props.active) void refresh(false) }, { flush: 'sync' })
+watch(owner, () => { cursor.value = ''; mode.value = readCalendarMode(props.kind, owner.value, storage); controller.invalidate(true); if (props.active) activate() }, { flush: 'sync' })
 watch(() => state.available, available => emit('visibility', available), { immediate: true })
 onUnmounted(() => { stopChanges(); scheduler.clear(); controller.invalidate() })
 defineExpose({ refresh, checkAccess, loading: computed(() => state.loading), error: computed(() => state.error) })
@@ -120,7 +148,18 @@ defineExpose({ refresh, checkAccess, loading: computed(() => state.loading), err
 <template>
   <view v-if="state.available" class="finance-calendar" :class="{ 'finance-calendar-dark': isDark }" :aria-label="config.title + '首页卡片'" :aria-busy="showLoading">
     <DashboardSection :title="config.title" :icon="visual.icon" :icon-color="visual.iconColor" :height="height || (page ? 420 : 280)" :locked="state.locked" :refresh-disabled="refreshDisabled" :navigable="!page" @navigate="navigate" @unlock="unlockCard" @refresh="refresh()">
-      <template #actions><view class="calendar-tabs" :class="{ 'calendar-tabs-dark': isDark }" role="group" :aria-label="config.title + '统计粒度'"><button hover-class="none" role="button" v-for="item in modes" :key="item.key" class="calendar-tab" :disabled="refreshDisabled || state.locked" :aria-label="config.title + '：' + item.label" :aria-pressed="display.granularity === item.key" @click.stop="selectMode(item.key)"><view class="calendar-tab-surface" :class="{ 'calendar-tab-selected': display.granularity === item.key, 'calendar-tab-selected-dark': isDark && display.granularity === item.key }"><text class="calendar-tab-label" :class="{ 'calendar-tab-label-dark': isDark, 'calendar-tab-label-selected': display.granularity === item.key, 'calendar-tab-label-selected-dark': isDark && display.granularity === item.key }">{{ item.label }}</text></view></button></view></template>
+      <template #actions>
+        <view ref="tabs" class="calendar-tabs" :class="{ 'calendar-tabs-dark': isDark }" role="group" :aria-label="config.title + '统计粒度'"
+          @touchmove="drag" @touchend="end" @touchcancel="cancel">
+          <view class="calendar-tab-selected" :class="{ 'calendar-tab-selected-dark': isDark }" :style="indicatorStyle" aria-hidden="true" />
+          <button v-for="(item, index) in modes" :key="item.key" class="calendar-tab" hover-class="none" role="button"
+            :disabled="!enabled()" :tabindex="enabled() ? 0 : -1" :aria-label="config.title + '：' + item.label" :aria-pressed="current === index"
+            @touchstart="start($event, index)" @mousedown.stop="start($event, index)" @click.stop="tap(index)"
+            @keydown="tabKey($event, index)" @keydown.enter.prevent="tap(index)" @keydown.space.prevent="tap(index)">
+            <text class="calendar-tab-label" :class="{ 'calendar-tab-label-dark': isDark, 'calendar-tab-label-selected': highlight === index, 'calendar-tab-label-selected-dark': isDark && highlight === index }">{{ item.label }}</text>
+          </button>
+        </view>
+      </template>
       <view class="calendar-content">
         <view class="calendar-toolbar">
           <view v-if="display.granularity !== 'year'" class="calendar-date-controls">
@@ -135,28 +174,18 @@ defineExpose({ refresh, checkAccess, loading: computed(() => state.loading), err
           <text v-if="kind !== 'finance'" class="calendar-total" :class="{ 'calendar-text-dark': isDark }" aria-label="范围合计">{{ initial ? '—' : calendarMoney(display.amount) }}</text>
         </view>
         <view v-if="kind === 'finance'" class="calendar-metrics" role="group" aria-label="收支指标"><button hover-class="none" v-for="item in metrics" :key="item.key" role="button" class="calendar-metric" :class="{ 'calendar-metric-selected': metric === item.key, 'calendar-metric-selected-dark': isDark && metric === item.key }" :aria-label="'查看' + item.label" :aria-pressed="metric === item.key" @click.stop="metric = item.key"><text class="calendar-metric-label" :class="{ 'calendar-muted-dark': isDark }">{{ item.label }}</text><text class="calendar-metric-value" :class="{ 'calendar-text-dark': isDark }">{{ initial ? '—' : calendarMoney(display[item.key]) }}</text></button></view>
-        <view class="calendar-chart">
-          <view v-if="display.granularity === 'day'" class="calendar-weekdays"><text v-for="day in weekdays" :key="day" class="calendar-weekday" :class="{ 'calendar-muted-dark': isDark }">{{ day }}</text></view>
-          <scroll-view direction="vertical" :scroll-y="display.granularity === 'year'" enhanced :show-scrollbar="false" class="calendar-scroll">
-            <view class="calendar-grid" :class="{ 'calendar-grid-year': display.granularity === 'year' }">
-              <view v-for="(row, rowIndex) in rows" :key="rowIndex" class="calendar-row" :class="{ 'calendar-row-last': rowIndex === rows.length - 1, 'calendar-row-compact': display.granularity === 'week' || display.granularity === 'year' }">
-                <view
-                  v-for="(bucket, index) in row"
-                  :key="bucket ? bucket.key : 'blank-' + index"
-                  class="calendar-slot"
-                  :class="[bucket ? slotSurface : '', { 'calendar-slot-last': index === row.length - 1, 'calendar-slot-future': bucket && isEmptyFuture(bucket) }]"
-                  :style="heat(bucket)"
-                >
-                  <button hover-class="none" role="button" v-if="bucket" class="calendar-cell" :class="{ 'calendar-cell-week': display.granularity === 'week' }" :disabled="initial || state.loading || isEmptyFuture(bucket)" :aria-label="(display.granularity === 'week' ? calendarWeekLabel(bucket) : calendarPeriod(bucket)) + '，' + calendarMoney(amount(bucket)) + '，查看' + config.title + '明细'" @click.stop="openDetail(bucket)">
-                    <text class="calendar-cell-label" :class="{ 'calendar-muted-dark': isDark, 'calendar-cell-label-day': display.granularity === 'day', 'calendar-cell-label-compact': kind === 'finance' && !page }">{{ display.granularity === 'week' ? calendarWeekLabel(bucket) : bucket.label }}</text>
-                    <text class="calendar-amount" :class="{ 'calendar-text-dark': isDark, 'calendar-amount-day': display.granularity === 'day' || (kind === 'finance' && !page), 'calendar-amount-long': display.granularity === 'day' ? calendarMoney(amount(bucket), true).length > 6 : calendarMoney(amount(bucket)).length > 12 }">{{ initial ? ' ' : amount(bucket) ? calendarMoney(amount(bucket), display.granularity === 'day') : '—' }}</text>
-                  </button>
-                </view>
-              </view>
+        <view ref="viewport" class="calendar-chart" :data-phase="phase" @touchstart="start($event)" @mousedown.stop="start($event)"
+          @touchmove="drag" @touchend="end" @touchcancel="cancel">
+          <view class="calendar-track" :style="trackStyle" @transitionend.self="finish">
+            <view v-for="pane in panes" :key="pane.key" class="calendar-pane" :class="{ 'calendar-preview': !pane.active }"
+              :style="{ left: pane.left }" :data-mode="pane.key" :aria-hidden="!pane.active" :inert="pane.active ? null : ''">
+              <FinanceCalendarGrid :display="pane.data" :initial="pane.initial" :disabled="!pane.active || state.loading || !!state.error"
+                :metric="kind === 'finance' ? metric : 'amount'" :compact="kind === 'finance' && !page" :color="visual.iconColor"
+                :title="config.title" @detail="openDetail" />
             </view>
-          </scroll-view>
+          </view>
           <view v-if="showLoading" class="calendar-loading" :class="{ 'calendar-loading-dark': isDark }"><LoadingIndicator ring :label="'正在加载' + config.title" /></view>
-          <view v-else-if="state.error" class="calendar-error" :class="{ 'calendar-loading-dark': isDark }"><text class="calendar-error-text" role="alert">{{ state.error }}</text><button hover-class="none" role="button" class="calendar-retry" @click.stop="refresh()"><text class="calendar-retry-label">重试</text></button></view>
+          <view v-else-if="state.error" class="calendar-error" :class="{ 'calendar-loading-dark': isDark }"><text class="calendar-error-text" role="alert">{{ state.error }}</text><button hover-class="none" role="button" class="calendar-retry" @click.stop="!ignoreClick() && refresh()"><text class="calendar-retry-label">重试</text></button></view>
         </view>
       </view>
     </DashboardSection>
@@ -168,11 +197,15 @@ defineExpose({ refresh, checkAccess, loading: computed(() => state.loading), err
 @use '../../styles/spacing-tokens' as *;
 .finance-calendar { width: 100%; }
 /* 底槽与选中块按 Web 比例内缩，透明按钮保留 44px 触控区；整体下移与标题对齐。 */
-.calendar-tabs { z-index: 1; height: $space-controlMin - $space-inline; flex-shrink: 0; flex-direction: row; align-items: center; gap: $space-micro; padding: 0 $space-tight; transform: translateY($space-detail); background-color: #f4f4f5; border-radius: 10px; }
+.calendar-tabs { position: relative; z-index: 1; height: $space-controlMin - $space-inline; flex-shrink: 0; flex-direction: row; align-items: center; padding: 0 ($space-tight - $space-micro * .5); transform: translateY($space-detail); background-color: #f4f4f5; border-radius: 10px; }
 .calendar-tabs-dark { background-color: #292b30; }
-.calendar-tab { width: $space-controlMin; height: $space-controlMin; min-width: 0; padding: 0; margin: 0; border: 0; display: flex; align-items: center; justify-content: center; border-radius: 8px; @include button-background(transparent); }
-.calendar-tab-surface { width: 100%; height: $space-controlMin - $space-inline - $space-tight * 2; align-items: center; justify-content: center; border-radius: 8px; background-color: transparent; }
-.calendar-tab-selected { background-color: #ffffff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); }
+// 把间隙分给相邻触控区，从两个字之间起手也能连续拖动。
+.calendar-tab { width: $space-controlMin + $space-micro; height: $space-controlMin; min-width: 0; padding: 0; margin: 0; border: 0; display: flex; align-items: center; justify-content: center; border-radius: 8px; @include button-background(transparent); }
+.calendar-tab-selected {
+  position: absolute; left: $space-tight; top: $space-tight; pointer-events: none;
+  width: $space-controlMin; height: $space-controlMin - $space-inline - $space-tight * 2;
+  border-radius: 8px; background-color: #ffffff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
 .calendar-tab-selected-dark { background-color: #1c1e22; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); }
 .calendar-tab-label { @include type-style('label'); color: #71717a; }
 .calendar-tab-label-dark { color: #a1a1aa; }
@@ -191,30 +224,19 @@ defineExpose({ refresh, checkAccess, loading: computed(() => state.loading), err
 .calendar-metric-selected-dark { background-color: #292b30; }
 .calendar-metric-label { @include type-style('chart-label'); color: #71717a; }
 .calendar-metric-value { @include type-style('caption'); color: #27272a; }
-.calendar-chart { flex: 1; min-height: 0; position: relative; }
-.calendar-weekdays { flex-direction: row; flex-shrink: 0; }
-.calendar-weekday { flex: 1; text-align: center; @include type-style('chart-label'); color: #71717a; }
-.calendar-scroll { flex: 1; min-height: 0; height: 100%; }
-.calendar-grid { height: 100%; flex: 1; }
-.calendar-grid-year { height: auto; flex: none; }
-.calendar-row { flex: 1; min-height: 0; flex-direction: row; margin-bottom: $space-micro; }
-.calendar-row-compact { height: 40px; flex: none; margin-bottom: $space-inline; }
-.calendar-row-last { margin-bottom: 0; }
-.calendar-slot { flex: 1; min-width: 0; margin-right: $space-micro; }
-.calendar-slot-last { margin-right: 0; }
-.calendar-slot-muted { background-color: #f4f4f5; }
-.calendar-slot-muted-dark { background-color: #292b30; }
-.calendar-slot-future { opacity: 0.4; }
-.calendar-slot, .calendar-cell { border-radius: 6px; }
-/* 格子底色由外层绘制，避免内置按钮的禁用背景盖住它。 */
-.calendar-cell { display: flex; flex-direction: column; flex: 1; min-width: 0; width: 100%; height: 100%; padding: 0; margin: 0; border: 0; align-items: center; justify-content: center; @include button-background(transparent); }
-.calendar-cell-week { gap: $space-micro; }
-.calendar-cell-label { @include type-style('caption'); color: #71717a; }
-.calendar-cell-label-compact { @include type-style('chart-label'); }
-.calendar-cell-label-day { @include type-style('chart-detail'); }
-.calendar-amount { @include type-style('caption'); color: #27272a; }
-.calendar-amount-day { @include type-style('chart-label'); }
-.calendar-amount-long { @include type-style('chart-detail'); }
+.calendar-chart { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+// uni-app x 的 view 默认裁切子节点，只有外层视口负责裁切相邻页。
+.calendar-track { width: 100%; height: 100%; position: relative; overflow: visible; }
+.calendar-pane { position: absolute; top: 0; width: 100%; height: 100%; }
+.calendar-preview { pointer-events: none; }
+/* #ifdef WEB */
+.calendar-chart, .calendar-tabs { touch-action: pan-y pinch-zoom; user-select: none; cursor: grab; }
+.calendar-chart:active, .calendar-tabs:active { cursor: grabbing; }
+.calendar-tab:focus-visible { outline: $space-micro solid #7198df; outline-offset: -($space-detail + $space-micro); }
+@media (prefers-reduced-motion: reduce) {
+  .calendar-track, .calendar-tab-selected { transition: none !important; }
+}
+/* #endif */
 .calendar-text-dark { color: #ececf0; }
 .calendar-muted-dark { color: #a1a1aa; }
 .calendar-loading, .calendar-error { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 2; align-items: center; justify-content: center; background-color: rgba(255, 255, 255, 0.65); }
@@ -223,5 +245,5 @@ defineExpose({ refresh, checkAccess, loading: computed(() => state.loading), err
 .calendar-error-text { @include type-style('caption'); color: #bc4949; }
 .calendar-retry { height: $space-controlMin; padding: 0 $space-card; margin: $space-detail 0 0; border: 0; background-color: transparent; }
 .calendar-retry-label { @include type-style('caption'); color: #5879ce; }
-.calendar-metric, .calendar-tab, .calendar-arrow, .calendar-cell, .calendar-retry { @include borderless-button; }
+.calendar-metric, .calendar-tab, .calendar-arrow, .calendar-retry { @include borderless-button; }
 </style>
