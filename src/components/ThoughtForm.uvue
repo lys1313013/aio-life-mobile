@@ -5,7 +5,7 @@ import FormActions from './FormActions.uvue';
 import FormField from './FormField.uvue';
 import MobileButton from './MobileButton.uvue';
 import { isRequired } from '../services/form-required.ts';
-import { isDark, themeClass } from '../services/theme.ts';
+import { themeClass } from '../services/theme.ts';
 import { useWindowResize } from '../services/window-resize.ts';
 import spacing from '../styles/spacing.json';
 
@@ -41,7 +41,6 @@ const stacked = computed(() => windowWidth.value - 2 * (spacing.overlayInline + 
         variant="ghost" :disabled="disabled" @click="form.hiddenContent = !form.hiddenContent" />
       <MobileButton glass variant="ghost" :label="pinned ? '取消看板展示' : '展示到看板'"
         :icon="pinned ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined'"
-        :icon-color="pinned ? (isDark ? '#ffba55' : '#d98212') : undefined"
         :aria-pressed="pinned" :disabled="disabled" @click="form.isPinned = pinned ? 0 : 1" />
     </view>
     <FormField label="内容" hide-label :required="isRequired('thought', 'content')"

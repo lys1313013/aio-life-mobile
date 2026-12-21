@@ -12,6 +12,7 @@ const props = defineProps<{
 }>()
 const iconColor = computed(() => {
   if (props.color) return props.color
+  if (props.name === 'ant-design:pushpin-filled') return themePalette(props.appearance).pinnedIconColor
   if (props.navigation) return themePalette(props.appearance).navigationIconColor
   if (isThemeDark(props.appearance)) return '#e2e4e9'
   return props.name === 'aio:edit-square' ? '#23262b' : '#52525b'

@@ -92,14 +92,23 @@ const skeletonColumns = computed(() => {
     return result;
   });
 });
+function compareThoughts(a, b) {
+  return Number(b.isPinned === 1) - Number(a.isPinned === 1)
+    || (b.updateTime || '').localeCompare(a.updateTime || '')
+    || b.id.length - a.id.length || b.id.localeCompare(a.id);
+}
 const noteColumns = computed(() => {
   // 与 Web 一样按顺序分列；追加分页不会移动已有卡片。
   const count = noteColumnCount.value;
   const columns: any[][] = Array.from({ length: count }, () => []);
-  rows.value.forEach((item, index) => {
+  const visible = rows.value.map(item => {
     const change = pendingChanges.value[item.id];
-    columns[index % count].push(change ? { ...item, [change.key]: change.value } : item);
+    return change ? { ...item, [change.key]: change.value } : item;
   });
+  if (kind.value === 'think' && Object.values(pendingChanges.value).some(change => change.key === 'isPinned')) {
+    visible.sort(compareThoughts);
+  }
+  visible.forEach((item, index) => columns[index % count].push(item));
   return columns;
 });
 function resizeNotes() {
@@ -208,6 +217,20 @@ function open(item = null) {
     ? { ...item, remark: item.remark ?? '' }
     : { content: '', remark: '', hiddenContent: false, isPinned: 0 };
 }
+function updateThought(selected) {
+  const index = rows.value.findIndex(row => row.id === selected.id);
+  if (index < 0) return;
+  const unpinned = rows.value[index].isPinned === 1 && selected.isPinned !== 1;
+  rows.value[index] = selected;
+  rows.value.sort(compareThoughts);
+  // 取消固定的旧闪念可能移到未加载的页。只补查已读范围的尾页，避免下一页跳过前移的记录。
+  if (unpinned && rows.value[rows.value.length - 1].id === selected.id
+    && hasMorePageItems(rows.value.length, total.value, pageEnded.value)) {
+    rows.value.pop();
+    pageToRefill = Math.min(page.value, Math.floor(rows.value.length / notesPageSize) + 1);
+    if (!loading.value) void load(false, rows.value.length > 0);
+  }
+}
 async function save() {
   if (saving.value) return;
   if (missingRequired(kind.value === 'memo' ? 'memo' : 'thought', form.value)) {
@@ -229,8 +252,12 @@ async function save() {
       const selected =
         kind.value === 'think' ? (await scope.wait(fetchNoteById(payload.id))).items[0] : payload;
       if (!selected) throw Error('保存成功，请重试读取');
-      const index = rows.value.findIndex((row) => row.id === payload.id);
-      if (index >= 0) rows.value[index] = selected;
+      listRevision++;
+      if (kind.value === 'think') updateThought(selected);
+      else {
+        const index = rows.value.findIndex((row) => row.id === payload.id);
+        if (index >= 0) rows.value[index] = selected;
+      }
     } else {
       const data = await scope.wait(fetchNotes(kind.value, 1, keyword.value.trim()));
       const nextTotal = readPageTotal(data.total);
@@ -330,8 +357,9 @@ async function changeFlag(item, key: NoteFlag) {
     const result = await scope.wait(saveNote(kind.value, { id, [key]: value }));
     if (result !== true) throw Error('操作失败，请重试');
     const current = rows.value.find((row) => row.id === id);
-    if (current) current[key] = value;
     listRevision++;
+    if (current && key === 'isPinned') updateThought({ ...current, isPinned: value });
+    else if (current) current[key] = value;
   } catch (e) {
     if (e.name === 'PageInactiveError') return;
     uni.showToast({ title: e.message || '操作失败，请重试', icon: 'none' });
@@ -438,7 +466,7 @@ function displayMemoDate(value: string) {
             </view>
             <view class="note-footer ui-row" :class="{ 'note-footer-hidden': item.hiddenContent }">
               <AppIcon v-if="kind === 'memo' && item.favorite" name="ant-design:star-filled" :size="14" :color="isDark ? '#f6c94c' : '#bd8700'" aria-label="已收藏" />
-              <AppIcon v-if="kind === 'think' && item.isPinned === 1" name="ant-design:pushpin-filled" :size="13" color="#6989bc" aria-label="已展示到看板" />
+              <AppIcon v-if="kind === 'think' && item.isPinned === 1" name="ant-design:pushpin-filled" :size="13" aria-label="已展示到看板" />
               <view v-if="kind === 'think'" class="note-timestamp">
                 <text class="note-date" :class="{ 'secondary-text-dark': isDark }">{{ noteTimestamp(item).slice(0, 10) }}</text>
                 <text class="note-date" :class="{ 'secondary-text-dark': isDark }">{{ noteTimestamp(item).slice(11, 16) }}</text>

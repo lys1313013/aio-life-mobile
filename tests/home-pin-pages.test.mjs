@@ -45,7 +45,7 @@ async function pageHarness(kind) {
     textTags: value => value || '', daysFromToday: () => 0,
     uni,
   };
-  const api = new Function(...Object.keys(fixture), `${js}\nreturn { load, open, togglePin, isPinning, saved, deleted, ${kind === 'goal' ? '' : 'form,'} rows: ${kind === 'goal' ? 'goals' : 'rows'} };`)(...Object.values(fixture));
+  const api = new Function(...Object.keys(fixture), `${js}\nreturn { load, open, sortedRows, togglePin, isPinning, saved, deleted, ${kind === 'goal' ? '' : 'form,'} rows: ${kind === 'goal' ? 'goals' : 'rows'} };`)(...Object.values(fixture));
   if (kind === 'goal') api.form = editor;
   return { ...api, hooks, records, writes, toasts, holdRead: promise => { heldRead = promise; }, failPin: (value = true) => { failPin = value; } };
 }
@@ -80,6 +80,24 @@ for (const kind of ['goal', 'anniversary']) {
     page.failPin(false);
     await page.togglePin(page.rows.value[0]);
     assert.equal(page.rows.value[0].isPinned, 0);
+  });
+
+  test(`${kind} 固定后排到前面，取消和失败都恢复原顺序`, async () => {
+    const page = await pageHarness(kind);
+    const second = { id: '2', title: '第二条', isPinned: 0 };
+    page.records.push(second);
+    await page.load();
+    const ids = () => page.sortedRows.value.map(item => item.id);
+    const original = ids();
+    const pending = page.togglePin(second);
+    assert.deepEqual(ids(), ['2', original[0]]);
+    await pending;
+    assert.deepEqual(ids(), ['2', original[0]]);
+    await page.togglePin(second);
+    assert.deepEqual(ids(), original);
+    page.failPin();
+    await page.togglePin(second);
+    assert.deepEqual(ids(), original);
   });
 
   test(`${kind} 已删除记录深链不给出空白编辑表单`, async () => {

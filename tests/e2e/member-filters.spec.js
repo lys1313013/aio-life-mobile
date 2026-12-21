@@ -198,6 +198,10 @@ test('下拉刷新单一提示、包含过期与分类联动、保存后退回�
   await expect(page.locator('.member-page-active .member-card')).toHaveCount(3);
   expect(state.writes.at(-1).id).toBe(records[0].id);
   expect(state.writes.at(-1).isPinned).toBe(1);
+  await expiredSwitch(page).click();
+  await expect(page.locator('.member-page-active .member-title').first()).toHaveText(records[0].name);
+  await tabs(page).nth(1).click();
+  await expect(page.locator('.member-page-active .member-title')).toHaveText([records[0].name, records[4].name]);
   state.members = records.filter(row => row.status === 'expired');
   await page.reload();
   await expect(page.getByText('暂无生效中的会员', { exact: true })).toBeVisible();

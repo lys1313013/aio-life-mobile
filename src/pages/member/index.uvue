@@ -18,7 +18,7 @@ import { createRecordScope } from '../../services/records/page-scope.ts';
 
 import { billingCycleFor } from './services/member-billing.ts';
 import { memberCardStyle } from './services/member-card.ts';
-import { isDark, themePalette } from '../../services/theme.ts';
+import { isDark } from '../../services/theme.ts';
 import {
   fetchMembers,
   fetchMemberStats,
@@ -65,6 +65,7 @@ function toggleExpired() {
 }
 const memberPages = computed(() => categoryTabs.value.map(tab => ({ ...tab,
   rows: visibleMembers.value.filter(item => !tab.value || categoryOf(item) === tab.value).sort((a, b) =>
+    Number(b.isPinned === 1) - Number(a.isPinned === 1) ||
     Number(a.status === 'expired') - Number(b.status === 'expired') || Number(a.remainingDays || 0) - Number(b.remainingDays || 0)),
 })));
 const metrics = computed(() => [
@@ -208,7 +209,7 @@ function open(item = null) {
                 <text class="member-title" :class="{ 'text-dark': isDark }">{{ item.name }}</text>
                 <view class="member-tags">
                   <view v-if="item.isPinned === 1" role="img" aria-label="已固定到首页">
-                    <AppIcon name="ant-design:pushpin-filled" :size="16" :color="themePalette().accentColor" />
+                    <AppIcon name="ant-design:pushpin-filled" :size="16" />
                   </view>
                   <text class="category-label" :class="{ 'secondary-text-dark': isDark }">{{ categoryLabels[categories.indexOf(item.category)] || '其他' }}</text>
                   <text v-if="!item.providerIconKey && (item.providerName || item.provider) && (item.providerName || item.provider).trim() !== (item.name || '').trim()" class="member-provider" :class="{ 'secondary-text-dark': isDark }">· {{ item.providerName || item.provider }}</text>

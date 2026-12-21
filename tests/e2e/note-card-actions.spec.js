@@ -12,7 +12,7 @@ const fail = message => ({ json: { code: 1, message, data: null } });
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const dialog = (page, name) => page.getByRole('dialog', { name, exact: true });
 
-async function setup(page, apiMock, memoCount = 2) {
+async function setup(page, apiMock, memoCount = 2, extraThoughts = []) {
   const common = { hiddenContent: false, updateTime: '2026-12-01 09:15:00' };
   const memos = [
     { ...common, id: firstId, favorite: false, title: '模拟书摘', content: '第一行读书笔记。\n第二行记录对长段落的想法。' },
@@ -24,7 +24,8 @@ async function setup(page, apiMock, memoCount = 2) {
   const thoughts = [
     { ...common, id: firstId, isPinned: 0, content: '模拟闪念一', remark: '模拟备注一' },
     { ...common, id: secondId, isPinned: 0, content: '模拟闪念二', remark: '模拟备注二' },
-    { ...common, id: thirdId, isPinned: 1, hiddenContent: true, content: '模拟已隐藏闪念', remark: '' },
+    { ...common, id: thirdId, isPinned: 1, updateTime: '2025-01-01 09:15:00', hiddenContent: true, content: '模拟已隐藏闪念', remark: '' },
+    ...extraThoughts,
   ];
   const state = { writes: [], memoPages: [], pause: null, deleteFailed: false, pendingList: null };
   const query = records => async request => {
@@ -39,7 +40,9 @@ async function setup(page, apiMock, memoCount = 2) {
     }
     if (records === memos) state.memoPages.push(page);
     if (state.pendingList) return state.pendingList.promise;
-    return ok({ items: records.slice((page - 1) * size, page * size), total: records.length });
+    const ordered = records === thoughts ? [...records].sort((a, b) =>
+      b.isPinned - a.isPinned || b.updateTime.localeCompare(a.updateTime)) : records;
+    return ok({ items: ordered.slice((page - 1) * size, page * size), total: records.length });
   };
   const write = record => async request => {
     const body = request.postDataJSON();
@@ -68,6 +71,7 @@ async function setup(page, apiMock, memoCount = 2) {
     'GET /api/thought/query': query(thoughts),
     ['PUT /api/thought/' + firstId]: write(thoughts[0]),
     ['PUT /api/thought/' + secondId]: write(thoughts[1]),
+    ['PUT /api/thought/' + thirdId]: write(thoughts[2]),
     'POST /api/thought/batchDelete': request => {
       expect(request.postDataJSON()).toEqual({ idList: [firstId] });
       return remove(thoughts, firstId);
@@ -200,6 +204,7 @@ test('闪念看板置顶跨卡片并发，重复操作隔离，失败只回退�
     await expect(page.getByText('模拟置顶失败', { exact: true })).toBeVisible();
     await expect(pin(first)).toHaveCount(0);
     await expect(pin(second)).toBeVisible();
+    await expect(page.locator('.note-card').first()).toContainText('模拟闪念二');
   } finally {
     finishFirst();
   }
@@ -211,6 +216,23 @@ test('闪念看板置顶跨卡片并发，重复操作隔离，失败只回退�
   await button(confirm, '确定').click();
   await expect(first).toHaveCount(0);
   await expect(secondMore).toBeVisible();
+});
+
+test('闪念取消固定移出首屏已读页后补齐前移的记录', async ({ page, apiMock }) => {
+  const extra = Array.from({ length: 28 }, (_, index) => ({
+    id: String(100 - index), updateTime: '2026-11-01 12:00:00', content: '分页闪念 ' + index,
+    isPinned: 0, hiddenContent: false, remark: '',
+  }));
+  await setup(page, apiMock, 2, extra);
+  await page.goto('/#/pages/records/notes?kind=think');
+  const cards = page.locator('.note-card');
+  await expect(cards).toHaveCount(30);
+  await expect(cards.first().locator('[aria-label="已展示到看板"]')).toBeVisible();
+  await button(cards.first(), '更多操作').click();
+  await button(dialog(page, '闪念更多操作'), '取消看板展示').click();
+  await expect(cards.first()).toContainText('模拟闪念一');
+  await expect(page.getByText('分页闪念 27', { exact: true })).toHaveCount(1);
+  await expect(cards).toHaveCount(30);
 });
 
 test('笔记列表删除后触底会补齐前移的记录，再继续分页', async ({ page, apiMock }) => {

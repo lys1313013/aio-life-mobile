@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import AppIcon from '../../components/AppIcon.uvue'
 import RatingHearts from '../../components/RatingHearts.uvue'
-import { themePalette } from '../../services/theme.ts'
 defineProps<{ isPinned?: number; rating?: number }>()
 </script>
 <template>
   <view v-if="isPinned === 1 || rating > 0" class="preference-status">
     <view v-if="isPinned === 1" role="img" aria-label="已固定到首页">
-      <AppIcon name="ant-design:pushpin-filled" :size="16" :color="themePalette().accentColor" />
+      <AppIcon name="ant-design:pushpin-filled" :size="16" />
     </view>
     <RatingHearts v-if="rating > 0" :rating="rating" />
   </view>

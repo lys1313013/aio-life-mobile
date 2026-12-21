@@ -147,6 +147,7 @@ const { isPinned, isPinning, togglePin } = useRecordPin(async (id, value) => {
   if (row) row.isPinned = value;
   if (loading.value) void load(refreshing.value);
 });
+const sortedRows = computed(() => [...goals.value].sort((a, b) => Number(isPinned(b)) - Number(isPinned(a))));
 </script>
 <template>
   <MobilePage :refreshing="refreshing" @refresh="load(true)">
@@ -166,7 +167,7 @@ const { isPinned, isPinning, togglePin } = useRecordPin(async (id, value) => {
 <template #loading><view class="goal-grid" ><view v-for="n in 6" :key="n" class="record-card ui-card" :class="{ 'record-card-dark': isDark }"><ContentSkeleton variant="goal-tile" /></view></view></template>
 
         <view class="goal-grid">
-          <view v-for="item in goals" :key="item.id" class="record-card ui-card" :class="{ 'record-card-dark': isDark }" role="button" tabindex="0" :aria-label="'编辑目标：' + item.title" @click="open(item)" @keydown.enter.prevent="open(item)" @keydown.space.prevent="open(item)">
+          <view v-for="item in sortedRows" :key="item.id" class="record-card ui-card" :class="{ 'record-card-dark': isDark }" role="button" tabindex="0" :aria-label="'编辑目标：' + item.title" @click="open(item)" @keydown.enter.prevent="open(item)" @keydown.space.prevent="open(item)">
             <view class="goal-meta ui-row">
               <view class="goal-meta-start ui-row">
                 <text class="goal-type" :class="['goal-type-' + item.type, { 'goal-type-dark': isDark }]">{{ goalTypes[item.type - 1] }}</text>

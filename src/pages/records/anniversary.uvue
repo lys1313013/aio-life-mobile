@@ -39,6 +39,7 @@ onLoad((query) => {
   }
 });
 const sortedRows = computed(() => [...rows.value].sort((a, b) =>
+  Number(isPinned(b)) - Number(isPinned(a)) ||
   Math.abs(daysFromToday(a.targetDate)) - Math.abs(daysFromToday(b.targetDate)),
 ));
 const { appGridCell } = useAppLayout();
@@ -144,7 +145,7 @@ async function remove(item) {
                 <AnniversaryIcon :icon="item.icon" :size="30" plate />
                 <view class="event-actions">
                   <view v-if="isPinned(item)" class="pin-status" role="img" aria-label="已固定到首页">
-                    <AppIcon name="ant-design:pushpin-filled" :size="16" color="#ffffff" />
+                    <AppIcon name="ant-design:pushpin-filled" :size="16" />
                   </view>
                   <RowActionMenu :label="'更多操作：' + item.title" edit-label="编辑纪念日" delete-label="删除"
                     :delete-message="'确定删除纪念日“' + item.title + '”？删除后无法恢复。'"
