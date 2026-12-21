@@ -14,9 +14,8 @@ const sortFields = [
 const sortButtons = computed(() => sortFields.map(({ field, label }) => {
   const direction = props.modelValue?.field === field ? props.modelValue.direction : null;
   return {
-    field, label, active: !!direction,
+    field, label, direction,
     description: direction === 'desc' ? '从高到低，点击改为升序' : direction === 'asc' ? '从低到高，点击取消排序' : '点击从高到低排序',
-    icon: direction === 'desc' ? 'ant-design:arrow-down-outlined' : direction === 'asc' ? 'ant-design:arrow-up-outlined' : '',
     color: direction ? themePalette().tabSelectedColor : themePalette().secondaryTextColor,
   };
 }));
@@ -31,12 +30,15 @@ function toggleSort(field: ItemSort['field']) {
 <template>
   <view class="sort-options ui-row" role="group" :aria-label="label">
     <button v-for="item in sortButtons" :key="item.field" class="sort-button" role="button" hover-class="none"
-      :aria-label="'按' + item.label + '排序'" :aria-pressed="item.active" :aria-description="item.description" @click="toggleSort(item.field)">
+      :aria-label="'按' + item.label + '排序'" :aria-pressed="!!item.direction" :aria-description="item.description" @click="toggleSort(item.field)">
       <text class="sort-label" :style="{ color: item.color }">{{ item.label }}</text>
-      <AppIcon v-if="item.active" :name="item.icon" :size="16" :color="item.color" />
-      <view v-else class="sort-directions" aria-hidden="true">
-        <AppIcon name="ant-design:up-outlined" :size="10" :color="item.color" />
-        <AppIcon name="ant-design:down-outlined" :size="10" :color="item.color" />
+      <view class="sort-directions" :class="{ 'sort-idle': !item.direction }" aria-hidden="true">
+        <view class="sort-caret" :class="{ 'sort-caret-muted': item.direction === 'desc' }">
+          <AppIcon name="ant-design:caret-up-filled" :size="10" :color="item.color" />
+        </view>
+        <view class="sort-caret" :class="{ 'sort-caret-muted': item.direction === 'asc' }">
+          <AppIcon name="ant-design:caret-down-filled" :size="10" :color="item.color" />
+        </view>
       </view>
     </button>
   </view>
@@ -48,7 +50,11 @@ function toggleSort(field: ItemSort['field']) {
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 
-.sort-directions { width: 16px; align-items: center; flex-direction: column; }
+.sort-directions { display: flex; flex-direction: column; align-items: center; }
+.sort-idle { opacity: 0.75; }
+// 收紧图标画布上下的透明留白，让两个三角整体与文字等高。
+.sort-caret { margin-top: -$space-micro; margin-bottom: -$space-micro; }
+.sort-caret-muted { opacity: 0.2; }
 .sort-options { flex-shrink: 0; }
 .sort-button {
   @include button-background(transparent);
