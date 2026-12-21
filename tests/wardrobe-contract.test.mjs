@@ -38,8 +38,12 @@ test('衣橱保留后端页序和完整统计，零价、未定价与跨季结�
     { ...form, id: '3', season: ['秋', '冬'], purchasePrice: 0 },
     { ...form, id: '1', purchasePrice: null },
   ]
-  const page = { items, total: 43, totalValue: 529.02, seasonCount: { 春: 2, 夏: 0, 秋: 19, 冬: 31 } }
+  const page = { items, usedCategoryIds: [form.categoryId], total: 43, totalValue: 529.02, seasonCount: { 春: 2, 夏: 0, 秋: 19, 冬: 31 } }
   assert.deepEqual(readWardrobePage(page), { ...page, seasonCount: [2, 0, 19, 31] })
+  assert.throws(() => readWardrobePage({ ...page, usedCategoryIds: [123] }))
+  assert.throws(() => readWardrobePage({ ...page, usedCategoryIds: null }))
+  assert.throws(() => readWardrobePage(page, 2))
+  assert.equal(readWardrobePage({ ...page, usedCategoryIds: null }, 2).usedCategoryIds, null)
   assert.throws(() => readWardrobePage({ ...page, total: '43' }))
   assert.throws(() => readWardrobePage({ ...page, seasonCount: { ...page.seasonCount, 夏: '0' } }))
   assert.throws(() => readWardrobePage(items))

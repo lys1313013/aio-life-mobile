@@ -13,6 +13,8 @@ import { fitPhoto, type PhotoTransfer } from './services/wardrobe/photo-geometry
 import { computed, ref, onUnmounted, watch } from 'vue';
 import { onShow, onHide, onBackPress } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
+import CategoryPager from '../../components/CategoryPager.uvue';
+import { categoryPath } from './services/wardrobe/category-path.ts';
 import CategoryTabs from '../../components/CategoryTabs.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
@@ -23,10 +25,9 @@ import { mergePageResult } from '../../services/pagination.ts';
 import PageState from '../../components/PageState.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
-import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import { createWardrobeCategoryLoader, fetchWardrobeItems } from './services/wardrobe/index.ts';
-import { wardrobeQuery, seasons, wardrobeStatusLabel } from './services/wardrobe/contract.ts';
+import { wardrobeQuery, wardrobeStatusLabel } from './services/wardrobe/contract.ts';
 import { useGoodsGrid } from './services/goods-grid.ts';
 import { session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
@@ -35,11 +36,9 @@ const { needsFloatingActionInset } = useGoodsGrid();
 const { preview, viewer, liftedPhoto, openPhoto, clearPreview, backFromPhoto, locatePhoto } = usePhotoPreview();
 onBackPress(event => event.from === 'backbutton' && backFromPhoto());
 
-const items = ref<any[]>([]),
-  categories = ref<any[]>([]),
+const categories = ref<any[]>([]),
+  usedCategoryIds = ref<string[]>([]),
   loading = ref(false),
-  loaded = ref(false),
-  error = ref(''),
   keyword = ref(''),
   category = ref(''),
   selectedSeasons = ref<string[]>([]);
@@ -49,11 +48,58 @@ const sort = ref<ItemSort | null>(null);
 let loadCategories = createWardrobeCategoryLoader();
 const query = computed(() => wardrobeQuery(keyword.value, category.value, selectedSeasons.value, sort.value));
 const queryKey = computed(() => JSON.stringify(query.value));
-const emptyStats = () => ({ total: 0, totalValue: 0 });
-const stats = ref(emptyStats());
-const hasMore = ref(false), loadingMore = ref(false), moreError = ref(''), refreshing = ref(false);
-const filtered = ref(false);
-let alive = true, visible = true, sequence = 0, page = 0, loadedKey = '';
+const filterKey = computed(() => JSON.stringify(wardrobeQuery(keyword.value, '', selectedSeasons.value, sort.value)));
+const typeTabs = computed(() => {
+  const used = new Set(usedCategoryIds.value);
+  // 详细筛选允许选中尚无衣物的分类，空结果也要能切回「全部」。
+  if (category.value) used.add(category.value);
+  const types = categories.value.filter(row => used.has(row.id));
+  const names = new Set<string>(), duplicates = new Set<string>();
+  for (const row of types) {
+    if (names.has(row.name)) duplicates.add(row.name);
+    names.add(row.name);
+  }
+  return [
+    { id: '', label: '全部' },
+    ...types.map(row => ({
+      id: row.id, label: duplicates.has(row.name) ? categoryPath(row, categories.value) : row.name,
+    })),
+  ];
+});
+const pager = ref(null);
+const activePage = computed(() => Math.max(0, typeTabs.value.findIndex(type => type.id === category.value)));
+function pageChanged(index: number) {
+  const type = typeTabs.value[index];
+  if (type && type.id !== category.value) category.value = type.id;
+}
+function emptyPage() {
+  return {
+    items: [] as any[], page: 0, total: 0, totalValue: 0, hasMore: false,
+    error: '', moreError: '', filtered: false, stale: false,
+  };
+}
+const pages = ref<Record<string, ReturnType<typeof emptyPage>>>({ '': emptyPage() });
+const activeState = computed(() => pages.value[category.value]);
+const loaded = computed(() => !!activeState.value?.page);
+const loadingMore = ref(false), refreshing = ref(false);
+// 相邻页用「全部」已加载的同类衣物预览。切入后由对应的分页响应提供列表和汇总。
+const wardrobePages = computed(() => {
+  const previews = new Map<string, any[]>();
+  for (const row of pages.value['']?.items || []) {
+    if (!row.categoryId) continue;
+    const group = previews.get(row.categoryId);
+    if (group) group.push(row);
+    else previews.set(row.categoryId, [row]);
+  }
+  return typeTabs.value.map(type => {
+    const state = pages.value[type.id];
+    const items = state?.page ? state.items : previews.get(type.id) || [];
+    return { id: type.id, state, items };
+  });
+});
+const floatingInsets = computed(() => wardrobePages.value.map(page =>
+  needsFloatingActionInset(!page.state?.page && !page.items.length ? 6 : page.items.length)));
+let alive = true, visible = true, sequence = 0;
 let searchTimer: ReturnType<typeof setTimeout>;
 function stopLoading() {
   clearTimeout(searchTimer);
@@ -71,16 +117,16 @@ function clearPrivate() {
   editRevision++;
   filtersOpen.value = false;
   stopLoading();
-  page = 0;
-  loadedKey = '';
-  hasMore.value = false;
-  moreError.value = '';
-  stats.value = emptyStats();
+  pages.value = { '': emptyPage() };
   loadCategories = createWardrobeCategoryLoader();
-  items.value = [];
   categories.value = [];
-  loaded.value = false;
-  error.value = '';
+  usedCategoryIds.value = [];
+  category.value = '';
+  keyword.value = '';
+  selectedSeasons.value = [];
+  sort.value = null;
+  draftCategory.value = '';
+  searchOpen.value = false;
 }
 onHide(() => {
   editRevision++;
@@ -99,67 +145,63 @@ function openFilters() {
   draftCategory.value = category.value;
   filtersOpen.value = true;
 }
-function applyFilters(nextSort: ItemSort | null) {
+function applyFilters(filters: { sort: ItemSort | null; seasons: string[] }) {
   category.value = draftCategory.value;
-  sort.value = nextSort;
+  selectedSeasons.value = filters.seasons;
+  sort.value = filters.sort;
   filtersOpen.value = false;
 }
-const seasonTabs = computed(() => seasons.map(value => ({
-  label: value,
-  selected: selectedSeasons.value.includes(value),
-  ariaLabel: '筛选' + value + '季衣物',
-})));
-function toggleSeason(index: number) {
-  const season = seasons[index];
-  const selected = selectedSeasons.value;
-  selectedSeasons.value = selected.includes(season)
-    ? selected.filter(value => value !== season)
-    : [...selected, season];
-}
 const summary = computed(() => [
-  { label: '总价值', value: '¥ ' + stats.value.totalValue },
-  { label: '衣物', value: String(stats.value.total) },
+  { label: '总价值', value: '¥ ' + (activeState.value?.totalValue ?? 0) },
+  { label: '衣物', value: String(activeState.value?.total ?? 0) },
 ]);
+function loadMore(index: number, retry = false) {
+  if (index === activePage.value) void load(true, retry);
+}
 async function load(append = false, retry = false) {
-  if (!visible || !alive) return;
-  const key = queryKey.value;
-  if (append && (loading.value || loadingMore.value || !hasMore.value || key !== loadedKey
-    || error.value || (moreError.value && !retry))) return;
+  if (!visible || !alive || !session.token) return;
+  const key = queryKey.value, id = category.value;
+  if (!pages.value[id]) pages.value[id] = emptyPage();
+  const state = pages.value[id];
+  if (append && (loading.value || loadingMore.value || !state.hasMore
+    || state.stale || state.error || (state.moreError && !retry))) return;
   clearTimeout(searchTimer);
   const task = ++sequence, token = session.token, filters = query.value;
   const current = () => alive && visible && task === sequence && token === session.token && key === queryKey.value;
   loading.value = !append;
   loadingMore.value = append;
-  error.value = '';
-  moreError.value = '';
+  if (!append) state.stale = true;
+  state.error = '';
+  state.moreError = '';
   try {
-    let next = append ? page + 1 : 1;
+    let next = append ? state.page + 1 : 1;
     const [first, options] = await Promise.all([fetchWardrobeItems(next, filters), loadCategories()]);
     if (!current()) return;
     categories.value = options;
+    if (first.usedCategoryIds) usedCategoryIds.value = first.usedCategoryIds;
     if (category.value && !options.some(row => row.id === category.value)) {
       category.value = '';
       return;
     }
     let result = first;
-    let merged = mergePageResult(append ? items.value : [], result);
+    let merged = mergePageResult(append ? state.items : [], result);
     // 保存后排序位置可能变化，只恢复当前条件下已浏览的页数。
-    while (!append && !refreshing.value && key === loadedKey && next < page && merged.hasMore) {
+    while (!append && !refreshing.value && next < state.page && merged.hasMore) {
       result = await fetchWardrobeItems(++next, filters);
       if (!current()) return;
       merged = mergePageResult(merged.items, result);
     }
-    items.value = merged.items;
-    stats.value = { total: result.total, totalValue: result.totalValue };
-    page = next;
-    loadedKey = key;
-    filtered.value = !!(filters.keyword || filters.categoryId || filters.season.length);
-    hasMore.value = merged.hasMore;
-    loaded.value = true;
+    state.stale = false;
+    state.items = merged.items;
+    state.total = result.total;
+    state.totalValue = result.totalValue;
+    state.page = next;
+    state.filtered = !!(filters.keyword || filters.categoryId || filters.season.length);
+    state.hasMore = merged.hasMore;
   } catch (reason) {
     if (!current()) return;
-    if (append) moreError.value = reason.message;
-    else error.value = reason.message;
+    if (append) state.moreError = reason.message;
+    else state.error = reason.message;
   } finally {
     if (task === sequence) {
       loading.value = false;
@@ -168,22 +210,30 @@ async function load(append = false, retry = false) {
     }
   }
 }
+function reload() {
+  // 下拉或编辑返回只保留当前页，其他类型下次切入时重新查询。
+  pages.value = { [category.value]: activeState.value || emptyPage() };
+  return load();
+}
 function refresh() {
   if (!visible || loading.value) return;
   refreshing.value = true;
   loadCategories = createWardrobeCategoryLoader();
-  return load();
+  return reload();
 }
-watch([queryKey, keyword], ([key, word], [previousKey, previousWord]) => {
-  if (!visible || key === previousKey) return;
+watch([queryKey, filterKey, keyword], ([key, filters, word], [previousKey, previousFilters, previousWord]) => {
+  if (!visible || !session.token || key === previousKey) return;
   stopLoading();
+  if (filters !== previousFilters) pages.value = {};
+  if (activeState.value?.page && !activeState.value.stale) return;
   if (word.trim() && word !== previousWord) {
+    loading.value = true;
     searchTimer = setTimeout(() => load(), 250);
   } else void load();
 });
-const refreshOnShow = usePageRefresh(() => load(), {
+const refreshOnShow = usePageRefresh(reload, {
   loading: () => loading.value,
-  error: () => error.value,
+  error: () => activeState.value?.error || '',
   keys: () => ['wardrobe'],
   context: () => queryKey.value,
 });
@@ -204,7 +254,7 @@ async function edit(row = null) {
   // #endif
   if (ratio && !reduced) {
     const box = await locatePhoto('wardrobe-photo-' + row.id);
-    if (!alive || revision !== editRevision || !items.value.some(item => item.id === row.id && item.fileId === fileId)) return;
+    if (!alive || revision !== editRevision || !activeState.value?.items.some(item => item.id === row.id && item.fileId === fileId)) return;
     if (box) {
       const origin = fitPhoto(box, ratio);
       const { windowHeight, windowWidth } = uni.getWindowInfo();
@@ -218,17 +268,13 @@ async function edit(row = null) {
 }
 </script>
 <template>
-  <MobilePage :reserve-for-floating-action="needsFloatingActionInset(loading && !loaded ? 6 : items.length)" :scroll-locked="!!preview" hide-scrollbar :refreshing="refreshing" @refresh="refresh" @reachbottom="load(true)">
+  <MobilePage scroll-locked refresh-disabled hide-scrollbar>
     <PageSearch v-model="keyword" v-model:open="searchOpen" title="衣橱" label="搜索衣物" back
-      :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
+      :actions-min-width="spacing.controlMin" @layout="pager?.measure()" @back="uni.navigateBack()">
       <template #trailing-actions>
-        <FilterTrigger navigation label="筛选" :open="filtersOpen" :active="!!category || !!sort" @click="openFilters" />
+        <FilterTrigger navigation label="筛选" :open="filtersOpen" :active="!!category || !!selectedSeasons.length || !!sort" @click="openFilters" />
       </template>
     </PageSearch>
-    <ModalMotion>
-      <WardrobeCategoryPicker v-if="filtersOpen" filter :categories="categories" :selected-id="draftCategory" :initial-sort="sort"
-        @select="draftCategory = $event" @apply="applyFilters" @close="filtersOpen = false" />
-    </ModalMotion>
     <view class="wardrobe ui-page-body" @click="searchOpen = false" :class="themeClass('wardrobe')">
       <view class="summary ui-pad-card ui-section" :class="themeClass('summary')">
         <view v-for="metric in summary" :key="metric.label" class="summary-cell">
@@ -241,55 +287,62 @@ async function edit(row = null) {
           </view>
         </view>
       </view>
-      <view class="season-filter ui-section">
-        <CategoryTabs :items="seasonTabs" multiple
-          label="衣物季节筛选" id-prefix="wardrobe-season" variant="glass"
-          equal-width :scrollable="false" @change="toggleSeason" />
-      </view>
-      <view class="wardrobe-content">
-        <LoadingIndicator v-if="loaded && loading" label="正在更新内容" floating />
-        <PageState :loading="loading && !loaded" :has-content="loaded" :error="error" @retry="load()">
-          <template #loading>
-            <view class="item-grid ui-gap-md">
-              <view v-for="n in 6" :key="n" class="item-card ui-pad-card ui-gap-sm" :class="themeClass('item-card')">
-                <WardrobePhoto placeholder />
-                <view class="item-details-skeleton" aria-hidden="true">
-                  <view class="item-skeleton-title" :class="themeClass('item-skeleton-bar')" />
-                  <view class="item-skeleton-meta" :class="themeClass('item-skeleton-bar')" />
-                  <view class="item-skeleton-price" :class="themeClass('item-skeleton-bar')" />
+      <CategoryTabs class="wardrobe-type-scroll ui-section" :items="typeTabs" :current="activePage"
+        variant="underline" label="衣物类型筛选" id-prefix="wardrobe-type" item-class="wardrobe-type-tab" @change="pageChanged" />
+      <CategoryPager ref="pager" :key="filterKey" class="wardrobe-pager" :disabled="!!preview || filtersOpen"
+        :items="wardrobePages" :current="activePage" :refreshing="refreshing" :reserve-for-floating-action="floatingInsets"
+        :layout-key="searchOpen" tabs-selector=".wardrobe-type-scroll" @change="pageChanged" @refresh="refresh" @reachbottom="loadMore">
+        <template #default="{ item: pane, index, active }">
+          <view class="wardrobe-content" :class="{ 'wardrobe-page-active': active }">
+            <PageState :loading="active && loading" :has-content="!!pane.state?.page || (loading && !!pane.items.length)"
+              :error="pane.state?.error" @retry="load()">
+              <template #loading>
+                <view class="item-grid ui-gap-md">
+                  <view v-for="n in 6" :key="n" class="item-card ui-pad-card ui-gap-sm" :class="themeClass('item-card')">
+                    <WardrobePhoto placeholder />
+                    <view class="item-details-skeleton" aria-hidden="true">
+                      <view class="item-skeleton-title" :class="themeClass('item-skeleton-bar')" />
+                      <view class="item-skeleton-meta" :class="themeClass('item-skeleton-bar')" />
+                      <view class="item-skeleton-price" :class="themeClass('item-skeleton-bar')" />
+                    </view>
+                  </view>
+                </view>
+              </template>
+              <view v-if="pane.state?.page && !pane.items.length && !pane.state.filtered" class="wardrobe-empty filter-empty ui-pad-card ui-gap-sm">
+                <AppIcon name="ant-design:skin-outlined" :size="36" color="#8b8f99" />
+                <text class="muted" :class="themeClass('secondary-text')">暂无衣物</text>
+              </view>
+              <view v-if="pane.state?.page && !pane.items.length && pane.state.filtered" class="filter-empty ui-pad-card ui-gap-sm">
+                <text class="muted" :class="themeClass('secondary-text')">没有符合筛选条件的衣物</text>
+                <MobileButton label="清除筛选" variant="ghost" @click="keyword = ''; category = ''; selectedSeasons = []; sort = null" />
+              </view>
+              <view class="item-grid ui-gap-md">
+                <view v-for="row in pane.items" :key="row.id" class="item-card ui-pad-card ui-gap-sm" :class="themeClass('item-card')">
+                  <view :id="active ? 'wardrobe-photo-' + row.id : undefined" :class="{ 'photo-lifted': active && liftedPhoto === 'wardrobe-photo-' + row.id }">
+                    <WardrobePhoto :file-id="row.fileId" :name="row.name" :snapshot-ratio="active && transferring?.id === row.id ? transferring.ratio : 0"
+                      @ratio="photoRatios.set(row.fileId, $event)" @preview="openPhoto($event, row.name, 'wardrobe-photo-' + row.id)" />
+                  </view>
+                  <button hover-class="none" role="button" class="item-details"
+                    :aria-label="'编辑衣物' + row.name" @click="edit(row)">
+                    <text class="item-title" :style="appTextColor()" :max-lines="2">{{ row.name }}</text>
+                    <ItemPreferenceStatus :is-pinned="row.isPinned" :rating="row.rating" />
+                    <text class="muted" :class="themeClass('secondary-text')">{{ [wardrobeStatusLabel(row.status), row.categoryName, row.color, row.brand, row.size, (row.season || []).join(',')].filter(Boolean).join(' · ') }}</text>
+                    <text class="item-price" :style="appTextColor()">{{ row.purchasePrice == null ? '—' : '¥ ' + row.purchasePrice }}</text>
+                  </button>
                 </view>
               </view>
-            </view>
-          </template>
-          <view v-if="loaded && !items.length && !filtered" class="wardrobe-empty filter-empty ui-pad-card ui-gap-sm">
-            <AppIcon name="ant-design:skin-outlined" :size="36" color="#8b8f99" />
-            <text class="muted" :class="themeClass('secondary-text')">暂无衣物</text>
+              <LoadMore :has-more="!!pane.state?.hasMore" :loading="active && loadingMore" :error="pane.state?.moreError" @load="loadMore(index, true)" />
+            </PageState>
           </view>
-          <view v-if="loaded && !items.length && filtered" class="filter-empty ui-pad-card ui-gap-sm">
-            <text class="muted" :class="themeClass('secondary-text')">没有符合筛选条件的衣物</text>
-            <MobileButton label="清除筛选" variant="ghost" @click="keyword = ''; category = ''; selectedSeasons = []; sort = null" />
-          </view>
-          <view class="item-grid ui-gap-md">
-            <view v-for="row in items" :key="row.id" class="item-card ui-pad-card ui-gap-sm" :class="themeClass('item-card')">
-              <view :id="'wardrobe-photo-' + row.id" :class="{ 'photo-lifted': liftedPhoto === 'wardrobe-photo-' + row.id }">
-                <WardrobePhoto :file-id="row.fileId" :name="row.name" :snapshot-ratio="transferring?.id === row.id ? transferring.ratio : 0"
-                  @ratio="photoRatios.set(row.fileId, $event)" @preview="openPhoto($event, row.name, 'wardrobe-photo-' + row.id)" />
-              </view>
-              <button hover-class="none" role="button" class="item-details"
-                :aria-label="'编辑衣物' + row.name" @click="edit(row)">
-                <text class="item-title" :style="appTextColor()" :max-lines="2">{{ row.name }}</text>
-                <ItemPreferenceStatus :is-pinned="row.isPinned" :rating="row.rating" />
-                <text class="muted" :class="themeClass('secondary-text')">{{ [wardrobeStatusLabel(row.status), row.categoryName, row.color, row.brand, row.size, (row.season || []).join(',')].filter(Boolean).join(' · ') }}</text>
-                <text class="item-price" :style="appTextColor()">{{ row.purchasePrice == null ? '—' : '¥ ' + row.purchasePrice }}</text>
-              </button>
-            </view>
-          </view>
-          <LoadMore :has-more="hasMore" :loading="loadingMore" :error="moreError" @load="load(true, true)" />
-        </PageState>
-      </view>
+        </template>
+      </CategoryPager>
     </view>
     <template #fixed>
-      <FloatingActionButton @click="edit()" />
+      <ModalMotion>
+        <WardrobeCategoryPicker v-if="filtersOpen" filter :categories="categories" :selected-id="draftCategory" :initial-sort="sort" :initial-seasons="selectedSeasons"
+          @select="draftCategory = $event" @apply="applyFilters" @close="filtersOpen = false" />
+      </ModalMotion>
+      <FloatingActionButton v-if="!filtersOpen" @click="edit()" />
       <ModalMotion>
         <WardrobePhotoViewer v-if="preview" ref="viewer" :photo="preview" @lift="liftedPhoto = $event" @close="clearPreview" />
       </ModalMotion>
@@ -345,13 +398,7 @@ async function edit(row = null) {
 .summary-shimmer { @include skeleton.sweep; }
 .summary-shimmer-dark { @include skeleton.sweep-dark; }
 @include skeleton.sweep-motion('.summary-shimmer');
-.season-filter {
-  // 抵消玻璃投影的预留区，使可见边缘与卡片对齐。宽屏限制四个短标签的间距。
-  margin-left: -$space-inline;
-  margin-right: -$space-inline;
-  max-width: $space-controlMin * 10 + $space-inline * 2;
-  overflow: visible;
-}
+.wardrobe-type-scroll { width: 100%; min-width: 0; white-space: nowrap; }
 .filter-empty { align-items: center; }
 .wardrobe-content { position: relative; }
 .item-grid {

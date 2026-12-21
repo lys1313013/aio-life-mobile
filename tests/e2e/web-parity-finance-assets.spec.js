@@ -53,7 +53,7 @@ async function fixture(p) {
       expiringThisMonthCount: 1,
       monthlyAmount: 40,
     },
-    '/wardrobe/items': { items: clothes, total: 3, totalValue: 240, seasonCount: { 春: 3, 夏: 0, 秋: 3, 冬: 0 } },
+    '/wardrobe/items': { items: clothes, usedCategoryIds: ['81'], total: 3, totalValue: 240, seasonCount: { 春: 3, 夏: 0, 秋: 3, 冬: 0 } },
     '/wardrobe/items/1': clothes[0],
     '/wardrobe/categories': [{ id: '81', name: '上衣', parentId: '0', preset: true }],
     '/wardrobe/stats': {

@@ -48,7 +48,7 @@ export function wardrobeQuery(keyword: string, categoryId: string, season: strin
   }
 }
 
-export function readWardrobePage(data: WardrobeItemPageVO) {
+export function readWardrobePage(data: WardrobeItemPageVO, page = 1) {
   const total = readPageTotal(data?.total)
   const totalValue = data?.totalValue
   const seasonCount = seasons.map(value => {
@@ -59,5 +59,9 @@ export function readWardrobePage(data: WardrobeItemPageVO) {
   if (total == null || typeof totalValue !== 'number' || !Number.isFinite(totalValue)) {
     throw Error('衣橱统计数据异常')
   }
-  return { items: readItems(data.items), total, totalValue, seasonCount }
+  if (page === 1 ? !Array.isArray(data.usedCategoryIds) : data.usedCategoryIds !== null) {
+    throw Error('衣橱类型数据异常')
+  }
+  const usedCategoryIds = data.usedCategoryIds?.map(id) ?? null
+  return { items: readItems(data.items), total, totalValue, seasonCount, usedCategoryIds }
 }

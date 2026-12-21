@@ -21,7 +21,9 @@ function wardrobePage(rows, request) {
       return sort.endsWith('ASC') ? left - right : right - left;
     });
   }
+  matched.sort((a, b) => Number(b.isPinned === 1) - Number(a.isPinned === 1));
   const totalValue = matched.reduce((sum, row) => sum + Math.round((row.purchasePrice ?? 0) * 100), 0) / 100;
-  return { items: matched.slice((page - 1) * size, page * size), total: matched.length, totalValue, seasonCount };
+  const usedCategoryIds = page === 1 ? [...new Set(rows.map(row => row.categoryId).filter(Boolean))] : null;
+  return { usedCategoryIds, items: matched.slice((page - 1) * size, page * size), total: matched.length, totalValue, seasonCount };
 }
 module.exports = { wardrobePage };

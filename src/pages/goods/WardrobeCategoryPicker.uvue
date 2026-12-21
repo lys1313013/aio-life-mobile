@@ -15,13 +15,27 @@ import { filterLabels } from '../../services/filter-labels.ts';
 import ItemSortButtons from './ItemSortButtons.uvue';
 import spacing from '../../styles/spacing.json';
 import typography from '../../styles/typography.json';
+import { seasons } from './services/wardrobe/contract.ts';
 import { categoryPath } from './services/wardrobe/category-path.ts';
 import { categoryVisual } from './services/wardrobe/garment-preview.ts';
 
 type Category = { id: string; name: string; icon?: string | null; preset?: boolean; children?: Category[]; depth?: number };
-const props = defineProps<{ categories: Category[]; selectedId: string; filter?: boolean; initialSort?: ItemSort | null }>();
+const props = defineProps<{ categories: Category[]; selectedId: string; filter?: boolean; initialSort?: ItemSort | null; initialSeasons?: string[] }>();
 const emit = defineEmits(['select', 'apply', 'close']);
 const draftSort = ref<ItemSort | null>(props.initialSort ?? null);
+const draftSeasons = ref([...(props.initialSeasons || [])]);
+const seasonTabs = computed(() => seasons.map(value => ({
+  label: value,
+  selected: draftSeasons.value.includes(value),
+  ariaLabel: '筛选' + value + '季衣物',
+})));
+function toggleSeason(index: number) {
+  const season = seasons[index];
+  const selected = draftSeasons.value;
+  draftSeasons.value = selected.includes(season)
+    ? selected.filter(value => value !== season)
+    : [...selected, season];
+}
 const modal = ref<{ close: () => void } | null>(null);
 const search = ref('');
 const query = computed(() => search.value.trim().toLowerCase());
@@ -106,7 +120,7 @@ const bodyHeight = computed(() => {
   return rows * spacing.controlMin;
 });
 const normalFixedHeight = computed(() => {
-  const header = (showSearch.value || props.filter ? 2 : 1) * (spacing.controlMin + spacing.inline);
+  const header = (props.filter ? 3 : showSearch.value ? 2 : 1) * (spacing.controlMin + spacing.inline);
   const footer = props.filter ? spacing.controlMin + spacing.modal : 0;
   return spacing.modal * 2 + header + footer;
 });
@@ -116,7 +130,12 @@ const inlineSearch = computed(() => {
   const { windowHeight, safeAreaInsets } = viewport.value;
   return filterPanelMaxHeight(windowHeight) - (safeAreaInsets?.bottom || 0) < normalFixedHeight.value + tile;
 });
-const fixedHeight = computed(() => normalFixedHeight.value - (inlineSearch.value ? spacing.controlMin + spacing.inline : 0));
+// 短横屏把季节移到操作行左侧，分类区仍能完整容纳一行款式。
+const seasonsInFooter = computed(() => inlineSearch.value &&
+  Math.min(maxWidth.value, viewport.value.windowWidth) >= 2 * spacing.modal +
+    2 * (spacing.modalActionMin + spacing.overlayBlock + spacing.inline) + 4 * spacing.controlMin);
+const fixedHeight = computed(() => normalFixedHeight.value -
+  (Number(inlineSearch.value) + Number(seasonsInFooter.value)) * (spacing.controlMin + spacing.inline));
 const panelHeight = computed(() => fixedHeight.value + bodyHeight.value);
 
 const browsing = computed(() => hasNavigation.value && !query.value);
@@ -241,6 +260,7 @@ watch([query, roots], () => measure(true));
 function reset() {
   search.value = '';
   draftSort.value = null;
+  draftSeasons.value = [];
   switchGroup(0);
   emit('select', '');
 }
@@ -271,6 +291,10 @@ function reset() {
         <ItemSortButtons v-if="filter" v-model="draftSort" label="衣物排序" />
       </view>
       <MobileButton v-if="inlineSearch" :label="filterLabels.close" icon="lucide:x" variant="ghost" glass @click="modal?.close()" />
+    </view>
+    <view v-if="filter && !seasonsInFooter" class="season-filter ui-mt-sm">
+      <CategoryTabs :items="seasonTabs" multiple label="衣物季节筛选" id-prefix="wardrobe-season"
+        variant="glass" equal-width :scrollable="false" @change="toggleSeason" />
     </view>
     <view class="picker-main ui-mt-sm">
       <view v-if="browsing" class="navigation" :style="{ width: sidebarWidth + 'px' }">
@@ -322,8 +346,14 @@ function reset() {
     <!-- 微信会静态注册条件插槽，操作区放在列表外，避免编辑时保留空底栏。 -->
     <view v-if="filter" class="ui-mt-modal">
       <FormActions>
+        <template #secondary>
+          <view v-if="seasonsInFooter" class="season-filter inline-control">
+            <CategoryTabs :items="seasonTabs" multiple label="衣物季节筛选" id-prefix="wardrobe-season"
+              variant="glass" equal-width :scrollable="false" @change="toggleSeason" />
+          </view>
+        </template>
         <MobileButton :label="filterLabels.reset" pill variant="quiet" @click="reset" />
-        <MobileButton :label="filterLabels.confirm" pill @click="emit('apply', draftSort)" />
+        <MobileButton :label="filterLabels.confirm" pill @click="emit('apply', { sort: draftSort, seasons: draftSeasons })" />
       </FormActions>
     </view>
   </AdaptiveModal>
@@ -373,6 +403,8 @@ function reset() {
   border: 0;
   @include borderless-button;
 }
+// 抵消玻璃投影的预留区，使季节按钮与分类列表对齐。
+.season-filter { margin-left: -$space-inline; margin-right: -$space-inline; flex-shrink: 0; }
 .picker-main { flex: 1; min-height: 0; height: 0; flex-direction: row; gap: $space-inline; }
 .navigation { flex-shrink: 0; min-height: 0; overflow: hidden; }
 .picker-content { flex: 1; min-width: 0; overflow: hidden; }

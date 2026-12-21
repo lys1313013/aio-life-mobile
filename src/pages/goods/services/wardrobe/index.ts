@@ -4,7 +4,7 @@ import { queryPath } from '../../../../services/query-path.ts'
 import { categoryPayload, flattenCategories, id, itemPayload, readWardrobePage, type wardrobeQuery } from './contract.ts'
 export function fetchWardrobeItems(page: number, query: ReturnType<typeof wardrobeQuery>) {
   const path = queryPath('/wardrobe/items', { page, pageSize: 30, ...query })
-  return request<WardrobeItemPageVO>(path).then(readWardrobePage)
+  return request<WardrobeItemPageVO>(path).then(data => readWardrobePage(data, page))
 }
 export async function itemDetail(value){const row=await request('/wardrobe/items/'+id(value));id(row.id);return row}
 export async function saveItem(form, original) {

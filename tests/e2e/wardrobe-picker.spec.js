@@ -98,7 +98,7 @@ async function expectOutline(button, theme = 'light') {
 }
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
-  test(`衣橱快捷筛选按分类 ID 确认，重置保留季节和关键词 ${width} ${theme}`, async ({ page, apiMock }) => {
+  test(`衣橱按类型切页，季节与分类一起确认，重置保留关键词 ${width} ${theme}`, async ({ page, apiMock }) => {
     const height = width === 390 ? 844 : 960;
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ colorScheme: theme });
@@ -112,9 +112,22 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       'GET /api/wardrobe/items': request => ok(wardrobePage(items, request)),
     });
     await page.goto('/#/pages/goods/wardrobe');
-    const titles = page.locator('.item-title');
+    const titles = page.locator('.wardrobe-page-active .item-title');
     await expect(titles).toHaveCount(items.length);
     const summary = page.locator('.summary-value');
+    const trigger = page.getByRole('button', { name: '筛选', exact: true });
+    const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
+    const option = name => sheet.getByRole('button', { name, exact: true });
+    const search = sheet.getByRole('textbox', { name: '搜索分类' });
+    const shot = async state => {
+      await waitForMotion(page);
+      await page.screenshot({ path: `artifacts/wardrobe-filter/${width}-${theme}-${state}.png` });
+    };
+    const types = page.getByRole('group', { name: '衣物类型筛选', exact: true });
+    await expect(types.getByRole('button')).toHaveText(['全部', '上衣 / 衬衫', '夹克', '通勤 / 衬衫']);
+    await expect(types.getByRole('button', { name: '全部' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('group', { name: '衣物季节筛选' })).toHaveCount(0);
+    await trigger.click();
     const seasons = page.getByRole('group', { name: '衣物季节筛选', exact: true });
     const spring = seasons.getByRole('button', { name: '筛选春季衣物' });
     const highlights = seasons.locator('.category-glass-lens');
@@ -135,7 +148,12 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(highlights).toHaveCount(0);
     await spring.click();
     await expectSelection(spring);
+    await expect(summary).toHaveText(['¥ 529.02', '4']);
+    await option('确定').click();
     await expect(summary).toHaveText(['¥ 429.02', '3']);
+    await expect(trigger).toHaveAccessibleDescription('已启用筛选');
+    await trigger.click();
+    await expectSelection(spring);
     const tabs = seasons.getByRole('button');
     await expect(tabs).toHaveCount(4);
     const boxes = await Promise.all((await tabs.all()).map(tab => stableBox(tab)));
@@ -143,9 +161,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       expect(box.width).toBeCloseTo(boxes[0].width, 0);
       expect(box.height).toBeGreaterThanOrEqual(spacing.controlMin);
     }
-    const card = await stableBox(page.locator('.summary'));
-    expect(boxes[0].x).toBeCloseTo(card.x, 0);
-    if (width === 390) expect(boxes[3].x + boxes[3].width).toBeCloseTo(card.x + card.width, 0);
+    const list = await stableBox(sheet.locator('.picker-main'));
+    expect(boxes[0].x).toBeCloseTo(list.x, 0);
+    expect(boxes[3].x + boxes[3].width).toBeCloseTo(list.x + list.width, 0);
     await page.screenshot({ path: `artifacts/wardrobe-filter/${width}-${theme}-season.png` });
     const autumn = seasons.getByRole('button', { name: '筛选秋季衣物' });
     await autumn.click();
@@ -160,19 +178,15 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(spring).toHaveAttribute('aria-pressed', 'false');
     await expect(spring.locator('.category-glass-lens')).toHaveCount(0);
     await expect(spring.locator('.category-tab-label')).toHaveCSS('font-weight', String(weights.regular));
+    await option('确定').click();
     await expect(titles).toHaveText(['轻薄夹克']);
     await expect(summary).toHaveText(['¥ 200', '1']);
+    await trigger.click();
     await spring.click();
+    await option('确定').click();
     await page.getByRole('button', { name: '展开搜索' }).click();
     await page.getByRole('searchbox', { name: '搜索衣物' }).fill('衬衫');
-    const trigger = page.getByRole('button', { name: '筛选', exact: true });
-    const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
-    const option = name => sheet.getByRole('button', { name, exact: true });
-    const search = sheet.getByRole('textbox', { name: '搜索分类' });
-    const shot = async state => {
-      await waitForMotion(page);
-      await page.screenshot({ path: `artifacts/wardrobe-filter/${width}-${theme}-${state}.png` });
-    };
+    await expect(titles).toHaveText(['棉麻衬衫', '通勤衬衫']);
     await trigger.click();
     await expect(sheet.getByText('全部分类', { exact: true })).toBeVisible();
     await shot('open');
@@ -199,8 +213,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(trigger).toHaveAccessibleDescription('已启用筛选');
     await expect(trigger.locator('.filter-trigger-dot')).toHaveCSS('background-color', selectedColor);
     await expect(summary).toHaveText(['¥ 129.01', '1']);
-    await expect(tabs).toHaveText(['春', '夏', '秋', '冬']);
+    await expect(types.getByRole('button', { name: '通勤 / 衬衫' })).toHaveAttribute('aria-pressed', 'true');
     await trigger.click();
+    await expect(tabs).toHaveText(['春', '夏', '秋', '冬']);
     await expect(option('通勤 / 衬衫')).toBeInViewport({ ratio: 1 });
     await expect(option('确定')).toBeInViewport({ ratio: 1 });
     await shot('selected');
@@ -211,22 +226,23 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(sheet.getByRole('button', { pressed: true })).toHaveCount(0);
     await expect(titles).toHaveText(['通勤衬衫']);
     await option('确定').click();
-    await expect(titles).toHaveText(['棉麻衬衫', '通勤衬衫']);
-    await expect(summary).toHaveText(['¥ 229.02', '2']);
+    await expect(titles).toHaveText(['棉麻衬衫', '通勤衬衫', '短袖衬衫']);
+    await expect(summary).toHaveText(['¥ 329.02', '3']);
     await expect(trigger.locator('.filter-trigger-dot')).toHaveCount(0);
-    await expect(autumn).toHaveAttribute('aria-pressed', 'true');
-    await expect(spring).toHaveAttribute('aria-pressed', 'true');
-    await autumn.click();
+    await trigger.click();
+    await expect(autumn).toHaveAttribute('aria-pressed', 'false');
+    await expect(spring).toHaveAttribute('aria-pressed', 'false');
     const winter = seasons.getByRole('button', { name: '筛选冬季衣物' });
     await winter.click();
     await expectSelection(winter);
-    await expect(summary).toHaveText(['¥ 229.02', '2']);
-    await spring.click();
+    await expect(summary).toHaveText(['¥ 329.02', '3']);
     await expect(highlights).toHaveCount(1);
+    await option('确定').click();
     await expect(page.getByText('没有符合筛选条件的衣物')).toBeVisible();
     await expect(summary).toHaveText(['¥ 0', '0']);
     await page.getByRole('button', { name: '清除筛选' }).click();
     await expect(summary).toHaveText(['¥ 529.02', '4']);
+    await trigger.click();
     await expect(highlights).toHaveCount(0);
     await expect(seasons.getByRole('button', { pressed: true })).toHaveCount(0);
   });
@@ -318,7 +334,7 @@ test('衣橱排序随分类一起确认，关闭丢弃草稿，重置恢复默�
     },
   });
   await page.goto('/#/pages/goods/wardrobe');
-  const titles = page.locator('.item-title');
+  const titles = page.locator('.wardrobe-page-active .item-title');
   const original = items.map(item => item.name);
   const trigger = page.getByRole('button', { name: '筛选', exact: true });
   const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
@@ -383,7 +399,7 @@ test('衣橱先按全量价格排序，触底失败只重试原页，末页停�
     },
   });
   await page.goto('/#/pages/goods/wardrobe');
-  const titles = page.locator('.item-title');
+  const titles = page.locator('.wardrobe-page-active .item-title');
   await expect(titles).toHaveCount(30);
   await page.getByRole('button', { name: '筛选', exact: true }).click();
   await page.getByRole('button', { name: '按价格排序' }).click();
@@ -403,6 +419,48 @@ test('衣橱先按全量价格排序，触底失败只重试原页，末页停�
   expect(reads).toEqual([
     [null, '1', '30'], ['PRICE_DESC', '1', '30'], ['PRICE_DESC', '2', '30'], ['PRICE_DESC', '2', '30'],
   ]);
+});
+
+test('衣物类型包含后页分类，横滑切换时保留各页列表和滚动位置', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const rows = Array.from({ length: 31 }, (_, i) => ({
+    id: String(i + 1), name: '衬衫' + (i + 1), categoryId: '101', season: ['春'], purchasePrice: 10,
+  }));
+  rows.push({ id: '32', name: '短羽绒服', categoryId: childId, season: ['冬'], purchasePrice: 200 });
+  const reads = [];
+  await prepare(page, apiMock, groups, {
+    'GET /api/wardrobe/items': request => {
+      const params = new URL(request.url()).searchParams;
+      reads.push([params.get('categoryId'), params.get('page')]);
+      return ok(wardrobePage(rows, request));
+    },
+  });
+  await page.goto('/#/pages/goods/wardrobe');
+  const types = page.getByRole('group', { name: '衣物类型筛选' });
+  const titles = page.locator('.wardrobe-page-active .item-title');
+  const summary = page.locator('.summary-value');
+  await expect(titles).toHaveCount(30);
+  await expect(types.getByRole('button')).toHaveText(['全部', '衬衫', '羽绒服']);
+  await types.getByRole('button', { name: '羽绒服' }).click();
+  await expect(titles).toHaveText(['短羽绒服']);
+  await expect(summary).toHaveText(['¥ 200', '1']);
+  await expect(titles.first()).toBeInViewport({ ratio: 1 });
+  const pager = page.locator('.wardrobe-pager');
+  await pager.hover();
+  await page.mouse.wheel(-160, 0);
+  await expect(types.getByRole('button', { name: '衬衫' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(summary).toHaveText(['¥ 310', '31']);
+  await expect(titles.first()).toBeInViewport({ ratio: 1 });
+  await page.mouse.wheel(0, 10000);
+  await expect(titles).toHaveCount(31);
+  await page.mouse.wheel(0, 10000);
+  await expect(titles.last()).toBeInViewport();
+  await types.getByRole('button', { name: '全部' }).click();
+  await expect(titles).toHaveCount(30);
+  await expect(titles.first()).toBeInViewport({ ratio: 1 });
+  await types.getByRole('button', { name: '衬衫' }).click();
+  await expect(titles.last()).toBeInViewport();
+  expect(reads).toEqual([[null, '1'], [childId, '1'], ['101', '1'], ['101', '2']]);
 });
 
 test('衣橱改选季节后，较早的响应不能覆盖新列表或汇总', async ({ page, apiMock }) => {
@@ -425,13 +483,18 @@ test('衣橱改选季节后，较早的响应不能覆盖新列表或汇总', as
     },
   });
   await page.goto('/#/pages/goods/wardrobe');
-  const titles = page.locator('.item-title');
+  const titles = page.locator('.wardrobe-page-active .item-title');
   await expect(titles).toHaveCount(4);
   const first = page.waitForRequest(springOnly);
+  const button = name => page.getByRole('button', { name, exact: true });
   try {
-    await page.getByRole('button', { name: '筛选春季衣物' }).click();
+    await button('筛选').click();
+    await button('筛选春季衣物').click();
+    await button('确定').click();
     await first;
-    await page.getByRole('button', { name: '筛选秋季衣物' }).click();
+    await button('筛选').click();
+    await button('筛选秋季衣物').click();
+    await button('确定').click();
     await expect(titles).toHaveText(['薄衬衫', '风衣', '毛衣']);
     const finished = page.waitForEvent('requestfinished', springOnly);
     release();
