@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ModalMotion from "../../components/ModalMotion.uvue";
 import CategoryTabs from "../../components/CategoryTabs.uvue";
+import PagerRows from '../../components/PagerRows.uvue';
 import CategoryPager from '../../components/CategoryPager.uvue';
 import { readPageTotal, mergePageItems, hasMorePageItems } from '../../services/pagination.ts';
 import MobileSwitch from '../../components/MobileSwitch.uvue';
@@ -177,6 +178,10 @@ const categoryPages = computed(() => (categoryTabs.value.length ? categoryTabs.v
   const state = tab.value === type.value
     ? { rows: rows.value, loaded: loadedType.value === type.value, loading: loading.value, error: error.value, hasMore: hasMore.value, loadingMore: loadingMore.value, moreError: moreError.value }
     : categoryCache.value[tab.value] || { rows: [], loaded: false, error: '' };
+  // 未筛选且没有待确认的开关时保留原数组，翻页无需重绘其他分类的操作按钮。
+  if (enabledFilter.value === null && !Object.keys(pendingStatus.value).length) {
+    return { ...tab, ...state, filtered: state.rows };
+  }
   const displayed = state.rows.map(item => pendingStatus.value[item.id] === undefined
     ? item : { ...item, isEnabled: pendingStatus.value[item.id] });
   if (enabledFilter.value !== null) {
@@ -218,6 +223,8 @@ async function load() {
     const [options, result] = await scope.wait(Promise.all([
       fetchCategoryTypes(), fetchCategoryPage(1, selectedType, status, parent.value?.id),
     ]));
+    const swipe = pager.value?.waitForSwipe();
+    if (swipe) await scope.wait(swipe);
     if (current !== generation) return;
     applyPage(result, 1, status, true);
     offsetChanges.value = [...changesDuringLoad.values()].filter(change => change.status === null || status !== null).length;
@@ -463,9 +470,9 @@ function cannotMove(offset: number) {
         </template>
       </PageHeader>
       <view class="ui-toolbar">
-        <CategoryTabs class="category-type-scroll" :items="categoryTabs" :current="categoryIndex" variant="underline" label="分类类型" id-prefix="category-type" item-class="category-type-tab" :disabled="!!form || moving || saving" @change="selectType(categoryTabs[$event].value)" />
+        <CategoryTabs class="category-type-scroll" center-active :items="categoryTabs" :current="categoryIndex" variant="underline" label="分类类型" id-prefix="category-type" item-class="category-type-tab" :disabled="!!form || moving || saving" @change="selectType(categoryTabs[$event].value)" />
       </view>
-      <CategoryPager ref="pager" :items="categoryPages" :current="categoryIndex" reserve-for-floating-action :disabled="!!form || moving || saving" :refreshing="refreshing" tabs-selector=".category-type-scroll" @change="selectType(categoryPages[$event].value)" @refresh="refresh" @reachbottom="loadMore()" @scroll="dismissRemoval"><template #default="{ item: categoryPage, active }">
+      <CategoryPager ref="pager" track-swipe-end :items="categoryPages" :current="categoryIndex" reserve-for-floating-action :disabled="!!form || moving || saving" :refreshing="refreshing" tabs-selector=".category-type-scroll" @change="selectType(categoryPages[$event].value)" @refresh="refresh" @reachbottom="loadMore()" @scroll="dismissRemoval"><template #default="{ item: categoryPage, active }">
       <view class="category-list" :class="{ 'category-page-active': active }">
         <MobileButton v-if="active && parent" :label="'‹ 一级分类 / ' + parent.dictLabel" variant="ghost" @click="openLevel()" />
         <PageState :loading="categoryPage.loading || (!categoryPage.loaded && !categoryPage.error)" :has-content="categoryPage.loaded" :error="categoryPage.error" :empty="!categoryPage.filtered.length" empty-text="暂无符合条件的分类" @retry="load()">
@@ -475,7 +482,7 @@ function cannotMove(offset: number) {
             </view>
           </template>
           <template #loading>
-            <view class="category-loading" role="status" aria-label="正在加载分类" aria-live="polite">
+            <view v-if="!categoryPage.loaded" class="category-loading" role="status" aria-label="正在加载分类" aria-live="polite">
               <!-- 使用明确的循环变量名，避免与微信编译器生成的主题字段重名。 -->
               <view v-for="skeletonRowIndex in 5" :key="skeletonRowIndex" class="category-row category-row-skeleton" :class="themeClass('category-row')" aria-hidden="true">
                 <view class="category-placeholder category-placeholder-icon" :class="themeClass('category-placeholder')" />
@@ -490,29 +497,33 @@ function cannotMove(offset: number) {
               </view>
             </view>
           </template>
-          <view class="category-rows">
-            <view v-for="item in categoryPage.filtered" :key="item.id" class="category-row" :class="{ 'category-row-dark': isDark }">
-              <CategoryIcon optional :icon="item.icon" :color="item.color" />
-              <view class="category-copy">
-                <text class="category-name" :class="{ 'category-name-dark': isDark }">{{ item.dictLabel }}</text>
-                <text v-if="item.isReadonly === 1" class="secondary" :class="{ 'record-secondary-dark': isDark }">只读分类</text>
-              </view>
-              <view class="category-actions">
-                <MobileButton v-if="categoryPage.maxLevel === 2 && !item.parentId" label="子分类" variant="ghost" @click="openLevel(item)" />
-                <MobileSwitch :checked="item.isEnabled === 1" :disabled="moving || !categoryPage.loaded || deleting[item.id]"
-                  :readonly="pendingStatus[item.id] !== undefined" :aria-label="'启用分类：' + item.dictLabel"
-                  @change="toggle(item, $event.detail.value)" />
-                <MobileButton label="编辑分类" icon="aio:edit-square" variant="ghost"
-                  :interaction-locked="pendingStatus[item.id] !== undefined"
-                  :disabled="item.isReadonly === 1 || moving || !categoryPage.loaded || deleting[item.id]" @click="open(item)" />
-                <view :id="'category-delete-' + item.id" @click.stop>
-                  <MobileButton :label="(isPreset(item) ? '停用分类：' : '删除分类：') + item.dictLabel" icon="ant-design:delete-outlined" variant="ghost"
-                    :interaction-locked="pendingStatus[item.id] !== undefined"
-                    :loading="deleting[item.id]" :disabled="moving || !categoryPage.loaded" @click="askRemoval(item)" />
+          <PagerRows v-if="categoryPage.filtered.length" :items="categoryPage.filtered" :batch-size="12">
+            <template #default="{ rows: visibleRows }">
+              <view class="category-rows">
+                <view v-for="item in visibleRows" :key="item.id" class="category-row" :class="{ 'category-row-dark': isDark }">
+                  <CategoryIcon optional :icon="item.icon" :color="item.color" />
+                  <view class="category-copy">
+                    <text class="category-name" :class="{ 'category-name-dark': isDark }">{{ item.dictLabel }}</text>
+                    <text v-if="item.isReadonly === 1" class="secondary" :class="{ 'record-secondary-dark': isDark }">只读分类</text>
+                  </view>
+                  <view class="category-actions">
+                    <MobileButton v-if="categoryPage.maxLevel === 2 && !item.parentId" label="子分类" variant="ghost" @click="openLevel(item)" />
+                    <MobileSwitch :checked="item.isEnabled === 1" :disabled="moving || !categoryPage.loaded || deleting[item.id]"
+                      :readonly="pendingStatus[item.id] !== undefined" :aria-label="'启用分类：' + item.dictLabel"
+                      @change="toggle(item, $event.detail.value)" />
+                    <MobileButton label="编辑分类" icon="aio:edit-square" variant="ghost"
+                      :interaction-locked="pendingStatus[item.id] !== undefined"
+                      :disabled="item.isReadonly === 1 || moving || !categoryPage.loaded || deleting[item.id]" @click="open(item)" />
+                    <view :id="'category-delete-' + item.id" @click.stop>
+                      <MobileButton :label="(isPreset(item) ? '停用分类：' : '删除分类：') + item.dictLabel" icon="ant-design:delete-outlined" variant="ghost"
+                        :interaction-locked="pendingStatus[item.id] !== undefined"
+                        :loading="deleting[item.id]" :disabled="moving || !categoryPage.loaded" @click="askRemoval(item)" />
+                    </view>
+                  </view>
                 </view>
               </view>
-            </view>
-          </view>
+            </template>
+          </PagerRows>
           <LoadMore v-if="active && categoryPage.loaded" :has-more="categoryPage.hasMore" :loading="categoryPage.loadingMore"
             :error="categoryPage.moreError" @load="loadMore(true)" />
         </PageState>

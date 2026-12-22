@@ -6,7 +6,7 @@ import { bindHorizontalWheel } from '../../../services/pager-mouse-drag.ts';
 // #endif
 
 const props = defineProps<{
-  label: string; idPrefix: string; items: any[]; current: number; progress: number | null; disabled?: boolean;
+  label: string; idPrefix: string; items: any[]; current: number; motion: { progress: number | null }; disabled?: boolean;
 }>();
 const emit = defineEmits(['change']);
 const root = ref(null);
@@ -72,7 +72,8 @@ onUnmounted(() => release?.());
 
 <template>
   <view ref="root" class="record-status-tabs" @touchstart="touchStart" @touchend="touchEnd" @touchcancel="touchCancel">
-    <CategoryTabs :items="items" :current="current" :progress="progress" :disabled="disabled" :scrollable="!swipeEnabled"
+    <!-- 只在标签组件里读取进度，避免每帧重新渲染视频和电影列表。 -->
+    <CategoryTabs :items="items" :current="current" :progress="motion.progress" :disabled="disabled" :scrollable="!swipeEnabled" center-active
       :label="label" :id-prefix="idPrefix" variant="glass" item-class="status-tab" label-class="status-label" count-class="status-count"
       @fit="fits = $event" @change="select" />
   </view>

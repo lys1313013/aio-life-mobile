@@ -48,7 +48,7 @@ async function fixture(kind, file, fetch) {
     kind: ref('movie'), props: { type: 1, kind: 'income' }, mode: ref('管理'), adminUser: ref(''),
     scope: { wait: value => value }, typeLabels: ref([]), statusLabels: kind === 'feedback' ? [] : ref([]), statuses: [],
     listKey: ref(kind), loadedKey: ref(''), previews: ref([]), loadingMore: ref(false), overview: ref(false), rankingId: ref(''),
-    moviePages: ref([libraryList]), movieIndex: ref(0), currentList: ref(libraryList), libraryFilters: () => ({}), libraryPageSize: 30,
+    moviePager: ref(null), moviePages: ref([libraryList]), movieIndex: ref(0), currentList: ref(libraryList), libraryFilters: () => ({}), libraryPageSize: 30,
     typeIndex: ref(0), statusIndex: ref(0), rankingIndex: ref(0), rankingOptions: ref([]), typeFilter: ref(''), statusFilter: ref(''), status: ref(''),
     mutationBusy: ref(false), filters: ref({}), expense: ref(false), selected: ref([]), openedRow: ref(''),
     groupedByDay: ref(true), hasMore: { get value() { return hasMorePageItems(rows.value.length, total.value, ended.value); } },

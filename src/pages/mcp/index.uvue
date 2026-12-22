@@ -213,7 +213,7 @@ function manageKeys() {
           @click="copy(serviceAddress)"
         />
       </view>
-      <CategoryTabs class="group-scroll" :items="groups" :current="groupIndex" label="工具分类" id-prefix="mcp-group" item-class="group-tab" :disabled="!!current || guideOpen || busy" @change="activeGroup = groups[$event].value" />
+      <CategoryTabs class="group-scroll" center-active :items="groups" :current="groupIndex" label="工具分类" id-prefix="mcp-group" item-class="group-tab" :disabled="!!current || guideOpen || busy" @change="activeGroup = groups[$event].value" />
       <CategoryPager ref="pager" :items="toolPages" :current="groupIndex" :disabled="!!current || guideOpen || busy" :refreshing="refreshing" tabs-selector=".group-scroll" @change="activeGroup = toolPages[$event].value" @refresh="refreshing = true; load()"><template #default="{ item: toolPage, active }"><view :class="{ 'mcp-page-active': active }">
       <view class="list-caption"
         ><text class="caption" :class="themeClass('secondary-text')"
@@ -232,7 +232,7 @@ function manageKeys() {
         @retry="load"
       >
         <template #loading>
-          <view class="tool-list" :class="themeClass('surface')" role="status" aria-label="正在加载工具">
+          <view v-if="!loaded" class="tool-list" :class="themeClass('surface')" role="status" aria-label="正在加载工具">
             <view v-for="n in 4" :key="n" class="tool-row tool-skeleton" aria-hidden="true">
               <view class="tool-icon"><view class="tool-placeholder tool-placeholder-icon" :class="themeClass('tool-placeholder')" /></view>
               <view class="tool-content"><view class="tool-labels"><view class="tool-placeholder tool-placeholder-title" :class="themeClass('tool-placeholder')" /><view class="tool-placeholder tool-placeholder-name" :class="themeClass('tool-placeholder')" /></view><view class="tool-placeholder tool-placeholder-description" :class="themeClass('tool-placeholder')" /></view>

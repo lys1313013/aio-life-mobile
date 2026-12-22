@@ -10,7 +10,7 @@ import { useWindowResize } from '../../services/window-resize.ts';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import AppIcon from '../../components/AppIcon.uvue'
-import { computed, onUnmounted, ref, shallowRef } from 'vue';
+import { computed, onUnmounted, reactive, ref, shallowRef } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import { useAppLayout } from '../../services/app-layout.ts';
@@ -70,8 +70,8 @@ const moviePages = ref(movieStatuses.map(group => ({
   ...group, ...createList(), count: null as number | null, contentRevision: 0,
 })));
 const movieIndex = ref(0);
-const movieProgress = ref<number | null>(null);
-const moviePager = ref<{ measure: () => void; ignoreClick: () => boolean } | null>(null);
+const movieMotion = reactive({ progress: null as number | null });
+const moviePager = ref<{ measure: () => void; ignoreClick: () => boolean; waitForSwipe: () => Promise<void> | undefined } | null>(null);
 const currentList = computed(() => kind.value === 'movie' ? moviePages.value[movieIndex.value] : readList.value);
 const movieTabs = computed(() => moviePages.value.map(({ label, count }) => ({
   label, count: count ?? '—', ariaLabel: count == null ? label : label + '，' + count + ' 条',
@@ -335,6 +335,8 @@ async function load(refresh = false, more = false) {
         ...filters, page: next, pageSize: libraryPageSize,
         ...(status ? { statuses: [status] } : {}),
       }));
+      const swipe = moviePage && moviePager.value?.waitForSwipe();
+      if (swipe) await scope.wait(swipe);
       if (!isCurrent()) return;
       const nextTotal = readPageTotal(data.total);
       target.rows = mergePageItems(more ? target.rows : [], data.items);
@@ -525,11 +527,11 @@ async function submitImport() {
         @refresh="reload(true)" @reachbottom="loadMore"
       ><view class="library-page ui-page-body" :class="{ 'library-page-dark': isDark }">
       <template v-if="kind === 'movie'">
-        <RecordStatusTabs label="观影状态" id-prefix="movie-status" :items="movieTabs" :current="movieIndex" :progress="movieProgress"
+        <RecordStatusTabs label="观影状态" id-prefix="movie-status" :items="movieTabs" :current="movieIndex" :motion="movieMotion"
           :disabled="movieSwitcherDisabled" @change="selectMovieStatus" />
-        <CategoryPager ref="moviePager" :items="moviePages" :current="movieIndex" track-progress reserve-for-floating-action :disabled="movieSwitcherDisabled"
+        <CategoryPager ref="moviePager" :items="moviePages" :current="movieIndex" track-progress track-swipe-end reserve-for-floating-action :disabled="movieSwitcherDisabled"
           :refreshing="currentList.refreshing" :layout-key="searchOpen" tabs-selector=".record-status-tabs"
-          @change="selectMovieStatus" @progress="movieProgress = $event" @refresh="reload(true)" @reachbottom="loadMore">
+          @change="selectMovieStatus" @progress="movieMotion.progress = $event" @refresh="reload(true)" @reachbottom="loadMore">
           <template #default="{ item: moviePage }">
             <PageState skeleton="media"
               :loading="!moviePage.loadingMore && (moviePage.loading || (!moviePage.loaded && !moviePage.error))"
@@ -537,10 +539,10 @@ async function submitImport() {
               :content-key="listKey + ':' + moviePage.status + ':' + moviePage.contentRevision + ':' + (moviePage.loaded ? '' : moviePage.count)"
               :error="moviePage.error" :empty="!moviePage.rows.length" @retry="reload()">
               <template #loading>
-                <view v-if="moviePage.count === 0" class="library-empty-loading ui-pad-card">
+                <view v-if="!moviePage.loaded && moviePage.count === 0" class="library-empty-loading ui-pad-card">
                   <LoadingIndicator compact label="正在加载观影记录" />
                 </view>
-                <view v-else class="library-grid ui-gap-md ui-section" role="status" aria-label="正在加载观影记录">
+                <view v-else-if="!moviePage.loaded" class="library-grid ui-gap-md ui-section" role="status" aria-label="正在加载观影记录">
                   <view v-for="(n, index) in movieSkeletonCount(moviePage.count)" :key="n" class="library-card" aria-hidden="true"
                     :style="appGridCell(index, movieSkeletonCount(moviePage.count), 3, 'section', movieGridBreakpoints, 'page')">
                     <view class="library-poster"><ContentSkeleton variant="cover" /></view>

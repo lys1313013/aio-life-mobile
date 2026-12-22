@@ -100,7 +100,16 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) for
       delayed = false; pending.release();
       await expect(active.getByRole('alert')).toBeVisible();
       fail = false;
-      await active.getByRole('button', { name: '重试', exact: true }).click();
+      const retry = active.getByRole('button', { name: '重试', exact: true });
+      // 浏览器可在重试按钮获得焦点时定位到它，外层锁定的视口不应跟着滚动。
+      if (scenario.name === '分类管理') {
+        await retry.evaluate(button => button.scrollIntoView({ block: 'start', inline: 'start', behavior: 'instant' }));
+        await expect.poll(async () => {
+          const box = await pager.boundingBox();
+          return Math.max(Math.abs(box.x - bounds.x), Math.abs(box.y - bounds.y));
+        }).toBeLessThan(1);
+      }
+      await retry.click();
       await expect(active.getByRole('alert')).toHaveCount(0);
       await expect(active.locator('.page-state').first()).toHaveAttribute('aria-busy', 'false');
     } finally { pending.release(); await touch.detach(); }

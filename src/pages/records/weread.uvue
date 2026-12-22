@@ -69,6 +69,7 @@ const connection = ref<any>({ connected: false }),
   noteQuery = ref(''),
   copyError = ref('');
 const pager = ref(null);
+const pagerLayout = computed(() => [loading.value, error.value]);
 const tabs = ['阅读看板', '我的书架', '阅读笔记'].map(label => ({ label }));
 const shelfFilters = [{ label: '全部图书', short: '全部' }, { label: '已读完' }, { label: '未读完' }, { label: '有笔记' }];
 const notebookPickerOpen = ref(false);
@@ -508,6 +509,8 @@ async function selectNotebook(id: string) {
   notesError.value = '';
   try {
     const result = await scope.wait(fetchWereadNotes(id));
+    const swipe = pager.value?.waitForSwipe();
+    if (swipe) await scope.wait(swipe);
     if (current === notesRevision && owner === session.token) { notes.value = result; loadedBook.value = id; loadedBookOwner.value = owner; }
   } catch (e) {
     if (e.name !== 'PageInactiveError' && current === notesRevision) notesError.value = e.message;
@@ -543,7 +546,7 @@ function openLink(url) {
         v-model="tabQuery" v-model:open="searchOpen" @layout="pager?.measure()" @back="uni.navigateBack()" />
       <PageState class="weread-content" :content-key="String(contentRevision)" :loading="loading" :has-content="!!snapshot" :error="error" @retry="retry">
         <template #loading>
-          <view class="dashboard-placeholder" role="status" aria-label="正在加载微信读书">
+          <view v-if="loading && !snapshot" class="dashboard-placeholder" role="status" aria-label="正在加载微信读书">
             <view class="dashboard-placeholder-tabs ui-section" aria-hidden="true">
               <view v-for="item in tabs" :key="item.label" class="dashboard-placeholder-shape placeholder-tab" :class="themeClass('dashboard-placeholder-shape')" />
             </view>
@@ -581,8 +584,8 @@ function openLink(url) {
           ><CategoryTabs class="weread-tabs ui-section" :items="navigationTabs" :current="tabIndex"
             variant="underline" label="微信读书页签" id-prefix="weread-tab" item-class="weread-tab"
             :disabled="modalOpen" @change="selectTab" />
-          <CategoryPager ref="pager" :items="tabs" :current="tabIndex" :disabled="modalOpen"
-            :refreshing="syncing || loading" :layout-key="[loading, error]" tabs-selector=".weread-tabs"
+          <CategoryPager ref="pager" track-swipe-end :items="tabs" :current="tabIndex" :disabled="modalOpen"
+            :refreshing="syncing || loading" :layout-key="pagerLayout" tabs-selector=".weread-tabs"
             @change="selectTab" @refresh="refresh">
             <template #default="{ item: wereadTab }">
           <view v-if="wereadTab.label === '阅读看板'" class="weread-dashboard">

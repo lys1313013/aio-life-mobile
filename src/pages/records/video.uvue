@@ -7,7 +7,7 @@ import { useAppLayout } from '../../services/app-layout.ts'
 
 import VideoCover from './components/VideoCover.uvue';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
-import { computed, ref, onUnmounted, watch } from 'vue';
+import { computed, reactive, ref, onUnmounted, watch } from 'vue';
 import { onLoad, onShow, onHide } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
@@ -41,7 +41,7 @@ function closeSearch() {
 }
 type VideoStatus = keyof typeof statusLabels;
 const statusTabs: VideoStatus[] = ['not_started', 'in_progress', 'on_hold', 'completed'];
-const statusProgress = ref<number | null>(null);
+const statusMotion = reactive({ progress: null as number | null });
 const statusIndex = computed(() => statusTabs.indexOf(status.value));
 const emptyPages = () => statusTabs.map(code => ({
   status: code, rows: [] as any[], loading: false, loaded: false, stale: false, error: '', revision: 0,
@@ -53,6 +53,7 @@ const rows = computed({ get: () => currentPage.value.rows, set: value => { curre
 const loading = computed(() => currentPage.value.loading);
 const error = computed(() => currentPage.value.error);
 const summaryLoaded = ref(false), summaryLoading = ref(false), summaryError = ref('');
+const summaryLayout = computed(() => [summaryLoaded.value, counts.value, statistics.value, summaryError.value]);
 const visiblePages = computed(() => pages.value.map(page => ({ ...page, id: queryKeyword.value + ':' + page.status })));
 const pager = ref(null);
 function pageChanged(index: number) {
@@ -192,6 +193,8 @@ async function loadPage(index: number, force = false, append = false) {
   const request = (async () => {
     try {
       const result = await scope.wait(fetchVideoPage(nextPage, target.status, term));
+      const swipe = pager.value?.waitForSwipe();
+      if (swipe) await scope.wait(swipe);
       if (revision !== target.revision) return;
       const total = readPageTotal(result.total);
       const data = mergePageItems(append ? target.rows : [], result.items);
@@ -263,12 +266,12 @@ const statusCategories = computed(() => statusTabs.map(code => ({
       <PageSearch v-model="keyword" v-model:open="searchOpen" title="视频观看" label="搜索视频" back @layout="pager?.measure()" @back="uni.navigateBack()" />
       <view class="video-summary ui-section" :class="{ 'summary-pending': !summaryLoaded, 'summary-pending-dark': !summaryLoaded && isDark }" :aria-busy="summaryLoading"><view class="summary-panel ui-pad-card" :class="{ 'summary-panel-dark': isDark }"><text class="secondary" :class="{ 'record-secondary-dark': isDark }">学习总数</text><text class="summary-number video-primary" :aria-hidden="!summaryLoaded" :class="{ 'video-primary-dark': isDark, 'summary-value-pending': !summaryLoaded, 'summary-value-pending-dark': !summaryLoaded && isDark }">{{ Object.values(counts).reduce((sum, count) => sum + Number(count), 0) }}</text><text class="secondary" :class="{ 'record-secondary-dark': isDark, 'summary-value-pending': !summaryLoaded, 'summary-value-pending-dark': !summaryLoaded && isDark }">{{ counts.completed || 0 }} 已完成 · {{ counts.in_progress || 0 }} 进行中 · {{ counts.not_started || 0 }} 未开始</text></view><view class="summary-panel summary-panel-next ui-pad-card" :class="{ 'summary-panel-dark': isDark }"><text class="secondary" :class="{ 'record-secondary-dark': isDark }">已学时长</text><text class="summary-number summary-duration video-primary" :aria-hidden="!summaryLoaded" :class="{ 'video-primary-dark': isDark, 'summary-value-pending': !summaryLoaded, 'summary-value-pending-dark': !summaryLoaded && isDark }">{{ formatSeconds(statistics.studiedSeconds) }}</text><text class="secondary" :class="{ 'record-secondary-dark': isDark, 'summary-value-pending': !summaryLoaded, 'summary-value-pending-dark': !summaryLoaded && isDark }">剩余预估 {{ formatSeconds(statistics.unstudiedSeconds) }}</text></view><LoadingIndicator v-if="summaryLoading" label="正在加载视频统计" floating /><MobileButton v-if="summaryError && !summaryLoading" class="summary-retry" label="重试视频统计" variant="quiet" @click="loadSummary" /></view>
       <RecordStatusTabs label="视频状态" id-prefix="video-status" :items="statusCategories" :current="statusIndex"
-        :progress="statusProgress" @change="pageChanged" />
-      <CategoryPager ref="pager" class="video-pager" :items="visiblePages" :current="statusIndex" reserve-for-floating-action :refreshing="refreshing" :layout-key="[summaryLoaded, counts, statistics, summaryError]" tabs-selector=".record-status-tabs"
-        track-progress @progress="statusProgress = $event" @change="pageChanged" @refresh="refresh" @reachbottom="loadMore"><template #default="{ item: videoPage, index, active }"><view class="video-page-content" :class="{ 'video-page-active': active }">
+        :motion="statusMotion" @change="pageChanged" />
+      <CategoryPager ref="pager" class="video-pager" :items="visiblePages" :current="statusIndex" reserve-for-floating-action :refreshing="refreshing" :layout-key="summaryLayout" tabs-selector=".record-status-tabs"
+        track-progress track-swipe-end @progress="statusMotion.progress = $event" @change="pageChanged" @refresh="refresh" @reachbottom="loadMore"><template #default="{ item: videoPage, index, active }"><view class="video-page-content" :class="{ 'video-page-active': active }">
       <PageState skeleton="media" :loading="videoPage.loading || (!videoPage.loaded && !videoPage.error)" :has-content="videoPage.loaded" :error="videoPage.error" :empty="!videoPage.rows.length" @retry="retryPage(index)"
         >
-<template #loading><view class="video-grid"><view v-for="n in 6" :key="n" class="video-card" :style="videoCell(n - 1, 6)" :class="{ 'video-card-dark': isDark }"><view class="video-poster"><ContentSkeleton variant="cover" /></view><view class="video-body video-skeleton-body" aria-hidden="true"><text class="video-title video-skeleton-line" :class="{ 'video-skeleton-line-dark': isDark }">占位标题</text><view class="video-meta"><text class="video-meta-text video-skeleton-line" :class="{ 'video-skeleton-line-dark': isDark }">占位作者</text><text class="episode">&#160;</text></view><view class="video-meta"><text class="video-meta-text video-skeleton-line" :class="{ 'video-skeleton-line-dark': isDark }">00:00:00 / 00:00:00</text><text class="episode">&#160;</text></view><view class="progress-track" :class="{ 'progress-track-dark': isDark }" /></view></view></view></template>
+<template #loading><view v-if="!videoPage.loaded" class="video-grid"><view v-for="n in 6" :key="n" class="video-card" :style="videoCell(n - 1, 6)" :class="{ 'video-card-dark': isDark }"><view class="video-poster"><ContentSkeleton variant="cover" /></view><view class="video-body video-skeleton-body" aria-hidden="true"><text class="video-title video-skeleton-line" :class="{ 'video-skeleton-line-dark': isDark }">占位标题</text><view class="video-meta"><text class="video-meta-text video-skeleton-line" :class="{ 'video-skeleton-line-dark': isDark }">占位作者</text><text class="episode">&#160;</text></view><view class="video-meta"><text class="video-meta-text video-skeleton-line" :class="{ 'video-skeleton-line-dark': isDark }">00:00:00 / 00:00:00</text><text class="episode">&#160;</text></view><view class="progress-track" :class="{ 'progress-track-dark': isDark }" /></view></view></view></template>
 <view class="video-grid"><view v-for="(item, itemIndex) in videoPage.rows" :key="item.id" class="video-card" :style="videoCell(itemIndex, videoPage.rows.length)" :class="{ 'video-card-dark': isDark }" role="button" tabindex="0" :aria-label="'编辑视频：' + item.title" @click="open(item)" @keydown.enter="open(item)" @keydown.space.prevent="open(item)"><view class="video-poster" :class="{ 'video-poster-dark': isDark }"><VideoCover :file-id="item.coverFileId" :state="item.coverState" :title="item.title" @retry="retryCover(item)" /><view class="video-duration-overlay"><text class="video-duration">{{ clockDuration(item.durationSeconds) }}</text></view></view><view class="video-body"><text :max-lines="2" class="video-title video-primary" :class="{ 'video-primary-dark': isDark }">{{ item.title }}</text><view class="video-meta"><text class="video-meta-text" :class="{ 'record-secondary-dark': isDark }">{{ item.ownerName || '' }}</text><text class="episode">{{ item.currentEpisode || 1 }}/{{ item.episodes || 1 }}</text></view><view class="video-meta"><text class="video-meta-text" :class="{ 'record-secondary-dark': isDark }">{{ clockDuration(item.watchedDurationSeconds) }} / {{ clockDuration(item.durationSeconds) }}</text><text class="episode">{{ videoProgress(item) }}%</text></view><view class="progress-track" :class="{ 'progress-track-dark': isDark }"><view class="progress-fill" :style="{ width: (videoProgress(item)) + '%' }" /></view></view></view></view>
       <LoadMore :loading="videoPage.moreLoading" :has-more="videoPage.hasMore" :error="videoPage.moreError" @load="loadMore(index, true)" /></PageState
       ></view></template></CategoryPager></view>

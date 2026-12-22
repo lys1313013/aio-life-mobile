@@ -10,10 +10,30 @@ const props = withDefaults(defineProps<{
   items: any[]; current?: number; multiple?: boolean; label?: string; variant?: 'underline' | 'solid' | 'soft' | 'glass' | 'sidebar';
   idPrefix: string; itemClass?: string; labelClass?: string; countClass?: string;
   loading?: boolean; disabled?: boolean; tabRole?: boolean; scrollable?: boolean; equalWidth?: boolean; progress?: number | null;
+  centerActive?: boolean;
 }>(), { current: -1, label: '分类', variant: 'soft', itemClass: '', labelClass: '', countClass: '', loading: false, disabled: false, tabRole: false, scrollable: true });
 const emit = defineEmits(['change', 'fit']);
 const instance = getCurrentInstance();
 const tabRects = ref<Array<{ left: number; width: number }>>([]);
+let tabViewportWidth = 0;
+const manualScroll = ref(false);
+const scrollAnchor = computed(() => {
+  let index = props.current;
+  // #ifdef MP-WEIXIN
+  if (props.centerActive) {
+    // 手动浏览先释放锚点，下一次翻页即使复用同一锚点也能重新定位。
+    if (manualScroll.value) return '';
+    const tabs = tabRects.value;
+    const tab = tabs[index];
+    if (tab && tabViewportWidth) {
+      // 微信把锚点贴到左边。用已有的尺寸选出最接近居中的锚点，反向滑动时仍能看到相邻标签。
+      const target = tab.left - (tabViewportWidth - tab.width) / 2;
+      while (index > 0 && Math.abs(tabs[index - 1].left - target) < Math.abs(tabs[index].left - target)) index--;
+    }
+  }
+  // #endif
+  return index < 0 ? '' : props.idPrefix + '-' + index;
+});
 const glass = computed(() => props.variant === 'glass');
 // 玻璃多选按钮各自显示选中层，单选翻页仍共用一个移动的高亮。
 const multiSelect = computed(() => glass.value && props.multiple);
@@ -52,7 +72,10 @@ watch(() => [props.current, props.progress], () => {
   const index = Math.max(progress - 1, Math.min(progress + 1, props.current));
   highlight.move(highlightTop.value, index * sideRow.value);
 });
-watch(() => props.current, () => revealTab());
+watch(() => props.current, () => {
+  manualScroll.value = false;
+  revealTab();
+});
 const indicator = computed(() => {
   const tabs = tabRects.value;
   if (!hasIndicator.value || !tabs[props.current]?.width) return null;
@@ -91,7 +114,7 @@ async function measure() {
     }).exec();
     return;
   }
-  if (!hasIndicator.value) return;
+  if (!hasIndicator.value && !props.centerActive) return;
   uni.createSelectorQuery().in(instance.proxy)
     .select('.horizontal-native').boundingClientRect()
     .selectAll('.category-tab').boundingClientRect()
@@ -103,6 +126,7 @@ async function measure() {
       const last = tabs[tabs.length - 1];
       const shadowSpace = glass.value ? 2 * spacing.inline : 0;
       emit('fit', last.right - left + shadowSpace <= viewport.width + 1);
+      tabViewportWidth = viewport.width;
       tabRects.value = tabs;
     });
 }
@@ -164,7 +188,7 @@ onUnmounted(() => { disposed = true; });
   <HorizontalScroll v-else class="category-tabs" :class="{ 'category-tabs-shadow': glass }">
     <template #anchored>
       <scroll-view class="horizontal-native" enhanced :show-scrollbar="false" :scroll-y="false" :direction="scrollable ? 'horizontal' : 'none'" :scroll-x="scrollable"
-        :scroll-into-view="current < 0 ? '' : idPrefix + '-' + current" :scroll-with-animation="true">
+        :scroll-into-view="scrollAnchor" :scroll-with-animation="true" @touchstart="centerActive && (manualScroll = true)">
         <view class="category-tabs-track" :class="{ 'category-tabs-glass': glass, 'category-tabs-fill': equalWidth }" :role="tabRole ? 'tablist' : 'group'" :aria-label="label">
           <button hover-class="none" v-for="(item, index) in items" :id="idPrefix + '-' + index" :key="item.id ?? item.value ?? item.label"
             class="category-tab" :class="[itemClass, 'category-tab-' + variant, { 'category-tab-equal': equalWidth, 'category-tab-next': !glass && index > 0, ['category-tab-' + variant + '-selected']: isSelected(index), ['category-tab-' + variant + '-selected-dark']: isSelected(index) && isDark }]"

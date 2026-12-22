@@ -8,11 +8,33 @@ import { bindHorizontalWheel, bindPagerMouseDrag } from '../services/pager-mouse
 // #endif
 const props = withDefaults(defineProps<{
   items: any[]; current: number; disabled?: boolean; refreshing?: boolean; layoutKey?: any;
-  tabsSelector?: string; refreshEnabled?: boolean; trackProgress?: boolean; reserveForFloatingAction?: boolean | boolean[];
+  tabsSelector?: string; refreshEnabled?: boolean; trackProgress?: boolean; trackSwipeEnd?: boolean;
+  reserveForFloatingAction?: boolean | boolean[];
 }>(), { disabled: false, refreshing: false, refreshEnabled: true, tabsSelector: '.category-tabs' });
 const emit = defineEmits(['change', 'refresh', 'reachbottom', 'progress', 'scroll']);
 const root = ref(null), height = ref(0);
 const instance = getCurrentInstance();
+const duration = 360;
+let swipeEnd: Promise<void> | undefined;
+// #ifdef MP-WEIXIN
+let resolveSwipe: (() => void) | undefined;
+let swipeTimer: ReturnType<typeof setTimeout>;
+let fingerDx = 0;
+function settleSwipe() {
+  if (!swipeEnd) return;
+  clearTimeout(swipeTimer);
+  resolveSwipe?.();
+  resolveSwipe = undefined;
+  swipeEnd = undefined;
+}
+function trackSwipe() {
+  // 微信 change 先于 animationfinish。连续翻页共用一次等待，直到最后一页落定。
+  if (!swipeEnd) swipeEnd = new Promise<void>(resolve => { resolveSwipe = resolve; });
+  clearTimeout(swipeTimer);
+  // 原生动画被打断时可能没有结束事件，避免页面一直等下去。
+  swipeTimer = setTimeout(settleSwipe, duration * 2);
+}
+// #endif
 let disposed = false, startX = 0, startY = 0, ignoreUntil = 0;
 let width = 0, gesturePage = -1, moving = false;
 async function measure() {
@@ -26,16 +48,32 @@ async function measure() {
   }).exec();
 }
 function beginGesture() {
+  // #ifdef MP-WEIXIN
+  // 中途反向时，原生 swiper 的 dx 仍从上一次落定的位置开始计算。
+  if (moving) return;
+  fingerDx = 0;
+  // #endif
   if (props.trackProgress && !props.disabled) gesturePage = props.current;
 }
 function releaseGesture() { if (!moving) gesturePage = -1; }
-function finishGesture() {
+function finishGesture(event?) {
+  // #ifdef MP-WEIXIN
+  const detail = event?.detail;
+  const slotName = props.items[props.current]?.slotName;
+  if (!detail || (slotName && detail.currentItemId
+    ? detail.currentItemId === slotName
+    : detail.current === props.current)) settleSwipe();
+  // #endif
   gesturePage = -1;
   if (moving) emit('progress', null);
   moving = false;
 }
 function transition(event) {
   if (gesturePage < 0 || !width || props.disabled) return;
+  // #ifdef MP-WEIXIN
+  // 初始选中非首屏时，微信首帧的 dx 可能已经包含初始页宽度。扣除手指位移后只校准一次。
+  if (!moving && gesturePage > 0 && Math.abs(event.detail.dx - fingerDx - gesturePage * width) < width / 2) gesturePage = 0;
+  // #endif
   let position = gesturePage + event.detail.dx / width;
   // #ifdef WEB
   // H5 的 dx 以本次过渡的首帧为基准，反向拖动或中途接手时直接读取实际位置。
@@ -51,7 +89,18 @@ function transition(event) {
 }
 function change(event) {
   if (event.detail.source !== 'touch') finishGesture();
-  if (!props.disabled) emit('change', event.detail.current);
+  if (props.disabled) return;
+  let index = event.detail.current;
+  // #ifdef MP-WEIXIN
+  if (props.items[props.current]?.slotName) {
+    // 点击标签已更新选中项，忽略程序定位的回执。滑动按当前目录解析滑块 ID。
+    if (event.detail.source !== 'touch') return;
+    index = props.items.findIndex(item => item.slotName === event.detail.currentItemId);
+    if (index < 0 || index === props.current) return;
+  }
+  if (props.trackSwipeEnd && event.detail.source === 'touch' && index !== props.current) trackSwipe();
+  // #endif
+  emit('change', index);
 }
 function touchStart(event) {
   startX = event.touches[0]?.clientX || 0;
@@ -60,6 +109,9 @@ function touchStart(event) {
 }
 function touchMove(event) {
   const point = event.touches[0];
+  // #ifdef MP-WEIXIN
+  if (point && gesturePage > 0 && !moving) fingerDx = startX - point.clientX;
+  // #endif
   if (point && Math.max(Math.abs(point.clientX - startX), Math.abs(point.clientY - startY)) > 8) ignoreUntil = Date.now() + 400;
 }
 function ignoreClick() { return Date.now() < ignoreUntil; }
@@ -67,11 +119,11 @@ function reserveFloatingAction(index: number) {
   const reservation = props.reserveForFloatingAction;
   return Array.isArray(reservation) ? reservation[index] === true : reservation === true;
 }
-defineExpose({ ignoreClick, measure });
+defineExpose({ ignoreClick, measure, waitForSwipe: () => swipeEnd });
 onMounted(measure);
 onResize(measure);
-watch(() => [props.items.length, props.layoutKey], measure, { flush: 'post' });
-watch(() => props.disabled, finishGesture);
+watch([() => props.items.length, () => props.layoutKey], measure, { flush: 'post' });
+watch(() => props.disabled, () => finishGesture());
 // #ifdef WEB
 let release: (() => void) | undefined;
 let releaseWheel: (() => void) | undefined;
@@ -91,7 +143,18 @@ onMounted(isolatePages);
 onMounted(() => {
   const element = root.value?.$el || root.value;
   if (!element) return;
-  release = bindPagerMouseDrag(element.closest('.ui-page-body') || element.parentElement, '.category-pager', props.tabsSelector);
+  const body = element.closest('.ui-page-body') || element.parentElement;
+  // overflow: hidden 仍会被浏览器滚动到焦点，导致翻页区外的工具栏和列表一起偏移。
+  // 仅裁切已锁定的外层，内部各页的原生滚动、焦点和下拉刷新保持不变。
+  const restore: Array<() => void> = [];
+  for (const host of [body, body.closest('.uni-scroll-view')]) {
+    if (!host || getComputedStyle(host).overflow !== 'hidden') continue;
+    const overflow = host.style.overflow;
+    host.style.overflow = 'clip';
+    restore.push(() => { if (host.style.overflow === 'clip') host.style.overflow = overflow; });
+  }
+  const releaseDrag = bindPagerMouseDrag(body, '.category-pager', props.tabsSelector);
+  release = () => { releaseDrag(); restore.forEach(reset => reset()); };
   releaseWheel = bindHorizontalWheel(element, direction => {
     const index = props.current + direction;
     if (index >= 0 && index < props.items.length) emit('change', index);
@@ -103,6 +166,9 @@ onMounted(() => {
 // #endif
 onUnmounted(() => {
   disposed = true;
+  // #ifdef MP-WEIXIN
+  settleSwipe();
+  // #endif
   // #ifdef WEB
   release?.();
   releaseWheel?.();
@@ -115,16 +181,24 @@ onUnmounted(() => {
 const { compactFloatingAction } = useAppLayout()
 </script>
 <template>
-  <swiper ref="root" class="category-pager" :style="{ height: height + 'px' }" :current="Math.max(0, current)"
-    :duration="360" easing-function="easeOutCubic" :circular="false" :disable-touch="disabled"
+  <swiper ref="root" class="category-pager" :style="{ height: height + 'px' }"
+    :current-item-id="items[current]?.slotName" :current="items[current]?.slotName ? undefined : Math.max(0, current)"
+    :duration="duration" easing-function="easeOutCubic" :circular="false" :disable-touch="disabled"
     @change="change" @transition="transition" @animationfinish="finishGesture"
     @touchstart="touchStart" @touchmove="touchMove" @touchend="releaseGesture" @touchcancel="releaseGesture">
-    <swiper-item v-for="(item, index) in items" :key="item.id ?? item.value ?? item.label ?? index">
+    <swiper-item v-for="(item, index) in items" :key="item.slotName ?? item.id ?? item.value ?? item.label ?? index" :item-id="item.slotName">
       <scroll-view class="category-pager-scroll" direction="vertical" :scroll-y="true" :show-scrollbar="false"
         :refresher-enabled="refreshEnabled && index === current && !disabled" :refresher-triggered="refreshing && index === current"
         :refresher-default-style="isDark ? 'white' : 'black'" @refresherrefresh="emit('refresh', index)" @scroll="index === current && emit('scroll')" @scrolltolower="index === current && emit('reachbottom', index)">
         <view class="category-pager-page" :class="{ 'category-pager-active': index === current, 'category-pager-page-with-floating-action': reserveFloatingAction(index), 'floating-action-compact': reserveFloatingAction(index) && compactFloatingAction() }" :aria-hidden="index !== current">
+          <!-- #ifdef MP-WEIXIN -->
+          <slot v-if="item.slotName" :name="item.slotName" />
+          <template v-else>
+          <!-- #endif -->
           <slot :item="item" :index="index" :active="index === current" />
+          <!-- #ifdef MP-WEIXIN -->
+          </template>
+          <!-- #endif -->
         </view>
       </scroll-view>
     </swiper-item>

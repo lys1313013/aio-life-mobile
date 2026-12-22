@@ -1,0 +1,36 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue'
+
+const props = defineProps<{ items: any[]; batchSize: number }>()
+
+// 每个分页单独渲染自己的列表。微信先挂载首屏，再等上一批视图更新后补齐后面的行。
+// 不改变业务分页或截断已显示的内容，列表长度改变和卸载时停止旧批次。
+// #ifdef MP-WEIXIN
+const batch = computed(() => Math.max(1, props.batchSize))
+const limit = ref(batch.value)
+watch(() => props.items.length, async (length, _, cleanup) => {
+  let cancelled = false
+  cleanup(() => { cancelled = true })
+  limit.value = Math.max(batch.value, Math.min(limit.value, length))
+  while (limit.value < length) {
+    await nextTick()
+    if (cancelled) return
+    limit.value += batch.value
+  }
+}, { immediate: true })
+// #endif
+const rows = computed(() => {
+  // #ifdef MP-WEIXIN
+  if (props.items.length > limit.value) return props.items.slice(0, limit.value)
+  // #endif
+  return props.items
+})
+</script>
+
+<template>
+  <view class="pager-rows"><slot :rows="rows" /></view>
+</template>
+
+<style scoped>
+.pager-rows { width: 100%; min-width: 0; }
+</style>
