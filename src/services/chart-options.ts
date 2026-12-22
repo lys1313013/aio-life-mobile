@@ -1,8 +1,9 @@
 import spacing from '../styles/spacing.json'
 import typography from '../styles/typography.json'
 
-export type ChartSeries = { name: string; color?: string; values: number[] }
+export type ChartSeries = { name: string; color?: string; values: number[]; valueLabels?: string[]; tooltipName?: string }
 export const chartHeight = 228 // Canvas geometry, including axes.
+export const trendChartHeight = 202 // 含横纵轴，绘图区可容纳五个分类的浮层。
 const palette = ['#427bea', '#e05260', '#20a574', '#e7a638', '#9560c6']
 
 export function colorChartSeries(series: ChartSeries[]) {
@@ -53,7 +54,7 @@ export function layoutTrendAmount(value: number, formatted: string, x: number, t
 }
 
 // Reserve both endpoint labels before filling the axis with labels that fit.
-export function layoutChartAxisLabels(labels: string[], points: number[], width: number, labelWidths: number[]) {
+export function layoutChartAxisLabels(labels: string[], points: number[], width: number, labelWidths: number[], compactStep = 1) {
   const candidates = labels.flatMap((label, index) => {
     const x = points[index]
     if (!Number.isFinite(x)) return []
@@ -63,7 +64,11 @@ export function layoutChartAxisLabels(labels: string[], points: number[], width:
   if (candidates.length <= 1) return candidates
   const last = candidates[candidates.length - 1]
   const visible = [candidates[0]]
+  // 窄屏趋势图按固定周期取样，避免逐个塞入日期后只在末尾跳过一期。
+  const sparse = compactStep > 1 && candidates.some((item, i) => i > 0 &&
+    item.left < candidates[i - 1].left + candidates[i - 1].width + spacing.section)
   for (const item of candidates.slice(1, -1)) {
+    if (sparse && item.index % compactStep !== 0) continue
     const previous = visible[visible.length - 1]
     if (item.left >= previous.left + previous.width + spacing.detail && item.left + item.width + spacing.detail <= last.left) visible.push(item)
   }
@@ -136,8 +141,10 @@ export function layoutStackedBarLabels(series: any[], width: number, left: numbe
 }
 export function buildChartOption(labels: string[], series: ChartSeries[], settings: {
   dark: boolean; kind: string; selected: number; selectionActive: boolean; showScale: boolean; width: number; gridTop?: number; gridRight?: number; roundedBars?: boolean; separateBars?: boolean; stacked?: boolean; slimBars?: boolean; integerValues?: boolean
+  axisUnit?: string
 }) {
   validateChartData(labels, series)
+  const trend = settings.kind === 'trend'
   const axisColor = settings.dark ? '#737985' : '#c9cdd5'
   const gridColor = settings.dark ? '#34373d' : '#e8eaef'
   // 并列柱由 ECharts 按可见系列数分配组内宽度，不能每根都占半个周期。
@@ -162,15 +169,17 @@ export function buildChartOption(labels: string[], series: ChartSeries[], settin
       bottom: typography.roles.caption.lineHeight + spacing.section },
     xAxis: {
       type: 'category', data: labels, boundaryGap: settings.kind === 'bar',
-      axisLine: { show: true, onZero: false, lineStyle: { color: axisColor } },
-      axisTick: { show: false }, axisLabel: { show: false },
+      axisLine: { show: !trend, onZero: false, lineStyle: { color: axisColor } },
+      axisTick: { show: false }, axisLabel: { show: false, margin: trend ? spacing.inline : spacing.detail },
     },
     yAxis: {
       type: 'value', splitNumber: 4,
       ...(settings.integerValues ? { minInterval: 1 } : {}),
-      axisLine: { show: settings.showScale, lineStyle: { color: axisColor } },
-      axisTick: { show: false }, axisLabel: { show: false },
-      splitLine: { show: settings.showScale, lineStyle: { color: gridColor, width: spacing.hairline, ...(settings.stacked ? { type: 'dashed' } : {}) } },
+      axisLine: { show: settings.showScale && !trend, lineStyle: { color: axisColor } },
+      axisTick: { show: false },
+      axisLabel: { show: false, margin: trend ? spacing.inline : spacing.micro,
+        ...(trend && settings.axisUnit ? { formatter: '{value}' + settings.axisUnit } : {}) },
+      splitLine: { show: settings.showScale, lineStyle: { color: gridColor, width: spacing.hairline, ...(settings.stacked || trend ? { type: 'dashed' } : {}) } },
     },
     series: series.map((item, seriesIndex) => ({
       name: item.name, type: settings.kind === 'bar' ? 'bar' : 'line',
@@ -189,7 +198,9 @@ export function buildChartOption(labels: string[], series: ChartSeries[], settin
         }
       }),
       itemStyle: { color: item.color }, lineStyle: { width: 2, color: item.color },
-      showSymbol: labels.length <= 18, symbol: 'circle', smooth: false,
+      // 选中点由视图层绘制。曲线只沿时间方向平滑，保留每期峰谷和零值。
+      showSymbol: !trend && labels.length <= 18, symbol: 'circle', smooth: trend ? 0.24 : false,
+      ...(trend ? { smoothMonotone: 'x' } : {}),
       clip: true, emphasis: { disabled: true },
     })),
   }

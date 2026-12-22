@@ -99,16 +99,18 @@ function paint() {
       return
     }
     const yAxis = chart.getModel().getComponent('yAxis').axis
-    const ticks = yAxis.scale.getTicks()
+    const { axisLine, axisLabel, splitLine } = props.option.yAxis
+    const ticks = axisLabel.formatter
+      ? yAxis.getViewLabels().map(({ tick, formattedLabel }) => ({ value: tick.value, label: formattedLabel }))
+      : yAxis.scale.getTicks().map(({ value }) => ({ value, label: chartAxisLabel(value) }))
     let left = props.option.grid.left
-    if (props.option.yAxis.axisLine.show) {
-      // Measure displayed ticks (e.g. -1万), rather than an unrounded data maximum.
-      // Keep only the micro gap between the widest label and the axis.
-      left = Math.ceil(Math.max(0, ...labelWidths(ticks.map(tick => chartAxisLabel(tick.value))))) + spacing.micro
+    if (axisLine.show || splitLine.show) {
+      // 无轴线的趋势图也为刻度留位，按包含单位的实际文本测宽。
+      left = Math.ceil(Math.max(0, ...labelWidths(ticks.map(tick => tick.label)))) + axisLabel.margin
       chart.setOption({ grid: { left } })
     }
     const axisTicks = ticks.map(tick => ({
-      value: tick.value, label: chartAxisLabel(tick.value),
+      ...tick,
       top: chart.convertToPixel({ yAxisIndex: 0 }, tick.value) - typography.roles.caption.lineHeight / 2,
     }))
     const labels = props.option.xAxis.data
@@ -123,7 +125,7 @@ function paint() {
     })
     renderChart()
     emit('layout', { width, axisTicks, points, labelWidths: labelWidths(labels), series: annotations, left,
-      axisTop: renderHeight() - props.option.grid.bottom + spacing.detail })
+      axisTop: renderHeight() - props.option.grid.bottom + props.option.xAxis.axisLabel.margin })
   } catch (_) { error.value = '图表加载失败'; emit('ready', false) }
 }
 async function initialize() {

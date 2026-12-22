@@ -1,0 +1,41 @@
+<script setup lang="ts">
+import { trendChartHeight } from '../../../services/chart-options.ts'
+import { themeClass } from '../../../services/theme.ts'
+</script>
+
+<template>
+  <view class="trend-placeholder" :class="themeClass('trend-placeholder')" role="status" aria-label="正在加载时迹趋势">
+    <view class="trend-loading">
+      <view class="trend-header">
+        <view class="trend-title" :class="themeClass('trend-shape')" />
+      </view>
+      <view class="trend-plot" :style="{ height: trendChartHeight + 'px' }">
+        <view v-for="line in 5" :key="line" class="trend-line" :class="themeClass('trend-shape')" />
+      </view>
+      <view class="trend-legend">
+        <view v-for="item in 5" :key="item" class="trend-key">
+          <view class="trend-name" :class="themeClass('trend-shape')" />
+        </view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/theme-tokens' as *;
+@use '../../../styles/skeleton';
+.trend-placeholder { padding: $space-card; border-radius: 16px; background-color: $theme-surface-light; }
+.trend-placeholder-dark { background-color: $theme-surface-dark; }
+.trend-loading { gap: $space-inline; @include skeleton.pulse; }
+.trend-header { flex-direction: row; height: type-line('body-strong'); }
+.trend-title { @include skeleton.metric('body-strong', 32%); }
+.trend-plot { box-sizing: border-box; justify-content: space-between; padding: $space-section 0 (type-line('caption') + $space-section); }
+.trend-line { height: $space-hairline; @include skeleton.shape; }
+.trend-legend { flex-direction: row; gap: $space-detail; }
+.trend-key { flex: 1; justify-content: center; height: type-line('caption'); }
+.trend-name { @include skeleton.metric('caption', 48%); }
+.trend-shape-dark { @include skeleton.dark; }
+@include skeleton.motion('.trend-loading');
+</style>

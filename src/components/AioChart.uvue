@@ -32,6 +32,7 @@ const plotHeight = computed(() => props.fitLegend
   : props.height)
 const instance = getCurrentInstance()
 const scrollLeft = ref(0), viewportWidth = ref(0)
+const trend = computed(() => props.kind === 'trend')
 const groupedBars = computed(() => props.kind === 'bar' && props.floatingTooltip && !props.stacked)
 // 带柱顶数值的图按完整周期排列，右端直接落在周期边界，避免露出下一组金额。
 const gridRight = computed(() => props.kind === 'bar' && props.showBarValues ? 0 : spacing.inline)
@@ -129,9 +130,10 @@ function updateLayout(next) {
   if (!viewportWidth.value) resetScroll()
 }
 const option = computed(() => buildChartOption(props.xLabels ?? props.labels, visible.value, {
-  // 只显示提示时，切换月份无需重绘柱体。
-  dark: isDark.value, kind: props.kind, selected: props.tooltipOnly ? -1 : selected.value,
-  selectionActive: !props.tooltipOnly && interactive.value && (touched.value || (props.kind === 'bar' && !periodTrend.value && !props.stacked)),
+  // 趋势图的选中点和独立提示只更新视图层，切换周期无需重绘画布或微信 SVG。
+  dark: isDark.value, kind: props.kind, selected: props.tooltipOnly || trend.value ? -1 : selected.value,
+  selectionActive: !props.tooltipOnly && !trend.value && interactive.value && (touched.value || (props.kind === 'bar' && !periodTrend.value && !props.stacked)),
+  axisUnit: props.hideUnit ? '' : props.unit,
   showScale: showScale.value, width: width.value, roundedBars: props.kind === 'bar', separateBars: props.kind === 'bar',
   stacked: props.stacked, slimBars: props.slimBars, integerValues: props.integerValues,
   gridRight: gridRight.value, gridTop: props.fitLegend || props.showBarValues || groupedBars.value ? amountLabelHeight : undefined,
@@ -177,11 +179,34 @@ function displayNumber(value: number) {
   const decimals = props.integerValues ? 0 : props.unit === '%' ? 1 : 2
   return value.toFixed(decimals).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 }
+function selectedValue(item: ChartSeries) {
+  return item.valueLabels?.[selected.value] ?? displayNumber(item.values[selected.value] ?? 0) + props.unit
+}
 const selectionText = computed(() => props.labels[selected.value] + ' ' + visible.value
-  .map(item => item.name + displayNumber(item.values[selected.value] ?? 0) + props.unit).join('，'))
+  .map(item => item.name + selectedValue(item)).join('，'))
 const axisLabels = computed(() => layoutChartAxisLabels(
   props.xLabels ?? props.labels, layout.value.points, width.value, layout.value.labelWidths ?? [],
+  trend.value ? 3 : 1,
 ))
+const tickGap = computed(() => option.value.yAxis.axisLabel.margin)
+const trendPoints = computed(() => {
+  if (!trend.value || !canvasReady.value) return []
+  const index = tooltipVisible.value ? selected.value : props.labels.length - 1
+  return layout.value.series.flatMap(item => {
+    const point = item.points[index]
+    return point ? [{ color: item.color, x: point.x, y: point.y }] : []
+  })
+})
+// 分类路径较长或悬浮按钮占用右侧空间时，五项分两行排成 3 + 2，避免末项单独换行。
+const trendItemStyle = computed(() => {
+  const count = visible.value.length
+  if (!viewportWidth.value || count < 3) return {}
+  const slot = (viewportWidth.value + spacing.detail) / count - spacing.detail
+  const nameWidth = Math.max(...visible.value.map(item => item.name.length)) * typography.roles.caption.size
+  if (slot >= nameWidth + spacing.inline + spacing.detail) return {}
+  const columns = Math.ceil(count / 2)
+  return { flexBasis: Math.floor((viewportWidth.value + spacing.detail) / columns - spacing.detail) + 'px', gap: spacing.micro + 'px' }
+})
 const endLabels = computed(() => {
   if (!props.showEndValues || props.kind === 'bar') return []
   const rows = layout.value.series.filter(item => item.points.length).map(item => {
@@ -224,6 +249,19 @@ const tipLineHeight = typography.roles.caption.lineHeight + 2 * spacing.detail
 const compactTip = computed(() => barTooltip.value && !props.stacked && !groupedBars.value && barTop(selected.value) < tipLineHeight + spacing.detail)
 const tipSize = ref<{ width: number; height: number } | null>(null)
 const tipRight = computed(() => viewportWidth.value || width.value)
+// 提示始终在绘图区内，靠选中列空间更大的一侧，不遮住所选数据点。
+const trendTipStyle = computed(() => {
+  if (!trendPoints.value.length) return { opacity: 0 }
+  const x = trendPoints.value[0].x - scrollLeft.value
+  const right = tipRight.value - x
+  const before = x - layout.value.left > right
+  const { top, bottom } = option.value.grid
+  return {
+    top: (top + plotHeight.value - bottom) / 2 + 'px',
+    maxWidth: Math.max(0, (before ? x : right) - spacing.inline) + 'px',
+    ...(before ? { right: right + spacing.inline + 'px' } : { left: x + spacing.inline + 'px' }),
+  }
+})
 // 分类按当月非零金额降序，对比柱按图例顺序保留各项（包括零值），避免把结余重复计入合计。
 const categoryTip = computed(() => {
   if (!barTooltip.value || (!props.stacked && !groupedBars.value)) return null
@@ -337,8 +375,9 @@ const { compactFloatingAction } = useAppLayout()
   <view class="mini-chart aio-chart" :class="[themeClass('mini-chart'), { 'mini-chart-flush': flushBottom || periodControls || !!$slots.summary, 'mini-chart-inset': avoidFloatingAction, 'floating-action-compact': avoidFloatingAction && compactFloatingAction() }]" role="figure" :aria-label="label">
     <slot name="summary" />
     <view class="mini-chart-header" :class="{ 'chart-header-title-hidden': hideTitle, 'chart-header-with-tooltip': tooltipInHeader }">
-      <text v-if="!hideTitle" class="mini-chart-title" :style="appTextColor()">{{ label }}</text>
-      <text v-if="!hideUnit && !periodTrend && unit && showScale" class="chart-unit" :class="themeClass('chart-unit')">{{ unit }}</text>
+      <slot v-if="$slots.title" name="title" />
+      <text v-else-if="!hideTitle" class="mini-chart-title" :style="appTextColor()">{{ label }}</text>
+      <text v-if="!hideUnit && !trend && !periodTrend && unit && showScale" class="chart-unit" :class="themeClass('chart-unit')">{{ unit }}</text>
       <view v-if="tooltipInHeader && tooltipVisible" class="chart-tooltip" :class="themeClass('chart-tooltip')" role="tooltip" aria-live="polite">
         <text class="chart-tooltip-text" :class="themeClass('chart-tooltip-text')">{{ tooltipText }}</text>
       </view>
@@ -354,7 +393,7 @@ const { compactFloatingAction } = useAppLayout()
         </button>
       </view>
     </HorizontalScroll>
-    <view v-else-if="!hideLegend && series.length > 1" class="chart-legend-compact">
+    <view v-else-if="!hideLegend && !trend && series.length > 1" class="chart-legend-compact">
       <button hover-class="none" v-for="item in colored" :key="item.name" class="chart-legend-button" role="button"
         :class="{ 'chart-legend-hidden': hidden.includes(item.name) }" :aria-label="item.name"
         :disabled="loading" :aria-pressed="!hidden.includes(item.name)" @click="toggle(item.name)">
@@ -377,6 +416,10 @@ const { compactFloatingAction } = useAppLayout()
         <view v-else-if="!labels.length" class="chart-empty-plot"><text class="mini-chart-empty" :class="themeClass('mini-chart-empty')">暂无数据</text></view>
         <ChartCanvas v-else :plot-width="width" :height="plotHeight" :option="option" :label="label" :hoverable="selectionTooltip" :swipeable="swipeable"
           @swipe="dismissTooltip(); emit('swipe', $event)" @hover="hoverSelect" @leave="leavePlot" @layout="updateLayout" @ready="canvasReady = $event" @select="select" />
+        <view v-if="tooltipVisible && trendPoints.length" class="chart-trend-guide" :class="themeClass('chart-trend-guide')" aria-hidden="true"
+          :style="{ left: trendPoints[0].x + 'px', top: option.grid.top + 'px', bottom: option.grid.bottom + 'px' }" />
+        <view v-for="(point, index) in trendPoints" :key="index" class="chart-trend-point" :class="themeClass('chart-trend-point')" aria-hidden="true"
+          :style="{ left: point.x + 'px', top: point.y + 'px', backgroundColor: point.color }" />
         <view v-for="bar in columns" :key="bar.key" class="chart-bar-column" aria-hidden="true"
           :class="{ 'chart-bar-animated': animations[bar.key] != null, 'chart-bar-negative': bar.negative }"
           :style="[{ left: bar.left + 'px', width: bar.width + 'px', top: bar.top + 'px',
@@ -401,17 +444,21 @@ const { compactFloatingAction } = useAppLayout()
           :class="{ 'chart-y-axis-mask': plotWidth > 0 && !isDark, 'chart-y-axis-mask-dark': plotWidth > 0 && isDark }"
           :style="{ width: layout.left + (plotWidth > 0 ? spacing.micro : 0) + 'px' }" :aria-label="'Y 轴，单位 ' + unit">
           <text v-for="tick in layout.axisTicks" :key="tick.value" class="chart-y-tick" :class="themeClass('chart-y-tick')"
-            :style="{ top: tick.top + 'px', width: Math.max(0, layout.left - spacing.micro) + 'px' }">{{ tick.label }}</text>
+            :style="{ top: tick.top + 'px', right: tickGap + 'px', width: Math.max(0, layout.left - tickGap) + 'px' }">{{ tick.label }}</text>
         </view>
         <view v-if="!tooltipInHeader && tooltipVisible" class="chart-tooltip"
-          :class="[barTooltip ? themeClass('chart-bar-tooltip') : themeClass('chart-tooltip'), barTooltip ? 'chart-bar-tooltip' : 'chart-tooltip-overlay',
+          :class="[barTooltip ? themeClass('chart-bar-tooltip') : themeClass('chart-tooltip'), barTooltip ? 'chart-bar-tooltip' : trend ? 'chart-trend-tooltip' : 'chart-tooltip-overlay',
             { 'chart-bar-tooltip-compact': compactTip, 'chart-category-tip': categoryTip && !isDark, 'chart-category-tip-dark': categoryTip && isDark }]"
-          :style="barTooltipStyle" role="tooltip" aria-live="polite">
+          :style="trend ? trendTipStyle : barTooltipStyle" role="tooltip" aria-live="polite">
           <template v-if="floatingTooltip && !groupedBars">
             <text class="chart-tooltip-date" :class="themeClass('chart-tooltip-date')">{{ labels[selected] }}</text>
-            <view v-for="item in visible" :key="item.name" class="chart-tooltip-row">
+            <view v-for="(item, index) in visible" :key="index" class="chart-tooltip-row">
               <view class="chart-legend-swatch" :style="{ backgroundColor: item.color }" />
-              <text class="chart-tooltip-text" :class="themeClass('chart-tooltip-text')">{{ item.name + ' ' + displayNumber(item.values[selected] ?? 0) + unit }}</text>
+              <template v-if="trend">
+                <text class="chart-tooltip-text chart-trend-tip-name" :class="themeClass('chart-tooltip-text')" :max-lines="1">{{ item.tooltipName || item.name }}</text>
+                <text class="chart-tooltip-text chart-category-amount" :class="themeClass('chart-tooltip-text')">{{ selectedValue(item) }}</text>
+              </template>
+              <text v-else class="chart-tooltip-text" :class="themeClass('chart-tooltip-text')">{{ item.name + ' ' + selectedValue(item) }}</text>
             </view>
           </template>
           <template v-else-if="categoryTip">
@@ -431,13 +478,19 @@ const { compactFloatingAction } = useAppLayout()
           <text v-else class="chart-tooltip-text" :class="[themeClass('chart-tooltip-text'), { 'chart-bar-tooltip-small': compactTip }]">{{ stacked ? stackTooltip : tooltipText }}</text>
         </view>
       </view>
-      <template v-if="!periodControls && !hideValues">
+      <view v-if="trend && !hideLegend" class="chart-trend-legend">
+        <view v-for="(item, index) in visible" :key="index" class="chart-trend-item" :style="trendItemStyle">
+          <view class="chart-trend-swatch" :style="{ backgroundColor: item.color }" />
+          <text class="chart-value-label chart-trend-name" :class="themeClass('chart-value-label')">{{ item.name }}</text>
+        </view>
+      </view>
+      <template v-else-if="!periodControls && !hideValues">
         <text v-if="interactive && (touched || compact)" class="chart-selected-label" :class="themeClass('chart-selected-label')" aria-live="polite">{{ loading ? '—' : labels[selected] }}</text>
         <view class="mini-chart-values" :class="{ 'chart-values-compact': compact }" aria-live="polite">
           <view v-for="item in visible" :key="item.name" class="chart-value-item" :class="{ 'chart-value-inline': !compact }">
             <view v-if="!compact" class="chart-legend-swatch" :style="{ backgroundColor: item.color }" />
             <text class="chart-value-label" :class="themeClass('chart-value-label')">{{ item.name }}</text>
-            <text class="chart-value-number" :class="themeClass('chart-value-number')">{{ loading ? '—' : displayNumber(item.values[selected] ?? 0) + unit }}</text>
+            <text class="chart-value-number" :class="themeClass('chart-value-number')">{{ loading ? '—' : selectedValue(item) }}</text>
           </view>
         </view>
       </template>
@@ -481,7 +534,7 @@ const { compactFloatingAction } = useAppLayout()
 // 滚动区和固定纵轴独立取整时，向卡片内边距多遮一条细边，刻度仍贴齐右侧。
 .chart-y-axis-mask { left: -$space-micro; background-color: $theme-surface-light; }
 .chart-y-axis-mask-dark { left: -$space-micro; background-color: $theme-surface-dark; }
-.chart-y-tick { position: absolute; right: $space-micro; text-align: right; white-space: nowrap; font-family: type-family('canvas'); @include type-style('caption'); color: $text-secondary-light; }
+.chart-y-tick { position: absolute; text-align: right; white-space: nowrap; font-family: type-family('canvas'); @include type-style('caption'); color: $text-secondary-light; }
 .chart-x-label { position: absolute; text-align: center; white-space: nowrap; font-family: type-family('canvas'); @include type-style('caption'); color: $text-secondary-light; pointer-events: none; }
 .chart-legend-compact { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-inline; }
 .chart-legend-scroll { height: $space-controlMin; width: 100%; min-width: 0; white-space: nowrap; }
@@ -510,8 +563,27 @@ const { compactFloatingAction } = useAppLayout()
 .chart-value-label { @include type-style('caption'); color: $text-secondary-light; }
 .chart-value-number { @include type-style('caption-strong'); color: #27272a; font-variant-numeric: tabular-nums; }
 .chart-selected-label { @include type-style('caption'); color: $text-secondary-light; margin-top: $space-detail; }
+.chart-trend-guide { position: absolute; width: $space-hairline; background-color: $theme-text-secondary-light; opacity: 0.28; pointer-events: none; }
+.chart-trend-guide-dark { background-color: $theme-text-secondary-dark; }
+.chart-trend-point {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+  border-radius: 5px;
+  border: $space-micro solid $theme-surface-light;
+  pointer-events: none;
+}
+.chart-trend-point-dark { border-color: $theme-surface-dark; }
+.chart-trend-legend { flex-direction: row; flex-wrap: wrap; gap: $space-detail; margin-top: $space-inline; }
+.chart-trend-item { flex: 1; min-width: 0; flex-direction: row; align-items: center; justify-content: center; gap: $space-detail; }
+.chart-trend-swatch { width: $space-inline; height: 4px; border-radius: 2px; flex-shrink: 0; }
+.chart-trend-name { min-width: 0; flex-shrink: 1; text-align: center; @include wrap-long-text; }
 .chart-tooltip { max-width: 100%; padding: $space-detail $space-inline; box-sizing: border-box; border-radius: 6px; background-color: #f4f6fa; border: $space-hairline solid #e8ecf1; pointer-events: none; }
 .chart-tooltip-overlay { position: absolute; top: $space-detail; right: $space-detail; }
+.chart-trend-tooltip { position: absolute; transform: translateY(-50%); padding: $space-inline; border-radius: 10px; box-shadow: 0 $space-micro $space-inline rgba(0, 0, 0, 0.08); }
+.chart-trend-tip-name { flex-grow: 1; flex-shrink: 1; min-width: 0; margin-right: $space-detail; @include clamp-text(1); }
 .chart-bar-tooltip { position: absolute; left: 0; background-color: rgba(244, 246, 250, 0.35); border: 0; }
 .chart-bar-tooltip-dark { background-color: rgba(42, 46, 54, 0.45); }
 .chart-category-tip { background-color: rgba(244, 246, 250, 0.94); }

@@ -23,6 +23,7 @@ import spacing from '../../styles/spacing.json'
 import FloatingActionButton from '../../components/FloatingActionButton.uvue'
 import TimeCategoryFilter from './components/TimeCategoryFilter.uvue'
 import TimePeriodPager from './components/TimePeriodPager.uvue'
+import TimeTrendSkeleton from './components/TimeTrendSkeleton.uvue'
 import { createPeriodCache } from './services/period-cache.ts'
 import { readNavigationCapsule } from '../../services/navigation-layout.ts'
 import { initialTimeViewportHeight, timeHeaderLayout } from './services/viewport-layout.ts'
@@ -268,7 +269,8 @@ async function load(useCache = false) {
     records.value = items
     loadedQueryKey.value = targetKey
     loadedOwner.value = token
-    revision.value++
+    // 切换周期时日期或模式已触发趋势查询，补齐对比数据无需再查一次。
+    if (useCache !== true) revision.value++
   }
   loading.value = true
   errorText.value = ''
@@ -463,7 +465,7 @@ function closeEditor() {
           <view class="time-stats-panel">
             <view v-if="loading && !recordsReady" class="time-pending-stats">
               <ContentSkeleton v-if="summaryCount" variant="metrics" :metrics="summaryCount" label="正在加载时间统计" />
-              <ContentSkeleton variant="chart" />
+              <TimeTrendSkeleton />
               <ContentSkeleton variant="distribution" :rows="2" />
             </view>
             <view v-else-if="recordsReady" class="time-statistics-content">

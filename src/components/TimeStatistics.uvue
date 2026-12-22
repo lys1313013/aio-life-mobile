@@ -5,6 +5,8 @@ import { themeClass } from '../services/theme.ts'
 import { computed, ref, watch, onUnmounted } from 'vue'
 import AioChart from './AioChart.uvue'
 import AppIcon from './AppIcon.uvue'
+import TimeTrendSkeleton from '../pages/time/components/TimeTrendSkeleton.uvue'
+import { trendChartHeight } from '../services/chart-options.ts'
 import type { Category, TimeRecord } from '../services/dashboard.ts'
 import { request } from '../services/api.ts'
 import { session } from '../services/session.ts'
@@ -46,12 +48,35 @@ const panels = computed(() => [
   ...(props.mode === 'day' || !props.selected.length ? [{ id: 'category', title: '时间分布', rows: distribution.value }] : []),
 ])
 const trendData = computed(() => periodStatistics(trend.value, props.categories, props.selected, trendPeriods(props.date, props.mode), props.mode !== 'day'))
-const trendLegend = computed(() => distributionStats(trend.value, props.categories, props.selected)
+const trendMinutes = computed(() => distributionStats(trend.value, props.categories, props.selected)
   .filter(item => item.minutes > 0)
-  .slice(0, 5))
-const trendSeries = computed(() => trendLegend.value.map(item => ({ name: item.name, color: item.color, values: trendData.value.map(period => Math.round((period.segments.find(segment => segment.id === item.id)?.minutes || 0) / 60 * 100) / 100) })))
-const trendLabels = computed(() => trendData.value.map(item => props.mode === 'month' ? item.start.slice(0, 7) : item.start.slice(5)))
-const trendTitle = computed(() => '近 10 ' + (props.mode === 'day' ? '天' : props.mode === 'week' ? '周 · 记录日均' : '个月 · 记录日均'))
+  .slice(0, 5)
+  .map(item => ({
+    name: item.name, color: item.color,
+    shortName: props.categories.find(category => category.id === item.id)?.name ?? item.name,
+    minutes: trendData.value.map(period => period.segments.find(segment => segment.id === item.id)?.minutes ?? 0),
+  })))
+// 短时活动用分钟刻度。绘图保留原始日均精度，读数才四舍五入到分钟。
+const trendUnit = computed(() => trendMinutes.value.some(item => item.minutes.some(value => value >= 60)) ? 'h' : 'm')
+const trendSeries = computed(() => trendMinutes.value.map(item => ({
+  name: item.name, color: item.color,
+  // 图例保留完整路径。浮层优先展示子分类，同名时保留上级以区分来源。
+  tooltipName: trendMinutes.value.some(other => other !== item && other.shortName === item.shortName) ? item.name : item.shortName,
+  values: item.minutes.map(minutes => trendUnit.value === 'h' ? minutes / 60 : minutes),
+  valueLabels: item.minutes.map(minutes => minutes > 0 && minutes < 0.5 ? '<1m' : durationLabel(Math.round(minutes))),
+})))
+function shortDate(date: string) {
+  return Number(date.slice(5, 7)) + '/' + Number(date.slice(8))
+}
+const trendAxisLabels = computed(() => trendData.value.map(({ start }) =>
+  props.mode === 'month' ? Number(start.slice(5, 7)) + '月' : shortDate(start)))
+const trendLabels = computed(() => trendData.value.map(({ start, end }) => {
+  if (props.mode === 'week') return shortDate(start) + ' – ' + shortDate(end)
+  const month = start.slice(0, 4) + '年' + Number(start.slice(5, 7)) + '月'
+  return props.mode === 'month' ? month : month + Number(start.slice(8)) + '日'
+}))
+const trendPeriod = computed(() => '近 10 ' + (props.mode === 'day' ? '天' : props.mode === 'week' ? '周' : '个月'))
+const trendTitle = computed(() => trendPeriod.value + (props.mode === 'day' ? '' : ' · 记录日均'))
 async function loadTrend() {
   const id = ++generation
   const owner = session.token
@@ -87,8 +112,19 @@ const { compactFloatingAction } = useAppLayout()
 </script>
 <template>
   <view class="time-statistics">
-    <PageState skeleton="chart" :content-key="queryKey" :loading="loading" :retain-content="trendReady" :error="error" :has-content="trendReady" @retry="loadTrend">
-      <AioChart v-if="trendReady && trendSeries.length" :label="trendTitle" :labels="trendLabels" :series="trendSeries" unit="h" selectable hide-period-selector hide-legend hide-title flush-bottom :avoid-floating-action="avoidFloatingAction && !panels.length" />
+    <PageState :content-key="queryKey" :loading="loading" :retain-content="trendReady" :error="error" :has-content="trendReady" @retry="loadTrend">
+      <template #loading><TimeTrendSkeleton /></template>
+      <AioChart v-if="trendReady && trendSeries.length" kind="trend" :height="trendChartHeight" :label="trendTitle"
+        :labels="trendLabels" :x-labels="trendAxisLabels" :series="trendSeries" :unit="trendUnit"
+        selectable floating-tooltip hide-values :hide-unit="trendUnit === 'h'" hide-period-selector
+        flush-bottom :avoid-floating-action="avoidFloatingAction && !panels.length">
+        <template #title>
+          <view class="trend-heading">
+            <text class="trend-period" :class="themeClass('trend-period')">{{ trendPeriod }}</text>
+            <text v-if="mode !== 'day'" class="trend-average" :class="themeClass('trend-average')">日均时长</text>
+          </view>
+        </template>
+      </AioChart>
       <view v-else-if="trendReady" class="stats-card" :class="themeClass('stats-card')" :aria-label="trendTitle"><text class="stats-empty" :class="themeClass('stats-empty')">暂无记录</text></view>
     </PageState>
     <view v-for="panel in panels" :key="panel.id" class="stats-card ui-mt-section" :class="themeClass('stats-card')" role="figure" :aria-label="panel.title">
@@ -117,6 +153,12 @@ const { compactFloatingAction } = useAppLayout()
 @use '../styles/spacing-tokens' as *;
 @use '../styles/floating-action';
 @use '../styles/text-colors' as *;
+@use '../styles/theme-tokens' as *;
+.trend-heading { flex: 1; min-width: 0; flex-direction: row; align-items: center; gap: $space-inline; }
+.trend-period { @include type-style('body-strong'); color: $theme-navigation-light; }
+.trend-period-dark { color: $theme-navigation-dark; }
+.trend-average { @include type-style('caption'); color: $text-secondary-light; }
+.trend-average-dark { color: $text-secondary-dark; }
 .distribution-overview { align-items: center; margin-top: $space-section; }
 .distribution-ring { position: relative; width: 132px; height: 132px; align-items: center; justify-content: center; }
 .distribution-arm { position: absolute; top: 0; left: 0; width: 132px; height: 132px; align-items: center; }

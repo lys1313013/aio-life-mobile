@@ -78,6 +78,35 @@ test('微信图表以普通图片进入滚动布局', () => {
   assert.doesNotMatch(template, /<canvas\b/)
 })
 
+test('微信时迹趋势隐藏轴线和小时单位，切换分钟刻度后重新测宽并对齐点选', async t => {
+  const labels = Array.from({ length: 10 }, (_, i) => (i + 1) + '月')
+  const series = [{ name: '休息', color: '#ffa500', values: [7.5, 7, 6.8, 8, 7.8, 9, 7, 10, 8, 6] }]
+  const option = options.buildChartOption(labels, series, {
+    kind: 'trend', axisUnit: '', showScale: true, dark: false, width: 360, selected: -1, selectionActive: false,
+  })
+  const chart = harness(t, option)
+  await chart.initialize()
+  const layout = chart.events.find(([event]) => event === 'layout')[1]
+  assert.equal(option.yAxis.axisLine.show, false)
+  assert.equal(option.xAxis.axisLine.show, false)
+  assert.equal(option.series[0].showSymbol, false)
+  assert.ok(layout.axisTicks.every(tick => tick.label === String(tick.value)))
+  assert.equal(layout.left, Math.max(...layout.axisTicks.map(tick => tick.label.length * 7)) + spacing.inline)
+  assert.match(chart.svg(), /stroke="#ffa500"/)
+  assert.match(chart.svg(), /stroke-dasharray/)
+  chart.props.option = options.buildChartOption(labels, series, {
+    kind: 'trend', axisUnit: 'm', showScale: true, dark: true, width: 360, selected: -1, selectionActive: false,
+  })
+  await nextTick()
+  await nextTick()
+  const minutes = chart.events.filter(([event]) => event === 'layout').at(-1)[1]
+  assert.ok(minutes.axisTicks.every(tick => tick.label === tick.value + 'm'))
+  assert.ok(minutes.left > layout.left)
+  const point = minutes.series[0].points[4]
+  await chart.select({ changedTouches: [{ clientX: chart.bounds.left + point.x, clientY: chart.bounds.top + point.y }] })
+  assert.deepEqual(chart.events.at(-1), ['select', 4])
+})
+
 test('堆叠柱和折线输出 SVG，滚动后的触摸坐标按当前容器换算', async t => {
   const settings = { kind: 'bar', dark: false, stacked: true, showScale: true, width: 360, selected: 0, selectionActive: false }
   const series = [{ name: '散步', values: [2, 5], color: '#427bea' }, { name: '跑步', values: [3, 1], color: '#e05260' }]
