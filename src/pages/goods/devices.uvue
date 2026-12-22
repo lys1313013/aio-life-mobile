@@ -19,7 +19,7 @@ import MobileButton from '../../components/MobileButton.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import RatingHearts from '../../components/RatingHearts.uvue';
 import { deviceTypeVisual } from '../../services/icons/device-type.ts';
-import { computed, onUnmounted, ref, watch } from 'vue';
+import { computed, onUnmounted, reactive, ref, watch } from 'vue';
 import CategoryPager from '../../components/CategoryPager.uvue';
 import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
@@ -145,7 +145,18 @@ const scope = createRecordScope((clear) => {
     searchOpen.value = false;
   }
 });
-function previewRows(id: string) { return pages.value[''].rows.filter(row => row.type === id); }
+// 只在「全部」的记录变化时分组。预览转为正式分页后也沿用同一个数组，避免横滑触发瀑布流重排。
+const previewGroups = computed(() => {
+  const groups = new Map<string, DevicePage['rows']>();
+  for (const row of pages.value[''].rows) {
+    if (!row.type) continue;
+    const group = groups.get(row.type);
+    if (group) group.push(row);
+    else groups.set(row.type, [row]);
+  }
+  return reactive(groups);
+});
+function previewRows(id: string) { return previewGroups.value.get(id) || []; }
 function pageState(id: string) {
   if (!pages.value[id]) pages.value[id] = emptyPage(previewRows(id));
   return pages.value[id];
@@ -154,11 +165,12 @@ const statisticsByType = computed(() => new Map(statistics.value.map(item => [it
 // 相邻页复用「全部」已经取得的记录作为预览，各分类单独维护页码和滚动位置。
 const devicePages = computed(() => typeTabs.value.map(type => {
   const state = pages.value[type.id];
+  const items = state?.rows || previewRows(type.id);
   const values = statisticsKey.value === queryKey.value ? statisticsByType.value.get(type.id) : null;
   return {
     id: queryKey.value + ':' + type.id,
     type: type.id,
-    items: state?.rows || previewRows(type.id),
+    items,
     amount: values?.amount == null ? '—' : Number(values.amount).toFixed(2),
     count: values?.count ?? '—',
     dailyCost: values?.dailyCost == null ? '—' : Number(values.dailyCost).toFixed(2),
@@ -169,7 +181,8 @@ const devicePages = computed(() => typeTabs.value.map(type => {
       { status: '3', count: values?.givenCount ?? '—' },
     ],
     state,
-    metricsLoading: (!values && statisticsLoading.value) || (!!state?.loading && !state.loaded),
+    listLoading: (optionsLoading.value || !!state?.loading) && !state?.loaded,
+    metricsLoading: (!values && statisticsLoading.value) || (!!state?.loading && !state.loaded && !items.length),
   };
 }));
 let alive = true,
@@ -269,6 +282,14 @@ async function loadPage(id: string, more = false, retry = false) {
   try {
     const result = await scope.wait(fetchDevicePage(nextPage, id, query.value, sortParam.value));
     if (current !== generation) return;
+    // #ifdef MP-WEIXIN
+    // 请求与滑动并行，动画期间保留相邻页预览，落定后再批量挂载新卡片和图片。
+    const swipe = pager.value?.waitForSwipe();
+    if (swipe) {
+      await scope.wait(swipe);
+      if (current !== generation) return;
+    }
+    // #endif
     const total = readPageTotal(result.total);
     target.rows = mergePageItems(more ? target.rows : [], result.items);
     target.page = nextPage;
@@ -426,8 +447,13 @@ function open(item = null) {
           <FilterTrigger navigation label="筛选设备" :open="filtersOpen" :active="hasFilters" @click="openFilters" />
         </template>
       </PageSearch>
-      <CategoryTabs v-if="availableTypes.length" class="device-type-scroll ui-section" :items="typeTabs" :current="activePage" variant="underline" label="设备类型筛选" id-prefix="device-type" item-class="device-type-tab" @change="pageChanged" />
-      <CategoryPager ref="pager" class="device-pager" :disabled="!!preview" :items="devicePages" :current="activePage" :refreshing="refreshing" :layout-key="searchOpen" tabs-selector=".device-type-scroll" @change="pageChanged" @refresh="load(true)" @reachbottom="loadMore"><template #default="{ item: devicePage, index, active }"><view class="device-page-content" :aria-busy="devicePage.state?.loading" :class="{ 'device-page-active': active }">
+      <CategoryTabs v-if="availableTypes.length" class="device-type-scroll ui-section" center-active :items="typeTabs" :current="activePage"
+        variant="underline" label="设备类型筛选" id-prefix="device-type" item-class="device-type-tab" @change="pageChanged" />
+      <CategoryPager ref="pager" class="device-pager" track-swipe-end :disabled="!!preview" :items="devicePages"
+        :current="activePage" :refreshing="refreshing" :layout-key="searchOpen" tabs-selector=".device-type-scroll"
+        @change="pageChanged" @refresh="load(true)" @reachbottom="loadMore">
+        <template #default="{ item: devicePage, index, active }">
+          <view class="device-page-content" :aria-busy="devicePage.state?.loading" :class="{ 'device-page-active': active }">
       <view class="metrics ui-row ui-section"
         ><MetricCard :style="appGridItem(2, 'section', [[700, 3]], true)" :loading="devicePage.metricsLoading"
           class="metric-wide"
@@ -443,14 +469,15 @@ function open(item = null) {
           >{{ statusName(entry.status) }} {{ entry.count }}</text
         ></view
       ><PageState skeleton="list"
-        :loading="(optionsLoading || devicePage.state?.loading) && !devicePage.state?.loaded"
+        :loading="devicePage.listLoading"
         :has-content="devicePage.state?.loaded || !!devicePage.items.length"
         :error="optionsError || devicePage.state?.error"
         :empty="!!devicePage.state?.loaded && !devicePage.items.length"
         @retry="optionsError ? load() : loadPage(devicePage.type, false, true)"
         >
         <template #loading>
-          <view class="goods-grid ui-gap-md">
+          <!-- 微信会实例化未显示的插槽内容，只在列表初载时创建骨架。 -->
+          <view v-if="devicePage.listLoading && !devicePage.items.length" class="goods-grid ui-gap-md">
             <view v-for="n in 6" :key="n" class="goods-card ui-pad-card ui-gap-sm" :style="{ width: cardWidth }" :class="{ 'goods-card-dark': isDark }">
               <view class="goods-media" :class="{ 'goods-media-dark': isDark }">
                 <view class="goods-image-skeleton"><ContentSkeleton variant="cover" label="正在加载设备图片" /></view>

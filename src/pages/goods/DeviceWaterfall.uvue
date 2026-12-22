@@ -61,13 +61,17 @@ async function measure() {
 }
 
 onMounted(measure);
-watch(() => [props.items, props.columns, props.viewportWidth, props.active, props.statuses], measure, { flush: 'post' });
+watch([() => props.items, () => props.columns, () => props.viewportWidth, () => props.statuses], measure, { flush: 'post' });
+// 平移不改变卡片尺寸。只有相邻页在屏外没量到有效尺寸时才需要补测。
+watch(() => props.active, active => {
+  if (active && !layout.value) void measure();
+}, { flush: 'post' });
 onUnmounted(() => { revision++; });
 </script>
 
 <template>
   <view class="device-waterfall">
-    <view v-if="layout" class="device-extent" :style="{ height: layout.height + 'px' }" />
+    <view v-if="layout != null" class="device-extent" :style="{ height: layout.height + 'px' }" />
     <view v-for="(item, index) in items" :key="item.id" class="device-cell" :style="cellStyle(index)">
       <slot :item="item" />
     </view>
