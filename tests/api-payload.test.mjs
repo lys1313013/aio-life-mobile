@@ -1,8 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { transform } from 'esbuild'
 
+const require = createRequire(import.meta.url)
+const { preprocess } = require('@dcloudio/uni-cli-shared/lib/preprocess')
+const { initScopedPreContext } = require('@dcloudio/uni-cli-shared/dist/preprocess/context.js')
 const source = await readFile(new URL('../src/services/api-payload.ts', import.meta.url), 'utf8')
 const code = (await transform(source, { loader: 'ts', format: 'esm' })).code
 const payloadUrl = 'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
@@ -78,8 +82,10 @@ test('视频封面批量查询保留完整字符串 ID 并拒绝用户归属参�
   assert.deepEqual(minimalRequestPayload('/b-video/covers', 'GET', { ids, userId: '11' }), { ids })
 })
 
-test('实际 uni.request 边界执行筛选且不修改原对象', async () => {
-  const apiSource = await readFile(new URL('../src/services/api.ts', import.meta.url), 'utf8')
+for (const platform of ['h5', 'app-ios']) test(platform + ' uni.request 边界筛选参数，只在 iOS 将 GET 布尔值编码为文本', async () => {
+  const ios = platform === 'app-ios'
+  const context = initScopedPreContext(ios ? 'app' : platform, {}, ios ? platform : undefined, true).preUVueContext
+  const apiSource = preprocess(await readFile(new URL('../src/services/api.ts', import.meta.url), 'utf8'), context, { type: 'js' })
   const refreshSource = await readFile(new URL('../src/services/home-refresh.ts', import.meta.url), 'utf8')
   const refreshCode = (await transform(refreshSource, { loader: 'ts', format: 'esm' })).code
   const refreshUrl = 'data:text/javascript;base64,' + Buffer.from(refreshCode).toString('base64')
@@ -106,10 +112,15 @@ test('实际 uni.request 边界执行筛选且不修改原对象', async () => {
     assert.deepEqual(sent.data, {})
     assert.deepEqual(row,original)
     const cursor = '1791163200:9007199254740993'
-    await request('/weread/recent', 'GET', { cursor, pageSize: 6, includeProgress: false, userId: 'other' })
-    assert.deepEqual(sent.data, { cursor, pageSize: 6, includeProgress: false })
+    for (const page of [{}, { cursor }]) {
+      const query = Object.freeze({ ...page, pageSize: 6, includeProgress: false, userId: 'other' })
+      await request('/weread/recent', 'GET', query)
+      assert.deepEqual(sent.data, { ...page, pageSize: 6, includeProgress: ios ? 'false' : false })
+    }
+    await request('/memo', 'POST', { content: '测试', hiddenContent: false, favorite: true })
+    assert.deepEqual(sent.data, { content: '测试', hiddenContent: false, favorite: true })
     const data = await request('/movie/page','GET',{page:1,pageSize:20,inProgressFirst:false,userId:'11'})
-    assert.deepEqual(sent.data,{page:1,pageSize:20,inProgressFirst:false})
+    assert.deepEqual(sent.data,{page:1,pageSize:20,inProgressFirst:ios ? 'false' : false})
     assert.deepEqual(data,{items:[],total:0})
     assert.equal(homeDataRevision('watched'), watchedRevision + 1)
     for (const path of ['/goals', '/anniversaryRecords']) {
@@ -128,7 +139,7 @@ test('实际 uni.request 边界执行筛选且不修改原对象', async () => {
     for (const path of ['/read-record/page', '/movie/page']) {
       const query = { page: 2, pageSize: 20, statuses: ['not_started', 'in_progress'], inProgressFirst: true }
       await request(path, 'GET', { ...query, userId: 'other' })
-      assert.deepEqual(sent.data, query)
+      assert.deepEqual(sent.data, { ...query, inProgressFirst: ios ? 'true' : true })
     }
     const beforeFailure = homeDataRevision('watched')
     globalThis.uni.request = options => options.success({ statusCode: 503, data: {} })

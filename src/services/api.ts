@@ -32,7 +32,17 @@ export function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELET
     const header: Record<string, string> = { 'Content-Type': 'application/json' }
     if (token.length > 0) header.Authorization = 'Bearer ' + token
     const url = apiUrl(path)
-    const payload = minimalRequestPayload(path, method, data)
+    let payload = minimalRequestPayload(path, method, data)
+    // #ifdef APP-IOS
+    // iOS 的 uni.request 会把 GET 布尔值拼成 0/1，查询 DTO 只接受 true/false。
+    if (method === 'GET' && payload != null && typeof payload === 'object' && !Array.isArray(payload)) {
+      const query: Record<string, unknown> = { ...payload }
+      for (const [key, value] of Object.entries(query)) {
+        if (typeof value === 'boolean') query[key] = String(value)
+      }
+      payload = query
+    }
+    // #endif
     let retries = 0
     const rejectStaleSession = () => {
       if (authenticated && (session.token !== sessionToken || (tokenOverride == null && token && token !== session.token))) {
