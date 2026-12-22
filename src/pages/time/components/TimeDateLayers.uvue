@@ -1,0 +1,26 @@
+<script setup lang="ts">
+import { themeClass } from '../../../services/theme.ts'
+import type { useTimeDateMotion } from '../services/period-date.ts'
+
+// 在日期文字层读取拖动进度，避免时迹页其他组件随每一帧更新。
+defineProps<{ display: { dateLayers: ReturnType<typeof useTimeDateMotion>['dateLayers']['value'] } }>()
+</script>
+
+<template>
+  <view class="date-picker">
+    <text v-for="(layer, index) in display.dateLayers" :key="index" class="date-layer"
+      :class="[{ 'date-value': layer.active }, themeClass('date-layer')]"
+      :aria-hidden="!layer.active" :style="layer.style">{{ layer.label }}</text>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+.date-picker { position: relative; width: 2 * $space-controlMin; height: $space-controlMin; overflow: hidden; }
+.date-layer { position: absolute; top: ($space-controlMin - type-line('label-strong')) * .5; left: 0; width: 100%; @include type-style('label-strong'); text-align: center; color: #343944; white-space: nowrap; }
+.date-layer-dark { color: #eeeeef; }
+/* #ifdef WEB */
+@media (prefers-reduced-motion: reduce) { .date-layer { transition: none !important; } }
+/* #endif */
+</style>

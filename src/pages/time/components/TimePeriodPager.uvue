@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 // #ifdef WEB
-import { onMounted, onUnmounted } from 'vue'
+import { onMounted } from 'vue'
 import { bindHorizontalWheel } from '../../../services/pager-mouse-drag.ts'
 // #endif
 import { onTabHide } from '../../../services/tab-window.ts'
 import TimeTimeline from '../../../components/TimeTimeline.uvue'
 import TimeRecordCards from '../../../components/TimeRecordCards.uvue'
-import { matchesCategories, periodRange, shiftDate } from '../../../services/time-format.ts'
+import { matchesCategories, periodRange } from '../../../services/time-format.ts'
+import PeriodSwipeSurface from '../../../components/PeriodSwipeSurface.uvue'
 import { usePeriodPager } from '../../../services/use-period-pager.ts'
+import { swipeDate } from '../services/period-date.ts'
 import { themeClass } from '../../../services/theme.ts'
 import type { Category, TimeRecord } from '../../../services/dashboard.ts'
 
@@ -17,28 +19,58 @@ const props = defineProps<{
   neighbours: { date: string; records: TimeRecord[]; ready: boolean; error: string }[]
   active: boolean; loading: boolean; disabled: boolean; availableHeight: number
 }>()
-const emit = defineEmits(['change-period', 'select-date', 'edit'])
+const emit = defineEmits(['date-motion', 'select-date', 'edit'])
 const root = ref(null), timeline = ref(null)
 const enabled = () => !props.disabled && !props.loading
 const canChange = (step: number) => props.view !== 'timeline' || timeline.value?.canChangePeriod(step) === true
-const { phase, previews, stride, surfaceStyle, start, move, end, cancel, turn, finish, reset, measure, ignoreClick } = usePeriodPager({
+const { phase, previews, stride, offset, surface, start, move, end, cancel, turn, finish, reset, measure, ignoreClick } = usePeriodPager({
   root, viewport: '.time-period-pager',
   // #ifdef WEB
   mouseScrollSelector: '.timeline-scroll .uni-scroll-view-scrollbar-hidden',
   // #endif
   enabled, canChange,
-  change: step => emit('change-period', step),
+  change: step => emit('select-date', targetDate(step)),
 })
+const previousDate = computed(() => swipeDate(props.date, -1, props.mode, props.view))
+const nextDate = computed(() => swipeDate(props.date, 1, props.mode, props.view))
+function targetDate(step: number) { return step < 0 ? previousDate.value : nextDate.value }
+// 仅横滑翻页时联动导航栏。月内滚动和纵向手势都不会产生翻页位移。
+watch([phase, offset], () => {
+  const moving = phase.value === 'dragging' || phase.value === 'settling'
+  emit('date-motion', moving ? {
+    position: -offset.value / stride.value,
+    transition: surface.style.transition,
+    previous: previousDate.value,
+    next: nextDate.value,
+  } : null)
+})
+onBeforeUnmount(() => emit('date-motion', null))
 // #ifdef WEB
 let releaseWheel: (() => void) | undefined
 onMounted(() => {
   const element = root.value?.$el || root.value
   if (element) releaseWheel = bindHorizontalWheel(element, turn, enabled, canChange)
 })
-onUnmounted(() => releaseWheel?.())
+onBeforeUnmount(() => releaseWheel?.())
 // #endif
-const panes = computed(() => [0, ...(previews.value ? [-1, 1] : [])].map(step => {
-  const date = shiftDate(props.date, step, props.mode)
+// #ifdef MP-WEIXIN
+// 微信按列表下标关联子组件。翻页时保留相邻时间轴的下标，只替换滑出范围的那一页。
+const center = ref(0)
+watch(() => periodRange(props.date, props.mode).start, (date, old) => {
+  center.value = (center.value + (date < old ? -1 : 1) + 3) % 3
+})
+// #endif
+const steps = computed(() => {
+  // #ifdef MP-WEIXIN
+  // 日、周时间轴随预取数据就绪，避免在手指按下时创建。月视图仍由原生滚动处理边界。
+  if (props.active && props.mode !== 'month' && props.view === 'timeline' && props.neighbours.length) {
+    return [0, 1, 2].map(index => (index - center.value + 4) % 3 - 1)
+  }
+  // #endif
+  return previews.value ? [0, -1, 1] : [0]
+})
+const panes = computed(() => steps.value.map(step => {
+  const date = step ? targetDate(step) : props.date
   const range = periodRange(date, props.mode)
   const neighbour = props.neighbours.find(item => item.date >= range.start && item.date <= range.end)
   const records = step === 0 ? props.records : neighbour?.records || []
@@ -58,7 +90,7 @@ onTabHide(reset)
 <template>
   <view ref="root" class="time-period-pager" :class="{ 'time-period-vertical': view === 'card' || mode === 'day' }" :data-phase="phase"
     @touchstart="start" @touchmove="move" @touchend="end" @touchcancel="cancel">
-    <view class="day-swipe-surface time-period-surface" :style="surfaceStyle" @transitionend.self="finish">
+    <PeriodSwipeSurface class="time-period-surface" :surface="surface" @finish="finish">
       <!-- 按实际周期复用页面，让已滑入的预览直接成为当前页，保留内容与滚动容器。 -->
       <view v-for="pane in panes" :key="mode + ':' + pane.range.start" class="time-period-pane" :class="{ 'time-period-preview': pane.step !== 0 }"
         :style="pane.step ? { left: pane.step * stride + 'px' } : {}" :aria-hidden="pane.step !== 0" :inert="pane.step !== 0 ? '' : null">
@@ -70,7 +102,7 @@ onTabHide(reset)
           :ignore-click="ignoreClick" @select-date="emit('select-date', $event)" @edit="edit" />
         <TimeRecordCards v-else :loading="pane.loading" :records="pane.filtered" :show-date="mode !== 'day'" :categories="categories" :ignore-click="ignoreClick" @edit="edit" />
       </view>
-    </view>
+    </PeriodSwipeSurface>
   </view>
 </template>
 <style scoped lang="scss">
@@ -78,8 +110,6 @@ onTabHide(reset)
 @use '../../../styles/typography' as *;
 @use '../../../styles/text-colors' as *;
 .time-period-pager { overflow: hidden; width: 100%; }
-// uni-app x 的 view 默认裁切子节点；只由最外层视口裁切，轨道必须绘制两侧页面。
-.time-period-surface { position: relative; width: 100%; overflow: visible; }
 .time-period-pane { width: 100%; overflow: visible; }
 .time-period-preview { position: absolute; top: 0; pointer-events: none; }
 .period-preview-state { justify-content: center; align-items: center; padding: $space-card; }
@@ -89,6 +119,5 @@ onTabHide(reset)
 .time-period-pager { cursor: grab; user-select: none; }
 .time-period-vertical { touch-action: pan-y pinch-zoom; }
 .time-period-pager:active { cursor: grabbing; }
-@media (prefers-reduced-motion: reduce) { .time-period-surface { transition: none !important; } }
 /* #endif */
 </style>

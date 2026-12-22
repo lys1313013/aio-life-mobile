@@ -1,0 +1,14 @@
+<script setup lang="ts">
+defineProps<{ surface: { style: { transform: string; transition: string } } }>()
+const emit = defineEmits(['finish'])
+</script>
+<template>
+  <view class="day-swipe-surface" :style="surface.style" @transitionend.self="emit('finish')">
+    <slot />
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../styles/day-swipe';
+// 只由外层视口裁切，轨道要保留两侧实际页面。
+.day-swipe-surface { position: relative; width: 100%; overflow: visible; }
+</style>

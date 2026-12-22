@@ -1,4 +1,4 @@
-import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, type Ref } from 'vue'
+import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, reactive, ref, type Ref } from 'vue'
 import { onReady } from '@dcloudio/uni-app'
 import spacing from '../styles/spacing.json'
 import { createPeriodSwipe } from './period-swipe.ts'
@@ -129,6 +129,8 @@ export function usePeriodPager(options: {
     release?.()
     // #endif
   })
-  return { phase, previews, stride, offset, surfaceStyle, transition, start, move: swipe.touchMove, end, cancel,
+  // 位移每帧变化。只有轨道组件读取样式，日历和时间轴只响应翻页阶段变化。
+  const surface = reactive({ style: surfaceStyle })
+  return { phase, previews, stride, offset, surface, transition, start, move: swipe.touchMove, end, cancel,
     turn, finish, reset, measure, ignoreClick }
 }

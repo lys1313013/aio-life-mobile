@@ -16,15 +16,17 @@ const tab = useTabPanel('pages/time/index')
 const { refreshTheme, onShow, onHide, onReady } = tab
 const { onTabScroll, onTabPull, tabContentStyle, appTabInset } = useTabBarScroll(tab)
 import { takeRecordChange } from '../../services/time-changes.ts'
-import { nextTick, computed, ref, getCurrentInstance, onMounted, watch } from 'vue'
+import { nextTick, computed, reactive, ref, getCurrentInstance, onMounted, watch } from 'vue'
 import { useWindowResize } from '../../services/window-resize.ts'
 import PageHeader from '../../components/PageHeader.uvue'
 import spacing from '../../styles/spacing.json'
 import FloatingActionButton from '../../components/FloatingActionButton.uvue'
 import TimeCategoryFilter from './components/TimeCategoryFilter.uvue'
+import TimeDateLayers from './components/TimeDateLayers.uvue'
 import TimePeriodPager from './components/TimePeriodPager.uvue'
 import TimeTrendSkeleton from './components/TimeTrendSkeleton.uvue'
 import { createPeriodCache } from './services/period-cache.ts'
+import { useTimeDateMotion } from './services/period-date.ts'
 import { readNavigationCapsule } from '../../services/navigation-layout.ts'
 import { initialTimeViewportHeight, timeHeaderLayout } from './services/viewport-layout.ts'
 import TimeStatistics from '../../components/TimeStatistics.uvue'
@@ -44,6 +46,7 @@ import { durationLabel } from '../../services/dashboard-format.ts'
 import { restoreSession, session } from '../../services/session.ts'
 
 const date = ref(todayDate())
+const dateDisplay = reactive(useTimeDateMotion(date))
 const timelineActive = ref(tab.initial)
 const mode = ref('week')
 const showFilters = ref(false)
@@ -77,7 +80,7 @@ async function measureTimelineHeight() {
 }
 useWindowResize(measureTimelineHeight)
 onMounted(measureTimelineHeight)
-// #ifdef APP-ANDROID
+// #ifdef APP
 watch(appTabInset, measureTimelineHeight)
 // #endif
 // App 的 mounted/首次 onShow 可能早于原生布局完成，不能将全天时间轴一直留在 44px。
@@ -343,15 +346,8 @@ function selectDate(value: string) {
   date.value = value
   if (queryKey.value !== current) changePeriod()
 }
-function moveDate(days: number) {
-  date.value = shiftDate(date.value, days, mode.value)
-  changePeriod()
-}
-function swipePeriod(step: number) {
-  if (mode.value === 'month' && viewMode.value === 'timeline') {
-    date.value = shiftDate(step < 0 ? range.value.start : range.value.end, step)
-    changePeriod()
-  } else moveDate(step)
+function moveDate(step: number) {
+  selectDate(shiftDate(date.value, step, mode.value))
 }
 function selectMode(value: string) {
   if (mode.value !== value) {
@@ -379,7 +375,9 @@ function closeEditor() {
       <view class="date-switch">
         <view class="date-glass" :class="themeClass('date-glass')" aria-hidden="true" />
         <button role="button" class="date-step" hover-class="none"  :aria-label="mode === 'day' ? '前一天' : '上一周期'" @click="moveDate(-1)"><AppIcon navigation name="lucide:chevron-left" /></button>
-        <CalendarPicker label="选择日期" :value="date" @change="selectDate($event.detail.value)"><view class="date-picker"><text class="date-value" :class="themeClass('date-value')">{{ date }}</text></view></CalendarPicker>
+        <CalendarPicker label="选择日期" :value="date" @change="selectDate($event.detail.value)">
+          <TimeDateLayers :display="dateDisplay" />
+        </CalendarPicker>
         <button role="button" class="date-step" hover-class="none"  :aria-label="mode === 'day' ? '后一天' : '下一周期'" @click="moveDate(1)"><AppIcon navigation name="lucide:chevron-right" /></button>
       </view>
       </template>
@@ -459,7 +457,7 @@ function closeEditor() {
             :available-height="timelineHeight" :active="timelineActive" :loading="loading && !recordsReady"
             :disabled="refreshing || !!editor || showFilters || !!errorText"
             :records="records" :categories="categories" :selected="selectedCategories" :neighbours="neighbours"
-            @change-period="swipePeriod" @select-date="selectDate" @edit="edit"
+            @date-motion="dateDisplay.motion = $event" @select-date="selectDate" @edit="edit"
           />
           </view>
           <view class="time-stats-panel">
@@ -569,8 +567,6 @@ function closeEditor() {
   @include tab.surface(true, $outer-shadow: 0 $space-hairline $space-tight rgba(0, 0, 0, .18));
 }
 .date-step, .period-tab, .view-tab, .filter-trigger { display: flex; flex-direction: row; align-items: center; justify-content: center; flex-shrink: 0; box-sizing: border-box; width: $space-controlMin; height: $space-controlMin; margin: 0; padding: 0; border: 0; border-radius: $space-controlMin; background-color: transparent; color: #737985; @include type-style('body'); }
-.date-picker { width: 2 * $space-controlMin; min-height: $space-controlMin; box-sizing: border-box; align-items: center; justify-content: center; padding: 0 $space-micro; }
-.date-value { @include type-style('label-strong'); color: #343944; white-space: nowrap; }
 .segment-face { display: flex; flex-direction: row; align-items: center; justify-content: center; width: $space-controlMin; height: $space-compactRowMin; border-radius: $space-controlMin; }
 // 玻璃选中层只在原有胶囊内平移，按钮仍占完整触控区。
 .segment-lens {
@@ -614,7 +610,7 @@ function closeEditor() {
 .summary-label-dark, .summary-diff-dark { color: $text-secondary-dark; }
 .diff-up { color: #e05260; }
 .diff-down { color: #20a574; }
-.date-value-dark, .summary-value-dark { color: #eeeeef; }
+.summary-value-dark { color: #eeeeef; }
 .summary-card-dark { background-color: #1c1e22; }
 /* #ifndef APP */
 @media (min-width: 1025px) {

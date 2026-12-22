@@ -4,6 +4,7 @@ import CategoryIcon from '../../../components/CategoryIcon.uvue'
 import LoadingIndicator from '../../../components/LoadingIndicator.uvue'
 import MobileButton from '../../../components/MobileButton.uvue'
 import { calendarBounds, calendarMonth, calendarToday } from '../../../services/calendar.ts'
+import PeriodSwipeSurface from '../../../components/PeriodSwipeSurface.uvue'
 import { usePeriodPager } from '../../../services/use-period-pager.ts'
 // #ifdef WEB
 import { bindHorizontalWheel } from '../../../services/pager-mouse-drag.ts'
@@ -88,17 +89,27 @@ function moveMonth(step: number) {
 }
 const root = ref(null)
 const swipeEnabled = () => props.active && !props.selectedDate
-const { phase, stride, surfaceStyle, start: beginSwipe, move, end: endSwipe, cancel, turn, finish, reset, ignoreClick } = usePeriodPager({
+const { phase, stride, surface, start: beginSwipe, move, end: endSwipe, cancel, turn, finish, reset, ignoreClick } = usePeriodPager({
   root, viewport: '.exercise-calendar-grid', enabled: swipeEnabled, canChange: canMove, change: moveMonth,
 })
-// 按下日期或纵向滚动时只绘制当月，横滑期间保留相邻月直至动画结束。
 const sliding = computed(() => phase.value !== 'idle')
+const showNeighbours = computed(() => {
+  // #ifdef MP-WEIXIN
+  // 复用已有统计，在起手前准备相邻月，避免第一帧临时创建整月的按钮和图标。
+  if (props.active && props.summary != null) return true
+  // #endif
+  return sliding.value
+})
 const panes = computed(() => {
   const pages = [current.value]
-  if (sliding.value) {
+  if (showNeighbours.value) {
     for (const step of [-1, 1]) {
       if (canMove(step)) pages.push(buildMonth(adjacentMonth(step), step))
     }
+    // #ifdef MP-WEIXIN
+    // 三个月按月份轮换位置，连续翻月时尽量保留原下标，只更新新进入的月份。
+    pages.sort((a, b) => Number(a.key.slice(5)) % 3 - Number(b.key.slice(5)) % 3)
+    // #endif
   }
   return pages
 })
@@ -149,7 +160,7 @@ onUnmounted(() => { selectionRevision++ })
 
     <view class="exercise-calendar-grid" :aria-busy="summary == null && statisticsLoading">
       <view class="day-swipe-viewport">
-        <view class="exercise-calendar-track day-swipe-surface" :style="surfaceStyle" @transitionend.self="finish">
+        <PeriodSwipeSurface class="exercise-calendar-track" :surface="surface" @finish="finish">
           <view v-if="sliding" class="exercise-calendar-divider exercise-calendar-divider-left" :class="{ 'exercise-calendar-divider-dark': isDark }" aria-hidden="true" />
           <view v-if="sliding" class="exercise-calendar-divider exercise-calendar-divider-right" :class="{ 'exercise-calendar-divider-dark': isDark }" aria-hidden="true" />
           <view v-for="pane in panes" :key="pane.key" class="exercise-calendar-pane"
@@ -193,7 +204,7 @@ onUnmounted(() => { selectionRevision++ })
               </view>
             </view>
           </view>
-        </view>
+        </PeriodSwipeSurface>
       </view>
     </view>
   </view>
@@ -235,7 +246,6 @@ onUnmounted(() => { selectionRevision++ })
   align-self: center;
   margin-top: $space-inline;
 }
-.exercise-calendar-track { position: relative; width: 100%; overflow: visible; }
 .exercise-calendar-divider { position: absolute; top: 0; bottom: 0; width: $space-hairline; background-color: $theme-page-light; }
 .exercise-calendar-divider-dark { background-color: $theme-skeleton-dark; }
 .exercise-calendar-divider-left { left: $space-section * -0.5; }

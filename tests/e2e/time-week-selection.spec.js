@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/test');
 const { dismissModal } = require('./modal');
+const { waitForMotion } = require('./support/motion');
 const palettes = require('../../src/theme.json');
 const { weights } = require('../../src/styles/typography.json');
 
@@ -75,6 +76,7 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']
     await checkDate('2026-12-16');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(ranges).toHaveLength(initial);
+    await waitForMotion(page);
     await page.screenshot({ path: `artifacts/week-selection/${width}-${theme}.png` });
     await button('新增时迹').click();
     await expect(button('记录日期')).toContainText('12月16日');
@@ -91,6 +93,7 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']
     await marked.click();
     await checkDate('2026-12-07');
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    await waitForMotion(page);
     await page.screenshot({ path: `artifacts/week-selection/month-${width}-${theme}.png` });
   });
 }

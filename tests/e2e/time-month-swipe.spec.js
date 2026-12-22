@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
+const { waitForMotion } = require('./support/motion');
 
 const monthStart = '2027-01-01';
 const previousMonthEnd = '2026-12-31';
@@ -30,6 +31,82 @@ async function openTimeline(page, apiMock, width, theme, holdRange) {
   await expect(page.locator('.time-main-panel')).toHaveAttribute('aria-busy', 'false');
 }
 
+test('时迹顶部日期跟随翻周，取消回弹，箭头和选日保持同向动效', async ({ page, apiMock }) => {
+  const ranges = [];
+  await openTimeline(page, apiMock, 390, 'light', start => { ranges.push(start); });
+  const pager = page.locator('.time-period-pager');
+  const header = page.locator('.date-switch');
+  const date = header.locator('.date-value');
+  const button = name => page.getByRole('button', { name, exact: true });
+  await waitForMotion(page);
+  await expect.poll(() => ranges).toContain('2027-01-04');
+  const arrows = () => header.locator('.date-step').evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect().x));
+  const initial = await arrows();
+  const origin = await stableBox(date);
+  const calls = ranges.slice();
+  const box = await stableBox(pager);
+  const x = box.x + box.width * 0.1, y = box.y + 140;
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, fraction) => cdp.send('Input.dispatchTouchEvent', {
+    type, touchPoints: fraction == null ? [] : [{ x: x + box.width * fraction, y }],
+  });
+  try {
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await touch('touchStart', 0);
+    await touch('touchMove', 0.25);
+    await expect(pager).toHaveAttribute('data-phase', 'dragging');
+    expect((await date.boundingBox()).x).toBeGreaterThan(origin.x);
+    await touch('touchMove', 0.75);
+    const previous = header.locator('.date-layer').filter({ hasText: '2026-12-25' });
+    expect((await previous.boundingBox()).x).toBeLessThan(origin.x);
+    expect(Number(await previous.evaluate(el => getComputedStyle(el).opacity))).toBeGreaterThan(0.5);
+    await expect(date).toHaveCSS('opacity', '0');
+    expect(await arrows()).toEqual(initial);
+    await touch('touchCancel');
+    await expect(pager).toHaveAttribute('data-phase', 'idle');
+    await expect(header.locator('.date-picker')).toHaveText(monthStart);
+    await expect(date).toHaveCSS('opacity', '1');
+    expect(await date.boundingBox()).toEqual(origin);
+    expect(ranges).toEqual(calls);
+  } finally { await cdp.detach(); }
+
+  await header.evaluate(root => {
+    root.slides = [];
+    root.addEventListener('transitionrun', event => {
+      const layer = event.target;
+      if (event.propertyName === 'transform' && layer.matches('.date-layer[aria-hidden="true"]')) {
+        root.slides.push(Math.sign(parseFloat(layer.style.transform.split('(')[1])));
+      }
+    });
+  });
+  async function changed(value, direction) {
+    await expect(header.locator('.date-picker')).toHaveText(value);
+    await expect(date).toHaveText(value);
+    await expect(date).toHaveCSS('opacity', '1');
+    expect(await header.evaluate(root => root.slides.splice(0))).toEqual([direction]);
+    expect(await arrows()).toEqual(initial);
+  }
+  await button('上一周期').click();
+  await changed('2026-12-25', 1);
+  await button('下一周期').click();
+  await changed(monthStart, -1);
+  await button('选择日期').click();
+  await button('2027-01-03').click();
+  await changed('2027-01-03', -1);
+  await button('选择 2027-01-01').click();
+  await changed(monthStart, 1);
+  await button('下一周期').click();
+  await button('下一周期').click();
+  await button('上一周期').click();
+  await expect(header.locator('.date-picker')).toHaveText('2027-01-08');
+  await expect(pager.locator('.column-heading[aria-current="date"]')).toHaveAccessibleName('选择 2027-01-08');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await button('上一周期').click();
+  await expect(date).toHaveText(monthStart);
+  await expect(date).toHaveCSS('transition-duration', '0s');
+  await expect(date).toHaveCSS('opacity', '1');
+});
+
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`月时间轴跨年滑动衔接月末和月初 ${width} ${theme}`, async ({ page, apiMock }) => {
     await openTimeline(page, apiMock, width, theme);
@@ -53,6 +130,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - step * 140, y }] });
       await expect(pager).toHaveAttribute('data-phase', 'dragging');
+      const target = step < 0 ? previousMonthEnd : monthStart;
+      await expect(page.locator('.date-picker').getByText(target, { exact: true })).toHaveCount(1);
+      await expect(preview.locator('.column-heading[aria-current="date"][aria-label="选择 ' + target + '"]')).toHaveCount(1);
     }
     async function land(targetDate) {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
