@@ -66,7 +66,7 @@ export function build(manifest, { device, bundle, unsigned, install, release }) 
   const destination = !unsigned && device ? 'platform=iOS,id=' + device : 'generic/platform=iOS';
   const signing = unsigned ? ['CODE_SIGNING_ALLOWED=NO'] :
     ['-allowProvisioningUpdates', ...(device ? ['-allowProvisioningDeviceRegistration'] : [])];
-  console.log('Xcode 正在编译 iPhone arm64', configuration);
+  console.log('Xcode 正在编译 iOS arm64', configuration);
   fs.rmSync(app, { recursive: true, force: true });
   logged('xcodebuild', ['-project', project, '-scheme', 'AIOLife', '-configuration', configuration,
     '-destination', destination, '-derivedDataPath', derived, '-jobs', '4', ...signing, 'build'], 'xcode.log', host);
@@ -77,7 +77,7 @@ export function build(manifest, { device, bundle, unsigned, install, release }) 
       readJson(path.join(compiled, 'manifest.json')).id !== manifest.appid ||
       !fs.statSync(path.join(compiled, 'app-service.js')).size) throw new Error('iOS 应用标识或业务资源校验失败');
   run('lipo', [path.join(app, 'AIOLife'), '-verify_arch', 'arm64']);
-  for (const name of ['DCloudUniappRuntime', 'DCloudUTSExtAPI', 'DCloudUTSExtCanvas', 'unimoduleAioSecureRandom']) {
+  for (const name of ['DCloudUniappRuntime', 'DCloudUTSExtAPI', 'DCloudUTSExtCanvas', 'unimoduleAioSecureRandom', 'unimoduleAioExternalLink', 'unimoduleAioTabBar']) {
     run('lipo', [path.join(app, 'Frameworks', name + '.framework', name), '-verify_arch', 'arm64']);
   }
   if (unsigned) {
@@ -97,6 +97,6 @@ export function build(manifest, { device, bundle, unsigned, install, release }) 
   console.log('已生成开发签名包', ipa);
   if (install) {
     logged('xcrun', ['devicectl', 'device', 'install', 'app', '--device', device, app], 'install.log');
-    console.log('已安装到指定的 iPhone');
+    console.log('已安装到指定的 iPhone 或 iPad');
   }
 }

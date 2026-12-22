@@ -5,6 +5,7 @@ import { parse as parseSfc } from '@vue/compiler-sfc';
 import { parse as parseTemplate } from '@vue/compiler-dom';
 import * as sass from 'sass';
 import postcss from 'postcss';
+import { bindIOSWindow } from './prepare-ios-window.mjs';
 import { transformNativeButtons } from './prepare-native-buttons.mjs';
 
 const require = createRequire(import.meta.url);
@@ -19,16 +20,39 @@ const classNames = node => (attr(node, 'class') || '').split(/\s+/).filter(Boole
 const pixels = value => /^\d+(\.\d+)?px$/.test(value) ? parseFloat(value) : 0;
 const hasMargin = value => !!value && !/^0(px)?$/.test(value);
 
-// 展开公共样式、间距变量与混入，只读取原生平台生效的简单类。媒体查询不会覆盖手机规则。
-function layoutRules(styles, file, native) {
+// iOS Vapor 不执行宽度媒体查询。用同一份 Sass 断点生成简单类，并按窗口宽度
+// 选择当前布局。先合并命中的规则再算 gap，避免换列后继续套用手机的列宽和行距。
+function widthRange(query) {
+  const range = { min: 0, max: Infinity };
+  for (const term of query.split(/\s+and\s+/)) {
+    const match = term.match(/^\((min|max)-width:\s*(\d+)px\)$/);
+    if (!match) return null;
+    range[match[1]] = Number(match[2]);
+  }
+  return range;
+}
+
+function layoutRules(styles, file, native, platform) {
   const rules = new Map();
-  let order = 0;
+  const breaks = new Set([0]), queries = new Set();
+  let order = 0, width = -1;
   for (const style of styles) {
     const { css } = sass.compileString(native(style.content, 'js'), {
       loadPaths: [path.dirname(file)], logger: sass.Logger.silent,
     });
-    for (const rule of postcss.parse(native(css, 'js')).nodes) {
-      if (rule.type !== 'rule') continue;
+    const sheet = postcss.parse(native(css, 'js'));
+    sheet.walkRules(rule => {
+      let range = null;
+      if (rule.parent !== sheet) {
+        const parent = rule.parent;
+        if (platform !== 'app-ios' || parent.parent !== sheet || parent.name !== 'media') return;
+        range = widthRange(parent.params);
+        if (!range || !parent.nodes.every(n => n.type === 'comment' ||
+          (n.type === 'rule' && n.selectors.every(s => /^\.[\w-]+$/.test(s))))) return;
+        queries.add(parent.params);
+        breaks.add(range.min);
+        if (Number.isFinite(range.max)) breaks.add(range.max + 1);
+      }
       const layout = {};
       rule.walkDecls(({ prop, value }) => {
         if (prop === 'gap') {
@@ -44,34 +68,38 @@ function layoutRules(styles, file, native) {
         if (!/^\.[\w-]+$/.test(selector)) continue;
         const name = selector.slice(1);
         if (!rules.has(name)) rules.set(name, []);
-        rules.get(name).push({ order: order++, layout });
+        rules.get(name).push({ order: order++, layout, range });
       }
-    }
+    });
   }
-  // 同等权重按样式表声明顺序覆盖。业务样式经常只覆盖 ui-row 提供的行距。
+  const matches = ({ range }) => !range || (range.min <= width && width <= range.max);
   const resolve = names => Object.assign({}, ...names.flatMap(name => rules.get(name) || [])
-    .sort((a, b) => a.order - b.order).map(rule => rule.layout));
-  return { resolve, rules };
+    .filter(matches).sort((a, b) => a.order - b.order).map(rule => rule.layout));
+  const responsive = name => (rules.get(name) || []).filter(entry => entry.range && matches(entry));
+  return { resolve, rules, responsive, queries, breaks: [...breaks].sort((a, b) => a - b),
+    select(value) { width = value; } };
 }
 
-function analyze(source, file, native) {
+function analyze(source, file, native, platform) {
   const { descriptor: { template, styles, scriptSetup } } = parseSfc(source);
   if (!template) return null;
   const html = native(template.content, 'html');
   const root = parseTemplate(html, { prefixIdentifiers: true, expressionPlugins: ['typescript'] });
-  const { resolve, rules } = layoutRules(styles, file, native);
+  const sheet = layoutRules(styles, file, native, platform);
+  const { resolve, rules } = sheet;
   const gaps = new Set();
   // 每次 @use 都会展开整份公共工具类，模板没有使用的间距工具也无需再输出。
   for (const [name, entries] of rules) {
     if (name.startsWith('ui-') && !html.includes(name) && !scriptSetup?.content.includes(name) && entries.some(({ layout }) =>
       layout['row-gap'] || layout['column-gap'])) gaps.add('.' + name);
   }
-  const boxes = new WeakMap();
+  let boxes = new WeakMap();
   const layout = node => {
     if (!boxes.has(node)) boxes.set(node, resolve(classNames(node)));
     return boxes.get(node);
   };
-  return { source, template, styles, html, root, resolve, layout, gaps };
+  return { source, template, styles, html, root, resolve, layout, gaps, sheet,
+    select(width) { sheet.select(width); boxes = new WeakMap(); } };
 }
 
 // 插槽本身没有盒子，留白加在调用方传入的同一组节点上。可选轨道只在对应布尔属性为真时生效。
@@ -140,12 +168,15 @@ function transform(component, slots, platform) {
   const edits = [], additions = new Map(), generated = new Map();
   const indexes = new Map();
   const inFlow = child => !['absolute', 'fixed'].includes(layout(child).position) && child.tag !== 'slot';
+  let viewport = 'true';
   function add(node, style, when = 'true') {
     if (!when) return;
     if (!generated.has(style)) generated.set(style, 'aio-native-' + generated.size);
     if (!additions.has(node)) additions.set(node, new Map());
     const list = additions.get(node), name = generated.get(style);
-    list.set(name, either(list.get(name), when));
+    if (!list.has(name)) list.set(name, new Map());
+    const cases = list.get(name);
+    cases.set(viewport, either(cases.get(viewport), when));
   }
   function encode(expression, quote = '"') {
     return expression.replaceAll('&', '&amp;').replaceAll(quote, quote === '"' ? '&quot;' : '&#39;');
@@ -318,12 +349,24 @@ function transform(component, slots, platform) {
     }
   }
   function visit(node, parentColor) {
+    if (component.sheet.queries.size) {
+      const names = [...classNames(node).map(name => ({ name, when: 'true' })), ...classBindings(node)];
+      for (const { name, when } of names) {
+        const overrides = component.sheet.responsive(name);
+        if (!overrides.length) continue;
+        const merged = Object.assign({}, ...overrides.map(rule => rule.layout));
+        // 容器间距交给下方的 space() 换算，不能在子项边距之外再叠加 gap。
+        const style = Object.entries(merged).filter(([key]) => !key.endsWith('gap'))
+          .map(([key, value]) => key + ': ' + value).join('; ');
+        if (style) add(node, style, when);
+      }
+    }
     const box = layout(node);
     const color = foreground(node, box, parentColor);
     const children = elements(node);
     for (const child of children) visit(child, color);
     if (!children.length) return;
-    if (platform === 'app-android' && box['flex-direction'] === 'row' && box['align-items'] === 'baseline'
+    if (box['flex-direction'] === 'row' && box['align-items'] === 'baseline'
         && !pixels(box['row-gap'])) alignTextRow(children);
     // 横向滚动区按内容测量后，未指定宽度的轨道应至少铺满视口。
     // 内容宽于视口时保留整条轨道，已计算总宽的网格和图表继续使用原尺寸。
@@ -357,11 +400,28 @@ function transform(component, slots, platform) {
       else if (name === 'default') space(null, slotBox, children.filter(c => !directive(c, 'slot')), when);
     }
   }
-  for (const node of elements(root)) visit(node, null);
+  const { breaks, queries } = component.sheet;
+  const frames = breaks.map((start, index) => {
+    const end = breaks[index + 1];
+    return both(start ? 'aioWindowWidth >= ' + start : 'true', end ? 'aioWindowWidth < ' + end : 'true');
+  });
+  for (const [index, start] of breaks.entries()) {
+    component.select(start);
+    viewport = frames[index];
+    for (const node of elements(root)) visit(node, null);
+  }
+  // 所有宽度共用的间距只生成一个类，不让整棵内容树订阅宽度。
+  function condition(cases) {
+    if (cases.size === frames.length && new Set(cases.values()).size === 1) return cases.values().next().value;
+    return [...cases].reduce((result, [frame, when]) => either(result, both(frame, when)), '');
+  }
   if (!additions.size) return source;
   for (const [node, classes] of additions) {
     const existing = binding(node, 'class');
-    const values = [...classes].map(([name, when]) => when === 'true' ? `'${name}'` : `(${when}) ? '${name}' : ''`);
+    const values = [...classes].map(([name, cases]) => {
+      const when = condition(cases);
+      return when === 'true' ? `'${name}'` : `(${when}) ? '${name}' : ''`;
+    });
     if (existing) values.push(existing.content);
     const expression = '[' + values.join(', ') + ']';
     if (existing) replaceExpression(existing.loc, expression);
@@ -381,7 +441,16 @@ function transform(component, slots, platform) {
   const end = styles.at(-1)?.loc.end.offset;
   const updated = end == null ? source + `\n<style scoped lang="scss">\n${css}\n</style>\n`
     : source.slice(0, end) + '\n' + css + '\n' + source.slice(end);
-  return updated.slice(0, template.loc.start.offset) + result + updated.slice(template.loc.end.offset);
+  let output = updated.slice(0, template.loc.start.offset) + result + updated.slice(template.loc.end.offset);
+  if (queries.size) {
+    for (const query of queries) component.gaps.add('@media ' + query);
+    if (result.includes('aioWindowWidth')) {
+      const setup = "\nimport { useIOSWindowWidth } from '@/services/window-resize.ts'\nconst aioWindowWidth = useIOSWindowWidth()\n";
+      output = /<script\s+setup\b/.test(output) ? output.replace(/<script\s+setup[^>]*>/, '$&' + setup)
+        : '<script setup lang="ts">' + setup + '</script>\n' + output;
+    }
+  }
+  return output;
 }
 
 export function prepareNativeComponents(stage, platform = 'app-android') {
@@ -395,7 +464,7 @@ export function prepareNativeComponents(stage, platform = 'app-android') {
       if (!entry.endsWith('.uvue')) continue;
       const file = path.join(directory, entry);
       const source = fs.readFileSync(file, 'utf8');
-      const component = analyze(source, file, native);
+      const component = analyze(source, file, native, platform);
       if (component && source.includes('<slot')) {
         const groups = collectSlots(component);
         if (groups.size) slots.set(path.basename(entry, '.uvue'), groups);
@@ -410,6 +479,19 @@ export function prepareNativeComponents(stage, platform = 'app-android') {
     const result = transformNativeButtons(layout);
     if (result !== layout) count++;
     if (result !== source) fs.writeFileSync(file, result);
+  }
+  if (platform === 'app-ios') {
+    for (const folder of ['components', 'pages', 'services']) {
+      const directory = path.join(stage, folder);
+      if (!fs.existsSync(directory)) continue;
+      for (const entry of fs.readdirSync(directory, { recursive: true })) {
+        if (!/\.(uvue|ts)$/.test(entry)) continue;
+        const file = path.join(directory, entry);
+        const source = fs.readFileSync(file, 'utf8');
+        const result = bindIOSWindow(source, path.relative(stage, file), code => native(code, 'js'));
+        if (result !== source) fs.writeFileSync(file, result);
+      }
+    }
   }
   return { buttons: count, layouts, gaps };
 }

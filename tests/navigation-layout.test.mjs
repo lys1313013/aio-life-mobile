@@ -66,3 +66,14 @@ test('电脑微信浮动胶囊仍避让，窗口切换到独立标题栏后重�
   assert.equal(navigationLayout(info, simulated, spacing, true).navigationHeight, 0);
   assert.equal(navigationLayout(info, { ...simulated, desktop: false }, spacing, true).navigationHeight, 82);
 });
+
+test('横屏刘海与两侧安全区只在正文边距未覆盖的部分避让', () => {
+  const phone = navigationContentLayout({ windowWidth: 874, safeAreaInsets: { left: 62, right: 62 } }, null, spacing, {
+    contentMinWidth: 176, actionsMinWidth: 280,
+  })
+  assert.equal(phone.leftInset, spacing.page + 62)
+  assert.equal(phone.rightInset, spacing.page + 62)
+  assert.equal(phone.wrapActions, false)
+  const tablet = navigationContentLayout({ windowWidth: 1210, safeAreaInsets: { left: 20, right: 20 } }, null, spacing, {})
+  assert.equal(tablet.leftInset, (1210 - spacing.contentMax) / 2 + spacing.page)
+})

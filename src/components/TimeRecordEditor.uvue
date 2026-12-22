@@ -45,6 +45,13 @@ import { clockLabel } from '../services/dashboard-format.ts'
 import { restoreSession, session } from '../services/session.ts'
 
 const props = withDefaults(defineProps<{ recordId?: string; initialDate?: string; compact?: boolean }>(), { compact: true })
+const editorWidth = computed(() => {
+  // iOS 原生布局可能沿用加载态的窄面板，加载与表单共用同一宽度。
+  // #ifndef APP-IOS
+  if (loading.value) return 280
+  // #endif
+  return props.compact ? 440 : 600
+})
 const emit = defineEmits(['close'])
 const id = ref(''),
   date = ref(todayDate()),
@@ -631,9 +638,10 @@ function closeSelection() {
   <!-- #endif -->
   <ModalMotion><AdaptiveModal
     :label="id ? '编辑时迹' : '记录时间'"
+    blur-backdrop
     :show-close="false"
     :dense="compact && !loading"
-    :max-width="loading ? 280 : compact ? 440 : 600"
+    :max-width="editorWidth"
     :vertical-inset="spacing.overlayBlock + spacing.modal"
     :move-only-if-covered="true"
     :busy="saving || deleting"

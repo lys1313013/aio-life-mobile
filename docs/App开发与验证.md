@@ -32,15 +32,22 @@
 
 ## iOS 本地测试包
 
-面向个人 iPhone 开发调试，目标为 iOS 15.6 及以上、arm64。使用完整 Xcode、XcodeGen（`brew install xcodegen`）、HBuilderX 5.39 正式版及其 Vapor 和 iOS UTS 插件。首次使用先安装仓库锁定的 npm 依赖，打开 HBuilderX 完成插件安装。可用 `AIO_HBUILDERX_ROOT` 指向应用内的 `Contents/HBuilderX`。
+面向个人 iPhone 和 iPad 开发调试，目标为 iOS / iPadOS 15.6 及以上、arm64。使用完整 Xcode、XcodeGen（`brew install xcodegen`）、HBuilderX 5.39 正式版及其 Vapor 和 iOS UTS 插件。首次使用先安装仓库锁定的 npm 依赖，打开 HBuilderX 完成插件安装。可用 `AIO_HBUILDERX_ROOT` 指向应用内的 `Contents/HBuilderX`。
 
 首次执行会从 [DCloud 官方下载页](https://doc.dcloud.net.cn/uni-app-x/native/download/ios.html)对应的地址下载约 777 MB 的 5.39 蒸汽模式 SDK，核对固定的 SHA-256 后解压所需文件。离线机器可预先放置同一份压缩包到 `artifacts/ios/sdk.zip`。项目模板在 [native/ios](../native/ios)，实际生成的工程、账号配置、资源和日志都在 Git 忽略目录内。
+
+### iPhone 与 iPad 布局
+
+- 原生宿主和 `pages.json` 同时开启方向自适应。iPhone 支持竖屏和左右横屏，iPad 支持四个方向。窗口缩放后按实际可用宽度重新排版。[iOS 构建脚本](../scripts/prepare-ios-window.mjs)在快照中将窗口读取统一接入 [iosPageWindow](../src/services/ios-window.ts)，使用当前 UniPage 的宽高，避免 iPad 浮窗继续按屏幕宽度分列。
+- iOS 使用 [系统玻璃底栏](https://doc.dcloud.net.cn/uni-app-x/collocation/pagesjson.html#tabbar)，系统 26 起使用液态玻璃，旧版降级为毛玻璃。时间轴、悬浮按钮和拖动边界取当前页面的 `safeAreaInsets.bottom`，其中已包含原生栏。大屏 iPad 另按[平板底栏尺寸规则](图标与样式维护.md)补足原生内容放大后的上沿。打开模态表单时隐藏原生栏，关闭最后一层后恢复。
+- iOS 构建时将简单类的 `min-width` 和 `max-width` 像素媒体查询转为按窗口宽度启用的样式，按同一断点计算列宽和间距。复杂选择器和其他媒体功能仍需检查编译器提示。
+- 验收时从四个菜单间切换，在不同页面旋转后返回，确认长列表末行、横屏两侧、时迹图表、输入法和弹窗。确认浅色和深色冷启动、系统外观切换以及手动主题。新增真机仍需注册设备并验证描述文件覆盖该设备。
 
 ### 首次运行
 
 1. 在本仓库根目录的 `.env.ios.local` 配置本机参数。已在共用 App 工程配置过 DCloud AppID 时可以省略该项。Bundle ID 默认建议值为 `com.lys1313013.aiolife`，若已被占用请换成自己可注册的标识。地图 Key 需要和最终 Bundle ID 匹配。
 2. 执行 `npm run prepare:ios`，然后 `open artifacts/ios/host/AIOLife.xcodeproj`。纯编译可直接执行 `npm run build:ios -- --unsigned`，无需先执行准备命令。
-3. 在 Xcode 设置的 Apple Accounts 中登录自己的 Apple 账号。连接 iPhone、信任电脑，按提示打开开发者模式。选择 AIOLife 应用 Target，在 Signing & Capabilities 保持自动签名，选 Personal Team，选择已连接的 iPhone，按 ⌘R。Xcode 负责申请开发签名和描述文件。
+3. 在 Xcode 设置的 Apple Accounts 中登录自己的 Apple 账号。连接 iPhone 或 iPad、信任电脑，按提示打开开发者模式。选择 AIOLife 应用 Target，在 Signing & Capabilities 保持自动签名，选 Personal Team，选择已连接的设备，按 ⌘R。Xcode 负责申请开发签名和描述文件。
 4. 脚本每次会重新生成工程。要保留团队设置，在本地配置写入 Xcode 选定的 10 位 Team ID。设备使用 Xcode 设备详情中的硬件 Identifier。不要把 Apple 密码、签名私钥或描述文件写入项目。
 
 ```dotenv
@@ -57,7 +64,7 @@ AIO_TENCENT_MAP_IOS_KEY=
 | `npm run prepare:ios` | 编译当前业务资源和 UTS，生成可由 Xcode 打开的工程 |
 | `npm run build:ios -- --unsigned` | 编译 iphoneos 并检查 AppID、架构和嵌入资源，产物为 `artifacts/ios/DerivedData/Build/Products/Debug-iphoneos/AIOLife.app`，不能直接安装 |
 | `npm run build:ios -- --device <UDID>` | 使用 Xcode 自动开发签名，可向 Apple 注册指定设备，检查签名后封装 `artifacts/ios/AIO-Life-local.ipa` |
-| `npm run install:ios -- --device <UDID>` | 自动完成构建和签名，再用 `devicectl` 安装同一份 .app。脚本不卸载旧应用，安装完成后在手机上打开 |
+| `npm run install:ios -- --device <UDID>` | 自动完成构建和签名，再用 `devicectl` 安装同一份 .app。脚本不卸载旧应用，安装完成后在设备上打开 |
 
 已设置 `AIO_IOS_DEVICE_UDID` 时可省略 `--device`。免费 [Personal Team](https://developer.apple.com/help/account/basics/about-your-developer-account) 描述文件 7 天到期，届时使用原账号和相同 Bundle ID 重新签名安装。开发包仅供已授权设备使用。脚本不上传 App Store Connect、不创建 TestFlight 版本。
 
@@ -65,8 +72,8 @@ AIO_TENCENT_MAP_IOS_KEY=
 
 - iOS 与 Android 共用 `artifacts/android/AIO-Life-App` 及打包锁，避免 HBuilderX 对相同 AppID 选错工程。iOS 准备阶段跳过 Android 运行库校验，按 iOS 条件编译布局。构建时不要手动运行 `prepare:app` 或通过 HBuilderX 同时编译此工程。API 沿用根目录 `.env.local` 的 `VITE_API_BASE_URL`，未设置时使用生产地址。真机调试请使用手机可访问的 HTTPS 地址。
 - 默认先用 `compile app-ios` 生成并保存 UTS Swift 源码，再用 `launch app-ios --iosTarget simulator --compile true` 生成调试 JS 和 Vapor 字节码。两条命令会重建同一个输出目录。Xcode 按 iphoneos 编译原生模块。追加 `--release` 使用 HBuilderX 的 `publish app-ios --type appResource` 和 Xcode Release 配置，需要先登录 HBuilderX。此参数不改变开发签名用途。
-- 按 [iOS 原生 SDK 接入说明](https://doc.dcloud.net.cn/uni-app-x/native/use/ios.html) 加载业务资源，使用 SDK 随附的 `TemporarySampleFramework/DCloudUTSExtAPI` 预编译示例库，另编译 Canvas 和安全随机数桥接。示例库含额外原生模块，仅用于本地测试。若要上架，应按实际功能裁剪并重新制作扩展库、核对隐私清单、权限和签名。当前图标复用项目已有位图。未配置腾讯地图 Key 时无法保证地图显示。
-- 排查时先看 `artifacts/ios/` 中对应的 `compile.log`、`plugin.log`、`publish.log`、`generate.log`、`xcode.log` 或 `install.log`。真机重点验证冷启动、网络登录、图表、扫码、文件选择、相册、地图、密码库及切换前后台。
+- 按 [iOS 原生 SDK 接入说明](https://doc.dcloud.net.cn/uni-app-x/native/use/ios.html) 加载业务资源，使用 SDK 随附的 `TemporarySampleFramework/DCloudUTSExtAPI` 预编译示例库，另编译 Canvas、安全随机数、系统外链和 iPad 底栏桥接。示例库含额外原生模块，仅用于本地测试。若要上架，应按实际功能裁剪并重新制作扩展库、核对隐私清单、权限和签名。当前图标复用项目已有位图。未配置腾讯地图 Key 时无法保证地图显示。
+- 排查时先看 `artifacts/ios/` 中对应的 `compile.log`、`SecureRandom.log`、`ExternalLink.log`、`TabBar.log`、`publish.log`、`generate.log`、`xcode.log` 或 `install.log`。真机重点验证冷启动、网络登录、图表、扫码、文件选择、相册、地图、密码库及切换前后台。
 
 ## Android 本地测试包
 

@@ -5,6 +5,10 @@ import type { timeSummary } from '../../services/dashboard-format.ts'
 import { createTimeCardWheel } from './services/time-card-swipe.ts'
 import TimeCardDay from './TimeCardDay.uvue'
 import TimeCardSkeleton from './TimeCardSkeleton.uvue'
+// #ifdef APP-IOS
+import { getCurrentInstance } from 'vue'
+import { useWindowResize } from '../../services/window-resize.ts'
+// #endif
 // #ifdef WEB
 import { bindPagerMouseDrag } from '../../services/pager-mouse-drag.ts'
 // #endif
@@ -68,6 +72,33 @@ function cancel() {
 const wheel = createTimeCardWheel(() => !blocked.value, step => { current.value = 1 + step }, step => !!dates.value[1 + step])
 function ignoreClick() { return awaitingDate || moving.value || Date.now() < ignoreUntil || wheel.ignoreClick() }
 defineExpose({ cancel, ignoreClick })
+// #ifdef APP-IOS
+// 多列卡片的最终宽度晚于 swiper 的首次定位。按真实容器宽度建立日期窗口，
+// 旋转或分屏改变宽度时重新定位到选中日，避免停在两个页面以外。
+const instance = getCurrentInstance()
+const paneWidth = ref(0)
+let measureVersion = 0
+async function measurePager() {
+  const version = ++measureVersion
+  await nextTick()
+  if (version !== measureVersion) return
+  uni.createSelectorQuery().in(instance?.proxy).select('.time-date-viewport').boundingClientRect(rect => {
+    if (version !== measureVersion || !rect || Array.isArray(rect) || !(rect.width > 0)) return
+    if (paneWidth.value && paneWidth.value !== rect.width) cancel()
+    paneWidth.value = rect.width
+  }).exec()
+}
+onMounted(measurePager)
+useWindowResize(measurePager)
+watch(() => props.height, measurePager, { flush: 'post' })
+onBeforeUnmount(() => { measureVersion++ })
+// #endif
+const windows = computed(() => {
+  // #ifdef APP-IOS
+  if (!paneWidth.value) return []
+  // #endif
+  return [generation.value]
+})
 // 换窗口只在吸附和请求都结束后进行，避免松手回弹。
 watch(() => [props.date, props.loading], () => {
   if (!props.loading && !moving.value && (awaitingDate || baseDate.value !== props.date)) rebase()
@@ -104,7 +135,7 @@ onBeforeUnmount(() => {
 <template>
   <view ref="root" class="time-date-viewport" :style="{ height: height + 'px' }" @wheel="wheel.wheel">
     <!-- 原生 swiper 的普通 key 属性不会销毁节点；单项 keyed 列表让微信也真正重建日期窗口。 -->
-    <swiper v-for="windowId in [generation]" :key="windowId" class="time-date-pager" :current="current" :duration="360" easing-function="easeOutCubic"
+    <swiper v-for="windowId in windows" :key="windowId" class="time-date-pager" :current="current" :duration="360" easing-function="easeOutCubic"
       :circular="false" :disable-touch="blocked" @change="changed" @animationfinish="animationFinished"
       @touchstart="touchStart" @touchmove="touchMove" @touchend="touching = false" @touchcancel="cancel">
       <swiper-item v-for="(date, index) in dates" :key="date">

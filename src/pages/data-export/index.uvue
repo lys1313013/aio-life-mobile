@@ -262,7 +262,7 @@ onUnload(() => {
     <view class="ui-page-body export-page" :class="themeClass('export-page')">
       <PageHeader title="数据导出" back @back="uni.navigateBack()" />
       <view class="export-toolbar">
-        <text class="export-body"
+        <text class="export-body" :class="themeClass('export-body')"
           >本月剩余 {{ quota?.remaining ?? "—" }} /
           {{ quota?.limit ?? 5 }} 次</text
         >
@@ -285,11 +285,11 @@ onUnload(() => {
           <text
             v-for="note in catalog.exclusions"
             :key="note"
-            class="export-caption"
+            class="export-caption" :class="themeClass('export-caption')"
             >{{ note }}</text
           >
         </view>
-        <text class="export-caption"
+        <text class="export-caption" :class="themeClass('export-caption')"
           >文件保留{{
             catalog.artifactHours ?? 24
           }}小时。系统失败退还次数，开始处理后主动取消仍计次。</text
@@ -308,7 +308,7 @@ onUnload(() => {
         >
           <input
             v-model="password"
-            class="export-input"
+            class="export-input" :class="themeClass('export-input')"
             password
             :disabled="!!busy"
             placeholder="验证导出身份"
@@ -320,17 +320,17 @@ onUnload(() => {
           <MobileButton label="确认" :loading="!!busy" :disabled="!password" @click="submit" />
         </FormActions>
       </view>
-      <text v-if="jobs.length === 0" class="export-caption"
+      <text v-if="jobs.length === 0" class="export-caption" :class="themeClass('export-caption')"
         >暂无导出记录</text
       >
       <view v-for="job in jobs" :key="job.id" class="export-section">
         <view class="export-toolbar"
-          ><text class="export-body">{{ job.createTime }}</text
-          ><text class="export-label">{{
+          ><text class="export-body" :class="themeClass('export-body')">{{ job.createTime }}</text
+          ><text class="export-label" :class="themeClass('export-label')">{{
             labels[job.status] || job.status
           }}</text></view
         >
-        <text v-if="job.status === 'SUCCEEDED'" class="export-caption"
+        <text v-if="job.status === 'SUCCEEDED'" class="export-caption" :class="themeClass('export-caption')"
           >{{ job.rowCount }} 条 ·
           {{
             job.artifactStatus === "AVAILABLE"
@@ -338,7 +338,7 @@ onUnload(() => {
               : "文件已失效"
           }}</text
         >
-        <text v-if="job.errorCode" class="export-caption"
+        <text v-if="job.errorCode" class="export-caption" :class="themeClass('export-caption')"
           >生成未完成，请检查范围或稍后重试</text
         >
         <view class="export-toolbar">
@@ -361,8 +361,8 @@ onUnload(() => {
         <AdaptiveModal v-if="pendingChange" dense flush-footer :max-width="300"
           :label="pendingChange.remove ? '删除导出文件' : '取消导出'" @close="pendingChange = null">
           <view class="ui-gap-xs" :class="themeClass('export-page')">
-            <text class="export-label">{{ pendingChange.remove ? '删除导出文件？' : '取消导出？' }}</text>
-            <text class="export-caption">{{ pendingChange.remove ? '文件将立即删除，不退还生成次数。' : '已开始处理的任务取消后仍计次。' }}</text>
+            <text class="export-label" :class="themeClass('export-label')">{{ pendingChange.remove ? '删除导出文件？' : '取消导出？' }}</text>
+            <text class="export-caption" :class="themeClass('export-caption')">{{ pendingChange.remove ? '文件将立即删除，不退还生成次数。' : '已开始处理的任务取消后仍计次。' }}</text>
           </view>
           <template #footer>
             <ConfirmationFooter @cancel="pendingChange = null" @confirm="confirmChange" />
@@ -415,16 +415,16 @@ onUnload(() => {
   min-height: $space-controlMin;
   color: #303133;
 }
-.export-page-dark .export-body {
+.export-body-dark {
   color: #e6e8eb;
 }
-.export-page-dark .export-label {
+.export-label-dark {
   color: #e6e8eb;
 }
-.export-page-dark .export-input {
+.export-input-dark {
   color: #e6e8eb;
 }
-.export-page-dark .export-caption {
+.export-caption-dark {
   color: #a2a8b0;
 }
 </style>

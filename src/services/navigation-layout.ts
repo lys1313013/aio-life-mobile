@@ -64,8 +64,9 @@ export function navigationContentLayout(windowInfo, capsule, spacing, options) {
   const layout = navigationLayout(windowInfo, capsule, spacing, options.spacerOnly);
   const windowWidth = windowInfo.windowWidth || 375;
   const contentMaxWidth = options.contentMaxWidth ?? spacing.contentMax;
-  const leftInset = spacing.page + Math.max(0, (windowWidth - contentMaxWidth) / 2);
-  const rightInset = Math.max(leftInset, layout.rightInset);
+  const outer = Math.max(0, (windowWidth - contentMaxWidth) / 2);
+  const leftInset = spacing.page + Math.max(outer, windowInfo.safeAreaInsets?.left || 0);
+  const rightInset = Math.max(layout.rightInset, spacing.page + Math.max(outer, windowInfo.safeAreaInsets?.right || 0));
   const availableWidth = windowWidth - leftInset - rightInset - (options.back ? spacing.controlMin + spacing.detail : 0);
   const wrapActions = options.actionsMinWidth > 0
     && availableWidth < options.contentMinWidth + spacing.inline + options.actionsMinWidth;

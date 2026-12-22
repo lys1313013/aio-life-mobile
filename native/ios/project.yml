@@ -8,7 +8,7 @@ settings:
     SWIFT_VERSION: "5.0"
     SUPPORTED_PLATFORMS: iphoneos
     SUPPORTS_MACCATALYST: NO
-    TARGETED_DEVICE_FAMILY: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
     CODE_SIGN_STYLE: Automatic
     OTHER_LDFLAGS: "$(inherited) -ObjC"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -46,7 +46,9 @@ targets:
           UIApplicationSupportsMultipleScenes: false
           UISceneConfigurations: {}
         UILaunchScreen: {}
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        LSApplicationQueriesSchemes: [weread]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSCameraUsageDescription: 用于扫码登录、拍摄衣物和上传照片。
         NSPhotoLibraryUsageDescription: 用于选择头像、衣物照片和记录附件。
         NSPhotoLibraryAddUsageDescription: 用于保存分享海报和图片。
@@ -60,6 +62,8 @@ targets:
           channel: local
     dependencies:
       - target: unimoduleAioSecureRandom
+      - target: unimoduleAioExternalLink
+      - target: unimoduleAioTabBar
       - target: DCloudUTSExtCanvas
       - framework: ../sdk/uni-app-x-sdk-vapor-ios/SDK/libs/DCloudUTSFoundation.xcframework
       - framework: ../sdk/uni-app-x-sdk-vapor-ios/SDK/libs/DCloudUniappRuntime.xcframework
@@ -79,6 +83,12 @@ targets:
         embed: false
       - sdk: JavaScriptCore.framework
       - sdk: libc++.tbd
+  unimoduleAioTabBar:
+    templates: [Bridge]
+    sources: [TabBar]
+  unimoduleAioExternalLink:
+    templates: [Bridge]
+    sources: [ExternalLink]
   unimoduleAioSecureRandom:
     templates: [Bridge]
     sources: [SecureRandom]

@@ -1,4 +1,4 @@
-// #ifdef MP-WEIXIN || APP-ANDROID
+// #ifdef MP-WEIXIN || APP
 import { getCurrentInstance, inject, onUnmounted, provide, ref } from 'vue'
 import { onHide, onShow } from '@dcloudio/uni-app'
 
@@ -75,9 +75,13 @@ function registerLayer(layer: KeyboardLayer) {
 }
 // #endif
 
-// #ifdef APP-ANDROID
+// #ifdef APP
 // 保留 App 按监听编号释放的方式，只过滤原生窗口广播给下层弹窗的高度。
-export function useAndroidKeyboardLayer(clear: () => void) {
+export function useAppKeyboardLayer(clear: () => void) {
+  // #ifdef APP-IOS
+  const enter = inject<(() => () => void) | null>('iosTabModal', null)
+  if (enter) onUnmounted(enter())
+  // #endif
   const layer = { clear }
   registerLayer(layer)
   return () => top() === layer

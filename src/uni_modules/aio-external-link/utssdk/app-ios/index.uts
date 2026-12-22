@@ -1,0 +1,9 @@
+import { OpenExternalWeb } from '../interface.uts'
+
+export const openExternalWeb: OpenExternalWeb = (url: string): boolean => {
+  return AioExternalLink.web(url)
+}
+
+export function openWereadBook(bookId: string): boolean {
+  return AioExternalLink.book(bookId)
+}

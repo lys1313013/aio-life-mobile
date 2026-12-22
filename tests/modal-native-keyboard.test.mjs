@@ -43,8 +43,8 @@ for (const platform of platforms) {
     assert.equal(useModalInput({ insideModal: false }).alwaysEmbed, false)
     assert.doesNotMatch(runtime.source, /createSelectorQuery|pageScrollTo|scrollTop|scrollOffset|boundingClientRect|hideKeyboard/)
     if (!weixin) assert.doesNotMatch(runtime.source, /KeyboardHeightChange|setTimeout/)
-    if (platform === 'app-android') {
-      assert.match(runtime.source, /useAndroidKeyboardLayer/)
+    if (platform === 'app-android' || platform === 'app-ios') {
+      assert.match(runtime.source, /useAppKeyboardLayer/)
       assert.match(runtime.source, /onHide\(/)
       assert.match(runtime.source, /onShow\(/)
     } else if (!weixin) assert.doesNotMatch(runtime.source, /onHide|onShow/)

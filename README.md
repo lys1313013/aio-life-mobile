@@ -86,7 +86,7 @@ npm run prepare:app
 
 Android 真机测试包使用 `npm run build:android`。它从当前源码生成 arm64 调试 APK，并检查 SDK 原生模块、项目 UTS 插件、C++ 符号和签名，全部通过后才导出到 `artifacts/android/AIO-Life-local-debug-arm64.apk`。本地 SDK 配置和云端 APK 检查命令见 [App 开发与验证](docs/App开发与验证.md#android-本地测试包)。
 
-iPhone 本地开发包使用 `npm run prepare:ios` 生成 Xcode 工程，`npm run build:ios -- --unsigned` 可在没有 Apple 签名时验证真机架构。配置个人团队后使用 `npm run install:ios -- --device <UDID>` 签名安装。详见 [iOS 本地测试包](docs/App开发与验证.md#ios-本地测试包)。
+iPhone 和 iPad 本地开发包使用 `npm run prepare:ios` 生成 Xcode 工程，`npm run build:ios -- --unsigned` 可在没有 Apple 签名时验证真机架构。配置个人团队后使用 `npm run install:ios -- --device <UDID>` 签名安装。详见 [iOS 本地测试包](docs/App开发与验证.md#ios-本地测试包)。
 
 ## 构建与验证
 

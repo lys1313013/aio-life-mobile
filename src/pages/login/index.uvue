@@ -8,6 +8,7 @@ import FormField from '../../components/FormField.uvue'
 import PageHeader from '../../components/PageHeader.uvue'
 import { isDark, themeClass } from '../../services/theme.ts'
 import { computed, ref } from 'vue'
+import spacing from '../../styles/spacing.json'
 import { onShow, onLoad } from '@dcloudio/uni-app'
 import { login } from '../../services/api.ts'
 import { validateCredentials } from '../../services/contract.ts'
@@ -241,6 +242,9 @@ async function setPassword() {
     </view>
     <!-- #endif -->
     <!-- #endif -->
+    <!-- #ifdef APP-IOS -->
+    <scroll-view class="login-scroll" direction="vertical" :show-scrollbar="false">
+    <!-- #endif -->
     <view class="login-main" :class="{ 'landing-main': isWechatLanding }">
       <view class="login-content" :class="{ 'landing-content': isWechatLanding }">
         <!-- #ifdef MP-WEIXIN -->
@@ -282,13 +286,13 @@ async function setPassword() {
             <text class="field-label ink" :class="themeClass('ink')">设置登录密码</text>
             <text class="account-note muted ui-mb-section" :selectable="true" :class="themeClass('muted')">登录账号：{{ accountUsername }}</text>
             <view class="password-field">
-              <input v-model="newPassword" class="field-input password-input ui-px-card" placeholder="设置密码，至少 8 位" :password="!newPasswordVisible" :disabled="busy" :maxlength="128" aria-label="设置密码" :class="themeClass('field-input')" />
+              <input :cursor-spacing="spacing.card" v-model="newPassword" class="field-input password-input ui-px-card" placeholder="设置密码，至少 8 位" :password="!newPasswordVisible" :disabled="busy" :maxlength="128" aria-label="设置密码" :class="themeClass('field-input')" />
               <button hover-class="none" role="button" class="password-toggle ui-type-body" :disabled="busy" :aria-label="newPasswordVisible ? '隐藏设置密码' : '显示设置密码'" :aria-pressed="newPasswordVisible" @click="newPasswordVisible = !newPasswordVisible">
                 <AppIcon :name="newPasswordVisible ? 'ant-design:eye-outlined' : 'ant-design:eye-invisible-outlined'" color="#8b8f99" />
               </button>
             </view>
             <view class="password-field password-label ui-mt-section">
-              <input v-model="confirmPassword" class="field-input password-input ui-px-card" placeholder="再次输入密码" :password="!confirmPasswordVisible" :disabled="busy" :maxlength="128" aria-label="确认密码" @confirm="setPassword" :class="themeClass('field-input')" />
+              <input :cursor-spacing="spacing.card" v-model="confirmPassword" class="field-input password-input ui-px-card" placeholder="再次输入密码" :password="!confirmPasswordVisible" :disabled="busy" :maxlength="128" aria-label="确认密码" @confirm="setPassword" :class="themeClass('field-input')" />
               <button hover-class="none" role="button" class="password-toggle ui-type-body" :disabled="busy" :aria-label="confirmPasswordVisible ? '隐藏确认密码' : '显示确认密码'" :aria-pressed="confirmPasswordVisible" @click="confirmPasswordVisible = !confirmPasswordVisible">
                 <AppIcon :name="confirmPasswordVisible ? 'ant-design:eye-outlined' : 'ant-design:eye-invisible-outlined'" color="#8b8f99" />
               </button>
@@ -299,11 +303,11 @@ async function setPassword() {
           <!-- #endif -->
           <view v-if="mode === 'password' || mode === 'bind'">
             <FormField label="账号" hide-label>
-              <input v-model="username" class="field-input ui-px-card" placeholder="请输入账号" :disabled="busy" :maxlength="100" confirm-type="next" aria-label="账号" :class="themeClass('field-input')" />
+              <input :cursor-spacing="spacing.card" v-model="username" class="field-input ui-px-card" placeholder="请输入账号" :disabled="busy" :maxlength="100" confirm-type="next" aria-label="账号" :class="themeClass('field-input')" />
             </FormField>
             <FormField label="密码" hide-label compact>
               <view class="password-field">
-                <input v-model="password" class="field-input password-input ui-px-card" placeholder="请输入密码" :password="!passwordVisible" :disabled="busy" :maxlength="200" confirm-type="go" aria-label="密码" @confirm="submit" :class="themeClass('field-input')" />
+                <input :cursor-spacing="spacing.card" v-model="password" class="field-input password-input ui-px-card" placeholder="请输入密码" :password="!passwordVisible" :disabled="busy" :maxlength="200" confirm-type="go" aria-label="密码" @confirm="submit" :class="themeClass('field-input')" />
                 <button hover-class="none" role="button" class="password-toggle ui-type-body" :disabled="busy" :aria-label="passwordVisible ? '隐藏密码' : '显示密码'" :aria-pressed="passwordVisible" @click="passwordVisible = !passwordVisible">
                   <AppIcon :name="passwordVisible ? 'ant-design:eye-outlined' : 'ant-design:eye-invisible-outlined'" color="#8b8f99" />
                 </button>
@@ -343,6 +347,9 @@ async function setPassword() {
     <!-- #ifndef MP-WEIXIN -->
     <text class="login-footer muted" :class="themeClass('muted')">All in One · 人生仪表盘</text>
     <!-- #endif -->
+    <!-- #ifdef APP-IOS -->
+    </scroll-view>
+    <!-- #endif -->
   </view>
 </template>
 
@@ -365,6 +372,10 @@ min-height: 100vh;
 .login-brand-name { @include type-style('brand');  color: #27272a; }
 .login-brand-name-dark { color: #eeeeef; }
 .login-main { display: flex; flex: 1; justify-content: center; padding: $space-overlayBlock $space-page; }
+/* #ifdef APP-IOS */
+.login-scroll { flex: 1; min-height: 0; }
+.login-main { flex-basis: auto; flex-shrink: 0; }
+/* #endif */
 // 登录表单限制行宽，避免平板和桌面输入框横向拉伸；页面边距只由 login-main 提供。
 .login-content { width: 100%; max-width: 400px; align-self: center; }
 .ink { color: #27272a; }

@@ -31,7 +31,8 @@ function copyResources(www, manifest) {
     throw new Error('iOS 资源必须匹配当前 AppID 和 5.39 Vapor 字节码规则 2');
   }
   const service = fs.readFileSync(path.join(www, 'app-service.js'), 'utf8');
-  if (!service.includes('secureRandomHexByJs') || !fs.readdirSync(path.join(www, 'bytes')).length ||
+  if (!service.includes('secureRandomHexByJs') || !service.includes('openExternalWebByJs') ||
+      !service.includes('setTabBarScaleByJs') || !fs.readdirSync(path.join(www, 'bytes')).length ||
       !fs.statSync(path.join(www, 'app-config.js')).size) throw new Error('iOS 业务资源或 UTS 绑定缺失');
   const apps = path.join(host, 'uni-app-x');
   fs.rmSync(apps, { recursive: true, force: true });
@@ -41,10 +42,17 @@ function copyResources(www, manifest) {
   });
 }
 
-function copyPlugin(plugin) {
-  if (!fs.readFileSync(path.join(plugin, 'index.swift'), 'utf8').includes('UTSSDKModulesAioSecureRandomIndexSwift') ||
-      !fs.existsSync(path.join(plugin, 'AioSecureRandom.swift'))) throw new Error('iOS 安全随机数插件未生成');
-  const target = path.join(host, 'SecureRandom');
+const plugins = [
+  { id: 'aio-secure-random', name: 'SecureRandom' },
+  { id: 'aio-external-link', name: 'ExternalLink' },
+  { id: 'aio-tab-bar', name: 'TabBar' },
+];
+
+function copyPlugin(base, { id, name }, release) {
+  const plugin = path.join(base, 'uni_modules', id, 'utssdk/app-ios', release ? 'src' : '');
+  if (!fs.readFileSync(path.join(plugin, 'index.swift'), 'utf8').includes('UTSSDKModulesAio' + name + 'IndexSwift') ||
+      !fs.existsSync(path.join(plugin, 'Aio' + name + '.swift'))) throw new Error(id + ' iOS 插件未生成');
+  const target = path.join(host, name);
   fs.rmSync(target, { recursive: true, force: true });
   fs.cpSync(plugin, target, { recursive: true, filter: file => file === plugin || file.endsWith('.swift') });
 }
@@ -65,13 +73,12 @@ export function prepareResources(release) {
     fs.appendFileSync(env, '\nVITE_API_BASE_URL=https://aiolife.top/api\n');
   }
   logged(cli, ['project', 'open', '--path', stage], 'open.log');
-  const plugin = 'uni_modules/aio-secure-random/utssdk/app-ios';
   if (release) {
     const resources = path.join(unpack, 'resources/app-ios');
     fs.rmSync(resources, { recursive: true, force: true });
     const log = logged(cli, ['publish', 'app-ios', '--project', stage, '--type', 'appResource'], 'publish.log');
     if (log.includes('先登录')) throw new Error('导出发行资源需要在 HBuilderX 登录，调试包请去掉 --release');
-    copyPlugin(path.join(resources, plugin, 'src'));
+    for (const plugin of plugins) copyPlugin(resources, plugin, true);
     copyResources(path.join(resources, manifest.appid, 'www'), manifest);
   } else {
     // 只取跨架构的 JS 和 Vapor 字节码。Swift 源码由 Xcode 针对 iphoneos 重新编译。
@@ -79,9 +86,12 @@ export function prepareResources(release) {
     fs.rmSync(dev, { recursive: true, force: true });
     // HBuilderX 5.39 的 compile 和 launch 都会重建 dev 目录，切换命令前先保存 Swift。
     console.log('生成 iOS UTS 插件源码');
-    const result = logged(cli, ['compile', 'app-ios', '--project', stage, '--uni_module', 'aio-secure-random'], 'plugin.log');
-    if (!result.includes('编译成功') && !/compiled successfully/i.test(result)) throw new Error('UTS 编译未完成，详见 artifacts/ios/plugin.log');
-    copyPlugin(path.join(dev, plugin));
+    for (const plugin of plugins) {
+      const file = plugin.name + '.log';
+      const result = logged(cli, ['compile', 'app-ios', '--project', stage, '--uni_module', plugin.id], file);
+      if (!result.includes('编译成功') && !/compiled successfully/i.test(result)) throw new Error('UTS 编译未完成，详见 artifacts/ios/' + file);
+      copyPlugin(dev, plugin, false);
+    }
     console.log('编译 iOS Vapor 调试资源');
     const log = logged(cli, ['launch', 'app-ios', '--project', stage, '--iosTarget', 'simulator',
       '--compile', 'true', '--cleanCache', 'true'], 'compile.log');

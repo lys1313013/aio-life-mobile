@@ -118,12 +118,18 @@ watch(() => props.active, (active, _, cleanup) => {
   const clock = setInterval(() => { now.value = new Date() }, 60000)
   cleanup(() => clearInterval(clock))
 }, { immediate: true })
-const hours = computed(() =>
-  Array.from({ length: 23 }, (_, index) => ({
-    label: String(index + 1),
-    top: (index + 1) * 60 * minuteHeight.value + 'px',
-  })),
-)
+const hours = computed(() => {
+  let step = 1
+  // #ifdef APP-IOS
+  // 横屏与分屏保持全天比例，只减少相互遮挡的刻度。
+  const line = typography.roles['chart-label'].lineHeight
+  step = [1, 2, 3, 4, 6, 8, 12].find(n => n * 60 * minuteHeight.value >= line) ?? 12
+  // #endif
+  return Array.from({ length: 24 / step - 1 }, (_, index) => {
+    const hour = (index + 1) * step
+    return { label: String(hour), top: hour * 60 * minuteHeight.value + 'px' }
+  })
+})
 const columns = computed(() =>
   Array.from({ length: props.days }, (_, index) => {
     const date = shiftDate(props.startDate, index)

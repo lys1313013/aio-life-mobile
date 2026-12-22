@@ -24,7 +24,7 @@ function preflight() {
     throw new Error('请在 .env.ios.local 设置 AIO_IOS_TEAM_ID，或用 npm run build:ios -- --unsigned 验证编译');
   }
   if ((flags.install && !device) || (device && !/^(?:[a-f\d]{8}-[a-f\d]{16}|[a-f\d]{40})$/i.test(device))) {
-    throw new Error('请用 --device 指定 iPhone 的硬件 UDID，见 Xcode 设备详情的 Identifier');
+    throw new Error('请用 --device 指定 iPhone 或 iPad 的硬件 UDID，见 Xcode 设备详情的 Identifier');
   }
   execFileSync('xcrun', ['--sdk', 'iphoneos', '--show-sdk-version']);
   try { execFileSync('xcodegen', ['--version']); } catch { throw new Error('缺少 XcodeGen，请执行 brew install xcodegen'); }

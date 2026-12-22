@@ -2,6 +2,8 @@ import UIKit
 import DCloudUniappRuntime
 import DCloudUTSExtCanvas
 import unimoduleAioSecureRandom
+import unimoduleAioExternalLink
+import unimoduleAioTabBar
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -27,13 +29,24 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 final class SceneDelegate: UniAppRootSceneDelegate {
     override func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
                         options connectionOptions: UIScene.ConnectionOptions) {
-        super.scene(scene, willConnectTo: session, options: connectionOptions)
+        // SDK 5.39 的父类连接方法会加载 Main.storyboard，当前宿主用代码创建窗口。
         guard let scene = scene as? UIWindowScene else { return }
-        let host = window ?? UIWindow(windowScene: scene)
+        let host = AppWindow(windowScene: scene)
         window = host
         (UIApplication.shared.delegate as? AppDelegate)?.window = host
         host.rootViewController = LaunchController()
         host.makeKeyAndVisible()
+        UniAppXSDK.osThemeDidChange()
+    }
+}
+
+// 自建窗口时由宿主通知 SDK，避免冷启动把系统深色识别为 auto。
+private final class AppWindow: UIWindow {
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+            UniAppXSDK.osThemeDidChange()
+        }
     }
 }
 
@@ -61,7 +74,9 @@ private final class LaunchController: UIViewController {
         UniAppXSDK.open(options: options) { [weak self] result in
             guard let self else { return }
             self.opening = false
-            if case let .failure(error) = result {
+            if case .success = result {
+                UniAppXSDK.osThemeDidChange()
+            } else if case let .failure(error) = result {
                 let alert = UIAlertController(title: "AIO Life 启动失败",
                                               message: error.localizedDescription, preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: "重试", style: .default) { [weak self] _ in

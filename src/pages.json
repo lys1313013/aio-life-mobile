@@ -65,6 +65,9 @@
   ],
   "globalStyle": {
     "navigationStyle": "custom",
+    // #ifdef APP-IOS
+    "pageOrientation": "auto",
+    // #endif
     // #ifdef MP-WEIXIN
     "navigationBarBackgroundColor": "@backgroundColor",
     "backgroundColorContent": "@backgroundColor",
@@ -88,6 +91,9 @@
   },
   // #endif
   "tabBar": {
+    // #ifdef APP-IOS
+    "glassEffect": true,
+    // #endif
     // #ifdef MP-WEIXIN
     "custom": true,
     // #endif

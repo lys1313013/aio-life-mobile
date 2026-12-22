@@ -1,0 +1,7 @@
+{
+  "id": "aio-tab-bar",
+  "displayName": "AIO 原生底栏",
+  "version": "1.0.0",
+  "description": "按 iPad 当前窗口调整系统玻璃底栏尺寸",
+  "uni_modules": {}
+}

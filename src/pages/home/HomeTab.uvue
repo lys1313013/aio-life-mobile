@@ -103,7 +103,15 @@ const quickNavDragging = ref(false)
 const quickNavStartPicker = ref(false)
 const quickNavSaveSignal = ref(0)
 const quickIconSize = computed(() => viewportWidth.value < 640 ? 20 : 24)
-onResize(event => { viewportWidth.value = event.size.windowWidth; cardOrder.cancel(); timeSwipe.cancel(); startup?.measure() })
+onResize(event => {
+  // #ifdef APP-IOS
+  viewportWidth.value = uni.getWindowInfo().windowWidth
+  // #endif
+  // #ifndef APP-IOS
+  viewportWidth.value = event.size.windowWidth
+  // #endif
+  cardOrder.cancel(); timeSwipe.cancel(); startup?.measure()
+})
 const businessSorting = ref(false)
 const businessVisibility = reactive<Record<string, boolean>>({})
 const cardToHide = ref<{ key: string; title: string } | null>(null)
@@ -680,6 +688,9 @@ function syncHomeSchedule() {
   }
 }
 function showHome() {
+  // #ifdef APP-IOS
+  viewportWidth.value = uni.getWindowInfo().windowWidth
+  // #endif
   active = true
   timeChartActive.value = true
   restoreSession()

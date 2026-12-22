@@ -1,6 +1,6 @@
 import { nextTick, ref, type Ref } from 'vue'
 import spacing from '../styles/spacing.json'
-// #ifdef MP-WEIXIN || APP-ANDROID
+// #ifdef MP-WEIXIN || APP
 import { provide } from 'vue'
 // #endif
 // #ifdef APP-ANDROID
@@ -13,7 +13,10 @@ import { weixinTabSafeBottom } from './navigation-layout.ts'
 import { onMounted, watch } from 'vue'
 import { isDark } from './theme.ts'
 // #endif
-// #ifdef WEB || MP-WEIXIN
+// #ifdef APP-IOS
+import { setTabBarScale } from '../uni_modules/aio-tab-bar'
+// #endif
+// #ifdef WEB || MP-WEIXIN || APP-IOS
 import { tabBarHeight } from './navigation-layout.ts'
 // #endif
 // #ifdef WEB
@@ -97,6 +100,7 @@ type WindowSize = { windowWidth: number; windowHeight: number }
 
 export function useTabBarScroll(tab: {
   initial: boolean
+  pagePath: string
   onShow: (run: () => void) => void
   onHide: (run: () => void) => void
   onReady: (run: () => void) => void
@@ -112,6 +116,54 @@ export function useTabBarScroll(tab: {
   // #endif
   // #ifdef APP-ANDROID
   const appBar = provideAndroidTabBar(tab, tabCompact)
+  // #endif
+  // #ifdef APP-IOS
+  // 液态玻璃栏在页面内悬浮。只有 UniPage 的安全区包含整条底栏，
+  // getWindowInfo 仅包含系统手势区，不能再把两者相加。
+  const iosBottom = ref(0)
+  const device = uni.getDeviceInfo()
+  const glassPad = device.deviceType === 'pad' && parseInt(device.osVersion, 10) >= 26
+  let modalCount = 0
+  let visible = tab.initial
+  let hidden = false
+  function updateBar() {
+    const hide = visible && modalCount > 0
+    if (hide === hidden) return
+    hidden = hide
+    if (hide) uni.hideTabBar({ animation: false })
+    else uni.showTabBar({ animation: false, success: measureInset })
+  }
+  // UITabBar 在页面的原生视图上层。由当前页统一收放，关闭嵌套弹窗时不能提前恢复。
+  provide('iosTabModal', () => {
+    modalCount++
+    updateBar()
+    return () => {
+      modalCount--
+      nextTick(updateBar)
+    }
+  })
+  function readPageInset() {
+    const pages = getCurrentPages()
+    const page = pages[pages.length - 1]
+    if (!hidden && page && page.route === tab.pagePath) {
+      const bottom = Math.max(0, page.safeAreaInsets?.bottom ?? 0)
+      if (!glassPad) { iosBottom.value = bottom; return }
+      // 原生栏使用系统图标和字体，按既有平板与手机高度之比整体缩放。
+      // 图层以中点为基准，额外占用的上方空间只有高度差的一半。
+      const size = { windowWidth: page.width, windowHeight: page.height }
+      const scale = tabBarHeight(size, spacing) / spacing.tabBarHeight
+      setTabBarScale(scale)
+      iosBottom.value = Math.ceil(bottom * (1 + scale) / 2)
+    }
+  }
+  function measureInset() {
+    readPageInset()
+    nextTick(readPageInset)
+  }
+  tab.onReady(measureInset)
+  tab.onShow(() => { visible = true; updateBar(); measureInset() })
+  tab.onHide(() => { visible = false; updateBar() })
+  tab.onResize(measureInset)
   // #endif
   // #ifdef MP-WEIXIN
   const safeBottom = ref(weixinTabSafeBottom(uni.getWindowInfo(), spacing))
@@ -161,12 +213,19 @@ export function useTabBarScroll(tab: {
   }
   // 固定的滚动范围与时间轴高度不随胶囊收放变化，拖动则跟随可见上沿。
   function tabContentStyle() {
+    // #ifdef APP-IOS
+    // 弹窗暂时隐藏原生底栏时保持原有滚动范围。
+    if (iosBottom.value > 0) return { paddingBottom: (iosBottom.value + spacing.page) + 'px' }
+    // #endif
     // #ifdef APP-ANDROID
     if (appBar.visible.value) return { paddingBottom: appBar.expanded.value.contentBottom + 'px' }
     // #endif
     return {}
   }
   function appTabInset() {
+    // #ifdef APP-IOS
+    return iosBottom.value
+    // #endif
     // #ifdef APP-ANDROID
     if (appBar.visible.value) return appBar.expanded.value.inset
     // #endif
@@ -187,7 +246,7 @@ export function useTabBarScroll(tab: {
     // #ifdef APP-ANDROID
     if (appBar.visible.value) return appBar.layout.value.dragInset
     // #endif
-    return 0
+    return appTabInset()
     // #endif
   }
   return { onTabScroll, onTabPull, tabBarInset, tabContentStyle, appTabInset }

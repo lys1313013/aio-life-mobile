@@ -19,7 +19,7 @@ function gridColumn(columns: number, gap: number) {
 // 横向滚动时，百分比子项的参照是整条轨道。让视口始终能放下指定列数，
 // 轨道宽度 = (视口宽度 + 列距) * 总列数 / 可见列数 - 列距，末列不留空。
 export function appScrollColumns(length: number, visible: number, gapToken: keyof typeof spacing) {
-  // #ifdef APP-ANDROID
+  // #ifdef APP
   if (visible > 0 && length > 0) {
     const count = Math.max(visible, length)
     const gap = spacing[gapToken]
@@ -54,7 +54,11 @@ export function useAppLayout() {
     const cell = gridColumn(columns, gap)
     // 页面等宽网格按列边界取整，避免 Vapor 把分数列宽累加后将末列挤到下一行。
     if (container === 'page' && size.value.windowWidth > 0) {
-      const available = Math.floor(Math.min(size.value.windowWidth, spacing.contentMax)) - 2 * spacing.page - (columns - 1) * gap
+      let available = Math.floor(Math.min(size.value.windowWidth, spacing.contentMax)) - 2 * spacing.page - (columns - 1) * gap
+      // #ifdef APP-IOS
+      const safe = size.value.safeAreaInsets
+      available -= (safe?.left || 0) + (safe?.right || 0)
+      // #endif
       const width = Math.round((column + 1) * available / columns) - Math.round(column * available / columns)
       cell.width = Math.max(0, width) + 'px'
     }

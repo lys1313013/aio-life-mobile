@@ -451,3 +451,19 @@ for (const platform of platforms) test(`${platform} 弹窗按平台保留滚动�
     assert.match(script, /revealFocusedInput/)
   }
 })
+
+test('iPad 浮窗按窗口内键盘高度避让，低矮键盘未遮挡时保持居中', async () => {
+  const h = await harness({ platform: 'app-ios', content: 320, footerSize: 60 })
+  Object.assign(h.props, { moveOnlyIfCovered: true, verticalInset: 40 })
+  Object.assign(h.windowInfo, { screenHeight: 1210, windowHeight: 800, screenTop: 60, safeAreaInsets: { top: 24, bottom: 20 } })
+  h.resize()
+  await h.flush()
+  h.listeners.get('keyboard')({ height: 120 })
+  assert.equal(h.maskBottom.value, 60)
+  h.listeners.get('keyboard')({ height: 360 })
+  assert.equal(h.maskBottom.value, 360)
+  assert.equal(h.availableHeight.value, 416)
+  h.listeners.get('keyboard')({ height: 0 })
+  assert.equal(h.maskBottom.value, 60)
+  h.close()
+})

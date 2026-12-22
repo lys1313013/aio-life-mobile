@@ -42,7 +42,7 @@ function snapshot(t, template, style, components = {}, platform = 'app-android')
   return { styles, nodes, gaps };
 }
 
-test('Android 对齐数值与单位，保留其他平台、媒体查询和非项目样式', t => {
+test('原生端对齐数值与单位，保留未转换的媒体查询和非项目样式', t => {
   const css = '.amount { align-items: baseline } .first { align-items: start } .middle { align-items: center } ' +
     '@media (min-width: 768px) { .amount { align-items: baseline } }';
   const { gaps } = snapshot(t, '<view class="amount"><text/><text/></view>', css);
@@ -53,18 +53,18 @@ test('Android 对齐数值与单位，保留其他平台、媒体查询和非项
   assert.match(android, /\.first \{ align-items: flex-start/);
   assert.match(android, /\.middle \{ align-items: center/);
   assert.match(android, /@media .*?align-items: baseline/);
-  assert.equal(compile('app-ios'), css);
+  assert.equal(compile('app-ios'), compile('app-android'));
   assert.equal(compile('app-android', '/other/components/widget.uvue'), css);
 });
 
-test('Android 百分比宽度限制使用原生可解析的长度表达式，固定值、已有运算和普通宽度不变', t => {
+test('原生端百分比宽度限制使用原生可解析的长度表达式，固定值、已有运算和普通宽度不变', t => {
   const css = '.box { min-width: 37.5%; max-width: 100%; width: 50%; } ' +
     '.fixed { min-width: 44px; max-width: calc(100% - 12px) }';
   const { gaps } = snapshot(t, '<view class="box"><view class="fixed"/></view>', css);
   const compile = platform => postcss([nativeLayoutCss(gaps, platform)]).process(css, { from: 'pages/index.uvue' }).css;
   assert.equal(compile('app-android'), '.box { min-width: calc(37.5% - 0px); max-width: calc(100% - 0px); width: 50%; } ' +
     '.fixed { min-width: 44px; max-width: calc(100% - 12px) }');
-  assert.equal(compile('app-ios'), css);
+  assert.equal(compile('app-ios'), compile('app-android'));
 });
 
 test('原生快照仅移除已处理的间距声明，保留其他样式、动态单位和未转换的选择器', t => {
@@ -256,4 +256,29 @@ test('各端只处理自己的模板分支，含引号的条件和循环仍是�
     const loop = nodes.get('item').props.find(p => p.name === 'for');
     assert.equal(loop.forParseResult.source.content, '["cancel", "save"]');
   }
+});
+
+test('iOS 原生宽度断点按窗口切换，列距与方向随行列布局一起变化', t => {
+  const css = `.row { flex-direction: column; gap: 8px } .cell {width:100%}
+    @media (min-width: 600px) {
+      .row { flex-direction: row; flex-wrap: wrap }
+      .cell { width: calc((100% - 8px) / 2) }
+    }
+    @media (min-width: 900px) { .cell { width: calc((100% - 16px) / 3) } }
+    @media (min-width: 390px) and (max-width: 480px) { .badge { padding: 4px } }
+    @media (prefers-reduced-motion: reduce) { .row { animation: none } }`;
+  const { styles, gaps } = snapshot(t, '<view class="row"><view class="cell"/><view class="cell" id="last"><text id="badge" :class="{ badge: enabled }"/></view></view>', css, {}, 'app-ios');
+  assert.equal(styles('last', { aioWindowWidth: 390 }), 'margin-top: 8px;');
+  for (const [width, count] of [[600,2],[899,2],[900,3],[1200,3]]) {
+    const rendered = styles('last', { aioWindowWidth: width });
+    assert.ok(rendered.includes('width: calc(100% / ' + count + ' - 8px)'));
+    assert.match(rendered, /margin-right: 8px/);
+    assert.doesNotMatch(rendered, /margin-top/);
+  }
+  for (const width of [389,390,480,481]) for (const enabled of [false,true]) {
+    assert.equal(styles('badge', { aioWindowWidth: width, enabled }), enabled && width >= 390 && width <= 480 ? 'padding: 4px;' : '');
+  }
+  const converted = postcss([nativeLayoutCss(gaps, 'app-ios')]).process(css, { from: 'pages/index.uvue' }).css;
+  assert.doesNotMatch(converted, /@media \(min-width/);
+  assert.match(converted, /prefers-reduced-motion/);
 });

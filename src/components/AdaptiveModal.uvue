@@ -8,8 +8,8 @@ import MobileButton from './MobileButton.uvue'
 import { filterPanelMaxHeight, modalAvailableHeight } from '../services/mobile-ui.ts'
 import type { ModalAnchor } from '../services/modal-motion.ts'
 import { themeClass } from '../services/theme.ts'
-// #ifdef APP-ANDROID
-import { useAndroidKeyboardLayer } from '../services/modal-keyboard.ts'
+// #ifdef APP
+import { useAppKeyboardLayer } from '../services/modal-keyboard.ts'
 // #endif
 // #ifdef MP-WEIXIN
 import { registerModal } from '../services/modal-presence.ts'
@@ -49,6 +49,7 @@ const props = withDefaults(defineProps<{
   lightbox?: boolean
   fill?: boolean
   glass?: boolean
+  blurBackdrop?: boolean
   flushFooter?: boolean
   dense?: boolean
   contentKey?: string
@@ -144,9 +145,9 @@ watch(keyboardHeight, () => fitKeyboard(false), { flush: 'sync' })
 watch([windowHeight, windowWidth, safeTop, windowSafeBottom, verticalInset, contentHeight, footerHeight, checkCoverage, motionReady],
   () => fitKeyboard(true), { flush: 'sync' })
 // #endif
-// #ifdef APP-ANDROID
-// 原生 tabBar 已在页面窗口之外，只有输入法与窗口重叠的部分需要避让。
-const receivesKeyboard = useAndroidKeyboardLayer(() => { keyboardHeight.value = 0 })
+// #ifdef APP
+// 键盘只影响当前可见的顶层弹窗。iPad 浮窗与物理屏幕的高度差不能当作底栏。
+const receivesKeyboard = useAppKeyboardLayer(() => { keyboardHeight.value = 0 })
 const outsideWindow = ref(0)
 const checkCoverage = computed(() => props.moveOnlyIfCovered && !bottomSheet.value && !props.anchor && !props.fill)
 const keyboardInset = computed(() => {
@@ -158,11 +159,8 @@ const keyboardInset = computed(() => {
 })
 const docked = computed(() => checkCoverage.value && keyboardInset.value > 0)
 // #endif
-// #ifndef APP-ANDROID || MP-WEIXIN
+// #ifndef APP || MP-WEIXIN
 const docked = computed(() => false)
-// #ifdef APP
-const keyboardInset = keyboardHeight
-// #endif
 // #endif
 const bottomInset = computed(() => bottomSheet.value || docked.value ? 0 : verticalInset.value)
 const topInset = computed(() => {
@@ -181,7 +179,7 @@ const topInset = computed(() => {
   return verticalInset.value
 })
 const safeBottom = computed(() => {
-  // #ifdef APP-ANDROID
+  // #ifdef APP
   if (keyboardInset.value > 0) return 0
   // #endif
   // #ifdef MP-WEIXIN
@@ -445,7 +443,7 @@ function resize() {
 }
 // #ifdef APP
 function keyboard(event) {
-  // #ifdef APP-ANDROID
+  // #ifdef APP
   if (!receivesKeyboard()) return
   // #endif
   keyboardHeight.value = event.height || 0
@@ -502,7 +500,7 @@ onUnmounted(() => {
   <view class="modal-mask"
     :role="lightbox ? 'dialog' : undefined" :aria-label="lightbox ? label : undefined" :aria-modal="lightbox ? 'true' : undefined"
     @keydown.esc="lightbox && close()"
-    :data-modal-motion="motion" :class="[themeClass('modal-mask'), { 'modal-mask-lightbox': lightbox, 'modal-mask-bottom': bottomSheet, 'modal-mask-docked': docked, 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor, 'modal-mask-enter': motion !== 'off', 'modal-mask-leave': closing }, themeClass({ 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor })]" :style="{ paddingTop: (topInset + safeTop) + 'px', paddingBottom: maskBottom + 'px', ...(useViewportFrame ? { top: viewportTop + 'px', height: windowHeight + 'px', bottom: 'auto' } : {}) }" @click="close">
+    :data-modal-motion="motion" :class="[themeClass('modal-mask'), { 'modal-mask-blur': blurBackdrop, 'modal-mask-lightbox': lightbox, 'modal-mask-bottom': bottomSheet, 'modal-mask-docked': docked, 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor, 'modal-mask-enter': motion !== 'off', 'modal-mask-leave': closing }, themeClass({ 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor })]" :style="{ paddingTop: (topInset + safeTop) + 'px', paddingBottom: maskBottom + 'px', ...(useViewportFrame ? { top: viewportTop + 'px', height: windowHeight + 'px', bottom: 'auto' } : {}) }" @click="close">
     <slot v-if="lightbox" name="backdrop" />
     <!-- 模糊层独立于内容，避免改变内嵌确认框 / picker 的 fixed 定位参照。 -->
     <!-- #ifdef WEB || MP-WEIXIN -->
@@ -645,7 +643,7 @@ onUnmounted(() => {
   box-shadow: 0 24px 80px -16px rgba(0, 0, 0, 0.6), 0 4px 16px -4px rgba(0, 0, 0, 0.32);
 }
 /* #ifdef APP */
-// 原生只模糊指定的玻璃面板，避免对全屏遮罩及嵌套弹窗重复采样。
+// 面板和遮罩分开控制，嵌套弹窗默认不重复模糊背景。
 .modal-panel-frost {
   background-image: linear-gradient(to bottom right, rgba($theme-surface-light, .84), rgba($theme-page-light, .62));
   backdrop-filter: blur(20px);
@@ -655,6 +653,9 @@ onUnmounted(() => {
   background-image: linear-gradient(to bottom right, rgba($theme-surface-dark, .82), rgba($theme-page-dark, .68));
   box-shadow: 0 $space-detail $space-modal rgba(0, 0, 0, .32);
 }
+/* #endif */
+/* #ifdef APP-IOS */
+.modal-mask-blur { backdrop-filter: blur(6px); }
 /* #endif */
 /* #ifdef WEB || MP-WEIXIN */
 .modal-backdrop { background-color: rgba(18, 24, 38, 0.28); }

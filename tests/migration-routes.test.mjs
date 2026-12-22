@@ -58,3 +58,17 @@ test('微信首页仅在 Wi-Fi 下预下载记录，全部页保留全网络财�
   assert.equal(pagesFor('app', 'app-android').preloadRule, undefined)
   assert.equal(pagesFor('app', 'app-ios').preloadRule, undefined)
 })
+
+test('iOS 开启系统玻璃底栏和旋转，四个菜单与其他平台一致', () => {
+  const ios = pagesFor('app', 'app-ios')
+  assert.equal(ios.globalStyle.pageOrientation, 'auto')
+  assert.equal(ios.tabBar.glassEffect, true)
+  assert.notEqual(ios.tabBar.disableGlassSafeAreaAutoFit, true)
+  assert.equal(ios.tabBar.custom, undefined)
+  assert.deepEqual(ios.tabBar.list.map(item => item.text), ['首页', '时迹', '全部', '我'])
+  for (const other of [pages, pagesFor('app', 'app-android'), pagesFor('h5')]) {
+    assert.deepEqual(ios.tabBar.list, other.tabBar.list)
+    assert.equal(other.tabBar.glassEffect, undefined)
+    assert.equal(other.globalStyle.pageOrientation, undefined)
+  }
+})

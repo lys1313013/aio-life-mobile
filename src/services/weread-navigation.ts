@@ -2,6 +2,9 @@ import { isMobileBrowser, wereadAppLink, wereadBrowserLink, wereadWebLink } from
 // #ifdef APP-ANDROID
 import { openWereadBook, openWereadWeb } from '../uni_modules/aio-weread-launcher'
 // #endif
+// #ifdef APP-IOS
+import { openExternalWeb, openWereadBook } from '../uni_modules/aio-external-link'
+// #endif
 
 /** 两个阅读入口共用：尝试唤起后均保留显式网页版入口，失败不自动跳走。 */
 export function tryOpenWereadApp(bookId: string, webLink = ''): 'opened' | 'failed' | 'unavailable' {
@@ -12,7 +15,7 @@ export function tryOpenWereadApp(bookId: string, webLink = ''): 'opened' | 'fail
     return 'opened'
   }
   // #endif
-  // #ifdef APP-ANDROID
+  // #ifdef APP-ANDROID || APP-IOS
   return openWereadBook(bookId) ? 'opened' : 'failed'
   // #endif
   return 'unavailable'
@@ -29,7 +32,7 @@ export function openWereadLink(url: string) {
   if (!openWereadWeb(link)) throw Error('无法打开阅读链接')
   // #endif
   // #ifdef APP-IOS
-  plus.runtime.openURL(link)
+  if (!openExternalWeb(link)) throw Error('无法打开阅读链接')
   // #endif
   // #ifdef MP-WEIXIN
   uni.setClipboardData({ data: link })

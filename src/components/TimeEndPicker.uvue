@@ -700,7 +700,7 @@ function useCurrentTime() {
 /* #ifdef APP-IOS */
 // 原生 iOS 保留渐变层。Android Vapor 会将其渲染成实色并挡住数字。
 @mixin fade-edges($color) {
-  background-image: linear-gradient(180deg, rgba($color, .68), rgba($color, 0) 38%, rgba($color, 0) 62%, rgba($color, .68));
+  background-image: linear-gradient(to bottom, rgba($color, .68), rgba($color, 0) 38%, rgba($color, 0) 62%, rgba($color, .68));
 }
 .time-end-wheel-mask {
   position: absolute;

@@ -813,7 +813,8 @@ async function save() {
 }
 .life-edit-search-dark { @include form-control.dark; }
 @media (min-width: 640px) {
-  .life-tile { width: 16.6667%; }
+  // 六列累加不能超过 100%，否则原生布局会把末列挤到下一行。
+  .life-tile { width: 16.6666%; }
 }
 .life-page-dark {
   background-color: $theme-page-dark;

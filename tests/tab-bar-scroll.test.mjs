@@ -14,7 +14,7 @@ const layout = readFileSync('src/services/navigation-layout.ts', 'utf8')
 const { weixinTabSafeBottom, weixinWindowBottom, tabBarHeight } = await import('data:text/javascript;base64,' + Buffer.from(layout).toString('base64'))
 
 function compile(platform) {
-  const context = platform === 'android' ? initScopedPreContext('app', {}, 'app-android', true).preUVueContext
+  const context = ['android', 'ios'].includes(platform) ? initScopedPreContext('app', {}, 'app-' + platform, true).preUVueContext
     : initScopedPreContext(platform, {}, undefined, true).preUVueContext
   const code = preprocess(source, context, { type: 'js' }).replace(/^import .*\n/gm, '').replace(/export /g, '')
   return transformSync(code, { loader: 'ts', define: { 'import.meta.hot': 'hot' } }).code
@@ -300,5 +300,94 @@ test('手机和平板底栏收放时都给图标和文字留出至少 44px 的�
     const target = height - spacing.micro * 2
     assert.ok(target >= spacing.controlMin)
     assert.ok(target - 2 * spacing.tight >= icon + spacing.micro + label.lineHeight)
+  }
+})
+
+test('iOS 从当前页取得系统玻璃底栏高度，嵌套弹窗只收放一次，后台页不覆盖新窗口', async () => {
+  const hooks = {}, events = [], values = {}
+  const tab = { initial: true, pagePath: 'pages/time/index' }
+  for (const name of ['Show', 'Ready', 'Hide', 'Resize']) tab['on' + name] = fn => { hooks[name] = fn }
+  const page = { route: tab.pagePath, safeAreaInsets: { bottom: 83 } }
+  const uni = {
+    getDeviceInfo: () => ({ deviceType: 'phone', osVersion: '27.2.1' }),
+    hideTabBar() { events.push('hide'); page.safeAreaInsets.bottom = 34 },
+    showTabBar(options) { events.push('show'); page.safeAreaInsets.bottom = 83; options.success() },
+  }
+  const bar = new Function('uni', 'ref', 'nextTick', 'provide', 'getCurrentPages', 'spacing', 'tab',
+    compile('ios') + '\nreturn useTabBarScroll(tab)')(uni, ref, nextTick, (key, value) => { values[key] = value }, () => [page], spacing, tab)
+  hooks.Ready()
+  assert.equal(bar.appTabInset(), 83)
+  assert.equal(bar.tabBarInset(), 83)
+  assert.deepEqual(bar.tabContentStyle(), { paddingBottom: 83 + spacing.page + 'px' })
+  const closeOuter = values.iosTabModal()
+  const closeInner = values.iosTabModal()
+  hooks.Resize()
+  closeInner()
+  await nextTick()
+  assert.deepEqual(events, ['hide'])
+  assert.equal(bar.appTabInset(), 83)
+  closeOuter()
+  await nextTick()
+  assert.deepEqual(events, ['hide', 'show'])
+  page.safeAreaInsets.bottom = 69
+  hooks.Resize()
+  assert.equal(bar.appTabInset(), 69)
+  hooks.Hide()
+  page.route = 'pages/profile/index'
+  page.safeAreaInsets.bottom = 20
+  await nextTick()
+  assert.equal(bar.appTabInset(), 69)
+})
+
+test('iPad 玻璃底栏按当前窗口复用平板尺寸，缩小、恢复、弹窗关闭后重新测量', async () => {
+  const page = { route: 'pages/time/index', width: 834, height: 1210, safeAreaInsets: { bottom: 77 } }
+  const device = { deviceType: 'pad', osVersion: '27.2.1' }
+  const hooks = {}, values = {}, scales = []
+  const tab = { initial: true, pagePath: page.route }
+  for (const name of ['Show', 'Ready', 'Hide', 'Resize']) tab['on' + name] = fn => { hooks[name] = fn }
+  const uni = {
+    getDeviceInfo: () => device,
+    hideTabBar() { page.safeAreaInsets.bottom = 20 },
+    showTabBar(options) { page.safeAreaInsets.bottom = 77; options.success() },
+  }
+  const create = new Function('uni', 'ref', 'nextTick', 'provide', 'getCurrentPages', 'spacing', 'tab',
+    'tabBarHeight', 'setTabBarScale', compile('ios') + '\nreturn useTabBarScroll(tab)')
+  const mount = () => create(uni, ref, nextTick, (key, value) => { values[key] = value },
+    () => [page], spacing, tab, tabBarHeight, scale => scales.push(scale))
+  const bar = mount()
+  hooks.Ready()
+  const tablet = spacing.tabBarTabletHeight / spacing.tabBarHeight
+  assert.ok(tablet > 1)
+  for (const [width, height, scale] of [[834, 1210, tablet], [1210, 834, tablet], [375, 735, 1],
+    [599, 800, 1], [600, 800, tablet], [800, 540, 1], [1376, 1032, tablet]]) {
+    Object.assign(page, { width, height })
+    hooks.Resize()
+    await nextTick()
+    const inset = Math.ceil(77 * (1 + scale) / 2)
+    assert.equal(scales.at(-1), scale)
+    assert.equal(bar.appTabInset(), inset)
+    assert.equal(bar.tabBarInset(), inset)
+    assert.equal(bar.tabContentStyle().paddingBottom, inset + spacing.page + 'px')
+  }
+  const close = values.iosTabModal()
+  const count = scales.length
+  page.width = 390
+  hooks.Resize()
+  await nextTick()
+  assert.equal(scales.length, count)
+  close()
+  await nextTick()
+  await nextTick()
+  assert.equal(scales.at(-1), 1)
+  assert.equal(bar.appTabInset(), 77)
+  page.width = 1024
+  for (const info of [{ deviceType: 'phone', osVersion: '27.0' }, { deviceType: 'pad', osVersion: '18.6' }]) {
+    Object.assign(device, info)
+    scales.length = 0
+    const other = mount()
+    hooks.Ready()
+    await nextTick()
+    assert.equal(other.appTabInset(), 77)
+    assert.equal(scales.length, 0)
   }
 })

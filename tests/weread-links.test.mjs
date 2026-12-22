@@ -58,7 +58,7 @@ async function pageRuntime(platform, ua = '') {
   const active = [true];
   const preprocess = value => value.split('\n').filter(line => {
     const start = line.match(/\/\/ #if(n?)def (.+)/);
-    if (start) { active.push(active.at(-1) && (start[1] ? start[2] !== platform : start[2] === platform)); return false; }
+    if (start) { active.push(active.at(-1) && (start[1] ? start[2] !== platform : start[2].split(' || ').includes(platform))); return false; }
     if (line.includes('// #endif')) { active.pop(); return false; }
     return active.at(-1);
   }).join('\n').replace(/^import[\s\S]*?from ['"][^'"]+['"];?/gm, '');
@@ -82,6 +82,7 @@ async function pageRuntime(platform, ua = '') {
     const uni = { showToast: value => calls.push(['toast', value]), setClipboardData: value => calls.push(['copy', value.data]) };
     const openWereadBook = id => { calls.push(['native', id]); return state.nativeOK; };
     const openWereadWeb = url => { calls.push(['native-web', url]); return true; };
+    const openExternalWeb = openWereadWeb;
     const fetchWereadBookLink = async id => { calls.push(['query', id]); return { deepLink: 'https://weread.qq.com/book-detail?type=1&v=mock-hash' }; };
   `;
   return load([mocks, helper, navigation, dates, calendar, trendSource, chart, 'const readingTime = formatCompactWereadDuration;', source,
@@ -129,8 +130,8 @@ test('实际页面手机 H5 使用点击内唤起；网页回退按需查询并�
   assert.deepEqual(page.calls.slice(1), [['window', 'about:blank'], ['query', '123'], ['replace', 'https://weread.qq.com/web/reader/mock-hash']]);
 });
 
-test('实际页面 Android 无需先请求网页；唤起失败保留当前页面及网页回退', async () => {
-  const page = await pageRuntime('APP-ANDROID');
+for (const platform of ['APP-ANDROID', 'APP-IOS']) test(`实际页面 ${platform} 无需先请求网页；唤起失败保留当前页面及网页回退`, async () => {
+  const page = await pageRuntime(platform);
   const book = { bookId: '123' };
   await page.openRankBook(book);
   assert.deepEqual(page.calls, [['native', '123']]);
