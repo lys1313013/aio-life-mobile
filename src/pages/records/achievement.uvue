@@ -145,7 +145,7 @@ function more() {
             <MobileButton label="重试" variant="quiet" icon="ant-design:reload-outlined" @click="load()" />
           </view>
           <template v-if="items.length">
-            <view v-if="regular.length && !activeFilter && !query && !history" class="highlights ui-row">
+            <view v-if="regular.length" class="highlights ui-row">
               <view class="focus"><AchievementGrid compact title="最近解锁" :items="unlocked.slice(0,3)" :favorites="favorites" empty="暂无解锁" :lifted="lifted" :choose="openBadge" /></view>
               <view class="focus"><AchievementGrid compact title="即将达成" :items="nearing" :favorites="favorites" empty="暂无进度" :lifted="lifted" :choose="openBadge" /></view>
             </view>

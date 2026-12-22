@@ -177,7 +177,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await waitForMotion(page);
     const position = await summary.boundingBox();
     expect(Math.abs(start.height - position.height)).toBeLessThan(3);
-    const card = button(page, '初次翻阅，2026-12-01').last();
+    const reading = page.locator('.badge-section').filter({ has: page.getByText('阅读', { exact: true }) });
+    const card = button(reading, '初次翻阅，2026-12-01');
     await expect(card).toBeVisible();
     const before = await card.boundingBox();
     refresh.release();
@@ -198,6 +199,16 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     expect(await card.boundingBox()).toEqual(before);
     await expect(page.getByText('新解锁 2 枚徽章')).toBeHidden();
     await page.screenshot({ path: testInfo.outputPath('album.png') });
+    const historyTab = button(page, '历程');
+    const tabTop = (await historyTab.boundingBox()).y;
+    await historyTab.click();
+    await expect(page.getByText('2026', { exact: true })).toBeVisible();
+    await expect(page.getByText('最近解锁')).toBeVisible();
+    await expect(page.getByText('即将达成')).toBeVisible();
+    expect((await historyTab.boundingBox()).y).toBe(tabTop);
+    await button(page, '图鉴').click();
+    await expect(card).toBeVisible();
+    expect((await historyTab.boundingBox()).y).toBe(tabTop);
     await card.click();
     await button(page, '收藏').click();
     await expect(button(page, '取消收藏')).toBeVisible();
@@ -213,8 +224,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await button(page, '确定').click();
     await expect(card).toBeVisible();
     await expect(page.getByText('纸上旅行')).toHaveCount(0);
-    await button(page, '历程').click();
+    const filteredTabTop = (await historyTab.boundingBox()).y;
+    await historyTab.click();
     await expect(page.getByText('2026', { exact: true })).toBeVisible();
+    expect((await historyTab.boundingBox()).y).toBe(filteredTabTop);
     await expect(button(page, '纸上旅行，隐藏成就 · 2018-02-18')).toBeVisible();
     await expect(page.getByText('未揭晓')).toHaveCount(0);
     expect(notices).toHaveLength(1);
