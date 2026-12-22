@@ -280,6 +280,7 @@ test('all asynchronous business pages expose loading placeholders', async ({ con
     'tasks/todo': '[role="status"][aria-label="正在加载待办清单"]',
     'records/notes': '[role="status"][aria-label="正在加载闪念"]',
     'records/honor': '[role="status"][aria-label="正在加载荣誉"] .honor-skeleton',
+    'records/exercise': '[role="status"][aria-label="正在加载运动记录"] .preview-row',
     'records/categories': '.category-placeholder',
     'records/video': '.video-skeleton-line',
     'records/weread': '[role="status"][aria-label="正在加载微信读书"]',

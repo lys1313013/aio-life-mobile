@@ -1,4 +1,5 @@
 const { waitForMotion } = require('./support/motion');
+const { stableBox } = require('./support/geometry');
 const { selectCalendarDate } = require('./calendar');
 const { test, expect } = require('./support/test');
 async function openFilters(page) {
@@ -71,6 +72,12 @@ function filterRecords(data, url) {
   return data.filter(row => (!type || row.exerciseTypeId === type) && (!start || row.exerciseDate >= start) && (!end || row.exerciseDate <= end));
 }
 
+async function expectExerciseTotals(page, days, records) {
+  const metric = label => page.locator('.metric-card').filter({ has: page.getByText(label, { exact: true }) }).locator('.metric-number');
+  await expect(metric('运动天数')).toHaveText(String(days));
+  await expect(metric('记录条数')).toHaveText(String(records));
+}
+
 async function bottom(page) {
   await page.locator('.mobile-page-scroll').hover();
   // 等待 uni-h5 的 200ms 触底事件节流，然后发送真实滚轮输入。
@@ -86,19 +93,25 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const pending = new Promise(resolve => { release = resolve; });
     const { calls } = await prepare(page, 603, { statistics: pending });
     await page.goto('/#/pages/records/exercise');
-    // 统计尚未返回时，首屏明细已可见，且只查询一页。
-    await expect(page.locator('.record-header')).toHaveCount(20);
-    await expect(page.locator('.metric-placeholder')).toHaveCount(2);
-    await expect(page.getByRole('status', { name: '正在加载运动次数', exact: true })).toHaveClass(/\bmetric-skeleton\b/);
-    expect(calls).toEqual([1]);
+    const totals = page.locator('.record-heading .record-total');
     const geometry = () => page.locator('.aio-chart, .record-toolbar').evaluateAll(elements => elements.map(element => {
       const box = element.getBoundingClientRect(); return { top: box.top, height: box.height };
     }));
-    const before = await geometry();
-    await page.screenshot({ path: info.outputPath('first-page-loading.png') });
-    release();
-    const total = page.locator('.metric-card').filter({ has: page.getByText('记录', { exact: true }) });
-    await expect(total.locator('.metric-number')).toHaveText('603');
+    let before;
+    try {
+      // 明细先到，只有跨页的最后一天不能用当前页数量冒充全天合计。
+      await expect(page.locator('.record-header')).toHaveCount(20);
+      await expect(totals).toHaveText(['16 条 · 16 项运动', '已加载 4 条']);
+      await expect(page.locator('.metric-placeholder')).toHaveCount(2);
+      await expect(page.getByRole('status', { name: '正在加载运动天数', exact: true })).toHaveClass(/\bmetric-skeleton\b/);
+      expect(calls).toEqual([1]);
+      before = await geometry();
+      await page.screenshot({ path: info.outputPath('first-page-loading.png') });
+    } finally {
+      release();
+    }
+    await expectExerciseTotals(page, 38, 603);
+    await expect(totals).toHaveText(['16 条 · 16 项运动', '16 条 · 16 项运动']);
     expect(calls).toEqual([1]);
     const after = await geometry();
     expect(after).toHaveLength(before.length);
@@ -115,8 +128,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: info.outputPath('daily-selected.png') });
     await bottom(page);
     await expect(page.locator('.record-header')).toHaveCount(40);
-    const dates = await page.locator('.record-date').allTextContents();
-    expect(dates[0]).toBe('2026-10-19');
+    const year = await page.evaluate(() => new Date().getFullYear() === 2026 ? '' : '2026年');
+    await expect(page.locator('.record-date')).toHaveText([year + '10月19日 周一', year + '10月18日 周日', year + '10月17日 周六']);
+    await expect(totals).toHaveText(Array(3).fill('16 条 · 16 项运动'));
     expect(await page.locator('.record-description').allTextContents()).toEqual(
       Array.from({ length: 40 }, (_, i) => `模拟运动记录${i}，包含备注并保留编辑入口`),
     );
@@ -148,6 +162,7 @@ test('运动列表末批停止、日期筛选重置批次、刷新失败保留�
   expect(calls).toEqual([1, 2, 3, 1, 1]);
   await sheet.getByRole('button', { name: '确定', exact: true }).click();
   await expect(page.locator('.record-header')).toHaveCount(16);
+  await expectExerciseTotals(page, 1, 16);
   await openFilters(page);
   await sheet.getByRole('button', { name: '重置', exact: true }).click();
   await sheet.getByRole('button', { name: '确定', exact: true }).click();
@@ -191,8 +206,7 @@ test('切换筛选后迟到的统计不覆盖新结果，也不拉取历史明�
   await sheet.getByRole('button', { name: '运动类型', exact: true }).click();
   await page.getByRole('dialog', { name: '选择运动类型' }).getByRole('button', { name: '模拟运动1', exact: true }).click();
   await sheet.getByRole('button', { name: '确定', exact: true }).click();
-  const total = page.locator('.metric-card').filter({ has: page.getByText('记录', { exact: true }) });
-  await expect(total.locator('.metric-number')).toHaveText('38');
+  await expectExerciseTotals(page, 38, 38);
   release();
   await expect(page.locator('.record-header')).toHaveCount(20);
   await expect(page.locator('.record-type .title')).toHaveText(Array(20).fill('模拟运动1'));
@@ -224,8 +238,14 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     });
     await page.goto('/#/pages/records/exercise');
     await expect(page.locator('.record-header')).toHaveCount(8);
+    await expectExerciseTotals(page, 5, 8);
     await expect(page.getByRole('checkbox')).toHaveCount(0);
-    await expect(page.locator('.record-date')).toHaveText(['2026-10-19', '2026-10-17', '2026-10-15', '2026-10-14', '2026-10-13']);
+    const year = await page.evaluate(() => new Date().getFullYear() === 2026 ? '' : '2026年');
+    await expect(page.locator('.record-date')).toHaveText(
+      ['10月19日 周一', '10月17日 周六', '10月15日 周四', '10月14日 周三', '10月13日 周二'].map(date => year + date),
+    );
+    await expect(page.locator('.record-heading .record-total')).toHaveText('4 条 · 2 项运动');
+    await expect(page.locator('.record-subtotals .record-total')).toHaveText(['健腹轮 合计 100', '正握引体向上 合计 13']);
     await page.locator('.record-toolbar').scrollIntoViewIfNeeded();
     // 把列表标题对齐视口顶部，同时保留真实滚动容器和浮动按钮。
     await page.locator('.record-toolbar').evaluate(el => el.scrollIntoView({ block: 'start' }));
@@ -238,16 +258,35 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       expect(row.scrollWidth).toBeLessThanOrEqual(Math.ceil(row.width));
       for (const button of row.buttons) { expect(button.width).toBeGreaterThanOrEqual(44); expect(button.height).toBeGreaterThanOrEqual(44); }
     }
-    await page.getByRole('button', { name: '批量选择', exact: true }).click();
-    await page.getByRole('checkbox').first().click();
-    await expect(page.locator('.record-list-title')).toHaveText('已选 1 条');
+    const multi = page.getByRole('button', { name: '批量选择', exact: true });
+    await expect(multi).toHaveText('多选');
+    const title = page.locator('.record-type .title').first();
+    const titleBefore = await stableBox(title);
+    await multi.click();
+    const exitSelection = page.getByRole('button', { name: '退出批量选择', exact: true });
+    await expect(exitSelection).toHaveText('取消');
+    const firstRecord = page.getByRole('checkbox').first();
+    await expect(firstRecord).toHaveAttribute('aria-checked', 'false');
+    expect((await stableBox(title)).x).toBeCloseTo(titleBefore.x, 0);
+    await firstRecord.click();
+    await expect(firstRecord).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('.record-list-title')).toHaveText('已选 1 条 · 合计 600');
+    const secondRecord = page.getByRole('checkbox').nth(1);
+    await secondRecord.click();
+    await expect(page.locator('.record-list-title')).toHaveText('已选 2 条 · 合计 856');
+    const otherType = page.getByRole('checkbox').nth(2);
+    await otherType.click();
+    await expect(page.locator('.record-list-title')).toHaveText('已选 3 条 · 2 项运动');
+    await otherType.click();
+    await secondRecord.click();
     await expect(page.locator('.record-front-selected')).toHaveCount(1);
     await page.getByRole('button', { name: '删除所选 1 条记录', exact: true }).click();
     await expect(page.getByRole('dialog', { name: '删除所选 1 条记录' })).toBeVisible();
     await page.getByRole('button', { name: '取消', exact: true }).click();
     await expect(page.locator('.record-header')).toHaveCount(8);
     expect(deleted).toHaveLength(0);
-    await page.getByRole('button', { name: '完成选择', exact: true }).click();
+    await exitSelection.click();
+    await expect(multi).toHaveText('多选');
     await expect(page.getByRole('checkbox')).toHaveCount(0);
     // 删除入口只在左滑后存在，松手后的合成 click 不能打开编辑。
     await expect(page.getByRole('button', { name: '删除运动', exact: true })).toHaveCount(0);
@@ -356,12 +395,15 @@ test('刷新失败后触底不继续旧分页，重试成功后恢复分页', as
   const { calls, state } = await prepare(page, 603);
   await page.goto('/#/pages/records/exercise');
   await expect(page.locator('.record-row')).toHaveCount(20);
+  const totals = page.locator('.record-heading .record-total');
+  await expect(totals).toHaveText(['16 条 · 16 项运动', '16 条 · 16 项运动']);
   state.fail = true;
   await pullDown(page, '.mobile-page-scroll');
   await expect(page.getByRole('alert').last()).toHaveAccessibleName('更新失败：模拟刷新失败');
   await bottom(page);
   expect(calls).toEqual([1, 1]);
   await expect(page.locator('.record-row')).toHaveCount(20);
+  await expect(totals).toHaveText(['16 条 · 16 项运动', '16 条 · 16 项运动']);
   state.fail = false;
   await page.getByRole('button', { name: '重试', exact: true }).last().click();
   await expect(page.getByRole('alert')).toHaveCount(0);

@@ -133,6 +133,25 @@ async function close(popup) {
 
 test.use({ hasTouch: true, timezoneId: 'Asia/Shanghai' });
 
+test('运动日卡显示星期、跨年年份和当天合计，零值保留，单条不重复合计', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 320, height: 850 });
+  const quantities = [12, 12, 12, 12, 14, 10];
+  const rows = quantities.map((quantity, index) => record(String(90 - index), '2026-12-21', '81', quantity, ''));
+  rows.push(record('80', '2025-12-21', '81', 0, '模拟历史记录'));
+  const state = await prepare(page, apiMock, rows, '2026-12-22');
+  state.types = [{ id: '81', dictLabel: '俯卧撑', icon: 'svg:push-up', isEnabled: 1 }];
+  await open(page);
+  await expect(page.locator('.record-date')).toHaveText(['12月21日 周一', '2025年12月21日 周日']);
+  const group = page.locator('.record-group').first();
+  await expect(group.locator('.record-total')).toHaveText('6 条 · 合计 72');
+  await expect(group.locator('.record-quantity')).toHaveText(quantities.map(String));
+  const history = page.locator('.record-group').nth(1);
+  await expect(history.locator('.record-quantity')).toHaveText('0');
+  await expect(history.locator('.record-total')).toHaveCount(0);
+  const [total, quantity] = await Promise.all([stableBox(group.locator('.record-total')), stableBox(group.locator('.record-quantity').first())]);
+  expect(total.x + total.width).toBeCloseTo(quantity.x + quantity.width, 0);
+});
+
 test('停用运动跨页重试后按名称展示历史统计，新增只提供启用项', async ({ page, apiMock }) => {
   const state = await prepare(page, apiMock, [standardRows[0]]);
   const calls = [];
@@ -462,6 +481,7 @@ test('筛选同步到图标与浮层，下拉刷新及增删更新月历', async
   await add.getByRole('textbox', { name: '备注' }).fill('新增当天运动');
   await add.getByRole('button', { name: '保存', exact: true }).tap();
   await expect(add).toHaveCount(0);
+  await expect(page.locator('.record-group').first().locator('.record-total')).toHaveText('2 条 · 合计 13');
   await tile(card, today, 2, '跑步').tap();
   const current = detail(page, today);
   await expect(current).toContainText('新增当天运动');
@@ -471,6 +491,7 @@ test('筛选同步到图标与浮层，下拉刷新及增删更新月历', async
   await page.getByRole('button', { name: '删除所选 1 条记录', exact: true }).tap();
   await page.getByRole('dialog').getByRole('button', { name: '确定', exact: true }).tap();
   await tile(card, today, 1, '跑步').tap();
+  await expect(page.locator('.record-group').first().locator('.record-total')).toHaveCount(0);
   await expect(current).toContainText('当天模拟跑步');
   await expect(current).not.toContainText('新增当天运动');
   await close(current);
@@ -569,6 +590,7 @@ test('运动列表和当天明细的未知总数短页继续、失败只手动�
   };
   await open(page);
   await expect(page.locator('.record-header')).toHaveCount(1);
+  await expect(page.locator('.record-heading .record-total')).toHaveText('2 条 · 合计 12');
   await tile(calendar(page), earlier, 2, '跑步').tap();
   const popup = detail(page, earlier);
   await expect(popup.getByRole('alert')).toContainText('模拟短页失败');
@@ -598,6 +620,7 @@ test('运动列表和当天明细的未知总数短页继续、失败只手动�
   await page.getByRole('button', { name: '重试加载' }).click();
   await expect(page.locator('.record-header')).toHaveCount(2);
   await expect(page.locator('.record-region')).toContainText('新的运动描述');
+  await expect(page.locator('.record-heading .record-total')).toHaveText('2 条 · 合计 12');
   await expect(page.locator('.record-region')).not.toContainText('旧的运动描述');
   await wheel(false);
   await wheel(true);

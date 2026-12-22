@@ -10,11 +10,12 @@ import { mergePageResult } from '../../services/pagination.ts';
 import ExerciseRecordModal from '../../components/ExerciseRecordModal.uvue';
 import { missingRequired } from '../../services/form-required.ts';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
-import { computed, ref, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
+import BatchSelectionButton from '../../components/BatchSelectionButton.uvue';
 import FilterSheet from '../../components/FilterSheet.uvue';
 import spacing from '../../styles/spacing.json';
 import MobileButton from '../../components/MobileButton.uvue';
@@ -27,13 +28,14 @@ import AioChart from '../../components/AioChart.uvue';
 import CategoryIcon from '../../components/CategoryIcon.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import { exerciseDistributionChart, exerciseMonthlyChart } from './services/exercise-chart.ts';
+import { exerciseRecordGroups, exerciseTotals } from './services/exercise-list.ts';
 import ExerciseCalendar from './components/ExerciseCalendar.uvue';
 import ExerciseDayDetails from './components/ExerciseDayDetails.uvue';
 import ExerciseDistributionChart from './components/ExerciseDistributionChart.uvue';
 import ExerciseMonthlyChart from './components/ExerciseMonthlyChart.uvue';
 import ExerciseRecordRow from './components/ExerciseRecordRow.uvue';
 import LoadMore from '../../components/LoadMore.uvue';
-import { isDark } from '../../services/theme.ts';
+import { isDark, themeClass } from '../../services/theme.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { enabledExerciseTypes, type ExerciseType } from '../../services/exercise-types.ts';
 import { todayDate } from '../../services/dashboard.ts';
@@ -47,7 +49,7 @@ import {
 import type { ExerciseCalendarDay, ExerciseRecord, ExerciseStatisticsPoint } from './services/exercise.ts';
 
 const rows = ref<ExerciseStatisticsPoint[]>([]),
-  recordRows = ref<any[]>([]),
+  recordRows = ref<ExerciseRecord[]>([]),
   types = ref<ExerciseType[]>([]),
   loading = ref(false),
   refreshing = ref(false),
@@ -89,6 +91,9 @@ function chooseChartType(id: string) {
   chartPickerOpen.value = false;
 }
 const statisticsReady = ref(false), recordsReady = ref(false);
+// 明细和统计独立返回。旧列表保留原汇总，新列表只使用同一轮查询的统计。
+const recordSummary = shallowRef<ExerciseStatisticsPoint[] | null>(null);
+let recordsGeneration = 0, statisticsGeneration = 0;
 // 首帧和等待运动类型期间也展示骨架。请求标记只反映实际请求，避免阻塞 onShow 首次加载。
 const statisticsPending = computed(() => !statisticsReady.value && (statisticsLoading.value || (!statisticsError.value && !error.value)));
 const statisticsFilterKey = ref('');
@@ -119,6 +124,7 @@ const scope = createRecordScope((clear) => {
   if (clear) {
     rows.value = [];
     recordRows.value = [];
+    recordSummary.value = null;
     types.value = [];
     page.value = 0;
     hasMoreRows.value = false;
@@ -138,18 +144,11 @@ onShow(() => {
 });
 // 统计使用服务端按日/类型聚合结果，明细列表仅保留已加载的分页。
 const filtered = computed(() => rows.value);
-const visibleRows = computed(() => recordRows.value);
-const recordGroups = computed(() => {
-  const groups: { date: string; items: any[] }[] = [];
-  for (const item of visibleRows.value) {
-    let group = groups[groups.length - 1];
-    if (!group || group.date !== item.exerciseDate) {
-      group = { date: item.exerciseDate, items: [] };
-      groups.push(group);
-    }
-    group.items.push(item);
-  }
-  return groups;
+const recordGroups = computed(() => exerciseRecordGroups(recordRows.value, hasMoreRows.value, recordSummary.value));
+const selectionLabel = computed(() => {
+  const ids = new Set(selected.value);
+  const items = recordRows.value.filter(item => ids.has(item.id));
+  return '已选 ' + (items.length === ids.size ? exerciseTotals(items).label : ids.size + ' 条');
 });
 watch([typeFilter, startDate, endDate], () => {
   if (typeFilter.value) chartType.value = typeFilter.value;
@@ -183,12 +182,7 @@ async function revealMore(retry = false) {
   }
 }
 const recordCount = computed(() => filtered.value.reduce((sum, item) => sum + item.recordCount, 0));
-const counts = computed(() => {
-  const unique = new Set(
-    filtered.value.map((item) => item.exerciseDate + '_' + item.exerciseTypeId),
-  );
-  return unique.size;
-});
+const exerciseDays = computed(() => new Set(filtered.value.map((item) => item.exerciseDate)).size);
 const quantity = computed(() =>
   filtered.value.reduce((sum, item) => sum + Number(item.exerciseCount || 0), 0),
 );
@@ -231,6 +225,8 @@ async function loadStatistics(current = generation) {
     const result = await scope.wait(fetchExerciseStatistics(...filters()));
     if (current !== generation || revision !== statisticsRevision) return;
     rows.value = result;
+    statisticsGeneration = current;
+    if (recordsGeneration === current) recordSummary.value = result;
     statisticsFilterKey.value = filterKey;
     statisticsReady.value = true;
     if (!chartType.value) chartType.value = result[0]?.exerciseTypeId || enabledTypes.value[0]?.id || '';
@@ -280,6 +276,8 @@ async function load(resumeTypes = false) {
         if (current !== generation) return;
         const merged = mergePageResult([], result);
         recordRows.value = merged.items;
+        recordsGeneration = current;
+        recordSummary.value = statisticsGeneration === current ? rows.value : null;
         recordsReady.value = true;
         page.value = 1;
         hasMoreRows.value = merged.hasMore;
@@ -354,8 +352,10 @@ async function remove(ids) {
   recordRows.value = recordRows.value.filter((row) => !removed.has(row.id));
   selected.value = selected.value.filter((id) => !removed.has(id));
   // offset 分页删除后需要重新定位第一页，避免下一页跳过被删除记录之后的数据。
-  if (hasMoreRows.value) await load();
-  else await loadStatistics();
+  if (hasMoreRows.value) {
+    recordSummary.value = null;
+    await load();
+  } else await loadStatistics();
 }
 function toggle(id) {
   selected.value = selected.value.includes(id)
@@ -385,10 +385,10 @@ function toggleSelection() {
         </view>
       </FilterSheet>
       <view class="metrics ui-row ui-section" :class="{ 'metrics-three': !!typeFilter }"
-        ><MetricCard :style="appGridItem(2, 'inline', [[600, !typeFilter ? 2 : 3]], false)" :loading="statisticsPending" label="运动次数" :value="statisticsReady ? counts : '—'" /><MetricCard :style="appGridItem(2, 'inline', [[600, !typeFilter ? 2 : 3]], false)" :loading="statisticsPending"
+        ><MetricCard :style="appGridItem(2, 'inline', [[600, !typeFilter ? 2 : 3]], false)" :loading="statisticsPending" label="运动天数" :value="statisticsReady ? exerciseDays : '—'" /><MetricCard :style="appGridItem(2, 'inline', [[600, !typeFilter ? 2 : 3]], false)" :loading="statisticsPending"
           v-if="!!typeFilter"
           label="运动量"
-          :value="statisticsReady ? quantity : '—'" /><MetricCard :style="appGridItem(2, 'inline', [[600, !typeFilter ? 2 : 3]], false)" :loading="statisticsPending" label="记录" :value="statisticsReady ? recordCount : '—'" /></view
+          :value="statisticsReady ? quantity : '—'" /><MetricCard :style="appGridItem(2, 'inline', [[600, !typeFilter ? 2 : 3]], false)" :loading="statisticsPending" label="记录条数" :value="statisticsReady ? recordCount : '—'" /></view
       ><ExerciseCalendar :summary="calendarSummary" :statistics-loading="statisticsPending || (statisticsReady && (statisticsLoading || loading))"
         :start="startDate" :end="endDate" :types="types" :active="calendarActive"
         :selected-date="calendarDay?.date" @select="calendarDay = $event" />
@@ -426,27 +426,50 @@ function toggleSelection() {
       </view>
       <view class="record-region">
       <LoadingIndicator v-if="loading && recordsReady" floating label="正在更新记录" />
-      <PageState skeleton="list" :loading="!recordsReady && !error" :has-content="recordsReady" :error="error" :empty="!recordRows.length" @retry="load(true)">
-        <view class="record-toolbar">
-          <text class="record-list-title">{{ selecting ? '已选 ' + selected.length + ' 条' : '运动记录' }}</text>
+      <PageState :loading="!recordsReady && !error" :has-content="recordsReady" :error="error" :empty="!recordRows.length" @retry="load(true)">
+        <template #loading>
+          <view class="record-preview" role="status" aria-label="正在加载运动记录">
+            <view class="record-toolbar" aria-hidden="true">
+              <view class="record-shape preview-title" :class="themeClass('record-shape')" />
+              <view class="record-shape preview-value" :class="themeClass('record-shape')" />
+            </view>
+            <view class="record-group" :class="themeClass('record-group')" aria-hidden="true">
+              <view class="record-heading">
+                <view class="record-shape preview-title" :class="themeClass('record-shape')" />
+                <view class="record-shape preview-value" :class="themeClass('record-shape')" />
+              </view>
+              <view v-for="n in 3" :key="n" class="preview-row">
+                <view class="record-shape preview-icon" :class="themeClass('record-shape')" />
+                <view class="record-shape preview-title" :class="themeClass('record-shape')" />
+                <view class="record-shape preview-value" :class="themeClass('record-shape')" />
+              </view>
+            </view>
+          </view>
+        </template>
+        <view v-if="recordRows.length || selecting" class="record-toolbar">
+          <text class="record-list-title" :class="{ 'record-selection': selecting }" aria-live="polite">{{ selecting ? selectionLabel : '运动记录' }}</text>
           <ConfirmAction v-if="selected.length" :label="'删除所选 ' + selected.length + ' 条记录'" :action="() => remove(selected)">
             <template #default="{ open: confirm, busy }"><MobileButton :label="'删除所选 ' + selected.length + ' 条记录'" icon="ant-design:delete-outlined" variant="ghost" :loading="busy" @click="confirm" /></template>
           </ConfirmAction>
-          <MobileButton :label="selecting ? '完成选择' : '批量选择'" :icon="selecting ? 'ant-design:close-outlined' : 'ant-design:check-square-outlined'" variant="ghost" @click="toggleSelection" />
+          <BatchSelectionButton :selecting="selecting" @click="toggleSelection" />
         </view>
-        <view v-for="group in recordGroups" :key="group.date" class="record-group">
-          <text class="record-date" :class="{ 'record-secondary-dark': isDark }">{{ group.date }}</text>
-          <view class="record-surface" :class="{ 'record-surface-dark': isDark }">
-            <ExerciseRecordRow v-for="(item, index) in group.items" :key="item.id"
-              :item="item" :label="name(item.exerciseTypeId)"
-              :icon="exerciseType(item.exerciseTypeId)?.icon"
-              :color="exerciseType(item.exerciseTypeId)?.color || '#5b8ff9'"
-              :selecting="selecting" :selected="selected.includes(item.id)"
-              :revealed="swipedId === item.id" :divided="index > 0"
-              :action="() => remove([item.id])"
-              @edit="open(item)" @select="toggle(item.id)"
-              @reveal="swipedId = item.id" @close="swipedId === item.id && (swipedId = '')" />
+        <view v-for="group in recordGroups" :key="group.date" class="record-group" :class="themeClass('record-group')">
+          <view class="record-heading">
+            <text class="record-date" :class="themeClass('record-date')">{{ group.label }}</text>
+            <text v-if="group.total" class="record-total" :class="themeClass('record-total')">{{ group.total }}</text>
           </view>
+          <view v-if="group.subtotals.length" class="record-subtotals">
+            <text v-for="part in group.subtotals" :key="part.typeId" class="record-total" :class="themeClass('record-total')">{{ name(part.typeId) }} 合计 {{ part.quantity }}</text>
+          </view>
+          <ExerciseRecordRow v-for="(item, index) in group.items" :key="item.id"
+            :item="item" :label="name(item.exerciseTypeId)"
+            :icon="exerciseType(item.exerciseTypeId)?.icon"
+            :color="exerciseType(item.exerciseTypeId)?.color || '#5b8ff9'"
+            :selecting="selecting" :selected="selected.includes(item.id)"
+            :revealed="swipedId === item.id" :divided="index > 0"
+            :action="() => remove([item.id])"
+            @edit="open(item)" @select="toggle(item.id)"
+            @reveal="swipedId = item.id" @close="swipedId === item.id && (swipedId = '')" />
         </view>
         <LoadMore :loading="revealing" :has-more="hasMoreRows" :error="moreError" @load="revealMore(true)" /></PageState></view></view>
     <template #fixed>
@@ -471,6 +494,8 @@ function toggleSelection() {
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/skeleton';
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @include type-utilities('body');
@@ -501,12 +526,32 @@ function toggleSelection() {
 .daily-type-label { @include type-style('body'); min-width: 0; color: $text-secondary-light; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .daily-type-label-dark { color: $text-secondary-dark; }
 .record-region { position: relative; }
-.record-toolbar { flex-direction: row; align-items: center; gap: $space-detail; margin-top: $space-inline; }
-.record-list-title { @include type-style('title'); flex: 1; }
-.record-group { margin-bottom: $space-section; gap: $space-inline; }
-.record-date { @include type-style('caption'); color: $text-secondary-light; padding-left: $space-card; }
-.record-surface { background-color: #ffffff; border-radius: 12px; overflow: hidden; }
-.record-surface-dark { background-color: #1c1e22; }
+.record-toolbar {
+  flex-direction: row; align-items: center; justify-content: space-between; gap: $space-detail;
+  min-height: $space-controlMin; margin: $space-inline 0 $space-section;
+}
+.record-list-title { @include type-style('title'); flex: 1; min-width: 0; }
+.record-selection { @include type-style('label-strong'); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.record-group { margin-bottom: $space-section; border-radius: 16px; overflow: hidden; background-color: $theme-surface-light; }
+.record-group-dark { background-color: $theme-surface-dark; }
+.record-heading {
+  flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: $space-detail; padding: $space-card $space-card $space-detail;
+  box-sizing: border-box; min-height: type-line('label-strong') + $space-card + $space-detail;
+}
+.record-date { @include type-style('label-strong'); color: #364154; }
+.record-date-dark { color: #f2f4f7; }
+.record-total { @include type-style('caption'); color: $text-secondary-light; font-variant-numeric: tabular-nums; max-width: 100%; overflow-wrap: anywhere; }
+.record-total-dark { color: $text-secondary-dark; }
+.record-subtotals { flex-direction: row; flex-wrap: wrap; gap: $space-detail $space-card; padding: 0 $space-card $space-detail; }
+.record-preview { @include skeleton.pulse; }
+.record-shape { @include skeleton.shape; height: $space-card; }
+.record-shape-dark { @include skeleton.dark; }
+.preview-row { flex-direction: row; align-items: center; gap: $space-card; padding: $space-inline $space-card; }
+.preview-icon { width: $space-compactRowMin + $space-detail; height: $space-compactRowMin + $space-detail; border-radius: 50%; }
+.preview-title { width: 28%; }
+.preview-value { width: 16%; margin-left: auto; }
+@include skeleton.motion('.record-preview');
 .metrics {
 @include grid-layout;
 
@@ -516,5 +561,4 @@ function toggleSelection() {
 @include grid-columns(3);
  } }
 
-.record-secondary-dark { color: $text-secondary-dark; }
 </style>

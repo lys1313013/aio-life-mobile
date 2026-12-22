@@ -2,12 +2,15 @@
 import { computed, ref, watch } from 'vue';
 import ConfirmAction from '../../../components/ConfirmAction.uvue';
 import AppIcon from '../../../components/AppIcon.uvue';
+import SelectionIcon from '../../../components/SelectionIcon.uvue';
 import CategoryIcon from '../../../components/CategoryIcon.uvue';
 import spacing from '../../../styles/spacing.json';
-import { isDark } from '../../../services/theme.ts';
+import { localIcon } from '../../../services/icons/catalog.ts';
+import { isDark, themeClass } from '../../../services/theme.ts';
+import type { ExerciseRecord } from '../services/exercise.ts';
 
 const props = defineProps<{
-  item: any;
+  item: ExerciseRecord;
   label: string;
   icon?: string;
   color: string;
@@ -18,6 +21,7 @@ const props = defineProps<{
   action: () => Promise<unknown>;
 }>();
 const emit = defineEmits(['edit', 'select', 'reveal', 'close']);
+const hasBadge = computed(() => props.selecting || !!localIcon(props.icon || ''));
 // 删除操作宽度由最小触控区及卡片内边距组成。
 const actionWidth = spacing.controlMin + spacing.card * 2;
 const offset = ref(0), dragging = ref(false);
@@ -82,7 +86,8 @@ function revealWithKeyboard() {
 }
 </script>
 <template>
-  <view class="record-row" :class="{ 'record-row-divided': divided, 'record-row-dark': isDark }">
+  <view class="record-row">
+    <view v-if="divided" class="record-divider" :class="[themeClass('record-divider'), { 'record-divider-inset': hasBadge }]" />
     <view v-if="(revealed || dragging) && !selecting" class="record-delete" :style="{ width: actionWidth + 'px' }">
       <ConfirmAction label="删除运动" :action="action">
         <template #default="{ open, busy }">
@@ -95,18 +100,25 @@ function revealWithKeyboard() {
     <view class="record-front" :class="{ 'record-front-dark': isDark, 'record-front-selected': selected, 'record-front-selected-dark': selected && isDark }" :style="surfaceStyle"
       :role="selecting ? 'checkbox' : 'button'" tabindex="0"
       :aria-label="(selecting ? '选择记录：' : '编辑运动：') + label + ' ' + item.exerciseDate"
+      :aria-description="(item.exerciseCount == null ? '未填写数量' : '数量 ' + item.exerciseCount) + (item.description ? '，' + item.description : '')"
       :aria-checked="selecting ? selected : undefined"
       @touchstart="begin" @touchmove="move" @touchend="end" @touchcancel="cancel"
       @mousedown="begin" @mousemove="move" @mouseup="end" @mouseleave="cancel"
       @keydown.enter="activate" @keydown.space.prevent="activate" @keydown.delete.prevent="revealWithKeyboard" @keydown.esc="emit('close')"
       @click="activate">
-      <view class="record-header">
-        <AppIcon v-if="selecting" :name="selected ? 'ant-design:check-square-filled' : 'ant-design:border-outlined'" :size="20" :color="selected ? '#4e9ae8' : isDark ? '#a0a6b1' : '#626e82'" />
+      <view class="record-header record-type">
+        <view v-if="hasBadge" class="record-badge" aria-hidden="true">
+          <SelectionIcon v-if="selecting" :selected="selected" :size="22" />
+          <template v-else>
+            <view class="record-tint" :class="themeClass('record-tint')" :style="{ backgroundColor: color }" />
+            <CategoryIcon optional :icon="icon" :color="color" :size="20" />
+          </template>
+        </view>
         <view class="record-copy">
-          <view class="record-type"><CategoryIcon optional :icon="icon" :color="color" :size="20" /><text class="title">{{ label }}</text></view>
+          <text class="title" :class="themeClass('record-ink')">{{ label }}</text>
           <text v-if="item.description" class="record-description" :class="{ 'record-description-dark': isDark }">{{ item.description }}</text>
         </view>
-        <text class="record-quantity">{{ item.exerciseCount ?? '—' }}</text>
+        <text class="record-quantity" :class="themeClass('record-ink')">{{ item.exerciseCount ?? '—' }}</text>
       </view>
     </view>
   </view>
@@ -116,18 +128,29 @@ function revealWithKeyboard() {
 @use '../../../styles/typography' as *;
 @use '../../../styles/spacing-tokens' as *;
 @use '../../../styles/text-colors' as *;
+@use '../../../styles/theme-tokens' as *;
 .record-row { position: relative; overflow: hidden; }
-.record-row-divided { border-top: $space-hairline solid #f1f3f6; }
-.record-row-dark { border-color: #272a30; }
-.record-front { position: relative; background-color: #ffffff; color: #27272a; padding: $space-inline $space-card; touch-action: pan-y; cursor: pointer; }
-.record-front-dark { background-color: #1c1e22; color: #eeeeef; }
-.record-front-selected { background-color: #e8f1fc; }
-.record-front-selected-dark { background-color: #223044; }
-.record-header { flex-direction: row; align-items: center; min-height: $space-controlMin; gap: $space-inline; }
+.record-divider { height: $space-hairline; margin: 0 $space-card; background-color: #edf0f4; }
+.record-divider-dark { background-color: #30343b; }
+.record-divider-inset { margin-left: $space-card * 2 + $space-compactRowMin + $space-detail; }
+.record-front { position: relative; background-color: $theme-surface-light; padding: $space-inline $space-card; touch-action: pan-y; cursor: pointer; }
+.record-front-dark { background-color: $theme-surface-dark; }
+.record-front-selected { background-color: rgba($theme-navigation-light, .06); }
+.record-front-selected-dark { background-color: rgba($theme-navigation-dark, .1); }
+.record-header { flex-direction: row; align-items: center; min-height: $space-compactRowMin + $space-detail; gap: $space-card; }
+.record-badge {
+  position: relative; flex-shrink: 0; align-items: center; justify-content: center;
+  width: $space-compactRowMin + $space-detail; height: $space-compactRowMin + $space-detail;
+}
+.record-tint { position: absolute; left: 0; right: 0; top: 0; bottom: 0; border-radius: 50%; opacity: .12; }
+.record-tint-dark { opacity: .2; }
 .record-copy { flex: 1; min-width: 0; gap: $space-detail; }
-.record-type { flex-direction: row; align-items: center; gap: $space-inline; }
-.title { @include type-style('body-strong'); flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.record-quantity { @include type-style('metric-small'); flex-shrink: 0; text-align: right; }
+.title { @include type-style('card-title'); color: #202734; overflow-wrap: anywhere; }
+.record-quantity {
+  @include type-style('title'); font-weight: type-weight('strong'); color: #202734;
+  flex-shrink: 0; max-width: 50%; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.record-ink-dark { color: #f2f4f7; }
 .record-description { @include type-style('caption'); color: $text-secondary-light; overflow-wrap: anywhere; }
 .record-description-dark { color: $text-secondary-dark; }
 .record-delete { position: absolute; top: 0; right: 0; bottom: 0; background-color: #dc3545; justify-content: center; }
