@@ -3,6 +3,7 @@ import { publicImageUrl } from '../../services/image-path.ts';
 import { computed, nextTick, ref, watch } from 'vue';
 import { onBackPress, onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import AppIcon from '../../components/AppIcon.uvue';
+import SelectionIcon from '../../components/SelectionIcon.uvue';
 import ImagePlaceholder from '../../components/ImagePlaceholder.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
@@ -408,20 +409,16 @@ async function save() {
         <FormField label="封面来源URL" v-model="draft.coverSourceUrl" />
         <FormField label="备注" kind="textarea" v-model="draft.remark" />
       </view>
-      <view v-if="tags.length" class="actions ui-toolbar"
-        ><view v-for="item in tags" :key="item.id" class="actions ui-toolbar"
-          ><MobileButton
-            :label="item.name"
-            :icon="
-              draft.tagIds.includes(item.id)
-                ? 'ant-design:check-square-outlined'
-                : 'ant-design:border-outlined'
-            "
-            :disabled="item.isEnabled !== 1 && !draft.tagIds.includes(item.id)"
-            variant="ghost"
-            @click="toggleTag(item.id)"
-          /><text class="editor-text ui-type-body" :class="themeClass('editor-text')">{{ item.name }}</text></view
-        ></view>
+      <view v-if="tags.length" class="actions ui-toolbar">
+        <MobileButton v-for="item in tags" :key="item.id" variant="ghost" :label="item.name"
+          :aria-pressed="draft.tagIds.includes(item.id)" :disabled="item.isEnabled !== 1 && !draft.tagIds.includes(item.id)"
+          @click="toggleTag(item.id)">
+          <view class="tag-option ui-row">
+            <SelectionIcon :selected="draft.tagIds.includes(item.id)" />
+            <text class="editor-text ui-type-body" :class="themeClass('editor-text')">{{ item.name }}</text>
+          </view>
+        </MobileButton>
+      </view>
     <template #actions>
       <FormActions>
         <MobileButton label="取消" pill :disabled="saving || coverBusy" variant="quiet" @click="cancel" />
@@ -534,6 +531,7 @@ color: inherit;
 .template-image { width: 100%; height: 100%; }
 
 .actions { flex-wrap: wrap; }
+.tag-option { align-items: center; }
 .card-face-image { padding: 0; background-image: none; background-color: #dce3ec; }
 .error { color: #dc5454; }
 </style>

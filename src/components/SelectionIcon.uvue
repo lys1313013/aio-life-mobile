@@ -1,0 +1,11 @@
+<script setup lang="ts">
+import AppIcon from './AppIcon.uvue';
+import { themePalette } from '../services/theme.ts';
+
+defineProps<{ selected: boolean; size?: number }>();
+</script>
+
+<template>
+  <AppIcon :name="selected ? 'lucide:circle-check' : 'lucide:circle'" :size="size || 20"
+    :color="selected ? themePalette().navigationColor : themePalette().secondaryTextColor" />
+</template>

@@ -13,7 +13,7 @@ import FilterTrigger from '../../components/FilterTrigger.uvue';
 import FilterSheet from '../../components/FilterSheet.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
-import AppIcon from '../../components/AppIcon.uvue';
+import BatchSelectionButton from '../../components/BatchSelectionButton.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import CategoryField from '../../components/CategoryField.uvue';
@@ -31,7 +31,7 @@ import LedgerRow from './components/LedgerRow.uvue';
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import { calendarToday } from '../../services/calendar.ts';
 import FinanceRecordModal from './components/FinanceRecordModal.uvue';
-import { themeClass, themePalette } from '../../services/theme.ts';
+import { themeClass } from '../../services/theme.ts';
 import {
   fetchLedger,
   fetchDictionary,
@@ -472,13 +472,7 @@ async function removeSelected() {
         <text v-if="selecting" class="summary selection-summary" :class="themeClass('selection-summary')" aria-live="polite">已选 {{ selected.length }} 笔 · 合计 {{ billMoney(selectedCents / 100) }}</text>
         <text v-else-if="totalAmount != null && !error" class="summary" :class="themeClass('secondary-text')">{{ !filters.year ? '全部年份 · ' : '' }}{{ total == null ? '' : total + ' 笔 · ' }}合计 ¥{{ totalAmount }}</text>
         <ConfirmAction v-if="expense && selected.length" :label="'删除选中 ' + selected.length + ' 笔'" :action="removeSelected" />
-        <button v-if="rows.length" class="filter-bulk" role="button" hover-class="none"
-          :aria-label="selecting ? '退出批量选择' : '批量选择'" @click="setSelecting(!selecting)">
-          <view class="selection-pill" :class="[{ 'selection-active': selecting }, themeClass(['selection-pill', { 'selection-active': selecting }])]">
-            <AppIcon :name="selecting ? 'lucide:x' : 'lucide:list-checks'" :size="16" :color="themePalette().navigationColor" />
-            <text class="selection-label" :class="themeClass('selection-label')">{{ selecting ? '取消' : '多选' }}</text>
-          </view>
-        </button>
+        <BatchSelectionButton v-if="rows.length" :selecting="selecting" @click="setSelecting(!selecting)" />
       </view>
       <PageState skeleton="list"
         :content-key="filters.year"
@@ -547,24 +541,8 @@ async function removeSelected() {
   @include wrap-long-text;
   @include type-style('caption');
 }
-.selection-summary, .selection-label { @include type-style('label-strong'); color: $theme-navigation-light; }
-.selection-summary-dark, .selection-label-dark { color: $theme-navigation-dark; }
-.filter-bulk {
-  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-  width: auto; min-height: $space-controlMin; min-width: $space-controlMin;
-  margin: 0 0 0 auto; padding: 0; border: 0;
-  @include button-background(transparent);
-  @include borderless-button;
-}
-.selection-pill {
-  display: flex; flex-direction: row; align-items: center; justify-content: center;
-  gap: $space-detail; padding: 0 $space-card;
-  min-height: $space-compactRowMin; border-radius: $space-compactRowMin; background-color: $theme-surface-light;
-}
-.selection-pill-dark { background-color: $theme-surface-dark; }
-.selection-active { background-color: rgba($theme-navigation-light, .08); }
-.selection-active-dark { background-color: rgba($theme-navigation-dark, .12); }
-.selection-label { white-space: nowrap; }
+.selection-summary { @include type-style('label-strong'); color: $theme-navigation-light; }
+.selection-summary-dark { color: $theme-navigation-dark; }
 .chart-grid {
   align-items: start;
   margin-bottom: $space-section;

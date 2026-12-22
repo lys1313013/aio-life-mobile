@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import AppIcon from '../../../components/AppIcon.uvue'
+import SelectionIcon from '../../../components/SelectionIcon.uvue'
 import MobileButton from '../../../components/MobileButton.uvue'
 import { themeClass, themePalette } from '../../../services/theme.ts'
 import { priorities, type Task } from '../../../services/task-model.ts'
@@ -48,8 +49,7 @@ function openCover() { if (props.project) emit('project'); else emit('edit') }
     </view>
     <template v-if="expanded">
       <view v-for="step in task.steps" :key="step.id" class="step" role="button" :aria-label="step.title" :aria-pressed="step.isCompleted === 1" @click="emit('state', { stepId: step.id, isCompleted: 1 - step.isCompleted })">
-        <AppIcon v-if="step.isCompleted" name="ant-design:check-square-filled" :size="16" :color="themePalette().accentColor" />
-        <view v-else class="unchecked" :style="{ borderColor: themePalette().secondaryTextColor }" />
+        <SelectionIcon :selected="step.isCompleted === 1" :size="16" />
         <text class="step-title" :class="[themeClass('step-title'), { struck: step.isCompleted === 1 }]">{{ step.title }}</text>
       </view>
     </template>
@@ -90,7 +90,6 @@ function openCover() { if (props.project) emit('project'); else emit('edit') }
 .tag-name { flex-shrink: 1; min-width: 0; @include type-style('label'); color: $theme-text-secondary-light; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .task-title { flex: 1; min-width: 0; min-height: $space-controlMin; justify-content: center; }
 .title { @include type-style('body-strong'); color: #27272a; overflow-wrap: anywhere; }
-.unchecked { width: 16px; height: 16px; box-sizing: border-box; border-radius: 4px; border: $space-hairline solid; }
 .step { gap: $space-inline; }
 .step-title { flex: 1; min-width: 0; @include type-style('body'); color: #27272a; overflow-wrap: anywhere; }
 .title-dark, .step-title-dark { color: #eeeeef; }

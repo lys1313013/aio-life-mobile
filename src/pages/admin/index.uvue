@@ -24,6 +24,7 @@ import FilterSheet from '../../components/FilterSheet.uvue';
 import spacing from '../../styles/spacing.json';
 import MobilePage from '../../components/MobilePage.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
+import SelectionIcon from '../../components/SelectionIcon.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import PageState from '../../components/PageState.uvue';
 import LoadMore from '../../components/LoadMore.uvue';
@@ -648,7 +649,10 @@ async function download() {
               <text class="admin-muted" :class="themeClass('admin-muted')">{{ row.commentCount ?? 0 }} 条评论</text>
               <view class="admin-feedback-actions">
                 <MobileButton label="详情" icon="ant-design:right-outlined" variant="ghost" @click="openDetail(row)" />
-                <MobileButton :label="selected.includes(row.id) ? '取消选择反馈' : '选择反馈'" :icon="selected.includes(row.id) ? 'ant-design:check-square-outlined' : 'ant-design:border-outlined'" variant="ghost" @click="toggleSelected(row.id)" />
+                <MobileButton :label="selected.includes(row.id) ? '取消选择反馈' : '选择反馈'"
+                  :aria-pressed="selected.includes(row.id)" variant="ghost" @click="toggleSelected(row.id)">
+                  <SelectionIcon :selected="selected.includes(row.id)" />
+                </MobileButton>
               </view>
             </view>
           </template>
@@ -674,18 +678,14 @@ async function download() {
                   (event) => (configValues[row.configKey] = event.detail.value ? 'true' : 'false')
                 "
             /></FormField>
-            <view v-else-if="row.configKey === 'feedback.notify_admin_ids'" class="admin-recipients ui-row"
-              ><view
-                v-for="user in options"
-                :key="user.id"
-                class="admin-recipient ui-row"
-                @click="toggleRecipient(row, user.id)"
-                ><checkbox
-                  :checked="recipients(row).includes(user.id)"
-                  :aria-label="user.nickname || user.username"
-                /><text class="ui-type-body">{{ user.nickname || user.username }}</text></view
-              ></view
-            >
+            <view v-else-if="row.configKey === 'feedback.notify_admin_ids'" class="admin-recipients ui-row">
+              <button v-for="user in options" :key="user.id" class="admin-recipient ui-row" hover-class="none"
+                role="checkbox" :aria-checked="recipients(row).includes(user.id)" :aria-label="user.nickname || user.username"
+                @click="toggleRecipient(row, user.id)">
+                <SelectionIcon :selected="recipients(row).includes(user.id)" />
+                <text class="admin-ink ui-type-body" :class="themeClass('admin-ink')">{{ user.nickname || user.username }}</text>
+              </button>
+            </view>
             <FormField
               v-else
               label="配置值"
@@ -721,17 +721,6 @@ async function download() {
                 label="删除"
                 :message="kind === 'users' ? '确定删除此用户？' : '确定删除此记录？'"
                 :action="() => remove(row)"
-            /></template>
-            <template v-if="kind === 'feedback'"
-              ><MobileButton
-                label="详情"
-                icon="ant-design:right-outlined"
-                variant="quiet"
-                @click="openDetail(row)" /><MobileButton
-                :label="selected.includes(row.id) ? '取消选择' : '选择反馈'"
-                :icon="selected.includes(row.id) ? 'ant-design:check-square-outlined' : 'ant-design:border-outlined'"
-                variant="quiet"
-                @click="toggleSelected(row.id)"
             /></template>
           </view>
           </template> </view></PageState
@@ -866,6 +855,7 @@ async function download() {
   >
 </template>
 <style scoped lang="scss">
+@use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
@@ -944,10 +934,14 @@ async function download() {
 
 }
 .admin-recipient {
-  flex-direction: row;
-  min-height: 44px;
+  min-height: $space-controlMin;
+  min-width: $space-controlMin;
   align-items: center;
-
+  margin: 0;
+  padding: 0;
+  border: 0;
+  @include button-background(transparent);
+  @include borderless-button;
 }
 
 .admin-label-dark, .admin-muted-dark { color: $text-secondary-dark; }

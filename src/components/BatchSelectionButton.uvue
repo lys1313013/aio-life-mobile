@@ -1,0 +1,51 @@
+<script setup lang="ts">
+import AppIcon from './AppIcon.uvue';
+import { themeClass, themePalette } from '../services/theme.ts';
+
+defineProps<{ selecting: boolean; disabled?: boolean }>();
+defineEmits(['click']);
+</script>
+
+<template>
+  <button class="selection-button" :class="{ 'selection-disabled': disabled }" role="button" hover-class="none"
+    :disabled="disabled" :aria-disabled="disabled" :aria-label="selecting ? '退出批量选择' : '批量选择'"
+    @click="!disabled && $emit('click')">
+    <view class="selection-pill" :class="[{ 'selection-cancel': selecting }, themeClass(selecting ? 'selection-cancel' : 'selection-pill')]">
+      <AppIcon :name="selecting ? 'lucide:x' : 'lucide:list-checks'" :size="16" :color="themePalette().navigationColor" />
+      <text class="selection-label" :class="themeClass('selection-label')">{{ selecting ? '取消' : '多选' }}</text>
+    </view>
+  </button>
+</template>
+
+<style scoped lang="scss">
+@use '../styles/platform' as *;
+@use '../styles/typography' as *;
+@use '../styles/theme-tokens' as *;
+@use '../styles/spacing-tokens' as *;
+.selection-button {
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: auto; min-height: $space-controlMin; min-width: $space-controlMin;
+  margin: 0 0 0 auto; padding: 0; border: 0;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.selection-disabled { opacity: 0.5; }
+/* #ifdef WEB */
+.selection-button:focus-visible { outline: 2px solid #93b4fc; outline-offset: -2px; }
+/* #endif */
+.selection-pill {
+  display: flex; flex-direction: row; align-items: center; justify-content: center;
+  gap: $space-detail; padding: 0 $space-card;
+  min-height: $space-compactRowMin; border-radius: $space-compactRowMin; background-color: $theme-surface-light;
+}
+.selection-pill-dark { background-color: $theme-surface-dark; }
+.selection-cancel {
+  box-sizing: border-box;
+  padding: 0 ($space-card - $space-hairline);
+  background-color: transparent;
+  border: $space-hairline solid rgba($theme-navigation-light, .32);
+}
+.selection-cancel-dark { border-color: rgba($theme-navigation-dark, .4); }
+.selection-label { @include type-style('label-strong'); color: $theme-navigation-light; white-space: nowrap; }
+.selection-label-dark { color: $theme-navigation-dark; }
+</style>

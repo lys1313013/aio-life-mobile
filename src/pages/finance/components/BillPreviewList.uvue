@@ -2,8 +2,8 @@
 import BillCaption from './BillCaption.uvue';
 import { localIcon } from '../../../services/icons/catalog.ts';
 import CategoryIcon from '../../../components/CategoryIcon.uvue';
-import AppIcon from '../../../components/AppIcon.uvue';
-import { isDark, themeClass, themePalette } from '../../../services/theme.ts';
+import SelectionIcon from '../../../components/SelectionIcon.uvue';
+import { isDark, themeClass } from '../../../services/theme.ts';
 import { billMoney } from '../services/import-preview.ts';
 import type { billGroups } from '../services/import-preview.ts';
 
@@ -29,8 +29,7 @@ defineEmits(['activate']);
         :aria-pressed="selecting ? selected.includes(item.index) : undefined" :disabled="disabled" @click="$emit('activate', item.index)">
         <view v-if="position" class="divider" :class="themeClass('divider')" />
         <view v-if="selecting" class="badge">
-          <AppIcon :name="selected.includes(item.index) ? 'ant-design:check-square-filled' : 'ant-design:border-outlined'"
-            :size="22" :color="selected.includes(item.index) ? themePalette().accentColor : undefined" />
+          <SelectionIcon :selected="selected.includes(item.index)" :size="22" />
         </view>
         <view v-else-if="item.icon && localIcon(item.icon)" class="badge" aria-hidden="true">
           <view class="badge-tint" :class="themeClass('badge-tint')" :style="{ backgroundColor: item.color }" />

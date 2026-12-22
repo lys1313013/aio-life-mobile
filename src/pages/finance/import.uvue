@@ -12,6 +12,7 @@ import ConfirmAction from '../../components/ConfirmAction.uvue';
 import DictTypePicker from '../../components/DictTypePicker.uvue';
 import FilterSheet from '../../components/FilterSheet.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
+import BatchSelectionButton from '../../components/BatchSelectionButton.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
 import ConfirmationFooter from '../../components/ConfirmationFooter.uvue';
@@ -428,7 +429,7 @@ async function submit() {
                 <MobileButton :label="allVisibleSelected ? '取消全选' : '全选'" variant="ghost" @click="toggleVisible" />
               </view>
               <view v-else class="toolbar-actions">
-                <MobileButton label="多选" variant="ghost" :disabled="busy" @click="multi = true" />
+                <BatchSelectionButton :selecting="multi" :disabled="busy" @click="multi = true" />
                 <FilterTrigger label="筛选排序" :open="filtersOpen" :active="filtered || filters.sort !== defaultFilters.sort"
                   :disabled="busy" @click="openFilters" />
               </view>

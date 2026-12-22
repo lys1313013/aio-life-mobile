@@ -4,10 +4,10 @@ import ConfirmAction from '../../../components/ConfirmAction.uvue';
 import BillCaption from './BillCaption.uvue';
 import { localIcon } from '../../../services/icons/catalog.ts';
 import CategoryIcon from '../../../components/CategoryIcon.uvue';
-import AppIcon from '../../../components/AppIcon.uvue';
+import SelectionIcon from '../../../components/SelectionIcon.uvue';
 import type { BillOption } from '../services/import-preview.ts';
 import type { ExpenseItem } from '../services/expense-list.ts';
-import { isDark, themeClass, themePalette } from '../../../services/theme.ts';
+import { isDark, themeClass } from '../../../services/theme.ts';
 import spacing from '../../../styles/spacing.json';
 
 const props = defineProps<{
@@ -114,9 +114,7 @@ function finishSlide() {
           :aria-description="description" :aria-pressed="selecting ? selected : undefined"
           @click="activate" @keydown.enter.prevent="activate" @keydown.space.prevent="activate">
           <view v-if="hasBadge" :class="{ 'expense-badge': expense }" aria-hidden="true">
-            <AppIcon v-if="selecting" class="ledger-select"
-              :name="selected ? 'lucide:circle-check' : 'lucide:circle'"
-              :size="22" :color="selected ? themePalette().navigationColor : themePalette().secondaryTextColor" />
+            <SelectionIcon v-if="selecting" class="ledger-select" :selected="!!selected" :size="22" />
             <template v-else-if="item">
               <view class="badge-tint" :class="themeClass('badge-tint')" :style="{ backgroundColor: item.color }" />
               <CategoryIcon :icon="item.icon" :color="item.color" :size="20" />

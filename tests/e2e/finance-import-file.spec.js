@@ -230,7 +230,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await shot('filtered');
     await button(page, '清除分类筛选').click();
     await expect(firstDay.getByText('3 笔 · ¥29.20', { exact: true })).toBeVisible();
-    await button(page, '多选').click();
+    await expect(button(page, '批量选择')).toHaveText('多选');
+    await button(page, '批量选择').click();
     await button(page, '全选').click();
     await expect(page.getByText('已选 105 笔', { exact: true })).toBeVisible();
     await expect(page.getByText('已选金额 ¥2,770.40', { exact: true })).toBeVisible();
@@ -567,7 +568,7 @@ test('账单同名类型与支付方式按 ID 区分，取消编辑和批量不�
   await chooseSecond('支付方式', '支付宝');
   await button(editor, '保存预览').click();
   await expect(editor).toHaveCount(0);
-  await button(page, '多选').click();
+  await button(page, '批量选择').click();
   await button(page, '选择').filter({ hasText: '模拟超市' }).click();
   await button(page, '批量编辑').click();
   const batch = dialog(page, '批量编辑');
@@ -575,7 +576,7 @@ test('账单同名类型与支付方式按 ID 区分，取消编辑和批量不�
   await chooseSecond('批量支付方式', '支付宝');
   await button(batch, '应用').click();
   await expect(batch).toHaveCount(0);
-  await button(page, '多选').click();
+  await button(page, '批量选择').click();
   await button(page, '选择').filter({ hasText: '模拟商店' }).click();
   await button(page, '批量编辑').click();
   await expect(button(batch, '应用')).toBeDisabled();
@@ -604,7 +605,7 @@ test('账单文件按金额排序，仅修改指定字段，筛选全选不误�
   await selectOption(page, sheet, '排序', '金额降序');
   await button(sheet, '确定').click();
   await expect(button(page, '编辑').first()).toContainText('模拟超市');
-  await button(page, '多选').click();
+  await button(page, '批量选择').click();
   await button(page, '全选').click();
   await expect(page.getByText('已选金额 ¥79.00', { exact: true })).toBeVisible();
   await button(page, '取消选择').filter({ hasText: '模拟早餐店' }).click();
@@ -621,7 +622,7 @@ test('账单文件按金额排序，仅修改指定字段，筛选全选不误�
   await expect(button(page, '编辑').filter({ hasText: '模拟商店' })).toContainText('餐饮美食 · 微信');
   await button(page, '统计').click();
   await button(page, '查看餐饮美食明细').click();
-  await button(page, '多选').click();
+  await button(page, '批量选择').click();
   await button(page, '全选').click();
   await expect(page.getByText('已选 2 笔', { exact: true })).toBeVisible();
   await button(page, '删除选中').click();

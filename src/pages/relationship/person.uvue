@@ -3,6 +3,7 @@ import { onLoad } from '@dcloudio/uni-app';
 import { computed, ref } from 'vue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
+import SelectionIcon from '../../components/SelectionIcon.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import FormActions from '../../components/FormActions.uvue';
@@ -433,8 +434,7 @@ function relationRemoved() {
                   class="target-option" tabindex="0" :aria-pressed="draftTargets.includes(item.id)"
                   @click="toggleTarget(item.id)" @keydown.enter.prevent="toggleTarget(item.id)" @keydown.space.prevent="toggleTarget(item.id)">
                   <text class="target-option-name profile-ink" :class="themeClass('profile-ink')">{{ item.label }}</text>
-                  <AppIcon :name="draftTargets.includes(item.id) ? 'ant-design:check-square-filled' : 'ant-design:border-outlined'"
-                    :size="18" :color="draftTargets.includes(item.id) ? personColor : secondaryInk" />
+                  <SelectionIcon :selected="draftTargets.includes(item.id)" :size="18" />
                 </button>
               </view>
               <text v-else class="profile-caption target-empty" :class="themeClass('profile-caption')">
