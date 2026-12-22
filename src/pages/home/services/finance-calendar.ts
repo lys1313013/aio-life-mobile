@@ -26,6 +26,7 @@ export function calendarScope(kind: FinanceKind, granularity: Granularity, curso
   const date = granularity === 'year' ? null : anchor.slice(0, granularity === 'month' ? 4 : 7)
   return { kind, key: kind + ':' + granularity + ':' + (date || ''), granularity, date, path: '/home/sections/' + kind + '/calendar?granularity=' + granularity + (date ? '&date=' + date : '') }
 }
+export type CalendarScope = ReturnType<typeof calendarScope>
 export function readCalendar(raw: any, scope): FinanceCalendar {
   if (!raw || raw.granularity !== scope.granularity || raw.date !== scope.date || typeof raw.amount !== 'number' || !Number.isFinite(raw.amount) || !Array.isArray(raw.buckets) || raw.buckets.some(row => !row || typeof row.key !== 'string' || typeof row.amount !== 'number' || !Number.isFinite(row.amount))) throw Error('收支日历数据异常，请重试')
   if (scope.kind === 'finance' && [raw, ...raw.buckets].some(row => ['income', 'expense', 'balance'].some(key => typeof row[key] !== 'number' || !Number.isFinite(row[key])))) throw Error('收支汇总数据异常，请重试')
@@ -35,6 +36,20 @@ function dateISO(date: Date) { return date.toISOString().slice(0, 10) }
 export function moveCalendarDate(date: string, granularity: Granularity, delta: number) {
   const year = Number(date.slice(0, 4)), month = Number(date.slice(5, 7)) || 1
   return dateISO(new Date(Date.UTC(year + (granularity === 'month' ? delta : 0), month - 1 + (granularity === 'month' ? 0 : delta), 1)))
+}
+// 数据区与日期箭头共用可翻范围。年视图已包含所有年份，没有相邻页。
+export function calendarPeriods(scope: CalendarScope, today = chinaDay()) {
+  const { kind, granularity, date } = scope
+  const periods = [scope]
+  if (!date) return periods
+  const adjacent = (step: number) => calendarScope(kind, granularity, moveCalendarDate(date, granularity, step))
+  if (date > (granularity === 'month' ? '1000' : '1000-01')) periods.unshift(adjacent(-1))
+  if (date < today.slice(0, date.length)) periods.push(adjacent(1))
+  return periods
+}
+export function calendarTitle(date: string | null) {
+  if (!date) return ''
+  return date.slice(0, 4) + '年' + (date.length === 4 ? '' : Number(date.slice(5)) + '月')
 }
 export function calendarPlaceholder(scope, today = chinaDay()): FinanceCalendar {
   const { granularity, date } = scope, buckets: CalendarBucket[] = []

@@ -7,7 +7,7 @@ async function source(name) {
   const { outputFiles } = await build({ entryPoints: [entry], bundle: true, write: false, format: 'esm' })
   return import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
 }
-const { modesFor, readCalendarMode, saveCalendarMode, calendarScope, calendarPlaceholder, calendarMoney, calendarWeekLabel, moveCalendarDate, readCalendar, detailQuery, detailState, createDetailsController, calendarDetailsUrl, readCalendarDetailsRoute } = await source('finance-calendar')
+const { modesFor, readCalendarMode, saveCalendarMode, calendarScope, calendarPeriods, calendarTitle, calendarPlaceholder, calendarMoney, calendarWeekLabel, moveCalendarDate, readCalendar, detailQuery, detailState, createDetailsController, calendarDetailsUrl, readCalendarDetailsRoute } = await source('finance-calendar')
 const { summaryState, createSummaryController } = await source('summary-cards')
 const { calendarDrag } = await source('calendar-swipe')
 const gate = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { resolve, promise } }
@@ -84,6 +84,26 @@ test('日历覆盖闰月、六行月和跨年切换，千位金额完整显示',
   assert.equal(calendarScope('income', 'year', '2026-01').date, null)
   assert.equal(calendarMoney(1234.56, true), '1234.56')
   assert.equal(calendarMoney(2563, true), '2563')
+})
+test('数据区按当前粒度翻月或翻年，年视图和首尾边界不生成越界页', () => {
+  const today = '2026-12-22'
+  const periods = (kind, mode, date) => calendarPeriods(calendarScope(kind, mode, date, today), today)
+  for (const kind of ['expense', 'income', 'finance']) {
+    for (const mode of modesFor(kind).map(item => item.key)) {
+      if (mode === 'year') {
+        assert.deepEqual(periods(kind, mode).map(item => item.date), [null])
+        continue
+      }
+      const byYear = mode === 'month'
+      const pages = periods(kind, mode, '2025-01')
+      assert.deepEqual(pages.map(item => item.date), byYear ? ['2024', '2025', '2026'] : ['2024-12', '2025-01', '2025-02'])
+      assert.deepEqual(pages.map(item => calendarTitle(item.date)), byYear
+        ? ['2024年', '2025年', '2026年'] : ['2024年12月', '2025年1月', '2025年2月'])
+      for (const page of pages) assert.equal(page.path, '/home/sections/' + kind + '/calendar?granularity=' + mode + '&date=' + page.date)
+      assert.deepEqual(periods(kind, mode, '1000-01').map(item => item.date), byYear ? ['1000', '1001'] : ['1000-01', '1000-02'])
+      assert.deepEqual(periods(kind, mode).map(item => item.date), byYear ? ['2025', '2026'] : ['2026-11', '2026-12'])
+    }
+  }
 })
 test('明细请求使用半开区间，默认日期降序省略排序参数', () => {
   const bucket = { startDate: '2026-08-31', endDate: '2026-09-01' }

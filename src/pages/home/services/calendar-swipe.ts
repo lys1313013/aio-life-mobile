@@ -1,6 +1,6 @@
 type Point = { clientX: number; clientY: number }
 
-// 内容朝手指方向移动，拖选中块则直接指向目标标签。两者共用同一个浮点页码。
+// 内容区按相邻时间段跟手，拖动顶部滑块则按标签定位。页码由各自的候选范围决定。
 export function calendarDrag(start: Point, selected: number, last: number, stride: number, tab = -1, now = Date.now) {
   const x = start.clientX, y = start.clientY
   let axis = '', sampleX = x, sampleAt = now(), lastX = x, lastAt = sampleAt
