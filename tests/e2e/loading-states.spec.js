@@ -60,6 +60,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.locator('.content-skeleton')).toHaveCount(2);
     const repoLoading = page.getByRole('status', { name: '正在加载仓库', exact: true });
     await expect(repoLoading).toBeVisible();
+    await expect(page.locator('.metric-card')).toHaveCount(6);
+    await expect(page.locator('.skeleton-metrics')).toHaveCount(0);
     await expect(page.locator('.metric-number')).toHaveCount(0);
     await expect(page.getByRole('button', { name: '继续加载' })).toHaveCount(0);
     await expect(page.getByText('加载中…', { exact: true })).toHaveCount(0);

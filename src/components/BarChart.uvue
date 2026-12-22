@@ -70,7 +70,7 @@ function skeletonHeight(index: number) { return Math.round(14 + (index * 19 % 60
     <template #actions><slot name="actions" /></template>
   </AioChart>
   <view v-else class="weread-bar-chart">
-    <view class="weread-stats-chart" :style="{ height: height + 'px' }">
+    <view class="weread-stats-chart" :class="{ 'weread-stats-chart-skeleton': !!skeletonBars }" :style="{ height: height + 'px' }">
       <view v-if="skeletonBars" class="weread-stats-bars" :class="{ 'weread-stats-dense': dense }" aria-hidden="true">
         <view v-for="n in skeletonBars" :key="n" class="weread-stats-bar-hit">
           <view class="weread-stats-bar weread-stats-skeleton-bar" :class="{ 'weread-stats-bar-week': weekly, 'weread-stats-skeleton-dark': isDark }" :style="{ height: skeletonHeight(n) + 'px' }" />
@@ -119,6 +119,7 @@ function skeletonHeight(index: number) { return Math.round(14 + (index * 19 % 60
 
 .weread-bar-chart { min-width: 0; width: 100%; }
 .weread-stats-chart { position: relative; width: 100%; margin-top: $space-inline; border-bottom: $space-hairline solid rgba(128, 128, 128, .15); }
+.weread-stats-chart-skeleton { border-bottom-color: transparent; }
 .weread-stats-bars { display: flex; flex-direction: row; align-items: flex-end; gap: $space-detail; height: 100%; }
 .weread-stats-labels { display: flex; flex-direction: row; gap: $space-detail; min-height: type-line('chart-label'); padding-top: $space-detail; }
 .weread-stats-dense { gap: $space-hairline; }

@@ -243,7 +243,7 @@ useDomainPage(
             :value="sections.calendar.error && !sections.calendar.loaded ? '—' : String(longestStreak)"
             :loading="sections.calendar.loading && !sections.calendar.loaded"
             unit="天" /></view
-        ><PageState skeleton="calendar" :loading="sections.calendar.loading" :error="sections.calendar.error" @retry="load('calendar')"
+        ><PageState skeleton="heatmap" :loading="sections.calendar.loading" :error="sections.calendar.error" @retry="load('calendar')"
         ><view class="calendar-surface ui-card" :class="themeClass('calendar-surface')"><CodingHeatmap :days="days" start-at-latest /></view></PageState>
         <view class="section-tabs ui-toolbar">
           <view class="section-tab-buttons ui-row">
