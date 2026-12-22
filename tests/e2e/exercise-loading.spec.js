@@ -37,8 +37,8 @@ function records(count) {
 async function prepare(page, count, holds = {}) {
   await setup(page);
   const data = records(count), calls = [], statisticsCalls = [], state = { fail: false, failPage: 0 };
-  await page.route('**/api/userDictType/getByDictType?*', route => route.fulfill({ json: {
-    code: 0, data: { dictDetailList: Array.from({ length: 16 }, (_, i) => ({ id: String(81 + i), dictLabel: `模拟运动${i}`, icon: 'mdi:run' })) },
+  await page.route('**/api/userDictData/query?*', route => route.fulfill({ json: {
+    code: 0, data: { total: 16, items: Array.from({ length: 16 }, (_, i) => ({ id: String(81 + i), isEnabled: 1, dictLabel: `模拟运动${i}`, icon: 'mdi:run' })) },
   } }));
   await page.route('**/api/exerciseRecord/query?*', async route => {
     const url = new URL(route.request().url()), number = Number(url.searchParams.get('page'));
@@ -206,8 +206,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: theme });
     const { data } = await prepare(page, 8);
     const labels = ['散步', '深蹲', '健腹轮', '正握引体向上', '自定义超长运动类型名称用于检查换行'];
-    await page.route('**/api/userDictType/getByDictType?*', route => route.fulfill({ json: {
-      code: 0, data: { dictDetailList: labels.map((dictLabel, i) => ({ id: String(81 + i), dictLabel,
+    await page.route('**/api/userDictData/query?*', route => route.fulfill({ json: {
+      code: 0, data: { total: labels.length, items: labels.map((dictLabel, i) => ({ id: String(81 + i), isEnabled: 1, dictLabel,
         icon: ['mdi:walk', 'mdi:weight-lifter', 'mdi:run', 'mdi:weight-lifter', 'mdi:run'][i],
         color: ['#91be38', '#a05bdd', '#2495e8', '#5778e9', '#d99536'][i] })) },
     } }));

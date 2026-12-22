@@ -27,8 +27,8 @@ async function prepare(page, data = points) {
   await page.clock.setFixedTime(new Date('2026-10-20T12:00:00+08:00'));
   await setup(page);
   const state = { data, fail: false, hold: null, statisticsCalls: [] };
-  await page.route('**/api/userDictType/getByDictType?*', route => route.fulfill({ json: { code: 0, data: {
-    dictDetailList: names.map((dictLabel, index) => ({ id: String(81 + index), dictLabel })),
+  await page.route('**/api/userDictData/query?*', route => route.fulfill({ json: { code: 0, data: {
+    total: names.length, items: names.map((dictLabel, index) => ({ id: String(81 + index), dictLabel, isEnabled: 1 })),
   } } }));
   await page.route('**/api/exerciseRecord/query?*', route => route.fulfill({ json: { code: 0, data: { items: [], total: 0 } } }));
   await page.route('**/api/exerciseRecord/statistics/summary?*', async route => {

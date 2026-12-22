@@ -21,12 +21,12 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       id: String(1000 + index), exerciseTypeId: typeId,
       exerciseDate: '2026-10-01', exerciseCount: 20, description: '模拟运动记录',
     }));
-    await page.route('**/api/userDictType/getByDictType?*', route => route.fulfill({ json: {
-      code: 0, message: null, data: { dictDetailList: [
-        { id: typeId, dictLabel: '跑步', icon: 'mdi:run' },
-        { id: jumpId, dictLabel: '跳绳', icon: 'mdi:jump-rope', color: '#18a058' },
+    await page.route('**/api/userDictData/query?*', route => route.fulfill({ json: {
+      code: 0, message: null, data: { total: 11, items: [
+        { id: typeId, isEnabled: 1, dictLabel: '跑步', icon: 'mdi:run' },
+        { id: jumpId, isEnabled: 1, dictLabel: '跳绳', icon: 'mdi:jump-rope', color: '#18a058' },
         ...['深蹲', '仰卧起坐', '正握引体向上', '健腹轮', '俯卧撑', '平板支撑', '哑铃弯举', '划船', '游泳'].map(
-          (dictLabel, i) => ({ id: String(i + 1), dictLabel }),
+          (dictLabel, i) => ({ id: String(i + 1), isEnabled: 1, dictLabel }),
         ),
       ] },
     } }));

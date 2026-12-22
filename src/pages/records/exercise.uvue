@@ -35,10 +35,11 @@ import ExerciseRecordRow from './components/ExerciseRecordRow.uvue';
 import LoadMore from '../../components/LoadMore.uvue';
 import { isDark } from '../../services/theme.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
-import { getExerciseTypes, type ExerciseType } from '../../services/exercise-types.ts';
+import { enabledExerciseTypes, type ExerciseType } from '../../services/exercise-types.ts';
 import { todayDate } from '../../services/dashboard.ts';
 import {
   fetchExercisePage,
+  fetchExerciseTypePage,
   fetchExerciseStatistics,
   saveExercise,
   deleteExercises,
@@ -60,6 +61,7 @@ const rows = ref<ExerciseStatisticsPoint[]>([]),
   saved = ref(false),
   selected = ref<string[]>([]);
 const filtersOpen = ref(false);
+const enabledTypes = computed(() => enabledExerciseTypes(types.value));
 const defaultFilters = { type: '', start: '', end: '' };
 const filterDraft = ref({ ...defaultFilters });
 const hasFilters = computed(() => typeFilter.value !== defaultFilters.type || !!startDate.value || !!endDate.value);
@@ -98,7 +100,9 @@ const calendarDay = ref<ExerciseCalendarDay | null>(null);
 let generation = 0,
   autoCreate = false;
 let statisticsRevision = 0;
+let pendingTypes: { items: ExerciseType[]; page: number } | null = null;
 const scope = createRecordScope((clear) => {
+  pendingTypes = null;
   calendarActive.value = false;
   chartPickerOpen.value = false;
   calendarDay.value = null;
@@ -190,10 +194,10 @@ const quantity = computed(() =>
 );
 const monthly = computed(() => exerciseMonthlyChart(filtered.value, types.value, isDark.value));
 const visibleTypes = computed(() => {
-  const all = [...types.value];
+  const all = [...enabledTypes.value];
   for (const item of filtered.value)
     if (!all.some((type) => type.id === item.exerciseTypeId))
-      all.push({ id: item.exerciseTypeId, dictLabel: item.exerciseTypeId });
+      all.push(exerciseType(item.exerciseTypeId) || { id: item.exerciseTypeId, dictLabel: item.exerciseTypeId });
   return all;
 });
 const distribution = computed(() => exerciseDistributionChart(filtered.value, types.value, isDark.value));
@@ -229,7 +233,7 @@ async function loadStatistics(current = generation) {
     rows.value = result;
     statisticsFilterKey.value = filterKey;
     statisticsReady.value = true;
-    if (!chartType.value) chartType.value = result[0]?.exerciseTypeId || types.value[0]?.id || '';
+    if (!chartType.value) chartType.value = result[0]?.exerciseTypeId || enabledTypes.value[0]?.id || '';
   } catch (e) {
     if (e.name !== 'PageInactiveError' && current === generation && revision === statisticsRevision) statisticsError.value = e.message;
   } finally {
@@ -241,7 +245,7 @@ async function refresh() {
   refreshing.value = true;
   try { await load(); } finally { refreshing.value = false; }
 }
-async function load() {
+async function load(resumeTypes = false) {
   const current = ++generation;
   loading.value = true;
   statisticsLoading.value = false;
@@ -250,9 +254,20 @@ async function load() {
   moreError.value = '';
   error.value = '';
   try {
-    const exerciseTypes = await scope.wait(getExerciseTypes());
-    if (current !== generation) return;
-    types.value = exerciseTypes;
+    // 只在全部页到齐后替换展示字典，失败时保留已取页供手动重试。
+    let next = resumeTypes && pendingTypes ? pendingTypes : { items: [] as ExerciseType[], page: 1 };
+    while (true) {
+      pendingTypes = next;
+      const result = await scope.wait(fetchExerciseTypePage(next.page));
+      if (current !== generation) return;
+      const merged = mergePageResult(next.items, result);
+      if (!merged.hasMore) {
+        types.value = merged.items;
+        pendingTypes = null;
+        break;
+      }
+      next = { items: merged.items, page: next.page + 1 };
+    }
     if (startDate.value && endDate.value && startDate.value > endDate.value) {
       error.value = '开始日期不能晚于结束日期';
       return;
@@ -269,7 +284,7 @@ async function load() {
         page.value = 1;
         hasMoreRows.value = merged.hasMore;
         loading.value = false;
-        if (!chartType.value) chartType.value = result.items[0]?.exerciseTypeId || types.value[0]?.id || '';
+        if (!chartType.value) chartType.value = result.items[0]?.exerciseTypeId || enabledTypes.value[0]?.id || '';
         if (autoCreate) { autoCreate = false; open(); }
       })(),
     ]);
@@ -289,8 +304,8 @@ function open(item: ExerciseRecord | null = null) {
     ? { ...item, exerciseCount: String(item.exerciseCount ?? '') }
     : {
         exerciseTypeId:
-          typeFilter.value ||
-          types.value[0]?.id ||
+          enabledTypes.value.find(type => type.id === typeFilter.value)?.id ||
+          enabledTypes.value[0]?.id ||
           '',
         exerciseDate: todayDate(),
         exerciseCount: '',
@@ -363,7 +378,7 @@ function toggleSelection() {
       </PageHeader>
       <FilterSheet :open="filtersOpen" :error="filterError" @close="filtersOpen = false"
         @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
-        <CategoryField label="运动类型" display-label="类型" v-model="filterDraft.type" empty-label="全部类型" :options="types" />
+        <CategoryField label="运动类型" display-label="类型" v-model="filterDraft.type" empty-label="全部类型" :options="enabledTypes" />
         <view class="ui-field-row">
           <FormField compact stretch label="开始日期" kind="date" v-model="filterDraft.start" />
           <FormField compact stretch label="结束日期" kind="date" v-model="filterDraft.end" />
@@ -411,7 +426,7 @@ function toggleSelection() {
       </view>
       <view class="record-region">
       <LoadingIndicator v-if="loading && recordsReady" floating label="正在更新记录" />
-      <PageState skeleton="list" :loading="!recordsReady && !error" :has-content="recordsReady" :error="error" :empty="!recordRows.length" @retry="load">
+      <PageState skeleton="list" :loading="!recordsReady && !error" :has-content="recordsReady" :error="error" :empty="!recordRows.length" @retry="load(true)">
         <view class="record-toolbar">
           <text class="record-list-title">{{ selecting ? '已选 ' + selected.length + ' 条' : '运动记录' }}</text>
           <ConfirmAction v-if="selected.length" :label="'删除所选 ' + selected.length + ' 条记录'" :action="() => remove(selected)">

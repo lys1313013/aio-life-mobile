@@ -12,7 +12,7 @@ const running = '9223372036854775806';
 const squat = '82';
 const statPath = '/api/exerciseRecord/statistics/summary';
 const recordsPath = '/api/exerciseRecord/query';
-const types = [{ id: running, dictLabel: '跑步', icon: 'mdi:run' }, { id: squat, dictLabel: '深蹲', icon: 'lucide:dumbbell' }];
+const types = [{ id: running, dictLabel: '跑步', icon: 'mdi:run', isEnabled: 1 }, { id: squat, dictLabel: '深蹲', icon: 'lucide:dumbbell', isEnabled: 1 }];
 const record = (id, exerciseDate, exerciseTypeId, exerciseCount, description) => ({
   id, exerciseDate, exerciseTypeId, exerciseCount, description,
 });
@@ -47,11 +47,16 @@ async function prepare(page, apiMock, initialRows = standardRows, date = today) 
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
     'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: [] }),
-    'GET /api/userDictType/getByDictType': async request => {
+    'GET /api/userDictData/query': async request => {
       if (state.typesHold) await state.typesHold.promise;
       if (state.typesFail) return fail('模拟运动类型加载失败');
-      expect(new URL(request.url()).searchParams.get('dictType')).toBe('exercise_type');
-      return ok({ dictDetailList: state.types });
+      const params = new URL(request.url()).searchParams;
+      expect(params.get('dictType')).toBe('exercise_type');
+      expect(params.has('isEnabled')).toBe(false);
+      const pageNumber = Number(params.get('page'));
+      if (state.typePage) return state.typePage(pageNumber);
+      expect(pageNumber).toBe(1);
+      return ok({ items: state.types, total: state.types.length });
     },
     ['GET ' + statPath]: async request => {
       state.stats++;
@@ -127,6 +132,36 @@ async function close(popup) {
 }
 
 test.use({ hasTouch: true, timezoneId: 'Asia/Shanghai' });
+
+test('停用运动跨页重试后按名称展示历史统计，新增只提供启用项', async ({ page, apiMock }) => {
+  const state = await prepare(page, apiMock, [standardRows[0]]);
+  const calls = [];
+  const disabled = { ...types[0], isEnabled: 0, dictLabel: '反向屈腿卷腹' };
+  state.typePage = number => {
+    calls.push(number);
+    if (number === 1) return ok({ items: [{ ...disabled, id: '83', dictLabel: '停用项目' }], total: 3 });
+    expect(number).toBe(2);
+    if (calls.length === 2) return fail('模拟字典第二页失败');
+    return ok({ items: [disabled, types[1]], total: 3 });
+  };
+  await open(page);
+  await expect(page.getByRole('alert')).toContainText('模拟字典第二页失败');
+  await page.getByRole('button', { name: '重试', exact: true }).click();
+  const monthly = page.getByRole('figure', { name: '每月运动次数', exact: true });
+  await expect(monthly.getByRole('button', { name: disabled.dictLabel, exact: true })).toBeVisible();
+  await expect(monthly).not.toContainText(running);
+  expect(calls).toEqual([1, 2, 2]);
+  await expect(page.getByRole('figure', { name: '运动类型分布' })).toContainText(disabled.dictLabel);
+  await expect(page.getByRole('button', { name: '每日运动量类型', exact: true })).toContainText(disabled.dictLabel);
+  await expect(page.locator('.record-type .title')).toHaveText(disabled.dictLabel);
+  await page.getByRole('button', { name: '新增运动', exact: true }).click();
+  const field = page.getByRole('button', { name: '选择运动类型', exact: true });
+  await expect(field).toContainText('深蹲');
+  await field.click();
+  const picker = page.getByRole('dialog', { name: '选择运动', exact: true });
+  await expect(picker.getByRole('button', { name: '深蹲', exact: true })).toBeVisible();
+  await expect(picker.getByRole('button', { name: disabled.dictLabel, exact: true })).toHaveCount(0);
+});
 
 test('运动类型加载失败可重试，统计返回空结果后才展示空态', async ({ page, apiMock }) => {
   const state = await prepare(page, apiMock, []);

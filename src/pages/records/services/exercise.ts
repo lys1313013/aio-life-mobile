@@ -1,4 +1,5 @@
 import { request } from '../../../services/api.ts'
+import type { ExerciseType as ExerciseDictItem } from '../../../services/exercise-types.ts'
 import type { ModalAnchor } from '../../../services/modal-motion.ts'
 import { recordId } from '../../../services/records/contracts.ts'
 export interface ExerciseStatisticsPoint {
@@ -32,6 +33,12 @@ export interface ExerciseCalendarDay {
   anchor?: ModalAnchor
 }
 const exercisePageSize = 20
+// 历史记录保留停用类型的关联，按用户实际配置读取完整字典。
+export function fetchExerciseTypePage(page: number) {
+  return request<{ items: ExerciseDictItem[]; total: number | null }>('/userDictData/query', 'GET', {
+    dictType: 'exercise_type', page, pageSize: 200,
+  })
+}
 export function fetchExercisePage(page = 1, exerciseTypeId = '', startDate = '', endDate = '') {
   return request<ExercisePage>('/exerciseRecord/query', 'GET', { page, pageSize: exercisePageSize, exerciseTypeId, startDate, endDate })
 }
