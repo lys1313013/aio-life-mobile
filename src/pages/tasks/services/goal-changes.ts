@@ -15,7 +15,6 @@ export function goalDraft(form): GoalDraft {
     status: form.status,
     isPinned: form.isPinned,
     description: form.description ?? '',
-    content: form.content ?? '',
     tags: Array.isArray(form.tags) ? [...form.tags] : tagsList(form.tags),
     startDate: form.startDate || null,
     endDate: form.endDate || null,

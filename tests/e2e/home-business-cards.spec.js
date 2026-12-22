@@ -290,6 +290,7 @@ test('首页目标进入独立页编辑、新增和取消固定，保存失败�
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(card).toContainText('首页新目标');
   expect(written.isPinned).toBe(1);
+  expect(written).not.toHaveProperty('content');
   await expect(page).toHaveURL(/#\/(?:pages\/home\/index)?$/);
 });
 

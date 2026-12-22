@@ -53,9 +53,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await longCard.click();
     const dialog = page.getByRole('region', { name: '编辑目标', exact: true });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('button', { name: '补充资料', exact: true })).toHaveAttribute('aria-expanded', 'false');
+    await expect(dialog.getByRole('button', { name: '更多', exact: true })).toHaveAttribute('aria-expanded', 'false');
     await expect(dialog.getByRole('textbox', { name: '描述', exact: true })).toHaveCount(0);
-    await expect(dialog.getByText('描述、行动计划、标签', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('描述、标签', { exact: true })).toBeVisible();
     const save = dialog.getByRole('button', { name: '保存', exact: true });
     await expect(save).toBeInViewport();
     await page.screenshot({ path: path.join(output, width + '-' + theme + '-collapsed.png') });
@@ -68,7 +68,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     expect(goals[0]).toMatchObject({ id, parentId: '9223372036854775806', description: '模拟目标描述', content: '模拟行动计划', tags: ['阅读', '学习'] });
 
     await page.getByRole('button', { name: '编辑目标：模拟跨年长期目标已更新', exact: true }).click();
-    await dialog.getByRole('button', { name: '补充资料', exact: true }).click();
+    await dialog.getByRole('button', { name: '更多', exact: true }).click();
     await expect(dialog.getByRole('textbox', { name: '描述', exact: true })).toHaveValue('模拟目标描述');
     await expect(dialog.getByRole('textbox', { name: '标签', exact: true })).toHaveValue('阅读，学习');
     await expect(save).toBeInViewport();

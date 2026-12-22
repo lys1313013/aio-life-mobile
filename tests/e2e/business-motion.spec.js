@@ -38,11 +38,12 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
 
     const editor = page.getByRole('region', { name: '编辑目标', exact: true });
     const options = editor.locator('.goal-options');
-    const details = editor.getByRole('button', { name: '补充资料', exact: true });
+    const details = editor.getByRole('button', { name: '更多', exact: true });
     const pinned = editor.getByRole('switch', { name: '添加到首页', exact: true });
     const remove = editor.getByRole('button', { name: '删除目标', exact: true });
     await pinned.click();
     await expect(pinned).toHaveAttribute('aria-checked', 'true');
+    expect((await details.boundingBox()).y).toBeGreaterThan((await pinned.boundingBox()).y);
     await expect(options).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(details).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(remove).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -53,7 +54,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
 
     await details.click();
     await expect(details).toHaveAttribute('aria-expanded', 'true');
-    await expect(editor.getByText('行动计划', { exact: true })).toBeVisible();
+    await expect(editor.getByRole('textbox', { name: '描述', exact: true })).toBeVisible();
+    await expect(editor.getByRole('textbox', { name: '行动计划', exact: true })).toHaveCount(0);
     await details.click();
     await expect(details).toHaveAttribute('aria-expanded', 'false');
     await remove.click();
