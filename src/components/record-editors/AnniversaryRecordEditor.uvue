@@ -94,7 +94,12 @@ async function remove(item) {
           >
           <template #loading><FormSkeleton :rows="['field', 'field', 'appearance', 'textarea', 'switch']" :footer="true" /></template><FormField :required="isRequired('anniversary', 'title')" label="标题" v-model="form.title" />
           <FormField :required="isRequired('anniversary', 'targetDate')" label="日期" kind="date" v-model="form.targetDate" />
-          <view class="appearance-row ui-row ui-section"><view class="anniversary-preview" :style="anniversaryCardStyle(form.color)"><AnniversaryIcon :icon="form.icon" :size="24" plate /></view><MobileButton :label="showAppearance ? '收起外观设置' : '外观设置'" variant="quiet" :aria-expanded="showAppearance" @click="showAppearance = !showAppearance" /></view>
+          <view class="appearance-row ui-row ui-section">
+            <view class="anniversary-preview">
+              <AnniversaryIcon :icon="form.icon" :size="24" />
+            </view>
+            <MobileButton :label="showAppearance ? '收起外观设置' : '外观设置'" variant="quiet" :aria-expanded="showAppearance" @click="showAppearance = !showAppearance" />
+          </view>
           <view v-if="showAppearance">
           <view class="choice-heading ui-row">
             <text class="choice-label" :class="{ 'choice-label-dark': isDark }">选择图标</text>
@@ -138,7 +143,7 @@ async function remove(item) {
 @include type-utilities('body');
 .appearance-row { align-items: center; }
 .choice-heading { align-items: center; justify-content: space-between; }
-.anniversary-preview { width: $space-floatingActionSize; height: $space-floatingActionCompactSize; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 12px; }
+.anniversary-preview { width: $space-floatingActionSize; height: $space-floatingActionCompactSize; flex-shrink: 0; align-items: center; justify-content: center; }
 .choice-label { @include type-style('label'); color: #27272a; }
 .choice-label-dark { color: #eeeeef; }
 .emoji-options { flex-direction: row; flex-wrap: wrap; row-gap: $space-detail; }
