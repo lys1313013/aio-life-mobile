@@ -60,6 +60,19 @@ test('正文编辑操作使用方框细笔，保留动态分类可选的原图�
   }
 });
 
+test('多选入口和选中标记使用已有的 Lucide 图标，页面不再使用方框勾', () => {
+  const { icons } = read('catalog.generated');
+  for (const name of ['lucide:list-checks', 'lucide:x', 'lucide:circle', 'lucide:circle-check']) {
+    assert.ok(icons[name]?.body, name);
+  }
+  const root = new URL('../src/', import.meta.url);
+  for (const file of readdirSync(root, { recursive: true })) {
+    if (!file.endsWith('.uvue')) continue;
+    const source = readFileSync(new URL(file, root), 'utf8');
+    assert.doesNotMatch(source, /ant-design:(?:check-square-(?:outlined|filled)|border-outlined)/, file);
+  }
+});
+
 test('发布图标目录去重后保留所有图形、覆盖顺序和运动预设', () => {
   const categories = read('category-icons');
   const actions = read('action-icons');
