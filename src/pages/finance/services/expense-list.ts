@@ -1,4 +1,5 @@
-import { billDescription, billMoney, billTypeOptions, dateLabel } from './import-preview.ts';
+import { calendarDayLabel } from '../../../services/calendar.ts';
+import { billDescription, billMoney, billTypeOptions } from './import-preview.ts';
 import type { BillOption } from './import-preview.ts';
 
 type Expense = {
@@ -44,12 +45,11 @@ export function expenseGroups(rows: Expense[], types: BillOption[], payments: Bi
   const categories = new Map(billTypeOptions(types).map(type => [type.id, type]));
   const methods = new Map(payments.map(payment => [payment.id, payment]));
   const groups: { key: string; label: string; cents: number; items: ExpenseItem[] }[] = [];
-  const year = String(new Date().getFullYear());
   for (const row of rows) {
     const key = byDay ? row.expenseTime.slice(0, 10) : 'amount';
     let group = groups[groups.length - 1];
     if (!group || key !== group.key) {
-      group = { key, label: byDay ? dateLabel(key, key.slice(0, 4) !== year) : '', cents: 0, items: [] };
+      group = { key, label: byDay ? calendarDayLabel(key) : '', cents: 0, items: [] };
       groups.push(group);
     }
     const item = expenseItem(row, categories.get(row.expenseTypeId), methods.get(row.payTypeId), byDay);

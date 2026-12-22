@@ -78,6 +78,7 @@ async function fixture(t, save) {
   load('services/display-error.ts', env)
   load('pages/finance/services/import-files.ts', env)
   load('pages/finance/services/ledger-trend.ts', env)
+  load('services/calendar.ts', env)
   load('pages/finance/services/import-preview.ts', env)
   load('services/page-refresh-state.ts', env)
   load('services/page-refresh.ts', env)
@@ -312,6 +313,7 @@ test('微信 Excel 识别带币种及千分位的部分退款，保留数值零'
 
 const preview = {}
 load('pages/finance/services/ledger-trend.ts', preview)
+load('services/calendar.ts', preview)
 load('pages/finance/services/import-preview.ts', preview)
 const options = [{ id: '81', dictLabel: '餐饮', color: '#da7954' }, { id: '82', dictLabel: '交通' }]
 const paymentTypes = [{ id: '99', dictLabel: '支付宝' }]

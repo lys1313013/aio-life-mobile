@@ -1,3 +1,4 @@
+import { calendarDayLabel } from '../../../services/calendar.ts';
 import type { Transaction } from './import-parser.ts';
 import { financeChartColor } from './ledger-trend.ts';
 
@@ -16,13 +17,6 @@ export function validBillAmount(value: string) {
 
 export function originalCategory(row: Pick<Transaction, 'transactionType' | 'type'>) {
   return row.transactionType || row.type || '未分类';
-}
-
-export function dateLabel(day: string, year: boolean) {
-  if (!day) return '日期待补全';
-  const [y, m, d] = day.split('-').map(Number);
-  const weekday = new Date(y, m - 1, d).getDay();
-  return (year ? y + '年' : '') + m + '月' + d + '日 周' + '日一二三四五六'[weekday];
 }
 
 // 账单的日期与金额按原值分组，筛选和排序只改变明细的显示范围。
@@ -105,7 +99,7 @@ export function billGroups(rows: Transaction[], types: BillOption[], payments: B
   });
   const groups: { label: string; cents: number; items: typeof records }[] = [];
   for (const item of records) {
-    const label = byAmount ? '金额降序' : dateLabel(item.day, summary.crossYear);
+    const label = byAmount ? '金额降序' : calendarDayLabel(item.day, summary.crossYear);
     let group = groups[groups.length - 1];
     if (!group || group.label !== label) {
       group = { label, cents: 0, items: [] };

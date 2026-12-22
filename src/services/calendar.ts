@@ -6,6 +6,14 @@ export function calendarToday() {
   const now = new Date();
   return calendarDate(now.getFullYear(), now.getMonth() + 1, now.getDate());
 }
+// 日分组默认只在非当年显示年份，跨年账单可要求所有日期都带年份。
+export function calendarDayLabel(value: string, showYear?: boolean) {
+  if (!value) return '日期待补全';
+  const [year, month, day] = value.split('-').map(Number);
+  const weekday = new Date(year, month - 1, day).getDay();
+  const includeYear = showYear ?? (year !== new Date().getFullYear());
+  return (includeYear ? year + '年' : '') + month + '月' + day + '日 周' + '日一二三四五六'[weekday];
+}
 export function validCalendarDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [year, month, day] = value.split('-').map(Number);
