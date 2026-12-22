@@ -3,6 +3,7 @@ import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import { computed, reactive, watch, onUnmounted } from 'vue'
 import DashboardSection from '../../components/DashboardSection.uvue'
 import DashboardAction from '../../components/DashboardAction.uvue'
+import DeviceShelf from './DeviceShelf.uvue'
 import SummaryCover from './SummaryCover.uvue'
 import LoadingIndicator from '../../components/LoadingIndicator.uvue'
 import RatingHearts from '../../components/RatingHearts.uvue'
@@ -19,8 +20,9 @@ import { unlockHomeCard } from './services/card-unlock.ts'
 import { openExternalLink } from '../../services/external-link.ts'
 import { createHomeRefreshScheduler } from './services/refresh-scheduler.ts'
 import { useHomeActivation } from './services/home-activation.ts'
+import type { DeviceShelfLayout } from './services/home-layout.ts'
 import { createSummaryController, summaryCards, summaryState, summaryEntry, summaryCaption, summaryMoney, financeSummaryKinds, summaryPeriods } from './services/summary-cards.ts'
-const props = defineProps<{ kind: string; active: boolean; preparing?: boolean; height?: number; refreshDisabled?: boolean }>()
+const props = defineProps<{ kind: string; active: boolean; preparing?: boolean; height?: number; deviceLayout: DeviceShelfLayout; refreshDisabled?: boolean }>()
 const emit = defineEmits(['visibility'])
 const card = summaryCards[props.kind]
 const state = reactive(summaryState())
@@ -111,7 +113,10 @@ function resume(row) { if (props.active && !props.refreshDisabled && !state.lock
   <view v-if="visible" class="summary-card" :aria-label="card.title + '首页卡片'" :aria-busy="state.loading" :class="{ 'summary-dark': isDark }">
     <DashboardSection :title="card.title" :icon="visual.icon" :icon-color="visual.iconColor" :height="height" :auto-height="!height" :loading="!financial && !state.data && !state.error && !state.locked" :updating="state.loading && !!state.data" :retain-content="financial || !!state.data" :error="state.error" :locked="state.locked" :refresh-disabled="refreshDisabled" navigable @navigate="navigate()" @unlock="unlockCard" @refresh="manualRefresh">
       <template #actions><DashboardAction :label="actionLabel" @click="create" /></template>
-      <template #loading><view class="summary-pending" role="status" :aria-label="'正在加载' + card.title"><view v-for="n in 3" :key="n" class="summary-skeleton-row"><view v-if="kind === 'video' || pinnedOnly" class="summary-image-placeholder" :class="{ 'summary-video-image': kind === 'video', 'summary-skeleton-dark': isDark }" /><view class="summary-skeleton-copy"><view class="summary-skeleton-line" :class="{ 'summary-skeleton-dark': isDark }" /><view class="summary-skeleton-caption summary-skeleton-detail" :class="{ 'summary-skeleton-dark': isDark }" /></view></view></view></template>
+      <template #loading>
+        <view v-if="kind === 'device'" class="summary-pending"><DeviceShelf :layout="deviceLayout" /></view>
+        <view v-else class="summary-pending" role="status" :aria-label="'正在加载' + card.title"><view v-for="n in 3" :key="n" class="summary-skeleton-row"><view v-if="kind === 'video' || kind === 'wardrobe'" class="summary-image-placeholder" :class="{ 'summary-video-image': kind === 'video', 'summary-skeleton-dark': isDark }" /><view class="summary-skeleton-copy"><view class="summary-skeleton-line" :class="{ 'summary-skeleton-dark': isDark }" /><view class="summary-skeleton-caption summary-skeleton-detail" :class="{ 'summary-skeleton-dark': isDark }" /></view></view></view>
+      </template>
       <view v-if="financial" class="finance-summary">
         <view class="finance-range" role="group" :aria-label="card.title + '统计范围'">
           <button hover-class="none" v-for="period in summaryPeriods" :key="period.key" class="finance-range-button" :class="{ 'finance-range-selected': (state.data?.period || state.period) === period.key, 'finance-range-dark': isDark, 'finance-range-selected-dark': isDark && (state.data?.period || state.period) === period.key }" role="button" :aria-label="card.title + '：' + period.label" :aria-pressed="(state.data?.period || state.period) === period.key" :aria-busy="state.loading && state.period === period.key" :disabled="refreshDisabled || state.locked" @click.stop="changePeriod(period.key)"><text class="finance-range-label" :class="{ 'finance-range-label-dark': isDark }">{{ period.label }}</text><LoadingIndicator v-if="state.loading && state.period === period.key" class="finance-range-updating" compact :label="'正在加载' + period.label" /></button>
@@ -120,14 +125,16 @@ function resume(row) { if (props.active && !props.refreshDisabled && !state.lock
         <view v-else-if="state.error" class="finance-pending"><text class="finance-error">{{ state.error }}</text></view><view v-else class="finance-pending" role="status" :aria-label="'正在加载' + card.title"><view class="summary-skeleton-line" :class="{ 'summary-skeleton-dark': isDark }" /><view class="finance-metrics"><view v-for="metric in metrics" :key="metric.key" class="finance-metric"><view class="summary-skeleton-caption" :class="{ 'summary-skeleton-dark': isDark }" /><view class="summary-skeleton-line" :class="{ 'summary-skeleton-dark': isDark }" /></view></view></view>
       </view>
       <view v-else-if="state.data && !state.data.items.length" class="summary-empty"><text class="summary-caption" :class="{ 'summary-caption-dark': isDark }">{{ card.empty }}</text></view>
+      <DeviceShelf v-else-if="kind === 'device' && state.data" :items="state.data.items" :layout="deviceLayout"
+        :active="active && !state.locked" @edit="navigate" />
       <scroll-view v-else-if="state.data" scroll-y enhanced :show-scrollbar="false" class="summary-list"
-        :class="{ 'summary-list-fixed': !!height, 'summary-list-limited': !height && pinnedOnly }">
+        :class="{ 'summary-list-fixed': !!height, 'summary-list-limited': !height && kind === 'wardrobe' }">
         <view v-for="row in state.data.items" :key="row.id" class="summary-row">
-          <view v-if="kind === 'video' || pinnedOnly" class="summary-image" :class="{ 'summary-video-image': kind === 'video' }"><SummaryCover :file-id="kind === 'video' ? row.coverFileId : row.fileId" :cover-state="kind === 'video' ? row.coverState : ''" :video-id="kind === 'video' ? row.id : ''" :type-icon="kind === 'wardrobe' ? visual.icon : row.typeIcon" :type-color="kind === 'wardrobe' ? visual.iconColor : row.typeColor" :label="row.title || row.name || '未命名'" :active="active && !state.locked" /></view>
+          <view v-if="kind === 'video' || kind === 'wardrobe'" class="summary-image" :class="{ 'summary-video-image': kind === 'video' }"><SummaryCover :file-id="kind === 'video' ? row.coverFileId : row.fileId" :cover-state="kind === 'video' ? row.coverState : ''" :video-id="kind === 'video' ? row.id : ''" :type-icon="visual.icon" :type-color="visual.iconColor" :label="row.title || row.name || '未命名'" :active="active && !state.locked" /></view>
           <button hover-class="none" class="summary-entry" role="button" :aria-label="(kind === 'video' && row.resumeUrl ? '继续观看' : '查看') + (row.title || row.name || '未命名')" @click.stop="kind === 'video' && row.resumeUrl ? resume(row) : navigate(row.id)">
             <text class="summary-title" :class="{ 'summary-text-dark': isDark }">{{ row.title || row.name || '未命名' }}</text><text class="summary-caption" :class="{ 'summary-caption-dark': isDark }">{{ summaryCaption(kind, row) }}</text>
           </button>
-          <RatingHearts v-if="pinnedOnly && row.rating > 0" :rating="row.rating" />
+          <RatingHearts v-if="kind === 'wardrobe' && row.rating > 0" :rating="row.rating" />
         </view>
       </scroll-view>
     </DashboardSection>

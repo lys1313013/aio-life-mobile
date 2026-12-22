@@ -1,4 +1,4 @@
-// 设备条目复用共享编辑器在首页弹出，其余业务保留各自入口。
+// 首页摘要卡的入口和菜单权限。
 export const summaryCards = {
   memo: { title: '最近笔记', route: '/pages/records/notes?kind=memo', access: ['/pages/records/notes?kind=memo'], empty: '还没有笔记' },
   finance: { title: '收支', route: '/pages/finance/index', access: ['/pages/finance/index', '/pages/finance/income', '/pages/finance/expense'], empty: '' },
@@ -35,7 +35,7 @@ export function summaryMoney(value) { return value == null || !Number.isFinite(N
 export function summaryCaption(key, row) {
   if (key === 'memo') return (row.hiddenContent ? '正文已隐藏 · ' : '') + (row.updateTime || '').replace('T', ' ').slice(0, 16)
   if (key === 'wardrobe') return [row.brand, row.color, row.size].filter(Boolean).join(' · ')
-  if (key === 'device') return (row.usageDays == null ? '购买日期未设置' : '使用 ' + row.usageDays + ' 天') + ' · ' + (row.dailyCost == null ? '日均费用未设置' : summaryMoney(row.dailyCost) + '/天')
+  if (key === 'device') return ''
   const progress = Number.isFinite(row.progressPercent) ? Math.max(0, Math.min(100, row.progressPercent)) : 0
   return '第 ' + (row.currentEpisode || 1) + (row.episodes > 0 ? ' / ' + row.episodes : '') + ' 集 · ' + Math.round(progress) + '%'
 }

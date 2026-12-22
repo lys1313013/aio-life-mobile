@@ -1,5 +1,5 @@
-/** H5 鼠标适配：内容翻页仍由 swiper 处理，只补标签拖动和拖动后的点击隔离。 */
-export function bindPagerMouseDrag(root: HTMLElement, pagerSelector: string, tabsSelector: string) {
+/** H5 鼠标适配：单个选择器用于横向滚动区，另传标签选择器时内容翻页由 swiper 处理。 */
+export function bindPagerMouseDrag(root: HTMLElement, pagerSelector: string, tabsSelector = pagerSelector) {
   let startX = 0, startY = 0, startScroll = 0;
   let tracking = false, moved = false;
   let suppressClick = false;

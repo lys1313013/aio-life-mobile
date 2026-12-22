@@ -7,7 +7,11 @@ import { request } from '../../services/api.ts'
 import { deviceTypeVisual } from '../../services/icons/device-type.ts'
 import { session } from '../../services/session.ts'
 import { isDark } from '../../services/theme.ts'
-const props = defineProps<{ fileId?: string | null; coverState?: string | null; videoId?: string; typeIcon?: string | null; typeColor?: string | null; label: string; active: boolean }>()
+const props = defineProps<{
+  fileId?: string | null; coverState?: string | null; videoId?: string; typeIcon?: string | null; typeColor?: string | null
+  label: string; active: boolean; devicePreview?: (source: string) => Promise<string>
+}>()
+const device = computed(() => !!props.devicePreview)
 const deviceVisual = computed(() => deviceTypeVisual(props.typeIcon, props.typeColor))
 const coverState = ref(''), fileId = ref('')
 const retrying = ref(false), pollFailed = ref(false)
@@ -51,7 +55,21 @@ onUnmounted(stop)
 const { source, loading, failed, load, imageLoad, imageError } = useImageSource(
   () => ({ fileId: props.active ? fileId.value : '' }),
 )
-const busy = computed(() => loading.value || retrying.value || (coverState.value === 'PENDING' && !pollFailed.value))
+const preview = ref('')
+watch(source, async (url, _, onCleanup) => {
+  preview.value = ''
+  if (!url || !props.devicePreview) return
+  let current = true
+  onCleanup(() => { current = false })
+  const result = await props.devicePreview(url)
+  if (current) preview.value = result
+})
+const displaySource = computed(() => device.value ? preview.value : source.value)
+function onImageError() {
+  if (device.value && preview.value !== source.value) preview.value = source.value
+  else imageError()
+}
+const busy = computed(() => loading.value || (!!source.value && !displaySource.value) || retrying.value || (coverState.value === 'PENDING' && !pollFailed.value))
 const canRetry = computed(() => !!props.videoId && (failed.value || pollFailed.value || coverState.value === 'FAILED'))
 async function retry() {
   if (!props.active || !props.videoId || !session.token || busy.value) return
@@ -77,11 +95,11 @@ async function retry() {
 }
 </script>
 <template>
-  <view class="summary-cover" :class="{ 'summary-cover-dark': isDark }" :aria-label="label + '图片'" :aria-busy="busy">
-    <image v-if="source && !failed" :key="source" class="summary-cover-image" :src="source" mode="aspectFill" :aria-label="label + '图片'" @load="imageLoad" @error="imageError" />
-    <ImagePlaceholder v-if="!source || failed || busy || canRetry" :loading="busy" :failed="canRetry"
+  <view class="summary-cover" :class="{ 'summary-cover-dark': isDark, 'device-cover': device }" :aria-label="label + '图片'" :aria-busy="busy">
+    <image v-if="displaySource && !failed" :key="source" class="summary-cover-image" :src="displaySource" :mode="device ? 'aspectFit' : 'aspectFill'" :aria-label="label + '图片'" @load="imageLoad" @error="onImageError" />
+    <ImagePlaceholder v-if="!displaySource || failed || busy || canRetry" :loading="busy" :failed="canRetry"
       label="正在加载图片" :retry-label="'重试' + label + '图片'" @retry="retry">
-      <AppIcon :name="videoId ? 'lucide:clapperboard' : deviceVisual.icon" :size="20" :color="videoId ? '#8b8f99' : deviceVisual.color" />
+      <AppIcon :name="videoId ? 'lucide:clapperboard' : deviceVisual.icon" :size="device ? 32 : 20" :color="videoId ? '#8b8f99' : deviceVisual.color" />
     </ImagePlaceholder>
   </view>
 </template>
@@ -89,4 +107,5 @@ async function retry() {
 .summary-cover { width: 100%; height: 100%; position: relative; background-color: #eef0f3; border-radius: 6px; overflow: hidden; }
 .summary-cover-dark { background-color: #30343c; }
 .summary-cover-image { width: 100%; height: 100%; }
+.device-cover { background-color: transparent; border-radius: 0; }
 </style>

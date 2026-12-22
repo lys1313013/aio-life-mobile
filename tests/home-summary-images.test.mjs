@@ -18,6 +18,40 @@ async function compile(native) {
   return (await transform(code, { loader: 'ts' })).code
 }
 const [web, native] = await Promise.all([compile(false), compile(true)])
+const previewSource = await readFile(new URL('../src/pages/home/services/device-preview.ts', import.meta.url), 'utf8')
+const previewCode = (await transform(previewSource, { loader: 'ts', format: 'esm' })).code
+const { clearDeviceBackdrop, createDevicePreview } = await import('data:text/javascript;base64,' + Buffer.from(previewCode).toString('base64'))
+
+function deviceImage(rows) {
+  const colors = {
+    '.': [245, 245, 247, 255], '#': [25, 25, 27, 255], w: [255, 255, 255, 255],
+    '-': [135, 135, 137, 255], t: [0, 0, 0, 0], b: [200, 192, 170, 255],
+  }
+  const pixels = Uint8ClampedArray.from([...rows.join('')].flatMap(key => colors[key]))
+  return { pixels, clear: () => clearDeviceBackdrop(pixels, rows[0].length, rows.length) }
+}
+
+test('设备商品图只去除连到边缘的浅底，保留外壳白色和机身内部同色标志', () => {
+  const f = deviceImage(['.......', '..w##..', '..#.#..', '..###..', '.......'])
+  assert.deepEqual(f.clear(), { left: 2, top: 1, width: 3, height: 3 })
+  assert.equal(f.pixels[3], 0)
+  assert.deepEqual([...f.pixels.slice(9 * 4, 10 * 4)], [255, 255, 255, 255])
+  assert.deepEqual([...f.pixels.slice(17 * 4, 18 * 4)], [245, 245, 247, 255])
+})
+
+test('设备图片边缘混入的灰底转换成半透明轮廓，深色卡面不留白线', () => {
+  const f = deviceImage(['......', '.-###.', '......'])
+  f.clear()
+  assert.deepEqual([...f.pixels.slice(7 * 4, 8 * 4)], [25, 25, 27, 128])
+})
+
+test('透明 PNG、非浅色背景、主体触边或没有主体的图片沿用原图', async () => {
+  for (const rows of [
+    ['ttt', 't#t', 'ttt'], ['...', '.t.', '...'], ['bbb', 'b#b', 'bbb'],
+    ['.#.', '.#.', '...'], ['...', '...', '...'],
+  ]) assert.equal(deviceImage(rows).clear(), null)
+  assert.equal(await createDevicePreview('unavailable', null)('mock:original'), 'mock:original')
+})
 
 function fixture(platform = web) {
   const session = { token: 'old-user' }, requests = []

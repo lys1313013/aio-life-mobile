@@ -31,6 +31,148 @@ function fixtures() {
     'GET /api/sysDictType/getByDictType': ok(statuses),
   };
 }
+
+async function openDeviceShelf(page, apiMock, height = 844) {
+  await page.setViewportSize({ width: 390, height });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'device-shelf-fixture'));
+  const names = ['Macbook Pro', 'Airpod Pro3', 'mac mini', '桌面显示器支架与充电底座', '随身听'];
+  const items = names.map((name, i) => ({
+    id: i === 4 ? id : String(i + 1), name, fileId: attachmentKey(170 + i), rating: 5,
+    typeIcon: null, typeColor: null, purchasePrice: 200, purchaseDate: '2026-01-01', usageDays: 100, dailyCost: 2,
+  }));
+  // 透明 PNG 与自带浅灰底的商品图混排，后者加阴影会露出整块矩形。
+  const images = await page.evaluate(() => [null, '#f5f5f7'].map(background => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 160; canvas.height = 80;
+    const ctx = canvas.getContext('2d');
+    if (background) {
+      ctx.fillStyle = background;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    ctx.fillStyle = '#414649';
+    ctx.fillRect(8, 10, 144, 60);
+    return canvas.toDataURL('image/png').split(',')[1];
+  }));
+  const state = { pending: null };
+  apiMock({
+    ...fixtures(),
+    'GET /api/home/sections/device': async () => {
+      if (state.pending) await state.pending;
+      return ok({ items, refreshInterval: 600 });
+    },
+    ...Object.fromEntries(items.map((item, index) => ['GET /api/file/preview/' + item.fileId,
+      { contentType: 'image/png', body: Buffer.from(images[index % images.length], 'base64') }])),
+    ['GET /api/device/' + id]: ok({ ...device, name: names[4] }),
+  });
+  await page.goto('/#/pages/home/index');
+  const card = page.getByLabel('我的设备首页卡片', { exact: true });
+  const shelf = card.getByLabel('固定设备，左右滑动查看更多', { exact: true });
+  const tiles = shelf.getByRole('button');
+  const first = shelf.getByRole('button', { name: '查看' + names[0], exact: true });
+  const last = shelf.getByRole('button', { name: '查看' + names[4], exact: true });
+  await expect(tiles).toHaveText(names);
+  return { state, card, shelf, tiles, first, last, names };
+}
+
+test('首页设备封面保留透明背景和原比例，按卡片内宽显示等大的三列或四列', async ({ page, apiMock }, info) => {
+  const { card, shelf, tiles, first } = await openDeviceShelf(page, apiMock);
+  await expect(first.locator('.summary-cover-image img')).toHaveJSProperty('naturalWidth', 160);
+  await expect(first).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  const product = shelf.getByRole('button', { name: '查看Airpod Pro3', exact: true });
+  await expect(product.locator('.summary-cover-image img')).toHaveJSProperty('naturalWidth', 144);
+  await expect(product.locator('.summary-cover-image')).toHaveCSS('filter', 'none');
+  await expect(product).toHaveCSS('box-shadow', 'none');
+  await expect(first.locator('.summary-cover')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(first.locator('.summary-cover-image > div')).toHaveCSS('background-size', 'contain');
+  for (const [width, visible] of [[320, 3], [540, 4], [820, 3], [1440, 3], [390, 3]]) {
+    await page.setViewportSize({ width, height: 844 });
+    const bounds = await stableBox(shelf);
+    await expect.poll(() => tiles.evaluateAll((buttons, viewport) => {
+      const rects = buttons.map(el => el.getBoundingClientRect());
+      return {
+        visible: rects.filter(r => r.left >= viewport.x - 1 && r.right <= viewport.x + viewport.width + 1).length,
+        equal: rects.every(r => r.width === rects[0].width && r.height === rects[0].height && r.top === rects[0].top),
+        fits: buttons.slice(0, 3).every(el => {
+          const text = el.querySelector('.device-name');
+          return text.scrollWidth <= text.clientWidth;
+        }),
+      };
+    }, bounds)).toEqual({ visible, equal: true, fits: true });
+  }
+  await card.screenshot({ path: info.outputPath('device-shelf.png') });
+});
+
+async function swipe(client, x, y, dx, dy) {
+  await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  for (let i = 1; i <= 8; i++) {
+    await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * i / 8, y: y + dy * i / 8 }] });
+  }
+  await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+test('首页设备横滑不误开编辑，刷新和返回保留位置', async ({ page, apiMock }) => {
+  const { state, card, shelf, first, last, names } = await openDeviceShelf(page, apiMock);
+  const pending = gate();
+  const box = await stableBox(shelf);
+  const x = box.x + box.width * .86, y = box.y + box.height / 2;
+  const client = await page.context().newCDPSession(page);
+  try {
+    await swipe(client, x, y, -box.width * .72, 0);
+    await expect(last).toBeInViewport({ ratio: .99 });
+    await expect(first).not.toBeInViewport();
+    await expect(page).toHaveURL(/pages\/home\/index/);
+    const before = await stableBox(last);
+    state.pending = pending.promise;
+    await card.getByRole('button', { name: '刷新我的设备', exact: true }).click();
+    await expect(card).toHaveAttribute('aria-busy', 'true');
+    await expect(last).toBeInViewport({ ratio: .99 });
+    pending.release();
+    await expect(card).toHaveAttribute('aria-busy', 'false');
+    expect((await stableBox(last)).x).toBeCloseTo(before.x, 0);
+    await last.locator('.summary-cover-image').click();
+    await expect(page).toHaveURL(new RegExp('device-edit\\?id=' + id + '$'));
+    const editor = page.getByRole('region', { name: '编辑设备' });
+    await expect(editor.getByRole('textbox', { name: '名称', exact: true })).toHaveValue(names[4]);
+    await editor.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(page).toHaveURL(/pages\/home\/index/);
+    await waitForMotion(page);
+    await expect(last).toBeInViewport({ ratio: .99 });
+    const start = await stableBox(last);
+    await page.mouse.move(box.x + box.width * .1, start.y + start.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x, start.y + start.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await expect(first).toBeInViewport({ ratio: .99 });
+    await expect(page).toHaveURL(/pages\/home\/index/);
+  } finally {
+    pending.release();
+    await client.detach();
+  }
+});
+
+test.describe('首页设备触屏滚动', () => {
+  test.use({ hasTouch: true });
+  test('来回横滑后可从设备图片直接上滑首页', async ({ page, apiMock }) => {
+    // 短视口让只有一张设备卡的首页也可以纵向滚动。
+    const { shelf, first, last } = await openDeviceShelf(page, apiMock, 230);
+    const box = await stableBox(shelf);
+    const y = box.y + box.height * .4;
+    const client = await page.context().newCDPSession(page);
+    try {
+      await swipe(client, box.x + box.width * .88, y, -box.width * .72, 3);
+      await expect(last).toBeInViewport({ ratio: .99 });
+      await swipe(client, box.x + box.width * .11, y, box.width * .78, -3);
+      await expect(first).toBeInViewport({ ratio: .99 });
+      expect((await stableBox(first)).y).toBeCloseTo(box.y, 0);
+      await swipe(client, box.x + box.width / 2, y, 2, -76);
+      await expect.poll(async () => (await first.boundingBox())?.y).toBeLessThan(box.y - 10);
+      await expect(page).toHaveURL(/pages\/home\/index/);
+    } finally {
+      await client.detach();
+    }
+  });
+});
+
 test('设备卡片点照片只预览，关闭后点底部状态进入编辑', async ({ page, apiMock }) => {
   const record = { ...device, fileId: attachmentKey(151) };
   let downloads = 0;

@@ -1,0 +1,107 @@
+<script setup lang="ts">
+import { computed, getCurrentInstance, inject, onMounted, onUnmounted, ref } from 'vue'
+import HorizontalScroll from '../../components/HorizontalScroll.uvue'
+import type { HomeSectionVO_Device } from '../../services/api-payload.ts'
+import { appScrollColumns } from '../../services/app-layout.ts'
+import { isDark } from '../../services/theme.ts'
+import spacing from '../../styles/spacing.json'
+import SummaryCover from './SummaryCover.uvue'
+import { createDevicePreview } from './services/device-preview.ts'
+import type { DeviceShelfLayout } from './services/home-layout.ts'
+// #ifdef WEB
+import { bindPagerMouseDrag } from '../../services/pager-mouse-drag.ts'
+// #endif
+
+const props = defineProps<{ items?: HomeSectionVO_Device[]; layout: DeviceShelfLayout; active?: boolean }>()
+const emit = defineEmits<{ edit: [id: string] }>()
+const root = ref(null)
+const instance = getCurrentInstance()
+const canvasId = 'home-device-preview-' + instance?.uid
+const preview = createDevicePreview(canvasId, instance?.proxy)
+const skipCardSort = inject<(() => void) | null>('home-card-action-touch', null)
+function startTouch() { skipCardSort?.() }
+
+const overflow = computed(() => (props.items?.length || 0) > props.layout.columns)
+const sizes = computed(() => {
+  const { columns, height } = props.layout
+  const count = props.items?.length || columns
+  // 不露出下一台设备的半截图片或文字，首尾均保持完整等宽列。
+  const visible = Math.min(columns, count)
+  const { track, cell } = appScrollColumns(count, visible, 'inline')
+  const width = `calc((100% - ${spacing.inline * (visible - 1)}px) / ${visible})`
+  return { track, tile: { width, ...cell, height: height + 'px' } }
+})
+
+// #ifdef WEB
+let release: (() => void) | undefined
+onMounted(() => {
+  const element = root.value?.$el || root.value
+  if (element && props.items?.length) release = bindPagerMouseDrag(element, '.device-shelf')
+})
+onUnmounted(() => release?.())
+// #endif
+</script>
+
+<template>
+  <view ref="root" class="device-shelf" @touchstart="startTouch" @mousedown.stop>
+    <view v-if="!items?.length" class="device-track device-pending" role="status" aria-label="正在加载我的设备">
+      <view v-for="index in layout.columns" :key="index" class="device-tile" :style="sizes.tile" aria-hidden="true">
+        <view class="device-picture device-placeholder" :class="{ 'device-placeholder-dark': isDark }" />
+        <view class="device-label-placeholder" :class="{ 'device-placeholder-dark': isDark }" />
+      </view>
+    </view>
+    <HorizontalScroll v-else :scrollable="overflow" :label="overflow ? '固定设备，左右滑动查看更多' : '固定设备'">
+      <view class="device-track" :style="sizes.track">
+        <button v-for="item in items" :key="item.id" class="device-tile" :class="{ 'device-tile-dark': isDark, 'device-compact': layout.compact }" :style="sizes.tile"
+          hover-class="none" role="button" :aria-label="'查看' + (item.name || '未命名设备')" @click.stop="item.id && emit('edit', item.id)">
+          <view class="device-picture">
+            <SummaryCover :device-preview="preview" :file-id="item.fileId" :type-icon="item.typeIcon" :type-color="item.typeColor"
+              :label="item.name || '未命名设备'" :active="!!active" />
+          </view>
+          <text class="device-name" :class="{ 'device-name-dark': isDark, 'device-name-compact': layout.compact }" :max-lines="1">{{ item.name || '未命名设备' }}</text>
+        </button>
+      </view>
+    </HorizontalScroll>
+    <canvas v-if="items?.length" :id="canvasId" :canvas-id="canvasId" type="2d" class="device-canvas" aria-hidden="true" />
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/skeleton';
+.device-shelf { width: 100%; padding-top: $space-inline; }
+.device-track { display: flex; flex-direction: row; flex-wrap: nowrap; gap: $space-inline; overflow: visible; }
+.device-tile {
+  box-sizing: border-box; flex-shrink: 0; min-width: 0; min-height: $space-controlMin;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: $space-detail; margin: 0; gap: $space-inline; border: 0; border-radius: 0;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.device-compact { padding-left: $space-micro; padding-right: $space-micro; }
+.device-picture { width: 90%; flex: 1; min-height: 0; max-height: 84px; }
+.device-canvas { position: absolute; top: 0; left: 0; width: $space-hairline; height: $space-hairline; opacity: 0; pointer-events: none; }
+.device-name { @include type-style('label-strong'); color: $theme-navigation-light; text-align: center; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.device-name-dark { color: $theme-navigation-dark; }
+.device-name-compact { @include type-style('caption-strong'); }
+.device-pending { @include skeleton.pulse; }
+.device-placeholder { @include skeleton.shape; }
+.device-label-placeholder { @include skeleton.metric('label-strong', 62%); margin: $space-fieldLabel 0; }
+.device-placeholder-dark { @include skeleton.dark; }
+@include skeleton.motion('.device-pending');
+/* #ifdef WEB */
+.device-shelf :deep(.uni-scroll-view-scrollbar-hidden) { overscroll-behavior-x: contain; }
+.device-tile { user-select: none; }
+.device-tile:focus-visible { outline: $space-micro solid $theme-accent-light; outline-offset: -$space-micro; }
+.device-tile-dark:focus-visible { outline-color: $theme-accent-dark; }
+// 触屏走原生惯性滚动，避免吸附动画拦住紧接着的纵向手势。鼠标松开时再对齐。
+@media (pointer: fine) {
+  .device-tile { scroll-snap-align: start; }
+  .device-shelf :deep(.uni-scroll-view-scrollbar-hidden) { scroll-snap-type: x mandatory; }
+  .device-shelf:active :deep(.uni-scroll-view-scrollbar-hidden) { scroll-snap-type: none; }
+}
+/* #endif */
+</style>

@@ -16,7 +16,7 @@ async function setup(page, { count = 3, delay = 0, locked = false, fail = false,
     income: { period: 'month', label: '2026年10月', month: '2026-10', amount: 12345.67, refreshInterval: 300 },
     expense: { period: 'month', label: '2026年10月', month: '2026-10', amount: 2345.67, refreshInterval: 300 },
     video: { items: Array.from({ length: count }, (_, i) => ({ id: 'video-' + i, title: '视频' + i, coverFileId: attachmentKey(200 + i), coverState: 'READY', currentEpisode: 3, episodes: 10, progressPercent: 25, resumeUrl: 'https://www.bilibili.com/video/BV1234567890?p=3' })), refreshInterval: 300 },
-    device: { items: Array.from({ length: count }, (_, i) => ({ id: 'device-' + i, name: '设备' + i, fileId: attachmentKey(300 + i), typeIcon: null, typeColor: null, usageDays: 200, dailyCost: 12.3 })), refreshInterval: 600 },
+    device: { items: Array.from({ length: count }, (_, i) => ({ id: 'device-' + i, name: '设备' + i, fileId: attachmentKey(300 + i), typeIcon: null, typeColor: null, rating: 5, usageDays: 200, dailyCost: 12.3 })), refreshInterval: 600 },
   };
   const fixtures = {
     '/home/cards': keys.map((key, sortOrder) => ({ cardKey: 'section.' + key, title: titles[sortOrder], group: 'section', isEnabled: enabled ? 1 : 0, sortOrder })),
@@ -62,7 +62,10 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: info.outputPath('summary-loading.png'), fullPage: true });
     await expect(memo).toContainText('正文已隐藏');
     await expect(page.locator('[aria-label="收支首页卡片"]')).toContainText('10,000.00');
-    await expect(page.locator('[aria-label="我的设备首页卡片"]')).toContainText('使用 200 天');
+    const devices = page.locator('[aria-label="我的设备首页卡片"]');
+    await expect(devices.getByRole('button', { name: /^查看设备\d$/ })).toHaveText(['设备0', '设备1', '设备2']);
+    await expect(devices).not.toContainText(/使用|天|¥|费用/);
+    await expect(devices.locator('.rating-hearts')).toHaveCount(0);
     expect(await page.locator('body').innerText()).not.toContain('不允许泄漏的笔记正文');
     const loadedBox = await memo.boundingBox(); expect(Math.abs(loadingBox.height - loadedBox.height)).toBeLessThanOrEqual(5);
     await memo.getByRole('button', { name: '刷新最近笔记', exact: true }).click();

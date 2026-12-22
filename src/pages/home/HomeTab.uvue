@@ -266,8 +266,8 @@ const exercise = ref<ExercisePage>({ days: [] })
 const commits = ref<Commit[]>([])
 const time = ref(timeSummary([], []))
 // 常规卡片多列等高，单列按首屏内容量收缩。
-const cardHeightLimit = computed(() => viewportWidth.value >= 1024 ? 280 : viewportWidth.value >= 640 ? 250 : 240)
-const multiColumnCardHeight = computed(() => viewportWidth.value >= 768 ? cardHeightLimit.value : undefined)
+const cardHeightLimit = computed(() => overviewLayout.value.cardHeightLimit)
+const multiColumnCardHeight = computed(() => overviewLayout.value.sectionColumns > 1 ? cardHeightLimit.value : undefined)
 const thoughtRowHeight = spacing.compactRowMin
 const commitRowHeight = computed(() => Math.max(spacing.controlMin,
   (viewportWidth.value >= 768 ? typography.roles.body.lineHeight + typography.roles.label.lineHeight
@@ -276,7 +276,7 @@ const commitRowHeight = computed(() => Math.max(spacing.controlMin,
 const quickRowHeight = computed(() => quickIconSize.value + typography.roles.caption.lineHeight + spacing.detail + spacing.inline * 2
   + (links.value.some(link => !nativeDestination(link.path)) ? typography.roles['chart-label'].lineHeight + spacing.micro : 0))
 function sectionInset(_section: string) {
-  return spacing.controlMin + spacing.card + spacing.hairline * 2
+  return overviewLayout.value.sectionInset
 }
 function sectionHeight(section: string) {
   // 时迹每行收紧一个微间距，加载占位和实际明细共用同一高度。
@@ -284,6 +284,7 @@ function sectionHeight(section: string) {
   if (multiColumnCardHeight.value != null) return multiColumnCardHeight.value
   const limit = cardHeightLimit.value
   const inset = sectionInset(section)
+  if (section === 'device') return inset + spacing.inline + overviewLayout.value.deviceShelf.height
   if (section === 'links') {
     const body = links.value.length ? Math.ceil(links.value.length / 5) * quickRowHeight.value
       : 32 + typography.roles.caption.lineHeight + spacing.controlMin + spacing.card * 2
@@ -1523,7 +1524,11 @@ function trendLines(points) {
           <DashboardSection :title="section.title" :height="multiColumnCardHeight || (section.cardKey === 'section.weread-stats' ? cardHeightLimit : 280)" :error="profileError" @refresh="loadHomeProfile()" />
         </view>
         <view v-else-if="section.cardKey === 'section.weread-stats'" class="section-content ui-pad-xs"><WereadStatsCard :height="multiColumnCardHeight" :ref="el => { businessCardRefs[section.cardKey] = el }" :active="businessActive && profileReady" :preparing="(loading && !businessActive) || !profileReady" :layout-visible="businessLayoutVisible" :refresh-disabled="interactionDisabled || !profileReady" @visibility="businessVisibility[section.cardKey] = $event" /></view>
-        <view v-if="['section.memo', 'section.video', 'section.device', 'section.wardrobe'].includes(section.cardKey)" class="section-content ui-pad-xs"><SummaryHomeCard :kind="section.cardKey.slice(8)" :height="multiColumnCardHeight" :ref="el => { businessCardRefs[section.cardKey] = el }" :active="businessActive" :preparing="loading && !businessActive" :refresh-disabled="interactionDisabled" @visibility="businessVisibility[section.cardKey] = $event" /></view>
+        <view v-if="['section.memo', 'section.video', 'section.device', 'section.wardrobe'].includes(section.cardKey)" class="section-content ui-pad-xs">
+          <SummaryHomeCard :kind="section.cardKey.slice(8)" :height="section.cardKey === 'section.device' ? sectionHeight('device') : multiColumnCardHeight"
+            :device-layout="overviewLayout.deviceShelf" :ref="el => { businessCardRefs[section.cardKey] = el }" :active="businessActive"
+            :preparing="loading && !businessActive" :refresh-disabled="interactionDisabled" @visibility="businessVisibility[section.cardKey] = $event" />
+        </view>
         <view v-if="['section.finance', 'section.income', 'section.expense'].includes(section.cardKey) && (profileReady || !profileError)" class="section-content ui-pad-xs"><FinanceCalendarCard :kind="section.cardKey.slice(8)" :height="multiColumnCardHeight" :ref="el => { businessCardRefs[section.cardKey] = el }" :active="businessActive && profileReady" :preparing="(loading && !businessActive) || !profileReady" :refresh-disabled="interactionDisabled || !profileReady" @visibility="businessVisibility[section.cardKey] = $event" /></view>
         <BusinessCards v-if="['section.goal', 'section.anniversary', 'section.reading', 'section.membership', 'section.movie'].includes(section.cardKey)" :height="multiColumnCardHeight" :max-height="cardHeightLimit" :ref="el => { businessCardRefs[section.cardKey] = el }" :only="section.cardKey.slice(8)" :refresh-disabled="interactionDisabled" embedded @visibility="businessVisibility[section.cardKey] = $event" :active="businessActive" :preparing="loading && !businessActive" :layout-visible="businessLayoutVisible" @sorting="businessSorting = $event" />
         </HomeCardSortCell></view>
