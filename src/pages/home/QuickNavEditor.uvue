@@ -107,24 +107,22 @@ function remove(index: number) {
   drag.cancel()
   draft.value.splice(index, 1)
 }
-async function persist(items: QuickLink[]) {
-  if (saving.value) return
+async function save() {
+  if (!active || saving.value) return
   drag.cancel()
   saving.value = true
   saveError.value = ''
   emit('busy', true)
   try {
-    const saved = await saveLifeQuickLinks(items)
+    const saved = await saveLifeQuickLinks(draft.value)
+    // 首页收到 saved 后关闭编辑器并解除忙碌状态，不再向已切换的卡片发送事件。
     if (active) emit('saved', saved)
   } catch (reason) {
-    if (active) saveError.value = reason instanceof Error ? reason.message : '保存失败，请重试'
-    throw reason
-  } finally {
-    if (active) { saving.value = false; emit('busy', false) }
+    if (!active) return
+    saveError.value = reason instanceof Error ? reason.message : '保存失败，请重试'
+    saving.value = false
+    emit('busy', false)
   }
-}
-async function save() {
-  try { await persist(draft.value) } catch { /* 保留卡片内草稿供重试 */ }
 }
 watch(() => props.saveSignal, () => { void save() })
 function visual(item: QuickLink) {

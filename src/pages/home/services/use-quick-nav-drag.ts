@@ -17,20 +17,26 @@ export function useQuickNavDrag(options: {
   let startX = 0, startY = 0, pendingId = '', version = 0, suppressUntil = 0
   let timer: ReturnType<typeof setTimeout> | null = null
 
-  function cancel() {
+  function reset() {
     version++
     if (timer) clearTimeout(timer)
     timer = null
     pendingId = ''
-    if (dragging.value) suppressUntil = Date.now() + 450
     dragging.value = ''
     preview.value = []
-    options.dragging(false)
     // #ifdef WEB
     window.removeEventListener('mousemove', move)
     window.removeEventListener('mouseup', finish)
     window.removeEventListener('blur', cancel)
     // #endif
+  }
+  function cancel() {
+    const wasDragging = !!dragging.value
+    reset()
+    if (wasDragging) {
+      suppressUntil = Date.now() + 450
+      options.dragging(false)
+    }
   }
   function start(id: string, event: any, mouse = false) {
     cancel()
@@ -98,6 +104,7 @@ export function useQuickNavDrag(options: {
   }
   function clickBlocked() { return !!dragging.value || Date.now() < suppressUntil }
   uni.onWindowResize(cancel)
-  onUnmounted(() => { cancel(); uni.offWindowResize(cancel) })
+  // 微信切回空态后会复用事件编号，卸载时只清理手势，避免误触首页的编辑入口。
+  onUnmounted(() => { reset(); uni.offWindowResize(cancel) })
   return { dragging, start, move, finish, cancel, style, clickBlocked }
 }

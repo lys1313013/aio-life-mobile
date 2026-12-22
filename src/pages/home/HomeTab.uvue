@@ -240,11 +240,13 @@ function openQuickNavEditor(startPicker = false) {
   quickNavBusy.value = false
   quickNavEditing.value = true
 }
-function cancelQuickNavEditor() {
-  if (quickNavBusy.value) return
+function closeQuickNavEditor() {
   quickNavEditing.value = false
   quickNavDragging.value = false
   quickNavBusy.value = false
+}
+function cancelQuickNavEditor() {
+  if (!quickNavBusy.value) closeQuickNavEditor()
 }
 function quickNavSaved(items: QuickLink[]) {
   savedQuickLinks.value = readQuickLinks(items)
@@ -253,9 +255,7 @@ function quickNavSaved(items: QuickLink[]) {
   states.links.error = ''
   states.links.loaded = true
   states.links.revision = homeDataRevision('links')
-  quickNavEditing.value = false
-  quickNavDragging.value = false
-  quickNavBusy.value = false
+  closeQuickNavEditor()
   homeScheduler.settled('section.links')
 }
 const thoughts = ref<Thought[]>([])
@@ -587,6 +587,7 @@ watch(() => [homeSections.value.filter(sectionVisible).map(row => row.cardKey).j
 // #endif
 watch(() => session.token, () => {
   startup?.stop(true); startedSections.clear(); profileTask = null; profileError.value = ''
+  closeQuickNavEditor()
   timeEditor.value = null
   cardToHide.value = null
   scrollBeforeHide = null; dashboardScrollTop = 0; cardScrollTop.value = 0
@@ -758,7 +759,7 @@ function suspendHome(closeOtherEditors = true) {
   moreExercise.value = moreCommits.value = false
   businessActive.value = false; active = false; timeChartActive.value = false
   // 切换应用也会触发页面隐藏，时迹草稿由当前页面实例保留。
-  if (closeOtherEditors) { recordCreateKind.value = null; thoughtEditId.value = ''; watchedEditor.value = null; quickNavEditing.value = false }
+  if (closeOtherEditors) { recordCreateKind.value = null; thoughtEditId.value = ''; watchedEditor.value = null; closeQuickNavEditor() }
   if (minuteTimer) clearInterval(minuteTimer)
   minuteTimer = null
 }

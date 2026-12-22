@@ -24,6 +24,7 @@ function load(file, deps, names) {
   return new Function(...Object.keys(deps), js + '\nreturn { ' + names + ' }')(...Object.values(deps))
 }
 const priority = load('pages/home/services/home-priority.ts', {}, 'createHomeQueue, initialSectionCount')
+const catalog = load('services/life-catalog.ts', {}, 'nativeDestination, readQuickLinks')
 
 test('微信首页无会话直接转登录，有会话走原入口', () => {
   for (const token of ['', 'fixture']) {
@@ -189,7 +190,7 @@ function home(keys, { height = 500, cached = false, locked = false } = {}) {
     restoreSession() {}, takeRecordChange: () => false, timeSummary: (_, recent) => ({ recent }),
     todayDate: () => '2026-12-21', shiftDate: (_, delta) => delta < 0 ? '2026-12-20' : '2026-12-22',
     getTime: () => record('time', { categories: [], records: [] }), getDateRecords: () => record('previous', []),
-    getQuickLinks: () => record('links', []), readQuickLinks: data => data, getThoughts: () => record('thoughts', []),
+    ...catalog, getQuickLinks: () => record('links', []), getThoughts: () => record('thoughts', []),
     getExercises: () => record('exercise', { days: [] }), getWatched: () => record('watched', []),
     getOverview: () => { calls.push('directory'); return directory.promise }, getCard: type => record(type, { value: '1' }),
     getCommits: () => record('commits', []), getGithubProfile: () => record('githubProfile', ''),
@@ -202,7 +203,8 @@ function home(keys, { height = 500, cached = false, locked = false } = {}) {
     },
     cachedMenuAccess: () => menus, loadMenuAccess: () => access.promise,
     lockedMenuPaths: () => locked ? ['/workspace'] : [], isMenuUnlocked: () => false,
-  }, 'renderedSections, sectionVisible, preparingHome, businessActive, states, time, profileReady, profileError, loadHomeProfile, dashboardScrolled, workspaceLocked, overview, errorText, cards, startup, refresh')
+  }, 'renderedSections, sectionVisible, preparingHome, businessActive, states, time, profileReady, profileError, loadHomeProfile, dashboardScrolled, workspaceLocked, overview, errorText, cards, startup, refresh, '
+    + 'openQuickNavEditor, quickNavSaved, savedQuickLinks, quickNavEditing, quickNavBusy, quickNavDragging')
   return {
     ...page, session, calls, timers, hooks, marks, access, visuals, directory, profile, menus, enqueue,
     start() { hooks.onShow(); access.resolve(menus); visuals.resolve() },
@@ -211,6 +213,81 @@ function home(keys, { height = 500, cached = false, locked = false } = {}) {
     idle() { for (const fn of [...timers]) { timers.delete(fn); fn() } },
   }
 }
+
+function quickEditor(h, saveLifeQuickLinks) {
+  const cleanups = [], listeners = new Set(), events = []
+  const deps = {
+    ref, computed, watch, getCurrentInstance: () => null, useModalInput: () => ({}),
+    defineProps: () => ({ items: h.savedQuickLinks.value, saveSignal: 0 }), withDefaults: props => props,
+    onMounted() {}, onUnmounted: fn => cleanups.push(fn), saveLifeQuickLinks,
+    uni: { onWindowResize: fn => listeners.add(fn), offWindowResize: fn => listeners.delete(fn) },
+    defineEmits: () => (name, value) => {
+      events.push(name)
+      if (name === 'saved') h.quickNavSaved(value)
+      if (name === 'busy') h.quickNavBusy.value = value
+      if (name === 'dragging') h.quickNavDragging.value = value
+    },
+  }
+  h.openQuickNavEditor()
+  assert.equal(h.quickNavEditing.value, true)
+  const editor = load('pages/home/QuickNavEditor.uvue', {
+    ...deps, ...load('pages/home/services/use-quick-nav-drag.ts', deps, 'useQuickNavDrag'),
+  }, 'remove, save, saveError')
+  return { ...editor, events, unmount() {
+    for (const cleanup of cleanups) cleanup()
+    assert.equal(listeners.size, 0)
+  } }
+}
+
+const quickLink = { menuId: '1', title: '模拟时迹', path: '/time/time-tracker', isEnabled: 1, sortOrder: 0 }
+for (const items of [[], [quickLink]]) {
+  test(`微信快捷导航${items.length ? '移除最后一项' : '原本为空'}，退出编辑后保持空态`, async () => {
+    const h = home(['section.links'])
+    h.delay('links').resolve(items)
+    h.start()
+    await flush()
+    const writes = []
+    const editor = quickEditor(h, async draft => { writes.push([...draft]); return [] })
+    if (items.length) editor.remove(0)
+    await Promise.all([editor.save(), editor.save()])
+    assert.deepEqual(writes, [[]])
+    editor.unmount()
+    // 微信切回空态后会复用事件编号，saved 之后的拖动事件可能重新打开编辑器。
+    assert.deepEqual(editor.events, ['busy', 'saved'])
+    assert.deepEqual(h.savedQuickLinks.value, [])
+    assert.equal(h.quickNavEditing.value, false)
+    assert.equal(h.quickNavBusy.value, false)
+    h.openQuickNavEditor()
+    assert.equal(h.quickNavEditing.value, true)
+    h.quickNavDragging.value = true
+    h.hooks.onHide()
+    assert.equal(h.quickNavDragging.value, false)
+  })
+}
+
+test('微信快捷导航清空失败后保留草稿并允许重试', async () => {
+  const h = home(['section.links'])
+  h.delay('links').resolve([quickLink])
+  h.start()
+  await flush()
+  let attempts = 0
+  const editor = quickEditor(h, async draft => {
+    assert.deepEqual(draft, [])
+    if (++attempts === 1) throw new Error('模拟保存失败')
+    return []
+  })
+  editor.remove(0)
+  await editor.save()
+  assert.equal(editor.saveError.value, '模拟保存失败')
+  assert.equal(h.quickNavEditing.value, true)
+  assert.equal(h.quickNavBusy.value, false)
+  assert.deepEqual(h.savedQuickLinks.value, [quickLink])
+  await editor.save()
+  editor.unmount()
+  assert.equal(h.quickNavEditing.value, false)
+  assert.deepEqual(h.savedQuickLinks.value, [])
+  h.hooks.onHide()
+})
 
 test('锁检查后并行获取目录，菜单就绪才取业务，慢资料不阻塞时迹或快捷导航', async () => {
   const h = home(['overview.read', 'section.time', 'section.links', 'section.income', 'section.watched'])
