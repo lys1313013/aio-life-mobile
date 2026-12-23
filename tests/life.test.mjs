@@ -10,6 +10,7 @@ const {
   catalogSections,
   nativeDestination,
   nativeMenuTitle,
+  lockedMenuPaths,
   readQuickLinks,
   visibleQuickLinks,
   quickLinkPayload,
@@ -35,6 +36,20 @@ test('导航标题按菜单入口及页面模式解析，附加查询不改变�
   assert.equal(title('/pages/records/exercise'), '运动');
   for (const url of ['/pages/records/library', '/pages/admin/index?kind=users', '/pages/records/read-edit?id=2',
     '/pages/records/ranking?kind=read', '/pages/profile/index', '/pages/goods/devices']) assert.equal(title(url), '');
+});
+
+test('分类详情沿用原菜单和上级锁，导航标题由类型决定', () => {
+  const path = '/my-hub/exercise/category-config';
+  const menus = [{ path: '/profile/category-management', meta: { menuId: '2201' }, children: [
+    { path, meta: { menuId: '1508' } },
+  ] }];
+  for (const type of ['exercise_type', 'exp_type', 'income_type', 'pay_type', 'device_type', 'household_type']) {
+    const url = '/pages/records/categories?dictType=' + type;
+    assert.equal(nativeMenuTitle(url, [item('1508', path, '通用分类')]), '');
+    assert.deepEqual(lockedMenuPaths(url, menus, ['1508']), [path]);
+    assert.deepEqual(lockedMenuPaths(url, menus, ['2201']), [path]);
+    assert.deepEqual(lockedMenuPaths(url, menus, ['1303']), []);
+  }
 });
 
 test("生活用品按服务端配置显示在资产下，支持原生跳转并尊重个人隐藏设置", () => {

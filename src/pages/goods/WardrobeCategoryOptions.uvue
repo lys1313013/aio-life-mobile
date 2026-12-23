@@ -6,7 +6,8 @@ import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import { isDark, themeClass, themePalette } from '../../services/theme.ts';
 import spacing from '../../styles/spacing.json';
-import { categoryArt, wardrobeIcons } from './services/wardrobe/category-art.ts';
+import { wardrobeIcons } from './services/wardrobe/category-art.ts';
+import { categoryVisual } from './services/wardrobe/garment-preview.ts';
 
 type Parent = { id: string; name: string; preset?: boolean; icon?: string | null };
 const props = defineProps<{ icons: boolean; selected: string; parents: Parent[] }>();
@@ -18,7 +19,7 @@ const searchable = computed(() => props.icons || props.parents.length > 8);
 const iconOptions = computed(() => wardrobeIcons.filter(item => item.keywords.includes(query.value)));
 const parentsShown = computed(() => props.parents
   .filter(row => row.name.toLowerCase().includes(query.value))
-  .map(row => ({ ...row, art: row.preset || row.icon ? categoryArt(row, isDark.value) : null })));
+  .map(row => ({ ...row, ...categoryVisual(row, isDark.value, 'heading') })));
 const height = computed(() => {
   if (props.icons) {
     const rowHeight = spacing.controlMin + spacing.modal + spacing.inline;
@@ -59,7 +60,8 @@ const height = computed(() => {
         <button v-for="row in parentsShown" :key="row.id" hover-class="none" role="button" class="option parent"
           :class="[themeClass('option'), { chosen: selected === row.id }, themeClass({ chosen: selected === row.id })]"
           :aria-label="row.name" :aria-pressed="selected === row.id" @click="emit('select', row.id)">
-          <AppIcon v-if="row.art" :name="row.art.icon" :color="row.art.color" :size="20" />
+          <image v-if="row.preview" class="parent-preview" :src="row.preview" mode="aspectFit" aria-hidden="true" />
+          <AppIcon v-else-if="row.art" :name="row.art.icon" :color="row.art.color" :size="20" />
           <text class="value" :class="themeClass('value')">{{ row.name }}</text>
         </button>
       </view>
@@ -107,6 +109,7 @@ const height = computed(() => {
 }
 .icon-name { @include type-style('caption'); color: #27272a; }
 .parent { width: calc((100% - #{$space-inline}) / 2); padding: $space-detail $space-inline; gap: $space-inline; }
+.parent-preview { width: 20px; height: 20px; flex-shrink: 0; }
 .value { @include type-style('body'); @include wrap-long-text; color: #27272a; min-width: 0; flex-shrink: 1; }
 .value-dark { color: #eeeeef; }
 .empty { @include type-style('body'); color: $theme-text-secondary-light; text-align: center; margin-top: $space-modal; }

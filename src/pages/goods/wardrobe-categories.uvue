@@ -19,7 +19,8 @@ import { session } from '../../services/session.ts';
 import { useWindowResize } from '../../services/window-resize.ts';
 import { isDark, themeClass, themePalette } from '../../services/theme.ts';
 import WardrobeCategoryOptions from './WardrobeCategoryOptions.uvue';
-import { categoryArt, wardrobeIcons } from './services/wardrobe/category-art.ts';
+import { wardrobeIcons } from './services/wardrobe/category-art.ts';
+import { categoryVisual } from './services/wardrobe/garment-preview.ts';
 import { fetchWardrobeCategories, saveCategory, deleteCategory } from './services/wardrobe/index.ts';
 
 type Category = {
@@ -56,13 +57,16 @@ const children = computed(() => {
   }
   return groups;
 });
+function visualFor(row: Category) {
+  return categoryVisual(row, isDark.value, row.parentId ? 'child' : 'heading');
+}
 // 宽屏两列独立排版，展开一组不会把另一列的卡片撑高。
 const columns = computed(() => {
   const groups = roots.value.map(root => {
     const expanded = expandedIds.value.includes(root.id);
     const items = children.value.get(root.id) || [];
     const entries = (expanded ? [root, ...items] : [root]).map(row => ({
-      row, art: categoryArt(row, isDark.value),
+      row, ...visualFor(row),
     }));
     return { root, expanded, entries, preview: expanded ? [] : items };
   });
@@ -73,12 +77,9 @@ const hasChildren = computed(() => !!original.value && children.value.has(origin
 const parentOptions = computed(() => roots.value.filter(row => row.id !== original.value?.id && !deleting.value.includes(row.id)));
 const selectedParent = computed(() => parentOptions.value.find(row => row.id === form.value.parentId));
 const parentName = computed(() => selectedParent.value?.name || '无');
-const parentArt = computed(() => {
-  const row = selectedParent.value;
-  return row && (row.preset || row.icon) ? categoryArt(row, isDark.value) : null;
-});
+const parentVisual = computed(() => selectedParent.value ? visualFor(selectedParent.value) : null);
 const iconLabel = computed(() => wardrobeIcons.find(item => item.icon === form.value.icon)?.name || (form.value.icon ? '更换图标' : '无'));
-const detailArt = computed(() => categoryArt(form.value, isDark.value));
+const detailVisual = computed(() => original.value ? visualFor(original.value) : null);
 
 function back() {
   uni.navigateBack({ fail: () => uni.redirectTo({ url: '/pages/categories/directory' }) });
@@ -213,7 +214,9 @@ async function removeCategory(row: Category) {
                 :class="themeClass('category-card')" role="group" :aria-label="card.root.name">
                 <view v-for="entry in card.entries" :key="entry.row.id" class="category-entry"
                   :class="entry.row.parentId ? 'subcategory-row' : 'category-head'" @click="viewCategory(entry.row)">
-                  <view v-if="entry.row.preset || entry.row.icon" class="category-art" :class="{ 'small-art': !!entry.row.parentId }"
+                  <image v-if="entry.preview" class="category-art garment" :class="{ 'small-art': !!entry.row.parentId }"
+                    :src="entry.preview" mode="aspectFit" aria-hidden="true" />
+                  <view v-else-if="entry.art" class="category-art" :class="{ 'small-art': !!entry.row.parentId }"
                     :style="{ backgroundColor: entry.art.backgroundColor }" aria-hidden="true">
                     <AppIcon :name="entry.art.icon" :size="entry.row.parentId ? 20 : 28" :color="entry.art.color" />
                   </view>
@@ -263,13 +266,19 @@ async function removeCategory(row: Category) {
         <ModalMotion>
           <AdaptiveModal v-if="modal === 'detail'" label="衣橱分类详情" :max-width="400" @close="modal = ''">
             <view class="detail-heading ui-row ui-section">
-              <view class="category-art" :style="{ backgroundColor: detailArt.backgroundColor }">
-                <AppIcon :name="detailArt.icon" :size="28" :color="detailArt.color" />
+              <image v-if="detailVisual?.preview" class="category-art garment" :src="detailVisual.preview" mode="aspectFit" aria-hidden="true" />
+              <view v-else-if="detailVisual?.art" class="category-art" :style="{ backgroundColor: detailVisual.art.backgroundColor }">
+                <AppIcon :name="detailVisual.art.icon" :size="28" :color="detailVisual.art.color" />
               </view>
               <text class="category-title" :class="themeClass('choice-value')">{{ form.name }}</text>
               <MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" @click="modal = ''" />
             </view>
-            <view class="detail-row ui-row"><text class="secondary" :class="themeClass('secondary')">父分类</text><AppIcon v-if="parentArt" :name="parentArt.icon" :color="parentArt.color" :size="20" /><text class="detail-value" :class="themeClass('choice-value')">{{ parentName }}</text></view>
+            <view class="detail-row ui-row">
+              <text class="secondary" :class="themeClass('secondary')">父分类</text>
+              <image v-if="parentVisual?.preview" class="parent-preview" :src="parentVisual.preview" mode="aspectFit" aria-hidden="true" />
+              <AppIcon v-else-if="parentVisual?.art" :name="parentVisual.art.icon" :color="parentVisual.art.color" :size="20" />
+              <text class="detail-value" :class="themeClass('choice-value')">{{ parentName }}</text>
+            </view>
             <view class="detail-row ui-row"><text class="secondary" :class="themeClass('secondary')">排序</text><text class="detail-value" :class="themeClass('choice-value')">{{ form.sortOrder }}</text></view>
             <view class="detail-row ui-row"><text class="secondary" :class="themeClass('secondary')">来源</text><text class="detail-value" :class="themeClass('choice-value')">系统预设</text></view>
           </AdaptiveModal>
@@ -290,7 +299,8 @@ async function removeCategory(row: Category) {
                 <button hover-class="none" role="button" class="choice" :class="themeClass('choice')" aria-haspopup="dialog"
                   aria-label="选择父分类" :disabled="busy || hasChildren" :aria-disabled="busy || hasChildren"
                   @click="modal = 'parent'">
-                  <AppIcon v-if="parentArt" :name="parentArt.icon" :color="parentArt.color" :size="20" />
+                  <image v-if="parentVisual?.preview" class="parent-preview" :src="parentVisual.preview" mode="aspectFit" aria-hidden="true" />
+                  <AppIcon v-else-if="parentVisual?.art" :name="parentVisual.art.icon" :color="parentVisual.art.color" :size="20" />
                   <text class="choice-value" :class="themeClass('choice-value')" :max-lines="1">{{ parentName }}</text>
                   <AppIcon v-if="!hasChildren" name="lucide:chevron-down" :size="16" />
                 </button>
@@ -300,7 +310,7 @@ async function removeCategory(row: Category) {
             <text v-if="formError" class="error ui-section" role="alert">{{ formError }}</text>
             <template #footer><FormActions>
               <MobileButton label="取消" variant="quiet" :disabled="busy" @click="editor?.close()" />
-              <MobileButton label="保存" :loading="busy" @click="save" />
+              <MobileButton prevent-repeat label="保存" :loading="busy" @click="save" />
             </FormActions></template>
           </AdaptiveModal>
         </ModalMotion>
@@ -341,6 +351,7 @@ async function removeCategory(row: Category) {
 .category-entry, .loading-card { flex-direction: row; align-items: center; }
 .category-head { min-height: $space-controlMin + $space-modal; gap: $space-section; }
 .category-card-dark { background-color: $theme-surface-dark; }
+.parent-preview { width: 20px; height: 20px; flex-shrink: 0; }
 .category-art {
   width: $space-controlMin + $space-detail;
   height: $space-controlMin + $space-detail;
@@ -356,6 +367,7 @@ async function removeCategory(row: Category) {
   align-items: center;
   justify-content: center;
 }
+.garment { border-radius: 0; }
 .chevron { flex-shrink: 0; }
 .chevron-up { transform: rotate(180deg); }
 .child-name { @include type-style('body'); @include wrap-long-text; color: #27272a; flex: 1; min-width: 0; }

@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import ModalMotion from "../../components/ModalMotion.uvue";
-import CategoryTabs from "../../components/CategoryTabs.uvue";
+import { backOrRedirect } from '../../services/page-back.ts';
+import { categoryTitles } from '../../services/category-titles.ts';
 import PagerRows from '../../components/PagerRows.uvue';
-import CategoryPager from '../../components/CategoryPager.uvue';
 import { readPageTotal, mergePageItems, hasMorePageItems } from '../../services/pagination.ts';
 import MobileSwitch from '../../components/MobileSwitch.uvue';
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import FormActions from '../../components/FormActions.uvue';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { computed, getCurrentInstance, ref, watch } from 'vue';
-import { onHide, onResize, onShow, onUnload } from '@dcloudio/uni-app';
+import { onHide, onLoad, onResize, onShow, onUnload } from '@dcloudio/uni-app';
 import CategoryIcon from '../../components/CategoryIcon.uvue';
 import CategoryAppearancePicker from '../../components/CategoryAppearancePicker.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
@@ -38,12 +38,24 @@ import {
 } from './services/exercise.ts';
 const modalMotion0 = ref<{ close: () => void } | null>(null);
 
-const pager = ref(null);
+const type = ref('');
+const title = ref('分类管理');
+onLoad(options => {
+  const key = options?.dictType;
+  if (typeof key !== 'string' || !Object.prototype.hasOwnProperty.call(categoryTitles, key)) {
+    uni.redirectTo({ url: '/pages/categories/directory' });
+    return;
+  }
+  type.value = key;
+  title.value = categoryTitles[key as keyof typeof categoryTitles];
+  uni.setNavigationBarTitle({ title: title.value });
+});
+function back() {
+  backOrRedirect('/pages/categories/directory');
+}
 let originalCategory: Record<string, any> | null = null;
-const categoryCache = ref<Record<string, any>>({});
 const rows = ref<any[]>([]),
-  types = ref<any[]>([]),
-  type = ref('exercise_type'),
+  hierarchical = ref(false),
   loading = ref(false),
   error = ref(''),
   form = ref<any>(null),
@@ -74,7 +86,6 @@ function applyFilters() {
   if (statusFilter.value === draftStatus.value) return;
   statusFilter.value = draftStatus.value;
   loadedType.value = '';
-  categoryCache.value = {};
   void load();
 }
 const pendingStatus = ref<Record<string, number>>({});
@@ -95,7 +106,7 @@ function dismissRemoval() {
 function askRemoval(item) {
   const same = removal.value?.item.id === item.id;
   dismissRemoval();
-  if (same || deleting.value[item.id] || pendingStatus.value[item.id] !== undefined || pager.value?.ignoreClick()) return;
+  if (same || deleting.value[item.id] || pendingStatus.value[item.id] !== undefined) return;
   const revision = removalRevision;
   uni.createSelectorQuery().in(instance?.proxy).select('#category-delete-' + item.id)
     .boundingClientRect(rect => {
@@ -108,17 +119,14 @@ let visible = true;
 const refreshing = ref(false);
 const loadedType = ref('');
 const editingIndex = computed(() => form.value?.id ? rows.value.findIndex((item) => item.id === form.value.id) : -1);
-const categoryTabs = computed(() => types.value.filter((item) => item.value !== 'bank_tag'));
-const categoryIndex = computed(() => Math.max(0, categoryTabs.value.findIndex((item) => item.value === type.value)));
 const parent = ref<any>(null);
 function openLevel(row = null) {
-  if (moving.value || saving.value || pager.value?.ignoreClick()) return;
+  if (moving.value || saving.value) return;
   dismissRemoval();
   parent.value = row;
   rows.value = [];
   loadedType.value = '';
   statusFilter.value = '全部';
-  delete categoryCache.value[type.value];
   void load();
 }
 let generation = 0;
@@ -127,7 +135,7 @@ const scope = createRecordScope((clear) => {
   if (clear) {
     dismissRemoval();
     rows.value = [];
-    types.value = [];
+    hierarchical.value = false;
     parent.value = null;
     loadedType.value = '';
     page.value = 0;
@@ -136,66 +144,32 @@ const scope = createRecordScope((clear) => {
     moreError.value = '';
     offsetChanges.value = 0;
     nextOverlapPage.value = 0;
-    categoryCache.value = {};
     pendingStatus.value = {};
     pendingItems.clear();
     deleting.value = {};
   }
 });
-const refreshOnShow = usePageRefresh(() => { categoryCache.value = {}; return load(); }, { loading: () => loading.value, error: () => error.value, keys: () => ['userDictData', 'userDictType'] })
-onShow(() => { visible = true; refreshOnShow(); });
+const refreshOnShow = usePageRefresh(load, { loading: () => loading.value, error: () => error.value, keys: () => ['userDictData', 'userDictType'] });
+onShow(() => { visible = true; if (type.value) refreshOnShow(); });
 onResize(dismissRemoval);
 onHide(() => { visible = false; generation++; loading.value = false; loadingMore.value = false; dismissRemoval(); });
 onUnload(() => { visible = false; dismissRemoval(); pendingStatus.value = {}; pendingItems.clear(); deleting.value = {}; });
-function selectType(value: string) {
-  if (type.value === value || form.value || moving.value || saving.value) return;
-  dismissRemoval();
-  if (!parent.value && loadedType.value === type.value) {
-    categoryCache.value[type.value] = {
-      rows: rows.value, loaded: true, error: error.value, page: page.value,
-      total: total.value, ended: ended.value, moreError: moreError.value,
-      offsetChanges: offsetChanges.value, nextOverlapPage: nextOverlapPage.value,
-    };
-  }
-  generation++;
-  parent.value = null;
-  type.value = value;
-  const cached = categoryCache.value[value];
-  rows.value = cached?.rows || [];
-  loadedType.value = cached?.loaded ? value : '';
-  error.value = cached?.error || '';
-  loading.value = false;
-  loadingMore.value = false;
-  page.value = cached?.page || 0;
-  total.value = cached?.total ?? null;
-  ended.value = cached?.ended ?? false;
-  moreError.value = cached?.moreError || '';
-  offsetChanges.value = cached?.offsetChanges || 0;
-  nextOverlapPage.value = cached?.nextOverlapPage || 0;
-  if (!cached?.loaded || cached.error) void load();
-}
-const categoryPages = computed(() => (categoryTabs.value.length ? categoryTabs.value : [{ value: type.value, label: '分类' }]).map(tab => {
-  const state = tab.value === type.value
-    ? { rows: rows.value, loaded: loadedType.value === type.value, loading: loading.value, error: error.value, hasMore: hasMore.value, loadingMore: loadingMore.value, moreError: moreError.value }
-    : categoryCache.value[tab.value] || { rows: [], loaded: false, error: '' };
-  // 未筛选且没有待确认的开关时保留原数组，翻页无需重绘其他分类的操作按钮。
-  if (enabledFilter.value === null && !Object.keys(pendingStatus.value).length) {
-    return { ...tab, ...state, filtered: state.rows };
-  }
-  const displayed = state.rows.map(item => pendingStatus.value[item.id] === undefined
+const filtered = computed(() => {
+  const status = enabledFilter.value;
+  if (status === null && !Object.keys(pendingStatus.value).length) return rows.value;
+  const displayed = rows.value.map(item => pendingStatus.value[item.id] === undefined
     ? item : { ...item, isEnabled: pendingStatus.value[item.id] });
-  if (enabledFilter.value !== null) {
-    for (const [id, item] of pendingItems) {
-      if ((item.parentId || undefined) === (tab.value === type.value ? parent.value?.id : undefined) && item.dictType === tab.value && pendingStatus.value[id] === enabledFilter.value && !displayed.some(row => row.id === id)) {
-        displayed.push({ ...item, isEnabled: pendingStatus.value[id] });
-      }
+  if (status === null) return displayed;
+  for (const [id, item] of pendingItems) {
+    if ((item.parentId || undefined) === parent.value?.id && pendingStatus.value[id] === status && !displayed.some(row => row.id === id)) {
+      displayed.push({ ...item, isEnabled: status });
     }
   }
-  return { ...tab, ...state, filtered: displayed.filter(item => statusFilter.value === '全部' || (statusFilter.value === '已启用' ? item.isEnabled === 1 : item.isEnabled === 0)) };
-}));
+  return displayed.filter(item => item.isEnabled === status);
+});
 // 其他写入可能改变当前行在筛选列表中的位置，此时原按钮坐标已失效。
 const removalIndex = computed(() => removal.value
-  ? categoryPages.value[categoryIndex.value]?.filtered.findIndex(item => item.id === removal.value?.item.id) ?? -1 : -1);
+  ? filtered.value.findIndex(item => item.id === removal.value?.item.id) : -1);
 watch([removal, removalIndex], ([target, index], [previous, previousIndex]) => {
   if (target && (index < 0 || (target === previous && index !== previousIndex))) dismissRemoval();
 });
@@ -203,7 +177,6 @@ async function refresh() {
   dismissRemoval();
   if (refreshing.value) return;
   refreshing.value = true;
-  categoryCache.value = {};
   try {
     await load();
   } finally {
@@ -211,6 +184,7 @@ async function refresh() {
   }
 }
 async function load() {
+  if (!type.value) return;
   const current = ++generation;
   const selectedType = type.value;
   const status = enabledFilter.value;
@@ -223,13 +197,13 @@ async function load() {
     const [options, result] = await scope.wait(Promise.all([
       fetchCategoryTypes(), fetchCategoryPage(1, selectedType, status, parent.value?.id),
     ]));
-    const swipe = pager.value?.waitForSwipe();
-    if (swipe) await scope.wait(swipe);
     if (current !== generation) return;
+    const option = options.find(item => item.value === selectedType);
+    if (!option) throw new Error('该分类暂不可用');
+    hierarchical.value = option.maxLevel === 2;
     applyPage(result, 1, status, true);
     offsetChanges.value = [...changesDuringLoad.values()].filter(change => change.status === null || status !== null).length;
     nextOverlapPage.value = 0;
-    types.value = options;
     loadedType.value = selectedType;
   } catch (e) {
     if (e.name !== 'PageInactiveError' && current === generation) error.value = e.message;
@@ -249,7 +223,7 @@ function applyPage(result, nextPage: number, status: number | null, replace = fa
   ended.value = result.items.length === 0;
 }
 async function loadMore(retry = false) {
-  if (!visible || loading.value || loadingMore.value || error.value || form.value || !hasMore.value || (moreError.value && !retry)) return;
+  if (!visible || !loadedType.value || loading.value || loadingMore.value || error.value || form.value || !hasMore.value || (moreError.value && !retry)) return;
   const current = generation, targetPage = page.value + 1, status = enabledFilter.value;
   const initialChanges = offsetChanges.value;
   let nextPage = nextOverlapPage.value || (initialChanges
@@ -281,7 +255,7 @@ async function loadMore(retry = false) {
   }
 }
 function open(item = null) {
-  if (pager.value?.ignoreClick() || (item && (pendingStatus.value[item.id] !== undefined || deleting.value[item.id]))) return;
+  if (item && (pendingStatus.value[item.id] !== undefined || deleting.value[item.id])) return;
   dismissRemoval();
   saved.value = false;
   formError.value = '';
@@ -301,7 +275,7 @@ function open(item = null) {
       };
 }
 async function save() {
-  if (saving.value || moving.value || loading.value) return;
+  if (!form.value || saving.value || moving.value || loading.value) return;
   if (missingRequired('recordCategory', form.value)) {
     formError.value = '请输入分类名称';
     return;
@@ -342,21 +316,14 @@ function applyRowChange(items: any[], item, status: number | null, filter: numbe
   }
 }
 function commitRowChange(dictType: string, item, status: number | null) {
-  if ((item.parentId || undefined) !== (type.value === dictType ? parent.value?.id : undefined)) return;
-  const current = type.value === dictType;
-  const cached = categoryCache.value[dictType];
-  const items = current ? rows.value : cached?.rows;
-  if (items) applyRowChange(items, item, status, enabledFilter.value);
-  if (current && (loading.value || loadingMore.value)) changesDuringLoad.set(item.id, { item, status });
-  const changesOffsets = status === null || enabledFilter.value !== null;
-  if (!changesOffsets) return;
-  if (current && loadedType.value === type.value && (hasMore.value || loadingMore.value)) {
+  if (type.value !== dictType || (item.parentId || undefined) !== parent.value?.id) return;
+  applyRowChange(rows.value, item, status, enabledFilter.value);
+  if (loading.value || loadingMore.value) changesDuringLoad.set(item.id, { item, status });
+  if (status !== null && enabledFilter.value === null) return;
+  if (loadedType.value === type.value && (hasMore.value || loadingMore.value)) {
     // 成员数量变动会移动后续页的偏移。下次触底从重叠页继续，保留已有行和滚动位置。
     offsetChanges.value++;
     nextOverlapPage.value = 0;
-  } else if (!current && cached && (cached.offsetChanges > 0 || hasMorePageItems(cached.page * categoryPageSize, cached.total, cached.ended))) {
-    cached.offsetChanges++;
-    cached.nextOverlapPage = 0;
   }
 }
 async function toggle(item, enabled: boolean) {
@@ -461,73 +428,70 @@ function cannotMove(offset: number) {
 }
 </script>
 <template>
-  <MobilePage :scroll-locked="true" :refresh-disabled="true" @click="dismissRemoval" @keydown.esc="dismissRemoval">
-    <view class="categories-page ui-page-body" :class="{ 'categories-page-dark': isDark }">
-      <PageHeader title="通用分类" back :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
+  <MobilePage hide-scrollbar reserve-for-floating-action :refreshing="refreshing"
+    @refresh="refresh" @reachbottom="loadMore()" @scroll="dismissRemoval" @click="dismissRemoval" @keydown.esc="dismissRemoval">
+    <template #header>
+      <PageHeader :title="title" local-title back :actions-min-width="spacing.controlMin" @back="back">
         <template #actions>
-          <FilterTrigger navigation label="筛选通用分类" :open="filtersOpen" :active="statusFilter !== '全部'"
+          <FilterTrigger navigation :label="'筛选' + title" :open="filtersOpen" :active="statusFilter !== '全部'"
             :description="'状态：' + statusFilter" @click="openFilters" />
         </template>
       </PageHeader>
-      <view class="ui-toolbar">
-        <CategoryTabs class="category-type-scroll" center-active :items="categoryTabs" :current="categoryIndex" variant="underline" label="分类类型" id-prefix="category-type" item-class="category-type-tab" :disabled="!!form || moving || saving" @change="selectType(categoryTabs[$event].value)" />
-      </view>
-      <CategoryPager ref="pager" track-swipe-end :items="categoryPages" :current="categoryIndex" reserve-for-floating-action :disabled="!!form || moving || saving" :refreshing="refreshing" tabs-selector=".category-type-scroll" @change="selectType(categoryPages[$event].value)" @refresh="refresh" @reachbottom="loadMore()" @scroll="dismissRemoval"><template #default="{ item: categoryPage, active }">
-      <view class="category-list" :class="{ 'category-page-active': active }">
-        <MobileButton v-if="active && parent" :label="'‹ 一级分类 / ' + parent.dictLabel" variant="ghost" @click="openLevel()" />
-        <PageState :loading="categoryPage.loading || (!categoryPage.loaded && !categoryPage.error)" :has-content="categoryPage.loaded" :error="categoryPage.error" :empty="!categoryPage.filtered.length" empty-text="暂无符合条件的分类" @retry="load()">
-          <template #refreshing>
-            <view v-if="!refreshing" class="category-update-progress" role="status" aria-label="正在更新分类">
-              <view class="category-update-runner" :class="{ 'category-update-runner-dark': isDark }" />
+    </template>
+    <view class="categories-page ui-page-body" :class="{ 'categories-page-dark': isDark }">
+      <MobileButton v-if="parent" :label="'‹ 一级分类 / ' + parent.dictLabel" variant="ghost" @click="openLevel()" />
+      <PageState :content-key="parent?.id || 'root'" :loading="loading || (!loadedType && !error)" :has-content="!!loadedType" :error="error" :empty="!filtered.length" empty-text="暂无符合条件的分类" @retry="load()">
+        <template #refreshing>
+          <view v-if="!refreshing" class="category-update-progress" role="status" aria-label="正在更新分类">
+            <view class="category-update-runner" :class="{ 'category-update-runner-dark': isDark }" />
+          </view>
+        </template>
+        <template #loading>
+          <view v-if="!loadedType" class="category-loading" role="status" aria-label="正在加载分类" aria-live="polite">
+            <!-- 使用明确的循环变量名，避免与微信编译器生成的主题字段重名。 -->
+            <view v-for="skeletonRowIndex in 5" :key="skeletonRowIndex" class="category-row category-row-skeleton" :class="themeClass('category-row')" aria-hidden="true">
+              <view class="category-placeholder category-placeholder-icon" :class="themeClass('category-placeholder')" />
+              <view class="category-copy">
+                <view class="category-placeholder category-placeholder-name" :class="themeClass('category-placeholder')" />
+              </view>
+              <view class="category-actions">
+                <view v-for="skeletonActionIndex in 3" :key="skeletonActionIndex" class="category-placeholder-action">
+                  <view class="category-placeholder category-placeholder-icon" :class="themeClass('category-placeholder')" />
+                </view>
+              </view>
             </view>
-          </template>
-          <template #loading>
-            <view v-if="!categoryPage.loaded" class="category-loading" role="status" aria-label="正在加载分类" aria-live="polite">
-              <!-- 使用明确的循环变量名，避免与微信编译器生成的主题字段重名。 -->
-              <view v-for="skeletonRowIndex in 5" :key="skeletonRowIndex" class="category-row category-row-skeleton" :class="themeClass('category-row')" aria-hidden="true">
-                <view class="category-placeholder category-placeholder-icon" :class="themeClass('category-placeholder')" />
+          </view>
+        </template>
+        <PagerRows v-if="filtered.length" :items="filtered" :batch-size="12">
+          <template #default="{ rows: visibleRows }">
+            <view class="category-rows">
+              <view v-for="item in visibleRows" :key="item.id" class="category-row" :class="{ 'category-row-dark': isDark }">
+                <CategoryIcon optional :icon="item.icon" :color="item.color" />
                 <view class="category-copy">
-                  <view class="category-placeholder category-placeholder-name" :class="themeClass('category-placeholder')" />
+                  <text class="category-name" :class="{ 'category-name-dark': isDark }">{{ item.dictLabel }}</text>
+                  <text v-if="item.isReadonly === 1" class="secondary" :class="{ 'record-secondary-dark': isDark }">只读分类</text>
                 </view>
                 <view class="category-actions">
-                  <view v-for="skeletonActionIndex in 3" :key="skeletonActionIndex" class="category-placeholder-action">
-                    <view class="category-placeholder category-placeholder-icon" :class="themeClass('category-placeholder')" />
+                  <MobileButton v-if="hierarchical && !item.parentId" label="子分类" variant="ghost" @click="openLevel(item)" />
+                  <MobileSwitch :checked="item.isEnabled === 1" :disabled="moving || !loadedType || deleting[item.id]"
+                    :readonly="pendingStatus[item.id] !== undefined" :aria-label="'启用分类：' + item.dictLabel"
+                    @change="toggle(item, $event.detail.value)" />
+                  <MobileButton label="编辑分类" icon="aio:edit-square" variant="ghost"
+                    :interaction-locked="pendingStatus[item.id] !== undefined"
+                    :disabled="item.isReadonly === 1 || moving || !loadedType || deleting[item.id]" @click="open(item)" />
+                  <view :id="'category-delete-' + item.id" @click.stop>
+                    <MobileButton :label="(isPreset(item) ? '停用分类：' : '删除分类：') + item.dictLabel" icon="ant-design:delete-outlined" variant="ghost"
+                      :interaction-locked="pendingStatus[item.id] !== undefined"
+                      :loading="deleting[item.id]" :disabled="moving || !loadedType" @click="askRemoval(item)" />
                   </view>
                 </view>
               </view>
             </view>
           </template>
-          <PagerRows v-if="categoryPage.filtered.length" :items="categoryPage.filtered" :batch-size="12">
-            <template #default="{ rows: visibleRows }">
-              <view class="category-rows">
-                <view v-for="item in visibleRows" :key="item.id" class="category-row" :class="{ 'category-row-dark': isDark }">
-                  <CategoryIcon optional :icon="item.icon" :color="item.color" />
-                  <view class="category-copy">
-                    <text class="category-name" :class="{ 'category-name-dark': isDark }">{{ item.dictLabel }}</text>
-                    <text v-if="item.isReadonly === 1" class="secondary" :class="{ 'record-secondary-dark': isDark }">只读分类</text>
-                  </view>
-                  <view class="category-actions">
-                    <MobileButton v-if="categoryPage.maxLevel === 2 && !item.parentId" label="子分类" variant="ghost" @click="openLevel(item)" />
-                    <MobileSwitch :checked="item.isEnabled === 1" :disabled="moving || !categoryPage.loaded || deleting[item.id]"
-                      :readonly="pendingStatus[item.id] !== undefined" :aria-label="'启用分类：' + item.dictLabel"
-                      @change="toggle(item, $event.detail.value)" />
-                    <MobileButton label="编辑分类" icon="aio:edit-square" variant="ghost"
-                      :interaction-locked="pendingStatus[item.id] !== undefined"
-                      :disabled="item.isReadonly === 1 || moving || !categoryPage.loaded || deleting[item.id]" @click="open(item)" />
-                    <view :id="'category-delete-' + item.id" @click.stop>
-                      <MobileButton :label="(isPreset(item) ? '停用分类：' : '删除分类：') + item.dictLabel" icon="ant-design:delete-outlined" variant="ghost"
-                        :interaction-locked="pendingStatus[item.id] !== undefined"
-                        :loading="deleting[item.id]" :disabled="moving || !categoryPage.loaded" @click="askRemoval(item)" />
-                    </view>
-                  </view>
-                </view>
-              </view>
-            </template>
-          </PagerRows>
-          <LoadMore v-if="active && categoryPage.loaded" :has-more="categoryPage.hasMore" :loading="categoryPage.loadingMore"
-            :error="categoryPage.moreError" @load="loadMore(true)" />
-        </PageState>
-      </view></template></CategoryPager>
+        </PagerRows>
+        <LoadMore v-if="!!loadedType" :has-more="hasMore" :loading="loadingMore"
+          :error="moreError" @load="loadMore(true)" />
+      </PageState>
     </view>
     <template #fixed>
       <ConfirmAction v-if="removal" :key="removal.item.id" :anchor="removal.anchor"
@@ -562,7 +526,7 @@ function cannotMove(offset: number) {
             label="取消"
             variant="quiet"
             :disabled="saving || moving"
-            @click="modalMotion0?.close()" /><MobileButton
+            @click="modalMotion0?.close()" /><MobileButton prevent-repeat
             :label="saved ? '重新读取' : '保存'"
             :loading="saving"
             :disabled="moving || loading"
@@ -585,13 +549,6 @@ function cannotMove(offset: number) {
 .categories-page-dark {
   color: #eeeeef;
 }
-.category-type-scroll {
-  flex: 1;
-  min-width: 0;
-  min-height: $space-controlMin;
-  white-space: nowrap;
-}
-
 // 更新进度放在列表上方已有的间距内，不覆盖分类操作，也不改变内容高度。
 .category-update-progress { position: absolute; top: -$space-inline; left: 0; right: 0; height: $space-micro; overflow: hidden; pointer-events: none; }
 .category-update-runner { width: 30%; height: 100%; background-color: #7198df; border-radius: $space-micro; animation: category-update-slide 1.35s ease-in-out infinite; }

@@ -264,7 +264,7 @@ test('a failed GitHub section can retry while another section is still pending',
 test('all asynchronous business pages expose loading placeholders', async ({ context }, info) => {
   test.setTimeout(120000);
   await context.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'loading-fixture'));
-  const routes = ['home/index', 'life/index', 'time/dashboard', 'time/edit', 'profile-settings/bindings', 'profile-settings/preferences?section=menus', 'profile-settings/security', 'profile-settings/notifications', 'categories/index', 'admin/index', 'admin/directory', 'finance/index', 'finance/cards', 'finance/income', 'finance/expense', 'finance/import', 'goods/devices', 'member/index', 'mcp/index', 'messages/index', 'coding/csdn', 'coding/leetcode', 'tasks/todo', 'records/notes', 'records/feedback', 'records/anniversary', 'records/milestones', 'records/honor', 'records/activity', 'records/exercise', 'records/categories', 'records/video', 'records/weread', 'relationship/index', 'personality/mbti', 'personality/cbti', 'vault/index'];
+  const routes = ['home/index', 'life/index', 'time/dashboard', 'time/edit', 'profile-settings/bindings', 'profile-settings/preferences?section=menus', 'profile-settings/security', 'profile-settings/notifications', 'categories/index', 'admin/index', 'admin/directory', 'finance/index', 'finance/cards', 'finance/income', 'finance/expense', 'finance/import', 'goods/devices', 'member/index', 'mcp/index', 'messages/index', 'coding/csdn', 'coding/leetcode', 'tasks/todo', 'records/notes', 'records/feedback', 'records/anniversary', 'records/milestones', 'records/honor', 'records/activity', 'records/exercise', 'records/categories?dictType=exercise_type', 'records/video', 'records/weread', 'relationship/index', 'personality/mbti', 'personality/cbti', 'vault/index'];
   const loadingSelectors = {
     'home/index': '.home-list-skeleton',
     'time/edit': '[role="status"][aria-label="正在加载时迹详情"]',
@@ -281,7 +281,7 @@ test('all asynchronous business pages expose loading placeholders', async ({ con
     'records/notes': '[role="status"][aria-label="正在加载闪念"]',
     'records/honor': '[role="status"][aria-label="正在加载荣誉"] .honor-skeleton',
     'records/exercise': '[role="status"][aria-label="正在加载运动记录"] .preview-row',
-    'records/categories': '.category-placeholder',
+    'records/categories?dictType=exercise_type': '.category-placeholder',
     'records/video': '.video-skeleton-line',
     'records/weread': '[role="status"][aria-label="正在加载微信读书"]',
     'relationship/index': '[role="status"][aria-label="正在加载关系图谱"]',

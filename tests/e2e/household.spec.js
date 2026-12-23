@@ -302,11 +302,11 @@ for (const admin of [false, true]) {
       ['POST ' + path]:req=>{writes.push(req.postDataJSON());return ok(true)},
     })
     await page.setViewportSize({width:390,height:844})
-    await page.goto(admin?'/#/pages/admin/index?kind=user-dict':'/#/pages/records/categories')
+    await page.goto(admin?'/#/pages/admin/index?kind=user-dict':'/#/pages/records/categories?dictType=household_type')
     if (admin) await expect(page.getByText('暂无字典')).toBeVisible()
     await waitForMotion(page)
     if (admin) await page.getByLabel('生活用品类型',{exact:true}).click()
-    else await page.getByText('生活用品类型',{exact:true}).click()
+    else await expect(page.locator('.navigation-title')).toHaveText('生活用品分类')
     await button(page,admin?'管理口腔护理子分类':'子分类').click()
     await expect(page.getByText('牙膏',{exact:true})).toBeVisible()
     await page.screenshot({path:'artifacts/household/'+(admin?'admin':'user')+'.png'})

@@ -367,7 +367,7 @@
         {
           "path": "categories",
           "style": {
-            "navigationBarTitleText": "通用分类"
+            "navigationBarTitleText": "分类管理"
           }
         },
         {

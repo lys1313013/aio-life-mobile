@@ -443,6 +443,10 @@ test('衣物类型包含后页分类，横滑切换时保留各页列表和滚�
   await expect(types.getByRole('button')).toHaveText(['全部', '衬衫', '羽绒服']);
   await types.getByRole('button', { name: '羽绒服' }).click();
   await expect(titles).toHaveText(['短羽绒服']);
+  const trigger = page.getByRole('button', { name: '筛选', exact: true });
+  await expect(trigger).toBeVisible();
+  await expect(trigger).not.toHaveAccessibleDescription('已启用筛选');
+  await expect(trigger.locator('.filter-trigger-dot')).toHaveCount(0);
   await expect(summary).toHaveText(['¥ 200', '1']);
   await expect(titles.first()).toBeInViewport({ ratio: 1 });
   const pager = page.locator('.wardrobe-pager');

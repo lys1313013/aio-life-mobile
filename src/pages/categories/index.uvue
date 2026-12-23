@@ -242,7 +242,7 @@ function edit(row = null, parentId = '') {
   opened.value = true;
 }
 async function save() {
-  if (saving.value || (original.value && rowWriting(original.value.id))) return;
+  if (!opened.value || saving.value || (original.value && rowWriting(original.value.id))) return;
   saving.value = true;
   editorError.value = '';
   const token = session.token;
@@ -568,7 +568,7 @@ function privateCategory(row) {
           <MobileButton label="下移分类" icon="ant-design:arrow-down-outlined" variant="quiet" :disabled="!!sorting.length || saving" @click="move(original, 1)" />
         </template>
         <MobileButton label="取消" variant="quiet" :disabled="saving" @click="modalMotion0?.close()" />
-        <MobileButton label="保存" :interaction-locked="original && rowWriting(original.id)" :loading="saving" @click="save" />
+        <MobileButton prevent-repeat label="保存" :interaction-locked="original && rowWriting(original.id)" :loading="saving" @click="save" />
       </FormActions></template>
     </AdaptiveModal></ModalMotion>
     <ModalMotion><AdaptiveModal v-if="opened && iconPickerOpen" label="选择分类图标" show-close :max-width="520" :content-key="iconSearch" @close="iconPickerOpen = false">

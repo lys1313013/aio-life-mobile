@@ -58,7 +58,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await waitForMotion(page);
     await page.screenshot({ path: testInfo.outputPath('exercise.png') });
 
-    await page.goto('/#/pages/records/categories');
+    await page.goto('/#/pages/records/categories?dictType=exercise_type');
     await loadedImages(page.locator('.category-row > .category-icon .category-icon-image img'), categories.length);
     await expect(page.locator('.category-row .category-icon-dot')).toHaveCount(0);
     for (const [label, icon] of [['爬坡', 'svg:uphill-walk'], ['登山', 'mdi:hiking']]) {

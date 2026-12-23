@@ -1,5 +1,12 @@
 const { test, expect } = require('./support/test');
+const { pullDown } = require('./gestures');
+const { detail } = require('../../src/styles/spacing.json');
 const ok = data => ({ json: { code: 0, message: null, data } });
+const dictionaries = [
+  ['exercise_type', '运动分类', '运动类型'], ['exp_type', '支出分类', '支出类型'],
+  ['income_type', '收入分类', '收入类型'], ['pay_type', '支付方式', '支付类型'],
+  ['device_type', '设备分类', '设备类型'], ['household_type', '生活用品分类', '生活用品类型'],
+];
 const general = { id: '1508', name: 'exerciseCategoryConfig', path: '/my-hub/exercise/category-config', meta: { visibleClients: 3, title: '通用分类', icon: 'lucide:settings-2' } };
 const personal = { id: '1303', name: 'CategoryConfig', path: '/time/my-categories', meta: { visibleClients: 3, title: '时迹分类', icon: 'mdi:tag-multiple-outline' } };
 const administrator = { id: '1304', name: 'TimeTrackerCategoryAdmin', path: '/time/category-admin', meta: { visibleClients: 3, title: '时迹分类', icon: 'mdi:tag-multiple-outline' } };
@@ -22,15 +29,18 @@ async function setup(page, apiMock, admin = true, menuHandler) {
     'GET /api/quick-nav/my': ok([]),
     'GET /api/quick-nav/candidates': ok([general, personal, tracker, ...(admin ? [administrator] : [])].map(row => ({ menuId: row.id, path: row.path, title: row.meta.title }))),
     'GET /api/menu/preferences': ok({ menus: menus(admin).map(group => ({ id: group.id, title: group.meta.title, children: group.children.map(row => ({ id: row.id, title: row.meta.title, children: [] })) })), hiddenMenuIds: [] }),
-    'GET /api/userDictType/dictTypeEnum': ok([{ value: 'exercise_type', label: '运动分类' }]),
-    'GET /api/userDictData/query': ok({ items: [{ id: '11', dictLabel: '模拟通用分类', dictType: 'exercise_type', isEnabled: 1, sortOrder: 0 }], total: 1 }),
+    'GET /api/userDictType/dictTypeEnum': ok(dictionaries.map(([value, , label]) => ({ value, label, maxLevel: value === 'household_type' ? 2 : 1 }))),
+    'GET /api/userDictData/query': request => {
+      const dictType = new URL(request.url()).searchParams.get('dictType');
+      return ok({ items: [{ id: '11', dictLabel: '模拟' + dictType, dictType, isEnabled: 1, sortOrder: 0 }], total: 1 });
+    },
     'GET /api/timeTrackerCategory/list': ok([{ id: '12', parentId: '0', name: '模拟个人时迹分类', userId: '9223372036854775807', isEnabled: 1 }]),
     'GET /api/timeTrackerCategory/hidden': ok([]),
     'GET /api/timeTrackerCategory/admin/list': ok([{ id: '13', parentId: '0', name: '模拟公共时迹分类', preset: true, isEnabled: 1 }]),
   });
 }
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
-  test(`无衣橱权限时分类管理保留通用和时迹入口 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+  test(`无衣橱权限时按业务分组，六类字典直接进入对应列表 ${width} ${theme}`, async ({ page, apiMock }, info) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
     await setup(page, apiMock, false);
@@ -38,13 +48,20 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.getByRole('button', { name: '分类管理', exact: true }).click();
     await expect(page).toHaveURL(/pages\/categories\/directory/);
     const entries = page.locator('.directory-row[role="button"]');
-    await expect(entries).toHaveText(['通用分类', '时迹分类']);
+    await expect(page.locator('.directory-heading')).toHaveText(['日常记录', '财务', '物品']);
+    await expect(entries).toHaveText(['时迹分类', ...dictionaries.map(([, name]) => name)]);
     await expect(page.locator('html')).not.toHaveClass(/aio-page-motion/);
     await page.screenshot({ path: info.outputPath('category-directory.png') });
-    await page.getByRole('button', { name: '通用分类', exact: true }).click();
-    await expect(page.getByText('模拟通用分类', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: '编辑分类', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: '返回', exact: true }).click();
+    for (const [type, name] of dictionaries) {
+      await page.getByRole('button', { name, exact: true }).click();
+      await expect(page).toHaveURL('/#/pages/records/categories?dictType=' + type);
+      await expect(page.locator('.navigation-title:visible')).toHaveText(name);
+      await expect(page.locator('.category-type-tab')).toHaveCount(0);
+      await expect(page.getByText('模拟' + type, { exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: '编辑分类', exact: true })).toBeVisible();
+      await page.getByRole('button', { name: '返回', exact: true }).click();
+      await expect(page).toHaveURL('/#/pages/categories/directory');
+    }
     await page.getByRole('button', { name: '时迹分类', exact: true }).click();
     await expect(page.getByRole('button', { name: '编辑分类：模拟个人时迹分类', exact: true })).toBeVisible();
   });
@@ -68,3 +85,75 @@ test('分类目录加载失败可重试且无授权菜单不补入口', async ({
   await expect(page.getByText('暂无可用分类', { exact: true })).toBeVisible();
   await expect(page.locator('.directory-row[role="button"]')).toHaveCount(0);
 });
+
+test('仅授权时迹时隐藏其他分组，无效分类链接回到目录', async ({ page, apiMock }) => {
+  await setup(page, apiMock, false, ok([personal]));
+  await page.goto('/#/pages/records/categories?dictType=unknown');
+  await expect(page).toHaveURL('/#/pages/categories/directory');
+  await expect(page.locator('.directory-heading')).toHaveText(['日常记录']);
+  await expect(page.locator('.directory-row[role="button"]')).toHaveText(['时迹分类']);
+});
+
+for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
+  test(`分类详情下拉失败保留内容，末行避让新增按钮 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+    const items = Array.from({ length: 18 }, (_, index) => ({
+      id: String(41 + index), dictType: 'device_type', dictLabel: '模拟分类 ' + (index + 1),
+      dictValue: 'mock-' + index, isEnabled: 1, sortOrder: index, color: '#3478f6',
+    }));
+    let release, reads = 0;
+    let pending = new Promise(resolve => { release = resolve; });
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+    await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'category-detail-fixture'));
+    apiMock({
+      'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: [] }),
+      'GET /api/auth/secondary-lock/menus': ok([]),
+      'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+      'GET /api/userDictType/dictTypeEnum': ok([{ value: 'device_type', label: '设备类型', maxLevel: 1 }]),
+      'GET /api/userDictData/query': async () => {
+        const attempt = ++reads;
+        await pending;
+        return attempt === 2 ? { json: { code: 1, message: '模拟加载失败' } } : ok({ items, total: items.length });
+      },
+    });
+    try {
+      await page.goto('/#/pages/records/categories?dictType=device_type');
+      const list = page.locator('.categories-page');
+      const rows = list.locator('.category-row:not(.category-row-skeleton)');
+      await expect(list.locator('.page-state-placeholder')).toBeVisible();
+      await expect(page.locator('.mobile-page-scroll .uni-scroll-view-scrollbar-hidden').first()).toHaveCSS('scrollbar-width', 'none');
+      await page.screenshot({ path: info.outputPath('loading.png') });
+      release();
+      await expect(rows).toHaveCount(18);
+      const height = (await list.boundingBox()).height;
+      pending = new Promise(resolve => { release = resolve; });
+      await pullDown(page, '.mobile-page-scroll');
+      await expect(list.locator('.page-state')).toHaveAttribute('aria-busy', 'true');
+      await expect(list.locator('.page-state-placeholder')).toHaveCount(0);
+      expect((await list.boundingBox()).height).toBeCloseTo(height, 0);
+      release();
+      await expect(list.getByRole('alert')).toHaveAccessibleName(/模拟加载失败/);
+      await expect(rows).toHaveCount(18);
+      const retry = list.getByRole('button', { name: '重试', exact: true });
+      await retry.scrollIntoViewIfNeeded();
+      await expect(page.locator('.page-navigation')).toBeInViewport();
+      await retry.click();
+      await expect(list.getByRole('alert')).toHaveCount(0);
+      await expect(list.locator('.page-state')).toHaveAttribute('aria-busy', 'false');
+      expect(reads).toBe(3);
+      const add = page.getByRole('button', { name: '新增分类', exact: true });
+      const gap = async () => {
+        const [rowBox, addBox] = await Promise.all([rows.last().boundingBox(), add.boundingBox()]);
+        return addBox.y - rowBox.y - rowBox.height;
+      };
+      await expect.poll(gap).toBeLessThan(0);
+      await page.mouse.move(width / 2, 450);
+      await page.mouse.wheel(0, 10000);
+      await expect.poll(async () => Math.abs(await gap() - detail)).toBeLessThan(1);
+      await page.screenshot({ path: info.outputPath('list-bottom.png') });
+      await rows.last().getByRole('button', { name: '编辑分类', exact: true }).click();
+      await expect(page.getByRole('dialog', { name: '编辑分类' })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    } finally { release(); }
+  });
+}

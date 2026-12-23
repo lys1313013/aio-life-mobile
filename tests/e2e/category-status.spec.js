@@ -18,6 +18,7 @@ function gate() {
 async function open(page, apiMock, handlers) {
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'category-status-fixture'));
   apiMock({
+    'GET /api/menu/all': ok([{ id: '1508', path: '/my-hub/exercise/category-config', meta: { title: '通用分类' } }]),
     'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: ['user'] }),
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
@@ -28,7 +29,7 @@ async function open(page, apiMock, handlers) {
     },
     ...handlers,
   });
-  await page.goto('/#/pages/records/categories');
+  await page.goto('/#/pages/records/categories?dictType=exercise_type');
   await expect(toggle(page, '散步')).toBeChecked();
   await expect(page.locator('html')).not.toHaveClass(/aio-page-motion/);
   await expect(toggle(page, '散步')).toBeInViewport({ ratio: 1 });
@@ -42,20 +43,22 @@ test('通用分类按字典推荐常用图标，搜索支持中文名称和完�
     ['device_type', '设备类型', 'svg:device-smartphone', '手机'],
     ['exp_type', '支出类型', 'mdi:food', '餐饮'],
     ['income_type', '收入类型', 'mdi:briefcase', '工资'],
-    ['pay_type', '支付方式', 'mdi:cash', '现金'],
-    ['sample_type', '其他类型', 'mdi:tag', '标签'],
+    ['pay_type', '支付类型', 'mdi:cash', '现金'],
+    ['household_type', '生活用品类型', 'mdi:tag', '标签'],
   ];
   await open(page, apiMock, {
-    'GET /api/userDictType/dictTypeEnum': ok(cases.map(([value, label]) => ({ value, label }))),
+    'GET /api/userDictType/dictTypeEnum': ok(cases.map(([value, label]) => ({ value, label, maxLevel: value === 'household_type' ? 2 : 1 }))),
     'GET /api/userDictData/query': request => {
       const dictType = new URL(request.url()).searchParams.get('dictType');
       const items = dictType === 'exercise_type' ? exercise : [{ ...device, dictType, dictLabel: dictType }];
       return ok({ items, total: items.length });
     },
   });
-  for (const [type, title, icon, label] of cases) {
+  for (const [type, , icon, label] of cases) {
     if (type !== 'exercise_type') {
-      await page.getByRole('button', { name: title, exact: true }).click();
+      await page.getByRole('button', { name: '返回', exact: true }).click();
+      const titles = { device_type: '设备分类', exp_type: '支出分类', income_type: '收入分类', pay_type: '支付方式', household_type: '生活用品分类' };
+      await page.getByRole('button', { name: titles[type], exact: true }).click();
       await expect(toggle(page, type)).toBeChecked();
     }
     await page.getByRole('button', { name: '新增分类', exact: true }).click();
@@ -134,9 +137,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(run).not.toBeChecked();
       await expect.poll(() => writes).toEqual(exercise.slice(0, 2).map(item => ({ id: item.id, isEnabled: 0 })));
       await expect(page.locator('.mobile-switch-spinner')).toHaveCount(0);
-      const pager = page.locator('.category-pager');
-      const active = page.locator('.category-pager-active');
-      await expect.poll(async () => Math.abs((await active.boundingBox()).x - (await pager.boundingBox()).x)).toBeLessThan(1);
+      const active = page.locator('.categories-page');
+      await expect(active).toBeInViewport();
       await active.evaluate(pane => Promise.all(pane.getAnimations({ subtree: true })
         .filter(animation => animation.effect?.getTiming().iterations !== Infinity)
         .map(animation => animation.finished.catch(() => {}))));
@@ -147,16 +149,12 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(editor).toBeVisible();
       await editor.getByRole('button', { name: '取消' }).click();
       await expect(editor).toHaveCount(0);
-      await page.getByRole('button', { name: '设备类型', exact: true }).click();
-      await expect(toggle(page, '模拟设备')).toBeChecked();
+      await expect(walk).toHaveAttribute('aria-readonly', 'true');
       const saved = page.waitForResponse(res => res.request().method() === 'PUT' && res.request().postDataJSON().id === exercise[1].id);
       second.release();
       await saved;
-      await page.getByRole('button', { name: '运动类型', exact: true }).click();
       await expect(run).toHaveAttribute('aria-readonly', 'false');
       await expect(run).not.toBeChecked();
-      // 切回运动类型时先等 swiper 归位，再比对同一位置的像素。
-      await expect.poll(async () => Math.abs((await active.boundingBox()).x - (await pager.boundingBox()).x)).toBeLessThan(1);
       first.release();
       await expect(page.getByText('散步：模拟保存失败', { exact: true })).toBeVisible();
       await expect(walk).toBeChecked();
@@ -171,6 +169,26 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     } finally { first.release(); second.release(); }
   });
 }
+
+test('返回目录切换分类时，上一类延迟写入不覆盖新列表', async ({ page, apiMock }) => {
+  const pending = gate();
+  await open(page, apiMock, {
+    'PUT /api/userDictData': async () => { await pending.promise; return ok(true); },
+  });
+  try {
+    const started = page.waitForRequest(req => req.method() === 'PUT' && req.url().endsWith('/userDictData'));
+    await toggle(page, '散步').click();
+    await started;
+    await page.getByRole('button', { name: '返回', exact: true }).click();
+    await page.getByRole('button', { name: '设备分类', exact: true }).click();
+    await expect(toggle(page, '模拟设备')).toBeChecked();
+    const saved = page.waitForResponse(res => res.request().method() === 'PUT');
+    pending.release();
+    await saved;
+    await expect(page.locator('.categories-page .category-name')).toHaveText(['模拟设备']);
+    await expect(toggle(page, '模拟设备')).toBeChecked();
+  } finally { pending.release(); }
+});
 
 test('状态筛选立即生效，失败回到原位，旧刷新保留已确认的状态', async ({ page, apiMock }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -197,7 +215,7 @@ test('状态筛选立即生效，失败回到原位，旧刷新保留已确认�
     },
   });
   try {
-    const trigger = page.locator('.page-navigation').getByRole('button', { name: '筛选通用分类', exact: true });
+    const trigger = page.locator('.page-navigation').getByRole('button', { name: '筛选运动分类', exact: true });
     const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
     await trigger.click();
     await sheet.locator('uni-picker[aria-label="状态"]').click();
@@ -206,15 +224,15 @@ test('状态筛选立即生效，失败回到原位，旧刷新保留已确认�
     await sheet.getByRole('button', { name: '确定', exact: true }).click();
     await expect(sheet).toBeHidden();
     await expect(trigger).toHaveAccessibleDescription('状态：已启用');
-    await expect(page.locator('.category-pager-active .page-state')).toHaveAttribute('aria-busy', 'false');
-    const names = page.locator('.category-pager-active .category-name');
+    await expect(page.locator('.categories-page .page-state')).toHaveAttribute('aria-busy', 'false');
+    const names = page.locator('.categories-page .category-name');
     await toggle(page, '散步').click();
     await expect(names).toHaveText(['跑步', '平板支撑']);
     failed.release();
     await expect(names).toHaveText(['散步', '跑步', '平板支撑']);
     await toggle(page, '散步').click();
     await expect(names).toHaveText(['跑步', '平板支撑']);
-    const list = page.locator('.category-pager');
+    const list = page.locator('.mobile-page-scroll').filter({ has: page.locator('.categories-page') });
     const bounds = await list.boundingBox();
     const x = bounds.x + bounds.width / 2, y = bounds.y + 40;
     const touch = await page.context().newCDPSession(page);
@@ -231,7 +249,7 @@ test('状态筛选立即生效，失败回到原位，旧刷新保留已确认�
     saved.release();
     await confirmed;
     refreshed.release();
-    await expect(page.locator('.category-pager-active .page-state')).toHaveAttribute('aria-busy', 'false');
+    await expect(page.locator('.categories-page .page-state')).toHaveAttribute('aria-busy', 'false');
     await expect(names).toHaveText(['跑步', '平板支撑']);
     await trigger.click();
     await sheet.getByRole('button', { name: '重置', exact: true }).click();
@@ -273,8 +291,8 @@ test('通用分类触底分页，失败只重试该页，删除后保留已加�
         return ok(true);
       },
     });
-    const list = page.locator('.category-pager-active .category-row');
-    const scroller = page.locator('.category-pager-scroll').filter({ has: page.locator('.category-pager-active') })
+    const list = page.locator('.categories-page .category-row');
+    const scroller = page.locator('.mobile-page-scroll').filter({ has: page.locator('.categories-page') })
       .locator('.uni-scroll-view[style]').first();
     const scroll = async (distance) => {
       // H5 scrolltolower 对同一滚动容器有 200ms 节流，推进浏览器时间后再发出真实滚轮动作。
@@ -417,7 +435,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
         && Math.abs(button.x - panel.x - panel.width) <= 5;
     }).toBe(true);
     await page.screenshot({ path: info.outputPath('category-confirm.png') });
-    await page.getByText('通用分类', { exact: true }).click();
+    await page.getByText('运动分类', { exact: true }).filter({ visible: true }).click();
     await expect(dialogs).toHaveCount(0);
     await second.click();
     await expect(dialogs).toBeVisible();
@@ -433,9 +451,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await last.click();
     await expect(dialogs).toHaveAccessibleName('删除模拟分类17');
     await expect(dialogs).toBeInViewport({ ratio: 1 });
-    await page.getByRole('button', { name: '设备类型', exact: true }).click();
+    await page.getByRole('button', { name: '返回', exact: true }).click();
+    await page.getByRole('button', { name: '设备分类', exact: true }).click();
     await expect(toggle(page, '模拟设备')).toBeChecked();
     await expect(dialogs).toHaveCount(0);
-    await expect(page.getByRole('button', { name: '设备类型', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.navigation-title:visible')).toHaveText('设备分类');
   });
 }

@@ -9,7 +9,10 @@ const tree = [
   ['外套', 'jacket', '夹克', '大衣', '羽绒服'], ['套装', null, '连衣裙'], ['家居服', null, '睡衣'],
 ].map(([name, icon, ...names], i) => ({
   id: String(i + 1), name, icon, preset: true, parentId: null,
-  children: names.map((name, j) => ({ id: String(100 + i * 10 + j), name, parentId: String(i + 1), preset: true })),
+  children: names.map((label, j) => ({
+    id: String(100 + i * 10 + j), name: label, parentId: String(i + 1), preset: true,
+    icon: name === '上衣' ? 'shirt' : null,
+  })),
 }));
 tree[2].children.push({ id: '9223372036854775806', name: child, parentId: '3', preset: false });
 tree.push({ id: '8', name: '周末通勤', icon: 'mdi:tshirt-crew', preset: false, children: [] });
@@ -59,7 +62,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await page.goto('/#/pages/profile/index');
       await button(page, '分类管理').click();
       const entries = page.locator('.directory-row[role="button"]');
-      await expect(entries).toHaveText(['通用分类', '时迹分类', '衣橱分类']);
+      await expect(entries).toHaveText(['时迹分类', '运动分类', '支出分类', '收入分类', '支付方式', '设备分类', '生活用品分类', '衣橱分类']);
       await shot('directory');
       await button(page, '衣橱分类').click();
       await expect(page).toHaveURL(route);
@@ -72,6 +75,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await shot('list');
       expect(Math.abs(await height() - initial)).toBeLessThan(initial * 0.3);
       const first = grid.getByRole('group', { name: '上衣' });
+      const heading = first.locator('.category-head .garment img');
+      await expect.poll(() => heading.evaluate(node => node.naturalWidth)).toBeGreaterThan(0);
+      const topImage = await heading.getAttribute('src');
+      await expect(grid.getByRole('group', { name: '周末通勤' }).locator('.garment')).toHaveCount(0);
       await expect(first.locator('.category-child')).toHaveText(['T恤', '衬衫', '卫衣']);
       await expect(first.getByRole('button', { name: /^(编辑|删除)分类/ })).toHaveCount(0);
       await expect(button(first, '查看分类上衣')).toBeVisible();
@@ -85,6 +92,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(detail).toContainText('上衣');
       await expect(detail).toContainText('衬衫');
       await expect(detail).toContainText('系统预设');
+      await expect(detail.locator('.parent-preview img')).toHaveAttribute('src', topImage);
+      const shirtImage = await detail.locator('.garment img').getAttribute('src');
       await expect(detail.getByText('排序', { exact: true })).toBeVisible();
       await expect(button(detail, '保存')).toHaveCount(0);
       await shot('detail');
@@ -95,6 +104,13 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(toggle).toHaveAttribute('aria-expanded', 'true');
       await expect(page).toHaveURL(route);
       await expect(first.locator('.child-name')).toHaveText(['T恤', '衬衫', '卫衣']);
+      const childRows = first.locator('.subcategory-row');
+      const garments = childRows.locator('.garment img');
+      await expect(garments).toHaveCount(3);
+      await expect.poll(() => garments.evaluateAll(images =>
+        new Set(images.filter(image => image.naturalWidth > 0).map(image => image.src)).size
+      )).toBe(3);
+      await expect(childRows.filter({ hasText: '衬衫' }).locator('.garment img')).toHaveAttribute('src', shirtImage);
       await expect(first.locator('.category-child')).toHaveCount(0);
       const bottom = grid.getByRole('group', { name: '下装' });
       const expandedBox = await first.boundingBox();
@@ -111,6 +127,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await button(first, '为上衣新增子分类').click();
       const dialog = page.getByRole('dialog', { name: '衣橱分类编辑' });
       await expect(button(dialog, '选择父分类')).toHaveText('上衣');
+      await expect(button(dialog, '选择父分类').locator('.parent-preview img')).toHaveAttribute('src', topImage);
       await button(dialog, '取消').click();
       await expect(toggle).toHaveAttribute('aria-expanded', 'true');
       await button(bottom, '查看分类下装').click();
@@ -148,6 +165,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(button(dialog, '选择图标')).toHaveText('运动鞋');
       await button(dialog, '选择父分类').click();
       const parents = page.getByRole('dialog', { name: '选择父分类' });
+      await expect(button(parents, '上衣').locator('.parent-preview img')).toHaveAttribute('src', topImage);
       await expect(button(parents, '鞋子')).toHaveAttribute('aria-pressed', 'true');
       await expect(button(parents, '运动鞋')).toHaveCount(0);
       await shot('parents');
