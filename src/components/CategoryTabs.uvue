@@ -10,7 +10,7 @@ const props = withDefaults(defineProps<{
   items: any[]; current?: number; multiple?: boolean; label?: string; variant?: 'underline' | 'solid' | 'soft' | 'glass' | 'sidebar';
   idPrefix: string; itemClass?: string; labelClass?: string; countClass?: string;
   loading?: boolean; disabled?: boolean; tabRole?: boolean; scrollable?: boolean; equalWidth?: boolean; progress?: number | null;
-  centerActive?: boolean;
+  centerActive?: boolean; trackText?: boolean;
 }>(), { current: -1, label: '分类', variant: 'soft', itemClass: '', labelClass: '', countClass: '', loading: false, disabled: false, tabRole: false, scrollable: true });
 const emit = defineEmits(['change', 'fit']);
 const instance = getCurrentInstance();
@@ -76,7 +76,7 @@ watch(() => props.current, () => {
   manualScroll.value = false;
   revealTab();
 });
-const indicator = computed(() => {
+const indicatorBounds = computed(() => {
   const tabs = tabRects.value;
   if (!hasIndicator.value || !tabs[props.current]?.width) return null;
   const position = Math.max(0, Math.min(tabs.length - 1, props.progress ?? props.current));
@@ -84,10 +84,32 @@ const indicator = computed(() => {
   const fraction = position % 1;
   const inset = glass.value ? spacing.detail : 0;
   const left = start.left - tabs[0].left + (end.left - start.left) * fraction;
-  return {
-    transform: 'translateX(' + (left + inset) + 'px)',
-    width: (start.width + (end.width - start.width) * fraction - 2 * inset) + 'px',
-  };
+  return { left: left + inset, width: start.width + (end.width - start.width) * fraction - 2 * inset };
+});
+function stripStyle(left: number, width: number) {
+  return { transform: 'translateX(' + left + 'px)', width: width + 'px' };
+}
+const indicator = computed(() => {
+  const bounds = indicatorBounds.value;
+  return bounds && stripStyle(bounds.left, bounds.width);
+});
+function glassTextState(selected: boolean) {
+  if (selected) return isDark.value ? 'category-glass-selected-dark' : 'category-glass-selected';
+  return isDark.value ? 'category-glass-muted-dark' : 'category-glass-muted';
+}
+// 玻璃片内外分别裁切粗体和常规文字。文字反向平移抵消裁切区的位移，始终对准原按钮。
+const textClips = computed(() => {
+  if (!props.trackText || !glass.value) return [];
+  const tabs = tabRects.value;
+  const bounds = indicatorBounds.value;
+  if (!bounds || tabs.length !== props.items.length) return [];
+  const last = tabs[tabs.length - 1];
+  const total = last.left - tabs[0].left + last.width;
+  const right = bounds.left + bounds.width;
+  function clip(left: number, width: number, selected: boolean) {
+    return { frame: stripStyle(left, width), row: stripStyle(-left, total), text: glassTextState(selected) };
+  }
+  return [clip(0, bounds.left, false), clip(bounds.left, bounds.width, true), clip(right, total - right, false)];
 });
 let measurement = 0, disposed = false;
 async function measure() {
@@ -132,8 +154,8 @@ async function measure() {
 }
 onMounted(measure);
 onResize(measure);
-// 玻璃标签的选中文字会加粗，数字位数或字重变化后重新对齐选中层。
-watch(() => [props.variant, props.loading, glass.value ? props.current : null, props.items.map(item => [item.label, item.count])], measure, { flush: 'post' });
+// 跟随玻璃片的文字独立绘制，按钮保持常规字重，切换时无需重新测量。
+watch(() => [props.variant, props.loading, glass.value && !props.trackText ? props.current : null, props.items.map(item => [item.label, item.count])], measure, { flush: 'post' });
 
 function isSelected(index: number) {
   return multiSelect.value ? !!props.items[index].selected : index === props.current;
@@ -141,10 +163,7 @@ function isSelected(index: number) {
 function textState(index: number) {
   const selected = isSelected(index);
   if (selected && sidebar.value) return isDark.value ? 'category-text-active-dark' : 'category-text-active';
-  if (glass.value) {
-    if (selected) return isDark.value ? 'category-glass-selected-dark' : 'category-glass-selected';
-    return isDark.value ? 'category-glass-muted-dark' : 'category-glass-muted';
-  }
+  if (glass.value) return glassTextState(selected && !props.trackText);
   if (selected && props.variant === 'solid') return isDark.value ? 'category-tab-label-inverse-dark' : 'category-tab-label-inverse';
   if (selected) return isDark.value ? 'category-tab-label-selected-dark' : 'category-tab-label-selected';
   return isDark.value ? 'category-tab-label-dark' : '';
@@ -196,12 +215,22 @@ onUnmounted(() => { disposed = true; });
             :aria-disabled="disabled" :disabled="disabled" :tabindex="disabled || (tabRole && current !== index) ? -1 : 0"
             @click="select(index)" @keydown="keydown($event, index)" @keydown.enter.prevent="select(index)" @keydown.space.prevent="select(index)">
             <view v-if="multiSelect && item.selected" class="category-glass-lens category-glass-choice" :class="{ 'category-glass-lens-dark': isDark }" aria-hidden="true" />
-            <text class="category-tab-label" :class="[labelClass, textState(index), { 'category-glass-label': glass }]">{{ item.label }}</text>
-            <text v-if="item.count != null" class="category-tab-count" :class="[countClass, textState(index), { 'category-glass-count': glass }]"
+            <!-- 首次测量前显示按钮原文，之后保留尺寸、点击和读屏语义。 -->
+            <text class="category-tab-label" :class="[labelClass, textState(index), { 'category-glass-label': glass, 'category-glass-sizer': textClips.length > 0 }]">{{ item.label }}</text>
+            <text v-if="item.count != null" class="category-tab-count" :class="[countClass, textState(index), { 'category-glass-count': glass, 'category-glass-sizer': textClips.length > 0 }]"
               :style="countStyle(item.count)">{{ loading ? '—' : item.count }}</text>
           </button>
           <view v-if="glass && !multiSelect" class="category-glass-surface" :class="{ 'category-glass-surface-dark': isDark }" aria-hidden="true">
             <view v-if="indicator" class="category-glass-lens" :class="{ 'category-glass-lens-dark': isDark, 'category-indicator-tracking': progress != null }" :style="indicator" />
+            <view v-for="(clip, part) in textClips" :key="part" class="category-glass-clip"
+              :class="{ 'category-indicator-tracking': progress != null }" :style="clip.frame">
+              <view class="category-glass-row" :class="{ 'category-indicator-tracking': progress != null }" :style="clip.row">
+                <view v-for="(item, index) in items" :key="item.id ?? item.value ?? item.label" class="category-glass-cell" :style="{ width: tabRects[index].width + 'px' }">
+                  <text class="category-glass-label" :class="clip.text">{{ item.label }}</text>
+                  <text v-if="item.count != null" class="category-glass-count" :class="clip.text" :style="countStyle(item.count)">{{ loading ? '—' : item.count }}</text>
+                </view>
+              </view>
+            </view>
           </view>
           <view v-else-if="variant === 'underline' && indicator" class="category-underline category-underline-moving"
             :class="{ 'category-underline-dark': isDark, 'category-indicator-tracking': progress != null }"
@@ -296,13 +325,15 @@ onUnmounted(() => { disposed = true; });
 .category-glass-surface-dark {
   @include tab.surface(true, $outer-shadow: 0 $space-hairline $space-tight rgba(0, 0, 0, .09));
 }
-.category-glass-lens {
+.category-glass-lens, .category-glass-clip {
   position: absolute;
   top: $space-detail;
   left: 0;
   height: $space-compactRowMin;
   @include tab.motion;
   transition-property: transform, width;
+}
+.category-glass-lens {
   @include tab.selection;
 }
 .category-glass-lens-dark {
@@ -314,8 +345,12 @@ onUnmounted(() => { disposed = true; });
   right: $space-detail;
   pointer-events: none;
 }
+.category-glass-sizer { opacity: 0; }
+.category-glass-clip { overflow: hidden; }
+.category-glass-row { position: absolute; left: 0; top: 0; height: 100%; flex-direction: row; @include tab.motion; }
+.category-glass-cell { flex-direction: row; flex-shrink: 0; align-items: center; justify-content: center; }
 .category-indicator-tracking { transition: none; }
-.category-glass-label { position: relative; @include type-style('body'); }
+.category-glass-label { position: relative; white-space: nowrap; @include type-style('body'); }
 .category-glass-count {
   @include type-style('badge');
   text-align: center;
@@ -342,6 +377,6 @@ onUnmounted(() => { disposed = true; });
 .category-tab:focus-visible { outline: 2px solid $theme-accent-light; outline-offset: -2px; }
 .category-side-tab:focus-visible { outline-color: $text-secondary-light; }
 .category-tab-glass:focus-visible { outline-color: $theme-tab-label-light; }
-@media (prefers-reduced-motion: reduce) { .category-underline-moving, .category-glass-lens, .category-side-label, .category-side-active { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .category-underline-moving, .category-glass-lens, .category-glass-clip, .category-glass-row, .category-side-label, .category-side-active { transition: none; } }
 /* #endif */
 </style>

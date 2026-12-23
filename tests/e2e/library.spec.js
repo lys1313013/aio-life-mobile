@@ -4,11 +4,46 @@ const { test, expect } = require('./support/test');
 const { setup, id } = require('./qa-records-fixtures.js');
 const spacing = require('../../src/styles/spacing.json');
 const palette = require('../../src/theme.json');
+const { weights } = require('../../src/styles/typography.json');
 const fs = require('node:fs');
 const cover = fs.readFileSync(
   require('node:path').join(__dirname, '../..', 'src/static/book.png'),
 );
 const coverKey = index => '6256d79c-07ba-499c-82f6-' + String(index).padStart(12, '0');
+// 同一帧读取玻璃片和实际绘制的文字。裁切边界随玻璃片走，文字仍对准各自按钮。
+async function expectStatusText(tabs, theme) {
+  const { lens, buttons, clips } = await tabs.evaluate(group => {
+    const edges = element => {
+      const { left, right } = element.getBoundingClientRect();
+      return [left, right];
+    };
+    return {
+      lens: edges(group.querySelector('.category-glass-lens')),
+      buttons: Array.from(group.querySelectorAll('.status-tab'), edges),
+      clips: Array.from(group.querySelectorAll('.category-glass-clip'), clip => ({
+        edges: edges(clip), overflow: getComputedStyle(clip).overflowX,
+        cells: Array.from(clip.querySelectorAll('.category-glass-cell'), edges),
+        styles: Array.from(clip.querySelectorAll('.category-glass-label, .category-glass-count'), text => {
+          const style = getComputedStyle(text);
+          return [style.color, Number(style.fontWeight)];
+        }),
+      })),
+    };
+  });
+  const boundaries = [buttons[0][0], ...lens, buttons.at(-1)[1]];
+  expect(clips).toHaveLength(boundaries.length - 1);
+  for (const [index, clip] of clips.entries()) {
+    expect(clip.overflow).toBe('hidden');
+    expect(clip.edges[0]).toBeCloseTo(boundaries[index], 0);
+    expect(clip.edges[1]).toBeCloseTo(boundaries[index + 1], 0);
+    expect(clip.cells).toEqual(buttons.map(pair => pair.map(edge => expect.closeTo(edge, 0))));
+    const color = index === 1 ? palette[theme].tabSelectedColor : palette[theme].tabColor;
+    const rgb = color.slice(1).match(/../g).map(pair => parseInt(pair, 16)).join(', ');
+    const style = ['rgb(' + rgb + ')', index === 1 ? weights.strong : weights.regular];
+    expect(clip.styles).toEqual(Array(buttons.length * 2).fill(style));
+  }
+}
+
 async function expectNavigationIcon(button, color) {
   const image = button.locator('.category-icon-image');
   await expect(image).toBeVisible();
@@ -111,9 +146,10 @@ for (const kind of ['movie', 'read'])
           await expect(firstPoster).not.toContainText(/想看|在看|看过|搁置|进行中/);
           await waitForMotion(page);
           const surface = tabs.locator('.category-glass-surface');
+          const highlighted = surface.locator('.category-glass-clip').nth(1).locator('.category-glass-cell').first();
           const [tabBox, posterBox, glass, lens, label, count] = await Promise.all([
             stableBox(selected), stableBox(firstPoster), stableBox(surface), stableBox(tabs.locator('.category-glass-lens')),
-            stableBox(selected.locator('.category-tab-label')), stableBox(selected.locator('.category-tab-count')),
+            stableBox(highlighted.locator('.category-glass-label')), stableBox(highlighted.locator('.category-glass-count')),
           ]);
           expect(posterBox.y - tabBox.y - tabBox.height).toBeCloseTo(spacing.section, 0);
           expect(tabBox.height).toBeGreaterThanOrEqual(spacing.controlMin);
@@ -129,9 +165,7 @@ for (const kind of ['movie', 'read'])
           expect(label.y + label.height / 2 - count.y - count.height / 2).toBeCloseTo(spacing.tight, 0);
           expect(count.height).toBeLessThan(label.height);
           const channels = hex => hex.slice(1).match(/../g).map(pair => parseInt(pair, 16)).join(', ');
-          const rgb = hex => 'rgb(' + channels(hex) + ')';
-          await expect(selected.locator('.category-tab-count')).toHaveCSS('color', rgb(palette[theme].tabSelectedColor));
-          await expect(tabs.locator('.category-tab-count').last()).toHaveCSS('color', rgb(palette[theme].tabColor));
+          await expectStatusText(tabs, theme);
           await expect(surface).toHaveCSS('backdrop-filter', 'blur(7px)');
           await expect(surface).toHaveCSS('background-image', /radial-gradient.*linear-gradient/);
           await expect(surface).toHaveCSS('background-color', `rgba(${channels(palette[theme].tabBackgroundColor)}, 0.34)`);
@@ -497,8 +531,9 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
   });
 }
 
-test('观影状态各自分页，失败后在原状态重试', async ({ page, apiMock }) => {
+test('观影状态各自分页，失败后在原状态重试', async ({ page, apiMock }, info) => {
   await page.setViewportSize({ width: 390, height: 850 });
+  await page.emulateMedia({ colorScheme: 'light' });
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'movie-status-fixture'));
   const groups = { not_started: 1, in_progress: 32, on_hold: 0, completed: 2 };
   const requests = [];
@@ -558,6 +593,8 @@ test('观影状态各自分页，失败后在原状态重试', async ({ page, ap
   try {
     const during = await stableBox(lens);
     expect(during.x).toBeCloseTo(before.x + (destinationX - before.x) / 3, 0);
+    await expectStatusText(tabs, 'light');
+    await tabs.screenshot({ path: info.outputPath('movie-status-dragging.png') });
     await expect(completed).toHaveAttribute('aria-pressed', 'false');
     await page.mouse.move(firstDragX, dragY, { steps: 6 });
   } finally {
@@ -568,19 +605,19 @@ test('观影状态各自分页，失败后在原状态重试', async ({ page, ap
   await page.mouse.move(190, 460);
   for (let step = 0; step < 4; step++) await page.mouse.wheel(65, 0);
   await page.waitForFunction(() => {
-    const animation = document.querySelector('.category-glass-lens')?.getAnimations()
-      .find(item => item.transitionProperty === 'transform');
-    if (!animation) return false;
-    animation.pause();
-    animation.currentTime = 90;
+    const surface = document.querySelector('.category-glass-surface');
+    const animations = surface?.getAnimations({ subtree: true });
+    if (!animations?.some(item => item.effect.target.matches('.category-glass-lens') && item.transitionProperty === 'transform')) return false;
+    animations.forEach(animation => { animation.pause(); animation.currentTime = 90; });
     return true;
   });
   try {
     const moving = await stableBox(lens);
     expect(moving.x).toBeGreaterThan(before.x);
     expect(moving.x).toBeLessThan(destinationX);
+    await expectStatusText(tabs, 'light');
   } finally {
-    await lens.evaluate(element => element.getAnimations().forEach(animation => animation.play()));
+    await tabs.locator('.category-glass-surface').evaluate(surface => surface.getAnimations({ subtree: true }).forEach(animation => animation.play()));
   }
   await expect(completed).toHaveAttribute('aria-pressed', 'true');
   await expect(cards).toHaveCount(2);
@@ -619,6 +656,7 @@ test('观影状态各自分页，失败后在原状态重试', async ({ page, ap
         const during = await stableBox(lens);
         expect(during.x).toBeLessThan(destinationX);
         expect(during.x).toBeGreaterThan(before.x);
+        await expectStatusText(tabs, 'light');
         await expect(completed).toHaveAttribute('aria-pressed', 'true');
       }
     }

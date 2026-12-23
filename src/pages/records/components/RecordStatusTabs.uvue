@@ -73,7 +73,7 @@ onUnmounted(() => release?.());
 <template>
   <view ref="root" class="record-status-tabs" @touchstart="touchStart" @touchend="touchEnd" @touchcancel="touchCancel">
     <!-- 只在标签组件里读取进度，避免每帧重新渲染视频和电影列表。 -->
-    <CategoryTabs :items="items" :current="current" :progress="motion.progress" :disabled="disabled" :scrollable="!swipeEnabled" center-active
+    <CategoryTabs :items="items" :current="current" :progress="motion.progress" :disabled="disabled" :scrollable="!swipeEnabled" center-active track-text
       :label="label" :id-prefix="idPrefix" variant="glass" item-class="status-tab" label-class="status-label" count-class="status-count"
       @fit="fits = $event" @change="select" />
   </view>
