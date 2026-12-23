@@ -550,7 +550,7 @@ function back() {
 .code {
   @include type-style("caption");
   @include wrap-long-text;
-  font-family: type-family("mono");
+  font-family: type-family('mono');
   white-space: pre-wrap;
   color: $theme-navigation-light;
 }
