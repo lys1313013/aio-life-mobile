@@ -80,26 +80,21 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       const boxes = await card.locator('.business-row').evaluateAll(items => items.map(el => el.getBoundingClientRect().toJSON()));
       const titleCenter = initial.y + spacing.hairline + spacing.compactRowMin / 2;
       expect(boxes[0].top).toBeCloseTo(titleCenter + spacing.controlMin / 2, 0);
-      for (const selector of ['.heading-text', '.action-plus']) {
-        const content = await card.locator(selector).boundingBox();
-        expect(content.y + content.height / 2).toBeCloseTo(titleCenter, 0);
-      }
+      const content = await card.locator('.heading-text').boundingBox();
+      expect(content.y + content.height / 2).toBeCloseTo(titleCenter, 0);
       expect(boxes[3].bottom).toBeCloseTo(viewport.y + viewport.height, 0);
       expect(boxes[0].height).toBeGreaterThanOrEqual(spacing.controlMin);
-      const buttons = ['查看全部会员', '新增会员'].map(name => card.getByRole('button', { name, exact: true }));
-      const targets = await Promise.all(buttons.map(button => button.boundingBox()));
-      for (const button of targets) {
-        expect(button.height).toBeGreaterThanOrEqual(spacing.controlMin);
-        expect(button.width).toBeGreaterThanOrEqual(spacing.controlMin);
-        expect(button.y + button.height).toBeLessThanOrEqual(boxes[0].top);
-      }
-      for (const button of buttons) {
-        const edgesReachable = await button.evaluate(el => {
-          const { x, y, width, bottom } = el.getBoundingClientRect();
-          return [y + 0.5, bottom - 0.5].every(py => el.contains(document.elementFromPoint(x + width / 2, py)));
-        });
-        expect(edgesReachable).toBe(true);
-      }
+      await expect(card.getByRole('button', { name: '新增会员', exact: true })).toHaveCount(0);
+      const title = card.getByRole('button', { name: '查看全部会员', exact: true });
+      const target = await title.boundingBox();
+      expect(target.height).toBeGreaterThanOrEqual(spacing.controlMin);
+      expect(target.width).toBeGreaterThanOrEqual(spacing.controlMin);
+      expect(target.y + target.height).toBeLessThanOrEqual(boxes[0].top);
+      const edgesReachable = await title.evaluate(el => {
+        const { x, y, width, bottom } = el.getBoundingClientRect();
+        return [y + 0.5, bottom - 0.5].every(py => el.contains(document.elementFromPoint(x + width / 2, py)));
+      });
+      expect(edgesReachable).toBe(true);
       await shot('first');
       await page.mouse.move(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2);
       await page.mouse.wheel(0, Math.round(boxes[0].height * 1.5));
@@ -111,7 +106,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       await expect(top).toBeVisible();
       await expect(last).toBeInViewport({ ratio: 0.99 });
       expect(await card.boundingBox()).toEqual(initial);
-      expect(await Promise.all(buttons.map(button => button.boundingBox()))).toEqual(targets);
+      expect(await title.boundingBox()).toEqual(target);
       await shot('bottom');
       expect(state.reads).toBe(1);
       await expect(page).toHaveURL(/#\/pages\/home\/index$/);

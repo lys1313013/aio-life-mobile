@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pushPage } from '../../services/page-push.ts'
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { computed, reactive, ref, watch, onUnmounted, provide } from 'vue'
@@ -198,12 +199,15 @@ function nextPage(card) { if (!states[card.key].moreError) void load(card, true)
 function unlockCard(card) {
   return unlockHomeCard(['/pages/home/index', card.route], () => load(card), () => props.active && !props.refreshDisabled && states[card.key].available && !states[card.key].busy)
 }
+function canCreate(card) {
+  return card.key === 'goal' || card.key === 'anniversary'
+}
 function open(card, item = null, create = false) {
   if (!props.active || !states[card.key].available || states[card.key].busy) return
   if ((item || create) && recordOrders[card.key]?.clickBlocked()) return
-  if (card.key === 'read' && (item || create)) {
+  if (card.key === 'read' && item) {
     if (states.read.locked) return
-    uni.navigateTo({ url: '/pages/records/read-edit' + (item ? '?id=' + encodeURIComponent(recordId(item.id)) : '') })
+    pushPage({ url: '/pages/records/read-edit?id=' + encodeURIComponent(recordId(item.id)) })
     return
   }
   if (card.key === 'goal' && (item || create)) {
@@ -211,12 +215,9 @@ function open(card, item = null, create = false) {
     openRecordEditor('/pages/tasks/goal-edit', { id: item?.id, record: item, query: 'pinned=1' })
     return
   }
-  if ((card.key === 'movie' || card.key === 'member') && (item || create)) {
+  if ((card.key === 'movie' || card.key === 'member') && item) {
     if (states[card.key].locked) return
-    openRecordEditor(card.key === 'movie' ? '/pages/records/movie-edit' : '/pages/member/edit', {
-      id: item?.id,
-      query: card.key === 'member' && create ? 'home=1' : undefined,
-    })
+    openRecordEditor(card.key === 'movie' ? '/pages/records/movie-edit' : '/pages/member/edit', { id: item.id })
     return
   }
   if (create) {
@@ -231,7 +232,7 @@ function open(card, item = null, create = false) {
     void loadDetail()
     return
   }
-  uni.navigateTo({ url: card.route })
+  pushPage({ url: card.route })
 }
 function closeDetail() { detailVersion++; selection.value = null }
 async function loadDetail() {
@@ -319,9 +320,9 @@ function placeholderHeight(card) {
             <BusinessIcon :card-key="card.cardKey" :size="16" />
             <text class="heading-text" :class="{ 'text-dark': isDark }">{{ card.title }}</text>
           </button>
-          <HomeCardRefreshDots v-if="!states[card.key].locked && states[card.key].rows.length > 0 && (states[card.key].loading || states[card.key].busy)" before-action :centered="card.key === 'member'" :label="'正在加载' + card.title" />
+          <HomeCardRefreshDots v-if="!states[card.key].locked && states[card.key].rows.length > 0 && (states[card.key].loading || states[card.key].busy)" :before-action="canCreate(card)" :centered="card.key === 'member'" :label="'正在加载' + card.title" />
           <button hover-class="none" v-if="states[card.key].rows.length && states[card.key].error && !states[card.key].moreError" role="button" class="icon-action" :aria-label="'重试' + card.title + '：' + states[card.key].error" @click.stop="refreshCard(card)"><AppIcon name="lucide:rotate-cw" :size="18" color="#5879ce" /></button>
-          <DashboardAction :centered="card.key === 'member'" :label="'新增' + card.title" @click="open(card, null, true)" />
+          <DashboardAction v-if="canCreate(card)" :label="'新增' + card.title" @click="open(card, null, true)" />
         </HomeCardHeader>
         <view v-if="states[card.key].locked" class="card-placeholder" :style="{ minHeight: placeholderHeight(card) + 'px' }"><button hover-class="none" role="button" class="lock-action" :aria-label="'解锁' + card.title" :disabled="refreshDisabled" @click.stop="unlockCard(card)"><AppIcon name="ant-design:lock-outlined" :size="18" color="#8b8f99" /><text class="caption">解锁</text></button></view>
         <ReadingShelf v-else-if="card.key === 'read' && (states[card.key].rows.length || cardLoading(card))" :max-height="props.height ? Math.min(props.height, maxHeight(card)) : maxHeight(card)" :rows="states[card.key].rows" :loading="cardLoading(card)" :more-loading="states[card.key].moreLoading" :error="states[card.key].moreError || states[card.key].error" @edit="open(card, $event)" @more="nextPage(card)" @retry="states[card.key].moreError ? load(card, true) : load(card)" />

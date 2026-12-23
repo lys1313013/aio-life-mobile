@@ -5,7 +5,7 @@ export const summaryCards = {
   income: { title: '收入', route: '/pages/finance/income', access: ['/pages/finance/income'], empty: '' },
   expense: { title: '支出', route: '/pages/finance/expense', access: ['/pages/finance/expense'], empty: '' },
   video: { title: '视频', route: '/pages/records/video', access: ['/pages/records/video'], empty: '暂无正在观看的视频' },
-  device: { title: '我的设备', route: '/pages/goods/devices', access: ['/pages/goods/devices'], empty: '' },
+  device: { title: '设备', route: '/pages/goods/devices', access: ['/pages/goods/devices'], empty: '' },
   wardrobe: { title: '衣橱', route: '/pages/goods/wardrobe', access: ['/pages/goods/wardrobe'], empty: '' },
 }
 export function summaryState() {

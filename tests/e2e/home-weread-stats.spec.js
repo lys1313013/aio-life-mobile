@@ -94,7 +94,7 @@ function card(page) {
 test('从首页进入设备列表复用菜单锁缓存，不闪重试按钮，返回保留滚动位置', async ({ page, apiMock }) => {
   const ok = data => ({ json: { code: 0, message: null, data } });
   const sections = ['weread', 'weread-stats', 'thoughts', 'goal', 'device'];
-  const titles = ['微信读书', '阅读统计', '闪念', '目标', '我的设备'];
+  const titles = ['微信读书', '阅读统计', '闪念', '目标', '设备'];
   const device = { id: '9223372036854775807', name: '模拟设备', type: '2', purchasePrice: 100, status: '1' };
   let lockReads = 0;
   let treeReads = 0;
@@ -124,8 +124,8 @@ test('从首页进入设备列表复用菜单锁缓存，不闪重试按钮，�
     'GET /api/sysDictType/getByDictType': ok({ dictDetailList: [{ value: '1', label: '使用中' }] }),
   });
   await page.goto('/#/pages/home/index');
-  const deviceTitle = page.getByRole('button', { name: '查看我的设备', exact: true });
-  const summary = page.locator('[aria-label="我的设备首页卡片"]');
+  const deviceTitle = page.getByRole('button', { name: '查看设备', exact: true });
+  const summary = page.locator('[aria-label="设备首页卡片"]');
   const reading = page.locator('[aria-label="微信读书首页卡片"]');
   const goals = page.locator('[aria-label="目标首页卡片"]');
   await expect(reading.locator('.preview-week .day-mark')).toHaveCount(7);

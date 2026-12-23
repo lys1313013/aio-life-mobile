@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pushPage } from '../../services/page-push.ts'
 import CalendarPicker from '../../components/CalendarPicker.uvue';
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import DashboardSection from '../../components/DashboardSection.uvue'
@@ -135,10 +136,10 @@ function tabKey(event, index: number) {
 function unlockCard() {
   return unlockHomeCard([...(props.page ? [] : ['/pages/home/index']), ...config.access], () => refresh(), () => props.active && !props.refreshDisabled && state.available)
 }
-function navigate() { if (props.active && !props.refreshDisabled) uni.navigateTo({ url: config.route }) }
+function navigate() { if (props.active && !props.refreshDisabled) pushPage({ url: config.route }) }
 function openDetail(bucket: CalendarBucket) {
   if (!enabled() || initial.value || state.loading || state.error || phase.value !== 'idle' || ignoreClick() || isEmptyFuture(bucket)) return
-  uni.navigateTo({ url: calendarDetailsUrl(props.kind, display.value, bucket, metric.value === 'income' ? 'income' : 'expense') })
+  pushPage({ url: calendarDetailsUrl(props.kind, display.value, bucket, metric.value === 'income' ? 'income' : 'expense') })
 }
 const activate = useHomeActivation('section.' + props.kind, () => refresh(false),
   () => state.available && !!state.data && !state.error && !state.locked)

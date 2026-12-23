@@ -26,9 +26,9 @@ const thought = ref({ content: '', isPinned: 0, hiddenContent: false, remark: ''
 const exercise = ref({ exerciseTypeId: '', exerciseDate: todayDate(), exerciseCount: '', description: '' });
 // 首页离开时卸载弹窗；晚到的响应不能更新已关闭的表单或其他账号。
 const owner = session.token;
-let active = true;
+let active = true, submitted = false;
 onUnmounted(() => { active = false; });
-function isCurrent() { return active && owner === session.token; }
+function isCurrent() { return active && !submitted && owner === session.token; }
 const contentKey = computed(() => JSON.stringify([loading.value, error.value]));
 
 async function loadTypes() {
@@ -77,7 +77,7 @@ async function removeThought() {
   saving.value = true;
   try {
     await request('/thought/batchDelete', 'POST', { idList: [props.thoughtId] });
-    if (isCurrent()) emit('deleted', props.thoughtId);
+    if (isCurrent()) { submitted = true; emit('deleted', props.thoughtId); }
   } finally {
     saving.value = false;
   }
@@ -108,6 +108,7 @@ async function save() {
     if (!isCurrent()) return;
     if (props.kind === 'exercise' && !result) throw new Error('保存失败');
     if (props.thoughtId && !result) throw new Error('保存失败，闪念可能已被删除');
+    submitted = true;
     emit('saved', props.thoughtId ? { ...payload, ...result, id: props.thoughtId } : undefined);
   } catch (e) {
     if (isCurrent()) error.value = e.message;
@@ -132,7 +133,7 @@ async function save() {
         </ConfirmAction>
       </template>
       <MobileButton glass label="取消" variant="quiet" :disabled="saving" @click="modalMotion0?.close()" />
-      <MobileButton label="保存" glass :loading="saving" @click="save" />
+      <MobileButton prevent-repeat label="保存" glass :loading="saving" @click="save" />
     </ThoughtForm>
     <template v-else>
       <text v-if="error" class="form-error" role="alert">{{ error }}</text>
@@ -141,7 +142,7 @@ async function save() {
           <MobileButton v-if="!loading" label="重试加载闪念" icon="ant-design:reload-outlined" @click="loadThought" />
         </template>
         <MobileButton label="取消" variant="quiet" :disabled="saving" @click="modalMotion0?.close()" />
-        <MobileButton label="保存" :loading="saving" disabled @click="save" />
+        <MobileButton prevent-repeat label="保存" :loading="saving" disabled @click="save" />
       </FormActions>
     </template>
   </AdaptiveModal></ModalMotion>

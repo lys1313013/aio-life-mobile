@@ -24,15 +24,19 @@ async function setup(page) {
     '/quick-nav/candidates': ['/my-hub/read-record', '/my-hub/movie', '/membership', '/my-hub/anniversary'].map(path => ({ path })),
     '/dashboard/tasks': [], '/quick-nav/my': [], '/thought/dashboard': [], '/tasks/watched': [],
     '/exerciseRecord/dashboardSummary': { days: [] }, '/timeTrackerCategory/all': [], '/timeRecord/query': [],
-    '/membership/providers': [],
+    '/membership/providers': [], '/creative-works/rankings': [],
   };
   for (const [path, data] of Object.entries(fixtures)) {
     for (const suffix of ['', '?*']) await page.route('**/api' + path + suffix, route => route.fulfill({ json: { code: 0, data } }));
   }
   for (const [index, entry] of entries.entries()) {
-    const list = route => route.fulfill({ json: { code: 0, data: entry.key === 'read' || entry.key === 'movie'
-      ? { items: state.rows[index] ? [state.rows[index]] : [], total: state.rows[index] ? 1 : 0 }
-      : state.rows[index] ? [state.rows[index]] : [] } });
+    const list = route => {
+      const statuses = new URL(route.request().url()).searchParams.getAll('statuses');
+      const row = state.rows[index];
+      const items = row && (!statuses.length || statuses.includes(row.status)) ? [row] : [];
+      const data = entry.key === 'read' || entry.key === 'movie' ? { items, total: items.length } : items;
+      return route.fulfill({ json: { code: 0, message: null, data } });
+    };
     const path = entry.base + (entry.key === 'member' ? '/list' : entry.key === 'anniversary' ? '' : '/page');
     for (const suffix of ['', '?*']) await page.route('**/api' + path + suffix, list);
     await page.route('**/api' + entry.base + '/' + id, async route => {
@@ -68,17 +72,31 @@ const editorPages = {
 };
 function editorURL(entry, editId = '') {
   const path = editorPages[entry.key]?.path || '/pages/home/index';
-  if (entry.key === 'member' && !editId) return /pages\/member\/edit\?home=1$/;
   return new RegExp(path + (editId ? '\\?id=' + editId : '') + '$');
 }
 function editorField(surface, entry) {
   const name = editorPages[entry.key]?.field || '标题';
   return surface.locator(`[aria-label="${name}"] input`);
 }
+async function returnFromLibrary(page, entry) {
+  await expect(page).toHaveURL(new RegExp('pages/records/library\\?kind=' + entry.key + '$'));
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(page).toHaveURL(/pages\/home\/index$/);
+}
 async function create(page, entry) {
-  await page.locator(`[aria-label="${entry.label}首页卡片"]`).getByRole('button', { name: '新增' + entry.label, exact: true }).click();
-  await expect(page).toHaveURL(editorURL(entry));
+  const card = page.locator(`[aria-label="${entry.label}首页卡片"]`);
   const config = editorPages[entry.key];
+  const add = card.getByRole('button', { name: '新增' + entry.label, exact: true });
+  if (config) {
+    const title = card.getByRole('button', { name: '查看全部' + entry.label, exact: true });
+    await expect(title).toBeVisible();
+    await expect(add).toHaveCount(0);
+    await title.click();
+    await page.getByRole('button', { name: '新增' + config.title, exact: true }).click();
+  } else {
+    await add.click();
+  }
+  await expect(page).toHaveURL(editorURL(entry));
   const editor = config ? page.getByRole('region', { name: '新增' + config.title, exact: true }) : page.getByRole('dialog');
   await expect(editorField(editor, entry)).toHaveValue('');
   return editor;
@@ -197,6 +215,7 @@ async function checkReadingEditor(page, state, entry, info, theme) {
   await expect(pagesRead).toHaveValue('12');
   await editor.getByRole('button', { name: '取消', exact: true }).click();
   await expect(editor).toHaveCount(0);
+  await returnFromLibrary(page, entry);
 }
 for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
   test(`首页直接打开明细 ${width} ${theme}`, async ({ page }, info) => {
@@ -261,13 +280,14 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       await page.screenshot({ path: info.outputPath(entry.key + '-create.png') });
       await dialog.getByRole('button', { name: '取消', exact: true }).click();
       await expect(dialog).toHaveCount(0);
+      if (entry.key === 'movie') await returnFromLibrary(page, entry);
       await expect(page).toHaveURL(/pages\/home\/index$/);
     }
     expect(errors).toEqual([]);
   });
 }
 for (const entry of entries.filter(item => ['anniversary', 'movie', 'read'].includes(item.key))) {
-  test(`首页新增${entry.label}失败保留表单，重试后刷新本卡`, async ({ page }) => {
+  test(`${entry.key === 'anniversary' ? '首页' : '列表'}新增${entry.label}失败保留表单，重试后更新首页卡片`, async ({ page }) => {
     const state = await setup(page);
     const businessPageRequests = [];
     page.on('request', request => {
@@ -292,10 +312,13 @@ for (const entry of entries.filter(item => ['anniversary', 'movie', 'read'].incl
     if (entry.key === 'read' || entry.key === 'movie') expect(payload.fileId).toBeNull();
     if (entry.key === 'read') expect(payload).not.toHaveProperty('type');
     if (entry.key === 'anniversary') expect(payload).toMatchObject({ isPinned: 1, icon: '🎁' });
-    else expect(payload.status).toBe('not_started');
+    else {
+      expect(payload.status).toBe('not_started');
+      await returnFromLibrary(page, entry);
+    }
     await expect(page.locator(`[aria-label="${entry.label}首页卡片"]`).getByRole('button', { name: '编辑' + title, exact: true })).toBeVisible();
     await expect(page).toHaveURL(/pages\/home\/index$/);
-    expect(businessPageRequests).toEqual([]);
+    if (entry.key === 'anniversary') expect(businessPageRequests).toEqual([]);
     // 标题仍保留进入完整业务列表的入口。
     await page.getByRole('button', { name: '查看全部' + entry.label, exact: true }).click();
     await expect(page).toHaveURL(entry.key === 'anniversary' ? /pages\/records\/anniversary$/ : new RegExp('pages/records/library\\?kind=' + entry.key + '$'));

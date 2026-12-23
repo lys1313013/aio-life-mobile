@@ -4,15 +4,13 @@ import AppIcon from '../../components/AppIcon.uvue'
 import ImagePlaceholder from '../../components/ImagePlaceholder.uvue'
 import { useImageSource } from '../../services/use-image-source.ts'
 import { request } from '../../services/api.ts'
-import { deviceTypeVisual } from '../../services/icons/device-type.ts'
 import { session } from '../../services/session.ts'
 import { isDark } from '../../services/theme.ts'
 const props = defineProps<{
-  fileId?: string | null; coverState?: string | null; videoId?: string; typeIcon?: string | null; typeColor?: string | null
-  label: string; active: boolean; devicePreview?: (source: string) => Promise<string>
+  fileId?: string | null; coverState?: string | null; videoId?: string; fallbackIcon?: string; fallbackColor?: string
+  label: string; active: boolean; shelfPreview?: (source: string) => Promise<string>
 }>()
-const device = computed(() => !!props.devicePreview)
-const deviceVisual = computed(() => deviceTypeVisual(props.typeIcon, props.typeColor))
+const shelf = computed(() => !!props.shelfPreview)
 const coverState = ref(''), fileId = ref('')
 const retrying = ref(false), pollFailed = ref(false)
 let version = 0, polls = 0, timer: ReturnType<typeof setTimeout> | undefined
@@ -51,22 +49,29 @@ watch(() => [props.videoId, props.fileId, props.coverState, session.token], () =
 watch(() => props.active, active => { if (active) poll(); else stop() })
 onUnmounted(stop)
 
-// 附件下载和解码由公共组件管理。只有视频需要查询生成状态或重新生成。
-const { source, loading, failed, load, imageLoad, imageError } = useImageSource(
-  () => ({ fileId: props.active ? fileId.value : '' }),
+// 隐藏首页只暂停轮询和未完成的加载。已显示的封面保留到换图、切换账号或卸载。
+const displayed = ref(false)
+watch([fileId, () => session.token], () => { displayed.value = false }, { flush: 'sync' })
+const { source, loading, failed, load, imageLoad: settled, imageError } = useImageSource(
+  () => ({ fileId: props.active || displayed.value ? fileId.value : '' }),
 )
+function imageLoad() {
+  settled()
+  displayed.value = !!source.value
+}
 const preview = ref('')
 watch(source, async (url, _, onCleanup) => {
   preview.value = ''
-  if (!url || !props.devicePreview) return
+  if (!url || !props.shelfPreview) return
   let current = true
   onCleanup(() => { current = false })
-  const result = await props.devicePreview(url)
+  const result = await props.shelfPreview(url)
   if (current) preview.value = result
-})
-const displaySource = computed(() => device.value ? preview.value : source.value)
+}, { immediate: true })
+const displaySource = computed(() => shelf.value ? preview.value : source.value)
 function onImageError() {
-  if (device.value && preview.value !== source.value) preview.value = source.value
+  displayed.value = false
+  if (shelf.value && preview.value !== source.value) preview.value = source.value
   else imageError()
 }
 const busy = computed(() => loading.value || (!!source.value && !displaySource.value) || retrying.value || (coverState.value === 'PENDING' && !pollFailed.value))
@@ -95,11 +100,11 @@ async function retry() {
 }
 </script>
 <template>
-  <view class="summary-cover" :class="{ 'summary-cover-dark': isDark, 'device-cover': device }" :aria-label="label + '图片'" :aria-busy="busy">
-    <image v-if="displaySource && !failed" :key="source" class="summary-cover-image" :src="displaySource" :mode="device ? 'aspectFit' : 'aspectFill'" :aria-label="label + '图片'" @load="imageLoad" @error="onImageError" />
+  <view class="summary-cover" :class="{ 'summary-cover-dark': isDark, 'shelf-cover': shelf }" :aria-label="label + '图片'" :aria-busy="busy">
+    <image v-if="displaySource && !failed" :key="source" class="summary-cover-image" :src="displaySource" :mode="shelf ? 'aspectFit' : 'aspectFill'" :aria-label="label + '图片'" @load="imageLoad" @error="onImageError" />
     <ImagePlaceholder v-if="!displaySource || failed || busy || canRetry" :loading="busy" :failed="canRetry"
       label="正在加载图片" :retry-label="'重试' + label + '图片'" @retry="retry">
-      <AppIcon :name="videoId ? 'lucide:clapperboard' : deviceVisual.icon" :size="device ? 32 : 20" :color="videoId ? '#8b8f99' : deviceVisual.color" />
+      <AppIcon :name="fallbackIcon || 'lucide:clapperboard'" :size="shelf ? 32 : 20" :color="shelf ? fallbackColor : '#8b8f99'" />
     </ImagePlaceholder>
   </view>
 </template>
@@ -107,5 +112,5 @@ async function retry() {
 .summary-cover { width: 100%; height: 100%; position: relative; background-color: #eef0f3; border-radius: 6px; overflow: hidden; }
 .summary-cover-dark { background-color: #30343c; }
 .summary-cover-image { width: 100%; height: 100%; }
-.device-cover { background-color: transparent; border-radius: 0; }
+.shelf-cover { background-color: transparent; border-radius: 0; }
 </style>

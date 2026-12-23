@@ -39,7 +39,7 @@ async function openHome(page, apiMock, width, colorScheme, deviceResponse) {
     'exerciseRecord/dashboardSummary', 'github/recent-commits',
   ]) responses['GET /api/' + name] = ok(dashboardFixture('/api/' + name));
   if (deviceResponse) {
-    cards.push({ cardKey: 'section.device', title: '我的设备', group: 'section', isEnabled: 1, sortOrder: cards.at(-1).sortOrder + 1 });
+    cards.push({ cardKey: 'section.device', title: '设备', group: 'section', isEnabled: 1, sortOrder: cards.at(-1).sortOrder + 1 });
     responses['GET /api/home/sections/device'] = deviceResponse;
     const items = [
       ['任务', '待办', '/task/todo'], ['计划', '目标', '/task/goal'], ['财务', '收入', '/finance/income'],
@@ -162,7 +162,7 @@ for (const width of [440, 768, 1440]) for (const scheme of ['light', 'dark']) {
     const pending = Promise.withResolvers();
     await openHome(page, apiMock, width, scheme, () => pending.promise);
     const bar = page.getByRole('navigation', { name: '底部导航' });
-    const device = page.locator('[aria-label="我的设备首页卡片"] .dashboard-section');
+    const device = page.locator('[aria-label="设备首页卡片"] .dashboard-section');
     async function checkEnd(name, ...cards) {
       for (const card of cards) await expect(card).toBeVisible();
       const list = page.locator('.ui-tab-scroll:visible > .uni-scroll-view > .uni-scroll-view');
@@ -181,7 +181,7 @@ for (const width of [440, 768, 1440]) for (const scheme of ['light', 'dark']) {
       await page.screenshot({ path: `artifacts/tab-glass/${width}-${scheme}-end-${name}.png` });
       return boxes[0];
     }
-    await expect(device.getByRole('status', { name: '正在加载我的设备' })).toBeVisible();
+    await expect(device.getByRole('status', { name: '正在加载设备' })).toBeVisible();
     const loading = await checkEnd('loading', device);
     pending.resolve(ok({ refreshInterval: 600, items: ['平板电脑', '笔记本电脑', '无线耳机'].map((name, i) =>
       ({ id: String(i + 1), name, fileId: null, typeIcon: null, typeColor: null, usageDays: 90, dailyCost: 3.5 })) }));

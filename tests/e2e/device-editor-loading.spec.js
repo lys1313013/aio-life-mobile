@@ -16,7 +16,7 @@ const statuses = { dictDetailList: [{ label: '使用中', value: '1' }] };
 const deviceAvif = readFileSync(path.join(__dirname, '../fixtures/device-preview.avif'));
 function fixtures() {
   return {
-    'GET /api/home/cards': ok([{ cardKey: 'section.device', title: '我的设备', group: 'section', isEnabled: 1, sortOrder: 0 }]),
+    'GET /api/home/cards': ok([{ cardKey: 'section.device', title: '设备', group: 'section', isEnabled: 1, sortOrder: 0 }]),
     'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
     'GET /api/user/info': ok({ id: '1', nickname: '模拟用户' }),
     'GET /api/dashboard/tasks': ok([]),
@@ -40,8 +40,8 @@ async function openDeviceShelf(page, apiMock, height = 844) {
     id: i === 4 ? id : String(i + 1), name, fileId: attachmentKey(170 + i), rating: 5,
     typeIcon: null, typeColor: null, purchasePrice: 200, purchaseDate: '2026-01-01', usageDays: 100, dailyCost: 2,
   }));
-  // 透明 PNG 与自带浅灰底的商品图混排，后者加阴影会露出整块矩形。
-  const images = await page.evaluate(() => [null, '#f5f5f7'].map(background => {
+  // 透明图、浅灰底深色机身、浅灰底白色机身混排。
+  const images = await page.evaluate(() => [null, '#f5f5f7', '#f5f5f7'].map((background, index) => {
     const canvas = document.createElement('canvas');
     canvas.width = 160; canvas.height = 80;
     const ctx = canvas.getContext('2d');
@@ -49,8 +49,12 @@ async function openDeviceShelf(page, apiMock, height = 844) {
       ctx.fillStyle = background;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
-    ctx.fillStyle = '#414649';
+    ctx.fillStyle = index === 2 ? '#ffffff' : '#414649';
     ctx.fillRect(8, 10, 144, 60);
+    if (!background) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(3, 5, 1, 1);
+    }
     return canvas.toDataURL('image/png').split(',')[1];
   }));
   const state = { pending: null };
@@ -65,7 +69,7 @@ async function openDeviceShelf(page, apiMock, height = 844) {
     ['GET /api/device/' + id]: ok({ ...device, name: names[4] }),
   });
   await page.goto('/#/pages/home/index');
-  const card = page.getByLabel('我的设备首页卡片', { exact: true });
+  const card = page.getByLabel('设备首页卡片', { exact: true });
   const shelf = card.getByLabel('固定设备，左右滑动查看更多', { exact: true });
   const tiles = shelf.getByRole('button');
   const first = shelf.getByRole('button', { name: '查看' + names[0], exact: true });
@@ -84,6 +88,17 @@ test('首页设备封面保留透明背景和原比例，按卡片内宽显示�
   await expect(product).toHaveCSS('box-shadow', 'none');
   await expect(first.locator('.summary-cover')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(first.locator('.summary-cover-image > div')).toHaveCSS('background-size', 'contain');
+  const white = shelf.getByRole('button', { name: '查看mac mini', exact: true });
+  await expect(white.locator('.summary-cover-image img')).toHaveJSProperty('naturalWidth', 160);
+  const sample = (tile, x, y) => tile.locator('.summary-cover-image img').evaluate((image, point) => {
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    return Array.from(ctx.getImageData(point.x, point.y, 1, 1).data);
+  }, { x, y });
+  expect(await sample(first, 3, 5)).toEqual([0, 0, 0, 0]);
+  expect(await sample(white, 0, 0)).toEqual([0, 0, 0, 0]);
+  expect(await sample(white, 80, 5)).toEqual([245, 245, 247, 255]);
+  expect(await sample(white, 80, 40)).toEqual([255, 255, 255, 255]);
   for (const [width, visible] of [[320, 3], [540, 4], [820, 3], [1440, 3], [390, 3]]) {
     await page.setViewportSize({ width, height: 844 });
     const bounds = await stableBox(shelf);
@@ -93,7 +108,7 @@ test('首页设备封面保留透明背景和原比例，按卡片内宽显示�
         visible: rects.filter(r => r.left >= viewport.x - 1 && r.right <= viewport.x + viewport.width + 1).length,
         equal: rects.every(r => r.width === rects[0].width && r.height === rects[0].height && r.top === rects[0].top),
         fits: buttons.slice(0, 3).every(el => {
-          const text = el.querySelector('.device-name');
+          const text = el.querySelector('.shelf-name');
           return text.scrollWidth <= text.clientWidth;
         }),
       };
@@ -123,7 +138,7 @@ test('首页设备横滑不误开编辑，刷新和返回保留位置', async ({
     await expect(page).toHaveURL(/pages\/home\/index/);
     const before = await stableBox(last);
     state.pending = pending.promise;
-    await card.getByRole('button', { name: '刷新我的设备', exact: true }).click();
+    await card.getByRole('button', { name: '刷新设备', exact: true }).click();
     await expect(card).toHaveAttribute('aria-busy', 'true');
     await expect(last).toBeInViewport({ ratio: .99 });
     pending.release();
@@ -251,11 +266,11 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
 
     try {
       await page.goto('/#/pages/home/index');
-      const card = page.locator('[aria-label="我的设备首页卡片"]');
+      const card = page.locator('[aria-label="设备首页卡片"]');
       const thumbnail = ({ name }) => card.locator(`.summary-cover[aria-label="${name}图片"]`);
       const homeIcon = await checkFallback(card, thumbnail(failedDevice), thumbnail(noPhotoDevice), thumbnail(withPhotoDevice), '正在加载图片', 'home-device-fallback.png');
       pending = gate();
-      await card.getByRole('button', { name: '查看我的设备', exact: true }).click();
+      await card.getByRole('button', { name: '查看设备', exact: true }).click();
       await expect(page).toHaveURL(/\/pages\/goods\/devices$/);
       const active = page.locator('.device-page-active');
       const media = ({ name }) => active.locator('.goods-card').filter({ has: page.getByText(name, { exact: true }) }).locator('.goods-media');

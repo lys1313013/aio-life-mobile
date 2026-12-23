@@ -1,3 +1,4 @@
+import { pageStack } from './support/page-push.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -24,7 +25,102 @@ function load(file, deps, names) {
   return new Function(...Object.keys(deps), js + '\nreturn { ' + names + ' }')(...Object.values(deps))
 }
 const priority = load('pages/home/services/home-priority.ts', {}, 'createHomeQueue, initialSectionCount')
-const catalog = load('services/life-catalog.ts', {}, 'nativeDestination, readQuickLinks')
+const catalog = load('services/life-catalog.ts', {}, 'nativeDestination, readQuickLinks, QUICK_NAV_MAX')
+
+function homeCovers(overrides = {}) {
+  const session = reactive({ token: 'fixture' })
+  const downloads = []
+  const deps = { ref, computed, watch, session, onUnmounted() {} }
+  const { useImageSource } = load('services/use-image-source.ts', {
+    ...deps, ...load('services/image-path.ts', {}, 'isSharedCoverPath, publicImageUrl'),
+    authFileUrl: async id => { downloads.push(id); return 'mock:' + id },
+  }, 'useImageSource')
+  function mount(input) {
+    const props = reactive({ active: true, ...input })
+    return { props, ...load('pages/home/SummaryCover.uvue', {
+      ...deps, ...overrides, defineProps: () => props, useImageSource,
+    }, 'displaySource, busy, imageLoad') }
+  }
+  return { mount, session, downloads }
+}
+
+test('微信首页进设备再返回时，设备和衣橱保留已显示的缩略图，换图和退出账号时清除', async () => {
+  const { mount, session, downloads } = homeCovers()
+  const previews = []
+  const cover = fileId => mount({
+    fileId, shelfPreview: async url => { previews.push(url); return 'preview:' + url },
+  })
+  const device = cover('device'), garment = cover('garment')
+  await flush()
+  device.imageLoad()
+  garment.imageLoad()
+  for (const active of [false, true]) {
+    device.props.active = garment.props.active = active
+    await flush()
+    assert.equal(device.displaySource.value, 'preview:mock:device')
+    assert.equal(garment.displaySource.value, 'preview:mock:garment')
+    assert.equal(device.busy.value || garment.busy.value, false)
+  }
+  assert.deepEqual(previews, ['mock:device', 'mock:garment'])
+  device.props.active = false
+  await flush()
+  device.props.fileId = 'replacement'
+  await flush()
+  assert.equal(device.displaySource.value, '')
+  assert.deepEqual(downloads, ['device', 'garment'])
+  device.props.active = true
+  await flush()
+  assert.equal(device.displaySource.value, 'preview:mock:replacement')
+  assert.equal(garment.displaySource.value, 'preview:mock:garment')
+  // 换回已缓存的附件时，挂载即可拿到地址，不会再触发 source 变化。
+  const cached = cover('device')
+  await flush()
+  assert.equal(cached.displaySource.value, 'preview:mock:device')
+  assert.deepEqual(downloads, ['device', 'garment', 'replacement'])
+  garment.props.active = false
+  await flush()
+  session.token = ''
+  await flush()
+  assert.equal(device.displaySource.value, '')
+  assert.equal(garment.displaySource.value, '')
+  assert.equal(cached.displaySource.value, '')
+})
+
+test('微信首页隐藏时保留视频封面并暂停轮询，返回后只继续查询待生成的封面', async () => {
+  const timers = new Set()
+  const { mount, downloads, session } = homeCovers({
+    setTimeout(fn) { timers.add(fn); return fn },
+    clearTimeout(fn) { timers.delete(fn) },
+    request: async () => [{ id: '2', coverState: 'READY', coverFileId: 'generated' }],
+  })
+  const ready = mount({ videoId: '1', fileId: 'original', coverState: 'READY' })
+  const pending = mount({ videoId: '2', coverState: 'PENDING' })
+  await flush()
+  ready.imageLoad()
+  assert.equal(timers.size, 1)
+  for (const active of [false, true]) {
+    ready.props.active = pending.props.active = active
+    await flush()
+    assert.equal(ready.displaySource.value, 'mock:original')
+    assert.equal(ready.busy.value, false)
+    assert.equal(timers.size, active ? 1 : 0)
+  }
+  const [poll] = timers
+  await poll()
+  await flush()
+  pending.imageLoad()
+  assert.equal(timers.size, 0)
+  ready.props.active = pending.props.active = false
+  await flush()
+  assert.equal(pending.displaySource.value, 'mock:generated')
+  ready.props.fileId = 'replacement'
+  await flush()
+  assert.equal(ready.displaySource.value, '')
+  assert.deepEqual(downloads, ['original', 'generated'])
+  session.token = ''
+  await flush()
+  assert.equal(pending.displaySource.value, '')
+})
 
 test('微信首页无会话直接转登录，有会话走原入口', () => {
   for (const token of ['', 'fixture']) {
@@ -142,6 +238,8 @@ test('子卡片排队期间重复激活只读一次，卸载后丢弃待执行�
 // 执行微信条件编译后的首页脚本和真实调度器，控制接口、原生布局回执和空闲时机。
 function home(keys, { height = 500, cached = false, locked = false } = {}) {
   const hooks = {}, calls = [], marks = [], timers = new Set()
+  const pushes = [], checks = []
+  let beforePush
   const profile = gate(), visuals = gate(), directory = gate(), access = gate()
   const menus = { menus: [], ids: [] }
   const session = reactive({ token: 'fixture', user: null })
@@ -151,6 +249,8 @@ function home(keys, { height = 500, cached = false, locked = false } = {}) {
   let page, offset = 0, enqueue
   const record = (key, result) => { calls.push(key); return overrides.get(key)?.promise || Promise.resolve(result) }
   const view = {
+    addInterceptor(name, hook) { if (name === 'navigateTo') beforePush = hook.invoke },
+    navigateTo(options) { if (beforePush(options) !== false) pushes.push(options) },
     getWindowInfo: () => ({ windowWidth: 390, windowHeight: height }),
     createSelectorQuery() {
       let restore = false
@@ -168,8 +268,9 @@ function home(keys, { height = 500, cached = false, locked = false } = {}) {
       }
     },
   }
+  const stack = pageStack(view)
   const deps = {
-    uni: view, watch, ref, computed, reactive, nextTick, session,
+    ...stack, uni: view, watch, ref, computed, reactive, nextTick, session,
     spacing: JSON.parse(read('styles/spacing.json')), typography: JSON.parse(read('styles/typography.json')),
     getCurrentInstance: () => null, provide: (key, value) => { if (key === 'home-activation') enqueue = value },
     setTimeout(fn) { timers.add(fn); return fn }, clearTimeout(fn) { timers.delete(fn) },
@@ -179,8 +280,15 @@ function home(keys, { height = 500, cached = false, locked = false } = {}) {
   }
   const tab = { initial: true, preload: { start: () => calls.push('preload'), hold() {}, shareDay() {}, sharePrevious() {} } }
   for (const name of ['onShow', 'onHide', 'onReady', 'onResize', 'onUnload']) tab[name] = fn => { hooks[name] = fn }
+  const lock = load('services/secondary-lock.ts', deps, 'installUnlockLifecycle, unlockNavigationRevision')
+  lock.installUnlockLifecycle(() => true, url => {
+    const check = gate()
+    checks.push({ url, ...check })
+    return check.promise
+  })
   page = load('pages/home/HomeTab.uvue', {
     ...deps, ...load('pages/home/services/weixin-home-startup.ts', deps, 'useWeixinHomeStartup'),
+    ...load('services/navigation.ts', { ...deps, ...catalog }, 'openBusinessLink'),
     ...load('pages/home/services/home-layout.ts', deps, 'homeLayout, timeCardRows'),
     useTabPanel: () => tab, useTabBarScroll: () => ({ tabBarInset: () => 0, onTabScroll() {} }),
     useHomeCardOrder: () => ({ cancel() {}, scrolled() {}, dragging: ref(''), scrollTop: ref(0), ordered: (_, rows) => rows }),
@@ -204,9 +312,9 @@ function home(keys, { height = 500, cached = false, locked = false } = {}) {
     cachedMenuAccess: () => menus, loadMenuAccess: () => access.promise,
     lockedMenuPaths: () => locked ? ['/workspace'] : [], isMenuUnlocked: () => false,
   }, 'renderedSections, sectionVisible, preparingHome, businessActive, states, time, profileReady, profileError, loadHomeProfile, dashboardScrolled, workspaceLocked, overview, errorText, cards, startup, refresh, '
-    + 'openQuickNavEditor, quickNavSaved, savedQuickLinks, quickNavEditing, quickNavBusy, quickNavDragging')
+    + 'openLink, links, openQuickNavEditor, quickNavSaved, savedQuickLinks, quickNavEditing, quickNavBusy, quickNavDragging')
   return {
-    ...page, session, calls, timers, hooks, marks, access, visuals, directory, profile, menus, enqueue,
+    ...page, session, calls, timers, hooks, marks, access, visuals, directory, profile, menus, enqueue, checks, pushes, stack,
     start() { hooks.onShow(); access.resolve(menus); visuals.resolve() },
     delay(key) { const pending = gate(); overrides.set(key, pending); return pending },
     scroll(top) { offset = top; page.dashboardScrolled({ detail: { scrollTop: top } }) },
@@ -217,7 +325,7 @@ function home(keys, { height = 500, cached = false, locked = false } = {}) {
 function quickEditor(h, saveLifeQuickLinks) {
   const cleanups = [], listeners = new Set(), events = []
   const deps = {
-    ref, computed, watch, getCurrentInstance: () => null, useModalInput: () => ({}),
+    ...catalog, ref, computed, watch, getCurrentInstance: () => null, useModalInput: () => ({}),
     defineProps: () => ({ items: h.savedQuickLinks.value, saveSignal: 0 }), withDefaults: props => props,
     onMounted() {}, onUnmounted: fn => cleanups.push(fn), saveLifeQuickLinks,
     uni: { onWindowResize: fn => listeners.add(fn), offWindowResize: fn => listeners.delete(fn) },
@@ -232,7 +340,7 @@ function quickEditor(h, saveLifeQuickLinks) {
   assert.equal(h.quickNavEditing.value, true)
   const editor = load('pages/home/QuickNavEditor.uvue', {
     ...deps, ...load('pages/home/services/use-quick-nav-drag.ts', deps, 'useQuickNavDrag'),
-  }, 'remove, save, saveError')
+  }, 'add, remove, save, saveError')
   return { ...editor, events, unmount() {
     for (const cleanup of cleanups) cleanup()
     assert.equal(listeners.size, 0)
@@ -240,6 +348,58 @@ function quickEditor(h, saveLifeQuickLinks) {
 }
 
 const quickLink = { menuId: '1', title: '模拟时迹', path: '/time/time-tracker', isEnabled: 1, sortOrder: 0 }
+test('微信首页快捷导航连点只校验和打开一次，返回后可立即再进', async () => {
+  const h = home(['section.links'])
+  h.delay('links').resolve([
+    { ...quickLink, title: '模拟支出', path: '/finance/expense' },
+    { ...quickLink, menuId: '2', title: '模拟设备', path: '/my-hub/device', sortOrder: 1 },
+  ])
+  h.start()
+  await flush()
+  const [expense, device] = h.links.value
+  h.openLink(expense.path)
+  h.openLink(expense.path)
+  assert.equal(h.checks.length, 1)
+  assert.equal(h.pushes.length, 0)
+  h.checks[0].resolve()
+  await flush()
+  h.openLink(expense.path)
+  h.pushes[0].success?.()
+  h.pushes[0].complete?.()
+  h.openLink(device.path)
+  h.hooks.onHide()
+  h.stack.enter()
+  h.openLink(expense.path)
+  assert.equal(h.checks.length, 1)
+  assert.deepEqual(h.pushes.map(p => p.url), ['/pages/finance/expense'])
+  h.stack.back()
+  h.hooks.onShow()
+  h.openLink(expense.path)
+  h.checks[1].resolve()
+  await flush()
+  assert.deepEqual(h.pushes.map(p => p.url), ['/pages/finance/expense', '/pages/finance/expense'])
+})
+
+test('微信首页快捷导航取消解锁或原生跳转失败后可立即重试', async () => {
+  const h = home(['section.links'])
+  h.delay('links').resolve([{ ...quickLink, title: '模拟设备', path: '/my-hub/device' }])
+  h.start()
+  await flush()
+  const { path } = h.links.value[0]
+  h.openLink(path)
+  h.checks[0].reject(new Error('已取消解锁'))
+  await flush()
+  assert.equal(h.pushes.length, 0)
+  h.openLink(path)
+  h.checks[1].resolve()
+  await flush()
+  h.pushes[0].fail({ errMsg: 'navigateTo:fail' })
+  h.openLink(path)
+  h.checks[2].resolve()
+  await flush()
+  assert.deepEqual(h.pushes.map(p => p.url), ['/pages/goods/devices', '/pages/goods/devices'])
+})
+
 for (const items of [[], [quickLink]]) {
   test(`微信快捷导航${items.length ? '移除最后一项' : '原本为空'}，退出编辑后保持空态`, async () => {
     const h = home(['section.links'])
@@ -248,7 +408,7 @@ for (const items of [[], [quickLink]]) {
     await flush()
     const writes = []
     const editor = quickEditor(h, async draft => { writes.push([...draft]); return [] })
-    if (items.length) editor.remove(0)
+    if (items.length) editor.remove(quickLink.menuId)
     await Promise.all([editor.save(), editor.save()])
     assert.deepEqual(writes, [[]])
     editor.unmount()
@@ -276,7 +436,7 @@ test('微信快捷导航清空失败后保留草稿并允许重试', async () =>
     if (++attempts === 1) throw new Error('模拟保存失败')
     return []
   })
-  editor.remove(0)
+  editor.remove(quickLink.menuId)
   await editor.save()
   assert.equal(editor.saveError.value, '模拟保存失败')
   assert.equal(h.quickNavEditing.value, true)
@@ -471,4 +631,21 @@ test('无可用首卡也能继续逐行挂载，失败不记为首张可用数�
   assert.equal(h.calls.filter(key => key === 'thoughts').length, 1)
   assert.equal(h.timers.size, 0)
   h.hooks.onHide()
+})
+
+test('快捷导航连点添加不产生重复菜单，重复移除不误删下一项', async () => {
+  const h = home(['section.links'])
+  h.delay('links').resolve([quickLink])
+  h.start()
+  await flush()
+  const writes = []
+  const editor = quickEditor(h, async draft => { writes.push(draft.map(item => item.menuId)); return draft })
+  const added = { ...quickLink, menuId: '2', path: '/finance/expense', title: '模拟支出' }
+  editor.add(added)
+  editor.add(added)
+  editor.remove(quickLink.menuId)
+  editor.remove(quickLink.menuId)
+  await Promise.all([editor.save(), editor.save()])
+  assert.deepEqual(writes, [['2']])
+  editor.unmount()
 })

@@ -1,12 +1,15 @@
 <script setup lang="ts">
+import { pushPage } from '../../services/page-push.ts'
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import { computed, reactive, watch, onUnmounted } from 'vue'
 import DashboardSection from '../../components/DashboardSection.uvue'
 import DashboardAction from '../../components/DashboardAction.uvue'
-import DeviceShelf from './DeviceShelf.uvue'
+import GoodsShelf from './GoodsShelf.uvue'
 import SummaryCover from './SummaryCover.uvue'
 import LoadingIndicator from '../../components/LoadingIndicator.uvue'
-import RatingHearts from '../../components/RatingHearts.uvue'
+import type { HomeSectionVO_Device, HomeSectionVO_Garment } from '../../services/api-payload.ts'
+import { deviceTypeVisual } from '../../services/icons/device-type.ts'
+import { ratingHeartLabel } from '../../services/item-rating.ts'
 import { request } from '../../services/api.ts'
 import { session } from '../../services/session.ts'
 import { isDark } from '../../services/theme.ts'
@@ -20,9 +23,9 @@ import { unlockHomeCard } from './services/card-unlock.ts'
 import { openExternalLink } from '../../services/external-link.ts'
 import { createHomeRefreshScheduler } from './services/refresh-scheduler.ts'
 import { useHomeActivation } from './services/home-activation.ts'
-import type { DeviceShelfLayout } from './services/home-layout.ts'
+import type { GoodsShelfLayout } from './services/home-layout.ts'
 import { createSummaryController, summaryCards, summaryState, summaryEntry, summaryCaption, summaryMoney, financeSummaryKinds, summaryPeriods } from './services/summary-cards.ts'
-const props = defineProps<{ kind: string; active: boolean; preparing?: boolean; height?: number; deviceLayout: DeviceShelfLayout; refreshDisabled?: boolean }>()
+const props = defineProps<{ kind: string; active: boolean; preparing?: boolean; height?: number; shelfLayout: GoodsShelfLayout; refreshDisabled?: boolean }>()
 const emit = defineEmits(['visibility'])
 const card = summaryCards[props.kind]
 const state = reactive(summaryState())
@@ -33,6 +36,19 @@ const financial = financeSummaryKinds.includes(props.kind)
 const metrics = props.kind === 'finance' ? [{ key: 'income', label: '收入' }, { key: 'expense', label: '支出' }, { key: 'balance', label: '结余' }] : [{ key: 'amount', label: props.kind === 'income' ? '收入' : '支出' }]
 const actionLabel = props.kind === 'finance' ? '记一笔' : props.kind === 'income' ? '记收入' : props.kind === 'expense' ? '记支出' : '新增' + card.title
 const visual = computed(() => menuVisuals.visual('section.' + props.kind))
+const itemLabel = props.kind === 'wardrobe' ? '衣物' : '设备'
+const shelfItems = computed(() => {
+  const items = state.data?.items || []
+  if (props.kind === 'device') return items.map((item: HomeSectionVO_Device) => ({
+    id: item.id, fileId: item.fileId, name: item.name || '未命名设备',
+    ...deviceTypeVisual(item.typeIcon, item.typeColor),
+  }))
+  return items.map((item: HomeSectionVO_Garment) => ({
+    id: item.id, fileId: item.fileId, name: item.name || '未命名衣物',
+    icon: visual.value.icon, color: visual.value.iconColor,
+    description: [summaryCaption('wardrobe', item), item.rating ? ratingHeartLabel(item.rating) : ''].filter(Boolean).join('，'),
+  }))
+})
 const scheduler = createHomeRefreshScheduler()
 const fetch = path => request(path, 'GET', null, true, null, true)
 function lockedRoute(config) {
@@ -89,33 +105,35 @@ function navigate(id = '') {
   }
   const url = summaryEntry(props.kind, id)
   if (url === '/pages/home/index') return
-  uni.navigateTo({ url })
+  pushPage({ url })
 }
 function create() {
   if (!props.active || props.refreshDisabled || state.locked) return
   if (props.kind === 'finance') {
     uni.showActionSheet({ itemList: ['记支出', '记收入'], success: result => {
-      if (props.active && !state.locked) uni.navigateTo({ url: result.tapIndex === 0 ? '/pages/finance/expense-edit' : '/pages/finance/income?create=1' })
+      if (props.active && !state.locked) pushPage({ url: result.tapIndex === 0 ? '/pages/finance/expense-edit' : '/pages/finance/income?create=1' })
     } })
     return
   }
-  if (pinnedOnly || props.kind === 'video') {
-    openRecordEditor(editorRoute, pinnedOnly ? { query: 'home=1' } : {})
+  if (props.kind === 'video') {
+    openRecordEditor(editorRoute)
     return
   }
-  if (props.kind === 'expense') { uni.navigateTo({ url: '/pages/finance/expense-edit' }); return }
-  if (props.kind === 'memo') { uni.navigateTo({ url: '/pages/records/note-edit' }); return }
-  uni.navigateTo({ url: card.route + (card.route.includes('?') ? '&' : '?') + 'create=1' })
+  if (props.kind === 'expense') { pushPage({ url: '/pages/finance/expense-edit' }); return }
+  if (props.kind === 'memo') { pushPage({ url: '/pages/records/note-edit' }); return }
+  pushPage({ url: card.route + (card.route.includes('?') ? '&' : '?') + 'create=1' })
 }
 function resume(row) { if (props.active && !props.refreshDisabled && !state.locked && row.resumeUrl) openExternalLink(row.resumeUrl) }
 </script>
 <template>
   <view v-if="visible" class="summary-card" :aria-label="card.title + '首页卡片'" :aria-busy="state.loading" :class="{ 'summary-dark': isDark }">
     <DashboardSection :title="card.title" :icon="visual.icon" :icon-color="visual.iconColor" :height="height" :auto-height="!height" :loading="!financial && !state.data && !state.error && !state.locked" :updating="state.loading && !!state.data" :retain-content="financial || !!state.data" :error="state.error" :locked="state.locked" :refresh-disabled="refreshDisabled" navigable @navigate="navigate()" @unlock="unlockCard" @refresh="manualRefresh">
-      <template #actions><DashboardAction :label="actionLabel" @click="create" /></template>
+      <template v-if="!pinnedOnly" #actions><DashboardAction :label="actionLabel" @click="create" /></template>
       <template #loading>
-        <view v-if="kind === 'device'" class="summary-pending"><DeviceShelf :layout="deviceLayout" /></view>
-        <view v-else class="summary-pending" role="status" :aria-label="'正在加载' + card.title"><view v-for="n in 3" :key="n" class="summary-skeleton-row"><view v-if="kind === 'video' || kind === 'wardrobe'" class="summary-image-placeholder" :class="{ 'summary-video-image': kind === 'video', 'summary-skeleton-dark': isDark }" /><view class="summary-skeleton-copy"><view class="summary-skeleton-line" :class="{ 'summary-skeleton-dark': isDark }" /><view class="summary-skeleton-caption summary-skeleton-detail" :class="{ 'summary-skeleton-dark': isDark }" /></view></view></view>
+        <view v-if="pinnedOnly" class="summary-pending">
+          <GoodsShelf :title="card.title" :item-label="itemLabel" :layout="shelfLayout" />
+        </view>
+        <view v-else class="summary-pending" role="status" :aria-label="'正在加载' + card.title"><view v-for="n in 3" :key="n" class="summary-skeleton-row"><view v-if="kind === 'video'" class="summary-image-placeholder" :class="{ 'summary-skeleton-dark': isDark }" /><view class="summary-skeleton-copy"><view class="summary-skeleton-line" :class="{ 'summary-skeleton-dark': isDark }" /><view class="summary-skeleton-caption summary-skeleton-detail" :class="{ 'summary-skeleton-dark': isDark }" /></view></view></view>
       </template>
       <view v-if="financial" class="finance-summary">
         <view class="finance-range" role="group" :aria-label="card.title + '统计范围'">
@@ -125,16 +143,18 @@ function resume(row) { if (props.active && !props.refreshDisabled && !state.lock
         <view v-else-if="state.error" class="finance-pending"><text class="finance-error">{{ state.error }}</text></view><view v-else class="finance-pending" role="status" :aria-label="'正在加载' + card.title"><view class="summary-skeleton-line" :class="{ 'summary-skeleton-dark': isDark }" /><view class="finance-metrics"><view v-for="metric in metrics" :key="metric.key" class="finance-metric"><view class="summary-skeleton-caption" :class="{ 'summary-skeleton-dark': isDark }" /><view class="summary-skeleton-line" :class="{ 'summary-skeleton-dark': isDark }" /></view></view></view>
       </view>
       <view v-else-if="state.data && !state.data.items.length" class="summary-empty"><text class="summary-caption" :class="{ 'summary-caption-dark': isDark }">{{ card.empty }}</text></view>
-      <DeviceShelf v-else-if="kind === 'device' && state.data" :items="state.data.items" :layout="deviceLayout"
+      <GoodsShelf v-else-if="pinnedOnly && state.data" :title="card.title" :item-label="itemLabel" :items="shelfItems" :layout="shelfLayout"
         :active="active && !state.locked" @edit="navigate" />
       <scroll-view v-else-if="state.data" scroll-y enhanced :show-scrollbar="false" class="summary-list"
-        :class="{ 'summary-list-fixed': !!height, 'summary-list-limited': !height && kind === 'wardrobe' }">
+        :class="{ 'summary-list-fixed': !!height }">
         <view v-for="row in state.data.items" :key="row.id" class="summary-row">
-          <view v-if="kind === 'video' || kind === 'wardrobe'" class="summary-image" :class="{ 'summary-video-image': kind === 'video' }"><SummaryCover :file-id="kind === 'video' ? row.coverFileId : row.fileId" :cover-state="kind === 'video' ? row.coverState : ''" :video-id="kind === 'video' ? row.id : ''" :type-icon="visual.icon" :type-color="visual.iconColor" :label="row.title || row.name || '未命名'" :active="active && !state.locked" /></view>
+          <view v-if="kind === 'video'" class="summary-image">
+            <SummaryCover :file-id="row.coverFileId" :cover-state="row.coverState" :video-id="row.id"
+              :label="row.title || '未命名'" :active="active && !state.locked" />
+          </view>
           <button hover-class="none" class="summary-entry" role="button" :aria-label="(kind === 'video' && row.resumeUrl ? '继续观看' : '查看') + (row.title || row.name || '未命名')" @click.stop="kind === 'video' && row.resumeUrl ? resume(row) : navigate(row.id)">
             <text class="summary-title" :class="{ 'summary-text-dark': isDark }">{{ row.title || row.name || '未命名' }}</text><text class="summary-caption" :class="{ 'summary-caption-dark': isDark }">{{ summaryCaption(kind, row) }}</text>
           </button>
-          <RatingHearts v-if="kind === 'wardrobe' && row.rating > 0" :rating="row.rating" />
         </view>
       </scroll-view>
     </DashboardSection>
@@ -148,7 +168,6 @@ function resume(row) { if (props.active && !props.refreshDisabled && !state.lock
 .summary-pending { padding: 0 $space-card $space-card; }
 .summary-list { width: 100%; }
 .summary-list-fixed { flex: 1; min-height: 0; }
-.summary-list-limited { max-height: 192px; }
 .summary-row { gap: $space-inline; display: flex; flex-direction: row; align-items: center; min-height: 64px; }
 .summary-entry { min-height: 64px; min-width: 0; flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: $space-detail; padding: $space-inline 0; margin: 0; border: 0; background: transparent; text-align: left; }
 .summary-title { @include type-style('body'); color: #27272a; overflow: hidden; text-overflow: ellipsis; width: 100%; white-space: nowrap; }
@@ -166,8 +185,7 @@ function resume(row) { if (props.active && !props.refreshDisabled && !state.lock
 .summary-skeleton-dark { background-color: #30343c; }
 .summary-text-dark { color: #ececf0; }
 .summary-caption-dark { color: #a1a1aa; }
-.summary-image, .summary-image-placeholder { width: 44px; height: 44px; flex-shrink: 0; }
-.summary-video-image { width: 72px; }
+.summary-image, .summary-image-placeholder { width: 72px; height: 44px; flex-shrink: 0; }
 .summary-image-placeholder { background-color: #e8ecf1; border-radius: 6px; margin-right: $space-inline; }
 .finance-range { flex-direction: row; gap: $space-detail; }
 .finance-range-button { display: flex; position: relative; flex: 1; min-height: $space-controlMin; margin: 0; padding: 0 $space-inline; border: 0; border-radius: 6px; @include button-background(transparent); align-items: center; justify-content: center; }

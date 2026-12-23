@@ -5,7 +5,7 @@ const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
 const { waitForMotion } = require('./support/motion');
 const keys = ['memo', 'finance', 'video', 'device', 'income', 'expense'];
-const titles = ['最近笔记', '收支', '视频', '我的设备', '收入', '支出'];
+const titles = ['最近笔记', '收支', '视频', '设备', '收入', '支出'];
 const routes = ['/my-hub/memo', '/finance-management/dashboard', '/finance-management/income', '/finance-management/expense', '/my-hub/videoWatch', '/my-hub/device'];
 const { calendarFixture } = require('./fixtures-finance-calendar');
 async function setup(page, { count = 3, delay = 0, locked = false, fail = false, enabled = true } = {}) {
@@ -58,12 +58,13 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     await expect(memo.getByRole('status')).toBeVisible();
     const loadingBox = await memo.boundingBox();
     const videoBefore = await page.locator('[aria-label="视频首页卡片"]').boundingBox();
-    const deviceBefore = await page.locator('[aria-label="我的设备首页卡片"]').boundingBox();
+    const deviceBefore = await page.locator('[aria-label="设备首页卡片"]').boundingBox();
     await page.screenshot({ path: info.outputPath('summary-loading.png'), fullPage: true });
     await expect(memo).toContainText('正文已隐藏');
     await expect(page.locator('[aria-label="收支首页卡片"]')).toContainText('10,000.00');
-    const devices = page.locator('[aria-label="我的设备首页卡片"]');
+    const devices = page.locator('[aria-label="设备首页卡片"]');
     await expect(devices.getByRole('button', { name: /^查看设备\d$/ })).toHaveText(['设备0', '设备1', '设备2']);
+    await expect(devices.getByRole('button', { name: '新增设备', exact: true })).toHaveCount(0);
     await expect(devices).not.toContainText(/使用|天|¥|费用/);
     await expect(devices.locator('.rating-hearts')).toHaveCount(0);
     expect(await page.locator('body').innerText()).not.toContain('不允许泄漏的笔记正文');
@@ -76,7 +77,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     expect(fixture.imageHeaders).toEqual(Array(6).fill('Bearer fixture-summary'));
     const folder = path.resolve('artifacts/home-summary'); fs.mkdirSync(folder, { recursive: true });
     await page.screenshot({ path: path.join(folder, 'summary-' + width + '-' + theme + '.png'), fullPage: true });
-    for (const [title, before] of [['视频', videoBefore], ['我的设备', deviceBefore]]) expect(Math.abs((await page.locator('[aria-label="' + title + '首页卡片"]').boundingBox()).height - before.height)).toBeLessThanOrEqual(5);
+    for (const [title, before] of [['视频', videoBefore], ['设备', deviceBefore]]) expect(Math.abs((await page.locator('[aria-label="' + title + '首页卡片"]').boundingBox()).height - before.height)).toBeLessThanOrEqual(5);
     if (width === 390) { await page.locator('[aria-label="收入首页卡片"]').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(folder, 'summary-finance-' + width + '-' + theme + '.png'), fullPage: true }); }
     const overflowing = await memo.evaluate(el => el.scrollWidth > el.clientWidth + 1); expect(overflowing).toBe(false);
   });
@@ -174,7 +175,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       return route.fulfill({ json: { code: 0, data: detail } });
     });
     // 摘要首次请求可能先于 fixture 更新，显式刷新后验证长 ID。
-    await page.getByRole('button', { name: '刷新我的设备', exact: true }).click();
+    await page.getByRole('button', { name: '刷新设备', exact: true }).click();
     await page.getByRole('button', { name: '查看设备0', exact: true }).click();
     const editor = page.getByRole('region', { name: '编辑设备' });
     await expect(editor.getByRole('textbox', { name: '名称', exact: true })).toHaveValue('设备0');
@@ -197,7 +198,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     await editor.getByRole('button', { name: '删除设备', exact: true }).click();
     await page.getByRole('button', { name: '确定', exact: true }).click();
     await expect(editor).toHaveCount(0);
-    await expect(page.locator('[aria-label="我的设备首页卡片"]')).toBeHidden();
+    await expect(page.locator('[aria-label="设备首页卡片"]')).toBeHidden();
     await expect(page).toHaveURL(/pages\/home\/index/);
     expect(fixture.calls.some(path => path.startsWith('/device/query'))).toBe(false);
   });

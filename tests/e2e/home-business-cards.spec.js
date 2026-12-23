@@ -309,6 +309,9 @@ async function setupMembershipCreate(page) {
     state.requests.push('GET /membership/list');
     return route.fulfill({ json: { code: 0, data: members } });
   });
+  await page.route('**/api/membership/stats', route => route.fulfill({ json: {
+    code: 0, message: null, data: { activeCount: members.length, expiringCount: 0, expiredCount: 0, expiringThisMonthCount: 0, monthlyAmount: 0 },
+  } }));
   await page.route('**/api/membership/providers', route => route.fulfill({ json: state.failProviders
     ? { code: 1, message: '模拟平台加载失败' } : { code: 0, data: providers }
   }));
@@ -327,7 +330,7 @@ async function setupMembershipCreate(page) {
 }
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
-  test(`首页会员新增按分类、平台、名称填写并局部刷新 ${width} ${theme}`, async ({ page }, info) => {
+  test(`从首页进入订阅列表新增并固定，返回后局部刷新 ${width} ${theme}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
     const state = await setupMembershipCreate(page), home = page.url();
@@ -336,11 +339,15 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(renewing.getByLabel('自动续费', { exact: true })).toHaveText('自动');
     await expect(card.getByText('自动', { exact: true })).toHaveCount(1);
     await card.screenshot({ path: info.outputPath('membership-card.png') });
-    await card.getByRole('button', { name: '新增会员', exact: true }).click();
+    await card.getByRole('button', { name: '查看全部会员', exact: true }).click();
+    await page.getByRole('button', { name: '新增订阅', exact: true }).click();
     const dialog = page.getByRole('region', { name: '新增订阅', exact: true });
     await expect(dialog).toBeVisible();
-    await expect(page).toHaveURL(/pages\/member\/edit\?home=1$/);
-    await expect(dialog.getByRole('switch', { name: '固定到首页' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page).toHaveURL(/pages\/member\/edit$/);
+    const pin = dialog.getByRole('switch', { name: '固定到首页' });
+    await expect(pin).toHaveAttribute('aria-checked', 'false');
+    await pin.click();
+    await expect(pin).toHaveAttribute('aria-checked', 'true');
     const category = await dialog.getByRole('button', { name: '分类', exact: true }).boundingBox();
     const platform = await dialog.getByRole('button', { name: '选择会员平台', exact: true }).boundingBox();
     const name = dialog.locator('[aria-label="名称"] input');
@@ -362,9 +369,11 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
     expect(bounds.y).toBeGreaterThanOrEqual(0);
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(900);
-    const before = [...state.requests];
     await dialog.getByRole('button', { name: '保存', exact: true }).click();
     await expect(dialog).toHaveCount(0);
+    await expect(page.locator('.category-pager-active')).toContainText('首页新增模拟会员');
+    const before = [...state.requests];
+    await page.getByRole('button', { name: '返回', exact: true }).click();
     await expect(card).toContainText('首页新增模拟会员');
     await expect(page).toHaveURL(home);
     expect(state.writes).toHaveLength(1);
@@ -376,10 +385,11 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   });
 }
 
-test('首页会员新增失败恢复、分类切换及取消后重开', async ({ page }) => {
-  const state = await setupMembershipCreate(page), home = page.url();
+test('订阅列表新增失败恢复、分类切换及取消后重开', async ({ page }) => {
+  const state = await setupMembershipCreate(page);
+  await page.getByRole('button', { name: '查看全部会员', exact: true }).click();
   state.failProviders = true;
-  const add = page.getByRole('button', { name: '新增会员', exact: true });
+  const add = page.getByRole('button', { name: '新增订阅', exact: true });
   await add.click();
   const dialog = page.getByRole('region', { name: '新增订阅', exact: true });
   await expect(dialog.getByText('模拟平台加载失败', { exact: true })).toBeVisible();
@@ -423,7 +433,7 @@ test('首页会员新增失败恢复、分类切换及取消后重开', async ({
   await expect(name).toHaveValue('');
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
   expect(state.writes).toHaveLength(2);
-  await expect(page).toHaveURL(home);
+  await expect(page).toHaveURL(/pages\/member\/index$/);
 });
 
 for (const kind of ['read', 'movie', 'member']) {

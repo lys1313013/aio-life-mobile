@@ -26,7 +26,7 @@ async function save() {
   saving.value = true;
   try {
     const updated = await request<WatchedTask>('/tasks/' + props.task.id, 'PUT', taskPayload(form.value));
-    if (active && owner === session.token) emit('saved', updated);
+    if (active && owner === session.token) { active = false; emit('saved', updated); }
   } catch (e) {
     if (active && owner === session.token) error.value = e.message;
   } finally {
@@ -46,7 +46,7 @@ async function save() {
         <MobileButton :label="form.isStarred === 1 ? '取消关注' : '添加关注'" :icon="form.isStarred === 1 ? 'ant-design:star-filled' : 'ant-design:star-outlined'" variant="ghost" :disabled="saving" @click="form.isStarred = form.isStarred === 1 ? 0 : 1" />
       </template>
       <MobileButton label="取消" variant="quiet" :disabled="saving" @click="modalMotion0?.close()" />
-      <MobileButton label="保存" :loading="saving" @click="save" />
+      <MobileButton prevent-repeat label="保存" :loading="saving" @click="save" />
     </FormActions>
   </AdaptiveModal></ModalMotion>
 </template>

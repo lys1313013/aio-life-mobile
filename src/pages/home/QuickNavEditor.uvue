@@ -88,7 +88,7 @@ onMounted(() => { if (props.startPicker && draft.value.length === 0) openPicker(
 onUnmounted(() => { active = false })
 
 function add(item: QuickLink) {
-  if (saving.value || draft.value.length >= QUICK_NAV_MAX) return
+  if (saving.value || draft.value.length >= QUICK_NAV_MAX || draft.value.some(row => row.menuId === item.menuId)) return
   draft.value.push({ ...item, isEnabled: 1, sortOrder: draft.value.length })
   if (draft.value.length >= QUICK_NAV_MAX) picking.value = false
 }
@@ -102,7 +102,8 @@ function moveTo(index: number, target: number) {
   items.splice(target, 0, item)
   draft.value = items
 }
-function remove(index: number) {
+function remove(menuId: string) {
+  const index = draft.value.findIndex(item => item.menuId === menuId)
   if (saving.value || drag.clickBlocked() || index < 0) return
   drag.cancel()
   draft.value.splice(index, 1)
@@ -146,7 +147,7 @@ function visual(item: QuickLink) {
             <text class="quick-editor-title" :class="[themeClass('quick-editor-title'), { 'quick-editor-hidden': item.isEnabled === 0 }]">{{ item.title }}</text>
           </button>
           <button hover-class="none" role="button" class="quick-editor-remove" :aria-label="'移除' + item.title" :disabled="saving" :aria-disabled="saving"
-            @touchstart.stop @touchend.stop @mousedown.stop @click.stop="remove(index)">
+            @touchstart.stop @touchend.stop @mousedown.stop @click.stop="remove(item.menuId)">
             <view class="quick-editor-remove-icon"><AppIcon name="ant-design:close-outlined" :size="12" :color="isDark ? '#a1a1aa' : '#71717a'" /></view>
           </button>
         </view>

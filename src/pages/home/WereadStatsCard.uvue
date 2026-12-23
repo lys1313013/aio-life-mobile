@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pushPage } from '../../services/page-push.ts'
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import DashboardSection from '../../components/DashboardSection.uvue'
 import BarChart from '../../components/BarChart.uvue'
@@ -68,7 +69,7 @@ function openPreview() {
   if (state.locked) return unlockCard()
   if (state.error) return manualRefresh()
   const mode = props.preview === 'month' ? 'monthly' : 'weekly'
-  uni.navigateTo({ url: route + '?mode=' + mode })
+  pushPage({ url: route + '?mode=' + mode })
 }
 const visible = computed(() => props.layoutVisible && !!session.token && available.value && !denied.value && (state.data?.connected !== false || !!state.error || state.locked))
 watch(visible, value => emit('visibility', value), { immediate: true })
@@ -139,7 +140,7 @@ function selectMode(mode: WereadStatsGranularity) {
   void refresh(false)
 }
 function openPage() {
-  if (props.active && !props.refreshDisabled) uni.navigateTo({ url: route })
+  if (props.active && !props.refreshDisabled) pushPage({ url: route })
 }
 function manualRefresh() {
   if (!props.refreshDisabled) void refresh(true)

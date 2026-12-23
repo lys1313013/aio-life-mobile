@@ -284,7 +284,7 @@ function sectionHeight(section: string) {
   if (multiColumnCardHeight.value != null) return multiColumnCardHeight.value
   const limit = cardHeightLimit.value
   const inset = sectionInset(section)
-  if (section === 'device') return inset + spacing.inline + overviewLayout.value.deviceShelf.height
+  if (section === 'device' || section === 'wardrobe') return inset + spacing.inline + overviewLayout.value.goodsShelf.height
   if (section === 'links') {
     const body = links.value.length ? Math.ceil(links.value.length / 5) * quickRowHeight.value
       : 32 + typography.roles.caption.lineHeight + spacing.controlMin + spacing.card * 2
@@ -1102,10 +1102,10 @@ async function loadMore(key: string) {
 function unlockSection(key: string) {
   return unlockHomeCard(['/pages/home/index', ...sectionRoutes[key]], () => loadSection(key, true), () => !interactionDisabled.value)
 }
-function openLink(path: string) { openBusinessLink(path) }
+function openLink(path: string) { if (active) openBusinessLink(path) }
 function openGithub() {
   if (githubProfile.value && !states.commits.locked) openExternalLink(githubProfile.value)
-  else openBusinessLink('/coding/github')
+  else openLink('/coding/github')
 }
 function viewCommit(commit: Commit) {
   if (cardOrder.clickBlocked() || states.commits.locked) return
@@ -1126,8 +1126,8 @@ function openOverviewLink(item: OverviewCard, destination?: string) {
   }
   if (!destination) { loadCard(item); return }
   if (destination === 'action:open-time-tracker-modal') { openTimeRecord(); return }
-  if (destination === 'action:open-exercise-modal') { openBusinessLink('/record/exercise'); return }
-  openBusinessLink(destination)
+  if (destination === 'action:open-exercise-modal') { openLink('/record/exercise'); return }
+  openLink(destination)
 }
 function openWatched(task: WatchedTask) { if (!taskBusy.value[task.id]) watchedEditor.value = { ...task } }
 function openThought(thought: Thought) { thoughtEditId.value = thought.id; recordCreateKind.value = 'think' }
@@ -1348,7 +1348,7 @@ function trendLines(points) {
               <template #actions>
                 <view v-if="quickNavEditing" class="quick-header-actions">
                   <MobileButton label="取消编辑" compact variant="ghost" :disabled="quickNavBusy" @click="cancelQuickNavEditor"><text class="quick-header-text" :class="themeClass('quick-header-text')">取消</text></MobileButton>
-                  <MobileButton label="保存" compact :loading="quickNavBusy" :disabled="quickNavBusy" @click="quickNavSaveSignal++" />
+                  <MobileButton prevent-repeat label="保存" compact :loading="quickNavBusy" :disabled="quickNavBusy" @click="quickNavSaveSignal++" />
                 </view>
                 <DashboardAction v-else label="管理快捷导航" :disabled="!states.links.loaded" icon="lucide:settings-2" @click="openQuickNavEditor()" />
               </template><template #loading><view class="quick-loading" role="status" aria-label="正在加载快捷导航"><view class="quick-grid" aria-hidden="true"><view v-for="n in 10" :key="n" class="quick-link" :style="{ height: quickRowHeight + 'px' }"><view class="time-skeleton-fill" :class="themeClass('time-skeleton-fill')" :style="{ width: quickIconSize + 'px', height: quickIconSize + 'px' }" /><view class="quick-skeleton-label time-skeleton-fill" :class="themeClass('time-skeleton-fill')" /></view></view></view>
@@ -1525,8 +1525,8 @@ function trendLines(points) {
         </view>
         <view v-else-if="section.cardKey === 'section.weread-stats'" class="section-content ui-pad-xs"><WereadStatsCard :height="multiColumnCardHeight" :ref="el => { businessCardRefs[section.cardKey] = el }" :active="businessActive && profileReady" :preparing="(loading && !businessActive) || !profileReady" :layout-visible="businessLayoutVisible" :refresh-disabled="interactionDisabled || !profileReady" @visibility="businessVisibility[section.cardKey] = $event" /></view>
         <view v-if="['section.memo', 'section.video', 'section.device', 'section.wardrobe'].includes(section.cardKey)" class="section-content ui-pad-xs">
-          <SummaryHomeCard :kind="section.cardKey.slice(8)" :height="section.cardKey === 'section.device' ? sectionHeight('device') : multiColumnCardHeight"
-            :device-layout="overviewLayout.deviceShelf" :ref="el => { businessCardRefs[section.cardKey] = el }" :active="businessActive"
+          <SummaryHomeCard :kind="section.cardKey.slice(8)" :height="['section.device', 'section.wardrobe'].includes(section.cardKey) ? sectionHeight(section.cardKey.slice(8)) : multiColumnCardHeight"
+            :shelf-layout="overviewLayout.goodsShelf" :ref="el => { businessCardRefs[section.cardKey] = el }" :active="businessActive"
             :preparing="loading && !businessActive" :refresh-disabled="interactionDisabled" @visibility="businessVisibility[section.cardKey] = $event" />
         </view>
         <view v-if="['section.finance', 'section.income', 'section.expense'].includes(section.cardKey) && (profileReady || !profileError)" class="section-content ui-pad-xs"><FinanceCalendarCard :kind="section.cardKey.slice(8)" :height="multiColumnCardHeight" :ref="el => { businessCardRefs[section.cardKey] = el }" :active="businessActive && profileReady" :preparing="(loading && !businessActive) || !profileReady" :refresh-disabled="interactionDisabled || !profileReady" @visibility="businessVisibility[section.cardKey] = $event" /></view>
@@ -1539,7 +1539,7 @@ function trendLines(points) {
     <ModalMotion><AdaptiveModal v-if="cardToHide" :label="cardToHide.title + '卡片操作'" :max-width="spacing.controlMin * 4" dense
       :busy="hidingCard" :content-key="hideError" @close="cardToHide = null">
       <view class="card-hide-actions">
-        <MobileButton label="移除卡片" variant="ghost" danger :loading="hidingCard" @click="hideCard" />
+        <MobileButton prevent-repeat label="移除卡片" variant="ghost" danger :loading="hidingCard" @click="hideCard" />
         <text v-if="hideError" class="failure-text card-hide-error" :class="themeClass('failure-text')" role="alert">{{ hideError }}</text>
       </view>
     </AdaptiveModal></ModalMotion>
