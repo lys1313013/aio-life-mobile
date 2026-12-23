@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pushPage } from '../../../services/page-push.ts'
 import { isDark } from '../../../services/theme.ts'
 import { rankingRoute } from '../services/ranking.ts'
 const props = defineProps<{ kind: string; listId: string; workId?: string; rank?: number | null; compact?: boolean }>()
@@ -7,7 +8,7 @@ function open() {
     uni.showToast({ title: '缺少榜单作品信息，请刷新重试', icon: 'none' })
     return
   }
-  uni.navigateTo({ url: rankingRoute(props.kind, props.listId, props.workId) })
+  pushPage({ url: rankingRoute(props.kind, props.listId, props.workId) })
 }
 </script>
 <template>

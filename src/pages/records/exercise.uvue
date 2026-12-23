@@ -292,8 +292,10 @@ async function load(resumeTypes = false) {
     if (current === generation) loading.value = false;
   }
 }
+const deletingIds = new Set<string>();
 let originalExercise: ExerciseRecord | null = null;
 function open(item: ExerciseRecord | null = null) {
+  if (saving.value || (item && deletingIds.has(item.id))) return;
   originalExercise = item ? { ...item } : null;
   swipedId.value = '';
   saved.value = false;
@@ -311,7 +313,7 @@ function open(item: ExerciseRecord | null = null) {
       };
 }
 async function save() {
-  if (saving.value) return;
+  if (!form.value || saving.value || deletingIds.has(form.value.id)) return;
   if (missingRequired('exercise', form.value)) {
     formError.value = '请选择运动类型和日期';
     return;
@@ -346,9 +348,16 @@ async function save() {
     saving.value = false;
   }
 }
-async function remove(ids) {
-  await scope.wait(deleteExercises(ids));
+async function remove(ids: string[]) {
   const removed = new Set(ids);
+  if (!removed.size || ids.some(id => deletingIds.has(id) || (saving.value && form.value?.id === id)))
+    throw Error('运动记录正在更新，请稍后重试');
+  for (const id of removed) deletingIds.add(id);
+  try {
+    await scope.wait(deleteExercises([...removed]));
+  } finally {
+    for (const id of removed) deletingIds.delete(id);
+  }
   recordRows.value = recordRows.value.filter((row) => !removed.has(row.id));
   selected.value = selected.value.filter((id) => !removed.has(id));
   // offset 分页删除后需要重新定位第一页，避免下一页跳过被删除记录之后的数据。

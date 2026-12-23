@@ -86,7 +86,14 @@ function setUniversity(field: SchoolField, school: string, universityId: string 
 }
 
 function addCompany() {
+  if (busy.value) return;
   companyRows.value.push({ key: ++companyRowKey, name: '', startDate: '', endDate: '', ongoing: false });
+}
+
+function removeCompany(key: number) {
+  if (busy.value) return;
+  const index = companyRows.value.findIndex(company => company.key === key);
+  if (index >= 0) companyRows.value.splice(index, 1);
 }
 
 function setCompanyEndDate(company: CompanyRow, value: string, ongoing = false) {
@@ -203,13 +210,13 @@ async function remove() {
       <view>
         <view class="company-heading">
           <text role="heading" aria-level="2" class="editor-section-title" :class="themeClass('editor-section-title')">公司经历</text>
-          <MobileButton label="新增公司" icon="ant-design:plus-outlined" variant="ghost" :disabled="busy" @click="addCompany" />
+          <MobileButton prevent-repeat label="新增公司" icon="ant-design:plus-outlined" variant="ghost" :disabled="busy" @click="addCompany" />
         </view>
-        <view v-for="(company, index) in companyRows" :key="company.key">
+        <view v-for="company in companyRows" :key="company.key">
           <view class="ui-toolbar">
             <FormField compact stretch required label="公司名称" :disabled="busy" v-model="company.name" />
-            <MobileButton label="移除公司" icon="ant-design:delete-outlined" variant="ghost" danger
-              :disabled="busy" @click="companyRows.splice(index, 1)" />
+            <MobileButton prevent-repeat label="移除公司" icon="ant-design:delete-outlined" variant="ghost" danger
+              :disabled="busy" @click="removeCompany(company.key)" />
           </view>
           <view class="ui-field-row">
             <FormField compact stretch label="开始日期" kind="date" :disabled="busy"
@@ -233,7 +240,7 @@ async function remove() {
           <ConfirmAction v-if="id" label="删除人物和关联关系" :action="remove" :trigger-disabled="busy" @success="leave(true)" />
         </template>
         <MobileButton label="取消" pill variant="quiet" :disabled="busy" @click="cancel" />
-        <MobileButton label="保存" pill :loading="busy" @click="save" />
+        <MobileButton prevent-repeat label="保存" pill :loading="busy" @click="save" />
       </FormActions>
     </template>
   </RecordEditPage>

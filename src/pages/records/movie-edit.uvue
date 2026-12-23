@@ -335,7 +335,7 @@ async function remove() {
           <template #footer>
             <FormActions v-if="panel === 'link'">
               <template #secondary>
-                <MobileButton v-if="url.trim() || form.url" :label="url.trim() ? '仅存链接' : '移除链接'" variant="ghost"
+                <MobileButton prevent-repeat v-if="url.trim() || form.url" :label="url.trim() ? '仅存链接' : '移除链接'" variant="ghost"
                   :disabled="parsing" @click="saveLink" />
               </template>
               <MobileButton label="取消" class="movie-cancel" variant="quiet" :disabled="parsing" @click="panel = ''" />
@@ -358,7 +358,7 @@ async function remove() {
             :action="remove" :trigger-disabled="locked" @success="finish" />
         </template>
         <MobileButton label="取消" pill variant="quiet" :disabled="locked" @click="cancel" />
-        <MobileButton pill :label="saveLabel" :loading="saving" :disabled="locked && !saving" @click="save" />
+        <MobileButton prevent-repeat pill :label="saveLabel" :loading="saving" :disabled="locked && !saving" @click="save" />
       </FormActions>
     </template>
   </RecordEditPage>

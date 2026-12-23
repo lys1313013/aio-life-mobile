@@ -158,7 +158,8 @@ async function save() {
 }
 
 async function remove(item) {
-  if (saving.value || deleting.value) return;
+  if (!item?.id || item.id !== form.value?.id || saving.value || deleting.value)
+    throw Error('记录正在更新或已变化，请重试');
   deleting.value = true;
   try { await scope.wait(request('/membership/' + encodeURIComponent(item.id), 'DELETE')); }
   finally { deleting.value = false; }
@@ -255,7 +256,7 @@ async function load() {
         <template #secondary><ConfirmAction v-if="form.id && !saving" label="删除订阅" :action="() => remove(form)" @success="finish" /></template>
         <MobileButton label="取消" variant="quiet" pill
           :disabled="deleting || saving || choosingProvider" @click="cancel" />
-        <MobileButton label="保存" pill :loading="saving"
+        <MobileButton prevent-repeat label="保存" pill :loading="saving"
           :disabled="deleting || choosingProvider" @click="save" />
       </FormActions>
     </template>

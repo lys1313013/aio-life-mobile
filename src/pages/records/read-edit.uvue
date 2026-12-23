@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { backOrRedirect } from '../../services/page-back.ts'
 import { computed, ref, watch } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import AppIcon from '../../components/AppIcon.uvue';
@@ -87,9 +88,7 @@ async function load() {
 }
 
 function leave() {
-  const openShelf = () => uni.redirectTo({ url: '/pages/records/library?kind=read' });
-  if (getCurrentPages().length < 2) { openShelf(); return; }
-  uni.navigateBack({ fail: openShelf });
+  backOrRedirect('/pages/records/library?kind=read');
 }
 function cancel() {
   if (!busy.value) leave();
@@ -279,7 +278,7 @@ function finish() {
             :action="remove" :trigger-disabled="locked" @success="finish" />
         </template>
         <MobileButton label="取消" pill variant="quiet" :disabled="busy" @click="cancel" />
-        <MobileButton pill :label="finished ? '完成' : '保存'" :loading="saving"
+        <MobileButton prevent-repeat pill :label="finished ? '完成' : '保存'" :loading="saving"
           :disabled="deleting || parsing || attachmentBusy || retryingCover" @click="save" />
       </FormActions>
     </template>

@@ -143,7 +143,7 @@ function updateEpisode(value) {
   } catch {}
 }
 async function save() {
-  if (saving.value || parsing.value) return;
+  if (working.value || !form.value) return;
   if (missingRequired('video', form.value)) {
     formError.value = '请输入标题和视频链接';
     return;
@@ -199,6 +199,7 @@ async function save() {
 }
 
 async function remove(item) {
+  if (working.value || !item?.id || form.value?.id !== item.id) throw Error('记录正在更新或已变化，请重试');
   deleting.value = true;
   try {
     if (!(await scope.wait(deleteVideo(item.id)))) throw new Error('删除失败');
@@ -250,7 +251,7 @@ function play(url) {
           <template #secondary><ConfirmAction v-if="form.id" label="删除视频" :action="() => remove(form)" :trigger-disabled="working" @success="finish" /><MobileButton v-if="canPlay(form.url)" label="播放视频" icon="ant-design:play-circle-outlined" variant="quiet" @click="play(form.url)" /></template>
           <MobileButton label="取消" pill variant="quiet" :disabled="working"
             @click="cancel" />
-          <MobileButton label="保存" pill :loading="saving" :disabled="parsing || deleting" @click="save" />
+          <MobileButton prevent-repeat label="保存" pill :loading="saving" :disabled="parsing || deleting" @click="save" />
         </FormActions></template>
   </RecordEditPage>
 </template>

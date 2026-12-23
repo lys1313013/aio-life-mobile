@@ -447,7 +447,7 @@ const formLabel = computed(() => panel.value === 'project' ? (projectDraft.value
           <text v-if="formError" role="alert" class="error">{{ formError }}</text>
           <FormActions>
             <MobileButton label="取消" variant="quiet" :disabled="saving" @click="show()" />
-            <MobileButton label="保存" :loading="saving" @click="save" />
+            <MobileButton prevent-repeat label="保存" :loading="saving" @click="save" />
           </FormActions>
         </template>
       </AdaptiveModal></ModalMotion>

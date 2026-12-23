@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { canPushPage, pushPage } from '../../services/page-push.ts'
 import { onLoad } from '@dcloudio/uni-app';
 import { computed, ref } from 'vue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
@@ -46,7 +47,7 @@ const universityDetail = ref<UniversityDetailVO | null>(null);
 const universityLoading = ref(false), universityError = ref('');
 let universityRequest = 0;
 const busy = ref(false), formError = ref('');
-let active = false, navigating = false, generation = 0, detailRequest = 0, optionsRequest = 0;
+let active = false, generation = 0, detailRequest = 0, optionsRequest = 0;
 
 onLoad(query => { id.value = String(query?.id || ''); });
 
@@ -147,11 +148,9 @@ function refresh() {
   void load(true);
 }
 function editPerson() {
-  if (!active || navigating || !person.value) return;
-  navigating = true;
-  uni.navigateTo({
+  if (!active || !person.value) return;
+  pushPage({
     url: '/pages/relationship/person-edit?id=' + encodeURIComponent(id.value),
-    complete: () => { navigating = false; },
   });
 }
 
@@ -171,7 +170,7 @@ async function loadUniversity() {
 }
 
 function openUniversity(id: string, name: string) {
-  if (!active || navigating) return;
+  if (!active || !canPushPage()) return;
   university.value = { id, name };
   universityDetail.value = null;
   void loadUniversity();
@@ -186,13 +185,11 @@ function closeUniversity() {
 }
 
 function openUniversityPerson(personId: string | null) {
-  if (!active || !personId || navigating) return;
+  if (!active || !personId || !canPushPage()) return;
   closeUniversity();
   if (personId === id.value) return;
-  navigating = true;
-  uni.navigateTo({
+  pushPage({
     url: '/pages/relationship/person?id=' + encodeURIComponent(personId),
-    complete: () => { navigating = false; },
   });
 }
 
@@ -297,6 +294,7 @@ async function saveRel() {
   }
 }
 async function removeRel() {
+  if (busy.value || !relation.value?.id) throw Error('关系正在更新或已变化，请重试');
   const item = person.value.relationships.find(value => value.id === relation.value.id);
   if (!item) throw new Error('这条关系已不存在');
   busy.value = true;
@@ -372,7 +370,7 @@ function relationRemoved() {
                 <text class="relations-title profile-ink" :class="themeClass('profile-ink')">关系</text>
                 <text class="profile-caption" :class="themeClass('profile-caption')">{{ person.relationships.length }}</text>
               </view>
-              <MobileButton label="新增关系" icon="ant-design:plus-outlined" variant="ghost" @click="editRelation()" />
+              <MobileButton prevent-repeat label="新增关系" icon="ant-design:plus-outlined" variant="ghost" @click="editRelation()" />
             </view>
             <view v-if="person.relationships.length" class="relation-list">
               <button v-for="item in person.relationships" :key="item.id" class="profile-card relation-button"
@@ -469,7 +467,7 @@ function relationRemoved() {
                 <ConfirmAction v-if="relation.id" label="删除关系" :action="removeRel" :trigger-disabled="busy" @success="relationRemoved" />
               </template>
               <MobileButton label="取消" variant="quiet" :disabled="busy" @click="relationModal?.close()" />
-              <MobileButton label="保存" :loading="busy" @click="saveRel" />
+              <MobileButton prevent-repeat label="保存" :loading="busy" @click="saveRel" />
             </FormActions>
           </template>
           <template v-if="choosingTargets" #footer>

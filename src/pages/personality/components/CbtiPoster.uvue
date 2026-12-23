@@ -163,7 +163,7 @@ function save() {
       ><MobileButton
         :label="image ? '重新生成海报' : '生成海报'"
         :loading="busy"
-        @click="generate" /><MobileButton
+        @click="generate" /><MobileButton prevent-repeat
         v-if="image"
         label="保存海报"
         :disabled="busy"

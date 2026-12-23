@@ -107,7 +107,7 @@ function open(item = null) {
       };
 }
 async function save() {
-  if (saving.value) return;
+  if (!form.value || saving.value) return;
   if (missingRequired('milestone', form.value)) {
     formError.value = '请输入标题和日期';
     return;
@@ -139,8 +139,12 @@ async function save() {
   }
 }
 async function remove(item) {
-  await scope.wait(deleteEvent('milestone', item.id));
-  rows.value = rows.value.filter((r) => r.id !== item.id);
+  if (saving.value || !item?.id || form.value?.id !== item.id) throw Error('记录正在更新或已变化，请重试');
+  saving.value = true;
+  try {
+    await scope.wait(deleteEvent('milestone', item.id));
+    rows.value = rows.value.filter((r) => r.id !== item.id);
+  } finally { saving.value = false; }
 }
 function openFilters() {
   filterDraft.value = { type: typeFilter.value, tag: tagFilter.value, start: start.value, end: end.value };
@@ -221,12 +225,12 @@ function applyFilters() {
           class="event-error ui-section ui-type-body"
           >{{ formError }}</text
         ><template #footer><FormActions>
-          <template #secondary><ConfirmAction v-if="form.id" label="删除里程碑" :action="() => remove(form)" @success="form = null" /></template>
+          <template #secondary><ConfirmAction v-if="form.id" label="删除里程碑" :trigger-disabled="saving" :action="() => remove(form)" @success="form = null" /></template>
           <MobileButton
             label="取消"
             variant="quiet"
             :disabled="saving"
-            @click="modalMotion0?.close()" /><MobileButton
+            @click="modalMotion0?.close()" /><MobileButton prevent-repeat
             label="保存"
             :loading="saving"
             @click="save" />

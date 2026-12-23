@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { backOrRedirect } from '../../services/page-back.ts'
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
 import PageHeader from '../../components/PageHeader.uvue';
@@ -76,17 +77,13 @@ async function leave() {
   // #ifndef MP-WEIXIN
   await nextTick();
   // #endif
-  function redirect() {
-    uni.redirectTo({ url: '/pages/records/notes?kind=memo', fail: () => {
-      // #ifdef MP-WEIXIN
-      leaving = false;
-      // #endif
-      allowLeave.value = false;
-      error.value = '返回失败，请重试';
-    } });
-  }
-  if (getCurrentPages().length < 2) redirect();
-  else uni.navigateBack({ fail: redirect });
+  backOrRedirect('/pages/records/notes?kind=memo', () => {
+    // #ifdef MP-WEIXIN
+    leaving = false;
+    // #endif
+    allowLeave.value = false;
+    error.value = '返回失败，请重试';
+  });
 }
 function back() {
   if (saving.value || !!flagLoading.value || removing.value) return;
@@ -207,7 +204,7 @@ onUnmounted(() => {
             <AppIcon navigation name="lucide:star" :filled="form.favorite" :color="form.favorite ? (isDark ? '#f6c94c' : '#bd8700') : undefined" />
             <view v-if="flagLoading === 'favorite'" class="note-flag-spinner" role="status" aria-label="正在保存收藏" />
           </button>
-          <MobileButton label="保存" variant="ghost" :loading="saving" :disabled="!ready || busy || created" @click="save()"><text class="note-save-label" :class="{ 'note-save-dark': isDark }">保存</text></MobileButton>
+          <MobileButton prevent-repeat label="保存" variant="ghost" :loading="saving" :disabled="!ready || busy || created" @click="save()"><text class="note-save-label" :class="{ 'note-save-dark': isDark }">保存</text></MobileButton>
           <MobileButton navigation label="更多操作" icon="lucide:ellipsis-vertical" variant="ghost" :disabled="!ready || busy || created" :aria-expanded="menuOpen" @click="more" />
         </view>
       </template>
@@ -239,7 +236,7 @@ onUnmounted(() => {
     <view v-if="exitOpen" class="note-exit" :class="{ 'note-panel-dark': isDark }" :style="{ left: menuLeft + 'px', top: menuTop + 'px', width: exitWidth + 'px' }" role="dialog" aria-label="保存这次修改">
       <text class="note-exit-title" :class="{ 'note-text-dark': isDark }">保存这次修改？</text>
       <text v-if="error" class="note-error-text" role="alert">{{ error }}</text>
-      <FormActions><template #secondary><MobileButton label="不保存" variant="ghost" compact :disabled="busy" @click="leave" /></template><MobileButton label="继续编辑" variant="ghost" compact :disabled="busy" @click="exitOpen = false" /><MobileButton label="保存" compact :loading="saving" :disabled="!!flagLoading || removing" @click="save(true)" /></FormActions>
+      <FormActions><template #secondary><MobileButton label="不保存" variant="ghost" compact :disabled="busy" @click="leave" /></template><MobileButton label="继续编辑" variant="ghost" compact :disabled="busy" @click="exitOpen = false" /><MobileButton prevent-repeat label="保存" compact :loading="saving" :disabled="!!flagLoading || removing" @click="save(true)" /></FormActions>
     </view>
     <SecondaryUnlock />
     <!-- #ifdef MP-WEIXIN -->

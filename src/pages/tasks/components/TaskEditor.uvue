@@ -22,7 +22,13 @@ const options = computed(() => {
 })
 let serial = 0
 function addStep() {
+  if (props.busy) return
   props.draft.steps.push({ title: '', isCompleted: 0, draftKey: 'new-' + (++serial) })
+}
+function removeStep(step: TaskDraft['steps'][number]) {
+  if (props.busy) return
+  const index = props.draft.steps.indexOf(step)
+  if (index >= 0) props.draft.steps.splice(index, 1)
 }
 function shift(index: number, offset: number) {
   const list = props.draft.steps
@@ -45,14 +51,14 @@ function shift(index: number, offset: number) {
   <FormField label="备注" kind="textarea" textarea-size="compact" :model-value="draft.remark || ''" :disabled="busy" @update:model-value="draft.remark = $event" />
   <view class="line">
     <text class="label" :class="themeClass('label')">任务步骤</text>
-    <MobileButton label="添加步骤" icon="ant-design:plus-outlined" variant="quiet" :disabled="busy" @click="addStep" />
+    <MobileButton prevent-repeat label="添加步骤" icon="ant-design:plus-outlined" variant="quiet" :disabled="busy" @click="addStep" />
   </view>
   <view v-for="(step, index) in draft.steps" :key="step.id || step.draftKey" class="line ui-mt-sm">
     <MobileButton :label="(step.isCompleted ? '重开步骤' : '完成步骤') + (index + 1)" :icon="step.isCompleted ? 'lucide:circle-check' : 'lucide:circle'" variant="ghost" :disabled="busy" @click="step.isCompleted = 1 - step.isCompleted" />
     <FormField compact stretch hide-label :label="'步骤' + (index + 1)" :required="isRequired('taskStep','title')" placeholder="步骤内容" v-model="step.title" :disabled="busy" />
     <MobileButton v-if="index > 0" :label="'上移步骤' + (index + 1)" icon="ant-design:arrow-up-outlined" variant="ghost" :disabled="busy" @click="shift(index, -1)" />
     <MobileButton v-if="index < draft.steps.length - 1" :label="'下移步骤' + (index + 1)" icon="ant-design:arrow-down-outlined" variant="ghost" :disabled="busy" @click="shift(index, 1)" />
-    <MobileButton :label="'删除步骤' + (index + 1)" icon="ant-design:close-outlined" variant="ghost" danger :disabled="busy" @click="draft.steps.splice(index,1)" />
+    <MobileButton prevent-repeat :label="'删除步骤' + (index + 1)" icon="ant-design:close-outlined" variant="ghost" danger :disabled="busy" @click="removeStep(step)" />
   </view>
 </template>
 <style scoped lang="scss">

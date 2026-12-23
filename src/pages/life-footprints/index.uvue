@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { allowBackTap } from '../../services/page-back.ts'
 import { computed, nextTick, ref, watch } from 'vue';
 import { onBackPress, onHide, onShow, onUnload } from '@dcloudio/uni-app';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
@@ -255,11 +256,11 @@ function edit(record?: Footprint) {
       </view>
       <view class="footprint-nav map-float" :style="{ top: layout.top + 'px' }">
         <view v-if="!listOnly" class="map-lens" :class="themeClass('map-lens')" aria-hidden="true" />
-        <MobileButton navigation label="返回" icon="lucide:chevron-left" variant="ghost" @click="back" />
+        <MobileButton navigation label="返回" icon="lucide:chevron-left" variant="ghost" @click="allowBackTap() && back()" />
       </view>
       <view class="footprint-add map-float" :style="{ top: layout.top + 'px', right: layout.right + 'px' }">
         <view v-if="!listOnly" class="map-lens" :class="themeClass('map-lens')" aria-hidden="true" />
-        <MobileButton navigation label="新增生活足迹" icon="lucide:plus" variant="ghost" :icon-color="themePalette().accentColor" :disabled="!ready" @click="edit()" />
+        <MobileButton prevent-repeat navigation label="新增生活足迹" icon="lucide:plus" variant="ghost" :icon-color="themePalette().accentColor" :disabled="!ready" @click="edit()" />
       </view>
       <view v-if="!panel" class="footprint-dock" :style="{ bottom: layout.dockBottom + 'px' }">
         <view v-if="ready && !records.length" class="map-float">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pushPage } from '../../services/page-push.ts'
 import { computed, getCurrentInstance, nextTick, ref, watch } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import MobilePage from '../../components/MobilePage.uvue'
@@ -114,7 +115,7 @@ function applyFilter() {
 function back() {
   uni.navigateBack({ fail: () => uni.redirectTo({ url: '/pages/records/library?kind=' + kind.value }) })
 }
-function showCompleted() { uni.navigateTo({ url: rankingRoute(kind.value, listId.value, workId.value, true) }) }
+function showCompleted() { pushPage({ url: rankingRoute(kind.value, listId.value, workId.value, true) }) }
 function openSource() {
   if (detail.value) openExternalLink('https://' + (read.value ? 'book' : 'movie') + '.douban.com/subject/' + encodeURIComponent(detail.value.subjectId) + '/')
 }

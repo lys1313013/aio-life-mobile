@@ -140,7 +140,7 @@ function open() {
   form.value = { title: '', content: '', feedbackType: 'BUG', files: [] };
 }
 async function save() {
-  if (saving.value || attachmentBusy.value) return;
+  if (!form.value || saving.value || attachmentBusy.value) return;
   if (missingRequired('feedback', form.value)) {
     formError.value = '请输入标题和内容';
     return;
@@ -291,7 +291,7 @@ async function cancel(item) {
             label="取消"
             variant="quiet"
             :disabled="saving || attachmentBusy"
-            @click="modalMotion0?.close()" /><MobileButton
+            @click="modalMotion0?.close()" /><MobileButton prevent-repeat
             label="提交"
             :loading="saving"
             :disabled="attachmentBusy"
@@ -333,7 +333,7 @@ async function cancel(item) {
         <AttachmentField :files="commentFiles" upload-path="/file/upload" :form-data="{ bizType: 'feedback_comment' }"
           :disabled="!detail || commenting" @update:files="commentFiles = $event" @busy-change="commentAttachmentBusy = $event" />
         <text v-if="commentError" class="feedback-error ui-section ui-type-body">{{ commentError }}</text>
-        <MobileButton label="发送评论" :loading="commenting" :disabled="!detail || commentAttachmentBusy" @click="addComment" />
+        <MobileButton prevent-repeat label="发送评论" :loading="commenting" :disabled="!detail || commentAttachmentBusy" @click="addComment" />
         <MobileButton
           label="关闭详情"
           variant="quiet"

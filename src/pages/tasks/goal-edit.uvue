@@ -121,7 +121,8 @@ async function previewQuery() {
   finally { previewing.value = false; }
 }
 async function remove(item) {
-  if (saving.value) return;
+  if (!item?.id || item.id !== form.value?.id || saving.value || previewing.value)
+    throw Error('记录正在更新或已变化，请重试');
   saving.value = true;
   try {
     await scope.wait(deleteGoal(item.id));
@@ -239,7 +240,7 @@ async function load() {
             label="取消" pill
             variant="quiet"
             :disabled="saving"
-            @click="cancel" /><MobileButton label="保存" pill :loading="saving" @click="save"
+            @click="cancel" /><MobileButton prevent-repeat label="保存" pill :loading="saving" @click="save"
         />
         </FormActions>
         </template>

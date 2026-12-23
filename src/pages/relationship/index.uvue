@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pushPage } from '../../services/page-push.ts'
 import { onLoad } from '@dcloudio/uni-app';
 import { ref, shallowRef } from 'vue';
 import MobilePage from '../../components/MobilePage.uvue';
@@ -26,12 +27,10 @@ const loading = ref(false);
 const loaded = ref(false);
 const visible = ref(false);
 const error = ref('');
-let stamp = 0, navigating = false;
+let stamp = 0;
 
 function navigatePerson(url: string) {
-  if (!visible.value || navigating) return;
-  navigating = true;
-  uni.navigateTo({ url, complete: () => { navigating = false; } });
+  if (visible.value) pushPage({ url });
 }
 function openPerson(id: string) {
   navigatePerson('/pages/relationship/person?id=' + encodeURIComponent(id));

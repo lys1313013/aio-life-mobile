@@ -750,7 +750,7 @@ function openLink(url) {
           class="error ui-section ui-type-body"
           >{{ settingsError }}</text
         ><FormActions
-          ><MobileButton
+          ><MobileButton prevent-repeat
             label="验证并保存"
             :loading="saving"
             @click="saveConnection" /></FormActions></view></PageState

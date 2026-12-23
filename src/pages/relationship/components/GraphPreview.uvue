@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { allowBackTap } from '../../../services/page-back.ts'
 import { computed, getCurrentInstance, nextTick, ref, shallowRef, watch } from 'vue';
 import AdaptiveModal from '../../../components/AdaptiveModal.uvue';
 import AppIcon from '../../../components/AppIcon.uvue';
@@ -124,7 +125,7 @@ watch(network, net => {
 <template>
   <view class="preview" :class="'preview-' + design.key" :style="{backgroundColor: design.background}" @keydown.esc="back">
     <view class="preview-nav" :style="{height: nav.navigationHeight + 'px', marginTop: nav.statusBarHeight + 'px', paddingRight: nav.rightInset + 'px'}">
-      <MobileButton navigation :label="selected ? '返回全图' : '返回'" icon="lucide:chevron-left" variant="ghost" :icon-color="design.ink" @click="back" />
+      <MobileButton navigation :label="selected ? '返回全图' : '返回'" icon="lucide:chevron-left" variant="ghost" :icon-color="design.ink" @click="allowBackTap() && back()" />
       <button class="preview-title" role="button" hover-class="none" :aria-label="'切换款式，当前' + design.name" @click="browse">
         <text class="nav-name" :style="{color: design.ink}">{{ design.name }}</text>
         <AppIcon navigation name="lucide:chevron-down" :color="design.ink" />
@@ -153,7 +154,7 @@ watch(network, net => {
         :selected="selectedId" :depth="depth" @pick="pick" @open="emit('open', $event)" />
       <view v-if="loaded && !graph.nodes.length" class="preview-empty">
         <text class="subtitle" :style="{color: design.muted}">暂无人物</text>
-        <MobileButton v-if="quiet" label="新增人物" icon="lucide:plus" :appearance="color" variant="quiet" @click="emit('add')" />
+        <MobileButton prevent-repeat v-if="quiet" label="新增人物" icon="lucide:plus" :appearance="color" variant="quiet" @click="emit('add')" />
       </view>
       <view class="preview-state" :class="[{ 'preview-updating': loaded, 'preview-failure': error && !loaded }, themeClass({'preview-failure': error && !loaded})]">
         <PageState :loading="loading" :has-content="loaded" :error="error"
@@ -180,7 +181,7 @@ watch(network, net => {
         <MobileButton v-if="stars && selected" label="取消选中" icon="lucide:x" variant="ghost" :icon-color="design.muted" @click="pick('')" />
         <view v-else class="nav-actions">
           <MobileButton v-if="cards && graph.nodes.length" label="适应画布" icon="ant-design:fullscreen-outlined" variant="ghost" :icon-color="design.muted" @click="fit" />
-          <MobileButton label="新增人物" icon="lucide:plus" :icon-color="design.ink" variant="ghost" @click="emit('add')" />
+          <MobileButton prevent-repeat label="新增人物" icon="lucide:plus" :icon-color="design.ink" variant="ghost" @click="emit('add')" />
         </view>
       </view>
     </view>
@@ -214,7 +215,7 @@ watch(network, net => {
             <MobileButton label="适应画布" icon="ant-design:fullscreen-outlined" variant="quiet" @click="tool('fit')" />
             <MobileButton label="重置布局" icon="ant-design:reload-outlined" variant="quiet" @click="tool('reset')" />
           </view>
-          <MobileButton label="新增人物" variant="quiet" @click="tool('add')" />
+          <MobileButton prevent-repeat label="新增人物" variant="quiet" @click="tool('add')" />
           <text class="options-help" :class="themeClass('options-help')">点人看关联，再点看资料。点空白回到全图。可以拖动人物或画布，双指或滚轮缩放。</text>
         </view>
       </AdaptiveModal>

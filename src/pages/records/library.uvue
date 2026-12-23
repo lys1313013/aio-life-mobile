@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pushPage } from '../../services/page-push.ts'
 import { useMenuPageTitle } from '../../services/menu-access.ts';
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import Top250Badge from "./components/Top250Badge.uvue";
@@ -259,7 +260,7 @@ function openShelf(status: string) {
   let url = '/pages/records/library?kind=read&shelf=' + status;
   if (keyword.value) url += '&title=' + encodeURIComponent(keyword.value);
   if (rankingId.value) url += '&rankingListId=' + encodeURIComponent(rankingId.value);
-  uni.navigateTo({ url });
+  pushPage({ url });
 }
 async function fetchPreviews(filters: Record<string, any>) {
   // 在读预取到最宽一行，旋转屏幕时无需重查。多取一本用于 total 为空时判断“查看全部”。
@@ -372,7 +373,7 @@ async function load(refresh = false, more = false) {
 }
 function open(item = null) {
   if (kind.value === 'read') {
-    uni.navigateTo({ url: '/pages/records/read-edit' + (item ? '?id=' + encodeURIComponent(recordId(item.id)) : '') });
+    pushPage({ url: '/pages/records/read-edit' + (item ? '?id=' + encodeURIComponent(recordId(item.id)) : '') });
     return;
   }
   if (item && moviePager.value?.ignoreClick()) return;
@@ -683,7 +684,7 @@ async function submitImport() {
         </template>
         <template #footer><FormActions>
           <MobileButton label="关闭导入" variant="quiet" :disabled="importBusy" @click="importingOpen = false" />
-          <MobileButton v-if="!importResult" label="导入" :loading="importActivity === 'submit'"
+          <MobileButton prevent-repeat v-if="!importResult" label="导入" :loading="importActivity === 'submit'"
             :disabled="importBusy || !preview || !!issues.length" @click="submitImport" />
         </FormActions></template>
       </AdaptiveModal></ModalMotion> </view

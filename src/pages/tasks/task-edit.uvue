@@ -102,7 +102,7 @@ async function remove() {
             :action="remove" :trigger-disabled="busy" @success="finish" />
         </template>
         <MobileButton label="取消" pill variant="quiet" :disabled="busy" @click="cancel" />
-        <MobileButton label="保存" pill :loading="saving" :disabled="deleting" @click="save" />
+        <MobileButton prevent-repeat label="保存" pill :loading="saving" :disabled="deleting" @click="save" />
       </FormActions>
     </template>
   </RecordEditPage>

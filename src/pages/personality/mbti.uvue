@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pushPage } from '../../services/page-push.ts'
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import { ref, computed, watch } from 'vue';
@@ -147,7 +148,7 @@ async function start() {
 }
 function open(url) {
   try {
-    uni.navigateTo({
+    pushPage({
       url: '/pages/personality/external?url=' + encodeURIComponent(safeExternalUrl(url)),
     });
   } catch (reason) {
@@ -271,7 +272,7 @@ function formatted(value) {
           ><view v-for="row in resultRows" :key="row.key" class="mbti-result ui-gap-sm"
             ><text class="ui-type-body">{{ row.label }}</text
             ><text class="mbti-content">{{ formatted(row.value) }}</text></view
-          ><MobileButton v-if="!saved" label="保存" :loading="saving" @click="save" /><text
+          ><MobileButton prevent-repeat v-if="!saved" label="保存" :loading="saving" @click="save" /><text
             v-else
             class="mbti-muted" :class="themeClass('mbti-muted')"
             >已保存</text

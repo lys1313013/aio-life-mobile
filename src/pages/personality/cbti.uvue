@@ -473,7 +473,7 @@ function preview(url) {
       :busy="saving || !!uploading"
       :content-key="adminShown.length + ':' + editorError"
       @close="adminOpen = false"
-      ><FormField label="搜索人格" v-model="adminSearch" /><MobileButton
+      ><FormField label="搜索人格" v-model="adminSearch" /><MobileButton prevent-repeat
         label="新增人格"
         icon="ant-design:plus-outlined"
         @click="edit()" /><text v-if="editorError" class="cbti-error ui-mb-section ui-mt-section ui-type-body">{{ editorError }}</text
@@ -485,7 +485,7 @@ function preview(url) {
             icon="aio:edit-square"
             variant="quiet"
             :disabled="uploading === row.id"
-            @click="edit(row)" /><MobileButton
+            @click="edit(row)" /><MobileButton prevent-repeat
             label="上传人格图片"
             icon="ant-design:plus-outlined"
             variant="quiet"
