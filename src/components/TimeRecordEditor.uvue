@@ -257,7 +257,7 @@ const layoutKey = computed(() =>
   ]),
 )
 const selectionKey = computed(() => JSON.stringify(categoryOptions.value))
-let active = true, generation = 0
+let active = true, generation = 0, submitted = false
 let repeating: ReturnType<typeof setInterval> | null = null
 let suppressClickUntil = 0
 onMounted(() => {
@@ -444,7 +444,7 @@ function goBack() {
   if (!saving.value && !deleting.value) emit('close')
 }
 async function submit() {
-  if (!ready.value || saving.value || deleting.value) return
+  if (!active || submitted || !ready.value || saving.value || deleting.value) return
   errorText.value = validateRecord(form.value)
   if (errorText.value) return
   if (form.value.endMinute > endBounds(freeRanges.value, form.value.startMinute).max) {
@@ -513,6 +513,7 @@ async function submit() {
       }
     }
     if (!active || token !== session.token) return
+    submitted = true
     uni.showToast({ title: '已保存', icon: 'success' })
     emit('close')
   } catch (error) {
@@ -522,13 +523,14 @@ async function submit() {
   }
 }
 async function remove() {
-  if (saving.value || deleting.value) return
+  if (!active || submitted || !ready.value || !id.value || saving.value || deleting.value) throw Error('记录正在更新或已变化，请重试')
   deleting.value = true
   errorText.value = ''
   const token = session.token
   try {
     await deleteRecord(id.value)
     if (!active || token !== session.token) return
+    submitted = true
     recordChanged(null, id.value)
     uni.showToast({ title: '已删除', icon: 'success' })
     emit('close')

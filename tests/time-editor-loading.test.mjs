@@ -29,9 +29,12 @@ function harness(props = { recordId: detail.id, initialDate: day }, platform = '
     getCategories: () => request('categories'), getRecord: id => request('detail', id),
     getDateRecords: date => request('day', date), recommendNext: date => request('recommend', date),
     getRelateTypes: async () => [],
+    validateRecord: () => '', freeTimeRanges: () => [], endBounds: () => ({ max: 1439 }),
+    createRecord: body => request('create', body), deleteRecord: id => request('delete', id),
+    updateRecord: body => request('update', body), recordChanged() {},
   }
   const component = setupModalComponent('TimeRecordEditor', platform, fixture,
-    'initialize, id, date, ready, loading, saving, deleting, errorText, form, existing, layoutKey, autoGrowNotes, exerciseCountInput, hoursInput, minutesInput, focusTarget, exerciseFocusTarget, closeExerciseEditor, ' +
+    'submit, remove, initialize, id, date, ready, loading, saving, deleting, errorText, form, existing, layoutKey, autoGrowNotes, exerciseCountInput, hoursInput, minutesInput, focusTarget, exerciseFocusTarget, closeExerciseEditor, ' +
     'compactTitleInput, compactDescriptionInput', runtime)
   component.id.value = props.recordId || ''
   component.date.value = props.initialDate || day
@@ -406,4 +409,41 @@ for (const platform of ['h5', 'app-android', 'app-ios']) test(`${platform} 时�
   h.compactDescriptionInput.blur()
   assert.equal(h.focusTarget.value, '')
   h.close()
+})
+
+test('新增时迹的冲突检查、写入和关闭期间连点只创建一次，失败允许重试', async () => {
+  const h = harness({ initialDate: day })
+  h.form.value = { date: day, categoryId: '1', startMinute: 60, endMinute: 119 }
+  h.ready.value = true
+  const first = h.submit()
+  await h.submit()
+  assert.deepEqual(h.calls.map(c => c[0]), ['day'])
+  h.pending[0].resolve([])
+  await new Promise(resolve => setImmediate(resolve))
+  await h.submit()
+  assert.deepEqual(h.calls.map(c => c[0]), ['day', 'create'])
+  h.pending[1].reject(Error('模拟写入失败'))
+  await first
+  assert.equal(h.errorText.value, '模拟写入失败')
+  const retry = h.submit()
+  h.pending[2].resolve([])
+  await new Promise(resolve => setImmediate(resolve))
+  h.pending[3].resolve('123')
+  await retry
+  await h.submit()
+  assert.deepEqual(h.calls.map(c => c[0]), ['day', 'create', 'day', 'create'])
+  assert.deepEqual(h.events, ['close'])
+})
+
+test('删除时迹和保存互斥，成功关闭后不再写入', async () => {
+  const h = harness()
+  h.ready.value = true
+  const first = h.remove()
+  await assert.rejects(h.remove(), /正在更新/)
+  await h.submit()
+  h.pending[0].resolve(true)
+  await first
+  await h.submit()
+  assert.deepEqual(h.calls, [['delete', detail.id]])
+  assert.deepEqual(h.events, ['close'])
 })
