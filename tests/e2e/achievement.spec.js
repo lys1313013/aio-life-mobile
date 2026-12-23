@@ -88,7 +88,7 @@ test('我页的星章只读公开数量，主动佩戴后才显示头像挂件�
   const pendant = button(page, '查看佩戴的徽章');
   await expect(entry).toHaveText('2');
   await expect(entry).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-  await expect(page.locator('.profile-menu .menu-row')).toHaveCount(4);
+  await expect(page.locator('.profile-menu .menu-row')).toHaveCount(5);
   await expect(page.locator('.profile-intro')).toHaveText(introduction);
   await expect(pendant).toHaveCount(0);
   expect(refreshes).toBe(0);

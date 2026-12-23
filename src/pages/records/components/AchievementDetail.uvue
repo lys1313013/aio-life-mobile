@@ -13,6 +13,7 @@ const props = defineProps<{ item: Achievement; origin?: BadgeOrigin | null; worn
 const name = computed(() => titleOf(props.item));
 const src = computed(() => badgeUrl(props.item));
 const dim = computed(() => !props.item.unlocked);
+const wearLabel = computed(() => props.worn ? '摘下' : '佩戴');
 const emit = defineEmits(['close', 'lift', 'wear']);
 const instance = getCurrentInstance();
 const enterMs = 880;
@@ -173,8 +174,11 @@ onUnmounted(() => {
         <text class="copy-line detail-progress" :class="copyClass">{{ item.hidden ? '隐藏成就 · ' : '' }}{{ progressText(item) }}</text>
         <text v-if="item.trackingSince" class="copy-line detail-progress" :class="copyClass">{{ item.trackingSince }} 起统计</text>
         <view v-if="item.unlocked" class="copy-line wear-action" :class="copyClass">
-          <MobileButton :label="worn ? '摘下' : '佩戴'" variant="quiet" pill appearance="dark"
-            :loading="savingWear" :interaction-locked="copyInactive" @click="emit('wear')" />
+          <view class="wear-surface" aria-hidden="true" />
+          <MobileButton :label="wearLabel" variant="ghost" pill appearance="dark"
+            :loading="savingWear" :interaction-locked="copyInactive" @click="emit('wear')">
+            <text class="wear-label">{{ wearLabel }}</text>
+          </MobileButton>
         </view>
       </view>
     </view>
@@ -248,7 +252,21 @@ onUnmounted(() => {
 .detail-name { @include type-style('heading'); color: $theme-surface-light; transition-delay: 600ms; }
 .condition { @include type-style('body'); color: $theme-surface-light; transition-delay: 670ms; }
 .detail-progress { @include type-style('label'); color: rgba($theme-surface-light, .82); transition-delay: 740ms; }
-.wear-action { transition-delay: 740ms; }
+.wear-action { position: relative; transition-delay: 740ms; }
+// 底色和描边单独内缩，保留完整点击区，加载时轮廓也保持不变。
+.wear-surface {
+  position: absolute;
+  top: calc(($space-controlMin - $space-compactRowMin) / 2);
+  left: $space-card;
+  right: $space-card;
+  height: $space-compactRowMin;
+  box-sizing: border-box;
+  border-radius: $space-compactRowMin;
+  border: $space-hairline solid rgba($theme-surface-light, .24);
+  background-color: rgba($theme-surface-light, .06);
+  pointer-events: none;
+}
+.wear-label { @include type-style('body'); color: $theme-surface-light; }
 // 关闭时取消各行等待，从当前透明度和位置一起退场，给返程留出空间。
 .copy-leave {
   transform: translateY($space-modal);
