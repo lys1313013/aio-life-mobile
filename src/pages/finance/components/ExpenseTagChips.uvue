@@ -1,0 +1,29 @@
+<script setup lang="ts">
+import type { ExpenseTagVO } from '../../../services/api-payload.ts'
+import { localIcon } from '../../../services/icons/catalog.ts'
+import { themeClass } from '../../../services/theme.ts'
+import AppIcon from '../../../components/AppIcon.uvue'
+defineProps<{ tags: Pick<ExpenseTagVO, 'id' | 'name' | 'icon' | 'color'>[]; compact?: boolean }>()
+</script>
+
+<template>
+  <view class="chips">
+    <view v-for="tag in (compact ? tags.slice(0, 2) : tags)" :key="tag.id" class="chip" :class="themeClass('chip')">
+      <AppIcon :name="tag.icon && localIcon(tag.icon) ? tag.icon : 'lucide:tag'" :size="14" :color="tag.color || undefined" />
+      <text class="chip-label" :class="themeClass('chip-label')" :max-lines="1">{{ tag.name }}</text>
+    </view>
+    <text v-if="compact && tags.length > 2" class="chip-label" :class="themeClass('chip-label')">+{{ tags.length - 2 }}</text>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/spacing.scss';
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/text-colors' as *;
+.chips { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: $space-detail; }
+.chip { display: flex; flex-direction: row; align-items: center; gap: $space-detail; max-width: 100%; padding: $space-micro $space-fieldLabel; border-radius: $space-inline; background-color: rgba(118,130,150,.1); }
+.chip-dark { background-color: rgba(150,160,175,.16); }
+.chip-label { @include type-style('caption'); color: $text-secondary-light; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-label-dark { color: $text-secondary-dark; }
+</style>

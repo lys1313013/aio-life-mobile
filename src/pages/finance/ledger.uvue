@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pushPage } from '../../services/page-push.ts'
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { readPageTotal, hasMorePageItems } from '../../services/pagination.ts';
 import spacing from '../../styles/spacing.json'
@@ -27,6 +28,11 @@ import { billMoney } from './services/import-preview.ts';
 import { expenseGroups } from './services/expense-list.ts';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import ExpenseListSkeleton from './components/ExpenseListSkeleton.uvue';
+import ExpenseTagChoices from './components/ExpenseTagChoices.uvue';
+import ExpenseTagPanel from './components/ExpenseTagPanel.uvue';
+import { listTags } from './services/expense-tags.ts';
+import type { UserTag } from './services/expense-tags.ts';
+import type { ExpenseTagChangeVO } from '../../services/api-payload.ts';
 import LedgerRow from './components/LedgerRow.uvue';
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import { calendarToday } from '../../services/calendar.ts';
@@ -132,6 +138,54 @@ const defaultFilters = (): Record<string, string> => ({
   payTypeId: '',
 });
 const filters = ref(defaultFilters());
+const tagPanel = ref('');
+const tagModes = [
+  { key: 'ANY', label: '包含任意' }, { key: 'ALL', label: '全部包含' }, { key: 'EXCLUDE', label: '排除所选' },
+  { key: 'TAGGED', label: '有标签' }, { key: 'UNTAGGED', label: '无标签' },
+];
+const tagFilter = ref<string[]>([]), draftTags = ref<string[]>([]);
+const tagMode = ref(''), draftMode = ref('ANY');
+const filterTags = ref<UserTag[]>([]);
+const tagFilterOpen = ref(false), tagLoading = ref(false), tagError = ref('');
+let tagRequest = 0;
+async function expandTags() {
+  tagFilterOpen.value = true;
+  const current = ++tagRequest;
+  tagError.value = '';
+  tagLoading.value = true;
+  try {
+    const tags = await listTags();
+    if (alive && current === tagRequest) filterTags.value = tags;
+  } catch (e) { if (current === tagRequest) tagError.value = e.message; }
+  finally { if (current === tagRequest) tagLoading.value = false; }
+}
+function openBatchTags() {
+  if (selected.value.length > 200) {
+    uni.showToast({ title: '每次最多选择 200 笔', icon: 'none' });
+    return;
+  }
+  tagPanel.value = 'batch';
+}
+function applyTagBatch(changes: ExpenseTagChangeVO[]) {
+  if (!alive) return;
+  const changed = new Map(changes.map(row => [row.id, row.tags]));
+  for (const row of rows.value) if (changed.has(row.id)) row.tags = changed.get(row.id);
+  setSelecting(false);
+  // 补查被切页打断时，保留写入版本，让返回页面后重新取得明细及合计。
+  if (tagMode.value || loading.value) return load(true, page.value);
+  appliedWrites.expense++;
+}
+function applyTagMetadata({ tag, removed }) {
+  for (const row of rows.value) {
+    if (row.tags?.length) row.tags = row.tags.map(item => item.id === tag.id ? tag : item);
+  }
+  if (removed && tagFilter.value.includes(tag.id)) {
+    tagFilter.value = tagFilter.value.filter(id => id !== tag.id);
+    if (!tagFilter.value.length) tagMode.value = '';
+    return;
+  }
+  appliedWrites.expense++;
+}
 const showFilters = ref(false);
 const filterDraft = ref(defaultFilters());
 const ledgerSort = { '日期降序': 'DATE_DESC', '金额降序': 'AMOUNT_DESC', '金额升序': 'AMOUNT_ASC' };
@@ -140,11 +194,18 @@ const filterTypeKey = computed(() => expense.value ? 'expenseTypeId' : 'incomeTy
 const filterError = computed(() => filterDraft.value.startTime && filterDraft.value.endTime && filterDraft.value.startTime > filterDraft.value.endTime
   ? '起始日期不能晚于结束日期' : '');
 function openFilters() {
+  draftTags.value = [...tagFilter.value];
+  draftMode.value = tagMode.value || 'ANY';
+  tagFilterOpen.value = !!tagMode.value;
+  if (tagFilterOpen.value) void expandTags();
   filterDraft.value = { ...filters.value };
   draftSort.value = sort.value;
   showFilters.value = true;
 }
 function resetFilters() {
+  draftTags.value = [];
+  draftMode.value = 'ANY';
+  tagFilterOpen.value = false;
   filterDraft.value = defaultFilters();
   draftSort.value = '日期降序';
 }
@@ -161,10 +222,16 @@ function applyFilters() {
     expenseDesc: filterDraft.value.expenseDesc.trim(),
   };
   showFilters.value = false;
-  return updateDetails(next, draftSort.value);
+  const presence = ['TAGGED', 'UNTAGGED'].includes(draftMode.value);
+  const ids = presence ? [] : [...draftTags.value].sort();
+  const mode = presence || ids.length > 0 ? draftMode.value : '';
+  const changed = mode !== tagMode.value || ids.join(',') !== tagFilter.value.join(',');
+  tagFilter.value = ids;
+  tagMode.value = mode;
+  return updateDetails(next, draftSort.value, changed);
 }
-function updateDetails(next: Record<string, string>, nextSort: string) {
-  if (nextSort === sort.value && Object.entries(next).every(([key, value]) => value === filters.value[key])) return;
+function updateDetails(next: Record<string, string>, nextSort: string, tagsChanged = false) {
+  if (!tagsChanged && nextSort === sort.value && Object.entries(next).every(([key, value]) => value === filters.value[key])) return;
   if (next.year !== filters.value.year) {
     // 明细可单独查看全部年份，年度图表保留上次选择。
     if (next.year) overviewYear.value = next.year;
@@ -196,6 +263,7 @@ function setSelecting(active: boolean) {
 const activeFilterCount = computed(() => {
   const defaults = defaultFilters();
   return Object.entries(filters.value).filter(([key, value]) => value !== defaults[key]).length
+    + (tagMode.value ? 1 : 0)
     + (sort.value === '日期降序' ? 0 : 1);
 });
 const mutationBusy = ref(false);
@@ -230,8 +298,10 @@ async function load(reset = true, through = 1) {
   moreError.value = '';
   try {
     let nextPage = reset ? 1 : page.value + 1;
-    const condition = { ...filters.value, sort: ledgerSort[sort.value], page: nextPage, pageSize: 50 };
+    const condition: Record<string, any> = { ...filters.value, sort: ledgerSort[sort.value], page: nextPage, pageSize: 50 };
     if (expense.value) {
+      if (tagMode.value) condition.tagMatchMode = tagMode.value;
+      if (tagFilter.value.length) condition.tagIds = tagFilter.value;
       if (condition.startTime) condition.startTime += ' 00:00:00';
       if (condition.endTime) condition.endTime += ' 23:59:59';
     }
@@ -297,11 +367,13 @@ async function initialize() {
   }
 }
 function suspend(clear = false) {
+  tagPanel.value = ''; tagRequest++; tagLoading.value = false; filterTags.value = [];
   alive = false; version++; statisticsSequence++; refreshSequence++;
   loading.value = false; statisticsBusy.value = false; refreshing.value = false;
   modal.value = false; showFilters.value = false; setSelecting(false);
   draft.value = {}; formError.value = '';
   if (clear) {
+    tagMode.value = ''; tagFilter.value = []; draftTags.value = [];
     statisticsDirty = false;
     rows.value = []; types.value = []; payments.value = [];
     overviewRows.value = []; statisticsLoaded.value = false;
@@ -317,7 +389,7 @@ function applyExpenseEdit(change: Record<string, any>) {
   const next = { ...row, ...change };
   const amountChanged = Number(row.bookkeepingAmount) !== Number(next.bookkeepingAmount);
   // 可能移出筛选或改变排序时保留服务端的分页结果作为准绳。
-  if (row.expenseTime !== next.expenseTime || (amountChanged && sort.value !== '日期降序')
+  if ((change.tags && tagMode.value) || row.expenseTime !== next.expenseTime || (amountChanged && sort.value !== '日期降序')
     || (filters.value.remark && row.remark !== next.remark)
     || (filters.value.counterparty && row.counterparty !== next.counterparty)
     || (filters.value.expenseDesc && row.expenseDesc !== next.expenseDesc)
@@ -374,6 +446,7 @@ function edit(row: any = null) {
       id: row ? ledgerId(row) : '',
       record: { item: row, types: types.value, payments: payments.value },
       saved: applyExpenseEdit,
+      loaded: applyTagMetadata,
     });
     return;
   }
@@ -384,7 +457,7 @@ function edit(row: any = null) {
   modal.value = true;
 }
 async function save() {
-  if (saving.value || mutationBusy.value) return;
+  if (!modal.value || saving.value || mutationBusy.value) return;
   saving.value = true;
   formError.value = '';
   try {
@@ -402,8 +475,12 @@ async function remove(row: any) {
   });
 }
 async function removeDraft() {
-  await remove(draft.value);
-  modal.value = false;
+  if (!modal.value || saving.value || !ledgerId(draft.value)) throw Error('账单正在更新或已变化，请重试');
+  saving.value = true;
+  try {
+    await remove(draft.value);
+    modal.value = false;
+  } finally { saving.value = false; }
 }
 function toggle(row: any) {
   const id = ledgerId(row);
@@ -423,7 +500,7 @@ async function removeSelected() {
       <template #actions>
         <view class="ledger-toolbar ui-row">
           <MobileButton navigation v-if="expense" label="导入账单" icon="lucide:import" variant="ghost"
-            @click="uni.navigateTo({ url: '/pages/finance/import' })" />
+            @click="pushPage({ url: '/pages/finance/import' })" />
           <FilterTrigger navigation :label="expense ? '筛选支出' : '筛选收入'" :open="showFilters" :active="activeFilterCount > 0"
             :description="activeFilterCount + ' 项条件'" :disabled="mutationBusy" @click="openFilters" />
         </view>
@@ -463,6 +540,20 @@ async function removeSelected() {
           <FormField compact stretch label="排序" kind="selector" :options="Object.keys(ledgerSort)" v-model="draftSort" />
         </view>
         <template v-if="expense">
+          <FormField label="标签">
+            <MobileButton v-if="!tagFilterOpen" label="筛选标签" variant="quiet" @click="expandTags" />
+            <template v-else>
+              <view class="tag-modes">
+                <MobileButton v-for="mode in tagModes" :key="mode.key" :label="mode.label" compact
+                  :variant="draftMode === mode.key ? 'primary' : 'quiet'" @click="draftMode = mode.key" />
+              </view>
+              <template v-if="draftMode !== 'TAGGED' && draftMode !== 'UNTAGGED'">
+                <PageState :loading="tagLoading" :error="tagError" :has-content="!!filterTags.length" @retry="expandTags">
+                  <ExpenseTagChoices :tags="filterTags" :selected="draftTags" include-disabled @change="draftTags = $event" />
+                </PageState>
+              </template>
+            </template>
+          </FormField>
           <FormField label="备注" v-model="filterDraft.remark" />
           <FormField label="交易对方" v-model="filterDraft.counterparty" />
           <FormField compact label="交易描述" v-model="filterDraft.expenseDesc" />
@@ -471,6 +562,9 @@ async function removeSelected() {
       <view class="filter-footer ui-row">
         <text v-if="selecting" class="summary selection-summary" :class="themeClass('selection-summary')" aria-live="polite">已选 {{ selected.length }} 笔 · 合计 {{ billMoney(selectedCents / 100) }}</text>
         <text v-else-if="totalAmount != null && !error" class="summary" :class="themeClass('secondary-text')">{{ !filters.year ? '全部年份 · ' : '' }}{{ total == null ? '' : total + ' 笔 · ' }}合计 ¥{{ totalAmount }}</text>
+        <MobileButton v-if="expense && !selecting" label="标签统计" variant="ghost" @click="tagPanel = 'summary'" />
+        <MobileButton v-if="expense && selected.length" label="批量设置标签" icon="lucide:tags" variant="ghost"
+          :disabled="mutationBusy" @click="openBatchTags" />
         <ConfirmAction v-if="expense && selected.length" :label="'删除选中 ' + selected.length + ' 笔'" :action="removeSelected" />
         <BatchSelectionButton v-if="rows.length" :selecting="selecting" @click="setSelecting(!selecting)" />
       </view>
@@ -509,7 +603,10 @@ async function removeSelected() {
       </PageState>
     </view>
     <template #fixed>
-    <FloatingActionButton v-if="!modal" label="新增" :disabled="loading || !!error || mutationBusy" @click="edit()" />
+    <ModalMotion>
+      <ExpenseTagPanel v-if="tagPanel" :mode="tagPanel" :expense-ids="selected" :year="overviewYear" @changed="applyTagBatch" @close="tagPanel = ''" />
+    </ModalMotion>
+    <FloatingActionButton v-if="!modal && !tagPanel" label="新增" :disabled="loading || !!error || mutationBusy" @click="edit()" />
     <ModalMotion><FinanceRecordModal v-if="modal" :draft="draft" :types="types"
       :saving="saving" :form-error="formError" :remove="removeDraft"
       @close="modal = false" @save="save" /></ModalMotion>
@@ -534,7 +631,8 @@ async function removeSelected() {
 .ledger-toolbar { align-items: center; justify-content: flex-end; }
 .statistics-panel { margin-bottom: $space-section; }
 .section-title { @include type-style('title');  }
-.filter-footer { min-height: $space-controlMin; align-items: center; margin-bottom: $space-section; }
+.tag-modes { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-detail; }
+.filter-footer { flex-wrap: wrap; min-height: $space-controlMin; align-items: center; margin-bottom: $space-section; }
 .summary {
   flex: 1; min-width: 0; color: $text-secondary-light; font-variant-numeric: tabular-nums;
   @include block-content;

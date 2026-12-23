@@ -79,3 +79,28 @@ test('退款按分联动，保留手工金额且清空提交 null', async () => 
   const batch = await finance.importExpenses([{ transactionAmount: 99, bookkeepingAmount: 26.4, successfulRefund: 72.6 }])
   assert.equal(batch[2][0].refundAmount, 72.6)
 })
+
+test('支出标签保留大 ID，集合未变省略，清空传空数组，筛选用重复参数', async () => {
+  const { saveExpense } = await import(entryUrl)
+  const first = { id: '9007199254741093' }, second = { id: '9007199254741094' }
+  const row = { id: '9', bookkeepingAmount: 0, expenseTypeId: '1', payTypeId: '2',
+    expenseTime: '2026-12-23 00:00:00', tags: [first, second] }
+  assert.equal(Object.hasOwn(await saveExpense({ ...row, tags: [second, first] }, row), 'tagIds'), false)
+  const cleared = await saveExpense({ ...row, tags: [] }, row)
+  assert.deepEqual(cleared.tagIds, [])
+  assert.equal(Object.hasOwn(cleared, 'bookkeepingAmount'), false)
+  assert.deepEqual((await saveExpense({ ...row, tags: [first] }, row)).tagIds, [first.id])
+  assert.equal(finance.queryPath('/expense/query', {tagIds: [first.id, second.id], tagMatchMode: 'ALL'}),
+    '/expense/query?tagIds=' + first.id + '&tagIds=' + second.id + '&tagMatchMode=ALL')
+})
+
+test('支出支付方式必填，未改时省略，改选时保留字符串 ID', async () => {
+  const { saveExpense } = await import(entryUrl)
+  const row = { id: '9', bookkeepingAmount: 26, expenseTypeId: '1',
+    expenseTime: '2026-12-23 00:00:00', payTypeId: '9007199254741001' }
+  const saved = await saveExpense({ ...row, remark: '只改备注' }, row)
+  assert.equal(Object.hasOwn(saved, 'payTypeId'), false)
+  const changed = await saveExpense({ ...row, payTypeId: '9007199254741002' }, row)
+  assert.equal(changed.payTypeId, '9007199254741002')
+  await assert.rejects(saveExpense({ ...row, payTypeId: '' }, row), /支付方式/)
+})

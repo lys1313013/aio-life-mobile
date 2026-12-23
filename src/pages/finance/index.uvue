@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pushPage } from '../../services/page-push.ts'
 import { useAppLayout } from '../../services/app-layout.ts'
 import spacing from '../../styles/spacing.json'
 const { appGridItem } = useAppLayout()
@@ -83,7 +84,7 @@ useDomainPage(
   { loading: () => loading.value, error: () => error.value, keys: () => ['income', 'expense', 'userDictData', 'userDictType'] },
 );
 function navigate(kind: 'income' | 'expense') {
-  uni.navigateTo({ url: '/pages/finance/' + kind })
+  pushPage({ url: '/pages/finance/' + kind })
 }
 const years = computed(() => [
   "全部",

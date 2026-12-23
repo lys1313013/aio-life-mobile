@@ -13,10 +13,14 @@ import ModalMotion from '../../components/ModalMotion.uvue'
 import type { DeviceCreateReq, DeviceVO, ExpenseDeviceContextVO, UserDictDataVO } from '../../services/api-payload.ts'
 import { calendarToday } from '../../services/calendar.ts'
 import { isRequired } from '../../services/form-required.ts'
-import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts'
+import { openRecordEditor, leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts'
 import { createRecordScope } from '../../services/records/page-scope.ts'
 import { session } from '../../services/session.ts'
 import { themeClass, themePalette } from '../../services/theme.ts'
+import ExpenseTagPanel from './components/ExpenseTagPanel.uvue'
+import ExpenseTagChips from './components/ExpenseTagChips.uvue'
+import { managerRoute } from './services/expense-tags.ts'
+import type { Tag } from './services/expense-tags.ts'
 import ExpenseDeviceCover from './components/ExpenseDeviceCover.uvue'
 import ExpenseDeviceModal from './components/ExpenseDeviceModal.uvue'
 import { getExpenseDevice } from './services/expense-device.ts'
@@ -27,7 +31,21 @@ const draft = ref<Record<string, any> | null>(null)
 const types = ref<any[]>([]), payments = ref<any[]>([])
 const loading = ref(false), loadError = ref(''), formError = ref('')
 const saving = ref(false), deleting = ref(false), deviceOpen = ref(false)
-const busy = computed(() => saving.value || deleting.value || deviceOpen.value)
+const choosingTags = ref(false)
+function manageTags() {
+  openRecordEditor(managerRoute, {
+    saved({ tag, created, removed }: { tag: Tag; created: boolean; removed: boolean }) {
+      if (!draft.value) return
+      const selected: Tag[] = draft.value.tags || []
+      const historical = source?.record?.item?.tags?.some((item: Tag) => item.id === tag.id)
+      if (created && tag.isEnabled === 1) draft.value.tags = [...selected, tag]
+      else if (removed || (!tag.isEnabled && !historical)) draft.value.tags = selected.filter(item => item.id !== tag.id)
+      else draft.value.tags = selected.map(item => item.id === tag.id ? tag : item)
+      source?.loaded({ tag, removed })
+    },
+  })
+}
+const busy = computed(() => choosingTags.value || saving.value || deleting.value || deviceOpen.value)
 const continuous = ref(false), moreOpen = ref(false)
 const deviceModal = ref<{ close: () => void } | null>(null)
 const deviceContext = ref<ExpenseDeviceContextVO | null>(null)
@@ -38,6 +56,7 @@ const deviceCategory = computed(() => deviceTypes.value?.find(type => type.id ==
 let source: ReturnType<typeof takeRecordEditorSource> = null
 const scope = createRecordScope(clear => { if (clear) clearForm() })
 function clearForm() {
+  choosingTags.value = false
   source = null
   draft.value = null
   types.value = []
@@ -53,6 +72,7 @@ function finish() { leaveRecordEditor('/pages/finance/expense') }
 function cancel() { if (!busy.value) finish() }
 onBackPress(event => {
   if (event.from !== 'backbutton') return false
+  if (choosingTags.value) { choosingTags.value = false; return true }
   if (deviceOpen.value) { deviceModal.value?.close(); return true }
   return saving.value || deleting.value
 })
@@ -94,6 +114,7 @@ async function load() {
       transactionAmount: '', bookkeepingAmount: '',
       expenseTypeId: '', payTypeId: '', expenseTime: calendarToday() + ' 00:00:00', remark: '',
     }
+    draft.value.tags = [...(draft.value.tags || [])]
     if (draft.value.deviceId) void loadDeviceOptions()
   } catch (error) {
     if (error.name !== 'PageInactiveError') loadError.value = error.message || '加载失败，请重试'
@@ -150,7 +171,7 @@ async function save() {
     const saved = await scope.wait(saveExpense(draft.value, source?.record?.item ?? null))
     if (id.value) source?.saved(saved)
     if (!id.value && continuous.value) {
-      draft.value = { ...draft.value, transactionAmount: '', bookkeepingAmount: '', refundAmount: '' }
+      draft.value = { ...draft.value, tags: [], transactionAmount: '', bookkeepingAmount: '', refundAmount: '' }
       for (const field of expenseDetailFields) draft.value[field.key] = ''
       stageDevice(null)
       moreOpen.value = false
@@ -175,7 +196,7 @@ async function remove() {
 <template>
   <RecordEditPage hide-scrollbar :title="id ? '编辑支出' : '新增支出'" :editing="!!id" :ready="!!draft"
     :loading="loading" :error="loadError" :form-error="formError" skeleton-label="正在加载支出表单"
-    :skeleton="['pair', 'pair', 'pair', 'textarea', 'field']" @back="cancel" @retry="load">
+    :skeleton="['pair', 'pair', 'pair', 'field', 'textarea', 'field']" @back="cancel" @retry="load">
     <template v-if="draft">
       <view class="ui-field-row">
         <FormField compact stretch label="交易金额" input-type="digit" placeholder="¥ 0.00" :disabled="busy"
@@ -196,6 +217,15 @@ async function remove() {
         <FormField compact stretch label="时间" kind="time" :required="isRequired('expense', 'expenseTime')" :disabled="busy"
           :model-value="draft.expenseTime.slice(11, 16)" @update:model-value="draft.expenseTime = draft.expenseTime.slice(0, 10) + ' ' + $event + ':00'" />
       </view>
+      <FormField label="标签">
+        <view class="ui-row">
+          <view class="tag-selection">
+            <ExpenseTagChips v-if="draft.tags.length" :tags="draft.tags" />
+          </view>
+          <MobileButton label="选择标签" icon="lucide:plus" variant="ghost" :disabled="busy" @click="choosingTags = true" />
+          <MobileButton label="管理标签" icon="lucide:settings" variant="ghost" :disabled="busy" @click="manageTags" />
+        </view>
+      </FormField>
       <FormField label="备注" kind="textarea" textarea-size="compact" :disabled="busy" :model-value="draft.remark ?? ''" @update:model-value="draft.remark = $event" />
       <FormField label="关联设备" compact>
         <view class="entry-device" :class="themeClass('entry-device')">
@@ -246,6 +276,7 @@ async function remove() {
     </template>
     <template #overlay>
       <ModalMotion>
+        <ExpenseTagPanel v-if="choosingTags && draft" mode="select" :tags="draft.tags" @selected="draft.tags = $event" @close="choosingTags = false" />
         <ExpenseDeviceModal v-if="deviceOpen && draft" ref="deviceModal" :expense-id="id || undefined" :expense-draft="draft"
           :context="deviceContext" :types="deviceTypes" :load-error="deviceError" @retry="loadDeviceOptions"
           @close="deviceOpen = false" @staged="stageDevice" @updated="updateDevice" />
@@ -257,7 +288,7 @@ async function remove() {
           <ConfirmAction v-if="id" label="删除支出" message="确定删除这笔支出？" :action="remove" :trigger-disabled="busy" />
         </template>
         <MobileButton label="取消" pill variant="quiet" :disabled="busy" @click="cancel" />
-        <MobileButton label="保存" pill :loading="saving" :disabled="deviceOpen || deleting" @click="save" />
+        <MobileButton prevent-repeat label="保存" pill :loading="saving" :disabled="deviceOpen || choosingTags || deleting" @click="save" />
       </FormActions>
     </template>
   </RecordEditPage>
@@ -297,4 +328,5 @@ async function remove() {
 .entry-label-dark { color: $text-secondary-dark; }
 .entry-retry { align-items: center; }
 .entry-device-error { flex: 1; @include type-style('label'); color: #df6573; }
+.tag-selection { flex: 1; min-width: 0; }
 </style>

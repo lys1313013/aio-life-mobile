@@ -6,6 +6,7 @@ import { localIcon } from '../../../services/icons/catalog.ts';
 import CategoryIcon from '../../../components/CategoryIcon.uvue';
 import SelectionIcon from '../../../components/SelectionIcon.uvue';
 import type { BillOption } from '../services/import-preview.ts';
+import ExpenseTagChips from './ExpenseTagChips.uvue';
 import type { ExpenseItem } from '../services/expense-list.ts';
 import { isDark, themeClass } from '../../../services/theme.ts';
 import spacing from '../../../styles/spacing.json';
@@ -130,6 +131,7 @@ function finishSlide() {
               <BillCaption class="expense-meta" :category="item.category" :payment="item.payment" :tail="item.tail" />
               <text class="ledger-date" :class="themeClass('ledger-detail')">{{ item.time }}</text>
             </view>
+            <ExpenseTagChips v-if="item.row.tags?.length" :tags="item.row.tags" compact />
             <view v-if="item.row.deviceName || item.transaction" class="expense-line">
               <text v-if="item.row.deviceName" class="expense-meta device-meta" :class="themeClass('ledger-detail')" :max-lines="1">{{ item.row.deviceName }}</text>
               <text v-if="item.transaction" class="ledger-date" :class="themeClass('ledger-detail')">{{ item.transaction }}</text>

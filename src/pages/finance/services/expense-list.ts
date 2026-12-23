@@ -1,9 +1,11 @@
+import type { Tag } from './expense-tags.ts';
 import { calendarDayLabel } from '../../../services/calendar.ts';
 import { billDescription, billMoney, billTypeOptions } from './import-preview.ts';
 import type { BillOption } from './import-preview.ts';
 
 type Expense = {
   id: string;
+  tags?: Tag[];
   expenseTime: string;
   expenseTypeId: string;
   payTypeId: string;

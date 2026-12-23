@@ -402,7 +402,7 @@ async function submit() {
               :message="'从预览中删除选中的 ' + selected.length + ' 笔记录？删除后将不再导入。'" />
             <MobileButton label="取消" variant="ghost" @click="exitSelection" />
           </view>
-          <MobileButton v-else-if="!showSource" compact variant="contrast" :loading="submitting" :disabled="initializing || reading"
+          <MobileButton prevent-repeat v-else-if="!showSource" compact variant="contrast" :loading="submitting" :disabled="initializing || reading"
             :label="filtered && visibleIndices.length < rows.length ? '导入全部' : '确认导入'" @click="submit" />
         </template>
       </PageHeader>
@@ -519,7 +519,7 @@ async function submit() {
               <ConfirmAction label="删除" message="从预览中删除这笔记录？删除后将不再导入。" :action="removeDraft" />
             </template>
             <MobileButton label="取消" variant="quiet" @click="editorModal?.close()" />
-            <MobileButton label="保存预览" @click="saveRow" />
+            <MobileButton prevent-repeat label="保存预览" @click="saveRow" />
           </FormActions>
         </template>
       </AdaptiveModal>

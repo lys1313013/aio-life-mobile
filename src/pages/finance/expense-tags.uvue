@@ -1,0 +1,242 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app'
+import RecordEditPage from '../../components/RecordEditPage.uvue'
+import FormField from '../../components/FormField.uvue'
+import FormActions from '../../components/FormActions.uvue'
+import MobileButton from '../../components/MobileButton.uvue'
+import MobileSwitch from '../../components/MobileSwitch.uvue'
+import ConfirmAction from '../../components/ConfirmAction.uvue'
+import AppIcon from '../../components/AppIcon.uvue'
+import { themeClass } from '../../services/theme.ts'
+import { session } from '../../services/session.ts'
+import icons from '../../services/icons/catalog.ts'
+import { createRecordScope } from '../../services/records/page-scope.ts'
+import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts'
+import type { UserTagCreateReq } from '../../services/api-payload.ts'
+import type { UserTag } from './services/expense-tags.ts'
+import { brief, createTag, listTags, managerRoute, removeTag, reorder, summary, tagPatch, updateTag } from './services/expense-tags.ts'
+import ExpenseTagChips from './components/ExpenseTagChips.uvue'
+
+let source: ReturnType<typeof takeRecordEditorSource> = null
+const rows = ref<UserTag[]>([])
+const counts = ref<Record<string, number> | null>(null)
+const countError = ref('')
+const keyword = ref(''), loading = ref(false), ready = ref(false), loadError = ref(''), error = ref('')
+const saving = ref(false), ordering = ref(false), pending = ref<string[]>([])
+const writing = computed(() => saving.value || ordering.value || pending.value.length > 0)
+const draft = ref<UserTagCreateReq | null>(null), original = ref<UserTag | null>(null)
+const showIcons = ref(false), iconSearch = ref('')
+const palette = ['#1677ff', '#199672', '#ed862f', '#d85165', '#9054d8', '#398c9d', '#c74d96']
+const candidates = computed(() => Object.keys(icons.icons).filter(name => name.includes(iconSearch.value.trim().toLowerCase())).slice(0, 48))
+const visible = computed(() => rows.value.filter(row => row.name.includes(keyword.value.trim())))
+const scope = createRecordScope(clear => {
+  if (clear) {
+    source = null
+    ready.value = false
+    rows.value = []
+    counts.value = null
+    countError.value = ''
+    draft.value = null
+    original.value = null
+    keyword.value = ''
+    iconSearch.value = error.value = ''
+    showIcons.value = false
+  }
+})
+onLoad(() => { source = takeRecordEditorSource(managerRoute, '') })
+onShow(() => {
+  if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return }
+  if (!ready.value && !loading.value) void load()
+  else if (ready.value && !counts.value) void loadCounts()
+})
+onBackPress(event => {
+  if (event.from !== 'backbutton') return false
+  if (draft.value || writing.value) { back(); return true }
+  return false
+})
+function back() {
+  if (writing.value && !draft.value) { uni.showToast({ title: '正在保存标签', icon: 'none' }); return }
+  if (saving.value) return
+  if (draft.value && showIcons.value) { showIcons.value = false; return }
+  if (draft.value) { draft.value = null; return }
+  leaveRecordEditor('/pages/finance/expense')
+}
+async function load() {
+  loading.value = true
+  loadError.value = ''
+  try {
+    rows.value = await scope.wait(listTags())
+    ready.value = true
+    void loadCounts()
+  } catch (e) { if (e.name !== 'PageInactiveError') loadError.value = e.message }
+  finally { loading.value = false }
+}
+async function loadCounts() {
+  countError.value = ''
+  try {
+    const stats = await scope.wait(summary())
+    counts.value = Object.fromEntries(stats.map(row => [row.tagId!, row.expenseCount!]))
+  } catch (e) {
+    if (e.name !== 'PageInactiveError') countError.value = e.message || '标签笔数加载失败'
+  }
+}
+function edit(tag?: UserTag) {
+  if (draft.value || (tag && pending.value.includes(tag.id))) return
+  error.value = ''
+  iconSearch.value = ''
+  showIcons.value = false
+  original.value = tag || null
+  draft.value = tag ? {
+    name: tag.name, color: tag.color, icon: tag.icon, remark: tag.remark,
+    scope: tag.scope, bizTypes: [...tag.bizTypes], isEnabled: tag.isEnabled,
+  } : { name: '', color: palette[0], icon: null, remark: null, isEnabled: 1, scope: 'SELECTED', bizTypes: ['expense'] }
+}
+// 原页面回调自身校验账号。手势返回或应用切后台时，也要同步已提交的写入。
+function notifySource(operation: Promise<UserTag>, created = false, removed = false) {
+  const origin = source
+  return operation.then(tag => {
+    origin?.saved({ tag: brief(tag), created, removed })
+    return tag
+  })
+}
+function changed(tag: UserTag, removed = false) {
+  const index = rows.value.findIndex(row => row.id === tag.id)
+  if (removed) rows.value = rows.value.filter(row => row.id !== tag.id)
+  else if (index >= 0) rows.value[index] = tag
+  else rows.value.push(tag)
+}
+async function save() {
+  if (!draft.value || saving.value) return
+  const data = { ...draft.value, name: draft.value.name.trim(), remark: draft.value.remark?.trim() || null,
+    bizTypes: draft.value.scope === 'GLOBAL' ? [] : ['expense'] }
+  if (!data.name || data.name.length > 50) { error.value = '请输入 1 至 50 个字符的名称'; return }
+  if ((data.remark || '').length > 500) { error.value = '备注不能超过 500 个字符'; return }
+  error.value = ''
+  saving.value = true
+  try {
+    const before = original.value
+    const patch = before && tagPatch(before, data)
+    if (patch && !Object.keys(patch).length) { draft.value = null; return }
+    const result = await scope.wait(notifySource(before ? updateTag(before.id, patch!) : createTag(data), !before))
+    changed(result)
+    draft.value = null
+    if (!before && result.isEnabled === 1 && !ordering.value && !pending.value.length) leaveRecordEditor('/pages/finance/expense')
+  } catch (e) { if (e.name !== 'PageInactiveError') error.value = e.message }
+  finally { saving.value = false }
+}
+function report(e: Error) {
+  if (e.name !== 'PageInactiveError') uni.showToast({ title: e.message, icon: 'none' })
+}
+async function toggle(tag: UserTag) {
+  if (pending.value.includes(tag.id) || (draft.value && original.value?.id === tag.id)) return
+  pending.value.push(tag.id)
+  const before = tag.isEnabled
+  tag.isEnabled = 1 - before
+  try { changed(await scope.wait(notifySource(updateTag(tag.id, { isEnabled: tag.isEnabled })))) }
+  catch (e) { tag.isEnabled = before; report(e) }
+  finally { pending.value = pending.value.filter(id => id !== tag.id) }
+}
+async function move(index: number, offset: number) {
+  if (ordering.value) return
+  const ids = rows.value.map(tag => tag.id)
+  ids.splice(index + offset, 0, ids.splice(index, 1)[0])
+  ordering.value = true
+  try {
+    const sorted = await scope.wait(reorder(ids))
+    const positions = new Map(sorted.map(tag => [tag.id, tag.sortOrder!]))
+    for (const row of rows.value) row.sortOrder = positions.get(row.id) ?? row.sortOrder
+    rows.value.sort((a, b) => a.sortOrder! - b.sortOrder!)
+  } catch (e) { report(e) }
+  finally { ordering.value = false }
+}
+async function remove(tag: UserTag) {
+  if (pending.value.includes(tag.id) || (draft.value && original.value?.id === tag.id)) throw Error('标签正在更新，请稍后重试')
+  pending.value.push(tag.id)
+  try {
+    await scope.wait(notifySource(removeTag(tag.id).then(() => tag), false, true))
+    changed(tag, true)
+  } finally { pending.value = pending.value.filter(id => id !== tag.id) }
+}
+</script>
+
+<template>
+  <RecordEditPage :title="draft ? (original ? '编辑标签' : '新增标签') : '标签管理'" show-title hide-scrollbar
+    :ready="ready" :loading="loading" :error="loadError" :form-error="error" @retry="load" @back="back">
+    <template #headerActions>
+      <MobileButton prevent-repeat v-if="!draft && ready" navigation label="新增标签" icon="lucide:plus" variant="ghost" @click="edit()" />
+    </template>
+    <template v-if="draft">
+      <FormField label="标签名称" required v-model="draft.name" :disabled="saving" />
+      <FormField label="颜色">
+        <view class="wrap">
+          <MobileButton v-for="color in palette" :key="color" :label="'颜色 ' + color" variant="ghost" :disabled="saving" @click="draft.color = color">
+            <view class="swatch" :style="{ backgroundColor: color }"><AppIcon v-if="draft.color === color" name="lucide:check" color="#ffffff" :size="16" /></view>
+          </MobileButton>
+          <MobileButton label="清除颜色" icon="lucide:x" variant="ghost" :disabled="saving" @click="draft.color = null" />
+        </view>
+      </FormField>
+      <FormField label="图标">
+        <view class="ui-row">
+          <MobileButton label="选择图标" :icon="draft.icon || 'lucide:plus'" :icon-color="draft.color || undefined" variant="quiet" :disabled="saving" @click="showIcons = !showIcons" />
+          <MobileButton v-if="draft.icon" label="清除图标" icon="lucide:x" variant="ghost" :disabled="saving" @click="draft.icon = null" />
+        </view>
+        <template v-if="showIcons">
+          <FormField label="搜索图标" placeholder="输入图标名称" clearable v-model="iconSearch" />
+          <view class="wrap">
+            <MobileButton v-for="icon in candidates" :key="icon" :label="icon" :icon="icon" variant="ghost" :disabled="saving" @click="draft.icon = icon; showIcons = false" />
+          </view>
+        </template>
+      </FormField>
+      <FormField label="适用范围">
+        <view class="ui-row">
+          <MobileButton label="仅支出" :variant="draft.scope === 'SELECTED' ? 'primary' : 'quiet'" :disabled="saving" @click="draft.scope = 'SELECTED'" />
+          <MobileButton label="全局" :variant="draft.scope === 'GLOBAL' ? 'primary' : 'quiet'" :disabled="saving" @click="draft.scope = 'GLOBAL'" />
+        </view>
+        <text v-if="draft.scope === 'GLOBAL'" class="note" :class="themeClass('note')">本人当前和今后接入标签的业务均可使用</text>
+      </FormField>
+      <MobileSwitch aria-label="启用标签" label="启用" :disabled="saving" :checked="draft.isEnabled === 1" @change="draft.isEnabled = $event.detail.value ? 1 : 0" />
+      <FormField label="备注" kind="textarea" :disabled="saving" :model-value="draft.remark || ''" @update:model-value="draft.remark = $event" />
+    </template>
+    <template v-else>
+      <FormField label="搜索标签" hide-label placeholder="搜索标签" clearable v-model="keyword" />
+      <view v-if="countError" class="ui-row">
+        <text class="note" :class="themeClass('note')" role="alert">{{ countError }}</text>
+        <MobileButton label="重试加载标签笔数" icon="lucide:rotate-cw" variant="ghost" @click="loadCounts" />
+      </view>
+      <text v-if="!visible.length" class="note" :class="themeClass('note')">暂无标签</text>
+      <view v-for="(tag, index) in visible" :key="tag.id" class="tag-row">
+        <view class="name">
+          <ExpenseTagChips :tags="[tag]" />
+          <text class="note" :class="themeClass('note')">{{ tag.scope === 'GLOBAL' ? '全局' : '仅支出' }} · {{ counts ? (counts[tag.id] ?? 0) : '—' }} 笔</text>
+        </view>
+        <MobileSwitch :aria-label="(tag.isEnabled ? '停用' : '启用') + tag.name" :checked="tag.isEnabled === 1" :readonly="pending.includes(tag.id)" @change="toggle(tag)" />
+        <template v-if="!keyword.trim()">
+          <MobileButton label="上移" icon="ant-design:up-outlined" variant="ghost" :disabled="!index || ordering" @click="move(index, -1)" />
+          <MobileButton label="下移" icon="ant-design:down-outlined" variant="ghost" :disabled="index === visible.length - 1 || ordering" @click="move(index, 1)" />
+        </template>
+        <MobileButton label="编辑标签" icon="lucide:pencil" variant="ghost" :interaction-locked="pending.includes(tag.id)" @click="edit(tag)" />
+        <ConfirmAction label="删除标签" message="删除未使用的标签？" :trigger-disabled="pending.includes(tag.id)" :action="() => remove(tag)" />
+      </view>
+    </template>
+    <template v-if="draft" #actions>
+      <FormActions>
+        <MobileButton label="取消" pill variant="quiet" :disabled="saving" @click="draft = null" />
+        <MobileButton prevent-repeat label="保存" pill :loading="saving" @click="save" />
+      </FormActions>
+    </template>
+  </RecordEditPage>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/text-colors' as *;
+.tag-row { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; padding: $space-inline 0; }
+.name { min-width: $space-modalActionMin; flex: 1; gap: $space-detail; }
+.note { @include type-style('caption'); color: $text-secondary-light; }
+.note-dark { color: $text-secondary-dark; }
+.wrap { display: flex; flex-direction: row; align-items: center; flex-wrap: wrap; }
+.swatch { width: $space-compactRowMin; height: $space-compactRowMin; border-radius: $space-compactRowMin; align-items: center; justify-content: center; }
+</style>

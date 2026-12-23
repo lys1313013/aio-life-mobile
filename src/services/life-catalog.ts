@@ -97,6 +97,7 @@ const recordEditorMenus = {
   '/pages/finance/expense-edit': '/pages/finance/expense',
   '/pages/finance/card-edit': '/pages/finance/cards',
   '/pages/life-footprints/edit': '/pages/life-footprints/index',
+  '/pages/finance/expense-tags': '/pages/finance/expense',
   '/pages/records/movie-edit': '/pages/records/library?kind=movie',
   '/pages/records/video-edit': '/pages/records/video',
   '/pages/records/activity-edit': '/pages/records/activity',

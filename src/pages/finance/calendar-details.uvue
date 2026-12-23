@@ -50,7 +50,7 @@ function edit(row) {
   formError.value = ''
 }
 async function mutate(action: () => Promise<any>, rethrow = false) {
-  if (!current() || saving.value) return
+  if (!current() || !draft.value || saving.value) return
   const version = lifecycle
   const valid = () => current() && version === lifecycle
   saving.value = true; formError.value = ''

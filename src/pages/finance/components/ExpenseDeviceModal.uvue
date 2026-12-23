@@ -60,7 +60,7 @@ watch(choicesBusy, busy => {
   const rows = deviceRows.value.length + (choicesError.value ? 2 : 0);
   visibleRows.value = Math.max(1, Math.min(maxRows, rows));
 });
-let alive = true, sequence = 0, page = 0, searchName = '', retryReset = true;
+let alive = true, submitted = false, sequence = 0, page = 0, searchName = '', retryReset = true;
 let searchTimer: ReturnType<typeof setTimeout>;
 onUnmounted(() => { alive = false; sequence++; clearTimeout(searchTimer); });
 watch(() => keyword.value.trim(), term => {
@@ -131,11 +131,12 @@ function selectDevice(item: any) {
   saveError.value = '';
 }
 function publish(device: DeviceVO | null) {
+  submitted = true;
   emit('updated', device);
   emit('close');
 }
 async function save() {
-  if (saving.value || !ready.value) return;
+  if (!alive || submitted || saving.value || !ready.value) return;
   saveError.value = '';
   if (existing.value && !selectedId.value) { saveError.value = '请选择设备'; return; }
   if (!existing.value && !draft.value.name.trim()) { saveError.value = '请填写设备名称'; return; }
@@ -144,6 +145,7 @@ async function save() {
     saveError.value = '请填写有效的购买价格，最多两位小数'; return;
   }
   if (!props.expenseId) {
+    submitted = true;
     emit('staged', existing.value ? selectedDevice.value : null, existing.value ? null
       : { ...draft.value, name: draft.value.name.trim(), purchasePrice: price, purchaseDate: draft.value.purchaseDate || null });
     emit('close');
@@ -159,8 +161,8 @@ async function save() {
   finally { if (alive) saving.value = false; }
 }
 async function unbind() {
-  if (saving.value) return;
-  if (!props.expenseId) { emit('staged', null); emit('close'); return; }
+  if (!alive || submitted || saving.value) return;
+  if (!props.expenseId) { submitted = true; emit('staged', null); emit('close'); return; }
   saving.value = true;
   try {
     if (!await unbindExpenseDevice(props.expenseId)) throw new Error('解除关联失败，请重试');
@@ -256,7 +258,7 @@ async function unbind() {
             </view>
           </template>
           <MobileButton label="取消" variant="ghost" :disabled="saving" @click="modal?.close()" />
-          <MobileButton label="保存" :loading="saving" :disabled="!ready || (existing && !selectedId)" @click="save" />
+          <MobileButton prevent-repeat label="保存" :loading="saving" :disabled="!ready || (existing && !selectedId)" @click="save" />
         </FormActions>
       </template>
     </AdaptiveModal>

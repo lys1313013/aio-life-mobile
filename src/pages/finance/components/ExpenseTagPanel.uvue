@@ -1,0 +1,106 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import AdaptiveModal from '../../../components/AdaptiveModal.uvue'
+import FormActions from '../../../components/FormActions.uvue'
+import MobileButton from '../../../components/MobileButton.uvue'
+import { themeClass } from '../../../services/theme.ts'
+import type { ExpenseTagSummaryVO } from '../../../services/api-payload.ts'
+import type { Tag, UserTag } from '../services/expense-tags.ts'
+import { brief, changeTags, listTags, summary } from '../services/expense-tags.ts'
+import ExpenseTagChoices from './ExpenseTagChoices.uvue'
+import ExpenseTagChips from './ExpenseTagChips.uvue'
+
+const props = defineProps<{ mode: string; tags?: Tag[]; expenseIds?: string[]; year?: string }>()
+const emit = defineEmits(['close', 'selected', 'changed'])
+const loading = ref(true), saving = ref(false), loadError = ref(''), error = ref('')
+const catalog = ref<UserTag[]>([]), totals = ref<ExpenseTagSummaryVO[]>([])
+const selected = ref<string[]>((props.tags || []).map(tag => tag.id))
+const action = ref('ADD')
+const label = computed(() => props.mode === 'summary' ? (props.year || '全部年份') + ' · 标签统计' :
+  props.mode === 'batch' ? '已选 ' + props.expenseIds?.length + ' 笔' : '选择标签')
+const byId = computed(() => new Map(catalog.value.map(tag => [tag.id, tag])))
+const statistics = computed(() => totals.value.map(item => ({
+  ...item, tag: { id: item.tagId, name: item.name, icon: item.icon, color: item.color },
+})))
+let alive = true, submitted = false
+onUnmounted(() => { alive = false })
+onMounted(load)
+async function load() {
+  loading.value = true
+  loadError.value = ''
+  try {
+    if (props.mode === 'summary') {
+      const stats = await summary(props.year)
+      if (alive) totals.value = stats
+      return
+    }
+    const data = await listTags()
+    if (!alive) return
+    catalog.value = data
+    if (selected.value.some(id => !byId.value.has(id))) throw new Error('标签已变化，请重新打开支出')
+  } catch (e) { loadError.value = e.message }
+  finally { loading.value = false }
+}
+function chooseMode(value: string) {
+  if (saving.value || value === action.value) return
+  action.value = value
+  selected.value = []
+}
+async function confirm() {
+  if (!alive || submitted || saving.value || loading.value || loadError.value) return
+  if (props.mode === 'select') {
+    submitted = true
+    emit('selected', selected.value.map(id => brief(byId.value.get(id)!)))
+    emit('close')
+    return
+  }
+  saving.value = true
+  error.value = ''
+  try {
+    const changes = await changeTags(props.expenseIds!, selected.value, action.value)
+    if (alive) { submitted = true; emit('changed', changes); emit('close') }
+  } catch (e) { error.value = e.message }
+  finally { saving.value = false }
+}
+</script>
+
+<template>
+  <AdaptiveModal :label="label" :busy="saving" :loading="loading" :load-error="loadError" show-close @retry="load" @close="$emit('close')">
+    <template #header><text class="heading" :class="themeClass('heading')">{{ label }}</text></template>
+    <template v-if="mode === 'summary'">
+      <text class="note" :class="themeClass('note')">{{ totals.length ? '同一笔记账金额可计入多个标签' : '暂无标签支出' }}</text>
+      <view v-for="item in statistics" :key="item.tagId" class="tag-stat">
+        <view class="name"><ExpenseTagChips :tags="[item.tag]" /></view>
+        <text class="note" :class="themeClass('note')">{{ item.expenseCount }} 笔</text>
+        <text class="heading" :class="themeClass('heading')">¥{{ item.totalAmount }}</text>
+      </view>
+    </template>
+    <template v-else>
+      <view v-if="mode === 'batch'" class="ui-row">
+        <MobileButton label="追加标签" :disabled="saving" :variant="action === 'ADD' ? 'primary' : 'quiet'" @click="chooseMode('ADD')" />
+        <MobileButton label="移除标签" :disabled="saving" :variant="action === 'REMOVE' ? 'primary' : 'quiet'" @click="chooseMode('REMOVE')" />
+      </view>
+      <ExpenseTagChoices :disabled="saving" :tags="catalog" :selected="selected" :include-disabled="action === 'REMOVE'" @change="selected = $event" />
+    </template>
+    <template #footer>
+      <text v-if="error" class="note" :class="themeClass('note')" role="alert">{{ error }}</text>
+      <FormActions>
+        <MobileButton :label="mode === 'summary' ? '关闭' : '取消'" variant="quiet" :disabled="saving" @click="$emit('close')" />
+        <MobileButton prevent-repeat v-if="mode !== 'summary'" label="确定" :loading="saving" :disabled="mode === 'batch' && !selected.length" @click="confirm" />
+      </FormActions>
+    </template>
+  </AdaptiveModal>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/spacing.scss';
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/text-colors' as *;
+.heading { @include type-style('body-strong'); color: #242427; }
+.heading-dark { color: #eeeeef; }
+.note { @include type-style('caption'); color: $text-secondary-light; }
+.note-dark { color: $text-secondary-dark; }
+.tag-stat { display: flex; flex-direction: row; align-items: center; min-height: $space-controlMin; gap: $space-inline; }
+.name { min-width: 0; flex: 1; }
+</style>

@@ -1,0 +1,39 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import type { UserTag } from '../services/expense-tags.ts'
+import MobileButton from '../../../components/MobileButton.uvue'
+import FormField from '../../../components/FormField.uvue'
+import { themeClass } from '../../../services/theme.ts'
+import AppIcon from '../../../components/AppIcon.uvue'
+import ExpenseTagChips from './ExpenseTagChips.uvue'
+const props = defineProps<{ tags: UserTag[]; selected: string[]; includeDisabled?: boolean; disabled?: boolean }>()
+const emit = defineEmits(['change'])
+const search = ref('')
+const choices = computed(() => props.tags.filter(tag => (tag.isEnabled === 1 || props.includeDisabled || props.selected.includes(tag.id)) && tag.name.includes(search.value.trim())))
+function toggle(id: string) {
+  if (props.disabled) return
+  emit('change', props.selected.includes(id) ? props.selected.filter(value => value !== id) : [...props.selected, id])
+}
+</script>
+
+<template>
+  <FormField label="搜索标签" hide-label placeholder="搜索标签" clearable :disabled="disabled" v-model="search" />
+  <view class="choices">
+    <MobileButton v-for="tag in choices" :key="tag.id" :label="tag.name" :interaction-locked="disabled" :aria-pressed="selected.includes(tag.id)" :variant="selected.includes(tag.id) ? 'quiet' : 'ghost'" @click="toggle(tag.id)">
+      <ExpenseTagChips :tags="[tag]" />
+      <text v-if="!tag.isEnabled" class="hint" :class="themeClass('hint')">停用</text>
+      <AppIcon v-if="selected.includes(tag.id)" name="lucide:check" :size="16" />
+    </MobileButton>
+    <text v-if="!choices.length" class="hint" :class="themeClass('hint')">暂无可选标签</text>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/spacing.scss';
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/text-colors' as *;
+@use '../../../styles/typography' as *;
+.choices { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: $space-detail; min-height: $space-controlMin; }
+.hint { @include type-style('caption'); color: $text-secondary-light; }
+.hint-dark { color: $text-secondary-dark; }
+</style>

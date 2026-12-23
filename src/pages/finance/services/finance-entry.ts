@@ -71,6 +71,19 @@ export const expenseDetailFields = [
 // 支出写入只返回成功标志。用实际提交的字段回填列表，未改动的交易信息保留原值。
 export async function saveExpense(draft: Record<string, any>, original: Record<string, any> | null) {
   const data = ledgerPayload('expense', draft)
+  if (original && original.payTypeId === data.payTypeId) delete data.payTypeId
+  if (Array.isArray(draft.tags)) {
+    const ids = draft.tags.map(tag => tag.id)
+    const previous = (original?.tags || []).map(tag => tag.id)
+    if (ids.length !== previous.length || ids.some(id => !previous.includes(id))) {
+      if (original) {
+        for (const key of Object.keys(data)) {
+          if (key !== 'id' && String(data[key] ?? '') === String(original[key] ?? '')) delete data[key]
+        }
+      }
+      data.tagIds = ids
+    }
+  }
   for (const { key, label, limit } of expenseDetailFields) {
     const previous = original?.[key] ?? ''
     if (draft[key] === undefined || draft[key] === previous) continue
@@ -80,7 +93,7 @@ export async function saveExpense(draft: Record<string, any>, original: Record<s
     data[key] = value || null
   }
   await submitLedger('expense', ledgerId(draft), data)
-  return data
+  return data.tagIds ? { ...data, tags: [...draft.tags] } : data
 }
 async function submitLedger(kind: string, id: string, data: Record<string, any>) {
   const result=await request('/' + kind + (kind === 'income' && id ? '/' + encodeURIComponent(id) : ''), id ? 'PUT' : 'POST', data)

@@ -915,7 +915,7 @@ async function removeTag(value: any) {
           <text v-if="formError" class="error ui-type-body" role="alert">{{ formError }}</text>
           <FormActions>
             <MobileButton label="取消" variant="quiet" :disabled="saving" @click="tagDraft.id ? editTag() : tagModal = false" />
-            <MobileButton :label="tagDraft.id ? '保存' : '添加'" :loading="saving" @click="saveTag" />
+            <MobileButton prevent-repeat :label="tagDraft.id ? '保存' : '添加'" :loading="saving" @click="saveTag" />
           </FormActions>
         </view>
       </template>

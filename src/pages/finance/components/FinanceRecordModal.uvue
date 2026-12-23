@@ -28,10 +28,10 @@ const emit = defineEmits(['close', 'save'])
       <text v-if="formError" class="entry-error" role="alert">{{ formError }}</text>
       <FormActions>
         <template #secondary>
-          <ConfirmAction v-if="ledgerId(draft)" label="删除收入" message="确认删除？" :action="remove" />
+          <ConfirmAction v-if="ledgerId(draft)" label="删除收入" :trigger-disabled="saving" message="确认删除？" :action="remove" />
         </template>
         <MobileButton label="取消" variant="quiet" :disabled="saving" @click="modal?.close()" />
-        <MobileButton label="保存" :loading="saving" @click="emit('save')" />
+        <MobileButton prevent-repeat label="保存" :loading="saving" @click="emit('save')" />
       </FormActions>
     </AdaptiveModal>
   </ModalMotion>

@@ -41,8 +41,9 @@ async function fixture(kind = 'expense', count = 101, initialCreate = false) {
       return snapshot;
     },
     saveLedger: async (_kind, row) => {
-      if (controls.mutationFailure) throw Error('模拟写入失败');
+      calls.push(['save', row.id]);
       if (controls.pendingMutation) await controls.pendingMutation.promise;
+      if (controls.mutationFailure) throw Error('模拟写入失败');
       const existing = server.find(x => x.id === row.id);
       if (existing) Object.assign(existing, row);
       else server.unshift({ ...row, id: 'new' });
@@ -64,10 +65,11 @@ async function fixture(kind = 'expense', count = 101, initialCreate = false) {
 import { ref, computed, watch } from ${JSON.stringify(vue)};
 const {api,hooks}=globalThis.__ledgerFixtures[${id}];
 const {openRecordEditor,fetchLedger,fetchDictionary,saveLedger,deleteLedger,deleteExpenses,ledgerId,fetchFinanceStatistics}=api;
+const calendarToday=()=>'${currentYear}-10-03';
 const useAppLayout=()=>({appGridItem:()=>({})});
 const defineExpose=()=>{};
 const onMounted=fn=>{hooks.mount=fn},onUnmounted=fn=>{hooks.unmount=fn},defineProps=()=>({kind:${JSON.stringify(kind)},initialCreate:${initialCreate}});`;
-  const exports = 'export {initialize,edit,resume,suspend,appliedWrites,load,loadMore,loadStatistics,refresh,save,remove,removeSelected,rows,page,total,pageEnded,moreError,error,statisticsError,statisticsBusy,overviewRows,loading,refreshing,draft,selected,modal,formError,changeOverviewYear,overviewYear,filters,sort,totalAmount};';
+  const exports = 'export {applyTagBatch,tagMode,initialize,edit,resume,suspend,appliedWrites,load,loadMore,loadStatistics,refresh,save,remove,removeSelected,rows,page,total,pageEnded,moreError,error,statisticsError,statisticsBusy,overviewRows,loading,refreshing,draft,selected,modal,formError,changeOverviewYear,overviewYear,filters,sort,totalAmount};';
   const code = transformSync(prefix + source + exports, { loader: 'ts', format: 'esm' }).code;
   const state = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
   delete globalThis.__ledgerFixtures[id];
@@ -126,10 +128,10 @@ test('收入增改删及下拉刷新同步更新月度概览和逐笔明细', as
   const { state: s, server, calls } = await fixture('income', 1);
   const incomeDate = server[0].incomeDate;
   await s.initialize();
-  s.draft.value = { incomeDate, grossAmount: 200 }; await s.save();
+  s.edit(); s.draft.value = { incomeDate, grossAmount: 200 }; await s.save();
   assert.equal(s.overviewRows.value[0].detail[0].amount, 201);
   assert.equal(s.rows.value.find(row => row.id === 'new').grossAmount, 200);
-  s.draft.value = { id: 'new', incomeDate, grossAmount: 300 }; await s.save();
+  s.edit({ id: 'new', incomeDate, grossAmount: 300 }); await s.save();
   assert.equal(s.overviewRows.value[0].detail[0].amount, 301);
   await s.remove({ id: 'new' }); assert.equal(s.overviewRows.value[0].detail[0].amount, 1);
   server.push({ id: 'external', incomeDate, grossAmount: 40 }); await s.refresh();
@@ -257,4 +259,52 @@ test('支出编辑改变排序后同步已浏览页，保留筛选和分页深�
   assert.equal(s.sort.value, '金额降序');
   await s.load(false);
   assert.deepEqual(s.rows.value.map(row => row.id), server.map(row => row.id));
+});
+
+test('支出标签批量写入在筛选补查完成前离页，不抵消刷新版本', async () => {
+  const { state, controls } = await fixture();
+  await state.initialize();
+  const id = state.rows.value[0].id;
+  state.tagMode.value = 'UNTAGGED';
+  const pending = gate();
+  controls.pendingList = pending;
+  const result = state.applyTagBatch([{ id, tags: [{ id: '9007199254741093' }] }]);
+  state.suspend();
+  pending.resolve();
+  await result;
+  assert.equal(state.appliedWrites.expense, 0);
+});
+test('无筛选时批量修改只更新受影响行并记录已处理版本', async () => {
+  const { state, calls } = await fixture();
+  await state.initialize();
+  const count = calls.length;
+  const id = state.rows.value[0].id;
+  await state.applyTagBatch([{ id, tags: [{ id: '9007199254741093' }] }]);
+  assert.equal(state.rows.value[0].tags[0].id, '9007199254741093');
+  assert.equal(state.rows.value[1].tags, undefined);
+  assert.equal(calls.length, count);
+  assert.equal(state.appliedWrites.expense, 1);
+});
+
+test('新增收入慢请求只提交一次，失败保留草稿，关闭后的迟到点击不会重复记账', async () => {
+  const { state: s, server, calls, controls } = await fixture('income', 1);
+  await s.initialize();
+  s.edit();
+  s.draft.value = { incomeDate: server[0].incomeDate, grossAmount: 200 };
+  controls.pendingMutation = gate();
+  controls.mutationFailure = true;
+  const writing = s.save();
+  await s.save();
+  assert.equal(calls.filter(([name]) => name === 'save').length, 1);
+  controls.pendingMutation.resolve();
+  await writing;
+  assert.equal(s.modal.value, true);
+  assert.equal(s.draft.value.grossAmount, 200);
+  assert.equal(s.formError.value, '模拟写入失败');
+  controls.mutationFailure = false;
+  await s.save();
+  assert.equal(s.modal.value, false);
+  await s.save();
+  assert.equal(calls.filter(([name]) => name === 'save').length, 2);
+  assert.equal(server.length, 2);
 });

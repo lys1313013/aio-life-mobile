@@ -206,6 +206,7 @@
       "root": "pages/finance",
       "pages": [
         { "path": "expense-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
+        { "path": "expense-tags", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
         { "path": "card-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
         { "path": "calendar-details", "style": { "navigationBarTitleText": "收支明细" } },
         {

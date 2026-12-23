@@ -422,7 +422,7 @@ async function save() {
     <template #actions>
       <FormActions>
         <MobileButton label="取消" pill :disabled="saving || coverBusy" variant="quiet" @click="cancel" />
-        <MobileButton label="保存" pill :loading="saving" :disabled="coverBusy" @click="save" />
+        <MobileButton prevent-repeat label="保存" pill :loading="saving" :disabled="coverBusy" @click="save" />
       </FormActions>
     </template>
   </RecordEditPage>
