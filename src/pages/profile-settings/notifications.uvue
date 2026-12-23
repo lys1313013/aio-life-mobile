@@ -181,7 +181,7 @@ async function testWechat() {
   if (active && token === session.token && v === revision) uni.showToast({ title: '测试已发送', icon: 'success' });
 }
 async function saveConfig() {
-  if (saving.value) return;
+  if (!editing.value || saving.value) return;
   saving.value = true;
   formError.value = '';
   const token = session.token;
@@ -351,7 +351,7 @@ function back() {
                 </text>
               </view>
               <view class="provider-actions">
-                <MobileButton v-if="config.configured" label="测试通知" variant="ghost" :disabled="!config.bound" :loading="testing" @click="testChannel">
+                <MobileButton prevent-repeat v-if="config.configured" label="测试通知" variant="ghost" :disabled="!config.bound" :loading="testing" @click="testChannel">
                   <text class="link" :class="themeClass('link')">测试</text>
                 </MobileButton>
                 <MobileButton v-if="config.configured" label="配置飞书" icon="aio:edit-square" variant="ghost" @click="edit" />
@@ -383,7 +383,7 @@ function back() {
               </view>
               <!-- #ifdef MP-WEIXIN -->
               <view v-if="wechat.enabled && wechat.bound" class="provider-actions">
-                <MobileButton compact label="订阅一次" :loading="subscribing"
+                <MobileButton prevent-repeat compact label="订阅一次" :loading="subscribing"
                   :disabled="!!pending[wechat.bizType + ':WECHAT_MINI']" @click="subscribeWechat" />
                 <ConfirmAction label="发送测试" icon="" :danger="false"
                   message="发送测试将消耗一次订阅机会，确认发送？" :action="testWechat">
@@ -487,7 +487,7 @@ function back() {
         <template #footer>
           <FormActions>
             <MobileButton label="取消" variant="quiet" :disabled="saving" @click="editing = false" />
-            <MobileButton label="保存" :loading="saving" @click="saveConfig" />
+            <MobileButton prevent-repeat label="保存" :loading="saving" @click="saveConfig" />
           </FormActions>
         </template>
       </AdaptiveModal>

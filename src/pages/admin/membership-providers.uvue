@@ -138,7 +138,7 @@ onUnload(deactivate);
         <FormActions>
           <template #secondary><ConfirmAction v-if="original" label="删除平台" :action="remove" :trigger-disabled="saving" /></template>
           <MobileButton label="取消" variant="quiet" :disabled="saving" @click="modalMotion0?.close()" />
-          <MobileButton label="保存" :loading="saving" @click="save" />
+          <MobileButton prevent-repeat label="保存" :loading="saving" @click="save" />
         </FormActions>
       </template>
     </AdaptiveModal></ModalMotion>

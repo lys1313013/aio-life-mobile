@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pushPage } from '../../services/page-push.ts'
 import { useMenuPageTitle } from '../../services/menu-access.ts';
 import { computed, nextTick, ref } from 'vue';
 import { onBackPress } from '@dcloudio/uni-app';
@@ -131,7 +132,7 @@ function showTime(index: number) {
   return !Number.isFinite(before) || !Number.isFinite(current) || current - before >= 300000;
 }
 function openWeekly(id: string) {
-  uni.navigateTo({ url: '/pages/messages/weekly-analysis?id=' + encodeURIComponent(id) });
+  pushPage({ url: '/pages/messages/weekly-analysis?id=' + encodeURIComponent(id) });
 }
 function changeMode(channel: '消息' | '管理') {
   mode.value = channel;
@@ -548,7 +549,7 @@ async function sendChat() {
                   :cursor-spacing="spacing.modal" :show-confirm-bar="false" />
                 <text v-if="chatDraft.length >= 450" class="input-count" :class="themeClass('input-count')">{{ chatDraft.length }}/500</text>
               </view>
-              <MobileButton label="发送" icon="ant-design:arrow-up-outlined" :variant="chatDraft.trim() ? 'primary' : 'quiet'"
+              <MobileButton prevent-repeat label="发送" icon="ant-design:arrow-up-outlined" :variant="chatDraft.trim() ? 'primary' : 'quiet'"
                 :disabled="!chatDraft.trim()" :loading="sending" @click="sendChat" />
             </view>
           </view>

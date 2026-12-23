@@ -281,7 +281,7 @@ async function removeSelected(row) {
           :disabled="busy"
           @click="edit(selected)"
         />
-        <MobileButton
+        <MobileButton prevent-repeat
           label="新增子菜单"
           icon="ant-design:plus-outlined"
           variant="quiet"

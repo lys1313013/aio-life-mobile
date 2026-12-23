@@ -193,7 +193,7 @@ async function verify() {
   }
 }
 async function save() {
-  if (saving.value || verifying.value) return
+  if (!editing.value || saving.value || verifying.value) return
   modalError.value = ''
   try {
     bindingPayload(form.value)
@@ -416,7 +416,7 @@ const { compactFloatingAction } = useAppLayout()
           <MobileButton label="验证" variant="ghost" :loading="verifying" :disabled="saving" @click="verify" />
         </template>
         <MobileButton label="取消" variant="quiet" :disabled="saving" @click="editorModal?.close()" />
-        <MobileButton label="保存" :loading="saving" :disabled="verifying" @click="save" />
+        <MobileButton prevent-repeat label="保存" :loading="saving" :disabled="verifying" @click="save" />
       </FormActions>
     </AdaptiveModal></ModalMotion>
     <ModalMotion>

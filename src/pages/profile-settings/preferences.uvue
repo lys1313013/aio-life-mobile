@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pushPage } from '../../services/page-push.ts'
 import MobileSwitch from '../../components/MobileSwitch.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import LifeMenuIcon from '../../components/LifeMenuIcon.uvue';
@@ -50,7 +51,7 @@ async function signOut() {
   finally { uni.reLaunch({ url: '/pages/login/index' }); leaving.value = false; }
 }
 function openPage(path: string) {
-  uni.navigateTo({ url: path });
+  pushPage({ url: path });
 }
 let canVerifyWechat = false;
 // #ifdef MP-WEIXIN
@@ -247,7 +248,7 @@ function back() {
           icon="lucide:undo-2"
           :danger="false"
         />
-        <MobileButton navigation label="保存" icon="lucide:check" variant="ghost" :loading="saving" :disabled="!ready || loading" @click="saveMenus" />
+        <MobileButton prevent-repeat navigation label="保存" icon="lucide:check" variant="ghost" :loading="saving" :disabled="!ready || loading" @click="saveMenus" />
       </template>
     </PageSearch>
     <MobilePage :refreshing="mode === 'menus' ? menuPullRefreshing : loading" @refresh="refreshFromPull"
@@ -318,7 +319,7 @@ function back() {
             <text v-if="formError" class="error-text" role="alert">{{ formError }}</text>
             <FormActions>
               <MobileButton label="取消" variant="quiet" :disabled="saving" @click="back" />
-              <MobileButton :label="firstPassword ? '微信验证并保存' : '保存'" :disabled="loading || !ready" :loading="saving" @click="save" />
+              <MobileButton prevent-repeat :label="firstPassword ? '微信验证并保存' : '保存'" :disabled="loading || !ready" :loading="saving" @click="save" />
             </FormActions>
           </view>
         </view>

@@ -220,7 +220,7 @@ onUnload(() => { alive = false; order.reset(); generation++; editorGeneration++;
         </view>
         <text v-if="editorError" class="cover-error ui-mb-section" role="alert">{{ editorError }}</text>
       </view>
-      <template #footer><FormActions><MobileButton label="取消" variant="quiet" :disabled="locked" @click="modalMotion0?.close()" /><MobileButton label="保存" :loading="saving" :disabled="uploading" @click="save" /></FormActions></template>
+      <template #footer><FormActions><MobileButton label="取消" variant="quiet" :disabled="locked" @click="modalMotion0?.close()" /><MobileButton prevent-repeat label="保存" :loading="saving" :disabled="uploading" @click="save" /></FormActions></template>
     </AdaptiveModal></ModalMotion>
   </view>
 </template>

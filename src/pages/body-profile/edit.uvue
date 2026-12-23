@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { backOrRedirect } from '../../services/page-back.ts'
 import { computed, ref, watch } from 'vue';
 import { onBackPress, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import FormActions from '../../components/FormActions.uvue';
@@ -145,8 +146,7 @@ async function load() {
 
 function leave() {
   if (saving.value) return;
-  if (getCurrentPages().length < 2) { uni.redirectTo({ url: bodyProfileUrl }); return; }
-  uni.navigateBack({ fail: () => uni.redirectTo({ url: bodyProfileUrl }) });
+  backOrRedirect(bodyProfileUrl);
 }
 
 async function save() {
@@ -216,7 +216,7 @@ async function save() {
           <MobileButton v-if="formError" label="放弃并重新读取" variant="ghost" :disabled="saving || loading" @click="load" />
         </template>
         <MobileButton label="取消" pill variant="quiet" :disabled="saving" @click="leave" />
-        <MobileButton label="保存" pill :loading="saving" :disabled="loading" @click="save" />
+        <MobileButton prevent-repeat label="保存" pill :loading="saving" :disabled="loading" @click="save" />
       </FormActions>
     </template>
   </RecordEditPage>

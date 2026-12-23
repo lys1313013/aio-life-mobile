@@ -113,7 +113,7 @@ function leave() {
         <text v-if="error" class="error-text" :class="themeClass('error-text')">{{ error }}</text>
         <FormActions v-if="status === 'SCANNED'">
           <MobileButton label="取消" variant="quiet" :disabled="busy" @click="decide(false)" />
-          <MobileButton :label="action.confirm" :loading="busy" @click="decide(true)" />
+          <MobileButton prevent-repeat :label="action.confirm" :loading="busy" @click="decide(true)" />
         </FormActions>
         <MobileButton v-else-if="status === 'ERROR'" label="重试" :loading="busy" @click="load" />
         <MobileButton v-else-if="status !== 'LOADING'" label="完成" variant="quiet" @click="leave" />

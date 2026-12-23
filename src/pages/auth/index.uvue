@@ -120,7 +120,7 @@ async function submit() {
             label="验证码"
             v-model="form.code"
             input-type="number"
-            :disabled="saving" /><MobileButton
+            :disabled="saving" /><MobileButton prevent-repeat
             :label="wait ? wait + ' 秒后重发' : '发送验证码'"
             variant="quiet"
             :loading="sending"
@@ -146,7 +146,7 @@ async function submit() {
               variant="quiet"
               @click="openLegalPolicy('terms')" /></view
           ><text v-if="policyError && mode === 'register'" class="auth-error" role="alert">{{ policyError }}</text><MobileButton v-if="policyError && mode === 'register'" label="重新加载协议" variant="quiet" :loading="policyLoading" @click="loadPolicy" /><text v-if="error" class="auth-error ui-mb-section" role="alert">{{ error }}</text
-          ><MobileButton
+          ><MobileButton prevent-repeat
             :label="mode === 'register' ? '注册' : '重置密码'"
             :loading="saving"
             :disabled="sending"

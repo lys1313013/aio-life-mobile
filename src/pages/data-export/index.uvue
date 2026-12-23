@@ -317,7 +317,7 @@ onUnload(() => {
         </FormField>
         <FormActions>
           <MobileButton label="取消" variant="quiet" :disabled="!!busy" @click="verifying = false; password = ''" />
-          <MobileButton label="确认" :loading="!!busy" :disabled="!password" @click="submit" />
+          <MobileButton prevent-repeat label="确认" :loading="!!busy" :disabled="!password" @click="submit" />
         </FormActions>
       </view>
       <text v-if="jobs.length === 0" class="export-caption" :class="themeClass('export-caption')"

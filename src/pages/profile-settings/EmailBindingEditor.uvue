@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pushPage } from '../../services/page-push.ts'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import AdaptiveModal from '../../components/AdaptiveModal.uvue'
 import FormActions from '../../components/FormActions.uvue'
@@ -64,7 +65,7 @@ function switchMethod() {
 }
 function appeal() {
   emit('close')
-  uni.navigateTo({ url: '/pages/records/feedback' })
+  pushPage({ url: '/pages/records/feedback' })
 }
 async function verifyCurrent(send = false) {
   if (!active || busy.value || token !== session.token || !verifying.value) return
@@ -144,7 +145,7 @@ async function submit() {
           <template v-if="!alternative">
             <FormField v-if="currentSent" v-model="currentCode" label="原邮箱验证码" placeholder="请输入 6 位验证码" required :disabled="busy" />
             <text v-else class="email-note muted" :class="themeClass('muted')">请先验证原邮箱，再绑定新邮箱。</text>
-            <MobileButton v-if="currentSent" :label="remaining ? '重新发送（' + remaining + 's）' : '重新发送'" variant="ghost" :disabled="busy || remaining > 0" @click="verifyCurrent(true)" />
+            <MobileButton prevent-repeat v-if="currentSent" :label="remaining ? '重新发送（' + remaining + 's）' : '重新发送'" variant="ghost" :disabled="busy || remaining > 0" @click="verifyCurrent(true)" />
             <MobileButton label="原邮箱无法使用" variant="ghost" :disabled="busy" @click="switchMethod" />
           </template>
           <template v-else>
@@ -154,9 +155,9 @@ async function submit() {
           <text v-if="error" class="error-text" :class="themeClass('error-text')" role="alert">{{ error }}</text>
           <FormActions>
             <MobileButton label="取消" variant="quiet" :disabled="busy" @click="emit('close')" />
-            <MobileButton v-if="!alternative" :label="currentSent ? '下一步' : '发送验证码'" :loading="busy" @click="verifyCurrent(!currentSent)" />
+            <MobileButton prevent-repeat v-if="!alternative" :label="currentSent ? '下一步' : '发送验证码'" :loading="busy" @click="verifyCurrent(!currentSent)" />
             <MobileButton v-else-if="!session.user?.wechatBound" label="前往反馈" @click="appeal" />
-            <MobileButton v-else-if="mini" label="微信验证" :loading="busy" @click="verifyCurrent(false)" />
+            <MobileButton prevent-repeat v-else-if="mini" label="微信验证" :loading="busy" @click="verifyCurrent(false)" />
           </FormActions>
         </template>
         <template v-else>
@@ -177,7 +178,7 @@ async function submit() {
               <MobileButton v-if="sent" :label="original ? '更正地址' : '修改邮箱'" variant="quiet" :disabled="busy" @click="edit" />
               <MobileButton v-else label="取消" variant="quiet" :disabled="busy" @click="emit('close')" />
             </template>
-            <MobileButton :label="sent ? (original ? '确认换绑' : '确认绑定') : canResume ? '返回验证码输入' : '发送验证码'" :loading="busy" @click="submit" />
+            <MobileButton prevent-repeat :label="sent ? (original ? '确认换绑' : '确认绑定') : canResume ? '返回验证码输入' : '发送验证码'" :loading="busy" @click="submit" />
           </FormActions>
         </template>
       </view>

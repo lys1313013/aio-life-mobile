@@ -319,7 +319,7 @@ function edit(row = null, parentId = '') {
   opened.value = true;
 }
 async function save() {
-  if (saving.value) return;
+  if (!opened.value || saving.value) return;
   saving.value = true;
   editorError.value = '';
   const token = session.token;
@@ -581,7 +581,7 @@ async function download() {
       :actions-min-width="authorized ? spacing.controlMin : 0"
       @search="searchUsers" @dismiss="userSearchDraft = keyword" @back="uni.navigateBack()">
       <template v-if="authorized" #trailing-actions>
-        <MobileButton navigation label="新增" icon="lucide:plus" variant="ghost" :disabled="loading || !!busyId" @click="edit()" />
+        <MobileButton prevent-repeat navigation label="新增" icon="lucide:plus" variant="ghost" :disabled="loading || !!busyId" @click="edit()" />
       </template>
     </PageSearch>
     <PageHeader v-else :title="spec.title" back
@@ -593,7 +593,7 @@ async function download() {
       </template>
       <template v-if="['dict-data', 'dict-types', 'user-dict'].includes(kind)" #default>
         <text class="admin-dict-heading" :class="themeClass('admin-dict-heading')">{{ spec.title }}</text>
-        <MobileButton navigation v-if="authorized" label="新增" icon="lucide:plus" variant="ghost" :disabled="loading || !!busyId || dictWorking || dictDragging" @click="edit()" />
+        <MobileButton prevent-repeat navigation v-if="authorized" label="新增" icon="lucide:plus" variant="ghost" :disabled="loading || !!busyId || dictWorking || dictDragging" @click="edit()" />
       </template>
     </PageHeader><MobilePage
       :refreshing="refreshing"
@@ -694,7 +694,7 @@ async function download() {
               v-model="configValues[row.configKey]"
               :disabled="!!busyId"
             />
-            <MobileButton
+            <MobileButton prevent-repeat
               label="保存配置"
               icon="ant-design:check-outlined"
               :loading="busyId === row.configKey"
@@ -786,7 +786,7 @@ async function download() {
           <MobileButton v-if="kind === 'menus'" :label="menuAdvanced ? '收起高级设置' : '高级设置'" variant="quiet" :disabled="saving" @click="menuAdvanced = !menuAdvanced" />
         </template>
         <MobileButton label="取消" variant="quiet" :disabled="saving" @click="modalMotion0?.close()" />
-        <MobileButton label="保存" :loading="saving" @click="save" />
+        <MobileButton prevent-repeat label="保存" :loading="saving" @click="save" />
       </FormActions></template></AdaptiveModal></ModalMotion>
     <ModalMotion><AdaptiveModal
       v-if="detail"
@@ -828,7 +828,7 @@ async function download() {
       <view class="admin-status-controls ui-field-row"><CategoryField
         compact stretch label="状态" v-model="newStatus" :options="feedbackStatusOptions"
         :disabled="saving || detailLoading || !!detailError"
-      /><MobileButton
+      /><MobileButton prevent-repeat
         label="更新状态"
         icon="ant-design:check-outlined"
         :loading="saving"
@@ -846,10 +846,10 @@ async function download() {
       <text v-if="editorError" class="admin-error ui-mb-section ui-mt-section ui-type-body" role="alert">{{ editorError }}</text>
       <template #footer><FormActions>
         <template #secondary>
-          <MobileButton label="添加图片" icon="ant-design:plus-outlined" variant="quiet" :loading="uploading" :disabled="saving || detailLoading || !!detailError" @click="upload" />
+          <MobileButton prevent-repeat label="添加图片" icon="ant-design:plus-outlined" variant="quiet" :loading="uploading" :disabled="saving || detailLoading || !!detailError" @click="upload" />
         </template>
         <MobileButton label="关闭" variant="quiet" :disabled="saving || uploading" @click="closeDetail" />
-        <MobileButton label="回复" :loading="saving" :disabled="uploading || detailLoading || !!detailError" @click="submitReply" />
+        <MobileButton prevent-repeat label="回复" :loading="saving" :disabled="uploading || detailLoading || !!detailError" @click="submitReply" />
       </FormActions></template>
     </AdaptiveModal></ModalMotion></view
   >

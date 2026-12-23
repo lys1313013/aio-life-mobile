@@ -157,7 +157,7 @@ onUnload(deactivate)
         <template #footer>
           <FormActions>
             <MobileButton label="取消" variant="quiet" :disabled="saving" @click="modal?.close()" />
-            <MobileButton label="保存" :loading="saving" @click="save" />
+            <MobileButton prevent-repeat label="保存" :loading="saving" @click="save" />
           </FormActions>
         </template>
       </AdaptiveModal>

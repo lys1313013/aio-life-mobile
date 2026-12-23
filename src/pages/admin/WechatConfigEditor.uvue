@@ -72,7 +72,7 @@ async function save() {
         <FormField label="网页扫码使用版本" kind="selector" :disabled="saving || disabled" :model-value="versions.find(item => item.scan === form.webScanEnvVersion)?.label || ''" :options="versions.map(item => item.label)" @update:model-value="value => form.webScanEnvVersion = versions.find(item => item.label === value)?.scan || 'release'" />
       </view>
       <text v-if="error" class="wechat-error ui-type-body" role="alert">{{ error }}</text>
-      <view class="ui-mt-sm"><FormActions><MobileButton label="保存微信配置" icon="ant-design:check-outlined" :loading="saving" :disabled="disabled" @click="save" /></FormActions></view>
+      <view class="ui-mt-sm"><FormActions><MobileButton prevent-repeat label="保存微信配置" icon="ant-design:check-outlined" :loading="saving" :disabled="disabled" @click="save" /></FormActions></view>
     </view>
   </view>
 </template>

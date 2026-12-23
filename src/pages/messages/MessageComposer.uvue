@@ -84,7 +84,6 @@ async function submit() {
     }
   } catch (e) {
     if (current === revision) error.value = e.message || '发送失败，请重试';
-  } finally {
     if (current === revision) sending.value = false;
   }
 }
@@ -113,7 +112,7 @@ async function submit() {
     <template #footer>
       <FormActions>
         <MobileButton label="取消" variant="quiet" :disabled="sending" @click="dialog?.close()" />
-        <MobileButton label="发送" :loading="sending" :disabled="!ready" @click="submit" />
+        <MobileButton prevent-repeat label="发送" :loading="sending" :disabled="!ready" @click="submit" />
       </FormActions>
     </template>
   </AdaptiveModal>

@@ -133,7 +133,7 @@ async function decide(approve: boolean) {
             <text class="login-note" :class="themeClass('login-note')">{{ remaining > 0 ? remaining + ' 秒后过期' : '二维码已过期，请刷新网页后重新扫码' }}</text>
             <FormActions v-if="remaining > 0">
               <MobileButton label="取消" variant="quiet" :disabled="busy || !user" @click="decide(false)" />
-              <MobileButton label="确认登录" :loading="busy" :disabled="busy || !user" @click="decide(true)" />
+              <MobileButton prevent-repeat label="确认登录" :loading="busy" :disabled="busy || !user" @click="decide(true)" />
             </FormActions>
           </template>
           <text v-else class="login-text" :class="themeClass('login-text')">扫描网页上的 App 登录二维码</text>

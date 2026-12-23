@@ -84,7 +84,7 @@ async function submit() {
     </template>
     <MobileButton v-if="hasAdvanced" :label="advanced ? '收起高级设置' : '高级设置'" variant="quiet" @click="advanced = !advanced" />
     <text v-if="error" class="config-error ui-type-body" role="alert">{{ error }}</text>
-    <FormActions><MobileButton label="保存配置" icon="ant-design:check-outlined" :loading="saving" :disabled="disabled || invalid" @click="submit" /></FormActions>
+    <FormActions><MobileButton prevent-repeat label="保存配置" icon="ant-design:check-outlined" :loading="saving" :disabled="disabled || invalid" @click="submit" /></FormActions>
   </view>
 </template>
 <style scoped lang="scss">

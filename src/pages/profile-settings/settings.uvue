@@ -265,7 +265,7 @@ function back() {
           />
           <FormActions class="ui-mt-section">
             <MobileButton label="取消" variant="quiet" :disabled="saving || uploading" @click="back" />
-            <MobileButton label="保存" :loading="saving" :disabled="uploading" @click="save" />
+            <MobileButton prevent-repeat label="保存" :loading="saving" :disabled="uploading" @click="save" />
           </FormActions>
         </view>
         </PageState>

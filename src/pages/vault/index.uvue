@@ -273,7 +273,7 @@ function edit(row = null) {
   if (row) return loadDetail();
 }
 async function save() {
-  if (editorDisabled.value) return;
+  if (!editing.value || editorDisabled.value) return;
   saving.value = true;
   formError.value = '';
   const token = session.token,
@@ -313,11 +313,17 @@ async function remove(row) {
   if (!master.value) throw new Error('请先解锁密码库');
   const token = session.token,
     v = version;
-  await request('/password/' + encodeURIComponent(row.id), 'DELETE');
-  if (!active || token !== session.token || v !== version) return;
-  rows.value = rows.value.filter((x) => x.id !== row.id);
-  closeEditor();
-  touch();
+  if (!editing.value || editorDisabled.value || form.value.id !== row.id) throw Error('记录正在更新或已变化，请重试');
+  saving.value = true;
+  try {
+    await request('/password/' + encodeURIComponent(row.id), 'DELETE');
+    if (!active || token !== session.token || v !== version) return;
+    rows.value = rows.value.filter((x) => x.id !== row.id);
+    closeEditor();
+    touch();
+  } finally {
+    saving.value = false;
+  }
 }
 async function copyPassword(id: string) {
   if (copyingId.value) return;
@@ -476,7 +482,7 @@ function back() {
           </template>
           <MobileButton label="取消" variant="quiet" :disabled="saving" @click="modalMotion1?.close()" />
           <MobileButton v-if="detailError" label="重试" @click="loadDetail" />
-          <MobileButton v-else label="保存" :loading="saving" :disabled="editorDisabled" @click="save" />
+          <MobileButton prevent-repeat v-else label="保存" :loading="saving" :disabled="editorDisabled" @click="save" />
         </FormActions>
       </template>
     </AdaptiveModal></ModalMotion>

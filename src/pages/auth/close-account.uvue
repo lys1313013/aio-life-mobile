@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pushPage } from '../../services/page-push.ts'
 import { ref } from 'vue';
 import { onShow, onHide, onUnload } from '@dcloudio/uni-app';
 import PageHeader from '../../components/PageHeader.uvue';
@@ -62,7 +63,7 @@ async function closeAccount() {
             <text class="closure-title" :class="themeClass('closure-title')">注销不可撤销，请先导出需要保留的数据。</text>
             <text class="closure-body" :class="themeClass('closure-body')">受理后账号立即停用，所有设备退出。生活记录、绑定凭据、密码库、附件、导出文件和关系图谱将由后台清理，失败会重试。第三方平台账号不受影响。</text>
             <view class="ui-field-row">
-              <MobileButton label="导出数据" variant="quiet" :disabled="saving" @click="uni.navigateTo({ url: '/pages/data-export/index' })" />
+              <MobileButton label="导出数据" variant="quiet" :disabled="saving" @click="pushPage({ url: '/pages/data-export/index' })" />
               <MobileButton label="隐私政策" variant="ghost" :disabled="saving" @click="openLegalPolicy()" />
             </view>
             <!-- #ifdef MP-WEIXIN -->

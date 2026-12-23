@@ -86,7 +86,7 @@ async function save() {
           <text class="username-copy muted" :class="themeClass('muted')">每年可修改 2 次，今年还可修改 {{ status.remainingChanges }} 次。修改后请用新账号登录，原账号将释放。</text>
           <FormActions>
             <MobileButton label="取消" variant="quiet" :disabled="saving" @click="close" />
-            <MobileButton label="确认修改" :loading="saving" :disabled="!draft.trim()" @click="save" />
+            <MobileButton prevent-repeat label="确认修改" :loading="saving" :disabled="!draft.trim()" @click="save" />
           </FormActions>
         </template>
         <template v-else>
