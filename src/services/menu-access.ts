@@ -1,3 +1,4 @@
+import { observePageStack, pushPage } from './page-push.ts'
 import { computed, onMounted, ref, watch } from 'vue'
 import { request } from './api.ts'
 import { isBusinessDestination, lockedMenuPaths, matchesNativeMenu, nativeMenuTitle } from './life-catalog.ts'
@@ -29,12 +30,13 @@ function currentPageUrl() {
 // 每个页面固定自己的路由，避免后台刷新菜单时读到栈顶其他页面的标题。
 export function useMenuPageTitle() {
   const url = ref('')
-  onMounted(() => { url.value = currentPageUrl() })
+  onMounted(() => { observePageStack(); url.value = currentPageUrl() })
   return computed(() => url.value ? nativeMenuTitle(url.value, menuVisualState.menus) : '')
 }
 
 /** 直达、回退与解锁过期时，已挂载的页面也按本地菜单锁限制展示。 */
 export function useMenuPageDisplay() {
+  onMounted(observePageStack)
   const path = ref('')
   // #ifdef WEB
   // 只同步当前页面的浏览器标题，保留隐藏页面和详情页各自的导航状态。
@@ -94,7 +96,7 @@ export function useMenuPageDisplay() {
   async function unlock() {
     if (!ready.value) await refresh()
     if (bindingRequired.value) {
-      uni.navigateTo({ url: ACCOUNT_BINDINGS_PAGE })
+      pushPage({ url: ACCOUNT_BINDINGS_PAGE })
     } else if (locked.value) await checkMenuAccess(path.value)
   }
   return { ready, locked, bindingRequired, loading, refresh, unlock }

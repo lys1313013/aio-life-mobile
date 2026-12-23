@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { allowBackTap } from '../services/page-back.ts'
 import { useWindowResize } from '../services/window-resize.ts'
 useWindowResize(updateLayout)
 import { computed, onMounted, ref, type PropType } from 'vue'
@@ -25,7 +26,10 @@ const props = defineProps({
 const menuTitle = useMenuPageTitle()
 const displayTitle = computed(() => !props.localTitle && props.title ? menuTitle.value || props.title : props.title)
 onMounted(refreshNativeTheme)
-defineEmits(['back'])
+const emit = defineEmits(['back'])
+function requestBack() {
+  if (allowBackTap()) emit('back')
+}
 const windowInfo = ref(uni.getWindowInfo())
 const capsule = ref(readNavigationCapsule())
 const layout = computed(() => navigationContentLayout(windowInfo.value, capsule.value, spacing, props))
@@ -60,7 +64,7 @@ onMounted(() => {
         class="navigation-button"
         hover-class="none"
         aria-label="返回"
-        @click="$emit('back')"
+        @click="requestBack"
       >
         <AppIcon navigation name="lucide:chevron-left" :appearance="appearance" />
       </button>

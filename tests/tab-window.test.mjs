@@ -1,3 +1,4 @@
+import { pageStack } from './support/page-push.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -41,7 +42,7 @@ function harness(device = 'android', platform = 'mp-weixin') {
     },
   }
   const deps = {
-    uni, tabs, ref, shallowRef, reactive, watch, session, configurePageMotion() {},
+    ...pageStack(uni), uni, tabs, ref, shallowRef, reactive, watch, session, configurePageMotion() {},
     setTimeout(fn, ms) { if (ms === 8000) timeouts.add(fn); if (ms === 100) jobs.add(fn); return fn },
     clearTimeout(fn) { timeouts.delete(fn); jobs.delete(fn) },
   }

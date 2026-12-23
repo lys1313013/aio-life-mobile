@@ -1,3 +1,4 @@
+import { pushPage } from '../../services/page-push.ts'
 import { session } from '../../services/session.ts';
 import type { BodyProfile } from './model.ts';
 
@@ -27,8 +28,8 @@ export function openBodyEditor(
     profile: { ...profile },
     acceptProfile(data) { if (session.token === token) acceptProfile(data); },
   };
-  pending = source;
-  uni.navigateTo({
+  const started = pushPage({
+    prepare: () => { pending = source; },
     url: editorUrl + '?field=' + encodeURIComponent(key),
     fail: () => {
       if (pending === source) pending = null;
@@ -36,6 +37,7 @@ export function openBodyEditor(
       uni.showToast({ title: '无法打开编辑页，请重试', icon: 'none' });
     },
   });
+  if (!started) onFailure();
 }
 
 export function takeBodyEditorSource(key: string) {

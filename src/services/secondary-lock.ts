@@ -1,3 +1,4 @@
+import { pushPage, resetPagePush } from './page-push.ts'
 import { ACCOUNT_BINDINGS_PAGE } from './binding-route.ts'
 import { reactive, ref, watch } from 'vue'
 import { session } from './session.ts'
@@ -21,7 +22,8 @@ export function isMenuUnlocked(path: string) {
   return (unlockedPaths.get(path) || 0) > Date.now()
 }
 export function unlockNavigationRevision() { return navigationRevision }
-export function invalidateUnlocks() { navigationRevision++; cancelUnlock(); setMenuChecking(false) }
+function invalidateChecks() { navigationRevision++; cancelUnlock(); setMenuChecking(false) }
+export function invalidateUnlocks() { resetPagePush(); invalidateChecks() }
 function resumeNavigation(name: string, options: any) {
   // H5 生产编译按静态调用收集 uni API；动态 uni[name] 会在裁剪后丢失方法。
   switch (name) {
@@ -45,7 +47,9 @@ export function installUnlockLifecycle(needsCheck?: (url: string) => boolean, ch
         // #endif
         return
       }
-      invalidateUnlocks()
+      // pushPage 已在调用 navigateTo 前占用当前页，其他路由操作会取代这次跳转。
+      if (name === 'navigateTo') invalidateChecks()
+      else invalidateUnlocks()
       if (!options?.url || !needsCheck?.(options.url) || !checkAccess) {
         // #if defined(APP) || defined(WEB)
         configurePageMotion(name, options)
@@ -59,7 +63,10 @@ export function installUnlockLifecycle(needsCheck?: (url: string) => boolean, ch
         try { resumeNavigation(name, options) } finally { resuming = false }
       }).catch((error) => {
         if (revision !== navigationRevision) return
-        if (error.name === 'BindingRequiredError') uni.navigateTo({ url: ACCOUNT_BINDINGS_PAGE })
+        if (error.name === 'BindingRequiredError') {
+          resetPagePush()
+          pushPage({ url: ACCOUNT_BINDINGS_PAGE })
+        }
         else if (error.message !== '已取消解锁') uni.showToast({ title: error.message || '菜单锁检查失败，请重试', icon: 'none' })
         const result = { errMsg: name + ':fail ' + error.message }
         options.fail?.(result)

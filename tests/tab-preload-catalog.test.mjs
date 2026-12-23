@@ -1,21 +1,30 @@
+import { pageStack } from './support/page-push.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { transformSync } from 'esbuild'
 import { computed, reactive, ref, watch } from 'vue'
 
-// 执行全部页真实的挂载、显示和目录加载逻辑。测试仅替换接口与持久化边界。
+// 执行全部页真实的挂载、显示、目录加载和菜单跳转逻辑。
 const source = readFileSync('src/pages/life/LifeTab.uvue', 'utf8')
-const code = transformSync(source.slice(source.indexOf('const catalog ='), source.indexOf('function openEntry(')), { loader: 'ts' }).code
+const code = transformSync(source.slice(source.indexOf('const catalog ='), source.indexOf('</script>')), { loader: 'ts' }).code
+const navigation = ['life-catalog', 'navigation'].map(name =>
+  readFileSync('src/services/' + name + '.ts', 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '')
+).join('\n')
+const loadNavigation = new Function('uni', 'canPushPage', 'pushPage',
+  transformSync(navigation, { loader: 'ts' }).code + '\nreturn openBusinessLink')
 const flush = () => new Promise(resolve => setImmediate(resolve))
 const row = { menuId: '9223372036854775807', title: '模拟待办', path: '/task/todo' }
 
 function catalogPage({ cached = null, expired = false, allowed = true, initial = false } = {}) {
-  const requests = [], saves = [], hooks = {}
+  const requests = [], saves = [], hooks = {}, pushes = []
   const session = reactive({ token: 'fixture' })
   const state = { cached, expired, revision: 0, allowed, edits: 0 }
+  const uni = { navigateTo(options) { pushes.push(options) } }
+  const stack = pageStack(uni)
   const deps = {
     computed, reactive, ref, watch, session,
+    uni, ...stack, QUICK_NAV_MAX: 15, openBusinessLink: loadNavigation(uni, stack.canPushPage, stack.pushPage),
     tab: { initial, pagePath: 'pages/life/index', preload: { allowed: () => state.allowed } },
     onShow: fn => { hooks.show = fn }, onHide: fn => { hooks.hide = fn }, onMounted: fn => { hooks.mount = fn },
     restoreSession() {}, takeQuickNavEditorRequest() { state.edits++; return false },
@@ -30,10 +39,48 @@ function catalogPage({ cached = null, expired = false, allowed = true, initial =
     },
   }
   const page = new Function(...Object.keys(deps),
-    code + '\nreturn { catalog, catalogLoaded, catalogLoading, catalogError }')(...Object.values(deps))
+    code + '\nreturn { catalog, catalogLoaded, catalogLoading, catalogError, openEntry, folders, add, remove, draft }')(...Object.values(deps))
   hooks.mount()
-  return { ...page, ...hooks, requests, saves, state, session }
+  return { ...page, ...hooks, requests, saves, state, session, pushes, stack }
 }
+
+test('全部页连点只打开一个页面，成功回调后至目录隐藏仍防重，返回立即可再进', () => {
+  const expense = { menuId: '1', path: '/finance/expense' }
+  const device = { menuId: '2', path: '/my-hub/device' }
+  const page = catalogPage({ cached: [expense, device] })
+  page.show()
+  page.openEntry(expense)
+  page.openEntry(expense)
+  page.pushes[0].success?.()
+  page.pushes[0].complete?.()
+  page.openEntry(device)
+  page.hide()
+  page.stack.enter()
+  page.openEntry(expense)
+  assert.deepEqual(page.pushes.map(p => p.url), ['/pages/finance/expense'])
+  page.stack.back()
+  page.show()
+  page.openEntry(device)
+  assert.deepEqual(page.pushes.map(p => p.url), ['/pages/finance/expense', '/pages/goods/devices'])
+})
+
+test('功能组不重复入栈，取消解锁、导航被取代后能重试，旧回调不影响新跳转', () => {
+  const page = catalogPage({ cached: [row] })
+  const group = { menuId: 'group', children: [row] }
+  page.show()
+  page.openEntry(group)
+  page.openEntry(group)
+  assert.equal(page.folders.value.length, 1)
+  page.openEntry(row)
+  page.pushes[0].fail({ errMsg: 'navigateTo:fail 已取消解锁' })
+  page.openEntry(row)
+  assert.equal(page.pushes.length, 2)
+  page.stack.resetPagePush()
+  page.openEntry(row)
+  page.pushes[1].fail({ errMsg: 'navigateTo:fail' })
+  page.openEntry(row)
+  assert.equal(page.pushes.length, 3)
+})
 
 test('预加载展示有效目录和已加载的空目录，不消费快捷导航编辑请求', () => {
   for (const cached of [[], [row]]) {
@@ -107,4 +154,17 @@ test('换账号、目录失效、窗口离开或切走后，旧预加载不能�
     assert.equal(page.saves.length, 0)
     assert.deepEqual(page.catalog.value, [])
   }
+})
+
+test('全部页常用功能按菜单 ID 添加和移除，重复操作不影响相邻功能', () => {
+  const page = catalogPage({ cached: [row] })
+  page.show()
+  const other = { menuId: '2', path: '/finance/income', title: '模拟收入' }
+  page.add(row)
+  page.add(other)
+  page.add(row)
+  assert.deepEqual(page.draft.value.map(item => item.menuId), [row.menuId, '2'])
+  page.remove(row.menuId)
+  page.remove(row.menuId)
+  assert.deepEqual(page.draft.value.map(item => item.menuId), ['2'])
 })

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onHide, onLaunch, onShow } from '@dcloudio/uni-app'
 import { restoreSession, session } from './services/session.ts'
+import { installBackGuard } from './services/page-back.ts'
 import { installUnlockLifecycle, invalidateUnlocks } from './services/secondary-lock.ts'
 import { needsMenuCheck, checkMenuAccess, installMenuAccessWarmup } from './services/menu-access.ts'
 
@@ -31,6 +32,7 @@ onLaunch(options => {
   // #ifdef MP-WEIXIN
   const launchAt = Date.now()
   // #endif
+  installBackGuard()
   installUnlockLifecycle(needsMenuCheck, checkMenuAccess)
   // #ifdef WEB
   installWebBackNavigation(pageRouter)

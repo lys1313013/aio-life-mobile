@@ -1,3 +1,4 @@
+import { pushPage } from './page-push.ts'
 import { request } from './api.ts'
 
 export type LegalPolicies = {
@@ -17,5 +18,5 @@ export function registrationConsent(agreed: boolean, version: string) {
   return { agreedPolicy: true, policyVersion: version }
 }
 export function openLegalPolicy(kind = 'privacy') {
-  uni.navigateTo({ url: '/pages/auth/policy?kind=' + (kind === 'terms' ? 'terms' : 'privacy') })
+  pushPage({ url: '/pages/auth/policy?kind=' + (kind === 'terms' ? 'terms' : 'privacy') })
 }

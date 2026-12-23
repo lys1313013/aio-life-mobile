@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pushPage } from '../../services/page-push.ts'
 import { buttonLabelClasses } from '../../services/button-label.ts'
 import MobileSwitch from '../../components/MobileSwitch.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
@@ -105,7 +106,7 @@ function switchMode(next) {
   }
 }
 
-function openAuth(mode: string) { if (!busy.value) uni.navigateTo({ url: '/pages/auth/index?mode=' + mode }) }
+function openAuth(mode: string) { if (!busy.value) pushPage({ url: '/pages/auth/index?mode=' + mode }) }
 function toggleRememberPassword() {
   if (busy.value) return
   errorText.value = ''

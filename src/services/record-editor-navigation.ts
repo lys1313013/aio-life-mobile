@@ -1,3 +1,5 @@
+import { backOrRedirect } from './page-back.ts'
+import { pushPage } from './page-push.ts'
 import { watch } from 'vue'
 import { session } from './session.ts'
 
@@ -17,8 +19,8 @@ watch(() => session.token, () => { pending = null }, { flush: 'sync' })
 export function openRecordEditor(route: string, options: EditorOptions = {}) {
   const source = { ...options, route, owner: session.token }
   const query = [options.id ? 'id=' + encodeURIComponent(options.id) : '', options.query].filter(Boolean).join('&')
-  pending = source
-  uni.navigateTo({
+  pushPage({
+    prepare: () => { pending = source },
     url: route + (query ? '?' + query : ''),
     fail: reason => {
       if (pending === source) pending = null
@@ -41,7 +43,5 @@ export function takeRecordEditorSource(route: string, id: string) {
 }
 
 export function leaveRecordEditor(fallback: string) {
-  const redirect = () => uni.redirectTo({ url: fallback })
-  if (getCurrentPages().length < 2) { redirect(); return }
-  uni.navigateBack({ fail: redirect })
+  backOrRedirect(fallback)
 }

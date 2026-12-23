@@ -34,6 +34,7 @@ import {
   openBusinessLink,
   takeQuickNavEditorRequest,
 } from "../../services/navigation.ts";
+import { canPushPage } from '../../services/page-push.ts'
 import { useTabPanel } from '../../services/tab-window.ts'
 import { isDark, themeClass } from "../../services/theme.ts";
 
@@ -242,12 +243,13 @@ onHide(() => {
   refreshing.value = false;
 });
 function openEntry(item) {
-  if (!available.value) return;
-  if (item.children) folders.value.push(item);
-  else openBusinessLink(item.path);
+  if (!active || !available.value) return;
+  if (item.children) {
+    if (canPushPage() && folder.value?.menuId !== item.menuId) folders.value.push(item);
+  } else openBusinessLink(item.path);
 }
 function add(item) {
-  if (saving.value || draft.value.length >= QUICK_NAV_MAX) return;
+  if (saving.value || draft.value.length >= QUICK_NAV_MAX || draft.value.some(row => row.menuId === item.menuId)) return;
   draft.value.push({ ...item, isEnabled: 1 });
 }
 function move(index, step) {
@@ -259,15 +261,16 @@ function move(index, step) {
   items.splice(destination, 0, item);
   draft.value = items;
 }
-function remove(index) {
-  if (!saving.value) draft.value.splice(index, 1);
+function remove(menuId: string) {
+  const index = draft.value.findIndex(item => item.menuId === menuId);
+  if (!saving.value && index >= 0) draft.value.splice(index, 1);
 }
 function toggle(index) {
   if (!saving.value)
     draft.value[index].isEnabled = draft.value[index].isEnabled === 1 ? 0 : 1;
 }
 async function save() {
-  if (saving.value || !canEdit.value) return;
+  if (!active || !editing.value || saving.value || !canEdit.value) return;
   saving.value = true;
   saveError.value = "";
   const token = session.token;
@@ -538,7 +541,7 @@ async function save() {
               :aria-label="'移除' + item.title"
               :disabled="saving"
               :aria-disabled="saving"
-              @click="remove(index)"
+              @click="remove(item.menuId)"
             >
 <AppIcon name="ant-design:minus-outlined" />
 </button>

@@ -1,5 +1,6 @@
 import { webLink } from "./dashboard-format.ts";
 import { nativeDestination } from "./life-catalog.ts";
+import { canPushPage, pushPage } from "./page-push.ts";
 
 let quickNavEditorRequested = false;
 
@@ -16,10 +17,11 @@ export function takeQuickNavEditorRequest() {
   return requested;
 }
 export function openBusinessLink(path: string) {
+  if (!canPushPage()) return;
   const native = nativeDestination(path);
   if (native) {
     if (['/pages/home/index', '/pages/time/index', '/pages/life/index', '/pages/profile/index'].includes(native)) uni.switchTab({ url: native });
-    else uni.navigateTo({ url: native });
+    else pushPage({ url: native });
     return;
   }
   const url = webLink(path);
