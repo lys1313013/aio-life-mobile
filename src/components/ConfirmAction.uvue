@@ -36,6 +36,7 @@ const top = ref(48);
 const panelHeight = ref(200);
 const instance = getCurrentInstance();
 let active = true;
+let locating = false;
 function position(anchor: AnchorRect, height: number) {
   const info = uni.getWindowInfo();
   const inset = spacing.overlayInline;
@@ -74,21 +75,27 @@ function show(anchor: AnchorRect) {
 watch(error, place);
 watch(() => props.anchor, anchor => { if (anchor) show(anchor); }, { immediate: true });
 function open() {
-  if (busy.value || props.triggerDisabled) return;
+  if (!active || locating || opened.value || busy.value || props.triggerDisabled) return;
+  locating = true;
   uni.createSelectorQuery().in(instance?.proxy).select('.confirm-anchor')
-    .boundingClientRect(rect => { if (active && rect && !Array.isArray(rect)) show(rect); }).exec();
+    .boundingClientRect(rect => {
+      locating = false;
+      if (active && !opened.value && !busy.value && !props.triggerDisabled && rect && !Array.isArray(rect)) show(rect);
+    }).exec();
 }
 function close() {
+  if (!opened.value || busy.value) return;
   opened.value = false;
   emit('close');
 }
 async function confirm() {
-  if (busy.value) return;
+  if (!active || !opened.value || busy.value || props.triggerDisabled) return;
   busy.value = true;
   error.value = '';
   try {
     const result = await props.action();
     if (active) {
+      busy.value = false;
       close();
       emit('success', result);
     }

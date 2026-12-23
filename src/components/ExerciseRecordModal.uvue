@@ -65,7 +65,7 @@ function selectType(id: string) {
         <MobileButton v-if="retryTypes" label="重试运动类型" icon="ant-design:reload-outlined" @click="emit('retry')" />
       </template>
       <MobileButton label="取消" variant="quiet" :disabled="saving" @click="modal?.close()" />
-      <MobileButton :label="saved ? '重新读取' : '保存'" :loading="saving" :disabled="loading || retryTypes" @click="emit('save')" />
+      <MobileButton prevent-repeat :label="saved ? '重新读取' : '保存'" :loading="saving" :disabled="loading || retryTypes" @click="emit('save')" />
     </FormActions>
   </AdaptiveModal>
   <ModalMotion>

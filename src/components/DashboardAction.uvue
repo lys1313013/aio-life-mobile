@@ -1,16 +1,21 @@
 <script setup lang="ts">
+import { useActionTap } from '../services/action-tap.ts'
 import { inject } from 'vue'
 import AppIcon from './AppIcon.uvue'
 import CategoryIcon from './CategoryIcon.uvue'
 import { isDark, themeClass } from '../services/theme.ts'
-defineProps<{ label: string; icon?: string; text?: string; pill?: boolean; centered?: boolean; loading?: boolean; disabled?: boolean }>()
-defineEmits<{ click: [] }>()
+const props = defineProps<{ label: string; icon?: string; text?: string; pill?: boolean; centered?: boolean; loading?: boolean; disabled?: boolean }>()
+const emit = defineEmits<{ click: [] }>()
+const allowTap = useActionTap()
+function activate() {
+  if (!props.disabled && !props.loading && allowTap()) emit('click')
+}
 // 微信的 touchstart.stop 会影响后续 tap；直接通知卡片跳过排序起点。
 const skipCardSortStart = inject<(() => void) | null>('home-card-action-touch', null)
 function actionTouchStart() { skipCardSortStart?.() }
 </script>
 <template>
-  <button role="button" class="dashboard-action ui-type-body" :class="{ 'dashboard-action-pill': pill }" :aria-label="label" :aria-busy="loading" :loading="loading" :disabled="loading || disabled" hover-class="none" @touchstart="actionTouchStart" @mousedown.stop @click="$emit('click')">
+  <button role="button" class="dashboard-action ui-type-body" :class="{ 'dashboard-action-pill': pill }" :aria-label="label" :aria-busy="loading" :loading="loading" :disabled="loading || disabled" hover-class="none" @touchstart="actionTouchStart" @mousedown.stop @click="activate">
     <view v-if="!loading" class="action-content" :class="[{ 'action-pill': pill, 'action-centered': centered }, pill ? themeClass('action-pill') : '']">
       <text v-if="text" class="action-text" :class="themeClass('action-text')">{{ text }}</text>
       <view v-if="!icon || icon === 'lucide:plus'" class="action-plus" :class="{ 'action-plus-small': !!text }">

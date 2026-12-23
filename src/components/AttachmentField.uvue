@@ -230,7 +230,7 @@ function remove(file) {
         </view>
       </button>
       <!-- #ifdef WEB || MP-WEIXIN || APP -->
-      <MobileButton v-if="!imagesOnly" label="添加文件" icon="ant-design:file-text-outlined" variant="quiet"
+      <MobileButton prevent-repeat v-if="!imagesOnly" label="添加文件" icon="ant-design:file-text-outlined" variant="quiet"
         :loading="uploading && failedDocument" :disabled="disabled || uploading" @click="upload(true)" />
       <!-- #endif -->
     </view>

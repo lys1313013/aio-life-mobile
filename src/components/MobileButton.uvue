@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, inject } from 'vue';
+import { useActionTap } from '../services/action-tap.ts'
+import { computed, inject, ref } from 'vue';
 import { isThemeDark, themeClass, type ThemeAppearance } from '../services/theme.ts';
 import AppIcon from './AppIcon.uvue';
 const props = withDefaults(
@@ -14,6 +15,7 @@ const props = withDefaults(
     loading?: boolean;
     disabled?: boolean;
     interactionLocked?: boolean;
+    preventRepeat?: boolean;
     danger?: boolean;
     compact?: boolean;
     pill?: boolean;
@@ -53,8 +55,10 @@ const backgroundColor = computed(() => {
 });
 // 后台写入的短暂互斥只拦截点击，保留按钮原有外观。
 const unavailable = computed(() => props.loading || props.disabled || props.interactionLocked === true);
+const repeatBlocked = ref(false);
+const allowTap = props.preventRepeat ? useActionTap(repeatBlocked) : null;
 function activate() {
-  if (!unavailable.value) emit('click');
+  if (!unavailable.value && (!allowTap || allowTap())) emit('click');
 }
 </script>
 <template>
@@ -84,8 +88,8 @@ function activate() {
     :style="{ backgroundColor: isCompact ? 'transparent' : backgroundColor }"
     :aria-label="label"
     :aria-busy="loading"
-    :aria-disabled="unavailable"
-    :disabled="loading || disabled"
+    :aria-disabled="unavailable || repeatBlocked"
+    :disabled="loading || disabled || repeatBlocked"
     hover-class="none"
     @click="activate"
   >

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useActionTap } from '../services/action-tap.ts'
 import { computed, ref } from 'vue'
 import spacing from '../styles/spacing.json'
 import colors from '../theme.json'
@@ -34,8 +35,9 @@ const compact = computed(() => {
 // 与 MobilePage 的 ui-page-inset 共用 contentMax，保留原有页内偏移。
 const contentRight = computed(() => Math.max(viewport.value.safeAreaInsets?.right || 0,
   props.fullWidth ? 0 : (viewportWidth.value - spacing.contentMax) / 2) + props.right)
+const allowTap = useActionTap()
 function activate() {
-  if (!props.disabled && !props.loading) emit('click')
+  if (!props.disabled && !props.loading && allowTap()) emit('click')
 }
 </script>
 <template>
