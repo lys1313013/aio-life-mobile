@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useMenuPageTitle } from '../../services/menu-access.ts';
+import { backOrRedirect } from '../../services/page-back.ts';
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { ref } from "vue";
 import MobilePage from "../../components/MobilePage.uvue";
@@ -81,7 +82,7 @@ function edit(row?: any) {
   editing.value = true;
 }
 async function save() {
-  if (saving.value) return;
+  if (!editing.value || saving.value) return;
   saving.value = true;
   formError.value = "";
   const token = session.token;
@@ -125,7 +126,7 @@ async function remove(row) {
     items.value = items.value.filter((item) => item.id !== row.id);
 }
 function back() {
-  uni.navigateBack({ fail: () => uni.switchTab({ url: "/pages/life/index" }) });
+  backOrRedirect("/pages/profile-settings/account-security", () => uni.switchTab({ url: "/pages/profile/index" }));
 }
 function closeGeneratedKey() {
   resetCopy();
@@ -139,7 +140,7 @@ function closeGeneratedKey() {
       <text class="key-heading" :class="themeClass('key-heading')"
         >{{ menuTitle || 'API Key 管理' }}</text
       >
-      <MobileButton navigation
+      <MobileButton prevent-repeat navigation
         label="创建 API Key"
         icon="lucide:plus"
         variant="ghost"
@@ -218,7 +219,7 @@ function closeGeneratedKey() {
           :disabled="saving"
           @click="modalMotion0?.close()"
         />
-        <MobileButton :label="editingId ? '保存' : '创建'" :loading="saving" @click="save" />
+        <MobileButton prevent-repeat :label="editingId ? '保存' : '创建'" :loading="saving" @click="save" />
       </FormActions>
     </AdaptiveModal></ModalMotion>
     <ModalMotion><AdaptiveModal

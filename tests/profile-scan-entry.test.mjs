@@ -1,3 +1,4 @@
+import { pageStack } from './support/page-push.mjs'
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
@@ -10,10 +11,15 @@ const script = transformSync(source, { loader: 'ts' }).code;
 function entry(camera) {
   const calls = [];
   const session = { token: 'fixture-token' };
-  const vm = new Function('ref', 'session', 'scanWithCamera', 'rememberScanResult', 'clearScanResult', 'uni', script + '\nreturn { startScan, scanning };')(
+  const uni = {
+    navigateTo(args) { calls.push(['navigate', args.url]); args.success(); },
+    showToast: args => calls.push(['toast', args.title]),
+  };
+  const stack = pageStack(uni);
+  const vm = new Function('ref', 'session', 'scanWithCamera', 'rememberScanResult', 'clearScanResult', 'uni', 'pushPage', 'canPushPage', script + '\nreturn { startScan, scanning };')(
     ref, session, camera,
     (...args) => calls.push(['remember', ...args]), () => calls.push(['clear']),
-    { navigateTo: async args => calls.push(['navigate', args.url]), showToast: args => calls.push(['toast', args.title]) },
+    uni, stack.pushPage, stack.canPushPage,
   );
   return { ...vm, calls, session };
 }
@@ -25,6 +31,8 @@ test('点击先打开相机，扫码完成前不跳页，重复点击不重复�
   assert.equal(cameras, 1);
   assert.deepEqual(p.calls, []);
   finish('fixture-code'); await pending;
+  await p.startScan();
+  assert.equal(cameras, 1);
   assert.deepEqual(p.calls, [['remember', 'fixture-code', 'fixture-token'], ['navigate', '/pages/scan-login/index']]);
   assert.equal(p.scanning.value, false);
 });

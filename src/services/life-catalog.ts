@@ -1,5 +1,7 @@
 // 目录只整理服务端返回的授权菜单，不凭空补齐入口。
 export const QUICK_NAV_MAX = 15;
+export const MCP_TOOLS_MENU = "/mcp/tools";
+export const API_KEYS_MENU = "/mcp/api-keys";
 const nativePages = {
   "/profile/achievement": "/pages/records/achievement",
   "/record/life-footprints": "/pages/life-footprints/index",
@@ -41,8 +43,8 @@ const nativePages = {
   "/profile/category-management": "/pages/categories/directory",
   "/time/my-categories": "/pages/categories/index",
   "/time/category-admin": "/pages/categories/index?admin=1",
-  "/mcp/tools": "/pages/mcp/index",
-  "/mcp/api-keys": "/pages/mcp/api-keys",
+  [MCP_TOOLS_MENU]: "/pages/mcp/index",
+  [API_KEYS_MENU]: "/pages/mcp/api-keys",
   "/relationship": "/pages/relationship/index",
   "/relationship/graph": "/pages/relationship/index",
   "/password-manager": "/pages/vault/index",
@@ -95,10 +97,9 @@ const recordEditorMenus = {
   '/pages/tasks/goal-edit': '/pages/tasks/goals',
   '/pages/tasks/task-edit': '/pages/tasks/todo',
   '/pages/finance/expense-edit': '/pages/finance/expense',
+  '/pages/finance/expense-tags': '/pages/finance/expense',
   '/pages/finance/card-edit': '/pages/finance/cards',
   '/pages/life-footprints/edit': '/pages/life-footprints/index',
-  '/pages/finance/expense-tags': '/pages/finance/expense',
-  '/pages/finance/expense-tags': '/pages/finance/expense',
   '/pages/records/movie-edit': '/pages/records/library?kind=movie',
   '/pages/records/video-edit': '/pages/records/video',
   '/pages/records/activity-edit': '/pages/records/activity',
@@ -143,6 +144,8 @@ function matchesMenuDestination(page, query, destination) {
 // 只有菜单入口页使用菜单名称。编辑、榜单等页面继承权限，保留各自的标题。
 export function nativeMenuTitle(url, menus) {
   const [page, query = ''] = url.split('?');
+  // 六种分类共用授权菜单，标题由当前字典类型决定。
+  if (page === '/pages/records/categories') return '';
   for (const menu of menus) {
     // 底栏四个固定入口不随业务菜单改名。
     const destination = nativePages[menu?.path];
@@ -227,7 +230,8 @@ export function catalogSections(catalog, query = "") {
   const roots = [];
   const groups = new Map();
   for (const item of catalog) {
-    // 个人分类从“我”进入；保留目录数据供已有快捷导航与菜单锁使用。
+    // 先过滤再分组和搜索，缓存的目录也生效。保留原始菜单供快捷导航与菜单锁使用。
+    if (item.path === MCP_TOOLS_MENU || item.path === API_KEYS_MENU) continue;
     if (["/pages/records/categories", "/pages/categories/index"].includes(nativeDestination(item.path))) continue;
     if (!words.every((word) =>
       (item.title + " " + (item.parentTitle || "")).toLowerCase().includes(word))) continue;

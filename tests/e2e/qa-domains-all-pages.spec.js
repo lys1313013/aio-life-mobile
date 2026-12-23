@@ -8,7 +8,7 @@ async function refreshScroller(page) {
   return await page.locator('.category-pager').count() ? '.category-pager-scroll:has(.category-pager-active)' : '.mobile-page-scroll';
 }
 for(const [route] of entries)for(const [width,theme] of [[390,'light'],[390,'dark'],[768,'light'],[768,'dark'],[1440,'light'],[1440,'dark']])test(`逐页真实点击 ${route} ${width} ${theme}`,async({page})=>{
- test.setTimeout(60000);await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme:theme});const variant=width+'-'+theme,evidence=[],checks=['登录→生活目录入口点击','横向溢出','浏览器异常'],issues=[];const errors=[];page.on('pageerror',e=>errors.push(e.message));const state=await start(page,route);evidence.push(await shot(page,route,variant,'page'));
+ test.setTimeout(60000);await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme:theme});const variant=width+'-'+theme,evidence=[],checks=[route === 'mcp/index' ? '登录→我→AI 接入' : '登录→生活目录入口点击','横向溢出','浏览器异常'],issues=[];const errors=[];page.on('pageerror',e=>errors.push(e.message));const state=await start(page,route);evidence.push(await shot(page,route,variant,'page'));
  try{
  await inspectPickers(page,page.locator('.mobile-page').last(),route,variant,evidence);checks.push('页面选择器逐一打开取消');
  if(route==='finance/index'){await expect(page.getByText('总收入',{exact:true})).toBeVisible();await selectOption(page, page, '年份', '2026');await expect(page.getByRole('figure',{name:'月度收支趋势',exact:true})).toBeVisible();await expect(page.getByRole('region',{name:'月度明细',exact:true})).toBeVisible();checks.push('财务统计年份切换与月度明细');evidence.push(await shot(page,route,variant,'year'));}

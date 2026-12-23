@@ -1,11 +1,15 @@
 <script setup lang="ts">
+import { useAppLayout } from "../../services/app-layout.ts";
+import { pushPage } from "../../services/page-push.ts";
+import { useClipboardCopy } from "../../services/use-clipboard-copy.ts";
+import { API_KEYS_MENU, nativeDestination } from "../../services/life-catalog.ts";
 import ModalMotion from "../../components/ModalMotion.uvue";
 import CategoryTabs from "../../components/CategoryTabs.uvue";
-import CategoryPager from '../../components/CategoryPager.uvue';
+import CategoryPager from "../../components/CategoryPager.uvue";
 import { computed, onUnmounted, ref, watch } from "vue";
 import MobilePage from "../../components/MobilePage.uvue";
-import PageSearch from '../../components/PageSearch.uvue';
-import spacing from '../../styles/spacing.json';
+import PageSearch from "../../components/PageSearch.uvue";
+import BusinessIcon from "../../components/BusinessIcon.uvue";
 import MobileButton from "../../components/MobileButton.uvue";
 import AppIcon from "../../components/AppIcon.uvue";
 import PageState from "../../components/PageState.uvue";
@@ -14,33 +18,30 @@ import FormField from "../../components/FormField.uvue";
 import FormActions from "../../components/FormActions.uvue";
 import AdaptiveModal from "../../components/AdaptiveModal.uvue";
 import { toolFields, buildToolArguments } from "./services/mcp-schema.ts";
-import { toolGroups, toolPresentation } from "./services/presentation.ts";
+import {
+  connectionDetails, presentTools, toolGroups, toolPrompt, type PresentedTool,
+} from "./services/presentation.ts";
 import { fetchTools, callTool } from "./services/tools.ts";
 import { useDomainPage } from "../../services/domains/page-session.ts";
 import { apiUrl } from "../../services/api.ts";
-import { isDark, themeClass } from "../../services/theme.ts";
+import { themeClass, themePalette } from "../../services/theme.ts";
 
+const { appGridItem, appWidthBelow } = useAppLayout();
+const itemStyle = computed(() => appWidthBelow(768) ? { width: "100%" } : appGridItem(2, "inline"));
 const pager = ref(null);
 const loaded = ref(false);
 const guideOpen = ref(false);
+const guideIndex = ref(0);
 let serviceAddress = apiUrl("/mcp");
 // #ifdef WEB
 serviceAddress = new URL(serviceAddress, window.location.origin).toString();
 // #endif
-const clientConfig = JSON.stringify(
-  {
-    mcpServers: {
-      "aio-life": {
-        type: "streamable-http",
-        url: serviceAddress,
-        headers: { Authorization: "Bearer <your-api-key>" },
-      },
-    },
-  },
-  null,
-  2,
-);
-const tools = ref<any[]>([]);
+const { connectionPrompt, snippets } = connectionDetails(serviceAddress);
+const guideTabs = snippets.map(({ id, label }) => ({ id, label }));
+const selectedSnippet = computed(() => snippets[guideIndex.value] ?? snippets[0]);
+const guideCopyId = computed(() => "guide-" + selectedSnippet.value.id);
+const { copyingId, copiedId, copy, reset: resetCopy } = useClipboardCopy();
+const tools = ref<PresentedTool[]>([]);
 const keyword = ref("");
 const searchOpen = ref(false);
 const activeGroup = ref("all");
@@ -49,7 +50,7 @@ const refreshing = ref(false);
 const busy = ref(false);
 const error = ref("");
 const callError = ref("");
-const current = ref<any>(null);
+const current = ref<PresentedTool | null>(null);
 const args = ref<Record<string, any>>({});
 const result = ref<any>(null);
 let alive = true;
@@ -65,7 +66,10 @@ async function load() {
   error.value = "";
   try {
     const data = await fetchTools();
-    if (alive && stamp === requestStamp) { tools.value = data; loaded.value = true; }
+    if (alive && stamp === requestStamp) {
+      tools.value = presentTools(data);
+      loaded.value = true;
+    }
   } catch (e) {
     if (alive && stamp === requestStamp) error.value = e.message;
   } finally {
@@ -85,6 +89,7 @@ useDomainPage(
     stamp++;
     callStamp++;
     if (clear) { tools.value = []; loaded.value = false; }
+    resetCopy();
     current.value = null;
     guideOpen.value = false;
     args.value = {};
@@ -95,34 +100,29 @@ useDomainPage(
   },
   { loading: () => loading.value, error: () => error.value, keys: () => ['mcp'] },
 );
-const groups = computed(() =>
-  toolGroups.filter(
-    (group) =>
-      group.value === "all" ||
-      tools.value.some((tool) => toolPresentation(tool).group === group.value),
-  ),
+const matches = computed(() => {
+  const query = keyword.value.trim().toLowerCase();
+  if (!query) return tools.value;
+  return tools.value.filter(tool =>
+    [tool.title, tool.example, tool.name, tool.description].some(text => text?.toLowerCase().includes(query)),
+  );
+});
+const groups = computed(() => toolGroups
+  .filter(group => group.value === "all" || tools.value.some(tool => tool.group === group.value))
+  .map(group => ({
+    ...group,
+    count: loaded.value && group.value === "all" ? matches.value.length : undefined,
+  })),
 );
-watch(groups, options => { if (!options.some(group => group.value === activeGroup.value)) activeGroup.value = 'all'; });
-function toolsFor(groupValue) { return tools.value.filter((tool) => {
-    const info = toolPresentation(tool);
-    return (
-      (groupValue === "all" || info.group === groupValue) &&
-      (info.title + " " + tool.name + " " + tool.description)
-        .toLowerCase()
-        .includes(keyword.value.trim().toLowerCase())
-    );
-  });
-}
-
-const toolPages = computed(() => groups.value.map(group => ({ ...group, rows: toolsFor(group.value) })));
+watch(groups, options => {
+  if (!options.some(group => group.value === activeGroup.value)) activeGroup.value = "all";
+});
+const toolPages = computed(() => groups.value.map(group => ({
+  ...group,
+  rows: group.value === "all" ? matches.value : matches.value.filter(tool => tool.group === group.value),
+})));
 const groupIndex = computed(() => Math.max(0, groups.value.findIndex(group => group.value === activeGroup.value)));
-const groupIcons: Record<string, string> = {
-  time: "ant-design:clock-circle-outlined",
-  plan: "ant-design:check-outlined",
-  learn: "ant-design:book-outlined",
-  life: "ant-design:appstore-outlined",
-  other: "ant-design:appstore-outlined",
-};
+const pagerDisabled = computed(() => !!current.value || guideOpen.value || busy.value);
 const fields = computed(() => toolFields(current.value?.inputSchema || {}));
 const resultText = computed(
   () =>
@@ -137,7 +137,7 @@ const resultText = computed(
       })
       .join("\n") || "无返回内容",
 );
-function open(tool: any) {
+function open(tool: PresentedTool) {
   if (pager.value?.ignoreClick()) return;
   if (busy.value) return;
   current.value = tool;
@@ -164,629 +164,419 @@ async function run() {
     if (alive && callStamp === requestStamp) busy.value = false;
   }
 }
-function copy(value: string) {
-  uni.setClipboardData({
-    data: value,
-    fail: () => uni.showToast({ title: "复制失败，请长按复制", icon: "none" }),
-  });
+function copyToolPrompt(tool: PresentedTool) {
+  if (pager.value?.ignoreClick()) return;
+  copy("prompt-" + tool.name, toolPrompt(tool));
+}
+function copyIcon(id: string) {
+  return copiedId.value === id ? "lucide:check" : "ant-design:copy-outlined";
+}
+function copyConnectionPrompt() {
+  copy("connect", connectionPrompt);
+}
+function copySelection() {
+  copy(guideCopyId.value, selectedSnippet.value.content);
+}
+function showGuide() {
+  guideIndex.value = 0;
+  guideOpen.value = true;
 }
 function manageKeys() {
   guideOpen.value = false;
-  uni.navigateTo({ url: "/pages/mcp/api-keys" });
+  pushPage({ url: nativeDestination(API_KEYS_MENU) });
+}
+function back() {
+  const profile = () => uni.switchTab({ url: "/pages/profile/index" });
+  if (getCurrentPages().length < 2) profile();
+  else uni.navigateBack({ fail: profile });
 }
 </script>
 
 <template>
-  <MobilePage :scroll-locked="true" :refresh-disabled="true">
-    <PageSearch title="MCP 工具" v-model="keyword" v-model:open="searchOpen" label="搜索工具" @layout="pager?.measure()" back :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
-      <template #actions>
-        <MobileButton navigation label="连接配置" icon="lucide:settings" variant="ghost" @click="guideOpen = true" />
-      </template>
-    </PageSearch>
-    <view class="body ui-page-body" :class="themeClass('body')" @click="searchOpen = false">
-      <view class="connection ui-card" :class="themeClass('surface')">
-        <view class="connection-icon" :class="themeClass('connection-icon')"
-          ><AppIcon
-            name="ant-design:link-outlined"
-            :size="22"
-            :color="isDark ? '#9bbcff' : '#427bea'"
-        /></view>
-        <view class="connection-info">
-          <view class="connection-heading"
-            ><text class="connection-title" :class="themeClass('primary-text')"
-              >AIO Life</text
-            ><text class="protocol" :class="themeClass('secondary-text')"
-              >Streamable HTTP</text
-            ></view
-          >
-          <text
-            class="connection-address"
-            :class="themeClass('secondary-text')"
-            selectable
-            >{{ serviceAddress }}</text
-          >
-        </view>
-        <MobileButton
-          label="复制服务地址"
-          icon="ant-design:copy-outlined"
-          variant="ghost"
-          @click="copy(serviceAddress)"
-        />
-      </view>
-      <CategoryTabs class="group-scroll" center-active :items="groups" :current="groupIndex" label="工具分类" id-prefix="mcp-group" item-class="group-tab" :disabled="!!current || guideOpen || busy" @change="activeGroup = groups[$event].value" />
-      <CategoryPager ref="pager" :items="toolPages" :current="groupIndex" :disabled="!!current || guideOpen || busy" :refreshing="refreshing" tabs-selector=".group-scroll" @change="activeGroup = toolPages[$event].value" @refresh="refreshing = true; load()"><template #default="{ item: toolPage, active }"><view :class="{ 'mcp-page-active': active }">
-      <view class="list-caption"
-        ><text class="caption" :class="themeClass('secondary-text')"
-          >工具目录</text
-        ><text class="caption" :class="themeClass('secondary-text')"
-          >{{ toolPage.rows.length }} 个工具</text
-        ></view
-      >
-      <PageState
-        skeleton="list"
-        :loading="loading"
-        :error="error"
-        :has-content="loaded"
-        :empty="!toolPage.rows.length"
-        :empty-text="tools.length ? '没有匹配的工具' : '暂无 MCP 工具'"
-        @retry="load"
-      >
-        <template #loading>
-          <view v-if="!loaded" class="tool-list" :class="themeClass('surface')" role="status" aria-label="正在加载工具">
-            <view v-for="n in 4" :key="n" class="tool-row tool-skeleton" aria-hidden="true">
-              <view class="tool-icon"><view class="tool-placeholder tool-placeholder-icon" :class="themeClass('tool-placeholder')" /></view>
-              <view class="tool-content"><view class="tool-labels"><view class="tool-placeholder tool-placeholder-title" :class="themeClass('tool-placeholder')" /><view class="tool-placeholder tool-placeholder-name" :class="themeClass('tool-placeholder')" /></view><view class="tool-placeholder tool-placeholder-description" :class="themeClass('tool-placeholder')" /></view>
+  <MobilePage scroll-locked refresh-disabled hide-scrollbar>
+    <PageSearch
+      v-model="keyword" v-model:open="searchOpen"
+      title="MCP 工具" label="搜索工具" back clearable
+      @layout="pager?.measure()" @back="back"
+    />
+    <view class="ui-page-body" @click="searchOpen = false">
+      <view class="connection" :class="themeClass('surface')">
+        <button
+          class="connection-entry" role="button" hover-class="none"
+          aria-label="连接配置" :tabindex="pagerDisabled ? -1 : 0"
+          @click="showGuide" @keydown.enter.space.prevent="showGuide"
+        >
+          <view class="tool-icon" :class="themeClass('tool-icon')">
+            <AppIcon name="lucide:link" :size="20" />
+          </view>
+          <view class="entry-text">
+            <view class="entry-heading">
+              <text class="entry-title" :class="themeClass('primary-text')">连接 AI 助手</text>
+              <AppIcon name="ant-design:right-outlined" :size="12" :color="themePalette().secondaryTextColor" />
             </view>
+            <text class="caption" :class="themeClass('secondary-text')">查询和记录生活数据</text>
+          </view>
+        </button>
+        <MobileButton
+          compact variant="quiet" :label="copiedId === 'connect' ? '接入提示词已复制' : '复制接入提示词'"
+          :tabindex="pagerDisabled ? -1 : 0" :loading="copyingId === 'connect'"
+          @click="copyConnectionPrompt" @keydown.enter.space.prevent="copyConnectionPrompt"
+        >
+          <text class="connect-label" :class="themeClass('primary-text')">{{ copiedId === 'connect' ? '提示词已复制' : '复制接入提示词' }}</text>
+        </MobileButton>
+      </view>
+
+      <CategoryTabs
+        class="group-scroll" variant="underline" center-active
+        :items="groups" :current="groupIndex" :disabled="pagerDisabled"
+        label="工具分类" id-prefix="mcp-group" item-class="group-tab"
+        @change="activeGroup = groups[$event].value"
+      />
+      <CategoryPager
+        ref="pager" :items="toolPages" :current="groupIndex" :disabled="pagerDisabled"
+        :refreshing="refreshing" tabs-selector=".group-scroll"
+        @change="activeGroup = toolPages[$event].value" @refresh="refreshing = true; load()"
+      >
+        <template #default="{ item: toolPage, active }">
+          <view :class="{ 'mcp-page-active': active }">
+            <PageState
+              skeleton="list" :loading="loading" :error="error" :has-content="loaded"
+              :empty="!toolPage.rows.length"
+              :empty-text="tools.length ? '没有匹配的工具' : '暂无 MCP 工具'"
+              @retry="load"
+            >
+              <template #loading>
+                <view class="tool-list" :class="themeClass('tool-list')" role="status" aria-label="正在加载工具">
+                  <view v-for="n in 6" :key="n" class="tool-item tool-skeleton" :class="[themeClass('tool-item'), { 'tool-divider': n > 1 }]" :style="itemStyle" aria-hidden="true">
+                    <view class="tool-row">
+                      <view class="tool-icon placeholder" :class="themeClass('placeholder')" />
+                      <view class="entry-text">
+                        <view class="placeholder placeholder-title" :class="themeClass('placeholder')" />
+                        <view class="placeholder placeholder-example" :class="themeClass('placeholder')" />
+                      </view>
+                    </view>
+                    <view class="placeholder-copy">
+                      <view class="placeholder placeholder-icon" :class="themeClass('placeholder')" />
+                    </view>
+                  </view>
+                </view>
+              </template>
+              <view v-if="toolPage.rows.length" class="tool-list" :class="themeClass('tool-list')">
+                <view v-for="(tool, index) in toolPage.rows" :key="tool.name" class="tool-item"
+                  :class="[themeClass('tool-item'), { 'tool-divider': index > 0 }]" :style="itemStyle">
+                  <button
+                    role="button" hover-class="none" class="tool-row"
+                    :aria-label="'输入参数并调用 ' + tool.name" :tabindex="pagerDisabled ? -1 : 0"
+                    @click="open(tool)" @keydown.enter.space.prevent="open(tool)"
+                  >
+                    <view class="tool-icon" :class="themeClass('tool-icon')">
+                      <BusinessIcon v-if="tool.cardKey" :card-key="tool.cardKey" :size="20" />
+                      <AppIcon v-else :name="tool.icon" :size="20" />
+                    </view>
+                    <view class="entry-text">
+                      <view class="entry-heading">
+                        <text class="entry-title" :class="themeClass('primary-text')">{{ tool.title }}</text>
+                        <text v-if="tool.write" class="write-label" :class="themeClass('write-label')">写入</text>
+                      </view>
+                      <text class="example" :class="themeClass('secondary-text')">{{ tool.example }}</text>
+                    </view>
+                  </button>
+                  <MobileButton
+                    class="tool-copy" :tabindex="pagerDisabled ? -1 : 0"
+                    :label="(copiedId === 'prompt-' + tool.name ? '提示词已复制：' : '复制提示词：') + tool.title"
+                    :icon="copyIcon('prompt-' + tool.name)" variant="ghost"
+                    :icon-color="copiedId === 'prompt-' + tool.name ? themePalette().navigationColor : themePalette().secondaryTextColor"
+                    :loading="copyingId === 'prompt-' + tool.name"
+                    @click="copyToolPrompt(tool)" @keydown.enter.space.prevent="copyToolPrompt(tool)"
+                  />
+                </view>
+              </view>
+            </PageState>
           </view>
         </template>
-        <view
-          v-if="toolPage.rows.length"
-          class="tool-list"
-          :class="themeClass('surface')"
-        >
-          <button
-            v-for="(tool, index) in toolPage.rows"
-            :key="tool.name"
-            role="button"
-            :aria-label="'输入参数并调用 ' + tool.name"
-            class="tool-row"
-            :class="[{ 'tool-row-divided': index > 0 }, themeClass('tool-row')]"
-            hover-class="none"
-            @click="open(tool)"
-          >
-            <view class="tool-icon"
-              ><AppIcon
-                :name="groupIcons[toolPresentation(tool).group]"
-                :size="20"
-                :color="isDark ? '#a7afbe' : '#657085'"
-            /></view>
-            <view class="tool-content">
-              <view class="tool-labels"
-                ><view class="tool-heading"
-                  ><text
-                    class="tool-title"
-                    :class="themeClass('primary-text')"
-                    >{{ toolPresentation(tool).title }}</text
-                  ><text
-                    class="parameter-count"
-                    :class="themeClass('secondary-text')"
-                    >{{
-                      Object.keys(tool.inputSchema?.properties || {}).length
-                        ? Object.keys(tool.inputSchema.properties).length +
-                          " 参数"
-                        : "无参数"
-                    }}</text
-                  ></view
-                >
-                <text v-if="toolPresentation(tool).title !== tool.name" class="tool-name" :class="themeClass('secondary-text')">{{
-                  tool.name
-                }}</text></view
-              >
-              <text
-                class="tool-description"
-                :class="themeClass('secondary-text')"
-                >{{ toolPresentation(tool).summary }}</text
-              >
-            </view>
-            <view class="tool-open"
-              ><AppIcon
-                name="ant-design:right-outlined"
-                :size="14"
-                color="#8792a5"
-            /></view>
-          </button>
-        </view>
-      </PageState>
-      </view></template></CategoryPager>
+      </CategoryPager>
     </view>
 
-    <ModalMotion><AdaptiveModal
-      v-if="guideOpen"
-      label="连接配置"
-      :max-width="600"
-      @close="guideOpen = false"
-    >
-      <view class="panel-heading"
-        ><text class="panel-title" :class="themeClass('primary-text')"
-          >连接 AIO Life</text
-        ><MobileButton
-          label="关闭配置"
-          icon="ant-design:close-outlined"
-          variant="ghost"
-          @click="guideOpen = false"
-      /></view>
-      <view class="config-block" :class="themeClass('config-block')"
-        ><view class="config-heading"
-          ><text class="caption" :class="themeClass('secondary-text')"
-            >服务地址</text
-          ><MobileButton
-            label="复制服务地址"
-            icon="ant-design:copy-outlined"
-            variant="ghost"
-            @click="copy(serviceAddress)" /></view
-        ><text
-          class="config-code"
-          :class="themeClass('primary-text')"
-          selectable
-          >{{ serviceAddress }}</text
-        ></view
-      >
-      <view class="config-facts"
-        ><text class="caption" :class="themeClass('secondary-text')"
-          >Streamable HTTP</text
-        ><text class="caption" :class="themeClass('secondary-text')"
-          >Bearer API Key</text
-        ></view
-      >
-      <view class="config-heading"
-        ><text class="section-title" :class="themeClass('primary-text')"
-          >客户端配置</text
-        ><MobileButton
-          label="复制客户端配置"
-          icon="ant-design:copy-outlined"
-          variant="ghost"
-          @click="copy(clientConfig)"
-      /></view>
-      <view class="config-block" :class="themeClass('config-block')"
-        ><text
-          class="config-code"
-          :class="themeClass('primary-text')"
-          selectable
-          >{{ clientConfig }}</text
-        ></view
-      >
-      <view class="panel-actions"
-        ><FormActions
-          ><MobileButton
-            label="管理 API Key"
-            @click="manageKeys" /></FormActions
-      ></view>
-    </AdaptiveModal></ModalMotion>
+    <ModalMotion>
+      <AdaptiveModal v-if="guideOpen" label="连接配置" :max-width="520" dense
+        :content-key="selectedSnippet.id" @close="guideOpen = false">
+        <view class="panel-heading">
+          <text class="panel-title" :class="themeClass('primary-text')">连接 AIO Life</text>
+          <MobileButton label="关闭配置" icon="lucide:x" variant="ghost" tabindex="0"
+            @click="guideOpen = false" @keydown.enter.space.prevent="guideOpen = false" />
+        </view>
+        <view class="ui-mt-sm">
+          <CategoryTabs
+            :items="guideTabs" :current="guideIndex" label="连接内容" id-prefix="mcp-guide"
+            tab-role variant="glass" equal-width :scrollable="false" @change="guideIndex = $event"
+          />
+        </view>
+        <view class="code-block ui-mt-md" :class="themeClass('code-block')" role="tabpanel" :aria-label="selectedSnippet.label">
+          <text :class="[selectedSnippet.id === 'connect' ? 'example prompt' : 'code', themeClass('primary-text')]"
+            selectable>{{ selectedSnippet.content }}</text>
+        </view>
+        <text v-if="selectedSnippet.hint" class="caption ui-mt-sm" :class="themeClass('secondary-text')">{{ selectedSnippet.hint }}</text>
+        <template #footer>
+          <FormActions>
+            <template #secondary>
+              <button class="key-entry" role="button" hover-class="none" aria-label="管理 API Key" tabindex="0"
+                @click="manageKeys" @keydown.enter.space.prevent="manageKeys">
+                <AppIcon name="lucide:key-round" :size="16" />
+                <text class="key-label" :class="themeClass('primary-text')">管理 API Key</text>
+              </button>
+            </template>
+            <view class="guide-copy">
+              <MobileButton
+                variant="contrast" compact :label="copiedId === guideCopyId ? '已复制' : selectedSnippet.action"
+                :loading="copyingId === guideCopyId" tabindex="0"
+                @click="copySelection" @keydown.enter.space.prevent="copySelection"
+              />
+            </view>
+          </FormActions>
+        </template>
+      </AdaptiveModal>
+    </ModalMotion>
 
-    <ModalMotion><AdaptiveModal
-      v-if="current"
-      :label="current.name"
-      :busy="busy"
-      :max-width="640"
-      @close="close"
-    >
-      <view class="panel-heading"
-        ><text class="panel-title" :class="themeClass('primary-text')">{{
-          toolPresentation(current).title
-        }}</text
-        ><MobileButton
-          label="关闭工具"
-          icon="ant-design:close-outlined"
-          variant="ghost"
-          :disabled="busy"
-          @click="close"
-      /></view>
-      <text v-if="toolPresentation(current).title !== current.name" class="modal-tool-name" :class="themeClass('secondary-text')">{{
-        current.name
-      }}</text>
-      <text class="modal-description" :class="themeClass('secondary-text')">{{
-        current.description
-      }}</text>
-      <view class="section-heading"
-        ><text class="section-title" :class="themeClass('primary-text')"
-          >输入参数</text
-        ><text class="caption" :class="themeClass('secondary-text')">{{
-          fields.length
-        }}</text></view
-      >
-      <text
-        v-if="!fields.length"
-        class="no-params"
-        :class="themeClass('secondary-text')"
-        >无需填写参数，可直接调用。</text
-      >
-      <view v-for="field in fields" :key="field.name" class="parameter-field">
-        <CategoryField v-if="field.enum" compact :label="field.name" :required="field.isRequired" :disabled="busy"
-          :options="field.enum.map(value => String(value))" v-model="args[field.name]" />
-        <FormField v-else
-          compact
-          :label="field.name"
-          :required="field.isRequired"
-          :disabled="busy"
-          :kind="
-            field.type === 'boolean'
-              ? 'selector'
-              : field.type === 'object' || field.type === 'array'
-                ? 'textarea'
-                : 'text'
-          "
-          :options="['true', 'false']"
-          :placeholder="
-            field.type === 'object' || field.type === 'array'
-              ? '输入 JSON'
-              : '请输入'
-          "
-          v-model="args[field.name]"
-        />
-        <text class="field-description" :class="themeClass('secondary-text')"
-          >{{ field.type
-          }}{{ field.description ? " · " + field.description : "" }}</text
-        >
-      </view>
-      <text v-if="callError" class="error" role="alert">{{ callError }}</text>
-      <view v-if="result" class="result">
-        <view class="config-heading"
-          ><text class="section-title" :class="themeClass('primary-text')">{{
-            result.isError ? "调用失败" : "返回结果"
-          }}</text
-          ><MobileButton
-            label="复制返回结果"
-            icon="ant-design:copy-outlined"
-            variant="ghost"
-            @click="copy(resultText)"
-        /></view>
-        <view class="config-block" :class="themeClass('config-block')"
-          ><text
-            class="result-code"
-            :class="[
-              { error: result.isError },
-              themeClass({ 'primary-text': !result.isError }),
-            ]"
-            selectable
-            >{{ resultText }}</text
-          ></view
-        >
-      </view>
-      <view class="panel-actions"
-        ><FormActions
-          ><MobileButton
-            label="关闭"
-            variant="quiet"
-            :disabled="busy"
-            @click="close" /><MobileButton
-            label="执行工具"
-            icon="ant-design:play-circle-outlined"
-            :loading="busy"
-            @click="run" /></FormActions
-      ></view>
-    </AdaptiveModal></ModalMotion>
+    <ModalMotion>
+      <AdaptiveModal v-if="current" :label="current.name" :busy="busy" :max-width="600" dense
+        :focus-target="result ? '.tool-result' : ''" @close="close">
+        <view class="panel-heading">
+          <view class="entry-text">
+            <text class="panel-title" :class="themeClass('primary-text')">{{ current.title }}</text>
+            <text v-if="current.title !== current.name" class="code" :class="themeClass('secondary-text')" selectable>{{ current.name }}</text>
+          </view>
+          <MobileButton label="关闭工具" icon="ant-design:close-outlined" variant="ghost" :disabled="busy" @click="close" />
+        </view>
+        <text v-if="current.description" class="example ui-mt-sm" :class="themeClass('secondary-text')">{{ current.description }}</text>
+        <view class="panel-heading ui-mt-sm">
+          <text class="section-title" :class="themeClass('primary-text')">提示词</text>
+          <MobileButton
+            :label="copiedId === 'prompt-' + current.name ? '提示词已复制' : '复制提示词'"
+            :icon="copyIcon('prompt-' + current.name)" variant="ghost"
+            :loading="copyingId === 'prompt-' + current.name" @click="copyToolPrompt(current)"
+          />
+        </view>
+        <view class="code-block" :class="themeClass('code-block')">
+          <text class="example prompt" :class="themeClass('primary-text')" selectable>{{ toolPrompt(current) }}</text>
+        </view>
+        <text v-if="fields.length" class="section-title ui-mt-md" :class="themeClass('primary-text')">输入参数 · {{ fields.length }}</text>
+        <text v-else class="caption ui-mt-md" :class="themeClass('secondary-text')">此工具无需参数。</text>
+        <view v-for="field in fields" :key="field.name" class="parameter-field">
+          <CategoryField v-if="field.enum" v-model="args[field.name]" compact
+            :label="field.name" :required="field.isRequired" :disabled="busy"
+            :options="field.enum.map(value => String(value))" />
+          <FormField v-else v-model="args[field.name]" compact
+            :label="field.name" :required="field.isRequired" :disabled="busy"
+            :kind="field.type === 'boolean' ? 'selector' : field.type === 'object' || field.type === 'array' ? 'textarea' : 'text'"
+            :options="['true', 'false']"
+            :placeholder="field.type === 'object' || field.type === 'array' ? '输入 JSON' : '请输入'"
+          />
+          <text class="caption ui-mt-xs" :class="themeClass('secondary-text')">{{ field.type }}{{ field.description ? " · " + field.description : "" }}</text>
+        </view>
+        <view v-if="result" class="tool-result ui-mt-md">
+          <view class="panel-heading">
+            <text class="section-title" :class="themeClass('primary-text')">{{ result.isError ? '调用失败' : '返回结果' }}</text>
+            <MobileButton
+              label="复制返回结果" :icon="copyIcon('result')" variant="ghost"
+              :loading="copyingId === 'result'" @click="copy('result', resultText)"
+            />
+          </view>
+          <view class="code-block" :class="themeClass('code-block')">
+            <text class="code" :class="result.isError ? 'error-text' : themeClass('primary-text')" selectable>{{ resultText }}</text>
+          </view>
+        </view>
+        <template #footer>
+          <text v-if="callError" class="error" role="alert">{{ callError }}</text>
+          <FormActions>
+            <MobileButton label="关闭" variant="quiet" :disabled="busy" @click="close" />
+            <MobileButton prevent-repeat variant="contrast" label="执行工具" :loading="busy" @click="run" />
+          </FormActions>
+        </template>
+      </AdaptiveModal>
+    </ModalMotion>
   </MobilePage>
 </template>
 
 <style scoped lang="scss">
 @use "../../styles/skeleton";
-@use '../../styles/platform' as *;
+@use "../../styles/platform" as *;
 @use "../../styles/typography" as *;
 @use "../../styles/spacing.scss";
 @use "../../styles/spacing-tokens" as *;
-@use "../../styles/text-colors" as *;
-.body {
-  color: #263248;
-}
-.body-dark {
-  color: #e7e9ee;
+@use "../../styles/theme-tokens" as *;
+
+.connection, .tool-item {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  box-sizing: border-box;
+  padding-right: $space-detail;
 }
 .connection {
+  border-radius: 14px;
+  background-color: $theme-surface-light;
+}
+.connection-entry, .tool-row, .key-entry {
+  @include borderless-button;
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: $space-inline;
-  background-color: #ffffff;
-  border-radius: 12px;
-}
-.connection-icon {
-  width: 36px;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  border-radius: 10px;
-  background-color: #eef3fd;
-}
-.connection-icon-dark {
-  background-color: #252f41;
-}
-.connection-info {
+  gap: $space-card;
   flex: 1;
   min-width: 0;
+  align-self: stretch;
+  min-height: $space-controlMin;
+  padding: $space-card $space-detail $space-card $space-card;
+  margin: 0;
+  text-align: left;
+  border: 0;
+  background-color: transparent;
+  box-sizing: border-box;
+}
+.key-entry {
+  flex: none;
+  padding: 0;
+  gap: $space-fieldLabel;
+}
+.key-label { @include type-style("label-strong"); color: $theme-navigation-light; }
+.guide-copy { min-width: $space-modalActionMin + $space-overlayBlock; }
+.tool-icon, .placeholder-copy {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+.connect-label {
+  @include type-style("label-strong");
+  color: $theme-navigation-light;
+  text-align: center;
+  min-width: $space-modalActionMin + $space-section;
+}
+.entry-text {
   display: flex;
   flex-direction: column;
-  gap: $space-detail;
+  flex: 1;
+  min-width: 0;
+  gap: $space-micro;
 }
-.connection-heading {
+.entry-heading, .panel-heading {
   display: flex;
   flex-direction: row;
-  flex-wrap: wrap;
   align-items: center;
-  gap: $space-detail $space-inline;
+  gap: $space-fieldLabel;
 }
-.connection-title {
-  @include type-style("body-strong");
-  color: #263248;
-}
-.protocol {
-  @include type-style("badge");
-  color: $text-secondary-light;
-}
-.connection-address {
-  @include type-style("caption");
-  font-family: type-family('mono');
-  color: $text-secondary-light;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.group-scroll {
-  width: 100%;
-  margin-top: $space-detail;
-}
-
-
-
-
-
-
-
-.list-caption {
-  display: flex;
-  flex-direction: row;
-  justify-content: space-between;
-  margin-top: $space-section;
-  margin-bottom: $space-inline;
+.entry-title {
+  @include type-style("card-title");
+  @include wrap-long-text;
+  color: $theme-navigation-light;
+  flex-shrink: 1;
+  min-width: 0;
 }
 .caption {
   @include type-style("caption");
-  color: $text-secondary-light;
+  @include wrap-long-text;
+  color: $theme-text-secondary-light;
+}
+.group-scroll {
+  width: 100%;
+  margin: $space-detail 0 $space-inline;
 }
 .tool-list {
-  background-color: #ffffff;
-  border-radius: 12px;
+  @include grid-layout;
+  @include grid-columns(1);
   overflow: hidden;
+  border-radius: 14px;
+  background-color: $theme-surface-light;
 }
-.tool-row {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: $space-inline;
-  width: 100%;
-  margin: 0;
-  padding: $space-card;
-  box-sizing: border-box;
-  background-color: transparent;
-  border: 0;
-  border-radius: 0;
-  text-align: left;
+.tool-list-dark { background-color: $theme-surface-dark; }
+.tool-divider { border-top: $space-hairline solid rgba($theme-text-secondary-light, .13); }
+.tool-item-dark { border-color: rgba($theme-text-secondary-dark, .14); }
+@media (min-width: 768px) {
+  .tool-list {
+    @include grid-columns(2);
+    background-color: transparent;
+    /* #ifndef APP */
+    gap: $space-inline;
+    /* #endif */
+  }
+  .tool-item { border-top: 0; background-color: $theme-surface-light; border-radius: 14px; }
+  .tool-item-dark { background-color: $theme-surface-dark; }
 }
-.tool-skeleton { @include skeleton.pulse; }
-.tool-placeholder { @include skeleton.shape; }
-.tool-placeholder-dark { @include skeleton.dark; }
-.tool-placeholder-icon { width: 20px; height: 20px; }
-.tool-placeholder-title { width: 48%; height: type-line('body-strong'); }
-.tool-placeholder-name { width: 70%; height: type-line('badge'); }
-.tool-placeholder-description { width: 90%; height: type-line('label'); }
+.tool-icon { background-color: rgba($theme-text-secondary-light, .08); }
+.tool-icon-dark { background-color: rgba($theme-text-secondary-dark, .12); }
+.example {
+  @include type-style("label");
+  @include wrap-long-text;
+  color: $theme-text-secondary-light;
+}
+.write-label {
+  @include type-style("badge-strong");
+  padding: 0 $space-detail;
+  border-radius: 5px;
+  background-color: rgba($theme-navigation-light, .06);
+  color: $theme-navigation-light;
+}
+.write-label-dark {
+  background-color: rgba($theme-navigation-dark, .10);
+  color: $theme-navigation-dark;
+}
 
-.tool-row-divided {
-  border-top: $space-hairline solid #edf0f4;
-}
-.tool-row-dark {
-  border-color: #2b2e35;
-}
-.tool-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  align-self: flex-start;
-  padding-top: $space-micro;
-  width: 28px;
-  flex-shrink: 0;
-}
-.tool-content {
-  display: flex;
-  flex-direction: column;
-  gap: $space-detail;
-  flex: 1;
+.tool-skeleton { @include skeleton.pulse; }
+.placeholder { @include skeleton.shape; }
+.placeholder-dark { @include skeleton.dark; }
+.placeholder-title { width: 32%; height: type-line('card-title'); }
+.placeholder-example { width: 80%; height: type-line('label'); }
+.placeholder-copy { width: $space-controlMin; height: $space-controlMin; }
+.placeholder-icon { width: 18px; height: 18px; }
+@include skeleton.motion(".tool-skeleton");
+
+.panel-heading { justify-content: space-between; }
+.panel-title, .section-title {
+  @include wrap-long-text;
+  color: $theme-navigation-light;
   min-width: 0;
 }
-.tool-labels {
-  display: flex;
-  flex-direction: column;
-  gap: $space-detail;
-  min-width: 0;
-}
-.tool-heading {
-  display: flex;
-  flex-direction: row;
-  align-items: baseline;
-  gap: $space-inline;
-}
-.tool-title {
-  flex: 1;
-  min-width: 0;
-  @include type-style("body-strong");
-  color: #263248;
-  overflow-wrap: anywhere;
-}
-.parameter-count {
-  @include type-style("badge");
-  color: $text-secondary-light;
-  flex-shrink: 0;
-}
-.tool-name {
-  @include type-style("badge");
-  font-family: type-family('mono');
-  color: $text-secondary-light;
-  overflow-wrap: anywhere;
-}
-.tool-description {
-  @include type-style("label");
-  color: $text-secondary-light;
-  overflow-wrap: anywhere;
-}
-.tool-open {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  flex-shrink: 0;
-}
-.panel-heading {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: $space-inline;
-}
-.panel-title {
-  @include type-style("title");
-  color: #263248;
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.config-block {
-  display: flex;
-  flex-direction: column;
+.panel-title { @include type-style("title"); }
+.section-title { @include type-style("body-strong"); }
+.code-block {
   padding: $space-card;
-  background-color: #f1f3f7;
   border-radius: 10px;
+  background-color: $theme-page-light;
 }
-.config-block-dark {
-  background-color: #25282f;
-}
-.config-heading {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: $space-inline;
-}
-.config-code {
+.code-block-dark { background-color: $theme-page-dark; }
+.code {
   @include type-style("caption");
-  font-family: type-family('mono');
-  color: #263248;
+  @include wrap-long-text;
+  font-family: type-family("mono");
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  color: $theme-navigation-light;
 }
-.config-facts {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: $space-section;
-  margin: $space-section 0;
-}
-.section-title {
-  @include type-style("label-strong");
-  color: #263248;
-}
-.section-heading {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: $space-section;
-  margin-bottom: $space-inline;
-}
-.modal-tool-name {
-  @include type-style("caption");
-  font-family: type-family('mono');
-  color: $text-secondary-light;
-  overflow-wrap: anywhere;
-}
-.modal-description {
-  display: flex;
-  @include type-style("prose");
-  color: $text-secondary-light;
-  margin-top: $space-inline;
-  overflow-wrap: anywhere;
-}
-.no-params {
-  display: flex;
-  @include type-style("label");
-  color: $text-secondary-light;
-  padding: $space-inline 0;
-}
+.prompt { white-space: pre-wrap; color: $theme-navigation-light; }
 .parameter-field {
   display: flex;
   flex-direction: column;
-  margin-bottom: $space-form;
-}
-.field-description {
-  @include type-style("caption");
-  color: $text-secondary-light;
-  margin-top: $space-detail;
-  overflow-wrap: anywhere;
-}
-.result {
-  margin-top: $space-section;
-}
-.result-code {
-  @include type-style("caption");
-  font-family: type-family('mono');
-  color: #263248;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  margin-top: $space-form;
 }
 .error {
-  display: flex;
   @include type-style("label");
-  color: #d14d55;
-  margin-top: $space-inline;
-  overflow-wrap: anywhere;
+  @include wrap-long-text;
+  margin-bottom: $space-inline;
 }
-.panel-actions {
-  margin-top: $space-modal;
-}
-.surface-dark {
-  background-color: #1c1e22;
-}
-.primary-text-dark {
-  color: #e7e9ee;
-}
-.secondary-text-dark {
-  color: $text-secondary-dark;
-}
-@media (min-width: 768px) {
-  .tool-content {
-    flex-direction: row;
-    align-items: center;
-    gap: $space-section;
-  }
-  .tool-labels {
-    width: 54%;
-    flex-shrink: 0;
-  }
-  .tool-placeholder-description { flex: 1; min-width: 0; }
-  .tool-description {
-    flex: 1;
-    min-width: 0;
-  }
-  .tool-icon {
-    align-self: center;
-    padding-top: 0;
-  }
-}
-.tool-row { @include borderless-button; }
+.error, .error-text { color: #d14d55; }
+.surface-dark { background-color: $theme-surface-dark; }
+.primary-text-dark { color: $theme-navigation-dark; }
+.secondary-text-dark { color: $theme-text-secondary-dark; }
 /* #ifdef WEB */
-.tool-row:focus-visible {
-  outline: 2px solid #739feb;
+@media (hover: hover) and (pointer: fine) {
+  .tool-copy { opacity: 0; }
+  .tool-item:hover .tool-copy, .tool-item:focus-within .tool-copy { opacity: 1; }
+}
+.connection-entry:focus-visible, .tool-row:focus-visible, .key-entry:focus-visible {
+  outline: 2px solid $theme-accent-light;
   outline-offset: -2px;
 }
 /* #endif */
-@include skeleton.motion(".tool-skeleton");
 </style>

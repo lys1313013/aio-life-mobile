@@ -161,3 +161,27 @@ test("个人分类只移出全部目录，保留快捷导航和管理员入口",
   assert.deepEqual(catalogSections(catalog, "分类")[0].items.map(row => row.menuId), ["1304"]);
   assert.equal(visibleQuickLinks([{menuId:"1303",isEnabled:1,sortOrder:0}], catalog)[0].menuId, "1303");
 });
+
+test("AI 接入和密钥从全部目录与搜索移除，保留原生路由、快捷导航和菜单锁", () => {
+  const tools = item("2301", "/mcp/tools", "连接器（MCP）");
+  const keys = item("2304", "/mcp/api-keys", "API Key 管理");
+  const prefs = {
+    menus: [menu("2300", "AI 接入", [menu("2301", tools.title), menu("2304", keys.title)]), menu("7", "阅读")],
+    hiddenMenuIds: [],
+  };
+  const catalog = buildCatalog([tools, keys, item("7", "/record/read")], prefs);
+  assert.deepEqual(catalogSections(catalog).map(section => section.items.map(row => row.title)), [["阅读"]]);
+  for (const query of ["AI 接入", "连接器", "mcp", "API Key"]) {
+    assert.deepEqual(catalogSections(catalog, query), []);
+  }
+  const locks = [{ path: "/ai", meta: { menuId: "2300" }, children: [
+    { path: tools.path, meta: { menuId: tools.menuId } },
+    { path: keys.path, meta: { menuId: keys.menuId } },
+  ] }];
+  for (const [entry, url] of [[tools, "/pages/mcp/index"], [keys, "/pages/mcp/api-keys"]]) {
+    assert.equal(nativeDestination(entry.path), url);
+    assert.deepEqual(lockedMenuPaths(url, locks, ["2300"]), [entry.path]);
+    assert.deepEqual(lockedMenuPaths(url, locks, [entry.menuId]), [entry.path]);
+    assert.equal(visibleQuickLinks([{ menuId: entry.menuId, isEnabled: 1 }], catalog)[0].path, entry.path);
+  }
+});

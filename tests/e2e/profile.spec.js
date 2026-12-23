@@ -101,13 +101,14 @@ for (const width of [390, 768, 1440]) {
       await expect(page.locator('.account-card')).toHaveCount(0);
       // 该用户的授权菜单为空，个人中心不补出图鉴入口。
       await expect(page.getByRole('button', { name: '成就图鉴', exact: true })).toHaveCount(0);
-      await expect(page.locator('.profile-menu .menu-row')).toHaveCount(4);
+      await expect(page.locator('.profile-menu .menu-label')).toHaveText(['账号与安全', 'AI 接入', '消息通知', '分类管理', '设置']);
+      await expect(page.getByRole('button', { name: 'API Key 管理', exact: true })).toHaveCount(0);
       await expect(page.locator('.profile-shortcuts .shortcut-button')).toHaveCount(4);
       await expect(page.locator('.unread-badge')).toHaveText('3');
       for (const name of ['消息中心', '账号绑定', '首页卡片', '菜单显示']) {
         await expect(page.locator('.profile-shortcuts').getByRole('button', { name, exact: true })).toBeVisible();
       }
-      for (const name of ['账号与安全', '消息通知', '分类管理', '设置']) {
+      for (const name of ['账号与安全', 'AI 接入', '消息通知', '分类管理', '设置']) {
         await expect(page.locator('.profile-menu').getByRole('button', { name, exact: true })).toBeVisible();
       }
       await expect(page.locator('.profile-edit')).toHaveCount(0);
@@ -194,6 +195,7 @@ for (const width of [390, 768, 1440]) {
       await page.getByRole('button', { name: '账号与安全', exact: true }).click();
       await expect(page.locator('.account-value').first()).toHaveText('fixture');
       await expect(page.locator('.account-value').last()).toHaveText('fi***@example.com');
+      await expect(page.locator('.account-entry .entry-label')).toHaveText(['账号绑定', /密码$/, '菜单锁', 'API Key 管理', '注销账号']);
       await page.screenshot({ path: `test-results/account-security-${width}-${system}.png`, fullPage: true });
       await page.getByRole('button', { name: '账号绑定', exact: true }).click();
       await page.getByRole('button', { name: '新增绑定', exact: true }).click();

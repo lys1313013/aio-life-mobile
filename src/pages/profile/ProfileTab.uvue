@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { canPushPage, pushPage } from '../../services/page-push.ts'
 import { publicImageUrl } from '../../services/image-path.ts';
 import TabPage from '../../components/TabPage.uvue'
 import { useTabBarScroll } from '../../services/tab-bar-scroll.ts'
@@ -26,8 +27,8 @@ const { onTabScroll, onTabPull, tabContentStyle } = useTabBarScroll(tab)
 import { nextTick, computed, ref, watch } from 'vue'
 import PageHeader from '../../components/PageHeader.uvue'
 import { fetchUser, request } from '../../services/api.ts'
-import { nativeDestination } from '../../services/life-catalog.ts'
-import { menuVisuals, menuVisualState } from '../../services/menu-visuals.ts'
+import { MCP_TOOLS_MENU, nativeDestination } from '../../services/life-catalog.ts'
+import { menuVisuals, menuVisualState, normalizeMenuVisual } from '../../services/menu-visuals.ts'
 import { albumPath, champagneStar, useProfileBadges } from './profile-badges.ts'
 import { restoreSession, session } from '../../services/session.ts'
 import { rememberScanResult, clearScanResult } from '../../services/scan-camera.ts'
@@ -49,6 +50,9 @@ const achievement = computed(() => {
   }
 })
 
+// 固定入口只从菜单读取图标和颜色，不依赖用户的菜单配置。
+const aiVisual = computed(() => normalizeMenuVisual(menuVisualState.menus.find(item => item.path === MCP_TOOLS_MENU)))
+
 const stars = { light: champagneStar(false), dark: champagneStar(true) }
 const visible = ref(false)
 const { badges, locked: albumLocked, failed: badgeError, load: loadBadges } = useProfileBadges(
@@ -68,7 +72,8 @@ const preferenceLinks = [
 ]
 
 function openPage(name: string) {
-  uni.navigateTo({ url: name.startsWith('/') ? name : '/pages/profile-settings/' + name })
+  if (!visible.value) return
+  pushPage({ url: name.startsWith('/') ? name : '/pages/profile-settings/' + name })
 }
 const actionsWidth = spacing.controlMin * 2
 const themeChanging = ref(false)
@@ -109,14 +114,22 @@ async function changeTheme() {
 const scanning = ref(false)
 let scanUnloaded = false
 async function startScan() {
-  if (scanning.value || !session.token) return
+  const url = '/pages/scan-login/index'
+  if (scanning.value || !session.token || !canPushPage(url)) return
   scanning.value = true
   const token = session.token
   try {
     const content = await scanWithCamera()
     if (scanUnloaded || token !== session.token) return
-    rememberScanResult(content, token)
-    await uni.navigateTo({ url: '/pages/scan-login/index' })
+    await new Promise<void>((resolve, reject) => {
+      const started = pushPage({
+        url,
+        prepare: () => rememberScanResult(content, token),
+        success: resolve,
+        fail: reject,
+      })
+      if (!started) resolve()
+    })
   } catch (reason) {
     clearScanResult()
     if (!scanUnloaded && token === session.token && reason.name !== 'ScanCancelledError') {
@@ -338,6 +351,11 @@ async function loadUnread() {
         <view class="profile-menu ui-pad-card ui-mt-section" :class="themeClass('profile-menu', layer.appearance)">
           <button hover-class="none" role="button" class="menu-row" aria-label="账号与安全" @click="openPage('account-security')">
             <AppIcon :appearance="layer.appearance" name="mdi:shield-account-outline" /><text class="menu-label" :class="themeClass('menu-label', layer.appearance)">账号与安全</text><AppIcon :appearance="layer.appearance" name="ant-design:right-outlined" :size="16" />
+          </button>
+          <button hover-class="none" role="button" class="menu-row" aria-label="AI 接入" @click="openPage(nativeDestination(MCP_TOOLS_MENU))">
+            <AppIcon :appearance="layer.appearance" :name="aiVisual.icon" :color="aiVisual.iconColor" />
+            <text class="menu-label" :class="themeClass('menu-label', layer.appearance)">AI 接入</text>
+            <AppIcon :appearance="layer.appearance" name="ant-design:right-outlined" :size="16" />
           </button>
         </view>
         <view class="profile-menu ui-pad-card ui-mt-section" :class="themeClass('profile-menu', layer.appearance)">

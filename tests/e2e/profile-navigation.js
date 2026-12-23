@@ -3,7 +3,6 @@ const { expect } = require('@playwright/test');
 
 // 隐藏菜单保留页面功能，页面审计直接访问这些路由。
 const retainedProfilePages = Object.freeze({
-  'API Key': '/pages/mcp/api-keys',
   '系统设置': '/pages/profile-settings/preferences?section=system',
   'MBTI 测试': '/pages/personality/mbti',
   'CBTI 测试': '/pages/personality/cbti',
@@ -16,7 +15,14 @@ function createProfileNavigation(click) {
   async function openProfileEntry(page, name) {
     await waitForMotion(page);
     const url = retainedProfilePages[name];
-    if (url) await page.goto('/#' + url);
+    if (name === 'API Key') {
+      await click(page, '账号与安全');
+      await expect(page).toHaveURL(/\/pages\/profile-settings\/account-security$/);
+      await waitForMotion(page);
+      await click(page, 'API Key 管理');
+      await expect(page).toHaveURL(/\/pages\/mcp\/api-keys$/);
+      await waitForMotion(page);
+    } else if (url) await page.goto('/#' + url);
     else {
       if (settingsProfileEntries.includes(name) && page.url().includes('/pages/profile/index')) await click(page, '设置');
       await click(page, name === '基本设置' ? '编辑资料' : name);
