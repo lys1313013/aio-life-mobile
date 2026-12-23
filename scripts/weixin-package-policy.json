@@ -14,6 +14,7 @@
     "services/records/record-pin.ts",
     "services/wechat-bill-rule.ts",
     "services/dictionary.ts",
+    "services/category-titles.ts",
     "services/admin/contract.ts",
     "services/binding-platforms.ts",
     "services/legal.ts",
