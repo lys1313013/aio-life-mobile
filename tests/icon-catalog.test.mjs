@@ -134,6 +134,15 @@ test('纪念日、荣誉、阅读和观影菜单图标均可直接离线着色',
   }
 });
 
+test('云闪付支付预设直接使用本地彩色标识，不受分类颜色覆盖', () => {
+  const { dictIconPresets, icons } = read('catalog.generated');
+  const preset = dictIconPresets.pay_type.find(item => item.label === '云闪付');
+  assert.equal(preset?.icon, 'svg:cloud-quickpass');
+  const { body } = icons[preset.icon];
+  assert.doesNotMatch(body, /currentColor|<image\b/);
+  for (const color of ['#de1d23', '#11315e', '#0a6863']) assert.ok(body.includes(color), color);
+});
+
 test('财务菜单的圆环、收支钱袋和账单图标可以离线使用菜单颜色', () => {
   const { icons } = read('catalog.generated');
   for (const key of ['tabler:chart-donut-filled', 'svg:finance-sack-plus', 'svg:finance-sack-minus', 'svg:finance-bill-in']) {
