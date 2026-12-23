@@ -128,7 +128,7 @@ function back() {
 .directory-heading-dark { color: $theme-text-secondary-dark; }
 .directory-card { border-radius: 12px; background-color: $theme-surface-light; }
 .directory-card-dark { background-color: $theme-surface-dark; }
-.directory-row { @include borderless-button; position: relative; display: flex; flex-direction: row; align-items: center; gap: $space-inline; min-height: $space-controlMin + $space-inline; box-sizing: border-box; width: 100%; padding: $space-detail $space-card; margin: 0; background-color: transparent; }
+.directory-row { position: relative; display: flex; flex-direction: row; align-items: center; gap: $space-inline; min-height: $space-controlMin + $space-inline; box-sizing: border-box; width: 100%; padding: $space-detail $space-card; margin: 0; background-color: transparent; @include borderless-button; }
 .directory-divider { position: absolute; top: 0; left: $space-card; right: $space-card; height: $space-hairline; background-color: $theme-page-light; }
 .directory-divider-dark { background-color: $theme-skeleton-dark; }
 .directory-title { flex: 1; text-align: left; color: $theme-navigation-light; @include type-style('body-strong'); }

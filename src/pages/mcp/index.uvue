@@ -417,7 +417,6 @@ function back() {
   background-color: $theme-surface-light;
 }
 .connection-entry, .tool-row, .key-entry {
-  @include borderless-button;
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -432,6 +431,7 @@ function back() {
   border: 0;
   background-color: transparent;
   box-sizing: border-box;
+  @include borderless-button;
 }
 .key-entry {
   flex: none;
