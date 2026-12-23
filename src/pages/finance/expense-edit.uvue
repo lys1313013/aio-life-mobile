@@ -277,6 +277,8 @@ async function remove() {
     <template #overlay>
       <ModalMotion>
         <ExpenseTagPanel v-if="choosingTags && draft" mode="select" :tags="draft.tags" @selected="draft.tags = $event" @close="choosingTags = false" />
+      </ModalMotion>
+      <ModalMotion>
         <ExpenseDeviceModal v-if="deviceOpen && draft" ref="deviceModal" :expense-id="id || undefined" :expense-draft="draft"
           :context="deviceContext" :types="deviceTypes" :load-error="deviceError" @retry="loadDeviceOptions"
           @close="deviceOpen = false" @staged="stageDevice" @updated="updateDevice" />
