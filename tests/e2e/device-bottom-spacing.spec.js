@@ -25,7 +25,7 @@ async function openDevices(page, apiMock, items) {
   return { active, cards };
 }
 
-test('设备喜爱度与价格同行靠右，窄屏长金额不遮挡红心', async ({ page, apiMock }, info) => {
+test('设备置顶图标在卡片右上角，喜爱度与价格同行靠右，窄屏长金额不遮挡红心', async ({ page, apiMock }, info) => {
   await page.setViewportSize({ width: 440, height: 956 });
   const items = [
     { name: '已固定平板', rating: 3, purchasePrice: null, isPinned: 1 },
@@ -50,6 +50,9 @@ test('设备喜爱度与价格同行靠右，窄屏长金额不遮挡红心', as
   await expect(pinned.getByRole('img', { name: '喜爱度 3 颗红心' })).toBeVisible();
   for (const width of [440, 320]) {
     await page.setViewportSize({ width, height: 956 });
+    const [pinnedBox, pinBox] = await Promise.all([stableBox(pinned), stableBox(pin)]);
+    expect(pinBox.y - pinnedBox.y).toBeCloseTo(spacing.card, 0);
+    expect(pinnedBox.x + pinnedBox.width - pinBox.x - pinBox.width).toBeCloseTo(spacing.card, 0);
     const card = await stableBox(rated);
     const price = await rated.locator('.goods-price').boundingBox();
     const rating = await hearts.boundingBox();

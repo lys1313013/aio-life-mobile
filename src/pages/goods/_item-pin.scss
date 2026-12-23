@@ -1,0 +1,15 @@
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+
+.item-pin {
+  position: absolute;
+  top: $space-card - $space-detail;
+  right: $space-card - $space-detail;
+  padding: $space-detail;
+  border-radius: 50%;
+  background-color: $theme-surface-light;
+  pointer-events: none;
+}
+.item-pin-dark {
+  background-color: $theme-surface-dark;
+}

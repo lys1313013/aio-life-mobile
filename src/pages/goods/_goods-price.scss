@@ -1,0 +1,13 @@
+@use '../../styles/spacing-tokens' as *;
+
+.goods-price-row {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-detail;
+}
+.goods-rating {
+  flex-shrink: 0;
+  margin-left: auto;
+}

@@ -66,6 +66,20 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.locator('.wardrobe-page-active .item-title').first()).toHaveText(clothes[1].name);
     await expect(page.locator('.summary-label')).toHaveText(['总价值', '衣物']);
     await waitForMotion(page);
+    const cards = page.locator('.wardrobe-page-active .item-card');
+    const pin = cards.getByRole('img', { name: '已固定到首页' });
+    await expect(pin).toHaveCount(1);
+    const [cardBox, pinBox] = await Promise.all([stableBox(cards.first()), stableBox(pin)]);
+    expect(pinBox.y - cardBox.y).toBeCloseTo(spacing.card, 0);
+    expect(cardBox.x + cardBox.width - pinBox.x - pinBox.width).toBeCloseTo(spacing.card, 0);
+    const hearts = cards.first().getByRole('button', { name: '编辑衣物' })
+      .getByRole('img', { name: '喜爱度 1 颗红心' });
+    await expect(hearts).toBeVisible();
+    const [priceBox, heartsBox] = await Promise.all([stableBox(cards.first().locator('.item-price')), stableBox(hearts)]);
+    expect(heartsBox.y + heartsBox.height / 2).toBeCloseTo(priceBox.y + priceBox.height / 2, 0);
+    expect(heartsBox.x).toBeGreaterThanOrEqual(priceBox.x + priceBox.width);
+    expect(heartsBox.x + heartsBox.width).toBeCloseTo(cardBox.x + cardBox.width - spacing.card, 0);
+    await expect(cards.nth(1).locator('.rating-hearts')).toHaveCount(0);
     const types = page.getByRole('group', { name: '衣物类型筛选' });
     await expect(types.getByRole('button')).toHaveText(['全部', '上衣', '配饰']);
     await expect(page.getByRole('group', { name: '衣物季节筛选' })).toHaveCount(0);

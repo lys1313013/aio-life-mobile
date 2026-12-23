@@ -161,7 +161,8 @@ async function save() {
   }
 }
 async function remove(item) {
-  if (!form.value || loading.value || saving.value || deleting.value || attachmentBusy.value) return;
+  if (!item?.id || item.id !== form.value?.id || loading.value || saving.value || deleting.value || attachmentBusy.value)
+    throw Error('记录正在更新或已变化，请重试');
   deleting.value = true;
   try {
     await scope.wait(deleteDevice(item.id));
@@ -255,7 +256,7 @@ onShow(() => {
           />
         </template>
         <MobileButton label="取消" pill variant="quiet" :disabled="saving || deleting || attachmentBusy" @click="cancel" />
-        <MobileButton label="保存" pill :loading="saving" :disabled="deleting || attachmentBusy || optionsLoading || !!optionsError" @click="save" />
+        <MobileButton prevent-repeat label="保存" pill :loading="saving" :disabled="deleting || attachmentBusy || optionsLoading || !!optionsError" @click="save" />
       </FormActions>
     </template>
   </RecordEditPage>

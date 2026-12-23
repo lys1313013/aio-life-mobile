@@ -100,6 +100,7 @@ async function save() {
   } finally { saving.value = false; }
 }
 async function remove() {
+  if (busy.value || !id.value) throw Error('记录正在更新或已变化，请重试');
   deleting.value = true;
   try {
     await scope.wait(removeHousehold(id.value));
@@ -164,7 +165,7 @@ async function remove() {
             :trigger-disabled="busy" :action="remove" @success="finish" />
         </template>
         <MobileButton label="取消" pill variant="quiet" :disabled="busy" @click="cancel" />
-        <MobileButton label="保存" pill :loading="saving" :disabled="uploading || deleting" @click="save" />
+        <MobileButton prevent-repeat label="保存" pill :loading="saving" :disabled="uploading || deleting" @click="save" />
       </FormActions>
     </template>
   </RecordEditPage>

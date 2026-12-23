@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ItemSort } from './services/item-sort.ts';
 import ItemPreferenceStatus from './ItemPreferenceStatus.uvue';
+import RatingHearts from '../../components/RatingHearts.uvue';
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { usePageRefresh } from '../../services/page-refresh.ts'
@@ -292,7 +293,7 @@ async function edit(row = null) {
     <PageSearch v-model="keyword" v-model:open="searchOpen" title="衣橱" label="搜索衣物" back
       :actions-min-width="spacing.controlMin" @layout="pager?.measure()" @back="uni.navigateBack()">
       <template #trailing-actions>
-        <FilterTrigger navigation label="筛选" :open="filtersOpen" :active="!!category || !!selectedSeasons.length || !!sort" @click="openFilters" />
+        <FilterTrigger navigation label="筛选" :open="filtersOpen" :active="!!selectedSeasons.length || !!sort" @click="openFilters" />
       </template>
     </PageSearch>
     <view class="wardrobe ui-page-body" @click="searchOpen = false" :class="themeClass('wardrobe')">
@@ -350,12 +351,19 @@ async function edit(row = null) {
                         <WardrobePhoto :file-id="row.fileId" :name="row.name" :snapshot-ratio="transferring?.originId === photoId(pane.id, row.id) ? transferring.ratio : 0"
                           @ratio="photoRatios.set(row.fileId, $event)" @preview="openPhoto($event, row.name, photoId(pane.id, row.id))" />
                       </view>
+                      <view v-if="row.isPinned === 1" class="item-pin" :class="themeClass('item-pin')">
+                        <ItemPreferenceStatus :is-pinned="row.isPinned" />
+                      </view>
                       <button hover-class="none" role="button" class="item-details"
                         :aria-label="'编辑衣物' + row.name" @click="edit(row)">
                         <text class="item-title" :style="appTextColor()" :max-lines="2">{{ row.name }}</text>
-                        <ItemPreferenceStatus :is-pinned="row.isPinned" :rating="row.rating" />
                         <text class="muted" :class="themeClass('secondary-text')">{{ [wardrobeStatusLabel(row.status), row.categoryName, row.color, row.brand, row.size, (row.season || []).join(',')].filter(Boolean).join(' · ') }}</text>
-                        <text class="item-price" :style="appTextColor()">{{ row.purchasePrice == null ? '—' : '¥ ' + row.purchasePrice }}</text>
+                        <view class="goods-price-row">
+                          <text class="item-price" :style="appTextColor()">{{ row.purchasePrice == null ? '—' : '¥ ' + row.purchasePrice }}</text>
+                          <view v-if="row.rating > 0" class="goods-rating">
+                            <RatingHearts compact :rating="row.rating" />
+                          </view>
+                        </view>
                       </button>
                     </view>
                   </view>
@@ -386,6 +394,8 @@ async function edit(row = null) {
 </template>
 <style scoped lang="scss">
 @use '../../styles/platform' as *;
+@use './item-pin';
+@use './goods-price';
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
 @use '../../styles/skeleton';
@@ -441,6 +451,7 @@ async function edit(row = null) {
   flex-wrap: wrap;
 }
 .item-card {
+  position: relative;
   min-width: 0;
   width: calc((100% - #{$space-section}) / 2);
   box-sizing: border-box;

@@ -516,10 +516,12 @@ function open(item = null) {
                   <AppIcon :name="deviceVisual(item.type).icon" :color="deviceVisual(item.type).color" :size="64" />
                 </view>
               </view>
+              <view v-if="item.isPinned === 1" class="item-pin" :class="{ 'item-pin-dark': isDark }">
+                <ItemPreferenceStatus :is-pinned="item.isPinned" />
+              </view>
               <button hover-class="none" role="button" class="goods-details ui-gap-sm" aria-label="编辑设备" @click="open(item)">
                 <view class="goods-heading ui-row">
                   <text class="goods-title" :style="appTextColor()">{{ item.name }}</text>
-                  <ItemPreferenceStatus v-if="item.isPinned === 1" :is-pinned="item.isPinned" />
                 </view>
                 <text v-if="item.spec" class="goods-content" :class="{ 'secondary-text-dark': isDark }">{{ item.spec }}</text>
                 <text v-if="item.purchasePlace" class="goods-secondary" :class="{ 'secondary-text-dark': isDark }">{{ item.purchasePlace }}</text>
@@ -573,6 +575,8 @@ function open(item = null) {
 <style scoped lang="scss">
 @use '../../styles/platform' as *;
 @use "./goods-media";
+@use "./item-pin";
+@use "./goods-price";
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
 @use '../../styles/spacing.scss';
@@ -662,12 +666,10 @@ grid-column: 1 / -1;
   justify-content: center;
   color: $text-secondary-light;
 }
-.goods-rating,
 .goods-badge {
   flex-shrink: 0;
   margin-left: auto;
 }
-.goods-price-row,
 .goods-footer {
   display: flex;
   flex-direction: row;

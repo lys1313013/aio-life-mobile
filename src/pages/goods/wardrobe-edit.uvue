@@ -286,6 +286,7 @@ async function save() {
   } finally { busy.value = false; }
 }
 async function remove() {
+  if (busy.value || photoBusy.value || !id.value) throw Error('记录正在更新或已变化，请重试');
   busy.value = true;
   try { await scope.wait(deleteItem({ id: id.value })); }
   finally { busy.value = false; }
@@ -441,7 +442,7 @@ function chooseCategory(categoryId: string) {
           <ConfirmAction v-if="form.id" label="删除衣物" :message="'确定删除衣物「' + form.name + '」？'" :action="remove" :trigger-disabled="busy || photoBusy" @success="finish" />
         </template>
         <MobileButton label="取消" pill variant="quiet" :disabled="busy || photoBusy" @click="cancel" />
-        <MobileButton label="保存" pill :loading="busy" :disabled="saveBlocked" @click="save" />
+        <MobileButton prevent-repeat label="保存" pill :loading="busy" :disabled="saveBlocked" @click="save" />
       </FormActions>
     </template>
   </RecordEditPage>
