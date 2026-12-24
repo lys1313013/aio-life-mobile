@@ -52,6 +52,8 @@ async function checkIncomeSwipe(page, screenshot) {
     const confirm = page.getByRole('dialog', { name: '删除收入', exact: true });
     await expect(confirm).toBeVisible();
     await confirm.getByRole('button', { name: '取消', exact: true }).click();
+    // 退出动画结束后再测量列表，避免把正在缩放的弹窗按钮计入行操作。
+    await expect(row.locator('[role="dialog"]')).toHaveCount(0);
   } finally {
     await touch.detach();
   }

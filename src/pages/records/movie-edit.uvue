@@ -312,7 +312,9 @@ async function remove() {
           wide-layout="bottom" :wide-width="480" @cancel="panel = ''" @confirm="finish">
           <text class="movie-discard-text" :class="themeClass('movie-discard-text')">离开后，本次修改不会保存。</text>
         </ConfirmationDialog>
-        <AdaptiveModal v-else-if="form && panel" :label="panelTitle" :content-key="panel" placement="bottom" :max-width="480"
+      </ModalMotion>
+      <ModalMotion>
+        <AdaptiveModal v-if="form && panel && panel !== 'discard'" :label="panelTitle" :content-key="panel" placement="bottom" :max-width="480"
           dense :busy="parsing" @close="panel = ''">
           <template #header>
             <view class="movie-sheet-header">

@@ -267,8 +267,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await configure(page, width, theme);
     const audit = evidence(page, info);
     await platformSetup(page, true);
-    await page.goto('/#/pages/admin/directory');
-    await page.getByRole('button', { name: title, exact: true }).click();
+    const category = kind === 'user-dict';
+    await page.goto(category ? '/#/pages/categories/directory?admin=1' : '/#/pages/admin/directory');
+    await page.getByRole('button', { name: category ? '运动分类' : title, exact: true }).click();
     await page.waitForLoadState('networkidle');
     await audit.shot('page');
     await safeEditors(page, audit);

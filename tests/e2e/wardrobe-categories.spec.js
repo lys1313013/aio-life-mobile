@@ -69,7 +69,7 @@ test('公共分类已有子项时锁定父级，新建时允许选中名为「�
 test('从管理菜单维护公共子分类，失败保留输入，慢刷新不覆盖新增', async ({page,apiMock}) => {
   const state = await setup(page, apiMock)
   state.fail = true
-  await page.goto('/#/pages/admin/directory')
+  await page.goto('/#/pages/categories/directory?admin=1')
   await button(page,'衣橱分类').click()
   await expect(page.getByText('模拟加载失败')).toBeVisible()
   state.fail = false

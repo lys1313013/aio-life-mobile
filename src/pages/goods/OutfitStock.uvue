@@ -101,7 +101,7 @@ function chooseCategory(index:number) {
 .outfit-stock { flex:1; min-height:0; min-width:0; border-radius:16px; padding:0 $space-inline; box-sizing:border-box; }
 .tools,.groups { @include o.line; height:$space-controlMin; flex-shrink:0; }
 .tools { gap:$space-inline; }
-.tool { @include o.press { @include button-background(transparent); } }
+.tool { @include button-background(transparent); @include o.press; }
 .stock-title { @include o.title; min-width:0; flex:1; }
 .tool-label { @include o.label; }
 .tabs { flex:1; min-width:0; }

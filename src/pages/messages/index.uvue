@@ -442,7 +442,9 @@ function sent(row: Message | null, recipient: UserBasicInfoVO) {
             <text v-if="actionError" class="chat-error" :class="themeClass('chat-error')" role="alert">{{ actionError }}</text>
           </view>
         </AdaptiveModal>
-        <ConfirmationDialog v-else-if="chatAction"
+      </ModalMotion>
+      <ModalMotion>
+        <ConfirmationDialog v-if="chatAction === 'delete-message' || chatAction === 'delete-conversation'"
           :label="chatAction === 'delete-message' ? '删除消息' : '删除当前会话'"
           :message="chatAction === 'delete-message' ? '删除这条消息？' : '删除「' + peer?.name + '」会话？'"
           :busy="actionBusy" :error="actionError" @cancel="closeChatAction" @confirm="confirmChatDelete">

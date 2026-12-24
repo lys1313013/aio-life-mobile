@@ -88,7 +88,7 @@ test('首页有其他请求未完成时查看支出明细，返回只续载未�
     const details = page.getByRole('region', { name: '支出明细', exact: true });
     await expect(details.getByRole('button', { name: '编辑支出：模拟支出明细', exact: true })).toBeVisible();
     const before = { ...requests };
-    await details.getByRole('button', { name: '返回', exact: true }).click();
+    await page.locator('.navigation-row').getByRole('button', { name: '返回', exact: true }).click();
     await expect(page).toHaveURL(/pages\/home\/index/);
     await expect.poll(() => requests.overview).toBe(2);
     await expect(card.locator('.calendar-total')).toHaveText('2,345.67');
@@ -122,7 +122,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) for
     await expect(details).toContainText('修改后的模拟备注');
     await expect(details.locator('.details-total')).toHaveText('100.00');
     const callsBeforeReturn = state.calls.length;
-    await details.getByRole('button', { name: '返回', exact: true }).click();
+    await page.locator('.navigation-row').getByRole('button', { name: '返回', exact: true }).click();
     await expect(page).toHaveURL(/pages\/home\/index/);
     await expect(card.locator('.calendar-total')).toHaveText('100.00');
     const overview = page.locator('[aria-label="收支首页卡片"]');
@@ -222,7 +222,7 @@ for (const kind of ['expense', 'income']) test(`首页${kind}删除须确认，�
   await expect(editor).toHaveCount(0);
   await expect(details).toContainText('暂无' + label + '记录');
   await expect(details.locator('.details-total')).toHaveText('0.00');
-  await details.getByRole('button', { name: '返回', exact: true }).click();
+  await page.locator('.navigation-row').getByRole('button', { name: '返回', exact: true }).click();
   await expect(page).toHaveURL(/pages\/home\/index/);
   await expect(card.locator('.calendar-total')).toHaveText('0.00');
   const overview = page.locator('[aria-label="收支首页卡片"]');

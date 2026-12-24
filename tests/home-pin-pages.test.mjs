@@ -119,6 +119,14 @@ test('目标保存或删除后，未完成的旧列表响应不得覆盖局部�
   const pending = page.load(); page.saved({ ...old, title: '新标题' }); resolve([old]); await pending;
   assert.equal(page.rows.value[0].title, '新标题');
   let finish; page.holdRead(new Promise(done => { finish = done; }));
-  const pendingDelete = page.load(); page.deleted(old.id); finish([old]); await pendingDelete;
+  const pendingDelete = page.load();
+  // 删除时列表仍在加载，页面会重新请求当前筛选结果。新请求不能复用删除前的快照。
+  let refresh;
+  page.holdRead(new Promise(done => { refresh = done; }));
+  page.deleted(old.id);
+  assert.deepEqual(page.rows.value, []);
+  finish([old]); await pendingDelete;
+  assert.deepEqual(page.rows.value, []);
+  refresh([]); await new Promise(done => setImmediate(done));
   assert.deepEqual(page.rows.value, []);
 });
