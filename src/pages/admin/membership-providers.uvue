@@ -122,7 +122,7 @@ onUnload(deactivate);
       <CategoryField required label="分类" v-model="form.category" :options="memberCategoryOptions" :disabled="saving" />
       <FormField label="图标" compact>
         <view class="provider-current-icon"><MembershipLogo :icon-key="form.iconKey" :category="form.category" :name="form.name" :size="28" /><text class="icon-label" :style="appTextColor()">当前图标</text></view>
-        <scroll-view scroll-y class="icon-scroll" :class="{ 'icon-scroll-compact': icons.length < 4 }">
+        <scroll-view scroll-y enhanced :show-scrollbar="false" class="icon-scroll" :class="{ 'icon-scroll-compact': icons.length < 4 }">
           <view class="icon-options">
             <button hover-class="none" role="button" tabindex="0" class="icon-option" :class="{ 'icon-selected': !form.iconKey }" aria-label="使用分类图标" :aria-pressed="!form.iconKey" :disabled="saving" @click="form.iconKey = null" @keydown.enter.prevent="form.iconKey = null" @keydown.space.prevent="form.iconKey = null"><MembershipLogo :category="form.category" :size="28" /><text class="icon-label" :style="appTextColor()">分类图标</text></button>
             <button hover-class="none" role="button" tabindex="0" v-for="icon in icons" :key="icon.key" class="icon-option" :class="{ 'icon-selected': form.iconKey === icon.key }" :aria-label="'选择' + icon.name + '图标'" :aria-pressed="form.iconKey === icon.key" :disabled="saving" @click="form.iconKey = icon.key" @keydown.enter.prevent="form.iconKey = icon.key" @keydown.space.prevent="form.iconKey = icon.key"><MembershipLogo :icon-key="icon.key" :category="form.category" :name="icon.name" :size="28" /><text class="icon-label" :style="appTextColor()">{{ icon.name }}</text></button>

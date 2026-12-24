@@ -6,7 +6,7 @@ for(const title of ['目标','待办'])for(const [width,theme] of [[390,'light']
 const metrics = await page.evaluate(() => {
   const root = document.querySelector('.records-page,.todo-page');
   const card = root.querySelector('.record-card,.task-card');
-  const nav = root.querySelector('.navigation-row');
+  const nav = root.closest('.mobile-page').querySelector('.navigation-row');
   const navButtons = [...nav.querySelectorAll('[role="button"]')];
   const toolbarButtons = [...root.querySelectorAll('.todo-page .ui-toolbar [role="button"]')];
   const filters = root.querySelector('.filters');

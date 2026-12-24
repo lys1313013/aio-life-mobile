@@ -49,6 +49,20 @@ async function signOut(page) {
   await expect(page.getByText('欢迎回来', { exact: true })).toBeVisible();
 }
 
+test('矮屏登录页隐藏滚动条，仍能滚到服务条款', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 568, height: 320 });
+  apiMock({});
+  await page.goto('/#/pages/login/index');
+  const scroll = page.locator('.login-scroll .uni-scroll-view[style]');
+  const terms = page.getByRole('button', { name: '服务条款', exact: true });
+  await expect(page.getByText('欢迎回来', { exact: true })).toBeInViewport();
+  await expect(scroll).toHaveCSS('scrollbar-width', 'none');
+  await scroll.hover();
+  await page.mouse.wheel(0, 600);
+  await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await expect(terms).toBeInViewport();
+});
+
 test('默认记住账号但不记住密码，登录退出和刷新后恢复账号', async ({ page }) => {
   await mockApi(page);
   await page.goto('/');

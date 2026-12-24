@@ -129,8 +129,8 @@ function open(row?: Item) {
 }
 </script>
 <template>
-  <MobilePage :refreshing="refreshing" hide-scrollbar :reserve-for-floating-action="needsFloatingActionInset(rows.length)" @refresh="pullRefresh" @reachbottom="load(true)">
-    <view class="ui-page-body">
+  <MobilePage :refreshing="refreshing" :reserve-for-floating-action="needsFloatingActionInset(rows.length)" @refresh="pullRefresh" @reachbottom="load(true)">
+    <template #header>
       <PageSearch v-model="searchDraft" v-model:open="searchOpen" title="生活用品" label="搜索生活用品" manual back clearable
         :actions-min-width="spacing.controlMin" :active="!!keyword" @back="uni.navigateBack()" @search="keyword = $event; load()">
         <template #trailing-actions>
@@ -138,6 +138,8 @@ function open(row?: Item) {
             :disabled="!loaded" @click="searchOpen = false; choosing = true" />
         </template>
       </PageSearch>
+    </template>
+    <view class="ui-page-body">
       <view v-if="activeFilters.length" class="ui-row ui-section filters">
         <button v-for="entry in activeFilters" :key="entry.name" hover-class="none" role="button"
           class="chip" :class="themeClass('chip')" :aria-label="'清除' + entry.name + '筛选'"

@@ -540,10 +540,12 @@ function openLink(url) {
 }
 </script>
 <template>
-  <MobilePage hide-scrollbar :scroll-locked="!!(connection.connected && snapshot)" :refreshing="syncing || loading" @refresh="connection.connected ? refresh() : initialize()"
-    ><view class="weread-page ui-page-body" :class="{ 'weread-page-dark': isDark }" @click="searchOpen = false"
-      ><PageSearch title="微信读书" back clearable :enabled="canSearch" :label="tab === '我的书架' ? '搜索书名或作者' : '搜索笔记'"
+  <MobilePage :scroll-locked="!!(connection.connected && snapshot)" :refreshing="syncing || loading" @refresh="connection.connected ? refresh() : initialize()">
+    <template #header>
+      <PageSearch title="微信读书" back clearable :enabled="canSearch" :label="tab === '我的书架' ? '搜索书名或作者' : '搜索笔记'"
         v-model="tabQuery" v-model:open="searchOpen" @layout="pager?.measure()" @back="uni.navigateBack()" />
+    </template>
+    <view class="weread-page ui-page-body" :class="{ 'weread-page-dark': isDark }" @click="searchOpen = false">
       <PageState class="weread-content" :content-key="String(contentRevision)" :loading="loading" :has-content="!!snapshot" :error="error" @retry="retry">
         <template #loading>
           <view v-if="loading && !snapshot" class="dashboard-placeholder" role="status" aria-label="正在加载微信读书">

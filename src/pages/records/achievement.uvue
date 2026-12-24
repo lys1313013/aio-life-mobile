@@ -104,14 +104,16 @@ function more() {
 </script>
 
 <template>
-  <MobilePage hide-scrollbar :refreshing="refreshing" @refresh="load(true)" @reachbottom="more">
-    <view class="ui-page-body">
+  <MobilePage :refreshing="refreshing" @refresh="load(true)" @reachbottom="more">
+    <template #header>
       <PageSearch v-model="query" back title="成就图鉴" label="搜索成就"
         :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
         <template #actions>
           <FilterTrigger navigation label="筛选成就" :active="activeFilter" :open="filtersOpen" @click="openFilters" />
         </template>
       </PageSearch>
+    </template>
+    <view class="ui-page-body">
       <PageState :retain-content="!!overview" :has-content="!!overview" :loading="!overview && loading" :error="overview ? '' : error"
         :empty="!!overview && !items.length" empty-text="暂无可展示的成就" @retry="load()">
         <template #loading>

@@ -134,12 +134,14 @@ function back() { uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/li
 
 <template>
   <MobilePage :refreshing="refreshing" :content-max-width="viewport.windowWidth" @refresh="refresh">
-    <PageHeader title="身体数据" back :content-max-width="viewport.windowWidth" :actions-min-width="spacing.controlMin" @back="back">
-      <template #actions>
-        <MobileButton navigation label="编辑身体数据" icon="lucide:square-pen" variant="ghost"
-          :disabled="!ready || loading || openingEditor" @click="edit()" />
-      </template>
-    </PageHeader>
+    <template #header>
+      <PageHeader title="身体数据" back :content-max-width="viewport.windowWidth" :actions-min-width="spacing.controlMin" @back="back">
+        <template #actions>
+          <MobileButton navigation label="编辑身体数据" icon="lucide:square-pen" variant="ghost"
+            :disabled="!ready || loading || openingEditor" @click="edit()" />
+        </template>
+      </PageHeader>
+    </template>
     <view class="ui-page-body body-content" :aria-busy="loading">
       <LoadingIndicator v-if="loading" floating label="正在读取身体数据" />
       <BodyMetrics v-if="!landscape" :profile="profile" :compact="compactColumns" :item-style="summaryItemStyle" :tile-height="metricTileHeight"

@@ -119,7 +119,11 @@ useDomainPage(
       refreshing = true;
       load();
     "
-    ><PageHeader title="CSDN" back @back="uni.navigateBack()" /><view
+  >
+    <template #header>
+      <PageHeader title="CSDN" back @back="uni.navigateBack()" />
+    </template>
+    <view
       class="body ui-page-body"
       :class="themeClass('body')"
       ><view class="actions ui-toolbar"

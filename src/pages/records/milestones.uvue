@@ -161,13 +161,15 @@ function applyFilters() {
 }
 </script>
 <template>
-  <MobilePage reserve-for-floating-action :refreshing="refreshing" @refresh="load(true)"
-    ><view class="event-page ui-page-body" :class="{ 'event-page-dark': isDark }"
-      ><PageHeader title="里程碑" back :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
+  <MobilePage reserve-for-floating-action :refreshing="refreshing" @refresh="load(true)">
+    <template #header>
+      <PageHeader title="里程碑" back :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
         <template #actions>
           <FilterTrigger navigation label="筛选里程碑" :open="filtersOpen" :active="hasFilters" @click="openFilters" />
         </template>
       </PageHeader>
+    </template>
+    <view class="event-page ui-page-body" :class="{ 'event-page-dark': isDark }">
       <FilterSheet :open="filtersOpen" :error="filterError" @close="filtersOpen = false"
         @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
         <CategoryField label="类型" v-model="filterDraft.type" :options="[defaultFilters.type, ...labels]" />

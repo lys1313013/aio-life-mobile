@@ -194,7 +194,7 @@ watch(network, net => {
             aria-label="搜索人物并定位" @confirm="results.length && choose(results[0].id)" />
           <MobileButton v-if="query" label="清空搜索" variant="ghost" icon="lucide:x" :icon-color="design.muted" @click="query = ''" />
         </view>
-        <scroll-view scroll-y direction="vertical" class="search-matches"
+        <scroll-view scroll-y direction="vertical" enhanced :show-scrollbar="false" class="search-matches"
           :style="{ height: Math.min(nav.searchMaxHeight, Math.max(1, Math.min(6, results.length)) * spacing.controlMin) + 'px' }">
           <button v-for="person in results" :key="person.id" class="search-match" role="button" hover-class="none"
             :aria-label="person.name" @click="choose(person.id)">

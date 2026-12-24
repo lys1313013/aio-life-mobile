@@ -44,7 +44,7 @@ function fixture(platform = 'mp-weixin') {
     return setup('components/PageHeader', {
       uni, ...guard, spacing: JSON.parse(read('styles/spacing.json')), useWindowResize() {}, useMenuPageTitle() {}, defineProps: () => ({}),
       defineEmits: () => name => { assert.equal(name, 'back'); back() },
-      refreshNativeTheme() {}, readNavigationCapsule() {},
+      refreshNativeTheme() {}, readNavigationCapsule() {}, inject: (_, fallback) => fallback,
     }, 'requestBack', platform)
   }
   return { uni, header, leaveRecordEditor, pages, calls, load, resetBackTap: guard.resetBackTap, advance(ms) { now += ms } }

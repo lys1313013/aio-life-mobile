@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useAppLayout } from '../services/app-layout.ts'
-import { computed, onMounted, provide } from 'vue';
+import { computed, onMounted, provide, ref } from 'vue';
 import { session } from '../services/session.ts';
 import { themeClass } from '../services/theme.ts';
 import { useRefreshTheme } from '../services/refresh-theme.ts';
@@ -9,8 +9,9 @@ import MobileButton from './MobileButton.uvue';
 import SecondaryUnlock from './SecondaryUnlock.uvue';
 provide('mobile-page-inset', true);
 const refreshIndicatorStyle = useRefreshTheme();
-const props = withDefaults(defineProps<{ fullBleed?: boolean; dragScrolling?: boolean; scrollTop?: number; refreshing?: boolean; requiresAuth?: boolean; scrollLocked?: boolean; hideScrollbar?: boolean; refreshDisabled?: boolean; paper?: boolean; contentMaxWidth?: number; reserveForFloatingAction?: boolean }>(), {
+const props = withDefaults(defineProps<{ fullBleed?: boolean; dragScrolling?: boolean; scrollTop?: number; refreshing?: boolean; requiresAuth?: boolean; scrollLocked?: boolean; showScrollbar?: boolean; refreshDisabled?: boolean; paper?: boolean; contentMaxWidth?: number; reserveForFloatingAction?: boolean }>(), {
   requiresAuth: true,
+  showScrollbar: false,
 });
 const display = useMenuPageDisplay();
 const pageVisible = computed(() => !props.requiresAuth || (display.ready.value && !display.locked.value && !display.bindingRequired.value));
@@ -23,6 +24,9 @@ const scrollEnabled = computed(() => {
 });
 // 原生 scroll-view 会把 undefined 转成 NaN 并中断渲染，未控制滚动位置时使用初始值。
 const nativeScrollTop = computed(() => Number.isFinite(props.scrollTop) ? props.scrollTop : 0);
+// 只向导航传递是否离开页顶，滚动距离不参与页面渲染。
+const scrolled = ref(nativeScrollTop.value > 0);
+provide('mobile-page-scrolled', scrolled);
 // 子组件页面生命周期不可靠；初次挂载检查，401由请求层统一处理。
 onMounted(() => {
   if (props.requiresAuth && session.initialized && !session.token)
@@ -41,6 +45,7 @@ const lowerThreshold = 50;
 let reachedHeight = 0;
 // #endif
 function onPageScroll(event) {
+  scrolled.value = event.detail.scrollTop > 0;
   emit('scroll', event);
   // #ifdef WEB
   // H5 会在 200ms 内忽略再次触底，快速滑过新的一页时按真实滚动范围判定。
@@ -63,7 +68,7 @@ function onScrollToLower() {
 </script>
 <template>
   <view class="mobile-page" :class="[themeClass('mobile-page'), { 'mobile-page-paper': paper }, themeClass({ 'mobile-page-paper': paper })]">
-    <!-- 微信下拉刷新会移动 scroll-view 内的固定元素，导航应与滚动区平级。 -->
+    <!-- 微信下拉刷新会移动 scroll-view 内的固定元素，PageHeader 和 PageSearch 均放在 header 插槽。 -->
     <slot v-if="pageVisible" name="header" />
     <view v-if="!pageVisible" class="mobile-page-locked">
       <MobileButton v-if="!display.loading.value" :label="display.bindingRequired.value ? '去绑定账号' : display.ready.value ? '解锁页面' : '重新加载菜单'" @click="retryPageAccess" />
@@ -76,16 +81,21 @@ function onScrollToLower() {
       @scroll="onPageScroll"
       :direction="scrollEnabled ? 'vertical' : 'none'"
       :scroll-y="scrollEnabled"
-      :show-scrollbar="!hideScrollbar"
-      :enhanced="hideScrollbar"
+      enhanced
+      :show-scrollbar="showScrollbar"
       :refresher-enabled="!scrollLocked && !refreshDisabled"
       :refresher-triggered="!!refreshing"
       :refresher-default-style="refreshIndicatorStyle"
+      refresher-background="transparent"
       @refresherrefresh="emit('refresh')"
       :lower-threshold="lowerThreshold"
       @scrolltolower="onScrollToLower"
-      ><view class="mobile-page-content ui-page-inset" :style="contentMaxWidth ? { maxWidth: contentMaxWidth + 'px' } : {}" :class="{ 'mobile-page-content-dragging': dragScrolling, 'mobile-page-content-with-floating-action': reserveForFloatingAction, 'floating-action-compact': reserveForFloatingAction && compactFloatingAction() }"><slot /></view
-    ></scroll-view>
+    >
+      <view class="mobile-page-content ui-page-inset" :style="contentMaxWidth ? { maxWidth: contentMaxWidth + 'px' } : {}"
+        :class="{ 'mobile-page-content-dragging': dragScrolling, 'mobile-page-content-with-floating-action': reserveForFloatingAction, 'floating-action-compact': reserveForFloatingAction && compactFloatingAction() }">
+        <slot />
+      </view>
+    </scroll-view>
     <slot v-if="pageVisible" name="fixed" />
     <SecondaryUnlock />
   </view>

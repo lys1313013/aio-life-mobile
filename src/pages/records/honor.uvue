@@ -115,14 +115,16 @@ function categoryName(item) {
 }
 </script>
 <template>
-  <MobilePage reserve-for-floating-action :refreshing="refreshing" @refresh="load(true)"
-    ><view class="honor-page ui-page-body" :class="{ 'honor-page-dark': isDark }"
-      ><PageSearch v-model="keyword" v-model:open="searchOpen" title="荣誉" label="搜索荣誉" back
+  <MobilePage reserve-for-floating-action :refreshing="refreshing" @refresh="load(true)">
+    <template #header>
+      <PageSearch v-model="keyword" v-model:open="searchOpen" title="荣誉" label="搜索荣誉" back
         :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
         <template #trailing-actions>
           <FilterTrigger navigation label="筛选荣誉" :open="filtersOpen" :active="hasFilters" @click="openFilters" />
         </template>
       </PageSearch>
+    </template>
+    <view class="honor-page ui-page-body" :class="{ 'honor-page-dark': isDark }">
       <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
         <CategoryField label="分类" v-model="filterDraft.category" :options="categories" empty-label="全部分类" />
         <FormField label="级别" kind="selector" v-model="filterDraft.level" :options="[defaultFilters.level, ...levelLabels]" />

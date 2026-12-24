@@ -229,9 +229,9 @@ async function cancel(item) {
 }
 </script>
 <template>
-  <MobilePage :refreshing="refreshing" @refresh="load(true)" @reachbottom="loadMore"
-    ><view class="feedback-page ui-page-body" :class="{ 'feedback-page-dark': isDark }"
-      ><PageHeader title="反馈中心" back :actions-min-width="spacing.controlMin * 2 + spacing.inline" @back="uni.navigateBack()">
+  <MobilePage :refreshing="refreshing" @refresh="load(true)" @reachbottom="loadMore">
+    <template #header>
+      <PageHeader title="反馈中心" back :actions-min-width="spacing.controlMin * 2 + spacing.inline" @back="uni.navigateBack()">
         <template #actions>
           <view class="ui-row">
             <MobileButton navigation label="提交反馈" icon="lucide:plus" variant="ghost" @click="open" />
@@ -239,6 +239,8 @@ async function cancel(item) {
           </view>
         </template>
       </PageHeader>
+    </template>
+    <view class="feedback-page ui-page-body" :class="{ 'feedback-page-dark': isDark }">
       <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="draftStatus = '全部状态'" @apply="applyFilters">
         <CategoryField label="状态" v-model="draftStatus" :options="['全部状态', ...statusLabels]" />
       </FilterSheet>

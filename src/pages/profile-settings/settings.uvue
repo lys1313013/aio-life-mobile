@@ -180,7 +180,7 @@ function back() {
 <template>
   <view class="tab-page" :class="themeClass('tab-page')">
     <PageHeader title="" back @back="!saving && !uploading && back()" />
-    <scroll-view scroll-y class="tab-scroll">
+    <scroll-view scroll-y enhanced :show-scrollbar="false" class="tab-scroll">
       <view class="tab-content ui-page-inset">
         <PageState :loading="loading" :has-content="ready" :content-key="session.token" :error="loadError" @retry="load">
           <template #loading>

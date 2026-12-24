@@ -12,7 +12,6 @@ const props = defineProps<{
   editing?: boolean;
   showTitle?: boolean;
   outlined?: boolean;
-  hideScrollbar?: boolean;
   ready: boolean;
   loading?: boolean;
   error?: string;
@@ -32,7 +31,7 @@ const emit = defineEmits(['back', 'retry']);
       :actions-min-width="$slots.headerActions ? spacing.controlMin * 2 : 0" @back="emit('back')">
       <template #actions><slot name="headerActions" /></template>
     </PageHeader>
-    <MobilePage refresh-disabled paper :hide-scrollbar="hideScrollbar">
+    <MobilePage refresh-disabled paper>
       <view class="ui-page-body">
         <PageState :loading="!!loading" :error="error || ''" :has-content="ready" @retry="emit('retry')">
           <template #loading>

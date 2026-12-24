@@ -187,7 +187,7 @@ const { compactFloatingAction } = useAppLayout()
     @change="change" @transition="transition" @animationfinish="finishGesture"
     @touchstart="touchStart" @touchmove="touchMove" @touchend="releaseGesture" @touchcancel="releaseGesture">
     <swiper-item v-for="(item, index) in items" :key="item.slotName ?? item.id ?? item.value ?? item.label ?? index" :item-id="item.slotName">
-      <scroll-view class="category-pager-scroll" direction="vertical" :scroll-y="true" :show-scrollbar="false"
+      <scroll-view class="category-pager-scroll" direction="vertical" :scroll-y="true" enhanced :show-scrollbar="false"
         :refresher-enabled="refreshEnabled && index === current && !disabled" :refresher-triggered="refreshing && index === current"
         :refresher-default-style="isDark ? 'white' : 'black'" @refresherrefresh="emit('refresh', index)" @scroll="index === current && emit('scroll')" @scrolltolower="index === current && emit('reachbottom', index)">
         <view class="category-pager-page" :class="{ 'category-pager-active': index === current, 'category-pager-page-with-floating-action': reserveFloatingAction(index), 'floating-action-compact': reserveFloatingAction(index) && compactFloatingAction() }" :aria-hidden="index !== current">

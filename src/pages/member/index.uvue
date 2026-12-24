@@ -158,8 +158,10 @@ function open(item = null) {
 </script>
 <template>
   <MobilePage class="subscription-canvas" :class="{ 'subscription-canvas-dark': isDark }" :scroll-locked="true" :refresh-disabled="true">
-    <view class="member-page ui-page-body" :class="{ 'member-page-dark': isDark }">
+    <template #header>
       <PageHeader title="订阅" :back="true" @back="uni.navigateBack()" />
+    </template>
+    <view class="member-page ui-page-body" :class="{ 'member-page-dark': isDark }">
       <PageState skeleton="metrics" :show-refresh-indicator="false" :loading="statsLoading" :error="statsError" :has-content="statsLoaded" @retry="loadStats">
         <template #loading>
           <view class="member-summary ui-section" aria-hidden="true">

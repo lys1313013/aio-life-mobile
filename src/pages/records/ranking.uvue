@@ -123,9 +123,11 @@ function openSource() {
 
 <template>
   <MobilePage full-bleed paper>
-    <PageHeader :title="completedView ? '豆瓣 Top250' : (read ? '阅读' : '观影')" back paper :actions-min-width="completedView ? 0 : 44" @back="back">
-      <template #actions><MobileButton navigation v-if="!completedView" label="定位到来源作品" icon="lucide:crosshair" variant="ghost" :disabled="anchorIndex < 0" @click="locate" /></template>
-    </PageHeader>
+    <template #header>
+      <PageHeader :title="completedView ? '豆瓣 Top250' : (read ? '阅读' : '观影')" back paper :actions-min-width="completedView ? 0 : 44" @back="back">
+        <template #actions><MobileButton navigation v-if="!completedView" label="定位到来源作品" icon="lucide:crosshair" variant="ghost" :disabled="anchorIndex < 0" @click="locate" /></template>
+      </PageHeader>
+    </template>
     <view class="ranking-body" :class="themeClass('ranking-body')">
       <view class="heading-row">
         <view class="heading-copy"><text class="heading" :class="inkClass">{{ heading }}</text><text v-if="!completedView" class="heading accent">Top 250</text></view>
@@ -143,7 +145,7 @@ function openSource() {
             <text class="label" :class="firstByRange[index] < 0 ? 'disabled' : activeRange === index ? 'accent' : inkClass">{{ start }}–{{ start + 49 }}</text>
           </button>
         </view>
-        <scroll-view class="feed" scroll-y direction="vertical" :scroll-top="scrollCommand" :refresher-enabled="true" :refresher-triggered="loading" @refresherrefresh="load" @scroll="top = $event.detail.scrollTop">
+        <scroll-view class="feed" scroll-y direction="vertical" enhanced :show-scrollbar="false" :scroll-top="scrollCommand" :refresher-enabled="true" :refresher-triggered="loading" @refresherrefresh="load" @scroll="top = $event.detail.scrollTop">
           <view v-if="!visible.length" class="notice"><text class="label" :class="inkClass">暂无符合条件的作品</text></view>
           <button role="button" v-for="(w, index) in visible" :key="w.workId" class="plain work" :class="{ focused: w.workId === workId, 'focused-dark': w.workId === workId && isDark }" :style="{ height: rowHeight + 'px' }" hover-class="none" :aria-label="'第' + w.rank + '名，' + w.title + (w.completed ? '，' + verb + (w.finishDate ? '，' + w.finishDate : '') : '')" @click="detail = w">
             <view class="cover">

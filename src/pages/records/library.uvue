@@ -524,7 +524,7 @@ async function submitImport() {
       </template>
     </PageSearch>
     <view class="library-scroll-region">
-      <MobilePage :hide-scrollbar="kind === 'read'" :reserve-for-floating-action="kind === 'read'" :scroll-locked="kind === 'movie'" :refreshing="kind === 'read' && readList.refreshing"
+      <MobilePage :reserve-for-floating-action="kind === 'read'" :scroll-locked="kind === 'movie'" :refreshing="kind === 'read' && readList.refreshing"
         @refresh="reload(true)" @reachbottom="loadMore"
       ><view class="library-page ui-page-body" :class="{ 'library-page-dark': isDark }">
       <template v-if="kind === 'movie'">

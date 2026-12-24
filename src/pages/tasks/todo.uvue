@@ -311,13 +311,15 @@ const formLabel = computed(() => panel.value === 'project' ? (projectDraft.value
 </script>
 <template>
   <MobilePage :scroll-locked="true" :refresh-disabled="true">
-    <view class="todo-page ui-page-body" @click="searchOpen = false">
+    <template #header>
       <PageSearch v-model="filters.keyword" v-model:open="searchOpen" :title="title" :local-title="selected !== 'all'" back clearable label="搜索任务"
         :actions-min-width="spacing.controlMin" @layout="pager?.measure()" @back="back">
         <template #trailing-actions>
           <FilterTrigger navigation label="筛选与排序" :open="panel === 'filter'" :active="filtering || filters.sort || filters.compact" @click="openFilters" />
         </template>
       </PageSearch>
+    </template>
+    <view class="todo-page ui-page-body" @click="searchOpen = false">
       <view v-if="showProjects" class="projects line ui-section" :class="themeClass('projects')">
         <HorizontalScroll class="project-scroll">
           <view class="strip ui-gap-sm">

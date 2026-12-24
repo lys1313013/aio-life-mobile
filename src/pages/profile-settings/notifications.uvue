@@ -283,7 +283,7 @@ function back() {
 <template>
   <view class="tab-page" :class="themeClass('tab-page')">
     <PageHeader title="消息通知" back @back="back" />
-    <MobilePage hide-scrollbar :refreshing="loading" @refresh="load">
+    <MobilePage :refreshing="loading" @refresh="load">
       <PageState :loading="loading" :error="error" :has-content="ready" @retry="load">
         <template #loading>
           <view class="ui-page-body ui-gap-section" role="status" aria-label="正在加载消息通知">

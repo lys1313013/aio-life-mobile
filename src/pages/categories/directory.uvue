@@ -91,7 +91,7 @@ function back() {
 <template>
   <view class="directory-page" :class="themeClass('directory-page')">
     <PageHeader :local-title="admin" :title="admin ? '分类管理（管理员）' : '分类管理'" back @back="back" />
-    <MobilePage hide-scrollbar :refreshing="refreshing" @refresh="load(true)">
+    <MobilePage :refreshing="refreshing" @refresh="load(true)">
       <PageState :loading="loading" :has-content="loaded" :error="error" :empty="!groups.length" empty-text="暂无可用分类" @retry="load()">
         <template #loading>
           <view class="directory-loading ui-gap-section" role="status" aria-label="正在加载分类入口">

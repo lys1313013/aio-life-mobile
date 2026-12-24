@@ -153,9 +153,11 @@ function open(item = null) {
 }
 </script>
 <template>
-  <MobilePage hide-scrollbar reserve-for-floating-action :refreshing="refreshing" @refresh="load(true)" @reachbottom="loadMore()"
-    ><view class="activity-page ui-page-body" :class="{ 'activity-page-dark': isDark }"
-      ><PageHeader title="活动" :back="true" @back="uni.navigateBack()" />
+  <MobilePage reserve-for-floating-action :refreshing="refreshing" @refresh="load(true)" @reachbottom="loadMore()">
+    <template #header>
+      <PageHeader title="活动" :back="true" @back="uni.navigateBack()" />
+    </template>
+    <view class="activity-page ui-page-body" :class="{ 'activity-page-dark': isDark }">
       <PageState skeleton="list" :loading="loading" :error="error" :has-content="loaded" :empty="!sortedRows.length" @retry="load()">
         <template #loading>
           <view class="activity-grid">

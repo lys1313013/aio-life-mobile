@@ -1,3 +1,4 @@
+const { expectPhoneConfirmation } = require('./support/confirmation');
 const { chooseCategory } = require('./support/category-field');
 const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures.js');
@@ -169,7 +170,8 @@ for (const width of [390, 768, 1440]) {
       await expect(toggle).toHaveAccessibleName(reverse);
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect(page.locator('.tab-page').last()).toHaveCSS('background-color', bg);
-      await expect(page.locator('.page-navigation').last()).toHaveCSS('background-color', bg);
+      const navigation = page.locator('.navigation-backdrop').last();
+      await expect(navigation).toHaveCSS('background-color', selected === '深色' ? 'rgba(17, 18, 21, 0.72)' : 'rgba(240, 242, 245, 0.72)');
       // 不离开页面连续往返：第二次必须原路倒放，不能换圆心再做一次展开。
       await toggle.click();
       const reverseSnapshot = selected === '深色' ? '::view-transition-new(root)' : '::view-transition-old(root)';
@@ -188,6 +190,8 @@ for (const width of [390, 768, 1440]) {
       await page.screenshot({ path: `test-results/profile-manual-${width}-${system}.png`, fullPage: true });
       await page.locator('.profile-intro').click();
       await expect(page.locator('[aria-label="昵称"] input')).toHaveValue('测试用户');
+      await waitForMotion(page);
+      await expect(page.locator('.settings-card').locator('[aria-label="签名"] textarea')).toHaveCSS('scrollbar-width', 'none');
       await expect(page.locator('.tab-page').last()).toHaveCSS('background-color', bg);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: `test-results/settings-${width}-${system}.png`, fullPage: true });
@@ -253,6 +257,7 @@ test('基本设置保存失败保留表单，重试保存并更新我的资料',
 });
 
 test('绑定加载失败重试、新增失败重试、编辑留空保留凭证、确认解绑失败重试', async ({ page, waitForGetFailure }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   const state = await setup(page); state.failList = true;
   await page.getByRole('button', { name: '账号与安全', exact: true }).click();
   await expect(page.locator('.account-value').first()).toHaveText('fixture');
@@ -299,6 +304,7 @@ test('绑定加载失败重试、新增失败重试、编辑留空保留凭证�
   const confirm = dialog.getByRole('button', { name: '确定', exact: true });
   const deletes = () => state.writes.filter(item => item.method === 'DELETE');
   await unbind.click();
+  await expectPhoneConfirmation(dialog);
   await expect(dialog).toContainText('GitHub（changed-github）');
   await cancel.click();
   await expect(dialog).toBeHidden();

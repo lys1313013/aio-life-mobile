@@ -193,7 +193,11 @@ const labels: Record<string, string> = { EASY: '简单', MEDIUM: '中等', HARD:
       refreshing = true;
       load();
     "
-    ><PageHeader title="LeetCode" back @back="uni.navigateBack()" /><view
+  >
+    <template #header>
+      <PageHeader title="LeetCode" back @back="uni.navigateBack()" />
+    </template>
+    <view
       class="body ui-page-body"
       :class="themeClass('body')"
       ><view class="actions ui-toolbar"

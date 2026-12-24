@@ -58,7 +58,7 @@ onUnmounted(invalidate);
   <view class="university-field">
     <FormField compact :label="label" :model-value="school" :disabled="disabled"
       placeholder="搜索高校或填写名称" @update:model-value="change" />
-    <scroll-view v-if="options.length && !disabled" scroll-y class="university-options"
+    <scroll-view v-if="options.length && !disabled" scroll-y enhanced :show-scrollbar="false" class="university-options"
       :class="themeClass('university-options')">
       <button v-for="option in options" :key="option.id ?? ''" class="university-option"
         :class="themeClass('university-option')" role="button" hover-class="none"

@@ -2,7 +2,7 @@
 import { allowBackTap } from '../services/page-back.ts'
 import { useWindowResize } from '../services/window-resize.ts'
 useWindowResize(updateLayout)
-import { computed, onMounted, ref, type PropType } from 'vue'
+import { computed, inject, onMounted, ref, type PropType } from 'vue'
 import AppIcon from './AppIcon.uvue'
 import LoadingIndicator from './LoadingIndicator.uvue'
 import { useMenuPageTitle } from '../services/menu-access.ts'
@@ -24,6 +24,8 @@ const props = defineProps({
   paper: { type: Boolean, default: false },
   appearance: { type: String as PropType<ThemeAppearance> },
 })
+// 独立导航也保留下沿渐变。MobilePage 在页顶和下拉刷新时让背景完全透明。
+const scrolled = inject('mobile-page-scrolled', ref(true))
 const menuTitle = useMenuPageTitle()
 const displayTitle = computed(() => !props.localTitle && props.title ? menuTitle.value || props.title : props.title)
 onMounted(refreshNativeTheme)
@@ -57,7 +59,9 @@ onMounted(() => {
 <template>
   <!-- 保留导航高度，固定定位后不遮住首屏内容。 -->
   <view class="navigation-placeholder" :class="{ 'navigation-placeholder-animated': $slots.extension }" :style="{ height: statusBarHeight + headerHeight + (extensionOpen ? spacing.controlMin + spacing.inline : 0) + 'px' }">
-  <view v-if="navigationHeight > 0" class="page-navigation" :style="{ paddingTop: statusBarHeight + 'px' }" :class="[themeClass('page-navigation', appearance), { 'page-navigation-paper': paper }, themeClass({ 'page-navigation-paper': paper }, appearance)]">
+  <view v-if="navigationHeight > 0" class="page-navigation" :style="{ paddingTop: statusBarHeight + 'px' }">
+    <view aria-hidden="true" class="navigation-backdrop"
+      :class="[{ 'navigation-paper': paper, 'navigation-backdrop-clear': !scrolled }, themeClass('navigation-backdrop', appearance)]" />
     <view class="navigation-row" :style="{ height: navigationHeight + 'px', paddingLeft: layout.leftInset + 'px', paddingRight: rightInset + 'px' }">
       <button
         v-if="back"
@@ -91,24 +95,68 @@ onMounted(() => {
 
 .navigation-placeholder {
   flex-shrink: 0;
+  overflow: visible;
 }
 .navigation-placeholder-animated { transition: height 200ms ease-out; }
-/* #ifdef WEB */
-@media (prefers-reduced-motion: reduce) {
-  .navigation-placeholder-animated { transition: none; }
-}
-/* #endif */
 .page-navigation {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
   z-index: 100;
-  background-color: $theme-page-light;
-  /* #ifdef APP-ANDROID */
-  transition: background-color 800ms ease-in;
-  /* #endif */
+  overflow: visible;
 }
+
+// 只模糊背景，导航内的选择器、弹窗仍以视口为定位参照。
+.navigation-backdrop {
+  position: absolute;
+  pointer-events: none;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: -$space-page;
+  transition: opacity 160ms ease-out;
+}
+.navigation-backdrop-clear { opacity: 0; }
+@mixin navigation-palette {
+  .navigation-backdrop { @content($theme-page-light); }
+  .navigation-paper { @content($theme-surface-light); }
+  .navigation-backdrop-dark { @content($theme-page-dark); }
+}
+@include navigation-palette using ($color) {
+  // 不支持背景模糊时，仍从接近实色的导航平滑过渡至正文。
+  background-image: linear-gradient(to top, rgba($color, 0), rgba($color, .94) $space-page, $color);
+}
+/* #ifdef WEB || MP-WEIXIN */
+@media (prefers-reduced-motion: reduce) {
+  .navigation-placeholder-animated, .navigation-backdrop { transition: none; }
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and ((mask-image: linear-gradient(black, transparent)) or (-webkit-mask-image: linear-gradient(black, transparent))) {
+  .navigation-backdrop {
+    background-image: none;
+    /* autoprefixer: ignore next */
+    -webkit-backdrop-filter: blur($space-page);
+    backdrop-filter: blur($space-page);
+    -webkit-mask-image: linear-gradient(to top, transparent, black $space-page);
+    mask-image: linear-gradient(to top, transparent, black $space-page);
+  }
+  @include navigation-palette using ($color) { background-color: rgba($color, .72); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .navigation-backdrop {
+    bottom: 0;
+    opacity: 1;
+    background-image: none;
+    /* autoprefixer: ignore next */
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  @include navigation-palette using ($color) { background-color: $color; }
+}
+/* #endif */
+
 .navigation-row {
   display: flex;
   flex-direction: row;
@@ -172,11 +220,6 @@ onMounted(() => {
   justify-content: center;
 }
 
-  .page-navigation-dark {
-    background-color: $theme-page-dark;
-  }
-  .page-navigation-paper { background-color: $theme-surface-light; }
-  .page-navigation-paper-dark { background-color: $theme-page-dark; }
   .navigation-title-dark {
     color: $theme-navigation-dark;
   }

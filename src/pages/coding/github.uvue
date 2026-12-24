@@ -219,7 +219,11 @@ useDomainPage(
       refreshing = true;
       load();
     "
-    ><PageHeader title="GitHub" back @back="uni.navigateBack()" /><view
+  >
+    <template #header>
+      <PageHeader title="GitHub" back @back="uni.navigateBack()" />
+    </template>
+    <view
       class="body ui-page-body"
       :class="themeClass('body')"
       ><view class="actions ui-toolbar"

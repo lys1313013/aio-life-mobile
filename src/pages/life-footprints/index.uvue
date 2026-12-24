@@ -309,7 +309,7 @@ function edit(record?: Footprint) {
           <text v-else class="cluster-title" :class="themeClass('ink')" :max-lines="1">{{ filter?.title }} · {{ visibleRecords.length }} 条</text>
           <MobileButton label="显示全部" variant="ghost" @click="clearFilter" />
         </view>
-        <scroll-view class="footprint-scroll" :scroll-y="!editChoices.length" direction="vertical" :scroll-into-view="scrollTarget"
+        <scroll-view class="footprint-scroll" :scroll-y="!editChoices.length" direction="vertical" enhanced :show-scrollbar="false" :scroll-into-view="scrollTarget"
           :refresher-enabled="!editChoices.length" :refresher-triggered="refreshing" :refresher-default-style="refreshTheme"
           @refresherrefresh="refresh">
           <view id="timeline-start" class="ui-page-inset feed-body">

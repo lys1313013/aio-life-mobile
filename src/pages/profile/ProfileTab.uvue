@@ -283,6 +283,8 @@ async function loadUnread() {
     </PageHeader>
     <scroll-view
       scroll-y
+      enhanced
+      :show-scrollbar="false"
       class="tab-scroll ui-tab-scroll"
       :scroll-top="layer.preview ? profileScrollTop : 0"
       @scroll="!layer.preview && scrollProfile($event)"

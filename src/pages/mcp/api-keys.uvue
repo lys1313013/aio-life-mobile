@@ -136,18 +136,20 @@ function closeGeneratedKey() {
 
 <template>
   <MobilePage :refreshing="loading" :refresh-disabled="saving" @refresh="load">
-    <PageHeader title="API Key 管理" back @back="back">
-      <text class="key-heading" :class="themeClass('key-heading')"
-        >{{ menuTitle || 'API Key 管理' }}</text
-      >
-      <MobileButton prevent-repeat navigation
-        label="创建 API Key"
-        icon="lucide:plus"
-        variant="ghost"
-        :disabled="!ready"
-        @click="edit()"
-      />
-    </PageHeader>
+    <template #header>
+      <PageHeader title="API Key 管理" back @back="back">
+        <text class="key-heading" :class="themeClass('key-heading')"
+          >{{ menuTitle || 'API Key 管理' }}</text
+        >
+        <MobileButton prevent-repeat navigation
+          label="创建 API Key"
+          icon="lucide:plus"
+          variant="ghost"
+          :disabled="!ready"
+          @click="edit()"
+        />
+      </PageHeader>
+    </template>
     <view class="ui-page-body">
       <PageState
         skeleton="list"

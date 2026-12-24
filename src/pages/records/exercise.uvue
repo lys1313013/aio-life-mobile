@@ -378,13 +378,15 @@ function toggleSelection() {
 }
 </script>
 <template>
-  <MobilePage hide-scrollbar reserve-for-floating-action :refreshing="refreshing" :scroll-locked="!!form || !!calendarDay || chartPickerOpen" @refresh="refresh" @reachbottom="revealMore()" @scroll="swipedId = ''"
-    ><view class="exercise-page ui-page-body" :class="{ 'exercise-page-dark': isDark }"
-      ><PageHeader title="运动记录" back :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
+  <MobilePage reserve-for-floating-action :refreshing="refreshing" :scroll-locked="!!form || !!calendarDay || chartPickerOpen" @refresh="refresh" @reachbottom="revealMore()" @scroll="swipedId = ''">
+    <template #header>
+      <PageHeader title="运动记录" back :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
         <template #actions>
           <FilterTrigger navigation label="筛选运动记录" :open="filtersOpen" :active="hasFilters" @click="openFilters" />
         </template>
       </PageHeader>
+    </template>
+    <view class="exercise-page ui-page-body" :class="{ 'exercise-page-dark': isDark }">
       <FilterSheet :open="filtersOpen" :error="filterError" @close="filtersOpen = false"
         @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
         <CategoryField label="运动类型" display-label="类型" v-model="filterDraft.type" empty-label="全部类型" :options="enabledTypes" />

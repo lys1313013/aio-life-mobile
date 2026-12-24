@@ -435,9 +435,9 @@ function open(item = null) {
 }
 </script>
 <template>
-  <MobilePage :scroll-locked="true" :refresh-disabled="true"
-    ><view class="goods-page ui-page-body" :class="{ 'goods-page-dark': isDark }" @click="searchOpen = false"
-      ><PageSearch title="设备" back label="搜索设备" v-model="keyword" v-model:open="searchOpen"
+  <MobilePage :scroll-locked="true" :refresh-disabled="true">
+    <template #header>
+      <PageSearch title="设备" back label="搜索设备" v-model="keyword" v-model:open="searchOpen"
         :actions-min-width="spacing.controlMin" @dismiss="keyword = ''" @layout="updatePagerHeight" @back="uni.navigateBack()">
         <template #actions>
           <LoadingIndicator v-if="loaded && loading && !refreshing" compact class="device-update-progress" label="正在更新设备" />
@@ -447,6 +447,8 @@ function open(item = null) {
           <FilterTrigger navigation label="筛选设备" :open="filtersOpen" :active="hasFilters" @click="openFilters" />
         </template>
       </PageSearch>
+    </template>
+    <view class="goods-page ui-page-body" :class="{ 'goods-page-dark': isDark }" @click="searchOpen = false">
       <CategoryTabs v-if="availableTypes.length" class="device-type-scroll ui-section" center-active :items="typeTabs" :current="activePage"
         variant="underline" label="设备类型筛选" id-prefix="device-type" item-class="device-type-tab" @change="pageChanged" />
       <CategoryPager ref="pager" class="device-pager" track-swipe-end :disabled="!!preview" :items="devicePages"

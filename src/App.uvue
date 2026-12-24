@@ -166,6 +166,10 @@ onHide(invalidateUnlocks)
 // H5 Vapor 的单行和多行输入外层默认跟随系统配色。清除默认底色，保留字段自己的主题样式。
 :global(:has(> .uni-input-wrapper)),
 :global(:has(> .uni-textarea-wrapper)) { background-color: transparent; }
+// H5 控件内部单独滚动，页面 scroll-view 的设置不会传入。
+:global(.uni-textarea-textarea), :global(.uni-picker-select), :global(.uni-modal__bd) { scrollbar-width: none; }
+:global(.uni-textarea-textarea::-webkit-scrollbar), :global(.uni-picker-select::-webkit-scrollbar),
+:global(.uni-modal__bd::-webkit-scrollbar) { display: none; }
 // 页面进退与主题切换分别管理快照，返回时旧页面位于上层向右退场。
 :global(.aio-page-motion::view-transition-old(root)),
 :global(.aio-page-motion::view-transition-new(root)) { animation: none; mix-blend-mode: normal; }

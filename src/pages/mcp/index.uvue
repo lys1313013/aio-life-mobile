@@ -193,12 +193,14 @@ function back() {
 </script>
 
 <template>
-  <MobilePage scroll-locked refresh-disabled hide-scrollbar>
-    <PageSearch
-      v-model="keyword" v-model:open="searchOpen"
-      title="MCP 工具" label="搜索工具" back clearable
-      @layout="pager?.measure()" @back="back"
-    />
+  <MobilePage scroll-locked refresh-disabled>
+    <template #header>
+      <PageSearch
+        v-model="keyword" v-model:open="searchOpen"
+        title="MCP 工具" label="搜索工具" back clearable
+        @layout="pager?.measure()" @back="back"
+      />
+    </template>
     <view class="ui-page-body" @click="searchOpen = false">
       <view class="connection" :class="themeClass('surface')">
         <button

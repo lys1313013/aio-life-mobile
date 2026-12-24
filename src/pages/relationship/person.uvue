@@ -314,7 +314,9 @@ function relationRemoved() {
 
 <template>
   <MobilePage :refreshing="refreshing" @refresh="refresh">
-    <PageHeader title="人物详情" back @back="back" />
+    <template #header>
+      <PageHeader title="人物详情" back @back="back" />
+    </template>
     <view class="ui-page-body">
       <PageState skeleton="form" :loading="loading" :has-content="!!person" :error="error" @retry="load()">
         <template #loading>
