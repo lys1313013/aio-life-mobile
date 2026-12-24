@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 
 // Vapor's native bundler does not convert these CommonJS browser entries.
 // Convert only at build time; keep the locked dependencies and their licenses.
-const entries = { jszip: ['default'], 'gm-crypto': ['SM4'] };
+const entries = { jszip: ['default'] };
 
 export function appVendors() {
   const modules = new Map();

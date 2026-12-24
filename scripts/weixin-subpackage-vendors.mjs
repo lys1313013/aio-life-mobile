@@ -149,7 +149,7 @@ export function weixinSubpackageVendors() {
             if (entry && from !== entry.packageRoot) this.error(`分包依赖泄漏：${entry.source} -> ${chunk.fileName}`);
             // Detect alternate paths bypassing the scoped entry, e.g. xlsx/xlsx.mjs.
             const npmPath = slash(id).split('/node_modules/').at(-1);
-            if (!from && /^(xlsx|jszip|gm-crypto|echarts|zrender)(\/|$)/.test(npmPath)) {
+            if (!from && /^(xlsx|jszip|@noble\/ciphers|@noble\/hashes\/argon2|echarts|zrender)(\/|$)/.test(npmPath)) {
               this.error(`重量依赖进入主包：${npmPath} -> ${chunk.fileName}`);
             }
           }

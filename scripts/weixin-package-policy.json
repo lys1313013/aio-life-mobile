@@ -37,13 +37,13 @@
       "roots": ["pages/finance"],
       "exports": ["default"]
     },
-    "gm-crypto": {
+    "@noble/ciphers/aes": {
       "roots": ["pages/vault"],
-      "exports": ["SM4"]
+      "exports": ["gcm"]
     },
-    "@noble/hashes/pbkdf2": {
+    "@noble/hashes/argon2": {
       "roots": ["pages/vault"],
-      "exports": ["pbkdf2Async"]
+      "exports": ["argon2idAsync"]
     }
   }
 }

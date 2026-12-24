@@ -1,0 +1,7 @@
+{
+  "id": "aio-theme-reveal",
+  "displayName": "AIO 主题切换",
+  "version": "1.0.0",
+  "description": "对当前 iOS 窗口执行双向圆形主题切换",
+  "uni_modules": {}
+}

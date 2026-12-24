@@ -24,10 +24,14 @@ import { useClipboardCopy } from '../../services/use-clipboard-copy.ts';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import { request } from '../../services/api.ts';
+import type { VaultKeyVO } from '../../services/api-payload.ts';
 import { secondaryLock } from '../../services/secondary-lock.ts';
 import { session, restoreSession } from '../../services/session.ts';
 import { isDark, themeClass } from '../../services/theme.ts';
 import {
+  createVault,
+  isVaultKey,
+  unlockVault,
   encryptSecret,
   decryptSecret,
   newSalt,
@@ -37,6 +41,7 @@ const modalMotion0 = ref<{ close: () => void } | null>(null);
 const modalMotion1 = ref<{ close: () => void } | null>(null);
 const searchOpen = ref(false);
 
+const vault = ref<{ ownerId: string; wrappedKey: string | null } | null>(null);
 const rows = ref<any[]>([]),
   query = ref(''),
   category = ref(''),
@@ -94,9 +99,8 @@ const filtered = computed(() =>
       (x) =>
         (!category.value || x.category === category.value) &&
         (!query.value ||
-          ((x.title || '') + ' ' + (x.website || ''))
-            .toLowerCase()
-            .includes(query.value.toLowerCase())),
+          [x.title, x.website, x.username].some(value =>
+            (value || '').toLowerCase().includes(query.value.trim().toLowerCase()))),
     )
     .sort((a, b) => Number(b.favorite) - Number(a.favorite)),
 );
@@ -112,6 +116,7 @@ watch(
     version++;
     lock();
     rows.value = [];
+    vault.value = null;
     query.value = '';
     category.value = '';
     ready.value = false;
@@ -164,9 +169,16 @@ async function load() {
   loading.value = true;
   error.value = '';
   try {
-    const list = await request('/password/list');
+    const [list, state] = await Promise.all([
+      request('/password/list'), request<VaultKeyVO>('/password/key'),
+    ]);
     if (!Array.isArray(list)) throw new Error('密码库数据异常');
+    if (!state?.ownerId || (state.wrappedKey === null ? list.length > 0 : !isVaultKey(state.wrappedKey))) {
+      throw new Error('密码库密钥状态异常');
+    }
     if (!active || v !== version || token !== session.token) return;
+    if (vault.value?.wrappedKey !== state.wrappedKey && master.value) lock();
+    vault.value = { ownerId: state.ownerId, wrappedKey: state.wrappedKey };
     rows.value = list;
     ready.value = true;
   } catch (e) {
@@ -176,6 +188,7 @@ async function load() {
   }
 }
 function askUnlock(action = null) {
+  if (!vault.value || !ready.value) return;
   pendingAction = typeof action === 'function' ? action : null;
   password.value = '';
   confirm.value = '';
@@ -191,13 +204,23 @@ async function unlock() {
     key = password.value;
   try {
     if (missingRequired('vaultUnlock', { password: key }, 'password')) throw new Error('请输入主密码');
-    if (!rows.value.length && (key.length < 6 || key !== confirm.value))
-      throw new Error('主密码至少6位，且两次输入一致');
-    if (rows.value.length)
-      await decryptSecret(rows.value[0].password, key, rows.value[0].salt);
-    // 卡片只展示元数据；解锁只验证一次，避免微信端逐字段派生全库密钥。
-    if (!active || v !== version || token !== session.token) return;
-    master.value = key;
+    const state = vault.value;
+    if (!state) throw new Error('请刷新密码库');
+    const current = () => active && v === version && token === session.token && unlocking.value;
+    let dataKey;
+    if (state.wrappedKey) {
+      dataKey = await unlockVault(key, state.ownerId, state.wrappedKey);
+    } else {
+      if (key.length < 12 || key !== confirm.value) throw new Error('主密码至少 12 位，且两次输入一致');
+      const created = await createVault(key, state.ownerId);
+      if (!current()) return;
+      await request('/password/key', 'PUT', { wrappedKey: created.wrappedKey });
+      if (!current()) return;
+      state.wrappedKey = created.wrappedKey;
+      dataKey = created.dataKey;
+    }
+    if (!current()) return;
+    master.value = dataKey;
     password.value = '';
     confirm.value = '';
     unlocking.value = false;
@@ -210,7 +233,7 @@ async function unlock() {
     }
   } catch (e) {
     if (active && v === version)
-      formError.value = rows.value.length ? '主密码不正确或记录无法解密' : e.message;
+      formError.value = vault.value?.wrappedKey ? '主密码不正确或记录无法解密' : e.message;
   } finally {
     saving.value = false;
   }
@@ -239,7 +262,7 @@ async function loadDetail() {
     try {
       const password = await decryptSecret(full.password, key, full.salt);
       if (revision !== detailVersion) return;
-      const remark = full.remark ? await decryptSecret(full.remark, key, full.salt) : '';
+      const remark = full.remark ? await decryptSecret(full.remark, key, full.salt, 'remark') : '';
       if (revision === detailVersion) form.value = { ...full, password, remark };
     } catch {
       throw new Error('这条记录无法解密，请检查主密码');
@@ -289,11 +312,11 @@ async function save() {
       category: form.value.category || null,
       username: form.value.username || null,
       password: await encryptSecret(form.value.password, key, salt),
-      remark: form.value.remark ? await encryptSecret(form.value.remark, key, salt) : null,
+      remark: form.value.remark ? await encryptSecret(form.value.remark, key, salt, 'remark') : null,
       favorite: !!form.value.favorite,
       salt,
     };
-    if (!active || token !== session.token || v !== version) return;
+    if (!active || token !== session.token || v !== version || key !== master.value || !editing.value) return;
     await request(
       '/password' + (form.value.id ? '/' + encodeURIComponent(form.value.id) : ''),
       form.value.id ? 'PUT' : 'POST',
@@ -363,7 +386,7 @@ function back() {
 </script>
 <template>
   <view class="tab-page" :class="themeClass('tab-page')">
-    <PageSearch title="密码管理" label="搜索标题或网站" v-model="query" v-model:open="searchOpen"
+    <PageSearch title="密码管理" label="搜索标题、网站或账号" v-model="query" v-model:open="searchOpen"
       back clearable :content-min-width="typography.roles.title.size * 4" :actions-min-width="spacing.controlMin" @back="back">
       <template #trailing-actions>
         <MobileButton navigation
@@ -434,9 +457,9 @@ function back() {
       label="解锁密码库"
       :busy="saving"
       :max-width="440"
-      @close="unlocking = false"
-      ><FormField :required="isRequired('vaultUnlock', 'password')" label="主密码" kind="password" :disabled="saving" v-model="password" /><FormField :required="isRequired('vaultUnlock', 'confirm', { initialized: rows.length > 0 })"
-        v-if="!rows.length"
+      @close="lock"
+      ><FormField :required="isRequired('vaultUnlock', 'password')" label="主密码" kind="password" :disabled="saving" v-model="password" /><FormField :required="isRequired('vaultUnlock', 'confirm', { initialized: !!vault?.wrappedKey })"
+        v-if="!vault?.wrappedKey"
         label="确认主密码"
         kind="password"
         :disabled="saving"

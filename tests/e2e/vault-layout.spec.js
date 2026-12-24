@@ -5,7 +5,7 @@ const { stableBox } = require('./support/geometry.js');
 
 const fixtureRows = [
   { id:'9223372036854775807',title:'DeepSeek',category:'学习',favorite:true },
-  { id:'9223372036854775806',title:'GitHub api token',website:'https://code.example.test',category:'学习',favorite:false },
+  { id:'9223372036854775806',title:'GitHub api token',username:'fixture-user@sample.test',website:'https://code.example.test',category:'学习',favorite:false },
   { id:'9223372036854775805',title:'Google',category:'其他',favorite:false },
   { id:'9223372036854775804',title:'bandizip',category:'生活',favorite:false },
   { id:'9223372036854775803',title:'阿里云 ACR 固定密码 / 一个需要完整换行展示的很长的模拟标题',category:'工作',favorite:false },
@@ -20,6 +20,7 @@ async function setup(page, theme) {
     let data=dashboardFixture(path);
     if(path==='/api/auth/login')data={accessToken:'vault-layout-fixture'};
     if(path==='/api/user/info')data={id:'9007199254740993',nickname:'密码卡片模拟用户'};
+    if(path==='/api/password/key')data={ownerId:'9007199254740993',wrappedKey:'k1.'+'a'.repeat(64)+'.'+'b'.repeat(120)};
     if(path==='/api/password/list') {
       if(state.hold)await state.hold;
       if(state.error)return route.fulfill({json:{code:1,message:'模拟读取失败'}});
@@ -94,7 +95,7 @@ for(const width of [390,820,1280])for(const theme of ['light','dark']){
     await expect(page.getByRole('status',{name:'正在更新内容',exact:true})).toHaveCount(0);
     const header = page.locator('.page-navigation');
     const openSearch = header.getByRole('button', { name: '展开搜索', exact: true });
-    const search = header.getByRole('searchbox', { name: '搜索标题或网站', exact: true });
+    const search = header.getByRole('searchbox', { name: '搜索标题、网站或账号', exact: true });
     await expect(search).toBeHidden();
     await expect(header.getByRole('button', { name: '筛选密码', exact: true })).toHaveCount(0);
     await expect(header.getByRole('button', { name: '解锁', exact: true })).toBeVisible();
@@ -104,6 +105,10 @@ for(const width of [390,820,1280])for(const theme of ['light','dark']){
     await allShortcut.click();
     await expect(cards).toHaveCount(6);
     await openSearch.click();
+    await search.fill('USER@Sample');
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText('GitHub api token');
+    await expect(page.getByRole('dialog',{name:'解锁密码库'})).toHaveCount(0);
     await search.fill('GitHub');
     await expect(cards).toHaveCount(1);
     await expect(cards).toContainText('GitHub api token');

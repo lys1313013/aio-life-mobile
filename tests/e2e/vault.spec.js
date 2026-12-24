@@ -1,17 +1,12 @@
 const { test, expect } = require('./support/test');
 const { waitForMotion } = require('./support/motion');
 const { dashboardFixture } = require('./fixtures.js');
-const { pbkdf2Sync } = require('node:crypto');
-const { SM4 } = require('gm-crypto');
-const salt='02'.repeat(32),master='fixture-master';
-const key=pbkdf2Sync(master,Buffer.from(salt,'hex'),100000,16,'sha256').toString('hex');
-const options={mode:'GCM',iv:salt.slice(0,16),inputEncoding:'utf8',outputEncoding:'hex'};
-const encrypt=value=>SM4.encrypt(value,key,options);
-const decrypt=value=>SM4.decrypt(value,key,{...options,inputEncoding:'hex',outputEncoding:'utf8'});
+const master='fixture-master';
+const { salt, encrypt, decrypt, state } = require('./fixtures-vault').fixtureVault(master,'9007199254740993');
 for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) test(`密码库解锁、编辑失败保留、账号明文提交、离页重新锁定 ${width} ${theme}`,async({page},info)=>{
  await page.setViewportSize({width,height:844});
  await page.emulateMedia({colorScheme:theme});
- let row={id:'9223372036854775807',title:'模拟密码',website:'https://example.test',category:'工作',username:'fixture-user',password:encrypt('fixture-secret'),remark:encrypt('fixture-remark'),salt,favorite:false};
+ let row={id:'9223372036854775807',title:'模拟密码',website:'https://example.test',category:'工作',username:'fixture-user',password:encrypt('fixture-secret'),remark:encrypt('fixture-remark','remark'),salt,favorite:false};
  const writes=[];
  let fail=true,deleted=false,detailReads=0,listReads=0;
  let releaseDetail;
@@ -24,6 +19,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) tes
   const path=new URL(route.request().url()).pathname,method=route.request().method();let data=dashboardFixture(path);
   if(path==='/api/auth/login')data={accessToken:'vault-fixture'};
   if(path==='/api/user/info')data={id:'9007199254740993',nickname:'密码库测试'};
+  if(path==='/api/password/key')data=state;
   if(path==='/api/password/list'){listReads++;data=deleted?[]:[row];}
   if(path==='/api/password/'+row.id){
    data=row;
