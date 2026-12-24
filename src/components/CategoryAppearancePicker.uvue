@@ -17,7 +17,17 @@ const draftColor = ref('');
 const search = ref('');
 const expanded = ref(false);
 const advanced = ref(false);
-const colors = ['#4ecdc4', '#1890ff', '#6366f1', '#a855f7', '#ec4899', '#ef4444', '#f97316', '#eab308', '#22c55e', '#64748b'];
+const colors = [
+  '#4ecdc4', '#1890ff', '#6366f1', '#a855f7', '#ec4899', '#ef4444',
+  '#f97316', '#eab308', '#22c55e', '#64748b', '#000000', '#ffffff',
+];
+function presetColor(color?: string) {
+  const value = (color || '').toLowerCase();
+  return /^#[\da-f]{3}$/.test(value) ? value.replace(/([\da-f])/g, '$1$1') : value;
+}
+const selectedColor = computed(() => presetColor(draftColor.value));
+const surfaceColor = computed(() => isDark.value ? '#000000' : '#ffffff');
+const previewContrast = computed(() => selectedColor.value === surfaceColor.value);
 function open() {
   if (props.disabled || opened.value) return;
   draftIcon.value = props.icon || '';
@@ -54,13 +64,13 @@ const options = computed(() => {
 </script>
 <template>
   <FormField kind="dialog" label="图标和颜色" :model-value="iconName(icon)" :disabled="disabled" :expanded="opened" @open="open">
-    <template v-if="icon" #dialogPrefix><CategoryIcon optional :icon="icon" :color="color" :size="24" /></template>
+    <template v-if="icon" #dialogPrefix><CategoryIcon optional :class="{ 'appearance-contrast': presetColor(color) === surfaceColor }" :icon="icon" :color="color" :size="24" /></template>
   </FormField>
   <ModalMotion>
     <AdaptiveModal v-if="opened" label="选择图标和颜色" :content-key="advanced ? 'custom' : 'presets'" @close="opened = false">
       <FormField label="图标" compact>
         <view class="appearance-current">
-          <CategoryIcon optional :icon="draftIcon" :color="draftColor" :size="28" />
+          <CategoryIcon optional :class="{ 'appearance-contrast': previewContrast }" :icon="draftIcon" :color="draftColor" :size="28" />
           <text class="appearance-caption" :class="{ 'appearance-caption-dark': isDark }">{{ iconName(draftIcon) }}</text>
         </view>
       </FormField>
@@ -73,7 +83,7 @@ const options = computed(() => {
             :aria-label="'选择图标 ' + key" :aria-pressed="draftIcon === key"
             :disabled="disabled" :aria-disabled="disabled" @click="draftIcon = key"
           >
-            <CategoryIcon :icon="key" :color="draftColor" :size="26" />
+            <CategoryIcon :class="{ 'appearance-contrast': previewContrast }" :icon="key" :color="draftColor" :size="26" />
           </button>
         </view>
         <text v-if="!options.length" class="appearance-caption" :class="{ 'appearance-caption-dark': isDark }">没有匹配图标</text>
@@ -86,11 +96,11 @@ const options = computed(() => {
         <view class="appearance-grid">
           <button
             v-for="value in colors" :key="value" hover-class="none" role="button"
-            class="appearance-option" :class="{ 'appearance-selected': draftColor === value }"
-            :aria-label="'选择颜色 ' + value" :aria-pressed="draftColor === value"
+            class="appearance-option" :class="{ 'appearance-selected': selectedColor === value }"
+            :aria-label="'选择颜色 ' + value" :aria-pressed="selectedColor === value"
             :disabled="disabled" :aria-disabled="disabled" @click="draftColor = value"
           >
-            <view class="appearance-swatch" :style="{ backgroundColor: value }" />
+            <view class="appearance-swatch" :class="{ 'appearance-outlined': value === surfaceColor }" :style="{ backgroundColor: value }" />
           </button>
         </view>
       </FormField>
@@ -122,6 +132,8 @@ const options = computed(() => {
 .appearance-option { display: flex; align-items: center; justify-content: center; width: $space-controlMin; height: $space-controlMin; flex-shrink: 0; margin: 0; padding: 0; border: 1px solid transparent; border-radius: $space-inline; @include button-background(transparent); }
 .appearance-option::after { border: 0; }
 .appearance-selected { border-color: #4285ed; @include button-background(rgba(66, 133, 237, .12)); }
-.appearance-swatch { width: 24px; height: 24px; border-radius: 50%; }
+.appearance-swatch { box-sizing: border-box; width: 24px; height: 24px; border-radius: 50%; }
+.appearance-outlined { border: $space-hairline solid #808080; }
+.appearance-contrast { background-color: #808080; border-radius: $space-detail; }
 .appearance-actions { flex-direction: row; justify-content: flex-end; gap: $space-inline; }
 </style>

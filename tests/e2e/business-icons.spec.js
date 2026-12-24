@@ -89,6 +89,17 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await dialog.getByRole('button', { name: '选择图标 svg:push-up', exact: true }).click();
     await expectIcon(dialog.locator('.appearance-current .category-icon-image img'), 'svg:push-up', '#5b8ff9');
     await page.screenshot({ path: testInfo.outputPath('editor.png') });
+    for (const value of ['#000000', '#ffffff']) {
+      const swatch = dialog.getByRole('button', { name: '选择颜色 ' + value, exact: true });
+      await swatch.click();
+      await expect(swatch).toHaveAttribute('aria-pressed', 'true');
+      await expectIcon(dialog.locator('.appearance-current .category-icon-image img'), 'svg:push-up', value);
+      if (value === (theme === 'dark' ? '#000000' : '#ffffff')) {
+        await expect(swatch.locator('.appearance-swatch')).toHaveCSS('border-top-width', '1px');
+        await expect(dialog.locator('.appearance-current .category-icon')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        await page.screenshot({ path: testInfo.outputPath('monochrome.png') });
+      }
+    }
     const color = dialog.getByRole('button', { name: '选择颜色 #22c55e', exact: true });
     await color.click();
     await expect(color).toHaveAttribute('aria-pressed', 'true');
