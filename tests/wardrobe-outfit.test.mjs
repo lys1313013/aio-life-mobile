@@ -249,6 +249,41 @@ test('手调按模式保留，叠戴、替换与撤销使用同一份选品，�
   assert.equal(new Set(editor.selectedIds).size, 6)
 })
 
+test('双指跨角度边界旋转并缩放，松一指继续拖动，整次只撤销一步', async () => {
+  const editor = useEditor({}, library)
+  await editor.start({ itemId: rows[0].id })
+  const g = useGestures(editor)
+  const pair = (angle, radius = 20) => {
+    const a = angle * Math.PI / 180
+    return [-radius, radius].map(d => ({ x: hand.x + d * Math.cos(a), y: hand.y + d * Math.sin(a) }))
+  }
+  const before = payload(editor.look)
+  g.begin(rows[0].id, [hand], rect)
+  g.begin('', pair(179), rect)
+  g.move(pair(-179))
+  assert.equal(g.state.moving, '')
+  g.move(pair(-151, 24))
+  const layout = () => editor.pieces[0].wearLayout
+  assert.ok(Math.abs(layout().r - 30) < 1e-6)
+  assert.ok(Math.abs(layout().w - before.items[0].wearLayout.w * 1.2) < 1e-6)
+  check(layout())
+  const [first, second] = pair(-151, 24)
+  g.end(first, [second])
+  g.move([{ x: second.x + 20, y: second.y }])
+  assert.ok(Math.abs(layout().x - 60) < 1e-6)
+  assert.ok(Math.abs(layout().r - 30) < 1e-6)
+  g.end(outside)
+  check(layout())
+  assert.deepEqual(editor.pieces[0].flatLayout, before.items[0].flatLayout)
+  editor.travel(false)
+  assert.deepEqual(payload(editor.look), before)
+  g.begin(rows[0].id, pair(0), rect)
+  g.move(pair(-90))
+  assert.equal(layout().r, -90)
+  g.cancel()
+  assert.deepEqual(payload(editor.look), before)
+})
+
 test('越过任意一边后放开才移除，双指、返回和中断不删除，拖入同类替换', async () => {
   const editor = useEditor({}, library)
   await editor.start({ itemId: rows[0].id })

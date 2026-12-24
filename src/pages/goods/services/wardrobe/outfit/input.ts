@@ -10,9 +10,9 @@ function point(t: any): Point {
   return { x: t.clientX, y: t.clientY }
 }
 function points(e: any) {
-  const touches: Point[] = []
-  for (let i = 0; i < e.touches.length; i++) touches.push(point(e.touches[i]))
-  return touches
+  // 触点列表顺序可能变化，按标识固定双指方向，防止旋转跳变 180°。
+  const touches = Array.from(e.touches as ArrayLike<{ identifier: number }>)
+  return touches.sort((a, b) => a.identifier - b.identifier).map(point)
 }
 
 export function useOutfitInput(editor: Editor) {
