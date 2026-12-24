@@ -82,6 +82,15 @@ for (const [width, theme] of [[440, 'light'], [390, 'dark']]) {
     await expect(page.getByRole('spinbutton',{name:'目标值'})).toHaveValue('60');
     await expect(page.getByText('超过目标值（＞）',{exact:true}).filter({visible:true})).toBeVisible();
     await waitForMotion(page);
+    const [typeBox, startBox, endBox, sourceBox] = await Promise.all(
+      ['类型', '开始日期', '结束日期', '自动统计'].map(name => button(page, name).boundingBox()),
+    );
+    expect(startBox.y).toBeGreaterThanOrEqual(typeBox.y + typeBox.height);
+    expect(endBox.y).toBe(startBox.y);
+    expect(endBox.y + endBox.height).toBeLessThanOrEqual(sourceBox.y);
+    const labelColor = await categoryRow.getByText('分类', { exact: true }).evaluate(el => getComputedStyle(el).color);
+    await expect(categoryRow.getByText('休息', { exact: true })).toHaveCSS('color', labelColor);
+    await expect(button(page,'添加筛选').getByText('添加筛选', { exact: true })).toHaveCSS('color', labelColor);
     await page.screenshot({path:info.outputPath('view.png')});
     await button(page,'添加筛选').click();
     await choose(page,'筛选字段','开始分钟');

@@ -105,7 +105,7 @@ const rows = computed(() => props.measure.filters.map(filter => {
     <view v-if="filters.length || rows.length" class="ui-section">
       <view v-for="(row, position) in rows" :key="position" class="filter-row" :class="themeClass('filter-row')">
         <button class="filter-edit" role="button" hover-class="none" :aria-label="'编辑筛选：' + row.label + ' ' + row.operator + ' ' + (row.value || '')" @click="edit(position)">
-          <text class="filter-key" :class="themeClass('filter-key')">{{ row.label }}</text>
+          <text class="filter-label filter-key" :class="themeClass('filter-label')">{{ row.label }}</text>
           <text class="filter-operator" :class="themeClass('filter-operator')">{{ row.operator }}</text>
           <text v-if="row.problem" role="alert" class="goal-error ui-field-stretch">{{ row.problem }}</text>
           <text v-else class="filter-value" :class="themeClass('filter-value')">{{ row.value }}</text>
@@ -115,10 +115,10 @@ const rows = computed(() => props.measure.filters.map(filter => {
         <MobileButton :label="'移除筛选：' + row.label" variant="ghost" icon="lucide:x" @click="remove(position)" />
       </view>
       <view v-if="filters.length && rows.length < 12" class="filter-add ui-row">
-        <MobileButton label="添加筛选" variant="ghost" @click="edit(-1)">
+        <button class="filter-add-action" role="button" aria-label="添加筛选" hover-class="none" @click="edit(-1)">
           <AppIcon name="lucide:plus" :size="16" />
-          <text class="goal-link" :class="themeClass('goal-link')">添加筛选</text>
-        </MobileButton>
+          <text class="filter-label" :class="themeClass('filter-label')">添加筛选</text>
+        </button>
         <text v-if="rows.length > 1" class="goal-hint" :class="themeClass('goal-hint')">同时满足 {{ rows.length }} 个筛选</text>
       </view>
     </view>
@@ -165,11 +165,13 @@ const rows = computed(() => props.measure.filters.map(filter => {
   gap: $space-inline;
   @include goal-button;
 }
-.filter-key { @include type-style('body-strong'); color: $theme-navigation-light; max-width: 36%; word-break: break-all; }
-.filter-key-dark { color: $theme-navigation-dark; }
+.filter-label { @include type-style('body-strong'); color: $theme-navigation-light; }
+.filter-label-dark { color: $theme-navigation-dark; }
+.filter-key { max-width: 36%; word-break: break-all; }
 .filter-operator { @include type-style('label'); color: $theme-text-secondary-light; flex-shrink: 0; }
 .filter-operator-dark { color: $theme-text-secondary-dark; }
-.filter-value { @include type-style('body'); color: $theme-accent-light; flex: 1; min-width: 0; word-break: break-all; }
-.filter-value-dark { color: $theme-accent-dark; }
+.filter-value { @include type-style('body'); color: $theme-navigation-light; flex: 1; min-width: 0; word-break: break-all; }
+.filter-value-dark { color: $theme-navigation-dark; }
 .filter-add { align-items: center; justify-content: space-between; }
+.filter-add-action { gap: $space-detail; flex-shrink: 0; @include goal-button; }
 </style>

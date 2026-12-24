@@ -68,7 +68,7 @@ for (const [width,theme] of [[390,'light'],[390,'dark'],[768,'light'],[768,'dark
     await button(page,'新增目标').click();
     await field(page,'标题').fill('模拟训练计划');
     await page.getByRole('switch',{name:'周期目标'}).click();
-    await choose(page,'考核周期','周');
+    await choose(page,'周期','周');
     await choose(page,'有效日期','法定工作日（含补班）');
     await button(page,'自动统计').click();
     await choose(page,'达标要求','达标天数');
@@ -249,7 +249,7 @@ test('多项条件独立配置，移除后仍保留另一项的统计方式和�
   await button(page,'新增目标').click();
   await field(page,'标题').fill('模拟两项训练');
   await page.getByRole('switch',{name:'周期目标'}).click();
-  await choose(page,'考核周期','周');
+  await choose(page,'周期','周');
   await button(page,'自动统计').click();
   await choose(page,'数据源','模拟训练');
   await field(page,'本期至少（个）').fill('80');

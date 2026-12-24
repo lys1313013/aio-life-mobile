@@ -1,5 +1,9 @@
 const { test, expect } = require('./support/test');
+const { expectRowActions } = require('./support/row-action-menu');
 const { waitForMotion } = require('./support/motion');
+const { expectPhoneConfirmation } = require('./support/confirmation');
+const { stableBox } = require('./support/geometry');
+const spacing = require('../../src/styles/spacing.json');
 
 const success = data => ({ json: { code: 0, message: null, data } });
 const failure = message => ({ json: { code: 1, message, data: null } });
@@ -20,6 +24,106 @@ async function setup(page, width, theme) {
     localStorage.setItem('aio-life-mobile.theme.v1', value);
   }, theme);
 }
+
+for (const theme of ['light', 'dark']) {
+  test(`目标菜单对准三点，靠边及底部完整可见 ${theme}`, async ({ page, apiMock }, info) => {
+    await setup(page, 440, theme);
+    const rows = [
+      ['旅行储蓄', 10, 0, 30000], ['读完十二本书', 6, 8, 12],
+      ['坚持晨跑', 3, 4, 10], ['学会摄影', 2, 1, 3],
+      ['周末徒步', 3, 3, 4], ['每月观影', 6, 6, 12],
+    ].map(([title, type, currentValue, targetValue], index) => ({
+      id: String(index + 1), title, type, currentValue, targetValue, status: 'in_progress', isPinned: 0,
+    }));
+    apiMock({ ...sessionFixtures, 'GET /api/goals': success(rows) });
+    await page.goto('/#/pages/tasks/goals');
+    const check = async (index, position) => {
+      const name = '更多操作：' + rows[index].title;
+      const trigger = page.getByRole('button', { name, exact: true });
+      const menu = page.getByRole('group', { name, exact: true });
+      await trigger.click();
+      await expect(menu).toBeInViewport({ ratio: 1 });
+      if (position === 'above') {
+        // 保持菜单打开，窗口缩小后应重新测量三点的位置并翻转方向。
+        await page.setViewportSize({ width: 390, height: 680 });
+        await expect(menu).toBeInViewport({ ratio: 1 });
+      }
+      const panel = await stableBox(menu);
+      const button = await trigger.boundingBox();
+      const arrow = await menu.locator('.row-menu-arrow').boundingBox();
+      const center = button.x + button.width / 2;
+      expect(arrow.x + arrow.width / 2).toBeCloseTo(center, 0);
+      expect(arrow.y + arrow.height / 2).toBeCloseTo(position === 'above' ? panel.y + panel.height : panel.y, 0);
+      if (position === 'right') expect(panel.x + panel.width).toBeCloseTo(page.viewportSize().width - spacing.overlayInline, 0);
+      else expect(panel.x + panel.width / 2).toBeCloseTo(center, 0);
+      if (position === 'above') expect(panel.y + panel.height).toBeCloseTo(button.y - spacing.detail, 0);
+      else expect(panel.y).toBeCloseTo(button.y + button.height + spacing.detail, 0);
+      await page.screenshot({ path: info.outputPath('goal-menu-' + position + '.png') });
+      // 分别点三点所在位置与菜单外的空白区域，均应只收起菜单。
+      await page.mouse.click(position === 'right' ? spacing.page : center, button.y + button.height / 2);
+      await expect(menu).toHaveCount(0);
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    };
+    await check(0, 'below');
+    await check(1, 'right');
+    await check(4, 'above');
+  });
+}
+
+test('目标菜单删除可取消，失败后重试只移除所选目标', async ({ page, apiMock }, info) => {
+  await setup(page, 390, 'light');
+  const record = { type: 3, status: 'in_progress', currentValue: 2, targetValue: 10 };
+  const records = [
+    { ...record, id: firstId, title: '模拟阅读目标', isPinned: 1 },
+    { ...record, id: secondId, title: '模拟运动目标', isPinned: 0 },
+  ];
+  const writes = [];
+  let reads = 0, release;
+  const pending = new Promise(resolve => { release = resolve; });
+  apiMock({
+    ...sessionFixtures,
+    'GET /api/goals': () => { reads++; return success(records); },
+    'POST /api/goals/batchDelete': async request => {
+      writes.push(request.postDataJSON());
+      if (writes.length === 1) return failure('模拟删除失败');
+      await pending;
+      return success(null);
+    },
+  });
+  await page.goto('/#/pages/tasks/goals');
+  const more = page.getByRole('button', { name: '更多操作：模拟阅读目标' });
+  const other = page.getByRole('button', { name: '更多操作：模拟运动目标' });
+  const menu = page.getByRole('group', { name: '更多操作：模拟阅读目标' });
+  const dialog = page.getByRole('dialog', { name: '删除', exact: true });
+  const confirm = dialog.getByRole('button', { name: '确定', exact: true });
+  const openDelete = async () => {
+    await more.click();
+    await menu.getByRole('button', { name: '删除', exact: true }).click();
+    await expect(dialog).toContainText('确定删除目标“模拟阅读目标”？删除后无法恢复。');
+  };
+  await openDelete();
+  await expectPhoneConfirmation(dialog);
+  await page.screenshot({ path: info.outputPath('goal-delete.png') });
+  await dialog.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(writes).toEqual([]);
+  await openDelete();
+  await confirm.click();
+  await expect(dialog.getByRole('alert')).toHaveText('模拟删除失败');
+  try {
+    await confirm.click();
+    await expect(confirm).toBeDisabled();
+    await expect(more).toBeDisabled();
+    await expect(other).toBeEnabled();
+  } finally {
+    release();
+  }
+  await expect(more).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
+  await expect(other).toBeVisible();
+  expect(writes).toEqual([{ idList: [firstId] }, { idList: [firstId] }]);
+  expect(reads).toBe(1);
+});
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   for (const [kind, route, api] of [
@@ -64,12 +168,14 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
         await expect(pin).toHaveCount(0);
         await expect(unpin).toHaveCount(0);
         const goal = page.getByRole('button', { name: '编辑目标：' + records[0].title, exact: true });
+        const menu = page.getByRole('group', { name: '更多操作：' + records[0].title, exact: true });
         const footerLayout = () => goal.locator('.goal-dates, .progress-track, .row-menu-trigger').evaluateAll(nodes =>
           nodes.map(node => node.getBoundingClientRect().toJSON()));
         const beforeMenu = kind === '目标' ? await footerLayout() : null;
         await first.click();
         await expect(pin).toBeVisible();
         await waitForMotion(page);
+        await expectRowActions(menu, ['编辑', '删除', '固定到首页']);
         if (kind === '目标') {
           expect(beforeMenu).toHaveLength(3);
           expect(await footerLayout()).toEqual(beforeMenu);
@@ -96,20 +202,36 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
         await expect(status).toHaveCount(1);
         await first.click();
         await expect(unpin).toBeVisible();
-        await page.getByRole('button', { name: '取消', exact: true }).click();
+        await expectRowActions(menu, ['编辑', '删除', '取消固定到首页']);
+        const actionText = await stableBox(unpin.getByText('取消固定到首页', { exact: true }));
+        const deleteText = await menu.getByText('删除', { exact: true }).boundingBox();
+        expect(deleteText.x).toBeCloseTo(actionText.x, 0);
+        expect(actionText.height).toBeCloseTo(deleteText.height, 0);
+        await unpin.press('Escape');
         await expect(unpin).toHaveCount(0);
+        await expect(first).toBeFocused();
         if (kind === '纪念日') {
           await first.click();
-          await page.getByRole('group', { name: '更多操作：' + records[0].title }).getByRole('button', { name: '删除', exact: true }).click();
+          await menu.getByRole('button', { name: '删除', exact: true }).click();
           const confirmation = page.getByRole('dialog', { name: '删除', exact: true });
           await expect(confirmation).toContainText('删除后无法恢复');
           await confirmation.getByRole('button', { name: '取消', exact: true }).click();
           await expect(first).toBeVisible();
         } else {
           await first.click();
-          await page.getByRole('group', { name: '更多操作：' + records[0].title }).getByRole('button', { name: '编辑', exact: true }).click();
+          await menu.getByRole('button', { name: '编辑', exact: true }).click();
           const titleField = page.getByRole('textbox', { name: '标题', exact: true });
           await expect(titleField).toHaveValue(records[0].title);
+          if (width === 390) {
+            await page.getByRole('button', { name: '删除目标', exact: true }).click();
+            const confirmation = page.getByRole('dialog', { name: '删除目标', exact: true });
+            await expectPhoneConfirmation(confirmation);
+            await expect(page.getByText('模拟固定失败', { exact: true })).toBeHidden();
+            await page.screenshot({ path: info.outputPath('goal-edit-delete.png') });
+            await confirmation.getByRole('button', { name: '取消', exact: true }).click();
+            await expect(confirmation).toHaveCount(0);
+            await expect(titleField).toHaveValue(records[0].title);
+          }
           await page.getByRole('button', { name: '取消', exact: true }).click();
           await expect(titleField).toBeHidden();
         }

@@ -19,7 +19,7 @@ import { createRecordScope } from '../../services/records/page-scope.ts';
 import { useRecordPin } from '../../services/records/record-pin.ts';
 import { isDark } from '../../services/theme.ts';
 import spacing from '../../styles/spacing.json';
-import { fetchGoals, setGoalPinned } from './services/tasks.ts';
+import { deleteGoal, fetchGoals, setGoalPinned } from './services/tasks.ts';
 import {
   goalTypes,
   statuses,
@@ -112,8 +112,12 @@ function applyFilters() {
   statusFilter.value = status;
   void load();
 }
+const deletingIds = ref(new Set<string>());
+function isUpdating(id: string) {
+  return isPinning(id) || deletingIds.value.has(id);
+}
 function open(item = null, pinned = false) {
-  if (item && isPinning(item.id)) return;
+  if (item && isUpdating(item.id)) return;
   openRecordEditor('/pages/tasks/goal-edit', {
     id: item?.id, record: item, query: pinned ? 'pinned=1' : '', saved, deleted,
   });
@@ -131,8 +135,18 @@ function saved(row) {
   else goals.value.unshift(row);
 }
 function deleted(id: string) {
-  generation++; loading.value = false; refreshing.value = false;
   goals.value = goals.value.filter(item => item.id !== id);
+  if (loading.value) void load(refreshing.value);
+}
+async function remove(id: string) {
+  if (isUpdating(id)) throw new Error('目标正在更新，请稍后重试');
+  deletingIds.value.add(id);
+  try {
+    await scope.wait(deleteGoal(id));
+    deleted(id);
+  } finally {
+    deletingIds.value.delete(id);
+  }
 }
 const { isPinned, isPinning, togglePin } = useRecordPin(async (id, value) => {
   await scope.wait(setGoalPinned(id, value));
@@ -144,8 +158,8 @@ const sortedRows = computed(() => [...goals.value].sort((a, b) => Number(isPinne
 const tiles = computed(() => sortedRows.value.map(goalTile));
 </script>
 <template>
-  <MobilePage hide-scrollbar :refreshing="refreshing" @refresh="load(true)">
-    <view class="records-page ui-page-body" @click="searchOpen = false" :class="{ 'records-page-dark': isDark }">
+  <MobilePage :refreshing="refreshing" @refresh="load(true)">
+    <template #header>
       <PageSearch v-model="keyword" v-model:open="searchOpen" title="目标" label="搜索目标" back
         :actions-min-width="spacing.controlMin" manual :active="!!appliedKeyword" :loading="loading"
         @search="submitSearch" @dismiss="keyword = appliedKeyword" @back="uni.navigateBack()">
@@ -153,6 +167,8 @@ const tiles = computed(() => sortedRows.value.map(goalTile));
           <FilterTrigger navigation label="筛选目标" :open="filtersOpen" :active="hasFilters" @click="openFilters" />
         </template>
       </PageSearch>
+    </template>
+    <view class="records-page ui-page-body" @click="searchOpen = false" :class="{ 'records-page-dark': isDark }">
       <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
         <FormField label="类型" kind="selector" v-model="filterDraft.type" :options="[defaultFilters.type, ...goalTypes]" />
         <FormField label="状态" kind="selector" v-model="filterDraft.status" :options="[defaultFilters.status, ...statusLabels]" />
@@ -199,10 +215,11 @@ const tiles = computed(() => sortedRows.value.map(goalTile));
                 </view>
                 <text class="goal-percent" :class="{ 'secondary-text-dark': isDark }">{{ tile.percent == null ? '—' : tile.percent + '%' }}</text>
                 <view @click.stop @keydown.enter.stop @keydown.space.stop>
-                  <RowActionMenu :label="'更多操作：' + tile.item.title" edit-label="编辑"
-                    :extra-label="isPinned(tile.item) ? '取消固定到首页' : '固定到首页'"
-                    :extra-icon="isPinned(tile.item) ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined'"
-                    :disabled="isPinning(tile.item.id)" @extra="togglePin(tile.item)" @edit="open(tile.item)" />
+                  <RowActionMenu :label="'更多操作：' + tile.item.title" edit-label="编辑" delete-label="删除"
+                    :delete-message="'确定删除目标“' + tile.item.title + '”？删除后无法恢复。'"
+                    :remove="() => remove(tile.item.id)"
+                    pinnable :pinned="isPinned(tile.item)" @pin="togglePin(tile.item)"
+                    :disabled="isUpdating(tile.item.id)" @edit="open(tile.item)" />
                 </view>
               </view>
             </view>
