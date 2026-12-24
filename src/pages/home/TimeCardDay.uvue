@@ -4,9 +4,14 @@ import CategoryIcon from '../../components/CategoryIcon.uvue'
 import { timeAxisHeight, timeCardRows } from './services/home-layout.ts'
 import TimeDonut from './TimeDonut.uvue'
 import { summaryDonutLabels, summaryDonutOffset } from '../../services/dashboard-format.ts'
-import { themeClass } from '../../services/theme.ts'
+import { themeClass, themePalette } from '../../services/theme.ts'
+import { readableTextColor } from '../../services/color-contrast.ts'
 const props = defineProps<{ day: any; dayDate: string; today: string; height: number; active: boolean; loading: boolean; chartActive: boolean; animate: boolean }>()
 const labels = computed(() => summaryDonutLabels(props.day.groups))
+const recent = computed(() => {
+  const surface = themePalette().surfaceColor
+  return props.day.recent.map(record => ({ ...record, ink: readableTextColor(record.color, surface) }))
+})
 defineEmits<{ edit: [id: string] }>()
 </script>
 <template>
@@ -35,17 +40,17 @@ defineEmits<{ edit: [id: string] }>()
                   ><text v-if="day.recent.length === 0" class="empty-label"
                      :class="themeClass('empty-label')">{{ dayDate === today ? '今日' : dayDate }}暂无记录</text
                   ><button role="button"
-                    v-for="record in day.recent"
+                    v-for="record in recent"
                     :key="record.id"
                     class="time-record" hover-class="none" :disabled="!active || loading"
                     :aria-label="'编辑时迹 ' + record.startLabel + ' ' + record.durationLabel + ' ' + record.name"
                     :title="record.name"
-                    :style="{ color: record.color, backgroundColor: 'transparent', height: height / timeCardRows + 'px' }"
+                    :style="{ color: record.ink, backgroundColor: 'transparent', height: height / timeCardRows + 'px' }"
                     @click="$emit('edit', record.id)"
                   >
                     <view class="time-record-content">
-                      <text :style="{ color: record.color }" class="record-clock">{{ record.startLabel }}</text>
-                      <text :style="{ color: record.color }" class="record-duration">{{ record.durationLabel }}</text>
+                      <text :style="{ color: record.ink }" class="record-clock">{{ record.startLabel }}</text>
+                      <text :style="{ color: record.ink }" class="record-duration">{{ record.durationLabel }}</text>
                       <view class="record-icon" aria-hidden="true">
                         <CategoryIcon :icon="record.icon" :color="record.color" :size="14" />
                       </view>

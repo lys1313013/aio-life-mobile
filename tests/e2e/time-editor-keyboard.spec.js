@@ -75,7 +75,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect.poll(async () => Math.abs((await editor.boundingBox()).height - original.height)).toBeLessThan(1);
     await expect(notes).toHaveValue('模拟输入中的备注，键盘收起后保留。');
     await expect(title).toHaveValue('模拟标题修改');
-    await editor.getByRole('button', { name: '俯卧撑第1组，10次，编辑', exact: true }).click();
+    await editor.getByRole('button', { name: '俯卧撑第1组，数量10，编辑', exact: true }).click();
     const exercise = page.getByRole('dialog', { name: '编辑运动组', exact: true });
     const count = exercise.locator('.exercise-edit-count input');
     await count.fill('18');
@@ -85,7 +85,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(exercise).toHaveCount(0);
     await page.setViewportSize({ width, height: originalHeight });
     await expect.poll(async () => Math.abs((await editor.boundingBox()).height - original.height)).toBeLessThan(1);
-    await expect(editor.getByRole('button', { name: '俯卧撑第1组，18次，编辑', exact: true })).toBeVisible();
+    await expect(editor.getByRole('button', { name: '俯卧撑第1组，数量18，编辑', exact: true })).toBeVisible();
     await expect(notes).toHaveValue('模拟输入中的备注，键盘收起后保留。');
   });
 }

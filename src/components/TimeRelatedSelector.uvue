@@ -13,7 +13,7 @@ import type { RelatedRecord } from '../services/time.ts'
 import { themeClass } from '../services/theme.ts'
 import { statuses } from '../services/records/contracts.ts'
 
-const searchInput = useModalInput({ adjustPosition: true, edge: 'start' })
+const searchInput = useModalInput({ adjustPosition: true, selector: '.related-search' })
 const props = defineProps<{ relateId?: string | null; type: number; title?: string; status?: string; disabled?: boolean }>()
 const emit = defineEmits(['select', 'clear', 'resize', 'status-change'])
 const selected = ref<RelatedRecord | null>(null)

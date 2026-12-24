@@ -17,7 +17,10 @@ function actionTouchStart() { skipCardSortStart?.() }
 <template>
   <button role="button" class="dashboard-action ui-type-body" :class="{ 'dashboard-action-pill': pill }" :aria-label="label" :aria-busy="loading" :loading="loading" :disabled="loading || disabled" hover-class="none" @touchstart="actionTouchStart" @mousedown.stop @click="activate">
     <view v-if="!loading" class="action-content" :class="[{ 'action-pill': pill, 'action-centered': centered }, pill ? themeClass('action-pill') : '']">
-      <text v-if="text" class="action-text" :class="themeClass('action-text')">{{ text }}</text>
+      <!-- iOS 将直接子文本绘制在磨砂视图下方，独立前景容器让时长与加号处于同一层。 -->
+      <view v-if="text" class="action-duration">
+        <text class="action-text" :class="themeClass('action-text')">{{ text }}</text>
+      </view>
       <view v-if="!icon || icon === 'lucide:plus'" class="action-plus" :class="{ 'action-plus-small': !!text }">
         <AppIcon name="lucide:plus" :size="text ? 14 : 18" :color="isDark ? '#a1a1aa' : '#71717a'" />
       </view>
@@ -45,6 +48,7 @@ function actionTouchStart() { skipCardSortStart?.() }
   @include tab.surface($outer-shadow: 0 $space-hairline $space-tight rgba(0, 0, 0, .09));
 }
 .action-pill-dark { @include tab.surface(true, $outer-shadow: 0 $space-hairline $space-tight rgba(0, 0, 0, .16)); }
+.action-duration { position: relative; z-index: 1; }
 .action-text { color: #3f3f46; font-family: type-family('mono'); @include type-style('caption');  margin-right: $space-detail; }
 .action-text-dark { color: #e4e4e7; }
 .action-plus { width: 24px; height: 24px; align-items: center; justify-content: center; flex-shrink: 0; }

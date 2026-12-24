@@ -376,7 +376,7 @@ test('微信时迹切到描述后连续 20 次回车，背景、弹窗和运动�
   assert.equal(modal.height.value, 424)
   const exercise = await modalHarness({ runtime })
   h.exerciseCountInput.focus({ detail: { height: 290 } })
-  assert.equal(exercise.keyboardEdge.value, 'end')
+  assert.equal(exercise.keyboardEdge.value, 'field')
   assert.equal(modal.height.value, 424)
   assert.equal(h.exerciseFocusTarget.value, '')
   h.closeExerciseEditor()

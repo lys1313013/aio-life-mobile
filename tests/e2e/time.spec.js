@@ -961,7 +961,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await expect.poll(async () => (await dialog.boundingBox()).height).toBeGreaterThan(simple.height);
     await dialog.getByRole('button', { name: '添加运动', exact: true }).click();
     await page.locator('.modal-panel[aria-label="选择运动"]').getByRole('button', { name: '俯卧撑', exact: true }).click();
-    await page.locator('.modal-panel[aria-label="添加一组"] [aria-label="本组次数"] input').fill('12');
+    await page.locator('.modal-panel[aria-label="添加一组"] [aria-label="本组数量"] input').fill('12');
     await page.locator('.modal-panel[aria-label="添加一组"]').getByRole('button', { name: '保存', exact: true }).click();
     for (let i = 1; i < 16; i++) {
       await dialog.getByRole('button', { name: '为俯卧撑加一组' }).click();
@@ -1427,7 +1427,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     const typeButton = editor.getByRole('button', { name: '修改运动类型' });
     const typeName = await typeButton.locator('.exercise-edit-type-name').boundingBox();
     const iconBox = await exerciseIcon.boundingBox();
-    const countInput = editor.locator('[aria-label="本组次数"] input');
+    const countInput = editor.locator('[aria-label="本组数量"] input');
     const typeBox = await typeButton.boundingBox();
     const countBox = await editor.locator('.exercise-edit-count').boundingBox();
     await expect(countInput).toHaveValue('20');
@@ -1458,7 +1458,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await expect(editor.locator('.uni-input-placeholder')).toBeVisible();
     await page.screenshot({ path: `artifacts/time-compact/exercise-editor-empty-${width}-${colorScheme}.png` });
     await editor.getByRole('button', { name: '保存', exact: true }).click();
-    await expect(editor.getByRole('alert')).toContainText('填写有效次数');
+    await expect(editor.getByRole('alert')).toContainText('填写有效数量');
     await exerciseIcon.click();
     const exercisePicker = page.locator('.modal-panel[aria-label="选择运动"]');
     await expect(exercisePicker.getByRole('button', { name: '俯卧撑', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -1474,7 +1474,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await exercisePicker.getByRole('button', { name: '健腹轮', exact: true }).click();
     await expect(typeButton).toHaveText('健腹轮');
     await expect(typeButton.locator('.exercise-edit-icon')).toHaveCount(0);
-    await editor.locator('[aria-label="本组次数"] input').fill('25');
+    await editor.locator('[aria-label="本组数量"] input').fill('25');
     await editor.getByRole('button', { name: '保存', exact: true }).click();
     await expect(tabs.filter({ hasText: '俯卧撑' })).toContainText('1组 · 12');
     await expect(tabs.filter({ hasText: '健腹轮' })).toContainText('2组 · 35');
@@ -1483,18 +1483,18 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     const addEditor = page.locator('.modal-panel[aria-label="添加一组"]');
     await expect(addEditor.locator('.exercise-edit-order')).toHaveText('第3组');
     await expect(addEditor.getByRole('button', { name: '取消' })).toHaveCount(0);
-    await expect(addEditor.locator('[aria-label="本组次数"] input')).toHaveValue('10');
-    await addEditor.locator('[aria-label="本组次数"] input').fill('12');
+    await expect(addEditor.locator('[aria-label="本组数量"] input')).toHaveValue('10');
+    await addEditor.locator('[aria-label="本组数量"] input').fill('12');
     await addEditor.getByRole('button', { name: '保存', exact: true }).click();
     await expect(tabs.filter({ hasText: '健腹轮' })).toContainText('3组 · 47');
-    await dialog.getByRole('button', { name: '健腹轮第3组，12次，编辑' }).click();
+    await dialog.getByRole('button', { name: '健腹轮第3组，数量12，编辑' }).click();
     await page.locator('.modal-panel[aria-label="编辑运动组"]').getByRole('button', { name: '删除本组' }).click();
     await expect(tabs.filter({ hasText: '健腹轮' })).toContainText('2组 · 35');
 
     await dialog.getByRole('button', { name: '为健腹轮加一组' }).click();
     await addEditor.getByRole('button', { name: '保存', exact: true }).click();
     await expect(tabs.filter({ hasText: '健腹轮' })).toContainText('3组 · 45');
-    await dialog.getByRole('button', { name: '健腹轮第3组，10次，编辑' }).click();
+    await dialog.getByRole('button', { name: '健腹轮第3组，数量10，编辑' }).click();
     await editor.getByRole('button', { name: '删除本组' }).click();
     await expect(tabs.filter({ hasText: '健腹轮' })).toContainText('2组 · 35');
     await expect(page.locator('.modal-panel[aria-label="编辑运动组"]')).toHaveCount(0);
@@ -1887,10 +1887,10 @@ for (const theme of ['light', 'dark']) {
     await page.setViewportSize({ width: 390, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
     const items = [
-      ['医疗', 'lucide:briefcase-medical', '#1890ff'],
-      ['旅游', 'lucide:plane', '#722ed1'],
-      ['购物', 'lucide:shopping-bag', '#eb2f96'],
-      ['吃饭', 'lucide:soup', '#fa8c16'],
+      ['医疗', 'lucide:briefcase-medical', '#1890ff', '#000000'],
+      ['旅游', 'lucide:plane', '#722ed1', '#ffffff'],
+      ['购物', 'lucide:shopping-bag', '#eb2f96', '#000000'],
+      ['吃饭', 'lucide:soup', '#fa8c16', '#000000'],
     ];
     const categories = [...categoryPalette.filter(({ id }) => id !== '4'),
       ...items.map(([name, icon, color], index) => ({ id: String(index + 90), name, icon, color }))];
@@ -1911,8 +1911,12 @@ for (const theme of ['light', 'dark']) {
       await expect(container.locator('.category-icon-dot')).toHaveCount(0);
     }
     await setup(page, { categories, records });
-    for (const [name, icon] of items) {
-      await verifyIcon(page.getByRole('button', { name: new RegExp('^编辑记录 ' + name + '(?:，|$)') }), icon, '#ffffff');
+    for (const [name, icon, , foreground] of items) {
+      const event = page.getByRole('button', { name: new RegExp('^编辑记录 ' + name + '(?:，|$)') });
+      await verifyIcon(event, icon, foreground);
+      const ink = foreground === '#ffffff' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)';
+      await expect(event.locator('.event-title')).toHaveCSS('color', ink);
+      await expect(event.locator('.event-time')).toHaveCSS('color', ink);
     }
     await page.getByRole('button', { name: '卡片视图', exact: true }).click();
     for (const [name, icon, color] of items) {

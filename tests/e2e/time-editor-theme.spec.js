@@ -118,10 +118,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await press(page, editor.getByRole('button', { name: '添加运动', exact: true }));
     await press(page, page.getByRole('dialog', { name: '选择运动', exact: true }).getByRole('button', { name: '俯卧撑', exact: true }));
     const exercise = page.getByRole('dialog', { name: '添加一组', exact: true });
-    await exercise.locator('[aria-label="本组次数"] input').fill('12');
+    await exercise.locator('[aria-label="本组数量"] input').fill('12');
     await press(page, exercise.getByRole('button', { name: '保存', exact: true }));
     await expect(exercise).toHaveCount(0);
-    await press(page, editor.getByRole('button', { name: '俯卧撑第1组，12次，编辑', exact: true }), `${prefix}-exercise-pressed.png`);
+    await press(page, editor.getByRole('button', { name: '俯卧撑第1组，数量12，编辑', exact: true }), `${prefix}-exercise-pressed.png`);
     const editSet = page.getByRole('dialog', { name: '编辑运动组', exact: true });
     await expect(editSet).toBeVisible();
     await press(page, editSet.getByRole('button', { name: '保存', exact: true }));

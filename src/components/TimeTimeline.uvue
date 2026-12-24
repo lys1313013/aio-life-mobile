@@ -6,6 +6,7 @@ useWindowResize(resize)
 import LoadingIndicator from './LoadingIndicator.uvue'
 import AppIcon from './AppIcon.uvue'
 import { themeClass } from '../services/theme.ts'
+import { contrastingText } from '../services/color-contrast.ts'
 import spacing from '../styles/spacing.json'
 import typography from '../styles/typography.json'
 import { computed, ref, watch, onMounted, getCurrentInstance, nextTick } from 'vue'
@@ -141,6 +142,7 @@ const columns = computed(() =>
           (item) => item.id === record.categoryId,
         )
         const minutes = recordMinutes(record)
+        const color = category?.color || '#64748b'
         const highlighted = (props.selected || []).length > 0 && matchesCategories(record.categoryId, props.selected || [], props.categories)
         const future = date > dateLabel(now.value) || (date === dateLabel(now.value) && record.startMinute > now.value.getHours() * 60 + now.value.getMinutes())
         return {
@@ -148,7 +150,8 @@ const columns = computed(() =>
           name: categoryPath(record.categoryId, props.categories),
           title: record.title || category?.name || '未分类',
           icon: category?.icon,
-          color: category?.color || '#64748b',
+          color,
+          foreground: contrastingText(color),
           minutes,
           highlighted,
           future,
@@ -159,7 +162,7 @@ const columns = computed(() =>
           style: {
             top: record.startMinute * minuteHeight.value + 'px',
             height: minutes * minuteHeight.value + 'px',
-            backgroundColor: category?.color || '#64748b',
+            backgroundColor: color,
             opacity: matchesCategories(
               record.categoryId,
               props.selected || [],
@@ -268,9 +271,9 @@ function edit(record: TimeRecord) {
                   @click="edit(item)"
                 >
                   <view v-if="item.showTitle" class="event-info" :class="{ 'event-info-column': days > 1 }">
-                    <CategoryIcon v-if="item.showDetails && item.icon" :icon="item.icon" color="#ffffff" :size="days > 1 ? 14 : 16" />
-                    <text class="event-title" :class="{ 'event-title-small': item.height < 40 || days > 1 }">{{ item.title }}</text>
-                    <text v-if="item.showDetails" class="event-time">{{ (days === 1 ? clockLabel(item.startMinute) + ' - ' + clockLabel(item.endMinute) + '  ' : '') + durationLabel(item.minutes) }}</text>
+                    <CategoryIcon v-if="item.showDetails && item.icon" :icon="item.icon" :color="item.foreground" :size="days > 1 ? 14 : 16" />
+                    <text class="event-title" :style="{ color: item.foreground }" :class="{ 'event-title-small': item.height < 40 || days > 1 }">{{ item.title }}</text>
+                    <text v-if="item.showDetails" class="event-time" :style="{ color: item.foreground }">{{ (days === 1 ? clockLabel(item.startMinute) + ' - ' + clockLabel(item.endMinute) + '  ' : '') + durationLabel(item.minutes) }}</text>
                   </view>
                 </button>
               </view>
@@ -365,11 +368,11 @@ function edit(record: TimeRecord) {
 .event-info-column { flex-direction: column; gap: 1px; }
 .event-title { min-width: 0;
 @include shrink-content;
- color: #ffffff; @include type-style('timeline');   overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+ @include type-style('timeline');   overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .event-title-small { @include type-style('timeline-small');  }
 .event-time { flex-shrink: 0;
 @include shrink-content;
- color: #ffffff; opacity: 0.9; @include type-style('chart-detail');  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+ @include type-style('chart-detail');  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .event-compact { border-radius: 3px; }
 .event-tiny { border-radius: 2px; }
 .event-highlighted { outline: 1px solid #5b8ff9; box-shadow: 0 0 5px #5b8ff980; z-index: 1; }

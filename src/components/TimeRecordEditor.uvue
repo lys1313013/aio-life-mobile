@@ -81,7 +81,7 @@ const focusTarget = ref('')
 const exerciseFocusTarget = ref('')
 function editorInput(selector: string, exercise = false) {
   // #ifdef MP-WEIXIN
-  return useModalInput({ edge: selector === '.title-input' ? 'start' : 'end' })
+  return useModalInput({ selector })
   // #endif
   // #ifndef MP-WEIXIN
   const target = exercise ? exerciseFocusTarget : focusTarget
@@ -552,7 +552,7 @@ function exerciseName(typeId: string) {
 }
 function exerciseCountLabel(index: number) {
   const count = form.value.exercises?.[index]?.exerciseCount
-  return count == null ? '未填写' : count + '次'
+  return count == null ? '未填写' : '数量' + count
 }
 function openExerciseSelection(forNewType = false) {
   if (saving.value || deleting.value) return
@@ -589,12 +589,12 @@ function closeExerciseEditor() {
 function saveExerciseSet() {
   if (editingExerciseIndex.value === null) return
   if (!exerciseTypeDraft.value || !/^\d+$/.test(exerciseCountDraft.value.trim())) {
-    exerciseEditError.value = '请选择运动类型并填写有效次数'
+    exerciseEditError.value = '请选择运动类型并填写有效数量'
     return
   }
   const count = Number(exerciseCountDraft.value.trim())
   if (!Number.isSafeInteger(count)) {
-    exerciseEditError.value = '次数超出有效范围'
+    exerciseEditError.value = '数量超出有效范围'
     return
   }
   const item = { exerciseTypeId: exerciseTypeDraft.value, exerciseCount: count }
@@ -890,7 +890,7 @@ function closeSelection() {
                 :scroll-into-view="'time-exercise-tab-' + activeExerciseTabIndex" :scroll-with-animation="true">
                 <view class="exercise-tabs">
                   <button hover-class="none" v-for="(group, groupIndex) in exerciseGroups" :key="group.typeId" :id="'time-exercise-tab-' + groupIndex" role="button" class="exercise-tab"
-                    :aria-label="exerciseName(group.typeId) + '，' + group.indices.length + '组，共' + group.total + '次'"
+                    :aria-label="exerciseName(group.typeId) + '，' + group.indices.length + '组，合计' + group.total"
                     :aria-pressed="activeExerciseGroup?.typeId === group.typeId"
                     @click="selectedExerciseTypeId = group.typeId">
                     <view class="exercise-tab-heading">
@@ -1034,13 +1034,13 @@ function closeSelection() {
         </view>
         <text class="exercise-edit-type-name" :class="themeClass('exercise-edit-type-name')">{{ exerciseName(exerciseTypeDraft) }}</text>
       </button>
-      <FormField label="本组次数" hide-label compact>
+      <FormField label="本组数量" hide-label compact>
         <input :adjust-position="false"
           :always-embed="exerciseCountInput.alwaysEmbed"
           @touchstart="exerciseCountInput.touch"
           @focus="exerciseCountInput.focus" @blur="exerciseCountInput.blur"
           :value="exerciseCountDraft" type="number" class="exercise-edit-field exercise-edit-count" :class="[themeClass('exercise-edit-field'), themeClass('exercise-edit-count')]"
-          aria-label="本组次数" placeholder="数量" :placeholder-class="'time-editor-placeholder ' + themeClass('time-editor-placeholder')"
+          aria-label="本组数量" placeholder="数量" :placeholder-class="'time-editor-placeholder ' + themeClass('time-editor-placeholder')"
           @input="exerciseCountDraft = String($event.detail.value)" />
       </FormField>
       <text v-if="exerciseEditError" class="error-text" role="alert" :class="themeClass('error-text')">{{ exerciseEditError }}</text>
