@@ -7,6 +7,11 @@ import { arrange, crop, fit, scale } from '../src/pages/goods/services/wardrobe/
 import { classifier, payload, readLook } from '../src/pages/goods/services/wardrobe/outfit/model.ts'
 
 const categories = [
+  { id: '5', name: '外套' },
+  { id: '1', name: '上衣' },
+  { id: '2', name: '下装' },
+  { id: '3', name: '鞋子' },
+  { id: '261219040000001100', name: '包袋' },
   { id: '4', name: '配饰', children: [{ id: '403', name: '手表' }] },
   {
     id: '261219040000001200',
@@ -42,7 +47,11 @@ const hand = { x: 110, y: 64 }
 const outside = { x: 110, y: 240 }
 const library = {
   categories: async () => categories,
-  page: async () => ({ items: rows, total: rows.length }),
+  page: async () => ({
+    items: rows,
+    total: rows.length,
+    usedCategoryIds: [...new Set(rows.map(row => row.categoryId))],
+  }),
   garment: async () => rows[0],
 }
 function record(data, id = key) {
@@ -79,6 +88,60 @@ function check(p) {
   assert.ok(Math.abs(p.y - 50) + (s * p.w + c * p.h) / 2 <= 50.000001)
 }
 
+test('标签按衣橱分类 ID 筛选，画布快捷入口和原排版不受影响', async () => {
+  const editor = useEditor({}, library)
+  await editor.start({})
+  assert.deepEqual(editor.tabs.map(tab => tab.label),
+    ['全部', '外套', '上衣', '下装', '鞋子', '包袋', '手表', '戒指', '项链', '个人首饰'])
+  assert.deepEqual(editor.slots.map(slot => slot.group), ['上衣', '下装', '鞋'])
+  editor.chooseGroup('上衣')
+  assert.deepEqual(editor.choices.map(item => item.categoryId), ['1', '5'])
+  editor.chooseCategory('5')
+  assert.equal(editor.tabs[editor.activeTab].label, '外套')
+  assert.deepEqual(editor.choices.map(item => item.categoryId), ['5'])
+  for (const item of [rows[9], rows[1], rows[2]]) editor.choose(item)
+  const before = payload(editor.look)
+  editor.chooseCategory('900719925474099399')
+  assert.deepEqual(editor.choices.map(item => item.id), [rows[8].id])
+  editor.chooseCategory('')
+  assert.deepEqual(payload(editor.look), before)
+  assert.equal(editor.choices.length, rows.length)
+})
+
+test('已用目录包含后页分类，同名按路径区分，续页失败重试保留选择', async () => {
+  const custom = '900719925474099391'
+  const child = { id: custom, parentId: '900719925474099390', name: '手表' }
+  const parent = { id: child.parentId, name: '手作', children: [child] }
+  const calls = []
+  const editor = useEditor({}, {
+    ...library,
+    categories: async () => [...categories, parent, child],
+    page: async page => {
+      calls.push(page)
+      if (page === 1) return { items: [rows[5]], total: null, usedCategoryIds: [custom, '403'] }
+      if (calls.length === 2) throw Error('后页加载失败')
+      const items = page === 2 ? [{ ...rows[8], categoryId: custom }, { id: '123', name: '未分类' }] : []
+      return { items, total: null, usedCategoryIds: null }
+    },
+  })
+  await editor.start({})
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(editor.stockError)
+  assert.deepEqual(editor.tabs.map(tab => tab.label), ['全部', '配饰 / 手表', '手作 / 手表'])
+  editor.chooseCategory(custom)
+  assert.equal(editor.choices.length, 0)
+  await editor.loadStock()
+  assert.deepEqual(calls, [1, 2, 2, 3])
+  assert.equal(editor.stockError, '')
+  assert.deepEqual(editor.choices.map(item => item.id), [rows[8].id])
+  editor.chooseCategory('')
+  assert.equal(editor.choices.length, 3)
+  editor.searchFor('手作')
+  assert.deepEqual(editor.choices.map(item => item.id), [rows[8].id])
+  editor.reset()
+  assert.deepEqual(editor.tabs, [{ id: '', label: '全部' }])
+})
+
 test('两种布局覆盖所有单品和旋转边界，首饰和个人子类继承父级', () => {
   assert.equal(classify(rows[8]).group, '首饰')
   assert.equal(classify(rows[5]).group, '配饰')
@@ -104,6 +167,57 @@ test('两种布局覆盖所有单品和旋转边界，首饰和个人子类继�
     }
   }
   assert.deepEqual(crop(5, -3, 8), { zoom: 4, x: -1.5, y: 1.5 })
+})
+
+test('自由平铺按件数和选入顺序构图，旋转后保留间距，分类变化不影响位置', () => {
+  for (let n = 1; n <= 150; n++) {
+    const pieces = Array.from({ length: n }, (_, i) => ({
+      item: { id: String(i + 1), categoryId: i % 2 ? '3' : null },
+      flatLayout: {},
+    }))
+    arrange(pieces, 'flatLayout', () => assert.fail('自由平铺不应读取分类'))
+    const layouts = pieces.map(p => p.flatLayout)
+    if (n === 2) assert.deepEqual(layouts.map(p => [p.x, p.y, p.w, p.r]), [[26, 40, 43, -4], [74, 60, 43, 4]])
+    if (n >= 3) {
+      assert.ok(new Set(layouts.map(p => p.w)).size > 1)
+      assert.ok(layouts.some(p => p.r > 0) && layouts.some(p => p.r < 0))
+    }
+    const boxes = layouts.map(p => {
+      check(p)
+      const angle = Math.abs(p.r * Math.PI / 180)
+      return { ...p, half: p.w * (Math.cos(angle) + Math.sin(angle)) / 2 }
+    })
+    for (let i = 0; i < n; i++) {
+      const a = boxes[i]
+      for (let j = i + 1; j < n; j++) {
+        const b = boxes[j]
+        assert.ok(Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) > a.half + b.half,
+          n + ' 件时第 ' + (i + 1) + ' 张与第 ' + (j + 1) + ' 张应留有间距')
+      }
+    }
+  }
+})
+
+test('自由平铺恢复与撤销保留取景、穿着排列和手调位置', async () => {
+  const editor = useEditor({}, library)
+  await editor.start({})
+  editor.changeMode('FLAT')
+  for (const item of [rows[2], rows[0], rows[1]]) editor.choose(item)
+  assert.equal(editor.canRestore, false)
+  editor.select(rows[0].id)
+  editor.setFrame(crop(1.4, 0.1, 0))
+  editor.adjust('rotate')
+  const adjusted = { ...editor.pickedLayout }
+  editor.choose(rows[3])
+  assert.deepEqual(editor.pieces[1].flatLayout, adjusted)
+  const before = payload(editor.look)
+  assert.ok(editor.canRestore)
+  editor.restore()
+  assert.equal(editor.canRestore, false)
+  assert.deepEqual(editor.pieces[1].flatLayout.frame, adjusted.frame)
+  assert.deepEqual(editor.pieces.map(p => p.wearLayout), before.items.map(p => p.wearLayout))
+  editor.travel(false)
+  assert.deepEqual(payload(editor.look), before)
 })
 
 test('手调按模式保留，叠戴、替换与撤销使用同一份选品，取景不转移', async () => {

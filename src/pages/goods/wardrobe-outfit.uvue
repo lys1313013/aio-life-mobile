@@ -68,7 +68,6 @@ function back() {
 }
 function rename() {name.value=editor.look.name;dialog.value='name'}
 function saveName() {editor.look.name=name.value.trim();close()}
-function chooseKind(value:string) {editor.filterKind(value);close()}
 function saved(record:WardrobeOutfitVO) {
   if(session.token!==owner) return
   source?.saved(record)
@@ -156,7 +155,7 @@ onUnload(reset)
               </button>
             </view>
             <view class="spacer" />
-            <button v-if="editor.manual && deskWidth>=290" role="button" class="tool" hover-class="none" aria-label="恢复排版" @click="editor.restore">
+            <button v-if="editor.canRestore && deskWidth>=290" role="button" class="tool" hover-class="none" aria-label="恢复排版" @click="editor.restore">
               <AppIcon name="ant-design:reload-outlined" :color="ink" :size="18" />
             </button>
             <button role="button" class="tool" hover-class="none" aria-label="撤销" :disabled="!editor.canUndo" :aria-disabled="!editor.canUndo" :style="{opacity:editor.canUndo?1:.35}" @click="editor.travel(false)">
@@ -208,13 +207,13 @@ onUnload(reset)
                 <AppIcon name="ant-design:check-outlined" :color="ink" :size="17" />
               </button>
             </template>
-            <button v-else-if="editor.manual && deskWidth<290" role="button" class="tool" hover-class="none" aria-label="恢复排版" @click="editor.restore">
+            <button v-else-if="editor.canRestore && deskWidth<290" role="button" class="tool" hover-class="none" aria-label="恢复排版" @click="editor.restore">
               <AppIcon name="ant-design:reload-outlined" :color="ink" :size="18" />
             </button>
           </view>
         </view>
         <OutfitStock v-if="!editor.busy" :editor="editor" :input="input" :width="stockWidth"
-          @selected="dialog='selected'" @kinds="dialog='kinds'" @add="addItem" />
+          @selected="dialog='selected'" @add="addItem" />
       </view>
     </view>
     <template #fixed>
@@ -252,12 +251,6 @@ onUnload(reset)
               </button>
             </view>
           </view>
-        </AdaptiveModal>
-      </ModalMotion>
-      <ModalMotion>
-        <AdaptiveModal v-if="dialog==='kinds'" :label="editor.group+'分类'" :max-width="380" show-close @close="close">
-          <MobileButton :label="'全部'+editor.group" variant="ghost" @click="chooseKind('')" />
-          <MobileButton v-for="k in editor.kinds" :key="k.id" :label="k.label" :variant="editor.kind===k.id?'contrast':'ghost'" @click="chooseKind(k.id)" />
         </AdaptiveModal>
       </ModalMotion>
       <ModalMotion>

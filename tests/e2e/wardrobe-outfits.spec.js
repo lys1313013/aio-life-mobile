@@ -18,20 +18,21 @@ const rows = [
   ['棉麻衬衫', '1'],
   ['腕表', '403'],
   ['无图手镯', '261219040000001205'],
+  ['手工腕表', '900719925474099399'],
 ].map(([name, categoryId], i) => ({
   id: '92233720368547757' + String(i).padStart(2, '0'),
   name,
   categoryId,
-  fileId: i === 9 ? null : attachmentKey(i + 72),
+  fileId: i >= 9 ? null : attachmentKey(i + 72),
   status: '1',
   rating: 0,
   isPinned: 0,
   season: ['春', '秋'],
 }))
-const categories = [
+const directory = [
   ['1', '上衣'],
   ['2', '下装'],
-  ['3', '鞋'],
+  ['3', '鞋子'],
   ['5', '外套'],
   ['4', '配饰'],
   ['403', '手表', '4'],
@@ -40,7 +41,13 @@ const categories = [
   ['261219040000001201', '项链', '261219040000001200'],
   ['261219040000001206', '戒指', '261219040000001200'],
   ['261219040000001205', '手镯', '261219040000001200'],
-].map(([id, name, parentId]) => ({ id, name, parentId: parentId ?? null, preset: true, children: [] }))
+  ['900719925474099398', '手作'],
+  ['900719925474099399', '手表', '900719925474099398'],
+].map(([id, name, parentId]) => ({ id, name, parentId: parentId ?? null, preset: !id.startsWith('9007'), children: [] }))
+const categories = directory.filter(row => !row.parentId).map(row => ({
+  ...row,
+  children: directory.filter(child => child.parentId === row.id),
+}))
 const images = [
   '<path fill="#253448" d="M33 8 13 18 3 78 17 81 24 45 21 92H79L76 45 83 81 97 78 87 18 67 8Z"/><path d="M33 8 50 31 67 8M50 31V92M57 35H70V49H57Z" stroke="#c2b49a" fill="none"/>',
   '<path fill="#aa9276" d="M23 3H77L82 95 55 97 50 36 45 97 18 95Z"/><path stroke="#dbc4af" fill="none" d="M23 11H77M50 11V29M28 23 40 13M60 13 72 23"/>',
@@ -187,6 +194,16 @@ test('搭配从衣橱进入，两种排版、场景、失败重试、编辑和�
   await expect(button(page, '保存')).toBeDisabled()
   await expect(page.getByText('本地照片')).toHaveCount(0)
   await shoot(page, 'empty')
+  const group = page.getByRole('group', { name: '衣物类型', exact: true })
+  await expect(group.getByRole('button')).toHaveText([
+    '全部', '上衣', '下装', '鞋子', '外套', '配饰 / 手表', '包袋', '项链', '戒指', '手镯', '手作 / 手表',
+  ])
+  await button(group, '手作 / 手表').click()
+  await expect(page.locator('.outfit-stock .choice-name')).toHaveText(['手工腕表'])
+  await button(group, '上衣').click()
+  await expect(page.locator('.outfit-stock .choice-name')).toHaveText(['棉麻衬衫'])
+  await button(group, '外套').click()
+  await expect(page.locator('.outfit-stock .choice-name')).toHaveText(['深蓝外套'])
   await button(page, '选择鞋').click()
   await expect(page.locator('.outfit-stock .choice')).toHaveCount(1)
   await pick(page, 2)
@@ -194,15 +211,17 @@ test('搭配从衣橱进入，两种排版、场景、失败重试、编辑和�
   await pick(page, 0)
   await button(page, '选择下装').click()
   await pick(page, 1)
-  const group = page.locator('.outfit-stock .groups')
-  await button(group, '首饰').click()
-  for (const i of [3, 4, 5]) await pick(page, i)
+  await button(group, '项链').click()
+  await pick(page, 3)
+  await button(group, '戒指').click()
+  for (const i of [4, 5]) await pick(page, i)
   await button(group, '包袋').click()
   await pick(page, 6)
   const board = page.locator('#outfit-board')
   await expect(board.locator('.piece')).toHaveCount(7)
   await shoot(page, 'wear')
   await button(page, '自由平铺').click()
+  await shoot(page, 'flat-auto')
   await button(board, rows[0].name).click()
   await button(page, '旋转').click()
   await shoot(page, 'flat')
@@ -328,6 +347,40 @@ const seed = () => {
     1,
   )
 }
+test('三件自由平铺可从已保存的位置恢复错落构图，撤销后可重做', async ({ page, apiMock }) => {
+  const state = await setup(page, apiMock, 390, 844, 'light')
+  const row = seed()
+  const pos = row.items[0].flatLayout
+  row.displayMode = 'FLAT'
+  row.items = [2, 7, 1].map((index, i) => ({
+    item: rows[index],
+    wearLayout: { ...pos, z: i + 1 },
+    flatLayout: { ...pos, x: [26, 74, 50][i], y: i === 2 ? 74 : 26, w: 45, h: 45, z: i + 1 },
+  }))
+  state.looks = [row]
+  await button(page, '搭配').click()
+  await button(page, '打开搭配周末').click()
+  const board = page.locator('#outfit-board')
+  const shoe = button(board, rows[2].name)
+  const shirt = button(board, rows[7].name)
+  const restore = button(page, '恢复排版')
+  await expect(restore).toBeVisible()
+  await waitForMotion(page)
+  const offset = async () => (await stableBox(shirt)).y - (await stableBox(shoe)).y
+  expect(Math.abs(await offset())).toBeLessThan(1)
+  await restore.click()
+  await expect(restore).toHaveCount(0)
+  expect(await offset()).toBeGreaterThan((await stableBox(board)).height * 0.15)
+  await button(page, '撤销').click()
+  await expect(restore).toBeVisible()
+  expect(Math.abs(await offset())).toBeLessThan(1)
+  await button(page, '重做').click()
+  await expect(restore).toHaveCount(0)
+  await shoot(page, 'flat-three')
+  expect(state.writes).toEqual([])
+  expect(state.errors).toEqual([])
+})
+
 test('已有衣物进入搭配并反查，复制为新搭配保留排版', async ({ page, apiMock }) => {
   const state = await setup(page, apiMock, 390, 844, 'light')
   state.looks = [seed()]

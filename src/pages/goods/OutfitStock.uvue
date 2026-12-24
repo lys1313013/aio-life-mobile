@@ -7,17 +7,15 @@ import CategoryTabs from '../../components/CategoryTabs.uvue'
 import LoadingIndicator from '../../components/LoadingIndicator.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
 import OutfitPhoto from './OutfitPhoto.uvue'
-import { groups } from './services/wardrobe/outfit/model.ts'
 import { ink, muted, paper, soft } from './services/wardrobe/outfit/palette.ts'
 import spacing from '../../styles/spacing.json'
 
 const props=defineProps<{editor:Editor;input:OutfitInput;width:number}>()
-const emit=defineEmits<{selected:[];kinds:[];add:[]}>()
+const emit=defineEmits<{selected:[];add:[]}>()
 // 菜单校验可能晚于详情加载完成，实际挂载后再定位一次画布。
 onMounted(()=>{void props.input.measure()})
-const categories=groups.map((label,i)=>({label,id:'group-'+i}))
 const searching=ref(false)
-const gridKey=computed(()=>[props.editor.search,props.editor.group,props.editor.kind].join('|'))
+const gridKey=computed(()=>[props.editor.search,props.editor.group,props.editor.categoryId].join('|'))
 const limit=ref(36)
 watch(gridKey,()=>{limit.value=36})
 const tileWidth=computed(()=>{
@@ -31,8 +29,10 @@ function switchSearch() {
   searching.value=!searching.value
   props.editor.searchFor('')
 }
-function group(index:number) {
-  props.editor.chooseGroup(groups[index])
+function chooseCategory(index:number) {
+  const tab=props.editor.tabs[index]
+  if (!tab) return
+  props.editor.chooseCategory(tab.id)
   searching.value=false
 }
 </script>
@@ -54,13 +54,8 @@ function group(index:number) {
       </button>
     </view>
     <view class="groups">
-      <view class="tabs">
-        <CategoryTabs :items="categories" neutral center-active :current="groups.indexOf(editor.group)"
-          id-prefix="outfit-group" label="衣物类型" variant="underline" @change="group" />
-      </view>
-      <button v-if="editor.kinds.length>1 || editor.kind" role="button" hover-class="none" class="tool" :aria-label="editor.group+'分类'" @click="emit('kinds')">
-        <AppIcon name="ant-design:filter-outlined" :size="18" :color="editor.kind?ink:muted" />
-      </button>
+      <CategoryTabs class="tabs" :items="editor.tabs" neutral center-active :current="editor.activeTab"
+        id-prefix="outfit-group" label="衣物类型" variant="underline" @change="chooseCategory" />
     </view>
     <scroll-view :key="gridKey" class="stock-scroll" :direction="input.state.ghost?'none':'vertical'"
       :scroll-y="!input.state.ghost" :show-scrollbar="false" enhanced :lower-threshold="100" @scrolltolower="limit+=36">
