@@ -5,6 +5,7 @@ import LoadMore from '../../components/LoadMore.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import PageState from '../../components/PageState.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
+import type { ModalAnchor } from '../../services/modal-motion.ts';
 import { themeClass, themePalette } from '../../services/theme.ts';
 import spacing from '../../styles/spacing.json';
 import { useWindowResize } from '../../services/window-resize.ts';
@@ -15,6 +16,7 @@ const props = defineProps<{
   peer: Conversation;
   own: string;
   messages: Message[];
+  actionId?: string;
   loading: boolean;
   loaded: boolean;
   error: string;
@@ -67,7 +69,17 @@ useWindowResize(() => {
     if (!away.value) void latest();
   });
 });
-defineExpose({ latest });
+// 周报的「查看本期分析」也在卡片内，菜单应避开整张卡片。
+function messageAnchor(id: string) {
+  return new Promise<ModalAnchor | undefined>(resolve => {
+    if (disposed || !instance?.proxy) return resolve(undefined);
+    uni.createSelectorQuery().in(instance.proxy).select('#chat-message-' + id).boundingClientRect(rect => {
+      if (!rect || Array.isArray(rect) || !rect.width || !rect.height) return resolve(undefined);
+      resolve({ left: rect.left, top: rect.top, width: rect.width, height: rect.height });
+    }).exec();
+  });
+}
+defineExpose({ latest, messageAnchor });
 function onScroll(event) {
   const { scrollTop: top, scrollHeight } = event.detail;
   lastTop = Math.max(0, top);
@@ -138,9 +150,13 @@ function finishTouch(event) {
                   <MessageAvatar v-if="!entries[index + 1] || entries[index + 1].mine || entries[index + 1].stamp"
                     small :name="peer.name" :url="peer.avatar" />
                 </view>
-                <view class="bubble-column" :class="[{ 'notice': peer.system }, themeClass({ notice: peer.system })]">
+                <view :id="'chat-message-' + entry.row.id" class="bubble-column"
+                  :class="[{ 'notice': peer.system }, themeClass({ notice: peer.system })]">
                   <button class="bubble" hover-class="none" role="button" tabindex="0" aria-haspopup="dialog"
-                    :class="[{ 'bubble-own': entry.mine, 'notice-body': peer.system }, themeClass(['bubble', { 'bubble-own': entry.mine }])]"
+                    :aria-expanded="actionId === entry.row.id"
+                    :class="[{ 'bubble-own': entry.mine, 'notice-body': peer.system, 'weekly-body': peer.system && entry.row.weeklyStart,
+                      'bubble-selected': actionId === entry.row.id, 'own-selected': entry.mine && actionId === entry.row.id },
+                      themeClass(['bubble', { 'bubble-own': entry.mine, 'bubble-selected': actionId === entry.row.id }])]"
                     :aria-label="entry.label"
                     @click="emit('actions', entry.row)" @longpress="pressed = entry.row"
                     @touchstart="touching = true; pressed = null" @touchend="finishTouch" @touchcancel="cancelTouch"
@@ -182,6 +198,7 @@ function finishTouch(event) {
 </template>
 
 <style scoped lang="scss">
+@use 'sass:color';
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
@@ -231,8 +248,11 @@ function finishTouch(event) {
   @include borderless-button;
 }
 .bubble-dark { background-color: $theme-surface-dark; }
+.bubble-selected { background-color: rgba($theme-accent-light, .12); }
+.bubble-selected-dark { background-color: rgba($theme-accent-dark, .18); }
 .bubble-own { background-color: $theme-accent-light; border-radius: 17px 17px 5px 17px; }
 .bubble-own-dark { background-color: #285db9; }
+.own-selected { background-color: color.mix($theme-navigation-light, $theme-accent-light, 32%); }
 .outgoing { max-width: 76%; }
 .bubble-title, .bubble-text {
   max-width: 100%;
@@ -252,6 +272,7 @@ function finishTouch(event) {
 .notice { width: 100%; max-width: 100%; background-color: $theme-surface-light; border-radius: 16px; }
 .notice-dark { background-color: $theme-surface-dark; }
 .notice-body { width: 100%; padding: $space-modal; border-radius: 16px; gap: $space-inline; }
+.weekly-body { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .weekly-link {
   width: 100%;
   min-height: $space-controlMin;

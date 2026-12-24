@@ -54,7 +54,9 @@ useDomainPage(() => load(), clear => {
 
 <template>
   <MobilePage :refreshing="loading && !!report" @refresh="load">
-    <PageHeader title="系统通知" back @back="back" />
+    <template #header>
+      <PageHeader title="系统通知" back @back="back" />
+    </template>
     <view class="ui-page-body">
       <PageState :loading="loading" :error="error" :has-content="!!report" :show-refresh-indicator="false" @retry="load">
         <template #loading>

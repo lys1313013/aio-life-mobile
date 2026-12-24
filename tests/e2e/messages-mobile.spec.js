@@ -1,7 +1,9 @@
 const { conversationApi, summaries, history } = require('./fixtures-messages');
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
+const { expectPhoneConfirmation, expectPlainConfirmation } = require('./support/confirmation');
 const { pullDown } = require('./gestures');
+const spacing = require('../../src/styles/spacing.json');
 const path = require('node:path');
 
 const latest = '9223372036854775805';
@@ -203,6 +205,7 @@ test('超过 99 条未读时角标简写，全部已读失败重试后保留原�
   await page.getByRole('tab', { name: '未读' }).click();
   await button(page, '全部已读').click();
   const confirm = dialog(page, '全部已读');
+  await expectPhoneConfirmation(confirm);
   await expect(confirm).toContainText('101 条未读消息');
   await button(confirm, '确定').click();
   await expect(confirm.getByRole('alert')).toHaveText('模拟全部已读失败');
@@ -493,6 +496,56 @@ for (const queryFirst of [false, true]) {
   });
 }
 
+test('窄屏右侧短消息的菜单完整留在屏内，点其他消息只收起菜单', async ({ page, apiMock }, info) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const sent = { ...privateMessage, id: '83', senderId: '1', receiverId: '2', content: '好' };
+  await openMessages(page, apiMock, 'dark', conversationApi([weekly, privateMessage, sent]));
+  await button(page, '与模拟好友的会话').click();
+  const previous = await stableBox(button(page, '消息操作：' + privateMessage.content));
+  const outgoing = button(page, '消息操作：好');
+  const bubble = await stableBox(outgoing);
+  await outgoing.click();
+  const options = dialog(page, '消息操作');
+  await expect(options).toBeInViewport({ ratio: 1 });
+  const panel = await stableBox(options);
+  expect(panel.x + panel.width).toBeCloseTo(page.viewportSize().width - spacing.overlayInline, 0);
+  expect(panel.y).toBeCloseTo(bubble.y + bubble.height + spacing.detail, 0);
+  await page.screenshot({ path: info.outputPath('outgoing-actions.png') });
+  await page.mouse.click(previous.x + previous.width / 2, previous.y + previous.height / 2);
+  await expect(options).toHaveCount(0);
+  await expect(outgoing).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('周报操作贴在整张卡片下方，切到双栏后仍跟随卡片', async ({ page, apiMock }, info) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await openMessages(page, apiMock, 'light', conversationApi([weekly]));
+  await systemRow(page).click();
+  const bubble = button(page, '消息操作：' + weekly.title);
+  await expect(button(page, '查看本期分析')).toBeInViewport({ ratio: 1 });
+  await bubble.press('Enter');
+  const options = dialog(page, '消息操作');
+  await expect(options).toBeInViewport({ ratio: 1 });
+  for (const width of [390, 820]) {
+    if (width === 820) await page.setViewportSize({ width, height: 800 });
+    const link = await stableBox(page.locator('.weekly-link'));
+    const panel = await stableBox(options);
+    expect(panel.y).toBeCloseTo(link.y + link.height + spacing.detail, 0);
+    expect(panel.x + panel.width / 2).toBeCloseTo(link.x + link.width / 2, 0);
+    await page.screenshot({ path: info.outputPath('weekly-actions-' + width + '.png') });
+  }
+  // 横屏时卡片上下的空间都不够，三个操作应完整显示，无需再滚动菜单。
+  await page.setViewportSize({ width: 720, height: 450 });
+  const landscape = await stableBox(options);
+  expect(landscape.y + landscape.height / 2).toBeCloseTo(page.viewportSize().height / 2, 0);
+  for (const name of ['复制消息', '删除', '取消']) {
+    await expect(button(options, name)).toBeInViewport({ ratio: 1 });
+  }
+  await page.screenshot({ path: info.outputPath('weekly-actions-landscape.png') });
+  await page.keyboard.press('Escape');
+  await expect(options).toHaveCount(0);
+  await expect(button(page, '查看本期分析')).toBeInViewport({ ratio: 1 });
+});
+
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`消息布局与操作面板 ${width} ${theme}`, async ({ page, apiMock }, info) => {
     await page.setViewportSize({ width, height: 720 });
@@ -509,10 +562,15 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await bubble.click();
     const options = dialog(page, '消息操作');
     await expect(options).toBeInViewport({ ratio: 1 });
+    await expect(newest).toHaveAttribute('aria-expanded', 'true');
+    const panel = await stableBox(options);
+    expect(panel.width).toBeLessThan(before.width);
+    expect(panel.x + panel.width / 2).toBeCloseTo(before.x + before.width / 2, 0);
+    expect(panel.y + panel.height).toBeCloseTo(before.y - spacing.detail, 0);
     for (const name of ['复制消息', '删除', '取消']) {
       const action = button(options, name);
       await expect(action).toBeInViewport({ ratio: 1 });
-      expect((await action.boundingBox()).height).toBeGreaterThanOrEqual(44);
+      expect((await action.boundingBox()).height).toBeGreaterThanOrEqual(spacing.controlMin);
     }
     expect(await stableBox(newest)).toEqual(before);
     await page.screenshot({ path: info.outputPath('actions.png') });
@@ -520,15 +578,20 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const remove = dialog(page, '删除消息');
     await expect(remove).toContainText('删除后无法恢复。');
     await expect(remove).toContainText(noticeTitle);
+    if (width === 390) await expectPhoneConfirmation(remove);
+    else await expectPlainConfirmation(remove);
     await page.screenshot({ path: info.outputPath('message-confirmation.png') });
     await button(remove, '取消').click();
     await expect(remove).toHaveCount(0);
+    await expect(bubble).toHaveAttribute('aria-expanded', 'false');
     await button(page, '删除当前会话').click();
     const removeAll = dialog(page, '删除当前会话');
     await expect(removeAll).toBeInViewport({ ratio: 1 });
     await expect(removeAll).toContainText('删除「系统通知」会话？');
     await expect(removeAll).toContainText('全部消息都将删除');
     await expect(removeAll).not.toContainText('对方');
+    if (width === 390) await expectPhoneConfirmation(removeAll);
+    else await expectPlainConfirmation(removeAll);
     await page.screenshot({ path: info.outputPath('confirmation.png') });
     await button(removeAll, '取消').click();
     await expect(removeAll).toHaveCount(0);
@@ -537,6 +600,13 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await button(page, '与模拟好友的会话').click();
     await expect(page.locator('.chat-input textarea')).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: info.outputPath('private-conversation.png') });
+    const incoming = button(page, '消息操作：' + privateMessage.content);
+    const incomingBox = await stableBox(incoming);
+    await incoming.click({ button: 'right' });
+    await expect(options).toBeInViewport({ ratio: 1 });
+    expect((await stableBox(options)).y).toBeCloseTo(incomingBox.y + incomingBox.height + spacing.detail, 0);
+    await button(options, '取消').click();
+    await expect(options).toHaveCount(0);
     await button(page, '删除当前会话').click();
     await expect(removeAll).toContainText('不影响对方的聊天记录。');
     await button(removeAll, '取消').click();

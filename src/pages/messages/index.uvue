@@ -10,7 +10,7 @@ import ConfirmAction from '../../components/ConfirmAction.uvue';
 import FormField from '../../components/FormField.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import LoadMore from '../../components/LoadMore.uvue';
-import ConfirmationFooter from '../../components/ConfirmationFooter.uvue';
+import ConfirmationDialog from '../../components/ConfirmationDialog.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import ModalMotion from '../../components/ModalMotion.uvue';
@@ -20,6 +20,7 @@ import WeixinModalBackGuard from '../../components/WeixinModalBackGuard.uvue';
 // #endif
 import type { UserBasicInfoVO } from '../../services/api-payload.ts';
 import { useDomainPage } from '../../services/domains/page-session.ts';
+import type { ModalAnchor } from '../../services/modal-motion.ts';
 import { readPageTotal, mergePageItems, hasMorePageItems } from '../../services/pagination.ts';
 import { session } from '../../services/session.ts';
 import { themeClass, themePalette } from '../../services/theme.ts';
@@ -69,9 +70,15 @@ const {
   readError, readBusy, drafts, sendErrors, leaveConversation, historyLoaded, historyLoading,
   historyError, olderError, loadingOlder, beforeId, updateError, arrivals,
 } = chat;
-const transcript = ref<{ latest: () => void } | null>(null);
+const transcript = ref<{
+  latest: () => void;
+  messageAnchor: (id: string) => Promise<ModalAnchor | undefined>;
+} | null>(null);
 const windowWidth = ref(uni.getWindowInfo().windowWidth);
-useWindowResize(() => { windowWidth.value = uni.getWindowInfo().windowWidth; });
+useWindowResize(() => {
+  windowWidth.value = uni.getWindowInfo().windowWidth;
+  if (chatAction.value === 'message') void nextTick(placeMessageActions);
+});
 const wide = computed(() => windowWidth.value >= 760 && !managing.value);
 const sidebar = computed(() => Math.max(304, Math.min(384, Math.floor(windowWidth.value * .36))));
 const headerWidth = computed(() => wide.value
@@ -107,6 +114,8 @@ const adminSummaries = computed(() => adminRows.value.map(item => ({
 })));
 
 const actionMessage = ref<Message | null>(null);
+const actionAnchor = ref<ModalAnchor>();
+let actionRequest = 0;
 const actionBusy = ref(false);
 const actionError = ref('');
 const actionPreview = computed(() => actionMessage.value ? previewText(actionMessage.value) : '');
@@ -137,8 +146,10 @@ function changeMode(channel: '消息' | '管理') {
 }
 function closeChatAction() {
   if (actionBusy.value) return;
+  actionRequest++;
   chatAction.value = '';
   actionMessage.value = null;
+  actionAnchor.value = undefined;
   actionError.value = '';
 }
 function back() {
@@ -268,6 +279,17 @@ async function readAll() {
 function openMessageActions(item: Message) {
   if (chatAction.value) return;
   actionMessage.value = item;
+  void placeMessageActions();
+}
+async function placeMessageActions() {
+  const target = transcript.value;
+  const item = actionMessage.value;
+  if (!target || !item) return;
+  const request = ++actionRequest;
+  const anchor = await target.messageAnchor(item.id);
+  // 转屏重新测量时，不能让旧回调重新打开已关闭的菜单或覆盖删除确认。
+  if (request !== actionRequest || target !== transcript.value || (chatAction.value && chatAction.value !== 'message')) return;
+  actionAnchor.value = anchor;
   chatAction.value = 'message';
 }
 function copyMessage() {
@@ -315,7 +337,7 @@ function sent(row: Message | null, recipient: UserBasicInfoVO) {
 </script>
 
 <template>
-  <MobilePage :full-bleed="!managing" paper hide-scrollbar :scroll-locked="modal || !!detail"
+  <MobilePage :full-bleed="!managing" paper :scroll-locked="modal || !!detail"
     :refreshing="managing && refreshing" @reachbottom="loadMore" @refresh="refresh">
     <template #header>
       <PageHeader paper back :title="managing ? '消息管理' : peer?.name || '消息中心'"
@@ -387,6 +409,7 @@ function sent(row: Message | null, recipient: UserBasicInfoVO) {
       </view>
       <view v-if="peer" class="chat-shell" :class="themeClass('chat-shell')">
         <ChatTranscript :key="peer.id" ref="transcript" :peer="peer" :own="own" :messages="chatMessages"
+          :action-id="chatAction === 'message' ? actionMessage?.id : undefined"
           :loading="historyLoading" :loaded="historyLoaded" :error="historyError"
           :has-older="!!beforeId" :loading-older="loadingOlder" :older-error="olderError" :pending="pending.get(receiver)"
           :arrivals="arrivals" :update-error="updateError" @sync="chat.retryUpdates()" @away="chat.setAway"
@@ -409,27 +432,24 @@ function sent(row: Message | null, recipient: UserBasicInfoVO) {
       <WeixinModalBackGuard v-if="receiver || managing" @close="back" />
       <!-- #endif -->
       <ModalMotion>
-        <AdaptiveModal v-if="chatAction" :flush-footer="chatAction !== 'message'" :label="chatAction === 'message' ? '消息操作' : chatAction === 'delete-message' ? '删除消息' : '删除当前会话'"
-          placement="bottom" :max-width="420" dense :busy="actionBusy" @close="closeChatAction">
+        <AdaptiveModal v-if="chatAction === 'message'" label="消息操作" :anchor="actionAnchor" anchor-if-fits :opening-motion="false"
+          :max-width="spacing.modalActionMin * 2" dense :content-key="actionError" :busy="actionBusy" @close="closeChatAction">
           <view class="chat-action-body" @keydown.esc.stop="closeChatAction">
-            <template v-if="chatAction === 'message'">
-              <MobileButton label="复制消息" variant="ghost" class="chat-action-option" @click="copyMessage" />
-              <MobileButton label="删除" variant="ghost" danger class="chat-action-option" @click="actionError = ''; chatAction = 'delete-message'" />
-              <view class="chat-action-divider" :class="themeClass('chat-action-divider')" aria-hidden="true" />
-              <MobileButton label="取消" variant="ghost" class="chat-action-option" @click="closeChatAction" />
-            </template>
-            <template v-else>
-              <text class="chat-action-title" :class="themeClass('chat-action-title')">{{ chatAction === 'delete-message' ? '删除这条消息？' : '删除「' + peer?.name + '」会话？' }}</text>
-              <text :max-lines="1" v-if="chatAction === 'delete-message' && actionPreview" class="chat-action-description chat-action-preview"
-                :class="themeClass('chat-action-description')">{{ actionPreview }}</text>
-              <text class="chat-action-description" :class="themeClass('chat-action-description')">{{ chatAction === 'delete-message' ? '删除后无法恢复。' : '此会话中的全部消息都将删除，且无法恢复。' }}{{ systemConversation || receiver === own ? '' : '不影响对方的聊天记录。' }}</text>
-            </template>
+            <MobileButton label="复制消息" variant="ghost" class="chat-action-option" @click="copyMessage" />
+            <MobileButton label="删除" variant="ghost" danger class="chat-action-option" @click="actionError = ''; chatAction = 'delete-message'" />
+            <view class="chat-action-divider" :class="themeClass('chat-action-divider')" aria-hidden="true" />
+            <MobileButton label="取消" variant="ghost" class="chat-action-option" @click="closeChatAction" />
             <text v-if="actionError" class="chat-error" :class="themeClass('chat-error')" role="alert">{{ actionError }}</text>
           </view>
-          <template v-if="chatAction !== 'message'" #footer>
-            <ConfirmationFooter :busy="actionBusy" @cancel="closeChatAction" @confirm="confirmChatDelete" />
-          </template>
         </AdaptiveModal>
+        <ConfirmationDialog v-else-if="chatAction"
+          :label="chatAction === 'delete-message' ? '删除消息' : '删除当前会话'"
+          :message="chatAction === 'delete-message' ? '删除这条消息？' : '删除「' + peer?.name + '」会话？'"
+          :busy="actionBusy" :error="actionError" @cancel="closeChatAction" @confirm="confirmChatDelete">
+          <text :max-lines="1" v-if="chatAction === 'delete-message' && actionPreview" class="chat-action-description chat-action-preview"
+            :class="themeClass('chat-action-description')">{{ actionPreview }}</text>
+          <text class="chat-action-description" :class="themeClass('chat-action-description')">{{ chatAction === 'delete-message' ? '删除后无法恢复。' : '此会话中的全部消息都将删除，且无法恢复。' }}{{ systemConversation || receiver === own ? '' : '不影响对方的聊天记录。' }}</text>
+        </ConfirmationDialog>
       </ModalMotion>
       <!-- #ifndef MP-WEIXIN -->
       <ModalMotion>
@@ -516,12 +536,10 @@ function sent(row: Message | null, recipient: UserBasicInfoVO) {
 .bubble-title-dark, .bubble-text-dark { color: $theme-navigation-dark; }
 .chat-error { @include type-style('caption'); color: #bc2639; min-width: 0; flex-shrink: 1; overflow-wrap: anywhere; }
 .chat-error-dark { color: #fb7185; }
-.chat-action-body { display: flex; flex-direction: column; gap: $space-detail; }
+.chat-action-body { display: flex; flex-direction: column; }
 .chat-action-option { justify-content: flex-start; width: 100%; }
 .chat-action-divider { height: $space-hairline; background-color: $theme-skeleton-light; }
 .chat-action-divider-dark { background-color: $theme-skeleton-dark; }
-.chat-action-title { @include type-style('title'); color: #27272a; overflow-wrap: anywhere; }
-.chat-action-title-dark { color: #eeeeef; }
 .chat-action-description { @include type-style('body'); color: $text-secondary-light; }
 .chat-action-description-dark { color: $text-secondary-dark; }
 .chat-action-preview { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
