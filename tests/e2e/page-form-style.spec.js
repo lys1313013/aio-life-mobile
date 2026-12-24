@@ -40,7 +40,7 @@ for (const route of routes) for (const theme of ['light', 'dark']) {
       return [css.backgroundColor, css.borderTopColor, css.borderRadius].join('/');
     }))]);
     const background = theme === 'dark' ? 'rgb(39, 42, 48)' : 'rgb(242, 244, 247)';
-    if (route === 'life-footprints/edit' || route === 'tasks/task-edit') {
+    if (['life-footprints/edit', 'tasks/task-edit', 'tasks/goal-edit'].includes(route)) {
       const surface = theme === 'dark' ? 'rgb(28, 30, 34)/rgb(54, 57, 64)' : 'rgb(255, 255, 255)/rgb(216, 221, 228)';
       expect(surfaces).toEqual([surface + '/10px']);
     } else {

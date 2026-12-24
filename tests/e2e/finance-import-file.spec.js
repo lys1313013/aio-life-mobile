@@ -519,12 +519,16 @@ test('统计页返回可继续预览，确认取消后只导入新账单', async
   await expect(chart.getByRole('tooltip').locator('.chart-category-total')).toHaveText('2026-11 · 合计 79.00元');
   await expect(chart.getByRole('tooltip').locator('.chart-category-amount')).toHaveText(['60.20元', '18.80元']);
   await chart.getByRole('slider').press('Escape');
+  const now = Date.now();
+  await page.clock.setFixedTime(now);
   const cancel = await requestCancel(page);
   await button(cancel, '取消').click();
   await expect(cancel).toHaveCount(0);
   await expect(chart).toBeVisible();
   await expect(page.getByText('待导入 3 笔', { exact: true })).toBeVisible();
 
+  // 第二次主动返回需跨过 400ms 防连点窗口。
+  await page.clock.setFixedTime(now + 500);
   await cancelPreview(page);
   await selectBillFile(page, Buffer.from(smallBill.split('\r\n').slice(0, 2).join('\r\n')));
   await expect(button(page, '编辑')).toHaveCount(1);

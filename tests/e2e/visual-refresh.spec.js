@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const output = 'artifacts/web-parity-visual-refresh';
 const longId = '9223372036854775807';
 async function subscriptions(page) {
-  await page.clock.setFixedTime(new Date('2026-10-01T12:00:00'));
+  await page.clock.install({ time: new Date('2026-10-01T12:00:00') });
   await setup(page);
   const state = {
     fail: false,
@@ -120,7 +120,9 @@ test('订阅编辑失败恢复保留完整字段和长ID', async ({ page }) => {
   await expect(dialog).toContainText('模拟保存失败，请重试');
   await expect(dialog.getByRole('textbox', { name: '名称', exact: true })).toHaveValue('模拟即将到期订阅更新');
   state.fail = false;
-  await dialog.getByRole('button', { name: '保存', exact: true }).click();
+  const retry = dialog.getByRole('button', { name: '保存', exact: true });
+  await expect(retry).toBeEnabled();
+  await retry.click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: '编辑订阅：模拟即将到期订阅更新', exact: true })).toBeVisible();
   const update = { method: 'PUT', body: { id: longId, name: '模拟即将到期订阅更新' } };

@@ -222,12 +222,15 @@ for (const width of [390, 768, 1440]) for (const color of ['light', 'dark']) {
       await expect(page.locator('.metric-skeleton')).toHaveCount(2);
       await expect(card.getByRole('status', { name: '正在加载运动日历' })).toBeVisible();
       await expect(page.getByRole('status', { name: '正在加载图表' })).toHaveCount(3);
-      await expect(page.locator('.record-region .content-skeleton')).toBeVisible();
+      const recordsLoading = page.getByRole('status', { name: '正在加载运动记录', exact: true });
+      await expect(recordsLoading).toBeVisible();
+      await expect(recordsLoading.locator('.preview-row')).toHaveCount(3);
       await expect(page.getByText('暂无数据', { exact: true })).toHaveCount(0);
       expect(state.stats).toBe(0);
       await page.screenshot({ path: info.outputPath('exercise-before-types.png') });
       pendingTypes.release();
       await expect(page.locator('.record-header')).toHaveCount(standardRows.length);
+      await expect(recordsLoading).toHaveCount(0);
       await expect(card.locator('.exercise-calendar-grid')).toHaveAttribute('aria-busy', 'true');
       const loadingCard = await stableBox(card);
       const loadingChart = await stableBox(following);

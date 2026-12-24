@@ -88,12 +88,19 @@ test('对象存储逐级返回，只有根目录返回才离开页面', async ({
   await page.getByText('旅行 2026/', { exact: true }).click();
   await expect(button('文件详情 images/旅行 2026/记录.txt')).toBeVisible();
   await input.fill('未提交/搜索/');
+  // 同一页的返回键会拦截 400ms 内的连点。固定时钟验证一次连点，再模拟逐级返回。
+  const now = Date.now();
+  await page.clock.setFixedTime(now);
   await button('返回').click();
   await expect(page.getByText('旅行 2026/', { exact: true })).toBeVisible();
   await expect(input).toHaveValue('images/');
   await button('返回').click();
+  await expect(input).toHaveValue('images/');
+  await page.clock.setFixedTime(now + 500);
+  await button('返回').click();
   await expect(page.getByText('images/', { exact: true })).toBeVisible();
   await expect(input).toHaveValue('');
+  await page.clock.setFixedTime(now + 1000);
   await button('返回').click();
   await expect(page).toHaveURL(/#\/pages\/admin\/directory$/);
   await expect(button('对象存储')).toBeVisible();

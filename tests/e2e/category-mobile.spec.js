@@ -58,6 +58,11 @@ test.describe('支出分类触屏操作', () => {
     await swipeCategory(page, '购物');
     await expect(remove).toBeEnabled();
     await waitForMotion(page);
+    // 操作按钮在拖动中就已挂载，前景行完全滑开后才能点到整块删除区域。
+    const row = page.locator('.category-row').filter({ has: remove });
+    const [front, action] = await Promise.all([stableBox(row.locator('.category-front')), stableBox(remove)]);
+    expect(front.x + front.width).toBeCloseTo(action.x, 0);
+    await expect(remove).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: info.outputPath('swipe.png') });
     await remove.tap();
     const dialog = page.getByRole('dialog', { name: '删除购物', exact: true });

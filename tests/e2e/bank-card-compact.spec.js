@@ -50,6 +50,8 @@ for (const width of [320, 390, 600, 768, 1440]) {
       await expect(page.locator('.card-face').first()).toHaveCSS('background-color', 'rgb(135, 83, 79)');
       await page.screenshot({ path: `${out}/${width}-${theme}-debit.png`, fullPage: true });
       await credit.click();
+      await expect(page.locator('#card-layer-credit')).toHaveAttribute('aria-hidden', 'false');
+      await expect(page.locator('#card-layer-credit')).toHaveAttribute('aria-busy', 'false');
       await expect(credit).toHaveAttribute('aria-pressed', 'true');
       await expect(debit).toHaveAttribute('aria-pressed', 'false');
       await expectUnderlineAt(credit);
@@ -97,7 +99,11 @@ for (const width of [320, 390, 600, 768, 1440]) {
       await page.screenshot({ path: `${out}/${width}-${theme}-full-number.png`, fullPage: true });
       await numberDialog.getByRole('button', { name: '关闭', exact: true }).click();
       await debit.click();
-      const more = page.getByRole('button', { name: '银行卡更多操作', exact: true }).first();
+      // 选中标签早于滑动结束，等储蓄卡图层接管交互后再点菜单。
+      const debitLayer = page.locator('#card-layer-debit');
+      await expect(debitLayer).toHaveAttribute('aria-hidden', 'false');
+      await expect(debitLayer).toHaveAttribute('aria-busy', 'false');
+      const more = debitLayer.getByRole('button', { name: '银行卡更多操作', exact: true });
       await more.click();
       await expect(page.getByRole('menu')).toBeVisible();
       await page.screenshot({ path: `${out}/${width}-${theme}-menu.png`, fullPage: true });
