@@ -42,7 +42,7 @@ const height = computed(() => {
         :placeholder="icons ? '搜索图标，如上衣、鞋子、配饰' : '搜索父分类'" />
       <MobileButton v-if="search" label="清空搜索" icon="ant-design:clear-outlined" variant="ghost" @click="search = ''" />
     </view>
-    <scroll-view :key="query" class="options ui-mt-sm" scroll-y>
+    <scroll-view :key="query" class="options ui-mt-sm" scroll-y enhanced :show-scrollbar="false">
       <view v-if="icons" class="grid ui-gap-sm">
         <button v-for="item in iconOptions" :key="item.icon" hover-class="none" role="button" class="option icon"
           :class="[themeClass('option'), { chosen: selected === item.icon }, themeClass({ chosen: selected === item.icon })]"

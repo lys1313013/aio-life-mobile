@@ -1,0 +1,27 @@
+<script setup lang="ts">
+import { themeClass } from '../../services/theme.ts';
+import WardrobePhoto from './WardrobePhoto.uvue';
+</script>
+<template>
+  <view class="item-skeleton">
+    <WardrobePhoto placeholder />
+    <view class="item-details-skeleton" aria-hidden="true">
+      <view class="item-skeleton-bar item-skeleton-title" :class="themeClass('item-skeleton-bar')" />
+      <view class="item-skeleton-bar item-skeleton-meta" :class="themeClass('item-skeleton-bar')" />
+      <view class="item-skeleton-bar item-skeleton-price" :class="themeClass('item-skeleton-bar')" />
+    </view>
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../../styles/skeleton';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+.item-skeleton { gap: $space-inline; }
+.item-details-skeleton { @include skeleton.pulse; gap: $space-detail; min-height: $space-controlMin; }
+.item-skeleton-bar { @include skeleton.shape; margin:$space-detail 0; }
+.item-skeleton-bar-dark { @include skeleton.dark; }
+.item-skeleton-title { width: 76%; height: type-line('body-strong') - 2 * $space-detail; }
+.item-skeleton-meta { width: 88%; height: type-line('caption') - 2 * $space-detail; }
+.item-skeleton-price { width: 40%; height: type-line('body-strong') - 2 * $space-detail; }
+@include skeleton.motion('.item-details-skeleton');
+</style>

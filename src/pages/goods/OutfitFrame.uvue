@@ -36,7 +36,7 @@ function confirm() {props.editor.setFrame(frame.value);emit('close')}
     <view class="frame" :style="{width:width+'px',height:height+'px',backgroundColor:soft}"
       @touchstart="begin" @touchmove.stop.prevent="pan" @touchend="end" @touchcancel="end"
       @mousedown="begin" @mousemove="pan" @mouseup="end" @mouseleave="end">
-      <OutfitPhoto v-if="editor.picked" :item="editor.picked.item" :frame="frame" />
+      <OutfitPhoto v-if="editor.picked" :item="editor.picked.item" :layout="p" :frame="frame" />
     </view>
     <view class="slider-line">
       <slider class="zoom" aria-label="取景缩放" :min="100" :max="400" :value="frame.zoom*100"

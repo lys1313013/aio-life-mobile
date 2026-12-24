@@ -6,16 +6,19 @@ import { computed, ref, watch } from 'vue'
 import { onBackPress, onHide, onLoad, onReady, onShow, onUnload } from '@dcloudio/uni-app'
 import AdaptiveModal from '../../components/AdaptiveModal.uvue'
 import AppIcon from '../../components/AppIcon.uvue'
+import ConfirmationDialog from '../../components/ConfirmationDialog.uvue'
 import FormActions from '../../components/FormActions.uvue'
 import FormField from '../../components/FormField.uvue'
-import LoadingIndicator from '../../components/LoadingIndicator.uvue'
+import ImagePlaceholder from '../../components/ImagePlaceholder.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
 import MobilePage from '../../components/MobilePage.uvue'
 import ModalMotion from '../../components/ModalMotion.uvue'
 import PageHeader from '../../components/PageHeader.uvue'
 import { leaveRecordEditor, openRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts'
 import { pageDataSignature } from '../../services/page-refresh-state.ts'
+import { resetBackTap } from '../../services/page-back.ts'
 import { session } from '../../services/session.ts'
+import { themeClass } from '../../services/theme.ts'
 import spacing from '../../styles/spacing.json'
 import OutfitDetails from './OutfitDetails.uvue'
 import OutfitFrame from './OutfitFrame.uvue'
@@ -59,7 +62,11 @@ let source:ReturnType<typeof takeRecordEditorSource>=null
 let draft:Start={}
 let owner='',loaded=false,visible=true,savedHidden=false,adding=''
 function finish() {leaveRecordEditor('/pages/goods/wardrobe')}
-function close() {if(!editor.saving) dialog.value=''}
+function close() {
+  if(editor.saving) return
+  if(dialog.value==='leave') resetBackTap()
+  dialog.value=''
+}
 function back() {
   if (editor.saving) return
   if (dialog.value) {close();return}
@@ -168,7 +175,11 @@ onUnload(reset)
           <view id="outfit-board" class="board" :style="boardStyle" :class="{'board-over':state.over==='board'}"
             @touchstart="input.start($event)" @touchmove.stop.prevent="input.move" @touchend="input.end"
             @touchcancel="input.cancel" @mousedown="input.mouse($event,'')" @contextmenu.prevent>
-            <LoadingIndicator v-if="editor.busy" neutral compact label="加载搭配" />
+            <view v-if="editor.busy && editor.slots.length" class="board-skeleton" :style="{backgroundColor:paper}" role="status" aria-label="加载搭配">
+              <view v-for="slot in editor.slots" :key="slot.group" class="slot-skeleton" :class="themeClass('slot-skeleton')"
+                :style="slot.style" aria-hidden="true" />
+            </view>
+            <ImagePlaceholder v-else-if="editor.busy" loading label="加载搭配" />
             <template v-else>
               <AppIcon v-if="!editor.pieces.length && !editor.slots.length" name="ant-design:skin-outlined" :size="50" :color="muted" />
               <button v-for="slot in editor.slots" :key="slot.group" class="slot" role="button" hover-class="none"
@@ -181,7 +192,7 @@ onUnload(reset)
               <button v-for="p in editor.pieces" :key="p.item.id" class="piece" role="button" hover-class="none"
                 :aria-label="p.item.name" :aria-pressed="editor.selected===p.item.id" :style="placement(p)"
                 @touchstart.stop="input.start($event,p.item.id)" @mousedown.stop="input.mouse($event,p.item.id)" @click.stop="input.tap(p.item.id)">
-                <OutfitPhoto :item="p.item" :frame="p[editor.key].frame" :compact="p[editor.key].w<20" />
+                <OutfitPhoto :item="p.item" :layout="p[editor.key]" :compact="p[editor.key].w<20" />
               </button>
             </template>
           </view>
@@ -212,7 +223,7 @@ onUnload(reset)
             </button>
           </view>
         </view>
-        <OutfitStock v-if="!editor.busy" :editor="editor" :input="input" :width="stockWidth"
+        <OutfitStock :editor="editor" :input="input" :width="stockWidth"
           @selected="dialog='selected'" @add="addItem" />
       </view>
     </view>
@@ -258,27 +269,22 @@ onUnload(reset)
           <view class="ui-gap-sm">
             <text class="name-label" :style="{color:ink}">操作</text>
             <text class="copy" :style="{color:ink}">点选衣物，或长按拖入画布。</text>
-            <text class="copy" :style="{color:ink}">选中后可换同类衣物，双指缩放，拖出画布移除。</text>
+            <text class="copy" :style="{color:ink}">双指按住衣物可旋转或缩放，单指拖出画布可移除。</text>
+            <text class="copy" :style="{color:ink}">选中后可替换同类衣物。</text>
             <text class="copy" :style="{color:ink}">两种排版共用衣物，位置和取景各自保存。</text>
           </view>
         </AdaptiveModal>
       </ModalMotion>
       <ModalMotion>
-        <AdaptiveModal v-if="dialog==='leave'" label="放弃未保存的搭配" :max-width="360" @close="close">
-          <text class="copy" :style="{color:ink}">放弃未保存的搭配？</text>
-          <template #footer>
-            <FormActions>
-              <MobileButton label="继续编辑" variant="ghost" @click="close" />
-              <MobileButton label="放弃" variant="contrast" @click="finish" />
-            </FormActions>
-          </template>
-        </AdaptiveModal>
+        <ConfirmationDialog v-if="dialog==='leave'" label="放弃未保存的搭配" message="放弃未保存的搭配？"
+          @cancel="close" @confirm="finish" />
       </ModalMotion>
     </template>
   </MobilePage>
 </template>
 <style lang="scss" scoped>
 @use '../../styles/spacing.scss';
+@use '../../styles/skeleton';
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/platform' as *;
@@ -314,6 +320,10 @@ onUnload(reset)
   /* #endif */
 }
 .board-over { opacity:.9; }
+.board-skeleton { @include o.full; }
+.slot-skeleton { @include skeleton.shape; @include skeleton.pulse; position:absolute; border-radius:10px; }
+.slot-skeleton-dark { @include skeleton.dark; }
+@include skeleton.motion('.slot-skeleton');
 .slot,.piece {
   @include o.press {
   position:absolute;

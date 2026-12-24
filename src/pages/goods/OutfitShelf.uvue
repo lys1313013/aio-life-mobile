@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Collection } from './services/wardrobe/outfit/collection.ts'
 import type { Look } from './services/wardrobe/outfit/model.ts'
+import type { RowMenuTarget } from '../../services/row-action-menu.ts'
 import { computed, ref, shallowRef, watch } from 'vue'
 import CategoryTabs from '../../components/CategoryTabs.uvue'
 import CategoryPager from '../../components/CategoryPager.uvue'
@@ -9,8 +10,8 @@ import LoadMore from '../../components/LoadMore.uvue'
 import { useGoodsGrid } from './services/goods-grid.ts'
 import OutfitGrid from './OutfitGrid.uvue'
 
-const props = defineProps<{ shelf:Collection; disabled:boolean; expanded:boolean }>()
-const emit = defineEmits<{open:[row:Look];more:[row:Look];dismiss:[]}>()
+const props = defineProps<{ shelf:Collection; disabled:boolean; expanded:boolean; actionId?:string }>()
+const emit = defineEmits<{open:[row:Look];more:[target:RowMenuTarget<Look>];dismiss:[]}>()
 const {needsFloatingActionInset} = useGoodsGrid()
 const pager=ref(null)
 const refreshing=ref(false)
@@ -75,9 +76,10 @@ defineExpose({measure:()=>pager.value?.measure(),invalidate:()=>{seen.value=new 
         <PageState :loading="pane.active && shelf.pending && !pane.loaded" :has-content="pane.loaded || pane.rows.length>0"
           :error="pane.active && !pane.loaded ? shelf.failure : ''" @retry="shelf.retry">
           <template #loading><OutfitGrid placeholder :rows="[]" :removing="[]" /></template>
-          <OutfitGrid v-if="pane.rows.length" :rows="pane.rows" :removing="shelf.removing" @open="emit('open',$event)" @more="emit('more',$event)" />
-          <text v-else-if="!shelf.pending && !shelf.failure" class="outfit-empty">暂无搭配</text>
-          <LoadMore v-if="pane.active && pane.loaded" :has-more="shelf.hasMore || !!shelf.failure" :loading="shelf.pending && !refreshing" :error="shelf.failure" @load="shelf.retry" />
+          <OutfitGrid v-if="pane.rows.length" :rows="pane.rows" :removing="shelf.removing" :action-id="pane.active ? actionId : ''"
+            :appending="pane.active && pane.loaded && shelf.pending && shelf.hasMore && !refreshing" @open="emit('open',$event)" @more="emit('more',$event)" />
+          <text v-else-if="pane.loaded || (!shelf.pending && !shelf.failure)" class="outfit-empty">暂无搭配</text>
+          <LoadMore v-if="pane.active && pane.loaded && shelf.failure" :error="shelf.failure" @load="shelf.retry" />
         </PageState>
       <!-- #ifndef MP-WEIXIN -->
       </template>

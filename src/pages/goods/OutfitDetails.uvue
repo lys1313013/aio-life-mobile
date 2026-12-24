@@ -51,15 +51,6 @@ async function save() {
       <view v-if="!short" class="preview" :style="{width:previewWidth+'px'}"><OutfitPreview :look="editor.look" /></view>
       <FormField compact label="名称" placeholder="未命名搭配" :disabled="editor.saving"
         :model-value="form.name" @update:model-value="form.name=$event.slice(0,100)" />
-      <FormField compact label="适用季节">
-        <view class="ui-row">
-          <button v-for="s in seasonNames" :key="s" class="option" hover-class="none" role="button"
-            :aria-label="'适用季节'+s" :aria-pressed="form.season.includes(s)" :style="{ backgroundColor: choiceBackground(form.season.includes(s)) }"
-            :disabled="editor.saving" @click="form.season=toggle(form.season,s)">
-            <text class="option-text" :style="labelStyle(form.season.includes(s))">{{s}}</text>
-          </button>
-        </view>
-      </FormField>
       <FormField compact label="场景">
         <view class="options">
           <button v-for="s in options" :key="s" class="option" :class="{'option-third':narrow}" hover-class="none" role="button"
@@ -78,6 +69,15 @@ async function save() {
           </button>
         </view>
       </template>
+      <FormField compact label="适用季节">
+        <view class="ui-row">
+          <button v-for="s in seasonNames" :key="s" class="option" hover-class="none" role="button"
+            :aria-label="'适用季节'+s" :aria-pressed="form.season.includes(s)" :style="{ backgroundColor: choiceBackground(form.season.includes(s)) }"
+            :disabled="editor.saving" @click="form.season=toggle(form.season,s)">
+            <text class="option-text" :style="labelStyle(form.season.includes(s))">{{s}}</text>
+          </button>
+        </view>
+      </FormField>
       <template v-if="more">
         <FormField compact label="喜爱度">
           <view class="ui-row">

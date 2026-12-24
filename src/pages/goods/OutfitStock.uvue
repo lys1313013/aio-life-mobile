@@ -4,7 +4,7 @@ import type { OutfitInput } from './services/wardrobe/outfit/input.ts'
 import { computed,onMounted,ref,watch } from 'vue'
 import AppIcon from '../../components/AppIcon.uvue'
 import CategoryTabs from '../../components/CategoryTabs.uvue'
-import LoadingIndicator from '../../components/LoadingIndicator.uvue'
+import { themeClass } from '../../services/theme.ts'
 import MobileButton from '../../components/MobileButton.uvue'
 import OutfitPhoto from './OutfitPhoto.uvue'
 import { ink, muted, paper, soft } from './services/wardrobe/outfit/palette.ts'
@@ -18,9 +18,13 @@ const searching=ref(false)
 const gridKey=computed(()=>[props.editor.search,props.editor.group,props.editor.categoryId].join('|'))
 const limit=ref(36)
 watch(gridKey,()=>{limit.value=36})
-const tileWidth=computed(()=>{
-  const cols=props.width>=530 ? 6 : props.width>=450 ? 5 : 4
-  return 'calc((100% - '+spacing.inline*(cols-1)+'px) / '+cols+')'
+const columns=computed(()=>props.width>=530 ? 6 : props.width>=450 ? 5 : 4)
+const tileWidth=computed(()=>'calc((100% - '+spacing.inline*(columns.value-1)+'px) / '+columns.value+')')
+const initial=computed(()=>props.editor.busy || (props.editor.loading && !props.editor.inventory.length))
+const placeholders=computed(()=>{
+  // 横屏独占一列，竖屏只需覆盖画布下方。后续请求保留已加载的衣物。
+  if (initial.value) return columns.value*(props.input.side.value ? 6 : 3)
+  return props.editor.loading && props.editor.choices.length<=limit.value ? columns.value : 0
 })
 function search(e:any) {
   props.editor.searchFor(e.detail.value)
@@ -49,17 +53,20 @@ function chooseCategory(index:number) {
         :aria-label="'已选 '+editor.pieces.length+' 件'" @click="emit('selected')">
         <text class="tool-label" :style="{color:ink}">已选 {{editor.pieces.length}} 件</text>
       </button>
-      <button role="button" hover-class="none" class="tool" :aria-label="searching?'关闭搜索':'搜索衣物'" @click="switchSearch">
+      <button role="button" hover-class="none" class="tool" :disabled="editor.busy" :aria-label="searching?'关闭搜索':'搜索衣物'" @click="switchSearch">
         <AppIcon :name="searching?'ant-design:close-outlined':'lucide:search'" :size="18" :color="ink" />
       </button>
     </view>
     <view class="groups">
-      <CategoryTabs class="tabs" :items="editor.tabs" neutral center-active :current="editor.activeTab"
+      <view v-if="initial" class="tabs-skeleton" aria-hidden="true">
+        <view v-for="n in columns+1" :key="n" class="tab-skeleton stock-shape" :class="themeClass('stock-shape')" />
+      </view>
+      <CategoryTabs v-else class="tabs" :items="editor.tabs" neutral center-active :current="editor.activeTab"
         id-prefix="outfit-group" label="衣物类型" variant="underline" @change="chooseCategory" />
     </view>
-    <scroll-view :key="gridKey" class="stock-scroll" :direction="input.state.ghost?'none':'vertical'"
-      :scroll-y="!input.state.ghost" :show-scrollbar="false" enhanced :lower-threshold="100" @scrolltolower="limit+=36">
-      <view class="stock-grid">
+    <scroll-view :key="gridKey" class="stock-scroll" :direction="initial || input.state.ghost?'none':'vertical'"
+      :scroll-y="!initial && !input.state.ghost" :show-scrollbar="false" enhanced :lower-threshold="100" @scrolltolower="limit+=36">
+      <view class="stock-grid" :role="initial?'status':'group'" :aria-busy="editor.busy || editor.loading" :aria-label="initial?'加载衣物':'衣物列表'">
         <button v-for="item in editor.choices.slice(0,limit)" :key="item.id" class="choice" :style="{width:tileWidth}" role="button" hover-class="none"
           :aria-label="item.name" :aria-pressed="editor.selectedIds.includes(item.id)"
           @click="input.choose(item)" @touchstart="input.grab($event,item)" @touchmove="input.carry"
@@ -72,29 +79,42 @@ function chooseCategory(index:number) {
           </view>
           <text class="choice-name" :style="{color:ink}" :max-lines="1">{{item.name}}</text>
         </button>
+        <view v-for="n in placeholders" :key="'skeleton-'+n" class="choice-skeleton" :style="{width:tileWidth}" aria-hidden="true">
+          <view class="tile stock-shape" :class="themeClass('stock-shape')" />
+          <view class="name-skeleton stock-shape" :class="themeClass('stock-shape')" />
+        </view>
       </view>
-      <LoadingIndicator v-if="editor.loading" label="加载衣物" compact />
-      <MobileButton v-else-if="editor.stockError" label="重试加载衣物" variant="ghost" @click="editor.loadStock" />
-      <MobileButton v-else-if="!editor.inventory.length" label="新增衣物" variant="quiet" @click="emit('add')" />
-      <text v-else-if="!editor.choices.length" class="empty" :style="{color:muted}">没有匹配的衣物</text>
+      <template v-if="!editor.busy && !editor.loading">
+        <MobileButton v-if="editor.stockError" label="重试加载衣物" variant="ghost" @click="editor.loadStock" />
+        <MobileButton v-else-if="!editor.inventory.length" label="新增衣物" variant="quiet" @click="emit('add')" />
+        <text v-else-if="!editor.choices.length" class="empty" :style="{color:muted}">没有匹配的衣物</text>
+      </template>
     </scroll-view>
   </view>
 </template>
 <style scoped lang="scss">
 @use '../../styles/spacing-tokens' as *;
+@use '../../styles/skeleton';
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use './outfit' as o;
 .outfit-stock { flex:1; min-height:0; min-width:0; border-radius:16px; padding:0 $space-inline; box-sizing:border-box; }
 .tools,.groups { @include o.line; height:$space-controlMin; flex-shrink:0; }
 .tools { gap:$space-inline; }
-.tool { @include o.press; }
+.tool { @include o.press { @include button-background(transparent); } }
 .stock-title { @include o.title; min-width:0; flex:1; }
 .tool-label { @include o.label; }
 .tabs { flex:1; min-width:0; }
 .stock-search { @include type-style('body'); min-width:0; flex:1; }
 .stock-scroll { flex:1; height:0; min-height:0; }
 .stock-grid { flex-direction:row; flex-wrap:wrap; gap:$space-inline; padding:$space-inline 0; }
+.tabs-skeleton { @include o.line; flex:1; gap:$space-section; }
+.stock-shape { @include skeleton.shape; @include skeleton.pulse; }
+.stock-shape-dark { @include skeleton.dark; }
+@include skeleton.motion('.stock-shape');
+.tab-skeleton { flex:1; height:type-line('label-strong') - $space-inline; }
+.choice-skeleton { align-items:center; gap:$space-detail; }
+.name-skeleton { width:64%; height:type-line('caption') - $space-inline; margin:$space-detail 0; }
 .choice { @include o.press { flex-direction:column; min-width:0; gap:$space-detail;
   /* #ifdef WEB */
   user-select:none; -webkit-touch-callout:none;

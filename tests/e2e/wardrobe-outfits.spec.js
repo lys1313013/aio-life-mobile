@@ -2,6 +2,9 @@ const { test, expect } = require('./support/test')
 const { wardrobePage } = require('./support/wardrobe-page')
 const { stableBox } = require('./support/geometry')
 const { waitForMotion } = require('./support/motion')
+const { expectPhoneConfirmation } = require('./support/confirmation')
+const { expectRowActions } = require('./support/row-action-menu')
+const spacing = require('../../src/styles/spacing.json')
 const { attachmentKey } = require('./fixtures')
 const ok = (data) => ({ json: { code: 0, message: null, data } })
 const fail = (message) => ({ json: { code: 1, message, data: null } })
@@ -58,12 +61,14 @@ const images = [
   '<rect x="31" y="10" width="38" height="65" rx="17" fill="none" stroke="#78513a" stroke-width="5"/><rect x="8" y="34" width="84" height="56" rx="6" fill="#81553b"/><path d="M10 48H90M48 46V57" stroke="#d8b574" stroke-width="4"/>',
   '<path fill="#9bb0bc" d="M33 8 5 27 14 48 23 42 23 90H77V42L86 48 95 27 67 8Q50 25 33 8Z"/>',
   '<rect x="37" y="2" width="26" height="96" rx="5" fill="#83573c"/><circle cx="50" cy="50" r="26" fill="#fff" stroke="#c3b08a" stroke-width="6"/>',
-].map(
-  (shape) =>
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="200" height="200"><rect width="100" height="100" rx="6" fill="#e7e3db"/>' +
-    shape +
-    '</svg>',
-)
+].map((shape, i) => {
+  // 长裤和鞋分别用竖图、横图，图片本身保留直角。
+  const w = i === 2 ? 160 : 100
+  const h = i === 1 ? 150 : 100
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w * 2}" height="${h * 2}">
+    <rect width="100%" height="100%" fill="#e7e3db"/>
+    <g transform="translate(${(w - 100) / 2} ${(h - 100) / 2})">${shape}</g></svg>`
+})
 const lookId = '900719925474099375',
   copyId = '900719925474099376'
 function describe(body, id, version) {
@@ -163,6 +168,7 @@ async function setup(page, apiMock, width = 390, height = 844, theme = 'dark') {
       return ok(null)
     }
   }
+  state.handlers = handlers
   apiMock(handlers)
   await page.goto('/#/pages/goods/wardrobe')
   await expect(button(page, '搭配')).toBeVisible()
@@ -183,6 +189,81 @@ async function pick(page, i) {
 async function shoot(page, name) {
   await waitForMotion(page)
   await page.screenshot({ path: out + name + '.png' })
+}
+
+function holdResponse(state, key) {
+  let release
+  const pending = new Promise(resolve => { release = resolve })
+  const original = state.handlers[key]
+  state.handlers[key] = async req => {
+    await pending
+    return typeof original === 'function' ? original(req) : original
+  }
+  return release
+}
+
+for (const [width, height, theme] of [[440, 940, 'dark'], [820, 1024, 'light'], [1350, 850, 'dark']]) {
+  test(`搭配分阶段加载骨架与衣物重试 ${width} ${theme}`, async ({ page, apiMock }) => {
+    const state = await setup(page, apiMock, width, height, theme)
+    await expect(page.locator('.wardrobe-page-active .item-title').first()).toBeVisible()
+    await button(page, '搭配').click()
+    await expect(page.getByText('暂无搭配', { exact: true })).toBeVisible()
+    const releaseBoard = holdResponse(state, 'GET /api/wardrobe/categories')
+    const stockKey = 'GET /api/wardrobe/items'
+    state.handlers[stockKey] = fail('模拟衣物读取失败')
+    const releaseStock = holdResponse(state, stockKey)
+    // 使用衣橱首屏尚未缓存的附件，分别验证衣物列表和照片的加载状态。
+    const fileId = attachmentKey(99)
+    const photoKey = 'GET /api/file/preview/' + fileId
+    state.handlers[photoKey] = { contentType: 'image/svg+xml', body: images[0] }
+    const releasePhoto = holdResponse(state, photoKey)
+    let releaseRetry
+    try {
+      await button(page, '新增').click()
+      const board = page.locator('#outfit-board')
+      const panel = page.locator('.outfit-stock')
+      const placeholder = panel.locator('.choice-skeleton').first()
+      await expect(board.locator('.slot-skeleton')).toHaveCount(3)
+      await expect(placeholder).toBeInViewport()
+      await expect(page.locator('.outfit-workspace .loading-track')).toHaveCount(0)
+      await expect(button(panel, '新增衣物')).toHaveCount(0)
+      await shoot(page, 'loading-' + width)
+      const boardBox = await stableBox(board)
+      const slotBox = await stableBox(board.locator('.slot-skeleton').first())
+      const tileBox = await stableBox(placeholder)
+      await expect(panel.getByRole('status', { name: '加载衣物' })).toBeVisible()
+      releaseBoard()
+      await expect(button(board, '选择上衣')).toBeVisible()
+      expect(await stableBox(button(board, '选择上衣'))).toEqual(slotBox)
+      await expect(placeholder).toBeVisible()
+      await expect(panel.locator('.loading-track')).toHaveCount(0)
+      releaseStock()
+      const retry = button(panel, '重试加载衣物')
+      await expect(retry).toBeVisible()
+      state.handlers[stockKey] = req => ok(wardrobePage([{ ...rows[0], fileId }, ...rows.slice(1)], req))
+      releaseRetry = holdResponse(state, stockKey)
+      await retry.click()
+      await expect(placeholder).toBeVisible()
+      await expect(board.locator('.slot-skeleton')).toHaveCount(0)
+      releaseRetry()
+      await expect(panel.locator('.choice')).toHaveCount(rows.length)
+      await expect(placeholder).toHaveCount(0)
+      const first = button(panel, rows[0].name)
+      await expect(first.locator('.skeleton-cover')).toBeVisible()
+      releasePhoto()
+      await expect(first.locator('.outfit-picture')).toBeVisible()
+      await expect(first.locator('.skeleton-cover')).toHaveCount(0)
+      expect(await stableBox(first)).toEqual(tileBox)
+      expect(await stableBox(board)).toEqual(boardBox)
+      await shoot(page, 'ready-' + width)
+      expect(state.errors).toEqual([])
+    } finally {
+      releaseBoard()
+      releaseStock()
+      releaseRetry?.()
+      releasePhoto()
+    }
+  })
 }
 
 test('搭配从衣橱进入，两种排版、场景、失败重试、编辑和删除', async ({ page, apiMock }) => {
@@ -274,6 +355,49 @@ test('搭配从衣橱进入，两种排版、场景、失败重试、编辑和�
 
 test.describe('触屏操作', () => {
   test.use({ hasTouch: true })
+  test('自由平铺按照片比例裁圆角，双指原地旋转可撤销并保存', async ({ page, apiMock }) => {
+    const state = await setup(page, apiMock)
+    await studio(page)
+    await button(page, '自由平铺').tap()
+    for (const i of [0, 1, 2, 6]) await pick(page, i)
+    const board = page.locator('#outfit-board')
+    for (const [i, ratio] of [[0, 1], [1, 2 / 3], [2, 1.6]]) {
+      const clip = button(board, rows[i].name).locator('.outfit-clip')
+      await expect(clip).toHaveCSS('overflow', 'hidden')
+      await expect(clip).toHaveCSS('border-radius', '8px')
+      await expect.poll(() => clip.evaluate(el => el.clientWidth / el.clientHeight)).toBeCloseTo(ratio, 1)
+    }
+    await shoot(page, 'rounded-photos')
+    const piece = button(board, rows[1].name)
+    const box = await stableBox(piece)
+    const x = box.x + box.width / 2, y = box.y + box.height / 2
+    const angle = () => piece.evaluate(el => {
+      const m = new DOMMatrix(getComputedStyle(el).transform)
+      return Math.atan2(m.b, m.a) * 180 / Math.PI
+    })
+    const before = await angle()
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [
+      { x: x - 24, y, id: 0 }, { x: x + 24, y, id: 1 },
+    ] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [
+      { x, y: y - 24, id: 0 }, { x, y: y + 24, id: 1 },
+    ] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await expect.poll(angle).toBeCloseTo(before + 90, 1)
+    await button(page, '撤销').tap()
+    await expect.poll(angle).toBeCloseTo(before, 1)
+    await button(page, '重做').tap()
+    await expect.poll(angle).toBeCloseTo(before + 90, 1)
+    await button(page, '保存').tap()
+    const modal = page.getByRole('dialog', { name: '保存搭配' })
+    await shoot(page, 'rotated-preview')
+    await button(modal, '保存搭配').tap()
+    await expect.poll(() => state.writes.length).toBe(1)
+    expect(state.writes[0].items.find(row => row.itemId === rows[1].id).flatLayout.r).toBeCloseTo(before + 90, 1)
+    expect(state.errors).toEqual([])
+  })
+
   test('衣物长按拖入，替换，双指缩放与中断保护，拖出移除后可撤销', async ({ page, apiMock }) => {
     test.setTimeout(65000)
     const state = await setup(page, apiMock, 390, 844, 'light')
@@ -347,6 +471,49 @@ const seed = () => {
     1,
   )
 }
+for (const [width, theme] of [[390, 'light'], [820, 'dark'], [1280, 'light']]) {
+  test(`搭配更多操作跟随当前场景的三点，删除可取消和重试 ${width} ${theme}`, async ({page, apiMock}, info) => {
+    const state = await setup(page, apiMock, width, 900, theme)
+    state.looks = [seed()]
+    await button(page, '搭配').click()
+    await button(page, '聚会').click()
+    await expect.poll(() => state.queries.at(-1)?.get('scene')).toBe('聚会')
+    await waitForMotion(page)
+    const more = button(page, '周末更多操作')
+    const menu = page.getByRole('group', { name: '周末更多操作', exact: true })
+    await more.press('Enter')
+    await expect(menu).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await expect(more).toBeFocused()
+    await more.click()
+    const panel = await expectRowActions(menu, ['编辑', '复制为新搭配', '删除'])
+    await expect(menu).not.toBeFocused()
+    await expect(more).toHaveAttribute('aria-expanded', 'true')
+    const anchor = await more.boundingBox()
+    expect(panel.x + panel.width / 2).toBeCloseTo(anchor.x + anchor.width / 2, 0)
+    expect(panel.y).toBeCloseTo(anchor.y + anchor.height + spacing.detail, 0)
+    await page.screenshot({ path: info.outputPath('outfit-menu.png') })
+    await button(menu, '删除').click()
+    const confirm = page.getByRole('dialog', { name: '删除', exact: true })
+    await expect(confirm).toContainText('删除「周末」？衣物会保留。')
+    await button(confirm, '取消').click()
+    await expect(confirm).toHaveCount(0)
+    await expect(menu).toHaveCount(0)
+    expect(state.looks).toHaveLength(1)
+    await more.click()
+    await button(menu, '删除').click()
+    const key = 'DELETE /api/wardrobe/outfits/' + lookId
+    const remove = state.handlers[key]
+    state.handlers[key] = fail('删除搭配失败')
+    await button(confirm, '确定').click()
+    await expect(confirm.getByRole('alert')).toHaveText('删除搭配失败')
+    state.handlers[key] = remove
+    await button(confirm, '确定').click()
+    await expect(page.getByText('暂无搭配', { exact: true })).toBeVisible()
+    expect(state.errors).toEqual([])
+  })
+}
 test('三件自由平铺可从已保存的位置恢复错落构图，撤销后可重做', async ({ page, apiMock }) => {
   const state = await setup(page, apiMock, 390, 844, 'light')
   const row = seed()
@@ -385,13 +552,26 @@ test('已有衣物进入搭配并反查，复制为新搭配保留排版', async
   const state = await setup(page, apiMock, 390, 844, 'light')
   state.looks = [seed()]
   await button(page.locator('.wardrobe-page-active'), '编辑衣物' + rows[0].name).click()
-  await button(page, '相关搭配').click()
+  const releaseRelated = holdResponse(state, 'GET /api/wardrobe/outfits')
+  try {
+    await button(page, '相关搭配').click()
+    const loading = page.getByRole('status', { name: '加载相关搭配' })
+    await expect(loading.locator('.look-skeleton-row')).toHaveCount(3)
+    await shoot(page, 'related-loading')
+  } finally { releaseRelated() }
   await expect(button(page, '打开搭配周末')).toBeVisible()
   expect(state.queries.at(-1).get('itemId')).toBe(rows[0].id)
   await button(page.getByRole('dialog', { name: '相关搭配' }), '用它搭配').click()
   await expect(button(page.locator('#outfit-board'), rows[0].name)).toBeVisible()
   await button(page, '返回').click()
-  await button(page, '放弃').click()
+  const leave = page.getByRole('dialog', { name: '放弃未保存的搭配', exact: true })
+  await expectPhoneConfirmation(leave)
+  await button(leave, '取消').click()
+  await expect(leave).toHaveCount(0)
+  await expect(button(page.locator('#outfit-board'), rows[0].name)).toBeVisible()
+  await button(page, '返回').click()
+  await button(leave, '确定').click()
+  await expect(leave).toHaveCount(0)
   await button(page, '取消').click()
   await button(page, '搭配').click()
   await button(page, '周末更多操作').click()
@@ -418,12 +598,23 @@ test('搭配触底加载失败重试同页，最后一页停止，筛选不展�
     scene: i === 22 ? '夜跑' : null,
   }))
   state.pagingError = true
-  await button(page, '搭配').click()
+  const shelf = page.locator('.outfit-shelf')
+  const releaseShelf = holdResponse(state, 'GET /api/wardrobe/outfits')
+  try {
+    await button(page, '搭配').click()
+    await expect(shelf.locator('.look-skeleton')).toHaveCount(6)
+    await shoot(page, 'shelf-loading')
+  } finally { releaseShelf() }
   const scroll = page.locator('.outfit-shelf .look-info').first()
   await expect(scroll).toBeVisible()
   await expect(button(page, '夜跑')).toBeVisible()
   await scroll.hover()
-  await page.mouse.wheel(0, 5700)
+  const releaseMore = holdResponse(state, 'GET /api/wardrobe/outfits')
+  try {
+    await page.mouse.wheel(0, 5700)
+    await expect(shelf.locator('.look-skeleton')).toHaveCount(2)
+    await expect(shelf.locator('.loading-track')).toHaveCount(0)
+  } finally { releaseMore() }
   await expect(button(page, '重试加载')).toBeVisible()
   state.pagingError = false
   await button(page, '重试加载').click()

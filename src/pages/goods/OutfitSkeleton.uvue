@@ -1,0 +1,31 @@
+<script setup lang="ts">
+import { themeClass } from '../../services/theme.ts'
+defineProps<{ related?: boolean }>()
+</script>
+<template>
+  <view class="look-skeleton" :class="{ 'look-skeleton-row': related }" aria-hidden="true">
+    <view class="look-shape preview-skeleton" :class="[themeClass('look-shape'), { 'related-preview': related }]" />
+    <view class="info-skeleton" :class="{ 'related-info': related }">
+      <view class="look-shape title-skeleton" :class="themeClass('look-shape')" />
+      <view class="look-shape meta-skeleton" :class="themeClass('look-shape')" />
+    </view>
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/platform' as *;
+@use '../../styles/skeleton';
+@use './outfit' as o;
+.look-skeleton { @include skeleton.pulse; gap:$space-detail; }
+@include skeleton.motion('.look-skeleton');
+.look-skeleton-row { @include o.line; gap:$space-section; }
+.look-shape { @include skeleton.shape; }
+.look-shape-dark { @include skeleton.dark; }
+.preview-skeleton { @include cover-frame(1,1); border-radius:14px; }
+.related-preview { width:72px; height:72px; padding-top:0; flex-shrink:0; }
+.info-skeleton { min-height:$space-controlMin; justify-content:center; gap:$space-detail; }
+.related-info { flex:1; }
+.title-skeleton { height:type-line('label-strong') - $space-inline; width:60%; }
+.meta-skeleton { height:type-line('caption') - $space-inline; width:42%; }
+</style>

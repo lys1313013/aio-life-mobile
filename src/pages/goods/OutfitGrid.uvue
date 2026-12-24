@@ -2,23 +2,24 @@
 import type { Look } from './services/wardrobe/outfit/model.ts'
 import { computed } from 'vue'
 import AppIcon from '../../components/AppIcon.uvue'
+import { useRowMenuAnchor, type RowMenuTarget } from '../../services/row-action-menu.ts'
+import { themePalette } from '../../services/theme.ts'
+import OutfitSkeleton from './OutfitSkeleton.uvue'
 import OutfitPreview from './OutfitPreview.uvue'
 import { goodsCardWidth, useGoodsGrid } from './services/goods-grid.ts'
-import { ink, muted, paper, soft } from './services/wardrobe/outfit/palette.ts'
+import { ink, muted, paper } from './services/wardrobe/outfit/palette.ts'
 import { summary } from './services/wardrobe/outfit/model.ts'
-withDefaults(defineProps<{ rows: Look[]; removing: string[]; placeholder?: boolean }>(),{placeholder:false})
-const emit = defineEmits<{ open:[row:Look]; more:[row:Look] }>()
-const { columns } = useGoodsGrid()
+defineProps<{ rows: Look[]; removing: string[]; actionId?: string; placeholder?: boolean; appending?: boolean }>()
+const emit = defineEmits<{ open:[row:Look]; more:[target:RowMenuTarget<Look>] }>()
+const trigger = useRowMenuAnchor()
+function showActions(row: Look, keyboard = false) {
+  trigger.measure('.look-more-' + row.id, anchor => emit('more', { row, anchor }), keyboard)
+}
+const { columns, placeholderCount } = useGoodsGrid()
 const card = computed(() => ({ width: goodsCardWidth(columns.value), backgroundColor:paper.value }))
 </script>
 <template>
-  <view class="outfit-grid">
-    <template v-if="placeholder">
-      <view v-for="n in columns*2" :key="n" class="look-card" :style="card">
-        <view class="cover-skeleton" :style="{ backgroundColor:soft }" />
-        <view class="look-footer"><view class="title-skeleton" :style="{backgroundColor:soft}" /></view>
-      </view>
-    </template>
+  <view class="outfit-grid" :aria-busy="placeholder || appending">
     <view v-for="row in rows" :key="row.id" class="look-card" :style="card">
       <button role="button" class="open" hover-class="none" :aria-label="'打开搭配'+row.name"
         :disabled="removing.includes(row.id)" @click="emit('open',row)">
@@ -30,12 +31,19 @@ const card = computed(() => ({ width: goodsCardWidth(columns.value), backgroundC
           <text class="look-title" :style="{color:ink}" :max-lines="1">{{row.name}}</text>
           <text class="look-meta" :style="{color:muted}" :max-lines="1">{{summary(row)}}</text>
         </button>
-        <button role="button" class="look-more" hover-class="none" :aria-label="row.name+'更多操作'"
-          :disabled="removing.includes(row.id)" @click="emit('more',row)">
-          <AppIcon name="lucide:ellipsis" :color="muted" :size="20" />
+        <button role="button" class="look-more" :class="'look-more-'+row.id" hover-class="none" :aria-label="row.name+'更多操作'"
+          :aria-expanded="actionId === row.id" :tabindex="removing.includes(row.id) ? -1 : 0"
+          :disabled="removing.includes(row.id)" @click="showActions(row)"
+          @keydown.enter.prevent="showActions(row, true)" @keydown.space.prevent="showActions(row, true)">
+          <AppIcon name="lucide:ellipsis" :color="actionId === row.id ? themePalette().accentColor : muted" :size="20" />
         </button>
       </view>
     </view>
+    <template v-if="placeholder || appending">
+      <view v-for="n in (placeholder ? placeholderCount : columns)" :key="'loading-'+n" class="look-card" :style="card">
+        <OutfitSkeleton />
+      </view>
+    </template>
   </view>
 </template>
 <style lang="scss" scoped>
@@ -51,6 +59,4 @@ const card = computed(() => ({ width: goodsCardWidth(columns.value), backgroundC
 .look-meta { @include o.note; width:100%; text-align:left; }
 .look-more { @include o.press; }
 .open, .look-info, .look-more { @include button-background(transparent); }
-.cover-skeleton { @include cover-frame(1,1); border-radius:14px; }
-.title-skeleton { height:$space-section; width:60%; border-radius:6px; }
 </style>

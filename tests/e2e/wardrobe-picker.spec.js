@@ -388,11 +388,14 @@ test('衣橱先按全量价格排序，触底失败只重试原页，末页停�
     id: String(i + 1), name: '衣物' + (i + 1), purchasePrice: i + 1, season: ['春', '秋'], rating: 3,
   }));
   const reads = [];
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
   await prepare(page, apiMock, groups, {
-    'GET /api/wardrobe/items': request => {
+    'GET /api/wardrobe/items': async request => {
       const params = new URL(request.url()).searchParams;
       reads.push([params.get('sort'), params.get('page'), params.get('pageSize')]);
       if (params.get('page') === '2' && reads.length === 3) {
+        await pending;
         return { json: { code: 1, message: '模拟续页失败', data: null } };
       }
       return ok(wardrobePage(items, request));
@@ -409,6 +412,12 @@ test('衣橱先按全量价格排序，触底失败只重试原页，末页停�
   await expect(page.getByRole('dialog', { name: '筛选' })).toBeHidden();
   await page.mouse.move(180, 460);
   await page.mouse.wheel(0, 10000);
+  const active = page.locator('.wardrobe-page-active');
+  try {
+    await expect(active.locator('.item-skeleton')).toHaveCount(2);
+    await expect(active.locator('.loading-track')).toHaveCount(0);
+    await expect(titles).toHaveCount(30);
+  } finally { release(); }
   await expect(page.getByText('模拟续页失败')).toBeVisible();
   await expect(titles).toHaveCount(30);
   await page.getByRole('button', { name: '重试加载' }).click();

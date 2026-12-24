@@ -7,6 +7,7 @@ import { openOutfit, outfitApi } from './services/wardrobe/outfit/api.ts'
 import { useCollection } from './services/wardrobe/outfit/collection.ts'
 import { ink, muted } from './services/wardrobe/outfit/palette.ts'
 import { summary } from './services/wardrobe/outfit/model.ts'
+import OutfitSkeleton from './OutfitSkeleton.uvue'
 import OutfitPreview from './OutfitPreview.uvue'
 
 const props=defineProps<{itemId:string}>()
@@ -22,6 +23,11 @@ function open(id?:string) {
 <template>
   <AdaptiveModal label="相关搭配" :max-width="420" show-close :loading="!shelf.page && shelf.pending"
     :load-error="!shelf.page ? shelf.failure:''" @close="emit('close')" @reachbottom="shelf.more" @retry="shelf.retry">
+    <template #loading>
+      <view class="ui-gap-sm" role="status" aria-label="加载相关搭配">
+        <OutfitSkeleton v-for="n in 3" :key="n" related />
+      </view>
+    </template>
     <view class="ui-gap-sm">
       <text v-if="!shelf.rows.length" class="title" :style="{color:muted}">暂无搭配</text>
       <button v-for="row in shelf.rows" :key="row.id" hover-class="none" role="button" :aria-label="'打开搭配'+row.name"
@@ -32,7 +38,8 @@ function open(id?:string) {
           <text class="note" :style="{color:muted}" :max-lines="1">{{summary(row)}}</text>
         </view>
       </button>
-      <LoadMore :has-more="shelf.hasMore" :loading="shelf.pending" :error="shelf.failure" @load="shelf.retry" />
+      <OutfitSkeleton v-if="shelf.pending && shelf.hasMore" related />
+      <LoadMore v-else-if="shelf.failure" :has-more="shelf.hasMore" :error="shelf.failure" @load="shelf.retry" />
     </view>
     <template #footer><MobileButton label="用它搭配" variant="contrast" @click="open()" /></template>
   </AdaptiveModal>
