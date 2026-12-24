@@ -144,12 +144,14 @@ test('有禁用或加载状态的内置按钮显式保留组件底色', () => {
       for (const { content } of descriptor.styles) {
         const scss = content.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|#\{[^}]*\}/g, '');
         for (const [, selectors, declarations] of scss.matchAll(/([^{};]+)\{([^{}]*)\}/g)) {
-          if (!declarations.includes('@include button-background(') && !declarations.includes('@include tab.surface;')) continue;
-          if (declarations.includes('@include tab.surface;')) {
-            // 悬浮按钮与底栏共用玻璃背景，检查展开后的实际声明，避免仅凭 mixin 名称放行。
+          const glass = declarations.includes('@include tab.surface;');
+          const goal = /@include goal-button[(;]/.test(declarations);
+          if (!declarations.includes('@include button-background(') && !glass && !goal) continue;
+          if (glass || goal) {
+            // 间接复用的背景必须在对应选择器中实际生成 !important，不能只检查 mixin 名称。
             const { css } = compileString(content, { loadPaths: [path.dirname(file)], logger: Logger.silent });
             const rules = [...css.matchAll(/^([.\w-]+)\s*\{([^{}]*)\}/gm)];
-            for (const suffix of ['', '-dark']) {
+            for (const suffix of glass ? ['', '-dark'] : ['']) {
               const selector = selectors.trim() + suffix;
               assert.ok(rules.some(([, name, body]) => name === selector &&
                 /background-color:[^;]+!important;/.test(body)), file + ' ' + selector);

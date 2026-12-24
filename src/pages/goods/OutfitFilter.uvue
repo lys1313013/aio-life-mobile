@@ -4,7 +4,7 @@ import { ref } from 'vue'
 import AdaptiveModal from '../../components/AdaptiveModal.uvue'
 import FormActions from '../../components/FormActions.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
-import { choiceStyle, ink, labelStyle } from './services/wardrobe/outfit/palette.ts'
+import { choiceBackground, ink, labelStyle } from './services/wardrobe/outfit/palette.ts'
 import { seasonNames, toggle } from './services/wardrobe/outfit/model.ts'
 const props = defineProps<{ filters:Filters }>()
 const emit = defineEmits<{ close:[]; apply:[filters:Filters] }>()
@@ -21,14 +21,14 @@ const sorts = [
     <text class="opt-title ui-field-label" :style="{color:ink}">季节</text>
     <view class="ui-row ui-section">
       <button v-for="s in seasonNames" :key="s" hover-class="none" role="button" class="opt" :aria-label="s"
-        :aria-pressed="selected.includes(s)" :style="choiceStyle(selected.includes(s))" @click="selected=toggle(selected,s)">
+        :aria-pressed="selected.includes(s)" :style="{ backgroundColor: choiceBackground(selected.includes(s)) }" @click="selected=toggle(selected,s)">
         <text class="label" :style="labelStyle(selected.includes(s))">{{s}}</text>
       </button>
     </view>
     <text class="opt-title ui-field-label" :style="{color:ink}">排序</text>
     <view class="ui-gap-sm">
       <button v-for="s in sorts" :key="s.label" hover-class="none" role="button" class="opt" :aria-label="s.label"
-        :aria-pressed="order===s.value" :style="choiceStyle(order===s.value)" @click="order=s.value">
+        :aria-pressed="order===s.value" :style="{ backgroundColor: choiceBackground(order===s.value) }" @click="order=s.value">
         <text class="label" :style="labelStyle(order===s.value)">{{s.label}}</text>
       </button>
     </view>

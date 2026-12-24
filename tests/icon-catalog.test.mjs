@@ -7,7 +7,7 @@ function read(name) {
   return JSON.parse(readFileSync(new URL(`../src/services/icons/${name}.json`, import.meta.url), 'utf8'));
 }
 
-test('顶部导航和编辑页使用自绘搜索图标及 Lucide 线性图标', () => {
+test('顶部导航和编辑页使用自绘搜索、通用编辑及 Lucide 线性图标', () => {
   const { icons } = read('catalog.generated');
   const root = new URL('../src/', import.meta.url);
   const timeToolIcons = [];
@@ -32,7 +32,8 @@ test('顶部导航和编辑页使用自绘搜索图标及 Lucide 线性图标', 
         assert.ok(attrs.navigation, `${location} 缺少 navigation`);
         for (const name of String(attrs.icon || attrs.name).match(/[\w-]+:[\w-]+/g) || []) {
           assert.notEqual(name, 'lucide:search', location);
-          if (name !== 'aio:search') assert.match(name, /^lucide:/, location);
+          if (name === 'aio:edit-square') assert.equal(file, 'pages/goods/wardrobe-outfit.uvue', location);
+          else if (name !== 'aio:search') assert.match(name, /^lucide:/, location);
           assert.match(icons[name]?.body || '', /stroke-width=/, `${location} ${name}`);
         }
       }
@@ -43,7 +44,7 @@ test('顶部导航和编辑页使用自绘搜索图标及 Lucide 线性图标', 
   assert.deepEqual(timeToolIcons, ['lucide:clock', 'lucide:layout-grid', 'ant-design:filter-outlined']);
 });
 
-test('正文编辑操作使用方框细笔，保留动态分类可选的原图标', () => {
+test('搭配名称和正文编辑操作使用方框细笔，保留动态分类可选的原图标', () => {
   const { icons } = read('catalog.generated');
   const edit = icons['aio:edit-square'];
   assert.equal(edit.width, 24);
@@ -53,6 +54,9 @@ test('正文编辑操作使用方框细笔，保留动态分类可选的原图�
   assert.ok(edit.body.includes('M12.5 3H5.5A2.5 2.5 0 0 0 3 5.5v13A2.5 2.5 0 0 0 5.5 21h13'));
   assert.ok(icons['ant-design:edit-outlined']);
   const root = new URL('../src/', import.meta.url);
+  const outfit = readFileSync(new URL('pages/goods/wardrobe-outfit.uvue', root), 'utf8');
+  const rename = outfit.match(/<button\b[^>]*aria-label="修改搭配名称"[^>]*>([\s\S]*?)<\/button>/);
+  assert.match(rename?.[1] ?? '', /<AppIcon\b[^>]*name="aio:edit-square"/);
   for (const file of readdirSync(root, { recursive: true })) {
     if (!file.endsWith('.uvue')) continue;
     const source = readFileSync(new URL(file, root), 'utf8');

@@ -50,6 +50,7 @@ const card = computed(() => ({ width: goodsCardWidth(columns.value), backgroundC
 .look-title { @include o.label; width:100%; text-align:left; }
 .look-meta { @include o.note; width:100%; text-align:left; }
 .look-more { @include o.press; }
+.open, .look-info, .look-more { @include button-background(transparent); }
 .cover-skeleton { @include cover-frame(1,1); border-radius:14px; }
 .title-skeleton { height:$space-section; width:60%; border-radius:6px; }
 </style>

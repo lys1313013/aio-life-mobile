@@ -539,7 +539,7 @@ function cannotMove(offset: number) {
         <template #actions>
           <FilterTrigger navigation :label="'筛选' + title" :open="filtersOpen" :active="statusFilter !== '全部' || childStatus !== '全部'"
             :description="hierarchical ? '一级分类：' + statusFilter + '，子分类：' + childStatus : '状态：' + statusFilter" @click="openFilters" />
-          <MobileButton v-if="!groupedLayout" navigation prevent-repeat label="新增分类" icon="ant-design:plus-outlined"
+          <MobileButton v-if="!groupedLayout" navigation prevent-repeat label="新增分类" icon="lucide:plus"
             variant="ghost" :icon-color="themePalette().accentColor" :disabled="!loadedType || moving" @click="open()" />
         </template>
       </PageHeader>

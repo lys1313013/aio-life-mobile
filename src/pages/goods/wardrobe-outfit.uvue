@@ -125,11 +125,11 @@ onUnload(reset)
         :actions-min-width="spacing.controlMin*2" @back="back">
         <button role="button" hover-class="none" class="name" aria-label="修改搭配名称" :disabled="editor.busy || !!editor.error" @click="rename">
           <text class="name-label" :style="{color:ink}" :max-lines="1">{{editor.look.name || '新建搭配'}}</text>
-          <AppIcon name="ant-design:edit-outlined" :size="15" :color="muted" />
+          <AppIcon name="aio:edit-square" navigation />
         </button>
         <template #actions>
           <button role="button" hover-class="none" class="tool" aria-label="操作帮助" @click="dialog='help'">
-            <AppIcon name="ant-design:question-circle-outlined" :size="20" :color="ink" />
+            <AppIcon name="lucide:circle-question-mark" navigation />
           </button>
           <button role="button" hover-class="none" class="tool" aria-label="保存" :disabled="!editor.pieces.length || editor.saving" :aria-disabled="!editor.pieces.length || editor.saving" @click="dialog='save'">
             <text class="save" :style="{color:ink, opacity:editor.pieces.length?1:.36}">保存</text>
@@ -233,7 +233,7 @@ onUnload(reset)
           <template #footer>
             <FormActions>
               <MobileButton label="取消" variant="ghost" @click="close" />
-              <MobileButton label="确定" variant="contrast" @click="saveName" />
+              <MobileButton prevent-repeat label="确定" variant="contrast" @click="saveName" />
             </FormActions>
           </template>
         </AdaptiveModal>
@@ -299,7 +299,8 @@ onUnload(reset)
 .spacer { flex:1; }
 .name { @include o.press { flex:1; justify-content:flex-start; gap:$space-inline; min-width:0; } }
 .name-label { @include o.title; flex-shrink:1; }
-.tool { @include o.press { @include button-background(transparent); } }
+.tool { @include o.press; }
+.name, .tool { @include button-background(transparent); }
 .save { @include type-style('label-strong'); }
 .redo { transform:scaleX(-1); }
 .mode-track { @include o.line; height:$space-compactRowMin + $space-detail; border-radius:12px; }

@@ -11,7 +11,7 @@ import FormField from '../../components/FormField.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
 import OutfitPreview from './OutfitPreview.uvue'
 import { seasonNames,suggestions,toggle } from './services/wardrobe/outfit/model.ts'
-import { choiceStyle,ink,labelStyle,muted } from './services/wardrobe/outfit/palette.ts'
+import { choiceBackground,ink,labelStyle,muted } from './services/wardrobe/outfit/palette.ts'
 
 const props=defineProps<{editor: Editor}>()
 const emit=defineEmits<{close:[];unchanged:[];saved:[record:WardrobeOutfitVO]}>()
@@ -54,7 +54,7 @@ async function save() {
       <FormField compact label="适用季节">
         <view class="ui-row">
           <button v-for="s in seasonNames" :key="s" class="option" hover-class="none" role="button"
-            :aria-label="'适用季节'+s" :aria-pressed="form.season.includes(s)" :style="choiceStyle(form.season.includes(s))"
+            :aria-label="'适用季节'+s" :aria-pressed="form.season.includes(s)" :style="{ backgroundColor: choiceBackground(form.season.includes(s)) }"
             :disabled="editor.saving" @click="form.season=toggle(form.season,s)">
             <text class="option-text" :style="labelStyle(form.season.includes(s))">{{s}}</text>
           </button>
@@ -63,7 +63,7 @@ async function save() {
       <FormField compact label="场景">
         <view class="options">
           <button v-for="s in options" :key="s" class="option" :class="{'option-third':narrow}" hover-class="none" role="button"
-            :aria-label="s" :aria-pressed="chosen(s)" :style="choiceStyle(chosen(s))" :disabled="editor.saving" @click="chooseScene(s)">
+            :aria-label="s" :aria-pressed="chosen(s)" :style="{ backgroundColor: choiceBackground(chosen(s)) }" :disabled="editor.saving" @click="chooseScene(s)">
             <text class="option-text" :style="labelStyle(chosen(s))">{{s}}</text>
           </button>
         </view>
@@ -73,7 +73,7 @@ async function save() {
           :model-value="form.scene" @update:model-value="form.scene=$event.slice(0,50)" />
         <view v-if="editor.recent.length" class="options">
           <button v-for="s in editor.recent" :key="s" class="option" hover-class="none" role="button" :aria-label="s"
-            :disabled="editor.saving" :style="choiceStyle(s===form.scene)" @click="form.scene=s">
+            :disabled="editor.saving" :style="{ backgroundColor: choiceBackground(s===form.scene) }" @click="form.scene=s">
             <text class="option-text" :style="labelStyle(s===form.scene)" :max-lines="1">{{s}}</text>
           </button>
         </view>
@@ -99,6 +99,7 @@ async function save() {
 </template>
 <style lang="scss" scoped>
 @use './outfit' as o;
+@use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
@@ -109,6 +110,6 @@ async function save() {
 .option { @include o.press { flex-grow:1; flex-basis:$space-controlMin; max-width:100%; } }
 .option-text { @include o.label; max-width:100%; }
 .option-third { flex-basis:30%; }
-.heart { @include o.press; }
+.heart { @include button-background(transparent); @include o.press; }
 .error { @include type-style('label');color:#db4646; }
 </style>

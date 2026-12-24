@@ -17,7 +17,7 @@ import { dismissModalBack } from '../../services/modal-back.ts';
 // #endif
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { session } from '../../services/session.ts';
-import { isDark } from '../../services/theme.ts';
+import { isDark, themePalette } from '../../services/theme.ts';
 import { useWindowResize } from '../../services/window-resize.ts';
 import { fetchMemoById, saveNote, deleteNote } from './services/notes.ts';
 import spacing from '../../styles/spacing.json';
@@ -201,7 +201,7 @@ onUnmounted(() => {
       <template #actions>
         <view class="note-actions">
           <button hover-class="none" class="note-action" :style="{ backgroundColor: 'transparent' }" role="button" :aria-label="form.favorite ? '取消收藏' : '收藏笔记'" :aria-pressed="form.favorite" :aria-busy="flagLoading === 'favorite'" :disabled="!ready || busy || created" @click="changeFlag('favorite')">
-            <AppIcon navigation :name="form.favorite ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined'" />
+            <AppIcon navigation name="lucide:pin" :filled="form.favorite" :color="form.favorite ? themePalette().pinnedIconColor : undefined" />
             <view v-if="flagLoading === 'favorite'" class="note-flag-spinner" role="status" aria-label="正在保存收藏" />
           </button>
           <MobileButton prevent-repeat label="保存" variant="ghost" :loading="saving" :disabled="!ready || busy || created" @click="save()"><text class="note-save-label" :class="{ 'note-save-dark': isDark }">保存</text></MobileButton>
