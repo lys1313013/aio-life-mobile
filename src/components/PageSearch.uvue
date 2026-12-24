@@ -9,6 +9,7 @@ import spacing from '../styles/spacing.json';
 const props = withDefaults(defineProps<{
   title: string;
   localTitle?: boolean;
+  hideTitleOnOverflow?: boolean;
   label: string;
   modelValue: string;
   enabled?: boolean;
@@ -94,7 +95,7 @@ onUnmounted(cancelBlur);
 
 <template>
   <PageHeader :title="title" :local-title="localTitle" :back="back" @back="emit('back')" :content-min-width="contentMinWidth" :appearance="appearance" :extension-open="expanded"
-    :actions-min-width="actionsMinWidth + (enabled ? spacing.controlMin : 0)">
+    :hide-title-on-overflow="hideTitleOnOverflow" :actions-min-width="actionsMinWidth + (enabled ? spacing.controlMin : 0)">
     <template #actions>
       <view class="page-search-actions">
         <slot name="actions" />

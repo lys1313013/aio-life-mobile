@@ -357,7 +357,7 @@ async function edit(row = null) {
 </script>
 <template>
   <MobilePage scroll-locked refresh-disabled hide-scrollbar>
-    <PageSearch v-model="searchText" v-model:open="searchOpen" title="衣橱" :label="outfits?'搜索搭配、场景或衣物':'搜索衣物'" back
+    <PageSearch v-model="searchText" v-model:open="searchOpen" title="衣橱" hide-title-on-overflow :label="outfits?'搜索搭配、场景或衣物':'搜索衣物'" back
       :content-min-width="spacing.controlMin" :actions-min-width="spacing.controlMin*3+spacing.inline*2" @layout="measureView" @back="uni.navigateBack()">
       <template #actions>
         <view class="wardrobe-switch" :style="{backgroundColor:soft}">

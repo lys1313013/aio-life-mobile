@@ -29,6 +29,32 @@ test('不同状态栏与胶囊尺寸下，导航避让系统区域且保留触�
     assert.ok(width - profile.rightInset <= capsule.left - spacing.inline, '扫码按钮与胶囊留出间距');
   }
 });
+test('衣橱导航仅在隐藏标题能让操作同排时省略标题', () => {
+  const options = {
+    back: true, hideTitleOnOverflow: true, contentMinWidth: spacing.controlMin,
+    actionsMinWidth: 4 * spacing.controlMin + 2 * spacing.inline,
+  };
+  function measure(width, props = options) {
+    const capsule = { top: 51, height: 32, width: 96, left: width - 105, right: width - 9 };
+    return navigationContentLayout({ windowWidth: width, statusBarHeight: 45 }, capsule, spacing, props);
+  }
+  for (const width of [375, 400]) {
+    const layout = measure(width);
+    assert.equal(layout.hideTitle, true);
+    assert.equal(layout.wrapActions, false);
+    assert.equal(layout.headerHeight, layout.navigationHeight);
+    assert.ok(layout.availableWidth >= spacing.inline + options.actionsMinWidth);
+  }
+  const wide = measure(430);
+  assert.equal(wide.hideTitle, false);
+  assert.equal(wide.wrapActions, false);
+  for (const layout of [measure(320), measure(400, { ...options, hideTitleOnOverflow: false })]) {
+    assert.equal(layout.hideTitle, false);
+    assert.equal(layout.wrapActions, true);
+    assert.equal(layout.headerHeight, layout.navigationHeight + layout.actionsHeight);
+  }
+});
+
 test('胶囊尺寸尚不可用时保留避让；窗口变化后采用新位置', () => {
   const info = { windowWidth: 390, statusBarHeight: 54 };
   for (const capsule of [{}, { top: 0, height: 0, width: 0, left: 0, right: 0 }]) {

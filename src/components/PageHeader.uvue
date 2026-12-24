@@ -13,6 +13,7 @@ import { refreshNativeTheme, themeClass, type ThemeAppearance } from '../service
 const props = defineProps({
   title: { type: String, required: true },
   localTitle: { type: Boolean, default: false },
+  hideTitleOnOverflow: { type: Boolean, default: false },
   spacerOnly: { type: Boolean, default: false },
   back: { type: Boolean, default: false },
   contentMaxWidth: { type: Number, default: spacing.contentMax },
@@ -69,7 +70,7 @@ onMounted(() => {
         <AppIcon navigation name="lucide:chevron-left" :appearance="appearance" />
       </button>
       <view class="navigation-content">
-        <slot><text v-if="title" class="navigation-title" :class="themeClass('navigation-title', appearance)">{{ displayTitle }}</text></slot>
+        <slot><text v-if="title && !layout.hideTitle" class="navigation-title" :class="themeClass('navigation-title', appearance)">{{ displayTitle }}</text></slot>
         <view v-if="actionsMinWidth > 0 && !wrapActions" class="navigation-actions"><slot name="actions" :wrapped="false" /></view>
       </view>
       <LoadingIndicator v-if="secondaryLock.checking" compact label="正在加载" />
