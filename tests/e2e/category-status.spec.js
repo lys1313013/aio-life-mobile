@@ -1,6 +1,7 @@
 const { test, expect } = require('./support/test');
-const { openAppearance } = require('./support/category-field');
+const { openAppearance, swipeCategory } = require('./support/category-field');
 const { waitForMotion } = require('./support/motion');
+const { stableBox } = require('./support/geometry');
 const spacing = require('../../src/styles/spacing.json');
 
 const ok = data => ({ json: { code: 0, message: null, data } });
@@ -22,6 +23,7 @@ async function open(page, apiMock, handlers) {
     'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: ['user'] }),
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/userDictType/getByDictType': ok({ dictDetailList: [] }),
     'GET /api/userDictType/dictTypeEnum': ok([{ value: 'exercise_type', label: '运动类型' }, { value: 'device_type', label: '设备类型' }]),
     'GET /api/userDictData/query': request => {
       const items = new URL(request.url()).searchParams.get('dictType') === device.dictType ? [device] : exercise;
@@ -85,20 +87,20 @@ test('通用分类按字典推荐常用图标，搜索支持中文名称和完�
   }
 });
 
-// 分别比较开关两侧实际绘制的像素，包含分类图标、名称和两个操作图标。
+// 比较开关之外实际绘制的像素，包括图标底色、分类名、编辑提示和整个点击区。
 async function rowAppearance(category) {
   // 等待开关和分页动画结束后比较像素，保存请求在断言结束前仍由用例控制。
   await waitForMotion(category.page());
   return Promise.all([
-    category.locator('.category-icon').first(),
+    category.locator('.category-art'),
     category.locator('.category-name'),
     category.getByRole('button', { name: '编辑分类' }),
-    category.getByRole('button', { name: /^(停用|删除)分类：/ }),
+    category.locator('.category-chevron'),
   ].map(part => part.screenshot()));
 }
 async function expectRowAppearance(category, before) {
   const after = await rowAppearance(category);
-  for (const [index, name] of ['分类图标', '分类名称', '编辑按钮', '删除按钮'].entries()) {
+  for (const [index, name] of ['分类图标', '分类名称', '编辑区域', '编辑提示'].entries()) {
     expect(after[index].equals(before[index]), name + '的外观应保持一致').toBe(true);
   }
 }
@@ -129,9 +131,13 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(walk).not.toBeChecked();
       await expect(walk).toHaveAttribute('aria-readonly', 'true');
       await expect(walkRow.getByRole('button', { name: '编辑分类' })).toBeDisabled();
-      await expect(walkRow.getByRole('button', { name: '停用分类：散步' })).toBeDisabled();
+      await swipeCategory(page, '散步');
+      await expect(walkRow.getByRole('button', { name: '停用分类：散步' })).toHaveCount(0);
       await expectRowAppearance(walkRow, before);
+      await swipeCategory(page, '跑步');
       await expect(row(page, '跑步').getByRole('button', { name: '删除分类' })).toBeEnabled();
+      await swipeCategory(page, '跑步', 84);
+      await expect(row(page, '跑步').getByRole('button', { name: '删除分类' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: '新增分类' })).toBeEnabled();
       await run.click();
       await expect(run).not.toBeChecked();
@@ -218,9 +224,10 @@ test('状态筛选立即生效，失败回到原位，旧刷新保留已确认�
     const trigger = page.locator('.page-navigation').getByRole('button', { name: '筛选运动分类', exact: true });
     const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
     await trigger.click();
-    await sheet.locator('uni-picker[aria-label="状态"]').click();
-    await page.locator('.uni-picker-select .uni-picker-item').getByText('已启用', { exact: true }).click();
-    await expect(page.locator('.uni-picker-mask:visible')).toHaveCount(0);
+    const enabled = sheet.getByRole('button', { name: '已启用', exact: true });
+    await enabled.click();
+    await expect(enabled).toHaveAttribute('aria-pressed', 'true');
+    expect(reads).toEqual([null]);
     await sheet.getByRole('button', { name: '确定', exact: true }).click();
     await expect(sheet).toBeHidden();
     await expect(trigger).toHaveAccessibleDescription('状态：已启用');
@@ -257,7 +264,7 @@ test('状态筛选立即生效，失败回到原位，旧刷新保留已确认�
     await expect(sheet).toBeHidden();
     await expect(names).toHaveText(['跑步', '平板支撑']);
     await trigger.click();
-    await expect(sheet.locator('uni-picker[aria-label="状态"]')).toContainText('已启用');
+    await expect(enabled).toHaveAttribute('aria-pressed', 'true');
     await sheet.getByRole('button', { name: '重置', exact: true }).click();
     await sheet.getByRole('button', { name: '确定', exact: true }).click();
     await expect(names).toHaveText(['散步', '跑步', '平板支撑']);
@@ -321,6 +328,7 @@ test('通用分类触底分页，失败只重试该页，删除后保留已加�
     await expect(toggle(page, '散步')).toHaveCount(1);
     await expect(toggle(page, '模拟分类57')).toHaveCount(0);
     await scroll(-10000);
+    await swipeCategory(page, '跑步');
     await row(page, '跑步').getByRole('button', { name: '删除分类：跑步', exact: true }).click();
     await page.getByRole('dialog', { name: '删除跑步', exact: true }).getByRole('button', { name: '确定', exact: true }).click();
     await expect(list).toHaveCount(59);
@@ -348,6 +356,7 @@ test('删除只更新该行，公共分类停用，私有分类移除', async ({
       ? { json: { code: 1, message: '模拟删除失败', data: null } } : ok(true),
   });
   try {
+    await swipeCategory(page, '散步');
     await row(page, '散步').getByRole('button', { name: '停用分类：散步' }).click();
     const confirm = page.getByRole('dialog', { name: '停用散步', exact: true });
     await expect(confirm).toContainText('在我的分类中停用「散步」？');
@@ -355,6 +364,7 @@ test('删除只更新该行，公共分类停用，私有分类移除', async ({
     await confirm.getByRole('button', { name: '确定', exact: true }).click({ position: { x: 12, y: 2 } });
     await expect(toggle(page, '散步')).toBeDisabled();
     await expect(toggle(page, '跑步')).toBeEnabled();
+    await swipeCategory(page, '跑步');
     await row(page, '跑步').getByRole('button', { name: '删除分类：跑步', exact: true }).click();
     const next = page.getByRole('dialog', { name: '删除跑步', exact: true });
     await expect(next).toBeVisible();
@@ -418,17 +428,26 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const first = page.getByRole('button', { name: '停用分类：羽毛球', exact: true });
     const second = page.getByRole('button', { name: '删除分类：跑步', exact: true });
     const dialogs = page.getByRole('dialog');
+    await swipeCategory(page, '羽毛球');
     await first.click();
     await expect(dialogs).toHaveAccessibleName('停用羽毛球');
     await expectConfirmationFooter(dialogs, '在我的分类中停用「羽毛球」？');
     await page.screenshot({ path: info.outputPath('category-disable.png') });
     if (width === 390 && theme === 'dark') await dialogs.screenshot({ path: info.outputPath('popover.png') });
+    await swipeCategory(page, '跑步');
+    await expect(first).toHaveCount(0);
+    await expect(second).toBeInViewport({ ratio: 1 });
+    const name = row(page, '跑步').locator('.category-name');
+    const [nameBox, itemBox] = await Promise.all([stableBox(name), row(page, '跑步').boundingBox()]);
+    expect(nameBox.x - itemBox.x).toBeCloseTo(spacing.card, 0);
+    expect((await second.boundingBox()).width).toBeGreaterThanOrEqual(spacing.controlMin);
+    await page.screenshot({ path: info.outputPath('category-swipe.png') });
     await second.click();
     await expect(dialogs).toHaveCount(1);
     await expect(dialogs).toHaveAccessibleName('删除跑步');
     await expect(dialogs).toContainText('删除「跑步」？');
     await expect(dialogs).toBeInViewport({ ratio: 1 });
-    await expectConfirmationFooter(dialogs, '删除「跑步」？');
+    await expectConfirmationFooter(dialogs, '删除「跑步」？无法撤销。');
     await expect.poll(async () => {
       const [panel, button] = await Promise.all([dialogs.boundingBox(), second.boundingBox()]);
       return Math.abs(panel.y + panel.height / 2 - button.y - button.height / 2) < 1
@@ -437,17 +456,20 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: info.outputPath('category-confirm.png') });
     await page.getByText('运动分类', { exact: true }).filter({ visible: true }).click();
     await expect(dialogs).toHaveCount(0);
+    await expect(second).toHaveCount(0);
+    await swipeCategory(page, '跑步');
     await second.click();
     await expect(dialogs).toBeVisible();
     await second.click();
     await expect(dialogs).toHaveCount(0);
+    await swipeCategory(page, '羽毛球');
     await first.click();
     await expect(dialogs).toBeVisible();
     await row(page, '平板支撑').locator('.category-name').hover();
     await page.mouse.wheel(0, 500);
     await expect(dialogs).toHaveCount(0);
     const last = page.getByRole('button', { name: '删除分类：模拟分类17', exact: true });
-    await last.scrollIntoViewIfNeeded();
+    await swipeCategory(page, '模拟分类17');
     await last.click();
     await expect(dialogs).toHaveAccessibleName('删除模拟分类17');
     await expect(dialogs).toBeInViewport({ ratio: 1 });

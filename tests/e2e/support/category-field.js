@@ -1,4 +1,5 @@
 const { expect } = require('./test');
+const { stableBox } = require('./geometry');
 
 async function chooseCategory(page, fieldLabel, optionName, pickerLabel = fieldLabel) {
   const field = page.getByRole('button', { name: fieldLabel, exact: true });
@@ -16,4 +17,22 @@ async function openAppearance(page, editor) {
   return picker;
 }
 
-module.exports = { chooseCategory, openAppearance };
+async function swipeCategory(page, name, dx = -84, dy = 0) {
+  const target = page.locator('.category-row').filter({
+    has: page.getByRole('switch', { name: '启用分类：' + name, exact: true }),
+  });
+  await target.scrollIntoViewIfNeeded();
+  const { x, y, width, height } = await stableBox(target);
+  const touch = await page.context().newCDPSession(page);
+  const point = step => ({ x: x + width / 2 + dx * step / 7, y: y + height / 2 + dy * step / 7 });
+  try {
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point(0)] });
+    for (let i = 1; i <= 7; i++) {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point(i)] });
+    }
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally { await touch.detach(); }
+}
+
+module.exports = { chooseCategory, openAppearance, swipeCategory };

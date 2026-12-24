@@ -1,0 +1,190 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { themeClass, themePalette } from '../services/theme.ts';
+import { useWindowResize } from '../services/window-resize.ts';
+import AppIcon from './AppIcon.uvue';
+import CategoryIcon from './CategoryIcon.uvue';
+import LoadMore from './LoadMore.uvue';
+
+// 只读取展示字段。操作插槽和打开事件将原记录交还页面，保留各业务的权限和写入契约。
+type Entry = {
+  row: { id: string };
+  name: string;
+  preview?: string;
+  art?: { icon: string; color?: string; backgroundColor?: string } | null;
+  note?: string;
+  disabled?: boolean;
+  showDetail?: boolean;
+};
+type Group = {
+  root: Entry;
+  children: Entry[];
+  loading?: boolean;
+  loaded?: boolean;
+  error?: string;
+  addDisabled?: boolean;
+};
+const props = defineProps<{ groups?: Group[]; expanded?: string[]; loadingLabel?: string }>();
+const emit = defineEmits(['update:expanded', 'expand', 'open', 'add', 'retry']);
+const wide = ref(uni.getWindowInfo().windowWidth >= 700);
+useWindowResize(() => { wide.value = uni.getWindowInfo().windowWidth >= 700; });
+
+const columns = computed(() => {
+  const cards = (props.groups || []).map(group => {
+    const expanded = !!props.expanded?.includes(group.root.row.id);
+    return {
+      ...group, expanded,
+      entries: expanded ? [group.root, ...group.children] : [group.root],
+      labels: expanded ? [] : group.children,
+    };
+  });
+  // 两列独立排版，展开一组不会改变另一列的位置。
+  return wide.value ? [cards.filter((_, i) => i % 2 === 0), cards.filter((_, i) => i % 2 === 1)] : [cards];
+});
+function toggle(id: string) {
+  const ids = props.expanded || [];
+  if (ids.includes(id)) emit('update:expanded', ids.filter(value => value !== id));
+  else {
+    emit('update:expanded', [...ids, id]);
+    emit('expand', id);
+  }
+}
+</script>
+
+<template>
+  <view v-if="loadingLabel" class="category-grid" role="status" :aria-label="loadingLabel" aria-live="polite">
+    <view v-for="columnIndex in (wide ? 2 : 1)" :key="columnIndex" class="category-column">
+      <view v-for="rowIndex in (wide ? 4 : 8)" :key="rowIndex" class="category-card" :class="themeClass('category-card')" aria-hidden="true">
+        <view class="category-head category-entry">
+          <view class="category-art skeleton" :class="themeClass('skeleton')" />
+          <view class="skeleton skeleton-title" :class="themeClass('skeleton')" />
+        </view>
+        <view class="category-preview">
+          <view v-for="tagIndex in 4" :key="tagIndex" class="skeleton skeleton-label" :class="themeClass('skeleton')" />
+        </view>
+      </view>
+    </view>
+  </view>
+  <view v-else class="category-grid">
+    <view v-for="(column, index) in columns" :key="index" class="category-column">
+      <view v-for="card in column" :key="card.root.row.id" class="category-card"
+        :class="themeClass('category-card')" role="group" :aria-label="card.root.name">
+        <view v-for="(entry, entryIndex) in card.entries" :key="entry.row.id" class="category-entry"
+          :class="entryIndex === 0 ? 'category-head' : 'subcategory-row'">
+          <button class="category-link category-main" role="button" hover-class="none"
+            :aria-label="'查看分类' + entry.name" :aria-expanded="entryIndex === 0 ? card.expanded : undefined"
+            :disabled="entry.disabled" :aria-disabled="!!entry.disabled"
+            @click="entryIndex === 0 ? toggle(entry.row.id) : emit('open', entry.row)">
+            <image v-if="entry.preview" class="category-art garment" :class="{ 'small-art': entryIndex > 0 }"
+              :src="entry.preview" mode="aspectFit" aria-hidden="true" />
+            <view v-else-if="entry.art" class="category-art" :class="{ 'small-art': entryIndex > 0 }"
+              :style="{ backgroundColor: entry.art.backgroundColor }" aria-hidden="true">
+              <CategoryIcon optional :icon="entry.art.icon" :color="entry.art.color" :size="entryIndex === 0 ? 28 : 20" />
+            </view>
+            <view class="category-copy">
+              <text :class="[entryIndex === 0 ? 'category-title' : 'child-name', themeClass('category-name')]">{{ entry.name }}</text>
+              <text v-if="entry.note" class="category-note" :style="{ color: themePalette().secondaryTextColor }">{{ entry.note }}</text>
+            </view>
+            <view v-if="entryIndex === 0" :class="{ 'chevron-up': card.expanded }">
+              <AppIcon name="lucide:chevron-down" :size="18" :color="themePalette().secondaryTextColor" />
+            </view>
+            <AppIcon v-else-if="entry.showDetail" name="ant-design:right-outlined" :size="14" :color="themePalette().secondaryTextColor" />
+          </button>
+          <slot name="actions" :item="entry.row" />
+        </view>
+        <view v-if="card.labels.length" class="category-preview" :class="{ 'no-indent': !card.root.preview && !card.root.art }">
+          <button v-for="child in card.labels" :key="child.row.id" class="category-link preview-link" hover-class="none" role="button"
+            :aria-label="'查看分类' + child.name" :disabled="child.disabled" @click="emit('open', child.row)">
+            <text class="category-child" :class="themeClass('category-child')">{{ child.name }}</text>
+          </button>
+        </view>
+        <template v-if="card.expanded">
+          <LoadMore v-if="card.loading || card.error" :loading="card.loading && !card.loaded" :error="card.error"
+            @load="emit('retry', card.root.row.id)" />
+          <button v-if="card.loaded !== false" class="category-link add-child" hover-class="none" role="button"
+            :aria-label="'为' + card.root.name + '新增子分类'" :disabled="card.root.disabled || card.loading || card.addDisabled"
+            @click="emit('add', card.root.row.id)">
+            <AppIcon name="ant-design:plus-outlined" :size="18" :color="themePalette().accentColor" />
+            <text class="add-text" :style="{ color: themePalette().accentColor }">新增子分类</text>
+          </button>
+        </template>
+      </view>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../styles/platform' as *;
+@use '../styles/typography' as *;
+@use '../styles/theme-tokens' as *;
+@use '../styles/spacing-tokens' as *;
+@use '../styles/skeleton';
+
+.category-grid { flex-direction: row; align-items: flex-start; gap: $space-section; width: 100%; }
+.category-column { flex: 1; min-width: 0; gap: $space-section; }
+.category-card {
+  width: 100%;
+  box-sizing: border-box;
+  padding: $space-detail $space-card;
+  border-radius: 16px;
+  background-color: $theme-surface-light;
+}
+.category-card-dark { background-color: $theme-surface-dark; }
+.category-entry { flex-direction: row; align-items: center; gap: $space-detail; }
+.category-head { min-height: $space-controlMin + $space-modal; }
+.category-link {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-height: $space-controlMin;
+  gap: $space-inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  text-align: left;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.category-main { flex: 1; min-width: 0; }
+.category-art {
+  width: $space-controlMin;
+  height: $space-controlMin;
+  flex-shrink: 0;
+  border-radius: 14px;
+  align-items: center;
+  justify-content: center;
+}
+.small-art { width: $space-compactRowMin; height: $space-compactRowMin; border-radius: 10px; }
+.garment { border-radius: 0; }
+.category-copy { flex: 1; min-width: 0; gap: $space-detail; }
+.category-title { @include type-style('title'); }
+.child-name { @include type-style('body'); }
+.category-title, .child-name { @include wrap-long-text; color: $theme-navigation-light; }
+.category-name-dark { color: $theme-navigation-dark; }
+.category-note { @include type-style('label'); }
+.chevron-up { transform: rotate(180deg); }
+.category-preview, .subcategory-row, .add-child { margin-left: $space-controlMin + $space-inline; }
+.subcategory-row, .add-child { min-height: $space-controlMin + $space-detail; }
+.category-preview { flex-direction: row; align-items: center; flex-wrap: wrap; column-gap: $space-inline; }
+.no-indent { margin-left: 0; }
+.preview-link { min-width: $space-controlMin; max-width: 100%; padding-bottom: $space-inline; box-sizing: border-box; }
+.category-child {
+  @include type-style('label');
+  @include wrap-long-text;
+  min-width: $space-controlMin;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: $space-detail $space-inline;
+  border-radius: 8px;
+  text-align: center;
+  color: #444c5b;
+  background-color: $theme-page-light;
+}
+.category-child-dark { color: $theme-navigation-dark; background-color: $theme-skeleton-dark; }
+.add-text { @include type-style('body-strong'); }
+.skeleton { @include skeleton.shape; @include skeleton.pulse; }
+.skeleton-title { width: 32%; height: type-line('title') - $space-inline; margin-left: $space-detail; }
+.skeleton-label { width: $space-controlMin; height: $space-compactRowMin; margin-bottom: $space-card; }
+.skeleton-dark { @include skeleton.dark; }
+@include skeleton.motion('.skeleton');
+</style>

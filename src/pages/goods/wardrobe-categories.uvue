@@ -16,8 +16,8 @@ import { isRequired } from '../../services/form-required.ts';
 import iconCatalog from '../../services/icons/catalog.ts';
 import { usePageRefresh } from '../../services/page-refresh.ts';
 import { session } from '../../services/session.ts';
-import { useWindowResize } from '../../services/window-resize.ts';
-import { isDark, themeClass, themePalette } from '../../services/theme.ts';
+import CategoryGroupList from '../../components/CategoryGroupList.uvue';
+import { isDark, themeClass } from '../../services/theme.ts';
 import WardrobeCategoryOptions from './WardrobeCategoryOptions.uvue';
 import { wardrobeIcons } from './services/wardrobe/category-art.ts';
 import { categoryVisual } from './services/wardrobe/garment-preview.ts';
@@ -33,8 +33,6 @@ type Category = {
 };
 
 const expandedIds = ref<string[]>([]);
-const wide = ref(uni.getWindowInfo().windowWidth >= 700);
-useWindowResize(() => { wide.value = uni.getWindowInfo().windowWidth >= 700; });
 const rows = ref<Category[]>([]);
 const loading = ref(false), loaded = ref(false), error = ref('');
 const deleting = ref<string[]>([]);
@@ -60,19 +58,17 @@ const children = computed(() => {
 function visualFor(row: Category) {
   return categoryVisual(row, isDark.value, row.parentId ? 'child' : 'heading');
 }
-// 宽屏两列独立排版，展开一组不会把另一列的卡片撑高。
-const columns = computed(() => {
-  const groups = roots.value.map(root => {
-    const expanded = expandedIds.value.includes(root.id);
-    const items = children.value.get(root.id) || [];
-    const entries = (expanded ? [root, ...items] : [root]).map(row => ({
-      row, ...visualFor(row),
-    }));
-    return { root, expanded, entries, preview: expanded ? [] : items };
-  });
-  if (!wide.value) return [groups];
-  return [groups.filter((_, i) => i % 2 === 0), groups.filter((_, i) => i % 2 === 1)];
-});
+const categoryGroups = computed(() => roots.value.map(root => {
+  const expanded = expandedIds.value.includes(root.id);
+  return {
+    root: { row: root, name: root.name, disabled: deleting.value.includes(root.id), ...visualFor(root) },
+    children: (children.value.get(root.id) || []).map(row => ({
+      row, name: row.name, disabled: deleting.value.includes(row.id), showDetail: row.preset,
+      // 收起时只展示名称，避免为不可见的衣物生成图片。
+      ...(expanded ? visualFor(row) : {}),
+    })),
+  };
+}));
 const hasChildren = computed(() => !!original.value && children.value.has(original.value.id));
 const parentOptions = computed(() => roots.value.filter(row => row.id !== original.value?.id && !deleting.value.includes(row.id)));
 const selectedParent = computed(() => parentOptions.value.find(row => row.id === form.value.parentId));
@@ -128,12 +124,6 @@ watch(() => session.token, () => {
   error.value = '';
 }, { flush: 'sync' });
 
-function viewCategory(row: Category) {
-  if (deleting.value.includes(row.id)) return;
-  if (row.parentId) { openCategory(row); return; }
-  if (expandedIds.value.includes(row.id)) expandedIds.value = expandedIds.value.filter(id => id !== row.id);
-  else expandedIds.value.push(row.id);
-}
 function openCategory(row: Category | null = null, parentId = '') {
   if (!loaded.value || (row && deleting.value.includes(row.id)) || deleting.value.includes(parentId)) return;
   original.value = row;
@@ -198,67 +188,19 @@ async function removeCategory(row: Category) {
         <PageState :loading="loading" :has-content="loaded" :error="error" :empty="loaded && !roots.length"
           empty-text="暂无分类" @retry="load">
           <template #loading>
-            <view class="category-loading ui-gap-md" role="status" aria-label="正在加载衣橱分类">
-              <view v-for="n in 8" :key="n" class="category-card loading-card ui-px-card ui-py-xs ui-gap-md" :class="themeClass('category-card')">
-                <view class="category-art category-skeleton" :class="themeClass('category-skeleton')" />
-                <view class="category-placeholder ui-gap-sm">
-                  <view class="category-skeleton category-skeleton-title" :class="themeClass('category-skeleton')" />
-                  <view class="category-skeleton category-skeleton-line" :class="themeClass('category-skeleton')" />
-                </view>
-              </view>
-            </view>
+            <CategoryGroupList loading-label="正在加载衣橱分类" />
           </template>
-          <view v-if="roots.length" class="category-grid ui-gap-md">
-            <view v-for="(column, index) in columns" :key="index" class="category-column ui-gap-md">
-              <view v-for="card in column" :key="card.root.id" class="category-card ui-px-card ui-py-xs"
-                :class="themeClass('category-card')" role="group" :aria-label="card.root.name">
-                <view v-for="entry in card.entries" :key="entry.row.id" class="category-entry"
-                  :class="entry.row.parentId ? 'subcategory-row' : 'category-head'" @click="viewCategory(entry.row)">
-                  <image v-if="entry.preview" class="category-art garment" :class="{ 'small-art': !!entry.row.parentId }"
-                    :src="entry.preview" mode="aspectFit" aria-hidden="true" />
-                  <view v-else-if="entry.art" class="category-art" :class="{ 'small-art': !!entry.row.parentId }"
-                    :style="{ backgroundColor: entry.art.backgroundColor }" aria-hidden="true">
-                    <AppIcon :name="entry.art.icon" :size="entry.row.parentId ? 20 : 28" :color="entry.art.color" />
-                  </view>
-                  <view class="category-body">
-                    <view class="category-line">
-                      <button hover-class="none" role="button" class="category-link category-link-wide"
-                        :class="{ 'group-link': !!card.preview.length }" :aria-label="'查看分类' + entry.row.name"
-                        :aria-expanded="entry.row.parentId ? undefined : card.expanded"
-                        :disabled="deleting.includes(entry.row.id)" :aria-disabled="deleting.includes(entry.row.id)"
-                        @click.stop="viewCategory(entry.row)">
-                        <text :class="[entry.row.parentId ? 'child-name' : 'category-title', themeClass('choice-value')]">{{ entry.row.name }}</text>
-                        <view v-if="!entry.row.parentId" class="chevron" :class="{ 'chevron-up': card.expanded }">
-                          <AppIcon name="lucide:chevron-down" :size="18" :color="themePalette().secondaryTextColor" />
-                        </view>
-                        <AppIcon v-else-if="entry.row.preset" name="ant-design:right-outlined" :size="14" :color="themePalette().secondaryTextColor" />
-                      </button>
-                      <view v-if="!entry.row.preset" class="tools" @click.stop>
-                        <MobileButton :label="'编辑分类' + entry.row.name" icon="aio:edit-square" variant="ghost"
-                          :disabled="deleting.includes(entry.row.id)" @click="openCategory(entry.row)" />
-                        <ConfirmAction :label="'删除分类' + entry.row.name" :message="'删除分类「' + entry.row.name + '」？'"
-                          :trigger-disabled="deleting.includes(entry.row.id)" :action="() => removeCategory(entry.row)" />
-                      </view>
-                    </view>
-                    <view v-if="card.preview.length" class="category-preview">
-                      <button v-for="child in card.preview" :key="child.id" hover-class="none" role="button" class="category-link preview-link"
-                        :aria-label="'查看分类' + child.name" @click.stop="openCategory(child)">
-                        <view class="child-label" :class="themeClass('child-label')">
-                          <text class="category-child" :class="themeClass('choice-value')">{{ child.name }}</text>
-                        </view>
-                      </button>
-                    </view>
-                  </view>
-                </view>
-                <button v-if="card.expanded" hover-class="none" role="button" class="category-link add-child"
-                  :aria-label="'为' + card.root.name + '新增子分类'" :disabled="deleting.includes(card.root.id)"
-                  @click="openCategory(null, card.root.id)">
-                  <view class="small-art"><AppIcon name="ant-design:plus-outlined" :size="18" :color="themePalette().accentColor" /></view>
-                  <text class="add-text" :style="{ color: themePalette().accentColor }">新增子分类</text>
-                </button>
+          <CategoryGroupList v-if="roots.length" v-model:expanded="expandedIds" :groups="categoryGroups"
+            @open="openCategory($event)" @add="openCategory(null, $event)">
+            <template #actions="{ item }">
+              <view v-if="!item.preset" class="tools" @click.stop>
+                <MobileButton :label="'编辑分类' + item.name" icon="aio:edit-square" variant="ghost"
+                  :disabled="deleting.includes(item.id)" @click="openCategory(item)" />
+                <ConfirmAction :label="'删除分类' + item.name" :message="'删除分类「' + item.name + '」？'"
+                  :trigger-disabled="deleting.includes(item.id)" :action="() => removeCategory(item)" />
               </view>
-            </view>
-          </view>
+            </template>
+          </CategoryGroupList>
         </PageState>
       </view>
       <template #fixed>
@@ -328,7 +270,6 @@ async function removeCategory(row: Category) {
 @use '../../styles/platform' as *;
 @use '../../styles/form-control' as form-control;
 @use '../../styles/typography' as *;
-@use '../../styles/skeleton';
 @use '../../styles/theme-tokens' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
@@ -339,18 +280,6 @@ async function removeCategory(row: Category) {
 .detail-value { @include type-style('body'); @include wrap-long-text; color: #27272a; text-align: right; flex: 1; min-width: 0; }
 .secondary { @include type-style('body'); color: $theme-text-secondary-light; }
 .secondary-dark { color: $theme-text-secondary-dark; }
-.category-grid { flex-direction: row; align-items: flex-start; }
-.category-column { flex: 1; min-width: 0; }
-.category-loading { flex-direction: row; flex-wrap: wrap; }
-.category-card {
-  width: 100%;
-  box-sizing: border-box;
-  background-color: $theme-surface-light;
-  border-radius: 16px;
-}
-.category-entry, .loading-card { flex-direction: row; align-items: center; }
-.category-head { min-height: $space-controlMin + $space-modal; gap: $space-section; }
-.category-card-dark { background-color: $theme-surface-dark; }
 .parent-preview { width: 20px; height: 20px; flex-shrink: 0; }
 .category-art {
   width: $space-controlMin + $space-detail;
@@ -360,57 +289,8 @@ async function removeCategory(row: Category) {
   align-items: center;
   justify-content: center;
 }
-.small-art {
-  width: $space-compactRowMin;
-  height: $space-compactRowMin;
-  border-radius: 10px;
-  align-items: center;
-  justify-content: center;
-}
 .garment { border-radius: 0; }
-.chevron { flex-shrink: 0; }
-.chevron-up { transform: rotate(180deg); }
-.child-name { @include type-style('body'); @include wrap-long-text; color: #27272a; flex: 1; min-width: 0; }
-.add-text { @include type-style('body-strong'); }
-.category-body { flex: 1; min-width: 0; }
-.category-line { flex-direction: row; align-items: center; min-height: $space-controlMin; }
-.category-preview { flex-direction: row; align-items: center; flex-wrap: wrap; column-gap: $space-inline; }
-.category-link {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  min-height: $space-controlMin;
-  min-width: $space-controlMin;
-  max-width: 100%;
-  margin: 0;
-  padding: 0;
-  text-align: left;
-  @include button-background(transparent);
-  @include borderless-button;
-}
-.subcategory-row, .add-child {
-  margin-left: $space-controlMin + $space-detail + $space-section;
-  gap: $space-inline;
-  min-height: $space-controlMin + $space-detail;
-}
-.category-link-wide { flex: 1; min-width: 0; }
-.group-link { padding-top: $space-inline; box-sizing: border-box; }
-.preview-link { padding-bottom: $space-inline; box-sizing: border-box; }
 .category-title { @include type-style('title'); @include wrap-long-text; color: #27272a; flex: 1; min-width: 0; }
-.child-label {
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-  gap: $space-detail;
-  box-sizing: border-box;
-  min-width: $space-controlMin;
-  max-width: 100%;
-  padding: $space-detail $space-inline;
-  border-radius: 8px;
-  background-color: $theme-page-light;
-}
-.child-label-dark { background-color: $theme-skeleton-dark; }
-.category-child { @include type-style('label'); @include wrap-long-text; color: #444c5b; flex-shrink: 1; min-width: 0; }
 .tools { flex-direction: row; flex-shrink: 0; margin-left: auto; overflow: visible; }
 .choice {
   @include form-control.surface;
@@ -437,17 +317,8 @@ async function removeCategory(row: Category) {
   text-overflow: ellipsis;
 }
 .choice-value-dark { color: #eeeeef; }
-.category-placeholder { flex: 1; min-width: 0; min-height: $space-controlMin * 2; justify-content: space-around; }
-.category-skeleton { @include skeleton.shape; @include skeleton.pulse; }
-.category-skeleton-title { width: 27%; height: type-line('title') - $space-inline; }
-.category-skeleton-line { width: 68%; height: type-line('label') - $space-inline; }
-.category-skeleton-dark { @include skeleton.dark; }
-@include skeleton.motion('.category-skeleton');
 .error {
   color: #e05260;
   @include type-style('body');
-}
-@media (min-width: 700px) {
-  .loading-card { width: calc((100% - #{$space-section}) / 2); }
 }
 </style>

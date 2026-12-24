@@ -10,7 +10,7 @@ const props = withDefaults(defineProps<{
   items: any[]; current?: number; multiple?: boolean; label?: string; variant?: 'underline' | 'solid' | 'soft' | 'glass' | 'sidebar';
   idPrefix: string; itemClass?: string; labelClass?: string; countClass?: string;
   loading?: boolean; disabled?: boolean; tabRole?: boolean; scrollable?: boolean; equalWidth?: boolean; progress?: number | null;
-  centerActive?: boolean; trackText?: boolean;
+  centerActive?: boolean; trackText?: boolean; neutral?: boolean;
 }>(), { current: -1, label: '分类', variant: 'soft', itemClass: '', labelClass: '', countClass: '', loading: false, disabled: false, tabRole: false, scrollable: true });
 const emit = defineEmits(['change', 'fit']);
 const instance = getCurrentInstance();
@@ -35,6 +35,12 @@ const scrollAnchor = computed(() => {
   return index < 0 ? '' : props.idPrefix + '-' + index;
 });
 const glass = computed(() => props.variant === 'glass');
+// iOS 原生磨砂视图可能遮住稍后挂载的文字，单独放在选中片和文字下方。
+let separateGlass = false;
+// #ifdef APP-IOS
+separateGlass = true;
+// #endif
+const glassTint = computed(() => isDark.value ? 'category-glass-tint-dark' : 'category-glass-tint');
 // 玻璃多选按钮各自显示选中层，单选翻页仍共用一个移动的高亮。
 const multiSelect = computed(() => glass.value && props.multiple);
 const hasIndicator = computed(() => !multiSelect.value && (glass.value || props.variant === 'underline'));
@@ -165,6 +171,7 @@ function textState(index: number) {
   if (selected && sidebar.value) return isDark.value ? 'category-text-active-dark' : 'category-text-active';
   if (glass.value) return glassTextState(selected && !props.trackText);
   if (selected && props.variant === 'solid') return isDark.value ? 'category-tab-label-inverse-dark' : 'category-tab-label-inverse';
+  if (selected && props.neutral) return isDark.value ? 'category-neutral-dark' : 'category-neutral';
   if (selected) return isDark.value ? 'category-tab-label-selected-dark' : 'category-tab-label-selected';
   return isDark.value ? 'category-tab-label-dark' : '';
 }
@@ -220,7 +227,8 @@ onUnmounted(() => { disposed = true; });
             <text v-if="item.count != null" class="category-tab-count" :class="[countClass, textState(index), { 'category-glass-count': glass, 'category-glass-sizer': textClips.length > 0 }]"
               :style="countStyle(item.count)">{{ loading ? '—' : item.count }}</text>
           </button>
-          <view v-if="glass && !multiSelect" class="category-glass-surface" :class="{ 'category-glass-surface-dark': isDark }" aria-hidden="true">
+          <view v-if="glass && !multiSelect" class="category-glass-surface" :class="separateGlass ? '' : glassTint" aria-hidden="true">
+            <view v-if="separateGlass" class="category-glass-background" :class="glassTint" />
             <view v-if="indicator" class="category-glass-lens" :class="{ 'category-glass-lens-dark': isDark, 'category-indicator-tracking': progress != null }" :style="indicator" />
             <view v-for="(clip, part) in textClips" :key="part" class="category-glass-clip"
               :class="{ 'category-indicator-tracking': progress != null }" :style="clip.frame">
@@ -233,7 +241,7 @@ onUnmounted(() => { disposed = true; });
             </view>
           </view>
           <view v-else-if="variant === 'underline' && indicator" class="category-underline category-underline-moving"
-            :class="{ 'category-underline-dark': isDark, 'category-indicator-tracking': progress != null }"
+            :class="{ 'category-underline-dark': isDark, 'category-indicator-tracking': progress != null, 'category-line-neutral': neutral && !isDark, 'category-line-neutral-dark': neutral && isDark }"
             :style="indicator" aria-hidden="true" />
         </view>
         <!-- #ifdef MP-WEIXIN -->
@@ -300,6 +308,10 @@ onUnmounted(() => { disposed = true; });
 .category-underline { position: absolute; bottom: $space-micro; left: 0; height: $space-micro; background-color: $theme-accent-light; }
 .category-underline-moving { transition: transform 360ms cubic-bezier(0.33, 1, 0.68, 1), width 360ms cubic-bezier(0.33, 1, 0.68, 1); pointer-events: none; }
 .category-underline-dark { background-color: $theme-accent-dark; }
+.category-neutral { color: #27272a; }
+.category-neutral-dark { color: #eeeeef; }
+.category-line-neutral { background-color: #27272a; }
+.category-line-neutral-dark { background-color: #eeeeef; }
 .category-tab-label-selected-dark { color: $theme-accent-dark; }
 .category-tab-label-inverse { color: $theme-surface-light; }
 .category-tab-label-inverse-dark { color: $theme-surface-dark; }
@@ -319,10 +331,17 @@ onUnmounted(() => { disposed = true; });
   border-radius: $space-controlMin;
   overflow: hidden;
   pointer-events: none;
+}
+.category-glass-background {
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  border-radius: $space-controlMin;
+}
+.category-glass-tint {
   // 顶部状态栏只留一层贴边浅影，避免在列表上方形成灰带。
   @include tab.surface($outer-shadow: 0 $space-hairline $space-tight rgba(0, 0, 0, .04));
 }
-.category-glass-surface-dark {
+.category-glass-tint-dark {
   @include tab.surface(true, $outer-shadow: 0 $space-hairline $space-tight rgba(0, 0, 0, .09));
 }
 .category-glass-lens, .category-glass-clip {

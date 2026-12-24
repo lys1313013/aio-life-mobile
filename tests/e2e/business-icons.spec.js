@@ -59,16 +59,16 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: testInfo.outputPath('exercise.png') });
 
     await page.goto('/#/pages/records/categories?dictType=exercise_type');
-    await loadedImages(page.locator('.category-row > .category-icon .category-icon-image img'), categories.length);
+    await loadedImages(page.locator('.category-row .category-art .category-icon-image img'), categories.length);
     await expect(page.locator('.category-row .category-icon-dot')).toHaveCount(0);
     for (const [label, icon] of [['爬坡', 'svg:uphill-walk'], ['登山', 'mdi:hiking']]) {
       const row = page.locator('.category-row').filter({ hasText: label });
-      const src = await row.locator(':scope > .category-icon .category-icon-image img').getAttribute('src');
+      const src = await row.locator('.category-art .category-icon-image img').getAttribute('src');
       expect(Buffer.from(src.split(',')[1], 'base64').toString()).toContain(catalog.icons[icon].body.replaceAll('currentColor', '#5b8ff9'));
     }
     await waitForMotion(page);
     await page.screenshot({ path: testInfo.outputPath('categories.png') });
-    await page.getByRole('button', { name: '编辑分类', exact: true }).first().click();
+    await page.getByRole('button', { name: '编辑分类：健腹轮', exact: true }).click();
     const editor = page.getByRole('dialog', { name: '编辑分类', exact: true });
     await expect(editor).toBeVisible();
     const field = editor.getByRole('button', { name: '图标和颜色', exact: true });

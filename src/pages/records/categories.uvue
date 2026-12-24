@@ -10,7 +10,8 @@ import FormActions from '../../components/FormActions.uvue';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { computed, getCurrentInstance, ref, watch } from 'vue';
 import { onHide, onLoad, onResize, onShow, onUnload } from '@dcloudio/uni-app';
-import CategoryIcon from '../../components/CategoryIcon.uvue';
+import CategoryTabs from '../../components/CategoryTabs.uvue';
+import CategoryGroupList from '../../components/CategoryGroupList.uvue';
 import CategoryAppearancePicker from '../../components/CategoryAppearancePicker.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
@@ -24,7 +25,10 @@ import PageState from '../../components/PageState.uvue';
 import LoadMore from '../../components/LoadMore.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
-import { isDark, themeClass } from '../../services/theme.ts';
+import CategoryListRow from './components/CategoryListRow.uvue';
+import { useWindowResize } from '../../services/window-resize.ts';
+import { categoryArtwork, categoryPreviews, useCategoryGroups } from './services/category-groups.ts';
+import { isDark, themeClass, themePalette } from '../../services/theme.ts';
 import { displayError } from '../../services/display-error.ts';
 import { session } from '../../services/session.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
@@ -72,17 +76,30 @@ const offsetChanges = ref(0);
 const nextOverlapPage = ref(0);
 const hasMore = computed(() => page.value > 0 &&
   (offsetChanges.value > 0 || hasMorePageItems(page.value * categoryPageSize, total.value, ended.value)));
+const statuses = ['全部', '已启用', '已禁用'];
+const statusOptions = statuses.map(label => ({ label }));
 const statusFilter = ref('全部');
 const enabledFilter = computed(() => statusFilter.value === '全部' ? null : statusFilter.value === '已启用' ? 1 : 0);
 const draftStatus = ref(statusFilter.value);
+const childStatus = ref('全部');
+const draftChildStatus = ref('全部');
+const viewport = ref(uni.getWindowInfo());
+const groupedLayout = computed(() => hierarchical.value || (!loadedType.value && type.value === 'household_type'));
+const skeletonRows = computed(() => {
+  const height = viewport.value.windowHeight - (viewport.value.statusBarHeight || 0) - spacing.controlMin - 2 * spacing.page;
+  return Math.max(1, Math.floor(height / (spacing.compactRowMin + spacing.inline + 2 * spacing.card)));
+});
+useWindowResize(() => { viewport.value = uni.getWindowInfo(); });
 const filtersOpen = ref(false);
 function openFilters() {
   dismissRemoval();
   draftStatus.value = statusFilter.value;
+  draftChildStatus.value = childStatus.value;
   filtersOpen.value = true;
 }
 function applyFilters() {
   filtersOpen.value = false;
+  childStatus.value = draftChildStatus.value;
   if (statusFilter.value === draftStatus.value) return;
   statusFilter.value = draftStatus.value;
   loadedType.value = '';
@@ -98,19 +115,30 @@ type RemovalTarget = {
   confirm: () => Promise<void>;
 };
 const removal = ref<RemovalTarget | null>(null);
+const revealedId = ref('');
 let removalRevision = 0;
 function dismissRemoval() {
   removalRevision++;
   removal.value = null;
+  revealedId.value = '';
 }
-function askRemoval(item) {
-  const same = removal.value?.item.id === item.id;
+function reveal(id: string) {
   dismissRemoval();
+  revealedId.value = id;
+}
+function askRemoval(item, swipeWidth?: number) {
+  const same = removal.value?.item.id === item.id;
+  removal.value = null;
+  const revision = ++removalRevision;
   if (same || deleting.value[item.id] || pendingStatus.value[item.id] !== undefined) return;
-  const revision = removalRevision;
   uni.createSelectorQuery().in(instance?.proxy).select('#category-delete-' + item.id)
     .boundingClientRect(rect => {
-      if (revision === removalRevision && rect && !Array.isArray(rect)) removal.value = { item, anchor: rect, confirm: () => remove(item) };
+      if (revision !== removalRevision || !rect || Array.isArray(rect)) return;
+      // 单层列表的操作在行末滑出。按外层行框定位，避免跨小程序组件查询内部节点。
+      const anchor = swipeWidth ? {
+        left: rect.left + rect.width - swipeWidth, top: rect.top, width: swipeWidth, height: rect.height,
+      } : rect;
+      removal.value = { item, anchor, confirm: () => remove(item) };
     }).exec();
 }
 // 查询期间确认的单行更新优先于旧响应。null 表示私有分类已删除。
@@ -118,17 +146,6 @@ const changesDuringLoad = new Map<string, { item: any; status: number | null }>(
 let visible = true;
 const refreshing = ref(false);
 const loadedType = ref('');
-const editingIndex = computed(() => form.value?.id ? rows.value.findIndex((item) => item.id === form.value.id) : -1);
-const parent = ref<any>(null);
-function openLevel(row = null) {
-  if (moving.value || saving.value) return;
-  dismissRemoval();
-  parent.value = row;
-  rows.value = [];
-  loadedType.value = '';
-  statusFilter.value = '全部';
-  void load();
-}
 let generation = 0;
 const scope = createRecordScope((clear) => {
   form.value = null;
@@ -136,7 +153,7 @@ const scope = createRecordScope((clear) => {
     dismissRemoval();
     rows.value = [];
     hierarchical.value = false;
-    parent.value = null;
+    children.reset();
     loadedType.value = '';
     page.value = 0;
     total.value = null;
@@ -149,6 +166,10 @@ const scope = createRecordScope((clear) => {
     deleting.value = {};
   }
 });
+const children = useCategoryGroups(scope.wait);
+const { groups, expandedIds, previews, loadChildren, ensureChildren } = children;
+const siblings = computed(() => form.value?.parentId ? groups.value[form.value.parentId]?.items || [] : rows.value);
+const editingIndex = computed(() => form.value?.id ? siblings.value.findIndex(item => item.id === form.value.id) : -1);
 const refreshOnShow = usePageRefresh(load, { loading: () => loading.value, error: () => error.value, keys: () => ['userDictData', 'userDictType'] });
 onShow(() => { visible = true; if (type.value) refreshOnShow(); });
 onResize(dismissRemoval);
@@ -161,15 +182,42 @@ const filtered = computed(() => {
     ? item : { ...item, isEnabled: pendingStatus.value[item.id] });
   if (status === null) return displayed;
   for (const [id, item] of pendingItems) {
-    if ((item.parentId || undefined) === parent.value?.id && pendingStatus.value[id] === status && !displayed.some(row => row.id === id)) {
+    if (!item.parentId && pendingStatus.value[id] === status && !displayed.some(row => row.id === id)) {
       displayed.push({ ...item, isEnabled: status });
     }
   }
   return displayed.filter(item => item.isEnabled === status);
 });
+const categoryGroups = computed(() => {
+  const status = childStatus.value === '全部' ? null : childStatus.value === '已启用' ? 1 : 0;
+  return filtered.value.map(root => {
+    const group = groups.value[root.id];
+    const expanded = expandedIds.value.includes(root.id);
+    const source = group?.loaded || expanded ? group?.items || [] : previews.value[root.id] || [];
+    const items = source.map(row => pendingStatus.value[row.id] === undefined
+      ? row : { ...row, isEnabled: pendingStatus.value[row.id] })
+      .filter(row => status === null ? expanded || row.isEnabled !== 0 : row.isEnabled === status);
+    return {
+      root: {
+        row: root, name: root.dictLabel, art: categoryArtwork(root, isDark.value),
+        note: root.isReadonly === 1 ? '只读分类' : '', disabled: !!deleting.value[root.id],
+      },
+      children: items.map(row => ({
+        row, name: row.dictLabel, note: row.isReadonly === 1 ? '只读分类' : '',
+        disabled: moving.value || !!deleting.value[row.id] || (expanded && row.isReadonly === 1),
+        art: row.icon ? { icon: row.icon, color: row.color } : null,
+      })),
+      loading: group?.loading, error: group?.error, loaded: !!group?.loaded, addDisabled: moving.value,
+    };
+  });
+});
 // 其他写入可能改变当前行在筛选列表中的位置，此时原按钮坐标已失效。
-const removalIndex = computed(() => removal.value
-  ? filtered.value.findIndex(item => item.id === removal.value?.item.id) : -1);
+const removalIndex = computed(() => {
+  if (!removal.value) return -1;
+  const items = hierarchical.value ? categoryGroups.value.flatMap(group => expandedIds.value.includes(group.root.row.id)
+    ? [group.root.row, ...group.children.map(child => child.row)] : [group.root.row]) : filtered.value;
+  return items.findIndex(item => item.id === removal.value?.item.id);
+});
 watch([removal, removalIndex], ([target, index], [previous, previousIndex]) => {
   if (target && (index < 0 || (target === previous && index !== previousIndex))) dismissRemoval();
 });
@@ -194,8 +242,9 @@ async function load() {
   error.value = '';
   moreError.value = '';
   try {
-    const [options, result] = await scope.wait(Promise.all([
-      fetchCategoryTypes(), fetchCategoryPage(1, selectedType, status, parent.value?.id),
+    const [options, result, preview] = await scope.wait(Promise.all([
+      fetchCategoryTypes(), fetchCategoryPage(1, selectedType, status),
+      selectedType === 'household_type' ? categoryPreviews(selectedType) : null,
     ]));
     if (current !== generation) return;
     const option = options.find(item => item.value === selectedType);
@@ -205,6 +254,7 @@ async function load() {
     offsetChanges.value = [...changesDuringLoad.values()].filter(change => change.status === null || status !== null).length;
     nextOverlapPage.value = 0;
     loadedType.value = selectedType;
+    if (preview) await children.refreshGroups(selectedType, rows.value, preview);
   } catch (e) {
     if (e.name !== 'PageInactiveError' && current === generation) error.value = e.message;
   } finally {
@@ -234,7 +284,7 @@ async function loadMore(retry = false) {
   moreError.value = '';
   try {
     while (true) {
-      const result = await scope.wait(fetchCategoryPage(nextPage, type.value, status, parent.value?.id));
+      const result = await scope.wait(fetchCategoryPage(nextPage, type.value, status));
       if (current !== generation || initialChanges !== offsetChanges.value) return;
       applyPage(result, nextPage, status);
       if (nextPage === targetPage || !hasMorePageItems(nextPage * categoryPageSize, total.value, ended.value)) {
@@ -254,8 +304,19 @@ async function loadMore(retry = false) {
     if (current === generation) loadingMore.value = false;
   }
 }
-function open(item = null) {
-  if (item && (pendingStatus.value[item.id] !== undefined || deleting.value[item.id])) return;
+function openChild(item) {
+  if (moving.value || pendingStatus.value[item.id] !== undefined || deleting.value[item.id]) return;
+  if (item.isReadonly === 1) {
+    if (!expandedIds.value.includes(item.parentId)) expandedIds.value.push(item.parentId);
+    ensureChildren(type.value, item.parentId);
+    return;
+  }
+  ensureChildren(type.value, item.parentId);
+  open(item);
+}
+function open(item = null, parentId?: string) {
+  const list = parentId ? groups.value[parentId].items : rows.value;
+  if (item && (item.isReadonly === 1 || pendingStatus.value[item.id] !== undefined || deleting.value[item.id])) return;
   dismissRemoval();
   saved.value = false;
   formError.value = '';
@@ -264,18 +325,30 @@ function open(item = null) {
     ? { ...item, sortOrder: String(item.sortOrder ?? 0) }
     : {
         dictType: type.value,
-        parentId: parent.value?.id,
+        parentId,
         dictLabel: '',
         dictValue: '',
         color: '#4ecdc4',
         icon: '',
-        sortOrder: String(Math.max((total.value ?? rows.value.length) * 10, ...rows.value.map(row => Number(row.sortOrder || 0))) + 10),
+        sortOrder: String(Math.max((parentId ? list.length : total.value ?? list.length) * 10, ...list.map(row => Number(row.sortOrder || 0))) + 10),
         isEnabled: 1,
         remark: '',
       };
 }
+async function reloadSiblings() {
+  const parentId = form.value?.parentId;
+  if (!parentId) {
+    await load();
+    if (error.value) throw new Error(error.value);
+    return;
+  }
+  await loadChildren(type.value, parentId);
+  if (groups.value[parentId]?.error) throw new Error(groups.value[parentId].error);
+}
+const groupLoading = computed(() => !!groups.value[form.value?.parentId]?.loading);
+const formBusy = computed(() => saving.value || moving.value || !!deleting.value[form.value?.id]);
 async function save() {
-  if (!form.value || saving.value || moving.value || loading.value) return;
+  if (!form.value || formBusy.value || loading.value || groupLoading.value) return;
   if (missingRequired('recordCategory', form.value)) {
     formError.value = '请输入分类名称';
     return;
@@ -291,11 +364,25 @@ async function save() {
     if (!saved.value) {
       const draft = { ...form.value, sortOrder: sort };
       const changes = originalCategory ? categoryChanges(originalCategory, draft) : draft;
-      if (!originalCategory || Object.keys(changes).length > 1) await scope.wait(saveCategory(changes));
+      if (originalCategory && Object.keys(changes).length === 1) {
+        form.value = null;
+        return;
+      }
+      await scope.wait(saveCategory(changes));
+      // 清空预设字段时服务端会恢复模板值。普通编辑可直接更新当前行，保留已浏览的页和滚动位置。
+      const inherits = originalCategory && isPreset(originalCategory) && Object.values(changes).includes(null);
+      if (originalCategory && !hierarchical.value && !loadingMore.value && !inherits && changes.sortOrder === undefined) {
+        const row = rows.value.find(item => item.id === draft.id);
+        if (row) {
+          Object.assign(row, changes);
+          if (changes.isEnabled !== undefined) commitRowChange(type.value, row, draft.isEnabled);
+          form.value = null;
+          return;
+        }
+      }
       saved.value = true;
     }
-    await load();
-    if (error.value) throw new Error(error.value);
+    await reloadSiblings();
     form.value = null;
   } catch (e) {
     if (e.name !== 'PageInactiveError') formError.value = e.message;
@@ -316,7 +403,11 @@ function applyRowChange(items: any[], item, status: number | null, filter: numbe
   }
 }
 function commitRowChange(dictType: string, item, status: number | null) {
-  if (type.value !== dictType || (item.parentId || undefined) !== parent.value?.id) return;
+  if (type.value !== dictType) return;
+  if (item.parentId) {
+    children.commit(item.parentId, item.id, status);
+    return;
+  }
   applyRowChange(rows.value, item, status, enabledFilter.value);
   if (loading.value || loadingMore.value) changesDuringLoad.set(item.id, { item, status });
   if (status !== null && enabledFilter.value === null) return;
@@ -352,6 +443,15 @@ async function toggle(item, enabled: boolean) {
 function isPreset(item) {
   return item.preset === true || item.templateId != null;
 }
+function removalMessage(item) {
+  return isPreset(item) ? '在我的分类中停用「' + item.dictLabel + '」？' : '删除「' + item.dictLabel + '」？无法撤销。';
+}
+async function removeFromEditor() {
+  const item = originalCategory;
+  if (!item || item.id !== form.value?.id || isPreset(item) || formBusy.value) return;
+  await remove(item);
+  if (originalCategory === item) form.value = null;
+}
 async function remove(item) {
   if (pendingStatus.value[item.id] !== undefined || deleting.value[item.id]) throw new Error('此分类正在保存，请稍后重试');
   const selectedType = type.value;
@@ -364,7 +464,7 @@ async function remove(item) {
       commitRowChange(selectedType, item, isPreset(item) ? 0 : null);
     }
   } catch (e) {
-    if (visible && owner === session.token && pending === deleting.value && removal.value?.item.id !== item.id) {
+    if (visible && owner === session.token && pending === deleting.value && removal.value?.item.id !== item.id && form.value?.id !== item.id) {
       uni.showToast({ title: item.dictLabel + '：' + displayError(e.message || '操作失败，请重试'), icon: 'none' });
     }
     throw e;
@@ -374,21 +474,21 @@ async function remove(item) {
 }
 function orderHasPendingWrites() {
   // 排序接口逐项写回本分类下的记录。
-  return [...pendingItems.values()].some(item => item.dictType === type.value)
-    || rows.value.some(row => row.isReadonly !== 1 && deleting.value[row.id]);
+  return [...pendingItems.values()].some(item => item.dictType === type.value && item.parentId === form.value?.parentId)
+    || siblings.value.some(row => row.isReadonly !== 1 && deleting.value[row.id]);
 }
 async function move(id: string, offset: number) {
   if (moving.value || saving.value || loading.value || orderHasPendingWrites()) return;
   moving.value = true;
   formError.value = '';
   try {
-    let ordered = [...rows.value];
-    if (enabledFilter.value !== null || hasMore.value) {
+    let ordered = [...siblings.value];
+    if (!form.value?.parentId && (enabledFilter.value !== null || hasMore.value)) {
       // 主列表按需分页。只有主动调整全局顺序时才读取完整的跨页、跨状态相邻关系。
       ordered = [];
       let currentPage = 1;
       while (true) {
-        const result = await scope.wait(fetchCategoryPage(currentPage, type.value, null, parent.value?.id));
+        const result = await scope.wait(fetchCategoryPage(currentPage, type.value));
         const currentTotal = readPageTotal(result.total);
         ordered = mergePageItems(ordered, result.items);
         if (!hasMorePageItems(currentPage * categoryPageSize, currentTotal, result.items.length === 0)) break;
@@ -412,8 +512,7 @@ async function move(id: string, offset: number) {
       form.value = { ...form.value, sortOrder: String(sortOrder) };
       if (originalCategory) originalCategory.sortOrder = sortOrder;
     }
-    await load();
-    if (error.value) formError.value = error.value;
+    await reloadSiblings();
   } catch (e) {
     if (e.name !== 'PageInactiveError') formError.value = e.message;
   } finally {
@@ -422,57 +521,67 @@ async function move(id: string, offset: number) {
 }
 function cannotMove(offset: number) {
   const index = editingIndex.value;
-  if (loading.value || saving.value || moving.value || orderHasPendingWrites() || index < 0 || rows.value[index]?.isReadonly === 1) return true;
-  if (enabledFilter.value !== null) return false;
-  return rows.value[index + offset]?.isReadonly === 1 || (!rows.value[index + offset] && !(offset > 0 && hasMore.value));
+  if (loading.value || saving.value || moving.value || orderHasPendingWrites() || index < 0 || siblings.value[index]?.isReadonly === 1) return true;
+  if (form.value?.parentId) {
+    const group = groups.value[form.value.parentId];
+    if (!group?.loaded || group.loading || group.error) return true;
+  } else if (enabledFilter.value !== null) return false;
+  const neighbor = siblings.value[index + offset];
+  return neighbor?.isReadonly === 1 || (!neighbor && !(!form.value?.parentId && offset > 0 && hasMore.value));
 }
 </script>
 <template>
-  <MobilePage hide-scrollbar reserve-for-floating-action :refreshing="refreshing"
+  <MobilePage hide-scrollbar :reserve-for-floating-action="groupedLayout" :refreshing="refreshing"
     @refresh="refresh" @reachbottom="loadMore()" @scroll="dismissRemoval" @click="dismissRemoval" @keydown.esc="dismissRemoval">
     <template #header>
-      <PageHeader :title="title" local-title back :actions-min-width="spacing.controlMin" @back="back">
+      <PageHeader :title="title" local-title back :actions-min-width="spacing.controlMin * (groupedLayout ? 1 : 2)"
+        :content-min-width="spacing.controlMin * 2" @back="back">
         <template #actions>
-          <FilterTrigger navigation :label="'筛选' + title" :open="filtersOpen" :active="statusFilter !== '全部'"
-            :description="'状态：' + statusFilter" @click="openFilters" />
+          <FilterTrigger navigation :label="'筛选' + title" :open="filtersOpen" :active="statusFilter !== '全部' || childStatus !== '全部'"
+            :description="hierarchical ? '一级分类：' + statusFilter + '，子分类：' + childStatus : '状态：' + statusFilter" @click="openFilters" />
+          <MobileButton v-if="!groupedLayout" navigation prevent-repeat label="新增分类" icon="ant-design:plus-outlined"
+            variant="ghost" :icon-color="themePalette().accentColor" :disabled="!loadedType || moving" @click="open()" />
         </template>
       </PageHeader>
     </template>
     <view class="categories-page ui-page-body" :class="{ 'categories-page-dark': isDark }">
-      <MobileButton v-if="parent" :label="'‹ 一级分类 / ' + parent.dictLabel" variant="ghost" @click="openLevel()" />
-      <PageState :content-key="parent?.id || 'root'" :loading="loading || (!loadedType && !error)" :has-content="!!loadedType" :error="error" :empty="!filtered.length" empty-text="暂无符合条件的分类" @retry="load()">
+      <PageState :content-key="statusFilter" :loading="loading || (!loadedType && !error)" :has-content="!!loadedType" :error="error" :empty="!filtered.length" empty-text="暂无符合条件的分类" @retry="load()">
         <template #refreshing>
           <view v-if="!refreshing" class="category-update-progress" role="status" aria-label="正在更新分类">
             <view class="category-update-runner" :class="{ 'category-update-runner-dark': isDark }" />
           </view>
         </template>
         <template #loading>
-          <view v-if="!loadedType" class="category-loading" role="status" aria-label="正在加载分类" aria-live="polite">
-            <!-- 使用明确的循环变量名，避免与微信编译器生成的主题字段重名。 -->
-            <view v-for="skeletonRowIndex in 5" :key="skeletonRowIndex" class="category-row category-row-skeleton" :class="themeClass('category-row')" aria-hidden="true">
-              <view class="category-placeholder category-placeholder-icon" :class="themeClass('category-placeholder')" />
+          <CategoryGroupList v-if="type === 'household_type'" loading-label="正在加载分类" />
+          <view v-else-if="!loadedType" class="category-rows category-loading" :class="themeClass('category-rows')" role="status" aria-label="正在加载分类" aria-live="polite">
+            <view v-for="skeletonRowIndex in skeletonRows" :key="skeletonRowIndex" class="category-row-skeleton" aria-hidden="true">
+              <view class="category-placeholder category-placeholder-art" :class="themeClass('category-placeholder')" />
               <view class="category-copy">
-                <view class="category-placeholder category-placeholder-name" :class="themeClass('category-placeholder')" />
+                <view class="category-placeholder category-placeholder-name" :class="themeClass('category-placeholder')"
+                  :style="{ width: (skeletonRowIndex % 3 === 0 ? '48%' : '32%') }" />
               </view>
-              <view class="category-actions">
-                <view v-for="skeletonActionIndex in 3" :key="skeletonActionIndex" class="category-placeholder-action">
-                  <view class="category-placeholder category-placeholder-icon" :class="themeClass('category-placeholder')" />
-                </view>
-              </view>
+              <view class="category-placeholder category-placeholder-switch" :class="themeClass('category-placeholder')" />
             </view>
           </view>
         </template>
-        <PagerRows v-if="filtered.length" :items="filtered" :batch-size="12">
-          <template #default="{ rows: visibleRows }">
-            <view class="category-rows">
-              <view v-for="item in visibleRows" :key="item.id" class="category-row" :class="{ 'category-row-dark': isDark }">
-                <CategoryIcon optional :icon="item.icon" :color="item.color" />
-                <view class="category-copy">
-                  <text class="category-name" :class="{ 'category-name-dark': isDark }">{{ item.dictLabel }}</text>
-                  <text v-if="item.isReadonly === 1" class="secondary" :class="{ 'record-secondary-dark': isDark }">只读分类</text>
-                </view>
+        <view v-if="filtered.length && !hierarchical" class="category-rows" :class="themeClass('category-rows')">
+          <PagerRows :items="filtered" :batch-size="12">
+            <template #default="{ rows: visibleRows }">
+              <view v-for="(item, index) in visibleRows" :key="item.id" :id="'category-delete-' + item.id">
+                <CategoryListRow :item="item" :divided="index > 0" :preset="isPreset(item)"
+                  :disabled="moving || !loadedType" :pending="pendingStatus[item.id] !== undefined"
+                  :deleting="!!deleting[item.id]" :revealed="revealedId === item.id"
+                  @edit="open(item)" @toggle="toggle(item, $event)" @reveal="reveal($event ? item.id : '')" @remove="askRemoval(item, $event)" />
+              </view>
+            </template>
+          </PagerRows>
+        </view>
+        <PagerRows v-else-if="filtered.length" :items="categoryGroups" :batch-size="12">
+          <template #default="{ rows: visibleGroups }">
+            <CategoryGroupList v-model:expanded="expandedIds" :groups="visibleGroups" @expand="ensureChildren(type, $event)"
+              @open="openChild" @add="open(null, $event)" @retry="loadChildren(type, $event, true)">
+              <template #actions="{ item }">
                 <view class="category-actions">
-                  <MobileButton v-if="hierarchical && !item.parentId" label="子分类" variant="ghost" @click="openLevel(item)" />
                   <MobileSwitch :checked="item.isEnabled === 1" :disabled="moving || !loadedType || deleting[item.id]"
                     :readonly="pendingStatus[item.id] !== undefined" :aria-label="'启用分类：' + item.dictLabel"
                     @change="toggle(item, $event.detail.value)" />
@@ -485,8 +594,8 @@ function cannotMove(offset: number) {
                       :loading="deleting[item.id]" :disabled="moving || !loadedType" @click="askRemoval(item)" />
                   </view>
                 </view>
-              </view>
-            </view>
+              </template>
+            </CategoryGroupList>
           </template>
         </PagerRows>
         <LoadMore v-if="!!loadedType" :has-more="hasMore" :loading="loadingMore"
@@ -496,49 +605,59 @@ function cannotMove(offset: number) {
     <template #fixed>
       <ConfirmAction v-if="removal" :key="removal.item.id" :anchor="removal.anchor"
         :label="(isPreset(removal.item) ? '停用' : '删除') + removal.item.dictLabel"
-        :message="isPreset(removal.item) ? '在我的分类中停用「' + removal.item.dictLabel + '」？' : '删除「' + removal.item.dictLabel + '」？'"
+        :message="removalMessage(removal.item)"
         :action="removal.confirm" @close="dismissRemoval" />
-      <FloatingActionButton v-if="!form" label="新增分类" :disabled="!loadedType || moving" @click="open()" />
-      <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="draftStatus = '全部'" @apply="applyFilters">
-        <FormField label="状态" kind="selector" :options="['全部', '已启用', '已禁用']" v-model="draftStatus" />
+      <FloatingActionButton v-if="groupedLayout && !form" label="新增分类" :disabled="!loadedType || moving" @click="open()" />
+      <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="draftStatus = '全部'; draftChildStatus = '全部'" @apply="applyFilters">
+        <FormField :label="hierarchical ? '一级分类状态' : '状态'">
+          <CategoryTabs :label="hierarchical ? '一级分类状态' : '状态'" id-prefix="root-status" :items="statusOptions" equal-width :scrollable="false"
+            :current="statuses.indexOf(draftStatus)" @change="draftStatus = statuses[$event]" />
+        </FormField>
+        <FormField v-if="hierarchical" label="子分类状态">
+          <CategoryTabs label="子分类状态" id-prefix="child-status" :items="statusOptions" equal-width :scrollable="false"
+            :current="statuses.indexOf(draftChildStatus)" @change="draftChildStatus = statuses[$event]" />
+        </FormField>
       </FilterSheet>
-      <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="form" :label="form.id ? '编辑分类' : '新增分类'" :busy="saving || moving" @close="form = null"
-        ><FormField :required="isRequired('recordCategory', 'dictLabel')" label="名称" v-model="form.dictLabel" /><FormField
-          label="分类标识"
-          v-model="form.dictValue" />
-        <CategoryAppearancePicker :dict-type="form.dictType || type" v-model:icon="form.icon" v-model:color="form.color" :disabled="saving || moving" />
-        <view class="ui-field-row">
-          <FormField compact stretch label="排序" input-type="number" v-model="form.sortOrder" />
-          <FormField compact stretch label="状态" kind="selector" :model-value="form.isEnabled === 0 ? '停用' : '启用'" :options="['启用', '停用']" @update:model-value="form.isEnabled = $event === '停用' ? 0 : 1" />
-        </view>
-        <FormField
-          label="备注"
-          kind="textarea"
-          v-model="form.remark" /><text v-if="formError" class="error ui-section ui-type-body">{{ formError }}</text
-        ><template #footer><FormActions>
-          <template #secondary>
+      <ModalMotion>
+        <AdaptiveModal ref="modalMotion0" v-if="form" dense :label="form.id ? '编辑分类' : '新增分类'" :busy="formBusy" @close="form = null">
+          <view class="ui-field-row category-status-row">
+            <FormField compact stretch :required="isRequired('recordCategory', 'dictLabel')" label="名称" v-model="form.dictLabel" />
+            <FormField compact label="启用">
+              <MobileSwitch aria-label="启用分类" :checked="form.isEnabled === 1" :disabled="formBusy"
+                @change="form.isEnabled = $event.detail.value ? 1 : 0" />
+            </FormField>
+          </view>
+          <CategoryAppearancePicker :dict-type="form.dictType || type" v-model:icon="form.icon" v-model:color="form.color" :disabled="formBusy" />
+          <FormField label="分类标识" v-model="form.dictValue" />
+          <view class="ui-field-row category-status-row">
+            <FormField compact stretch label="排序" input-type="number" v-model="form.sortOrder" />
             <MobileButton v-if="form.id" label="上移分类" icon="ant-design:arrow-up-outlined" variant="ghost"
               :disabled="cannotMove(-1)" @click="move(form.id, -1)" />
             <MobileButton v-if="form.id" label="下移分类" icon="ant-design:arrow-down-outlined" variant="ghost"
               :disabled="cannotMove(1)" @click="move(form.id, 1)" />
+          </view>
+          <FormField label="备注" kind="textarea" textarea-size="compact" v-model="form.remark" />
+          <text v-if="formError" class="error ui-section ui-type-body" role="alert">{{ formError }}</text>
+          <template #footer>
+            <FormActions>
+              <template #secondary>
+                <ConfirmAction v-if="form.id && !hierarchical && !isPreset(form)" label="删除"
+                  :message="removalMessage(originalCategory)" :trigger-disabled="saving || moving || saved" :action="removeFromEditor" />
+              </template>
+              <MobileButton label="取消" variant="quiet" :disabled="formBusy" @click="modalMotion0?.close()" />
+              <MobileButton prevent-repeat :label="saved ? '重新读取' : '保存'" :loading="saving"
+                :disabled="moving || loading || groupLoading || deleting[form.id]" @click="save" />
+            </FormActions>
           </template>
-          <MobileButton
-            label="取消"
-            variant="quiet"
-            :disabled="saving || moving"
-            @click="modalMotion0?.close()" /><MobileButton prevent-repeat
-            :label="saved ? '重新读取' : '保存'"
-            :loading="saving"
-            :disabled="moving || loading"
-            @click="save" />
-        </FormActions></template></AdaptiveModal></ModalMotion>
+        </AdaptiveModal>
+      </ModalMotion>
     </template>
   </MobilePage>
 </template>
 <style scoped lang="scss">
-@use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
-@use '../../styles/text-colors' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/skeleton' as skeleton;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @include type-utilities('body');
@@ -554,44 +673,26 @@ function cannotMove(offset: number) {
 .category-update-runner { width: 30%; height: 100%; background-color: #7198df; border-radius: $space-micro; animation: category-update-slide 1.35s ease-in-out infinite; }
 .category-update-runner-dark { background-color: #91b4ff; }
 @keyframes category-update-slide { from { transform: translateX(-100%); } to { transform: translateX(434%); } }
-.category-rows, .category-loading { gap: $space-inline; }
-.category-row {
-  flex-direction: row;
-  align-items: center;
-  gap: $space-inline;
-  padding: $space-inline $space-card;
-  border-radius: 12px;
-  background-color: #ffffff;
-}
-.category-row-dark { background-color: #1c1e22; }
+.category-rows { border-radius: 16px; overflow: hidden; background-color: $theme-surface-light; }
+.category-rows-dark { background-color: $theme-surface-dark; }
 .category-copy { flex: 1; min-width: 0; gap: $space-detail; }
-.category-name {
-  color: #27272a;
-  overflow-wrap: anywhere;
-  @include type-style('body-strong');
-}
-.category-name-dark { color: #eeeeef; }
 .category-actions { flex-direction: row; align-items: center; flex-shrink: 0; gap: $space-detail; }
-.category-loading { animation: category-skeleton-breathe 1.8s ease-in-out infinite; }
-.category-row-skeleton { min-height: $space-controlMin + $space-inline * 2; box-sizing: border-box; }
-.category-placeholder { background-color: #e8ecf1; border-radius: 5px; flex-shrink: 0; }
-.category-placeholder-dark { background-color: #30343c; }
-.category-placeholder-icon { width: 24px; height: 24px; flex-shrink: 0; }
+@include skeleton.motion('.category-loading');
+.category-loading { @include skeleton.pulse; }
+.category-row-skeleton { flex-direction: row; align-items: center; gap: $space-card; padding: $space-card; }
+.category-placeholder { @include skeleton.shape; flex-shrink: 0; }
+.category-placeholder-dark { @include skeleton.dark; }
+.category-placeholder-art { width: $space-compactRowMin + $space-inline; height: $space-compactRowMin + $space-inline; border-radius: 13px; }
 .category-placeholder-name { width: 72%; height: 16px; }
-.category-placeholder-action { width: $space-controlMin; align-items: center; justify-content: center; }
-@keyframes category-skeleton-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
-/* #ifdef WEB */
-@media (prefers-reduced-motion: reduce) { .category-loading { animation: none; } }
-/* #endif */
-.category-status-row { align-items: flex-end; }
-.category-icon-preview { min-height: $space-controlMin; width: $space-controlMin; align-items: center; justify-content: center; }
-.secondary {
-  color: $text-secondary-light;
-  @include type-style('label');
+.category-placeholder-switch {
+  width: $space-switchTrackWidth;
+  height: $space-switchTrackHeight;
+  border-radius: $space-switchTrackHeight;
+  margin-right: ($space-controlMin - $space-switchTrackWidth) * .5;
 }
+.category-status-row { align-items: flex-end; }
 .error {
   color: #e05252;
 }
 
-.record-secondary-dark { color: $text-secondary-dark; }
 </style>

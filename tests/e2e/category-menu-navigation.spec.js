@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/test');
 const { pullDown } = require('./gestures');
-const { detail } = require('../../src/styles/spacing.json');
+const spacing = require('../../src/styles/spacing.json');
 const ok = data => ({ json: { code: 0, message: null, data } });
 const dictionaries = [
   ['exercise_type', '运动分类', '运动类型'], ['exp_type', '支出分类', '支出类型'],
@@ -29,6 +29,7 @@ async function setup(page, apiMock, admin = true, menuHandler) {
     'GET /api/quick-nav/my': ok([]),
     'GET /api/quick-nav/candidates': ok([general, personal, tracker, ...(admin ? [administrator] : [])].map(row => ({ menuId: row.id, path: row.path, title: row.meta.title }))),
     'GET /api/menu/preferences': ok({ menus: menus(admin).map(group => ({ id: group.id, title: group.meta.title, children: group.children.map(row => ({ id: row.id, title: row.meta.title, children: [] })) })), hiddenMenuIds: [] }),
+    'GET /api/userDictType/getByDictType': ok({ dictDetailList: [] }),
     'GET /api/userDictType/dictTypeEnum': ok(dictionaries.map(([value, , label]) => ({ value, label, maxLevel: value === 'household_type' ? 2 : 1 }))),
     'GET /api/userDictData/query': request => {
       const dictType = new URL(request.url()).searchParams.get('dictType');
@@ -58,7 +59,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(page.locator('.navigation-title:visible')).toHaveText(name);
       await expect(page.locator('.category-type-tab')).toHaveCount(0);
       await expect(page.getByText('模拟' + type, { exact: true })).toBeVisible();
-      await expect(page.getByRole('button', { name: '编辑分类', exact: true })).toBeVisible();
+      const edit = type === 'household_type' ? '编辑分类' : '编辑分类：模拟' + type;
+      await expect(page.getByRole('button', { name: edit, exact: true })).toBeVisible();
       await page.getByRole('button', { name: '返回', exact: true }).click();
       await expect(page).toHaveURL('/#/pages/categories/directory');
     }
@@ -95,7 +97,7 @@ test('仅授权时迹时隐藏其他分组，无效分类链接回到目录', as
 });
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
-  test(`分类详情下拉失败保留内容，末行避让新增按钮 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+  test(`分类详情下拉失败保留内容，导航新增不遮挡末行 ${width} ${theme}`, async ({ page, apiMock }, info) => {
     const items = Array.from({ length: 18 }, (_, index) => ({
       id: String(41 + index), dictType: 'device_type', dictLabel: '模拟分类 ' + (index + 1),
       dictValue: 'mock-' + index, isEnabled: 1, sortOrder: index, color: '#3478f6',
@@ -141,17 +143,22 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(list.getByRole('alert')).toHaveCount(0);
       await expect(list.locator('.page-state')).toHaveAttribute('aria-busy', 'false');
       expect(reads).toBe(3);
-      const add = page.getByRole('button', { name: '新增分类', exact: true });
-      const gap = async () => {
-        const [rowBox, addBox] = await Promise.all([rows.last().boundingBox(), add.boundingBox()]);
-        return addBox.y - rowBox.y - rowBox.height;
-      };
-      await expect.poll(gap).toBeLessThan(0);
+      const add = page.locator('.page-navigation').getByRole('button', { name: '新增分类', exact: true });
+      const addBox = await add.boundingBox();
+      expect(addBox.height).toBeGreaterThanOrEqual(spacing.controlMin);
+      expect(addBox.width).toBeGreaterThanOrEqual(spacing.controlMin);
+      expect(addBox.y + addBox.height).toBeLessThanOrEqual((await rows.first().boundingBox()).y);
+      await expect(rows.last()).not.toBeInViewport();
       await page.mouse.move(width / 2, 450);
       await page.mouse.wheel(0, 10000);
-      await expect.poll(async () => Math.abs(await gap() - detail)).toBeLessThan(1);
+      await expect.poll(async () => {
+        const last = await rows.last().boundingBox();
+        return Math.abs(900 - last.y - last.height - spacing.page);
+      }).toBeLessThan(1);
+      expect(await add.boundingBox()).toEqual(addBox);
+      await expect(rows.last().getByRole('switch')).toBeInViewport({ ratio: 1 });
       await page.screenshot({ path: info.outputPath('list-bottom.png') });
-      await rows.last().getByRole('button', { name: '编辑分类', exact: true }).click();
+      await rows.last().getByRole('button', { name: '编辑分类：模拟分类 18', exact: true }).click();
       await expect(page.getByRole('dialog', { name: '编辑分类' })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     } finally { release(); }

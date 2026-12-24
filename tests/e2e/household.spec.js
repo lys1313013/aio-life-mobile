@@ -307,10 +307,10 @@ for (const admin of [false, true]) {
     await waitForMotion(page)
     if (admin) await page.getByLabel('生活用品类型',{exact:true}).click()
     else await expect(page.locator('.navigation-title')).toHaveText('生活用品分类')
-    await button(page,admin?'管理口腔护理子分类':'子分类').click()
+    await button(page,admin?'管理口腔护理子分类':'查看分类口腔护理').click()
     await expect(page.getByText('牙膏',{exact:true})).toBeVisible()
     await page.screenshot({path:'artifacts/household/'+(admin?'admin':'user')+'.png'})
-    await button(page,admin?'新增':'新增分类').click()
+    await button(page,admin?'新增':'为口腔护理新增子分类').click()
     await page.getByRole('dialog').getByRole('textbox',{name:admin?'字典名称':'名称',exact:true}).fill('牙刷')
     await button(page,'保存').click()
     await expect.poll(()=>writes.length).toBe(1)
@@ -419,4 +419,127 @@ test('长表单滚动后仍可保存，失败保留草稿，重试后返回原�
   await expect(button(page,'清除状态筛选')).toContainText('已用完')
   expect(reads).toHaveLength(2)
   expect(writes[1]).toMatchObject({name:'新牙膏',remark:'保留草稿',endDate:'2026-06-21',color:finished.color})
+})
+
+for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
+  test(`生活用品分类卡片原地展开和编辑 ${width} ${theme}`, async ({page, apiMock}, info) => {
+    const reads = [], writes = []
+    const data = [
+      ['口腔护理', '牙膏', '牙刷', '牙线', '漱口水', '刷头'],
+      ['洗发护发', '洗发水', '护发素', '发膜', '护发精油'],
+      ['身体护理', '沐浴露', '香皂', '洗手液', '磨砂膏', '身体乳'],
+      ['面部护肤', '洗面奶', '爽肤水', '精华', '乳液', '面霜', '面膜'],
+      ['美妆彩妆', '口红', '粉底', '眼影', '眉笔', '腮红', '卸妆用品'],
+      ['个人护理', '剃须刀', '刀片', '护手霜', '润唇膏', '指甲剪'],
+      ['香氛用品', '香水', '香薰', '香薰蜡烛'],
+      ['纸品卫生', '抽纸', '卷纸', '湿巾', '卫生巾', '棉签'],
+      ['旅行与户外便携清洁用品', '可重复使用的旅行分装喷雾瓶和硅胶收纳套装'],
+      ['其他用品'],
+    ].flatMap((labels, i) => labels.map((dictLabel, j) => ({
+      id: String(100 * (i + 1) + j), dictLabel, dictType: 'household_type', parentId: j ? String(100 * (i + 1)) : undefined,
+      isEnabled: 1, preset: true, sortOrder: j * 10,
+    })))
+    data.push({id:'106', parentId:'100', dictType:'household_type', dictLabel:'牙粉', isEnabled:0, sortOrder:60})
+    await page.setViewportSize({width, height:900})
+    await page.emulateMedia({colorScheme:theme, reducedMotion:'reduce'})
+    await setup(page, apiMock, {
+      'GET /api/userDictType/dictTypeEnum':ok([{label:'生活用品类型',value:'household_type',maxLevel:2}]),
+      'GET /api/userDictType/getByDictType':ok({dictDetailList:data.filter(row=>row.isEnabled)}),
+      'GET /api/userDictData/query':req=>{
+        const parentId = new URL(req.url()).searchParams.get('parentId')
+        reads.push(parentId)
+        const items = data.filter(row => (row.parentId || null) === parentId)
+        return ok({items,total:items.length})
+      },
+      'PUT /api/userDictData':req=>{
+        const patch = req.postDataJSON()
+        writes.push(patch)
+        Object.assign(data.find(row=>row.id===patch.id), patch)
+        return ok(true)
+      },
+    })
+    await page.goto('/#/pages/records/categories?dictType=household_type')
+    const group = page.getByRole('group',{name:'口腔护理',exact:true})
+    const heading = button(group,'查看分类口腔护理')
+    await expect(heading).toHaveAttribute('aria-expanded','false')
+    await expect(button(group,'查看分类牙膏')).toBeVisible()
+    await expect(group.getByText('牙粉')).toHaveCount(0)
+    await waitForMotion(page)
+    expect(reads).toEqual([null])
+    const nextGroup = page.getByRole('group',{name:'洗发护发',exact:true})
+    const before = await nextGroup.boundingBox()
+    expect(before.y === (await group.boundingBox()).y).toBe(width >= 700)
+    await page.screenshot({path:info.outputPath('preview.png')})
+    await heading.click()
+    const disabled = group.getByRole('switch',{name:'启用分类：牙粉'})
+    await expect(disabled).toBeVisible()
+    await expect(disabled).not.toBeChecked()
+    if (width >= 700) expect(await nextGroup.boundingBox()).toEqual(before)
+    else expect((await nextGroup.boundingBox()).y).toBeGreaterThan(before.y)
+    await expect(button(page,'查看分类洗发护发')).toBeVisible()
+    await expect(heading).toHaveAttribute('aria-expanded','true')
+    await page.screenshot({path:info.outputPath('expanded.png')})
+    await button(group,'停用分类：牙膏').click()
+    const confirmation = page.getByRole('dialog',{name:'停用牙膏'})
+    await expect(confirmation).toContainText('在我的分类中停用「牙膏」')
+    await button(confirmation,'取消').click()
+    await expect(confirmation).toBeHidden()
+    await expect(heading).toHaveAttribute('aria-expanded','true')
+    await disabled.click()
+    await expect(disabled).toBeChecked()
+    await expect(disabled).toHaveAttribute('aria-readonly','false')
+    await heading.click()
+    await expect(button(group,'查看分类牙粉')).toBeVisible()
+    await button(group,'查看分类牙膏').click()
+    const editor = page.getByRole('dialog',{name:'编辑分类'})
+    await editor.getByRole('textbox',{name:'名称',exact:true}).fill('薄荷牙膏')
+    await button(editor,'保存').click()
+    await expect(button(group,'查看分类薄荷牙膏')).toBeVisible()
+    expect(writes).toEqual([{id:'106',isEnabled:1},{id:'101',dictLabel:'薄荷牙膏'}])
+    expect(reads).toEqual([null,'100','100'])
+  })
+}
+
+test('生活用品分类预览编辑保持收起，子项重试保留已加载页，独立筛选停用项', async ({page, apiMock}) => {
+  const reads = []
+  const roots = [dict[0], {id:makeup,dictLabel:'美妆彩妆'}]
+  const first = {...dict[1],isEnabled:1,sortOrder:10}
+  const second = {id:'3',parentId:root,dictLabel:'牙刷',isEnabled:0,sortOrder:20}
+  const other = {id:lipstick,parentId:makeup,dictLabel:'口红',isEnabled:1,sortOrder:10}
+  await page.setViewportSize({width:390,height:844})
+  await setup(page,apiMock,{
+    'GET /api/userDictType/dictTypeEnum':ok([{label:'生活用品类型',value:'household_type',maxLevel:2}]),
+    'GET /api/userDictType/getByDictType':ok({dictDetailList:[...roots,first,other]}),
+    'GET /api/userDictData/query':req=>{
+      const params = new URL(req.url()).searchParams
+      const parent = params.get('parentId')
+      if (!parent) return ok({items:roots.map(row=>({...row,isEnabled:1})),total:2})
+      if (parent === makeup) return ok({items:[other],total:1})
+      const n = params.get('page')
+      reads.push(n)
+      if (n === '2' && reads.length === 2) return failed('子项读取失败')
+      return ok({items:n === '1' ? [first] : [second],total:2})
+    },
+  })
+  await page.goto('/#/pages/records/categories?dictType=household_type')
+  await button(page,'查看分类口红').click()
+  const editor = page.getByRole('dialog',{name:'编辑分类'})
+  await expect(editor.getByRole('textbox',{name:'名称',exact:true})).toHaveValue('口红')
+  await button(editor,'取消').click()
+  await expect(editor).toBeHidden()
+  await expect(button(page,'查看分类美妆彩妆')).toHaveAttribute('aria-expanded','false')
+  await button(page,'查看分类口腔护理').click()
+  const group = page.getByRole('group',{name:'口腔护理',exact:true})
+  await expect(group.getByRole('alert')).toContainText('子项读取失败')
+  await expect(group.getByRole('switch',{name:'启用分类：牙膏'})).toBeChecked()
+  await button(group,'重试加载').click()
+  await expect(group.getByRole('switch',{name:'启用分类：牙刷'})).not.toBeChecked()
+  await button(page,'筛选生活用品分类').click()
+  const sheet = page.getByRole('dialog',{name:'筛选'})
+  await button(sheet.getByRole('group',{name:'子分类状态',exact:true}),'已禁用').click()
+  await button(sheet,'确定').click()
+  await expect(sheet).toBeHidden()
+  await expect(group.getByText('牙膏',{exact:true})).toHaveCount(0)
+  await expect(group.getByRole('switch',{name:'启用分类：牙刷'})).not.toBeChecked()
+  expect(reads).toEqual(['1','2','2'])
 })

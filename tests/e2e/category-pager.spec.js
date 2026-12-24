@@ -1,3 +1,4 @@
+const { conversationApi } = require('./fixtures-messages');
 const { task, project } = require('./task-fixture');
 const { test, expect } = require('./support/test');
 const ok = data => ({ json: { code: 0, data } });
@@ -12,10 +13,8 @@ const scenarios = [
     handlers: { 'GET /api/mcp/tools': ok([{ name: 'time_record_queryByDateRange', description: '模拟工具', inputSchema: { type: 'object', properties: {} } }, { name: 'goal_query', description: '模拟目标工具', inputSchema: { type: 'object', properties: {} } }]) }, request: 'GET /api/mcp/tools' },
   { name: '消息', route: 'messages/index', tabs: '.filter-tabs [role=tab]', rows: '.conversation', secondCount: 0,
     handlers: {
-      'GET /api/message/list': ok([{ id: '31', type: 1, senderId: '2', receiverId: '1', content: '模拟已读会话', isRead: true, createTime: '2026-10-01 12:00:00' }]),
-      'GET /api/user/1/basic': ok({ id: '1', nickname: '模拟用户' }),
-      'GET /api/user/2/basic': ok({ id: '2', nickname: '模拟好友' }),
-    }, request: 'GET /api/message/list' },
+      ...conversationApi([{ id: '31', type: 1, senderId: '2', receiverId: '1', content: '模拟已读会话', isRead: true, createTime: '2026-10-01 12:00:00' }]),
+    }, request: 'GET /api/message/conversations' },
 ];
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) for (const scenario of scenarios) {
   test(`统一分类分页 ${scenario.name} ${width} ${theme}`, async ({ page, apiMock }, info) => {

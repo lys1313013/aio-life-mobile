@@ -1,0 +1,209 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import AppIcon from '../../../components/AppIcon.uvue'
+import CategoryIcon from '../../../components/CategoryIcon.uvue'
+import LoadingIndicator from '../../../components/LoadingIndicator.uvue'
+import MobileSwitch from '../../../components/MobileSwitch.uvue'
+import type { UserDictDataVO } from '../../../services/api-payload.ts'
+import { isDark, themeClass, themePalette } from '../../../services/theme.ts'
+import spacing from '../../../styles/spacing.json'
+
+const props = defineProps<{
+  item: UserDictDataVO
+  divided: boolean
+  preset: boolean
+  disabled: boolean
+  pending: boolean
+  deleting: boolean
+  revealed: boolean
+}>()
+const emit = defineEmits(['edit', 'toggle', 'reveal', 'remove'])
+const readonly = computed(() => props.item.isReadonly === 1)
+const locked = computed(() => props.disabled || props.pending || props.deleting)
+const canReveal = computed(() => !locked.value && !readonly.value && (!props.preset || props.item.isEnabled === 1))
+const tint = computed(() => {
+  const color = props.item.color || ''
+  return /^#[\da-f]{6}$/i.test(color) ? color + (isDark.value ? '29' : '19') : themePalette().backgroundColor
+})
+
+// 只滑出图标和图文间距，名称落在原图标的左边缘，窄屏也能完整辨认。
+const travel = spacing.compactRowMin + spacing.inline + spacing.card
+const drag = ref<number | null>(null)
+const offset = computed(() => drag.value ?? (props.revealed ? travel : 0))
+let origin: { x: number; y: number; offset: number } | null = null
+let swiped = false
+function allowClick() {
+  swiped = false
+}
+function cancel() {
+  origin = null
+  drag.value = null
+}
+function start(event) {
+  cancel()
+  allowClick()
+  if (!canReveal.value || event.touches.length !== 1) return
+  const touch = event.touches[0]
+  origin = { x: touch.clientX, y: touch.clientY, offset: offset.value }
+}
+function move(event) {
+  if (!origin || event.touches.length !== 1) return cancel()
+  const touch = event.touches[0]
+  const dx = origin.x - touch.clientX, dy = origin.y - touch.clientY
+  if (drag.value === null) {
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < spacing.inline) return
+    swiped = true
+    if (Math.abs(dx) < Math.abs(dy) * 1.5 || (dx < 0 && !origin.offset)) return cancel()
+    // 确定横滑方向后才收起上一行，不拦截纵向滚动或下拉刷新。
+    if (!origin.offset) emit('reveal', false)
+  }
+  drag.value = Math.max(0, Math.min(travel, origin.offset + dx))
+}
+function end() {
+  if (drag.value !== null) {
+    emit('reveal', canReveal.value && drag.value >= travel / 2)
+  }
+  cancel()
+}
+function edit() {
+  if (swiped) return
+  if (props.revealed || readonly.value || locked.value) emit('reveal', false)
+  else emit('edit')
+}
+function toggle(enabled: boolean) {
+  if (swiped) return
+  if (props.revealed) emit('reveal', false)
+  else if (!locked.value) emit('toggle', enabled)
+}
+</script>
+
+<template>
+  <view class="category-row">
+    <button v-if="revealed || drag !== null" hover-class="none" role="button" class="category-action"
+      :class="{ 'category-action-disable': preset }" :aria-label="(preset ? '停用分类：' : '删除分类：') + item.dictLabel"
+      :style="{ width: travel + 'px' }" :disabled="!revealed || !canReveal" @click.stop="emit('remove', travel)">
+      <text class="category-action-label">{{ preset ? '停用' : '删除' }}</text>
+    </button>
+    <view class="category-front" :class="[themeClass('category-front'), { 'category-front-moving': drag !== null }]"
+      :style="{ transform: 'translateX(-' + offset + 'px)' }"
+      @touchstart="start" @touchmove="move" @touchend="end" @touchcancel="cancel" @mousedown="allowClick" @keydown.capture="allowClick">
+      <view class="category-main" :class="{ 'category-edit': !readonly && !locked }" hover-class="none" :role="readonly ? undefined : 'button'"
+        :aria-label="readonly ? undefined : '编辑分类：' + item.dictLabel"
+        :aria-disabled="readonly ? undefined : locked" :tabindex="readonly || locked ? -1 : 0"
+        @click.stop="edit" @keydown.enter.prevent="edit" @keydown.space.prevent="edit"
+        @keydown.delete.stop.prevent="canReveal && emit('reveal', true)">
+        <view class="category-art" :style="{ backgroundColor: tint }" aria-hidden="true">
+          <CategoryIcon :icon="item.icon" :color="item.color" :size="22" />
+        </view>
+        <text class="category-name" :class="themeClass('category-name')">{{ item.dictLabel }}</text>
+        <text v-if="readonly" class="category-readonly" :class="themeClass('category-readonly')">只读</text>
+        <LoadingIndicator v-else-if="deleting" inline-ring :label="preset ? '正在停用' : '正在删除'" />
+        <view v-else class="category-chevron" aria-hidden="true">
+          <AppIcon name="lucide:chevron-right" :size="15" :color="themePalette().secondaryTextColor" />
+        </view>
+      </view>
+      <view>
+        <MobileSwitch :checked="item.isEnabled === 1" :disabled="disabled || deleting"
+          :readonly="pending" :aria-label="'启用分类：' + item.dictLabel" @change="toggle($event.detail.value)" />
+      </view>
+    </view>
+    <view v-if="divided" class="category-divider" :class="themeClass('category-divider')" aria-hidden="true" />
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/platform' as *;
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/theme-tokens' as *;
+@use '../../../styles/typography' as *;
+
+.category-row { position: relative; overflow: hidden; }
+.category-front {
+  position: relative;
+  background-color: $theme-surface-light;
+  transition: transform 200ms ease-out;
+  width: 100%;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  flex-direction: row;
+  align-items: center;
+  padding: 0 $space-card;
+  gap: $space-inline;
+  /* #ifdef WEB */
+  touch-action: pan-y;
+  /* #endif */
+}
+.category-front-dark { background-color: $theme-surface-dark; }
+.category-front-moving { transition: none; }
+.category-main {
+  flex: 1;
+  min-width: 0;
+  flex-direction: row;
+  align-items: center;
+  gap: $space-detail;
+  padding: $space-card 0;
+  /* #ifdef WEB */
+  user-select: none;
+  /* #endif */
+}
+.category-art {
+  flex-shrink: 0;
+  width: $space-compactRowMin + $space-inline;
+  height: $space-compactRowMin + $space-inline;
+  margin-right: $space-inline;
+  align-items: center;
+  justify-content: center;
+  border-radius: 13px;
+}
+.category-name {
+  min-width: 0;
+  flex-shrink: 1;
+  @include type-style('card-title');
+  @include wrap-long-text;
+  color: $theme-navigation-light;
+}
+.category-name-dark { color: $theme-navigation-dark; }
+.category-chevron { flex-shrink: 0; opacity: .54; }
+.category-readonly {
+  flex-shrink: 0;
+  margin-left: $space-detail;
+  padding: $space-micro $space-fieldLabel;
+  border-radius: 6px;
+  @include type-style('badge');
+  color: $theme-text-secondary-light;
+  background-color: $theme-page-light;
+}
+.category-readonly-dark { color: $theme-text-secondary-dark; background-color: $theme-skeleton-dark; }
+.category-divider {
+  position: absolute;
+  top: 0;
+  left: 2 * $space-card + $space-compactRowMin + $space-inline;
+  right: $space-card;
+  height: $space-hairline;
+  background-color: $theme-page-light;
+}
+.category-divider-dark { background-color: $theme-skeleton-dark; }
+.category-action {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  flex-shrink: 0;
+  @include button-background(#ce3749);
+  @include borderless-button;
+}
+.category-action-disable { @include button-background(#52627a); }
+.category-action-label { color: #ffffff; @include type-style('body-strong'); }
+/* #ifdef WEB */
+.category-edit { cursor: pointer; }
+.category-main:focus-visible { outline: $space-micro solid $theme-accent-light; outline-offset: -$space-micro; }
+@media (prefers-reduced-motion: reduce) { .category-front { transition: none; } }
+/* #endif */
+</style>
