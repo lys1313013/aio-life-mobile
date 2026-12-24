@@ -1,13 +1,14 @@
 import { computed, ref, shallowRef, watch } from 'vue'
-import { apiUrl, request } from '../../services/api.ts'
+import { request } from '../../services/api.ts'
 import type { AchievementOverviewVO } from '../../services/api-payload.ts'
 import { iconSource } from '../../services/icon-source.ts'
 import { cachedMenuAccess, loadMenuAccess } from '../../services/menu-access-cache.ts'
 import { isMenuUnlocked } from '../../services/secondary-lock.ts'
 import { session } from '../../services/session.ts'
 import {
-  parseOverview, profileBadges, sourceLocks, visibleAchievements, waitForWear, type Achievement,
+  badgeUrl, parseOverview, profileBadges, saveWornBadge, sourceLocks, visibleAchievements, waitForWear, type Achievement,
 } from '../../services/records/achievement-badges.ts'
+import { useBadgeFavorites } from '../../services/records/use-badge-favorites.ts'
 
 export const albumPath = '/profile/achievement'
 
@@ -29,18 +30,51 @@ export function useProfileBadges(activeOwner: () => string) {
   const failed = ref(false)
   const denied = ref(false)
   const locked = computed(() => denied.value || !!locks.value.get(albumPath)?.some(path => !isMenuUnlocked(path)))
+  const selectedCode = ref('')
+  const savingWear = ref(false)
   const badges = computed(() => {
     if (!earned.value || locked.value) return null
     const visible = visibleAchievements(earned.value, locks.value, isMenuUnlocked)
     const { count, worn } = profileBadges(visible, wornCode.value)
-    return { count, image: worn ? apiUrl('/achievement-badges/' + worn.code + '.png') : '' }
+    const selected = visible.find(item => item.code === selectedCode.value && item.unlocked && !item.lockedMenuPath)
+    return { count, worn, selected, image: worn ? badgeUrl(worn) : '' }
   })
   let revision = 0
   let owner = ''
   let access: ReturnType<typeof cachedMenuAccess> = null
 
+  const selected = computed(() => badges.value?.selected)
+  const { favorites, readFavorites, toggleFavorite } = useBadgeFavorites(activeOwner, selected)
+  function openWorn() {
+    const item = badges.value?.worn
+    if (!item || !owner || owner !== activeOwner()) return
+    readFavorites()
+    selectedCode.value = item.code
+  }
+  function closeDetail() {
+    selectedCode.value = ''
+  }
+  watch(selected, item => { if (!item) closeDetail() }, { flush: 'sync' })
+
+  async function toggleWear() {
+    const item = selected.value
+    if (!item || savingWear.value || !owner || owner !== activeOwner()) return
+    const v = ++revision
+    savingWear.value = true
+    try {
+      const code = await saveWornBadge(owner, item, item.code !== wornCode.value)
+      if (v === revision) wornCode.value = code
+    } catch (error) {
+      if (v === revision) uni.showToast({ title: error.message || '佩戴保存失败，请重试', icon: 'none' })
+    } finally {
+      if (v === revision) savingWear.value = false
+    }
+  }
+
   function reset() {
     revision++
+    closeDetail()
+    savingWear.value = false
     owner = ''
     earned.value = null
     locks.value = new Map()
@@ -53,6 +87,8 @@ export function useProfileBadges(activeOwner: () => string) {
     const id = activeOwner()
     if (!id) return
     if (owner !== id || access !== cachedMenuAccess()) reset()
+    closeDetail()
+    savingWear.value = false
     owner = id
     const v = ++revision
     const current = () => v === revision && activeOwner() === id
@@ -86,7 +122,7 @@ export function useProfileBadges(activeOwner: () => string) {
   watch(() => session.token, reset, { flush: 'sync' })
   watch(activeOwner, id => {
     if (id) void load()
-    else revision++
+    else { revision++; closeDetail() }
   }, { flush: 'sync' })
-  return { badges, locked, failed, load }
+  return { badges, locked, failed, load, selected, openWorn, closeDetail, favorites, toggleFavorite, savingWear, toggleWear }
 }

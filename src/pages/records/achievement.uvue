@@ -14,7 +14,6 @@ import AchievementDetail from './components/AchievementDetail.uvue';
 import AchievementGrid from './components/AchievementGrid.uvue';
 import { concealed, grouped, ratio, timeline, titleOf } from './services/achievements.ts';
 import type { BadgeOrigin, BadgeSelection } from './services/badge-motion.ts';
-import { useAchievementShare } from './services/use-achievement-share.ts';
 import { useAchievements } from './services/use-achievements.ts';
 
 const query = ref('');
@@ -51,7 +50,6 @@ function openBadge(event: BadgeSelection) {
   origin.value = event.origin ?? null;
   choose(event.code);
 }
-const { share, sharing } = useAchievementShare(selected);
 const items = computed(() => overview.value?.items || []);
 const categories = computed(() => ['', ...new Set(items.value.map(item => item.category))]);
 const regular = computed(() => items.value.filter(item => !item.hidden));
@@ -188,13 +186,7 @@ function more() {
       <ModalMotion>
         <AchievementDetail v-if="selected && !selected.lockedMenuPath" ref="detail" :key="activeCode"
           :item="selected" :origin="origin" :worn="wornCode === activeCode" :saving-wear="savingWear" @wear="toggleWear"
-          @lift="lifted = origin?.artId || ''" @close="activeCode = ''">
-          <template v-if="selected.unlocked" #actions>
-            <MobileButton :label="favorite ? '取消收藏' : '收藏'" variant="ghost" appearance="dark"
-              :icon="favorite ? 'ant-design:star-filled' : 'ant-design:star-outlined'" :icon-color="favorite ? '#ffd277' : '#ffffff'" @click="toggleFavorite" />
-            <MobileButton label="分享" icon="ant-design:share-alt-outlined" icon-color="#ffffff" variant="ghost" appearance="dark" :loading="sharing" @click="share" />
-          </template>
-        </AchievementDetail>
+          :favorite="favorite" @favorite="toggleFavorite" @lift="lifted = origin?.artId || ''" @close="activeCode = ''" />
       </ModalMotion>
     </view>
   </MobilePage>

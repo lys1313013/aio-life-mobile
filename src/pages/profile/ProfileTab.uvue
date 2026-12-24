@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { canPushPage, pushPage } from '../../services/page-push.ts'
 import { publicImageUrl } from '../../services/image-path.ts';
+import AchievementDetail from '../records/components/AchievementDetail.uvue'
+import ModalMotion from '../../components/ModalMotion.uvue'
 import TabPage from '../../components/TabPage.uvue'
 import { useTabBarScroll } from '../../services/tab-bar-scroll.ts'
 import { usePageRefresh } from '../../services/page-refresh.ts'
@@ -12,9 +14,9 @@ import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
 // #endif
 import { isDark, setThemeMode, themeClass, type ThemeAppearance } from '../../services/theme.ts'
 import spacing from '../../styles/spacing.json'
-import { themeTransitionDuration } from './theme-transition.ts'
+import { themeTransitionDuration, cancelNativeThemeChange } from './theme-transition.ts'
 import { useWeixinThemeReveal } from './weixin-theme-reveal.ts'
-// #ifdef MP-WEIXIN
+// #ifdef MP-WEIXIN || APP-IOS
 import { secondaryLock } from '../../services/secondary-lock.ts'
 // #endif
 // #ifndef MP-WEIXIN
@@ -55,7 +57,8 @@ const aiVisual = computed(() => normalizeMenuVisual(menuVisualState.menus.find(i
 
 const stars = { light: champagneStar(false), dark: champagneStar(true) }
 const visible = ref(false)
-const { badges, locked: albumLocked, failed: badgeError, load: loadBadges } = useProfileBadges(
+const { badges, locked: albumLocked, failed: badgeError, load: loadBadges, selected, openWorn,
+  closeDetail, favorites, toggleFavorite, savingWear, toggleWear } = useProfileBadges(
   () => visible.value && achievement.value && session.token ? session.user?.id || '' : '',
 )
 
@@ -79,8 +82,8 @@ const actionsWidth = spacing.controlMin * 2
 const themeChanging = ref(false)
 const { revealMode, revealTheme, finishReveal } = useWeixinThemeReveal()
 const revealStyle = { '--profile-theme-duration': themeTransitionDuration + 'ms' }
-// #ifdef MP-WEIXIN
-watch(() => secondaryLock.visible, locked => { if (locked) finishReveal() }, { flush: 'sync' })
+// #ifdef MP-WEIXIN || APP-IOS
+watch(() => secondaryLock.visible, locked => { if (locked) cancelReveal() }, { flush: 'sync' })
 // #endif
 const themeLayers = computed(() => {
   // 微信在深色正文上展开或收起浅色副本，保持正文和滚动位置不变。
@@ -162,13 +165,19 @@ const unreadLoading = ref(false)
 const unreadLabel = computed(() => unreadCount.value > 99 ? '99+' : String(unreadCount.value))
 let loadTask: Promise<void> | null = null
 let revision = 0
+function cancelReveal() {
+  // #ifdef MP-WEIXIN
+  finishReveal()
+  // #endif
+  // #ifdef APP-IOS
+  if (themeChanging.value) cancelNativeThemeChange()
+  // #endif
+}
 function suspend() {
   // #ifdef WEB
   webCamera.value?.cancel()
   // #endif
-  // #ifdef MP-WEIXIN
-  finishReveal()
-  // #endif
+  cancelReveal()
   revision++
   loadTask = null
   loading.value = false
@@ -301,7 +310,7 @@ async function loadUnread() {
               <text class="avatar-letter" :class="themeClass('avatar-letter', layer.appearance)">{{ user.name.slice(0, 1) }}</text>
             </view>
             <button v-if="achievement && badges?.image" class="profile-worn" hover-class="none" role="button"
-              aria-label="查看佩戴的徽章" @click.stop="openPage(achievement.path + '?worn=1')">
+              aria-label="查看佩戴的徽章" @click.stop="openWorn">
               <image class="worn-art" mode="aspectFit" :src="badges.image" />
             </button>
           </view>
@@ -364,6 +373,11 @@ async function loadUnread() {
       </view>
     </scroll-view>
   </view>
+  <ModalMotion>
+    <AchievementDetail v-if="selected" :key="selected.code" :item="selected" :worn="badges?.worn?.code === selected.code"
+      :saving-wear="savingWear" :favorite="favorites.includes(selected.code)"
+      @close="closeDetail" @wear="toggleWear" @favorite="toggleFavorite" />
+  </ModalMotion>
   <!-- #ifdef WEB -->
   <WebScanCamera ref="webCamera" />
   <!-- #endif -->
@@ -383,7 +397,7 @@ async function loadUnread() {
 @include tab.page-inset;
 @include type-utilities('body');
 
-/* #ifdef APP */
+/* #ifdef APP-ANDROID */
 .profile-menu, .profile-shortcuts, .menu-label, .shortcut-label, .profile-name, .profile-intro {
   transition: background-color 800ms ease-in, color 800ms ease-in;
 }

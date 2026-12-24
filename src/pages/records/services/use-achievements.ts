@@ -1,5 +1,5 @@
 import { computed, onUnmounted, ref, watch } from 'vue';
-import { onLoad, onShow } from '@dcloudio/uni-app';
+import { onShow } from '@dcloudio/uni-app';
 import { fetchUser, request } from '../../../services/api.ts';
 import { restoreSession, session } from '../../../services/session.ts';
 import { createRecordScope } from '../../../services/records/page-scope.ts';
@@ -7,6 +7,7 @@ import { loadMenuAccess } from '../../../services/menu-access-cache.ts';
 import { requestUnlock, isMenuUnlocked } from '../../../services/secondary-lock.ts';
 import { saveWornBadge, sourceLocks, visibleAchievements, waitForWear } from '../../../services/records/achievement-badges.ts';
 import { loadOverview, markSeen, type Overview } from './achievements.ts';
+import { useBadgeFavorites } from '../../../services/records/use-badge-favorites.ts';
 
 export function useAchievements(closePanels: () => void) {
   const snapshot = ref<Overview | null>(null);
@@ -18,17 +19,15 @@ export function useAchievements(closePanels: () => void) {
     return { ...data, items };
   });
   const activeCode = ref('');
-  const favorites = ref<string[]>([]);
   const wornCode = computed(() => snapshot.value?.wornCode ?? null);
   const savingWear = ref(false);
   let wearVersion = 0;
-  let openWorn = false;
-  onLoad(options => { openWorn = options?.worn === '1'; });
   const loading = ref(false);
   const refreshing = ref(false);
   const error = ref('');
   const owner = ref('');
   const selected = computed(() => overview.value?.items.find(item => item.code === activeCode.value));
+  const { favorites, readFavorites, toggleFavorite } = useBadgeFavorites(() => owner.value, selected);
   const announced = new Set<string>();
   let revision = 0;
   let poll: ReturnType<typeof setTimeout> | null = null;
@@ -49,7 +48,6 @@ export function useAchievements(closePanels: () => void) {
     error.value = '';
     favorites.value = [];
     savingWear.value = false;
-    openWorn = false;
     owner.value = '';
     closePanels();
   }
@@ -62,9 +60,6 @@ export function useAchievements(closePanels: () => void) {
     if (!item || item.lockedMenuPath) activeCode.value = '';
   });
 
-  function storageKey() {
-    return 'aio-life-mobile.achievements.favorites.' + owner.value;
-  }
   async function toggleWear() {
     const item = selected.value;
     if (savingWear.value || !item?.unlocked || item.lockedMenuPath || owner.value !== session.user?.id) return;
@@ -88,19 +83,6 @@ export function useAchievements(closePanels: () => void) {
     if (before !== wearVersion) result.wornCode = wornCode.value;
     snapshot.value = result;
   }
-  function toggleFavorite() {
-    const item = selected.value;
-    if (!item?.unlocked || item.lockedMenuPath || owner.value !== session.user?.id) return;
-    const next = favorites.value.includes(item.code)
-      ? favorites.value.filter(id => id !== item.code) : [...favorites.value, item.code];
-    try {
-      uni.setStorageSync(storageKey(), next);
-      favorites.value = next;
-    } catch {
-      uni.showToast({ title: '收藏失败，请检查设备存储并重试', icon: 'none' });
-    }
-  }
-
   async function announce(data: Overview) {
     const currentOwner = owner.value;
     const codes = data.items.filter(item => !item.lockedMenuPath && item.unlocked && item.unread && !announced.has(item.code)).map(item => item.code);
@@ -153,22 +135,13 @@ export function useAchievements(closePanels: () => void) {
       if (v !== revision) return;
       locks.value = sourceLocks(config);
       owner.value = user.id;
-      try {
-        const stored = uni.getStorageSync(storageKey());
-        favorites.value = Array.isArray(stored) ? stored.filter(id => typeof id === 'string') : [];
-      } catch { favorites.value = []; }
+      readFavorites();
       if (!overview.value) {
         await scope.wait(waitForWear(user.id));
         if (v !== revision) return;
         await readSnapshot(v);
         if (v !== revision) return;
       }
-      if (openWorn) {
-        openWorn = false;
-        const worn = overview.value?.items.find(item => item.code === wornCode.value);
-        if (worn?.unlocked && !worn.lockedMenuPath) activeCode.value = worn.code;
-      }
-      if (v !== revision) return;
       if (unlockedSource || !overview.value?.refreshing) {
         await readSnapshot(v, true);
         if (v !== revision) return;

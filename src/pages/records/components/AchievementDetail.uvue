@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, getCurrentInstance, onUnmounted, ref } from 'vue';
+import { computed, getCurrentInstance, nextTick, onUnmounted, ref } from 'vue';
 import AdaptiveModal from '../../../components/AdaptiveModal.uvue';
 import MobileButton from '../../../components/MobileButton.uvue';
 import type { ModalAnchor } from '../../../services/modal-motion.ts';
@@ -8,13 +8,15 @@ import { badgeUrl, progressText, titleOf, type Achievement } from '../services/a
 import { badgeSquare, measureBadge, reducedBadgeMotion, type BadgeOrigin } from '../services/badge-motion.ts';
 import spacing from '../../../styles/spacing.json';
 import { useWindowResize } from '../../../services/window-resize.ts';
+import { useAchievementShare } from '../services/use-achievement-share.ts';
 
-const props = defineProps<{ item: Achievement; origin?: BadgeOrigin | null; worn: boolean; savingWear: boolean }>();
+const props = defineProps<{ item: Achievement; origin?: BadgeOrigin | null; favorite: boolean; worn: boolean; savingWear: boolean }>();
+const { share, sharing } = useAchievementShare(computed(() => props.item));
 const name = computed(() => titleOf(props.item));
 const src = computed(() => badgeUrl(props.item));
 const dim = computed(() => !props.item.unlocked);
 const wearLabel = computed(() => props.worn ? '摘下' : '佩戴');
-const emit = defineEmits(['close', 'lift', 'wear']);
+const emit = defineEmits(['close', 'lift', 'wear', 'favorite']);
 const instance = getCurrentInstance();
 const enterMs = 880;
 const returnMs = 760;
@@ -77,6 +79,11 @@ function complete() {
   phase.value = 'open';
 }
 
+// 动画需要两张图和落点，网络或渲染回调迟到时先让详情可用。
+if (props.origin) fallback = setTimeout(() => {
+  if (phase.value === 'waiting') complete();
+}, enterMs);
+
 function trackMotion(ms: number) {
   if (fallback) clearTimeout(fallback);
   // 部分原生渲染器不发送 transitionend。
@@ -134,7 +141,12 @@ async function close() {
   }
   position.value = start;
   phase.value = 'preparing';
+  // #ifdef MP-WEIXIN
   await instance?.proxy?.$nextTick();
+  // #endif
+  // #ifndef MP-WEIXIN
+  await nextTick();
+  // #endif
   // 提交没有过渡的起始帧，避免浏览器把返程当作上一个 transition 的自动短反转。
   await measureBadge(instance?.proxy, '.badge-flight');
   if (disposed) return;
@@ -186,7 +198,11 @@ onUnmounted(() => {
       <view class="detail-toolbar" :class="{ 'detail-fade': leaving || phase === 'waiting' }" :style="frame.toolbar"
         :aria-hidden="leaving" @click.stop>
         <MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" icon-color="#ffffff" @click="close" />
-        <view v-if="$slots.actions" class="ui-row"><slot name="actions" /></view>
+        <view v-if="item.unlocked" class="ui-row">
+          <MobileButton :label="favorite ? '取消收藏' : '收藏'" variant="ghost" appearance="dark"
+            :icon="favorite ? 'ant-design:star-filled' : 'ant-design:star-outlined'" :icon-color="favorite ? '#ffd277' : '#ffffff'" @click="emit('favorite')" />
+          <MobileButton label="分享" icon="ant-design:share-alt-outlined" icon-color="#ffffff" variant="ghost" appearance="dark" :loading="sharing" @click="share" />
+        </view>
       </view>
       <!-- 停靠时保留已解码的图片，返程无需重新请求或等待加载。 -->
       <view v-if="origin && overlayReady" class="badge-flight" :class="{ 'badge-wait': parked, 'badge-return': phase === 'returning' }"
@@ -227,7 +243,7 @@ onUnmounted(() => {
 }
 .shade-visible { opacity: 1; transition-timing-function: ease-out; }
 .detail-toolbar {
-  position: fixed;
+  position: absolute;
   z-index: 1;
   flex-direction: row;
   justify-content: space-between;

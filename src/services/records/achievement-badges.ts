@@ -1,4 +1,4 @@
-import { request } from '../api.ts';
+import { apiUrl, request } from '../api.ts';
 import type { AchievementItemVO, AchievementOverviewVO, AchievementWearReq, AchievementWearVO } from '../api-payload.ts';
 
 export type Achievement = AchievementItemVO & {
@@ -99,4 +99,23 @@ export function profileBadges(items: Achievement[], wornCode: string | null) {
     count: earned.filter(item => !item.hidden).length,
     worn: earned.find(item => item.code === wornCode),
   };
+}
+
+export function concealed(item: Achievement) {
+  return !!item.lockedMenuPath || (item.hidden && !item.unlocked);
+}
+export function badgeUrl(item: Achievement) {
+  return concealed(item) ? '' : apiUrl('/achievement-badges/' + item.code + '.png');
+}
+export function titleOf(item: Achievement) {
+  return item.lockedMenuPath ? '待验证' : item.name;
+}
+export function achievementDate(item: Achievement) {
+  return item.unlockedOn ?? '';
+}
+export function progressText(item: Achievement) {
+  if (item.lockedMenuPath) return '点击解锁';
+  if (item.unlocked) return achievementDate(item);
+  if (item.current == null || !item.target) return '暂无进度';
+  return item.current + ' / ' + item.target + (item.unit ? ' ' + item.unit : '');
 }

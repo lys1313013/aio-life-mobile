@@ -32,7 +32,7 @@ export function useAchievementShare(selected: ComputedRef<Achievement | undefine
         }
       })
       .catch(() => {}); // 图片不可用时仍可直接分享成就文案。
-  });
+  }, { immediate: true });
   // #endif
 
   async function share() {
