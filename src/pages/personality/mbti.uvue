@@ -170,7 +170,10 @@ async function check() {
       await save();
     } else if (data.message) error.value = data.message;
   } catch (reason) {
-    if (active && token === session.token) error.value = reason.message || '检查失败';
+    if (active && token === session.token && id === testId.value) {
+      if (reason.name === 'ForbiddenError') reset();
+      error.value = reason.message || '检查失败';
+    }
   } finally {
     checking.value = false;
     schedule();
@@ -190,7 +193,10 @@ async function save() {
       histories.value = await history('mbti');
     }
   } catch (reason) {
-    if (active) error.value = reason.message || '保存失败，结果已保留';
+    if (active && token === session.token && id === testId.value) {
+      if (!saved.value && reason.name === 'ForbiddenError') reset();
+      error.value = reason.message || '保存失败，结果已保留';
+    }
   } finally {
     saving.value = false;
   }

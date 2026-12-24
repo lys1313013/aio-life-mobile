@@ -152,6 +152,23 @@ test('MBTI 问卷收到错误事件后重建同一地址，不重复创建测试
   await expect(button(page, '继续答题')).toBeVisible()
 })
 
+test('MBTI 待测归属失效后清除进度并可以重新开始', async ({ page, apiMock }) => {
+  const testUrl = 'https://mock.invalid/questionnaire'
+  await page.route(testUrl, route => route.fulfill({ contentType: 'text/html', body: '<main>问卷</main>' }))
+  await open(page, apiMock, 'mbti', {
+    'GET /api/mbti/results': ok([]),
+    'POST /api/mbti/test': ok({ success: true, testId: 'expired', testUrl }),
+    'GET /api/mbti/test/expired': { status: 403, json: { code: 100400, message: '测试已失效或无权访问，请重新测试', data: null } },
+  })
+  await button(page, '开始测试').click()
+  await expect(page.locator('iframe')).toHaveAttribute('src', testUrl)
+  await button(page, '返回').click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(button(page, '开始测试')).toBeVisible()
+  await expect(button(page, '继续答题')).toHaveCount(0)
+  expect(await page.evaluate(() => localStorage.getItem('aio-life-mobile.mbti.pending.6'))).toBeNull()
+})
+
 test('MBTI 无效地址只提供返回，不展示无效重试', async ({ page, apiMock }) => {
   await open(page, apiMock, 'external?url=invalid', { 'GET /api/mbti/results': ok([]) })
   await expect(page.getByText('外部地址无效，请返回重新选择')).toBeVisible()
