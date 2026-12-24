@@ -2,6 +2,12 @@
 export const QUICK_NAV_MAX = 15;
 export const MCP_TOOLS_MENU = "/mcp/tools";
 export const API_KEYS_MENU = "/mcp/api-keys";
+export const adminCategoryPaths = {
+  time: "/time/category-admin",
+  general: "/system/user-dict",
+  wardrobe: "/system/wardrobe-categories",
+};
+export const adminCategoryMenus = Object.values(adminCategoryPaths);
 const nativePages = {
   "/profile/achievement": "/pages/records/achievement",
   "/record/life-footprints": "/pages/life-footprints/index",
@@ -42,7 +48,7 @@ const nativePages = {
   "/finance-management/bank-cards": "/pages/finance/cards",
   "/profile/category-management": "/pages/categories/directory",
   "/time/my-categories": "/pages/categories/index",
-  "/time/category-admin": "/pages/categories/index?admin=1",
+  [adminCategoryPaths.time]: "/pages/categories/index?admin=1",
   [MCP_TOOLS_MENU]: "/pages/mcp/index",
   [API_KEYS_MENU]: "/pages/mcp/api-keys",
   "/relationship": "/pages/relationship/index",
@@ -63,11 +69,11 @@ const nativePages = {
   "/my-hub/honor": "/pages/records/honor",
   "/system/user": "/pages/admin/index?kind=users",
   "/system/menu": "/pages/admin/index?kind=menus",
-  "/system/user-dict": "/pages/admin/index?kind=user-dict",
+  [adminCategoryPaths.general]: "/pages/admin/index?kind=user-dict",
   "/system/feedback": "/pages/admin/index?kind=feedback",
   "/system/config": "/pages/admin/index?kind=config",
   "/system/wechat-bill-rules": "/pages/admin/wechat-bill-rules",
-  "/system/wardrobe-categories": "/pages/admin/wardrobe-categories",
+  [adminCategoryPaths.wardrobe]: "/pages/admin/wardrobe-categories",
   "/system/membership-providers": "/pages/admin/membership-providers",
   "/system/bank-card-covers": "/pages/admin/bank-card-covers",
   "/system/storage": "/pages/admin/storage",
@@ -138,7 +144,7 @@ function matchesMenuDestination(page, query, destination) {
   const [target, required = ''] = destination.split('?');
   if (page !== target) return false;
   const values = query.split('&');
-  if (target === '/pages/categories/index' && values.includes('admin=1') !== required.split('&').includes('admin=1')) return false;
+  if ((target === '/pages/categories/index' || target === '/pages/categories/directory') && values.includes('admin=1') !== required.split('&').includes('admin=1')) return false;
   return !required || required.split('&').every((value) => values.includes(value));
 }
 
@@ -232,7 +238,7 @@ export function catalogSections(catalog, query = "") {
   const groups = new Map();
   for (const item of catalog) {
     // 先过滤再分组和搜索，缓存的目录也生效。保留原始菜单供快捷导航与菜单锁使用。
-    if (item.path === MCP_TOOLS_MENU || item.path === API_KEYS_MENU) continue;
+    if (item.path === MCP_TOOLS_MENU || item.path === API_KEYS_MENU || adminCategoryMenus.includes(item.path)) continue;
     if (["/pages/records/categories", "/pages/categories/index", "/pages/messages/index"].includes(nativeDestination(item.path))) continue;
     if (!words.every((word) =>
       (item.title + " " + (item.parentTitle || "")).toLowerCase().includes(word))) continue;

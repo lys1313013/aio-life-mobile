@@ -11,7 +11,7 @@ import UserDictRow from './UserDictRow.uvue';
 import { useUserDictOrder } from './services/use-user-dict-order.ts';
 import { isDark } from '../../services/theme.ts';
 const props = defineProps<{
-  parent?: any; rows: any[]; options: any[]; total: number; loading: boolean; error: string;
+  fixedType?: boolean; parent?: any; rows: any[]; options: any[]; total: number; loading: boolean; error: string;
   moreError: string; hasMore: boolean; busy: boolean; busyId: string; type: string;
   remove: (row: any) => Promise<unknown>;
   reorder: (row: any, target: any, delta: number) => Promise<any>;
@@ -60,7 +60,7 @@ defineExpose({ cancel, scrolled: order.scrolled });
 <template>
   <view class="user-dict-panel ui-page-body" :class="{ 'user-dict-panel-dark': isDark }">
     <CategoryTabs
-      v-if="options.length" :items="options" :current="selectedTypeIndex"
+      v-if="!fixedType && options.length" :items="options" :current="selectedTypeIndex"
       label="字典分类" variant="underline" id-prefix="user-dict-type"
       :disabled="locked" @change="selectType(options[$event].value)"
     />

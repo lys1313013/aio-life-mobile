@@ -161,13 +161,13 @@ test("消息中心不在全部目录和搜索中显示，也不保留空卡片",
   assert.equal(visibleQuickLinks([{ menuId: "9", isEnabled: 1 }], catalog)[0].path, message.path);
 });
 
-test("个人分类只移出全部目录，保留快捷导航和管理员入口", () => {
+test("个人和管理员分类都移出全部目录和搜索，保留原生映射", () => {
   const entries = [item("1508", "/my-hub/exercise/category-config", "通用分类"), item("1303", "/time/my-categories", "时迹分类"), item("1304", "/time/category-admin", "时迹分类")];
   const prefs = { menus: [menu("personal", "分类管理", [menu("1508", "通用分类"), menu("1303", "时迹分类")]), menu("system", "系统管理", [menu("1304", "时迹分类")])], hiddenMenuIds: [] };
   const catalog = buildCatalog(entries, prefs);
   assert.equal(catalog.length, 3);
-  assert.deepEqual(catalogSections(catalog).map(section => section.title), ["系统管理"]);
-  assert.deepEqual(catalogSections(catalog, "分类")[0].items.map(row => row.menuId), ["1304"]);
+  assert.deepEqual(catalogSections(catalog), []);
+  assert.deepEqual(catalogSections(catalog, "分类"), []);
   assert.equal(visibleQuickLinks([{menuId:"1303",isEnabled:1,sortOrder:0}], catalog)[0].menuId, "1303");
 });
 

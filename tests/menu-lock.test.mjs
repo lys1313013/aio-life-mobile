@@ -21,9 +21,14 @@ test('个人分类分组和系统管理员时迹分类不互相继承菜单锁',
       { id: '1303', path: '/time/my-categories', meta: { menuId: '1303' } },
     ] },
     { id: '1900', path: '/system', meta: { menuId: '1900' }, children: [
+      { id: '1903', path: '/system/user-dict', meta: { menuId: '1903', hideInMenu: true } },
+      { id: '1913', path: '/system/wardrobe-categories', meta: { menuId: '1913', hideInMenu: true } },
       { id: '1304', path: '/time/category-admin', meta: { menuId: '1304' } },
     ] },
   ];
+  assert.deepEqual(lockedMenuPaths('/pages/categories/directory?admin=1', menus, ['2201']), []);
+  assert.deepEqual(lockedMenuPaths('/pages/admin/index?kind=user-dict&dictType=exp_type', menus, ['1900']), ['/system/user-dict']);
+  assert.deepEqual(lockedMenuPaths('/pages/admin/wardrobe-categories', menus, ['1913']), ['/system/wardrobe-categories']);
   assert.equal(matchesNativeMenu('/pages/categories/index?admin=1', '/time/my-categories'), false);
   assert.equal(matchesNativeMenu('/pages/categories/index', '/time/category-admin'), false);
   assert.deepEqual(lockedMenuPaths('/pages/categories/index?admin=1', menus, ['2201']), []);

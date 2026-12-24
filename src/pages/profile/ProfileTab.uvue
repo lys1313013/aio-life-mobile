@@ -29,7 +29,7 @@ const { onTabScroll, onTabPull, tabContentStyle } = useTabBarScroll(tab)
 import { nextTick, computed, ref, watch } from 'vue'
 import PageHeader from '../../components/PageHeader.uvue'
 import { fetchUser, request } from '../../services/api.ts'
-import { MCP_TOOLS_MENU, nativeDestination } from '../../services/life-catalog.ts'
+import { adminCategoryMenus, MCP_TOOLS_MENU, nativeDestination } from '../../services/life-catalog.ts'
 import { menuVisuals, menuVisualState, normalizeMenuVisual } from '../../services/menu-visuals.ts'
 import { albumPath, champagneStar, useProfileBadges } from './profile-badges.ts'
 import { restoreSession, session } from '../../services/session.ts'
@@ -68,11 +68,14 @@ const shortcutLinks = [
   { title: '首页卡片', path: '/pages/home-settings/index', icon: 'lucide:layout-dashboard', message: false },
   { title: '菜单显示', path: 'preferences?section=menus', icon: 'lucide:list-checks', message: false },
 ]
-const preferenceLinks = [
+const showAdminCategories = computed(() => session.user?.roles?.includes('admin') &&
+  menuVisualState.menus.some(menu => adminCategoryMenus.includes(menu.path) && !menuVisualState.bindingRequiredPaths.includes(menu.path)))
+const preferenceLinks = computed(() => [
   { title: '消息通知', path: 'notifications', icon: 'lucide:bell' },
   { title: '分类管理', path: '/pages/categories/directory', icon: 'lucide:settings-2' },
+  ...(showAdminCategories.value ? [{ title: '分类管理（管理员）', path: '/pages/categories/directory?admin=1', icon: 'lucide:settings-2' }] : []),
   { title: '设置', path: 'preferences?section=general', icon: 'ant-design:setting-outlined' },
-]
+])
 
 function openPage(name: string) {
   if (!visible.value) return

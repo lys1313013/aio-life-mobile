@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test');
+const { waitForMotion } = require('./support/motion');
 const { pullDown } = require('./gestures');
 const spacing = require('../../src/styles/spacing.json');
 const ok = data => ({ json: { code: 0, message: null, data } });
@@ -9,13 +10,17 @@ const dictionaries = [
 ];
 const general = { id: '1508', name: 'exerciseCategoryConfig', path: '/my-hub/exercise/category-config', meta: { visibleClients: 3, title: '通用分类', icon: 'lucide:settings-2' } };
 const personal = { id: '1303', name: 'CategoryConfig', path: '/time/my-categories', meta: { visibleClients: 3, title: '时迹分类', icon: 'mdi:tag-multiple-outline' } };
-const administrator = { id: '1304', name: 'TimeTrackerCategoryAdmin', path: '/time/category-admin', meta: { visibleClients: 3, title: '时迹分类', icon: 'mdi:tag-multiple-outline' } };
+const adminMenus = [
+  ['1304', '/time/category-admin', '时迹分类'],
+  ['1903', '/system/user-dict', '用户字典管理'],
+  ['1913', '/system/wardrobe-categories', '衣橱分类'],
+].map(([id, path, title]) => ({ id, path, meta: { menuId: id, visibleClients: 3, title, hideInMenu: true } }));
 const tracker = { id: '1301', name: 'TimeTracker', path: '/time/time-tracker', meta: { visibleClients: 3, title: '时迹' } };
 function menus(admin = true) {
   return [
     { id: '1300', path: '/time', meta: { visibleClients: 3, title: '时间' }, children: [tracker] },
     { id: '2201', path: '/profile/category-management', meta: { visibleClients: 3, title: '分类管理', hideInMenu: true }, children: [general, personal] },
-    ...(admin ? [{ id: '1900', path: '/system', meta: { visibleClients: 3, title: '系统管理' }, children: [administrator] }] : []),
+    ...(admin ? [{ id: '1900', path: '/system', meta: { visibleClients: 3, title: '系统管理' }, children: adminMenus }] : []),
   ];
 }
 async function setup(page, apiMock, admin = true, menuHandler) {
@@ -25,12 +30,17 @@ async function setup(page, apiMock, admin = true, menuHandler) {
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/message/unread-count': ok({ count: 0 }),
     'GET /api/menu/all': menuHandler || ok(menus(admin)),
-    'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
+    'GET /api/menu/visuals': ok({ menus: admin ? adminMenus.map(row => ({ menuId: row.id, path: row.path, title: row.meta.title })) : [], cards: {} }),
     'GET /api/quick-nav/my': ok([]),
-    'GET /api/quick-nav/candidates': ok([general, personal, tracker, ...(admin ? [administrator] : [])].map(row => ({ menuId: row.id, path: row.path, title: row.meta.title }))),
+    'GET /api/quick-nav/candidates': ok([general, personal, tracker, ...(admin ? adminMenus : [])].map(row => ({ menuId: row.id, path: row.path, title: row.meta.title }))),
     'GET /api/menu/preferences': ok({ menus: menus(admin).map(group => ({ id: group.id, title: group.meta.title, children: group.children.map(row => ({ id: row.id, title: row.meta.title, children: [] })) })), hiddenMenuIds: [] }),
     'GET /api/userDictType/getByDictType': ok({ dictDetailList: [] }),
     'GET /api/userDictType/dictTypeEnum': ok(dictionaries.map(([value, , label]) => ({ value, label, maxLevel: value === 'household_type' ? 2 : 1 }))),
+    'GET /api/system/wardrobe-categories': ok([{ id: '31', parentId: null, name: '模拟公共衣橱分类', sortOrder: 0 }]),
+    'GET /api/userDictData/admin/query': request => {
+      const dictType = new URL(request.url()).searchParams.get('dictType');
+      return ok({ items: [{ id: '21', dictLabel: '公共' + dictType, dictType, isEnabled: 1, preset: true, sortOrder: 0 }], total: 1 });
+    },
     'GET /api/userDictData/query': request => {
       const dictType = new URL(request.url()).searchParams.get('dictType');
       return ok({ items: [{ id: '11', dictLabel: '模拟' + dictType, dictType, isEnabled: 1, sortOrder: 0 }], total: 1 });
@@ -46,6 +56,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: theme });
     await setup(page, apiMock, false);
     await page.goto('/#/pages/profile/index');
+    await expect(page.getByRole('button', { name: '分类管理（管理员）', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: '分类管理', exact: true }).click();
     await expect(page).toHaveURL(/pages\/categories\/directory/);
     const entries = page.locator('.directory-row[role="button"]');
@@ -68,14 +79,52 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('button', { name: '编辑分类：模拟个人时迹分类', exact: true })).toBeVisible();
   });
 }
-test('全部目录移除个人分类且管理员时迹分类在系统管理', async ({ page, apiMock }) => {
+test('全部目录不重复展示个人和管理员分类，旧缓存也生效', async ({ page, apiMock }) => {
   await setup(page, apiMock);
   await page.goto('/#/pages/life/index');
-  await expect(page.locator('.life-section').filter({ hasText: '时间' }).getByRole('button', { name: '时迹分类', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '通用分类', exact: true })).toHaveCount(0);
-  await page.locator('.life-section').filter({ hasText: '系统管理' }).getByRole('button', { name: '时迹分类', exact: true }).click();
+  await expect(page.getByRole('button', { name: '时迹', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /通用分类|时迹分类|用户字典管理|衣橱分类/ })).toHaveCount(0);
+});
+test('我中管理员分类紧随个人分类，八项直达各自的公共分类', async ({ page, apiMock }, info) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await setup(page, apiMock);
+  await page.goto('/#/pages/profile/index');
+  const button = name => page.getByRole('button', { name, exact: true });
+  await expect(page.locator('.profile-menu .menu-label')).toHaveText(['账号与安全', 'AI 接入', '消息通知', '分类管理', '分类管理（管理员）', '设置']);
+  await waitForMotion(page);
+  await page.screenshot({ path: info.outputPath('admin-entry.png') });
+  await button('分类管理（管理员）').click();
+  await expect(page.locator('.navigation-title:visible')).toHaveText('分类管理（管理员）');
+  await expect(page.locator('.directory-row[role="button"]')).toHaveText(['时迹分类', ...dictionaries.map(([, name]) => name), '衣橱分类']);
+  await waitForMotion(page);
+  await page.screenshot({ path: info.outputPath('admin-directory.png') });
+  for (const [type, name] of dictionaries) {
+    await button(name).click();
+    await expect(page).toHaveURL('/#/pages/admin/index?kind=user-dict&dictType=' + type);
+    await expect(page.locator('.admin-dict-heading')).toHaveText(name);
+    await expect(page.getByText('公共' + type, { exact: true })).toBeVisible();
+    await expect(page.getByRole('group', { name: '字典分类' })).toHaveCount(0);
+    await button('返回').click();
+    await expect(page).toHaveURL('/#/pages/categories/directory?admin=1');
+  }
+  await button('衣橱分类').click();
+  await expect(page.getByText('模拟公共衣橱分类', { exact: true })).toBeVisible();
+  await button('返回').click();
+  await button('时迹分类').click();
   await expect(page).toHaveURL(/pages\/categories\/index\?admin=1/);
   await expect(page.getByText('模拟公共时迹分类', { exact: true })).toBeVisible();
+});
+test('管理员目录按服务端授权显示，普通账号直达不能打开', async ({ page, apiMock }) => {
+  await setup(page, apiMock, false);
+  await page.goto('/#/pages/categories/directory?admin=1');
+  await expect(page.getByRole('alert')).toContainText('当前账号没有管理员权限');
+  await expect(page.locator('.directory-row[role="button"]')).toHaveCount(0);
+});
+test('管理员仅有公共时迹权限时不补用户字典和衣橱', async ({ page, apiMock }) => {
+  await setup(page, apiMock, true, ok([adminMenus[0]]));
+  await page.goto('/#/pages/categories/directory?admin=1');
+  await expect(page.locator('.directory-row[role="button"]')).toHaveText(['时迹分类']);
 });
 test('分类目录加载失败可重试且无授权菜单不补入口', async ({ page, apiMock }) => {
   let fail = true;

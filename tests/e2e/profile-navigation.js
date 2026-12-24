@@ -31,6 +31,10 @@ function createProfileNavigation(click) {
   }
 
   async function back(page) {
+    if (page.url().endsWith('/#/pages/admin/index?kind=user-dict')) {
+      await openProfileEntry(page, '管理与配置');
+      return;
+    }
     // 直接访问的页面没有 navigateTo 返回栈，审计结束后回到“我”。
     if (Object.values(retainedProfilePages).some(url => page.url().endsWith('/#' + url))) {
       await page.goto('/#/pages/profile/index');

@@ -1,26 +1,29 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { onShow, onHide } from '@dcloudio/uni-app';
+import { onLoad, onShow, onHide } from '@dcloudio/uni-app';
 import AppIcon from '../../components/AppIcon.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
 import PageState from '../../components/PageState.uvue';
-import { request } from '../../services/api.ts';
+import { fetchUser, request } from '../../services/api.ts';
 import { categoryTitles } from '../../services/category-titles.ts';
-import { nativeDestination } from '../../services/life-catalog.ts';
+import { adminCategoryPaths, nativeDestination } from '../../services/life-catalog.ts';
 import { menuVisualState } from '../../services/menu-visuals.ts';
 import { pushPage } from '../../services/page-push.ts';
 import { usePageRefresh } from '../../services/page-refresh.ts';
 import { restoreSession, session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
 
+const admin = ref(false);
+onLoad(params => { admin.value = params?.admin === '1'; });
 function dictionary(type: keyof typeof categoryTitles, visualPaths: string[], icon: string) {
-  const path = '/my-hub/exercise/category-config';
-  return { title: categoryTitles[type], path, page: nativeDestination(path) + '?dictType=' + type, visualPaths, icon };
+  const path = admin.value ? adminCategoryPaths.general : '/my-hub/exercise/category-config';
+  return { title: categoryTitles[type], path, page: nativeDestination(path) + (admin.value ? '&' : '?') + 'dictType=' + type, visualPaths, icon };
 }
-const sections = [
+const timePath = computed(() => admin.value ? adminCategoryPaths.time : '/time/my-categories');
+const sections = computed(() => [
   { title: '日常记录', entries: [
-    { title: '时迹分类', path: '/time/my-categories', page: '/pages/categories/index', visualPaths: ['/time/time-tracker', '/time/my-categories'], icon: 'mdi:clock-outline' },
+    { title: '时迹分类', path: timePath.value, page: nativeDestination(timePath.value), visualPaths: ['/time/time-tracker', '/time/my-categories'], icon: 'mdi:clock-outline' },
     dictionary('exercise_type', ['/record/exercise', '/my-hub/exercise'], 'mdi:run'),
   ] },
   { title: '财务', entries: [
@@ -31,11 +34,11 @@ const sections = [
   { title: '物品', entries: [
     dictionary('device_type', ['/record/device', '/my-hub/device'], 'lucide:monitor-smartphone'),
     dictionary('household_type', ['/household'], 'lucide:package'),
-    { title: '衣橱分类', path: '/wardrobe', page: '/pages/goods/wardrobe-categories', visualPaths: ['/wardrobe'], icon: 'lucide-lab:coat-hanger' },
+    { title: '衣橱分类', path: admin.value ? adminCategoryPaths.wardrobe : '/wardrobe', page: admin.value ? nativeDestination(adminCategoryPaths.wardrobe) : '/pages/goods/wardrobe-categories', visualPaths: ['/wardrobe'], icon: 'lucide-lab:coat-hanger' },
   ] },
-];
+]);
 const menus = ref<any[]>([]);
-const groups = computed(() => sections.map(section => ({
+const groups = computed(() => sections.value.map(section => ({
   title: section.title,
   entries: section.entries.filter(entry => menus.value.some(menu => menu.path === entry.path)).map(entry => {
     // 业务菜单仅提供图标，入口权限仍取分类管理菜单。
@@ -65,6 +68,11 @@ async function load(refresh = false) {
   refreshing.value = refresh;
   error.value = '';
   try {
+    if (admin.value) {
+      if (!session.user) await fetchUser();
+      if (!active || version !== revision || token !== session.token) return;
+      if (!session.user?.roles?.includes('admin')) throw Error('当前账号没有管理员权限');
+    }
     const result: any = await request('/menu/all?client=mobile');
     if (!Array.isArray(result)) throw new Error('授权菜单数据异常');
     if (!active || version !== revision || token !== session.token) return;
@@ -82,7 +90,7 @@ function back() {
 </script>
 <template>
   <view class="directory-page" :class="themeClass('directory-page')">
-    <PageHeader title="分类管理" back @back="back" />
+    <PageHeader :local-title="admin" :title="admin ? '分类管理（管理员）' : '分类管理'" back @back="back" />
     <MobilePage hide-scrollbar :refreshing="refreshing" @refresh="load(true)">
       <PageState :loading="loading" :has-content="loaded" :error="error" :empty="!groups.length" empty-text="暂无可用分类" @retry="load()">
         <template #loading>

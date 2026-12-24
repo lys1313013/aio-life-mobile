@@ -8,7 +8,7 @@ import MobileButton from '../../components/MobileButton.uvue';
 import PageState from '../../components/PageState.uvue';
 import { request } from '../../services/api.ts';
 import { session, restoreSession } from '../../services/session.ts';
-import { nativeDestination } from '../../services/life-catalog.ts';
+import { adminCategoryMenus, nativeDestination } from '../../services/life-catalog.ts';
 import { openBusinessLink } from '../../services/navigation.ts';
 import { themeClass } from '../../services/theme.ts';
 const items = ref<any[]>([]),
@@ -18,12 +18,12 @@ let version = 0,
   active = true;
 function collect(nodes, parents = []) {
   return nodes.flatMap((node) => {
+    if (node.meta?.hideInMenu || adminCategoryMenus.includes(node.path)) return [];
     const title = [...parents, node.meta?.title || node.name].join(' / ');
     return node.children?.length
       ? collect(node.children, [...parents, node.meta?.title || node.name])
       : nativeDestination(node.path) &&
-          (/^\/(system|config-management|config)\//.test(node.path) ||
-            node.path === '/time/category-admin')
+          /^\/(system|config-management|config)\//.test(node.path)
         ? [{ path: node.path, title }]
         : [];
   });

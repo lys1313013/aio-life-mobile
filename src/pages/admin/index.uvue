@@ -34,6 +34,7 @@ import FormField from '../../components/FormField.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import { platforms } from '../../services/binding-platforms.ts';
 import { themeClass } from '../../services/theme.ts';
+import { categoryTitles } from '../../services/category-titles.ts';
 import { fetchUser } from '../../services/api.ts';
 import { session, restoreSession } from '../../services/session.ts';
 import { createLatestTask } from '../../services/mobile-ui.ts';
@@ -60,6 +61,8 @@ const modalMotion0 = ref<{ close: () => void } | null>(null);
 const kind = ref('users');
 const dictPanel = ref<any>(null), dictDragging = ref(false), dictWorking = ref(false), dictScrollTop = ref(0);
 const spec = computed(() => specs[kind.value]);
+const category = ref<keyof typeof categoryTitles | null>(null);
+const pageTitle = computed(() => category.value ? categoryTitles[category.value] : spec.value.title);
 const rows = ref<any[]>([]),
   options = ref<any[]>([]),
   total = ref(0),
@@ -146,6 +149,10 @@ function applyFeedbackFilters() {
 }
 onLoad((params) => {
   kind.value = typeof params?.kind === 'string' && specs[params.kind] ? params.kind : 'users';
+  if (kind.value === 'user-dict' && typeof params?.dictType === 'string' && Object.hasOwn(categoryTitles, params.dictType)) {
+    category.value = params.dictType as keyof typeof categoryTitles;
+    typeFilter.value = category.value;
+  }
 });
 watch(() => session.token, () => {
   iconAuditOpen.value = false;
@@ -231,6 +238,7 @@ async function load(more = false, refresh = false) {
     if (kind.value === 'user-dict' && !options.value.length) {
       const types = await adminOptions(kind.value);
       if (!active || !task.isCurrent(generation) || token !== session.token) return;
+      if (category.value && !types.some(type => type.value === category.value)) throw Error('分类类型不可用');
       options.value = types;
       if (!typeFilter.value) typeFilter.value = types[0]?.value || '';
     }
@@ -584,7 +592,7 @@ async function download() {
         <MobileButton prevent-repeat navigation label="新增" icon="lucide:plus" variant="ghost" :disabled="loading || !!busyId" @click="edit()" />
       </template>
     </PageSearch>
-    <PageHeader v-else :title="spec.title" back
+    <PageHeader v-else :title="pageTitle" :local-title="!!category" back
       :content-min-width="kind === 'menus' ? spacing.controlMin * 2 : 0"
       :actions-min-width="!authorized ? 0 : kind === 'menus' ? spacing.controlMin * 2 : kind === 'feedback' ? spacing.controlMin : 0" @back="uni.navigateBack()">
       <template v-if="authorized" #actions>
@@ -592,7 +600,7 @@ async function download() {
         <FilterTrigger navigation v-else-if="kind === 'feedback'" label="筛选反馈管理" :open="feedbackFiltersOpen" :active="!!(keyword || typeFilter || statusFilter)" @click="openFeedbackFilters" />
       </template>
       <template v-if="['dict-data', 'dict-types', 'user-dict'].includes(kind)" #default>
-        <text class="admin-dict-heading" :class="themeClass('admin-dict-heading')">{{ spec.title }}</text>
+        <text class="admin-dict-heading" :class="themeClass('admin-dict-heading')">{{ pageTitle }}</text>
         <MobileButton prevent-repeat navigation v-if="authorized" label="新增" icon="lucide:plus" variant="ghost" :disabled="loading || !!busyId || dictWorking || dictDragging" @click="edit()" />
       </template>
     </PageHeader><MobilePage
@@ -607,7 +615,7 @@ async function download() {
     >
       <MenuManager v-if="kind === 'menus'" :rows="rows" :loading="loading" :error="error" :busy-id="busyId" :remove="remove" @edit="edit" @create-child="(id) => edit(null, id)" @visibility="(row, bit) => mutate(row, () => setMenuVisibleClients(row, bit))" @move="move" @retry="load()" />
       <UserPanel v-else-if="kind === 'users'" :rows="rows" :total="total" :filtered="!!keyword" :loading="loading" :error="error" :more-error="moreError" :has-more="!pageEnded && rows.length < total" :busy="saving || !!busyId" :remove="remove" @edit="edit" @retry="load()" @more="load(true)" />
-      <UserDictPanel v-else-if="kind === 'user-dict'" ref="dictPanel" :parent="dictParent" :rows="rows" :options="options" :total="total" :type="typeFilter" :loading="loading" :error="error" :more-error="moreError" :has-more="!pageEnded && rows.length < total" :busy="saving || opened || !!busyId" :busy-id="busyId" :remove="remove" :reorder="sortUserDict"
+      <UserDictPanel v-else-if="kind === 'user-dict'" ref="dictPanel" :fixed-type="!!category" :parent="dictParent" :rows="rows" :options="options" :total="total" :type="typeFilter" :loading="loading" :error="error" :more-error="moreError" :has-more="!pageEnded && rows.length < total" :busy="saving || opened || !!busyId" :busy-id="busyId" :remove="remove" :reorder="sortUserDict"
         @update:rows="rows = $event" @search="searchDictionary" @edit="edit" @retry="load()" @more="load(true)" @dragging="dictDragging = $event" @working="dictWorking = $event" @scroll-top="dictScrollTop = $event" />
       <DictDataPanel v-else-if="kind === 'dict-data'" :rows="rows" :options="options" :total="total" :loading="loading" :error="error" :more-error="moreError" :has-more="!pageEnded && rows.length < total" :busy="!!busyId" :remove="remove" @search="searchDictionary" @edit="edit" @retry="load()" @more="load(true)" />
       <DictTypePanel v-else-if="kind === 'dict-types'" :rows="rows" :total="total" :loading="loading" :error="error" :more-error="moreError" :has-more="!pageEnded && rows.length < total" :busy="!!busyId" :remove="remove" @search="searchDictionary" @edit="edit" @retry="load()" @more="load(true)" />
