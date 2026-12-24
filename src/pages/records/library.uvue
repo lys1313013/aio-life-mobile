@@ -570,7 +570,7 @@ async function submitImport() {
                       :kind="kind"
                     />
                   </view>
-                  <template v-for="badge in item.rankings" :key="badge.rankingListId">
+                  <template v-for="badge in (item.rankings ?? [])" :key="badge.rankingListId">
                     <Top250Badge v-if="badge.name === '豆瓣电影Top250'" kind="movie" :list-id="badge.rankingListId" :work-id="item.creativeWorkId" :rank="badge.rank" />
                     <view v-else class="library-ranking" :aria-label="rankingDisplayName(badge.name) + (badge.rank == null ? '' : ' 第' + badge.rank + '名')">
                       <text v-if="badge.rank != null" class="library-rank">No.{{ badge.rank }}</text>

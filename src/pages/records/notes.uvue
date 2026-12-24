@@ -459,16 +459,21 @@ function displayMemoDate(value: string) {
               :class="{ 'note-preview-hidden': kind === 'memo' && item.hiddenContent }"
               :aria-hidden="item.hiddenContent ? 'true' : 'false'"
             >
-              <view class="note-preview-text" :class="{ 'note-preview-blurred': kind === 'memo' && item.hiddenContent }">
-                <text :max-lines="2" v-if="kind === 'memo' && item.title" class="note-title">{{ item.title }}</text>
-                <text :max-lines="kind === 'memo' ? 10 : 8" v-if="kind === 'memo' || !item.hiddenContent" class="note-content" :class="{ 'note-content-memo': kind === 'memo' }">{{ item.content }}</text>
+              <view class="note-preview-text" :class="{
+                'note-preview-blurred': kind === 'memo' && item.hiddenContent,
+                'note-mark-inset': kind === 'think' ? item.isPinned === 1 : item.favorite && !item.title,
+              }">
+                <text :max-lines="2" v-if="kind === 'memo' && item.title" class="note-title" :class="{ 'note-mark-inset': item.favorite, 'note-ink-dark': isDark }">{{ item.title }}</text>
+                <text :max-lines="kind === 'memo' ? 10 : 8" v-if="kind === 'memo' || !item.hiddenContent" class="note-content" :class="{ 'note-content-memo': kind === 'memo', 'note-ink-dark': isDark }">{{ item.content }}</text>
                 <text v-else class="note-secondary" :class="{ 'secondary-text-dark': isDark }">••••••</text>
               </view>
               <view v-if="kind === 'memo' && item.hiddenContent" class="note-frost" :class="{ 'note-frost-dark': isDark }" />
             </view>
+            <view v-if="kind === 'memo' ? item.favorite : item.isPinned === 1" class="note-mark" role="img"
+              :aria-label="kind === 'memo' ? '已收藏' : '已展示到看板'">
+              <AppIcon name="ant-design:pushpin-filled" :size="16" />
+            </view>
             <view class="note-footer ui-row" :class="{ 'note-footer-hidden': item.hiddenContent }">
-              <AppIcon v-if="kind === 'memo' && item.favorite" name="ant-design:star-filled" :size="14" :color="isDark ? '#f6c94c' : '#bd8700'" aria-label="已收藏" />
-              <AppIcon v-if="kind === 'think' && item.isPinned === 1" name="ant-design:pushpin-filled" :size="13" aria-label="已展示到看板" />
               <view v-if="kind === 'think'" class="note-timestamp">
                 <text class="note-date" :class="{ 'secondary-text-dark': isDark }">{{ noteTimestamp(item).slice(0, 10) }}</text>
                 <text class="note-date" :class="{ 'secondary-text-dark': isDark }">{{ noteTimestamp(item).slice(11, 16) }}</text>
@@ -517,7 +522,7 @@ function displayMemoDate(value: string) {
         @keydown.esc.stop="dismissActions" @touchmove.stop.prevent @wheel.stop.prevent>
         <button v-if="kind === 'memo'" hover-class="none" class="note-menu-item" role="button"
           @click="changeFlag(actionsNote, 'favorite')">
-          <AppIcon :name="actionsNote.favorite ? 'ant-design:star-filled' : 'ant-design:star-outlined'" :size="noteMenuIconSize" />
+          <AppIcon :name="actionsNote.favorite ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined'" :size="noteMenuIconSize" />
           <text class="note-menu-label" :class="{ 'note-menu-label-dark': isDark }">{{ actionsNote.favorite ? '取消收藏' : '收藏笔记' }}</text>
         </button>
         <button hover-class="none" class="note-menu-item" role="button" @click="changeFlag(actionsNote, 'hiddenContent')">
@@ -570,6 +575,10 @@ function displayMemoDate(value: string) {
 .notes-grid { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-section; align-items: flex-start; }
 .note-card { width: 100%; min-width: 0; box-sizing: border-box; }
 .notes-column { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: $space-section; }
+.note-edit { position: relative; }
+.note-mark { position: absolute; top: 0; right: 0; height: type-line('body'); justify-content: center; pointer-events: none; }
+// 仅给标题或无标题时的正文留出图标宽度。
+.note-mark-inset { margin-right: 16px + $space-detail; }
 .note-preview { position: relative; overflow: hidden; border-radius: 6px; }
 .note-preview-text { display: flex; flex-direction: column; gap: $space-inline; }
 .note-placeholder { @include skeleton.pulse; }
@@ -644,6 +653,8 @@ function displayMemoDate(value: string) {
 
   overflow: hidden;
 }
+.note-title, .note-content { color: $theme-navigation-light; }
+.note-ink-dark { color: $theme-navigation-dark; }
 .note-content-memo {
 /* #ifndef APP */
 -webkit-line-clamp: 10;

@@ -1,4 +1,5 @@
 const { waitForMotion } = require('./support/motion');
+const spacing = require('../../src/styles/spacing.json');
 const { pullDown } = require('./gestures');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -19,10 +20,11 @@ records[0].monthlyAmount = 1150;
 records[6].name = '模拟学习会员：很长的订阅名称用于检查卡片高度一致';
 records[6].provider = '模拟很长的平台名称用于检查副标题截断与对齐';
 
-async function prepare(page, onLoading, { menuAfterStats = false } = {}) {
+async function prepare(page, onLoading, { menuAfterStats = false, pinned = [] } = {}) {
   let release;
   const gate = onLoading ? new Promise(resolve => { release = resolve; }) : Promise.resolve();
   const state = { members: records.map(row => ({ ...row })), reads: 0, fail: false, writes: [] };
+  for (const index of pinned) state.members[index].isPinned = 1;
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'membership-filter-fixture'));
   const fulfill = (route, data) => route.fulfill({ json: { code: 0, data } });
   await page.route('**/api/auth/secondary-lock/menus', route => fulfill(route, []));
@@ -232,7 +234,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(page.locator('.member-page-active .skeleton-logo')).toHaveCount(4);
       skeleton = await page.locator('.member-page-active .member-card').evaluateAll(cards => cards.map(card => ({ height: card.getBoundingClientRect().height, top: card.getBoundingClientRect().top })));
       await page.screenshot({ path: `artifacts/member-filters/${width}-${theme}-loading.png`, fullPage: true });
-    });
+    }, { pinned: [0, 1, 6] });
     const loaded = await page.locator('.member-page-active .member-card').evaluateAll(cards => cards.map(card => ({ height: card.getBoundingClientRect().height, top: card.getBoundingClientRect().top })));
     for (let i = 0; i < loaded.length; i++) {
       expect(Math.abs(loaded[i].height - skeleton[i].height)).toBeLessThan(1);
@@ -241,6 +243,16 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     for (const included of [false, true]) {
       if (included) await expiredSwitch(page).click();
       await expect(page.locator('.member-page-active .member-card')).toHaveCount(included ? 7 : 4);
+      const pinnedCards = page.locator('.member-page-active .member-card').filter({ has: page.getByRole('img', { name: '已固定到首页' }) });
+      await expect(pinnedCards).toHaveCount(included ? 3 : 2);
+      for (const card of await pinnedCards.all()) {
+        const pin = await card.getByRole('img', { name: '已固定到首页' }).boundingBox();
+        const heading = await card.locator('.card-heading').boundingBox();
+        const status = await card.locator('.member-status').boundingBox();
+        expect(pin.x + pin.width).toBeCloseTo(heading.x + heading.width, 0);
+        expect(pin.y - heading.y).toBeCloseTo(spacing.detail, 0);
+        expect(pin.x - status.x - status.width).toBeGreaterThanOrEqual(spacing.detail);
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
       const switchBox = await expiredSwitch(page).boundingBox();
       const scrollBox = await page.locator('.member-category-scroll').boundingBox();

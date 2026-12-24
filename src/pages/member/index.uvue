@@ -209,15 +209,17 @@ function open(item = null) {
               <view class="member-identity">
                 <text class="member-title" :class="{ 'text-dark': isDark }">{{ item.name }}</text>
                 <view class="member-tags">
-                  <view v-if="item.isPinned === 1" role="img" aria-label="已固定到首页">
-                    <AppIcon name="ant-design:pushpin-filled" :size="16" />
-                  </view>
                   <text class="category-label" :class="{ 'secondary-text-dark': isDark }">{{ categoryLabels[categories.indexOf(item.category)] || '其他' }}</text>
                   <text v-if="!item.providerIconKey && (item.providerName || item.provider) && (item.providerName || item.provider).trim() !== (item.name || '').trim()" class="member-provider" :class="{ 'secondary-text-dark': isDark }">· {{ item.providerName || item.provider }}</text>
                 </view>
               </view>
-              <view class="member-state">
-                <text class="member-status" :class="['member-status-' + item.status, isDark ? 'member-status-' + item.status + '-dark' : '']">{{ statusLabels[statusCodes.indexOf(item.status)] || item.status }}</text>
+              <view class="member-state" :class="{ 'member-state-pinned': item.isPinned === 1 }">
+                <view class="member-status-row">
+                  <text class="member-status" :class="['member-status-' + item.status, isDark ? 'member-status-' + item.status + '-dark' : '']">{{ statusLabels[statusCodes.indexOf(item.status)] || item.status }}</text>
+                  <view v-if="item.isPinned === 1" role="img" aria-label="已固定到首页">
+                    <AppIcon name="ant-design:pushpin-filled" :size="16" />
+                  </view>
+                </view>
                 <text v-if="item.autoRenew === 1" class="member-renew" :class="{ 'secondary-text-dark': isDark }">自动续费</text>
               </view>
             </view>
@@ -310,6 +312,8 @@ function open(item = null) {
 .category-label { flex-shrink: 0; color: #4d5b70; @include type-style('caption'); }
 .member-provider { flex: 1; min-width: 0; color: #4d5b70; @include type-style('caption'); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .member-state { align-items: flex-end; flex-shrink: 0; gap: $space-detail; }
+.member-state-pinned { align-self: flex-start; padding-top: $space-detail; }
+.member-status-row { flex-direction: row; align-items: center; gap: $space-detail; }
 .member-status { @include type-style('badge-strong'); padding: 0 $space-inline; border-radius: 20px; white-space: nowrap; }
 .member-renew { color: #4d5b70; @include type-style('badge'); }
 .member-status-active { color: #18764e; background-color: rgba(42, 157, 111, 0.10); }

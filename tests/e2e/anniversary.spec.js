@@ -3,14 +3,13 @@ const { waitForMotion } = require('./support/motion');
 const spacing = require('../../src/styles/spacing.json');
 const { setup, id } = require('./qa-records-fixtures.js');
 
-// 卡面白底保留原色，编辑预览和选择区在深色模式下提亮图标。
+// 卡面按渐变提亮图标，编辑预览和选择区在深色模式下提亮图标。
 const svg = src => Buffer.from(src.split(',')[1], 'base64').toString();
 const shape = src => svg(src).replace(/#[0-9a-f]{6}/gi, 'currentColor');
 
-async function expectCardIcon(card, previewSrc, theme) {
-  await expect.poll(async () => shape(await card.getAttribute('src'))).toBe(shape(previewSrc));
-  if (theme === 'light') await expect(card).toHaveAttribute('src', previewSrc);
-  else await expect(card).not.toHaveAttribute('src', previewSrc);
+async function expectCardIcon(card, previewSrc, tint) {
+  const expected = svg(previewSrc).replace(/#[0-9a-f]{6}/gi, tint);
+  await expect.poll(async () => svg(await card.getAttribute('src'))).toBe(expected);
 }
 
 for (const width of [390, 768, 1280]) {
@@ -22,10 +21,10 @@ for (const width of [390, 768, 1280]) {
       page.on('pageerror', error => errors.push(error.message));
       const state = await setup(page);
       state.anniversaries = [
-        { id, title: '模拟项目研发中心', targetDate: '2026-09-20', icon: '✈️', color: 'from-pink-400 to-rose-500', remark: '' },
-        { id: '2', title: '模拟工作纪念日长标题完整展示', targetDate: '2021-07-25', icon: '💼', color: 'from-gray-700 to-gray-900', remark: '' },
-        { id: '3', title: '模拟项目', targetDate: '2025-09-23', icon: '🌟', color: 'from-purple-400 to-indigo-500', remark: '模拟备注完整保留' },
-        { id: '4', title: '模拟生日', targetDate: '2000-01-01', icon: '🎂', color: 'from-cyan-400 to-blue-500', remark: '' },
+        { id, title: '模拟项目研发中心', targetDate: '2026-09-20', icon: '✈️', color: 'from-emerald-400 to-teal-500', remark: '', isPinned: 1 },
+        { id: '2', title: '模拟工作纪念日长标题完整展示', targetDate: '2021-07-25', icon: '🏢', color: 'from-cyan-400 to-blue-500', remark: '' },
+        { id: '3', title: '模拟项目', targetDate: '2025-09-23', icon: '🌟', color: 'from-purple-400 to-indigo-500', remark: '模拟备注完整保留，换行时避开更多操作', isPinned: 1 },
+        { id: '4', title: '模拟生日', targetDate: '2000-01-01', icon: '🎂', color: 'from-gray-700 to-gray-900', remark: '' },
       ];
       await page.goto('/#/pages/records/anniversary');
       await page.reload();
@@ -42,8 +41,31 @@ for (const width of [390, 768, 1280]) {
       expect(boxes[0].y).toBe(boxes[1].y);
       expect(boxes[1].x).toBeGreaterThan(boxes[0].x);
       expect(boxes.every(b => b.x >= 0 && b.right <= width)).toBe(true);
-      const flight = cards.filter({ hasText: '模拟项目研发中心' }).locator('.category-icon-image img').first();
-      await expect(flight).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/);
+      const pin = page.getByRole('img', { name: '已固定到首页', exact: true });
+      await expect(pin).toHaveCount(2);
+      for (const card of await cards.all()) {
+        const glyph = card.locator('.anniversary-icon img');
+        await expect(glyph).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/);
+        expect(svg(await glyph.getAttribute('src'))).not.toContain('#ffffff');
+        const bounds = await card.boundingBox();
+        const trigger = await card.getByRole('button', { name: /^更多操作：/ }).boundingBox();
+        expect(trigger.width).toBeGreaterThanOrEqual(spacing.controlMin);
+        expect(trigger.height).toBeGreaterThanOrEqual(spacing.controlMin);
+        expect(trigger.x + trigger.width).toBeCloseTo(bounds.x + bounds.width, 0);
+        expect(trigger.y + trigger.height).toBeCloseTo(bounds.y + bounds.height, 0);
+        for (const field of await card.locator('.event-date, .event-remark').all()) {
+          const text = await field.boundingBox();
+          expect(text.x + text.width + spacing.detail).toBeLessThanOrEqual(trigger.x);
+        }
+        if (await card.locator(pin).count()) {
+          const icon = await card.locator(pin).boundingBox();
+          expect(icon.y - bounds.y).toBeCloseTo(spacing.card, 0);
+          expect(bounds.x + bounds.width - icon.x - icon.width).toBeCloseTo(spacing.card, 0);
+        }
+      }
+      const flight = cards.filter({ hasText: '模拟项目研发中心' }).locator('.anniversary-icon img');
+      const office = cards.filter({ hasText: '模拟工作纪念日' }).locator('.anniversary-icon img');
+      expect(svg(await office.getAttribute('src'))).toContain('#b1d4ff');
       await page.screenshot({ path: info.outputPath('anniversary.png') });
       await more.click();
       await expect(menu).toBeVisible();
@@ -72,7 +94,7 @@ for (const width of [390, 768, 1280]) {
       const preview = container.locator('img');
       const airplaneImage = await airplane.locator('img').getAttribute('src');
       await expect(preview).toHaveAttribute('src', airplaneImage);
-      await expectCardIcon(flight, airplaneImage, theme);
+      await expectCardIcon(flight, airplaneImage, '#94d0ff');
       const birthday = page.getByRole('button', { name: '图标 生日', exact: true });
       await birthday.click();
       await expect(birthday).toHaveAttribute('aria-pressed', 'true');
@@ -82,7 +104,7 @@ for (const width of [390, 768, 1280]) {
       await page.getByRole('button', { name: '保存', exact: true }).click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
       expect(state.writes.at(-1)).toMatchObject({ method: 'PUT', body: { id, icon: '🎂' } });
-      await expectCardIcon(flight, birthdayImage, theme);
+      await expectCardIcon(flight, birthdayImage, '#ffbba6');
       await page.getByRole('button', { name: '新增纪念日', exact: true }).click();
       await expect(page.getByRole('dialog')).toBeVisible();
       await page.getByRole('button', { name: '外观设置', exact: true }).click();
@@ -141,7 +163,9 @@ for (const width of [390, 768, 1280]) for (const theme of ['light', 'dark']) {
     });
     const button = name => page.getByRole('button', { name, exact: true });
     await page.goto('/#/pages/records/anniversary');
-    const tile = page.locator('.event-card .anniversary-plate img');
+    const cardIcon = page.locator('.event-card .anniversary-icon');
+    await expect(cardIcon).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    const tile = cardIcon.locator('img');
     await expect(tile).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/);
     const calendarImage = await tile.getAttribute('src');
     await button('更多操作：纪念日测试').click();
@@ -153,7 +177,7 @@ for (const width of [390, 768, 1280]) for (const theme of ['light', 'dark']) {
     const preview = page.locator('.anniversary-preview img');
     await expect(preview).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/);
     const calendarPreview = await preview.getAttribute('src');
-    await expectCardIcon(tile, calendarPreview, theme);
+    await expectCardIcon(tile, calendarPreview, '#ffbacf');
     await button('全部图标').click();
     const dialog = page.getByRole('dialog', { name: '选择纪念日图标', exact: true });
     await expect(dialog).toBeVisible();
@@ -163,7 +187,7 @@ for (const width of [390, 768, 1280]) for (const theme of ['light', 'dark']) {
     await expect(button('常用')).toContainText('192');
     await expect(button('全部')).toContainText('1512');
     await expect(button('图标 纪念日')).toHaveAttribute('aria-pressed', 'true');
-    await expect(dialog.locator('.picker-preview img')).toHaveAttribute('src', calendarImage);
+    await expectCardIcon(dialog.locator('.picker-preview img'), calendarImage, '#ffc3d5');
     await waitForMotion(page);
     await expect.poll(() => options.locator('img').evaluateAll(images => images.length > 0 && images.every(img => img.naturalWidth > 0))).toBe(true);
     const gridBounds = await page.locator('.picker-grid').boundingBox();
@@ -203,9 +227,9 @@ for (const width of [390, 768, 1280]) for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(writes).toHaveLength(1);
     expect(writes[0]).toMatchObject({ id, title: '同学聚会', type: 'countdown', targetDate: '2026-07-20', remark: '模拟备注', icon: 'ph.address-book', color: 'from-cyan-400 to-blue-500' });
-    await expectCardIcon(tile, chosen, theme);
+    await expectCardIcon(tile, chosen, '#ffc289');
     const savedIcon = await tile.getAttribute('src');
-    expect(svg(savedIcon)).toContain('#d87a23');
+    expect(svg(chosen)).toContain(theme === 'light' ? '#d87a23' : '#ffb534');
     await page.reload();
     await expect(tile).toHaveAttribute('src', savedIcon);
   });

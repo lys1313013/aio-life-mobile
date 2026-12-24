@@ -142,17 +142,9 @@ async function remove(item) {
             <view v-for="(item, index) in sortedRows" :key="item.id" class="event-card ui-pad-card"
               :style="[anniversaryCardStyle(item.color), eventCell(index, sortedRows.length)]">
               <view class="event-card-header">
-                <AnniversaryIcon :icon="item.icon" :size="30" plate />
-                <view class="event-actions">
-                  <view v-if="isPinned(item)" class="pin-status" role="img" aria-label="已固定到首页">
-                    <AppIcon name="ant-design:pushpin-filled" :size="16" />
-                  </view>
-                  <RowActionMenu :label="'更多操作：' + item.title" edit-label="编辑纪念日" delete-label="删除"
-                    :delete-message="'确定删除纪念日“' + item.title + '”？删除后无法恢复。'"
-                    :remove="() => remove(item)" trigger-color="#ffffff"
-                    :extra-label="isPinned(item) ? '取消固定到首页' : '固定到首页'"
-                    :extra-icon="isPinned(item) ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined'"
-                    :disabled="isPinning(item.id)" @extra="togglePin(item)" @edit="open(item)" />
+                <AnniversaryIcon :icon="item.icon" :size="30" :card-color="item.color || anniversaryColors[0]" />
+                <view v-if="isPinned(item)" class="pin-status" role="img" aria-label="已固定到首页">
+                  <AppIcon name="ant-design:pushpin-filled" :size="16" />
                 </view>
               </view>
               <view class="event-count ui-section">
@@ -166,6 +158,14 @@ async function remove(item) {
                 <text class="event-title event-foreground">{{ item.title }}</text>
                 <text class="event-date event-foreground">{{ item.targetDate }}</text>
                 <text v-if="item.remark" class="event-remark event-foreground">{{ item.remark }}</text>
+              </view>
+              <view class="event-actions">
+                <RowActionMenu :label="'更多操作：' + item.title" edit-label="编辑纪念日" delete-label="删除"
+                  :delete-message="'确定删除纪念日“' + item.title + '”？删除后无法恢复。'"
+                  :remove="() => remove(item)" trigger-color="#ffffff"
+                  :extra-label="isPinned(item) ? '取消固定到首页' : '固定到首页'"
+                  :extra-icon="isPinned(item) ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined'"
+                  :disabled="isPinning(item.id)" @extra="togglePin(item)" @edit="open(item)" />
               </view>
             </view>
           </view>
@@ -209,9 +209,9 @@ async function remove(item) {
 }
 .event-placeholder { background-color: $theme-surface-light; }
 .event-placeholder-dark { background-color: $theme-surface-dark; }
-.event-card-header { flex-direction: row; justify-content: space-between; align-items: center; }
-.event-actions { flex-direction: row; align-items: center; margin-right: -$space-fieldLabel; }
-.pin-status { flex-shrink: 0; }
+.event-card-header { flex-direction: row; justify-content: space-between; align-items: center; min-height: $space-controlMin; }
+.pin-status { flex-shrink: 0; align-self: flex-start; }
+.event-actions { position: absolute; right: 0; bottom: 0; }
 .event-count { align-items: center; margin-top: $space-inline; }
 .event-label { @include type-style('caption'); }
 .count-row { flex-direction: row;
@@ -230,7 +230,9 @@ align-items: flex-end;
 @include wrap-long-text;
  @include type-style('title');   }
 .event-date { align-self: flex-start; margin-top: $space-inline; border-radius: 4px; padding: $space-micro $space-detail; background-color: rgba(0,0,0,0.12); @include type-style('caption'); }
-.event-remark { margin-top: $space-inline; @include type-style('caption'); }
+.event-remark { margin-top: $space-inline; @include type-style('caption'); @include wrap-long-text; }
+// 底部文字避开更多操作的完整点击区，标题仍可使用整行。
+.event-date, .event-remark { margin-right: $space-controlMin - $space-card + $space-detail; }
 .event-error { color: #e05252; }
 .event-more, .event-menu-item { @include borderless-button; }
 @media (min-width: 600px) {

@@ -63,9 +63,17 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
         await expect(status).toHaveCount(1);
         await expect(pin).toHaveCount(0);
         await expect(unpin).toHaveCount(0);
+        const goal = page.getByRole('button', { name: '编辑目标：' + records[0].title, exact: true });
+        const footerLayout = () => goal.locator('.goal-dates, .progress-track, .row-menu-trigger').evaluateAll(nodes =>
+          nodes.map(node => node.getBoundingClientRect().toJSON()));
+        const beforeMenu = kind === '目标' ? await footerLayout() : null;
         await first.click();
         await expect(pin).toBeVisible();
         await waitForMotion(page);
+        if (kind === '目标') {
+          expect(beforeMenu).toHaveLength(3);
+          expect(await footerLayout()).toEqual(beforeMenu);
+        }
         await page.screenshot({ path: info.outputPath('menu.png') });
         await pin.click();
         await expect(first).toBeDisabled();

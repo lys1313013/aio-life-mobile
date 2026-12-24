@@ -362,7 +362,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       }
       const items = ['读完第三章，整理书摘。', '周末沿河骑行，提前看看天气，记得带好水壶和车灯。', '记下雨声。', '记录咖啡的萃取过程，比较不同水温下的口感。'.repeat(3), '去图书馆还书。', '明天早点出发。'].map((content, i) => ({
         id: String(i + 1), content, updateTime: '2026-12-01 09:15:00', hiddenContent: i === 1,
-        ...(kind === 'memo' ? { title: ['读书', '模拟长标题需要换行的笔记', '随手记', '手冲咖啡', '备忘', '行程'][i], favorite: i === 1 } : { isPinned: i === 2 ? 1 : 0, remark: '' }),
+        ...(kind === 'memo' ? { title: ['读书', '模拟长标题需要换行的笔记', '随手记', '', '备忘', '行程'][i], favorite: [0, 1, 3].includes(i) } : { isPinned: [1, 2, 3].includes(i) ? 1 : 0, remark: '' }),
       }));
       state.pendingList.resolve(ok({ items, total: items.length }));
       const more = page.getByRole('button', { name: /^更多操作/ }).first();
@@ -370,6 +370,18 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(loading).toHaveCount(0);
       await expect(page.locator('.notes-column')).toHaveCount(columns);
       await waitForMotion(page);
+      const mark = page.getByRole('img', { name: kind === 'memo' ? '已收藏' : '已展示到看板', exact: true });
+      const markedCards = page.locator('.note-card').filter({ has: mark });
+      await expect(markedCards).toHaveCount(3);
+      for (const card of await markedCards.all()) {
+        const bounds = await card.boundingBox();
+        const icon = await card.locator(mark).locator('.category-icon-image').boundingBox();
+        const line = await card.locator('.note-title, .note-content, .note-secondary').first().boundingBox();
+        expect(bounds.x + bounds.width - icon.x - icon.width).toBeCloseTo(spacing.card, 0);
+        expect(icon.y - bounds.y).toBeGreaterThanOrEqual(spacing.card);
+        expect(icon.y - bounds.y).toBeLessThanOrEqual(spacing.card + spacing.detail);
+        expect(icon.x - line.x - line.width).toBeGreaterThanOrEqual(spacing.detail);
+      }
       const box = await stableBox(more);
       expect(box.width).toBeGreaterThanOrEqual(44);
       expect(box.height).toBeGreaterThanOrEqual(44);

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { transform } from 'esbuild';
+import { build, transform } from 'esbuild';
+import { fileURLToPath } from 'node:url';
 
 async function pageHarness(kind) {
   const path = kind === 'goal' ? 'tasks/goals' : 'records/anniversary';
@@ -19,9 +20,11 @@ async function pageHarness(kind) {
   };
   const goalSource = await readFile(new URL('../src/services/goal-progress.ts', import.meta.url), 'utf8');
   const goalRules = await import('data:text/javascript;base64,' + Buffer.from(goalSource).toString('base64'));
-  const colorSource = await readFile(new URL('../src/services/records/anniversary-colors.ts', import.meta.url), 'utf8');
-  const { code: colorCode } = await transform(colorSource, { loader: 'ts', format: 'esm' });
-  const { anniversaryColors } = await import('data:text/javascript;base64,' + Buffer.from(colorCode).toString('base64'));
+  const { outputFiles } = await build({
+    entryPoints: [fileURLToPath(new URL('../src/services/records/anniversary-colors.ts', import.meta.url))],
+    bundle: true, write: false, format: 'esm',
+  });
+  const { anniversaryColors } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
   const pinSource = await readFile(new URL('../src/services/records/record-pin.ts', import.meta.url), 'utf8');
   const pinCode = (await transform(pinSource, { loader: 'ts', format: 'esm' })).code
     .replace(/^import.*\n/gm, '').replace(/export \{[\s\S]*?\};/, '');

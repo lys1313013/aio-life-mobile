@@ -56,7 +56,7 @@ loadAnniversaryGlyphs()
       <MobileButton label="返回编辑" variant="ghost" icon="lucide:arrow-left" @click="emit('close')" />
       <text class="picker-heading" :style="appTextColor()">选择图标</text>
       <view class="picker-preview" :style="anniversaryCardStyle(color)">
-        <AnniversaryIcon :icon="icon" :size="24" plate />
+        <AnniversaryIcon :icon="icon" :size="24" :card-color="color" />
       </view>
     </view>
     <FormField label="搜索全部图标" hide-label placeholder="搜索全部图标，如 生日、旅行、猫"

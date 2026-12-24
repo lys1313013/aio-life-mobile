@@ -516,7 +516,7 @@ function open(item = null) {
                   <AppIcon :name="deviceVisual(item.type).icon" :color="deviceVisual(item.type).color" :size="64" />
                 </view>
               </view>
-              <view v-if="item.isPinned === 1" class="item-pin" :class="{ 'item-pin-dark': isDark }">
+              <view v-if="item.isPinned === 1" class="item-pin">
                 <ItemPreferenceStatus :is-pinned="item.isPinned" />
               </view>
               <button hover-class="none" role="button" class="goods-details ui-gap-sm" aria-label="编辑设备" @click="open(item)">
