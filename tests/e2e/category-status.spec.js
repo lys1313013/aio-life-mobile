@@ -480,3 +480,34 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.locator('.navigation-title:visible')).toHaveText('设备分类');
   });
 }
+
+for (const [width, colorScheme] of [[390, 'light'], [768, 'dark']]) test(`运动分类按分钟计量只更新扩展属性，支持只读预设 ${width}`, async ({ page, apiMock }, info) => {
+  await page.setViewportSize({ width, height: 844 });
+  await page.emulateMedia({ colorScheme });
+  const writes = [];
+  const items = [{ ...exercise[0], isReadonly: 1 }, { ...exercise[1], extraData: '{"keep":7,"measureInMinutes":true}' }];
+  await open(page, apiMock, {
+    'GET /api/userDictData/query': ok({ items, total: items.length }),
+    'PUT /api/userDictData': request => { writes.push(request.postDataJSON()); return ok(true); },
+  });
+  for (const item of items) {
+    const edit = page.getByRole('button', { name: '编辑分类：' + item.dictLabel, exact: true });
+    await edit.click();
+    const dialog = page.getByRole('dialog', { name: '编辑分类' });
+    const minutes = dialog.getByRole('switch', { name: '按分钟计量', exact: true });
+    await expect(minutes).toBeChecked({ checked: !item.isReadonly });
+    await minutes.click();
+    await waitForMotion(page);
+    await page.screenshot({ path: info.outputPath(item.id + '.png') });
+    await dialog.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await edit.click();
+    await expect(minutes).toBeChecked({ checked: !!item.isReadonly });
+    await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+  expect(writes).toEqual([
+    { id: items[0].id, extraData: '{"measureInMinutes":true}' },
+    { id: items[1].id, extraData: '{"keep":7,"measureInMinutes":false}' },
+  ]);
+});

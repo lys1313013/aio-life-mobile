@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import ModalMotion from "../../components/ModalMotion.uvue";
+import ExerciseMinuteSwitch from '../../components/ExerciseMinuteSwitch.uvue';
+import { exerciseMinutePatch, measuresMinutes } from '../../services/exercise-minutes.ts';
 import MobileSwitch from '../../components/MobileSwitch.uvue';
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import { isRequired } from '../../services/form-required.ts';
@@ -59,6 +61,7 @@ import { exportLogs } from './services/export.ts';
 const modalMotion0 = ref<{ close: () => void } | null>(null);
 
 const kind = ref('users');
+const measureInMinutes = ref(false);
 const dictPanel = ref<any>(null), dictDragging = ref(false), dictWorking = ref(false), dictScrollTop = ref(0);
 const spec = computed(() => specs[kind.value]);
 const category = ref<keyof typeof categoryTitles | null>(null);
@@ -301,6 +304,7 @@ function edit(row = null, parentId = '') {
   if (loading.value || busyId.value || dictWorking.value || dictDragging.value || !authorized.value) return;
   if (kind.value === 'user-dict' && row && !row.preset) return;
   original.value = row;
+  measureInMinutes.value = kind.value === 'user-dict' && measuresMinutes(row?.extraData);
   menuAdvanced.value = false;
   form.value = row
     ? { ...row }
@@ -332,8 +336,11 @@ async function save() {
   editorError.value = '';
   const token = session.token;
   try {
-    const payload = kind.value === 'user-dict' ? adminPayload(kind.value, form.value, original.value) : null;
-    await saveAdmin(kind.value, form.value, original.value);
+    const draft = kind.value === 'user-dict' && form.value.dictType === 'exercise_type'
+      ? { ...form.value, ...exerciseMinutePatch(original.value, measureInMinutes.value, 'preset') }
+      : form.value;
+    const payload = kind.value === 'user-dict' ? adminPayload(kind.value, draft, original.value) : null;
+    await saveAdmin(kind.value, draft, original.value);
     if (active && token === session.token) {
       opened.value = false;
       if (kind.value === 'user-dict' && original.value) {
@@ -776,6 +783,8 @@ async function download() {
           :model-value="String(form[field.key] ?? '')"
           :disabled="saving || (kind === 'menus' && protectedMenu(original || form) && ['path', 'visibleClients'].includes(field.key))"
           @update:model-value="form[field.key] = $event" />
+        <ExerciseMinuteSwitch v-if="kind === 'user-dict' && field.key === 'dictLabel' && form.dictType === 'exercise_type'"
+          :checked="measureInMinutes" :disabled="saving" @change="measureInMinutes = $event" />
       </template>
       <CategoryAppearancePicker v-if="kind === 'user-dict'" :dict-type="form.dictType || typeFilter"
         v-model:icon="form.icon" v-model:color="form.color" :disabled="saving" />

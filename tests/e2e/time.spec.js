@@ -1373,6 +1373,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
       exerciseTypes: [
         { id: '9223372036854775806', dictLabel: '俯卧撑', icon: 'svg:push-up' },
         { id: '9223372036854775802', dictLabel: '健腹轮' },
+        { id: '9223372036854775801', dictLabel: '瑜伽', extraData: '{"measureInMinutes":true}' },
         ...Array.from({ length: 9 }, (_, i) => ({ id: String(100 + i), dictLabel: '模拟运动' + i })),
       ],
     });
@@ -1500,13 +1501,38 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await expect(page.locator('.modal-panel[aria-label="编辑运动组"]')).toHaveCount(0);
     await expect(dialog.locator('.exercise-set-tile')).toHaveCount(3);
 
+    await previousMinute(page, '结束时间');
+    await expect(dialog.locator('.compact-duration')).toHaveText('59分');
+    await add.click();
+    await exercisePicker.getByRole('button', { name: '瑜伽', exact: true }).click();
+    const minutes = addEditor.locator('[aria-label="本组数量"] input');
+    await expect(minutes).toHaveValue('59');
+    await addEditor.getByRole('button', { name: '修改运动类型' }).click();
+    await exercisePicker.getByRole('button', { name: '健腹轮', exact: true }).click();
+    await expect(minutes).toHaveValue('10');
+    await addEditor.getByRole('button', { name: '修改运动类型' }).click();
+    await exercisePicker.getByRole('button', { name: '瑜伽', exact: true }).click();
+    await expect(minutes).toHaveValue('59');
+    await minutes.fill('45');
+    await addEditor.getByRole('button', { name: '保存', exact: true }).click();
+    await dialog.getByRole('button', { name: '瑜伽第1组，数量45，编辑' }).click();
+    await expect(countInput).toHaveValue('45');
+    await editor.getByRole('button', { name: '保存', exact: true }).click();
+    await dialog.getByRole('button', { name: '为瑜伽加一组' }).click();
+    await expect(minutes).toHaveValue('59');
+    await addEditor.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(dialog.locator('.compact-duration')).toHaveText('59分');
+
     await dialog.getByRole('button', { name: '保存', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     expect(state.updates[0].exercises).toEqual([
       { ...exercises[0], exerciseTypeId: exercises[2].exerciseTypeId, exerciseCount: 25 },
       exercises[1],
       exercises[2],
+      { exerciseTypeId: '9223372036854775801', exerciseCount: 45 },
+      { exerciseTypeId: '9223372036854775801', exerciseCount: 59 },
     ]);
+    expect(state.updates[0].endMinute).toBe(598);
   });
 }
 

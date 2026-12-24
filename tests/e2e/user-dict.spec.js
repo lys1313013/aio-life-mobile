@@ -321,3 +321,62 @@ test('鼠标长按跨行拖动不误触编辑', async ({ page }) => {
   await expect(page.locator('.user-dict-title').nth(2)).toHaveText('手机');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
+
+test('用户字典管理运动类型可配置按分钟计量，保存并回显公共默认值', async ({ page, apiMock }, info) => {
+  await page.setViewportSize({ width: 440, height: 850 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'exercise-dict-fixture'));
+  const run = { ...fixture(1)[0], dictType: 'exercise_type', dictLabel: '跑步', icon: 'mdi:run', color: '#65b52a', sortOrder: 10, extraData: '{"keep":7}' };
+  const items = [run], writes = [];
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  apiMock({
+    'GET /api/user/info': ok({ id: '1', roles: ['admin'] }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/userDictType/dictTypeEnum': ok([{ label: '运动类型', value: 'exercise_type' }, { label: '设备类型', value: 'device_type' }]),
+    'GET /api/userDictData/admin/query': () => ok({ items, total: items.length }),
+    ['PUT /api/userDictData/admin/' + run.id]: request => {
+      const patch = request.postDataJSON();
+      writes.push(patch);
+      Object.assign(run, patch);
+      return ok(true);
+    },
+    'POST /api/userDictData/admin': request => {
+      const data = request.postDataJSON();
+      writes.push(data);
+      items.push({ ...data, id: '9223372036854775999', preset: true });
+      return ok(true);
+    },
+  });
+  await page.goto('/#/pages/admin/index?kind=user-dict');
+  await ready(page, 1);
+  const edit = page.getByRole('button', { name: /^编辑跑步/ });
+  const dialog = page.getByRole('dialog', { name: '用户字典管理', exact: true });
+  const minutes = dialog.getByRole('switch', { name: '按分钟计量', exact: true });
+  const save = dialog.getByRole('button', { name: '保存', exact: true });
+  await edit.click();
+  await expect(minutes).not.toBeChecked();
+  await minutes.click();
+  await expect(minutes).toBeChecked();
+  await waitForMotion(page);
+  await page.screenshot({ path: info.outputPath('exercise-minutes.png') });
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  expect(writes).toEqual([{ extraData: '{"keep":7,"measureInMinutes":true}' }]);
+  await edit.click();
+  await expect(minutes).toBeChecked();
+  await minutes.click();
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  expect(writes[1]).toEqual({ extraData: '{"keep":7,"measureInMinutes":false}' });
+  await page.getByRole('button', { name: '新增', exact: true }).click();
+  await expect(minutes).not.toBeChecked();
+  await chooseCategory(page, '字典类型', '设备类型');
+  await expect(minutes).toHaveCount(0);
+  await chooseCategory(page, '字典类型', '运动类型');
+  await dialog.getByRole('textbox', { name: '字典名称', exact: true }).fill('瑜伽');
+  await minutes.click();
+  await save.click();
+  await ready(page, 2);
+  expect(writes[2]).toMatchObject({ dictType: 'exercise_type', dictLabel: '瑜伽', extraData: '{"measureInMinutes":true}' });
+});

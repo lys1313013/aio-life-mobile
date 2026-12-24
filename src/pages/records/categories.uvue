@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { backOrRedirect } from '../../services/page-back.ts';
+import { exerciseMinutePatch, measuresMinutes } from '../../services/exercise-minutes.ts';
 import { categoryTitles } from '../../services/category-titles.ts';
 import PagerRows from '../../components/PagerRows.uvue';
 import { readPageTotal, mergePageItems, hasMorePageItems } from '../../services/pagination.ts';
+import ExerciseMinuteSwitch from '../../components/ExerciseMinuteSwitch.uvue';
 import MobileSwitch from '../../components/MobileSwitch.uvue';
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import FormActions from '../../components/FormActions.uvue';
@@ -44,6 +46,8 @@ const modalMotion0 = ref<{ close: () => void } | null>(null);
 
 const type = ref('');
 const title = ref('分类管理');
+const isExerciseType = computed(() => type.value === 'exercise_type');
+const measureInMinutes = ref(false);
 onLoad(options => {
   const key = options?.dictType;
   if (typeof key !== 'string' || !Object.prototype.hasOwnProperty.call(categoryTitles, key)) {
@@ -316,11 +320,12 @@ function openChild(item) {
 }
 function open(item = null, parentId?: string) {
   const list = parentId ? groups.value[parentId].items : rows.value;
-  if (item && (item.isReadonly === 1 || pendingStatus.value[item.id] !== undefined || deleting.value[item.id])) return;
+  if (item && ((item.isReadonly === 1 && !isExerciseType.value) || pendingStatus.value[item.id] !== undefined || deleting.value[item.id])) return;
   dismissRemoval();
   saved.value = false;
   formError.value = '';
   originalCategory = item ? { ...item } : null;
+  measureInMinutes.value = measuresMinutes(item?.extraData);
   form.value = item
     ? { ...item, sortOrder: String(item.sortOrder ?? 0) }
     : {
@@ -363,6 +368,7 @@ async function save() {
   try {
     if (!saved.value) {
       const draft = { ...form.value, sortOrder: sort };
+      if (isExerciseType.value) Object.assign(draft, exerciseMinutePatch(originalCategory, measureInMinutes.value));
       const changes = originalCategory ? categoryChanges(originalCategory, draft) : draft;
       if (originalCategory && Object.keys(changes).length === 1) {
         form.value = null;
@@ -568,7 +574,7 @@ function cannotMove(offset: number) {
           <PagerRows :items="filtered" :batch-size="12">
             <template #default="{ rows: visibleRows }">
               <view v-for="(item, index) in visibleRows" :key="item.id" :id="'category-delete-' + item.id">
-                <CategoryListRow :item="item" :divided="index > 0" :preset="isPreset(item)"
+                <CategoryListRow :item="item" :allow-preferences="isExerciseType" :divided="index > 0" :preset="isPreset(item)"
                   :disabled="moving || !loadedType" :pending="pendingStatus[item.id] !== undefined"
                   :deleting="!!deleting[item.id]" :revealed="revealedId === item.id"
                   @edit="open(item)" @toggle="toggle(item, $event)" @reveal="reveal($event ? item.id : '')" @remove="askRemoval(item, $event)" />
@@ -621,27 +627,31 @@ function cannotMove(offset: number) {
       <ModalMotion>
         <AdaptiveModal ref="modalMotion0" v-if="form" dense :label="form.id ? '编辑分类' : '新增分类'" :busy="formBusy" @close="form = null">
           <view class="ui-field-row category-status-row">
-            <FormField compact stretch :required="isRequired('recordCategory', 'dictLabel')" label="名称" v-model="form.dictLabel" />
+            <FormField compact stretch :required="isRequired('recordCategory', 'dictLabel')" label="名称" :disabled="form.isReadonly === 1" v-model="form.dictLabel" />
             <FormField compact label="启用">
               <MobileSwitch aria-label="启用分类" :checked="form.isEnabled === 1" :disabled="formBusy"
                 @change="form.isEnabled = $event.detail.value ? 1 : 0" />
             </FormField>
           </view>
-          <CategoryAppearancePicker :dict-type="form.dictType || type" v-model:icon="form.icon" v-model:color="form.color" :disabled="formBusy" />
-          <FormField label="分类标识" v-model="form.dictValue" />
-          <view class="ui-field-row category-status-row">
-            <FormField compact stretch label="排序" input-type="number" v-model="form.sortOrder" />
-            <MobileButton v-if="form.id" label="上移分类" icon="ant-design:arrow-up-outlined" variant="ghost"
-              :disabled="cannotMove(-1)" @click="move(form.id, -1)" />
-            <MobileButton v-if="form.id" label="下移分类" icon="ant-design:arrow-down-outlined" variant="ghost"
-              :disabled="cannotMove(1)" @click="move(form.id, 1)" />
-          </view>
-          <FormField label="备注" kind="textarea" textarea-size="compact" v-model="form.remark" />
+          <ExerciseMinuteSwitch v-if="isExerciseType" :checked="measureInMinutes" :disabled="formBusy"
+            @change="measureInMinutes = $event" />
+          <template v-if="form.isReadonly !== 1">
+            <CategoryAppearancePicker :dict-type="form.dictType || type" v-model:icon="form.icon" v-model:color="form.color" :disabled="formBusy" />
+            <FormField label="分类标识" v-model="form.dictValue" />
+            <view class="ui-field-row category-status-row">
+              <FormField compact stretch label="排序" input-type="number" v-model="form.sortOrder" />
+              <MobileButton v-if="form.id" label="上移分类" icon="ant-design:arrow-up-outlined" variant="ghost"
+                :disabled="cannotMove(-1)" @click="move(form.id, -1)" />
+              <MobileButton v-if="form.id" label="下移分类" icon="ant-design:arrow-down-outlined" variant="ghost"
+                :disabled="cannotMove(1)" @click="move(form.id, 1)" />
+            </view>
+            <FormField label="备注" kind="textarea" textarea-size="compact" v-model="form.remark" />
+          </template>
           <text v-if="formError" class="error ui-section ui-type-body" role="alert">{{ formError }}</text>
           <template #footer>
             <FormActions>
               <template #secondary>
-                <ConfirmAction v-if="form.id && !hierarchical && !isPreset(form)" label="删除"
+                <ConfirmAction v-if="form.id && form.isReadonly !== 1 && !hierarchical && !isPreset(form)" label="删除"
                   :message="removalMessage(originalCategory)" :trigger-disabled="saving || moving || saved" :action="removeFromEditor" />
               </template>
               <MobileButton label="取消" variant="quiet" :disabled="formBusy" @click="modalMotion0?.close()" />

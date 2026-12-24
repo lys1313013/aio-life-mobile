@@ -1,0 +1,30 @@
+<script setup lang="ts">
+import MobileButton from './MobileButton.uvue';
+import MobileSwitch from './MobileSwitch.uvue';
+import { themePalette } from '../services/theme.ts';
+
+defineProps<{ checked: boolean; disabled?: boolean }>();
+const emit = defineEmits(['change']);
+function explainMinutes() {
+  uni.showModal({ title: '按分钟计量', content: '在时迹中添加这项运动时，数量默认填入时迹的总分钟数，可修改。', showCancel: false });
+}
+</script>
+
+<template>
+  <view class="ui-field-row exercise-minutes">
+    <text class="ui-type-body" :style="{ color: themePalette().navigationColor }">按分钟计量</text>
+    <MobileButton label="按分钟计量说明" icon="ant-design:question-circle-outlined" variant="quiet" @click="explainMinutes" />
+    <view class="switch-control">
+      <MobileSwitch aria-label="按分钟计量" :checked="checked" :disabled="disabled"
+        @change="emit('change', $event.detail.value)" />
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../styles/spacing.scss';
+@use '../styles/typography' as *;
+@include type-utilities('body');
+.exercise-minutes { align-items: center; }
+.switch-control { margin-left: auto; }
+</style>

@@ -71,6 +71,9 @@ export function adminPayload(kind, form, original = null) {
       if (original && result[key] === original[key]) delete result[key]
     }
   }
+  if (kind === 'user-dict' && form.dictType === 'exercise_type' && form.extraData !== original?.extraData && form.extraData !== undefined) {
+    result.extraData = form.extraData
+  }
   if (kind === 'user-dict' && !original && form.parentId) result.parentId = form.parentId
   if (kind === 'user-dict' && original && !original.preset) throw Error('只能编辑基础值')
   return result

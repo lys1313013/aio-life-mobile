@@ -16,6 +16,7 @@ import ConfirmAction from './ConfirmAction.uvue'
 import FormActions from './FormActions.uvue'
 import FormField from './FormField.uvue'
 import DictTypePicker from './DictTypePicker.uvue'
+import { measuresMinutes } from '../services/exercise-minutes.ts'
 import { getExerciseTypes, type ExerciseType } from '../services/exercise-types.ts'
 import TimeEndPicker from './TimeEndPicker.uvue'
 import CategoryIcon from './CategoryIcon.uvue'
@@ -192,6 +193,7 @@ const selectedExerciseTypeId = ref('')
 const editingExerciseIndex = ref<number | null>(null)
 const exerciseTypeDraft = ref('')
 const exerciseCountDraft = ref('')
+let exerciseCountEdited = false
 const exerciseEditError = ref('')
 watch([exerciseTypeDraft, exerciseCountDraft], () => { exerciseEditError.value = '' })
 const exerciseGroups = computed<ExerciseGroup[]>(() => {
@@ -567,17 +569,31 @@ function selectExercise(typeId: string) {
     openExerciseEditor(-1, typeId)
   } else {
     exerciseTypeDraft.value = typeId
+    if (editingExerciseIndex.value === -1 && !exerciseCountEdited) {
+      exerciseCountDraft.value = defaultExerciseCount(typeId)
+    }
   }
+}
+function defaultExerciseCount(typeId: string) {
+  if (measuresMinutes(exerciseType(typeId)?.extraData)) {
+    const { startMinute, endMinute } = form.value
+    const { min, max } = endBounds(freeRanges.value, startMinute)
+    return endMinute >= min && endMinute <= max ? String(recordMinutes(form.value)) : ''
+  }
+  const matching = (form.value.exercises || []).filter((entry) => entry.exerciseTypeId === typeId)
+  const previous = matching[matching.length - 1]
+  return previous?.exerciseCount == null ? '' : String(previous.exerciseCount)
+}
+function inputExerciseCount(event) {
+  exerciseCountEdited = true
+  exerciseCountDraft.value = String(event.detail.value)
 }
 function openExerciseEditor(index: number, typeId = '') {
   if (saving.value || deleting.value) return
   const item = index >= 0 ? form.value.exercises?.[index] : null
   exerciseTypeDraft.value = item?.exerciseTypeId || typeId
-  const matching = (form.value.exercises || []).filter((entry) => entry.exerciseTypeId === typeId)
-  const previous = matching[matching.length - 1]
-  exerciseCountDraft.value = item?.exerciseCount == null
-    ? previous?.exerciseCount == null ? '' : String(previous.exerciseCount)
-    : String(item.exerciseCount)
+  exerciseCountEdited = false
+  exerciseCountDraft.value = item ? String(item.exerciseCount ?? '') : defaultExerciseCount(typeId)
   exerciseEditError.value = ''
   editingExerciseIndex.value = index
 }
@@ -918,7 +934,7 @@ function closeSelection() {
             </view>
             <button hover-class="none" role="button" class="exercise-set-tile exercise-set-add" :class="themeClass('exercise-set-tile')"
               :aria-label="'为' + exerciseName(activeExerciseGroup.typeId) + '加一组'"
-              :disabled="saving || deleting" @click="openExerciseEditor(-1, activeExerciseGroup.typeId)">
+              :disabled="saving || deleting || exerciseLoading" @click="openExerciseEditor(-1, activeExerciseGroup.typeId)">
               <AppIcon name="ant-design:plus-outlined" :size="18" color="#4e7ee3" />
             </button>
           </view>
@@ -1041,7 +1057,7 @@ function closeSelection() {
           @focus="exerciseCountInput.focus" @blur="exerciseCountInput.blur"
           :value="exerciseCountDraft" type="number" class="exercise-edit-field exercise-edit-count" :class="[themeClass('exercise-edit-field'), themeClass('exercise-edit-count')]"
           aria-label="本组数量" placeholder="数量" :placeholder-class="'time-editor-placeholder ' + themeClass('time-editor-placeholder')"
-          @input="exerciseCountDraft = String($event.detail.value)" />
+          @input="inputExerciseCount" />
       </FormField>
       <text v-if="exerciseEditError" class="error-text" role="alert" :class="themeClass('error-text')">{{ exerciseEditError }}</text>
     </view>

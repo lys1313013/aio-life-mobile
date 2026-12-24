@@ -10,6 +10,7 @@ import spacing from '../../../styles/spacing.json'
 
 const props = defineProps<{
   item: UserDictDataVO
+  allowPreferences?: boolean
   divided: boolean
   preset: boolean
   disabled: boolean
@@ -18,9 +19,9 @@ const props = defineProps<{
   revealed: boolean
 }>()
 const emit = defineEmits(['edit', 'toggle', 'reveal', 'remove'])
-const readonly = computed(() => props.item.isReadonly === 1)
+const readonly = computed(() => props.item.isReadonly === 1 && !props.allowPreferences)
 const locked = computed(() => props.disabled || props.pending || props.deleting)
-const canReveal = computed(() => !locked.value && !readonly.value && (!props.preset || props.item.isEnabled === 1))
+const canReveal = computed(() => !locked.value && props.item.isReadonly !== 1 && (!props.preset || props.item.isEnabled === 1))
 const tint = computed(() => {
   const color = props.item.color || ''
   return /^#[\da-f]{6}$/i.test(color) ? color + (isDark.value ? '29' : '19') : themePalette().backgroundColor

@@ -3,6 +3,7 @@ import { request } from './api.ts'
 export interface ExerciseType {
   id: string
   dictLabel: string
+  extraData?: string | null
   isEnabled?: number
   icon?: string
   color?: string
