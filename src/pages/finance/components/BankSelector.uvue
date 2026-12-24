@@ -74,7 +74,7 @@ function close() {
       </button>
     </view>
     <view v-if="open" class="bank-results" :class="themeClass('bank-results')">
-      <scroll-view :key="keyword" class="bank-results-scroll" :style="{ height: Math.min(Math.max(matches.length, 1), 5) * spacing.controlMin + 'px' }" scroll-y :show-scrollbar="false"
+      <scroll-view :key="keyword" class="bank-results-scroll" :style="{ height: Math.min(Math.max(matches.length, 1), 5) * spacing.controlMin + 'px' }" scroll-y enhanced :show-scrollbar="false"
         @scrolltolower="visibleCount = Math.min(visibleCount + 40, matches.length)">
         <button hover-class="none" v-for="bank in visibleBanks" :key="bank.id" class="bank-option" role="button"
           :aria-label="'选择' + bank.name" :aria-disabled="disabled || (bank.isEnabled === 0 && String(bank.id) !== originalBankId)" :disabled="disabled || (bank.isEnabled === 0 && String(bank.id) !== originalBankId)"

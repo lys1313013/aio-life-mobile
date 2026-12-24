@@ -198,7 +198,7 @@ async function remove() {
 </script>
 
 <template>
-  <RecordEditPage hide-scrollbar :title="id ? '编辑支出' : '新增支出'" :editing="!!id" :ready="!!draft"
+  <RecordEditPage :title="id ? '编辑支出' : '新增支出'" :editing="!!id" :ready="!!draft"
     :loading="loading" :error="loadError" :form-error="formError" skeleton-label="正在加载支出表单"
     :skeleton="['pair', 'pair', 'pair', 'field', 'textarea', 'field']" @back="cancel" @retry="load">
     <template v-if="draft">

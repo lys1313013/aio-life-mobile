@@ -496,16 +496,18 @@ async function removeSelected() {
 </script>
 <template>
   <MobilePage reserve-for-floating-action :refreshing="refreshing" @refresh="refresh" @reachbottom="loadMore">
-    <PageHeader :title="expense ? '支出' : '收入'" back :actions-min-width="expense ? spacing.controlMin * 2 + spacing.inline : spacing.controlMin" @back="uni.navigateBack()">
-      <template #actions>
-        <view class="ledger-toolbar ui-row">
-          <MobileButton navigation v-if="expense" label="导入账单" icon="lucide:import" variant="ghost"
-            @click="pushPage({ url: '/pages/finance/import' })" />
-          <FilterTrigger navigation :label="expense ? '筛选支出' : '筛选收入'" :open="showFilters" :active="activeFilterCount > 0"
-            :description="activeFilterCount + ' 项条件'" :disabled="mutationBusy" @click="openFilters" />
-        </view>
-      </template>
-    </PageHeader>
+    <template #header>
+      <PageHeader :title="expense ? '支出' : '收入'" back :actions-min-width="expense ? spacing.controlMin * 2 + spacing.inline : spacing.controlMin" @back="uni.navigateBack()">
+        <template #actions>
+          <view class="ledger-toolbar ui-row">
+            <MobileButton navigation v-if="expense" label="导入账单" icon="lucide:import" variant="ghost"
+              @click="pushPage({ url: '/pages/finance/import' })" />
+            <FilterTrigger navigation :label="expense ? '筛选支出' : '筛选收入'" :open="showFilters" :active="activeFilterCount > 0"
+              :description="activeFilterCount + ' 项条件'" :disabled="mutationBusy" @click="openFilters" />
+          </view>
+        </template>
+      </PageHeader>
+    </template>
     <view class="body ui-page-body" :class="themeClass('body')">
       <view class="statistics-panel">
         <PageState skeleton="overview" :loading="statisticsBusy" :has-content="statisticsLoaded"

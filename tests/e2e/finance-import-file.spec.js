@@ -1,3 +1,4 @@
+const { expectPhoneConfirmation } = require('./support/confirmation');
 const { selectOption } = require('./support/select-option');
 const { test, expect } = require('./support/test');
 const { readFileSync } = require('node:fs');
@@ -95,6 +96,7 @@ async function expectStaticProvider(page, name) {
 async function requestCancel(page) {
   await button(page, '返回').click();
   const confirm = dialog(page, '取消导入');
+  if (page.viewportSize().width === 390) await expectPhoneConfirmation(confirm);
   await expect(confirm.getByText('是否取消导入？', { exact: true })).toBeVisible();
   await expect(confirm.getByRole('button')).toHaveText(['取消', '确定']);
   await expect(confirm).toContainText('将返回文件选择页，本次修改不会保留。');
@@ -217,7 +219,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await stats.click();
     await expect(button(page, '返回明细')).toHaveText('明细');
     await expect(page.getByRole('figure', { name: '月度支出', exact: true })).toBeVisible();
-    await expect(page.locator('.aio-chart-renderer')).toHaveAttribute('aria-busy', 'false');
+    for (const name of ['原交易分类', '月度支出']) {
+      await expect(page.getByRole('figure', { name, exact: true }).locator('.aio-chart-renderer')).toHaveAttribute('aria-busy', 'false');
+    }
     await expect(button(page, '查看交通出行明细')).toContainText('18 笔');
     await expect(button(page, '查看餐饮美食明细')).toContainText('¥717.80');
     await shot('statistics');

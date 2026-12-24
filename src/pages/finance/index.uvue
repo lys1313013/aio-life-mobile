@@ -239,14 +239,16 @@ const categoryGroups = computed(() => [
       load();
     "
   >
-    <PageHeader title="财务概览" back :content-min-width="80" :actions-min-width="spacing.controlMin * 2 + spacing.inline" compact-actions @back="uni.navigateBack()">
-      <template #actions>
-        <view class="finance-actions">
-          <MobileButton label="收入" variant="quiet" @click="navigate('income')" />
-          <MobileButton label="支出" variant="quiet" @click="navigate('expense')" />
-        </view>
-      </template>
-    </PageHeader>
+    <template #header>
+      <PageHeader title="财务概览" back :content-min-width="80" :actions-min-width="spacing.controlMin * 2 + spacing.inline" compact-actions @back="uni.navigateBack()">
+        <template #actions>
+          <view class="finance-actions">
+            <MobileButton label="收入" variant="quiet" @click="navigate('income')" />
+            <MobileButton label="支出" variant="quiet" @click="navigate('expense')" />
+          </view>
+        </template>
+      </PageHeader>
+    </template>
     <view class="body ui-page-body" :class="themeClass('body')">
       <PageState
         skeleton="overview"

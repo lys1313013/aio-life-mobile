@@ -186,9 +186,11 @@ function switchSort(event: { detail: { value: number | string } }) {
 }
 </script>
 <template>
-  <MobilePage hide-scrollbar :refreshing="refreshing" :scroll-locked="!!draft" :refresh-disabled="!!routeError || saving" @refresh="refresh" @reachbottom="loadMore">
-    <view class="ui-page-body" role="region" :aria-label="title + '明细'">
+  <MobilePage :refreshing="refreshing" :scroll-locked="!!draft" :refresh-disabled="!!routeError || saving" @refresh="refresh" @reachbottom="loadMore">
+    <template #header>
       <PageHeader :title="title + '明细'" back @back="back" />
+    </template>
+    <view class="ui-page-body" role="region" :aria-label="title + '明细'">
       <text v-if="routeError" class="details-error" role="alert">{{ routeError }}</text>
       <template v-else>
         <view v-if="kind === 'finance'" class="details-tabs" role="group" aria-label="明细类型"><button hover-class="none" v-for="item in [{ key: 'income', label: '收入' }, { key: 'expense', label: '支出' }]" :key="item.key" role="button" class="details-tab" :class="{ 'details-tab-active': displayedKind === item.key, 'details-tab-active-dark': isDark && displayedKind === item.key }" :aria-label="item.label + '明细'" :aria-pressed="displayedKind === item.key" :aria-busy="state.loading && detailKind === item.key" @click="switchKind(item.key)"><text class="details-tab-label" :class="{ 'details-text-dark': isDark }">{{ item.label }}</text></button></view>

@@ -15,12 +15,14 @@ const year = String(new Date().getFullYear());
 </script>
 <template>
   <MobilePage refresh-disabled>
-    <PageHeader :title="title" back :actions-min-width="kind === 'expense' ? spacing.controlMin * 2 + spacing.inline : spacing.controlMin" @back="uni.navigateBack()">
-      <template #actions><view class="pending-toolbar ui-row">
-        <MobileButton navigation v-if="kind === 'expense'" label="导入账单" icon="lucide:import" variant="ghost" disabled />
-        <FilterTrigger navigation :label="'筛选' + title" disabled />
-      </view></template>
-    </PageHeader>
+    <template #header>
+      <PageHeader :title="title" back :actions-min-width="kind === 'expense' ? spacing.controlMin * 2 + spacing.inline : spacing.controlMin" @back="uni.navigateBack()">
+        <template #actions><view class="pending-toolbar ui-row">
+          <MobileButton navigation v-if="kind === 'expense'" label="导入账单" icon="lucide:import" variant="ghost" disabled />
+          <FilterTrigger navigation :label="'筛选' + title" disabled />
+        </view></template>
+      </PageHeader>
+    </template>
     <view class="ui-page-body ledger-pending" role="status" :aria-label="'正在加载' + title">
       <view class="ui-section">
         <LedgerOverviewSkeleton :kind="kind" :year="year" :years="[year]" disabled />

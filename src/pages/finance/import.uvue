@@ -15,7 +15,7 @@ import FilterTrigger from '../../components/FilterTrigger.uvue';
 import BatchSelectionButton from '../../components/BatchSelectionButton.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
-import ConfirmationFooter from '../../components/ConfirmationFooter.uvue';
+import ConfirmationDialog from '../../components/ConfirmationDialog.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import ModalMotion from '../../components/ModalMotion.uvue';
@@ -451,16 +451,10 @@ async function submit() {
       <WeixinModalBackGuard v-if="!showSource" :busy="submitting" @close="interceptBack" />
       <!-- #endif -->
       <ModalMotion>
-        <AdaptiveModal v-if="cancelOpen" dense flush-footer label="取消导入" :anchor="cancelAnchor" :max-width="300"
-          @close="cancelOpen = false">
-          <view class="ui-gap-xs">
-            <text class="heading" :class="themeClass('ink')">是否取消导入？</text>
-            <text class="detail" :class="themeClass('detail')">将返回文件选择页，本次修改不会保留。</text>
-          </view>
-          <template #footer>
-            <ConfirmationFooter @cancel="cancelOpen = false" @confirm="cancelImport" />
-          </template>
-        </AdaptiveModal>
+        <ConfirmationDialog v-if="cancelOpen" label="取消导入" message="是否取消导入？"
+          wide-layout="compact" :wide-anchor="cancelAnchor" @cancel="cancelOpen = false" @confirm="cancelImport">
+          <text class="detail" :class="themeClass('detail')">将返回文件选择页，本次修改不会保留。</text>
+        </ConfirmationDialog>
       </ModalMotion>
       <ModalMotion>
         <DictTypePicker v-if="choosingType" label="默认类型" :types="typeOptions" :selected-id="defaultTypeId"

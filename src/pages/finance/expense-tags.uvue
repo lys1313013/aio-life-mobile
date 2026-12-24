@@ -161,7 +161,7 @@ async function remove(tag: UserTag) {
 </script>
 
 <template>
-  <RecordEditPage :title="draft ? (original ? '编辑标签' : '新增标签') : '标签管理'" show-title hide-scrollbar
+  <RecordEditPage :title="draft ? (original ? '编辑标签' : '新增标签') : '标签管理'" show-title
     :ready="ready" :loading="loading" :error="loadError" :form-error="error" @retry="load" @back="back">
     <template #headerActions>
       <MobileButton prevent-repeat v-if="!draft && ready" navigation label="新增标签" icon="lucide:plus" variant="ghost" @click="edit()" />

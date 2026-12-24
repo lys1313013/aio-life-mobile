@@ -27,6 +27,8 @@ test('三千家银行搜索、触底追加、停用、自定义及保存失败�
   const input = dialog.getByRole('searchbox', { name: '银行', exact: true });
   await input.click();
   await expect(dialog.locator('.bank-option')).toHaveCount(40);
+  await expect(dialog.locator('.mobile-page-scroll .uni-scroll-view[style]').first()).toHaveCSS('scrollbar-width', 'none');
+  await expect(dialog.locator('.bank-results-scroll .uni-scroll-view[style]')).toHaveCSS('scrollbar-width', 'none');
   await dialog.locator('.bank-results-scroll').hover();
   await page.mouse.wheel(0, 2200);
   await expect(dialog.locator('.bank-option')).toHaveCount(80);

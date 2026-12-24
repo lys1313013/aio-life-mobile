@@ -798,7 +798,6 @@ async function removeTag(value: any) {
 <template>
   <MobilePage
     :content-max-width="windowWidth"
-    hide-scrollbar
     :refreshing="refreshing"
     :scroll-locked="stackTracking || !!orderDragging"
     :scroll-top="orderScrollTop" :drag-scrolling="!!orderDragging"
@@ -808,22 +807,26 @@ async function removeTag(value: any) {
       refreshing = true;
       load();
     "
-    ><PageHeader title="" :content-max-width="windowWidth" back @back="back">
-      <view class="header-heading">
-        <text class="header-title" :class="themeClass('header-title')">{{ menuTitle || '银行卡' }}</text>
-      </view>
-      <view class="header-actions ui-row">
-        <button hover-class="none" class="header-action" role="button" :aria-label="viewMode === 'stack' ? '切换为平铺视图' : '切换为堆叠视图'" @click="toggleView">
-          <AppIcon navigation :name="viewMode === 'stack' ? 'lucide:layout-grid' : 'lucide:wallet'" />
-        </button>
-        <button hover-class="none" class="header-action" role="button" aria-label="管理标签" @click="editTag()">
-          <AppIcon navigation name="lucide:tags" />
-        </button>
-        <button hover-class="none" class="header-action" role="button" aria-label="新增银行卡" @click="edit()">
-          <AppIcon navigation name="lucide:plus" />
-        </button>
-      </view>
-    </PageHeader><view class="body ui-page-body" :class="themeClass('body')">
+  >
+    <template #header>
+      <PageHeader title="" :content-max-width="windowWidth" back @back="back">
+        <view class="header-heading">
+          <text class="header-title" :class="themeClass('header-title')">{{ menuTitle || '银行卡' }}</text>
+        </view>
+        <view class="header-actions ui-row">
+          <button hover-class="none" class="header-action" role="button" :aria-label="viewMode === 'stack' ? '切换为平铺视图' : '切换为堆叠视图'" @click="toggleView">
+            <AppIcon navigation :name="viewMode === 'stack' ? 'lucide:layout-grid' : 'lucide:wallet'" />
+          </button>
+          <button hover-class="none" class="header-action" role="button" aria-label="管理标签" @click="editTag()">
+            <AppIcon navigation name="lucide:tags" />
+          </button>
+          <button hover-class="none" class="header-action" role="button" aria-label="新增银行卡" @click="edit()">
+            <AppIcon navigation name="lucide:plus" />
+          </button>
+        </view>
+      </PageHeader>
+    </template>
+    <view class="body ui-page-body" :class="themeClass('body')">
       <CategoryTabs class="card-type-switch"
         :items="cardTypeTabs" :current="cardTypes.indexOf(activeCardType)" :progress="tabProgress" variant="underline"
         label="银行卡类型" id-prefix="bank-card-type" @change="switchCardType(cardTypes[$event])" />

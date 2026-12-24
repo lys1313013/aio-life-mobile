@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
+const { waitForMotion } = require('./support/motion');
 const { setup } = require('./qa-domains-fixtures');
 
 // H5 回归视口几何与滚动行为；微信 root-portal 还需编译及真机验证。
@@ -21,23 +22,26 @@ for (const kind of ['expense', 'income']) {
       await page.goto(`/#/pages/finance/${kind}`);
       await expect(page.locator('.ledger-row')).toHaveCount(rows.length);
       const edit = page.locator('.ledger-body').nth(12);
-      // 将列表中部账目滚入视口，保持非零滚动位置打开编辑。
-      await page.mouse.move(width / 2, height / 2);
-      await page.mouse.wheel(0, 360);
-      await edit.scrollIntoViewIfNeeded();
-      // 图表自身也包含 scroll-view，读取页面内实际可滚动的容器，不能取最后一个嵌套图表。
+      // 等待转场快照停止拦截指针，否则点击重试会在测量后再次滚动账目。
+      await waitForMotion(page);
       const scroll = page.locator('.mobile-page-scroll');
+      await scroll.hover();
+      await page.mouse.wheel(0, 360);
+      // 先确认页面收到了滚轮，再将列表中部账目滚入视口。
       await expect.poll(() => scroll.evaluate(root => {
         const pageScroll = Array.from(root.querySelectorAll('.uni-scroll-view'))
           .find(element => element.scrollHeight > element.clientHeight);
         return pageScroll?.scrollTop ?? 0;
       })).toBeGreaterThan(0);
+      await edit.scrollIntoViewIfNeeded();
+      await expect(edit).toBeInViewport({ ratio: 1 });
       const original = await stableBox(edit);
       await edit.click();
       if (kind === 'expense') {
         const editor = page.getByRole('region', { name: '编辑支出', exact: true });
         await expect(page).toHaveURL(/pages\/finance\/expense-edit\?id=1012$/);
         await expect(editor).toBeVisible();
+        await waitForMotion(page);
         await expect(page.getByRole('dialog')).toHaveCount(0);
         const save = editor.getByRole('button', { name: '保存', exact: true });
         const before = await stableBox(save);
@@ -49,12 +53,16 @@ for (const kind of ['expense', 'income']) {
         expect((await stableBox(save)).y).toBeCloseTo(before.y, 0);
         await page.screenshot({ path: `artifacts/modal-position/${kind}-${width}-${theme}.png` });
         await editor.getByRole('button', { name: '取消', exact: true }).click();
+        await expect(page).toHaveURL(/pages\/finance\/expense$/);
+        await waitForMotion(page);
         await expect(edit).toBeInViewport();
         expect((await stableBox(edit)).y).toBeCloseTo(original.y, 0);
         await edit.click();
         await editor.getByRole('button', { name: '返回', exact: true }).click();
         await expect(page).toHaveURL(/pages\/finance\/expense$/);
+        await waitForMotion(page);
         await expect(edit).toBeInViewport();
+        expect((await stableBox(edit)).y).toBeCloseTo(original.y, 0);
         expect(errors).toEqual([]);
         return;
       }
