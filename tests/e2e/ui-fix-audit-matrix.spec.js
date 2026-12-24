@@ -197,7 +197,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     if (item[0] === 'anniversary') {
       await page.getByRole('button', { name: /^更多操作：/ }).first().click();
       await audit.shot('row-menu');
-      await page.getByRole('button', { name: '编辑纪念日', exact: true }).click();
+      await page.getByRole('button', { name: '编辑', exact: true }).click();
       await audit.panel('edit'); await dismissAll(page);
     }
     if (item[0] === 'todo') {

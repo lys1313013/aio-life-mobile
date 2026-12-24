@@ -1,3 +1,4 @@
+const { expectPlainConfirmation } = require('./support/confirmation');
 const { waitForMotion } = require('./support/motion');
 const { test, expect } = require('./support/test');
 const fs = require('node:fs');
@@ -107,6 +108,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       expect(Math.abs(loadingTitle.y - loadedTitle.y)).toBeLessThanOrEqual(1);
       await page.screenshot({ path: path.join(dir, `editor-${width}-${theme}.png`) });
       const scroll = page.locator('.note-scroll .uni-scroll-view[style]');
+      await expect(scroll).toHaveCSS('scrollbar-width', 'auto');
       await scroll.hover(); await page.mouse.wheel(0, 650);
       await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeGreaterThan(100);
       await expect(page.getByRole('button', { name: '更多操作', exact: true })).toBeVisible();
@@ -140,7 +142,13 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await page.getByRole('button', { name: '返回', exact: true }).click();
       const exit = page.getByRole('dialog', { name: '保存这次修改', exact: true });
       await expect(exit).toBeVisible();
+      await expect(exit.getByRole('button')).toHaveText(['不保存', '继续编辑', '保存']);
+      if (width === 390) {
+        await expectPlainConfirmation(exit);
+        await page.screenshot({ path: path.join(dir, `exit-${width}-${theme}.png`) });
+      }
       await exit.getByRole('button', { name: '继续编辑', exact: true }).click();
+      await expect(exit).toHaveCount(0);
       fixture.state.failure = true;
       await page.getByRole('button', { name: '保存', exact: true }).click();
       await expect(page.getByRole('alert')).toContainText('模拟保存失败');

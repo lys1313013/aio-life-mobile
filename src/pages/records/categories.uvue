@@ -537,7 +537,7 @@ function cannotMove(offset: number) {
 }
 </script>
 <template>
-  <MobilePage hide-scrollbar :reserve-for-floating-action="groupedLayout" :refreshing="refreshing"
+  <MobilePage :reserve-for-floating-action="groupedLayout" :refreshing="refreshing"
     @refresh="refresh" @reachbottom="loadMore()" @scroll="dismissRemoval" @click="dismissRemoval" @keydown.esc="dismissRemoval">
     <template #header>
       <PageHeader :title="title" local-title back :actions-min-width="spacing.controlMin * (groupedLayout ? 1 : 2)"
@@ -610,6 +610,7 @@ function cannotMove(offset: number) {
     </view>
     <template #fixed>
       <ConfirmAction v-if="removal" :key="removal.item.id" :anchor="removal.anchor"
+        :danger="!isPreset(removal.item)"
         :label="(isPreset(removal.item) ? '停用' : '删除') + removal.item.dictLabel"
         :message="removalMessage(removal.item)"
         :action="removal.confirm" @close="dismissRemoval" />

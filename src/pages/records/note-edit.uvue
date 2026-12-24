@@ -6,6 +6,9 @@ import PageHeader from '../../components/PageHeader.uvue';
 import PageState from '../../components/PageState.uvue';
 import NoteSkeleton from './NoteSkeleton.uvue';
 import FormActions from '../../components/FormActions.uvue';
+import ConfirmationDialog from '../../components/ConfirmationDialog.uvue';
+import ModalMotion from '../../components/ModalMotion.uvue';
+import { isPhoneLayout } from '../../services/mobile-ui.ts';
 import MobileButton from '../../components/MobileButton.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
@@ -28,6 +31,7 @@ const form = ref({ title: '', content: '', favorite: false, hiddenContent: false
 const savedText = ref('');
 const ready = ref(false), loading = ref(false), saving = ref(false), flagLoading = ref(''), removing = ref(false);
 const loadError = ref(''), error = ref(''), menuOpen = ref(false), exitOpen = ref(false);
+const phoneExit = computed(() => exitOpen.value && isPhoneLayout(uni.getWindowInfo()));
 const menuLeft = ref(spacing.page), menuTop = ref(spacing.controlMin);
 const viewportWidth = ref(uni.getWindowInfo().windowWidth);
 const menuWidth = computed(() => Math.min(280, viewportWidth.value - spacing.page * 2));
@@ -88,13 +92,13 @@ async function leave() {
 function back() {
   if (saving.value || !!flagLoading.value || removing.value) return;
   menuOpen.value = false;
-  if (dirty.value) { exitOpen.value = true; void positionPanel(); }
+  if (dirty.value) { exitOpen.value = true; if (!phoneExit.value) void positionPanel(); }
   else leave();
 }
 function interceptBack() {
   if (allowLeave.value) return false;
   if (menuOpen.value) { menuOpen.value = false; return true; }
-  if (exitOpen.value) { exitOpen.value = false; return true; }
+  if (exitOpen.value) { if (!busy.value) exitOpen.value = false; return true; }
   back(); return true;
 }
 onBackPress(interceptBack);
@@ -160,7 +164,7 @@ async function positionPanel() {
   }).exec();
 }
 function more() { if (!busy.value) { menuOpen.value = !menuOpen.value; if (menuOpen.value) void positionPanel(); } }
-useWindowResize(() => { viewportWidth.value = uni.getWindowInfo().windowWidth; if (menuOpen.value || exitOpen.value) void positionPanel(); });
+useWindowResize(() => { viewportWidth.value = uni.getWindowInfo().windowWidth; if (menuOpen.value || (exitOpen.value && !phoneExit.value)) void positionPanel(); });
 async function syncLabels() {
   // #ifdef WEB
   await nextTick();
@@ -178,7 +182,7 @@ watch(() => session.token, () => {
 function beforeUnload(event) {
   if (dirty.value && !allowLeave.value) { event.preventDefault(); event.returnValue = ''; }
 }
-function escape(event) { if (event.key === 'Escape') { menuOpen.value = false; exitOpen.value = false; } }
+function escape(event) { if (event.key === 'Escape' && !busy.value) { menuOpen.value = false; exitOpen.value = false; } }
 // #endif
 onMounted(() => {
   // #ifdef WEB
@@ -209,7 +213,7 @@ onUnmounted(() => {
         </view>
       </template>
     </PageHeader>
-    <scroll-view class="note-scroll" direction="vertical" :scroll-y="true" :scroll-with-animation="false" @scroll="menuOpen = false">
+    <scroll-view class="note-scroll" direction="vertical" :scroll-y="true" enhanced :show-scrollbar="true" :scroll-with-animation="false" @scroll="menuOpen = false">
       <view class="ui-page-inset">
         <PageState :loading="loading || (!ready && !loadError)" :error="loadError" :has-content="ready" @retry="load">
           <template #loading><NoteSkeleton /></template>
@@ -219,21 +223,32 @@ onUnmounted(() => {
               <text v-if="!form.title.trim()" class="note-title-placeholder" :class="{ 'note-muted-dark': isDark }" aria-hidden="true">标题</text>
             </view>
             <view class="note-meta"><text class="note-meta-text">{{ meta }}</text><text v-if="meta" class="note-meta-text">·</text><text class="note-meta-text">{{ count }}字</text><AppIcon v-if="form.hiddenContent" name="ant-design:eye-invisible-outlined" :size="14" aria-label="列表正文已隐藏" color="#8b8f99" /></view>
-            <view v-if="error" class="note-error" role="alert"><text class="note-error-text">{{ error }}</text></view>
+            <view v-if="error && !exitOpen" class="note-error" role="alert"><text class="note-error-text">{{ error }}</text></view>
             <MobileButton v-if="created" label="返回笔记列表" variant="ghost" @click="leave" />
             <textarea v-model="form.content" class="note-content" :class="{ 'note-input-dark': isDark }" aria-label="内容" placeholder="记下你的想法…" :maxlength="-1" auto-height :disabled="saving || removing || created" :cursor-spacing="spacing.controlMin" :show-confirm-bar="false" />
           </view>
         </PageState>
       </view>
     </scroll-view>
-    <view v-if="menuOpen || exitOpen" class="note-menu-shade" @click="menuOpen = false; exitOpen = false" />
+    <view v-if="menuOpen || (exitOpen && !phoneExit)" class="note-menu-shade" @click="menuOpen = false; exitOpen = false" />
     <view v-if="menuOpen" class="note-menu" :class="{ 'note-panel-dark': isDark }" :style="{ left: menuLeft + 'px', top: menuTop + 'px', width: menuWidth + 'px' }" role="group" aria-label="笔记更多操作">
       <button hover-class="none" class="note-menu-item" role="button" :aria-label="form.hiddenContent ? '在列表中显示正文' : '在列表中隐藏正文'" :disabled="busy" @click="changeFlag('hiddenContent')"><LoadingIndicator v-if="flagLoading === 'hiddenContent'" ring compact label="正在保存显隐" /><AppIcon v-else :name="form.hiddenContent ? 'ant-design:eye-outlined' : 'ant-design:eye-invisible-outlined'" /><text class="note-menu-label" :class="{ 'note-text-dark': isDark }">{{ form.hiddenContent ? '在列表中显示正文' : '在列表中隐藏正文' }}</text></button>
       <ConfirmAction v-if="id" label="删除笔记" message="删除这篇笔记？删除后无法恢复。" :action="remove">
         <template #default="{ open }"><button hover-class="none" class="note-menu-item" role="button" aria-label="删除笔记" :disabled="busy" @click="open"><AppIcon name="ant-design:delete-outlined" color="#e05260" /><text class="note-menu-label note-danger">删除笔记</text></button></template>
       </ConfirmAction>
     </view>
-    <view v-if="exitOpen" class="note-exit" :class="{ 'note-panel-dark': isDark }" :style="{ left: menuLeft + 'px', top: menuTop + 'px', width: exitWidth + 'px' }" role="dialog" aria-label="保存这次修改">
+    <ModalMotion>
+      <ConfirmationDialog v-if="phoneExit" label="保存这次修改" message="保存这次修改？" :busy="busy" :error="error" @cancel="exitOpen = false">
+        <template #actions>
+          <FormActions>
+            <template #secondary><MobileButton label="不保存" variant="ghost" :disabled="busy" @click="leave" /></template>
+            <MobileButton label="继续编辑" variant="ghost" :disabled="busy" @click="exitOpen = false" />
+            <MobileButton prevent-repeat label="保存" variant="contrast" :loading="saving" :disabled="!!flagLoading || removing" @click="save(true)" />
+          </FormActions>
+        </template>
+      </ConfirmationDialog>
+    </ModalMotion>
+    <view v-if="exitOpen && !phoneExit" class="note-exit" :class="{ 'note-panel-dark': isDark }" :style="{ left: menuLeft + 'px', top: menuTop + 'px', width: exitWidth + 'px' }" role="dialog" aria-label="保存这次修改">
       <text class="note-exit-title" :class="{ 'note-text-dark': isDark }">保存这次修改？</text>
       <text v-if="error" class="note-error-text" role="alert">{{ error }}</text>
       <FormActions><template #secondary><MobileButton label="不保存" variant="ghost" compact :disabled="busy" @click="leave" /></template><MobileButton label="继续编辑" variant="ghost" compact :disabled="busy" @click="exitOpen = false" /><MobileButton prevent-repeat label="保存" compact :loading="saving" :disabled="!!flagLoading || removing" @click="save(true)" /></FormActions>

@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test');
+const { expectRowActions } = require('./support/row-action-menu');
 const ok = data => ({ json: { code: 0, message: null, data } });
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`API Key 编辑备注、创建复制与删除 ${width} ${theme}`, async ({ page, apiMock, context }, info) => {
@@ -42,6 +43,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('button', { name: '删除 API Key', exact: true })).toHaveCount(0);
     await menu.click();
     await expect(menu).toHaveAttribute('aria-expanded', 'true');
+    const actions = page.getByRole('group', { name: '更多操作：模拟 MCP 客户端', exact: true });
+    await expectRowActions(actions, ['修改备注', '删除 API Key']);
     await page.screenshot({ path: info.outputPath('more.png'), fullPage: true });
     await page.getByRole('button', { name: '修改备注', exact: true }).click();
     await expect(menu).toHaveAttribute('aria-expanded', 'false');

@@ -7,7 +7,7 @@ import { useWindowResize } from '../../services/window-resize.ts'
 useWindowResize(resizeNotes)
 import ThoughtForm from '../../components/ThoughtForm.uvue';
 import { missingRequired } from '../../services/form-required.ts';
-import { computed, getCurrentInstance, nextTick, onUnmounted, ref } from 'vue';
+import { computed, onUnmounted, ref } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
@@ -15,6 +15,7 @@ import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
+import RowActionMenu from '../../components/RowActionMenu.uvue';
 import PageState from '../../components/PageState.uvue';
 import LoadMore from '../../components/LoadMore.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
@@ -24,12 +25,7 @@ import { navigationLayout, readNavigationCapsule } from '../../services/navigati
 import spacing from '../../styles/spacing.json';
 import typography from '../../styles/typography.json';
 import { fetchNotes, saveNote, deleteNote, fetchNoteById, notesPageSize } from './services/notes.ts';
-// #ifdef MP-WEIXIN
-import WeixinModalBackGuard from '../../components/WeixinModalBackGuard.uvue';
-// #endif
 const modalMotion0 = ref<{ close: () => void } | null>(null);
-const instance = getCurrentInstance();
-const noteMenuIconSize = 18;
 
 const kind = ref('think'),
   title = computed(() => (kind.value === 'think' ? '闪念' : '笔记'));
@@ -46,16 +42,11 @@ const rows = ref<any[]>([]),
 type NoteFlag = 'favorite' | 'hiddenContent' | 'isPinned';
 type NoteChange = { key: NoteFlag; value: boolean | number };
 const pendingChanges = ref<Record<string, NoteChange>>({});
-const actionsId = ref('');
-const actionsPosition = ref({ left: 0, top: 0, width: 0 });
 const deletingIds = ref<string[]>([]);
-const deleting = computed(() => deletingIds.value.includes(actionsId.value));
-let actionsRequest = 0;
-let pressedNoteId = '';
+const longPress = ref<{ id: string; x?: number; y?: number } | null>(null);
 let listRevision = 0;
 let pageToRefill = 0;
 const viewport = ref(uni.getWindowInfo());
-const actionsNote = computed(() => rows.value.find((item) => item.id === actionsId.value));
 const noteColumnCount = computed(() => kind.value === 'memo' && viewport.value.windowWidth >= 1000 ? 3 : 2);
 // 各行宽度为百分比，按列循环取样，重试时保持相同轮廓。
 const skeletonColumns = computed(() => {
@@ -115,7 +106,6 @@ const noteColumns = computed(() => {
 });
 function resizeNotes() {
   viewport.value = uni.getWindowInfo();
-  if (!deleting.value) closeActions();
 }
 
 const created = ref(false);
@@ -124,7 +114,7 @@ const form = ref<any>(null),
   formError = ref('');
 const scope = createRecordScope((clearData) => {
   form.value = null;
-  closeActions();
+  longPress.value = null;
   if (clearData) {
     rows.value = [];
     total.value = null;
@@ -149,7 +139,6 @@ onShow(() => refreshOnShow());
 onUnmounted(() => {
   alive = false;
   generation++;
-  actionsRequest++;
 });
 const moreError = ref('');
 function submitSearch() {
@@ -180,7 +169,6 @@ async function load(refresh = false, more = false) {
     if (alive && current === generation) {
       const nextTotal = readPageTotal(data.total);
       rows.value = mergePageItems(more ? rows.value : [], data.items);
-      if (actionsId.value && !actionsNote.value) closeActions();
       pageEnded.value = !data.items.length;
       total.value = nextTotal;
       page.value = nextPage;
@@ -280,73 +268,36 @@ async function save() {
 function rowBusy(id: string) {
   return !!pendingChanges.value[id] || deletingIds.value.includes(id);
 }
-function closeActions() {
-  actionsRequest++;
-  actionsId.value = '';
-  pressedNoteId = '';
-}
-function dismissActions() {
-  if (deleting.value) return;
-  const id = actionsId.value;
-  closeActions();
-  // #ifdef WEB
-  if (id) instance?.proxy?.$el?.querySelector?.('#note-more-' + id)?.focus({ preventScroll: true });
-  // #endif
-}
-type MenuAnchor = { left: number; right: number; top: number; bottom: number };
-function placeActions(id: string, anchor: MenuAnchor, alignRight: boolean, keyboard = false) {
-  if (rowBusy(id)) return;
-  const info = uni.getWindowInfo();
-  const inset = spacing.overlayInline;
-  const minLeft = (info.safeAreaInsets?.left || 0) + inset;
-  const maxRight = info.windowWidth - (info.safeAreaInsets?.right || 0) - inset;
-  const width = Math.min(spacing.controlMin * 4, maxRight - minLeft);
-  const height = spacing.controlMin * 4 + spacing.detail * 4 + spacing.hairline;
-  const minTop = (info.safeAreaInsets?.top || 0) + spacing.inline;
-  const maxBottom = info.windowHeight - (info.safeAreaInsets?.bottom || 0) - spacing.inline;
-  const below = anchor.bottom + spacing.detail;
-  const above = anchor.top - spacing.detail - height;
-  const top = below + height <= maxBottom || maxBottom - below >= anchor.top - minTop ? below : above;
-  actionsPosition.value = {
-    left: Math.max(minLeft, Math.min(alignRight ? anchor.right - width : anchor.left - spacing.inline, maxRight - width)),
-    top: Math.max(minTop, Math.min(top, maxBottom - height)),
-    width,
-  };
-  actionsId.value = id;
-  // #ifdef WEB
-  if (keyboard) void nextTick(() => {
-    if (actionsId.value === id) instance?.proxy?.$el?.querySelector?.('.note-actions')?.focus({ preventScroll: true });
+function noteActions(item) {
+  const actions = [];
+  if (kind.value === 'memo') {
+    actions.push({
+      key: 'favorite', label: item.favorite ? '取消收藏' : '收藏笔记',
+      icon: item.favorite ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined',
+    });
+  }
+  actions.push({
+    key: 'hiddenContent', label: item.hiddenContent ? '显示内容' : '隐藏内容',
+    icon: item.hiddenContent ? 'ant-design:eye-outlined' : 'ant-design:eye-invisible-outlined',
   });
-  // #endif
-}
-function showActions(item, keyboard = false) {
-  if (rowBusy(item.id)) return;
-  const request = ++actionsRequest;
-  uni.createSelectorQuery().in(instance?.proxy).select('#note-more-' + item.id).boundingClientRect(rect => {
-    if (alive && request === actionsRequest && rect && !Array.isArray(rect)) placeActions(item.id, rect, true, keyboard);
-  }).exec();
+  return actions;
 }
 function holdCard(item, event) {
-  pressedNoteId = item.id;
+  if (rowBusy(item.id)) return;
   const touch = event.touches?.[0] || event.changedTouches?.[0];
-  const x = touch?.clientX;
-  const y = touch?.clientY;
-  if (!Number.isFinite(x) || !Number.isFinite(y)) {
-    showActions(item);
-    return;
-  }
-  actionsRequest++;
-  placeActions(item.id, { left: x, right: x, top: y, bottom: y }, false);
+  longPress.value = Number.isFinite(touch?.clientX) && Number.isFinite(touch?.clientY)
+    ? { id: item.id, x: touch.clientX, y: touch.clientY }
+    : { id: item.id };
 }
 function releaseCard(item, event) {
   // #ifdef WEB
   // H5 会按松手时的位置补派 click，此时遮罩已出现在卡片上方。
-  if (pressedNoteId === item.id) event.preventDefault();
+  if (longPress.value?.id === item.id) event.preventDefault();
   // #endif
 }
 function tapCard(item) {
   // 有的平台会在长按结束后继续派发 click，下一次 touchstart 才是新手势。
-  if (pressedNoteId === item.id || actionsId.value) return;
+  if (longPress.value?.id === item.id) return;
   open(item);
 }
 async function changeFlag(item, key: NoteFlag) {
@@ -354,7 +305,6 @@ async function changeFlag(item, key: NoteFlag) {
   if (rowBusy(id)) return;
   const value = key === 'isPinned' ? (item.isPinned === 1 ? 0 : 1) : !item[key];
   pendingChanges.value[id] = { key, value };
-  closeActions();
   try {
     const result = await scope.wait(saveNote(kind.value, { id, [key]: value }));
     if (result !== true) throw Error('操作失败，请重试');
@@ -382,7 +332,6 @@ async function remove(item) {
       // 删除后下一条记录会前移，先补齐受影响的页尾才能继续翻页。
       pageToRefill = Math.min(page.value, Math.floor(rows.value.length / notesPageSize) + 1);
     }
-    if (actionsId.value === id) closeActions();
     listRevision++;
   } finally {
     deletingIds.value = deletingIds.value.filter(current => current !== id);
@@ -399,10 +348,12 @@ function displayMemoDate(value: string) {
 }
 </script>
 <template>
-  <MobilePage reserve-for-floating-action :refreshing="refreshing" @refresh="load(true)" @reachbottom="loadMore"
-    ><view class="notes-page ui-page-body" :class="{ 'notes-page-dark': isDark }">
+  <MobilePage :show-scrollbar="kind === 'memo'" reserve-for-floating-action :refreshing="refreshing" @refresh="load(true)" @reachbottom="loadMore">
+    <template #header>
       <PageSearch v-model="searchDraft" :title="title" :label="'搜索' + title" back manual :active="!!keyword" :loading="loading"
         @search="submitSearch" @dismiss="searchDraft = keyword" @back="uni.navigateBack()" />
+    </template>
+    <view class="notes-page ui-page-body" :class="{ 'notes-page-dark': isDark }">
       <PageState
         :loading="loading && !loadingMore"
         :has-content="rows.length > 0 || pageEnded"
@@ -448,7 +399,7 @@ function displayMemoDate(value: string) {
           :key="item.id"
           class="note-card ui-card"
           :class="{ 'note-card-dark': isDark }"
-          @touchstart="pressedNoteId = ''" @longpress="holdCard(item, $event)" @touchend="releaseCard(item, $event)" @click="tapCard(item)"
+          @touchstart="longPress = null" @longpress="holdCard(item, $event)" @touchend="releaseCard(item, $event)" @click="tapCard(item)"
         >
           <view class="note-edit" role="button"
             :aria-label="'编辑' + title + (!item.hiddenContent && item.title ? '：' + item.title : '')"
@@ -470,7 +421,7 @@ function displayMemoDate(value: string) {
               <view v-if="kind === 'memo' && item.hiddenContent" class="note-frost" :class="{ 'note-frost-dark': isDark }" />
             </view>
             <view v-if="kind === 'memo' ? item.favorite : item.isPinned === 1" class="note-mark" role="img"
-              :aria-label="kind === 'memo' ? '已收藏' : '已展示到看板'">
+              :aria-label="kind === 'memo' ? '已收藏' : '已固定到首页'">
               <AppIcon name="ant-design:pushpin-filled" :size="16" />
             </view>
             <view class="note-footer ui-row" :class="{ 'note-footer-hidden': item.hiddenContent }">
@@ -486,13 +437,12 @@ function displayMemoDate(value: string) {
               :aria-disabled="rowBusy(item.id)" @click.stop="changeFlag(item, 'hiddenContent')">
               <AppIcon name="ant-design:eye-outlined" :size="16" :color="isDark ? '#a4a8b3' : '#686d77'" />
             </button>
-            <button :id="'note-more-' + item.id" hover-class="none" class="note-control" role="button"
-              :aria-label="'更多操作' + (!item.hiddenContent && item.title ? '：' + item.title : '')"
-              :aria-expanded="actionsId === item.id" :aria-disabled="rowBusy(item.id)" :aria-busy="rowBusy(item.id)"
-              :tabindex="rowBusy(item.id) ? -1 : 0" aria-haspopup="dialog" @click.stop="showActions(item)"
-              @keydown.enter.stop.prevent="showActions(item, true)" @keydown.space.stop.prevent="showActions(item, true)">
-              <AppIcon name="lucide:ellipsis" :size="20" :color="isDark ? '#a4a8b3' : '#686d77'" />
-            </button>
+            <RowActionMenu :label="'更多操作' + (!item.hiddenContent && item.title ? '：' + item.title : '')"
+              :dialog-label="title + '更多操作'" :press-anchor="longPress?.id === item.id ? longPress : null"
+              :actions="noteActions(item)" @action="changeFlag(item, $event)"
+              delete-label="删除" :confirm-label="'删除' + title" :delete-message="'删除这条' + title + '？删除后无法恢复。'"
+              :remove="() => remove(item)" :disabled="rowBusy(item.id)"
+              :pinnable="kind === 'think'" :pinned="item.isPinned === 1" @pin="changeFlag(item, 'isPinned')" />
           </view>
         </view></view></view>
       </PageState>
@@ -510,53 +460,10 @@ function displayMemoDate(value: string) {
       </AdaptiveModal></ModalMotion> </view>
     <template #fixed>
       <FloatingActionButton :label="'新增' + title" @click="open()" />
-      <!-- #ifdef MP-WEIXIN -->
-      <root-portal v-if="actionsNote" :enable="true">
-        <WeixinModalBackGuard :busy="!!deleting" @close="dismissActions" />
-      <!-- #endif -->
-      <view v-if="actionsNote" class="note-actions-backdrop" aria-hidden="true"
-        @click="dismissActions" @touchmove.stop.prevent @wheel.stop.prevent />
-      <view v-if="actionsNote" class="note-actions" :class="{ 'note-actions-dark': isDark }" role="dialog"
-        :aria-label="title + '更多操作'" aria-modal="true" tabindex="-1"
-        :style="{ left: actionsPosition.left + 'px', top: actionsPosition.top + 'px', width: actionsPosition.width + 'px' }"
-        @keydown.esc.stop="dismissActions" @touchmove.stop.prevent @wheel.stop.prevent>
-        <button v-if="kind === 'memo'" hover-class="none" class="note-menu-item" role="button"
-          @click="changeFlag(actionsNote, 'favorite')">
-          <AppIcon :name="actionsNote.favorite ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined'" :size="noteMenuIconSize" />
-          <text class="note-menu-label" :class="{ 'note-menu-label-dark': isDark }">{{ actionsNote.favorite ? '取消收藏' : '收藏笔记' }}</text>
-        </button>
-        <button hover-class="none" class="note-menu-item" role="button" @click="changeFlag(actionsNote, 'hiddenContent')">
-          <AppIcon :name="actionsNote.hiddenContent ? 'ant-design:eye-outlined' : 'ant-design:eye-invisible-outlined'" :size="noteMenuIconSize" />
-          <text class="note-menu-label" :class="{ 'note-menu-label-dark': isDark }">{{ actionsNote.hiddenContent ? '显示内容' : '隐藏内容' }}</text>
-        </button>
-        <button v-if="kind === 'think'" hover-class="none" class="note-menu-item" role="button" @click="changeFlag(actionsNote, 'isPinned')">
-          <AppIcon :name="actionsNote.isPinned === 1 ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined'" :size="noteMenuIconSize" />
-          <text class="note-menu-label" :class="{ 'note-menu-label-dark': isDark }">{{ actionsNote.isPinned === 1 ? '取消看板展示' : '展示到看板' }}</text>
-        </button>
-        <ConfirmAction :label="'删除' + title" :message="'删除这条' + title + '？删除后无法恢复。'"
-          :action="() => remove(actionsNote)">
-          <template #default="{ open, busy }">
-            <button hover-class="none" class="note-menu-item" role="button" :disabled="busy" @click="open">
-              <AppIcon name="ant-design:delete-outlined" :size="noteMenuIconSize" color="#e05260" />
-              <text class="note-menu-label note-menu-danger">删除</text>
-            </button>
-          </template>
-        </ConfirmAction>
-        <view class="note-menu-divider" :class="{ 'note-menu-divider-dark': isDark }" aria-hidden="true" />
-        <MobileButton label="取消" variant="ghost" :disabled="!!deleting"
-          :style="{ justifyContent: 'flex-start', paddingLeft: (spacing.inline * 2 + noteMenuIconSize) + 'px' }"
-          @click="dismissActions">
-          <text class="note-menu-label note-menu-cancel-label" :class="{ 'secondary-text-dark': isDark }">取消</text>
-        </MobileButton>
-      </view>
-      <!-- #ifdef MP-WEIXIN -->
-      </root-portal>
-      <!-- #endif -->
     </template>
   </MobilePage>
 </template>
 <style scoped lang="scss">
-@use 'sass:color';
 @use '../../styles/skeleton';
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
@@ -668,7 +575,7 @@ function displayMemoDate(value: string) {
 .note-timestamp { display: flex; flex: 1; flex-direction: row; flex-wrap: wrap; gap: $space-detail; min-width: 0; }
 .note-date { color: $text-secondary-light; @include type-style('badge'); }
 .note-controls { position: absolute; right: 0; bottom: 0; display: flex; flex-direction: row; }
-.note-control, .note-menu-item {
+.note-control {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -679,35 +586,12 @@ function displayMemoDate(value: string) {
   @include borderless-button;
 }
 .note-control { justify-content: center; width: $space-controlMin; padding: 0; }
-.note-actions-backdrop { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 1000; }
-.note-actions {
-  position: fixed;
-  z-index: 1001;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-  padding: $space-detail;
-  border-radius: 12px;
-  background-color: $theme-overlay-light;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
-}
-.note-actions-dark {
-  background-color: color.mix(#fff, $theme-overlay-dark, 5%);
-  box-shadow: 0 $space-detail $space-modal rgba(0, 0, 0, 0.48);
-}
-.note-menu-item { width: 100%; justify-content: flex-start; gap: $space-inline; padding: 0 $space-inline; }
-.note-menu-divider { height: $space-hairline; margin: $space-detail $space-inline; background-color: $theme-skeleton-light; }
-.note-menu-divider-dark { background-color: $theme-skeleton-dark; }
-.note-menu-label { color: #27272a; @include type-style('body'); }
-.note-menu-label-dark { color: #eeeeef; }
-.note-menu-cancel-label { color: $text-secondary-light; }
-.note-menu-danger { color: #e05260; }
 .note-title {
 @include wrap-long-text;
  }
 /* #ifdef WEB || MP-WEIXIN */
 .note-edit { user-select: none; -webkit-touch-callout: none; }
-.note-edit:focus-visible, .note-control:focus-visible, .note-menu-item:focus-visible {
+.note-edit:focus-visible, .note-control:focus-visible {
   outline: 2px solid #417ce8;
   outline-offset: 2px;
 }

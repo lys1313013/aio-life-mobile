@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test');
+const { expectRowActions } = require('./support/row-action-menu');
 const { waitForMotion } = require('./support/motion');
 const spacing = require('../../src/styles/spacing.json');
 const { setup, id } = require('./qa-records-fixtures.js');
@@ -33,7 +34,7 @@ for (const width of [390, 768, 1280]) {
       const menu = page.getByRole('group', { name: '更多操作：模拟项目研发中心', exact: true });
       const remove = menu.getByRole('button', { name: '删除', exact: true });
       await expect(cards).toHaveCount(4);
-      await expect(page.getByRole('button', { name: '编辑纪念日', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: '编辑', exact: true })).toHaveCount(0);
       await expect(remove).toHaveCount(0);
       const boxes = await cards.evaluateAll(nodes => nodes.map(n => {
         const r = n.getBoundingClientRect(); return { x: r.x, y: r.y, right: r.right };
@@ -69,9 +70,10 @@ for (const width of [390, 768, 1280]) {
       await page.screenshot({ path: info.outputPath('anniversary.png') });
       await more.click();
       await expect(menu).toBeVisible();
+      await expectRowActions(menu, ['编辑', '删除', '取消固定到首页']);
       await page.screenshot({ path: info.outputPath('action-menu.png') });
-      await page.getByRole('button', { name: '编辑纪念日', exact: true }).click();
-      await expect(page.getByRole('dialog')).toBeVisible();
+      await menu.getByRole('button', { name: '编辑', exact: true }).click();
+      await expect(page.getByRole('dialog', { name: '编辑纪念日', exact: true })).toBeVisible();
       const container = page.locator('.anniversary-preview');
       await expect(container).toHaveCSS('background-image', 'none');
       await expect(container).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -169,7 +171,7 @@ for (const width of [390, 768, 1280]) for (const theme of ['light', 'dark']) {
     await expect(tile).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/);
     const calendarImage = await tile.getAttribute('src');
     await button('更多操作：纪念日测试').click();
-    await button('编辑纪念日').click();
+    await button('编辑').click();
     const title = page.getByRole('textbox', { name: '标题', exact: true });
     await title.fill('同学聚会');
     await button('外观设置').click();

@@ -160,12 +160,11 @@ async function remove(item) {
                 <text v-if="item.remark" class="event-remark event-foreground">{{ item.remark }}</text>
               </view>
               <view class="event-actions">
-                <RowActionMenu :label="'更多操作：' + item.title" edit-label="编辑纪念日" delete-label="删除"
+                <RowActionMenu :label="'更多操作：' + item.title" edit-label="编辑" delete-label="删除"
                   :delete-message="'确定删除纪念日“' + item.title + '”？删除后无法恢复。'"
                   :remove="() => remove(item)" trigger-color="#ffffff"
-                  :extra-label="isPinned(item) ? '取消固定到首页' : '固定到首页'"
-                  :extra-icon="isPinned(item) ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined'"
-                  :disabled="isPinning(item.id)" @extra="togglePin(item)" @edit="open(item)" />
+                  pinnable :pinned="isPinned(item)" @pin="togglePin(item)"
+                  :disabled="isPinning(item.id)" @edit="open(item)" />
               </view>
             </view>
           </view>

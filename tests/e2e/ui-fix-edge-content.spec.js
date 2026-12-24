@@ -39,7 +39,7 @@ for (const width of [390, 1440]) for (const theme of ['light', 'dark']) {
     state.anniversaries = [{ id: '9223372036854775807', title: '模拟非预设图标纪念日', targetDate: '2026-10-01', icon: '🦊', color: 'from-purple-400 to-indigo-500', note: '模拟备注' }];
     await page.goto('/#/pages/records/anniversary');
     await page.getByRole('button', { name: '更多操作：模拟非预设图标纪念日', exact: true }).click();
-    await page.getByRole('button', { name: '编辑纪念日', exact: true }).click();
+    await page.getByRole('button', { name: '编辑', exact: true }).click();
     await page.getByRole('button', { name: '外观设置', exact: true }).click();
     await expect(page.locator('.emoji-choice')).toHaveCount(10);
     await expect(page.locator('.emoji-choice[aria-pressed="true"]')).toHaveCount(0);
@@ -57,7 +57,7 @@ for (const width of [390, 1440]) for (const theme of ['light', 'dark']) {
     state.anniversaries[0].icon = '🎉';
     await page.reload();
     await page.getByRole('button', { name: '更多操作：模拟非预设图标纪念日', exact: true }).click();
-    await page.getByRole('button', { name: '编辑纪念日', exact: true }).click();
+    await page.getByRole('button', { name: '编辑', exact: true }).click();
     await page.getByRole('button', { name: '外观设置', exact: true }).click();
     const preview = page.locator('.anniversary-preview img');
     await expect(preview).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/);

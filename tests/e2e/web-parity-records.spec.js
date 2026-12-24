@@ -20,7 +20,7 @@ for(const width of [390,768,1440])for(const dark of [false,true])for(const entry
   const prefix=`${dir}/${entry.menuId}-${width}-${dark?'dark':'light'}`;
   await page.screenshot({path:prefix+'-page.png'});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  if(entry.menuId==='anniversary') {await page.getByRole('button',{name:/更多操作/}).first().click();await page.getByRole('button',{name:'编辑纪念日',exact:true}).click();}
+  if(entry.menuId==='anniversary') {await page.getByRole('button',{name:/更多操作/}).first().click();await page.getByRole('button',{name:'编辑',exact:true}).click();}
   else if(entry.menuId==='milestones') await page.getByRole('button',{name:/^编辑里程碑：/}).first().click();
   else await page.getByRole('button',{name:new RegExp('^编辑'+entry.title+'：')}).first().click();
   const standalone = entry.menuId === 'honor' || entry.menuId === 'activity';

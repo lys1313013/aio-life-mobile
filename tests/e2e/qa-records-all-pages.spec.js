@@ -76,9 +76,10 @@ for(const [key,path,title,destination] of cases)for(const [width,theme] of [[390
  const labels=await page.locator('[role=button][aria-label]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')).filter(x=>x&&/^(新增|添加任务|编辑|删除|撤销|提交反馈|反馈详情|任务详情|豆瓣.*导入)/.test(x)));
  for(const label of [...new Set(labels)]){
    if (key === 'anniversary' && label === '新增纪念日' && await anniversaryMenu.isVisible()) {
-     await anniversaryMenu.getByRole('button', { name: '取消', exact: true }).click();
+     await anniversaryMenu.getByRole('button', { name: '编辑', exact: true }).press('Escape');
+     await expect(anniversaryMenu).toHaveCount(0);
    }
-   if (key === 'anniversary' && ['编辑纪念日', '删除'].includes(label) && !await anniversaryMenu.isVisible()) {
+   if (key === 'anniversary' && ['编辑', '删除'].includes(label) && !await anniversaryMenu.isVisible()) {
      await page.getByRole('button', { name: /^更多操作：/ }).click();
    }
    const button=page.locator('[role=button][aria-label='+JSON.stringify(label)+']').first();if(!await button.isVisible()||await button.isDisabled())continue;await button.click();if(key==='memo'){await inspectNoteEditor(page,shot);continue;}
@@ -106,7 +107,7 @@ test('UI编辑保存失败恢复与字符串关联', async ({ page }) => {
     ['目标','编辑目标','标题','/api/goals','parentId','9223372036854775806', 'goals'],
     ['闪念','编辑闪念','内容','/api/thought/'+id,'remark','模拟闪念备注'],
     ['笔记','编辑笔记','标题','/api/memo/'+id,'hiddenContent',false, 'memos'],
-    ['纪念日','编辑纪念日','标题','/api/anniversaryRecords','remark','模拟备注'],
+    ['纪念日','编辑','标题','/api/anniversaryRecords','remark','模拟备注'],
     ['里程碑','编辑里程碑','标题','/api/milestones','endDate','2026-10-02'],
     ['荣誉','编辑荣誉','标题','/api/honorRecords','issuer','模拟机构', 'honors'],
     ['观影','编辑记录','片名','/api/movie','doubanSubjectId','123', 'movies'],

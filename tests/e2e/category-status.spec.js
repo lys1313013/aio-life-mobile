@@ -2,6 +2,7 @@ const { test, expect } = require('./support/test');
 const { openAppearance, swipeCategory } = require('./support/category-field');
 const { waitForMotion } = require('./support/motion');
 const { stableBox } = require('./support/geometry');
+const { expectPhoneConfirmation } = require('./support/confirmation');
 const spacing = require('../../src/styles/spacing.json');
 
 const ok = data => ({ json: { code: 0, message: null, data } });
@@ -414,7 +415,7 @@ async function expectConfirmationFooter(dialog, message) {
 }
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
-  test(`分类确认跟随当前按钮，切换或离开只收起当前弹层 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+  test(`分类确认按屏幕布局，切换或离开只收起当前弹层 ${width} ${theme}`, async ({ page, apiMock }, info) => {
     await page.setViewportSize({ width, height: 850 });
     await page.emulateMedia({ colorScheme: theme });
     const badminton = { ...exercise[0], id: '9223372036854775705', dictLabel: '羽毛球', icon: 'mdi:badminton', color: '#526bdf', sortOrder: 5 };
@@ -431,9 +432,16 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await swipeCategory(page, '羽毛球');
     await first.click();
     await expect(dialogs).toHaveAccessibleName('停用羽毛球');
-    await expectConfirmationFooter(dialogs, '在我的分类中停用「羽毛球」？');
+    if (width === 390) {
+      await expect(dialogs).toContainText('在我的分类中停用「羽毛球」？');
+      await expectPhoneConfirmation(dialogs);
+    } else await expectConfirmationFooter(dialogs, '在我的分类中停用「羽毛球」？');
     await page.screenshot({ path: info.outputPath('category-disable.png') });
     if (width === 390 && theme === 'dark') await dialogs.screenshot({ path: info.outputPath('popover.png') });
+    if (width === 390) {
+      await dialogs.getByRole('button', { name: '取消', exact: true }).click();
+      await expect(dialogs).toHaveCount(0);
+    }
     await swipeCategory(page, '跑步');
     await expect(first).toHaveCount(0);
     await expect(second).toBeInViewport({ ratio: 1 });
@@ -447,24 +455,35 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(dialogs).toHaveAccessibleName('删除跑步');
     await expect(dialogs).toContainText('删除「跑步」？');
     await expect(dialogs).toBeInViewport({ ratio: 1 });
-    await expectConfirmationFooter(dialogs, '删除「跑步」？无法撤销。');
-    await expect.poll(async () => {
-      const [panel, button] = await Promise.all([dialogs.boundingBox(), second.boundingBox()]);
-      return Math.abs(panel.y + panel.height / 2 - button.y - button.height / 2) < 1
-        && Math.abs(button.x - panel.x - panel.width) <= 5;
-    }).toBe(true);
+    if (width === 390) {
+      await expect(dialogs).toContainText('删除「跑步」？无法撤销。');
+      await expectPhoneConfirmation(dialogs);
+    } else {
+      await expectConfirmationFooter(dialogs, '删除「跑步」？无法撤销。');
+      await expect.poll(async () => {
+        const [panel, button] = await Promise.all([dialogs.boundingBox(), second.boundingBox()]);
+        return Math.abs(panel.y + panel.height / 2 - button.y - button.height / 2) < 1
+          && Math.abs(button.x - panel.x - panel.width) <= 5;
+      }).toBe(true);
+    }
     await page.screenshot({ path: info.outputPath('category-confirm.png') });
-    await page.getByText('运动分类', { exact: true }).filter({ visible: true }).click();
+    if (width === 390) await page.locator('.modal-mask').click({ position: { x: 2, y: 2 } });
+    else await page.getByText('运动分类', { exact: true }).filter({ visible: true }).click();
     await expect(dialogs).toHaveCount(0);
     await expect(second).toHaveCount(0);
     await swipeCategory(page, '跑步');
     await second.click();
     await expect(dialogs).toBeVisible();
-    await second.click();
+    if (width === 390) await dialogs.getByRole('button', { name: '取消', exact: true }).click();
+    else await second.click();
     await expect(dialogs).toHaveCount(0);
     await swipeCategory(page, '羽毛球');
     await first.click();
     await expect(dialogs).toBeVisible();
+    if (width === 390) {
+      await page.locator('.modal-mask').click({ position: { x: 2, y: 2 } });
+      await expect(dialogs).toHaveCount(0);
+    }
     await row(page, '平板支撑').locator('.category-name').hover();
     await page.mouse.wheel(0, 500);
     await expect(dialogs).toHaveCount(0);
@@ -473,6 +492,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await last.click();
     await expect(dialogs).toHaveAccessibleName('删除模拟分类17');
     await expect(dialogs).toBeInViewport({ ratio: 1 });
+    if (width === 390) await dialogs.getByRole('button', { name: '取消', exact: true }).click();
     await page.getByRole('button', { name: '返回', exact: true }).click();
     await page.getByRole('button', { name: '设备分类', exact: true }).click();
     await expect(toggle(page, '模拟设备')).toBeChecked();

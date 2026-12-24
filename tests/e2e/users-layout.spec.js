@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test');
+const { expectRowActions } = require('./support/row-action-menu');
 const fs = require('node:fs');
 const { pullDown } = require('./gestures');
 const out = 'artifacts/users-layout';
@@ -111,6 +112,8 @@ for (const width of [390, 820, 1440]) for (const dark of [false, true]) {
     await expect(card.getByRole('button', { name: '删除', exact: true })).toHaveCount(0);
     await menu.click();
     await expect(menu).toHaveAttribute('aria-expanded', 'true');
+    const actions = card.getByRole('group', { name: '更多操作：生活记录者', exact: true });
+    await expectRowActions(actions, ['编辑', '删除']);
     await page.screenshot({ path: `${out}/${width}-${dark ? 'dark' : 'light'}-more.png` });
     await card.getByRole('button', { name: '编辑', exact: true }).click();
     await expect(menu).toHaveAttribute('aria-expanded', 'false');

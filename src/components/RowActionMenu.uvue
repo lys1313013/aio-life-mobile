@@ -1,73 +1,102 @@
 <script setup lang="ts">
-import { getCurrentInstance, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, getCurrentInstance, nextTick, ref, watch } from 'vue';
+import { onHide } from '@dcloudio/uni-app';
 import AppIcon from './AppIcon.uvue';
 import ConfirmAction from './ConfirmAction.uvue';
-import MobileButton from './MobileButton.uvue';
 import spacing from '../styles/spacing.json';
-import { isDark, themeClass } from '../services/theme.ts';
+import { isDark, themeClass, themePalette } from '../services/theme.ts';
+import { useWindowResize } from '../services/window-resize.ts';
+import { useRowMenuAnchor, type RowMenuAnchor } from '../services/row-action-menu.ts';
 // #ifdef MP-WEIXIN
 import WeixinModalBackGuard from './WeixinModalBackGuard.uvue';
 // #endif
 
 const props = defineProps<{
   label: string;
-  editLabel: string;
+  dialogLabel?: string;
+  editLabel?: string;
+  actions?: { key: string; label: string; icon: string }[];
+  anchor?: RowMenuAnchor;
+  pressAnchor?: { x?: number; y?: number } | null;
   deleteLabel?: string;
+  confirmLabel?: string;
   deleteMessage?: string;
   remove?: () => Promise<unknown>;
-  extraLabel?: string;
-  extraIcon?: string;
+  pinnable?: boolean;
+  pinned?: boolean;
   triggerColor?: string;
   disabled?: boolean;
 }>();
-const emit = defineEmits(['edit', 'extra']);
+const emit = defineEmits(['edit', 'action', 'pin', 'close']);
 const instance = getCurrentInstance();
-const itemIconSize = 20;
-const placement = ref<{ left: number; top: number; width: number } | null>(null);
-let measurement = 0;
+const trigger = useRowMenuAnchor();
+const confirmAnchor = ref<RowMenuAnchor>();
+const items = computed(() => props.actions?.length ? props.actions : [{ key: 'edit', label: props.editLabel || '编辑', icon: 'aio:edit-square' }]);
+const pinLabel = computed(() => props.pinned ? '取消固定到首页' : '固定到首页');
+const placement = ref<{ left: number; top: number; width: number; arrow: number | null; above: boolean } | null>(null);
 
 function close() {
-  measurement++;
+  trigger.cancel();
   placement.value = null;
 }
 
-function toggle() {
-  if (props.disabled) return;
-  if (placement.value) {
-    close();
-    return;
-  }
-  const requestId = ++measurement;
-  uni.createSelectorQuery().in(instance?.proxy).select('.row-menu-trigger').boundingClientRect(rect => {
-    if (requestId !== measurement || props.disabled || !rect || Array.isArray(rect)) return;
-    const { windowWidth, windowHeight } = uni.getWindowInfo();
-    const inset = spacing.overlayInline;
-    const width = Math.min(spacing.controlMin * 4, windowWidth - inset * 2);
-    const rows = 1 + (props.remove ? 1 : 0) + (props.extraLabel ? 2 : 0);
-    const height = spacing.controlMin * rows + spacing.detail * 2 + (props.extraLabel ? spacing.hairline : 0);
-    const below = rect.bottom + spacing.detail;
-    const top = below + height <= windowHeight - inset ? below : rect.top - height - spacing.detail;
-    placement.value = {
-      left: Math.max(inset, Math.min(rect.right - width, windowWidth - inset - width)),
-      top: Math.max(inset, top),
-      width,
-    };
-  }).exec();
+function dismiss() {
+  close();
+  emit('close');
 }
 
-function edit() {
+function toggle(keyboard = false) {
+  if (props.disabled) return;
+  if (placement.value) close();
+  else place(keyboard);
+}
+
+function position(center: number, anchorTop: number, anchorBottom: number, pressed = false) {
+  const { windowWidth, windowHeight, safeAreaInsets } = uni.getWindowInfo();
+  const inset = spacing.overlayInline;
+  const start = inset + (safeAreaInsets?.left || 0);
+  const end = windowWidth - inset - (safeAreaInsets?.right || 0);
+  const width = Math.min(spacing.modalActionMin * 2, end - start);
+  // 点击三点时尖角对准按钮。长按卡片时从触点旁展开，不显示指向按钮的尖角。
+  const left = Math.max(start, Math.min(center - (pressed ? spacing.inline : width / 2), end - width));
+  const rows = items.value.length + (props.remove ? 1 : 0) + (props.pinnable ? 1 : 0);
+  const height = spacing.controlMin * rows + spacing.detail * 2;
+  const below = anchorBottom + spacing.detail;
+  const above = below + height > windowHeight - inset - (safeAreaInsets?.bottom || 0);
+  const top = above ? Math.max(inset + (safeAreaInsets?.top || 0), anchorTop - height - spacing.detail) : below;
+  placement.value = { left, top, width, arrow: pressed ? null : center - left, above };
+}
+
+function show(rect: RowMenuAnchor, keyboard: boolean) {
+  if (props.disabled) return;
+  position(rect.left + rect.width / 2, rect.top, rect.top + rect.height);
+  // #ifdef WEB
+  if (keyboard) void nextTick(() => {
+    if (placement.value) instance?.proxy?.$el?.querySelector?.('.row-menu-panel')?.focus({ preventScroll: true });
+  });
+  // #endif
+}
+
+function place(keyboard = false) {
+  // 外层与三点点击区等大，在微信端可直接测量，避免跨 ConfirmAction 插槽查询。
+  trigger.measure('.row-menu', rect => show(rect, keyboard));
+}
+
+function select(key: string) {
   close();
-  emit('edit');
+  if (props.actions?.length) emit('action', key);
+  else emit('edit');
 }
 
 function removeFromMenu(confirm: () => void) {
   close();
-  confirm();
+  if (props.anchor) confirmAnchor.value = props.anchor;
+  else confirm();
 }
 
-function extra() {
+function togglePin() {
   close();
-  emit('extra');
+  emit('pin');
 }
 
 async function remove() {
@@ -77,62 +106,74 @@ async function remove() {
 function escape(event: any) {
   if (!placement.value) return;
   event.stopPropagation?.();
-  close();
+  dismiss();
   // #ifdef WEB
-  event.currentTarget?.querySelector('.row-menu-trigger')?.focus({ preventScroll: true });
+  if (props.anchor) props.anchor.restoreFocus?.();
+  else event.currentTarget?.querySelector('.row-menu-trigger')?.focus({ preventScroll: true });
   // #endif
 }
 
 function leave(event: any) {
   // #ifdef WEB
-  if (placement.value && event.relatedTarget && !event.currentTarget?.contains(event.relatedTarget)) close();
+  if (placement.value && event.relatedTarget && !event.currentTarget?.contains(event.relatedTarget)) dismiss();
   // #endif
 }
 watch(() => props.disabled, disabled => { if (disabled) close(); });
-onBeforeUnmount(close);
+watch(() => props.anchor, rect => { if (rect) show(rect, !!rect.restoreFocus); }, { immediate: true });
+watch(() => props.pressAnchor, point => {
+  if (!point || props.disabled) return;
+  if (point.x == null || point.y == null) return place();
+  trigger.cancel();
+  position(point.x, point.y, point.y, true);
+});
+useWindowResize(() => {
+  if (!placement.value) return;
+  if (props.anchor || placement.value.arrow == null) dismiss();
+  else place();
+});
+onHide(() => { if (placement.value) dismiss(); else close(); });
 </script>
 
 <template>
   <view class="row-menu" :class="{ 'row-menu-open': !!placement }" @keydown.esc="escape"
     @focusout="leave">
-    <ConfirmAction :label="deleteLabel || '删除'" :message="deleteMessage"
-      :action="remove" :trigger-disabled="disabled">
+    <ConfirmAction :label="confirmLabel || deleteLabel || '删除'" :message="deleteMessage"
+      :anchor="confirmAnchor" :action="remove" :trigger-disabled="disabled" @close="dismiss">
       <template #default="{ open: confirm, busy }">
-        <button hover-class="none" class="row-menu-trigger" role="button" :aria-label="label"
-          :aria-expanded="!!placement" :aria-disabled="disabled || busy" :disabled="disabled || busy" :tabindex="disabled || busy ? -1 : 0"
-          @click="toggle" @keydown.enter.prevent="toggle" @keydown.space.prevent="toggle">
-          <AppIcon name="lucide:ellipsis" :size="20" :color="triggerColor" />
+        <button v-if="!anchor" hover-class="none" class="row-menu-trigger" role="button" :aria-label="label"
+          :aria-expanded="!!placement" :aria-haspopup="dialogLabel ? 'dialog' : undefined" :aria-busy="disabled || busy"
+          :aria-disabled="disabled || busy" :disabled="disabled || busy" :tabindex="disabled || busy ? -1 : 0"
+          @click="toggle()" @keydown.enter.prevent="toggle(true)" @keydown.space.prevent="toggle(true)">
+          <AppIcon name="lucide:ellipsis" :size="20" :color="triggerColor || (placement ? themePalette().accentColor : undefined)" />
         </button>
         <!-- #ifdef MP-WEIXIN -->
         <root-portal v-if="placement" :enable="true">
-          <WeixinModalBackGuard @close="close" />
+          <WeixinModalBackGuard @close="dismiss" />
         <!-- #endif -->
-        <view v-if="placement" class="row-menu-backdrop" aria-hidden="true" @click="close" @touchmove.stop.prevent @wheel.stop.prevent />
+        <view v-if="placement" class="row-menu-backdrop"
+          aria-hidden="true" @click="dismiss" @touchmove.stop.prevent @wheel.stop.prevent />
         <view v-if="placement" class="row-menu-panel"
-          :class="[themeClass('row-menu-panel'), { 'row-menu-panel-unbordered': isDark && !!extraLabel }]" role="group" :aria-label="label"
+          :class="themeClass('row-menu-panel')" :role="dialogLabel ? 'dialog' : 'group'" :aria-label="dialogLabel || label"
+          :aria-modal="dialogLabel ? 'true' : undefined" tabindex="-1"
           :style="{ left: placement.left + 'px', top: placement.top + 'px', width: placement.width + 'px' }"
           @touchmove.stop.prevent @wheel.stop.prevent>
-          <button v-if="extraLabel" hover-class="none" class="row-menu-item" role="button" tabindex="0"
-            :aria-label="extraLabel" @click="extra" @keydown.enter.prevent="extra" @keydown.space.prevent="extra">
-            <AppIcon :name="extraIcon" :size="itemIconSize" />
-            <text class="row-menu-text" :class="themeClass('row-menu-text')">{{ extraLabel }}</text>
-          </button>
-          <button hover-class="none" class="row-menu-item" role="button" tabindex="0" :aria-label="editLabel"
-            @click="edit" @keydown.enter.prevent="edit" @keydown.space.prevent="edit">
-            <AppIcon name="aio:edit-square" :size="itemIconSize" />
-            <text class="row-menu-text" :class="themeClass('row-menu-text')">{{ editLabel }}</text>
+          <view v-if="placement.arrow != null" class="row-menu-arrow" aria-hidden="true" :style="{ left: placement.arrow + 'px' }"
+            :class="[themeClass('row-menu-arrow'), placement.above ? 'row-menu-arrow-down' : 'row-menu-arrow-up']" />
+          <button v-for="item in items" :key="item.key" hover-class="none" class="row-menu-item" role="button" tabindex="0"
+            :aria-label="item.label" @click="select(item.key)" @keydown.enter.prevent="select(item.key)" @keydown.space.prevent="select(item.key)">
+            <AppIcon navigation :name="item.icon" />
+            <text class="row-menu-text" :class="themeClass('row-menu-text')">{{ item.label }}</text>
           </button>
           <button v-if="props.remove" hover-class="none" class="row-menu-item" role="button" tabindex="0" :aria-label="deleteLabel"
             @click="removeFromMenu(confirm)" @keydown.enter.prevent="removeFromMenu(confirm)" @keydown.space.prevent="removeFromMenu(confirm)">
-            <AppIcon name="ant-design:delete-outlined" :size="itemIconSize" :color="isDark ? '#fb7185' : '#bc2639'" />
+            <AppIcon navigation name="ant-design:delete-outlined" :color="isDark ? '#fb7185' : '#bc2639'" />
             <text class="row-menu-text row-menu-danger" :class="themeClass('row-menu-danger')">{{ deleteLabel }}</text>
           </button>
-          <view v-if="extraLabel" class="row-menu-divider" :class="themeClass('row-menu-divider')" aria-hidden="true" />
-          <MobileButton v-if="extraLabel" label="取消" variant="ghost" :disabled="busy"
-            :style="{ justifyContent: 'flex-start', paddingLeft: (spacing.inline * 2 + itemIconSize) + 'px' }"
-            @click="close">
-            <text class="row-menu-text" :class="themeClass('row-menu-text')">取消</text>
-          </MobileButton>
+          <button v-if="pinnable" hover-class="none" class="row-menu-item" role="button" tabindex="0"
+            :aria-label="pinLabel" @click="togglePin" @keydown.enter.prevent="togglePin" @keydown.space.prevent="togglePin">
+            <AppIcon navigation :name="pinned ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined'" />
+            <text class="row-menu-text" :class="themeClass('row-menu-text')">{{ pinLabel }}</text>
+          </button>
         </view>
         <!-- #ifdef MP-WEIXIN -->
         </root-portal>
@@ -161,27 +202,47 @@ onBeforeUnmount(close);
   @include borderless-button;
 }
 .row-menu-trigger { justify-content: center; padding: 0; }
-.row-menu-backdrop { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 100; }
+.row-menu-backdrop {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 100;
+  background-color: transparent;
+}
 .row-menu-panel {
   position: fixed;
   z-index: 101;
-  box-sizing: border-box;
-  padding: $space-detail;
-  border-radius: 12px;
-  background-color: $theme-overlay-light;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
-}
-.row-menu-panel-dark {
+  overflow: visible;
   padding: $space-detail - $space-hairline;
-  border: $space-hairline solid $theme-skeleton-dark;
+  border-radius: 16px;
+  box-shadow: 0 $space-detail $space-modal rgba($theme-navigation-light, 0.12);
+}
+.row-menu-panel-dark { box-shadow: 0 $space-detail $space-modal rgba(0, 0, 0, 0.36); }
+.row-menu-panel, .row-menu-arrow {
+  box-sizing: border-box;
+  border: $space-hairline solid rgba($theme-navigation-light, 0.1);
+  background-color: $theme-overlay-light;
+}
+.row-menu-panel-dark, .row-menu-arrow-dark {
+  border-color: rgba($theme-navigation-dark, 0.15);
   background-color: $theme-overlay-dark;
 }
-.row-menu-panel-unbordered { border-width: 0; padding: $space-detail; }
-.row-menu-divider { height: $space-hairline; background-color: $theme-skeleton-light; }
-.row-menu-divider-dark { background-color: $theme-skeleton-dark; }
-.row-menu-item { width: 100%; gap: $space-inline; padding: 0 $space-inline; }
-.row-menu-text { @include type-style('body'); color: #334155; }
-.row-menu-text-dark { color: #eeeeef; }
+.row-menu-arrow {
+  position: absolute;
+  width: $space-card;
+  height: $space-card;
+  margin-left: -($space-card * 0.5 + $space-hairline);
+  border-right-width: 0;
+  border-bottom-width: 0;
+  border-top-left-radius: $space-tight;
+}
+.row-menu-arrow-up { top: -($space-card * 0.5 + $space-hairline); transform: rotate(45deg); }
+.row-menu-arrow-down { bottom: -($space-card * 0.5 + $space-hairline); transform: rotate(225deg); }
+.row-menu-item { width: 100%; box-sizing: border-box; justify-content: flex-start; gap: $space-inline; padding: 0 $space-card; }
+.row-menu-text { @include type-style('body-strong'); color: $theme-navigation-light; }
+.row-menu-text-dark { color: $theme-navigation-dark; }
 .row-menu-danger { color: #bc2639; }
 .row-menu-danger-dark { color: #fb7185; }
 /* #ifdef WEB */

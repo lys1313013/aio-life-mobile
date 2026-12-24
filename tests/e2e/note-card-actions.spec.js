@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test');
+const { expectRowActions } = require('./support/row-action-menu');
 const { stableBox } = require('./support/geometry');
 const { waitForMotion } = require('./support/motion');
 const { pullDown } = require('./gestures');
@@ -118,7 +119,8 @@ test.describe('真实触摸手势', () => {
       expect(menu.x + menu.width).toBeLessThanOrEqual(rightLimit);
       await expect(page).toHaveURL(new RegExp('records/notes\\?kind=' + kind));
       await expect(dialog(page, '编辑闪念')).toHaveCount(0);
-      await button(actions, '取消').tap();
+      await expect(button(actions, '取消')).toHaveCount(0);
+      await page.touchscreen.tap(spacing.page, spacing.page);
       await expect(actions).toHaveCount(0);
       await card.tap();
       if (memo) {
@@ -162,7 +164,9 @@ test('笔记列表收藏和显隐仅写入对应字段，删除可取消及重�
   const confirm = dialog(page, '删除笔记');
   await expect(confirm).toContainText('删除这条笔记？删除后无法恢复。');
   await button(confirm, '取消').click();
-  await expect(shownMore).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  await expect(actions).toHaveCount(0);
+  await shownMore.click();
   await button(actions, '删除').click();
   state.deleteFailed = true;
   await button(confirm, '确定').click();
@@ -174,7 +178,7 @@ test('笔记列表收藏和显隐仅写入对应字段，删除可取消及重�
   await expect(button(page, '编辑笔记')).toBeVisible();
 });
 
-test('闪念看板置顶跨卡片并发，重复操作隔离，失败只回退原卡片', async ({ page, apiMock }) => {
+test('闪念固定到首页跨卡片并发，重复操作隔离，失败只回退原卡片', async ({ page, apiMock }) => {
   const state = await setup(page, apiMock);
   let finishFirst;
   const pending = new Promise(resolve => { finishFirst = resolve; });
@@ -185,10 +189,10 @@ test('闪念看板置顶跨卡片并发，重复操作隔离，失败只回退�
   const second = page.locator('.note-card').filter({ hasText: '模拟闪念二' });
   const firstMore = button(first, '更多操作');
   const secondMore = button(second, '更多操作');
-  const pin = card => card.locator('[aria-label="已展示到看板"]');
+  const pin = card => card.locator('[aria-label="已固定到首页"]');
   try {
     await firstMore.click();
-    await button(actions, '展示到看板').click();
+    await button(actions, '固定到首页').click();
     await expect(pin(first)).toBeVisible();
     await expect(firstMore).toHaveAttribute('aria-busy', 'true');
     await expect(actions).toHaveCount(0);
@@ -197,7 +201,7 @@ test('闪念看板置顶跨卡片并发，重复操作隔离，失败只回退�
     await expect(actions).toHaveCount(0);
 
     await secondMore.click();
-    await button(actions, '展示到看板').click();
+    await button(actions, '固定到首页').click();
     await expect(pin(second)).toBeVisible();
     await expect(secondMore).toHaveAttribute('aria-busy', 'false');
     expect(state.writes).toEqual([
@@ -231,9 +235,12 @@ test('闪念取消固定移出首屏已读页后补齐前移的记录', async ({
   await page.goto('/#/pages/records/notes?kind=think');
   const cards = page.locator('.note-card');
   await expect(cards).toHaveCount(30);
-  await expect(cards.first().locator('[aria-label="已展示到看板"]')).toBeVisible();
+  await expect(page.locator('.mobile-page-scroll .uni-scroll-view[style]').first()).toHaveCSS('scrollbar-width', 'none');
+  await expect(cards.first().locator('[aria-label="已固定到首页"]')).toBeVisible();
   await button(cards.first(), '更多操作').click();
-  await button(dialog(page, '闪念更多操作'), '取消看板展示').click();
+  const actions = dialog(page, '闪念更多操作');
+  await expect(actions.getByRole('button')).toHaveText(['显示内容', '删除', '取消固定到首页']);
+  await button(actions, '取消固定到首页').click();
   await expect(cards.first()).toContainText('模拟闪念一');
   await expect(page.getByText('分页闪念 27', { exact: true })).toHaveCount(1);
   await expect(cards).toHaveCount(30);
@@ -246,6 +253,7 @@ test('笔记列表删除后触底会补齐前移的记录，再继续分页', as
   const cards = page.locator('.note-card');
   const actions = dialog(page, '笔记更多操作');
   await expect(cards).toHaveCount(30);
+  await expect(page.locator('.mobile-page-scroll .uni-scroll-view[style]').first()).toHaveCSS('scrollbar-width', 'auto');
   await button(page, '更多操作：模拟书摘').click();
   await button(actions, '删除').click();
   await button(dialog(page, '删除笔记'), '确定').click();
@@ -370,7 +378,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(loading).toHaveCount(0);
       await expect(page.locator('.notes-column')).toHaveCount(columns);
       await waitForMotion(page);
-      const mark = page.getByRole('img', { name: kind === 'memo' ? '已收藏' : '已展示到看板', exact: true });
+      const mark = page.getByRole('img', { name: kind === 'memo' ? '已收藏' : '已固定到首页', exact: true });
       const markedCards = page.locator('.note-card').filter({ has: mark });
       await expect(markedCards).toHaveCount(3);
       for (const card of await markedCards.all()) {
@@ -389,20 +397,26 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await more.click();
       const actions = dialog(page, title + '更多操作');
       await expect(button(actions, '删除')).toBeVisible();
-      const cancel = button(actions, '取消');
-      await expect(cancel).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-      await expect(actions).toHaveCSS('border-top-width', '0px');
-      await expect(actions.locator('.note-menu-divider')).toBeVisible();
-      const cancelText = await stableBox(cancel.getByText('取消', { exact: true }));
-      const actionText = await stableBox(actions.getByText('隐藏内容', { exact: true }));
-      expect(cancelText.x).toBeCloseTo(actionText.x, 0);
-      const menu = await stableBox(actions);
-      expect(menu.y - box.y - box.height).toBeGreaterThanOrEqual(0);
-      expect(menu.y - box.y - box.height).toBeLessThanOrEqual(12);
-      const expectedRight = Math.max(spacing.overlayInline + menu.width, box.x + box.width);
-      expect(Math.abs(menu.x + menu.width - expectedRight)).toBeLessThanOrEqual(1);
+      const menu = await expectRowActions(actions, kind === 'memo'
+        ? ['取消收藏', '隐藏内容', '删除'] : ['隐藏内容', '删除', '固定到首页']);
+      expect(menu.y).toBeCloseTo(box.y + box.height + spacing.detail, 0);
+      expect(menu.x + menu.width / 2).toBeCloseTo(box.x + box.width / 2, 0);
+      const arrow = await actions.locator('.row-menu-arrow').boundingBox();
+      expect(arrow.x + arrow.width / 2).toBeCloseTo(box.x + box.width / 2, 0);
       await waitForMotion(page);
       await page.screenshot({ path: testInfo.outputPath(kind + '-menu.png') });
+      if (kind === 'think' && width === 390) {
+        await button(actions, '固定到首页').press('Escape');
+        await expect(more).toBeFocused();
+        const right = button(page.locator('.notes-column').last(), '更多操作').first();
+        await right.click();
+        const rightMenu = await expectRowActions(actions, ['显示内容', '删除', '取消固定到首页']);
+        const rightTrigger = await right.boundingBox();
+        const rightArrow = await actions.locator('.row-menu-arrow').boundingBox();
+        expect(rightMenu.x + rightMenu.width).toBeCloseTo(width - spacing.overlayInline, 0);
+        expect(rightArrow.x + rightArrow.width / 2).toBeCloseTo(rightTrigger.x + rightTrigger.width / 2, 0);
+        await page.screenshot({ path: testInfo.outputPath('think-pinned-menu.png') });
+      }
     }
   });
 }
