@@ -32,7 +32,7 @@ export function prepareSdk() {
 
 export function generate(manifest, { team, bundle }) {
   const mapKey = manifest['app-ios'].distribute.modules['uni-map'].tencent.key;
-  if (!mapKey) console.warn('未配置 AIO_TENCENT_MAP_IOS_KEY，生活足迹地图可能不可用');
+  if (!mapKey) console.warn('未配置 AIO_TENCENT_MAP_IOS_KEY，生活足迹使用时间线，可在腾讯地图核对位置');
   if (!/^[\w-]*$/.test(mapKey) || !/^\d+(\.\d+){0,2}$/.test(manifest.versionName) ||
       !/^\d+$/.test(manifest.versionCode)) throw new Error('请检查地图 Key 和应用版本格式');
   for (const name of ['App.swift', 'project.yml']) {
@@ -77,7 +77,7 @@ export function build(manifest, { device, bundle, unsigned, install, release }) 
       readJson(path.join(compiled, 'manifest.json')).id !== manifest.appid ||
       !fs.statSync(path.join(compiled, 'app-service.js')).size) throw new Error('iOS 应用标识或业务资源校验失败');
   run('lipo', [path.join(app, 'AIOLife'), '-verify_arch', 'arm64']);
-  for (const name of ['DCloudUniappRuntime', 'DCloudUTSExtAPI', 'DCloudUTSExtCanvas', 'unimoduleAioSecureRandom', 'unimoduleAioExternalLink', 'unimoduleAioTabBar']) {
+  for (const name of ['DCloudUniappRuntime', 'DCloudUTSExtAPI', 'DCloudUTSExtCanvas', 'unimoduleAioSecureRandom', 'unimoduleAioExternalLink', 'unimoduleAioTabBar', 'unimoduleAioThemeReveal']) {
     run('lipo', [path.join(app, 'Frameworks', name + '.framework', name), '-verify_arch', 'arm64']);
   }
   if (unsigned) {

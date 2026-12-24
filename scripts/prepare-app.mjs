@@ -44,6 +44,8 @@ const envFile = path.join(root, '.env.local');
 const publicEnv = fs.existsSync(envFile) ? fs.readFileSync(envFile, 'utf8').split(/\r?\n/)
   .filter(line => /^VITE_(?:API_BASE_URL|WEB_API_BASE_URL)=/.test(line)).join('\n') : '';
 fs.writeFileSync(path.join(stage, '.env.local'), publicEnv + '\n');
+// 与原生工程读取同一份清单，业务代码只需要知道内嵌地图是否可用。
+const iosMapConfigured = !!manifest['app-ios'].distribute.modules['uni-map'].tencent.key.trim();
 fs.writeFileSync(path.join(stage, 'vite.config.js'), `import { defineConfig } from 'vite';
 import uni from '@dcloudio/vite-plugin-uni';
 import { appVendors } from '../../../scripts/app-vendors.mjs';
@@ -53,7 +55,11 @@ export default defineConfig({
   plugins: [appVendors(), uni()],
   css: { postcss: { plugins: [nativeLayoutCss(gaps, '${ios ? 'app-ios' : 'app-android'}')] } },
   // ECharts 在无 window 的开发运行时通过 global 读取默认渲染器。
-  define: { global: 'globalThis', 'import.meta.env.VITE_APP_BUILD_TIME': JSON.stringify(new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ')) },
+  define: {
+    global: 'globalThis',
+    'import.meta.env.VITE_IOS_MAP_CONFIGURED': JSON.stringify('${iosMapConfigured ? '1' : '0'}'),
+    'import.meta.env.VITE_APP_BUILD_TIME': JSON.stringify(new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ')),
+  },
 });
 `);
 console.log(`HBuilderX App 工程已准备：${stage}`);

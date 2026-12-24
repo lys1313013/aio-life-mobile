@@ -16,6 +16,10 @@ import { session, restoreSession } from '../../services/session.ts';
 import { themeClass, themePalette } from '../../services/theme.ts';
 import { useWindowResize } from '../../services/window-resize.ts';
 import FootprintMap from './FootprintMap.uvue';
+import { iosMapUnavailable } from './ios-map.ts';
+// #ifdef APP-IOS
+import { openTencentLocation } from './ios-map.ts';
+// #endif
 import type { Footprint, FootprintPeriod, LocationGroup } from './model.ts';
 import { groupPeriods, PRESENT_DATE, sortFootprints, timeLabel, todayInChina } from './model.ts';
 import FootprintStats from './FootprintStats.uvue';
@@ -37,8 +41,8 @@ const selected = computed(() => records.value.find(record => record.id === selec
 const highlightedPeriod = computed(() => selected.value
   ? selected.value.startDate + '/' + selected.value.endDate : periodKey.value);
 const mainMap = ref();
-const panel = ref<Panel>('');
-const listOnly = ref(false);
+const panel = ref<Panel>(iosMapUnavailable ? 'timeline' : '');
+const listOnly = ref(iosMapUnavailable);
 const dimension = ref<Dimension>('province');
 const today = ref(todayInChina());
 const filter = ref<{ key: string; title: string } | null>(null);
@@ -146,14 +150,15 @@ function resetSelection() {
   filter.value = null;
 }
 function closePanel() {
-  panel.value = '';
-  listOnly.value = false;
+  panel.value = iosMapUnavailable ? 'timeline' : '';
+  listOnly.value = iosMapUnavailable;
   resetSelection();
 }
 function withinPage() {
   if (editChoices.value.length) return false;
   if (!panel.value) return false;
   if (filter.value) showPanel('stats');
+  else if (iosMapUnavailable) return false;
   else if (listOnly.value) toggleMap();
   else closePanel();
   return true;
@@ -175,7 +180,7 @@ function showPanel(next: Panel) {
 function showStat(row: StatRow) {
   filter.value = { key: row.key, title: row.title };
   panel.value = 'timeline';
-  listOnly.value = false;
+  listOnly.value = iosMapUnavailable;
   reveal('timeline-start');
   nextTick(() => mainMap.value?.focus(visibleRecords.value));
 }
@@ -210,7 +215,7 @@ function choosePeriod(period: FootprintPeriod) {
   nextTick(() => mainMap.value?.focus(period.records));
 }
 function selectGroup(group: LocationGroup) {
-  listOnly.value = false;
+  listOnly.value = iosMapUnavailable;
   panel.value = 'timeline';
   if (group.records.length === 1) { choose(group.records[0]); return; }
   dismiss();
@@ -245,7 +250,7 @@ function edit(record?: Footprint) {
 <template>
   <MobilePage full-bleed>
     <view class="ui-page-body footprint-page">
-      <view class="footprint-map-region" :aria-hidden="listOnly" :inert="listOnly ? true : undefined">
+      <view v-if="!iosMapUnavailable" class="footprint-map-region" :aria-hidden="listOnly" :inert="listOnly ? true : undefined">
         <FootprintMap :key="sessionRevision" ref="mainMap" :tencent="config?.tencent" :pending="!config?.tencent?.enabled && configLoading" :config-error="configError"
           :records="visibleRecords" :all-records="filter ? records : undefined" :selected-id="selectedId" :height="screen.windowHeight"
           :insets="layout.insets" :zoom-controls="layout.zoom" @retry-config="loadConfig" @select="selectGroup" @reset="resetSelection" @failed="showFallback" />
@@ -263,7 +268,7 @@ function edit(record?: Footprint) {
         <MobileButton prevent-repeat navigation label="新增生活足迹" icon="lucide:plus" variant="ghost" :icon-color="themePalette().accentColor" :disabled="!ready" @click="edit()" />
       </view>
       <view v-if="!panel" class="footprint-dock" :style="{ bottom: layout.dockBottom + 'px' }">
-        <view v-if="ready && !records.length" class="map-float">
+        <view v-if="ready && !records.length" class="map-float empty-action">
           <view class="map-lens" :class="themeClass('map-lens')" aria-hidden="true" />
           <MobileButton label="记录第一个地点" variant="ghost" @click="edit()" />
         </view>
@@ -293,7 +298,7 @@ function edit(record?: Footprint) {
           <button role="button" hover-class="none" class="panel-tab" aria-label="统计" :aria-pressed="panel === 'stats'" @click="showPanel('stats')">
             <text class="panel-label" :class="panel === 'stats' ? ['accent', themeClass('accent')] : themeClass('muted')">统计</text>
           </button>
-          <view class="panel-actions">
+          <view v-if="!iosMapUnavailable" class="panel-actions">
             <MobileButton :label="listOnly ? '显示地图' : (panel === 'timeline' ? '只看时间线' : '只看统计')"
               :icon="listOnly ? 'mdi:map-outline' : 'ant-design:fullscreen-outlined'" variant="ghost" @click="toggleMap" />
             <MobileButton label="收起面板" icon="ant-design:close-outlined" variant="ghost" @click="closePanel" />
@@ -308,6 +313,7 @@ function edit(record?: Footprint) {
           :refresher-enabled="!editChoices.length" :refresher-triggered="refreshing" :refresher-default-style="refreshTheme"
           @refresherrefresh="refresh">
           <view id="timeline-start" class="ui-page-inset feed-body">
+            <text v-if="iosMapUnavailable" class="place-preview" :class="themeClass('muted')">当前版本未启用内嵌地图，可在地点详情中打开腾讯地图。</text>
             <PageState :key="sessionRevision" class="footprint-period-list" :aria-label="panel === 'stats' ? '生活足迹统计' : '生活足迹记录'"
               :loading="initialLoading || loading" :error="error" :has-content="ready" @retry="loadRecords">
               <template #refreshing><LoadingIndicator label="更新足迹记录" floating /></template>
@@ -371,6 +377,9 @@ function edit(record?: Footprint) {
                     <view v-if="selectedId === record.id" class="detail-content">
                       <text v-if="record.address" class="detail-address" :class="themeClass('muted')">{{ record.address }}</text>
                       <text v-if="record.remark" class="detail-remark" :class="themeClass('ink')">{{ record.remark }}</text>
+                      <!-- #ifdef APP-IOS -->
+                      <MobileButton v-if="iosMapUnavailable" label="在腾讯地图查看" variant="ghost" @click="openTencentLocation(record)" />
+                      <!-- #endif -->
                       <!-- #ifdef MP-WEIXIN -->
                       <MobileButton label="在微信地图查看" variant="ghost" @click="openWeixinMap(record)">
                         <text class="detail-link accent" :class="themeClass('accent')">在微信地图查看</text>
@@ -429,7 +438,9 @@ function edit(record?: Footprint) {
   background-image: linear-gradient(180deg, rgba($theme-page-dark, .67), rgba($theme-page-dark, .6) 62%, rgba($theme-page-dark, 0));
 }
 /* #endif */
-.map-float { position: relative; z-index: 0; border-radius: $space-controlMin; }
+// Vapor 按节点上的类顺序应用样式，通用圆角不能覆盖导航的绝对定位。
+.map-float { border-radius: $space-controlMin; }
+.dock-actions, .empty-action { position: relative; z-index: 0; }
 .footprint-nav, .footprint-add { position: absolute; z-index: 4; flex-direction: row; align-items: center; }
 .footprint-nav { left: $space-page; }
 .footprint-dock { position: absolute; align-self: center; z-index: 3; align-items: center; gap: $space-inline; }

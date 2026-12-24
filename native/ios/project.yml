@@ -64,6 +64,7 @@ targets:
       - target: unimoduleAioSecureRandom
       - target: unimoduleAioExternalLink
       - target: unimoduleAioTabBar
+      - target: unimoduleAioThemeReveal
       - target: DCloudUTSExtCanvas
       - framework: ../sdk/uni-app-x-sdk-vapor-ios/SDK/libs/DCloudUTSFoundation.xcframework
       - framework: ../sdk/uni-app-x-sdk-vapor-ios/SDK/libs/DCloudUniappRuntime.xcframework
@@ -83,6 +84,9 @@ targets:
         embed: false
       - sdk: JavaScriptCore.framework
       - sdk: libc++.tbd
+  unimoduleAioThemeReveal:
+    templates: [Bridge]
+    sources: [ThemeReveal]
   unimoduleAioTabBar:
     templates: [Bridge]
     sources: [TabBar]

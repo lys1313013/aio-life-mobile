@@ -1,0 +1,11 @@
+export function prepareThemeReveal(): boolean {
+  return AioThemeReveal.prepare()
+}
+
+export function playThemeReveal(dark: boolean, duration: number, done: () => void): void {
+  AioThemeReveal.play(dark, duration.toDouble(), done)
+}
+
+export function cancelThemeReveal(): void {
+  AioThemeReveal.cancel()
+}

@@ -15,6 +15,10 @@ import { useWindowResize } from '../../services/window-resize.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
 import FootprintMap from './FootprintMap.uvue';
+import { iosMapUnavailable } from './ios-map.ts';
+// #ifdef APP-IOS
+import { openTencentLocation } from './ios-map.ts';
+// #endif
 import { useMapConfig } from './use-map-config.ts';
 // #ifdef MP-WEIXIN
 import { getCurrentInstance } from 'vue';
@@ -55,6 +59,15 @@ const mapHeight = ref(280);
 function resize() { mapHeight.value = Math.max(220, Math.min(340, Math.floor(uni.getWindowInfo().windowHeight * 0.32))); }
 useWindowResize(resize); resize();
 const point = computed<Coordinate | null>(() => form.value?.longitude == null || form.value?.latitude == null ? null : { longitude: form.value.longitude, latitude: form.value.latitude });
+// #ifdef APP-IOS
+const externalPositionHint = computed(() => {
+  if (form.value?.confirmed) return '位置已确认';
+  if (point.value) return locationChecked.value ? '核对无误后请确认位置' : '在腾讯地图核对坐标，返回后手动确认';
+  if (configLoading.value) return '正在读取地点搜索配置';
+  if (configError.value) return '请重试地图配置后搜索地点';
+  return config.value?.searchEnabled ? '请搜索地点或解析详细地址' : '未开启地点搜索，暂时无法选取新位置';
+});
+// #endif
 
 let editRevision = 0, searchRevision = 0;
 let pendingKeyword = false;
@@ -165,7 +178,7 @@ function search() {
       const result = await searchFootprintLocations(keyword, regionName(regionPath.value));
       if (!validEdit(editing, token) || revision !== searchRevision) return;
       candidates.value = result;
-      searchError.value = result.length ? '' : '未找到地点，试试补充城市或在地图选点';
+      searchError.value = result.length ? '' : iosMapUnavailable ? '未找到地点，试试补充城市或详细地址' : '未找到地点，试试补充城市或在地图选点';
     } catch (failure) {
       if (validEdit(editing, token) && revision === searchRevision) searchError.value = failure.message || '搜索失败';
     } finally {
@@ -193,7 +206,7 @@ function selectCandidate(location: LocationResult, fromAddress = false) {
     providerUid: location.providerUid, confirmed: false,
   };
   adjusting.value = locationChecked.value = false;
-  mapHint.value = location.precise ? '' : '结果为大致位置，可点地图微调';
+  mapHint.value = location.precise ? '' : iosMapUnavailable ? '结果为大致位置，请核对后确认' : '结果为大致位置，可点地图微调';
   editorMap.value?.focus([location], 16);
 }
 function confirmPosition() {
@@ -202,6 +215,12 @@ function confirmPosition() {
   form.value.confirmed = true;
   mapHint.value = '';
 }
+// #ifdef APP-IOS
+function checkTencentLocation() {
+  const current = point.value;
+  if (current && openTencentLocation(current)) locationChecked.value = true;
+}
+// #endif
 // #ifdef MP-WEIXIN
 function viewPosition() {
   const current = point.value;
@@ -238,7 +257,7 @@ async function geocode() {
   try {
     const result = await geocodeFootprintAddress(regionAddress(regionPath.value, form.value.address?.trim() || name.trim()));
     if (validEdit(editing, token) && revision === searchRevision) selectCandidate(result, true);
-  } catch (failure) { if (validEdit(editing, token) && revision === searchRevision) mapHint.value = failure.message || '解析失败，请在地图选点'; }
+  } catch (failure) { if (validEdit(editing, token) && revision === searchRevision) mapHint.value = failure.message || (iosMapUnavailable ? '解析失败，请重试或搜索地点' : '解析失败，请在地图选点'); }
   finally { if (validEdit(editing, token) && revision === searchRevision) resolving.value = false; }
 }
 async function save() {
@@ -310,7 +329,7 @@ async function remove() {
       </view>
       <!-- #ifndef WEB -->
       <view v-if="configError" class="location-error" role="alert">
-        <text class="hint" :class="themeClass('muted')">地点搜索暂不可用，可在地图选点</text>
+        <text class="hint" :class="themeClass('muted')">{{ iosMapUnavailable ? configError : '地点搜索暂不可用，可在地图选点' }}</text>
         <MobileButton label="重试地图配置" icon="ant-design:reload-outlined" variant="ghost" @click="loadConfig" />
       </view>
       <!-- #endif -->
@@ -323,19 +342,23 @@ async function remove() {
       </view>
       <FormField label="详细地址" :model-value="form.address || ''" placeholder="街道、门牌号等（选填）" :disabled="saving" @update:model-value="addressInput">
         <template #labelAction>
-          <MobileButton v-if="config?.searchEnabled" label="解析地址到地图" icon="ant-design:environment-outlined" variant="ghost"
+          <MobileButton v-if="config?.searchEnabled" :label="iosMapUnavailable ? '解析地址' : '解析地址到地图'" icon="ant-design:environment-outlined" variant="ghost"
             :loading="resolving" :disabled="saving || !(form.address || form.placeName)" @click="geocode" />
         </template>
       </FormField>
       <FormField label="地图位置" required>
         <template #labelAction>
-          <MobileButton v-if="form.confirmed" :label="adjusting ? '取消调整' : '调整位置'" variant="ghost" :disabled="saving || !mapReady" @click="adjusting = !adjusting" />
+          <MobileButton v-if="form.confirmed && !iosMapUnavailable" :label="adjusting ? '取消调整' : '调整位置'" variant="ghost" :disabled="saving || !mapReady" @click="adjusting = !adjusting" />
         </template>
-        <FootprintMap ref="editorMap" :tencent="config?.tencent" :pending="!config?.tencent?.enabled && configLoading" :config-error="configError"
+        <FootprintMap v-if="!iosMapUnavailable" ref="editorMap" :tencent="config?.tencent" :pending="!config?.tencent?.enabled && configLoading" :config-error="configError"
           :point="point" :picking="!form.confirmed || adjusting" :height="mapHeight"
           @availability="mapReady = $event" @retry-config="loadConfig" @pick="pickPosition" />
         <view class="position-state" aria-live="polite">
-          <text class="hint" :class="themeClass('muted')">{{ adjusting ? '点选地图调整位置' : form.confirmed ? '位置已确认' : point ? '请确认所选位置' : '点选地图标记具体位置' }}</text>
+          <!-- #ifdef APP-IOS -->
+          <text v-if="iosMapUnavailable" class="hint" :class="themeClass('muted')">{{ externalPositionHint }}</text>
+          <MobileButton v-if="iosMapUnavailable && point" label="在腾讯地图核对" variant="ghost" :disabled="saving" @click="checkTencentLocation" />
+          <!-- #endif -->
+          <text v-if="!iosMapUnavailable" class="hint" :class="themeClass('muted')">{{ adjusting ? '点选地图调整位置' : form.confirmed ? '位置已确认' : point ? '请确认所选位置' : '点选地图标记具体位置' }}</text>
           <!-- #ifdef MP-WEIXIN -->
           <MobileButton v-if="point && !mapReady" label="在微信地图查看" variant="ghost" :disabled="saving" @click="viewPosition" />
           <!-- #endif -->

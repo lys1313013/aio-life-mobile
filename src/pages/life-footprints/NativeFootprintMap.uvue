@@ -200,7 +200,8 @@ defineExpose({ focus, china, zoomBy, reframe });
 
 <template>
   <!-- #ifdef MP-WEIXIN -->
-  <map :id="mapId" class="footprint-native-canvas" :class="{ 'native-full': !!insets }" :style="{ height: height + 'px' }"
+  <!-- 微信可能在首批 setData 前挂载节点，原生地图创建时会直接调用 Object.keys(setting)。 -->
+  <map v-if="setting" :id="mapId" class="footprint-native-canvas" :class="{ 'native-full': !!insets }" :style="{ height: height + 'px' }"
     :longitude="center.longitude" :latitude="center.latitude" :scale="zoom" :markers="markers"
     :enable-zoom="true" :enable-scroll="true" :show-location="false" :setting="setting"
     @updated="mapUpdated" @error="fail(mapFailureMessage($event.detail?.errCode))" @rendererror="fail('微信地图渲染失败')"

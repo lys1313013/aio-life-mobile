@@ -46,6 +46,7 @@ const plugins = [
   { id: 'aio-secure-random', name: 'SecureRandom' },
   { id: 'aio-external-link', name: 'ExternalLink' },
   { id: 'aio-tab-bar', name: 'TabBar' },
+  { id: 'aio-theme-reveal', name: 'ThemeReveal' },
 ];
 
 function copyPlugin(base, { id, name }, release) {

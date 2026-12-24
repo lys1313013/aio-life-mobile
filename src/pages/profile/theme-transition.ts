@@ -1,10 +1,36 @@
 import { nextTick } from 'vue'
 import { isDark } from '../../services/theme.ts'
 
+// #ifdef APP-IOS
+import { prepareThemeReveal, playThemeReveal, cancelThemeReveal } from '../../uni_modules/aio-theme-reveal'
+// #endif
+
 export const themeTransitionDuration = 800
 
-/** 浏览器用主题快照做圆形揭幕。 */
+export function cancelNativeThemeChange() {
+  // #ifdef APP-IOS
+  try { cancelThemeReveal() } catch (_) { /* 标准基座没有原生过渡模块。 */ }
+  // #endif
+}
+
+/** 浅色层以右上角为圆心收起或展开，两个方向只提交一次主题。 */
 export async function animateThemeChange(update: () => void) {
+  // #ifdef APP-IOS
+  let captured = false
+  try { captured = prepareThemeReveal() } catch (_) { /* 无快照能力时直接切换。 */ }
+  if (captured) {
+    try {
+      update()
+      await nextTick()
+      // 写入失败交给页面提示。动效不可用时保留已生效的主题，不重复写入。
+      await new Promise<void>(resolve => playThemeReveal(isDark.value, themeTransitionDuration, resolve))
+        .catch(() => {})
+    } finally {
+      cancelNativeThemeChange()
+    }
+    return
+  }
+  // #endif
   // #ifdef WEB
   if (typeof document.startViewTransition === 'function'
     && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {

@@ -312,3 +312,58 @@ test('H5 继续在页面渲染后同步原生样式，不添加微信加载钩�
   assert.equal(h.ticks.length, 1)
   assert.equal(h.backgrounds.length, 0)
 })
+
+async function themeReveal(bridge, initialDark = false) {
+  const code = await compile('src/pages/profile/theme-transition.ts', 'app-ios')
+  const isDark = { value: initialDark }
+  const events = []
+  const deps = {
+    isDark,
+    nextTick: async () => events.push('render'),
+    prepareThemeReveal() { events.push('capture'); return true },
+    playThemeReveal(dark, ms, done) { events.push([dark, ms]); done() },
+    cancelThemeReveal() { events.push('cleanup') },
+    ...bridge,
+  }
+  const api = new Function(...Object.keys(deps), code +
+    '\nreturn { animateThemeChange, cancelNativeThemeChange }')(...Object.values(deps))
+  const change = () => api.animateThemeChange(() => { events.push('save'); isDark.value = !isDark.value })
+  return { ...api, events, change }
+}
+
+test('iOS 往返切换先截取旧外观，主题只提交一次，更新视图后再向目标方向播放', async () => {
+  for (const initialDark of [true, false]) {
+    const h = await themeReveal({}, initialDark)
+    await h.change()
+    assert.deepEqual(h.events, ['capture', 'save', 'render', [!initialDark, 800], 'cleanup'])
+  }
+})
+
+test('iOS 减少动态效果、缺少快照能力及动画不可用时保留主题选择', async () => {
+  for (const prepareThemeReveal of [() => false, () => { throw new Error('未装入桥接') }]) {
+    const h = await themeReveal({ prepareThemeReveal })
+    await h.change()
+    assert.deepEqual(h.events, ['save'])
+  }
+  const h = await themeReveal({ playThemeReveal() { throw new Error('动画不可用') } })
+  await h.change()
+  assert.deepEqual(h.events, ['capture', 'save', 'render', 'cleanup'])
+})
+
+test('iOS 主题写入失败释放旧画面，离页取消会完成等待中的切换', async () => {
+  const failed = await themeReveal({})
+  await assert.rejects(failed.animateThemeChange(() => { throw new Error('写入失败') }), /写入失败/)
+  assert.deepEqual(failed.events, ['capture', 'cleanup'])
+  let complete
+  const h = await themeReveal({
+    playThemeReveal(_dark, _duration, done) { complete = done },
+    cancelThemeReveal() { complete?.(); complete = undefined },
+  })
+  const switching = h.change()
+  await Promise.resolve()
+  assert.equal(typeof complete, 'function')
+  h.cancelNativeThemeChange()
+  await switching
+  assert.equal(complete, undefined)
+  assert.deepEqual(h.events, ['capture', 'save', 'render'])
+})

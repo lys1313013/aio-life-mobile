@@ -22,7 +22,7 @@
 
 执行 `npm run prepare:app` 生成 `artifacts/android/AIO-Life-App`，再用匹配版本的 HBuilderX 打开这个工程。该步骤复制当前源码、保留本地 DCloud AppID，并提供 App 专用依赖转换和生产 API 配置；生成物全部被 Git 忽略。首次在生成工程的 manifest 可视化界面获取自己的 DCloud AppID，或通过本地环境变量 `AIO_DCLOUD_APP_ID` 配置，再选择「发行 → 原生 App 云打包」。Android 可使用云端证书；iOS 需自己的 Bundle ID、Apple 签名证书和描述文件。不要提交证书、私钥或真实 AppID；源码 manifest 保持空 AppID。
 
-生活足迹使用的腾讯原生地图还需要平台 SDK Key：在运行 `prepare:app` 前设置 `AIO_TENCENT_MAP_ANDROID_KEY` / `AIO_TENCENT_MAP_IOS_KEY`，或保留忽略工程 manifest 中已有的 Key；脚本会沿用这些值，源码 Key 保持空值。Key 的平台绑定与自定义基座要求见[功能与接口](功能与接口.md)的生活足迹说明。
+生活足迹的内嵌地图使用各平台独立的 SDK Key。Android 使用 `AIO_TENCENT_MAP_ANDROID_KEY`，iOS 使用 `AIO_TENCENT_MAP_IOS_KEY`。iOS 可在本机 `.env.ios.local` 配置后运行 `npm run prepare:ios`，也可由构建环境注入。源码清单留空，构建脚本会沿用本地工程快照中已有的 Key。未配置 iOS Key 时默认进入时间线，仍可查看统计和编辑已有记录。位置核对和平台限制见[功能与接口](功能与接口.md)。
 
 2026-10-04 小米 14 真机定位到 5.31 云包的 C++ 运行库不匹配：`libuniappx.so` 引用了云包中 `libc++_shared.so` 缺失的 `__from_chars_floating_point` 符号，导致页面初始化前黑屏。当时通过从官方 Vapor 基座提取匹配的 arm64 C++ 库、注入忽略工程的 UTS `libs` 目录修复。5.32 本地编译已取消这一注入，准备工程时会清理旧覆盖库，并校验官方基座；云包如再出现问题，应先检查实际 APK 的符号依赖，不能直接复用 5.31 补丁。升级 HBuilderX 后必须重新验证，不能继续套用旧运行库。二进制不进入源码仓库。
 
@@ -72,8 +72,8 @@ AIO_TENCENT_MAP_IOS_KEY=
 
 - iOS 与 Android 共用 `artifacts/android/AIO-Life-App` 及打包锁，避免 HBuilderX 对相同 AppID 选错工程。iOS 准备阶段跳过 Android 运行库校验，按 iOS 条件编译布局。构建时不要手动运行 `prepare:app` 或通过 HBuilderX 同时编译此工程。API 沿用根目录 `.env.local` 的 `VITE_API_BASE_URL`，未设置时使用生产地址。真机调试请使用手机可访问的 HTTPS 地址。
 - 默认先用 `compile app-ios` 生成并保存 UTS Swift 源码，再用 `launch app-ios --iosTarget simulator --compile true` 生成调试 JS 和 Vapor 字节码。两条命令会重建同一个输出目录。Xcode 按 iphoneos 编译原生模块。追加 `--release` 使用 HBuilderX 的 `publish app-ios --type appResource` 和 Xcode Release 配置，需要先登录 HBuilderX。此参数不改变开发签名用途。
-- 按 [iOS 原生 SDK 接入说明](https://doc.dcloud.net.cn/uni-app-x/native/use/ios.html) 加载业务资源，使用 SDK 随附的 `TemporarySampleFramework/DCloudUTSExtAPI` 预编译示例库，另编译 Canvas、安全随机数、系统外链和 iPad 底栏桥接。示例库含额外原生模块，仅用于本地测试。若要上架，应按实际功能裁剪并重新制作扩展库、核对隐私清单、权限和签名。当前图标复用项目已有位图。未配置腾讯地图 Key 时无法保证地图显示。
-- 排查时先看 `artifacts/ios/` 中对应的 `compile.log`、`SecureRandom.log`、`ExternalLink.log`、`TabBar.log`、`publish.log`、`generate.log`、`xcode.log` 或 `install.log`。真机重点验证冷启动、网络登录、图表、扫码、文件选择、相册、地图、密码库及切换前后台。
+- 按 [iOS 原生 SDK 接入说明](https://doc.dcloud.net.cn/uni-app-x/native/use/ios.html) 加载业务资源，使用 SDK 随附的 `TemporarySampleFramework/DCloudUTSExtAPI` 预编译示例库，另编译 Canvas、安全随机数、系统外链、iPad 底栏和主题切换桥接。示例库含额外原生模块，仅用于本地测试。若要上架，应按实际功能裁剪并重新制作扩展库、核对隐私清单、权限和签名。当前图标复用项目已有位图。未配置腾讯地图 Key 时无法保证地图显示。
+- 排查时先看 `artifacts/ios/` 中对应的 `compile.log`、`SecureRandom.log`、`ExternalLink.log`、`TabBar.log`、`ThemeReveal.log`、`publish.log`、`generate.log`、`xcode.log` 或 `install.log`。真机重点验证冷启动、网络登录、图表、扫码、文件选择、相册、地图、密码库及切换前后台。
 
 ## Android 本地测试包
 
@@ -104,7 +104,11 @@ HBuilderX 云打包走独立入口。下载 Android APK 后，使用匹配的 `A
 
 `AioNativeButton` 不统一设置排列方向、对齐和最小高度，布局由原按钮传入的样式负责，避免覆盖纵向快捷导航或按分钟缩放的时迹记录。首页 App 卡片列数与概览高度由 `pages/home/services/home-layout.ts` 按窗口宽度计算，沿用 Web/微信断点，不依赖原生不支持的媒体查询；时迹统计卡片以间距变量生成 margin，并在页面 `onReady` 后重新测量时间轴可用高度。此类原生适配必须重新 `prepare:app`、打包并安装后验收，H5 截图不能证明 Android 的布局结果。
 
-微信小程序的弹窗输入框统一关闭 `adjust-position`，避免微信把整页和底栏一起上推。`AdaptiveModal` 根据微信报告的键盘高度给当前弹窗留出底部空间。普通长表单用 `scroll-into-view` 显示正文首尾，中间字段保留用户的手动滚动位置。标记由滚动容器所在的弹窗渲染。嵌套弹窗仅最上层响应输入，页面隐藏和弹窗销毁时清理监听。普通页面输入框仍由微信自动上推。App 弹窗仍按监听编号释放键盘监听，H5 仍跟随 `visualViewport`。
+微信小程序的弹窗输入框统一关闭 `adjust-position`，避免微信把整页和底栏一起上推。[AdaptiveModal](../src/components/AdaptiveModal.uvue) 根据微信报告的键盘高度给当前弹窗留出底部空间。嵌套弹窗仅最上层响应输入，页面隐藏和弹窗销毁时清理监听。独立编辑页的输入框仍由微信自动上推。App 弹窗仍按监听编号释放键盘监听，H5 仍跟随 `visualViewport`。
+
+键盘挤压弹窗时，缩小外层 `.modal-viewport`，保留内部 `scroll-view` 原有高度。正文后补足高度差，末行仍能滚到操作栏上方。判断遮挡时使用外层可见区，正文测高不计入补偿部分。
+
+正文输入框通过 [useModalInput](../src/services/modal-keyboard.ts) 指定所属组件内的 `selector`，`FormField` 已统一接入。弹窗在视图更新后测量当前字段。输入框完整可见时保留原位，只有被遮挡时才将 `scroll-into-view` 指向弹窗内部的定位标记。切换字段、失焦、手动滑动或关闭弹窗后丢弃旧测量结果。时迹固定操作栏内的标题和描述使用 `edge: 'footer'`，沿用下文的底部定位规则。
 
 项目保持 uni-app x 和 `vapor: true`。按 [DCloud 的平台说明](https://doc.dcloud.net.cn/uni-app-x/app-vapor.html)，小程序没有独立的蒸汽渲染模式。5.39 编译器构建 `mp-weixin` 时显示 `Compiler version: 5.39（uni-app x）`，样式隔离版本为 2.0。排查微信端输入问题时核对实际生成的 WXML 和微信端事件。
 
@@ -118,7 +122,9 @@ HBuilderX 云打包走独立入口。下载 Android APK 后，使用匹配的 `A
 
 失焦时保留上一次键盘高度。一般收到零高度后留出 150 毫秒处理短暂波动。点向另一栏时，旧字段失焦和中途的零高度都不能单独判定键盘收起。新的有效高度随到随用。换栏中断或失焦后始终没有高度通知时，最多保留布局 1.5 秒，期间输入和保存无需等待。
 
-微信居中弹窗默认只在内容被遮挡时移动。操作按钮在正文末尾的表单按实测正文高度判断，使用独立操作栏的表单还需计入操作栏高度。只盖住底部留白时保持原位，遮挡内容时让面板下沿贴到键盘上沿，空间不足时只缩短正文滚动区域。键盘变矮时保持当前位置，完全收起后恢复居中。旋转屏幕、改变分屏大小或表单高度变化时重新判断。底部弹窗、带锚点的弹窗和填充布局保留各自的定位规则。
+微信居中弹窗默认只在内容被遮挡时移动。操作按钮在正文末尾的表单按实测正文高度判断，使用独立操作栏的表单还需计入操作栏高度。只盖住底部留白时保持原位，遮挡内容时让面板下沿贴到键盘上沿，空间不足时只缩小正文可见区域。键盘变矮时保持当前位置，完全收起后恢复居中。旋转屏幕、改变分屏大小或表单高度变化时重新判断。底部弹窗、带锚点的弹窗和填充布局保留各自的定位规则。
+
+微信 iPhone 从纪念日页新增，首次轻点标题，等键盘完全展开再输入中文。主动收起键盘后再点标题，重复三次，每次都应能直接输入，光标和键盘保持到主动收起。再点备注、切回标题，手动滚到「添加到首页」，检查保存按钮可见、正文可滚动、草稿保留、背景列表不动。用里程碑验证手动滚动后切换标签和描述，已可见的字段不应触发跳转。
 
 微信 iPhone 从收入页新增，先点备注，检查键盘展开后光标、备注和保存按钮是否可见。输入中文后反复切换金额和备注，观察数字键盘与中文键盘切换时弹窗是否回跳、输入是否中断。收起键盘后确认弹窗恢复居中、草稿保留。
 
@@ -136,7 +142,7 @@ HBuilderX 云打包走独立入口。下载 Android APK 后，使用匹配的 `A
 
 当前 Android Vapor 的 SVG 图像解码器出现过 `unimplemented`，分类图标通过本地 UTS 插件栅格化为透明 PNG 并缓存，其他平台保留 SVG。生产时迹查询仍可能返回旧版完整 `{items,total}`，客户端兼容完整数据，但拒绝把不完整分页当作全天记录进行统计。
 
-App 的 CommonJS 依赖（ZIP、SM4）在构建时转换为 ESM，动态 GBK 解码依赖内联到 Vapor 的 IIFE，保留原导入和密码库能力。App 网格、视口高度和按钮文字使用原生适配；Web/微信保留原样式。编译仍报告 `gap`、部分媒体查询、`aspect-ratio` 等原生 CSS 兼容警告，安装包目前用于设备验证，不能据此声称所有页面和功能已完成 App 验收。
+App 的 CommonJS 依赖（ZIP）在构建时转换为 ESM，动态 GBK 解码依赖内联到 Vapor 的 IIFE，保留原导入和密码库能力。App 网格、视口高度和按钮文字使用原生适配；Web/微信保留原样式。编译仍报告 `gap`、部分媒体查询、`aspect-ratio` 等原生 CSS 兼容警告，安装包目前用于设备验证，不能据此声称所有页面和功能已完成 App 验收。
 
 ### 原生布局与间距
 

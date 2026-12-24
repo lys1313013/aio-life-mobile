@@ -2,14 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { transform } from 'esbuild';
-import { computed, reactive, ref } from 'vue';
+import { compile as compileTemplate } from '@vue/compiler-dom';
+import * as Vue from 'vue';
 
+const { computed, reactive, ref } = Vue;
 // 在微信分支执行组件本身，替换生命周期、计时与系统 API。底图绘制另由开发者工具和真机验收。
 const base = 'src/pages/life-footprints/';
 const compile = async source => (await transform(source.replace(/^import .*\n/gm, '').replaceAll('export ', ''), { loader: 'ts' })).code;
 const model = await compile(await readFile(base + 'model.ts', 'utf8'));
 const support = await compile(await readFile(base + 'weixin-map.ts', 'utf8'));
-const component = await compile((await readFile(base + 'NativeFootprintMap.uvue', 'utf8'))
+const source = await readFile(base + 'NativeFootprintMap.uvue', 'utf8');
+const component = await compile(source
   .match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1].replace(/\/\/ #ifdef APP[\s\S]*?\/\/ #endif/g, ''));
 const spacing = JSON.parse(await readFile('src/styles/spacing.json', 'utf8'));
 const typography = JSON.parse(await readFile('src/styles/typography.json', 'utf8'));
@@ -40,6 +43,20 @@ function mount(options = {}) {
   mounts.forEach(fn => fn());
   return { ...api, hooks, events, opened, errors, props, unmount() { cleanups.forEach(fn => fn()); } };
 }
+
+test('微信首批数据到达前不创建地图，补发主题时空对象仍保留地图', () => {
+  const template = source.match(/<!-- #ifdef MP-WEIXIN -->([\s\S]*?)<!-- #endif -->/)[1];
+  const render = new Function('Vue', compileTemplate(template, {
+    mode: 'function', prefixIdentifiers: true, comments: false,
+  }).code)(Vue);
+  const view = setting => render({ setting, center: first, height: 290, markers: [] }, []);
+  for (const missing of [undefined, null]) assert.equal(view(missing).type, Vue.Comment);
+  for (const setting of [{ enableDarkMode: false }, {}, { enableDarkMode: true }]) {
+    const node = view(setting);
+    assert.equal(node.type, 'map');
+    assert.deepEqual(node.props.setting, setting);
+  }
+});
 
 test('微信全屏地图在节点不可测时按窗口宽度展示全国，时间线不遮挡定位点', () => {
   const map = mount({ height: 844, insets: { top: 99, bottom: 388, left: 0 } });
