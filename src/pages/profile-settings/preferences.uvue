@@ -11,6 +11,9 @@ import { onLoad, onHide, onShow, onUnload } from '@dcloudio/uni-app';
 import PageSearch from '../../components/PageSearch.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import ConfirmationFooter from '../../components/ConfirmationFooter.uvue';
+import ConfirmationDialog from '../../components/ConfirmationDialog.uvue';
+import ModalMotion from '../../components/ModalMotion.uvue';
+import { isPhoneLayout } from '../../services/mobile-ui.ts';
 import MobileButton from '../../components/MobileButton.uvue';
 import FormField from '../../components/FormField.uvue';
 import FormActions from '../../components/FormActions.uvue';
@@ -43,6 +46,7 @@ const supportLinks = [
 ];
 const leaving = ref(false);
 const confirmLogout = ref(false);
+const phoneLogout = computed(() => confirmLogout.value && isPhoneLayout(uni.getWindowInfo()));
 async function signOut() {
   if (leaving.value) return;
   leaving.value = true;
@@ -264,7 +268,7 @@ function back() {
         </view>
         <view class="signout-anchor ui-mt-section">
           <view
-            v-if="confirmLogout"
+            v-if="confirmLogout && !phoneLogout"
             class="signout-confirm"
             :class="themeClass('signout-confirm')"
             role="alertdialog"
@@ -362,6 +366,12 @@ function back() {
           /></view>
         </view>
       </PageState>
+      <template #fixed>
+        <ModalMotion>
+          <ConfirmationDialog v-if="phoneLogout" alert-dialog label="退出当前账号？" message="退出当前账号？"
+            :busy="leaving" @cancel="confirmLogout = false" @confirm="signOut" />
+        </ModalMotion>
+      </template>
     </MobilePage>
   </view>
 </template>

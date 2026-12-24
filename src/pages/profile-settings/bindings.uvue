@@ -8,7 +8,7 @@ import { useModalInput } from '../../services/modal-keyboard.ts'
 import CategoryField from '../../components/CategoryField.uvue'
 import FormField from '../../components/FormField.uvue'
 import FormActions from '../../components/FormActions.uvue'
-import ConfirmationFooter from '../../components/ConfirmationFooter.uvue';
+import ConfirmationDialog from '../../components/ConfirmationDialog.uvue';
 import MobileButton from '../../components/MobileButton.uvue'
 import FloatingActionButton from '../../components/FloatingActionButton.uvue'
 import { bindingUsesApiKey, isRequired } from '../../services/form-required.ts';
@@ -47,7 +47,7 @@ const deleting = ref(false)
 const confirmId = ref('')
 const unbindTarget = computed(() => records.value.find((record) => record.id === confirmId.value))
 const unbindError = ref('')
-const unbindModal = ref<{ close: () => void } | null>(null)
+
 const errorText = ref('')
 const modalError = ref('')
 const editing = ref(false)
@@ -264,6 +264,8 @@ const { compactFloatingAction } = useAppLayout()
     <PageHeader title="账号绑定" back @back="back" />
     <scroll-view
       scroll-y
+      enhanced
+      :show-scrollbar="false"
       class="tab-scroll"
       :refresher-enabled="!editing && !unbindTarget && !deleting"
       :refresher-triggered="refreshing"
@@ -420,23 +422,9 @@ const { compactFloatingAction } = useAppLayout()
       </FormActions>
     </AdaptiveModal></ModalMotion>
     <ModalMotion>
-      <AdaptiveModal
-        v-if="unbindTarget"
-        ref="unbindModal"
-        label="解除账号绑定" flush-footer
-        :busy="deleting"
-        :max-width="320"
-        :content-key="unbindError"
-        dense
-        @close="closeUnbind"
-      >
-        <text class="binding-editor-title" :class="themeClass('binding-editor-title')">解除账号绑定</text>
-        <text class="binding-name unbind-message" :class="themeClass('binding-name')">确定解除 {{ platformInfo(unbindTarget.platform).label }}{{ unbindTarget.platformUsername ? '（' + unbindTarget.platformUsername + '）' : '' }}的绑定吗？</text>
-        <text v-if="unbindError" role="alert" class="error-text unbind-message" :class="themeClass('error-text')">{{ unbindError }}</text>
-        <template #footer>
-          <ConfirmationFooter :busy="deleting" @cancel="unbindModal?.close()" @confirm="unbind" />
-        </template>
-      </AdaptiveModal>
+      <ConfirmationDialog v-if="unbindTarget" label="解除账号绑定" wide-layout="compact" :wide-width="320"
+        :message="'确定解除 ' + platformInfo(unbindTarget.platform).label + (unbindTarget.platformUsername ? '（' + unbindTarget.platformUsername + '）' : '') + ' 的绑定吗？'"
+        :busy="deleting" :error="unbindError" @cancel="closeUnbind" @confirm="unbind" />
     </ModalMotion>
   <SecondaryUnlock />
   </view>
@@ -519,10 +507,6 @@ const { compactFloatingAction } = useAppLayout()
   color: #71717a;
   @include type-style('glyph-large');
   border: 0;
-}
-.unbind-message {
-  margin-top: $space-inline;
-  @include wrap-long-text;
 }
 .binding-editor-heading {
   display: flex;

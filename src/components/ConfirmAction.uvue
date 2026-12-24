@@ -2,7 +2,10 @@
 import spacing from '../styles/spacing.json';
 import { computed, getCurrentInstance, nextTick, onUnmounted, ref, watch } from 'vue';
 import MobileButton from './MobileButton.uvue';
+import ConfirmationDialog from './ConfirmationDialog.uvue';
 import ConfirmationFooter from './ConfirmationFooter.uvue';
+import ModalMotion from './ModalMotion.uvue';
+import { isPhoneLayout } from '../services/mobile-ui.ts';
 import AppIcon from './AppIcon.uvue';
 import { themeClass, type ThemeAppearance } from '../services/theme.ts';
 // #ifdef MP-WEIXIN
@@ -28,6 +31,7 @@ const props = withDefaults(
 const deleteTrigger = computed(() => props.danger && (props.icon === 'ant-design:delete-outlined' || props.icon === 'lucide:trash-2'));
 const emit = defineEmits(['success', 'close']);
 const opened = ref(false);
+const centered = ref(false);
 const busy = ref(false);
 const error = ref('');
 const left = ref(0);
@@ -54,7 +58,7 @@ function position(anchor: AnchorRect, height: number) {
 }
 async function place() {
   await nextTick();
-  if (!active || !opened.value) return;
+  if (!active || !opened.value || centered.value) return;
   uni.createSelectorQuery().in(instance?.proxy)
     .select('.confirm-anchor').boundingClientRect()
     .select('.confirm-panel').boundingClientRect()
@@ -63,9 +67,23 @@ async function place() {
       if (active && opened.value && anchor && panel?.height) position(anchor, panel.height);
     });
 }
-function show(anchor: AnchorRect) {
+function show(anchor?: AnchorRect) {
   error.value = '';
   const info = uni.getWindowInfo();
+  centered.value = isPhoneLayout(info);
+  if (centered.value) {
+    opened.value = true;
+    return;
+  }
+  if (!anchor) {
+    locating = true;
+    uni.createSelectorQuery().in(instance?.proxy).select('.confirm-anchor')
+      .boundingClientRect(rect => {
+        locating = false;
+        if (active && !opened.value && !busy.value && !props.triggerDisabled && rect && !Array.isArray(rect)) show(rect);
+      }).exec();
+    return;
+  }
   panelHeight.value = Math.max(80, Math.min(200, info.windowHeight - spacing.overlayInline * 2 - spacing.controlMin - spacing.detail));
   width.value = Math.min(props.compact ? 280 : 240, info.windowWidth - spacing.overlayInline * 2);
   position(anchor, panelHeight.value);
@@ -76,12 +94,7 @@ watch(error, place);
 watch(() => props.anchor, anchor => { if (anchor) show(anchor); }, { immediate: true });
 function open() {
   if (!active || locating || opened.value || busy.value || props.triggerDisabled) return;
-  locating = true;
-  uni.createSelectorQuery().in(instance?.proxy).select('.confirm-anchor')
-    .boundingClientRect(rect => {
-      locating = false;
-      if (active && !opened.value && !busy.value && !props.triggerDisabled && rect && !Array.isArray(rect)) show(rect);
-    }).exec();
+  show();
 }
 function close() {
   if (!opened.value || busy.value) return;
@@ -119,13 +132,17 @@ onUnmounted(() => {
       <MobileButton v-else :navigation="navigation" :label="label" :icon="icon" :variant="deleteTrigger ? 'ghost' : 'quiet'" :danger="deleteTrigger"
         :appearance="triggerAppearance" :loading="busy" :disabled="triggerDisabled" @click="open" />
     </slot>
+    <ModalMotion v-if="centered">
+      <ConfirmationDialog v-if="opened" :label="label" :message="message || '确定' + label + '？'"
+        :busy="busy" :error="error" @cancel="close" @confirm="confirm" />
+    </ModalMotion>
     <!-- 保留原位按钮测量，只有确认面板脱离滚动容器和卡片的 transform。 -->
     <!-- #ifdef MP-WEIXIN -->
-    <root-portal v-if="opened" :enable="true">
+    <root-portal v-if="opened && !centered" :enable="true">
       <WeixinModalBackGuard :busy="busy" @close="close" />
     <!-- #endif -->
     <view
-      v-if="opened"
+      v-if="opened && !centered"
       class="confirm-panel"
       :class="themeClass('confirm-panel')"
       :style="{ left: left + 'px', width: width + 'px', top: top + 'px' }"
@@ -133,7 +150,7 @@ onUnmounted(() => {
       role="dialog"
       :aria-label="label"
     >
-      <scroll-view direction="vertical" :scroll-y="true" :style="{ maxHeight: panelHeight + 'px' }">
+      <scroll-view direction="vertical" :scroll-y="true" enhanced :show-scrollbar="false" :style="{ maxHeight: panelHeight + 'px' }">
         <view class="confirm-body">
           <text class="confirm-message" :class="themeClass('confirm-message')">{{ message || '确定' + label + '？' }}</text>
           <text v-if="error" class="confirm-error ui-mt-sm" :class="themeClass('confirm-error')" role="alert">{{ error }}</text>

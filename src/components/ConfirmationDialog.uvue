@@ -1,0 +1,56 @@
+<script setup lang="ts">
+import AdaptiveModal from './AdaptiveModal.uvue';
+import ConfirmationFooter from './ConfirmationFooter.uvue';
+import FormActions from './FormActions.uvue';
+import MobileButton from './MobileButton.uvue';
+import { computed } from 'vue';
+import { isPhoneLayout } from '../services/mobile-ui.ts';
+import type { ModalAnchor } from '../services/modal-motion.ts';
+import { themeClass } from '../services/theme.ts';
+
+const props = defineProps<{
+  label: string;
+  message: string;
+  error?: string;
+  busy?: boolean;
+  alertDialog?: boolean;
+  wideLayout?: 'bottom' | 'compact';
+  wideWidth?: number;
+  wideAnchor?: ModalAnchor;
+}>();
+const emit = defineEmits(['cancel', 'confirm']);
+const layout = computed(() => props.wideLayout && !isPhoneLayout(uni.getWindowInfo()) ? props.wideLayout : 'center');
+const maxWidth = computed(() => layout.value === 'center' ? 360 : props.wideWidth || (layout.value === 'bottom' ? 420 : 300));
+</script>
+
+<template>
+  <AdaptiveModal plain :alert-dialog="alertDialog" :label="label" :busy="busy" :content-key="error" :max-width="maxWidth"
+    :anchor="layout === 'compact' ? wideAnchor : undefined"
+    :placement="layout === 'bottom' ? 'bottom' : 'center'" :dense="layout !== 'center'" :flush-footer="layout !== 'center'"
+    @close="emit('cancel')">
+    <view class="confirmation-body" @keydown.esc.stop="!busy && emit('cancel')">
+      <text class="confirmation-message" :class="themeClass('confirmation-message')">{{ message }}</text>
+      <slot />
+      <text v-if="error" role="alert" class="confirmation-error" :class="themeClass('confirmation-error')">{{ error }}</text>
+    </view>
+    <template #footer>
+      <slot v-if="$slots.actions" name="actions" />
+      <ConfirmationFooter v-else-if="layout !== 'center'" :busy="busy" @cancel="emit('cancel')" @confirm="emit('confirm')" />
+      <FormActions v-else>
+        <MobileButton label="取消" variant="ghost" :disabled="busy" @click="emit('cancel')" />
+        <MobileButton label="确定" variant="contrast" :loading="busy" @click="emit('confirm')" />
+      </FormActions>
+    </template>
+  </AdaptiveModal>
+</template>
+
+<style scoped lang="scss">
+@use '../styles/spacing-tokens' as *;
+@use '../styles/typography' as *;
+@use '../styles/theme-tokens' as *;
+.confirmation-body { gap: $space-detail; }
+.confirmation-message { @include type-style('body'); color: $theme-navigation-light; white-space: pre-wrap; overflow-wrap: anywhere; }
+.confirmation-message-dark { color: $theme-navigation-dark; }
+.confirmation-error { @include type-style('label'); color: $theme-text-secondary-light; overflow-wrap: anywhere; }
+.confirmation-error-dark { color: $theme-text-secondary-dark; }
+</style>

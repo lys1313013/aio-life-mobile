@@ -1,3 +1,4 @@
+const { expectPhoneConfirmation } = require('./support/confirmation');
 const { chooseCategory } = require('./support/category-field');
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
@@ -107,6 +108,7 @@ test('从片单新增观影可以仅存豆瓣链接，加入想看后回到未�
 });
 
 test('观影切换状态与剧集进度，补充信息和放弃填写可撤销', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   const writes = await setup(page, apiMock);
   const editor = await openEditor(page);
   await field(editor, '片名').fill('小城来信');
@@ -141,6 +143,7 @@ test('观影切换状态与剧集进度，补充信息和放弃填写可撤销',
   await button(editor, '看过').click();
   await expect(button(editor, '5 星')).toHaveAttribute('aria-pressed', 'true');
   await button(editor, '返回').click();
+  await expectPhoneConfirmation(sheet(page, '放弃本次填写？'));
   await button(sheet(page, '放弃本次填写？'), '取消').click();
   await expect(editor.getByRole('textbox', { name: '短评' })).toHaveValue('记住第七集的雨声');
   await button(editor, '保存').click();

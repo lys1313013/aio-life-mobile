@@ -36,6 +36,11 @@ export function pickerValue(kind, value, options = []) {
   return String(value == null ? '' : value)
 }
 
+// 与底栏使用同一平板断点，手机横屏仍使用居中确认框。
+export function isPhoneLayout(info) {
+  return Math.min(info.windowWidth, info.windowHeight) < spacing.tabBarTabletMinSide
+}
+
 export function modalAvailableHeight(visibleHeight, safeTop = 0, safeBottom = 0, verticalInset = spacing.overlayBlock) {
   return Math.max(80, visibleHeight - safeTop - safeBottom - verticalInset * 2)
 }

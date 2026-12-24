@@ -12,7 +12,7 @@ import FormField from '../../components/FormField.uvue';
 import FormSkeleton from '../../components/FormSkeleton.uvue';
 import ImagePlaceholder from '../../components/ImagePlaceholder.uvue';
 import LibraryCover from '../../components/LibraryCover.uvue';
-import ConfirmationFooter from '../../components/ConfirmationFooter.uvue';
+import ConfirmationDialog from '../../components/ConfirmationDialog.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import ModalMotion from '../../components/ModalMotion.uvue';
 import RecordEditPage from '../../components/RecordEditPage.uvue';
@@ -308,18 +308,22 @@ async function remove() {
 
     <template #overlay>
       <ModalMotion>
-        <AdaptiveModal v-if="form && panel" :label="panelTitle" :content-key="panel" placement="bottom" :max-width="480"
-          dense :flush-footer="panel === 'discard'" :busy="parsing" @close="panel = ''">
+        <ConfirmationDialog v-if="form && panel === 'discard'" :label="panelTitle" :message="panelTitle"
+          wide-layout="bottom" :wide-width="480" @cancel="panel = ''" @confirm="finish">
+          <text class="movie-discard-text" :class="themeClass('movie-discard-text')">离开后，本次修改不会保存。</text>
+        </ConfirmationDialog>
+        <AdaptiveModal v-else-if="form && panel" :label="panelTitle" :content-key="panel" placement="bottom" :max-width="480"
+          dense :busy="parsing" @close="panel = ''">
           <template #header>
             <view class="movie-sheet-header">
               <text class="movie-sheet-title" :class="themeClass('movie-sheet-title')">{{ panelTitle }}</text>
-              <MobileButton v-if="panel !== 'discard'" label="关闭" icon="ant-design:close-outlined" variant="ghost"
+              <MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost"
                 :disabled="parsing" @click="panel = ''" />
             </view>
           </template>
           <FormField v-if="panel === 'link'" compact label="豆瓣链接" placeholder="粘贴豆瓣影片链接" :error="linkError"
             :disabled="parsing" :model-value="url" @update:model-value="url = $event; linkError = ''" />
-          <view v-else-if="panel === 'details'" class="movie-details-fields">
+          <view v-else class="movie-details-fields">
             <FormField compact label="导演/演员" v-model="details.director" />
             <MovieWatchFields :type="form.type" :progress="!showProgress" :stars="!completed"
               v-model:current="details.currentProgress" v-model:total="details.totalProgress" v-model:rating="details.rating" />
@@ -331,7 +335,6 @@ async function remove() {
                 @update:model-value="details.finishDate = $event || null" />
             </view>
           </view>
-          <text v-else class="movie-discard-text" :class="themeClass('movie-discard-text')">离开后，本次修改不会保存。</text>
           <template #footer>
             <FormActions v-if="panel === 'link'">
               <template #secondary>
@@ -341,11 +344,10 @@ async function remove() {
               <MobileButton label="取消" class="movie-cancel" variant="quiet" :disabled="parsing" @click="panel = ''" />
               <MobileButton label="导入" class="movie-submit" :loading="parsing" @click="parse" />
             </FormActions>
-            <FormActions v-else-if="panel === 'details'">
+            <FormActions v-else>
               <MobileButton label="取消" class="movie-cancel" variant="quiet" @click="panel = ''" />
               <MobileButton label="完成" class="movie-submit" @click="applyDetails" />
             </FormActions>
-            <ConfirmationFooter v-else @cancel="panel = ''" @confirm="finish" />
           </template>
         </AdaptiveModal>
       </ModalMotion>

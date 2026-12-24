@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/test');
 const { pullDown } = require('./gestures');
+const { expectPhoneConfirmation } = require('./support/confirmation');
 const { dashboardFixture } = require('./fixtures.js');
 
 async function setup(page, remaining = 5, jobs = []) {
@@ -68,6 +69,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const dialog = page.getByRole('dialog', { name: '删除导出文件', exact: true });
     await expect(dialog.getByRole('button')).toHaveText(['取消', '确定']);
     await expect(dialog).toContainText('文件将立即删除，不退还生成次数。');
+    if (width === 390) await expectPhoneConfirmation(dialog);
     await dialog.screenshot({ path: test.info().outputPath('export-confirmation.png') });
     await dialog.getByRole('button', { name: '取消', exact: true }).click();
     await expect(dialog).toBeHidden();

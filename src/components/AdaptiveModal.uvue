@@ -42,6 +42,7 @@ const props = withDefaults(defineProps<{
   filterPanel?: boolean
   slideFromBottom?: boolean
   anchor?: ModalAnchor
+  anchorIfFits?: boolean
   label: string
   busy?: boolean
   showClose?: boolean
@@ -50,6 +51,8 @@ const props = withDefaults(defineProps<{
   fill?: boolean
   glass?: boolean
   blurBackdrop?: boolean
+  plain?: boolean
+  alertDialog?: boolean
   flushFooter?: boolean
   dense?: boolean
   contentKey?: string
@@ -224,8 +227,10 @@ const anchorLayout = computed(() => {
   const belowEdge = top + anchor.height + spacing.detail
   const above = aboveEdge - safeTop.value - verticalInset.value
   const below = visibleHeight.value - safeBottom.value - bottomInset.value - belowEdge
-  if (Math.max(above, below) < spacing.controlMin * 2) return null
-  const placeAbove = below < spacing.controlMin * 4 && above > below
+  // 短菜单需要一次显示全部操作，两侧都放不下时回到居中布局。
+  const required = props.anchorIfFits ? contentHeight.value + footerHeight.value : undefined
+  if (Math.max(above, below) < (required ?? spacing.controlMin * 2)) return null
+  const placeAbove = below < (required ?? spacing.controlMin * 4) && above > below
   const width = Math.min(props.maxWidth || 600, windowWidth.value - spacing.overlayInline * 2)
   const left = Math.min(windowWidth.value - width - spacing.overlayInline,
     Math.max(spacing.overlayInline, anchor.left + (anchor.width - width) / 2))
@@ -549,12 +554,12 @@ onUnmounted(() => {
     <slot v-if="lightbox" name="backdrop" />
     <!-- 模糊层独立于内容，避免改变内嵌确认框 / picker 的 fixed 定位参照。 -->
     <!-- #ifdef WEB || MP-WEIXIN -->
-    <view v-if="!bare && !lightbox" class="modal-backdrop" :class="[themeClass('modal-backdrop'), themeClass({ 'modal-backdrop-anchored': !!anchor }), { 'modal-backdrop-anchored': !!anchor, 'modal-backdrop-enter': openingMotion, 'modal-backdrop-leave': closing }]" aria-hidden="true" />
+    <view v-if="!bare && !lightbox" class="modal-backdrop" :class="[themeClass('modal-backdrop'), themeClass({ 'modal-backdrop-anchored': !!anchor }), { 'modal-backdrop-anchored': !!anchor, 'modal-backdrop-enter': openingMotion, 'modal-backdrop-leave': closing, 'modal-plain': plain }]" aria-hidden="true" />
     <!-- #endif -->
     <view
       class="modal-panel"
       :style="{ maxWidth: (maxWidth || 600) + 'px', transformOrigin: openingOrigin || (bottomSheet ? '50% 100%' : '50% 50%'), paddingBottom: bottomSheet ? safeBottom + 'px' : undefined, ...anchorStyle }"
-      :role="lightbox ? undefined : 'dialog'"
+      :role="lightbox ? undefined : alertDialog ? 'alertdialog' : 'dialog'"
       :aria-label="lightbox ? undefined : label"
       :aria-modal="lightbox ? undefined : 'true'"
       :tabindex="anchor || lightbox ? -1 : undefined"
@@ -562,7 +567,7 @@ onUnmounted(() => {
       @click.stop
       :class="[{ 'modal-panel-frost': glass }, themeClass('modal-panel'), themeClass({ 'modal-panel-frost': glass }), panelMotionClass, { 'modal-panel-lightbox': lightbox, 'modal-panel-bottom': bottomSheet, 'modal-panel-anchored': !!anchor, 'modal-panel-bare': bare }]">
       <!-- #ifdef WEB || MP-WEIXIN -->
-      <view v-if="!bare && !lightbox" class="modal-surface" :class="[themeClass('modal-surface'), { 'modal-surface-bottom': bottomSheet, 'modal-glass': glass }, themeClass({ 'modal-glass': glass })]" aria-hidden="true" />
+      <view v-if="!bare && !lightbox" class="modal-surface" :class="[themeClass('modal-surface'), { 'modal-surface-bottom': bottomSheet, 'modal-glass': glass, 'modal-plain': plain, 'modal-solid': plain }, themeClass({ 'modal-glass': glass, 'modal-solid': plain })]" aria-hidden="true" />
       <!-- #endif -->
       <view v-if="fill" class="modal-fill" :style="{ height: height + 'px' }">
         <view class="modal-fill-body"><PageState v-if="loading || loadError" :loading="loading" :error="loadError" :inherit-initializing="false" @retry="emit('retry')"><template #loading><slot name="loading"><ContentSkeleton variant="form" :rows="loadingRows" /></slot></template></PageState><slot v-else /></view>
@@ -574,7 +579,7 @@ onUnmounted(() => {
       <view class="modal-viewport" :style="scrollStyle" @touchmove="onBodyMove">
       <scroll-view
         :scroll-into-view="scrollAnchor"
-        :enhanced="filterSheet"
+        enhanced
         :lower-threshold="lowerThreshold"
         @scrolltolower="onScrollToLower"
         direction="vertical"
@@ -587,6 +592,7 @@ onUnmounted(() => {
       <!-- #ifndef MP-WEIXIN -->
       <scroll-view
         :scroll-top="scrollTop"
+        enhanced
         @scroll="onScroll"
         :lower-threshold="lowerThreshold"
         @scrolltolower="onScrollToLower"
@@ -769,6 +775,9 @@ onUnmounted(() => {
     box-shadow: inset 0 1px 3px rgba(255,255,255,.14);
   }
 }
+.modal-plain { -webkit-backdrop-filter: none; backdrop-filter: none; }
+.modal-solid { background-color: $theme-surface-light; }
+.modal-solid-dark { background-color: $theme-surface-dark; }
 .modal-backdrop-anchored { background-color: rgba(18, 24, 38, 0.12); backdrop-filter: none; -webkit-backdrop-filter: none; }
 .modal-backdrop-anchored-dark { background-color: rgba(0, 0, 0, 0.24); }
 .modal-panel-anchored:focus { outline: none; }

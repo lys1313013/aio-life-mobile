@@ -4,7 +4,7 @@ import { computed, ref, watch } from "vue";
 import { onShow, onHide, onUnload } from "@dcloudio/uni-app";
 import MobilePage from "../../components/MobilePage.uvue";
 import PageHeader from "../../components/PageHeader.uvue";
-import ConfirmationFooter from "../../components/ConfirmationFooter.uvue";
+import ConfirmationDialog from "../../components/ConfirmationDialog.uvue";
 import MobileButton from "../../components/MobileButton.uvue";
 import MobileSwitch from "../../components/MobileSwitch.uvue";
 import PageState from "../../components/PageState.uvue";
@@ -259,8 +259,10 @@ onUnload(() => {
     @refresh="load()"
     @reachbottom="more"
   >
-    <view class="ui-page-body export-page" :class="themeClass('export-page')">
+    <template #header>
       <PageHeader title="数据导出" back @back="uni.navigateBack()" />
+    </template>
+    <view class="ui-page-body export-page" :class="themeClass('export-page')">
       <view class="export-toolbar">
         <text class="export-body" :class="themeClass('export-body')"
           >本月剩余 {{ quota?.remaining ?? "—" }} /
@@ -358,16 +360,12 @@ onUnload(() => {
     </view>
     <template #fixed>
       <ModalMotion>
-        <AdaptiveModal v-if="pendingChange" dense flush-footer :max-width="300"
-          :label="pendingChange.remove ? '删除导出文件' : '取消导出'" @close="pendingChange = null">
-          <view class="ui-gap-xs" :class="themeClass('export-page')">
-            <text class="export-label" :class="themeClass('export-label')">{{ pendingChange.remove ? '删除导出文件？' : '取消导出？' }}</text>
-            <text class="export-caption" :class="themeClass('export-caption')">{{ pendingChange.remove ? '文件将立即删除，不退还生成次数。' : '已开始处理的任务取消后仍计次。' }}</text>
-          </view>
-          <template #footer>
-            <ConfirmationFooter @cancel="pendingChange = null" @confirm="confirmChange" />
-          </template>
-        </AdaptiveModal>
+        <ConfirmationDialog v-if="pendingChange" wide-layout="compact"
+          :label="pendingChange.remove ? '删除导出文件' : '取消导出'"
+          :message="pendingChange.remove ? '删除导出文件？' : '取消导出？'"
+          @cancel="pendingChange = null" @confirm="confirmChange">
+          <text class="export-caption" :class="themeClass('export-caption')">{{ pendingChange.remove ? '文件将立即删除，不退还生成次数。' : '已开始处理的任务取消后仍计次。' }}</text>
+        </ConfirmationDialog>
       </ModalMotion>
     </template>
   </MobilePage>

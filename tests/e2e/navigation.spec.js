@@ -1,3 +1,4 @@
+const { expectPhoneConfirmation } = require('./support/confirmation');
 const { baseURL } = require('../support/base-url.cjs');
 const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures.js');
@@ -64,6 +65,7 @@ test('四栏切换、日期查询、退出清理与重新登录', async ({ page 
   await page.getByRole('button', { name: '返回', exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await page.getByRole('button', { name: '退出登录', exact: true }).click();
+  await expectPhoneConfirmation(page.getByRole('alertdialog', { name: '退出当前账号？' }));
   await page.getByRole('button', { name: '取消', exact: true }).click();
   await expect(page.getByText('退出当前账号？')).toBeHidden();
   await page.getByRole('button', { name: '返回', exact: true }).click();

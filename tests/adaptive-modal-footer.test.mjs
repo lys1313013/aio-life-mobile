@@ -67,6 +67,25 @@ test('短正文按内容收缩，长正文给固定footer预留空间', async ()
   h.close()
 })
 
+for (const platform of platforms) test(`${platform} 短菜单按实测高度避开锚点，放不下时完整居中`, async () => {
+  const h = await harness({ platform, content: 120, footerSize: 60 })
+  try {
+    h.props.anchor = { left: 20, top: 188, width: 350, height: 340 }
+    // 普通浮层仍允许在锚点旁滚动。
+    assert.equal(h.anchorStyle.value.position, 'absolute')
+    assert.ok(h.height.value < 120)
+    h.props.anchorIfFits = true
+    assert.deepEqual(h.anchorStyle.value, {})
+    assert.equal(h.height.value, 120)
+    h.props.anchor = { ...h.props.anchor, top: 300, height: 300 }
+    assert.ok(parseFloat(h.anchorStyle.value.top) + h.height.value + h.footerHeight.value < h.props.anchor.top)
+    h.measurements['.modal-content'] = 220
+    await h.measure()
+    assert.deepEqual(h.anchorStyle.value, {})
+    assert.equal(h.height.value, 220)
+  } finally { h.close() }
+})
+
 for (const platform of platforms) test(`${platform} 所有窗口宽度的筛选整层均限高 80% 且不超过 768px，短内容自然收缩`, async () => {
   const h = await harness({ platform, content: 900, headerSize: 64, footerSize: 68 })
   try {

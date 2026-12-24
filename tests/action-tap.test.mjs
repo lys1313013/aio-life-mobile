@@ -78,16 +78,17 @@ test('普通按钮保留连续操作，禁用及等待中的操作不触发', ()
   assert.equal(calls, 2)
 })
 
-function confirmation(action) {
+const { isPhoneLayout } = compile(read('services/mobile-ui.ts'), { spacing }, 'isPhoneLayout')
+function confirmation(action, width = 768) {
   const events = [], anchors = []
   let dispose
   const props = { action }
   const instance = setup('components/ConfirmAction', {
     defineProps: () => props, withDefaults: value => value,
     defineEmits: () => name => events.push(name), onUnmounted: fn => { dispose = fn },
-    getCurrentInstance: () => null, spacing,
+    getCurrentInstance: () => null, spacing, isPhoneLayout,
     uni: {
-      getWindowInfo: () => ({ windowWidth: 390, windowHeight: 800 }),
+      getWindowInfo: () => ({ windowWidth: width, windowHeight: 800 }),
       createSelectorQuery() {
         return {
           in() { return this }, select() { return this },
@@ -95,9 +96,44 @@ function confirmation(action) {
         }
       },
     },
-  }, '{ open, close, confirm, opened, busy, error }')
+  }, '{ open, close, confirm, opened, centered, busy, error }')
   return { ...instance, props, dispose, events, anchors, measure() { anchors.shift()({ left: 200, top: 200, width: 44, height: 44 }) } }
 }
+
+test('手机普通确认直接居中，无须测量触发按钮，取消不提交', async () => {
+  const c = confirmation(() => assert.fail('取消后不应写入'), 390)
+  c.props.icon = 'ant-design:undo-outlined'
+  c.open()
+  assert.equal(c.centered.value, true)
+  assert.equal(c.opened.value, true)
+  assert.equal(c.anchors.length, 0)
+  c.close()
+  await c.confirm()
+  assert.deepEqual(c.events, ['close'])
+})
+
+test('复制网页链接只在确认后执行一次，失败可重试，成功关闭', () => {
+  const writes = [], events = []
+  const props = { url: 'https://example.com/test' }
+  const c = setup('components/BusinessLinkConfirmation', {
+    defineProps: () => props, defineEmits: () => name => events.push(name),
+    uni: { setClipboardData: options => writes.push(options) },
+  }, '{ copy, busy, error }')
+  assert.equal(writes.length, 0)
+  c.copy()
+  c.copy()
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0].data, props.url)
+  writes[0].fail({ errMsg: '模拟复制失败' })
+  writes[0].complete()
+  assert.equal(c.error.value, '模拟复制失败')
+  assert.deepEqual(events, [])
+  c.copy()
+  writes[1].success()
+  writes[1].complete()
+  assert.equal(c.busy.value, false)
+  assert.deepEqual(events, ['close'])
+})
 
 test('删除只认可当前确认框，测量、请求、关闭后迟到的双击都只删除一次', async () => {
   const pending = Promise.withResolvers()
