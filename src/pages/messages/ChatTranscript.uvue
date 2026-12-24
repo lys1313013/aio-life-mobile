@@ -1,0 +1,299 @@
+<script setup lang="ts">
+import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import LoadingIndicator from '../../components/LoadingIndicator.uvue';
+import LoadMore from '../../components/LoadMore.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import PageState from '../../components/PageState.uvue';
+import AppIcon from '../../components/AppIcon.uvue';
+import { themeClass, themePalette } from '../../services/theme.ts';
+import spacing from '../../styles/spacing.json';
+import { useWindowResize } from '../../services/window-resize.ts';
+import MessageAvatar from './MessageAvatar.uvue';
+import { timeline, type Conversation, type Message } from './services/conversations.ts';
+
+const props = defineProps<{
+  peer: Conversation;
+  own: string;
+  messages: Message[];
+  loading: boolean;
+  loaded: boolean;
+  error: string;
+  hasOlder: boolean;
+  loadingOlder: boolean;
+  olderError: string;
+  pending?: string;
+  arrivals: number;
+  updateError: string;
+}>();
+const emit = defineEmits(['retry', 'older', 'actions', 'weekly', 'sync', 'away']);
+const entries = computed(() => timeline(props.messages, props.own));
+const instance = getCurrentInstance();
+const scrollTarget = ref('');
+const scrollTop = ref(0);
+const away = ref(false);
+watch(away, value => emit('away', value));
+let lastTop = 0;
+let viewport = 0;
+let disposed = false;
+let adjusting = false;
+let touching = false;
+let pressed: Message | null = null;
+onUnmounted(() => { disposed = true; });
+
+function measure() {
+  return new Promise<number>(resolve => {
+    if (disposed || !instance?.proxy) { resolve(0); return; }
+    const query = uni.createSelectorQuery().in(instance.proxy);
+    query.select('.chat-scroll').boundingClientRect();
+    query.select('.chat-items').boundingClientRect();
+    query.exec(rects => {
+      viewport = rects?.[0]?.height || viewport;
+      resolve(rects?.[1]?.height || 0);
+    });
+  });
+}
+async function latest() {
+  scrollTarget.value = '';
+  await nextTick();
+  if (disposed) return;
+  scrollTarget.value = 'chat-bottom';
+  away.value = false;
+  if (!viewport) void measure();
+}
+onMounted(() => { if (props.messages.length) void latest(); });
+useWindowResize(() => {
+  void nextTick(() => {
+    void measure();
+    if (!away.value) void latest();
+  });
+});
+defineExpose({ latest });
+function onScroll(event) {
+  const { scrollTop: top, scrollHeight } = event.detail;
+  lastTop = Math.max(0, top);
+  if (!adjusting && viewport) away.value = scrollHeight - viewport - top > spacing.controlMin * 3;
+}
+function requestOlder(retry = false) {
+  if (adjusting || props.loading || props.loadingOlder || !props.hasOlder || (props.olderError && !retry)) return;
+  emit('older');
+}
+
+// 插入历史页前后各测一次实际内容高度。加载提示位于滚动区外，不计入增量。
+watch(() => props.messages, async (rows, previous) => {
+  if (!rows.length) return;
+  const prepending = previous.length && rows.length > previous.length && rows[0].id !== previous[0].id &&
+    rows[rows.length - 1].id === previous[previous.length - 1].id;
+  if (!prepending) {
+    if (!previous.length || (!away.value && rows.at(-1)?.id !== previous.at(-1)?.id)) await latest();
+    return;
+  }
+  adjusting = true;
+  scrollTarget.value = '';
+  const top = lastTop;
+  scrollTop.value = top;
+  const height = await measure();
+  await nextTick();
+  const next = await measure();
+  if (!disposed && rows === props.messages && height && next > height)
+    scrollTop.value = top + next - height;
+  adjusting = false;
+}, { flush: 'pre' });
+watch(() => props.pending, content => { if (content) void latest(); });
+function cancelTouch() {
+  touching = false;
+  pressed = null;
+}
+function finishTouch(event) {
+  const item = pressed;
+  cancelTouch();
+  if (!item) return;
+  // 松手后再挂载操作面板，避免同一次触摸误选。
+  // #ifdef WEB
+  event.preventDefault();
+  // #endif
+  emit('actions', item);
+}
+</script>
+
+<template>
+  <view class="transcript">
+    <scroll-view class="chat-scroll" direction="vertical" scroll-y enhanced :show-scrollbar="false"
+      :scroll-into-view="scrollTarget" :scroll-top="scrollTop" :scroll-with-animation="false"
+      :upper-threshold="spacing.controlMin" @scrolltoupper="requestOlder()" @scroll="onScroll">
+      <view class="chat-messages ui-page-inset">
+        <PageState :loading="loading" :has-content="loaded" :error="error" :empty="!messages.length"
+          empty-text="暂无消息" @retry="emit('retry')">
+          <template #loading>
+            <view class="chat-skeleton" role="status" aria-label="正在加载消息">
+              <view v-for="n in 5" :key="n" class="bubble-placeholder"
+                :class="[{ 'placeholder-own': !peer.system && n % 2 === 0, 'placeholder-notice': peer.system }, themeClass('bubble-placeholder')]" />
+            </view>
+          </template>
+          <view class="chat-items" :class="{ 'notice-items': peer.system }">
+            <view v-for="(entry, index) in entries" :key="entry.row.id" class="chat-entry">
+              <text v-if="entry.stamp" class="chat-time" :class="themeClass('chat-time')">{{ entry.stamp }}</text>
+              <view class="bubble-row" :class="{ 'bubble-row-own': entry.mine, 'notice-row': peer.system,
+                'consecutive': !peer.system && index > 0 && !entry.stamp && entries[index - 1].mine === entry.mine }">
+                <view v-if="!peer.system && !entry.mine" class="speaker">
+                  <MessageAvatar v-if="!entries[index + 1] || entries[index + 1].mine || entries[index + 1].stamp"
+                    small :name="peer.name" :url="peer.avatar" />
+                </view>
+                <view class="bubble-column" :class="[{ 'notice': peer.system }, themeClass({ notice: peer.system })]">
+                  <button class="bubble" hover-class="none" role="button" tabindex="0" aria-haspopup="dialog"
+                    :class="[{ 'bubble-own': entry.mine, 'notice-body': peer.system }, themeClass(['bubble', { 'bubble-own': entry.mine }])]"
+                    :aria-label="entry.label"
+                    @click="emit('actions', entry.row)" @longpress="pressed = entry.row"
+                    @touchstart="touching = true; pressed = null" @touchend="finishTouch" @touchcancel="cancelTouch"
+                    @contextmenu.prevent="!touching && emit('actions', entry.row)"
+                    @keydown.enter.prevent="emit('actions', entry.row)" @keydown.space.prevent="emit('actions', entry.row)">
+                    <text v-if="entry.title" class="bubble-title" :class="[themeClass('bubble-title'), { 'own-text': entry.mine }]">{{ entry.title }}</text>
+                    <text class="bubble-text" :class="[themeClass('bubble-text'), { 'own-text': entry.mine, 'notice-text': peer.system && entry.title }]">{{ entry.body }}</text>
+                  </button>
+                  <button v-if="peer.system && entry.row.weeklyStart" hover-class="none" role="button" aria-label="查看本期分析"
+                    class="weekly-link" :class="themeClass('weekly-link')" @click="emit('weekly', entry.row.id)">
+                    <text class="weekly-action" :class="themeClass('weekly-action')">查看本期分析</text>
+                    <AppIcon name="ant-design:right-outlined" :size="16" :color="themePalette().accentColor" />
+                  </button>
+                </view>
+              </view>
+            </view>
+            <view v-if="pending" class="bubble-row bubble-row-own">
+              <LoadingIndicator inline-ring label="正在发送" />
+              <view class="bubble bubble-own outgoing" :class="themeClass('bubble-own')">
+                <text class="bubble-text own-text">{{ pending }}</text>
+              </view>
+            </view>
+          </view>
+        </PageState>
+        <view id="chat-bottom" class="chat-bottom" />
+      </view>
+    </scroll-view>
+    <view v-if="loadingOlder || olderError" class="history-status" :class="themeClass('history-status')">
+      <LoadMore :loading="loadingOlder" :error="olderError" @load="requestOlder(true)" />
+    </view>
+    <view v-else-if="updateError" class="history-status" :class="themeClass('history-status')">
+      <LoadMore :error="updateError" @load="emit('sync')" />
+    </view>
+    <view v-if="away" class="jump" :class="themeClass('jump')">
+      <text v-if="arrivals > 0" class="new-count" :class="themeClass('new-count')" @click="latest">{{ arrivals }} 条新消息</text>
+      <MobileButton label="回到最新消息" icon="ant-design:arrow-down-outlined" variant="ghost" @click="latest" />
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/skeleton';
+
+.transcript { flex: 1; position: relative; min-height: 0; }
+.chat-scroll { flex: 1; height: 100%; min-height: 0; width: 100%; }
+.chat-messages { padding-top: $space-inline; }
+.chat-items { display: flex; flex-direction: column; width: 100%; }
+.chat-entry { display: flex; flex-direction: column; min-width: 0; }
+.chat-time {
+  @include type-style('caption');
+  color: $theme-text-secondary-light;
+  text-align: center;
+  align-self: center;
+  margin-top: $space-card;
+}
+.chat-time-dark { color: $theme-text-secondary-dark; }
+.bubble-row {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
+  gap: $space-inline;
+  padding-top: $space-card;
+}
+.bubble-row-own { justify-content: flex-end; align-items: center; }
+.consecutive { padding-top: $space-detail; }
+.speaker { flex-shrink: 0; width: $space-compactRowMin; }
+.bubble-column { display: flex; flex-direction: column; align-items: flex-start; max-width: 76%; min-width: 0; }
+.bubble {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: $space-detail;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: $space-controlMin;
+  min-height: $space-controlMin;
+  margin: 0;
+  padding: $space-inline $space-card;
+  background-color: $theme-surface-light;
+  border-radius: 17px 17px 17px 5px;
+  text-align: left;
+  @include borderless-button;
+}
+.bubble-dark { background-color: $theme-surface-dark; }
+.bubble-own { background-color: $theme-accent-light; border-radius: 17px 17px 5px 17px; }
+.bubble-own-dark { background-color: #285db9; }
+.outgoing { max-width: 76%; }
+.bubble-title, .bubble-text {
+  max-width: 100%;
+  color: $theme-navigation-light;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  @include wrap-long-text;
+}
+.bubble-title { @include type-style('title'); }
+.bubble-text { @include type-style('card-title'); font-weight: type-weight('regular'); }
+.notice-text { @include type-style('prose'); }
+.bubble-title-dark, .bubble-text-dark { color: $theme-navigation-dark; }
+.own-text { color: #ffffff; }
+
+.notice-items { max-width: 580px; align-self: center; }
+.notice-row { padding-bottom: $space-inline; }
+.notice { width: 100%; max-width: 100%; background-color: $theme-surface-light; border-radius: 16px; }
+.notice-dark { background-color: $theme-surface-dark; }
+.notice-body { width: 100%; padding: $space-modal; border-radius: 16px; gap: $space-inline; }
+.weekly-link {
+  width: 100%;
+  min-height: $space-controlMin;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 $space-modal;
+  margin: 0;
+  background-color: transparent;
+  border-radius: 0 0 16px 16px;
+  border-top: $space-hairline solid $theme-skeleton-light;
+  @include borderless-button;
+}
+.weekly-link-dark { border-top-color: $theme-skeleton-dark; }
+.weekly-action { @include type-style('body-strong'); color: $theme-accent-light; }
+.weekly-action-dark { color: $theme-accent-dark; }
+.chat-bottom { height: $space-hairline; }
+.history-status, .jump {
+  position: absolute;
+  border-radius: 24px;
+  background-color: $theme-surface-light;
+}
+.history-status { top: $space-inline; align-self: center; max-width: 92%; }
+.new-count { @include type-style('caption-strong'); color: $theme-accent-light; padding-left: $space-card; }
+.new-count-dark { color: $theme-accent-dark; }
+.jump { flex-direction: row; align-items: center; bottom: $space-modal; right: $space-modal; border: $space-hairline solid $theme-skeleton-light; }
+.history-status-dark, .jump-dark { background-color: $theme-surface-dark; border-color: $theme-skeleton-dark; }
+.chat-skeleton { gap: $space-section; padding-top: $space-card; @include skeleton.pulse; }
+.bubble-placeholder { @include skeleton.shape; height: $space-controlMin; width: 54%; border-radius: 16px; }
+.bubble-placeholder-dark { @include skeleton.dark; }
+.placeholder-own { width: 38%; align-self: flex-end; }
+.placeholder-notice { width: 100%; height: $space-controlMin * 3; }
+@include skeleton.motion('.chat-skeleton');
+/* #ifdef WEB */
+.chat-scroll { overflow-anchor: none; }
+.bubble:focus-visible, .weekly-link:focus-visible { outline: $space-micro solid $theme-accent-dark; }
+/* #endif */
+@media (min-width: 760px) {
+  .chat-messages { padding: $space-modal $space-overlayBlock; }
+  .bubble-column { max-width: 72%; }
+  .notice { max-width: 100%; }
+}
+</style>

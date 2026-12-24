@@ -1,3 +1,4 @@
+const { conversationApi } = require('./fixtures-messages');
 const { test, expect } = require('./support/test');
 
 const labels = ['一', '二', '三', '四', '五', '六', '日'];
@@ -92,7 +93,7 @@ for (const width of [390, 820, 1440])
         'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: [] }),
         'GET /api/auth/secondary-lock/menus': ok([]),
         'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
-        'GET /api/message/list': ok([message]),
+        ...conversationApi([message]),
         'PUT /api/message/conversations/system/read': ok(null),
         ['GET /api/message/' + id + '/weekly-analysis']: async () => {
           count++;

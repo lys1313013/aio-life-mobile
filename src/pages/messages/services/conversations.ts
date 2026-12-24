@@ -1,4 +1,5 @@
-import type { MessageVO, UserBasicInfoVO } from '../../../services/api-payload.ts';
+import { dateLabel, shiftDate } from '../../../services/time-format.ts';
+import type { MessageVO, MessageConversationVO } from '../../../services/api-payload.ts';
 
 export const SYSTEM_CONVERSATION_ID = 'system';
 export const CHAT_TITLE = 'Chat Message';
@@ -31,45 +32,89 @@ export function previewText(item: Message) {
   return chars.length > 180 ? chars.slice(0, 180).join('') + '…' : text;
 }
 
-export function messageTime(value?: string) {
-  return (value || '').slice(5, 16);
+export const PAGE_SIZE = 30;
+
+export function messageTime(value?: string | null, detail = false, today = dateLabel(new Date())) {
+  if (!value) return '';
+  const date = value.slice(0, 10);
+  const time = value.slice(11, 16);
+  if (date === today) return time;
+  const day = date === shiftDate(today, -1) ? '昨天' :
+    date.slice(0, 4) === today.slice(0, 4) ? date.slice(5) : date;
+  return detail ? day + ' ' + time : day;
 }
 
-function messageOrder(a: Message, b: Message) {
-  const byTime = (a.createTime || '').localeCompare(b.createTime || '');
-  // 同一秒内的消息仍按 ID 先后排列，大整数不能转为 number。
-  return byTime || a.id.length - b.id.length || a.id.localeCompare(b.id);
+export function conversationRow(row: MessageConversationVO) {
+  const id = row.userId;
+  if (!id || typeof id !== 'string' || !Number.isSafeInteger(row.unreadCount) || row.unreadCount < 0)
+    throw new Error('会话数据异常，请重试');
+  const system = id === SYSTEM_CONVERSATION_ID;
+  return {
+    id, system, name: system ? '系统通知' : singleLine(row.username) || id,
+    avatar: row.avatarUrl || '', last: singleLine(row.lastMessage),
+    lastId: row.lastMessageId, time: messageTime(row.time), unread: row.unreadCount,
+  };
+}
+export type Conversation = ReturnType<typeof conversationRow>;
+
+export function matchesContact(row: Conversation, keyword: string) {
+  return !keyword || row.name.toLowerCase().includes(keyword.toLowerCase()) ||
+    (!row.system && row.id.includes(keyword));
 }
 
-function conversationId(item: Message, own: string) {
-  if (isSystemMessage(item)) return item.receiverId === own ? SYSTEM_CONVERSATION_ID : '';
-  if (item.senderId === own) return item.receiverId || '';
-  return item.receiverId === own ? item.senderId || '' : '';
-}
-
-export function conversationMessages(rows: Message[], own: string, peer: string) {
-  return peer ? rows.filter(item => conversationId(item, own) === peer).sort(messageOrder) : [];
-}
-
-export function groupConversations(rows: Message[], own: string, users: Record<string, UserBasicInfoVO>) {
-  const groups = new Map<string, { id: string; unread: number; latest: Message }>();
-  for (const item of rows) {
-    const id = conversationId(item, own);
-    if (!id) continue;
-    const group = groups.get(id) || { id, unread: 0, latest: item };
-    if (!item.isRead && item.receiverId === own) group.unread++;
-    if (messageOrder(item, group.latest) > 0) group.latest = item;
-    groups.set(id, group);
+// 短页即末页。先从原始降序页取游标，再去重、反转，保留请求期间发出的消息。
+export function prependHistory(previous: Message[], page: Message[]) {
+  const known = new Set(previous.map(row => row.id));
+  const older: Message[] = [];
+  for (const row of page) {
+    if (typeof row.id !== 'string' || !row.id) throw new Error('消息数据异常，请重试');
+    if (!known.has(row.id)) older.push(row);
+    known.add(row.id);
   }
-  return Array.from(groups.values())
-    .sort((a, b) => messageOrder(b.latest, a.latest))
-    .map(({ id, unread, latest }) => ({
-      id,
-      system: id === SYSTEM_CONVERSATION_ID,
-      unread,
-      name: id === SYSTEM_CONVERSATION_ID ? '系统通知' : singleLine(users[id]?.nickname) || id,
-      avatar: users[id]?.avatarUrl || '',
-      last: previewText(latest),
-      time: messageTime(latest.createTime),
-    }));
+  return {
+    beforeId: page.length === PAGE_SIZE ? page[page.length - 1].id : undefined,
+    rows: older.reverse().concat(previous),
+  };
+}
+
+// 雪花 ID 始终作为字符串比较，同秒多条也能识别刷新期间的新消息。
+export function newerId(id: string | null, other: string | null) {
+  return !!id && !!other && (id.length === other.length ? id > other : id.length > other.length);
+}
+
+export function timeline(rows: Message[], own: string) {
+  const today = dateLabel(new Date());
+  let previousTime = NaN;
+  let previousDate = '';
+  return rows.map(row => {
+    const date = row.createTime?.slice(0, 10) || '';
+    const time = Date.parse((row.createTime || '').replace(' ', 'T'));
+    const separate = isSystemMessage(row) || date !== previousDate ||
+      !Number.isFinite(previousTime) || time - previousTime >= 300000;
+    previousTime = time;
+    previousDate = date;
+    const title = messageTitle(row);
+    const body = messageBody(row);
+    return {
+      row, title, body, mine: !isSystemMessage(row) && row.senderId === own,
+      stamp: separate ? messageTime(row.createTime, true, today) : '',
+      label: '消息操作：' + (title || singleLine(body)).slice(0, 48),
+    };
+  });
+}
+
+// 新消息按 ID 升序到达。发送回执可能先于查询，其中的本地消息按 ID 合并一次。
+export function appendUpdates(rows: Message[], updates: Message[]) {
+  const known = new Set(rows.map(row => row.id));
+  const added = updates.filter(row => {
+    if (!row.id || typeof row.id !== 'string') throw new Error('消息数据异常，请重试');
+    if (known.has(row.id)) return false;
+    known.add(row.id);
+    return true;
+  });
+  if (!added.length) return { rows, added };
+  const tail = rows.at(-1);
+  if (!tail || newerId(added[0].id, tail.id)) return { rows: rows.concat(added), added };
+  const result = rows.concat(added).sort((a, b) => a.id.length - b.id.length || a.id.localeCompare(b.id));
+  return { rows: result, added };
 }

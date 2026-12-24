@@ -22,6 +22,12 @@ function returning(page: object, now: number) {
   return isPageReturning(page, now) || (lastNativeBack && now - lastNativeBack.lastEvent < doubleTapMs)
 }
 
+// 明确进入新的页内详情后允许立即返回，不清除已在进行的原生退栈。
+export function resetBackTap() {
+  const page = topPage()
+  if (page) taps.delete(page)
+}
+
 export function allowBackTap() {
   const page = topPage()
   if (!page) return false

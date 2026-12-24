@@ -2,44 +2,55 @@
 import { computed, ref } from 'vue';
 import AppIcon from '../../components/AppIcon.uvue';
 import { publicImageUrl } from '../../services/image-path.ts';
-import { themeClass, themePalette } from '../../services/theme.ts';
+import { isDark } from '../../services/theme.ts';
 
 const props = defineProps<{ name: string; url?: string | null; system?: boolean; small?: boolean }>();
 const failed = ref('');
 const source = computed(() => publicImageUrl(props.url));
 const initial = computed(() => Array.from(props.name.trim())[0]?.toUpperCase() || '人');
+// 没有公开头像时用昵称稳定取色。同一联系人在列表、标题和气泡中保持一致。
+const tones = [
+  ['#d9e9ff', '#2157ae', '#233f68', '#a9ccff'],
+  ['#d4f2ec', '#146d62', '#17483f', '#91e5d3'],
+  ['#f3e1fb', '#80399a', '#4d3159', '#eabaef'],
+  ['#fff0d3', '#995015', '#503824', '#ffc793'],
+  ['#e4e3ff', '#5041ac', '#343463', '#c1baff'],
+  ['#fce0e4', '#aa3c5a', '#552d3d', '#ffb7c8'],
+];
+const tone = computed(() => {
+  const index = Array.from(props.name).reduce((n, char) => n * 31 % tones.length + char.charCodeAt(0), 0);
+  const colors = tones[index % tones.length];
+  return isDark.value ? colors.slice(2) : colors;
+});
 </script>
 
 <template>
-  <view class="avatar" :class="[{ 'avatar-small': small, 'avatar-system': system }, themeClass(['avatar', { 'avatar-system': system }])]" aria-hidden="true">
-    <AppIcon v-if="system" name="lucide:bell" :size="small ? 20 : 24" :color="themePalette().accentColor" />
-    <image v-else-if="source && failed !== source" :key="source" :src="source" mode="aspectFill" class="avatar-image" @error="failed = source" />
-    <text v-else class="avatar-letter" :class="themeClass('avatar-letter')">{{ initial }}</text>
+  <view class="avatar" :class="{ 'avatar-small': small, 'avatar-system': system }"
+    :style="system ? {} : { backgroundColor: tone[0] }" aria-hidden="true">
+    <AppIcon v-if="system" name="lucide:bell" :size="small ? 18 : 24" color="#ffffff" />
+    <image v-else-if="source && failed !== source" :key="source" :src="source" mode="aspectFill"
+      class="avatar-image" @error="failed = source" />
+    <text v-else class="avatar-letter" :class="{ 'avatar-letter-small': small }" :style="{ color: tone[1] }">{{ initial }}</text>
   </view>
 </template>
 
 <style scoped lang="scss">
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/theme-tokens' as *;
-@use '../../styles/text-colors' as *;
 @use '../../styles/typography' as *;
-
 .avatar {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: $space-controlMin;
-  height: $space-controlMin;
+  width: $space-floatingActionCompactSize;
+  height: $space-floatingActionCompactSize;
   flex-shrink: 0;
   overflow: hidden;
   border-radius: 50%;
-  background-color: $theme-skeleton-light;
 }
-.avatar-dark { background-color: $theme-skeleton-dark; }
-.avatar-small { width: 36px; height: 36px; }
+.avatar-small { width: $space-compactRowMin; height: $space-compactRowMin; }
 .avatar-image { width: 100%; height: 100%; }
-.avatar-system { background-color: rgba($theme-accent-light, .10); }
-.avatar-system-dark { background-color: rgba($theme-accent-dark, .16); }
-.avatar-letter { @include type-style('title'); color: $text-secondary-light; }
-.avatar-letter-dark { color: #ced3dd; }
+.avatar-system { background-color: $theme-accent-light; }
+.avatar-letter { @include type-style('heading'); }
+.avatar-letter-small { @include type-style('body-strong'); }
 </style>

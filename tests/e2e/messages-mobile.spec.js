@@ -1,9 +1,10 @@
+const { conversationApi, summaries, history } = require('./fixtures-messages');
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
 const { pullDown } = require('./gestures');
 const path = require('node:path');
 
-const latest = '9223372036854775807';
+const latest = '9223372036854775805';
 const noticeTitle = '模拟维护通知';
 const noticeBody = '这是用于移动端验收的模拟长消息。\n多行正文需要完整换行，也要保留足够的触控区域。';
 const notices = [
@@ -45,8 +46,7 @@ async function startMessages(page, apiMock, theme, actions) {
     'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: [] }),
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
-    'GET /api/user/2/basic': ok({ id: '2', nickname: '模拟好友' }),
-    'GET /api/message/list': ok([...notices, privateMessage]),
+    ...conversationApi([...notices, privateMessage]),
     'PUT /api/message/conversations/system/read': ok(null),
     ...actions,
   });
@@ -80,7 +80,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     try {
       await startMessages(page, apiMock, theme, {
         ...admin,
-        'GET /api/message/list': async () => { await load.pending; return ok(inbox); },
+        ...conversationApi(inbox),
+        'GET /api/message/conversations': async () => { await load.pending; return ok(summaries(inbox)); },
       });
       const placeholders = active.locator('.conversation-skeleton');
       await expect(placeholders).toHaveCount(inbox.length);
@@ -99,7 +100,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     expect(heights.every(h => h === skeleton.height)).toBe(true);
     await expect(systemRow(page).locator('.conversation-preview')).toHaveText(weekly.title);
     const preview = books.locator('.conversation-preview');
-    expect(await preview.textContent()).toMatch(/^本月书单 《纸上的旅行 1》[^\r\n]+…$/);
+    expect(await preview.textContent()).toMatch(/^本月书单 《纸上的旅行 1》[^\r\n]+$/);
+    expect(Array.from(await preview.textContent()).length).toBeLessThanOrEqual(180);
     await expect(preview).toHaveCSS('text-overflow', 'ellipsis');
     expect(await preview.evaluate(el => el.scrollWidth > el.clientWidth && el.scrollHeight === el.clientHeight)).toBe(true);
     await shot('inbox');
@@ -110,6 +112,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await shot('unread');
     await page.getByRole('tab', { name: '全部' }).click();
     await books.click();
+    await expect(page.locator('.chat-messages .bubble-text')).toHaveText(bookList);
     expect(await page.locator('.chat-messages .bubble-text').textContent()).toBe(bookList);
     const input = page.locator('.chat-input textarea');
     const draft = '连续换行的长草稿。\n'.repeat(49) + '最后一行。';
@@ -155,12 +158,12 @@ test('消息初载失败后恢复空态，刷新空态时不再替换为骨架',
   const first = gate(), retry = gate(), refresh = gate();
   try {
     await startMessages(page, apiMock, 'dark', {
-      'GET /api/message/list': async () => {
+      'GET /api/message/conversations': async () => {
         const n = ++requests;
         if (n === 1) { await first.pending; return failure('模拟初载失败'); }
-        if (n === 2) { await retry.pending; return ok([]); }
+        if (n === 2) { await retry.pending; return ok(summaries([])); }
         await refresh.pending;
-        return ok([privateMessage]);
+        return ok(summaries([privateMessage]));
       },
     });
     const active = page.locator('.messages-page-active');
@@ -193,7 +196,7 @@ test('超过 99 条未读时角标简写，全部已读失败重试后保留原�
   let reads = 0;
   const unread = Array.from({ length: 101 }, (_, i) => ({ ...weekly, id: String(i + 1000) }));
   await openMessages(page, apiMock, 'light', {
-    'GET /api/message/list': ok([...unread, privateMessage]),
+    ...conversationApi([...unread, privateMessage]),
     'PUT /api/message/read-all': () => ++reads === 1 ? failure('模拟全部已读失败') : ok(null),
   });
   await expect(systemRow(page).locator('.unread-badge')).toHaveText('99+');
@@ -217,15 +220,18 @@ test('并发回复只清理各自已提交的草稿，保留输入中的下一�
   await page.setViewportSize({ width: 390, height: 720 });
   const first = gate();
   const sent = [];
+  const threads = [privateMessage, { ...inbox[2], isRead: true }];
   try {
     await startMessages(page, apiMock, 'dark', {
-      'GET /api/message/list': ok([privateMessage, { ...inbox[2], isRead: true }]),
+      ...conversationApi(threads),
       'GET /api/user/3/basic': admin['GET /api/user/3/basic'],
       'POST /api/message': async request => {
         const payload = request.postDataJSON();
         sent.push(payload);
         if (payload.receiverId === '2') await first.pending;
-        return ok({ ...payload, id: '10' + payload.receiverId, senderId: '1', createTime: '2026-12-02 08:00:00' });
+        const message = { ...payload, id: '10' + payload.receiverId, senderId: '1', createTime: '2026-12-02 08:00:00' };
+        threads.push(message);
+        return ok(message);
       },
     });
     const friend = button(page, '与模拟好友的会话');
@@ -263,7 +269,7 @@ test('H5 新消息核对收件人，旧查询不能覆盖新选择，发送失�
   const payload = { receiverId: latest, type: 1, title: 'Chat Message', content: '模拟新消息' };
   try {
     await startMessages(page, apiMock, 'light', {
-      'GET /api/message/list': ok([]),
+      'GET /api/message/conversations': ok(summaries([])),
       'GET /api/user/2/basic': async () => {
         lookups++;
         await old.pending;
@@ -348,20 +354,17 @@ test('H5 管理页区分收件人和筛选条件，通知按系统类型发送�
   expect(filters).toEqual([null, latest, latest, null]);
 });
 
-test('消息列表无需等待昵称，下拉刷新无浮动转圈且失败可重试', async ({ page, apiMock }, info) => {
+test('会话摘要直接返回昵称且无需逐请求资料，下拉刷新无浮动转圈且失败可重试', async ({ page, apiMock }, info) => {
   await page.setViewportSize({ width: 390, height: 720 });
   const firstLoad = gate();
-  const userDetails = gate();
+  const lookups = [];
+  page.on('request', request => { if (/\/user\/\d+\/basic/.test(request.url())) lookups.push(request.url()); });
   const refresh = gate();
   const retry = gate();
   let queries = 0;
   try {
     await startMessages(page, apiMock, 'light', {
-      'GET /api/user/2/basic': async () => {
-        await userDetails.pending;
-        return ok({ id: '2', nickname: '模拟好友' });
-      },
-      'GET /api/message/list': async () => {
+      'GET /api/message/conversations': async () => {
         const attempt = ++queries;
         if (attempt === 1) await firstLoad.pending;
         if (attempt === 2) {
@@ -369,7 +372,7 @@ test('消息列表无需等待昵称，下拉刷新无浮动转圈且失败可�
           return failure('模拟会话刷新失败');
         }
         if (attempt === 3) await retry.pending;
-        return ok([...notices, privateMessage]);
+        return ok(summaries([...notices, privateMessage]));
       },
     });
     const list = page.locator('.messages-page-active .page-state');
@@ -378,11 +381,11 @@ test('消息列表无需等待昵称，下拉刷新无浮动转圈且失败可�
     const spinner = list.getByRole('status', { name: '正在更新内容', exact: true });
     await expect(list.getByRole('status', { name: '正在加载会话', exact: true })).toBeVisible();
     firstLoad.release();
-    await expect(button(list, '与2的会话')).toBeInViewport();
+    await expect(button(list, '与模拟好友的会话')).toBeInViewport();
     await expect(list).toHaveAttribute('aria-busy', 'false');
     await expect(spinner).toHaveCount(0);
-    await page.screenshot({ path: info.outputPath('waiting-for-nickname.png') });
-    userDetails.release();
+    await page.screenshot({ path: info.outputPath('summary-with-nickname.png') });
+    expect(lookups).toEqual([]);
     await expect(button(list, '与模拟好友的会话')).toBeVisible();
 
     await pullDown(page, '.category-pager-scroll:has(.messages-page-active)');
@@ -407,7 +410,6 @@ test('消息列表无需等待昵称，下拉刷新无浮动转圈且失败可�
     await expect(systemRow(page)).toBeInViewport();
   } finally {
     firstLoad.release();
-    userDetails.release();
     refresh.release();
     retry.release();
   }
@@ -419,13 +421,14 @@ test('手机 H5 通过同源代理读取开发后端返回的公开头像', asyn
   const avatarUrl = new URL(imagePath, baseURL);
   avatarUrl.port = '45678';
   await openMessages(page, apiMock, 'light', {
-    'GET /api/user/2/basic': ok({ id: '2', nickname: '模拟好友', avatarUrl: avatarUrl.href }),
+    ...conversationApi([...notices, privateMessage], { '2': { avatarUrl: avatarUrl.href } }),
     ['GET ' + imagePath]: request => {
       expect(new URL(request.url()).origin).toBe(new URL(baseURL).origin);
       return { contentType: 'image/png', path: path.resolve(__dirname, '../../src/static/book.png') };
     },
   });
-  const avatar = button(page, '与模拟好友的会话').locator('.avatar img');
+  await expect(button(page, '与模拟好友的会话')).toBeVisible();
+  const avatar = page.locator('.messages-page-active .conversation[aria-label="与模拟好友的会话"] .avatar img');
   await expect(avatar).toHaveJSProperty('naturalWidth', 72);
 });
 
@@ -441,12 +444,17 @@ for (const queryFirst of [false, true]) {
     let reads = 0;
     try {
       await openMessages(page, apiMock, 'light', {
-        'GET /api/message/list': async () => {
-          if (++queries === 1) return ok([...notices, privateMessage]);
+        'GET /api/message/conversations': async () => {
+          if (++queries === 1) return ok(summaries([...notices, privateMessage]));
           await refresh.pending;
-          return ok([...notices, privateMessage, newNotice]);
+          return ok(summaries([...notices, privateMessage, newNotice]));
         },
-        'PUT /api/message/conversations/system/read': async () => {
+        'GET /api/message/conversations/system/messages': request => {
+          const after = new URL(request.url()).searchParams.get('afterId');
+          return ok(after === latest ? [newNotice] : history(notices, 'system'));
+        },
+        'PUT /api/message/conversations/system/read': async request => {
+          expect(new URL(request.url()).searchParams.get('throughId')).toBe(latest);
           reads++;
           await markRead.pending;
           return ok(null);
@@ -606,4 +614,262 @@ test.describe('手机触屏', () => {
     await expect(button(page, '与模拟好友的会话')).toBeVisible();
     expect({ singleDeletes, conversationDeletes }).toEqual({ singleDeletes: 2, conversationDeletes: 2 });
   });
+});
+
+test('千条记录只取当前会话，顶部翻页失败后原游标重试并保持阅读位置', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 712 });
+  const records = Array.from({ length: 1000 }, (_, i) => ({
+    ...privateMessage, id: String(9223372036854775807n - BigInt(i)),
+    content: '模拟记录 ' + (1000 - i) + (i % 7 === 0 ? '\n第二行' : ''),
+    createTime: '2026-12-10 10:00:00',
+  }));
+  const calls = [];
+  const first = gate(), older = gate();
+  const route = 'GET /api/message/conversations/2/messages';
+  const fixture = conversationApi(records);
+  try {
+    await startMessages(page, apiMock, 'light', {
+      ...fixture,
+      [route]: async request => {
+        const query = new URL(request.url()).searchParams;
+        expect(query.get('pageSize')).toBe('30');
+        calls.push(query.get('beforeId'));
+        if (calls.length === 1) await first.pending;
+        if (calls.length === 2) return failure('模拟更早消息读取失败');
+        if (calls.length === 3) await older.pending;
+        return fixture[route](request);
+      },
+    });
+    const friend = button(page, '与模拟好友的会话');
+    await expect(friend).toBeVisible();
+    expect(calls).toEqual([]);
+    await friend.click();
+    await expect(page.getByRole('status', { name: '正在加载消息' })).toBeVisible();
+    expect(calls).toEqual([null]);
+    first.release();
+    const items = page.locator('.chat-entry');
+    const anchor = button(page, '消息操作：模拟记录 971');
+    const newest = button(page, '消息操作：模拟记录 1000 第二行');
+    await expect(items).toHaveCount(30);
+    await expect(newest).toBeInViewport({ ratio: 1 });
+    await page.locator('.chat-scroll').hover();
+    await page.mouse.wheel(0, -5000);
+    await expect(page.getByRole('alert')).toContainText('模拟更早消息读取失败');
+    await expect(items).toHaveCount(30);
+    const before = await stableBox(anchor);
+    await button(page, '重试加载').click();
+    await expect.poll(() => calls.length).toBe(3);
+    expect(calls).toEqual([null, records[29].id, records[29].id]);
+    await expect(items).toHaveCount(30);
+    older.release();
+    await expect(items).toHaveCount(60);
+    await expect.poll(async () => Math.abs((await anchor.boundingBox()).y - before.y)).toBeLessThan(2);
+    await button(page, '回到最新消息').click();
+    await expect(newest).toBeInViewport({ ratio: 1 });
+    expect(calls.length).toBe(3);
+  } finally { first.release(); older.release(); }
+});
+
+test('跨页搜索和未读命中尾页，首屏不逐人查资料，触底仅重试失败页', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  const contacts = Array.from({ length: 31 }, (_, i) => ({
+    userId: String(9223372036854775700n + BigInt(i)), username: i === 30 ? '林晓' : '模拟用户 ' + i,
+    lastMessageId: String(100 - i), time: '2026-12-13 10:01:00', lastMessage: '消息 ' + i,
+    avatarUrl: null, unreadCount: i === 30 ? 2 : 0,
+  }));
+  const calls = [];
+  let fail = true;
+  const requests = [];
+  page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(request.url()); });
+  await startMessages(page, apiMock, 'dark', {
+    'GET /api/message/conversations': request => {
+      const q = new URL(request.url()).searchParams;
+      const filter = q.get('keyword') || q.get('unreadOnly') || '';
+      const number = q.get('page');
+      calls.push([number, filter]);
+      expect(q.get('pageSize')).toBe('30');
+      if (filter === '林晓' || filter === 'true') return ok({ items: contacts.slice(-1), total: null });
+      if (number === '2' && fail) { fail = false; return failure('第二页失败'); }
+      return ok({ items: number === '1' ? contacts.slice(0, 30) : contacts.slice(30), total: null });
+    },
+    'GET /api/message/unread-count': ok({ count: 2 }),
+  });
+  const active = page.locator('.messages-page-active');
+  const rows = active.locator('.list-row');
+  await expect(rows).toHaveCount(30);
+  await expect(button(page, '全部已读')).toBeVisible();
+  expect(requests.some(url => /\/basic|\/message\/list|\/messages\?/.test(url))).toBe(false);
+  await page.getByRole('tab', { name: '未读' }).click();
+  await expect(button(active, '与林晓的会话')).toBeVisible();
+  await page.getByRole('tab', { name: '全部' }).click();
+  await page.getByRole('searchbox', { name: '搜索会话' }).fill('林晓');
+  await expect(button(active, '与林晓的会话')).toBeVisible();
+  await expect(rows).toHaveCount(1);
+  await button(page, '清除搜索').click();
+  await expect(rows).toHaveCount(30);
+  await rows.first().hover();
+  await page.mouse.wheel(0, 5000);
+  await expect(active.getByRole('alert')).toContainText('第二页失败');
+  await expect(rows).toHaveCount(30);
+  await button(active, '重试加载').click();
+  await expect(rows).toHaveCount(31);
+  await expect(button(active, '与林晓的会话')).toBeVisible();
+  expect(calls).toEqual([['1', ''], ['1', 'true'], ['1', '林晓'], ['2', ''], ['2', '']]);
+});
+
+test('宽屏切换会话丢弃旧响应，历史失败可重试，键盘发送和下一条草稿互不覆盖', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const old = gate(), send = gate();
+  let fetches = 0;
+  const payloads = [];
+  const other = { ...inbox[2], isRead: true };
+  try {
+    await startMessages(page, apiMock, 'light', {
+      ...conversationApi([privateMessage, other]),
+      'GET /api/message/conversations/2/messages': async () => { await old.pending; return ok([privateMessage]); },
+      'GET /api/message/conversations/3/messages': () => ++fetches === 1 ? failure('模拟对话加载失败') : ok([other]),
+      'POST /api/message': async request => {
+        payloads.push(request.postDataJSON());
+        await send.pending;
+        return ok({ ...payloads[0], id: '104', senderId: '1', createTime: '2026-12-01 11:01:00', isRead: false });
+      },
+    });
+    await button(page, '与模拟好友的会话').click();
+    await expect(page.getByRole('status', { name: '正在加载消息' })).toBeVisible();
+    await button(page, '与林晓的会话').click();
+    await expect(page.getByRole('alert')).toContainText('模拟对话加载失败');
+    await expect(page.locator('.chat-input')).toHaveCount(0);
+    await button(page.getByRole('alert'), '重试').click();
+    await expect(page.locator('.chat-messages .bubble-text')).toHaveText(other.content);
+    const stale = page.waitForResponse(response => response.url().includes('/conversations/2/messages'));
+    old.release();
+    await stale;
+    const input = page.getByRole('textbox', { name: '消息内容' });
+    await input.fill('第一行');
+    await input.press('Shift+Enter');
+    await input.pressSequentially('abc');
+    // dispatchEvent 使用页面主环境，直接在原生 textarea 上模拟输入法选词。
+    await page.locator('.chat-input textarea').dispatchEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true });
+    expect(payloads).toEqual([]);
+    await input.press('Enter');
+    await expect.poll(() => payloads.length).toBe(1);
+    await expect(page.getByRole('status', { name: '正在发送' })).toBeVisible();
+    await expect(input).toHaveValue('');
+    await expect(input).toBeFocused();
+    await input.fill('下一条');
+    await input.press('Enter');
+    send.release();
+    await expect(page.getByRole('status', { name: '正在发送' })).toHaveCount(0);
+    await expect(input).toHaveValue('下一条');
+    await expect(page.locator('.bubble-text')).toHaveText([other.content, '第一行\nabc']);
+    expect(payloads).toEqual([{ receiverId: '3', title: 'Chat Message', type: 1, content: '第一行\nabc' }]);
+  } finally { old.release(); send.release(); }
+});
+
+test('前台仅同步增量，翻看旧消息时保留位置与未读，回到底部后再标记，离开会话停止查询', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 740 });
+  await page.clock.install();
+  const rows = Array.from({ length: 24 }, (_, index) => ({
+    ...privateMessage, id: String(110 + index), content: '模拟对话记录 ' + index,
+  }));
+  const route = 'GET /api/message/conversations/2/messages';
+  const fixture = conversationApi(rows);
+  const cursors = [], reads = [];
+  await startMessages(page, apiMock, 'light', {
+    ...fixture,
+    [route]: request => {
+      const params = new URL(request.url()).searchParams;
+      expect(params.has('beforeId')).toBe(false);
+      expect(params.get('pageSize')).toBe('30');
+      cursors.push(params.get('afterId'));
+      return fixture[route](request);
+    },
+    'PUT /api/message/conversations/2/read': request => {
+      reads.push(new URL(request.url()).searchParams.get('throughId'));
+      return ok(null);
+    },
+  });
+  await button(page, '与模拟好友的会话').click();
+  const last = button(page, '消息操作：模拟对话记录 23');
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await page.locator('.chat-scroll').hover();
+  await page.mouse.wheel(0, -2000);
+  const jump = button(page, '回到最新消息');
+  await expect(jump).toBeVisible();
+  const anchor = button(page, '消息操作：模拟对话记录 0');
+  const top = await stableBox(anchor);
+  rows.push({ ...privateMessage, id: '134', content: '新的来信', isRead: false });
+  await page.clock.fastForward(5200);
+  const arrived = button(page, '消息操作：新的来信');
+  await expect(page.getByText('1 条新消息', { exact: true })).toBeVisible();
+  await expect(arrived).not.toBeInViewport();
+  expect(await stableBox(anchor)).toEqual(top);
+  expect(reads).toEqual([]);
+  expect(cursors).toEqual([null, '133']);
+  await jump.click();
+  await expect(arrived).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => reads).toEqual(['134']);
+  await page.clock.fastForward(5300);
+  await expect.poll(() => cursors).toEqual([null, '133', '134']);
+  await page.clock.fastForward(5100);
+  await expect(page.locator('.chat-entry')).toHaveCount(25);
+  expect(cursors).toHaveLength(3);
+  await button(page, '返回').click();
+  await expect(button(page, '与模拟好友的会话')).toContainText('新的来信');
+  await page.clock.fastForward(60000);
+  expect(cursors).toHaveLength(3);
+});
+
+test('后台不轮询，恢复后接续两页新增消息，已读写入按上界合并且同步失败可重试', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.clock.install();
+  const rows = [privateMessage];
+  const fixture = conversationApi(rows);
+  const route = 'GET /api/message/conversations/2/messages';
+  const cursors = [], reads = [];
+  const mark = gate();
+  const visibility = state => page.evaluate(value => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+  try {
+    await startMessages(page, apiMock, 'light', {
+      ...fixture,
+      [route]: request => {
+        const after = new URL(request.url()).searchParams.get('afterId');
+        cursors.push(after);
+        if (cursors.length === 2) return failure('模拟增量同步失败');
+        return fixture[route](request);
+      },
+      'PUT /api/message/conversations/2/read': async request => {
+        reads.push(new URL(request.url()).searchParams.get('throughId'));
+        if (reads.length === 1) await mark.pending;
+        return ok(null);
+      },
+    });
+    await button(page, '与模拟好友的会话').click();
+    await expect(page.locator('.chat-entry')).toHaveCount(1);
+    await visibility('hidden');
+    await page.clock.fastForward(61000);
+    expect(cursors).toEqual([null]);
+    for (let n = 1; n <= 31; n++)
+      rows.push({ ...privateMessage, id: String(82 + n), content: '恢复后消息 ' + n, isRead: false });
+    await visibility('visible');
+    const alert = page.getByRole('alert');
+    await expect(alert).toContainText('模拟增量同步失败');
+    await expect(page.locator('.chat-entry')).toHaveCount(1);
+    await page.clock.fastForward(30000);
+    expect(cursors).toEqual([null, '82']);
+    await button(alert, '重试加载').click();
+    await expect(page.locator('.chat-entry')).toHaveCount(32);
+    expect(cursors).toEqual([null, '82', '82', '112']);
+    await expect(button(page, '消息操作：恢复后消息 31')).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => reads).toEqual(['112']);
+    mark.release();
+    await expect.poll(() => reads).toEqual(['112', '113']);
+    await expect(page.getByRole('status', { name: '正在更新已读状态' })).toHaveCount(0);
+    await button(page, '返回').click();
+    await expect(button(page, '与模拟好友的会话')).toContainText('恢复后消息 31');
+    await expect(button(page, '全部已读')).toHaveCount(0);
+  } finally { mark.release(); }
 });

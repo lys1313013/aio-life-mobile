@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { pushPage } from '../../services/page-push.ts'
+import { pushPage } from '../../services/page-push.ts';
 import { useMenuPageTitle } from '../../services/menu-access.ts';
-import { computed, nextTick, ref } from 'vue';
+import { computed, getCurrentInstance, nextTick, ref, watch } from 'vue';
 import { onBackPress } from '@dcloudio/uni-app';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import CategoryPager from '../../components/CategoryPager.uvue';
@@ -22,70 +22,68 @@ import type { UserBasicInfoVO } from '../../services/api-payload.ts';
 import { useDomainPage } from '../../services/domains/page-session.ts';
 import { readPageTotal, mergePageItems, hasMorePageItems } from '../../services/pagination.ts';
 import { session } from '../../services/session.ts';
-import { themeClass } from '../../services/theme.ts';
+import { themeClass, themePalette } from '../../services/theme.ts';
 import spacing from '../../styles/spacing.json';
-import typography from '../../styles/typography.json';
+import { resetBackTap } from '../../services/page-back.ts';
+import { useWindowResize } from '../../services/window-resize.ts';
+import AppIcon from '../../components/AppIcon.uvue';
+import ChatTranscript from './ChatTranscript.uvue';
+import ChatInput from './ChatInput.uvue';
+import { useInbox } from './services/use-inbox.ts';
+import { useChat } from './services/use-chat.ts';
 import MessageAvatar from './MessageAvatar.uvue';
 // #ifndef MP-WEIXIN
 import MessageComposer from './MessageComposer.uvue';
 // #endif
 import MessageList from './MessageList.uvue';
 import {
-  CHAT_TITLE, SYSTEM_CONVERSATION_ID, conversationMessages, groupConversations, isSystemMessage,
+  isSystemMessage,
   messageTime, messageTitle, messageBody, previewText, singleLine, type Message,
 } from './services/conversations.ts';
 import {
-  fetchMessages, markConversationRead, markAllRead, deleteMessage, deleteConversation,
-  sendMessage, fetchAdminMessages, adminDeleteMessage, fetchUserBasic,
+  markAllRead, deleteMessage, deleteConversation, fetchAdminMessages, adminDeleteMessage,
 } from './services/messages.ts';
 
 const menuTitle = useMenuPageTitle();
+const searchField = ref(null);
+// #ifdef WEB
+const instance = getCurrentInstance();
+watch(searchField, async value => {
+  if (!value) return;
+  await nextTick();
+  instance?.proxy?.$el?.querySelector?.('.contact-search input')?.setAttribute('aria-label', '搜索会话');
+}, { flush: 'post' });
+// #endif
 const pager = ref<{ ignoreClick: () => boolean } | null>(null);
 const mode = ref<'消息' | '管理'>('消息');
 const managing = computed(() => mode.value === '管理');
 const admin = computed(() => session.user?.roles?.includes('admin') || false);
 const own = computed(() => session.user?.id || '');
-const filterIndex = ref(0);
-const messages = ref<Message[]>([]);
-const userInfo = ref<Record<string, UserBasicInfoVO>>({});
-const loaded = ref(false);
+const inbox = useInbox();
+const { filters, filterIndex, keyword, unreadCount, countError, refreshing: inboxRefreshing } = inbox;
+const modal = ref(false);
+const chatAction = ref<'' | 'message' | 'delete-message' | 'delete-conversation'>('');
+const chat = useChat(inbox, () => own.value, () => modal.value || !!chatAction.value);
+const {
+  peer, receiver, chatMessages, systemConversation, canReply, sending, sendingPeers, pending,
+  readError, readBusy, drafts, sendErrors, leaveConversation, historyLoaded, historyLoading,
+  historyError, olderError, loadingOlder, beforeId, updateError, arrivals,
+} = chat;
+const transcript = ref<{ latest: () => void } | null>(null);
+const windowWidth = ref(uni.getWindowInfo().windowWidth);
+useWindowResize(() => { windowWidth.value = uni.getWindowInfo().windowWidth; });
+const wide = computed(() => windowWidth.value >= 760 && !managing.value);
+const sidebar = computed(() => Math.max(304, Math.min(384, Math.floor(windowWidth.value * .36))));
+const headerWidth = computed(() => wide.value
+  ? (sidebar.value - spacing.page * 2 - spacing.controlMin - spacing.detail) + 'px' : '100%');
+const conversationPages = computed(() => inbox.pages.value.map(page => ({
+  ...page, rows: page.rows.map(row => ({
+    ...row, draft: row.id === receiver.value ? '' : singleLine(drafts.get(row.id)),
+  })),
+})));
 const loading = ref(false);
 const refreshing = ref(false);
 const error = ref('');
-const modal = ref(false);
-const receiver = ref('');
-const systemConversation = computed(() => receiver.value === SYSTEM_CONVERSATION_ID);
-const chatMessages = computed(() => conversationMessages(messages.value, own.value, receiver.value));
-const canReply = computed(() => !systemConversation.value && chatMessages.value.some(item => item.type === 1));
-const chatScrollTarget = ref('');
-const inputHeight = ref(typography.roles.body.lineHeight);
-function resizeInput(event: { detail: { height: number } }) {
-  // 原生自动增高会同时关闭输入框内滚动。按实际内容行高增长，超过五行后在输入框内滚动。
-  const line = typography.roles.body.lineHeight;
-  inputHeight.value = Math.min(line * 5, Math.max(line, event.detail.height || line));
-}
-const readError = ref('');
-const readBusy = ref(false);
-const drafts = ref(new Map<string, { content: string }>());
-const sendErrors = ref(new Map<string, string>());
-const sendingPeers = ref(new Set<string>());
-const sending = computed(() => sendingPeers.value.has(receiver.value));
-const chatDraft = computed(() => drafts.value.get(receiver.value)?.content || '');
-function updateDraft(event: { detail: { value: string } }) {
-  // H5 的 input 会节流。切换会话前用 blur 补齐最后一次编辑，重复事件保留原草稿引用。
-  const value = event.detail.value;
-  if (!canReply.value || value === chatDraft.value) return;
-  if (value) drafts.value.set(receiver.value, { content: value });
-  else drafts.value.delete(receiver.value);
-  sendErrors.value.delete(receiver.value);
-}
-const conversations = computed(() => groupConversations(messages.value, own.value, userInfo.value));
-const unreadCount = computed(() => conversations.value.reduce((count, item) => count + item.unread, 0));
-const filters = computed(() => [{ label: '全部' }, { label: '未读', count: unreadCount.value || null }]);
-const conversationPages = computed(() => {
-  const rows = conversations.value.map(item => ({ ...item, draft: singleLine(drafts.value.get(item.id)?.content) }));
-  return [{ label: '全部', rows }, { label: '未读', rows: rows.filter(item => item.unread > 0) }];
-});
 
 const adminRows = ref<Message[]>([]);
 const adminSearch = ref('');
@@ -108,45 +106,34 @@ const adminSummaries = computed(() => adminRows.value.map(item => ({
   last: previewText(item),
 })));
 
-const chatAction = ref<'' | 'message' | 'delete-message' | 'delete-conversation'>('');
 const actionMessage = ref<Message | null>(null);
 const actionBusy = ref(false);
 const actionError = ref('');
 const actionPreview = computed(() => actionMessage.value ? previewText(actionMessage.value) : '');
-let messageTouching = false;
-let longPressedMessage: Message | null = null;
-let alive = true, stamp = 0, scope = 0, chatRevision = 0;
-
-function username(id: string) {
-  if (id === SYSTEM_CONVERSATION_ID) return '系统通知';
-  return id === own.value ? session.user?.name || '我' : singleLine(userInfo.value[id]?.nickname) || id;
+let alive = true, stamp = 0, scope = 0;
+function openConversation(id: string) {
+  if (pager.value?.ignoreClick() || chatAction.value || modal.value) return;
+  const row = inbox.find(id);
+  if (!row || receiver.value === id) return;
+  resetBackTap();
+  chat.selectConversation(row);
 }
-function isOwn(item: Message) {
-  return !isSystemMessage(item) && item.senderId === own.value;
-}
-function showTime(index: number) {
-  const rows = chatMessages.value;
-  if (!index) return true;
-  const before = Date.parse((rows[index - 1].createTime || '').replace(' ', 'T'));
-  const current = Date.parse((rows[index].createTime || '').replace(' ', 'T'));
-  return !Number.isFinite(before) || !Number.isFinite(current) || current - before >= 300000;
+function inputSearch(event) {
+  keyword.value = event.detail.value;
 }
 function openWeekly(id: string) {
   pushPage({ url: '/pages/messages/weekly-analysis?id=' + encodeURIComponent(id) });
 }
 function changeMode(channel: '消息' | '管理') {
+  if (channel === mode.value) return;
+  if (channel === '管理') resetBackTap();
+  leaveConversation();
+  stamp++;
+  loading.value = false;
   mode.value = channel;
   refreshing.value = false;
   loadingMore.value = false;
   void load();
-}
-function leaveConversation() {
-  chatRevision++;
-  cancelMessageTouch();
-  receiver.value = '';
-  readError.value = '';
-  readBusy.value = false;
-  chatScrollTarget.value = '';
 }
 function closeChatAction() {
   if (actionBusy.value) return;
@@ -166,59 +153,6 @@ onBackPress(event => {
   back();
   return true;
 });
-async function scrollToLatest() {
-  const revision = chatRevision;
-  chatScrollTarget.value = '';
-  await nextTick();
-  if (alive && receiver.value && revision === chatRevision) chatScrollTarget.value = 'chat-bottom';
-}
-function selectConversation(id: string) {
-  chatRevision++;
-  inputHeight.value = typography.roles.body.lineHeight;
-  receiver.value = id;
-  readError.value = '';
-  void scrollToLatest();
-  void readConversation();
-}
-function openConversation(id: string) {
-  if (!pager.value?.ignoreClick() && conversations.value.some(item => item.id === id)) selectConversation(id);
-}
-
-function applyReadIds(rows: Message[], ids: Set<string>) {
-  return rows.map(item => ids.has(item.id) && !item.isRead ? { ...item, isRead: true } : item);
-}
-async function loadInbox() {
-  const current = ++stamp;
-  const previous = new Set(messages.value.map(item => item.id));
-  loading.value = true;
-  error.value = '';
-  try {
-    const rows = await fetchMessages();
-    if (!alive || current !== stamp) return;
-    // 刷新期间可能刚发出、删除或读过消息。仅合并本次请求开始后的本地变化。
-    const kept = new Set(messages.value.map(item => item.id));
-    const readIds = new Set(messages.value.filter(item => item.receiverId === own.value && item.isRead).map(item => item.id));
-    const incoming = rows.filter(item => !previous.has(item.id) || kept.has(item.id));
-    const sent = messages.value.filter(item => !previous.has(item.id));
-    messages.value = applyReadIds(mergePageItems(incoming, sent), readIds);
-    loaded.value = true;
-    // 名称和头像按联系人单独补齐，不阻塞列表或其他联系人的展示。
-    for (const { id, system } of conversations.value) {
-      if (system || id === own.value) continue;
-      void fetchUserBasic(id).then(user => {
-        if (alive && current === stamp && user?.id === id) userInfo.value[id] = user;
-      }).catch(() => { /* 保留已有昵称或用户 ID。 */ });
-    }
-  } catch (e) {
-    if (alive && current === stamp) error.value = e.message || '会话加载失败，请重试';
-  } finally {
-    if (alive && current === stamp) {
-      loading.value = false;
-      refreshing.value = false;
-    }
-  }
-}
-
 function filterAdmin() {
   const user = adminSearch.value.trim();
   if (user !== adminUser.value) {
@@ -233,7 +167,7 @@ function loadMore() {
   void load(true);
 }
 async function load(more = false) {
-  if (mode.value !== '管理') return loadInbox();
+  if (mode.value !== '管理') return inbox.load();
   if (more && (loading.value || loadingMore.value || !adminRows.value.length ||
     !hasMorePageItems(adminRows.value.length, adminTotal.value, adminEnded.value))) return;
   const nextPage = more ? adminPage.value + 1 : 1;
@@ -272,8 +206,7 @@ async function adminRemove(id: string) {
   const current = scope;
   await adminDeleteMessage(id);
   if (!alive || current !== scope) return;
-  messages.value = messages.value.filter(row => row.id !== id);
-  if (!managing.value) return;
+  if (!managing.value) { void inbox.load(); return; }
   if (detail.value?.id === id) detail.value = null;
   if (!adminRows.value.some(row => row.id === id)) return;
   adminRows.value = adminRows.value.filter(item => item.id !== id);
@@ -292,7 +225,12 @@ async function adminRemove(id: string) {
 useDomainPage(
   refreshNeeded => {
     alive = true;
-    if (refreshNeeded) return load();
+    inbox.resume();
+    chat.resume();
+    if (refreshNeeded) {
+      if (receiver.value) void chat.history();
+      return load();
+    }
   },
   clear => {
     alive = false;
@@ -301,22 +239,14 @@ useDomainPage(
     loading.value = false;
     loadingMore.value = false;
     refreshing.value = false;
-    readError.value = '';
-    readBusy.value = false;
     actionBusy.value = false;
     closeChatAction();
     modal.value = false;
     detail.value = null;
-    sendingPeers.value.clear();
+    inbox.suspend(clear);
+    chat.suspend(clear);
     if (!clear) return;
-    leaveConversation();
     mode.value = '消息';
-    filterIndex.value = 0;
-    messages.value = [];
-    loaded.value = false;
-    drafts.value.clear();
-    sendErrors.value.clear();
-    userInfo.value = {};
     adminSearch.value = '';
     adminUser.value = '';
     adminRows.value = [];
@@ -324,53 +254,21 @@ useDomainPage(
     error.value = '';
     moreError.value = '';
   },
-  { loading: () => loading.value, error: () => error.value, keys: () => ['message', 'userbinds'] },
+  {
+    loading: () => managing.value ? loading.value : inbox.current.value.loading,
+    error: () => managing.value ? error.value : inbox.current.value.error,
+    keys: () => ['message', 'userbinds'],
+  },
 );
-
-async function readConversation() {
-  if (readBusy.value || !receiver.value) return;
-  const unreadIds = new Set(chatMessages.value.filter(item => item.receiverId === own.value && !item.isRead).map(item => item.id));
-  if (!unreadIds.size) return;
-  const current = scope, revision = chatRevision;
-  readBusy.value = true;
-  readError.value = '';
-  try {
-    await markConversationRead(receiver.value);
-    if (current === scope) messages.value = applyReadIds(messages.value, unreadIds);
-  } catch (e) {
-    if (current === scope && revision === chatRevision) readError.value = e.message || '更新已读状态失败';
-  } finally {
-    if (current === scope && revision === chatRevision) readBusy.value = false;
-  }
-}
 async function readAll() {
   const current = scope;
-  const unreadIds = new Set(messages.value.filter(item => item.receiverId === own.value && !item.isRead).map(item => item.id));
   await markAllRead();
-  if (current === scope) messages.value = applyReadIds(messages.value, unreadIds);
+  if (current === scope) inbox.readAll();
 }
 function openMessageActions(item: Message) {
   if (chatAction.value) return;
   actionMessage.value = item;
   chatAction.value = 'message';
-}
-function startMessageTouch() {
-  messageTouching = true;
-  longPressedMessage = null;
-}
-function cancelMessageTouch() {
-  messageTouching = false;
-  longPressedMessage = null;
-}
-function finishMessageTouch(event: any) {
-  const item = longPressedMessage;
-  cancelMessageTouch();
-  if (!item) return;
-  // 松手前保持气泡的触摸目标，避免同一次手势点到刚挂载的面板按钮。
-  // #ifdef WEB
-  event.preventDefault();
-  // #endif
-  openMessageActions(item);
 }
 function copyMessage() {
   if (!actionMessage.value) return;
@@ -396,14 +294,11 @@ async function confirmChatDelete() {
   actionError.value = '';
   try {
     if (whole) await deleteConversation(peer);
-    else await deleteMessage(id);
+    else if (id) await deleteMessage(id);
     if (!alive || current !== scope) return;
-    const removed = new Set(whole ? chatMessages.value.map(item => item.id) : [id]);
-    messages.value = messages.value.filter(row => !removed.has(row.id));
     actionBusy.value = false;
     closeChatAction();
-    if (whole) { drafts.value.delete(peer); sendErrors.value.delete(peer); }
-    if (whole || !chatMessages.value.length) leaveConversation();
+    chat.deleted(whole ? undefined : id);
   } catch (e) {
     if (alive && current === scope) actionError.value = e.message || '删除失败，请重试';
   } finally {
@@ -413,83 +308,99 @@ async function confirmChatDelete() {
 // #ifndef MP-WEIXIN
 function sent(row: Message | null, recipient: UserBasicInfoVO) {
   modal.value = false;
-  if (row && recipient.id) {
-    messages.value = mergePageItems(messages.value, [row]);
-    userInfo.value[recipient.id] = recipient;
-    selectConversation(recipient.id);
-  } else {
-    void load();
-  }
+  if (row && recipient.id) { resetBackTap(); chat.openSent(row, recipient); }
+  else void load();
 }
 // #endif
-async function sendChat() {
-  const peer = receiver.value;
-  const draft = drafts.value.get(peer);
-  if (sending.value || !draft?.content.trim() || !canReply.value) return;
-  const current = scope;
-  sendingPeers.value.add(peer);
-  sendErrors.value.delete(peer);
-  try {
-    const row = await sendMessage({ receiverId: peer, title: CHAT_TITLE, content: draft.content.trim(), type: 1 });
-    if (!alive || current !== scope) return;
-    messages.value = mergePageItems(messages.value, [row]);
-    if (drafts.value.get(peer) === draft) drafts.value.delete(peer);
-    if (peer === receiver.value) void scrollToLatest();
-  } catch (e) {
-    if (alive && current === scope) sendErrors.value.set(peer, e.message || '发送失败，请重试');
-  } finally {
-    if (current === scope) sendingPeers.value.delete(peer);
-  }
-}
 </script>
 
 <template>
-  <MobilePage :scroll-locked="!managing || modal || !!detail" :refreshing="managing && refreshing"
-    @reachbottom="loadMore" @refresh="refresh">
-    <view v-show="!receiver" :aria-hidden="modal || detail ? true : null" :inert="modal || detail ? true : null">
-      <PageHeader :title="managing ? '消息管理' : '消息中心'" back @back="back">
-        <text class="header-title" :class="themeClass('header-title')">{{ managing ? '消息管理' : menuTitle || '消息中心' }}</text>
-        <MobileButton navigation v-if="admin && !managing" label="管理消息" icon="lucide:settings" variant="ghost" @click="changeMode('管理')" />
-        <!-- #ifndef MP-WEIXIN -->
-        <MobileButton navigation :label="managing ? '发送通知' : '发送消息'" icon="lucide:plus" variant="ghost" @click="modal = true" />
-        <!-- #endif -->
+  <MobilePage :full-bleed="!managing" paper hide-scrollbar :scroll-locked="modal || !!detail"
+    :refreshing="managing && refreshing" @reachbottom="loadMore" @refresh="refresh">
+    <template #header>
+      <PageHeader paper back :title="managing ? '消息管理' : peer?.name || '消息中心'"
+        :content-max-width="wide ? windowWidth : spacing.contentMax" @back="back">
+        <view v-if="!receiver || wide" class="inbox-heading" :style="{ width: headerWidth }">
+          <text :max-lines="1" class="header-title" :class="themeClass('header-title')">{{ managing ? '消息管理' : menuTitle || '消息中心' }}</text>
+          <MobileButton navigation v-if="admin && !managing" label="管理消息" icon="lucide:settings" variant="ghost" @click="changeMode('管理')" />
+          <!-- #ifndef MP-WEIXIN -->
+          <MobileButton navigation :label="managing ? '发送通知' : '发送消息'" icon="lucide:square-pen"
+            variant="ghost" :icon-color="themePalette().accentColor" @click="modal = true" />
+          <!-- #endif -->
+        </view>
+        <view v-if="peer" class="chat-heading" :class="{ 'chat-heading-wide': wide }">
+          <MessageAvatar small :name="peer.name" :system="systemConversation" :url="peer.avatar" />
+          <text :max-lines="1" class="chat-name" :class="themeClass('chat-name')">{{ peer.name }}</text>
+          <LoadingIndicator v-if="readBusy" inline-ring label="正在更新已读状态" />
+          <MobileButton navigation label="删除当前会话" icon="lucide:trash-2" variant="ghost" aria-haspopup="dialog"
+            :disabled="sending || !chatMessages.length" @click="chatAction = 'delete-conversation'" />
+        </view>
       </PageHeader>
-      <view class="ui-page-body">
-        <template v-if="!managing">
-          <view class="list-toolbar">
-            <view class="filter-tabs">
-              <CategoryTabs :items="filters" :current="filterIndex" label="消息筛选" id-prefix="message-filter"
-                tab-role variant="underline" @change="filterIndex = $event" />
-            </view>
-            <ConfirmAction v-if="unreadCount" label="全部已读" icon="ant-design:check-outlined" :danger="false" :action="readAll"
-              :message="'将 ' + unreadCount + ' 条未读消息全部标为已读？'">
-              <template #default="{ open, busy }">
-                <MobileButton label="全部已读" icon="ant-design:check-outlined" variant="ghost" :loading="busy" @click="open" />
-              </template>
-            </ConfirmAction>
+    </template>
+    <view v-if="managing" class="ui-page-body" :aria-hidden="modal || detail ? true : null" :inert="modal || detail ? true : null">
+      <view class="ui-toolbar">
+        <FormField compact stretch hide-label label="用户 ID" v-model="adminSearch" placeholder="按用户 ID 筛选" />
+        <MobileButton v-if="adminSearch || adminUser" label="清除筛选" icon="ant-design:close-outlined" variant="ghost"
+          @click="adminSearch = ''; filterAdmin()" />
+        <MobileButton label="筛选" icon="ant-design:search-outlined" :loading="loading && !refreshing" @click="filterAdmin" />
+      </view>
+      <MessageList :key="adminUser" :rows="adminSummaries" :loading="loading" :loaded="adminLoaded" :error="error"
+        :empty-text="adminUser ? '没有匹配的消息' : '暂无消息'" :remove="adminRemove" @retry="load()" @open="inspectMessage" />
+      <LoadMore :loading="loadingMore" :error="moreError" :has-more="hasMorePageItems(adminRows.length, adminTotal, adminEnded)" @load="load(true)" />
+    </view>
+    <view v-else class="messenger" :aria-hidden="modal || chatAction ? true : null" :inert="modal || chatAction ? true : null">
+      <view v-show="!receiver || wide" class="inbox ui-page-body" :class="themeClass('inbox')" :style="{ width: wide ? sidebar + 'px' : '100%' }">
+        <view class="search-bar" :class="themeClass('search-bar')">
+          <AppIcon name="lucide:search" :size="18" :color="themePalette().secondaryTextColor" />
+          <input ref="searchField" class="contact-search" type="text" :class="themeClass('contact-search')" :value="keyword"
+            aria-label="搜索会话" placeholder="搜索昵称或用户 ID" :maxlength="80" confirm-type="search"
+            :placeholder-style="'color:' + themePalette().secondaryTextColor" @input="inputSearch" />
+          <MobileButton v-if="keyword" label="清除搜索" icon="ant-design:close-outlined" variant="ghost" @click="keyword = ''" />
+        </view>
+        <view class="list-toolbar">
+          <view class="filter-tabs">
+            <CategoryTabs :items="filters" :current="filterIndex" label="消息筛选" id-prefix="message-filter"
+              tab-role variant="underline" @change="filterIndex = $event" />
           </view>
-          <CategoryPager ref="pager" :items="conversationPages" :current="filterIndex" :disabled="modal || !!receiver"
-            :refreshing="refreshing" tabs-selector=".filter-tabs" @change="filterIndex = $event" @refresh="refresh">
-            <template #default="{ item: page, active }">
-              <view :class="{ 'messages-page-active': active }">
-                <MessageList :rows="page.rows" :loading="loading" :loaded="loaded" :error="error"
-                  :empty-text="page.label === '未读' ? '暂无未读会话' : '暂无会话'"
-                  @retry="load()" @open="openConversation" />
-              </view>
+          <view v-if="countError" class="count-error" role="alert" :aria-label="countError">
+            <MobileButton label="重试未读数" icon="ant-design:reload-outlined" variant="ghost" @click="inbox.loadCount()" />
+          </view>
+          <ConfirmAction v-else-if="unreadCount > 0" label="全部已读" icon="ant-design:check-outlined" :danger="false" :action="readAll"
+            :message="'将 ' + unreadCount + ' 条未读消息全部标为已读？'">
+            <template #default="{ open, busy }">
+              <MobileButton label="全部已读" icon="ant-design:check-outlined" variant="ghost" :loading="busy" @click="open" />
             </template>
-          </CategoryPager>
-        </template>
-        <template v-else>
-          <view class="ui-toolbar">
-            <FormField compact stretch hide-label label="用户 ID" v-model="adminSearch" placeholder="按用户 ID 筛选" />
-            <MobileButton v-if="adminSearch || adminUser" label="清除筛选" icon="ant-design:close-outlined" variant="ghost"
-              @click="adminSearch = ''; filterAdmin()" />
-            <MobileButton label="筛选" icon="ant-design:search-outlined" :loading="loading && !refreshing" @click="filterAdmin" />
-          </view>
-          <MessageList :key="adminUser" :rows="adminSummaries" :loading="loading" :loaded="adminLoaded" :error="error"
-            :empty-text="adminUser ? '没有匹配的消息' : '暂无消息'" :remove="adminRemove" @retry="load()" @open="inspectMessage" />
-          <LoadMore :loading="loadingMore" :error="moreError" :has-more="hasMorePageItems(adminRows.length, adminTotal, adminEnded)" @load="load(true)" />
-        </template>
+          </ConfirmAction>
+        </view>
+        <CategoryPager ref="pager" :items="conversationPages" :current="filterIndex" :disabled="modal || !!chatAction || (!!receiver && !wide)"
+          :layout-key="wide || !receiver" :refreshing="inboxRefreshing" tabs-selector=".filter-tabs"
+          @change="filterIndex = $event" @refresh="inbox.refresh()" @reachbottom="inbox.more()">
+          <template #default="{ item: page, active }">
+            <view :class="{ 'messages-page-active': active }">
+              <MessageList :rows="page.rows" :loading="page.loading" :loaded="page.loaded" :error="page.error"
+                :selected="wide ? receiver : ''" :empty-text="page.empty"
+                @retry="inbox.load()" @open="openConversation" />
+              <LoadMore :loading="page.appending" :error="page.moreError" :has-more="page.more" @load="inbox.more(true)" />
+            </view>
+          </template>
+        </CategoryPager>
+      </view>
+      <view v-if="peer" class="chat-shell" :class="themeClass('chat-shell')">
+        <ChatTranscript :key="peer.id" ref="transcript" :peer="peer" :own="own" :messages="chatMessages"
+          :loading="historyLoading" :loaded="historyLoaded" :error="historyError"
+          :has-older="!!beforeId" :loading-older="loadingOlder" :older-error="olderError" :pending="pending.get(receiver)"
+          :arrivals="arrivals" :update-error="updateError" @sync="chat.retryUpdates()" @away="chat.setAway"
+          @retry="chat.history()" @older="chat.history(true)" @actions="openMessageActions" @weekly="openWeekly" />
+        <ChatInput v-if="canReply || readError" :key="receiver" :can-reply="canReply"
+          :draft="drafts.get(receiver) || ''" :sending="sending" :send-error="sendErrors.get(receiver)"
+          :read-error="readError" @draft="chat.updateDraft" @send="chat.sendChat" @retry-read="chat.readConversation"
+          @focus="transcript?.latest()" />
+      </view>
+      <view v-else-if="wide" class="chat-shell welcome" :class="themeClass('chat-shell')">
+        <view class="welcome-icon" :class="themeClass('welcome-icon')">
+          <AppIcon name="ant-design:message-outlined" :size="36" :color="themePalette().accentColor" />
+        </view>
+        <text class="welcome-text" :class="themeClass('welcome-text')">选择会话</text>
       </view>
     </view>
 
@@ -497,64 +408,6 @@ async function sendChat() {
       <!-- #ifdef MP-WEIXIN -->
       <WeixinModalBackGuard v-if="receiver || managing" @close="back" />
       <!-- #endif -->
-      <view v-if="receiver" class="chat-shell" :class="themeClass('chat-shell')"
-        :aria-hidden="chatAction ? true : null" :inert="chatAction ? true : null">
-        <PageHeader :title="username(receiver)" back @back="back">
-          <text :max-lines="1" class="header-title" :class="themeClass('header-title')">{{ username(receiver) }}</text>
-          <LoadingIndicator v-if="readBusy" inline-ring label="正在更新已读状态" />
-          <MobileButton navigation label="删除当前会话" icon="lucide:trash-2" variant="ghost" aria-haspopup="dialog"
-            :disabled="sending || !chatMessages.length" @click="chatAction = 'delete-conversation'" />
-        </PageHeader>
-        <scroll-view class="chat-scroll" direction="vertical" :scroll-y="true" :scroll-into-view="chatScrollTarget" :scroll-with-animation="false">
-          <view class="chat-messages ui-page-inset" :class="{ 'chat-messages-with-footer': canReply || readError }">
-            <view v-for="(item, index) in chatMessages" :key="item.id" class="chat-entry">
-              <text v-if="showTime(index)" class="chat-time" :class="themeClass('chat-time')">{{ messageTime(item.createTime) }}</text>
-              <view class="bubble-row" :class="{ 'bubble-row-own': isOwn(item) }">
-                <MessageAvatar small :system="systemConversation" :name="isOwn(item) ? '我' : username(receiver)"
-                  :url="isOwn(item) ? session.user?.avatarUrl : userInfo[receiver]?.avatarUrl" />
-                <view class="bubble-column" :class="[{ 'bubble-notice': systemConversation }, themeClass({ 'bubble-notice': systemConversation })]">
-                  <button class="bubble" :class="[{ 'bubble-own': isOwn(item) }, themeClass(['bubble', { 'bubble-own': isOwn(item) }])]"
-                    hover-class="none" role="button" tabindex="0" aria-haspopup="dialog"
-                    :aria-label="'消息操作：' + (messageTitle(item) || singleLine(messageBody(item))).slice(0, 48)"
-                    @click="openMessageActions(item)" @longpress="longPressedMessage = item"
-                    @touchstart="startMessageTouch" @touchend="finishMessageTouch" @touchcancel="cancelMessageTouch"
-                    @contextmenu.prevent="!messageTouching && openMessageActions(item)"
-                    @keydown.enter.prevent="openMessageActions(item)" @keydown.space.prevent="openMessageActions(item)">
-                    <text v-if="item.content && messageTitle(item)" class="bubble-title" :class="themeClass('bubble-title')">{{ messageTitle(item) }}</text>
-                    <text class="bubble-text" :class="themeClass('bubble-text')">{{ messageBody(item) }}</text>
-                  </button>
-                  <view v-if="systemConversation && item.weeklyStart" class="weekly-link">
-                    <MobileButton label="查看本期分析" variant="primary" @click="openWeekly(item.id)" />
-                  </view>
-                </view>
-              </view>
-            </view>
-            <text v-if="!chatMessages.length" class="chat-time" :class="themeClass('chat-time')">暂无消息</text>
-            <view id="chat-bottom" class="chat-bottom" />
-          </view>
-        </scroll-view>
-        <view v-if="canReply || readError" class="chat-footer" :class="themeClass('chat-footer')">
-          <view class="composer">
-            <view v-if="readError" class="chat-error-row">
-              <text class="chat-error" :class="themeClass('chat-error')" role="alert">未能更新已读状态。{{ readError }}</text>
-              <MobileButton label="重试已读" icon="ant-design:reload-outlined" variant="ghost" @click="readConversation" />
-            </view>
-            <text v-if="sendErrors.get(receiver)" class="chat-error ui-mb-sm" :class="themeClass('chat-error')" role="alert">{{ sendErrors.get(receiver) }}</text>
-            <view v-if="canReply" class="composer-row">
-              <view class="chat-input-shell" :class="themeClass('chat-input-shell')">
-                <textarea class="chat-input" :class="themeClass('chat-input')" :value="chatDraft" aria-label="消息内容"
-                  @input="updateDraft" @blur="updateDraft"
-                  :style="{ height: inputHeight + 'px' }" @linechange="resizeInput"
-                  placeholder="发消息…" :maxlength="500" :fixed="true" :adjust-position="true"
-                  :cursor-spacing="spacing.modal" :show-confirm-bar="false" />
-                <text v-if="chatDraft.length >= 450" class="input-count" :class="themeClass('input-count')">{{ chatDraft.length }}/500</text>
-              </view>
-              <MobileButton prevent-repeat label="发送" icon="ant-design:arrow-up-outlined" :variant="chatDraft.trim() ? 'primary' : 'quiet'"
-                :disabled="!chatDraft.trim()" :loading="sending" @click="sendChat" />
-            </view>
-          </view>
-        </view>
-      </view>
       <ModalMotion>
         <AdaptiveModal v-if="chatAction" :flush-footer="chatAction !== 'message'" :label="chatAction === 'message' ? '消息操作' : chatAction === 'delete-message' ? '删除消息' : '删除当前会话'"
           placement="bottom" :max-width="420" dense :busy="actionBusy" @close="closeChatAction">
@@ -566,7 +419,7 @@ async function sendChat() {
               <MobileButton label="取消" variant="ghost" class="chat-action-option" @click="closeChatAction" />
             </template>
             <template v-else>
-              <text class="chat-action-title" :class="themeClass('chat-action-title')">{{ chatAction === 'delete-message' ? '删除这条消息？' : '删除「' + username(receiver) + '」会话？' }}</text>
+              <text class="chat-action-title" :class="themeClass('chat-action-title')">{{ chatAction === 'delete-message' ? '删除这条消息？' : '删除「' + peer?.name + '」会话？' }}</text>
               <text :max-lines="1" v-if="chatAction === 'delete-message' && actionPreview" class="chat-action-description chat-action-preview"
                 :class="themeClass('chat-action-description')">{{ actionPreview }}</text>
               <text class="chat-action-description" :class="themeClass('chat-action-description')">{{ chatAction === 'delete-message' ? '删除后无法恢复。' : '此会话中的全部消息都将删除，且无法恢复。' }}{{ systemConversation || receiver === own ? '' : '不影响对方的聊天记录。' }}</text>
@@ -610,82 +463,57 @@ async function sendChat() {
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/theme-tokens' as *;
 @use '../../styles/text-colors' as *;
-@use '../../styles/form-control' as control;
 
-.header-title { @include type-style('title'); color: #27272a; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.header-title-dark { color: #eeeeef; }
-.list-toolbar, .composer-row, .chat-error-row, .detail-heading {
+.inbox-heading, .chat-heading, .list-toolbar, .search-bar, .detail-heading {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: $space-inline;
+  min-width: 0;
 }
-.list-toolbar { margin-bottom: $space-inline; }
+.inbox-heading { flex-shrink: 0; }
+.header-title, .chat-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: $theme-navigation-light;
+}
+.header-title { @include type-style('heading'); }
+.chat-name { @include type-style('title'); }
+.header-title-dark, .chat-name-dark { color: $theme-navigation-dark; }
+.chat-heading { flex: 1; gap: $space-inline; }
+.chat-heading-wide { margin-left: $space-page; padding-left: $space-overlayBlock; }
+.messenger { display: flex; flex-direction: row; flex: 1; min-height: 0; height: 100%; }
+.inbox { box-sizing: border-box; flex-shrink: 0; padding: $space-detail $space-page 0; overflow: hidden; background-color: $theme-surface-light; }
+.inbox-dark { background-color: $theme-surface-dark; }
+.search-bar {
+  min-height: $space-controlMin;
+  flex-shrink: 0;
+  gap: $space-inline;
+  background-color: $theme-page-light;
+  padding-left: $space-card;
+  border-radius: 15px;
+}
+.search-bar-dark { background-color: $theme-skeleton-dark; }
+.contact-search { @include type-style('body'); flex: 1; min-width: 0; height: $space-controlMin; color: $theme-navigation-light; }
+.contact-search-dark { color: $theme-navigation-dark; }
+.list-toolbar { margin-top: $space-detail; gap: $space-inline; flex-shrink: 0; }
 .filter-tabs { flex: 1; min-width: 0; }
-.detail-heading { justify-content: space-between; }
+.chat-shell { flex: 1; min-width: 0; min-height: 0; background-color: $theme-page-light; }
+.chat-shell-dark { background-color: $theme-page-dark; }
+.welcome { align-items: center; justify-content: center; gap: $space-card; }
+.welcome-icon { align-items: center; justify-content: center; width: 72px; height: 72px; border-radius: 24px; background-color: $theme-surface-light; }
+.welcome-icon-dark { background-color: $theme-surface-dark; }
+.welcome-text { @include type-style('body'); color: $text-secondary-light; }
+.welcome-text-dark { color: $text-secondary-dark; }
+.detail-heading { justify-content: space-between; gap: $space-inline; }
 .detail-meta { @include type-style('label'); color: $text-secondary-light; }
 .detail-meta-dark { color: $text-secondary-dark; }
-
-.chat-shell {
-  // 微信会给 fixed 插槽包一层零高度的 view，会话需要直接按视口定位。
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  display: flex;
-  flex-direction: column;
-  background-color: $theme-page-light;
-}
-.chat-shell-dark { background-color: $theme-page-dark; }
-.chat-scroll { flex: 1; height: 0; min-height: 0; width: 100%; }
-.chat-messages { display: flex; flex-direction: column; gap: $space-section; }
-.chat-messages-with-footer { padding-bottom: $space-page; }
-.chat-entry { display: flex; flex-direction: column; width: 100%; }
-.chat-time { @include type-style('caption'); color: $text-secondary-light; text-align: center; margin-bottom: $space-inline; }
-.chat-time-dark { color: $text-secondary-dark; }
-.bubble-row { display: flex; flex-direction: row; align-items: flex-start; gap: $space-inline; }
-.bubble-row-own { flex-direction: row-reverse; }
-.bubble-column { display: flex; flex-direction: column; max-width: 82%; min-width: 0; }
-.bubble-notice { flex: 1; max-width: 100%; background-color: $theme-surface-light; border-radius: 6px 14px 14px; }
-.bubble {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: flex-start;
-  gap: $space-detail;
-  box-sizing: border-box;
-  max-width: 100%;
-  min-width: $space-controlMin;
-  min-height: $space-controlMin;
-  margin: 0;
-  padding: $space-inline $space-card;
-  background-color: $theme-surface-light;
-  border-radius: 6px 14px 14px;
-  text-align: left;
-  @include borderless-button;
-}
-.bubble-notice-dark, .bubble-dark { background-color: $theme-surface-dark; }
-.bubble-own { background-color: #dbe9ff; border-radius: 14px 6px 14px 14px; }
-.bubble-own-dark { background-color: #233e66; }
-.bubble-title, .bubble-text { max-width: 100%; color: #27272a; white-space: pre-wrap; overflow-wrap: anywhere; @include wrap-long-text; }
+.bubble-title, .bubble-text { max-width: 100%; color: $theme-navigation-light; white-space: pre-wrap; overflow-wrap: anywhere; @include wrap-long-text; }
 .bubble-title { @include type-style('card-title'); }
 .bubble-text { @include type-style('prose'); }
-.bubble-title-dark, .bubble-text-dark { color: #eeeeef; }
-.weekly-link { padding: $space-detail $space-card $space-card; }
-.chat-bottom { height: $space-hairline; }
-
-.chat-footer { display: flex; flex-shrink: 0; align-items: center; background-color: $theme-surface-light; }
-.chat-footer-dark { background-color: $theme-surface-dark; }
-.composer { width: 100%; max-width: $space-contentMax; box-sizing: border-box; padding: $space-inline $space-page; padding-bottom: calc($space-inline + env(safe-area-inset-bottom)); }
-.composer-row { align-items: flex-end; }
-.chat-input-shell { @include control.surface; display: flex; flex-direction: column; justify-content: center; flex: 1; min-width: 0; min-height: $space-controlMin; padding: $space-inline $space-card; }
-.chat-input-shell-dark { @include control.dark; }
-.chat-input { @include type-style('body'); width: 100%; min-width: 0; color: #27272a; }
-.chat-input-dark { color: #eeeeef; }
-.input-count { @include type-style('caption'); color: $text-secondary-light; text-align: right; }
-.input-count-dark { color: $text-secondary-dark; }
-.chat-error-row { justify-content: space-between; }
+.bubble-title-dark, .bubble-text-dark { color: $theme-navigation-dark; }
 .chat-error { @include type-style('caption'); color: #bc2639; min-width: 0; flex-shrink: 1; overflow-wrap: anywhere; }
 .chat-error-dark { color: #fb7185; }
 .chat-action-body { display: flex; flex-direction: column; gap: $space-detail; }
@@ -697,13 +525,4 @@ async function sendChat() {
 .chat-action-description { @include type-style('body'); color: $text-secondary-light; }
 .chat-action-description-dark { color: $text-secondary-dark; }
 .chat-action-preview { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* #ifdef WEB */
-.bubble:focus-visible { outline: $space-micro solid $theme-accent-light; }
-.chat-input-shell:focus-within { border-color: $theme-accent-light; }
-.bubble-dark:focus-visible { outline-color: $theme-accent-dark; }
-.chat-input-shell-dark:focus-within { border-color: $theme-accent-dark; }
-/* #endif */
-@media (min-width: 760px) {
-  .bubble-column { max-width: 70%; }
-}
 </style>

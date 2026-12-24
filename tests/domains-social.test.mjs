@@ -15,7 +15,12 @@ const social = Object.assign({}, ...await Promise.all([
 ]))
 test('关系删除按关系ID定位，更新ID无数字转换',()=>{const id='9223372036854775807';assert.deepEqual(social.deleteRelationship(id),['/relationships/'+id,'DELETE']);assert.equal(social.saveRelationship({id,sourcePersonId:'1',targetPersonId:'2'})[0],'/relationships/'+id);assert.equal(social.savePerson({id,name:'模拟人物'})[0],'/relationships/persons/'+id)})
 test('会话已读和删除使用会话接口，消息删除及管理员操作使用各自接口', () => {
-  assert.deepEqual(social.markConversationRead('system'), ['/message/conversations/system/read', 'PUT'])
+  const id = '9223372036854775807'
+  assert.deepEqual(social.fetchConversations(1, 30, false, ''), ['/message/conversations?page=1&pageSize=30'])
+  assert.deepEqual(social.fetchConversations(2, 30, true, 'a & b'), ['/message/conversations?page=2&pageSize=30&unreadOnly=true&keyword=a%20%26%20b'])
+  assert.deepEqual(social.fetchHistory('system', 30, id), ['/message/conversations/system/messages?pageSize=30&beforeId=' + id])
+  assert.deepEqual(social.fetchUpdates('system', 30, id), ['/message/conversations/system/messages?pageSize=30&afterId=' + id])
+  assert.deepEqual(social.markConversationRead('system', id), ['/message/conversations/system/read?throughId=' + id, 'PUT'])
   assert.deepEqual(social.deleteConversation('9223372036854775807'), ['/message/conversations/9223372036854775807', 'DELETE'])
   assert.deepEqual(social.deleteMessage('99'), ['/message/99', 'DELETE'])
   assert.deepEqual(social.markAllRead(), ['/message/read-all', 'PUT'])

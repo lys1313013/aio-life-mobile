@@ -1,0 +1,126 @@
+<script setup lang="ts">
+import { getCurrentInstance, nextTick, ref, watch } from 'vue';
+import MobileButton from '../../components/MobileButton.uvue';
+import { themeClass, themePalette } from '../../services/theme.ts';
+import spacing from '../../styles/spacing.json';
+import typography from '../../styles/typography.json';
+
+const props = defineProps<{
+  draft: string;
+  canReply: boolean;
+  sending: boolean;
+  readError: string;
+  sendError?: { reason: string; content: string };
+}>();
+const emit = defineEmits(['draft', 'send', 'retryRead', 'focus']);
+const line = typography.roles.body.lineHeight;
+const inputHeight = ref(line);
+const fieldKey = ref(0);
+const field = ref(null);
+const focused = ref(false);
+// #ifdef WEB
+const instance = getCurrentInstance();
+watch(field, async value => {
+  if (!value) return;
+  await nextTick();
+  instance?.proxy?.$el?.querySelector?.('.chat-input textarea')?.setAttribute('aria-label', '消息内容');
+}, { flush: 'post' });
+// H5 textarea 分别节流 value 和 input，回车后旧控件仍可能派发上一条输入。
+// 仅在提交被接受且草稿被清空时更换输入控件，保留键盘焦点和连续输入。
+watch(() => props.sending, sending => {
+  if (sending && !props.draft) fieldKey.value++;
+});
+// #endif
+function resizeInput(event) {
+  inputHeight.value = Math.min(line * 5, Math.max(line, event.detail.height || line));
+}
+watch(() => props.draft, value => { if (!value) inputHeight.value = line; });
+function blur(event) {
+  focused.value = false;
+  input(event);
+}
+function input(event) {
+  const value = event.detail.value;
+  if (typeof value === 'string' && value !== props.draft) emit('draft', value);
+}
+function keydown(event) {
+  // #ifdef WEB
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  if (event.repeat || props.sending) return;
+  // 中文输入法选词结束后，H5 的 input 事件可能尚在节流。
+  const value = event.target?.value;
+  if (typeof value === 'string') emit('draft', value);
+  emit('send', false);
+  // #endif
+}
+</script>
+
+<template>
+  <view class="chat-footer" :class="themeClass('chat-footer')">
+    <view class="composer ui-page-inset">
+      <view v-if="readError" class="chat-error-row">
+        <text class="chat-error" :class="themeClass('chat-error')" role="alert">未能更新已读状态。{{ readError }}</text>
+        <MobileButton label="重试已读" icon="ant-design:reload-outlined" variant="ghost" @click="emit('retryRead')" />
+      </view>
+      <view v-if="sendError" class="chat-error-row">
+        <view class="failed-message">
+          <text v-if="draft.trim() !== sendError.content" :max-lines="1" class="failed-preview" :class="themeClass('failed-preview')">{{ sendError.content }}</text>
+          <text class="chat-error" :class="themeClass('chat-error')" role="alert">{{ sendError.reason }}</text>
+        </view>
+        <MobileButton label="重新发送" icon="ant-design:reload-outlined" variant="ghost" @click="emit('send', true)" />
+      </view>
+      <view v-if="canReply" class="composer-row">
+        <view class="chat-input-shell" :class="themeClass('chat-input-shell')">
+          <textarea ref="field" class="chat-input" :key="fieldKey" :focus="focused" :class="themeClass('chat-input')" :value="draft" aria-label="消息内容"
+            @input="input" @blur="blur" @keydown="keydown" @focus="focused = true; emit('focus')"
+            :style="{ height: inputHeight + 'px' }" @linechange="resizeInput"
+            placeholder="发消息…" :placeholder-style="'color:' + themePalette().secondaryTextColor"
+            :maxlength="500" :fixed="true" :adjust-position="true"
+            :cursor-spacing="spacing.modal" :show-confirm-bar="false" />
+          <text v-if="draft.length >= 450" class="input-count" :class="themeClass('input-count')">{{ draft.length }}/500</text>
+        </view>
+        <MobileButton class="send-button" prevent-repeat label="发送" icon="ant-design:arrow-up-outlined"
+          :variant="draft.trim() ? 'primary' : 'quiet'" :disabled="!draft.trim() || sending" @click="emit('send', false)" />
+      </view>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/typography' as *;
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/form-control' as control;
+.chat-footer { flex-shrink: 0; background-color: $theme-surface-light; }
+.chat-footer-dark { background-color: $theme-surface-dark; }
+.composer { padding-top: $space-inline; padding-bottom: calc($space-inline + env(safe-area-inset-bottom)); }
+.composer-row, .chat-error-row { display: flex; flex-direction: row; gap: $space-inline; align-items: flex-end; }
+.send-button { border-radius: 50%; flex-shrink: 0; }
+.chat-input-shell {
+  @include control.surface;
+  display: flex;
+  justify-content: center;
+  flex: 1;
+  min-width: 0;
+  min-height: $space-controlMin;
+  padding: $space-inline $space-modal;
+  border-radius: 22px;
+}
+.chat-input-shell-dark { @include control.dark; }
+.chat-input { @include type-style('body'); width: 100%; min-width: 0; color: $theme-navigation-light; }
+.chat-input-dark { color: $theme-navigation-dark; }
+.input-count { @include type-style('caption'); color: $theme-text-secondary-light; text-align: right; }
+.input-count-dark { color: $theme-text-secondary-dark; }
+.failed-message { flex: 1; min-width: 0; }
+.failed-preview { @include type-style('label'); color: $theme-navigation-light; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.failed-preview-dark { color: $theme-navigation-dark; }
+.chat-error-row { justify-content: space-between; align-items: center; }
+.chat-error { @include type-style('caption'); color: #bc2639; min-width: 0; flex-shrink: 1; overflow-wrap: anywhere; }
+.chat-error-dark { color: #fb7185; }
+/* #ifdef WEB */
+.chat-input-shell:focus-within { border-color: $theme-accent-light; }
+.chat-input-shell-dark:focus-within { border-color: $theme-accent-dark; }
+/* #endif */
+</style>

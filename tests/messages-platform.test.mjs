@@ -10,12 +10,14 @@ const { initScopedPreContext } = require('@dcloudio/uni-cli-shared/dist/preproce
 const read = name => readFile(new URL('../src/pages/messages/' + name, import.meta.url), 'utf8');
 const { descriptor } = parse(await read('index.uvue'));
 const service = await read('services/messages.ts');
+const chat = await read('services/use-chat.ts');
+const input = parse(await read('ChatInput.uvue')).descriptor;
 
 function compile(platform, app) {
   const context = initScopedPreContext(platform, {}, app, true).preUVueContext;
   return {
-    script: preprocess(descriptor.scriptSetup.content, context, { type: 'js' }),
-    template: preprocess(descriptor.template.content, context, { type: 'html' }),
+    script: preprocess(descriptor.scriptSetup.content + '\n' + chat, context, { type: 'js' }),
+    template: preprocess(descriptor.template.content + '\n' + input.template.content, context, { type: 'html' }),
     service: preprocess(service, context, { type: 'js' }),
   };
 }

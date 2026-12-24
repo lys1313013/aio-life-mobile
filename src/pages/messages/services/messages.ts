@@ -1,11 +1,19 @@
-import type { MessageCreateReq, UserBasicInfoVO } from '../../../services/api-payload.ts'
+import type { MessageConversationVO, MessageCreateReq, UserBasicInfoVO } from '../../../services/api-payload.ts'
 import { request } from '../../../services/domains/session-guard.ts'
 import { queryPath } from '../../../services/query-path.ts'
 import type { Message } from './conversations.ts'
 
 const conversationPath = (peer: string) => '/message/conversations/' + encodeURIComponent(peer)
-export const fetchMessages = () => request<Message[]>('/message/list')
-export const markConversationRead = (peer: string) => request(conversationPath(peer) + '/read', 'PUT')
+export const fetchConversations = (page: number, pageSize: number, unreadOnly: boolean, keyword: string) =>
+  request<{ items: MessageConversationVO[]; total: number | null }>(
+    queryPath('/message/conversations', { page, pageSize, unreadOnly: unreadOnly || undefined, keyword: keyword || undefined }))
+export const fetchUnreadCount = () => request<{ count: number }>('/message/unread-count')
+export const fetchHistory = (peer: string, pageSize: number, beforeId?: string) =>
+  request<Message[]>(queryPath(conversationPath(peer) + '/messages', { pageSize, beforeId }))
+export const fetchUpdates = (peer: string, pageSize: number, afterId: string) =>
+  request<Message[]>(queryPath(conversationPath(peer) + '/messages', { pageSize, afterId }))
+export const markConversationRead = (peer: string, throughId: string) =>
+  request(queryPath(conversationPath(peer) + '/read', { throughId }), 'PUT')
 export const deleteConversation = (peer: string) => request(conversationPath(peer), 'DELETE')
 export const markAllRead = () => request('/message/read-all', 'PUT')
 export const deleteMessage = (id: string) => request('/message/' + encodeURIComponent(id), 'DELETE')

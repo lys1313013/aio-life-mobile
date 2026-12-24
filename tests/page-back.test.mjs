@@ -37,7 +37,7 @@ function fixture(platform = 'mp-weixin') {
     const deps = { uni, getCurrentPages: () => pages, Date: { now: () => now }, ...params }
     return new Function(...Object.keys(deps), code + '\nreturn { ' + names + ' }')(...Object.values(deps))
   }
-  const guard = load('page-back', 'installBackGuard, allowBackTap, backOrRedirect')
+  const guard = load('page-back', 'installBackGuard, allowBackTap, backOrRedirect, resetBackTap')
   guard.installBackGuard()
   const { leaveRecordEditor } = load('record-editor-navigation', 'leaveRecordEditor', { ...guard, watch() {} })
   function header(back = () => uni.navigateBack()) {
@@ -47,7 +47,7 @@ function fixture(platform = 'mp-weixin') {
       refreshNativeTheme() {}, readNavigationCapsule() {},
     }, 'requestBack', platform)
   }
-  return { uni, header, leaveRecordEditor, pages, calls, load, advance(ms) { now += ms } }
+  return { uni, header, leaveRecordEditor, pages, calls, load, resetBackTap: guard.resetBackTap, advance(ms) { now += ms } }
 }
 
 test('返回防重先于权限和 H5 历史处理，公共导航栏与独立返回按钮均拦截连点', () => {
@@ -189,4 +189,23 @@ test('返回被宿主中止且没有收到回调时，可以再次操作', () =>
   h.advance(8001)
   back()
   assert.equal(h.calls.length, 2)
+})
+
+test('主动进入新会话后可立即返回，重复点击与原生退栈仍受保护', () => {
+  const h = fixture('h5')
+  let closes = 0
+  const close = h.header(() => { closes++ })
+  close()
+  close()
+  assert.equal(closes, 1)
+  h.resetBackTap()
+  close()
+  close()
+  assert.equal(closes, 2)
+  h.advance(401)
+  h.header()()
+  h.resetBackTap()
+  close()
+  assert.equal(closes, 2)
+  assert.equal(h.calls.length, 1)
 })
