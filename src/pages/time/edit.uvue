@@ -46,8 +46,3 @@ async function close() {
   /></ModalMotion><SecondaryUnlock />
   </view>
 </template>
-
-<style scoped lang="scss">
-@use '../../styles/spacing.scss';
-@use '../../styles/spacing-tokens' as *;
-</style>

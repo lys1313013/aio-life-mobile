@@ -44,7 +44,6 @@ function activate() {
 
 <style scoped lang="scss">
 @use '../styles/platform' as *;
-@use '../styles/spacing' as *;
 @use '../styles/spacing-tokens' as *;
 @use '../styles/typography' as *;
 .mobile-switch {

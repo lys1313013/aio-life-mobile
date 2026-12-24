@@ -335,7 +335,6 @@ function edit(record: TimeRecord) {
 @use '../styles/horizontal-scroll';
 @use '../styles/platform' as *;
 @use '../styles/typography' as *;
-@use '../styles/spacing.scss';
 @use '../styles/spacing-tokens' as *;
 @use '../styles/theme-tokens' as *;
 @include type-utilities('body');
