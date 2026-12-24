@@ -74,7 +74,7 @@ function close() {
 defineExpose({ close })
 provide('mobile-modal', true)
 // #ifdef MP-WEIXIN
-const { height: keyboardHeight, edge: keyboardEdge } = useModalKeyboard(() => closing.value || !!props.busy)
+const { height: keyboardHeight, edge: keyboardEdge, location, hasFocus } = useModalKeyboard(() => closing.value || !!props.busy)
 const releaseModal = registerModal()
 onUnmounted(releaseModal)
 // #endif
@@ -254,37 +254,82 @@ let pending = false
 if (props.fill) watch(height, value => emit('fillresize', value), { flush: 'post' })
 // 微信可能在浮层插槽显示前就回调缓存图片的 load。等本弹窗提交实测高度，再让浮层取正文坐标。
 if (props.lightbox) watch(motionReady, async () => {
+  // #ifdef MP-WEIXIN
   await instance?.proxy?.$nextTick()
+  // #endif
+  // #ifndef MP-WEIXIN
+  // Vapor App 的组件代理没有 $nextTick。
+  await nextTick()
+  // #endif
   if (active) emit('overlayready')
 }, { flush: 'post' })
 const lowerThreshold = 50
 // #ifdef MP-WEIXIN
-// 微信的 scroll-into-view 找不到插槽和子组件内的 ID。用滚动容器自己
-// 渲染的首尾标记，等原生视图完成布局后定位。同一区域换字段无需再滚。
 const scrollAnchor = ref('')
+const fieldOffset = ref(0)
 const scrollTarget = computed(() => {
   if (!keyboardInset.value || props.fill || height.value >= contentHeight.value) return ''
-  if (keyboardEdge.value !== 'footer') return keyboardEdge.value
+  if (keyboardEdge.value !== 'footer') return location.value ? 'field' : ''
   // 短表单第一次被键盘挤出视口时从底部向上推。原本就需要滚动的长表单保留手动位置。
   const fullHeight = modalAvailableHeight(windowHeight.value, safeTop.value, windowSafeBottom.value, verticalInset.value)
   return docked.value && contentHeight.value + footerHeight.value <= fullHeight ? 'end' : ''
 })
-const scrollStyle = computed(() => {
-  // 正文滚到底部时已自带内边距。保留全部剩余高度，允许顶部只显示一部分。
-  const room = height.value
+const scrollGap = computed(() => {
   const atEnd = keyboardEdge.value === 'footer' && scrollTarget.value === 'end'
-  // 仅原有紧凑编辑器需要额外分隔，普通弹窗的正文和操作栏间距保持不变。
-  const gap = props.moveOnlyIfCovered && checkCoverage.value && room < contentHeight.value && !atEnd ? Math.min(room, spacing.inline) : 0
-  return { height: (room - gap) + 'px', marginBottom: gap + 'px' }
+  return props.moveOnlyIfCovered && checkCoverage.value && height.value < contentHeight.value && !atEnd
+    ? Math.min(height.value, spacing.inline) : 0
 })
-// 分屏宽度变化也可能缩短正文，即使键盘高度没变。两栏互切时只要可见高度不变就不重滚。
-watch([scrollTarget, () => keyboardEdge.value === 'footer' ? height.value : keyboardInset.value], async ([edge], _, invalidate) => {
+const visibleBody = computed(() => height.value - scrollGap.value)
+const scrollStyle = computed(() => ({ height: visibleBody.value + 'px', marginBottom: scrollGap.value + 'px' }))
+// 键盘展开时只缩小外层可见区。保持原生输入框所在 scroll-view 的高度，
+// 在正文之外补足可滚动距离，末行仍能滚到固定操作栏上方。
+const naturalBody = ref(0)
+watch([keyboardInset, visibleBody], ([inset, room]) => {
+  if (!inset) naturalBody.value = room
+}, { immediate: true })
+const nativeBody = computed(() => keyboardInset.value ? Math.max(naturalBody.value, visibleBody.value) : visibleBody.value)
+
+// 插槽里的输入框只能在各自组件中查询。用同一窗口坐标判断遮挡，已经可见时
+// 不对微信发送滚动命令。定位标记由 scroll-view 自身渲染，避免跨组件找 ID。
+type FieldBounds = { top: number; bottom: number; height: number }
+function bounds(scope: object, selectors: string[]) {
+  return new Promise<FieldBounds[]>(resolve => {
+    const query = uni.createSelectorQuery().in(scope)
+    for (const selector of selectors) query.select(selector).boundingClientRect()
+    query.exec(rects => resolve(rects || []))
+  })
+}
+let gesture = 0
+function onBodyMove() { gesture++ }
+watch([scrollTarget, location, visibleBody, windowWidth], async ([edge, locate], _, invalidate) => {
   let current = true
+  const start = gesture
   invalidate(() => { current = false })
+  const valid = () => current && active && location.value === locate && hasFocus() && start === gesture && !props.busy && !closing.value
   scrollAnchor.value = ''
-  if (!edge) return
-  await instance?.proxy?.$nextTick()
-  if (current && active) scrollAnchor.value = 'modal-' + edge
+  fieldOffset.value = 0
+  const panel = instance?.proxy
+  if (!panel || !edge || !valid()) return
+  await panel.$nextTick()
+  if (!valid()) return
+  if (locate) {
+    const { scope, selector } = locate()
+    const [[viewport, content], [field]] = await Promise.all([
+      bounds(panel, ['.modal-viewport', '.modal-content']), bounds(scope, [selector]),
+    ])
+    if (!valid() || ![viewport, content, field].every(rect => rect?.height > 0 && Number.isFinite(rect.top) && Number.isFinite(rect.bottom))) return
+    const above = field.top < viewport.top - 1
+    const below = field.bottom > viewport.bottom + 1
+    if (!above && !below) return
+    // 多行框本身高于可见区时，框内滚动和光标交给输入法。
+    if (field.top <= viewport.top && field.bottom >= viewport.bottom) return
+    const gap = Math.min(spacing.inline, Math.max(0, viewport.height - field.height))
+    const offset = above ? field.top - gap : Math.min(field.top, field.bottom + gap - viewport.height)
+    fieldOffset.value = Math.max(0, Math.ceil(offset - content.top))
+    await panel.$nextTick()
+    if (!valid()) return
+  }
+  scrollAnchor.value = 'modal-' + edge
 }, { flush: 'post' })
 // #endif
 // #ifdef WEB
@@ -526,6 +571,7 @@ onUnmounted(() => {
       <template v-else>
       <view v-if="pinnedHeader" class="modal-sheet-header"><slot name="header" :close="close" /></view>
       <!-- #ifdef MP-WEIXIN -->
+      <view class="modal-viewport" :style="scrollStyle" @touchmove="onBodyMove">
       <scroll-view
         :scroll-into-view="scrollAnchor"
         :enhanced="filterSheet"
@@ -535,9 +581,8 @@ onUnmounted(() => {
         :scroll-y="true"
         :show-scrollbar="false"
         class="modal-scroll"
-        :style="scrollStyle"
+        :style="{ height: nativeBody + 'px' }"
       >
-        <view id="modal-start" aria-hidden="true" />
       <!-- #endif -->
       <!-- #ifndef MP-WEIXIN -->
       <scroll-view
@@ -553,6 +598,9 @@ onUnmounted(() => {
       >
       <!-- #endif -->
         <view class="modal-content" :class="{ 'modal-content-glass': glass, 'modal-content-bare': bare, 'modal-content-dense': dense, 'modal-content-with-close': showClose !== false, 'modal-content-under-header': pinnedHeader }">
+          <!-- #ifdef MP-WEIXIN -->
+          <view id="modal-field" class="modal-field-anchor" aria-hidden="true" :style="{ top: fieldOffset + 'px' }" />
+          <!-- #endif -->
           <view v-if="showClose !== false" class="modal-close"><MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" :disabled="busy || closing" @click="close" /></view>
           <slot v-if="!pinnedHeader" name="header" :close="close" />
           <PageState v-if="loading || loadError" :loading="loading" :error="loadError" :inherit-initializing="false" @retry="emit('retry')"><template #loading><slot name="loading"><ContentSkeleton variant="form" :rows="loadingRows" /></slot></template></PageState><slot v-else />
@@ -561,8 +609,10 @@ onUnmounted(() => {
       </scroll-view>
       <!-- #endif -->
       <!-- #ifdef MP-WEIXIN -->
+        <view aria-hidden="true" :style="{ height: (nativeBody - visibleBody) + 'px', flexShrink: 0 }" />
         <view id="modal-end" aria-hidden="true" />
       </scroll-view>
+      </view>
       <!-- #endif -->
       <view v-if="$slots.footer && !loading && !loadError" class="modal-footer" :class="{ 'modal-sheet-footer': filterSheet, 'modal-footer-flush': flushFooter }"><slot name="footer" /></view>
       </template>
@@ -747,6 +797,10 @@ onUnmounted(() => {
 @keyframes modal-sheet-down { from { transform: translateY(0); } to { transform: translateY(100%); } }
 /* #endif */
 /* #ifdef MP-WEIXIN */
+.modal-viewport { overflow: hidden; flex-shrink: 0; }
+.modal-scroll { flex-shrink: 0; }
+.modal-content { position: relative; }
+.modal-field-anchor { position: absolute; left: 0; height: 0; pointer-events: none; }
 .modal-portal-host { position: absolute; top: 0; left: 0; width: 0; height: 0; }
 .modal-backdrop-enter { animation: modal-backdrop-appear 160ms ease-out; }
 .modal-backdrop-leave { animation: modal-backdrop-disappear 240ms ease-in forwards; }

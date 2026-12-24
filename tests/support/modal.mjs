@@ -47,7 +47,7 @@ export function keyboardRuntime(platform = 'mp-weixin') {
   let lifecycle = {}
   const root = {}
   const fixtures = {
-    module, ref, getCurrentInstance: () => ({ root: lifecycle.root || root }),
+    module, ref, getCurrentInstance: () => ({ root: lifecycle.root || root, proxy: lifecycle.fieldScope }),
     provide: (key, value) => lifecycle.provide(key, value),
     inject: (key, fallback) => lifecycle.inject?.(key, fallback) ?? fallback,
     onShow: fn => lifecycle.onShow?.(fn), onHide: fn => lifecycle.onHide?.(fn),
@@ -85,6 +85,10 @@ export async function modalHarness({ platform = 'mp-weixin', headerSize = 0, foo
   const props = reactive({ focusTarget: '', fill, lightbox, label: '模拟弹窗', busy: false })
   const measurements = { '.modal-content': content, '.modal-sheet-header': headerSize, '.modal-footer': footerSize,
     '.modal-scroll': { top: 64, bottom: 364, height: 300 },
+    '.modal-viewport': callback => {
+      const height = component.visibleBody.value
+      callback({ top: 64, bottom: 64 + height, height })
+    },
     '.focused-input': { top: 400, bottom: 444, height: 44 } }
   const instance = { slots: footer ? { footer: () => {} } : {}, proxy: { $nextTick: viewTick, $el: { querySelector: () => null } } }
   if (headerSize) instance.slots.header = () => {}
@@ -117,30 +121,44 @@ export async function modalHarness({ platform = 'mp-weixin', headerSize = 0, foo
       },
       offKeyboardHeightChange(id) { assert.equal(id, 1); listeners.delete('keyboard') },
       createSelectorQuery: () => ({
-        rects: [], in() { return this }, select(selector) { queries.push(selector); this.selector = selector; return this },
+        rects: [], in(scope) { this.scope = scope; return this }, select(selector) { queries.push(selector); this.selector = selector; return this },
         boundingClientRect(callback) {
-          const value = measurements[this.selector]
-          const rect = typeof value === 'number' ? { height: value } : value
+          const value = (this.scope?.bounds ?? measurements)[this.selector]
+          if (typeof value === 'function') { this.rects.push(new Promise(value)); return this }
+          const rect = typeof value === 'number' ? { top: 64, bottom: 64 + value, height: value } : value
           callback?.(rect)
           this.rects.push(rect)
           return this
         },
         scrollOffset() { this.rects.push(measurements.scrollOffset); return this },
-        exec(callback) { callback?.(this.rects) },
+        exec(callback) {
+          if (callback && this.rects.some(rect => rect instanceof Promise)) Promise.all(this.rects).then(callback)
+          else callback?.(this.rects)
+        },
       }),
     },
   }
   const exposed = 'props, motionReady, height, availableHeight, footerHeight, measure, resize, viewportTop, windowHeight, useViewportFrame, maskBottom, safeBottom, anchorStyle, onScrollToLower, requestClose: close, closing'
   const component = setupModalComponent('AdaptiveModal', platform, fixtures,
-    exposed + (platform === 'mp-weixin' ? ', keyboardHeight, keyboardEdge, scrollAnchor, scrollStyle, docked' : ', scrollTop, onScroll, revealFocusedInput'), runtime)
+    exposed + (platform === 'mp-weixin' ? ', keyboardHeight, keyboardEdge, scrollAnchor, scrollStyle, docked, nativeBody, visibleBody, fieldOffset, onBodyMove' : ', scrollTop, onScroll, revealFocusedInput'), runtime)
   if (onScrollAnchor) cleanups.push(watch(component.scrollAnchor, target => {
     if (target) onScrollAnchor(target)
   }, { flush: 'sync' }))
   for (const callback of mounted) callback()
-  const flush = async () => { for (let i = 0; i < 5; i++) await nextTick() }
+  // 排空当前轮次内的 Vue 更新、跨组件坐标查询及定位标记的视图回执。
+  const flush = () => new Promise(resolve => setImmediate(resolve))
   await flush()
   return { ...component, proxy: instance.proxy, measurements, windowInfo, viewport, listeners, events, queries, flush, provided, runtime,
-    input: options => runtime.bind(fixtures).useModalInput(options),
+    input: ({ edge, ...options } = {}) => {
+      const fieldScope = { bounds: { '.test-input': callback => {
+        const size = measurements['.modal-content']
+        const bottom = 64 + (typeof size === 'number' ? size : size.height) - spacing.modal
+        callback({ top: bottom - spacing.controlMin, bottom, height: spacing.controlMin })
+      } } }
+      return runtime.bind({ ...fixtures, fieldScope }).useModalInput({
+        edge, selector: edge === 'footer' ? '' : '.test-input', ...options,
+      })
+    },
     hide: () => hidden.forEach(fn => fn()), show: () => shown.forEach(fn => fn()),
     pageHooks: { shown, hidden },
     close: () => cleanups.forEach(callback => callback()),

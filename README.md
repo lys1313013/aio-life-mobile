@@ -99,7 +99,7 @@ iPhone 和 iPad 本地开发包使用 `npm run prepare:ios` 生成 Xcode 工程�
 | `npm run e2e:check` | E2E 统一入口、诊断与历史脆弱写法预算检查 |
 | `npm run test:commit` | 手动执行本地完整验证，依次运行单元与规范检查、完整 H5 E2E、微信构建与包体检查 |
 | `node tests/wechat-ui/run.mjs` | 在独立测试副本模拟微信登录分支，不调用真实微信 |
-| `node tests/wechat-ui/modal-keyboard.mjs` | 在隔离的 H5 副本模拟微信键盘高度，检查时迹两个独立输入框、原生选区、切换与保存、首次弹键盘及遮挡边界、背景与滚动位置、连续回车、运动子弹窗、闪念输入、收入备注与金额切换 |
+| `node tests/wechat-ui/modal-keyboard.mjs` | 在隔离的 H5 副本模拟微信键盘高度，检查纪念日连续聚焦、里程碑滚动避让、活动独立编辑页、时迹输入与选区、切换与保存、遮挡边界、背景与滚动位置、连续回车、运动子弹窗、闪念输入、收入备注与金额切换 |
 
 按 [AGENTS.md](AGENTS.md#测试执行时机与成本) 选择验证范围。改动较大、风险较高或结果不确定时，交付或提交前主动进行针对性测试，必要时实际验收。常规验证交给推送后的 GitHub Actions。
 

@@ -41,7 +41,7 @@ async function keyboard(page, height) {
 async function expectField(dialog, field, keyboardHeight) {
   await expect(field).toBeFocused();
   await expect.poll(async () => {
-    const body = await dialog.locator('.modal-scroll').boundingBox();
+    const body = await dialog.locator('.modal-viewport').boundingBox();
     const input = await field.boundingBox();
     const box = await dialog.boundingBox();
     return input.y >= body.y - 1 && input.y + input.height <= body.y + body.height + 1
@@ -66,7 +66,7 @@ async function expectNotes(dialog, field, keyboardHeight) {
   await expect.poll(() => dialog.evaluate((panel, keyboardTop) => {
     const areas = ['.compact-title', '.compact-description', '.save-button']
       .map(selector => panel.querySelector(selector).getBoundingClientRect());
-    const body = panel.querySelector('.modal-scroll').getBoundingClientRect();
+    const body = panel.querySelector('.modal-viewport').getBoundingClientRect();
     return areas.every((rect, i) => rect.height >= 44 && rect.top >= (i ? areas[i - 1] : body).bottom - 1
       && rect.top >= 0 && rect.bottom <= keyboardTop);
   }, dialog.page().viewportSize().height - keyboardHeight), { message: '标题、描述和保存栏应处于滚动区下方，均不被键盘遮挡' }).toBe(true);
@@ -76,6 +76,85 @@ async function captureFields(dialog) {
   return dialog.evaluate(panel => ['.compact-title', '.compact-description', '.save-button']
     .map(selector => panel.querySelector(selector).getBoundingClientRect().toJSON()));
 }
+
+test.describe('微信纪念日弹窗触屏输入', () => {
+  test.use({ hasTouch: true });
+  for (const theme of ['light', 'dark']) test(`iPhone 连续三次点标题，保持原生滚动区和焦点，备注可见 ${theme}`, async ({ page, apiMock }, testInfo) => {
+    await prepare(page, 402, theme, 874, { top: 62, bottom: 34 });
+    apiMock({
+      ...common,
+      'GET /api/user/info': response({ id: '7', nickname: '模拟用户' }),
+      'GET /api/anniversaryRecords': response([]),
+    });
+    await page.goto('/#/pages/records/anniversary?create=1');
+    const dialog = page.getByRole('dialog', { name: '编辑纪念日', exact: true });
+    const title = dialog.getByRole('textbox', { name: '标题', exact: true });
+    const remark = dialog.getByRole('textbox', { name: '备注', exact: true });
+    const save = dialog.getByRole('button', { name: '保存', exact: true });
+    const viewport = dialog.locator('.modal-viewport');
+    const native = viewport.locator('.modal-scroll');
+    const scroll = native.locator('.uni-scroll-view > .uni-scroll-view');
+    await expect(title).toBeVisible();
+    await waitForMotion(page);
+    const original = await stableBox(dialog);
+    const before = await stableBox(native);
+    await title.evaluate(node => {
+      const scroll = node.closest('.modal-scroll');
+      const height = scroll.getBoundingClientRect().height;
+      const state = { input: node, blurs: 0, resized: false };
+      node.addEventListener('blur', () => { state.blurs++; });
+      const observer = new ResizeObserver(() => {
+        if (scroll.getBoundingClientRect().height !== height) state.resized = true;
+      });
+      observer.observe(scroll);
+      globalThis.mockKeyboard.title = state;
+    });
+    for (let i = 0; i < 3; i++) {
+      await title.tap();
+      await expect(title).toBeFocused();
+      await keyboard(page, 373);
+      await expectField(dialog, title, 373);
+      await expect.poll(async () => (await viewport.boundingBox()).height).toBeLessThan(before.height);
+      expect((await native.boundingBox()).height).toBe(before.height);
+      expect(await scroll.evaluate(node => node.scrollTop)).toBe(0);
+      expect(await title.evaluate(node => {
+        const { input, blurs, resized } = globalThis.mockKeyboard.title;
+        return { original: node === input && node === document.activeElement, blurs, resized };
+      })).toEqual({ original: true, blurs: i, resized: false });
+      await page.keyboard.insertText('纪');
+      await expect(title).toHaveValue('纪'.repeat(i + 1));
+      const box = await save.boundingBox();
+      expect(box.y + box.height).toBeLessThanOrEqual(874 - 373);
+      if (i === 2) {
+        await page.screenshot({ path: testInfo.outputPath('anniversary-title.png') });
+        await viewport.hover();
+        await page.mouse.wheel(0, 450);
+        await expect(dialog.getByRole('switch', { name: '添加到首页' })).toBeInViewport({ ratio: 0.99 });
+        await expect(title).toBeFocused();
+      }
+      await title.blur();
+      await keyboard(page, 0);
+      await expect.poll(() => dialog.boundingBox()).toEqual(original);
+    }
+    await remark.tap();
+    await keyboard(page, 425);
+    await expectField(dialog, remark, 425);
+    await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+    expect((await native.boundingBox()).height).toBe(before.height);
+    await page.keyboard.insertText('模拟备注');
+    await expect(remark).toHaveValue('模拟备注');
+    await page.screenshot({ path: testInfo.outputPath('anniversary-remark.png') });
+    await title.tap();
+    await keyboard(page, 373);
+    await expectField(dialog, title, 373);
+    await expect(title).toHaveValue('纪纪纪');
+    await title.blur();
+    await keyboard(page, 0);
+    await expect.poll(() => dialog.boundingBox()).toEqual(original);
+    await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBe(0);
+    expect(await page.evaluate(() => globalThis.mockKeyboard.hideCount)).toBe(0);
+  });
+});
 
 test.describe('微信收入弹窗触屏输入', () => {
   test.use({ hasTouch: true });
@@ -301,7 +380,7 @@ test.describe('微信首页时迹触屏切换', () => {
       await keyboard(page, keyboardHeight);
       await expectNotes(dialog, notes, keyboardHeight);
       const raised = await stableBox(dialog);
-      const body = await dialog.locator('.modal-scroll').boundingBox();
+      const body = await dialog.locator('.modal-viewport').boundingBox();
       const footer = await dialog.locator('.modal-footer').boundingBox();
       expect(raised.y + raised.height).toBe(height - keyboardHeight);
       expect(raised.y).toBe(width > 700 ? 0 : 40);
@@ -336,7 +415,7 @@ test.describe('微信首页时迹触屏切换', () => {
     await prepare(page, 1152, theme, 752, { top: 32, bottom: 20 });
     const { dialog, title, notes, activate } = await openHomeEditor(page, apiMock);
     const original = await stableBox(dialog);
-    const body = dialog.locator('.modal-scroll');
+    const body = dialog.locator('.modal-viewport');
     const date = dialog.locator('.compact-date');
     await expect(date).toBeInViewport();
     const first = theme === 'dark' ? notes : title;
@@ -538,9 +617,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     expect(await background()).toEqual(before);
     const scroll = editor.locator('.modal-scroll > .uni-scroll-view > .uni-scroll-view');
     const fixed = await captureFields(editor);
-    const body = await scroll.boundingBox();
+    const viewport = editor.locator('.modal-viewport');
+    const body = await viewport.boundingBox();
     expect(fixed[0].top).toBeGreaterThan(body.y + body.height);
-    await scroll.hover();
+    await viewport.hover();
     await page.mouse.wheel(0, 160);
     await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
     const offset = await scroll.evaluate(node => node.scrollTop);
@@ -568,7 +648,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await keyboard(page, 0);
     await expect.poll(() => editor.boundingBox()).toEqual(original);
     expect(await background()).toEqual(before);
-    await editor.getByRole('button', { name: '俯卧撑第1组，10次，编辑', exact: true }).click();
+    await editor.getByRole('button', { name: '俯卧撑第1组，数量10，编辑', exact: true }).click();
     const group = page.getByRole('dialog', { name: '编辑运动组', exact: true });
     const count = group.locator('.exercise-edit-count input');
     const groupSave = group.getByRole('button', { name: '保存', exact: true });
@@ -594,7 +674,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await groupSave.click();
     await expect(group).toHaveCount(0);
     await waitForMotion(page);
-    await expect(editor.getByRole('button', { name: '俯卧撑第1组，18次，编辑', exact: true })).toBeVisible();
+    await expect(editor.getByRole('button', { name: '俯卧撑第1组，数量18，编辑', exact: true })).toBeVisible();
     await expect(notes).toHaveValue(/模拟第10行$/);
     expect(await editor.boundingBox()).toEqual(original);
     expect(await background()).toEqual(before);
@@ -661,7 +741,7 @@ test('微信弹窗模拟 新增普通时迹在键盘打开后才溢出，标题�
   await expect(dialog.locator('.compact-date')).not.toBeInViewport();
   await expect(dialog.locator('.compact-time-range')).toBeInViewport({ ratio: 0.99 });
   const bottom = await scroll.evaluate(node => node.scrollTop);
-  await scroll.hover();
+  await dialog.locator('.modal-viewport').hover();
   await page.mouse.wheel(0, -100);
   await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBeLessThan(bottom);
   const offset = await scroll.evaluate(node => node.scrollTop);
@@ -682,7 +762,7 @@ test('微信弹窗模拟 新增普通时迹在键盘打开后才溢出，标题�
   expect(await scroll.evaluate(node => node.scrollTop)).toBe(0);
 });
 
-test('微信弹窗模拟 已滚动列表打开活动长表单，中间换焦点保留手动位置，末项避让后列表不动', async ({ page, apiMock }) => {
+test('微信独立活动编辑页不接管键盘，切换字段及返回时保留滚动位置', async ({ page, apiMock }) => {
   await prepare(page, 390, 'light');
   const items = Array.from({ length: 16 }, (_, i) => ({
     id: String(i + 1), title: '模拟活动 ' + i, participants: '模拟同伴', venue: '模拟场地',
@@ -704,37 +784,83 @@ test('微信弹窗模拟 已滚动列表打开活动长表单，中间换焦点�
   await expect.poll(listPosition).toBeGreaterThan(0);
   const originalPosition = await listPosition();
   await add.click();
-  const dialog = page.getByRole('dialog', { name: '编辑活动', exact: true });
-  const field = name => dialog.getByRole('textbox', { name, exact: true });
-  const body = dialog.locator('.modal-scroll > .uni-scroll-view > .uni-scroll-view');
+  const form = page.getByRole('region', { name: '新增活动', exact: true });
+  const field = name => form.getByRole('textbox', { name, exact: true });
+  const body = form.locator('.mobile-page-scroll > .uni-scroll-view > .uni-scroll-view');
   const offset = () => body.evaluate(node => node.scrollTop);
-  await dialog.getByRole('button', { name: '更多信息', exact: true }).click();
+  await form.getByRole('button', { name: '更多信息', exact: true }).click();
   await expect(field('订单号')).toBeVisible();
   await waitForMotion(page);
-  const expanded = await stableBox(dialog);
+  expect(await page.evaluate(() => globalThis.mockKeyboard.count)).toBe(0);
   await field('活动名称').fill('模拟名称');
-  await keyboard(page, 360);
-  await expectField(dialog, field('活动名称'), 360);
+  await expect(field('活动名称')).toBeFocused();
   await body.hover();
   await page.mouse.wheel(0, 100);
   await expect.poll(offset).toBeGreaterThan(0);
   const manual = await offset();
   for (const name of ['城市', '地点']) {
     await field(name).fill('模拟' + name);
-    await keyboard(page, 360);
-    await expectField(dialog, field(name), 360);
+    await expect(field(name)).toBeFocused();
+    await expect(field(name)).toBeInViewport({ ratio: 0.99 });
     expect(await offset()).toBe(manual);
-    expect(await listPosition()).toBe(originalPosition);
   }
   await field('地点').blur();
-  await keyboard(page, 0);
-  await expect.poll(() => dialog.boundingBox()).toEqual(expanded);
   await body.hover();
   await page.mouse.wheel(0, 900);
   await expect(field('订单号')).toBeInViewport();
   await field('订单号').fill('模拟订单');
-  await keyboard(page, 400);
-  await expectField(dialog, field('订单号'), 400);
+  await expect(field('订单号')).toBeFocused();
+  await expect(field('订单号')).toBeInViewport({ ratio: 0.99 });
+  await expect.poll(offset).toBeGreaterThan(manual);
+  await expect(form.getByRole('button', { name: '保存', exact: true })).toBeInViewport();
+  await form.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(form).toHaveCount(0);
+  await expect(add).toBeVisible();
+  await expect.poll(listPosition).toBe(originalPosition);
+  expect(await page.evaluate(() => globalThis.mockKeyboard.count)).toBe(0);
+});
+
+test('微信里程碑弹窗在已滚动的列表上切换字段，保留手动位置，仅避让被遮挡的描述', async ({ page, apiMock }) => {
+  await prepare(page, 390, 'light', 650);
+  const items = Array.from({ length: 16 }, (_, i) => ({
+    id: String(i + 1), title: '模拟里程碑 ' + i, date: '2026-12-01', type: 'life', tags: [],
+  }));
+  apiMock({ ...common, 'GET /api/milestones': response(items) });
+  await page.goto('/#/pages/records/milestones');
+  const list = page.locator('.mobile-page-scroll > .uni-scroll-view > .uni-scroll-view');
+  const listPosition = () => list.evaluate(node => node.scrollTop);
+  await expect(page.getByRole('button', { name: '编辑里程碑：模拟里程碑 0', exact: true })).toBeVisible();
+  await waitForMotion(page);
+  await list.hover();
+  await page.mouse.wheel(0, 380);
+  await expect.poll(listPosition).toBeGreaterThan(0);
+  const originalPosition = await listPosition();
+  await page.getByRole('button', { name: '新增里程碑', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '编辑里程碑', exact: true });
+  const field = name => dialog.getByRole('textbox', { name, exact: true });
+  const body = dialog.locator('.modal-scroll > .uni-scroll-view > .uni-scroll-view');
+  const offset = () => body.evaluate(node => node.scrollTop);
+  await expect(field('标题')).toBeVisible();
+  await waitForMotion(page);
+  const expanded = await stableBox(dialog);
+  await field('标题').fill('模拟名称');
+  await keyboard(page, 300);
+  await expectField(dialog, field('标题'), 300);
+  await dialog.locator('.modal-viewport').hover();
+  await page.mouse.wheel(0, 60);
+  await expect.poll(offset).toBeGreaterThan(0);
+  const manual = await offset();
+  await field('标签').fill('模拟标签');
+  await keyboard(page, 300);
+  await expectField(dialog, field('标签'), 300);
+  expect(await offset()).toBe(manual);
+  expect(await listPosition()).toBe(originalPosition);
+  await field('标签').blur();
+  await keyboard(page, 0);
+  await expect.poll(() => dialog.boundingBox()).toEqual(expanded);
+  await field('描述').fill('模拟描述');
+  await keyboard(page, 345);
+  await expectField(dialog, field('描述'), 345);
   await expect.poll(offset).toBeGreaterThan(manual);
   await expect(dialog.getByRole('button', { name: '保存', exact: true })).toBeInViewport();
   expect(await listPosition()).toBe(originalPosition);

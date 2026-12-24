@@ -60,7 +60,7 @@ test('微信运动次数子弹窗独占键盘，带焦点关闭后不改变外�
   runtime.emit(290)
   editor.blur()
   await inner.flush()
-  assert.equal(inner.scrollAnchor.value, 'modal-end')
+  assert.equal(inner.scrollAnchor.value, 'modal-field')
   assert.equal(inner.height.value, 362)
   assert.equal(outer.height.value, 628)
   inner.close()

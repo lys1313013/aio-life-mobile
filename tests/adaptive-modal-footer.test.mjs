@@ -2,6 +2,14 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { modalHarness as harness, modalSource, platforms } from './support/modal.mjs'
 
+test('iOS Vapor 无组件 $nextTick 时也能显示成就灯箱浮层', async () => {
+  const h = await harness({ platform: 'app-ios', lightbox: true, footer: false, viewTick: null })
+  try {
+    await h.flush()
+    assert.deepEqual(h.events, ['overlayready'])
+  } finally { h.close() }
+})
+
 test('微信灯箱等正文实测高度提交后才通知浮层定位，重复测高不重播', async () => {
   let commit
   const rendered = new Promise(resolve => { commit = resolve })
@@ -330,7 +338,7 @@ test('微信时迹按保存按钮下沿避让，分屏、旋转和表单变化�
   await h.flush()
   assert.equal(h.maskBottom.value, 360)
   assert.equal(h.height.value, 276)
-  assert.equal(h.scrollAnchor.value, 'modal-end')
+  assert.equal(h.scrollAnchor.value, 'modal-field')
   h.windowInfo.windowHeight = 1200
   h.resize()
   await h.flush()
@@ -437,15 +445,18 @@ for (const platform of platforms) test(`${platform} 弹窗按平台保留滚动�
   assert.equal(template.match(/<scroll-view\b/g)?.length, 1)
   assert.match(template, /:scroll-y="true"/)
   assert.match(template, /@scrolltolower="onScrollToLower"/)
-  assert.match(template, /<\/scroll-view>\s*<view [^>]*class="modal-footer"/)
   if (platform === 'mp-weixin') {
+    assert.match(template, /<view class="modal-viewport"[^>]*:style="scrollStyle"[^>]*>\s*<scroll-view[^>]*height: nativeBody/)
+    assert.match(template, /<\/scroll-view>\s*<\/view>\s*<view [^>]*class="modal-footer"/)
     assert.doesNotMatch(template, /:scroll-top|@scroll=/i)
     assert.match(template, /:scroll-into-view="scrollAnchor"/)
     // 微信只认 scroll-view 自己作用域内的目标，不能直接引用插槽里输入框的 ID。
-    assert.match(template, /<scroll-view[^>]*>\s*<view id="modal-start"[^>]*\/>[\s\S]*?<slot v-else \/>[\s\S]*?<view id="modal-end"[^>]*\/>\s*<\/scroll-view>/)
+    assert.match(template, /<scroll-view[^>]*>[\s\S]*?<view id="modal-field"[\s\S]*?<slot v-else \/>[\s\S]*?nativeBody - visibleBody[\s\S]*?<view id="modal-end"[^>]*\/>\s*<\/scroll-view>/)
+    assert.doesNotMatch(template, /modal-start/)
     assert.doesNotMatch(script, /scrollOffset|scrollTop|revealFocusedInput|pageScrollTo|modal-input-focus/i)
     assert.match(template, /<root-portal/)
   } else {
+    assert.match(template, /<\/scroll-view>\s*<view [^>]*class="modal-footer"/)
     assert.match(template, /:scroll-top="scrollTop"/)
     assert.match(template, /@scroll="onScroll"/)
     assert.match(script, /revealFocusedInput/)

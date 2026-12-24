@@ -20,7 +20,7 @@
 // 原生页面和微信隔离组件使用相同的滚动视口与状态样式。
 @mixin page-frame {
   .tab-page { flex: 1; height: 100%; background-color: $theme-page-light; }
-  /* #ifdef APP */
+  /* #ifdef APP-ANDROID */
   .tab-page { transition: background-color 800ms ease-in; }
   /* #endif */
   .tab-scroll { flex: 1; height: 0; }

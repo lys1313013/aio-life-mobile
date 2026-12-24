@@ -17,7 +17,7 @@ for (const file of ['src', 'scripts', 'package.json', 'vite.config.js', 'index.h
   })
 }
 await symlink(path.join(root, 'node_modules'), path.join(project, 'node_modules'))
-for (const file of ['services/modal-keyboard.ts', 'components/TimeRecordEditor.uvue', 'components/AdaptiveModal.uvue']) {
+for (const file of ['services/modal-keyboard.ts', 'components/TimeRecordEditor.uvue', 'components/AdaptiveModal.uvue', 'components/FormField.uvue']) {
   const target = path.join(project, 'src', file)
   const content = (await readFile(target, 'utf8'))
     .replaceAll('MP-WEIXIN', 'WEB')

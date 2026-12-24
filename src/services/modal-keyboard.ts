@@ -2,11 +2,16 @@
 import { getCurrentInstance, inject, onUnmounted, provide, ref } from 'vue'
 import { onHide, onShow } from '@dcloudio/uni-app'
 
+// #ifdef MP-WEIXIN
+// 输入框和滚动区可能分属不同组件。只传查询作用域和选择器，不保存表单值。
+type FieldLocation = () => { scope: object; selector: string }
+// #endif
+
 // 同一窗口只有一个键盘。只让可见页面最上层弹窗响应，页面隐藏时撤下。
 type KeyboardLayer = {
   // #ifdef MP-WEIXIN
   touch: (input: object) => void
-  focus: (input: object, height: number, edge: string) => void
+  focus: (input: object, height: number, edge: string, locate: FieldLocation | null) => void
   blur: (input: object) => void
   change: (height: number) => void
   // #endif
@@ -149,8 +154,7 @@ function createFormKeyboard() {
 export function useModalKeyboard(busy?: () => boolean) {
   const height = ref(0)
   const edge = ref('')
-  const fields: object[] = []
-  provide('modal-keyboard-fields', fields)
+  const location = ref<FieldLocation | null>(null)
   let focused: object | null = null
   let switchingTo: object | null = null
   // null 表示未收到高度。0 表示系统已通知收起，后到的 focus 不能当作键盘已经弹出。
@@ -167,6 +171,7 @@ export function useModalKeyboard(busy?: () => boolean) {
     cancelClose()
     height.value = 0
     focused = null
+    location.value = null
     edge.value = ''
   }
   function deferReset(delay = focusGraceMs) {
@@ -190,14 +195,16 @@ export function useModalKeyboard(busy?: () => boolean) {
     if (focused !== input) return
     if (!height.value) return clear()
     focused = null
+    location.value = null
     // 单独的 blur 不代表键盘已经收起。正常收起以高度归零为准。
     if (switchingTo === input) switchingTo = null
     if (!switchingTo) deferReset(edge.value === 'footer' && pendingHeight !== 0 ? fieldTransferLimitMs : focusGraceMs)
   }
-  function focus(input: object, reported: number, target: string) {
+  function focus(input: object, reported: number, target: string, locate: FieldLocation | null) {
     if (busy?.()) return
     focused = input
     edge.value = target
+    location.value = locate
     const nextHeight = Number.isFinite(reported) && reported > 0 ? reported : pendingHeight
     if (nextHeight === 0 || (height.value && switchingTo === input && nextHeight === null)) return
     cancelClose()
@@ -226,38 +233,33 @@ export function useModalKeyboard(busy?: () => boolean) {
       deferReset(height.value && edge.value === 'footer' ? fieldTransferLimitMs : focusGraceMs)
     }
   }
-  registerLayer({ touch, focus, blur, change, clear })
-  return { height, edge }
+  const layer = { touch, focus, blur, change, clear }
+  provide('modal-keyboard-layer', layer)
+  registerLayer(layer)
+  return { height, edge, location, hasFocus: () => !!focused && (!switchingTo || switchingTo === focused) }
 }
 // #endif
 
-// 普通页面和其他平台保留原来的 adjust-position。弹窗只传首尾标记，不读取坐标。
-export function useModalInput({ insideModal = true, adjustPosition = false, edge = 'end' } = {}) {
+type ModalInputOptions = { insideModal?: boolean; adjustPosition?: boolean } & (
+  { selector: string; edge?: 'field' } | { edge: 'footer'; selector?: never }
+)
+
+// 普通页面和其他平台保留原来的 adjust-position。微信正文输入框必须明确测量目标。
+export function useModalInput({ insideModal = true, adjustPosition = false, edge = 'field', selector }: ModalInputOptions) {
   // #ifdef MP-WEIXIN
   if (insideModal) {
     const input = {}
-    const root = getCurrentInstance()!.root
-    const fields = edge === 'auto' ? inject<object[] | null>('modal-keyboard-fields', null) : null
-    fields?.push(input)
+    const { root, proxy } = getCurrentInstance()!
+    const locate = proxy && selector ? () => ({ scope: proxy, selector }) : null
     function touch() {
       if (activePage && activePage === pages.get(root)) top()?.touch(input)
     }
     function focus(event?: { detail?: { height?: number } }) {
       if (!activePage || activePage !== pages.get(root)) return
-      // 普通表单在聚焦时判断首尾，动态字段以当前列表为准。中间项保留手动滚动位置。
-      let target = edge
-      if (edge === 'auto') {
-        target = ''
-        if (fields?.[0] === input) target = 'start'
-        else if (fields?.[fields.length - 1] === input) target = 'end'
-      }
-      top()?.focus(input, event?.detail?.height || 0, target)
+      top()?.focus(input, event?.detail?.height || 0, edge, locate)
     }
     const blur = () => top()?.blur(input)
-    onUnmounted(() => {
-      blur()
-      if (fields) fields.splice(fields.indexOf(input), 1)
-    })
+    onUnmounted(blur)
     return { touch, focus, blur, adjustPosition: false, alwaysEmbed: true }
   }
   // #endif
@@ -265,24 +267,27 @@ export function useModalInput({ insideModal = true, adjustPosition = false, edge
 }
 
 export function useFormFieldInput(insideModal: boolean, disabled: () => boolean) {
-  const control = useModalInput({ insideModal, edge: 'auto' })
+  const control = useModalInput({ insideModal, selector: '.form-field-input' })
   // #ifdef MP-WEIXIN
   const page = modalPage()
   const keyboard = page.formKeyboard ??= createFormKeyboard()
   const holding = ref(false)
-  const field = { layer: inject<object | null>('modal-keyboard-fields', null), holding }
+  const layer = inject<KeyboardLayer | null>('modal-keyboard-layer', null)
+  const field = { layer, holding }
+  // 子弹窗打开后，底层控件迟到的原生事件不能改变顶层焦点。
+  const available = () => !disabled() && page.visible && (!layer || top() === layer)
   onUnmounted(() => keyboard.remove(field))
   return {
     adjustPosition: control.adjustPosition, alwaysEmbed: true, holding,
     touch() {
-      if (disabled() || !page.visible) return
+      if (!available()) return
       keyboard.touch(field)
       control.touch()
     },
     end() { keyboard.end(field) },
     cancel() { keyboard.cancel(field) },
     focus(event: { detail?: { height?: number } }) {
-      if (disabled() || !page.visible) return
+      if (!available()) return
       keyboard.focus(field)
       control.focus(event)
     },

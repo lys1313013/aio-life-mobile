@@ -3,6 +3,7 @@ const { test, expect } = require('./support/test');
 const fs = require('node:fs');
 const path = require('node:path');
 const { weights } = require('../../src/styles/typography.json');
+const palette = require('../../src/theme.json');
 const id = '9223372036854775807';
 const content = Array.from({ length: 14 }, (_, i) => `模拟段落 ${i + 1}\n记录生活中的想法，长笔记应当随整页自然滚动。编辑、收藏和保存都应保留完整正文。`).join('\n\n');
 const ok = data => ({ json: { code: 0, message: null, data } });
@@ -126,8 +127,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
         await page.screenshot({ path: path.join(dir, `favorite-loading-${width}-${theme}.png`) });
       } finally { releaseFavorite(); fixture.state.pauseSave = null; }
       await expect(page.getByRole('button', { name: '取消收藏', exact: true })).toHaveAttribute('aria-pressed', 'true');
-      const star = await page.getByRole('button', { name: '取消收藏', exact: true }).locator('img').getAttribute('src');
-      expect(Buffer.from(star.split(',')[1], 'base64').toString()).toContain(theme === 'dark' ? '#f6c94c' : '#bd8700');
+      const pin = await page.getByRole('button', { name: '取消收藏', exact: true }).locator('img').getAttribute('src');
+      expect(Buffer.from(pin.split(',')[1], 'base64').toString()).toContain(palette[theme].pinnedIconColor);
       await expect(page.locator('.note-save-label')).toHaveCSS('color', theme === 'dark' ? 'rgb(122, 167, 255)' : 'rgb(37, 99, 235)');
       expect(fixture.state.writes.at(-1)).toEqual({ favorite: true });
       await expect(titleInput(page)).toHaveValue('模拟未保存标题');

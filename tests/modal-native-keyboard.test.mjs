@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import { parse } from '@vue/compiler-dom'
 import { keyboardRuntime, modalHarness, modalSource, platforms, setupModalComponent } from './support/modal.mjs'
+const spacing = JSON.parse(readFileSync('src/styles/spacing.json', 'utf8'))
 
 const explicitFields = new Map([
   ['components/FormField', 3], ['components/TimeRecordEditor', 7],
@@ -38,9 +39,9 @@ for (const platform of platforms) {
   test(`${platform} 所有弹窗原生控件使用统一策略，普通页面搜索和快捷输入不接管`, () => {
     const runtime = keyboardRuntime(platform)
     const { useModalInput } = runtime.bind({})
-    const modalInput = useModalInput(), searchInput = useModalInput({ adjustPosition: true })
+    const modalInput = useModalInput({ selector: '.test-input' }), searchInput = useModalInput({ adjustPosition: true, selector: '.search' })
     assert.equal(modalInput.alwaysEmbed, weixin)
-    assert.equal(useModalInput({ insideModal: false }).alwaysEmbed, false)
+    assert.equal(useModalInput({ insideModal: false, selector: '.test-input' }).alwaysEmbed, false)
     assert.doesNotMatch(runtime.source, /createSelectorQuery|pageScrollTo|scrollTop|scrollOffset|boundingClientRect|hideKeyboard/)
     if (!weixin) assert.doesNotMatch(runtime.source, /KeyboardHeightChange|setTimeout/)
     if (platform === 'app-android' || platform === 'app-ios') {
@@ -78,7 +79,7 @@ for (const platform of platforms) {
           const expression = binding(field, name)
           assert.ok(expression, file + ' ' + name)
           return new Function('insideModal', 'modalInput', 'searchInput', 'return ' + expression)(
-            insideModal, insideModal ? modalInput : useModalInput({ insideModal }), searchInput)
+            insideModal, insideModal ? modalInput : useModalInput({ insideModal, selector: '.test-input' }), searchInput)
         }
         const search = ['components/TimeRelatedSelector', 'pages/home/QuickNavEditor', 'pages/life/LifeTab'].includes(file)
         assert.equal(value('adjust-position'), !weixin && search, file)
@@ -132,7 +133,7 @@ for (const platform of platforms) {
     field.modalInput.focus({ detail: { height: 292 } })
     await modal.flush()
     if (weixin) {
-      assert.equal(modal.scrollAnchor.value, 'modal-start')
+      assert.equal(modal.scrollAnchor.value, '', '缺少测量数据时不能猜测滚动位置')
       assert.equal(modal.maskBottom.value, 292)
     } else {
       assert.equal(modal.maskBottom.value, 24)
@@ -164,6 +165,85 @@ function weixinField(runtime, props, hooks = {}) {
     remove: () => unmount.forEach(callback => callback()),
   }
 }
+
+test('微信纪念日首次聚焦和重复点标题不改变原生滚动区高度，不向已可见的输入框发定位指令', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const moves = []
+  const h = await modalHarness({ content: 454, onScrollAnchor: target => moves.push(target) })
+  Object.assign(h.windowInfo, { windowWidth: 402, windowHeight: 874, safeAreaInsets: { top: 62, bottom: 34 } })
+  h.resize()
+  await h.flush()
+  const rect = (top, height) => ({ top, height, bottom: top + height })
+  h.measurements['.modal-content'] = rect(86, 454)
+  h.measurements['.modal-viewport'] = rect(86, 355)
+  const field = (kind, box) => weixinField(h.runtime, { kind }, {
+    provided: h.provided, fieldScope: { bounds: { '.form-field-input': box } },
+  })
+  const title = field('text', rect(142, 44))
+  field('date', null)
+  const remark = field('textarea', rect(365, 66))
+  field('text', null) // 自定义开关插槽，不应影响正文输入框定位。
+  for (const early of [false, true, false]) {
+    title.touch()
+    if (early) h.runtime.emit(373)
+    title.focus({ detail: { height: 0 } })
+    if (!early) h.runtime.emit(373)
+    await h.flush()
+    assert.equal(h.docked.value, true)
+    assert.equal(h.nativeBody.value, 454)
+    assert.equal(h.visibleBody.value, 355)
+    assert.deepEqual(moves, [])
+    title.blur('')
+    h.runtime.emit(0)
+    t.mock.timers.tick(150)
+    await h.flush()
+    assert.equal(h.visibleBody.value, 454)
+  }
+  remark.focus({ detail: { height: 373 } })
+  await h.flush()
+  assert.deepEqual(moves, [], '备注完整可见也不能强制滚到末尾')
+  h.measurements['.modal-viewport'] = rect(86, 303)
+  h.runtime.emit(425)
+  await h.flush()
+  assert.deepEqual(moves, ['modal-field'])
+  assert.equal(h.fieldOffset.value, 42 + spacing.inline, '仅滚过遮挡部分并与操作栏留出间距')
+  assert.equal(h.nativeBody.value, 454)
+  assert.equal(h.visibleBody.value, 303)
+  assert.equal(h.runtime.hideCount, 0)
+  h.close()
+})
+
+test('微信中间栏按所在组件测量，换栏、失焦、手动滚动、关闭后忽略迟到的坐标', async () => {
+  const moves = []
+  const h = await modalHarness({ content: 1200, onScrollAnchor: target => moves.push(target) })
+  h.measurements['.modal-content'] = { top: -160, height: 1200, bottom: 1040 }
+  h.measurements['.modal-viewport'] = { top: 48, height: 232, bottom: 280 }
+  let resolve
+  const field = box => weixinField(h.runtime, {}, {
+    provided: h.provided, fieldScope: { bounds: { '.form-field-input': box } },
+  })
+  const delayed = field(callback => { resolve = callback })
+  const visible = field({ top: 80, height: 44, bottom: 124 })
+  const above = field({ top: 28, height: 44, bottom: 72 })
+  const clipped = { top: 272, height: 44, bottom: 316 }
+  const focus = input => input.focus({ detail: { height: 360 } })
+  focus(above)
+  await h.flush()
+  assert.equal(h.fieldOffset.value, 188 - spacing.inline)
+  assert.deepEqual(moves, ['modal-field'])
+  for (const interrupt of [() => focus(visible), () => delayed.blur(''), () => h.onBodyMove(), () => h.close()]) {
+    focus(visible)
+    await h.flush()
+    resolve = null
+    focus(delayed)
+    await h.flush()
+    assert.equal(typeof resolve, 'function')
+    interrupt()
+    resolve(clipped)
+    await h.flush()
+    assert.deepEqual(moves, ['modal-field'])
+  }
+})
 
 test('微信设备表单名称和配置互切，仅旧栏暂时保留键盘和文字，失焦不重复写入', () => {
   const runtime = keyboardRuntime()
@@ -346,7 +426,7 @@ test('微信收入等正文表单首次点备注可等到迟来的焦点，短�
   const h = await modalHarness({ footer: false, content: 412, onScrollAnchor: () => { moves++ } })
   Object.assign(h.windowInfo, { windowWidth: 402, windowHeight: 874, safeAreaInsets: { top: 62, bottom: 34 } })
   h.resize()
-  const amount = h.input({ edge: 'auto' }), notes = h.input({ edge: 'auto' })
+  const amount = h.input(), notes = h.input()
   const original = h.maskBottom.value
   notes.touch()
   h.runtime.emit(373)
@@ -356,7 +436,7 @@ test('微信收入等正文表单首次点备注可等到迟来的焦点，短�
   await h.flush()
   assert.equal(h.maskBottom.value, 373)
   assert.equal(h.height.value, 412)
-  assert.equal(h.keyboardEdge.value, 'end')
+  assert.equal(h.keyboardEdge.value, 'field')
   h.runtime.emit(0)
   t.mock.timers.tick(60)
   assert.equal(h.maskBottom.value, 373)
@@ -369,7 +449,7 @@ test('微信收入等正文表单首次点备注可等到迟来的焦点，短�
   amount.focus({ detail: { height: 0 } })
   h.runtime.emit(310)
   await h.flush()
-  assert.equal(h.keyboardEdge.value, 'start')
+  assert.equal(h.keyboardEdge.value, 'field')
   assert.equal(h.maskBottom.value, 373)
   assert.equal(moves, 0)
   amount.blur()
@@ -396,7 +476,7 @@ test('微信键盘高度早于聚焦，只给实际聚焦的弹窗预留空间�
   assert.equal(h.height.value, 568)
   field.focus({ detail: {} })
   await h.flush()
-  assert.equal(h.scrollAnchor.value, 'modal-end')
+  assert.equal(h.scrollAnchor.value, 'modal-field')
   assert.equal(h.height.value, 292)
   h.runtime.emit(0)
   t.mock.timers.tick(150)
@@ -449,7 +529,7 @@ test('微信漏发归零时按失焦恢复，先失焦再聚焦不会闪回全�
   t.mock.timers.tick(500)
   await h.flush()
   assert.equal(h.height.value, 232)
-  assert.equal(h.scrollAnchor.value, 'modal-end')
+  assert.equal(h.scrollAnchor.value, 'modal-field')
   notes.blur()
   h.runtime.emit(360)
   t.mock.timers.tick(500)
@@ -459,7 +539,7 @@ test('微信漏发归零时按失焦恢复，先失焦再聚焦不会闪回全�
   assert.equal(h.height.value, 568)
   notes.focus({ detail: { height: 340 } })
   await h.flush()
-  assert.equal(h.scrollAnchor.value, 'modal-end')
+  assert.equal(h.scrollAnchor.value, 'modal-field')
   assert.equal(h.height.value, 252)
   h.close()
 })
@@ -469,7 +549,7 @@ test('微信等待视图提交时切换、收起或销毁，已失效的输入�
   const pending = []
   const h = await modalHarness({ content: 1200 })
   h.proxy.$nextTick = () => new Promise(resolve => pending.push(resolve))
-  const first = h.input({ edge: 'start' }), second = h.input()
+  const first = h.input(), second = h.input()
   first.focus({ detail: { height: 340 } })
   await h.flush()
   second.focus({ detail: {} })
@@ -480,18 +560,21 @@ test('微信等待视图提交时切换、收起或销毁，已失效的输入�
   assert.equal(h.scrollAnchor.value, '')
   pending[1]()
   await h.flush()
-  assert.equal(h.scrollAnchor.value, 'modal-end')
+  assert.equal(h.scrollAnchor.value, '', '定位标记必须先完成布局')
+  pending[2]()
+  await h.flush()
+  assert.equal(h.scrollAnchor.value, 'modal-field')
   h.runtime.emit(380)
   await h.flush()
   h.runtime.emit(0)
   t.mock.timers.tick(150)
-  pending[2]()
+  pending[3]()
   await h.flush()
   assert.equal(h.scrollAnchor.value, '')
   first.focus({ detail: { height: 340 } })
   await h.flush()
   h.close()
-  pending[3]()
+  pending[4]()
   await h.flush()
   assert.equal(h.scrollAnchor.value, '')
   assert.equal(h.runtime.listeners.size, 0)
@@ -510,7 +593,7 @@ test('微信短表单保持原高，添加校验错误导致溢出时才定位�
   await h.measure()
   await h.flush()
   assert.equal(h.height.value, 232)
-  assert.equal(h.scrollAnchor.value, 'modal-end')
+  assert.equal(h.scrollAnchor.value, 'modal-field')
   h.measurements['.modal-content'] = 540
   await h.measure()
   await h.flush()
@@ -582,7 +665,7 @@ test('微信离页再返回时隔离页面焦点，同一页面反复开关只�
   title.focus({ detail: { height: 320 } })
   note.focus({ detail: { height: 390 } })
   note.blur()
-  assert.equal(second.keyboardEdge.value, 'end')
+  assert.equal(second.keyboardEdge.value, 'field')
   assert.equal(second.keyboardHeight.value, 320)
   second.hide()
   first.show()
@@ -607,39 +690,62 @@ test('微信离页再返回时隔离页面焦点，同一页面反复开关只�
   }
 })
 
-test('微信公共表单按当前字段识别首尾，中间字段不强制跳转，移除末项后重新识别', async () => {
+test('微信父弹窗迟到的触摸和焦点不能抢走子弹窗的输入或启动换栏', async () => {
+  const outer = await modalHarness({ content: 800 })
+  const { runtime } = outer
+  const outerField = weixinField(runtime, {}, { provided: outer.provided })
+  outerField.touch()
+  const inner = await modalHarness({ runtime, content: 560 })
+  const innerField = weixinField(runtime, {}, { provided: inner.provided })
+  innerField.focus({ detail: { height: 302 } })
+  outerField.touch()
+  outerField.focus({ detail: { height: 385 } })
+  await inner.flush()
+  assert.equal(innerField.hold.value, false)
+  assert.equal(inner.keyboardHeight.value, 302)
+  assert.equal(outer.keyboardHeight.value, 0)
+  inner.close()
+  outerField.focus({ detail: { height: 385 } })
+  assert.equal(outer.keyboardHeight.value, 385)
+  outer.close()
+})
+
+test('微信动态表单只按当前输入框的实际位置滚动，字段增删不影响同组件内其他输入框', async () => {
   const h = await modalHarness({ content: 1200 })
-  const mountField = () => {
-    const unmounted = []
-    const { useModalInput } = h.runtime.bind({
-      inject: key => h.provided[key], onUnmounted: fn => unmounted.push(fn),
-    })
-    return { ...useModalInput({ edge: 'auto' }), remove: () => unmounted.forEach(fn => fn()) }
-  }
-  const title = mountField(), account = mountField(), notes = mountField()
+  const mountField = box => weixinField(h.runtime, {}, {
+    provided: h.provided, fieldScope: { bounds: { '.form-field-input': box } },
+  })
+  const title = mountField({ top: 112, bottom: 156, height: 44 })
+  const middle = { top: 236, bottom: 280, height: 44 }
+  const account = mountField(middle)
+  const notes = mountField({ top: 410, bottom: 476, height: 66 })
   title.focus({ detail: { height: 310 } })
   await h.flush()
-  assert.equal(h.scrollAnchor.value, 'modal-start')
-  account.focus({ detail: {} })
+  assert.equal(h.scrollAnchor.value, '')
+  account.focus()
   title.blur()
   await h.flush()
   assert.equal(h.scrollAnchor.value, '')
   assert.equal(h.keyboardHeight.value, 310)
-  notes.focus({ detail: {} })
+  notes.focus()
   account.blur()
   await h.flush()
-  assert.equal(h.scrollAnchor.value, 'modal-end')
+  assert.equal(h.scrollAnchor.value, 'modal-field')
+  assert.equal(h.fieldOffset.value, 476 - 64 - h.visibleBody.value + spacing.inline)
   notes.remove()
-  title.focus({ detail: {} })
+  title.focus()
   await h.flush()
-  assert.equal(h.scrollAnchor.value, 'modal-start')
-  account.focus({ detail: {} })
+  assert.equal(h.scrollAnchor.value, '')
+  Object.assign(middle, { top: 362, bottom: 406 })
+  account.focus()
   await h.flush()
-  assert.equal(h.scrollAnchor.value, 'modal-end')
+  assert.equal(h.scrollAnchor.value, 'modal-field')
+  assert.equal(h.fieldOffset.value, 406 - 64 - h.visibleBody.value + spacing.inline)
   assert.equal(h.keyboardHeight.value, 310)
   title.remove()
   account.remove()
-  assert.equal(h.provided['modal-keyboard-fields'].length, 0)
+  await h.flush()
+  assert.equal(h.scrollAnchor.value, '')
   h.close()
 })
 
@@ -647,7 +753,10 @@ test('微信标题先失焦后描述再聚焦，分两次原生回调仍只定�
   t.mock.timers.enable({ apis: ['setTimeout'] })
   let moves = 0
   const h = await modalHarness({ content: 1200, onScrollAnchor: () => { moves++ } })
-  const title = h.input(), notes = h.input()
+  const title = h.input()
+  const notes = weixinField(h.runtime, { kind: 'textarea' }, {
+    provided: h.provided, fieldScope: { bounds: { '.form-field-input': { top: 176, bottom: 242, height: 66 } } },
+  })
   title.focus({ detail: { height: 340 } })
   await h.flush()
   title.blur()
@@ -656,7 +765,7 @@ test('微信标题先失焦后描述再聚焦，分两次原生回调仍只定�
   notes.focus({ detail: { height: 340 } })
   await h.flush()
   t.mock.timers.tick(500)
-  assert.equal(h.scrollAnchor.value, 'modal-end')
+  assert.equal(h.scrollAnchor.value, '', '新焦点已可见，不重复滚动')
   assert.equal(h.keyboardHeight.value, 340)
   assert.equal(moves, 1)
   h.close()

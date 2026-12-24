@@ -16,7 +16,7 @@ import { menuVisuals } from '../../services/menu-visuals.ts'
 import { isDark, themeClass } from '../../services/theme.ts'
 import type { QuickLink } from '../../services/dashboard.ts'
 
-const searchInput = useModalInput({ adjustPosition: true, edge: 'start' })
+const searchInput = useModalInput({ adjustPosition: true, selector: '.quick-picker-search' })
 const props = withDefaults(defineProps<{ items: QuickLink[]; startPicker?: boolean; saveSignal: number }>(), { startPicker: false })
 const emit = defineEmits(['saved', 'busy', 'dragging'])
 const draft = ref<QuickLink[]>(props.items.map(item => ({ ...item })))

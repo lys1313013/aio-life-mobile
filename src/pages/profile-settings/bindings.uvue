@@ -35,8 +35,8 @@ import {
   platformInfo
 } from './services/profile-contract.ts'
 
-const accountInput = useModalInput({ edge: 'start' })
-const credentialInput = useModalInput()
+const accountInput = useModalInput({ selector: '.binding-account-input' })
+const credentialInput = useModalInput({ selector: '.binding-credential-input' })
 const refreshTheme = useRefreshTheme()
 const records = ref([])
 const loading = ref(false)
@@ -372,7 +372,7 @@ const { compactFloatingAction } = useAppLayout()
         <input
           v-model="form.platformUsername"
           :aria-required="isRequired('binding', 'platformUsername', form)"
-          class="binding-field ui-px-card"
+          class="binding-field binding-account-input ui-px-card"
           :class="themeClass('binding-field')"
           aria-label="账号或用户名"
           :disabled="saving"
@@ -394,7 +394,7 @@ const { compactFloatingAction } = useAppLayout()
         <input
           v-model="form.accessToken"
           :aria-required="isRequired('binding', 'accessToken', form)"
-          class="binding-field ui-px-card"
+          class="binding-field binding-credential-input ui-px-card"
           :class="themeClass('binding-field')"
           :password="true"
           :aria-label="credentialLabel"

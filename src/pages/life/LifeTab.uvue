@@ -41,7 +41,7 @@ import { isDark, themeClass } from "../../services/theme.ts";
 const tab = useTabPanel('pages/life/index')
 const { refreshTheme, onShow, onHide } = tab
 const { onTabScroll, onTabPull, tabContentStyle } = useTabBarScroll(tab)
-const searchInput = useModalInput({ adjustPosition: true, edge: 'start' });
+const searchInput = useModalInput({ adjustPosition: true, selector: '.life-edit-search' });
 const catalog = ref<any[]>([]);
 const query = ref("");
 const searchOpen = ref(false);
