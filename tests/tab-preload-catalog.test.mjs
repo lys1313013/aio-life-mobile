@@ -16,7 +16,7 @@ const loadNavigation = new Function('uni', 'canPushPage', 'pushPage',
 const flush = () => new Promise(resolve => setImmediate(resolve))
 const row = { menuId: '9223372036854775807', title: '模拟待办', path: '/task/todo' }
 
-function catalogPage({ cached = null, expired = false, allowed = true, initial = false } = {}) {
+function catalogPage({ cached = null, expired = false, allowed = true, initial = false, openBusinessLink } = {}) {
   const requests = [], saves = [], hooks = {}, pushes = []
   const session = reactive({ token: 'fixture' })
   const state = { cached, expired, revision: 0, allowed, edits: 0 }
@@ -24,7 +24,7 @@ function catalogPage({ cached = null, expired = false, allowed = true, initial =
   const stack = pageStack(uni)
   const deps = {
     computed, reactive, ref, watch, session,
-    uni, ...stack, QUICK_NAV_MAX: 15, openBusinessLink: loadNavigation(uni, stack.canPushPage, stack.pushPage),
+    uni, ...stack, QUICK_NAV_MAX: 15, openBusinessLink: openBusinessLink ?? loadNavigation(uni, stack.canPushPage, stack.pushPage),
     tab: { initial, pagePath: 'pages/life/index', preload: { allowed: () => state.allowed } },
     onShow: fn => { hooks.show = fn }, onHide: fn => { hooks.hide = fn }, onMounted: fn => { hooks.mount = fn },
     restoreSession() {}, takeQuickNavEditorRequest() { state.edits++; return false },
@@ -39,7 +39,7 @@ function catalogPage({ cached = null, expired = false, allowed = true, initial =
     },
   }
   const page = new Function(...Object.keys(deps),
-    code + '\nreturn { catalog, catalogLoaded, catalogLoading, catalogError, openEntry, folders, add, remove, draft }')(...Object.values(deps))
+    code + '\nreturn { catalog, catalogLoaded, catalogLoading, catalogError, openEntry, pendingWebLink, folders, add, remove, draft }')(...Object.values(deps))
   hooks.mount()
   return { ...page, ...hooks, requests, saves, state, session, pushes, stack }
 }
@@ -80,6 +80,20 @@ test('功能组不重复入栈，取消解锁、导航被取代后能重试，�
   page.pushes[1].fail({ errMsg: 'navigateTo:fail' })
   page.openEntry(row)
   assert.equal(page.pushes.length, 3)
+})
+
+test('功能组内确认复制网页链接时保留原菜单，离页或切换账号清除待复制地址', () => {
+  const item = { menuId: 'web', path: '/fixture' }
+  for (const leave of [page => page.hide(), page => { page.session.token = 'another-fixture' }]) {
+    const page = catalogPage({ cached: [item], openBusinessLink: path => 'https://example.com' + path })
+    page.show()
+    page.openEntry({ menuId: 'group', children: [item] })
+    page.openEntry(item)
+    assert.equal(page.pendingWebLink.value, 'https://example.com/fixture')
+    assert.equal(page.folders.value.length, 1)
+    leave(page)
+    assert.equal(page.pendingWebLink.value, '')
+  }
 })
 
 test('预加载展示有效目录和已加载的空目录，不消费快捷导航编辑请求', () => {

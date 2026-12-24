@@ -1,3 +1,4 @@
+const { expectPhoneConfirmation } = require('./support/confirmation');
 const { waitForMotion } = require('./support/motion');
 const { expectPageAlignment } = require('./support/geometry');
 const { test, expect } = require('./support/test');
@@ -85,7 +86,9 @@ test('开关即时保存、失败回退、拖动排序和刷新恢复', async ({
   await page.reload();
   await expect(page.locator('.card-name').first()).toHaveText('GitHub');
   await page.getByRole('button', { name: '恢复默认', exact:true }).click();
-  await page.getByRole('button', { name:'确定', exact:true }).click();
+  const dialog = page.getByRole('dialog', { name: '恢复默认', exact: true });
+  await expectPhoneConfirmation(dialog);
+  await dialog.getByRole('button', { name: '确定', exact: true }).click();
   await expect(page.locator('.card-name').first()).toHaveText('每日一题');
   expect(state.items.every(item=>item.isEnabled)).toBe(true);
 

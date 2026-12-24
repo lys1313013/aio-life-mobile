@@ -39,7 +39,7 @@ const stacked = computed(() => windowWidth.value - 2 * (spacing.overlayInline + 
       <MobileButton v-if="editing" :label="form.hiddenContent ? '显示内容' : '隐藏内容'"
         :icon="form.hiddenContent ? 'ant-design:eye-outlined' : 'ant-design:eye-invisible-outlined'"
         variant="ghost" :disabled="disabled" @click="form.hiddenContent = !form.hiddenContent" />
-      <MobileButton variant="ghost" :label="pinned ? '取消看板展示' : '展示到看板'"
+      <MobileButton variant="ghost" :label="pinned ? '取消固定到首页' : '固定到首页'"
         :icon="pinned ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined'"
         :aria-pressed="pinned" :disabled="disabled" @click="form.isPinned = pinned ? 0 : 1" />
     </view>

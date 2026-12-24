@@ -73,8 +73,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(remark).toHaveCount(0);
     await thought.getByRole('button', { name: '查看备注' }).click();
     await expect(remark).toHaveValue('模拟备注');
-    await thought.getByRole('button', { name: '展示到看板', exact: true }).click();
-    await expect(thought.getByRole('button', { name: '取消看板展示' })).toHaveAttribute('aria-pressed', 'true');
+    await thought.getByRole('button', { name: '固定到首页', exact: true }).click();
+    await expect(thought.getByRole('button', { name: '取消固定到首页' })).toHaveAttribute('aria-pressed', 'true');
     await page.screenshot({ path: info.outputPath('thought.png') });
     await thought.getByRole('button', { name: '收起备注' }).click();
     await thought.getByRole('button', { name: '保存', exact: true }).click();
@@ -192,7 +192,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page).toHaveURL(home);
     await thought.getByRole('textbox', { name: '内容', exact: true }).fill('已编辑的模拟闪念');
     await thought.getByRole('button', { name: '显示内容', exact: true }).click();
-    for (const name of ['删除闪念', '隐藏内容', '取消看板展示']) {
+    for (const name of ['删除闪念', '隐藏内容', '取消固定到首页']) {
       await expect(thought.getByRole('button', { name, exact: true })).toBeInViewport();
     }
     await page.screenshot({ path: info.outputPath('thought-edit.png') });

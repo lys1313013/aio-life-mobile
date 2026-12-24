@@ -1,0 +1,30 @@
+<script setup lang="ts">
+import { ref, watch } from 'vue';
+import ConfirmationDialog from './ConfirmationDialog.uvue';
+import ModalMotion from './ModalMotion.uvue';
+
+const props = defineProps<{ url: string }>();
+const emit = defineEmits(['close']);
+const busy = ref(false);
+const error = ref('');
+watch(() => props.url, () => { error.value = ''; });
+
+function copy() {
+  const url = props.url;
+  if (!url || busy.value) return;
+  busy.value = true;
+  error.value = '';
+  uni.setClipboardData({
+    data: url,
+    success: () => { if (props.url === url) emit('close'); },
+    fail: (reason) => { if (props.url === url) error.value = reason.errMsg || '复制失败，请重试'; },
+    complete: () => { busy.value = false; },
+  });
+}
+</script>
+<template>
+  <ModalMotion>
+    <ConfirmationDialog v-if="url" label="在网页版继续" message="确认复制链接？可在浏览器中打开，网页版需单独登录。"
+      :busy="busy" :error="error" @cancel="emit('close')" @confirm="copy" />
+  </ModalMotion>
+</template>

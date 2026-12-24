@@ -1,3 +1,4 @@
+const { expectPhoneConfirmation } = require('./support/confirmation');
 const { task: mockTask } = require('./task-fixture');
 const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures');
@@ -88,15 +89,18 @@ test('真实页面按 300/600 秒刷新，隐藏暂停、过期恢复补刷与�
 });
 
 test('标题导航不触发刷新，提交可完整查看并访问，GitHub 主页使用公开绑定',async({page})=>{
+  await page.setViewportSize({ width: 390, height: 844 });
   const f=await setup(page),commits=section(page,'最近提交');
   const before=f.count('/github/recent-commits');
   await commits.getByRole('button',{name:'访问 GitHub 主页',exact:true}).click();
   await expect.poll(()=>page.context().pages().length).toBe(2);
   const other=page.context().pages().find(item=>item!==page);await expect(other).toHaveURL('https://github.com/fixture-user');await other.close();
   await commits.getByRole('button',{name:/查看提交：/}).click();
-  await expect(page.getByText('需要在触摸端完整查看的长摘要。'.repeat(12),{exact:false}).last()).toBeVisible();
-  await expect(page.getByText(/前往 GitHub 查看提交？/)).toBeVisible();
-  await page.getByText('确定',{exact:true}).click();
+  const dialog = page.getByRole('dialog', { name: '查看提交', exact: true });
+  await expectPhoneConfirmation(dialog);
+  await expect(dialog).toContainText('需要在触摸端完整查看的长摘要。'.repeat(12));
+  await expect(dialog.getByText(/前往 GitHub 查看提交？/)).toBeVisible();
+  await dialog.getByRole('button', { name: '确定', exact: true }).click();
   await expect.poll(()=>page.context().pages().length).toBe(2);
   const commitPage=page.context().pages().find(item=>item!==page);await expect(commitPage).toHaveURL('https://github.com/fixture/repo/commit/fixture');await commitPage.close();
   expect(f.count('/github/recent-commits')).toBe(before);

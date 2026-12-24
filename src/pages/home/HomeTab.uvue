@@ -20,7 +20,8 @@ import HomeListSkeleton from './HomeListSkeleton.uvue'
 import { useHomeCardOrder } from './services/use-home-card-order.ts'
 import { mergeVisibleCardOrder } from './services/home-card-order.ts'
 import AppIcon from '../../components/AppIcon.uvue'
-import AdaptiveModal from '../../components/AdaptiveModal.uvue'
+import ConfirmationDialog from '../../components/ConfirmationDialog.uvue'
+import BusinessLinkConfirmation from '../../components/BusinessLinkConfirmation.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
 // #ifndef MP-WEIXIN
 import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
@@ -114,7 +115,9 @@ onResize(event => {
 })
 const businessSorting = ref(false)
 const businessVisibility = reactive<Record<string, boolean>>({})
-const cardToHide = ref<{ key: string; title: string } | null>(null)
+const pendingWebLink = ref('')
+const selectedCommit = ref<Commit | null>(null)
+const cardToHide = ref<{ key: string; title: string; withStats: boolean } | null>(null)
 const hideError = ref('')
 // 两项偏好与 Web 共享，首页合并展示时沿用最近阅读的排序位置。
 const mergeWeread = computed(() => homeCards.enabled('section.weread') && homeCards.enabled('section.weread-stats')
@@ -139,7 +142,7 @@ function openCardActions(key: string) {
   const card = homeCardPreferences.items.find(item => item.cardKey === key && item.isEnabled === 1)
   if (!card) return
   hideError.value = ''
-  cardToHide.value = { key, title: card.title }
+  cardToHide.value = { key, title: card.title, withStats: key === 'section.weread' && mergeWeread.value }
 }
 async function hideCard() {
   const card = cardToHide.value
@@ -148,7 +151,7 @@ async function hideCard() {
   const owner = session.token
   let statsHidden = false
   try {
-    if (card.key === 'section.weread' && mergeWeread.value) {
+    if (card.withStats && mergeWeread.value) {
       statsHidden = await homeCards.toggle('section.weread-stats', false, { optimistic: false })
       if (!statsHidden) throw Error('阅读统计移除失败，请重试')
     }
@@ -591,6 +594,8 @@ watch(() => session.token, () => {
   closeQuickNavEditor()
   timeEditor.value = null
   cardToHide.value = null
+  selectedCommit.value = null
+  pendingWebLink.value = ''
   scrollBeforeHide = null; dashboardScrollTop = 0; cardScrollTop.value = 0
   cardOrder.cancel(); homeScheduler.clear()
   githubProfile.value = ''
@@ -649,7 +654,7 @@ function lockSection(key: string) {
   if (key === 'thoughts') { thoughts.value = []; if (recordCreateKind.value === 'think') { recordCreateKind.value = null; thoughtEditId.value = '' } }
   if (key === 'watched') { watched.value = []; priorStatus.clear(); taskBusy.value = {}; watchedEditor.value = null }
   if (key === 'exercise') { exercise.value = { days: [] }; if (recordCreateKind.value === 'exercise') recordCreateKind.value = null }
-  if (key === 'commits') { commits.value = []; githubProfile.value = '' }
+  if (key === 'commits') { selectedCommit.value = null; commits.value = []; githubProfile.value = '' }
   if (key === 'links') savedQuickLinks.value = []
   homeScheduler.set('section.' + key, 0, () => {})
   if (key === 'exercise' || key === 'commits') {
@@ -754,6 +759,8 @@ function suspendHome(closeOtherEditors = true) {
   homeScheduler.pause(); cardOrder.cancel(); timeSwipe.cancel()
   timePreloads.clear()
   cardToHide.value = null
+  selectedCommit.value = null
+  pendingWebLink.value = ''
   homeGeneration++; refreshTask = null; loading.value = false; refreshing.value = false; overview.loading = false
   for (const key of Object.keys(states)) states[key].loading = false
   for (const card of cards.value) card.loading = false
@@ -900,7 +907,7 @@ async function loadOverview(early?: Promise<OverviewCard[]>, revision = homeData
       .sort((a, b) => homeCards.order('overview.' + a.type.toLowerCase()) - homeCards.order('overview.' + b.type.toLowerCase()))
       .map((item) => ({ ...cards.value.find(card => card.type === item.type), ...item, loading: false, error: '' }))
     overview.loaded = true; overviewRevision = revision
-    if (!githubBound.value) { commits.value = []; githubProfile.value = ''; states.commits.loaded = false }
+    if (!githubBound.value) { selectedCommit.value = null; commits.value = []; githubProfile.value = ''; states.commits.loaded = false }
     if (startup) reads = cards.value.map(startOverviewCard)
     else await Promise.all([
       ...cards.value.map((item) => loadCard(item)),
@@ -1102,7 +1109,7 @@ async function loadMore(key: string) {
 function unlockSection(key: string) {
   return unlockHomeCard(['/pages/home/index', ...sectionRoutes[key]], () => loadSection(key, true), () => !interactionDisabled.value)
 }
-function openLink(path: string) { if (active) openBusinessLink(path) }
+function openLink(path: string) { if (active) pendingWebLink.value = openBusinessLink(path) }
 function openGithub() {
   if (githubProfile.value && !states.commits.locked) openExternalLink(githubProfile.value)
   else openLink('/coding/github')
@@ -1110,8 +1117,13 @@ function openGithub() {
 function viewCommit(commit: Commit) {
   if (cardOrder.clickBlocked() || states.commits.locked) return
   const linked = typeof commit.commitUrl === 'string' && /^https:\/\/github\.com\//i.test(commit.commitUrl)
-  uni.showModal({ title: commit.repo, content: linked ? commit.message + '\n\n前往 GitHub 查看提交？' : commit.message, showCancel: linked,
-    cancelText: '取消', confirmText: linked ? '确定' : '关闭', success: result => { if (linked && result.confirm) openExternalLink(commit.commitUrl!) } })
+  if (linked) selectedCommit.value = commit
+  else uni.showModal({ title: commit.repo, content: commit.message, showCancel: false, confirmText: '关闭' })
+}
+function openCommit() {
+  const url = selectedCommit.value?.commitUrl
+  selectedCommit.value = null
+  if (url && active && !states.commits.locked) openExternalLink(url)
 }
 function taskTimeRange(task: WatchedTask) {
   const date = (value?: string | null) => value ? value.slice(5).split('-').map(Number).join('/') : ''
@@ -1246,7 +1258,7 @@ function trendLines(points) {
     <!-- 保留状态栏与微信胶囊的安全空间。 -->
     <PageHeader title="" spacer-only />
     <!-- #endif -->
-    <scroll-view :scroll-y="!quickNavDragging && !businessSorting && cardOrder.scrollEnabled()" :direction="quickNavDragging || businessSorting || !cardOrder.scrollEnabled() ? 'none' : 'vertical'" :scroll-top="cardScrollTop" @scroll="dashboardScrolled" :show-scrollbar="false" class="dashboard-scroll ui-tab-scroll" :refresher-enabled="!quickNavEditing && !businessSorting && !cardOrder.dragging.value" :refresher-triggered="refreshing" refresher-background="transparent" :refresher-default-style="refreshTheme" @refresherpulling="onTabPull" @refresherrefresh="pullRefresh"
+    <scroll-view :scroll-y="!quickNavDragging && !businessSorting && cardOrder.scrollEnabled()" :direction="quickNavDragging || businessSorting || !cardOrder.scrollEnabled() ? 'none' : 'vertical'" :scroll-top="cardScrollTop" @scroll="dashboardScrolled" enhanced :show-scrollbar="false" class="dashboard-scroll ui-tab-scroll" :refresher-enabled="!quickNavEditing && !businessSorting && !cardOrder.dragging.value" :refresher-triggered="refreshing" refresher-background="transparent" :refresher-default-style="refreshTheme" @refresherpulling="onTabPull" @refresherrefresh="pullRefresh"
       ><view class="dashboard-content ui-page-inset ui-tab-page-inset" :style="tabContentStyle()">
         <view v-if="errorText" class="global-error" role="alert"
           ><text class="failure-text" :class="themeClass('failure-text')">{{ errorText }}</text
@@ -1536,13 +1548,17 @@ function trendLines(points) {
     ><ModalMotion><TimeRecordEditor v-if="timeEditor" :record-id="timeEditor.recordId" :initial-date="timeEditor.initialDate" @close="closeTimeEditor" /></ModalMotion>
     <ModalMotion><RecordCreateModal v-if="recordCreateKind" :kind="recordCreateKind" :thought-id="recordCreateKind === 'think' ? thoughtEditId : ''" @close="recordCreateKind = null" @saved="handleRecordCreated" @deleted="handleThoughtDeleted" /></ModalMotion>
     <ModalMotion><WatchedTaskEditModal v-if="watchedEditor" :task="watchedEditor" @close="watchedEditor = null" @saved="handleWatchedSaved" /></ModalMotion>
-    <ModalMotion><AdaptiveModal v-if="cardToHide" :label="cardToHide.title + '卡片操作'" :max-width="spacing.controlMin * 4" dense
-      :busy="hidingCard" :content-key="hideError" @close="cardToHide = null">
-      <view class="card-hide-actions">
-        <MobileButton prevent-repeat label="移除卡片" variant="ghost" danger :loading="hidingCard" @click="hideCard" />
-        <text v-if="hideError" class="failure-text card-hide-error" :class="themeClass('failure-text')" role="alert">{{ hideError }}</text>
-      </view>
-    </AdaptiveModal></ModalMotion>
+    <ModalMotion>
+      <ConfirmationDialog v-if="cardToHide" :label="cardToHide.title + '卡片操作'"
+        :message="'从首页移除「' + cardToHide.title + '」' + (cardToHide.withStats ? '和「阅读统计」' : '') + '卡片？\n可在「我 → 首页卡片」中恢复。'"
+        :busy="hidingCard" :error="hideError" @cancel="cardToHide = null" @confirm="hideCard" />
+    </ModalMotion>
+    <ModalMotion>
+      <ConfirmationDialog v-if="selectedCommit" label="查看提交"
+        :message="selectedCommit.repo + '\n' + selectedCommit.message + '\n\n前往 GitHub 查看提交？'"
+        @cancel="selectedCommit = null" @confirm="openCommit" />
+    </ModalMotion>
+    <BusinessLinkConfirmation :url="pendingWebLink" @close="pendingWebLink = ''" />
     <!-- #ifndef MP-WEIXIN -->
     <SecondaryUnlock />
     <!-- #endif -->
@@ -1560,8 +1576,6 @@ function trendLines(points) {
 @include tab.page-inset;
 @include type-utilities('body');
 
-.card-hide-actions { gap: $space-detail; }
-.card-hide-error { text-align: center; }
 .task-check { @include borderless-button; }
 /* #ifdef WEB */
 /* H5 的实际滚动节点在内置组件内部，避免滚到底后把手势传给整页。 */

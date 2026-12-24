@@ -138,7 +138,7 @@ function rowStyle(item) {
         </view>
       </view>
     </PageHeader>
-    <scroll-view class="card-preferences-scroll" :scroll-y="!dragging" :scroll-top="scrollTop" @scroll="scrolled">
+    <scroll-view class="card-preferences-scroll" :scroll-y="!dragging" enhanced :show-scrollbar="false" :scroll-top="scrollTop" @scroll="scrolled">
       <view class="preferences-content ui-page-inset">
         <PageState :loading="state.loading && !state.ready" :error="state.error" :has-content="state.ready" skeleton="form" @retry="homeCards.load">
           <view v-for="group in groups" :key="group.key" class="preference-group">

@@ -16,7 +16,7 @@ for (const width of [320, 390, 480, 768, 1440]) for (const theme of ['light', 'd
     const dialog = page.getByRole('dialog', { name: '编辑闪念', exact: true });
     await expect(dialog).toBeVisible();
     await waitForMotion(page);
-    for (const name of ['展示到看板', '取消看板展示']) {
+    for (const name of ['固定到首页', '取消固定到首页']) {
       const pin = dialog.getByRole('button', { name, exact: true });
       await expect(pin.locator('.category-icon-image')).toBeVisible();
       await expect(pin.locator('.glass-lens')).toHaveCount(0);
@@ -80,7 +80,7 @@ for (const width of [320, 390, 480, 768, 1440]) for (const theme of ['light', 'd
     await expect(save).toBeDisabled();
     await expect(dialog.locator('.mobile-button-loading')).toBeVisible();
     expect(await snapshot()).toEqual(before);
-    for (const name of ['删除闪念', '显示内容', '展示到看板', '取消']) {
+    for (const name of ['删除闪念', '显示内容', '固定到首页', '取消']) {
       await expect(dialog.getByRole('button', { name, exact: true })).toBeDisabled();
     }
     await page.screenshot({ path: info.outputPath('saving.png') });

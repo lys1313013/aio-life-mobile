@@ -12,6 +12,7 @@ import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
 // #endif
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import PageHeader from "../../components/PageHeader.uvue";
+import BusinessLinkConfirmation from "../../components/BusinessLinkConfirmation.uvue";
 import AdaptiveModal from "../../components/AdaptiveModal.uvue";
 import { bindingNavigationRevision } from '../../services/binding-navigation.ts';
 import { menuVisuals, menuVisualState } from "../../services/menu-visuals.ts";
@@ -42,6 +43,8 @@ const { refreshTheme, onShow, onHide } = tab
 const { onTabScroll, onTabPull, tabContentStyle } = useTabBarScroll(tab)
 const searchInput = useModalInput({ adjustPosition: true, selector: '.life-edit-search' });
 const catalog = ref<any[]>([]);
+const pendingWebLink = ref("");
+watch(() => session.token, () => { pendingWebLink.value = ""; }, { flush: 'sync' });
 const query = ref("");
 const searchOpen = ref(false);
 const secondaryColor = computed(() => isDark.value ? '#a0a6b1' : '#626e82');
@@ -234,6 +237,7 @@ watch(bindingNavigationRevision, () => {
   }
 });
 onHide(() => {
+  pendingWebLink.value = "";
   active = false;
   epoch++;
   closeSearch();
@@ -245,7 +249,7 @@ function openEntry(item) {
   if (!active || !available.value) return;
   if (item.children) {
     if (canPushPage() && folder.value?.menuId !== item.menuId) folders.value.push(item);
-  } else openBusinessLink(item.path);
+  } else pendingWebLink.value = openBusinessLink(item.path);
 }
 function add(item) {
   if (saving.value || draft.value.length >= QUICK_NAV_MAX || draft.value.some(row => row.menuId === item.menuId)) return;
@@ -344,6 +348,7 @@ async function save() {
       scroll-y
       class="tab-scroll ui-tab-scroll"
       @scroll="onTabScroll"
+      enhanced
       :show-scrollbar="false"
       :refresher-enabled="!editing && !saving"
       :refresher-triggered="refreshing"
@@ -585,6 +590,7 @@ async function save() {
         </view>
       </view>
     </AdaptiveModal></ModalMotion>
+    <BusinessLinkConfirmation :url="pendingWebLink" @close="pendingWebLink = ''" />
   <!-- #ifndef MP-WEIXIN -->
   <SecondaryUnlock />
   <!-- #endif -->

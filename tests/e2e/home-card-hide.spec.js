@@ -1,3 +1,4 @@
+const { expectPhoneConfirmation } = require('./support/confirmation');
 const { test, expect } = require('./support/test');
 const { homeCardFixture } = require('./home-card-fixture');
 
@@ -39,7 +40,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     const card = page.locator(`[data-card-key="${key}"]`);
     const otherCard = page.locator(`[data-card-key="${readingKey}"]`);
     const dialog = page.getByRole('dialog', { name: '今日运动卡片操作' });
-    const removeButton = dialog.getByRole('button', { name: '移除卡片', exact: true });
+    const removeButton = dialog.getByRole('button', { name: '确定', exact: true });
     await expect(card.getByRole('button', { name: '刷新今日运动' })).toHaveAttribute('aria-busy', 'false');
     await expect(otherCard.getByRole('button', { name: '刷新今日阅读' })).toHaveAttribute('aria-busy', 'false');
 
@@ -53,8 +54,9 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     }
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
     await holdCard();
-    await expect(dialog).toHaveText('移除卡片');
-    await expect(dialog.getByRole('button')).toHaveCount(1);
+    await expect(dialog).toContainText('从首页移除「今日运动」卡片？');
+    await expect(dialog).toContainText('可在「我 → 首页卡片」中恢复。');
+    await expectPhoneConfirmation(dialog);
     await expect(removeButton).toBeEnabled();
     await page.screenshot({ path: info.outputPath('remove-card.png'), animations: 'disabled' });
     await page.mouse.click(8, 8);
@@ -62,6 +64,10 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     expect(writes).toEqual([]);
     expect(reads).toBe(1);
 
+    await holdCard();
+    await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(writes).toEqual([]);
     await holdCard();
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await cdp.detach();

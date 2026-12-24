@@ -209,7 +209,8 @@ test('移除合并卡片时同步两个开关，第二项失败后恢复并可�
   await expect(shelf.locator('.preview-week .day-mark')).toHaveCount(7);
   await shelf.press('Shift+F10');
   const dialog = page.getByRole('dialog', { name: '微信读书卡片操作' });
-  const remove = dialog.getByRole('button', { name: '移除卡片' });
+  await expect(dialog).toContainText('移除「微信读书」和「阅读统计」卡片');
+  const remove = dialog.getByRole('button', { name: '确定', exact: true });
   await remove.click();
   await expect(dialog.getByRole('alert')).toHaveText('模拟移除失败');
   expect(writes).toEqual([['section.weread-stats', 0], ['section.weread', 0], ['section.weread-stats', 1]]);

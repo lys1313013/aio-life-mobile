@@ -25,6 +25,7 @@ function load(file, deps, names) {
   return new Function(...Object.keys(deps), js + '\nreturn { ' + names + ' }')(...Object.values(deps))
 }
 const priority = load('pages/home/services/home-priority.ts', {}, 'createHomeQueue, initialSectionCount')
+const { webLink } = load('services/dashboard-format.ts', {}, 'webLink')
 const catalog = load('services/life-catalog.ts', {}, 'nativeDestination, readQuickLinks, QUICK_NAV_MAX')
 
 function homeCovers(overrides = {}) {
@@ -288,7 +289,7 @@ function home(keys, { height = 500, cached = false, locked = false } = {}) {
   })
   page = load('pages/home/HomeTab.uvue', {
     ...deps, ...load('pages/home/services/weixin-home-startup.ts', deps, 'useWeixinHomeStartup'),
-    ...load('services/navigation.ts', { ...deps, ...catalog }, 'openBusinessLink'),
+    ...load('services/navigation.ts', { ...deps, ...catalog, webLink }, 'openBusinessLink'),
     ...load('pages/home/services/home-layout.ts', deps, 'homeLayout, timeCardRows'),
     useTabPanel: () => tab, useTabBarScroll: () => ({ tabBarInset: () => 0, onTabScroll() {} }),
     useHomeCardOrder: () => ({ cancel() {}, scrolled() {}, dragging: ref(''), scrollTop: ref(0), ordered: (_, rows) => rows }),
@@ -312,7 +313,7 @@ function home(keys, { height = 500, cached = false, locked = false } = {}) {
     cachedMenuAccess: () => menus, loadMenuAccess: () => access.promise,
     lockedMenuPaths: () => locked ? ['/workspace'] : [], isMenuUnlocked: () => false,
   }, 'renderedSections, sectionVisible, preparingHome, businessActive, states, time, profileReady, profileError, loadHomeProfile, dashboardScrolled, workspaceLocked, overview, errorText, cards, startup, refresh, '
-    + 'openLink, links, openQuickNavEditor, quickNavSaved, savedQuickLinks, quickNavEditing, quickNavBusy, quickNavDragging')
+    + 'openLink, pendingWebLink, links, openQuickNavEditor, quickNavSaved, savedQuickLinks, quickNavEditing, quickNavBusy, quickNavDragging')
   return {
     ...page, session, calls, timers, hooks, marks, access, visuals, directory, profile, menus, enqueue, checks, pushes, stack,
     start() { hooks.onShow(); access.resolve(menus); visuals.resolve() },
@@ -348,6 +349,19 @@ function quickEditor(h, saveLifeQuickLinks) {
 }
 
 const quickLink = { menuId: '1', title: '模拟时迹', path: '/time/time-tracker', isEnabled: 1, sortOrder: 0 }
+test('微信首页网页入口仅待确认，离开首页后清除待复制地址', async () => {
+  const h = home(['section.links'])
+  h.start()
+  await flush()
+  h.openLink('/fixture-web-only')
+  assert.equal(h.pendingWebLink.value, 'https://aiolife.top/#/fixture-web-only')
+  assert.equal(h.pushes.length, 0)
+  h.hooks.onHide()
+  assert.equal(h.pendingWebLink.value, '')
+  h.openLink('/fixture-web-only')
+  assert.equal(h.pendingWebLink.value, '')
+})
+
 test('微信首页快捷导航连点只校验和打开一次，返回后可立即再进', async () => {
   const h = home(['section.links'])
   h.delay('links').resolve([
