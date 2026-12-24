@@ -6,7 +6,6 @@ useWindowResize(resize)
 import LoadingIndicator from './LoadingIndicator.uvue'
 import AppIcon from './AppIcon.uvue'
 import { themeClass } from '../services/theme.ts'
-import { contrastingText } from '../services/color-contrast.ts'
 import spacing from '../styles/spacing.json'
 import typography from '../styles/typography.json'
 import { computed, ref, watch, onMounted, getCurrentInstance, nextTick } from 'vue'
@@ -151,7 +150,6 @@ const columns = computed(() =>
           title: record.title || category?.name || '未分类',
           icon: category?.icon,
           color,
-          foreground: contrastingText(color),
           minutes,
           highlighted,
           future,
@@ -271,9 +269,9 @@ function edit(record: TimeRecord) {
                   @click="edit(item)"
                 >
                   <view v-if="item.showTitle" class="event-info" :class="{ 'event-info-column': days > 1 }">
-                    <CategoryIcon v-if="item.showDetails && item.icon" :icon="item.icon" :color="item.foreground" :size="days > 1 ? 14 : 16" />
-                    <text class="event-title" :style="{ color: item.foreground }" :class="{ 'event-title-small': item.height < 40 || days > 1 }">{{ item.title }}</text>
-                    <text v-if="item.showDetails" class="event-time" :style="{ color: item.foreground }">{{ (days === 1 ? clockLabel(item.startMinute) + ' - ' + clockLabel(item.endMinute) + '  ' : '') + durationLabel(item.minutes) }}</text>
+                    <CategoryIcon v-if="item.showDetails && item.icon" :icon="item.icon" color="#ffffff" :size="days > 1 ? 14 : 16" />
+                    <text class="event-title" :class="{ 'event-title-small': item.height < 40 || days > 1 }">{{ item.title }}</text>
+                    <text v-if="item.showDetails" class="event-time">{{ (days === 1 ? clockLabel(item.startMinute) + ' - ' + clockLabel(item.endMinute) + '  ' : '') + durationLabel(item.minutes) }}</text>
                   </view>
                 </button>
               </view>
@@ -366,6 +364,7 @@ function edit(record: TimeRecord) {
 .event-info { flex-direction: row; align-items: center; justify-content: center; width: 100%; gap: $space-detail; }
 /* Dense timeline labels and multi-day event insets follow chart geometry. */
 .event-info-column { flex-direction: column; gap: 1px; }
+.event-title, .event-time { color: #ffffff; }
 .event-title { min-width: 0;
 @include shrink-content;
  @include type-style('timeline');   overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

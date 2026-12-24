@@ -10,7 +10,7 @@ async function load(path) {
 const { contrastingText, readableTextColor, luminance, rgb } = await load('src/services/color-contrast.ts');
 const { cardColors } = await load('src/pages/finance/services/card-display.ts');
 
-test('银行卡和时迹按底色选择黑白前景，覆盖明暗临界值和默认卡面', () => {
+test('银行卡按底色选择黑白前景，覆盖明暗临界值和默认卡面', () => {
   assert.equal(contrastingText('#FFBF21'), '#000000');
   assert.equal(contrastingText('#334766'), '#ffffff');
   assert.equal(contrastingText('#757575'), '#ffffff');

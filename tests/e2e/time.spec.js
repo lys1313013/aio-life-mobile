@@ -1887,10 +1887,10 @@ for (const theme of ['light', 'dark']) {
     await page.setViewportSize({ width: 390, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
     const items = [
-      ['医疗', 'lucide:briefcase-medical', '#1890ff', '#000000'],
-      ['旅游', 'lucide:plane', '#722ed1', '#ffffff'],
-      ['购物', 'lucide:shopping-bag', '#eb2f96', '#000000'],
-      ['吃饭', 'lucide:soup', '#fa8c16', '#000000'],
+      ['医疗', 'lucide:briefcase-medical', '#1890ff'],
+      ['旅游', 'lucide:plane', '#722ed1'],
+      ['购物', 'lucide:shopping-bag', '#eb2f96'],
+      ['吃饭', 'lucide:soup', '#fa8c16'],
     ];
     const categories = [...categoryPalette.filter(({ id }) => id !== '4'),
       ...items.map(([name, icon, color], index) => ({ id: String(index + 90), name, icon, color }))];
@@ -1911,12 +1911,11 @@ for (const theme of ['light', 'dark']) {
       await expect(container.locator('.category-icon-dot')).toHaveCount(0);
     }
     await setup(page, { categories, records });
-    for (const [name, icon, , foreground] of items) {
+    for (const [name, icon] of items) {
       const event = page.getByRole('button', { name: new RegExp('^编辑记录 ' + name + '(?:，|$)') });
-      await verifyIcon(event, icon, foreground);
-      const ink = foreground === '#ffffff' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)';
-      await expect(event.locator('.event-title')).toHaveCSS('color', ink);
-      await expect(event.locator('.event-time')).toHaveCSS('color', ink);
+      await verifyIcon(event, icon, '#ffffff');
+      await expect(event.locator('.event-title')).toHaveCSS('color', 'rgb(255, 255, 255)');
+      await expect(event.locator('.event-time')).toHaveCSS('color', 'rgb(255, 255, 255)');
     }
     await page.getByRole('button', { name: '卡片视图', exact: true }).click();
     for (const [name, icon, color] of items) {
