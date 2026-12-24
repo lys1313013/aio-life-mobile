@@ -541,6 +541,9 @@ for (const width of [390, 768, 1440]) {
       const removeBox = await removeButton.boundingBox();
       expect(removeBox.width).toBeGreaterThanOrEqual(44);
       expect(removeBox.height).toBeGreaterThanOrEqual(44);
+      const saveBox = await card.getByRole("button", { name: "保存", exact: true }).boundingBox();
+      expect(removeBox.y).toBeGreaterThanOrEqual(saveBox.y + saveBox.height);
+      expect(removeBox.x + removeBox.width).toBeLessThanOrEqual(tiles[2].x + 1);
       await expect(editor.getByRole("button", { name: /^(上移|下移)/ })).toHaveCount(0);
       await longPressDrag(page, editor.getByRole("button", { name: "拖动排序待办", exact: true }), editor.getByRole("button", { name: "拖动排序目标", exact: true }));
       await expect(editor.locator(".quick-editor-title").nth(2)).toHaveText("待办");
@@ -554,23 +557,30 @@ for (const width of [390, 768, 1440]) {
   }
 }
 
-test('快捷导航触摸拖动、键盘排序与保存中锁定', async ({ page }) => {
+test('快捷导航触摸删除、拖动、键盘排序与保存中锁定', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 });
   let release;
   const pending = new Promise(resolve => { release = resolve; });
   const state = await setup(page, {
-    saved: entries.slice(0, 3).map((item, index) => ({ ...item, isEnabled: 1, sortOrder: index })),
+    saved: entries.slice(0, 4).map((item, index) => ({ ...item, isEnabled: 1, sortOrder: index })),
     intercept: async (route, path) => {
       if (path === '/api/quick-nav/my' && route.request().method() === 'POST') await pending;
     },
   });
   await openEditor(page);
   const editor = page.locator('.quick-editor');
+  const cdp = await page.context().newCDPSession(page);
+  const remove = editor.getByRole('button', { name: '移除阅读', exact: true });
+  await remove.scrollIntoViewIfNeeded();
+  const icon = await remove.locator('.quick-editor-remove-icon').boundingBox();
+  // 手指落在叉号下沿稍下方也应删除本项，不能落入背后的排序按钮。
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: icon.x + icon.width / 2, y: icon.y + icon.height + 4 }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(editor.locator('.quick-editor-title')).toHaveText(['时迹', '待办', '目标']);
   const source = editor.getByRole('button', { name: '拖动排序目标', exact: true });
   await source.scrollIntoViewIfNeeded();
   const from = await source.boundingBox();
   const to = await editor.getByRole('button', { name: '拖动排序时迹', exact: true }).boundingBox();
-  const cdp = await page.context().newCDPSession(page);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from.x + from.width / 2, y: from.y + from.height / 2 }] });
   await expect(source.locator('..')).toHaveClass(/quick-editor-dragging/);
   for (let i = 1; i <= 8; i++) {

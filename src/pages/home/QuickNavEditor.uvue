@@ -147,8 +147,8 @@ function visual(item: QuickLink) {
             <text class="quick-editor-title" :class="[themeClass('quick-editor-title'), { 'quick-editor-hidden': item.isEnabled === 0 }]">{{ item.title }}</text>
           </button>
           <button hover-class="none" role="button" class="quick-editor-remove" :aria-label="'移除' + item.title" :disabled="saving" :aria-disabled="saving"
-            @touchstart.stop @touchend.stop @mousedown.stop @click.stop="remove(item.menuId)">
-            <view class="quick-editor-remove-icon"><AppIcon name="ant-design:close-outlined" :size="12" :color="isDark ? '#a1a1aa' : '#71717a'" /></view>
+            @click.stop="remove(item.menuId)">
+            <view class="quick-editor-remove-icon"><AppIcon name="ant-design:close-outlined" :size="16" :color="isDark ? '#a1a1aa' : '#71717a'" /></view>
           </button>
         </view>
         <button hover-class="none" v-if="draft.length < QUICK_NAV_MAX" role="button" class="quick-editor-add" :class="themeClass('quick-editor-add')" aria-label="添加快捷方式" :disabled="saving" :aria-disabled="saving" @click="openPicker">
@@ -195,15 +195,22 @@ function visual(item: QuickLink) {
 .quick-editor { min-width: 0; }
 .quick-editor-state { min-height: $space-controlMin; align-items: center; justify-content: center; gap: $space-inline; }
 .quick-editor-error { @include type-style('caption'); color: #c65353; }
-.quick-editor-grid { flex-direction: row; flex-wrap: wrap; }
+// 给向上延伸的移除按钮留出空间，避免覆盖保存、取消和上一行标题。
+.quick-editor-grid { flex-direction: row; flex-wrap: wrap; padding-top: $space-inline; }
 // 对齐 Web：五列图标网格、左侧手柄、右上角删除；透明边缘保留触控面积。
 .quick-editor-tile, .quick-editor-add { box-sizing: border-box; width: 20%; min-width: $space-controlMin; border-radius: $space-inline; }
 .quick-editor-tile { position: relative; }
 .quick-editor-drag, .quick-editor-add { display: flex; flex-direction: column; min-height: $space-controlMin; align-items: center; justify-content: center; padding: ($space-modal + $space-inline) $space-detail $space-inline; margin: 0; border: 0; @include button-background(transparent); }
 .quick-editor-drag { width: 100%; box-sizing: border-box; cursor: grab; user-select: none; -webkit-touch-callout: none; }
 .quick-editor-drag::after, .quick-editor-remove::after, .quick-editor-add::after { border: 0; }
-.quick-editor-remove { position: absolute; top: -$space-card; right: -$space-inline; display: flex; width: $space-controlMin; height: $space-controlMin; margin: 0; padding: 0; border: 0; @include button-background(transparent); }
-.quick-editor-remove-icon { position: absolute; top: $space-controlMin - $space-card; right: $space-inline + $space-micro; }
+// 叉号下方也要能点到，右侧不跨入相邻项的拖动手柄。
+.quick-editor-remove {
+  position: absolute; top: -$space-inline; right: 0; z-index: 1;
+  display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-end;
+  box-sizing: border-box; width: $space-controlMin; height: $space-controlMin;
+  margin: 0; padding: 0 $space-inline $space-inline 0; border: 0; @include button-background(transparent);
+}
+.quick-editor-remove-icon { pointer-events: none; }
 .quick-editor-remove:disabled { opacity: 0.4; }
 .quick-editor-shifting { transition: transform 150ms ease; }
 .quick-editor-dragging { transition: none; cursor: grabbing; background-color: #eef3ff; box-shadow: 0 $space-detail $space-inline rgba(0, 0, 0, 0.12); }
