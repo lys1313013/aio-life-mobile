@@ -1,9 +1,30 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { parse } from '@vue/compiler-sfc';
 const source = await readFile(new URL('../src/services/navigation-layout.ts', import.meta.url), 'utf8');
 const { navigationLayout, navigationContentLayout } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 const spacing = JSON.parse(await readFile(new URL('../src/styles/spacing.json', import.meta.url), 'utf8'));
+
+test('导航和搜索必须在滚动区外，避免微信下拉刷新带动固定元素', async () => {
+  const root = new URL('../src/', import.meta.url);
+  for (const file of await readdir(root, { recursive: true })) {
+    if (!file.endsWith('.uvue')) continue;
+    const source = await readFile(new URL(file, root), 'utf8');
+    if (!/<Page(Header|Search)\b/.test(source)) continue;
+    function visit(node, scrolling = false) {
+      if (!node.tag) return;
+      if (node.tag === 'PageHeader' || node.tag === 'PageSearch') {
+        assert.ok(!scrolling, `${file}:${node.loc.start.line} 请将 ${node.tag} 移到 MobilePage 的 #header 插槽或滚动区外`);
+      }
+      for (const child of node.children) {
+        const header = child.props?.some(prop => prop.name === 'slot' && prop.arg?.content === 'header');
+        visit(child, scrolling || node.tag === 'scroll-view' || (node.tag === 'MobilePage' && !header));
+      }
+    }
+    for (const node of parse(source).descriptor.template.ast.children) visit(node);
+  }
+});
 
 test('App 首页仅避让状态栏，普通页面保留导航高度', () => {
   const info = { windowWidth: 400, statusBarHeight: 44 };

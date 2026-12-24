@@ -92,19 +92,25 @@ test('横向滚动统一经公共视口裁剪，微信锚点与滚动节点保�
   }
 });
 
-test('首页卡片保留滚动能力并隐藏微信和 H5 滚动条', () => {
-  const home = path.resolve('src/pages/home') + path.sep;
-  const missing = [];
-  visitTemplateElements((node, file) => {
-    if (!file.startsWith(home) || node.tag !== 'scroll-view') return;
+test('页面与局部滚动区统一隐藏滚动条，仅笔记列表和笔记编辑页保留', () => {
+  const page = path.resolve('src/components/MobilePage.uvue');
+  const notes = path.resolve('src/pages/records/notes.uvue');
+  const editor = path.resolve('src/pages/records/note-edit.uvue');
+  visitTemplateElements((node, file, descriptor) => {
+    if (!['MobilePage', 'mobile-page', 'scroll-view'].includes(node.tag)) return;
+    const at = `${file}:${descriptor.template.loc.start.line + node.loc.start.line - 1}`;
+    const flags = node.props.filter(prop => ['show-scrollbar', 'showScrollbar'].includes(propName(prop)));
+    if (node.tag !== 'scroll-view') {
+      assert.deepEqual(flags.map(prop => prop.exp?.content), file === notes ? ["kind === 'memo'"] : [], at);
+      return;
+    }
+    // 微信端也必须启用增强模式，不能漏掉整页刷新容器和弹窗。
+    assert.ok(node.props.some(prop => prop.name === 'enhanced' && !prop.value), at);
     const classes = node.props.find(prop => prop.name === 'class')?.value?.content.split(/\s+/);
-    if (classes?.includes('dashboard-scroll')) return; // 整页下拉刷新容器
-    // 微信的 show-scrollbar 仅在增强模式下生效。
-    const enhanced = node.props.some(prop => prop.name === 'enhanced' && !prop.value);
-    const hidden = node.props.some(prop => propName(prop) === 'show-scrollbar' && prop.exp?.content === 'false');
-    if (!enhanced || !hidden) missing.push(`${file}:${node.loc.start.line}`);
+    const main = file === page && classes?.includes('mobile-page-scroll');
+    const note = file === editor && classes?.includes('note-scroll');
+    assert.deepEqual(flags.map(prop => prop.exp?.content), [main ? 'showScrollbar' : note ? 'true' : 'false'], at);
   });
-  assert.deepEqual(missing, []);
 });
 
 test('所有多行输入框统一隐藏键盘上方的完成栏', () => {
