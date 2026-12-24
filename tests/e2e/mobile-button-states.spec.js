@@ -16,8 +16,15 @@ for (const width of [320, 390, 480, 768, 1440]) for (const theme of ['light', 'd
     const dialog = page.getByRole('dialog', { name: '编辑闪念', exact: true });
     await expect(dialog).toBeVisible();
     await waitForMotion(page);
+    for (const name of ['展示到看板', '取消看板展示']) {
+      const pin = dialog.getByRole('button', { name, exact: true });
+      await expect(pin.locator('.category-icon-image')).toBeVisible();
+      await expect(pin.locator('.glass-lens')).toHaveCount(0);
+      await expect(pin).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await pin.click();
+    }
     // 玻璃实际绘制在内层。保留透光、弧面反光，避免重新叠加白色上边框。
-    for (const name of ['展示到看板', '取消', '保存']) {
+    for (const name of ['取消', '保存']) {
       const lens = dialog.getByRole('button', { name, exact: true }).locator('.glass-lens');
       await expect(lens).toHaveCSS('background-color', /^rgba\(/);
       await expect(lens).toHaveCSS('backdrop-filter', /blur\(/);
