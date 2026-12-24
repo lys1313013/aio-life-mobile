@@ -1,0 +1,21 @@
+<script setup lang="ts">
+import type { Look } from './services/wardrobe/outfit/model.ts'
+import { computed } from 'vue'
+import OutfitPhoto from './OutfitPhoto.uvue'
+import { active, pieceStyle } from './services/wardrobe/outfit/model.ts'
+import { soft } from './services/wardrobe/outfit/palette.ts'
+const props = defineProps<{ look: Look }>()
+const field = computed(() => active(props.look))
+</script>
+<template>
+  <view class="outfit-preview" :style="{backgroundColor:soft}">
+    <view v-for="p in look.pieces" :key="p.item.id" class="outfit-mini" :style="pieceStyle(p[field])">
+      <OutfitPhoto :item="p.item" :frame="p[field].frame" :compact="p[field].w < 25" />
+    </view>
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+.outfit-preview { @include cover-frame(1, 1); overflow:hidden; border-radius:14px; }
+.outfit-mini { position:absolute; border-radius:5px; overflow:hidden; }
+</style>

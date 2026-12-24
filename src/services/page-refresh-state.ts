@@ -6,8 +6,12 @@ export function pageDataSignature(keys: string[], applied?: Record<string, numbe
   return keys.map(key => key + ':' + ((revisions[key] || 0) - (applied?.[key] || 0))).join('|')
 }
 export function invalidatePageAfterWrite(path: string, method: string) {
-  if (method === 'GET') return
+  if (method === 'GET' || path === '/goals/period/preview') return
   if (method === 'DELETE' && path.startsWith('/wardrobe/draft-photos/')) return
+  if (/^\/wardrobe\/outfits(?:\/|$)/.test(path)) {
+    revisions.wardrobeOutfits = (revisions.wardrobeOutfits || 0) + 1
+    return
+  }
   const root = path.split('?')[0].split('/')[1]
   if (root) revisions[root] = (revisions[root] || 0) + 1
   if (/^\/expense\/[^/]+\/device$/.test(path.split('?')[0])) revisions.device = (revisions.device || 0) + 1

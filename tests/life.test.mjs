@@ -152,6 +152,15 @@ test("成就图鉴从我进入，全部目录和搜索仅保留荣誉", () => {
   assert.deepEqual(catalogSections(catalog, "成就"), []);
 });
 
+test("消息中心不在全部目录和搜索中显示，也不保留空卡片", () => {
+  const message = item("9", "/message", "消息中心");
+  const catalog = buildCatalog([message], { menus: [menu("9", message.title)], hiddenMenuIds: [] });
+  assert.deepEqual(catalogSections(catalog), []);
+  assert.deepEqual(catalogSections(catalog, "消息"), []);
+  assert.equal(nativeDestination(message.path), "/pages/messages/index");
+  assert.equal(visibleQuickLinks([{ menuId: "9", isEnabled: 1 }], catalog)[0].path, message.path);
+});
+
 test("个人分类只移出全部目录，保留快捷导航和管理员入口", () => {
   const entries = [item("1508", "/my-hub/exercise/category-config", "通用分类"), item("1303", "/time/my-categories", "时迹分类"), item("1304", "/time/category-admin", "时迹分类")];
   const prefs = { menus: [menu("personal", "分类管理", [menu("1508", "通用分类"), menu("1303", "时迹分类")]), menu("system", "系统管理", [menu("1304", "时迹分类")])], hiddenMenuIds: [] };

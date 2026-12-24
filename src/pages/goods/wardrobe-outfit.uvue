@@ -1,0 +1,340 @@
+<script setup lang="ts">
+import type { WardrobeOutfitVO } from '../../services/api-payload.ts'
+import type { Start } from './services/wardrobe/outfit/editor.ts'
+import type { Piece } from './services/wardrobe/outfit/model.ts'
+import { computed, ref, watch } from 'vue'
+import { onBackPress, onHide, onLoad, onReady, onShow, onUnload } from '@dcloudio/uni-app'
+import AdaptiveModal from '../../components/AdaptiveModal.uvue'
+import AppIcon from '../../components/AppIcon.uvue'
+import FormActions from '../../components/FormActions.uvue'
+import FormField from '../../components/FormField.uvue'
+import LoadingIndicator from '../../components/LoadingIndicator.uvue'
+import MobileButton from '../../components/MobileButton.uvue'
+import MobilePage from '../../components/MobilePage.uvue'
+import ModalMotion from '../../components/ModalMotion.uvue'
+import PageHeader from '../../components/PageHeader.uvue'
+import { leaveRecordEditor, openRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts'
+import { pageDataSignature } from '../../services/page-refresh-state.ts'
+import { session } from '../../services/session.ts'
+import spacing from '../../styles/spacing.json'
+import OutfitDetails from './OutfitDetails.uvue'
+import OutfitFrame from './OutfitFrame.uvue'
+import OutfitPhoto from './OutfitPhoto.uvue'
+import OutfitStock from './OutfitStock.uvue'
+import { library, outfitApi, outfitRoute } from './services/wardrobe/outfit/api.ts'
+import { useEditor } from './services/wardrobe/outfit/editor.ts'
+import { useOutfitInput } from './services/wardrobe/outfit/input.ts'
+import { modes, pieceStyle } from './services/wardrobe/outfit/model.ts'
+import { ink, muted, paper, soft } from './services/wardrobe/outfit/palette.ts'
+
+const editor=useEditor(outfitApi,library)
+const input=useOutfitInput(editor)
+const { side,size,width,state }=input
+const dialog=ref('')
+const name=ref('')
+const boardStyle=computed(()=>({width:size.value+'px',height:size.value+'px',backgroundColor:soft.value}))
+const deskWidth=computed(()=>side.value
+  ? Math.max(size.value,Math.min(spacing.controlMin*7,Math.floor((width.value-spacing.section)*.56)))
+  : Math.max(size.value,Math.min(width.value,spacing.controlMin*8)))
+const stockWidth=computed(()=>side.value ? width.value-deskWidth.value-spacing.section : width.value)
+const ghostStyle=computed(()=>{
+  const edge=state.away?54:72
+  return {
+    width:edge+'px',height:edge+'px',left:state.x-edge/2+'px',
+    top:state.y-edge/2-(state.away?8:54)+'px',
+    opacity:state.away?.73:1,transform:state.away?'rotate(5deg)':'rotate(-4deg)',
+  }
+})
+function placement(p:Piece) {
+  const moving=state.moving===p.item.id
+  const on=editor.selected===p.item.id || state.over===p.item.id
+  const layout=p[editor.key]
+  return {
+    ...pieceStyle(layout),zIndex:moving?10000:layout.z,
+    opacity:moving && state.away?.22:1,
+    borderColor:on?ink.value:'transparent',
+  }
+}
+let source:ReturnType<typeof takeRecordEditorSource>=null
+let draft:Start={}
+let owner='',loaded=false,visible=true,savedHidden=false,adding=''
+function finish() {leaveRecordEditor('/pages/goods/wardrobe')}
+function close() {if(!editor.saving) dialog.value=''}
+function back() {
+  if (editor.saving) return
+  if (dialog.value) {close();return}
+  if (editor.dirty) dialog.value='leave'
+  else finish()
+}
+function rename() {name.value=editor.look.name;dialog.value='name'}
+function saveName() {editor.look.name=name.value.trim();close()}
+function chooseKind(value:string) {editor.filterKind(value);close()}
+function saved(record:WardrobeOutfitVO) {
+  if(session.token!==owner) return
+  source?.saved(record)
+  dialog.value=''
+  if(visible) finish()
+  else savedHidden=true
+}
+function addItem() {
+  adding=pageDataSignature(['wardrobe'])
+  openRecordEditor('/pages/goods/wardrobe-edit')
+}
+async function load() {
+  if (!owner || owner!==session.token) return
+  loaded=true
+  await editor.start(draft)
+  void input.measure()
+}
+onLoad(options=>{
+  const id=options?.id || ''
+  owner=session.token
+  source=takeRecordEditorSource(outfitRoute,id)
+  draft={...source?.record,id}
+})
+onShow(()=>{
+  visible=true
+  if(!session.token) {uni.reLaunch({url:'/pages/login/index'});return}
+  if(savedHidden) {finish();return}
+  if(!loaded || (adding && adding!==pageDataSignature(['wardrobe']))) void load()
+  else void input.measure()
+  adding=''
+})
+onReady(()=>void input.measure())
+onHide(()=>{visible=false;input.cancel()})
+onBackPress(event=>{
+  if(event.from!=='backbutton') return false
+  back()
+  return true
+})
+function reset() {
+  input.cancel()
+  dialog.value=''
+  source=null
+  draft={}
+  owner=''
+  editor.reset()
+}
+watch(()=>session.token,reset,{flush:'sync'})
+onUnload(reset)
+</script>
+<template>
+  <MobilePage full-bleed refresh-disabled>
+    <template #header>
+      <PageHeader title="搭配" local-title back :content-min-width="spacing.controlMin*2"
+        :actions-min-width="spacing.controlMin*2" @back="back">
+        <button role="button" hover-class="none" class="name" aria-label="修改搭配名称" :disabled="editor.busy || !!editor.error" @click="rename">
+          <text class="name-label" :style="{color:ink}" :max-lines="1">{{editor.look.name || '新建搭配'}}</text>
+          <AppIcon name="ant-design:edit-outlined" :size="15" :color="muted" />
+        </button>
+        <template #actions>
+          <button role="button" hover-class="none" class="tool" aria-label="操作帮助" @click="dialog='help'">
+            <AppIcon name="ant-design:question-circle-outlined" :size="20" :color="ink" />
+          </button>
+          <button role="button" hover-class="none" class="tool" aria-label="保存" :disabled="!editor.pieces.length || editor.saving" :aria-disabled="!editor.pieces.length || editor.saving" @click="dialog='save'">
+            <text class="save" :style="{color:ink, opacity:editor.pieces.length?1:.36}">保存</text>
+          </button>
+        </template>
+      </PageHeader>
+    </template>
+    <view class="ui-page-inset studio">
+      <view v-if="editor.error" class="error-state">
+        <text class="copy" :style="{color:muted}">{{editor.error}}</text>
+        <MobileButton label="重试" variant="ghost" @click="load" />
+      </view>
+      <view v-else class="outfit-workspace ui-page-body" :class="{'workspace-wide':side}">
+        <view class="desk" :style="{width:deskWidth+'px'}">
+          <view class="toolbar">
+            <view class="mode-track" :style="{backgroundColor:soft}">
+              <button v-for="m in modes" :key="m.value" role="button" class="mode" hover-class="none" :aria-label="m.label"
+                :aria-pressed="m.value===editor.look.displayMode" @click="editor.changeMode(m.value)">
+                <view class="mode-face" :style="{backgroundColor:m.value===editor.look.displayMode?paper:soft}">
+                  <AppIcon v-if="size>=330" :name="m.value==='FLAT'?'lucide:layout-grid':'ant-design:skin-outlined'" :size="15"
+                    :color="m.value===editor.look.displayMode?ink:muted" />
+                  <text class="mode-label" :style="{color:m.value===editor.look.displayMode?ink:muted}">{{m.label}}</text>
+                </view>
+              </button>
+            </view>
+            <view class="spacer" />
+            <button v-if="editor.manual && deskWidth>=290" role="button" class="tool" hover-class="none" aria-label="恢复排版" @click="editor.restore">
+              <AppIcon name="ant-design:reload-outlined" :color="ink" :size="18" />
+            </button>
+            <button role="button" class="tool" hover-class="none" aria-label="撤销" :disabled="!editor.canUndo" :aria-disabled="!editor.canUndo" :style="{opacity:editor.canUndo?1:.35}" @click="editor.travel(false)">
+              <AppIcon name="ant-design:undo-outlined" :color="ink" :size="19" />
+            </button>
+            <button role="button" class="tool redo" hover-class="none" aria-label="重做" :disabled="!editor.canRedo" :aria-disabled="!editor.canRedo" :style="{opacity:editor.canRedo?1:.35}" @click="editor.travel(true)">
+              <AppIcon name="ant-design:undo-outlined" :color="ink" :size="19" />
+            </button>
+          </view>
+          <view id="outfit-board" class="board" :style="boardStyle" :class="{'board-over':state.over==='board'}"
+            @touchstart="input.start($event)" @touchmove.stop.prevent="input.move" @touchend="input.end"
+            @touchcancel="input.cancel" @mousedown="input.mouse($event,'')" @contextmenu.prevent>
+            <LoadingIndicator v-if="editor.busy" neutral compact label="加载搭配" />
+            <template v-else>
+              <AppIcon v-if="!editor.pieces.length && !editor.slots.length" name="ant-design:skin-outlined" :size="50" :color="muted" />
+              <button v-for="slot in editor.slots" :key="slot.group" class="slot" role="button" hover-class="none"
+                :aria-label="'选择'+slot.group" :aria-pressed="slot.group===editor.group && !editor.selected"
+                :style="{...slot.style,borderColor:slot.group===editor.group?ink:muted,backgroundColor:slot.group===editor.group?paper:'transparent'}"
+                @click="editor.chooseGroup(slot.group)" @mousedown.stop @touchstart.stop="input.start($event,'slot')">
+                <AppIcon name="lucide:plus" :size="14" :color="muted" />
+                <text class="mode-label" :style="{color:muted}">{{slot.group}}</text>
+              </button>
+              <button v-for="p in editor.pieces" :key="p.item.id" class="piece" role="button" hover-class="none"
+                :aria-label="p.item.name" :aria-pressed="editor.selected===p.item.id" :style="placement(p)"
+                @touchstart.stop="input.start($event,p.item.id)" @mousedown.stop="input.mouse($event,p.item.id)" @click.stop="input.tap(p.item.id)">
+                <OutfitPhoto :item="p.item" :frame="p[editor.key].frame" :compact="p[editor.key].w<20" />
+              </button>
+            </template>
+          </view>
+          <view class="toolbar">
+            <template v-if="editor.picked">
+              <text v-if="size>=340" class="selected-name" :style="{color:muted}" :max-lines="1">{{editor.picked.item.name}}</text>
+              <button role="button" class="tool" hover-class="none" aria-label="缩小" @click="editor.adjust('minus')">
+                <AppIcon name="ant-design:minus-outlined" :color="ink" :size="17" />
+              </button>
+              <button role="button" class="tool" hover-class="none" aria-label="放大" @click="editor.adjust('plus')">
+                <AppIcon name="lucide:plus" :color="ink" :size="18" />
+              </button>
+              <button role="button" class="tool" hover-class="none" aria-label="旋转" @click="editor.adjust('rotate')">
+                <AppIcon name="lucide:rotate-cw" :color="ink" :size="17" />
+              </button>
+              <button role="button" class="tool" hover-class="none" aria-label="置顶" @click="editor.adjust('front')">
+                <AppIcon name="ant-design:arrow-up-outlined" :color="ink" :size="17" />
+              </button>
+              <button v-if="editor.picked.item.fileId" role="button" class="tool" hover-class="none" aria-label="取景" @click="dialog='frame'">
+                <AppIcon name="lucide:scan-line" :color="ink" :size="17" />
+              </button>
+              <button role="button" class="tool" hover-class="none" aria-label="完成调整" @click="editor.chooseGroup('全部')">
+                <AppIcon name="ant-design:check-outlined" :color="ink" :size="17" />
+              </button>
+            </template>
+            <button v-else-if="editor.manual && deskWidth<290" role="button" class="tool" hover-class="none" aria-label="恢复排版" @click="editor.restore">
+              <AppIcon name="ant-design:reload-outlined" :color="ink" :size="18" />
+            </button>
+          </view>
+        </view>
+        <OutfitStock v-if="!editor.busy" :editor="editor" :input="input" :width="stockWidth"
+          @selected="dialog='selected'" @kinds="dialog='kinds'" @add="addItem" />
+      </view>
+    </view>
+    <template #fixed>
+      <view v-if="state.ghost" class="floating-photo" :style="ghostStyle">
+        <OutfitPhoto :item="state.ghost" compact />
+      </view>
+      <ModalMotion>
+        <OutfitDetails v-if="dialog==='save'" :editor="editor" @saved="saved" @unchanged="finish" @close="close" />
+      </ModalMotion>
+      <ModalMotion>
+        <OutfitFrame v-if="dialog==='frame' && editor.picked" :editor="editor" @close="close" />
+      </ModalMotion>
+      <ModalMotion>
+        <AdaptiveModal v-if="dialog==='name'" label="修改搭配名称" :max-width="400" @close="close">
+          <FormField compact label="名称" placeholder="未命名搭配" :model-value="name" @update:model-value="name=$event.slice(0,100)" />
+          <template #footer>
+            <FormActions>
+              <MobileButton label="取消" variant="ghost" @click="close" />
+              <MobileButton label="确定" variant="contrast" @click="saveName" />
+            </FormActions>
+          </template>
+        </AdaptiveModal>
+      </ModalMotion>
+      <ModalMotion>
+        <AdaptiveModal v-if="dialog==='selected'" label="已选衣物" :max-width="420" show-close @close="close">
+          <view class="ui-gap-sm">
+            <text class="name-label" :style="{color:ink}">已选 {{editor.pieces.length}} 件</text>
+            <view v-for="p in editor.pieces" :key="p.item.id" class="selection">
+              <button role="button" hover-class="none" class="selection-row" :aria-label="'调整'+p.item.name" @click="editor.select(p.item.id,true);close()">
+                <view class="selection-photo"><OutfitPhoto :item="p.item" compact /></view>
+                <text class="choice" :style="{color:ink}" :max-lines="1">{{p.item.name}}</text>
+              </button>
+              <button role="button" hover-class="none" class="tool" :aria-label="'移出搭配'+p.item.name" @click="editor.remove(p.item.id); if(!editor.pieces.length) close()">
+                <text class="mode-label" :style="{color:muted}">移出搭配</text>
+              </button>
+            </view>
+          </view>
+        </AdaptiveModal>
+      </ModalMotion>
+      <ModalMotion>
+        <AdaptiveModal v-if="dialog==='kinds'" :label="editor.group+'分类'" :max-width="380" show-close @close="close">
+          <MobileButton :label="'全部'+editor.group" variant="ghost" @click="chooseKind('')" />
+          <MobileButton v-for="k in editor.kinds" :key="k.id" :label="k.label" :variant="editor.kind===k.id?'contrast':'ghost'" @click="chooseKind(k.id)" />
+        </AdaptiveModal>
+      </ModalMotion>
+      <ModalMotion>
+        <AdaptiveModal v-if="dialog==='help'" label="操作帮助" :max-width="360" show-close @close="close">
+          <view class="ui-gap-sm">
+            <text class="name-label" :style="{color:ink}">操作</text>
+            <text class="copy" :style="{color:ink}">点选衣物，或长按拖入画布。</text>
+            <text class="copy" :style="{color:ink}">选中后可换同类衣物，双指缩放，拖出画布移除。</text>
+            <text class="copy" :style="{color:ink}">两种排版共用衣物，位置和取景各自保存。</text>
+          </view>
+        </AdaptiveModal>
+      </ModalMotion>
+      <ModalMotion>
+        <AdaptiveModal v-if="dialog==='leave'" label="放弃未保存的搭配" :max-width="360" @close="close">
+          <text class="copy" :style="{color:ink}">放弃未保存的搭配？</text>
+          <template #footer>
+            <FormActions>
+              <MobileButton label="继续编辑" variant="ghost" @click="close" />
+              <MobileButton label="放弃" variant="contrast" @click="finish" />
+            </FormActions>
+          </template>
+        </AdaptiveModal>
+      </ModalMotion>
+    </template>
+  </MobilePage>
+</template>
+<style lang="scss" scoped>
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/platform' as *;
+@use './outfit' as o;
+.studio { flex:1; min-height:0; }
+.outfit-workspace { flex:1; min-height:0; }
+.workspace-wide { flex-direction:row; gap:$space-section; }
+.desk { align-self:center; flex-shrink:0; }
+.error-state { flex:1; justify-content:center; align-items:center; }
+.toolbar { @include o.line; height:$space-controlMin; justify-content:space-between; }
+.spacer { flex:1; }
+.name { @include o.press { flex:1; justify-content:flex-start; gap:$space-inline; min-width:0; } }
+.name-label { @include o.title; flex-shrink:1; }
+.tool { @include o.press { @include button-background(transparent); } }
+.save { @include type-style('label-strong'); }
+.redo { transform:scaleX(-1); }
+.mode-track { @include o.line; height:$space-compactRowMin + $space-detail; border-radius:12px; }
+.mode { @include o.press; }
+.mode-face { @include o.line; height:$space-compactRowMin; gap:$space-detail; padding:0 $space-inline; margin:0 $space-micro; border-radius:10px; }
+.mode-label { @include o.note; }
+.board {
+  position:relative;
+  align-self:center;
+  border-radius:16px;
+  overflow:hidden;
+  align-items:center;
+  justify-content:center;
+  flex-shrink:0;
+  /* #ifdef WEB */
+  touch-action:none;
+  user-select:none;
+  /* #endif */
+}
+.board-over { opacity:.9; }
+.slot,.piece {
+  @include o.press {
+  position:absolute;
+  min-height:0;
+  min-width:0;
+  box-sizing:border-box;
+  overflow:hidden; }
+}
+.slot { border-width:$space-hairline; border-style:dashed; border-radius:10px; gap:$space-detail; }
+.piece { border-width:$space-micro; border-style:solid; border-radius:10px; }
+.floating-photo { position:fixed; pointer-events:none; z-index:999; border-radius:10px; overflow:hidden; }
+.selected-name { @include o.note; flex:1; }
+.selection { @include o.line; gap:$space-inline; }
+.selection-row { @include o.press { flex:1; min-width:0;justify-content:flex-start; gap:$space-inline; } }
+.selection-photo { position:relative; width:54px; height:54px; }
+.choice { @include o.label; flex:1; text-align:left; }
+.copy { @include type-style('body'); }
+</style>

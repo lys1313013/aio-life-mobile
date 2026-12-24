@@ -1,0 +1,112 @@
+<script setup lang="ts">
+import type { Editor } from './services/wardrobe/outfit/editor.ts'
+import type { OutfitInput } from './services/wardrobe/outfit/input.ts'
+import { computed,onMounted,ref,watch } from 'vue'
+import AppIcon from '../../components/AppIcon.uvue'
+import CategoryTabs from '../../components/CategoryTabs.uvue'
+import LoadingIndicator from '../../components/LoadingIndicator.uvue'
+import MobileButton from '../../components/MobileButton.uvue'
+import OutfitPhoto from './OutfitPhoto.uvue'
+import { groups } from './services/wardrobe/outfit/model.ts'
+import { ink, muted, paper, soft } from './services/wardrobe/outfit/palette.ts'
+import spacing from '../../styles/spacing.json'
+
+const props=defineProps<{editor:Editor;input:OutfitInput;width:number}>()
+const emit=defineEmits<{selected:[];kinds:[];add:[]}>()
+// 菜单校验可能晚于详情加载完成，实际挂载后再定位一次画布。
+onMounted(()=>{void props.input.measure()})
+const categories=groups.map((label,i)=>({label,id:'group-'+i}))
+const searching=ref(false)
+const gridKey=computed(()=>[props.editor.search,props.editor.group,props.editor.kind].join('|'))
+const limit=ref(36)
+watch(gridKey,()=>{limit.value=36})
+const tileWidth=computed(()=>{
+  const cols=props.width>=530 ? 6 : props.width>=450 ? 5 : 4
+  return 'calc((100% - '+spacing.inline*(cols-1)+'px) / '+cols+')'
+})
+function search(e:any) {
+  props.editor.searchFor(e.detail.value)
+}
+function switchSearch() {
+  searching.value=!searching.value
+  props.editor.searchFor('')
+}
+function group(index:number) {
+  props.editor.chooseGroup(groups[index])
+  searching.value=false
+}
+</script>
+
+<template>
+  <view class="outfit-stock" :style="{backgroundColor:paper}">
+    <view class="tools">
+      <input v-if="searching" class="stock-search" :style="{color:ink}" aria-label="搜索衣物" placeholder="搜索衣物"
+        :focus="true" :maxlength="100" :value="editor.search" @input="search" />
+      <text v-else class="stock-title" :style="{color:ink}" :max-lines="1">我的衣物</text>
+      <button v-if="editor.picked && !searching" role="button" class="tool" hover-class="none" aria-label="继续添加"
+        @click="editor.chooseGroup(editor.group)"><text class="tool-label" :style="{color:ink}">继续添加</text></button>
+      <button v-if="editor.pieces.length && !searching" role="button" hover-class="none" class="tool"
+        :aria-label="'已选 '+editor.pieces.length+' 件'" @click="emit('selected')">
+        <text class="tool-label" :style="{color:ink}">已选 {{editor.pieces.length}} 件</text>
+      </button>
+      <button role="button" hover-class="none" class="tool" :aria-label="searching?'关闭搜索':'搜索衣物'" @click="switchSearch">
+        <AppIcon :name="searching?'ant-design:close-outlined':'lucide:search'" :size="18" :color="ink" />
+      </button>
+    </view>
+    <view class="groups">
+      <view class="tabs">
+        <CategoryTabs :items="categories" neutral center-active :current="groups.indexOf(editor.group)"
+          id-prefix="outfit-group" label="衣物类型" variant="underline" @change="group" />
+      </view>
+      <button v-if="editor.kinds.length>1 || editor.kind" role="button" hover-class="none" class="tool" :aria-label="editor.group+'分类'" @click="emit('kinds')">
+        <AppIcon name="ant-design:filter-outlined" :size="18" :color="editor.kind?ink:muted" />
+      </button>
+    </view>
+    <scroll-view :key="gridKey" class="stock-scroll" :direction="input.state.ghost?'none':'vertical'"
+      :scroll-y="!input.state.ghost" :show-scrollbar="false" enhanced :lower-threshold="100" @scrolltolower="limit+=36">
+      <view class="stock-grid">
+        <button v-for="item in editor.choices.slice(0,limit)" :key="item.id" class="choice" :style="{width:tileWidth}" role="button" hover-class="none"
+          :aria-label="item.name" :aria-pressed="editor.selectedIds.includes(item.id)"
+          @click="input.choose(item)" @touchstart="input.grab($event,item)" @touchmove="input.carry"
+          @touchend="input.release" @touchcancel="input.cancel" @mousedown="input.mouse($event,'',item)" @contextmenu.prevent>
+          <view class="tile" :style="{backgroundColor:soft}">
+            <OutfitPhoto :item="item" compact />
+            <view v-if="editor.selectedIds.includes(item.id)" class="chosen" :style="{backgroundColor:ink}">
+              <AppIcon name="ant-design:check-outlined" :color="paper" :size="12" />
+            </view>
+          </view>
+          <text class="choice-name" :style="{color:ink}" :max-lines="1">{{item.name}}</text>
+        </button>
+      </view>
+      <LoadingIndicator v-if="editor.loading" label="加载衣物" compact />
+      <MobileButton v-else-if="editor.stockError" label="重试加载衣物" variant="ghost" @click="editor.loadStock" />
+      <MobileButton v-else-if="!editor.inventory.length" label="新增衣物" variant="quiet" @click="emit('add')" />
+      <text v-else-if="!editor.choices.length" class="empty" :style="{color:muted}">没有匹配的衣物</text>
+    </scroll-view>
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/platform' as *;
+@use '../../styles/typography' as *;
+@use './outfit' as o;
+.outfit-stock { flex:1; min-height:0; min-width:0; border-radius:16px; padding:0 $space-inline; box-sizing:border-box; }
+.tools,.groups { @include o.line; height:$space-controlMin; flex-shrink:0; }
+.tools { gap:$space-inline; }
+.tool { @include o.press; }
+.stock-title { @include o.title; min-width:0; flex:1; }
+.tool-label { @include o.label; }
+.tabs { flex:1; min-width:0; }
+.stock-search { @include type-style('body'); min-width:0; flex:1; }
+.stock-scroll { flex:1; height:0; min-height:0; }
+.stock-grid { flex-direction:row; flex-wrap:wrap; gap:$space-inline; padding:$space-inline 0; }
+.choice { @include o.press { flex-direction:column; min-width:0; gap:$space-detail;
+  /* #ifdef WEB */
+  user-select:none; -webkit-touch-callout:none;
+  /* #endif */ }
+}
+.tile { @include cover-frame(1,1); border-radius:9px; overflow:hidden; pointer-events:none; }
+.chosen { position:absolute; right:$space-detail; bottom:$space-detail; width:18px; height:18px; border-radius:9px; align-items:center; justify-content:center; }
+.choice-name { @include o.note; width:100%; text-align:center; }
+.empty { @include o.label; text-align:center; padding:$space-inline; }
+</style>

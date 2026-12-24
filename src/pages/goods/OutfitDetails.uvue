@@ -1,0 +1,114 @@
+<script setup lang="ts">
+import { useDetails } from './services/wardrobe/outfit/editor.ts'
+import type { WardrobeOutfitVO } from '../../services/api-payload.ts'
+import type { Editor } from './services/wardrobe/outfit/editor.ts'
+import { computed, ref } from 'vue'
+import { useWindowResize } from '../../services/window-resize.ts'
+import spacing from '../../styles/spacing.json'
+import AdaptiveModal from '../../components/AdaptiveModal.uvue'
+import AppIcon from '../../components/AppIcon.uvue'
+import FormField from '../../components/FormField.uvue'
+import MobileButton from '../../components/MobileButton.uvue'
+import OutfitPreview from './OutfitPreview.uvue'
+import { seasonNames,suggestions,toggle } from './services/wardrobe/outfit/model.ts'
+import { choiceStyle,ink,labelStyle,muted } from './services/wardrobe/outfit/palette.ts'
+
+const props=defineProps<{editor: Editor}>()
+const emit=defineEmits<{close:[];unchanged:[];saved:[record:WardrobeOutfitVO]}>()
+const {form,custom,chosen,chooseScene}=useDetails(props.editor)
+const more=ref(!!form.rating || !!form.remark)
+const error=ref('')
+const options=[...suggestions,'其他']
+const viewport=ref(uni.getWindowInfo())
+useWindowResize(()=>{viewport.value=uni.getWindowInfo()})
+const short=computed(()=>viewport.value.windowHeight<680)
+const narrow=computed(()=>viewport.value.windowWidth-2*(spacing.modal+spacing.overlayInline)<6*spacing.controlMin+5*spacing.detail)
+const previewWidth=computed(()=>short.value ? spacing.controlMin+spacing.inline : Math.min(150,Math.floor(viewport.value.windowHeight*.17)))
+async function save() {
+  error.value=''
+  try {
+    const result=await props.editor.save(form)
+    if (result===false) emit('unchanged')
+    else if (result) emit('saved',result)
+  } catch(e) {
+    error.value=e instanceof Error ? e.message : '保存失败，请重试'
+  }
+}
+</script>
+<template>
+  <AdaptiveModal dense label="保存搭配" :max-width="440" :busy="editor.saving" @close="emit('close')">
+    <view :class="short?'ui-gap-sm':'ui-gap-md'">
+      <view class="head">
+        <view v-if="short" class="preview" :style="{width:previewWidth+'px'}"><OutfitPreview :look="editor.look" /></view>
+        <text class="title" :style="{color:ink}">保存搭配</text>
+        <button class="heart" hover-class="none" role="button" aria-label="喜爱度与备注" :aria-expanded="more" @click="more=!more">
+          <AppIcon name="lucide:ellipsis" :color="ink" :size="20" />
+        </button>
+        <button class="heart" hover-class="none" role="button" aria-label="关闭" :disabled="editor.saving" @click="emit('close')">
+          <AppIcon name="ant-design:close-outlined" :color="ink" :size="18" />
+        </button>
+      </view>
+      <view v-if="!short" class="preview" :style="{width:previewWidth+'px'}"><OutfitPreview :look="editor.look" /></view>
+      <FormField compact label="名称" placeholder="未命名搭配" :disabled="editor.saving"
+        :model-value="form.name" @update:model-value="form.name=$event.slice(0,100)" />
+      <FormField compact label="适用季节">
+        <view class="ui-row">
+          <button v-for="s in seasonNames" :key="s" class="option" hover-class="none" role="button"
+            :aria-label="'适用季节'+s" :aria-pressed="form.season.includes(s)" :style="choiceStyle(form.season.includes(s))"
+            :disabled="editor.saving" @click="form.season=toggle(form.season,s)">
+            <text class="option-text" :style="labelStyle(form.season.includes(s))">{{s}}</text>
+          </button>
+        </view>
+      </FormField>
+      <FormField compact label="场景">
+        <view class="options">
+          <button v-for="s in options" :key="s" class="option" :class="{'option-third':narrow}" hover-class="none" role="button"
+            :aria-label="s" :aria-pressed="chosen(s)" :style="choiceStyle(chosen(s))" :disabled="editor.saving" @click="chooseScene(s)">
+            <text class="option-text" :style="labelStyle(chosen(s))">{{s}}</text>
+          </button>
+        </view>
+      </FormField>
+      <template v-if="custom">
+        <FormField compact hide-label label="自定义场景" placeholder="输入场景" :disabled="editor.saving"
+          :model-value="form.scene" @update:model-value="form.scene=$event.slice(0,50)" />
+        <view v-if="editor.recent.length" class="options">
+          <button v-for="s in editor.recent" :key="s" class="option" hover-class="none" role="button" :aria-label="s"
+            :disabled="editor.saving" :style="choiceStyle(s===form.scene)" @click="form.scene=s">
+            <text class="option-text" :style="labelStyle(s===form.scene)" :max-lines="1">{{s}}</text>
+          </button>
+        </view>
+      </template>
+      <template v-if="more">
+        <FormField compact label="喜爱度">
+          <view class="ui-row">
+            <button v-for="n in 5" :key="n" class="heart" role="button" hover-class="none" :aria-label="n+' 颗心'"
+              :disabled="editor.saving" :aria-pressed="form.rating===n" @click="form.rating=form.rating===n?0:n">
+              <AppIcon :name="form.rating>=n?'aio:heart-filled':'aio:heart-outlined'" :color="form.rating>=n?'#ef334e':muted" :size="23" />
+            </button>
+          </view>
+        </FormField>
+        <FormField compact label="备注" kind="textarea" placeholder="备注" :disabled="editor.saving" :model-value="form.remark"
+          @update:model-value="form.remark=$event.slice(0,500)" />
+      </template>
+      <text v-if="error" class="error" role="alert">{{error}}</text>
+    </view>
+    <template #footer>
+      <MobileButton label="保存搭配" variant="contrast" prevent-repeat :loading="editor.saving" @click="save" />
+    </template>
+  </AdaptiveModal>
+</template>
+<style lang="scss" scoped>
+@use './outfit' as o;
+@use '../../styles/typography' as *;
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+.head { @include o.line; gap:$space-inline; }
+.title { @include o.title; flex:1; min-width:0; }
+.preview { align-self:center; }
+.options { flex-direction:row; flex-wrap:wrap; gap:$space-detail; }
+.option { @include o.press { flex-grow:1; flex-basis:$space-controlMin; max-width:100%; } }
+.option-text { @include o.label; max-width:100%; }
+.option-third { flex-basis:30%; }
+.heart { @include o.press; }
+.error { @include type-style('label');color:#db4646; }
+</style>

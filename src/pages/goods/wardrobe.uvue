@@ -1,5 +1,14 @@
 <script setup lang="ts">
 import type { ItemSort } from './services/item-sort.ts';
+import type { Filters, Look } from './services/wardrobe/outfit/model.ts';
+import type { Start } from './services/wardrobe/outfit/editor.ts';
+import { openOutfit, outfitApi } from './services/wardrobe/outfit/api.ts';
+import { useCollection } from './services/wardrobe/outfit/collection.ts';
+import { ink, muted, paper, soft } from './services/wardrobe/outfit/palette.ts';
+import OutfitShelf from './OutfitShelf.uvue';
+import OutfitFilter from './OutfitFilter.uvue';
+import ConfirmAction from '../../components/ConfirmAction.uvue';
+import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import ItemPreferenceStatus from './ItemPreferenceStatus.uvue';
 import RatingHearts from '../../components/RatingHearts.uvue';
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
@@ -11,7 +20,7 @@ import WardrobePhoto from './WardrobePhoto.uvue';
 import WardrobePhotoViewer from './WardrobePhotoViewer.uvue';
 import { usePhotoPreview } from './services/wardrobe/photo-preview.ts';
 import { fitPhoto, type PhotoTransfer } from './services/wardrobe/photo-geometry.ts';
-import { computed, ref, onUnmounted, watch } from 'vue';
+import { computed, nextTick, ref, onUnmounted, watch } from 'vue';
 import { onShow, onHide, onBackPress } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import PagerRows from '../../components/PagerRows.uvue';
@@ -36,7 +45,59 @@ import { themeClass } from '../../services/theme.ts';
 const searchOpen = ref(false);
 const { needsFloatingActionInset } = useGoodsGrid();
 const { preview, viewer, liftedPhoto, openPhoto, clearPreview, backFromPhoto, locatePhoto } = usePhotoPreview();
-onBackPress(event => event.from === 'backbutton' && backFromPhoto());
+const outfits = ref(false);
+const shelf = useCollection(outfitApi);
+const shelfView = ref(null);
+const actions = ref<Look | null>(null);
+let outfitWrites = 0;
+const showOutfits = usePageRefresh(shelf.refresh,{
+  loading:()=>shelf.pending, error:()=>shelf.failure,
+  keys:()=>['wardrobe','wardrobeOutfits'],
+  appliedWrites:()=>({wardrobeOutfits:outfitWrites}),
+});
+const searchText = computed({
+  get:()=>outfits.value ? shelf.filters.keyword || '' : keyword.value,
+  set:(value:string)=>{ if(outfits.value) shelf.filter({keyword:value.slice(0,100)},true); else keyword.value=value; },
+});
+const filtered = computed(()=>outfits.value ? !!shelf.filters.season?.length || !!shelf.filters.sort : !!selectedSeasons.value.length || !!sort.value);
+function switchView(show:boolean) {
+  if (show === outfits.value) return;
+  searchOpen.value = false;
+  outfits.value = show;
+  if (show) showOutfits();
+  else refreshOnShow();
+  nextTick(measureView);
+}
+function measureView() {
+  if(outfits.value) shelfView.value?.measure();
+  else pager.value?.measure();
+}
+function compose(input:Start={}) {
+  actions.value=null;
+  openOutfit({...input,scenes:[...shelf.scenes]}, saved=>{
+    outfitWrites++;
+    shelfView.value?.invalidate();
+    shelf.saved(saved);
+  });
+}
+async function removeOutfit() {
+  const row=actions.value;
+  if(!row) return;
+  await shelf.remove(row);
+  shelfView.value?.invalidate();
+  outfitWrites++;
+  actions.value=null;
+}
+function filterOutfits(values:Filters) {
+  filtersOpen.value=false;
+  shelf.filter(values);
+}
+onBackPress(event => {
+  if (event.from !== 'backbutton') return false;
+  if (actions.value) { actions.value=null; return true; }
+  if (filtersOpen.value) { filtersOpen.value=false; return true; }
+  return backFromPhoto();
+});
 
 const categories = ref<any[]>([]),
   usedCategoryIds = ref<string[]>([]),
@@ -125,6 +186,10 @@ const photoRatios = new Map<string, number>();
 const transferring = ref<{ originId: string; ratio: number } | null>(null);
 let editRevision = 0;
 function clearPrivate() {
+  shelf.clear();
+  outfitWrites = 0;
+  outfits.value = false;
+  actions.value = null;
   photoRatios.clear();
   transferring.value = null;
   editRevision++;
@@ -151,6 +216,7 @@ onHide(() => {
 watch(() => session.token, clearPrivate, { flush: 'sync' });
 onUnmounted(() => {
   alive = false;
+  shelf.clear();
   stopLoading();
 });
 function openFilters() {
@@ -257,7 +323,8 @@ const refreshOnShow = usePageRefresh(reload, {
 });
 onShow(() => {
   visible = true;
-  refreshOnShow();
+  if(outfits.value) showOutfits();
+  else refreshOnShow();
 });
 // 同一件衣物可能出现在多个分类页，定位预览时只选中点击的那张照片。
 function photoId(type: string, id: string) { return 'wardrobe-photo-' + (type || 'all') + '-' + id; }
@@ -290,13 +357,25 @@ async function edit(row = null) {
 </script>
 <template>
   <MobilePage scroll-locked refresh-disabled hide-scrollbar>
-    <PageSearch v-model="keyword" v-model:open="searchOpen" title="衣橱" label="搜索衣物" back
-      :actions-min-width="spacing.controlMin" @layout="pager?.measure()" @back="uni.navigateBack()">
+    <PageSearch v-model="searchText" v-model:open="searchOpen" title="衣橱" :label="outfits?'搜索搭配、场景或衣物':'搜索衣物'" back
+      :content-min-width="spacing.controlMin" :actions-min-width="spacing.controlMin*3+spacing.inline*2" @layout="measureView" @back="uni.navigateBack()">
+      <template #actions>
+        <view class="wardrobe-switch" :style="{backgroundColor:soft}">
+          <button v-for="(label,index) in ['衣物','搭配']" :key="label" hover-class="none" role="button"
+            class="wardrobe-switch-btn" :aria-label="label" :aria-pressed="outfits===(index===1)" @click="switchView(index===1)">
+            <view class="switch-face" :style="{backgroundColor:outfits===(index===1)?paper:soft}">
+              <text class="switch-label" :style="{color:outfits===(index===1)?ink:muted}">{{label}}</text>
+            </view>
+          </button>
+        </view>
+      </template>
       <template #trailing-actions>
-        <FilterTrigger navigation label="筛选" :open="filtersOpen" :active="!!selectedSeasons.length || !!sort" @click="openFilters" />
+        <FilterTrigger navigation label="筛选" :open="filtersOpen" :active="filtered" @click="openFilters" />
       </template>
     </PageSearch>
-    <view class="wardrobe ui-page-body" @click="searchOpen = false" :class="themeClass('wardrobe')">
+    <OutfitShelf v-if="outfits" ref="shelfView" :shelf="shelf" :disabled="filtersOpen || !!actions" :expanded="searchOpen"
+      @dismiss="searchOpen=false" @open="compose({id:$event.id})" @more="actions=$event" />
+    <view v-show="!outfits" class="wardrobe ui-page-body" @click="searchOpen = false" :class="themeClass('wardrobe')">
       <view class="summary ui-pad-card ui-section" :class="themeClass('summary')">
         <view v-for="metric in summary" :key="metric.label" class="summary-cell">
           <text class="summary-label" :class="themeClass('secondary-text')">{{ metric.label }}</text>
@@ -310,7 +389,7 @@ async function edit(row = null) {
       </view>
       <CategoryTabs class="wardrobe-type-scroll ui-section" center-active :items="typeTabs" :current="activePage"
         variant="underline" label="衣物类型筛选" id-prefix="wardrobe-type" item-class="wardrobe-type-tab" @change="pageChanged" />
-      <CategoryPager ref="pager" :key="filterKey" class="wardrobe-pager" track-swipe-end :disabled="!!preview || filtersOpen"
+      <CategoryPager ref="pager" :key="filterKey" class="wardrobe-pager" track-swipe-end :disabled="outfits || !!preview || filtersOpen"
         :items="wardrobePages" :current="activePage" :refreshing="refreshing" :reserve-for-floating-action="floatingInsets"
         :layout-key="searchOpen" tabs-selector=".wardrobe-type-scroll" @change="pageChanged" @refresh="refresh" @reachbottom="loadMore">
         <!-- #ifdef MP-WEIXIN -->
@@ -351,7 +430,7 @@ async function edit(row = null) {
                         <WardrobePhoto :file-id="row.fileId" :name="row.name" :snapshot-ratio="transferring?.originId === photoId(pane.id, row.id) ? transferring.ratio : 0"
                           @ratio="photoRatios.set(row.fileId, $event)" @preview="openPhoto($event, row.name, photoId(pane.id, row.id))" />
                       </view>
-                      <view v-if="row.isPinned === 1" class="item-pin" :class="themeClass('item-pin')">
+                      <view v-if="row.isPinned === 1" class="item-pin">
                         <ItemPreferenceStatus :is-pinned="row.isPinned" />
                       </view>
                       <button hover-class="none" role="button" class="item-details"
@@ -382,10 +461,27 @@ async function edit(row = null) {
     </view>
     <template #fixed>
       <ModalMotion>
-        <WardrobeCategoryPicker v-if="filtersOpen" filter :categories="categories" :selected-id="draftCategory" :initial-sort="sort" :initial-seasons="selectedSeasons"
+        <WardrobeCategoryPicker v-if="filtersOpen && !outfits" filter :categories="categories" :selected-id="draftCategory" :initial-sort="sort" :initial-seasons="selectedSeasons"
           @select="draftCategory = $event" @apply="applyFilters" @close="filtersOpen = false" />
       </ModalMotion>
-      <FloatingActionButton v-if="!filtersOpen" @click="edit()" />
+      <ModalMotion>
+        <OutfitFilter v-if="outfits && filtersOpen" :filters="shelf.filters" @apply="filterOutfits" @close="filtersOpen=false" />
+      </ModalMotion>
+      <ModalMotion>
+        <AdaptiveModal v-if="actions" :label="actions.name" :max-width="380" @close="actions=null">
+          <MobileButton label="编辑" variant="ghost" @click="compose({id:actions.id})" />
+          <MobileButton label="复制为新搭配" variant="ghost" @click="compose({id:actions.id,copy:true})" />
+          <ConfirmAction label="删除" :message="'删除「'+actions.name+'」？衣物会保留。'" :action="removeOutfit">
+            <template #default="{open,busy}">
+              <MobileButton label="删除" variant="ghost" danger :loading="busy" @click="open" />
+            </template>
+          </ConfirmAction>
+          <view class="action-cancel" :style="{borderTopColor:soft}">
+            <MobileButton label="取消" variant="ghost" @click="actions=null" />
+          </view>
+        </AdaptiveModal>
+      </ModalMotion>
+      <FloatingActionButton v-if="!filtersOpen && !actions" @click="outfits?compose():edit()" />
       <ModalMotion>
         <WardrobePhotoViewer v-if="preview" ref="viewer" :photo="preview" @lift="liftedPhoto = $event" @close="clearPreview" />
       </ModalMotion>
@@ -401,6 +497,13 @@ async function edit(row = null) {
 @use '../../styles/skeleton';
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
+@use './outfit' as outfit;
+
+.wardrobe-switch { @include outfit.line; border-radius:12px; height:$space-compactRowMin + $space-detail; }
+.wardrobe-switch-btn { @include outfit.press { width:$space-controlMin + $space-inline; } }
+.switch-face { height:$space-compactRowMin; width:$space-controlMin + $space-inline - $space-detail; align-items:center; justify-content:center; border-radius:10px; }
+.switch-label { @include outfit.label; }
+.action-cancel { border-top-width:$space-hairline; border-top-style:solid; margin-top:$space-detail; padding-top:$space-detail; }
 
 /* #ifdef WEB */
 // 只截取列表里已解码的实图。编辑页只提供坐标，加载占位与表单可以随时交替。

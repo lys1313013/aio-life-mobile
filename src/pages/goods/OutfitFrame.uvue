@@ -1,0 +1,64 @@
+<script setup lang="ts">
+import type { Editor } from './services/wardrobe/outfit/editor.ts'
+import {computed, ref} from 'vue'
+import AdaptiveModal from '../../components/AdaptiveModal.uvue'
+import MobileButton from '../../components/MobileButton.uvue'
+import FormActions from '../../components/FormActions.uvue'
+import {useWindowResize} from '../../services/window-resize.ts'
+import spacing from '../../styles/spacing.json'
+import OutfitPhoto from './OutfitPhoto.uvue'
+import { crop } from './services/wardrobe/outfit/layout.ts'
+import { ink, soft } from './services/wardrobe/outfit/palette.ts'
+const props=defineProps<{editor:Editor}>()
+const emit=defineEmits<{close:[]}>()
+const p=props.editor.pickedLayout!
+const frame=ref({...p.frame || crop(1)})
+const windowInfo=ref(uni.getWindowInfo())
+useWindowResize(()=>{windowInfo.value=uni.getWindowInfo()})
+const width=computed(()=>Math.floor(Math.min(320,windowInfo.value.windowWidth-2*(spacing.overlayInline+spacing.modal),windowInfo.value.windowHeight*.42*p.w/p.h)))
+const height=computed(()=>width.value*p.h/p.w)
+let start:any=null
+function begin(e:any) {
+  const t=e.touches?.[0] || e
+  start={x:t.clientX,y:t.clientY,frame:frame.value}
+}
+function pan(e:any) {
+  if (!start) return
+  const t=e.touches?.[0] || e
+  frame.value=crop(start.frame.zoom,start.frame.x+(t.clientX-start.x)/width.value,start.frame.y+(t.clientY-start.y)/height.value)
+}
+function end() {start=null}
+function zoom(e:any) {frame.value=crop(e.detail.value/100,frame.value.x,frame.value.y)}
+function confirm() {props.editor.setFrame(frame.value);emit('close')}
+</script>
+<template>
+  <AdaptiveModal label="取景" dense :max-width="420" @close="emit('close')">
+    <view class="frame" :style="{width:width+'px',height:height+'px',backgroundColor:soft}"
+      @touchstart="begin" @touchmove.stop.prevent="pan" @touchend="end" @touchcancel="end"
+      @mousedown="begin" @mousemove="pan" @mouseup="end" @mouseleave="end">
+      <OutfitPhoto v-if="editor.picked" :item="editor.picked.item" :frame="frame" />
+    </view>
+    <view class="slider-line">
+      <slider class="zoom" aria-label="取景缩放" :min="100" :max="400" :value="frame.zoom*100"
+        :block-size="20" :active-color="ink" @changing="zoom" @change="zoom" />
+      <MobileButton label="重置" variant="ghost" @click="frame=crop(1)" />
+    </view>
+    <template #footer>
+      <FormActions>
+        <MobileButton label="取消" variant="ghost" @click="emit('close')" />
+        <MobileButton label="确定" variant="contrast" @click="confirm" />
+      </FormActions>
+    </template>
+  </AdaptiveModal>
+</template>
+<style lang="scss" scoped>
+@use './outfit' as o;
+@use '../../styles/spacing-tokens' as *;
+.frame { position:relative; align-self:center; border-radius:12px; overflow:hidden;
+  /* #ifdef WEB */
+  touch-action:none;
+  /* #endif */
+}
+.slider-line { @include o.line; margin-top:$space-inline; }
+.zoom { flex:1; }
+</style>

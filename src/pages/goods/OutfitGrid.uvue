@@ -1,0 +1,55 @@
+<script setup lang="ts">
+import type { Look } from './services/wardrobe/outfit/model.ts'
+import { computed } from 'vue'
+import AppIcon from '../../components/AppIcon.uvue'
+import OutfitPreview from './OutfitPreview.uvue'
+import { goodsCardWidth, useGoodsGrid } from './services/goods-grid.ts'
+import { ink, muted, paper, soft } from './services/wardrobe/outfit/palette.ts'
+import { summary } from './services/wardrobe/outfit/model.ts'
+withDefaults(defineProps<{ rows: Look[]; removing: string[]; placeholder?: boolean }>(),{placeholder:false})
+const emit = defineEmits<{ open:[row:Look]; more:[row:Look] }>()
+const { columns } = useGoodsGrid()
+const card = computed(() => ({ width: goodsCardWidth(columns.value), backgroundColor:paper.value }))
+</script>
+<template>
+  <view class="outfit-grid">
+    <template v-if="placeholder">
+      <view v-for="n in columns*2" :key="n" class="look-card" :style="card">
+        <view class="cover-skeleton" :style="{ backgroundColor:soft }" />
+        <view class="look-footer"><view class="title-skeleton" :style="{backgroundColor:soft}" /></view>
+      </view>
+    </template>
+    <view v-for="row in rows" :key="row.id" class="look-card" :style="card">
+      <button role="button" class="open" hover-class="none" :aria-label="'打开搭配'+row.name"
+        :disabled="removing.includes(row.id)" @click="emit('open',row)">
+        <OutfitPreview :look="row" />
+      </button>
+      <view class="look-footer">
+        <button role="button" class="look-info" hover-class="none" :aria-label="'编辑搭配'+row.name"
+          :disabled="removing.includes(row.id)" @click="emit('open',row)">
+          <text class="look-title" :style="{color:ink}" :max-lines="1">{{row.name}}</text>
+          <text class="look-meta" :style="{color:muted}" :max-lines="1">{{summary(row)}}</text>
+        </button>
+        <button role="button" class="look-more" hover-class="none" :aria-label="row.name+'更多操作'"
+          :disabled="removing.includes(row.id)" @click="emit('more',row)">
+          <AppIcon name="lucide:ellipsis" :color="muted" :size="20" />
+        </button>
+      </view>
+    </view>
+  </view>
+</template>
+<style lang="scss" scoped>
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/platform' as *;
+@use './outfit' as o;
+.outfit-grid { flex-direction:row; flex-wrap:wrap; gap:$space-section; }
+.look-card { box-sizing:border-box; min-width:0; padding:$space-inline; border-radius:18px; }
+.open { @include o.press { width:100%; flex-direction:column; } }
+.look-footer { @include o.line; min-height:$space-controlMin; margin-top:$space-detail; }
+.look-info { @include o.press { min-width:0; flex:1; flex-direction:column; align-items:flex-start; } }
+.look-title { @include o.label; width:100%; text-align:left; }
+.look-meta { @include o.note; width:100%; text-align:left; }
+.look-more { @include o.press; }
+.cover-skeleton { @include cover-frame(1,1); border-radius:14px; }
+.title-skeleton { height:$space-section; width:60%; border-radius:6px; }
+</style>

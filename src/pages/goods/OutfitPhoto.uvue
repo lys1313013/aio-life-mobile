@@ -1,0 +1,36 @@
+<script setup lang="ts">
+import type { Frame, Garment } from './services/wardrobe/outfit/model.ts'
+import { computed } from 'vue'
+import AppIcon from '../../components/AppIcon.uvue'
+import { useImageSource } from '../../services/use-image-source.ts'
+import { isDark } from '../../services/theme.ts'
+import { categoryArt } from './services/wardrobe/category-art.ts'
+import { pictureStyle } from './services/wardrobe/outfit/model.ts'
+import { muted, soft } from './services/wardrobe/outfit/palette.ts'
+
+const props = defineProps<{ item: Garment; frame?: Frame | null; compact?: boolean }>()
+const { source, failed, loading, imageLoad, imageError } = useImageSource(() => ({ fileId: props.item.fileId || '' }))
+const icon = computed(() => categoryArt({ name: props.item.categoryName || '上衣' }, isDark.value)?.icon || 'ant-design:skin-outlined')
+</script>
+<template>
+  <view class="outfit-photo">
+    <image v-if="source && !failed" :key="source" class="outfit-picture" :src="source" mode="aspectFit"
+      :style="pictureStyle(frame)" @load="imageLoad" @error="imageError" />
+    <view v-else class="outfit-fallback" :style="{ backgroundColor: soft }">
+      <AppIcon v-if="!loading" :name="icon" :size="compact ? 16 : 24" :color="muted" />
+      <text v-if="!loading && !compact" class="outfit-caption" :style="{color: muted}" :max-lines="1">{{ item.name }}</text>
+    </view>
+  </view>
+</template>
+<style scoped lang="scss">
+@use './outfit' as o;
+.outfit-photo {
+  @include o.full;
+  overflow: hidden;
+  border-radius: 8px;
+  pointer-events: none;
+}
+.outfit-picture { position: absolute; }
+.outfit-fallback { @include o.full; align-items: center; justify-content: center; }
+.outfit-caption { @include o.note; max-width: 96%; }
+</style>

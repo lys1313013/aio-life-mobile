@@ -44,6 +44,7 @@
       "style": {
         // #ifdef MP-WEIXIN
         "componentPlaceholder": {
+          "achievement-detail": "view",
           "secondary-unlock": "view"
         },
         // #endif
@@ -552,6 +553,7 @@
         { "path": "device-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
         { "path": "wardrobe-categories", "style": { "navigationStyle": "custom", "navigationBarTitleText": "衣橱分类" } },
         { "path": "wardrobe-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
+        { "path": "wardrobe-outfit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "搭配", "disableScroll": true } },
         { "path": "household", "style": { "navigationStyle": "custom", "navigationBarTitleText": "生活用品" } },
         { "path": "household-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
         {

@@ -14,7 +14,8 @@ function publish(changed: string[]) {
   if (changed.length) for (const listener of listeners) listener(changed)
 }
 export function invalidateHomeAfterWrite(path: string, method: string) {
-  if (method === 'GET') return
+  if (/^\/wardrobe\/outfits(?:\/|$)/.test(path)) return
+  if (method === 'GET' || path === '/goals/period/preview') return
   const root = path.split('?')[0].split('/')[1]
   const keys: Record<string, string[]> = {
     timeRecord: ['time', 'exercise', 'overview.EXERCISE', 'overview.TIME_TRACKER'],
@@ -34,5 +35,7 @@ export function invalidateHomeAfterWrite(path: string, method: string) {
     user: ['profile'], userbinds: ['profile', 'overview', 'weread'],
     auth: ['access'],
   }
-  publish(keys[root] || [])
+  const updates = keys[root] || []
+  if (['timeRecord','exerciseRecord','read-record','movie','income','expense','event-records'].includes(root)) updates.push('goal')
+  publish(updates)
 }

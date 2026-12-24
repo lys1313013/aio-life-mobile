@@ -70,6 +70,7 @@ test('微信衣橱按分类 ID 对齐滑块、卡片和统计，分类插入及�
   const page = scope.run(() => wardrobe.setup({
     ...api, ref, computed, watch, session: { token: 'fixture' }, onHide: noop, onShow: noop, onBackPress: noop,
     onUnmounted: noop, usePhotoPreview: noopObject, useGoodsGrid: noopObject, usePageRefresh: noop,
+    useCollection: noopObject, outfitApi: {},
     createWardrobeCategoryLoader: () => async () => categories,
     fetchWardrobeItems: async (number, { categoryId }) => {
       queries.push(categoryId)

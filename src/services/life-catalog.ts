@@ -106,6 +106,7 @@ const recordEditorMenus = {
   '/pages/records/honor-edit': '/pages/records/honor',
   '/pages/goods/device-edit': '/pages/goods/devices',
   '/pages/goods/wardrobe-edit': '/pages/goods/wardrobe',
+  '/pages/goods/wardrobe-outfit': '/pages/goods/wardrobe',
   '/pages/goods/household-edit': '/pages/goods/household',
   '/pages/goods/wardrobe-categories': '/pages/goods/wardrobe',
   '/pages/member/edit': '/pages/member/index',
@@ -232,7 +233,7 @@ export function catalogSections(catalog, query = "") {
   for (const item of catalog) {
     // 先过滤再分组和搜索，缓存的目录也生效。保留原始菜单供快捷导航与菜单锁使用。
     if (item.path === MCP_TOOLS_MENU || item.path === API_KEYS_MENU) continue;
-    if (["/pages/records/categories", "/pages/categories/index"].includes(nativeDestination(item.path))) continue;
+    if (["/pages/records/categories", "/pages/categories/index", "/pages/messages/index"].includes(nativeDestination(item.path))) continue;
     if (!words.every((word) =>
       (item.title + " " + (item.parentTitle || "")).toLowerCase().includes(word))) continue;
     let siblings = roots;

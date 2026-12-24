@@ -14,6 +14,8 @@ import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
 import RecordEditPage from '../../components/RecordEditPage.uvue';
 import WardrobePhotoCrop from './WardrobePhotoCrop.uvue';
+import OutfitRelated from './OutfitRelated.uvue';
+import { openOutfit } from './services/wardrobe/outfit/api.ts';
 import WardrobePhotoViewer from './WardrobePhotoViewer.uvue';
 import WardrobePhotoTransfer from './WardrobePhotoTransfer.uvue';
 import type { PhotoTransfer } from './services/wardrobe/photo-geometry.ts';
@@ -39,6 +41,7 @@ const title = computed(() => id.value ? '编辑' : '新增');
 const form = ref<any>(null), categories = ref<any[]>([]);
 let loadCategories = createWardrobeCategoryLoader();
 let original: { id: string; values: ReturnType<typeof itemPayload> } | null = null;
+const relatedOpen = ref(false);
 const loading = ref(false), loadError = ref(''), formError = ref('');
 const busy = ref(false), preparing = ref(false);
 const instance = getCurrentInstance();
@@ -51,6 +54,7 @@ const choosingCategory = ref(false);
 watch(form, () => { choosingCategory.value = false; });
 const scope = createRecordScope(clear => { if (clear) form.value = null; });
 watch(() => session.token, () => {
+  relatedOpen.value = false;
   transfer.value = null;
   loadCategories = createWardrobeCategoryLoader();
   listFileId.value = '';
@@ -87,6 +91,7 @@ function finish() { leaveRecordEditor('/pages/goods/wardrobe'); }
 function cancel() { if (!busy.value && !photoBusy.value) finish(); }
 onBackPress(event => {
   if (event.from !== 'backbutton') return false;
+  if (relatedOpen.value) { relatedOpen.value = false; return true; }
   if (backFromPhoto()) return true;
   if (cropSource.value) { if (!preparing.value) closeCrop(); return true; }
   if (choosingCategory.value) { choosingCategory.value = false; return true; }
@@ -319,7 +324,8 @@ function chooseCategory(categoryId: string) {
           <FormSkeleton :rows="['pair', 'pair', 'choices']" :actions="false" label="正在加载衣物属性" />
         </view>
       </view>
-      <FormSkeleton :rows="['choices', 'pair', 'textarea-regular']" :actions="false" :label="'正在加载状态、' + itemRating.label + '和备注'" />
+      <FormSkeleton :rows="id ? ['choices', 'pair', 'textarea-regular', 'controls'] : ['choices', 'pair', 'textarea-regular']"
+        :actions="false" :label="'正在加载状态、' + itemRating.label + '和备注'" />
     </template>
 
     <template v-if="form">
@@ -418,9 +424,16 @@ function chooseCategory(categoryId: string) {
       <ItemPreferences :is-pinned="form.isPinned" :rating="form.rating" :disabled="busy"
         @pin="form.isPinned = $event" @rate="form.rating = $event" />
       <FormField compact label="备注" kind="textarea" textarea-size="regular" placeholder="穿搭、保养等，选填" v-model="form.remark" :disabled="busy" />
+      <view v-if="form.id" class="ui-row ui-mt-md">
+        <MobileButton label="用它搭配" variant="quiet" :disabled="busy || photoBusy" @click="openOutfit({itemId:form.id})" />
+        <MobileButton label="相关搭配" variant="ghost" :disabled="busy || photoBusy" @click="relatedOpen=true" />
+      </view>
     </template>
 
     <template #overlay>
+      <ModalMotion>
+        <OutfitRelated v-if="relatedOpen && form?.id" :item-id="form.id" @close="relatedOpen=false" />
+      </ModalMotion>
       <WardrobePhotoTransfer v-if="movingPhoto && remoteSource" :transfer="movingPhoto" :source="remoteSource"
         :locate="locatePhoto" @finish="transfer = null" />
       <ModalMotion>

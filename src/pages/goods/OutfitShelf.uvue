@@ -1,0 +1,97 @@
+<script setup lang="ts">
+import type { Collection } from './services/wardrobe/outfit/collection.ts'
+import type { Look } from './services/wardrobe/outfit/model.ts'
+import { computed, ref, shallowRef, watch } from 'vue'
+import CategoryTabs from '../../components/CategoryTabs.uvue'
+import CategoryPager from '../../components/CategoryPager.uvue'
+import PageState from '../../components/PageState.uvue'
+import LoadMore from '../../components/LoadMore.uvue'
+import { useGoodsGrid } from './services/goods-grid.ts'
+import OutfitGrid from './OutfitGrid.uvue'
+
+const props = defineProps<{ shelf:Collection; disabled:boolean; expanded:boolean }>()
+const emit = defineEmits<{open:[row:Look];more:[row:Look];dismiss:[]}>()
+const {needsFloatingActionInset} = useGoodsGrid()
+const pager=ref(null)
+const refreshing=ref(false)
+// 最近使用顺序随保存变化，不能让同一下标复用另一个场景的滚动容器。
+const sceneKeys=new Map<string,string>()
+function sceneKey(scene:string) {
+  if (!sceneKeys.has(scene)) sceneKeys.set(scene,'outfit-scene-'+sceneKeys.size)
+  return sceneKeys.get(scene)!
+}
+const tabs=computed(()=>['',...props.shelf.scenes].map(scene=>({id:sceneKey(scene),scene,label:scene || '全部'})))
+const current=computed(()=>Math.max(0,tabs.value.findIndex(t=>t.scene===(props.shelf.filters.scene || ''))))
+const seen=shallowRef(new Map<string,Look[]>())
+const loadedScene=ref(props.shelf.filters.scene || '')
+watch(()=>props.shelf.rows,rows=>{
+  if (props.shelf.failure) return
+  loadedScene.value=props.shelf.filters.scene || ''
+  const cache=new Map(seen.value)
+  cache.set(loadedScene.value,rows)
+  seen.value=cache
+})
+watch(()=>[props.shelf.filters.keyword,props.shelf.filters.sort,props.shelf.filters.season],()=>{
+  seen.value=new Map()
+})
+const panes=computed(()=>tabs.value.map((t,i)=>{
+  const rows=loadedScene.value===t.scene ? props.shelf.rows : seen.value.get(t.scene)
+  return {
+    ...t,active:i===current.value,slotName:t.id,
+    loaded:!!rows && !!props.shelf.page,
+    rows:rows || props.shelf.rows.filter(p=>!t.scene || p.scene===t.scene),
+  }
+}))
+const insets=computed(()=>panes.value.map(p=>needsFloatingActionInset(p.rows.length)))
+function change(index:number) {
+  const tab=tabs.value[index]
+  if (tab && current.value!==index) props.shelf.filter({scene:tab.scene || undefined})
+}
+function more(index:number) {
+  if (index===current.value) props.shelf.more()
+}
+async function refresh() {
+  if (refreshing.value) return
+  refreshing.value=true
+  seen.value=new Map()
+  try { await props.shelf.load() } finally { refreshing.value=false }
+}
+defineExpose({measure:()=>pager.value?.measure(),invalidate:()=>{seen.value=new Map()}})
+</script>
+<template>
+  <view class="outfit-shelf ui-page-body" @click="emit('dismiss')">
+    <CategoryTabs v-if="shelf.scenes.length" class="outfit-scenes ui-section" center-active neutral :items="tabs"
+      :current="current" variant="underline" label="场景筛选" id-prefix="outfit-scene" @change="change" />
+    <CategoryPager ref="pager" class="outfit-pages" :disabled="disabled || !shelf.scenes.length"
+      :items="panes" :current="current" :refreshing="refreshing" :reserve-for-floating-action="insets"
+      :layout-key="expanded+'-'+shelf.scenes.length" tabs-selector=".outfit-scenes"
+      @change="change" @refresh="refresh" @reachbottom="more">
+      <!-- #ifdef MP-WEIXIN -->
+      <view v-for="(pane,index) in panes" :key="pane.slotName+'-'+index" :slot="pane.slotName">
+      <!-- #endif -->
+      <!-- #ifndef MP-WEIXIN -->
+      <template #default="{ item: pane }">
+      <!-- #endif -->
+        <PageState :loading="pane.active && shelf.pending && !pane.loaded" :has-content="pane.loaded || pane.rows.length>0"
+          :error="pane.active && !pane.loaded ? shelf.failure : ''" @retry="shelf.retry">
+          <template #loading><OutfitGrid placeholder :rows="[]" :removing="[]" /></template>
+          <OutfitGrid v-if="pane.rows.length" :rows="pane.rows" :removing="shelf.removing" @open="emit('open',$event)" @more="emit('more',$event)" />
+          <text v-else-if="!shelf.pending && !shelf.failure" class="outfit-empty">暂无搭配</text>
+          <LoadMore v-if="pane.active && pane.loaded" :has-more="shelf.hasMore || !!shelf.failure" :loading="shelf.pending && !refreshing" :error="shelf.failure" @load="shelf.retry" />
+        </PageState>
+      <!-- #ifndef MP-WEIXIN -->
+      </template>
+      <!-- #endif -->
+      <!-- #ifdef MP-WEIXIN -->
+      </view>
+      <!-- #endif -->
+    </CategoryPager>
+  </view>
+</template>
+<style lang="scss" scoped>
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+.outfit-scenes { width:100%;min-width:0; }
+.outfit-empty { @include type-style('label'); padding:$space-overlayBlock 0; text-align:center; color:#858790; }
+</style>
