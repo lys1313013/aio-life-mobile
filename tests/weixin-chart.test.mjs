@@ -3,6 +3,7 @@ import test from 'node:test'
 import { readFile } from 'node:fs/promises'
 import { build, transform } from 'esbuild'
 import { nextTick, reactive, ref, watch } from 'vue'
+import { setup } from './support/uvue-setup.mjs'
 
 const source = await readFile('src/components/ChartCanvas.uvue', 'utf8')
 function weixinBranch(source) {
@@ -46,10 +47,10 @@ const engine = loadBundle('chart-engine-weixin')
 const options = loadBundle('chart-options')
 const { createBarEntrance, layoutBarColumns } = loadBundle('bar-chart')
 
-function harness(t, option, loadChartEngine = async () => engine) {
-  const props = reactive({ option, label: '模拟图表' })
+function harness(t, option, { width = 360, height, loadChartEngine = async () => engine } = {}) {
+  const props = reactive({ option, height, label: '模拟图表' })
   const events = []
-  const bounds = { width: 360, left: 18, top: 90 }
+  const bounds = { width, left: 18, top: 90 }
   const fixture = {
     ref, nextTick, watch, spacing, typography, ...options, loadChartEngine,
     defineProps: () => props, defineEmits: () => (...args) => events.push(args),
@@ -76,6 +77,26 @@ test('微信图表以普通图片进入滚动布局', () => {
   const template = weixinBranch(source.match(/<template>([\s\S]*?)<\/template>/)[1])
   assert.match(template, /<image\b[^>]+:src="imageSource"/)
   assert.doesNotMatch(template, /<canvas\b/)
+})
+
+test('微信收支环图随卡片滚动，净退款计入合计但不绘制扇区', async t => {
+  const component = 'pages/finance/components/TypeDistribution'
+  const template = weixinBranch(await readFile('src/' + component + '.uvue', 'utf8'))
+  assert.match(template, /<ChartCanvas\b/)
+  assert.doesNotMatch(template, /<canvas\b/)
+  const items = [
+    { name: '餐饮', value: 28.9, color: '#427bea' },
+    { name: '交通', value: 14.2, color: '#20a574' },
+    { name: '净退款', value: -3.1, color: '#e05260' },
+  ]
+  const ring = setup(component, { defineProps: () => ({ items }), defineEmits: () => () => {} }, '({ option, total })')
+  assert.equal(ring.total.value, 40)
+  const h = harness(t, ring.option.value, { width: 180, height: 180 })
+  await h.initialize()
+  assert.equal(h.error.value, '')
+  assert.match(h.svg(), /fill="#427bea"/)
+  assert.match(h.svg(), /fill="#20a574"/)
+  assert.doesNotMatch(h.svg(), /#e05260/)
 })
 
 test('微信时迹趋势隐藏轴线和小时单位，切换分钟刻度后重新测宽并对齐点选', async t => {

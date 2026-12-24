@@ -341,7 +341,7 @@ test.describe('触屏月份选择', () => {
     await openExpense(page, detail);
     // 等待首屏请求和画布初始化完成，再测量坐标并触发触屏手势。
     await expect(page.getByRole('button', { name: '总额', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('.aio-chart-renderer')).toHaveAttribute('aria-busy', 'false');
+    await expect(page.getByRole('figure', { name: '支出趋势' }).locator('.aio-chart-renderer')).toHaveAttribute('aria-busy', 'false');
     const plot = page.getByRole('slider');
     await expect(page.locator('.chart-y-tick').first()).toHaveText('0');
     const box = await plot.boundingBox();

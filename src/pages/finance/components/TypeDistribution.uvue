@@ -1,13 +1,11 @@
 <script setup lang="ts">
-import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { themeClass } from '../../../services/theme.ts';
 import { financeChartColor } from '../services/ledger-trend.ts';
 import { billMoney } from '../services/import-preview.ts';
 import MobileButton from '../../../components/MobileButton.uvue';
 import AppIcon from '../../../components/AppIcon.uvue';
-// #ifdef MP-WEIXIN
-import { modalOpen } from '../../../services/modal-presence.ts';
-// #endif
+import ChartCanvas from '../../../components/ChartCanvas.uvue';
 
 const props = defineProps<{ label: string; items: { name: string; value: number; color?: string; count?: number }[]; iconToggle?: boolean; negativeLabel?: string; selectable?: boolean }>();
 const emit = defineEmits(['select']);
@@ -25,63 +23,22 @@ const displayRows = computed(() => expanded.value ? rows.value : rows.value.slic
 // Refund-only categories remain visible, but cannot form a negative pie sector.
 const positiveTotal = computed(() => rows.value.reduce((sum, item) => sum + Math.max(0, item.value), 0));
 const total = computed(() => rows.value.reduce((sum, item) => sum + Math.round(item.value * 100), 0) / 100);
-const error = ref('');
-const instance = getCurrentInstance();
-const canvasId = 'finance-type-distribution-' + instance?.uid;
-const canvasVisible = computed(() => {
-  // #ifdef MP-WEIXIN
-  return !modalOpen.value;
-  // #endif
-  // #ifndef MP-WEIXIN
-  return true;
-  // #endif
-});
-let alive = true;
-let drawSequence = 0;
+// 与趋势图共用渲染器，微信端的环形图随卡片滚动，避免原生画布悬浮在明细和导航上方。
+const chartReady = ref(false);
+const option = computed(() => ({
+  animation: false,
+  series: [{
+    type: 'pie', radius: [58, 86], label: { show: false }, silent: true,
+    data: rows.value.filter(item => item.value > 0).map(item => ({
+      value: item.value, name: item.name, itemStyle: { color: item.color },
+    })),
+  }],
+}));
 function percentage(value: number) {
   if (value < 0) return props.negativeLabel || '净退款';
   return positiveTotal.value > 0 ? (value / positiveTotal.value * 100).toFixed(1) + '%' : '0%';
 }
-async function draw() {
-  const sequence = ++drawSequence;
-  await nextTick();
-  const current = () => alive && sequence === drawSequence && canvasVisible.value;
-  if (!current() || !positiveTotal.value) return;
-  error.value = '';
-  uni.createCanvasContextAsync({
-    id: canvasId,
-    component: instance?.proxy,
-    success(context) {
-      if (!current()) return;
-      try {
-        const ctx = context.getContext('2d');
-        if (!ctx) throw new Error('画布初始化失败');
-        // Fixed chart geometry; backing resolution follows the device pixel ratio.
-        const ratio = uni.getWindowInfo().pixelRatio || 1;
-        ctx.canvas.width = 180 * ratio;
-        ctx.canvas.height = 180 * ratio;
-        ctx.scale(ratio, ratio);
-        ctx.clearRect(0, 0, 180, 180);
-        let start = -Math.PI / 2;
-        for (const item of rows.value) {
-          if (item.value <= 0) continue;
-          const end = start + item.value / positiveTotal.value * Math.PI * 2;
-          ctx.beginPath();
-          ctx.arc(90, 90, 72, start, end);
-          ctx.strokeStyle = item.color;
-          ctx.lineWidth = 28;
-          ctx.stroke();
-          start = end;
-        }
-      } catch (_) { error.value = '图表加载失败'; }
-    },
-    fail() { if (current()) error.value = '图表加载失败'; },
-  });
-}
-onMounted(draw);
-watch([rows, canvasVisible], draw);
 watch(() => props.items, () => { expanded.value = false; });
-onUnmounted(() => { alive = false; });
 </script>
 
 <template>
@@ -89,13 +46,12 @@ onUnmounted(() => { alive = false; });
     <text class="distribution-title">{{ label }}</text>
     <template v-if="rows.length">
       <view v-if="positiveTotal > 0" class="distribution-chart">
-        <canvas v-if="canvasVisible" :id="canvasId" :canvas-id="canvasId" type="2d" class="distribution-canvas" :aria-label="label + '环形图'" />
-        <view class="distribution-center">
+        <ChartCanvas class="distribution-canvas" :option="option" :height="180" :label="label + '环形图'" @ready="chartReady = $event" />
+        <view v-if="chartReady" class="distribution-center">
           <text class="distribution-caption" :class="themeClass('distribution-caption')">合计（元）</text>
           <text class="distribution-total">{{ total.toFixed(2) }}</text>
         </view>
       </view>
-      <view v-if="error" class="distribution-error"><text class="distribution-caption">{{ error }}</text><MobileButton label="重试" variant="quiet" @click="draw" /></view>
       <text v-if="positiveTotal === 0" class="distribution-caption" :class="themeClass('distribution-caption')">暂无正向金额可展示占比</text>
       <view v-for="item in displayRows" :key="item.name" class="distribution-row"
         :class="{ 'distribution-selectable': selectable }" :role="selectable ? 'button' : undefined"
@@ -132,7 +88,6 @@ onUnmounted(() => { alive = false; });
 .distribution-dark { background-color: #1c1e22; color: #eeeeef; }
 .distribution-title { @include type-style('body-strong'); }
 .distribution-chart { position: relative; width: 180px; height: 180px; align-self: center; }
-.distribution-canvas { width: 180px; height: 180px; }
 .distribution-center { position: absolute; left: 32px; right: 32px; top: 0; bottom: 0; justify-content: center; align-items: center; pointer-events: none; }
 .distribution-caption { @include type-style('caption'); color: $text-secondary-light; }
 .distribution-total { @include type-style('body-strong'); font-variant-numeric: tabular-nums; text-align: center; overflow-wrap: anywhere; }
@@ -143,6 +98,5 @@ onUnmounted(() => { alive = false; });
 .distribution-amount { @include type-style('label-strong'); font-variant-numeric: tabular-nums; }
 .distribution-percent { min-width: 48px; text-align: right; @include type-style('caption'); color: $text-secondary-light; }
 .distribution-caption-dark { color: $text-secondary-dark; }
-.distribution-error { flex-direction: row; align-items: center; gap: $space-inline; }
 .distribution-toggle { align-self: center; }
 </style>
