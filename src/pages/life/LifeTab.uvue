@@ -5,7 +5,6 @@ import TabPage from '../../components/TabPage.uvue'
 import { useTabBarScroll } from '../../services/tab-bar-scroll.ts'
 import { buttonLabelClasses } from '../../services/button-label.ts'
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
-import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import { lifeCatalogNeedsRefresh, lifeCatalogRevision } from '../../services/life-catalog-cache.ts';
 import AppIcon from '../../components/AppIcon.uvue'
 // #ifndef MP-WEIXIN
@@ -354,7 +353,6 @@ async function save() {
       @refresherrefresh="refresh"
     >
       <view class="life-content ui-page-inset ui-tab-page-inset" :style="tabContentStyle()">
-        <LoadingIndicator v-if="catalogLoading && catalogLoaded && !refreshing" floating label="正在更新功能目录" />
         <view v-if="catalogLoading && !catalogLoaded && !refreshing" class="life-state ui-px-sm ui-py-card"
           ><ContentSkeleton variant="grid" label="正在加载功能目录" /></view
         >

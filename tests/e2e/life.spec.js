@@ -470,32 +470,39 @@ test("离页后的目录结果不能覆盖再次进入的新结果", async ({ pa
 });
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
-  test(`目录过期后台更新不插入骨架、不禁用入口、不挤动布局 ${width} ${theme}`, async ({ page }, info) => {
+  test(`目录过期后台更新保持静默、不禁用入口、不挤动布局 ${width} ${theme}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
     const start = new Date('2026-10-05T04:00:00Z');
     await page.clock.install({ time: start });
     let release, hold = false;
     const gate = new Promise(resolve => { release = resolve; });
-    await setup(page, { intercept: async (route, path) => {
-      if (hold && path === '/api/quick-nav/candidates') await gate;
-      return false;
+    const state = await setup(page, { intercept: async (route, path) => {
+      if (!hold || path !== '/api/quick-nav/candidates') return false;
+      await gate;
+      await route.fulfill({ json: { code: 0, data: entries.filter(item => item.menuId !== 'admin') } });
+      return true;
     } });
     const button = page.getByRole('button', { name: '运动', exact: true });
     await expect(button).toBeEnabled();
     const before = await button.boundingBox();
     await page.locator('uni-tabbar').getByText('我', { exact: true }).click();
     await expect(page).toHaveURL(/pages\/profile\/index/);
+    const previousCalls = state.catalogCalls;
+    const admin = page.getByRole('button', { name: '权限菜单', exact: true });
     hold = true;
     await page.clock.setFixedTime(new Date(start.getTime() + 61 * 60 * 1000));
     try {
       await page.locator('uni-tabbar').getByText('全部', { exact: true }).click();
-      await expect(page.getByRole('status', { name: '正在更新功能目录' })).toBeVisible();
+      await expect.poll(() => state.catalogCalls).toBe(previousCalls + 1);
+      await expect(admin).toHaveCount(1);
+      await expect(page.getByRole('status', { name: '正在更新功能目录' })).toHaveCount(0);
       await expect(page.locator('.life-page .content-skeleton')).toHaveCount(0);
       await expect(button).toBeEnabled();
       expect(await button.boundingBox()).toEqual(before);
       await page.screenshot({ path: info.outputPath('background.png'), fullPage: true });
       release();
+      await expect(admin).toHaveCount(0);
       await expect(page.getByRole('status', { name: '正在更新功能目录' })).toHaveCount(0);
       expect(await button.boundingBox()).toEqual(before);
     } finally { release(); await page.unrouteAll({ behavior: 'ignoreErrors' }); }
