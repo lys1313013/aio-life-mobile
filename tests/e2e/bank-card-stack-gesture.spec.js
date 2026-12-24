@@ -141,8 +141,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     expect(samples[2] - samples[1]).toBeCloseTo(35, 0);
     await touch(cdp, 'touchEnd');
     await expect(page.locator('.card-face-dragging')).toHaveCount(0);
-    await page.waitForTimeout(480);
-    expect(await gap(page)).toBeCloseTo(samples[2], 0); // 松手停留，不吸附也不误点展开。
+    // 用完整回弹周期内的逐帧读数排除中途吸附又跳回原位。
+    const stationary = await sampleRebound(page);
+    expect(Math.min(...stationary)).toBeCloseTo(samples[2], 0);
+    expect(Math.max(...stationary)).toBeCloseTo(samples[2], 0);
     await expect(page.locator('.card-stack-expanded')).toHaveCount(0);
     await page.screenshot({ path: `${out}/${width}-${theme}-partial.png`, fullPage: true });
     await startGesture(page, cdp, x, y);
@@ -217,7 +219,7 @@ test('卡包外正常滚动、触摸取消恢复、鼠标直接拖动', async ({
   expect(await gap(page)).toBeCloseTo(full, 0);
   await page.getByRole('button', { name: '切换为平铺视图' }).click();
   await page.getByRole('button', { name: '切换为堆叠视图' }).click();
-  await page.waitForTimeout(800); // 避开触摸之后的兼容鼠标事件窗口。
+  // 真鼠标无须等待触摸生成的兼容事件保护期。
   await page.locator('.card-face').first().scrollIntoViewIfNeeded();
   const first = await page.locator('.card-face').first().boundingBox();
   await page.mouse.move(first.x + 80, first.y + 120);
@@ -231,8 +233,11 @@ test('卡包外正常滚动、触摸取消恢复、鼠标直接拖动', async ({
 });
 
 test('回弹中可重新接住，触摸取消与切换视图不残留动画', async ({ page, baseURL }) => {
+  await page.clock.install();
   await prepare(page, baseURL, 390, 'light');
   await waitForMotion(page);
+  // 冻结逻辑时钟，避免跨进程发出下一步手势前，回弹清理计时器已经结束。
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
   const cdp = await page.context().newCDPSession(page);
   const face = await page.locator('.card-face').first().boundingBox();
   const x = face.x + 80, y = face.y + 28;
@@ -240,6 +245,7 @@ test('回弹中可重新接住，触摸取消与切换视图不残留动画', as
   await touch(cdp, 'touchMove', x, y + 300);
   await touch(cdp, 'touchEnd');
   await expect(page.locator('.card-stack-rebounding')).toHaveCount(1);
+  await page.clock.fastForward(48);
   await touch(cdp, 'touchStart', x, y + 140);
   // CDP 返回时触摸事件可能尚未交给页面，先确认回弹已被接住。
   await settled(page);
@@ -248,10 +254,11 @@ test('回弹中可重新接住，触摸取消与切换视图不残留动画', as
   await touch(cdp, 'touchMove', x, y + 80);
   await expect.poll(() => gap(page)).toBeLessThan(caught);
   const held = await gap(page);
-  await page.waitForTimeout(280);
+  await page.clock.fastForward(350); // 跨过回弹和排序的计时器。
   expect(await gap(page)).toBeCloseTo(held, 0);
   await expect(page.locator('.card-order-dragging')).toHaveCount(0);
   await touch(cdp, 'touchMove', x, y + 300);
+  await expect.poll(() => gap(page)).toBeGreaterThan(face.height + spacing.section);
   await touch(cdp, 'touchCancel');
   await expect(page.locator('.card-stack-rebounding')).toHaveCount(1);
   await page.getByRole('button', { name: '切换为平铺视图' }).click();
@@ -259,6 +266,7 @@ test('回弹中可重新接住，触摸取消与切换视图不残留动画', as
   await page.getByRole('button', { name: '切换为堆叠视图' }).click();
   const full = await gap(page);
   expect(full).toBeCloseTo(face.height + 12, 0);
-  await page.waitForTimeout(650);
+  await page.clock.fastForward(650);
   expect(await gap(page)).toBeCloseTo(full, 0);
+  await page.clock.resume();
 });

@@ -18,6 +18,7 @@ import { session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
 import { useImageSource } from '../../services/use-image-source.ts';
 import BankSelector from './components/BankSelector.uvue';
+import { contrastingText } from '../../services/color-contrast.ts';
 import { bankCardColor, cardColors, releaseCardImage, statusMap } from './services/card-display.ts';
 import { fetchBanks, fetchCard, fetchCardCoverTemplates, fetchCardTags, saveCard } from './services/finance.ts';
 
@@ -217,6 +218,7 @@ function setDraft(card: any) {
   closeTemplates();
 }
 const draftBankOption = computed(() => banks.value.find(item => String(item.id) === String(draft.value?.bankId)));
+const draftInk = computed(() => draft.value ? contrastingText(cardColor(draft.value)) : '#ffffff');
 const draftBank = computed(() => draftBankOption.value?.name || draft.value.customBankName || draft.value.bankName || '选择银行');
 function selectDraftBank(value: { bankId: string | null; customBankName: string | null }) {
   draft.value.bankId = value.bankId;
@@ -329,9 +331,9 @@ async function save() {
             <view class="draft-face" :class="{ 'card-face-image': !!coverPreview }" :style="{ backgroundColor: cardColor(draft) }">
               <view v-if="!coverPreview" class="face-orbit" aria-hidden="true" />
               <image v-if="coverPreview" :src="coverPreview" mode="aspectFit" class="draft-cover" @load="imageLoad" @error="imageError" />
-              <text v-if="!coverPreview" class="draft-bank-name">{{ draftBank }}</text>
+              <text v-if="!coverPreview" class="draft-bank-name" :style="{ color: draftInk }">{{ draftBank }}</text>
               <view v-if="!coverPreview" class="draft-chip" aria-hidden="true" />
-              <text v-if="!coverPreview" class="draft-card-type">{{ draftType }}</text>
+              <text v-if="!coverPreview" class="draft-card-type" :style="{ color: draftInk }">{{ draftType }}</text>
               <ImagePlaceholder v-if="previewLoading" loading label="正在加载卡面" />
             </view>
           </view>

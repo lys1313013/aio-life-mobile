@@ -2,9 +2,6 @@
   "bank-card-balance.spec.js": {
     "fixedWait": 4
   },
-  "bank-card-stack-gesture.spec.js": {
-    "fixedWait": 4
-  },
   "dashboard.spec.js": {
     "fixedWait": 1,
     "networkIdle": 1

@@ -92,18 +92,21 @@ test('只有信用卡时直接展示，空储蓄卡可切换且新增沿用当�
   await expect(editor.locator('[aria-label="类型"]')).toContainText('储蓄卡');
 });
 
-for (const input of ['mouse', 'touch']) for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
+for (const input of ['mouse', 'touch']) for (const width of [390, 744, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`不同高度卡包双向滑动及取消不裁切底部 ${input} ${width} ${theme}`, async ({ page, apiMock }) => {
-    await page.setViewportSize({ width, height: 1000 });
+    // 小平板竖屏，储蓄卡收紧到最小露出高度，信用卡保持较宽间隔。
+    const compactPad = width === 744;
+    const debitCount = compactPad ? 9 : 2;
+    await page.setViewportSize({ width, height: compactPad ? 1133 : 1000 });
     await page.emulateMedia({ colorScheme: theme });
-    await page.addInitScript(() => {
+    await page.addInitScript(peek => {
       localStorage.setItem('aio-life-mobile.access-token.v1', 'card-swipe-fixture');
       localStorage.setItem('bank-card-view-mode', 'stack');
-      localStorage.setItem('bank-card-stack-height-debit', JSON.stringify({ type: 'number', data: 60 }));
+      localStorage.setItem('bank-card-stack-height-debit', JSON.stringify({ type: 'number', data: peek }));
       localStorage.setItem('bank-card-stack-height-credit', JSON.stringify({ type: 'number', data: 100 }));
-    });
+    }, compactPad ? 50 : 60);
     const cards = ['debit', 'credit'].flatMap((cardType, typeIndex) =>
-      Array.from({ length: typeIndex ? 5 : 2 }, (_, i) => ({
+      Array.from({ length: typeIndex ? 5 : debitCount }, (_, i) => ({
         ...card, id: `${typeIndex + 1}${i}`, cardType, sortOrder: i,
         coverFileIds: [swipeCover(cardType)],
         cardName: `模拟${cardType}卡 ${i + 1}`, coverColor: typeIndex ? '#38605c' : '#334766',
@@ -123,7 +126,7 @@ for (const input of ['mouse', 'touch']) for (const width of [390, 768, 1440]) fo
       }])),
     });
     await page.goto('/#/pages/finance/cards');
-    await expect(page.locator('.card')).toHaveCount(2);
+    await expect(page.locator('.card')).toHaveCount(debitCount);
     await expect(page.locator('.card-face[aria-busy="true"]')).toHaveCount(0);
     await waitForMotion(page);
     const cdp = input === 'touch' ? await page.context().newCDPSession(page) : null;
@@ -145,8 +148,25 @@ for (const input of ['mouse', 'touch']) for (const width of [390, 768, 1440]) fo
       const box = await viewport.boundingBox();
       const x = box.x + box.width * (direction < 0 ? 0.8 : 0.2), y = box.y + 24;
       await press(x, y);
-      await move(x + direction * box.width * 0.5, y);
+      await move(x + direction * box.width * (compactPad ? 0.33 : 0.5), y);
       await expect(page.locator('.card-layer')).toHaveCount(2);
+      // 宽屏下，卡包两侧移进留白的部分也必须实际可见，不能在原来的限宽处截断。
+      const edges = await viewport.evaluate(node => {
+        const bounds = node.getBoundingClientRect();
+        const faces = [...node.querySelectorAll('.card-layer')].map(layer => layer.querySelector('.card-face'));
+        const left = faces[0].getBoundingClientRect(), right = faces[1].getBoundingClientRect();
+        const x1 = Math.max(0, left.left) + 2, x2 = Math.min(innerWidth, right.right) - 2;
+        return {
+          left: faces[0].contains(document.elementFromPoint(x1, left.top + 30)),
+          right: faces[1].contains(document.elementFromPoint(x2, right.top + 30)),
+          beyond: x1 < bounds.left && x2 > bounds.right,
+          complete: left.left >= 0 && right.right <= innerWidth,
+        };
+      });
+      expect(edges.left).toBe(true);
+      expect(edges.right).toBe(true);
+      if (width >= 744) expect(edges.beyond).toBe(true);
+      if (width >= 1440) expect(edges.complete).toBe(true);
       // 实际卡面边界必须落在裁切容器内；同时命中底部，避免只测布局却漏掉绘制裁切。
       const bottoms = await viewport.evaluate(node => {
         const bounds = node.getBoundingClientRect();
