@@ -6,7 +6,7 @@
   width: 100%;
   min-width: 0;
   flex-grow: 1;
-  /* #ifdef APP-ANDROID */
+  /* #ifdef APP */
   // 让原生滚动区沿横轴测量内容，避免内部轨道按纵向布局被拉到视口宽度。
   flex-direction: row;
   /* #endif */

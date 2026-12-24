@@ -493,7 +493,8 @@ function back() {
 }
 .tool-list-dark { background-color: $theme-surface-dark; }
 .tool-divider { border-top: $space-hairline solid rgba($theme-text-secondary-light, .13); }
-.tool-item-dark { border-color: rgba($theme-text-secondary-dark, .14); }
+.tool-item { background-color: $theme-surface-light; }
+.tool-item-dark { background-color: $theme-surface-dark; border-color: rgba($theme-text-secondary-dark, .14); }
 @media (min-width: 768px) {
   .tool-list {
     @include grid-columns(2);
@@ -502,8 +503,7 @@ function back() {
     gap: $space-inline;
     /* #endif */
   }
-  .tool-item { border-top: 0; background-color: $theme-surface-light; border-radius: 14px; }
-  .tool-item-dark { background-color: $theme-surface-dark; }
+  .tool-item { border-top: 0; border-radius: 14px; }
 }
 .tool-icon { background-color: rgba($theme-text-secondary-light, .08); }
 .tool-icon-dark { background-color: rgba($theme-text-secondary-dark, .12); }

@@ -4,7 +4,7 @@ import ModalMotion from "../../components/ModalMotion.uvue";
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import { pageDataSignature } from '../../services/page-refresh-state.ts';
 import { usePageRefresh } from '../../services/page-refresh.ts'
-import { appButtonTextColor } from '../../services/app-layout.ts'
+import { appButtonTextColor, appTextColor } from '../../services/app-layout.ts'
 import { buttonLabelClasses } from '../../services/button-label.ts'
 import { computed, ref, watch } from 'vue';
 import { onShow, onUnload } from '@dcloudio/uni-app';
@@ -303,7 +303,7 @@ function preview(url) {
         :error="error"
         @retry="phase === 'hidden1' || phase === 'hidden2' ? calculate() : load()"
       >
-        <view v-if="phase === 'home'" class="test-intro ui-card" :class="themeClass('test-intro')"><text class="cbti-muted" :class="themeClass('cbti-muted')">PROGRAMMER BEHAVIOR TEST</text><text class="cbti-title">CBTI</text><text class="cbti-title">程序员行为类型测试</text><text class="cbti-muted" :class="themeClass('cbti-muted')">你是 SUDO 还是 NULL？是 996 还是 404？</text><text class="cbti-muted" :class="themeClass('cbti-muted')">30 道题，测出你的编程人格</text></view>
+        <view v-if="phase === 'home'" class="test-intro ui-card" :class="themeClass('test-intro')"><text class="cbti-muted" :class="themeClass('cbti-muted')">PROGRAMMER BEHAVIOR TEST</text><text class="cbti-title" :style="appTextColor()">CBTI</text><text class="cbti-title" :style="appTextColor()">程序员行为类型测试</text><text class="cbti-muted" :class="themeClass('cbti-muted')">你是 SUDO 还是 NULL？是 996 还是 404？</text><text class="cbti-muted" :class="themeClass('cbti-muted')">30 道题，测出你的编程人格</text></view>
         <view class="cbti-actions ui-toolbar"
           ><MobileButton
             v-if="phase === 'home'"
@@ -331,7 +331,7 @@ function preview(url) {
           ><text class="cbti-muted" :class="themeClass('cbti-muted')"
             >{{ index + 1 }} / {{ questions.length }} · 已答
             {{ Object.keys(answers).length }} 题</text
-          ><text class="cbti-section-title">{{ current.text }}</text
+          ><text class="cbti-section-title" :style="appTextColor()">{{ current.text }}</text
           ><view class="cbti-options ui-gap-sm"
             ><MobileButton
               v-for="option in current.options"
@@ -363,7 +363,7 @@ function preview(url) {
           v-if="phase === 'hidden1' || phase === 'hidden2'"
           class="cbti-card ui-card"
           :class="themeClass('cbti-card')"
-          ><text class="cbti-title">{{
+          ><text class="cbti-title" :style="appTextColor()">{{
             data.hiddenQuestions[phase === 'hidden1' ? 0 : 1]?.text
           }}</text
           ><view class="cbti-options ui-gap-sm"
@@ -380,28 +380,28 @@ function preview(url) {
             :src="publicImageUrl(result.personality.imageUrl)"
             class="cbti-image"
             mode="aspectFit"
-            @click="preview(result.personality.imageUrl)" /><text class="cbti-title"
+            @click="preview(result.personality.imageUrl)" /><text class="cbti-title" :style="appTextColor()"
             >{{ result.personality.code }} · {{ result.personality.name }}</text
-          ><text class="ui-type-body">{{ result.personality.motto }}</text
-          ><text class="ui-type-body">匹配度 {{ result.similarity }}%</text
-          ><text class="cbti-content">{{ result.personality.description }}</text
-          ><text class="cbti-content">{{
+          ><text class="ui-type-body" :style="appTextColor()">{{ result.personality.motto }}</text
+          ><text class="ui-type-body" :style="appTextColor()">匹配度 {{ result.similarity }}%</text
+          ><text class="cbti-content" :style="appTextColor()">{{ result.personality.description }}</text
+          ><text class="cbti-content" :style="appTextColor()">{{
             '优势：' + (result.personality.strengths || []).join('、')
           }}</text
-          ><text class="cbti-content">{{
+          ><text class="cbti-content" :style="appTextColor()">{{
             '弱点：' + (result.personality.weaknesses || []).join('、')
           }}</text
-          ><text class="cbti-content">{{ result.personality.techStack }}</text
-          ><text class="cbti-content">{{ result.personality.spirit }}</text
+          ><text class="cbti-content" :style="appTextColor()">{{ result.personality.techStack }}</text
+          ><text class="cbti-content" :style="appTextColor()">{{ result.personality.spirit }}</text
           ><view v-for="dimension in result.dimensions" :key="dimension.code" class="cbti-dimension ui-gap-sm"
-            ><text class="ui-type-body"
+            ><text class="ui-type-body" :style="appTextColor()"
               >{{ dimension.modelName }} · {{ dimension.name }} · {{ dimension.percentage }}%</text
             ><view class="cbti-bar"
               ><view
                 class="cbti-bar-value"
                 :style="{ width: Math.min(100, Math.max(0, dimension.percentage)) + '%' }" /></view
             ><text class="cbti-muted" :class="themeClass('cbti-muted')">{{ dimension.levelDesc || dimension.level }}</text></view
-          ><text class="ui-type-body" v-for="match in result.matchDetails || []" :key="match.code"
+          ><text class="ui-type-body" :style="appTextColor()" v-for="match in result.matchDetails || []" :key="match.code"
             >{{ match.name }} · {{ match.similarity }}%</text
           ><view class="cbti-actions ui-row"
             ><MobileButton label="复制分享" icon="ant-design:export-outlined" variant="quiet" @click="copy" /><MobileButton
@@ -412,7 +412,7 @@ function preview(url) {
         /></view>
         <template v-if="phase === 'home'"
           ><view class="cbti-card ui-card" :class="themeClass('cbti-card')"
-            ><text class="cbti-section-title">人格类型</text
+            ><text class="cbti-section-title" :style="appTextColor()">人格类型</text
             ><view class="cbti-actions ui-row"
               ><MobileButton
                 v-for="personality in personalities"
@@ -420,13 +420,13 @@ function preview(url) {
                 :label="personality.code + ' · ' + personality.name"
                 variant="quiet"
                 @click="selectedType = personality" /></view></view
-          ><text v-if="histories.length" class="cbti-history-title ui-section">历史记录</text><PageState :empty="!histories.length" empty-text="暂无测试记录"
+          ><text v-if="histories.length" class="cbti-history-title ui-section" :style="appTextColor()">历史记录</text><PageState :empty="!histories.length" empty-text="暂无测试记录"
             ><view
               v-for="row in histories"
               :key="row.id"
               class="cbti-card ui-card"
               :class="themeClass('cbti-card')"
-              ><text class="cbti-record-title">{{ row.personalityCode }} · {{ row.name }}</text><text class="cbti-muted" :class="themeClass('cbti-muted')">{{ row.createTime }}</text
+              ><text class="cbti-record-title" :style="appTextColor()">{{ row.personalityCode }} · {{ row.name }}</text><text class="cbti-muted" :class="themeClass('cbti-muted')">{{ row.createTime }}</text
               ><view class="cbti-actions ui-row"
                 ><MobileButton
                   label="查看历史"
@@ -448,18 +448,18 @@ function preview(url) {
         class="cbti-image"
         mode="aspectFit"
         @click="preview(selectedType.imageUrl)"
-      /><text class="cbti-section-title ui-mb-section ui-mt-section">{{ selectedType.code }} · {{ selectedType.name }}</text
-      ><text class="ui-type-body">{{ selectedType.motto }}</text
-      ><text class="cbti-content ui-mb-section ui-mt-section">{{ selectedType.description }}</text
-      ><text class="ui-type-body">{{ '优势：' + (selectedType.strengths || []).join('、') }}</text
-      ><text class="ui-type-body">{{ '弱点：' + (selectedType.weaknesses || []).join('、') }}</text
-      ><text class="ui-type-body">{{ selectedType.techStack }}</text
-      ><text class="ui-type-body">{{ selectedType.spirit }}</text
+      /><text class="cbti-section-title ui-mb-section ui-mt-section" :style="appTextColor()">{{ selectedType.code }} · {{ selectedType.name }}</text
+      ><text class="ui-type-body" :style="appTextColor()">{{ selectedType.motto }}</text
+      ><text class="cbti-content ui-mb-section ui-mt-section" :style="appTextColor()">{{ selectedType.description }}</text
+      ><text class="ui-type-body" :style="appTextColor()">{{ '优势：' + (selectedType.strengths || []).join('、') }}</text
+      ><text class="ui-type-body" :style="appTextColor()">{{ '弱点：' + (selectedType.weaknesses || []).join('、') }}</text
+      ><text class="ui-type-body" :style="appTextColor()">{{ selectedType.techStack }}</text
+      ><text class="ui-type-body" :style="appTextColor()">{{ selectedType.spirit }}</text
       ><view
         v-for="(dimension, i) in data.dimensionDefs"
         :key="dimension.code"
         class="cbti-dimension ui-section ui-gap-sm"
-        ><text class="ui-type-body"
+        ><text class="ui-type-body" :style="appTextColor()"
           >{{ dimension.modelName }} · {{ dimension.name }} ·
           {{ levels[selectedType.vector?.[i] || 0] }}</text
         ><text class="cbti-muted" :class="themeClass('cbti-muted')">{{
@@ -478,7 +478,7 @@ function preview(url) {
         icon="ant-design:plus-outlined"
         @click="edit()" /><text v-if="editorError" class="cbti-error ui-mb-section ui-mt-section ui-type-body">{{ editorError }}</text
       ><view v-for="row in adminShown" :key="row.id" class="cbti-admin-row ui-py-card"
-        ><text class="ui-type-body">{{ row.code }} · {{ row.name }}</text
+        ><text class="ui-type-body" :style="appTextColor()">{{ row.code }} · {{ row.name }}</text
         ><view class="cbti-actions ui-toolbar"
           ><MobileButton
             label="编辑人格"

@@ -192,7 +192,7 @@ async function removeSelected(row) {
               :color="row.iconColor || undefined"
               :size="20"
           /></view>
-          <button hover-class="none" :style="appTextColor()"
+          <button hover-class="none"
             role="button"
             class="menu-main ui-type-body"
             :aria-label="'编辑' + row.title"
@@ -202,7 +202,7 @@ async function removeSelected(row) {
           >
             <view class="menu-heading"
               ><text
-                class="menu-title"
+                class="menu-title" :style="appTextColor()"
                 :class="{ 'menu-title-child': row.depth > 0 }"
                 >{{ row.title }}</text
               ><text v-if="hasChildren(row)" class="menu-count">{{
@@ -260,10 +260,10 @@ async function removeSelected(row) {
       :content-key="selectedId + ':' + error"
       @close="selectedId = ''"
     >
-      <text class="menu-detail-title">{{ selected.title }}</text>
+      <text :style="appTextColor()" class="menu-detail-title">{{ selected.title }}</text>
       <view v-for="item in details" :key="item[0]" class="menu-detail-row"
         ><text class="menu-detail-label">{{ item[0] }}</text
-        ><text class="menu-detail-value">{{ item[1] }}</text></view
+        ><text :style="appTextColor()" class="menu-detail-value">{{ item[1] }}</text></view
       >
       <view v-for="item in [{ bit: 1, label: 'Web 展示' }, { bit: 2, label: '手机端展示' }]" :key="item.bit" class="menu-detail-row">
         <text class="menu-detail-label">{{ item.label }}</text>
