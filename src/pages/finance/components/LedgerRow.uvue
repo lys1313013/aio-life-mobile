@@ -139,7 +139,7 @@ function finishSlide() {
           </view>
           <view v-else class="ledger-copy">
             <view class="ledger-heading">
-              <text class="ledger-summary">{{ summary }}</text>
+              <text class="ledger-summary" :class="themeClass('ink')">{{ summary }}</text>
               <text class="ledger-money ledger-money-income">{{ amount }}</text>
             </view>
             <view class="ledger-meta">

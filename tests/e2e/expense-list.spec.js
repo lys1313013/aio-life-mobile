@@ -197,8 +197,8 @@ const ok = data => ({ json: { code: 0, message: null, data } });
 const fail = message => ({ json: { code: 1, message, data: null } });
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 
-async function openDeviceEntry(page, apiMock, handlers, create = false) {
-  const row = { id: '701', expenseTime: '2026-12-01 12:00:00', expenseTypeId: '81', payTypeId: '82', expenseDesc: '模拟采购', bookkeepingAmount: 700 };
+async function openExpenseEntry(page, apiMock, handlers, create = false, tags = []) {
+  const row = { id: '701', expenseTime: '2026-12-01 12:00:00', expenseTypeId: '81', payTypeId: '82', expenseDesc: '模拟采购', bookkeepingAmount: 700, tags };
   const dictionaries = {
     exp_type: [{ id: '81', dictLabel: '采购' }], pay_type: [{ id: '82', dictLabel: '银行卡' }],
     device_type: [
@@ -226,8 +226,50 @@ async function openDeviceEntry(page, apiMock, handlers, create = false) {
   return page.getByRole('region', { name: create ? '新增支出' : '编辑支出', exact: true });
 }
 
+test('支出直接移除标签，取消保留原选择，保存可移除单个和最后一个标签', async ({ page, apiMock }, info) => {
+  const tags = [
+    { id: '9007199254741093', name: '出差', icon: 'lucide:tag', color: '#236ddd', isEnabled: 1 },
+    { id: '9007199254741094', name: '模拟已停用的长名称采购报销标签', icon: null, color: null, isEnabled: 0 },
+  ];
+  const writes = [];
+  const entry = await openExpenseEntry(page, apiMock, {
+    'PUT /api/expense': request => {
+      writes.push(request.postDataJSON());
+      return ok(true);
+    },
+  }, false, tags);
+  const edit = page.getByRole('button', { name: /^编辑支出：/ });
+  const first = button(entry, '移除标签：' + tags[0].name);
+  const second = button(entry, '移除标签：' + tags[1].name);
+  await expect(second).toBeVisible();
+  await waitForMotion(page);
+  await page.screenshot({ path: info.outputPath('expense-tag-removal.png') });
+  await second.tap();
+  await expect(second).toHaveCount(0);
+  await expect(first).toBeVisible();
+  await button(entry, '取消').click();
+  await expect(edit).toContainText(tags[1].name);
+  expect(writes).toEqual([]);
+
+  await edit.click();
+  await second.tap();
+  await button(entry, '保存').click();
+  await expect(edit).toContainText(tags[0].name);
+  await expect(edit).not.toContainText(tags[1].name);
+  expect(writes).toEqual([{ id: '701', tagIds: [tags[0].id] }]);
+
+  await edit.click();
+  await first.tap();
+  await expect(first).toHaveCount(0);
+  await expect(button(entry, '选择标签')).toBeEnabled();
+  await button(entry, '保存').click();
+  await expect(edit).toBeVisible();
+  await expect(edit).not.toContainText(tags[0].name);
+  expect(writes).toEqual([{ id: '701', tagIds: [tags[0].id] }, { id: '701', tagIds: [] }]);
+});
+
 async function openDevice(page, apiMock, handlers, create = false) {
-  const entry = await openDeviceEntry(page, apiMock, handlers, create);
+  const entry = await openExpenseEntry(page, apiMock, handlers, create);
   await button(entry, '关联设备').click();
   return { entry, device: page.getByRole('dialog', { name: '关联设备', exact: true }) };
 }
@@ -261,7 +303,7 @@ test('支出编辑和关联设备列表共享原图，缺图和加载失败才�
   let release, details = 0, downloads = 0;
   const gate = new Promise(resolve => { release = resolve; });
   try {
-    const entry = await openDeviceEntry(page, apiMock, {
+    const entry = await openExpenseEntry(page, apiMock, {
       'GET /api/expense/query': ok({ items: [row], total: 1, totalAmount: '700.00' }),
       'GET /api/expense/701/device': () => { details++; return ok({ device: tablet, defaults: {} }); },
       'GET /api/device/query': ok({ items, total: items.length }),

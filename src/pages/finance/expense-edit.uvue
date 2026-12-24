@@ -32,6 +32,10 @@ const types = ref<any[]>([]), payments = ref<any[]>([])
 const loading = ref(false), loadError = ref(''), formError = ref('')
 const saving = ref(false), deleting = ref(false), deviceOpen = ref(false)
 const choosingTags = ref(false)
+function removeTag(tagId: string) {
+  if (!draft.value || busy.value) return
+  draft.value.tags = draft.value.tags.filter((tag: Tag) => tag.id !== tagId)
+}
 function manageTags() {
   openRecordEditor(managerRoute, {
     saved({ tag, created, removed }: { tag: Tag; created: boolean; removed: boolean }) {
@@ -220,7 +224,7 @@ async function remove() {
       <FormField label="标签">
         <view class="ui-row">
           <view class="tag-selection">
-            <ExpenseTagChips v-if="draft.tags.length" :tags="draft.tags" />
+            <ExpenseTagChips v-if="draft.tags.length" :tags="draft.tags" removable :disabled="busy" @remove="removeTag" />
           </view>
           <MobileButton label="选择标签" icon="lucide:plus" variant="ghost" :disabled="busy" @click="choosingTags = true" />
           <MobileButton label="管理标签" icon="lucide:settings" variant="ghost" :disabled="busy" @click="manageTags" />

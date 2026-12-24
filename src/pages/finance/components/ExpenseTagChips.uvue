@@ -3,14 +3,24 @@ import type { ExpenseTagVO } from '../../../services/api-payload.ts'
 import { localIcon } from '../../../services/icons/catalog.ts'
 import { themeClass } from '../../../services/theme.ts'
 import AppIcon from '../../../components/AppIcon.uvue'
-defineProps<{ tags: Pick<ExpenseTagVO, 'id' | 'name' | 'icon' | 'color'>[]; compact?: boolean }>()
+import MobileButton from '../../../components/MobileButton.uvue'
+defineProps<{
+  tags: Pick<ExpenseTagVO, 'id' | 'name' | 'icon' | 'color'>[]
+  compact?: boolean
+  removable?: boolean
+  disabled?: boolean
+}>()
+defineEmits(['remove'])
 </script>
 
 <template>
   <view class="chips">
-    <view v-for="tag in (compact ? tags.slice(0, 2) : tags)" :key="tag.id" class="chip" :class="themeClass('chip')">
+    <view v-for="tag in (compact ? tags.slice(0, 2) : tags)" :key="tag.id" class="chip"
+      :class="[themeClass('chip'), { 'chip-removable': removable }]">
       <AppIcon :name="tag.icon && localIcon(tag.icon) ? tag.icon : 'lucide:tag'" :size="14" :color="tag.color || undefined" />
       <text class="chip-label" :class="themeClass('chip-label')" :max-lines="1">{{ tag.name }}</text>
+      <MobileButton v-if="removable" :label="'移除标签：' + tag.name" icon="lucide:x" variant="ghost"
+        :disabled="disabled" @click="$emit('remove', tag.id)" />
     </view>
     <text v-if="compact && tags.length > 2" class="chip-label" :class="themeClass('chip-label')">+{{ tags.length - 2 }}</text>
   </view>
@@ -24,6 +34,7 @@ defineProps<{ tags: Pick<ExpenseTagVO, 'id' | 'name' | 'icon' | 'color'>[]; comp
 .chips { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: $space-detail; }
 .chip { display: flex; flex-direction: row; align-items: center; gap: $space-detail; max-width: 100%; padding: $space-micro $space-fieldLabel; border-radius: $space-inline; background-color: rgba(118,130,150,.1); }
 .chip-dark { background-color: rgba(150,160,175,.16); }
+.chip-removable { box-sizing: border-box; padding: 0 0 0 $space-inline; border-radius: $space-controlMin; }
 .chip-label { @include type-style('caption'); color: $text-secondary-light; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip-label-dark { color: $text-secondary-dark; }
 </style>
