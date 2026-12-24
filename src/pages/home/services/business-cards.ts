@@ -1,4 +1,4 @@
-import { goalDisplayStatus, goalProgressPercent, refreshGoalRows } from '../../../services/goal-progress.ts'
+import { goalDisplayStatus, goalProgressPercent, refreshGoalRows, cycleSummary } from '../../../services/goal-progress.ts'
 // 首页仅依赖轻量接口与展示规则，不同步引用业务分包。
 export const businessCards = [
   { key: 'goal', title: '目标', cardKey: 'section.goal', route: '/pages/tasks/goals', endpoint: '/goals', pinned: true },
@@ -93,7 +93,7 @@ export function cardCaption(card, item) {
   }
   const statuses = card.key === 'goal' ? { in_progress: '进行中', completed: '已完成', on_hold: '已搁置', shelved: '已搁置', paused: '已搁置', not_started: '未开始' } : card.key === 'read' ? { in_progress: '在读', not_started: '想读' } : { in_progress: '在看', not_started: '想看' }
   const parts = [statuses[item.status] || item.status || '']
-  if (card.key === 'goal') return item.progressError || statuses[goalDisplayStatus(item)] || item.status
+  if (card.key === 'goal') return item.progressError || (item.cycleRule && cycleSummary(item)) || statuses[goalDisplayStatus(item)] || item.status
   if (item.totalProgress > 0) parts.push((item.currentProgress || 0) + ' / ' + item.totalProgress)
   else if (item.currentProgress > 0) parts.push(String(item.currentProgress))
   return parts.filter(Boolean).join(' · ')

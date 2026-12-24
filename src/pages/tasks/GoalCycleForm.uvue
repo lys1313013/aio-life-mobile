@@ -1,0 +1,74 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import CategoryField from '../../components/CategoryField.uvue'
+import FormField from '../../components/FormField.uvue'
+import MobileButton from '../../components/MobileButton.uvue'
+import type { GoalConditionReq, GoalCycleReq, StatisticMeasureReq } from '../../services/api-payload.ts'
+import { themeClass } from '../../services/theme.ts'
+import GoalMeasure from './GoalMeasure.uvue'
+import { measureUnit, modes, newMeasure } from './services/goal-cycle.ts'
+import { useGoalStatistics } from './services/goal-statistics.ts'
+
+const props = defineProps<{ rule: GoalCycleReq; automatic: boolean; target: string | number }>()
+const emit = defineEmits<{ mode: [value: string]; 'update:target': [value: string] }>()
+const { views } = useGoalStatistics()
+const count = computed(() => props.rule.conditions.length)
+// 一组条件各自保存数据源草稿，删除前面的条件时不能复用另一项的编辑状态。
+const keys = new WeakMap<GoalConditionReq, number>()
+let nextKey = 0
+const conditions = computed(() => props.rule.conditions.map(item => {
+  if (!keys.has(item)) keys.set(item, ++nextKey)
+  return { item, key: keys.get(item)! }
+}))
+const combinations = computed(() => props.rule.conditions.map((_, i) => ({
+  id: String(i + 1),
+  name: i + 1 === count.value ? '全部满足' : i === 0 ? '任意满足一项' : '至少 ' + (i + 1) + ' 项',
+})))
+function add() {
+  if (props.rule.required === count.value) props.rule.required++
+  props.rule.conditions.push({ measure: newMeasure(), value: 1 })
+}
+function remove(index: number) {
+  props.rule.conditions.splice(index, 1)
+  props.rule.required = Math.min(props.rule.required, count.value)
+}
+function requirement(measure?: StatisticMeasureReq | null) {
+  const label = props.rule.mode === 'total' ? '本期至少' : '每天至少'
+  const unit = measureUnit(views.value, measure)
+  return unit ? label + '（' + unit + '）' : label
+}
+</script>
+<template>
+  <view class="ui-field-row">
+    <CategoryField label="达标要求" compact stretch :options="modes" :model-value="rule.mode" @update:model-value="emit('mode', $event)" />
+    <FormField v-if="rule.mode !== 'total'" :label="rule.mode === 'days' ? '本期达标天数' : '本期达标比例（%）'"
+      required compact stretch :input-type="rule.mode === 'days' ? 'number' : 'digit'"
+      :model-value="String(target)" @update:model-value="emit('update:target', $event)" />
+    <FormField v-else-if="!automatic" label="本期至少" required compact stretch input-type="digit"
+      :model-value="String(rule.conditions[0].value)" @update:model-value="rule.conditions[0].value = $event" />
+    <CategoryField v-else-if="count > 1" compact stretch label="组合方式" :options="combinations"
+      :model-value="String(rule.required)" @update:model-value="rule.required = Number($event)" />
+  </view>
+  <CategoryField v-if="rule.mode !== 'total' && count > 1" label="组合方式" :options="combinations"
+    :model-value="String(rule.required)" @update:model-value="rule.required = Number($event)" />
+  <view v-for="(block, index) in conditions" :key="block.key">
+    <view v-if="count > 1" class="condition-head ui-row" :class="themeClass('condition-head')">
+      <text class="goal-heading" :class="themeClass('goal-heading')">条件 {{ index + 1 }}</text>
+      <MobileButton :label="'移除条件 ' + (index + 1)" icon="lucide:x" variant="ghost" @click="remove(index)" />
+    </view>
+    <GoalMeasure v-if="automatic && block.item.measure && views.length" v-model:measure="block.item.measure" />
+    <view v-if="automatic || rule.mode !== 'total'" class="ui-toolbar">
+      <FormField :label="requirement(block.item.measure)" required compact stretch input-type="digit"
+        :model-value="String(block.item.value)" @update:model-value="block.item.value = $event" />
+      <MobileButton v-if="automatic && index === count - 1 && count < 10 && views.length" variant="quiet" label="添加条件" @click="add" />
+    </view>
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use './goal-styles' as *;
+.condition-head { align-items: center; justify-content: space-between; border-top: $space-hairline solid $theme-skeleton-light; }
+.condition-head-dark { border-top-color: $theme-skeleton-dark; }
+</style>

@@ -3,9 +3,21 @@ import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
 import RecordEditPage from '../../components/RecordEditPage.uvue';
 import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
 import { request } from '../../services/api.ts';
-import { refreshGoalRows } from '../../services/goal-progress.ts';
+import GoalCycleForm from './GoalCycleForm.uvue';
+import GoalPeriod from './GoalPeriod.uvue';
+import GoalMeasure from './GoalMeasure.uvue';
+import GoalQuery from './GoalQuery.uvue';
+import GoalDates from './GoalDates.uvue';
+import GoalSchedule from './GoalSchedule.uvue';
+import type { GoalForm } from './services/goal-editor.ts';
+import { cycleSources, goalDrafts, goalForm, goalSourcePayload, progressSources, targetComparisons } from './services/goal-editor.ts';
+import { provideGoalStatistics } from './services/goal-statistics.ts';
+import type { GoalProgressPreviewVO, GoalVO } from '../../services/api-payload.ts';
+import type { VariableValue } from './services/goal-query-variables.ts';
+import { cycleUnits, measureUnit } from './services/goal-cycle.ts';
+import { refreshGoalRows, cycleSummary } from '../../services/goal-progress.ts';
 import { goalDraft, goalUpdate } from './services/goal-changes.ts';
-import { queryVariables, readVariableValues, variableKind, variableSources, writeVariableValues } from './services/goal-query-variables.ts';
+import { queryVariables, readVariableValues } from './services/goal-query-variables.ts';
 import MobileSwitch from '../../components/MobileSwitch.uvue';
 import { computed, ref, watch } from 'vue';
 import AppIcon from '../../components/AppIcon.uvue';
@@ -19,78 +31,90 @@ import { createRecordScope } from '../../services/records/page-scope.ts';
 import { saveGoal, deleteGoal } from './services/tasks.ts';
 import { session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
-import { dateTime, goalDateRange, goalPayload, goalTypes, statuses, statusLabels, tagsText } from '../../services/records/contracts.ts';
-const form = ref<any>(null), saving = ref(false), formError = ref('');
-let original: ReturnType<typeof goalDraft> = {};
+import { goalPayload, goalTypes, statuses, statusLabels } from '../../services/records/contracts.ts';
+
+const form = ref<GoalForm | null>(null);
+const saving = ref(false), recording = ref(false), formError = ref('');
 const detailsOpen = ref(false);
 const previewing = ref(false), previewText = ref('');
-const variableValues = ref<any>({});
+const variableValues = ref<Record<string, VariableValue>>({});
+const statistics = provideGoalStatistics(() => form.value);
+const { views, loading: viewsLoading, error: viewsError, unavailable } = statistics;
+let original: ReturnType<typeof goalDraft> = {};
+const unit = computed(() => form.value?.progressMode === 'view' ? measureUnit(views.value, form.value.viewMeasure) : '');
+const replacingQuery = computed(() => form.value?.progressMode !== 'graphql' && original.progressMode === 'graphql');
+const previewHint = computed(() => {
+  if (replacingQuery.value) return '保存后会替换原 GraphQL 查询。';
+  if (form.value?.cycleRule) return '按当前规则试算本期进度';
+  return form.value?.progressMode === 'view' ? '按整天统计，含起止日' : '预览不会保存修改';
+});
+const busy = computed(() => saving.value || recording.value || previewing.value);
+let drafts = goalDrafts();
+let revision = 0;
 const variableDefinition = computed(() => {
   try { return { fields: queryVariables(form.value?.progressQuery || ''), error: '' }; }
   catch (error) { return { fields: [], error: error.message }; }
 });
 function resetVariables() {
+  if (!form.value) return;
   try { variableValues.value = readVariableValues(form.value.progressQuery, form.value.progressVariables, form.value.progressVariableBindings); }
   catch (error) { variableValues.value = {}; formError.value = error.message; }
 }
-function sourceLabel(variable) { return variableSources.find(source => source.value === variableValues.value[variable.name]?.source)?.label || ''; }
-function selectSource(variable, label) { variableValues.value[variable.name].source = variableSources.find(source => source.label === label)?.value || 'fixed'; }
 function queryForm() {
-  return { ...form.value, ...(form.value.progressMode === 'graphql' ? writeVariableValues(form.value.progressQuery, variableValues.value) : {}) };
+  if (!form.value) throw Error('目标未加载');
+  return goalSourcePayload(form.value, variableValues.value);
 }
 watch(variableDefinition, ({ fields }) => {
   for (const variable of fields) variableValues.value[variable.name] ??= { source: 'fixed', value: '' };
 });
-watch([form, variableValues], () => { previewText.value = ''; }, { deep: true });
+// 修改输入立即作废旧请求，迟到的成功或失败都不能覆盖新预览。
+watch([form, variableValues], () => {
+  revision++;
+  previewText.value = '';
+  previewing.value = false;
+  formError.value = '';
+}, { deep: true, flush: 'sync' });
 const detailSummary = computed(() => {
   if (!form.value) return '';
   return [form.value.description ? '描述' : '', form.value.tags ? '标签' : ''].filter(Boolean).join('、');
 });
-function clearForm() { source = null; form.value = null; original = {}; }
+function clearForm() {
+  source = null;
+  form.value = null;
+  original = {};
+  drafts = goalDrafts();
+  variableValues.value = {};
+  statistics.reset();
+}
 const scope = createRecordScope(clear => { if (clear) clearForm(); });
 watch(() => session.token, clearForm, { flush: 'sync' });
-function open(item = null, pinned = false) {
+
+function open(item: GoalVO | null = null, pinned = false) {
   if (saving.value) return;
   formError.value = '';
-  previewText.value = '';
   detailsOpen.value = false;
-  form.value = item
-    ? { progressMode: 'manual', progressQuery: '', progressVariables: '{}', progressVariableBindings: '{}', progressValuePath: '', targetOperator: 'gte', ...item, isPinned: item.isPinned === 1 ? 1 : 0, tags: tagsText(item.tags) }
-    : {
-        title: '',
-        isPinned: pinned ? 1 : 0,
-        type: 1,
-        status: 'in_progress',
-        description: '',
-        tags: '',
-        progressMode: 'manual', progressQuery: '', progressVariables: '{}', progressVariableBindings: '{}', progressValuePath: '', targetOperator: 'gte',
-        currentValue: '',
-        targetValue: '',
-        startDate: null,
-        endDate: null,
-      };
+  drafts = goalDrafts();
+  form.value = goalForm(item, pinned);
   resetVariables();
-  if (item) {
-    try { original = goalDraft(queryForm()); }
-    catch (error) { original = goalDraft(form.value); formError.value = error.message; }
-  } else original = {};
+  if (!item) { original = {}; return; }
+  try { original = goalDraft({ ...queryForm(), currentValue: form.value.currentValue }); }
+  catch (error) { original = goalDraft(form.value); formError.value = error.message; }
 }
-function setType(label) {
-  const type = goalTypes.indexOf(label) + 1;
-  form.value.type = type;
-  Object.assign(form.value, goalDateRange(type));
+function chooseProgress(mode: string) {
+  if (!form.value || busy.value) return;
+  formError.value = '';
+  drafts.chooseSource(form.value, mode);
 }
-function setDate(key, date) {
-  form.value[key] = dateTime(date, form.value[key]?.slice(11, 16) || '00:00');
+function toggleCycle(enabled: boolean) {
+  if (!form.value || busy.value || original.cycleRule) return;
+  formError.value = '';
+  drafts.toggleCycle(form.value, enabled);
 }
-function setTime(key, time) {
-  form.value[key] = dateTime(
-    form.value[key]?.slice(0, 10) || new Date().toISOString().slice(0, 10),
-    time,
-  );
+function chooseDate(key: 'startDate' | 'endDate', value: string) {
+  if (form.value) drafts.chooseDate(form.value, key, value);
 }
 async function save() {
-  if (saving.value || previewing.value || !form.value) return;
+  if (busy.value || unavailable.value || !form.value) return;
   let payload;
   try {
     const values = goalPayload(queryForm());
@@ -110,18 +134,28 @@ async function save() {
   } finally { saving.value = false; }
 }
 async function previewQuery() {
-  if (previewing.value) return;
-  previewing.value = true; previewText.value = ''; formError.value = '';
+  if (busy.value || unavailable.value || !form.value) return;
+  const tag = revision;
+  previewing.value = true;
+  previewText.value = '';
+  formError.value = '';
   try {
-    const stamp = JSON.stringify([form.value, variableValues.value]);
-    const result = await scope.wait(request<any>('/goals/progress/preview', 'POST', goalPayload(queryForm(), true)));
-    if (!form.value || JSON.stringify([form.value, variableValues.value]) !== stamp) return;
-    previewText.value = '当前值 ' + result.currentValue + ' · ' + result.progressPercent + '% · ' + (result.achieved ? '已达标' : '未达标');
-  } catch (error) { if (error.name !== 'PageInactiveError') formError.value = error.message; }
-  finally { previewing.value = false; }
+    const payload = goalPayload(queryForm(), true);
+    if (form.value.cycleRule) {
+      const result = await scope.wait(request<GoalVO>('/goals/period/preview', 'POST', payload));
+      if (tag === revision) previewText.value = cycleSummary(result);
+    } else {
+      const result = await scope.wait(request<GoalProgressPreviewVO>('/goals/progress/preview', 'POST', payload));
+      if (tag === revision) previewText.value = '当前值 ' + result.currentValue + ' · ' + result.progressPercent + '% · ' + (result.achieved ? '已达标' : '未达标');
+    }
+  } catch (error) {
+    if (tag === revision && error.name !== 'PageInactiveError') formError.value = error.message;
+  } finally {
+    if (tag === revision) previewing.value = false;
+  }
 }
 async function remove(item) {
-  if (!item?.id || item.id !== form.value?.id || saving.value || previewing.value)
+  if (!item?.id || item.id !== form.value?.id || busy.value)
     throw Error('记录正在更新或已变化，请重试');
   saving.value = true;
   try {
@@ -136,8 +170,8 @@ const loading = ref(false), loadError = ref('');
 let source: ReturnType<typeof takeRecordEditorSource> = null;
 let pinned = false;
 function finish() { leaveRecordEditor('/pages/tasks/goals'); }
-function cancel() { if (!saving.value && !previewing.value) finish(); }
-onBackPress(event => event.from === 'backbutton' && (saving.value || previewing.value));
+function cancel() { if (!saving.value && !recording.value && !previewing.value) finish(); }
+onBackPress(event => event.from === 'backbutton' && (busy.value));
 onLoad(options => {
   id.value = options?.id || '';
   pinned = options?.pinned === '1';
@@ -153,7 +187,7 @@ async function load() {
   if (!id.value || source?.record) { open(source?.record || null, pinned); return; }
   loading.value = true;
   try {
-    const detail = await scope.wait(request<any[]>('/goals').then(rows => rows.find(row => row.id === id.value)));
+    const detail = await scope.wait(request<GoalVO[]>('/goals').then(rows => rows.find(row => row.id === id.value)));
     if (detail?.id !== id.value) throw new Error('记录不存在或已删除');
     open(detail || null, pinned);
   } catch (error) {
@@ -162,116 +196,122 @@ async function load() {
 }
 
 </script>
+
 <template>
-      <RecordEditPage :title="title" :editing="!!id" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError" :skeleton="['field', 'pair', 'field', 'pair', 'field', 'pair', 'pair']" @back="cancel" @retry="load">
-        <FormField :required="isRequired('goal', 'title')" label="标题" v-model="form.title" />
-        <view class="filters ui-field-row">
-          <FormField :required="isRequired('goal', 'type')" compact stretch label="类型" kind="selector" :model-value="goalTypes[form.type - 1]" :options="goalTypes" @update:model-value="setType($event)" />
-          <FormField :required="isRequired('goal', 'status')" compact stretch label="状态" kind="selector" :model-value="statusLabels[statuses.indexOf(form.status)]" :options="statusLabels" @update:model-value="form.status = statuses[statusLabels.indexOf($event)]" />
-        </view>
-        <FormField label="进度来源" kind="selector" :model-value="form.progressMode === 'graphql' ? 'GraphQL 查询' : '手动填写'" :options="['手动填写', 'GraphQL 查询']" @update:model-value="form.progressMode = $event === 'GraphQL 查询' ? 'graphql' : 'manual'" />
-        <view class="filters ui-field-row">
-          <FormField v-if="form.progressMode !== 'graphql'" compact stretch label="当前值" input-type="digit" v-model="form.currentValue" />
-          <FormField compact stretch label="目标值" input-type="digit" v-model="form.targetValue" />
-        </view>
-        <FormField label="达标条件" kind="selector" :model-value="form.targetOperator === 'gt' ? '超过目标值（＞）' : '达到目标值（≥）'" :options="['达到目标值（≥）', '超过目标值（＞）']" @update:model-value="form.targetOperator = $event === '超过目标值（＞）' ? 'gt' : 'gte'" />
-        <view v-if="form.progressMode === 'graphql'">
-          <FormField label="GraphQL 查询" kind="textarea" textarea-size="regular" v-model="form.progressQuery" />
-          <text v-if="variableDefinition.error" role="alert" class="record-error ui-type-body">{{ variableDefinition.error }}</text>
-          <view v-for="variable in variableDefinition.fields" :key="variable.name">
-            <template v-if="variableValues[variable.name]">
-              <CategoryField v-if="variable.type.replaceAll('!', '') === 'String'" :label="variable.name + '来源'" :model-value="sourceLabel(variable)" :options="variableSources.map(source => source.label)" @update:model-value="selectSource(variable, $event)" />
-              <template v-if="variableValues[variable.name].source === 'fixed'">
-                <FormField v-if="variableKind(variable) === 'boolean'" :required="variable.required" :label="variable.name" kind="selector" :model-value="variableValues[variable.name].value === 'true' ? '是' : variableValues[variable.name].value === 'false' ? '否' : ''" :options="['是', '否']" @update:model-value="variableValues[variable.name].value = $event === '是' ? 'true' : 'false'" />
-                <FormField v-else :required="variable.required" :label="variable.name" :kind="variableKind(variable) === 'json' ? 'textarea' : 'text'" :input-type="variableKind(variable) === 'number' ? 'digit' : 'text'" v-model="variableValues[variable.name].value" />
-              </template>
-            </template>
-          </view>
-          <FormField label="结果路径" placeholder="progress.exerciseCount.max" v-model="form.progressValuePath" />
-          <MobileButton label="执行预览" :loading="previewing" :disabled="saving" @click="previewQuery" />
-          <text v-if="previewText" role="status" class="goal-query-result ui-type-body">{{ previewText }}</text>
-        </view>
-        <view class="filters ui-field-row"
-          ><FormField compact stretch
-            label="开始日期"
-            kind="date"
-            clearable
-            :model-value="form.startDate?.slice(0, 10) || ''"
-            @update:model-value="setDate('startDate', $event)" /><FormField compact stretch
-            label="开始时间"
-            kind="time"
-            :model-value="form.startDate?.slice(11, 16) || ''"
-            @update:model-value="setTime('startDate', $event)"
-        /></view>
-        <view class="filters ui-field-row"
-          ><FormField compact stretch
-            label="结束日期"
-            kind="date"
-            clearable
-            :model-value="form.endDate?.slice(0, 10) || ''"
-            @update:model-value="setDate('endDate', $event)" /><FormField compact stretch
-            label="结束时间"
-            kind="time"
-            :model-value="form.endDate?.slice(11, 16) || ''"
-            @update:model-value="setTime('endDate', $event)"
-        /></view>
-        <view class="goal-options">
-          <view class="goal-option-row goal-pin-row" :class="themeClass('goal-pin-row')">
-            <text class="goal-option-label" :class="themeClass('goal-option-label')">添加到首页</text>
-            <MobileSwitch :checked="form.isPinned === 1" :disabled="saving" aria-label="添加到首页" @change="form.isPinned = $event.detail.value ? 1 : 0" />
-          </view>
-          <button hover-class="none" class="goal-option-row goal-more-toggle" role="button"
-            aria-label="更多" :aria-expanded="detailsOpen" :disabled="saving" @click="detailsOpen = !detailsOpen">
-            <text class="goal-option-label" :class="themeClass('goal-option-label')">更多</text>
-            <text v-if="detailSummary && !detailsOpen" class="goal-more-summary" :class="themeClass('goal-more-summary')">{{ detailSummary }}</text>
-            <view class="goal-option-chevron">
-              <AppIcon :name="detailsOpen ? 'ant-design:down-outlined' : 'ant-design:right-outlined'" :size="14" />
-            </view>
-          </button>
-          <view v-if="detailsOpen" class="ui-mt-sm">
-            <FormField label="描述" kind="textarea" v-model="form.description" />
-            <FormField label="标签" placeholder="多个标签用逗号分隔" v-model="form.tags" />
-          </view>
-        </view>
-        <template #actions>
-        <FormActions>
-          <template #secondary><ConfirmAction v-if="form.id" label="删除目标" :action="() => remove(form)" :trigger-disabled="saving || previewing" @success="finish" /></template>
-          <MobileButton
-            label="取消" pill
-            variant="quiet"
-            :disabled="saving"
-            @click="cancel" /><MobileButton prevent-repeat label="保存" pill :loading="saving" @click="save"
-        />
-        </FormActions>
+  <RecordEditPage :title="title" :editing="!!id" show-title outlined hide-scrollbar :ready="!!form"
+    :loading="loading" :error="loadError" :form-error="formError"
+    :skeleton="['field', 'pair', 'field', 'pair', 'field', 'pair', 'pair']" @back="cancel" @retry="load">
+    <FormField :required="isRequired('goal', 'title')" label="标题" v-model="form.title" placeholder="想完成什么？" />
+    <GoalPeriod v-if="form.id && original.cycleRule" :id="form.id" :start="original.startDate?.slice(0, 10) || ''"
+      :end="original.endDate?.slice(0, 10) || ''" :disabled="saving || previewing"
+      @busy="recording = $event" @saved="source?.saved($event)" />
+
+    <view class="ui-field-row">
+      <view class="cycle-toggle">
+        <text class="field-name ui-field-label" :class="themeClass('field-name')">周期目标</text>
+        <MobileSwitch aria-label="周期目标" :checked="!!form.cycleRule" :disabled="!!original.cycleRule || busy" @change="toggleCycle($event.detail.value)" />
+      </view>
+      <CategoryField v-if="form.cycleRule" label="考核周期" compact stretch :options="cycleUnits" :model-value="cycleUnits[form.type - 1]"
+        @update:model-value="drafts.chooseType(form, cycleUnits.indexOf($event) + 1)" />
+      <CategoryField v-else label="类型" :required="isRequired('goal', 'type')" compact stretch :options="goalTypes"
+        :model-value="goalTypes[form.type - 1]" @update:model-value="drafts.chooseType(form, goalTypes.indexOf($event) + 1)" />
+      <CategoryField label="状态" :required="isRequired('goal', 'status')" compact stretch :options="statusLabels"
+        :model-value="statusLabels[statuses.indexOf(form.status)]" @update:model-value="form.status = statuses[statusLabels.indexOf($event)]" />
+    </view>
+    <GoalSchedule v-if="form.cycleRule" :type="form.type" :rule="form.cycleRule" @scope="drafts.chooseScope(form.cycleRule, $event)" />
+
+    <text class="field-name ui-field-label" :class="themeClass('field-name')">进度来源</text>
+    <view class="source-row ui-field-row" :class="themeClass('source-row')" role="group" aria-label="进度来源">
+      <button v-for="option in (form.cycleRule ? cycleSources : progressSources)" :key="option.id" hover-class="none" role="button"
+        class="source-choice" :aria-label="option.label" :aria-pressed="form.progressMode === option.id"
+        :class="{ 'source-active': form.progressMode === option.id }" :disabled="busy" @click="chooseProgress(option.id)">
+        <text class="source-text" :class="[themeClass('source-text'), { 'source-selected': form.progressMode === option.id }]">{{ option.label }}</text>
+      </button>
+    </view>
+    <view v-if="form.progressMode === 'view' && !views.length" class="views-state ui-row ui-section">
+      <text class="goal-hint ui-field-stretch" :class="themeClass('goal-hint')" :role="viewsError ? 'alert' : 'status'">
+        {{ viewsLoading ? '正在加载数据源…' : viewsError || '暂无可用数据源，请联系管理员发布统计视图' }}
+      </text>
+      <MobileButton v-if="!viewsLoading" label="重试" variant="ghost" @click="statistics.load()" />
+    </view>
+    <GoalCycleForm v-if="form.cycleRule" :rule="form.cycleRule" :automatic="form.progressMode === 'view'"
+      v-model:target="form.targetValue" @mode="drafts.chooseMode(form, $event)" />
+    <template v-else>
+      <GoalMeasure v-if="form.progressMode === 'view' && views.length" v-model:measure="form.viewMeasure" />
+      <view class="ui-field-row">
+        <FormField v-if="form.progressMode === 'manual'" compact stretch label="当前值" input-type="digit" v-model="form.currentValue" />
+        <FormField compact stretch label="目标值" :display-label="unit ? '目标值（' + unit + '）' : '目标值'"
+          :required="form.progressMode !== 'manual'" input-type="digit" v-model="form.targetValue" />
+        <CategoryField v-if="form.progressMode !== 'manual'" compact stretch label="达标条件"
+          :options="targetComparisons" v-model="form.targetOperator" />
+      </view>
+      <CategoryField v-if="form.progressMode === 'manual'" label="达标条件" :options="targetComparisons" v-model="form.targetOperator" />
+      <GoalQuery v-if="form.progressMode === 'graphql'" :form="form" :fields="variableDefinition.fields"
+        :error="variableDefinition.error" :values="variableValues" />
+    </template>
+
+    <GoalDates :form="form" @change="chooseDate" />
+    <text v-if="replacingQuery && form.progressMode === 'manual'" class="goal-hint ui-section" :class="themeClass('goal-hint')">{{ previewHint }}</text>
+    <view v-if="form.progressMode !== 'manual'" class="preview ui-row ui-section" :class="themeClass('preview')">
+      <text v-if="previewText" role="status" class="goal-link ui-field-stretch" :class="themeClass('goal-link')">{{ previewText }}</text>
+      <text v-else class="goal-hint ui-field-stretch" :class="themeClass('goal-hint')">{{ previewHint }}</text>
+      <MobileButton :label="form.cycleRule ? '预览本期' : '执行预览'" compact :loading="previewing" :disabled="saving || recording || unavailable" @click="previewQuery" />
+    </view>
+    <text v-else-if="form.cycleRule && !original.cycleRule" class="goal-hint ui-section" :class="themeClass('goal-hint')">保存后可按日期记录完成量</text>
+
+    <text v-if="replacingQuery && previewText" class="goal-hint ui-section" :class="themeClass('goal-hint')">{{ previewHint }}</text>
+    <view class="goal-options">
+      <view class="option-row pin-row" :class="themeClass('pin-row')">
+        <text class="option-label" :class="themeClass('option-label')">添加到首页</text>
+        <MobileSwitch :checked="form.isPinned === 1" :disabled="saving" aria-label="添加到首页" @change="form.isPinned = $event.detail.value ? 1 : 0" />
+      </view>
+      <button hover-class="none" class="option-row more-toggle" role="button" aria-label="更多"
+        :aria-expanded="detailsOpen" :disabled="saving" @click="detailsOpen = !detailsOpen">
+        <text class="option-label" :class="themeClass('option-label')">更多</text>
+        <text v-if="detailSummary && !detailsOpen" class="goal-hint" :class="themeClass('goal-hint')">{{ detailSummary }}</text>
+        <view class="chevron"><AppIcon :name="detailsOpen ? 'ant-design:down-outlined' : 'ant-design:right-outlined'" :size="14" /></view>
+      </button>
+      <view v-if="detailsOpen" class="ui-mt-sm">
+        <FormField label="描述" kind="textarea" v-model="form.description" />
+        <FormField label="标签" placeholder="多个标签用逗号分隔" v-model="form.tags" />
+      </view>
+    </view>
+    <template #actions>
+      <FormActions>
+        <template #secondary>
+          <ConfirmAction v-if="form.id" label="删除目标" :action="() => remove(form)" :trigger-disabled="busy" @success="finish" />
         </template>
-      </RecordEditPage>
+        <MobileButton label="取消" pill variant="quiet" :disabled="busy" @click="cancel" />
+        <MobileButton prevent-repeat label="保存" pill :loading="saving" :disabled="recording || previewing || unavailable" @click="save" />
+      </FormActions>
+    </template>
+  </RecordEditPage>
 </template>
 <style scoped lang="scss">
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-@use '../../styles/text-colors' as *;
 @use '../../styles/theme-tokens' as *;
-@include type-utilities('body');
-.filters { flex-direction: row; flex-wrap: wrap; }
-.goal-options { padding: 0 $space-card; }
-.goal-option-row { display: flex; flex-direction: row; align-items: center; gap: $space-inline; min-height: $space-controlMin; }
-.goal-more-toggle {
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  @include button-background(transparent);
-  @include borderless-button;
-}
-.goal-option-label { flex: 1; text-align: left; @include type-style('body-strong'); color: #27272a; }
-.goal-option-label-dark { color: #eeeeef; }
-.goal-option-chevron { display: flex; align-items: center; justify-content: center; width: $space-controlMin; }
-.goal-pin-row { border-bottom: $space-hairline solid $theme-skeleton-light; }
-.goal-pin-row-dark { border-bottom-color: $theme-skeleton-dark; }
-.goal-more-summary { @include type-style('caption'); color: $text-secondary-light; }
-.goal-more-summary-dark { color: $text-secondary-dark; }
-.goal-query-result { white-space: pre-wrap; word-break: break-all; margin-top: $space-inline; }
-.record-error { color: #e05252; }
+@use './goal-styles' as *;
+.cycle-toggle { align-items: flex-start; margin-right: $space-inline; }
+.field-name { @include type-style('label'); color: $theme-navigation-light; }
+.field-name-dark { color: $theme-navigation-dark; }
+.source-row { gap: $space-detail; border-radius: 12px; padding: $space-detail; background-color: $theme-page-light; }
+.source-row-dark { background-color: $theme-surface-dark; }
+.source-choice { flex: 1; min-width: 0; justify-content: center; border-radius: 9px; @include goal-button; }
+.source-active { @include button-background($theme-accent-light); }
+.source-text { @include type-style('label-strong'); color: $theme-navigation-light; }
+.source-text-dark { color: $theme-navigation-dark; }
+.source-selected { color: $theme-surface-light; }
+.views-state { align-items: center; min-height: $space-controlMin; }
+.preview { align-items: center; border-radius: 12px; padding: $space-detail $space-card; background-color: $theme-page-light; }
+.preview-dark { background-color: $theme-surface-dark; }
+.option-row { display: flex; flex-direction: row; align-items: center; gap: $space-inline; min-height: $space-controlMin; }
+.more-toggle { width: 100%; @include goal-button; }
+.option-label { flex: 1; text-align: left; @include type-style('body-strong'); color: $theme-navigation-light; }
+.option-label-dark { color: $theme-navigation-dark; }
+.chevron { align-items: center; justify-content: center; width: $space-controlMin; }
+.pin-row { border-bottom: $space-hairline solid $theme-skeleton-light; }
+.pin-row-dark { border-bottom-color: $theme-skeleton-dark; }
 </style>

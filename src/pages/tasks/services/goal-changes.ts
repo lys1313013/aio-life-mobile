@@ -20,6 +20,9 @@ export function goalDraft(form): GoalDraft {
     endDate: form.endDate || null,
     targetValue: numberOrNull(form.targetValue),
     currentValue: numberOrNull(form.currentValue),
+    cycleRule: form.cycleRule ? JSON.parse(JSON.stringify(form.cycleRule)) : null,
+    viewMeasure: !form.cycleRule && form.progressMode === 'view' && form.viewMeasure
+      ? JSON.parse(JSON.stringify(form.viewMeasure)) : null,
     progressMode: form.progressMode,
     targetOperator: form.targetOperator,
     ...(form.progressMode === 'graphql' ? {
@@ -34,7 +37,7 @@ export function goalDraft(form): GoalDraft {
 export function goalUpdate(original: GoalDraft, payload): GoalUpdateReq | null {
   const draft = goalDraft(payload);
   // 开始编辑时保留当前值用于切回手动时比较，自动模式保存时始终忽略。
-  if (draft.progressMode === 'graphql') delete draft.currentValue;
+  if (draft.cycleRule || draft.progressMode === 'view' || draft.progressMode === 'graphql') delete draft.currentValue;
   const changes = changedFields(original, draft);
   return Object.keys(changes).length ? { ...changes, id: payload.id } : null;
 }

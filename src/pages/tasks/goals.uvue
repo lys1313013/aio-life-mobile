@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
-import { goalDisplayStatus, goalProgressPercent } from '../../services/goal-progress.ts'
+import { goalDisplayStatus } from '../../services/goal-progress.ts';
+import { goalTile } from './services/goal-presentation.ts';
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
@@ -90,17 +91,10 @@ async function load(refresh = false) {
     }
   }
 }
-const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => ['goals'] })
+const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => ['goals','timeRecord','exerciseRecord','read-record','movie','income','expense','event-records'],
+  context: () => new Date().toDateString() })
 onShow(() => refreshOnShow());
 function goalTags(value) { return Array.isArray(value) ? value : []; }
-function goalDates(item) {
-  const start = item.startDate ? String(item.startDate).slice(0, 10) : '';
-  const end = item.endDate ? String(item.endDate).slice(0, 10) : '';
-  if (!start && !end) return '无期限';
-  const year = String(new Date().getFullYear());
-  const showYear = item.type >= 6 || !start || !end || start.slice(0, 4) !== end.slice(0, 4) || start.slice(0, 4) !== year;
-  return (start ? (showYear ? start : start.slice(5)) : '—') + ' ~ ' + (end ? (showYear ? end : end.slice(5)) : '—');
-}
 function submitSearch() {
   appliedKeyword.value = keyword.value.trim();
   load();
@@ -140,7 +134,6 @@ function deleted(id: string) {
   generation++; loading.value = false; refreshing.value = false;
   goals.value = goals.value.filter(item => item.id !== id);
 }
-const progress = goalProgressPercent;
 const { isPinned, isPinning, togglePin } = useRecordPin(async (id, value) => {
   await scope.wait(setGoalPinned(id, value));
   const row = goals.value.find(item => item.id === id);
@@ -148,9 +141,10 @@ const { isPinned, isPinning, togglePin } = useRecordPin(async (id, value) => {
   if (loading.value) void load(refreshing.value);
 });
 const sortedRows = computed(() => [...goals.value].sort((a, b) => Number(isPinned(b)) - Number(isPinned(a))));
+const tiles = computed(() => sortedRows.value.map(goalTile));
 </script>
 <template>
-  <MobilePage :refreshing="refreshing" @refresh="load(true)">
+  <MobilePage hide-scrollbar :refreshing="refreshing" @refresh="load(true)">
     <view class="records-page ui-page-body" @click="searchOpen = false" :class="{ 'records-page-dark': isDark }">
       <PageSearch v-model="keyword" v-model:open="searchOpen" title="目标" label="搜索目标" back
         :actions-min-width="spacing.controlMin" manual :active="!!appliedKeyword" :loading="loading"
@@ -164,33 +158,54 @@ const sortedRows = computed(() => [...goals.value].sort((a, b) => Number(isPinne
         <FormField label="状态" kind="selector" v-model="filterDraft.status" :options="[defaultFilters.status, ...statusLabels]" />
       </FilterSheet>
       <PageState skeleton="list" :loading="loading" :error="error" :empty="!goals.length" @retry="load()">
-<template #loading><view class="goal-grid" ><view v-for="n in 6" :key="n" class="record-card ui-card" :class="{ 'record-card-dark': isDark }"><ContentSkeleton variant="goal-tile" /></view></view></template>
-
+        <template #loading>
+          <view class="goal-grid">
+            <view v-for="n in 6" :key="n" class="record-card ui-card" :class="{ 'record-card-dark': isDark }">
+              <ContentSkeleton variant="goal-tile" />
+            </view>
+          </view>
+        </template>
         <view class="goal-grid">
-          <view v-for="item in sortedRows" :key="item.id" class="record-card ui-card" :class="{ 'record-card-dark': isDark }" role="button" tabindex="0" :aria-label="'编辑目标：' + item.title" @click="open(item)" @keydown.enter.prevent="open(item)" @keydown.space.prevent="open(item)">
+          <view v-for="tile in tiles" :key="tile.item.id" class="record-card ui-card" :class="{ 'record-card-dark': isDark }"
+            role="button" tabindex="0" :aria-label="'编辑目标：' + tile.item.title" @click="open(tile.item)"
+            @keydown.enter.prevent="open(tile.item)" @keydown.space.prevent="open(tile.item)">
             <view class="goal-meta ui-row">
-              <view class="goal-meta-start ui-row">
-                <text class="goal-type" :class="['goal-type-' + item.type, { 'goal-type-dark': isDark }]">{{ goalTypes[item.type - 1] }}</text>
-                <view v-if="isPinned(item)" class="pin-status" role="img" aria-label="已固定到首页">
+              <text class="goal-type" :class="['goal-type-' + tile.item.type, { 'goal-type-dark': isDark }]">{{ tile.period }}</text>
+              <view class="goal-status ui-row">
+                <view class="status-dot" :class="'status-' + tile.status" />
+                <text class="goal-status-text" :class="{ 'secondary-text-dark': isDark }">{{ tile.state }}</text>
+                <view v-if="isPinned(tile.item)" class="pin-status" role="img" aria-label="已固定到首页">
                   <AppIcon name="ant-design:pushpin-filled" :size="16" />
                 </view>
               </view>
-              <view class="goal-status ui-row"><view class="status-dot" :class="'status-' + goalDisplayStatus(item)" /><text class="goal-status-text ui-type-caption" :class="{ 'secondary-text-dark': isDark }">{{ statusLabels[statuses.indexOf(goalDisplayStatus(item))] }}</text></view>
             </view>
-            <view class="goal-heading ui-row">
-              <text :max-lines="2" class="record-title">{{ item.title }}</text>
-              <view @click.stop @keydown.enter.stop @keydown.space.stop>
-                <RowActionMenu :label="'更多操作：' + item.title" edit-label="编辑"
-                  :extra-label="isPinned(item) ? '取消固定到首页' : '固定到首页'"
-                  :extra-icon="isPinned(item) ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined'"
-                  :disabled="isPinning(item.id)" @extra="togglePin(item)" @edit="open(item)" />
+            <text :max-lines="2" class="record-title">{{ tile.item.title }}</text>
+            <view v-if="goalTags(tile.item.tags).length" class="goal-tags">
+              <text v-for="tag in goalTags(tile.item.tags)" :key="tag" class="goal-tag" :class="{ 'goal-tag-dark': isDark }">{{ tag }}</text>
+            </view>
+            <text v-if="tile.item.description" :max-lines="3" class="record-content" :class="{ 'secondary-text-dark': isDark }">{{ tile.item.description }}</text>
+            <text v-if="tile.item.progressError" role="alert" class="record-error">{{ tile.item.progressError }}</text>
+            <view class="goal-progress">
+              <view class="progress-summary">
+                <text v-if="tile.value" class="goal-value" :class="{ 'goal-value-dark': isDark }">{{ tile.value }}</text>
+                <text v-if="tile.today" class="record-secondary" :class="{ 'secondary-text-dark': isDark }">{{ tile.today }}</text>
+                <text class="record-secondary goal-dates" :class="{ 'secondary-text-dark': isDark }">{{ tile.dates }}</text>
+              </view>
+              <view class="goal-footer">
+                <view v-if="tile.percent == null" class="ui-field-stretch" />
+                <view v-else class="progress-track" :class="{ 'progress-track-dark': isDark }"
+                  role="progressbar" :aria-label="tile.item.title + '进度'" :aria-valuenow="tile.percent" aria-valuemin="0" aria-valuemax="100">
+                  <view class="progress-fill" :class="{ 'progress-completed': tile.status === 'completed' }" :style="{ width: tile.percent + '%' }" />
+                </view>
+                <text class="goal-percent" :class="{ 'secondary-text-dark': isDark }">{{ tile.percent == null ? '—' : tile.percent + '%' }}</text>
+                <view @click.stop @keydown.enter.stop @keydown.space.stop>
+                  <RowActionMenu :label="'更多操作：' + tile.item.title" edit-label="编辑"
+                    :extra-label="isPinned(tile.item) ? '取消固定到首页' : '固定到首页'"
+                    :extra-icon="isPinned(tile.item) ? 'ant-design:pushpin-filled' : 'ant-design:pushpin-outlined'"
+                    :disabled="isPinning(tile.item.id)" @extra="togglePin(tile.item)" @edit="open(tile.item)" />
+                </view>
               </view>
             </view>
-            <view v-if="goalTags(item.tags).length" class="goal-tags"><text v-for="tag in goalTags(item.tags)" :key="tag" class="goal-tag" :class="{ 'goal-tag-dark': isDark }">{{ tag }}</text></view>
-            <text :max-lines="3" v-if="item.description" class="record-content" :class="{ 'secondary-text-dark': isDark }">{{ item.description }}</text>
-            <text v-if="item.progressError" role="alert" class="ui-type-caption">{{ item.progressError }}</text>
-            <view class="goal-progress"><view class="goal-footer ui-row"><text class="record-secondary goal-dates" :class="{ 'secondary-text-dark': isDark }">{{ goalDates(item) }}</text><text class="record-secondary" :class="{ 'secondary-text-dark': isDark }">{{ progress(item) }}%</text></view>
-            <view class="progress-track" :class="{ 'progress-track-dark': isDark }"><view class="progress-fill" :class="{ 'progress-completed': goalDisplayStatus(item) === 'completed' }" :style="{ width: progress(item) + '%' }" /></view></view>
           </view>
         </view>
       </PageState>
@@ -204,39 +219,40 @@ const sortedRows = computed(() => [...goals.value].sort((a, b) => Number(isPinne
 @use '../../styles/text-colors' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-@include type-utilities('caption', 'body');
+@use '../../styles/theme-tokens' as *;
 
 .records-page {
-  color: #27272a;
+  color: $theme-navigation-light;
 }
 .records-page-dark {
-  color: #eeeeef;
+  color: $theme-navigation-dark;
 }
-.goal-title-row { align-items: flex-end; }
-.goal-heading { align-items: center; }
-.goal-meta-start { align-items: center; gap: $space-detail; }
 .pin-status { flex-shrink: 0; }
-.record-title { flex: 1; min-width: 0; }
 .goal-grid { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-section; align-items: stretch; }
 .record-card { box-sizing: border-box; min-width: 0; width: calc((100% - #{$space-section}) / 2); }
-.goal-meta, .goal-footer { justify-content: space-between; align-items: center; flex-wrap: wrap; gap: $space-detail; }
-.goal-dates { flex: 1; min-width: 0; }
-.goal-status { align-items: center; gap: $space-detail; color: $text-secondary-light; @include type-style('caption'); }
+.goal-meta { justify-content: space-between; flex-wrap: wrap; align-items: center; gap: $space-detail; }
+.goal-status { align-items: center; margin-left: auto; gap: $space-detail; }
 .goal-status-text { @include type-style('caption'); color: $text-secondary-light; }
 .goal-type { color: #6366a5; background-color: #f0effa; border-radius: 4px; padding: $space-detail; @include type-style('caption'); }
 .status-dot { width: 7px; height: 7px; border-radius: 50%; background-color: $text-secondary-light; }
 .status-in_progress { background-color: #5285ed; }
 .status-completed { background-color: #76c995; }
 .status-on_hold { background-color: #e3b251; }
-.goal-progress { display: flex; flex-direction: column; gap: $space-inline; margin-top: auto; padding-top: $space-detail; }
-.progress-track { height: 5px; border-radius: 5px; background-color: #eef0f3; overflow: hidden; }
+// 整个底部区域延伸到卡片边缘，避免按钮聚焦时滚动内部容器。
+.goal-progress { display: flex; flex-direction: column; margin-top: auto; padding-top: $space-detail; margin-right: -$space-card; margin-bottom: -$space-card; }
+.progress-summary { margin-right: $space-card; gap: $space-detail; }
+.goal-value { @include type-style('card-title'); color: $theme-navigation-light; overflow-wrap: anywhere; }
+.goal-value-dark { color: $theme-navigation-dark; }
+.goal-percent { @include type-style('label-strong'); color: $text-secondary-light; }
+.goal-footer { flex-direction: row; align-items: center; }
+.progress-track { flex: 1; min-width: 0; margin-right: $space-inline; height: 5px; border-radius: 5px; background-color: #eef0f3; overflow: hidden; }
 .progress-track-dark { background-color: #30343b; }
-.progress-fill { height: 5px; border-radius: 5px; background-color: #427bea; }
+.progress-fill { height: 5px; border-radius: 5px; background-color: $theme-accent-light; }
 .progress-completed { background-color: #76c995; }
 @media (min-width: 600px) { .record-card { width: calc((100% - #{$space-section} * 2) / 3); } }
 @media (min-width: 960px) { .record-card { width: calc((100% - #{$space-section} * 3) / 4); } }
 .record-card {
-  background-color: #ffffff;
+  background-color: $theme-surface-light;
   border: $space-hairline solid #e9ebef;
   border-radius: 14px;
   display: flex;
@@ -245,43 +261,29 @@ const sortedRows = computed(() => [...goals.value].sort((a, b) => Number(isPinne
   margin: 0;
 }
 .record-card-dark {
-  background-color: #1c1e22;
+  background-color: $theme-surface-dark;
   border-color: #30343b;
 }
-.card-heading {
-  flex-direction: row;
-  align-items: center;
-}
 .record-title {
-
-@include clamp-text(2);
-
-  overflow: hidden;
+  @include clamp-text(2);
   @include type-style('title');
-
+  overflow: hidden;
   overflow-wrap: anywhere;
 }
-.record-secondary {
-  color: $text-secondary-light;
-  @include type-style('label');
-}
+.record-secondary { @include type-style('label'); color: $text-secondary-light; overflow-wrap: anywhere; }
+.goal-dates { @include type-style('caption'); }
 .record-content {
-
-@include clamp-text(3);
-
+  @include clamp-text(3);
+  @include type-style('body');
   overflow: hidden;
   overflow-wrap: anywhere;
   color: $text-secondary-light;
-  @include type-style('body');
-
 }
-.record-error {
-  color: #e05252;
-}
+.record-error { @include type-style('caption'); color: #e05252; overflow-wrap: anywhere; }
 .goal-tags { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-detail; }
 .goal-tag {
-@include shrink-content;
- overflow: hidden; text-overflow: ellipsis; white-space: nowrap; @include type-style('badge'); color: #646c79; background-color: #f0f2f5; border-radius: 4px; padding: $space-micro $space-detail; }
+  @include shrink-content;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; @include type-style('badge'); color: #646c79; background-color: #f0f2f5; border-radius: 4px; padding: $space-micro $space-detail; }
 .goal-tag-dark { color: #b0b6c1; background-color: #2b2f36; }
 .goal-type-1 { color: #3f9462; background-color: #edf7ef; }
 .goal-type-2 { color: #2e889a; background-color: #edf8fa; }

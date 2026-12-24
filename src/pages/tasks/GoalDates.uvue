@@ -1,0 +1,66 @@
+<script setup lang="ts">
+import AppIcon from '../../components/AppIcon.uvue'
+import CalendarPicker from '../../components/CalendarPicker.uvue'
+import FormField from '../../components/FormField.uvue'
+import { calendarToday } from '../../services/calendar.ts'
+import { dateTime } from '../../services/records/contracts.ts'
+import { themeClass } from '../../services/theme.ts'
+import type { GoalForm } from './services/goal-editor.ts'
+
+const props = defineProps<{ form: GoalForm }>()
+const emit = defineEmits<{ change: [key: 'startDate' | 'endDate', value: string] }>()
+const bounds = [
+  { key: 'startDate', label: '开始' },
+  { key: 'endDate', label: '结束' },
+] as const
+function setTime(key: 'startDate' | 'endDate', time: string) {
+  props.form[key] = dateTime(props.form[key]?.slice(0, 10) || calendarToday(), time)
+}
+function exclude(date: string) {
+  const rule = props.form.cycleRule
+  if (rule && date && !rule.excluded.includes(date)) rule.excluded = [...rule.excluded, date].sort()
+}
+</script>
+<template>
+  <template v-if="form.cycleRule || form.progressMode === 'view'">
+    <view class="ui-field-row">
+      <FormField compact stretch :label="form.cycleRule ? '生效日期' : '开始日期'" required kind="date"
+        :model-value="form.startDate?.slice(0, 10) || ''" @update:model-value="emit('change', 'startDate', $event)" />
+      <FormField compact stretch label="结束日期" kind="date" :clearable="!!form.cycleRule" :required="!form.cycleRule"
+        :placeholder="form.cycleRule ? '长期有效' : '请选择日期'" :model-value="form.endDate?.slice(0, 10) || ''"
+        @update:model-value="emit('change', 'endDate', $event)" />
+    </view>
+    <view v-if="form.cycleRule" class="excluded ui-row ui-section">
+      <CalendarPicker label="排除日期" :start="form.startDate?.slice(0, 10)" :end="form.endDate?.slice(0, 10)" @change="exclude($event.detail.value)">
+        <view class="exclude-link ui-row">
+          <AppIcon name="ant-design:calendar-outlined" :size="16" />
+          <text class="goal-link" :class="themeClass('goal-link')">排除日期</text>
+        </view>
+      </CalendarPicker>
+      <button v-for="(date, index) in form.cycleRule.excluded" :key="date" role="button" hover-class="none"
+        class="exclude-remove" :class="themeClass('exclude-remove')" :aria-label="'恢复日期 ' + date" @click="form.cycleRule.excluded.splice(index, 1)">
+        <text class="goal-hint" :class="themeClass('goal-hint')">{{ date }}</text>
+        <AppIcon name="lucide:x" :size="16" />
+      </button>
+    </view>
+  </template>
+  <template v-else>
+    <view v-for="bound in bounds" :key="bound.key" class="ui-field-row">
+      <FormField compact stretch :label="bound.label + '日期'" kind="date" clearable
+        :model-value="form[bound.key]?.slice(0, 10) || ''" @update:model-value="emit('change', bound.key, $event)" />
+      <FormField compact stretch :label="bound.label + '时间'" kind="time"
+        :model-value="form[bound.key]?.slice(11, 16) || ''" @update:model-value="setTime(bound.key, $event)" />
+    </view>
+  </template>
+</template>
+<style scoped lang="scss">
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/platform' as *;
+@use './goal-styles' as *;
+.excluded { align-items: center; flex-wrap: wrap; }
+.exclude-link { align-items: center; min-height: $space-controlMin; }
+.exclude-remove { gap: $space-detail; border-radius: 10px; @include goal-button($theme-page-light, 0 $space-inline); }
+.exclude-remove-dark { @include button-background($theme-surface-dark); }
+</style>

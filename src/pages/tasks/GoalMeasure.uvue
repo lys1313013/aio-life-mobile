@@ -1,0 +1,175 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import AdaptiveModal from '../../components/AdaptiveModal.uvue'
+import AppIcon from '../../components/AppIcon.uvue'
+import CategoryField from '../../components/CategoryField.uvue'
+import FormActions from '../../components/FormActions.uvue'
+import FormField from '../../components/FormField.uvue'
+import MobileButton from '../../components/MobileButton.uvue'
+import ModalMotion from '../../components/ModalMotion.uvue'
+import type { StatisticFilterReq, StatisticMeasureReq } from '../../services/api-payload.ts'
+import { themeClass } from '../../services/theme.ts'
+import { choices, filterError, filterOperators, functionNames, newMeasure } from './services/goal-cycle.ts'
+import { useGoalStatistics } from './services/goal-statistics.ts'
+
+const props = defineProps<{ measure: StatisticMeasureReq }>()
+const emit = defineEmits<{ 'update:measure': [value: StatisticMeasureReq] }>()
+const { views, dictionary, loadDictionary, options } = useGoalStatistics()
+const view = computed(() => views.value.find(v => v.code === props.measure.view))
+const fields = computed(() => view.value?.fields || [])
+const metrics = computed(() => choices(fields.value.filter(f => f.functions?.length)))
+const filters = computed(() => choices(fields.value.filter(f => f.filterable)
+  .sort((a, b) => Number(a.kind === 'number') - Number(b.kind === 'number'))))
+const functions = computed(() => (field(props.measure.field)?.functions || []).map(id => ({ id, name: functionNames[id] })))
+const index = ref(-1)
+const draft = ref<StatisticFilterReq | null>(null)
+const editing = computed(() => field(draft.value?.field))
+const choicesForDraft = computed(() => options(props.measure.view, editing.value))
+const lookup = computed(() => dictionary(props.measure.view, draft.value?.field || ''))
+const error = ref('')
+const byView = new Map<string, StatisticMeasureReq>()
+
+function field(code?: string) { return fields.value.find(f => f.code === code) }
+function update(patch: Partial<StatisticMeasureReq>) {
+  emit('update:measure', { ...props.measure, ...patch })
+}
+function changeView(code: string) {
+  if (props.measure.view === code) return
+  byView.set(props.measure.view, props.measure)
+  emit('update:measure', byView.get(code) || newMeasure(views.value.find(v => v.code === code)))
+}
+function changeField(code: string) {
+  if (props.measure.field !== code) update({ field: code, function: field(code)?.functions?.[0] || '' })
+}
+function changeFilter(code: string) {
+  if (code === draft.value?.field) return
+  error.value = ''
+  draft.value = { field: code, operator: 'eq', value: field(code)?.options?.[0]?.code || '' }
+}
+function edit(position: number) {
+  error.value = ''
+  index.value = position
+  if (position >= 0) draft.value = { ...props.measure.filters[position] }
+  else {
+    const first = filters.value.find(f => !props.measure.filters.some(row => row.field === f.id))
+    changeFilter((first ?? filters.value[0]).id)
+  }
+}
+function remove(position: number) {
+  update({ filters: props.measure.filters.filter((_, i) => i !== position) })
+}
+function confirm() {
+  if (!draft.value) return
+  const item = { ...draft.value }
+  error.value = filterError(editing.value, item)
+  if (error.value) return
+  if ((editing.value?.dictionary || editing.value?.kind === 'enum') && !choicesForDraft.value.some(option => option.id === item.value)) {
+    error.value = '请重新选择筛选值'
+    return
+  }
+  const rows = [...props.measure.filters]
+  if (index.value < 0) rows.push(item)
+  else rows[index.value] = item
+  update({ filters: rows })
+  draft.value = null
+}
+watch(() => props.measure.view, () => { draft.value = null })
+watch(() => [view.value, props.measure.filters, draft.value?.field], () => {
+  for (const row of props.measure.filters) void loadDictionary(props.measure.view, field(row.field))
+  void loadDictionary(props.measure.view, editing.value)
+}, { immediate: true })
+
+const rows = computed(() => props.measure.filters.map(filter => {
+  const source = field(filter.field)
+  const state = dictionary(props.measure.view, filter.field)
+  const label = source?.name || '筛选字段'
+  const operator = filterOperators(source).find(op => op.id === filter.operator)?.name || ''
+  const named = source?.dictionary || source?.kind === 'enum'
+  const value = named ? options(props.measure.view, source).find(o => o.id === filter.value)?.name : filter.value
+  const problem = state?.error || filterError(source, filter) || (!state?.pending && !value ? '选项不可用，请重新选择' : '')
+  return { filter, label, operator, value: state?.pending ? '加载中…' : value, problem, retry: !!state?.error }
+}))
+</script>
+
+<template>
+  <CategoryField label="数据源" required :options="choices(views)" :model-value="measure.view"
+    placeholder="选择统计视图" @update:model-value="changeView" />
+  <text v-if="measure.view && !view" class="goal-error ui-section" role="alert">数据源不可用，请重新选择</text>
+  <template v-if="view">
+    <view class="ui-field-row">
+      <CategoryField label="统计字段" compact stretch :options="metrics" :model-value="measure.field" @update:model-value="changeField" />
+      <CategoryField label="统计方式" compact stretch :options="functions" :model-value="measure.function"
+        @update:model-value="update({ function: $event })" />
+    </view>
+    <text v-if="!functions.some(f => f.id === measure.function)" role="alert" class="goal-error">统计字段或方式不可用，请重新选择</text>
+    <view v-if="filters.length || rows.length" class="ui-section">
+      <view v-for="(row, position) in rows" :key="position" class="filter-row" :class="themeClass('filter-row')">
+        <button class="filter-edit" role="button" hover-class="none" :aria-label="'编辑筛选：' + row.label + ' ' + row.operator + ' ' + (row.value || '')" @click="edit(position)">
+          <text class="filter-key" :class="themeClass('filter-key')">{{ row.label }}</text>
+          <text class="filter-operator" :class="themeClass('filter-operator')">{{ row.operator }}</text>
+          <text v-if="row.problem" role="alert" class="goal-error ui-field-stretch">{{ row.problem }}</text>
+          <text v-else class="filter-value" :class="themeClass('filter-value')">{{ row.value }}</text>
+          <AppIcon name="lucide:chevron-right" :size="16" />
+        </button>
+        <MobileButton v-if="row.retry" label="重试" variant="ghost" @click="loadDictionary(measure.view, field(row.filter.field), true)" />
+        <MobileButton :label="'移除筛选：' + row.label" variant="ghost" icon="lucide:x" @click="remove(position)" />
+      </view>
+      <view v-if="filters.length && rows.length < 12" class="filter-add ui-row">
+        <MobileButton label="添加筛选" variant="ghost" @click="edit(-1)">
+          <AppIcon name="lucide:plus" :size="16" />
+          <text class="goal-link" :class="themeClass('goal-link')">添加筛选</text>
+        </MobileButton>
+        <text v-if="rows.length > 1" class="goal-hint" :class="themeClass('goal-hint')">同时满足 {{ rows.length }} 个筛选</text>
+      </view>
+    </view>
+  </template>
+  <ModalMotion>
+    <AdaptiveModal v-if="draft" :label="index < 0 ? '添加筛选' : '编辑筛选'" :max-width="480"
+      :content-key="draft.field + error + lookup?.error" @close="draft = null">
+      <text class="goal-heading ui-section" :class="themeClass('goal-heading')">{{ index < 0 ? '添加筛选' : '编辑筛选' }}</text>
+      <view class="ui-field-row">
+        <CategoryField label="筛选字段" compact stretch :options="filters" :model-value="draft.field" @update:model-value="changeFilter" />
+        <CategoryField label="比较方式" compact stretch :options="filterOperators(editing)" v-model="draft.operator" />
+      </view>
+      <view v-if="lookup?.error || (editing?.dictionary && !lookup?.pending && !choicesForDraft.length)" class="ui-row filter-add">
+        <text class="goal-error ui-field-stretch" role="alert">{{ lookup?.error || '暂无可选分类' }}</text>
+        <MobileButton label="重试" variant="ghost" @click="loadDictionary(measure.view, editing, true)" />
+      </view>
+      <CategoryField v-else-if="editing?.dictionary || editing?.kind === 'enum'" required
+        :label="editing.name || '筛选值'" :disabled="!!lookup?.pending" :placeholder="lookup?.pending ? '加载中…' : '请选择'"
+        :options="choicesForDraft" v-model="draft.value" @update:model-value="error = ''" />
+      <FormField v-else label="筛选值" required :input-type="editing?.kind === 'number' ? 'digit' : 'text'" v-model="draft.value" @update:model-value="error = ''" />
+      <template #footer>
+        <text v-if="error" role="alert" class="goal-error">{{ error }}</text>
+        <FormActions>
+          <MobileButton label="取消" variant="quiet" @click="draft = null" />
+          <MobileButton label="确定" :disabled="!!lookup?.pending || !!lookup?.error" @click="confirm" />
+        </FormActions>
+      </template>
+    </AdaptiveModal>
+  </ModalMotion>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/theme-tokens' as *;
+@use './goal-styles' as *;
+.filter-row { display: flex; flex-direction: row; align-items: center; border-bottom: $space-hairline solid $theme-skeleton-light; }
+.filter-row-dark { border-bottom-color: $theme-skeleton-dark; }
+.filter-edit {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  gap: $space-inline;
+  @include goal-button;
+}
+.filter-key { @include type-style('body-strong'); color: $theme-navigation-light; max-width: 36%; word-break: break-all; }
+.filter-key-dark { color: $theme-navigation-dark; }
+.filter-operator { @include type-style('label'); color: $theme-text-secondary-light; flex-shrink: 0; }
+.filter-operator-dark { color: $theme-text-secondary-dark; }
+.filter-value { @include type-style('body'); color: $theme-accent-light; flex: 1; min-width: 0; word-break: break-all; }
+.filter-value-dark { color: $theme-accent-dark; }
+.filter-add { align-items: center; justify-content: space-between; }
+</style>

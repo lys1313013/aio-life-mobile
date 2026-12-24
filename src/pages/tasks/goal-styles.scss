@@ -1,0 +1,23 @@
+@use '../../styles/platform' as *;
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/typography' as *;
+
+@mixin goal-button($color: transparent, $padding: 0, $direction: row) {
+  display: flex;
+  flex-direction: $direction;
+  align-items: center;
+  min-height: $space-controlMin;
+  margin: 0;
+  padding: $padding;
+  border: 0;
+  @include button-background($color);
+  @include borderless-button;
+}
+.goal-heading { @include type-style('card-title'); color: $theme-navigation-light; }
+.goal-heading-dark { color: $theme-navigation-dark; }
+.goal-link { @include type-style('body-strong'); color: $theme-accent-light; }
+.goal-link-dark { color: $theme-accent-dark; }
+.goal-hint { @include type-style('label'); color: $theme-text-secondary-light; }
+.goal-hint-dark { color: $theme-text-secondary-dark; }
+.goal-error { @include type-style('label'); color: #dc495e; word-break: break-all; }

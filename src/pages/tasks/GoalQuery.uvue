@@ -1,0 +1,39 @@
+<script setup lang="ts">
+import CategoryField from '../../components/CategoryField.uvue'
+import FormField from '../../components/FormField.uvue'
+import type { GoalForm } from './services/goal-editor.ts'
+import type { QueryVariable, VariableValue } from './services/goal-query-variables.ts'
+import { variableKind, variableSources } from './services/goal-query-variables.ts'
+
+defineProps<{
+  form: GoalForm
+  fields: QueryVariable[]
+  error: string
+  values: Record<string, VariableValue>
+}>()
+const sources = variableSources.map(source => ({ id: source.value, name: source.label }))
+function showSource(variable: QueryVariable) {
+  return variable.type.replaceAll('!', '') === 'String'
+}
+</script>
+<template>
+  <FormField label="GraphQL 查询" kind="textarea" textarea-size="regular" v-model="form.progressQuery" />
+  <text v-if="error" role="alert" class="goal-error ui-section">{{ error }}</text>
+  <view v-for="variable in fields" :key="variable.name">
+    <template v-if="values[variable.name]">
+      <CategoryField v-if="showSource(variable)" :label="variable.name + '来源'" :options="sources" v-model="values[variable.name].source" />
+      <template v-if="values[variable.name].source === 'fixed'">
+        <CategoryField v-if="variableKind(variable) === 'boolean'" :required="variable.required" :label="variable.name"
+          :options="[{ id: 'true', name: '是' }, { id: 'false', name: '否' }]" v-model="values[variable.name].value" />
+        <FormField v-else :required="variable.required" :label="variable.name"
+          :kind="variableKind(variable) === 'json' ? 'textarea' : 'text'"
+          :input-type="variableKind(variable) === 'number' ? 'digit' : 'text'" v-model="values[variable.name].value" />
+      </template>
+    </template>
+  </view>
+  <FormField label="结果路径" placeholder="progress.exerciseCount.max" v-model="form.progressValuePath" />
+</template>
+<style scoped lang="scss">
+@use '../../styles/spacing.scss';
+@use './goal-styles' as *;
+</style>

@@ -1,0 +1,194 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import AppIcon from '../../components/AppIcon.uvue'
+import ContentSkeleton from '../../components/ContentSkeleton.uvue'
+import FormField from '../../components/FormField.uvue'
+import MobileButton from '../../components/MobileButton.uvue'
+import PageState from '../../components/PageState.uvue'
+import { request } from '../../services/api.ts'
+import type { GoalDayVO, GoalVO } from '../../services/api-payload.ts'
+import { calendarToday } from '../../services/calendar.ts'
+import { cycleSummary } from '../../services/goal-progress.ts'
+import { createRecordScope } from '../../services/records/page-scope.ts'
+import { themeClass } from '../../services/theme.ts'
+import { adjacentDate, visibleGoalDays } from './services/goal-presentation.ts'
+
+const props = defineProps<{ id: string; start: string; end: string; disabled: boolean }>()
+const emit = defineEmits<{ busy: [value: boolean]; saved: [row: GoalVO] }>()
+const today = calendarToday()
+const last = props.end && props.end < today ? props.end : today
+const date = ref(props.start > last ? props.start : last)
+const open = ref(false)
+const detail = ref<GoalVO | null>(null)
+const loadError = ref('')
+const saveError = ref('')
+const loading = ref(false)
+const saving = ref(false)
+const input = ref('')
+const days = computed(() => detail.value?.periodDays ?? [])
+const selected = computed(() => days.value.find(day => day.date === date.value))
+const visible = computed(() => visibleGoalDays(days.value, date.value))
+const total = computed(() => detail.value?.cycleRule?.mode === 'total')
+const canRecord = computed(() => detail.value?.progressMode === 'manual' && !!selected.value)
+const scope = createRecordScope(clear => {
+  if (clear) { detail.value = null; open.value = false; input.value = '' }
+})
+let version = 0
+
+function resetInput() {
+  input.value = String(selected.value?.values?.[0] ?? 0)
+  saveError.value = ''
+}
+async function load() {
+  const tag = ++version
+  loading.value = true
+  loadError.value = ''
+  try {
+    const row = await scope.wait(request<GoalVO>('/goals/' + props.id + '/period', 'GET', { date: date.value }))
+    if (tag !== version) return
+    detail.value = row
+    resetInput()
+  } catch (e) {
+    if (tag === version && e.name !== 'PageInactiveError') loadError.value = e.message || '加载失败'
+  } finally { if (tag === version) loading.value = false }
+}
+function toggle() {
+  if (saving.value) return
+  open.value = !open.value
+  if (open.value) void load()
+  else { version++; loading.value = false }
+}
+function choose(value?: string | null) {
+  if (saving.value || !value || date.value === value) return
+  date.value = value
+  saveError.value = ''
+  if (selected.value && !loadError.value) resetInput()
+  else { detail.value = null; void load() }
+}
+function step(direction: number) {
+  const edge = direction < 0 ? detail.value?.periodStart : detail.value?.periodEnd
+  if (edge) choose(adjacentDate(edge, direction))
+}
+function dayState(day: GoalDayVO) {
+  if (total.value) {
+    const values = day.values ?? []
+    if (values.length > 1) return values.length + ' 项'
+    const value = String(values[0] ?? '—')
+    return value.length > 6 ? '查看' : value
+  }
+  if (day.achieved) return '达标'
+  return day.date === today ? '进行中' : '未达标'
+}
+async function save() {
+  if (!canRecord.value || saving.value || loading.value || props.disabled || loadError.value) return
+  if (!/^[0-9]{1,12}(\.[0-9]{1,2})?$/.test(input.value)) {
+    saveError.value = '请填写非负数，最多两位小数'
+    return
+  }
+  saving.value = true
+  saveError.value = ''
+  emit('busy', true)
+  try {
+    const body = { date: date.value, value: Number(input.value) }
+    const row = await scope.wait(request<GoalVO>('/goals/' + props.id + '/entry', 'PUT', body))
+    emit('saved', row)
+    // 写入返回的是当前期。所选日期可能属于历史规则，明细要按该日期单独更新。
+    await load()
+  } catch (e) {
+    if (e.name !== 'PageInactiveError') saveError.value = e.message || '记录失败，请重试'
+  } finally { saving.value = false; emit('busy', false) }
+}
+</script>
+
+<template>
+  <view class="history ui-section" :class="themeClass('history')">
+    <button role="button" class="heading" :aria-label="open ? '收起记录' : '查看周期与记录'"
+      hover-class="none" :aria-expanded="open" :disabled="saving" @click="toggle">
+      <AppIcon name="ant-design:calendar-outlined" :size="18" />
+      <text class="goal-link ui-field-stretch" :class="themeClass('goal-link')">{{ open ? '收起记录' : '查看周期与记录' }}</text>
+      <AppIcon :name="open ? 'ant-design:down-outlined' : 'ant-design:right-outlined'" :size="16" />
+    </button>
+    <view v-if="open" class="history-content">
+      <view class="date-row ui-row">
+        <MobileButton label="上一期" icon="ant-design:left-outlined" variant="ghost"
+          :disabled="saving || loading || !detail?.periodStart || detail.periodStart <= start" @click="step(-1)" />
+        <FormField kind="date" label="查看日期" hide-label compact stretch :model-value="date"
+          :end="start > last ? start : last" :disabled="saving" @update:model-value="choose" />
+        <MobileButton label="下一期" icon="ant-design:right-outlined" variant="ghost"
+          :disabled="saving || loading || !detail?.periodEnd || detail.periodEnd >= last" @click="step(1)" />
+      </view>
+      <PageState :loading="loading" :error="loadError" :has-content="!!detail" :content-key="date" @retry="load">
+        <template #loading><ContentSkeleton variant="summary" /></template>
+        <template v-if="detail">
+          <view class="period-summary ui-row">
+            <text class="goal-hint" :class="themeClass('goal-hint')">{{ detail.periodStart }} ~ {{ detail.periodEnd }}</text>
+            <text class="goal-link" :class="themeClass('goal-link')">{{ cycleSummary(detail) }}</text>
+          </view>
+          <view v-if="visible.length" class="day-list" role="group" aria-label="本期有效日期">
+            <button v-for="day in visible" :key="day.date" role="button" class="day"
+              :class="[{ 'day-selected': day.date === date }, themeClass('day')]" hover-class="none"
+              :aria-label="day.date + ' ' + dayState(day)" :aria-pressed="day.date === date"
+              :disabled="saving || loading" @click="choose(day.date)">
+              <text class="day-date" :class="[themeClass('day-date'), { 'day-current': day.date === date }]">{{ day.date?.slice(5) }}</text>
+              <text class="day-state" :class="[themeClass('day-state'), { 'day-current': day.date === date, 'day-pass': !total && day.achieved && day.date !== date }]">{{ dayState(day) }}</text>
+            </button>
+          </view>
+          <text v-if="!selected && detail.eligibleDays && detail.cycleState !== 'future'" class="goal-hint" :class="themeClass('goal-hint')">
+            所选日期无需执行
+          </text>
+          <view v-if="detail.progressMode === 'view' && (total || selected)" class="metrics">
+            <view v-for="(name, i) in detail.conditionNames" :key="i" class="metric ui-row">
+              <text class="goal-hint ui-field-stretch" :class="themeClass('goal-hint')">{{ name }}</text>
+              <view class="metric-values">
+                <text v-if="total && selected" class="goal-hint" :class="themeClass('goal-hint')">当日 {{ selected.values?.[i] }}{{ detail.conditionUnits?.[i] }}</text>
+                <text class="amount" :class="themeClass('amount')">{{ total ? '本期 ' : '' }}{{ total ? detail.periodValues?.[i] : selected?.values?.[i] }} / {{ detail.cycleRule?.conditions?.[i]?.value }}{{ detail.conditionUnits?.[i] }}</text>
+              </view>
+            </view>
+          </view>
+          <view v-if="canRecord" class="entry ui-row">
+            <FormField label="当日完成量" compact stretch input-type="digit" v-model="input" :disabled="saving || loading" />
+            <MobileButton prevent-repeat label="记录" :loading="saving" :disabled="disabled || loading || !!loadError" @click="save" />
+          </view>
+          <text v-if="saveError" role="alert" class="goal-error">{{ saveError }}</text>
+        </template>
+      </PageState>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/theme-tokens' as *;
+@use './goal-styles' as *;
+.history { border-radius: 12px; background-color: $theme-page-light; }
+.history-dark { background-color: $theme-surface-dark; }
+.heading { width: 100%; gap: $space-inline; text-align: left; @include goal-button(transparent, 0 $space-card); }
+.history-content { padding: 0 $space-card $space-card; }
+.date-row { align-items: center; }
+.period-summary { flex-wrap: wrap; align-items: center; justify-content: space-between; padding: $space-inline 0; }
+.day-list { display: flex; flex-direction: row; gap: $space-detail; }
+.day {
+  flex: 1;
+  min-width: $space-controlMin;
+  border-radius: 10px;
+  justify-content: center;
+  @include goal-button($theme-surface-light, $space-detail 0, column);
+}
+.day-dark { @include button-background($theme-page-dark); }
+.day-selected { @include button-background($theme-accent-light); }
+.day-date { @include type-style('caption-strong'); color: $theme-navigation-light; }
+.day-date-dark { color: $theme-navigation-dark; }
+.day-state { @include type-style('caption'); color: $theme-text-secondary-light; }
+.day-state-dark { color: $theme-text-secondary-dark; }
+.day-current { color: $theme-surface-light; }
+.day-pass { color: #26935a; }
+.metrics { gap: $space-inline; margin-top: $space-inline; }
+.metric { align-items: center; flex-wrap: wrap; }
+.metric-values { align-items: flex-end; max-width: 65%; }
+.amount { @include type-style('body-strong'); color: $theme-navigation-light; overflow-wrap: anywhere; }
+.amount-dark { color: $theme-navigation-dark; }
+.entry { align-items: flex-end; margin-top: $space-inline; }
+</style>

@@ -1,0 +1,55 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import CategoryField from '../../components/CategoryField.uvue'
+import FormField from '../../components/FormField.uvue'
+import type { GoalCycleReq } from '../../services/api-payload.ts'
+import { themeClass } from '../../services/theme.ts'
+import { cycleUnits, scopes } from './services/goal-cycle.ts'
+
+const props = defineProps<{ type: number; rule: GoalCycleReq }>()
+const emit = defineEmits<{ scope: [value: string] }>()
+const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+const monthdays = Array.from({ length: 32 }, (_, i) => i === 31 ? '月末' : String(i + 1))
+const choices = computed(() => {
+  if (props.rule.scope === 'weekdays') return weekdays
+  if (props.rule.scope === 'monthdays') return monthdays
+  return []
+})
+function toggle(day: number) {
+  const { dates } = props.rule
+  props.rule.dates = dates.includes(day) ? dates.filter(d => d !== day) : [...dates, day].sort((a, b) => a - b)
+}
+</script>
+<template>
+  <view class="ui-field-row">
+    <view class="interval">
+      <FormField :label="'间隔（' + cycleUnits[type - 1] + '）'" compact input-type="number"
+        :model-value="String(rule.interval)" @update:model-value="rule.interval = $event" />
+    </view>
+    <CategoryField label="有效日期" compact stretch :options="scopes" :model-value="rule.scope" @update:model-value="emit('scope', $event)" />
+  </view>
+  <view v-if="choices.length" class="days ui-section" role="group" aria-label="选择有效日期">
+    <button v-for="(label, index) in choices" :key="label" class="day" role="button" hover-class="none"
+      :aria-label="label" :aria-pressed="rule.dates.includes(index + 1)" @click="toggle(index + 1)">
+      <view class="day-surface" :class="[{ 'day-active': rule.dates.includes(index + 1) }, themeClass('day-surface')]">
+        <text class="day-label" :class="[themeClass('day-label'), { 'day-checked': rule.dates.includes(index + 1) }]">{{ label }}</text>
+      </view>
+    </button>
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/theme-tokens' as *;
+@use './goal-styles' as *;
+.interval { width: 32%; }
+.days { flex-direction: row; flex-wrap: wrap; }
+.day { width: 14.28%; min-width: $space-controlMin; justify-content: center; @include goal-button; }
+.day-surface { margin: $space-micro; min-height: calc($space-controlMin - $space-detail); flex: 1; align-items: center; justify-content: center; border-radius: 10px; background-color: $theme-page-light; }
+.day-surface-dark { background-color: $theme-surface-dark; }
+.day-active { background-color: $theme-accent-light; }
+.day-label { @include type-style('label-strong'); color: $theme-navigation-light; }
+.day-label-dark { color: $theme-navigation-dark; }
+.day-checked { color: $theme-surface-light; }
+</style>
