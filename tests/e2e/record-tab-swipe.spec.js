@@ -130,15 +130,22 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await expect(active.getByRole('alert')).toBeVisible();
     fail = false;
     pending = gate(); delayed = true;
-    await active.getByRole('button', { name: '重试', exact: true }).click();
-    await expect(active.locator('.video-skeleton-body')).toHaveCount(6);
-    await waitForMotion(page);
-    await page.locator('.status-tab').nth(1).click();
-    await expect(active.getByRole('button', { name: /^编辑视频/ })).toHaveCount(8);
-    delayed = false; pending.release();
+    try {
+      // 当前页切换时滚动到重试入口，不能在 swiper 动画之外留下横向滚动偏移。
+      const retry = active.getByRole('button', { name: '重试', exact: true });
+      await retry.evaluate(button => button.scrollIntoView({ block: 'nearest', inline: 'center' }));
+      await retry.click();
+      await expect(active.locator('.video-skeleton-body')).toHaveCount(6);
+      await expect.poll(async () => Math.abs((await panes.nth(0).boundingBox()).x - bounds.x)).toBeLessThan(1);
+      await page.locator('.status-tab').nth(1).click();
+      await expect(active.getByRole('button', { name: /^编辑视频/ })).toHaveCount(8);
+    } finally {
+      delayed = false; pending.release();
+    }
     await page.locator('.status-tab').nth(0).click();
     await expect(active.getByRole('button', { name: /^编辑视频/ })).toHaveCount(1);
     await completed.click();
+    await expect(completed).toHaveAttribute('aria-pressed', 'true');
     await expect(active.getByRole('button', { name: /^编辑视频/ })).toHaveCount(1);
     await expect.poll(async () => Math.abs((await panes.nth(3).boundingBox()).x - bounds.x)).toBeLessThan(1);
     const beforeBoundary = requests.length;

@@ -124,13 +124,20 @@ onMounted(() => {
   .navigation-backdrop-dark { @content($theme-page-dark); }
 }
 @include navigation-palette using ($color) {
+  /* #ifdef MP-WEIXIN */
+  // 独立导航下方的微信宿主可能仍是系统深色，只有伸入正文的下沿可以透底。
+  background-image: linear-gradient(to top, rgba($color, 0), $color $space-page);
+  /* #endif */
+  /* #ifndef MP-WEIXIN */
   // 不支持背景模糊时，仍从接近实色的导航平滑过渡至正文。
   background-image: linear-gradient(to top, rgba($color, 0), rgba($color, .94) $space-page, $color);
+  /* #endif */
 }
 /* #ifdef WEB || MP-WEIXIN */
 @media (prefers-reduced-motion: reduce) {
   .navigation-placeholder-animated, .navigation-backdrop { transition: none; }
 }
+/* #ifdef WEB */
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and ((mask-image: linear-gradient(black, transparent)) or (-webkit-mask-image: linear-gradient(black, transparent))) {
   .navigation-backdrop {
     background-image: none;
@@ -142,6 +149,7 @@ onMounted(() => {
   }
   @include navigation-palette using ($color) { background-color: rgba($color, .72); }
 }
+/* #endif */
 @media (prefers-reduced-transparency: reduce) {
   .navigation-backdrop {
     bottom: 0;

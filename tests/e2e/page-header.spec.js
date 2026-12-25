@@ -49,7 +49,8 @@ for (const width of [390, 768, 1280]) {
         expect(button.x).toBeCloseTo(firstCard.x, 0);
         const scrollTop = await scrollTopOfCard(first);
         await page.mouse.wheel(0, 600);
-        // wheel 返回不代表滚动已提交；先确认容器滚动，再通过实时 DOM 几何检查内容位移。
+        // 通过 IntersectionObserver 等待浏览器提交滚动帧，再核对容器和卡片位移。
+        await expect(first).not.toBeInViewport();
         await expect.poll(() => scrollTopOfCard(first)).toBeGreaterThan(scrollTop + 100);
         await expect.poll(() => first.evaluate(element => element.getBoundingClientRect().y)).toBeLessThan(firstCard.y - 100);
         expect(await stableBox(header)).toEqual(before);

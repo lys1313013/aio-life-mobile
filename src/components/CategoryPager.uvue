@@ -144,10 +144,10 @@ onMounted(() => {
   const element = root.value?.$el || root.value;
   if (!element) return;
   const body = element.closest('.ui-page-body') || element.parentElement;
-  // overflow: hidden 仍会被浏览器滚动到焦点，导致翻页区外的工具栏和列表一起偏移。
-  // 仅裁切已锁定的外层，内部各页的原生滚动、焦点和下拉刷新保持不变。
+  // 翻页靠 transform 定位。浏览器滚动到焦点时，hidden 的 swiper 外框还会叠加 scrollLeft。
+  // 只裁切已锁定的容器，保留各页内部的原生滚动、焦点和下拉刷新。
   const restore: Array<() => void> = [];
-  for (const host of [body, body.closest('.uni-scroll-view')]) {
+  for (const host of [element.querySelector('.uni-swiper-wrapper'), body, body.closest('.uni-scroll-view')]) {
     if (!host || getComputedStyle(host).overflow !== 'hidden') continue;
     const overflow = host.style.overflow;
     host.style.overflow = 'clip';
