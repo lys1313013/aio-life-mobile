@@ -45,6 +45,7 @@ const peopleSearch = ref('');
 const university = ref<{ id: string; name: string } | null>(null);
 const universityDetail = ref<UniversityDetailVO | null>(null);
 const universityLoading = ref(false), universityError = ref('');
+const universityName = computed(() => universityDetail.value?.name || university.value?.name || '');
 let universityRequest = 0;
 const busy = ref(false), formError = ref('');
 let active = false, generation = 0, detailRequest = 0, optionsRequest = 0;
@@ -347,7 +348,7 @@ function relationRemoved() {
               <view v-for="field in fields" :key="field.key" class="profile-field" :class="{ 'school-field': !!field.universityId }">
                 <text class="profile-label" :class="themeClass('profile-label')">{{ field.label }}</text>
                 <button v-if="field.universityId" class="school-link" hover-class="none" role="button"
-                  :class="themeClass('school-link')" @click="openUniversity(field.universityId, field.value)">
+                  @click="openUniversity(field.universityId, field.value)">
                   <text class="profile-value school-link-text" :class="themeClass('school-link-text')">{{ field.value }}</text>
                 </button>
                 <text v-else class="profile-value profile-ink" :class="themeClass('profile-ink')">{{ field.value }}</text>
@@ -397,25 +398,34 @@ function relationRemoved() {
 
     <template #fixed>
       <ModalMotion>
-        <AdaptiveModal v-if="university" :label="universityDetail?.name || university.name" show-close
-          :max-width="400" @close="closeUniversity">
-          <text class="school-title profile-ink" :class="themeClass('profile-ink')" role="heading" aria-level="2">
-            {{ universityDetail?.name || university.name }}
-          </text>
-          <PageState :loading="universityLoading" :error="universityError" :has-content="!!universityDetail"
-            :inherit-initializing="false" @retry="loadUniversity">
-            <template #loading>
-              <ContentSkeleton variant="list" :rows="2" label="正在加载关联人物" />
-            </template>
-            <view v-if="universityDetail?.people?.length">
-              <button v-for="member in universityDetail.people" :key="member.id ?? ''" class="school-member"
-                :class="themeClass('school-member')" role="button" hover-class="none" @click="openUniversityPerson(member.id)">
-                <text class="profile-value school-link-text" :class="themeClass('school-link-text')">{{ member.name }}</text>
-                <text class="profile-caption" :class="themeClass('profile-caption')">{{ member.stages?.join(' · ') }}</text>
-              </button>
+        <AdaptiveModal v-if="university" :label="universityName" dense :max-width="400"
+          :loading="universityLoading" :load-error="universityError"
+          :content-key="universityName + ':' + (universityDetail?.people?.length ?? 0)"
+          @retry="loadUniversity" @close="closeUniversity">
+          <template #header="{ close }">
+            <view class="school-row school-header" :class="themeClass('school-header')">
+              <text class="school-title profile-ink" :class="themeClass('profile-ink')" role="heading" aria-level="2">
+                {{ universityName }}
+              </text>
+              <MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" @click="close()" />
             </view>
-            <text v-else class="profile-caption" :class="themeClass('profile-caption')">暂无关联人物</text>
-          </PageState>
+          </template>
+          <template #loading>
+            <view class="school-loading" role="status" aria-label="正在加载关联人物">
+              <view v-for="n in 4" :key="n" class="school-row">
+                <view class="school-name-placeholder" :class="themeClass('school-placeholder')" />
+                <view class="school-stage-placeholder" :class="themeClass('school-placeholder')" />
+              </view>
+            </view>
+          </template>
+          <view v-if="universityDetail?.people?.length">
+            <button v-for="member in universityDetail.people" :key="member.id ?? ''" class="school-row school-member"
+              role="button" hover-class="none" @click="openUniversityPerson(member.id)">
+              <text class="profile-value school-link-text" :class="themeClass('school-link-text')">{{ member.name }}</text>
+              <text v-if="member.stages?.length" class="school-stage profile-caption" :class="themeClass('profile-caption')">{{ member.stages.join(' · ') }}</text>
+            </button>
+          </view>
+          <text v-else class="school-empty profile-caption" :class="themeClass('profile-caption')">暂无关联人物</text>
         </AdaptiveModal>
       </ModalMotion>
       <ModalMotion>
@@ -488,6 +498,7 @@ function relationRemoved() {
 @use 'sass:map';
 @use '../../styles/form-control' as form-control;
 @use '../../styles/platform' as *;
+@use '../../styles/skeleton';
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/text-colors' as *;
@@ -518,25 +529,41 @@ function relationRemoved() {
   @include button-background($theme-surface-light);
 }
 .profile-button-dark { @include button-background($theme-surface-dark); }
-.school-link, .school-member {
+.school-link, .school-row {
   display: flex;
+  flex-direction: row;
   align-items: center;
   min-height: $space-controlMin;
+}
+.school-row { justify-content: space-between; gap: $space-inline; }
+.school-link, .school-member {
   margin: 0;
   padding: 0;
   text-align: left;
-  @include button-background($theme-surface-light);
+  @include button-background(transparent);
   @include borderless-button;
 }
-.school-link-dark, .school-member-dark { @include button-background($theme-surface-dark); }
+.school-header {
+  padding-bottom: $space-detail;
+  margin-bottom: $space-detail;
+  border-bottom: $space-hairline solid $theme-skeleton-light;
+}
+.school-header-dark { border-bottom-color: $theme-skeleton-dark; }
 .school-title {
+  flex: 1;
+  min-width: 0;
   @include type-style('title');
   @include wrap-long-text;
-  margin-right: $space-controlMin;
-  margin-bottom: $space-detail;
 }
 .school-link { flex: 1; min-width: 0; }
-.school-member { width: 100%; gap: $space-inline; }
+.school-member { width: 100%; padding: $space-detail 0; }
+.school-stage { max-width: 50%; text-align: right; }
+.school-empty { padding: $space-card 0; text-align: center; }
+.school-loading { @include skeleton.pulse; }
+.school-name-placeholder { @include skeleton.metric('body', 28%); }
+.school-stage-placeholder { @include skeleton.metric('label', 14%); }
+.school-placeholder-dark { @include skeleton.dark; }
+@include skeleton.motion('.school-loading');
 .school-link-text { color: $theme-accent-light; }
 .school-link-text-dark { color: $theme-accent-dark; }
 .profile-field.school-field { align-items: center; }

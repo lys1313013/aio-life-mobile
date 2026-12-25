@@ -1,6 +1,7 @@
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
 const { waitForMotion } = require('./support/motion');
+const spacing = require('../../src/styles/spacing.json');
 
 const success = data => ({ json: { code: 0, message: null, data } });
 const sessionFixtures = {
@@ -63,6 +64,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
           people: [
             { id: person.id, name: person.name, stages: ['本科'] },
             { ...person.relationships[0].target, stages: ['本科', '硕士'] },
+            { ...person.relationships[1].target, stages: ['硕士', '博士'] },
+            { ...person.relationships[2].target, stages: ['博士'] },
           ],
         });
       },
@@ -151,6 +154,20 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       const member = schoolDialog.getByRole('button', { name: /模拟人物乙/ });
       await expect(member).toContainText('本科 · 硕士');
       await waitForMotion(page);
+      const [title, close, name, stages, last] = await Promise.all([
+        schoolDialog.getByRole('heading', { name: person.undergraduateSchool }),
+        schoolDialog.getByRole('button', { name: '关闭', exact: true }),
+        member.locator('.profile-value'),
+        member.locator('.school-stage'),
+        schoolDialog.getByRole('button', { name: /模拟人物丁/ }),
+      ].map(locator => stableBox(locator)));
+      expect(title.y + title.height / 2).toBeCloseTo(close.y + close.height / 2, 0);
+      expect(name.y + name.height / 2).toBeCloseTo(stages.y + stages.height / 2, 0);
+      expect(name.x).toBeCloseTo(title.x, 0);
+      expect(stages.x + stages.width).toBeCloseTo(last.x + last.width, 0);
+      expect(last.height).toBeGreaterThanOrEqual(spacing.controlMin);
+      const dialog = await schoolDialog.boundingBox();
+      expect(last.y + last.height).toBeLessThanOrEqual(dialog.y + dialog.height - spacing.modal);
       await page.screenshot({ path: `artifacts/relationship-person/university-${width}-${theme}.png` });
       await member.click();
       await expect(page).toHaveURL(new RegExp('id=' + person.relationships[0].target.id + '$'));
@@ -166,6 +183,36 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     }
   });
 }
+
+test('学校名单失败重试后按内容增高，超出可用高度时可滚到最后一人', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'school-fixture'));
+  let attempts = 0;
+  const people = Array.from({ length: 25 }, (_, index) => ({
+    id: String(1000 + index), name: '模拟校友' + index, stages: ['本科', '硕士', '博士'],
+  }));
+  apiMock({
+    ...sessionFixtures,
+    [`GET /api/relationships/persons/${person.id}`]: success(person),
+    [`GET /api/relationships/universities/${universityId}`]: () => ++attempts === 1
+      ? { json: { code: 400, message: '模拟名单加载失败', data: null } }
+      : success({ id: universityId, name: person.undergraduateSchool, people }),
+  });
+  await page.goto('/#/pages/relationship/person?id=' + person.id);
+  await page.getByRole('button', { name: person.undergraduateSchool, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: person.undergraduateSchool });
+  await expect(dialog.getByRole('alert')).toContainText('模拟名单加载失败');
+  await dialog.getByRole('button', { name: '重试' }).click();
+  const last = dialog.getByRole('button', { name: /模拟校友24/ });
+  await expect(last).toBeAttached();
+  await waitForMotion(page);
+  expect((await stableBox(dialog)).height).toBeCloseTo(page.viewportSize().height - 2 * spacing.overlayBlock, 0);
+  await expect(last).not.toBeInViewport();
+  await dialog.hover();
+  await page.mouse.wheel(0, people.length * spacing.controlMin);
+  await expect(last).toBeInViewport({ ratio: 1 });
+  expect(attempts).toBe(2);
+});
 
 test('person edit saves ongoing and unknown end dates as separate states', async ({ page, apiMock }) => {
   await page.setViewportSize({ width: 390, height: 844 });
