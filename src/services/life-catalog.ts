@@ -98,6 +98,7 @@ export function nativeDestination(path) {
 }
 
 const recordEditorMenus = {
+  '/pages/time/edit': '/pages/time/index',
   '/pages/messages/weekly-analysis': '/pages/messages/index',
   '/pages/body-profile/edit': '/pages/body-profile/index',
   '/pages/tasks/goal-edit': '/pages/tasks/goals',

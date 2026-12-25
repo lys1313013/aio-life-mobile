@@ -1,0 +1,4 @@
+<resources>
+    <string name="aio_time_name">今日时迹</string>
+    <string name="aio_time_description">查看今日已记录和待记录时长，快速新增或编辑最近一条时迹</string>
+</resources>

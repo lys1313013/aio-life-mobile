@@ -1,0 +1,10 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center_vertical" android:background="@drawable/aio_time_surface"
+    android:padding="@dimen/aio_card" android:contentDescription="正在读取今日时迹">
+    <TextView style="@style/AioWidgetHeading" android:text="@string/aio_time_name" />
+    <TextView style="@style/AioWidgetBody" android:layout_marginTop="@dimen/aio_inline"
+        android:layout_width="match_parent" android:background="@color/aio_skeletonColor" />
+    <TextView style="@style/AioWidgetCaption" android:layout_marginTop="@dimen/aio_detail"
+        android:layout_width="match_parent" android:layout_marginEnd="@dimen/aio_controlMin" android:background="@color/aio_skeletonColor" />
+</LinearLayout>

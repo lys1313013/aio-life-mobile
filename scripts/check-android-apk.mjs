@@ -76,6 +76,8 @@ export async function checkAndroidApk(apk, { libraries, plugins = new Map() }) {
   }
   const expected = new Map([...registrars, ['UTS 自动注册入口', { classes: [registry] }], ...plugins]);
   expected.set('UTS 生命周期回调', { classes: androidHookClasses(modules) });
+  expected.set('今日时迹桌面组件', { classes: ['TimeWidget', 'TimeJob', 'WidgetEntry', 'WidgetStore']
+    .map(name => 'uts.sdk.modules.aioDesktopWidget.' + name) });
   const missing = [...expected].flatMap(([name, { classes }]) => classes
     .filter(className => !definitions.has(className)).map(className => `${name} (${className})`));
   if (missing.length) throw new Error(`APK 缺少原生模块或注册类：\n  ${missing.join('\n  ')}`);

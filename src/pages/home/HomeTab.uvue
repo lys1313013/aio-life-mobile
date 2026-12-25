@@ -580,6 +580,10 @@ function startOverviewCard(card: OverviewCard) {
   })
 }
 // #ifdef MP-WEIXIN
+// #ifdef APP-ANDROID
+import { desktopWidgetReady } from '../../services/native-desktop-widget.ts'
+tab.onReady(desktopWidgetReady)
+// #endif
 tab.onReady(() => startup.mark('pageReady'))
 watch(() => [renderedSections.value.map(row => row.cardKey).join('|'), githubBound.value], () => {
   if (!active || !businessActive.value) return

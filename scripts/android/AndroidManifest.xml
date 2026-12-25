@@ -9,7 +9,7 @@
         <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" /></intent>
         <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="http" /></intent>
     </queries>
-    <application android:name="io.dcloud.uniappxv.UniApplication" android:allowBackup="false"
+    <application android:name="top.aiolife.mobile.localtest.WidgetApplication" android:allowBackup="false"
         android:icon="@mipmap/aio_life" android:label="AIO Life 本地测试" android:largeHeap="true"
         android:supportsRtl="true" android:theme="@style/Theme.AppCompat.DayNight" tools:replace="android:allowBackup">
         <activity android:name="io.dcloud.uniappxv.UniAppActivity"

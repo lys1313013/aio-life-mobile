@@ -1,3 +1,4 @@
+import { prepareTimeWidget } from './android-widget.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +32,7 @@ for (const entry of fs.readdirSync(path.join(root, 'src'))) {
 }
 fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
 android?.prepareAndroidRuntime(stage);
+if (!ios) prepareTimeWidget(stage);
 const { buttons, layouts, gaps } = prepareNativeComponents(stage, ios ? 'app-ios' : 'app-android');
 fs.writeFileSync(path.join(stage, 'native-layout.json'), JSON.stringify(gaps));
 console.log(`App 自定义按钮已适配：${buttons} 个组件/页面，原生布局已适配：${layouts} 个组件/页面`);

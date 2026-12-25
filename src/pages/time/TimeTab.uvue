@@ -349,6 +349,18 @@ function selectDate(value: string) {
 function moveDate(step: number) {
   selectDate(shiftDate(date.value, step, mode.value))
 }
+// #ifdef APP-ANDROID
+import { widgetDayRequest } from '../../services/native-desktop-widget.ts'
+watch(widgetDayRequest, value => {
+  if (!value || !session.token) return
+  widgetDayRequest.value = 0
+  selectedCategories.value = []
+  showFilters.value = false
+  mode.value = 'day'
+  date.value = todayDate()
+  if (!loading.value || loadedQueryKey.value !== queryKey.value) void load()
+}, { immediate: true })
+// #endif
 function selectMode(value: string) {
   if (mode.value !== value) {
     mode.value = value

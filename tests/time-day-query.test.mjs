@@ -56,3 +56,26 @@ test('首页单日查询静默处理菜单锁，其他入口仍可主动解锁',
     assert.deepEqual(calls.map(args => args[5]), [true, false])
   } finally { delete globalThis.__timeDayRequest }
 })
+
+test('桌面只接收今天最新的成功读取，写入后丢弃旧请求', async () => {
+  const { observeTodayRecords, invalidateTodayRead, todayDate, getDateRecords } =
+    await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64') + '#desktop')
+  const requests = []
+  const published = []
+  globalThis.__timeDayRequest = () => new Promise(resolve => requests.push(resolve))
+  observeTodayRecords(rows => published.push(rows))
+  try {
+    const previous = getDateRecords(todayDate())
+    const latest = getDateRecords(todayDate())
+    const history = getDateRecords('2000-01-01')
+    requests[1]([{ id: 'latest' }])
+    requests[0]([{ id: 'previous' }])
+    requests[2]([{ id: 'history' }])
+    await Promise.all([previous, latest, history])
+    const pending = getDateRecords(todayDate())
+    invalidateTodayRead()
+    requests[3]([{ id: 'before-write' }])
+    await pending
+    assert.deepEqual(published, [[{ id: 'latest' }]])
+  } finally { delete globalThis.__timeDayRequest }
+})

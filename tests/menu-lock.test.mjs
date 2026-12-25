@@ -120,3 +120,13 @@ test('新增独立编辑入口继承对应业务菜单锁，观影与阅读隔�
   }
   assert.equal(matchesNativeMenu('/pages/records/movie-edit', '/record/read'), false);
 });
+
+test('时迹桌面新增与详情继承时迹及其父级菜单锁', () => {
+  const tree = [{ path: '/time', meta: { menuId: 'parent' }, children: [
+    { path: '/time/time-tracker', meta: { menuId: 'leaf' } },
+  ] }];
+  for (const query of ['date=2026-12-25', 'id=9223372036854775807']) {
+    const url = '/pages/time/edit?' + query;
+    for (const lock of ['parent', 'leaf']) assert.deepEqual(lockedMenuPaths(url, tree, [lock]), ['/time/time-tracker']);
+  }
+});

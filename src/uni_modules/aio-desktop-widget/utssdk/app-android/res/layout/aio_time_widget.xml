@@ -1,0 +1,33 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@drawable/aio_time_surface"
+    android:paddingHorizontal="@dimen/aio_card" android:paddingVertical="@dimen/aio_detail">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:minHeight="@dimen/aio_controlMin" android:gravity="center_vertical">
+        <LinearLayout android:id="@+id/aio_time_day" android:layout_width="0dp" android:layout_height="match_parent"
+            android:layout_weight="1" android:gravity="center_vertical">
+            <TextView style="@style/AioWidgetHeading" android:text="@string/aio_time_name" />
+            <TextView android:id="@+id/aio_time_total" style="@style/AioWidgetValue" android:layout_marginStart="@dimen/aio_inline" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/aio_time_add" android:layout_width="wrap_content" android:layout_height="match_parent"
+            android:minWidth="@dimen/aio_controlMin" android:gravity="center_vertical|end" android:visibility="gone">
+            <TextView android:id="@+id/aio_time_gap" style="@style/AioWidgetValue" />
+            <TextView style="@style/AioWidgetPlus" android:layout_marginStart="@dimen/aio_detail" android:text="＋" />
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1.1"
+        android:gravity="center_vertical">
+        <LinearLayout android:id="@+id/aio_time_recent" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="match_parent" android:gravity="center_vertical">
+            <TextView android:id="@+id/aio_time_mark" android:layout_width="@dimen/aio_tight"
+                android:layout_height="@dimen/aio_compactRowMin" android:background="@color/aio_accentColor"
+                android:layout_marginEnd="@dimen/aio_inline" android:visibility="gone" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <TextView android:id="@+id/aio_time_title" style="@style/AioWidgetBody" android:text="正在读取今日时迹" />
+                <TextView android:id="@+id/aio_time_detail" style="@style/AioWidgetCaption" android:visibility="gone" />
+            </LinearLayout>
+        </LinearLayout>
+        <TextView android:id="@+id/aio_time_updated" style="@style/AioWidgetCaption" android:layout_height="match_parent"
+            android:gravity="center_vertical|end" android:paddingStart="@dimen/aio_inline" android:visibility="gone" />
+    </LinearLayout>
+</LinearLayout>

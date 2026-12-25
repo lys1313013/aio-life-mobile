@@ -1,3 +1,4 @@
+import { installTimeWidget } from './android-widget.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -120,6 +121,7 @@ async function build() {
   copy(path.join(templates, 'host-settings.gradle'), path.join(host, 'settings.gradle'));
   copy(path.join(templates, 'host-app.gradle'), path.join(app, 'build.gradle'));
   copy(path.join(templates, 'AndroidManifest.xml'), path.join(main, 'AndroidManifest.xml'));
+  installTimeWidget(stage, main, templates);
   for (const density of ['hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
     copy(path.join(stage, 'app-resources/icons/android', density + '.png'), path.join(main, 'res', 'mipmap-' + density, 'aio_life.png'));
   }
@@ -139,7 +141,12 @@ async function build() {
     const code = fs.readFileSync(kotlin, 'utf8');
     const packageName = code.match(/^package (uts\.sdk\.modules\.[\w.]+)\s*$/m)?.[1];
     if (!packageName || !code.includes('class UniUTSMethodRegister')) throw new Error(`未找到 ${name} 的 UTS 注册入口`);
-    copy(kotlin, path.join(main, 'java', ...packageName.split('.'), 'index.kt'));
+    const entry = path.join(main, 'java', ...packageName.split('.'), 'index.kt');
+    copy(kotlin, entry);
+    // 混编插件资源已合入宿主，不再有独立的资源命名空间。
+    if (name === 'aio-desktop-widget') {
+      fs.writeFileSync(entry, code.replace('import ' + packageName + '.R\n', 'import top.aiolife.mobile.localtest.R\n'));
+    }
     plugins.set(name, { classes: [packageName + '.UniUTSMethodRegister'], packageName });
     const config = path.join(android, 'config.json');
     if (fs.existsSync(config)) {

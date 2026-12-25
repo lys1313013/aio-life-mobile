@@ -36,6 +36,8 @@ android {
     packagingOptions {
         pickFirst 'lib/*/libstlport_shared.so'
         pickFirst 'lib/*/libc++_shared.so'
+        // 桌面进程直接映射 DEX，避免每个进程私有解压整份应用字节码。
+        dex { useLegacyPackaging false }
         jniLibs { useLegacyPackaging false }
     }
 }

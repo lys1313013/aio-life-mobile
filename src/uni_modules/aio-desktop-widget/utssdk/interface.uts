@@ -1,0 +1,1 @@
+export type DesktopWidget = (method: string, value: string, base: string) => string

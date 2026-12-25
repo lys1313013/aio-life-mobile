@@ -25,6 +25,7 @@ import { markHomeLaunch } from './services/weixin-home-timing.ts'
 import { cancelTabTransition } from './services/weixin-tab-bar.ts'
 // #endif
 // #ifdef APP-ANDROID
+import { installDesktopWidget, showDesktopWidget } from './services/native-desktop-widget.ts'
 import { installAndroidTabSwitch } from './services/tab-window.ts'
 // #endif
 
@@ -46,6 +47,9 @@ onLaunch(options => {
   // #endif
   initializeTheme()
   restoreSession()
+  // #ifdef APP-ANDROID
+  installDesktopWidget()
+  // #endif
   // #ifdef MP-WEIXIN
   if (session.token) markHomeLaunch(launchAt, options?.path)
   // #endif
@@ -65,6 +69,9 @@ onLaunch(() => document.addEventListener('visibilitychange', () => {
 // #ifndef WEB
 let appShown = false
 onShow(() => {
+  // #ifdef APP-ANDROID
+  showDesktopWidget()
+  // #endif
   if (appShown) void refreshBindingNavigation(request)
   appShown = true
 })

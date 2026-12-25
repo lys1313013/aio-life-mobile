@@ -1,0 +1,27 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="uts.sdk.modules.aioDesktopWidget">
+    <application>
+        <meta-data android:name="miuiWidgetVersion" android:value="1" />
+        <receiver android:name="uts.sdk.modules.aioDesktopWidget.TimeWidget" android:label="@string/aio_time_name"
+            android:exported="true" android:process=":widgetProvider">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/aio_time_widget" />
+            <meta-data android:name="miuiWidget" android:value="true" />
+            <meta-data android:name="miuiWidgetRefresh" android:value="exposure" />
+            <meta-data android:name="miuiWidgetRefreshMinInterval" android:value="300000" />
+        </receiver>
+        <service android:name="uts.sdk.modules.aioDesktopWidget.TimeJob" android:process=":widgetProvider"
+            android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
+        <provider android:name="uts.sdk.modules.aioDesktopWidget.WidgetStore" android:process=":widgetProvider"
+            android:authorities="${applicationId}.timewidget" android:exported="false" />
+        <activity android:name="uts.sdk.modules.aioDesktopWidget.WidgetEntry" android:exported="false"
+            android:noHistory="true" android:theme="@android:style/Theme.NoDisplay" />
+    </application>
+</manifest>

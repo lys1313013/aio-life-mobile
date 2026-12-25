@@ -1,0 +1,6 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="300dp" android:minHeight="110dp" android:targetCellWidth="4" android:targetCellHeight="2"
+    android:widgetCategory="home_screen" android:resizeMode="horizontal"
+    android:initialLayout="@layout/aio_time_loading" android:previewLayout="@layout/aio_time_preview"
+    android:previewImage="@drawable/aio_time_preview" android:description="@string/aio_time_description"
+    android:updatePeriodMillis="1800000" />

@@ -1,0 +1,7 @@
+{
+  "id": "aio-desktop-widget",
+  "displayName": "今日时迹桌面小组件",
+  "version": "1.0.0",
+  "description": "Android AppWidget 与小米小部件",
+  "uni_modules": {}
+}

@@ -1,0 +1,7 @@
+import { DesktopWidget } from '../interface.uts'
+
+export const desktopWidget: DesktopWidget = (method: string, value: string, base: string): string => {
+  const context = UTSAndroid.getAppContext()
+  if (context == null) return 'error'
+  return WidgetBridge.invoke(context, method, value, base)
+}
