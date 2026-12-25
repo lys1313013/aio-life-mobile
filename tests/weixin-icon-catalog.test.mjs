@@ -85,6 +85,27 @@ test('微信图标模块按需还原，共享同组结果，完整保留名称�
   assert.deepEqual(JSON.parse(JSON.stringify(catalog)), original);
 });
 
+test('微信图标按 UTF-8 字节分组，单个超大图形不拖累前后小图标', t => {
+  const project = mkdtempSync(path.join(root, '.wx-icon-test-'));
+  t.after(() => rmSync(project, { recursive: true, force: true }));
+  const entry = catalogModule(project);
+  mkdirSync(path.dirname(entry.source), { recursive: true });
+  const icons = Object.fromEntries(Array.from({ length: 20 }, (_, i) => ['small-' + i, { body: String(i) }]));
+  icons.large = { body: '图'.repeat(12000) };
+  icons.last = { body: '最后' };
+  writeFileSync(entry.source, JSON.stringify({ icons }));
+  const { catalog, reads } = entry.load();
+  assert.deepEqual(Object.keys(catalog.icons), Object.keys(icons));
+  assert.equal(reads(), 0);
+  assert.deepEqual(catalog.icons['small-0'], icons['small-0']);
+  assert.deepEqual(catalog.icons['small-19'], icons['small-19']);
+  assert.equal(reads(), 1);
+  assert.deepEqual(catalog.icons.last, icons.last);
+  assert.equal(reads(), 2);
+  assert.deepEqual(catalog.icons.large, icons.large);
+  assert.equal(reads(), 3);
+});
+
 test('微信增量构建复用模块 ID 时重新压缩最新图标，支持中文和特殊字符', t => {
   const project = mkdtempSync(path.join(root, '.wx-icon-test-'));
   t.after(() => rmSync(project, { recursive: true, force: true }));

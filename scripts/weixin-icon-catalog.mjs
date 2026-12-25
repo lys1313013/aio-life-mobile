@@ -11,12 +11,21 @@ function packGroup(items, keys) {
 
 // 同一组 SVG 共用字典。保留名称和顺序，分类选择器只枚举名称时无需解压。
 function packIcons(icons) {
-  const names = Object.keys(icons);
   const blocks = [];
-  const groupSize = 16;
-  for (let i = 0; i < names.length; i += groupSize) {
-    blocks.push(packGroup(icons, names.slice(i, i + groupSize)));
+  // 小图标多共享字典，大图标单独成组，限制一次同步解压的 JSON 大小。
+  const groupBytes = 32 * 1024;
+  let names = [], bytes = 2; // JSON 数组的两个方括号
+  for (const name of Object.keys(icons)) {
+    const size = Buffer.byteLength(JSON.stringify(icons[name]));
+    if (names.length && bytes + 1 + size > groupBytes) {
+      blocks.push(packGroup(icons, names));
+      names = [];
+      bytes = 2;
+    }
+    bytes += size + (names.length ? 1 : 0);
+    names.push(name);
   }
+  if (names.length) blocks.push(packGroup(icons, names));
   return blocks;
 }
 
