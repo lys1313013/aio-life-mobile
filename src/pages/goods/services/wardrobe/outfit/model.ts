@@ -68,7 +68,7 @@ export function blank(): Look {
     id: '',
     name: '',
     version: 0,
-    displayMode: 'WEAR',
+    displayMode: 'FLAT',
     season: [],
     scene: '',
     rating: 0,
@@ -85,11 +85,12 @@ export function readLook(row: WardrobeOutfitVO, copy = false): Look {
   if (
     !row.items?.length ||
     !row.version ||
-    !row.name ||
+    (row.name !== null && typeof row.name !== 'string') ||
     (row.displayMode !== 'WEAR' && row.displayMode !== 'FLAT')
   ) {
     throw new Error('搭配数据异常');
   }
+  const name = row.name?.trim() ?? '';
   const pieces = row.items.map(({ item, flatLayout, wearLayout }) => {
     if (!item?.name || !flatLayout || !wearLayout)
       throw new Error('搭配明细异常');
@@ -109,7 +110,7 @@ export function readLook(row: WardrobeOutfitVO, copy = false): Look {
   });
   return {
     id: copy ? '' : checkedId(row.id),
-    name: copy ? `${row.name.slice(0, 97)} 副本` : row.name,
+    name: copy && name ? `${name.slice(0, 97)} 副本` : name,
     scene: row.scene ?? '',
     season: row.season ?? [],
     rating: row.rating,
@@ -121,7 +122,7 @@ export function readLook(row: WardrobeOutfitVO, copy = false): Look {
 }
 export function payload(look: Look): OutfitCreateReq {
   return {
-    name: look.name.trim() || '未命名搭配',
+    name: look.name.trim() || null,
     scene: look.scene.trim() || null,
     season: look.season.slice(),
     rating: look.rating,

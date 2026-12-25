@@ -67,6 +67,7 @@ function record(data, id = key) {
 }
 function outfit(id = key) {
   const editor = useEditor({}, library)
+  editor.changeMode('WEAR')
   editor.choose(rows[0])
   editor.look.scene = '聚会'
   return record(payload(editor.look), id)
@@ -88,9 +89,24 @@ function check(p) {
   assert.ok(Math.abs(p.y - 50) + (s * p.w + c * p.h) / 2 <= 50.000001)
 }
 
+test('空白新建和用它搭配默认自由平铺，编辑与复制保留已保存的穿着排列', async () => {
+  const editor = useEditor({ detail: async () => outfit() }, library)
+  await editor.start({})
+  assert.equal(editor.look.displayMode, 'FLAT')
+  assert.equal(editor.dirty, false)
+  await editor.start({ id: key })
+  assert.equal(editor.look.displayMode, 'WEAR')
+  await editor.start({ id: key, copy: true })
+  assert.equal(editor.look.displayMode, 'WEAR')
+  await editor.start({ itemId: rows[0].id })
+  assert.equal(payload(editor.look).displayMode, 'FLAT')
+  assert.deepEqual(editor.selectedIds, [rows[0].id])
+})
+
 test('标签按衣橱分类 ID 筛选，画布快捷入口和原排版不受影响', async () => {
   const editor = useEditor({}, library)
   await editor.start({})
+  editor.changeMode('WEAR')
   assert.deepEqual(editor.tabs.map(tab => tab.label),
     ['全部', '外套', '上衣', '下装', '鞋子', '包袋', '手表', '戒指', '项链', '个人首饰'])
   assert.deepEqual(editor.slots.map(slot => slot.group), ['上衣', '下装', '鞋'])
@@ -223,6 +239,7 @@ test('自由平铺恢复与撤销保留取景、穿着排列和手调位置', as
 test('手调按模式保留，叠戴、替换与撤销使用同一份选品，取景不转移', async () => {
   const editor = useEditor({}, library)
   await editor.start({})
+  editor.changeMode('WEAR')
   for (const item of rows.slice(0, 5)) editor.choose(item)
   assert.equal(editor.pieces.length, 5)
   editor.select(rows[3].id)
@@ -252,6 +269,7 @@ test('手调按模式保留，叠戴、替换与撤销使用同一份选品，�
 test('双指跨角度边界旋转并缩放，松一指继续拖动，整次只撤销一步', async () => {
   const editor = useEditor({}, library)
   await editor.start({ itemId: rows[0].id })
+  editor.changeMode('WEAR')
   const g = useGestures(editor)
   const pair = (angle, radius = 20) => {
     const a = angle * Math.PI / 180
@@ -287,6 +305,7 @@ test('双指跨角度边界旋转并缩放，松一指继续拖动，整次只�
 test('越过任意一边后放开才移除，双指、返回和中断不删除，拖入同类替换', async () => {
   const editor = useEditor({}, library)
   await editor.start({ itemId: rows[0].id })
+  editor.changeMode('WEAR')
   const g = useGestures(editor),
     id = rows[0].id
   g.begin(id, [hand], rect)
@@ -427,4 +446,15 @@ test('筛选顺序与分页，已移除的最后一个场景退回全部，过�
     [key, '222'],
   )
   assert.equal(shelf.hasMore, false)
+})
+
+test('未命名搭配可保存和复制，具名搭配复制保留副本后缀', () => {
+  const row = outfit()
+  assert.equal(row.name, null)
+  const copy = readLook(row, true)
+  assert.equal(copy.name, '')
+  copy.name = '   '
+  assert.equal(payload(copy).name, null)
+  assert.equal(readLook({ ...row, name: '通勤' }, true).name, '通勤 副本')
+  assert.throws(() => readLook({ ...row, items: [{ ...row.items[0], item: null }] }), /搭配明细异常/)
 })

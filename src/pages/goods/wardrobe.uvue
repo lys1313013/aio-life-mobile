@@ -475,9 +475,9 @@ async function edit(row = null) {
       <ModalMotion>
         <OutfitFilter v-if="outfits && filtersOpen" :filters="shelf.filters" @apply="filterOutfits" @close="filtersOpen=false" />
       </ModalMotion>
-      <RowActionMenu v-if="actions" :label="actions.row.name+'更多操作'" :anchor="actions.anchor"
+      <RowActionMenu v-if="actions" :label="(actions.row.name || '搭配')+'更多操作'" :anchor="actions.anchor"
         :actions="outfitActions" @action="compose({ id: actions.row.id, copy: $event === 'copy' })"
-        delete-label="删除" :delete-message="'删除「'+actions.row.name+'」？衣物会保留。'"
+        delete-label="删除" :delete-message="actions.row.name ? '删除「'+actions.row.name+'」？衣物会保留。' : '删除这套搭配？衣物会保留。'"
         :remove="removeOutfit" @close="actions=null" />
       <FloatingActionButton v-if="!filtersOpen && !actions" @click="outfits?compose():edit()" />
       <ModalMotion>

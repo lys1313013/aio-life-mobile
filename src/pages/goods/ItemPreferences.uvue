@@ -6,7 +6,7 @@ import MobileSwitch from '../../components/MobileSwitch.uvue'
 import { itemRating, ratingHeartLabel } from '../../services/item-rating.ts'
 import { themePalette } from '../../services/theme.ts'
 
-const props = defineProps<{ rating: number; isPinned: number; disabled: boolean }>()
+const props = defineProps<{ rating: number; isPinned?: number; disabled: boolean; ratingOnly?: boolean }>()
 const emit = defineEmits(['rate', 'pin'])
 const change = ref<{ from: number; to: number } | null>(null)
 const paperColors = ['#fcad30', '#ff708d', '#ae8ef4', '#fe627a', '#f9bd46', '#f976ad', '#fa8255', '#ff5875']
@@ -77,11 +77,11 @@ function finishMotion(value: number) {
 </script>
 
 <template>
-  <view class="preferences">
+  <view class="preferences" :class="{ 'rating-only': ratingOnly }">
     <FormField class="rating-field" compact :label="itemRating.label">
       <view class="hearts">
         <view v-for="heart in hearts" :key="heart.value" class="heart-slot">
-          <button class="heart" hover-class="none" role="button"
+          <button class="heart" :class="{ 'heart-wide': ratingOnly }" hover-class="none" role="button"
             :aria-label="ratingHeartLabel(heart.value)" :aria-pressed="rating === heart.value" :disabled="disabled" @click="rate(heart.value)">
             <view class="heart-layer" aria-hidden="true">
               <view :style="heart.motion"
@@ -105,7 +105,7 @@ function finishMotion(value: number) {
         </view>
       </view>
     </FormField>
-    <FormField compact label="固定到首页">
+    <FormField v-if="!ratingOnly" compact label="固定到首页">
       <MobileSwitch aria-label="固定到首页" :checked="isPinned === 1" :disabled="disabled"
         @change="emit('pin', $event.detail.value ? 1 : 0)" />
     </FormField>
@@ -116,6 +116,7 @@ function finishMotion(value: number) {
 @use '../../styles/platform' as *;
 @use '../../styles/spacing-tokens' as *;
 .preferences { flex-direction: row; flex-wrap: wrap; justify-content: space-between; gap: $space-inline; margin-bottom: $space-form; }
+.rating-only { margin-bottom: 0; }
 .hearts { flex-direction: row; }
 // 彩纸放在按钮外侧，允许它飞到相邻图标之间及标签下方。
 .preferences, .rating-field, .hearts, .heart-slot { overflow: visible; }
@@ -131,6 +132,7 @@ function finishMotion(value: number) {
   @include button-background(transparent);
   @include borderless-button;
 }
+.heart-wide { width: $space-controlMin; }
 // 两层各自占满按钮，给居中的 24px 图标留出起跳空间，避免按图标原尺寸裁切。
 .heart-layer {
   position: absolute;

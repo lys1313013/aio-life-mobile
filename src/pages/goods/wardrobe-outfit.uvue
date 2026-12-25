@@ -128,7 +128,7 @@ onUnload(reset)
       <PageHeader title="搭配" local-title back :content-min-width="spacing.controlMin*2"
         :actions-min-width="spacing.controlMin*2" @back="back">
         <button role="button" hover-class="none" class="name" aria-label="修改搭配名称" :disabled="editor.busy || !!editor.error" @click="rename">
-          <text class="name-label" :style="{color:ink}" :max-lines="1">{{editor.look.name || '新建搭配'}}</text>
+          <text v-if="editor.look.name" class="name-label" :style="{color:ink}" :max-lines="1">{{editor.look.name}}</text>
           <AppIcon name="aio:edit-square" navigation />
         </button>
         <template #actions>
@@ -238,7 +238,7 @@ onUnload(reset)
       </ModalMotion>
       <ModalMotion>
         <AdaptiveModal v-if="dialog==='name'" label="修改搭配名称" :max-width="400" @close="close">
-          <FormField compact label="名称" placeholder="未命名搭配" :model-value="name" @update:model-value="name=$event.slice(0,100)" />
+          <FormField compact label="名称" placeholder="选填" :model-value="name" @update:model-value="name=$event.slice(0,100)" />
           <template #footer>
             <FormActions>
               <MobileButton label="取消" variant="ghost" @click="close" />

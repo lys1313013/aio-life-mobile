@@ -123,7 +123,7 @@ async function setup(page, apiMock, width = 390, height = 844, theme = 'dark') {
       const selected = state.looks.filter(
         (row) =>
           (!p.get('itemId') || row.items.some((i) => i.item.id === p.get('itemId'))) &&
-          (!p.get('keyword') || row.name.includes(p.get('keyword'))) &&
+          (!p.get('keyword') || row.name?.includes(p.get('keyword'))) &&
           (!p.has('season') || p.getAll('season').some((s) => row.season?.includes(s))),
       )
       const filtered = selected.filter((row) => !p.get('scene') || row.scene === p.get('scene'))
@@ -181,6 +181,7 @@ async function studio(page) {
   await button(page, '新增').click()
   await expect(page).toHaveURL(/wardrobe-outfit/)
   await expect(page.locator('.outfit-stock .choice')).toHaveCount(rows.length)
+  await expect(button(page, '自由平铺')).toHaveAttribute('aria-pressed', 'true')
   await waitForMotion(page)
 }
 async function pick(page, i) {
@@ -223,6 +224,9 @@ for (const [width, height, theme] of [[440, 940, 'dark'], [820, 1024, 'light'], 
       const board = page.locator('#outfit-board')
       const panel = page.locator('.outfit-stock')
       const placeholder = panel.locator('.choice-skeleton').first()
+      await expect(button(page, '自由平铺')).toHaveAttribute('aria-pressed', 'true')
+      await expect(board.locator('.skeleton-cover')).toBeVisible()
+      await button(page, '穿着排列').click()
       await expect(board.locator('.slot-skeleton')).toHaveCount(3)
       await expect(placeholder).toBeInViewport()
       await expect(page.locator('.outfit-workspace .loading-track')).toHaveCount(0)
@@ -266,6 +270,45 @@ for (const [width, height, theme] of [[440, 940, 'dark'], [820, 1024, 'light'], 
   })
 }
 
+test('搭配可以留空新增、补填和清空名称，列表和相关搭配隐藏空标题', async ({ page, apiMock }) => {
+  const state = await setup(page, apiMock, 390, 844, 'light')
+  await studio(page)
+  await pick(page, 0)
+  const dialog = page.getByRole('dialog', { name: '保存搭配' })
+  const name = dialog.getByRole('textbox', { name: '名称', exact: true })
+  const open = button(page, '打开搭配')
+  const board = page.locator('#outfit-board')
+  await button(page, '保存').click()
+  await expect(name).toHaveValue('')
+  await button(dialog, '保存搭配').click()
+  await expect(open).toBeVisible()
+  expect(state.writes[0].name).toBeNull()
+  await open.click()
+  await expect(board.locator('.piece')).toHaveCount(1)
+  await expect(button(page, '修改搭配名称').locator('.name-label')).toHaveCount(0)
+  await button(page, '保存').click()
+  await name.fill('通勤')
+  await button(dialog, '保存搭配').click()
+  await button(page, '打开搭配通勤').click()
+  await expect(board.locator('.piece')).toHaveCount(1)
+  await button(page, '保存').click()
+  await expect(name).toHaveValue('通勤')
+  await name.fill('')
+  await button(dialog, '保存搭配').click()
+  await expect(open).toBeVisible()
+  expect(state.writes.slice(1)).toEqual([{ version: 1, name: '通勤' }, { version: 2, name: null }])
+  await expect(button(page, '编辑搭配')).toHaveText('1 件')
+  await expect(page.locator('.look-title')).toHaveCount(0)
+  await shoot(page, 'unnamed')
+  await button(page, '衣物').click()
+  await button(page.locator('.wardrobe-page-active'), '编辑衣物' + rows[0].name).click()
+  await button(page, '相关搭配').click()
+  const related = page.getByRole('dialog', { name: '相关搭配' })
+  await expect(button(related, '打开搭配')).toHaveText('1 件')
+  await expect(related.locator('.related-info .title')).toHaveCount(0)
+  expect(state.errors).toEqual([])
+})
+
 test('搭配从衣橱进入，两种排版、场景、失败重试、编辑和删除', async ({ page, apiMock }) => {
   test.setTimeout(65000)
   const state = await setup(page, apiMock)
@@ -275,6 +318,7 @@ test('搭配从衣橱进入，两种排版、场景、失败重试、编辑和�
   await expect(button(page, '保存')).toBeDisabled()
   await expect(page.getByText('本地照片')).toHaveCount(0)
   await shoot(page, 'empty')
+  await button(page, '穿着排列').click()
   const group = page.getByRole('group', { name: '衣物类型', exact: true })
   await expect(group.getByRole('button')).toHaveText([
     '全部', '上衣', '下装', '鞋子', '外套', '配饰 / 手表', '包袋', '项链', '戒指', '手镯', '手作 / 手表',
@@ -312,6 +356,11 @@ test('搭配从衣橱进入，两种排版、场景、失败重试、编辑和�
   await button(page, '保存').click()
   const dialog = page.getByRole('dialog', { name: '保存搭配' })
   await dialog.getByRole('textbox', { name: '名称' }).fill('珍珠通勤')
+  const rating = button(dialog, '喜爱度 5 颗红心')
+  await expect(rating).toBeInViewport()
+  await expect(dialog.getByRole('switch', { name: '固定到首页' })).toHaveCount(0)
+  await rating.click()
+  await expect(rating).toHaveAttribute('aria-pressed', 'true')
   await button(dialog, '适用季节春').click()
   await button(dialog, '适用季节秋').click()
   await button(dialog, '其他').click()
@@ -320,6 +369,7 @@ test('搭配从衣橱进入，两种排版、场景、失败重试、编辑和�
   state.failure = true
   await button(dialog, '保存搭配').click()
   await expect(dialog.getByText('保存失败，请重试')).toBeVisible()
+  await expect(rating).toHaveAttribute('aria-pressed', 'true')
   state.failure = false
   await button(dialog, '保存搭配').click()
   await expect(button(page, '打开搭配珍珠通勤')).toBeVisible()
@@ -327,6 +377,7 @@ test('搭配从衣橱进入，两种排版、场景、失败重试、编辑和�
   const saved = state.writes.at(-1)
   expect(saved).toMatchObject({
     name: '珍珠通勤',
+    rating: 5,
     scene: '朋友聚会',
     season: ['春', '秋'],
     displayMode: 'FLAT',
@@ -335,16 +386,23 @@ test('搭配从衣橱进入，两种排版、场景、失败重试、编辑和�
   expect(saved.items[1].flatLayout.manual).toBe(true)
   expect(saved.items[1].wearLayout.manual).toBe(false)
   expect(Object.keys(saved.items[1]).sort()).toEqual(['flatLayout', 'itemId', 'wearLayout'])
+  const card = button(page, '编辑搭配珍珠通勤')
+  await expect(card).toHaveAccessibleDescription('喜爱度 5 颗红心')
+  await expect(card.getByRole('img', { name: '喜爱度 5 颗红心' })).toBeVisible()
   await shoot(page, 'shelf')
   await button(page, '朋友聚会').click()
   await expect.poll(() => state.queries.at(-1)?.get('scene')).toBe('朋友聚会')
   await button(page, '打开搭配珍珠通勤').click()
   await expect(board.locator('.piece')).toHaveCount(7)
   await button(page, '保存').click()
+  await expect(rating).toHaveAttribute('aria-pressed', 'true')
+  await rating.click()
+  await expect(rating).toHaveAttribute('aria-pressed', 'false')
   await button(dialog, '其他').click()
   await button(dialog, '保存搭配').click()
   await expect(button(page, '打开搭配珍珠通勤')).toBeVisible()
-  expect(state.writes.at(-1)).toEqual({ version: 1, scene: null })
+  expect(state.writes.at(-1)).toEqual({ version: 1, scene: null, rating: 0 })
+  await expect(card.getByRole('img', { name: /喜爱度/ })).toHaveCount(0)
   await expect(page.getByRole('group', { name: '场景筛选' })).toHaveCount(0)
   await button(page, '珍珠通勤更多操作').click()
   await button(page, '删除').click()
@@ -398,7 +456,6 @@ test.describe('触屏操作', () => {
   test('自由平铺按照片比例裁圆角，双指原地旋转可撤销并保存', async ({ page, apiMock }) => {
     const state = await setup(page, apiMock)
     await studio(page)
-    await button(page, '自由平铺').tap()
     for (const i of [0, 1, 2, 6]) await pick(page, i)
     const board = page.locator('#outfit-board')
     for (const [i, ratio] of [[0, 1], [1, 2 / 3], [2, 1.6]]) {
@@ -442,6 +499,7 @@ test.describe('触屏操作', () => {
     test.setTimeout(65000)
     const state = await setup(page, apiMock, 390, 844, 'light')
     await studio(page)
+    await button(page, '穿着排列').tap()
     const cdp = await page.context().newCDPSession(page)
     const touch = (type, ...points) =>
       cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) })
@@ -590,7 +648,7 @@ test('三件自由平铺可从已保存的位置恢复错落构图，撤销后�
 
 test('已有衣物进入搭配并反查，复制为新搭配保留排版', async ({ page, apiMock }) => {
   const state = await setup(page, apiMock, 390, 844, 'light')
-  state.looks = [seed()]
+  state.looks = [{ ...seed(), rating: 3 }]
   await button(page.locator('.wardrobe-page-active'), '编辑衣物' + rows[0].name).click()
   const releaseRelated = holdResponse(state, 'GET /api/wardrobe/outfits')
   try {
@@ -599,10 +657,13 @@ test('已有衣物进入搭配并反查，复制为新搭配保留排版', async
     await expect(loading.locator('.look-skeleton-row')).toHaveCount(3)
     await shoot(page, 'related-loading')
   } finally { releaseRelated() }
-  await expect(button(page, '打开搭配周末')).toBeVisible()
+  const related = button(page, '打开搭配周末')
+  await expect(related.getByRole('img', { name: '喜爱度 3 颗红心' })).toBeVisible()
+  await shoot(page, 'related-rated')
   expect(state.queries.at(-1).get('itemId')).toBe(rows[0].id)
   await button(page.getByRole('dialog', { name: '相关搭配' }), '用它搭配').click()
   await expect(button(page.locator('#outfit-board'), rows[0].name)).toBeVisible()
+  await expect(button(page, '自由平铺')).toHaveAttribute('aria-pressed', 'true')
   await button(page, '返回').click()
   const leave = page.getByRole('dialog', { name: '放弃未保存的搭配', exact: true })
   await expectPhoneConfirmation(leave)
@@ -617,9 +678,10 @@ test('已有衣物进入搭配并反查，复制为新搭配保留排版', async
   await button(page, '周末更多操作').click()
   await button(page, '复制为新搭配').click()
   await expect(page.locator('#outfit-board .piece')).toHaveCount(1)
+  await expect(button(page, '穿着排列')).toHaveAttribute('aria-pressed', 'true')
   await button(page, '保存').click()
   await button(page, '保存搭配').click()
-  await expect(button(page, '打开搭配周末 副本')).toBeVisible()
+  await expect(button(page, '打开搭配周末 副本')).toHaveAccessibleDescription('喜爱度 3 颗红心')
   expect(state.writes).toHaveLength(1)
   expect(state.writes[0].items[0]).toMatchObject({
     itemId: rows[0].id,

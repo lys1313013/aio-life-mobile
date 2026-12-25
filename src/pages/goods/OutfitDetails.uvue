@@ -9,14 +9,15 @@ import AdaptiveModal from '../../components/AdaptiveModal.uvue'
 import AppIcon from '../../components/AppIcon.uvue'
 import FormField from '../../components/FormField.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
+import ItemPreferences from './ItemPreferences.uvue'
 import OutfitPreview from './OutfitPreview.uvue'
 import { seasonNames,suggestions,toggle } from './services/wardrobe/outfit/model.ts'
-import { choiceBackground,ink,labelStyle,muted } from './services/wardrobe/outfit/palette.ts'
+import { choiceBackground,ink,labelStyle } from './services/wardrobe/outfit/palette.ts'
 
 const props=defineProps<{editor: Editor}>()
 const emit=defineEmits<{close:[];unchanged:[];saved:[record:WardrobeOutfitVO]}>()
 const {form,custom,chosen,chooseScene}=useDetails(props.editor)
-const more=ref(!!form.rating || !!form.remark)
+const showRemark=ref(!!form.remark)
 const error=ref('')
 const options=[...suggestions,'其他']
 const viewport=ref(uni.getWindowInfo())
@@ -41,16 +42,17 @@ async function save() {
       <view class="head">
         <view v-if="short" class="preview" :style="{width:previewWidth+'px'}"><OutfitPreview :look="editor.look" /></view>
         <text class="title" :style="{color:ink}">保存搭配</text>
-        <button class="heart" hover-class="none" role="button" aria-label="喜爱度与备注" :aria-expanded="more" @click="more=!more">
-          <AppIcon name="lucide:ellipsis" :color="ink" :size="20" />
+        <button class="head-action" hover-class="none" role="button" aria-label="备注" :aria-expanded="showRemark" :disabled="editor.saving" @click="showRemark=!showRemark">
+          <AppIcon name="lucide:file-text" :color="ink" :size="20" />
         </button>
-        <button class="heart" hover-class="none" role="button" aria-label="关闭" :disabled="editor.saving" @click="emit('close')">
+        <button class="head-action" hover-class="none" role="button" aria-label="关闭" :disabled="editor.saving" @click="emit('close')">
           <AppIcon name="ant-design:close-outlined" :color="ink" :size="18" />
         </button>
       </view>
       <view v-if="!short" class="preview" :style="{width:previewWidth+'px'}"><OutfitPreview :look="editor.look" /></view>
-      <FormField compact label="名称" placeholder="未命名搭配" :disabled="editor.saving"
+      <FormField compact label="名称" placeholder="选填" :disabled="editor.saving"
         :model-value="form.name" @update:model-value="form.name=$event.slice(0,100)" />
+      <ItemPreferences rating-only :rating="form.rating" :disabled="editor.saving" @rate="form.rating=$event" />
       <FormField compact label="场景">
         <view class="options">
           <button v-for="s in options" :key="s" class="option" :class="{'option-third':narrow}" hover-class="none" role="button"
@@ -78,18 +80,8 @@ async function save() {
           </button>
         </view>
       </FormField>
-      <template v-if="more">
-        <FormField compact label="喜爱度">
-          <view class="ui-row">
-            <button v-for="n in 5" :key="n" class="heart" role="button" hover-class="none" :aria-label="n+' 颗心'"
-              :disabled="editor.saving" :aria-pressed="form.rating===n" @click="form.rating=form.rating===n?0:n">
-              <AppIcon :name="form.rating>=n?'aio:heart-filled':'aio:heart-outlined'" :color="form.rating>=n?'#ef334e':muted" :size="23" />
-            </button>
-          </view>
-        </FormField>
-        <FormField compact label="备注" kind="textarea" placeholder="备注" :disabled="editor.saving" :model-value="form.remark"
-          @update:model-value="form.remark=$event.slice(0,500)" />
-      </template>
+      <FormField v-if="showRemark" compact label="备注" kind="textarea" placeholder="备注" :disabled="editor.saving" :model-value="form.remark"
+        @update:model-value="form.remark=$event.slice(0,500)" />
       <text v-if="error" class="error" role="alert">{{error}}</text>
     </view>
     <template #footer>
@@ -110,6 +102,6 @@ async function save() {
 .option { @include o.press { flex-grow:1; flex-basis:$space-controlMin; max-width:100%; } }
 .option-text { @include o.label; max-width:100%; }
 .option-third { flex-basis:30%; }
-.heart { @include button-background(transparent); @include o.press; }
+.head-action { @include button-background(transparent); @include o.press; }
 .error { @include type-style('label');color:#db4646; }
 </style>
