@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { transformSync } from 'esbuild';
 import { compileString, Logger } from 'sass';
+import { parse as parseCss } from 'postcss';
 import { parse } from '@vue/compiler-sfc';
 import { parse as parseTemplate } from '@vue/compiler-dom';
 import { transformNativeButtons } from '../scripts/prepare-native-buttons.mjs';
@@ -137,6 +138,36 @@ test('所有页面及公共控件关闭平台按下反馈，避免默认灰底�
   assert.deepEqual(missing, [], '自绘按钮必须显式使用 hover-class="none"，保留 loading、选中与键盘焦点状态');
 });
 
+// 检查 Sass 实际输出，包含嵌套 @content 和间接 mixin。条件规则不能单独保证默认底色。
+function protectedButtonSelectors(styles, directory) {
+  const backgrounds = new Set(), important = new Set();
+  for (const { content } of styles) {
+    const { css } = compileString(content, { loadPaths: [directory], logger: Logger.silent });
+    parseCss(css).walkDecls('background-color', declaration => {
+      const rule = declaration.parent;
+      if (rule.type !== 'rule' || rule.parent.type !== 'root') return;
+      for (const selector of rule.selectors) {
+        backgrounds.add(selector);
+        if (declaration.important) important.add(selector);
+      }
+    });
+  }
+  return new Set([...important].filter(selector =>
+    !backgrounds.has(selector + '-dark') || important.has(selector + '-dark')));
+}
+
+test('按钮底色识别嵌套样式，拒绝只在特定尺寸生效或遗漏深色保护的声明', () => {
+  const content = `
+    @mixin press { background-color: transparent; @content; }
+    .nested { @include press { background-color: transparent !important; } }
+    .plain { @include press; }
+    .themed { background-color: white !important; }
+    .themed-dark { background-color: black; }
+    @media (max-width: 400px) { .narrow { background-color: red !important; } }
+  `;
+  assert.deepEqual([...protectedButtonSelectors([{ content }], process.cwd())], ['.nested']);
+});
+
 test('有禁用或加载状态的内置按钮显式保留组件底色', () => {
   const missing = [];
   const backgroundClasses = new WeakMap();
@@ -146,35 +177,13 @@ test('有禁用或加载状态的内置按钮显式保留组件底色', () => {
     if (/\bbackgroundColor\b|\bbackground-color\s*:/.test(style?.value?.content || style?.exp?.content || '')) return;
 
     if (!backgroundClasses.has(descriptor)) {
-      const classes = new Set();
-      for (const { content } of descriptor.styles) {
-        const scss = content.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|#\{[^}]*\}/g, '');
-        for (const [, selectors, declarations] of scss.matchAll(/([^{};]+)\{([^{}]*)\}/g)) {
-          const glass = declarations.includes('@include tab.surface;');
-          const goal = /@include goal-button[(;]/.test(declarations);
-          if (!declarations.includes('@include button-background(') && !glass && !goal) continue;
-          if (glass || goal) {
-            // 间接复用的背景必须在对应选择器中实际生成 !important，不能只检查 mixin 名称。
-            const { css } = compileString(content, { loadPaths: [path.dirname(file)], logger: Logger.silent });
-            const rules = [...css.matchAll(/^([.\w-]+)\s*\{([^{}]*)\}/gm)];
-            for (const suffix of glass ? ['', '-dark'] : ['']) {
-              const selector = selectors.trim() + suffix;
-              assert.ok(rules.some(([, name, body]) => name === selector &&
-                /background-color:[^;]+!important;/.test(body)), file + ' ' + selector);
-            }
-          }
-          for (const selector of selectors.split(',')) {
-            const className = selector.trim().match(/^\.([\w-]+)$/)?.[1];
-            if (className) classes.add(className);
-          }
-        }
-      }
-      backgroundClasses.set(descriptor, classes);
+      backgroundClasses.set(descriptor, protectedButtonSelectors(descriptor.styles, path.dirname(file)));
     }
+    const selectors = backgroundClasses.get(descriptor);
     const classes = node.props.find(prop => prop.name === 'class')?.value?.content.split(/\s+/) || [];
-    if (!classes.some(name => backgroundClasses.get(descriptor).has(name))) missing.push(`${file}:${node.loc.start.line}`);
+    if (!classes.some(name => selectors.has('.' + name))) missing.push(`${file}:${node.loc.start.line}`);
   });
-  assert.deepEqual(missing, [], '内置按钮必须显式设置行内背景，或使用 button-background、tab.surface 保留组件底色');
+  assert.deepEqual(missing, [], '内置按钮必须显式设置行内背景，或在编译后用 !important 保留组件底色');
 });
 
 test('Android 首页卡片的刷新热区在禁用时也用行内透明底色', () => {

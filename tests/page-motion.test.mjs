@@ -2,10 +2,30 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile, readdir } from 'node:fs/promises'
 import { parse } from '@vue/compiler-sfc'
-import { baseParse } from '@vue/compiler-dom'
+import { baseParse, compile, NodeTypes } from '@vue/compiler-dom'
 import { transform } from 'esbuild'
 
 const tabSource = await readFile('src/services/tab-bar.generated.json', 'utf8')
+
+// Vue 会合并互斥的 v-if / v-else-if 分支。两个独立的 v-if 仍然是两个可同时渲染的根节点。
+function singleModalRoot(template) {
+  const { ast } = compile(template, { prefixIdentifiers: true, expressionPlugins: ['typescript'] })
+  function single(nodes) {
+    const roots = nodes.filter(node => node.type !== NodeTypes.COMMENT)
+    if (roots.length !== 1) return false
+    const [root] = roots
+    if (root.type === NodeTypes.IF) return root.branches.every(branch => single(branch.children))
+    return root.type === NodeTypes.ELEMENT
+  }
+  return single(ast.children)
+}
+
+test('弹窗允许互斥分支，拒绝并列弹窗和多根分支', () => {
+  assert.ok(singleModalRoot('<Dialog v-if="a"/><Panel v-else-if="b"/><Sheet v-else/>'))
+  assert.ok(!singleModalRoot('<Dialog v-if="a"/><Panel v-if="b"/>'))
+  assert.ok(!singleModalRoot('<template v-if="a"><Dialog/><Panel/></template>'))
+  assert.ok(!singleModalRoot(''))
+})
 
 test('弹窗过渡边界只包含一个业务组件，不能遗漏或吞掉相邻弹窗', async () => {
   for (const file of (await readdir('src', { recursive: true })).filter(file => file.endsWith('.uvue'))) {
@@ -13,7 +33,8 @@ test('弹窗过渡边界只包含一个业务组件，不能遗漏或吞掉相�
     if (!descriptor.template) continue
     function visit(node) {
       if (node.type === 1 && node.tag === 'ModalMotion') {
-        assert.equal(node.children.filter(child => child.type === 1).length, 1, file + ':' + node.loc.start.line)
+        const content = node.children.map(child => child.loc.source).join('')
+        assert.ok(singleModalRoot(content), file + ':' + node.loc.start.line)
       }
       node.children?.forEach(visit)
     }
