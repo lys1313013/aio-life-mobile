@@ -51,6 +51,27 @@ test('矩阵同一失败位置归组，但不同断言和不同测试声明不�
   assert.match(Reporter.markdown(result), /不代表已经确认根因/);
 });
 
+test('摘要跳过已成功轮询的中间错误，按实际失败的断言或步骤外异常定位', () => {
+  const file = '/repo/tests/e2e/example.spec.js';
+  const poll = { steps: [{
+    titlePath: () => ['等待布局', '中间读数'], location: { file, line: 12, column: 3 },
+    error: { message: '尺寸错误', stack: 'at poll' },
+  }] };
+  const assertion = { message: '尺寸错误', stack: 'at button', location: { file, line: 23, column: 5 } };
+  const button = { titlePath: () => ['检查按钮高度'], error: assertion };
+  const outside = { message: '加载失败', location: { file, line: 25, column: 7 } };
+  const failed = (error, steps) => ({ status: 'failed', retry: 0, attachments: [], errors: [error], steps });
+  const suite = { allTests: () => [
+    fakeTest('按钮', { results: [failed(assertion, [poll, button])] }),
+    fakeTest('异常', { results: [failed(outside, [poll])] }),
+  ] };
+  const { groups } = Reporter.summaryFor(suite, '/repo', { status: 'failed' }, [], null);
+  assert.deepEqual(groups.map(group => [group.failure, group.cases[0].step]), [
+    ['tests/e2e/example.spec.js:23:5', '检查按钮高度'],
+    ['tests/e2e/example.spec.js:25:7', '（无匹配步骤）'],
+  ]);
+});
+
 test('摘要保留重试后通过、跳过、中断及运行器错误，不把它们伪装成全通过', () => {
   const flaky = fakeTest('flaky', { outcome: 'flaky' });
   flaky.results.push({ status: 'passed', retry: 1, attachments: [], steps: [] });

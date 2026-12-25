@@ -2,11 +2,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { stripVTControlCharacters } = require('node:util');
 
-function failedStep(steps) {
+function failedStep(steps, error) {
   for (const step of steps || []) {
-    const child = failedStep(step.steps);
+    const child = failedStep(step.steps, error);
     if (child) return child;
-    if (step.error) return step;
+    // 成功的 expect.poll 也可能保留中途失败的子步骤，只匹配最终上报的首个错误。
+    if (!step.error) continue;
+    if (!error || (error.stack ? step.error.stack === error.stack : step.error.message === error.message)) return step;
   }
 }
 function relativeLocation(root, location) {
@@ -20,18 +22,19 @@ function summaryFor(suite, root, run, globalErrors, shard) {
     counts[test.outcome()]++;
     for (const result of test.results) {
       if (result.status === test.expectedStatus || result.status === 'skipped') continue;
-      const step = failedStep(result.steps);
+      const error = result.errors?.[0];
+      const step = failedStep(result.steps, error);
       const declaration = relativeLocation(root, test.location);
-      const failure = relativeLocation(root, step?.location || result.errors?.[0]?.location || test.location);
+      const failure = relativeLocation(root, error?.location || step?.location || test.location);
       // 按测试声明 + 失败位置 + 状态分组，不把不同断言或不同测试合并成“同一根因”。
       const key = `${declaration}|${failure}|${result.status}`;
       if (!groups.has(key)) groups.set(key, { declaration, failure, status: result.status, cases: [] });
       groups.get(key).cases.push({
         title: test.titlePath().join(' › '),
-        step: step?.titlePath().join(' › ') || '(before test / runner)',
+        step: step?.titlePath().join(' › ') || '（无匹配步骤）',
         retry: result.retry,
         outcome: test.outcome(),
-        error: stripVTControlCharacters(result.errors?.[0]?.message || '').slice(0, 2000),
+        error: stripVTControlCharacters(error?.message || '').slice(0, 2000),
         attachments: result.attachments.filter(item => item.path).map(item => ({
           name: item.name, path: path.relative(root, item.path),
         })),
