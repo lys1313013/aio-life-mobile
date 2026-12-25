@@ -1,0 +1,120 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import CategoryIcon from '../../../components/CategoryIcon.uvue';
+import { readableTextColor, rgb } from '../../../services/color-contrast.ts';
+import HorizontalScroll from '../../../components/HorizontalScroll.uvue';
+import { localIcon } from '../../../services/icons/catalog.ts';
+import spacing from '../../../styles/spacing.json';
+import typography from '../../../styles/typography.json';
+import type { ExerciseType } from '../../../services/exercise-types.ts';
+import { isDark, themeClass, themePalette } from '../../../services/theme.ts';
+import type { ExerciseCard } from '../services/exercise-list.ts';
+
+const props = defineProps<{ card: ExerciseCard; type?: ExerciseType; wide?: boolean }>();
+const emit = defineEmits(['edit']);
+const large = computed(() => (props.card.quantity ?? 0) >= 1000);
+const palette = computed(() => {
+  const theme = themePalette();
+  const color = props.type?.color || theme.accentColor;
+  const accent = /^#[\da-f]{6}$/i.test(color) ? color : theme.accentColor;
+  const surface = rgb(theme.surfaceColor);
+  const tint = isDark.value ? 0.14 : 0.09;
+  const backgroundColor = '#' + rgb(accent).map((c, i) =>
+    Math.round(surface[i] * (1 - tint) + c * tint).toString(16).padStart(2, '0')).join('');
+  return { backgroundColor, ink: readableTextColor(accent, backgroundColor) };
+});
+
+// 全宽卡片用标题和数字两行的高度放插画。双列窄卡把插画放在标题下方，给长数字留出空间。
+const artSize = computed(() => {
+  const icon = localIcon(props.type?.icon || '');
+  if (!icon) return 0;
+  if (props.wide) return icon.width > icon.height ? 104 : 80;
+  if (large.value) return 40;
+  return icon.width > icon.height && (props.card.quantity ?? 0) < 100 ? 72 : 60;
+});
+
+// 整张卡只有一条横轴。按最大数字的位数给每组留宽，放不下时只横向滚动柱图。
+const chart = computed(() => {
+  if (props.card.count < 2) return null;
+  const items = props.card.items;
+  const peak = items.reduce((max, item) => Math.max(max, item.exerciseCount ?? 0), 0);
+  const font = typography.roles['body-strong'];
+  const labelWidth = Math.ceil(String(peak).length * font.size * 0.7);
+  const columnWidth = Math.max(font.lineHeight, labelWidth + spacing.inline);
+  return {
+    minWidth: columnWidth * items.length + 'px',
+    bars: items.map(item => ({
+      item, height: (peak ? (item.exerciseCount ?? 0) / peak * 100 : 0) + '%',
+    })),
+  };
+});
+const notes = computed(() => props.card.items.map((item, index) =>
+  item.description ? (props.card.count > 1 ? '第' + (index + 1) + '组 · ' : '') + item.description : '',
+).filter(Boolean));
+</script>
+
+<template>
+  <view class="record-header record-type" :style="{ backgroundColor: palette.backgroundColor }">
+    <view class="record-info" :class="{ 'info-wide': wide }">
+      <view class="record-copy">
+        <text class="title" :class="themeClass('title')">{{ type?.dictLabel || card.typeId }}</text>
+        <view class="record-metric">
+          <text class="amount" :class="[card.count > 1 ? 'record-total' : 'record-quantity', large ? 'amount-long' : 'amount-compact']"
+            :style="{ color: palette.ink }">{{ card.quantity ?? '—' }}</text>
+          <view v-if="artSize && !wide" class="illustration art-compact" :style="{ width: artSize + 'px' }" aria-hidden="true">
+            <CategoryIcon optional :icon="type?.icon" :color="palette.ink" :size="artSize" />
+          </view>
+        </view>
+      </view>
+      <view v-if="artSize && wide" class="illustration art-wide" :style="{ width: artSize + 'px' }" aria-hidden="true">
+        <CategoryIcon optional :icon="type?.icon" :color="palette.ink" :size="artSize" />
+      </view>
+    </view>
+    <HorizontalScroll v-if="chart" class="record-chart" :label="(type?.dictLabel || card.typeId) + '分组明细'">
+      <view class="chart-line" :style="{ minWidth: chart.minWidth }">
+        <view v-for="bar in chart.bars" :key="bar.item.id" class="chart-entry" @click.stop="emit('edit', bar.item)">
+          <view class="bar-track" :class="themeClass('bar-track')">
+            <view class="bar" :style="{ backgroundColor: palette.ink, height: bar.height }" />
+          </view>
+          <text class="record-quantity bar-label" :style="{ color: palette.ink }">{{ bar.item.exerciseCount ?? '—' }}</text>
+        </view>
+      </view>
+    </HorizontalScroll>
+    <text v-for="(note, index) in notes" :key="index" class="record-description" :class="themeClass('record-description')">{{ note }}</text>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/theme-tokens' as *;
+.record-header { flex: 1; min-width: 0; padding: $space-card; gap: $space-detail; }
+.title { @include type-style('body-strong'); font-weight: type-weight('strong'); color: $theme-navigation-light; overflow-wrap: anywhere; }
+.title-dark { color: $theme-navigation-dark; }
+.record-info { justify-content: center; }
+.info-wide { flex-direction: row; align-items: center; justify-content: space-between; gap: $space-inline; }
+.record-copy { flex-shrink: 1; min-width: 0; gap: $space-detail; }
+.record-metric { flex-direction: row; align-items: center; justify-content: space-between; gap: $space-detail; }
+.amount { @include type-style('hero'); font-weight: type-weight('strong'); flex-shrink: 1; min-width: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.amount-long { @include type-style('heading'); font-weight: type-weight('strong'); }
+.illustration { overflow: visible; align-items: center; justify-content: center; flex-shrink: 0; opacity: .32; }
+.art-wide { height: 80px; }
+.art-compact { height: 60px; }
+.record-chart { margin-top: auto; width: 100%; height: $space-compactRowMin + $space-detail + type-line('body-strong') + $space-inline; padding-top: $space-inline; box-sizing: border-box; }
+.chart-line { width: 100%; flex-direction: row; flex-wrap: nowrap; flex-shrink: 0; }
+.chart-entry { flex: 1; min-width: 0; align-items: center; gap: $space-detail; }
+.bar-track {
+  width: 100%; height: $space-compactRowMin; align-items: center; justify-content: flex-end;
+  border-bottom: $space-hairline solid rgba($theme-navigation-light, .12);
+}
+.bar-track-dark { border-bottom-color: rgba($theme-navigation-dark, .16); }
+.bar { width: 62%; max-width: 24px; opacity: .72; border-radius: 5px 5px 2px 2px; }
+.bar-label { @include type-style('body-strong'); font-weight: type-weight('strong'); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.record-description { @include type-style('caption'); color: $theme-text-secondary-light; overflow-wrap: anywhere; }
+.record-description-dark { color: $theme-text-secondary-dark; }
+@media (max-width: 360px) {
+  .record-header { padding: $space-inline; }
+  .amount-compact { @include type-style('metric'); font-weight: type-weight('strong'); }
+  .bar-label { @include type-style('label-strong'); }
+}
+</style>

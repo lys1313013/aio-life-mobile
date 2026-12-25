@@ -40,7 +40,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await route.fulfill({ json: { code: 0, data: true } });
     });
     await page.goto('/#/pages/records/exercise');
-    await expect(page.locator('.record-header')).toHaveCount(rows.length);
+    await expect(page.locator('.record-header')).toHaveCount(1);
+    await expect(page.locator('.chart-entry')).toHaveCount(rows.length);
     // 在列表已滚动时打开，覆盖真实用户从列表底部新增的入口。
     await page.locator('.mobile-page-scroll').hover();
     await page.mouse.wheel(0, 100000);

@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import ExerciseRecordCard from './ExerciseRecordCard.uvue';
+import type { ExerciseCard } from '../services/exercise-list.ts';
+import type { ExerciseType } from '../../../services/exercise-types.ts';
 import ConfirmAction from '../../../components/ConfirmAction.uvue';
 import AppIcon from '../../../components/AppIcon.uvue';
 import SelectionIcon from '../../../components/SelectionIcon.uvue';
@@ -10,18 +13,32 @@ import { isDark, themeClass } from '../../../services/theme.ts';
 import type { ExerciseRecord } from '../services/exercise.ts';
 
 const props = defineProps<{
-  item: ExerciseRecord;
-  label: string;
-  icon?: string;
-  color: string;
-  selecting: boolean;
-  selected: boolean;
-  revealed: boolean;
-  divided: boolean;
-  action: () => Promise<unknown>;
+  entry: ExerciseCard | ExerciseRecord;
+  type?: ExerciseType;
+  wide?: boolean;
+  order?: number;
+  selecting?: boolean;
+  selected?: boolean;
+  swipedId: string;
+  divided?: boolean;
+  remove: (ids: string[]) => Promise<unknown>;
 }>();
-const emit = defineEmits(['edit', 'select', 'reveal', 'close']);
-const hasBadge = computed(() => props.selecting || !!localIcon(props.icon || ''));
+const emit = defineEmits(['edit', 'select', 'reveal', 'details']);
+const card = computed(() => 'items' in props.entry ? props.entry : null);
+const item = computed(() => 'items' in props.entry ? props.entry.items[0] : props.entry);
+const grouped = computed(() => (card.value?.items.length ?? 0) > 1);
+const revealed = computed(() => !grouped.value && props.swipedId === item.value.id);
+const label = computed(() => props.type?.dictLabel || item.value.exerciseTypeId);
+const actionLabel = computed(() => (props.selecting ? '选择记录：' : grouped.value ? '查看分组：' : '编辑运动：')
+  + label.value + ' ' + item.value.exerciseDate + (props.order ? ' 第' + props.order + '组' : ''));
+const description = computed(() => (card.value?.items ?? [item.value]).map(row =>
+  (row.exerciseCount == null ? '未填写数量' : '数量 ' + row.exerciseCount) + (row.description ? '，' + row.description : '')
+).join('，'));
+const hasBadge = computed(() => props.selecting || !!localIcon(props.type?.icon || ''));
+function removeItem() { return props.remove([item.value.id]); }
+function closeSwipe() {
+  if (revealed.value) emit('reveal', '');
+}
 // 删除操作宽度由最小触控区及卡片内边距组成。
 const actionWidth = spacing.controlMin + spacing.card * 2;
 const offset = ref(0), dragging = ref(false);
@@ -31,17 +48,17 @@ const surfaceStyle = computed(() => ({
   transform: `translateX(${offset.value}px)`,
   transition: dragging.value ? 'none' : 'transform 180ms ease-out',
 }));
-watch(() => [props.revealed, props.selecting], () => {
+watch(() => [revealed.value, props.selecting], () => {
   start = null;
   dragging.value = false;
-  offset.value = props.revealed && !props.selecting ? -actionWidth : 0;
+  offset.value = revealed.value && !props.selecting ? -actionWidth : 0;
 });
 function point(event: any) {
   const touch = event.touches?.[0] || event.changedTouches?.[0];
   return touch ? { x: touch.clientX, y: touch.clientY } : { x: event.clientX, y: event.clientY };
 }
 function begin(event: any) {
-  if (props.selecting || (event.touches && event.touches.length !== 1) || (event.button != null && event.button !== 0)) return;
+  if (props.selecting || grouped.value || (event.touches && event.touches.length !== 1) || (event.button != null && event.button !== 0)) return;
   const p = point(event);
   start = { ...p, offset: offset.value };
   direction = '';
@@ -62,34 +79,37 @@ function move(event: any) {
 }
 function end() {
   if (!start) return;
-  const reveal = direction === 'horizontal' ? offset.value < -actionWidth / 2 : props.revealed;
+  const reveal = direction === 'horizontal' ? offset.value < -actionWidth / 2 : revealed.value;
   if (direction) suppressClickUntil = Date.now() + 400;
   start = null;
   dragging.value = false;
   offset.value = reveal ? -actionWidth : 0;
-  if (reveal) emit('reveal');
-  else emit('close');
+  if (reveal) emit('reveal', item.value.id);
+  else closeSwipe();
 }
 function cancel() {
   if (direction) suppressClickUntil = Date.now() + 400;
   start = null;
   dragging.value = false;
-  offset.value = props.revealed ? -actionWidth : 0;
+  offset.value = revealed.value ? -actionWidth : 0;
 }
-function activate() {
+function activate(target?: ExerciseRecord) {
   if (Date.now() < suppressClickUntil) return;
-  if (props.revealed) { emit('close'); return; }
-  emit(props.selecting ? 'select' : 'edit');
+  if (revealed.value) { closeSwipe(); return; }
+  if (props.selecting) emit('select', item.value.id);
+  else if (target) emit('edit', target);
+  else if (grouped.value) emit('details', card.value);
+  else emit('edit', item.value);
 }
 function revealWithKeyboard() {
-  if (!props.selecting) emit('reveal');
+  if (!props.selecting && !grouped.value) emit('reveal', item.value.id);
 }
 </script>
 <template>
-  <view class="record-row">
+  <view class="record-row" :class="{ 'tile-row': !!card }">
     <view v-if="divided" class="record-divider" :class="[themeClass('record-divider'), { 'record-divider-inset': hasBadge }]" />
     <view v-if="(revealed || dragging) && !selecting" class="record-delete" :style="{ width: actionWidth + 'px' }">
-      <ConfirmAction label="删除运动" :action="action">
+      <ConfirmAction label="删除运动" :action="removeItem">
         <template #default="{ open, busy }">
           <button hover-class="none" class="record-delete-button" role="button" aria-label="删除运动" :disabled="busy" :loading="busy" @click.stop="open">
             <AppIcon v-if="!busy" name="ant-design:delete-outlined" :size="20" color="#ffffff" />
@@ -97,25 +117,25 @@ function revealWithKeyboard() {
         </template>
       </ConfirmAction>
     </view>
-    <view class="record-front" :class="{ 'record-front-dark': isDark, 'record-front-selected': selected, 'record-front-selected-dark': selected && isDark }" :style="surfaceStyle"
+    <view class="record-front" :class="{ 'tile-front': !!card, 'swipeable': !grouped && !selecting, 'record-front-dark': isDark, 'record-front-selected': selected, 'record-front-selected-dark': selected && isDark }" :style="surfaceStyle"
       :role="selecting ? 'checkbox' : 'button'" tabindex="0"
-      :aria-label="(selecting ? '选择记录：' : '编辑运动：') + label + ' ' + item.exerciseDate"
-      :aria-description="(item.exerciseCount == null ? '未填写数量' : '数量 ' + item.exerciseCount) + (item.description ? '，' + item.description : '')"
+      :aria-label="actionLabel" :aria-description="description"
       :aria-checked="selecting ? selected : undefined"
       @touchstart="begin" @touchmove="move" @touchend="end" @touchcancel="cancel"
       @mousedown="begin" @mousemove="move" @mouseup="end" @mouseleave="cancel"
-      @keydown.enter="activate" @keydown.space.prevent="activate" @keydown.delete.prevent="revealWithKeyboard" @keydown.esc="emit('close')"
-      @click="activate">
-      <view class="record-header record-type">
+      @keydown.enter="activate()" @keydown.space.prevent="activate()" @keydown.delete.prevent="revealWithKeyboard" @keydown.esc="closeSwipe()"
+      @click="activate()">
+      <ExerciseRecordCard v-if="card" :card="card" :type="type" :wide="wide" @edit="activate" />
+      <view v-else class="record-header record-type item-layout">
         <view v-if="hasBadge" class="record-badge" aria-hidden="true">
           <SelectionIcon v-if="selecting" :selected="selected" :size="22" />
           <template v-else>
-            <view class="record-tint" :class="themeClass('record-tint')" :style="{ backgroundColor: color }" />
-            <CategoryIcon optional :icon="icon" :color="color" :size="20" />
+            <view class="record-tint" :class="themeClass('record-tint')" :style="{ backgroundColor: type?.color || '#5b8ff9' }" />
+            <CategoryIcon optional :icon="type?.icon" :color="type?.color || '#5b8ff9'" :size="20" />
           </template>
         </view>
         <view class="record-copy">
-          <text class="title" :class="themeClass('record-ink')">{{ label }}</text>
+          <text class="title" :class="themeClass('record-ink')">{{ order ? '第' + order + '组' : label }}</text>
           <text v-if="item.description" class="record-description" :class="{ 'record-description-dark': isDark }">{{ item.description }}</text>
         </view>
         <text class="record-quantity" :class="themeClass('record-ink')">{{ item.exerciseCount ?? '—' }}</text>
@@ -133,11 +153,14 @@ function revealWithKeyboard() {
 .record-divider { height: $space-hairline; margin: 0 $space-card; background-color: #edf0f4; }
 .record-divider-dark { background-color: #30343b; }
 .record-divider-inset { margin-left: $space-card * 2 + $space-compactRowMin + $space-detail; }
-.record-front { position: relative; background-color: $theme-surface-light; padding: $space-inline $space-card; touch-action: pan-y; cursor: pointer; }
+.record-front { position: relative; background-color: $theme-surface-light; padding: $space-inline $space-card; cursor: pointer; }
+.swipeable { touch-action: pan-y; }
+.tile-row { flex: 1; min-width: 0; border-radius: 14px; }
+.tile-front { flex: 1; padding: 0; }
 .record-front-dark { background-color: $theme-surface-dark; }
 .record-front-selected { background-color: rgba($theme-navigation-light, .06); }
 .record-front-selected-dark { background-color: rgba($theme-navigation-dark, .1); }
-.record-header { flex-direction: row; align-items: center; min-height: $space-compactRowMin + $space-detail; gap: $space-card; }
+.item-layout { flex-direction: row; align-items: center; min-height: $space-compactRowMin + $space-detail; gap: $space-card; }
 .record-badge {
   position: relative; flex-shrink: 0; align-items: center; justify-content: center;
   width: $space-compactRowMin + $space-detail; height: $space-compactRowMin + $space-detail;

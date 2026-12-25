@@ -93,6 +93,11 @@ async function prepare(page, apiMock, initialRows = standardRows, date = today) 
       const matching = filter(params);
       return ok({ items: matching.slice((pageNumber - 1) * size, pageNumber * size), total: matching.length });
     },
+    'PUT /api/exerciseRecord/9223372036854775803': request => {
+      expect(request.postDataJSON()).toEqual({ exerciseCount: 6 });
+      rows.find(row => row.id === '9223372036854775803').exerciseCount = 6;
+      return ok(true);
+    },
     'POST /api/exerciseRecord': request => {
       const entry = request.postDataJSON();
       expect(entry).toMatchObject({ exerciseTypeId: running, exerciseDate: today, exerciseCount: 8, description: '新增当天运动' });
@@ -143,14 +148,157 @@ test('运动日卡显示星期、跨年年份和当天合计，零值保留，�
   await open(page);
   await expect(page.locator('.record-date')).toHaveText(['12月21日 周一', '2025年12月21日 周日']);
   const group = page.locator('.record-group').first();
-  await expect(group.locator('.record-total')).toHaveText('6 条 · 合计 72');
+  await expect(group.locator('.record-total')).toHaveText('72');
   await expect(group.locator('.record-quantity')).toHaveText(quantities.map(String));
   const history = page.locator('.record-group').nth(1);
   await expect(history.locator('.record-quantity')).toHaveText('0');
   await expect(history.locator('.record-total')).toHaveCount(0);
   const [total, quantity] = await Promise.all([stableBox(group.locator('.record-total')), stableBox(group.locator('.record-quantity').first())]);
-  expect(total.x + total.width).toBeCloseTo(quantity.x + quantity.width, 0);
+  expect(total.y + total.height).toBeLessThan(quantity.y);
+  const [bar, value] = await Promise.all([stableBox(group.locator('.bar').first()), stableBox(group.locator('.bar-label').first())]);
+  expect(bar.x + bar.width / 2).toBeCloseTo(value.x + value.width / 2, 0);
 });
+
+for (const [width, theme] of [[320, 'light'], [375, 'light'], [390, 'dark']]) {
+  test(`全宽运动卡片六组和七组一行显示，插画与数字分列 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme: theme });
+    const samples = [
+      { date: '2026-11-25', icon: 'svg:pull-up', name: '正握引体向上', color: '#354fff', values: [4, 5, 6, 4, 5, 4] },
+      { date: '2026-10-28', icon: 'svg:push-up', name: '俯卧撑', color: '#1677da', values: [9, 15, 7, 15, 15, 15, 15] },
+      { date: '2026-10-27', icon: 'mdi:walk', name: '散步', color: '#91be38', values: [25] },
+    ];
+    const state = await prepare(page, apiMock, samples.flatMap((sample, i) =>
+      sample.values.map((value, j) => record(String(i * 100 + j + 1), sample.date, String(i + 1), value, ''))));
+    state.types = samples.map(({ name, icon, color }, i) => ({ id: String(i + 1), dictLabel: name, icon, color, isEnabled: 1 }));
+    await open(page);
+    const region = page.locator('.record-region');
+    await expect(region.locator('.record-metric')).toHaveText(['28', '91', '25']);
+    await region.scrollIntoViewIfNeeded();
+    for (const [index, { values }] of samples.entries()) {
+      const group = region.locator('.record-group').nth(index);
+      const art = await stableBox(group.locator('.illustration .category-icon-image'));
+      const title = await stableBox(group.locator('.title'));
+      const amount = await stableBox(group.locator('.amount'));
+      expect(art.width).toBeGreaterThanOrEqual(72);
+      expect(art.x).toBeGreaterThan(Math.max(title.x + title.width, amount.x + amount.width));
+      if (values.length === 1) {
+        await expect(group.locator('.chart-line')).toHaveCount(0);
+        continue;
+      }
+      await expect(group.locator('.bar-label')).toHaveText(values.map(String));
+      const bounds = await stableBox(group.locator('.record-chart'));
+      const labels = await group.locator('.bar-label').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+      expect(new Set(labels.map(box => box.y)).size).toBe(1);
+      expect(labels[0].left).toBeGreaterThanOrEqual(bounds.x);
+      expect(labels.at(-1).right).toBeLessThanOrEqual(bounds.x + bounds.width);
+    }
+    await region.screenshot({ path: info.outputPath('single-line.png') });
+  });
+}
+
+test('运动卡片二十组横滑查看末组，保留单行和逐组编辑', async ({ page, apiMock }, info) => {
+  await page.setViewportSize({ width: 320, height: 820 });
+  const values = Array.from({ length: 20 }, (_, i) => i === 0 ? null : i === 1 ? 0 : i + 1);
+  await prepare(page, apiMock, values.map((value, i) => record(String(i + 1), today, squat, value, '')));
+  await open(page);
+  const group = page.locator('.record-group');
+  const labels = group.locator('.bar-label');
+  await expect(labels).toHaveText(values.map(value => value == null ? '—' : String(value)));
+  await expect(group.locator('.chart-line')).toHaveCount(1);
+  await group.scrollIntoViewIfNeeded();
+  const viewport = group.locator('.record-chart');
+  const last = labels.filter({ hasText: /^20$/ });
+  const line = await stableBox(group.locator('.chart-line'));
+  const bounds = await stableBox(viewport);
+  expect(line.width).toBeGreaterThan(bounds.width);
+  await expect(last).not.toBeInViewport();
+  await swipeFrom(viewport, -120);
+  await expect(labels.first()).not.toBeInViewport();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '删除运动', exact: true })).toHaveCount(0);
+  // 等触屏惯性结束，再继续横滑。每段手势都应让末组向左移动。
+  let end = await stableBox(last);
+  while (end.x + end.width > bounds.x + bounds.width) {
+    await swipeFrom(viewport, -120);
+    const next = await stableBox(last);
+    expect(next.x).toBeLessThan(end.x);
+    end = next;
+  }
+  await expect(last).toBeInViewport({ ratio: 1 });
+  const tops = await labels.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
+  expect(new Set(tops).size).toBe(1);
+  await group.screenshot({ path: info.outputPath('last-set.png') });
+  await last.tap();
+  await expect(page.getByRole('dialog', { name: '编辑运动记录' }).getByRole('spinbutton', { name: '运动数量' })).toHaveValue('20');
+});
+
+test('删除首组后分组明细保留同日的其余记录', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 375, height: 820 });
+  await prepare(page, apiMock, [
+    record('9223372036854775807', today, squat, 9, ''),
+    record('11', today, squat, 15, ''),
+    record('10', earlier, squat, 25, ''),
+  ]);
+  await open(page);
+  await page.getByRole('button', { name: '查看分组：深蹲 ' + today }).tap();
+  const dialog = page.getByRole('dialog', { name: '深蹲 分组明细' });
+  await swipeFrom(dialog.getByRole('button', { name: /第1组/ }), -100);
+  await dialog.getByRole('button', { name: '删除运动', exact: true }).tap();
+  await page.getByRole('dialog', { name: '删除运动', exact: true }).getByRole('button', { name: '确定', exact: true }).tap();
+  await expect(dialog.locator('.record-quantity')).toHaveText(['15']);
+  await expect(dialog.getByRole('button', { name: /第1组/ })).toBeVisible();
+  await dialog.getByRole('button', { name: '关闭', exact: true }).tap();
+  await expect(page.locator('.record-metric')).toHaveText(['15', '25']);
+  await expect(page.locator('.record-chart')).toHaveCount(0);
+});
+
+for (const [width, theme] of [[320, 'light'], [390, 'light'], [390, 'dark'], [768, 'dark'], [1440, 'light']]) {
+  test(`运动分组柱图逐组编辑和删除 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme: theme });
+    const rows = [3, 4, 3, 4, 4, 10, 31].map((value, index) =>
+      record(index === 4 ? '9223372036854775807' : String(9223372036854775800n + BigInt(index)), today, index < 5 ? running : squat, value, ''));
+    rows.push(record('9', earlier, '83', 25, ''));
+    const state = await prepare(page, apiMock, rows);
+    state.types = [
+      { id: running, dictLabel: '正握引体向上', icon: 'svg:pull-up', color: '#5852da', isEnabled: 1 },
+      { id: squat, dictLabel: '健腹轮', icon: 'svg:ab-wheel', color: '#1373cf', isEnabled: 1 },
+      { id: '83', dictLabel: '跑步', icon: 'mdi:run', color: '#148169', extraData: '{"measureInMinutes":true}', isEnabled: 1 },
+    ];
+    await open(page);
+    const day = page.locator('.record-group').first();
+    await expect(day.locator('.record-total')).toHaveText(['18', '41']);
+    await expect(day.locator('.bar-label')).toHaveText(['3', '4', '3', '4', '4', '10', '31']);
+    await expect(page.locator('.record-metric')).toHaveText(['18', '41', '25']);
+    await expect(page.locator('.record-region')).not.toContainText(/次|分钟/);
+    await day.scrollIntoViewIfNeeded();
+    const illustration = await stableBox(day.locator('.illustration .category-icon-image').first());
+    expect(illustration.width).toBeGreaterThanOrEqual(width >= spacing.tabBarTabletMinSide ? 80 : 60);
+    const bars = day.locator('.bar');
+    const [three, four, ten, thirtyOne] = await Promise.all([0, 1, 5, 6].map(i => stableBox(bars.nth(i))));
+    expect(three.height / four.height).toBeCloseTo(3 / 4, 2);
+    expect(ten.height / thirtyOne.height).toBeCloseTo(10 / 31, 2);
+    await day.screenshot({ path: info.outputPath('grouped.png') });
+    // 两个连续的 4 不能命中同一条记录。
+    await day.locator('.bar-label').nth(3).tap();
+    const editor = page.getByRole('dialog', { name: '编辑运动记录' });
+    await editor.getByRole('spinbutton', { name: '运动数量' }).fill('6');
+    await editor.getByRole('button', { name: '保存', exact: true }).tap();
+    await expect(editor).toHaveCount(0);
+    await expect(day.locator('.bar-label')).toHaveText(['3', '4', '3', '6', '4', '10', '31']);
+    await day.getByText('正握引体向上', { exact: true }).tap();
+    const detail = page.getByRole('dialog', { name: '正握引体向上 分组明细' });
+    await expect(detail.locator('.record-quantity')).toHaveText(['3', '4', '3', '6', '4']);
+    await detail.getByRole('button', { name: /第5组/ }).press('Delete');
+    await detail.getByRole('button', { name: '删除运动', exact: true }).click();
+    await page.getByRole('dialog', { name: '删除运动', exact: true }).getByRole('button', { name: '确定', exact: true }).click();
+    await expect(day.locator('.record-total')).toHaveText(['16', '41']);
+    await expect(detail.locator('.record-quantity')).toHaveText(['3', '4', '3', '6']);
+    await detail.getByRole('button', { name: '关闭', exact: true }).tap();
+    await expect(detail).toHaveCount(0);
+  });
+}
 
 test('停用运动跨页重试后按名称展示历史统计，新增只提供启用项', async ({ page, apiMock }) => {
   const state = await prepare(page, apiMock, [standardRows[0]]);
@@ -203,6 +351,44 @@ test('运动类型加载失败可重试，统计返回空结果后才展示空�
   expect(state.stats).toBe(1);
 });
 
+test('六周窄屏按类型排两行，三种不换行，五种后显示剩余类型数', async ({ page, apiMock }, info) => {
+  await page.setViewportSize({ width: 320, height: 850 });
+  const categories = ['mdi:table-tennis', 'svg:push-up', 'mdi:run', 'svg:pull-up', 'mdi:bike', 'mdi:yoga', 'mdi:jump-rope']
+    .map((icon, i) => ({ id: String(81 + i), dictLabel: '运动' + i, icon, isEnabled: 1 }));
+  const rows = [];
+  const days = ['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29'];
+  days.forEach((date, i) => {
+    for (let j = i; j >= 0; j--) rows.push(record(String(rows.length + 1), date, categories[j].id, 20 - j, ''));
+  });
+  rows.push(record('99', days[6], categories[0].id, 2, '同类型第二条'));
+  const state = await prepare(page, apiMock, rows, days[6]);
+  state.types = categories;
+  await open(page);
+  const card = calendar(page);
+  await expect(card.getByText('运动 7 天', { exact: true })).toBeVisible();
+  const layouts = [[1], [2], [3], [2, 2], [3, 2], [3, 2], [3, 2]];
+  for (const [index, date] of days.entries()) {
+    const labels = categories.slice(0, index + 1).map(type => type.dictLabel).join('、');
+    const day = tile(card, date, index === 6 ? 8 : index + 1, labels);
+    const lines = day.locator('.exercise-calendar-activity-icon');
+    await expect(lines).toHaveCount(layouts[index].length);
+    for (const [j, amount] of layouts[index].entries()) {
+      await expect(lines.nth(j).locator('uni-image')).toHaveCount(amount);
+    }
+    await expect(day.locator('.exercise-calendar-small')).toHaveText(index >= 5 ? ['+' + (index - 4)] : []);
+    const bounds = await stableBox(day);
+    for (const line of await lines.all()) {
+      const box = await stableBox(line);
+      expect(box.x).toBeGreaterThanOrEqual(bounds.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+      expect(box.y + box.height).toBeLessThanOrEqual(bounds.y + bounds.height);
+    }
+  }
+  await card.screenshot({ path: info.outputPath('exercise-calendar-multiple.png') });
+  await card.getByText('+2', { exact: true }).tap();
+  await expect(detail(page, days[6]).locator('.exercise-day-row')).toHaveCount(8);
+});
+
 for (const width of [390, 768, 1440]) for (const color of ['light', 'dark']) {
   test(`月历图标与日期浮层 ${width} ${color}`, async ({ page, apiMock }, info) => {
     await page.setViewportSize({ width, height: 900 });
@@ -224,12 +410,13 @@ for (const width of [390, 768, 1440]) for (const color of ['light', 'dark']) {
       await expect(page.getByRole('status', { name: '正在加载图表' })).toHaveCount(3);
       const recordsLoading = page.getByRole('status', { name: '正在加载运动记录', exact: true });
       await expect(recordsLoading).toBeVisible();
-      await expect(recordsLoading.locator('.preview-row')).toHaveCount(3);
+      await expect(recordsLoading.locator('.preview-card')).toHaveCount(2);
+      await expect(recordsLoading.locator('.preview-bar')).toHaveCount(8);
       await expect(page.getByText('暂无数据', { exact: true })).toHaveCount(0);
       expect(state.stats).toBe(0);
       await page.screenshot({ path: info.outputPath('exercise-before-types.png') });
       pendingTypes.release();
-      await expect(page.locator('.record-header')).toHaveCount(standardRows.length);
+      await expect(page.locator('.record-quantity')).toHaveCount(standardRows.length);
       await expect(recordsLoading).toHaveCount(0);
       await expect(card.locator('.exercise-calendar-grid')).toHaveAttribute('aria-busy', 'true');
       const loadingCard = await stableBox(card);
@@ -246,11 +433,12 @@ for (const width of [390, 768, 1440]) for (const color of ['light', 'dark']) {
       expect((await stableBox(following)).y).toBeCloseTo(loadingChart.y, 0);
 
       const todayTile = tile(card, today, 1, '跑步');
-      const earlierTile = tile(card, earlier, 3, '深蹲');
+      const earlierTile = tile(card, earlier, 3, '深蹲、跑步');
       await expect(todayTile).toHaveAttribute('aria-current', 'date');
       await expect(todayTile).toHaveAttribute('aria-expanded', 'false');
       await expect(todayTile.locator('.exercise-calendar-activity-icon uni-image')).toBeVisible();
-      await expect(earlierTile.locator('.exercise-calendar-activity-icon uni-image')).toBeVisible();
+      await expect(earlierTile.locator('.exercise-calendar-activity-icon uni-image')).toHaveCount(2);
+      await expect(earlierTile.locator('.exercise-calendar-square')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       await expect(tile(card, '2026-12-09', 0).locator('.exercise-calendar-activity-icon')).toHaveCount(0);
       expect((await stableBox(todayTile)).width).toBeGreaterThanOrEqual(44);
       await expect(card.getByRole('button', { name: '2026-12-13，未来日期', exact: true })).toBeDisabled();
@@ -290,7 +478,7 @@ for (const width of [390, 768, 1440]) for (const color of ['light', 'dark']) {
       await previous.tap();
       await expect(card.getByText('2026年11月', { exact: true })).toBeVisible();
       // 跑步有两条记录合计 21，超过深蹲单条 20，切月不预取明细。
-      const priorTile = tile(card, historical, 3, '跑步');
+      const priorTile = tile(card, historical, 3, '跑步、深蹲');
       await expect(priorTile).toHaveAttribute('aria-expanded', 'false');
       expect(state.queries.map(entry => entry.date)).toEqual([earlier]);
       await priorTile.tap();
@@ -315,7 +503,7 @@ test('运动日历鼠标拖动跟手呈现相邻月，五周到六周始终等�
   const state = await prepare(page, apiMock, [...standardRows, record('93', '2026-11-29', running, 1, '周日跑步')]);
   await open(page);
   const card = calendar(page);
-  const current = tile(card, earlier, 3, '深蹲');
+  const current = tile(card, earlier, 3, '深蹲、跑步');
   const start = await stableBox(current);
   const before = await stableBox(card);
   const dx = 150;
@@ -340,7 +528,7 @@ test('运动日历鼠标拖动跟手呈现相邻月，五周到六周始终等�
   await expect(card).toHaveAttribute('data-phase', 'idle');
   expect(await pane.evaluate(el => el.isConnected && el.getAttribute('aria-hidden') === 'false')).toBe(true);
   expect((await stableBox(card)).height).toBeCloseTo(before.height, 0);
-  await expect(tile(card, historical, 3, '跑步')).toBeInViewport();
+  await expect(tile(card, historical, 3, '跑步、深蹲')).toBeInViewport();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(state.queries).toEqual([]);
   expect(state.stats).toBe(1);
@@ -366,7 +554,7 @@ test('日历左右滑跨年切月，短滑、取消和纵向滚动不切月也�
   const state = await prepare(page, apiMock, standardRows, '2027-01-01');
   const card = calendar(page);
   const january = tile(card, '2027-01-01', 0);
-  const december = tile(card, earlier, 3, '深蹲');
+  const december = tile(card, earlier, 3, '深蹲、跑步');
   await open(page);
   await expect(january).toBeVisible();
   await swipeFrom(january, -100);
@@ -450,7 +638,7 @@ test('筛选同步到图标与浮层，下拉刷新及增删更新月历', async
   const state = await prepare(page, apiMock);
   const card = calendar(page);
   await open(page);
-  await expect(tile(card, earlier, 3, '深蹲')).toBeVisible();
+  await expect(tile(card, earlier, 3, '深蹲、跑步')).toBeVisible();
   await page.getByRole('button', { name: '筛选运动记录', exact: true }).tap();
   const filters = page.getByRole('dialog', { name: '筛选', exact: true });
   await filters.getByRole('button', { name: '运动类型', exact: true }).tap();
@@ -484,7 +672,7 @@ test('筛选同步到图标与浮层，下拉刷新及增删更新月历', async
   await add.getByRole('textbox', { name: '备注' }).fill('新增当天运动');
   await add.getByRole('button', { name: '保存', exact: true }).tap();
   await expect(add).toHaveCount(0);
-  await expect(page.locator('.record-group').first().locator('.record-total')).toHaveText('2 条 · 合计 13');
+  await expect(page.locator('.record-group').first().locator('.record-total')).toHaveText('13');
   await tile(card, today, 2, '跑步').tap();
   const current = detail(page, today);
   await expect(current).toContainText('新增当天运动');
@@ -539,7 +727,7 @@ test('同名运动筛选按 ID 更新记录、统计、日历和新增默认类�
   const state = await prepare(page, apiMock);
   state.types = types.map(type => ({ ...type, dictLabel: '同名训练' }));
   await open(page);
-  await expect(page.locator('.record-header')).toHaveCount(standardRows.length);
+  await expect(page.locator('.record-quantity')).toHaveCount(standardRows.length);
   const filters = page.getByRole('dialog', { name: '筛选', exact: true });
   const trigger = page.getByRole('button', { name: '筛选运动记录', exact: true });
   const picker = page.getByRole('dialog', { name: '选择运动类型', exact: true });
@@ -593,7 +781,9 @@ test('运动列表和当天明细的未知总数短页继续、失败只手动�
   };
   await open(page);
   await expect(page.locator('.record-header')).toHaveCount(1);
-  await expect(page.locator('.record-heading .record-total')).toHaveText('2 条 · 合计 12');
+  await expect(page.locator('.record-total')).toHaveText('12');
+  await expect(page.locator('.record-progress')).toHaveText('已加载 1 / 2 条');
+  await expect(page.locator('.bar-label')).toHaveText('9');
   await tile(calendar(page), earlier, 2, '跑步').tap();
   const popup = detail(page, earlier);
   await expect(popup.getByRole('alert')).toContainText('模拟短页失败');
@@ -621,9 +811,10 @@ test('运动列表和当天明细的未知总数短页继续、失败只手动�
   await wheel(true);
   expect(main).toEqual([1, 2]);
   await page.getByRole('button', { name: '重试加载' }).click();
-  await expect(page.locator('.record-header')).toHaveCount(2);
+  await expect(page.locator('.bar-label')).toHaveText(['9', '3']);
+  await expect(page.locator('.record-progress')).toHaveCount(0);
   await expect(page.locator('.record-region')).toContainText('新的运动描述');
-  await expect(page.locator('.record-heading .record-total')).toHaveText('2 条 · 合计 12');
+  await expect(page.locator('.record-total')).toHaveText('12');
   await expect(page.locator('.record-region')).not.toContainText('旧的运动描述');
   await wheel(false);
   await wheel(true);

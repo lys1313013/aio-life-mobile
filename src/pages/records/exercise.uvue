@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { usePageRefresh } from '../../services/page-refresh.ts'
+import { useWindowResize } from '../../services/window-resize.ts';
 import { useAppLayout } from '../../services/app-layout.ts'
 const { appGridItem } = useAppLayout()
 
 import CategoryField from '../../components/CategoryField.uvue';
 import DictTypePicker from '../../components/DictTypePicker.uvue';
 import { mergePageResult } from '../../services/pagination.ts';
+import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import ExerciseRecordModal from '../../components/ExerciseRecordModal.uvue';
 import { missingRequired } from '../../services/form-required.ts';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
@@ -28,7 +30,7 @@ import AioChart from '../../components/AioChart.uvue';
 import CategoryIcon from '../../components/CategoryIcon.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import { exerciseDistributionChart, exerciseMonthlyChart } from './services/exercise-chart.ts';
-import { exerciseRecordGroups, exerciseTotals } from './services/exercise-list.ts';
+import { exerciseRecordGroups, exerciseTotals, type ExerciseCard } from './services/exercise-list.ts';
 import ExerciseCalendar from './components/ExerciseCalendar.uvue';
 import ExerciseDayDetails from './components/ExerciseDayDetails.uvue';
 import ExerciseDistributionChart from './components/ExerciseDistributionChart.uvue';
@@ -82,6 +84,9 @@ function applyFilters() {
   filtersOpen.value = false;
 }
 const selecting = ref(false), swipedId = ref('');
+const detailGroup = ref<{ date: string; typeId: string } | null>(null);
+const wideScreen = ref(uni.getWindowInfo().windowWidth >= spacing.tabBarTabletMinSide);
+useWindowResize(() => { wideScreen.value = uni.getWindowInfo().windowWidth >= spacing.tabBarTabletMinSide; });
 const page = ref(0), hasMoreRows = ref(false), revealing = ref(false), moreError = ref('');
 const statisticsLoading = ref(false), statisticsError = ref('');
 const chartType = ref('');
@@ -111,6 +116,7 @@ const scope = createRecordScope((clear) => {
   calendarActive.value = false;
   chartPickerOpen.value = false;
   calendarDay.value = null;
+  detailGroup.value = null;
   filtersOpen.value = false;
   generation++;
   refreshing.value = false;
@@ -145,6 +151,23 @@ onShow(() => {
 // 统计使用服务端按日/类型聚合结果，明细列表仅保留已加载的分页。
 const filtered = computed(() => rows.value);
 const recordGroups = computed(() => exerciseRecordGroups(recordRows.value, hasMoreRows.value, recordSummary.value));
+const detailCard = computed(() => {
+  const target = detailGroup.value;
+  if (!target) return null;
+  const group = recordGroups.value.find(group => group.date === target.date);
+  return group?.pairs.flat().find(card => card.typeId === target.typeId) ?? null;
+});
+function showDetails(card: ExerciseCard) {
+  swipedId.value = '';
+  detailGroup.value = { date: card.items[0].exerciseDate, typeId: card.typeId };
+}
+function closeDetails() {
+  swipedId.value = '';
+  detailGroup.value = null;
+}
+watch(detailCard, card => {
+  if (!card && detailGroup.value) closeDetails();
+});
 const selectionLabel = computed(() => {
   const ids = new Set(selected.value);
   const items = recordRows.value.filter(item => ids.has(item.id));
@@ -153,6 +176,7 @@ const selectionLabel = computed(() => {
 watch([typeFilter, startDate, endDate], () => {
   if (typeFilter.value) chartType.value = typeFilter.value;
   calendarDay.value = null;
+  detailGroup.value = null;
   selected.value = [];
   swipedId.value = '';
   load();
@@ -164,7 +188,7 @@ function loadCalendarDay(date: string, typeId: string, page: number) {
   return scope.wait(fetchExercisePage(page, typeId, date, date));
 }
 async function revealMore(retry = false) {
-  if (loading.value || error.value || revealing.value || form.value || calendarDay.value || !hasMoreRows.value || (moreError.value && !retry)) return;
+  if (loading.value || error.value || revealing.value || form.value || detailCard.value || calendarDay.value || !hasMoreRows.value || (moreError.value && !retry)) return;
   const current = generation, next = page.value + 1;
   revealing.value = true;
   moreError.value = '';
@@ -296,6 +320,7 @@ const deletingIds = new Set<string>();
 let originalExercise: ExerciseRecord | null = null;
 function open(item: ExerciseRecord | null = null) {
   if (saving.value || (item && deletingIds.has(item.id))) return;
+  detailGroup.value = null;
   originalExercise = item ? { ...item } : null;
   swipedId.value = '';
   saved.value = false;
@@ -378,7 +403,7 @@ function toggleSelection() {
 }
 </script>
 <template>
-  <MobilePage reserve-for-floating-action :refreshing="refreshing" :scroll-locked="!!form || !!calendarDay || chartPickerOpen" @refresh="refresh" @reachbottom="revealMore()" @scroll="swipedId = ''">
+  <MobilePage reserve-for-floating-action :refreshing="refreshing" :scroll-locked="!!form || !!detailCard || !!calendarDay || chartPickerOpen" @refresh="refresh" @reachbottom="revealMore()" @scroll="swipedId = ''">
     <template #header>
       <PageHeader title="运动记录" back :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
         <template #actions>
@@ -447,12 +472,22 @@ function toggleSelection() {
             <view class="record-group" :class="themeClass('record-group')" aria-hidden="true">
               <view class="record-heading">
                 <view class="record-shape preview-title" :class="themeClass('record-shape')" />
-                <view class="record-shape preview-value" :class="themeClass('record-shape')" />
               </view>
-              <view v-for="n in 3" :key="n" class="preview-row">
-                <view class="record-shape preview-icon" :class="themeClass('record-shape')" />
-                <view class="record-shape preview-title" :class="themeClass('record-shape')" />
-                <view class="record-shape preview-value" :class="themeClass('record-shape')" />
+              <view class="record-pair">
+                <view v-for="n in 2" :key="n" class="preview-card">
+                  <view class="record-shape preview-name" :class="themeClass('record-shape')" />
+                  <view class="preview-metric">
+                    <view class="record-shape preview-amount" :class="themeClass('record-shape')" />
+                    <view class="record-shape preview-art" :class="themeClass('record-shape')" />
+                  </view>
+                  <view class="preview-bars">
+                    <view v-for="height in [65, 100, 80, 95]" :key="height" class="record-shape preview-bar"
+                      :class="themeClass('record-shape')" :style="{ height: height + '%' }" />
+                  </view>
+                  <view class="preview-labels">
+                    <view v-for="k in 4" :key="k" class="record-shape preview-number" :class="themeClass('record-shape')" />
+                  </view>
+                </view>
               </view>
             </view>
           </view>
@@ -467,24 +502,25 @@ function toggleSelection() {
         <view v-for="group in recordGroups" :key="group.date" class="record-group" :class="themeClass('record-group')">
           <view class="record-heading">
             <text class="record-date" :class="themeClass('record-date')">{{ group.label }}</text>
-            <text v-if="group.total" class="record-total" :class="themeClass('record-total')">{{ group.total }}</text>
+            <text v-if="group.progress" class="record-progress" :class="themeClass('record-progress')">{{ group.progress }}</text>
           </view>
-          <view v-if="group.subtotals.length" class="record-subtotals">
-            <text v-for="part in group.subtotals" :key="part.typeId" class="record-total" :class="themeClass('record-total')">{{ name(part.typeId) }} 合计 {{ part.quantity }}</text>
-          </view>
-          <ExerciseRecordRow v-for="(item, index) in group.items" :key="item.id"
-            :item="item" :label="name(item.exerciseTypeId)"
-            :icon="exerciseType(item.exerciseTypeId)?.icon"
-            :color="exerciseType(item.exerciseTypeId)?.color || '#5b8ff9'"
-            :selecting="selecting" :selected="selected.includes(item.id)"
-            :revealed="swipedId === item.id" :divided="index > 0"
-            :action="() => remove([item.id])"
-            @edit="open(item)" @select="toggle(item.id)"
-            @reveal="swipedId = item.id" @close="swipedId === item.id && (swipedId = '')" />
+          <template v-if="selecting">
+            <ExerciseRecordRow v-for="(item, index) in group.items" :key="item.id"
+              :entry="item" :type="exerciseType(item.exerciseTypeId)" selecting :selected="selected.includes(item.id)"
+              :swiped-id="swipedId" :divided="index > 0" :remove="remove" @select="toggle" />
+          </template>
+          <template v-else>
+            <view v-for="pair in group.pairs" :key="pair[0].typeId" class="record-pair">
+              <view v-for="card in pair" :key="card.typeId" class="record-cell">
+                <ExerciseRecordRow :entry="card" :type="exerciseType(card.typeId)" :wide="pair.length === 1 || wideScreen" :swiped-id="detailCard ? '' : swipedId" :remove="remove"
+                  @edit="open" @details="showDetails" @reveal="swipedId = $event" />
+              </view>
+            </view>
+          </template>
         </view>
         <LoadMore :loading="revealing" :has-more="hasMoreRows" :error="moreError" @load="revealMore(true)" /></PageState></view></view>
     <template #fixed>
-      <FloatingActionButton v-if="!form && !calendarDay" label="新增运动" :disabled="loading || !!error" @click="open()" />
+      <FloatingActionButton v-if="!form && !calendarDay && !detailCard" label="新增运动" :disabled="loading || !!error" @click="open()" />
       <ModalMotion>
         <DictTypePicker v-if="chartPickerOpen" label="每日运动量类型"
           :types="visibleTypes" :selected-id="chartType" @select="chooseChartType" @close="chartPickerOpen = false" />
@@ -492,6 +528,19 @@ function toggleSelection() {
       <ModalMotion>
         <ExerciseDayDetails v-if="calendarDay" :day="calendarDay" :type-id="calendarTypeId" :types="types"
           :load-day="loadCalendarDay" @close="calendarDay = null" />
+      </ModalMotion>
+      <ModalMotion>
+        <AdaptiveModal v-if="detailCard" :label="name(detailCard.typeId) + ' 分组明细'" dense :max-width="360" @close="closeDetails">
+          <template #header="{ close }">
+            <view class="detail-heading">
+              <text class="record-list-title">{{ name(detailCard.typeId) }}</text>
+              <MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" @click="close()" />
+            </view>
+          </template>
+          <ExerciseRecordRow v-for="(item, index) in detailCard.items" :key="item.id"
+            :entry="item" :type="exerciseType(item.exerciseTypeId)" :order="index + 1" :swiped-id="swipedId"
+            :divided="index > 0" :remove="remove" @edit="open" @reveal="swipedId = $event" />
+        </AdaptiveModal>
       </ModalMotion>
       <!-- 录入层放在页面滚动容器外，避免微信原生输入和背景滚动相互影响。 -->
       <ModalMotion>
@@ -543,23 +592,32 @@ function toggleSelection() {
 }
 .record-list-title { @include type-style('title'); flex: 1; min-width: 0; }
 .record-selection { @include type-style('label-strong'); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.record-group { margin-bottom: $space-section; border-radius: 16px; overflow: hidden; background-color: $theme-surface-light; }
+.record-group { padding-bottom: $space-detail; margin-bottom: $space-section; border-radius: 16px; overflow: hidden; background-color: $theme-surface-light; }
 .record-group-dark { background-color: $theme-surface-dark; }
 .record-heading {
   flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap;
-  gap: $space-detail; padding: $space-card $space-card $space-detail;
+  gap: $space-detail; padding: $space-card $space-card $space-inline;
   box-sizing: border-box; min-height: type-line('label-strong') + $space-card + $space-detail;
 }
 .record-date { @include type-style('label-strong'); color: #364154; }
 .record-date-dark { color: #f2f4f7; }
-.record-total { @include type-style('caption'); color: $text-secondary-light; font-variant-numeric: tabular-nums; max-width: 100%; overflow-wrap: anywhere; }
-.record-total-dark { color: $text-secondary-dark; }
-.record-subtotals { flex-direction: row; flex-wrap: wrap; gap: $space-detail $space-card; padding: 0 $space-card $space-detail; }
+.record-progress { @include type-style('caption'); color: $text-secondary-light; font-variant-numeric: tabular-nums; }
+.record-progress-dark { color: $text-secondary-dark; }
+.record-pair { flex-direction: row; align-items: stretch; gap: $space-inline; margin: 0 $space-card $space-inline; }
+.record-cell { flex: 1; min-width: 0; }
+.detail-heading { flex-direction: row; align-items: center; gap: $space-inline; }
 .record-preview { @include skeleton.pulse; }
 .record-shape { @include skeleton.shape; height: $space-card; }
 .record-shape-dark { @include skeleton.dark; }
-.preview-row { flex-direction: row; align-items: center; gap: $space-card; padding: $space-inline $space-card; }
-.preview-icon { width: $space-compactRowMin + $space-detail; height: $space-compactRowMin + $space-detail; border-radius: 50%; }
+.preview-card { flex: 1; padding: $space-card; gap: $space-inline; }
+.preview-name { width: 62%; height: type-line('body-strong') - $space-inline; }
+.preview-metric { flex-direction: row; align-items: center; justify-content: space-between; height: 60px; }
+.preview-art { width: $space-controlMin; height: $space-controlMin; border-radius: 50%; }
+.preview-amount { width: 34%; height: type-line('hero') - $space-inline; }
+.preview-bars { height: $space-compactRowMin; margin-top: $space-inline; align-items: flex-end; }
+.preview-bars, .preview-labels { flex-direction: row; justify-content: space-around; }
+.preview-bar { width: 15%; }
+.preview-number { width: $space-inline; }
 .preview-title { width: 28%; }
 .preview-value { width: 16%; margin-left: auto; }
 @include skeleton.motion('.record-preview');

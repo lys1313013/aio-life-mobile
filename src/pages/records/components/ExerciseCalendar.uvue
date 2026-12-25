@@ -3,6 +3,7 @@ import { computed, getCurrentInstance, onMounted, onUnmounted, ref, watch } from
 import CategoryIcon from '../../../components/CategoryIcon.uvue'
 import LoadingIndicator from '../../../components/LoadingIndicator.uvue'
 import MobileButton from '../../../components/MobileButton.uvue'
+import { localIcon } from '../../../services/icons/catalog.ts'
 import { calendarBounds, calendarMonth, calendarToday } from '../../../services/calendar.ts'
 import PeriodSwipeSurface from '../../../components/PeriodSwipeSurface.uvue'
 import { usePeriodPager } from '../../../services/use-period-pager.ts'
@@ -34,34 +35,43 @@ const month = computed(() => (monthCursor.value || lastDate.value).slice(0, 7))
 const typeById = computed(() => new Map(props.types.map(type => [type.id, type])))
 function buildMonth(key: string, step: number) {
   const days = calendarMonth(Number(key.slice(0, 4)), Number(key.slice(5, 7)))
-  const daily = new Map<string, { count: number; main: ExerciseStatisticsPoint }>()
+  const daily = new Map<string, { count: number; points: ExerciseStatisticsPoint[] }>()
   for (const point of props.summary ?? []) {
     const date = point.exerciseDate
     if (!point.recordCount || !date.startsWith(key + '-') || !dateAllowed(date)) continue
-    const previous = daily.get(date)
-    const main = previous?.main
-    // 接口已按同日同类型汇总。数量并列时优先选记录较多的类型，之后按字符串 ID 固定顺序。
-    const wins = !main || point.exerciseCount > main.exerciseCount || (point.exerciseCount === main.exerciseCount
-      && (point.recordCount > main.recordCount || (point.recordCount === main.recordCount && point.exerciseTypeId < main.exerciseTypeId)))
-    daily.set(date, { count: (previous?.count ?? 0) + point.recordCount, main: wins ? point : main })
+    // 统计已按日期和类型汇总。同一类型的多条记录只占一个图标。
+    const activity = daily.get(date) ?? { count: 0, points: [] as ExerciseStatisticsPoint[] }
+    activity.count += point.recordCount
+    activity.points.push(point)
+    daily.set(date, activity)
   }
   const cells = days.map((day, index) => {
     const activity = daily.get(day.value)
-    const type = activity ? typeById.value.get(activity.main.exerciseTypeId) : undefined
+    // 沿用原主图的优先级，先比较运动量，再比较记录数，最后按字符串 ID 排序。
+    const types = (activity?.points ?? []).sort((a, b) =>
+      b.exerciseCount - a.exerciseCount || b.recordCount - a.recordCount ||
+      (a.exerciseTypeId < b.exerciseTypeId ? -1 : a.exerciseTypeId > b.exerciseTypeId ? 1 : 0),
+    ).map(point => {
+      const type = typeById.value.get(point.exerciseTypeId)
+      const name = type?.dictLabel || type?.label || '运动'
+      return { id: point.exerciseTypeId, name, icon: localIcon(type?.icon || '') ? type?.icon : '', color: type?.color, initial: name.slice(0, 1) }
+    })
+    const split = types.length === 4 ? 2 : 3
+    const iconRows = types.length > 3 ? [types.slice(0, split), types.slice(split, 5)] : types.length ? [types] : []
     const available = dateAllowed(day.value)
     let label = day.value
     if (day.value > today.value) label += '，未来日期'
     else if (!available) label += '，筛选范围外'
-    else if (activity) label += '，' + activity.count + ' 条运动记录，' + (type?.dictLabel || type?.label || '运动')
+    else if (activity) label += '，' + activity.count + ' 条运动记录，' + types.map(type => type.name).join('、')
     else if (props.summary != null) label += '，无运动记录'
     return {
       ...day,
       label,
       available,
       enabled: available && props.summary != null,
-      count: activity?.count ?? 0,
-      icon: activity ? type?.icon : '',
-      color: type?.color,
+      iconRows,
+      iconSize: types.length > 2 ? 13 : 16,
+      extra: Math.max(0, types.length - 5),
       title: Number(day.value.slice(5, 7)) + '月' + day.day + '日 · 周' + weekdays[index % 7],
     }
   })
@@ -185,18 +195,23 @@ onUnmounted(() => { selectionRevision++ })
                     @keydown.enter.prevent="pane.step === 0 && selectDate(day.value, day.title)"
                     @keydown.space.prevent="pane.step === 0 && selectDate(day.value, day.title)">
                     <view class="exercise-calendar-square" :class="{
-                      'exercise-calendar-square-active': day.count > 0 && !isDark,
-                      'exercise-calendar-square-active-dark': day.count > 0 && isDark,
+                      'exercise-calendar-square-stacked': day.iconRows.length > 1,
                       'exercise-calendar-square-marked': (day.value === today || day.value === selectedDate) && !isDark,
                       'exercise-calendar-square-marked-dark': (day.value === today || day.value === selectedDate) && isDark,
                     }">
                       <text class="exercise-calendar-number" :class="{
+                        'exercise-calendar-number-stacked': day.iconRows.length > 1,
                         'exercise-calendar-text-dark': isDark,
                         'exercise-calendar-number-soft': !day.available && !isDark,
                         'exercise-calendar-number-soft-dark': !day.available && isDark,
                       }">{{ day.day }}</text>
-                      <view v-if="day.icon" class="exercise-calendar-activity-icon" aria-hidden="true">
-                        <CategoryIcon optional :icon="day.icon" :color="day.color || (isDark ? '#9bbcff' : '#2563eb')" :size="16" />
+                      <view v-for="(line, lineIndex) in day.iconRows" :key="lineIndex" class="exercise-calendar-activity-icon"
+                        :class="{ 'exercise-calendar-pair': day.iconSize === 16 }" aria-hidden="true">
+                        <template v-for="item in line" :key="item.id">
+                          <CategoryIcon v-if="item.icon" optional :icon="item.icon" :color="item.color || (isDark ? '#9bbcff' : '#2563eb')" :size="day.iconSize" />
+                          <text v-else class="exercise-calendar-small" :class="{ 'exercise-calendar-caption-dark': isDark }">{{ item.initial }}</text>
+                        </template>
+                        <text v-if="lineIndex === 1 && day.extra > 0" class="exercise-calendar-small" :class="{ 'exercise-calendar-caption-dark': isDark }">+{{ day.extra }}</text>
                       </view>
                     </view>
                   </button>
@@ -238,7 +253,6 @@ onUnmounted(() => { selectionRevision++ })
 .exercise-calendar-period { align-items: center; }
 .exercise-calendar-month { @include type-style('title'); color: #27272a; }
 .exercise-calendar-caption { @include type-style('caption'); color: $text-secondary-light; }
-.exercise-calendar-caption-dark { color: $text-secondary-dark; }
 .exercise-calendar-grid {
   width: 100%;
   // 小屏用到卡片两边的内边距，七列仍能保留最小触控宽度。
@@ -278,13 +292,21 @@ onUnmounted(() => { selectionRevision++ })
   padding-top: $space-tight;
   align-items: center;
 }
-.exercise-calendar-square-active { background-color: #edf3ff; }
-.exercise-calendar-square-active-dark { background-color: #25344d; }
+// 两行图标放在原有的六周行高内，不改变日期区高度。
+.exercise-calendar-square-stacked {
+  width: $space-controlMin;
+  height: $space-controlMin + $space-detail;
+  padding-top: $space-detail;
+}
 .exercise-calendar-square-marked { border-color: $theme-accent-light; }
 .exercise-calendar-square-marked-dark { border-color: $theme-accent-dark; }
 .exercise-calendar-number { @include type-style('caption-strong'); color: #27272a; }
 .exercise-calendar-text-dark { color: #eeeeef; }
 .exercise-calendar-number-soft { color: $text-secondary-light; }
 .exercise-calendar-number-soft-dark { color: $text-secondary-dark; }
-.exercise-calendar-activity-icon { align-items: center; }
+.exercise-calendar-number-stacked { @include type-style('timeline'); }
+.exercise-calendar-activity-icon { flex-direction: row; align-items: center; justify-content: center; }
+.exercise-calendar-pair { gap: $space-micro; }
+.exercise-calendar-small { @include type-style('timeline-small'); color: $text-secondary-light; }
+.exercise-calendar-caption-dark { color: $text-secondary-dark; }
 </style>

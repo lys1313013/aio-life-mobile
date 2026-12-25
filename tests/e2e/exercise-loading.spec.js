@@ -93,7 +93,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const pending = new Promise(resolve => { release = resolve; });
     const { calls } = await prepare(page, 603, { statistics: pending });
     await page.goto('/#/pages/records/exercise');
-    const totals = page.locator('.record-heading .record-total');
+    const progress = page.locator('.record-progress');
     const geometry = () => page.locator('.aio-chart, .record-toolbar').evaluateAll(elements => elements.map(element => {
       const box = element.getBoundingClientRect(); return { top: box.top, height: box.height };
     }));
@@ -101,7 +101,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     try {
       // 明细先到，只有跨页的最后一天不能用当前页数量冒充全天合计。
       await expect(page.locator('.record-header')).toHaveCount(20);
-      await expect(totals).toHaveText(['16 条 · 16 项运动', '已加载 4 条']);
+      await expect(progress).toHaveText('已加载 4 条');
       await expect(page.locator('.metric-placeholder')).toHaveCount(2);
       await expect(page.getByRole('status', { name: '正在加载运动天数', exact: true })).toHaveClass(/\bmetric-skeleton\b/);
       expect(calls).toEqual([1]);
@@ -111,7 +111,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       release();
     }
     await expectExerciseTotals(page, 38, 603);
-    await expect(totals).toHaveText(['16 条 · 16 项运动', '16 条 · 16 项运动']);
+    await expect(progress).toHaveText('已加载 4 / 16 条');
     expect(calls).toEqual([1]);
     const after = await geometry();
     expect(after).toHaveLength(before.length);
@@ -130,7 +130,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.locator('.record-header')).toHaveCount(40);
     const year = await page.evaluate(() => new Date().getFullYear() === 2026 ? '' : '2026年');
     await expect(page.locator('.record-date')).toHaveText([year + '10月19日 周一', year + '10月18日 周日', year + '10月17日 周六']);
-    await expect(totals).toHaveText(Array(3).fill('16 条 · 16 项运动'));
+    await expect(progress).toHaveText('已加载 8 / 16 条');
     expect(await page.locator('.record-description').allTextContents()).toEqual(
       Array.from({ length: 40 }, (_, i) => `模拟运动记录${i}，包含备注并保留编辑入口`),
     );
@@ -215,7 +215,7 @@ test('切换筛选后迟到的统计不覆盖新结果，也不拉取历史明�
 
 // 模拟截图中的多日期、同日多条与长名称，覆盖新的多选入口及行内操作。
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
-  test(`运动记录紧凑列表与多选 ${width} ${theme}`, async ({ page }, info) => {
+  test(`运动记录双列卡片与多选 ${width} ${theme}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
     const { data } = await prepare(page, 8);
@@ -237,15 +237,22 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await route.fulfill({ json: { code: 0, data: true } });
     });
     await page.goto('/#/pages/records/exercise');
-    await expect(page.locator('.record-header')).toHaveCount(8);
+    await expect(page.locator('.record-quantity')).toHaveCount(8);
     await expectExerciseTotals(page, 5, 8);
     await expect(page.getByRole('checkbox')).toHaveCount(0);
     const year = await page.evaluate(() => new Date().getFullYear() === 2026 ? '' : '2026年');
     await expect(page.locator('.record-date')).toHaveText(
       ['10月19日 周一', '10月17日 周六', '10月15日 周四', '10月14日 周三', '10月13日 周二'].map(date => year + date),
     );
-    await expect(page.locator('.record-heading .record-total')).toHaveText('4 条 · 2 项运动');
-    await expect(page.locator('.record-subtotals .record-total')).toHaveText(['健腹轮 合计 100', '正握引体向上 合计 13']);
+    await expect(page.locator('.record-header')).toHaveCount(6);
+    await expect(page.locator('.record-total')).toHaveText(['100', '13']);
+    const cards = page.locator('.record-group').filter({ hasText: '10月14日' }).locator('.record-header');
+    await expect(cards.locator('.title')).toHaveText(['健腹轮', '正握引体向上']);
+    await expect(cards.locator('.bar-label')).toHaveText(['50', '50', '3', '10']);
+    const [left, right] = await Promise.all([stableBox(cards.nth(0)), stableBox(cards.nth(1))]);
+    expect(left.y).toBeCloseTo(right.y, 0);
+    expect(left.x + left.width).toBeLessThan(right.x);
+    expect(left.height).toBeCloseTo(right.height, 0);
     await page.locator('.record-toolbar').scrollIntoViewIfNeeded();
     // 把列表标题对齐视口顶部，同时保留真实滚动容器和浮动按钮。
     await page.locator('.record-toolbar').evaluate(el => el.scrollIntoView({ block: 'start' }));
@@ -261,14 +268,15 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const multi = page.getByRole('button', { name: '批量选择', exact: true });
     await expect(multi).toHaveText('多选');
     const title = page.locator('.record-type .title').first();
-    const titleBefore = await stableBox(title);
     await multi.click();
     const exitSelection = page.getByRole('button', { name: '退出批量选择', exact: true });
     await expect(exitSelection).toHaveText('取消');
     const firstRecord = page.getByRole('checkbox').first();
     await expect(firstRecord).toHaveAttribute('aria-checked', 'false');
-    expect((await stableBox(title)).x).toBeCloseTo(titleBefore.x, 0);
+    await expect(page.getByRole('checkbox')).toHaveCount(8);
+    const titleBefore = await stableBox(title);
     await firstRecord.click();
+    expect((await stableBox(title)).x).toBeCloseTo(titleBefore.x, 0);
     await expect(firstRecord).toHaveAttribute('aria-checked', 'true');
     await expect(page.locator('.record-list-title')).toHaveText('已选 1 条 · 合计 600');
     const secondRecord = page.getByRole('checkbox').nth(1);
@@ -283,7 +291,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.getByRole('button', { name: '删除所选 1 条记录', exact: true }).click();
     await expect(page.getByRole('dialog', { name: '删除所选 1 条记录' })).toBeVisible();
     await page.getByRole('button', { name: '取消', exact: true }).click();
-    await expect(page.locator('.record-header')).toHaveCount(8);
+    await expect(page.locator('.record-quantity')).toHaveCount(8);
     expect(deleted).toHaveLength(0);
     await exitSelection.click();
     await expect(multi).toHaveText('多选');
@@ -395,15 +403,15 @@ test('刷新失败后触底不继续旧分页，重试成功后恢复分页', as
   const { calls, state } = await prepare(page, 603);
   await page.goto('/#/pages/records/exercise');
   await expect(page.locator('.record-row')).toHaveCount(20);
-  const totals = page.locator('.record-heading .record-total');
-  await expect(totals).toHaveText(['16 条 · 16 项运动', '16 条 · 16 项运动']);
+  const progress = page.locator('.record-progress');
+  await expect(progress).toHaveText('已加载 4 / 16 条');
   state.fail = true;
   await pullDown(page, '.mobile-page-scroll');
   await expect(page.getByRole('alert').last()).toHaveAccessibleName('更新失败：模拟刷新失败');
   await bottom(page);
   expect(calls).toEqual([1, 1]);
   await expect(page.locator('.record-row')).toHaveCount(20);
-  await expect(totals).toHaveText(['16 条 · 16 项运动', '16 条 · 16 项运动']);
+  await expect(progress).toHaveText('已加载 4 / 16 条');
   state.fail = false;
   await page.getByRole('button', { name: '重试', exact: true }).last().click();
   await expect(page.getByRole('alert')).toHaveCount(0);
