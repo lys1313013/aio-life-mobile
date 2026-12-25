@@ -34,6 +34,18 @@ test('精确处理 1900 KB 预警与 2048 KB 硬上限，超出一字节即失�
   assert.equal(over.packages[0].remainingBytes, -1);
 });
 
+test('主包达到工程预算时仅预警，超过一字节即阻断', () => {
+  const { mainBudgetKB } = require('../scripts/weixin-package-policy.json');
+  const mainBudgetBytes = mainBudgetKB * 1024;
+  const atBudget = createReport(mainOfSize(mainBudgetBytes), { mainBudgetBytes });
+  assert.equal(atBudget.status, 'warning');
+  assert.equal(atBudget.packages[0].budgetRemainingBytes, 0);
+  const over = createReport(mainOfSize(mainBudgetBytes + 1), { mainBudgetBytes });
+  assert.equal(over.status, 'error');
+  assert.equal(over.packages[0].budgetRemainingBytes, -1);
+  assert.ok(over.packages[0].remainingBytes > 0);
+});
+
 test('主包与分包独立计数，目录名称前缀相似的主包文件不会漏算', () => {
   const result = createReport(fixture({ 'pages/test/index.js': Buffer.alloc(LIMIT_BYTES), 'pages/testing/index.js': 'main', 'common/vendor.js': 'shared' }, {
     subPackages: [{ root: 'pages/test/', pages: ['index'] }],

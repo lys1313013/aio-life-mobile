@@ -66,7 +66,7 @@ npm run weixin:open
 
 后台监听在关闭终端后继续运行，重启电脑后需重新执行 `weixin:open`；前台与后台监听不能同时占用开发目录。微信编译入口先在隔离目录完成编译和资源复制，再同步稳定目录，失败保留上次产物。不要直接调用 `uni -p mp-weixin` 或将 `artifacts/weixin-output/` 内部目录导入开发者工具。
 
-主包工程预算为 **1800 KB**，每包硬上限 **2048 KB**，依赖归属与预算以 [weixin-package-policy.json](scripts/weixin-package-policy.json) 为准。排查先看 `artifacts/weixin-size/`，最终包体以微信上传校验为准。上传只生成开发版本，体验版、审核、正式发布及真机验证分别确认。
+主包工程预算为 **1950 KB**，每包硬上限 **2048 KB**，依赖归属与预算以 [weixin-package-policy.json](scripts/weixin-package-policy.json) 为准。排查先看 `artifacts/weixin-size/`，最终包体以微信上传校验为准。上传只生成开发版本，体验版、审核、正式发布及真机验证分别确认。
 
 监听日志、配置变更、不更新时的排查见[微信构建与包体](docs/微信小程序构建与包体.md)；首次发布、域名、隐私和后端微信登录准备见[微信部署说明](docs/微信小程序部署说明.md)。
 

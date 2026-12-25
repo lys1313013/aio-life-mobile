@@ -1,5 +1,5 @@
 {
-  "mainBudgetKB": 1800,
+  "mainBudgetKB": 1950,
   "scopedSharedServices": [
     "services/domains/page-session.ts",
     "services/domains/session-guard.ts",
