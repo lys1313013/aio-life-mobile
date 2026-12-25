@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, ref, shallowRef } from 'vue';
 // #ifdef MP-WEIXIN
 import WeixinModalBackGuard from '../../components/WeixinModalBackGuard.uvue';
 // #endif
@@ -47,7 +47,7 @@ const ready = ref(false);
 const initializing = ref(false);
 const pullRefreshing = ref(false);
 const error = ref('');
-const rows = ref<Transaction[]>([]);
+const rows = shallowRef<Transaction[]>([]);
 const fileName = ref('');
 const showSource = computed(() => !rows.value.length);
 const cancelOpen = ref(false);
@@ -89,7 +89,36 @@ const groups = computed(() => billGroups(rows.value, types.value, payments.value
 const visibleIndices = computed(() => groups.value.flatMap(group => group.items.map(item => item.index)));
 const filtered = computed(() => issuesOnly.value || filters.value.category !== defaultFilters.category);
 const multi = ref(false);
-const selected = ref<number[]>([]);
+const selected = shallowRef<number[]>([]);
+// 仅截取渲染行，保留完整组的笔数和金额。全选、批量编辑和提交始终使用原始行号。
+const previewStep = 60;
+const previewBatch = 2 * previewStep;
+const previewLimit = ref(previewBatch);
+const previewGroups = computed(() => {
+  const checked = new Set(selected.value);
+  const result = [];
+  let remaining = previewLimit.value;
+  for (const group of groups.value) {
+    if (remaining <= 0) break;
+    const blocks = [];
+    const length = Math.min(group.items.length, remaining);
+    for (let start = 0; start < length; start += previewStep) {
+      const items = group.items.slice(start, Math.min(start + previewStep, length));
+      blocks.push({
+        start: items[0].index,
+        items: items.map((item, index) => ({ ...item, checked: checked.has(item.index), divider: start + index > 0 })),
+      });
+    }
+    result.push({
+      label: group.label, cents: group.cents, count: group.items.length, blocks,
+    });
+    remaining -= group.items.length;
+  }
+  return result;
+});
+function more() {
+  if (!statsOpen.value && previewLimit.value < visibleIndices.value.length) previewLimit.value += previewStep;
+}
 const selectedAmount = computed(() => billMoney(selected.value.reduce((sum, index) =>
   sum + Math.round(rows.value[index].bookkeepingAmount * 100), 0) / 100));
 const batchOpen = ref(false);
@@ -106,8 +135,17 @@ const editorModal = ref<ModalRef | null>(null);
 const batchModal = ref<ModalRef | null>(null);
 const scrollTop = ref(0);
 let lastTop = 0;
-function trackScroll(event) { lastTop = event.detail.scrollTop; }
+function trackScroll(event) {
+  const top = Math.max(0, event.detail.scrollTop);
+  // 返回顶部工具栏时，按明细最小行高回收下方屏外行。保留两批缓冲，分组标题和换行只会增加高度。
+  if (top < lastTop && previewLimit.value > previewBatch) {
+    const keep = Math.floor(top / (spacing.controlMin * previewStep)) * previewStep + previewBatch;
+    if (keep < previewLimit.value) previewLimit.value = keep;
+  }
+  lastTop = top;
+}
 function returnToTop() {
+  previewLimit.value = previewBatch;
   scrollTop.value = lastTop;
   nextTick(() => { scrollTop.value = 0; });
 }
@@ -315,10 +353,14 @@ function openBatch() {
   batchOpen.value = true;
 }
 function batch() {
+  const updated = rows.value.slice();
   for (const index of selected.value) {
-    if (batchTypeId.value) rows.value[index].expenseTypeId = batchTypeId.value;
-    if (batchPayId.value) rows.value[index].payTypeId = batchPayId.value;
+    const item = { ...updated[index] };
+    if (batchTypeId.value) item.expenseTypeId = batchTypeId.value;
+    if (batchPayId.value) item.payTypeId = batchPayId.value;
+    updated[index] = item;
   }
+  rows.value = updated;
   importError.value = '';
   exitSelection();
 }
@@ -347,12 +389,14 @@ function saveRow() {
   }
   draftErrors.value = errors;
   if (Object.keys(errors).length) return;
-  rows.value[editIndex.value] = {
+  const updated = rows.value.slice();
+  updated[editIndex.value] = {
     ...draft.value,
     expenseTime,
     bookkeepingAmount: Number(draft.value.bookkeepingAmount),
     transactionAmount: Number(draft.value.transactionAmount),
   };
+  rows.value = updated;
   importError.value = '';
   editing.value = false;
 }
@@ -387,7 +431,7 @@ async function submit() {
 
 <template>
   <MobilePage :refreshing="pullRefreshing" :refresh-disabled="busy || choosingType || cancelOpen" :scroll-top="scrollTop"
-    @scroll="trackScroll" @refresh="initialize(true)">
+    @scroll="trackScroll" @reachbottom="more" @refresh="initialize(true)">
     <template #header>
       <PageHeader :title="multi ? '已选 ' + selected.length + ' 笔' : '账单导入'"
         :local-title="multi" :back="!multi" compact-actions
@@ -439,7 +483,8 @@ async function submit() {
               <MobileButton v-if="!multi" :label="issuesOnly ? '查看全部明细' : '清除分类筛选'" icon="ant-design:close-outlined" variant="ghost"
                 :disabled="busy" @click="showDetails('')" />
             </view>
-            <BillPreviewList :groups="groups" :selected="selected" :selecting="multi" :disabled="busy" @activate="activate" />
+            <BillPreviewList :groups="previewGroups" :recycle="previewLimit > previewBatch + previewStep"
+              :selecting="multi" :disabled="busy" @activate="activate" />
           </view>
         </view>
       </PageState>

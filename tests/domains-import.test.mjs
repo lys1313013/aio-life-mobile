@@ -4,7 +4,7 @@ import { transformSync } from 'esbuild'
 import * as XLSX from 'xlsx'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
-import { computed, nextTick, reactive, readonly, ref, watch, effectScope } from 'vue'
+import { computed, nextTick, reactive, readonly, ref, shallowRef, watch, effectScope } from 'vue'
 import { utils as codepage } from 'xlsx/dist/cpexcel.full.mjs'
 
 const require = createRequire(import.meta.url)
@@ -58,7 +58,7 @@ async function fixture(t, save) {
   const hooks = { show: [], hide: [], unload: [] }
   const fire = name => hooks[name].forEach(fn => fn())
   const env = {
-    computed, nextTick, readonly, ref, watch, session, codepage, ...parser,
+    computed, nextTick, readonly, ref, shallowRef, watch, session, codepage, ...parser,
     provide() {}, restoreSession() {}, getCurrentPages: () => pages,
     cachedMenuAccess: () => ({ ids: [], menus: [] }),
     lockedMenuPaths: () => access.expired ? ['/finance-management/import'] : [], isMenuUnlocked: () => false,
@@ -403,4 +403,16 @@ test('微信三项条件按列同时命中，跳过不可见类型，支持仅�
     ],
   })
   assert.deepEqual(transactions.map(row => row.expenseTypeId), ['1', '2', ctx.defaultExpTypeId, '2', '1', ctx.defaultExpTypeId])
+})
+
+test('手机账单退款按原交易号匹配首笔有效支出，保留重复行并累计多次退款', () => {
+  const csv = [
+    '交易时间,交易分类,交易对方,对方账号,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号,备注',
+    '2026-10-01 00:00:00,餐饮,模拟商户,fixture,退款,不计收支,3,余额,退款成功,123_A,fixture,',
+    '2026-10-01 00:00:00,餐饮,模拟商户,fixture,商品,支出,12,余额,交易成功,123,fixture,',
+    '2026-10-01 00:00:00,餐饮,模拟商户,fixture,商品,支出,20,余额,交易成功,123,fixture,',
+    '2026-10-01 00:00:00,餐饮,模拟商户,fixture,退款,不计收支,1.5,余额,退款成功,123_B,fixture,',
+  ].join('\n')
+  const { transactions } = parser.parseMobileCSV(csv, ctx)
+  assert.deepEqual(transactions.map(row => [row.bookkeepingAmount, row.successfulRefund]), [[7.5, 4.5], [20, 0]])
 })

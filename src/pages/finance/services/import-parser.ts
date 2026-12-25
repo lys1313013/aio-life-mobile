@@ -176,12 +176,19 @@ function applyMobileRefunds(
   refundRows: Transaction[],
   allRowsByOriginalId: Map<string, Transaction>,
 ): void {
+  // 与原先 find 一致，重复交易号只匹配首笔有效支出。
+  const expenses = new Map<string, Transaction>();
+  if (refundRows.length) {
+    for (const item of transactions) {
+      if (!expenses.has(item.transactionId)) expenses.set(item.transactionId, item);
+    }
+  }
   for (const refund of refundRows) {
     const originalId = (refund.transactionId.split('_')[0] || '').trim();
     const refundAmt = round2(refund.bookkeepingAmount);
     if (!originalId || refundAmt <= 0) continue;
 
-    const target = transactions.find((t) => t.transactionId === originalId);
+    const target = expenses.get(originalId);
     if (target) {
       // 部分退款：原交易仍计入支出，扣减退款金额
       target.successfulRefund = round2(target.successfulRefund + refundAmt);

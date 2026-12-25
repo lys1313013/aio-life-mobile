@@ -379,6 +379,8 @@ test('微信与支付宝导出步骤独立展开，微信压缩包提示解压�
   await button(dialog(page, '选择默认类型'), '交通出行').click();
   const value = type.getByText('交通出行', { exact: true });
   const color = await value.evaluate(el => getComputedStyle(el).color);
+  const workers = [];
+  page.on('worker', worker => workers.push(worker.url()));
   try {
     await select('模拟微信账单.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', workbook);
     await expect(choose).toHaveText('正在解析账单');
@@ -389,6 +391,7 @@ test('微信与支付宝导出步骤独立展开，微信压缩包提示解压�
     rules.release();
   }
   await expectSingleRefundPreview(page);
+  expect(workers.some(url => url.includes('wechat-excel.worker'))).toBe(true);
   await expectStaticProvider(page, '微信账单');
   await expect(page.getByText(/微信账单请先解压.*\.xlsx/)).toBeHidden();
   await page.screenshot({ path: testInfo.outputPath('wechat-preview.png') });
@@ -755,4 +758,68 @@ test('账单文件窄屏大额和长商户名不截断金额，加载失败重�
   await waitForMotion(page);
   expect(await stableBox(heading)).toEqual(before);
   expect(writes).toHaveLength(0);
+});
+
+test('长账单分批展示，同日合计和全选覆盖未滚到的行，追加后按原行号取消选择', async ({ page, apiMock }) => {
+  const writes = await openImport(page, apiMock);
+  const rows = Array.from({ length: 150 }, (_, i) =>
+    `2026-10-01 12:00:00,餐饮美食,模拟商户${i},fixture,模拟餐费,支出,2,余额,交易成功,fixture${i},order${i},`);
+  await selectBillFile(page, Buffer.from([billColumns, ...rows].join('\r\n')));
+  await expect(page.getByText('150 笔 · ¥300.00', { exact: true })).toBeVisible();
+  await expect(button(page, '编辑')).toHaveCount(120);
+  await button(page, '批量选择').click();
+  await button(page, '全选').click();
+  await expect(page.getByText('已选 150 笔', { exact: true })).toBeVisible();
+  await expect(page.getByText('已选金额 ¥300.00', { exact: true })).toBeVisible();
+  await page.locator('.mobile-page-scroll').hover();
+  await page.mouse.wheel(0, 30000);
+  await expect(button(page, '取消选择')).toHaveCount(150);
+  await button(page, '取消选择').filter({ hasText: '模拟商户149' }).click();
+  await expect(page.getByText('已选 149 笔', { exact: true })).toBeVisible();
+  await button(page, '批量编辑').click();
+  const batch = dialog(page, '批量编辑');
+  await chooseCategory(page, '批量支付方式', '微信');
+  await button(batch, '应用').click();
+  await expect(batch).toHaveCount(0);
+  await button(page, '确认导入').click();
+  await expect(button(page, '选择文件')).toBeEnabled();
+  expect(writes[0]).toHaveLength(150);
+  expect(writes[0].filter(row => row.payTypeId === '98')).toHaveLength(149);
+  expect(writes[0].find(row => row.transactionId === 'fixture149').payTypeId).toBe('99');
+});
+
+test('同日长账单回收屏外行后能回滚、编辑首尾明细并正确导入', async ({ page, apiMock }) => {
+  const writes = await openImport(page, apiMock);
+  const entries = Array.from({ length: 300 }, (_, i) =>
+    `2026-10-01 12:00:00,餐饮美食,商户${i},fixture,模拟餐费,支出,2,余额,交易成功,fixture${i},order${i},`);
+  await selectBillFile(page, Buffer.from([billColumns, ...entries].join('\r\n')));
+  const blocks = page.locator('.bill-block');
+  const first = page.getByText('商户0', { exact: true });
+  const last = page.getByText('商户299', { exact: true });
+  await expect(first).toBeVisible();
+  await page.locator('.mobile-page-scroll').hover();
+  for (const count of [3, 4, 5]) {
+    await page.mouse.wheel(0, 30000);
+    await expect(blocks).toHaveCount(count);
+  }
+  await page.mouse.wheel(0, 30000);
+  await expect(last).toBeInViewport();
+  await expect(first).toHaveCount(0);
+  const editor = dialog(page, '导入记录');
+  for (const [target, id] of [[last, 299], [first, 0]]) {
+    if (id === 0) {
+      await page.locator('.mobile-page-scroll').hover();
+      await page.mouse.wheel(0, -30000);
+      await expect(first).toBeInViewport();
+    }
+    await target.click();
+    await expect(editor).toContainText('交易号 fixture' + id);
+    await editor.getByRole('textbox', { name: '备注', exact: true }).fill('模拟备注' + id);
+    await button(editor, '保存预览').click();
+    await expect(editor).toHaveCount(0);
+  }
+  await button(page, '确认导入').click();
+  await expect(button(page, '选择文件')).toBeEnabled();
+  expect(writes[0]).toHaveLength(300);
+  for (const id of [0, 299]) expect(writes[0].find(row => row.transactionId === 'fixture' + id).remark).toBe('模拟备注' + id);
 });

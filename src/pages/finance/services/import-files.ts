@@ -5,7 +5,32 @@ import JSZip from 'jszip'
 import { utils as codepage } from 'xlsx/dist/cpexcel.full.mjs'
 // #endif
 import { parseCSV, parseMobileCSV, parseWechatExcel } from './import-parser.ts'
-import type { ParseContext } from './import-parser.ts'
+import type { ParseContext, ParseResult } from './import-parser.ts'
+
+async function readWechatExcel(buffer: ArrayBuffer, ctx: ParseContext): Promise<ParseResult> {
+  // #ifdef WEB
+  if (typeof Worker !== 'undefined') {
+    let worker: Worker | undefined
+    try {
+      worker = new Worker(new URL('./wechat-excel.worker.ts', import.meta.url), { type: 'module' })
+      const parser = worker
+      const response = await new Promise<{ result?: ParseResult; error?: string } | null>(resolve => {
+        parser.onmessage = event => resolve(event.data)
+        parser.onerror = parser.onmessageerror = () => resolve(null)
+        // 保留原缓冲区，以便不支持模块 Worker 的浏览器走本地解析。
+        parser.postMessage({ buffer, ctx })
+      })
+      if (response?.result) return response.result
+      if (response?.error != null) return Promise.reject(new Error(response.error))
+    } catch {
+      // Worker 被禁用或浏览器无法复制消息时仍能导入。
+    } finally {
+      worker?.terminate()
+    }
+  }
+  // #endif
+  return parseWechatExcel(buffer, ctx)
+}
 export async function decodeBill(buffer: ArrayBuffer): Promise<string> {
   // #ifdef WEB
   const utf = new TextDecoder('utf-8', {fatal:true})
@@ -18,7 +43,7 @@ export async function decodeBill(buffer: ArrayBuffer): Promise<string> {
   // #endif
 }
 export async function parseBillFile(name: string, buffer: ArrayBuffer, ctx: ParseContext) {
-  if(name.toLowerCase().endsWith('.xlsx')) return parseWechatExcel(buffer,ctx)
+  if(name.toLowerCase().endsWith('.xlsx')) return readWechatExcel(buffer,ctx)
   if(name.toLowerCase().endsWith('.zip')) {
     const zip = await JSZip.loadAsync(buffer).catch(error => {
       if (/encrypted/i.test(error.message)) throw new Error('ZIP 已加密，请解压后选支付宝 .csv 或微信 .xlsx')
