@@ -61,7 +61,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
         const details = page.getByRole('region', { name: label + '明细', exact: true });
         await expect(details).toContainText('暂无' + label + '记录');
         await page.screenshot({ path: info.outputPath(kind + '-details.png') });
-        await page.locator('.navigation-row').getByRole('button', { name: '返回', exact: true }).click();
+        await page.getByRole('button', { name: '返回', exact: true }).click();
         await expect(page).toHaveURL(/pages\/home\/index/);
         await expect(card.getByRole('button', { name: label + '：月', exact: true })).toHaveAttribute('aria-pressed', 'true');
       }

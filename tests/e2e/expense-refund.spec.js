@@ -237,8 +237,12 @@ test('支出第二页反复取消、返回和保存保留原位，不重复查�
   await page.goto('/#/pages/finance/expense');
   const entries = page.locator('.ledger-body');
   await expect(entries).toHaveCount(50);
-  await page.mouse.move(180, 580);
-  await page.mouse.wheel(0, 100000);
+  async function scrollToBottom(row) {
+    await row.hover();
+    await page.mouse.wheel(0, 100000);
+    await expect(row).not.toBeInViewport();
+  }
+  await scrollToBottom(entries.first());
   await expect(entries).toHaveCount(100);
   const entry = entries.nth(68);
   await entry.scrollIntoViewIfNeeded();
@@ -259,8 +263,7 @@ test('支出第二页反复取消、返回和保存保留原位，不重复查�
     expect(stats).toBe(1);
   }
   expect(writes).toHaveLength(1);
-  await page.mouse.move(180, 580);
-  await page.mouse.wheel(0, 100000);
+  await scrollToBottom(entry);
   await expect(entries).toHaveCount(105);
   expect(pages).toEqual([1, 2, 3]);
 

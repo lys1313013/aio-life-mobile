@@ -44,12 +44,18 @@ test('设备删除只在编辑页内出现，确认失败可重试，成功后�
   await confirmation.getByRole('button', { name: '确定', exact: true }).click();
   await expect(confirmation.getByRole('alert')).toHaveText('模拟删除失败');
   await expect(editor).toBeVisible();
-  await confirmation.getByRole('button', { name: '确定', exact: true }).click();
-  await expect(editor.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
-  await expect(editor.locator('.form-actions-primary:not([role=dialog] *)').getByRole('button', { name: '取消', exact: true })).toBeDisabled();
-  await expect(remove).toHaveAttribute('aria-busy', 'true');
-  await expect(remove).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-  release();
+  const save = page.getByRole('button', { name: '保存', exact: true });
+  const formActions = editor.locator('.form-actions-primary').filter({ has: save });
+  try {
+    await confirmation.getByRole('button', { name: '确定', exact: true }).click();
+    await expect(save).toBeDisabled();
+    await expect(formActions.getByRole('button', { name: '取消', exact: true })).toBeDisabled();
+    await expect(confirmation.getByRole('button', { name: '取消', exact: true })).toBeDisabled();
+    await expect(remove).toHaveAttribute('aria-busy', 'true');
+    await expect(remove).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  } finally {
+    release();
+  }
   await expect(editor).toHaveCount(0);
   await expect(page.locator('.device-page-active').getByText('模拟设备', { exact: true })).toHaveCount(0);
   expect(calls).toBe(2);

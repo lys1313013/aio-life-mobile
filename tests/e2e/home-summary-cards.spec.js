@@ -267,7 +267,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) for
   await expect(page).toHaveURL(/pages\/finance\/calendar-details\?/);
   await expect(dialog).toContainText('明细20'); await expect(dialog).toContainText('模拟分类');
   await expect(page.getByRole('dialog', { name: title + '明细' })).toHaveCount(0);
-  const back = page.locator('.navigation-row').getByRole('button', { name: '返回', exact: true });
+  const back = page.getByRole('button', { name: '返回', exact: true });
   await expect(back).toBeInViewport();
   expect(await dialog.evaluate(el => el.scrollWidth > el.clientWidth + 1)).toBe(false);
   const picker = dialog.locator('uni-picker[aria-label="明细排序"]');
