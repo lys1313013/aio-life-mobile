@@ -50,12 +50,10 @@ const ghostStyle=computed(()=>{
 })
 function placement(p:Piece) {
   const moving=state.moving===p.item.id
-  const on=editor.selected===p.item.id || state.over===p.item.id
   const layout=p[editor.key]
   return {
     ...pieceStyle(layout),zIndex:moving?10000:layout.z,
     opacity:moving && state.away?.22:1,
-    borderColor:on?ink.value:'transparent',
   }
 }
 let source:ReturnType<typeof takeRecordEditorSource>=null
@@ -192,7 +190,8 @@ onUnload(reset)
               <button v-for="p in editor.pieces" :key="p.item.id" class="piece" role="button" hover-class="none"
                 :aria-label="p.item.name" :aria-pressed="editor.selected===p.item.id" :style="placement(p)"
                 @touchstart.stop="input.start($event,p.item.id)" @mousedown.stop="input.mouse($event,p.item.id)" @click.stop="input.tap(p.item.id)">
-                <OutfitPhoto :item="p.item" :layout="p[editor.key]" :compact="p[editor.key].w<20" />
+                <OutfitPhoto :item="p.item" :layout="p[editor.key]" :compact="p[editor.key].w<20"
+                  :highlighted="editor.selected===p.item.id || state.over===p.item.id" />
               </button>
             </template>
           </view>
@@ -333,7 +332,7 @@ onUnload(reset)
   overflow:hidden; }
 }
 .slot { border-width:$space-hairline; border-style:dashed; border-radius:10px; gap:$space-detail; }
-.piece { border-width:$space-micro; border-style:solid; border-radius:10px; }
+.piece { border-radius:0; }
 .floating-photo { position:fixed; pointer-events:none; z-index:999; border-radius:10px; overflow:hidden; }
 .selected-name { @include o.note; flex:1; }
 .selection { @include o.line; gap:$space-inline; }

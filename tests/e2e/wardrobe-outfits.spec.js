@@ -355,6 +355,46 @@ test('搭配从衣橱进入，两种排版、场景、失败重试、编辑和�
 
 test.describe('触屏操作', () => {
   test.use({ hasTouch: true })
+  test('搭配选中框贴合照片，排除横竖布局的留白', async ({ page, apiMock }) => {
+    const state = await setup(page, apiMock, 390, 844, 'light')
+    const look = seed()
+    look.displayMode = 'FLAT'
+    look.items = [
+      { x: 26, y: 42, w: 30, h: 65, r: 2 },
+      { x: 72, y: 70, w: 48, h: 20, r: -3 },
+    ].map((layout, i) => ({
+      item: rows[i + 1],
+      wearLayout: look.items[0].wearLayout,
+      flatLayout: { ...layout, z: i + 1, manual: true, frame: null },
+    }))
+    state.looks = [look]
+    await button(page, '搭配').tap()
+    await button(page, '打开搭配周末').tap()
+    const board = page.locator('#outfit-board')
+    for (const [i, axis] of [[1, 'height'], [2, 'width']]) {
+      const piece = button(board, rows[i].name)
+      const clip = piece.locator('.outfit-clip')
+      await expect.poll(async () => (await piece.boundingBox())?.[axis] - (await clip.boundingBox())?.[axis]).toBeGreaterThan(20)
+      const before = await stableBox(clip)
+      await piece.tap()
+      const highlight = piece.locator('.outfit-highlight')
+      await expect(board.locator('.outfit-highlight')).toHaveCount(1)
+      await expect(piece).toHaveCSS('border-width', '0px')
+      await expect(highlight).toHaveCSS('border-width', spacing.micro + 'px')
+      await expect(highlight).toHaveCSS('border-style', 'solid')
+      expect(await stableBox(highlight)).toEqual(before)
+      await shoot(page, 'selected-' + axis)
+      await button(page, '放大').tap()
+      await button(page, '旋转').tap()
+      const after = await stableBox(clip)
+      expect(after).not.toEqual(before)
+      expect(await stableBox(highlight)).toEqual(after)
+    }
+    await button(board, rows[2].name).tap()
+    await expect(board.locator('.outfit-highlight')).toHaveCount(0)
+    expect(state.errors).toEqual([])
+  })
+
   test('自由平铺按照片比例裁圆角，双指原地旋转可撤销并保存', async ({ page, apiMock }) => {
     const state = await setup(page, apiMock)
     await studio(page)

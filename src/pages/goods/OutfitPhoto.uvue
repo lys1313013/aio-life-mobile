@@ -6,9 +6,9 @@ import ImagePlaceholder from '../../components/ImagePlaceholder.uvue'
 import { useImageSource } from '../../services/use-image-source.ts'
 import { isDark } from '../../services/theme.ts'
 import { categoryArt } from './services/wardrobe/category-art.ts'
-import { muted, soft } from './services/wardrobe/outfit/palette.ts'
+import { ink, muted, soft } from './services/wardrobe/outfit/palette.ts'
 
-const props = defineProps<{ item: Garment; layout?: Layout; frame?: Frame; compact?: boolean }>()
+const props = defineProps<{ item: Garment; layout?: Layout; frame?: Frame; compact?: boolean; highlighted?: boolean }>()
 const ratio = ref(0)
 const { source, failed, loading, imageLoad, imageError } = useImageSource(
   () => ({ fileId: props.item.fileId || '' }),
@@ -19,7 +19,7 @@ function loaded(event: any) {
   if (width > 0 && height > 0) ratio.value = width / height
   imageLoad()
 }
-// 圆角贴合等比缩放后照片与取景框的交集，排除横图或竖图的留白。
+// 圆角和选中框共用照片与取景框的交集，排除等比缩放后的留白。
 function visibleAxis(size: number, offset: number) {
   const start = 0.5 + offset - size / 2
   const edge = Math.max(0, start)
@@ -54,17 +54,22 @@ const icon = computed(() => categoryArt({ name: props.item.categoryName || '上�
       <AppIcon :name="icon" :size="compact ? 16 : 24" :color="muted" />
       <text v-if="!compact" class="outfit-caption" :style="{color: muted}" :max-lines="1">{{ item.name }}</text>
     </view>
+    <view v-if="highlighted" class="outfit-highlight" aria-hidden="true"
+      :style="{ ...(source && !failed && !loading ? photo.clip : {}), borderColor: ink }" />
   </view>
 </template>
 <style scoped lang="scss">
 @use './outfit' as o;
+@use '../../styles/spacing-tokens' as *;
 .outfit-photo {
   @include o.full;
   overflow: hidden;
   border-radius: 8px;
   pointer-events: none;
 }
-.outfit-clip { position: absolute; overflow: hidden; border-radius: 8px; }
+.outfit-clip { position: absolute; overflow: hidden; }
+.outfit-clip, .outfit-highlight { border-radius: 8px; }
+.outfit-highlight { @include o.full; box-sizing: border-box; border-width: $space-micro; border-style: solid; }
 .outfit-picture { position: absolute; }
 .outfit-fallback { @include o.full; align-items: center; justify-content: center; }
 .outfit-caption { @include o.note; max-width: 96%; }
