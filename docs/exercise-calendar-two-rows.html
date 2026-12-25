@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>运动日历 · 同日多项运动</title>
+<style>
+/* 独立预览。尺寸、字阶和主题对应 src/styles、src/theme.json 与 ExerciseCalendar.uvue。 */
+:root {
+  --family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --micro: 2px;
+  --tight: 3px;
+  --detail: 4px;
+  --fieldLabel: 6px;
+  --inline: 8px;
+  --card: 12px;
+  --modal: 16px;
+  --overlayBlock: 24px;
+  --controlMin: 44px;
+  --compactRowMin: 32px;
+  --floatingActionSize: 56px;
+  --bold: 600;
+  --badge-compact: 400 10px/16px var(--family);
+  --badge-strong: 500 11px/16px var(--family);
+  --caption: 400 12px/18px var(--family);
+  --caption-strong: 500 12px/18px var(--family);
+  --label: 400 13px/20px var(--family);
+  --label-strong: 500 13px/20px var(--family);
+  --body: 400 14px/22px var(--family);
+  --card-title: 500 15px/24px var(--family);
+  --title: 500 16px/24px var(--family);
+  --timeline-small: 500 10px/12px var(--family);
+  --timeline: 500 12px/16px var(--family);
+  --page: #f0f2f5;
+  --card-color: #ffffff;
+  --ink: #27272a;
+  --secondary: #626e82;
+  --accent: #2563eb;
+  --arrow: #565e6c;
+}
+.dark {
+  color-scheme:dark;
+  --page: #111215;
+  --card-color: #1c1e22;
+  --ink: #eeeeef;
+  --secondary: #a0a6b1;
+  --accent: #7aa7ff;
+  --arrow: #c6ced8;
+}
+* { box-sizing:border-box }
+[hidden] { display:none !important }
+body { margin:0; background:var(--page); color:var(--ink); font:var(--body); -webkit-font-smoothing:antialiased }
+button { cursor:pointer; border:0; color:inherit; background:transparent; min-width:var(--controlMin); min-height:var(--controlMin); padding:0; font:inherit; -webkit-tap-highlight-color:transparent; touch-action:manipulation }
+button:disabled { cursor:default }
+button:focus-visible,a:focus-visible { outline:1px solid var(--accent); outline-offset:-1px; border-radius:9px }
+p,h1,h2,h3 { margin:0 }
+svg { display:block; flex:none }
+.frame { max-width:424px; padding:var(--card); margin:auto }
+.tools,.footer,.calendar-nav,.close,.detail-heading,.record { display:flex; align-items:center }
+.footer { color:var(--secondary); font:var(--caption) }
+.footer { gap:var(--modal); justify-content:center; flex-wrap:wrap; margin-top:var(--inline) }
+.footer button { display:inline-flex; align-items:center; color:inherit; min-height:var(--controlMin); text-underline-offset:var(--tight) }
+.footnote { margin-top:var(--card); color:var(--secondary); font:var(--caption); text-align:center }
+.calendar { padding:var(--card); border-radius:14px; background:var(--card-color); user-select:none; touch-action:pan-y pinch-zoom }
+.calendar h1 { font:var(--card-title) }
+.tools { justify-content:space-between; margin:var(--inline) 0; text-align:center }
+.calendar-nav,.close { justify-content:center; color:var(--arrow) }
+.calendar-nav:disabled { opacity:.45 }
+.next { transform:rotate(180deg) }
+.month,.detail-title { font:var(--title) }
+.count,.week,.summary { font:var(--caption); color:var(--secondary) }
+.week,.dates { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); text-align:center }
+.dates { height:calc(6 * (var(--controlMin) + var(--detail))); grid-auto-rows:1fr }
+.day { display:grid; place-items:center; font:var(--caption-strong); font-variant-numeric:tabular-nums }
+.day:disabled { color:var(--secondary) }
+.cell { display:flex; flex-direction:column; align-items:center; height:var(--controlMin); width:calc(var(--controlMin) - var(--detail)); padding-top:var(--tight); border:1px solid transparent; border-radius:9px }
+.day[aria-current="date"] .cell,.day[aria-expanded="true"] .cell { border-color:var(--accent) }
+.cell.multiple { width:var(--controlMin); height:calc(var(--controlMin) + var(--detail)); padding-top:var(--detail) }
+.multiple .number { font:var(--timeline) }
+.line { display:flex; align-items:center; justify-content:center; gap:var(--micro) }
+.pictogram { width:16px; height:16px; color:var(--sport) }
+.dark .pictogram { color:color-mix(in srgb, var(--sport), white 27%) }
+.compact { gap:0; height:13px }
+.compact .pictogram { width:13px; height:13px }
+.extra { width:13px; text-align:center; color:var(--secondary); font:var(--timeline-small) }
+dialog { width:min(336px,calc(100% - 2 * var(--modal))); max-height:85vh; padding:var(--modal); border-radius:14px; border:0; color:inherit; background:var(--card-color) }
+dialog::backdrop { background:rgba(0,0,0,.35) }
+.detail-heading { justify-content:space-between; margin-bottom:var(--inline) }
+.record { min-height:var(--controlMin); gap:var(--inline) }
+.value { font:var(--label-strong); margin-left:auto }
+.empty { text-align:center; font:var(--caption); color:var(--secondary); padding:var(--card) }
+@media(max-width:355px) {
+  .calendar { padding-inline:max(var(--micro),calc((100vw - 7 * var(--controlMin) - 2 * var(--card)) / 2)) }
+  .calendar h1 { padding-left:var(--inline) }
+}
+@media(max-width:335px) {
+  .frame { padding-inline:var(--detail) }
+}
+</style>
+</head>
+<body>
+<svg style="position:absolute;width:0;height:0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <symbol id="push-up" viewBox="0 0 64 64"><g xmlns="http://www.w3.org/2000/svg" fill="currentColor"><circle cx="53" cy="16" r="5.5" />
+  <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke-width="8" d="m43 24-17 9" />
+    <path stroke-width="6" d="m26 33-17 9-3 8" />
+    <path stroke-width="5.5" d="M43 25v25" />
+    <path stroke-width="3.5" d="M42 50h4" />
+    <path stroke-width="2" opacity=".25" d="M4 55h56" />
+  </g></g></symbol>
+    <symbol id="pull-up" viewBox="0 0 64 64"><g xmlns="http://www.w3.org/2000/svg" fill="currentColor"><path d="M9 7h46" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+  <circle cx="32" cy="13.5" r="4.7"/>
+  <path d="M32 20h-4q-1.8 0-3.5-.7l-4.9-2q-.8-.3-.8-1.4V7a1.8 1.8 0 0 0-3.6 0v10.6q0 2.4 2.2 3.3l5.7 2.3q1.9.8 2.1 2.8L26.7 33.5V58a2.3 2.3 0 0 0 4.6 0V35h1.4v23a2.3 2.3 0 0 0 4.6 0V33.5L38.8 26q.2-2 2.1-2.8l5.7-2.3q2.2-.9 2.2-3.3V7a1.8 1.8 0 0 0-3.6 0v8.9q0 1.1-.8 1.4l-4.9 2q-1.7.7-3.5.7Z"/></g></symbol>
+    <symbol id="uphill-walk" viewBox="0 0 64 64"><g xmlns="http://www.w3.org/2000/svg" fill="currentColor"><path d="M28 14.5 29 11.5A5.6 5.6 0 1 1 33.5 13.5L33 16
+    40 20.5 47 13.5A3 3 0 0 1 51.2 17.7L42 26.5Q40.5 28 38.5 26.5L32 22
+    29 29H34.5Q38 29 38 32.5V41L39.5 41.8Q42 42.5 42 45H32V35L25 36
+    20 46 12.5 54 15 55Q17 55.5 17 58H7Q4 57 6 54L14 43 18.5 32
+    23 21.5 18 23 13.5 32A2.5 2.5 0 0 1 9 30L13.5 19.5Q14 18 15.5 17.7L25 15Q26 14.5 28 14.5Z"/>
+  <path d="M4 60H24V47H46V34H60" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></g></symbol>
+    <symbol id="run" viewBox="0 0 24 24"><path fill="currentColor" d="M13.5 5.5c1.09 0 2-.92 2-2a2 2 0 0 0-2-2c-1.11 0-2 .88-2 2c0 1.08.89 2 2 2M9.89 19.38l1-4.38L13 17v6h2v-7.5l-2.11-2l.61-3A7.3 7.3 0 0 0 19 13v-2c-1.91 0-3.5-1-4.31-2.42l-1-1.58c-.4-.62-1-1-1.69-1c-.31 0-.5.08-.81.08L6 8.28V13h2V9.58l1.79-.7L8.19 17l-4.9-1l-.4 2z"/></symbol>
+    <symbol id="table-tennis" viewBox="0 0 24 24"><path fill="currentColor" d="M18.5 14c1.4 0 2.5 1.1 2.5 2.5S19.9 19 18.5 19S16 17.9 16 16.5s1.1-2.5 2.5-2.5M7 15s1 1 1 2v3.5c0 .8.7 1.5 1.5 1.5s1.5-.7 1.5-1.5V17c0-1 1-2 1-2zm1-1h3s5 0 5-5s-4-7-6.5-7S3 4 3 9s5 5 5 5"/></symbol>
+    <symbol id="jump-rope" viewBox="0 0 24 24"><path fill="currentColor" d="M21 4.5v6c0 .7-.5 1.4-1.2 1.5v5.3c0 1.3-.8 3.8-3.8 3.8h-1.5c.4-.4.8-.9 1-1.5h.5c2.1 0 2.2-1.9 2.2-2.2V12c-.7-.1-1.2-.7-1.2-1.5v-6c0-.8.7-1.5 1.5-1.5h1c.8 0 1.5.7 1.5 1.5m-6.2 13.7c0 1.5-1.2 2.8-2.8 2.8H8c-3 0-3.8-2.5-3.8-3.8V12c-.7-.1-1.2-.8-1.2-1.5v-6C3 3.7 3.7 3 4.5 3h1C6.3 3 7 3.7 7 4.5v6c0 .7-.5 1.4-1.2 1.5v5.3c0 .4.1 2.2 2.2 2.2h1.6q-.3-.6-.3-1.2v-10c0-1.5 1.2-2.8 2.8-2.8s2.7 1.2 2.7 2.8m-1.6-.1c0-.6-.5-1.2-1.2-1.2s-1.2.6-1.2 1.2v10c0 .7.6 1.2 1.2 1.2s1.2-.6 1.2-1.2z"/></symbol>
+    <symbol id="sit-up" viewBox="0 0 64 64"><g xmlns="http://www.w3.org/2000/svg" fill="currentColor"><circle cx="12" cy="18" r="6"/>
+<path d="M10 26c-5 7 2 21 15 25 4 1 7-1 10-5l10-14 8 17h7v5H50c-2 0-3-1-4-3l-7-13-8 14c-2 3-6 4-10 2C9 49 4 39 6 30Z"/>
+<path d="M12 29 37 24l7-3" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></g></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M16 3 5 12l11 9" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="M4 4l16 16M20 4 4 20" stroke="currentColor" stroke-width="1.6" fill="none"/></symbol>
+  </defs>
+</svg>
+<main class="frame">
+  <section class="calendar" aria-label="运动日历"></section>
+  <p class="footnote">模拟数据 · 点击日期查看全部运动</p>
+  <footer class="footer">
+    <button id="theme">深色预览</button>
+    <button id="density">试试每天多项</button>
+    <button id="reset">回到本月</button>
+  </footer>
+</main>
+<dialog aria-labelledby="date-title" aria-describedby="total">
+  <div class="detail-heading">
+    <div><h2 class="detail-title" id="date-title"></h2><p class="summary" id="total"></p></div>
+    <button class="close" aria-label="关闭运动明细"><svg width="18" height="18" aria-hidden="true"><use href="#close"/></svg></button>
+  </div>
+  <div id="details"></div>
+</dialog>
+<script>
+// 全部为模拟记录。沿用截图中 2026 年 12 月的 16 个运动日及项目图标目录。
+const sports = {
+  p:['俯卧撑','push-up','#1677ff','次',30],
+  u:['引体向上','pull-up','#4141f0','次',12],
+  s:['仰卧起坐','sit-up','#1680ff','次',20],
+  h:['爬坡','uphill-walk','#8a4bfa','分钟',15],
+  t:['乒乓球','table-tennis','#1890ff','分钟',45],
+  r:['跑步','run','#7cb305','公里',5],
+  j:['跳绳','jump-rope','#13a88e','次',100]
+}
+const samples = {
+  10:{1:'r',3:'sj',5:'t',8:'hr',10:'p',13:'u',15:'tr',17:'rp',18:'ups',22:'r',24:'us',26:'t',29:'jrpt'},
+  11:{2:'r',4:'p',6:'ru',7:'h',8:'t',10:'rp',12:'s',14:'j',15:'u',17:'t',18:'ur',20:'p',21:'tujpr',22:'s',23:'r',25:'t',27:'uhrp',29:'js',30:'p'},
+  12:{2:'p',5:'ur',6:'s',7:'h',8:'u',9:'tp',10:'s',12:'r',14:'t',15:'tu',16:'tpr',17:'phuj',18:'thrus',20:'srujpt',21:'pu',23:'tusrphj'}
+}
+const week = '一二三四五六日'
+const $ = selector=>document.querySelector(selector)
+const dialog = $('dialog')
+let month=12, dense=false, selected=null
+function typesOn(day) {
+  if(month===12 && day>24) return []
+  if(!dense) return [...(samples[month][day] || '')]
+  const ids=Object.keys(sports)
+  return Array.from({length:2+(day-1)%6},(_,i)=>ids[(day+i)%ids.length])
+}
+function glyph(id) {
+  const [,name,color]=sports[id]
+  return `<svg class="pictogram" style="--sport:${color}" aria-hidden="true"><use href="#${name}"/></svg>`
+}
+function tile(day,ids) {
+  const number = `<span class="number">${day}</span>`
+  if(!ids.length) return number
+  const visible = ids.slice(0,5)
+  const extra = ids.length - visible.length
+  const split = ids.length === 4 ? 2 : 3
+  const first = visible.slice(0,split).map(glyph).join('')
+  const second = visible.slice(split).map(glyph).join('')
+  const more = extra ? `<span class="extra">+${extra}</span>` : ''
+  const row = ids.length < 3 ? 'line' : 'line compact'
+  return number + `<span class="${row}">${first}</span>`
+    + (second ? `<span class="line compact">${second}${more}</span>` : '')
+}
+function arrow(step) {
+  const prev=step<0
+  return `<button class="calendar-nav" data-step="${step}" aria-label="${prev?'上':'下'}个月" ${samples[month+step]?'':'disabled'}>
+    <svg class="${prev?'prev':'next'}" width="18" height="18" aria-hidden="true"><use href="#arrow"/></svg></button>`
+}
+function render() {
+  const start=(new Date(2026,month-1,1).getDay()+6)%7
+  const count=new Date(2026,month,0).getDate()
+  const contents=Array.from({length:count},(_,i)=>typesOn(i+1))
+  const days=contents.filter(ids=>ids.length).length
+  const dates=contents.map((ids,i)=>{
+    const day=i+1
+    const future=month===12 && day>24
+    const label=future?'未来日期':ids.length?ids.map(id=>sports[id][0]).join('、'):'无运动记录'
+    return `<button class="day" data-day="${day}" aria-haspopup="dialog" aria-expanded="false"
+      aria-label="${month}月${day}日，${label}" ${future?'disabled':''} ${month===12&&day===24?'aria-current="date"':''}
+      ${i===0?`style="grid-column-start:${start+1}"`:''}>
+      <span class="cell${ids.length>3?' multiple':''}">${tile(day,ids)}</span></button>`
+  }).join('')
+  $('.calendar').innerHTML=`<h1>运动日历</h1>
+      <div class="tools">${arrow(-1)}
+        <div aria-live="polite"><p class="month">2026年${month}月</p><p class="count">运动 ${days} 天</p></div>
+        ${arrow(1)}
+      </div>
+      <div class="week" aria-hidden="true">${[...week].map(name=>'<span>'+name+'</span>').join('')}</div>
+      <div class="dates">${dates}</div>`
+  $('#reset').hidden=month===12
+}
+function openDay(button) {
+  const day=Number(button.dataset.day)
+  const ids=typesOn(day)
+  selected=button
+  selected.setAttribute('aria-expanded','true')
+  $('#date-title').textContent=month+'月'+day+'日 · 周'+week[(new Date(2026,month-1,day).getDay()+6)%7]
+  $('#total').textContent=ids.length?ids.length+' 种运动':''
+  $('#details').innerHTML=ids.length?ids.map(id=>{
+    const [name,,,unit,value]=sports[id]
+    return `<div class="record">${glyph(id)}<span>${name}</span><span class="value">${value} ${unit}</span></div>`
+  }).join(''):'<p class="empty">当天没有运动记录</p>'
+  dialog.showModal()
+}
+$('.close').onclick=()=>dialog.close()
+dialog.onclick=event=>{
+  const box=dialog.getBoundingClientRect()
+  if(event.clientX<box.left || event.clientX>box.right || event.clientY<box.top || event.clientY>box.bottom) dialog.close()
+}
+dialog.onclose=()=>{
+  selected?.setAttribute('aria-expanded','false')
+  selected=null
+}
+function changeMonth(delta) {
+  if(!samples[month+delta]) return
+  month+=delta
+  render()
+}
+$('.calendar').onclick=event=>{
+  const button=event.target.closest('button')
+  if(!button || button.disabled) return
+  if(button.dataset.day) return openDay(button)
+  const step=Number(button.dataset.step)
+  changeMonth(step)
+  if(event.detail===0){
+    const section=$('.calendar')
+    const target=section.querySelector('[data-step="'+step+'"]:enabled') || section.querySelector('.calendar-nav:enabled')
+    target?.focus({preventScroll:true})
+  }
+}
+let swipe=null
+$('.calendar').addEventListener('touchstart',event=>{
+  swipe=event.touches.length===1 && event.target.closest('.dates')?event.touches[0]:null
+},{passive:true})
+$('.calendar').addEventListener('touchend',event=>{
+  if(!swipe) return
+  const end=event.changedTouches[0]
+  const dx=end.clientX-swipe.clientX,dy=end.clientY-swipe.clientY
+  swipe=null
+  if(Math.abs(dx)>48 && Math.abs(dx)>Math.abs(dy)*1.5) {
+    if(event.cancelable) event.preventDefault()
+    changeMonth(dx<0?1:-1)
+  }
+},{passive:false})
+$('.calendar').addEventListener('touchcancel',()=>swipe=null)
+$('#density').onclick=()=>{
+  dense=!dense
+  $('#density').textContent=dense?'恢复示例':'试试每天多项'
+  render()
+}
+$('#theme').onclick=()=>{
+  const dark=document.documentElement.classList.toggle('dark')
+  $('#theme').textContent=dark?'浅色预览':'深色预览'
+}
+$('#reset').onclick=()=>changeMonth(12-month)
+render()
+</script>
+<!-- Material Design Icons by Pictogrammers (https://github.com/Templarian/MaterialDesign)
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Portions Copyright (c) Microsoft Corporation.
+   Portions Copyright 2017 Google Inc.
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+-->
+</body>
+</html>

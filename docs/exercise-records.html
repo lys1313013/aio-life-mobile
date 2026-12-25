@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>运动记录 · 卡片明细</title>
+<style>
+/* 离线原型。间距、排版、主题取自 src/styles/{spacing,typography}.json 和 src/theme.json。 */
+:root {
+  --family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --micro: 2px;
+  --tight: 3px;
+  --detail: 4px;
+  --fieldLabel: 6px;
+  --inline: 8px;
+  --page: 12px;
+  --card: 12px;
+  --modal: 16px;
+  --overlayBlock: 24px;
+  --controlMin: 44px;
+  --compactRowMin: 32px;
+  --hairline: 1px;
+  --caption: 400 12px/18px var(--family);
+  --label: 400 13px/20px var(--family);
+  --label-strong: 500 13px/20px var(--family);
+  --body: 400 14px/22px var(--family);
+  --body-strong: 500 14px/22px var(--family);
+  --card-title: 500 15px/24px var(--family);
+  --title: 500 16px/24px var(--family);
+  --heading: 500 20px/28px var(--family);
+  --metric: 500 24px/32px var(--family);
+  --hero: 500 28px/40px var(--family);
+  --brand: 500 18px/24px var(--family);
+  --strong: 600;
+  --backgroundColor: #f0f2f5;
+  --surfaceColor: #ffffff;
+  --navigationColor: #242428;
+  --secondaryTextColor: #626e82;
+  --navigationIconColor: #565e6c;
+  --accentColor: #2563eb;
+  --pull: #5852da;
+  --wheel: #1373cf;
+  --push: #00816c;
+  --shadow: 0 2px 5px #20345405, 0 8px 30px #20345404;
+  color-scheme: light;
+}
+:root.dark {
+  --backgroundColor: #111215;
+  --surfaceColor: #1c1e22;
+  --navigationColor: #eeeeef;
+  --secondaryTextColor: #a0a6b1;
+  --navigationIconColor: #c6ced8;
+  --accentColor: #7aa7ff;
+  --pull: #afa6ff;
+  --wheel: #6bbaff;
+  --push: #5ed8ba;
+  --shadow: none;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; scrollbar-width: none }
+::-webkit-scrollbar { display: none }
+body {
+  margin: 0; color: var(--navigationColor); background: var(--backgroundColor);
+  font: var(--body); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
+  --line: color-mix(in srgb, var(--navigationColor) 8%, transparent);
+  --track: color-mix(in srgb, var(--navigationColor) 6%, transparent);
+}
+h1,h2,h3,p { margin: 0 }
+button,input,textarea {
+  font: inherit; color: inherit; padding: 0; border: 0; background: none;
+  -webkit-tap-highlight-color: transparent; border-radius: 12px;
+}
+button {
+  cursor: pointer; min-width: var(--controlMin); min-height: var(--controlMin);
+  display: inline-flex; align-items: center; justify-content: center; touch-action: manipulation;
+}
+button:focus-visible,input:focus-visible,textarea:focus-visible { outline: 2px solid var(--accentColor); outline-offset: -2px }
+button:disabled { cursor: default; color: var(--secondaryTextColor) }
+svg { display: block; width: 20px; height: 20px; flex: none }
+[hidden] { display: none !important }
+main { max-width: 1248px; margin: auto; padding: calc(2 * var(--overlayBlock)) var(--overlayBlock) }
+header,.brand,.tools,.switch,.scheme-head,h2,h3,.summary,.sets,.amount,.tile-value,.stepper,.actions {
+  display: flex; align-items: center;
+}
+header,.scheme-head,.stepper { justify-content: space-between }
+header { margin-bottom: var(--overlayBlock); gap: var(--inline) }
+.brand { gap: var(--card) }
+.mark { width: 36px; height: 36px; color: var(--accentColor) }
+h1 { font: var(--hero); font-weight: var(--strong) }
+.tools { gap: var(--inline) }
+.switch { background: var(--track); padding: var(--tight); border-radius: 14px }
+.switch button { color: var(--secondaryTextColor); padding: 0 var(--modal); font: var(--label-strong) }
+.switch [aria-pressed=true] {
+  background: var(--surfaceColor); color: var(--navigationColor);
+  box-shadow: 0 1px 4px #16283e0c; font-weight: var(--strong)
+}
+.round { background: var(--surfaceColor); color: var(--navigationIconColor); border-radius: 50% }
+.dark .switch { background: var(--surfaceColor) }
+.dark .switch [aria-pressed=true] { background: color-mix(in srgb,var(--navigationColor) 14%,var(--surfaceColor)) }
+#layouts { max-width: 440px; margin: 0 auto var(--modal) }
+#layouts button { flex: 1; gap: var(--fieldLabel); padding: 0 var(--detail) }
+#layouts b { color: var(--accentColor) }
+.grid { display: grid; gap: var(--overlayBlock); grid-template-columns: repeat(3,minmax(0,1fr)) }
+.focused { max-width: 440px; margin: auto; grid-template-columns: minmax(0,1fr) }
+.scheme-head { padding-left: var(--detail); margin-bottom: var(--inline) }
+h2 { font: var(--brand); font-weight: var(--strong); gap: var(--inline) }
+.letter { color: var(--accentColor); font: var(--brand); font-weight: var(--strong) }
+.zoom { color: var(--secondaryTextColor) }
+.zoom svg { width: 17px; height: 17px }
+.day {
+  padding: var(--modal); background: var(--surfaceColor); border-radius: 20px;
+  box-shadow: var(--shadow); container-type: inline-size;
+}
+.day + .day { margin-top: var(--modal) }
+h3 { gap: var(--inline); font: var(--card-title); font-weight: var(--strong); margin-bottom: var(--inline) }
+.week { font: var(--label); color: var(--secondaryTextColor) }
+.sport {
+  --tint: color-mix(in srgb,var(--color) 10%,var(--surfaceColor));
+  --soft: color-mix(in srgb,var(--color) 8%,var(--surfaceColor));
+}
+.pull { --color: var(--pull) }
+.wheel { --color: var(--wheel) }
+.push { --color: var(--push) }
+.list .sport + .sport { border-top: var(--hairline) solid var(--line); margin-top: var(--inline); padding-top: var(--inline) }
+.summary { width: 100%; text-align: left; gap: var(--card); min-height: var(--controlMin) }
+.icon {
+  display: grid; place-items: center; color: var(--color); background: var(--tint);
+  width: calc(var(--compactRowMin) + var(--detail)); aspect-ratio: 1; flex: none; border-radius: 50%
+}
+.icon svg { width: 23px; height: 23px }
+.wheel .icon svg { width: 30px }
+.name { flex: 1; min-width: 0; font: var(--card-title); font-weight: var(--strong); overflow-wrap: anywhere }
+.amount,.tile-value { gap: var(--detail); align-items: baseline; max-width: 48%; overflow-wrap: anywhere }
+.amount { font: var(--heading); font-weight: var(--strong) }
+.groups { color: var(--secondaryTextColor); white-space: nowrap; font: var(--label) }
+.sets { flex-wrap: wrap; padding-left: calc(var(--compactRowMin) + var(--detail) + var(--card)); gap: 0 var(--micro) }
+.set { position: relative; max-width: 100% }
+.set span {
+  min-width: calc(var(--controlMin) - var(--detail)); padding: var(--fieldLabel) var(--inline);
+  font: var(--body-strong); font-weight: var(--strong); border-radius: 10px;
+  color: var(--color); background: var(--soft); overflow-wrap: anywhere; max-width: 100%
+}
+.set.noted span::after {
+  content: ""; position: absolute; right: var(--fieldLabel); top: var(--card); width: 4px; height: 4px;
+  border-radius: 50%; background: currentColor
+}
+.fold .summary { gap: var(--inline) }
+.fold .icon { margin-right: var(--detail) }
+.fold .amount { min-width: calc(var(--controlMin) + var(--inline)); justify-content: flex-end }
+.fold .groups { font: var(--caption) }
+.chevron { width: 16px; height: 16px; color: var(--secondaryTextColor) }
+.direct { transform: rotate(-90deg) }
+[aria-expanded=true] .chevron { transform: rotate(180deg) }
+.tiles { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--inline) }
+.tile {
+  display: flex; position: relative; isolation: isolate; overflow: hidden; border-radius: 15px;
+  flex-direction: column; align-items: flex-start; justify-content: space-between; text-align: left;
+  gap: var(--inline); padding: var(--card); background: var(--soft);
+}
+.tile:only-child,.tile:last-of-type:nth-child(odd) { grid-column: 1 / -1 }
+.tile[aria-expanded=true] { box-shadow: inset 0 0 0 1.5px var(--color) }
+.tile .name { font: var(--body-strong); font-weight: var(--strong); flex: none }
+.tile-value { max-width: 100%; font: var(--hero); font-weight: var(--strong); color: var(--color) }
+.long .figure { display: none }
+.long .tile-value { font: var(--heading); font-weight: var(--strong) }
+.figure { position: absolute; bottom: var(--inline); right: var(--fieldLabel); width: 46%; max-width: 80px; height: 64px; color: var(--color); opacity: .22; z-index: -1 }
+.wheel .figure,.push .figure { width: 57%; right: 0; max-width: 98px }
+.tile .groups { font: var(--caption) }
+.tiles .sets { grid-column: 1 / -1; padding-left: 0; justify-content: center }
+@container (max-width: 280px) {
+  .sets { padding-left: 0 }
+  .summary { gap: var(--fieldLabel) }
+  .fold .icon { margin-right: 0 }
+  .fold .amount { min-width: 0 }
+  .tile { padding: var(--inline) }
+  .tile .name { font: var(--label-strong) }
+  .figure { height: 50px; bottom: var(--micro) }
+}
+.versions { display: flex; justify-content: center; margin-top: var(--modal) }
+.versions button { color: var(--secondaryTextColor); font: var(--label-strong); gap: var(--fieldLabel); padding: 0 var(--card) }
+.versions svg { width: 16px; height: 16px }
+.detail { width: 100%; min-width: 0; gap: var(--card); justify-content: flex-start }
+.detail .name { display: block; width: 100% }
+.identity { position: relative; display: flex; flex-direction: column; gap: var(--detail); width: 100%; isolation: isolate }
+.identity .figure { bottom: 0; right: 0; width: 42%; height: 52px; opacity: .28 }
+.identity .tile-value { min-height: calc(var(--compactRowMin) + var(--detail)); align-items: baseline }
+.wheel .identity .figure,.push .identity .figure { width: 51%; height: 48px }
+.detail.long .figure { display: block; width: 34% }
+.detail.large .figure { display: none }
+.detail .tile-value { max-width: 64% }
+.detail.large .tile-value { max-width: 100% }
+.breakdown {
+  width: 100%; margin-top: auto; display: grid; gap: var(--inline) 0;
+  grid-template-columns: repeat(var(--columns),minmax(0,1fr)); color: var(--color);
+}
+.entry {
+  display: flex; justify-content: center; align-items: center; position: relative;
+  font: var(--body-strong); font-weight: var(--strong); min-width: 0; overflow-wrap: anywhere;
+}
+.numbers .breakdown { background: color-mix(in srgb,var(--surfaceColor) 78%,transparent); border-radius: 10px; gap: 0 }
+.numbers .entry { min-height: var(--compactRowMin) }
+.numbers .entry:not(.first)::before {
+  content: ""; position: absolute; left: 0; height: 42%; width: var(--hairline);
+  background: color-mix(in srgb,var(--color) 18%,transparent);
+}
+.entry.noted::after {
+  content: ""; position: absolute; right: var(--micro); top: var(--micro);
+  width: var(--detail); height: var(--detail); background: var(--color); border-radius: 50%
+}
+.bars .entry { flex-direction: column; gap: var(--detail); justify-content: flex-end }
+.bar-track { display: flex; align-items: flex-end; width: min(62%,var(--overlayBlock)); height: var(--compactRowMin) }
+.bar-track i {
+  width: 100%; height: var(--height); border-radius: 5px 5px 2px 2px;
+  background: color-mix(in srgb,var(--color) 68%,var(--surfaceColor))
+}
+/* 方案 E 对应 src/pages/records/components/ExerciseRecordCard.uvue */
+.bars .identity { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center }
+.bars .identity .name { grid-column: 1 / -1 }
+.bars .identity .tile-value { max-width: 100%; min-height: 0 }
+.bars .identity .figure { display: block; position: static; width: 60px; height: 60px; opacity: .32 }
+.bars.wheel:not(.long) .figure { width: 72px }
+.bars.large .identity .figure { width: 40px }
+.bars:last-child:nth-child(odd) .identity { align-content: center }
+.bars:last-child:nth-child(odd) .name { grid-column: 1; align-self: end }
+.bars:last-child:nth-child(odd) .tile-value { align-self: start }
+.bars:last-child:nth-child(odd) .figure { grid-column: 2; grid-row: 1 / 3; width: 80px; height: 80px }
+.bars.wheel:last-child:nth-child(odd) .figure { width: 104px; max-width: 104px }
+.bars .breakdown {
+  padding-top: var(--detail); overflow-x: auto; grid-template-columns: none; grid-auto-flow: column;
+  grid-auto-columns: minmax(max(1lh, calc(var(--digits) * 1ch + var(--inline))),1fr);
+}
+.bars .entry { white-space: nowrap }
+.bars .entry::before { content: ""; position: absolute; height: var(--hairline); left: 0; right: 0; top: var(--compactRowMin); background: color-mix(in srgb,var(--color) 16%,transparent) }
+@container (max-width: 302px) {
+  .detail { padding: var(--inline) }
+  .entry { font: var(--label-strong); font-weight: var(--strong) }
+  .identity .figure { height: 42px }
+  .wheel .identity .figure,.push .identity .figure { height: 38px }
+  .identity .tile-value { font: var(--metric); font-weight: var(--strong) }
+}
+.horizontal { display: grid; gap: var(--inline) }
+.strip {
+  width: 100%; display: grid; grid-template-columns: var(--controlMin) minmax(0,1fr);
+  gap: 0 var(--card); align-items: center; background: var(--soft);
+  border-radius: 15px; padding: var(--inline) var(--card); text-align: left;
+}
+.strip .art { width: 100%; height: 52px; color: var(--color); opacity: .68 }
+.strip.wheel .art,.strip.push .art { width: 132%; margin-left: -16% }
+.strip .summary { min-height: var(--compactRowMin); gap: var(--inline) }
+.strip .tile-value { font: var(--metric); font-weight: var(--strong); max-width: 50% }
+.strip-content { min-width: 0 }
+.strip .sets { padding: 0; gap: 0 var(--micro) }
+.strip .set span { background: color-mix(in srgb,var(--surfaceColor) 82%,transparent); padding-block: var(--detail) }
+.strip .set { min-width: var(--controlMin) }
+@container (max-width: 310px) {
+  .strip { grid-template-columns: minmax(0,1fr); padding: var(--inline) var(--card); position: relative }
+  .strip .art,.strip.wheel .art,.strip.push .art { position: absolute; width: var(--compactRowMin); height: var(--compactRowMin); margin: 0; left: var(--card); top: var(--inline) }
+  .strip .summary { padding-left: calc(var(--compactRowMin) + var(--inline)) }
+  .strip .name { font: var(--body-strong); font-weight: var(--strong) }
+  .strip .tile-value { font: var(--heading); font-weight: var(--strong) }
+}
+#choices { display: flex; flex-wrap: wrap; gap: var(--inline); margin: var(--modal) 0 }
+#choices button { font: var(--title); background: var(--soft); color: var(--color); padding: 0 var(--card); flex-direction: column; min-width: calc(var(--controlMin) + var(--inline)); min-height: calc(var(--controlMin) + var(--card)); gap: var(--micro) }
+#choices small { font: var(--caption); color: var(--secondaryTextColor) }
+dialog {
+  width: min(360px, 92%); max-height: 90dvh; border: 0; border-radius: 22px;
+  padding: var(--overlayBlock); color: inherit; background: var(--surfaceColor);
+}
+dialog::backdrop { background: #0f172a60 }
+body:has(dialog[open]) { overflow: hidden }
+#context { color: var(--secondaryTextColor); margin-top: var(--detail); font: var(--label) }
+.stepper { margin: var(--modal) 0; gap: var(--inline) }
+.stepper button { background: var(--track) }
+#count { width: 100%; min-width: 0; height: var(--controlMin); text-align: center; font: var(--metric) }
+input,textarea { border: var(--hairline) solid color-mix(in srgb,var(--navigationColor) 20%,transparent) }
+textarea { width: 100%; padding: var(--inline) var(--card); resize: vertical; display: block }
+.actions { margin-top: var(--modal); gap: var(--inline); justify-content: flex-end }
+.actions button { font: var(--body-strong); padding: 0 var(--modal) }
+.primary { color: var(--surfaceColor); background: var(--accentColor) }
+@media (max-width: 1120px) {
+  main { padding: var(--overlayBlock) var(--modal) }
+  .grid { gap: var(--card) }
+  .day { padding: var(--card) }
+}
+@media (max-width: 979px) {
+  main { max-width: 520px; padding: var(--modal) var(--page) }
+  header { margin: 0 auto var(--modal); max-width: 440px }
+  .brand { gap: var(--fieldLabel) }
+  h1 { font: var(--heading); font-weight: var(--strong) }
+  .mark { width: 26px; height: 26px }
+  .switch button { padding: 0 var(--card) }
+  .day { padding: var(--modal) }
+  .tools { gap: var(--fieldLabel) }
+}
+@media (max-width: 370px) {
+  .mark { display: none }
+  #layouts button { gap: var(--tight); padding: 0 var(--micro) }
+  .switch button { padding: 0 var(--fieldLabel) }
+  .day { padding: var(--card) }
+}
+</style>
+</head>
+<body>
+<svg aria-hidden="true" style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <!-- 来自 src/services/icons/catalog.generated.json 的运动预设 -->
+    <symbol id="pull-up" viewBox="0 0 64 64"><g fill="currentColor"><path d="M9 7h46" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+  <circle cx="32" cy="13.5" r="4.7"/>
+  <path d="M32 20h-4q-1.8 0-3.5-.7l-4.9-2q-.8-.3-.8-1.4V7a1.8 1.8 0 0 0-3.6 0v10.6q0 2.4 2.2 3.3l5.7 2.3q1.9.8 2.1 2.8L26.7 33.5V58a2.3 2.3 0 0 0 4.6 0V35h1.4v23a2.3 2.3 0 0 0 4.6 0V33.5L38.8 26q.2-2 2.1-2.8l5.7-2.3q2.2-.9 2.2-3.3V7a1.8 1.8 0 0 0-3.6 0v8.9q0 1.1-.8 1.4l-4.9 2q-1.7.7-3.5.7Z"/></g></symbol>
+    <symbol id="ab-wheel" viewBox="0 0 300 200"><g fill="currentColor"><path opacity=".3" d="M46 173h199a4 4 0 0 1 0 8H46a4 4 0 0 1 0-8Z" />
+  <circle cx="208" cy="47" r="21" />
+  <path d="M72 139c-5-6-11-5-15 1l-15 23c-4 7 3 13 9 8l15-12 12-9Zm36 2 2 13-23-11c-8-4-17 0-20 8s1 13 9 15l40 8c14 3 23-4 22-18l-1-14Z" />
+  <path opacity=".55" d="m114 94 22 22 4 31-34 2-6-29c-2-10 3-19 14-26Z" />
+  <path fill-rule="evenodd" d="m114 91 24 24 4 34-38 3-6-31c-2-13 4-23 16-30Zm0 7c-9 6-13 13-11 22l5 27 29-2-3-28Z" />
+  <path d="m114 94 43-32c11-8 23-8 30 1 6 7 5 15-2 23l-17 11-5-15a2.5 2.5 0 0 0-5 2l6 15-29 20c-5 3-9 1-12-3Z" />
+  <path d="m174 80 14-7 15 34 27 38c3 5 2 10-2 13s-9 1-12-3l-32-38Zm21-8 9 13 10 24 22 29-7 6-24-37Z" />
+  <path fill-rule="evenodd" d="M230 133a25 25 0 1 1-25 34l8-3a17 17 0 1 0 19-23Zm1 13a12 12 0 1 1-11 17c7 0 12-5 11-12Z" />
+  <path d="M208 150h3a7 7 0 0 1 0 14h-3a7 7 0 0 1 0-14Zm52 1h3a7 7 0 0 1 0 14h-3a33 33 0 0 0 0-14Z" /></g></symbol>
+    <symbol id="push-up" viewBox="0 0 64 64"><g fill="currentColor"><circle cx="53" cy="16" r="5.5" />
+  <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke-width="8" d="m43 24-17 9" />
+    <path stroke-width="6" d="m26 33-17 9-3 8" />
+    <path stroke-width="5.5" d="M43 25v25" />
+    <path stroke-width="3.5" d="M42 50h4" />
+    <path stroke-width="2" opacity=".25" d="M4 55h56" />
+  </g></g></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M20.8 14.3A9 9 0 0 1 9.7 3.2 9 9 0 1 0 20.8 14.3Z"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M15 4h5v5M9 20H4v-5M20 4l-6.5 6.5M4 20l6.5-6.5"/></symbol>
+    <symbol id="compare" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16m6-16v16"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
+    <symbol id="reset" viewBox="0 0 24 24"><path d="M4 9a8.5 8.5 0 1 1 0 6M4 4v5h5"/></symbol>
+    <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  </defs>
+</svg>
+<main>
+  <header>
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 36 36" aria-hidden="true" fill="currentColor">
+        <path d="M1 26 9 9h6L7 26zm9 2L21 5h6L16 28zm10 0 8-17h6l-8 17Z"/>
+      </svg>
+      <h1>运动记录</h1>
+    </div>
+    <div class="tools">
+      <div class="switch" role="group" aria-label="显示天数">
+        <button data-days="1" aria-pressed="false">单日</button>
+        <button data-days="3" aria-pressed="true">多日</button>
+      </div>
+      <button class="round" id="restore" aria-label="还原示例" title="还原示例" hidden></button>
+      <button class="round" id="theme"></button>
+    </div>
+  </header>
+  <div id="layouts" class="switch" role="group" aria-label="布局" hidden></div>
+  <div id="grid" class="grid"></div>
+  <div class="versions"><button id="versions"></button></div>
+</main>
+<dialog id="picker" aria-labelledby="pick-title">
+  <h2 id="pick-title"></h2>
+  <div id="choices"></div>
+  <form method="dialog" class="actions"><button>取消</button></form>
+</dialog>
+<dialog id="editor" aria-labelledby="subject" aria-describedby="context">
+  <form id="form">
+    <h2 id="subject"></h2>
+    <p id="context"></p>
+    <div class="stepper">
+      <button type="button" id="less" aria-label="减少一次"></button>
+      <input id="count" aria-label="次数" inputmode="numeric" pattern="[0-9]{1,6}" title="请输入 0 到 999999 的整数" maxlength="6" required>
+      <button type="button" id="more" aria-label="增加一次"></button>
+    </div>
+    <textarea id="note" rows="2" placeholder="备注" aria-label="备注"></textarea>
+    <div class="actions">
+      <button type="button" id="cancel">取消</button>
+      <button type="submit" class="primary">保存</button>
+    </div>
+  </form>
+</dialog>
+<script>
+const $ = id => document.getElementById(id);
+const original = { A: '分组明细', B: '折叠列表', C: '双列卡片' };
+const variations = { D: '卡内明细', E: '分组柱图', F: '横向卡片' };
+let layouts = variations;
+const typeInfo = {
+  pull: { name: '正握引体向上', icon: 'pull-up' },
+  wheel: { name: '健腹轮', icon: 'ab-wheel' },
+  push: { name: '俯卧撑', icon: 'push-up' }
+};
+// 仅供预览的本地示例。每一条独立保存，按日期和运动类型分组显示。
+const sample = [
+  { date: '12月20日', week: '周日', sets: { pull: [3,4,3,4,4], wheel: [10,31] } },
+  { date: '12月19日', week: '周六', sets: { push: [15,15,12], pull: [6,5,5,4] } },
+  { date: '12月18日', week: '周五', sets: { wheel: [25] } }
+];
+function makeDays() {
+  return sample.map(({date,week,sets},i) => ({
+    date, week, groups: Object.entries(sets).map(([type,values]) => ({
+      key: i + '-' + type, type, ...typeInfo[type],
+      rows: values.map((value,j) => ({id: i+'-'+type+'-'+j,value,note:''}))
+    }))
+  }));
+}
+let days = makeDays();
+let visibleDays = 3;
+const narrow = matchMedia('(max-width:979px)');
+let chosen = 'E';
+let zoomed = false;
+const expanded = new Set();
+const activeTile = new Map();
+const symbol = (id,cls='') => `<svg class="${cls}" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><use href="#${id}"/></svg>`;
+const picture = (group,cls='') => `<svg class="${cls}" aria-hidden="true"><use href="#${group.icon}"/></svg>`;
+const total = group => group.rows.reduce((sum,row) => sum+row.value,0);
+const label = group => `${group.name}，${group.rows.length} 组，共 ${total(group)}`;
+const groupCount = group => group.rows.length > 1 ? `<span class="groups">${group.rows.length} 组</span>` : '';
+function sets(group,mode) {
+  return `<div class="sets sport ${group.type}">${group.rows.map((row,j) =>
+    `<button class="set${row.note ? ' noted' : ''}" id="${mode}-edit-${row.id}" data-edit="${row.id}"
+      aria-label="${group.name}，第 ${j+1} 组，${row.value}${row.note ? '，有备注' : ''}，编辑"><span>${row.value}</span></button>`
+  ).join('')}</div>`;
+}
+function listRow(group,mode) {
+  const single = group.rows.length === 1;
+  const open = !single && (mode === 'A' || expanded.has(group.key));
+  const tag = mode === 'A' && !single ? 'div' : 'button';
+  const action = single
+    ? `data-edit="${group.rows[0].id}" aria-label="${group.name}，${total(group)}，编辑"`
+    : `data-fold="${group.key}" aria-expanded="${open}" aria-label="${label(group)}"`;
+  return `<div class="sport ${group.type}">
+    <${tag} class="summary" id="${mode}-row-${group.key}" ${tag === 'button' ? action : ''}>
+      <span class="icon">${picture(group)}</span>
+      <span class="name">${group.name}</span>
+      ${mode === 'B' ? groupCount(group) : ''}
+      <span class="amount">${total(group)}</span>
+      ${mode === 'B' ? symbol('down',single ? 'chevron direct' : 'chevron') : ''}
+    </${tag}>
+    ${open ? sets(group,mode) : ''}
+  </div>`;
+}
+function tiles(day) {
+  const current = day.groups.find(group => group.key === activeTile.get(day.date));
+  return `<div class="tiles">${day.groups.map(group => {
+    const single = group.rows.length === 1;
+    const action = single ? `data-edit="${group.rows[0].id}"` : `data-tile="${group.key}" aria-expanded="${current === group}"`;
+    return `<button class="tile sport ${group.type}${total(group) >= 100 ? ' long' : ''}" id="C-row-${group.key}" ${action} aria-label="${label(group)}${single ? '，编辑' : ''}">
+      <span class="name">${group.name}</span>
+      <span class="tile-value">${total(group)}</span>
+      ${groupCount(group)}${picture(group,'figure')}
+    </button>`;
+  }).join('')}${current ? sets(current,'C') : ''}</div>`;
+}
+// 数字卡按位数换行。柱图只横向滚动，保持组序。
+function detailedTile(group,mode) {
+  const sum = total(group);
+  const peak = Math.max(...group.rows.map(row=>row.value));
+  const digits = String(peak).length;
+  const columns = Math.min(group.rows.length, digits < 2 ? 5 : digits === 2 ? 4 : digits === 3 ? 3 : digits < 6 ? 2 : 1);
+  const isChart = mode === 'E';
+  const details = group.rows.length === 1 ? '' : `
+    <span class="breakdown" style="--columns:${columns};--digits:${digits}">${group.rows.map((row,index) => {
+      const bar = isChart ? `<span class="bar-track"><i style="--height:${peak ? row.value / peak * 100 : 0}%"></i></span>` : '';
+      return `<span data-entry="${row.id}" class="entry${index % columns ? '' : ' first'}${row.note ? ' noted' : ''}">${bar}${row.value}</span>`;
+    }).join('')}</span>`;
+  return `<button class="tile sport detail ${group.type} ${isChart ? 'bars' : 'numbers'}${sum >= 100 ? ' long' : ''}${sum >= 1000 ? ' large' : ''}"
+    id="${mode}-row-${group.key}" data-group="${group.key}" aria-haspopup="dialog"
+    aria-label="${label(group)}${details ? '，每组 '+group.rows.map(row=>row.value).join('、') : ''}，编辑">
+    <span class="identity">
+      <span class="name">${group.name}</span>
+      <span class="tile-value">${sum}</span>
+      ${picture(group,'figure')}
+    </span>${details}
+  </button>`;
+}
+function strip(group) {
+  const single = group.rows.length === 1;
+  const tag = single ? 'button' : 'div';
+  return `<${tag} class="strip sport ${group.type}" id="F-row-${group.key}"
+    ${single ? `data-edit="${group.rows[0].id}" aria-label="${group.name}，${total(group)}，编辑"` : ''}>
+    ${picture(group,'art')}
+    <${single ? 'span' : 'div'} class="strip-content">
+      <span class="summary">
+        <span class="name">${group.name}</span>
+        <span class="tile-value">${total(group)}</span>
+      </span>
+      ${single ? '' : sets(group,'F')}
+    </${single ? 'span' : 'div'}>
+  </${tag}>`;
+}
+function dayContent(day,mode) {
+  if (mode === 'C') return tiles(day);
+  if (mode === 'F') return `<div class="horizontal">${day.groups.map(strip).join('')}</div>`;
+  if (mode === 'D' || mode === 'E') return `<div class="tiles">${day.groups.map(group=>detailedTile(group,mode)).join('')}</div>`;
+  return `<div class="list">${day.groups.map(group=>listRow(group,mode)).join('')}</div>`;
+}
+function pickEntry(key,focusId,target) {
+  const day = days.find(d=>d.groups.some(group=>group.key === key));
+  const group = day.groups.find(group=>group.key === key);
+  const entry = target.closest('[data-entry]');
+  if (entry || group.rows.length === 1) return edit(entry ? entry.dataset.entry : group.rows[0].id,focusId);
+  $('pick-title').textContent = group.name;
+  $('choices').className = 'sport '+group.type;
+  $('choices').innerHTML = group.rows.map((row,index)=>`
+    <button data-id="${row.id}" aria-label="编辑第 ${index+1} 组，${row.value}">
+      <small>第 ${index+1} 组</small>${row.value}
+    </button>`).join('');
+  $('choices').onclick = event => {
+    const choice = event.target.closest('button');
+    if (!choice) return;
+    $('picker').close();
+    edit(choice.dataset.id,focusId);
+  };
+  $('picker').showModal();
+}
+function render(focusId) {
+  $('versions').innerHTML = symbol('compare') + (layouts === variations ? '对比原版 A · B · C' : '查看新版 D · E · F');
+  const solo = narrow.matches || zoomed;
+  $('layouts').hidden = !solo;
+  $('grid').classList.toggle('focused',solo);
+  $('layouts').innerHTML = Object.entries(layouts).map(([mode,title]) =>
+    `<button data-layout="${mode}" aria-pressed="${mode === chosen}"><b>${mode}</b>${title}</button>`
+  ).join('') + (narrow.matches ? '' : `<button data-layout="all" aria-label="并排对比" title="并排对比">${symbol('compare')}</button>`);
+  $('grid').innerHTML = Object.entries(layouts).filter(([mode]) => !solo || mode === chosen).map(([mode,title]) => `
+    <section aria-label="${title}" class="scheme ${mode === 'B' ? 'fold' : ''}">
+      <div class="scheme-head" ${solo ? 'hidden' : ''}>
+        <h2><span class="letter">${mode}</span>${title}</h2>
+        <button id="zoom-${mode}" data-layout="${mode}" class="zoom" aria-label="单独预览${title}" title="单独预览">${symbol('expand')}</button>
+      </div>
+      ${days.slice(0,visibleDays).map(day => `
+        <article class="day">
+          <h3>${day.date}<span class="week">${day.week}</span></h3>
+          ${dayContent(day,mode)}
+        </article>`).join('')}
+    </section>`).join('');
+  if (focusId) $(focusId)?.focus({preventScroll:true});
+}
+function theme(dark) {
+  document.documentElement.classList.toggle('dark',dark);
+  $('theme').innerHTML = symbol(dark ? 'sun' : 'moon');
+  $('theme').title = dark ? '切换浅色' : '切换深色';
+  $('theme').setAttribute('aria-label',$('theme').title);
+}
+let editing;
+function edit(id,focusId) {
+  for (const day of days) for (const group of day.groups) {
+    const position = group.rows.findIndex(row=>row.id === id);
+    if (position < 0) continue;
+    const row = group.rows[position];
+    editing = {row,focusId};
+    $('subject').textContent = group.name;
+    $('context').textContent = [day.date,group.rows.length > 1 ? '第 '+(position+1)+' 组' : '', '示例数据'].filter(Boolean).join(' · ');
+    $('count').value = row.value;
+    $('note').value = row.note;
+    syncStepper();
+    $('editor').showModal();
+    return;
+  }
+}
+function syncStepper() {
+  $('less').disabled = !$('count').checkValidity() || Number($('count').value) === 0;
+  $('more').disabled = !$('count').checkValidity() || Number($('count').value) >= 999999;
+}
+$('count').oninput = syncStepper;
+for (const [id,step] of [['less',-1],['more',1]]) {
+  $(id).innerHTML = symbol(step === 1 ? 'plus' : 'minus');
+  $(id).onclick = () => {
+    $('count').value = Number($('count').value) + step;
+    syncStepper();
+  };
+}
+$('cancel').onclick = () => $('editor').close();
+$('form').onsubmit = event => {
+  event.preventDefault();
+  editing.row.value = Number($('count').value);
+  editing.row.note = $('note').value.trim();
+  $('editor').close();
+  $('restore').hidden = false;
+  render(editing.focusId);
+};
+$('restore').innerHTML = symbol('reset');
+$('restore').onclick = () => {
+  days = makeDays();
+  $('restore').hidden = true;
+  render();
+  $('theme').focus();
+};
+document.querySelector('main').onclick = event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const data = button.dataset;
+  if (button.id === 'versions') {
+    layouts = layouts === variations ? original : variations;
+    chosen = layouts === variations ? 'E' : 'C';
+    zoomed = false;
+    render();
+    window.scrollTo(0,0);
+  } else if (data.group) {
+    pickEntry(data.group,button.id,event.target);
+  } else if (data.days) {
+    visibleDays = Number(data.days);
+    document.querySelectorAll('[data-days]').forEach(el => el.setAttribute('aria-pressed',el === button));
+    render();
+  } else if (data.layout) {
+    if (data.layout !== 'all') chosen = data.layout;
+    zoomed = !narrow.matches && data.layout !== 'all';
+    render(data.layout === 'all' ? 'zoom-'+chosen : null);
+    if (data.layout !== 'all') $('layouts').querySelector('[aria-pressed=true]').focus({preventScroll:true});
+  } else if (data.fold) {
+    if (expanded.has(data.fold)) expanded.delete(data.fold);
+    else expanded.add(data.fold);
+    render(button.id);
+  } else if (data.tile) {
+    const day = days.find(item=>item.groups.some(group=>group.key === data.tile));
+    if (activeTile.get(day.date) === data.tile) activeTile.delete(day.date);
+    else activeTile.set(day.date,data.tile);
+    render(button.id);
+  } else if (data.edit) edit(data.edit,button.id);
+};
+$('theme').onclick = () => theme(!document.documentElement.classList.contains('dark'));
+theme(matchMedia('(prefers-color-scheme:dark)').matches);
+narrow.addEventListener('change',()=>render());
+render();
+</script>
+</body>
+</html>
