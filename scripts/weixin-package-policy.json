@@ -9,6 +9,7 @@
     "services/use-card-order.ts",
     "services/use-clipboard-copy.ts",
     "services/use-page-fill.ts",
+    "services/list-blocks.ts",
     "services/card-order.ts",
     "services/canvas-surface.ts",
     "services/records/record-pin.ts",

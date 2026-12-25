@@ -1,0 +1,56 @@
+<script setup lang="ts">
+import { getCurrentInstance, onMounted, onUnmounted, ref, watch } from 'vue'
+
+const props = defineProps<{ recycle: boolean }>()
+const root = ref(null)
+const height = ref(0)
+const instance = getCurrentInstance()
+let release: (() => void) | undefined
+
+// 先按真实内容排版。离开一屏缓冲区再回收，保留实测高度，返回时重新测量。
+function observe() {
+  release?.()
+  release = undefined
+  height.value = 0
+  if (!props.recycle) return
+  // #ifdef WEB
+  const element = root.value?.$el || root.value
+  const scroll = element?.closest('.uni-scroll-view-scrollbar-hidden')
+  if (!scroll || typeof IntersectionObserver === 'undefined') return
+  const observer = new IntersectionObserver(entries => {
+    if (release !== stop) return
+    for (const entry of entries) {
+      if (entry.isIntersecting) height.value = 0
+      else if (!element.contains(document.activeElement)) height.value = entry.boundingClientRect.height
+    }
+  }, { root: scroll, rootMargin: (scroll.clientHeight || uni.getWindowInfo().windowHeight) + 'px 0px' })
+  const stop = () => observer.disconnect()
+  release = stop
+  observer.observe(element)
+  // #endif
+  // #ifndef WEB
+  const buffer = uni.getWindowInfo().windowHeight
+  const observer = uni.createIntersectionObserver(instance?.proxy)
+  const stop = () => observer.disconnect()
+  release = stop
+  observer.relativeToViewport({ top: buffer, bottom: buffer }).observe('.list-block', entry => {
+    if (release !== stop) return
+    const rect = entry.boundingClientRect
+    if (entry.intersectionRatio > 0) height.value = 0
+    else if (rect && (rect.bottom < -buffer || rect.top > buffer * 2)) height.value = rect.height
+  })
+  // #endif
+}
+onMounted(observe)
+watch(() => props.recycle, observe, { flush: 'post' })
+onUnmounted(() => { release?.(); release = undefined })
+</script>
+
+<template>
+  <view ref="root" class="list-block" :style="height ? { height: height + 'px' } : {}">
+    <slot v-if="!height" />
+  </view>
+</template>
+<style scoped>
+.list-block { width: 100%; flex-shrink: 0; flex-direction: column; }
+</style>
