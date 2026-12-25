@@ -32,7 +32,8 @@ export function usePeriodPager(options: {
     enabled: () => options.enabled() && width.value > 0 && phase.value !== 'settling' && phase.value !== 'committing',
     width: () => width.value,
     canChange: options.canChange,
-    drag: value => { phase.value = 'dragging'; offset.value = value },
+    // 手势判定为横向翻页后才挂载预览，点击、纵向滚动和月内滚动都不创建相邻页。
+    drag: value => { previews.value = true; phase.value = 'dragging'; offset.value = value },
     settle,
   })
   function settle(step: number) {
@@ -66,7 +67,6 @@ export function usePeriodPager(options: {
   }
   function start(event: Parameters<typeof swipe.touchStart>[0]) {
     if (phase.value !== 'idle' || !options.enabled()) return
-    previews.value = options.canChange(-1) || options.canChange(1)
     swipe.touchStart(event)
   }
   function end(event: Parameters<typeof swipe.touchEnd>[0]) { swipe.touchEnd(event); if (phase.value === 'idle') previews.value = false }

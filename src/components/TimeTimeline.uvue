@@ -13,8 +13,7 @@ import CategoryIcon from './CategoryIcon.uvue'
 import AdaptiveModal from './AdaptiveModal.uvue'
 import type { Category, TimeRecord } from '../services/dashboard.ts'
 import {
-  categoryPath,
-  matchesCategories,
+  createCategoryIndex,
   recordMinutes,
   shiftDate,
   parseDate,
@@ -31,6 +30,7 @@ const props = defineProps<{
   active: boolean
   selected?: string[]
   loading?: boolean
+  preview?: boolean
   startAtEnd?: boolean
   availableHeight: number
   ignoreClick?: () => boolean
@@ -130,47 +130,54 @@ const hours = computed(() => {
     return { label: String(hour), top: hour * 60 * minuteHeight.value + 'px' }
   })
 })
+const categoryInfo = computed(() => createCategoryIndex(props.categories, props.selected))
+const daysByDate = computed(() => {
+  const groups = new Map<string, TimeRecord[]>()
+  for (const record of props.records) {
+    const date = record.date || props.startDate
+    if (!groups.has(date)) groups.set(date, [])
+    groups.get(date)!.push(record)
+  }
+  for (const rows of groups.values()) rows.sort((a, b) => a.startMinute - b.startMinute)
+  return groups
+})
+const today = computed(() => dateLabel(now.value))
+// 月预览不能在手势中独立滚动。保留完整列宽和月末锚点，仅创建预览边缘可见的事件。
+const previewDays = computed(() => {
+  if (!props.preview || props.days <= 7) return props.days
+  return Math.ceil(windowWidth.value * props.days / columnsMinWidth.value) + 1
+})
 const columns = computed(() =>
   Array.from({ length: props.days }, (_, index) => {
     const date = shiftDate(props.startDate, index)
-    const entries = props.records
-      .filter((record) => (record.date || props.startDate) === date)
-      .sort((a, b) => a.startMinute - b.startMinute)
-      .map((record) => {
-        const category = props.categories.find(
-          (item) => item.id === record.categoryId,
-        )
-        const minutes = recordMinutes(record)
-        const color = category?.color || '#64748b'
-        const highlighted = (props.selected || []).length > 0 && matchesCategories(record.categoryId, props.selected || [], props.categories)
-        const future = date > dateLabel(now.value) || (date === dateLabel(now.value) && record.startMinute > now.value.getHours() * 60 + now.value.getMinutes())
-        return {
-          ...record,
-          name: categoryPath(record.categoryId, props.categories),
-          title: record.title || category?.name || '未分类',
-          icon: category?.icon,
-          color,
-          minutes,
-          highlighted,
-          future,
-          height: minutes * minuteHeight.value,
-          // 色块没有纵向内边距，仅为底部分隔线留出空间；能容纳一行小字就显示。
-          showTitle: minutes * minuteHeight.value >= typography.roles['timeline-small'].lineHeight + spacing.hairline,
-          showDetails: minutes * minuteHeight.value >= spacing.controlMin,
-          style: {
-            top: record.startMinute * minuteHeight.value + 'px',
-            height: minutes * minuteHeight.value + 'px',
-            backgroundColor: color,
-            opacity: matchesCategories(
-              record.categoryId,
-              props.selected || [],
-              props.categories,
-            )
-              ? 1
-              : 0.25,
-          },
-        }
-      })
+    const edge = props.startAtEnd ? props.days - 1 - index : index
+    const entries = edge >= previewDays.value ? [] : (daysByDate.value.get(date) || []).map((record) => {
+      const { category, matches, name } = categoryInfo.value(record.categoryId)
+      const minutes = recordMinutes(record)
+      const color = category?.color || '#64748b'
+      const highlighted = (props.selected || []).length > 0 && matches
+      const future = date > today.value || (date === today.value && record.startMinute > now.value.getHours() * 60 + now.value.getMinutes())
+      return {
+        ...record,
+        name,
+        title: record.title || category?.name || '未分类',
+        icon: category?.icon,
+        color,
+        minutes,
+        highlighted,
+        future,
+        height: minutes * minuteHeight.value,
+        // 色块没有纵向内边距，仅为底部分隔线留出空间；能容纳一行小字就显示。
+        showTitle: minutes * minuteHeight.value >= typography.roles['timeline-small'].lineHeight + spacing.hairline,
+        showDetails: minutes * minuteHeight.value >= spacing.controlMin,
+        style: {
+          top: record.startMinute * minuteHeight.value + 'px',
+          height: minutes * minuteHeight.value + 'px',
+          backgroundColor: color,
+          opacity: matches ? 1 : 0.25,
+        },
+      }
+    })
     return {
       date,
       weekday: '日一二三四五六'[parseDate(date).getDay()],

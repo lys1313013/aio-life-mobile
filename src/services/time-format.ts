@@ -99,23 +99,64 @@ export function clockMinutes(value) {
   const [h, m] = value.split(':').map(Number)
   return h * 60 + m
 }
-export function categoryStats(records, categories) {
-  const groups = []
-  for (const record of records) {
-    let group = groups.find((item) => item.id === record.categoryId)
-    if (!group) {
-      const category = categories.find((item) => item.id === record.categoryId)
-      group = {
-        id: record.categoryId,
-        name: categoryPath(record.categoryId, categories),
-        color: category?.color || '#94a3b8',
-        minutes: 0,
-      }
-      groups.push(group)
+// 每份分类快照单独建索引。只缓存实际访问过的路径，保留已删除分类的记录和循环保护。
+export function createCategoryIndex(categories, selected = []) {
+  const byId = new Map()
+  for (const item of categories) byId.set(item.id, item)
+  const selection = new Set(selected)
+  const paths = new Map()
+  function lookup(id) {
+    if (paths.has(id)) return paths.get(id)
+    const ids = [], names = []
+    let current = id, root = id
+    while (current && !ids.includes(current)) {
+      ids.push(current)
+      const item = byId.get(current)
+      if (!item) break
+      names.unshift(item.name)
+      current = item.parentId
+      if (byId.has(current)) root = current
     }
-    group.minutes += recordMinutes(record)
+    const result = {
+      ids, root, category: byId.get(id), name: names.join(' / ') || '未分类',
+      matches: !selection.size || ids.some(value => selection.has(value)),
+    }
+    paths.set(id, result)
+    return result
   }
-  return groups.sort((a, b) => b.minutes - a.minutes)
+  return lookup
+}
+
+export function trackedComparisons(records, previous, categories) {
+  const tracked = categories.filter(item => item.isTrackTime === 1 && item.isEnabled !== 0)
+  if (!tracked.length) return []
+  const lookup = createCategoryIndex(categories)
+  function totals(rows) {
+    const result = new Map()
+    for (const record of rows) {
+      const minutes = recordMinutes(record)
+      for (const id of lookup(record.categoryId).ids) result.set(id, (result.get(id) || 0) + minutes)
+    }
+    return result
+  }
+  const now = totals(records), before = totals(previous)
+  return tracked.map(({ id }) => {
+    const minutes = now.get(id) || 0
+    return { id, name: lookup(id).name, minutes, diff: minutes - (before.get(id) || 0) }
+  })
+}
+
+function addMinutes(groups, id, minutes, lookup) {
+  let group = groups.get(id)
+  if (!group) {
+    const info = lookup(id)
+    group = { id, name: info.name, color: info.category?.color || '#94a3b8', minutes: 0 }
+    groups.set(id, group)
+  }
+  group.minutes += minutes
+}
+function orderedGroups(groups) {
+  return [...groups.values()].sort((a, b) => b.minutes - a.minutes)
 }
 
 // 与 Web 时间表单一致：快捷调整停在相邻记录外，允许同一分钟表示 1m。
@@ -164,22 +205,13 @@ export function matchesCategories(id, selected, categories) {
 
 // 默认归并一级分类；筛选后显示明细，父子同时选中只统计一次。
 export function distributionStats(records, categories, selected = []) {
-  const projected = records
-    .filter((r) => matchesCategories(r.categoryId, selected, categories))
-    .map((r) => {
-      let id = r.categoryId
-      const seen = []
-      while (selected.length === 0 && !seen.includes(id)) {
-        seen.push(id)
-        const parent = categories.find(
-          (c) => c.id === categories.find((c) => c.id === id)?.parentId,
-        )
-        if (!parent) break
-        id = parent.id
-      }
-      return { ...r, categoryId: id }
-    })
-  return categoryStats(projected, categories)
+  const lookup = createCategoryIndex(categories, selected)
+  const groups = new Map()
+  for (const record of records) {
+    const info = lookup(record.categoryId)
+    if (info.matches) addMinutes(groups, selected.length ? record.categoryId : info.root, recordMinutes(record), lookup)
+  }
+  return orderedGroups(groups)
 }
 
 export function trendPeriods(date, mode) {
@@ -190,27 +222,33 @@ export function trendPeriods(date, mode) {
   )
 }
 
-export function periodStatistics(
-  records,
-  categories,
-  selected,
-  periods,
-  average = false,
-) {
-  return periods.map((period) => {
-    const all = records.filter(
-      (r) => r.date >= period.start && r.date <= period.end,
-    )
-    const divisor = average
-      ? Math.max(1, new Set(all.map((r) => r.date)).size)
-      : 1
-    const segments = distributionStats(all, categories, selected).map(
-      (item) => ({ ...item, minutes: item.minutes / divisor }),
-    )
-    return {
-      ...period,
-      segments,
-      minutes: segments.reduce((sum, item) => sum + item.minutes, 0),
-    }
+// 总榜按原始分钟排序，日均的分母包含筛选前所有有记录的日期。
+export function trendStatistics(records, categories, selected, periods, average = false) {
+  const lookup = createCategoryIndex(categories, selected)
+  const totals = new Map(), byDate = new Map()
+  const buckets = periods.map(() => ({ days: new Set(), groups: new Map() }))
+  for (const record of records) {
+    const date = record.date
+    if (!byDate.has(date)) byDate.set(date, periods.findIndex(p => date >= p.start && date <= p.end))
+    const bucket = buckets[byDate.get(date)]
+    if (!bucket) continue
+    if (average) bucket.days.add(date)
+    const info = lookup(record.categoryId)
+    if (!info.matches) continue
+    const id = selected.length ? record.categoryId : info.root
+    const minutes = recordMinutes(record)
+    addMinutes(totals, id, minutes, lookup)
+    addMinutes(bucket.groups, id, minutes, lookup)
+  }
+  const data = periods.map((period, index) => {
+    const { days, groups } = buckets[index]
+    const divisor = Math.max(1, days.size)
+    const segments = orderedGroups(groups).map(item => ({ ...item, minutes: item.minutes / divisor }))
+    return { ...period, segments, minutes: segments.reduce((sum, item) => sum + item.minutes, 0) }
   })
+  return { data, totals: orderedGroups(totals) }
+}
+
+export function periodStatistics(records, categories, selected, periods, average = false) {
+  return trendStatistics(records, categories, selected, periods, average).data
 }

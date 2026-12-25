@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 const source = await readFile(new URL('../src/services/time-format.ts', import.meta.url), 'utf8');
-const { periodRange, shiftDate, categoryPath, categoryMatches, validateRecord, recordMinutes, adjustRecordTime, durationEnd, matchesCategories, distributionStats, trendPeriods, periodStatistics } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+const { periodRange, shiftDate, categoryPath, categoryMatches, validateRecord, recordMinutes, adjustRecordTime, durationEnd, matchesCategories, distributionStats, trendPeriods, periodStatistics, trackedComparisons, trendStatistics } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 test('日周月区间遵循周一开始、闰年、跨年及月底夹紧', () => {
   assert.deepEqual(periodRange('2026-01-01', 'week'), { start: '2025-12-29', end: '2026-01-04', days: 7 });
   assert.deepEqual(periodRange('2024-02-18', 'month'), { start: '2024-02-01', end: '2024-02-29', days: 29 });
@@ -62,4 +62,33 @@ test('十期趋势跨年、闰月完整，按全部记录日数计算筛选日�
   const result = periodStatistics(records, categories, ['a'], periods, true);
   assert.equal(result.at(-2).minutes, 30);
   assert.equal(result.at(-1).minutes, 0);
+});
+
+test('分类索引保留父子各自的跟踪时长、停用分类历史、缺失父级和循环保护', () => {
+  const categories = [
+    { id: '9223372036854775807', name: '学习', isTrackTime: 1 },
+    { id: '2', name: '阅读', parentId: '9223372036854775807', isTrackTime: 1 },
+    { id: '3', name: '小说', parentId: '2', isTrackTime: 1, isEnabled: 0 },
+    { id: '4', name: '其他', parentId: '5' },
+    { id: '6', name: '循环', parentId: '6' },
+  ];
+  const row = (categoryId, endMinute) => ({ categoryId, startMinute: 0, endMinute });
+  const records = [row('3', 49), row('9223372036854775807', 9), row('4', 4), row('6', 0)];
+  assert.deepEqual(trackedComparisons(records, [row('2', 59)], categories), [
+    { id: '9223372036854775807', name: '学习', minutes: 60, diff: 0 },
+    { id: '2', name: '学习 / 阅读', minutes: 50, diff: -10 },
+  ]);
+  assert.deepEqual(distributionStats(records, categories).map(item => item.name), ['学习', '其他', '循环']);
+});
+
+test('趋势总榜按原始分钟数和首次出现排序，按周期内全部记录日计算日均', () => {
+  const data = [
+    { date: '2026-12-01', categoryId: '2', startMinute: 0, endMinute: 59 },
+    { date: '2026-12-02', categoryId: '3', startMinute: 0, endMinute: 0 },
+    { date: '2027-01-01', categoryId: '1', startMinute: 0, endMinute: 59 },
+  ];
+  const cats = ['1', '2', '3'].map(id => ({ id, name: id }));
+  const summary = trendStatistics(data, cats, ['1', '2'], trendPeriods('2027-01-31', 'month'), true);
+  assert.deepEqual(summary.totals.map(row => [row.id, row.minutes]), [['2', 60], ['1', 60]]);
+  assert.deepEqual(summary.data.slice(-2).map(row => row.minutes), [30, 60]);
 });

@@ -16,7 +16,7 @@ const tab = useTabPanel('pages/time/index')
 const { refreshTheme, onShow, onHide, onReady } = tab
 const { onTabScroll, onTabPull, tabContentStyle, appTabInset } = useTabBarScroll(tab)
 import { takeRecordChange } from '../../services/time-changes.ts'
-import { nextTick, computed, reactive, ref, getCurrentInstance, onMounted, watch } from 'vue'
+import { nextTick, computed, reactive, ref, shallowRef, getCurrentInstance, onMounted, watch } from 'vue'
 import { useWindowResize } from '../../services/window-resize.ts'
 import PageHeader from '../../components/PageHeader.uvue'
 import spacing from '../../styles/spacing.json'
@@ -36,8 +36,8 @@ import type { Category, TimeRecord } from '../../services/dashboard.ts'
 import { getPeriodRecords } from '../../services/time.ts'
 import {
   categoryPath,
-  categoryMatches,
-  matchesCategories,
+  trackedComparisons,
+  createCategoryIndex,
   periodRange,
   shiftDate,
   recordMinutes,
@@ -68,6 +68,19 @@ let initialTimelineHeight = 0
 initialTimelineHeight = initialTimeViewportHeight(uni.getWindowInfo(), readNavigationCapsule())
 // #endif
 const timelineHeight = ref(initialTimelineHeight)
+// 卡片和下方统计共享滚动容器。按最小行高预留下一屏，避免提前露出统计或翻页时内容不足。
+const cardBatch = computed(() => Math.max(24, Math.ceil(timelineHeight.value / spacing.controlMin)))
+const cardTop = ref(0)
+const cardLimit = computed(() => {
+  const batch = cardBatch.value
+  return (Math.floor(cardTop.value / (batch * spacing.controlMin)) + 2) * batch
+})
+function scrollTime(event) {
+  onTabScroll(event)
+  // 半屏移动一次窗口，避免滚动的每个像素都更新子组件。
+  const step = Math.max(spacing.controlMin, Math.floor(timelineHeight.value / 2))
+  cardTop.value = Math.floor(Math.max(0, event.detail.scrollTop) / step) * step
+}
 async function measureTimelineHeight() {
   await nextTick()
   // 刻度和新增按钮共用底栏上方的区域，滚动和底栏收放都不改变这个高度。
@@ -103,23 +116,23 @@ const modeOptions = [
 const loading = ref(false),
   refreshing = ref(false)
 const errorText = ref('')
-const categories = ref<Category[]>([]),
-  records = ref<TimeRecord[]>([]),
-  previous = ref<TimeRecord[]>([])
+const categories = shallowRef<Category[]>([]),
+  records = shallowRef<TimeRecord[]>([]),
+  previous = shallowRef<TimeRecord[]>([])
 // 今日可以先展示，昨日数据未到时不能把它当作零分钟计算增减。
 const comparisonReady = ref(true)
 const periodCache = createPeriodCache(getPeriodRecords)
-const neighbours = ref<{ date: string; records: TimeRecord[]; ready: boolean; error: string }[]>([])
+const neighbours = shallowRef<{ date: string; records: TimeRecord[]; ready: boolean; error: string }[]>([])
 const range = computed(() => periodRange(date.value, mode.value))
 const queryKey = computed(() => mode.value + ':' + range.value.start)
 const loadedQueryKey = ref('')
 const loadedOwner = ref('')
 const recordsReady = computed(() => !!session.token && loadedOwner.value === session.token && loadedQueryKey.value === queryKey.value)
-const filtered = computed(() =>
-  records.value.filter((r) =>
-    matchesCategories(r.categoryId, selectedCategories.value, categories.value),
-  ),
-)
+const filtered = computed(() => {
+  if (!selectedCategories.value.length) return records.value
+  const lookup = createCategoryIndex(categories.value, selectedCategories.value)
+  return records.value.filter(record => lookup(record.categoryId).matches)
+})
 const filterLabel = computed(() =>
   selectedCategories.value.length === 0
     ? '全部分类'
@@ -127,22 +140,7 @@ const filterLabel = computed(() =>
       ? categoryPath(selectedCategories.value[0], categories.value)
       : selectedCategories.value.length + ' 个分类',
 )
-const comparisons = computed(() =>
-  categories.value
-    .filter((c) => c.isTrackTime === 1 && c.isEnabled !== 0)
-    .map((c) => {
-      const sum = (items: TimeRecord[]) =>
-        items
-          .filter((r) => categoryMatches(r.categoryId, c.id, categories.value))
-          .reduce((total, r) => total + recordMinutes(r), 0)
-      return {
-        id: c.id,
-        name: categoryPath(c.id, categories.value),
-        minutes: sum(records.value),
-        diff: sum(records.value) - sum(previous.value),
-      }
-    }),
-)
+const comparisons = computed(() => trackedComparisons(records.value, previous.value, categories.value))
 const total = computed(() =>
   filtered.value.reduce((sum, r) => sum + recordMinutes(r), 0),
 )
@@ -204,10 +202,10 @@ onHide(() => {
 function applyRecordChange() {
   const change = takeRecordChange()
   if (change && recordsReady.value) {
-    records.value = records.value.filter(
+    const updated = records.value.filter(
       (r) => r.id !== change.deletedId && r.id !== change.record?.id,
     )
-    previous.value = previous.value.filter(
+    const updatedPrevious = previous.value.filter(
       (r) => r.id !== change.deletedId && r.id !== change.record?.id,
     )
     const item = change.record
@@ -220,13 +218,15 @@ function applyRecordChange() {
       item.date >= previousRange.start &&
       item.date <= previousRange.end
     )
-      previous.value.push(item)
+      updatedPrevious.push(item)
     if (
       item?.date &&
       item.date >= range.value.start &&
       item.date <= range.value.end
     )
-      records.value.push(item)
+      updated.push(item)
+    records.value = updated
+    previous.value = updatedPrevious
     revision.value++
     generation++
     loading.value = false
@@ -441,7 +441,7 @@ function closeEditor() {
       enhanced
       :show-scrollbar="false"
       class="tab-scroll ui-tab-scroll time-scroll"
-      @scroll="onTabScroll"
+      @scroll="scrollTime"
       :refresher-enabled="true"
       :refresher-triggered="refreshing"
       refresher-background="transparent"
@@ -465,7 +465,7 @@ function closeEditor() {
           <view class="time-layout ui-gap-md">
           <view class="time-main-panel" :aria-busy="loading">
           <TimePeriodPager
-            :date="date" :mode="mode" :view="viewMode"
+            :date="date" :mode="mode" :view="viewMode" :card-limit="cardLimit" :card-top="cardTop"
             :available-height="timelineHeight" :active="timelineActive" :loading="loading && !recordsReady"
             :disabled="refreshing || !!editor || showFilters || !!errorText"
             :records="records" :categories="categories" :selected="selectedCategories" :neighbours="neighbours"

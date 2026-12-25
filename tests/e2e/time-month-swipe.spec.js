@@ -11,7 +11,7 @@ const records = [previousMonthEnd, monthStart].map((date, index) => ({
 const response = data => ({ json: { code: 0, message: null, data } });
 const offsetFromEnd = el => Math.abs(el.scrollWidth - el.clientWidth - el.scrollLeft);
 
-async function openTimeline(page, apiMock, width, theme, holdRange) {
+async function openTimeline(page, apiMock, width, theme, holdRange, rows = records) {
   await page.setViewportSize({ width, height: 844 });
   await page.clock.setFixedTime(new Date(monthStart + 'T18:00:00'));
   await page.emulateMedia({ colorScheme: theme });
@@ -20,11 +20,11 @@ async function openTimeline(page, apiMock, width, theme, holdRange) {
     'GET /api/auth/secondary-lock/menus': response([]),
     'GET /api/menu/visuals': response({ menus: [], cards: {}, bindingRequiredPaths: [] }),
     'GET /api/timeTrackerCategory/all': response([{ id: '1', name: '工作', color: '#1677ff' }]),
-    'GET /api/timeRecord/query': request => response(records.filter(record => record.date === new URL(request.url()).searchParams.get('date'))),
+    'GET /api/timeRecord/query': request => response(rows.filter(record => record.date === new URL(request.url()).searchParams.get('date'))),
     'GET /api/timeRecord/queryByDateRange': async request => {
       const query = new URL(request.url()).searchParams;
       await holdRange?.(query.get('startDate'));
-      return response(records.filter(record => record.date >= query.get('startDate') && record.date <= query.get('endDate')));
+      return response(rows.filter(record => record.date >= query.get('startDate') && record.date <= query.get('endDate')));
     },
   });
   await page.goto('/#/pages/time/index');
@@ -238,3 +238,76 @@ for (const [period, pendingStart, previousDate, returnDate] of [
     }
   });
 }
+
+test('月卡片纵滑不创建相邻月，按时间排序逐批滚到最后一条和统计区', async ({ page, apiMock }) => {
+  const rows = Array.from({ length: 72 }, (_, index) => ({
+    id: String(index + 1), date: '2027-01-0' + (Math.floor(index / 12) + 1), categoryId: '1',
+    startMinute: index % 12 * 60, endMinute: index % 12 * 60 + 59, title: '模拟记录' + index,
+  })).reverse();
+  await openTimeline(page, apiMock, 390, 'light', undefined, rows);
+  await page.getByRole('button', { name: '月视图' }).click();
+  await page.getByRole('button', { name: '卡片视图' }).click();
+  const cards = page.locator('.record-card-title');
+  await expect(cards).toHaveCount(48);
+  await expect(cards.first()).toHaveText('模拟记录0');
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    for (const [type, y] of [['touchStart', 400], ['touchMove', 350], ['touchEnd', 0]]) {
+      await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y ? [{ x: 170, y }] : [] });
+      await expect(page.locator('.time-period-pane')).toHaveCount(1);
+    }
+  } finally { await cdp.detach(); }
+  // 触屏惯性滚动结束后再用滚轮，避免浏览器丢弃不同设备的连续输入。
+  await stableBox(cards.first());
+  await page.locator('.time-scroll').hover();
+  await page.mouse.wheel(0, 2500);
+  await expect(cards).toHaveCount(72);
+  await expect(cards.last()).toHaveText('模拟记录71');
+  await page.mouse.wheel(0, 5000);
+  await expect(page.locator('.time-stats-panel')).toBeInViewport();
+});
+
+test('长月卡片深滚后横滑只渲染窗口内的相邻记录，落位后可滚到月末并返回月初', async ({ page, apiMock }) => {
+  const rows = Array.from({ length: 90 }, (_, day) => {
+    const date = new Date(Date.UTC(2026, 11, day + 1)).toISOString().slice(0, 10);
+    return Array.from({ length: 15 }, (_, i) => ({
+      id: String(day * 15 + i + 1), date, categoryId: '1', startMinute: i * 60, endMinute: i * 60 + 59,
+      title: '模拟记录 ' + date + ' 第' + (i + 1) + '条',
+    }));
+  }).flat();
+  await openTimeline(page, apiMock, 390, 'light', undefined, rows);
+  const ready = page.waitForResponse(response => response.url().includes('queryByDateRange') && response.url().includes('2027-02-01'));
+  await page.getByRole('button', { name: '月视图' }).click();
+  await (await ready).finished();
+  await page.getByRole('button', { name: '卡片视图' }).click();
+  const cards = page.locator('.record-card-title');
+  await expect(cards).toHaveCount(48);
+  const scroll = page.locator('.time-scroll .uni-scroll-view[style]').first();
+  await scroll.hover();
+  for (let step = 0; step < 6; step++) {
+    const top = await scroll.evaluate(el => el.scrollTop);
+    await page.mouse.wheel(0, 3400);
+    await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeGreaterThan(top);
+  }
+  const pager = page.locator('.time-period-pager');
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 285, y: 365 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 125, y: 365 }] });
+    await expect(pager).toHaveAttribute('data-phase', 'dragging');
+    await expect(pager.locator('.time-period-preview:has(.record-card-title)')).toHaveCount(2);
+    expect(await cards.count()).toBeLessThan(200);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(pager).toHaveAttribute('data-phase', 'idle');
+    await expect(page.locator('.date-value')).toContainText('2027-02');
+  } finally { await cdp.detach(); }
+  await scroll.hover();
+  await page.mouse.wheel(0, 50000);
+  await expect(page.locator('.time-stats-panel')).toBeInViewport();
+  await expect(cards.last()).toHaveText('模拟记录 2027-02-28 第15条');
+  await page.mouse.wheel(0, -50000);
+  await expect(cards.first()).toHaveText('模拟记录 2027-02-01 第1条');
+  await expect(cards.first()).toBeInViewport();
+});

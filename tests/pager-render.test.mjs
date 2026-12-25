@@ -7,7 +7,7 @@ import { setup } from './support/uvue-setup.mjs'
 const items = (count, prefix = '') => Array.from({ length: count }, (_, i) => ({ id: prefix + i }))
 const { outputFiles } = buildSync({
   stdin: { contents: `export { swipeDate } from './src/pages/time/services/period-date.ts'
-    export { periodRange, matchesCategories } from './src/services/time-format.ts'
+    export { periodRange, createCategoryIndex } from './src/services/time-format.ts'
     export { calendarMonth, calendarBounds } from './src/services/calendar.ts'
     export { addMonthsClamped } from './src/services/records/contracts.ts'`, resolveDir: process.cwd() },
   bundle: true, write: false, format: 'cjs',

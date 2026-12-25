@@ -7,7 +7,7 @@ import { bindHorizontalWheel } from '../../../services/pager-mouse-drag.ts'
 import { onTabHide } from '../../../services/tab-window.ts'
 import TimeTimeline from '../../../components/TimeTimeline.uvue'
 import TimeRecordCards from '../../../components/TimeRecordCards.uvue'
-import { matchesCategories, periodRange } from '../../../services/time-format.ts'
+import { createCategoryIndex, periodRange } from '../../../services/time-format.ts'
 import PeriodSwipeSurface from '../../../components/PeriodSwipeSurface.uvue'
 import { usePeriodPager } from '../../../services/use-period-pager.ts'
 import { swipeDate } from '../services/period-date.ts'
@@ -17,7 +17,7 @@ import type { Category, TimeRecord } from '../../../services/dashboard.ts'
 const props = defineProps<{
   date: string; mode: string; view: string; records: TimeRecord[]; categories: Category[]; selected: string[]
   neighbours: { date: string; records: TimeRecord[]; ready: boolean; error: string }[]
-  active: boolean; loading: boolean; disabled: boolean; availableHeight: number
+  active: boolean; cardLimit: number; cardTop: number; loading: boolean; disabled: boolean; availableHeight: number
 }>()
 const emit = defineEmits(['date-motion', 'select-date', 'edit'])
 const root = ref(null), timeline = ref(null)
@@ -69,13 +69,15 @@ const steps = computed(() => {
   // #endif
   return previews.value ? [0, -1, 1] : [0]
 })
+const category = computed(() => createCategoryIndex(props.categories, props.selected))
 const panes = computed(() => steps.value.map(step => {
   const date = step ? targetDate(step) : props.date
   const range = periodRange(date, props.mode)
   const neighbour = props.neighbours.find(item => item.date >= range.start && item.date <= range.end)
   const records = step === 0 ? props.records : neighbour?.records || []
   return { step, date, range, records,
-    filtered: records.filter(record => matchesCategories(record.categoryId, props.selected, props.categories)),
+    filtered: props.view === 'card' && props.selected.length
+      ? records.filter(record => category.value(record.categoryId).matches) : records,
     loading: step === 0 ? props.loading : !neighbour?.ready && !neighbour?.error,
     error: step === 0 ? '' : neighbour?.error || '' }
 }))
@@ -97,10 +99,10 @@ onTabHide(reset)
         <view v-if="pane.error" class="period-preview-state" :style="{ minHeight: availableHeight / 4 + 'px' }"><text class="period-preview-text" :class="themeClass('period-preview-text')">该周期加载失败，切换后可重试</text></view>
         <TimeTimeline v-else-if="view === 'timeline'" :ref="value => setTimeline(value, pane.date)"
           :available-height="availableHeight" :active="active && pane.step === 0" :loading="pane.loading" :records="pane.records" :selected="selected"
-          :start-at-end="mode === 'month' && pane.step < 0"
+          :preview="pane.step !== 0" :start-at-end="mode === 'month' && pane.step < 0"
           :categories="categories" :start-date="pane.range.start" :days="pane.range.days" :selected-date="pane.date"
           :ignore-click="ignoreClick" @select-date="emit('select-date', $event)" @edit="edit" />
-        <TimeRecordCards v-else :loading="pane.loading" :records="pane.filtered" :show-date="mode !== 'day'" :categories="categories" :ignore-click="ignoreClick" @edit="edit" />
+        <TimeRecordCards v-else :limit="cardLimit" :scroll-top="cardTop" :viewport="availableHeight" :loading="pane.loading" :records="pane.filtered" :show-date="mode !== 'day'" :categories="categories" :ignore-click="ignoreClick" @edit="edit" />
       </view>
     </PeriodSwipeSurface>
   </view>

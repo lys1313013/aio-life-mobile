@@ -1,33 +1,67 @@
 <script setup lang="ts">
 import { themeClass } from '../services/theme.ts'
 import { computed } from 'vue'
+import spacing from '../styles/spacing.json'
+import typography from '../styles/typography.json'
 import CategoryIcon from './CategoryIcon.uvue'
 import type { Category, TimeRecord } from '../services/dashboard.ts'
 import {
-  categoryPath,
+  createCategoryIndex,
   parseDate,
   recordMinutes,
 } from '../services/time-format.ts'
 import { clockLabel, durationLabel } from '../services/dashboard-format.ts'
-const props = defineProps<{ records: TimeRecord[]; categories: Category[]; showDate?: boolean; loading?: boolean; ignoreClick?: () => boolean }>()
+const props = defineProps<{ records: TimeRecord[]; limit: number; scrollTop: number; viewport: number; categories: Category[]; showDate?: boolean; loading?: boolean; ignoreClick?: () => boolean }>()
 const emit = defineEmits(['edit'])
 function edit(record: TimeRecord) {
   if (!props.loading && !props.ignoreClick?.()) emit('edit', record)
 }
+const category = computed(() => createCategoryIndex(props.categories))
+const ordered = computed(() => [...props.records].sort((a, b) =>
+  (a.date || '').localeCompare(b.date || '') || a.startMinute - b.startMinute))
+// 每条只有固定单行摘要和可选单行标题，行高与下方样式使用同一组令牌。
+const caption = typography.roles.caption.lineHeight
+const summary = typography.roles['body-strong'].lineHeight + 2 * spacing.inline
+const layout = computed(() => {
+  let top = 0
+  const days = new Map()
+  for (const record of ordered.value) {
+    const date = record.date
+    if (!date) continue
+    if (!days.has(date)) {
+      top += (props.showDate ? caption + spacing.inline : 0) + 2 * spacing.detail + spacing.section
+      days.set(date, { date, weekday: '周' + '日一二三四五六'[parseDate(date).getDay()], entries: [] })
+    }
+    const day = days.get(date)
+    const divider = day.entries.length > 0
+    const height = Math.max(spacing.controlMin, summary + (record.title ? spacing.detail + caption : 0))
+      + (divider ? spacing.hairline : 0)
+    day.entries.push({ record, top, height, divider })
+    top += height
+  }
+  return Array.from(days.values())
+})
 const groups = computed(() => {
-  const dates = [...new Set(props.records.map((r) => r.date || ''))].sort()
-  return dates.map((date) => ({
-    date,
-    weekday: '周' + '日一二三四五六'[parseDate(date).getDay()],
-    entries: props.records
-      .filter((r) => r.date === date)
-      .sort((a, b) => a.startMinute - b.startMinute)
-      .map((r) => ({
-        ...r,
-        category: props.categories.find((c) => c.id === r.categoryId),
-        name: categoryPath(r.categoryId, props.categories),
-      })),
-  }))
+  const result = []
+  let remaining = props.limit
+  // 小列表完整保留。长列表的当前页与横滑预览共享相同的窗口和占位高度。
+  const windowed = props.records.length > 96 && props.viewport > 0 && props.scrollTop > props.viewport
+  const start = props.scrollTop - props.viewport
+  const end = props.scrollTop + props.viewport * 2
+  for (const day of layout.value) {
+    if (remaining <= 0) break
+    const entries = []
+    let before = 0, after = 0
+    for (const { record, top, height, divider } of day.entries) {
+      if (remaining-- <= 0) break
+      if (windowed && top + height < start) { before += height; continue }
+      if (windowed && top > end) { after += height; continue }
+      const { category: item, name } = category.value(record.categoryId)
+      entries.push({ ...record, category: item, name, divider })
+    }
+    result.push({ date: day.date, weekday: day.weekday, entries, before, after })
+  }
+  return result
 })
 </script>
 <template>
@@ -46,11 +80,12 @@ const groups = computed(() => {
         >{{ group.date.slice(5) }} · {{ group.weekday }}</text
       >
       <view class="record-list" :class="themeClass('record-list')">
+        <view v-if="group.before" :style="{ height: group.before + 'px' }" aria-hidden="true" />
         <view
-          v-for="(item, index) in group.entries"
+          v-for="item in group.entries"
           :key="item.id"
           class="record-card-cell"
-          :class="[themeClass('record-card-cell'), { 'record-row-divider': index > 0 }]"
+          :class="[themeClass('record-card-cell'), { 'record-row-divider': item.divider }]"
         >
           <button hover-class="none"
             role="button"
@@ -84,6 +119,7 @@ const groups = computed(() => {
             <text v-if="item.title" class="record-card-title" :class="themeClass('record-card-title')">{{ item.title }}</text>
           </button>
         </view>
+        <view v-if="group.after" :style="{ height: group.after + 'px' }" aria-hidden="true" />
       </view>
     </view>
   </view>
