@@ -293,3 +293,61 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     expect(errors).toEqual([]);
   });
 }
+
+async function openManyMembers(page, apiMock, width, height) {
+  const members = Array.from({ length: 76 }, (_, i) => ({
+    ...records[i % 4], id: String(i + 1), name: '模拟订阅' + i, providerIconKey: null,
+  }));
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  apiMock({
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/membership/list': ok(members),
+    'GET /api/membership/stats': ok({ activeCount: 76, expiringCount: 19, expiredCount: 0, expiringThisMonthCount: 19, monthlyAmount: 23560 }),
+  });
+  await page.setViewportSize({ width, height });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'member-batch-fixture'));
+  await page.goto('/#/pages/member/index');
+}
+
+test('双列首批不足一屏时自动补齐，窗口缩小后仍可触底', async ({ page, apiMock }) => {
+  await openManyMembers(page, apiMock, 390, 2160);
+  const scroll = page.locator('.category-pager-scroll:has(.category-pager-active)');
+  const cards = scroll.locator('.member-card');
+  await expect(cards).toHaveCount(20);
+  await page.setViewportSize({ width: 1440, height: 2160 });
+  await expect(cards).toHaveCount(40);
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await waitForMemberPager(page);
+  await scroll.hover();
+  await page.mouse.wheel(0, 30000);
+  await expect(cards).toHaveCount(60);
+});
+
+test('长订阅列表分批展开，跨分类返回保持展开数量和滚动位置', async ({ page, apiMock }) => {
+  await openManyMembers(page, apiMock, 390, 844);
+  const cards = page.locator('.member-page-active .member-card');
+  const scroll = page.locator('.category-pager-scroll:has(.category-pager-active)');
+  const top = () => scroll.locator('.uni-scroll-view[style]').evaluate(el => el.scrollTop);
+  await expect(cards).toHaveCount(20);
+  await expect(page.getByRole('button', { name: '全部', exact: true })).toContainText('76');
+  await waitForMemberPager(page);
+  await scroll.hover();
+  await page.mouse.wheel(0, 30000);
+  await expect(cards).toHaveCount(40);
+  await page.mouse.wheel(0, 30000);
+  await expect(cards).toHaveCount(60);
+  const saved = await top();
+  expect(saved).toBeGreaterThan(0);
+  await page.getByRole('button', { name: '购物', exact: true }).click();
+  await expect(cards).toHaveCount(19);
+  await expect(page.locator('.category-pager-page:has(.member-card)')).toHaveCount(5);
+  await waitForMemberPager(page);
+  await page.getByRole('button', { name: '全部', exact: true }).click();
+  await waitForMemberPager(page);
+  await expect(cards).toHaveCount(60);
+  expect(await top()).toBe(saved);
+  await scroll.hover();
+  await page.mouse.wheel(0, 30000);
+  await expect(cards).toHaveCount(76);
+});
