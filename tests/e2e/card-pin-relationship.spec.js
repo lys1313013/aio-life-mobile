@@ -3,6 +3,7 @@ const { expectRowActions } = require('./support/row-action-menu');
 const { waitForMotion } = require('./support/motion');
 const { expectPhoneConfirmation } = require('./support/confirmation');
 const { stableBox } = require('./support/geometry');
+const { pullDown } = require('./gestures');
 const spacing = require('../../src/styles/spacing.json');
 
 const success = data => ({ json: { code: 0, message: null, data } });
@@ -123,6 +124,49 @@ test('目标菜单删除可取消，失败后重试只移除所选目标', async
   await expect(other).toBeVisible();
   expect(writes).toEqual([{ idList: [firstId] }, { idList: [firstId] }]);
   expect(reads).toBe(1);
+});
+
+test('目标下拉刷新期间可跨行删除和固定，旧响应只更新未改动的字段', async ({ page, apiMock }) => {
+  await setup(page, 390, 'light');
+  const record = { type: 3, status: 'in_progress', currentValue: 1, targetValue: 3, isPinned: 0 };
+  const reading = { ...record, id: firstId, title: '模拟阅读' };
+  const running = { ...record, id: secondId, title: '模拟跑步' };
+  const refresh = Promise.withResolvers();
+  let reads = 0;
+  apiMock({
+    ...sessionFixtures,
+    'GET /api/goals': async () => {
+      if (++reads === 1) return success([reading, running]);
+      await refresh.promise;
+      return success([reading, { ...running, currentValue: 2 }]);
+    },
+    'POST /api/goals/batchDelete': success(null),
+    [`PUT /api/goals/${secondId}/pin`]: () => success({ ...running, isPinned: 1 }),
+  });
+  const button = name => page.getByRole('button', { name, exact: true });
+  const first = button('更多操作：模拟阅读');
+  const second = button('更多操作：模拟跑步');
+  const pinned = button('编辑目标：模拟跑步').getByRole('img', { name: '已固定到首页' });
+  await page.goto('/#/pages/tasks/goals');
+  await expect(first).toBeEnabled();
+  try {
+    await pullDown(page, '.mobile-page-scroll');
+    await expect.poll(() => reads).toBe(2);
+    await first.click();
+    await button('删除').click();
+    await page.getByRole('dialog', { name: '删除', exact: true }).getByRole('button', { name: '确定' }).click();
+    await expect(first).toHaveCount(0);
+    await second.click();
+    await button('固定到首页').click();
+    await expect(pinned).toBeVisible();
+    await expect(second).toBeEnabled();
+  } finally {
+    refresh.resolve();
+  }
+  await expect(button('编辑目标：模拟跑步')).toContainText('2 / 3');
+  await expect(first).toHaveCount(0);
+  await expect(pinned).toBeVisible();
+  expect(reads).toBe(2);
 });
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {

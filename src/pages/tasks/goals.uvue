@@ -28,6 +28,7 @@ import {
 const searchOpen = ref(false);
 const goals = ref<any[]>([]),
   loading = ref(false),
+  loaded = ref(false),
   refreshing = ref(false),
   error = ref(''),
   keyword = ref(''),
@@ -49,16 +50,22 @@ onLoad((query) => {
 });
 const scope = createRecordScope((clearData) => {
   filtersOpen.value = false;
-  if (clearData) goals.value = [];
+  if (clearData) {
+    goals.value = [];
+    loaded.value = false;
+  }
 });
 let generation = 0,
   alive = true;
+// 仅合并当前查询期间已成功的操作，保留查询返回的其他记录和进度。
+const changesDuringLoad = new Map<string, 0 | 1 | 'deleted'>();
 onUnmounted(() => {
   alive = false;
   generation++;
 });
 async function load(refresh = false) {
   const current = ++generation;
+  changesDuringLoad.clear();
   loading.value = true;
   refreshing.value = refresh;
   error.value = '';
@@ -73,9 +80,14 @@ async function load(refresh = false) {
       }),
     );
     if (alive && current === generation) {
-      goals.value = data;
+      goals.value = changesDuringLoad.size ? data.flatMap(row => {
+        const change = changesDuringLoad.get(row.id);
+        if (change === 'deleted') return [];
+        return [change === undefined ? row : { ...row, isPinned: change }];
+      }) : data;
+      loaded.value = true;
       if (pendingEditId) {
-        const item = data.find((row) => row.id === pendingEditId);
+        const item = goals.value.find((row) => row.id === pendingEditId);
         pendingEditId = '';
         if (item) open(item);
         else uni.showToast({ title: '目标已删除或不可访问', icon: 'none' });
@@ -135,8 +147,8 @@ function saved(row) {
   else goals.value.unshift(row);
 }
 function deleted(id: string) {
+  if (loading.value) changesDuringLoad.set(id, 'deleted');
   goals.value = goals.value.filter(item => item.id !== id);
-  if (loading.value) void load(refreshing.value);
 }
 async function remove(id: string) {
   if (isUpdating(id)) throw new Error('目标正在更新，请稍后重试');
@@ -152,7 +164,7 @@ const { isPinned, isPinning, togglePin } = useRecordPin(async (id, value) => {
   await scope.wait(setGoalPinned(id, value));
   const row = goals.value.find(item => item.id === id);
   if (row) row.isPinned = value;
-  if (loading.value) void load(refreshing.value);
+  if (loading.value) changesDuringLoad.set(id, value);
 });
 const sortedRows = computed(() => [...goals.value].sort((a, b) => Number(isPinned(b)) - Number(isPinned(a))));
 const tiles = computed(() => sortedRows.value.map(goalTile));
@@ -173,7 +185,8 @@ const tiles = computed(() => sortedRows.value.map(goalTile));
         <FormField label="类型" kind="selector" v-model="filterDraft.type" :options="[defaultFilters.type, ...goalTypes]" />
         <FormField label="状态" kind="selector" v-model="filterDraft.status" :options="[defaultFilters.status, ...statusLabels]" />
       </FilterSheet>
-      <PageState skeleton="list" :loading="loading" :error="error" :empty="!goals.length" @retry="load()">
+      <PageState skeleton="list" :loading="loading" :has-content="loaded" :show-refresh-indicator="!refreshing"
+        :error="error" :empty="loaded && !goals.length" @retry="load()">
         <template #loading>
           <view class="goal-grid">
             <view v-for="n in 6" :key="n" class="record-card ui-card" :class="{ 'record-card-dark': isDark }">

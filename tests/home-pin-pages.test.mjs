@@ -10,7 +10,7 @@ async function pageHarness(kind) {
   const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1];
   const js = (await transform(script, { loader: 'ts', format: 'esm' })).code.replace(/^import[\s\S]*?;\n/gm, '');
   const records = [{ id: '9223372036854775807', title: '模拟记录', isPinned: 0 }];
-  const hooks = {}, writes = [], toasts = [];
+  const hooks = {}, reads = [], writes = [], toasts = [];
   const editor = { value: null };
   let failPin = false, heldRead = null;
   const pin = async (id, isPinned) => {
@@ -42,7 +42,7 @@ async function pageHarness(kind) {
     useAppLayout: () => ({ appGridCell: () => ({}) }),
     usePageRefresh: load => load,
     createRecordScope: () => ({ wait: promise => promise }),
-    fetchGoals: async () => heldRead || records, fetchEvents: async () => records,
+    fetchGoals: async query => { reads.push(query); return heldRead || records; }, fetchEvents: async () => records,
     setGoalPinned: pin, setAnniversaryPinned: pin,
     goalTypes: ['日'], statusLabels: [], statuses: [],
     textTags: value => value || '', daysFromToday: () => 0,
@@ -50,7 +50,7 @@ async function pageHarness(kind) {
   };
   const api = new Function(...Object.keys(fixture), `${js}\nreturn { load, open, sortedRows, togglePin, isPinning, saved, deleted, ${kind === 'goal' ? '' : 'form,'} rows: ${kind === 'goal' ? 'goals' : 'rows'} };`)(...Object.values(fixture));
   if (kind === 'goal') api.form = editor;
-  return { ...api, hooks, records, writes, toasts, holdRead: promise => { heldRead = promise; }, failPin: (value = true) => { failPin = value; } };
+  return { ...api, hooks, records, reads, writes, toasts, holdRead: promise => { heldRead = promise; }, failPin: (value = true) => { failPin = value; } };
 }
 
 for (const kind of ['goal', 'anniversary']) {
@@ -120,13 +120,31 @@ test('目标保存或删除后，未完成的旧列表响应不得覆盖局部�
   assert.equal(page.rows.value[0].title, '新标题');
   let finish; page.holdRead(new Promise(done => { finish = done; }));
   const pendingDelete = page.load();
-  // 删除时列表仍在加载，页面会重新请求当前筛选结果。新请求不能复用删除前的快照。
-  let refresh;
-  page.holdRead(new Promise(done => { refresh = done; }));
+  const readsBeforeDelete = page.reads.length;
   page.deleted(old.id);
   assert.deepEqual(page.rows.value, []);
   finish([old]); await pendingDelete;
   assert.deepEqual(page.rows.value, []);
-  refresh([]); await new Promise(done => setImmediate(done));
-  assert.deepEqual(page.rows.value, []);
+  assert.equal(page.reads.length, readsBeforeDelete, '删除时合并当前查询结果，无需重查');
+});
+
+test('目标刷新期间跨行删除与固定不重查列表，仍接收其他字段更新', async () => {
+  const page = await pageHarness('goal');
+  page.records.push({ id: '2', title: '目标乙' }, { id: '3', title: '目标丙', isPinned: 0 });
+  await page.load();
+  const { promise, resolve } = Promise.withResolvers();
+  page.holdRead(promise);
+  const refreshing = page.load(true);
+  page.deleted(page.records[0].id);
+  page.deleted('2');
+  await page.togglePin(page.rows.value[0]);
+  assert.deepEqual(page.rows.value.map(row => row.id), ['3']);
+  const updated = { id: '3', title: '更新后的目标丙', isPinned: 0 };
+  resolve([page.records[0], page.records[1], updated]);
+  await refreshing;
+  assert.deepEqual(page.rows.value, [{ ...updated, isPinned: 1 }]);
+  assert.equal(page.reads.length, 2);
+  page.holdRead(Promise.resolve([updated]));
+  await page.load();
+  assert.equal(page.rows.value[0].isPinned, 0, '下一次主动刷新采用最新服务端状态');
 });
