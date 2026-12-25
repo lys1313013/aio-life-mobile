@@ -16,7 +16,7 @@ export function exerciseMonthWindow(labels: string[], series: ChartSeries[], req
   const months = Array.from({ length: count }, (_, index) => year + '-' + String(index + 1).padStart(2, '0'))
   const indices = new Map(labels.map((label, index) => [label, index]))
   return {
-    labels: months, xLabels: months.map(month => Number(month.slice(5)) + '月'),
+    labels: months, xLabels: months.map((_, index) => String(index + 1)),
     year: String(year),
     series: series.map(item => ({ ...item, values: months.map(month => {
       const index = indices.get(month)

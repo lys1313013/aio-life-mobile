@@ -39,7 +39,7 @@ async function prepare(page, data = points) {
   return state;
 }
 const scrollOffset = chart => chart.locator('.chart-plot-scroll .uni-scroll-view').evaluateAll(elements => Math.max(0, ...elements.map(el => el.scrollLeft)));
-const monthLabels = count => Array.from({ length: count }, (_, i) => (i + 1) + '月');
+const monthLabels = count => Array.from({ length: count }, (_, i) => String(i + 1));
 const geometry = chart => chart.evaluate(element => ({ height: element.getBoundingClientRect().height,
   next: element.nextElementSibling.getBoundingClientRect().top - element.getBoundingClientRect().top }));
 

@@ -17,7 +17,7 @@ test('月图按自然年切换，历史年补零且不跨年，保留类型颜�
   assert.equal(latest.labels.length, 12)
   assert.equal(latest.labels[0], '2025-01')
   assert.equal(latest.labels.at(-1), '2025-12')
-  assert.deepEqual(latest.xLabels, Array.from({ length: 12 }, (_, i) => (i + 1) + '月'))
+  assert.deepEqual(latest.xLabels, ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'])
   assert.deepEqual(latest.series[0].values, [3, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0])
   assert.equal(latest.hasOlder, true)
   assert.equal(latest.hasNewer, false)
