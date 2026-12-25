@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { canPushPage, pushPage } from '../../services/page-push.ts'
-import { publicImageUrl } from '../../services/image-path.ts';
+import { useImageSource } from '../../services/use-image-source.ts'
+import ImagePlaceholder from '../../components/ImagePlaceholder.uvue'
 import AchievementDetail from '../records/components/AchievementDetail.uvue'
 import ModalMotion from '../../components/ModalMotion.uvue'
 import TabPage from '../../components/TabPage.uvue'
@@ -146,10 +147,28 @@ async function startScan() {
   }
 }
 const user = computed(() => session.user)
+// 安卓微信会在首页预挂载「我」。首次显示才绑定头像，离开时只保留已加载成功的同一张图。
+const avatarDisplayed = ref(false)
+watch([() => user.value?.avatarUrl, () => session.token], () => { avatarDisplayed.value = false }, { flush: 'sync' })
+const { source: avatarSource, loading: avatarLoading, failed: avatarFailed,
+  load: loadAvatar, imageLoad, imageError } = useImageSource(
+  () => ({ url: visible.value || avatarDisplayed.value ? user.value?.avatarUrl : '' }),
+)
+function avatarLoaded() {
+  if (!avatarSource.value) return
+  avatarDisplayed.value = true
+  imageLoad()
+}
+function avatarError() {
+  if (!avatarSource.value) return
+  avatarDisplayed.value = false
+  imageError()
+}
 const loading = ref(false)
 const refreshing = ref(false)
 async function pullRefresh() {
   if (refreshing.value) return
+  if (avatarFailed.value) loadAvatar()
   const version = revision
   refreshing.value = true
   await nextTick()
@@ -228,7 +247,7 @@ async function loadProfile() {
   loading.value = true
   errorText.value = ''
   try {
-    await fetchUser()
+    await fetchUser(() => visible.value && revision === version)
   } catch (error) {
     if (!visible.value || revision !== version || token !== session.token) return
     if (error.name === 'SessionExpiredError') {
@@ -309,10 +328,12 @@ async function loadUnread() {
         >
         <view v-if="user" class="profile-card ui-pad-card" @click="openPage('settings')">
           <view class="profile-portrait">
-            <image v-if="publicImageUrl(user.avatarUrl)" class="profile-avatar"
-              :src="publicImageUrl(user.avatarUrl)" mode="aspectFill" :class="themeClass('profile-avatar', layer.appearance)" />
-            <view v-else class="profile-avatar" :class="themeClass('profile-avatar', layer.appearance)">
-              <text class="avatar-letter" :class="themeClass('avatar-letter', layer.appearance)">{{ user.name.slice(0, 1) }}</text>
+            <view class="profile-avatar" :class="themeClass('profile-avatar', layer.appearance)">
+              <image v-if="avatarSource && !avatarFailed" :key="avatarSource" class="profile-avatar-image"
+                :src="avatarSource" mode="aspectFill" @load="!layer.preview && avatarLoaded()" @error="!layer.preview && avatarError()" />
+              <ImagePlaceholder v-if="avatarLoading || avatarFailed" :loading="avatarLoading" :failed="avatarFailed"
+                label="正在加载头像" retry-label="重试加载头像" @retry="loadAvatar" />
+              <text v-else-if="!avatarSource" class="avatar-letter" :class="themeClass('avatar-letter', layer.appearance)">{{ user.name.slice(0, 1) }}</text>
             </view>
             <button v-if="achievement && badges?.image" class="profile-worn" hover-class="none" role="button"
               aria-label="查看佩戴的徽章" @click.stop="openWorn">
@@ -565,6 +586,8 @@ async function loadUnread() {
   height: 32px;
 }
 .profile-avatar {
+  position: relative;
+  overflow: hidden;
   flex-shrink: 0;
   height: 72px;
   width: 72px;
@@ -573,6 +596,7 @@ async function loadUnread() {
   align-items: center;
   justify-content: center;
 }
+.profile-avatar-image { width: 100%; height: 100%; }
 .avatar-letter {
   @include type-style('avatar');
   color: #4f78c4;

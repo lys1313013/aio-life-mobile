@@ -28,7 +28,7 @@ const priority = load('pages/home/services/home-priority.ts', {}, 'createHomeQue
 const { webLink } = load('services/dashboard-format.ts', {}, 'webLink')
 const catalog = load('services/life-catalog.ts', {}, 'nativeDestination, readQuickLinks, QUICK_NAV_MAX')
 
-function homeCovers(overrides = {}) {
+function imageFixture() {
   const session = reactive({ token: 'fixture' })
   const downloads = []
   const deps = { ref, computed, watch, session, onUnmounted() {} }
@@ -36,6 +36,11 @@ function homeCovers(overrides = {}) {
     ...deps, ...load('services/image-path.ts', {}, 'isSharedCoverPath, publicImageUrl'),
     authFileUrl: async id => { downloads.push(id); return 'mock:' + id },
   }, 'useImageSource')
+  return { deps, downloads, session, useImageSource }
+}
+
+function homeCovers(overrides = {}) {
+  const { deps, downloads, session, useImageSource } = imageFixture()
   function mount(input) {
     const props = reactive({ active: true, ...input })
     return { props, ...load('pages/home/SummaryCover.uvue', {
@@ -44,6 +49,71 @@ function homeCovers(overrides = {}) {
   }
   return { mount, session, downloads }
 }
+
+test('安卓微信预挂载「我」时不请求头像，返回时保留成功的图片，丢弃失败或过期的图片', async () => {
+  const { deps, session, useImageSource, downloads } = imageFixture()
+  const hooks = {}
+  const avatarUrl = 'https://example.test/avatar.png'
+  const firstRead = gate()
+  let reads = 0
+  session.user = { id: '1', avatarUrl }
+  const profile = load('pages/profile/ProfileTab.uvue', {
+    ...deps, useImageSource, spacing: JSON.parse(read('styles/spacing.json')), themeTransitionDuration: 0,
+    secondaryLock: { visible: false },
+    useTabPanel: () => ({ onShow(fn) { hooks.show = fn }, onHide(fn) { hooks.hide = fn }, onUnload() {} }),
+    useTabBarScroll: () => ({}), useWeixinThemeReveal: () => ({ finishReveal() {} }),
+    useProfileBadges: () => ({}), champagneStar: () => '', restoreSession() {},
+    menuVisuals: { load() {} }, usePageRefresh: load => load,
+    fetchUser: async (accept = () => true) => {
+      const user = ++reads === 1 ? await firstRead.promise : { ...session.user }
+      if (accept()) session.user = user
+      return user
+    },
+    request: async path => { assert.equal(path, '/message/unread-count'); return { count: 0 } },
+  }, 'avatarSource, avatarLoading, avatarFailed, avatarLoaded, avatarError')
+  const source = () => profile.avatarSource.value
+  await flush()
+  assert.equal(source(), '')
+  assert.equal(reads, 0)
+  hooks.show()
+  await flush()
+  assert.equal(reads, 1)
+  assert.equal(source(), avatarUrl)
+  profile.avatarError()
+  session.user = { ...session.user }
+  await flush()
+  assert.equal(profile.avatarFailed.value, true)
+  hooks.hide()
+  await flush()
+  assert.equal(source(), '')
+  hooks.show()
+  await flush()
+  assert.equal(source(), avatarUrl)
+  assert.equal(profile.avatarFailed.value, false)
+  profile.avatarLoaded()
+  hooks.hide()
+  await flush()
+  assert.equal(source(), avatarUrl)
+  assert.equal(profile.avatarLoading.value, false)
+  const changed = 'https://example.test/changed.png'
+  session.user.avatarUrl = changed
+  await flush()
+  assert.equal(source(), '')
+  hooks.show()
+  await flush()
+  assert.equal(source(), changed)
+  // 首页预取的资料让用户无需等待首个查询即可进入编辑页。换图返回后，旧查询才完成。
+  firstRead.resolve({ id: '1', avatarUrl })
+  await flush()
+  assert.equal(source(), changed)
+  assert.equal(session.user.avatarUrl, changed)
+  profile.avatarLoaded()
+  hooks.hide()
+  session.token = 'other-fixture'
+  await flush()
+  assert.equal(source(), '')
+  assert.deepEqual(downloads, [])
+})
 
 test('微信首页进设备再返回时，设备和衣橱保留已显示的缩略图，换图和退出账号时清除', async () => {
   const { mount, session, downloads } = homeCovers()
