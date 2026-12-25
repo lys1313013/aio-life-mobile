@@ -69,7 +69,7 @@ function outfit(id = key) {
   const editor = useEditor({}, library)
   editor.changeMode('WEAR')
   editor.choose(rows[0])
-  editor.look.scene = '聚会'
+  editor.look.scene = ['聚会']
   return record(payload(editor.look), id)
 }
 function deferred() {
@@ -357,9 +357,9 @@ test('单改角度和取景会持久化，元数据局部提交，保存失败�
     library,
   )
   await editor.start({ id: key })
-  editor.look.scene = '  '
+  editor.look.scene = []
   await assert.rejects(editor.save(), /版本冲突/)
-  assert.deepEqual(changes[0], { version: 1, scene: null })
+  assert.deepEqual(changes[0], { version: 1, scene: [] })
   editor.select(rows[0].id)
   editor.adjust('rotate')
   editor.setFrame(crop(2))
@@ -373,11 +373,11 @@ test('单改角度和取景会持久化，元数据局部提交，保存失败�
   const copy = readLook(outfit(), true)
   assert.equal(copy.id, '')
   assert.equal(copy.version, 0)
-  editor.look.scene = '其他'
+  editor.look.scene = ['通勤', '其他']
   await assert.rejects(editor.save(), /具体场景/)
 })
 
-test('保存弹窗取消不改原数据，无变化关闭不提交，空白场景可清除', async () => {
+test('保存弹窗取消不改原数据，无变化关闭不提交，取消最后一项清空场景', async () => {
   const writes = []
   const editor = useEditor(
     {
@@ -396,13 +396,72 @@ test('保存弹窗取消不改原数据，无变化关闭不提交，空白场�
   first.chooseScene('正式')
   assert.equal(editor.dirty, false)
   const current = useDetails(editor)
-  assert.equal(current.form.scene, '聚会')
-  assert.equal(current.custom.value, true)
+  assert.deepEqual(current.form.scene, ['聚会'])
+  assert.deepEqual(current.extras.value, ['聚会'])
   assert.equal(await editor.save(current.form), false)
   assert.equal(writes.length, 0)
-  current.chooseScene('其他')
+  current.chooseScene('聚会')
   await editor.save(current.form)
-  assert.deepEqual(writes, [{ version: 1, scene: null }])
+  assert.deepEqual(writes, [{ version: 1, scene: [] }])
+})
+
+test('预设、已有和多个自定义场景可混选，去重后仍可逐项取消', async () => {
+  const editor = useEditor({ detail: async () => outfit() }, library)
+  await editor.start({ id: key, scenes: ['聚会', '露营', '通勤'] })
+  const details = useDetails(editor)
+  details.chooseScene('通勤')
+  details.chooseScene('其他')
+  assert.deepEqual(details.extras.value, ['聚会', '露营'])
+  details.chooseScene('露营')
+  details.draft.value = '全部'
+  assert.equal(details.addScene(), false)
+  for (const value of [' 夜跑 ', '聚会', '周末,约会']) {
+    details.draft.value = value
+    assert.equal(details.addScene(), true)
+    assert.equal(details.draft.value, '')
+  }
+  details.chooseScene('其他')
+  details.chooseScene('露营')
+  assert.deepEqual(details.form.scene, ['聚会', '通勤', '夜跑', '周末,约会'])
+  assert.deepEqual(editor.look.scene, ['聚会'])
+})
+
+test('已加载全部搭配时局部更新多场景，保留其他搭配共用的选项', async () => {
+  let reads = 0
+  const shelf = useCollection({
+    page: async () => {
+      reads++
+      return { items: [outfit()], total: 1, scenes: ['聚会'] }
+    },
+    remove: async () => {},
+  })
+  await shelf.load()
+  shelf.saved({ ...outfit('222'), scene: ['旅行', '聚会'] })
+  assert.deepEqual(shelf.scenes, ['旅行', '聚会'])
+  shelf.saved({ ...outfit('222'), scene: ['通勤', '聚会'] })
+  assert.deepEqual(shelf.scenes, ['通勤', '聚会'])
+  await shelf.remove(shelf.rows[0])
+  assert.deepEqual(shelf.scenes, ['聚会'])
+  assert.equal(reads, 1)
+})
+
+test('组合筛选只剔除失效选项，删除最后一个匹配项恢复全部', async () => {
+  const calls = []
+  let items = [outfit()]
+  const shelf = useCollection({
+    page: async ({scene}) => {
+      calls.push(scene)
+      return { items, total: items.length, scenes: items.length ? ['聚会'] : ['旅行'] }
+    },
+    remove: async () => { items = [] },
+  })
+  shelf.filters.scene = ['聚会', '夜跑']
+  await shelf.load()
+  assert.deepEqual(shelf.filters.scene, ['聚会'])
+  await shelf.remove(shelf.rows[0])
+  assert.deepEqual(calls, [['聚会', '夜跑'], ['聚会'], undefined])
+  assert.deepEqual(shelf.scenes, ['旅行'])
+  assert.equal(shelf.filters.scene, undefined)
 })
 
 test('筛选顺序与分页，已移除的最后一个场景退回全部，过期请求不覆盖', async () => {
@@ -423,7 +482,7 @@ test('筛选顺序与分页，已移除的最后一个场景退回全部，过�
   assert.equal(shelf.rows[0].id, key)
   result.scenes = []
   result.items[0].scene = null
-  shelf.filters.scene = '聚会'
+  shelf.filters.scene = ['聚会']
   await shelf.load()
   assert.equal(shelf.filters.scene, undefined)
   assert.deepEqual(shelf.scenes, [])

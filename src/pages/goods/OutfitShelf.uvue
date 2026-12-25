@@ -21,13 +21,21 @@ function sceneKey(scene:string) {
   if (!sceneKeys.has(scene)) sceneKeys.set(scene,'outfit-scene-'+sceneKeys.size)
   return sceneKeys.get(scene)!
 }
-const tabs=computed(()=>['',...props.shelf.scenes].map(scene=>({id:sceneKey(scene),scene,label:scene || '全部'})))
-const current=computed(()=>Math.max(0,tabs.value.findIndex(t=>t.scene===(props.shelf.filters.scene || ''))))
+const selected=computed(()=>props.shelf.filters.scene ?? [])
+const multiple=computed(()=>selected.value.length>1)
+const tabs=computed(()=>['',...props.shelf.scenes].map(scene=>({
+  id:sceneKey(scene),scene,label:scene || '全部',
+  selected:scene ? selected.value.includes(scene) : !selected.value.length,
+})))
+const anchor=computed(()=>Math.max(0,tabs.value.findIndex(t=>t.scene===(selected.value.at(-1) || ''))))
+const current=computed(()=>multiple.value ? 0 : anchor.value)
 const seen=shallowRef(new Map<string,Look[]>())
-const loadedScene=ref(props.shelf.filters.scene || '')
+const loadedScene=ref<string | undefined>(multiple.value ? undefined : selected.value[0] || '')
 watch(()=>props.shelf.rows,rows=>{
   if (props.shelf.failure) return
-  loadedScene.value=props.shelf.filters.scene || ''
+  // 组合结果只展示在独立页，不写入任何单场景缓存。
+  loadedScene.value=multiple.value ? undefined : selected.value[0] || ''
+  if (loadedScene.value===undefined) return
   const cache=new Map(seen.value)
   cache.set(loadedScene.value,rows)
   seen.value=cache
@@ -35,18 +43,27 @@ watch(()=>props.shelf.rows,rows=>{
 watch(()=>[props.shelf.filters.keyword,props.shelf.filters.sort,props.shelf.filters.season],()=>{
   seen.value=new Map()
 })
-const panes=computed(()=>tabs.value.map((t,i)=>{
-  const rows=loadedScene.value===t.scene ? props.shelf.rows : seen.value.get(t.scene)
-  return {
-    ...t,active:i===current.value,slotName:t.id,
-    loaded:!!rows && !!props.shelf.page,
-    rows:rows || props.shelf.rows.filter(p=>!t.scene || p.scene===t.scene),
-  }
-}))
+const panes=computed(()=>{
+  if (multiple.value) return [{
+    id:'outfit-combined',slotName:'outfit-combined',active:true,loaded:!!props.shelf.page,rows:props.shelf.rows,
+  }]
+  return tabs.value.map((t,i)=>{
+    const rows=loadedScene.value===t.scene ? props.shelf.rows : seen.value.get(t.scene)
+    return {
+      ...t,active:i===current.value,slotName:t.id,
+      loaded:!!rows && !!props.shelf.page,
+      rows:rows || props.shelf.rows.filter(p=>!t.scene || p.scene.includes(t.scene)),
+    }
+  })
+})
 const insets=computed(()=>panes.value.map(p=>needsFloatingActionInset(p.rows.length)))
-function change(index:number) {
+function toggleScene(index:number) {
   const tab=tabs.value[index]
-  if (tab && current.value!==index) props.shelf.filter({scene:tab.scene || undefined})
+  if (tab) props.shelf.toggleScene(tab.scene)
+}
+function swipe(index:number) {
+  const tab=tabs.value[index]
+  if (!multiple.value && tab && current.value!==index) props.shelf.filter({scene:tab.scene ? [tab.scene] : undefined})
 }
 function more(index:number) {
   if (index===current.value) props.shelf.more()
@@ -61,12 +78,12 @@ defineExpose({measure:()=>pager.value?.measure(),invalidate:()=>{seen.value=new 
 </script>
 <template>
   <view class="outfit-shelf ui-page-body" @click="emit('dismiss')">
-    <CategoryTabs v-if="shelf.scenes.length" class="outfit-scenes ui-section" center-active neutral :items="tabs"
-      :current="current" variant="underline" label="场景筛选" id-prefix="outfit-scene" @change="change" />
-    <CategoryPager ref="pager" class="outfit-pages" :disabled="disabled || !shelf.scenes.length"
+    <CategoryTabs v-if="shelf.scenes.length" class="outfit-scenes ui-section" center-active multiple :items="tabs"
+      :current="anchor" variant="glass" label="场景筛选" id-prefix="outfit-scene" @change="toggleScene" />
+    <CategoryPager ref="pager" class="outfit-pages" :disabled="disabled"
       :items="panes" :current="current" :refreshing="refreshing" :reserve-for-floating-action="insets"
       :layout-key="expanded+'-'+shelf.scenes.length" tabs-selector=".outfit-scenes"
-      @change="change" @refresh="refresh" @reachbottom="more">
+      @change="swipe" @refresh="refresh" @reachbottom="more">
       <!-- #ifdef MP-WEIXIN -->
       <view v-for="(pane,index) in panes" :key="pane.slotName+'-'+index" :slot="pane.slotName">
       <!-- #endif -->

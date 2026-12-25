@@ -12,11 +12,11 @@ import MobileButton from '../../components/MobileButton.uvue'
 import ItemPreferences from './ItemPreferences.uvue'
 import OutfitPreview from './OutfitPreview.uvue'
 import { seasonNames,suggestions,toggle } from './services/wardrobe/outfit/model.ts'
-import { choiceBackground,ink,labelStyle } from './services/wardrobe/outfit/palette.ts'
+import { choiceBackground,ink,labelStyle,muted } from './services/wardrobe/outfit/palette.ts'
 
 const props=defineProps<{editor: Editor}>()
 const emit=defineEmits<{close:[];unchanged:[];saved:[record:WardrobeOutfitVO]}>()
-const {form,custom,chosen,chooseScene}=useDetails(props.editor)
+const {form,custom,draft,extras,chosen,chooseScene,addScene}=useDetails(props.editor)
 const showRemark=ref(!!form.remark)
 const error=ref('')
 const options=[...suggestions,'其他']
@@ -25,8 +25,12 @@ useWindowResize(()=>{viewport.value=uni.getWindowInfo()})
 const short=computed(()=>viewport.value.windowHeight<680)
 const narrow=computed(()=>viewport.value.windowWidth-2*(spacing.modal+spacing.overlayInline)<6*spacing.controlMin+5*spacing.detail)
 const previewWidth=computed(()=>short.value ? spacing.controlMin+spacing.inline : Math.min(150,Math.floor(viewport.value.windowHeight*.17)))
+function commitScene() {
+  error.value=addScene() ? '' : '请填写具体场景，或留空'
+  return !error.value
+}
 async function save() {
-  error.value=''
+  if (!commitScene()) return
   try {
     const result=await props.editor.save(form)
     if (result===false) emit('unchanged')
@@ -61,16 +65,20 @@ async function save() {
           </button>
         </view>
       </FormField>
-      <template v-if="custom">
-        <FormField compact hide-label label="自定义场景" placeholder="输入场景" :disabled="editor.saving"
-          :model-value="form.scene" @update:model-value="form.scene=$event.slice(0,50)" />
-        <view v-if="editor.recent.length" class="options">
-          <button v-for="s in editor.recent" :key="s" class="option" hover-class="none" role="button" :aria-label="s"
-            :disabled="editor.saving" :style="{ backgroundColor: choiceBackground(s===form.scene) }" @click="form.scene=s">
-            <text class="option-text" :style="labelStyle(s===form.scene)" :max-lines="1">{{s}}</text>
-          </button>
-        </view>
-      </template>
+      <view v-if="custom" class="ui-row">
+        <FormField compact stretch hide-label label="自定义场景" placeholder="输入场景" :disabled="editor.saving"
+          :model-value="draft" @update:model-value="draft=$event.slice(0,50)" />
+        <button class="head-action" hover-class="none" role="button" aria-label="添加场景"
+          :disabled="editor.saving || !draft.trim()" @click="commitScene">
+          <AppIcon name="lucide:plus" :color="draft.trim()?ink:muted" :size="20" />
+        </button>
+      </view>
+      <view v-if="extras.length" class="options">
+        <button v-for="s in extras" :key="s" class="option extra" hover-class="none" role="button" :aria-label="s"
+          :aria-pressed="chosen(s)" :disabled="editor.saving" :style="{ backgroundColor: choiceBackground(chosen(s)) }" @click="chooseScene(s)">
+          <text class="option-text" :style="labelStyle(chosen(s))" :max-lines="1">{{s}}</text>
+        </button>
+      </view>
       <FormField compact label="适用季节">
         <view class="ui-row">
           <button v-for="s in seasonNames" :key="s" class="option" hover-class="none" role="button"
@@ -101,6 +109,7 @@ async function save() {
 .options { flex-direction:row; flex-wrap:wrap; gap:$space-detail; }
 .option { @include o.press { flex-grow:1; flex-basis:$space-controlMin; max-width:100%; } }
 .option-text { @include o.label; max-width:100%; }
+.extra { flex-basis:auto; padding:0 $space-inline; }
 .option-third { flex-basis:30%; }
 .head-action { @include button-background(transparent); @include o.press; }
 .error { @include type-style('label');color:#db4646; }

@@ -25,9 +25,9 @@
   @include type-style('title');
   @include clamp-text(1);
 }
-@mixin note {
+@mixin note($lines: 1) {
   @include type-style('caption');
-  @include clamp-text(1);
+  @include clamp-text($lines);
 }
 @mixin line {
   flex-direction: row;

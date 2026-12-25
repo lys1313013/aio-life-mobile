@@ -123,14 +123,14 @@ async function setup(page, apiMock, width = 390, height = 844, theme = 'dark') {
       const selected = state.looks.filter(
         (row) =>
           (!p.get('itemId') || row.items.some((i) => i.item.id === p.get('itemId'))) &&
-          (!p.get('keyword') || row.name?.includes(p.get('keyword'))) &&
+          (!p.get('keyword') || row.name?.includes(p.get('keyword')) || row.scene?.some((s) => s.includes(p.get('keyword')))) &&
           (!p.has('season') || p.getAll('season').some((s) => row.season?.includes(s))),
       )
-      const filtered = selected.filter((row) => !p.get('scene') || row.scene === p.get('scene'))
+      const filtered = selected.filter((row) => !p.has('scene') || p.getAll('scene').some((s) => row.scene?.includes(s)))
       return ok({
         items: filtered.slice((n - 1) * size, n * size),
         total: filtered.length,
-        scenes: n === 1 ? [...new Set(selected.map((row) => row.scene).filter(Boolean))] : null,
+        scenes: n === 1 ? [...new Set(selected.flatMap((row) => row.scene ?? []))] : null,
       })
     },
     'POST /api/wardrobe/outfits': (req) => {
@@ -138,6 +138,7 @@ async function setup(page, apiMock, width = 390, height = 844, theme = 'dark') {
       state.writes.push(data)
       if (state.failure) return fail('保存失败，请重试')
       const row = describe(data, state.looks.length ? copyId : lookId, 1)
+      if (!row.scene?.length) row.scene = null
       state.looks.unshift(row)
       return ok(row)
     },
@@ -159,6 +160,7 @@ async function setup(page, apiMock, width = 390, height = 844, theme = 'dark') {
         row,
         change.items ? describe(change, id, change.version + 1) : { ...change, version: change.version + 1 },
       )
+      if (!row.scene?.length) row.scene = null
       return ok(row)
     }
     handlers['DELETE ' + path] = (req) => {
@@ -363,7 +365,11 @@ test('搭配从衣橱进入，两种排版、场景、失败重试、编辑和�
   await expect(rating).toHaveAttribute('aria-pressed', 'true')
   await button(dialog, '适用季节春').click()
   await button(dialog, '适用季节秋').click()
+  await button(dialog, '通勤').click()
   await button(dialog, '其他').click()
+  await dialog.getByRole('textbox', { name: '自定义场景' }).fill('夜跑')
+  await button(dialog, '添加场景').click()
+  await expect(button(dialog, '夜跑')).toHaveAttribute('aria-pressed', 'true')
   await dialog.getByRole('textbox', { name: '自定义场景' }).fill(' 朋友聚会 ')
   await shoot(page, 'save')
   state.failure = true
@@ -378,7 +384,7 @@ test('搭配从衣橱进入，两种排版、场景、失败重试、编辑和�
   expect(saved).toMatchObject({
     name: '珍珠通勤',
     rating: 5,
-    scene: '朋友聚会',
+    scene: ['通勤', '夜跑', '朋友聚会'],
     season: ['春', '秋'],
     displayMode: 'FLAT',
   })
@@ -392,16 +398,24 @@ test('搭配从衣橱进入，两种排版、场景、失败重试、编辑和�
   await shoot(page, 'shelf')
   await button(page, '朋友聚会').click()
   await expect.poll(() => state.queries.at(-1)?.get('scene')).toBe('朋友聚会')
+  const scenes = page.getByRole('group', { name: '场景筛选' })
+  await button(scenes, '通勤').click()
+  await expect.poll(() => state.queries.at(-1).getAll('scene')).toEqual(['朋友聚会', '通勤'])
+  await expect(button(scenes, '朋友聚会')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(scenes, '通勤')).toHaveAttribute('aria-pressed', 'true')
   await button(page, '打开搭配珍珠通勤').click()
   await expect(board.locator('.piece')).toHaveCount(7)
   await button(page, '保存').click()
   await expect(rating).toHaveAttribute('aria-pressed', 'true')
   await rating.click()
   await expect(rating).toHaveAttribute('aria-pressed', 'false')
-  await button(dialog, '其他').click()
+  for (const label of ['通勤', '夜跑', '朋友聚会']) {
+    await expect(button(dialog, label)).toHaveAttribute('aria-pressed', 'true')
+    await button(dialog, label).click()
+  }
   await button(dialog, '保存搭配').click()
   await expect(button(page, '打开搭配珍珠通勤')).toBeVisible()
-  expect(state.writes.at(-1)).toEqual({ version: 1, scene: null, rating: 0 })
+  expect(state.writes.at(-1)).toEqual({ version: 1, scene: [], rating: 0 })
   await expect(card.getByRole('img', { name: /喜爱度/ })).toHaveCount(0)
   await expect(page.getByRole('group', { name: '场景筛选' })).toHaveCount(0)
   await button(page, '珍珠通勤更多操作').click()
@@ -558,7 +572,7 @@ const seed = () => {
   return describe(
     {
       name: '周末',
-      scene: '聚会',
+      scene: ['聚会'],
       rating: 0,
       season: null,
       remark: null,
@@ -569,6 +583,30 @@ const seed = () => {
     1,
   )
 }
+test('场景组合显示并集，取消一项和回到全部不复用错误的列表', async ({ page, apiMock }) => {
+  const state = await setup(page, apiMock, 390, 844, 'light')
+  state.looks = [
+    { ...seed(), scene: ['聚会', '通勤'] },
+    { ...seed(), id: copyId, name: '工作日', scene: ['通勤'] },
+    { ...seed(), id: '900719925474099377', name: '未分类', scene: null },
+  ]
+  await button(page, '搭配').click()
+  const scenes = page.getByRole('group', { name: '场景筛选' })
+  const active = page.locator('.outfit-shelf .category-pager-active')
+  async function select(label, query, titles) {
+    await button(scenes, label).click()
+    await expect.poll(() => state.queries.at(-1).getAll('scene')).toEqual(query)
+    await expect(active.locator('.look-title')).toHaveText(titles)
+  }
+  await select('聚会', ['聚会'], ['周末'])
+  await select('通勤', ['聚会', '通勤'], ['周末', '工作日'])
+  await select('通勤', ['聚会'], ['周末'])
+  await select('通勤', ['聚会', '通勤'], ['周末', '工作日'])
+  await select('全部', [], ['周末', '工作日', '未分类'])
+  await expect(button(scenes, '全部')).toHaveAttribute('aria-pressed', 'true')
+  expect(state.errors).toEqual([])
+})
+
 for (const [width, theme] of [[390, 'light'], [820, 'dark'], [1280, 'light']]) {
   test(`搭配更多操作跟随当前场景的三点，删除可取消和重试 ${width} ${theme}`, async ({page, apiMock}, info) => {
     const state = await setup(page, apiMock, width, 900, theme)
@@ -697,7 +735,7 @@ test('搭配触底加载失败重试同页，最后一页停止，筛选不展�
     ...seed(),
     id: String(i + 1),
     name: '搭配' + i,
-    scene: i === 22 ? '夜跑' : null,
+    scene: i === 22 ? ['夜跑'] : null,
   }))
   state.pagingError = true
   const shelf = page.locator('.outfit-shelf')

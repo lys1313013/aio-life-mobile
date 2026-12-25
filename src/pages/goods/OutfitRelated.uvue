@@ -38,7 +38,7 @@ function open(id?:string) {
         <view class="related-preview"><OutfitPreview :look="row" /></view>
         <view class="related-info">
           <text v-if="row.name" class="title" :style="{color:ink}" :max-lines="1">{{row.name}}</text>
-          <text class="note" :style="{color:muted}" :max-lines="1">{{summary(row)}}</text>
+          <text class="note" :style="{color:muted}" :max-lines="2">{{summary(row)}}</text>
           <RatingHearts v-if="row.rating > 0" compact :rating="row.rating" />
         </view>
       </button>
@@ -56,5 +56,5 @@ function open(id?:string) {
 .related-preview { width:72px; flex-shrink:0; }
 .related-info { flex:1;min-width:0;text-align:left; }
 .title { @include o.label; }
-.note { @include o.note; }
+.note { @include o.note(2); }
 </style>
