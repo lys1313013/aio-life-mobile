@@ -172,6 +172,7 @@ function change(event) {
       >
         <input :style="appTextColor()"
           class="form-field-password-value"
+          :class="{ 'form-field-password-masked': !passwordVisible }"
           :value="modelValue"
           :password="!passwordVisible"
           :placeholder="placeholder"
@@ -194,8 +195,9 @@ function change(event) {
           role="button"
           :aria-label="passwordVisible ? '隐藏密码' : '显示密码'"
           :aria-pressed="passwordVisible"
+          :aria-disabled="!!disabled"
           :disabled="disabled"
-          @click="passwordVisible = !passwordVisible"
+          @click="!disabled && (passwordVisible = !passwordVisible)"
         >
           <AppIcon :name="passwordVisible ? 'ant-design:eye-invisible-outlined' : 'ant-design:eye-outlined'" :size="20" />
         </button>
@@ -324,6 +326,9 @@ color: inherit;
 /* #endif */
 
   @include type-style('body');
+}
+.form-field-password-masked {
+  @include type-style('password-mask');
 }
 .form-field-password-toggle {
   display: flex;

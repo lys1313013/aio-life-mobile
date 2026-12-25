@@ -470,19 +470,23 @@ function back() {
     ></ModalMotion><ModalMotion><AdaptiveModal ref="modalMotion1"
       v-if="editing && !secondaryLock.visible"
       label="密码记录"
+      dense
       :busy="saving"
-      :max-width="520"
+      :max-width="440"
       :content-key="String(generator) + detailError + formError"
       @close="closeEditor"
     >
       <view :aria-busy="detailLoading">
-        <FormField label="标题" :required="isRequired('vault', 'title')" :disabled="editorDisabled" v-model="form.title" />
-        <FormField label="网站" :disabled="editorDisabled" v-model="form.website" />
-        <FormField label="分类" :disabled="editorDisabled" v-model="form.category" />
+        <view class="ui-field-row">
+          <FormField compact stretch label="标题" :required="isRequired('vault', 'title')" :disabled="editorDisabled" v-model="form.title" />
+          <FormField compact stretch label="分类" :disabled="editorDisabled" v-model="form.category" />
+        </view>
         <FormField label="账号" :disabled="editorDisabled" v-model="form.username" />
-        <FormField label="密码" kind="password" :required="isRequired('vault', 'password')" :disabled="editorDisabled" v-model="form.password" />
-        <MobileButton label="密码生成器" variant="quiet" :disabled="editorDisabled" @click="generator = !generator" />
-        <view v-if="generator">
+        <view class="ui-toolbar">
+          <FormField compact stretch label="密码" kind="password" revealable :required="isRequired('vault', 'password')" :disabled="editorDisabled" v-model="form.password" />
+          <MobileButton compact label="密码生成器" variant="quiet" :disabled="editorDisabled" @click="generator = !generator" />
+        </view>
+        <view v-if="generator" class="ui-section">
           <FormField label="长度" input-type="number" :disabled="editorDisabled" v-model="generation.length" />
           <view v-for="(label, key) in optionNames" :key="key" class="vault-row ui-row">
             <text class="vault-value">{{ label }}</text>
@@ -490,7 +494,8 @@ function back() {
           </view>
           <MobileButton label="生成密码" :loading="saving" :disabled="editorDisabled" @click="generate" />
         </view>
-        <FormField label="备注" kind="textarea" :disabled="editorDisabled" v-model="form.remark" />
+        <FormField label="网站" :disabled="editorDisabled" v-model="form.website" />
+        <FormField label="备注" kind="textarea" textarea-size="compact" :disabled="editorDisabled" v-model="form.remark" />
         <view class="vault-row ui-row">
           <text class="vault-value">收藏</text>
           <MobileSwitch :checked="form.favorite" aria-label="收藏密码" :disabled="editorDisabled" @change="form.favorite = $event.detail.value" />

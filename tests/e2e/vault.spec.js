@@ -1,6 +1,7 @@
 const { test, expect } = require('./support/test');
 const { waitForMotion } = require('./support/motion');
 const { dashboardFixture } = require('./fixtures.js');
+const { roles } = require('../../src/styles/typography.json');
 const master='fixture-master';
 const { salt, encrypt, decrypt, state } = require('./fixtures-vault').fixtureVault(master,'9007199254740993');
 for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) test(`密码库解锁、编辑失败保留、账号明文提交、离页重新锁定 ${width} ${theme}`,async({page},info)=>{
@@ -58,6 +59,8 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) tes
  const save=form.getByRole('button',{name:'保存',exact:true});
  const title=form.getByRole('textbox',{name:'标题',exact:true});
  const secret=form.locator('[aria-label="密码"] input');
+ const showPassword=form.getByRole('button',{name:'显示密码',exact:true});
+ const hidePassword=form.getByRole('button',{name:'隐藏密码',exact:true});
  const remark=form.getByRole('textbox',{name:'备注',exact:true});
  let pendingHeight;
  try {
@@ -66,6 +69,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) tes
   await expect(title).toHaveValue(row.title);
   for (const input of [title, secret, remark]) await expect(input).toBeDisabled();
   await expect(secret).toHaveValue('');
+  await expect(showPassword).toBeDisabled();
   await expect(remark).toHaveValue('');
   await expect(save).toBeDisabled();
   await expect(form.getByRole('button',{name:'密码生成器',exact:true})).toBeDisabled();
@@ -84,12 +88,35 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) tes
  await expect(secret).toHaveValue('fixture-secret');
  await expect(form.getByRole('status',{name:'正在打开密码记录'})).toHaveCount(0);
  await expect.poll(async()=>Math.abs((await form.boundingBox()).height-pendingHeight)).toBeLessThan(2);
+ await expect(secret).toHaveAttribute('type','password');
+ await expect(secret).toHaveCSS('font-size',roles['password-mask'].size+'px');
+ await expect(showPassword).toBeInViewport({ratio:1});
+ await expect(form.getByRole('switch',{name:'收藏密码'})).toBeInViewport({ratio:1});
  await page.screenshot({path:info.outputPath('vault-ready.png')});
+ await secret.fill('typed-fixture');
+ await expect(secret).toBeFocused();
+ await expect(secret).toHaveCSS('font-size',roles['password-mask'].size+'px');
+ await showPassword.click();
+ await expect(secret).toHaveAttribute('type','text');
+ await expect(secret).toHaveCSS('font-size',roles.body.size+'px');
+ await expect(secret).toHaveValue('typed-fixture');
+ await hidePassword.click();
+ await expect(secret).toHaveAttribute('type','password');
+ await expect(secret).toHaveValue('typed-fixture');
+ await form.getByRole('button',{name:'密码生成器',exact:true}).click();
+ await form.getByRole('button',{name:'生成密码',exact:true}).click();
+ await expect(secret).toHaveValue(/^.{16}$/);
+ await expect(secret).toHaveAttribute('type','password');
+ await form.getByRole('button',{name:'密码生成器',exact:true}).click();
+ await showPassword.click();
+ await expect(hidePassword).toBeVisible();
  expect(detailReads).toBe(3);
  expect(listReads).toBe(readsBeforeEdit);
  await form.getByRole('button',{name:'取消',exact:true}).click();
  await expect(form).toHaveCount(0);
  await card.focus();await page.keyboard.press('Enter');
+ await expect(secret).toHaveAttribute('type','password');
+ await expect(showPassword).toBeEnabled();
  await expect(form.locator('[aria-label="账号"] input')).toHaveValue('fixture-user');
  await expect(form.locator('[aria-label="备注"] textarea')).toHaveValue('fixture-remark');await remark.fill('');await form.locator('[aria-label="密码"] input').fill('changed-fixture');await form.getByRole('button',{name:'保存',exact:true}).click();
  await expect(form.getByRole('alert')).toContainText('保存失败');await expect(form.locator('[aria-label="密码"] input')).toHaveValue('changed-fixture');fail=false;await form.locator('[aria-label="收藏密码"]').click();await form.getByRole('button',{name:'保存',exact:true}).click();await expect(form).toHaveCount(0);

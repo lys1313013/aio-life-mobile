@@ -5,6 +5,11 @@
       "weight": 400,
       "lineHeight": 22
     },
+    "password-mask": {
+      "size": 10,
+      "weight": 400,
+      "lineHeight": 22
+    },
     "body-strong": {
       "size": 14,
       "weight": 500,
