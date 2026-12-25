@@ -63,9 +63,10 @@ for (const lateFailure of [false, true]) test(`同一轮离开返回立即补查
   const loadSource = pageSource.slice(pageSource.indexOf('async function load('), pageSource.indexOf('const refreshOnShow ='))
   const loading = ref(false), refreshing = ref(false), error = ref(''), goals = ref([]), old = deferred(), fresh = deferred()
   let calls = 0
-  const load = new Function('scope', 'fetchGoals', 'loading', 'refreshing', 'error', 'goals',
+  const loaded = ref(false)
+  const load = new Function('scope', 'fetchGoals', 'loading', 'refreshing', 'error', 'goals', 'loaded', 'changesDuringLoad',
     `let generation = 0, alive = true, pendingEditId = ''; const goalTypes = [], statusLabels = [], statuses = [], typeFilter = { value: '' }, statusFilter = { value: '' }, appliedKeyword = { value: '' };\n${loadSource}\nreturn load;`)(
-      f.scope, () => (++calls === 1 ? old.promise : fresh.promise), loading, refreshing, error, goals)
+      f.scope, () => (++calls === 1 ? old.promise : fresh.promise), loading, refreshing, error, goals, loaded, new Map())
   const effects = effectScope()
   t.after(() => effects.stop())
   const refresh = effects.run(() => usePageRefresh(load, { loading: () => loading.value, error: () => error.value, keys: () => ['goals'] }))
@@ -79,10 +80,12 @@ for (const lateFailure of [false, true]) test(`同一轮离开返回立即补查
   await nextTick(); await nextTick()
   assert.equal(loading.value, true)
   assert.equal(error.value, '')
+  assert.equal(loaded.value, false)
   assert.deepEqual(goals.value, [])
   fresh.resolve([{ id: 'fresh' }])
   await nextTick(); await nextTick(); await nextTick()
   assert.equal(loading.value, false)
+  assert.equal(loaded.value, true)
   assert.deepEqual(goals.value, [{ id: 'fresh' }])
   f.hide(); f.show(); await refresh()
   assert.equal(calls, 2)
