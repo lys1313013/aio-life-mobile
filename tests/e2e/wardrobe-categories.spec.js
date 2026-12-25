@@ -27,7 +27,7 @@ async function setup(page, apiMock, admin = true) {
     'GET /api/menu/visuals': ok({ menus: admin ? [
       { menuId: '1913', path, title: '衣橱分类', icon: 'ant-design:skin-outlined', iconColor: null },
     ] : [], cards: {}, bindingRequiredPaths: [] }),
-    'GET /api/menu/all': ok(admin ? [{ path, meta: { menuId: '1913', title: '衣橱分类' } }] : []),
+    'GET /api/menu/all': ok(admin ? [{ id: '1913', path, meta: { menuId: '1913', title: '衣橱分类', hideInMenu: true } }] : []),
     ['GET /api' + path]: async () => {
       state.reads++
       const data = structuredClone(state.rows)
@@ -66,11 +66,12 @@ test('公共分类已有子项时锁定父级，新建时允许选中名为「�
   await expect(button(page,'编辑模拟配件')).toBeVisible()
   expect(state.writes).toEqual([{ name:'模拟配件', parentId:actualId, icon:null, sortOrder:0 }])
 })
-test('从管理菜单维护公共子分类，失败保留输入，慢刷新不覆盖新增', async ({page,apiMock}) => {
+test('从管理员分类目录维护公共子分类，失败保留输入，慢刷新不覆盖新增', async ({page,apiMock}) => {
   const state = await setup(page, apiMock)
   state.fail = true
   await page.goto('/#/pages/categories/directory?admin=1')
   await button(page,'衣橱分类').click()
+  await expect(page).toHaveURL('/#/pages/admin/wardrobe-categories')
   await expect(page.getByText('模拟加载失败')).toBeVisible()
   state.fail = false
   await button(page,'重试').click()

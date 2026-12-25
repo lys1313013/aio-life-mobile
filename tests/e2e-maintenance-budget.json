@@ -92,7 +92,7 @@
     "fixedWait": 15
   },
   "ui-fix-audit-matrix.spec.js": {
-    "networkIdle": 3
+    "networkIdle": 2
   },
   "user-dict.spec.js": {
     "fixedWait": 3

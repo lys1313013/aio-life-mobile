@@ -4,6 +4,7 @@ const path = require('node:path');
 const { setup: recordsSetup, openWardrobeCategories } = require('./qa-records-fixtures');
 const { start: domainStart } = require('./qa-domains-ui');
 const { setup: platformSetup, admin } = require('./qa-platform-fixtures');
+const { userDictionaryURL } = require('./profile-navigation');
 const { setupMapFixture } = require('./footprint-map-fixture.cjs');
 const { waitForMotion } = require('./support/motion');
 async function dismissModal(page) {
@@ -46,6 +47,12 @@ test.afterEach(async ({ page }, info) => {
 });
 
 const domains = ['finance/index', 'finance/income', 'finance/expense', 'finance/import', 'finance/cards', 'messages/index', 'mcp/index', 'vault/index'];
+// 等待 populated fixture 的记录真正显示，避免只截到导航过渡或骨架。
+const adminRowText = {
+  users: '@fixture-row', menus: '模拟菜单', 'user-dict': '模拟字典值',
+  feedback: '模拟反馈', config: '模拟配置', operation: '模拟日志 · 检查',
+  access: 'fixture-row（模拟记录）', 'dict-types': '模拟字典', 'dict-data': '模拟字典值',
+};
 
 async function configure(page, width, theme) {
   await page.setViewportSize({ width, height: 900 });
@@ -267,10 +274,14 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await configure(page, width, theme);
     const audit = evidence(page, info);
     await platformSetup(page, true);
-    const category = kind === 'user-dict';
-    await page.goto(category ? '/#/pages/categories/directory?admin=1' : '/#/pages/admin/directory');
-    await page.getByRole('button', { name: category ? '运动分类' : title, exact: true }).click();
-    await page.waitForLoadState('networkidle');
+    if (kind === 'user-dict') {
+      await page.goto(userDictionaryURL);
+    } else {
+      await page.goto('/#/pages/admin/directory');
+      await page.getByRole('button', { name: title, exact: true }).click();
+    }
+    await expect(page.getByText(adminRowText[kind], { exact: true })).toBeVisible();
+    await waitForMotion(page);
     await audit.shot('page');
     await safeEditors(page, audit);
     if (['dict-types', 'dict-data'].includes(kind)) {

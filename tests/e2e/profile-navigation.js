@@ -11,6 +11,9 @@ const retainedProfilePages = Object.freeze({
 
 const settingsProfileEntries = ['反馈', '关于', '数据导出', '退出登录'];
 
+// 分类管理按类型直达。巡检完整字典的标签、筛选和编辑功能时使用独立页。
+const userDictionaryURL = '/#/pages/admin/index?kind=user-dict';
+
 function createProfileNavigation(click) {
   async function openProfileEntry(page, name) {
     await waitForMotion(page);
@@ -31,7 +34,7 @@ function createProfileNavigation(click) {
   }
 
   async function back(page) {
-    if (page.url().endsWith('/#/pages/admin/index?kind=user-dict')) {
+    if (page.url().endsWith(userDictionaryURL)) {
       await openProfileEntry(page, '管理与配置');
       return;
     }
@@ -55,4 +58,4 @@ function createProfileNavigation(click) {
   return { openProfileEntry, back };
 }
 
-module.exports = { retainedProfilePages, settingsProfileEntries, createProfileNavigation };
+module.exports = { retainedProfilePages, settingsProfileEntries, createProfileNavigation, userDictionaryURL };
