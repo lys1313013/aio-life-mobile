@@ -180,38 +180,40 @@ async function remove() {
     :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
     :skeleton="['field', 'pair', 'pair', 'pair', 'control', 'attachment']" skeleton-label="正在加载活动"
     loading-actions-label="正在加载活动操作" @back="cancel" @retry="load">
-    <FormField :required="isRequired('activity', 'title')" label="活动名称" display-label="名称" v-model="form.title" :disabled="working" />
-    <view class="ui-field-row">
-      <CategoryField compact stretch label="活动类型" display-label="类型" v-model="form.eventType"
-        empty-label="未分类" :options="types" :disabled="working" />
-      <FormField :required="isRequired('activity', 'participants', form)" compact stretch label="参与人" v-model="form.participants" :disabled="working" />
-    </view>
-    <view class="ui-field-row">
-      <FormField compact stretch label="日期" kind="date" v-model="form.eventDate" :disabled="working" />
-      <FormField compact stretch label="票价" input-type="digit" v-model="form.ticketPrice" :disabled="working" />
-    </view>
-    <view class="ui-field-row">
-      <FormField compact stretch label="城市" v-model="form.city" :disabled="working" />
-      <FormField :required="isRequired('activity', 'venue')" compact stretch label="地点" v-model="form.venue" :disabled="working" />
-    </view>
-    <view class="ui-mb-section">
-      <MobileButton :label="showMore ? '收起更多信息' : '更多信息'" variant="quiet" @click="showMore = !showMore" />
-    </view>
-    <view v-if="showMore">
-      <FormField label="座位" v-model="form.seatInfo" :disabled="working" />
+    <template v-if="!!form">
+      <FormField :required="isRequired('activity', 'title')" label="活动名称" display-label="名称" v-model="form.title" :disabled="working" />
       <view class="ui-field-row">
-        <FormField compact stretch label="时长（分钟）" input-type="number" v-model="form.durationMinutes" :disabled="working" />
-        <FormField compact stretch label="评分" kind="selector" :options="['未评分', '1', '2', '3', '4', '5']" :disabled="working"
-          :model-value="form.rating || '未评分'" @update:model-value="form.rating = $event === '未评分' ? '' : $event" />
+        <CategoryField compact stretch label="活动类型" display-label="类型" v-model="form.eventType"
+          empty-label="未分类" :options="types" :disabled="working" />
+        <FormField :required="isRequired('activity', 'participants', form)" compact stretch label="参与人" v-model="form.participants" :disabled="working" />
       </view>
-      <FormField label="评价" kind="textarea" textarea-size="compact" v-model="form.review" :disabled="working" />
-      <FormField label="购票平台" v-model="form.purchasePlatform" :disabled="working" />
-      <FormField label="订单号" v-model="form.orderNumber" :disabled="working" />
-    </view>
-    <AttachmentField images-only :files="form.files" upload-path="/file/upload" :form-data="{ bizType: 'event_record' }"
-      :disabled="saving || deleting" @update:files="form.files = $event" @busy-change="attachmentBusy = $event" />
+      <view class="ui-field-row">
+        <FormField compact stretch label="日期" kind="date" v-model="form.eventDate" :disabled="working" />
+        <FormField compact stretch label="票价" input-type="digit" v-model="form.ticketPrice" :disabled="working" />
+      </view>
+      <view class="ui-field-row">
+        <FormField compact stretch label="城市" v-model="form.city" :disabled="working" />
+        <FormField :required="isRequired('activity', 'venue')" compact stretch label="地点" v-model="form.venue" :disabled="working" />
+      </view>
+      <view class="ui-mb-section">
+        <MobileButton :label="showMore ? '收起更多信息' : '更多信息'" variant="quiet" @click="showMore = !showMore" />
+      </view>
+      <view v-if="showMore">
+        <FormField label="座位" v-model="form.seatInfo" :disabled="working" />
+        <view class="ui-field-row">
+          <FormField compact stretch label="时长（分钟）" input-type="number" v-model="form.durationMinutes" :disabled="working" />
+          <FormField compact stretch label="评分" kind="selector" :options="['未评分', '1', '2', '3', '4', '5']" :disabled="working"
+            :model-value="form.rating || '未评分'" @update:model-value="form.rating = $event === '未评分' ? '' : $event" />
+        </view>
+        <FormField label="评价" kind="textarea" textarea-size="compact" v-model="form.review" :disabled="working" />
+        <FormField label="购票平台" v-model="form.purchasePlatform" :disabled="working" />
+        <FormField label="订单号" v-model="form.orderNumber" :disabled="working" />
+      </view>
+      <AttachmentField images-only :files="form.files" upload-path="/file/upload" :form-data="{ bizType: 'event_record' }"
+        :disabled="saving || deleting" @update:files="form.files = $event" @busy-change="attachmentBusy = $event" />
+    </template>
     <template #actions>
-      <FormActions>
+      <FormActions v-if="!!form">
         <template #secondary>
           <ConfirmAction v-if="id" label="删除活动" :message="'删除「' + form.title + '」后无法恢复。'"
             :trigger-disabled="working" :action="remove" @success="finish" />

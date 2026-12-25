@@ -138,26 +138,28 @@ async function save() {
     :ready="!!form && !!isAdmin" :loading="loading" :error="loadError" :form-error="formError"
     :skeleton="skeleton"
     skeleton-label="正在加载人格" loading-actions-label="正在加载人格操作" @back="back" @retry="load">
-    <FormField v-for="field in formFields" :key="field.key"
-      :label="field.label" :required="isRequired('personality', field.key)"
-      :kind="field.kind || 'text'" v-model="form[field.key]" :disabled="saving" />
-    <FormField label="特殊人格">
-      <MobileSwitch :checked="form.isSpecial" :disabled="saving" aria-label="特殊人格"
-        @change="form.isSpecial = $event.detail.value" />
-    </FormField>
-    <FormField label="JSON 编辑向量">
-      <MobileSwitch :checked="vectorJsonMode" :disabled="saving" aria-label="JSON 编辑向量" @change="toggleVectorMode" />
-    </FormField>
-    <FormField v-if="vectorJsonMode" label="15 项向量（0低/1中/2高）" :required="isRequired('personality', 'vector')"
-      kind="textarea" v-model="vectorJson" :disabled="saving" />
-    <template v-else>
-      <FormField v-for="(dimension, i) in dimensions" :key="dimension.code"
-        :required="isRequired('personality', 'vector')" :label="dimension.modelName + ' · ' + dimension.name"
-        kind="selector" :model-value="levels[form.vector[i]]" :options="levels" :disabled="saving"
-        @update:model-value="vectorChange(i, $event)" />
+    <template v-if="!!form && isAdmin">
+      <FormField v-for="field in formFields" :key="field.key"
+        :label="field.label" :required="isRequired('personality', field.key)"
+        :kind="field.kind || 'text'" v-model="form[field.key]" :disabled="saving" />
+      <FormField label="特殊人格">
+        <MobileSwitch :checked="form.isSpecial" :disabled="saving" aria-label="特殊人格"
+          @change="form.isSpecial = $event.detail.value" />
+      </FormField>
+      <FormField label="JSON 编辑向量">
+        <MobileSwitch :checked="vectorJsonMode" :disabled="saving" aria-label="JSON 编辑向量" @change="toggleVectorMode" />
+      </FormField>
+      <FormField v-if="vectorJsonMode" label="15 项向量（0低/1中/2高）" :required="isRequired('personality', 'vector')"
+        kind="textarea" v-model="vectorJson" :disabled="saving" />
+      <template v-else>
+        <FormField v-for="(dimension, i) in dimensions" :key="dimension.code"
+          :required="isRequired('personality', 'vector')" :label="dimension.modelName + ' · ' + dimension.name"
+          kind="selector" :model-value="levels[form.vector[i]]" :options="levels" :disabled="saving"
+          @update:model-value="vectorChange(i, $event)" />
+      </template>
     </template>
     <template #actions>
-      <FormActions>
+      <FormActions v-if="!!form && isAdmin">
         <MobileButton label="取消" variant="ghost" :disabled="saving" @click="back" />
         <MobileButton prevent-repeat label="保存" :loading="saving" @click="save" />
       </FormActions>

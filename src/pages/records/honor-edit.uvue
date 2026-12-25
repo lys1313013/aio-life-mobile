@@ -131,46 +131,50 @@ async function top(item) {
 
 <template>
   <RecordEditPage :title="title" :editing="!!id" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"  :skeleton="['field', 'pair', 'pair', 'field', 'textarea', 'pair', 'attachment']" @back="cancel" @retry="load">
-<FormField :required="isRequired('honor', 'title')" label="标题" v-model="form.title" />
-        <view class="ui-field-row">
-          <FormField :required="isRequired('honor', 'honorDate')" compact stretch label="获得日期" kind="date" v-model="form.honorDate" />
-          <FormField compact stretch label="级别" kind="selector" :options="['未设置', ...levelLabels]"
-            :model-value="levelLabels[levels.indexOf(form.level)] || '未设置'" @update:model-value="form.level = levels[levelLabels.indexOf($event)] || ''" />
-        </view>
-        <view class="ui-field-row">
-          <FormField compact stretch label="颁发机构" v-model="form.issuer" />
-          <CategoryField compact stretch label="分类" :model-value="form.categoryId" :options="categories" empty-label="自定义"
-            :disabled="working" @update:model-value="form.categoryId = $event || null" />
-        </view>
-        <FormField
-          v-if="!form.categoryId"
-          label="自定义分类"
-          v-model="form.customCategory" /><FormField
-          label="描述"
-          kind="textarea"
-          v-model="form.description" /><view class="ui-field-row"><FormField compact stretch label="标签" placeholder="多个标签用逗号分隔" v-model="form.tags" /><FormField class="honor-field-next" compact stretch
-          label="公开"
-          kind="selector"
-          :model-value="form.isPublic === 1 ? '公开' : '私密'"
-          :options="['公开', '私密']"
-          @update:model-value="form.isPublic = $event === '公开' ? 1 : 0" /></view><AttachmentField
-          :files="form.files"
-          upload-path="/file/upload"
-          :form-data="{ bizType: 'honor_record' }"
-          @update:files="form.files = $event"
-          @busy-change="attachmentBusy = $event" />
-        <template #actions><FormActions>
-          <template #secondary><ConfirmAction v-if="form.id" label="删除荣誉" :message="'确定删除荣誉「' + form.title + '」？'"  :action="() => remove(form)" :trigger-disabled="working" @success="finish" /><MobileButton v-if="form.id" :label="form.isTop === 1 ? '取消置顶' : '置顶荣誉'" :icon="form.isTop === 1 ? 'ant-design:star-filled' : 'ant-design:star-outlined'" variant="quiet" :loading="!!busy" @click="top(form)" /></template>
-          <MobileButton
-            label="取消" pill
-            variant="quiet"
-            :disabled="working"
-            @click="cancel" /><MobileButton prevent-repeat
-            label="保存" pill
-            :loading="saving"
-            :disabled="!!busy || attachmentBusy || deleting"
-            @click="save" />
-        </FormActions></template>
+    <template v-if="!!form">
+      <FormField :required="isRequired('honor', 'title')" label="标题" v-model="form.title" />
+      <view class="ui-field-row">
+        <FormField :required="isRequired('honor', 'honorDate')" compact stretch label="获得日期" kind="date" v-model="form.honorDate" />
+        <FormField compact stretch label="级别" kind="selector" :options="['未设置', ...levelLabels]"
+          :model-value="levelLabels[levels.indexOf(form.level)] || '未设置'" @update:model-value="form.level = levels[levelLabels.indexOf($event)] || ''" />
+      </view>
+      <view class="ui-field-row">
+        <FormField compact stretch label="颁发机构" v-model="form.issuer" />
+        <CategoryField compact stretch label="分类" :model-value="form.categoryId" :options="categories" empty-label="自定义"
+          :disabled="working" @update:model-value="form.categoryId = $event || null" />
+      </view>
+      <FormField
+        v-if="!form.categoryId"
+        label="自定义分类"
+        v-model="form.customCategory" /><FormField
+        label="描述"
+        kind="textarea"
+        v-model="form.description" /><view class="ui-field-row"><FormField compact stretch label="标签" placeholder="多个标签用逗号分隔" v-model="form.tags" /><FormField class="honor-field-next" compact stretch
+        label="公开"
+        kind="selector"
+        :model-value="form.isPublic === 1 ? '公开' : '私密'"
+        :options="['公开', '私密']"
+        @update:model-value="form.isPublic = $event === '公开' ? 1 : 0" /></view><AttachmentField
+        :files="form.files"
+        upload-path="/file/upload"
+        :form-data="{ bizType: 'honor_record' }"
+        @update:files="form.files = $event"
+        @busy-change="attachmentBusy = $event" />
+    </template>
+    <template #actions>
+      <FormActions v-if="!!form">
+        <template #secondary><ConfirmAction v-if="form.id" label="删除荣誉" :message="'确定删除荣誉「' + form.title + '」？'"  :action="() => remove(form)" :trigger-disabled="working" @success="finish" /><MobileButton v-if="form.id" :label="form.isTop === 1 ? '取消置顶' : '置顶荣誉'" :icon="form.isTop === 1 ? 'ant-design:star-filled' : 'ant-design:star-outlined'" variant="quiet" :loading="!!busy" @click="top(form)" /></template>
+        <MobileButton
+          label="取消" pill
+          variant="quiet"
+          :disabled="working"
+          @click="cancel" /><MobileButton prevent-repeat
+          label="保存" pill
+          :loading="saving"
+          :disabled="!!busy || attachmentBusy || deleting"
+          @click="save" />
+      </FormActions>
+    </template>
   </RecordEditPage>
 </template>
 

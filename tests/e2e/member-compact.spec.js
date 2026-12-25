@@ -1,4 +1,5 @@
 const { selectOption } = require('./support/select-option');
+const { chooseCategory } = require('./support/category-field');
 const { waitForMotion } = require('./support/motion');
 const { expectPageAlignment } = require('./support/geometry');
 const { test, expect } = require('./support/test');
@@ -202,6 +203,8 @@ for (const width of [320, 390, 768, 1440]) {
         '分类', '平台', '开通日期', '价格', '计费周期', '到期日期', '当前月均', '是否自动续费', '固定到首页',
       ]);
       await expect(create.getByRole('button', { name: '选择会员平台', exact: true })).toBeEnabled();
+      await expect(create.getByRole('button', { name: '分类', exact: true })).toContainText('AI');
+      await chooseCategory(page, '分类', '视频');
       await waitForMotion(page);
       await checkEditorLayout(create, theme);
       await page.screenshot({ path: `artifacts/member-compact/${width}-${theme}-create.png` });
@@ -262,7 +265,7 @@ for (const width of [320, 390, 768, 1440]) {
       await create.getByRole('button', { name: '保存', exact: true }).click();
       await expect(create).toHaveCount(0);
       expect(state.writes.filter(w => w.path === '/api/membership').at(-1).body).toMatchObject({
-        name: '模拟季卡', isPinned: 0, price: 100, billingCycle: 'quarter', monthlyAmount: 33.33,
+        name: '模拟季卡', category: 'video', isPinned: 0, price: 100, billingCycle: 'quarter', monthlyAmount: 33.33,
         startDate: '2028-11-30', expiryDate: '2029-02-28',
       });
       expect(errors).toEqual([]);

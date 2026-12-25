@@ -28,6 +28,8 @@ const emit = defineEmits(['update:modelValue'])
 const insideFilterSheet = inject('mobile-filter-sheet', false)
 const opened = ref(false)
 const items = computed(() => {
+  // 微信可能先挂载插槽组件，再传入选项。等待绑定，避免首次渲染在 map 处中断。
+  if (!props.options) return []
   // 字符串分类本身就是提交值。有 ID 的分类只用名称展示和搜索，允许重名。
   const choices = props.options.map<CategoryItem & { dictLabel: string }>(option => typeof option === 'string'
     ? { id: option, dictLabel: option }

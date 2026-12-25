@@ -208,51 +208,53 @@ async function load() {
 <template>
   <RecordEditPage :title="title" :editing="!!id" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
     :skeleton="['pair', 'field', 'pair', 'pair', 'triple', 'textarea']" @back="cancel" @retry="load">
-    <view class="ui-field-row">
-      <CategoryField compact stretch label="分类" :model-value="form.category" :options="memberCategoryOptions"
-        :disabled="saving || deleting" @update:model-value="changeCategory" />
-      <FormField compact stretch label="平台">
-        <button class="provider-trigger" :class="{ 'provider-trigger-dark': isDark }" hover-class="none"
-          role="button" aria-label="选择会员平台" :disabled="providersLoading || !!providersError || saving || deleting"
-          @click="choosingProvider = true">
-          <MembershipLogo v-if="form.providerId" :icon-key="selectedProvider?.iconKey" :category="form.category" :name="selectedProvider?.name" :size="24" />
-          <text class="provider-trigger-name" :style="appTextColor()">{{ providersLoading ? '加载中…' : selectedProviderLabel }}</text>
-        </button>
-      </FormField>
-    </view>
-    <view v-if="providersError" class="ui-row ui-section">
-      <text class="member-error ui-type-body">{{ providersError }}</text>
-      <MobileButton label="重试平台加载" icon="ant-design:reload-outlined" variant="quiet" :loading="providersLoading" @click="loadProviders" />
-    </view>
-    <FormField v-if="!form.providerId && (editingCustomProvider || providersError)" appearance="filled"
-      :label="otherProviderLabel" placeholder="请输入平台名称" :disabled="saving || deleting" v-model="form.provider" />
-    <FormField appearance="filled" :required="isRequired('member', 'name')" label="名称" placeholder="请输入订阅名称" v-model="form.name" />
-    <view class="ui-field-row">
-      <FormField compact stretch appearance="filled" label="开通日期" kind="date" clearable
-        :model-value="form.startDate" @update:model-value="changeStartDate" />
-      <FormField compact stretch appearance="filled" label="价格" placeholder="¥ 0.00" input-type="digit"
-        :model-value="form.price" @update:model-value="updateBilling($event, form.billingCycle)" />
-    </view>
-    <view class="ui-field-row">
-      <FormField compact stretch appearance="filled" label="计费周期" kind="selector"
-        :model-value="billingCycleFor(form.billingCycle)?.label" :options="cycleLabels"
-        @update:model-value="changeBillingCycle" />
-      <FormField compact stretch appearance="filled" :required="isRequired('member', 'expiryDate')" label="到期日期" kind="date" v-model="form.expiryDate" />
-    </view>
-    <view class="ui-field-row">
-      <FormField compact stretch appearance="filled" label="当前月均" placeholder="¥ 0.00" input-type="digit" v-model="form.monthlyAmount" />
-      <FormField compact stretch label="是否自动续费">
-        <MobileSwitch aria-label="是否自动续费" :checked="form.autoRenew === 1" :disabled="saving || deleting"
-          @change="form.autoRenew = $event.detail.value ? 1 : 0" />
-      </FormField>
-      <FormField compact stretch label="固定到首页">
-        <MobileSwitch aria-label="固定到首页" :checked="form.isPinned === 1" :disabled="saving || deleting"
-          @change="form.isPinned = $event.detail.value ? 1 : 0" />
-      </FormField>
-    </view>
-    <FormField compact appearance="filled" label="备注" kind="textarea" placeholder="请输入备注" v-model="form.remark" />
+    <template v-if="!!form">
+      <view class="ui-field-row">
+        <CategoryField compact stretch label="分类" :model-value="form.category" :options="memberCategoryOptions"
+          :disabled="saving || deleting" @update:model-value="changeCategory" />
+        <FormField compact stretch label="平台">
+          <button class="provider-trigger" :class="{ 'provider-trigger-dark': isDark }" hover-class="none"
+            role="button" aria-label="选择会员平台" :disabled="providersLoading || !!providersError || saving || deleting"
+            @click="choosingProvider = true">
+            <MembershipLogo v-if="form.providerId" :icon-key="selectedProvider?.iconKey" :category="form.category" :name="selectedProvider?.name" :size="24" />
+            <text class="provider-trigger-name" :style="appTextColor()">{{ providersLoading ? '加载中…' : selectedProviderLabel }}</text>
+          </button>
+        </FormField>
+      </view>
+      <view v-if="providersError" class="ui-row ui-section">
+        <text class="member-error ui-type-body">{{ providersError }}</text>
+        <MobileButton label="重试平台加载" icon="ant-design:reload-outlined" variant="quiet" :loading="providersLoading" @click="loadProviders" />
+      </view>
+      <FormField v-if="!form.providerId && (editingCustomProvider || providersError)" appearance="filled"
+        :label="otherProviderLabel" placeholder="请输入平台名称" :disabled="saving || deleting" v-model="form.provider" />
+      <FormField appearance="filled" :required="isRequired('member', 'name')" label="名称" placeholder="请输入订阅名称" v-model="form.name" />
+      <view class="ui-field-row">
+        <FormField compact stretch appearance="filled" label="开通日期" kind="date" clearable
+          :model-value="form.startDate" @update:model-value="changeStartDate" />
+        <FormField compact stretch appearance="filled" label="价格" placeholder="¥ 0.00" input-type="digit"
+          :model-value="form.price" @update:model-value="updateBilling($event, form.billingCycle)" />
+      </view>
+      <view class="ui-field-row">
+        <FormField compact stretch appearance="filled" label="计费周期" kind="selector"
+          :model-value="billingCycleFor(form.billingCycle)?.label" :options="cycleLabels"
+          @update:model-value="changeBillingCycle" />
+        <FormField compact stretch appearance="filled" :required="isRequired('member', 'expiryDate')" label="到期日期" kind="date" v-model="form.expiryDate" />
+      </view>
+      <view class="ui-field-row">
+        <FormField compact stretch appearance="filled" label="当前月均" placeholder="¥ 0.00" input-type="digit" v-model="form.monthlyAmount" />
+        <FormField compact stretch label="是否自动续费">
+          <MobileSwitch aria-label="是否自动续费" :checked="form.autoRenew === 1" :disabled="saving || deleting"
+            @change="form.autoRenew = $event.detail.value ? 1 : 0" />
+        </FormField>
+        <FormField compact stretch label="固定到首页">
+          <MobileSwitch aria-label="固定到首页" :checked="form.isPinned === 1" :disabled="saving || deleting"
+            @change="form.isPinned = $event.detail.value ? 1 : 0" />
+        </FormField>
+      </view>
+      <FormField compact appearance="filled" label="备注" kind="textarea" placeholder="请输入备注" v-model="form.remark" />
+    </template>
     <template #actions>
-      <FormActions>
+      <FormActions v-if="!!form">
         <template #secondary><ConfirmAction v-if="form.id && !saving" label="删除订阅" :action="() => remove(form)" @success="finish" /></template>
         <MobileButton label="取消" variant="quiet" pill
           :disabled="deleting || saving || choosingProvider" @click="cancel" />
@@ -261,7 +263,7 @@ async function load() {
       </FormActions>
     </template>
     <template #overlay>
-      <ModalMotion><AdaptiveModal v-if="choosingProvider" label="选择会员平台" :max-width="480" dense @close="choosingProvider = false">
+      <ModalMotion><AdaptiveModal v-if="form && choosingProvider" label="选择会员平台" :max-width="480" dense @close="choosingProvider = false">
         <view class="provider-options">
           <button hover-class="none" class="provider-option" :class="{ 'provider-option-dark': isDark, 'provider-option-selected': !form.providerId }" role="button" aria-label="选择其他平台" :aria-pressed="!form.providerId" @click="changeProvider(null)"><MembershipLogo :category="form.category" :size="24" /><text class="provider-option-name">{{ otherProviderLabel }}</text><AppIcon v-if="!form.providerId" name="ant-design:check-outlined" :size="18" /></button>
           <button hover-class="none" v-for="row in providerOptions" :key="row.id" class="provider-option" :class="{ 'provider-option-dark': isDark, 'provider-option-selected': form.providerId === row.id }" role="button" :aria-label="'选择平台：' + providerLabel(row)" :aria-pressed="form.providerId === row.id" :disabled="row.isEnabled === 0" @click="changeProvider(row)"><MembershipLogo :icon-key="row.iconKey" :category="row.category" :name="row.name" :size="24" /><text class="provider-option-name">{{ providerLabel(row) }}</text><AppIcon v-if="form.providerId === row.id" name="ant-design:check-outlined" :size="18" /></button>

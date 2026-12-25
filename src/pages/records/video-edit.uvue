@@ -213,46 +213,49 @@ function play(url) {
 
 <template>
   <RecordEditPage :title="title" :editing="!!id" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"  :skeleton="['control', 'field', 'pair', 'field', 'textarea', 'control']" @back="cancel" @retry="load">
-<view class="ui-field-row video-link-row">
-          <FormField :required="isRequired('video', 'url')" compact stretch label="视频链接" placeholder="粘贴 B 站视频链接" v-model="form.url" />
-          <MobileButton label="解析视频" variant="quiet" :loading="parsing" :disabled="saving" @click="parse" />
-        </view>
-        <FormField :required="isRequired('video', 'title')" label="标题" v-model="form.title" />
-        <view class="ui-field-row">
-          <FormField compact stretch label="状态" kind="selector"
-            :model-value="statusLabels[form.status]"
-            :options="statuses.map((code) => statusLabels[code])"
-            @update:model-value="form.status = statuses.find((code) => statusLabels[code] === $event) || 'not_started'" />
-          <FormField compact stretch label="当前集数" input-type="number" :model-value="form.currentEpisode" @update:model-value="updateEpisode">
-            <template #labelAction><text class="video-field-context" :class="{ 'record-secondary-dark': isDark }">共 {{ form.episodes }} 集</text></template>
-          </FormField>
-        </view>
-        <FormField label="已学习时长" placeholder="00:00:00（时:分:秒）" v-model="watchedDurationInput">
-          <template #labelAction><text class="video-field-context" :class="{ 'record-secondary-dark': isDark }">共 {{ durationInput }}</text></template>
+    <template v-if="!!form">
+      <view class="ui-field-row video-link-row">
+        <FormField :required="isRequired('video', 'url')" compact stretch label="视频链接" placeholder="粘贴 B 站视频链接" v-model="form.url" />
+        <MobileButton label="解析视频" variant="quiet" :loading="parsing" :disabled="saving" @click="parse" />
+      </view>
+      <FormField :required="isRequired('video', 'title')" label="标题" v-model="form.title" />
+      <view class="ui-field-row">
+        <FormField compact stretch label="状态" kind="selector"
+          :model-value="statusLabels[form.status]"
+          :options="statuses.map((code) => statusLabels[code])"
+          @update:model-value="form.status = statuses.find((code) => statusLabels[code] === $event) || 'not_started'" />
+        <FormField compact stretch label="当前集数" input-type="number" :model-value="form.currentEpisode" @update:model-value="updateEpisode">
+          <template #labelAction><text class="video-field-context" :class="{ 'record-secondary-dark': isDark }">共 {{ form.episodes }} 集</text></template>
         </FormField>
-        <FormField label="学习笔记" kind="textarea" placeholder="记下收获或下次继续的位置" v-model="form.notes" />
-        <button hover-class="none" class="video-more-toggle" :class="{ 'video-more-toggle-dark': isDark }" role="button"
-          :aria-label="showMore ? '收起更多信息' : '更多信息'" :aria-expanded="showMore" @click="showMore = !showMore">
-          <text class="video-more-label" :style="appTextColor()">更多信息</text>
-          <AppIcon :name="showMore ? 'ant-design:up-outlined' : 'ant-design:down-outlined'" :size="14" />
-        </button>
-        <view v-if="showMore" class="video-more-fields">
-          <FormField label="UP主" v-model="form.ownerName" />
-          <FormField label="封面链接" v-model="form.cover" />
-          <view class="ui-field-row">
-            <FormField compact stretch label="总集数" input-type="number" v-model="form.episodes" />
-            <FormField compact stretch label="总时长" placeholder="00:00:00（时:分:秒）" v-model="durationInput" />
-          </view>
-          <text v-if="form.lastWatched" class="video-field-context" :class="{ 'record-secondary-dark': isDark }">最近观看 {{ form.lastWatched }}</text>
-          <FormField label="视频简介" display-label="简介" kind="textarea" v-model="form.description" />
+      </view>
+      <FormField label="已学习时长" placeholder="00:00:00（时:分:秒）" v-model="watchedDurationInput">
+        <template #labelAction><text class="video-field-context" :class="{ 'record-secondary-dark': isDark }">共 {{ durationInput }}</text></template>
+      </FormField>
+      <FormField label="学习笔记" kind="textarea" placeholder="记下收获或下次继续的位置" v-model="form.notes" />
+      <button hover-class="none" class="video-more-toggle" :class="{ 'video-more-toggle-dark': isDark }" role="button"
+        :aria-label="showMore ? '收起更多信息' : '更多信息'" :aria-expanded="showMore" @click="showMore = !showMore">
+        <text class="video-more-label" :style="appTextColor()">更多信息</text>
+        <AppIcon :name="showMore ? 'ant-design:up-outlined' : 'ant-design:down-outlined'" :size="14" />
+      </button>
+      <view v-if="showMore" class="video-more-fields">
+        <FormField label="UP主" v-model="form.ownerName" />
+        <FormField label="封面链接" v-model="form.cover" />
+        <view class="ui-field-row">
+          <FormField compact stretch label="总集数" input-type="number" v-model="form.episodes" />
+          <FormField compact stretch label="总时长" placeholder="00:00:00（时:分:秒）" v-model="durationInput" />
         </view>
-
-        <template #actions><FormActions>
-          <template #secondary><ConfirmAction v-if="form.id" label="删除视频" :action="() => remove(form)" :trigger-disabled="working" @success="finish" /><MobileButton v-if="canPlay(form.url)" label="播放视频" icon="ant-design:play-circle-outlined" variant="quiet" @click="play(form.url)" /></template>
-          <MobileButton label="取消" pill variant="quiet" :disabled="working"
-            @click="cancel" />
-          <MobileButton prevent-repeat label="保存" pill :loading="saving" :disabled="parsing || deleting" @click="save" />
-        </FormActions></template>
+        <text v-if="form.lastWatched" class="video-field-context" :class="{ 'record-secondary-dark': isDark }">最近观看 {{ form.lastWatched }}</text>
+        <FormField label="视频简介" display-label="简介" kind="textarea" v-model="form.description" />
+      </view>
+    </template>
+    <template #actions>
+      <FormActions v-if="!!form">
+        <template #secondary><ConfirmAction v-if="form.id" label="删除视频" :action="() => remove(form)" :trigger-disabled="working" @success="finish" /><MobileButton v-if="canPlay(form.url)" label="播放视频" icon="ant-design:play-circle-outlined" variant="quiet" @click="play(form.url)" /></template>
+        <MobileButton label="取消" pill variant="quiet" :disabled="working"
+          @click="cancel" />
+        <MobileButton prevent-repeat label="保存" pill :loading="saving" :disabled="parsing || deleting" @click="save" />
+      </FormActions>
+    </template>
   </RecordEditPage>
 </template>
 <style scoped lang="scss">

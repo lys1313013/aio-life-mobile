@@ -201,88 +201,90 @@ async function load() {
   <RecordEditPage :title="title" :editing="!!id" show-title outlined :ready="!!form"
     :loading="loading" :error="loadError" :form-error="formError"
     :skeleton="['field', 'triple', 'pair', 'field', 'field', 'pair', 'pair']" @back="cancel" @retry="load">
-    <FormField :required="isRequired('goal', 'title')" label="标题" v-model="form.title" placeholder="想完成什么？" />
-    <GoalPeriod v-if="form.id && original.cycleRule" :id="form.id" :start="original.startDate?.slice(0, 10) || ''"
-      :end="original.endDate?.slice(0, 10) || ''" :disabled="saving || previewing"
-      @busy="recording = $event" @saved="source?.saved($event)" />
+    <template v-if="!!form">
+      <FormField :required="isRequired('goal', 'title')" label="标题" v-model="form.title" placeholder="想完成什么？" />
+      <GoalPeriod v-if="form.id && original.cycleRule" :id="form.id" :start="original.startDate?.slice(0, 10) || ''"
+        :end="original.endDate?.slice(0, 10) || ''" :disabled="saving || previewing"
+        @busy="recording = $event" @saved="source?.saved($event)" />
 
-    <view class="ui-field-row">
-      <view class="cycle-toggle">
-        <text class="field-name ui-field-label" :class="themeClass('field-name')">周期目标</text>
-        <MobileSwitch aria-label="周期目标" :checked="!!form.cycleRule" :disabled="!!original.cycleRule || busy" @change="toggleCycle($event.detail.value)" />
-      </view>
-      <CategoryField v-if="form.cycleRule" label="周期" compact stretch :options="cycleUnits" :model-value="cycleUnits[form.type - 1]"
-        @update:model-value="drafts.chooseType(form, cycleUnits.indexOf($event) + 1)" />
-      <CategoryField v-else label="类型" :required="isRequired('goal', 'type')" compact stretch :options="goalTypes"
-        :model-value="goalTypes[form.type - 1]" @update:model-value="drafts.chooseType(form, goalTypes.indexOf($event) + 1)" />
-      <CategoryField label="状态" :required="isRequired('goal', 'status')" compact stretch :options="statusLabels"
-        :model-value="statusLabels[statuses.indexOf(form.status)]" @update:model-value="form.status = statuses[statusLabels.indexOf($event)]" />
-    </view>
-    <GoalSchedule v-if="form.cycleRule" :type="form.type" :rule="form.cycleRule" @scope="drafts.chooseScope(form.cycleRule, $event)" />
-    <GoalDates :form="form" @change="chooseDate" />
-
-    <text class="field-name ui-field-label" :class="themeClass('field-name')">进度来源</text>
-    <view class="source-row ui-field-row" :class="themeClass('source-row')" role="group" aria-label="进度来源">
-      <button v-for="option in (form.cycleRule ? cycleSources : progressSources)" :key="option.id" hover-class="none" role="button"
-        class="source-choice" :aria-label="option.label" :aria-pressed="form.progressMode === option.id"
-        :class="form.progressMode === option.id ? ['source-active', themeClass('source-active')] : []"
-        :disabled="busy" :aria-disabled="busy" @click="chooseProgress(option.id)">
-        <text :class="form.progressMode === option.id ? ['source-selected', themeClass('source-selected')] : ['goal-hint', themeClass('goal-hint')]">
-          {{ option.label }}
-        </text>
-      </button>
-    </view>
-    <view v-if="form.progressMode === 'view' && !views.length" class="views-state ui-row ui-section">
-      <text class="goal-hint ui-field-stretch" :class="themeClass('goal-hint')" :role="viewsError ? 'alert' : 'status'">
-        {{ viewsLoading ? '正在加载数据源…' : viewsError || '暂无可用数据源，请联系管理员发布统计视图' }}
-      </text>
-      <MobileButton v-if="!viewsLoading" label="重试" variant="ghost" @click="statistics.load()" />
-    </view>
-    <GoalCycleForm v-if="form.cycleRule" :rule="form.cycleRule" :automatic="form.progressMode === 'view'"
-      v-model:target="form.targetValue" @mode="drafts.chooseMode(form, $event)" />
-    <template v-else>
-      <GoalMeasure v-if="form.progressMode === 'view' && views.length" v-model:measure="form.viewMeasure" />
       <view class="ui-field-row">
-        <FormField v-if="form.progressMode === 'manual'" compact stretch label="当前值" input-type="digit" v-model="form.currentValue" />
-        <FormField compact stretch label="目标值" :display-label="unit ? '目标值（' + unit + '）' : '目标值'"
-          :required="form.progressMode !== 'manual'" input-type="digit" v-model="form.targetValue" />
-        <view v-if="form.progressMode !== 'manual'" class="target-comparison ui-field-stretch">
-          <CategoryField compact label="达标条件" :options="targetComparisons" v-model="form.targetOperator" />
+        <view class="cycle-toggle">
+          <text class="field-name ui-field-label" :class="themeClass('field-name')">周期目标</text>
+          <MobileSwitch aria-label="周期目标" :checked="!!form.cycleRule" :disabled="!!original.cycleRule || busy" @change="toggleCycle($event.detail.value)" />
+        </view>
+        <CategoryField v-if="form.cycleRule" label="周期" compact stretch :options="cycleUnits" :model-value="cycleUnits[form.type - 1]"
+          @update:model-value="drafts.chooseType(form, cycleUnits.indexOf($event) + 1)" />
+        <CategoryField v-else label="类型" :required="isRequired('goal', 'type')" compact stretch :options="goalTypes"
+          :model-value="goalTypes[form.type - 1]" @update:model-value="drafts.chooseType(form, goalTypes.indexOf($event) + 1)" />
+        <CategoryField label="状态" :required="isRequired('goal', 'status')" compact stretch :options="statusLabels"
+          :model-value="statusLabels[statuses.indexOf(form.status)]" @update:model-value="form.status = statuses[statusLabels.indexOf($event)]" />
+      </view>
+      <GoalSchedule v-if="form.cycleRule" :type="form.type" :rule="form.cycleRule" @scope="drafts.chooseScope(form.cycleRule, $event)" />
+      <GoalDates :form="form" @change="chooseDate" />
+
+      <text class="field-name ui-field-label" :class="themeClass('field-name')">进度来源</text>
+      <view class="source-row ui-field-row" :class="themeClass('source-row')" role="group" aria-label="进度来源">
+        <button v-for="option in (form.cycleRule ? cycleSources : progressSources)" :key="option.id" hover-class="none" role="button"
+          class="source-choice" :aria-label="option.label" :aria-pressed="form.progressMode === option.id"
+          :class="form.progressMode === option.id ? ['source-active', themeClass('source-active')] : []"
+          :disabled="busy" :aria-disabled="busy" @click="chooseProgress(option.id)">
+          <text :class="form.progressMode === option.id ? ['source-selected', themeClass('source-selected')] : ['goal-hint', themeClass('goal-hint')]">
+            {{ option.label }}
+          </text>
+        </button>
+      </view>
+      <view v-if="form.progressMode === 'view' && !views.length" class="views-state ui-row ui-section">
+        <text class="goal-hint ui-field-stretch" :class="themeClass('goal-hint')" :role="viewsError ? 'alert' : 'status'">
+          {{ viewsLoading ? '正在加载数据源…' : viewsError || '暂无可用数据源，请联系管理员发布统计视图' }}
+        </text>
+        <MobileButton v-if="!viewsLoading" label="重试" variant="ghost" @click="statistics.load()" />
+      </view>
+      <GoalCycleForm v-if="form.cycleRule" :rule="form.cycleRule" :automatic="form.progressMode === 'view'"
+        v-model:target="form.targetValue" @mode="drafts.chooseMode(form, $event)" />
+      <template v-else>
+        <GoalMeasure v-if="form.progressMode === 'view' && views.length" v-model:measure="form.viewMeasure" />
+        <view class="ui-field-row">
+          <FormField v-if="form.progressMode === 'manual'" compact stretch label="当前值" input-type="digit" v-model="form.currentValue" />
+          <FormField compact stretch label="目标值" :display-label="unit ? '目标值（' + unit + '）' : '目标值'"
+            :required="form.progressMode !== 'manual'" input-type="digit" v-model="form.targetValue" />
+          <view v-if="form.progressMode !== 'manual'" class="target-comparison ui-field-stretch">
+            <CategoryField compact label="达标条件" :options="targetComparisons" v-model="form.targetOperator" />
+          </view>
+        </view>
+        <CategoryField v-if="form.progressMode === 'manual'" label="达标条件" :options="targetComparisons" v-model="form.targetOperator" />
+        <GoalQuery v-if="form.progressMode === 'graphql'" :form="form" :fields="variableDefinition.fields"
+          :error="variableDefinition.error" :values="variableValues" />
+      </template>
+
+      <text v-if="replacingQuery && form.progressMode === 'manual'" class="goal-hint ui-section" :class="themeClass('goal-hint')">{{ previewHint }}</text>
+      <view v-if="form.progressMode !== 'manual'" class="preview ui-row ui-section">
+        <text v-if="previewText" role="status" class="option-label ui-field-stretch" :class="themeClass('option-label')">{{ previewText }}</text>
+        <text v-else class="goal-hint ui-field-stretch" :class="themeClass('goal-hint')">{{ previewHint }}</text>
+        <MobileButton :label="form.cycleRule ? '预览本期' : '执行预览'" variant="quiet"
+          :loading="previewing" :disabled="saving || recording || unavailable" @click="previewQuery" />
+      </view>
+      <text v-else-if="form.cycleRule && !original.cycleRule" class="goal-hint ui-section" :class="themeClass('goal-hint')">保存后可按日期记录完成量</text>
+
+      <text v-if="replacingQuery && previewText" class="goal-hint ui-section" :class="themeClass('goal-hint')">{{ previewHint }}</text>
+      <view class="goal-options">
+        <view class="option-row pin-row" :class="themeClass('pin-row')">
+          <text class="option-label" :class="themeClass('option-label')">添加到首页</text>
+          <MobileSwitch :checked="form.isPinned === 1" :disabled="saving" aria-label="添加到首页" @change="form.isPinned = $event.detail.value ? 1 : 0" />
+        </view>
+        <button hover-class="none" class="option-row more-toggle" role="button" aria-label="更多"
+          :aria-expanded="detailsOpen" :disabled="saving" @click="detailsOpen = !detailsOpen">
+          <text class="option-label" :class="themeClass('option-label')">更多</text>
+          <text v-if="detailSummary && !detailsOpen" class="goal-hint" :class="themeClass('goal-hint')">{{ detailSummary }}</text>
+          <view class="chevron"><AppIcon :name="detailsOpen ? 'ant-design:down-outlined' : 'ant-design:right-outlined'" :size="14" /></view>
+        </button>
+        <view v-if="detailsOpen" class="ui-mt-sm">
+          <FormField label="描述" kind="textarea" v-model="form.description" />
+          <FormField label="标签" placeholder="多个标签用逗号分隔" v-model="form.tags" />
         </view>
       </view>
-      <CategoryField v-if="form.progressMode === 'manual'" label="达标条件" :options="targetComparisons" v-model="form.targetOperator" />
-      <GoalQuery v-if="form.progressMode === 'graphql'" :form="form" :fields="variableDefinition.fields"
-        :error="variableDefinition.error" :values="variableValues" />
     </template>
-
-    <text v-if="replacingQuery && form.progressMode === 'manual'" class="goal-hint ui-section" :class="themeClass('goal-hint')">{{ previewHint }}</text>
-    <view v-if="form.progressMode !== 'manual'" class="preview ui-row ui-section">
-      <text v-if="previewText" role="status" class="option-label ui-field-stretch" :class="themeClass('option-label')">{{ previewText }}</text>
-      <text v-else class="goal-hint ui-field-stretch" :class="themeClass('goal-hint')">{{ previewHint }}</text>
-      <MobileButton :label="form.cycleRule ? '预览本期' : '执行预览'" variant="quiet"
-        :loading="previewing" :disabled="saving || recording || unavailable" @click="previewQuery" />
-    </view>
-    <text v-else-if="form.cycleRule && !original.cycleRule" class="goal-hint ui-section" :class="themeClass('goal-hint')">保存后可按日期记录完成量</text>
-
-    <text v-if="replacingQuery && previewText" class="goal-hint ui-section" :class="themeClass('goal-hint')">{{ previewHint }}</text>
-    <view class="goal-options">
-      <view class="option-row pin-row" :class="themeClass('pin-row')">
-        <text class="option-label" :class="themeClass('option-label')">添加到首页</text>
-        <MobileSwitch :checked="form.isPinned === 1" :disabled="saving" aria-label="添加到首页" @change="form.isPinned = $event.detail.value ? 1 : 0" />
-      </view>
-      <button hover-class="none" class="option-row more-toggle" role="button" aria-label="更多"
-        :aria-expanded="detailsOpen" :disabled="saving" @click="detailsOpen = !detailsOpen">
-        <text class="option-label" :class="themeClass('option-label')">更多</text>
-        <text v-if="detailSummary && !detailsOpen" class="goal-hint" :class="themeClass('goal-hint')">{{ detailSummary }}</text>
-        <view class="chevron"><AppIcon :name="detailsOpen ? 'ant-design:down-outlined' : 'ant-design:right-outlined'" :size="14" /></view>
-      </button>
-      <view v-if="detailsOpen" class="ui-mt-sm">
-        <FormField label="描述" kind="textarea" v-model="form.description" />
-        <FormField label="标签" placeholder="多个标签用逗号分隔" v-model="form.tags" />
-      </view>
-    </view>
     <template #actions>
-      <FormActions>
+      <FormActions v-if="!!form">
         <template #secondary>
           <ConfirmAction v-if="form.id" label="删除目标" :action="() => remove(form)" :trigger-disabled="busy" @success="finish" />
         </template>

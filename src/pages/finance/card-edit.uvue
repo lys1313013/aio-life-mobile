@@ -317,6 +317,7 @@ async function save() {
 <template>
   <RecordEditPage :title="title" :editing="!!id" :ready="!!draft" :loading="loading" :error="loadError" :form-error="formError"
     :skeleton="['field', 'pair', 'attachment', 'pair', 'field', 'field']" @back="cancel" @retry="load">
+    <template v-if="!!draft">
       <BankSelector :banks="banks" :bank-id="draft.bankId" :custom-bank-name="draft.customBankName"
         :bank-name="draft.bankName" :original-bank-id="originalBankId" :disabled="saving || coverBusy" @select="selectDraftBank" />
       <view class="ui-field-row">
@@ -421,8 +422,9 @@ async function save() {
           </view>
         </MobileButton>
       </view>
+    </template>
     <template #actions>
-      <FormActions>
+      <FormActions v-if="!!draft">
         <MobileButton label="取消" pill :disabled="saving || coverBusy" variant="quiet" @click="cancel" />
         <MobileButton prevent-repeat label="保存" pill :loading="saving" :disabled="coverBusy" @click="save" />
       </FormActions>
