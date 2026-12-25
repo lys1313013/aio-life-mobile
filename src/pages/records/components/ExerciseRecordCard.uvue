@@ -38,7 +38,7 @@ const chart = computed(() => {
   if (props.card.count < 2) return null;
   const items = props.card.items;
   const peak = items.reduce((max, item) => Math.max(max, item.exerciseCount ?? 0), 0);
-  const font = typography.roles['body-strong'];
+  const font = typography.roles.body;
   const labelWidth = Math.ceil(String(peak).length * font.size * 0.7);
   const columnWidth = Math.max(font.lineHeight, labelWidth + spacing.inline);
   return {
@@ -95,12 +95,12 @@ const notes = computed(() => props.card.items.map((item, index) =>
 .info-wide { flex-direction: row; align-items: center; justify-content: space-between; gap: $space-inline; }
 .record-copy { flex-shrink: 1; min-width: 0; gap: $space-detail; }
 .record-metric { flex-direction: row; align-items: center; justify-content: space-between; gap: $space-detail; }
-.amount { @include type-style('hero'); font-weight: type-weight('strong'); flex-shrink: 1; min-width: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.amount-long { @include type-style('heading'); font-weight: type-weight('strong'); }
+.amount { @include type-style('hero'); font-weight: type-weight('regular'); flex-shrink: 1; min-width: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.amount-long { @include type-style('heading'); font-weight: type-weight('regular'); }
 .illustration { overflow: visible; align-items: center; justify-content: center; flex-shrink: 0; opacity: .32; }
 .art-wide { height: 80px; }
 .art-compact { height: 60px; }
-.record-chart { margin-top: auto; width: 100%; height: $space-compactRowMin + $space-detail + type-line('body-strong') + $space-inline; padding-top: $space-inline; box-sizing: border-box; }
+.record-chart { margin-top: auto; width: 100%; height: $space-compactRowMin + $space-detail + type-line('body') + $space-inline; padding-top: $space-inline; box-sizing: border-box; }
 .chart-line { width: 100%; flex-direction: row; flex-wrap: nowrap; flex-shrink: 0; }
 .chart-entry { flex: 1; min-width: 0; align-items: center; gap: $space-detail; }
 .bar-track {
@@ -109,12 +109,12 @@ const notes = computed(() => props.card.items.map((item, index) =>
 }
 .bar-track-dark { border-bottom-color: rgba($theme-navigation-dark, .16); }
 .bar { width: 62%; max-width: 24px; opacity: .72; border-radius: 5px 5px 2px 2px; }
-.bar-label { @include type-style('body-strong'); font-weight: type-weight('strong'); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bar-label { @include type-style('body'); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .record-description { @include type-style('caption'); color: $theme-text-secondary-light; overflow-wrap: anywhere; }
 .record-description-dark { color: $theme-text-secondary-dark; }
 @media (max-width: 360px) {
   .record-header { padding: $space-inline; }
-  .amount-compact { @include type-style('metric'); font-weight: type-weight('strong'); }
-  .bar-label { @include type-style('label-strong'); }
+  .amount-compact { @include type-style('metric'); font-weight: type-weight('regular'); }
+  .bar-label { @include type-style('label'); }
 }
 </style>
