@@ -71,7 +71,7 @@ async function pageRuntime(platform, ua = '') {
   const trendSource = preprocess(fs.readFileSync(new URL('../src/pages/records/services/weread-trend.ts', import.meta.url), 'utf8')).replace(/export /g, '');
   const mocks = `
     export const calls = []; export const state = { nativeOK: true };
-    const ref = value => ({ value }), computed = get => ({ get value() { return get(); } });
+    const ref = value => ({ value }), shallowRef = ref, computed = get => ({ get value() { return get(); } });
     const watch = () => {}, session = { token: 'fixture-weread-links' };
     const useAppLayout = () => ({ appGridItem: () => ({}) });
     const usePageRefresh = load => load;

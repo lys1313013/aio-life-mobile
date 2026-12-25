@@ -5,10 +5,12 @@ import { usePageRefresh } from '../../services/page-refresh.ts'
 import { appTextColor, useAppLayout } from '../../services/app-layout.ts'
 
 import CategoryTabs from '../../components/CategoryTabs.uvue';
+import ListBlock from '../../components/ListBlock.uvue';
+import { listBlocks } from '../../services/list-blocks.ts';
 import CategoryPager from '../../components/CategoryPager.uvue';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
 import AppIcon from '../../components/AppIcon.uvue';
-import { computed, ref, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
@@ -40,7 +42,7 @@ import {
   fetchWereadBookLink,
 } from './services/weread.ts';
 const connection = ref<any>({ connected: false }),
-  snapshot = ref<any>(null),
+  snapshot = shallowRef<any>(null),
   stats = ref<any>({}),
   loading = ref(false),
   syncing = ref(false),
@@ -62,7 +64,7 @@ const connection = ref<any>({ connected: false }),
   selectedBook = ref(''),
   loadedBook = ref(''),
   loadedBookOwner = ref(''),
-  notes = ref<any>(null),
+  notes = shallowRef<any>(null),
   notesLoading = ref(false),
   notesError = ref(''),
   noteKind = ref('划线'),
@@ -197,6 +199,7 @@ function clearContent(clear: boolean) {
     failedPeriod.value = null;
     connection.value = { connected: false };
     snapshot.value = null;
+    shelfLimit.value = shelfBatch;
     stats.value = {};
     resetNotes();
     bookLinks.value = {};
@@ -249,13 +252,27 @@ function notebookInfo(bookId: string) {
 }
 const notebookOptions = computed(() => notebooks.value.map(item => notebookInfo(item.bookId)));
 const currentNotebook = computed(() => selectedBook.value ? notebookInfo(selectedBook.value) : null);
-const books = computed(() =>
-  shelfBooks.value
+// 搜索、排序、页签计数始终使用完整快照，两个页签分别保留已展开的内容。
+const shelfBatch = 36, noteBatch = 30;
+const shelfLimit = ref(shelfBatch), noteLimit = ref(noteBatch);
+watch([keyword, status, sort], () => {
+  pager.value?.resetScroll(tabs.findIndex(item => item.label === '我的书架'));
+  shelfLimit.value = shelfBatch;
+});
+watch([selectedBook, noteKind, noteQuery], () => {
+  pager.value?.resetScroll(tabs.findIndex(item => item.label === '阅读笔记'));
+  noteLimit.value = noteBatch;
+});
+function more(index: number) {
+  if (tabs[index]?.label === '我的书架' && shelfLimit.value < books.value.length) shelfLimit.value += shelfBatch;
+  if (tabs[index]?.label === '阅读笔记' && noteLimit.value < noteItems.value.length) noteLimit.value += noteBatch;
+}
+const books = computed(() => {
+  const query = keyword.value.trim().toLowerCase();
+  return shelfBooks.value
     .filter(
       (book) =>
-        (book.title + ' ' + (book.author || ''))
-          .toLowerCase()
-          .includes(keyword.value.trim().toLowerCase()) &&
+        (!query || (book.title + ' ' + (book.author || '')).toLowerCase().includes(query)) &&
         (status.value === '全部图书' ||
           (status.value === '已读完' && book.finishReading === 1) ||
           (status.value === '未读完' && book.finishReading !== 1) ||
@@ -265,8 +282,8 @@ const books = computed(() =>
       sort.value === '书名排序'
         ? (a, b) => a.title.localeCompare(b.title, 'zh-CN')
         : (a, b) => (b.readUpdateTime || 0) - (a.readUpdateTime || 0),
-    ),
-);
+    );
+});
 const shelfItems = computed(() => books.value.map(book => {
   const notebook = notebookMap.value.get(book.bookId);
   const value = notebook?.readingProgress;
@@ -277,6 +294,7 @@ const shelfItems = computed(() => books.value.map(book => {
     progress: typeof value === 'number' && Number.isFinite(value) ? value : null,
   };
 }));
+const shelfBlocks = computed(() => listBlocks(shelfItems.value, shelfBatch, shelfLimit.value));
 const navigationTabs = computed(() => tabs.map(item => item.label === '我的书架'
   ? { ...item, count: books.value.length + ' 本' }
   : item));
@@ -310,41 +328,45 @@ const noteKinds = computed(() => {
     { label: '书评', count: reviews.length - thoughts },
   ];
 });
-const noteItems = computed(() => {
+const noteRows = computed(() => {
   if (!notes.value) return [];
   const chapters = new Map((notes.value.marks?.chapters || []).map((c) => [c.chapterUid, c.title]));
   const reviews = notes.value.reviews || [];
-  const items =
-    noteKind.value === '划线'
-      ? (notes.value.marks?.updated || []).map((mark) => ({
-          id: mark.bookmarkId,
-          text: mark.markText,
-          chapter: chapters.get(mark.chapterUid) || '划线',
-          time: mark.createTime,
-          thought: reviews
-            .filter(
-              (r) =>
-                r.review.type === 1 &&
-                mark.range != null &&
-                r.review.chapterUid === mark.chapterUid &&
-                r.review.range === mark.range,
-            )
-            .map((r) => r.review.content)
-            .join('\n'),
-        }))
-      : reviews
-          .filter((r) => (noteKind.value === '想法' ? r.review.type === 1 : r.review.type !== 1))
-          .map(({ review: r }) => ({
-            id: r.reviewId,
-            text: r.abstract || '',
-            thought: r.content || '',
-            chapter: r.chapterName || '书评',
-            time: r.createTime,
-          }));
-  return items.filter((item) =>
-    (item.text + ' ' + item.thought).toLowerCase().includes(noteQuery.value.trim().toLowerCase()),
-  );
+  if (noteKind.value !== '划线') {
+    return reviews
+      .filter(({ review }) => noteKind.value === '想法' ? review.type === 1 : review.type !== 1)
+      .map(({ review }) => ({
+        id: review.reviewId, text: review.abstract || '', thought: review.content || '',
+        chapter: review.chapterName || '书评', time: review.createTime,
+      }));
+  }
+  // 同一章同一区间可以有多条想法，按接口顺序保留。缺少区间的划线不能互相匹配。
+  const thoughts = new Map<number, Map<string, string[]>>();
+  for (const { review } of reviews) {
+    if (review.type !== 1 || review.range == null) continue;
+    let chapter = thoughts.get(review.chapterUid);
+    if (!chapter) {
+      chapter = new Map();
+      thoughts.set(review.chapterUid, chapter);
+    }
+    let lines = chapter.get(review.range);
+    if (!lines) {
+      lines = [];
+      chapter.set(review.range, lines);
+    }
+    lines.push(review.content);
+  }
+  return (notes.value.marks?.updated || []).map(mark => ({
+    id: mark.bookmarkId, text: mark.markText, time: mark.createTime,
+    chapter: chapters.get(mark.chapterUid) || '划线',
+    thought: thoughts.get(mark.chapterUid)?.get(mark.range)?.join('\n') || '',
+  }));
 });
+const noteItems = computed(() => {
+  const query = noteQuery.value.trim().toLowerCase();
+  return query ? noteRows.value.filter(item => (item.text + ' ' + item.thought).toLowerCase().includes(query)) : noteRows.value;
+});
+const noteBlocks = computed(() => notesReady.value ? listBlocks(noteItems.value, noteBatch, noteLimit.value) : []);
 function formatChapterTitle(title: string) {
   return /^\d+$/.test(title) ? `第 ${title} 章` : title;
 }
@@ -450,6 +472,7 @@ async function saveConnection() {
     const result = await scope.wait(connectWeread(keyInput.value.trim()));
     connection.value = result;
     snapshot.value = null;
+    shelfLimit.value = shelfBatch;
     stats.value = {};
     detail.value = null;
     resetNotes();
@@ -586,9 +609,10 @@ function openLink(url) {
           ><CategoryTabs class="weread-tabs ui-section" :items="navigationTabs" :current="tabIndex"
             variant="underline" label="微信读书页签" id-prefix="weread-tab" item-class="weread-tab"
             :disabled="modalOpen" @change="selectTab" />
-          <CategoryPager ref="pager" track-swipe-end :items="tabs" :current="tabIndex" :disabled="modalOpen"
+          <CategoryPager ref="pager" track-swipe-end local-paging :items="tabs" :current="tabIndex" :disabled="modalOpen"
+            :local-page-key="shelfBlocks.length + '/' + noteBlocks.length"
             :refreshing="syncing || loading" :layout-key="pagerLayout" tabs-selector=".weread-tabs"
-            @change="selectTab" @refresh="refresh">
+            @change="selectTab" @refresh="refresh" @reachbottom="more">
             <template #default="{ item: wereadTab }">
           <view v-if="wereadTab.label === '阅读看板'" class="weread-dashboard">
             <view class="dashboard-filters ui-section" :class="[themeClass('dashboard-filters'), { 'dashboard-filters-overall': mode === '累计' }]">
@@ -665,31 +689,35 @@ function openLink(url) {
                 <text class="secondary" :class="themeClass('record-secondary')">{{ sort }}</text>
               </button>
             </view>
-            <view v-if="shelfItems.length" class="weread-shelf">
-              <view v-for="(item, index) in shelfItems" :key="item.book.bookId" class="weread-book-card"
-                :class="{ 'weread-book-card-dark': isDark }"
-                :style="appGridCell(index, shelfItems.length, 2, 'section', [[600, 3], [900, 4]])"
-                role="button" tabindex="0" :aria-label="'书籍详情：' + item.book.title"
-                @click="showBook(item.book)" @keydown.enter="showBook(item.book)" @keydown.space.prevent="showBook(item.book)">
-                <view class="book-cover-stage">
-                  <image v-if="item.cover" :key="item.cover" :src="item.cover" class="book-cover cover-art" :aria-label="item.book.title + '封面'" mode="aspectFit" lazy-load @error="failedCovers[item.cover] = true" />
-                  <view v-else class="book-cover cover-placeholder" :class="{ 'cover-placeholder-dark': isDark }" aria-hidden="true">
-                    <AppIcon name="lucide:book-open" :size="28" />
-                  </view>
-                </view>
-                <view class="book-body">
-                  <text :max-lines="2" :style="appTextColor()" class="book-title">{{ item.book.title }}</text>
-                  <text v-if="item.book.author" :max-lines="1" class="book-author" :class="{ 'record-secondary-dark': isDark }">{{ item.book.author }}</text>
-                  <view v-if="item.book.finishReading === 1 || item.progress != null" class="book-reading">
-                    <text v-if="item.book.finishReading === 1" class="book-status" :class="{ 'book-status-dark': isDark }">已读完</text>
-                    <view v-else class="book-progress-track" :class="{ 'book-progress-track-dark': isDark }" aria-hidden="true">
-                      <view class="book-progress-fill" :class="{ 'book-progress-fill-dark': isDark }" :style="{ width: Math.max(0, Math.min(100, item.progress ?? 0)) + '%' }" />
+            <view v-if="shelfBlocks.length" class="ui-gap-md">
+              <ListBlock v-for="(block, index) in shelfBlocks" :key="index" :recycle="shelfBlocks.length > 2">
+                <view class="weread-shelf">
+                  <view v-for="(item, index) in block" :key="item.book.bookId" class="weread-book-card"
+                    :class="{ 'weread-book-card-dark': isDark }"
+                    :style="appGridCell(index, block.length, 2, 'section', [[600, 3], [900, 4]])"
+                    role="button" tabindex="0" :aria-label="'书籍详情：' + item.book.title"
+                    @click="showBook(item.book)" @keydown.enter="showBook(item.book)" @keydown.space.prevent="showBook(item.book)">
+                    <view class="book-cover-stage">
+                      <image v-if="item.cover" :key="item.cover" :src="item.cover" class="book-cover cover-art" :aria-label="item.book.title + '封面'" mode="aspectFit" lazy-load @error="failedCovers[item.cover] = true" />
+                      <view v-else class="book-cover cover-placeholder" :class="{ 'cover-placeholder-dark': isDark }" aria-hidden="true">
+                        <AppIcon name="lucide:book-open" :size="28" />
+                      </view>
                     </view>
-                    <text v-if="item.progress != null" class="book-progress" :class="{ 'record-secondary-dark': isDark }">{{ item.progress }}%</text>
+                    <view class="book-body">
+                      <text :max-lines="2" :style="appTextColor()" class="book-title">{{ item.book.title }}</text>
+                      <text v-if="item.book.author" :max-lines="1" class="book-author" :class="{ 'record-secondary-dark': isDark }">{{ item.book.author }}</text>
+                      <view v-if="item.book.finishReading === 1 || item.progress != null" class="book-reading">
+                        <text v-if="item.book.finishReading === 1" class="book-status" :class="{ 'book-status-dark': isDark }">已读完</text>
+                        <view v-else class="book-progress-track" :class="{ 'book-progress-track-dark': isDark }" aria-hidden="true">
+                          <view class="book-progress-fill" :class="{ 'book-progress-fill-dark': isDark }" :style="{ width: Math.max(0, Math.min(100, item.progress ?? 0)) + '%' }" />
+                        </view>
+                        <text v-if="item.progress != null" class="book-progress" :class="{ 'record-secondary-dark': isDark }">{{ item.progress }}%</text>
+                      </view>
+                      <text v-if="item.notes" class="book-notes" :class="{ 'record-secondary-dark': isDark }">{{ item.notes }}</text>
+                    </view>
                   </view>
-                  <text v-if="item.notes" class="book-notes" :class="{ 'record-secondary-dark': isDark }">{{ item.notes }}</text>
                 </view>
-              </view>
+              </ListBlock>
             </view>
             <PageState v-else empty empty-text="没有匹配的图书" />
           </view>
@@ -721,16 +749,18 @@ function openLink(url) {
                 :retain-content="notesReady" :has-content="notesReady" :error="notesError"
                 :empty="notesReady && !noteItems.length" :empty-text="noteQuery.trim() ? '没有匹配的笔记' : '暂无记录'"
                 @retry="selectNotebook(selectedBook)">
-                <view v-for="item in notesReady ? noteItems : []" :key="item.id" class="card note-card" :class="themeClass('card')">
-                  <text class="note-chapter" :class="themeClass('record-secondary')">{{ formatChapterTitle(item.chapter) }}</text>
-                  <text v-if="item.text" :style="appTextColor()" class="note-excerpt" selectable>{{ item.text }}</text>
-                  <text v-if="item.thought" :style="appTextColor()" class="note-thought" :class="themeClass('note-thought')" selectable>{{ item.thought }}</text>
-                  <view class="note-footer ui-row">
-                    <text class="stat-label" :class="themeClass('record-secondary')">{{ readingDate(item.time) }}</text>
-                    <MobileButton label="复制笔记" icon="ant-design:copy-outlined" variant="ghost"
-                      @click="copy([item.text, item.thought].filter(Boolean).join('\n'))" />
+                <ListBlock v-for="(block, index) in noteBlocks" :key="index" :recycle="noteBlocks.length > 2">
+                  <view v-for="item in block" :key="item.id" class="card note-card" :class="themeClass('card')">
+                    <text class="note-chapter" :class="themeClass('record-secondary')">{{ formatChapterTitle(item.chapter) }}</text>
+                    <text v-if="item.text" :style="appTextColor()" class="note-excerpt" selectable>{{ item.text }}</text>
+                    <text v-if="item.thought" :style="appTextColor()" class="note-thought" :class="themeClass('note-thought')" selectable>{{ item.thought }}</text>
+                    <view class="note-footer ui-row">
+                      <text class="stat-label" :class="themeClass('record-secondary')">{{ readingDate(item.time) }}</text>
+                      <MobileButton label="复制笔记" icon="ant-design:copy-outlined" variant="ghost"
+                        @click="copy([item.text, item.thought].filter(Boolean).join('\n'))" />
+                    </view>
                   </view>
-                </view>
+                </ListBlock>
               </PageState>
               <text v-if="copyError" class="error ui-section ui-type-body" role="alert">{{ copyError }}</text>
             </template>

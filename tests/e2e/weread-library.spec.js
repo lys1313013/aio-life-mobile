@@ -194,3 +194,66 @@ test('微信读书笔记本长列表可直接搜索未显示的书，也可滚�
   await expect(current).toContainText(last.title);
   await expect.poll(() => queries).toEqual([books[0].bookId, last.bookId]);
 });
+
+test('书架和笔记分别触底展开，搜索未展开的内容，同区间想法保留顺序且不跨章', async ({ page, apiMock }) => {
+  const shelf = Array.from({ length: 120 }, (_, i) => ({
+    bookId: String(i + 1), title: '模拟书籍' + i, author: '模拟作者', readUpdateTime: 1796000000 - i, finishReading: 0,
+  }));
+  const updated = shelf.map((book, i) => ({
+    bookmarkId: book.bookId, chapterUid: 1, range: String(i), markText: '模拟划线' + i, createTime: book.readUpdateTime,
+  }));
+  const reviews = ['末页想法', '另一章', '补充内容'].map((content, i) => ({
+    review: { reviewId: String(i + 1), chapterUid: i === 1 ? 2 : 1, type: 1, range: '119', content },
+  }));
+  apiMock({
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/weread/connection': ok({ connected: true }),
+    'POST /api/weread/sync': ok({ shelf: { books: shelf }, notebooks: { books: [
+      { bookId: '1', book: shelf[0], noteCount: 120, reviewCount: 3 },
+    ] }, stats: {} }),
+    'GET /api/weread/notes': ok({ marks: { updated }, reviews }),
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'weread-batch-fixture'));
+  await page.goto('/#/pages/records/weread');
+  const scroll = page.locator('.category-pager-scroll:has(.category-pager-active)');
+  for (const [tab, selector, label, query, initial] of [
+    ['我的书架', '.weread-book-card', '搜索书名或作者', '模拟书籍119', 36],
+    ['阅读笔记', '.note-card', '搜索笔记', '补充内容', 30],
+  ]) {
+    await button(page, tab).click();
+    const items = scroll.locator(selector);
+    await expect(items).toHaveCount(initial);
+    await button(page, '展开搜索').click();
+    const input = page.getByRole('searchbox', { name: label });
+    await input.fill(query);
+    await expect(items).toHaveCount(1);
+    if (tab === '阅读笔记') await expect(items.locator('.note-thought')).toHaveText('末页想法\n补充内容');
+    else await expect(items).toContainText(query);
+    await button(page, '清空搜索').click();
+    await expect(items).toHaveCount(initial);
+    await button(page, '收起搜索').click();
+    await waitForMotion(page);
+    const prefix = tab === '我的书架' ? '模拟书籍' : '模拟划线';
+    await scroll.hover();
+    for (let block = 2; block <= Math.ceil(shelf.length / initial); block++) {
+      await page.mouse.wheel(0, 30000);
+      await expect(scroll.locator('.list-block')).toHaveCount(block);
+    }
+    await page.mouse.wheel(0, 30000);
+    await expect(scroll.getByText(prefix + '119', { exact: true })).toBeInViewport();
+    await expect(scroll.getByText(prefix + '0', { exact: true })).toHaveCount(0);
+    await button(page, '展开搜索').click();
+    await input.fill(prefix);
+    await expect(scroll.getByText(prefix + '0', { exact: true })).toBeInViewport();
+    await expect(items).toHaveCount(initial);
+    await button(page, '收起搜索').click();
+    await waitForMotion(page);
+    await scroll.hover();
+    await page.mouse.wheel(0, 30000);
+    await expect(items).toHaveCount(initial * 2);
+  }
+  await button(page, '我的书架').click();
+  await expect(scroll.locator('.weread-book-card')).toHaveCount(72);
+});
