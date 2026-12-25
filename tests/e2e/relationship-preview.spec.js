@@ -1,6 +1,7 @@
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
 const { waitForMotion } = require('./support/motion');
+const spacing = require('../../src/styles/spacing.json');
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: 'reduce' });
 const route = '/#/pages/relationship/index';
@@ -35,6 +36,36 @@ async function enter(page, apiMock, view, handler, extra = {}) {
   await page.goto(route + (view ? '?view=' + view : ''));
   return page.locator('.preview-stage');
 }
+
+test('星光画布紧接导航和底部操作，点选人物后不挪动画布', async ({ page, apiMock }) => {
+  const stage = await enter(page, apiMock, 'narcos', ok(graph(54)));
+  const node = button(stage, person.name);
+  await expect(node).toBeVisible();
+  await waitForMotion(page);
+  const nav = await page.locator('.preview-nav').boundingBox();
+  const add = await button(page, '新增人物').boundingBox();
+  const bounds = await stableBox(stage);
+  expect(bounds.y).toBeCloseTo(nav.y + nav.height, 0);
+  expect(bounds.y + bounds.height).toBeCloseTo(add.y, 0);
+  expect(add.height).toBeGreaterThanOrEqual(spacing.controlMin);
+  expect(add.y + add.height).toBeCloseTo(page.viewportSize().height, 0);
+  const centers = await stage.getByRole('button').evaluateAll(nodes => nodes.map(node => {
+    const box = node.getBoundingClientRect();
+    return box.top + box.height / 2;
+  }));
+  expect(Math.min(...centers) - bounds.y).toBeLessThan(spacing.controlMin);
+  expect(add.y - Math.max(...centers)).toBeLessThan(spacing.controlMin);
+  await page.screenshot({ path: 'artifacts/relationship-person/stars.png' });
+  await node.tap();
+  const profile = button(page, '查看模拟乔安的资料');
+  await expect(profile).toBeInViewport();
+  expect((await stableBox(profile)).y).toBeCloseTo(add.y, 0);
+  expect(await stableBox(stage)).toEqual(bounds);
+  await page.screenshot({ path: 'artifacts/relationship-person/stars-selected.png' });
+  await button(page, '取消选中').tap();
+  await expect(button(page, '新增人物')).toBeVisible();
+  expect(await stableBox(stage)).toEqual(bounds);
+});
 
 test('无效参数回到星光，切换四款共用图谱数据，取消保留当前款式', async ({ page, apiMock }) => {
   let calls = 0;

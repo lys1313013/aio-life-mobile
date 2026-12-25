@@ -81,9 +81,12 @@ export function placeNetwork(net: IndexedNetwork, key: ViewKey, frame: Frame): P
   const height = Math.max(1, frame.height - pad * 2);
   const portrait = height >= width;
   const aspect = shape.ratio + Math.min(0.45, Math.max(0, size - 40) / 135);
-  const across = Math.min(portrait ? width : height, Math.max(124, Math.sqrt(size) * (key === 'obsidian' ? 102 : 88)));
+  const preferred = Math.max(124, Math.sqrt(size) * (key === 'obsidian' ? 102 : 88));
+  const across = Math.min(portrait ? width : height, preferred);
+  // 星光竖屏按人数估算纵向空间，避免屏宽限制同时压缩上下两端。
+  const base = portrait && key === 'narcos' ? preferred : across;
   // 手机横屏中上下操作区可能占去近半高度，改用两侧留白容纳相邻的点。
-  const span = Math.max(across * Math.max(1, aspect), portrait ? 0 : Math.sqrt(size) * 84);
+  const span = Math.max(base * Math.max(1, aspect), portrait ? 0 : Math.sqrt(size) * 84);
   const along = Math.min(portrait ? height : width, span);
   const w = portrait ? across : along, h = portrait ? along : across;
   const positions = nodes.map((node, i) => {

@@ -137,12 +137,8 @@ watch(network, net => {
       </view>
     </view>
 
-    <view v-if="stars || cards" class="graph-top" :class="{'nav-inline': nav.compact}" :style="inlineStyle">
-      <button v-if="stars && selected" class="star-profile" hover-class="none" role="button" :aria-label="'查看' + selected.name + '的资料'" @click="emit('open', selected.id)">
-        <text class="star-name" :style="{color: design.accent}">{{ selected.name }}</text>
-        <text class="subtitle" :style="{color: design.muted}">{{ selected.count }} 位直接关联 ›</text>
-      </button>
-      <view v-if="cards && selected" class="depths" aria-label="关系层数">
+    <view v-if="cards" class="graph-top" :class="{'nav-inline': nav.compact}" :style="inlineStyle">
+      <view v-if="selected" class="depths" aria-label="关系层数">
         <button v-for="n in depths" :key="n" class="depth" role="button" hover-class="none" :aria-label="n + ' 度关系'" :aria-pressed="depth === n" @click="depth = n">
           <text class="depth-number" :class="{'depth-chosen': depth === n}">{{ n }}</text>
         </button>
@@ -164,11 +160,11 @@ watch(network, net => {
       </view>
     </view>
 
-    <view class="preview-bottom" :class="{'compact-bottom': nav.compact}">
-      <view v-if="selected && !stars" class="selection" :class="{'card-selection': cards, 'paper-selection': paper}">
+    <view class="preview-bottom" :class="{'compact-bottom': nav.compact || stars, 'star-bottom': stars}">
+      <view v-if="selected" class="selection" :class="{'card-selection': cards, 'paper-selection': paper}">
         <button class="person-action" hover-class="none" role="button" :aria-label="'查看' + selected.name + '的资料'" @click="emit('open', selected.id)">
           <view class="selected-copy" :class="{'card-copy': cards}">
-            <text class="selected-name" :class="{'card-name': cards}" :style="{color: design.ink}">{{ selected.name }}</text>
+            <text class="selected-name" :class="{'card-name': cards}" :style="{color: stars ? design.accent : design.ink}">{{ selected.name }}</text>
             <text class="subtitle" :style="{color: quiet ? design.accent : design.muted}">{{ selected.count }} 位直接关联</text>
           </view>
           <AppIcon name="ant-design:right-outlined" :size="14" :color="design.muted" />
@@ -178,8 +174,7 @@ watch(network, net => {
       </view>
       <view v-else-if="!quiet" class="overview">
         <text v-if="loaded" class="summary" :class="{'summary-paper': paper}" :style="{color: design.muted}">{{ count }}</text>
-        <MobileButton v-if="stars && selected" label="取消选中" icon="lucide:x" variant="ghost" :icon-color="design.muted" @click="pick('')" />
-        <view v-else class="nav-actions">
+        <view class="nav-actions">
           <MobileButton v-if="cards && graph.nodes.length" label="适应画布" icon="ant-design:fullscreen-outlined" variant="ghost" :icon-color="design.muted" @click="fit" />
           <MobileButton prevent-repeat label="新增人物" icon="lucide:plus" :icon-color="design.ink" variant="ghost" @click="emit('add')" />
         </view>
@@ -234,7 +229,7 @@ watch(network, net => {
   display: flex; flex-direction: row; align-items: center; flex-shrink: 0;
 }
 .preview-nav { padding-left: $space-page; box-sizing: border-box; }
-.preview-title, .star-profile, .person-action, .depth, .search-match {
+.preview-title, .person-action, .depth, .search-match {
   min-width: 0; min-height: $space-controlMin; margin: 0; padding: 0; border: 0;
   @include button-background(transparent);
   @include borderless-button;
@@ -249,8 +244,6 @@ watch(network, net => {
 .preview-failure-dark { background-color: $theme-surface-dark; }
 .preview-updating { width: $space-controlMin; right: auto; top: $space-detail; transform: none; z-index: 1; }
 .graph-top { height: $space-floatingActionSize; flex-shrink: 0; align-items: center; justify-content: center; }
-.star-profile { align-items: center; justify-content: center; display: flex; flex-direction: column; max-width: 85%; }
-.star-name { @include type-style('heading'); max-width: 100%; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 .subtitle, .summary { @include type-style('caption'); flex-shrink: 0; }
 .summary-paper { @include type-style('badge'); padding: $space-detail $space-inline; border-radius: 14px; border: $space-hairline solid #d6cfb9; }
 .preview-bottom {
@@ -268,6 +261,7 @@ watch(network, net => {
 .depths { background-color: $theme-surface-light; border: $space-hairline solid #e9e7e0; border-radius: 16px; }
 .nav-inline { position: absolute; left: $space-controlMin * 3; align-items: center; justify-content: center; }
 .compact-bottom { padding-top: 0; padding-bottom: env(safe-area-inset-bottom); }
+.star-bottom { min-height: $space-controlMin; }
 .card-copy { flex: 1; flex-direction: column; gap: 0; align-items: flex-start; }
 .card-name { @include type-style('title'); max-width: 100%; }
 .depth { width: $space-controlMin; display: flex; align-items: center; justify-content: center; }
