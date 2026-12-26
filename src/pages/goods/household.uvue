@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ListBlock from '../../components/ListBlock.uvue';
+import { useListBlocks } from '../../services/list-blocks.ts';
 import { computed, ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import AppIcon from '../../components/AppIcon.uvue';
@@ -127,6 +129,7 @@ function open(row?: Item) {
     deleted: id => applyChange(id, []),
   });
 }
+const listBlocks = useListBlocks();
 </script>
 <template>
   <MobilePage :refreshing="refreshing" :reserve-for-floating-action="needsFloatingActionInset(rows.length)" @refresh="pullRefresh" @reachbottom="load(true)">
@@ -151,30 +154,34 @@ function open(row?: Item) {
       <PageState :loading="loading" :has-content="loaded" :error="error" :empty="!rows.length" empty-text="暂无生活用品" @retry="load()">
         <template #loading>
           <view class="supply-grid ui-gap-md">
-            <view v-for="n in 6" :key="n" class="supply skeleton ui-pad-card ui-gap-sm" :class="themeClass('supply')" :style="{ width: cardWidth }">
+            <view v-for="placeholderIndex in 6" :key="placeholderIndex" class="supply skeleton ui-pad-card ui-gap-sm" :class="themeClass('supply')" :style="{ width: cardWidth }">
               <HouseholdCover placeholder />
               <ContentSkeleton variant="tile" />
             </view>
           </view>
         </template>
-        <view v-if="rows.length" class="supply-grid ui-gap-md">
-          <view v-for="row in rows" :key="row.id" class="supply ui-pad-card ui-gap-sm"
-            :class="themeClass('supply')" :style="{ width: cardWidth }" @click="open(row)">
-            <HouseholdCover :file-id="row.fileId || undefined" :category="typesById.get(row.typeId || '')" />
-            <button hover-class="none" role="button" class="supply-details ui-gap-sm" :aria-label="'编辑' + row.name" @click.stop="open(row)">
-              <view class="copy ui-gap-xs">
-                <text class="supply-title" :style="appTextColor()" :max-lines="2">{{ row.name }}</text>
-                <text class="secondary" :class="themeClass('secondary')">{{ row.typeName || '未分类' }}</text>
-                <text v-if="row.brand || row.spec || row.location" class="secondary details" :class="themeClass('secondary')" :max-lines="2">{{ [row.brand, row.spec, row.location].filter(Boolean).join(' · ') }}</text>
-                <text v-if="row.status < 2 && row.effectiveExpiryDate" class="secondary" :class="themeClass('secondary')">到期 {{ row.effectiveExpiryDate }}</text>
-                <text v-if="row.status === 1 && row.replacementDate" class="secondary" :class="themeClass('secondary')">建议更换 {{ row.replacementDate }}</text>
+        <view v-if="rows.length" class="ui-gap-md">
+          <ListBlock v-for="block in listBlocks(rows, 12, 'household')" :key="block.id" :block-id="block.id" :keep-top="block.start === 0" :recycle="rows.length > 12 * 3">
+            <view class="supply-grid ui-gap-md">
+              <view v-for="row in block.rows" :key="row.id" class="supply ui-pad-card ui-gap-sm"
+                :class="themeClass('supply')" :style="{ width: cardWidth }" @click="open(row)">
+                <HouseholdCover :file-id="row.fileId || undefined" :category="typesById.get(row.typeId || '')" />
+                <button hover-class="none" role="button" class="supply-details ui-gap-sm" :aria-label="'编辑' + row.name" @click.stop="open(row)">
+                  <view class="copy ui-gap-xs">
+                    <text class="supply-title" :style="appTextColor()" :max-lines="2">{{ row.name }}</text>
+                    <text class="secondary" :class="themeClass('secondary')">{{ row.typeName || '未分类' }}</text>
+                    <text v-if="row.brand || row.spec || row.location" class="secondary details" :class="themeClass('secondary')" :max-lines="2">{{ [row.brand, row.spec, row.location].filter(Boolean).join(' · ') }}</text>
+                    <text v-if="row.status < 2 && row.effectiveExpiryDate" class="secondary" :class="themeClass('secondary')">到期 {{ row.effectiveExpiryDate }}</text>
+                    <text v-if="row.status === 1 && row.replacementDate" class="secondary" :class="themeClass('secondary')">建议更换 {{ row.replacementDate }}</text>
+                  </view>
+                  <view class="supply-footer ui-gap-xs">
+                    <text v-if="row.purchasePrice != null" class="ui-type-body-strong" :style="appTextColor()">¥{{ row.purchasePrice }}</text>
+                    <text class="status" :class="[themeClass('status'), row.status === 1 ? ['in-use', themeClass('in-use')] : '']">{{ statuses[row.status] }}</text>
+                  </view>
+                </button>
               </view>
-              <view class="supply-footer ui-gap-xs">
-                <text v-if="row.purchasePrice != null" class="ui-type-body-strong" :style="appTextColor()">¥{{ row.purchasePrice }}</text>
-                <text class="status" :class="[themeClass('status'), row.status === 1 ? ['in-use', themeClass('in-use')] : '']">{{ statuses[row.status] }}</text>
-              </view>
-            </button>
-          </view>
+            </view>
+          </ListBlock>
         </view>
         <LoadMore :has-more="more" :loading="loadingMore" :error="moreError" @load="load(true,true)" />
       </PageState>

@@ -15,6 +15,10 @@ const instance = getCurrentInstance();
 const cellWidth = computed(() => goodsCardWidth(props.columns));
 const layout = shallowRef<{
   height: number;
+  bottoms: number[];
+  items: typeof props.items;
+  statuses: typeof props.statuses;
+  viewportWidth: number;
   cells: { id: string; left: string; top: string }[];
 } | null>(null);
 let revision = 0;
@@ -35,28 +39,34 @@ function cellStyle(index: number) {
 
 async function measure() {
   const current = ++revision;
-  const { items, columns, viewportWidth } = props;
+  const { items, columns, viewportWidth, statuses } = props;
+  // 分页合并仅复用未修改的记录。任一旧行被替换、字典或宽度变化时重新测量全部。
+  const previous = layout.value;
+  const prefix = previous && previous.bottoms.length === columns && previous.viewportWidth === viewportWidth
+    && previous.statuses === statuses && previous.cells.length < items.length
+    && previous.items.every((row, index) => row === items[index]) ? previous : null;
+  const start = prefix?.cells.length || 0;
   if (layout.value?.cells.some((cell, index) => cell.id !== items[index]?.id)) layout.value = null;
   await nextTick();
   if (current !== revision || !items.length || !instance?.proxy) return;
-  uni.createSelectorQuery().in(instance.proxy).selectAll('.device-cell').boundingClientRect(rects => {
+  uni.createSelectorQuery().in(instance.proxy).selectAll(prefix ? '.device-pending' : '.device-cell').boundingClientRect(rects => {
     if (current !== revision) return;
-    if (!Array.isArray(rects) || rects.length !== items.length || rects.some(rect => !rect.width || !rect.height)) {
+    if (!Array.isArray(rects) || rects.length !== items.length - start || rects.some(rect => !rect.width || !rect.height)) {
       layout.value = null;
       return;
     }
     // 一次量完真实行高，包含长标题、购买地点和底栏换行。图片加载不改变预留高度。
-    const bottoms = Array<number>(columns).fill(0);
+    const bottoms = prefix ? prefix.bottoms.slice() : Array<number>(columns).fill(0);
     const cells = rects.map((rect, index) => {
       const column = bottoms.indexOf(Math.min(...bottoms));
       const top = bottoms[column] ? bottoms[column] + spacing.section : 0;
       bottoms[column] = top + rect.height;
-      return { id: items[index].id, left: column * (rect.width + spacing.section) + 'px', top: top + 'px' };
+      return { id: items[start + index].id, left: column * (rect.width + spacing.section) + 'px', top: top + 'px' };
     });
     // CategoryPager 已包含安全区和页面边距，只补足右下角按钮所缺的空间。
     const buttonSize = viewportWidth <= spacing.floatingActionCompactMaxWidth ? spacing.floatingActionCompactSize : spacing.floatingActionSize;
     const height = Math.max(...bottoms, bottoms[columns - 1] + buttonSize + spacing.detail);
-    layout.value = { cells, height };
+    layout.value = { cells: prefix ? prefix.cells.concat(cells) : cells, height, bottoms, items, statuses, viewportWidth };
   }).exec();
 }
 
@@ -72,8 +82,14 @@ onUnmounted(() => { revision++; });
 <template>
   <view class="device-waterfall">
     <view v-if="layout != null" class="device-extent" :style="{ height: layout.height + 'px' }" />
-    <view v-for="(item, index) in items" :key="item.id" class="device-cell" :style="cellStyle(index)">
+    <view v-for="(item, index) in items" :key="item.id" class="device-cell"
+      :class="{ 'device-pending': !layout?.cells[index] }" :style="cellStyle(index)">
+      <!-- #ifdef MP-WEIXIN -->
+      <slot :name="'device-' + item.id" />
+      <!-- #endif -->
+      <!-- #ifndef MP-WEIXIN -->
       <slot :item="item" />
+      <!-- #endif -->
     </view>
   </view>
 </template>

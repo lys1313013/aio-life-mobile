@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import test from 'node:test'
 import { transformSync } from 'esbuild'
 import { effectScope, nextTick, reactive, ref } from 'vue'
+import { usePagerPanes } from '../src/services/list-blocks.ts'
 import { deviceStatistics } from './e2e/support/device-statistics.js'
 import { setup } from './support/uvue-setup.mjs'
 
@@ -23,7 +24,7 @@ function fixture(t, paged = false) {
   const rows = Array.from({ length: 6 }, (_, i) => ({ id: String(i + 1), type: types[i % 3].id, status: '1' }))
   const calls = []
   const page = scope.run(() => setup('pages/goods/devices', {
-    ...pagination.exports, useGoodsGrid: empty, useAppLayout: empty, usePhotoPreview: empty,
+    ...pagination.exports, usePagerPanes, useGoodsGrid: empty, useAppLayout: empty, usePhotoPreview: empty,
     onBackPress: noop, onLoad: noop, onShow: noop, usePageRefresh: noop, itemSortParam: noop,
     createRecordScope: () => ({ wait: promise => promise }), deviceQuery: keyword => ({ keyword }),
     fetchDictionary: async key => ({ dictDetailList: key === 'device_type' ? types : [] }),
@@ -89,6 +90,50 @@ test('微信设备分类复用预览与瀑布流，只有屏外测量失败的�
   width.value = 440
   await flush()
   assert.deepEqual(measures, [2, 2, 2, 3])
+})
+
+test('微信设备瀑布流只量追加的卡片，旧行更新、旋转或字典变化会重新排版', async t => {
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const rows = Array.from({ length: 90 }, (_, i) => ({ id: String(i + 1), height: 200 + i % 7 * 20 }))
+  const props = reactive({ items: rows.slice(0, 30), columns: 2, viewportWidth: 390, statuses: [], active: true })
+  const measured = []
+  let mount, selector
+  const layout = scope.run(() => setup('pages/goods/DeviceWaterfall', {
+    defineProps: () => props, spacing: require('../src/styles/spacing.json'),
+    getCurrentInstance: () => ({ proxy: {} }), onMounted: fn => { mount = fn },
+    uni: { createSelectorQuery: () => ({
+      in() { return this }, selectAll(value) { selector = value; return this }, exec: noop,
+      boundingClientRect(callback) {
+        const start = selector === '.device-pending' ? layout.value.cells.length : 0
+        const batch = props.items.slice(start)
+        measured.push(batch.length)
+        callback(batch.map(row => ({ width: 160, height: row.height })))
+        return this
+      },
+    }) },
+  }, 'layout'))
+  await mount()
+  const first = layout.value.cells[0]
+  props.items = rows.slice(0, 60)
+  await flush()
+  props.items = rows
+  await flush()
+  assert.deepEqual(measured, [30, 30, 30])
+  assert.equal(layout.value.cells[0], first)
+  const appended = layout.value
+  props.statuses = [{ value: '1', label: '使用中' }]
+  await flush()
+  assert.deepEqual(layout.value.cells, appended.cells)
+  assert.equal(layout.value.height, appended.height)
+  props.items = [{ ...rows[0], height: 600 }, ...rows.slice(1), { id: '91', height: 210 }]
+  await flush()
+  assert.notEqual(layout.value.cells[2].left, appended.cells[2].left)
+  props.viewportWidth = 820
+  props.columns = 3
+  await flush()
+  assert.deepEqual(measured, [30, 30, 30, 90, 91, 91])
+  assert.equal(layout.value.cells[2].top, '0px')
 })
 
 test('微信设备请求立即发出，连续滑动中保留预览和统计，最后一页落定才更新卡片', async t => {

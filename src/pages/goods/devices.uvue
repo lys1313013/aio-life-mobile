@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { usePagerPanes } from '../../services/list-blocks.ts';
+import { scheduleListImage } from '../../services/list-image-queue.ts';
 import ItemPreferenceStatus from './ItemPreferenceStatus.uvue';
 import DeviceWaterfall from './DeviceWaterfall.uvue';
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
@@ -385,7 +387,7 @@ async function loadPhoto(item) {
   photoBusy.value[id] = true;
   photoFailures.value[id] = false;
   try {
-    const url = await authFileUrl(fileId);
+    const url = await scheduleListImage(() => current() ? authFileUrl(fileId) : Promise.resolve(''));
     if (current()) photos.value[id] = url;
     else releasePhoto(url);
   } catch {
@@ -433,9 +435,10 @@ function open(item = null) {
     },
   });
 }
+const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePagerPanes(devicePages, activePage, page => page.id);
 </script>
 <template>
-  <MobilePage :scroll-locked="true" :refresh-disabled="true">
+  <MobilePage paged>
     <template #header>
       <PageSearch title="设备" back label="搜索设备" v-model="keyword" v-model:open="searchOpen"
         :actions-min-width="spacing.controlMin" @dismiss="keyword = ''" @layout="updatePagerHeight" @back="uni.navigateBack()">
@@ -451,11 +454,16 @@ function open(item = null) {
     <view class="goods-page ui-page-body" :class="{ 'goods-page-dark': isDark }" @click="searchOpen = false">
       <CategoryTabs v-if="availableTypes.length" class="device-type-scroll ui-section" center-active :items="typeTabs" :current="activePage"
         variant="underline" label="设备类型筛选" id-prefix="device-type" item-class="device-type-tab" @change="pageChanged" />
-      <CategoryPager ref="pager" class="device-pager" track-swipe-end :disabled="!!preview" :items="devicePages"
+      <CategoryPager windowed @gridscroll="pagerScroll" @settled="pagerSettled" ref="pager" class="device-pager" track-swipe-end :disabled="!!preview" :items="pagerItems"
         :current="activePage" :refreshing="refreshing" :layout-key="searchOpen" tabs-selector=".device-type-scroll"
         @change="pageChanged" @refresh="load(true)" @reachbottom="loadMore">
-        <template #default="{ item: devicePage, index, active }">
-          <view class="device-page-content" :aria-busy="devicePage.state?.loading" :class="{ 'device-page-active': active }">
+        <!-- #ifdef MP-WEIXIN -->
+        <view v-for="(devicePage, index) in panes" :key="devicePage.id + '-' + index" :slot="devicePage.slotName">
+        <!-- #endif -->
+        <!-- #ifndef MP-WEIXIN -->
+        <template #default="{ item: devicePage, index }">
+        <!-- #endif -->
+          <view v-if="devicePage.mounted" class="device-page-content" :aria-busy="devicePage.state?.loading" :class="{ 'device-page-active': devicePage.active }">
       <view class="metrics ui-row ui-section"
         ><MetricCard :style="appGridItem(2, 'section', [[700, 3]], true)" :loading="devicePage.metricsLoading"
           class="metric-wide"
@@ -494,10 +502,16 @@ function open(item = null) {
           :items="devicePage.items"
           :columns="columns"
           :viewport-width="width"
-          :active="active"
+          :active="devicePage.active"
           :statuses="statuses"
         >
+          <!-- #ifdef MP-WEIXIN -->
+          <!-- 远页重建时微信不会再次回填相同的作用域插槽，卡片用设备 ID 直接投到对应单元格。 -->
+          <view v-for="item in devicePage.items" :key="item.id" :slot="'device-' + item.id">
+          <!-- #endif -->
+          <!-- #ifndef MP-WEIXIN -->
           <template #default="{ item }">
+          <!-- #endif -->
             <view class="goods-card ui-pad-card ui-gap-sm" :class="{ 'goods-card-dark': isDark }">
               <view :id="photoId(devicePage.type, item.id)" class="goods-media"
                 :class="{ 'goods-media-dark': isDark, 'goods-media-loaded': item.fileId && photos[item.id] && loadedPhotoUrls[item.id] === photos[item.id],
@@ -543,11 +557,23 @@ function open(item = null) {
                 </view>
               </button>
             </view>
+          <!-- #ifndef MP-WEIXIN -->
           </template>
+          <!-- #endif -->
+          <!-- #ifdef MP-WEIXIN -->
+          </view>
+          <!-- #endif -->
         </DeviceWaterfall>
         <LoadMore :loading="devicePage.state?.moreLoading" :has-more="devicePage.state?.hasMore" :error="devicePage.state?.moreError" @load="loadMore(index, true)" /></PageState
       >
-          </view></template></CategoryPager>
+          </view>
+        <!-- #ifndef MP-WEIXIN -->
+        </template>
+        <!-- #endif -->
+        <!-- #ifdef MP-WEIXIN -->
+        </view>
+        <!-- #endif -->
+      </CategoryPager>
        </view
   >
     <template #fixed>
