@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ListBlock from '../../components/ListBlock.uvue';
+import { useListBlocks, usePagerPanes } from '../../services/list-blocks.ts';
 import { useAppLayout } from "../../services/app-layout.ts";
 import { pushPage } from "../../services/page-push.ts";
 import { useClipboardCopy } from "../../services/use-clipboard-copy.ts";
@@ -190,10 +192,12 @@ function back() {
   if (getCurrentPages().length < 2) profile();
   else uni.navigateBack({ fail: profile });
 }
+const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePagerPanes(toolPages, groupIndex, page => page.value);
+const listBlocks = useListBlocks();
 </script>
 
 <template>
-  <MobilePage scroll-locked refresh-disabled>
+  <MobilePage paged>
     <template #header>
       <PageSearch
         v-model="keyword" v-model:open="searchOpen"
@@ -234,13 +238,18 @@ function back() {
         label="工具分类" id-prefix="mcp-group" item-class="group-tab"
         @change="activeGroup = groups[$event].value"
       />
-      <CategoryPager
-        ref="pager" :items="toolPages" :current="groupIndex" :disabled="pagerDisabled"
+      <CategoryPager windowed @gridscroll="pagerScroll" @settled="pagerSettled"
+        ref="pager" :items="pagerItems" :current="groupIndex" :disabled="pagerDisabled"
         :refreshing="refreshing" tabs-selector=".group-scroll"
         @change="activeGroup = toolPages[$event].value" @refresh="refreshing = true; load()"
       >
-        <template #default="{ item: toolPage, active }">
-          <view :class="{ 'mcp-page-active': active }">
+        <!-- #ifdef MP-WEIXIN -->
+        <view v-for="(toolPage, index) in panes" :key="toolPage.id + '-' + index" :slot="toolPage.slotName">
+        <!-- #endif -->
+        <!-- #ifndef MP-WEIXIN -->
+        <template #default="{ item: toolPage }">
+        <!-- #endif -->
+          <view v-if="toolPage.mounted" :class="{ 'mcp-page-active': toolPage.active }">
             <PageState
               skeleton="list" :loading="loading" :error="error" :has-content="loaded"
               :empty="!toolPage.rows.length"
@@ -264,38 +273,45 @@ function back() {
                 </view>
               </template>
               <view v-if="toolPage.rows.length" class="tool-list" :class="themeClass('tool-list')">
-                <view v-for="(tool, index) in toolPage.rows" :key="tool.name" class="tool-item"
-                  :class="[themeClass('tool-item'), { 'tool-divider': index > 0 }]" :style="itemStyle">
-                  <button
-                    role="button" hover-class="none" class="tool-row"
-                    :aria-label="'输入参数并调用 ' + tool.name" :tabindex="pagerDisabled ? -1 : 0"
-                    @click="open(tool)" @keydown.enter.space.prevent="open(tool)"
-                  >
-                    <view class="tool-icon" :class="themeClass('tool-icon')">
-                      <BusinessIcon v-if="tool.cardKey" :card-key="tool.cardKey" :size="20" />
-                      <AppIcon v-else :name="tool.icon" :size="20" />
-                    </view>
-                    <view class="entry-text">
-                      <view class="entry-heading">
-                        <text class="entry-title" :class="themeClass('primary-text')">{{ tool.title }}</text>
-                        <text v-if="tool.write" class="write-label" :class="themeClass('write-label')">写入</text>
+                <ListBlock v-for="(block, blockIndex) in listBlocks(toolPage.rows, 16, toolPage.id)" :key="block.id" :block-id="block.id" :keep-top="block.start === 0" :recycle="toolPage.rows.length > 16 * 3">
+                  <view v-for="(tool, index) in block.rows" :key="tool.name" class="tool-item"
+                    :class="[themeClass('tool-item'), { 'tool-divider': blockIndex > 0 || index > 0 }]" :style="itemStyle">
+                    <button
+                      role="button" hover-class="none" class="tool-row"
+                      :aria-label="'输入参数并调用 ' + tool.name" :tabindex="pagerDisabled ? -1 : 0"
+                      @click="open(tool)" @keydown.enter.space.prevent="open(tool)"
+                    >
+                      <view class="tool-icon" :class="themeClass('tool-icon')">
+                        <BusinessIcon v-if="tool.cardKey" :card-key="tool.cardKey" :size="20" />
+                        <AppIcon v-else :name="tool.icon" :size="20" />
                       </view>
-                      <text class="example" :class="themeClass('secondary-text')">{{ tool.example }}</text>
-                    </view>
-                  </button>
-                  <MobileButton
-                    class="tool-copy" :tabindex="pagerDisabled ? -1 : 0"
-                    :label="(copiedId === 'prompt-' + tool.name ? '提示词已复制：' : '复制提示词：') + tool.title"
-                    :icon="copyIcon('prompt-' + tool.name)" variant="ghost"
-                    :icon-color="copiedId === 'prompt-' + tool.name ? themePalette().navigationColor : themePalette().secondaryTextColor"
-                    :loading="copyingId === 'prompt-' + tool.name"
-                    @click="copyToolPrompt(tool)" @keydown.enter.space.prevent="copyToolPrompt(tool)"
-                  />
-                </view>
+                      <view class="entry-text">
+                        <view class="entry-heading">
+                          <text class="entry-title" :class="themeClass('primary-text')">{{ tool.title }}</text>
+                          <text v-if="tool.write" class="write-label" :class="themeClass('write-label')">写入</text>
+                        </view>
+                        <text class="example" :class="themeClass('secondary-text')">{{ tool.example }}</text>
+                      </view>
+                    </button>
+                    <MobileButton
+                      class="tool-copy" :tabindex="pagerDisabled ? -1 : 0"
+                      :label="(copiedId === 'prompt-' + tool.name ? '提示词已复制：' : '复制提示词：') + tool.title"
+                      :icon="copyIcon('prompt-' + tool.name)" variant="ghost"
+                      :icon-color="copiedId === 'prompt-' + tool.name ? themePalette().navigationColor : themePalette().secondaryTextColor"
+                      :loading="copyingId === 'prompt-' + tool.name"
+                      @click="copyToolPrompt(tool)" @keydown.enter.space.prevent="copyToolPrompt(tool)"
+                    />
+                  </view>
+                </ListBlock>
               </view>
             </PageState>
           </view>
+        <!-- #ifndef MP-WEIXIN -->
         </template>
+        <!-- #endif -->
+        <!-- #ifdef MP-WEIXIN -->
+        </view>
+        <!-- #endif -->
       </CategoryPager>
     </view>
 

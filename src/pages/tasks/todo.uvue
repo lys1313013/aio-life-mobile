@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ListBlock from '../../components/ListBlock.uvue';
+import { useListBlocks, usePagerPanes } from '../../services/list-blocks.ts';
 import HorizontalScroll from '../../components/HorizontalScroll.uvue'
 import { computed, reactive, ref, watch } from 'vue'
 import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app'
@@ -308,9 +310,11 @@ function deletion(p: Project) {
 }
 const formLabel = computed(() => panel.value === 'project' ? (projectDraft.value?.id ? '编辑项目' : '新建项目')
   : '调整计划日期')
+const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePagerPanes(pages, lane, page => page.id);
+const listBlocks = useListBlocks();
 </script>
 <template>
-  <MobilePage :scroll-locked="true" :refresh-disabled="true">
+  <MobilePage paged>
     <template #header>
       <PageSearch v-model="filters.keyword" v-model:open="searchOpen" :title="title" :local-title="selected !== 'all'" back clearable label="搜索任务"
         :actions-min-width="spacing.controlMin" @layout="pager?.measure()" @back="back">
@@ -365,10 +369,15 @@ const formLabel = computed(() => panel.value === 'project' ? (projectDraft.value
           </view>
         </MobileButton>
       </view>
-      <CategoryPager ref="pager" :key="selected ?? 'solo'" :items="pages" :current="lane" reserve-for-floating-action :disabled="!!panel" :refreshing="refreshing" tabs-selector=".column-scroll"
+      <CategoryPager windowed native-swipe @gridscroll="pagerScroll" @settled="pagerSettled" ref="pager" :key="selected ?? 'solo'" :items="pagerItems" :current="lane" reserve-for-floating-action :disabled="!!panel" :refreshing="refreshing" tabs-selector=".column-scroll"
         :layout-key="String(!!project) + String(showProjects) + String(filtering && loaded)" @refresh="load(true)" @reachbottom="more" @change="changeLane">
-        <template #default="{ item, active }">
-          <view :class="{ 'todo-page-active': active }">
+        <!-- #ifdef MP-WEIXIN -->
+        <view v-for="(item, index) in panes" :key="item.id + '-' + index" :slot="item.slotName">
+        <!-- #endif -->
+        <!-- #ifndef MP-WEIXIN -->
+        <template #default="{ item }">
+        <!-- #endif -->
+          <view v-if="item.mounted" :class="{ 'todo-page-active': item.active }">
             <PageState :loading="loading" :error="error" :has-content="loaded" @retry="load()">
               <template #loading>
                 <view class="groups" role="status" aria-label="正在加载待办清单">
@@ -379,11 +388,15 @@ const formLabel = computed(() => panel.value === 'project' ? (projectDraft.value
                   </view>
                 </view>
               </template>
-              <view class="groups">
-                <BoardCard v-for="(row, index) in item.rows" :key="row.id" :style="appGridCell(index, item.rows.length, 1, 'section', taskBreakpoints, 'page')"
-                  :task="row" :detail="!!project" :project="groups.get(row.projectId)"
-                  :has-projects="projects.length > 0" :compact="filters.compact" :busy="!!pending[row.id]" :today="today" @edit="edit(row)" @assign="openQuick(row, 'assign')"
-                  @state="quick(row, $event)" @move="openQuick(row, 'move')" @schedule="openQuick(row, 'schedule')" @project="visit(row.projectId, row.status)" />
+              <view class="ui-gap-md">
+                <ListBlock v-for="block in listBlocks(item.rows, 12, item.id)" :key="block.id" :block-id="block.id" :keep-top="block.start === 0" :recycle="item.rows.length > 12 * 3">
+                  <view class="groups">
+                    <BoardCard v-for="(row, index) in block.rows" :key="row.id" :style="appGridCell(index, block.rows.length, 1, 'section', taskBreakpoints, 'page')"
+                      :task="row" :detail="!!project" :project="groups.get(row.projectId)"
+                      :has-projects="projects.length > 0" :compact="filters.compact" :busy="!!pending[row.id]" :today="today" @edit="edit(row)" @assign="openQuick(row, 'assign')"
+                      @state="quick(row, $event)" @move="openQuick(row, 'move')" @schedule="openQuick(row, 'schedule')" @project="visit(row.projectId, row.status)" />
+                  </view>
+                </ListBlock>
               </view>
               <view v-if="item.count === item.rows.length && loaded" class="ui-mt-section">
                 <text v-if="!item.count && filtering" class="muted ui-mb-sm" :class="themeClass('muted')">当前阶段没有匹配的任务</text>
@@ -391,7 +404,12 @@ const formLabel = computed(() => panel.value === 'project' ? (projectDraft.value
               </view>
             </PageState>
           </view>
+        <!-- #ifndef MP-WEIXIN -->
         </template>
+        <!-- #endif -->
+        <!-- #ifdef MP-WEIXIN -->
+        </view>
+        <!-- #endif -->
       </CategoryPager>
 
       <FilterSheet :open="panel === 'filter'" :confirm-label="'查看 ' + previewCount + ' 项'"
