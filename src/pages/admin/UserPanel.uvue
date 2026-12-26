@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed } from 'vue';
 import type { UserVO } from '../../services/api-payload.ts';
 import UserAvatar from './UserAvatar.uvue';
 import { displayError } from '../../services/display-error.ts';
@@ -7,21 +7,15 @@ import AppIcon from '../../components/AppIcon.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import RowActionMenu from '../../components/RowActionMenu.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
-import LoadMore from '../../components/LoadMore.uvue';
 import { isDark, themeClass } from '../../services/theme.ts';
 
 const props = defineProps<{
-  rows: UserVO[]; total: number; filtered: boolean; loading: boolean; error: string;
-  moreError: string; hasMore: boolean; busy: boolean;
+  rows: UserVO[]; total: number; filtered: boolean; loading: boolean; loaded: boolean; error: string;
+  busy: boolean;
   remove: (row: UserVO) => Promise<unknown>;
 }>();
-const emit = defineEmits(['edit', 'retry', 'more']);
-const settled = ref(false);
-watch(() => props.loading, (value, previous) => {
-  if (previous && !value && !props.error) settled.value = true;
-});
-const hasContent = computed(() => settled.value || props.rows.length > 0);
-const initialLoading = computed(() => props.loading && !hasContent.value);
+const emit = defineEmits(['edit', 'retry']);
+const initialLoading = computed(() => props.loading && !props.loaded);
 const placeholders: UserVO[] = [1, 2, 3].map(index => ({
   id: 'loading-' + index, username: null, nickname: null, avatarUrl: null, email: null,
   role: null, createTime: null, lastActiveTime: null, isOnline: null,
@@ -35,21 +29,21 @@ function role(value: UserVO['role']) { return value === 'admin' ? '管理员' : 
 <template>
   <view class="user-panel ui-page-body" :class="themeClass('user-panel')">
     <view class="user-toolbar">
-      <view v-if="error && hasContent" class="user-notice" role="alert">
+      <view v-if="error && loaded" class="user-notice" role="alert">
         <text class="user-notice-text" :class="themeClass('user-muted')">{{ displayError(error) }}</text>
         <MobileButton label="重试" icon="ant-design:reload-outlined" variant="ghost" :loading="loading" @click="emit('retry')" />
       </view>
       <template v-else>
         <text class="user-count" :class="themeClass('user-muted')">{{ initialLoading ? '加载中…' : error ? '用户列表暂不可用' : '共 ' + total + ' 位用户' }}</text>
-        <LoadingIndicator v-if="loading && hasContent" inline-ring label="正在更新用户" />
+        <LoadingIndicator v-if="loading && loaded" inline-ring label="正在更新用户" />
       </template>
     </view>
     <view class="user-results" :aria-busy="loading">
-      <view v-if="error && !hasContent" class="user-notice user-empty" :class="themeClass('user-empty')" role="alert">
+      <view v-if="error && !loaded" class="user-notice user-empty" :class="themeClass('user-empty')" role="alert">
         <text class="user-notice-text" :class="themeClass('user-muted')">{{ displayError(error) }}</text>
         <MobileButton label="重试" icon="ant-design:reload-outlined" variant="ghost" :loading="loading" @click="emit('retry')" />
       </view>
-      <view v-if="!initialLoading && !rows.length && (!error || settled)" class="user-empty" :class="themeClass('user-empty')">
+      <view v-if="!initialLoading && !rows.length && (!error || loaded)" class="user-empty" :class="themeClass('user-empty')">
         <AppIcon name="ant-design:team-outlined" :size="32" :color="isDark ? '#7f8c9f' : '#94a3b8'" />
         <text class="user-empty-title" :class="themeClass('user-empty-title')">{{ filtered ? '没有匹配的用户' : '暂无用户' }}</text>
       </view>
@@ -85,7 +79,6 @@ function role(value: UserVO['role']) { return value === 'admin' ? '管理员' : 
         </view>
       </view>
     </view>
-    <LoadMore :loading="loading" :error="moreError" :has-more="hasMore" @load="emit('more')" />
   </view>
 </template>
 

@@ -5,19 +5,18 @@ import CategoryTabs from '../../components/CategoryTabs.uvue';
 import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import PageState from '../../components/PageState.uvue';
-import LoadMore from '../../components/LoadMore.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import UserDictRow from './UserDictRow.uvue';
 import { useUserDictOrder } from './services/use-user-dict-order.ts';
 import { isDark } from '../../services/theme.ts';
 const props = defineProps<{
-  fixedType?: boolean; parent?: any; rows: any[]; options: any[]; total: number; loading: boolean; error: string;
-  moreError: string; hasMore: boolean; busy: boolean; busyId: string; type: string;
+  fixedType?: boolean; parent?: any; rows: any[]; options: any[]; total: number; loading: boolean; loaded: boolean; refreshing: boolean; error: string;
+  busy: boolean; busyId: string; type: string;
   remove: (row: any) => Promise<unknown>;
   reorder: (row: any, target: any, delta: number) => Promise<any>;
 }>();
-const emit = defineEmits(['update:rows', 'search', 'edit', 'retry', 'more', 'dragging', 'working', 'scrollTop']);
-const keyword = ref(''), status = ref(''), revealed = ref(''), settled = ref(false);
+const emit = defineEmits(['update:rows', 'search', 'edit', 'retry', 'dragging', 'working', 'scrollTop']);
+const keyword = ref(''), status = ref(''), revealed = ref('');
 let timer: ReturnType<typeof setTimeout> | undefined;
 const rowsModel = computed({ get: () => props.rows, set: value => emit('update:rows', value) });
 const order = useUserDictOrder({ rows: rowsModel, disabled: () => props.loading || props.busy || !!props.error, save: props.reorder, activated: () => { revealed.value = ''; } });
@@ -28,9 +27,8 @@ const selectedTypeIndex = computed(() => props.options.findIndex(item => item.va
 watch(dragging, value => emit('dragging', !!value));
 watch(saving, value => emit('working', !!value));
 watch(order.scrollTop, value => emit('scrollTop', value));
-watch(() => props.loading, (value, previous) => {
+watch(() => props.loading, value => {
   if (value) { order.reset(); revealed.value = ''; }
-  else if (previous && !props.error) settled.value = true;
 });
 function search(type = props.type, parent = props.parent) {
   clearTimeout(timer);
@@ -66,7 +64,7 @@ defineExpose({ cancel, scrolled: order.scrolled });
     />
     <MobileButton v-if="parent" :label="'‹ 一级分类 / ' + parent.dictLabel" variant="ghost" :disabled="locked" @click="openLevel(null)" />
     <view class="user-dict-search" :class="{ 'user-dict-surface-dark': isDark }">
-      <MobileButton label="查询" icon="ant-design:search-outlined" variant="ghost" :loading="loading" :disabled="locked" @click="search()" />
+      <MobileButton label="查询" icon="ant-design:search-outlined" variant="ghost" :interaction-locked="loading" :disabled="locked" @click="search()" />
       <FormField label="字典名称" hide-label compact stretch><input class="user-dict-search-input" :class="{ 'user-dict-text-dark': isDark }" aria-label="字典名称" placeholder="搜索字典名称" :value="keyword" :disabled="locked" @input="input($event.detail.value)" @confirm="search()" /></FormField>
     </view>
     <view class="user-dict-filters">
@@ -80,8 +78,9 @@ defineExpose({ cancel, scrolled: order.scrolled });
       <text class="user-dict-count" :class="{ 'user-dict-muted-dark': isDark }">{{ total }} 项</text>
     </view>
     <view class="user-dict-region">
-    <LoadingIndicator v-if="loading && settled" floating label="正在更新字典" />
-    <PageState :loading="loading && !settled" :error="error" :empty="!rows.length" :has-content="!!rows.length" :empty-text="keyword || status ? '没有匹配的字典' : '暂无字典'" @retry="emit('retry')">
+    <PageState :loading="loading" :error="error" :empty="!rows.length" :show-refresh-indicator="!refreshing"
+      :has-content="loaded" :retain-content="loaded" :empty-text="keyword || status ? '没有匹配的字典' : '暂无字典'" @retry="emit('retry')">
+      <template #refreshing><LoadingIndicator floating label="正在更新字典" /></template>
       <template #loading>
         <view class="user-dict-list" :class="{ 'user-dict-surface-dark': isDark }" aria-label="加载中">
           <view v-for="index in 8" :key="index" class="user-dict-skeleton-row"><view class="user-dict-skeleton-icon" :class="{ 'user-dict-skeleton-dark': isDark }" /><view class="user-dict-skeleton-copy"><view class="user-dict-skeleton-title" :class="{ 'user-dict-skeleton-dark': isDark }" /><view class="user-dict-skeleton-rank" :class="{ 'user-dict-skeleton-dark': isDark }" /></view></view>
@@ -96,7 +95,6 @@ defineExpose({ cancel, scrolled: order.scrolled });
       </view>
     </PageState>
     </view>
-    <LoadMore :error="moreError" :loading="loading" :has-more="hasMore" @load="emit('more')" />
   </view>
 </template>
 <style scoped lang="scss">

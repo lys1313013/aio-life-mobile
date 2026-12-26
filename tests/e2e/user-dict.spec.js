@@ -1,14 +1,14 @@
 const { waitForMotion } = require('./support/motion');
 const { chooseCategory, openAppearance } = require('./support/category-field');
 const { test, expect } = require('./support/test');
-const { pullDown } = require('./gestures');
+const { pullDown, scrollPageToBottom } = require('./gestures');
 test.use({ hasTouch: true, viewport: { width: 390, height: 900 } });
 const labels = ['手机', '电脑', '平板', '手表', '耳机', '相机', '键盘', '鼠标'];
 const icons = ['svg:device-smartphone', 'svg:device-laptop', 'svg:ipad', 'solar:watch-round-line-duotone',
   'solar:headphones-round-sound-line-duotone', 'solar:camera-line-duotone', 'solar:keyboard-line-duotone', 'solar:mouse-line-duotone'];
 function fixture(count = 8) { return Array.from({ length: count }, (_, i) => ({ id: String(9223372036854775000n + BigInt(i)), preset: true, dictType: 'device_type', dictLabel: labels[i] || '模拟设备 ' + (i + 1), sortOrder: i, color: ['#397bee', '#8751e8', '#df9b23', '#2bb876'][i % 4], icon: icons[i % 8], isEnabled: i === 4 ? 0 : 1, isReadonly: i === 2 ? 1 : 0 })); }
-async function setup(page, count = 8, delay = 0) {
-  const state = { rows: fixture(count), queries: [], writes: [], sorts: [], deleted: [], failSort: false, failDelete: false, failMore: false, failWrite: false, delay, sortDelay: 0, emptyMore: false };
+async function setup(page, count = 8) {
+  const state = { rows: fixture(count), queries: [], writes: [], sorts: [], deleted: [], failSort: false, failDelete: false, failMore: false, failWrite: false, pending: null, sortDelay: 0, emptyMore: false };
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'user-dict-fixture'));
   await page.route('**/api/**', async route => {
     const req = route.request(), url = new URL(req.url()), path = url.pathname, method = req.method();
@@ -19,7 +19,7 @@ async function setup(page, count = 8, delay = 0) {
     if (path === '/api/userDictType/dictTypeEnum') return ok([{ label: '设备类型', value: 'device_type' }, { label: '运动类型', value: 'exercise_type' }]);
     if (path === '/api/userDictData/admin/query') {
       const q = Object.fromEntries(url.searchParams); state.queries.push(q);
-      const wait = state.delay; if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+      if (state.pending) await state.pending;
       if (q.page === '2' && state.failMore) return fail('模拟分页失败');
       const filtered = state.rows.filter(row => (!q.dictType || row.dictType === q.dictType) && (!q.dictLabel || row.dictLabel.includes(q.dictLabel)) && (q.isEnabled == null || row.isEnabled === Number(q.isEnabled)));
       const start = (Number(q.page) - 1) * Number(q.pageSize);
@@ -74,12 +74,6 @@ async function drag(page, from, to, cancel = false) {
     for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + (b.y - a.y) * i / 8 }] });
     await cdp.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
   } finally { await cdp.detach(); }
-}
-async function bottom(page) {
-  await page.waitForTimeout(250);
-  await page.locator('.mobile-page-scroll .uni-scroll-view').first().evaluate(el => { el.scrollTop = 0; });
-  await page.locator('.mobile-page-scroll').hover();
-  await page.mouse.wheel(0, 100000);
 }
 
 test('字典分类保留接口顺序，键盘跨屏切换时显示选中项并按类型查询', async ({ page, apiMock }, info) => {
@@ -242,13 +236,13 @@ test('触底分页失败恢复、去重、删除后边界不漏项与末页停�
   const state = await setup(page, 25); await ready(page, 20);
   await swipe(page, 0, -110); await page.getByRole('button', { name: '删除手机', exact: true }).click();
   await page.getByRole('button', { name: '确定', exact: true }).click(); await ready(page, 19);
-  await bottom(page); await ready(page, 20);
+  await scrollPageToBottom(page); await ready(page, 20);
   state.failMore = true;
-  await bottom(page); await expect(page.getByText('模拟分页失败', { exact: true })).toBeVisible(); await ready(page, 20);
+  await scrollPageToBottom(page); await expect(page.getByText('模拟分页失败', { exact: true })).toBeVisible(); await ready(page, 20);
   state.failMore = false;
   await page.getByRole('button', { name: '重试加载', exact: true }).click(); await ready(page, 24);
   expect(new Set(await page.locator('.user-dict-sort-item').evaluateAll(nodes => nodes.map(node => node.dataset.dictId))).size).toBe(24);
-  const count = state.queries.length; await bottom(page); expect(state.queries).toHaveLength(count);
+  const count = state.queries.length; await scrollPageToBottom(page); expect(state.queries).toHaveLength(count);
 });
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) test(`布局和手势状态 ${width} ${theme}`, async ({ page }, info) => {
@@ -285,29 +279,53 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
   await modal.getByRole('button', { name: '取消', exact: true }).click();
   await expect(modal).toHaveCount(0);
   await editor.getByRole('button', { name: '取消', exact: true }).click();
-  const before = await page.locator('.user-dict-list').boundingBox(); state.delay = 600;
-  await pullDown(page, '.mobile-page-scroll');
-  await expect.poll(() => state.queries.length).toBe(2);
-  const during = await page.locator('.user-dict-list').boundingBox();
-  expect(during.height).toBe(before.height); await ready(page);
+  const before = await page.locator('.user-dict-list').boundingBox();
+  const refresh = Promise.withResolvers();
+  state.pending = refresh.promise;
+  try {
+    await pullDown(page, '.mobile-page-scroll');
+    await expect.poll(() => state.queries.length).toBe(2);
+    await expect(page.locator('.uni-scroll-view-refresh__spinner')).toBeVisible();
+    const during = await page.locator('.user-dict-list').boundingBox();
+    expect(during.height).toBe(before.height);
+  } finally { refresh.resolve(); }
+  await expect(page.locator('.page-state')).toHaveAttribute('aria-busy', 'false');
+  await ready(page);
   expect(errors).toEqual([]);
 });
 
 test('搜索旧响应隔离、空态刷新高度保持和重置恢复', async ({ page }) => {
   const state = await setup(page); await ready(page);
   const search = page.getByRole('textbox', { name: '字典名称', exact: true });
-  state.delay = 900; await search.fill('手机');
-  await expect.poll(() => state.queries.at(-1).dictLabel).toBe('手机');
-  state.delay = 0; await search.fill('电脑');
-  await expect(page.locator('.user-dict-title')).toHaveText(['电脑']);
-  await page.waitForTimeout(1000); await expect(page.locator('.user-dict-title')).toHaveText(['电脑']);
+  const old = Promise.withResolvers();
+  state.pending = old.promise;
+  try {
+    await search.fill('手机');
+    await expect.poll(() => state.queries.at(-1).dictLabel).toBe('手机');
+    state.pending = null;
+    await search.fill('电脑');
+    await expect(page.locator('.user-dict-title')).toHaveText(['电脑']);
+    const stale = page.waitForResponse(response => new URL(response.url()).searchParams.get('dictLabel') === '手机');
+    old.resolve();
+    await (await stale).finished();
+    await waitForMotion(page);
+    await expect(page.locator('.user-dict-title')).toHaveText(['电脑']);
+  } finally { old.resolve(); }
   await search.fill('不存在'); await expect(page.getByText('没有匹配的字典', { exact: true })).toBeVisible();
-  const before = await page.locator('.user-dict-region').boundingBox(); state.delay = 600;
-  await pullDown(page, '.mobile-page-scroll');
-  await expect(page.locator('.user-dict-region [role="status"]')).toHaveCount(1);
-  expect((await page.locator('.user-dict-region').boundingBox()).height).toBe(before.height);
-  await expect(page.locator('.user-dict-region [role="status"]')).toHaveCount(0);
-  state.delay = 0; await page.getByRole('button', { name: '重置筛选', exact: true }).click(); await ready(page);
+  const before = await page.locator('.user-dict-region').boundingBox();
+  const refresh = Promise.withResolvers();
+  state.pending = refresh.promise;
+  try {
+    await pullDown(page, '.mobile-page-scroll');
+    await expect(page.locator('.page-state')).toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('.uni-scroll-view-refresh__spinner')).toBeVisible();
+    await expect(page.locator('.user-dict-region [role="status"]')).toHaveCount(0);
+    await expect(page.getByText('没有匹配的字典', { exact: true })).toBeVisible();
+    expect((await page.locator('.user-dict-region').boundingBox()).height).toBe(before.height);
+  } finally { refresh.resolve(); }
+  await expect(page.locator('.page-state')).toHaveAttribute('aria-busy', 'false');
+  await expect(page.locator('.uni-scroll-view-refresher')).toHaveCSS('height', '0px');
+  await page.getByRole('button', { name: '重置筛选', exact: true }).click(); await ready(page);
 });
 
 test('鼠标长按跨行拖动不误触编辑', async ({ page }) => {

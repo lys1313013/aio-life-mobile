@@ -1,3 +1,5 @@
+const { scrollPageToBottom } = require('./gestures');
+const { waitForMotion } = require('./support/motion');
 const { chooseCategory } = require('./support/category-field');
 const { test, expect } = require('./support/test');
 const fs = require('node:fs');
@@ -5,14 +7,14 @@ const out = 'artifacts/dict-types-c';
 fs.mkdirSync(out, { recursive: true });
 const row = i => ({id:String(9223372036854775000n+BigInt(i)),dictName:['设备状态','设备类型','支出类型','收入类型','银行','模拟很长的字典名称'][(i-1)%6],dictType:['device_status','device_type','expense_type','income_type','bank','fixture_very_long_dictionary_identifier'][(i-1)%6],remark:i===1?'用于验证备注换行和信息密度的模拟说明。':'',updateTime:i===2?null:'2026-10-05 10:20:30'});
 async function setup(page) {
-  const state = { requests:[], failMore:false, delay:0, emptyMore:false, writes:[], changes:[], failWrite:false, deleted:[] };
+  const state = { requests:[], failMore:false, pending:null, emptyMore:false, writes:[], changes:[], failWrite:false, deleted:[] };
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1',JSON.stringify({type:'string',data:'dict-types-fixture'})));
   await page.route('**/api/user/info',r=>r.fulfill({json:{code:0,data:{id:'9001',roles:['admin']}}}));
   await page.route('**/api/auth/secondary-lock/menus',r=>r.fulfill({json:{code:0,data:[]}}));
   await page.route('**/api/menu/visuals?client=mobile', route => route.fulfill({ json: { code: 0, data: { menus: [], cards: {}, bindingRequiredPaths: [] } } }));
   await page.route('**/api/sysDictType/query?*',async r=>{
     const q=Object.fromEntries(new URL(r.request().url()).searchParams); state.requests.push(q);
-    const delay=state.delay; if(delay) await new Promise(resolve=>setTimeout(resolve,delay));
+    if (state.pending) await state.pending;
     if(q.page==='2' && state.failMore) return r.fulfill({json:{code:1,message:'模拟分页失败'}});
 
     if (q.sortField === 'dictType') {
@@ -36,23 +38,23 @@ async function setup(page) {
   await expect(page.locator('.dict-row')).toHaveCount(20);
   return state;
 }
-async function bottom(page) {
-  const scroller=page.locator('.mobile-page-scroll .uni-scroll-view').last();
-  // uni-app H5 的首次 scrolltolower 有 200ms 节流，避免在页面初始化窗口内滚到底。
-  await expect.poll(() => page.evaluate(() => performance.now())).toBeGreaterThan(200);
-  await scroller.evaluate(el=>{el.scrollTop=el.scrollHeight});
-}
 test('搜索即时查询、旧请求隔离、重置及新增',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   const state=await setup(page);
   const search=page.getByRole('textbox',{name:'字典名称',exact:true});
-  state.delay=1000;
-  await search.fill('旧查询');
-  await expect.poll(()=>state.requests.at(-1).dictName).toBe('旧查询');
-  state.delay=0;
-  await search.fill('设备');
-  await expect(page.locator('.dict-row .dict-title')).toHaveText(['设备']);
-  await page.waitForTimeout(1100);
+  const pending = Promise.withResolvers();
+  state.pending = pending.promise;
+  try {
+    await search.fill('旧查询');
+    await expect.poll(()=>state.requests.at(-1).dictName).toBe('旧查询');
+    state.pending = null;
+    await search.fill('设备');
+    await expect(page.locator('.dict-row .dict-title')).toHaveText(['设备']);
+    const stale = page.waitForResponse(response => new URL(response.url()).searchParams.get('dictName') === '旧查询');
+    pending.resolve();
+    await (await stale).finished();
+    await waitForMotion(page);
+  } finally { pending.resolve(); }
   await expect(page.locator('.dict-row .dict-title')).toHaveText(['设备']);
   expect(state.requests.at(-1)).toMatchObject({dictName:'设备',page:'1'});
   await search.fill('不存在');
@@ -70,23 +72,29 @@ test('搜索即时查询、旧请求隔离、重置及新增',async({page})=>{
 test('实际触底、请求去重、失败重试、跨页去重和末页停止',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   const state=await setup(page); state.failMore=true;
-  await bottom(page);
+  await scrollPageToBottom(page);
   await expect(page.getByText('模拟分页失败',{exact:true})).toBeVisible();
   await expect(page.locator('.dict-row')).toHaveCount(20);
   expect(state.requests.filter(q=>q.page==='2')).toHaveLength(1);
-  state.failMore=false;state.delay=200;
-  await page.getByRole('button',{name:'重试加载',exact:true}).click();
-  await bottom(page);
+  state.failMore=false;
+  const pending = Promise.withResolvers();
+  state.pending = pending.promise;
+  try {
+    await page.getByRole('button',{name:'重试加载',exact:true}).click();
+    await expect(page.getByRole('status',{name:'正在加载更多'})).toBeVisible();
+    await scrollPageToBottom(page);
+  } finally { pending.resolve(); }
   await expect(page.locator('.dict-row')).toHaveCount(22);
   expect(state.requests.filter(q=>q.page==='2')).toHaveLength(2);
-  await bottom(page);await page.waitForTimeout(350);
+  await scrollPageToBottom(page);
   expect(state.requests.some(q=>q.page==='3')).toBe(false);
 });
 test('空分页后停止请求',async({page})=>{
   const state=await setup(page);state.emptyMore=true;
-  await bottom(page);
+  await scrollPageToBottom(page);
   await expect.poll(()=>state.requests.length).toBe(2);
-  await page.waitForTimeout(200);await bottom(page);await page.waitForTimeout(200);
+  await expect(page.getByText('已全部加载', { exact: true })).toBeVisible();
+  await scrollPageToBottom(page);
   expect(state.requests.length).toBe(2);
   await expect(page.locator('.dict-row')).toHaveCount(20);
 });
@@ -158,8 +166,11 @@ for (const dark of [false,true]) test(`分页等待时名称保持可读 ${dark?
   });
   const before=await page.locator('.dict-row .dict-title').last().evaluate(el=>({text:el.textContent,color:getComputedStyle(el).color,background:getComputedStyle(el.closest('.dict-row-content')).backgroundColor}));
   try {
-    await bottom(page);
-    await expect(page.locator('.dict-row-content').last()).toHaveAttribute('disabled','true');
+    await scrollPageToBottom(page);
+    await expect(page.getByRole('status', { name: '正在加载更多', exact: true })).toBeVisible();
+    await expect(page.locator('.page-state')).toHaveAttribute('aria-busy', 'false');
+    await expect(page.getByRole('button', { name: '查询', exact: true })).toBeEnabled();
+    await expect(page.locator('.dict-row-content').last()).toBeEnabled();
     const during=await page.locator('.dict-row .dict-title').last().evaluate(el=>({text:el.textContent,color:getComputedStyle(el).color,background:getComputedStyle(el.closest('.dict-row-content')).backgroundColor}));
     fs.writeFileSync(`${out}/pagination-${dark?'dark':'light'}.json`,JSON.stringify({before,during},null,2));
     await page.screenshot({path:`${out}/pagination-${dark?'dark':'light'}.png`});

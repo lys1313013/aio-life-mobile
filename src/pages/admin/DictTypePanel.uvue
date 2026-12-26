@@ -5,16 +5,15 @@ import CategoryField from '../../components/CategoryField.uvue';
 import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import PageState from '../../components/PageState.uvue';
-import LoadMore from '../../components/LoadMore.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import { themeClass } from '../../services/theme.ts';
 const props = defineProps<{
-  rows: any[]; total: number; loading: boolean; error: string;
-  moreError: string; hasMore: boolean; busy: boolean; remove: (row: any) => Promise<unknown>;
+  rows: any[]; total: number; loading: boolean; loaded: boolean; refreshing: boolean; error: string;
+  hasMore: boolean; busy: boolean; remove: (row: any) => Promise<unknown>;
 }>();
-const emit = defineEmits(['search', 'edit', 'retry', 'more']);
+const emit = defineEmits(['search', 'edit', 'retry']);
 const keyword = ref(''), sort = ref('默认'), descending = ref(false), showSort = ref(false);
 const selected = ref<any>(null), showingDetails = ref(false), removing = ref(false);
 const actionBusy = computed(() => props.loading || props.busy || removing.value);
@@ -70,21 +69,22 @@ onUnmounted(() => clearTimeout(timer));
 <template>
   <view class="dict-panel ui-page-body" :class="themeClass('dict-panel')">
     <view class="dict-search" :class="themeClass('dict-search')">
-      <MobileButton label="查询" icon="ant-design:search-outlined" variant="ghost" :loading="loading" @click="search" />
+      <MobileButton label="查询" icon="ant-design:search-outlined" variant="ghost" :interaction-locked="loading" @click="search" />
       <FormField label="字典名称" hide-label compact stretch>
         <input class="dict-search-input" :class="themeClass('dict-search-input')" aria-label="字典名称" placeholder="搜索字典名称" :value="keyword" @input="input($event.detail.value)" @confirm="search" />
       </FormField>
       <MobileButton v-if="keyword" label="重置筛选" icon="ant-design:close-outlined" variant="ghost" @click="reset" />
     </view>
     <view class="dict-toolbar">
-      <text class="dict-count" :class="themeClass('dict-muted')">{{ error ? '加载失败' : loading && !rows.length ? '查询中…' : '共 ' + total + ' 类' }}</text>
+      <text class="dict-count" :class="themeClass('dict-muted')">{{ loaded ? '共 ' + total + ' 类' : error ? '加载失败' : '查询中…' }}</text>
       <MobileButton label="排序设置" icon="ant-design:setting-outlined" variant="ghost" @click="showSort = !showSort" />
     </view>
     <view v-if="showSort" class="dict-sort">
       <CategoryField label="排序" compact stretch :model-value="sort" @update:model-value="sort = $event; search()" :options="['默认', ...Object.keys(sortFields)]" />
       <MobileButton :label="descending ? '降序' : '升序'" :icon="descending ? 'ant-design:arrow-down-outlined' : 'ant-design:arrow-up-outlined'" variant="ghost" :disabled="sort === '默认'" @click="descending = !descending; search()" />
     </view>
-    <PageState :loading="loading" :error="error" :empty="!rows.length" :has-content="!!rows.length" :empty-text="keyword ? '没有匹配的字典类型' : '暂无字典类型'" @retry="emit('retry')">
+    <PageState :loading="loading" :error="error" :empty="!rows.length" :show-refresh-indicator="!refreshing"
+      :has-content="loaded" :retain-content="loaded" :empty-text="keyword ? '没有匹配的字典类型' : '暂无字典类型'" @retry="emit('retry')">
       <view v-if="rows.length" class="dict-list" :class="themeClass('dict-list')">
         <view class="dict-table-header" :class="themeClass('dict-table-header')">
           <view class="dict-table-columns">
@@ -102,10 +102,9 @@ onUnmounted(() => clearTimeout(timer));
           </button>
           <MobileButton :label="row.dictName + '更多操作'" icon="ant-design:more-outlined" variant="ghost" :disabled="actionBusy" @click="open(row)" />
         </view>
-        <text v-if="!hasMore && !loading" class="dict-end" :class="themeClass('dict-muted')">已全部加载</text>
+        <text v-if="!hasMore" class="dict-end" :class="themeClass('dict-muted')">已全部加载</text>
       </view>
     </PageState>
-    <LoadMore :error="moreError" :loading="loading" :has-more="hasMore" @load="emit('more')" />
     <ModalMotion><AdaptiveModal v-if="selected" :label="showingDetails ? '字典类型详情' : '字典类型操作'" :busy="actionBusy" :content-key="selected.id + ':' + showingDetails" @close="selected = null">
       <text class="dict-detail-title" :class="themeClass('dict-detail-title')">{{ selected.dictName }}</text>
       <template v-if="showingDetails">
@@ -153,7 +152,6 @@ onUnmounted(() => clearTimeout(timer));
 .dict-row { min-height: $space-controlMin; border-bottom: $space-hairline solid #edf0f4; }
 .dict-row-dark { border-bottom-color: #2a2d33; }
 .dict-row-content { min-height: $space-controlMin; margin: 0; padding-top: 0; padding-bottom: 0; padding-right: 0; border: 0; border-radius: 0; @include button-background(transparent); text-align: left; @include type-style('body'); }
-// 原生 button 禁用时不继承其文字颜色，分页等待仍保持可读。
 .dict-title { @include type-style('body'); color: #27272a; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .dict-title-dark { color: #eeeeef; }
 .dict-value { @include type-style('body'); color: $text-secondary-light; flex: 1.5; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

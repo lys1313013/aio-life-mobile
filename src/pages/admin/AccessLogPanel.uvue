@@ -6,14 +6,13 @@ import MobileButton from '../../components/MobileButton.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
 import FilterSheet from '../../components/FilterSheet.uvue';
 import PageState from '../../components/PageState.uvue';
-import LoadMore from '../../components/LoadMore.uvue';
 import { isDark, themeClass } from '../../services/theme.ts';
 
 defineProps<{
-  operation: boolean; rows: any[]; total: number; loading: boolean; error: string;
-  moreError: string; hasMore: boolean; exporting: boolean;
+  operation: boolean; rows: any[]; loading: boolean; loaded: boolean; refreshing: boolean; error: string;
+  exporting: boolean;
 }>();
-const emit = defineEmits(['search', 'retry', 'more', 'export']);
+const emit = defineEmits(['search', 'retry', 'export']);
 const keyword = ref(''), startDate = ref(''), endDate = ref('');
 const opened = ref(false), draftStart = ref(''), draftEnd = ref('');
 const filterError = computed(() => draftStart.value && draftEnd.value && draftStart.value > draftEnd.value
@@ -46,7 +45,7 @@ function result(row) { return row.success === true ? '成功' : row.success === 
   <view class="access-panel ui-page-body">
     <view class="access-toolbar">
       <view class="access-search access-surface" :class="themeClass('access-surface')">
-        <MobileButton label="查询" icon="ant-design:search-outlined" variant="ghost" :loading="loading" @click="search" />
+        <MobileButton label="查询" icon="ant-design:search-outlined" variant="ghost" :interaction-locked="loading" @click="search" />
         <FormField label="用户账号" hide-label compact stretch>
           <input class="access-input" :class="themeClass('access-input')" aria-label="用户账号" placeholder="搜索用户账号" :value="keyword" confirm-type="search" @input="keyword = $event.detail.value" @confirm="search" />
         </FormField>
@@ -55,7 +54,8 @@ function result(row) { return row.success === true ? '成功' : row.success === 
       <FilterTrigger label="日期筛选" :open="opened" :active="!!(startDate || endDate)" @click="openFilters" />
     </view>
     <text v-if="startDate || endDate" class="access-meta" :class="themeClass('access-muted')">{{ (startDate || '不限') + ' — ' + (endDate || '不限') }}</text>
-    <PageState :loading="loading" :error="error" :empty="!rows.length" :has-content="rows.length > 0" @retry="emit('retry')">
+    <PageState :loading="loading" :error="error" :empty="!rows.length" :show-refresh-indicator="!refreshing"
+      :has-content="loaded" :retain-content="loaded" @retry="emit('retry')">
       <template #loading>
         <view class="access-list access-surface" :class="themeClass('access-surface')" :aria-label="operation ? '正在加载操作日志' : '正在加载访问日志'">
           <view v-for="item in 8" :key="item" class="access-row" aria-hidden="true">
@@ -81,7 +81,6 @@ function result(row) { return row.success === true ? '成功' : row.success === 
         </view>
       </view>
     </PageState>
-    <LoadMore :loading="loading" :error="moreError" :has-more="hasMore" @load="emit('more')" />
     <FilterSheet :open="opened" :error="filterError"
       @close="opened = false" @reset="resetDates" @apply="applyFilters">
       <view class="ui-field-row">

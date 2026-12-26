@@ -1,3 +1,4 @@
+const { scrollPageToBottom } = require('./gestures');
 const { test, expect } = require('./support/test');
 const fs = require('node:fs');
 const { chooseCategory } = require('./support/category-field');
@@ -36,22 +37,6 @@ function deferQuery(state) {
   let release;
   state.pending = new Promise(resolve => { release = resolve; });
   return () => { state.pending = null; release(); };
-}
-async function bottom(page) {
-  const scroller = page.locator('.mobile-page-scroll .uni-scroll-view[style]').first();
-  await waitForMotion(page);
-  await scroller.hover();
-  // 每次都离开底部再触底，不能用失败提示或新增条目渲染后的高度判断上一次滚动。
-  if (await scroller.evaluate(el => el.scrollTop > 0)) {
-    await page.mouse.wheel(0, -20000);
-    await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBe(0);
-  }
-  const bottomBeforeLoad = await scroller.evaluate(el => el.scrollHeight - el.clientHeight);
-  expect(bottomBeforeLoad).toBeGreaterThan(0);
-  await page.mouse.wheel(0, 20000);
-  await expect.poll(() => scroller.evaluate((el, previous) =>
-    Math.min(previous, el.scrollHeight - el.clientHeight) - el.scrollTop, bottomBeforeLoad,
-  )).toBeLessThan(1);
 }
 test('类型即时筛选、搜索、旧请求隔离、重置、新增默认类型',async({page})=>{
   await page.setViewportSize({width:390,height:844});
@@ -96,7 +81,7 @@ test('类型即时筛选、搜索、旧请求隔离、重置、新增默认类�
 test('实际触底、请求去重、失败重试、跨页去重和末页停止',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   const state=await setup(page); state.failMore=true;
-  await bottom(page);
+  await scrollPageToBottom(page);
   await expect(page.getByText('模拟分页失败',{exact:true})).toBeVisible();
   await expect(page.locator('.dict-row')).toHaveCount(20);
   expect(state.requests.filter(q=>q.page==='2')).toHaveLength(1);
@@ -105,21 +90,21 @@ test('实际触底、请求去重、失败重试、跨页去重和末页停止',
   try {
     await page.getByRole('button',{name:'重试加载',exact:true}).click();
     await expect(page.getByRole('status',{name:'正在加载更多'})).toBeVisible();
-    await bottom(page);
+    await scrollPageToBottom(page);
   } finally {
     release();
   }
   await expect(page.locator('.dict-row')).toHaveCount(22);
   expect(state.requests.filter(q=>q.page==='2')).toHaveLength(2);
-  await bottom(page);
+  await scrollPageToBottom(page);
   expect(state.requests.some(q=>q.page==='3')).toBe(false);
 });
 test('空分页后停止请求',async({page})=>{
   const state=await setup(page);state.emptyMore=true;
-  await bottom(page);
+  await scrollPageToBottom(page);
   await expect.poll(()=>state.requests.length).toBe(2);
-  await expect(page.getByRole('button',{name:'查询',exact:true})).toBeEnabled();
-  await bottom(page);
+  await expect(page.getByText('已全部加载', { exact: true })).toBeVisible();
+  await scrollPageToBottom(page);
   expect(state.requests.length).toBe(2);
   await expect(page.locator('.dict-row')).toHaveCount(20);
 });
@@ -191,8 +176,11 @@ for (const dark of [false,true]) test(`分页等待时名称保持可读 ${dark?
   });
   const before=await page.locator('.dict-title').last().evaluate(el=>({text:el.textContent,color:getComputedStyle(el).color,background:getComputedStyle(el.closest('.dict-row-content')).backgroundColor}));
   try {
-    await bottom(page);
-    await expect(page.locator('.dict-row-content').last()).toHaveAttribute('disabled','true');
+    await scrollPageToBottom(page);
+    await expect(page.getByRole('status', { name: '正在加载更多', exact: true })).toBeVisible();
+    await expect(page.locator('.page-state')).toHaveAttribute('aria-busy', 'false');
+    await expect(page.getByRole('button', { name: '查询', exact: true })).toBeEnabled();
+    await expect(page.locator('.dict-row-content').last()).toBeEnabled();
     const during=await page.locator('.dict-title').last().evaluate(el=>({text:el.textContent,color:getComputedStyle(el).color,background:getComputedStyle(el.closest('.dict-row-content')).backgroundColor}));
     fs.writeFileSync(`${out}/pagination-${dark?'dark':'light'}.json`,JSON.stringify({before,during},null,2));
     await page.screenshot({path:`${out}/pagination-${dark?'dark':'light'}.png`});

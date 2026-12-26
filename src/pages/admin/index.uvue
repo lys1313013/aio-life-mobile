@@ -69,10 +69,17 @@ const pageTitle = computed(() => category.value ? categoryTitles[category.value]
 const rows = ref<any[]>([]),
   options = ref<any[]>([]),
   total = ref(0),
-  page = ref(1);
-const loading = ref(false),
-  refreshing = ref(false),
-  saving = ref(false),
+  page = ref(0);
+type ListRequest = 'load' | 'refresh' | 'more';
+const listRequest = ref<ListRequest | null>(null);
+const loading = computed(() => listRequest.value === 'load' || listRequest.value === 'refresh');
+const refreshing = computed(() => listRequest.value === 'refresh');
+const loadingMore = computed(() => listRequest.value === 'more');
+const loaded = computed(() => page.value > 0);
+const moreError = ref(''), pageEnded = ref(false);
+const hasMore = computed(() => !spec.value.tree && !spec.value.array && !pageEnded.value
+  && rows.value.length > 0 && rows.value.length < total.value);
+const saving = ref(false),
   uploading = ref(false),
   exporting = ref(false);
 const error = ref(''),
@@ -127,7 +134,7 @@ function closeDetail() {
 
 const task = createLatestTask(),
   detailTask = createLatestTask();
-let active = true;
+let active = true, resumeQuery = false;
 const dictParent = ref<any>(null);
 const authorized = computed(() => session.user?.roles?.includes('admin'));
 const isLog = computed(() => ['operation', 'access'].includes(kind.value));
@@ -160,39 +167,61 @@ onLoad((params) => {
 watch(() => session.token, () => {
   iconAuditOpen.value = false;
   feedbackFiltersOpen.value = false;
-  if (kind.value !== 'user-dict') return;
-  dictPanel.value?.cancel(); task.invalidate(); rows.value = []; options.value = []; total.value = 0;
+  dictPanel.value?.cancel();
+  cancelListRequest();
+  resetList();
+  options.value = [];
   dictParent.value = null;
-  busyId.value = ''; opened.value = false; saving.value = false; loading.value = false; refreshing.value = false;
+  busyId.value = ''; opened.value = false; saving.value = false;
 }, { flush: 'sync' });
-onHide(() => { iconAuditOpen.value = false; feedbackFiltersOpen.value = false; dictPanel.value?.cancel(); });
+onHide(() => {
+  iconAuditOpen.value = false;
+  feedbackFiltersOpen.value = false;
+  dictPanel.value?.cancel();
+  resumeQuery = loading.value;
+  cancelListRequest();
+});
 onUnload(() => {
   active = false;
-  task.invalidate();
+  cancelListRequest();
   detailTask.invalidate();
 });
 // 只读日志没有写入接口 base，刷新依赖应取所有管理页都有的查询路径。
-const refreshOnShow = usePageRefresh(() => load(false), { loading: () => loading.value, error: () => error.value, keys: () => [spec.value.query.split('/')[1], 'userDictData', 'userDictType'] })
+const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => [spec.value.query.split('/')[1], 'userDictData', 'userDictType'] })
 onShow(() => {
   restoreSession();
   if (!session.token) {
     uni.reLaunch({ url: '/pages/login/index' });
     return;
   }
-  refreshOnShow();
+  if (resumeQuery) {
+    resumeQuery = false;
+    void load();
+  } else refreshOnShow();
 });
 const editingNestedType = computed(() => !!original.value && options.value.some(
   option => option.value === original.value.dictType && option.maxLevel === 2,
 ));
+function cancelListRequest() {
+  task.invalidate();
+  listRequest.value = null;
+}
+function resetList() {
+  rows.value = [];
+  total.value = 0;
+  page.value = 0;
+  pageEnded.value = false;
+  error.value = '';
+  moreError.value = '';
+}
 function searchDictionary(value) {
+  const previous = JSON.stringify(filters());
   dictParent.value = value.parent || null;
   dictSort.value = value.sortField ? { sortField: value.sortField, descending: value.descending } : {};
   keyword.value = value.keyword;
   typeFilter.value = value.type;
   if (kind.value === 'user-dict') statusFilter.value = value.isEnabled;
-  rows.value = [];
-  total.value = 0;
-  pageEnded.value = false;
+  if (JSON.stringify(filters()) !== previous) resetList();
   load();
 }
 function searchUsers(value: string) {
@@ -219,24 +248,28 @@ function filters() {
   if (endDate.value) result.endDate = endDate.value;
   return result;
 }
-const moreError = ref(''), pageEnded = ref(false);
 function loadMore() {
-  if (loading.value || error.value || moreError.value || spec.value.tree || spec.value.array || !authorized.value) return;
-  load(true);
+  if (!moreError.value) void load('more');
 }
-async function load(more = false, refresh = false) {
+async function load(mode: ListRequest = 'load') {
   if (kind.value === 'user-dict' && (dictDragging.value || dictWorking.value || busyId.value)) return;
-  if (more && (loading.value || !rows.value.length || rows.value.length >= total.value || pageEnded.value)) return;
+  const more = mode === 'more';
+  if (more && (listRequest.value || error.value || !hasMore.value || !authorized.value)) return;
+  if (mode === 'refresh' && loading.value) {
+    listRequest.value = 'refresh';
+    return;
+  }
   const generation = task.begin(),
     token = session.token;
-  loading.value = true;
-  refreshing.value = refresh;
-  error.value = '';
+  // 重新查询或下拉刷新接管未完成的分页，只有当前请求可以收起提示。
+  listRequest.value = mode;
+  if (!more) error.value = '';
   moreError.value = '';
   // 删除后按当前已加载条数回补分页边界，避免 offset 分页漏掉一条。
   const nextPage = more ? (kind.value === 'user-dict' ? Math.floor(rows.value.length / 20) + 1 : page.value + 1) : 1;
   try {
     if (!session.user) await fetchUser();
+    if (!active || !task.isCurrent(generation) || token !== session.token) return;
     if (!authorized.value) throw Error('当前账号没有管理员权限');
     if (kind.value === 'user-dict' && !options.value.length) {
       const types = await adminOptions(kind.value);
@@ -247,7 +280,7 @@ async function load(more = false, refresh = false) {
     }
     const [result, loadedOptions] = await Promise.all([
       queryAdmin(kind.value, { ...filters(), page: nextPage, pageSize: 20 }),
-      !options.value.length ? adminOptions(kind.value) : Promise.resolve(options.value),
+      !more && !options.value.length ? adminOptions(kind.value) : options.value,
     ]);
     if (active && task.isCurrent(generation) && token === session.token) {
       const items = more ? [...rows.value, ...result.items] : result.items;
@@ -267,11 +300,13 @@ async function load(more = false, refresh = false) {
     if (active && task.isCurrent(generation) && token === session.token)
       (more ? moreError : error).value = reason.message || '加载失败';
   } finally {
-    if (active && task.isCurrent(generation)) {
-      loading.value = false;
-      refreshing.value = false;
-    }
+    if (active && task.isCurrent(generation)) listRequest.value = null;
   }
+}
+// 用户字典在本地更新顺序、编辑或删除时，旧分页不能覆盖修改或补回已删除项。
+function updateDictRows(items: any[]) {
+  if (loadingMore.value) cancelListRequest();
+  rows.value = items;
 }
 const dictionaryTypes = computed(() => {
   const types = kind.value === 'user-dict' && original.value && !editingNestedType.value
@@ -346,8 +381,8 @@ async function save() {
       if (kind.value === 'user-dict' && original.value) {
         const updated = { ...original.value, ...payload };
         const matches = updated.dictType === typeFilter.value && (!statusFilter.value || updated.isEnabled === Number(statusFilter.value)) && (!keyword.value || updated.dictLabel.includes(keyword.value));
-        rows.value = rows.value.flatMap(item => item.id !== updated.id ? [item] : matches ? [updated] : [])
-          .sort((a, b) => Number(a.sortOrder) - Number(b.sortOrder));
+        updateDictRows(rows.value.flatMap(item => item.id !== updated.id ? [item] : matches ? [updated] : [])
+          .sort((a, b) => Number(a.sortOrder) - Number(b.sortOrder)));
         if (!matches) total.value = Math.max(0, total.value - 1);
       } else await load();
     }
@@ -369,7 +404,7 @@ async function remove(row) {
   try {
     await deleteAdmin(kind.value, row);
     if (active && token === session.token) {
-      rows.value = rows.value.filter(item => item.id !== row.id);
+      updateDictRows(rows.value.filter(item => item.id !== row.id));
       total.value = Math.max(0, total.value - 1);
     }
   } finally { if (active && token === session.token) busyId.value = ''; }
@@ -578,12 +613,11 @@ function toggleRecipient(row, id) {
 async function download() {
   if (exporting.value) return;
   exporting.value = true;
-  error.value = '';
   try {
-    const file = await exportLogs(kind.value, filters());
+    await exportLogs(kind.value, filters());
     if (active) uni.showToast({ title: '已导出', icon: 'success' });
   } catch (reason) {
-    if (active) error.value = reason.message || '导出失败';
+    if (active) uni.showToast({ title: reason.message || '导出失败', icon: 'none' });
   } finally {
     exporting.value = false;
   }
@@ -617,16 +651,28 @@ async function download() {
       :scroll-top="kind === 'user-dict' ? dictScrollTop : undefined"
       :refresh-disabled="dictWorking || !!busyId"
       @scroll="dictPanel?.scrolled($event)"
-      @refresh="load(false, true)"
+      @refresh="load('refresh')"
       @reachbottom="loadMore"
     >
       <MenuManager v-if="kind === 'menus'" :rows="rows" :loading="loading" :error="error" :busy-id="busyId" :remove="remove" @edit="edit" @create-child="(id) => edit(null, id)" @visibility="(row, bit) => mutate(row, () => setMenuVisibleClients(row, bit))" @move="move" @retry="load()" />
-      <UserPanel v-else-if="kind === 'users'" :rows="rows" :total="total" :filtered="!!keyword" :loading="loading" :error="error" :more-error="moreError" :has-more="!pageEnded && rows.length < total" :busy="saving || !!busyId" :remove="remove" @edit="edit" @retry="load()" @more="load(true)" />
-      <UserDictPanel v-else-if="kind === 'user-dict'" ref="dictPanel" :fixed-type="!!category" :parent="dictParent" :rows="rows" :options="options" :total="total" :type="typeFilter" :loading="loading" :error="error" :more-error="moreError" :has-more="!pageEnded && rows.length < total" :busy="saving || opened || !!busyId" :busy-id="busyId" :remove="remove" :reorder="sortUserDict"
-        @update:rows="rows = $event" @search="searchDictionary" @edit="edit" @retry="load()" @more="load(true)" @dragging="dictDragging = $event" @working="dictWorking = $event" @scroll-top="dictScrollTop = $event" />
-      <DictDataPanel v-else-if="kind === 'dict-data'" :rows="rows" :options="options" :total="total" :loading="loading" :error="error" :more-error="moreError" :has-more="!pageEnded && rows.length < total" :busy="!!busyId" :remove="remove" @search="searchDictionary" @edit="edit" @retry="load()" @more="load(true)" />
-      <DictTypePanel v-else-if="kind === 'dict-types'" :rows="rows" :total="total" :loading="loading" :error="error" :more-error="moreError" :has-more="!pageEnded && rows.length < total" :busy="!!busyId" :remove="remove" @search="searchDictionary" @edit="edit" @retry="load()" @more="load(true)" />
-      <AccessLogPanel v-else-if="isLog" :operation="kind === 'operation'" :rows="rows" :total="total" :loading="loading" :error="error" :more-error="moreError" :has-more="!pageEnded && rows.length < total" :exporting="exporting" @search="searchLogs" @retry="load()" @more="load(true)" @export="download" />
+      <UserPanel v-else-if="kind === 'users'" :rows="rows" :total="total" :filtered="!!keyword"
+        :loading="loading" :loaded="loaded" :error="error" :busy="saving || !!busyId" :remove="remove"
+        @edit="edit" @retry="load()" />
+      <UserDictPanel v-else-if="kind === 'user-dict'" ref="dictPanel" :fixed-type="!!category" :parent="dictParent"
+        :rows="rows" :options="options" :total="total" :type="typeFilter"
+        :loading="loading" :loaded="loaded" :refreshing="refreshing" :error="error"
+        :busy="saving || opened || !!busyId" :busy-id="busyId" :remove="remove" :reorder="sortUserDict"
+        @update:rows="updateDictRows" @search="searchDictionary" @edit="edit" @retry="load()"
+        @dragging="dictDragging = $event" @working="dictWorking = $event" @scroll-top="dictScrollTop = $event" />
+      <DictDataPanel v-else-if="kind === 'dict-data'" :rows="rows" :options="options" :total="total"
+        :loading="loading" :loaded="loaded" :refreshing="refreshing" :error="error" :has-more="hasMore" :busy="!!busyId" :remove="remove"
+        @search="searchDictionary" @edit="edit" @retry="load()" />
+      <DictTypePanel v-else-if="kind === 'dict-types'" :rows="rows" :total="total"
+        :loading="loading" :loaded="loaded" :refreshing="refreshing" :error="error" :has-more="hasMore" :busy="!!busyId" :remove="remove"
+        @search="searchDictionary" @edit="edit" @retry="load()" />
+      <AccessLogPanel v-else-if="isLog" :operation="kind === 'operation'" :rows="rows"
+        :loading="loading" :loaded="loaded" :refreshing="refreshing" :error="error" :exporting="exporting"
+        @search="searchLogs" @retry="load()" @export="download" />
       <template v-else>
       <FormField v-if="kind !== 'feedback'" label="关键词" v-model="keyword" :disabled="loading" />
       <FilterSheet v-if="kind === 'feedback'" :open="feedbackFiltersOpen" @close="feedbackFiltersOpen = false"
@@ -642,7 +688,8 @@ async function download() {
           message="关闭选中的反馈？"
           :action="batchClose"
       /></view>
-      <PageState skeleton="list" :loading="loading" :error="error" :empty="!rows.length" @retry="load()"
+      <PageState skeleton="list" :loading="loading" :has-content="loaded" :show-refresh-indicator="!refreshing"
+        :error="error" :empty="!rows.length" @retry="load()"
         ><view
           v-for="row in rows"
           :key="row[spec.id]"
@@ -738,14 +785,9 @@ async function download() {
                 :action="() => remove(row)"
             /></template>
           </view>
-          </template> </view></PageState
-      ><LoadMore :error="moreError"
-        v-if="!spec.tree && !spec.array"
-        :loading="loading"
-        :has-more="!pageEnded && rows.length < total"
-        @load="load(true)"
-      />
+          </template> </view></PageState>
       </template>
+      <LoadMore :error="moreError" :loading="loadingMore" :has-more="hasMore" @load="load('more')" />
       <template #fixed
         ><FloatingActionButton
           v-if="!spec.readOnly && kind !== 'config' && !['users', 'dict-data', 'dict-types', 'user-dict'].includes(kind) && authorized"

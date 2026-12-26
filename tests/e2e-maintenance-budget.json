@@ -9,9 +9,6 @@
   "device-type-scroll.spec.js": {
     "fixedWait": 1
   },
-  "dict-types.spec.js": {
-    "fixedWait": 4
-  },
   "exercise-loading.spec.js": {
     "fixedWait": 2
   },
@@ -95,7 +92,7 @@
     "networkIdle": 2
   },
   "user-dict.spec.js": {
-    "fixedWait": 3
+    "fixedWait": 1
   },
   "users-layout.spec.js": {
     "fixedWait": 2
