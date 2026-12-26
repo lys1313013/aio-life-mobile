@@ -405,7 +405,7 @@ async function edit(row = null) {
           </view>
         </template>
         <template #trailing-actions>
-          <MobileButton v-if="canClear" navigation label="清除筛选" icon="ant-design:clear-outlined" variant="ghost" @click="clearFilters" />
+          <MobileButton v-if="canClear" navigation label="清除筛选" icon="lucide:x" variant="ghost" @click="clearFilters" />
           <FilterTrigger navigation label="筛选" :open="filtersOpen" :active="filtered" @click="openFilters" />
         </template>
       </PageSearch>
