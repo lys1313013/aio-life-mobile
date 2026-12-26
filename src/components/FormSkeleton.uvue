@@ -2,7 +2,7 @@
 import { inject } from 'vue';
 import { themeClass } from '../services/theme.ts';
 const filledPage = inject('filled-page-form', false) && !inject('mobile-modal', false);
-withDefaults(defineProps<{ rows: string[]; footer?: boolean; actions?: boolean; expandPrimary?: boolean; label?: string }>(), {
+withDefaults(defineProps<{ rows: string[]; footer?: boolean; actions?: boolean; plainActions?: boolean; expandPrimary?: boolean; label?: string }>(), {
   footer: true, actions: true, label: '正在加载记录详情',
 });
 </script>
@@ -28,11 +28,18 @@ withDefaults(defineProps<{ rows: string[]; footer?: boolean; actions?: boolean; 
             <view v-if="row === 'switch'" class="form-skeleton-block form-skeleton-switch" :class="themeClass('form-skeleton-block')" />
             <view v-else class="form-skeleton-line form-skeleton-caption" :class="themeClass('form-skeleton-line')" />
           </view>
-          <view v-else class="form-skeleton-input form-skeleton-block" :class="[themeClass('form-skeleton-block'), { 'form-skeleton-picker': row === 'picker-control', 'form-skeleton-textarea': row === 'textarea', 'form-skeleton-textarea-filled': filledPage && row === 'textarea', 'form-skeleton-textarea-regular': row === 'thought' || row === 'textarea-regular', 'form-skeleton-writing': row === 'writing', 'form-skeleton-upload': row === 'attachment' }]" />
+          <view v-else class="form-skeleton-input form-skeleton-block" :class="[themeClass('form-skeleton-block'), {
+            'form-skeleton-picker': row === 'picker-control',
+            'form-skeleton-textarea': row === 'textarea' || row === 'textarea-compact',
+            'form-skeleton-textarea-filled': filledPage && row === 'textarea',
+            'form-skeleton-textarea-regular': row === 'thought' || row === 'textarea-regular',
+            'form-skeleton-writing': row === 'writing',
+            'form-skeleton-upload': row === 'attachment',
+          }]" />
         </view>
       </view>
       <view v-if="actions" class="form-skeleton-actions" :class="{ 'form-skeleton-footer': footer }">
-        <view v-for="n in (expandPrimary ? 1 : 2)" :key="n" class="form-skeleton-button form-skeleton-block" :class="[themeClass('form-skeleton-block'), { 'form-skeleton-primary': expandPrimary, 'form-skeleton-pill': filledPage }]" />
+        <view v-for="n in (expandPrimary ? 1 : 2)" :key="n" class="form-skeleton-button form-skeleton-block" :class="[themeClass('form-skeleton-block'), { 'form-skeleton-primary': expandPrimary, 'form-skeleton-pill': filledPage && !plainActions }]" />
       </view>
     </view>
   </view>

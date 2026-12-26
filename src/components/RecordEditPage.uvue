@@ -7,20 +7,20 @@ import MobilePage from './MobilePage.uvue';
 import PageHeader from './PageHeader.uvue';
 import PageState from './PageState.uvue';
 
-const props = defineProps<{
+defineProps<{
   title: string;
   editing?: boolean;
   showTitle?: boolean;
-  outlined?: boolean;
   ready: boolean;
   loading?: boolean;
   error?: string;
   skeleton?: string[];
   skeletonLabel?: string;
   loadingActionsLabel?: string;
+  plainActions?: boolean;
   formError?: string;
 }>();
-provide('filled-page-form', !props.outlined);
+provide('filled-page-form', true);
 const emit = defineEmits(['back', 'retry']);
 </script>
 
@@ -51,7 +51,7 @@ const emit = defineEmits(['back', 'retry']);
               <text v-if="formError" class="record-edit-error" role="alert">{{ formError }}</text>
               <slot name="actions" />
             </template>
-            <FormSkeleton v-else :rows="[]" :footer="false" :label="loadingActionsLabel" />
+            <FormSkeleton v-else :rows="[]" :footer="false" :label="loadingActionsLabel" :plain-actions="plainActions" />
           </view>
         </view>
         <slot name="overlay" />

@@ -176,10 +176,10 @@ async function remove() {
 </script>
 
 <template>
-  <RecordEditPage :title="id ? '编辑活动' : '新增活动'" :editing="!!id" outlined show-title
+  <RecordEditPage :title="id ? '编辑活动' : '新增活动'" :editing="!!id" show-title
     :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
     :skeleton="['field', 'pair', 'pair', 'pair', 'control', 'attachment']" skeleton-label="正在加载活动"
-    loading-actions-label="正在加载活动操作" @back="cancel" @retry="load">
+    loading-actions-label="正在加载活动操作" plain-actions @back="cancel" @retry="load">
     <template v-if="!!form">
       <FormField :required="isRequired('activity', 'title')" label="活动名称" display-label="名称" v-model="form.title" :disabled="working" />
       <view class="ui-field-row">

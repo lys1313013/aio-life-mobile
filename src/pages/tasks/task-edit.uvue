@@ -91,9 +91,9 @@ async function remove() {
 </script>
 
 <template>
-  <RecordEditPage outlined show-title :title="id ? '编辑任务' : '添加任务'" :editing="!!id" :ready="!!draft"
+  <RecordEditPage show-title :title="id ? '编辑任务' : '添加任务'" :editing="!!id" :ready="!!draft"
     :loading="loading" :error="loadError" :form-error="formError" @back="cancel" @retry="load"
-    skeleton-label="正在加载任务" :skeleton="['field', 'pair', 'pair', 'pair', 'pair', 'section-action', 'choices', 'controls', 'textarea', 'section-action']">
+    skeleton-label="正在加载任务" :skeleton="['field', 'pair', 'pair', 'pair', 'pair', 'section-action', 'choices', 'controls', 'textarea-compact', 'section-action']">
     <TaskEditor v-if="draft" :draft="draft" :projects="projects" :busy="busy" />
     <template #actions>
       <FormActions>

@@ -198,7 +198,7 @@ async function load() {
 </script>
 
 <template>
-  <RecordEditPage :title="title" :editing="!!id" show-title outlined :ready="!!form"
+  <RecordEditPage :title="title" :editing="!!id" show-title :ready="!!form"
     :loading="loading" :error="loadError" :form-error="formError"
     :skeleton="['field', 'triple', 'pair', 'field', 'field', 'pair', 'pair']" @back="cancel" @retry="load">
     <template v-if="!!form">

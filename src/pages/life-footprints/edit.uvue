@@ -293,7 +293,7 @@ async function remove() {
 </script>
 
 <template>
-  <RecordEditPage :title="title" :editing="!!id" outlined show-title :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
+  <RecordEditPage :title="title" :editing="!!id" show-title :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
     :skeleton="['pair', 'field', 'controls', 'field', 'attachment', 'textarea']" @back="cancel" @retry="load">
     <template v-if="form">
       <view class="ui-field-row footprint-date-row">
