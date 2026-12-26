@@ -583,6 +583,149 @@ const seed = () => {
     1,
   )
 }
+async function cancelReset(page, dialog, selected, unchanged) {
+  await button(dialog, '重置').click()
+  await expect(dialog).toBeVisible()
+  for (const name of selected) await expect(button(dialog, name)).toHaveAttribute('aria-pressed', 'false')
+  await unchanged()
+  await waitForMotion(page)
+  const box = await stableBox(dialog)
+  await page.mouse.click(box.x + box.width / 2, box.y / 2)
+  await expect(dialog).toHaveCount(0)
+  await button(page, '筛选').click()
+  for (const name of selected) await expect(button(dialog, name)).toHaveAttribute('aria-pressed', 'true')
+  await unchanged()
+}
+
+test('衣物筛选重置可取消、改选、确认，外部清除保留搜索和排序', async ({ page, apiMock }) => {
+  const state = await setup(page, apiMock, 320, 720, 'light')
+  const dialog = page.getByRole('dialog', { name: '筛选' })
+  const option = name => button(dialog, name)
+  const titles = page.locator('.wardrobe-page-active .item-title')
+  const clear = button(page, '清除筛选')
+  await expect(titles).toHaveCount(rows.length)
+  await button(page, '展开搜索').click()
+  await page.getByRole('searchbox', { name: '搜索衣物' }).fill('手')
+  const matches = ['棕色手提包', '无图手镯', '手工腕表']
+  await expect(titles).toHaveText(matches)
+  await expect(clear).toHaveCount(0)
+  const selected = ['包袋', '筛选春季衣物', '按价格排序']
+  await button(page, '筛选').click()
+  for (const name of selected) await option(name).click()
+  await option('确定').click()
+  await expect(titles).toHaveText(['棕色手提包'])
+  await expect(clear).toBeInViewport({ ratio: 1 })
+  await expect(clear.locator('.category-icon-image')).toBeVisible()
+  await shoot(page, 'item-clear')
+  await button(page, '筛选').click()
+  await cancelReset(page, dialog, selected, async () => {
+    await expect(titles).toHaveText(['棕色手提包'])
+    expect(state.wardrobeReads).toBe(3)
+  })
+  await option('重置').click()
+  await option('筛选冬季衣物').click()
+  await option('确定').click()
+  await expect(page.getByText('没有符合筛选条件的衣物')).toBeVisible()
+  await button(page, '筛选').click()
+  await expect(option('筛选冬季衣物')).toHaveAttribute('aria-pressed', 'true')
+  await expect(option('按价格排序')).toHaveAttribute('aria-pressed', 'false')
+  await expect(dialog.getByText('全部分类')).toBeVisible()
+  await option('重置').click()
+  await option('确定').click()
+  await expect(titles).toHaveText(matches)
+  await expect(clear).toHaveCount(0)
+  await button(page, '筛选').click()
+  for (const name of selected) await option(name).click()
+  await option('确定').click()
+  await expect(titles).toHaveText(['棕色手提包'])
+  await clear.click()
+  await expect(titles).toHaveText(matches)
+  await expect(clear).toHaveCount(0)
+  await button(page, '筛选').click()
+  await expect(option('按价格排序')).toHaveAttribute('aria-pressed', 'true')
+  await expect(dialog.getByText('全部分类')).toBeVisible()
+  await expect(option('筛选春季衣物')).toHaveAttribute('aria-pressed', 'false')
+  await option('确定').click()
+  await expect(dialog).toHaveCount(0)
+  expect(state.wardrobeReads).toBe(7)
+  expect(state.errors).toEqual([])
+})
+
+test('搭配筛选重置可取消、改选、确认，外部清除不影响衣物、搜索和排序', async ({ page, apiMock }) => {
+  const state = await setup(page, apiMock)
+  state.looks = [
+    { ...seed(), name: '周末春装', season: ['春'] },
+    { ...seed(), id: copyId, name: '周末夏装', season: ['夏'] },
+    { ...seed(), id: '101', name: '工作日', season: ['夏'], scene: ['通勤'] },
+  ]
+  const dialog = page.getByRole('dialog', { name: '筛选' })
+  const option = name => button(dialog, name)
+  const titles = page.locator('.outfit-shelf .category-pager-active .look-title')
+  const clear = button(page, '清除筛选')
+  await button(page, '筛选').click()
+  await option('筛选秋季衣物').click()
+  await option('确定').click()
+  await expect(clear).toBeVisible()
+  await button(page, '搭配').click()
+  await expect(titles).toHaveText(['周末春装', '周末夏装', '工作日'])
+  await expect(clear).toHaveCount(0)
+  await button(page, '展开搜索').click()
+  await page.getByRole('searchbox', { name: '搜索搭配、场景或衣物' }).fill('周末')
+  await expect(titles).toHaveText(['周末春装', '周末夏装'])
+  const selected = ['春', '喜爱度从高到低']
+  await button(page, '筛选').click()
+  for (const name of selected) await option(name).click()
+  await option('确定').click()
+  await expect(titles).toHaveText(['周末春装'])
+  await expect(clear).toBeInViewport({ ratio: 1 })
+  await expect(clear.locator('.category-icon-image')).toBeVisible()
+  await shoot(page, 'outfit-clear')
+  await button(page, '筛选').click()
+  await cancelReset(page, dialog, selected, async () => {
+    await expect(titles).toHaveText(['周末春装'])
+    expect(state.queries).toHaveLength(3)
+  })
+  await option('重置').click()
+  await expect(option('默认')).toHaveAttribute('aria-pressed', 'true')
+  await shoot(page, 'outfit-reset')
+  await option('夏').click()
+  await option('确定').click()
+  await expect(titles).toHaveText(['周末夏装'])
+  await button(page, '筛选').click()
+  await option('重置').click()
+  await option('确定').click()
+  await expect(titles).toHaveText(['周末春装', '周末夏装'])
+  await expect(clear).toHaveCount(0)
+  await button(page, '聚会').click()
+  await expect.poll(() => state.queries.at(-1).get('scene')).toBe('聚会')
+  await button(page, '筛选').click()
+  for (const name of selected) await option(name).click()
+  await option('确定').click()
+  await expect(titles).toHaveText(['周末春装'])
+  await clear.click()
+  await expect(titles).toHaveText(['周末春装', '周末夏装'])
+  await expect(clear).toHaveCount(0)
+  await button(page, '筛选').click()
+  await expect(option('喜爱度从高到低')).toHaveAttribute('aria-pressed', 'true')
+  await option('确定').click()
+  await expect(dialog).toHaveCount(0)
+  await button(page, '衣物').click()
+  await expect(clear).toBeVisible()
+  await button(page, '筛选').click()
+  await expect(option('筛选秋季衣物')).toHaveAttribute('aria-pressed', 'true')
+  expect(state.queries.map(p => [p.get('keyword'), p.getAll('season'), p.get('sort'), p.getAll('scene')])).toEqual([
+    [null, [], null, []],
+    ['周末', [], null, []],
+    ['周末', ['春'], 'RATING_DESC', []],
+    ['周末', ['夏'], null, []],
+    ['周末', [], null, []],
+    ['周末', [], null, ['聚会']],
+    ['周末', ['春'], 'RATING_DESC', ['聚会']],
+    ['周末', [], 'RATING_DESC', []],
+  ])
+  expect(state.errors).toEqual([])
+})
+
 test('场景组合显示并集，取消一项和回到全部不复用错误的列表', async ({ page, apiMock }) => {
   const state = await setup(page, apiMock, 390, 844, 'light')
   state.looks = [

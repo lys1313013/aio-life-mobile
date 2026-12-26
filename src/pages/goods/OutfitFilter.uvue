@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Filters } from './services/wardrobe/outfit/model.ts'
 import { ref } from 'vue'
+import { filterLabels } from '../../services/filter-labels.ts'
 import AdaptiveModal from '../../components/AdaptiveModal.uvue'
 import FormActions from '../../components/FormActions.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
@@ -8,8 +9,13 @@ import { choiceBackground, ink, labelStyle } from './services/wardrobe/outfit/pa
 import { seasonNames, toggle } from './services/wardrobe/outfit/model.ts'
 const props = defineProps<{ filters:Filters }>()
 const emit = defineEmits<{ close:[]; apply:[filters:Filters] }>()
+const modal = ref<{ close: () => void } | null>(null)
 const order = ref(props.filters.sort)
 const selected = ref([...(props.filters.season || [])])
+function reset() {
+  selected.value = []
+  order.value = undefined
+}
 const sorts = [
   { label:'默认', value:undefined },
   { label:'喜爱度从高到低', value:'RATING_DESC' },
@@ -17,7 +23,13 @@ const sorts = [
 ] as const
 </script>
 <template>
-  <AdaptiveModal label="筛选" :max-width="420" @close="emit('close')">
+  <AdaptiveModal ref="modal" :label="filterLabels.title" placement="bottom" slide-from-bottom filter-panel :max-width="420" @close="emit('close')">
+    <template #header>
+      <view class="filter-heading ui-row ui-section">
+        <text class="opt-title" :style="{color:ink}">{{ filterLabels.title }}</text>
+        <MobileButton :label="filterLabels.close" icon="lucide:x" variant="ghost" glass @click="modal?.close()" />
+      </view>
+    </template>
     <text class="opt-title ui-field-label" :style="{color:ink}">季节</text>
     <view class="ui-row ui-section">
       <button v-for="s in seasonNames" :key="s" hover-class="none" role="button" class="opt" :aria-label="s"
@@ -34,8 +46,8 @@ const sorts = [
     </view>
     <template #footer>
       <FormActions>
-        <MobileButton label="重置" variant="ghost" @click="emit('apply',{season:[],sort:undefined})" />
-        <MobileButton label="确定" variant="contrast" @click="emit('apply',{season:selected,sort:order})" />
+        <MobileButton :label="filterLabels.reset" pill variant="quiet" @click="reset" />
+        <MobileButton :label="filterLabels.confirm" pill @click="emit('apply',{season:selected,sort:order})" />
       </FormActions>
     </template>
   </AdaptiveModal>
@@ -43,6 +55,7 @@ const sorts = [
 <style lang="scss" scoped>
 @use '../../styles/spacing.scss';
 @use './outfit' as o;
+.filter-heading { align-items:center; justify-content:space-between; }
 .opt { @include o.press { flex-grow:1; } }
 .label { @include o.label; }
 .opt-title { @include o.title; }

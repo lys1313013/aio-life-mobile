@@ -241,7 +241,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.getByText('没有符合筛选条件的衣物')).toBeVisible();
     await expect(summary).toHaveText(['¥ 0', '0']);
     await page.getByRole('button', { name: '清除筛选' }).click();
-    await expect(summary).toHaveText(['¥ 529.02', '4']);
+    await expect(summary).toHaveText(['¥ 329.02', '3']);
+    await expect(titles).toHaveText(['棉麻衬衫', '通勤衬衫', '短袖衬衫']);
+    await expect(page.getByRole('button', { name: '清除筛选' })).toHaveCount(0);
     await trigger.click();
     await expect(highlights).toHaveCount(0);
     await expect(seasons.getByRole('button', { pressed: true })).toHaveCount(0);

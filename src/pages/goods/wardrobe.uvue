@@ -40,6 +40,7 @@ import MobileButton from '../../components/MobileButton.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import { createWardrobeCategoryLoader, fetchWardrobeItems } from './services/wardrobe/index.ts';
+import { sameSeasons } from './services/wardrobe/filter.ts';
 import { wardrobeQuery, wardrobeStatusLabel } from './services/wardrobe/contract.ts';
 import { useGoodsGrid } from './services/goods-grid.ts';
 import { session } from '../../services/session.ts';
@@ -104,6 +105,7 @@ async function removeOutfit() {
 }
 function filterOutfits(values:Filters) {
   filtersOpen.value=false;
+  if (values.sort === shelf.filters.sort && sameSeasons(shelf.filters.season, values.season)) return;
   shelf.filter(values);
 }
 onBackPress(event => {
@@ -121,6 +123,20 @@ const categories = ref<any[]>([]),
   selectedSeasons = ref<string[]>([]);
 const filtersOpen = ref(false);
 const draftCategory = ref('');
+// 清除只移除当前列表的筛选条件，独立的搜索词和排列顺序不变。
+const canClear = computed(() => outfits.value
+  ? !!(shelf.filters.season?.length || shelf.filters.scene?.length)
+  : !!(category.value || selectedSeasons.value.length));
+watch(canClear, measureView, { flush: 'post' });
+function clearFilters() {
+  if (!canClear.value) return;
+  if (outfits.value) {
+    shelf.filter({ season: [], scene: undefined });
+    return;
+  }
+  category.value = '';
+  selectedSeasons.value = [];
+}
 const sort = ref<ItemSort | null>(null);
 let loadCategories = createWardrobeCategoryLoader();
 const query = computed(() => wardrobeQuery(keyword.value, category.value, selectedSeasons.value, sort.value));
@@ -245,7 +261,7 @@ function openFilters() {
 }
 function applyFilters(filters: { sort: ItemSort | null; seasons: string[] }) {
   category.value = draftCategory.value;
-  selectedSeasons.value = filters.seasons;
+  if (!sameSeasons(selectedSeasons.value, filters.seasons)) selectedSeasons.value = filters.seasons;
   sort.value = filters.sort;
   filtersOpen.value = false;
 }
@@ -378,7 +394,7 @@ async function edit(row = null) {
   <MobilePage paged>
     <template #header>
       <PageSearch v-model="searchText" v-model:open="searchOpen" title="衣橱" hide-title-on-overflow :label="outfits?'搜索搭配、场景或衣物':'搜索衣物'" back
-        :content-min-width="spacing.controlMin" :actions-min-width="spacing.controlMin*3+spacing.inline*2" @layout="measureView" @back="uni.navigateBack()">
+        :content-min-width="spacing.controlMin" :actions-min-width="spacing.controlMin * (canClear ? 4 : 3) + spacing.inline * 2" @layout="measureView" @back="uni.navigateBack()">
         <template #actions>
           <view class="wardrobe-switch" :style="{backgroundColor:soft}">
             <button v-for="(label,index) in ['衣物','搭配']" :key="label" hover-class="none" role="button"
@@ -390,6 +406,7 @@ async function edit(row = null) {
           </view>
         </template>
         <template #trailing-actions>
+          <MobileButton v-if="canClear" navigation label="清除筛选" icon="ant-design:clear-outlined" variant="ghost" @click="clearFilters" />
           <FilterTrigger navigation label="筛选" :open="filtersOpen" :active="filtered" @click="openFilters" />
         </template>
       </PageSearch>
@@ -437,7 +454,7 @@ async function edit(row = null) {
               </view>
               <view v-if="pane.state?.page && !pane.items.length && pane.state.filtered" class="filter-empty ui-pad-card ui-gap-sm">
                 <text class="muted" :class="themeClass('secondary-text')">没有符合筛选条件的衣物</text>
-                <MobileButton label="清除筛选" variant="ghost" @click="keyword = ''; category = ''; selectedSeasons = []; sort = null" />
+                <MobileButton v-if="keyword.trim()" label="清空搜索" variant="ghost" @click="keyword = ''" />
               </view>
               <view v-if="pane.items.length" class="wardrobe-blocks ui-gap-md" :style="{ minHeight: pane.totalHeight + 'px', paddingTop: pane.before + 'px', paddingBottom: pane.after + 'px' }">
                 <WardrobeBlock v-for="block in pane.blocks" :key="block.start" :rows="block.rows"

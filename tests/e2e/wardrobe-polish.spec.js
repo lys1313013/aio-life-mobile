@@ -134,7 +134,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.getByRole('button', { name: '展开搜索', exact: true }).click();
     await page.getByRole('searchbox', { name: '搜索衣物', exact: true }).fill('不匹配');
     await expect(page.getByText('没有符合筛选条件的衣物')).toBeVisible();
-    await page.getByRole('button', { name: '清除筛选', exact: true }).click();
+    await expect(page.getByRole('button', { name: '清除筛选', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: '清空搜索', exact: true }).click();
     await expect(page.locator('.wardrobe-page-active .item-title')).toHaveCount(6);
     await page.getByRole('button', { name: '编辑衣物' + clothes[0].name, exact: true }).click();
     const dialog = page.locator('.record-edit-page');
