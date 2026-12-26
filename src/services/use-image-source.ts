@@ -21,8 +21,14 @@ const active = new Map<string, ImageEntry>();
 const idle = new Map<string, ImageEntry>();
 const maxIdleImages = 32;
 
-function createEntry(id: string): ImageEntry {
-  const entry = { id, users: 0, request: authFileUrl(id), url: '', loaded: false };
+type ImageSchedule = (request: () => Promise<string>) => Promise<string>;
+function createEntry(id: string, schedule?: ImageSchedule): ImageEntry {
+  const request = schedule ? Promise.resolve().then(() => schedule(async () => {
+    // 排队期间可能已换账号、离开列表或重新申请同一附件。
+    if (active.get(id) !== entry) throw new Error('图片请求已取消');
+    return authFileUrl(id);
+  })) : authFileUrl(id);
+  const entry = { id, users: 0, request, url: '', loaded: false };
   entry.request.then(url => {
     if (entry.users) entry.url = url;
     else revoke(url);
@@ -32,8 +38,8 @@ function createEntry(id: string): ImageEntry {
   return entry;
 }
 
-function acquire(id: string) {
-  const entry = active.get(id) || idle.get(id) || createEntry(id);
+function acquire(id: string, schedule?: ImageSchedule) {
+  const entry = active.get(id) || idle.get(id) || createEntry(id, schedule);
   idle.delete(id);
   active.set(id, entry);
   entry.users++;
@@ -64,7 +70,7 @@ watch(() => session.token, () => {
 }, { flush: 'sync' });
 
 /** Shared authenticated-image lifecycle; business aspect ratios and server generation states stay in the caller. */
-export function useImageSource(input: () => { fileId?: string; url?: string }, reset?: () => void) {
+export function useImageSource(input: () => { fileId?: string; url?: string; schedule?: ImageSchedule; coverFiles?: Map<string, string> | null }, reset?: () => void) {
   const source = ref(''), loading = ref(false), failed = ref(false);
   let generation = 0;
   let entry: ImageEntry | undefined;
@@ -77,7 +83,7 @@ export function useImageSource(input: () => { fileId?: string; url?: string }, r
   async function load() {
     const revision = ++generation;
     clear(); failed.value = false; reset?.();
-    const { fileId, url } = input();
+    const { fileId, url, schedule } = input();
     const sharedCover = isSharedCoverPath(url) ? url : undefined;
     const needsAuth = !!(fileId || sharedCover);
     const publicUrl = needsAuth ? '' : publicImageUrl(url);
@@ -85,7 +91,7 @@ export function useImageSource(input: () => { fileId?: string; url?: string }, r
     if (!loading.value) return;
     try {
       if (fileId && !sharedCover && !isSharedCoverPath(fileId)) {
-        const image = acquire(fileId);
+        const image = acquire(fileId, schedule);
         entry = image;
         const resolved = image.url || await image.request;
         if (revision !== generation) return;
@@ -93,17 +99,37 @@ export function useImageSource(input: () => { fileId?: string; url?: string }, r
         loading.value = !image.loaded;
         return;
       }
-      const resolved = needsAuth ? await authFileUrl(fileId, sharedCover) : publicUrl;
+      // #ifdef MP-WEIXIN
+      const file = sharedCover && !fileId && input().coverFiles?.get(sharedCover);
+      if (file) {
+        source.value = file;
+        loading.value = false;
+        return;
+      }
+      // #endif
+      const download = async () => {
+        if (revision !== generation) return '';
+        return authFileUrl(fileId, sharedCover);
+      };
+      const resolved = needsAuth ? await (schedule ? schedule(download) : download()) : publicUrl;
       if (revision !== generation) { revoke(resolved); return; }
       source.value = resolved;
     } catch { if (revision === generation) { loading.value = false; failed.value = true; } }
   }
   function imageLoad() {
     if (entry && source.value) entry.loaded = true;
+    // #ifdef MP-WEIXIN
+    const { coverFiles, fileId, url } = input();
+    if (coverFiles && !fileId && url && isSharedCoverPath(url) && source.value) coverFiles.set(url, source.value);
+    // #endif
     loading.value = false;
   }
   function imageError() {
     if (entry && active.get(entry.id) === entry) active.delete(entry.id);
+    // #ifdef MP-WEIXIN
+    const { coverFiles, url } = input();
+    if (url && coverFiles?.get(url) === source.value) coverFiles.delete(url);
+    // #endif
     loading.value = false;
     failed.value = true;
   }

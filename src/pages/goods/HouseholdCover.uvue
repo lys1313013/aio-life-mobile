@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { scheduleListImage } from '../../services/list-image-queue.ts';
 import { computed } from 'vue';
 import AppIcon from '../../components/AppIcon.uvue';
 import { themeClass } from '../../services/theme.ts';
@@ -7,7 +8,7 @@ import ImagePlaceholder from '../../components/ImagePlaceholder.uvue';
 import { useImageSource } from '../../services/use-image-source.ts';
 const props = defineProps<{ fileId?: string; category?: HouseholdType; placeholder?: boolean }>();
 const visual = computed(() => householdVisual(props.category));
-const { source, loading, failed, load, imageLoad, imageError } = useImageSource(() => ({ fileId: props.fileId }));
+const { source, loading, failed, load, imageLoad, imageError } = useImageSource(() => ({ fileId: props.fileId, schedule: scheduleListImage }));
 </script>
 <template>
   <view class="cover goods-media" :class="[themeClass('goods-media'), { 'goods-media-loaded': source && !loading && !failed }]">

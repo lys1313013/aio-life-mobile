@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import AppIcon from '../../../components/AppIcon.uvue';
 import ImagePlaceholder from '../../../components/ImagePlaceholder.uvue';
+import { scheduleListImage } from '../../../services/list-image-queue.ts';
 import { useImageSource } from '../../../services/use-image-source.ts';
 const props = withDefaults(defineProps<{ fileId?: string; placeholderIcon: string; mode?: 'aspectFill' | 'aspectFit' }>(), { fileId: '', mode: 'aspectFill' });
-const { source, loading, failed, load, imageLoad, imageError } = useImageSource(() => ({ fileId: props.fileId }));
+const { source, loading, failed, load, imageLoad, imageError } = useImageSource(() => ({ fileId: props.fileId, schedule: scheduleListImage }));
 </script>
 <template>
   <view class="record-cover" :aria-busy="loading">

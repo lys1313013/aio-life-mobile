@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { scheduleListImage } from '../../../services/list-image-queue.ts';
 import ImagePlaceholder from '../../../components/ImagePlaceholder.uvue';
 import { useImageSource } from '../../../services/use-image-source.ts';
 import AppIcon from '../../../components/AppIcon.uvue';
 const props = defineProps<{ fileId?: string; state?: string; title: string }>();
 const emit = defineEmits<{ (event: 'retry'): void }>();
-const { source, loading, failed, load, imageLoad, imageError } = useImageSource(() => ({ fileId: props.fileId }));
+const { source, loading, failed, load, imageLoad, imageError } = useImageSource(() => ({ fileId: props.fileId, schedule: scheduleListImage }));
 function retry() { if (props.state === 'FAILED') emit('retry'); else load(); }
 </script>
 <template>

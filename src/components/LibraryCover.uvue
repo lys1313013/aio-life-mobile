@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { scheduleListImage } from '../services/list-image-queue.ts';
+import { inject, ref, watch } from 'vue';
 import readingCover from '../static/reading-cover.jpg';
 import ImagePlaceholder from './ImagePlaceholder.uvue';
 import AppIcon from './AppIcon.uvue';
@@ -10,6 +11,7 @@ const props = withDefaults(defineProps<{
   url: string;
   title: string;
   kind: string;
+  queued?: boolean;
   compact?: boolean;
   tiny?: boolean;
   naturalRatio?: boolean;
@@ -17,8 +19,16 @@ const props = withDefaults(defineProps<{
 }>(), { inLoadRange: true });
 const emit = defineEmits<{ ratio: [value: number] }>();
 const activated = ref(props.inLoadRange);
+// #ifdef MP-WEIXIN
+const coverFiles = props.tiny ? inject<Map<string, string> | null>('ranking-cover-files', null) : null;
+// #endif
 const { source, loading, failed, load, imageLoad: settled, imageError: fail } = useImageSource(
-  () => activated.value ? { fileId: props.fileId, url: props.url || (props.kind === 'read' ? readingCover : '') } : {},
+  () => activated.value ? {
+    // #ifdef MP-WEIXIN
+    coverFiles,
+    // #endif
+    schedule: props.queued ? scheduleListImage : undefined, fileId: props.fileId, url: props.url || (props.kind === 'read' ? readingCover : ''),
+  } : {},
   () => { if (props.naturalRatio) emit('ratio', 2 / 3); },
 );
 watch(() => props.inLoadRange, inRange => {

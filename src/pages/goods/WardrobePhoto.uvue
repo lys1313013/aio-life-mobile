@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { scheduleListImage } from '../../services/list-image-queue.ts';
 import AppIcon from '../../components/AppIcon.uvue';
 import ImagePlaceholder from '../../components/ImagePlaceholder.uvue';
 import { themeClass } from '../../services/theme.ts';
@@ -6,7 +7,7 @@ import { useImageSource } from '../../services/use-image-source.ts';
 
 const props = defineProps<{ fileId?: string; name?: string; placeholder?: boolean; snapshotRatio?: number }>();
 const emit = defineEmits<{ preview: [source: string]; ratio: [ratio: number] }>();
-const { source, loading, failed, load, imageLoad, imageError } = useImageSource(() => ({ fileId: props.fileId }));
+const { source, loading, failed, load, imageLoad, imageError } = useImageSource(() => ({ fileId: props.fileId, schedule: scheduleListImage }));
 function loaded(event: any) {
   imageLoad();
   const { width, height } = event.detail;

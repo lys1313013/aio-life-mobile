@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { scheduleListImage } from '../../services/list-image-queue.ts';
 import type { Frame, Garment, Layout } from './services/wardrobe/outfit/model.ts'
 import { computed, ref } from 'vue'
 import AppIcon from '../../components/AppIcon.uvue'
@@ -8,10 +9,10 @@ import { isDark } from '../../services/theme.ts'
 import { categoryArt } from './services/wardrobe/category-art.ts'
 import { ink, muted, soft } from './services/wardrobe/outfit/palette.ts'
 
-const props = defineProps<{ item: Garment; layout?: Layout; frame?: Frame; compact?: boolean; highlighted?: boolean }>()
+const props = defineProps<{ item: Garment; layout?: Layout; frame?: Frame; compact?: boolean; highlighted?: boolean; queued?: boolean }>()
 const ratio = ref(0)
 const { source, failed, loading, imageLoad, imageError } = useImageSource(
-  () => ({ fileId: props.item.fileId || '' }),
+  () => ({ fileId: props.item.fileId || '', schedule: props.queued ? scheduleListImage : undefined }),
   () => { ratio.value = 0 },
 )
 function loaded(event: any) {

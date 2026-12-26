@@ -55,6 +55,29 @@ test('共享封面交给鉴权入口，公共外链直接交给图片组件', as
   h.close();
 });
 
+test('观影列表共享封面排队时切换内容或离开页面，不下载过期图片', async () => {
+  const waiting = [];
+  const schedule = task => new Promise((resolve, reject) => waiting.push(() => task().then(resolve, reject)));
+  const h = harness({ url: '/creative-works/1/cover', schedule });
+  h.props.url = '/creative-works/2/cover';
+  await tick();
+  assert.equal(waiting.length, 2);
+  await waiting.shift()();
+  assert.equal(h.pending.length, 0);
+  const active = waiting.shift()();
+  assert.equal(h.pending[0].fallback, '/creative-works/2/cover');
+  h.pending[0].resolve('blob:second');
+  await active;
+  await tick();
+  assert.equal(h.source.value, 'blob:second');
+  h.props.url = '/creative-works/3/cover';
+  await tick();
+  h.close();
+  await waiting.shift()();
+  assert.equal(h.pending.length, 1);
+  assert.deepEqual(h.revoked, ['blob:second']);
+});
+
 test('同附件并发只下载一次，列表、编辑和再次进入共享已显示的图片', async () => {
   const h = harness();
   const editor = h.mount(h.props);
@@ -104,4 +127,53 @@ test('缓存只保留最近离开的 32 张图，不淘汰仍在使用的地址'
   assert.equal(new Set(h.revoked).size, 34);
   assert.equal(h.revoked.length, 34);
   h.close();
+});
+
+test('衣橱下载并发最多四个，同图合并，离屏或换账号后排队任务不下载', async () => {
+  const { scheduleListImage: schedule } = await import('../src/services/list-image-queue.ts');
+  const h = harness({ fileId: '0', schedule });
+  const photos = Array.from({ length: 7 }, (_, n) => h.mount({ fileId: String(n + 1), schedule }));
+  const duplicate = h.mount({ fileId: '1', schedule });
+  await tick();
+  assert.deepEqual(h.pending.map(r => r.id), ['0', '1', '2', '3']);
+  photos[3].close();
+  h.pending[0].resolve('blob:0');
+  await tick();
+  assert.equal(h.pending.length, 5);
+  assert.equal(h.pending[4].id, '5');
+  h.pending[1].resolve('blob:1');
+  await tick();
+  assert.equal(duplicate.source.value, 'blob:1');
+  assert.equal(h.pending.length, 6);
+  h.session.token = '';
+  h.pending.slice(2).forEach(r => r.resolve('blob:' + r.id));
+  await tick();
+  assert.equal(h.pending.length, 6);
+  assert.equal(duplicate.source.value, '');
+  h.close();
+  duplicate.close();
+  photos.forEach((p, i) => { if (i !== 3) p.close(); });
+});
+
+test('微信榜单回滑复用本页已显示的临时文件，解码失败或新榜单重新下载', async () => {
+  const url = '/creative-works/20001/ranking-cover';
+  const h = harness({ url, coverFiles: new Map() });
+  h.pending[0].resolve('wxfile://first'); await tick();
+  assert.equal(h.props.coverFiles.size, 0);
+  h.imageLoad();
+  h.close();
+  const back = h.mount(h.props);
+  assert.equal(back.source.value, 'wxfile://first');
+  assert.equal(h.pending.length, 1);
+  back.imageError();
+  assert.equal(h.props.coverFiles.size, 0);
+  back.close();
+  const retry = h.mount(h.props);
+  h.pending[1].resolve('wxfile://new'); await tick();
+  retry.imageLoad();
+  retry.close();
+  const other = h.mount({ url, coverFiles: new Map() });
+  assert.equal(other.source.value, '');
+  assert.equal(h.pending.length, 3);
+  other.close();
 });
