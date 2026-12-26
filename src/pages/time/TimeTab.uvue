@@ -75,11 +75,16 @@ const cardLimit = computed(() => {
   const batch = cardBatch.value
   return (Math.floor(cardTop.value / (batch * spacing.controlMin)) + 2) * batch
 })
+let pageTop = 0
 function scrollTime(event) {
   onTabScroll(event)
-  // 半屏移动一次窗口，避免滚动的每个像素都更新子组件。
+  pageTop = Math.max(0, event.detail.scrollTop)
+  if (viewMode.value === 'card') updateCardWindow()
+}
+function updateCardWindow() {
+  // 时间轴不需要更新卡片，切回卡片时再按当前位置同步半屏窗口。
   const step = Math.max(spacing.controlMin, Math.floor(timelineHeight.value / 2))
-  cardTop.value = Math.floor(Math.max(0, event.detail.scrollTop) / step) * step
+  cardTop.value = Math.floor(pageTop / step) * step
 }
 async function measureTimelineHeight() {
   await nextTick()
@@ -101,6 +106,7 @@ onReady(measureTimelineHeight)
 const revision = ref(0)
 function selectView(value: string) {
   viewMode.value = value
+  if (value === 'card') updateCardWindow()
   try {
     uni.setStorageSync('time-tracker-view-mode', value)
   } catch (_) {

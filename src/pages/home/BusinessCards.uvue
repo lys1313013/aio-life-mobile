@@ -287,15 +287,20 @@ function rowHeight(card) {
 function skeletonRows(card) {
   return card.key === 'member' ? memberVisibleRows : card.key === 'goal' ? 3 : 1
 }
-const memberOffset = ref(0)
+let memberOffset = 0
+const fadeTop = ref(false), fadeBottom = ref(false)
 const memberScrollLimit = computed(() =>
   Math.max(0, (states.member?.rows.length || 0) - memberVisibleRows) * memberRowHeight.value)
-watch(memberScrollLimit, limit => { memberOffset.value = Math.min(limit, memberOffset.value) })
-// 忽略滚动边缘的亚像素舍入和回弹。
-const fadeTop = computed(() => memberScrollLimit.value > 0 && memberOffset.value > spacing.hairline)
-const fadeBottom = computed(() => memberScrollLimit.value - memberOffset.value > spacing.hairline)
+// 只在进出边缘时改变遮罩，忽略亚像素舍入和回弹。
+function updateMemberEdges(top: number) {
+  const limit = memberScrollLimit.value
+  memberOffset = Math.min(limit, Math.max(0, top))
+  fadeTop.value = memberOffset > spacing.hairline
+  fadeBottom.value = limit - memberOffset > spacing.hairline
+}
+watch(memberScrollLimit, () => updateMemberEdges(memberOffset), { immediate: true })
 function onListScroll(key: string, event) {
-  if (key === 'member') memberOffset.value = event.detail.scrollTop
+  if (key === 'member') updateMemberEdges(event.detail.scrollTop)
   else recordOrders[key]?.scrolled(event)
 }
 function listHeight(card) {

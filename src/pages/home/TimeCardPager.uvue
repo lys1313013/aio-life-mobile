@@ -58,8 +58,11 @@ function touchStart(event) {
   startX = event.touches[0]?.clientX || 0
   startY = event.touches[0]?.clientY || 0
 }
-function touchMove(event) {
-  const point = event.touches[0]
+function touchEnd(event) {
+  touching = false
+  guardTap(event.changedTouches?.[0])
+}
+function guardTap(point) {
   if (point && Math.max(Math.abs(point.clientX - startX), Math.abs(point.clientY - startY)) > 8) ignoreUntil = Date.now() + 400
 }
 function cancel() {
@@ -137,7 +140,11 @@ onBeforeUnmount(() => {
     <!-- 原生 swiper 的普通 key 属性不会销毁节点；单项 keyed 列表让微信也真正重建日期窗口。 -->
     <swiper v-for="windowId in windows" :key="windowId" class="time-date-pager" :current="current" :duration="360" easing-function="easeOutCubic"
       :circular="false" :disable-touch="blocked" @change="changed" @animationfinish="animationFinished"
-      @touchstart="touchStart" @touchmove="touchMove" @touchend="touching = false" @touchcancel="cancel">
+      @touchstart="touchStart" @touchend="touchEnd" @touchcancel="cancel"
+      <!-- #ifndef MP-WEIXIN -->
+      @touchmove="guardTap($event.touches[0])"
+      <!-- #endif -->
+      >
       <swiper-item v-for="(date, index) in dates" :key="date">
         <view class="time-date-page" :class="{ 'time-date-active': index === current }" :aria-hidden="index !== current" :data-date="date">
           <TimeCardDay v-if="summaries[date]" :day="summaries[date]" :day-date="date" :today="today" :height="height"
