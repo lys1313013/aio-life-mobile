@@ -517,3 +517,258 @@ test('未命名搭配可保存和复制，具名搭配复制保留副本后缀',
   assert.equal(readLook({ ...row, name: '通勤' }, true).name, '通勤 副本')
   assert.throws(() => readLook({ ...row, items: [{ ...row.items[0], item: null }] }), /搭配明细异常/)
 })
+
+function collectionFixture() {
+  const requests = []
+  const shelf = useCollection({
+    page: params => {
+      const request = { ...deferred(), params }
+      requests.push(request)
+      return request.promise
+    },
+  }, 1)
+  const page = (scene, total = 1) => ({
+    items: scene ? [{ ...outfit(), scene: [scene], name: scene }] : [],
+    scenes: ['A', 'B', 'C'],
+    total,
+  })
+  function checkRows(names, number, total) {
+    assert.deepEqual(shelf.rows.map(row => row.name), names)
+    assert.equal(shelf.page, number)
+    assert.equal(shelf.loaded, number > 0)
+    assert.equal(shelf.total, total)
+    assert.equal(shelf.hasMore, number > 0 && number < total)
+  }
+  return { shelf, requests, page, checkRows }
+}
+
+test('A 切换到 B+C 失败不沿用旧页，重试成功后忽略旧追加和旧单选失败', async () => {
+  const { shelf, requests, page, checkRows } = collectionFixture()
+  shelf.filter({ scene: ['A'] })
+  requests[0].resolve(page('A', 3))
+  await requests[0].promise
+  checkRows(['A'], 1, 3)
+  shelf.more()
+  shelf.filter({ scene: ['B'] })
+  checkRows([], 0, 0)
+  shelf.toggleScene('C')
+  assert.equal(shelf.pending, true)
+  assert.equal(shelf.appending, false)
+  checkRows([], 0, 0)
+  requests[3].reject(Error('组合加载失败'))
+  await assert.rejects(requests[3].promise)
+  checkRows([], 0, 0)
+  assert.equal(shelf.failure, '组合加载失败')
+  assert.equal(shelf.pending, false)
+  assert.equal(shelf.appendFailure, false)
+  shelf.more()
+  shelf.retry()
+  shelf.retry()
+  assert.equal(requests.length, 5)
+  assert.deepEqual(requests[4].params, { page: 1, pageSize: 1, scene: ['B', 'C'] })
+  assert.equal(shelf.failure, '')
+  requests[1].resolve(page('A', 3))
+  await requests[1].promise
+  checkRows([], 0, 0)
+  assert.equal(shelf.pending, true)
+  requests[4].resolve(page('B', 2))
+  await requests[4].promise
+  requests[2].reject(Error('单选失败'))
+  await assert.rejects(requests[2].promise)
+  checkRows(['B'], 1, 2)
+  assert.equal(shelf.failure, '')
+  assert.equal(shelf.sceneRows('B'), undefined)
+  shelf.filter({ scene: ['A'] })
+  checkRows(['A'], 1, 3)
+  requests[5].reject(Error('更新失败'))
+  await assert.rejects(requests[5].promise)
+  checkRows(['A'], 1, 3)
+  assert.equal(shelf.failure, '更新失败')
+})
+
+test('同条件刷新与追加失败保留结果，追加只重试原页，末页停止', async () => {
+  const { shelf, requests, page, checkRows } = collectionFixture()
+  shelf.filter({ scene: ['C', 'B'], season: ['春', '夏'] })
+  requests[0].resolve(page('B', 2))
+  await requests[0].promise
+  shelf.filter({ scene: ['B', 'C'], season: ['夏', '春'] })
+  checkRows(['B'], 1, 2)
+  requests[1].reject(Error('刷新失败'))
+  await assert.rejects(requests[1].promise)
+  checkRows(['B'], 1, 2)
+  shelf.retry()
+  requests[2].resolve(page('B', 2))
+  await requests[2].promise
+  shelf.more()
+  shelf.more()
+  assert.equal(shelf.appending, true)
+  requests[3].reject(Error('追加失败'))
+  await assert.rejects(requests[3].promise)
+  checkRows(['B'], 1, 2)
+  assert.equal(shelf.appendFailure, true)
+  shelf.more()
+  shelf.retry()
+  requests[4].resolve({ items: [{ ...outfit('900719925474099399'), name: 'C', scene: ['C'] }], total: 2, scenes: null })
+  await requests[4].promise
+  checkRows(['B', 'C'], 2, 2)
+  shelf.more()
+  const refresh = shelf.refresh()
+  requests[5].resolve(page('B', 2))
+  await requests[5].promise
+  requests[6].reject(Error('恢复第二页失败'))
+  await refresh
+  checkRows(['B', 'C'], 2, 2)
+  assert.equal(shelf.appendFailure, false)
+  assert.equal(shelf.failure, '恢复第二页失败')
+  assert.deepEqual(requests.map(r => r.params.page), [1, 1, 1, 2, 2, 1, 2])
+})
+
+test('空结果也属于完整条件，搜索防抖、排序、关联衣物和清理均隔离旧请求', async () => {
+  const { shelf, requests, page, checkRows } = collectionFixture()
+  shelf.filter({ scene: ['A'] })
+  requests[0].resolve(page(null, 0))
+  await requests[0].promise
+  checkRows([], 1, 0)
+  shelf.filter({ keyword: '新条件' }, true)
+  checkRows([], 0, 0)
+  shelf.filter({ keyword: '', sort: 'RATING_DESC' })
+  checkRows([], 0, 0)
+  shelf.filter({ sort: undefined, season: ['夏'] })
+  checkRows([], 0, 0)
+  shelf.filter({ season: [], itemId: key })
+  checkRows([], 0, 0)
+  shelf.filter({ itemId: undefined })
+  checkRows([], 1, 0)
+  shelf.clear()
+  for (const request of requests.slice(1)) request.resolve(page('A'))
+  await Promise.all(requests.map(request => request.promise))
+  checkRows([], 0, 0)
+  assert.deepEqual(shelf.scenes, [])
+  assert.equal(shelf.pending, false)
+})
+
+test('编辑移出组合后立即剔除，切换再失败也不恢复旧记录，重试仍用当前筛选', async () => {
+  const { shelf, requests, page, checkRows } = collectionFixture()
+  const scene = ['A', 'B']
+  shelf.filter({ scene })
+  requests[0].resolve(page('A'))
+  await requests[0].promise
+  shelf.saved({ ...page('C').items[0], version: 2 })
+  checkRows([], 1, 0)
+  requests[1].reject(Error('保存后刷新失败'))
+  await assert.rejects(requests[1].promise)
+  checkRows([], 1, 0)
+  assert.equal(shelf.failure, '保存后刷新失败')
+  shelf.filter({ scene: ['B'] })
+  requests[2].resolve(page(null, 0))
+  await requests[2].promise
+  shelf.filter({ scene })
+  requests[3].reject(Error('切回失败'))
+  await assert.rejects(requests[3].promise)
+  checkRows([], 1, 0)
+  shelf.retry()
+  assert.deepEqual(requests[4].params, { page: 1, pageSize: 1, scene })
+  requests[4].resolve(page('B'))
+  await requests[4].promise
+  checkRows(['B'], 1, 1)
+  assert.equal(shelf.failure, '')
+})
+
+test('保存后场景、季节各自任一匹配，同时满足关联衣物和关键词才保留，其他行不受影响', async () => {
+  const item = { ...rows[0], name: '外套', brand: 'ABC', color: '深灰', categoryId: '403', categoryName: '手表' }
+  const saved = {
+    ...outfit(), version: 2, name: '春游', scene: ['旅行', '夜跑'], season: ['秋', '冬'],
+    items: [{ ...outfit().items[0], item }],
+  }
+  const filters = { scene: ['通勤', '旅行'], season: ['春', '秋'], itemId: item.id, sort: 'RATING_DESC' }
+  for (const [keyword, change, keep] of [
+    ['春游', {}, true], ['跑', {}, true], ['外套', {}, true], ['  abC ', {}, true],
+    ['灰', {}, true], ['手表', {}, true], ['配饰', {}, true],
+    ['旧名', { remark: '旧名' }, false], ['通勤', {}, false],
+    ['配饰', { items: [{ ...saved.items[0], item: { ...item, categoryId: '5', categoryName: '外套' } }] }, false],
+    ['ABC', { season: ['夏'] }, false], ['灰', { scene: null }, false],
+    ['春游', { items: [{ ...saved.items[0], item: rows[1] }] }, false],
+  ]) {
+    const old = { ...saved, version: 1, name: '旧名春游', scene: ['通勤', '旅行', '夜跑'] }
+    const other = { ...old, id: '900719925474099399', name: keyword.trim() }
+    const refresh = deferred()
+    let reads = 0
+    const shelf = useCollection({
+      page: () => ++reads === 1
+        ? Promise.resolve({ items: [old, other], total: 2, scenes: old.scene })
+        : refresh.promise,
+    })
+    Object.assign(shelf.filters, filters, { keyword })
+    await shelf.load()
+    shelf.saved({ ...saved, ...change }, { categories })
+    refresh.reject(Error('更新失败'))
+    await assert.rejects(refresh.promise)
+    assert.equal(shelf.failure, '更新失败')
+    assert.equal(shelf.total, keep ? 2 : 1, keyword)
+    assert.deepEqual(shelf.rows.map(row => [row.id, row.version]),
+      keep ? [[key, 2], [other.id, 1]] : [[other.id, 1]], keyword)
+  }
+})
+
+test('编辑移出与删除均从第一页补齐，恢复第二页失败不丢有效行，不跳过前移的记录', async () => {
+  for (const action of ['编辑', '删除']) {
+    const records = ['1', '2', '3', '4', '5'].map(id => ({ ...outfit(id), name: id }))
+    const calls = []
+    let fail = false
+    const shelf = useCollection({
+      page: async ({ page, pageSize }) => {
+        calls.push(page)
+        if (fail && page === 2) throw Error('第二页失败')
+        return {
+          items: records.slice((page - 1) * pageSize, page * pageSize),
+          total: records.length, scenes: page === 1 ? ['聚会'] : null,
+        }
+      },
+      remove: async () => {},
+    }, 2)
+    shelf.filters.scene = ['聚会']
+    await shelf.load()
+    await shelf.load(2)
+    const first = shelf.rows[0]
+    const removed = records.shift()
+    fail = true
+    if (action === '删除') await shelf.remove(first)
+    else shelf.saved({ ...removed, version: 2, scene: ['夜跑'] })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(shelf.failure, '第二页失败')
+    assert.equal(shelf.total, 4)
+    assert.equal(shelf.page, 2)
+    assert.deepEqual(shelf.rows.map(row => row.id), ['2', '3', '4'])
+    shelf.more()
+    fail = false
+    shelf.retry()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(shelf.rows.map(row => row.id), ['2', '3', '4', '5'])
+    assert.equal(shelf.failure, '')
+    assert.equal(shelf.hasMore, false)
+    assert.deepEqual(calls, [1, 2, 1, 2, 1, 2])
+  }
+})
+
+test('编辑移出唯一已加载项后有后页待补，失败时不显示假空态，旧追加不能填入缺口', async () => {
+  const { shelf, requests, page, checkRows } = collectionFixture()
+  shelf.filter({ scene: ['A'] })
+  requests[0].resolve(page('A', 2))
+  await requests[0].promise
+  shelf.more()
+  shelf.saved({ ...page('C').items[0], version: 2 })
+  requests[2].reject(Error('补页失败'))
+  await assert.rejects(requests[2].promise)
+  requests[1].resolve(page('A', 2))
+  await requests[1].promise
+  assert.equal(shelf.total, 1)
+  assert.deepEqual(shelf.rows, [])
+  assert.equal(shelf.loaded, false)
+  assert.equal(shelf.failure, '补页失败')
+  assert.equal(shelf.appendFailure, false)
+  shelf.retry()
+  assert.equal(requests[3].params.page, 1)
+  requests[3].resolve({ ...page('A'), items: [{ ...outfit('900719925474099399'), scene: ['A'], name: '前移' }] })
+  await requests[3].promise
+  checkRows(['前移'], 1, 1)
+})

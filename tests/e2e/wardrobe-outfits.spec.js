@@ -414,7 +414,17 @@ test('搭配从衣橱进入，两种排版、场景、失败重试、编辑和�
     await expect(button(dialog, label)).toHaveAttribute('aria-pressed', 'true')
     await button(dialog, label).click()
   }
+  const listKey = 'GET /api/wardrobe/outfits'
+  const readList = state.handlers[listKey]
+  state.handlers[listKey] = fail('保存后刷新失败')
   await button(dialog, '保存搭配').click()
+  const active = page.locator('.outfit-shelf .category-pager-active')
+  const retry = button(active, '重试')
+  await expect(retry).toBeVisible()
+  await expect(active.locator('.look-title')).toHaveCount(0)
+  await expect(button(scenes, '通勤')).toHaveAttribute('aria-pressed', 'true')
+  state.handlers[listKey] = readList
+  await retry.click()
   await expect(button(page, '打开搭配珍珠通勤')).toBeVisible()
   expect(state.writes.at(-1)).toEqual({ version: 1, scene: [], rating: 0 })
   await expect(card.getByRole('img', { name: /喜爱度/ })).toHaveCount(0)
@@ -987,5 +997,70 @@ test('搭配横滑多场景只保留相邻网格，回滑恢复滚动位置', as
   await expect(titles.last()).toHaveText('模拟组合76')
   await expect(titles.last()).toBeInViewport()
   expect((await stableBox(titles.last())).y).toBeCloseTo(y, 0)
+  expect(state.errors).toEqual([])
+})
+
+test('切换搭配场景失败只重试当前组合，单选不沿用组合预览，返回已加载场景不闪空', async ({ page, apiMock }) => {
+  const state = await setup(page, apiMock)
+  state.looks = [
+    { ...seed(), scene: ['聚会'] },
+    { ...seed(), id: copyId, name: '工作日', scene: ['通勤'] },
+    { ...seed(), id: '900719925474099377', name: '运动装', scene: ['夜跑'] },
+  ]
+  const key = 'GET /api/wardrobe/outfits'
+  const read = state.handlers[key]
+  const scenes = page.getByRole('group', { name: '场景筛选' })
+  const active = page.locator('.outfit-shelf .category-pager-active')
+  const titles = active.locator('.look-title')
+  const retry = button(active, '重试')
+  await button(page, '搭配').click()
+  await button(scenes, '聚会').click()
+  await expect(titles).toHaveText(['周末'])
+
+  // 阻塞旧组合和目标组合，确认首次失败与重试都不会展示上一次结果。
+  let releaseOld, releaseTarget
+  const old = new Promise(resolve => { releaseOld = resolve })
+  const target = new Promise(resolve => { releaseTarget = resolve })
+  state.handlers[key] = async req => {
+    const result = read(req)
+    const selected = new URL(req.url()).searchParams.getAll('scene')
+    if (selected.includes('聚会')) {
+      await old
+      return result
+    }
+    await target
+    return fail('读取场景失败')
+  }
+  try {
+    for (const label of ['通勤', '夜跑', '聚会']) await button(scenes, label).click()
+    await expect.poll(() => state.queries.at(-1).getAll('scene')).toEqual(['通勤', '夜跑'])
+    await expect(active.locator('.look-skeleton').first()).toBeVisible()
+    await expect(titles).toHaveCount(0)
+    releaseTarget()
+    await expect(active.getByRole('alert')).toContainText('读取场景失败')
+    await expect(titles).toHaveCount(0)
+    state.handlers[key] = read
+    await retry.click()
+    await expect(titles).toHaveText(['工作日', '运动装'])
+    expect(state.queries.at(-1).getAll('scene')).toEqual(['通勤', '夜跑'])
+    expect(state.queries.at(-1).get('page')).toBe('1')
+  } finally {
+    releaseOld()
+    releaseTarget()
+  }
+  state.handlers[key] = fail('单选读取失败')
+  await button(scenes, '夜跑').click()
+  await expect(active.getByRole('alert')).toContainText('单选读取失败')
+  await expect(titles).toHaveCount(0)
+  state.handlers[key] = read
+  await retry.click()
+  await expect(titles).toHaveText(['工作日'])
+  expect(state.queries.at(-1).getAll('scene')).toEqual(['通勤'])
+
+  state.handlers[key] = fail('更新失败')
+  await button(scenes, '全部').click()
+  await expect(retry).toBeVisible()
+  await expect(titles).toHaveText(['周末', '工作日', '运动装'])
+  await expect(active.locator('.look-skeleton')).toHaveCount(0)
   expect(state.errors).toEqual([])
 })

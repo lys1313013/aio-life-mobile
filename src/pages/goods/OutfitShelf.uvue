@@ -2,7 +2,7 @@
 import type { Collection } from './services/wardrobe/outfit/collection.ts'
 import type { Look } from './services/wardrobe/outfit/model.ts'
 import type { RowMenuTarget } from '../../services/row-action-menu.ts'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import CategoryTabs from '../../components/CategoryTabs.uvue'
 import CategoryPager from '../../components/CategoryPager.uvue'
 import PageState from '../../components/PageState.uvue'
@@ -32,32 +32,19 @@ const tabs=computed(()=>['',...props.shelf.scenes].map(scene=>({
 const anchor=computed(()=>Math.max(0,tabs.value.findIndex(t=>t.scene===(selected.value.at(-1) || ''))))
 const current=computed(()=>multiple.value ? 0 : anchor.value)
 const grid=useWardrobeWindow(current,columns,width,true)
-const seen=shallowRef(new Map<string,Look[]>())
-const loadedScene=ref<string | undefined>(multiple.value ? undefined : selected.value[0] || '')
-watch(()=>props.shelf.rows,rows=>{
-  if (props.shelf.failure) return
-  // 组合结果只展示在独立页，不写入任何单场景缓存。
-  loadedScene.value=multiple.value ? undefined : selected.value[0] || ''
-  if (loadedScene.value===undefined) return
-  const cache=new Map(seen.value)
-  cache.set(loadedScene.value,rows)
-  seen.value=cache
-})
-// 只在非场景条件变化时丢弃各场景缓存，切换场景也会替换整个 filters 对象。
-watch([()=>props.shelf.filters.keyword,()=>props.shelf.filters.sort,()=>props.shelf.filters.season],()=>{
-  grid.clear()
-  seen.value=new Map()
-})
+watch([()=>props.shelf.filters.keyword,()=>props.shelf.filters.sort,()=>props.shelf.filters.season],grid.clear)
 const panes=computed(()=>{
   if (multiple.value) return [{
-    ...grid.grid('outfit-combined',0,props.shelf.rows),id:'outfit-combined',slotName:'outfit-combined',active:true,loaded:!!props.shelf.page,rows:props.shelf.rows,
+    ...grid.grid('outfit-combined',0,props.shelf.rows),id:'outfit-combined',slotName:'outfit-combined',active:true,loaded:props.shelf.loaded,rows:props.shelf.rows,
   }]
   return tabs.value.map((t,i)=>{
-    const rows=loadedScene.value===t.scene ? props.shelf.rows : seen.value.get(t.scene)
-    const items=rows || (grid.mounted(i) ? props.shelf.rows.filter(p=>!t.scene || p.scene.includes(t.scene)) : [])
+    const active=i===current.value
+    // 相邻页可以预览，当前页只展示该筛选条件已成功加载的结果。
+    const rows=active ? props.shelf.rows : props.shelf.sceneRows(t.scene)
+    const items=rows ?? (grid.mounted(i) ? props.shelf.rows.filter(p=>!t.scene || p.scene.includes(t.scene)) : [])
     return {
-      ...grid.grid(t.id,i,items),...t,active:i===current.value,slotName:t.id,
-      loaded:!!rows && !!props.shelf.page,
+      ...grid.grid(t.id,i,items),...t,active,slotName:t.id,
+      loaded:active ? props.shelf.loaded : !!rows,
       rows:items,
     }
   })
@@ -78,10 +65,10 @@ function more(index:number) {
 async function refresh() {
   if (refreshing.value) return
   refreshing.value=true
-  seen.value=new Map()
+  props.shelf.invalidate()
   try { await props.shelf.load() } finally { refreshing.value=false }
 }
-defineExpose({waitForSwipe:()=>pager.value?.waitForSwipe(),measure:()=>pager.value?.measure(),invalidate:()=>{seen.value=new Map()}})
+defineExpose({waitForSwipe:()=>pager.value?.waitForSwipe(),measure:()=>pager.value?.measure(),invalidate:props.shelf.invalidate})
 </script>
 <template>
   <view class="outfit-shelf ui-page-body" @click="emit('dismiss')">
@@ -98,18 +85,18 @@ defineExpose({waitForSwipe:()=>pager.value?.waitForSwipe(),measure:()=>pager.val
       <!-- #ifndef MP-WEIXIN -->
       <template #default="{ item: pane }">
       <!-- #endif -->
-        <PageState v-if="pane.mounted" :loading="pane.active && shelf.pending && !pane.loaded" :has-content="pane.loaded || pane.rows.length>0"
-          :error="pane.active && !pane.loaded ? shelf.failure : ''" @retry="shelf.retry">
+        <PageState v-if="pane.mounted" :loading="pane.active && shelf.pending && !pane.loaded" :retain-content="pane.loaded || pane.rows.length>0" :has-content="pane.loaded || pane.rows.length>0"
+          :error="pane.active && !shelf.appendFailure ? shelf.failure : ''" @retry="shelf.retry">
           <template #loading><OutfitGrid placeholder :rows="[]" :removing="[]" /></template>
           <view v-if="pane.rows.length" class="outfit-blocks ui-gap-md" :style="{ minHeight: pane.totalHeight + 'px', paddingTop: pane.before+'px', paddingBottom: pane.after+'px' }">
             <WardrobeBlock v-for="block in pane.blocks" :key="block.start" :rows="block.rows" @height="grid.measure(pane.id,block.start,$event,block.rows.length)">
               <OutfitGrid :rows="block.rows" :removing="shelf.removing" :action-id="pane.active ? actionId : ''"
-                :appending="pane.active && pane.loaded && shelf.pending && shelf.hasMore && !refreshing && block.start+block.rows.length===pane.rows.length"
+                :appending="pane.active && shelf.appending && block.start+block.rows.length===pane.rows.length"
                 @open="emit('open',$event)" @more="emit('more',$event)" />
             </WardrobeBlock>
           </view>
           <text v-else-if="pane.loaded || (!shelf.pending && !shelf.failure)" class="outfit-empty">暂无搭配</text>
-          <LoadMore v-if="pane.active && pane.loaded && shelf.failure" :error="shelf.failure" @load="shelf.retry" />
+          <LoadMore v-if="pane.active && shelf.appendFailure" :error="shelf.failure" @load="shelf.retry" />
         </PageState>
       <!-- #ifndef MP-WEIXIN -->
       </template>
