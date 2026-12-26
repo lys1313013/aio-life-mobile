@@ -403,7 +403,8 @@ test('衣橱先按全量价格排序，触底失败只重试原页，末页停�
   });
   await page.goto('/#/pages/goods/wardrobe');
   const titles = page.locator('.wardrobe-page-active .item-title');
-  await expect(titles).toHaveCount(30);
+  await expect(titles.first()).toHaveText('衣物1');
+  expect(await titles.count()).toBeLessThan(30);
   await page.getByRole('button', { name: '筛选', exact: true }).click();
   await page.getByRole('button', { name: '按价格排序' }).click();
   await page.getByRole('button', { name: '确定', exact: true }).click();
@@ -416,15 +417,28 @@ test('衣橱先按全量价格排序，触底失败只重试原页，末页停�
   try {
     await expect(active.locator('.item-skeleton')).toHaveCount(2);
     await expect(active.locator('.loading-track')).toHaveCount(0);
-    await expect(titles).toHaveCount(30);
+    await expect(titles.last()).toHaveText('衣物3');
   } finally { release(); }
   await expect(page.getByText('模拟续页失败')).toBeVisible();
-  await expect(titles).toHaveCount(30);
+  await expect(titles.last()).toHaveText('衣物3');
   await page.getByRole('button', { name: '重试加载' }).click();
-  await expect(titles).toHaveText(items.map(item => item.name).reverse());
+  await expect(titles.last()).toHaveText('衣物1');
   await page.mouse.move(180, 460);
   await page.mouse.wheel(0, 10000);
   await expect(titles.last()).toBeInViewport();
+  // 回收屏外卡片后，从末页滚回第一行，逐段验证完整排序，包含失败恢复后追加的两件。
+  const expected = items.map(item => item.name).reverse();
+  const seen = new Set();
+  for (let step = 0; step < items.length; step++) {
+    const names = await titles.allTextContents();
+    const start = expected.indexOf(names[0]);
+    expect(names).toEqual(expected.slice(start, start + names.length));
+    names.forEach(name => seen.add(name));
+    if (!start) break;
+    await page.mouse.wheel(0, -540);
+    await expect(titles.first()).not.toHaveText(names[0]);
+  }
+  expect(seen.size).toBe(expected.length);
   expect(reads).toEqual([
     [null, '1', '30'], ['PRICE_DESC', '1', '30'], ['PRICE_DESC', '2', '30'], ['PRICE_DESC', '2', '30'],
   ]);
@@ -448,7 +462,8 @@ test('衣物类型包含后页分类，横滑切换时保留各页列表和滚�
   const types = page.getByRole('group', { name: '衣物类型筛选' });
   const titles = page.locator('.wardrobe-page-active .item-title');
   const summary = page.locator('.summary-value');
-  await expect(titles).toHaveCount(30);
+  await expect(titles.first()).toHaveText('衬衫1');
+  expect(await titles.count()).toBeLessThan(30);
   await expect(types.getByRole('button')).toHaveText(['全部', '衬衫', '羽绒服']);
   await types.getByRole('button', { name: '羽绒服' }).click();
   await expect(titles).toHaveText(['短羽绒服']);
@@ -465,13 +480,14 @@ test('衣物类型包含后页分类，横滑切换时保留各页列表和滚�
   await expect(summary).toHaveText(['¥ 310', '31']);
   await expect(titles.first()).toBeInViewport({ ratio: 1 });
   await page.mouse.wheel(0, 10000);
-  await expect(titles).toHaveCount(31);
+  await expect(titles.last()).toHaveText('衬衫31');
   await page.mouse.wheel(0, 10000);
   await expect(titles.last()).toBeInViewport();
   await types.getByRole('button', { name: '全部' }).click();
-  await expect(titles).toHaveCount(30);
+  await expect(titles.first()).toHaveText('衬衫1');
   await expect(titles.first()).toBeInViewport({ ratio: 1 });
   await types.getByRole('button', { name: '衬衫' }).click();
+  await expect(titles.last()).toHaveText('衬衫31');
   await expect(titles.last()).toBeInViewport();
   expect(reads).toEqual([[null, '1'], [childId, '1'], ['101', '1'], ['101', '2']]);
 });
@@ -1202,4 +1218,44 @@ test('无衣物分类时显示「无」且不显示搜索', async ({ page, apiMo
   await option('关闭').click();
   await expect(dialog).toHaveCount(0);
   await expect(trigger).toHaveText('无');
+});
+
+test('衣橱远端分类释放后回滑恢复原衣物与滚动位置', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const categories = groups[0].children.slice(0, 5);
+  const rows = Array.from({ length: 150 }, (_, i) => ({
+    id: String(i + 1), name: '模拟衣物' + i, categoryId: categories[i % 5].id, purchasePrice: 10, season: ['夏'],
+  }));
+  const queries = [];
+  await prepare(page, apiMock, groups, {
+    'GET /api/wardrobe/items': request => {
+      queries.push(new URL(request.url()).searchParams.get('categoryId'));
+      return ok(wardrobePage(rows, request));
+    },
+  });
+  await page.goto('/#/pages/goods/wardrobe');
+  const titles = page.locator('.wardrobe-page-active .item-title');
+  const scrolls = page.locator('.wardrobe-pager .category-pager-scroll');
+  const tabs = page.getByRole('group', { name: '衣物类型筛选' });
+  await expect(titles.first()).toHaveText('模拟衣物0');
+  await expect(scrolls).toHaveCount(2);
+  await tabs.getByRole('button', { name: categories[0].name, exact: true }).click();
+  await expect(page.locator('.summary-value').last()).toHaveText('30');
+  await expect(titles.first()).toBeInViewport({ ratio: 1 });
+  await stableBox(titles.first());
+  await page.mouse.move(190, 490);
+  await page.mouse.wheel(0, 10000);
+  await expect(titles.last()).toHaveText('模拟衣物145');
+  await expect(titles.last()).toBeInViewport();
+  const y = (await stableBox(titles.last())).y;
+  await tabs.getByRole('button', { name: categories[4].name, exact: true }).click();
+  await expect(titles.first()).toHaveText('模拟衣物4');
+  await expect(scrolls).toHaveCount(2);
+  await expect(page.getByText('模拟衣物145', { exact: true })).toHaveCount(0);
+  await tabs.getByRole('button', { name: categories[0].name, exact: true }).click();
+  await expect(scrolls).toHaveCount(3);
+  await expect(titles.last()).toHaveText('模拟衣物145');
+  await expect(titles.last()).toBeInViewport();
+  expect((await stableBox(titles.last())).y).toBeCloseTo(y, 0);
+  expect(queries).toEqual([null, categories[0].id, categories[4].id]);
 });

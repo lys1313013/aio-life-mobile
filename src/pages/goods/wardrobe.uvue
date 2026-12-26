@@ -24,7 +24,8 @@ import { fitPhoto, type PhotoTransfer } from './services/wardrobe/photo-geometry
 import { computed, nextTick, ref, onUnmounted, watch } from 'vue';
 import { onShow, onHide, onBackPress } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
-import PagerRows from '../../components/PagerRows.uvue';
+import WardrobeBlock from './WardrobeBlock.uvue';
+import { useWardrobeWindow } from './services/wardrobe/grid-window.ts';
 import CategoryPager from '../../components/CategoryPager.uvue';
 import { categoryPath } from './services/wardrobe/category-path.ts';
 import CategoryTabs from '../../components/CategoryTabs.uvue';
@@ -44,11 +45,19 @@ import { useGoodsGrid } from './services/goods-grid.ts';
 import { session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
 const searchOpen = ref(false);
-const { columns, placeholderCount, needsFloatingActionInset } = useGoodsGrid();
+const { columns, width, placeholderCount, needsFloatingActionInset } = useGoodsGrid();
 const { preview, viewer, liftedPhoto, openPhoto, clearPreview, backFromPhoto, locatePhoto } = usePhotoPreview();
 const outfits = ref(false);
-const shelf = useCollection(outfitApi);
 const shelfView = ref(null);
+const shelf = useCollection({
+  ...outfitApi,
+  async page(params) {
+    const result = await outfitApi.page(params);
+    const swipe = shelfView.value?.waitForSwipe();
+    if (swipe) await swipe;
+    return result;
+  },
+});
 const actions = ref<RowMenuTarget<Look> | null>(null);
 const outfitActions = [
   { key: 'edit', label: '编辑', icon: 'aio:edit-square' },
@@ -138,6 +147,7 @@ const typeTabs = computed(() => {
 });
 const pager = ref(null);
 const activePage = computed(() => Math.max(0, typeTabs.value.findIndex(type => type.id === category.value)));
+const grid = useWardrobeWindow(activePage, columns, width);
 function pageChanged(index: number) {
   const type = typeTabs.value[index];
   if (type && type.id !== category.value) category.value = type.id;
@@ -164,10 +174,11 @@ const previewGroups = computed(() => {
   return previews;
 });
 const wardrobePages = computed(() => {
-  return typeTabs.value.map(type => {
+  return typeTabs.value.map((type, index) => {
     const state = pages.value[type.id];
     const items = state?.page ? state.items : previewGroups.value.get(type.id) || [];
     return {
+      ...grid.grid(type.id, index, items, outfits.value),
       id: type.id, state, items, active: type.id === category.value,
       // #ifdef MP-WEIXIN
       // 已用分类增删时页号会变，微信的滑块和卡片插槽共用不随页号变化的名字。
@@ -176,6 +187,7 @@ const wardrobePages = computed(() => {
     };
   });
 });
+const pagerItems = computed(() => grid.pagerItems(wardrobePages.value))
 const floatingInsets = computed(() => wardrobePages.value.map(page =>
   needsFloatingActionInset(!page.state?.page && !page.items.length ? placeholderCount.value : page.items.length)));
 let alive = true, visible = true, sequence = 0;
@@ -195,6 +207,7 @@ function clearPrivate() {
   outfitWrites = 0;
   outfits.value = false;
   actions.value = null;
+  grid.clear();
   photoRatios.clear();
   transferring.value = null;
   editRevision++;
@@ -314,7 +327,7 @@ function refresh() {
 watch([queryKey, filterKey, keyword], ([key, filters, word], [previousKey, previousFilters, previousWord]) => {
   if (!visible || !session.token || key === previousKey) return;
   stopLoading();
-  if (filters !== previousFilters) pages.value = {};
+  if (filters !== previousFilters) { grid.clear(); pages.value = {}; }
   if (activeState.value?.page && !activeState.value.stale) return;
   if (word.trim() && word !== previousWord) {
     loading.value = true;
@@ -362,7 +375,7 @@ async function edit(row = null) {
 }
 </script>
 <template>
-  <MobilePage scroll-locked refresh-disabled>
+  <MobilePage paged>
     <template #header>
       <PageSearch v-model="searchText" v-model:open="searchOpen" title="衣橱" hide-title-on-overflow :label="outfits?'搜索搭配、场景或衣物':'搜索衣物'" back
         :content-min-width="spacing.controlMin" :actions-min-width="spacing.controlMin*3+spacing.inline*2" @layout="measureView" @back="uni.navigateBack()">
@@ -397,8 +410,9 @@ async function edit(row = null) {
       </view>
       <CategoryTabs class="wardrobe-type-scroll ui-section" center-active :items="typeTabs" :current="activePage"
         variant="underline" label="衣物类型筛选" id-prefix="wardrobe-type" item-class="wardrobe-type-tab" @change="pageChanged" />
-      <CategoryPager ref="pager" :key="filterKey" class="wardrobe-pager" track-swipe-end :disabled="outfits || !!preview || filtersOpen"
-        :items="wardrobePages" :current="activePage" :refreshing="refreshing" :reserve-for-floating-action="floatingInsets"
+      <CategoryPager ref="pager" :key="filterKey" class="wardrobe-pager" windowed native-swipe track-swipe-end
+        @gridscroll="grid.scroll" @settled="grid.settled" @viewport="grid.resize" :disabled="outfits || !!preview || filtersOpen"
+        :items="pagerItems" :current="activePage" :refreshing="refreshing" :reserve-for-floating-action="floatingInsets"
         :layout-key="searchOpen" tabs-selector=".wardrobe-type-scroll" @change="pageChanged" @refresh="refresh" @reachbottom="loadMore">
         <!-- #ifdef MP-WEIXIN -->
         <!-- 微信按下标回填内层作用域插槽。目录增删时仅重建移位的内容，滑块仍以分类 ID 定位。 -->
@@ -407,7 +421,7 @@ async function edit(row = null) {
         <!-- #ifndef MP-WEIXIN -->
         <template #default="{ item: pane, index }">
         <!-- #endif -->
-          <view class="wardrobe-content" :class="{ 'wardrobe-page-active': pane.active }">
+          <view v-if="pane.mounted" class="wardrobe-content" :class="{ 'wardrobe-page-active': pane.active }">
             <PageState :loading="pane.active && loading" :has-content="!!pane.state?.page || (loading && !!pane.items.length)"
               :error="pane.state?.error" @retry="load()">
               <template #loading>
@@ -425,10 +439,11 @@ async function edit(row = null) {
                 <text class="muted" :class="themeClass('secondary-text')">没有符合筛选条件的衣物</text>
                 <MobileButton label="清除筛选" variant="ghost" @click="keyword = ''; category = ''; selectedSeasons = []; sort = null" />
               </view>
-              <PagerRows v-if="pane.items.length" :items="pane.items" :batch-size="8">
-                <template #default="{ rows }">
+              <view v-if="pane.items.length" class="wardrobe-blocks ui-gap-md" :style="{ minHeight: pane.totalHeight + 'px', paddingTop: pane.before + 'px', paddingBottom: pane.after + 'px' }">
+                <WardrobeBlock v-for="block in pane.blocks" :key="block.start" :rows="block.rows"
+                  @height="grid.measure(pane.id, block.start, $event, block.rows.length)">
                   <view class="item-grid ui-gap-md">
-                    <view v-for="row in rows" :key="row.id" class="item-card ui-pad-card ui-gap-sm" :class="themeClass('item-card')">
+                    <view v-for="row in block.rows" :key="row.id" class="item-card ui-pad-card ui-gap-sm" :class="themeClass('item-card')">
                       <view :id="photoId(pane.id, row.id)" :class="{ 'photo-lifted': liftedPhoto === photoId(pane.id, row.id) }">
                         <WardrobePhoto :file-id="row.fileId" :name="row.name" :snapshot-ratio="transferring?.originId === photoId(pane.id, row.id) ? transferring.ratio : 0"
                           @ratio="photoRatios.set(row.fileId, $event)" @preview="openPhoto($event, row.name, photoId(pane.id, row.id))" />
@@ -448,14 +463,14 @@ async function edit(row = null) {
                         </view>
                       </button>
                     </view>
-                    <template v-if="pane.active && loadingMore">
+                    <template v-if="pane.active && loadingMore && block.start + block.rows.length === pane.items.length">
                       <view v-for="n in columns" :key="'more-' + n" class="item-card ui-pad-card" :class="themeClass('item-card')">
                         <WardrobeItemSkeleton />
                       </view>
                     </template>
                   </view>
-                </template>
-              </PagerRows>
+                </WardrobeBlock>
+              </view>
               <LoadMore v-if="pane.state?.moreError" :has-more="!!pane.state?.hasMore" :error="pane.state?.moreError" @load="loadMore(index, true)" />
             </PageState>
           </view>
@@ -603,4 +618,8 @@ async function edit(row = null) {
 
 .secondary-text-dark { color: $text-secondary-dark; }
 
+.wardrobe-blocks { box-sizing: border-box; }
+/* #ifdef WEB */
+.wardrobe-blocks { overflow-anchor: none; }
+/* #endif */
 </style>

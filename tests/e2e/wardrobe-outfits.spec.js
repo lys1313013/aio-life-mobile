@@ -799,3 +799,41 @@ for (const [width, height, mode] of [
     expect(state.errors).toEqual([])
   })
 }
+
+test('搭配横滑多场景只保留相邻网格，回滑恢复滚动位置', async ({ page, apiMock }) => {
+  const state = await setup(page, apiMock)
+  const labels = ['夜跑', '通勤', '远足', '聚会']
+  state.looks = Array.from({ length: 80 }, (_, n) => ({
+    ...seed(), id: String(n + 1), name: '模拟组合' + n, scene: [labels[n % labels.length]],
+  }))
+  await button(page, '搭配').click()
+  const pager = page.locator('.outfit-pages')
+  const titles = pager.locator('.category-pager-active .look-title')
+  const scrolls = pager.locator('.category-pager-scroll')
+  await expect(titles.first()).toHaveText('模拟组合0')
+  await expect(scrolls).toHaveCount(2)
+  async function swipe(direction, scene) {
+    await pager.hover()
+    await page.mouse.wheel(direction * 180, 0)
+    await expect.poll(() => state.queries.at(-1).get('scene')).toBe(scene)
+    await expect.poll(() => pager.evaluate(el => Math.abs(el.getBoundingClientRect().left -
+      el.querySelector('.category-pager-active').getBoundingClientRect().left))).toBeLessThan(1)
+    await expect(scrolls).toHaveCount(scene === labels.at(-1) ? 2 : 3)
+  }
+  await swipe(1, labels[0])
+  await page.mouse.wheel(0, 12000)
+  await expect(titles.last()).toHaveText('模拟组合76')
+  await expect(titles.last()).toBeInViewport()
+  const y = (await stableBox(titles.last())).y
+  for (const i of [1, 2, 3]) {
+    await swipe(1, labels[i])
+    await expect(titles.first()).toHaveText('模拟组合' + i)
+    await expect(titles.first()).toBeInViewport()
+  }
+  await expect(pager.getByText('模拟组合76', { exact: true })).toHaveCount(0)
+  for (const i of [2, 1, 0]) await swipe(-1, labels[i])
+  await expect(titles.last()).toHaveText('模拟组合76')
+  await expect(titles.last()).toBeInViewport()
+  expect((await stableBox(titles.last())).y).toBeCloseTo(y, 0)
+  expect(state.errors).toEqual([])
+})

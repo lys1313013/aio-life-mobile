@@ -1,0 +1,29 @@
+<script setup lang="ts">
+import { getCurrentInstance, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { useWindowResize } from '../../services/window-resize.ts'
+
+const props = defineProps<{ rows: any[] }>()
+const emit = defineEmits(['height'])
+const instance = getCurrentInstance()
+let revision = 0
+async function measure() {
+  const task = ++revision
+  await nextTick()
+  if (!instance?.proxy || task !== revision) return
+  uni.createSelectorQuery().in(instance.proxy).select('.wardrobe-block').boundingClientRect(rect => {
+    if (task === revision && rect && !Array.isArray(rect) && rect.height > 0) emit('height', rect.height)
+  }).exec()
+}
+onMounted(measure)
+useWindowResize(measure)
+watch(() => props.rows, (rows, previous) => {
+  if (rows.length !== previous.length || rows.some((row, i) => row !== previous[i])) measure()
+}, { flush: 'post' })
+onUnmounted(() => { revision++ })
+</script>
+<template>
+  <view class="wardrobe-block"><slot /></view>
+</template>
+<style scoped>
+.wardrobe-block { width: 100%; flex-shrink: 0; }
+</style>

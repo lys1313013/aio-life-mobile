@@ -26,10 +26,11 @@ const wardrobe = component('src/pages/goods/wardrobe.uvue')
 const pager = component('src/components/CategoryPager.uvue')
 const services = buildSync({
   stdin: { contents: `export { wardrobeQuery, readWardrobePage } from './src/pages/goods/services/wardrobe/contract.ts'
+    export { useWardrobeWindow } from './src/pages/goods/services/wardrobe/grid-window.ts'
     export { mergePageResult } from './src/services/pagination.ts'`, resolveDir: process.cwd() },
-  bundle: true, write: false, format: 'cjs',
+  bundle: true, external: ['vue'], write: false, format: 'cjs',
 })
-const api = new Function('module', services.outputFiles[0].text + '\nreturn module.exports')({ exports: {} })
+const api = new Function('module', 'require', 'uni', services.outputFiles[0].text + '\nreturn module.exports')({ exports: {} }, require, { getWindowInfo: () => ({ windowHeight: 844 }) })
 const noop = () => {}
 const noopObject = () => ({})
 
@@ -71,7 +72,7 @@ test('微信衣橱按分类 ID 对齐滑块、卡片和统计，分类插入及�
   t.after(() => { release(); scope.stop() })
   const page = scope.run(() => wardrobe.setup({
     ...api, ref, computed, watch, session: { token: 'fixture' }, onHide: noop, onShow: noop, onBackPress: noop,
-    onUnmounted: noop, usePhotoPreview: noopObject, useGoodsGrid: noopObject, usePageRefresh: noop,
+    onUnmounted: noop, usePhotoPreview: noopObject, useGoodsGrid: () => ({ columns: ref(2), width: ref(390) }), usePageRefresh: noop,
     useCollection: noopObject, outfitApi: {},
     createWardrobeCategoryLoader: () => async () => categories,
     fetchWardrobeItems: async (number, { categoryId }) => {
@@ -114,4 +115,41 @@ test('微信衣橱按分类 ID 对齐滑块、卡片和统计，分类插入及�
   await settle()
   check(2, 3)
   assert.deepEqual(queries, [undefined, ...[2, 1, 3, 4].map(i => categories[i].id)])
+})
+
+test('微信衣橱只渲染相邻分类和可见行，远端跳转、回滑、筛选与横竖屏保持正确窗口', async t => {
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const current = ref(0), width = ref(390), columns = ref(2)
+  const rows = Array.from({ length: 360 }, (_, i) => ({ id: String(i + 1) }))
+  const window = scope.run(() => api.useWardrobeWindow(current, columns, width))
+  const pages = () => Array.from({ length: 13 }, (_, i) => window.grid(String(i), i, rows))
+  const mounted = () => pages().filter(pane => pane.mounted)
+  window.resize(640)
+  assert.equal(mounted().length, 2)
+  assert.ok(mounted()[0].blocks.flatMap(block => block.rows).length <= 12)
+  window.measure('0', 0, 520, 4)
+  window.scroll('0', 3400, 640)
+  const deep = pages()[0]
+  assert.ok(deep.before > 0 && deep.after > 0)
+  current.value = 6
+  await nextTick()
+  assert.ok(pages().slice(0, 7).every(pane => pane.blocks.length))
+  window.settled()
+  assert.equal(mounted().length, 3)
+  assert.equal(pages()[0].blocks.length, 0)
+  current.value = 1
+  await nextTick()
+  window.settled()
+  assert.equal(pages()[0].scrollTop, 3400)
+  assert.deepEqual(pages()[0].blocks, deep.blocks)
+  width.value = 820
+  columns.value = 3
+  await nextTick()
+  assert.ok(pages()[0].blocks.every(block => block.rows.length === 6 && block.start % 3 === 0))
+  window.clear()
+  assert.equal(pages()[0].before, 0)
+  assert.equal(pages()[0].scrollTop, 0)
+  window.scroll('0', 100000, 640)
+  assert.equal(pages()[0].blocks.at(-1).rows.at(-1).id, '360')
 })

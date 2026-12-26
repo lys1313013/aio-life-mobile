@@ -9,10 +9,12 @@ import PageState from '../../components/PageState.uvue'
 import LoadMore from '../../components/LoadMore.uvue'
 import { useGoodsGrid } from './services/goods-grid.ts'
 import OutfitGrid from './OutfitGrid.uvue'
+import WardrobeBlock from './WardrobeBlock.uvue'
+import { useWardrobeWindow } from './services/wardrobe/grid-window.ts'
 
 const props = defineProps<{ shelf:Collection; disabled:boolean; expanded:boolean; actionId?:string }>()
 const emit = defineEmits<{open:[row:Look];more:[target:RowMenuTarget<Look>];dismiss:[]}>()
-const {needsFloatingActionInset} = useGoodsGrid()
+const {columns,width,needsFloatingActionInset} = useGoodsGrid()
 const pager=ref(null)
 const refreshing=ref(false)
 // 最近使用顺序随保存变化，不能让同一下标复用另一个场景的滚动容器。
@@ -29,6 +31,7 @@ const tabs=computed(()=>['',...props.shelf.scenes].map(scene=>({
 })))
 const anchor=computed(()=>Math.max(0,tabs.value.findIndex(t=>t.scene===(selected.value.at(-1) || ''))))
 const current=computed(()=>multiple.value ? 0 : anchor.value)
+const grid=useWardrobeWindow(current,columns,width,true)
 const seen=shallowRef(new Map<string,Look[]>())
 const loadedScene=ref<string | undefined>(multiple.value ? undefined : selected.value[0] || '')
 watch(()=>props.shelf.rows,rows=>{
@@ -40,22 +43,26 @@ watch(()=>props.shelf.rows,rows=>{
   cache.set(loadedScene.value,rows)
   seen.value=cache
 })
-watch(()=>[props.shelf.filters.keyword,props.shelf.filters.sort,props.shelf.filters.season],()=>{
+// 只在非场景条件变化时丢弃各场景缓存，切换场景也会替换整个 filters 对象。
+watch([()=>props.shelf.filters.keyword,()=>props.shelf.filters.sort,()=>props.shelf.filters.season],()=>{
+  grid.clear()
   seen.value=new Map()
 })
 const panes=computed(()=>{
   if (multiple.value) return [{
-    id:'outfit-combined',slotName:'outfit-combined',active:true,loaded:!!props.shelf.page,rows:props.shelf.rows,
+    ...grid.grid('outfit-combined',0,props.shelf.rows),id:'outfit-combined',slotName:'outfit-combined',active:true,loaded:!!props.shelf.page,rows:props.shelf.rows,
   }]
   return tabs.value.map((t,i)=>{
     const rows=loadedScene.value===t.scene ? props.shelf.rows : seen.value.get(t.scene)
+    const items=rows || (grid.mounted(i) ? props.shelf.rows.filter(p=>!t.scene || p.scene.includes(t.scene)) : [])
     return {
-      ...t,active:i===current.value,slotName:t.id,
+      ...grid.grid(t.id,i,items),...t,active:i===current.value,slotName:t.id,
       loaded:!!rows && !!props.shelf.page,
-      rows:rows || props.shelf.rows.filter(p=>!t.scene || p.scene.includes(t.scene)),
+      rows:items,
     }
   })
 })
+const pagerItems = computed(() => grid.pagerItems(panes.value))
 const insets=computed(()=>panes.value.map(p=>needsFloatingActionInset(p.rows.length)))
 function toggleScene(index:number) {
   const tab=tabs.value[index]
@@ -74,14 +81,15 @@ async function refresh() {
   seen.value=new Map()
   try { await props.shelf.load() } finally { refreshing.value=false }
 }
-defineExpose({measure:()=>pager.value?.measure(),invalidate:()=>{seen.value=new Map()}})
+defineExpose({waitForSwipe:()=>pager.value?.waitForSwipe(),measure:()=>pager.value?.measure(),invalidate:()=>{seen.value=new Map()}})
 </script>
 <template>
   <view class="outfit-shelf ui-page-body" @click="emit('dismiss')">
     <CategoryTabs v-if="shelf.scenes.length" class="outfit-scenes ui-section" center-active multiple :items="tabs"
       :current="anchor" variant="glass" label="场景筛选" id-prefix="outfit-scene" @change="toggleScene" />
-    <CategoryPager ref="pager" class="outfit-pages" :disabled="disabled"
-      :items="panes" :current="current" :refreshing="refreshing" :reserve-for-floating-action="insets"
+    <CategoryPager ref="pager" class="outfit-pages" windowed native-swipe track-swipe-end @gridscroll="grid.scroll" @settled="grid.settled" @viewport="grid.resize"
+      :disabled="disabled"
+      :items="pagerItems" :current="current" :refreshing="refreshing" :reserve-for-floating-action="insets"
       :layout-key="expanded+'-'+shelf.scenes.length" tabs-selector=".outfit-scenes"
       @change="swipe" @refresh="refresh" @reachbottom="more">
       <!-- #ifdef MP-WEIXIN -->
@@ -90,11 +98,16 @@ defineExpose({measure:()=>pager.value?.measure(),invalidate:()=>{seen.value=new 
       <!-- #ifndef MP-WEIXIN -->
       <template #default="{ item: pane }">
       <!-- #endif -->
-        <PageState :loading="pane.active && shelf.pending && !pane.loaded" :has-content="pane.loaded || pane.rows.length>0"
+        <PageState v-if="pane.mounted" :loading="pane.active && shelf.pending && !pane.loaded" :has-content="pane.loaded || pane.rows.length>0"
           :error="pane.active && !pane.loaded ? shelf.failure : ''" @retry="shelf.retry">
           <template #loading><OutfitGrid placeholder :rows="[]" :removing="[]" /></template>
-          <OutfitGrid v-if="pane.rows.length" :rows="pane.rows" :removing="shelf.removing" :action-id="pane.active ? actionId : ''"
-            :appending="pane.active && pane.loaded && shelf.pending && shelf.hasMore && !refreshing" @open="emit('open',$event)" @more="emit('more',$event)" />
+          <view v-if="pane.rows.length" class="outfit-blocks ui-gap-md" :style="{ minHeight: pane.totalHeight + 'px', paddingTop: pane.before+'px', paddingBottom: pane.after+'px' }">
+            <WardrobeBlock v-for="block in pane.blocks" :key="block.start" :rows="block.rows" @height="grid.measure(pane.id,block.start,$event,block.rows.length)">
+              <OutfitGrid :rows="block.rows" :removing="shelf.removing" :action-id="pane.active ? actionId : ''"
+                :appending="pane.active && pane.loaded && shelf.pending && shelf.hasMore && !refreshing && block.start+block.rows.length===pane.rows.length"
+                @open="emit('open',$event)" @more="emit('more',$event)" />
+            </WardrobeBlock>
+          </view>
           <text v-else-if="pane.loaded || (!shelf.pending && !shelf.failure)" class="outfit-empty">暂无搭配</text>
           <LoadMore v-if="pane.active && pane.loaded && shelf.failure" :error="shelf.failure" @load="shelf.retry" />
         </PageState>
@@ -113,4 +126,8 @@ defineExpose({measure:()=>pager.value?.measure(),invalidate:()=>{seen.value=new 
 @use '../../styles/typography' as *;
 .outfit-scenes { width:100%;min-width:0; }
 .outfit-empty { @include type-style('label'); padding:$space-overlayBlock 0; text-align:center; color:#858790; }
+.outfit-blocks { box-sizing: border-box; }
+/* #ifdef WEB */
+.outfit-blocks { overflow-anchor: none; }
+/* #endif */
 </style>
