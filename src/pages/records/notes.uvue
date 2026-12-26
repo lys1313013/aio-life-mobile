@@ -17,6 +17,8 @@ import AppIcon from '../../components/AppIcon.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import RowActionMenu from '../../components/RowActionMenu.uvue';
 import PageState from '../../components/PageState.uvue';
+import ListBlock from '../../components/ListBlock.uvue';
+import { useListBlocks } from '../../services/list-blocks.ts';
 import LoadMore from '../../components/LoadMore.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import { createRecordScope } from '../../services/records/page-scope.ts';
@@ -104,6 +106,10 @@ const noteColumns = computed(() => {
   visible.forEach((item, index) => columns[index % count].push(item));
   return columns;
 });
+const listBlocks = useListBlocks();
+const columnBlocks = computed(() => noteColumns.value.map((column, index) =>
+  listBlocks(column, 10, kind.value + '-' + index),
+));
 function resizeNotes() {
   viewport.value = uni.getWindowInfo();
 }
@@ -363,7 +369,7 @@ function displayMemoDate(value: string) {
         @retry="load()"
       >
         <template #loading>
-          <view class="notes-grid" role="status" :aria-label="'正在加载' + title">
+          <view v-if="!rows.length && !pageEnded" class="notes-grid" role="status" :aria-label="'正在加载' + title">
             <view v-for="(column, index) in skeletonColumns" :key="index" class="notes-column" aria-hidden="true">
               <view v-for="(card, row) in column" :key="row" class="note-card ui-card" :class="{ 'note-card-dark': isDark }">
                 <view class="note-placeholder">
@@ -390,61 +396,65 @@ function displayMemoDate(value: string) {
           </view>
         </template>
 
-        <view class="notes-grid"><view
-          v-for="(column, columnIndex) in noteColumns"
-          :key="columnIndex"
-          class="notes-column"
-        ><view
-          v-for="item in column"
-          :key="item.id"
-          class="note-card ui-card"
-          :class="{ 'note-card-dark': isDark }"
-          @touchstart="longPress = null" @longpress="holdCard(item, $event)" @touchend="releaseCard(item, $event)" @click="tapCard(item)"
-        >
-          <view class="note-edit" role="button"
-            :aria-label="'编辑' + title + (!item.hiddenContent && item.title ? '：' + item.title : '')"
-            :aria-disabled="rowBusy(item.id)" tabindex="0" @keydown.enter.self="tapCard(item)" @keydown.space.self.prevent="tapCard(item)"
-          >
-            <view
-              class="note-preview"
-              :class="{ 'note-preview-hidden': kind === 'memo' && item.hiddenContent }"
-              :aria-hidden="item.hiddenContent ? 'true' : 'false'"
-            >
-              <view class="note-preview-text" :class="{
-                'note-preview-blurred': kind === 'memo' && item.hiddenContent,
-                'note-mark-inset': kind === 'think' ? item.isPinned === 1 : item.favorite && !item.title,
-              }">
-                <text :max-lines="2" v-if="kind === 'memo' && item.title" class="note-title" :class="{ 'note-mark-inset': item.favorite, 'note-ink-dark': isDark }">{{ item.title }}</text>
-                <text :max-lines="kind === 'memo' ? 10 : 8" v-if="kind === 'memo' || !item.hiddenContent" class="note-content" :class="{ 'note-content-memo': kind === 'memo', 'note-ink-dark': isDark }">{{ item.content }}</text>
-                <text v-else class="note-secondary" :class="{ 'secondary-text-dark': isDark }">••••••</text>
+        <view class="notes-grid">
+          <view v-for="(blocks, columnIndex) in columnBlocks" :key="columnIndex" class="notes-column">
+            <ListBlock v-for="block in blocks" :key="block.id" :block-id="block.id" :keep-top="block.start === 0" :recycle="rows.length > 60">
+              <view class="ui-gap-md">
+                <view
+                  v-for="item in block.rows"
+                  :key="item.id"
+                  class="note-card ui-card"
+                  :class="{ 'note-card-dark': isDark }"
+                  @touchstart="longPress = null" @longpress="holdCard(item, $event)" @touchend="releaseCard(item, $event)" @click="tapCard(item)"
+                >
+                  <view class="note-edit" role="button"
+                    :aria-label="'编辑' + title + (!item.hiddenContent && item.title ? '：' + item.title : '')"
+                    :aria-disabled="rowBusy(item.id)" tabindex="0" @keydown.enter.self="tapCard(item)" @keydown.space.self.prevent="tapCard(item)"
+                  >
+                    <view
+                      class="note-preview"
+                      :class="{ 'note-preview-hidden': kind === 'memo' && item.hiddenContent }"
+                      :aria-hidden="item.hiddenContent ? 'true' : 'false'"
+                    >
+                      <view class="note-preview-text" :class="{
+                        'note-preview-blurred': kind === 'memo' && item.hiddenContent,
+                        'note-mark-inset': kind === 'think' ? item.isPinned === 1 : item.favorite && !item.title,
+                      }">
+                        <text :max-lines="2" v-if="kind === 'memo' && item.title" class="note-title" :class="{ 'note-mark-inset': item.favorite, 'note-ink-dark': isDark }">{{ item.title }}</text>
+                        <text :max-lines="kind === 'memo' ? 10 : 8" v-if="kind === 'memo' || !item.hiddenContent" class="note-content" :class="{ 'note-content-memo': kind === 'memo', 'note-ink-dark': isDark }">{{ item.content }}</text>
+                        <text v-else class="note-secondary" :class="{ 'secondary-text-dark': isDark }">••••••</text>
+                      </view>
+                      <view v-if="kind === 'memo' && item.hiddenContent" class="note-frost" :class="{ 'note-frost-dark': isDark }" />
+                    </view>
+                    <view v-if="kind === 'memo' ? item.favorite : item.isPinned === 1" class="note-mark" role="img"
+                      :aria-label="kind === 'memo' ? '已收藏' : '已固定到首页'">
+                      <AppIcon name="ant-design:pushpin-filled" :size="16" />
+                    </view>
+                    <view class="note-footer ui-row" :class="{ 'note-footer-hidden': item.hiddenContent }">
+                      <view v-if="kind === 'think'" class="note-timestamp">
+                        <text class="note-date" :class="{ 'secondary-text-dark': isDark }">{{ noteTimestamp(item).slice(0, 10) }}</text>
+                        <text class="note-date" :class="{ 'secondary-text-dark': isDark }">{{ noteTimestamp(item).slice(11, 16) }}</text>
+                      </view>
+                      <text v-else class="note-date" :class="{ 'secondary-text-dark': isDark }">{{ displayMemoDate(noteTimestamp(item)) }}</text>
+                    </view>
+                  </view>
+                  <view class="note-controls" @click.stop @longpress.stop>
+                    <button v-if="item.hiddenContent" hover-class="none" class="note-control" role="button" aria-label="显示内容"
+                      :aria-disabled="rowBusy(item.id)" @click.stop="changeFlag(item, 'hiddenContent')">
+                      <AppIcon name="ant-design:eye-outlined" :size="16" :color="isDark ? '#a4a8b3' : '#686d77'" />
+                    </button>
+                    <RowActionMenu :label="'更多操作' + (!item.hiddenContent && item.title ? '：' + item.title : '')"
+                      :dialog-label="title + '更多操作'" :press-anchor="longPress?.id === item.id ? longPress : null"
+                      :actions="noteActions(item)" @action="changeFlag(item, $event)"
+                      delete-label="删除" :confirm-label="'删除' + title" :delete-message="'删除这条' + title + '？删除后无法恢复。'"
+                      :remove="() => remove(item)" :disabled="rowBusy(item.id)"
+                      :pinnable="kind === 'think'" :pinned="item.isPinned === 1" @pin="changeFlag(item, 'isPinned')" />
+                  </view>
+                </view>
               </view>
-              <view v-if="kind === 'memo' && item.hiddenContent" class="note-frost" :class="{ 'note-frost-dark': isDark }" />
-            </view>
-            <view v-if="kind === 'memo' ? item.favorite : item.isPinned === 1" class="note-mark" role="img"
-              :aria-label="kind === 'memo' ? '已收藏' : '已固定到首页'">
-              <AppIcon name="ant-design:pushpin-filled" :size="16" />
-            </view>
-            <view class="note-footer ui-row" :class="{ 'note-footer-hidden': item.hiddenContent }">
-              <view v-if="kind === 'think'" class="note-timestamp">
-                <text class="note-date" :class="{ 'secondary-text-dark': isDark }">{{ noteTimestamp(item).slice(0, 10) }}</text>
-                <text class="note-date" :class="{ 'secondary-text-dark': isDark }">{{ noteTimestamp(item).slice(11, 16) }}</text>
-              </view>
-              <text v-else class="note-date" :class="{ 'secondary-text-dark': isDark }">{{ displayMemoDate(noteTimestamp(item)) }}</text>
-            </view>
+            </ListBlock>
           </view>
-          <view class="note-controls" @click.stop @longpress.stop>
-            <button v-if="item.hiddenContent" hover-class="none" class="note-control" role="button" aria-label="显示内容"
-              :aria-disabled="rowBusy(item.id)" @click.stop="changeFlag(item, 'hiddenContent')">
-              <AppIcon name="ant-design:eye-outlined" :size="16" :color="isDark ? '#a4a8b3' : '#686d77'" />
-            </button>
-            <RowActionMenu :label="'更多操作' + (!item.hiddenContent && item.title ? '：' + item.title : '')"
-              :dialog-label="title + '更多操作'" :press-anchor="longPress?.id === item.id ? longPress : null"
-              :actions="noteActions(item)" @action="changeFlag(item, $event)"
-              delete-label="删除" :confirm-label="'删除' + title" :delete-message="'删除这条' + title + '？删除后无法恢复。'"
-              :remove="() => remove(item)" :disabled="rowBusy(item.id)"
-              :pinnable="kind === 'think'" :pinned="item.isPinned === 1" @pin="changeFlag(item, 'isPinned')" />
-          </view>
-        </view></view></view>
+        </view>
       </PageState>
       <LoadMore :error="moreError" :loading="loadingMore" :has-more="hasMorePageItems(rows.length, total, pageEnded)" @load="load(false, true)" />
       <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="form && kind === 'think'" :label="form.id ? '编辑闪念' : '新增闪念'" glass :max-width="440" :busy="saving" :content-key="formError" @close="form = null">

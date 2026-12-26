@@ -23,6 +23,8 @@ import spacing from '../../styles/spacing.json';
 import MobileButton from '../../components/MobileButton.uvue';
 import FormField from '../../components/FormField.uvue';
 import PageState from '../../components/PageState.uvue';
+import ListBlock from '../../components/ListBlock.uvue';
+import { useListBlocks } from '../../services/list-blocks.ts';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import MetricCard from '../../components/MetricCard.uvue';
@@ -151,6 +153,8 @@ onShow(() => {
 // 统计使用服务端按日/类型聚合结果，明细列表仅保留已加载的分页。
 const filtered = computed(() => rows.value);
 const recordGroups = computed(() => exerciseRecordGroups(recordRows.value, hasMoreRows.value, recordSummary.value));
+const listBlocks = useListBlocks((group: { date: string }) => group.date);
+const recordBlocks = computed(() => listBlocks(recordGroups.value, 10, 'exercise'));
 const detailCard = computed(() => {
   const target = detailGroup.value;
   if (!target) return null;
@@ -464,7 +468,7 @@ function toggleSelection() {
       <LoadingIndicator v-if="loading && recordsReady" floating label="正在更新记录" />
       <PageState :loading="!recordsReady && !error" :has-content="recordsReady" :error="error" :empty="!recordRows.length" @retry="load(true)">
         <template #loading>
-          <view class="record-preview" role="status" aria-label="正在加载运动记录">
+          <view v-if="!recordsReady" class="record-preview" role="status" aria-label="正在加载运动记录">
             <view class="record-toolbar" aria-hidden="true">
               <view class="record-shape preview-title" :class="themeClass('record-shape')" />
               <view class="record-shape preview-value" :class="themeClass('record-shape')" />
@@ -499,25 +503,27 @@ function toggleSelection() {
           </ConfirmAction>
           <BatchSelectionButton :selecting="selecting" @click="toggleSelection" />
         </view>
-        <view v-for="group in recordGroups" :key="group.date" class="record-group" :class="themeClass('record-group')">
-          <view class="record-heading">
-            <text class="record-date" :class="themeClass('record-date')">{{ group.label }}</text>
-            <text v-if="group.progress" class="record-progress" :class="themeClass('record-progress')">{{ group.progress }}</text>
-          </view>
-          <template v-if="selecting">
-            <ExerciseRecordRow v-for="(item, index) in group.items" :key="item.id"
-              :entry="item" :type="exerciseType(item.exerciseTypeId)" selecting :selected="selected.includes(item.id)"
-              :swiped-id="swipedId" :divided="index > 0" :remove="remove" @select="toggle" />
-          </template>
-          <template v-else>
-            <view v-for="pair in group.pairs" :key="pair[0].typeId" class="record-pair">
-              <view v-for="card in pair" :key="card.typeId" class="record-cell">
-                <ExerciseRecordRow :entry="card" :type="exerciseType(card.typeId)" :wide="pair.length === 1 || wideScreen" :swiped-id="detailCard ? '' : swipedId" :remove="remove"
-                  @edit="open" @details="showDetails" @reveal="swipedId = $event" />
-              </view>
+        <ListBlock v-for="block in recordBlocks" :key="block.id" :block-id="block.id" :recycle="!selecting && recordGroups.length > 40">
+          <view v-for="group in block.rows" :key="group.date" class="record-group" :class="themeClass('record-group')">
+            <view class="record-heading">
+              <text class="record-date" :class="themeClass('record-date')">{{ group.label }}</text>
+              <text v-if="group.progress" class="record-progress" :class="themeClass('record-progress')">{{ group.progress }}</text>
             </view>
-          </template>
-        </view>
+            <template v-if="selecting">
+              <ExerciseRecordRow v-for="(item, index) in group.items" :key="item.id"
+                :entry="item" :type="exerciseType(item.exerciseTypeId)" selecting :selected="selected.includes(item.id)"
+                :swiped-id="swipedId" :divided="index > 0" :remove="remove" @select="toggle" />
+            </template>
+            <template v-else>
+              <view v-for="pair in group.pairs" :key="pair[0].typeId" class="record-pair">
+                <view v-for="card in pair" :key="card.typeId" class="record-cell">
+                  <ExerciseRecordRow :entry="card" :type="exerciseType(card.typeId)" :wide="pair.length === 1 || wideScreen" :swiped-id="detailCard ? '' : swipedId" :remove="remove"
+                    @edit="open" @details="showDetails" @reveal="swipedId = $event" />
+                </view>
+              </view>
+            </template>
+          </view>
+        </ListBlock>
         <LoadMore :loading="revealing" :has-more="hasMoreRows" :error="moreError" @load="revealMore(true)" /></PageState></view></view>
     <template #fixed>
       <FloatingActionButton v-if="!form && !calendarDay && !detailCard" label="新增运动" :disabled="loading || !!error" @click="open()" />

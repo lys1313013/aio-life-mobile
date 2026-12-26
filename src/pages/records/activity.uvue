@@ -12,6 +12,8 @@ import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
 import PageState from '../../components/PageState.uvue';
+import ListBlock from '../../components/ListBlock.uvue';
+import { useListBlocks } from '../../services/list-blocks.ts';
 import LoadMore from '../../components/LoadMore.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import RecordCover from './components/RecordCover.uvue';
@@ -60,6 +62,8 @@ onShow(() => {
 const sortedRows = computed(() =>
   [...rows.value].sort((a, b) => String(b.eventDate || '').localeCompare(String(a.eventDate || ''))),
 );
+const listBlocks = useListBlocks();
+const activityBlocks = computed(() => listBlocks(sortedRows.value, 12, 'activity'));
 function typeName(value) {
   return (
     types.value.find((item) => String(item.value) === String(value))?.label || value || '未分类'
@@ -160,7 +164,7 @@ function open(item = null) {
     <view class="activity-page ui-page-body" :class="{ 'activity-page-dark': isDark }">
       <PageState skeleton="list" :loading="loading" :error="error" :has-content="loaded" :empty="!sortedRows.length" @retry="load()">
         <template #loading>
-          <view class="activity-grid">
+          <view v-if="!loaded" class="activity-grid">
             <view v-for="(n, index) in 6" :key="n" class="activity-card" :class="{ 'card-dark': isDark }"
               :style="appGridCell(index, 6, 2, 'section', activityBreakpoints, 'page')">
               <view class="activity-cover"><ContentSkeleton variant="cover" /></view>
@@ -169,23 +173,27 @@ function open(item = null) {
           </view>
         </template>
 
-        <view class="activity-grid">
-          <view v-for="(item, index) in sortedRows" :key="item.id" :style="appGridCell(index, sortedRows.length, 2, 'section', activityBreakpoints, 'page')"
-            class="activity-card" :class="{ 'card-dark': isDark }"
-            role="button" :aria-label="'编辑活动：' + item.title" tabindex="0" @click="open(item)" @keydown.enter.self="open(item)" @keydown.space.self.prevent="open(item)">
-            <view class="activity-cover">
-              <view class="activity-image">
-                <RecordCover :file-id="item.files?.[0]?.id || ''" placeholder-icon="lucide:music" mode="aspectFit" />
+        <view class="ui-gap-md">
+          <ListBlock v-for="block in activityBlocks" :key="block.id" :block-id="block.id" :keep-top="block.start === 0" :recycle="sortedRows.length > 60">
+            <view class="activity-grid">
+              <view v-for="(item, index) in block.rows" :key="item.id" :style="appGridCell(index, block.rows.length, 2, 'section', activityBreakpoints, 'page')"
+                class="activity-card" :class="{ 'card-dark': isDark }"
+                role="button" :aria-label="'编辑活动：' + item.title" tabindex="0" @click="open(item)" @keydown.enter.self="open(item)" @keydown.space.self.prevent="open(item)">
+                <view class="activity-cover">
+                  <view class="activity-image">
+                    <RecordCover :file-id="item.files?.[0]?.id || ''" placeholder-icon="lucide:music" mode="aspectFit" />
+                  </view>
+                </view>
+                <view class="activity-meta">
+                  <text :max-lines="2" class="activity-title" :class="{ 'activity-title-dark': isDark }">{{ item.title }}</text>
+                  <text class="activity-type" :class="String(item.eventType) === '1' ? 'activity-concert' : 'activity-other'">{{ typeName(item.eventType) }}</text>
+                  <view v-if="item.participants" class="meta-row"><AppIcon name="lucide:user" :size="13" color="#8b8f99" /><text class="secondary" :class="{ 'record-secondary-dark': isDark }">{{ item.participants }}</text></view>
+                  <view class="meta-row"><AppIcon name="ant-design:calendar-outlined" :size="13" color="#8b8f99" /><text class="secondary" :class="{ 'record-secondary-dark': isDark }">{{ (item.eventDate || '—').slice(0, 10) }}</text></view>
+                  <view v-if="item.city || item.venue" class="meta-row"><AppIcon name="lucide:map-pin" :size="13" color="#8b8f99" /><text class="secondary" :class="{ 'record-secondary-dark': isDark }">{{ [item.city, item.venue].filter(Boolean).join(' · ') }}</text></view>
+                </view>
               </view>
             </view>
-            <view class="activity-meta">
-              <text :max-lines="2" class="activity-title" :class="{ 'activity-title-dark': isDark }">{{ item.title }}</text>
-              <text class="activity-type" :class="String(item.eventType) === '1' ? 'activity-concert' : 'activity-other'">{{ typeName(item.eventType) }}</text>
-              <view v-if="item.participants" class="meta-row"><AppIcon name="lucide:user" :size="13" color="#8b8f99" /><text class="secondary" :class="{ 'record-secondary-dark': isDark }">{{ item.participants }}</text></view>
-              <view class="meta-row"><AppIcon name="ant-design:calendar-outlined" :size="13" color="#8b8f99" /><text class="secondary" :class="{ 'record-secondary-dark': isDark }">{{ (item.eventDate || '—').slice(0, 10) }}</text></view>
-              <view v-if="item.city || item.venue" class="meta-row"><AppIcon name="lucide:map-pin" :size="13" color="#8b8f99" /><text class="secondary" :class="{ 'record-secondary-dark': isDark }">{{ [item.city, item.venue].filter(Boolean).join(' · ') }}</text></view>
-            </view>
-          </view>
+          </ListBlock>
         </view>
         <LoadMore ref="loadMoreRef" :has-more="hasMore" :loading="paging" :error="moreError" @load="loadMore(true)" />
       </PageState>

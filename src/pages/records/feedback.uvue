@@ -17,6 +17,8 @@ import CategoryField from '../../components/CategoryField.uvue';
 import FormField from '../../components/FormField.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import PageState from '../../components/PageState.uvue';
+import ListBlock from '../../components/ListBlock.uvue';
+import { useListBlocks } from '../../services/list-blocks.ts';
 import LoadMore from '../../components/LoadMore.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import AttachmentField from '../../components/AttachmentField.uvue';
@@ -76,6 +78,8 @@ const filtered = computed(() =>
       status.value === '全部状态' || item.status === statuses[statusLabels.indexOf(status.value)],
   ),
 );
+const listBlocks = useListBlocks();
+const feedbackBlocks = computed(() => listBlocks(filtered.value, 15, 'feedback'));
 const scope = createRecordScope((clearData) => {
   filtersOpen.value = false;
   form.value = null;
@@ -246,24 +250,28 @@ async function cancel(item) {
       </FilterSheet>
       <PageState skeleton="list" :loading="loading && !loadingMore" :has-content="loaded" :error="error" :empty="!filtered.length" @retry="load()"
         ><view class="feedback-list">
-          <view v-for="item in filtered" :key="item.id" class="feedback-card ui-card" :class="{ 'feedback-card-dark': isDark }">
-            <view class="feedback-heading ui-row">
-              <text class="feedback-title">{{ item.title }}</text>
-              <MobileButton label="反馈详情" icon="ant-design:right-outlined" variant="ghost" @click="showDetail(item)" />
-            </view>
-            <view class="feedback-tags ui-row">
-              <text v-if="item.feedbackType" class="feedback-tag" :class="[{ 'feedback-tag-dark': isDark }, 'feedback-type-' + item.feedbackType + (isDark ? '-dark' : '')]">{{ typeLabels[types.indexOf(item.feedbackType)] || item.feedbackType }}</text>
-              <text class="feedback-tag" :class="[{ 'feedback-tag-dark': isDark }, 'feedback-status-' + item.status + (isDark ? '-dark' : '')]">{{ statusLabels[statuses.indexOf(item.status)] || item.status }}</text>
-            </view>
-            <text :max-lines="2" v-if="item.summary" class="feedback-content feedback-summary">{{ item.summary }}</text>
-            <view class="feedback-footer ui-row">
-              <view class="feedback-meta">
-                <view class="feedback-meta-item ui-row"><AppIcon name="ant-design:clock-circle-outlined" :size="13" :color="isDark ? '#9ca5b4' : '#748094'" /><text class="feedback-secondary" :class="{ 'record-secondary-dark': isDark }">{{ item.createTime }}</text></view>
-                <view class="feedback-meta-item ui-row"><AppIcon name="ant-design:message-outlined" :size="13" :color="isDark ? '#9ca5b4' : '#748094'" /><text class="feedback-secondary" :class="{ 'record-secondary-dark': isDark }">{{ item.commentCount || 0 }} 条评论</text></view>
+          <ListBlock v-for="block in feedbackBlocks" :key="block.id" :block-id="block.id" :keep-top="block.start === 0" :recycle="filtered.length > 60">
+            <view class="ui-gap-md">
+              <view v-for="item in block.rows" :key="item.id" class="feedback-card ui-card" :class="{ 'feedback-card-dark': isDark }">
+                <view class="feedback-heading ui-row">
+                  <text class="feedback-title">{{ item.title }}</text>
+                  <MobileButton label="反馈详情" icon="ant-design:right-outlined" variant="ghost" @click="showDetail(item)" />
+                </view>
+                <view class="feedback-tags ui-row">
+                  <text v-if="item.feedbackType" class="feedback-tag" :class="[{ 'feedback-tag-dark': isDark }, 'feedback-type-' + item.feedbackType + (isDark ? '-dark' : '')]">{{ typeLabels[types.indexOf(item.feedbackType)] || item.feedbackType }}</text>
+                  <text class="feedback-tag" :class="[{ 'feedback-tag-dark': isDark }, 'feedback-status-' + item.status + (isDark ? '-dark' : '')]">{{ statusLabels[statuses.indexOf(item.status)] || item.status }}</text>
+                </view>
+                <text :max-lines="2" v-if="item.summary" class="feedback-content feedback-summary">{{ item.summary }}</text>
+                <view class="feedback-footer ui-row">
+                  <view class="feedback-meta">
+                    <view class="feedback-meta-item ui-row"><AppIcon name="ant-design:clock-circle-outlined" :size="13" :color="isDark ? '#9ca5b4' : '#748094'" /><text class="feedback-secondary" :class="{ 'record-secondary-dark': isDark }">{{ item.createTime }}</text></view>
+                    <view class="feedback-meta-item ui-row"><AppIcon name="ant-design:message-outlined" :size="13" :color="isDark ? '#9ca5b4' : '#748094'" /><text class="feedback-secondary" :class="{ 'record-secondary-dark': isDark }">{{ item.commentCount || 0 }} 条评论</text></view>
+                  </view>
+                  <ConfirmAction v-if="item.status === 'PENDING'" label="撤销反馈" message="撤销此反馈？" :action="() => cancel(item)" />
+                </view>
               </view>
-              <ConfirmAction v-if="item.status === 'PENDING'" label="撤销反馈" message="撤销此反馈？" :action="() => cancel(item)" />
             </view>
-          </view>
+          </ListBlock>
         </view></PageState
       ><LoadMore :error="moreError" :loading="loadingMore" :has-more="hasMorePageItems(rows.length, total, pageEnded)" @load="load(false, true)" />
       <ModalMotion><AdaptiveModal ref="modalMotion0"
