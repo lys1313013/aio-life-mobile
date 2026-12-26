@@ -135,3 +135,46 @@ for (const flow of cases) {
     } finally { pending.release(); }
   });
 }
+
+test('视频连续追加后回收远处卡片，返回顶部恢复原内容且不重复分页', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'video-list-fixture'));
+  const flow = cases.find(item => item.title === '视频');
+  const rows = Array.from({ length: 90 }, (_, i) => flow.row(i + 1, false));
+  const queries = [];
+  apiMock({
+    'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: [] }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
+    ...flow.fixtures(rows),
+    'GET /api/b-video/query': request => {
+      const params = new URL(request.url()).searchParams;
+      const number = Number(params.get('page')), size = Number(params.get('pageSize'));
+      queries.push(number);
+      return ok({ items: rows.slice((number - 1) * size, number * size), total: rows.length });
+    },
+  });
+  await page.goto(flow.route);
+  const active = page.locator(flow.activeClass);
+  const scroll = page.locator('.category-pager-scroll:has(.video-page-active) .uni-scroll-view').last();
+  const first = active.getByText('模拟视频 1', { exact: true });
+  const last = active.getByText('模拟视频 90', { exact: true });
+  await expect(first).toBeInViewport();
+  const height = () => scroll.evaluate(element => element.scrollHeight);
+  for (const number of [2, 3]) {
+    const previous = await height();
+    await scroll.hover();
+    await page.mouse.wheel(0, 60_000);
+    await expect.poll(() => queries.at(-1)).toBe(number);
+    await expect.poll(height).toBeGreaterThan(previous + 500);
+  }
+  await page.mouse.wheel(0, 60_000);
+  await expect(last).toBeInViewport();
+  await expect(first).toHaveCount(0);
+  const total = await height();
+  await page.mouse.wheel(0, -60_000);
+  await expect(first).toBeInViewport();
+  await expect(last).toHaveCount(0);
+  expect(Math.abs(await height() - total)).toBeLessThan(2);
+  expect(queries).toEqual([1, 2, 3]);
+});

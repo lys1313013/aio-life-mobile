@@ -1,18 +1,18 @@
 <script setup lang="ts">
+import ListBlock from '../../../components/ListBlock.uvue'
 import HorizontalScroll from '../../../components/HorizontalScroll.uvue'
-defineProps<{ featured: boolean; trackStyle: Record<string, string | number> }>()
+defineProps<{ blockId: string; recycle: boolean; keepTop: boolean; featured: boolean; trackStyle: Record<string, string | number> }>()
 </script>
 
 <template>
   <HorizontalScroll v-if="featured" class="shelf-scroll" label="在读书架">
     <view class="shelf-featured" :style="trackStyle"><slot /></view>
   </HorizontalScroll>
-  <view v-else class="shelf-grid"><slot /></view>
+  <ListBlock v-else :block-id="blockId" :keep-top="keepTop" :recycle="recycle"><slot /></ListBlock>
 </template>
 
 <style scoped lang="scss">
 @use '../../../styles/spacing-tokens' as *;
-.shelf-grid { flex-direction: column; }
 .shelf-scroll { width: 100%; }
 // 内层 view 默认裁切溢出内容，需让 scroll-view 接收整行的滚动宽度。
 .shelf-featured { display: flex; flex-direction: row; flex-wrap: nowrap; gap: $space-inline; overflow: visible; }

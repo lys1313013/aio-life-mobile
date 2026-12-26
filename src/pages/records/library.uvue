@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ListBlock from '../../components/ListBlock.uvue';
+import { useListBlocks, usePagerPanes } from '../../services/list-blocks.ts';
 import { pushPage } from '../../services/page-push.ts'
 import { useMenuPageTitle } from '../../services/menu-access.ts';
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
@@ -104,8 +106,14 @@ function shelfCapacity(width: number) {
   const columns = Math.max(1, Math.floor((available + spacing.inline) / (84 + spacing.inline)));
   return width <= 480 ? Math.min(3, columns) : columns;
 }
-const featuredColumns = ref(shelfCapacity(uni.getWindowInfo().windowWidth));
-useWindowResize(() => { featuredColumns.value = shelfCapacity(uni.getWindowInfo().windowWidth); });
+const windowWidth = ref(uni.getWindowInfo().windowWidth);
+useWindowResize(() => { windowWidth.value = uni.getWindowInfo().windowWidth; });
+const featuredColumns = computed(() => shelfCapacity(windowWidth.value));
+const movieBlockSize = computed(() => {
+  let columns = 3;
+  for (const [minWidth, count] of movieGridBreakpoints) if (windowWidth.value >= minWidth) columns = count;
+  return columns * 4;
+});
 function previewLimit(status: string, columns: number) {
   // 窄屏保留原有的横滑预览，宽屏至少铺满一行。
   return status === 'in_progress' ? Math.max(previewSize, columns) : previewSize;
@@ -510,6 +518,8 @@ async function submitImport() {
     importActivity.value = '';
   }
 }
+const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePagerPanes(moviePages, movieIndex, page => page.status);
+const listBlocks = useListBlocks();
 </script>
 <template>
   <view class="library-shell">
@@ -524,17 +534,22 @@ async function submitImport() {
       </template>
     </PageSearch>
     <view class="library-scroll-region">
-      <MobilePage :reserve-for-floating-action="kind === 'read'" :scroll-locked="kind === 'movie'" :refreshing="kind === 'read' && readList.refreshing"
+      <MobilePage :reserve-for-floating-action="kind === 'read'" :paged="kind === 'movie'" :refreshing="kind === 'read' && readList.refreshing"
         @refresh="reload(true)" @reachbottom="loadMore"
       ><view class="library-page ui-page-body" :class="{ 'library-page-dark': isDark }">
       <template v-if="kind === 'movie'">
         <RecordStatusTabs label="观影状态" id-prefix="movie-status" :items="movieTabs" :current="movieIndex" :motion="movieMotion"
           :disabled="movieSwitcherDisabled" @change="selectMovieStatus" />
-        <CategoryPager ref="moviePager" :items="moviePages" :current="movieIndex" track-progress track-swipe-end reserve-for-floating-action :disabled="movieSwitcherDisabled"
+        <CategoryPager windowed @gridscroll="pagerScroll" @settled="pagerSettled" ref="moviePager" :items="pagerItems" :current="movieIndex" track-progress track-swipe-end reserve-for-floating-action :disabled="movieSwitcherDisabled"
           :refreshing="currentList.refreshing" :layout-key="searchOpen" tabs-selector=".record-status-tabs"
           @change="selectMovieStatus" @progress="movieMotion.progress = $event" @refresh="reload(true)" @reachbottom="loadMore">
-          <template #default="{ item: moviePage }">
-            <PageState skeleton="media"
+          <!-- #ifdef MP-WEIXIN -->
+        <view v-for="(moviePage, index) in panes" :key="moviePage.id + '-' + index" :slot="moviePage.slotName">
+        <!-- #endif -->
+        <!-- #ifndef MP-WEIXIN -->
+        <template #default="{ item: moviePage }">
+        <!-- #endif -->
+          <PageState v-if="moviePage.mounted" skeleton="media"
               :loading="!moviePage.loadingMore && (moviePage.loading || (!moviePage.loaded && !moviePage.error))"
               :has-content="moviePage.loaded"
               :content-key="listKey + ':' + moviePage.status + ':' + moviePage.contentRevision + ':' + (moviePage.loaded ? '' : moviePage.count)"
@@ -550,51 +565,60 @@ async function submitImport() {
                   </view>
                 </view>
               </template>
-              <view v-if="moviePage.rows.length" class="library-grid ui-gap-md ui-section">
-                <view v-for="(item, index) in moviePage.rows" :key="item.id" class="library-card ui-gap-sm"
-                  :style="appGridCell(index, moviePage.rows.length, 3, 'section', movieGridBreakpoints, 'page')">
-                  <view
-                    class="library-poster"
-                    role="button"
-                    tabindex="0"
-                    aria-label="编辑记录"
-                    :aria-description="item.title"
-                    @click="open(item)"
-                    @keydown.enter="open(item)"
-                    @keydown.space.prevent="open(item)"
-                  >
-                    <LibraryCover
-                      :file-id="item.fileId || ''"
-                      :url="item.coverImgUrl || ''"
-                      :title="item.title"
-                      :kind="kind"
-                    />
-                  </view>
-                  <template v-for="badge in (item.rankings ?? [])" :key="badge.rankingListId">
-                    <Top250Badge v-if="badge.name === '豆瓣电影Top250'" kind="movie" :list-id="badge.rankingListId" :work-id="item.creativeWorkId" :rank="badge.rank" />
-                    <view v-else class="library-ranking" :aria-label="rankingDisplayName(badge.name) + (badge.rank == null ? '' : ' 第' + badge.rank + '名')">
-                      <text v-if="badge.rank != null" class="library-rank">No.{{ badge.rank }}</text>
-                      <text class="library-rank-name">{{ rankingDisplayName(badge.name) }}</text>
+              <view v-if="moviePage.rows.length" class="ui-gap-md ui-section">
+                <ListBlock v-for="block in listBlocks(moviePage.rows, movieBlockSize, moviePage.id)" :key="block.id" :block-id="block.id" :keep-top="block.start === 0" :recycle="moviePage.rows.length > movieBlockSize * 3">
+                  <view class="library-grid ui-gap-md">
+                    <view v-for="(item, index) in block.rows" :key="item.id" class="library-card ui-gap-sm"
+                      :style="appGridCell(index, block.rows.length, 3, 'section', movieGridBreakpoints, 'page')">
+                      <view
+                        class="library-poster"
+                        role="button"
+                        tabindex="0"
+                        aria-label="编辑记录"
+                        :aria-description="item.title"
+                        @click="open(item)"
+                        @keydown.enter="open(item)"
+                        @keydown.space.prevent="open(item)"
+                      >
+                        <LibraryCover queued
+                          :file-id="item.fileId || ''"
+                          :url="item.coverImgUrl || ''"
+                          :title="item.title"
+                          :kind="kind"
+                        />
+                      </view>
+                      <template v-for="badge in (item.rankings ?? [])" :key="badge.rankingListId">
+                        <Top250Badge v-if="badge.name === '豆瓣电影Top250'" kind="movie" :list-id="badge.rankingListId" :work-id="item.creativeWorkId" :rank="badge.rank" />
+                        <view v-else class="library-ranking" :aria-label="rankingDisplayName(badge.name) + (badge.rank == null ? '' : ' 第' + badge.rank + '名')">
+                          <text v-if="badge.rank != null" class="library-rank">No.{{ badge.rank }}</text>
+                          <text class="library-rank-name">{{ rankingDisplayName(badge.name) }}</text>
+                        </view>
+                      </template>
+                      <text v-if="item.finishDate" class="library-date" :class="{ 'record-secondary-dark': isDark }">{{
+                        item.finishDate.slice(0, 10)
+                      }}</text>
                     </view>
-                  </template>
-                  <text v-if="item.finishDate" class="library-date" :class="{ 'record-secondary-dark': isDark }">{{
-                    item.finishDate.slice(0, 10)
-                  }}</text>
-                </view>
+                  </view>
+                </ListBlock>
               </view>
             </PageState>
-            <LoadMore :error="moviePage.moreError" :loading="moviePage.loadingMore"
+            <LoadMore v-if="moviePage.mounted" :error="moviePage.moreError" :loading="moviePage.loadingMore"
               :has-more="hasMorePageItems(moviePage.rows.length, moviePage.total, moviePage.ended)"
               @load="load(false, true)" />
-          </template>
-        </CategoryPager>
+        <!-- #ifndef MP-WEIXIN -->
+        </template>
+        <!-- #endif -->
+        <!-- #ifdef MP-WEIXIN -->
+        </view>
+        <!-- #endif -->
+      </CategoryPager>
       </template>
       <template v-else>
         <PageState skeleton="media" :loading="readList.loading && !readList.loadingMore" :show-refresh-indicator="false"
           :has-content="readList.loaded" :content-key="listKey"
           :error="readList.error" :empty="overview ? !previews.length : !readList.rows.length" @retry="load()">
           <template #loading>
-            <view class="ui-gap-md">
+            <view v-if="!readList.loaded" class="ui-gap-md">
               <ReadingShelf v-for="group in (overview ? readingGroups.slice(0, 3) : readingShelves)" :key="group.status"
                 :status="group.status" :label="group.label" :items="[]" :total="null" :overview="overview" :featured-columns="featuredColumns" loading />
             </view>

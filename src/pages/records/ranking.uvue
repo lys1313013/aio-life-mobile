@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { pushPage } from '../../services/page-push.ts'
 import { computed, getCurrentInstance, nextTick, ref, watch } from 'vue'
+// #ifdef MP-WEIXIN
+import { provide } from 'vue'
+// #endif
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import MobilePage from '../../components/MobilePage.uvue'
 import PageHeader from '../../components/PageHeader.uvue'
@@ -47,8 +50,29 @@ const trailingHeight = computed(() => {
   const lastStart = firstByRange.value.filter(i => i >= 0).pop() ?? 0
   return lastStart > 0 ? Math.max(0, feedHeight.value - (visible.value.length - lastStart) * rowHeight) : 0
 })
-const top = ref(0), scrollCommand = ref(0)
-const firstRow = computed(() => Math.max(0, Math.floor(top.value / rowHeight)))
+let top = 0
+const scrollCommand = ref(0), firstRow = ref(0)
+function setTop(value: number) {
+  top = Math.max(0, value)
+  firstRow.value = Math.floor(top / rowHeight)
+}
+// #ifdef MP-WEIXIN
+// 按一屏一段移动窗口，前后各保留一屏。实际滚动高度和跳转坐标始终按完整列表计算。
+const rowStart = computed(() => {
+  const size = Math.max(1, windowRows.value)
+  const first = Math.min(firstRow.value, Math.max(0, visible.value.length - 1))
+  return Math.max(0, (Math.floor(first / size) - 1) * size)
+})
+const rendered = computed(() => visible.value.slice(rowStart.value, rowStart.value + 4 * windowRows.value))
+// 临时文件只在本次榜单内复用，避免回滑重新下载同一批封面。
+const coverFiles = new Map<string, string>()
+provide('ranking-cover-files', coverFiles)
+// #endif
+// #ifndef MP-WEIXIN
+// 保留所有可聚焦按钮，支持键盘导航和辅助技术按名次查找。
+const rowStart = 0
+const rendered = visible
+// #endif
 const activeRange = computed(() => Math.floor(((visible.value[firstRow.value]?.rank || 1) - 1) / 50))
 function updateWindow() {
   if (!instance?.proxy || !loaded.value) return
@@ -59,10 +83,10 @@ function updateWindow() {
 useWindowResize(updateWindow)
 async function jump(index: number) {
   if (index < 0) return
-  scrollCommand.value = top.value
+  scrollCommand.value = top
   await nextTick()
-  top.value = index * rowHeight
-  scrollCommand.value = top.value
+  setTop(index * rowHeight)
+  scrollCommand.value = top
 }
 function locate() {
   const index = anchorIndex.value
@@ -72,7 +96,10 @@ function locate() {
 }
 let revision = 0
 function clearData() {
-  works.value = []; loaded.value = false; error.value = ''; top.value = 0; scrollCommand.value = 0
+  // #ifdef MP-WEIXIN
+  coverFiles.clear()
+  // #endif
+  works.value = []; loaded.value = false; error.value = ''; setTop(0); scrollCommand.value = 0
   onlyUnfinished.value = false
 }
 const scope = createRecordScope(clear => {
@@ -92,6 +119,9 @@ async function load() {
   try {
     const data = await scope.wait(fetchRankingWorks(kind.value, listId.value))
     if (current !== revision) return
+    // #ifdef MP-WEIXIN
+    coverFiles.clear()
+    // #endif
     works.value = data; loaded.value = true
     await nextTick()
     if (current === revision) {
@@ -145,11 +175,14 @@ function openSource() {
             <text class="label" :class="firstByRange[index] < 0 ? 'disabled' : activeRange === index ? 'accent' : inkClass">{{ start }}–{{ start + 49 }}</text>
           </button>
         </view>
-        <scroll-view class="feed" scroll-y direction="vertical" enhanced :show-scrollbar="false" :scroll-top="scrollCommand" :refresher-enabled="true" :refresher-triggered="loading" @refresherrefresh="load" @scroll="top = $event.detail.scrollTop">
+        <scroll-view class="feed" scroll-y direction="vertical" enhanced :show-scrollbar="false" :scroll-top="scrollCommand" :refresher-enabled="true" :refresher-triggered="loading" @refresherrefresh="load" @scroll="setTop($event.detail.scrollTop)">
           <view v-if="!visible.length" class="notice"><text class="label" :class="inkClass">暂无符合条件的作品</text></view>
-          <button role="button" v-for="(w, index) in visible" :key="w.workId" class="plain work" :class="{ focused: w.workId === workId, 'focused-dark': w.workId === workId && isDark }" :style="{ height: rowHeight + 'px' }" hover-class="none" :aria-label="'第' + w.rank + '名，' + w.title + (w.completed ? '，' + verb + (w.finishDate ? '，' + w.finishDate : '') : '')" @click="detail = w">
+          <!-- #ifdef MP-WEIXIN -->
+          <view v-if="rowStart" :style="{ height: rowStart * rowHeight + 'px' }" />
+          <!-- #endif -->
+          <button role="button" v-for="(w, index) in rendered" :key="w.workId" class="plain work" :class="{ focused: w.workId === workId, 'focused-dark': w.workId === workId && isDark }" :style="{ height: rowHeight + 'px' }" hover-class="none" :aria-label="'第' + w.rank + '名，' + w.title + (w.completed ? '，' + verb + (w.finishDate ? '，' + w.finishDate : '') : '')" @click="detail = w">
             <view class="cover">
-              <LibraryCover :in-load-range="index >= firstRow - 4 && index <= firstRow + windowRows + 4" file-id="" :url="w.coverPath || ''" :title="w.title" :kind="kind" tiny compact />
+              <LibraryCover :in-load-range="rowStart + index >= firstRow - 4 && rowStart + index <= firstRow + windowRows + 4" queued file-id="" :url="w.coverPath || ''" :title="w.title" :kind="kind" tiny compact />
               <text class="rank-corner">{{ w.rank }}</text>
             </view>
             <view class="work-info">
@@ -157,6 +190,9 @@ function openSource() {
               <CompletionStamp v-if="w.completed" :label="verb" :date="w.finishDate" />
             </view>
           </button>
+          <!-- #ifdef MP-WEIXIN -->
+          <view v-if="rowStart + rendered.length < visible.length" :style="{ height: (visible.length - rowStart - rendered.length) * rowHeight + 'px' }" />
+          <!-- #endif -->
           <view v-if="trailingHeight > 0" :style="{ height: trailingHeight + 'px' }" />
         </scroll-view>
       </view>

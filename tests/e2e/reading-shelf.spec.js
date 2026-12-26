@@ -323,3 +323,47 @@ for (const [kind, title] of [['read', '我的书架'], ['movie', '我的片单']
     await expect(page).toHaveTitle(title);
   });
 }
+
+test('查看全部读过的记录时连续翻页，回滑后还原首行、封面和日期', async ({ page, apiMock }) => {
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  const items = Array.from({ length: 150 }, (_, index) => ({
+    id: String(index + 1), title: '模拟读过' + (index + 1), creativeWorkId: String(3001 + index),
+    status: 'completed', type: 1, finishDate: '2026-11-30', coverImgUrl: '', rankings: [],
+  }));
+  const calls = [];
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'mock-reading'));
+  apiMock({
+    'GET /api/user/info': ok({ id: '1', nickname: '模拟读者' }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/read-record/page': request => {
+      const params = new URL(request.url()).searchParams;
+      expect(params.get('statuses')).toBe('completed');
+      expect(params.get('pageSize')).toBe('30');
+      const number = Number(params.get('page'));
+      calls.push(number);
+      return ok({ items: items.slice((number - 1) * 30, number * 30), total: items.length });
+    },
+  });
+  await page.goto('/#/pages/records/library?kind=read&shelf=completed');
+  const shelf = page.getByRole('group', { name: '读过', exact: true });
+  const first = shelf.getByRole('button', { name: '编辑《模拟读过1》' });
+  const last = shelf.getByRole('button', { name: '编辑《模拟读过150》' });
+  await expect(first).toBeInViewport();
+  await first.hover();
+  for (let number = 2; number <= 5; number++) {
+    await page.mouse.wheel(0, 30000);
+    await expect(shelf.locator('.list-block')).toHaveCount(number * 2);
+  }
+  await page.mouse.wheel(0, 30000);
+  await expect(last).toBeInViewport();
+  await expect(first).toHaveCount(0);
+  await page.mouse.wheel(0, -30000);
+  await expect(first).toBeInViewport();
+  await expect(first.locator('.library-cover-image')).toBeVisible();
+  const firstRow = shelf.locator('.shelf-book').filter({ has: page.getByText('模拟读过1', { exact: true }) });
+  await expect(firstRow.locator('.shelf-date')).toHaveText('11月30日');
+  await expect(last).toHaveCount(0);
+  expect(calls).toEqual([1, 2, 3, 4, 5]);
+});

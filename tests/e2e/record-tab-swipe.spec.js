@@ -101,8 +101,11 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await expect(active.getByRole('alert')).toHaveCount(0);
     await expect(active.getByRole('status', { name: '正在更新内容' })).toHaveCount(0);
     await expect(active.locator('.video-skeleton-body')).toHaveCount(0);
-    const scrollbars = await page.locator('.video-pager .category-pager-scroll .uni-scroll-view-scrollbar-hidden').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).scrollbarWidth));
-    expect(scrollbars).toEqual(['none', 'none', 'none', 'none']);
+    const frames = pager.locator('.category-pager-frame');
+    await expect(frames).toHaveCount(4);
+    const scrollbars = () => pager.locator('.category-pager-scroll .uni-scroll-view-scrollbar-hidden')
+      .evaluateAll(nodes => nodes.map(node => getComputedStyle(node).scrollbarWidth));
+    await expect.poll(scrollbars).toEqual(['none', 'none', 'none']);
     await page.screenshot({ path: info.outputPath('refreshed.png') });
     // 搜索栏展开时统计卡还在移动，收起时输入框先卸载。两端都等布局稳定后再点，避免外层被自动滚动。
     async function dismissSearch() {
@@ -147,17 +150,20 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await completed.click();
     await expect(completed).toHaveAttribute('aria-pressed', 'true');
     await expect(active.getByRole('button', { name: /^编辑视频/ })).toHaveCount(1);
-    await expect.poll(async () => Math.abs((await panes.nth(3).boundingBox()).x - bounds.x)).toBeLessThan(1);
+    await expect.poll(async () => Math.abs((await active.boundingBox()).x - bounds.x)).toBeLessThan(1);
+    // 远端内容回收后仍以最后一个滑块对齐，同时检查末页及相邻页均隐藏滚动条。
+    await expect.poll(scrollbars).toEqual(['none', 'none']);
+    await expect(frames.nth(3).locator('.video-page-active')).toHaveCount(1);
     const beforeBoundary = requests.length;
     await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
     await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - 100, y }] });
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await expect.poll(async () => Math.abs((await panes.nth(3).boundingBox()).x - bounds.x)).toBeLessThan(1);
+    await expect.poll(async () => Math.abs((await active.boundingBox()).x - bounds.x)).toBeLessThan(1);
     expect(requests).toHaveLength(beforeBoundary);
     await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: bounds.x + 30, y }] });
     await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: bounds.x + 150, y }] });
     await touch.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
-    await expect.poll(async () => Math.abs((await panes.nth(3).boundingBox()).x - bounds.x)).toBeLessThan(1);
+    await expect.poll(async () => Math.abs((await active.boundingBox()).x - bounds.x)).toBeLessThan(1);
     await expect(completed).toHaveAttribute('aria-pressed', 'true');
     await touch.detach();
 

@@ -7,6 +7,7 @@ import AppIcon from '../../../components/AppIcon.uvue'
 import ContentSkeleton from '../../../components/ContentSkeleton.uvue'
 import ImagePlaceholder from '../../../components/ImagePlaceholder.uvue'
 import { isDark } from '../../../services/theme.ts'
+import { useListBlocks } from '../../../services/list-blocks.ts'
 import { appScrollColumns } from '../../../services/app-layout.ts'
 import spacing from '../../../styles/spacing.json'
 
@@ -35,6 +36,11 @@ const placeholders = computed(() => {
 const books = computed(() => placeholders.value
   ? Array.from({ length: placeholders.value }, (_, index) => ({ id: 'placeholder-' + index }))
   : props.items)
+const listBlocks = useListBlocks()
+// 概览的横向书架和时间轴保持为一组，查看全部时只保留屏幕附近的封面。
+const blocks = computed(() => props.overview || props.loading
+  ? [{ id: props.status, rows: books.value }]
+  : listBlocks(books.value, 15, props.status))
 const columns = computed(() => {
   if (!featured.value) return { track: {}, cell: {} }
   const count = props.featuredColumns
@@ -64,46 +70,49 @@ function rankingDescription(rankings: Array<{ name: string; rank: number | null 
         <AppIcon name="ant-design:right-outlined" :size="14" />
       </button>
     </view>
-    <ReadingShelfTrack :featured="featured" :track-style="columns.track">
-      <view v-for="book in books" :key="book.id" class="shelf-book" :style="columns.cell"
-        :class="{ 'shelf-feature': featured, 'shelf-row': !featured }" @click="!loading && emit('open', book)">
-        <template v-if="timeline">
-          <view class="shelf-date-slot">
-            <ContentSkeleton v-if="loading" variant="caption" />
-            <text v-else-if="book.finishDate" class="shelf-date" :class="{ 'shelf-secondary-dark': isDark }">{{ finishedDate(book.finishDate) }}</text>
+    <view>
+      <ReadingShelfTrack v-for="(block, index) in blocks" :key="block.id" :featured="featured" :track-style="columns.track"
+        :block-id="block.id" :keep-top="index === 0" :recycle="blocks.length > 4">
+        <view v-for="book in block.rows" :key="book.id" class="shelf-book" :style="columns.cell"
+          :class="{ 'shelf-feature': featured, 'shelf-row': !featured }" @click="!loading && emit('open', book)">
+          <template v-if="timeline">
+            <view class="shelf-date-slot">
+              <ContentSkeleton v-if="loading" variant="caption" />
+              <text v-else-if="book.finishDate" class="shelf-date" :class="{ 'shelf-secondary-dark': isDark }">{{ finishedDate(book.finishDate) }}</text>
+            </view>
+            <view class="shelf-marker" aria-hidden="true">
+              <view class="shelf-line" :class="{ 'shelf-line-dark': isDark }" />
+              <view class="shelf-dot" :class="{ 'shelf-dot-dark': isDark }" />
+            </view>
+          </template>
+          <view v-if="loading" class="shelf-cover" :style="coverStyle" :class="{ 'shelf-large-cover': featured, 'shelf-small-cover': timeline }">
+            <ImagePlaceholder loading />
           </view>
-          <view class="shelf-marker" aria-hidden="true">
-            <view class="shelf-line" :class="{ 'shelf-line-dark': isDark }" />
-            <view class="shelf-dot" :class="{ 'shelf-dot-dark': isDark }" />
+          <view v-else class="shelf-cover" :style="coverStyle" :class="{ 'shelf-large-cover': featured, 'shelf-small-cover': timeline }" role="button" tabindex="0"
+            :aria-label="'编辑《' + book.title + '》'" :aria-description="rankingDescription(book.rankings)"
+            @keydown.enter.self="emit('open', book)" @keydown.space.self.prevent="emit('open', book)">
+            <LibraryCover :queued="!overview" :file-id="book.fileId || ''" :url="book.coverImgUrl || ''" :title="book.title" kind="read" compact />
           </view>
-        </template>
-        <view v-if="loading" class="shelf-cover" :style="coverStyle" :class="{ 'shelf-large-cover': featured, 'shelf-small-cover': timeline }">
-          <ImagePlaceholder loading />
-        </view>
-        <view v-else class="shelf-cover" :style="coverStyle" :class="{ 'shelf-large-cover': featured, 'shelf-small-cover': timeline }" role="button" tabindex="0"
-          :aria-label="'编辑《' + book.title + '》'" :aria-description="rankingDescription(book.rankings)"
-          @keydown.enter.self="emit('open', book)" @keydown.space.self.prevent="emit('open', book)">
-          <LibraryCover :file-id="book.fileId || ''" :url="book.coverImgUrl || ''" :title="book.title" kind="read" compact />
-        </view>
-        <view v-if="loading" class="ui-gap-sm" :class="featured ? 'shelf-feature-loading' : 'shelf-copy'">
-          <ContentSkeleton variant="caption" />
-          <ContentSkeleton v-if="featured || showDate" variant="caption" />
-        </view>
-        <view v-else :class="featured ? 'shelf-caption' : 'shelf-copy'">
-          <text class="shelf-title" :class="{ 'shelf-feature-title': featured, 'shelf-text-dark': isDark }" :max-lines="featured ? 1 : 2">{{ book.title }}</text>
-          <view v-if="(showDate && book.finishDate) || book.rankings?.length" class="shelf-badges" :class="{ 'shelf-metadata': !overview }">
-            <text v-if="showDate && book.finishDate" class="shelf-date" :class="{ 'shelf-secondary-dark': isDark }">{{ finishedDate(book.finishDate) }}</text>
-            <template v-for="badge in book.rankings" :key="badge.rankingListId">
-              <Top250Badge v-if="badge.name === top250Name" kind="read" :compact="featured" :list-id="badge.rankingListId" :work-id="book.creativeWorkId" :rank="badge.rank" />
-              <view v-else class="shelf-badge" :class="{ 'shelf-badge-dark': isDark }">
-                <text v-if="badge.rank != null" class="shelf-rank" :class="{ 'shelf-rank-dark': isDark }">No.{{ badge.rank }}</text>
-                <text class="shelf-rank-name" :class="{ 'shelf-rank-name-dark': isDark }">{{ rankingName(badge.name) }}</text>
-              </view>
-            </template>
+          <view v-if="loading" class="ui-gap-sm" :class="featured ? 'shelf-feature-loading' : 'shelf-copy'">
+            <ContentSkeleton variant="caption" />
+            <ContentSkeleton v-if="featured || showDate" variant="caption" />
+          </view>
+          <view v-else :class="featured ? 'shelf-caption' : 'shelf-copy'">
+            <text class="shelf-title" :class="{ 'shelf-feature-title': featured, 'shelf-text-dark': isDark }" :max-lines="featured ? 1 : 2">{{ book.title }}</text>
+            <view v-if="(showDate && book.finishDate) || book.rankings?.length" class="shelf-badges" :class="{ 'shelf-metadata': !overview }">
+              <text v-if="showDate && book.finishDate" class="shelf-date" :class="{ 'shelf-secondary-dark': isDark }">{{ finishedDate(book.finishDate) }}</text>
+              <template v-for="badge in book.rankings" :key="badge.rankingListId">
+                <Top250Badge v-if="badge.name === top250Name" kind="read" :compact="featured" :list-id="badge.rankingListId" :work-id="book.creativeWorkId" :rank="badge.rank" />
+                <view v-else class="shelf-badge" :class="{ 'shelf-badge-dark': isDark }">
+                  <text v-if="badge.rank != null" class="shelf-rank" :class="{ 'shelf-rank-dark': isDark }">No.{{ badge.rank }}</text>
+                  <text class="shelf-rank-name" :class="{ 'shelf-rank-name-dark': isDark }">{{ rankingName(badge.name) }}</text>
+                </view>
+              </template>
+            </view>
           </view>
         </view>
-      </view>
-    </ReadingShelfTrack>
+      </ReadingShelfTrack>
+    </view>
   </view>
 </template>
 

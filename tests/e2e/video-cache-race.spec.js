@@ -36,7 +36,6 @@ for (const order of ['旧响应先返回', '旧响应后返回', '旧请求失�
       ['PUT /api/b-video/' + row.id]: request => { row = { ...row, ...request.postDataJSON() }; return ok(true); },
     });
     const active = page.locator('.video-page-active');
-    const completedPage = page.locator('.video-page-content').nth(3);
     const tabs = page.getByRole('group', { name: '视频状态', exact: true });
     const completed = tabs.getByRole('button', { name: '已完成', exact: true });
     const inProgress = tabs.getByRole('button', { name: '进行中', exact: true });
@@ -67,8 +66,9 @@ for (const order of ['旧响应先返回', '旧响应后返回', '旧请求失�
       // 响应处理后等待浏览器绘制，确认旧 finally 没有收起新请求的 loading。
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       if (order !== '旧响应后返回') {
-        await expect(completedPage.locator('.page-state')).toHaveAttribute('aria-busy', 'true');
-        await expect(completedPage.getByRole('button', { name: /^编辑视频：/ })).toHaveCount(0);
+        await expect(completed).toHaveAttribute('aria-pressed', 'true');
+        await expect(active.locator('.page-state')).toHaveAttribute('aria-busy', 'true');
+        await expect(active.getByRole('button', { name: /^编辑视频：/ })).toHaveCount(0);
         fresh.release();
       }
       await expect(active.getByRole('button', { name: '编辑视频：保存后的新标题', exact: true })).toBeVisible();
