@@ -1,3 +1,4 @@
+import { createScrollLower } from '../src/services/scroll-lower.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -34,6 +35,7 @@ const noopObject = () => ({})
 
 function setupPager(props, onChange) {
   return pager.setup({
+    createScrollLower,
     ref, watch, nextTick, defineProps: () => props, withDefaults: value => value, defineExpose: noop,
     defineEmits: () => (name, index) => { if (name === 'change') onChange(index) },
     getCurrentInstance: noop, onMounted: noop, onUnmounted: noop, onResize: noop, useAppLayout: noopObject,

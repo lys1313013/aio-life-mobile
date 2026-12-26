@@ -8,7 +8,7 @@ test('未传滚动位置或传入非有限数字时，公共页面不向原生�
   const source = fs.readFileSync(new URL('../src/components/MobilePage.uvue', import.meta.url), 'utf8');
   const { descriptor } = parse(source);
   const script = descriptor.scriptSetup.content.replace(/^import .*$/gm, '');
-  const prefix = `const useAppLayout = () => ({ compactFloatingAction: () => false }); const input = {}; const computed = fn => ({ get value() { return fn() } });
+  const prefix = `const createScrollLower = () => ({}); const useAppLayout = () => ({ compactFloatingAction: () => false }); const input = {}; const computed = fn => ({ get value() { return fn() } });
     const ref = value => ({ value }), defineProps = () => input, withDefaults = props => props;
     const provide = () => {}, useRefreshTheme = () => 'black', onMounted = () => {}, defineEmits = () => {};
     const useMenuPageDisplay = () => ({ ready: { value: true }, locked: { value: false } });`;

@@ -2,7 +2,7 @@
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import CategoryTabs from "../../components/CategoryTabs.uvue";
 import ListBlock from '../../components/ListBlock.uvue';
-import { listBlocks } from '../../services/list-blocks.ts';
+import { useListBlocks, usePagerPanes } from '../../services/list-blocks.ts';
 import CategoryPager from '../../components/CategoryPager.uvue';
 import MobileSwitch from '../../components/MobileSwitch.uvue';
 import { usePageRefresh } from '../../services/page-refresh.ts'
@@ -73,7 +73,7 @@ function selectCategory(index: number) {
 function toggleExpired() {
   includeExpired.value = !includeExpired.value;
 }
-// 预先挂载当前和相邻分类，访问过的分类不卸载，返回时保留滚动位置。
+// 预先挂载当前和相邻分类，回收远页时保留已展开的条数。
 watch([categoryTabs, categoryIndex], ([tabs, index], [, previous]) => {
   // 直接点远处的标签时，swiper 动画同样经过中间的分类。
   const from = previous ?? index;
@@ -81,8 +81,9 @@ watch([categoryTabs, categoryIndex], ([tabs, index], [, previous]) => {
     if (!limits.value[tab.value]) limits.value[tab.value] = batch;
   }
 }, { immediate: true });
+const listBlocks = useListBlocks();
 const memberPages = computed(() => categoryTabs.value.map(tab => ({
-  ...tab, blocks: listBlocks(grouped.value.get(tab.value)!, batch, limits.value[tab.value] || 0),
+  ...tab, blocks: listBlocks(grouped.value.get(tab.value)!, batch, tab.value, limits.value[tab.value] || 0),
 })));
 function more(index: number) {
   const tab = memberPages.value[index];
@@ -175,9 +176,10 @@ function open(item = null) {
   if (pager.value?.ignoreClick()) return;
   openRecordEditor('/pages/member/edit', { id: item?.id, record: item });
 }
+const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePagerPanes(memberPages, categoryIndex, page => page.value);
 </script>
 <template>
-  <MobilePage class="subscription-canvas" :class="{ 'subscription-canvas-dark': isDark }" :scroll-locked="true" :refresh-disabled="true">
+  <MobilePage class="subscription-canvas" :class="{ 'subscription-canvas-dark': isDark }" paged>
     <template #header>
       <PageHeader title="订阅" :back="true" @back="uni.navigateBack()" />
     </template>
@@ -206,8 +208,14 @@ function open(item = null) {
         <CategoryTabs class="member-category-scroll" center-active :items="categoryTabs" :current="categoryIndex" variant="underline" label="会员分类" id-prefix="member-category" item-class="member-category-tab" label-class="member-category-label" count-class="member-category-count" :loading="loading && !loaded" @change="selectCategory" />
         <view class="member-filter-options"><MobileSwitch label="包含过期" aria-label="包含过期" :checked="includeExpired" @change="toggleExpired" /></view>
       </view>
-      <CategoryPager ref="pager" :items="memberPages" :current="categoryIndex" local-paging reserve-for-floating-action :refreshing="refreshing" :layout-key="pagerLayout" tabs-selector=".member-category-scroll" @change="selectCategory" @refresh="load(true)" @reachbottom="more">
-      <template #default="{ item: memberPage, active }"><view :class="{ 'member-page-active': active }">
+      <CategoryPager windowed @gridscroll="pagerScroll" @settled="pagerSettled" ref="pager" :items="pagerItems" :current="categoryIndex" local-paging reserve-for-floating-action :refreshing="refreshing" :layout-key="pagerLayout" tabs-selector=".member-category-scroll" @change="selectCategory" @refresh="load(true)" @reachbottom="more">
+      <!-- #ifdef MP-WEIXIN -->
+        <view v-for="(memberPage, index) in panes" :key="memberPage.id + '-' + index" :slot="memberPage.slotName">
+        <!-- #endif -->
+        <!-- #ifndef MP-WEIXIN -->
+        <template #default="{ item: memberPage }">
+        <!-- #endif -->
+          <view v-if="memberPage.mounted" :class="{ 'member-page-active': memberPage.active }">
       <PageState skeleton="list" :show-refresh-indicator="false" :loading="loading" :error="error" :has-content="loaded" :empty="!memberPage.count" :empty-text="rows.length > 0 && !includeExpired ? '暂无生效中的会员' : '暂无会员'" @retry="load()">
         <template #loading>
           <view v-if="!loaded" class="member-grid" aria-hidden="true">
@@ -225,9 +233,9 @@ function open(item = null) {
           </view>
         </template>
         <view class="ui-gap-md">
-          <ListBlock v-for="(block, index) in memberPage.blocks" :key="index" :recycle="memberPage.blocks.length > 4">
+          <ListBlock v-for="block in memberPage.blocks" :key="block.id" :block-id="block.id" :keep-top="block.start === 0" :recycle="memberPage.blocks.length > 4">
             <view class="member-grid">
-              <button hover-class="none" role="button" tabindex="0" v-for="item in block" :key="item.id" class="member-card ui-type-body" :class="{ 'member-card-dark': isDark }" :style="memberCardStyle(item.color, isDark)" :aria-label="'编辑订阅：' + item.name" @click="open(item)" @keydown.enter.prevent="open(item)" @keydown.space.prevent="open(item)">
+              <button hover-class="none" role="button" tabindex="0" v-for="item in block.rows" :key="item.id" class="member-card ui-type-body" :class="{ 'member-card-dark': isDark }" :style="memberCardStyle(item.color, isDark)" :aria-label="'编辑订阅：' + item.name" @click="open(item)" @keydown.enter.prevent="open(item)" @keydown.space.prevent="open(item)">
                 <view class="card-heading">
                   <view class="member-logo-frame"><MembershipLogo :icon-key="item.providerIconKey" :category="item.category" :name="item.providerName || item.provider || item.name" :size="36" /></view>
                   <view class="member-identity">
@@ -262,7 +270,14 @@ function open(item = null) {
           </ListBlock>
         </view>
       </PageState>
-      </view></template></CategoryPager>
+      </view>
+        <!-- #ifndef MP-WEIXIN -->
+        </template>
+        <!-- #endif -->
+        <!-- #ifdef MP-WEIXIN -->
+        </view>
+        <!-- #endif -->
+      </CategoryPager>
     </view>
     <template #fixed>
       <FloatingActionButton label="新增订阅" :disabled="loading" @click="open()" />

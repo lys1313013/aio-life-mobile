@@ -1,3 +1,4 @@
+import { createScrollLower } from '../src/services/scroll-lower.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -40,6 +41,7 @@ function fixture(t, paged = false) {
   }
   const timers = new Set()
   const pager = scope.run(() => setup('components/CategoryPager', {
+    createScrollLower,
     getCurrentInstance: noop, useAppLayout: empty, onResize: noop,
     defineProps: () => props, withDefaults: value => value, defineExpose: api => { page.pager.value = api },
     defineEmits: () => (event, index) => { if (event === 'change') page.pageChanged(index) },

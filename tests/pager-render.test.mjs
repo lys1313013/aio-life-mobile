@@ -1,7 +1,9 @@
+import { createScrollLower } from '../src/services/scroll-lower.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildSync } from 'esbuild'
 import { effectScope, nextTick, reactive, ref } from 'vue'
+import { fixedPagerItems, usePagerPanes } from '../src/services/list-blocks.ts'
 import { setup } from './support/uvue-setup.mjs'
 
 const items = (count, prefix = '') => Array.from({ length: count }, (_, i) => ({ id: prefix + i }))
@@ -20,6 +22,7 @@ test('微信从第二页起滑和动画中途折返时，状态标签与滑块�
   const props = reactive({ items: items(4), current: 1, trackProgress: true })
   let progress
   const pager = scope.run(() => setup('components/CategoryPager', {
+    createScrollLower,
     defineProps: () => props, withDefaults: value => value, defineExpose() {},
     defineEmits: () => (name, value) => {
       if (name === 'change') props.current = value
@@ -55,6 +58,156 @@ test('微信从第二页起滑和动画中途折返时，状态标签与滑块�
   assert.equal(progress, 1.6)
 })
 
+test('微信无跟手指示器的分类无需逐帧事件，抬手时仍可区分轻点与滑动', t => {
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  let now = 100
+  const pager = scope.run(() => setup('components/CategoryPager', {
+    createScrollLower, defineProps: () => ({ items: [], current: 0 }), withDefaults: value => value,
+    defineEmits: () => () => {}, defineExpose() {}, getCurrentInstance() {}, onResize() {},
+    Date: { now: () => now }, useAppLayout: () => ({}),
+  }, '{ touchStart, touchEnd, ignoreClick }'))
+  const gesture = (x, y) => {
+    pager.touchStart({ touches: [{ clientX: 160, clientY: 330 }] })
+    pager.touchEnd({ changedTouches: [{ clientX: x, clientY: y }] })
+    return pager.ignoreClick()
+  }
+  assert.equal(gesture(162, 331), false)
+  assert.equal(gesture(45, 330), true)
+  now += 401
+  assert.equal(pager.ignoreClick(), false)
+  assert.equal(gesture(160, 550), true)
+})
+
+test('微信列表先按实测高度占位再回收，快速折返与卸载不会遗留隐藏的区块', async t => {
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const hidden = new Set()
+  const props = reactive({ recycle: true, blockId: 'page:2' })
+  let mount, unmount, notify, disconnected = false
+  const block = scope.run(() => setup('components/ListBlock', {
+    defineProps: () => props, getCurrentInstance: () => ({ proxy: {} }), inject: () => hidden,
+    onMounted: fn => { mount = fn }, onUnmounted: fn => { unmount = fn },
+    uni: { getWindowInfo: () => ({ windowHeight: 844 }), createIntersectionObserver: () => ({
+      relativeToViewport() { return this }, observe(_, fn) { notify = fn }, disconnect() { disconnected = true },
+    }) },
+  }, '{ height }'))
+  mount()
+  const out = () => notify({ intersectionRatio: 0, boundingClientRect: { top: 2200, bottom: 3700, height: 1500 } })
+  const back = () => notify({ intersectionRatio: 1 })
+  const first = out()
+  assert.equal(block.height.value, 1500)
+  assert.equal(hidden.size, 0)
+  await first
+  assert.ok(hidden.has(props.blockId))
+  await back()
+  assert.equal(block.height.value, 0)
+  assert.equal(hidden.size, 0)
+  await Promise.all([out(), back()])
+  assert.equal(hidden.size, 0)
+  assert.equal(block.height.value, 0)
+  await out()
+  props.recycle = false
+  await nextTick()
+  assert.equal(hidden.size, 0)
+  assert.equal(block.height.value, 0)
+  assert.equal(disconnected, true)
+  disconnected = false
+  props.keepTop = true
+  props.recycle = true
+  await nextTick()
+  assert.equal(block.height.value, 0)
+  assert.equal(hidden.size, 0)
+  props.keepTop = false
+  await nextTick()
+  assert.equal(disconnected, false, '首段不注册回收观察器，移出首位后才开始观察')
+  const pending = out()
+  unmount()
+  await pending
+  assert.equal(hidden.size, 0)
+})
+
+test('微信分页只保留相邻页，跨页动画保留经过的分类，重新挂载时按 ID 恢复偏移', async t => {
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const pages = ref(items(6)), current = ref(0)
+  const panes = scope.run(() => usePagerPanes(pages, current, item => item.id))
+  const props = { windowed: true, get items() { return panes.pagerItems.value }, get current() { return current.value } }
+  const pager = scope.run(() => setup('components/CategoryPager', {
+    createScrollLower,
+    defineProps: () => props, withDefaults: value => value, defineExpose() {},
+    defineEmits: () => (name, key, top) => {
+      if (name === 'settled') panes.settled()
+      if (name === 'gridscroll') panes.scroll(key, top)
+    },
+    getCurrentInstance() {}, onResize() {}, useAppLayout: () => ({}),
+  }, '{ onScroll, finishGesture }'))
+  const mounted = () => props.items.filter(row => row.mounted).map(row => row.id)
+  const top = i => props.items[i].scrollTop
+  const finish = current => pager.finishGesture({ detail: { current } })
+  assert.deepEqual(mounted(), ['0', '1'])
+  pager.onScroll(0, { detail: { scrollTop: 1840 } })
+  assert.equal(top(0), 0, '不能把滚动事件逐帧回写给当前滚动容器')
+  current.value = 1
+  await nextTick()
+  assert.deepEqual(mounted(), ['0', '1', '2'])
+  current.value = 5
+  await nextTick()
+  assert.deepEqual(mounted(), ['1', '2', '3', '4', '5'])
+  finish(1)
+  assert.equal(mounted().length, 5, '过期落位不能提前回收经过的分类')
+  finish(5)
+  await nextTick()
+  assert.deepEqual(mounted(), ['4', '5'])
+  pages.value = [{ id: 'new' }, ...pages.value]
+  current.value = 1
+  await nextTick()
+  assert.equal(top(1), 1840)
+  assert.equal(top(0), 0)
+  finish(1)
+  await nextTick()
+  assert.deepEqual(mounted(), ['new', '0', '1'])
+  pages.value = items(6, 'search-')
+  await nextTick()
+  assert.equal(top(1), 0, '切换搜索条件后不能沿用同位置的旧分类偏移')
+})
+
+for (const windowed of [true, false]) test('微信' + (windowed ? '分区' : '固定标签') + '快速滑过新增一页时补发触底，忽略重复通知、相邻页和回弹', async t => {
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const panes = windowed ? items(2).map(row => ({ ...row, mounted: true }))
+    : fixedPagerItems([{ label: '全部', rows: items(60) }, { label: '未读', rows: [] }])
+  const props = reactive({ items: panes, current: 0, windowed })
+  const calls = []
+  const pager = scope.run(() => setup('components/CategoryPager', {
+    createScrollLower, defineProps: () => props, withDefaults: value => value, defineExpose() {},
+    defineEmits: () => (event, index) => { if (event === 'reachbottom') calls.push(index) },
+    getCurrentInstance() {}, onResize() {}, useAppLayout: () => ({}),
+  }, '{ onScroll, onLower }'))
+  const scroll = (scrollTop, scrollHeight, index = 0) => pager.onScroll(index, { detail: { scrollTop, scrollHeight } })
+  scroll(3379, 3920)
+  pager.onLower(0)
+  scroll(3380, 3921)
+  scroll(3400, 3950)
+  scroll(7214, 7755, 1)
+  pager.onLower(1)
+  assert.deepEqual(calls, [0])
+  scroll(7214, 7755)
+  assert.deepEqual(calls, [0, 0], '平台漏掉第二次 scrolltolower 时仍继续分页')
+  pager.onLower(0)
+  scroll(7214, 7755)
+  assert.deepEqual(calls, [0, 0], '同一次触底不能再取下一页')
+  props.current = 1
+  await nextTick()
+  scroll(11049, 11590, 1)
+  assert.deepEqual(calls, [0, 0], '恢复其他分类位置时不补发')
+  pager.onLower(1)
+  scroll(200, 11590, 1)
+  scroll(11049, 11590, 1)
+  pager.onLower(1)
+  assert.deepEqual(calls, [0, 0, 1, 1], '离开底部再回来仍可正常触底')
+})
+
 test('微信衣橱目录插入分类时，滑动和落位均以分类 ID 为准，忽略已经移除的分类', async t => {
   const scope = effectScope()
   t.after(() => scope.stop())
@@ -63,6 +216,7 @@ test('微信衣橱目录插入分类时，滑动和落位均以分类 ID 为准�
     items: [{ slotName: 'wardrobe-all' }, { slotName: 'wardrobe-dress' }],
   })
   const pager = scope.run(() => setup('components/CategoryPager', {
+    createScrollLower,
     defineProps: () => props, withDefaults: value => value, defineExpose() {},
     defineEmits: () => (_, index) => { props.current = index },
     getCurrentInstance() {}, onResize() {}, useAppLayout: () => ({}),
@@ -177,4 +331,33 @@ test('微信时迹连续翻周、跨年和回滑时，目标时间轴位置稳�
   assert.deepEqual(panes.value.map(p => p.step), [0])
   previews.value = true
   assert.deepEqual(panes.value.map(p => p.date), ['2027-01-05', '2026-12-31', '2027-02-01'])
+})
+
+test('微信固定标签只传定位字段，切换后搜索重置对应页，滑动抬手防误触', async t => {
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const panes = fixedPagerItems([{ label: '看板' }, { label: '书架', rows: items(120) }, { label: '笔记' }])
+  assert.deepEqual(panes[1], { id: '书架', slotName: 'pane-1' })
+  const props = reactive({ items: panes, current: 1, localPaging: true })
+  const changes = []
+  const pager = scope.run(() => setup('components/CategoryPager', {
+    createScrollLower, defineProps: () => props, withDefaults: value => value, defineExpose() {},
+    defineEmits: () => (event, index) => { if (event === 'change') changes.push(index) },
+    getCurrentInstance() {}, onResize() {}, useAppLayout: () => ({}),
+  }, '{ onScroll, resetScroll, scrollTargets, touchStart, touchEnd, ignoreClick, change }'))
+  pager.onScroll(1, { detail: { scrollTop: 1640, scrollHeight: 4830 } })
+  pager.resetScroll(1)
+  assert.equal(pager.scrollTargets.value[1], 1640)
+  await nextTick()
+  assert.equal(pager.scrollTargets.value[1], 0)
+  const point = clientX => [{ clientX, clientY: 80 }]
+  pager.touchStart({ touches: point(320) })
+  pager.touchEnd({ changedTouches: point(318) })
+  assert.equal(pager.ignoreClick(), false)
+  pager.touchStart({ touches: point(320) })
+  pager.touchEnd({ changedTouches: point(40) })
+  assert.equal(pager.ignoreClick(), true)
+  pager.change({ detail: { current: 2, currentItemId: 'pane-2', source: 'touch' } })
+  pager.change({ detail: { current: 0, currentItemId: 'pane-0', source: '' } })
+  assert.deepEqual(changes, [2])
 })

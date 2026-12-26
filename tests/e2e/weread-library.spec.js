@@ -165,7 +165,7 @@ test('微信读书没有笔记本时不显示空选择框或请求笔记', async
 
 test('微信读书笔记本长列表可直接搜索未显示的书，也可滚动至末本', async ({ page, apiMock }) => {
   await page.setViewportSize({ width: 768, height: 780 });
-  const extraBooks = Array.from({ length: 34 }, (_, index) => ({
+  const extraBooks = Array.from({ length: 124 }, (_, index) => ({
     bookId: 'extra-' + index, title: '城市手记 第' + (index + 1) + '卷', author: '唐沐', cover: books[2].cover,
   }));
   const last = extraBooks.at(-1);
@@ -185,10 +185,14 @@ test('微信读书笔记本长列表可直接搜索未显示的书，也可滚�
   await button(picker, '清空搜索').click();
   await expect(target).toHaveCount(0);
   await picker.locator('.notebooks').hover();
-  await page.mouse.wheel(0, 5000);
+  for (const count of [4, 6, 8, 9]) {
+    await page.mouse.wheel(0, 5000);
+    await expect(picker.locator('.list-block')).toHaveCount(count);
+  }
   await expect(target).toHaveCount(1);
   await page.mouse.wheel(0, 5000);
   await expect(target).toBeInViewport({ ratio: 1 });
+  await expect(button(picker, extraBooks[0].title)).toHaveCount(0);
   expect((await search.boundingBox()).y).toBeCloseTo(initial.y, 0);
   await target.click();
   await expect(current).toContainText(last.title);
@@ -237,9 +241,10 @@ test('书架和笔记分别触底展开，搜索未展开的内容，同区间�
     await waitForMotion(page);
     const prefix = tab === '我的书架' ? '模拟书籍' : '模拟划线';
     await scroll.hover();
-    for (let block = 2; block <= Math.ceil(shelf.length / initial); block++) {
+    const blockSize = tab === '我的书架' ? 12 : 15;
+    for (let batch = 2; batch <= Math.ceil(shelf.length / initial); batch++) {
       await page.mouse.wheel(0, 30000);
-      await expect(scroll.locator('.list-block')).toHaveCount(block);
+      await expect(scroll.locator('.list-block')).toHaveCount(Math.ceil(Math.min(batch * initial, shelf.length) / blockSize));
     }
     await page.mouse.wheel(0, 30000);
     await expect(scroll.getByText(prefix + '119', { exact: true })).toBeInViewport();

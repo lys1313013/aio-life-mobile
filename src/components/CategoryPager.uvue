@@ -3,6 +3,9 @@ import { useAppLayout } from '../services/app-layout.ts'
 import { getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { onResize } from '@dcloudio/uni-app';
 import { isDark } from '../services/theme.ts';
+// #ifdef MP-WEIXIN || WEB
+import { createScrollLower } from '../services/scroll-lower.ts';
+// #endif
 // #ifdef WEB
 import { bindHorizontalWheel, bindPagerMouseDrag } from '../services/pager-mouse-drag.ts';
 // #endif
@@ -10,50 +13,48 @@ const props = withDefaults(defineProps<{
   items: any[]; current: number; disabled?: boolean; refreshing?: boolean; layoutKey?: any;
   tabsSelector?: string; refreshEnabled?: boolean; trackProgress?: boolean; trackSwipeEnd?: boolean;
   reserveForFloatingAction?: boolean | boolean[];
-  localPaging?: boolean; localPageKey?: string;
+  windowed?: boolean; nativeSwipe?: boolean; localPaging?: boolean; localPageKey?: string;
 }>(), { disabled: false, refreshing: false, refreshEnabled: true, tabsSelector: '.category-tabs' });
-const emit = defineEmits(['change', 'refresh', 'reachbottom', 'progress', 'scroll']);
+const emit = defineEmits(['change', 'refresh', 'reachbottom', 'progress', 'scroll', 'gridscroll', 'settled', 'viewport']);
 const scrollTargets = ref<number[]>([]);
 const positions: number[] = [];
+const duration = 360;
 function resetScroll(index: number) {
   if (!props.localPaging || index < 0) return;
   // 先同步实际偏移，再发出 0，避免连续搜索时 scroll-top 没有变化。
   scrollTargets.value[index] = positions[index] || 0;
   nextTick(() => { scrollTargets.value[index] = 0; });
-  // #ifdef WEB
-  if (index === props.current) reachedHeight = 0;
+  // #ifdef MP-WEIXIN || WEB
+  if (index === props.current) bottomEvents.reset();
   // #endif
 }
-// 本地列表能在一帧内追加，H5 原生 scrolltolower 的 200ms 节流可能漏掉下一次触底。
-// #ifdef WEB
-let reachedHeight = 0;
-watch(() => props.current, () => { reachedHeight = 0; });
+// #ifdef MP-WEIXIN || WEB
+const bottomEvents = createScrollLower();
+watch([() => props.current, () => props.items[props.current]?.id], bottomEvents.reset);
 // #endif
 function onScroll(index: number, event) {
   if (props.localPaging) positions[index] = event.detail.scrollTop;
   if (index !== props.current) return;
-  emit('scroll');
-  // #ifdef WEB
-  if (!props.localPaging) return;
-  const { scrollTop, scrollHeight, deltaY } = event.detail;
-  const viewport = event.currentTarget?.clientHeight;
-  if (!viewport || !scrollHeight) return;
-  if (scrollTop + viewport + 50 < scrollHeight) reachedHeight = 0;
-  else if (deltaY < 0 && reachedHeight !== scrollHeight) {
-    reachedHeight = scrollHeight;
-    emit('reachbottom', index);
-  }
+  if (props.windowed) {
+    const item = props.items[index];
+    if (!item?.mounted) return;
+    emit('gridscroll', item.id, event.detail.scrollTop, height.value);
+  } else if (!props.items[index]?.slotName) emit('scroll');
+  // #ifdef MP-WEIXIN || WEB
+  if (bottomEvents.scroll(event)) emit('reachbottom', index);
   // #endif
 }
 function onLower(index: number) {
-  // #ifdef WEB
-  if (props.localPaging) return;
+  // #ifndef WEB
+  if (index !== props.current) return;
+  // #ifdef MP-WEIXIN
+  if (!bottomEvents.lower()) return;
   // #endif
-  if (index === props.current) emit('reachbottom', index);
+  emit('reachbottom', index);
+  // #endif
 }
 const root = ref(null), height = ref(0), width = ref(0);
 const instance = getCurrentInstance();
-const duration = 360;
 let swipeEnd: Promise<void> | undefined;
 // #ifdef MP-WEIXIN
 let resolveSwipe: (() => void) | undefined;
@@ -83,6 +84,7 @@ async function measure() {
     if (!disposed && rect && !Array.isArray(rect)) {
       width.value = rect.width;
       height.value = Math.max(1, uni.getWindowInfo().windowHeight - rect.top);
+      if (props.windowed) emit('viewport', height.value);
     }
   }).exec();
 }
@@ -103,6 +105,7 @@ function finishGesture(event?) {
     ? detail.currentItemId === slotName
     : detail.current === props.current)) settleSwipe();
   // #endif
+  if (props.windowed && event?.detail?.current === props.current) emit('settled');
   gesturePage = -1;
   if (moving) emit('progress', null);
   moving = false;
@@ -117,7 +120,8 @@ function transition(event) {
   // #ifdef WEB
   // H5 的 dx 以本次过渡的首帧为基准，反向拖动或中途接手时直接读取实际位置。
   const element = root.value?.$el || root.value;
-  const first = element?.querySelector('.category-pager-page');
+  // 远页的内容会卸载，以一直保留的第一个滑块为坐标原点。
+  const first = element?.querySelector('.category-pager-frame');
   if (first) {
     const bounds = element.getBoundingClientRect();
     position = (bounds.left - first.getBoundingClientRect().left) / bounds.width;
@@ -151,8 +155,17 @@ function touchMove(event) {
   // #ifdef MP-WEIXIN
   if (point && gesturePage > 0 && !moving) fingerDx = startX - point.clientX;
   // #endif
+  guardTap(point);
+}
+function guardTap(point) {
   if (point && Math.max(Math.abs(point.clientX - startX), Math.abs(point.clientY - startY)) > 8) ignoreUntil = Date.now() + 400;
 }
+// #ifdef MP-WEIXIN
+function touchEnd(event) {
+  guardTap(event.changedTouches?.[0]);
+  releaseGesture();
+}
+// #endif
 function ignoreClick() { return Date.now() < ignoreUntil; }
 function reserveFloatingAction(index: number) {
   const reservation = props.reserveForFloatingAction;
@@ -183,8 +196,8 @@ async function isolatePages() {
   const element = root.value?.$el || root.value;
   if (!element || disposed) return;
   const panes = element.querySelectorAll('.category-pager-page');
-  panes.forEach((pane, index) => {
-    const inactive = index !== props.current;
+  panes.forEach(pane => {
+    const inactive = !pane.classList.contains('category-pager-active');
     if (inactive && pane.contains(document.activeElement)) (document.activeElement as HTMLElement)?.blur();
     pane.inert = inactive;
   });
@@ -232,14 +245,35 @@ onUnmounted(() => {
 const { compactFloatingAction } = useAppLayout()
 </script>
 <template>
+  <!-- #ifdef MP-WEIXIN -->
+  <!-- 无跟手指示器时只监听原生切换、落位。需要防误触的列表在抬手时判断位移。 -->
+  <swiper v-if="!trackProgress && items[current]?.slotName" ref="root" class="category-pager" :style="{ height: height + 'px' }"
+    :current-item-id="items[current]?.slotName" :duration="duration" easing-function="easeOutCubic"
+    :circular="false" :disable-touch="disabled" @change="change" @animationfinish="finishGesture">
+    <swiper-item v-for="(item, index) in items" :key="item.slotName" :item-id="item.slotName">
+      <scroll-view v-if="!windowed || item.mounted" class="category-pager-scroll" direction="vertical" :scroll-y="true" enhanced :show-scrollbar="false"
+        :scroll-top="windowed ? item.scrollTop : scrollTargets[index] || 0" :refresher-enabled="refreshEnabled && index === current && !disabled"
+        :refresher-triggered="refreshing && index === current" :refresher-default-style="isDark ? 'white' : 'black'"
+        @refresherrefresh="emit('refresh', index)" @scroll="onScroll(index, $event)" @scrolltolower="onLower(index)">
+        <view class="category-pager-page" :class="{ 'category-pager-active': index === current, 'category-pager-page-with-floating-action': reserveFloatingAction(index), 'floating-action-compact': reserveFloatingAction(index) && compactFloatingAction() }" :aria-hidden="index !== current">
+          <slot v-if="nativeSwipe" :name="item.slotName" />
+          <view v-else @touchstart="touchStart" @touchend="touchEnd" @touchcancel="touchEnd">
+            <slot :name="item.slotName" />
+          </view>
+        </view>
+      </scroll-view>
+    </swiper-item>
+  </swiper>
+  <template v-else>
+  <!-- #endif -->
   <swiper ref="root" class="category-pager" :style="{ height: height + 'px' }"
     :current-item-id="items[current]?.slotName" :current="items[current]?.slotName ? undefined : Math.max(0, current)"
     :duration="duration" easing-function="easeOutCubic" :circular="false" :disable-touch="disabled"
     @change="change" @transition="transition" @animationfinish="finishGesture"
     @touchstart="touchStart" @touchmove="touchMove" @touchend="releaseGesture" @touchcancel="releaseGesture">
-    <swiper-item v-for="(item, index) in items" :key="item.slotName ?? item.id ?? item.value ?? item.label ?? index" :item-id="item.slotName">
-      <scroll-view class="category-pager-scroll" direction="vertical" :scroll-y="true" enhanced :show-scrollbar="false"
-        :scroll-top="scrollTargets[index] || 0"
+    <swiper-item v-for="(item, index) in items" class="category-pager-frame" :key="item.id ?? item.slotName ?? item.value ?? item.label ?? index" :item-id="item.slotName">
+      <scroll-view v-if="!windowed || item.mounted" class="category-pager-scroll" direction="vertical" :scroll-y="true" enhanced :show-scrollbar="false"
+        :scroll-top="windowed ? item.scrollTop : scrollTargets[index] || 0"
         :refresher-enabled="refreshEnabled && index === current && !disabled" :refresher-triggered="refreshing && index === current"
         :refresher-default-style="isDark ? 'white' : 'black'" @refresherrefresh="emit('refresh', index)" @scroll="onScroll(index, $event)" @scrolltolower="onLower(index)">
         <view class="category-pager-page" :class="{ 'category-pager-active': index === current, 'category-pager-page-with-floating-action': reserveFloatingAction(index), 'floating-action-compact': reserveFloatingAction(index) && compactFloatingAction() }" :aria-hidden="index !== current">
@@ -255,6 +289,9 @@ const { compactFloatingAction } = useAppLayout()
       </scroll-view>
     </swiper-item>
   </swiper>
+  <!-- #ifdef MP-WEIXIN -->
+  </template>
+  <!-- #endif -->
 </template>
 <style scoped lang="scss">
 @use '../styles/spacing-tokens' as *;

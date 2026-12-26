@@ -341,8 +341,9 @@ test('长订阅列表分批展开，跨分类返回保持展开数量和滚动�
   expect(saved).toBeGreaterThan(0);
   await page.getByRole('button', { name: '购物', exact: true }).click();
   await expect(cards).toHaveCount(19);
-  await expect(page.locator('.category-pager-page:has(.member-card)')).toHaveCount(5);
+  await expect(page.locator('.category-pager-frame')).toHaveCount(5);
   await waitForMemberPager(page);
+  await expect(page.locator('.category-pager-page:has(.member-card)')).toHaveCount(2);
   await page.getByRole('button', { name: '全部', exact: true }).click();
   await waitForMemberPager(page);
   await expect(cards).toHaveCount(60);

@@ -4,6 +4,7 @@
       "path": "pages/home/index",
       "style": {
         // #ifdef MP-WEIXIN
+        "disableScroll": true,
         "componentPlaceholder": {
           "time-record-editor": "view",
           "record-create-modal": "view",
@@ -20,6 +21,7 @@
       "path": "pages/time/index",
       "style": {
         // #ifdef MP-WEIXIN
+        "disableScroll": true,
         "componentPlaceholder": {
           "time-record-editor": "view",
           "secondary-unlock": "view"
@@ -32,6 +34,7 @@
       "path": "pages/life/index",
       "style": {
         // #ifdef MP-WEIXIN
+        "disableScroll": true,
         "componentPlaceholder": {
           "secondary-unlock": "view"
         },
@@ -43,6 +46,7 @@
       "path": "pages/profile/index",
       "style": {
         // #ifdef MP-WEIXIN
+        "disableScroll": true,
         "componentPlaceholder": {
           "achievement-detail": "view",
           "secondary-unlock": "view"
@@ -192,6 +196,9 @@
         {
           "path": "todo",
           "style": {
+            // #ifdef MP-WEIXIN
+            "disableScroll": true,
+            // #endif
             "navigationBarTitleText": "待办"
           }
         },
@@ -219,12 +226,18 @@
         {
           "path": "income",
           "style": {
+            // #ifdef MP-WEIXIN
+            "disableScroll": true,
+            // #endif
             "navigationBarTitleText": "收入"
           }
         },
         {
           "path": "expense",
           "style": {
+            // #ifdef MP-WEIXIN
+            "disableScroll": true,
+            // #endif
             "navigationBarTitleText": "支出"
           }
         },
@@ -311,6 +324,9 @@
         {
           "path": "notes",
           "style": {
+            // #ifdef MP-WEIXIN
+            "disableScroll": true,
+            // #endif
             "navigationBarTitleText": "记录"
           }
         },
@@ -340,12 +356,18 @@
         {
           "path": "feedback",
           "style": {
+            // #ifdef MP-WEIXIN
+            "disableScroll": true,
+            // #endif
             "navigationBarTitleText": "反馈中心"
           }
         },
         {
           "path": "library",
           "style": {
+            // #ifdef MP-WEIXIN
+            "disableScroll": true,
+            // #endif
             "navigationBarTitleText": "阅读与观影"
           }
         },
@@ -362,6 +384,9 @@
         {
           "path": "exercise",
           "style": {
+            // #ifdef MP-WEIXIN
+            "disableScroll": true,
+            // #endif
             "navigationBarTitleText": "运动"
           }
         },
@@ -374,6 +399,9 @@
         {
           "path": "activity",
           "style": {
+            // #ifdef MP-WEIXIN
+            "disableScroll": true,
+            // #endif
             "navigationBarTitleText": "活动"
           }
         },
@@ -381,12 +409,18 @@
         {
           "path": "video",
           "style": {
+            // #ifdef MP-WEIXIN
+            "disableScroll": true,
+            // #endif
             "navigationBarTitleText": "视频观看"
           }
         },
         {
           "path": "weread",
           "style": {
+            // #ifdef MP-WEIXIN
+            "disableScroll": true,
+            // #endif
             "navigationBarTitleText": "微信读书"
           }
         }
@@ -398,6 +432,9 @@
         {
           "path": "index",
           "style": {
+            // #ifdef MP-WEIXIN
+            "disableScroll": true,
+            // #endif
             "navigationBarTitleText": "MCP"
           }
         },
@@ -438,6 +475,9 @@
         {
           "path": "index",
           "style": {
+            // #ifdef MP-WEIXIN
+            "disableScroll": true,
+            // #endif
             "navigationBarTitleText": "消息中心"
           }
         },
@@ -488,6 +528,9 @@
         {
           "path": "index",
           "style": {
+            // #ifdef MP-WEIXIN
+            "disableScroll": true,
+            // #endif
             "navigationBarTitleText": "会员"
           }
         }
@@ -554,17 +597,32 @@
         { "path": "wardrobe-categories", "style": { "navigationStyle": "custom", "navigationBarTitleText": "衣橱分类" } },
         { "path": "wardrobe-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
         { "path": "wardrobe-outfit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "搭配", "disableScroll": true } },
-        { "path": "household", "style": { "navigationStyle": "custom", "navigationBarTitleText": "生活用品" } },
+        {
+          "path": "household",
+          "style": {
+            // #ifdef MP-WEIXIN
+            "disableScroll": true,
+            // #endif
+            "navigationStyle": "custom",
+            "navigationBarTitleText": "生活用品"
+          }
+        },
         { "path": "household-edit", "style": { "navigationStyle": "custom", "navigationBarTitleText": "" } },
         {
           "path": "devices",
           "style": {
+            // #ifdef MP-WEIXIN
+            "disableScroll": true,
+            // #endif
             "navigationBarTitleText": "设备墙"
           }
         },
         {
           "path": "wardrobe",
           "style": {
+            // #ifdef MP-WEIXIN
+            "disableScroll": true,
+            // #endif
             "navigationBarTitleText": "衣橱"
           }
         }

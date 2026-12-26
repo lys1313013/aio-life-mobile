@@ -1,5 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import ListBlock from '../../../components/ListBlock.uvue';
+import { useListBlocks } from '../../../services/list-blocks.ts';
+// #ifdef MP-WEIXIN || WEB
+import { createScrollLower } from '../../../services/scroll-lower.ts';
+// #endif
 import AdaptiveModal from '../../../components/AdaptiveModal.uvue';
 import AppIcon from '../../../components/AppIcon.uvue';
 import FormField from '../../../components/FormField.uvue';
@@ -23,10 +28,33 @@ const panelHeight = computed(() => {
   return controls + Math.min(props.items.length, 6) * rowHeight + typography.roles['body-strong'].lineHeight;
 });
 // 同步结果可能有数千本。搜索整个书单，只为已滚到的部分创建封面节点。
-const batchSize = 30;
+const blockSize = 15;
+const batchSize = 2 * blockSize;
 const limit = ref(batchSize);
-const rows = computed(() => filtered.value.slice(0, limit.value));
-watch(query, () => { limit.value = batchSize; });
+const listBlocks = useListBlocks((item: Notebook) => item.bookId);
+const blocks = computed(() => listBlocks(filtered.value, blockSize, 'notebooks', limit.value));
+// #ifdef MP-WEIXIN || WEB
+const bottomEvents = createScrollLower();
+// #endif
+watch(query, () => {
+  limit.value = batchSize;
+  // #ifdef MP-WEIXIN || WEB
+  bottomEvents.reset();
+  // #endif
+});
+function onScroll(event) {
+  // #ifdef MP-WEIXIN || WEB
+  if (bottomEvents.scroll(event)) showMore();
+  // #endif
+}
+function onLower() {
+  // #ifdef MP-WEIXIN
+  if (!bottomEvents.lower()) return;
+  // #endif
+  // #ifndef WEB
+  showMore();
+  // #endif
+}
 function showMore() {
   if (limit.value < filtered.value.length) limit.value += batchSize;
 }
@@ -44,24 +72,26 @@ function showMore() {
       <FormField v-model="search" label="搜索笔记本" placeholder="搜索书名或作者" hide-label compact stretch appearance="filled" />
       <MobileButton v-if="search" label="清空搜索" variant="ghost" icon="lucide:x" @click="search = ''" />
     </view>
-    <scroll-view :key="query" class="notebooks" scroll-y enhanced :show-scrollbar="false" @scrolltolower="showMore">
+    <scroll-view :key="query" class="notebooks" scroll-y enhanced :show-scrollbar="false" @scroll="onScroll" @scrolltolower="onLower">
       <text v-if="!filtered.length" class="picker-empty" :class="themeClass('picker-empty')" role="status">未找到匹配的笔记本</text>
-      <button v-for="item in rows" :key="item.bookId" class="notebook-row" role="button" hover-class="none"
-        :class="[{ 'notebook-selected': item.bookId === selectedId }, themeClass({ 'notebook-selected': item.bookId === selectedId })]"
-        :aria-label="item.title" :aria-description="item.author" :aria-pressed="item.bookId === selectedId"
-        @click="emit('select', item.bookId)">
-        <image v-if="item.cover" :key="item.cover" class="row-cover" :src="item.cover" :aria-label="item.title + '封面'"
-          mode="aspectFit" lazy-load @error="emit('coverError', item.cover)" />
-        <view v-else class="row-cover row-placeholder" :class="themeClass('row-placeholder')" aria-hidden="true">
-          <AppIcon name="lucide:book-open" :size="18" :color="themePalette().secondaryTextColor" />
-        </view>
-        <view class="row-info">
-          <text class="row-title" :class="themeClass('row-title')" :max-lines="2">{{ item.title }}</text>
-          <text v-if="item.author" class="row-meta" :class="themeClass('row-meta')" :max-lines="1">{{ item.author }}</text>
-          <text v-if="item.summary" class="row-meta" :class="themeClass('row-meta')" :max-lines="1">{{ item.summary }}</text>
-        </view>
-        <AppIcon v-if="item.bookId === selectedId" name="lucide:check" :size="20" :color="themePalette().accentColor" />
-      </button>
+      <ListBlock v-for="block in blocks" :key="block.id" :block-id="block.id" :keep-top="block.start === 0" :recycle="limit > 2 * batchSize && filtered.length > 2 * batchSize">
+        <button v-for="item in block.rows" :key="item.bookId" class="notebook-row" role="button" hover-class="none"
+          :class="[{ 'notebook-selected': item.bookId === selectedId }, themeClass({ 'notebook-selected': item.bookId === selectedId })]"
+          :aria-label="item.title" :aria-description="item.author" :aria-pressed="item.bookId === selectedId"
+          @click="emit('select', item.bookId)">
+          <image v-if="item.cover" :key="item.cover" class="row-cover" :src="item.cover" :aria-label="item.title + '封面'"
+            mode="aspectFit" lazy-load @error="emit('coverError', item.cover)" />
+          <view v-else class="row-cover row-placeholder" :class="themeClass('row-placeholder')" aria-hidden="true">
+            <AppIcon name="lucide:book-open" :size="18" :color="themePalette().secondaryTextColor" />
+          </view>
+          <view class="row-info">
+            <text class="row-title" :class="themeClass('row-title')" :max-lines="2">{{ item.title }}</text>
+            <text v-if="item.author" class="row-meta" :class="themeClass('row-meta')" :max-lines="1">{{ item.author }}</text>
+            <text v-if="item.summary" class="row-meta" :class="themeClass('row-meta')" :max-lines="1">{{ item.summary }}</text>
+          </view>
+          <AppIcon v-if="item.bookId === selectedId" name="lucide:check" :size="20" :color="themePalette().accentColor" />
+        </button>
+      </ListBlock>
     </scroll-view>
   </AdaptiveModal>
 </template>

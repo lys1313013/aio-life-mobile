@@ -6,7 +6,7 @@ import { appTextColor, useAppLayout } from '../../services/app-layout.ts'
 
 import CategoryTabs from '../../components/CategoryTabs.uvue';
 import ListBlock from '../../components/ListBlock.uvue';
-import { listBlocks } from '../../services/list-blocks.ts';
+import { fixedPagerItems, useListBlocks } from '../../services/list-blocks.ts';
 import CategoryPager from '../../components/CategoryPager.uvue';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
 import AppIcon from '../../components/AppIcon.uvue';
@@ -73,6 +73,8 @@ const connection = ref<any>({ connected: false }),
 const pager = ref(null);
 const pagerLayout = computed(() => [loading.value, error.value]);
 const tabs = ['阅读看板', '我的书架', '阅读笔记'].map(label => ({ label }));
+const pagerTabs = fixedPagerItems(tabs);
+const listBlocks = useListBlocks();
 const shelfFilters = [{ label: '全部图书', short: '全部' }, { label: '已读完' }, { label: '未读完' }, { label: '有笔记' }];
 const notebookPickerOpen = ref(false);
 const modalOpen = computed(() => !!detail.value || notebookPickerOpen.value);
@@ -253,7 +255,9 @@ function notebookInfo(bookId: string) {
 const notebookOptions = computed(() => notebooks.value.map(item => notebookInfo(item.bookId)));
 const currentNotebook = computed(() => selectedBook.value ? notebookInfo(selectedBook.value) : null);
 // 搜索、排序、页签计数始终使用完整快照，两个页签分别保留已展开的内容。
-const shelfBatch = 36, noteBatch = 30;
+// 每次展开的条数不变。书架按 2、3、4 列的公倍数分段，回顶只需常驻第一段。
+const shelfBlockSize = 12, noteBlockSize = 15;
+const shelfBatch = 3 * shelfBlockSize, noteBatch = 2 * noteBlockSize;
 const shelfLimit = ref(shelfBatch), noteLimit = ref(noteBatch);
 watch([keyword, status, sort], () => {
   pager.value?.resetScroll(tabs.findIndex(item => item.label === '我的书架'));
@@ -284,17 +288,17 @@ const books = computed(() => {
         : (a, b) => (b.readUpdateTime || 0) - (a.readUpdateTime || 0),
     );
 });
-const shelfItems = computed(() => books.value.map(book => {
+const shelfItems = computed(() => books.value.slice(0, shelfLimit.value).map(book => {
   const notebook = notebookMap.value.get(book.bookId);
   const value = notebook?.readingProgress;
   return {
-    book,
+    id: book.bookId, book,
     cover: bookCovers.value.get(book.bookId),
     notes: noteSummary(notebook),
     progress: typeof value === 'number' && Number.isFinite(value) ? value : null,
   };
 }));
-const shelfBlocks = computed(() => listBlocks(shelfItems.value, shelfBatch, shelfLimit.value));
+const shelfBlocks = computed(() => listBlocks(shelfItems.value, shelfBlockSize, 'shelf'));
 const navigationTabs = computed(() => tabs.map(item => item.label === '我的书架'
   ? { ...item, count: books.value.length + ' 本' }
   : item));
@@ -366,7 +370,7 @@ const noteItems = computed(() => {
   const query = noteQuery.value.trim().toLowerCase();
   return query ? noteRows.value.filter(item => (item.text + ' ' + item.thought).toLowerCase().includes(query)) : noteRows.value;
 });
-const noteBlocks = computed(() => notesReady.value ? listBlocks(noteItems.value, noteBatch, noteLimit.value) : []);
+const noteBlocks = computed(() => notesReady.value ? listBlocks(noteItems.value, noteBlockSize, 'notes', noteLimit.value) : []);
 function formatChapterTitle(title: string) {
   return /^\d+$/.test(title) ? `第 ${title} 章` : title;
 }
@@ -563,7 +567,7 @@ function openLink(url) {
 }
 </script>
 <template>
-  <MobilePage :scroll-locked="!!(connection.connected && snapshot)" :refreshing="syncing || loading" @refresh="connection.connected ? refresh() : initialize()">
+  <MobilePage :paged="!!(connection.connected && snapshot)" :refreshing="syncing || loading" @refresh="connection.connected ? refresh() : initialize()">
     <template #header>
       <PageSearch title="微信读书" back clearable :enabled="canSearch" :label="tab === '我的书架' ? '搜索书名或作者' : '搜索笔记'"
         v-model="tabQuery" v-model:open="searchOpen" @layout="pager?.measure()" @back="uni.navigateBack()" />
@@ -609,11 +613,16 @@ function openLink(url) {
           ><CategoryTabs class="weread-tabs ui-section" :items="navigationTabs" :current="tabIndex"
             variant="underline" label="微信读书页签" id-prefix="weread-tab" item-class="weread-tab"
             :disabled="modalOpen" @change="selectTab" />
-          <CategoryPager ref="pager" track-swipe-end local-paging :items="tabs" :current="tabIndex" :disabled="modalOpen"
+          <CategoryPager ref="pager" track-swipe-end local-paging :items="pagerTabs" :current="tabIndex" :disabled="modalOpen"
             :local-page-key="shelfBlocks.length + '/' + noteBlocks.length"
             :refreshing="syncing || loading" :layout-key="pagerLayout" tabs-selector=".weread-tabs"
             @change="selectTab" @refresh="refresh" @reachbottom="more">
+            <!-- #ifdef MP-WEIXIN -->
+            <view v-for="(wereadTab, index) in tabs" :key="wereadTab.label" :slot="pagerTabs[index].slotName">
+            <!-- #endif -->
+            <!-- #ifndef MP-WEIXIN -->
             <template #default="{ item: wereadTab }">
+            <!-- #endif -->
           <view v-if="wereadTab.label === '阅读看板'" class="weread-dashboard">
             <view class="dashboard-filters ui-section" :class="[themeClass('dashboard-filters'), { 'dashboard-filters-overall': mode === '累计' }]">
               <view class="period-options">
@@ -690,11 +699,11 @@ function openLink(url) {
               </button>
             </view>
             <view v-if="shelfBlocks.length" class="ui-gap-md">
-              <ListBlock v-for="(block, index) in shelfBlocks" :key="index" :recycle="shelfBlocks.length > 2">
+              <ListBlock v-for="block in shelfBlocks" :key="block.id" :block-id="block.id" :keep-top="block.start === 0" :recycle="shelfItems.length > 2 * shelfBatch">
                 <view class="weread-shelf">
-                  <view v-for="(item, index) in block" :key="item.book.bookId" class="weread-book-card"
+                  <view v-for="(item, index) in block.rows" :key="item.book.bookId" class="weread-book-card"
                     :class="{ 'weread-book-card-dark': isDark }"
-                    :style="appGridCell(index, block.length, 2, 'section', [[600, 3], [900, 4]])"
+                    :style="appGridCell(index, block.rows.length, 2, 'section', [[600, 3], [900, 4]])"
                     role="button" tabindex="0" :aria-label="'书籍详情：' + item.book.title"
                     @click="showBook(item.book)" @keydown.enter="showBook(item.book)" @keydown.space.prevent="showBook(item.book)">
                     <view class="book-cover-stage">
@@ -749,8 +758,8 @@ function openLink(url) {
                 :retain-content="notesReady" :has-content="notesReady" :error="notesError"
                 :empty="notesReady && !noteItems.length" :empty-text="noteQuery.trim() ? '没有匹配的笔记' : '暂无记录'"
                 @retry="selectNotebook(selectedBook)">
-                <ListBlock v-for="(block, index) in noteBlocks" :key="index" :recycle="noteBlocks.length > 2">
-                  <view v-for="item in block" :key="item.id" class="card note-card" :class="themeClass('card')">
+                <ListBlock v-for="block in noteBlocks" :key="block.id" :block-id="block.id" :keep-top="block.start === 0" :recycle="noteLimit > 2 * noteBatch && noteItems.length > 2 * noteBatch">
+                  <view v-for="item in block.rows" :key="item.id" class="card note-card" :class="themeClass('card')">
                     <text class="note-chapter" :class="themeClass('record-secondary')">{{ formatChapterTitle(item.chapter) }}</text>
                     <text v-if="item.text" :style="appTextColor()" class="note-excerpt" selectable>{{ item.text }}</text>
                     <text v-if="item.thought" :style="appTextColor()" class="note-thought" :class="themeClass('note-thought')" selectable>{{ item.thought }}</text>
@@ -765,7 +774,13 @@ function openLink(url) {
               <text v-if="copyError" class="error ui-section ui-type-body" role="alert">{{ copyError }}</text>
             </template>
           </view>
-          </template></CategoryPager></template
+            <!-- #ifndef MP-WEIXIN -->
+            </template>
+            <!-- #endif -->
+            <!-- #ifdef MP-WEIXIN -->
+            </view>
+            <!-- #endif -->
+          </CategoryPager></template
         ><view v-if="!loading && !error && !connection.connected" class="weread-binding-panel"
           ><FormField :required="isRequired('weread', 'keyInput')"
           label="微信读书 Key"

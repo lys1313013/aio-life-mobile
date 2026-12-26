@@ -63,6 +63,7 @@ async function pageRuntime(platform, ua = '') {
     return active.at(-1);
   }).join('\n').replace(/^import[\s\S]*?from ['"][^'"]+['"];?/gm, '');
   source = preprocess(source);
+  const blocks = preprocess(fs.readFileSync(new URL('../src/services/list-blocks.ts', import.meta.url), 'utf8')).replace(/export /g, '');
   const navigation = preprocess(fs.readFileSync(new URL('../src/services/weread-navigation.ts', import.meta.url), 'utf8')).replace(/export /g, '');
   const helper = fs.readFileSync(new URL('../src/services/weread-links.ts', import.meta.url), 'utf8').replace(/export /g, '');
   const dates = fs.readFileSync(new URL('../src/services/time-format.ts', import.meta.url), 'utf8').replace(/export /g, '');
@@ -85,7 +86,7 @@ async function pageRuntime(platform, ua = '') {
     const openExternalWeb = openWereadWeb;
     const fetchWereadBookLink = async id => { calls.push(['query', id]); return { deepLink: 'https://weread.qq.com/book-detail?type=1&v=mock-hash' }; };
   `;
-  return load([mocks, helper, navigation, dates, calendar, trendSource, chart, 'const readingTime = formatCompactWereadDuration;', source,
+  return load([mocks, blocks, helper, navigation, dates, calendar, trendSource, chart, 'const readingTime = formatCompactWereadDuration;', source,
     'export { openRankBook, openWebBook, showWebFallback, bookLinkErrors, date, mode, timestamp, stats, trend, readingMetrics, trendBars };'].join('\n'));
 }
 

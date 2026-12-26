@@ -7,9 +7,12 @@ import { useRefreshTheme } from '../services/refresh-theme.ts';
 import { useMenuPageDisplay } from '../services/menu-access.ts';
 import MobileButton from './MobileButton.uvue';
 import SecondaryUnlock from './SecondaryUnlock.uvue';
+// #ifdef MP-WEIXIN || WEB
+import { createScrollLower } from '../services/scroll-lower.ts';
+// #endif
 provide('mobile-page-inset', true);
 const refreshIndicatorStyle = useRefreshTheme();
-const props = withDefaults(defineProps<{ fullBleed?: boolean; dragScrolling?: boolean; scrollTop?: number; refreshing?: boolean; requiresAuth?: boolean; scrollLocked?: boolean; showScrollbar?: boolean; refreshDisabled?: boolean; paper?: boolean; contentMaxWidth?: number; reserveForFloatingAction?: boolean }>(), {
+const props = withDefaults(defineProps<{ fullBleed?: boolean; paged?: boolean; dragScrolling?: boolean; scrollTop?: number; refreshing?: boolean; requiresAuth?: boolean; scrollLocked?: boolean; showScrollbar?: boolean; refreshDisabled?: boolean; paper?: boolean; contentMaxWidth?: number; reserveForFloatingAction?: boolean }>(), {
   requiresAuth: true,
   showScrollbar: false,
 });
@@ -20,7 +23,7 @@ const scrollEnabled = computed(() => {
   // #ifdef WEB
   if (props.dragScrolling) return true;
   // #endif
-  return !props.scrollLocked;
+  return !props.paged && !props.scrollLocked;
 });
 // 原生 scroll-view 会把 undefined 转成 NaN 并中断渲染，未控制滚动位置时使用初始值。
 const nativeScrollTop = computed(() => Number.isFinite(props.scrollTop) ? props.scrollTop : 0);
@@ -41,26 +44,20 @@ function retryPageAccess() {
 const emit = defineEmits(['refresh', 'reachbottom', 'scroll']);
 const { compactFloatingAction } = useAppLayout()
 const lowerThreshold = 50;
-// #ifdef WEB
-let reachedHeight = 0;
+// #ifdef MP-WEIXIN || WEB
+const bottomEvents = createScrollLower(lowerThreshold);
 // #endif
 function onPageScroll(event) {
   scrolled.value = event.detail.scrollTop > 0;
   emit('scroll', event);
-  // #ifdef WEB
-  // H5 会在 200ms 内忽略再次触底，快速滑过新的一页时按真实滚动范围判定。
-  const { scrollTop, scrollHeight, deltaY } = event.detail;
-  const viewport = event.currentTarget?.clientHeight;
-  if (!viewport || !scrollHeight) return;
-  if (scrollTop + viewport + lowerThreshold < scrollHeight) {
-    reachedHeight = 0;
-  } else if (deltaY < 0 && reachedHeight !== scrollHeight) {
-    reachedHeight = scrollHeight;
-    emit('reachbottom');
-  }
+  // #ifdef MP-WEIXIN || WEB
+  if (bottomEvents.scroll(event)) emit('reachbottom');
   // #endif
 }
 function onScrollToLower() {
+  // #ifdef MP-WEIXIN
+  if (!bottomEvents.lower()) return;
+  // #endif
   // #ifndef WEB
   emit('reachbottom');
   // #endif
@@ -74,6 +71,14 @@ function onScrollToLower() {
       <MobileButton v-if="!display.loading.value" :label="display.bindingRequired.value ? '去绑定账号' : display.ready.value ? '解锁页面' : '重新加载菜单'" @click="retryPageAccess" />
     </view>
     <view v-else-if="fullBleed" class="mobile-page-full-bleed"><slot /></view>
+    <!-- #ifdef MP-WEIXIN -->
+    <!-- 分类页由每个滑块管理滚动和下拉刷新，外层不再创建禁用的原生滚动容器。 -->
+    <view v-else-if="paged" class="mobile-page-scroll mobile-page-paged">
+      <view class="mobile-page-content ui-page-inset" :style="contentMaxWidth ? { maxWidth: contentMaxWidth + 'px' } : {}">
+        <slot />
+      </view>
+    </view>
+    <!-- #endif -->
     <scroll-view
       v-else
       class="mobile-page-scroll"
@@ -83,7 +88,7 @@ function onScrollToLower() {
       :scroll-y="scrollEnabled"
       enhanced
       :show-scrollbar="showScrollbar"
-      :refresher-enabled="!scrollLocked && !refreshDisabled"
+      :refresher-enabled="!paged && !scrollLocked && !refreshDisabled"
       :refresher-triggered="!!refreshing"
       :refresher-default-style="refreshIndicatorStyle"
       refresher-background="transparent"
@@ -130,6 +135,9 @@ function onScrollToLower() {
   height: 100%;
   min-height: 0;
 }
+/* #ifdef MP-WEIXIN */
+.mobile-page-paged { overflow: hidden; }
+/* #endif */
 .mobile-page-content-with-floating-action { @include floating-action.scroll-inset; }
 // 拖动项可越过内容底部，裁切交给外层 scroll-view 的实际可见区域。
 .mobile-page-content-dragging { overflow: visible; }

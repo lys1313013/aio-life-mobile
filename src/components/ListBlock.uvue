@@ -1,49 +1,91 @@
 <script setup lang="ts">
-import { getCurrentInstance, onMounted, onUnmounted, ref, watch } from 'vue'
+import { getCurrentInstance, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 
-const props = defineProps<{ recycle: boolean }>()
+const props = defineProps<{ recycle: boolean; blockId?: string; keepTop?: boolean }>()
 const root = ref(null)
 const height = ref(0)
 const instance = getCurrentInstance()
 let release: (() => void) | undefined
+// #ifdef MP-WEIXIN
+const hidden = inject<Set<string> | null>('hidden-list-blocks', null)
+// #endif
 
 // 先按真实内容排版。离开一屏缓冲区再回收，保留实测高度，返回时重新测量。
 function observe() {
   release?.()
   release = undefined
+  // #ifdef MP-WEIXIN
+  if (props.blockId) hidden?.delete(props.blockId)
+  // #endif
   height.value = 0
+  // #ifdef MP-WEIXIN
+  // 微信回顶时滚动会先于观察回调完成。保留首段，避免第一帧只剩占位。
+  if (props.keepTop) return
+  // #endif
   if (!props.recycle) return
   // #ifdef WEB
   const element = root.value?.$el || root.value
-  const scroll = element?.closest('.uni-scroll-view-scrollbar-hidden')
+  const scroll = element?.closest('.uni-scroll-view')
   if (!scroll || typeof IntersectionObserver === 'undefined') return
+  // 离屏时保留键盘焦点。焦点移走后重新观察，即使该段仍在屏外也能回收。
+  function recheck() {
+    observer.unobserve(element)
+    observer.observe(element)
+  }
   const observer = new IntersectionObserver(entries => {
     if (release !== stop) return
     for (const entry of entries) {
-      if (entry.isIntersecting) height.value = 0
-      else if (!element.contains(document.activeElement)) height.value = entry.boundingClientRect.height
+      if (entry.isIntersecting) {
+        element.removeEventListener('focusout', recheck)
+        height.value = 0
+      } else if (element.contains(document.activeElement)) {
+        element.addEventListener('focusout', recheck, { once: true })
+      } else height.value = entry.boundingClientRect.height
     }
   }, { root: scroll, rootMargin: (scroll.clientHeight || uni.getWindowInfo().windowHeight) + 'px 0px' })
-  const stop = () => observer.disconnect()
+  const stop = () => {
+    element.removeEventListener('focusout', recheck)
+    observer.disconnect()
+  }
   release = stop
   observer.observe(element)
   // #endif
   // #ifndef WEB
   const buffer = uni.getWindowInfo().windowHeight
-  const observer = uni.createIntersectionObserver(instance?.proxy)
+  const observer = uni.createIntersectionObserver(instance?.proxy, { initialRatio: 1 })
   const stop = () => observer.disconnect()
   release = stop
-  observer.relativeToViewport({ top: buffer, bottom: buffer }).observe('.list-block', entry => {
+  let revision = 0
+  observer.relativeToViewport({ top: buffer, bottom: buffer }).observe('.list-block', async entry => {
     if (release !== stop) return
     const rect = entry.boundingClientRect
-    if (entry.intersectionRatio > 0) height.value = 0
-    else if (rect && (rect.bottom < -buffer || rect.top > buffer * 2)) height.value = rect.height
+    const task = ++revision
+    if (entry.intersectionRatio > 0) {
+      // #ifdef MP-WEIXIN
+      if (props.blockId && hidden?.delete(props.blockId)) await nextTick()
+      if (release !== stop || task !== revision) return
+      // #endif
+      height.value = 0
+    } else if (rect && rect.height > 0 && (rect.bottom < -buffer || rect.top > buffer * 2)) {
+      height.value = rect.height
+      // #ifdef MP-WEIXIN
+      // 先留出真实高度，再撤下父页面里的内容，避免滚动范围瞬间缩短。
+      await nextTick()
+      if (release === stop && task === revision && props.blockId) hidden?.add(props.blockId)
+      // #endif
+    }
   })
   // #endif
 }
 onMounted(observe)
-watch(() => props.recycle, observe, { flush: 'post' })
-onUnmounted(() => { release?.(); release = undefined })
+watch([() => props.recycle, () => props.keepTop], observe, { flush: 'post' })
+onUnmounted(() => {
+  release?.()
+  release = undefined
+  // #ifdef MP-WEIXIN
+  if (props.blockId) hidden?.delete(props.blockId)
+  // #endif
+})
 </script>
 
 <template>
