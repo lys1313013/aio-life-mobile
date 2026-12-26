@@ -242,9 +242,14 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await historyTab.click();
     await expect(page.getByText('2026', { exact: true })).toBeVisible();
     expect((await historyTab.boundingBox()).y).toBe(filteredTabTop);
-    await expect(button(page, '纸上旅行，隐藏成就 · 2018-02-18')).toBeVisible();
+    const discovery = button(page, '纸上旅行，隐藏成就 · 2018-02-18');
+    await expect(discovery).toBeVisible();
+    await discovery.scrollIntoViewIfNeeded();
+    await expect(discovery.locator('.pin img')).toHaveAttribute('src', /\/api\/achievement-badges\/03\.png$/);
     await expect(page.getByText('未揭晓')).toHaveCount(0);
     expect(notices).toHaveLength(1);
+    // H5 还会用徽章图绘制背景，等在途图片响应完成后再移除模拟路由。
+    await page.unrouteAll({ behavior: 'wait' });
   });
 }
 
