@@ -213,6 +213,7 @@ test('支出第二页反复取消、返回和保存保留原位，不重复查�
     id: String(1000 + index), expenseTime: '2026-10-01 09:00:00', remark: '模拟午餐' + index,
     transactionAmount: 30, bookkeepingAmount: 30, expenseTypeId: '81', payTypeId: '99',
   }));
+  const expectedRemarks = rows.map(row => row.remark);
   const pages = [], writes = [];
   let stats = 0;
   await setup(page, apiMock, {
@@ -263,25 +264,47 @@ test('支出第二页反复取消、返回和保存保留原位，不重复查�
     expect(stats).toBe(1);
   }
   expect(writes).toHaveLength(1);
+  const scroll = page.locator('.mobile-page-scroll .uni-scroll-view[style]').first();
+  const secondPageTop = await scroll.evaluate(el => el.scrollTop);
   await scrollToBottom(entry);
-  await expect(entries).toHaveCount(105);
+  await expect(page.locator('.day-total')).toHaveText('105 笔 · ¥3,150.00');
+  await expect(button(page, '编辑支出：模拟午餐104，¥30.00')).toBeVisible();
+  await expect(button(page, '编辑支出：模拟午餐0，¥30.00')).toHaveCount(0);
   expect(pages).toEqual([1, 2, 3]);
+
+  // 屏外区块只保留高度。逐块滚入视口，核对完整顺序和数量，不能用当前挂载行的下标定位。
+  async function expectLedgerOrder(expected) {
+    const titles = [];
+    for (const block of await page.locator('.expense-day .list-block').all()) {
+      await block.scrollIntoViewIfNeeded();
+      const summaries = block.locator('.ledger-summary');
+      await expect(summaries.first()).toBeVisible();
+      titles.push(...await summaries.allTextContents());
+    }
+    expect(titles).toEqual(expected);
+  }
+  expectedRemarks[68] = '修改备注';
+  await expectLedgerOrder(expectedRemarks);
+  const currentTop = await scroll.evaluate(el => el.scrollTop);
+  await page.mouse.wheel(0, secondPageTop - currentTop);
 
   // 新增只返回成功标志，重新核对已读页时不得缩短列表或跳回顶部。
   const edited = entries.filter({ hasText: '修改备注' });
-  await edited.scrollIntoViewIfNeeded();
+  await expect(edited).toBeInViewport();
   const beforeAdd = await stableBox(edited);
   await button(page, '新增').click();
   const create = page.getByRole('region', { name: '新增支出', exact: true });
   await create.getByRole('spinbutton', { name: '交易金额', exact: true }).fill('30');
+  await create.getByRole('textbox', { name: '备注', exact: true }).fill('新增午餐');
   for (const [label, option] of [['类型', '餐饮美食'], ['支付方式', '支付宝']]) {
     await button(create, label).click();
     await button(page.getByRole('dialog', { name: '选择' + label }), option).click();
   }
   await button(create, '保存').click();
-  await expect(entries).toHaveCount(106);
+  await expect(page.locator('.filter-footer .summary')).toHaveText('106 笔 · 合计 ¥3180.00');
   await waitForMotion(page);
   await expect(edited).toBeInViewport();
-  await expect(entries.nth(69)).toContainText('修改备注');
   expect((await stableBox(edited)).y).toBeCloseTo(beforeAdd.y, 0);
+  await expectLedgerOrder(['新增午餐', ...expectedRemarks]);
+  expect(pages).toEqual([1, 2, 3, 1, 2, 3]);
 });
