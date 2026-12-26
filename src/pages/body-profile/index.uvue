@@ -5,10 +5,12 @@ import { onHide, onShow, onUnload } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
-import LoadingIndicator from '../../components/LoadingIndicator.uvue';
+import PageState from '../../components/PageState.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
+import { rgb } from '../../services/color-contrast.ts';
+import { displayError } from '../../services/display-error.ts';
 import { iconSource } from '../../services/icon-source.ts';
-import { isDark, themeClass } from '../../services/theme.ts';
+import { isDark, themeClass, themePalette } from '../../services/theme.ts';
 import { navigationLayout, readNavigationCapsule } from '../../services/navigation-layout.ts';
 import { session, restoreSession } from '../../services/session.ts';
 import { useAppLayout } from '../../services/app-layout.ts';
@@ -17,17 +19,28 @@ import spacing from '../../styles/spacing.json';
 import { getBodyProfile } from './api.ts';
 import { openBodyEditor } from './editor-navigation.ts';
 import BodyMetrics from './BodyMetrics.uvue';
-import { bodyFigureSvg } from './figure.ts';
+import { bodyFigureSkeletonSvg, bodyFigureSvg } from './figure.ts';
 import { clothing, emptyProfile, measurements, measurementText, shoeText } from './model.ts';
 
 const { appGridItem } = useAppLayout();
 const profile = ref<BodyProfile>(emptyProfile());
 const ready = ref(false), loading = ref(false), refreshing = ref(false), openingEditor = ref(false);
 const error = ref('');
+const busy = computed(() => loading.value || (!ready.value && !error.value));
+const editDisabled = computed(() => !ready.value || loading.value || openingEditor.value);
 let generation = 0, active = false;
 
 const dimensions = measurements.filter((field) => 'side' in field);
 const figure = computed(() => iconSource(bodyFigureSvg(profile.value.gender, isDark.value), 470));
+const placeholderStyle = computed(() => {
+  const { skeletonColor, secondaryTextColor } = themePalette();
+  if (isDark.value) return { backgroundColor: skeletonColor };
+  // 浅色概览直接铺在灰色页底，混入少量次级文字色，脉冲变淡时仍能分辨轮廓。
+  const ink = rgb(secondaryTextColor);
+  const color = rgb(skeletonColor).map((channel, i) => Math.round(channel * 0.88 + ink[i] * 0.12));
+  return { backgroundColor: 'rgb(' + color.join(',') + ')' };
+});
+const figurePlaceholder = computed(() => iconSource(bodyFigureSkeletonSvg(placeholderStyle.value.backgroundColor), 470));
 const showClothing = ref(false);
 
 const viewport = ref(uni.getWindowInfo());
@@ -59,9 +72,20 @@ const anatomy = computed(() => {
   const guideWidth = Math.max(0, width / 2 - guideStart - diagram.figureEdge * scale);
   return { width, height: diagram.height * scale, scale, labelWidth, guideStart, guideWidth };
 });
+const anatomyStyle = computed(() => ({ width: anatomy.value.width + 'px', height: anatomy.value.height + 'px' }));
+const figureStyle = computed(() => ({
+  width: diagram.figureWidth * anatomy.value.scale + 'px',
+  height: diagram.figureHeight * anatomy.value.scale + 'px',
+}));
 const anatomyLabels = computed(() => dimensions.map(field => {
   const guideTop = (diagram.height * field.top / 100 + diagram.labelAnchor) * anatomy.value.scale;
-  return { ...field, guideTop, labelTop: guideTop - diagram.labelAnchor };
+  const style = { top: (guideTop - diagram.labelAnchor) + 'px', width: anatomy.value.labelWidth + 'px' };
+  const guideStyle = {
+    top: guideTop + 'px', width: anatomy.value.guideWidth + 'px',
+    left: field.side === 'left' ? anatomy.value.guideStart + 'px' : 'auto',
+    right: field.side === 'right' ? anatomy.value.guideStart + 'px' : 'auto',
+  };
+  return { ...field, guideStyle, style, position: field.side === 'right' ? 'measure-right' : 'measure-left' };
 }));
 
 function valid(version: number, token: string) { return active && generation === version && session.token === token; }
@@ -106,7 +130,9 @@ async function load() {
     profile.value = { ...emptyProfile(), ...data };
     ready.value = true;
   } catch (failure) {
-    if (valid(version, token)) error.value = failure.message || '读取失败，请重试';
+    if (!valid(version, token)) return;
+    error.value = failure.message || '读取失败，请重试';
+    if (ready.value) uni.showToast({ title: displayError(error.value), icon: 'none' });
   } finally {
     if (valid(version, token)) loading.value = false;
   }
@@ -119,7 +145,7 @@ async function refresh() {
   try { await task; } finally { if (valid(version, token)) refreshing.value = false; }
 }
 function edit(key = 'all') {
-  if (!ready.value || loading.value || openingEditor.value) return;
+  if (editDisabled.value) return;
   openingEditor.value = true;
   openBodyEditor(key, profile.value, data => {
     profile.value = { ...emptyProfile(), ...data };
@@ -138,65 +164,86 @@ function back() { uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/li
       <PageHeader title="身体数据" back :content-max-width="viewport.windowWidth" :actions-min-width="spacing.controlMin" @back="back">
         <template #actions>
           <MobileButton navigation label="编辑身体数据" icon="lucide:square-pen" variant="ghost"
-            :disabled="!ready || loading || openingEditor" @click="edit()" />
+            :disabled="editDisabled" @click="edit()" />
         </template>
       </PageHeader>
     </template>
-    <view class="ui-page-body body-content" :aria-busy="loading">
-      <LoadingIndicator v-if="loading" floating label="正在读取身体数据" />
-      <BodyMetrics v-if="!landscape" :profile="profile" :compact="compactColumns" :item-style="summaryItemStyle" :tile-height="metricTileHeight"
-        :disabled="!ready || loading || openingEditor" @edit="edit" />
-      <view class="body-workspace" :class="{ 'body-workspace-wide': landscape }">
-        <view class="body-visual" :class="{ 'body-visual-wide': landscape }">
-          <view class="body-anatomy" :style="{ width: anatomy.width + 'px', height: anatomy.height + 'px' }">
-            <image class="body-figure" mode="aspectFit" :src="figure" aria-label="身体尺寸示意轮廓"
-              :style="{ width: (diagram.figureWidth * anatomy.scale) + 'px', height: (diagram.figureHeight * anatomy.scale) + 'px' }" />
-            <view v-for="field in anatomyLabels" :key="field.key + '-line'" class="measure-line" :class="themeClass('measure-line')" aria-hidden="true"
-              :style="{ top: field.guideTop + 'px', width: anatomy.guideWidth + 'px',
-                left: field.side === 'left' ? anatomy.guideStart + 'px' : 'auto',
-                right: field.side === 'right' ? anatomy.guideStart + 'px' : 'auto' }" />
-            <button v-for="field in anatomyLabels" :key="field.key" hover-class="none" role="button" class="measure"
-              :class="field.side === 'right' ? 'measure-right' : 'measure-left'"
-              :style="{ top: field.labelTop + 'px', width: anatomy.labelWidth + 'px', backgroundColor: 'transparent' }"
-              :disabled="!ready || loading || openingEditor" :aria-label="metricLabel(field.key)" @click="edit(field.key)">
-              <text class="metric-label" :class="themeClass('metric-label')">{{ field.label }}</text>
-              <view class="measure-row" :class="{ 'measure-row-right': field.side === 'right' }">
-                <text class="measure-value" :class="themeClass('measure-value')">{{ measurementText(profile[field.key]) }}</text>
-                <text class="metric-unit" :class="themeClass('metric-unit')">cm</text>
+    <view class="ui-page-body body-content" :aria-busy="busy">
+      <PageState :loading="busy" :error="error" :has-content="ready" :retain-content="ready"
+        :show-refresh-indicator="!refreshing" @retry="load">
+        <template #loading>
+          <view class="body-skeleton" role="status" aria-label="正在读取身体数据" aria-live="polite">
+            <BodyMetrics v-if="!landscape" :placeholder-style="placeholderStyle" :compact="compactColumns" :item-style="summaryItemStyle" :tile-height="metricTileHeight" />
+            <view class="body-workspace" :class="{ 'body-workspace-wide': landscape }" aria-hidden="true">
+              <view class="body-visual" :class="{ 'body-visual-wide': landscape }">
+                <view class="body-anatomy" :style="anatomyStyle">
+                  <image class="body-figure" mode="aspectFit" :src="figurePlaceholder" :style="figureStyle" />
+                  <view v-for="field in anatomyLabels" :key="field.key + '-line'" class="measure-line" :style="[field.guideStyle, placeholderStyle]" />
+                  <view v-for="field in anatomyLabels" :key="field.key" class="measure" :class="field.position" :style="field.style">
+                    <view class="measure-placeholder-label" :style="placeholderStyle" />
+                    <view class="measure-placeholder-value" :style="placeholderStyle" />
+                  </view>
+                </view>
               </view>
-            </button>
+              <view class="body-details" :class="{ 'body-details-wide': landscape }" :style="landscape ? { width: sideWidth + 'px' } : {}">
+                <BodyMetrics v-if="landscape" :placeholder-style="placeholderStyle" :compact="compactColumns" :item-style="summaryItemStyle" :tile-height="metricTileHeight" />
+                <view class="body-extra" :class="themeClass('body-extra')">
+                  <view class="extra-toggle">
+                    <view class="extra-placeholder-label" :style="placeholderStyle" />
+                    <view class="extra-placeholder-icon" :style="placeholderStyle" />
+                  </view>
+                </view>
+              </view>
+            </view>
           </view>
-        </view>
-        <view class="body-details" :class="{ 'body-details-wide': landscape }" :style="landscape ? { width: sideWidth + 'px' } : {}">
-          <BodyMetrics v-if="landscape" :profile="profile" :compact="compactColumns" :item-style="summaryItemStyle" :tile-height="metricTileHeight"
-            :disabled="!ready || loading || openingEditor" @edit="edit" />
-          <view class="body-extra" :class="themeClass('body-extra')">
-            <button hover-class="none" role="button" class="extra-toggle" :aria-expanded="showClothing"
-              aria-label="穿戴尺码与身体长度" @click="showClothing = !showClothing">
-              <text class="extra-label" :class="themeClass('extra-label')">穿戴尺码与身体长度</text>
-              <AppIcon :name="showClothing ? 'ant-design:minus-outlined' : 'ant-design:plus-outlined'" :size="14" />
-            </button>
-            <view v-if="showClothing" class="clothing-grid">
-              <button v-for="field in clothing" :key="field.key" hover-class="none" role="button" class="clothing-item"
-                :class="{ 'summary-item-compact': compactColumns }" :style="summaryItemStyle"
-                :disabled="!ready || loading || openingEditor" :aria-label="'编辑' + field.label" @click="edit(field.key)">
+        </template>
+        <BodyMetrics v-if="!landscape" :profile="profile" :compact="compactColumns" :item-style="summaryItemStyle" :tile-height="metricTileHeight"
+          :disabled="editDisabled" @edit="edit" />
+        <view class="body-workspace" :class="{ 'body-workspace-wide': landscape }">
+          <view class="body-visual" :class="{ 'body-visual-wide': landscape }">
+            <view class="body-anatomy" :style="anatomyStyle">
+              <image class="body-figure" mode="aspectFit" :src="figure" aria-label="身体尺寸示意轮廓"
+                :style="figureStyle" />
+              <view v-for="field in anatomyLabels" :key="field.key + '-line'" class="measure-line" :class="themeClass('measure-line')"
+                :style="field.guideStyle" aria-hidden="true" />
+              <button v-for="field in anatomyLabels" :key="field.key" hover-class="none" role="button" class="measure"
+                :class="field.position" :style="field.style"
+                :disabled="editDisabled" :aria-disabled="editDisabled" :aria-label="metricLabel(field.key)" @click="edit(field.key)">
                 <text class="metric-label" :class="themeClass('metric-label')">{{ field.label }}</text>
-                <text class="clothing-value" :class="themeClass('clothing-value')">{{ field.key === 'shoeSize' ? shoeText(profile) : profile[field.key] || '—' }}</text>
-              </button>
-              <button hover-class="none" role="button" class="clothing-item"
-                :class="{ 'summary-item-compact': compactColumns }" :style="summaryItemStyle"
-                :disabled="!ready || loading || openingEditor" aria-label="编辑腿内侧长" @click="edit('inseamCm')">
-                <text class="metric-label" :class="themeClass('metric-label')">腿内侧长</text>
-                <text class="clothing-value" :class="themeClass('clothing-value')">{{ measurementText(profile.inseamCm) }} cm</text>
+                <view class="measure-row" :class="{ 'measure-row-right': field.side === 'right' }">
+                  <text class="measure-value" :class="themeClass('measure-value')">{{ measurementText(profile[field.key]) }}</text>
+                  <text class="metric-unit" :class="themeClass('metric-unit')">cm</text>
+                </view>
               </button>
             </view>
           </view>
-          <view v-if="error" class="body-error" :class="{ 'body-error-wide': landscape }" role="alert">
-            <text class="body-error-text" :class="themeClass('body-error-text')">{{ error }}</text>
-            <MobileButton label="重试" variant="quiet" :loading="loading" @click="load" />
+          <view class="body-details" :class="{ 'body-details-wide': landscape }" :style="landscape ? { width: sideWidth + 'px' } : {}">
+            <BodyMetrics v-if="landscape" :profile="profile" :compact="compactColumns" :item-style="summaryItemStyle" :tile-height="metricTileHeight"
+              :disabled="editDisabled" @edit="edit" />
+            <view class="body-extra" :class="themeClass('body-extra')">
+              <button hover-class="none" role="button" class="extra-toggle" :aria-expanded="showClothing"
+                aria-label="穿戴尺码与身体长度" @click="showClothing = !showClothing">
+                <text class="extra-label" :class="themeClass('extra-label')">穿戴尺码与身体长度</text>
+                <AppIcon :name="showClothing ? 'ant-design:minus-outlined' : 'ant-design:plus-outlined'" :size="14" />
+              </button>
+              <view v-if="showClothing" class="clothing-grid">
+                <button v-for="field in clothing" :key="field.key" hover-class="none" role="button" class="clothing-item"
+                  :class="{ 'summary-item-compact': compactColumns }" :style="summaryItemStyle"
+                  :disabled="editDisabled" :aria-disabled="editDisabled" :aria-label="'编辑' + field.label" @click="edit(field.key)">
+                  <text class="metric-label" :class="themeClass('metric-label')">{{ field.label }}</text>
+                  <text class="clothing-value" :class="themeClass('clothing-value')">{{ field.key === 'shoeSize' ? shoeText(profile) : profile[field.key] || '—' }}</text>
+                </button>
+                <button hover-class="none" role="button" class="clothing-item"
+                  :class="{ 'summary-item-compact': compactColumns }" :style="summaryItemStyle"
+                  :disabled="editDisabled" :aria-disabled="editDisabled" aria-label="编辑腿内侧长" @click="edit('inseamCm')">
+                  <text class="metric-label" :class="themeClass('metric-label')">腿内侧长</text>
+                  <text class="clothing-value" :class="themeClass('clothing-value')">{{ measurementText(profile.inseamCm) }} cm</text>
+                </button>
+              </view>
+            </view>
           </view>
         </view>
-      </view>
+      </PageState>
     </view>
   </MobilePage>
 </template>
@@ -207,7 +254,13 @@ function back() { uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/li
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
-.body-content { position: relative; }
+@use '../../styles/skeleton';
+.body-skeleton { @include skeleton.pulse; }
+.measure-placeholder-label { @include skeleton.shape; width: 54%; height: type-line('caption') - $space-detail * 2; margin: $space-detail 0; }
+.measure-placeholder-value { @include skeleton.shape; width: 82%; height: type-line('metric-compact') - $space-fieldLabel * 2; margin: $space-fieldLabel 0; }
+.extra-placeholder-label { @include skeleton.metric('caption', type-line('caption') * 6); }
+.extra-placeholder-icon { @include skeleton.shape; width: type-line('badge'); height: type-line('badge'); }
+@include skeleton.motion('.body-skeleton');
 .body-workspace { display: flex; flex-direction: column; gap: $space-section; margin-top: $space-section; }
 .body-workspace-wide { flex-direction: row; margin-top: 0; }
 .body-visual { display: flex; flex-direction: column; justify-content: center; }
@@ -240,10 +293,6 @@ function back() { uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/li
 .summary-item-compact { width: calc((100% - $space-inline) / 2); }
 .clothing-value { @include type-style('body'); color: #27272a; word-break: break-all; }
 .clothing-value-dark { color: #eeeeef; }
-.body-error { display: flex; flex-direction: row; align-items: center; gap: $space-inline; margin-top: $space-section; }
-.body-error-wide { margin-top: 0; }
-.body-error-text { @include type-style('body'); color: #b54747; flex: 1; }
-.body-error-text-dark { color: #f28b82; }
 /* #ifdef WEB || MP-WEIXIN */
 // uni-button 的默认边框由伪元素绘制，仅在支持该样式的平台清除。
 .measure::after, .extra-toggle::after, .clothing-item::after { border: 0; }

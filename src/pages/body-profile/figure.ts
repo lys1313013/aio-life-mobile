@@ -27,10 +27,17 @@ export const figurePaths = {
   ]
 } as const;
 
+const svgStart = '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="470" viewBox="0 0 240 470">';
+
+// 沿用默认轮廓的坐标，仅填充剪影，不绘制真实档案的描边和细节。
+export function bodyFigureSkeletonSvg(color: string): string {
+  return svgStart + figurePaths.male.map(path => '<path d="' + path.d + '" fill="' + color + '"/>').join('') + '</svg>';
+}
+
 export function bodyFigureSvg(gender: string | null, dark: boolean): string {
   const paths = gender === 'female' ? figurePaths.female : figurePaths.male;
   const stroke = dark ? '#a0a6b1' : '#858a93';
   const fill = gender === 'female' ? (dark ? '#24262b' : '#f8f8f9') : 'none';
-  return '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="470" viewBox="0 0 240 470">' +
+  return svgStart +
     paths.map((path) => '<path d="' + path.d + '" fill="' + (path.detail ? 'none' : fill) + '" stroke="' + stroke + '" stroke-width="' + (path.detail ? '0.85' : '1.5') + '" stroke-linecap="round" stroke-linejoin="round"' + (path.detail ? ' opacity="0.6"' : '') + '/>').join('') + '</svg>';
 }

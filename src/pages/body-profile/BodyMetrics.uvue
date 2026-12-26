@@ -5,10 +5,11 @@ import { themeClass } from '../../services/theme.ts';
 import { calculateBmi, measurements, measurementText } from './model.ts';
 import type { BodyProfile } from './model.ts';
 
-const props = defineProps<{ profile: BodyProfile; compact: boolean; disabled: boolean; itemStyle: object; tileHeight: number }>();
+const props = defineProps<{ profile?: BodyProfile; placeholderStyle?: object; compact: boolean; disabled?: boolean; itemStyle: object; tileHeight: number }>();
 const emit = defineEmits(['edit']);
 const primary = measurements.slice(0, 2);
-const bmi = computed(() => calculateBmi(props.profile.heightCm, props.profile.weightKg));
+const bmi = computed(() => props.profile ? calculateBmi(props.profile.heightCm, props.profile.weightKg) : null);
+const tileStyle = computed(() => [props.itemStyle, { minHeight: props.tileHeight + 'px' }]);
 
 function explainBmi() {
   uni.showModal({ title: 'BMI', content: '体重（kg）÷ 身高（m）的平方，根据当前数据自动计算。', showCancel: false });
@@ -16,17 +17,23 @@ function explainBmi() {
 </script>
 
 <template>
-  <view class="body-primary">
+  <view v-if="!profile" class="body-primary" aria-hidden="true">
+    <view v-for="n in 4" :key="n" class="primary-item" :class="{ 'summary-item-compact': compact }" :style="tileStyle">
+      <view class="primary-label-placeholder" :style="placeholderStyle" />
+      <view class="primary-value-placeholder" :style="placeholderStyle" />
+    </view>
+  </view>
+  <view v-else class="body-primary">
     <button v-for="field in primary" :key="field.key" hover-class="none" role="button" class="primary-item"
-      :class="{ 'summary-item-compact': compact }" :style="[itemStyle, { minHeight: tileHeight + 'px' }]"
-      :disabled="disabled" :aria-label="'编辑' + field.label" @click="emit('edit', field.key)">
+      :class="{ 'summary-item-compact': compact }" :style="tileStyle"
+      :disabled="disabled" :aria-disabled="disabled" :aria-label="'编辑' + field.label" @click="emit('edit', field.key)">
       <text class="metric-label" :class="themeClass('metric-label')">{{ field.label }}</text>
       <view class="metric-row">
         <text class="metric-value" :class="themeClass('metric-value')">{{ measurementText(profile[field.key]) }}</text>
         <text class="metric-unit" :class="themeClass('metric-unit')">{{ field.unit }}</text>
       </view>
     </button>
-    <view class="primary-item" :class="{ 'summary-item-compact': compact }" :style="[itemStyle, { minHeight: tileHeight + 'px' }]">
+    <view class="primary-item" :class="{ 'summary-item-compact': compact }" :style="tileStyle">
       <view class="bmi-label">
         <text class="metric-label" :class="themeClass('metric-label')">BMI</text>
         <button hover-class="none" role="button" class="bmi-help" aria-label="BMI计算方式" @click="explainBmi">
@@ -36,8 +43,8 @@ function explainBmi() {
       <text class="metric-value" :class="themeClass('metric-value')" aria-live="polite" data-testid="body-bmi">{{ measurementText(bmi) }}</text>
     </view>
     <button hover-class="none" role="button" class="primary-item"
-      :class="{ 'summary-item-compact': compact }" :style="[itemStyle, { minHeight: tileHeight + 'px' }]"
-      :disabled="disabled" aria-label="编辑体脂率" @click="emit('edit', 'bodyFatPercent')">
+      :class="{ 'summary-item-compact': compact }" :style="tileStyle"
+      :disabled="disabled" :aria-disabled="disabled" aria-label="编辑体脂率" @click="emit('edit', 'bodyFatPercent')">
       <text class="metric-label" :class="themeClass('metric-label')">体脂率</text>
       <view class="metric-row">
         <text class="metric-value" :class="themeClass('metric-value')">{{ measurementText(profile.bodyFatPercent) }}</text>
@@ -52,8 +59,11 @@ function explainBmi() {
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
+@use '../../styles/skeleton';
 .body-primary { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-inline; }
 .primary-item { width: calc((100% - $space-inline * 3) / 4); margin: 0; padding: 0; display: flex; flex-direction: column; align-items: flex-start; @include button-background(transparent); border: 0; text-align: left; }
+.primary-label-placeholder { @include skeleton.metric('caption', type-line('caption') * 2); align-self: flex-start; margin: $space-detail 0; }
+.primary-value-placeholder { @include skeleton.metric('hero', type-line('hero') * 2); align-self: flex-start; margin: $space-inline 0; }
 .metric-label { @include type-style('caption'); color: $text-secondary-light; }
 .metric-label-dark { color: $text-secondary-dark; }
 .metric-row { display: flex; flex-direction: row; align-items: baseline; gap: $space-detail; }
