@@ -21,6 +21,7 @@ import MobilePage from '../../components/MobilePage.uvue';
 import ModalMotion from '../../components/ModalMotion.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
 import PageState from '../../components/PageState.uvue';
+import { useListBlocks } from '../../services/list-blocks.ts';
 import { useDomainPage } from '../../services/domains/page-session.ts';
 import { displayError } from '../../services/display-error.ts';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
@@ -91,7 +92,9 @@ const filtered = computed(() => issuesOnly.value || filters.value.category !== d
 const multi = ref(false);
 const selected = shallowRef<number[]>([]);
 // 仅截取渲染行，保留完整组的笔数和金额。全选、批量编辑和提交始终使用原始行号。
-const previewStep = 60;
+const listBlocks = useListBlocks((item: { index: number }) => item.index);
+const previewBlockSize = 20;
+const previewStep = 3 * previewBlockSize;
 const previewBatch = 2 * previewStep;
 const previewLimit = ref(previewBatch);
 const previewGroups = computed(() => {
@@ -100,15 +103,12 @@ const previewGroups = computed(() => {
   let remaining = previewLimit.value;
   for (const group of groups.value) {
     if (remaining <= 0) break;
-    const blocks = [];
-    const length = Math.min(group.items.length, remaining);
-    for (let start = 0; start < length; start += previewStep) {
-      const items = group.items.slice(start, Math.min(start + previewStep, length));
-      blocks.push({
-        start: items[0].index,
-        items: items.map((item, index) => ({ ...item, checked: checked.has(item.index), divider: start + index > 0 })),
-      });
-    }
+    const blocks = listBlocks(group.items, previewBlockSize, group.label, remaining).map(block => ({
+      id: block.id,
+      items: block.rows.map((item, index) => ({
+        ...item, checked: checked.has(item.index), divider: block.start + index > 0,
+      })),
+    }));
     result.push({
       label: group.label, cents: group.cents, count: group.items.length, blocks,
     });
@@ -454,7 +454,7 @@ async function submit() {
     <view class="ui-page-body">
       <PageState skeleton="form" :loading="initializing" :error="error" :has-content="ready"
         :show-refresh-indicator="!pullRefreshing" @retry="initialize()">
-        <template #loading><BillFileSource loading /></template>
+        <template #loading><BillFileSource v-if="!ready" loading /></template>
         <BillFileSource v-if="showSource" :category="defaultType" :choosing-type="choosingType"
           :selecting="filePhase === 'selecting'" :busy="filePhase === 'parsing'"
           :disabled="!ready || initializing" @choose="choose" @choose-type="choosingType = true" />

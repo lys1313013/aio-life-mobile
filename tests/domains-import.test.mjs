@@ -58,7 +58,7 @@ async function fixture(t, save) {
   const hooks = { show: [], hide: [], unload: [] }
   const fire = name => hooks[name].forEach(fn => fn())
   const env = {
-    computed, nextTick, readonly, ref, shallowRef, watch, session, codepage, ...parser,
+    computed, nextTick, reactive, readonly, ref, shallowRef, watch, session, codepage, ...parser,
     provide() {}, restoreSession() {}, getCurrentPages: () => pages,
     cachedMenuAccess: () => ({ ids: [], menus: [] }),
     lockedMenuPaths: () => access.expired ? ['/finance-management/import'] : [], isMenuUnlocked: () => false,
@@ -74,6 +74,7 @@ async function fixture(t, save) {
     }),
     importExpenses: async rows => { writes.push(rows); return save?.() },
   }
+  load('services/list-blocks.ts', env)
   load('services/native-files.ts', env)
   load('services/display-error.ts', env)
   load('pages/finance/services/import-files.ts', env)

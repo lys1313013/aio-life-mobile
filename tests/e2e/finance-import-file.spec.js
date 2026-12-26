@@ -798,7 +798,7 @@ test('同日长账单回收屏外行后能回滚、编辑首尾明细并正确�
   const last = page.getByText('商户299', { exact: true });
   await expect(first).toBeVisible();
   await page.locator('.mobile-page-scroll').hover();
-  for (const count of [3, 4, 5]) {
+  for (const count of [9, 12, 15]) {
     await page.mouse.wheel(0, 30000);
     await expect(blocks).toHaveCount(count);
   }

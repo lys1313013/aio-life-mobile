@@ -38,7 +38,8 @@ watch(() => props.opened, (opened) => {
   if (opened) actionVisible.value = true;
   offset.value = opened ? -actionWidth : 0;
 });
-watch(() => props.selecting, () => { if (tracking) cancel(); emit('close'); });
+// 进入多选时父列表已收起操作区，仅中断当前仍在拖动的行。
+watch(() => props.selecting, () => { if (tracking) cancel(); });
 const category = computed(() => props.incomeType?.dictLabel || '未分类');
 const summary = computed(() => {
   if (props.item) return props.item.title;

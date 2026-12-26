@@ -32,7 +32,7 @@ function expenseItem(row: Expense, type: BillOption | undefined, payment: BillOp
   const different = row.transactionAmount != null && Math.round(row.transactionAmount * 100) !== cents;
   const tail = [payment?.dictLabel, detail].filter(Boolean).join(' · ');
   return {
-    row, title, cents, category, payment, tail,
+    id: row.id, row, title, cents, category, payment, tail,
     subtitle: [category, tail].filter(Boolean).join(' · '),
     time: row.expenseTime.slice(byDay ? 11 : 0, 16),
     icon: type?.icon, color: type?.color || '#cf773e',

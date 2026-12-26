@@ -87,3 +87,61 @@ test('保存及下拉刷新同步统计，统计失败保留内容且可以独�
   await expect(page.locator('.summary-total .metric-number')).toHaveText('240.00');
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
+
+for (const kind of ['expense', 'income']) test(kind + ' 长列表回收前后保留跨页选择与合计', async ({ page, apiMock }) => {
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  const items = Array.from({ length: 200 }, (_, i) => ({
+    id: String(i + 1), bookkeepingAmount: 1, grossAmount: 1, transactionAmount: 1,
+    expenseTypeId: '81', incomeTypeId: '81', payTypeId: '82', expenseTime: '2026-10-01 12:00:00',
+    incomeDate: '2026-10-01', remark: '模拟账单' + (i + 1),
+  }));
+  const calls = [];
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'mock-bill-list'));
+  apiMock({
+    'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: [] }),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/userDictType/getByDictType': request => {
+      const pay = new URL(request.url()).searchParams.get('dictType') === 'pay_type';
+      return ok({ dictDetailList: [{ id: pay ? '82' : '81', dictLabel: pay ? '银行卡' : '模拟分类' }] });
+    },
+    ['GET /api/' + kind + '/statisticsByMonth']: ok([{
+      year: new Date().getFullYear(), month: 10,
+      detail: [{ typeId: '81', typeName: '模拟分类', grossAmount: 200, bookkeepingAmount: 200 }],
+    }]),
+    ['GET /api/' + kind + '/query']: request => {
+      const params = new URL(request.url()).searchParams;
+      const number = Number(params.get('page'));
+      expect(params.get('pageSize')).toBe('50');
+      calls.push(number);
+      return ok({ items: items.slice((number - 1) * 50, number * 50), total: items.length, totalAmount: '200.00' });
+    },
+  });
+  await page.goto('/#/pages/finance/' + kind);
+  const scroll = page.locator('.mobile-page-scroll');
+  const record = n => scroll.locator('.ledger-body').filter({ has: page.getByText('模拟账单' + n, { exact: true }) });
+  await page.getByRole('button', { name: '批量选择', exact: true }).click();
+  await record(1).click();
+  await expect(record(1)).toHaveAttribute('aria-pressed', 'true');
+  await scroll.hover();
+  for (let number = 2; number <= 4; number++) {
+    await page.mouse.wheel(0, 40000);
+    await expect(scroll.locator('.list-block')).toHaveCount(number * 2);
+  }
+  await page.mouse.wheel(0, 40000);
+  await expect(record(200)).toBeInViewport();
+  await expect(record(1)).toBeFocused();
+  await record(200).click();
+  await expect(record(1)).toHaveCount(0);
+  await expect(record(200)).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.wheel(0, -40000);
+  await expect(record(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(record(200)).toBeFocused();
+  await expect(page.locator('.selection-summary')).toHaveText('已选 2 笔 · 合计 ¥2.00');
+  if (kind === 'expense') await expect(page.locator('.day-total')).toHaveText('200 笔 · ¥200.00');
+  await record(1).click();
+  await expect(record(200)).toHaveCount(0);
+  await expect(page.locator('.selection-summary')).toHaveText('已选 1 笔 · 合计 ¥1.00');
+  expect(calls).toEqual([1, 2, 3, 4]);
+});

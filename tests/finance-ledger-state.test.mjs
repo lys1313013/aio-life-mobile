@@ -67,6 +67,7 @@ const {api,hooks}=globalThis.__ledgerFixtures[${id}];
 const {openRecordEditor,fetchLedger,fetchDictionary,saveLedger,deleteLedger,deleteExpenses,ledgerId,fetchFinanceStatistics}=api;
 const calendarToday=()=>'${currentYear}-10-03';
 const useAppLayout=()=>({appGridItem:()=>({})});
+const useListBlocks=()=>{};
 const defineExpose=()=>{};
 const onMounted=fn=>{hooks.mount=fn},onUnmounted=fn=>{hooks.unmount=fn},defineProps=()=>({kind:${JSON.stringify(kind)},initialCreate:${initialCreate}});`;
   const exports = 'export {applyTagBatch,tagMode,initialize,edit,resume,suspend,appliedWrites,load,loadMore,loadStatistics,refresh,save,remove,removeSelected,rows,page,total,pageEnded,moreError,error,statisticsError,statisticsBusy,overviewRows,loading,refreshing,draft,selected,modal,formError,changeOverviewYear,overviewYear,filters,sort,totalAmount};';

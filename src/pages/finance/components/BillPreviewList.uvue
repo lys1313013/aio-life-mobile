@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ListBlock from '../../../components/ListBlock.uvue';
 import BillCaption from './BillCaption.uvue';
 import { localIcon } from '../../../services/icons/catalog.ts';
 import CategoryIcon from '../../../components/CategoryIcon.uvue';
@@ -6,73 +7,28 @@ import SelectionIcon from '../../../components/SelectionIcon.uvue';
 import { isDark, themeClass } from '../../../services/theme.ts';
 import { billMoney } from '../services/import-preview.ts';
 import type { billGroups } from '../services/import-preview.ts';
-// #ifdef WEB
-import { onUnmounted, watch } from 'vue';
-// #endif
-import { ref } from 'vue';
 
 type PreviewGroup = ReturnType<typeof billGroups>[number];
-const props = defineProps<{
+defineProps<{
   groups: Array<{
     label: string; cents: number; count: number;
-    blocks: Array<{ start: number; items: Array<PreviewGroup['items'][number] & { checked: boolean; divider: boolean }> }>;
+    blocks: Array<{ id: string; items: Array<PreviewGroup['items'][number] & { checked: boolean; divider: boolean }> }>;
   }>;
   recycle: boolean;
   selecting: boolean;
   disabled: boolean;
 }>();
 defineEmits(['activate']);
-const root = ref(null);
-const heights = ref<Record<number, number>>({});
-// #ifdef WEB
-// 在实际滚动容器上下各保留一屏。离开缓冲区后用实测高度占位，保留换行、提示和键盘焦点。
-let observer: IntersectionObserver | undefined;
-function disconnect() {
-  observer?.disconnect();
-  observer = undefined;
-  heights.value = {};
-}
-watch(() => [root.value, props.recycle, props.groups], () => {
-  const host = root.value?.$el || root.value;
-  if (!host || !props.recycle || typeof IntersectionObserver === 'undefined') {
-    if (observer) disconnect();
-    return;
-  }
-  if (!observer) {
-    const scroll = host.closest('.uni-scroll-view-scrollbar-hidden');
-    if (!scroll) return;
-    const current = new IntersectionObserver(entries => {
-      if (observer !== current) return;
-      for (const entry of entries) {
-        const element = entry.target as HTMLElement;
-        if (!element.isConnected) {
-          current.unobserve(element);
-          continue;
-        }
-        const start = Number(element.dataset.start);
-        if (entry.isIntersecting) delete heights.value[start];
-        else if (entry.boundingClientRect.height && !element.contains(document.activeElement)) {
-          heights.value[start] = entry.boundingClientRect.height;
-        }
-      }
-    }, { root: scroll, rootMargin: scroll.clientHeight + 'px 0px' });
-    observer = current;
-  }
-  for (const element of host.querySelectorAll('.bill-block')) observer.observe(element);
-}, { flush: 'post' });
-onUnmounted(disconnect);
-// #endif
 </script>
 <template>
-  <view ref="root" class="bill-groups ui-gap-md">
-    <view v-for="group in groups" :key="group.label" class="day" :class="themeClass('day')">
+  <view class="bill-groups ui-gap-md">
+    <view v-for="(group, groupIndex) in groups" :key="group.label" class="day" :class="themeClass('day')">
       <view class="day-heading">
         <text class="day-label" :class="themeClass('ink')">{{ group.label }}</text>
         <text v-if="group.count > 1" class="day-total" :class="themeClass('muted')">{{ group.count }} 笔 · {{ billMoney(group.cents / 100) }}</text>
       </view>
-      <view v-for="block in group.blocks" :key="block.start" class="bill-block" :data-start="block.start"
-        :style="heights[block.start] ? { height: heights[block.start] + 'px' } : {}">
-        <button v-for="item in heights[block.start] ? [] : block.items" :key="item.index" role="button" hover-class="none"
+      <ListBlock v-for="(block, blockIndex) in group.blocks" :key="block.id" :block-id="block.id" :keep-top="groupIndex === 0 && blockIndex === 0" class="bill-block" :recycle="recycle">
+        <button v-for="item in block.items" :key="item.index" role="button" hover-class="none"
           class="record" :class="[{ 'record-checked': item.checked, 'record-checked-dark': isDark && item.checked }]"
           :aria-label="selecting ? (item.checked ? '取消选择' : '选择') : '编辑'"
           :aria-description="[item.title, item.amount, group.label, item.time, item.subtitle, item.issue].filter(Boolean).join('，')"
@@ -98,7 +54,7 @@ onUnmounted(disconnect);
             <text v-if="item.issue" class="warning" :class="themeClass('warning')">{{ item.issue }}</text>
           </view>
         </button>
-      </view>
+      </ListBlock>
     </view>
   </view>
 </template>

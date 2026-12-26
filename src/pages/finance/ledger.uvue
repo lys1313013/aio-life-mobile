@@ -12,6 +12,8 @@ import { computed, onUnmounted, ref } from 'vue';
 import PageHeader from '../../components/PageHeader.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
 import FilterSheet from '../../components/FilterSheet.uvue';
+import ListBlock from '../../components/ListBlock.uvue';
+import { useListBlocks } from '../../services/list-blocks.ts';
 import MobilePage from '../../components/MobilePage.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import BatchSelectionButton from '../../components/BatchSelectionButton.uvue';
@@ -282,6 +284,10 @@ const incomeTypes = computed(() => new Map(types.value.map(type => [type.id, typ
 const moreError = ref(''), pageEnded = ref(false);
 // 筛选请求完成前，保留当前列表对应的分组方式。
 const groupedByDay = ref(true);
+const listBlocks = useListBlocks();
+// 账单每页 50 笔，按半页分段，保留跨页日汇总和整份选择状态。
+const blockSize = 25;
+const recycle = computed(() => rows.value.length > 4 * blockSize);
 const expenseDays = computed(() => expenseGroups(rows.value, types.value, payments.value, groupedByDay.value));
 const hasMore = computed(() => hasMorePageItems(rows.value.length, total.value, pageEnded.value));
 function loadMore() {
@@ -587,19 +593,23 @@ async function removeSelected() {
               <text class="day-label" :class="themeClass('day-label')">{{ group.label }}</text>
               <text v-if="group.items.length > 1" class="day-total" :class="themeClass('secondary-text')">{{ hasMore && position === expenseDays.length - 1 ? '已加载 ' : '' }}{{ group.items.length }} 笔 · {{ billMoney(group.cents / 100) }}</text>
             </view>
-            <LedgerRow v-for="(item, index) in group.items" :key="item.row.id" :item="item"
-              :first="index === 0" :opened="openedRow === item.row.id" :selecting="selecting" :selected="isSelected(item.row)"
-              :remove="() => remove(item.row)" @edit="edit(item.row)" @select="toggle(item.row)"
-              @open="openedRow = item.row.id" @close="openedRow === item.row.id && (openedRow = '')" />
+            <ListBlock v-for="block in listBlocks(group.items, blockSize, group.key)" :key="block.id" :block-id="block.id" :keep-top="position === 0 && block.start === 0" :recycle="recycle">
+              <LedgerRow v-for="(item, index) in block.rows" :key="item.row.id" :item="item"
+                :first="block.start + index === 0" :opened="openedRow === item.row.id" :selecting="selecting" :selected="isSelected(item.row)"
+                :remove="() => remove(item.row)" @edit="edit(item.row)" @select="toggle(item.row)"
+                @open="openedRow = item.row.id" @close="openedRow === item.row.id && (openedRow = '')" />
+            </ListBlock>
           </view>
         </view>
         <template v-else>
-          <LedgerRow v-for="(row, index) in rows" :key="ledgerId(row)"
-            :row="row" :income-type="incomeTypes.get(row.incomeTypeId)"
-            :selecting="selecting" :selected="isSelected(row)" @select="toggle(row)"
-            :first="index === 0" :last="index === rows.length - 1"
-            :opened="openedRow === ledgerId(row)" :remove="() => remove(row)" @edit="edit(row)"
-            @open="openedRow = ledgerId(row)" @close="openedRow === ledgerId(row) && (openedRow = '')" />
+          <ListBlock v-for="block in listBlocks(rows, blockSize, 'income')" :key="block.id" :block-id="block.id" :keep-top="block.start === 0" :recycle="recycle">
+            <LedgerRow v-for="(row, index) in block.rows" :key="ledgerId(row)"
+              :row="row" :income-type="incomeTypes.get(row.incomeTypeId)"
+              :selecting="selecting" :selected="isSelected(row)" @select="toggle(row)"
+              :first="block.start + index === 0" :last="block.start + index === rows.length - 1"
+              :opened="openedRow === ledgerId(row)" :remove="() => remove(row)" @edit="edit(row)"
+              @open="openedRow = ledgerId(row)" @close="openedRow === ledgerId(row) && (openedRow = '')" />
+          </ListBlock>
         </template>
         <LoadMore :error="moreError" :hasMore="hasMore" :loading="loading" @load="load(false)" />
       </PageState>
