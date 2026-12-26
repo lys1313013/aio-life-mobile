@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import CategoryIcon from '../../components/CategoryIcon.uvue';
+import type { FilterModal } from '../../services/filter-sheet-drag.ts';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
@@ -13,7 +14,7 @@ import { statuses, type HouseholdType } from './services/household.ts';
 const props = defineProps<{ types: HouseholdType[]; selectedId: string; filter: boolean; status: number }>();
 const title = computed(() => props.filter ? filterLabels.title : '选择分类');
 const emit = defineEmits(['select', 'close']);
-const modal = ref<{ close: () => void } | null>(null);
+const modal = ref<FilterModal | null>(null);
 const search = ref('');
 const query = computed(() => search.value.trim().toLowerCase());
 const allTypes: HouseholdType = { id: '', name: '全部分类', label: '全部分类' };
@@ -65,7 +66,10 @@ function reset() {
       <MobileButton label="关闭分类选择" icon="ant-design:close-outlined" variant="ghost" @click="emit('close')" />
     </view>
     <view class="ui-row heading" :class="{ 'ui-mt-sm': !filter }">
-      <text v-if="filter" class="filter-title ink" :class="themeClass('ink')">{{ title }}</text>
+      <view v-if="filter" class="filter-heading" @touchstart="modal?.drag.start($event)" @touchmove="modal?.drag.move($event)"
+        @touchend="modal?.drag.end($event)" @touchcancel="modal?.drag.cancel()">
+        <text class="filter-title ink" :class="themeClass('ink')">{{ title }}</text>
+      </view>
       <FormField v-model="search" compact stretch hide-label label="搜索分类" :placeholder="filter ? '搜索分类' : '搜索分类，如牙膏、口红'" />
       <MobileButton v-if="search" label="清空搜索" icon="ant-design:clear-outlined" variant="ghost" @click="search = ''" />
       <MobileButton v-if="filter" :label="filterLabels.close" icon="ant-design:close-outlined" variant="ghost" @click="modal?.close()" />
@@ -127,6 +131,10 @@ function reset() {
 @use '../../styles/theme-tokens' as *;
 .heading { align-items: center; min-height: $space-controlMin; }
 .title { flex: 1; @include type-style('title'); }
+.filter-heading { min-height: $space-controlMin; justify-content: center; flex-shrink: 0; }
+/* #ifdef WEB */
+.filter-heading { touch-action: none; }
+/* #endif */
 .filter-title { flex-shrink: 0; @include type-style('title'); }
 .group-title { flex: 1; min-width: 0; @include type-style('body-strong'); @include wrap-long-text; }
 .options { flex: 1; height: 0; margin-top: $space-inline; }

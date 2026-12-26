@@ -6,6 +6,7 @@ useWindowResize(resize)
 import spacing from '../styles/spacing.json'
 import MobileButton from './MobileButton.uvue'
 import { filterPanelMaxHeight, modalAvailableHeight } from '../services/mobile-ui.ts'
+import { useFilterSheetDrag } from '../services/filter-sheet-drag.ts'
 import type { ModalAnchor } from '../services/modal-motion.ts'
 import { themeClass } from '../services/theme.ts'
 // #ifdef APP
@@ -71,10 +72,15 @@ function close() {
   // #ifndef WEB
   if (!props.openingMotion || props.bare) { emit('close'); return }
   closing.value = true
-  closeTimer = setTimeout(() => { closeTimer = null; closing.value = false; if (!props.busy) emit('close') }, 240)
+  closeTimer = setTimeout(() => {
+    closeTimer = null
+    // 拖动退出保持末帧直到父层卸载，避免微信在两次 setData 之间闪回。
+    if (props.busy || !interacted.value) closing.value = false
+    if (props.busy) drag.cancel()
+    else emit('close')
+  }, 240)
   // #endif
 }
-defineExpose({ close })
 provide('mobile-modal', true)
 // #ifdef MP-WEIXIN
 const { height: keyboardHeight, edge: keyboardEdge, location, hasFocus } = useModalKeyboard(() => closing.value || !!props.busy)
@@ -110,6 +116,27 @@ const windowSafeBottom = ref(initialWindow.safeAreaInsets?.bottom || 0)
 const verticalInset = computed(() => props.verticalInset ?? spacing.overlayBlock)
 const bottomSheet = computed(() => props.placement === 'bottom')
 const filterSheet = computed(() => bottomSheet.value && props.filterPanel)
+// H5 的进场由外层 ModalMotion 驱动。接手尚未结束的进场或回弹时先保留当前位移。
+function interruptSheet() {
+  // #ifdef WEB
+  const root = instance?.proxy?.$el
+  const panel = root?.querySelector?.('.modal-panel')
+  if (panel && panel.getAnimations?.().length) {
+    const offset = panel.getBoundingClientRect().bottom - root.getBoundingClientRect().bottom + maskBottom.value
+    for (const node of [panel, root.querySelector('.modal-backdrop')]) {
+      node?.getAnimations().forEach(animation => animation.cancel())
+    }
+    return Math.max(0, offset)
+  }
+  // #endif
+  return 0
+}
+const drag = useFilterSheetDrag(() => !!filterSheet.value && motionReady.value && !props.busy && !closing.value, close, interruptSheet)
+defineExpose({ close, drag })
+const { dragging, interacted, offset } = drag
+function checkTouches(event) {
+  if (filterSheet.value && event.touches.length > 1) drag.cancel()
+}
 const motion = computed(() => {
   if (!props.openingMotion || props.bare) return 'off'
   return bottomSheet.value && props.slideFromBottom ? 'slide' : 'on'
@@ -117,6 +144,7 @@ const motion = computed(() => {
 const panelMotionClass = computed(() => {
   if (motion.value === 'off') return ''
   if (!motionReady.value) return 'modal-panel-wait'
+  if (interacted.value) return closing.value ? 'modal-sheet-exit' : dragging.value ? '' : 'modal-sheet-return'
   if (motion.value === 'slide') return closing.value ? 'modal-sheet-leave' : 'modal-sheet-enter'
   return closing.value ? 'modal-panel-leave' : 'modal-panel-enter'
 })
@@ -242,6 +270,24 @@ const height = computed(() => props.fill
   : Math.min(contentHeight.value, Math.max(0,
     Math.min(availableHeight.value, anchorLayout.value?.space ?? availableHeight.value)
       - (pinnedHeader.value ? headerHeight.value : 0) - footerHeight.value)))
+const sheetHeight = computed(() => height.value + headerHeight.value + footerHeight.value + safeBottom.value)
+const sheetStyle = computed(() => {
+  if (!interacted.value) return {}
+  if (closing.value) return { transform: 'translateY(' + sheetHeight.value + 'px)' }
+  return dragging.value ? { transform: 'translateY(' + offset.value + 'px)' } : {}
+})
+const showBackdrop = computed(() => {
+  // #ifdef APP
+  return filterSheet.value
+  // #endif
+  // #ifndef APP
+  return !props.bare && !props.lightbox
+  // #endif
+})
+const backdropStyle = computed(() => {
+  if (!interacted.value) return {}
+  return { opacity: closing.value ? 0 : 1 - Math.min(1, offset.value / Math.max(sheetHeight.value, 1)) }
+})
 const anchorStyle = computed(() => {
   const layout = anchorLayout.value
   if (!layout) return {}
@@ -517,7 +563,8 @@ onMounted(() => {
   keyboardListenerId = uni.onKeyboardHeightChange(keyboard)
   // #endif
 })
-onUpdated(measure)
+// 手势只改变合成层，避免在每次 touchmove 后跨端查询正文和底栏尺寸。
+onUpdated(() => { if (!dragging.value) measure() })
 watch(() => props.contentKey, measure, { flush: 'post' })
 watch(() => props.fill, resize, { flush: 'post' })
 // #ifndef MP-WEIXIN
@@ -549,16 +596,14 @@ onUnmounted(() => {
   <!-- #endif -->
   <view class="modal-mask"
     :role="lightbox ? 'dialog' : undefined" :aria-label="lightbox ? label : undefined" :aria-modal="lightbox ? 'true' : undefined"
-    @keydown.esc="lightbox && close()"
-    :data-modal-motion="motion" :class="[themeClass('modal-mask'), { 'modal-mask-blur': blurBackdrop, 'modal-mask-lightbox': lightbox, 'modal-mask-bottom': bottomSheet, 'modal-mask-docked': docked, 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor, 'modal-mask-enter': motion !== 'off', 'modal-mask-leave': closing }, themeClass({ 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor })]" :style="{ paddingTop: (topInset + safeTop) + 'px', paddingBottom: maskBottom + 'px', ...(useViewportFrame ? { top: viewportTop + 'px', height: windowHeight + 'px', bottom: 'auto' } : {}) }" @click="close">
+    @keydown.esc="lightbox && close()" @touchstart="checkTouches"
+    :data-modal-motion="motion" :class="[themeClass('modal-mask'), { 'modal-mask-blur': blurBackdrop, 'modal-mask-lightbox': lightbox, 'modal-mask-bottom': bottomSheet, 'modal-mask-docked': docked, 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor, 'modal-mask-enter': motion !== 'off' && !interacted, 'modal-mask-leave': closing && !interacted, 'modal-mask-filter': filterSheet }, themeClass({ 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor })]" :style="{ paddingTop: (topInset + safeTop) + 'px', paddingBottom: maskBottom + 'px', ...(useViewportFrame ? { top: viewportTop + 'px', height: windowHeight + 'px', bottom: 'auto' } : {}) }" @click="close">
     <slot v-if="lightbox" name="backdrop" />
     <!-- 模糊层独立于内容，避免改变内嵌确认框 / picker 的 fixed 定位参照。 -->
-    <!-- #ifdef WEB || MP-WEIXIN -->
-    <view v-if="!bare && !lightbox" class="modal-backdrop" :class="[themeClass('modal-backdrop'), themeClass({ 'modal-backdrop-anchored': !!anchor }), { 'modal-backdrop-anchored': !!anchor, 'modal-backdrop-enter': openingMotion, 'modal-backdrop-leave': closing, 'modal-plain': plain }]" aria-hidden="true" />
-    <!-- #endif -->
+    <view v-if="showBackdrop" class="modal-backdrop" :style="backdropStyle" :class="[themeClass('modal-backdrop'), themeClass({ 'modal-backdrop-anchored': !!anchor }), { 'modal-backdrop-anchored': !!anchor, 'modal-backdrop-enter': openingMotion && !interacted, 'modal-backdrop-leave': closing && !interacted, 'modal-backdrop-return': interacted && !dragging, 'modal-backdrop-exit': interacted && closing, 'modal-plain': plain }]" aria-hidden="true" />
     <view
       class="modal-panel"
-      :style="{ maxWidth: (maxWidth || 600) + 'px', transformOrigin: openingOrigin || (bottomSheet ? '50% 100%' : '50% 50%'), paddingBottom: bottomSheet ? safeBottom + 'px' : undefined, ...anchorStyle }"
+      :style="{ maxWidth: (maxWidth || 600) + 'px', transformOrigin: openingOrigin || (bottomSheet ? '50% 100%' : '50% 50%'), paddingBottom: bottomSheet ? safeBottom + 'px' : undefined, ...anchorStyle, ...sheetStyle }"
       :role="lightbox ? undefined : alertDialog ? 'alertdialog' : 'dialog'"
       :aria-label="lightbox ? undefined : label"
       :aria-modal="lightbox ? undefined : 'true'"
@@ -574,7 +619,8 @@ onUnmounted(() => {
         <view v-if="$slots.footer && !loading && !loadError" class="modal-fill-footer" :class="{ 'modal-footer-flush': flushFooter }"><slot name="footer" /></view>
       </view>
       <template v-else>
-      <view v-if="pinnedHeader" class="modal-sheet-header"><slot name="header" :close="close" /></view>
+      <view v-if="pinnedHeader" class="modal-sheet-header modal-drag-zone"
+        @touchstart="drag.start" @touchmove.stop.prevent="drag.move" @touchend="drag.end" @touchcancel="drag.cancel"><slot name="header" :close="close" /></view>
       <!-- #ifdef MP-WEIXIN -->
       <view class="modal-viewport" :style="scrollStyle" @touchmove="onBodyMove">
       <scroll-view
@@ -608,7 +654,9 @@ onUnmounted(() => {
           <view id="modal-field" class="modal-field-anchor" aria-hidden="true" :style="{ top: fieldOffset + 'px' }" />
           <!-- #endif -->
           <view v-if="showClose !== false" class="modal-close"><MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" :disabled="busy || closing" @click="close" /></view>
-          <slot v-if="!pinnedHeader" name="header" :close="close" />
+          <view v-if="filterSheet && !pinnedHeader" class="modal-drag-zone"
+            @touchstart="drag.start" @touchmove.stop.prevent="drag.move" @touchend="drag.end" @touchcancel="drag.cancel"><slot name="header" :close="close" /></view>
+          <slot v-else-if="!pinnedHeader" name="header" :close="close" />
           <PageState v-if="loading || loadError" :loading="loading" :error="loadError" :inherit-initializing="false" @retry="emit('retry')"><template #loading><slot name="loading"><ContentSkeleton variant="form" :rows="loadingRows" /></slot></template></PageState><slot v-else />
         </view>
       <!-- #ifndef MP-WEIXIN -->
@@ -622,6 +670,11 @@ onUnmounted(() => {
       <!-- #endif -->
       <view v-if="$slots.footer && !loading && !loadError" class="modal-footer" :class="{ 'modal-sheet-footer': filterSheet, 'modal-footer-flush': flushFooter }"><slot name="footer" /></view>
       </template>
+      <!-- 把手独立命中，避免浏览器把触点修正到下方紧邻的搜索框。 -->
+      <view v-if="filterSheet" class="modal-sheet-grip modal-drag-zone" aria-hidden="true" @click.stop
+        @touchstart="drag.start" @touchmove.stop.prevent="drag.move" @touchend="drag.end" @touchcancel="drag.cancel">
+        <view class="modal-sheet-handle" :class="themeClass('modal-sheet-handle')" />
+      </view>
       <view v-if="closing" class="modal-exit-guard" @click.stop />
     </view>
     <!-- 跨越面板边界的过渡在测高后挂载，与滚动区和圆角裁切隔离。 -->
@@ -676,7 +729,23 @@ onUnmounted(() => {
 .modal-content-glass { padding-top: $space-inline; }
 .modal-content-dense { padding-top: $space-modal; }
 .modal-content-with-close { padding-top: $space-detail; }
-.modal-sheet-header { position: relative; display: flex; flex-direction: column; flex-shrink: 0; padding: $space-inline $space-modal 0; }
+.modal-sheet-header { position: relative; display: flex; flex-direction: column; flex-shrink: 0; padding: $space-modal $space-modal 0; }
+.modal-sheet-grip {
+  position: absolute; top: 0; left: 0; right: 0;
+  height: $space-modal; align-items: center; justify-content: center;
+}
+.modal-sheet-handle {
+  width: $space-controlMin; height: $space-detail; border-radius: $space-micro;
+  background-color: rgba($theme-text-secondary-light, .38);
+}
+.modal-sheet-handle-dark { background-color: rgba($theme-text-secondary-dark, .48); }
+.modal-sheet-return { transition: transform 220ms cubic-bezier(.2, .8, .2, 1); }
+.modal-sheet-exit { transition: transform 240ms ease-in; }
+.modal-backdrop-return { transition: opacity 220ms cubic-bezier(.2, .8, .2, 1); }
+.modal-backdrop-exit { transition: opacity 240ms ease-in; }
+/* #ifdef WEB */
+.modal-drag-zone { touch-action: none; user-select: none; }
+/* #endif */
 .modal-content-under-header { padding-top: 0; padding-bottom: $space-inline; }
 .modal-close { align-items: flex-end; margin-bottom: $space-inline; }
 .modal-content-bare { padding: 0; }
@@ -713,7 +782,7 @@ onUnmounted(() => {
 /* #ifdef APP-IOS */
 .modal-mask-blur { backdrop-filter: blur(6px); }
 /* #endif */
-/* #ifdef WEB || MP-WEIXIN */
+.modal-mask-filter { background-color: transparent; }
 .modal-backdrop { background-color: rgba(18, 24, 38, 0.28); }
 .modal-backdrop-dark { background-color: rgba(0, 0, 0, 0.48); }
 .modal-backdrop,
@@ -725,6 +794,7 @@ onUnmounted(() => {
   bottom: 0;
   pointer-events: none;
 }
+/* #ifdef WEB || MP-WEIXIN */
 .modal-surface {
   border-radius: 20px;
 }
@@ -826,6 +896,7 @@ onUnmounted(() => {
 /* #ifdef WEB */
 @media (prefers-reduced-motion: reduce) {
   .modal-panel-enter, .modal-mask-enter { animation: none; }
+  .modal-sheet-return, .modal-backdrop-return { transition: none; }
 }
 /* #endif */
 </style>

@@ -262,3 +262,166 @@ test('反馈状态仅在确定后生效，重置后恢复完整列表', async ({
   await expect(pending).toBeVisible();
   await expect(resolved).toBeVisible();
 });
+
+test.describe('筛选跟手拖动', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  const { dragSheet, touchFrom } = require('./support/filter-drag');
+
+  for (const household of [false, true]) {
+    test((household ? '生活用品' : '反馈') + '回弹保留草稿，下滑取消不刷新', async ({ page, apiMock }) => {
+      let reads = 0;
+      const entry = slidingSheets.find(item => item.route === (household ? 'goods/household' : 'records/feedback'));
+      await prepare(page, apiMock, {
+        ...entry.api,
+        [household ? 'GET /api/household/items' : 'GET /api/feedback/my']: () => {
+          reads++;
+          return paged(household ? [] : feedback);
+        },
+      });
+      await page.goto('/#/pages/' + entry.route);
+      await expect(page.getByText(entry.ready, { exact: true })).toBeVisible();
+      const trigger = page.getByRole('button', { name: entry.trigger, exact: true });
+      const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
+      const field = sheet.getByRole('button', { name: household ? '使用中' : '状态', exact: true });
+      const draft = selected => household
+        ? expect(field).toHaveAttribute('aria-pressed', String(selected))
+        : expect(field).toContainText(selected ? '已解决' : '全部状态');
+      await trigger.click();
+      if (household) await field.tap();
+      else await chooseCategory(page, '状态', '已解决');
+      await dragSheet(sheet);
+      await draft(true);
+      await dragSheet(sheet, { cancel: true });
+      await draft(true);
+      await dragSheet(sheet, { dismiss: true });
+      await trigger.tap();
+      await draft(false);
+      await sheet.getByRole('button', { name: '关闭筛选' }).tap();
+      await expect(page.locator('.modal-mask')).toHaveCount(0);
+      expect(reads).toBe(1);
+    });
+  }
+
+  test('横向、向上起手及多指不触发关闭，嵌套选择器不跟随拖动', async ({ page, apiMock }) => {
+    await prepare(page, apiMock);
+    await page.goto('/#/pages/records/feedback');
+    await expect(page.getByText('模拟待处理反馈')).toBeVisible();
+    await page.getByRole('button', { name: '筛选反馈' }).tap();
+    const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
+    await expect(sheet).toHaveCSS('transform', 'none');
+    const grip = sheet.locator('.modal-sheet-grip');
+    for (const motion of [[65, 5], [0, -42]]) {
+      await touchFrom(grip, async send => {
+        await send('touchMove', motion);
+        await send('touchMove', [0, 90]);
+        await expect(sheet).toHaveCSS('transform', 'none');
+        await send('touchEnd');
+      });
+    }
+    await touchFrom(grip, async send => {
+      await send('touchMove', [0, 65]);
+      await send('touchStart', [0, 65], [60, 95]);
+      await send('touchEnd');
+    });
+    await expect(sheet).toHaveCSS('transform', 'none');
+    await sheet.getByRole('button', { name: '状态' }).tap();
+    const picker = page.getByRole('dialog', { name: '选择状态' });
+    await expect(picker).toHaveCSS('transform', 'none');
+    await expect(picker.locator('.modal-sheet-grip')).toHaveCount(0);
+    await touchFrom(picker.getByText('状态', { exact: true }), async send => {
+      await send('touchMove', [0, 90]);
+      await expect(picker).toHaveCSS('transform', 'none');
+      await send('touchEnd');
+    });
+    await picker.getByRole('button', { name: '关闭', exact: true }).tap();
+    await expect(sheet).toBeVisible();
+  });
+
+  test('同页作品详情保持普通底部弹窗行为', async ({ page, apiMock }) => {
+    await prepare(page, apiMock, {
+      'GET /api/movie/rankings/12/items': ok([
+        { workId: '101', subjectId: '300000', rank: 1, title: '模拟作品', completed: false, finishDate: null },
+      ]),
+    });
+    await page.goto('/#/pages/records/ranking?kind=movie&listId=12&workId=101');
+    await page.getByRole('button', { name: '第1名，模拟作品' }).tap();
+    const detail = page.getByRole('dialog', { name: '作品详情' });
+    await expect(detail.locator('.modal-sheet-grip')).toHaveCount(0);
+    await touchFrom(detail.getByText('模拟作品', { exact: true }), async send => {
+      await send('touchMove', [0, 70]);
+      await expect(detail).toHaveCSS('transform', 'none');
+      await send('touchEnd');
+    });
+    await detail.getByRole('button', { name: '关闭', exact: true }).tap();
+    await expect(detail).toHaveCount(0);
+  });
+
+  test('进场中从当前位置接手下拖，取消后正常回弹', async ({ page, apiMock }) => {
+    await prepare(page, apiMock);
+    await page.goto('/#/pages/records/feedback');
+    await expect(page.getByText('模拟待处理反馈')).toBeVisible();
+    const trigger = page.getByRole('button', { name: '筛选反馈' });
+    const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
+    const [, paused] = await sampleSlide(page, () => trigger.tap(), { pause: true });
+    await touchFrom(sheet.locator('.modal-sheet-handle'), async send => {
+      await send('touchMove', [0, 40]);
+      await expect.poll(async () => (await sheet.boundingBox()).y).toBeCloseTo(paused.y + 40, 0);
+      await send('touchCancel');
+    });
+    await expect(sheet).toHaveCSS('transform', 'none');
+    await expect(sheet).toBeInViewport({ ratio: 1 });
+  });
+
+  test('退场中重新打开不继承旧位移和草稿', async ({ page, apiMock }) => {
+    await prepare(page, apiMock);
+    await page.goto('/#/pages/time/dashboard');
+    const trigger = page.getByRole('button', { name: '筛选分类' });
+    await trigger.tap();
+    const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
+    const option = sheet.getByRole('button', { name: '模拟学习' });
+    await option.tap();
+    await expect(option).toHaveAttribute('aria-pressed', 'true');
+    await touchFrom(sheet.locator('.modal-sheet-grip'), async send => {
+      await send('touchMove', [0, 90]);
+      await send('touchEnd');
+      await trigger.tap();
+    });
+    await expect(sheet).toHaveCSS('transform', 'none');
+    await expect(option).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('.modal-mask')).toHaveCount(1);
+    await dragSheet(sheet, { from: sheet.locator('.modal-sheet-grip') });
+  });
+
+  const scrollable = [
+    ...slidingSheets.filter(item => item.route.startsWith('goods/')),
+    { route: 'time/dashboard', trigger: '筛选分类', scroll: '.modal-scroll' },
+  ];
+  for (const entry of scrollable) {
+    test(entry.route + '内容区触摸滚动不拖动面板', async ({ page, apiMock }) => {
+      const rows = Array.from({ length: 100 }, (_, i) => ({ id: String(i + 1), name: '分类' + (i + 1) }));
+      await prepare(page, apiMock, {
+        ...entry.api,
+        'GET /api/timeTrackerCategory/all': ok(rows.map(row => ({ ...categories[0], ...row }))),
+        'GET /api/wardrobe/categories': ok(rows.map(row => ({ ...row, children: [] }))),
+        'GET /api/userDictType/getByDictType': ok({ dictDetailList: rows.map(({ id, name }) => ({ id, dictLabel: name })) }),
+      });
+      await page.goto('/#/pages/' + entry.route);
+      if (entry.ready) await expect(page.getByText(entry.ready, { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: entry.trigger, exact: true }).tap();
+      const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
+      await expect(sheet).toHaveCSS('transform', 'none');
+      const first = sheet.getByRole('button', { name: '分类1', exact: true });
+      await expect(first).toBeInViewport();
+      const before = (await first.boundingBox()).y;
+      for (const direction of [1, -1]) {
+        await touchFrom(sheet.locator(entry.scroll || '.options'), async send => {
+          for (const dy of [35, 75, 120]) await send('touchMove', [0, direction * dy]);
+          await expect(sheet).toHaveCSS('transform', 'none');
+          await send('touchEnd');
+        });
+      }
+      await expect.poll(async () => (await first.boundingBox()).y).toBeLessThan(before - 40);
+      await expect(sheet).toBeVisible();
+    });
+  }
+});

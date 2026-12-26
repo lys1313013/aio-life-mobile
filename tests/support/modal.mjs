@@ -72,9 +72,12 @@ export function keyboardRuntime(platform = 'mp-weixin') {
   }
 }
 
+const drag = { exports: {} }
+new Function('module', 'ref', 'spacing', scriptCode(read('services/filter-sheet-drag.ts')))(drag, ref, spacing)
+
 export function setupModalComponent(name, platform, dependencies, exposed, runtime = keyboardRuntime(platform)) {
   const { script } = modalSource('components/' + name, platform)
-  const fixtures = { computed, nextTick, ref, watch, spacing, ...navigation, ...mobileUi(platform), ...runtime.bind(dependencies), ...dependencies }
+  const fixtures = { computed, nextTick, ref, watch, spacing, ...drag.exports, ...navigation, ...mobileUi(platform), ...runtime.bind(dependencies), ...dependencies }
   return new Function(...Object.keys(fixtures), scriptCode(script) + '\nreturn { ' + exposed + ' }')(...Object.values(fixtures))
 }
 
@@ -138,7 +141,7 @@ export async function modalHarness({ platform = 'mp-weixin', headerSize = 0, foo
       }),
     },
   }
-  const exposed = 'props, motionReady, height, availableHeight, footerHeight, measure, resize, viewportTop, windowHeight, useViewportFrame, maskBottom, safeBottom, anchorStyle, onScrollToLower, requestClose: close, closing'
+  const exposed = 'props, motionReady, height, availableHeight, footerHeight, measure, resize, viewportTop, windowHeight, useViewportFrame, maskBottom, safeBottom, anchorStyle, onScrollToLower, requestClose: close, closing, drag, sheetStyle, backdropStyle, panelMotionClass'
   const component = setupModalComponent('AdaptiveModal', platform, fixtures,
     exposed + (platform === 'mp-weixin' ? ', keyboardHeight, keyboardEdge, scrollAnchor, scrollStyle, docked, nativeBody, visibleBody, fieldOffset, onBodyMove' : ', scrollTop, onScroll, revealFocusedInput'), runtime)
   if (onScrollAnchor) cleanups.push(watch(component.scrollAnchor, target => {

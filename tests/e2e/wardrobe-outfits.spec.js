@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/test')
 const { wardrobePage } = require('./support/wardrobe-page')
+const { dragSheet } = require('./support/filter-drag')
 const { stableBox } = require('./support/geometry')
 const { waitForMotion } = require('./support/motion')
 const { expectPhoneConfirmation } = require('./support/confirmation')
@@ -584,17 +585,25 @@ const seed = () => {
   )
 }
 async function cancelReset(page, dialog, selected, unchanged) {
-  await button(dialog, '重置').click()
-  await expect(dialog).toBeVisible()
-  for (const name of selected) await expect(button(dialog, name)).toHaveAttribute('aria-pressed', 'false')
-  await unchanged()
-  await waitForMotion(page)
-  const box = await stableBox(dialog)
-  await page.mouse.click(box.x + box.width / 2, box.y / 2)
-  await expect(dialog).toHaveCount(0)
-  await button(page, '筛选').click()
-  for (const name of selected) await expect(button(dialog, name)).toHaveAttribute('aria-pressed', 'true')
-  await unchanged()
+  for (const method of ['遮罩', '下滑']) {
+    await button(dialog, '重置').click()
+    await expect(dialog).toBeVisible()
+    for (const name of selected) await expect(button(dialog, name)).toHaveAttribute('aria-pressed', 'false')
+    await unchanged()
+    await waitForMotion(page)
+    if (method === '遮罩') {
+      const box = await stableBox(dialog)
+      await page.mouse.click(box.x + box.width / 2, box.y / 2)
+    } else {
+      await dragSheet(dialog)
+      for (const name of selected) await expect(button(dialog, name)).toHaveAttribute('aria-pressed', 'false')
+      await dragSheet(dialog, { dismiss: true })
+    }
+    await expect(dialog).toHaveCount(0)
+    await button(page, '筛选').click()
+    for (const name of selected) await expect(button(dialog, name)).toHaveAttribute('aria-pressed', 'true')
+    await unchanged()
+  }
 }
 
 test('衣物筛选重置可取消、改选、确认，外部清除保留搜索和排序', async ({ page, apiMock }) => {

@@ -4,6 +4,7 @@ import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, wa
 import { useWindowResize } from '../../services/window-resize.ts';
 import { filterPanelMaxHeight } from '../../services/mobile-ui.ts';
 import { useTabScrollMotion } from '../../services/category-tab-motion.ts';
+import type { FilterModal } from '../../services/filter-sheet-drag.ts';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import CategoryTabs from '../../components/CategoryTabs.uvue';
@@ -36,7 +37,7 @@ function toggleSeason(index: number) {
     ? selected.filter(value => value !== season)
     : [...selected, season];
 }
-const modal = ref<{ close: () => void } | null>(null);
+const modal = ref<FilterModal | null>(null);
 const search = ref('');
 const query = computed(() => search.value.trim().toLowerCase());
 const showSearch = computed(() => props.filter ? props.categories.length > 8 : props.categories.length > 0);
@@ -270,7 +271,9 @@ function reset() {
   <AdaptiveModal ref="modal" :label="filter ? filterLabels.title : '选择衣物分类'" :placement="filter ? 'bottom' : 'center'" :slide-from-bottom="filter"
     :filter-panel="filter" fill :max-width="maxWidth" :fill-max-height="panelHeight" @fillresize="resizeList" @close="emit('close')">
     <view class="picker-tools" :class="{ 'picker-tools-inline': inlineSearch }">
-      <view class="picker-heading ui-row" :class="{ 'inline-control': inlineSearch }">
+      <view class="picker-heading ui-row" :class="{ 'inline-control': inlineSearch, 'filter-heading': filter }"
+        @touchstart="modal?.drag.start($event)" @touchmove="modal?.drag.move($event)"
+        @touchend="modal?.drag.end($event)" @touchcancel="modal?.drag.cancel()">
         <text class="picker-title ink" :class="themeClass('ink')">{{ filter ? filterLabels.title : '分类' }}</text>
         <view v-if="selection" class="selection">
           <text v-if="selectedId && !inlineSearch" class="selection-label muted" :class="themeClass('muted')">已选</text>
@@ -374,6 +377,9 @@ function reset() {
 .picker-tools { display: flex; flex-direction: column; flex-shrink: 0; }
 .picker-tools-inline { flex-direction: row; gap: $space-inline; }
 .picker-heading { align-items: center; justify-content: space-between; flex-shrink: 0; }
+/* #ifdef WEB */
+.filter-heading { touch-action: none; }
+/* #endif */
 .picker-title { flex-shrink: 0; @include type-style('title'); }
 .selection { flex: 1; min-width: 0; flex-direction: row; align-items: center; justify-content: flex-end; gap: $space-fieldLabel; }
 .selection-label { flex-shrink: 0; @include type-style('caption'); }
