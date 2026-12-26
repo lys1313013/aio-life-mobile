@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import { computed } from 'vue';
+import ListBlock from '../../components/ListBlock.uvue';
+import { useListBlocks } from '../../services/list-blocks.ts';
 import AppIcon from '../../components/AppIcon.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import PageState from '../../components/PageState.uvue';
 import { themeClass, themePalette } from '../../services/theme.ts';
 import MessageAvatar from './MessageAvatar.uvue';
 
-defineProps<{
+const props = defineProps<{
   rows: Array<{
     id: string;
     name: string;
@@ -24,6 +27,10 @@ defineProps<{
   remove?: (id: string) => Promise<void>;
 }>();
 defineEmits(['open', 'retry']);
+const listBlocks = useListBlocks();
+const blocks = computed(() => listBlocks(props.rows, 15, 'conversation'));
+// 管理员删除的确认框属于行组件，操作期间保持挂载。
+const recycle = computed(() => !props.remove && blocks.value.length > 4);
 
 function removalPrompt(name: string, last: string) {
   const text = Array.from(last);
@@ -36,7 +43,7 @@ function removalPrompt(name: string, last: string) {
   <PageState :loading="loading" :has-content="loaded" :show-refresh-indicator="false"
     :error="error" :empty="!!remove && !rows.length" :empty-text="emptyText" @retry="$emit('retry')">
     <template #loading>
-      <view class="conversation-list" :class="themeClass('conversation-list')" role="status" :aria-label="remove ? '正在加载消息' : '正在加载会话'">
+      <view v-if="!loaded" class="conversation-list" :class="themeClass('conversation-list')" role="status" :aria-label="remove ? '正在加载消息' : '正在加载会话'">
         <view v-for="n in 4" :key="n" class="conversation conversation-skeleton" aria-hidden="true">
           <view class="conversation-placeholder avatar-placeholder" :class="themeClass('conversation-placeholder')" />
           <view class="conversation-info">
@@ -50,35 +57,37 @@ function removalPrompt(name: string, last: string) {
       </view>
     </template>
     <view v-if="rows.length" class="conversation-list" :class="themeClass('conversation-list')">
-      <view v-for="(item, index) in rows" :key="item.id" class="list-row"
-        :class="[{ 'message': !!remove, 'selected': item.id === selected }, themeClass({ selected: item.id === selected })]">
-        <button hover-class="none" class="conversation" role="button"
-          :aria-label="remove ? '查看消息：' + item.name : '与' + item.name + '的会话'"
-          :aria-current="item.id === selected ? true : null"
-          :aria-description="(item.unread > 0 ? item.unread + ' 条未读，' : '') + (item.draft ? '草稿，' + item.draft : item.last)"
-          @click="$emit('open', item.id)">
-          <view v-if="remove && !item.system" class="message-icon" :class="themeClass('message-icon')">
-            <AppIcon name="ant-design:message-outlined" :size="22" />
-          </view>
-          <MessageAvatar v-else :name="item.name" :system="item.system" :url="item.avatar" />
-          <view class="conversation-info">
-            <view class="conversation-line">
-              <text :max-lines="1" class="conversation-name" :class="themeClass('conversation-name')">{{ item.name }}</text>
-              <text class="meta" :class="[themeClass('meta'), { 'unread-time': item.unread > 0 }, themeClass({ 'unread-time': item.unread > 0 })]">{{ item.time }}</text>
+      <ListBlock v-for="block in blocks" :key="block.id" :block-id="block.id" :keep-top="block.start === 0" :recycle="recycle">
+        <view v-for="(item, index) in block.rows" :key="item.id" class="list-row"
+          :class="[{ 'message': !!remove, 'selected': item.id === selected }, themeClass({ selected: item.id === selected })]">
+          <button hover-class="none" class="conversation" role="button"
+            :aria-label="remove ? '查看消息：' + item.name : '与' + item.name + '的会话'"
+            :aria-current="item.id === selected ? true : null"
+            :aria-description="(item.unread > 0 ? item.unread + ' 条未读，' : '') + (item.draft ? '草稿，' + item.draft : item.last)"
+            @click="$emit('open', item.id)">
+            <view v-if="remove && !item.system" class="message-icon" :class="themeClass('message-icon')">
+              <AppIcon name="ant-design:message-outlined" :size="22" />
             </view>
-            <view class="conversation-line">
-              <text v-if="item.draft" class="draft-label" :class="themeClass('draft-label')">[草稿]</text>
-              <text :max-lines="1" class="conversation-preview"
-                :class="[{ 'unread-preview': item.unread > 0 }, themeClass(['conversation-preview', { 'unread-preview': item.unread > 0 }])]">{{ item.draft || item.last }}</text>
-              <text v-if="item.unread > 0" class="unread-badge">{{ item.unread > 99 ? '99+' : item.unread }}</text>
+            <MessageAvatar v-else :name="item.name" :system="item.system" :url="item.avatar" />
+            <view class="conversation-info">
+              <view class="conversation-line">
+                <text :max-lines="1" class="conversation-name" :class="themeClass('conversation-name')">{{ item.name }}</text>
+                <text class="meta" :class="[themeClass('meta'), { 'unread-time': item.unread > 0 }, themeClass({ 'unread-time': item.unread > 0 })]">{{ item.time }}</text>
+              </view>
+              <view class="conversation-line">
+                <text v-if="item.draft" class="draft-label" :class="themeClass('draft-label')">[草稿]</text>
+                <text :max-lines="1" class="conversation-preview"
+                  :class="[{ 'unread-preview': item.unread > 0 }, themeClass(['conversation-preview', { 'unread-preview': item.unread > 0 }])]">{{ item.draft || item.last }}</text>
+                <text v-if="item.unread > 0" class="unread-badge">{{ item.unread > 99 ? '99+' : item.unread }}</text>
+              </view>
             </view>
-          </view>
-        </button>
-        <!-- 小程序视图层只能接收布尔值，函数本身不会随 setData 下发。 -->
-        <ConfirmAction v-if="!!remove" label="管理员删除" :action="() => remove(item.id)"
-          :message="removalPrompt(item.name, item.last)" />
-        <view v-if="index" class="row-divider" :class="themeClass('row-divider')" aria-hidden="true" />
-      </view>
+          </button>
+          <!-- 小程序视图层只能接收布尔值，函数本身不会随 setData 下发。 -->
+          <ConfirmAction v-if="!!remove" label="管理员删除" :action="() => remove(item.id)"
+            :message="removalPrompt(item.name, item.last)" />
+          <view v-if="block.start + index" class="row-divider" :class="themeClass('row-divider')" aria-hidden="true" />
+        </view>
+      </ListBlock>
     </view>
     <view v-else-if="loaded && !remove" class="empty-list">
       <view class="empty-icon" :class="themeClass('empty-icon')">

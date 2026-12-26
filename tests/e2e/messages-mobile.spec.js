@@ -943,3 +943,39 @@ test('后台不轮询，恢复后接续两页新增消息，已读写入按上�
     await expect(button(page, '全部已读')).toHaveCount(0);
   } finally { mark.release(); }
 });
+
+test('快速连续触底加载五页会话，回到顶部恢复首行且不重复请求', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const contacts = Array.from({ length: 150 }, (_, i) => ({
+    userId: String(2000 + i), username: '模拟联系人' + (i + 1), avatarUrl: null,
+    lastMessageId: String(20000 - i), lastMessage: '模拟会话摘要' + (i + 1),
+    time: '2026-12-20 12:01:00', unreadCount: 1,
+  }));
+  const calls = [];
+  await startMessages(page, apiMock, 'light', {
+    'GET /api/message/conversations': request => {
+      const params = new URL(request.url()).searchParams;
+      const number = Number(params.get('page'));
+      expect(params.get('pageSize')).toBe('30');
+      calls.push(number);
+      return ok({ items: contacts.slice((number - 1) * 30, number * 30), total: contacts.length });
+    },
+    'GET /api/message/unread-count': ok({ count: contacts.length }),
+  });
+  const active = page.locator('.messages-page-active');
+  const first = button(active, '与模拟联系人1的会话');
+  const last = button(active, '与模拟联系人150的会话');
+  await expect(first).toBeInViewport();
+  await first.hover();
+  for (let number = 2; number <= 5; number++) {
+    await page.mouse.wheel(0, 30000);
+    await expect(active.locator('.list-block')).toHaveCount(number * 2);
+  }
+  await page.mouse.wheel(0, 30000);
+  await expect(last).toBeInViewport();
+  await expect(first).toHaveCount(0);
+  await page.mouse.wheel(0, -30000);
+  await expect(first).toBeInViewport();
+  await expect(last).toHaveCount(0);
+  expect(calls).toEqual([1, 2, 3, 4, 5]);
+});

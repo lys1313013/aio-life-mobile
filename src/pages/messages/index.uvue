@@ -30,6 +30,7 @@ import { useWindowResize } from '../../services/window-resize.ts';
 import AppIcon from '../../components/AppIcon.uvue';
 import ChatTranscript from './ChatTranscript.uvue';
 import ChatInput from './ChatInput.uvue';
+import { fixedPagerItems } from '../../services/list-blocks.ts';
 import { useInbox } from './services/use-inbox.ts';
 import { useChat } from './services/use-chat.ts';
 import MessageAvatar from './MessageAvatar.uvue';
@@ -88,6 +89,7 @@ const conversationPages = computed(() => inbox.pages.value.map(page => ({
     ...row, draft: row.id === receiver.value ? '' : singleLine(drafts.get(row.id)),
   })),
 })));
+const conversationTabs = computed(() => fixedPagerItems(conversationPages.value));
 const loading = ref(false);
 const refreshing = ref(false);
 const error = ref('');
@@ -394,17 +396,27 @@ function sent(row: Message | null, recipient: UserBasicInfoVO) {
             </template>
           </ConfirmAction>
         </view>
-        <CategoryPager ref="pager" :items="conversationPages" :current="filterIndex" :disabled="modal || !!chatAction || (!!receiver && !wide)"
+        <CategoryPager ref="pager" :items="conversationTabs" :current="filterIndex" :disabled="modal || !!chatAction || (!!receiver && !wide)"
           :layout-key="wide || !receiver" :refreshing="inboxRefreshing" tabs-selector=".filter-tabs"
           @change="filterIndex = $event" @refresh="inbox.refresh()" @reachbottom="inbox.more()">
-          <template #default="{ item: page, active }">
-            <view :class="{ 'messages-page-active': active }">
+          <!-- #ifdef MP-WEIXIN -->
+          <view v-for="(page, index) in conversationPages" :key="page.label" :slot="conversationTabs[index].slotName">
+          <!-- #endif -->
+          <!-- #ifndef MP-WEIXIN -->
+          <template #default="{ item: page, index }">
+          <!-- #endif -->
+            <view :class="{ 'messages-page-active': index === filterIndex }">
               <MessageList :rows="page.rows" :loading="page.loading" :loaded="page.loaded" :error="page.error"
                 :selected="wide ? receiver : ''" :empty-text="page.empty"
                 @retry="inbox.load()" @open="openConversation" />
               <LoadMore :loading="page.appending" :error="page.moreError" :has-more="page.more" @load="inbox.more(true)" />
             </view>
+          <!-- #ifndef MP-WEIXIN -->
           </template>
+          <!-- #endif -->
+          <!-- #ifdef MP-WEIXIN -->
+          </view>
+          <!-- #endif -->
         </CategoryPager>
       </view>
       <view v-if="peer" class="chat-shell" :class="themeClass('chat-shell')">
