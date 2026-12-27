@@ -122,20 +122,6 @@ const categories = ref<any[]>([]),
   selectedSeasons = ref<string[]>([]);
 const filtersOpen = ref(false);
 const draftCategory = ref('');
-// 清除只移除当前列表的筛选条件，独立的搜索词和排列顺序不变。
-const canClear = computed(() => outfits.value
-  ? !!(shelf.filters.season?.length || shelf.filters.scene?.length)
-  : !!(category.value || selectedSeasons.value.length));
-watch(canClear, measureView, { flush: 'post' });
-function clearFilters() {
-  if (!canClear.value) return;
-  if (outfits.value) {
-    shelf.filter({ season: [], scene: undefined });
-    return;
-  }
-  category.value = '';
-  selectedSeasons.value = [];
-}
 const sort = ref<ItemSort | null>(null);
 let loadCategories = createWardrobeCategoryLoader();
 const query = computed(() => wardrobeQuery(keyword.value, category.value, selectedSeasons.value, sort.value));
@@ -399,7 +385,7 @@ async function edit(row = null) {
   <MobilePage paged>
     <template #header>
       <PageSearch v-model="searchText" v-model:open="searchOpen" title="" :label="outfits?'搜索搭配、场景或衣物':'搜索衣物'" back
-        :actions-min-width="spacing.controlMin * (canClear ? 4 : 3)" @layout="measureView" @back="uni.navigateBack()">
+        :actions-min-width="spacing.controlMin * 3" @layout="measureView" @back="uni.navigateBack()">
         <template #actions>
           <view class="wardrobe-switch" :style="{backgroundColor:soft}">
             <button v-for="(label,index) in ['衣物','搭配']" :key="label" hover-class="none" role="button"
@@ -411,7 +397,6 @@ async function edit(row = null) {
           </view>
         </template>
         <template #trailing-actions>
-          <MobileButton v-if="canClear" navigation label="清除筛选" icon="lucide:x" variant="ghost" @click="clearFilters" />
           <FilterTrigger navigation label="筛选" :open="filtersOpen" :active="filtered" @click="openFilters" />
         </template>
       </PageSearch>
