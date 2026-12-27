@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import test from 'node:test'
 import { parse } from '@vue/compiler-sfc'
 import { buildSync, transformSync } from 'esbuild'
-import { computed, effectScope, nextTick, ref, watch } from 'vue'
+import { computed, effectScope, nextTick, reactive, ref, watch } from 'vue'
 import { wardrobePage } from './e2e/support/wardrobe-page.js'
 
 const require = createRequire(import.meta.url)
@@ -71,7 +71,7 @@ test('微信衣橱按分类 ID 对齐滑块、卡片和统计，分类插入及�
   const scope = effectScope()
   t.after(() => { release(); scope.stop() })
   const page = scope.run(() => wardrobe.setup({
-    ...api, ref, computed, watch, session: { token: 'fixture' }, onHide: noop, onShow: noop, onBackPress: noop,
+    ...api, ref, computed, reactive, watch, session: { token: 'fixture' }, onHide: noop, onShow: noop, onBackPress: noop,
     onUnmounted: noop, usePhotoPreview: noopObject, useGoodsGrid: () => ({ columns: ref(2), width: ref(390) }), usePageRefresh: noop,
     useCollection: noopObject, outfitApi: {},
     createWardrobeCategoryLoader: () => async () => categories,

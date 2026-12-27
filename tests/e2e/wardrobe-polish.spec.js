@@ -354,14 +354,16 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       const before = await geometry();
       state.hold = gate();
       await pullDown(page, '.category-pager-scroll:has(.wardrobe-page-active)');
-      await expect(page.getByRole('status', { name: '正在更新内容' })).toBeVisible();
+      const listState = page.locator('.wardrobe-page-active .page-state');
+      await expect(listState).toHaveAttribute('aria-busy', 'true');
+      await expect(listState.locator('.loading-spinner, .loading-track')).toHaveCount(0);
       await expect(page.locator('.summary-loading')).toHaveCount(0);
       await expect(page.locator('.content-skeleton')).toHaveCount(0);
       const during = await geometry();
       expect(Math.abs(during.height - before.height)).toBeLessThan(1);
       expect(Math.abs(during.relativeTop - before.relativeTop)).toBeLessThan(1);
       state.hold.release(); state.hold = null;
-      await expect(page.getByRole('status', { name: '正在更新内容' })).toHaveCount(0);
+      await expect(listState).toHaveAttribute('aria-busy', 'false');
     }
     state.readFail = true;
     await pullDown(page, '.category-pager-scroll:has(.wardrobe-page-active)');

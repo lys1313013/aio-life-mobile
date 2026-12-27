@@ -1,3 +1,4 @@
+const { expectAnnouncementOnly } = require('./support/loading');
 const { waitForMotion } = require('./support/motion');
 const { test, expect } = require('./support/test');
 const spacing = require('../../src/styles/spacing.json');
@@ -44,6 +45,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await expect(active.locator('.video-skeleton-body')).toHaveCount(6);
     await waitForMotion(page);
     const initialCard = await active.locator('.video-card').first().boundingBox();
+    await expectAnnouncementOnly(summary.getByRole('status', { name: '正在加载视频统计' }));
     const initialSummary = await summary.boundingBox();
     const initialPager = await pager.boundingBox();
     const lens = tabs.locator('.category-glass-lens');
@@ -91,7 +93,8 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await expect(search).toBeHidden();
     await expect(searchButton).toBeVisible();
-    await expect(active.getByRole('status', { name: '正在更新内容' })).toBeVisible();
+    await expectAnnouncementOnly(active.getByRole('status', { name: '正在更新内容' }));
+    await expect(page.locator('.video-page .loading-spinner')).toHaveCount(0);
     await expect(active.getByRole('button', { name: /^编辑视频/ })).toHaveCount(8);
     expect((await active.locator('.video-card').first().boundingBox()).height).toBeCloseTo(initialCard.height, 0);
     delayed = false; pending.release();

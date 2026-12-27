@@ -446,6 +446,81 @@ test('衣橱先按全量价格排序，触底失败只重试原页，末页停�
   ]);
 });
 
+test('衣橱玻璃边框固定，翻页高亮跟手，标签栏按可用宽度切换滚动和翻页', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const types = groups.slice(0, 3).flatMap(group => group.children);
+  const rows = types.map(({ id, name }) => ({ id, categoryId: id, name, season: ['春'] }));
+  await prepare(page, apiMock, groups, {
+    'GET /api/wardrobe/items': request => ok(wardrobePage(rows, request)),
+  });
+  await page.goto('/#/pages/goods/wardrobe');
+  const tabs = page.getByRole('group', { name: '衣物类型筛选' });
+  const tab = name => tabs.getByRole('button', { name, exact: true });
+  const lens = tabs.locator('.category-glass-lens');
+  const glass = page.locator('.wardrobe .category-glass-tint');
+  const border = () => glass.evaluate(node => {
+    const style = getComputedStyle(node);
+    return [style.borderRadius, style.boxShadow, style.backgroundImage, style.backdropFilter];
+  });
+  await expect(tabs.getByRole('button')).toHaveCount(types.length + 1);
+  await expect(tab(types.at(-1).name)).not.toBeInViewport();
+  await expect(lens).toBeVisible();
+  const summary = await stableBox(page.locator('.summary'));
+  const frame = await stableBox(glass);
+  const rim = await border();
+  expect(frame.x).toBeCloseTo(summary.x, 0);
+  expect(frame.width).toBeCloseTo(summary.width, 0);
+  expect(frame.height).toBe(spacing.compactRowMin + spacing.detail);
+  expect(rim[1]).toContain('inset');
+
+  const pager = await stableBox(page.locator('.wardrobe-pager'));
+  const start = await stableBox(lens);
+  const next = await stableBox(tab(types[0].name));
+  expect(start.height).toBe(frame.height - 2 * spacing.detail);
+  expect(start.y).toBeCloseTo(frame.y + spacing.detail, 0);
+  expect(next.height).toBeGreaterThanOrEqual(spacing.controlMin);
+  const x = pager.x + pager.width * 0.75, y = pager.y + 80;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(x - pager.width / 3, y, { steps: 8 });
+    await expect.poll(async () => (await lens.boundingBox()).x)
+      .toBeCloseTo(start.x + (next.x + spacing.detail - start.x) / 3, 0);
+    await expect(tab('全部')).toHaveAttribute('aria-pressed', 'true');
+    await page.mouse.move(x, y, { steps: 8 });
+  } finally {
+    await page.mouse.up();
+  }
+  await expect.poll(async () => (await lens.boundingBox()).x).toBeCloseTo(start.x, 0);
+  const dragTabs = async () => {
+    const box = await stableBox(glass);
+    await page.mouse.move(box.x + box.width - 32, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 32, box.y + box.height / 2, { steps: 10 });
+    await page.mouse.up();
+  };
+  await dragTabs();
+  await expect(tab('全部')).not.toBeInViewport();
+  await expect(tab('全部')).toHaveAttribute('aria-pressed', 'true');
+  expect(await stableBox(glass)).toEqual(frame);
+
+  // 全部与第一个分类共用起点。手动拖远后翻页也要把高亮带回可见区域。
+  await page.mouse.move(x, y);
+  await page.mouse.wheel(120, 0);
+  await expect(tab(types[0].name)).toHaveAttribute('aria-pressed', 'true');
+  await expect(lens).toBeInViewport({ ratio: 1 });
+  await expect.poll(async () => (await lens.boundingBox()).x).toBeCloseTo(next.x + spacing.detail, 0);
+
+  await page.setViewportSize({ width: 1024, height: 844 });
+  await expect(tab('全部')).toBeInViewport({ ratio: 1 });
+  await expect(tab(types.at(-1).name)).toBeInViewport({ ratio: 1 });
+  expect(await border()).toEqual(rim);
+  expect((await stableBox(glass)).height).toBe(frame.height);
+  await dragTabs();
+  await expect(tab(types[1].name)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.wardrobe-page-active .item-title')).toHaveText([types[1].name]);
+});
+
 test('衣物类型包含后页分类，横滑切换时保留各页列表和滚动位置', async ({ page, apiMock }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   const rows = Array.from({ length: 31 }, (_, i) => ({
@@ -453,10 +528,13 @@ test('衣物类型包含后页分类，横滑切换时保留各页列表和滚�
   }));
   rows.push({ id: '32', name: '短羽绒服', categoryId: childId, season: ['冬'], purchasePrice: 200 });
   const reads = [];
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
   await prepare(page, apiMock, groups, {
-    'GET /api/wardrobe/items': request => {
+    'GET /api/wardrobe/items': async request => {
       const params = new URL(request.url()).searchParams;
       reads.push([params.get('categoryId'), params.get('page')]);
+      if (params.get('categoryId') === '101' && params.get('page') === '1') await pending;
       return ok(wardrobePage(rows, request));
     },
   });
@@ -478,7 +556,15 @@ test('衣物类型包含后页分类，横滑切换时保留各页列表和滚�
   const pager = page.locator('.wardrobe-pager');
   await pager.hover();
   await page.mouse.wheel(-160, 0);
-  await expect(types.getByRole('button', { name: '衬衫' })).toHaveAttribute('aria-pressed', 'true');
+  try {
+    await expect(types.getByRole('button', { name: '衬衫' })).toHaveAttribute('aria-pressed', 'true');
+    const listState = page.locator('.wardrobe-page-active .page-state');
+    await expect(listState).toHaveAttribute('aria-busy', 'true');
+    await expect(titles.first()).toHaveText('衬衫1');
+    await expect(listState.locator('.loading-spinner, .loading-track')).toHaveCount(0);
+  } finally {
+    release();
+  }
   await expect(summary).toHaveText(['¥ 310', '31']);
   await expect(titles.first()).toBeInViewport({ ratio: 1 });
   await page.mouse.wheel(0, 10000);

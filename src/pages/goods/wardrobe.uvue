@@ -21,14 +21,14 @@ import WardrobePhoto from './WardrobePhoto.uvue';
 import PhotoPreviewLayer from '../../components/PhotoPreviewLayer.uvue';
 import { usePhotoPreview } from '../../services/photo/preview.ts';
 import { fitPhoto, type PhotoTransfer } from '../../services/photo/geometry.ts';
-import { computed, nextTick, ref, onUnmounted, watch } from 'vue';
+import { computed, nextTick, reactive, ref, onUnmounted, watch } from 'vue';
 import { onShow, onHide, onBackPress } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import WardrobeBlock from './WardrobeBlock.uvue';
 import { useWardrobeWindow } from './services/wardrobe/grid-window.ts';
 import CategoryPager from '../../components/CategoryPager.uvue';
 import { categoryPath } from './services/wardrobe/category-path.ts';
-import CategoryTabs from '../../components/CategoryTabs.uvue';
+import PagerTabs from '../../components/PagerTabs.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
 import WardrobeCategoryPicker from './WardrobeCategoryPicker.uvue';
@@ -161,6 +161,8 @@ const typeTabs = computed(() => {
   ];
 });
 const pager = ref(null);
+const typeMotion = reactive({ progress: null as number | null });
+const pagingDisabled = computed(() => outfits.value || !!preview.value || filtersOpen.value);
 const activePage = computed(() => Math.max(0, typeTabs.value.findIndex(type => type.id === category.value)));
 const grid = useWardrobeWindow(activePage, columns, width);
 function pageChanged(index: number) {
@@ -342,7 +344,11 @@ function refresh() {
 watch([queryKey, filterKey, keyword], ([key, filters, word], [previousKey, previousFilters, previousWord]) => {
   if (!visible || !session.token || key === previousKey) return;
   stopLoading();
-  if (filters !== previousFilters) { grid.clear(); pages.value = {}; }
+  if (filters !== previousFilters) {
+    typeMotion.progress = null;
+    grid.clear();
+    pages.value = {};
+  }
   if (activeState.value?.page && !activeState.value.stale) return;
   if (word.trim() && word !== previousWord) {
     loading.value = true;
@@ -424,12 +430,13 @@ async function edit(row = null) {
           </view>
         </view>
       </view>
-      <CategoryTabs class="wardrobe-type-scroll ui-section" center-active :items="typeTabs" :current="activePage"
-        variant="underline" label="衣物类型筛选" id-prefix="wardrobe-type" item-class="wardrobe-type-tab" @change="pageChanged" />
-      <CategoryPager ref="pager" :key="filterKey" class="wardrobe-pager" windowed native-swipe track-swipe-end
-        @gridscroll="grid.scroll" @settled="grid.settled" @viewport="grid.resize" :disabled="outfits || !!preview || filtersOpen"
+      <PagerTabs compact label="衣物类型筛选" id-prefix="wardrobe-type" item-class="wardrobe-type-tab" :items="typeTabs"
+        :current="activePage" :motion="typeMotion" :disabled="pagingDisabled" @change="pageChanged" />
+      <CategoryPager ref="pager" :key="filterKey" class="wardrobe-pager" windowed track-progress track-swipe-end
+        @gridscroll="grid.scroll" @settled="grid.settled" @viewport="grid.resize" :disabled="pagingDisabled"
         :items="pagerItems" :current="activePage" :refreshing="refreshing" :reserve-for-floating-action="floatingInsets"
-        :layout-key="searchOpen" tabs-selector=".wardrobe-type-scroll" @change="pageChanged" @refresh="refresh" @reachbottom="loadMore">
+        :layout-key="searchOpen" tabs-selector=".pager-tabs" @progress="typeMotion.progress = $event"
+        @change="pageChanged" @refresh="refresh" @reachbottom="loadMore">
         <!-- #ifdef MP-WEIXIN -->
         <!-- 微信按下标回填内层作用域插槽。目录增删时仅重建移位的内容，滑块仍以分类 ID 定位。 -->
         <view v-for="(pane, index) in wardrobePages" :key="pane.slotName + '-' + index" :slot="pane.slotName">
@@ -572,7 +579,6 @@ async function edit(row = null) {
 .summary-shimmer { @include skeleton.sweep; }
 .summary-shimmer-dark { @include skeleton.sweep-dark; }
 @include skeleton.sweep-motion('.summary-shimmer');
-.wardrobe-type-scroll { width: 100%; min-width: 0; white-space: nowrap; }
 .filter-empty { align-items: center; }
 .wardrobe-content { position: relative; }
 .item-grid {

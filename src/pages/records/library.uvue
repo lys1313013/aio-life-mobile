@@ -19,7 +19,7 @@ import MobilePage from '../../components/MobilePage.uvue';
 import { useAppLayout } from '../../services/app-layout.ts';
 import spacing from '../../styles/spacing.json';
 import PageSearch from '../../components/PageSearch.uvue';
-import RecordStatusTabs from './components/RecordStatusTabs.uvue';
+import PagerTabs from '../../components/PagerTabs.uvue';
 import CategoryPager from '../../components/CategoryPager.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
 import FilterSheet from '../../components/FilterSheet.uvue';
@@ -538,10 +538,10 @@ const listBlocks = useListBlocks();
         @refresh="reload(true)" @reachbottom="loadMore"
       ><view class="library-page ui-page-body" :class="{ 'library-page-dark': isDark }">
       <template v-if="kind === 'movie'">
-        <RecordStatusTabs label="观影状态" id-prefix="movie-status" :items="movieTabs" :current="movieIndex" :motion="movieMotion"
+        <PagerTabs label="观影状态" id-prefix="movie-status" :items="movieTabs" :current="movieIndex" :motion="movieMotion"
           :disabled="movieSwitcherDisabled" @change="selectMovieStatus" />
         <CategoryPager windowed @gridscroll="pagerScroll" @settled="pagerSettled" ref="moviePager" :items="pagerItems" :current="movieIndex" track-progress track-swipe-end reserve-for-floating-action :disabled="movieSwitcherDisabled"
-          :refreshing="currentList.refreshing" :layout-key="searchOpen" tabs-selector=".record-status-tabs"
+          :refreshing="currentList.refreshing" :layout-key="searchOpen" tabs-selector=".pager-tabs"
           @change="selectMovieStatus" @progress="movieMotion.progress = $event" @refresh="reload(true)" @reachbottom="loadMore">
           <!-- #ifdef MP-WEIXIN -->
         <view v-for="(moviePage, index) in panes" :key="moviePage.id + '-' + index" :slot="moviePage.slotName">

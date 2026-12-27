@@ -10,31 +10,37 @@ const props = withDefaults(defineProps<{
   items: any[]; current?: number; multiple?: boolean; label?: string; variant?: 'underline' | 'solid' | 'soft' | 'glass' | 'sidebar';
   idPrefix: string; itemClass?: string; labelClass?: string; countClass?: string;
   loading?: boolean; disabled?: boolean; tabRole?: boolean; scrollable?: boolean; equalWidth?: boolean; progress?: number | null;
-  centerActive?: boolean; trackText?: boolean; neutral?: boolean;
+  centerActive?: boolean; trackText?: boolean; neutral?: boolean; compact?: boolean; noGap?: boolean;
 }>(), { current: -1, label: '分类', variant: 'soft', itemClass: '', labelClass: '', countClass: '', loading: false, disabled: false, tabRole: false, scrollable: true });
 const emit = defineEmits(['change', 'fit']);
 const instance = getCurrentInstance();
 const tabRects = ref<Array<{ left: number; width: number }>>([]);
 let tabViewportWidth = 0;
+const glass = computed(() => props.variant === 'glass');
+const fixedGlass = computed(() => glass.value && !props.multiple && props.scrollable);
 const manualScroll = ref(false);
+function releaseAnchor() {
+  if (props.centerActive && props.scrollable) manualScroll.value = true;
+}
 const scrollAnchor = computed(() => {
   let index = props.current;
+  let center = fixedGlass.value;
   // #ifdef MP-WEIXIN
-  if (props.centerActive) {
+  center = true;
+  // #endif
+  if (center && props.centerActive) {
     // 手动浏览先释放锚点，下一次翻页即使复用同一锚点也能重新定位。
     if (manualScroll.value) return '';
     const tabs = tabRects.value;
     const tab = tabs[index];
     if (tab && tabViewportWidth) {
-      // 微信把锚点贴到左边。用已有的尺寸选出最接近居中的锚点，反向滑动时仍能看到相邻标签。
+      // scroll-into-view 把锚点贴到左边，选择最接近居中的锚点，翻页时保留相邻标签。
       const target = tab.left - (tabViewportWidth - tab.width) / 2;
       while (index > 0 && Math.abs(tabs[index - 1].left - target) < Math.abs(tabs[index].left - target)) index--;
     }
   }
-  // #endif
   return index < 0 ? '' : props.idPrefix + '-' + index;
 });
-const glass = computed(() => props.variant === 'glass');
 // iOS 原生磨砂视图可能遮住稍后挂载的文字，单独放在选中片和文字下方。
 let separateGlass = false;
 // #ifdef APP-IOS
@@ -152,16 +158,16 @@ async function measure() {
       if (!viewport || !Array.isArray(tabs) || !tabs.length) return;
       const left = tabs[0].left;
       const last = tabs[tabs.length - 1];
-      const shadowSpace = glass.value ? 2 * spacing.inline : 0;
-      emit('fit', last.right - left + shadowSpace <= viewport.width + 1);
-      tabViewportWidth = viewport.width;
+      const shadowSpace = glass.value && !fixedGlass.value ? 2 * spacing.inline : 0;
+      tabViewportWidth = viewport.width - shadowSpace;
+      emit('fit', last.right - left <= tabViewportWidth + spacing.hairline);
       tabRects.value = tabs;
     });
 }
 onMounted(measure);
 onResize(measure);
 // 跟随玻璃片的文字独立绘制，按钮保持常规字重，切换时无需重新测量。
-watch(() => [props.variant, props.loading, glass.value && !props.trackText ? props.current : null, props.items.map(item => [item.label, item.count])], measure, { flush: 'post' });
+watch(() => [props.variant, fixedGlass.value, props.loading, glass.value && !props.trackText ? props.current : null, props.items.map(item => [item.label, item.count])], measure, { flush: 'post' });
 
 function isSelected(index: number) {
   return multiSelect.value ? !!props.items[index].selected : index === props.current;
@@ -211,13 +217,15 @@ onUnmounted(() => { disposed = true; });
         :style="{ top: (sideRow - spacing.compactRowMin) / 2 + 'px', transform: 'translateY(' + highlightTop + 'px)' }" />
     </view>
   </scroll-view>
-  <HorizontalScroll v-else class="category-tabs" :class="{ 'category-tabs-shadow': glass }">
+  <HorizontalScroll v-else class="category-tabs" :class="{ 'category-tabs-shadow': glass, 'category-tabs-fixed': fixedGlass }">
     <template #anchored>
-      <scroll-view class="horizontal-native" enhanced :show-scrollbar="false" :scroll-y="false" :direction="scrollable ? 'horizontal' : 'none'" :scroll-x="scrollable"
-        :scroll-into-view="scrollAnchor" :scroll-with-animation="true" @touchstart="centerActive && (manualScroll = true)">
-        <view class="category-tabs-track" :class="{ 'category-tabs-glass': glass, 'category-tabs-fill': equalWidth }" :role="tabRole ? 'tablist' : 'group'" :aria-label="label">
+      <!-- 长分类栏的玻璃底和投影固定在可视区域，只有文字和选中片随内容滚动。 -->
+      <view v-if="fixedGlass" class="category-glass-frame" :class="[glassTint, { 'category-glass-compact': compact }]" aria-hidden="true" />
+      <scroll-view class="horizontal-native" :class="{ 'category-tabs-clip': fixedGlass }" enhanced :show-scrollbar="false" :scroll-y="false" :direction="scrollable ? 'horizontal' : 'none'" :scroll-x="scrollable"
+        :scroll-into-view="scrollAnchor" :scroll-with-animation="true" @touchstart="releaseAnchor" @mousedown="releaseAnchor" @wheel="releaseAnchor">
+        <view class="category-tabs-track" :class="{ 'category-tabs-glass': glass, 'category-track-flush': fixedGlass, 'category-tabs-fill': equalWidth }" :role="tabRole ? 'tablist' : 'group'" :aria-label="label">
           <button hover-class="none" v-for="(item, index) in items" :id="idPrefix + '-' + index" :key="item.id ?? item.value ?? item.label"
-            class="category-tab" :class="[itemClass, 'category-tab-' + variant, { 'category-tab-equal': equalWidth, 'category-tab-next': !glass && index > 0, ['category-tab-' + variant + '-selected']: isSelected(index), ['category-tab-' + variant + '-selected-dark']: isSelected(index) && isDark }]"
+            class="category-tab" :class="[itemClass, 'category-tab-' + variant, { 'category-tab-equal': equalWidth, 'category-tab-next': !glass && !noGap && index > 0, ['category-tab-' + variant + '-selected']: isSelected(index), ['category-tab-' + variant + '-selected-dark']: isSelected(index) && isDark }]"
             :role="tabRole ? 'tab' : 'button'" :aria-label="item.ariaLabel || item.label" :aria-pressed="tabRole ? undefined : isSelected(index)" :aria-selected="tabRole ? current === index : undefined"
             :aria-disabled="disabled" :disabled="disabled" :tabindex="disabled || (tabRole && current !== index) ? -1 : 0"
             @click="select(index)" @keydown="keydown($event, index)" @keydown.enter.prevent="select(index)" @keydown.space.prevent="select(index)">
@@ -227,8 +235,9 @@ onUnmounted(() => { disposed = true; });
             <text v-if="item.count != null" class="category-tab-count" :class="[countClass, textState(index), { 'category-glass-count': glass, 'category-glass-sizer': textClips.length > 0 }]"
               :style="countStyle(item.count)">{{ loading ? '—' : item.count }}</text>
           </button>
-          <view v-if="glass && !multiSelect" class="category-glass-surface" :class="separateGlass ? '' : glassTint" aria-hidden="true">
-            <view v-if="separateGlass" class="category-glass-background" :class="glassTint" />
+          <view v-if="glass && !multiSelect" class="category-glass-surface" aria-hidden="true"
+            :class="[fixedGlass ? 'category-surface-flush' : separateGlass ? '' : glassTint, { 'category-glass-compact': compact }]">
+            <view v-if="separateGlass && !fixedGlass" class="category-glass-background" :class="glassTint" />
             <view v-if="indicator" class="category-glass-lens" :class="{ 'category-glass-lens-dark': isDark, 'category-indicator-tracking': progress != null }" :style="indicator" />
             <view v-for="(clip, part) in textClips" :key="part" class="category-glass-clip"
               :class="{ 'category-indicator-tracking': progress != null }" :style="clip.frame">
@@ -322,16 +331,35 @@ onUnmounted(() => { disposed = true; });
 .category-tabs-fill { width: 100%; box-sizing: border-box; }
 .category-tab-equal { flex: 1; }
 .category-tab-glass { position: relative; z-index: 1; border-radius: $space-controlMin; }
-.category-glass-surface {
+.category-glass-frame, .category-glass-surface {
   position: absolute;
   left: $space-inline;
   right: $space-inline;
-  top: $space-inline + ($space-controlMin - $space-compactRowMin) * .5 - $space-detail;
+  top: 50%;
+  margin-top: -($space-compactRowMin * .5 + $space-detail);
   height: $space-compactRowMin + 2 * $space-detail;
   border-radius: $space-controlMin;
   overflow: hidden;
   pointer-events: none;
 }
+// 紧凑模式只收窄玻璃底和选中片，按钮仍保留完整触控高度。
+.category-glass-compact {
+  height: $space-compactRowMin + $space-detail;
+  margin-top: -($space-compactRowMin + $space-detail) * .5;
+}
+// 把长轨道的投影留白移到滚动区外，锚点和高亮都以第一个按钮为原点。
+.category-tabs-fixed { position: relative; box-sizing: border-box; padding: $space-inline; }
+.category-tabs-clip {
+  border-radius: $space-controlMin;
+  overflow: hidden;
+  /* #ifdef WEB || MP-WEIXIN */
+  // 横向滚动经过边缘的文字在外框内收淡，留出玻璃亮边。
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 $space-detail, #000 calc(100% - $space-detail), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 $space-detail, #000 calc(100% - $space-detail), transparent);
+  /* #endif */
+}
+.category-track-flush { padding: 0; }
+.category-surface-flush { left: 0; right: 0; }
 .category-glass-background {
   position: absolute;
   top: 0; right: 0; bottom: 0; left: 0;
@@ -347,8 +375,8 @@ onUnmounted(() => { disposed = true; });
 .category-glass-lens, .category-glass-clip {
   position: absolute;
   top: $space-detail;
+  bottom: $space-detail;
   left: 0;
-  height: $space-compactRowMin;
   @include tab.motion;
   transition-property: transform, width;
 }
@@ -360,6 +388,7 @@ onUnmounted(() => { disposed = true; });
 }
 .category-glass-choice {
   top: ($space-controlMin - $space-compactRowMin) * .5;
+  bottom: ($space-controlMin - $space-compactRowMin) * .5;
   left: $space-detail;
   right: $space-detail;
   pointer-events: none;
