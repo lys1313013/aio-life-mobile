@@ -27,10 +27,11 @@ export function adminPayload(kind, form, original = null) {
     } else if (value != null) result[item.key] = String(value).trim()
   }
   if (original) result[spec.id] = original[spec.id]
-  if (kind === 'users' && original && form.email !== undefined) {
-    const email = result.email || null
-    if (email === (original.email || null)) delete result.email
-    else result.email = email
+  if (kind === 'users' && original) {
+    if (form.email !== undefined) result.email = result.email || null
+    for (const { key } of spec.fields) {
+      if (result[key] === (original[key]?.trim() || null)) delete result[key]
+    }
   }
   if (kind === 'menus') {
     for (const key of ['parentId', 'component', 'redirect', 'roles', 'iconColor']) {
@@ -71,7 +72,7 @@ export function adminPayload(kind, form, original = null) {
       if (original && result[key] === original[key]) delete result[key]
     }
   }
-  if (kind === 'user-dict' && form.dictType === 'exercise_type' && form.extraData !== original?.extraData && form.extraData !== undefined) {
+  if (kind === 'user-dict' && form.dictType === 'exercise_type' && form.parentId && form.extraData !== original?.extraData && form.extraData !== undefined) {
     result.extraData = form.extraData
   }
   if (kind === 'user-dict' && !original && form.parentId) result.parentId = form.parentId

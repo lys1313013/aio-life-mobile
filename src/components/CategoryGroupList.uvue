@@ -4,6 +4,7 @@ import { themeClass, themePalette } from '../services/theme.ts';
 import { useWindowResize } from '../services/window-resize.ts';
 import AppIcon from './AppIcon.uvue';
 import CategoryIcon from './CategoryIcon.uvue';
+import CategorySwipeRow from './CategorySwipeRow.uvue';
 import LoadMore from './LoadMore.uvue';
 
 // 只读取展示字段。操作插槽和打开事件将原记录交还页面，保留各业务的权限和写入契约。
@@ -15,6 +16,7 @@ type Entry = {
   note?: string;
   disabled?: boolean;
   showDetail?: boolean;
+  removable?: boolean;
 };
 type Group = {
   root: Entry;
@@ -22,10 +24,9 @@ type Group = {
   loading?: boolean;
   loaded?: boolean;
   error?: string;
-  addDisabled?: boolean;
 };
-const props = defineProps<{ groups?: Group[]; expanded?: string[]; loadingLabel?: string }>();
-const emit = defineEmits(['update:expanded', 'expand', 'open', 'add', 'retry']);
+const props = defineProps<{ groups?: Group[]; expanded?: string[]; revealedId?: string; loadingLabel?: string }>();
+const emit = defineEmits(['update:expanded', 'expand', 'open', 'add', 'retry', 'reveal', 'remove']);
 const wide = ref(uni.getWindowInfo().windowWidth >= 700);
 useWindowResize(() => { wide.value = uni.getWindowInfo().windowWidth >= 700; });
 
@@ -69,30 +70,36 @@ function toggle(id: string) {
     <view v-for="(column, index) in columns" :key="index" class="category-column">
       <view v-for="card in column" :key="card.root.row.id" class="category-card"
         :class="themeClass('category-card')" role="group" :aria-label="card.root.name">
-        <view v-for="(entry, entryIndex) in card.entries" :key="entry.row.id" class="category-entry"
-          :class="entryIndex === 0 ? 'category-head' : 'subcategory-row'">
-          <button class="category-link category-main" role="button" hover-class="none"
-            :aria-label="'查看分类' + entry.name" :aria-expanded="entryIndex === 0 ? card.expanded : undefined"
-            :disabled="entry.disabled" :aria-disabled="!!entry.disabled"
-            @click="entryIndex === 0 ? toggle(entry.row.id) : emit('open', entry.row)">
-            <image v-if="entry.preview" class="category-art garment" :class="{ 'small-art': entryIndex > 0 }"
-              :src="entry.preview" mode="aspectFit" aria-hidden="true" />
-            <view v-else-if="entry.art" class="category-art" :class="{ 'small-art': entryIndex > 0 }"
-              :style="{ backgroundColor: entry.art.backgroundColor }" aria-hidden="true">
-              <CategoryIcon optional :icon="entry.art.icon" :color="entry.art.color" :size="entryIndex === 0 ? 28 : 20" />
-            </view>
-            <view class="category-copy">
-              <text :class="[entryIndex === 0 ? 'category-title' : 'child-name', themeClass('category-name')]">{{ entry.name }}</text>
-              <text v-if="entry.note" class="category-note" :style="{ color: themePalette().secondaryTextColor }">{{ entry.note }}</text>
-            </view>
-            <view v-if="entryIndex === 0" :class="{ 'chevron-up': card.expanded }">
-              <AppIcon name="lucide:chevron-down" :size="18" :color="themePalette().secondaryTextColor" />
-            </view>
-            <AppIcon v-else-if="entry.showDetail" name="ant-design:right-outlined" :size="14" :color="themePalette().secondaryTextColor" />
-          </button>
-          <slot name="actions" :item="entry.row" />
-        </view>
-        <view v-if="card.labels.length" class="category-preview" :class="{ 'no-indent': !card.root.preview && !card.root.art }">
+        <CategorySwipeRow v-for="(entry, entryIndex) in card.entries" :key="entry.row.id"
+          :name="entry.name" :enabled="!!entry.removable" :revealed="revealedId === entry.row.id"
+          @reveal="emit('reveal', $event ? entry.row.id : '')" @remove="emit('remove', entry.row, $event)">
+          <view class="category-entry" :class="entryIndex === 0 ? 'category-head' : 'subcategory-row'">
+            <button class="category-link category-main" role="button" hover-class="none"
+              :aria-label="'查看分类' + entry.name" :aria-expanded="entryIndex === 0 ? card.expanded : undefined"
+              :disabled="entry.disabled" :aria-disabled="!!entry.disabled"
+              @click="entryIndex === 0 ? toggle(entry.row.id) : emit('open', entry.row)">
+              <image v-if="entry.preview" class="category-art garment" :class="{ 'small-art': entryIndex > 0 }"
+                :src="entry.preview" mode="aspectFit" aria-hidden="true" />
+              <view v-else-if="entry.art" class="category-art" :class="{ 'small-art': entryIndex > 0 }"
+                :style="{ backgroundColor: entry.art.backgroundColor }" aria-hidden="true">
+                <CategoryIcon optional :icon="entry.art.icon" :color="entry.art.color" :size="entryIndex === 0 ? 28 : 20" />
+              </view>
+              <view v-else-if="entryIndex === 0" class="category-art category-fallback" :class="themeClass('category-fallback')" aria-hidden="true">
+                <AppIcon name="lucide:folder" :color="themePalette().secondaryTextColor" :size="22" />
+              </view>
+              <view class="category-copy">
+                <text :class="[entryIndex === 0 ? 'category-title' : 'child-name', themeClass('category-name')]">{{ entry.name }}</text>
+                <text v-if="entry.note" class="category-note" :style="{ color: themePalette().secondaryTextColor }">{{ entry.note }}</text>
+              </view>
+              <view v-if="entryIndex === 0" :class="{ 'chevron-up': card.expanded }">
+                <AppIcon name="lucide:chevron-down" :size="18" :color="themePalette().secondaryTextColor" />
+              </view>
+              <AppIcon v-else-if="entry.showDetail" name="ant-design:right-outlined" :size="14" :color="themePalette().secondaryTextColor" />
+            </button>
+            <slot name="actions" :item="entry.row" />
+          </view>
+        </CategorySwipeRow>
+        <view v-if="card.labels.length" class="category-preview">
           <button v-for="child in card.labels" :key="child.row.id" class="category-link preview-link" hover-class="none" role="button"
             :aria-label="'查看分类' + child.name" :disabled="child.disabled" @click="emit('open', child.row)">
             <text class="category-child" :class="themeClass('category-child')">{{ child.name }}</text>
@@ -102,7 +109,7 @@ function toggle(id: string) {
           <LoadMore v-if="card.loading || card.error" :loading="card.loading && !card.loaded" :error="card.error"
             @load="emit('retry', card.root.row.id)" />
           <button v-if="card.loaded !== false" class="category-link add-child" hover-class="none" role="button"
-            :aria-label="'为' + card.root.name + '新增子分类'" :disabled="card.root.disabled || card.loading || card.addDisabled"
+            :aria-label="'为' + card.root.name + '新增子分类'" :disabled="card.root.disabled || card.loading"
             @click="emit('add', card.root.row.id)">
             <AppIcon name="ant-design:plus-outlined" :size="18" :color="themePalette().accentColor" />
             <text class="add-text" :style="{ color: themePalette().accentColor }">新增子分类</text>
@@ -166,7 +173,8 @@ function toggle(id: string) {
 .category-preview, .subcategory-row, .add-child { margin-left: $space-controlMin + $space-inline; }
 .subcategory-row, .add-child { min-height: $space-controlMin + $space-detail; }
 .category-preview { flex-direction: row; align-items: center; flex-wrap: wrap; column-gap: $space-inline; }
-.no-indent { margin-left: 0; }
+.category-fallback { background-color: $theme-page-light; }
+.category-fallback-dark { background-color: $theme-skeleton-dark; }
 .preview-link { min-width: $space-controlMin; max-width: 100%; padding-bottom: $space-inline; box-sizing: border-box; }
 .category-child {
   @include type-style('label');

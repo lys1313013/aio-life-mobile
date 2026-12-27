@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { localIcon } from '../services/icons/catalog.ts'
 import { iconSource } from '../services/icon-source.ts'
+import { isDark } from '../services/theme.ts'
 const props = defineProps<{ icon?: string; imageSrc?: string; optional?: boolean; color?: string; size?: number; strokeWidth?: number; filled?: boolean }>()
 const color = computed(() =>
   /^#[\da-f]{3,8}$/i.test(props.color || '') ? props.color : '#94a3b8',
@@ -36,6 +37,7 @@ const source = computed(() => {
   <view
     v-if="imageSrc || source || !optional"
     class="category-icon"
+    :class="{ 'category-icon-contrast': color === '#000000' && isDark && !imageSrc && !!source }"
     :style="{ width: (size || 24) + 'px', height: (size || 24) + 'px' }"
   >
     <image
@@ -58,7 +60,8 @@ const source = computed(() => {
     />
   </view>
 </template>
-<style scoped>
+<style scoped lang="scss">
+@use '../styles/spacing-tokens' as *;
 .category-icon {
   align-items: center;
   justify-content: center;
@@ -67,6 +70,10 @@ const source = computed(() => {
 .category-icon-image {
   width: 100%;
   height: 100%;
+}
+.category-icon-contrast {
+  background-color: #808080;
+  border-radius: $space-detail;
 }
 .category-icon-dot {
   width: 12px;

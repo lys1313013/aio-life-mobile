@@ -78,6 +78,8 @@ export function useCategoryGroups(wait: <T>(promise: Promise<T>) => Promise<T>) 
     else items[index].isEnabled = status
   }
   function commit(parentId: string, id: string, status: number | null) {
+    // 从收起的预览直接进入编辑时，完整的子列表可能尚未读取成功。
+    if (previews.value[parentId]) applyChange(previews.value[parentId], id, status)
     const group = groups.value[parentId]
     if (!group) return
     writes.get(parentId)?.set(id, status)

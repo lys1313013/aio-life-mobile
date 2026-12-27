@@ -15,8 +15,8 @@ export async function saveItem(form, original) {
   return request('/wardrobe/items/' + id(original.id), 'PUT', patch)
 }
 export function deleteItem(row){return request('/wardrobe/items/'+id(row.id),'DELETE')}
-export async function saveCategory(form, original) {
-  const payload = categoryPayload(form, original)
+export async function saveCategory(form, original, siblings) {
+  const payload = categoryPayload(form, original, siblings)
   await request('/wardrobe/categories' + (original ? '/' + id(original.id) : ''), original ? 'PUT' : 'POST', payload)
   return payload
 }

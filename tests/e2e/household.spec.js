@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test')
+const { swipeCategory } = require('./support/category-field')
 const { stableBox } = require('./support/geometry')
 const { waitForMotion } = require('./support/motion')
 const { pullDown } = require('./gestures')
@@ -327,6 +328,7 @@ for (const admin of [false, true]) {
     await button(page,'保存').click()
     await expect.poll(()=>writes.length).toBe(1)
     expect(writes[0]).toMatchObject({dictType:'household_type',dictLabel:'牙刷',parentId:root})
+    if (!admin) expect(writes[0].sortOrder).toBe(20)
   })
 }
 
@@ -491,9 +493,12 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(button(page,'查看分类洗发护发')).toBeVisible()
     await expect(heading).toHaveAttribute('aria-expanded','true')
     await page.screenshot({path:info.outputPath('expanded.png')})
-    await button(group,'停用分类：牙膏').click()
-    const confirmation = page.getByRole('dialog',{name:'停用牙膏'})
-    await expect(confirmation).toContainText('在我的分类中停用「牙膏」')
+    await swipeCategory(page,'牙膏')
+    await expect(group.getByRole('button',{name:/^(停用|删除)分类/})).toHaveCount(0)
+    await swipeCategory(page,'牙粉')
+    await button(group,'删除分类：牙粉').click()
+    const confirmation = page.getByRole('dialog',{name:'删除牙粉'})
+    await expect(confirmation).toContainText('删除「牙粉」？无法撤销。')
     await button(confirmation,'取消').click()
     await expect(confirmation).toBeHidden()
     await expect(heading).toHaveAttribute('aria-expanded','true')
@@ -554,4 +559,53 @@ test('生活用品分类预览编辑保持收起，子项重试保留已加载�
   await expect(group.getByText('牙膏',{exact:true})).toHaveCount(0)
   await expect(group.getByRole('switch',{name:'启用分类：牙刷'})).not.toBeChecked()
   expect(reads).toEqual(['1','2','2'])
+})
+
+test('自建生活用品分类只删除所选子项，末项删除后父级才可左滑', async ({page, apiMock}) => {
+  const parent = {...dict[0], preset:false, isEnabled:1, dictType:'household_type'}
+  const child = {...dict[1], preset:false, isEnabled:1, dictType:'household_type'}
+  const reads = [], writes = []
+  await page.setViewportSize({width:320, height:640})
+  await setup(page,apiMock,{
+    'GET /api/userDictType/dictTypeEnum':ok([{label:'生活用品类型',value:'household_type',maxLevel:2}]),
+    'GET /api/userDictType/getByDictType':ok({dictDetailList:[parent,child]}),
+    'GET /api/userDictData/query':req=>{
+      const parentId = new URL(req.url()).searchParams.get('parentId')
+      reads.push(parentId)
+      return ok({items:[parentId === root ? child : parent],total:1})
+    },
+    ['DELETE /api/userDictData/' + id]:()=>{writes.push(id);return ok(true)},
+  })
+  await page.goto('/#/pages/records/categories?dictType=household_type')
+  const group = page.getByRole('group',{name:'口腔护理',exact:true})
+  const heading = button(group,'查看分类口腔护理')
+  await expect(heading).toBeVisible()
+  await waitForMotion(page)
+  await swipeCategory(page,'口腔护理')
+  await expect(button(group,'删除分类：口腔护理')).toHaveCount(0)
+  await button(group,'编辑分类').click()
+  const editor = page.getByRole('dialog',{name:'编辑分类',exact:true})
+  await expect(button(editor,'删除')).toBeDisabled()
+  await expect(editor).toContainText('有子分类时无法删除此项')
+  await button(editor,'取消').click()
+  await heading.click()
+  await expect(group.getByRole('switch',{name:'启用分类：牙膏'})).toBeChecked()
+  await button(group,'查看分类牙膏').click()
+  await expect(button(editor,'删除')).toBeEnabled()
+  await button(editor,'取消').click()
+  await waitForMotion(page)
+  await swipeCategory(page,'牙膏')
+  await button(group,'删除分类：牙膏').click()
+  const confirm = page.getByRole('dialog',{name:'删除牙膏',exact:true})
+  await expect(confirm).toContainText('删除「牙膏」？无法撤销。')
+  expect(writes).toEqual([])
+  await button(confirm,'确定').click()
+  await expect(button(group,'查看分类牙膏')).toHaveCount(0)
+  await expect(heading).toHaveAttribute('aria-expanded','true')
+  await heading.click()
+  await expect(button(group,'查看分类牙膏')).toHaveCount(0)
+  await swipeCategory(page,'口腔护理')
+  await expect(button(group,'删除分类：口腔护理')).toBeEnabled()
+  expect(writes).toEqual([id])
+  expect(reads).toEqual([null,root])
 })

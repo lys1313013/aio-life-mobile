@@ -1,0 +1,207 @@
+<script setup lang="ts">
+import { computed, getCurrentInstance, nextTick, onUnmounted, ref, watch } from 'vue'
+import { themeClass } from '../services/theme.ts'
+import spacing from '../styles/spacing.json'
+import AppIcon from './AppIcon.uvue'
+
+const props = defineProps<{
+  name?: string
+  enabled: boolean
+  revealed: boolean
+  menuOpen?: boolean
+}>()
+const emit = defineEmits(['reveal', 'remove'])
+const instance = getCurrentInstance()
+// 滑程与行首图标和间距一致。展开后名称仍留在卡片内，右侧只有一个删除触点。
+const travel = spacing.controlMin + spacing.inline
+const drag = ref<number | null>(null)
+const showAction = ref(false)
+const offset = computed(() => drag.value ?? (props.revealed && props.enabled ? travel : 0))
+const actionable = computed(() => props.enabled && props.revealed && drag.value === null)
+let origin: { id?: number; x: number; y: number; open: boolean; time: number } | null = null
+let suppressClick = false
+let revision = 0
+// #ifdef WEB
+let mouseTarget: Document | null = null
+// #endif
+function mouseStart(event) {
+  // #ifdef WEB
+  if (event.button !== 0 || event.sourceCapabilities?.firesTouchEvents) return
+  begin(event)
+  mouseTarget = event.currentTarget.ownerDocument
+  mouseTarget?.addEventListener('mousemove', track)
+  mouseTarget?.addEventListener('mouseup', finish)
+  mouseTarget?.defaultView?.addEventListener('blur', cancel)
+  // #endif
+}
+
+function cancel() {
+  // #ifdef WEB
+  mouseTarget?.removeEventListener('mousemove', track)
+  mouseTarget?.removeEventListener('mouseup', finish)
+  mouseTarget?.defaultView?.removeEventListener('blur', cancel)
+  mouseTarget = null
+  // #endif
+  origin = null
+  drag.value = null
+}
+watch(() => props.revealed, open => {
+  revision++
+  if (open) showAction.value = true
+  cancel()
+})
+watch(() => props.enabled, enabled => { if (!enabled) cancel() })
+onUnmounted(() => { revision++; cancel() })
+
+function start(event) {
+  if (event.touches.length !== 1) { suppressClick = true; return cancel() }
+  begin(event.touches[0])
+}
+function begin(point) {
+  cancel()
+  suppressClick = false
+  origin = { id: point.identifier, x: point.clientX, y: point.clientY, open: props.revealed, time: Date.now() }
+}
+function track(point) {
+  if (!origin || !point || point.identifier !== origin.id) return cancel()
+  const dx = origin.x - point.clientX
+  const dy = Math.abs(point.clientY - origin.y)
+  if (drag.value === null) {
+    if (Math.max(Math.abs(dx), dy) < spacing.inline) return
+    suppressClick = true
+    // 一旦判定纵向滚动，本次触摸不再接管，即使末尾转成横向。
+    if (Math.abs(dx) < dy * 1.5) return cancel()
+    if (!origin.open) emit('reveal', false)
+    if (!props.enabled || (!origin.open && dx < 0)) return cancel()
+  }
+  showAction.value = true
+  drag.value = Math.max(0, Math.min(travel, (origin.open ? travel : 0) + dx))
+}
+function move(event) {
+  if (!origin) return
+  if (event.touches.length !== 1) return cancel()
+  track(event.touches[0])
+  if (drag.value !== null) event.preventDefault?.()
+}
+function end(event) {
+  if (!origin || event.touches.length || event.changedTouches.length !== 1) return cancel()
+  finish(event.changedTouches[0])
+}
+function finish(point) {
+  // 快速短滑可能只收到一次 move，松手位置也要参与判断。拖到底仍须点按并确认。
+  track(point)
+  if (origin && drag.value !== null) {
+    const distance = origin.open ? travel - drag.value : drag.value
+    const threshold = Date.now() - origin.time < 180 ? spacing.controlMin / 2 : travel / 2
+    const change = distance >= threshold && Math.abs(origin.x - point.clientX) > Math.abs(origin.y - point.clientY)
+    emit('reveal', change ? !origin.open : origin.open)
+  }
+  cancel()
+}
+function guardClick(event) {
+  if (!suppressClick && !props.revealed) return
+  event.stopPropagation?.()
+  event.preventDefault?.()
+  if (!suppressClick) emit('reveal', false)
+}
+function allowKey() {
+  suppressClick = false
+}
+async function revealWithKey() {
+  if (!props.enabled) return
+  emit('reveal', true)
+  // #ifdef WEB
+  await nextTick()
+  instance?.proxy?.$el?.querySelector?.('.category-action')?.focus({ preventScroll: true })
+  // #endif
+}
+function settled() {
+  if (!offset.value && drag.value === null) showAction.value = false
+}
+function askRemoval() {
+  if (suppressClick || !actionable.value) return
+  const version = ++revision
+  // 在行组件内测量实际触点，避免跨微信组件查询，或滚动收起后打开旧弹窗。
+  uni.createSelectorQuery().in(instance?.proxy).select('.category-action').boundingClientRect(rect => {
+    if (version === revision && actionable.value && rect && !Array.isArray(rect)) emit('remove', rect)
+  }).exec()
+}
+</script>
+
+<template>
+  <view class="category-row" :class="{ 'category-row-menu': menuOpen }"
+    @touchstart="start" @touchmove="move" @touchend="end" @touchcancel="cancel"
+    @mousedown="mouseStart" @keydown.capture="allowKey"
+    @keydown.delete.stop.prevent="revealWithKey" @keydown.esc="emit('reveal', false)">
+    <view class="category-front" :class="[themeClass('category-front'), { 'category-front-moving': drag !== null }]"
+      :style="{ transform: offset ? 'translateX(-' + offset + 'px)' : 'none' }"
+      @click.capture="guardClick" @transitionend.self="settled">
+      <slot />
+      <!-- #ifndef WEB -->
+      <!-- 微信的 capture-bind:tap 无法动态改成 catch。展开后由透明层接住点按，避免点穿开关。 -->
+      <view v-if="revealed" class="category-dismiss" aria-hidden="true" @click.stop="guardClick" />
+      <!-- #endif -->
+    </view>
+    <!-- 删除按钮始终位于本行内部。移到行外会产生水平滚动范围，输入框聚焦后可能露出红边。 -->
+    <button v-if="enabled && (revealed || showAction)" class="category-action" hover-class="none" role="button"
+      :style="{ width: travel + 'px' }"
+      :aria-label="'删除分类：' + name" :aria-hidden="!actionable" :disabled="!actionable" :tabindex="actionable ? 0 : -1"
+      @click.stop="askRemoval" @keydown.enter.stop.prevent="askRemoval" @keydown.space.stop.prevent="askRemoval">
+      <view class="category-trash"><AppIcon name="ant-design:delete-outlined" color="#ffffff" :size="21" /></view>
+    </button>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../styles/platform' as *;
+@use '../styles/spacing-tokens' as *;
+@use '../styles/theme-tokens' as *;
+
+.category-row {
+  position: relative;
+  overflow: hidden;
+  /* #ifdef WEB */
+  touch-action: pan-y;
+  user-select: none;
+  /* #endif */
+}
+.category-row-menu { overflow: visible; z-index: 2; }
+.category-front {
+  width: 100%;
+  position: relative;
+  z-index: 1;
+  background-color: $theme-surface-light;
+  overflow: visible;
+  transition: transform 180ms cubic-bezier(.2, .8, .2, 1);
+}
+.category-front-dark { background-color: $theme-surface-dark; }
+.category-front-moving { transition: none; }
+/* #ifndef WEB */
+.category-dismiss { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 1; }
+/* #endif */
+.category-action {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.category-trash {
+  width: $space-controlMin;
+  height: $space-controlMin;
+  border-radius: 14px;
+  align-items: center;
+  justify-content: center;
+  background-color: #ce3749;
+}
+/* #ifdef WEB */
+@media (prefers-reduced-motion: reduce) { .category-front { transition: none; } }
+/* #endif */
+</style>

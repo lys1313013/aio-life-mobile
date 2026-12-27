@@ -4,7 +4,7 @@ import { onShow, onHide, onUnload } from '@dcloudio/uni-app';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
-import FloatingActionButton from '../../components/FloatingActionButton.uvue';
+import spacing from '../../styles/spacing.json';
 import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
@@ -17,9 +17,11 @@ import iconCatalog from '../../services/icons/catalog.ts';
 import { usePageRefresh } from '../../services/page-refresh.ts';
 import { session } from '../../services/session.ts';
 import CategoryGroupList from '../../components/CategoryGroupList.uvue';
-import { isDark, themeClass } from '../../services/theme.ts';
+import CategoryEditorHeading from '../../components/CategoryEditorHeading.uvue';
+import { useCategoryRemoval } from '../../services/category-removal.ts';
+import { isDark, themeClass, themePalette } from '../../services/theme.ts';
 import WardrobeCategoryOptions from './WardrobeCategoryOptions.uvue';
-import { wardrobeIcons } from './services/wardrobe/category-art.ts';
+import { categoryArt, wardrobeIcons } from './services/wardrobe/category-art.ts';
 import { categoryVisual } from './services/wardrobe/garment-preview.ts';
 import { fetchWardrobeCategories, saveCategory, deleteCategory } from './services/wardrobe/index.ts';
 
@@ -28,7 +30,7 @@ type Category = {
   name: string;
   icon: string | null;
   parentId: string | null;
-  sortOrder: number;
+  sortOrder: number | null;
   preset: boolean;
 };
 
@@ -39,7 +41,7 @@ const deleting = ref<string[]>([]);
 const modal = ref<'' | 'category' | 'icon' | 'parent' | 'detail'>('');
 const editor = ref<{ close: () => void } | null>(null);
 const original = ref<Category | null>(null);
-const emptyForm = () => ({ name: '', icon: '', parentId: '', sortOrder: '0' });
+const emptyForm = () => ({ name: '', icon: '', parentId: '' });
 const form = ref(emptyForm());
 const busy = ref(false), formError = ref('');
 let generation = 0, revision = 0;
@@ -55,15 +57,22 @@ const children = computed(() => {
   }
   return groups;
 });
+function canRemove(row: Category) {
+  return !row.preset && !children.value.has(row.id) && !deleting.value.includes(row.id);
+}
+const { revealedId, removal, reveal, dismissRemoval, askRemoval } = useCategoryRemoval(canRemove, removeCategory);
+function removalMessage(row: Category) {
+  return '删除「' + row.name + '」？无法撤销。';
+}
 function visualFor(row: Category) {
   return categoryVisual(row, isDark.value, row.parentId ? 'child' : 'heading');
 }
 const categoryGroups = computed(() => roots.value.map(root => {
   const expanded = expandedIds.value.includes(root.id);
   return {
-    root: { row: root, name: root.name, disabled: deleting.value.includes(root.id), ...visualFor(root) },
+    root: { row: root, name: root.name, removable: canRemove(root), disabled: deleting.value.includes(root.id), ...visualFor(root) },
     children: (children.value.get(root.id) || []).map(row => ({
-      row, name: row.name, disabled: deleting.value.includes(row.id), showDetail: row.preset,
+      row, name: row.name, removable: canRemove(row), disabled: deleting.value.includes(row.id), showDetail: row.preset,
       // 收起时只展示名称，避免为不可见的衣物生成图片。
       ...(expanded ? visualFor(row) : {}),
     })),
@@ -75,12 +84,14 @@ const selectedParent = computed(() => parentOptions.value.find(row => row.id ===
 const parentName = computed(() => selectedParent.value?.name || '无');
 const parentVisual = computed(() => selectedParent.value ? visualFor(selectedParent.value) : null);
 const iconLabel = computed(() => wardrobeIcons.find(item => item.icon === form.value.icon)?.name || (form.value.icon ? '更换图标' : '无'));
+const editorArt = computed(() => categoryArt(form.value, isDark.value));
 const detailVisual = computed(() => original.value ? visualFor(original.value) : null);
 
 function back() {
   uni.navigateBack({ fail: () => uni.redirectTo({ url: '/pages/categories/directory' }) });
 }
 async function load() {
+  dismissRemoval();
   const version = ++revision;
   loading.value = true;
   error.value = '';
@@ -100,6 +111,7 @@ async function load() {
   }
 }
 function deactivate() {
+  dismissRemoval();
   generation++;
   revision++;
   loading.value = false;
@@ -126,10 +138,10 @@ watch(() => session.token, () => {
 
 function openCategory(row: Category | null = null, parentId = '') {
   if (!loaded.value || (row && deleting.value.includes(row.id)) || deleting.value.includes(parentId)) return;
+  dismissRemoval();
   original.value = row;
   form.value = {
     name: row?.name || '', icon: row?.icon || '', parentId: row?.parentId || parentId,
-    sortOrder: String(row?.sortOrder ?? 0),
   };
   formError.value = '';
   modal.value = row?.preset ? 'detail' : 'category';
@@ -147,7 +159,8 @@ async function save() {
   try {
     if (hasChildren.value && form.value.parentId) throw Error('请先移动或删除子分类');
     if (form.value.parentId && !parentOptions.value.some(option => option.id === form.value.parentId)) throw Error('请重新选择父分类');
-    const saved = await saveCategory(form.value, row);
+    const siblings = form.value.parentId ? children.value.get(form.value.parentId) || [] : roots.value;
+    const saved = await saveCategory(form.value, row, siblings);
     if (current !== generation) return;
     modal.value = '';
     if (row) {
@@ -163,7 +176,20 @@ async function save() {
     if (current === generation) busy.value = false;
   }
 }
+async function removeFromEditor() {
+  const row = original.value;
+  if (!row || busy.value || modal.value !== 'category') return;
+  const current = generation;
+  busy.value = true;
+  try {
+    await removeCategory(row);
+    if (current === generation) modal.value = '';
+  } finally {
+    if (current === generation) busy.value = false;
+  }
+}
 async function removeCategory(row: Category) {
+  if (row.preset) throw Error('预设分类不可删除');
   if (deleting.value.includes(row.id)) return;
   if (children.value.has(row.id)) throw Error('请先移动或删除子分类');
   const current = generation;
@@ -182,8 +208,16 @@ async function removeCategory(row: Category) {
 
 <template>
   <view class="categories-page">
-    <PageHeader title="衣橱分类" back @back="back" />
-    <MobilePage :refreshing="loading && loaded" :reserve-for-floating-action="!!roots.length" @refresh="load">
+    <MobilePage :refreshing="loading && loaded" @refresh="load" @scroll="dismissRemoval"
+      @click="dismissRemoval" @keydown.esc="dismissRemoval">
+      <template #header>
+        <PageHeader title="衣橱分类" back :actions-min-width="spacing.controlMin" @back="back">
+          <template #actions>
+            <MobileButton v-if="loaded" navigation prevent-repeat label="新增衣橱分类" icon="lucide:plus" variant="ghost"
+              :icon-color="themePalette().accentColor" @click="openCategory()" />
+          </template>
+        </PageHeader>
+      </template>
       <view class="ui-page-body">
         <PageState :loading="loading" :has-content="loaded" :error="error" :empty="loaded && !roots.length"
           empty-text="暂无分类" @retry="load">
@@ -191,22 +225,22 @@ async function removeCategory(row: Category) {
             <CategoryGroupList loading-label="正在加载衣橱分类" />
           </template>
           <CategoryGroupList v-if="roots.length" v-model:expanded="expandedIds" :groups="categoryGroups"
+            :revealed-id="revealedId" @reveal="reveal" @remove="askRemoval"
             @open="openCategory($event)" @add="openCategory(null, $event)">
             <template #actions="{ item }">
               <view v-if="!item.preset" class="tools" @click.stop>
                 <MobileButton :label="'编辑分类' + item.name" icon="aio:edit-square" variant="ghost"
-                  :disabled="deleting.includes(item.id)" @click="openCategory(item)" />
-                <ConfirmAction :label="'删除分类' + item.name" :message="'删除分类「' + item.name + '」？'"
-                  :trigger-disabled="deleting.includes(item.id)" :action="() => removeCategory(item)" />
+                  :loading="deleting.includes(item.id)" @click="openCategory(item)" />
               </view>
             </template>
           </CategoryGroupList>
         </PageState>
       </view>
       <template #fixed>
-        <FloatingActionButton v-if="loaded && !modal" label="新增衣橱分类" @click="openCategory()" />
+        <ConfirmAction v-if="removal" :key="removal.item.id" :anchor="removal.anchor" :label="'删除分类' + removal.item.name"
+          :message="removalMessage(removal.item)" :action="removal.confirm" @close="dismissRemoval" />
         <ModalMotion>
-          <AdaptiveModal v-if="modal === 'detail'" label="衣橱分类详情" :max-width="400" @close="modal = ''">
+          <AdaptiveModal v-if="modal === 'detail'" label="衣橱分类详情" dense plain blur-backdrop :max-width="400" @close="modal = ''">
             <view class="detail-heading ui-row ui-section">
               <image v-if="detailVisual?.preview" class="category-art garment" :src="detailVisual.preview" mode="aspectFit" aria-hidden="true" />
               <view v-else-if="detailVisual?.art" class="category-art" :style="{ backgroundColor: detailVisual.art.backgroundColor }">
@@ -221,13 +255,14 @@ async function removeCategory(row: Category) {
               <AppIcon v-else-if="parentVisual?.art" :name="parentVisual.art.icon" :color="parentVisual.art.color" :size="20" />
               <text class="detail-value" :class="themeClass('choice-value')">{{ parentName }}</text>
             </view>
-            <view class="detail-row ui-row"><text class="secondary" :class="themeClass('secondary')">排序</text><text class="detail-value" :class="themeClass('choice-value')">{{ form.sortOrder }}</text></view>
             <view class="detail-row ui-row"><text class="secondary" :class="themeClass('secondary')">来源</text><text class="detail-value" :class="themeClass('choice-value')">系统预设</text></view>
           </AdaptiveModal>
         </ModalMotion>
         <ModalMotion>
-          <AdaptiveModal ref="editor" v-if="modal === 'category'" label="衣橱分类编辑" :max-width="460" :busy="busy" @close="modal = ''">
-            <FormField :required="isRequired('wardrobe', 'name')" label="名称" v-model="form.name" :disabled="busy" />
+          <AdaptiveModal ref="editor" v-if="modal === 'category'" label="衣橱分类编辑" dense plain blur-backdrop :max-width="440"
+            :busy="busy" :content-key="formError" @close="modal = ''">
+            <CategoryEditorHeading :title="original ? '编辑' : '新增'" caption="衣橱分类" :icon="editorArt.icon" :color="editorArt.color" />
+            <FormField :required="isRequired('wardrobe', 'name')" label="名称" placeholder="输入分类名称" v-model="form.name" :disabled="busy" />
             <FormField label="图标">
               <button hover-class="none" role="button" class="choice" :class="themeClass('choice')" aria-haspopup="dialog"
                 aria-label="选择图标" :disabled="busy" :aria-disabled="busy" @click="modal = 'icon'">
@@ -236,21 +271,23 @@ async function removeCategory(row: Category) {
                 <AppIcon name="lucide:chevron-down" :size="16" />
               </button>
             </FormField>
-            <view class="ui-field-row">
-              <FormField compact stretch label="父分类">
-                <button hover-class="none" role="button" class="choice" :class="themeClass('choice')" aria-haspopup="dialog"
-                  aria-label="选择父分类" :disabled="busy || hasChildren" :aria-disabled="busy || hasChildren"
-                  @click="modal = 'parent'">
-                  <image v-if="parentVisual?.preview" class="parent-preview" :src="parentVisual.preview" mode="aspectFit" aria-hidden="true" />
-                  <AppIcon v-else-if="parentVisual?.art" :name="parentVisual.art.icon" :color="parentVisual.art.color" :size="20" />
-                  <text class="choice-value" :class="themeClass('choice-value')" :max-lines="1">{{ parentName }}</text>
-                  <AppIcon v-if="!hasChildren" name="lucide:chevron-down" :size="16" />
-                </button>
-              </FormField>
-              <FormField compact stretch label="排序" :disabled="busy" input-type="number" v-model="form.sortOrder" />
-            </view>
-            <text v-if="formError" class="error ui-section" role="alert">{{ formError }}</text>
+            <FormField compact label="父分类">
+              <button hover-class="none" role="button" class="choice" :class="themeClass('choice')" aria-haspopup="dialog"
+                aria-label="选择父分类" :disabled="busy || hasChildren" :aria-disabled="busy || hasChildren"
+                @click="modal = 'parent'">
+                <image v-if="parentVisual?.preview" class="parent-preview" :src="parentVisual.preview" mode="aspectFit" aria-hidden="true" />
+                <AppIcon v-else-if="parentVisual?.art" :name="parentVisual.art.icon" :color="parentVisual.art.color" :size="20" />
+                <text class="choice-value" :class="themeClass('choice-value')" :max-lines="1">{{ parentName }}</text>
+                <AppIcon v-if="!hasChildren" name="lucide:chevron-down" :size="16" />
+              </button>
+            </FormField>
+            <text v-if="hasChildren" class="children-hint ui-mt-sm" :class="themeClass('secondary')">请先移动或删除子分类，再修改父分类或删除此项。</text>
+            <text v-if="formError" class="error ui-mt-sm" role="alert">{{ formError }}</text>
             <template #footer><FormActions>
+              <template #secondary>
+                <ConfirmAction v-if="original && !original.preset" label="删除" :message="removalMessage(original)"
+                  :trigger-disabled="hasChildren || busy" :action="removeFromEditor" />
+              </template>
               <MobileButton label="取消" variant="quiet" :disabled="busy" @click="editor?.close()" />
               <MobileButton prevent-repeat label="保存" :loading="busy" @click="save" />
             </FormActions></template>
@@ -279,6 +316,7 @@ async function removeCategory(row: Category) {
 .detail-row { min-height: $space-controlMin; }
 .detail-value { @include type-style('body'); @include wrap-long-text; color: #27272a; text-align: right; flex: 1; min-width: 0; }
 .secondary { @include type-style('body'); color: $theme-text-secondary-light; }
+.children-hint { @include type-style('caption'); color: $theme-text-secondary-light; }
 .secondary-dark { color: $theme-text-secondary-dark; }
 .parent-preview { width: 20px; height: 20px; flex-shrink: 0; }
 .category-art {

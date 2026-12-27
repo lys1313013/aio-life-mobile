@@ -1,0 +1,59 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { categoryIconTint } from '../services/icons/category-colors.ts'
+import { isDark, themePalette } from '../services/theme.ts'
+import CategoryIcon from './CategoryIcon.uvue'
+
+const props = defineProps<{ title: string; caption?: string; badge?: string; icon?: string; color?: string; pickIcon?: boolean; disabled?: boolean }>()
+const emit = defineEmits(['pick'])
+const tint = computed(() => categoryIconTint(props.color, isDark.value, themePalette().backgroundColor))
+function pick() {
+  if (props.pickIcon && !props.disabled) emit('pick')
+}
+</script>
+
+<template>
+  <view class="category-editor-heading">
+    <view class="category-preview" hover-class="none" :class="{ 'category-pick': pickIcon }"
+      :role="pickIcon ? 'button' : undefined" :aria-label="pickIcon ? '选择分类图标' : undefined"
+      :aria-disabled="pickIcon ? disabled : undefined" :tabindex="pickIcon && !disabled ? 0 : -1"
+      @click="pick" @keydown.enter.prevent="pick" @keydown.space.prevent="pick">
+      <view class="category-sample" :style="{ backgroundColor: tint }" aria-hidden="true">
+        <CategoryIcon :icon="icon" :color="color" :size="24" />
+      </view>
+      <view class="category-heading-copy">
+        <view class="category-heading-line">
+          <text class="category-preview-name" :max-lines="1" :style="{ color: themePalette().navigationColor }">{{ title }}</text>
+          <text v-if="badge" class="category-heading-badge"
+            :style="{ color: themePalette().secondaryTextColor, backgroundColor: themePalette().backgroundColor }">{{ badge }}</text>
+        </view>
+        <text v-if="caption" class="category-heading-caption" :max-lines="1" :style="{ color: pickIcon ? themePalette().accentColor : themePalette().secondaryTextColor }">{{ caption }}</text>
+      </view>
+    </view>
+    <slot />
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../styles/spacing-tokens' as *;
+@use '../styles/typography' as *;
+.category-editor-heading { flex-direction: row; align-items: center; gap: $space-card; margin-bottom: $space-form; }
+.category-preview { flex: 1; min-width: 0; flex-direction: row; align-items: center; gap: $space-card; }
+/* #ifdef WEB */
+.category-pick { cursor: pointer; }
+/* #endif */
+.category-sample {
+  width: $space-controlMin;
+  height: $space-controlMin;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+}
+.category-heading-copy { min-width: 0; flex: 1; }
+.category-heading-line { flex-direction: row; align-items: center; gap: $space-inline; }
+.category-preview-name, .category-heading-caption { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.category-preview-name { @include type-style('title'); flex-shrink: 1; }
+.category-heading-caption { @include type-style('caption'); }
+.category-heading-badge { flex-shrink: 0; padding: $space-micro $space-fieldLabel; border-radius: 6px; @include type-style('badge'); }
+</style>

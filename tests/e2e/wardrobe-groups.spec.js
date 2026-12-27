@@ -1,4 +1,6 @@
+const { expectAnnouncementOnly } = require('./support/loading');
 const { test, expect } = require('./support/test');
+const { swipeCategoryRow } = require('./support/category-field');
 const { waitForMotion } = require('./support/motion');
 const { pullDown } = require('./gestures');
 
@@ -8,14 +10,14 @@ const tree = [
   ['鞋子', 'shoe', '运动鞋', '皮鞋', '拖鞋'], ['配饰', 'accessory', '帽子', '围巾', '手表'],
   ['外套', 'jacket', '夹克', '大衣', '羽绒服'], ['套装', null, '连衣裙'], ['家居服', null, '睡衣'],
 ].map(([name, icon, ...names], i) => ({
-  id: String(i + 1), name, icon, preset: true, parentId: null,
+  id: String(i + 1), name, icon, preset: true, parentId: null, sortOrder: i * 10,
   children: names.map((label, j) => ({
-    id: String(100 + i * 10 + j), name: label, parentId: String(i + 1), preset: true,
+    id: String(100 + i * 10 + j), name: label, parentId: String(i + 1), preset: true, sortOrder: j * 10,
     icon: name === '上衣' ? 'shirt' : null,
   })),
 }));
-tree[2].children.push({ id: '9223372036854775806', name: child, parentId: '3', preset: false });
-tree.push({ id: '8', name: '周末通勤', icon: 'mdi:tshirt-crew', preset: false, children: [] });
+tree[2].children.push({ id: '9223372036854775806', name: child, parentId: '3', preset: false, sortOrder: 95 });
+tree.push({ id: '8', name: '周末通勤', icon: 'mdi:tshirt-crew', preset: false, sortOrder: 70, children: [] });
 
 const ok = data => ({ json: { code: 0, message: null, data } });
 const button = (page, name) => page.getByRole('button', { name, exact: true });
@@ -94,7 +96,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(detail).toContainText('系统预设');
       await expect(detail.locator('.parent-preview img')).toHaveAttribute('src', topImage);
       const shirtImage = await detail.locator('.garment img').getAttribute('src');
-      await expect(detail.getByText('排序', { exact: true })).toBeVisible();
+      await expect(detail.getByText('排序', { exact: true })).toHaveCount(0);
       await expect(button(detail, '保存')).toHaveCount(0);
       await shot('detail');
       await button(detail, '关闭').click();
@@ -174,7 +176,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(dialog.getByRole('textbox', { name: '名称' })).toHaveValue(child);
       await shot('selected');
       await button(dialog, '取消').click();
-      await button(page, '删除分类' + child).click();
+      await waitForMotion(page);
+      await swipeCategoryRow(button(shoes, '查看分类' + child));
+      await button(shoes, '删除分类：' + child).click();
       const confirm = page.getByRole('dialog', { name: '删除分类' + child });
       await expect(confirm).toContainText(child);
       await shot('confirm');
@@ -191,7 +195,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
         fail = !rows.length;
         await pullDown(page, '.mobile-page-scroll');
         const updating = page.getByRole('status', { name: '正在更新内容' });
-        await expect(updating).toBeVisible();
+        await expectAnnouncementOnly(updating);
         expect(await height()).toBeCloseTo(before, 0);
         release();
         if (fail) {
@@ -225,7 +229,7 @@ test('衣橱新增分类保留草稿，选择、取消和清除后按图标编�
   const writes = [];
   await page.setViewportSize({ width: 360, height: 720 });
   await setup(page, apiMock, {
-    'GET /api/wardrobe/categories': ok([...tree, { id: parentId, name: '训练服', preset: false }]),
+    'GET /api/wardrobe/categories': ok([...tree, { id: parentId, name: '训练服', preset: false, sortOrder: 80 }]),
     'POST /api/wardrobe/categories': request => {
       writes.push(request.postDataJSON());
       return { json: { code: 1, message: '模拟保存失败', data: null } };
@@ -238,10 +242,10 @@ test('衣橱新增分类保留草稿，选择、取消和清除后按图标编�
   const icons = page.getByRole('dialog', { name: '选择图标' });
   const parents = page.getByRole('dialog', { name: '选择父分类' });
   await expect(form.getByText('图标', { exact: true })).toBeVisible();
-  await expect(form.getByText('排序', { exact: true })).toBeVisible();
+  await expect(form.getByText('排序', { exact: true })).toHaveCount(0);
   await expect(button(form, '选择图标')).toHaveText('无');
   await form.getByRole('textbox', { name: '名称' }).fill('越野跑');
-  await form.getByRole('spinbutton', { name: '排序' }).fill('12');
+  await expect(form.getByRole('spinbutton', { name: '排序' })).toHaveCount(0);
   await button(form, '选择图标').click();
   const search = icons.getByRole('textbox', { name: '搜索图标' });
   await search.fill('book');
@@ -258,7 +262,7 @@ test('衣橱新增分类保留草稿，选择、取消和清除后按图标编�
   await button(parents, '关闭').click();
   await button(form, '保存').click();
   await expect(form.getByRole('alert')).toHaveText('模拟保存失败');
-  expect(writes).toEqual([{ name: '越野跑', icon: 'lucide-lab:jacket-sports', sortOrder: 12, parentId }]);
+  expect(writes).toEqual([{ name: '越野跑', icon: 'lucide-lab:jacket-sports', sortOrder: 0, parentId }]);
   await button(form, '选择图标').click();
   await button(icons, '无').click();
   await expect(button(form, '选择图标')).toHaveText('无');
@@ -267,7 +271,7 @@ test('衣橱新增分类保留草稿，选择、取消和清除后按图标编�
   await expect(button(form, '选择父分类')).toHaveText('无');
   await button(form, '保存').click();
   await expect(form.getByRole('alert')).toHaveText('模拟保存失败');
-  expect(writes[1]).toEqual({ name: '越野跑', icon: '', sortOrder: 12, parentId: null });
+  expect(writes[1]).toEqual({ name: '越野跑', icon: '', sortOrder: 90, parentId: null });
 });
 
 test('子分类新增、改名、收起和移到一级后保留正确层级，删除失败可重试', async ({ page, apiMock }) => {
@@ -310,13 +314,15 @@ test('子分类新增、改名、收起和移到一级后保留正确层级，�
   await name.fill('  纯棉短袖  ');
   await button(dialog, '保存').click();
   await expect(button(page, '查看分类纯棉短袖')).toBeVisible();
-  expect(writes[0]).toEqual({ name: '纯棉短袖', parentId: '1', sortOrder: 0, icon: '' });
+  expect(writes[0]).toEqual({ name: '纯棉短袖', parentId: '1', sortOrder: 30, icon: '' });
   const before = reads;
   await button(page, '查看分类纯棉短袖').click();
+  await expect(dialog.getByText('排序', { exact: true })).toHaveCount(0);
   await name.fill('通勤短袖');
   await button(dialog, '保存').click();
   await expect(button(page, '查看分类通勤短袖')).toBeVisible();
   expect(reads).toBe(before);
+  expect(writes[1]).not.toHaveProperty('sortOrder');
   const topsCard = page.getByRole('group', { name: '上衣', exact: true });
   await expect(button(topsCard, '查看分类上衣')).toHaveAttribute('aria-expanded', 'true');
   await button(topsCard, '查看分类上衣').click();
@@ -329,9 +335,11 @@ test('子分类新增、改名、收起和移到一级后保留正确层级，�
   await button(dialog, '保存').click();
   await expect(button(page, '编辑分类通勤短袖')).toBeVisible();
   await expect(button(topsCard, '查看分类通勤短袖')).toHaveCount(0);
-  expect(writes[2]).toMatchObject({ name: '通勤短袖', parentId: null });
+  expect(writes[2]).toMatchObject({ name: '通勤短袖', parentId: null, sortOrder: 80 });
   const beforeDelete = reads;
-  await button(page, '删除分类通勤短袖').click();
+  await waitForMotion(page);
+  await swipeCategoryRow(button(page, '查看分类通勤短袖'));
+  await button(page, '删除分类：通勤短袖').click();
   const confirm = page.getByRole('dialog', { name: '删除分类通勤短袖' });
   await button(confirm, '确定').click();
   await expect(confirm.getByRole('alert')).toContainText('请先转移衣物');
@@ -359,12 +367,12 @@ test('初载失败不允许新增，重试后有子分类的一级分类不可�
   const dialog = page.getByRole('dialog', { name: '衣橱分类编辑' });
   await expect(button(dialog, '选择父分类')).toHaveText('无');
   await expect(button(dialog, '选择父分类')).toBeDisabled();
+  await expect(button(dialog, '删除')).toBeDisabled();
+  await expect(dialog).toContainText('请先移动或删除子分类');
   await button(dialog, '取消').click();
-  await button(page, '删除分类日常').click();
-  const confirm = page.getByRole('dialog', { name: '删除分类日常' });
-  await button(confirm, '确定').click();
-  await expect(confirm.getByRole('alert')).toContainText('请先移动或删除子分类');
-  await button(confirm, '取消').click();
+  await waitForMotion(page);
+  await swipeCategoryRow(button(page, '查看分类日常'));
+  await expect(button(page, '删除分类：日常')).toHaveCount(0);
   await expect(button(page, '查看分类通勤')).toBeVisible();
 });
 
@@ -397,7 +405,7 @@ test('刷新中原地展开同名子类并改名，慢响应不覆盖已保存�
     await expect(tops.locator('.child-name')).toHaveText('衬衫');
     await pullDown(page, '.mobile-page-scroll');
     const updating = page.getByRole('status', { name: '正在更新内容' });
-    await expect(updating).toBeVisible();
+    await expectAnnouncementOnly(updating);
     await button(suits, '查看分类正装').click();
     await button(suits, '编辑分类衬衫').click();
     const dialog = page.getByRole('dialog', { name: '衣橱分类编辑' });
@@ -415,13 +423,43 @@ test('刷新中原地展开同名子类并改名，慢响应不覆盖已保存�
     await expect(suits.locator('.child-name')).toHaveText('礼服衬衫');
     await expect(tops.locator('.child-name')).toHaveText('衬衫');
     await expect(page).toHaveURL(route);
-    await expect(button(suits, '删除分类礼服衬衫')).toBeInViewport();
+    await swipeCategoryRow(button(suits, '查看分类礼服衬衫'));
+    await expect(button(suits, '删除分类：礼服衬衫')).toBeInViewport();
     await page.setViewportSize({ width: 768, height: 900 });
     await expect(page.locator('.category-column')).toHaveCount(2);
+    await expect(button(suits, '删除分类：礼服衬衫')).toHaveCount(0);
     await expect(suits.locator('.child-name')).toHaveText('礼服衬衫');
     await expect(tops.locator('.child-name')).toHaveText('衬衫');
     expect(reads).toBe(3);
   } finally {
     release();
   }
+});
+
+test('衣橱预设左滑没有删除，个人分类可在编辑框内确认删除', async ({ page, apiMock }) => {
+  const personal = tree.find(row => !row.preset);
+  const writes = [];
+  await setup(page, apiMock, {
+    'GET /api/wardrobe/categories': ok([tree[0], personal]),
+    ['DELETE /api/wardrobe/categories/' + personal.id]: () => { writes.push(personal.id); return ok(null); },
+  });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(route);
+  const preset = button(page, '查看分类上衣');
+  await expect(preset).toBeVisible();
+  await waitForMotion(page);
+  await swipeCategoryRow(preset);
+  await expect(button(page, '删除分类：上衣')).toHaveCount(0);
+  await expect(preset).toHaveAttribute('aria-expanded', 'false');
+  await button(page, '编辑分类周末通勤').click();
+  const editor = page.getByRole('dialog', { name: '衣橱分类编辑', exact: true });
+  await button(editor, '删除').click();
+  const confirm = editor.getByRole('dialog', { name: '删除', exact: true });
+  await expect(confirm).toContainText('删除「周末通勤」？无法撤销。');
+  expect(writes).toEqual([]);
+  await button(confirm, '确定').click();
+  await expect(editor).toHaveCount(0);
+  await expect(button(page, '编辑分类周末通勤')).toHaveCount(0);
+  await expect(preset).toBeVisible();
+  expect(writes).toEqual([personal.id]);
 });

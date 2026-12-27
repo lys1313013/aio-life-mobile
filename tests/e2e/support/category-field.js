@@ -1,4 +1,5 @@
 const { expect } = require('./test');
+const { waitForMotion } = require('./motion');
 const { stableBox } = require('./geometry');
 
 async function chooseCategory(page, fieldLabel, optionName, pickerLabel = fieldLabel) {
@@ -21,6 +22,11 @@ async function swipeCategory(page, name, dx = -84, dy = 0) {
   const target = page.locator('.category-row').filter({
     has: page.getByRole('switch', { name: '启用分类：' + name, exact: true }),
   });
+  return swipeCategoryRow(target, dx, dy);
+}
+
+async function swipeCategoryRow(target, dx = -84, dy = 0, cancel = false) {
+  const page = target.page();
   await target.scrollIntoViewIfNeeded();
   const { x, y, width, height } = await stableBox(target);
   const touch = await page.context().newCDPSession(page);
@@ -31,8 +37,25 @@ async function swipeCategory(page, name, dx = -84, dy = 0) {
     for (let i = 1; i <= 7; i++) {
       await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point(i)] });
     }
-    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await touch.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
   } finally { await touch.detach(); }
 }
 
-module.exports = { chooseCategory, openAppearance, swipeCategory };
+async function inspectWardrobeCategoryActions(page, shot) {
+  const name = '模拟衣柜分类';
+  const button = label => page.getByRole('button', { name: label, exact: true });
+  for (const label of ['新增衣橱分类', '编辑分类' + name, '删除分类：' + name]) {
+    const deleting = label.startsWith('删除');
+    if (deleting) await swipeCategoryRow(button('查看分类' + name));
+    await button(label).click();
+    const dialog = page.getByRole('dialog', { name: deleting ? '删除分类' + name : '衣橱分类编辑', exact: true });
+    await expect(dialog).toBeVisible();
+    await waitForMotion(page);
+    await shot(label);
+    await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await waitForMotion(page);
+  }
+}
+
+module.exports = { chooseCategory, openAppearance, swipeCategory, swipeCategoryRow, inspectWardrobeCategoryActions };

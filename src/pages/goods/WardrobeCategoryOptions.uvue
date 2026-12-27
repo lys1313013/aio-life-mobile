@@ -31,7 +31,7 @@ const height = computed(() => {
 </script>
 
 <template>
-  <AdaptiveModal :label="title" fill :max-width="464" :fill-max-height="height" @close="emit('close')">
+  <AdaptiveModal :label="title" fill plain blur-backdrop :max-width="464" :fill-max-height="height" @close="emit('close')">
     <view class="heading ui-row">
       <text class="title" :class="themeClass('value')">{{ title }}</text>
       <MobileButton v-if="icons" label="无" variant="ghost" @click="emit('select', '')" />

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const { pullDown } = require('./gestures');
 const { dismissModal } = require('./modal');
 const { stableBox } = require('./support/geometry');
-const { chooseCategory } = require('./support/category-field');
+const { chooseCategory, swipeCategoryRow } = require('./support/category-field');
 function gate() { let release; const promise = new Promise(resolve => { release = resolve; }); return { promise, release }; }
 
 const categoryRows = [
@@ -42,9 +42,14 @@ for (const admin of [false, true]) {
     await more.click();
     await expect(more).toHaveAttribute('aria-expanded', 'true');
     await expect(menu.getByRole('button', { name: '隐藏分类', exact: true })).toBeVisible();
+    await expect(menu.getByRole('button', { name: '删除分类', exact: true })).toBeVisible();
+    await more.click();
+    await expect(menu).toHaveCount(0);
+    await more.click();
+    await expect(menu.getByRole('button')).toHaveText(['新增子分类', '隐藏', '删除']);
     await menu.getByRole('button', { name: '删除分类', exact: true }).click();
     const confirmation = page.getByRole('dialog', { name: '删除分类', exact: true });
-    await expect(confirmation).toContainText('确定删除分类？');
+    await expect(confirmation).toContainText('删除「模拟一级分类」？已有记录或子分类时无法删除。');
     await confirmation.getByRole('button', { name: '取消', exact: true }).click();
     await expect(confirmation).toHaveCount(0);
     await menu.getByRole('button', { name: '新增子分类', exact: true }).click();
@@ -74,7 +79,78 @@ for (const admin of [false, true]) {
     await firstCard.getByRole('button', { name: '编辑分类：模拟一级分类', exact: true }).click();
     await expect(editor.getByRole('switch', { name: '显示时长统计卡', exact: true })).toBeVisible();
   });
+
+  test(`时迹分类三点菜单切换行后只删除当前项，失败可重试 ${admin ? '公共' : '个人'}`, async ({ page, apiMock }) => {
+    const [first, second] = categoryRows;
+    const rows = [first, second].map(row => ({ ...row, preset: admin }));
+    const path = '/api/timeTrackerCategory/' + (admin ? 'admin/' : '') + second.id;
+    const writes = [];
+    await openCategories(page, apiMock, admin, { rows, handlers: {
+      ['DELETE ' + path]: request => {
+        writes.push(new URL(request.url()).pathname);
+        return { json: writes.length === 1
+          ? { code: 1, message: '模拟删除失败', data: null }
+          : { code: 0, message: null, data: null } };
+      },
+    } });
+    const card = row => page.locator('.category-card').filter({ hasText: row.name });
+    const more = row => card(row).getByRole('button', { name: '更多分类操作' });
+    const remove = row => card(row).getByRole('button', { name: '删除分类', exact: true });
+    const confirm = page.getByRole('dialog', { name: '删除分类', exact: true });
+    await more(first).click();
+    await remove(first).click();
+    await expect(confirm).toContainText(first.name);
+    await confirm.getByRole('button', { name: '取消' }).click();
+    await more(first).click();
+    await more(second).click();
+    await remove(second).click();
+    await expect(confirm).toContainText(second.name);
+    expect(writes).toEqual([]);
+    await confirm.getByRole('button', { name: '确定' }).click();
+    await expect(confirm).toContainText('模拟删除失败');
+    await confirm.getByRole('button', { name: '确定' }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(card(second)).toHaveCount(0);
+    await more(first).click();
+    await expect(remove(first)).toBeEnabled();
+    expect(writes).toEqual([path, path]);
+  });
 }
+
+test('时迹左滑只删除个人叶子项，菜单互斥且保留原来的父级', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const [root, , child] = categoryRows;
+  const preset = { ...categoryRows[1], preset: true, name: '预设时迹' };
+  const writes = [];
+  await openCategories(page, apiMock, false, {
+    rows: [root, child, preset],
+    handlers: {
+      ['DELETE /api/timeTrackerCategory/' + child.id]: request => { writes.push(request.method()); return { json: { code: 0, message: null, data: null } }; },
+    },
+  });
+  const card = row => page.locator('.category-card').filter({ hasText: row.name });
+  const action = page.getByRole('button', { name: '删除分类：' + child.name, exact: true });
+  for (const row of [root, preset]) {
+    await swipeCategoryRow(card(row));
+    await expect(page.getByRole('button', { name: /^删除分类：/ })).toHaveCount(0);
+  }
+  await swipeCategoryRow(card(child));
+  await expect(action).toBeEnabled();
+  await card(root).getByRole('button', { name: '更多分类操作' }).click();
+  await expect(action).toHaveCount(0);
+  await expect(card(root).getByRole('group')).toBeVisible();
+  await card(root).getByRole('button', { name: '更多分类操作' }).click();
+  await swipeCategoryRow(card(child));
+  await action.click();
+  const confirm = page.getByRole('dialog', { name: '删除' + child.name, exact: true });
+  await expect(confirm).toContainText('删除「模拟子分类」');
+  expect(writes).toEqual([]);
+  await confirm.getByRole('button', { name: '确定', exact: true }).click();
+  await expect(card(child)).toHaveCount(0);
+  await expect(card(root)).toBeVisible();
+  await expect(card(preset)).toBeVisible();
+  expect(writes).toEqual(['DELETE']);
+});
 
 test('个人时迹父分类按 ID 选择，取消搜索保留草稿，恢复公共父级不提交占位值', async ({ page, apiMock }) => {
   const writes = [];
@@ -112,6 +188,25 @@ test('个人时迹父分类按 ID 选择，取消搜索保留草稿，恢复公�
   await save.click();
   await expect(field).toHaveCount(0);
   expect(writes[1]).toMatchObject({ id: preset.templateId, parentId: null, inheritParent: true });
+});
+
+test('个人时迹新增由服务端按最终选择的父级分配顺序', async ({ page, apiMock }) => {
+  const writes = [];
+  await openCategories(page, apiMock, false, { handlers: {
+    'POST /api/timeTrackerCategory': request => {
+      writes.push(request.postDataJSON());
+      return { json: { code: 0, message: null, data: null } };
+    },
+  } });
+  await page.getByRole('button', { name: '新增', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '编辑分类', exact: true });
+  await editor.getByRole('textbox', { name: '分类名称', exact: true }).fill('通勤');
+  await chooseCategory(page, '上级分类', categoryRows[0].name);
+  await expect(editor.getByText('排序', { exact: true })).toHaveCount(0);
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  expect(writes).toEqual([expect.objectContaining({ name: '通勤', parentId: categoryRows[0].id })]);
+  expect(writes[0]).not.toHaveProperty('sortOrder');
 });
 
 test('admin moves public siblings with a single request and keeps the saved order in the editor', async ({ page, apiMock }) => {

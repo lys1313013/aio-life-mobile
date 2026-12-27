@@ -39,6 +39,7 @@ import FormActions from '../../components/FormActions.uvue';
 import { platforms } from '../../services/binding-platforms.ts';
 import { themeClass } from '../../services/theme.ts';
 import { categoryTitles } from '../../services/category-titles.ts';
+import { categoryIconColor } from '../../services/icons/category-colors.ts';
 import { fetchUser } from '../../services/api.ts';
 import { session, restoreSession } from '../../services/session.ts';
 import { createLatestTask } from '../../services/mobile-ui.ts';
@@ -313,6 +314,9 @@ function updateDictRows(items: any[]) {
   if (loadingMore.value) cancelListRequest();
   rows.value = items;
 }
+// 新增时未手选的颜色跟随字典类型，编辑时保留原值。
+const dictColor = computed(() => original.value ? form.value.color
+  : form.value.color ?? (categoryIconColor(form.value.dictType) || '#427bea'));
 const dictionaryTypes = computed(() => {
   const types = kind.value === 'user-dict' && original.value && !editingNestedType.value
     ? options.value.filter(option => option.maxLevel !== 2) : options.value;
@@ -357,7 +361,6 @@ function edit(row = null, parentId = '') {
         parentId: kind.value === 'user-dict' ? dictParent.value?.id : parentId,
         dictType: typeFilter.value,
         dictTypeId: kind.value === 'dict-data' ? options.value.find(option => option.type === typeFilter.value)?.value || '' : undefined,
-        color: '#427bea',
       };
   if (kind.value === 'menus') {
     form.value.title = row?.meta?.title || '';
@@ -376,9 +379,12 @@ async function save() {
   editorError.value = '';
   const token = session.token;
   try {
-    const draft = kind.value === 'user-dict' && form.value.dictType === 'exercise_type'
-      ? { ...form.value, ...exerciseMinutePatch(original.value, measureInMinutes.value, 'preset') }
-      : form.value;
+    const draft = { ...form.value };
+    if (kind.value === 'user-dict') {
+      if (!original.value) draft.color = dictColor.value;
+      if (draft.dictType === 'exercise_type' && draft.parentId)
+        Object.assign(draft, exerciseMinutePatch(original.value, measureInMinutes.value, 'preset'));
+    }
     const payload = kind.value === 'user-dict' ? adminPayload(kind.value, draft, original.value) : null;
     await saveAdmin(kind.value, draft, original.value);
     if (active && token === session.token) {
@@ -818,11 +824,11 @@ async function download() {
           :model-value="String(form[field.key] ?? '')"
           :disabled="saving || (kind === 'menus' && protectedMenu(original || form) && ['path', 'visibleClients'].includes(field.key))"
           @update:model-value="form[field.key] = $event" />
-        <ExerciseMinuteSwitch v-if="kind === 'user-dict' && field.key === 'dictLabel' && form.dictType === 'exercise_type'"
+        <ExerciseMinuteSwitch v-if="kind === 'user-dict' && field.key === 'dictLabel' && form.dictType === 'exercise_type' && form.parentId"
           :checked="measureInMinutes" :disabled="saving" @change="measureInMinutes = $event" />
       </template>
       <CategoryAppearancePicker v-if="kind === 'user-dict'" :dict-type="form.dictType || typeFilter"
-        v-model:icon="form.icon" v-model:color="form.color" :disabled="saving" />
+        v-model:icon="form.icon" :color="dictColor" @update:color="form.color = $event" :disabled="saving" />
       <text
         v-if="kind === 'menus' && menuAdvanced && options.length"
         class="admin-muted ui-mb-section" :class="themeClass('admin-muted')"

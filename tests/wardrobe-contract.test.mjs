@@ -22,7 +22,19 @@ test('衣物编辑保留零值，空选项显式清除', () => {
   assert.equal(cleared.rating, 0)
   assert.equal(itemPayload({ ...form, purchasePrice: 0 }).purchasePrice, 0)
 })
-test('分类树、系统预设保护、自身父级保护与名称校验',()=>{assert.equal(flattenCategories([{id:'1',children:[{id:'2'}]}])[1].depth,1);assert.throws(()=>categoryPayload({name:'a',sortOrder:0},{preset:true}));assert.throws(()=>categoryPayload({name:'a',sortOrder:0,parentId:'2'},{id:'2'}));assert.equal(categoryPayload({name:' 分类 ',sortOrder:'2',parentId:'1',icon:'icon'}).parentId,'1')})
+test('衣橱分类新增和更换父级追加到同级末尾，普通编辑不提交序号', () => {
+  const form = { name: ' 分类 ', parentId: '1', icon: 'icon' }
+  const siblings = [{ sortOrder: 95 }, { sortOrder: 10 }]
+  assert.equal(flattenCategories([{ id: '1', children: [{ id: '2' }] }])[1].depth, 1)
+  assert.throws(() => categoryPayload(form, { preset: true }, siblings), /预设/)
+  assert.throws(() => categoryPayload(form, { id: '1' }, siblings), /自身/)
+  assert.throws(() => categoryPayload({ ...form, name: ' ' }, null, siblings), /名称/)
+  const values = { name: '分类', parentId: '1', icon: 'icon' }
+  assert.deepEqual(categoryPayload(form, null, []), { ...values, sortOrder: 0 })
+  assert.deepEqual(categoryPayload(form, null, siblings), { ...values, sortOrder: 105 })
+  assert.deepEqual(categoryPayload(form, { id: '2', parentId: null }, siblings), { ...values, sortOrder: 105 })
+  assert.deepEqual(categoryPayload(form, { id: '2', parentId: '1', sortOrder: 7 }, siblings), values)
+})
 test('分页查询保留分类长 ID、多选季节和排序方向，重置后不指定排序', () => {
   for (const [field, prefix] of [['rating', 'RATING'], ['purchasePrice', 'PRICE']]) {
     for (const direction of ['asc', 'desc']) {

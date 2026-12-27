@@ -6,7 +6,7 @@ import { transformWithEsbuild } from 'vite'
 const asModule = text => `data:text/javascript;base64,${Buffer.from(withFormRequired(text)).toString('base64')}`
 const source = await readFile(new URL('../src/services/admin/contract.ts',import.meta.url),'utf8')
 const specsSource = await readFile(new URL('../src/pages/admin/services/specs.ts',import.meta.url),'utf8')
-const { stringId, queryPath, readPage, categoryPayload, siblingSort, flattenMenus, protectedMenu, validateConfig, orderCategories } = await import(asModule(source))
+const { stringId, queryPath, readPage, categoryPayload, flattenMenus, protectedMenu, validateConfig, orderCategories } = await import(asModule(source))
 const { adminPayload } = await import(asModule(specsSource))
 const responseSource = await readFile(new URL('../src/services/contract.ts', import.meta.url), 'utf8')
 const id = '9223372036854775807'
@@ -38,11 +38,12 @@ test('公共分类覆盖使用模板ID且未改父级不发送，未知和用户
  assert.equal('parentId' in result,false); assert.equal('userId' in result,false); assert.equal('clientOnly' in result,false)
  assert.throws(()=>categoryPayload({...form,color:'red'},original),/颜色/)
 })
-test('排序只在同级交换，公共模板映射保留；树顺序父在子前',() => {
+test('时迹分类按序号展示，父在子前，只有管理员提交排序',() => {
  const rows=[{id:'1',parentId:null,sortOrder:0,preset:true},{id:'2',parentId:null,sortOrder:10,preset:false},{id:'3',parentId:'1',sortOrder:0,preset:false}]
- assert.deepEqual(siblingSort(rows,rows[0],1),[{id:'2',templateId:null,sortOrder:0},{id:'1',templateId:'1',sortOrder:10}])
- assert.deepEqual(siblingSort(rows,rows[2],1),[])
- assert.deepEqual(orderCategories(rows).map(row=>row.id),['1','3','2'])
+ const form = { name: '阅读', color: '#123456', sortOrder: 20 }
+ assert.equal('sortOrder' in categoryPayload(form, null), false)
+ assert.equal(categoryPayload(form, null, true).sortOrder, 20)
+ assert.deepEqual(orderCategories([...rows].reverse()).map(row=>row.id),['1','3','2'])
 })
 test('菜单保留额外meta，核心管理强制启用且不许改路径',() => {
  const original={id,path:'/system/menu'}
@@ -66,6 +67,12 @@ test('管理员CRUD与个人/公共分类接口分离，不将长ID转number',as
  const service=await import(asModule(serviceSource.replace("from '../../../services/contract.ts'", "from '"+asModule(responseSource)+"'").replace("import { request } from '../../../services/api.ts'","const request = globalThis.__adminMock").replace("from './specs.ts'","from '"+asModule(specsSource)+"'").replace("from '../../../services/admin/contract.ts'","from '"+asModule(source)+"'")))
  await service.saveAdmin('users',{username:'demo',nickname:'演示',role:'user'},{id})
  assert.equal(calls.at(-1)[0],'/user-center'); assert.equal(calls.at(-1)[1],'PUT'); assert.equal(calls.at(-1)[2].id,id)
+ const user = {id, username:'demo', nickname:'演示', role:'admin', email:'user@example.test'}
+ await service.saveAdmin('users', { ...user, nickname:'新昵称' }, user)
+ assert.deepEqual(calls.at(-1), ['/user-center', 'PUT', { id, nickname:'新昵称' }])
+ const previous = calls.length
+ await service.saveAdmin('users', { ...user }, user)
+ assert.equal(calls.length, previous)
  await service.deleteAdmin('dict-types',{id:id})
  assert.deepEqual(calls.at(-1),['/sysDictType/'+id,'DELETE'])
  const attachmentId = 'b3863ef5-d24e-4120-964e-9cc49f01c879'
@@ -89,7 +96,7 @@ test('管理员CRUD与个人/公共分类接口分离，不将长ID转number',as
  assert.equal('sortOrder' in calls.at(-1)[2], false)
  const originalCategory = { id, name: '分类', color: '#427bea', description: '说明', isTrackTime: 1, sortOrder: 10, parentId: '9', inheritParent: true, preset: true }
  await categories.saveCategory({ ...originalCategory, description: '', isTrackTime: 0, sortOrder: 0, parentId: '', inheritParent: false }, originalCategory)
- assert.deepEqual(calls.at(-1)[2], { id, templateId: id, description: null, isTrackTime: 0, sortOrder: 0, parentId: null, inheritParent: false })
+ assert.deepEqual(calls.at(-1)[2], { id, templateId: id, description: null, isTrackTime: 0, parentId: null, inheritParent: false })
  delete globalThis.__adminMock
 })
 
@@ -149,4 +156,7 @@ test('管理员修改用户时省略未变更的邮箱，清除邮箱发送 null
   assert.equal('email' in adminPayload('users', original, original), false)
   assert.equal(adminPayload('users', { ...original, email: '' }, original).email, null)
   assert.equal(adminPayload('users', { ...original, email: 'other@example.test' }, original).email, 'other@example.test')
+  assert.deepEqual(adminPayload('users', { ...original, email: '', role: 'admin' }, original), { id, role: 'admin', email: null })
+  assert.deepEqual(adminPayload('users', { ...original, username: 'changed' }, original), { id, username: 'changed' })
+  assert.deepEqual(adminPayload('users', { ...original, nickname: '用户  ' }, original), { id })
 })

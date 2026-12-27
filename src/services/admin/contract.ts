@@ -26,7 +26,9 @@ export function categoryPayload(form, original, admin = false) {
   if (missingRequired('category', form, 'name')) throw new Error('请输入分类名称')
   if (!/^#[\da-fA-F]{6}$/.test(form.color || '')) throw new Error('请输入六位颜色值，如 #427bea')
   const data = {}
-  for (const key of ['id', 'parentId', 'inheritParent', 'templateId', 'name', 'color', 'icon', 'description', 'isTrackTime', 'isEnabled', 'sortOrder']) if (form[key] !== undefined) data[key] = form[key]
+  for (const key of ['id', 'parentId', 'inheritParent', 'templateId', 'name', 'color', 'icon', 'description', 'isTrackTime', 'isEnabled']) if (form[key] !== undefined) data[key] = form[key]
+  // 个人分类由服务端按最终父级追加，编辑时不覆盖已有顺序。
+  if (admin && form.sortOrder !== undefined) data.sortOrder = form.sortOrder
   if (data.id != null) stringId(data.id)
   data.parentId = data.parentId ? stringId(data.parentId) : null
   if (data.templateId != null) stringId(data.templateId)
@@ -37,14 +39,6 @@ export function categoryPayload(form, original, admin = false) {
   }
   data.name = data.name.trim()
   return data
-}
-export function siblingSort(items, item, delta) {
-  const siblings = items.filter(row => (row.parentId || '') === (item.parentId || '') && row.isEnabled !== 0).sort((a,b) => (a.sortOrder || 0) - (b.sortOrder || 0))
-  const index = siblings.findIndex(row => row.id === item.id)
-  const target = index + delta
-  if (index < 0 || target < 0 || target >= siblings.length) return []
-  const displaced = siblings[target]; siblings[target] = siblings[index]; siblings[index] = displaced
-  return siblings.map((row, sortOrder) => ({ id: stringId(row.id), templateId: row.templateId || (row.preset === true ? row.id : null), sortOrder: sortOrder * 10 }))
 }
 export function protectedMenu(row) { return ['/system', '/system/menu'].includes(row.path) }
 export function flattenMenus(rows, depth = 0) {

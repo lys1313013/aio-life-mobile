@@ -17,7 +17,7 @@ function gate() {
   const promise = new Promise(resolve => { release = resolve; });
   return { promise, release };
 }
-async function open(page, apiMock, handlers) {
+async function open(page, apiMock, handlers, group = null) {
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'category-status-fixture'));
   apiMock({
     'GET /api/menu/all': ok([{ id: '1508', path: '/my-hub/exercise/category-config', meta: { title: '通用分类' } }]),
@@ -33,6 +33,7 @@ async function open(page, apiMock, handlers) {
     ...handlers,
   });
   await page.goto('/#/pages/records/categories?dictType=exercise_type');
+  if (group) await page.getByRole('button', { name: '查看分类' + group, exact: true }).click();
   await expect(toggle(page, '散步')).toBeChecked();
   await expect(page.locator('html')).not.toHaveClass(/aio-page-motion/);
   await expect(toggle(page, '散步')).toBeInViewport({ ratio: 1 });
@@ -70,6 +71,10 @@ test('通用分类按字典推荐常用图标，搜索支持中文名称和完�
     const dialog = await openAppearance(page, editor);
     const buttons = dialog.getByRole('button', { name: /^选择图标 / });
     await expect(buttons.first()).toHaveAccessibleName('选择图标 ' + icon);
+    const firstColor = dialog.getByRole('button', { name: /^选择颜色 / }).first();
+    await expect(firstColor).toHaveAccessibleName('选择颜色 ' + (type === 'device_type' ? '#000000' : '#4ecdc4'));
+    await expect(firstColor).toHaveAttribute('aria-pressed', 'true');
+    await expect(dialog.getByRole('button', { name: '选择颜色 #000000', exact: true })).toHaveCount(1);
     await waitForMotion(page);
     await page.screenshot({ path: info.outputPath(type + '.png') });
     const search = dialog.getByRole('textbox', { name: '搜索图标', exact: true });
@@ -88,10 +93,20 @@ test('通用分类按字典推荐常用图标，搜索支持中文名称和完�
   }
 });
 
+// Chrome 的 GPU 局部重绘会让半透明圆角的抗锯齿像素在两帧间发生变化。
+// 仅逐像素比对用例固定软件渲染，保留四个区域的完整 PNG 和零容差断言。
+const pixelTest = test.extend({
+  launchOptions: [async ({ launchOptions }, use) => {
+    await use({ ...launchOptions, args: [...(launchOptions.args || []), '--disable-gpu'] });
+  }, { scope: 'worker' }],
+});
+
 // 比较开关之外实际绘制的像素，包括图标底色、分类名、编辑提示和整个点击区。
 async function rowAppearance(category) {
-  // 等待开关和分页动画结束后比较像素，保存请求在断言结束前仍由用例控制。
+  // H5 图标由本地 SVG 生成，列表可点击时图片可能仍在解码。只比较图标和行布局均已稳定的帧。
+  await category.locator('.category-icon-image img').evaluateAll(images => Promise.all(images.map(image => image.decode())));
   await waitForMotion(category.page());
+  await stableBox(category);
   return Promise.all([
     category.locator('.category-art'),
     category.locator('.category-name'),
@@ -102,12 +117,16 @@ async function rowAppearance(category) {
 async function expectRowAppearance(category, before) {
   const after = await rowAppearance(category);
   for (const [index, name] of ['分类图标', '分类名称', '编辑区域', '编辑提示'].entries()) {
+    if (!after[index].equals(before[index])) {
+      await test.info().attach(name + '切换前', { body: before[index], contentType: 'image/png' });
+      await test.info().attach(name + '切换后', { body: after[index], contentType: 'image/png' });
+    }
     expect(after[index].equals(before[index]), name + '的外观应保持一致').toBe(true);
   }
 }
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
-  test(`通用分类并发切换，失败只恢复该行 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+  pixelTest(`通用分类并发切换，失败只恢复该行 ${width} ${theme}`, async ({ page, apiMock }, info) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
     const first = gate(), second = gate(), writes = [];
@@ -347,23 +366,25 @@ test('通用分类触底分页，失败只重试该页，删除后保留已加�
   }
 });
 
-test('删除只更新该行，公共分类停用，私有分类移除', async ({ page, apiMock }) => {
+test('预设不提供删除，私有分类并发删除和失败重试只影响当前行', async ({ page, apiMock }) => {
   const wait = gate();
   let reads = 0, attempts = 0;
   await open(page, apiMock, {
     'GET /api/userDictData/query': () => { reads++; return ok({ items: exercise, total: exercise.length }); },
-    ['DELETE /api/userDictData/' + exercise[0].id]: async () => { await wait.promise; return ok(true); },
+    ['DELETE /api/userDictData/' + exercise[2].id]: async () => { await wait.promise; return ok(true); },
     ['DELETE /api/userDictData/' + exercise[1].id]: () => ++attempts === 1
       ? { json: { code: 1, message: '模拟删除失败', data: null } } : ok(true),
   });
   try {
     await swipeCategory(page, '散步');
-    await row(page, '散步').getByRole('button', { name: '停用分类：散步' }).click();
-    const confirm = page.getByRole('dialog', { name: '停用散步', exact: true });
-    await expect(confirm).toContainText('在我的分类中停用「散步」？');
+    await expect(row(page, '散步').getByRole('button', { name: /^(停用|删除)分类/ })).toHaveCount(0);
+    await swipeCategory(page, '平板支撑');
+    await row(page, '平板支撑').getByRole('button', { name: '删除分类：平板支撑' }).click();
+    const confirm = page.getByRole('dialog', { name: '删除平板支撑', exact: true });
+    await expect(confirm).toContainText('删除「平板支撑」？无法撤销。');
     // 底色上方的透明区域也应能提交。
     await confirm.getByRole('button', { name: '确定', exact: true }).click({ position: { x: 12, y: 2 } });
-    await expect(toggle(page, '散步')).toBeDisabled();
+    await expect(toggle(page, '平板支撑')).toBeDisabled();
     await expect(toggle(page, '跑步')).toBeEnabled();
     await swipeCategory(page, '跑步');
     await row(page, '跑步').getByRole('button', { name: '删除分类：跑步', exact: true }).click();
@@ -371,13 +392,14 @@ test('删除只更新该行，公共分类停用，私有分类移除', async ({
     await expect(next).toBeVisible();
     wait.release();
     await expect(confirm).toHaveCount(0);
-    await expect(toggle(page, '散步')).not.toBeChecked();
+    await expect(toggle(page, '平板支撑')).toHaveCount(0);
     await next.getByRole('button', { name: '确定', exact: true }).click();
     await expect(next.getByRole('alert')).toHaveText('模拟删除失败');
     await expect(toggle(page, '跑步')).toBeChecked();
     await next.getByRole('button', { name: '确定', exact: true }).click();
     await expect(toggle(page, '跑步')).toHaveCount(0);
-    await expect(toggle(page, '平板支撑')).toBeChecked();
+    await expect(toggle(page, '散步')).toBeChecked();
+    expect(attempts).toBe(2);
     expect(reads).toBe(1);
   } finally { wait.release(); }
 });
@@ -418,7 +440,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`分类确认按屏幕布局，切换或离开只收起当前弹层 ${width} ${theme}`, async ({ page, apiMock }, info) => {
     await page.setViewportSize({ width, height: 850 });
     await page.emulateMedia({ colorScheme: theme });
-    const badminton = { ...exercise[0], id: '9223372036854775705', dictLabel: '羽毛球', icon: 'mdi:badminton', color: '#526bdf', sortOrder: 5 };
+    const badminton = { ...exercise[1], id: '9223372036854775705', dictLabel: '羽毛球', icon: 'mdi:badminton', color: '#526bdf', sortOrder: 5 };
     const items = [...exercise, badminton, ...Array.from({ length: 18 }, (_, index) => ({
       ...exercise[1], id: String(index + 100), dictLabel: '模拟分类' + index, sortOrder: index + 30,
     }))];
@@ -426,17 +448,17 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       'GET /api/userDictData/query': request => new URL(request.url()).searchParams.get('dictType') === device.dictType
         ? ok({ items: [device], total: 1 }) : ok({ items, total: items.length }),
     });
-    const first = page.getByRole('button', { name: '停用分类：羽毛球', exact: true });
+    const first = page.getByRole('button', { name: '删除分类：羽毛球', exact: true });
     const second = page.getByRole('button', { name: '删除分类：跑步', exact: true });
     const dialogs = page.getByRole('dialog');
     await swipeCategory(page, '羽毛球');
     await first.click();
-    await expect(dialogs).toHaveAccessibleName('停用羽毛球');
+    await expect(dialogs).toHaveAccessibleName('删除羽毛球');
     if (width === 390) {
-      await expect(dialogs).toContainText('在我的分类中停用「羽毛球」？');
+      await expect(dialogs).toContainText('删除「羽毛球」？无法撤销。');
       await expectPhoneConfirmation(dialogs);
-    } else await expectConfirmationFooter(dialogs, '在我的分类中停用「羽毛球」？');
-    await page.screenshot({ path: info.outputPath('category-disable.png') });
+    } else await expectConfirmationFooter(dialogs, '删除「羽毛球」？无法撤销。');
+    await page.screenshot({ path: info.outputPath('category-first-confirm.png') });
     if (width === 390 && theme === 'dark') await dialogs.screenshot({ path: info.outputPath('popover.png') });
     if (width === 390) {
       await dialogs.getByRole('button', { name: '取消', exact: true }).click();
@@ -505,13 +527,29 @@ for (const [width, colorScheme] of [[390, 'light'], [768, 'dark']]) test(`运动
   await page.setViewportSize({ width, height: 844 });
   await page.emulateMedia({ colorScheme });
   const writes = [];
-  const items = [{ ...exercise[0], isReadonly: 1 }, { ...exercise[1], extraData: '{"keep":7,"measureInMinutes":true}' }];
+  const root = { ...exercise[0], id: '9007199254741000', dictLabel:'走跑与户外' };
+  const items = [{ ...exercise[0], parentId:root.id, isReadonly: 1 }, { ...exercise[1], parentId:root.id, extraData: '{"keep":7,"measureInMinutes":true}' }];
   await open(page, apiMock, {
-    'GET /api/userDictData/query': ok({ items, total: items.length }),
-    'PUT /api/userDictData': request => { writes.push(request.postDataJSON()); return ok(true); },
-  });
+    'GET /api/userDictType/dictTypeEnum': ok([{ value: 'exercise_type', label: '运动类型', maxLevel: 2 }]),
+    'GET /api/userDictType/getByDictType': ok({dictDetailList:[root,...items]}),
+    'GET /api/userDictData/query': req => {
+      const rows = new URL(req.url()).searchParams.get('parentId') === root.id ? items : [root];
+      return ok({items:rows,total:rows.length});
+    },
+    'PUT /api/userDictData': request => {
+      const patch = request.postDataJSON();
+      writes.push(patch);
+      Object.assign(items.find(item => item.id === patch.id),patch);
+      return ok(true);
+    },
+  },root.dictLabel);
+  await page.locator('.category-head').getByRole('button',{name:'编辑分类',exact:true}).click();
+  const rootEditor = page.getByRole('dialog',{name:'编辑分类'});
+  await expect(rootEditor).toBeVisible();
+  await expect(rootEditor.getByRole('switch',{name:'按分钟计量'})).toHaveCount(0);
+  await rootEditor.getByRole('button',{name:'取消',exact:true}).click();
   for (const item of items) {
-    const edit = page.getByRole('button', { name: '编辑分类：' + item.dictLabel, exact: true });
+    const edit = page.getByRole('button', { name: '查看分类' + item.dictLabel, exact: true });
     await edit.click();
     const dialog = page.getByRole('dialog', { name: '编辑分类' });
     const minutes = dialog.getByRole('switch', { name: '按分钟计量', exact: true });
@@ -530,4 +568,75 @@ for (const [width, colorScheme] of [[390, 'light'], [768, 'dark']]) test(`运动
     { id: items[0].id, extraData: '{"measureInMinutes":true}' },
     { id: items[1].id, extraData: '{"keep":7,"measureInMinutes":false}' },
   ]);
+});
+
+test('运动分类筛选后新增按全部状态的末页追加，读取失败可重试且不重复写入', async ({ page, apiMock }) => {
+  const writes = [], pages = [];
+  const items = [...exercise, ...Array.from({ length: 58 }, (_, i) => ({
+    ...exercise[1], id: String(100 + i), dictLabel: '停用分类' + i, isEnabled: 0, sortOrder: 1000 + i,
+  }))];
+  let fail = true;
+  await open(page, apiMock, {
+    'GET /api/userDictData/query': request => {
+      const params = new URL(request.url()).searchParams;
+      const status = params.get('isEnabled');
+      const pageNumber = Number(params.get('page')), size = Number(params.get('pageSize'));
+      const all = items.filter(row => status === null || String(row.isEnabled) === status);
+      if (!status) pages.push(pageNumber);
+      if (pageNumber === 3 && fail) {
+        fail = false;
+        return { json: { code: 1, message: '模拟末页读取失败', data: null } };
+      }
+      return ok({ items: all.slice((pageNumber - 1) * size, pageNumber * size), total: all.length });
+    },
+    'POST /api/userDictData': request => {
+      const body = request.postDataJSON();
+      writes.push(body);
+      items.push({ ...body, id: '999' });
+      return ok(true);
+    },
+  });
+  await page.getByRole('button', { name: '筛选运动分类' }).click();
+  const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
+  await sheet.getByRole('button', { name: '已启用' }).click();
+  await sheet.getByRole('button', { name: '确定' }).click();
+  await expect(page.locator('.categories-page .category-name')).toHaveText(['散步', '跑步', '平板支撑']);
+  await page.getByRole('button', { name: '新增分类' }).click();
+  const editor = page.getByRole('dialog', { name: '新增分类' });
+  const name = editor.getByRole('textbox', { name: '名称', exact: true });
+  await name.fill('攀岩');
+  await expect(editor.getByText('排序', { exact: true })).toHaveCount(0);
+  const save = editor.getByRole('button', { name: '保存' });
+  await save.click();
+  await expect(editor.getByRole('alert')).toHaveText('模拟末页读取失败');
+  await expect(name).toHaveValue('攀岩');
+  expect(writes).toEqual([]);
+  await save.click();
+  await expect(editor).toHaveCount(0);
+  await expect(page.locator('.categories-page .category-name')).toHaveText(['散步', '跑步', '平板支撑', '攀岩']);
+  expect(pages).toEqual([1, 1, 3, 1, 3]);
+  expect(writes).toEqual([expect.objectContaining({ dictType: 'exercise_type', dictLabel: '攀岩', sortOrder: 1067 })]);
+});
+
+test('分类总数未知时新增继续读到空页，不因短页漏掉最后一项', async ({ page, apiMock }) => {
+  const writes = [], reads = [];
+  const pages = [exercise, [{ ...device, dictLabel: '攀岩', dictType: 'exercise_type', sortOrder: 345 }], []];
+  await open(page, apiMock, {
+    'GET /api/userDictData/query': request => {
+      const number = Number(new URL(request.url()).searchParams.get('page'));
+      reads.push(number);
+      return ok({ items: pages[number - 1], total: null });
+    },
+    'POST /api/userDictData': request => {
+      writes.push(request.postDataJSON());
+      return ok(true);
+    },
+  });
+  await page.getByRole('button', { name: '新增分类' }).click();
+  const editor = page.getByRole('dialog', { name: '新增分类' });
+  await editor.getByRole('textbox', { name: '名称', exact: true }).fill('游泳');
+  await editor.getByRole('button', { name: '保存' }).click();
+  await expect(editor).toHaveCount(0);
+  expect(writes).toEqual([expect.objectContaining({ dictLabel: '游泳', sortOrder: 355 })]);
+  expect(reads).toEqual([1, 2, 3, 1]);
 });

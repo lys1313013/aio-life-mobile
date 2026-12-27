@@ -17,6 +17,7 @@ export async function queryAdmin(kind, params) {
 export async function saveAdmin(kind, form, original) {
   const spec = specs[kind], data = adminPayload(kind, form, original)
   if (original) stringId(original[spec.id])
+  if (kind === 'users' && original && Object.keys(data).length === 1) return
   for (const key of ['dictTypeId','parentId']) if (data[key]) stringId(data[key])
   return request(spec.base + (original && !spec.updateRoot ? '/' + stringId(original[spec.id]) : ''), original ? 'PUT' : 'POST', data)
 }

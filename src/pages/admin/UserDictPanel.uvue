@@ -80,7 +80,7 @@ defineExpose({ cancel, scrolled: order.scrolled });
     <view class="user-dict-region">
     <PageState :loading="loading" :error="error" :empty="!rows.length" :show-refresh-indicator="!refreshing"
       :has-content="loaded" :retain-content="loaded" :empty-text="keyword || status ? '没有匹配的字典' : '暂无字典'" @retry="emit('retry')">
-      <template #refreshing><LoadingIndicator floating label="正在更新字典" /></template>
+      <template #refreshing><LoadingIndicator announce-only label="正在更新字典" /></template>
       <template #loading>
         <view class="user-dict-list" :class="{ 'user-dict-surface-dark': isDark }" aria-label="加载中">
           <view v-for="index in 8" :key="index" class="user-dict-skeleton-row"><view class="user-dict-skeleton-icon" :class="{ 'user-dict-skeleton-dark': isDark }" /><view class="user-dict-skeleton-copy"><view class="user-dict-skeleton-title" :class="{ 'user-dict-skeleton-dark': isDark }" /><view class="user-dict-skeleton-rank" :class="{ 'user-dict-skeleton-dark': isDark }" /></view></view>

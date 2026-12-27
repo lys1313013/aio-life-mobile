@@ -1,0 +1,51 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { contrastingText } from '../services/color-contrast.ts'
+import { isDark, themePalette } from '../services/theme.ts'
+import AppIcon from './AppIcon.uvue'
+
+const props = defineProps<{ colors: string[]; columns: number; modelValue?: string; disabled?: boolean }>()
+const emit = defineEmits(['update:modelValue'])
+const selected = computed(() => (props.modelValue || '').toLowerCase())
+const checkColor = computed(() => contrastingText(selected.value) === '#000000'
+  ? themePalette('light').navigationColor : themePalette('light').surfaceColor)
+</script>
+
+<template>
+  <view class="category-palette">
+    <button v-for="value in colors" :key="value" hover-class="none" role="button" class="color-option"
+      :style="{ width: (100 / columns) + '%' }" :aria-label="'选择颜色 ' + value" :aria-pressed="selected === value"
+      :disabled="disabled" :aria-disabled="disabled" @click="emit('update:modelValue', value)">
+      <view class="color-ring" :style="{ borderColor: selected === value ? themePalette().accentColor : 'transparent' }">
+        <view class="appearance-swatch" :style="{ backgroundColor: value }"
+          :class="{ 'color-outlined': value === (isDark ? '#000000' : '#ffffff') }">
+          <AppIcon v-if="selected === value" name="ant-design:check-outlined" :size="16" :color="checkColor" />
+        </view>
+      </view>
+    </button>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../styles/platform' as *;
+@use '../styles/spacing-tokens' as *;
+.category-palette { flex-direction: row; flex-wrap: wrap; }
+.color-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: $space-controlMin;
+  height: $space-controlMin;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.color-ring, .appearance-swatch { box-sizing: border-box; border-radius: 50%; align-items: center; justify-content: center; }
+.color-ring { width: $space-controlMin - $space-inline; height: $space-controlMin - $space-inline; border: $space-micro solid transparent; }
+.appearance-swatch { width: 26px; height: 26px; }
+.color-outlined { border: $space-hairline solid #808080; }
+</style>

@@ -1,7 +1,7 @@
 const { test, expect } = require('./support/test');
 const { waitForMotion } = require('./support/motion');
 const { stableBox } = require('./support/geometry');
-const { swipeCategory } = require('./support/category-field');
+const { swipeCategory, swipeCategoryRow, openAppearance } = require('./support/category-field');
 const spacing = require('../../src/styles/spacing.json');
 
 const ok = data => ({ json: { code: 0, message: null, data } });
@@ -68,20 +68,113 @@ test.describe('支出分类触屏操作', () => {
     const dialog = page.getByRole('dialog', { name: '删除购物', exact: true });
     await expect(dialog).toBeInViewport({ ratio: 1 });
     await expect(dialog).toContainText('删除「购物」？无法撤销。');
+    await waitForMotion(page);
     await page.screenshot({ path: info.outputPath('confirm.png') });
     await button(dialog, '取消').tap();
     await expect(remove).toHaveCount(0);
     await swipeCategory(page, '交通出行');
-    const hide = button(page, '停用分类：交通出行');
-    await expect(hide).toBeEnabled();
+    await expect(button(page, '停用分类：交通出行')).toHaveCount(0);
+    await expect(toggle(page, '交通出行')).toBeChecked();
     await expect(button(page, '删除分类：交通出行')).toHaveCount(0);
+    await swipeCategory(page, '购物');
+    await expect(remove).toBeEnabled();
     const before = await stableBox(edit);
     await swipeCategory(page, '教育培训', -15, -144);
     await expect.poll(async () => (await edit.boundingBox()).y).toBeLessThan(before.y);
-    await expect(hide).toHaveCount(0);
+    await expect(remove).toHaveCount(0);
     await expect(toggle(page, '购物')).toBeChecked();
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
+
+  test('从开关和删除区起手可双向收放，取消、切行与误触不会启停或打开编辑', async ({ page, apiMock }) => {
+    await openExpenses(page, apiMock);
+    const control = toggle(page, '购物');
+    const remove = button(page, '删除分类：购物');
+    const edit = button(page, '编辑分类：购物');
+    await expect(control).toBeChecked();
+    await waitForMotion(page);
+    await swipeCategoryRow(control, -130, 0, true);
+    await waitForMotion(page);
+    await expect(remove).toHaveCount(0);
+    await swipeCategoryRow(control, -230, 5);
+    await expect(remove).toBeEnabled();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await swipeCategoryRow(remove, 35);
+    await expect(remove).toHaveCount(0);
+    await swipeCategory(page, '购物');
+    await expect(remove).toBeEnabled();
+    await control.tap();
+    await expect(remove).toHaveCount(0);
+    await expect(control).toBeChecked();
+    await swipeCategory(page, '购物');
+    await expect(remove).toBeEnabled();
+    await edit.tap();
+    await expect(remove).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await swipeCategory(page, '购物');
+    await swipeCategory(page, '工作');
+    await expect(remove).toHaveCount(0);
+    await expect(button(page, '删除分类：工作')).toBeEnabled();
+    await expect(toggle(page, '工作')).not.toBeChecked();
+    await swipeCategory(page, '交通出行');
+    await expect(page.getByRole('button', { name: /^(删除|停用)分类/ })).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('左滑删除自建支出分类只提交对应 ID，预设停用和重新启用只走开关', async ({ page, apiMock }) => {
+    const writes = [];
+    await openExpenses(page, apiMock, {
+      'DELETE /api/userDictData/104': () => { writes.push('104'); return ok(true); },
+      'PUT /api/userDictData': request => { writes.push(request.postDataJSON()); return ok(true); },
+    });
+    const preset = toggle(page, '交通出行');
+    await expect(preset).toBeChecked();
+    await waitForMotion(page);
+    for (const value of [0, 1]) {
+      await swipeCategory(page, '交通出行');
+      await expect(page.getByRole('button', { name: /^(删除|停用)分类/ })).toHaveCount(0);
+      await preset.tap();
+      await expect(preset).toBeChecked({ checked: value === 1 });
+      await expect(preset).toHaveAttribute('aria-readonly', 'false');
+    }
+    await swipeCategory(page, '购物');
+    await button(page, '删除分类：购物').tap();
+    const confirm = page.getByRole('dialog', { name: '删除购物' });
+    await expect(confirm).toContainText('删除「购物」？无法撤销。');
+    expect(writes).toEqual([{ id: '101', isEnabled: 0 }, { id: '101', isEnabled: 1 }]);
+    await button(confirm, '确定').tap();
+    await expect(toggle(page, '购物')).toHaveCount(0);
+    await expect(toggle(page, '工作')).toBeVisible();
+    expect(writes).toEqual([{ id: '101', isEnabled: 0 }, { id: '101', isEnabled: 1 }, '104']);
+  });
+});
+
+test('鼠标拖动和键盘仅展开删除，收起后仍能正常编辑', async ({ page, apiMock }) => {
+  await openExpenses(page, apiMock);
+  const edit = button(page, '编辑分类：购物');
+  const remove = button(page, '删除分类：购物');
+  await expect(edit).toBeVisible();
+  await waitForMotion(page);
+  const { x, y, height, width } = await stableBox(edit);
+  const start = x + width / 2;
+  await page.mouse.move(start, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(start - 90, y + height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(remove).toBeEnabled();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await edit.press('Escape');
+  await expect(remove).toHaveCount(0);
+  await edit.press('Delete');
+  await expect(remove).toBeEnabled();
+  await expect(remove).toBeFocused();
+  await page.keyboard.press('Enter');
+  const confirm = page.getByRole('dialog', { name: '删除购物', exact: true });
+  await expect(confirm).toBeVisible();
+  await button(confirm, '取消').click();
+  await expect(remove).toHaveCount(0);
+  await edit.click();
+  await expect(page.getByRole('dialog', { name: '编辑分类', exact: true })).toBeVisible();
 });
 
 test('支出分类编辑失败保留输入，重试只更新当前行并保留滚动位置', async ({ page, apiMock }) => {
@@ -123,6 +216,74 @@ test('支出分类编辑失败保留输入，重试只更新当前行并保留�
   expect(writes).toEqual([patch, patch]);
   expect(queries).toBe(1);
 });
+
+for (const [width, theme] of [[320, 'light'], [390, 'dark'], [768, 'light'], [1440, 'dark']]) {
+  test(`支出分类折叠选填项与外观草稿 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+    await page.emulateMedia({ colorScheme: theme });
+    const writes = [];
+    await openExpenses(page, apiMock, {
+      'PUT /api/userDictData': request => { writes.push(request.postDataJSON()); return ok(true); },
+    });
+    await button(page, '编辑分类：购物').click();
+    const editor = page.getByRole('dialog', { name: '编辑分类', exact: true });
+    const details = button(editor, '分类标识和备注');
+    const identifier = editor.getByRole('textbox', { name: '分类标识', exact: true });
+    const note = editor.getByRole('textbox', { name: '备注', exact: true });
+    const save = button(editor, '保存');
+    await expect(details).toHaveAttribute('aria-expanded', 'false');
+    await expect(identifier).toHaveCount(0);
+    await expect(note).toHaveCount(0);
+    await expect(save).toBeInViewport({ ratio: 1 });
+    // WebKit 可能支持 backdrop-filter 却不实际模糊。实色面板防止列表文字透入表单。
+    await expect(editor.locator('.modal-surface')).toHaveCSS('background-color', /^rgb\(/);
+    await waitForMotion(page);
+    const panel = await stableBox(editor);
+    expect(panel.width).toBeLessThanOrEqual(440);
+    expect(panel.height).toBeLessThan(460);
+    await details.click();
+    await expect(identifier).toHaveValue('fixture-4');
+    await identifier.fill('shopping');
+    await note.fill('衣服、鞋子和日用品');
+    await waitForMotion(page);
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath('details.png') });
+    const editedRow = page.locator('.category-row').filter({ has: toggle(page, '购物') });
+    await expect(editedRow).toBeVisible();
+    expect(await editedRow.evaluate(row => row.scrollLeft === 0 && row.scrollWidth <= row.clientWidth)).toBe(true);
+    await details.click();
+    await expect(note).toHaveCount(0);
+    const picker = await openAppearance(page, editor);
+    await waitForMotion(page);
+    await expect(picker.locator('.modal-surface')).toHaveCSS('background-color', /^rgb\(/);
+    const colors = picker.getByRole('button', { name: /^选择颜色 / });
+    await expect(colors).toHaveCount(12);
+    const hits = await Promise.all((await colors.all()).map(color => color.boundingBox()));
+    for (const hit of hits) {
+      expect(hit.width).toBeGreaterThanOrEqual(spacing.controlMin);
+      expect(hit.height).toBeGreaterThanOrEqual(spacing.controlMin);
+    }
+    expect(new Set(hits.map(hit => hit.y)).size).toBe(width === 320 ? 3 : 2);
+    await page.screenshot({ path: info.outputPath('appearance.png') });
+    await button(picker, '选择颜色 #6366f1').click();
+    await button(picker, '确定').click();
+    await expect(picker).toHaveCount(0);
+    await details.click();
+    await expect(identifier).toHaveValue('shopping');
+    await expect(note).toHaveValue('衣服、鞋子和日用品');
+    await details.click();
+    await save.click();
+    await expect(editor).toHaveCount(0);
+    expect(writes).toEqual([{ id: '104', dictValue: 'shopping', remark: '衣服、鞋子和日用品', color: '#6366f1' }]);
+    await button(page, '新增分类').click();
+    const create = page.getByRole('dialog', { name: '新增分类', exact: true });
+    await expect(button(create, '分类标识和备注')).toHaveAttribute('aria-expanded', 'false');
+    await expect(button(create, '删除')).toHaveCount(0);
+    await waitForMotion(page);
+    await page.screenshot({ path: info.outputPath('add.png') });
+    expect(await editedRow.evaluate(row => row.scrollLeft === 0 && row.scrollWidth <= row.clientWidth)).toBe(true);
+  });
+}
 
 for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`支出分类行内触控和编辑区 ${width} ${theme}`, async ({ page, apiMock }, info) => {
@@ -167,13 +328,16 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']
     await expect(editor.getByRole('switch', { name: '启用分类', exact: true })).toBeChecked();
     await waitForMotion(page);
     await page.screenshot({ path: info.outputPath('edit.png') });
-    for (const label of ['上移分类', '下移分类', '删除', '取消', '保存']) {
+    await expect(editor.getByText('排序', { exact: true })).toHaveCount(0);
+    await expect(editor.getByRole('button', { name: /^(上移|下移)分类$/ })).toHaveCount(0);
+    for (const label of ['删除', '取消', '保存']) {
       await expect(button(editor, label)).toBeInViewport({ ratio: 1 });
     }
     await button(editor, '删除').click();
     const confirm = editor.getByRole('dialog', { name: '删除', exact: true });
     await expect(confirm).toContainText('删除「购物」？无法撤销。');
     await expect(confirm).toBeInViewport({ ratio: 1 });
+    await waitForMotion(page);
     await page.screenshot({ path: info.outputPath('confirm.png') });
     await button(confirm, '取消').click();
     await expect(confirm).toHaveCount(0);

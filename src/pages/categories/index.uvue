@@ -4,12 +4,11 @@ import MobileSwitch from '../../components/MobileSwitch.uvue';
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import { isRequired } from '../../services/form-required.ts';
 import AppIcon from '../../components/AppIcon.uvue'
-import { computed, getCurrentInstance, nextTick, ref } from 'vue';
+import { computed, getCurrentInstance, nextTick, ref, watch } from 'vue';
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import PageSearch from '../../components/PageSearch.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
-import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import PageState from '../../components/PageState.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
@@ -17,13 +16,20 @@ import FormField from '../../components/FormField.uvue';
 import CategoryField from '../../components/CategoryField.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import CategoryIcon from '../../components/CategoryIcon.uvue';
+import CategoryColorPalette from '../../components/CategoryColorPalette.uvue';
+import CategoryEditorHeading from '../../components/CategoryEditorHeading.uvue';
+import CategorySwipeRow from '../../components/CategorySwipeRow.uvue';
+import { useCategoryRemoval } from '../../services/category-removal.ts';
+import { useRowMenuAnchor } from '../../services/row-action-menu.ts';
 import catalog from '../../services/icons/catalog.ts';
-import { isThemeDark, themeClass } from '../../services/theme.ts';
+import { categoryIconTint } from '../../services/icons/category-colors.ts';
+import { isThemeDark, themeClass, themePalette } from '../../services/theme.ts';
 import { fetchUser } from '../../services/api.ts';
 import { restoreSession, session } from '../../services/session.ts';
 import { createLatestTask } from '../../services/mobile-ui.ts';
 import { displayError } from '../../services/display-error.ts';
-import { siblingSort, orderCategories } from '../../services/admin/contract.ts';
+import { nextCategoryOrder } from '../../services/category-order.ts';
+import { orderCategories } from '../../services/admin/contract.ts';
 import spacing from '../../styles/spacing.json';
 import {
   listCategories,
@@ -31,7 +37,6 @@ import {
   changeCategory,
   deleteCategory,
   movePublicCategory,
-  sortCategories,
 } from './services/categories.ts';
 const modalMotion0 = ref<{ close: () => void } | null>(null);
 
@@ -54,16 +59,37 @@ const menuDeleteColor = computed(() => isThemeDark() ? '#ff707a' : '#b91c1c');
 const menuScrollTop = ref(0);
 const menuBottomSpace = ref(0);
 const instance = getCurrentInstance();
+function canSwipeDelete(row) {
+  return !admin.value && privateCategory(row) && !rowWriting(row.id) && !hasChildren(row);
+}
+const { revealedId, removal, reveal, dismissRemoval: clearRemoval, askRemoval } = useCategoryRemoval(canSwipeDelete, remove);
+const deleteAnchor = useRowMenuAnchor();
+function dismissRemoval() {
+  deleteAnchor.cancel();
+  clearRemoval();
+}
+// 微信重复挂载列表中的作用域插槽可能丢失按钮。菜单与侧滑共用页面上的确认框。
+function askMenuRemoval(row) {
+  if (expandedActions.value !== row.id || rowWriting(row.id) || removal.value) return;
+  deleteAnchor.measure('.category-menu-delete', anchor => {
+    if (expandedActions.value !== row.id || rowWriting(row.id) || removal.value) return;
+    removal.value = { item: row, anchor, confirm: () => remove(row) };
+  });
+}
+watch(search, dismissActions);
 let currentScrollTop = 0;
 function onCategoryScroll(event) {
   currentScrollTop = event.detail.scrollTop;
+  dismissRemoval();
 }
 function dismissActions() {
+  dismissRemoval();
   expandedActions.value = '';
   menuBottomSpace.value = 0;
 }
 async function toggleActions(id: string) {
   if (!loaded.value) return;
+  dismissRemoval();
   if (expandedActions.value === id) {
     dismissActions();
     return;
@@ -78,8 +104,8 @@ async function toggleActions(id: string) {
     .exec(async (rects) => {
       const menu = rects?.[0], space = rects?.[1];
       if (!menu || !space || expandedActions.value !== id) return;
-      // 补足列表末尾的空间，避免 Vapor 的容器裁切，并避开右下角新增按钮。
-      const bottomInset = spacing.controlMin + spacing.overlayBlock;
+      // 补足列表末尾的空间，避免 Vapor 容器裁切操作菜单。
+      const bottomInset = spacing.overlayBlock;
       const overflow = Math.ceil(menu.bottom + bottomInset - uni.getWindowInfo().windowHeight);
       const reserve = overflow > 0 ? bottomInset : spacing.detail;
       menuBottomSpace.value = Math.max(0, Math.ceil(menu.bottom - space.top + reserve));
@@ -102,6 +128,8 @@ const showColorValue = ref(false);
 const showIconValue = ref(false);
 const iconPickerOpen = ref(false);
 const iconSearch = ref('');
+// 保留搜索和关闭入口，长目录只滚动图标区。可用高度不足时由弹窗收缩。
+const iconPanelHeight = spacing.modal * 2 + spacing.controlMin + (spacing.controlMin + spacing.inline) * 7;
 const task = createLatestTask();
 let active = true;
 let visible = true;
@@ -226,14 +254,10 @@ function edit(row = null, parentId = '') {
         description: '',
         isTrackTime: 0,
         isEnabled: 1,
-        sortOrder:
-          Math.max(
-            -10,
-            ...rows.value
-              .filter((row) => (row.parentId || '') === parentId)
-              .map((row) => row.sortOrder || 0),
-          ) + 10,
       };
+  if (admin.value && !row) {
+    form.value.sortOrder = nextCategoryOrder(rows.value.filter(item => (item.parentId || '') === parentId));
+  }
   editorError.value = '';
   showDescription.value = false;
   showColorValue.value = false;
@@ -282,7 +306,11 @@ async function toggleVisibility(row) {
     delete pending[row.id];
   }
 }
+function removalMessage(row) {
+  return '删除「' + row.name + '」？已有记录或子分类时无法删除。';
+}
 async function remove(row) {
+  if (!admin.value && !privateCategory(row)) throw Error('预设分类不可删除');
   if (rowWriting(row.id)) throw Error('此分类正在保存，请稍后重试');
   const pending = deleting.value, token = session.token;
   pending[row.id] = true;
@@ -290,38 +318,14 @@ async function remove(row) {
     await deleteCategory(row, admin.value);
     if (!active || token !== session.token || pending !== deleting.value) return;
     rows.value = rows.value.filter(item => item.id !== row.id);
+    if (expandedActions.value === row.id) dismissActions();
     rowRevision++;
   } finally {
     delete pending[row.id];
   }
 }
-async function move(row, delta) {
-  if (sorting.value.length || loading.value || saving.value || rowWriting(row.id)) return;
-  if (admin.value) {
-    await movePublicSibling(row, delta);
-    return;
-  }
-  const sorted = siblingSort(rows.value, row, delta);
-  if (!sorted.length || sorted.some(item => rowWriting(item.id))) return;
-  const pending = sorted.map(item => item.id);
-  sorting.value = pending;
-  const token = session.token;
-  try {
-    await sortCategories(sorted);
-    if (active && token === session.token) {
-      rowRevision++;
-      if (visible) await load();
-    }
-  } catch (reason) {
-    if (active && token === session.token) {
-      error.value = reason.message || '排序失败';
-      await load();
-    }
-  } finally {
-    if (token === session.token) sorting.value = [];
-  }
-}
 async function movePublicSibling(row, delta) {
+  if (!admin.value || sorting.value.length || loading.value || saving.value || rowWriting(row.id)) return;
   const siblings = orderCategories(rows.value).filter((item) => item.parentId === row.parentId);
   const index = siblings.findIndex((item) => item.id === row.id);
   const target = siblings[index + delta];
@@ -363,16 +367,23 @@ function privateCategory(row) {
 }
 </script>
 <template>
-  <view class="category-page" @click="dismissPageControls">
-    <PageSearch v-model="search" v-model:open="searchOpen" title="时迹分类" label="搜索分类" back
-      @update:open="dismissActions"
-      @back="uni.navigateBack()" />
+  <view class="category-page" @click="dismissPageControls" @keydown.esc="dismissRemoval">
     <MobilePage :refreshing="refreshing" :scroll-top="menuScrollTop" @refresh="load(true)" @scroll="onCategoryScroll">
+      <template #header>
+        <PageSearch v-model="search" v-model:open="searchOpen" title="时迹分类" label="搜索分类" back
+          :actions-min-width="spacing.controlMin" :content-min-width="spacing.controlMin * 2"
+          @update:open="dismissActions" @back="uni.navigateBack()">
+          <template #trailing-actions>
+            <MobileButton navigation prevent-repeat label="新增" icon="lucide:plus" variant="ghost"
+              :icon-color="themePalette().accentColor" :disabled="!loaded" @click="edit()" />
+          </template>
+        </PageSearch>
+      </template>
       <PageState :has-content="loaded" :loading="loading" :error="error" :empty="!shown.length" :empty-text="searchQuery ? '未找到匹配分类' : '暂无分类'" @retry="load()">
         <template #loading>
           <view class="category-loading" role="status" aria-label="正在加载分类" aria-live="polite">
             <view v-for="skeletonRowIndex in 5" :key="skeletonRowIndex" class="category-card category-card-skeleton" :class="themeClass('category-card')" aria-hidden="true">
-              <view class="category-placeholder category-placeholder-icon" :class="themeClass('category-placeholder')" />
+              <view class="category-placeholder category-art" :class="themeClass('category-placeholder')" />
               <view class="category-summary"><view class="category-placeholder category-placeholder-name" :class="themeClass('category-placeholder')" /></view>
               <view class="category-actions"><view v-for="skeletonActionIndex in 2" :key="skeletonActionIndex" class="category-placeholder-action"><view class="category-placeholder category-placeholder-icon" :class="themeClass('category-placeholder')" /></view></view>
             </view>
@@ -381,130 +392,132 @@ function privateCategory(row) {
         <view v-if="searchQuery && !shown.length && !loading && !error" class="category-search-empty">
           <MobileButton label="清空搜索" variant="quiet" @click="search = ''" />
         </view>
-        <view
-          v-for="row in shown"
-          :key="row.id"
-          class="category-card"
-          :class="themeClass('category-card')"
-        >
-          <button
-            hover-class="none"
-            role="button"
-            class="category-heading"
-            :aria-label="'编辑分类：' + row.name"
-            :aria-disabled="rowWriting(row.id)"
-            :tabindex="rowWriting(row.id) ? -1 : 0"
-            @click="edit(row)"
-            @keydown.enter.prevent="edit(row)"
-            @keydown.space.prevent="edit(row)"
-          >
-            <CategoryIcon optional :icon="row.icon" :color="row.color" />
-            <AppIcon v-if="row.parentId" name="lucide:corner-down-right" :size="16" />
-            <view class="category-summary">
-              <text class="category-name" :class="themeClass('category-name')">{{ row.name }}</text>
-              <view v-if="row.isTrackTime === 1 || row.isEnabled === 0" class="category-summary-meta">
-                <text v-if="row.isTrackTime === 1" class="category-meta" :class="themeClass('category-meta')">参与统计</text>
-                <text v-if="row.isEnabled === 0" class="category-meta" :class="themeClass('category-meta')">已隐藏</text>
-              </view>
-            </view>
-          </button>
-          <view class="category-actions ui-row">
-            <MobileButton
-              v-if="hasChildren(row)"
-              :label="collapsed.includes(row.id) ? '展开子分类' : '收起子分类'"
-              :icon="collapsed.includes(row.id) ? 'ant-design:right-outlined' : 'ant-design:down-outlined'"
-              variant="ghost"
-              @click="toggle(row)"
-            />
-            <view class="category-menu-anchor" @click.stop @keydown.esc="dismissActions">
-              <MobileButton
-                label="更多分类操作"
-                icon="ant-design:more-outlined"
-                variant="ghost"
-                :aria-expanded="expandedActions === row.id"
-                tabindex="0"
-                @click="toggleActions(row.id)"
-                @keydown.enter.prevent="toggleActions(row.id)"
-                @keydown.space.prevent="toggleActions(row.id)"
-              />
-              <view v-if="expandedActions === row.id" class="category-menu" :class="themeClass('category-menu')" role="group" :aria-label="row.name + '的分类操作'">
-                <button
-                  v-if="!row.parentId"
-                  hover-class="none"
-                  role="button"
-                  class="category-menu-item"
-                  aria-label="新增子分类"
-                  tabindex="0"
-                  @click="edit(null, row.id)"
-                  @keydown.enter.prevent="edit(null, row.id)"
-                  @keydown.space.prevent="edit(null, row.id)"
-                >
-                  <AppIcon name="ant-design:plus-outlined" :size="16" />
-                  <text class="category-menu-label" :class="themeClass('category-menu-label')">新增子分类</text>
-                </button>
-                <button
-                  hover-class="none"
-                  role="button"
-                  class="category-menu-item"
-                  :aria-label="row.isEnabled === 0 ? '恢复分类' : '隐藏分类'"
-                  :aria-disabled="rowWriting(row.id)"
-                  :tabindex="rowWriting(row.id) ? -1 : 0"
-                  @click="toggleVisibility(row)"
-                  @keydown.enter.prevent="toggleVisibility(row)"
-                  @keydown.space.prevent="toggleVisibility(row)"
-                >
-                  <AppIcon :name="row.isEnabled === 0 ? 'ant-design:eye-outlined' : 'ant-design:eye-invisible-outlined'" :size="16" />
-                  <text class="category-menu-label" :class="themeClass('category-menu-label')">{{ row.isEnabled === 0 ? '恢复' : '隐藏' }}</text>
-                </button>
-                <view v-if="admin || privateCategory(row)" class="category-menu-delete" :class="themeClass('category-menu-delete')">
-                  <ConfirmAction
-                    label="删除分类"
-                    message="确定删除分类？已有记录或子分类时无法删除。"
-                    :trigger-disabled="rowWriting(row.id)"
-                    :action="() => remove(row)"
+        <view v-for="row in shown" :key="row.id" class="category-card" :class="themeClass('category-card')">
+          <CategorySwipeRow :name="row.name" :enabled="canSwipeDelete(row)" :revealed="revealedId === row.id"
+            :menu-open="expandedActions === row.id" @reveal="dismissActions(); reveal($event ? row.id : '')"
+            @remove="askRemoval(row, $event)">
+            <view class="category-card-content">
+              <button
+                hover-class="none"
+                role="button"
+                class="category-heading"
+                :aria-label="'编辑分类：' + row.name"
+                :aria-disabled="rowWriting(row.id)"
+                :tabindex="rowWriting(row.id) ? -1 : 0"
+                @click="edit(row)"
+                @keydown.enter.prevent="edit(row)"
+                @keydown.space.prevent="edit(row)"
+              >
+                <view class="category-art" :style="{ backgroundColor: categoryIconTint(row.color, isThemeDark(), themePalette().backgroundColor) }">
+                  <CategoryIcon :icon="row.icon" :color="row.color" :size="22" />
+                </view>
+                <AppIcon v-if="row.parentId" name="lucide:corner-down-right" :size="16" />
+                <view class="category-summary">
+                  <text class="category-name" :class="themeClass('category-name')">{{ row.name }}</text>
+                  <view v-if="row.isTrackTime === 1 || row.isEnabled === 0" class="category-summary-meta">
+                    <text v-if="row.isTrackTime === 1" class="category-meta" :class="themeClass('category-meta')">参与统计</text>
+                    <text v-if="row.isEnabled === 0" class="category-meta" :class="themeClass('category-meta')">已隐藏</text>
+                  </view>
+                </view>
+              </button>
+              <view class="category-actions ui-row">
+                <MobileButton
+                  v-if="hasChildren(row)"
+                  :label="collapsed.includes(row.id) ? '展开子分类' : '收起子分类'"
+                  :icon="collapsed.includes(row.id) ? 'ant-design:right-outlined' : 'ant-design:down-outlined'"
+                  variant="ghost"
+                  @click="toggle(row)"
+                />
+                <view class="category-menu-anchor" @keydown.esc="dismissActions">
+                  <!-- 在触发按钮本身截住 tap，避免展开后同一次点击落到新挂载的操作项。 -->
+                  <button
+                    class="category-more" hover-class="none" role="button" aria-label="更多分类操作"
+                    :loading="!!deleting[row.id]" :disabled="!!deleting[row.id]" :aria-busy="!!deleting[row.id]"
+                    :aria-expanded="expandedActions === row.id" :tabindex="deleting[row.id] ? -1 : 0"
+                    @click.stop="toggleActions(row.id)"
+                    @keydown.enter.prevent="toggleActions(row.id)"
+                    @keydown.space.prevent="toggleActions(row.id)"
                   >
-                    <template #default="{ open, busy }">
+                    <AppIcon v-if="!deleting[row.id]" name="ant-design:more-outlined" />
+                  </button>
+                  <view v-if="expandedActions === row.id" class="category-menu" :class="themeClass('category-menu')" role="group" :aria-label="row.name + '的分类操作'" @click.stop>
+                    <button
+                      v-if="!row.parentId"
+                      hover-class="none"
+                      role="button"
+                      class="category-menu-item"
+                      aria-label="新增子分类"
+                      tabindex="0"
+                      @click="edit(null, row.id)"
+                      @keydown.enter.prevent="edit(null, row.id)"
+                      @keydown.space.prevent="edit(null, row.id)"
+                    >
+                      <AppIcon name="ant-design:plus-outlined" :size="16" />
+                      <text class="category-menu-label" :class="themeClass('category-menu-label')">新增子分类</text>
+                    </button>
+                    <button
+                      hover-class="none"
+                      role="button"
+                      class="category-menu-item"
+                      :aria-label="row.isEnabled === 0 ? '恢复分类' : '隐藏分类'"
+                      :aria-disabled="rowWriting(row.id)"
+                      :tabindex="rowWriting(row.id) ? -1 : 0"
+                      @click="toggleVisibility(row)"
+                      @keydown.enter.prevent="toggleVisibility(row)"
+                      @keydown.space.prevent="toggleVisibility(row)"
+                    >
+                      <AppIcon :name="row.isEnabled === 0 ? 'ant-design:eye-outlined' : 'ant-design:eye-invisible-outlined'" :size="16" />
+                      <text class="category-menu-label" :class="themeClass('category-menu-label')">{{ row.isEnabled === 0 ? '恢复' : '隐藏' }}</text>
+                    </button>
+                    <view v-if="admin || privateCategory(row)" class="category-menu-delete" :class="themeClass('category-menu-delete')">
                       <button
                         hover-class="none"
                         role="button"
                         class="category-menu-item"
                         aria-label="删除分类"
-                        :aria-busy="busy"
-                        :loading="busy"
-                        :aria-disabled="busy || rowWriting(row.id)"
-                        :tabindex="busy || rowWriting(row.id) ? -1 : 0"
-                        @click="open"
-                        @keydown.enter.prevent="open"
-                        @keydown.space.prevent="open"
+                        :aria-busy="!!deleting[row.id]"
+                        :loading="!!deleting[row.id]"
+                        :aria-disabled="rowWriting(row.id)"
+                        :tabindex="rowWriting(row.id) ? -1 : 0"
+                        @click="askMenuRemoval(row)"
+                        @keydown.enter.prevent="askMenuRemoval(row)"
+                        @keydown.space.prevent="askMenuRemoval(row)"
                       >
-                        <AppIcon v-if="!busy" name="ant-design:delete-outlined" :size="16" :color="menuDeleteColor" />
+                        <AppIcon v-if="!deleting[row.id]" name="ant-design:delete-outlined" :size="16" :color="menuDeleteColor" />
                         <text class="category-menu-label" :style="{ color: menuDeleteColor }">删除</text>
                       </button>
-                    </template>
-                  </ConfirmAction>
+                    </view>
+                  </view>
                 </view>
               </view>
             </view>
-          </view>
+          </CategorySwipeRow>
         </view>
         <view class="category-menu-space" :style="{ height: menuBottomSpace + 'px' }" aria-hidden="true" />
       </PageState>
-      <template #fixed
-        ><FloatingActionButton :disabled="!loaded" @click="edit()"
-      /></template>
+      <template #fixed>
+        <ConfirmAction v-if="removal" :key="removal.item.id" :anchor="removal.anchor"
+          :label="expandedActions === removal.item.id ? '删除分类' : '删除' + removal.item.name"
+          :message="removalMessage(removal.item)" :action="removal.confirm" @close="dismissRemoval" />
+      </template>
     </MobilePage>
     <ModalMotion><AdaptiveModal ref="modalMotion0"
       v-if="opened"
-      label="编辑分类"
+      label="编辑分类" dense plain blur-backdrop :max-width="440"
       :busy="saving"
       :content-key="editorError + showDescription + showColorValue + showIconValue"
       @close="opened = false"
     >
       <view class="category-editor">
-        <view class="category-preview" :class="themeClass('category-preview')">
-          <CategoryIcon optional :icon="form.icon" :color="form.color" :size="28" />
-          <text class="category-preview-name" :class="themeClass('category-preview-name')">{{ form.name || '新分类' }}</text>
-        </view>
+        <CategoryEditorHeading :title="form.name || '新分类'" :icon="form.icon" :color="form.color"
+          :caption="form.icon ? '更换图标' : '选择图标'" pick-icon :disabled="saving" @pick="openIconPicker">
+          <view class="category-actions">
+            <MobileButton label="自定义图标" icon="aio:edit-square" variant="ghost" :aria-expanded="showIconValue"
+              :disabled="saving" @click="showIconValue = !showIconValue" />
+            <MobileButton v-if="form.icon" label="清除图标" icon="ant-design:clear-outlined" variant="ghost" :disabled="saving" @click="form.icon = ''" />
+          </view>
+        </CategoryEditorHeading>
+        <FormField v-if="showIconValue" label="图标名称" v-model="form.icon" placeholder="如 lucide:book-open" :disabled="saving" />
         <FormField :required="isRequired('category', 'name')" label="分类名称" display-label="名称" v-model="form.name" :disabled="saving" />
         <CategoryField
           label="上级分类"
@@ -522,27 +535,9 @@ function privateCategory(row) {
               <AppIcon name="aio:edit-square" />
             </button>
           </template>
-          <view class="category-palette">
-            <button hover-class="none" role="button" v-for="color in colorPresets" :key="color" class="category-color-option" :class="[{ 'category-color-selected': form.color?.toLowerCase() === color }, themeClass('category-color-option')]" :aria-label="'选择颜色 ' + color" :aria-pressed="form.color?.toLowerCase() === color" :disabled="saving" @click="form.color = color">
-              <view class="category-color-swatch" :style="{ backgroundColor: color }">
-                <AppIcon v-if="form.color?.toLowerCase() === color" name="ant-design:check-outlined" color="#ffffff" :size="16" />
-              </view>
-            </button>
-          </view>
+          <CategoryColorPalette v-model="form.color" :colors="colorPresets" :columns="5" :disabled="saving" />
         </FormField>
         <FormField v-if="showColorValue" label="自定义颜色值" v-model="form.color" placeholder="#1890ff" :disabled="saving" />
-        <FormField label="图标">
-          <view class="category-icon-control" :class="themeClass('category-icon-control')">
-            <button hover-class="none" role="button" class="category-icon-trigger" :disabled="saving" aria-label="选择分类图标" @click="openIconPicker">
-              <CategoryIcon optional :icon="form.icon" :color="form.color" />
-              <text class="category-control-text" :class="themeClass('category-control-text')">{{ form.icon ? '更换图标' : '选择图标' }}</text>
-              <AppIcon name="ant-design:right-outlined" :size="14" />
-            </button>
-            <MobileButton label="自定义图标" icon="aio:edit-square" variant="quiet" :disabled="saving" @click="showIconValue = !showIconValue" />
-            <MobileButton v-if="form.icon" label="清除图标" icon="ant-design:close-outlined" variant="quiet" :disabled="saving" @click="form.icon = ''" />
-          </view>
-        </FormField>
-        <FormField v-if="showIconValue" label="图标名称" v-model="form.icon" placeholder="如 lucide:book-open" :disabled="saving" />
         <view class="category-toggles">
           <view class="category-toggle">
             <text class="category-toggle-label" :class="themeClass('category-toggle-label')">显示时长统计卡</text>
@@ -563,27 +558,32 @@ function privateCategory(row) {
         <text v-if="editorError" class="category-error ui-mb-section ui-type-body" role="alert">{{ editorError }}</text>
       </view>
       <template #footer><FormActions>
-        <template v-if="original" #secondary>
-          <MobileButton label="上移分类" icon="ant-design:arrow-up-outlined" variant="quiet" :disabled="!!sorting.length || saving" @click="move(original, -1)" />
-          <MobileButton label="下移分类" icon="ant-design:arrow-down-outlined" variant="quiet" :disabled="!!sorting.length || saving" @click="move(original, 1)" />
+        <template v-if="admin && original" #secondary>
+          <MobileButton label="上移分类" icon="ant-design:arrow-up-outlined" variant="quiet" :disabled="!!sorting.length || saving" @click="movePublicSibling(original, -1)" />
+          <MobileButton label="下移分类" icon="ant-design:arrow-down-outlined" variant="quiet" :disabled="!!sorting.length || saving" @click="movePublicSibling(original, 1)" />
         </template>
         <MobileButton label="取消" variant="quiet" :disabled="saving" @click="modalMotion0?.close()" />
         <MobileButton prevent-repeat label="保存" :interaction-locked="original && rowWriting(original.id)" :loading="saving" @click="save" />
       </FormActions></template>
     </AdaptiveModal></ModalMotion>
-    <ModalMotion><AdaptiveModal v-if="opened && iconPickerOpen" label="选择分类图标" show-close :max-width="520" :content-key="iconSearch" @close="iconPickerOpen = false">
-      <FormField label="搜索图标" :model-value="iconSearch" placeholder="输入图标名称，如 book" @update:model-value="(value) => (iconSearch = value)" />
-      <view class="category-icon-grid">
-        <button hover-class="none" role="button" v-for="icon in filteredIcons" :key="icon" class="category-icon-option" :class="[{ 'category-icon-selected': form.icon === icon }, themeClass('category-icon-option')]" :aria-label="'选择图标 ' + icon" :aria-pressed="form.icon === icon" @click="selectIcon(icon)">
-          <CategoryIcon :icon="icon" :color="form.color" :size="24" />
-        </button>
+    <ModalMotion><AdaptiveModal v-if="opened && iconPickerOpen" label="选择分类图标" fill plain :max-width="440" :fill-max-height="iconPanelHeight" @close="iconPickerOpen = false">
+      <view class="ui-row ui-mb-sm">
+        <FormField label="搜索图标" hide-label compact stretch v-model="iconSearch" placeholder="搜索图标，如 book" />
+        <MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" @click="iconPickerOpen = false" />
       </view>
-      <text v-if="!filteredIcons.length" class="category-empty" :class="themeClass('category-description-summary')">没有匹配的图标，可返回输入自定义图标名称</text>
+      <scroll-view :key="iconSearch" class="category-icon-scroll" scroll-y enhanced :show-scrollbar="false">
+        <view class="category-icon-grid">
+          <button hover-class="none" role="button" v-for="icon in filteredIcons" :key="icon" class="category-icon-option" :class="[{ 'category-icon-selected': form.icon === icon }, themeClass('category-icon-option')]" :aria-label="'选择图标 ' + icon" :aria-pressed="form.icon === icon" @click="selectIcon(icon)">
+            <CategoryIcon :icon="icon" :color="form.icon === icon ? form.color : themePalette().navigationIconColor" :size="24" />
+          </button>
+        </view>
+        <text v-if="!filteredIcons.length" class="category-empty" :class="themeClass('category-description-summary')">没有匹配的图标，可返回输入自定义图标名称</text>
+      </scroll-view>
     </AdaptiveModal></ModalMotion>
   </view>
 </template>
 <style scoped lang="scss">
-@use '../../styles/form-control' as form-control;
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
@@ -598,21 +598,26 @@ function privateCategory(row) {
   min-height: 0;
 }
 .category-card {
-  background-color: #ffffff;
-  color: #27272a;
-  border-radius: 12px;
+  background-color: $theme-surface-light;
+  border-radius: 14px;
   padding: $space-inline $space-card;
   margin-bottom: $space-inline;
-  display: flex;
+  overflow: visible;
+}
+.category-card-dark { background-color: $theme-surface-dark; }
+.category-card-content, .category-card-skeleton {
   flex-direction: row;
   align-items: center;
   gap: $space-inline;
-
   overflow: visible;
 }
-.category-card-dark {
-  background-color: #1c1e22;
-  color: #eeeeef;
+.category-art {
+  width: $space-controlMin;
+  height: $space-controlMin;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
 }
 .category-heading {
   display: flex;
@@ -660,6 +665,18 @@ function privateCategory(row) {
 .category-placeholder-name { width: 72%; height: 16px; }
 .category-placeholder-action { width: $space-controlMin; align-items: center; justify-content: center; }
 .category-menu-anchor { position: relative; overflow: visible; }
+.category-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: $space-controlMin;
+  height: $space-controlMin;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  @include button-background(transparent);
+  @include borderless-button;
+}
 .category-menu {
   position: absolute;
   top: $space-controlMin + $space-detail;
@@ -704,27 +721,6 @@ function privateCategory(row) {
 
 }
 .category-editor { min-width: 0; }
-.category-preview {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: $space-inline;
-  padding: $space-card;
-  margin-bottom: $space-form;
-  border-radius: 12px;
-  background-color: #f2f4f7;
-}
-.category-preview-dark { background-color: #272a30; }
-.category-preview-name {
-  @include type-style('title');
-  color: #27272a;
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.category-preview-name-dark { color: #eeeeef; }
 .category-inline-action {
   display: flex;
   flex-direction: row;
@@ -741,40 +737,19 @@ function privateCategory(row) {
 }
 .category-inline-action-dark { color: #a0a6b1; }
 .category-current-color { width: 16px; height: 16px; border-radius: 50%; }
-.category-palette { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-detail; }
-.category-color-option {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: $space-controlMin;
-  height: $space-controlMin;
-  min-width: $space-controlMin;
-  margin: 0;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: 50%;
-  @include button-background(transparent);
-}
-.category-color-option-dark { @include button-background(transparent); }
-.category-color-selected { border-color: #8995a6; }
-.category-color-swatch { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
-.category-icon-control { display: flex; flex-direction: row; align-items: center; @include form-control.surface; padding-right: $space-detail; }
-.category-icon-control-dark { @include form-control.dark; }
-.category-icon-trigger { display: flex; flex-direction: row; align-items: center; gap: $space-inline; flex: 1; min-width: 0; min-height: $space-controlMin; margin: 0; padding: 0 $space-card; border: 0; @include button-background(transparent); }
-.category-control-text { @include type-style('body'); color: #27272a; flex: 1; text-align: left; }
-.category-control-text-dark { color: #dce0e7; }
-.category-toggles { display: flex; flex-direction: column; margin-bottom: $space-form; }
+.category-toggles { flex-direction: column; }
 .category-toggle { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: $space-inline; min-height: $space-controlMin; }
-.category-toggle-label { @include type-style('label'); color: #707784; }
-.category-toggle-label-dark { color: #a0a6b1; }
+.category-toggle-label { @include type-style('body'); color: $theme-navigation-light; }
+.category-toggle-label-dark { color: $theme-navigation-dark; }
 .category-description-toggle { display: flex; flex-direction: row; align-items: center; gap: $space-inline; min-height: $space-controlMin; margin: 0 0 $space-detail; padding: 0; border: 0; @include button-background(transparent); }
 .category-description-summary { @include type-style('caption'); color: #808692; flex: 1; text-align: right; }
 .category-description-summary-dark { color: #a0a6b1; }
+.category-icon-scroll { flex: 1; min-height: 0; height: 0; }
 .category-icon-grid { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-inline; }
-.category-icon-option { display: flex; align-items: center; justify-content: center; width: $space-controlMin; height: $space-controlMin; margin: 0; padding: 0; border: 1px solid transparent; border-radius: 10px; background-color: #f2f4f7; }
+.category-icon-option { display: flex; align-items: center; justify-content: center; min-width: $space-controlMin; width: calc((100% - #{$space-inline} * 5) / 6); height: $space-controlMin; margin: 0; padding: 0; border: 1px solid transparent; border-radius: 10px; background-color: #f2f4f7; }
 .category-icon-option-dark { background-color: #272a30; }
 .category-icon-selected { border-color: #427bea; }
 .category-empty { @include type-style('body'); padding: $space-card 0; }
-.category-inline-action, .category-color-option, .category-icon-trigger, .category-description-toggle, .category-icon-option { @include borderless-button; }
+.category-inline-action, .category-description-toggle, .category-icon-option { @include borderless-button; }
 
 </style>

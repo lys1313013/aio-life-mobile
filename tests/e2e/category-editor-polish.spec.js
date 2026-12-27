@@ -43,7 +43,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(dialog.locator('.category-preview-name')).toHaveText(original.name);
     await expect(dialog.getByRole('button', { name: '分类描述', exact: true })).toHaveAttribute('aria-expanded', 'false');
     await expect(dialog.locator('textarea')).toHaveCount(0);
-    await expect(dialog.getByRole('button', { name: '上移分类', exact: true })).toBeVisible();
+    await expect(dialog.getByText('排序', { exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: /^(上移|下移)分类$/ })).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: '保存', exact: true })).toBeInViewport();
     await expect(dialog).toHaveCSS('transform', 'none');
     const stats = dialog.getByRole('switch', { name: '显示时长统计卡', exact: true });
