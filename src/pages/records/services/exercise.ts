@@ -1,5 +1,5 @@
 import { request } from '../../../services/api.ts'
-import type { ExerciseType as ExerciseDictItem } from '../../../services/exercise-types.ts'
+export type { ExerciseType } from '../../../services/exercise-types.ts'
 import type { ModalAnchor } from '../../../services/modal-motion.ts'
 import { recordId } from '../../../services/records/contracts.ts'
 export interface ExerciseStatisticsPoint {
@@ -19,13 +19,6 @@ export interface ExercisePage {
   items: ExerciseRecord[]
   total?: number | null
 }
-export interface ExerciseType {
-  id: string
-  dictLabel?: string
-  label?: string
-  icon?: string
-  color?: string
-}
 export interface ExerciseCalendarDay {
   date: string
   label: string
@@ -33,12 +26,6 @@ export interface ExerciseCalendarDay {
   anchor?: ModalAnchor
 }
 const exercisePageSize = 20
-// 历史记录保留停用类型的关联，按用户实际配置读取完整字典。
-export function fetchExerciseTypePage(page: number) {
-  return request<{ items: ExerciseDictItem[]; total: number | null }>('/userDictData/query', 'GET', {
-    dictType: 'exercise_type', page, pageSize: 200,
-  })
-}
 export function fetchExercisePage(page = 1, exerciseTypeId = '', startDate = '', endDate = '') {
   return request<ExercisePage>('/exerciseRecord/query', 'GET', { page, pageSize: exercisePageSize, exerciseTypeId, startDate, endDate })
 }
@@ -60,7 +47,7 @@ export function fetchCategoryPage(page = 1, dictType = 'exercise_type', isEnable
 /** 编辑个人分类时只覆盖实际改动，避免把基础值固化到个人配置。 */
 export function categoryChanges(original, form) {
   const patch: Record<string, unknown> = { id: original.id }
-  for (const key of ['dictLabel', 'dictValue', 'color', 'icon', 'sortOrder', 'isEnabled', 'remark', 'extraData']) {
+  for (const key of ['dictLabel', 'dictValue', 'color', 'icon', 'isEnabled', 'remark', 'extraData']) {
     if (!(key in form)) continue
     let value = form[key]
     if (['dictValue', 'color', 'icon', 'remark'].includes(key)) {

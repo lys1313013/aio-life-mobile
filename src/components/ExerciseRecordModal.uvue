@@ -9,7 +9,7 @@ import FormField from './FormField.uvue'
 import LoadingIndicator from './LoadingIndicator.uvue'
 import MobileButton from './MobileButton.uvue'
 import ModalMotion from './ModalMotion.uvue'
-import { enabledExerciseTypes, type ExerciseType } from '../services/exercise-types.ts'
+import type { ExerciseType } from '../services/exercise-types.ts'
 import { isRequired } from '../services/form-required.ts'
 import { isDark } from '../services/theme.ts'
 
@@ -27,7 +27,6 @@ const modal = ref<{ close: () => void } | null>(null)
 const choosing = ref(false)
 const required = isRequired('exercise', 'exerciseTypeId')
 const selected = computed(() => props.types.find(item => item.id === props.form.exerciseTypeId))
-const options = computed(() => enabledExerciseTypes(props.types))
 function selectType(id: string) {
   if (props.saving) return
   props.form.exerciseTypeId = id
@@ -48,7 +47,7 @@ function selectType(id: string) {
         <LoadingIndicator v-if="loading" compact label="正在加载运动类型" />
         <template v-else>
           <CategoryIcon v-if="selected?.icon" optional :icon="selected.icon" :color="selected?.color || '#1890ff'" :size="24" />
-          <text class="exercise-type-value" :class="{ 'exercise-type-text-dark': isDark }">{{ selected?.dictLabel || form.exerciseTypeId || '请选择' }}</text>
+          <text class="exercise-type-value" :class="{ 'exercise-type-text-dark': isDark }">{{ selected?.path || selected?.dictLabel || (form.exerciseTypeId ? '已选运动' : '请选择') }}</text>
           <AppIcon name="ant-design:down-outlined" :size="12" />
         </template>
       </button>
@@ -69,7 +68,7 @@ function selectType(id: string) {
     </FormActions>
   </AdaptiveModal>
   <ModalMotion>
-    <DictTypePicker v-if="choosing" label="运动" :types="options" :selected-id="form.exerciseTypeId"
+    <DictTypePicker v-if="choosing" label="运动" grouped :types="types" :selected-id="form.exerciseTypeId"
       @select="selectType" @close="choosing = false" />
   </ModalMotion>
   <!-- #ifdef WEB -->

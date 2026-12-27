@@ -41,11 +41,10 @@ import ExerciseRecordRow from './components/ExerciseRecordRow.uvue';
 import LoadMore from '../../components/LoadMore.uvue';
 import { isDark, themeClass } from '../../services/theme.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
-import { enabledExerciseTypes, type ExerciseType } from '../../services/exercise-types.ts';
+import { defaultExerciseTypeId, getExerciseTypes, type ExerciseType } from '../../services/exercise-types.ts';
 import { todayDate } from '../../services/dashboard.ts';
 import {
   fetchExercisePage,
-  fetchExerciseTypePage,
   fetchExerciseStatistics,
   saveExercise,
   deleteExercises,
@@ -67,7 +66,6 @@ const rows = ref<ExerciseStatisticsPoint[]>([]),
   saved = ref(false),
   selected = ref<string[]>([]);
 const filtersOpen = ref(false);
-const enabledTypes = computed(() => enabledExerciseTypes(types.value));
 const defaultFilters = { type: '', start: '', end: '' };
 const filterDraft = ref({ ...defaultFilters });
 const hasFilters = computed(() => typeFilter.value !== defaultFilters.type || !!startDate.value || !!endDate.value);
@@ -112,9 +110,7 @@ const calendarDay = ref<ExerciseCalendarDay | null>(null);
 let generation = 0,
   autoCreate = false;
 let statisticsRevision = 0;
-let pendingTypes: { items: ExerciseType[]; page: number } | null = null;
 const scope = createRecordScope((clear) => {
-  pendingTypes = null;
   calendarActive.value = false;
   chartPickerOpen.value = false;
   calendarDay.value = null;
@@ -178,12 +174,12 @@ const selectionLabel = computed(() => {
   return '已选 ' + (items.length === ids.size ? exerciseTotals(items).label : ids.size + ' 条');
 });
 watch([typeFilter, startDate, endDate], () => {
-  if (typeFilter.value) chartType.value = typeFilter.value;
+  chartType.value = selectedLeaf.value ? typeFilter.value : '';
   calendarDay.value = null;
   detailGroup.value = null;
   selected.value = [];
   swipedId.value = '';
-  load();
+  load(false);
 });
 function filters() {
   return [typeFilter.value, startDate.value, endDate.value] as const;
@@ -215,12 +211,12 @@ const quantity = computed(() =>
   filtered.value.reduce((sum, item) => sum + Number(item.exerciseCount || 0), 0),
 );
 const monthly = computed(() => exerciseMonthlyChart(filtered.value, types.value, isDark.value));
+const selectedLeaf = computed(() => !!exerciseType(typeFilter.value)?.parentId);
 const visibleTypes = computed(() => {
-  const all = [...enabledTypes.value];
-  for (const item of filtered.value)
-    if (!all.some((type) => type.id === item.exerciseTypeId))
-      all.push(exerciseType(item.exerciseTypeId) || { id: item.exerciseTypeId, dictLabel: item.exerciseTypeId });
-  return all;
+  const id = typeFilter.value;
+  if (!id) return types.value;
+  const parentId = exerciseType(id)?.parentId;
+  return types.value.filter(item => item.id === id || item.id === parentId || item.parentId === id);
 });
 const distribution = computed(() => exerciseDistributionChart(filtered.value, types.value, isDark.value));
 // 每日运动量只统计单个类型，默认最近使用的类型，避免混合不同运动的计量单位。
@@ -257,7 +253,9 @@ async function loadStatistics(current = generation) {
     if (recordsGeneration === current) recordSummary.value = result;
     statisticsFilterKey.value = filterKey;
     statisticsReady.value = true;
-    if (!chartType.value) chartType.value = result[0]?.exerciseTypeId || enabledTypes.value[0]?.id || '';
+    if (!chartType.value || !result.some(row => row.exerciseTypeId === chartType.value)) {
+      chartType.value = result[0]?.exerciseTypeId || visibleTypes.value.find(row => row.parentId)?.id || '';
+    }
   } catch (e) {
     if (e.name !== 'PageInactiveError' && current === generation && revision === statisticsRevision) statisticsError.value = e.message;
   } finally {
@@ -269,7 +267,7 @@ async function refresh() {
   refreshing.value = true;
   try { await load(); } finally { refreshing.value = false; }
 }
-async function load(resumeTypes = false) {
+async function load(reloadTypes = true) {
   const current = ++generation;
   loading.value = true;
   statisticsLoading.value = false;
@@ -278,19 +276,10 @@ async function load(resumeTypes = false) {
   moreError.value = '';
   error.value = '';
   try {
-    // 只在全部页到齐后替换展示字典，失败时保留已取页供手动重试。
-    let next = resumeTypes && pendingTypes ? pendingTypes : { items: [] as ExerciseType[], page: 1 };
-    while (true) {
-      pendingTypes = next;
-      const result = await scope.wait(fetchExerciseTypePage(next.page));
+    if (reloadTypes || !types.value.length) {
+      const directory = await scope.wait(getExerciseTypes());
       if (current !== generation) return;
-      const merged = mergePageResult(next.items, result);
-      if (!merged.hasMore) {
-        types.value = merged.items;
-        pendingTypes = null;
-        break;
-      }
-      next = { items: merged.items, page: next.page + 1 };
+      types.value = directory;
     }
     if (startDate.value && endDate.value && startDate.value > endDate.value) {
       error.value = '开始日期不能晚于结束日期';
@@ -310,7 +299,7 @@ async function load(resumeTypes = false) {
         page.value = 1;
         hasMoreRows.value = merged.hasMore;
         loading.value = false;
-        if (!chartType.value) chartType.value = result.items[0]?.exerciseTypeId || enabledTypes.value[0]?.id || '';
+        if (!chartType.value) chartType.value = result.items[0]?.exerciseTypeId || '';
         if (autoCreate) { autoCreate = false; open(); }
       })(),
     ]);
@@ -332,10 +321,7 @@ function open(item: ExerciseRecord | null = null) {
   form.value = item
     ? { ...item, exerciseCount: String(item.exerciseCount ?? '') }
     : {
-        exerciseTypeId:
-          enabledTypes.value.find(type => type.id === typeFilter.value)?.id ||
-          enabledTypes.value[0]?.id ||
-          '',
+        exerciseTypeId: defaultExerciseTypeId(types.value, typeFilter.value),
         exerciseDate: todayDate(),
         exerciseCount: '',
         description: '',
@@ -418,23 +404,23 @@ function toggleSelection() {
     <view class="exercise-page ui-page-body" :class="{ 'exercise-page-dark': isDark }">
       <FilterSheet :open="filtersOpen" :error="filterError" @close="filtersOpen = false"
         @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
-        <CategoryField label="运动类型" display-label="类型" v-model="filterDraft.type" empty-label="全部类型" :options="enabledTypes" />
+        <CategoryField label="运动类型" display-label="类型" v-model="filterDraft.type" empty-label="全部类型" grouped :options="types" />
         <view class="ui-field-row">
           <FormField compact stretch label="开始日期" kind="date" v-model="filterDraft.start" />
           <FormField compact stretch label="结束日期" kind="date" v-model="filterDraft.end" />
         </view>
       </FilterSheet>
-      <view class="metrics ui-row ui-section" :class="{ 'metrics-three': !!typeFilter }"
-        ><MetricCard :style="appGridItem(2, 'inline', [[600, !typeFilter ? 2 : 3]], false)" :loading="statisticsPending" label="运动天数" :value="statisticsReady ? exerciseDays : '—'" /><MetricCard :style="appGridItem(2, 'inline', [[600, !typeFilter ? 2 : 3]], false)" :loading="statisticsPending"
-          v-if="!!typeFilter"
+      <view class="metrics ui-row ui-section" :class="{ 'metrics-three': selectedLeaf }"
+        ><MetricCard :style="appGridItem(2, 'inline', [[600, !selectedLeaf ? 2 : 3]], false)" :loading="statisticsPending" label="运动天数" :value="statisticsReady ? exerciseDays : '—'" /><MetricCard :style="appGridItem(2, 'inline', [[600, !selectedLeaf ? 2 : 3]], false)" :loading="statisticsPending"
+          v-if="selectedLeaf"
           label="运动量"
-          :value="statisticsReady ? quantity : '—'" /><MetricCard :style="appGridItem(2, 'inline', [[600, !typeFilter ? 2 : 3]], false)" :loading="statisticsPending" label="记录条数" :value="statisticsReady ? recordCount : '—'" /></view
+          :value="calendarSummary ? quantity : '—'" /><MetricCard :style="appGridItem(2, 'inline', [[600, !selectedLeaf ? 2 : 3]], false)" :loading="statisticsPending" label="记录条数" :value="statisticsReady ? recordCount : '—'" /></view
       ><ExerciseCalendar :summary="calendarSummary" :statistics-loading="statisticsPending || (statisticsReady && (statisticsLoading || loading))"
         :start="startDate" :end="endDate" :types="types" :active="calendarActive"
         :selected-date="calendarDay?.date" @select="calendarDay = $event" />
       <PageState v-if="statisticsError" :error="statisticsError" @retry="loadStatistics()" />
       <view v-if="statisticsPending || statisticsReady" class="statistics-region">
-        <LoadingIndicator v-if="statisticsLoading && statisticsReady" floating label="正在更新统计" />
+        <LoadingIndicator v-if="statisticsLoading && statisticsReady" announce-only label="正在更新统计" />
         <ExerciseMonthlyChart
           :loading="statisticsPending"
           :labels="monthly.labels"
@@ -458,15 +444,15 @@ function toggleSelection() {
               aria-haspopup="dialog" :aria-expanded="chartPickerOpen" :disabled="!visibleTypes.length"
               :aria-disabled="!visibleTypes.length" @click="chartPickerOpen = true">
               <CategoryIcon optional :icon="exerciseType(chartType)?.icon" :color="exerciseType(chartType)?.color || '#1890ff'" :size="16" aria-hidden="true" />
-              <text class="daily-type-label" :class="{ 'daily-type-label-dark': isDark }">{{ dailyGroup.label || '选择类型' }}</text>
+              <text class="daily-type-label" :class="{ 'daily-type-label-dark': isDark }">{{ exerciseType(chartType)?.path || dailyGroup.label || '选择类型' }}</text>
               <AppIcon name="ant-design:down-outlined" :size="12" />
             </button>
           </template>
         </AioChart>
       </view>
       <view class="record-region">
-      <LoadingIndicator v-if="loading && recordsReady" floating label="正在更新记录" />
-      <PageState :loading="!recordsReady && !error" :has-content="recordsReady" :error="error" :empty="!recordRows.length" @retry="load(true)">
+      <LoadingIndicator v-if="loading && recordsReady" announce-only label="正在更新记录" />
+      <PageState :loading="!recordsReady && !error" :has-content="recordsReady" :error="error" :empty="!recordRows.length" @retry="load()">
         <template #loading>
           <view v-if="!recordsReady" class="record-preview" role="status" aria-label="正在加载运动记录">
             <view class="record-toolbar" aria-hidden="true">
@@ -528,7 +514,7 @@ function toggleSelection() {
     <template #fixed>
       <FloatingActionButton v-if="!form && !calendarDay && !detailCard" label="新增运动" :disabled="loading || !!error" @click="open()" />
       <ModalMotion>
-        <DictTypePicker v-if="chartPickerOpen" label="每日运动量类型"
+        <DictTypePicker v-if="chartPickerOpen" grouped history label="每日运动量类型"
           :types="visibleTypes" :selected-id="chartType" @select="chooseChartType" @close="chartPickerOpen = false" />
       </ModalMotion>
       <ModalMotion>

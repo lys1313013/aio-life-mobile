@@ -1,4 +1,4 @@
-function exerciseOptions(extraData?: null | string): null | Record<string, unknown> {
+export function exerciseOptions(extraData?: null | string): null | Record<string, unknown> {
   if (!extraData) return {}
   try {
     const value = JSON.parse(extraData)

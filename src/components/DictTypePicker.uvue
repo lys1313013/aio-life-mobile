@@ -4,6 +4,8 @@ import AdaptiveModal from './AdaptiveModal.uvue'
 import AppIcon from './AppIcon.uvue'
 import CategoryIcon from './CategoryIcon.uvue'
 import FormField from './FormField.uvue'
+import ExerciseTypeList from './ExerciseTypeList.uvue'
+import type { ExerciseType } from '../services/exercise-types.ts'
 import LoadingIndicator from './LoadingIndicator.uvue'
 import MobileButton from './MobileButton.uvue'
 import { localIcon } from '../services/icons/catalog.ts'
@@ -12,7 +14,10 @@ import { themeClass, themePalette } from '../services/theme.ts'
 const props = defineProps<{
   label: string
   filter?: boolean
-  types: { id: string; dictLabel: string; icon?: string; imageSrc?: string; color?: string }[]
+  types: (ExerciseType & { imageSrc?: string })[]
+  grouped?: boolean
+  allowGroups?: boolean
+  history?: boolean
   loadingLabel?: string
   retryLabel?: string
   selectedId: string
@@ -27,8 +32,8 @@ function hasIcon(item: { icon?: string; imageSrc?: string }) {
 }
 const textOnly = computed(() => !props.types.some(hasIcon))
 // 短列表按内容收缩，长列表固定搜索栏，仅滚动选项。
-const scrollOptions = computed(() => props.types.length > 12)
-const showSearch = computed(() => props.types.length > 10)
+const scrollOptions = computed(() => props.grouped || props.types.length > 12)
+const showSearch = computed(() => props.grouped || props.types.length > 10)
 const search = ref('')
 watch(showSearch, visible => { if (!visible) search.value = '' })
 const filteredTypes = computed(() => {
@@ -41,7 +46,7 @@ const filteredTypes = computed(() => {
   <AdaptiveModal dense :content-key="search" :label="'选择' + label" :max-width="500" :fill="scrollOptions"
     :filter-panel="filter" :fill-max-height="filter ? undefined : pickerHeight" @close="emit('close')">
     <view class="picker-header">
-      <text class="picker-title" :class="themeClass('picker-title')">{{ textOnly ? label : '分类' }}</text>
+      <text class="picker-title" :class="themeClass('picker-title')">{{ grouped || textOnly ? label : '分类' }}</text>
       <MobileButton glass variant="ghost" label="关闭" icon="lucide:x" @click="emit('close')" />
     </view>
     <LoadingIndicator v-if="loading" :label="loadingLabel || '正在加载' + label" />
@@ -54,7 +59,9 @@ const filteredTypes = computed(() => {
         <AppIcon name="aio:search" :size="18" :color="themePalette().secondaryTextColor" />
         <FormField v-model="search" :label="'搜索' + label" placeholder="搜索" appearance="filled" hide-label compact stretch />
       </view>
-      <scroll-view :key="search" :class="{ 'picker-scroll': scrollOptions }" :scroll-y="scrollOptions" :show-scrollbar="false" enhanced>
+      <ExerciseTypeList v-if="grouped" :types="types" :search="search" :selected-id="selectedId"
+        :allow-groups="allowGroups" :history="history" @select="emit('select', $event)" />
+      <scroll-view v-else :key="search" :class="{ 'picker-scroll': scrollOptions }" :scroll-y="scrollOptions" :show-scrollbar="false" enhanced>
         <text v-if="!filteredTypes.length" class="muted-text" :class="themeClass('muted-text')">{{ types.length ? '未找到匹配的' + label : '暂无' + label }}</text>
         <view v-else class="category-grid">
           <button v-for="item in filteredTypes" :key="item.id" hover-class="none" role="button"

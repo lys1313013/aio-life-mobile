@@ -26,38 +26,55 @@ export function exerciseMonthWindow(labels: string[], series: ChartSeries[], req
   }
 }
 
-export function exerciseDistributionChart(points: ExerciseStatisticsPoint[], types: { id: string; dictLabel?: string; label?: string }[], dark = false) {
-  const groups: Record<string, Set<string>> = Object.create(null)
-  for (const point of points) {
-    const type = types.find(type => type.id === point.exerciseTypeId)
-    const name = type?.dictLabel || type?.label || point.exerciseTypeId
-    if (!groups[name]) groups[name] = new Set()
-    groups[name].add(point.exerciseDate + '_' + point.exerciseTypeId)
-  }
-  const colors = dark ? darkColors : lightColors
-  return Object.entries(groups).map(([name, days], index) => ({ name, value: days.size, color: colors[index % colors.length] }))
+type ChartType = { id: string; dictLabel?: string; label?: string; path?: string }
+
+// 始终按 ID 计数。同名项目优先展示分类路径，同一路径内再用序号区分。
+function chartLabels(types: ChartType[]) {
+  const counts = new Map<string, number>()
+  const names = types.map(row => row.dictLabel || row.label || '未知类型')
+  for (const name of names) counts.set(name, (counts.get(name) || 0) + 1)
+  const seen = new Map<string, number>()
+  return new Map(types.map((row, i) => {
+    const title = counts.get(names[i]) === 1 ? names[i] : row.path || names[i]
+    const n = (seen.get(title) || 0) + 1
+    seen.set(title, n)
+    return [row.id, n === 1 ? title : title + '（' + n + '）'] as const
+  }))
 }
 
-export function exerciseMonthlyChart(points: ExerciseStatisticsPoint[], types: { id: string; dictLabel?: string; label?: string }[], dark = false) {
+export function exerciseDistributionChart(points: ExerciseStatisticsPoint[], types: ChartType[], dark = false) {
+  const names = chartLabels(types)
+  const groups = new Map<string, Set<string>>()
+  for (const point of points) {
+    const days = groups.get(point.exerciseTypeId) || new Set<string>()
+    days.add(point.exerciseDate)
+    groups.set(point.exerciseTypeId, days)
+  }
+  const colors = dark ? darkColors : lightColors
+  return [...groups].map(([id, days], index) => ({ name: names.get(id) || id, value: days.size, color: colors[index % colors.length] }))
+}
+
+export function exerciseMonthlyChart(points: ExerciseStatisticsPoint[], types: ChartType[], dark = false) {
   const labels = [...new Set(points.map(item => item.exerciseDate.slice(0, 7)))].sort()
-  const months: Record<string, Record<string, Set<string>>> = {}
+  const names = chartLabels(types)
+  const months: Record<string, Map<string, Set<string>>> = {}
   for (const item of points) {
-    const type = types.find(type => type.id === item.exerciseTypeId)
-    const name = type?.dictLabel || type?.label || item.exerciseTypeId
+    const id = item.exerciseTypeId
     const month = item.exerciseDate.slice(0, 7)
-    if (!months[month]) months[month] = Object.create(null)
-    if (!months[month][name]) months[month][name] = new Set()
-    months[month][name].add(item.exerciseDate + '_' + item.exerciseTypeId)
+    const byType = months[month] || (months[month] = new Map())
+    const days = byType.get(id) || new Set<string>()
+    days.add(item.exerciseDate)
+    byType.set(id, days)
   }
   // 与 Web monthlyStats / allTypes 相同：先按月份遇到的顺序，再按月内类型顺序分配色号。
-  const categories = [...new Set(Object.values(months).flatMap(month => Object.keys(month)))]
+  const categories = [...new Set(Object.values(months).flatMap(month => [...month.keys()]))]
   const colors = dark ? darkColors : lightColors
   return {
     labels,
-    series: categories.map((name, index) => ({
-      name,
+    series: categories.map((id, index) => ({
+      name: names.get(id) || id,
       color: colors[index % colors.length],
-      values: labels.map(month => months[month][name]?.size || 0),
+      values: labels.map(month => months[month].get(id)?.size || 0),
     })),
   }
 }

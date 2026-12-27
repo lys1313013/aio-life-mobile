@@ -7,7 +7,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import FormSkeleton from '../../components/FormSkeleton.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import ExerciseRecordModal from '../../components/ExerciseRecordModal.uvue';
-import { getExerciseTypes, type ExerciseType } from '../../services/exercise-types.ts';
+import { defaultExerciseTypeId, getExerciseTypes, type ExerciseType } from '../../services/exercise-types.ts';
 import MobileButton from '../../components/MobileButton.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import { request } from '../../services/api.ts';
@@ -39,8 +39,8 @@ async function loadTypes() {
     const data = await getExerciseTypes();
     if (!isCurrent()) return;
     types.value = data;
-    exercise.value.exerciseTypeId = types.value[0]?.id || '';
-    if (!types.value.length) error.value = '暂无运动类型，请先在运动页配置';
+    exercise.value.exerciseTypeId = defaultExerciseTypeId(data);
+    if (!exercise.value.exerciseTypeId) error.value = '暂无运动类型，请先在运动页配置';
   } catch (e) {
     if (isCurrent()) error.value = e.message;
   } finally {

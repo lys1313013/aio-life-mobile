@@ -1,3 +1,4 @@
+const { exerciseTypes: exerciseDirectory } = require('./support/exercise-types');
 const { task: mockTask } = require('./task-fixture');
 const { test, expect } = require('./support/test');
 const { waitForMotion } = require('./support/motion');
@@ -18,17 +19,17 @@ async function setup(page) {
       if (state.failThought) return route.fulfill({ json: { code: 1, message: '模拟闪念加载失败' } });
       data = { items: [state.thought], total: 1 };
     }
-    if (path === '/api/userDictType/getByDictType') {
+    if (path === '/api/exerciseRecord/types') {
       if (state.holdTypes) await state.holdTypes;
       if (state.failTypes) return route.fulfill({ json: { code: 1, message: '模拟类型加载失败' } });
-      data = { dictDetailList: [
+      data = exerciseDirectory([
         { id: '9223372036854775807', dictLabel: '跑步', icon: 'mdi:run', color: '#1890ff' },
         { id: '9223372036854775806', dictLabel: '深蹲', icon: 'lucide:dumbbell', color: '#18a058' },
         { id: '9223372036854775805', dictLabel: '俯卧撑' },
         { id: '9223372036854775804', dictLabel: '跳绳' },
         { id: '9223372036854775803', dictLabel: '正握引体向上' },
         ...Array.from({ length: 6 }, (_, i) => ({ id: String(100 + i), dictLabel: '模拟运动' + i })),
-      ] };
+      ]);
     }
     if ((request.method() === 'POST' && ['/api/thought', '/api/exerciseRecord'].includes(path)) ||
       (request.method() === 'PUT' && ['/api/thought/1', '/api/tasks/' + state.task.id].includes(path))) {

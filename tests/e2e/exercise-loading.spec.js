@@ -1,3 +1,4 @@
+const { exerciseTypes: exerciseDirectory } = require('./support/exercise-types');
 const { waitForMotion } = require('./support/motion');
 const { stableBox } = require('./support/geometry');
 const { selectCalendarDate } = require('./calendar');
@@ -38,8 +39,8 @@ function records(count) {
 async function prepare(page, count, holds = {}) {
   await setup(page);
   const data = records(count), calls = [], statisticsCalls = [], state = { fail: false, failPage: 0 };
-  await page.route('**/api/userDictData/query?*', route => route.fulfill({ json: {
-    code: 0, data: { total: 16, items: Array.from({ length: 16 }, (_, i) => ({ id: String(81 + i), isEnabled: 1, dictLabel: `模拟运动${i}`, icon: 'mdi:run' })) },
+  await page.route('**/api/exerciseRecord/types', route => route.fulfill({ json: {
+    code: 0, data: exerciseDirectory(Array.from({ length: 16 }, (_, i) => ({ id: String(81 + i), isEnabled: 1, dictLabel: `模拟运动${i}`, icon: 'mdi:run' }))),
   } }));
   await page.route('**/api/exerciseRecord/query?*', async route => {
     const url = new URL(route.request().url()), number = Number(url.searchParams.get('page'));
@@ -178,7 +179,7 @@ test('每日统计默认最近类型，仅可切换具体类型和无记录类�
   for (const [label, value] of [['模拟运动0', '1'], ['模拟运动15', null]]) {
     await page.getByRole('button', { name: '每日运动量类型', exact: true }).click();
     await expect(page.getByRole('dialog', { name: '选择每日运动量类型' }).getByRole('button', { name: '全部类型', exact: true })).toHaveCount(0);
-    await page.getByRole('dialog', { name: '选择每日运动量类型' }).getByRole('button', { name: label, exact: true }).click();
+    await page.getByRole('dialog', { name: '选择每日运动量类型' }).getByRole('button', { name: '模拟分组 / ' + label, exact: true }).click();
     const chart = page.getByRole('figure', { name: '每日运动量', exact: true });
     await expect(chart).toBeVisible();
     if (value) {
@@ -204,7 +205,7 @@ test('切换筛选后迟到的统计不覆盖新结果，也不拉取历史明�
   await expect(page.locator('.record-header')).toHaveCount(20);
   const sheet = await openFilters(page);
   await sheet.getByRole('button', { name: '运动类型', exact: true }).click();
-  await page.getByRole('dialog', { name: '选择运动类型' }).getByRole('button', { name: '模拟运动1', exact: true }).click();
+  await page.getByRole('dialog', { name: '选择运动类型' }).getByRole('button', { name: '模拟分组 / 模拟运动1', exact: true }).click();
   await sheet.getByRole('button', { name: '确定', exact: true }).click();
   await expectExerciseTotals(page, 38, 38);
   release();
@@ -220,10 +221,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: theme });
     const { data } = await prepare(page, 8);
     const labels = ['散步', '深蹲', '健腹轮', '正握引体向上', '自定义超长运动类型名称用于检查换行'];
-    await page.route('**/api/userDictData/query?*', route => route.fulfill({ json: {
-      code: 0, data: { total: labels.length, items: labels.map((dictLabel, i) => ({ id: String(81 + i), isEnabled: 1, dictLabel,
+    await page.route('**/api/exerciseRecord/types', route => route.fulfill({ json: {
+      code: 0, data: exerciseDirectory(labels.map((dictLabel, i) => ({ id: String(81 + i), isEnabled: 1, dictLabel,
         icon: ['mdi:walk', 'mdi:weight-lifter', 'mdi:run', 'mdi:weight-lifter', 'mdi:run'][i],
-        color: ['#91be38', '#a05bdd', '#2495e8', '#5778e9', '#d99536'][i] })) },
+        color: ['#91be38', '#a05bdd', '#2495e8', '#5778e9', '#d99536'][i] }))),
     } }));
     for (const [i, row] of data.entries()) Object.assign(row, {
       exerciseTypeId: String(81 + [0, 0, 1, 2, 2, 3, 3, 4][i]),
@@ -388,7 +389,7 @@ test('旧分页晚于新筛选返回时不能覆盖或追加到新列表', async
   await expect.poll(() => calls).toEqual([1, 2]);
   const sheet = await openFilters(page);
   await sheet.getByRole('button', { name: '运动类型', exact: true }).click();
-  await page.getByRole('dialog', { name: '选择运动类型' }).getByRole('button', { name: '模拟运动1', exact: true }).click();
+  await page.getByRole('dialog', { name: '选择运动类型' }).getByRole('button', { name: '模拟分组 / 模拟运动1', exact: true }).click();
   await sheet.getByRole('button', { name: '确定', exact: true }).click();
   await expect(page.locator('.record-type .title')).toHaveText(Array(20).fill('模拟运动1'));
   release();

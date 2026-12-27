@@ -27,7 +27,9 @@ test('时迹更新保留明细字符串ID、零次数及清空描述，新增项
     { exerciseTypeId: '77', exerciseCount: 20 },
   ]
   const before = structuredClone(exercises)
-  assert.deepEqual(minimalRequestPayload('/timeRecord/9223372036854775000', 'PUT', { exercises }), {
+  const exerciseVersion = 'version-at-open'
+  assert.deepEqual(minimalRequestPayload('/timeRecord/9223372036854775000', 'PUT', { exercises, exerciseVersion }), {
+    exerciseVersion,
     exercises: [
       { id: '9223372036854775001', exerciseTypeId: '9223372036854775002', exerciseCount: 0, description: null },
       { exerciseTypeId: '77', exerciseCount: 20 },

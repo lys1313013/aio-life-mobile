@@ -27,16 +27,18 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
     const state = await setup(page);
-    const categories = names.map((icon, i) => ({ id: String(81 + i), dictType: 'exercise_type', dictLabel: labels[i], dictValue: String(i), sortOrder: i, icon, color: '#5b8ff9', isEnabled: 1 }));
+    const root = { id:'9007199254741199',dictType:'exercise_type',dictLabel:'训练动作',isEnabled:1 };
+    const categories = names.map((icon, i) => ({ parentId: root.id,id: String(81 + i), dictType: 'exercise_type', dictLabel: labels[i], dictValue: String(i), sortOrder: i, icon, color: '#5b8ff9', isEnabled: 1 }));
     const externalIcons = [];
     page.on('request', request => { if (/iconify/.test(request.url())) externalIcons.push(request.url()); });
     let saved;
     await page.route('**/api/**', async route => {
       const request = route.request(), path = new URL(request.url()).pathname;
       let data;
-      if (path.endsWith('/getByDictType')) data = { dictDetailList: categories };
-      else if (path === '/api/userDictType/dictTypeEnum') data = [{ value: 'exercise_type', label: '运动分类' }];
-      else if (path === '/api/userDictData/query') data = { items: categories, total: categories.length };
+      if (path.endsWith('/getByDictType')) data = { dictDetailList: [root,...categories] };
+      else if (path === '/api/exerciseRecord/types') data = [root,...categories];
+      else if (path === '/api/userDictType/dictTypeEnum') data = [{ value: 'exercise_type', label: '运动分类',maxLevel:2 }];
+      else if (path === '/api/userDictData/query') data = new URL(request.url()).searchParams.get('parentId') === root.id ? { items: categories, total: categories.length } : {items:[root],total:1};
       else if (path === '/api/userDictData' && request.method() === 'PUT') {
         saved = request.postDataJSON();
         Object.assign(categories.find(item => item.id === saved.id), saved);
@@ -59,16 +61,17 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: testInfo.outputPath('exercise.png') });
 
     await page.goto('/#/pages/records/categories?dictType=exercise_type');
-    await loadedImages(page.locator('.category-row .category-art .category-icon-image img'), categories.length);
-    await expect(page.locator('.category-row .category-icon-dot')).toHaveCount(0);
+    await page.getByRole('button',{name:'查看分类训练动作'}).click();
+    await loadedImages(page.locator('.subcategory-row .category-art .category-icon-image img'), categories.length);
+    await expect(page.locator('.subcategory-row .category-icon-dot')).toHaveCount(0);
     for (const [label, icon] of [['爬坡', 'svg:uphill-walk'], ['登山', 'mdi:hiking']]) {
-      const row = page.locator('.category-row').filter({ hasText: label });
+      const row = page.locator('.subcategory-row').filter({ hasText: label });
       const src = await row.locator('.category-art .category-icon-image img').getAttribute('src');
       expect(Buffer.from(src.split(',')[1], 'base64').toString()).toContain(catalog.icons[icon].body.replaceAll('currentColor', '#5b8ff9'));
     }
     await waitForMotion(page);
     await page.screenshot({ path: testInfo.outputPath('categories.png') });
-    await page.getByRole('button', { name: '编辑分类：健腹轮', exact: true }).click();
+    await page.getByRole('button', { name: '查看分类健腹轮', exact: true }).click();
     const editor = page.getByRole('dialog', { name: '编辑分类', exact: true });
     await expect(editor).toBeVisible();
     const field = editor.getByRole('button', { name: '图标和颜色', exact: true });

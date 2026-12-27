@@ -71,6 +71,36 @@ test('仅有 ID 的入口不猜日期，先与分类并发取详情，再查询�
   assert.equal(h.ready.value, true)
 })
 
+test('编辑运动只提交打开时的版本，冲突保留数量草稿，撤回运动改动后仅提交标题', async () => {
+  const h = harness()
+  const initial = h.initialize()
+  h.pending[0].resolve([])
+  h.pending[1].resolve({ ...detail, exerciseVersion: 'opened' })
+  h.pending[2].resolve([detail])
+  await initial
+  h.form.value.exercises[0].exerciseCount = 23
+  const saving = h.submit()
+  h.pending[3].resolve([{ ...detail, exerciseVersion: 'newer' }])
+  await new Promise(setImmediate)
+  assert.deepEqual(h.calls.at(-1), ['update', {
+    id: detail.id, exerciseVersion: 'opened', exercises: [{ ...detail.exercises[0], exerciseCount: 23 }],
+  }])
+  h.pending[4].reject(new Error('运动明细已变更'))
+  await saving
+  assert.equal(h.errorText.value, '运动明细已变更')
+  assert.equal(h.form.value.exercises[0].exerciseCount, 23)
+  assert.deepEqual(h.events, [])
+  h.form.value.exercises[0].exerciseCount = 12
+  h.form.value.title = '仅改标题'
+  const retry = h.submit()
+  h.pending[5].resolve([detail])
+  await new Promise(setImmediate)
+  assert.deepEqual(h.calls.at(-1), ['update', { id: detail.id, title: '仅改标题' }])
+  h.pending[6].resolve(null)
+  await retry
+  assert.deepEqual(h.events, ['close'])
+})
+
 test('列表日期过期时补查详情日期，补查完成前不允许编辑提交', async () => {
   const h = harness()
   const loading = h.initialize()

@@ -480,10 +480,15 @@ async function submit() {
       errorText.value = overlapError
       return
     }
+    let exerciseVersion: string | undefined
     if (id.value) {
       const previous = originalRecord
       if (!previous) throw new Error('请重新加载时迹')
       const relationChanged = previous.relateId !== payload.relateId || previous.relateType !== payload.relateType
+      const exercisesChanged = JSON.stringify(payload.exercises) !== JSON.stringify(previous.exercises || [])
+      if (exercisesChanged && !previous.exerciseVersion) throw new Error('请重新打开时迹并核对运动明细后再保存')
+      // 关联状态保存失败后允许重试，但已写入的新组和改期后的明细须重新读取版本才能再编辑。
+      if (!exercisesChanged && payload.date === previous.date) exerciseVersion = previous.exerciseVersion
       await updateRecord({
         id: id.value,
         ...(payload.startMinute !== previous.startMinute && { startMinute: payload.startMinute }),
@@ -493,7 +498,7 @@ async function submit() {
         ...(payload.title !== (previous.title || '') && { title: payload.title || null }),
         ...(payload.description !== (previous.description || '') && { description: payload.description || null }),
         ...(relationChanged && { relateId: payload.relateId ?? null, relateType: payload.relateType ?? null }),
-        ...(JSON.stringify(payload.exercises) !== JSON.stringify(previous.exercises || []) && { exercises: payload.exercises }),
+        ...(exercisesChanged && { exercises: payload.exercises, exerciseVersion: previous.exerciseVersion }),
       })
     } else {
       const body = Object.assign({}, payload)
@@ -504,7 +509,7 @@ async function submit() {
       form.value.id = payload.id
     }
     if (!active || token !== session.token) return
-    originalRecord = payload
+    originalRecord = { ...payload, exerciseVersion }
     recordChanged(payload)
     if (relatedStatus.value && payload.relateId && payload.relateType) {
       try {
@@ -545,6 +550,10 @@ async function remove() {
 }
 function exerciseType(typeId: string) {
   return exerciseTypes.value.find((item) => item.id === typeId)
+}
+function canAddSet(id: string) {
+  const item = exerciseType(id)
+  return !!item?.parentId && item.isEnabled !== 0
 }
 function exerciseName(typeId: string) {
   return (
@@ -932,7 +941,7 @@ function closeSelection() {
                 <text class="exercise-set-value" :class="themeClass('exercise-set-value')">{{ form.exercises?.[exerciseIndex]?.exerciseCount ?? '未填写' }}</text>
               </button>
             </view>
-            <button hover-class="none" role="button" class="exercise-set-tile exercise-set-add" :class="themeClass('exercise-set-tile')"
+            <button v-if="canAddSet(activeExerciseGroup.typeId)" hover-class="none" role="button" class="exercise-set-tile exercise-set-add" :class="themeClass('exercise-set-tile')"
               :aria-label="'为' + exerciseName(activeExerciseGroup.typeId) + '加一组'"
               :disabled="saving || deleting || exerciseLoading" @click="openExerciseEditor(-1, activeExerciseGroup.typeId)">
               <AppIcon name="ant-design:plus-outlined" :size="18" color="#4e7ee3" />
@@ -1048,7 +1057,7 @@ function closeSelection() {
         <view v-if="editingExerciseType?.icon && localIcon(editingExerciseType.icon)" class="exercise-edit-icon" :class="themeClass('exercise-edit-icon')">
           <CategoryIcon :icon="editingExerciseType.icon" :color="editingExerciseType.color || '#4e7ee3'" :size="20" />
         </view>
-        <text class="exercise-edit-type-name" :class="themeClass('exercise-edit-type-name')">{{ exerciseName(exerciseTypeDraft) }}</text>
+        <text class="exercise-edit-type-name" :class="themeClass('exercise-edit-type-name')">{{ editingExerciseType?.path || exerciseName(exerciseTypeDraft) }}</text>
       </button>
       <FormField label="本组数量" hide-label compact>
         <input :adjust-position="false"
@@ -1073,7 +1082,7 @@ function closeSelection() {
     </template>
   </AdaptiveModal></ModalMotion>
   <ModalMotion>
-    <DictTypePicker v-if="choosingExercise" label="运动"
+    <DictTypePicker v-if="choosingExercise" grouped label="运动"
       loading-label="正在加载运动项目" retry-label="重试运动类型" :types="exerciseTypes"
       :selected-id="addingExerciseType ? '' : exerciseTypeDraft" :loading="exerciseLoading" :error="exerciseError"
       @select="selectExercise" @retry="loadExercises" @close="choosingExercise = false" />

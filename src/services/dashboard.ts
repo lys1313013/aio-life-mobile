@@ -79,6 +79,7 @@ export interface TimeRecord {
   description?: string
   relateId?: string | null
   relateType?: number | null
+  exerciseVersion?: string
   exercises?: { id?: string; exerciseTypeId: string; exerciseCount?: number; description?: string }[]
 }
 

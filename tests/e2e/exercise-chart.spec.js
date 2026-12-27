@@ -1,3 +1,5 @@
+const { expectAnnouncementOnly } = require('./support/loading');
+const { exerciseTypes: exerciseDirectory } = require('./support/exercise-types');
 const { test, expect } = require('./support/test');
 async function openFilters(page) {
   await page.getByRole('button', { name: '筛选运动记录', exact: true }).click();
@@ -27,9 +29,9 @@ async function prepare(page, data = points) {
   await page.clock.setFixedTime(new Date('2026-10-20T12:00:00+08:00'));
   await setup(page);
   const state = { data, fail: false, hold: null, statisticsCalls: [] };
-  await page.route('**/api/userDictData/query?*', route => route.fulfill({ json: { code: 0, data: {
-    total: names.length, items: names.map((dictLabel, index) => ({ id: String(81 + index), dictLabel, isEnabled: 1 })),
-  } } }));
+  await page.route('**/api/exerciseRecord/types', route => route.fulfill({ json: { code: 0, data: exerciseDirectory(
+    names.map((dictLabel, index) => ({ id: String(81 + index), dictLabel, isEnabled: 1 })),
+  ) } }));
   await page.route('**/api/exerciseRecord/query?*', route => route.fulfill({ json: { code: 0, data: { items: [], total: 0 } } }));
   await page.route('**/api/exerciseRecord/statistics/summary?*', async route => {
     state.statisticsCalls.push(route.request().url());
@@ -97,7 +99,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     state.hold = new Promise(resolve => { release = resolve; });
     try {
       await pullDown(page, '.mobile-page-scroll');
-      await expect(page.getByRole('status', { name: '正在更新统计', exact: true })).toBeVisible();
+      await expectAnnouncementOnly(page.getByRole('status', { name: '正在更新统计', exact: true }));
       await expect(chart.locator('.chart-stack-total')).toHaveText(totals.slice(2));
       expect(await geometry(chart)).toEqual(loaded);
     } finally { release(); state.hold = null; }
@@ -163,7 +165,7 @@ test('空数据与单条数据保留柱图高度，失败重试恢复且单类�
   // 通过筛选触发局部统计失败，重试后恢复。
   const sheet = await openFilters(page);
   await sheet.getByRole('button', { name: '运动类型', exact: true }).click();
-  await page.getByRole('dialog', { name: '选择运动类型' }).getByRole('button', { name: '散步', exact: true }).click();
+  await page.getByRole('dialog', { name: '选择运动类型' }).getByRole('button', { name: '模拟分组 / 散步', exact: true }).click();
   await sheet.getByRole('button', { name: '确定', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('模拟统计失败');
   state.fail = false;
@@ -191,7 +193,7 @@ test('月图切换全局筛选回到最新年份，切年不重复查询统计',
   await expect(chart.locator('.monthly-year')).toHaveText('2025');
   const sheet = await openFilters(page);
   await sheet.getByRole('button', { name: '运动类型', exact: true }).click();
-  await page.getByRole('dialog', { name: '选择运动类型' }).getByRole('button', { name: '散步', exact: true }).click();
+  await page.getByRole('dialog', { name: '选择运动类型' }).getByRole('button', { name: '模拟分组 / 散步', exact: true }).click();
   await sheet.getByRole('button', { name: '确定', exact: true }).click();
   await expect(chart.locator('.chart-stack-total')).toHaveText(values.slice(3).map(row => String(row[0])));
   await expect(chart.locator('.monthly-year')).toHaveText('2026');

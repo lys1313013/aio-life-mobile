@@ -1,3 +1,4 @@
+const { exerciseTypes: exerciseDirectory } = require('./support/exercise-types');
 const { test, expect } = require('./support/test');
 
 const ok = data => ({ json: { code: 0, message: null, data } });
@@ -43,7 +44,7 @@ for (const [name, route, path, label, entry] of scenarios) {
     };
     if (route === 'activity') routes['GET /api/sysDictType/getByDictType'] = ok({ dictDetailList: [{ value: '1', label: '演出' }] });
     if (route === 'exercise') {
-      routes['GET /api/userDictData/query'] = ok({ items: [{ id: '81', dictLabel: '跑步', icon: 'mdi:run', isEnabled: 1 }], total: 1 });
+      routes['GET /api/exerciseRecord/types'] = ok(exerciseDirectory([{ id: '81', dictLabel: '跑步', icon: 'mdi:run', isEnabled: 1 }]));
       routes['GET /api/exerciseRecord/statistics/summary'] = ok(items.map(({ exerciseDate, exerciseTypeId, exerciseCount }) =>
         ({ exerciseDate, exerciseTypeId, exerciseCount, recordCount: 1 })));
     }

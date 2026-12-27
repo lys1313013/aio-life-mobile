@@ -5,7 +5,7 @@ import DictTypePicker from './DictTypePicker.uvue'
 import FormField from './FormField.uvue'
 import ModalMotion from './ModalMotion.uvue'
 
-type CategoryItem = { id: string; icon?: string; imageSrc?: string; color?: string }
+type CategoryItem = { id: string; parentId?: string; path?: string; icon?: string; imageSrc?: string; color?: string }
 type CategoryOption = CategoryItem & ({ name: string } | { dictLabel: string })
 
 const props = defineProps<{
@@ -13,6 +13,8 @@ const props = defineProps<{
   displayLabel?: string
   hideLabel?: boolean
   filter?: boolean
+  grouped?: boolean
+  leafOnly?: boolean
   modelValue?: string | null
   options: (string | CategoryOption)[]
   emptyLabel?: string
@@ -34,7 +36,8 @@ const items = computed(() => {
   const choices = props.options.map<CategoryItem & { dictLabel: string }>(option => typeof option === 'string'
     ? { id: option, dictLabel: option }
     : 'dictLabel' in option ? option
-    : { id: option.id, dictLabel: option.name, icon: option.icon, imageSrc: option.imageSrc, color: option.color })
+    : { id: option.id, parentId: option.parentId, path: option.path, dictLabel: option.name,
+        icon: option.icon, imageSrc: option.imageSrc, color: option.color })
   if (props.emptyLabel) choices.unshift({ id: '', dictLabel: props.emptyLabel })
   return choices
 })
@@ -50,7 +53,7 @@ function select(id: string) {
 </script>
 
 <template>
-  <FormField kind="dialog" :label="label" :display-label="displayLabel" :hide-label="hideLabel" :model-value="selected?.dictLabel || ''"
+  <FormField kind="dialog" :label="label" :display-label="displayLabel" :hide-label="hideLabel" :model-value="selected?.path || selected?.dictLabel || ''"
     :required="required" :compact="compact" :stretch="stretch" :disabled="disabled" :expanded="opened" :error="error"
     :appearance="appearance" :placeholder="placeholder" @open="opened = !disabled">
     <template v-if="$slots.labelAction" #labelAction><slot name="labelAction" /></template>
@@ -59,7 +62,7 @@ function select(id: string) {
     </template>
   </FormField>
   <ModalMotion>
-    <DictTypePicker v-if="opened" :label="label" :types="items" :selected-id="selectedId" :filter="filter || insideFilterSheet"
+    <DictTypePicker v-if="opened" :label="label" :types="items" :selected-id="selectedId" :grouped="grouped" :allow-groups="grouped && !leafOnly" :history="grouped" :filter="filter || insideFilterSheet"
       @select="select" @close="opened = false" />
   </ModalMotion>
 </template>

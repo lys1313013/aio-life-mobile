@@ -129,3 +129,14 @@ test('分段标签按实际色块尺寸避让，薄色块参与合计、零值�
   assert.equal(result.totals[0].top, 92)
   assert.deepEqual(layoutStackedBarLabels([], 300, 20), { segments: [], totals: [] })
 })
+
+test('跨组同名运动按二级 ID 统计并以路径区分', () => {
+  const types = [
+    { id: '9007199254741111', dictLabel: '划船', path: '背部 / 划船' },
+    { id: '9007199254741112', dictLabel: '划船', path: '有氧 / 划船' },
+  ]
+  const points = types.map(type => ({exerciseTypeId:type.id,exerciseDate:'2026-12-20'}))
+  assert.deepEqual(exerciseDistributionChart(points,types).map(item => [item.name,item.value]),
+    [['背部 / 划船',1],['有氧 / 划船',1]])
+  assert.deepEqual(exerciseMonthlyChart(points,types).series.map(item => item.values), [[1],[1]])
+})

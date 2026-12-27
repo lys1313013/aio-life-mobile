@@ -44,7 +44,8 @@ async function load(pageNumber: number) {
   try {
     const result = await props.loadDay(props.day.date, props.typeId, pageNumber)
     if (!active) return
-    const items = result.items.filter(row => row.exerciseDate === props.day.date && (!props.typeId || row.exerciseTypeId === props.typeId))
+    const items = result.items.filter(row => row.exerciseDate === props.day.date && (!props.typeId
+      || row.exerciseTypeId === props.typeId || typeById.value.get(row.exerciseTypeId)?.parentId === props.typeId))
     const merged = mergePageResult(pageNumber === 1 ? [] : rows.value, { items, total: result.total })
     rows.value = merged.items
     total.value = merged.total ?? (merged.hasMore ? Math.max(total.value, rows.value.length) : rows.value.length)

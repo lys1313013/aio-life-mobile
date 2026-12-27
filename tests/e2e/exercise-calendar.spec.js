@@ -1,3 +1,5 @@
+const { expectAnnouncementOnly } = require('./support/loading');
+const { exerciseTypes: exerciseDirectory } = require('./support/exercise-types');
 const { waitForMotion } = require('./support/motion');
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
@@ -41,22 +43,18 @@ async function prepare(page, apiMock, initialRows = standardRows, date = today) 
   function filter(query) {
     const start = query.get('startDate'), end = query.get('endDate'), type = query.get('exerciseTypeId');
     return rows.filter(row => (!start || row.exerciseDate >= start) && (!end || row.exerciseDate <= end)
-      && (!type || row.exerciseTypeId === type));
+      && (!type || row.exerciseTypeId === type || state.types.some(t => t.id === row.exerciseTypeId && t.parentId === type)));
   }
   apiMock({
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
     'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: [] }),
-    'GET /api/userDictData/query': async request => {
+    'GET /api/exerciseRecord/types': async request => {
       if (state.typesHold) await state.typesHold.promise;
       if (state.typesFail) return fail('模拟运动类型加载失败');
-      const params = new URL(request.url()).searchParams;
-      expect(params.get('dictType')).toBe('exercise_type');
-      expect(params.has('isEnabled')).toBe(false);
-      const pageNumber = Number(params.get('page'));
-      if (state.typePage) return state.typePage(pageNumber);
-      expect(pageNumber).toBe(1);
-      return ok({ items: state.types, total: state.types.length });
+      expect(new URL(request.url()).search).toBe('');
+      if (state.directory) return state.directory();
+      return ok(exerciseDirectory(state.types));
     },
     ['GET ' + statPath]: async request => {
       state.stats++;
@@ -300,24 +298,22 @@ for (const [width, theme] of [[320, 'light'], [390, 'light'], [390, 'dark'], [76
   });
 }
 
-test('停用运动跨页重试后按名称展示历史统计，新增只提供启用项', async ({ page, apiMock }) => {
+test('停用运动目录重试后按名称展示历史统计，新增只提供启用项', async ({ page, apiMock }) => {
   const state = await prepare(page, apiMock, [standardRows[0]]);
   const calls = [];
   const disabled = { ...types[0], isEnabled: 0, dictLabel: '反向屈腿卷腹' };
-  state.typePage = number => {
-    calls.push(number);
-    if (number === 1) return ok({ items: [{ ...disabled, id: '83', dictLabel: '停用项目' }], total: 3 });
-    expect(number).toBe(2);
-    if (calls.length === 2) return fail('模拟字典第二页失败');
-    return ok({ items: [disabled, types[1]], total: 3 });
+  state.directory = () => {
+    calls.push('types');
+    if (calls.length === 1) return fail('模拟运动目录失败');
+    return ok(exerciseDirectory([{...disabled, id: '83', dictLabel: '停用项目'}, disabled, types[1]]));
   };
   await open(page);
-  await expect(page.getByRole('alert')).toContainText('模拟字典第二页失败');
+  await expect(page.getByRole('alert')).toContainText('模拟运动目录失败');
   await page.getByRole('button', { name: '重试', exact: true }).click();
   const monthly = page.getByRole('figure', { name: '每月运动次数', exact: true });
   await expect(monthly.getByRole('button', { name: disabled.dictLabel, exact: true })).toBeVisible();
   await expect(monthly).not.toContainText(running);
-  expect(calls).toEqual([1, 2, 2]);
+  expect(calls).toEqual(['types','types']);
   await expect(page.getByRole('figure', { name: '运动类型分布' })).toContainText(disabled.dictLabel);
   await expect(page.getByRole('button', { name: '每日运动量类型', exact: true })).toContainText(disabled.dictLabel);
   await expect(page.locator('.record-type .title')).toHaveText(disabled.dictLabel);
@@ -326,8 +322,8 @@ test('停用运动跨页重试后按名称展示历史统计，新增只提供�
   await expect(field).toContainText('深蹲');
   await field.click();
   const picker = page.getByRole('dialog', { name: '选择运动', exact: true });
-  await expect(picker.getByRole('button', { name: '深蹲', exact: true })).toBeVisible();
-  await expect(picker.getByRole('button', { name: disabled.dictLabel, exact: true })).toHaveCount(0);
+  await expect(picker.getByRole('button', { name: '模拟分组 / 深蹲', exact: true })).toBeVisible();
+  await expect(picker.getByRole('button', { name: '模拟分组 / ' + disabled.dictLabel, exact: true })).toHaveCount(0);
 });
 
 test('运动类型加载失败可重试，统计返回空结果后才展示空态', async ({ page, apiMock }) => {
@@ -642,7 +638,7 @@ test('筛选同步到图标与浮层，下拉刷新及增删更新月历', async
   await page.getByRole('button', { name: '筛选运动记录', exact: true }).tap();
   const filters = page.getByRole('dialog', { name: '筛选', exact: true });
   await filters.getByRole('button', { name: '运动类型', exact: true }).tap();
-  await page.getByRole('dialog', { name: '选择运动类型' }).getByRole('button', { name: '跑步', exact: true }).click();
+  await page.getByRole('dialog', { name: '选择运动类型' }).getByRole('button', { name: '模拟分组 / 跑步', exact: true }).click();
   await filters.getByRole('button', { name: '确定', exact: true }).tap();
   await expect(card.getByText('运动 2 天', { exact: true })).toBeVisible();
   await tile(card, earlier, 2, '跑步').tap();
@@ -657,7 +653,7 @@ test('筛选同步到图标与浮层，下拉刷新及增删更新月历', async
   try {
     const before = await stableBox(card);
     await pullDown(page, '.mobile-page-scroll');
-    await expect(page.getByRole('status', { name: '正在更新统计', exact: true })).toBeVisible();
+    await expectAnnouncementOnly(page.getByRole('status', { name: '正在更新统计', exact: true }));
     await expect(tile(card, today, 1, '跑步')).toBeVisible();
     expect((await stableBox(card)).height).toBeCloseTo(before.height, 0);
   } finally {
@@ -736,7 +732,7 @@ test('同名运动筛选按 ID 更新记录、统计、日历和新增默认类�
     const field = filters.getByRole('button', { name: '运动类型', exact: true });
     await expect(field).toContainText('全部类型');
     await field.click();
-    const options = picker.getByRole('button', { name: '同名训练', exact: true });
+    const options = picker.getByRole('button', { name: '模拟分组 / 同名训练', exact: true });
     await expect(options).toHaveCount(2);
     await options.nth(1).click();
     await expect(picker).toHaveCount(0);
@@ -755,7 +751,8 @@ test('同名运动筛选按 ID 更新记录、统计、日历和新增默认类�
   await expect(page.locator('.record-header')).toHaveCount(2);
   await page.getByRole('button', { name: '每日运动量类型', exact: true }).click();
   const chart = page.getByRole('dialog', { name: '选择每日运动量类型', exact: true });
-  await expect(chart.getByRole('button', { name: '同名训练' }).nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(chart.getByRole('button', { name: '同名训练' })).toHaveCount(1);
+  await expect(chart.getByRole('button', { name: '同名训练' })).toHaveAttribute('aria-pressed', 'true');
   await chart.getByRole('button', { name: '关闭', exact: true }).click();
   await tile(calendar(page), earlier, 1, '同名训练').tap();
   await expect(detail(page, earlier)).toContainText('前日深蹲');
@@ -824,3 +821,66 @@ test('运动列表和当天明细的未知总数短页继续、失败只手动�
   expect(main).toEqual([1, 2, 2, 3]);
   expect(state.stats).toBe(1);
 });
+
+for (const [width,colorScheme] of [[390,'light'],[768,'dark']]) {
+  test('运动整组筛选覆盖统计和日历明细，快捷入口与别名只选二级 ' + width, async ({ page,apiMock }, info) => {
+    await page.setViewportSize({width,height:880});
+    await page.emulateMedia({colorScheme});
+    const state = await prepare(page,apiMock,[...standardRows, record('93',earlier,'95',3,'前日快走')]);
+    const walk = '9223372036854775101', legs = '9223372036854775102';
+    const groups = [
+      '走跑与户外','腿臀训练','骑行与有氧','球类与飞盘','操课与舞蹈','传统健身与舒展',
+      '全身训练','胸部训练','背部训练','肩臂训练','腹部与核心','其他运动',
+    ].map((dictLabel,i) => ({ id: String(BigInt(walk) + BigInt(i)),dictLabel }));
+    state.types = [
+      {id:'95',parentId:walk,dictLabel:'健走',extraData:'{"aliases":["快走"]}'},
+      {id:'98',parentId:walk,dictLabel:'越野跑',isEnabled:0,recentRank:1},
+      {...types[0],parentId:walk,recentRank:2}, {...types[1],parentId:legs,frequentRank:1},
+      ...groups.slice(2).map((item,i) => ({id:String(300+i),dictLabel:'运动'+i,parentId:item.id})),
+    ];
+    state.directory = () => ok([...groups,...state.types]);
+    await open(page);
+    await page.getByRole('button',{name:'筛选运动记录',exact:true}).click();
+    const sheet = page.getByRole('dialog',{name:'筛选',exact:true});
+    const field = sheet.getByRole('button',{name:'运动类型',exact:true});
+    await field.click();
+    const picker = page.getByRole('dialog',{name:'选择运动类型',exact:true});
+    await expect(picker.getByRole('button',{name:'走跑与户外 / 越野跑'})).toBeVisible();
+    await picker.getByRole('button',{name:'全部走跑与户外'}).click();
+    await expect(field).toContainText('走跑与户外');
+    const summary = page.waitForRequest(req => new URL(req.url()).pathname === statPath);
+    await sheet.getByRole('button',{name:'确定',exact:true}).click();
+    expect(new URL((await summary).url()).searchParams.get('exerciseTypeId')).toBe(walk);
+    await expect(page.locator('.metrics')).not.toContainText('运动量');
+    await tile(calendar(page),earlier,3,'跑步、健走').click();
+    const day=detail(page,earlier);
+    await expect(day).toContainText('前日第二段跑步');
+    await expect(day).toContainText('前日快走');
+    await expect(day).not.toContainText('前日深蹲');
+    expect(state.queries).toContainEqual({date:earlier,page:1,type:walk});
+    await close(day);
+    await page.getByRole('button',{name:'新增运动',exact:true}).click();
+    const selected=page.getByRole('button',{name:'选择运动类型',exact:true});
+    await expect(selected).toContainText('走跑与户外 / 跑步');
+    await selected.click();
+    const add=page.getByRole('dialog',{name:'选择运动',exact:true});
+    await expect(add.getByRole('button',{name:'全部走跑与户外'})).toHaveCount(0);
+    await expect(add.getByText('越野跑')).toHaveCount(0);
+    await expect(add.getByRole('button',{name:'最近 · 跑步'})).toBeVisible();
+    await expect(add.getByRole('button',{name:'常用 · 深蹲'})).toBeVisible();
+    await expect(add.getByRole('group',{name:'运动分组'}).getByRole('button')).toHaveCount(12);
+    await waitForMotion(page);
+    await add.screenshot({path:info.outputPath('exercise-groups.png')});
+    await add.getByRole('button',{name:'常用 · 深蹲'}).tap();
+    await expect(selected).toContainText('腿臀训练 / 深蹲');
+    await selected.click();
+    await add.getByRole('button',{name:'最近 · 跑步'}).tap();
+    await expect(selected).toContainText('走跑与户外 / 跑步');
+    await selected.click();
+    await add.getByRole('button',{name:'腿臀训练',exact:true}).click();
+    await expect(add.getByRole('button',{name:'腿臀训练 / 深蹲'})).toBeVisible();
+    await add.getByRole('textbox',{name:'搜索运动',exact:true}).fill('快走');
+    await add.getByRole('button',{name:'走跑与户外 / 健走'}).click();
+    await expect(selected).toContainText('走跑与户外 / 健走');
+  });
+}

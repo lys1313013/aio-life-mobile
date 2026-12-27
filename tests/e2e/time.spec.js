@@ -1,3 +1,4 @@
+const { exerciseTypes: exerciseDirectory } = require('./support/exercise-types');
 const { attachmentKey } = require('./fixtures.js');
 const { waitForMotion } = require('./support/motion');
 const { dismissModal } = require('./modal');
@@ -29,7 +30,7 @@ async function setup(page, options = {}) {
     }
     if (path === '/api/timeRecord/recommendNext') data = { records: state.records.filter(r => r.date === url.searchParams.get('date')), recommend: state.full ? null : { categoryId: '1', startMinute: 600, endMinute: 659, ...state.recommendation, date: today } };
     if (path === '/api/timeRecord/relateTypes') data = [{ label: '阅读', value: 1 }, { label: '观影', value: 2 }];
-    if (path === '/api/userDictType/getByDictType') data = { dictDetailList: state.exerciseTypes || [{ id: '9223372036854775806', dictLabel: '俯卧撑' }] };
+    if (path === '/api/exerciseRecord/types') data = exerciseDirectory(state.exerciseTypes || [{ id: '9223372036854775806', dictLabel: '俯卧撑' }]);
     if (path === '/api/timeRecord' && method === 'POST') {
       state.creates.push(req.postDataJSON());
       await new Promise(resolve => setTimeout(resolve, 200));
@@ -40,6 +41,7 @@ async function setup(page, options = {}) {
     if (match && method === 'GET') {
       if (state.detailFailure) return route.abort();
       data = state.records.find(r => r.id === match[1]);
+      if (data) data = { ...data, exerciseVersion: 'opened' };
     }
     if (match && method === 'PUT') {
       const payload = req.postDataJSON(); state.updates.push(payload); state.updateIds.push(match[1]);
@@ -181,7 +183,7 @@ async function openWheelEditor(page, apiMock, recommend, records = []) {
     'GET /api/timeTrackerCategory/list': response([{ id: '1', name: '吃饭', color: '#f59e0b', icon: 'lucide:soup' }]),
     'GET /api/timeRecord/recommendNext': response({ records, recommend }),
     'GET /api/timeRecord/relateTypes': response([]),
-    'GET /api/userDictType/getByDictType': response({ dictDetailList: [] }),
+    'GET /api/exerciseRecord/types': response([]),
   });
   await page.goto(`/#/pages/time/edit?date=${today}`);
   return page.getByRole('dialog', { name: '记录时间', exact: true });
@@ -960,7 +962,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await category.getByRole('button', { name: '运动', exact: true }).click();
     await expect.poll(async () => (await dialog.boundingBox()).height).toBeGreaterThan(simple.height);
     await dialog.getByRole('button', { name: '添加运动', exact: true }).click();
-    await page.locator('.modal-panel[aria-label="选择运动"]').getByRole('button', { name: '俯卧撑', exact: true }).click();
+    await page.locator('.modal-panel[aria-label="选择运动"]').getByRole('button', { name: '模拟分组 / 俯卧撑', exact: true }).click();
     await page.locator('.modal-panel[aria-label="添加一组"] [aria-label="本组数量"] input').fill('12');
     await page.locator('.modal-panel[aria-label="添加一组"]').getByRole('button', { name: '保存', exact: true }).click();
     for (let i = 1; i < 16; i++) {
@@ -1330,7 +1332,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await page.emulateMedia({ colorScheme });
     await setup(page);
     const requests = [];
-    await page.route('**/api/userDictType/getByDictType?**', route => { requests.push(route); });
+    await page.route('**/api/exerciseRecord/types', route => { requests.push(route); });
     await page.getByRole('button', { name: '编辑记录 晨间运动' }).click();
     const editor = page.locator('.modal-panel[aria-label="编辑时迹"]');
     await expect.poll(() => requests.length).toBe(1);
@@ -1349,12 +1351,12 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await picker.getByRole('button', { name: '重试运动类型' }).click();
     await expect.poll(() => requests.length).toBe(2);
     await expect(picker.getByRole('status', { name: '正在加载运动项目' })).toBeVisible();
-    await requests[1].fulfill({ json: { code: 0, data: { dictDetailList: [{ id: '9223372036854775806', dictLabel: '俯卧撑' }] } } });
-    await expect(picker.getByRole('button', { name: '俯卧撑', exact: true })).toBeVisible();
+    await requests[1].fulfill({ json: { code: 0, data: exerciseDirectory([{ id: '9223372036854775806', dictLabel: '俯卧撑' }]) } });
+    await expect(picker.getByRole('button', { name: '模拟分组 / 俯卧撑', exact: true })).toBeVisible();
     await expect(picker.getByRole('status')).toHaveCount(0);
     await closeEditor(page);
     await editor.getByRole('button', { name: '添加运动', exact: true }).click();
-    await expect(picker.getByRole('button', { name: '俯卧撑', exact: true })).toBeVisible();
+    await expect(picker.getByRole('button', { name: '模拟分组 / 俯卧撑', exact: true })).toBeVisible();
     await expect(picker.getByRole('status')).toHaveCount(0);
     expect(requests).toHaveLength(2);
   });
@@ -1462,7 +1464,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await expect(editor.getByRole('alert')).toContainText('填写有效数量');
     await exerciseIcon.click();
     const exercisePicker = page.locator('.modal-panel[aria-label="选择运动"]');
-    await expect(exercisePicker.getByRole('button', { name: '俯卧撑', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(exercisePicker.getByRole('button', { name: '模拟分组 / 俯卧撑', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await waitForMotion(page);
     await page.screenshot({ path: `artifacts/time-compact/exercise-picker-${width}-${colorScheme}.png` });
     // uni-input 单独绘制占位文本，输入框按 FormField 的可访问名称定位。
@@ -1472,8 +1474,8 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await expect(exercisePicker.getByText('未找到匹配的运动')).toBeVisible();
     await search.fill(' 腹轮 ');
     await expect(exercisePicker.getByRole('button', { name: '俯卧撑' })).toHaveCount(0);
-    await exercisePicker.getByRole('button', { name: '健腹轮', exact: true }).click();
-    await expect(typeButton).toHaveText('健腹轮');
+    await exercisePicker.getByRole('button', { name: '模拟分组 / 健腹轮', exact: true }).click();
+    await expect(typeButton).toHaveText('模拟分组 / 健腹轮');
     await expect(typeButton.locator('.exercise-edit-icon')).toHaveCount(0);
     await editor.locator('[aria-label="本组数量"] input').fill('25');
     await editor.getByRole('button', { name: '保存', exact: true }).click();
@@ -1504,14 +1506,14 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await previousMinute(page, '结束时间');
     await expect(dialog.locator('.compact-duration')).toHaveText('59分');
     await add.click();
-    await exercisePicker.getByRole('button', { name: '瑜伽', exact: true }).click();
+    await exercisePicker.getByRole('button', { name: '模拟分组 / 瑜伽', exact: true }).click();
     const minutes = addEditor.locator('[aria-label="本组数量"] input');
     await expect(minutes).toHaveValue('59');
     await addEditor.getByRole('button', { name: '修改运动类型' }).click();
-    await exercisePicker.getByRole('button', { name: '健腹轮', exact: true }).click();
+    await exercisePicker.getByRole('button', { name: '模拟分组 / 健腹轮', exact: true }).click();
     await expect(minutes).toHaveValue('10');
     await addEditor.getByRole('button', { name: '修改运动类型' }).click();
-    await exercisePicker.getByRole('button', { name: '瑜伽', exact: true }).click();
+    await exercisePicker.getByRole('button', { name: '模拟分组 / 瑜伽', exact: true }).click();
     await expect(minutes).toHaveValue('59');
     await minutes.fill('45');
     await addEditor.getByRole('button', { name: '保存', exact: true }).click();
@@ -1525,6 +1527,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
 
     await dialog.getByRole('button', { name: '保存', exact: true }).click();
     await expect(dialog).toHaveCount(0);
+    expect(state.updates[0].exerciseVersion).toBe('opened');
     expect(state.updates[0].exercises).toEqual([
       { ...exercises[0], exerciseTypeId: exercises[2].exerciseTypeId, exerciseCount: 25 },
       exercises[1],

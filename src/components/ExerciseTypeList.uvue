@@ -1,0 +1,118 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import CategoryIcon from './CategoryIcon.uvue'
+import HorizontalScroll from './HorizontalScroll.uvue'
+import { exerciseChoices, type ExerciseType } from '../services/exercise-types.ts'
+import { themeClass, themePalette } from '../services/theme.ts'
+
+const props = defineProps<{
+  types: ExerciseType[]
+  selectedId: string
+  search: string
+  allowGroups?: boolean
+  history?: boolean
+}>()
+const emit = defineEmits(['select'])
+const currentId = ref('')
+const query = computed(() => props.search.trim().toLowerCase())
+const choices = computed(() => exerciseChoices(props.types, !!props.history, query.value))
+const current = computed(() => {
+  const selected = props.types.find(item => item.id === props.selectedId)
+  const id = currentId.value || selected?.parentId || props.selectedId
+  return choices.value.groups.find(group => group.id === id) || choices.value.groups[0]
+})
+const emptyChoice = computed(() => props.types.find(item => !item.id))
+const items = computed(() => {
+  if (!query.value) return choices.value.matches.filter(item => item.parentId === current.value?.id)
+  const groups = props.allowGroups ? choices.value.groups.filter(item => item.dictLabel.toLowerCase().includes(query.value)) : []
+  return [...groups, ...choices.value.matches]
+})
+function itemText(item: ExerciseType) {
+  if (!item.parentId) return '全部' + item.dictLabel
+  if (query.value) return item.path || item.dictLabel
+  // 统计视图提供的选项名称已经包含完整路径。
+  const prefix = current.value?.dictLabel + ' / '
+  return !item.path && item.dictLabel.startsWith(prefix) ? item.dictLabel.slice(prefix.length) : item.dictLabel
+}
+</script>
+
+<template>
+  <view class="exercise-options">
+    <template v-if="!query">
+      <view v-for="section in choices.shortcuts" :key="section.label" class="quick" role="group" :aria-label="section.label">
+        <text class="caption" :class="themeClass('caption')">{{ section.label }}</text>
+        <HorizontalScroll class="quick-scroll" :label="section.label">
+          <view class="quick-items">
+            <button v-for="item in section.items" :key="item.id" role="button" hover-class="none" class="choice quick-choice"
+              :aria-label="section.label + ' · ' + item.dictLabel" :aria-pressed="selectedId === item.id"
+              @click="emit('select', item.id)">
+              <text class="name" :class="themeClass('name')" :style="selectedId === item.id ? {color: themePalette().accentColor} : {}">{{ item.dictLabel }}</text>
+            </button>
+          </view>
+        </HorizontalScroll>
+      </view>
+    </template>
+    <view class="columns">
+      <scroll-view v-if="!query && (choices.groups.length || emptyChoice)" direction="vertical" scroll-y enhanced :show-scrollbar="false"
+        class="roots" :class="themeClass('roots')" :scroll-into-view="!currentId && selectedId && current ? 'group-' + current.id : ''" role="group" aria-label="运动分组">
+        <button v-if="emptyChoice" role="button" hover-class="none" class="choice" :aria-label="emptyChoice.dictLabel"
+          :aria-pressed="!selectedId" @click="emit('select','')">
+          <text class="name" :class="themeClass('name')">{{ emptyChoice.dictLabel }}</text>
+        </button>
+        <button v-for="group in choices.groups" :id="'group-' + group.id" :key="group.id" role="button" hover-class="none"
+          class="choice" :class="{ active: group.id === current?.id }" :aria-label="group.dictLabel"
+          :aria-pressed="current?.id === group.id" @click="currentId = group.id">
+          <text class="name" :class="themeClass('name')" :style="group.id === current?.id ? {color: themePalette().accentColor} : {}">{{ group.dictLabel }}</text>
+        </button>
+      </scroll-view>
+      <scroll-view :key="query || current?.id || 'empty'" direction="vertical" scroll-y enhanced :show-scrollbar="false" class="children">
+        <button v-if="allowGroups && current && !query" role="button" hover-class="none" class="choice"
+          :aria-label="'全部' + current.dictLabel" :aria-pressed="current.id === selectedId" @click="emit('select',current.id)">
+          <text class="name" :style="{color: themePalette().accentColor}">全部{{ current.dictLabel }}</text>
+        </button>
+        <view class="options">
+          <button v-for="item in items" :key="item.id" role="button" hover-class="none"
+            class="choice option" :class="{ result: !!query, active: item.id === selectedId }"
+            :aria-label="item.path || item.dictLabel" :aria-pressed="item.id === selectedId" @click="emit('select',item.id)">
+            <CategoryIcon v-if="item.icon" optional :icon="item.icon" :color="item.color || themePalette().accentColor" :size="20" aria-hidden="true" />
+            <text class="name" :class="[themeClass('name'), { 'result-name': !!query }]" :style="selectedId === item.id ? {color: themePalette().accentColor} : {}">{{ itemText(item) }}</text>
+          </button>
+        </view>
+        <text v-if="!items.length" class="caption" :class="themeClass('caption')">{{ query ? '未找到匹配的运动' : '暂无可选运动' }}</text>
+      </scroll-view>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../styles/platform' as *;
+@use '../styles/spacing-tokens' as *;
+@use '../styles/typography' as *;
+@use '../styles/theme-tokens' as *;
+@use '../styles/text-colors' as *;
+.exercise-options { flex: 1; min-height: 0; }
+.quick { flex-direction: row; align-items: center; flex-shrink: 0; }
+.quick-scroll { flex: 1; width: 0; height: $space-controlMin; }
+.quick-items { flex-direction: row; flex-wrap: nowrap; }
+.columns { flex: 1; height: 0; flex-direction: row; gap: $space-inline; }
+.roots { width: 32%; background-color: $theme-page-light; border-radius: $space-inline; }
+.roots-dark { background-color: $theme-page-dark; }
+.children { flex: 1; width: 0; }
+.options { flex-direction: row; flex-wrap: wrap; }
+.choice {
+  @include button-background(transparent);
+  display: flex; flex-direction: column; justify-content: center; align-items: center;
+  width: 100%; min-height: $space-controlMin; margin: 0; padding: $space-detail;
+  border-radius: $space-inline; gap: $space-detail;
+  @include borderless-button;
+}
+.quick-choice { flex-shrink: 0; min-width: $space-controlMin; width: auto; padding: 0 $space-inline; }
+.option { width: 50%; min-height: $space-controlMin + $space-card; }
+.result { width: 100%; min-height: $space-controlMin; flex-direction: row; justify-content: flex-start; gap: $space-inline; }
+.active { @include button-background(rgba(74, 133, 239, 0.12)); }
+.name { @include type-style('label'); @include wrap-long-text; text-align: center; color: $theme-navigation-light; }
+.result-name { flex: 1; min-width: 0; text-align: left; }
+.name-dark { color: $theme-navigation-dark; }
+.caption { @include type-style('caption'); color: $text-secondary-light; }
+.caption-dark { color: $text-secondary-dark; }
+</style>
