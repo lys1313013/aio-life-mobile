@@ -1,0 +1,222 @@
+<script setup lang="ts">
+import { computed, getCurrentInstance, nextTick, onMounted, ref, watch } from 'vue'
+import AioChart from '../../components/AioChart.uvue'
+import AppIcon from '../../components/AppIcon.uvue'
+import { isDark, themeClass } from '../../services/theme.ts'
+import { duration } from './report.ts'
+import type { Chapter, Keyword, Report, Scene } from './report.ts'
+import { sceneLayout } from './scene-layout.ts'
+import type { ReportViewport } from './scene-layout.ts'
+import JourneyArt from './JourneyArt.uvue'
+import valley from './static/valley.png'
+
+const props = defineProps<{
+  chapter: Chapter
+  report: Report
+  dimensions: ReportViewport
+  active: boolean
+  keyword?: Keyword
+  canChange: boolean
+}>()
+const emit = defineEmits(['changeWord', 'unlock', 'viewport'])
+const instance = getCurrentInstance()
+const copyHeight = ref(0)
+const wide = computed(() => props.dimensions.wide)
+const layout = computed(() => sceneLayout(props.chapter.scene, props.dimensions, copyHeight.value))
+const compact = computed(() => layout.value.compact)
+const final = computed(() => props.chapter.scene === 'stars')
+const overflow = ref(0)
+let scrollTop = 0
+
+function notify() {
+  if (props.active) emit('viewport', { scene: props.chapter.scene, max: overflow.value, top: scrollTop })
+}
+
+function scroll(event) {
+  scrollTop = Math.max(0, event.detail.scrollTop)
+  notify()
+}
+
+// 提前排好相邻画面，避免手指松开后标题再跳一次。只有当前页决定是否需要页内滚动。
+let revision = 0
+async function measure() {
+  const version = ++revision
+  await nextTick()
+  if (!instance?.proxy || version !== revision) return
+  uni.createSelectorQuery().in(instance.proxy).select('.writing').boundingClientRect(rect => {
+    if (version !== revision || !rect || Array.isArray(rect) || rect.height <= 0) return
+    copyHeight.value = Math.ceil(rect.height)
+    overflow.value = Math.max(0, layout.value.top + copyHeight.value - layout.value.body)
+    scrollTop = Math.min(scrollTop, overflow.value)
+    notify()
+  }).exec()
+}
+onMounted(measure)
+watch(() => [props.active, props.chapter, final.value && props.keyword, props.dimensions, props.canChange], measure, { flush: 'post' })
+
+// 每幅画取一组高光与暗部的颜色，让画面的雾气一直延伸到页底。
+const colors: Record<Scene, string[]> = {
+  bridge: ['#a93c20', '#ffb18d', '255,242,220', '39,30,32'],
+  coast: ['#116657', '#86dfc4', '228,246,239', '19,39,43'],
+  clock: ['#764817', '#ffc478', '253,242,216', '38,35,29'],
+  bike: ['#245d71', '#94d2fc', '237,246,228', '22,39,45'],
+  window: ['#74478b', '#d5b4ff', '251,238,229', '35,29,46'],
+  town: ['#96374d', '#ffabba', '253,232,222', '40,30,43'],
+  stars: ['#38518c', '#adcaff', '232,241,254', '19,29,54'],
+  lake: ['#155c7b', '#81d4ed', '225,243,246', '19,36,46'],
+  camera: ['#85451c', '#ffc28d', '255,239,211', '41,33,28'],
+  closet: ['#8c3c51', '#ffb6cb', '255,236,232', '43,29,39'],
+  home: ['#794622', '#ffcc94', '255,238,212', '37,32,36'],
+}
+const accent = computed(() => colors[props.chapter.scene][isDark.value ? 1 : 0])
+const tone = computed(() => colors[props.chapter.scene][isDark.value ? 3 : 2])
+const paper = computed(() => 'rgb(' + tone.value + ')')
+const wash = computed(() => {
+  const tint = 'rgba(' + tone.value
+  const direction = wide.value ? 'right' : 'bottom'
+  let steps = tint + ',0), ' + paper.value
+  // #ifndef APP
+  steps = tint + ',0), ' + tint + ',0.16) 25%, ' + tint + ',0.89) 68%, ' + paper.value + ' 96%'
+  // #endif
+  return 'linear-gradient(to ' + direction + ', ' + steps + ')'
+})
+const hills = computed(() => ({
+  height: Math.round(Math.min(props.dimensions.width * 0.36, props.dimensions.height * 0.16)) + 'px',
+  opacity: isDark.value ? 0.6 : 0.84,
+}))
+const months = Array.from({ length: 12 }, (_, i) => String(i + 1))
+const series = computed(() => [{ name: '记录天数', values: props.report.monthlyDays, color: accent.value }])
+</script>
+
+<template>
+  <scroll-view class="page-scroll" :scroll-y="overflow > 1" :direction="overflow > 1 ? 'vertical' : 'none'" enhanced :show-scrollbar="false" @scroll="scroll">
+    <view class="scene" :aria-hidden="!active" :style="{ backgroundColor: paper, paddingBottom: dimensions.safeBottom + 'px' }">
+      <view class="scenery" :style="{ width: layout.artWidth + 'px', height: layout.artHeight + 'px' }">
+        <JourneyArt :scene="chapter.scene" :active="active" :width="layout.artWidth" :height="layout.artHeight">
+          <view class="fade" :class="wide ? 'fade-side' : 'fade-bottom'" :style="{ backgroundImage: wash }" />
+        </JourneyArt>
+      </view>
+      <image class="valley" :src="valley" mode="scaleToFill" :style="hills" aria-hidden="true" />
+      <view class="story" :class="{ 'story-wide': wide }" :style="{ minHeight: layout.body + 'px' }">
+        <view class="writing" :class="{ 'writing-compact': compact, 'writing-arrive': active }"
+          :style="{ marginTop: layout.top + 'px' }">
+          <view class="chapter-heading">
+            <view class="rule" :style="{ backgroundColor: accent }" />
+            <text class="overline" :style="{ color: accent }">{{ chapter.label }}</text>
+            <view class="rule" :style="{ backgroundColor: accent }" />
+          </view>
+          <text class="headline" :class="[themeClass('headline'), { 'compact-headline': compact, 'long-headline': chapter.title.length > 10 }]" role="heading">
+            {{ final ? keyword?.word : chapter.title }}
+          </text>
+          <view class="prose">
+            <text v-if="final" class="line" :class="themeClass('line')">{{ keyword?.reason }}</text>
+            <text v-for="(line, i) in chapter.lines" :key="i" class="line" :class="themeClass('line')">{{ line }}</text>
+          </view>
+          <view v-if="chapter.scene === 'coast'" class="months" aria-label="各月记录天数">
+            <AioChart label="各月记录天数" style="background-color: transparent" kind="bar" unit="天" :labels="months" :series="series" :height="compact ? 76 : 98"
+              hide-title hide-period-selector hide-unit hide-values hide-legend hide-scale show-bar-values hide-zero-bar-values
+              integer-values flush-bottom fit-legend />
+          </view>
+          <view v-if="chapter.scene === 'clock'" class="times">
+            <view v-for="(category, i) in report.time?.categories" :key="i" class="rank">
+              <text class="order" :style="{ color: accent }">{{ '0' + (i + 1) }}</text>
+              <text class="category" :class="themeClass('category')">{{ category.name }}</text>
+              <text class="amount" :style="{ color: accent }">{{ duration(category.minutes) }}</text>
+            </view>
+          </view>
+          <view v-if="(final && canChange) || (chapter.scene === 'bridge' && report.lockedMenuPath)" class="auxiliary-slot">
+            <button v-if="active && final" role="button" hover-class="none" class="auxiliary"
+              aria-label="换个关键词" @click="$emit('changeWord')">
+              <AppIcon name="ant-design:reload-outlined" :size="18" :color="accent" />
+              <text class="auxiliary-label" :style="{ color: accent }">换个关键词</text>
+            </button>
+            <button v-else-if="active" role="button" hover-class="none" class="auxiliary"
+              aria-label="解锁更多记录" @click="$emit('unlock')">
+              <AppIcon name="lucide:lock" :size="18" :color="accent" />
+              <text class="auxiliary-label" :style="{ color: accent }">解锁更多记录</text>
+            </button>
+          </view>
+        </view>
+      </view>
+      <view class="foot" :class="{ 'foot-wide': wide }"><slot /></view>
+    </view>
+  </scroll-view>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/typography' as *;
+@use './controls' as *;
+
+.scene { position: relative; width: 100%; }
+.story { width: 100%; align-items: center; flex-shrink: 0; }
+.story-wide { width: 46%; align-self: flex-end; justify-content: center; }
+.scenery { position: absolute; top: 0; left: 0; overflow: hidden; pointer-events: none; }
+.valley { position: absolute; width: 100%; left: 0; bottom: 0; pointer-events: none; }
+.page-scroll { width: 100%; height: 100%; }
+.fade { position: absolute; right: 0; bottom: 0; }
+.fade-bottom { width: 100%; height: 44%; }
+.fade-side { width: 32%; height: 100%; }
+.foot {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  height: $space-controlMin + $space-page;
+  justify-content: flex-start;
+  align-items: center;
+}
+.foot-wide { width: 46%; align-self: flex-end; }
+.writing {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 540px;
+  flex-shrink: 0;
+  justify-content: center;
+  align-items: center;
+  padding: $space-section $space-overlayBlock;
+}
+.writing-compact { padding: $space-inline $space-modal; }
+.chapter-heading { flex-direction: row; align-items: center; gap: $space-section; }
+.rule { width: $space-overlayBlock; height: $space-hairline; opacity: 0.6; }
+.overline { @include type-style('label-strong'); letter-spacing: type-tracking('number'); }
+.headline {
+  @include type-style('display-wide');
+  font-family: type-family('serif');
+  letter-spacing: type-tracking('number');
+  text-align: center;
+  color: $theme-navigation-light;
+  margin-top: $space-inline;
+  margin-bottom: $space-modal;
+}
+.headline-dark { color: $theme-navigation-dark; }
+.compact-headline { @include type-style('display'); margin-top: $space-detail; margin-bottom: $space-inline; }
+.long-headline { @include type-style('hero'); }
+.prose { width: 100%; gap: $space-detail; align-items: center; }
+.line {
+  @include type-style('prose');
+  @include wrap-long-text;
+  max-width: 100%;
+  text-align: center;
+  color: #45434a;
+  /* #ifdef WEB */
+  text-wrap: balance;
+  /* #endif */
+}
+.line-dark { color: #d9dbe4; }
+.months, .times { margin-top: $space-modal; width: 100%; max-width: 350px; }
+.times { gap: $space-inline; }
+.rank { flex-direction: row; align-items: center; gap: $space-inline; }
+.order { @include type-style('caption-strong'); }
+.category { @include type-style('body'); @include wrap-long-text; flex: 1; min-width: 0; color: $theme-navigation-light; }
+.category-dark { color: $theme-navigation-dark; }
+.amount { @include type-style('metric-inline'); flex-shrink: 0; }
+.auxiliary-slot { margin-top: $space-inline; min-height: $space-controlMin; }
+.auxiliary { @include control(0, 0 $space-section); }
+.auxiliary-label { @include type-style('label-strong'); }
+@keyframes arrive { from { opacity: 0.3; transform: translateY($space-section); } to { opacity: 1; transform: translateY(0); } }
+.writing-arrive { animation: arrive 520ms ease-out; }
+/* #ifdef WEB */
+@media (prefers-reduced-motion: reduce) { .writing-arrive { animation: none; } }
+/* #endif */
+</style>

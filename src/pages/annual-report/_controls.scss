@@ -1,0 +1,25 @@
+@use '../../styles/platform' as *;
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/typography' as *;
+
+@mixin control($margin: 0, $padding: 0) {
+  @include button-background(transparent);
+  margin: $margin;
+  padding: $padding;
+  min-width: $space-controlMin;
+  min-height: $space-controlMin;
+  border: 0;
+  border-radius: $space-overlayBlock;
+  box-sizing: border-box;
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: $space-detail;
+  @include borderless-button;
+  /* #ifdef WEB */
+  &:focus-visible { outline: $space-micro solid $theme-accent-light; }
+  /* #endif */
+}

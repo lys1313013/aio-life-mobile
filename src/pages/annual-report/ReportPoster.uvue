@@ -1,0 +1,180 @@
+<script setup lang="ts">
+import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import AdaptiveModal from '../../components/AdaptiveModal.uvue'
+import MobileButton from '../../components/MobileButton.uvue'
+import { themeClass } from '../../services/theme.ts'
+import { useWindowResize } from '../../services/window-resize.ts'
+import spacing from '../../styles/spacing.json'
+import typography from '../../styles/typography.json'
+import stars from './static/stars.jpg'
+import { previewFile, releasePreview } from './poster-file.ts'
+import type { posterSummary } from './report.ts'
+
+const props = defineProps<{ summary: ReturnType<typeof posterSummary>; canSave: () => boolean }>()
+const emit = defineEmits(['close'])
+const instance = getCurrentInstance()
+const image = ref('')
+const loading = ref(true)
+const saving = ref(false)
+const error = ref('')
+const saveError = ref('')
+const available = ref(uni.getWindowInfo().windowHeight)
+useWindowResize(() => { available.value = uni.getWindowInfo().windowHeight })
+const width = 420
+const height = 700
+const scale = 3
+const modalWidth = computed(() => Math.min(width, Math.max(256, (available.value - spacing.controlMin * 5) * width / height + spacing.modal * 2)))
+let mounted = true
+onUnmounted(() => {
+  mounted = false
+  if (!saving.value) releasePreview(image.value)
+})
+
+function draw(ctx, art) {
+  ctx.canvas.width = width * scale
+  ctx.canvas.height = height * scale
+  ctx.scale(scale, scale)
+  ctx.fillStyle = '#fff8e9'
+  ctx.fillRect(0, 0, width, height)
+  ctx.drawImage(art, -98, 0, 616, 308)
+  const { year, word, reason, days, months, streak, through, monthlyDays } = props.summary
+  const ink = '#142e51', blue = '#385e8b', muted = '#5a7089', gold = '#a04729'
+  function label(value: string, x: number, y: number, role: keyof typeof typography.poster, color: string) {
+    const font = typography.poster[role]
+    ctx.font = font.weight + ' ' + font.size + 'px ' + typography.families.canvas
+    ctx.fillStyle = color
+    ctx.textAlign = 'center'
+    ctx.fillText(value, x, y)
+  }
+  label('AIO LIFE    /    ' + year + ' 年度专列', 210, 343, 'caption', gold)
+  label(word, 210, 396, 'hero', ink)
+  const text = typography.poster.body
+  ctx.font = text.weight + ' ' + text.size + 'px ' + typography.families.canvas
+  const lines: string[] = []
+  let line = ''
+  for (const char of reason) {
+    if (line && ctx.measureText(line + char).width > width - 72 && !'，。'.includes(char)) {
+      lines.push(line)
+      line = ''
+    }
+    line += char
+  }
+  if (line) lines.push(line)
+  lines.forEach((row, i) => label(row, 210, 435 + (i - (lines.length - 1) / 2) * text.lineHeight, 'body', blue))
+  const peak = Math.max(...monthlyDays)
+  monthlyDays.forEach((count, i) => {
+    const x = 56 + i * 28
+    const h = Math.max(2, Math.round(54 * count / peak))
+    ctx.fillStyle = count === peak ? '#ca5b31' : count ? '#557fac' : '#c2ced9'
+    ctx.fillRect(x - 5, 525 - h, 10, h)
+    label(String(i + 1), x, 547, 'caption', muted)
+  })
+  ctx.fillStyle = '#cbbfa9'
+  for (let x = 10; x < width; x += 10) ctx.fillRect(x, 570, 5, 1)
+  const stats = [['记录天数', days + ' 天'], ['记录月份', months + ' 个月'], ['最长连续', streak + ' 天']]
+  stats.forEach(([name, value], i) => {
+    label(value, 80 + i * 130, 611, 'heading', ink)
+    label(name, 80 + i * 130, 636, 'caption', muted)
+  })
+  label('我的年度关键词    ·    截至 ' + through, 210, 678, 'caption', gold)
+}
+
+async function generate() {
+  loading.value = true
+  error.value = ''
+  await nextTick()
+  if (!mounted || !props.canSave()) return
+  uni.createCanvasContextAsync({
+    id: 'annual-ticket',
+    component: instance?.proxy,
+    async success(context) {
+      try {
+        const ctx = context.getContext('2d')
+        if (!ctx) throw Error('画布初始化失败，请重试')
+        const art = context.createImage()
+        await new Promise<void>((resolve, reject) => {
+          art.onload = () => resolve()
+          art.onerror = () => reject(Error('插画加载失败，请重试'))
+          art.src = stars
+        })
+        if (!mounted || !props.canSave()) return
+        draw(ctx, art)
+        const path = await previewFile(context.toDataURL('image/png'))
+        if (mounted && props.canSave()) image.value = path
+        else releasePreview(path)
+      } catch (reason) {
+        if (mounted) error.value = reason.message || '海报生成失败，请重试'
+      } finally {
+        if (mounted) loading.value = false
+      }
+    },
+    fail() {
+      if (!mounted) return
+      loading.value = false
+      error.value = '当前平台画布暂不可用，请重试'
+    },
+  })
+}
+onMounted(generate)
+
+function save() {
+  if (!image.value || saving.value || !props.canSave()) return
+  saveError.value = ''
+  // #ifdef WEB
+  const anchor = document.createElement('a')
+  anchor.href = image.value
+  anchor.download = 'AIO-Life-' + props.summary.year + '.png'
+  anchor.click()
+  // #endif
+  // #ifndef WEB
+  saving.value = true
+  uni.saveImageToPhotosAlbum({
+    filePath: image.value,
+    success() {
+      if (mounted) uni.showToast({ title: '已保存', icon: 'success' })
+    },
+    fail() {
+      if (mounted) saveError.value = '相册保存失败，请检查权限后重试'
+    },
+    complete() {
+      if (mounted) saving.value = false
+      else releasePreview(image.value)
+    },
+  })
+  // #endif
+}
+</script>
+
+<template>
+  <AdaptiveModal label="年度海报" :max-width="modalWidth" show-close :loading="loading" :load-error="error" :busy="saving"
+    @retry="generate" @close="emit('close')">
+    <template #header>
+      <canvas id="annual-ticket" canvas-id="annual-ticket" type="2d" class="draw" aria-hidden="true" />
+    </template>
+    <template #loading>
+      <view class="paper skeleton" :class="themeClass('skeleton')" />
+    </template>
+    <view class="paper">
+      <image class="preview" :src="image" mode="aspectFit" :aria-label="summary.year + ' 年度关键词，' + summary.word" />
+    </view>
+    <template #footer>
+      <text v-if="saveError" class="save-error" :class="themeClass('save-error')" role="alert">{{ saveError }}</text>
+      <MobileButton label="保存海报" :loading="saving" :disabled="!image" prevent-repeat @click="save" />
+    </template>
+  </AdaptiveModal>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/typography' as *;
+@use '../../styles/platform' as *;
+@use '../../styles/skeleton';
+
+.draw { position: absolute; left: -1500px; top: 0; width: 420px; height: 700px; }
+.paper { @include cover-frame(420, 700); }
+.preview { position: absolute; width: 100%; height: 100%; top: 0; left: 0; }
+.skeleton { @include skeleton.shape; @include skeleton.pulse; }
+.skeleton-dark { @include skeleton.dark; }
+@include skeleton.motion('.skeleton');
+.save-error { @include type-style('label'); color: #b52e36; }
+.save-error-dark { color: #fca5a5; }
+</style>

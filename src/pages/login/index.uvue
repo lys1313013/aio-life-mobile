@@ -16,6 +16,9 @@ import { validateCredentials } from '../../services/contract.ts'
 import { restoreSession, session, webLoginReturnPath } from '../../services/session.ts'
 import { fetchWechatCapabilities, startWechatLogin, registerWithWechat, bindWechatAccount, initializeWechatPassword } from '../../services/wechat-auth.ts'
 import { readRememberedUsername, saveRememberedUsername } from '../../services/remembered-login.ts'
+// #ifdef WEB
+import SecondaryUnlock from '../../components/SecondaryUnlock.uvue'
+// #endif
 // #ifdef MP-WEIXIN
 import WechatLoginHeader from './WechatLoginHeader.uvue'
 import blueHourImage from './static/blue-hour.jpg'
@@ -50,6 +53,10 @@ const accountUsername = ref('')
 const newPassword = ref('')
 const confirmPassword = ref('')
 let capabilitiesLoaded = false
+// #ifdef WEB
+const fromAnnualReport = ref(false)
+onLoad(options => { fromAnnualReport.value = options?.from === 'annual-report' })
+// #endif
 onLoad(options => { if (options?.closed === '1') uni.showModal({ title: '注销已受理', content: '账号已停用，后台将持续清理相关数据。注销不可撤销。', showCancel: false }) })
 
 onShow(async () => {
@@ -85,7 +92,20 @@ async function loadWechatCapabilities() {
   } finally { busy.value = false }
 }
 
-function goHome() { uni.reLaunch({ url: webLoginReturnPath() || '/pages/home/index' }) }
+function goHome() {
+  const scan = webLoginReturnPath()
+  // #ifdef WEB
+  // 只接受固定的入口标记。取消个人中心解锁后，正常进入首页。
+  if (!scan && fromAnnualReport.value) {
+    uni.reLaunch({
+      url: '/pages/annual-report/index',
+      fail: () => { if (session.token) uni.reLaunch({ url: '/pages/home/index' }) },
+    })
+    return
+  }
+  // #endif
+  uni.reLaunch({ url: scan || '/pages/home/index' })
+}
 
 function switchMode(next) {
   if (busy.value) return
@@ -329,6 +349,9 @@ async function setPassword() {
     <text class="login-footer muted" :class="themeClass('muted')">All in One · 人生仪表盘</text>
     <!-- #endif -->
     </scroll-view>
+    <!-- #ifdef WEB -->
+    <SecondaryUnlock v-if="fromAnnualReport" />
+    <!-- #endif -->
   </view>
 </template>
 

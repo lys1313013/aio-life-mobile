@@ -72,6 +72,8 @@ dependencies {
     implementation 'androidx.camera:camera-lifecycle:1.4.1'
     implementation 'androidx.camera:camera-view:1.4.1'
     implementation 'androidx.webkit:webkit:1.6.0'
+    // 5.39 离线 SDK 的本地音频模块依赖 ExoPlayer，AAR 不携带 Maven 的传递依赖。
+    implementation 'com.google.android.exoplayer:exoplayer-core:2.18.0'
     implementation 'com.google.mlkit:barcode-scanning:17.2.0'
     implementation 'com.github.albfernandez:juniversalchardet:2.0.4'
     implementation 'com.tencent.map:tencent-map-vector-sdk:5.6.0'

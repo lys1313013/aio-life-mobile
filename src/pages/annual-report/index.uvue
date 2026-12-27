@@ -1,0 +1,364 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { onBackPress } from '@dcloudio/uni-app'
+import AdaptiveModal from '../../components/AdaptiveModal.uvue'
+import AppIcon from '../../components/AppIcon.uvue'
+import MobileButton from '../../components/MobileButton.uvue'
+import MobilePage from '../../components/MobilePage.uvue'
+import ModalMotion from '../../components/ModalMotion.uvue'
+import PageHeader from '../../components/PageHeader.uvue'
+import PageState from '../../components/PageState.uvue'
+import { navigationContentLayout, readNavigationCapsule, weixinWindowBottom } from '../../services/navigation-layout.ts'
+import { secondaryLock } from '../../services/secondary-lock.ts'
+import { isDark, themeClass } from '../../services/theme.ts'
+import { useWindowResize } from '../../services/window-resize.ts'
+import spacing from '../../styles/spacing.json'
+import typography from '../../styles/typography.json'
+import ReportScene from './ReportScene.uvue'
+import ReportPoster from './ReportPoster.uvue'
+import { firstYear, posterSummary } from './report.ts'
+import { reportViewport, sceneLayout } from './scene-layout.ts'
+import { useReport } from './use-report.ts'
+import { useSoundtrack } from './soundtrack.ts'
+// #ifdef WEB
+import { bindPagerMouseDrag } from '../../services/pager-mouse-drag.ts'
+import { bindVerticalWheel } from './vertical-wheel.ts'
+// #endif
+
+const modal = ref<'' | 'years' | 'info' | 'poster'>('')
+const { playing, stop, toggle } = useSoundtrack()
+const { report, year, currentYear, current, pages, words, keyword, selectedWord, loading, error, refreshing, contentKey,
+  load, selectYear, unlock, canShare } = useReport(() => {
+    stop()
+    modal.value = ''
+  })
+const actionsWidth = spacing.controlMin * 2
+const titleWidth = 84
+const windowInfo = ref(uni.getWindowInfo())
+const capsule = ref(readNavigationCapsule())
+useWindowResize(() => {
+  windowInfo.value = uni.getWindowInfo()
+  capsule.value = readNavigationCapsule()
+})
+const layout = computed(() => navigationContentLayout(windowInfo.value, capsule.value, spacing,
+  { back: true, actionsMinWidth: actionsWidth, contentMinWidth: titleWidth }))
+const safeBottom = computed(() => weixinWindowBottom(windowInfo.value) ?? 0)
+const frame = ref(null)
+const measured = ref<{ width: number; height: number } | null>(null)
+const height = computed(() => measured.value?.height ?? Math.max(1, windowInfo.value.windowHeight
+  - layout.value.statusBarHeight - layout.value.headerHeight))
+const width = computed(() => measured.value?.width ?? windowInfo.value.windowWidth)
+const wide = computed(() => width.value >= 760 && width.value > height.value + layout.value.headerHeight)
+const dimensions = computed(() => reportViewport(width.value, height.value, wide.value, safeBottom.value, typography.roles))
+const cover = computed(() => sceneLayout('bridge', dimensions.value))
+const compact = computed(() => !layout.value.wrapActions && layout.value.availableWidth < actionsWidth + spacing.inline + 154)
+const isLast = computed(() => current.value === pages.value.length - 1 && current.value > 0)
+const poster = computed(() => report.value && keyword.value ? posterSummary(report.value, keyword.value) : null)
+const canTurn = computed(() => modal.value === '' && !secondaryLock.visible && pages.value.length > 1)
+const yearEnd = ref(0)
+const years = computed(() => Array.from({ length: Math.min(12, yearEnd.value - firstYear + 1) }, (_, i) => yearEnd.value - i))
+
+function openYears() {
+  if (!currentYear.value || !year.value) return
+  yearEnd.value = currentYear.value - Math.floor((currentYear.value - year.value) / 12) * 12
+  modal.value = 'years'
+}
+function choose(value: number) {
+  modal.value = ''
+  selectYear(value)
+}
+function turn(index: number) {
+  if (canTurn.value && index >= 0 && index < pages.value.length) current.value = index
+}
+const overflow = ref(false)
+let top = 0
+let max = 0
+watch([current, contentKey], () => { top = 0; max = 0; overflow.value = false }, { flush: 'sync' })
+function viewport(state: { scene: string; top: number; max: number }) {
+  if (pages.value[current.value]?.scene !== state.scene) return
+  top = state.top
+  max = state.max
+  overflow.value = max > 1
+}
+function atEdge(direction: number) {
+  if (!overflow.value) return true
+  // #ifdef WEB
+  // 滚动事件可能晚于下一次按键或起手，直接读此刻的位置。
+  const scroll = activeScroll()
+  if (scroll) return direction > 0 ? scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 2 : scroll.scrollTop <= 2
+  // #endif
+  return direction > 0 ? top >= max - 2 : top <= 2
+}
+function swipe(event) {
+  if (event.detail.source === 'touch') turn(event.detail.current)
+}
+
+// 超长页面先把文字读完，到顶或到底后再起手才翻页。下拉刷新只在封面生效。
+let gesture: { index: number; x: number; y: number; start: boolean; end: boolean; long: boolean } | null = null
+function touchStart(event) {
+  const point = event.touches[0]
+  gesture = event.touches.length === 1 && !modal.value && !secondaryLock.visible
+    ? { index: current.value, x: point.clientX, y: point.clientY, start: atEdge(-1), end: atEdge(1), long: overflow.value } : null
+}
+function cancelTouch() { gesture = null }
+function touchEnd(event) {
+  const origin = gesture
+  const point = event.changedTouches[0]
+  gesture = null
+  if (!origin || !point || origin.index !== current.value || modal.value || secondaryLock.visible) return
+  const dy = point.clientY - origin.y
+  if (Math.abs(dy) <= Math.abs(point.clientX - origin.x)) return
+  if (origin.index === 0 && origin.start && dy > 76) {
+    void load(true)
+  } else if (origin.long && Math.abs(dy) >= 44 && (dy < 0 ? origin.end : origin.start)) {
+    turn(origin.index + (dy < 0 ? 1 : -1))
+  }
+}
+function back() {
+  uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/profile/index' }) })
+}
+function showPoster() {
+  if (poster.value && canShare()) modal.value = 'poster'
+}
+function unlockMore() {
+  modal.value = ''
+  void unlock()
+}
+watch(report, () => { if (modal.value === 'poster') modal.value = '' })
+onBackPress(event => {
+  if (event.from !== 'backbutton' || !modal.value) return false
+  modal.value = ''
+  return true
+})
+
+// #ifdef WEB
+// 浏览器工具栏和嵌入式预览的实际可用高度可能与窗口不同，以页头下方的容器为准。
+watch(frame, (node, _, cleanup) => {
+  const root = node?.$el ?? node
+  if (!root || typeof ResizeObserver === 'undefined') return
+  const observer = new ResizeObserver(([entry]) => {
+    const { width, height } = entry.contentRect
+    if (width > 0 && height > 0) measured.value = { width: Math.floor(width), height: Math.floor(height) }
+  })
+  observer.observe(root)
+  cleanup(() => observer.disconnect())
+}, { flush: 'post' })
+const deck = ref(null)
+function activeScroll() {
+  const root = deck.value?.$el ?? deck.value
+  return root?.querySelector('.scene[aria-hidden="false"]')?.closest('.uni-scroll-view')
+}
+watch(deck, (value, _, cleanup) => {
+  const root = value?.$el ?? value
+  if (!root) return
+  const unbind = bindPagerMouseDrag(root, '.annual-swiper', {
+    nativeSwipe: true,
+    swipe: (dx, dy) => {
+      if (!overflow.value || Math.abs(dy) <= Math.max(44, Math.abs(dx))) return
+      const direction = dy < 0 ? 1 : -1
+      if (atEdge(direction)) turn(current.value + direction)
+      else activeScroll()?.scrollBy({ top: -dy })
+    },
+  })
+  const unwheel = bindVerticalWheel(root, direction => turn(current.value + direction), () => canTurn.value, atEdge)
+  function keydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && !secondaryLock.visible) modal.value = ''
+    if (event.altKey || event.metaKey || event.ctrlKey || !canTurn.value || !root.getClientRects().length) return
+    const direction = ['ArrowUp', 'PageUp'].includes(event.key) ? -1 : ['ArrowDown', 'PageDown'].includes(event.key) ? 1 : 0
+    if (!direction) return
+    event.preventDefault()
+    if (atEdge(direction)) turn(current.value + direction)
+    else activeScroll()?.scrollBy({ top: direction * height.value * 0.7 })
+  }
+  document.addEventListener('keydown', keydown)
+  cleanup(() => { unbind(); unwheel(); document.removeEventListener('keydown', keydown) })
+}, { flush: 'post' })
+// #endif
+</script>
+
+<template>
+  <MobilePage full-bleed paper>
+    <template #header>
+      <PageHeader title="年度报告" local-title back paper :actions-min-width="actionsWidth" :content-min-width="titleWidth" @back="back">
+        <button hover-class="none" role="button" class="control header-year" :disabled="!currentYear" aria-label="选择年份" @click="openYears">
+          <text class="year-title" :class="themeClass('year-title')">{{ year ? year + (compact ? ' 年' : ' 年度报告') : '年度报告' }}</text>
+          <AppIcon v-if="currentYear" navigation name="lucide:chevron-down" />
+        </button>
+        <template #actions>
+          <button hover-class="none" role="button" class="control" aria-label="统计说明" @click="modal = 'info'">
+            <AppIcon navigation name="lucide:circle-question-mark" />
+          </button>
+          <button hover-class="none" role="button" class="control" :aria-label="playing ? '关闭配乐' : '播放配乐'" :aria-pressed="playing" @click="toggle">
+            <AppIcon navigation :name="playing ? 'lucide:music' : 'lucide:volume-x'" :color="playing ? (isDark ? '#ffae89' : '#b13f24') : undefined" />
+          </button>
+        </template>
+      </PageHeader>
+    </template>
+    <view ref="frame" class="annual-frame">
+      <PageState :loading="loading" :error="error" :has-content="!!report" :content-key="String(contentKey)"
+        :show-refresh-indicator="refreshing" @retry="load()">
+        <template #loading>
+          <view class="placeholder" :class="{ 'panels': wide }" :style="{ height: cover.body + 'px' }">
+            <view class="placeholder-visual" :class="themeClass('shape')" :style="{ width: cover.artWidth + 'px', height: cover.artHeight + 'px' }">
+              <view v-if="!wide" class="placeholder-fade" :class="themeClass('placeholder-fade')" />
+            </view>
+            <view class="placeholder-copy" :class="{ 'placeholder-compact': cover.compact }"
+              :style="wide ? { width: '46%' } : { marginTop: cover.top + 'px' }">
+              <view class="label-row"><view class="placeholder-label" :class="themeClass('shape')" /></view>
+              <view class="headline-row" :class="{ 'headline-row-compact': cover.compact }">
+                <view class="placeholder-headline" :class="themeClass('shape')" />
+              </view>
+              <view class="line-row"><view class="placeholder-line" :class="themeClass('shape')" /></view>
+              <view class="line-row end-row"><view class="placeholder-end" :class="themeClass('shape')" /></view>
+            </view>
+          </view>
+          <view class="placeholder-foot" :class="{ 'foot-wide': wide }" :style="{ marginBottom: safeBottom + 'px' }">
+            <view class="placeholder-start"><view class="placeholder-cue" :class="themeClass('shape')" /></view>
+          </view>
+        </template>
+        <view v-if="report" ref="deck" class="annual-deck">
+          <swiper class="annual-swiper" :vertical="true" :style="{ height: height + 'px' }" :current="current" :duration="460"
+            :disable-touch="!canTurn || overflow" easing-function="easeOutCubic" @change="swipe"
+            @touchstart="touchStart" @touchend="touchEnd" @touchcancel="cancelTouch">
+            <swiper-item v-for="(page, index) in pages" :key="page.scene" :item-id="page.scene">
+              <ReportScene :chapter="page" :report="report" :dimensions="dimensions" :active="current === index"
+                :keyword="keyword" :can-change="words.length > 1" @viewport="viewport"
+                @change-word="selectedWord = (selectedWord + 1) % words.length" @unlock="unlockMore">
+                <template v-if="current === index">
+                  <button v-if="pages.length === 1" hover-class="none" role="button" class="control boarding" aria-label="换个年份" @click="openYears">
+                    <text class="action-text">换个年份</text><AppIcon name="lucide:chevron-down" color="#ffffff" :size="18" />
+                  </button>
+                  <button v-else-if="isLast" hover-class="none" role="button" class="control boarding ticket" aria-label="生成海报" @click="showPoster">
+                    <AppIcon name="lucide:ticket" color="#ffffff" /><text class="action-text">生成海报</text>
+                  </button>
+                  <view v-else class="hint" :aria-label="current === 0 ? '上滑开启旅程' : '上下滑动翻页'">
+                    <view class="lift"><view class="chevron" :class="themeClass('chevron')" /></view>
+                    <text v-if="current === 0" class="hint-text" :class="themeClass('hint-text')">上滑开启旅程</text>
+                  </view>
+                </template>
+              </ReportScene>
+            </swiper-item>
+          </swiper>
+        </view>
+      </PageState>
+    </view>
+    <template #fixed>
+      <ModalMotion>
+        <AdaptiveModal v-if="modal === 'years'" label="选择年份" :max-width="372" show-close @close="modal = ''">
+          <view class="year-switch">
+            <button hover-class="none" role="button" class="control" aria-label="向前十二年" :disabled="yearEnd - 12 < firstYear" @click="yearEnd -= 12">
+              <AppIcon v-if="yearEnd - 12 >= firstYear" name="lucide:chevron-left" />
+            </button>
+            <text class="year-title" :class="themeClass('year-title')">{{ years[years.length - 1] }} – {{ yearEnd }}</text>
+            <button hover-class="none" role="button" class="control" aria-label="向后十二年" :disabled="yearEnd === currentYear" @click="yearEnd += 12">
+              <AppIcon v-if="yearEnd !== currentYear" name="lucide:chevron-right" />
+            </button>
+          </view>
+          <view class="year-grid">
+            <button v-for="value in years" :key="value" hover-class="none" role="button" class="control year"
+              :class="{ 'chosen': year === value }" :aria-label="value + ' 年'" :aria-pressed="year === value" @click="choose(value)">
+              <text class="year-label" :class="[themeClass('year-label'), { 'chosen-text': year === value }]">{{ value }}</text>
+            </button>
+          </view>
+        </AdaptiveModal>
+      </ModalMotion>
+      <ModalMotion>
+        <AdaptiveModal v-if="modal === 'info'" label="统计说明" :max-width="408" show-close @close="modal = ''">
+          <view class="explanation">
+            <text class="year-title" :class="themeClass('year-title')">{{ report ? report.year + '-01-01 至 ' + report.through : '统计说明' }}</text>
+            <text class="description" :class="themeClass('description')">按北京时间统计本人可见的时迹、运动、书影、足迹、设备、衣橱、生活用品、订阅、每日状态、闪念、笔记、待办、目标、活动、里程碑和公开荣誉。</text>
+            <text class="description" :class="themeClass('description')">同一天只计一个记录日。时迹重叠只算一次，按一级分类展示时长前五。物品按购买日统计，缺失时生活用品优先用启用日，其余用录入日。已隐藏的内容和未解锁的来源不计入。上下滑动翻页，封面下拉更新。</text>
+            <text class="description" :class="themeClass('description')">海报只展示年度关键词、统计数字和截止日期，保存在你的设备上。</text>
+            <MobileButton v-if="report?.lockedMenuPath" label="解锁更多记录" variant="quiet" @click="unlockMore" />
+          </view>
+        </AdaptiveModal>
+      </ModalMotion>
+      <ModalMotion>
+        <ReportPoster v-if="modal === 'poster' && poster" :summary="poster" :can-save="canShare" @close="modal = ''" />
+      </ModalMotion>
+    </template>
+  </MobilePage>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/platform' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/skeleton';
+@use './controls' as *;
+
+.control { @include control; }
+.header-year { flex-shrink: 1; min-width: 0; }
+.year-title { @include type-style('title'); color: $theme-navigation-light; }
+.year-title-dark { color: $theme-navigation-dark; }
+.annual-frame { flex: 1; min-height: 0; width: 100%; }
+.annual-deck, .annual-swiper { width: 100%; }
+.placeholder-foot {
+  padding-bottom: $space-page;
+  flex-direction: row;
+  justify-content: center;
+  align-items: center;
+  flex-shrink: 0;
+}
+.foot-wide { width: 46%; align-self: flex-end; }
+.year-switch {
+  width: 100%;
+  max-width: 372px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+.hint { height: $space-controlMin; align-items: center; justify-content: center; gap: $space-detail; }
+.lift { align-items: center; justify-content: center; height: $space-modal; animation: lift 1.9s ease-in-out infinite; }
+.chevron { width: 13px; height: 13px; border-top: 2px solid #a04d32; border-left: 2px solid #a04d32; transform: rotate(45deg); }
+.chevron-dark { border-color: #ffb997; }
+.hint-text { @include type-style('caption-strong'); color: #a04d32; }
+.hint-text-dark { color: #ffb997; }
+@keyframes lift {
+  0%, 100% { transform: translateY(3px); opacity: .5; }
+  52% { transform: translateY(-3px); opacity: 1; }
+}
+.boarding { @include button-background(#b43e26); min-width: 180px; gap: $space-inline; }
+.ticket { @include button-background(#37558b); min-width: 152px; }
+.action-text { @include type-style('card-title'); color: #ffffff; }
+.year-grid { flex-direction: row; flex-wrap: wrap; margin-top: $space-inline; }
+.year { width: 25%; }
+.year-label { @include type-style('metric-small'); color: $theme-navigation-light; }
+.year-label-dark { color: $theme-navigation-dark; }
+.chosen { @include button-background(#b13f24); }
+.chosen-text { color: #ffffff; }
+.explanation { gap: $space-section; }
+.description { @include type-style('prose'); color: $theme-text-secondary-light; }
+.description-dark { color: $theme-text-secondary-dark; }
+.panels { align-items: flex-end; justify-content: center; }
+.placeholder { position: relative; @include skeleton.pulse; }
+.placeholder-visual { position: absolute; top: 0; left: 0; @include skeleton.shape; border-radius: 0; }
+.placeholder-fade {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  height: 52%;
+  background-image: linear-gradient(to bottom, rgba($theme-surface-light, 0), $theme-surface-light);
+}
+.placeholder-fade-dark { background-image: linear-gradient(to bottom, rgba($theme-page-dark, 0), $theme-page-dark); }
+.placeholder-copy { padding: $space-section 0; }
+.placeholder-compact { padding: $space-inline 0; }
+.label-row { justify-content: center; height: type-line('label-strong'); }
+.headline-row { justify-content: center; height: type-line('display-wide'); margin: $space-inline 0 $space-modal; }
+.headline-row-compact { height: type-line('display'); margin: $space-detail 0 $space-inline; }
+.line-row { justify-content: center; height: type-line('prose'); }
+.end-row { margin-top: $space-detail; }
+.placeholder-label { @include skeleton.metric('label-strong', 146px); }
+.placeholder-headline { @include skeleton.metric('display-wide', 188px); }
+.placeholder-line { @include skeleton.metric('card-title', 222px); }
+.placeholder-end { @include skeleton.metric('card-title', 198px); }
+.placeholder-start { width: 96px; height: $space-controlMin; justify-content: center; }
+.placeholder-cue { @include skeleton.metric('caption-strong', 80px); }
+.shape-dark { @include skeleton.dark; }
+@include skeleton.motion('.placeholder');
+/* #ifdef WEB */
+.annual-swiper { cursor: grab; user-select: none; }
+@media (prefers-reduced-motion: reduce) { .lift { animation: none; } }
+/* #endif */
+</style>

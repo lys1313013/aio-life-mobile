@@ -40,6 +40,13 @@ test('Android 宿主仅装载实际打包模块的 UTS 生命周期回调', () =
   ]);
 });
 
+test('年度报告的配乐和保存操作启用本地音频与相册模块', () => {
+  const modules = androidModulePlan('uni.createInnerAudioContext(); uni.saveImageToPhotosAlbum({});', {});
+  assert.ok(modules.includes('uni-createInnerAudioContext'));
+  assert.ok(modules.includes('uni-media'));
+  assert.ok(!modules.includes('uni-getBackgroundAudioManager'));
+});
+
 test('Android Vapor rejects nullish results in compiled dynamic style bindings', () => {
   assert.throws(() => assertAndroidStyles(`
     vue.setSharedDataStyle(row, 8, bucket ? heat(bucket) : void 0);

@@ -1,0 +1,187 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import type { Scene } from './report.ts'
+import bridge from './static/bridge.jpg'
+import coast from './static/coast.jpg'
+import clock from './static/clock.jpg'
+import bike from './static/bike.jpg'
+import windowScene from './static/window.jpg'
+import town from './static/town.jpg'
+import stars from './static/stars.jpg'
+import camera from './static/camera.jpg'
+import closet from './static/closet.jpg'
+import home from './static/home.jpg'
+import lake from './static/lake.jpg'
+import train from './static/railcar.png'
+import leaf from './static/leaf.png'
+import maple from './static/maple.png'
+import petal from './static/petal.png'
+import flake from './static/flake.png'
+
+const props = defineProps<{ scene: Scene; active: boolean; width: number; height: number }>()
+const artwork: Record<Scene, string> = { bridge, coast, clock, bike, window: windowScene, town, stars, camera, closet, home, lake }
+// 原画按 2:1 等比裁切。按推镜到底时太阳、站钟和灯塔的右缘取景，长屏也能看到完整主体。
+const rightEdge: Partial<Record<Scene, number>> = { bridge: 0.709, clock: 0.674, coast: 0.707 }
+const frame = computed(() => {
+  const width = Math.max(props.width, props.height * 2)
+  const crop = (width - props.width) / 2
+  const edge = rightEdge[props.scene] ?? 0.5
+  const offset = props.scene === 'bike' ? -Math.min(crop, width * 0.013) : Math.max(0, width * (edge - 0.5) - props.width * 0.45)
+  return { width: width + 'px', height: width / 2 + 'px', left: -crop - offset + 'px', top: (props.height - width / 2) / 2 + 'px' }
+})
+const birds = computed(() => ['bridge', 'lake', 'coast'].includes(props.scene))
+const seasons: Partial<Record<Scene, { image: string; count: number; size: number }>> = {
+  bike: { image: leaf, count: 6, size: 30 },
+  clock: { image: maple, count: 5, size: 25 },
+  town: { image: petal, count: 8, size: 22 },
+  closet: { image: petal, count: 9, size: 23 },
+  stars: { image: flake, count: 15, size: 13 },
+}
+const season = computed(() => seasons[props.scene])
+// 每条轨迹从画外到地面。远处的小叶子下落更慢，横向摆动和叶片翻面的周期彼此独立。
+const tracks = computed(() => {
+  const kind = season.value
+  if (!props.active || !kind) return []
+  const lanes = [9, 69, 33, 88, 18, 53, 76, 40, 5, 62, 24, 92, 47, 14, 82]
+  return lanes.slice(0, kind.count).map((x, i) => {
+    const scale = 1 - ((i * 3) % 7) * 0.085
+    const size = Math.round(kind.size * scale) + 'px'
+    const time = Math.max(4.6, Math.min(8.4, props.height / 94)) * (1.54 - scale * 0.6)
+    const delay = -(time * ((i * 0.382 + 0.24) % 1))
+    const cycle = (duration: number) => ({ animationDuration: duration.toFixed(2) + 's', animationDelay: delay.toFixed(2) + 's' })
+    return {
+      drop: { left: x + '%', width: size, ...cycle(time) },
+      drift: cycle(2.6 + (i % 4) * 0.63),
+      turn: { width: size, height: size, ...cycle(2.3 + (i % 5) * 0.48) },
+    }
+  })
+})
+</script>
+
+<template>
+  <view class="art" aria-hidden="true">
+    <view class="landscape" :class="{ 'drift': active }" :style="frame">
+      <image class="panorama" mode="scaleToFill" :src="artwork[scene]" />
+      <view v-if="scene === 'bridge'" class="train" :class="{ 'crossing': active }">
+        <image class="railcar" mode="scaleToFill" :src="train" />
+      </view>
+      <view v-if="scene === 'clock'" class="clock-dial" :class="{ 'tick': active }"><view class="second-hand" /></view>
+      <view v-if="scene === 'camera' && active" class="reflection">
+        <view class="flare-x" /><view class="flare-y" />
+      </view>
+      <view v-if="scene === 'home' && active" class="lantern" />
+    </view>
+    <slot />
+    <view v-if="active && birds" class="flock">
+      <view v-for="n in 4" :key="n" class="bird" :style="{ left: (n * 7) + '%', top: ((n - 1) * (n - 1) * 2) + 'px' }">
+        <view class="wing wing-left" :style="{ animationDelay: n * 0.16 + 's' }" />
+        <view class="wing wing-right" :style="{ animationDelay: n * 0.16 + 's' }" />
+      </view>
+    </view>
+    <view v-if="active && season" class="fall" :class="{ 'fall-meadow': scene === 'bike' }">
+      <view v-for="(track, i) in tracks" :key="i" class="descent" :style="track.drop">
+        <view class="sway" :style="track.drift">
+          <image class="leaf-turn" :class="{ 'turn-back': i % 2 === 1 }" :style="track.turn" :src="season.image" mode="aspectFit" />
+        </view>
+      </view>
+    </view>
+    <view v-if="active && (scene === 'stars' || scene === 'window')" class="meteor" />
+  </view>
+</template>
+
+<style scoped lang="scss">
+.art, .landscape, .train, .clock-dial, .reflection, .flare-x, .flare-y, .flock, .bird, .fall, .descent, .meteor, .lantern {
+  position: absolute;
+}
+.art, .panorama { width: 100%; height: 100%; }
+.art { left: 0; top: 0; pointer-events: none; overflow: hidden; }
+.drift { animation: journey-drift 13s ease-in-out infinite alternate; }
+@keyframes journey-drift {
+  0% { transform: scale(1.01); }
+  100% { transform: scale(1.115); }
+}
+.train { left: 34%; top: 47.2%; width: 32%; height: 9.48%; }
+.railcar { width: 100%; height: 100%; }
+.crossing { animation: train-cross 19s linear infinite; }
+@keyframes train-cross {
+  0% { transform: translateX(-34%); opacity: 1; }
+  50% { transform: translateX(113%); opacity: 1; }
+  60% { transform: translateX(142%); opacity: 0; }
+  61% { transform: translateX(-145%); opacity: 0; }
+  72% { transform: translateX(-113%); opacity: 1; }
+  100% { transform: translateX(-34%); opacity: 1; }
+}
+.clock-dial { left: 52.85%; top: 18.6%; width: 11.2%; height: 22.4%; align-items: center; }
+.second-hand { width: 1.5px; height: 53%; background-color: #a44222; }
+.tick { animation: time-passing 60s linear infinite; }
+@keyframes time-passing { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.reflection { top: 61%; left: 50.6%; width: 24px; height: 24px; animation: glint 3.8s ease-in-out infinite; }
+.flare-x, .flare-y { background-color: #fffbe7; border-radius: 2px; }
+.flare-x { top: 11px; width: 24px; height: 2px; }
+.flare-y { left: 11px; width: 2px; height: 24px; }
+.lantern {
+  width: 18%; height: 36%; left: 38.2%; top: 48.6%;
+  /* #ifndef APP */
+  background-image: radial-gradient(ellipse, rgba(255,255,202,.96), rgba(255,201,86,.44) 35%, rgba(255,172,61,0) 68%);
+  /* #endif */
+  animation: glow 3.1s ease-in-out infinite alternate;
+}
+@keyframes glow {
+  from { transform: scale(0.72); opacity: 0.25; }
+  to { transform: scale(1.14); opacity: 0.96; }
+}
+@keyframes glint {
+  0%, 58%, 100% { transform: rotate(0deg) scale(0.25); opacity: 0; }
+  75% { transform: rotate(55deg) scale(1); opacity: 1; }
+}
+.flock { width: 100%; top: 15%; height: 32px; animation: crossing-sky 21s linear infinite; }
+@keyframes crossing-sky {
+  0% { transform: translate(0%, 0px); }
+  71% { transform: translate(98%, -30px); }
+  72% { transform: translate(-38%, 10px); }
+  100% { transform: translate(0%, 0px); }
+}
+.bird { flex-direction: row; }
+.wing { width: 10px; height: 7px; border-radius: 50%; border-top: 2px solid #fff8dd; }
+.wing-left { transform-origin: right center; animation: beat-left 1.8s ease-in-out infinite; }
+.wing-right { transform-origin: left center; animation: beat-right 1.8s ease-in-out infinite; }
+@keyframes beat-left { 0%, 45%, 100% { transform: rotate(34deg); } 23% { transform: rotate(-8deg); } 80% { transform: rotate(14deg); } }
+@keyframes beat-right { 0%, 45%, 100% { transform: rotate(-34deg); } 23% { transform: rotate(8deg); } 80% { transform: rotate(-14deg); } }
+.fall { width: 100%; height: 75%; top: 0; left: 0; overflow: visible; }
+.fall-meadow { height: 83%; }
+.descent { top: 0; height: 100%; overflow: visible; animation: landing 6s linear infinite; }
+.sway { width: 100%; overflow: visible; animation: breeze 3s ease-in-out infinite; }
+.leaf-turn { animation: turn-leaf 3s ease-in-out infinite; }
+.turn-back { animation-direction: reverse; }
+@keyframes landing {
+  0% { transform: translateY(-12%); opacity: 0; }
+  9% { transform: translateY(-3%); opacity: 0.96; }
+  37% { transform: translateY(30%); }
+  56% { transform: translateY(50%); }
+  91% { transform: translateY(99%); opacity: 0.96; }
+  94% { transform: translateY(100%); opacity: 0.84; }
+  100% { transform: translateY(100%); opacity: 0; }
+}
+@keyframes breeze {
+  0%, 100% { transform: translateX(-80%); }
+  46% { transform: translateX(124%); }
+}
+@keyframes turn-leaf {
+  0%, 100% { transform: rotate(-42deg) scaleY(0.9); }
+  21% { transform: rotate(-8deg) scaleY(0.38); }
+  48% { transform: rotate(72deg) scaleY(1); }
+  73% { transform: rotate(120deg) scaleY(0.46); }
+}
+.meteor { left: 62%; top: 6%; width: 92px; height: 2px; opacity: 0; background-image: linear-gradient(to right, #fff, rgba(255, 255, 255, 0)); animation: shooting 5s ease-out infinite; }
+@keyframes shooting {
+  0%, 52% { opacity: 0; transform: translate(48px, -24px) rotate(-28deg); }
+  60% { opacity: 1; }
+  72%, 100% { opacity: 0; transform: translate(-118px, 65px) rotate(-28deg); }
+}
+/* #ifdef WEB */
+@media (prefers-reduced-motion: reduce) {
+  .drift, .crossing, .tick, .reflection, .flock, .wing, .descent, .sway, .leaf-turn, .meteor, .lantern { animation: none; }
+  .fall, .flock, .reflection, .meteor, .lantern { display: none; }
+}
+/* #endif */
+</style>

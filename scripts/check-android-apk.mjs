@@ -76,6 +76,9 @@ export async function checkAndroidApk(apk, { libraries, plugins = new Map() }) {
   }
   const expected = new Map([...registrars, ['UTS 自动注册入口', { classes: [registry] }], ...plugins]);
   expected.set('UTS 生命周期回调', { classes: androidHookClasses(modules) });
+  if (modules.includes('uni-createInnerAudioContext')) {
+    expected.set('本地音频播放', { classes: ['com.google.android.exoplayer2.ExoPlayer'] });
+  }
   expected.set('今日时迹桌面组件', { classes: ['TimeWidget', 'TimeJob', 'WidgetEntry', 'WidgetStore', 'WidgetRefresh',
     'TimeRows', 'EntryAction', 'EntryJob', 'TimeEntryActivity']
     .map(name => 'uts.sdk.modules.aioDesktopWidget.' + name) });

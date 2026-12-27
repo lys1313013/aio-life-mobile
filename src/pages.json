@@ -152,6 +152,20 @@
       ]
     },
     {
+      "root": "pages/annual-report",
+      "pages": [
+        {
+          "path": "index",
+          "style": {
+            // #ifdef MP-WEIXIN
+            "disableScroll": true,
+            // #endif
+            "navigationBarTitleText": "年度报告"
+          }
+        }
+      ]
+    },
+    {
       "root": "pages/profile-settings",
       "pages": [
         { "path": "account-security", "style": { "navigationBarTitleText": "账号与安全" } },

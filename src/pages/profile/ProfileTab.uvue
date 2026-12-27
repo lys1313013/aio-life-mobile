@@ -44,6 +44,8 @@ const webCamera = ref<InstanceType<typeof WebScanCamera> | null>(null)
 const scanWithCamera = () => webCamera.value!.scan()
 // #endif
 
+const showAnnualReport = computed(() => menuVisualState.menus.some(menu => menu.path === '/profile')
+  && !menuVisualState.bindingRequiredPaths.includes('/profile'))
 const achievement = computed(() => {
   const menu = menuVisualState.menus.find(item => item.path === albumPath)
   if (!menu || menuVisualState.bindingRequiredPaths.includes(menu.path)) return null
@@ -384,6 +386,9 @@ async function loadUnread() {
           <button hover-class="none" role="button" class="text-action" aria-label="重试未读消息" :disabled="unreadLoading" @click="loadUnread"><text :class="buttonLabelClasses(['text-action'])">重试</text></button>
         </view>
         <view class="profile-menu ui-pad-card ui-mt-section" :class="themeClass('profile-menu', layer.appearance)">
+          <button v-if="showAnnualReport" hover-class="none" role="button" class="menu-row" aria-label="年度报告" @click="openPage('/pages/annual-report/index')">
+            <AppIcon :appearance="layer.appearance" name="lucide:ticket" /><text class="menu-label" :class="themeClass('menu-label', layer.appearance)">年度报告</text><AppIcon :appearance="layer.appearance" name="ant-design:right-outlined" :size="16" />
+          </button>
           <button hover-class="none" role="button" class="menu-row" aria-label="账号与安全" @click="openPage('account-security')">
             <AppIcon :appearance="layer.appearance" name="mdi:shield-account-outline" /><text class="menu-label" :class="themeClass('menu-label', layer.appearance)">账号与安全</text><AppIcon :appearance="layer.appearance" name="ant-design:right-outlined" :size="16" />
           </button>
