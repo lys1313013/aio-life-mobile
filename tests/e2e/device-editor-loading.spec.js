@@ -1,3 +1,4 @@
+const { expectAnnouncementOnly } = require('./support/loading');
 const { test, expect } = require('./support/test');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
@@ -355,7 +356,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       const type = editor.getByRole('button', { name: '选择设备类型', exact: true });
       const surface = theme === 'dark' ? 'rgb(39, 42, 48)' : 'rgb(242, 244, 247)';
       await expect(name).toHaveValue(device.name);
-      await expect(editor.getByRole('status', { name: '正在加载设备选项', exact: true })).toBeVisible();
+      await expectAnnouncementOnly(editor.getByRole('status', { name: '正在加载设备选项', exact: true }));
       await expect(type).toHaveCSS('background-color', surface);
       await name.fill('字典加载期间输入的名称');
       await expect(editor.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
@@ -596,6 +597,10 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await trigger.click();
     await expect(picker.getByRole('button', { name: phone.dictLabel })).toHaveAttribute('aria-pressed', 'true');
     await expect(picker.locator('.category-option .category-icon-image img')).toHaveCount(dictDetailList.filter(item => item.icon).length);
+    const laptop = picker.getByRole('button', { name: '电脑', exact: true });
+    const laptopIcon = await laptop.locator('img').getAttribute('src');
+    expect(Buffer.from(laptopIcon.split(',')[1], 'base64').toString()).toContain(icons['svg:device-laptop'].body.replaceAll('currentColor', '#000000'));
+    await expect(laptop.locator('.category-icon')).toHaveCSS('background-color', colorScheme === 'dark' ? 'rgb(128, 128, 128)' : 'rgba(0, 0, 0, 0)');
     const plain = picker.getByRole('button', { name: '其他', exact: true });
     await expect(plain).toHaveText('其他');
     await expect(plain.locator('.category-icon')).toHaveCount(0);

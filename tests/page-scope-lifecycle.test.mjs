@@ -25,6 +25,42 @@ async function fixture(t) {
   return { scope, hooks, session, cleared, show: () => hooks.show.forEach(fn => fn()), hide: () => hooks.hide.forEach(fn => fn()) }
 }
 
+test('切后台期间保存成功，原账号返回后仅结算一次，返回时请求未完成也保持等待', async t => {
+  const f = await fixture(t)
+  for (const hidden of [true, false]) {
+    const response = deferred(), receipts = []
+    const pending = f.scope.waitWrite(response.promise).then(value => receipts.push(value))
+    f.hide()
+    if (!hidden) f.show()
+    response.resolve('已保存')
+    await new Promise(resolve => setImmediate(resolve))
+    if (hidden) assert.deepEqual(receipts, [])
+    f.show()
+    await pending
+    f.show()
+    assert.deepEqual(receipts, ['已保存'])
+  }
+})
+
+test('切后台保存失败可重试，换号或卸载丢弃旧写回执', async t => {
+  const f = await fixture(t)
+  const failed = f.scope.waitWrite(Promise.reject(new Error('未保存')))
+  f.hide()
+  await new Promise(resolve => setImmediate(resolve))
+  f.show()
+  await assert.rejects(failed, /未保存/)
+  for (const change of ['换号', '卸载']) {
+    const response = deferred()
+    const rejected = assert.rejects(f.scope.waitWrite(response.promise), { name: 'PageInactiveError' })
+    f.hide()
+    response.resolve('旧写入')
+    await new Promise(resolve => setImmediate(resolve))
+    if (change === '换号') { f.session.token = 'other'; f.show() }
+    else f.hooks.unmount.forEach(fn => fn())
+    await rejected
+  }
+})
+
 test('离页立即结束等待，慢请求未完成也可以开始新查询', async t => {
   const f = await fixture(t), old = deferred()
   const rejected = assert.rejects(f.scope.wait(old.promise), error => error.name === 'PageInactiveError')

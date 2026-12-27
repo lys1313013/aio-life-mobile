@@ -17,6 +17,7 @@ import ModalMotion from '../../components/ModalMotion.uvue';
 import CategoryIcon from '../../components/CategoryIcon.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import { deviceTypeVisual } from '../../services/icons/device-type.ts';
+import { defaultDeviceIconColor } from '../../services/icons/category-colors.ts';
 import { itemRating } from '../../services/item-rating.ts';
 import { themeClass } from '../../services/theme.ts';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
@@ -30,7 +31,7 @@ const form = ref<any>(null), types = ref<any[]>([]), statuses = ref<any[]>([]);
 const optionsLoading = ref(false), optionsError = ref('');
 const choosingType = ref(false);
 const typeOptions = computed(() => types.value.map(item => ({
-  id: item.id, dictLabel: item.dictLabel || item.label, icon: item.icon, color: item.color,
+  id: item.id, dictLabel: item.dictLabel || item.label, icon: item.icon, color: item.color || defaultDeviceIconColor,
 })));
 const selectedType = computed(() => typeOptions.value.find(item => item.id === form.value?.type));
 const typeVisual = computed(() => deviceTypeVisual(selectedType.value?.icon, selectedType.value?.color));
@@ -45,6 +46,7 @@ function selectType(typeId: string) {
   choosingType.value = false;
 }
 const loading = ref(false), loadError = ref(''), saving = ref(false), deleting = ref(false), attachmentBusy = ref(false), formError = ref('');
+const created = ref(false);
 const scope = createRecordScope(clear => { if (clear) clearForm(); });
 let generation = 0;
 let original: ReturnType<typeof deviceValues> | null = null;
@@ -130,7 +132,7 @@ function statusName(value) {
   );
 }
 async function save() {
-  if (!form.value || loading.value || optionsLoading.value || optionsError.value || loadError.value || saving.value || deleting.value || attachmentBusy.value) return;
+  if (!form.value || loading.value || optionsLoading.value || optionsError.value || loadError.value || saving.value || created.value || deleting.value || attachmentBusy.value) return;
   if (missingRequired('device', form.value)) {
     formError.value = '请输入设备名称';
     return;
@@ -151,16 +153,21 @@ async function save() {
   }
   const payload = original ? changedFields(original, values) : values;
   if (!Object.keys(payload).length) { finish(); return; }
+  const current = generation;
   saving.value = true;
   formError.value = '';
   try {
-    await scope.wait(saveDevice(payload, id.value));
+    const saved = await scope.waitWrite(saveDevice(payload, id.value));
+    if (current !== generation) return;
+    if (saved !== true) throw Error('设备保存失败，请重试');
+    // 已确认新增后，退栈完成前也不能再次发送 POST。
+    if (!id.value) created.value = true;
     finish();
   } catch (e) {
-    if (e.name === 'PageInactiveError') return;
+    if (current !== generation || e.name === 'PageInactiveError') return;
     formError.value = e.message;
   } finally {
-    saving.value = false;
+    if (current === generation) saving.value = false;
   }
 }
 async function remove(item) {
@@ -178,7 +185,17 @@ async function remove(item) {
 const id = ref('');
 const title = computed(() => id.value ? '编辑设备' : '新增');
 let source: ReturnType<typeof takeRecordEditorSource> = null;
-function clearForm() { source = null; form.value = null; original = null; choosingType.value = false; generation++; loading.value = false; optionsLoading.value = false; }
+function clearForm() {
+  generation++;
+  source = null;
+  form.value = null;
+  original = null;
+  choosingType.value = false;
+  loading.value = false;
+  optionsLoading.value = false;
+  saving.value = false;
+  created.value = false;
+}
 watch(() => session.token, clearForm, { flush: 'sync' });
 function finish() { leaveRecordEditor('/pages/goods/devices'); }
 function cancel() { if (!(saving.value || deleting.value || attachmentBusy.value)) finish(); }
@@ -207,14 +224,14 @@ onShow(() => {
       <FormField :required="isRequired('device', 'name')" label="名称" v-model="form.name" />
       <FormField label="配置" placeholder="型号、容量等" v-model="form.spec" />
       <view class="ui-field-row device-options" :aria-busy="optionsLoading">
-        <LoadingIndicator v-if="optionsLoading" floating label="正在加载设备选项" />
+        <LoadingIndicator v-if="optionsLoading" announce-only label="正在加载设备选项" />
         <MobileButton v-if="optionsError" class="device-options-retry" label="重试设备选项" icon="ant-design:reload-outlined" variant="quiet" @click="loadOptions()" />
         <FormField compact stretch label="类型">
           <button hover-class="none" role="button" class="device-type ui-type-body" :class="themeClass('device-type')"
             aria-label="选择设备类型" aria-haspopup="dialog" :aria-expanded="choosingType"
             :disabled="optionsLoading || !!optionsError || !typeOptions.length || saving || deleting"
             @click="choosingType = true">
-            <CategoryIcon v-if="selectedType?.icon" optional :icon="selectedType.icon" :color="selectedType.color || '#1890ff'" :size="20" />
+            <CategoryIcon v-if="selectedType?.icon" optional :icon="selectedType.icon" :color="selectedType.color" :size="20" />
             <text class="device-type-value" :class="themeClass('device-type-value')">{{ typeLabel }}</text>
           </button>
         </FormField>
@@ -261,7 +278,7 @@ onShow(() => {
           />
         </template>
         <MobileButton label="取消" pill variant="quiet" :disabled="saving || deleting || attachmentBusy" @click="cancel" />
-        <MobileButton prevent-repeat label="保存" pill :loading="saving" :disabled="deleting || attachmentBusy || optionsLoading || !!optionsError" @click="save" />
+        <MobileButton prevent-repeat label="保存" pill :loading="saving" :disabled="created || deleting || attachmentBusy || optionsLoading || !!optionsError" @click="save" />
       </FormActions>
     </template>
   </RecordEditPage>
