@@ -1,7 +1,7 @@
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
 const fs = require('node:fs');
-const { detail, section, controlMin } = require('../../src/styles/spacing.json');
+const { detail, section, controlMin, fieldLabel } = require('../../src/styles/spacing.json');
 const { roles } = require('../../src/styles/typography.json');
 
 const minutes = [3, 6, 8, 8, 0, 9, 26];
@@ -10,6 +10,59 @@ const menuFixtures = {
   'GET /api/auth/secondary-lock/menus': ok([]),
   'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
 };
+
+async function waitForBars(chart) {
+  // 逐柱延迟入场期间，连续两次测量可能都处于 scaleY(0)。
+  await chart.evaluate(root => Promise.all(
+    root.getAnimations({ subtree: true }).filter(animation => animation.animationName?.startsWith('bar-grow'))
+      .map(animation => animation.finished),
+  ));
+}
+
+async function expectTipAbove(chart, bar) {
+  const plot = await chart.getByRole('group', { name: '各时段阅读时长' }).boundingBox();
+  const column = await bar.boundingBox();
+  // 量实际绘制背景的文字，避免把全宽的定位层当成提示框。
+  const tip = await stableBox(chart.locator('.weread-stats-tip-text'));
+  const centered = column.x + (column.width - tip.width) / 2;
+  expect(tip.x).toBeCloseTo(Math.max(plot.x, Math.min(centered, plot.x + plot.width - tip.width)), 0);
+  expect(tip.y).toBeCloseTo(Math.max(plot.y, column.y - tip.height - fieldLabel), 0);
+  const pointer = chart.locator('.weread-stats-tip-arrow');
+  await expect(pointer).toBeInViewport({ ratio: 1 });
+  const arrow = await pointer.boundingBox();
+  expect(arrow.x + arrow.width / 2).toBeCloseTo(column.x + column.width / 2, 0);
+}
+
+test('微信读书累计时长提示跟随柱顶，首尾贴边且不越界', async ({ page, apiMock }, info) => {
+  await page.setViewportSize({ width: 440, height: 900 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'weread-chart-fixture'));
+  const amounts = [45, 0, 30, 0, 60, 1032, 0, 22, 3804];
+  const readTimes = Object.fromEntries(amounts.map((value, i) => [Date.UTC(2018 + i, 0, 1) / 1000 - 8 * 3600, value * 60]));
+  apiMock({
+    ...menuFixtures,
+    'GET /api/weread/connection': ok({ connected: true }),
+    'POST /api/weread/sync': ok({
+      shelf: { books: [] }, notebooks: { books: [] },
+      stats: { readTimes, totalReadTime: amounts.reduce((sum, value) => sum + value, 0) * 60, readDays: 174 },
+    }),
+  });
+  await page.goto('/#/pages/records/weread?mode=overall');
+  const chart = page.getByRole('figure', { name: '阅读时长分布' });
+  await expect(chart.getByRole('button')).toHaveCount(amounts.length);
+  await waitForBars(chart);
+  const initial = await stableBox(chart);
+  for (const [year, time] of [[2026, '63 小时 24 分'], [2023, '17 小时 12 分'], [2018, '45 分钟']]) {
+    const bar = chart.getByRole('button', { name: year + '年，' + time }).locator('.weread-stats-bar');
+    await bar.click();
+    await expect(chart.getByRole('status')).toHaveText(year + '年 · ' + time);
+    await chart.screenshot({ path: info.outputPath('overall-' + year + '.png') });
+    await expectTipAbove(chart, bar);
+    expect((await chart.boundingBox()).height).toBeCloseTo(initial.height, 0);
+  }
+  await chart.getByRole('button', { name: '2018年，45 分钟' }).click();
+  await expect(chart.getByRole('status')).toHaveCount(0);
+});
+
 // 同一瞬间在 UTC 是周日、上海是周一；fixture 必须对应浏览器选中的本地日期。
 for (const [timezoneId, mondayDay] of [['UTC', 9], ['Asia/Shanghai', 16]]) {
 test.describe(`浏览器时区 ${timezoneId}`, () => {
@@ -245,20 +298,19 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await peakDay.click();
     const tooltip = chart.getByRole('status');
     await expect(tooltip).toHaveText('11月25日 · 4 小时 10 分');
-    // 逐柱延迟入场期间，连续两次测量可能都处于 scaleY(0)。
-    await chart.evaluate(root => Promise.all(
-      root.getAnimations({ subtree: true }).filter(animation => animation.animationName?.startsWith('bar-grow'))
-        .map(animation => animation.finished),
-    ));
+    await waitForBars(chart);
     const peakBox = await stableBox(peak);
     const shortBox = await stableBox(short);
     expect(peakBox.height).toBeGreaterThan(shortBox.height);
     expect(peakBox.y + peakBox.height).toBeCloseTo(shortBox.y + shortBox.height, 0);
     const tipBox = await tooltip.boundingBox();
     expect(tipBox.y + tipBox.height).toBeLessThanOrEqual(peakBox.y);
+    await expectTipAbove(chart, peak);
     expect((await chart.boundingBox()).height).toBeCloseTo(chartBox.height, 0);
-    await chart.getByRole('button', { name: '11月24日，36 分钟', exact: true }).press('Enter');
+    const previousDay = chart.getByRole('button', { name: '11月24日，36 分钟', exact: true });
+    await previousDay.press('Enter');
     await expect(tooltip).toHaveText('11月24日 · 36 分钟');
+    await expectTipAbove(chart, previousDay.locator('.weread-stats-bar'));
 
     fs.mkdirSync('artifacts/weread-chart-review', { recursive: true });
     await page.screenshot({ path: `artifacts/weread-chart-review/mobile-month-${width}-${theme}.png` });
