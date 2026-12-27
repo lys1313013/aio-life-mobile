@@ -1,3 +1,4 @@
+const { expectAnnouncementOnly } = require('./support/loading');
 const { chooseCategory } = require('./support/category-field');
 const { waitForMotion } = require('./support/motion');
 const { stableBox } = require('./support/geometry');
@@ -608,7 +609,7 @@ test.describe('地图触屏与刷新保持视角', () => {
     state.failRead = true;
     try {
       await pull(page, list, 16);
-      await expect(list.getByRole('status', { name: '更新足迹记录' })).toBeVisible();
+      await expectAnnouncementOnly(list.getByRole('status', { name: '更新足迹记录' }));
       await expect(content).toBeVisible();
       expect(await stableBox(map)).toEqual(before);
     } finally { gate.resolve(); }

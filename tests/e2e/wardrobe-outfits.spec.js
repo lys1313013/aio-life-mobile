@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/test')
 const { wardrobePage } = require('./support/wardrobe-page')
+const { pullDown } = require('./gestures')
 const { dragSheet } = require('./support/filter-drag')
 const { stableBox } = require('./support/geometry')
 const { waitForMotion } = require('./support/motion')
@@ -742,6 +743,39 @@ test('搭配筛选重置可取消、改选、确认，外部清除不影响衣�
     ['周末', ['春'], 'RATING_DESC', ['聚会']],
     ['周末', [], 'RATING_DESC', []],
   ])
+  expect(state.errors).toEqual([])
+})
+
+test('搭配下拉刷新时保留卡片，不叠加转圈，失败后可重试', async ({ page, apiMock }) => {
+  const state = await setup(page, apiMock)
+  state.looks = [seed(), { ...seed(), id: copyId, name: '工作日' }]
+  await button(page, '搭配').click()
+  const list = page.locator('.outfit-pages .category-pager-active .page-state')
+  const titles = list.locator('.look-title')
+  await expect(titles).toHaveText(['周末', '工作日'])
+  const key = 'GET /api/wardrobe/outfits'
+  const read = state.handlers[key]
+  const refresh = Promise.withResolvers()
+  state.handlers[key] = async () => {
+    await refresh.promise
+    return fail('搭配刷新失败')
+  }
+  try {
+    await pullDown(page, '.outfit-pages .category-pager-scroll:has(.category-pager-active)')
+    await expect(list).toHaveAttribute('aria-busy', 'true')
+    await expect(titles).toHaveText(['周末', '工作日'])
+    await expect(list.locator('.loading-spinner, .loading-track, .look-skeleton')).toHaveCount(0)
+  } finally {
+    refresh.resolve()
+  }
+  await expect(list.getByRole('alert')).toHaveAccessibleName('更新失败：搭配刷新失败')
+  await expect(titles).toHaveText(['周末', '工作日'])
+  state.handlers[key] = read
+  state.looks[0].name = '周末出行'
+  await button(list, '重试').click()
+  await expect(titles).toHaveText(['周末出行', '工作日'])
+  await expect(list).toHaveAttribute('aria-busy', 'false')
+  await expect(list.getByRole('alert')).toHaveCount(0)
   expect(state.errors).toEqual([])
 })
 

@@ -167,7 +167,7 @@ test('下拉刷新单一提示、包含过期与分类联动、保存后退回�
     await expect(page.locator('.member-page-active .page-state')).toHaveAttribute('aria-busy', 'true');
     await expect(spinner).toHaveCount(1);
     await expect(spinner).toBeVisible();
-    await expect(page.locator('.member-page .loading-indicator-floating')).toHaveCount(0);
+    await expect(page.locator('.member-page .loading-spinner')).toHaveCount(0);
     await expect(page.locator('.member-page-active .member-card')).toHaveCount(4);
     await expect(page.locator('.summary-amount')).toHaveText('¥1240.00');
     await page.screenshot({ path: 'artifacts/member-filters/pull-refresh.png' });
@@ -193,7 +193,7 @@ test('下拉刷新单一提示、包含过期与分类联动、保存后退回�
     await waitForMotion(page);
     await expect(page.locator('.member-page-active .page-state')).toHaveAttribute('aria-busy', 'true');
     await expect(page.locator('.member-page-active .member-status')).toHaveText('生效中');
-    await expect(page.locator('.member-page .loading-indicator-floating')).toHaveCount(0);
+    await expect(page.locator('.member-page .loading-spinner')).toHaveCount(0);
     await page.screenshot({ path: 'artifacts/member-filters/return-refresh.png' });
   } finally { refreshGate.resolve(); }
   await expect(tabs(page).first()).toHaveAttribute('aria-pressed', 'true');

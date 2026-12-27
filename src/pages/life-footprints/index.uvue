@@ -316,7 +316,7 @@ function edit(record?: Footprint) {
             <text v-if="iosMapUnavailable" class="place-preview" :class="themeClass('muted')">当前版本未启用内嵌地图，可在地点详情中打开腾讯地图。</text>
             <PageState :key="sessionRevision" class="footprint-period-list" :aria-label="panel === 'stats' ? '生活足迹统计' : '生活足迹记录'"
               :loading="initialLoading || loading" :error="error" :has-content="ready" @retry="loadRecords">
-              <template #refreshing><LoadingIndicator label="更新足迹记录" floating /></template>
+              <template #refreshing><LoadingIndicator label="更新足迹记录" announce-only /></template>
               <template #loading>
                 <FootprintStats v-if="panel === 'stats'" :records="records" :dimension="dimension" :today="today" loading />
                 <view v-else class="period-skeleton" aria-hidden="true">

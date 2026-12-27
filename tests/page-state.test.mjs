@@ -8,10 +8,18 @@ import * as Vue from 'vue';
 const source = await readFile(new URL('../src/components/PageState.uvue', import.meta.url), 'utf8');
 const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, '');
 const js = (await transform(script, { loader: 'ts' })).code;
-const template = source.slice(source.indexOf('<template>') + 10, source.lastIndexOf('</template>'));
-const render = new Function('Vue', compile(template, {
-  mode: 'function', prefixIdentifiers: true, isCustomElement: tag => ['view', 'text'].includes(tag),
-}).code)(Vue);
+function compileTemplate(component) {
+  const template = component.slice(component.indexOf('<template>') + 10, component.lastIndexOf('</template>'));
+  return new Function('Vue', compile(template, {
+    mode: 'function', prefixIdentifiers: true, isCustomElement: tag => ['view', 'text'].includes(tag),
+  }).code)(Vue);
+}
+const render = compileTemplate(source);
+const LoadingIndicator = {
+  props: { label: String, announceOnly: Boolean, compact: Boolean, ring: Boolean, inlineRing: Boolean, neutral: Boolean, onImage: Boolean },
+  setup: () => ({ themeClass: () => '' }),
+  render: compileTemplate(await readFile(new URL('../src/components/LoadingIndicator.uvue', import.meta.url), 'utf8')),
+};
 
 // 用 Vue 实际执行组件脚本与模板，宿主只记录渲染树和异步几何查询。
 const makeNode = (tag, text = '') => ({ tag, text, props: {}, children: [], parent: null });
@@ -54,7 +62,7 @@ async function fixture(initial = {}) {
   const component = {
     components: {
       ContentSkeleton: { props: ['variant'], setup: p => () => Vue.h('skeleton', { variant: p.variant }) },
-      LoadingIndicator: { props: ['label'], setup: p => () => Vue.h('loading', { label: p.label }) },
+      LoadingIndicator,
       MobileButton: { props: ['label'], setup: (p, { attrs }) => () => Vue.h('button', { ...attrs, label: p.label }) },
     },
     setup() { return { ...Vue.toRefs(props), ...execute(...Object.values(helpers)), themeClass: () => '', displayError: value => value }; },
@@ -75,16 +83,28 @@ async function fixture(initial = {}) {
   };
 }
 
-test('已有内容更新失败保留内容，错误入口可重试；重试仍使用局部 loading', async () => {
+test('已有内容更新和重试仅向读屏报告状态，不显示转圈或进度条', async () => {
   const h = await fixture({ loading: true });
+  function expectAnnouncement() {
+    assert.equal(h.byClass('page-state')[0].props['aria-busy'], true);
+    const status = h.byClass('loading-announcement')[0];
+    assert.equal(status.props.role, 'status');
+    assert.equal(status.props['aria-label'], '正在更新内容');
+    assert.equal(status.props['aria-live'], 'polite');
+    assert.equal(h.byClass('loading-spinner').length, 0);
+    assert.equal(h.byClass('loading-track').length, 0);
+  }
   try {
     assert.equal(h.find('skeleton').length, 1);
+    assert.equal(h.byClass('loading-announcement').length, 0);
     h.props.loading = false; await h.settle();
     const content = h.find('content')[0];
     h.props.loading = true; await h.settle();
+    expectAnnouncement();
     assert.equal(h.find('content')[0], content);
     assert.equal(h.find('skeleton').length, 0);
     h.props.error = '模拟更新失败'; h.props.loading = false; await h.settle();
+    assert.equal(h.byClass('loading-announcement').length, 0);
     assert.equal(h.find('content')[0], content);
     assert.equal(h.byClass('page-state-initial-error').length, 0);
     assert.equal(h.byClass('page-state-update-error')[0].props['aria-label'], '更新失败：模拟更新失败');
@@ -92,7 +112,7 @@ test('已有内容更新失败保留内容，错误入口可重试；重试仍�
     assert.equal(h.retries, 1);
     h.props.loading = true; await h.settle();
     assert.equal(h.byClass('page-state-update-error').length, 0);
-    assert.equal(h.find('loading').length, 1);
+    expectAnnouncement();
     assert.equal(h.find('content')[0], content);
   } finally { h.close(); }
 });

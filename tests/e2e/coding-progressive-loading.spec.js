@@ -1,3 +1,4 @@
+const { expectAnnouncementOnly } = require('./support/loading');
 const { test, expect } = require('./support/test');
 const { pullDown } = require('./gestures');
 
@@ -78,7 +79,7 @@ for (const name of ['csdn', 'leetcode']) for (const width of [390, 768, 1440]) f
       const before = await position(region);
       state.hold = gate();
       await pullDown(page, '.mobile-page-scroll');
-      await expect(region.getByRole('status', { name: '正在更新内容' })).toBeVisible();
+      await expectAnnouncementOnly(region.getByRole('status', { name: '正在更新内容' }));
       await expect(region.getByText(empty, { exact: true })).toBeVisible();
       expect(await position(region)).toEqual(before);
       await region.scrollIntoViewIfNeeded();
@@ -92,7 +93,7 @@ for (const name of ['csdn', 'leetcode']) for (const width of [390, 768, 1440]) f
       state.fail = false;
       state.hold = gate();
       await retry.click();
-      await expect(region.getByRole('status', { name: '正在更新内容' })).toBeVisible();
+      await expectAnnouncementOnly(region.getByRole('status', { name: '正在更新内容' }));
       state.hold.release();
       await expect(retry).toHaveCount(0);
       await expect(region.getByRole('status')).toHaveCount(0);

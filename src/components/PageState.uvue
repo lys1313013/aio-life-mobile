@@ -48,7 +48,7 @@ const emit = defineEmits(['retry']);
 <template>
   <view class="page-state" :class="themeClass('page-state')" :aria-busy="!!effectiveLoading">
     <view v-if="effectiveLoading && !retainedContent" class="page-state-placeholder"><slot name="loading"><ContentSkeleton :variant="skeleton" /></slot></view>
-    <slot v-else-if="effectiveLoading && showRefreshIndicator" name="refreshing"><LoadingIndicator label="正在更新内容" floating /></slot>
+    <slot v-else-if="effectiveLoading && showRefreshIndicator" name="refreshing"><LoadingIndicator label="正在更新内容" announce-only /></slot>
     <view v-if="error && !effectiveLoading && retainedContent" class="page-state-update-error" role="alert" :aria-label="'更新失败：' + displayError(error)">
       <MobileButton label="重试" icon="ant-design:reload-outlined" variant="quiet" @click="emit('retry')" />
     </view>
@@ -86,7 +86,7 @@ const emit = defineEmits(['retry']);
   min-height: $space-controlMin + $space-card * 2;
   justify-content: center;
 }
-// 浮动失败入口与更新提示一样脱离文档流，已有内容和空态的位置保持不变。
+// 失败入口脱离文档流，已有内容和空态的位置保持不变。
 .page-state-update-error { position: absolute; top: 0; right: 0; z-index: 2; }
 
 .page-state-message { color: $text-secondary-light; text-align: center; }

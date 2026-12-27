@@ -85,7 +85,7 @@ defineExpose({waitForSwipe:()=>pager.value?.waitForSwipe(),measure:()=>pager.val
       <!-- #ifndef MP-WEIXIN -->
       <template #default="{ item: pane }">
       <!-- #endif -->
-        <PageState v-if="pane.mounted" :loading="pane.active && shelf.pending && !pane.loaded" :retain-content="pane.loaded || pane.rows.length>0" :has-content="pane.loaded || pane.rows.length>0"
+        <PageState v-if="pane.mounted" :loading="pane.active && shelf.pending && !shelf.appending" :retain-content="pane.loaded || pane.rows.length>0" :has-content="pane.loaded || pane.rows.length>0"
           :error="pane.active && !shelf.appendFailure ? shelf.failure : ''" @retry="shelf.retry">
           <template #loading><OutfitGrid placeholder :rows="[]" :removing="[]" /></template>
           <view v-if="pane.rows.length" class="outfit-blocks ui-gap-md" :style="{ minHeight: pane.totalHeight + 'px', paddingTop: pane.before+'px', paddingBottom: pane.after+'px' }">

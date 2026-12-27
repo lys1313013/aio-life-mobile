@@ -1,3 +1,4 @@
+const { expectAnnouncementOnly } = require('./support/loading');
 const { selectOption } = require('./support/select-option');
 const { test, expect } = require('./support/test');
 const { expectSequentialBars, waitForMotion } = require('./support/motion');
@@ -226,14 +227,14 @@ test('概览失败重试、空态刷新和已有统计刷新保持内容', async
   const pending = gate(); state.pending = pending;
   try {
     await pullDown(page, '.mobile-page-scroll');
-    await expect(page.getByRole('status', { name: '正在更新内容', exact: true })).toBeVisible();
+    await expectAnnouncementOnly(page.getByRole('status', { name: '正在更新内容', exact: true }));
     await expect(page.getByText('暂无收支记录', { exact: true })).toBeVisible();
     state.empty = false; pending.release();
     await expect(page.locator('.summary-number').first()).toHaveText('6,000.00');
     state.pending = gate();
     const before = await page.locator('.metrics').boundingBox();
     await pullDown(page, '.mobile-page-scroll');
-    await expect(page.getByRole('status', { name: '正在更新内容', exact: true })).toBeVisible();
+    await expectAnnouncementOnly(page.getByRole('status', { name: '正在更新内容', exact: true }));
     await expect(page.locator('.summary-number').first()).toHaveText('6,000.00');
     expect((await page.locator('.metrics').boundingBox()).height).toBe(before.height);
     state.fail = true; state.pending.release();

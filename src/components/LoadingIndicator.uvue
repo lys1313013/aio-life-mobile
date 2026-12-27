@@ -3,23 +3,23 @@ import { themeClass } from '../services/theme.ts';
 withDefaults(defineProps<{
   label?: string;
   compact?: boolean;
-  floating?: boolean;
+  announceOnly?: boolean;
   ring?: boolean;
   inlineRing?: boolean;
   neutral?: boolean;
   onImage?: boolean;
-}>(), { label: '正在加载', compact: false, floating: false, ring: false, inlineRing: false });
+}>(), { label: '正在加载', compact: false, announceOnly: false, ring: false, inlineRing: false });
 </script>
 <template>
-  <view class="loading-indicator"
-    :class="[{
+  <view v-if="announceOnly" class="loading-announcement" role="status" :aria-label="label" aria-live="polite" />
+  <view v-else class="loading-indicator"
+    :class="{
       'loading-indicator-compact': compact,
-      'loading-indicator-floating': floating,
       'loading-indicator-ring': ring || inlineRing,
       'loading-indicator-inline-ring': inlineRing,
-    }, themeClass({ 'loading-indicator-floating': floating })]"
+    }"
     role="status" :aria-label="label" aria-live="polite">
-    <view v-if="floating || ring || inlineRing" class="loading-spinner"
+    <view v-if="ring || inlineRing" class="loading-spinner"
       :class="[{ 'loading-spinner-ring': ring, 'loading-spinner-inline-ring': inlineRing, 'loading-spinner-image': onImage,
         'loading-spinner-neutral': neutral }, themeClass(neutral ? 'loading-spinner-neutral' : 'loading-spinner')]" />
     <view v-else class="loading-track" :class="themeClass('loading-track')"><view class="loading-runner" :class="themeClass('loading-runner')" /></view>
@@ -36,9 +36,8 @@ withDefaults(defineProps<{
 .loading-runner { height: 3px; width: 35%; border-radius: 3px; background-color: #7198df; animation: loading-slide 1.35s ease-in-out infinite; }
 .loading-track-dark { background-color: #2a303a; }
 .loading-runner-dark { background-color: #7395ce; }
-// 脱离文档流，显示和收起时不改变内容高度；父容器需 position: relative。
-.loading-indicator-floating { position: absolute; top: $space-inline; right: $space-inline; z-index: 2; width: 32px; height: 32px; padding: 0; align-items: center; justify-content: center; border-radius: 16px; background-color: $theme-surface-light; pointer-events: none; }
-.loading-indicator-floating-dark { background-color: $theme-surface-dark; }
+// 已展示内容的区域仅保留可访问的状态名称，不绘制遮挡内容的浮层。
+.loading-announcement { position: absolute; width: $space-hairline; height: $space-hairline; overflow: hidden; pointer-events: none; }
 .loading-spinner { width: 18px; height: 18px; box-sizing: border-box; border: 2px solid #e8edf5; border-top-color: #7198df; border-radius: 50%; animation: loading-spin 0.8s linear infinite; }
 .loading-spinner-dark { border-color: #2a303a; border-top-color: #91b4ff; }
 .loading-spinner-neutral { border-color: color.grayscale($theme-skeleton-light); border-top-color: color.grayscale($theme-text-secondary-light); }

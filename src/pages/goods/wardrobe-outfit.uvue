@@ -183,7 +183,7 @@ onUnload(reset)
               <button v-for="slot in editor.slots" :key="slot.group" class="slot" role="button" hover-class="none"
                 :aria-label="'选择'+slot.group" :aria-pressed="slot.group===editor.group && !editor.selected"
                 :style="{...slot.style,borderColor:slot.group===editor.group?ink:muted,backgroundColor:slot.group===editor.group?paper:'transparent'}"
-                @click="editor.chooseGroup(slot.group)" @mousedown.stop @touchstart.stop="input.start($event,'slot')">
+                @click="editor.chooseGroup(slot.group)" @mousedown.stop>
                 <AppIcon name="lucide:plus" :size="14" :color="muted" />
                 <text class="mode-label" :style="{color:muted}">{{slot.group}}</text>
               </button>

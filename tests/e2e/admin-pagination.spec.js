@@ -1,3 +1,4 @@
+const { expectAnnouncementOnly } = require('./support/loading');
 const { test, expect } = require('./support/test');
 const { pullDown, scrollPageToBottom } = require('./gestures');
 const { waitForMotion } = require('./support/motion');
@@ -102,7 +103,7 @@ for (const list of lists) test('分页被刷新替代，失败重试保留内容
     await expect(rows).toHaveCount(20);
     await expect(page.getByRole('button', { name: '重试加载' })).toHaveCount(0);
     await state.getByRole('button', { name: '重试', exact: true }).click();
-    await expect(updating).toBeVisible();
+    await expectAnnouncementOnly(updating);
     await expect(refreshing).toHaveCount(0);
     await expect(paging).toHaveCount(0);
     await expect(rows).toHaveCount(20);
