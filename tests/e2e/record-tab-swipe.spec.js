@@ -50,13 +50,13 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     const initialPager = await pager.boundingBox();
     const lens = tabs.locator('.category-glass-lens');
     await expect(lens).toBeVisible();
-    await expect(tabs.locator('.status-count')).toHaveText(['—', '—', '—', '—']);
+    await expect(tabs.locator('.category-tab-count')).toHaveText(['—', '—', '—', '—']);
     await page.screenshot({ path: info.outputPath('loading.png') });
     delayed = false; pending.release();
     await expect(active.getByRole('button', { name: /^编辑视频/ })).toHaveCount(8);
     await expect(summary).toHaveAttribute('aria-busy', 'false');
     await expect(tabs.getByRole('button')).toHaveCount(4);
-    await expect(tabs.locator('.status-count')).toHaveText(['1', '8', '0', '1']);
+    await expect(tabs.locator('.category-tab-count')).toHaveText(['1', '8', '0', '1']);
     await expect(tabs.getByRole('button', { name: '全部', exact: true })).toHaveCount(0);
     await expect(active.locator('.video-poster').getByText('进行中', { exact: true })).toHaveCount(0);
     await expect(active.locator('.video-duration')).toHaveCount(8);

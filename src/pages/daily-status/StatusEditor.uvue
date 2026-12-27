@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
-import CategoryTabs from '../../components/CategoryTabs.uvue';
+import PagerTabs from '../../components/PagerTabs.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
@@ -36,7 +36,7 @@ function loadNext() {
     </view>
     <StatusInput :state="ds" />
     <view class="tabs">
-      <CategoryTabs id-prefix="daily-stickers" label="选项" variant="underline" neutral no-gap equal-width
+      <PagerTabs inline equal-width id-prefix="daily-stickers" label="选项"
         :items="ds.tabs" :current="activeTab" :disabled="ds.saving" @change="change" />
     </view>
     <scroll-view v-if="ds.group === 'recent'" class="choices" :class="{ extended: ds.recent.length > 6 }" direction="vertical" :scroll-y="true" enhanced :show-scrollbar="false"

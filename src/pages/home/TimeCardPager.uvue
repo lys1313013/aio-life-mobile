@@ -123,7 +123,7 @@ async function isolatePages() {
 watch(() => [current.value, generation.value, props.loading], isolatePages, { flush: 'post' })
 onMounted(() => {
   const element = root.value?.$el || root.value
-  if (element) release = bindPagerMouseDrag(element, '.time-date-pager', '.time-date-no-tabs')
+  if (element) release = bindPagerMouseDrag(element, '.time-date-pager', { nativeSwipe: true })
   void isolatePages()
 })
 // #endif

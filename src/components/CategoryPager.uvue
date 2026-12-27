@@ -11,10 +11,10 @@ import { bindHorizontalWheel, bindPagerMouseDrag } from '../services/pager-mouse
 // #endif
 const props = withDefaults(defineProps<{
   items: any[]; current: number; disabled?: boolean; refreshing?: boolean; layoutKey?: any;
-  tabsSelector?: string; refreshEnabled?: boolean; trackProgress?: boolean; trackSwipeEnd?: boolean;
+  refreshEnabled?: boolean; trackProgress?: boolean; trackSwipeEnd?: boolean;
   reserveForFloatingAction?: boolean | boolean[];
   windowed?: boolean; nativeSwipe?: boolean; localPaging?: boolean; localPageKey?: string;
-}>(), { disabled: false, refreshing: false, refreshEnabled: true, tabsSelector: '.category-tabs' });
+}>(), { disabled: false, refreshing: false, refreshEnabled: true });
 const emit = defineEmits(['change', 'refresh', 'reachbottom', 'progress', 'scroll', 'gridscroll', 'settled', 'viewport']);
 const scrollTargets = ref<number[]>([]);
 const positions: number[] = [];
@@ -217,7 +217,7 @@ onMounted(() => {
     host.style.overflow = 'clip';
     restore.push(() => { if (host.style.overflow === 'clip') host.style.overflow = overflow; });
   }
-  const releaseDrag = bindPagerMouseDrag(body, '.category-pager', props.tabsSelector);
+  const releaseDrag = bindPagerMouseDrag(element, '.category-pager', { nativeSwipe: true });
   release = () => { releaseDrag(); restore.forEach(reset => reset()); };
   releaseWheel = bindHorizontalWheel(element, direction => {
     const index = props.current + direction;

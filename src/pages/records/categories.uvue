@@ -17,7 +17,7 @@ import FormActions from '../../components/FormActions.uvue';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { computed, ref, watch } from 'vue';
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
-import CategoryTabs from '../../components/CategoryTabs.uvue';
+import PagerTabs from '../../components/PagerTabs.uvue';
 import CategoryGroupList from '../../components/CategoryGroupList.uvue';
 import CategoryAppearancePicker from '../../components/CategoryAppearancePicker.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
@@ -549,11 +549,11 @@ async function remove(item) {
         :action="removal.confirm" @close="dismissRemoval" />
       <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="draftStatus = '全部'; draftChildStatus = '全部'" @apply="applyFilters">
         <FormField :label="hierarchical ? '一级分类状态' : '状态'">
-          <CategoryTabs :label="hierarchical ? '一级分类状态' : '状态'" id-prefix="root-status" :items="statusOptions" equal-width :scrollable="false"
+          <PagerTabs inline :label="hierarchical ? '一级分类状态' : '状态'" id-prefix="root-status" :items="statusOptions" equal-width
             :current="statuses.indexOf(draftStatus)" @change="draftStatus = statuses[$event]" />
         </FormField>
         <FormField v-if="hierarchical" label="子分类状态">
-          <CategoryTabs label="子分类状态" id-prefix="child-status" :items="statusOptions" equal-width :scrollable="false"
+          <PagerTabs inline label="子分类状态" id-prefix="child-status" :items="statusOptions" equal-width
             :current="statuses.indexOf(draftChildStatus)" @change="draftChildStatus = statuses[$event]" />
         </FormField>
       </FilterSheet>

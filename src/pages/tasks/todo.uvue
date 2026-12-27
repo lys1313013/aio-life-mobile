@@ -11,7 +11,7 @@ import FilterSheet from '../../components/FilterSheet.uvue'
 import FloatingActionButton from '../../components/FloatingActionButton.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
 import PageState from '../../components/PageState.uvue'
-import CategoryTabs from '../../components/CategoryTabs.uvue'
+import PagerTabs from '../../components/PagerTabs.uvue'
 import CategoryPager from '../../components/CategoryPager.uvue'
 import ModalMotion from '../../components/ModalMotion.uvue'
 import AdaptiveModal from '../../components/AdaptiveModal.uvue'
@@ -52,6 +52,7 @@ const searchOpen = ref(false), today = ref(todayDate())
 const selected = ref<string | null>('all'), lane = ref(0)
 const taskDraft = ref<TaskDraft | null>(null), projectDraft = ref<ProjectDraft | null>(null)
 const pager = ref(null)
+const laneMotion = reactive({ progress: null as number | null })
 type Panel = '' | 'manage' | 'filter' | 'project' | 'move' | 'assign' | 'schedule'
 const panel = ref<Panel>(''), formError = ref(''), saving = ref(false)
 const pending = ref<Record<string, boolean>>({})
@@ -85,6 +86,8 @@ const pages = computed(() => stages.slice(0, filters.hideDone ? 2 : 3).map((labe
   const matches = visible.value.filter(t => t.status === status)
   return { label, id: String(status), status, count: matches.length, rows: matches.slice(0, limits.value[status]) }
 }))
+// 分类栏只需要阶段与数量，微信端无需重复传递每个阶段的任务卡片。
+const stageTabs = computed(() => pages.value.map(({ id, label, count }) => ({ id, label, count })))
 function more(index: number) {
   if (pages.value[index]?.count > limits.value[index]) limits.value[index] += batch
 }
@@ -114,6 +117,7 @@ function visit(id: string | null, status?: number) {
   if (selected.value === id) return
   savedViews.set(selected.value, { lane: lane.value, filters: { ...filters } })
   const saved = savedViews.get(id)
+  laneMotion.progress = null
   selected.value = id
   Object.assign(filters, saved?.filters || defaultFilters)
   lane.value = status ?? saved?.lane ?? 0
@@ -361,7 +365,10 @@ const listBlocks = useListBlocks();
       </view>
       <text v-if="filtering && !project && loaded" class="muted ui-mb-sm" :class="themeClass('muted')">{{ summary }}</text>
       <view class="line ui-section">
-        <CategoryTabs class="column-scroll" :items="pages" :current="lane" label="阶段" id-prefix="task-stage" item-class="column-tab" :loading="!loaded" :disabled="!!panel" @change="changeLane" />
+        <view class="column-scroll">
+          <PagerTabs inline :items="stageTabs" :current="lane" :motion="laneMotion" label="阶段" id-prefix="task-stage"
+            item-class="column-tab" :loading="!loaded" :disabled="!!panel" @change="changeLane" />
+        </view>
         <MobileButton v-if="selected === 'all' && !projects.length" label="新建项目" variant="ghost" :disabled="!loaded" @click="editProject()">
           <view class="line ui-gap-xs">
             <AppIcon name="ant-design:plus-outlined" :size="14" />
@@ -369,7 +376,7 @@ const listBlocks = useListBlocks();
           </view>
         </MobileButton>
       </view>
-      <CategoryPager windowed native-swipe @gridscroll="pagerScroll" @settled="pagerSettled" ref="pager" :key="selected ?? 'solo'" :items="pagerItems" :current="lane" reserve-for-floating-action :disabled="!!panel" :refreshing="refreshing" tabs-selector=".column-scroll"
+      <CategoryPager windowed track-progress @gridscroll="pagerScroll" @settled="pagerSettled" ref="pager" :key="selected ?? 'solo'" :items="pagerItems" :current="lane" reserve-for-floating-action :disabled="!!panel" :refreshing="refreshing" @progress="laneMotion.progress = $event"
         :layout-key="String(!!project) + String(showProjects) + String(filtering && loaded)" @refresh="load(true)" @reachbottom="more" @change="changeLane">
         <!-- #ifdef MP-WEIXIN -->
         <view v-for="(item, index) in panes" :key="item.id + '-' + index" :slot="item.slotName">

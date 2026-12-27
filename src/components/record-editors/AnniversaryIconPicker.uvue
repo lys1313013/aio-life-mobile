@@ -6,7 +6,7 @@ import { appTextColor } from '../../services/app-layout.ts'
 import { isDark } from '../../services/theme.ts'
 import AdaptiveModal from '../AdaptiveModal.uvue'
 import AnniversaryIcon from '../AnniversaryIcon.uvue'
-import CategoryTabs from '../CategoryTabs.uvue'
+import PagerTabs from '../PagerTabs.uvue'
 import FormField from '../FormField.uvue'
 import MobileButton from '../MobileButton.uvue'
 import PageState from '../PageState.uvue'
@@ -61,10 +61,8 @@ loadAnniversaryGlyphs()
     </view>
     <FormField label="搜索全部图标" hide-label placeholder="搜索全部图标，如 生日、旅行、猫"
       :model-value="query" @update:model-value="search" />
-    <view v-if="anniversaryReady" class="picker-tabs ui-section">
-      <CategoryTabs label="图标分类" id-prefix="anniversary-tab" :items="categories"
-        :current="anniversaryPicker.tabs.indexOf(tab)" @change="filter(categories[$event].label)" />
-    </view>
+    <PagerTabs v-if="anniversaryReady" label="图标分类" id-prefix="anniversary-tab" :items="categories"
+      :current="anniversaryPicker.tabs.indexOf(tab)" @change="filter(categories[$event].label)" />
     <PageState v-if="!anniversaryReady" :loading="!anniversaryError" :error="anniversaryError"
       :inherit-initializing="false" @retry="loadAnniversaryGlyphs" />
     <scroll-view v-else class="picker-scroll" direction="vertical" scroll-y :scroll-into-view="anchor"
@@ -92,7 +90,6 @@ loadAnniversaryGlyphs()
 .picker-header { align-items: center; flex-shrink: 0; }
 .picker-heading { flex: 1; @include type-style('card-title'); }
 .picker-preview { width: $space-floatingActionSize; height: $space-floatingActionCompactSize; align-items: center; justify-content: center; border-radius: 12px; }
-.picker-tabs { flex-shrink: 0; }
 .picker-scroll { height: 0; flex: 1; min-height: 0; }
 .picker-grid { flex-direction: row; flex-wrap: wrap; }
 .picker-choice {

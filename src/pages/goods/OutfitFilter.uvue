@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { Filters } from './services/wardrobe/outfit/model.ts'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { filterLabels } from '../../services/filter-labels.ts'
 import AdaptiveModal from '../../components/AdaptiveModal.uvue'
 import FormActions from '../../components/FormActions.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
+import PagerTabs from '../../components/PagerTabs.uvue'
 import { choiceBackground, ink, labelStyle } from './services/wardrobe/outfit/palette.ts'
 import { seasonNames, toggle } from './services/wardrobe/outfit/model.ts'
 const props = defineProps<{ filters:Filters }>()
@@ -12,6 +13,7 @@ const emit = defineEmits<{ close:[]; apply:[filters:Filters] }>()
 const modal = ref<{ close: () => void } | null>(null)
 const order = ref(props.filters.sort)
 const selected = ref([...(props.filters.season || [])])
+const seasonTabs = computed(() => seasonNames.map(label => ({ label, selected: selected.value.includes(label) })))
 function reset() {
   selected.value = []
   order.value = undefined
@@ -31,12 +33,8 @@ const sorts = [
       </view>
     </template>
     <text class="opt-title ui-field-label" :style="{color:ink}">季节</text>
-    <view class="ui-row ui-section">
-      <button v-for="s in seasonNames" :key="s" hover-class="none" role="button" class="opt" :aria-label="s"
-        :aria-pressed="selected.includes(s)" :style="{ backgroundColor: choiceBackground(selected.includes(s)) }" @click="selected=toggle(selected,s)">
-        <text class="label" :style="labelStyle(selected.includes(s))">{{s}}</text>
-      </button>
-    </view>
+    <PagerTabs label="搭配季节筛选" id-prefix="outfit-season" multiple equal-width :items="seasonTabs"
+      @change="selected = toggle(selected, seasonNames[$event])" />
     <text class="opt-title ui-field-label" :style="{color:ink}">排序</text>
     <view class="ui-gap-sm">
       <button v-for="s in sorts" :key="s.label" hover-class="none" role="button" class="opt" :aria-label="s.label"

@@ -36,7 +36,7 @@ function fixture(t, paged = false) {
     },
   }, '{ load, pager, devicePages, activePage, pageChanged }'))
   const props = {
-    trackSwipeEnd: true,
+    trackProgress: true, trackSwipeEnd: true,
     get items() { return page.devicePages.value },
     get current() { return page.activePage.value },
   }
@@ -210,13 +210,13 @@ test('微信设备标签给相邻项留位置，手动浏览后再次翻页会�
   const widths = [44, 44, 63, 80, 44, 44, 60]
   const spacing = require('../src/styles/spacing.json')
   const props = reactive({
-    centerActive: true, current: 0, variant: 'underline', idPrefix: 'device-type',
+    centerActive: true, current: 0, variant: 'glass', frameless: true, trackText: true, scrollable: true, idPrefix: 'device-type',
     items: widths.map((_, i) => ({ label: '分类' + i })),
   })
   let x = -100
   const rects = widths.map(width => {
     const left = x
-    x += width + spacing.inline
+    x += width
     return { left, width, right: left + width }
   })
   let mount

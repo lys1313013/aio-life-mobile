@@ -1,4 +1,5 @@
 const { waitForMotion } = require('./support/motion');
+const { stableBox } = require('./support/geometry');
 const spacing = require('../../src/styles/spacing.json');
 const { pullDown } = require('./gestures');
 const fs = require('node:fs');
@@ -75,7 +76,7 @@ async function waitForMemberPager(page) {
   }).toBeLessThan(1);
 }
 
-async function touchSwipe(page, target, dx, dy = 0, cancel = false) {
+async function touchSwipe(page, target, dx, dy = 0, { cancel = false, onDrag } = {}) {
   await waitForMotion(page);
   await target.scrollIntoViewIfNeeded();
   const box = await target.boundingBox();
@@ -88,15 +89,18 @@ async function touchSwipe(page, target, dx, dy = 0, cancel = false) {
     await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
     for (let step = 1; step <= 6; step++) {
       await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * step / 6, y: y + dy * step / 6 }] });
-      await page.waitForTimeout(25);
     }
+    if (onDrag) await onDrag();
     await client.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
-    await page.waitForTimeout(450);
+    await expect(page.locator('.category-glass-lens.category-indicator-tracking')).toHaveCount(0);
   } finally { await client.detach(); }
 }
-const tabs = page => page.locator('.member-category-tab');
+const categories = page => page.getByRole('group', { name: '会员分类', exact: true });
+const tabs = page => categories(page).getByRole('button');
+const lens = page => categories(page).locator('.category-glass-overlay .category-glass-lens');
 const expiredSwitch = page => page.getByRole('switch', { name: '包含过期', exact: true });
-const names = page => tabs(page).evaluateAll(buttons => buttons.map(button => [button.querySelector('.member-category-label').textContent, button.querySelector('.member-category-count').textContent].map(text => text.trim()).join(' ')));
+const names = page => tabs(page).evaluateAll(buttons => buttons.map(button =>
+  [button.getAttribute('aria-label'), button.querySelector('.category-tab-count').textContent.trim()].join(' ')));
 
 test('订阅分类真实横滑、首尾停止与编辑防误触', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 });
@@ -106,8 +110,18 @@ test('订阅分类真实横滑、首尾停止与编辑防误触', async ({ page 
   expect(await names(page)).toEqual(['全部 4', 'AI 1', '视频 1', '音乐 1', '购物 1']);
   // 超过半页的有效横滑不依赖快速手势惯性，避免繁忙机器上的事件延迟改变结果。
   await waitForMemberPager(page);
-  await touchSwipe(page, page.locator('.member-page-active .member-card').first(), -240);
+  const start = await stableBox(lens(page));
+  const next = await tabs(page).nth(1).boundingBox();
+  await touchSwipe(page, page.locator('.member-page-active .member-card').first(), -240, 0, {
+    onDrag: async () => {
+      const current = await stableBox(lens(page));
+      expect(current.x).toBeGreaterThan(start.x);
+      expect(current.x).toBeLessThan(next.x + spacing.detail);
+      await expect(tabs(page).first()).toHaveAttribute('aria-pressed', 'true');
+    },
+  });
   await expect(tabs(page).nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await lens(page).boundingBox()).x).toBeCloseTo(next.x + spacing.detail, 0);
   await expect(page.getByRole('button', { name: '编辑订阅：模拟 ChatGPT', exact: true })).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const reads = state.reads;
@@ -116,7 +130,7 @@ test('订阅分类真实横滑、首尾停止与编辑防误触', async ({ page 
   await waitForMemberPager(page);
   await touchSwipe(page, surface, 5, -60);
   await waitForMemberPager(page);
-  await touchSwipe(page, surface, -240, 0, true);
+  await touchSwipe(page, surface, -240, 0, { cancel: true });
   await expect(tabs(page).nth(1)).toHaveAttribute('aria-pressed', 'true');
   await waitForMemberPager(page);
   await touchSwipe(page, surface, -240);
@@ -142,7 +156,7 @@ test('订阅分类真实横滑、首尾停止与编辑防误触', async ({ page 
   await expect(tabs(page).last()).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(async () => {
     const selected = await tabs(page).last().boundingBox();
-    const bar = await page.locator('.member-category-scroll').boundingBox();
+    const bar = await page.locator('.pager-tabs .horizontal-native').boundingBox();
     return selected.x >= bar.x - 1 && selected.x + selected.width <= bar.x + bar.width + 1;
   }).toBe(true);
   await waitForMemberPager(page);
@@ -232,6 +246,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     let skeleton;
     await prepare(page, async () => {
       await expect(page.locator('.member-page-active .skeleton-logo')).toHaveCount(4);
+      expect(await names(page)).toEqual(['全部 —']);
       skeleton = await page.locator('.member-page-active .member-card').evaluateAll(cards => cards.map(card => ({ height: card.getBoundingClientRect().height, top: card.getBoundingClientRect().top })));
       await page.screenshot({ path: `artifacts/member-filters/${width}-${theme}-loading.png`, fullPage: true });
     }, { pinned: [0, 1, 6] });
@@ -255,10 +270,17 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
       const switchBox = await expiredSwitch(page).boundingBox();
-      const scrollBox = await page.locator('.member-category-scroll').boundingBox();
-      expect(switchBox.height).toBeGreaterThanOrEqual(44);
-      expect(switchBox.y).toBeGreaterThanOrEqual(scrollBox.y + scrollBox.height);
-      expect(Math.abs(switchBox.x + switchBox.width - scrollBox.x - scrollBox.width)).toBeLessThan(1);
+      const summary = await page.locator('.member-summary').boundingBox();
+      const firstTab = await stableBox(tabs(page).first());
+      const selected = await stableBox(lens(page));
+      await expect(page.locator('.pager-tabs .category-glass-frame')).toHaveCount(0);
+      expect(firstTab.height).toBeGreaterThanOrEqual(spacing.controlMin);
+      expect(firstTab.x).toBeCloseTo(summary.x, 0);
+      expect(selected.x).toBeCloseTo(firstTab.x + spacing.detail, 0);
+      expect(selected.height).toBe(spacing.compactRowMin - spacing.detail);
+      expect(switchBox.height).toBeGreaterThanOrEqual(spacing.controlMin);
+      expect(switchBox.y).toBeGreaterThanOrEqual(firstTab.y + firstTab.height);
+      expect(Math.abs(switchBox.x + switchBox.width - summary.x - summary.width)).toBeLessThan(1);
       expect(switchBox.x + switchBox.width).toBeLessThanOrEqual(width);
       const cards = await page.locator('.member-page-active .member-card').evaluateAll(nodes => nodes.map(card => {
         const box = card.getBoundingClientRect();

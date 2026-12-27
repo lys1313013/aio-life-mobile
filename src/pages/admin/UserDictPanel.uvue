@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue';
 import AppIcon from '../../components/AppIcon.uvue';
-import CategoryTabs from '../../components/CategoryTabs.uvue';
+import PagerTabs from '../../components/PagerTabs.uvue';
 import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import PageState from '../../components/PageState.uvue';
@@ -57,9 +57,9 @@ defineExpose({ cancel, scrolled: order.scrolled });
 </script>
 <template>
   <view class="user-dict-panel ui-page-body" :class="{ 'user-dict-panel-dark': isDark }">
-    <CategoryTabs
+    <PagerTabs inline
       v-if="!fixedType && options.length" :items="options" :current="selectedTypeIndex"
-      label="字典分类" variant="underline" id-prefix="user-dict-type"
+      label="字典分类" id-prefix="user-dict-type"
       :disabled="locked" @change="selectType(options[$event].value)"
     />
     <MobileButton v-if="parent" :label="'‹ 一级分类 / ' + parent.dictLabel" variant="ghost" :disabled="locked" @click="openLevel(null)" />

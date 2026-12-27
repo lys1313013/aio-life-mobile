@@ -4,11 +4,13 @@ import { covers, coverGroups } from '../services/cover-catalog.ts'
 import { glyphs, swatches, cover, glyph } from '../services/art.ts'
 import { themeClass, themePalette } from '../../../services/theme.ts'
 import AppIcon from '../../../components/AppIcon.uvue'
+import PagerTabs from '../../../components/PagerTabs.uvue'
 import type { ProjectDraft } from '../services/board.ts'
 import type { TaskDraft } from '../../../services/task-model.ts'
 const props = defineProps<{ draft: ProjectDraft | TaskDraft; project?: ProjectDraft; disabled: boolean }>()
 const selected = computed(() => covers.find(item => item.key === props.draft.coverKey))
 const group = ref(selected.value?.group ?? coverGroups[0])
+const coverTabs = coverGroups.map(label => ({ label }))
 const visible = computed(() => covers.filter(item => item.group === group.value))
 watch(selected, item => { if (item) group.value = item.group })
 function shuffle() {
@@ -60,12 +62,8 @@ function choose(key: string, value: string | null) {
         <text class="caption" :style="{ color: themePalette().accentColor }">随机</text>
       </view>
     </view>
-    <view class="picks groups" :class="themeClass('groups')">
-      <view v-for="name in coverGroups" :key="name" class="tab" :class="{ 'task-tab': !project }" role="button" :aria-label="name" :aria-pressed="group === name"
-        :style="group === name ? { backgroundColor: themePalette().surfaceColor } : {}" @click="group = name">
-        <text class="caption" :class="themeClass('caption')" :style="group === name ? { color: themePalette().accentColor } : {}">{{ name }}</text>
-      </view>
-    </view>
+    <PagerTabs inline label="封面分类" id-prefix="cover-group" :items="coverTabs" :current="coverGroups.indexOf(group)"
+      :disabled="disabled" @change="group = coverGroups[$event]" />
     <view class="picks">
       <view v-for="item in visible" :key="item.key" class="cover" role="button" :aria-label="item.name" :aria-pressed="draft.coverKey === item.key"
         @click="choose('coverKey', item.key)">
@@ -99,11 +97,6 @@ function choose(key: string, value: string | null) {
 .space { flex: 1; }
 .caption { @include type-style('caption'); color: $theme-text-secondary-light; }
 .caption-dark { color: $theme-text-secondary-dark; }
-.groups { background-color: $theme-page-light; border-radius: 10px; padding: $space-detail; }
-.groups-dark { background-color: $theme-page-dark; }
-.tab { width: 25%; min-height: $space-compactRowMin; border-radius: 7px; align-items: center; justify-content: center; }
-.task-tab { min-height: $space-controlMin; }
-@media (min-width: 768px) { .task-tab { width: 12.5%; } }
 .cover { width: 25%; align-items: center; margin-top: $space-fieldLabel; }
 .frame { width: 98%; padding: $space-micro; border: $space-micro solid transparent; box-sizing: border-box; border-radius: 10px; }
 .project-preview { position: relative; width: 100%; height: 40px; }

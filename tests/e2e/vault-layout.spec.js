@@ -67,7 +67,11 @@ for(const width of [390,820,1280])for(const theme of ['light','dark']){
     const firstCard = await stableBox(cards.first());
     expect(Math.abs(firstCard.height - firstPlaceholder.height)).toBeLessThanOrEqual(1);
     expect(Math.abs(firstCard.y - firstPlaceholder.y)).toBeLessThanOrEqual(1);
-    expect(Math.abs((await stableBox(shortcuts)).height - categoryPlaceholder.height)).toBeLessThanOrEqual(1);
+    // 分类轨道包含额外的投影留白，实际占位和触控按钮与骨架对齐。
+    const firstTab = await stableBox(allShortcut);
+    expect(Math.abs(firstTab.height - categoryPlaceholder.height)).toBeLessThanOrEqual(1);
+    expect(Math.abs(firstTab.y - categoryPlaceholder.y)).toBeLessThanOrEqual(1);
+    await expect(shortcuts.locator('.category-glass-overlay .category-glass-lens')).toBeVisible();
     await expect(cards.first().getByRole('img',{name:'已收藏',exact:true})).toBeVisible();
     await expect(cards.nth(1).getByRole('img',{name:'已收藏',exact:true})).toHaveCount(0);
     const geometry=await cards.first().evaluate(card=>{

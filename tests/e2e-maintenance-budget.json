@@ -6,9 +6,6 @@
     "fixedWait": 1,
     "networkIdle": 1
   },
-  "device-type-scroll.spec.js": {
-    "fixedWait": 1
-  },
   "exercise-loading.spec.js": {
     "fixedWait": 2
   },
@@ -32,9 +29,6 @@
   },
   "loading-states.spec.js": {
     "fixedWait": 1
-  },
-  "member-filters.spec.js": {
-    "fixedWait": 2
   },
   "page-refresh.spec.js": {
     "fixedWait": 4,
@@ -86,7 +80,7 @@
     "fixedWait": 1
   },
   "time.spec.js": {
-    "fixedWait": 15
+    "fixedWait": 13
   },
   "ui-fix-audit-matrix.spec.js": {
     "networkIdle": 2

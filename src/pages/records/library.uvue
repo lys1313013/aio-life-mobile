@@ -538,10 +538,10 @@ const listBlocks = useListBlocks();
         @refresh="reload(true)" @reachbottom="loadMore"
       ><view class="library-page ui-page-body" :class="{ 'library-page-dark': isDark }">
       <template v-if="kind === 'movie'">
-        <PagerTabs label="观影状态" id-prefix="movie-status" :items="movieTabs" :current="movieIndex" :motion="movieMotion"
+        <PagerTabs item-class="status-tab" label="观影状态" id-prefix="movie-status" :items="movieTabs" :current="movieIndex" :motion="movieMotion"
           :disabled="movieSwitcherDisabled" @change="selectMovieStatus" />
         <CategoryPager windowed @gridscroll="pagerScroll" @settled="pagerSettled" ref="moviePager" :items="pagerItems" :current="movieIndex" track-progress track-swipe-end reserve-for-floating-action :disabled="movieSwitcherDisabled"
-          :refreshing="currentList.refreshing" :layout-key="searchOpen" tabs-selector=".pager-tabs"
+          :refreshing="currentList.refreshing" :layout-key="searchOpen"
           @change="selectMovieStatus" @progress="movieMotion.progress = $event" @refresh="reload(true)" @reachbottom="loadMore">
           <!-- #ifdef MP-WEIXIN -->
         <view v-for="(moviePage, index) in panes" :key="moviePage.id + '-' + index" :slot="moviePage.slotName">

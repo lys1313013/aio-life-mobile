@@ -12,6 +12,7 @@ import PageHeader from '../../components/PageHeader.uvue';
 import PageState from '../../components/PageState.uvue';
 import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
+import PagerTabs from '../../components/PagerTabs.uvue';
 import CodingHeatmap from './CodingHeatmap.uvue';
 import MetricCard from '../../components/MetricCard.uvue';
 import {
@@ -26,6 +27,7 @@ import {
 } from './services/coding.ts';
 import { useDomainPage } from '../../services/domains/page-session.ts';
 import { themeClass } from '../../services/theme.ts';
+const sectionTabs = [{ label: '仓库' }, { label: '最近提交' }];
 const username = ref(''),
   repos = ref<any[]>([]),
   commits = ref<any[]>([]),
@@ -251,8 +253,9 @@ useDomainPage(
         ><PageState skeleton="heatmap" :loading="sections.calendar.loading" :error="sections.calendar.error" @retry="load('calendar')"
         ><view class="calendar-surface ui-card" :class="themeClass('calendar-surface')"><CodingHeatmap :days="days" start-at-latest /></view></PageState>
         <view class="section-tabs ui-toolbar">
-          <view class="section-tab-buttons ui-row">
-            <MobileButton v-for="tab in ['仓库', '最近提交']" :key="tab" :label="tab" :variant="activeSection === tab ? 'primary' : 'ghost'" compact @click="activeSection = tab" />
+          <view class="section-tab-buttons">
+            <PagerTabs inline label="GitHub 内容" id-prefix="github-section" :items="sectionTabs"
+              :current="activeSection === '仓库' ? 0 : 1" @change="activeSection = sectionTabs[$event].label" />
           </view>
           <FormField
             v-show="activeSection === '仓库'"
@@ -376,7 +379,7 @@ useDomainPage(
 .record-title { @include type-style('body-strong');   overflow-wrap: anywhere; }
 .record-description { @include type-style('label');  color: $text-secondary-light; overflow-wrap: anywhere; }
 .section-tabs { justify-content: space-between; align-items: flex-end; flex-wrap: wrap; }
-.section-tab-buttons { flex-shrink: 0; }
+.section-tab-buttons { flex: 1; min-width: 0; }
 .repo-row { flex-direction: row; align-items: center; gap: $space-inline; padding: $space-inline 0; }
 .repo-row-next { border-top: $space-hairline solid #edf0f4; }
 .repo-row-next-dark { border-top-color: #30343c; }

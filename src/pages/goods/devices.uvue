@@ -5,7 +5,7 @@ import ItemPreferenceStatus from './ItemPreferenceStatus.uvue';
 import DeviceWaterfall from './DeviceWaterfall.uvue';
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import { calendarToday } from '../../services/calendar.ts';
-import CategoryTabs from "../../components/CategoryTabs.uvue";
+import PagerTabs from '../../components/PagerTabs.uvue';
 import { readPageTotal, mergePageItems, hasMorePageItems } from '../../services/pagination.ts';
 import { fetchDictionary } from '../../services/dictionary.ts';
 import { usePageRefresh } from '../../services/page-refresh.ts'
@@ -103,6 +103,8 @@ watch(availableTypes, (options) => {
 });
 const activePage = computed(() => Math.max(0, typeTabs.value.findIndex(type => type.id === typeFilter.value)));
 const pager = ref(null);
+const typeMotion = reactive({ progress: null as number | null });
+const pagingDisabled = computed(() => !!preview.value || filtersOpen.value);
 function updatePagerHeight() {
   pager.value?.measure();
 }
@@ -451,10 +453,12 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
       </PageSearch>
     </template>
     <view class="goods-page ui-page-body" :class="{ 'goods-page-dark': isDark }" @click="searchOpen = false">
-      <CategoryTabs v-if="availableTypes.length" class="device-type-scroll ui-section" center-active :items="typeTabs" :current="activePage"
-        variant="underline" label="设备类型筛选" id-prefix="device-type" item-class="device-type-tab" @change="pageChanged" />
-      <CategoryPager windowed @gridscroll="pagerScroll" @settled="pagerSettled" ref="pager" class="device-pager" track-swipe-end :disabled="!!preview" :items="pagerItems"
-        :current="activePage" :refreshing="refreshing" :layout-key="searchOpen" tabs-selector=".device-type-scroll"
+      <PagerTabs label="设备类型筛选" id-prefix="device-type" item-class="device-type-tab" :items="typeTabs"
+        :current="activePage" :motion="typeMotion" :disabled="pagingDisabled" @change="pageChanged" />
+      <CategoryPager ref="pager" class="device-pager" windowed track-progress track-swipe-end
+        @gridscroll="pagerScroll" @settled="pagerSettled" :disabled="pagingDisabled"
+        :items="pagerItems" :current="activePage" :refreshing="refreshing"
+        :layout-key="searchOpen" @progress="typeMotion.progress = $event"
         @change="pageChanged" @refresh="load(true)" @reachbottom="loadMore">
         <!-- #ifdef MP-WEIXIN -->
         <view v-for="(devicePage, index) in panes" :key="devicePage.id + '-' + index" :slot="devicePage.slotName">
@@ -620,12 +624,6 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
   flex-direction: row;
   align-items: center;
 }
-.device-type-scroll {
-  width: 100%;
-  min-width: 0;
-  white-space: nowrap;
-}
-
 .metrics {
 
 @include grid-layout;

@@ -415,12 +415,12 @@ async function edit(row = null) {
           </view>
         </view>
       </view>
-      <PagerTabs frameless label="衣物类型筛选" id-prefix="wardrobe-type" item-class="wardrobe-type-tab" :items="typeTabs"
+      <PagerTabs label="衣物类型筛选" id-prefix="wardrobe-type" item-class="wardrobe-type-tab" :items="typeTabs"
         :current="activePage" :motion="typeMotion" :disabled="pagingDisabled" @change="pageChanged" />
       <CategoryPager ref="pager" :key="filterKey" class="wardrobe-pager" windowed track-progress track-swipe-end
         @gridscroll="grid.scroll" @settled="grid.settled" @viewport="grid.resize" :disabled="pagingDisabled"
         :items="pagerItems" :current="activePage" :refreshing="refreshing" :reserve-for-floating-action="floatingInsets"
-        :layout-key="searchOpen" tabs-selector=".pager-tabs" @progress="typeMotion.progress = $event"
+        :layout-key="searchOpen" @progress="typeMotion.progress = $event"
         @change="pageChanged" @refresh="refresh" @reachbottom="loadMore">
         <!-- #ifdef MP-WEIXIN -->
         <!-- 微信按下标回填内层作用域插槽。目录增删时仅重建移位的内容，滑块仍以分类 ID 定位。 -->

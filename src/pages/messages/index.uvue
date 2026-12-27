@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { pushPage } from '../../services/page-push.ts';
 import { useMenuPageTitle } from '../../services/menu-access.ts';
-import { computed, getCurrentInstance, nextTick, ref, watch } from 'vue';
+import { computed, getCurrentInstance, nextTick, reactive, ref, watch } from 'vue';
 import { onBackPress } from '@dcloudio/uni-app';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import CategoryPager from '../../components/CategoryPager.uvue';
-import CategoryTabs from '../../components/CategoryTabs.uvue';
+import PagerTabs from '../../components/PagerTabs.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import FormField from '../../components/FormField.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
@@ -89,6 +89,8 @@ const conversationPages = computed(() => inbox.pages.value.map(page => ({
     ...row, draft: row.id === receiver.value ? '' : singleLine(drafts.get(row.id)),
   })),
 })));
+const filterMotion = reactive({ progress: null as number | null });
+const pagerDisabled = computed(() => modal.value || !!chatAction.value || (!!receiver.value && !wide.value));
 const conversationTabs = computed(() => fixedPagerItems(conversationPages.value));
 const loading = ref(false);
 const refreshing = ref(false);
@@ -383,8 +385,8 @@ function sent(row: Message | null, recipient: UserBasicInfoVO) {
         </view>
         <view class="list-toolbar">
           <view class="filter-tabs">
-            <CategoryTabs :items="filters" :current="filterIndex" label="消息筛选" id-prefix="message-filter"
-              tab-role variant="underline" @change="filterIndex = $event" />
+            <PagerTabs inline tab-role :items="filters" :current="filterIndex" label="消息筛选" id-prefix="message-filter"
+              :motion="filterMotion" :disabled="pagerDisabled" @change="filterIndex = $event" />
           </view>
           <view v-if="countError" class="count-error" role="alert" :aria-label="countError">
             <MobileButton label="重试未读数" icon="ant-design:reload-outlined" variant="ghost" @click="inbox.loadCount()" />
@@ -396,8 +398,8 @@ function sent(row: Message | null, recipient: UserBasicInfoVO) {
             </template>
           </ConfirmAction>
         </view>
-        <CategoryPager ref="pager" :items="conversationTabs" :current="filterIndex" :disabled="modal || !!chatAction || (!!receiver && !wide)"
-          :layout-key="wide || !receiver" :refreshing="inboxRefreshing" tabs-selector=".filter-tabs"
+        <CategoryPager ref="pager" track-progress :items="conversationTabs" :current="filterIndex" :disabled="pagerDisabled"
+          :layout-key="wide || !receiver" :refreshing="inboxRefreshing" @progress="filterMotion.progress = $event"
           @change="filterIndex = $event" @refresh="inbox.refresh()" @reachbottom="inbox.more()">
           <!-- #ifdef MP-WEIXIN -->
           <view v-for="(page, index) in conversationPages" :key="page.label" :slot="conversationTabs[index].slotName">

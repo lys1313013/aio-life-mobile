@@ -23,7 +23,7 @@ import CardFaceLoading from './components/CardFaceLoading.uvue';
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import spacing from '../../styles/spacing.json';
 import AppIcon from '../../components/AppIcon.uvue';
-import CategoryTabs from '../../components/CategoryTabs.uvue';
+import PagerTabs from '../../components/PagerTabs.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
 import PageState from '../../components/PageState.uvue';
@@ -246,10 +246,13 @@ const cardStride = computed(() => cardWidth.value + spacing.section);
 const cardLayersMoving = computed(() => cardSwitchPhase.value !== 'idle' || cardSwipePreview.value !== 0);
 const activeCardType = computed(() => cardSwitchPhase.value === 'idle' ? selectedCardType.value : cardSwitchTarget.value);
 const cardLayerProgress = computed(() => cardTypes.indexOf(selectedCardType.value) - cardSwipePreview.value / cardStride.value);
-const tabProgress = computed(() => cardLayersMoving.value && cardSwitchPhase.value !== 'in' ? cardLayerProgress.value : null);
 let cardSwitchTimer: ReturnType<typeof setTimeout> | undefined;
 let cardSwitchRevision = 0, slideStart = 0, slideTravel = 0;
 let slide = cardSlide(0, 1, 0);
+const tabMotion = computed(() => ({
+  progress: cardLayersMoving.value && cardSwitchPhase.value !== 'in' ? cardLayerProgress.value : null,
+  slide: cardSwitchPhase.value === 'in' ? { ms: slide.ms, curve: slide.curve } : null,
+}));
 function reducedMotion() {
   // #ifdef WEB
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -928,9 +931,7 @@ async function removeTag(value: any) {
       </PageHeader>
     </template>
     <view class="body ui-page-body" :class="themeClass('body')">
-      <CategoryTabs class="card-type-switch"
-        :items="cardTypeTabs" :current="cardTypes.indexOf(activeCardType)" :progress="tabProgress" variant="underline"
-        :underline-motion="cardSwitchPhase === 'in' ? { ms: slide.ms, curve: slide.curve } : null"
+      <PagerTabs inline :items="cardTypeTabs" :current="cardTypes.indexOf(activeCardType)" :motion="tabMotion"
         label="银行卡类型" id-prefix="bank-card-type" @change="switchCardType(cardTypes[$event])" />
       <view class="card-swipe-window" :class="{ 'card-swipe-clipped': cardLayersMoving }">
       <view ref="cardViewport" class="card-browser-viewport" :style="cardViewportStyle"

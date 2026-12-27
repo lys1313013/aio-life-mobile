@@ -9,6 +9,7 @@ import PageState from '../../components/PageState.uvue'
 import CategoryIcon from '../../components/CategoryIcon.uvue'
 import AppIcon from '../../components/AppIcon.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
+import PagerTabs from '../../components/PagerTabs.uvue'
 import LoadMore from '../../components/LoadMore.uvue'
 import LoadingIndicator from '../../components/LoadingIndicator.uvue'
 import { openRecordEditor } from '../../services/record-editor-navigation.ts'
@@ -85,6 +86,11 @@ const title = computed(() => kind.value === 'finance' ? '收支' : kind.value ==
 const detailTitle = computed(() => displayedKind.value === 'income' ? '收入' : '支出')
 const total = computed(() => !bucket.value ? null : kind.value === 'finance' ? bucket.value[displayedKind.value] || 0 : bucket.value.amount)
 const state = reactive(detailState()), categories = ref<any[]>([]), payments = ref<any[]>([])
+const detailKinds: LedgerKind[] = ['income', 'expense']
+const detailTabs = computed(() => detailKinds.map(value => {
+  const label = value === 'income' ? '收入' : '支出'
+  return { value, label, ariaLabel: label + '明细', busy: state.loading && detailKind.value === value }
+}))
 const editDisabled = computed(() => state.loading || state.page === 0 || saving.value)
 let active = false, owner = '', lifecycle = 0
 const appliedWrites = { expense: 0 }
@@ -193,7 +199,8 @@ function switchSort(event: { detail: { value: number | string } }) {
     <view class="ui-page-body" role="region" :aria-label="title + '明细'">
       <text v-if="routeError" class="details-error" role="alert">{{ routeError }}</text>
       <template v-else>
-        <view v-if="kind === 'finance'" class="details-tabs" role="group" aria-label="明细类型"><button hover-class="none" v-for="item in [{ key: 'income', label: '收入' }, { key: 'expense', label: '支出' }]" :key="item.key" role="button" class="details-tab" :class="{ 'details-tab-active': displayedKind === item.key, 'details-tab-active-dark': isDark && displayedKind === item.key }" :aria-label="item.label + '明细'" :aria-pressed="displayedKind === item.key" :aria-busy="state.loading && detailKind === item.key" @click="switchKind(item.key)"><text class="details-tab-label" :class="{ 'details-text-dark': isDark }">{{ item.label }}</text></button></view>
+        <PagerTabs v-if="kind === 'finance'" inline label="明细类型" id-prefix="finance-detail" :items="detailTabs"
+          :current="detailKinds.indexOf(displayedKind)" @change="switchKind(detailKinds[$event])" />
         <view class="details-summary" :class="{ 'details-summary-dark': isDark }">
           <view class="details-summary-heading">
             <text class="details-period" :class="{ 'details-muted-dark': isDark }">{{ bucket ? calendarPeriod(bucket) : state.error ? '所选时段' : '正在加载所选时段' }}</text>
@@ -287,12 +294,6 @@ function switchSort(event: { detail: { value: number | string } }) {
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/skeleton';
-.details-tabs { flex-direction: row; margin-top: $space-inline; gap: $space-detail; }
-.details-tab { height: $space-controlMin; flex: 1; padding: 0; margin: 0; border: 0; background-color: transparent; display: flex; align-items: center; justify-content: center; border-radius: 6px; }
-.details-tab-active { background-color: #f4f4f5; }
-.details-tab-active-dark { background-color: #292b30; }
-.details-tab-label { @include type-style('label'); color: #27272a; }
-.details-tab { @include borderless-button; }
 .details-main { width: 100%; flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: $space-inline; }
 .details-summary { margin-top: $space-inline; padding: $space-card; gap: $space-detail; border-radius: 14px; background-color: $theme-surface-light; }
 .details-summary-dark { background-color: $theme-surface-dark; }

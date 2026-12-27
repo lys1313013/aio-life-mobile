@@ -145,7 +145,7 @@ for (const kind of ['movie', 'read'])
           await expect(selected).toHaveAttribute('aria-pressed', 'true');
           await expect(firstPoster).not.toContainText(/想看|在看|看过|搁置|进行中/);
           await waitForMotion(page);
-          const surface = tabs.locator('.category-glass-surface');
+          const surface = tabs.locator('.category-glass-overlay');
           const highlighted = surface.locator('.category-glass-clip').nth(1).locator('.category-glass-cell').first();
           const [tabBox, posterBox, glass, lens, label, count] = await Promise.all([
             stableBox(selected), stableBox(firstPoster), stableBox(surface), stableBox(tabs.locator('.category-glass-lens')),
@@ -153,22 +153,23 @@ for (const kind of ['movie', 'read'])
           ]);
           expect(posterBox.y - tabBox.y - tabBox.height).toBeCloseTo(spacing.section, 0);
           expect(tabBox.height).toBeGreaterThanOrEqual(spacing.controlMin);
-          expect(glass.height).toBe(spacing.compactRowMin + 2 * spacing.detail);
+          expect(glass.height).toBe(spacing.compactRowMin + spacing.detail);
           expect(glass.x).toBeCloseTo(tabBox.x, 0);
           expect(glass.x).toBeCloseTo((width - Math.min(width, spacing.contentMax)) / 2 + spacing.page, 0);
           expect(glass.y + glass.height / 2).toBeCloseTo(tabBox.y + tabBox.height / 2, 0);
           expect(glass.x + glass.width).toBeLessThanOrEqual(width - spacing.page);
           expect(lens.x).toBeCloseTo(tabBox.x + spacing.detail, 0);
           expect(lens.width).toBeCloseTo(tabBox.width - 2 * spacing.detail, 0);
-          expect(lens.height).toBe(spacing.compactRowMin);
+          expect(lens.height).toBe(spacing.compactRowMin - spacing.detail);
           expect(lens.y - glass.y).toBeCloseTo(spacing.detail, 0);
           expect(label.y + label.height / 2 - count.y - count.height / 2).toBeCloseTo(spacing.tight, 0);
           expect(count.height).toBeLessThan(label.height);
-          const channels = hex => hex.slice(1).match(/../g).map(pair => parseInt(pair, 16)).join(', ');
           await expectStatusText(tabs, theme);
-          await expect(surface).toHaveCSS('backdrop-filter', 'blur(7px)');
-          await expect(surface).toHaveCSS('background-image', /radial-gradient.*linear-gradient/);
-          await expect(surface).toHaveCSS('background-color', `rgba(${channels(palette[theme].tabBackgroundColor)}, 0.34)`);
+          await expect(page.locator('.pager-tabs .category-glass-frame')).toHaveCount(0);
+          await expect(surface).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+          await expect(surface).toHaveCSS('background-image', 'none');
+          await expect(surface).toHaveCSS('box-shadow', 'none');
+          await expect(tabs.locator('.category-glass-lens')).toHaveCSS('box-shadow', /inset/);
         }
         else await expect(page.locator('.shelf-label')).toHaveText(['在读', '读过', '想读', '搁置']);
         await expect(page.locator(kind === 'movie' ? '.library-date' : '.shelf-date').first()).toHaveText(
@@ -605,7 +606,7 @@ test('观影状态各自分页，失败后在原状态重试', async ({ page, ap
   await page.mouse.move(190, 460);
   for (let step = 0; step < 4; step++) await page.mouse.wheel(65, 0);
   await page.waitForFunction(() => {
-    const surface = document.querySelector('.category-glass-surface');
+    const surface = document.querySelector('.category-glass-overlay');
     const animations = surface?.getAnimations({ subtree: true });
     if (!animations?.some(item => item.effect.target.matches('.category-glass-lens') && item.transitionProperty === 'transform')) return false;
     animations.forEach(animation => { animation.pause(); animation.currentTime = 90; });
@@ -617,7 +618,7 @@ test('观影状态各自分页，失败后在原状态重试', async ({ page, ap
     expect(moving.x).toBeLessThan(destinationX);
     await expectStatusText(tabs, 'light');
   } finally {
-    await tabs.locator('.category-glass-surface').evaluate(surface => surface.getAnimations({ subtree: true }).forEach(animation => animation.play()));
+    await tabs.locator('.category-glass-overlay').evaluate(surface => surface.getAnimations({ subtree: true }).forEach(animation => animation.play()));
   }
   await expect(completed).toHaveAttribute('aria-pressed', 'true');
   await expect(cards).toHaveCount(2);

@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
-import CategoryTabs from "../../components/CategoryTabs.uvue";
+import PagerTabs from '../../components/PagerTabs.uvue';
 import ListBlock from '../../components/ListBlock.uvue';
 import { useListBlocks, usePagerPanes } from '../../services/list-blocks.ts';
 import CategoryPager from '../../components/CategoryPager.uvue';
 import MobileSwitch from '../../components/MobileSwitch.uvue';
 import { usePageRefresh } from '../../services/page-refresh.ts'
 
-import { computed, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { computed, onUnmounted, reactive, ref, shallowRef, watch } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
@@ -26,6 +26,7 @@ import {
   fetchMemberStats,
 } from './services/member.ts';
 const pager = ref(null);
+const categoryMotion = reactive({ progress: null as number | null });
 const loaded = ref(false);
 const statsLoaded = ref(false);
 const rows = shallowRef<any[]>([]),
@@ -204,11 +205,14 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
           </view>
         </view>
       </PageState>
-      <view class="member-filters">
-        <CategoryTabs class="member-category-scroll" center-active :items="categoryTabs" :current="categoryIndex" variant="underline" label="会员分类" id-prefix="member-category" item-class="member-category-tab" label-class="member-category-label" count-class="member-category-count" :loading="loading && !loaded" @change="selectCategory" />
-        <view class="member-filter-options"><MobileSwitch label="包含过期" aria-label="包含过期" :checked="includeExpired" @change="toggleExpired" /></view>
-      </view>
-      <CategoryPager windowed @gridscroll="pagerScroll" @settled="pagerSettled" ref="pager" :items="pagerItems" :current="categoryIndex" local-paging reserve-for-floating-action :refreshing="refreshing" :layout-key="pagerLayout" tabs-selector=".member-category-scroll" @change="selectCategory" @refresh="load(true)" @reachbottom="more">
+      <PagerTabs label="会员分类" id-prefix="member-category" item-class="member-category-tab" :items="categoryTabs"
+        :current="categoryIndex" :motion="categoryMotion" :loading="loading && !loaded" @change="selectCategory" />
+      <view class="member-filter-options ui-section"><MobileSwitch label="包含过期" aria-label="包含过期" :checked="includeExpired" @change="toggleExpired" /></view>
+      <CategoryPager ref="pager" windowed track-progress local-paging reserve-for-floating-action
+        @gridscroll="pagerScroll" @settled="pagerSettled"
+        :items="pagerItems" :current="categoryIndex" :refreshing="refreshing"
+        :layout-key="pagerLayout" @progress="categoryMotion.progress = $event"
+        @change="selectCategory" @refresh="load(true)" @reachbottom="more">
       <!-- #ifdef MP-WEIXIN -->
         <view v-for="(memberPage, index) in panes" :key="memberPage.id + '-' + index" :slot="memberPage.slotName">
         <!-- #endif -->
@@ -319,9 +323,6 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
 .member-metric { flex: 1; min-width: 0; gap: $space-detail; }
 .metric-label { color: #4d5b70; @include type-style('caption'); }
 .metric-value { color: #27272a; @include type-style('metric-compact'); font-variant-numeric: tabular-nums; }
-.member-filters { flex-direction: column; gap: $space-detail; margin-bottom: $space-section; }
-.member-category-scroll { width: 100%; min-width: 0; white-space: nowrap; }
-
 .member-filter-options { flex-direction: row; justify-content: flex-end; min-height: $space-controlMin; align-items: center; }
 
 .member-grid { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-section; }

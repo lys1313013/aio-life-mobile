@@ -39,7 +39,7 @@ function finger(cdp) {
 }
 
 for (const [width, theme] of [[1194, 'light'], [1920, 'dark']]) {
-  test(`大屏平铺横滑与折返，列宽保持居中，指示线跟手 ${width}`, async ({ page, apiMock }) => {
+  test(`大屏平铺横滑与折返，列宽保持居中，选中胶囊跟手 ${width}`, async ({ page, apiMock }) => {
     await openCards(page, apiMock, 'grid', width, theme);
     const deck = page.locator('.card-browser-viewport');
     const box = await stableBox(deck);
@@ -47,14 +47,14 @@ for (const [width, theme] of [[1194, 'light'], [1920, 'dark']]) {
     expect(box.width).toBeCloseTo(columns * 520 + (columns - 1) * spacing.section, 0);
     expect(box.x).toBeCloseTo((width - box.width) / 2, 0);
     const x = box.x + box.width * 0.8, y = box.y + 60;
-    const line = page.locator('.category-underline-moving');
-    const initial = await stableBox(line);
+    const lens = page.locator('.category-glass-overlay .category-glass-lens');
+    const initial = await stableBox(lens);
     const lastTab = await stableBox(page.getByRole('button', { name: '信用卡', exact: true }));
     const touch = finger(await page.context().newCDPSession(page));
     await touch('touchStart', x, y);
     await touch('touchMove', x - (box.width + spacing.section) / 2, y);
     await expect(page.locator('.card-layer')).toHaveCount(2);
-    await expect.poll(async () => (await line.boundingBox()).x).toBeCloseTo((initial.x + lastTab.x) / 2, 0);
+    await expect.poll(async () => (await lens.boundingBox()).x).toBeCloseTo((initial.x + lastTab.x + spacing.detail) / 2, 0);
     // 直接命中已移出静止卡包范围的两个外缘，防止透明父层仍在裁切。
     const sides = await deck.evaluate(node => {
       const bounds = node.getBoundingClientRect();
@@ -66,7 +66,7 @@ for (const [width, theme] of [[1194, 'light'], [1920, 'dark']]) {
     await touch('touchCancel');
     await expect(page.locator('.card-layer')).toHaveCount(1);
     await expect(page.locator('#card-layer-debit')).toBeVisible();
-    await expect.poll(async () => (await line.boundingBox()).x).toBeCloseTo(initial.x, 0);
+    await expect.poll(async () => (await lens.boundingBox()).x).toBeCloseTo(initial.x, 0);
     const finalBox = await stableBox(deck);
     expect(finalBox).toEqual(box);
     await expect(page.locator('.card-stack-expanded,.card-order-dragging')).toHaveCount(0);
@@ -225,14 +225,14 @@ test('斜向试探再上下拖动，只跟随明确方向后的位移', async ({
   await expect(page.locator('.card-stack-expanded,.card-order-dragging')).toHaveCount(0);
 });
 
-test('同样横移 50px，慢拖回位、快甩切换，松手后指示线与卡包同步', async ({ page, apiMock }) => {
+test('同样横移 50px，慢拖回位、快甩切换，松手后选中胶囊与卡包同步', async ({ page, apiMock }) => {
   await openCards(page, apiMock, 'stack', 390, 'dark');
   const touch = finger(await page.context().newCDPSession(page));
   const deck = await stableBox(page.locator('.card-browser-viewport'));
   const x = deck.x + 220, y = deck.y + 36;
   await page.evaluate(() => {
     window.cardTransitions = [];
-    const line = document.querySelector('.category-underline-moving');
+    const lens = document.querySelector('.category-glass-overlay .category-glass-lens');
     const layer = document.querySelector('#card-layer-debit');
     layer.addEventListener('transitionstart', event => {
       if (event.target !== layer || event.propertyName !== 'transform') return;
@@ -240,7 +240,8 @@ test('同样横移 50px，慢拖回位、快甩切换，松手后指示线与卡
         const animation = node.getAnimations().find(item => item.transitionProperty === 'transform');
         return animation?.effect.getTiming();
       };
-      window.cardTransitions.push({ line: timing(line), deck: timing(layer) });
+      const selection = document.querySelector('.category-glass-clip:nth-child(3)');
+      window.cardTransitions.push({ lens: timing(lens), selection: timing(selection), deck: timing(layer) });
     });
   });
   // 以输入事件时间戳指定速度，避免测试机的渲染、进程调度耗时影响甩动判定。
@@ -257,8 +258,10 @@ test('同样横移 50px，慢拖回位、快甩切换，松手后指示线与卡
   expect(transitions).toHaveLength(2);
   for (const item of transitions) {
     expect(item.deck.duration).toBeGreaterThan(0);
-    expect(item.line.duration).toBe(item.deck.duration);
-    expect(item.line.easing).toBe(item.deck.easing);
+    for (const part of [item.lens, item.selection]) {
+      expect(part.duration).toBe(item.deck.duration);
+      expect(part.easing).toBe(item.deck.easing);
+    }
   }
 });
 

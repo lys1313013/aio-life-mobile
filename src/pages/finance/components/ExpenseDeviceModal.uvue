@@ -5,7 +5,7 @@ import { computed, onUnmounted, ref, watch } from 'vue';
 import AdaptiveModal from '../../../components/AdaptiveModal.uvue';
 import AppIcon from '../../../components/AppIcon.uvue';
 import CategoryField from '../../../components/CategoryField.uvue';
-import CategoryTabs from '../../../components/CategoryTabs.uvue';
+import PagerTabs from '../../../components/PagerTabs.uvue';
 import ContentSkeleton from '../../../components/ContentSkeleton.uvue';
 import FormField from '../../../components/FormField.uvue';
 import FormActions from '../../../components/FormActions.uvue';
@@ -193,7 +193,7 @@ async function unbind() {
             <text class="device-meta device-context" :class="themeClass('device-meta')" :max-lines="1" aria-live="polite">已选 {{ selectedDevice.name }}</text>
           </template>
           <view v-else class="device-modes">
-            <CategoryTabs :items="modes" :current="mode" variant="glass" :scrollable="false"
+            <PagerTabs inline :items="modes" :current="mode"
               id-prefix="expense-device" label="关联方式" :disabled="saving" @change="switchMode" />
           </view>
           <MobileButton label="关闭" icon="lucide:x" variant="ghost" :disabled="saving" @click="modal?.close()" />

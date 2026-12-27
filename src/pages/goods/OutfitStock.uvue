@@ -3,7 +3,7 @@ import type { Editor } from './services/wardrobe/outfit/editor.ts'
 import type { OutfitInput } from './services/wardrobe/outfit/input.ts'
 import { computed,onMounted,ref,watch } from 'vue'
 import AppIcon from '../../components/AppIcon.uvue'
-import CategoryTabs from '../../components/CategoryTabs.uvue'
+import PagerTabs from '../../components/PagerTabs.uvue'
 import { themeClass } from '../../services/theme.ts'
 import MobileButton from '../../components/MobileButton.uvue'
 import OutfitPhoto from './OutfitPhoto.uvue'
@@ -61,8 +61,8 @@ function chooseCategory(index:number) {
       <view v-if="initial" class="tabs-skeleton" aria-hidden="true">
         <view v-for="n in columns+1" :key="n" class="tab-skeleton stock-shape" :class="themeClass('stock-shape')" />
       </view>
-      <CategoryTabs v-else class="tabs" :items="editor.tabs" neutral center-active :current="editor.activeTab"
-        id-prefix="outfit-group" label="衣物类型" variant="underline" @change="chooseCategory" />
+      <PagerTabs v-else inline :items="editor.tabs" :current="editor.activeTab"
+        id-prefix="outfit-group" label="衣物类型" @change="chooseCategory" />
     </view>
     <scroll-view :key="gridKey" class="stock-scroll" :direction="initial || input.state.ghost?'none':'vertical'"
       :scroll-y="!initial && !input.state.ghost" :show-scrollbar="false" enhanced :lower-threshold="100" @scrolltolower="limit+=36">
@@ -99,12 +99,11 @@ function chooseCategory(index:number) {
 @use '../../styles/typography' as *;
 @use './outfit' as o;
 .outfit-stock { flex:1; min-height:0; min-width:0; border-radius:16px; padding:0 $space-inline; box-sizing:border-box; }
-.tools,.groups { @include o.line; height:$space-controlMin; flex-shrink:0; }
-.tools { gap:$space-inline; }
+.tools,.groups { height:$space-controlMin; flex-shrink:0; }
+.tools { @include o.line; gap:$space-inline; }
 .tool { @include button-background(transparent); @include o.press; }
 .stock-title { @include o.title; min-width:0; flex:1; }
 .tool-label { @include o.label; }
-.tabs { flex:1; min-width:0; }
 .stock-search { @include type-style('body'); min-width:0; flex:1; }
 .stock-scroll { flex:1; height:0; min-height:0; }
 .stock-grid { flex-direction:row; flex-wrap:wrap; gap:$space-inline; padding:$space-inline 0; }

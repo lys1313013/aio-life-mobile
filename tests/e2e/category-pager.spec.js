@@ -1,6 +1,8 @@
 const { conversationApi } = require('./fixtures-messages');
 const { task, project } = require('./task-fixture');
 const { test, expect } = require('./support/test');
+const { stableBox } = require('./support/geometry');
+const spacing = require('../../src/styles/spacing.json');
 const ok = data => ({ json: { code: 0, data } });
 function gate() { let release; const promise = new Promise(resolve => { release = resolve; }); return { promise, release }; }
 const scenarios = [
@@ -42,11 +44,18 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) for
     await expect(active.locator(scenario.rows).first()).toBeVisible();
     await expect.poll(() => page.locator('.category-pager-page').evaluateAll(nodes => nodes.every((node, i) => node.inert === (i !== 0)))).toBe(true);
     const firstTab = page.locator(scenario.tabs).first();
+    const lens = page.locator('.pager-tabs .category-glass-overlay .category-glass-lens');
+    await expect(page.locator('.pager-tabs .category-glass-frame')).toHaveCount(0);
+    const start = await stableBox(lens);
+    expect(start.height).toBe(spacing.compactRowMin - spacing.detail);
+    expect(start.x).toBeCloseTo((await firstTab.boundingBox()).x + spacing.detail, 0);
+    await page.screenshot({ path: info.outputPath('categories.png') });
     await firstTab.focus(); await firstTab.press('ArrowRight');
     await expect(page.locator(scenario.tabs).nth(1)).toBeFocused();
     await expect.poll(() => page.locator('.category-pager-page').evaluateAll(nodes => nodes.every((node, i) => node.inert === (i !== 1)))).toBe(true);
     await page.locator(scenario.tabs).nth(1).press('Home');
     await expect(firstTab).toBeFocused();
+    await expect.poll(async () => (await lens.boundingBox()).x).toBeCloseTo(start.x, 0);
     const bounds = await pager.boundingBox();
     await expect.poll(async () => Math.abs((await active.boundingBox()).x - bounds.x)).toBeLessThan(1);
     expect(bounds.height).toBeGreaterThan(150);
@@ -56,9 +65,14 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) for
     const panes = page.locator('.category-pager-page');
     expect((await panes.nth(0).boundingBox()).x).toBeLessThan(bounds.x);
     expect((await panes.nth(1).boundingBox()).x).toBeLessThan(bounds.x + bounds.width);
+    const next = await page.locator(scenario.tabs).nth(1).boundingBox();
+    const progress = (bounds.x - (await stableBox(panes.first())).x) / bounds.width;
+    await expect.poll(async () => (await lens.boundingBox()).x)
+      .toBeCloseTo(start.x + (next.x + spacing.detail - start.x) * progress, 0);
     await page.screenshot({ path: info.outputPath('dragging.png') });
     await page.mouse.up();
     await expect(page.locator(scenario.tabs).nth(1)).toHaveAttribute(scenario.name === '消息' ? 'aria-selected' : 'aria-pressed', 'true');
+    await expect.poll(async () => (await lens.boundingBox()).x).toBeCloseTo(next.x + spacing.detail, 0);
     await expect(active.locator('.page-state-placeholder')).toHaveCount(0);
     await expect(active.locator(scenario.rows)).toHaveCount(scenario.secondCount);
     await expect(page.getByRole('dialog')).toHaveCount(0);

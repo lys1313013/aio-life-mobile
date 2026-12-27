@@ -1,13 +1,16 @@
-/** H5 鼠标适配：单个选择器用于横向滚动区，另传标签选择器时内容翻页由 swiper 处理。 */
-export function bindPagerMouseDrag(root: HTMLElement, pagerSelector: string, tabsSelector = pagerSelector) {
+/** 标签栏和横向列表自行滚动，swiper 只需要防止选中文字和拖动后误点。 */
+export function bindPagerMouseDrag(root: HTMLElement, selector: string, options: {
+  nativeSwipe?: boolean; swipe?: (dx: number, dy: number) => void;
+} = {}) {
   let startX = 0, startY = 0, startScroll = 0;
   let tracking = false, moved = false;
   let suppressClick = false;
   let scroll: HTMLElement | null = null;
   function down(event: MouseEvent) {
     const target = event.target as HTMLElement;
-    const region = target.closest(pagerSelector + ', ' + tabsSelector);
+    const region = target.closest(selector);
     if (!region || target.closest('input, textarea, select, [contenteditable="true"]')) return;
+    if (options.nativeSwipe && target.closest('.pager-tabs')) return;
     if (event.button !== 0) return;
     tracking = true;
     moved = false;
@@ -15,7 +18,7 @@ export function bindPagerMouseDrag(root: HTMLElement, pagerSelector: string, tab
     startX = event.clientX;
     startY = event.clientY;
     // H5 scroll-view 的实际滚动节点；触屏仍走组件原生滚动。
-    scroll = region.matches(tabsSelector) ? region.querySelector('.uni-scroll-view-scrollbar-hidden') : null;
+    scroll = options.nativeSwipe ? null : region.querySelector('.uni-scroll-view-scrollbar-hidden');
     startScroll = scroll?.scrollLeft || 0;
     // 避免文字选中和图片原生拖放抢占 swiper 的 mousemove / mouseup。
     event.preventDefault();
@@ -29,11 +32,12 @@ export function bindPagerMouseDrag(root: HTMLElement, pagerSelector: string, tab
       event.preventDefault();
     }
   }
-  function up() {
+  function up(event?: MouseEvent) {
     if (!tracking) return;
     tracking = false;
     suppressClick = moved;
     scroll = null;
+    if (moved && event) options.swipe?.(event.clientX - startX, event.clientY - startY);
   }
   function click(event: MouseEvent) {
     // detail=0 是键盘/辅助技术激活；正常点击在下一次 mousedown 时重新放行。

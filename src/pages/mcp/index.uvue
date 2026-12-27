@@ -6,9 +6,9 @@ import { pushPage } from "../../services/page-push.ts";
 import { useClipboardCopy } from "../../services/use-clipboard-copy.ts";
 import { API_KEYS_MENU, nativeDestination } from "../../services/life-catalog.ts";
 import ModalMotion from "../../components/ModalMotion.uvue";
-import CategoryTabs from "../../components/CategoryTabs.uvue";
+import PagerTabs from "../../components/PagerTabs.uvue";
 import CategoryPager from "../../components/CategoryPager.uvue";
-import { computed, onUnmounted, ref, watch } from "vue";
+import { computed, onUnmounted, reactive, ref, watch } from "vue";
 import MobilePage from "../../components/MobilePage.uvue";
 import PageSearch from "../../components/PageSearch.uvue";
 import BusinessIcon from "../../components/BusinessIcon.uvue";
@@ -31,6 +31,7 @@ import { themeClass, themePalette } from "../../services/theme.ts";
 const { appGridItem, appWidthBelow } = useAppLayout();
 const itemStyle = computed(() => appWidthBelow(768) ? { width: "100%" } : appGridItem(2, "inline"));
 const pager = ref(null);
+const groupMotion = reactive({ progress: null as number | null });
 const loaded = ref(false);
 const guideOpen = ref(false);
 const guideIndex = ref(0);
@@ -232,15 +233,14 @@ const listBlocks = useListBlocks();
         </MobileButton>
       </view>
 
-      <CategoryTabs
-        class="group-scroll" variant="underline" center-active
+      <PagerTabs :motion="groupMotion"
         :items="groups" :current="groupIndex" :disabled="pagerDisabled"
         label="工具分类" id-prefix="mcp-group" item-class="group-tab"
         @change="activeGroup = groups[$event].value"
       />
-      <CategoryPager windowed @gridscroll="pagerScroll" @settled="pagerSettled"
+      <CategoryPager windowed track-progress @gridscroll="pagerScroll" @settled="pagerSettled"
         ref="pager" :items="pagerItems" :current="groupIndex" :disabled="pagerDisabled"
-        :refreshing="refreshing" tabs-selector=".group-scroll"
+        :refreshing="refreshing" @progress="groupMotion.progress = $event"
         @change="activeGroup = toolPages[$event].value" @refresh="refreshing = true; load()"
       >
         <!-- #ifdef MP-WEIXIN -->
@@ -324,9 +324,9 @@ const listBlocks = useListBlocks();
             @click="guideOpen = false" @keydown.enter.space.prevent="guideOpen = false" />
         </view>
         <view class="ui-mt-sm">
-          <CategoryTabs
+          <PagerTabs inline
             :items="guideTabs" :current="guideIndex" label="连接内容" id-prefix="mcp-guide"
-            tab-role variant="glass" equal-width :scrollable="false" @change="guideIndex = $event"
+            tab-role equal-width @change="guideIndex = $event"
           />
         </view>
         <view class="code-block ui-mt-md" :class="themeClass('code-block')" role="tabpanel" :aria-label="selectedSnippet.label">
@@ -497,10 +497,6 @@ const listBlocks = useListBlocks();
   @include type-style("caption");
   @include wrap-long-text;
   color: $theme-text-secondary-light;
-}
-.group-scroll {
-  width: 100%;
-  margin: $space-detail 0 $space-inline;
 }
 .tool-list {
   @include grid-layout;

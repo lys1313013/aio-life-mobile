@@ -60,6 +60,24 @@ test('分类和动态长列表可搜索，年份、周期和评分等有序值�
   assert.deepEqual(dialogs, [], '有固定顺序的年份、周期、级别和评分无需搜索弹窗');
 });
 
+test('横向分类统一使用 PagerTabs，纵向分类导航保留 sidebar', () => {
+  const pagerTabs = path.resolve('src/components/PagerTabs.uvue');
+  const editor = path.resolve('src/components/TimeRecordEditor.uvue');
+  let exerciseTabs = false;
+  visitTemplateElements((node, file) => {
+    if (node.tag === 'CategoryTabs' || node.tag === 'category-tabs') {
+      const variant = node.props.find(prop => prop.name === 'variant')?.value?.content;
+      if (file !== pagerTabs) assert.equal(variant, 'sidebar', `${file} 的横向分类请使用 PagerTabs`);
+    }
+    if (node.tag !== 'PagerTabs' && node.tag !== 'pager-tabs') return;
+    if (file === editor && node.props.some(prop => prop.value?.content === 'time-exercise-tab')) exerciseTabs = true;
+    const props = new Set(node.props.map(propName));
+    assert.ok(props.has('label') && props.has('id-prefix'), `${file} 缺少分类名称或滚动锚点前缀`);
+    assert.ok(props.has('current') || props.has('multiple'), `${file} 的单选分类缺少选中下标`);
+  });
+  assert.ok(exerciseTabs, '运动分组复用公共分类栏的横向滚动');
+});
+
 test('横向滚动统一经公共视口裁剪，微信锚点与滚动节点保留在同一作用域', () => {
   const component = path.resolve('src/components/HorizontalScroll.uvue');
   const anchored = new Set();
@@ -88,7 +106,7 @@ test('横向滚动统一经公共视口裁剪，微信锚点与滚动节点保�
   });
   assert.ok(viewports.get('calendar-scroll') >= 2, '日期选择器和提交热力图都要隐藏横向滚动条');
   for (const name of ['book-scroll', 'reading-scroll', 'shelf-scroll', 'category-tabs',
-    'timeline-scroll', 'exercise-tab-scroll', 'chart-legend-scroll', 'chart-plot-scroll', 'distribution-legend-scroll', 'project-scroll']) {
+    'timeline-scroll', 'chart-legend-scroll', 'chart-plot-scroll', 'distribution-legend-scroll', 'project-scroll']) {
     assert.ok(viewports.has(name), name);
   }
 });

@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
+const spacing = require('../../src/styles/spacing.json');
 const { setup } = require('./qa-domains-fixtures');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -27,19 +28,23 @@ for (const width of [320, 390, 600, 768, 1440]) {
       const typeSwitch = page.getByRole('group', { name: '银行卡类型', exact: true });
       const debit = typeSwitch.getByRole('button', { name: '储蓄卡', exact: true });
       const credit = typeSwitch.getByRole('button', { name: '信用卡', exact: true });
-      const underline = typeSwitch.locator('.category-underline-moving');
-      const expectUnderlineAt = async button => {
+      const lens = typeSwitch.locator('.category-glass-overlay .category-glass-lens');
+      const expectSelectionAt = async button => {
         const tab = await stableBox(button);
         await expect.poll(async () => {
-          const indicator = await underline.boundingBox();
-          return indicator ? Math.max(Math.abs(indicator.x - tab.x), Math.abs(indicator.width - tab.width)) : Infinity;
+          const indicator = await lens.boundingBox();
+          return indicator ? Math.max(
+            Math.abs(indicator.x - tab.x - spacing.detail),
+            Math.abs(indicator.width - tab.width + 2 * spacing.detail),
+            Math.abs(indicator.height - spacing.compactRowMin + spacing.detail),
+          ) : Infinity;
         }).toBeLessThan(1);
       };
       await expect(debit).toHaveAttribute('aria-pressed', 'true');
-      await expect(underline).toBeVisible();
-      await expectUnderlineAt(debit);
-      const selectedUnderline = await underline.evaluate(node => getComputedStyle(node).backgroundColor);
-      expect(selectedUnderline).not.toBe('rgba(0, 0, 0, 0)');
+      await expect(lens).toBeVisible();
+      await expectSelectionAt(debit);
+      const selectedBackground = await lens.evaluate(node => getComputedStyle(node).backgroundColor);
+      expect(selectedBackground).not.toBe('rgba(0, 0, 0, 0)');
       await expect(debit.getByText('储蓄卡', { exact: true })).toHaveCSS('text-decoration-line', 'none');
       for (const button of [debit, credit]) {
         const { width, height } = await button.boundingBox();
@@ -54,8 +59,8 @@ for (const width of [320, 390, 600, 768, 1440]) {
       await expect(page.locator('#card-layer-credit')).toHaveAttribute('aria-busy', 'false');
       await expect(credit).toHaveAttribute('aria-pressed', 'true');
       await expect(debit).toHaveAttribute('aria-pressed', 'false');
-      await expectUnderlineAt(credit);
-      await expect(underline).toHaveCSS('background-color', selectedUnderline);
+      await expectSelectionAt(credit);
+      await expect(lens).toHaveCSS('background-color', selectedBackground);
       await expect(page.locator('.card-grid .card')).toHaveCount(2);
       await expect(page.locator('.navigation-title')).toHaveCount(0);
       await expect(page.locator('.card-actions')).toHaveCount(0);

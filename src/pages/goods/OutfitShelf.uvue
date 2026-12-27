@@ -3,7 +3,7 @@ import type { Collection } from './services/wardrobe/outfit/collection.ts'
 import type { Look } from './services/wardrobe/outfit/model.ts'
 import type { RowMenuTarget } from '../../services/row-action-menu.ts'
 import { computed, ref, watch } from 'vue'
-import CategoryTabs from '../../components/CategoryTabs.uvue'
+import PagerTabs from '../../components/PagerTabs.uvue'
 import CategoryPager from '../../components/CategoryPager.uvue'
 import PageState from '../../components/PageState.uvue'
 import LoadMore from '../../components/LoadMore.uvue'
@@ -72,12 +72,12 @@ defineExpose({waitForSwipe:()=>pager.value?.waitForSwipe(),measure:()=>pager.val
 </script>
 <template>
   <view class="outfit-shelf ui-page-body" @click="emit('dismiss')">
-    <CategoryTabs v-if="shelf.scenes.length" class="outfit-scenes ui-section" center-active multiple :items="tabs"
-      :current="anchor" variant="glass" label="场景筛选" id-prefix="outfit-scene" @change="toggleScene" />
+    <PagerTabs v-if="shelf.scenes.length" multiple :items="tabs" :disabled="disabled"
+      :current="anchor" label="场景筛选" id-prefix="outfit-scene" @change="toggleScene" />
     <CategoryPager ref="pager" class="outfit-pages" windowed native-swipe track-swipe-end @gridscroll="grid.scroll" @settled="grid.settled" @viewport="grid.resize"
       :disabled="disabled"
       :items="pagerItems" :current="current" :refreshing="refreshing" :reserve-for-floating-action="insets"
-      :layout-key="expanded+'-'+shelf.scenes.length" tabs-selector=".outfit-scenes"
+      :layout-key="expanded+'-'+shelf.scenes.length"
       @change="swipe" @refresh="refresh" @reachbottom="more">
       <!-- #ifdef MP-WEIXIN -->
       <view v-for="(pane,index) in panes" :key="pane.slotName+'-'+index" :slot="pane.slotName">
@@ -111,7 +111,6 @@ defineExpose({waitForSwipe:()=>pager.value?.waitForSwipe(),measure:()=>pager.val
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/typography' as *;
-.outfit-scenes { width:100%;min-width:0; }
 .outfit-empty { @include type-style('label'); padding:$space-overlayBlock 0; text-align:center; color:#858790; }
 .outfit-blocks { box-sizing: border-box; }
 /* #ifdef WEB */

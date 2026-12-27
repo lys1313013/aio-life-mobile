@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import HorizontalScroll from './HorizontalScroll.uvue'
+import PagerTabs from './PagerTabs.uvue'
 import ModalMotion from "./ModalMotion.uvue";
 import CalendarPicker from './CalendarPicker.uvue';
 import { buttonLabelClasses } from '../services/button-label.ts'
@@ -221,6 +221,15 @@ const activeExerciseTabIndex = computed(() =>
 const exerciseTypes = ref<ExerciseType[]>([]),
   exerciseLoading = ref(false),
   exerciseError = ref('')
+const exerciseTabs = computed(() => exerciseGroups.value.map(group => {
+  const type = exerciseType(group.typeId)
+  const label = exerciseName(group.typeId)
+  return {
+    id: group.typeId, label, icon: type?.icon, color: type?.color || '#4e7ee3',
+    caption: group.indices.length + '组 · ' + group.total,
+    ariaLabel: label + '，' + group.indices.length + '组，合计' + group.total,
+  }
+}))
 const editingExerciseType = computed(() => exerciseTypes.value.find((item) => item.id === exerciseTypeDraft.value))
 const editingExerciseNumber = computed(() => {
   const index = editingExerciseIndex.value
@@ -909,28 +918,9 @@ function closeSelection() {
               <AppIcon name="ant-design:plus-outlined" :size="20" color="#4e7ee3" />
             </button>
           </view>
-          <HorizontalScroll class="exercise-tab-scroll" v-if="exerciseGroups.length">
-            <template #anchored>
-              <scroll-view class="horizontal-native" enhanced :show-scrollbar="false" :scroll-y="false" direction="horizontal" scroll-x
-                :scroll-into-view="'time-exercise-tab-' + activeExerciseTabIndex" :scroll-with-animation="true">
-                <view class="exercise-tabs">
-                  <button hover-class="none" v-for="(group, groupIndex) in exerciseGroups" :key="group.typeId" :id="'time-exercise-tab-' + groupIndex" role="button" class="exercise-tab"
-                    :aria-label="exerciseName(group.typeId) + '，' + group.indices.length + '组，合计' + group.total"
-                    :aria-pressed="activeExerciseGroup?.typeId === group.typeId"
-                    @click="selectedExerciseTypeId = group.typeId">
-                    <view class="exercise-tab-heading">
-                      <CategoryIcon optional :icon="exerciseType(group.typeId)?.icon" :color="exerciseType(group.typeId)?.color || '#4e7ee3'" :size="16" />
-                      <text class="exercise-tab-name" :class="[{ 'exercise-tab-name-active': activeExerciseGroup?.typeId === group.typeId }, themeClass('exercise-tab-name')]">{{ exerciseName(group.typeId) }}</text>
-                    </view>
-                    <text class="exercise-tab-summary" :class="[{ 'exercise-tab-summary-active': activeExerciseGroup?.typeId === group.typeId }, themeClass('exercise-tab-summary')]">{{ group.indices.length }}组 · {{ group.total }}</text>
-                  </button>
-                </view>
-                <!-- #ifdef MP-WEIXIN -->
-                <view class="horizontal-gutter" aria-hidden="true" />
-                <!-- #endif -->
-              </scroll-view>
-            </template>
-          </HorizontalScroll>
+          <PagerTabs v-if="exerciseGroups.length" inline class="exercise-tab-scroll" label="运动分组"
+            id-prefix="time-exercise-tab" item-class="exercise-tab" :items="exerciseTabs" :current="activeExerciseTabIndex"
+            :disabled="saving || deleting" @change="selectedExerciseTypeId = exerciseTabs[$event].id" />
           <view v-if="activeExerciseGroup" class="exercise-set-grid">
             <view v-for="(exerciseIndex, groupIndex) in activeExerciseGroup.indices" :key="exerciseIndex"
               class="exercise-set-tile" :class="themeClass('exercise-set-tile')">
@@ -1100,7 +1090,6 @@ function closeSelection() {
 </template>
 
 <style scoped lang="scss">
-@use '../styles/horizontal-scroll';
 @use '../styles/form-control' as form-control;
 @use 'sass:color';
 @use '../styles/platform' as *;
@@ -1578,7 +1567,6 @@ function closeSelection() {
 .time-step-button,
 .duration-step,
 .exercise-add,
-.exercise-tab,
 .exercise-set-edit,
 .exercise-edit-type,
 .exercise-edit-delete,
@@ -1665,32 +1653,7 @@ function closeSelection() {
   border: 0;
   background-color: transparent;
 }
-.exercise-tab-scroll { width: 100%; min-width: 0; margin-top: $space-detail; white-space: nowrap; }
-.exercise-tabs {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: nowrap;
-  align-items: stretch;
-  // 按全部标签撑开内容宽度，让 scroll-view 获得真实的横向滚动范围。
-  @include intrinsic-width;
-}
-.exercise-tab {
-  flex-shrink: 0;
-  min-height: $space-controlMin + $space-section;
-  margin: 0 $space-section 0 0;
-  padding: $space-detail $space-detail $space-inline;
-  border: 0;
-  border-radius: 0;
-  background-color: transparent;
-  text-align: left;
-}
-.exercise-tab-heading { display: flex; flex-direction: row; align-items: center; gap: $space-detail; }
-.exercise-tab-name { @include type-style('body-strong'); color: #52525b; white-space: nowrap; }
-.exercise-tab-summary { @include type-style('caption'); color: #71717a; white-space: nowrap; }
-.exercise-tab-name-dark { color: #b4b4bd; }
-.exercise-tab-summary-dark { color: #8b8f99; }
-.exercise-tab-name-active,
-.exercise-tab-summary-active { color: #4e7ee3; }
+.exercise-tab-scroll { margin-top: $space-detail; }
 .exercise-set-grid {
   flex-direction: row;
   flex-wrap: wrap;
@@ -1798,7 +1761,6 @@ function closeSelection() {
 }
 
 .exercise-add,
-.exercise-tab,
 .exercise-set-tile,
 .exercise-set-edit,
 .exercise-edit-type,

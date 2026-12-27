@@ -3,6 +3,7 @@ const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
 const { setup } = require('./qa-domains-fixtures');
 const { deviceStatistics } = require('./support/device-statistics');
+const spacing = require('../../src/styles/spacing.json');
 
 const labels = ['手机', '电脑', '平板电脑', '手表', '显示器', '鼠标', '键盘', '耳机', '其他'];
 
@@ -30,6 +31,9 @@ for (const width of [390, 768, 1440]) {
         json: { code: 0, message: null, data: deviceStatistics(items) },
       }));
       const activePage = page.locator('.device-page-active');
+      const types = page.getByRole('group', { name: '设备类型筛选', exact: true });
+      const lens = types.locator('.category-glass-overlay .category-glass-lens');
+      const scroll = page.locator('.pager-tabs .horizontal-native .uni-scroll-view[style]');
       const metrics = activePage.locator('.metrics');
       const statuses = activePage.locator('.status-summary');
       const statusOffset = () => statuses.evaluate(element => {
@@ -60,6 +64,10 @@ for (const width of [390, 768, 1440]) {
       await expect(page.locator('.device-page-active .goods-card')).toHaveCount(labels.length);
       await expect(page.getByRole('button', { name: '相机', exact: true })).toHaveCount(0);
       await waitForMotion(page);
+      await expect(page.locator('.pager-tabs .category-glass-frame')).toHaveCount(0);
+      const initialLens = await stableBox(lens);
+      expect(initialLens.height).toBe(spacing.compactRowMin - spacing.detail);
+      expect(initialLens.x).toBeCloseTo(loadedMetrics.x + spacing.detail, 0);
       const pager = page.locator('.device-pager');
       const pagerBox = await pager.boundingBox();
       expect(pagerBox.height).toBeGreaterThan(400);
@@ -75,19 +83,18 @@ for (const width of [390, 768, 1440]) {
       await page.getByRole('button', { name: '全部', exact: true }).click();
       await expect.poll(async () => Math.abs((await page.locator('.device-page-content').nth(0).boundingBox()).x - pagerBox.x)).toBeLessThan(1);
       if (width === 390) {
-        const tabs = page.locator('.device-type-scroll .uni-scroll-view').last();
-        const tabBox = await tabs.boundingBox();
+        const tabBox = await stableBox(scroll);
         await page.mouse.move(tabBox.x + tabBox.width - 20, tabBox.y + tabBox.height / 2);
         await page.mouse.down();
         await page.mouse.move(tabBox.x + 20, tabBox.y + tabBox.height / 2, { steps: 12 });
         await page.mouse.up();
-        await expect.poll(() => tabs.evaluate(el => el.scrollLeft)).toBeGreaterThan(100);
+        await expect.poll(() => scroll.evaluate(el => el.scrollLeft)).toBeGreaterThan(100);
         await expect(page.getByRole('button', { name: '全部', exact: true })).toHaveAttribute('aria-pressed', 'true');
         await page.mouse.move(tabBox.x + 20, tabBox.y + tabBox.height / 2);
         await page.mouse.down();
         await page.mouse.move(tabBox.x + tabBox.width - 20, tabBox.y + tabBox.height / 2, { steps: 12 });
         await page.mouse.up();
-        await expect.poll(() => tabs.evaluate(el => el.scrollLeft)).toBe(0);
+        await expect.poll(() => scroll.evaluate(el => el.scrollLeft)).toBe(0);
       }
       const touch = await page.context().newCDPSession(page);
       await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
@@ -100,7 +107,12 @@ for (const width of [390, 768, 1440]) {
       // 手指未松开时必须看到两个真实页面同时移动，而不是松手后换列表。
       const panes = page.locator('.device-page-content');
       await expect.poll(async () => (await panes.nth(1).boundingBox()).x).toBeLessThan(pagerBox.x + pagerBox.width * 0.8);
-      expect((await panes.nth(0).boundingBox()).x).toBeLessThan(pagerBox.x);
+      const first = await stableBox(panes.nth(0));
+      expect(first.x).toBeLessThan(pagerBox.x);
+      const progress = (pagerBox.x - first.x) / pagerBox.width;
+      const next = await types.getByRole('button', { name: '手机', exact: true }).boundingBox();
+      await expect.poll(async () => (await lens.boundingBox()).x)
+        .toBeCloseTo(initialLens.x + (next.x + spacing.detail - initialLens.x) * progress, 0);
       await page.screenshot({ path: `test-results/device-page-drag-${width}-${colorScheme}.png` });
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await expect(page.getByRole('button', { name: '手机', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -125,8 +137,7 @@ for (const width of [390, 768, 1440]) {
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await expect.poll(() => listScroll.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
       await expect(page.getByRole('button', { name: '全部', exact: true })).toHaveAttribute('aria-pressed', 'true');
-      const scroll = page.locator('.device-type-scroll .uni-scroll-view').last();
-      const box = await scroll.boundingBox();
+      const box = await stableBox(scroll);
       const sizes = await scroll.evaluate(el => ({ width: el.clientWidth, scroll: el.scrollWidth }));
       if (width === 390) {
         expect(sizes.scroll, '全部类型必须撑开内容宽度，形成真实滚动区域').toBeGreaterThan(sizes.width);
@@ -135,7 +146,6 @@ for (const width of [390, 768, 1440]) {
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width - 20, y: box.y + box.height / 2 }] });
         for (let step = 1; step <= 8; step++) {
           await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box.x + box.width - 20 - (box.width - 40) * step / 8, y: box.y + box.height / 2 }] });
-          await page.waitForTimeout(30);
         }
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         await expect.poll(() => scroll.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
@@ -151,7 +161,8 @@ for (const width of [390, 768, 1440]) {
       await expect(page.locator('.device-page-active').getByText('模拟其他', { exact: true })).toBeVisible();
       await expect(page.locator('.device-page-active .goods-card')).toHaveCount(1);
       await expect(last).toHaveAttribute('aria-pressed', 'true');
-      await expect(page.locator('.device-type-tab')).toHaveCount(labels.length + 1);
+      await expect(types.getByRole('button')).toHaveCount(labels.length + 1);
+      await expect.poll(async () => (await lens.boundingBox()).x).toBeCloseTo((await last.boundingBox()).x + spacing.detail, 0);
       expect(requests, '切换分类复用已加载设备，不重新请求或触发加载闪烁').toBe(1);
       expect(await scroll.evaluate(el => el.scrollLeft), '选中分类应保留横向滚动位置').toBeCloseTo(beforeSelection, 0);
       await page.screenshot({ path: `test-results/device-type-scroll-${width}-${colorScheme}.png` });

@@ -49,11 +49,11 @@ for (const width of [320, 390, 768, 1194, 1440]) for (const theme of ['light', '
     }
     const back = await page.getByRole('button', { name: '返回', exact: true }).boundingBox();
     const add = await page.getByRole('button', { name: '新增银行卡', exact: true }).boundingBox();
-    const tabs = await page.locator('.card-type-switch').boundingBox();
+    const tabs = await page.locator('.pager-tabs').boundingBox();
     expect(back.x).toBeCloseTo(spacing.page, 0);
     expect(add.x + add.width).toBeCloseTo(width - spacing.page, 0);
-    expect(tabs.x).toBeCloseTo(spacing.page, 0);
-    expect(tabs.width).toBeCloseTo(width - 2 * spacing.page, 0);
+    expect(tabs.x + spacing.inline).toBeCloseTo(spacing.page, 0);
+    expect(tabs.width - 2 * spacing.inline).toBeCloseTo(width - 2 * spacing.page, 0);
     for (let i = 1; i < positions.length; i++) {
       expect(positions[i].top - positions[i - 1].top).toBeGreaterThanOrEqual(44);
       expect(positions[i].top).toBeLessThan(positions[i - 1].bottom);

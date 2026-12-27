@@ -8,7 +8,7 @@ import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { computed, ref, watch } from 'vue';
 import { onShow, onHide, onUnload } from '@dcloudio/uni-app';
 import PageSearch from '../../components/PageSearch.uvue';
-import CategoryTabs from '../../components/CategoryTabs.uvue';
+import PagerTabs from '../../components/PagerTabs.uvue';
 import spacing from '../../styles/spacing.json';
 import typography from '../../styles/typography.json';
 import MobilePage from '../../components/MobilePage.uvue';
@@ -448,14 +448,15 @@ function back() {
     </PageSearch>
     <MobilePage :refreshing="loading" @refresh="load">
       <view class="ui-page-body">
-        <CategoryTabs v-if="usedCategories.length > 0" class="ui-section"
+        <PagerTabs v-if="usedCategories.length > 0"
           :items="categoryTabs" :current="categoryTabIndex"
           label="密码分类快捷筛选" id-prefix="vault-category"
           @change="category = categoryTabs[$event].value" />
         <PageState :loading="loading || (!ready && !error)" :error="error" :has-content="ready" @retry="load">
           <template #loading>
             <view class="vault-category-placeholder ui-row ui-section" role="status" aria-label="正在加载密码分类">
-              <view v-for="n in 5" :key="n" class="vault-tab-placeholder" :class="themeClass('vault-tab-placeholder')" aria-hidden="true">
+              <view v-for="n in 5" :key="n" class="vault-tab-placeholder"
+                :class="[{ 'vault-tab-selected': n === 1 }, themeClass({ 'vault-tab-selected': n === 1 })]" aria-hidden="true">
                 <view class="vault-tab-line vault-skeleton-shape" :class="themeClass('vault-skeleton-shape')" />
               </view>
             </view>
@@ -572,17 +573,17 @@ function back() {
 @use '../../styles/text-colors' as *;
 @use '../../styles/theme-tokens' as *;
 @use '../../styles/skeleton';
-.vault-category-placeholder { height: $space-controlMin; align-items: center; }
+.vault-category-placeholder { height: $space-controlMin; align-items: center; padding: 0 $space-detail; }
 .vault-tab-placeholder {
-  width: $space-controlMin + $space-inline;
-  height: $space-compactRowMin;
+  width: $space-controlMin;
+  height: $space-compactRowMin - $space-detail;
   flex-shrink: 1;
   align-items: center;
   justify-content: center;
-  border-radius: 10px;
-  background-color: $theme-surface-light;
+  border-radius: $space-controlMin;
 }
-.vault-tab-placeholder-dark { background-color: $theme-surface-dark; }
+.vault-tab-selected { background-color: $theme-surface-light; }
+.vault-tab-selected-dark { background-color: $theme-surface-dark; }
 .vault-tab-line { width: 55%; height: type-line('label') * .5; }
 .vault-opening { width: $space-controlMin; }
 .vault-grid {

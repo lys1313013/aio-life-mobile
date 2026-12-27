@@ -80,7 +80,7 @@ for (const [width, colorScheme] of [[320, 'dark'], [440, 'light']]) {
     const filters = page.getByRole('group', { name: '阅读状态' });
     const sort = button(page, '排序');
     await expect(sort).toBeInViewport({ ratio: 1 });
-    const bar = await stableBox(filters);
+    const bar = await stableBox(page.locator('.shelf-filters'));
     const order = await stableBox(sort);
     expect(order.y).toBeCloseTo(bar.y, 0);
     expect((await page.locator('.shelf-toolbar').boundingBox()).x).toBe(pageInset);
@@ -113,7 +113,7 @@ for (const [width, colorScheme] of [[320, 'dark'], [440, 'light']]) {
     await expect(current.locator('.notebook-cover img')).toHaveJSProperty('naturalHeight', 240);
     await expect(page.locator('.note-excerpt')).toHaveCount(2);
     await expect(page.locator('.note-chapter')).toHaveText(['第一章　邮局', '第 2 章']);
-    await expect(page.getByRole('group', { name: '笔记类型' }).locator('.option-count')).toHaveText(['2', '1', '1']);
+    await expect(page.getByRole('group', { name: '笔记类型' }).locator('.category-tab-count')).toHaveText(['2', '1', '1']);
     expect((await stableBox(page.locator('.notebook-panel'))).x).toBe(pageInset);
     await page.screenshot({ path: info.outputPath('notes.png') });
     await button(page, '想法').click();
@@ -261,4 +261,41 @@ test('书架和笔记分别触底展开，搜索未展开的内容，同区间�
   }
   await button(page, '我的书架').click();
   await expect(scroll.locator('.weread-book-card')).toHaveCount(72);
+});
+
+test('书架分类的拖动、横向滚轮和触摸只切换阅读状态', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 440, height: 840 });
+  const queries = await openLibrary(page, apiMock);
+  const shelf = button(page, '我的书架');
+  await shelf.click();
+  const filters = page.getByRole('group', { name: '阅读状态', exact: true });
+  const cards = page.locator('.category-pager-active .weread-book-card');
+  async function check(label, count) {
+    await expect(button(filters, label)).toHaveAttribute('aria-pressed', 'true');
+    await expect(cards).toHaveCount(count);
+    await expect(shelf).toHaveAttribute('aria-pressed', 'true');
+    await expect(button(page, '排序')).toBeInViewport({ ratio: 1 });
+    expect(queries).toEqual([]);
+  }
+  await check('全部图书', 7);
+  const first = await stableBox(button(filters, '全部图书'));
+  const last = await stableBox(button(filters, '有笔记'));
+  const x = first.x + first.width / 2, end = last.x + last.width / 2, y = first.y + first.height / 2;
+  await page.mouse.move(end, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y, { steps: 8 });
+  await page.mouse.up();
+  await check('已读完', 1);
+  await page.mouse.wheel(90, 0);
+  await check('未读完', 6);
+  const touch = await page.context().newCDPSession(page);
+  try {
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (let i = 1; i <= 8; i++) {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + (end - x) * i / 8, y }] });
+    }
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await check('已读完', 1);
+  } finally { await touch.detach(); }
 });

@@ -1279,13 +1279,13 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     const scroller = strip.locator('.uni-scroll-view[style]').first();
     const tabs = strip.locator('.exercise-tab');
     await expect(tabs.last()).toContainText(names.at(-1));
-    await expect(tabs.locator('.exercise-tab-heading .category-icon-image')).toHaveCount(names.length);
+    await expect(tabs.locator('.category-tab-heading .category-icon-image')).toHaveCount(names.length);
     await waitForMotion(page);
     const firstIcon = tabs.first().locator('.category-icon-image img');
     await expect(firstIcon).toBeVisible();
     await expect(firstIcon).toHaveAttribute('src', /^data:image\//);
     const iconBox = await firstIcon.boundingBox();
-    const nameBox = await tabs.first().locator('.exercise-tab-name').boundingBox();
+    const nameBox = await tabs.first().locator('.category-tab-name').boundingBox();
     expect(iconBox.x + iconBox.width).toBeLessThan(nameBox.x);
     expect(Math.abs(iconBox.y + iconBox.height / 2 - (nameBox.y + nameBox.height / 2))).toBeLessThan(2);
     await expect(strip).toHaveCSS('border-bottom-width', '0px');
@@ -1294,6 +1294,17 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await waitForMotion(page);
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    const lens = strip.locator('.category-glass-overlay .category-glass-lens');
+    async function expectSelection(tab) {
+      await expect(tab).toHaveAttribute('aria-pressed', 'true');
+      await expect.poll(async () => {
+        const target = await tab.boundingBox();
+        const selected = await lens.boundingBox();
+        return Math.max(Math.abs(selected.x - target.x - spacing.detail),
+          Math.abs(selected.width - target.width + 2 * spacing.detail));
+      }).toBeLessThan(1);
+    }
+    await expectSelection(tabs.first());
     async function swipe(forward) {
       const box = await strip.boundingBox();
       const from = box.x + box.width * (forward ? 0.85 : 0.15);
@@ -1302,9 +1313,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from, y }] });
       for (let step = 1; step <= 8; step++) {
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from + (to - from) * step / 8, y }] });
-        await page.waitForTimeout(40);
       }
-      await page.waitForTimeout(100);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     }
     await swipe(true);
@@ -1312,7 +1321,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     for (let i = 0; i < 7 && await scroller.evaluate(el => el.scrollLeft < el.scrollWidth - el.clientWidth - 2); i++) await swipe(true);
     await expect(tabs.last()).toBeInViewport({ ratio: 0.95 });
     await tabs.last().click();
-    await expect(tabs.last()).toHaveAttribute('aria-pressed', 'true');
+    await expectSelection(tabs.last());
     await expect(editor.locator('.exercise-set-value')).toHaveText('10');
     await page.screenshot({ path: `artifacts/time-compact/exercise-tabs-end-${width}-${colorScheme}.png` });
     const before = await scroller.evaluate(el => el.scrollLeft);
@@ -1321,7 +1330,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     for (let i = 0; i < 7 && await scroller.evaluate(el => el.scrollLeft > 2); i++) await swipe(false);
     await expect(tabs.first()).toBeInViewport({ ratio: 0.95 });
     await tabs.first().click();
-    await expect(tabs.first()).toHaveAttribute('aria-pressed', 'true');
+    await expectSelection(tabs.first());
     await expect(editor.locator('.exercise-set-value')).toHaveText('1');
     await page.screenshot({ path: `artifacts/time-compact/exercise-tabs-start-${width}-${colorScheme}.png` });
     await cdp.detach();
@@ -1384,9 +1393,9 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     const tabs = dialog.locator('.exercise-tab');
     await expect(tabs).toHaveCount(2);
     await expect(tabs.nth(0)).toContainText('俯卧撑');
-    await expect(tabs.nth(0).locator('.exercise-tab-summary')).toHaveText('2组 · 32');
+    await expect(tabs.nth(0).locator('.category-tab-caption')).toHaveText('2组 · 32');
     await expect(tabs.nth(1)).toContainText('健腹轮');
-    await expect(tabs.nth(1).locator('.exercise-tab-summary')).toHaveText('1组 · 10');
+    await expect(tabs.nth(1).locator('.category-tab-caption')).toHaveText('1组 · 10');
     await expect(dialog.locator('.exercise-set-tile')).toHaveCount(3);
     const add = dialog.getByRole('button', { name: '添加运动', exact: true });
     await expect(add).toHaveText('');

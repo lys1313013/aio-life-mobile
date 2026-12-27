@@ -8,6 +8,7 @@ import MobilePage from '../../components/MobilePage.uvue';
 import ModalMotion from '../../components/ModalMotion.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
 import PageState from '../../components/PageState.uvue';
+import PagerTabs from '../../components/PagerTabs.uvue';
 import { themeClass } from '../../services/theme.ts';
 import spacing from '../../styles/spacing.json';
 import AchievementDetail from './components/AchievementDetail.uvue';
@@ -18,11 +19,13 @@ import { useAchievements } from './services/use-achievements.ts';
 
 const query = ref('');
 const history = ref(false);
+const views = [{ label: '图鉴' }, { label: '历程' }];
 const filtersOpen = ref(false);
 const defaults = { category: '', status: '全部状态' };
 const filter = ref({ ...defaults });
 const draft = ref({ ...defaults });
 const statuses = ['全部状态', '已解锁', '未解锁', '已收藏'];
+const statusTabs = statuses.map(label => ({ label }));
 const pageSize = 30;
 const limit = ref(pageSize);
 const { overview, loading, refreshing, error, selected, activeCode, favorites, wornCode, savingWear, load, choose, toggleFavorite, toggleWear } =
@@ -52,6 +55,7 @@ function openBadge(event: BadgeSelection) {
 }
 const items = computed(() => overview.value?.items || []);
 const categories = computed(() => ['', ...new Set(items.value.map(item => item.category))]);
+const categoryTabs = computed(() => categories.value.map(value => ({ value, label: value || '全部分类' })));
 const regular = computed(() => items.value.filter(item => !item.hidden));
 const unlocked = computed(() => timeline(regular.value));
 const percent = computed(() => regular.value.length ? Math.floor(unlocked.value.length * 100 / regular.value.length) : 0);
@@ -150,10 +154,10 @@ function more() {
               <view class="focus"><AchievementGrid compact title="即将达成" :items="nearing" :favorites="favorites" empty="暂无进度" :lifted="lifted" :choose="openBadge" /></view>
             </view>
             <view class="summary-line ui-row">
-              <button v-for="mode in ['图鉴', '历程']" :key="mode" class="choice" role="button" hover-class="none"
-                :aria-pressed="history === (mode === '历程')" @click="history = mode === '历程'">
-                <text class="mode" :class="[themeClass('secondary'), { 'active': history === (mode === '历程') }, themeClass({ 'active': history === (mode === '历程') })]">{{ mode }}</text>
-              </button>
+              <view class="focus">
+                <PagerTabs inline label="成就视图" id-prefix="achievement-view" :items="views"
+                  :current="history ? 1 : 0" @change="history = $event === 1" />
+              </view>
               <text v-if="rows.length || !discoveries.length" class="sync" :class="themeClass('secondary')">{{ discoveries.length ? '公开 ' : '' }}{{ rows.length }} 枚</text>
             </view>
             <view v-if="query || activeFilter" class="summary-line ui-row">
@@ -169,20 +173,12 @@ function more() {
       </PageState>
       <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="draft = { ...defaults }" @apply="applyFilters">
         <text class="heading ink" :class="themeClass('ink')">分类</text>
-        <view class="choices ui-row">
-          <button v-for="category in categories" :key="category || 'all'" class="choice" hover-class="none" role="button"
-            :aria-pressed="draft.category === category" @click="draft.category = category">
-            <text class="option ink" :class="[themeClass('ink'), { 'active': draft.category === category }, themeClass({ 'active': draft.category === category })]">{{ category || '全部分类' }}</text>
-          </button>
-        </view>
+        <PagerTabs inline label="成就分类" id-prefix="achievement-category" :items="categoryTabs"
+          :current="categories.indexOf(draft.category)" @change="draft.category = categories[$event]" />
         <template v-if="!history">
           <text class="heading ink" :class="themeClass('ink')">状态</text>
-          <view class="choices ui-row">
-            <button v-for="status in statuses" :key="status" role="button" class="choice" hover-class="none"
-              :aria-pressed="draft.status === status" @click="draft.status = status">
-              <text class="option ink" :class="[themeClass('ink'), { 'active': draft.status === status }, themeClass({ 'active': draft.status === status })]">{{ status }}</text>
-            </button>
-          </view>
+          <PagerTabs inline label="成就状态" id-prefix="achievement-status" :items="statusTabs"
+            :current="statuses.indexOf(draft.status)" @change="draft.status = statuses[$event]" />
         </template>
       </FilterSheet>
       <ModalMotion>
@@ -212,20 +208,14 @@ function more() {
 .secondary { @include type-style('label'); text-align: center; }
 .sync { @include type-style('caption'); text-align: right; flex: 1; }
 .filter-info { @include type-style('body'); flex: 1; @include wrap-long-text; }
-.secondary, .sync, .filter-info, .mode, .unknown, .empty { color: $theme-text-secondary-light; }
+.secondary, .sync, .filter-info, .unknown, .empty { color: $theme-text-secondary-light; }
 .secondary-dark { color: $theme-text-secondary-dark; }
 .track { height: 6px; border-radius: 3px; overflow: hidden; background-color: $theme-skeleton-light; }
 .track-dark { background-color: $theme-skeleton-dark; }
 .bar { height: 100%; border-radius: 3px; background-color: #ce9035; }
 .notice { align-items: center; }
 .issue { @include type-style('label'); color: #d84949; flex: 1; }
-.choice { min-height: $space-controlMin; min-width: $space-controlMin; background-color: transparent; margin: 0; padding: 0; display: flex; align-items: center; justify-content: center; @include borderless-button; }
-.mode { @include type-style('card-title'); padding: $space-detail $space-card; border-radius: 14px; }
 .heading { @include type-style('body-strong'); }
-.choices { flex-wrap: wrap; }
-.option { @include type-style('label'); padding: $space-detail $space-inline; border-radius: 10px; }
-.active { color: #875511; background-color: #faeacd; }
-.active-dark { color: #f7c77d; background-color: #503716; }
 .empty { @include type-style('body'); text-align: center; }
 .pending { @include skeleton.pulse; }
 .shape { @include skeleton.shape; border-radius: 16px; }

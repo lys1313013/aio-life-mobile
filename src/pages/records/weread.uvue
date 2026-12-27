@@ -4,13 +4,13 @@ import ModalMotion from "../../components/ModalMotion.uvue";
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import { appTextColor, useAppLayout } from '../../services/app-layout.ts'
 
-import CategoryTabs from '../../components/CategoryTabs.uvue';
+import PagerTabs from '../../components/PagerTabs.uvue';
 import ListBlock from '../../components/ListBlock.uvue';
 import { fixedPagerItems, useListBlocks } from '../../services/list-blocks.ts';
 import CategoryPager from '../../components/CategoryPager.uvue';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
 import AppIcon from '../../components/AppIcon.uvue';
-import { computed, ref, shallowRef, watch } from 'vue';
+import { computed, reactive, ref, shallowRef, watch } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
@@ -71,11 +71,15 @@ const connection = ref<any>({ connected: false }),
   noteQuery = ref(''),
   copyError = ref('');
 const pager = ref(null);
+const tabMotion = reactive({ progress: null as number | null });
 const pagerLayout = computed(() => [loading.value, error.value]);
 const tabs = ['阅读看板', '我的书架', '阅读笔记'].map(label => ({ label }));
 const pagerTabs = fixedPagerItems(tabs);
 const listBlocks = useListBlocks();
-const shelfFilters = [{ label: '全部图书', short: '全部' }, { label: '已读完' }, { label: '未读完' }, { label: '有笔记' }];
+const shelfFilters = ['全部图书', '已读完', '未读完', '有笔记'].map(value => ({
+  value, label: value === '全部图书' ? '全部' : value, ariaLabel: value,
+}));
+const shelfFilterIndex = computed(() => shelfFilters.findIndex(item => item.value === status.value));
 const notebookPickerOpen = ref(false);
 const modalOpen = computed(() => !!detail.value || notebookPickerOpen.value);
 const tabIndex = computed(() => tabs.findIndex(item => item.label === tab.value));
@@ -332,6 +336,7 @@ const noteKinds = computed(() => {
     { label: '书评', count: reviews.length - thoughts },
   ];
 });
+const noteKindIndex = computed(() => noteKinds.value.findIndex(item => item.label === noteKind.value));
 const noteRows = computed(() => {
   if (!notes.value) return [];
   const chapters = new Map((notes.value.marks?.chapters || []).map((c) => [c.chapterUid, c.title]));
@@ -610,12 +615,12 @@ function openLink(url) {
           </view>
         </template>
         <template v-if="connection.connected && snapshot"
-          ><CategoryTabs class="weread-tabs ui-section" :items="navigationTabs" :current="tabIndex"
-            variant="underline" label="微信读书页签" id-prefix="weread-tab" item-class="weread-tab"
+          ><PagerTabs :items="navigationTabs" :current="tabIndex" :motion="tabMotion"
+            label="微信读书页签" id-prefix="weread-tab"
             :disabled="modalOpen" @change="selectTab" />
-          <CategoryPager ref="pager" track-swipe-end local-paging :items="pagerTabs" :current="tabIndex" :disabled="modalOpen"
+          <CategoryPager ref="pager" track-progress track-swipe-end local-paging :items="pagerTabs" :current="tabIndex" :disabled="modalOpen"
             :local-page-key="shelfBlocks.length + '/' + noteBlocks.length"
-            :refreshing="syncing || loading" :layout-key="pagerLayout" tabs-selector=".weread-tabs"
+            :refreshing="syncing || loading" :layout-key="pagerLayout" @progress="tabMotion.progress = $event"
             @change="selectTab" @refresh="refresh" @reachbottom="more">
             <!-- #ifdef MP-WEIXIN -->
             <view v-for="(wereadTab, index) in tabs" :key="wereadTab.label" :slot="pagerTabs[index].slotName">
@@ -689,8 +694,9 @@ function openLink(url) {
           </view>
           <view v-else-if="wereadTab.label === '我的书架'">
             <view class="shelf-toolbar ui-row ui-section">
-              <view class="shelf-filters" :class="themeClass('shelf-filters')">
-                <WereadOptions label="阅读状态" :items="shelfFilters" :value="status" @select="status = $event" />
+              <view class="shelf-filters">
+                <PagerTabs inline label="阅读状态" id-prefix="weread-shelf-status" :items="shelfFilters"
+                  :current="shelfFilterIndex" @change="status = shelfFilters[$event].value" />
               </view>
               <button class="shelf-sort" hover-class="none" role="button" aria-label="排序" :aria-description="sort"
                 @click="sort = sort === '最近阅读' ? '书名排序' : '最近阅读'">
@@ -752,7 +758,8 @@ function openLink(url) {
                     <AppIcon name="lucide:chevron-down" :size="16" :color="themePalette().secondaryTextColor" />
                   </view>
                 </button>
-                <WereadOptions label="笔记类型" :items="noteKinds" :value="noteKind" @select="noteKind = $event" />
+                <PagerTabs inline label="笔记类型" id-prefix="weread-note-kind" :items="noteKinds"
+                  :current="noteKindIndex" @change="noteKind = noteKinds[$event].label" />
               </view>
               <PageState skeleton="list" :content-key="selectedBook" :loading="notesLoading"
                 :retain-content="notesReady" :has-content="notesReady" :error="notesError"
@@ -860,7 +867,6 @@ function openLink(url) {
 .title { min-width: 0; overflow-wrap: anywhere; @include type-style('title'); flex: 1; }
 .secondary { @include type-style('label'); color: $text-secondary-light; }
 .error { color: #e05252; }
-.weread-tab { flex: 1; }
 .weread-key-link { width: 100%; box-sizing: border-box; }
 
 .dashboard-filters {
@@ -969,12 +975,7 @@ function openLink(url) {
   flex: 1;
   min-width: $space-controlMin * 4;
   max-width: 360px;
-  flex-direction: row;
-  padding: 0 $space-detail;
-  border-radius: 14px;
-  background-color: $theme-surface-light;
 }
-.shelf-filters-dark { background-color: $theme-surface-dark; }
 .shelf-sort, .notebook-heading {
   display: flex;
   box-sizing: border-box;
