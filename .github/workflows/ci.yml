@@ -135,8 +135,19 @@ jobs:
             --label "org.opencontainers.image.revision=$GITHUB_SHA" -t aio-life-mobile:ci .
           cid=$(docker run -d -p 127.0.0.1::8080 aio-life-mobile:ci)
           trap 'docker rm -f "$cid"' EXIT
+          # Docker 发布端口早于 Nginx 开始监听。先等待镜像内的首页健康检查通过。
+          for attempt in {1..45}; do
+            state=$(docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' "$cid")
+            [[ "$state" == "running starting" ]] || break
+            sleep 1
+          done
+          if [[ "$state" != "running healthy" ]]; then
+            docker logs --tail 50 "$cid"
+            echo "::error::H5 container not ready ($state)"
+            exit 1
+          fi
           url="http://$(docker port "$cid" 8080/tcp)"
-          curl -fsS --retry 5 --retry-connrefused "$url/" | grep -q 'AIO Life Mobile'
+          curl -fsS --max-time 10 "$url/" | grep -q 'AIO Life Mobile'
           curl -fsS "$url/static/logo.png" -o /dev/null
           test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/assets/missing.js")" = 404
       - name: Publish main to Alibaba Cloud ACR
