@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test');
+const { exerciseTypes } = require('./support/exercise-types');
 const { stableBox } = require('./support/geometry');
 const { waitForMotion } = require('./support/motion');
 const spacing = require('../../src/styles/spacing.json');
@@ -22,7 +23,7 @@ const editorMocks = {
   'GET /api/menu/visuals': response({ menus: [], cards: {}, bindingRequiredPaths: [] }),
   'GET /api/timeTrackerCategory/list': exerciseCategories,
   'GET /api/timeRecord/relateTypes': response([]),
-  'GET /api/userDictType/getByDictType': response({ dictDetailList: [{ id: typeId, dictLabel: '俯卧撑' }] }),
+  'GET /api/exerciseRecord/types': response(exerciseTypes([{ id: typeId, dictLabel: '俯卧撑' }])),
 };
 
 async function expectInputVisible(dialog, input) {
@@ -45,7 +46,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.setViewportSize({ width, height: originalHeight });
     await prepareEditor(page, theme);
     const record = { id: recordId, date: day, categoryId: '2', startMinute: 600, endMinute: 659,
-      title: '模拟运动', description: '模拟备注',
+      title: '模拟运动', description: '模拟备注', exerciseVersion: 'opened',
       exercises: Array.from({ length: 20 }, (_, index) => ({ id: String(100 + index), exerciseTypeId: typeId, exerciseCount: 10 })) };
     apiMock({
       ...editorMocks,

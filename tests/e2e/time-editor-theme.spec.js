@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test');
+const { exerciseTypes } = require('./support/exercise-types');
 const { waitForMotion } = require('./support/motion');
 
 const day = '2026-10-15';
@@ -59,10 +60,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
         return response({ records: [], recommend: { date: day, categoryId: '1', startMinute: 600, endMinute: 659 } });
       },
       'GET /api/timeRecord/relateTypes': response([{ label: '阅读', value: 1 }]),
-      'GET /api/userDictType/getByDictType': response({ dictDetailList: [{ id: '9223372036854775806', dictLabel: '俯卧撑' }] }),
+      'GET /api/exerciseRecord/types': response(exerciseTypes([{ id: '9223372036854775806', dictLabel: '俯卧撑' }])),
       'GET /api/read-record/page': response({ items: [{ id: '9223372036854775805', title: '模拟阅读', status: 'in_progress' }], total: 1 }),
       'GET /api/read-record/9223372036854775805': response({ id: '9223372036854775805', title: '模拟阅读', status: 'in_progress' }),
-      'GET /api/timeRecord/9223372036854775807': response({ id: '9223372036854775807', date: day, categoryId: '2', startMinute: 600, endMinute: 659, exercises: [{ exerciseTypeId: '9223372036854775806', exerciseCount: 12 }] }),
+      'GET /api/timeRecord/9223372036854775807': response({ id: '9223372036854775807', date: day, categoryId: '2', startMinute: 600, endMinute: 659, exerciseVersion: 'opened', exercises: [{ exerciseTypeId: '9223372036854775806', exerciseCount: 12 }] }),
       'PUT /api/timeRecord/9223372036854775807': async () => {
         await save.promise;
         return { json: { code: 1, message: '保存失败，请重试' } };
@@ -116,7 +117,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     }
     await press(page, category.getByRole('button', { name: '运动', exact: true }), `${prefix}-category-pressed.png`);
     await press(page, editor.getByRole('button', { name: '添加运动', exact: true }));
-    await press(page, page.getByRole('dialog', { name: '选择运动', exact: true }).getByRole('button', { name: '俯卧撑', exact: true }));
+    await press(page, page.getByRole('dialog', { name: '选择运动', exact: true }).getByRole('button', { name: '模拟分组 / 俯卧撑', exact: true }));
     const exercise = page.getByRole('dialog', { name: '添加一组', exact: true });
     await exercise.locator('[aria-label="本组数量"] input').fill('12');
     await press(page, exercise.getByRole('button', { name: '保存', exact: true }));
