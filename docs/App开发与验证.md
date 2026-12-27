@@ -72,8 +72,14 @@ AIO_TENCENT_MAP_IOS_KEY=
 
 - iOS 与 Android 共用 `artifacts/android/AIO-Life-App` 及打包锁，避免 HBuilderX 对相同 AppID 选错工程。iOS 准备阶段跳过 Android 运行库校验，按 iOS 条件编译布局。构建时不要手动运行 `prepare:app` 或通过 HBuilderX 同时编译此工程。API 沿用根目录 `.env.local` 的 `VITE_API_BASE_URL`，未设置时使用生产地址。真机调试请使用手机可访问的 HTTPS 地址。
 - 默认先用 `compile app-ios` 生成并保存 UTS Swift 源码，再用 `launch app-ios --iosTarget simulator --compile true` 生成调试 JS 和 Vapor 字节码。两条命令会重建同一个输出目录。Xcode 按 iphoneos 编译原生模块。追加 `--release` 使用 HBuilderX 的 `publish app-ios --type appResource` 和 Xcode Release 配置，需要先登录 HBuilderX。此参数不改变开发签名用途。
-- 按 [iOS 原生 SDK 接入说明](https://doc.dcloud.net.cn/uni-app-x/native/use/ios.html) 加载业务资源，使用 SDK 随附的 `TemporarySampleFramework/DCloudUTSExtAPI` 预编译示例库，另编译 Canvas、安全随机数、系统外链、iPad 底栏和主题切换桥接。示例库含额外原生模块，仅用于本地测试。若要上架，应按实际功能裁剪并重新制作扩展库、核对隐私清单、权限和签名。当前图标复用项目已有位图。未配置腾讯地图 Key 时无法保证地图显示。
-- 排查时先看 `artifacts/ios/` 中对应的 `compile.log`、`SecureRandom.log`、`ExternalLink.log`、`TabBar.log`、`ThemeReveal.log`、`publish.log`、`generate.log`、`xcode.log` 或 `install.log`。真机重点验证冷启动、网络登录、图表、扫码、文件选择、相册、地图、密码库及切换前后台。
+- 按 [iOS 原生 SDK 接入说明](https://doc.dcloud.net.cn/uni-app-x/native/use/ios.html) 加载业务资源，使用 SDK 随附的 `TemporarySampleFramework/DCloudUTSExtAPI` 预编译示例库，另编译 Canvas、安全随机数、系统外链、iPad 底栏、主题切换和桌面时迹桥接。示例库含额外原生模块，仅用于本地测试。若要上架，应按实际功能裁剪并重新制作扩展库、核对隐私清单、权限和签名。当前图标复用项目已有位图。未配置腾讯地图 Key 时无法保证地图显示。
+- 排查时先看 `artifacts/ios/` 中对应的 `compile.log`、`SecureRandom.log`、`ExternalLink.log`、`TabBar.log`、`ThemeReveal.log`、`DesktopWidget.log`、`publish.log`、`generate.log`、`xcode.log` 或 `install.log`。真机重点验证冷启动、网络登录、图表、扫码、文件选择、相册、地图、密码库及切换前后台。
+
+### 今日时迹扩展签名
+
+本地 XcodeGen 工程默认将 [TodayTime](../native/ios/Widgets/TodayTime.swift) 编译为 `AIOLife.app/PlugIns/TodayTime.appex`。主应用标识为 `<bundle>` 时，扩展标识为 `<bundle>.time`，双方的 App Group 都是 `group.<bundle>.time`。使用同一开发团队，确保两个 App ID 和各自的描述文件都授权了该组。自动签名失败时在 Xcode 的 Signing & Capabilities 核对两边，签名信息不写入源码。
+
+`npm run build:ios -- --unsigned` 验证扩展嵌入、标识、URL Scheme、资源、架构和版本。签名构建还校验扩展与主应用的实际 App Group 权限。按[添加与使用说明](桌面小组件接入方案.md#iphone-和-ipad-使用方法)在设备上验收。
 
 ## Android 本地测试包
 
@@ -140,7 +146,7 @@ HBuilderX 云打包走独立入口。下载 Android APK 后，使用匹配的 `A
 
 微信 iPhone 和安卓真机分别核对时迹、闪念、长表单及子弹窗。记下背景时间轴和底栏位置，切换标题和描述，连续回车直到文字在框内滚动，确认背景保持原位、光标可见、键盘上没有「完成」栏。再检查运动次数子弹窗、不同输入法高度、收键盘和切换页面后返回，正文和保存按钮应恢复原位且互不遮挡。
 
-当前 Android Vapor 的 SVG 图像解码器出现过 `unimplemented`，分类图标通过本地 UTS 插件栅格化为透明 PNG 并缓存，其他平台保留 SVG。生产时迹查询仍可能返回旧版完整 `{items,total}`，客户端兼容完整数据，但拒绝把不完整分页当作全天记录进行统计。
+当前 Android Vapor 的 SVG 图像解码器出现过 `unimplemented`，分类图标通过本地 UTS 插件栅格化为透明 PNG 并缓存，其他平台保留 SVG。[单日时迹查询](../../aio-life-server/docs/HTTP接口请求约定.md#时迹单日查询2026-10-04)返回完整数组。移动端[响应解析](../src/services/time-response.ts)拒绝非数组响应，格式异常时提示重试。
 
 App 的 CommonJS 依赖（ZIP）在构建时转换为 ESM，动态 GBK 解码依赖内联到 Vapor 的 IIFE，保留原导入和密码库能力。App 网格、视口高度和按钮文字使用原生适配；Web/微信保留原样式。编译仍报告 `gap`、部分媒体查询、`aspect-ratio` 等原生 CSS 兼容警告，安装包目前用于设备验证，不能据此声称所有页面和功能已完成 App 验收。
 

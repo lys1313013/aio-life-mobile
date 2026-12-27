@@ -130,13 +130,14 @@ docs/                  # 专题说明与标日期的历史验证
 | 维护主题 | 入口 |
 | --- | --- |
 | 页面进退与弹窗开关 | [页面动效](docs/页面动效.md) |
-| 今日时迹桌面小组件 | [添加方式和接入方案](docs/桌面小组件接入方案.md)，Android 4×2 与小米曝光刷新已接入，小米中心尚未提交审核，iPhone 仍在规划 |
+| 今日时迹桌面小组件 | [添加与录入](docs/桌面小组件接入方案.md)，Android 4×3 支持桌面弹窗录入、时分滚轮和小米曝光刷新，小米中心尚未提交审核，iPhone 和 iPad 支持中号、大号，iPad 另有横向超大号。点「＋」在 App 内弹出录入表单 |
 | 业务与当前接口 | [功能与接口](docs/功能与接口.md)、[时迹专项](docs/时迹开发与验证.md) |
 | 图标、间距、排版、底栏生成 | [图标与样式维护](docs/图标与样式维护.md)；图标同步需相邻 Web 仓库，正常构建使用已提交的生成资源 |
 | 日期与弹窗公共组件 | [CalendarPicker](src/components/CalendarPicker.uvue)、[WeixinModalBackGuard](src/components/WeixinModalBackGuard.uvue)；复用公共日期算法及微信返回保护 |
 | 开发与跨端约定 | [AGENTS.md](AGENTS.md)、[跨端文档目录](../docs/README.md)；独立克隆时查看[主仓库文档](https://github.com/lys1313013/aio-life/blob/main/docs/README.md) |
-| 平台历史结果与限制 | [历史验证记录](docs/历史验证记录.md)、[App 开发与验证](docs/App开发与验证.md)，历史结果不代表当前工作区已验证 |
+| 运动页面排版对照 | [双行日历](docs/exercise-calendar-two-rows.html)、[记录卡片方案 E](docs/exercise-records.html)是 2026-12-25 的离线示例，当前交互见[运动页](src/pages/records/exercise.uvue) |
+| 平台历史结果与限制 | [历史验证记录](docs/历史验证记录.md)、[2026-10-29 平台分支审计](docs/小程序与Android平台分支审计.md)、[App 开发与验证](docs/App开发与验证.md)，历史结果不代表当前工作区已验证 |
 
 接口 ID 保留字符串，业务成功判断使用整数 `code === 0`，请求统一通过 `src/services/api.ts`。业务专属依赖归对应分包，公共资源与生成文件遵循开发规范。凭据、Token、证书、真实 AppID 和真实用户截图不进入 Git。
 
-附件接口中的 `id`、`fileId`、`avatarFileId`、`coverFileId`、`fileIds` 统一使用 `attachment.file_key` 的带连字符小写 UUIDv4。内部 bigint 主键不进入客户端；预览与下载仍须登录并校验业务权限，不提供数字附件标识兼容入口。
+附件接口中的 `id`、`fileId`、`avatarFileId`、`coverFileId`、`fileIds` 统一使用 `attachment.file_key` 的带连字符小写 UUIDv4。内部 bigint 主键不进入客户端。私有附件预览与下载须登录并校验业务权限。已发布的图片使用服务端返回的[公开地址](../aio-life-server/docs/附件与来源表设计.md#预览下载与公开访问)。
