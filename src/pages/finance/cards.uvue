@@ -2,6 +2,8 @@
 import { useMenuPageTitle } from '../../services/menu-access.ts';
 import { publicImageUrl } from '../../services/image-path.ts';
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
+import type { RowMenuAnchor, RowMenuTarget } from '../../services/row-action-menu.ts';
+import type { BankCardVO } from '../../services/api-payload.ts';
 import { contrastingText } from '../../services/color-contrast.ts';
 import { bankCardColor, releaseCardImage, statusMap } from './services/card-display.ts';
 import { cardSlide, cardSwipeSpeed, cardTravel, moveStack, shouldTurnCard, stackRebound } from './services/card-gesture.ts';
@@ -76,17 +78,30 @@ const loading = ref(false),
 function coverFile(card: any) { return card.coverTemplateFileId || card.coverFileIds?.[0]; }
 const menuLeft = ref(0), menuTop = ref(0);
 const pageInstance = getCurrentInstance();
+let menuAnchor: RowMenuAnchor | null = null;
+const removal = ref<RowMenuTarget<BankCardVO> | null>(null);
+const deletingIds = ref(new Set<string>());
+function cardBusy(id: string) {
+  return revealBusy.value === id || deletingIds.value.has(id);
+}
+function askRemoval(card: BankCardVO) {
+  if (!menuAnchor || menuCardId.value !== card.id) return;
+  removal.value = { row: card, anchor: menuAnchor };
+  menuCardId.value = '';
+}
 let menuPlacementRevision = 0;
 function toggleMenu(card: any, event: any) {
   if (order.clickBlocked()) return;
   if (cardSwitchPhase.value !== 'idle') return;
   const revision = ++menuPlacementRevision;
   if (menuCardId.value === card.id) { menuCardId.value = ''; return; }
+  removal.value = null;
   const viewport = uni.getWindowInfo();
   const menuWidth = 168;
   const menuItems = card.cardNoLast4 ? 4 : 2;
   const menuHeight = spacing.controlMin * menuItems + spacing.detail * (menuItems - 1) + spacing.inline * 2;
   function place(rect: any) {
+    menuAnchor = { left: rect.right - spacing.controlMin, top: rect.top, width: spacing.controlMin, height: rect.bottom - rect.top };
     menuLeft.value = Math.max(spacing.overlayInline, Math.min(rect.right - menuWidth, viewport.windowWidth - spacing.overlayInline - menuWidth));
     const below = rect.bottom + spacing.detail;
     menuTop.value = Math.max(spacing.overlayInline, below + menuHeight <= viewport.windowHeight - spacing.overlayInline ? below : rect.top - menuHeight - spacing.detail);
@@ -98,11 +113,7 @@ function toggleMenu(card: any, event: any) {
   const anchorY = Number.isFinite(y) ? y : viewport.windowHeight / 2;
   place({ right: anchorX + spacing.controlMin / 2, top: anchorY - spacing.controlMin / 2, bottom: anchorY + spacing.controlMin / 2 });
   menuCardId.value = card.id;
-  let selector = '#card-more-' + card.id;
-  // 按钮位于 ConfirmAction 插槽内，微信需跨组件查询，H5 不支持 >>>。
-  // #ifdef MP-WEIXIN
-  selector = '.card-menu-control >>> ' + selector;
-  // #endif
+  const selector = '#card-more-' + card.id;
   uni.createSelectorQuery().in(pageInstance?.proxy).select(selector).boundingClientRect((rect) => {
     if (!alive || revision !== menuPlacementRevision || menuCardId.value !== card.id || !rect || Array.isArray(rect)) return;
     place(rect);
@@ -210,6 +221,7 @@ useDomainPage(
     cardTouchActive.value = false;
     expandedCardId.value = '';
     menuCardId.value = "";
+    removal.value = null;
     revealed.value = {};
     numberCardId.value = '';
     if (clear) for (const id of Object.keys(coverFileIds.value)) clearCardCover(id);
@@ -339,6 +351,7 @@ function switchCardType(type: CardType, speed = 0) {
   const revision = ++cardSwitchRevision;
   cardTypeRevision++;
   menuCardId.value = '';
+  removal.value = null;
   revealed.value = {};
   revealBusy.value = '';
   numberCardId.value = '';
@@ -504,7 +517,13 @@ let stackGestureMoved = false;
 let stackSwipeOffset = 0, stackSwipeDy = 0;
 let swipeSpeed = cardSwipeSpeed(0);
 let stackGrip = 1;
+// 微信的 catchtouchstart 会让插槽内的按钮收不到 tap。让触摸冒泡，只跳过卡包手势。
+let menuTouch = false;
+function startMenuTouch() {
+  menuTouch = true;
+}
 function gripCard(index: number) {
+  if (menuTouch) return;
   // 第 n 张卡上方有 n - 1 个间隔，均摊拖动量让手指下的卡片与手指等速。
   stackGrip = Math.max(1, index);
 }
@@ -548,6 +567,7 @@ const order = useCardOrder({
 });
 const { dragging: orderDragging, saving: orderSaving, scrollTop: orderScrollTop } = order;
 function finishStackDrag(event: any = null) {
+  menuTouch = false;
   if (stackTouchId === null) return;
   const horizontal = stackGestureAxis === 'horizontal';
   const point = event?.changedTouches?.[0] || event;
@@ -582,6 +602,7 @@ function finishStackDrag(event: any = null) {
   else if (horizontal && cardSwipePreview.value) settleCardSwipe(selectedCardType.value, speed);
 }
 function startStackDrag(event: any) {
+  if (menuTouch) { menuTouch = false; return; }
   if (orderDragging.value || orderSaving.value) return;
   if (cardSwitchPhase.value === 'prepare' || menuCardId.value || tagModal.value || numberCardId.value || loading.value) return;
   if (event.type === 'mousedown' && (event.sourceCapabilities?.firesTouchEvents ||
@@ -666,6 +687,7 @@ function toggleView() {
   stopCardSwitch();
   preferredView.value = viewMode.value === 'stack' ? 'grid' : 'stack';
   menuCardId.value = '';
+  removal.value = null;
   expandedCardId.value = '';
   revealed.value = {};
   try { uni.setStorageSync('bank-card-view-mode', viewMode.value); }
@@ -692,6 +714,7 @@ function cardExpanded(card: any) {
 function activateCard(card: any) {
   if (order.clickBlocked()) return;
   if (card.cardType !== selectedCardType.value || cardSwitchPhase.value !== 'idle' || viewMode.value !== 'stack' || Date.now() < suppressStackClickUntil) return;
+  removal.value = null;
   finishStackDrag();
   stopStackRebound();
   menuCardId.value = '';
@@ -719,14 +742,21 @@ const draftTagStatus = computed({
     tagDraft.value.isEnabled = value === '停用' ? 0 : 1;
   },
 });
-async function remove(card: any) {
+async function remove(card: BankCardVO) {
   if (orderDragging.value || orderSaving.value) throw Error('排序保存中，请稍后重试');
+  const id = card.id;
+  if (!id || cardBusy(id)) throw Error('银行卡不可操作，请稍后重试');
   const mutationStamp = stamp;
-  await deleteCard(String(card.id));
-  if (!alive || stamp !== mutationStamp) return;
-  cards.value = cards.value.filter((item) => item.id !== card.id);
-  delete revealed.value[card.id];
-  clearCardCover(String(card.id));
+  deletingIds.value.add(id);
+  try {
+    await deleteCard(id);
+    if (!alive || stamp !== mutationStamp) return;
+    cards.value = cards.value.filter((item) => item.id !== id);
+    delete revealed.value[id];
+    clearCardCover(id);
+  } finally {
+    deletingIds.value.delete(id);
+  }
 }
 function closeNumber() {
   numberCardId.value = '';
@@ -890,7 +920,7 @@ async function removeTag(value: any) {
               @click="activateCard(card)"
               @keydown.enter.self.prevent="activateCard(card)"
               @keydown.space.self.prevent="activateCard(card)"
-              ><LoadingIndicator v-if="orderSaving === card.id" floating label="保存中" /><view v-if="!coverFile(card)" class="face-orbit" aria-hidden="true" />
+              ><LoadingIndicator v-if="orderSaving === card.id" announce-only label="保存中" /><view v-if="!coverFile(card)" class="face-orbit" aria-hidden="true" />
               <image
                 v-for="source in coverUrls[card.id] ? [coverUrls[card.id]] : []"
                 :key="source"
@@ -918,8 +948,8 @@ async function removeTag(value: any) {
               </view><view v-if="!coverFile(card)" class="face-bottom ui-row"
                 ><text class="face-product ui-type-caption" :style="{ color: cardInk(card) }">{{ card.cardName || card.bankCode || 'BANK CARD' }}</text
                 ></view
-              ></view></view
-            ><view
+              ></view></view>
+            <view
               v-if="cardExpanded(card)"
               :class="{ 'card-menu-anchor': !coverFile(card), 'card-menu-active': menuCardId === card.id, 'card-image-footer': !!coverFile(card) }"
             >
@@ -927,27 +957,29 @@ async function removeTag(value: any) {
                 <text class="card-name footer-name" :class="themeClass('footer-name')">{{ card.alias || card.bankName }}</text>
                 <text v-if="card.status !== 'normal'" class="card-status">{{ statusMap[card.status] }}</text>
               </view>
-              <view class="card-menu-control" @touchstart.stop @mousedown.stop><ConfirmAction label="删除银行卡" :message="card.cardNoLast4 ? '删除尾号 ' + card.cardNoLast4 + ' 的银行卡？' : '删除' + (card.alias || card.cardName || card.bankName) + '的银行卡？'" :action="() => remove(card)">
-                <template #default="{ open, busy }">
-                  <button hover-class="none" class="card-more ui-type-body" :id="'card-more-' + card.id" role="button" aria-label="银行卡更多操作" aria-haspopup="menu" :aria-expanded="menuCardId === card.id" :aria-busy="revealBusy === card.id || busy" :aria-disabled="revealBusy === card.id || busy" :loading="revealBusy === card.id || busy" :disabled="revealBusy === card.id || busy" @click="toggleMenu(card, $event)">
-                    <AppIcon v-if="revealBusy !== card.id && !busy" name="lucide:ellipsis" :size="20" :color="coverFile(card) ? undefined : cardInk(card)" />
-                  </button>
-                  <!-- 微信卡片切换使用 transform，菜单与遮罩一起脱离卡片定位上下文。 -->
-                  <!-- #ifdef MP-WEIXIN -->
-                  <root-portal v-if="menuCardId === card.id" :enable="true">
-                    <view class="menu-backdrop" @click="menuCardId = ''" />
-                  <!-- #endif -->
-                  <view v-if="menuCardId === card.id" class="card-menu ui-pad-sm ui-gap-xs" :style="{ left: menuLeft + 'px', top: menuTop + 'px' }" :class="themeClass('card-menu')" role="menu">
-                    <button hover-class="none" :style="appTextColor()" class="card-menu-item ui-row" role="menuitem" @click="edit(card)"><AppIcon name="aio:edit-square" :size="20" /><text class="ui-type-body">编辑银行卡</text></button>
-                    <button hover-class="none" :style="appTextColor()" v-if="card.cardNoLast4" class="card-menu-item ui-row" role="menuitem" @click="reveal(card)"><AppIcon name="ant-design:eye-outlined" :size="20" /><text class="ui-type-body">查看卡号</text></button>
-                    <button hover-class="none" :style="appTextColor()" v-if="card.cardNoLast4" class="card-menu-item ui-row" role="menuitem" @click="reveal(card, true)"><AppIcon name="ant-design:copy-outlined" :size="20" /><text class="ui-type-body">复制卡号</text></button>
-                    <button hover-class="none" :style="appTextColor()" class="card-menu-item card-menu-danger ui-row" role="menuitem" @click="menuCardId = ''; open()"><AppIcon name="ant-design:delete-outlined" :size="20" color="#dc5454" /><text class="ui-type-body">删除银行卡</text></button>
-                  </view>
-                  <!-- #ifdef MP-WEIXIN -->
-                  </root-portal>
-                  <!-- #endif -->
-                </template>
-              </ConfirmAction></view>
+              <!-- 微信反复折叠时会丢失嵌套的作用域插槽。按钮直接放在卡片里，删除确认由页面承载。 -->
+              <view class="card-menu-control" @touchstart="startMenuTouch" @mousedown.stop>
+                <button hover-class="none" class="card-more ui-type-body" :id="'card-more-' + card.id"
+                  role="button" aria-label="银行卡更多操作" aria-haspopup="menu" :aria-expanded="menuCardId === card.id"
+                  :aria-busy="cardBusy(card.id)" :aria-disabled="cardBusy(card.id)" :loading="cardBusy(card.id)"
+                  :disabled="cardBusy(card.id)" @click="toggleMenu(card, $event)">
+                  <AppIcon v-if="!cardBusy(card.id)" name="lucide:ellipsis" :size="20" :color="coverFile(card) ? undefined : cardInk(card)" />
+                </button>
+                <!-- 微信卡片切换使用 transform，菜单与遮罩一起脱离卡片定位上下文。 -->
+                <!-- #ifdef MP-WEIXIN -->
+                <root-portal v-if="menuCardId === card.id" :enable="true">
+                  <view class="menu-backdrop" @click="menuCardId = ''" />
+                <!-- #endif -->
+                <view v-if="menuCardId === card.id" class="card-menu ui-pad-sm ui-gap-xs" :style="{ left: menuLeft + 'px', top: menuTop + 'px' }" :class="themeClass('card-menu')" role="menu">
+                  <button hover-class="none" :style="appTextColor()" class="card-menu-item ui-row" role="menuitem" @click="edit(card)"><AppIcon name="aio:edit-square" :size="20" /><text class="ui-type-body">编辑银行卡</text></button>
+                  <button hover-class="none" :style="appTextColor()" v-if="card.cardNoLast4" class="card-menu-item ui-row" role="menuitem" @click="reveal(card)"><AppIcon name="ant-design:eye-outlined" :size="20" /><text class="ui-type-body">查看卡号</text></button>
+                  <button hover-class="none" :style="appTextColor()" v-if="card.cardNoLast4" class="card-menu-item ui-row" role="menuitem" @click="reveal(card, true)"><AppIcon name="ant-design:copy-outlined" :size="20" /><text class="ui-type-body">复制卡号</text></button>
+                  <button hover-class="none" :style="appTextColor()" class="card-menu-item card-menu-danger ui-row" role="menuitem" @click="askRemoval(card)"><AppIcon name="ant-design:delete-outlined" :size="20" color="#dc5454" /><text class="ui-type-body">删除银行卡</text></button>
+                </view>
+                <!-- #ifdef MP-WEIXIN -->
+                </root-portal>
+                <!-- #endif -->
+              </view>
             </view></view>
             <view v-if="cardExpanded(card) && !coverFile(card) && (card.alias || card.status !== 'normal')" class="card-caption ui-row"
               ><text class="card-name">{{ card.alias || '' }}</text
@@ -960,6 +992,11 @@ async function removeTag(value: any) {
             ></view></view></PageState
       ></view></template></view></view></view
     >
+    <template #fixed>
+      <ConfirmAction v-if="removal" :key="removal.row.id" :anchor="removal.anchor" label="删除银行卡"
+        :message="removal.row.cardNoLast4 ? '删除尾号 ' + removal.row.cardNoLast4 + ' 的银行卡？' : '删除' + (removal.row.alias || removal.row.cardName || removal.row.bankName) + '的银行卡？'"
+        :action="() => remove(removal.row)" @close="removal = null" />
+    </template>
     <!-- #ifndef MP-WEIXIN -->
     <view v-if="menuCardId" class="menu-backdrop" @click="menuCardId = ''" />
     <!-- #endif -->

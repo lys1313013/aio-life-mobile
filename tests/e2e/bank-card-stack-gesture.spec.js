@@ -1,3 +1,4 @@
+const { expectAnnouncementOnly } = require('./support/loading');
 const { waitForMotion } = require('./support/motion');
 const { test, expect } = require('./support/test');
 const { setup } = require('./qa-domains-fixtures');
@@ -30,6 +31,59 @@ async function startGesture(page, cdp, x, y) {
 async function settled(page) {
   await expect(page.locator('.card-stack-rebounding')).toHaveCount(0);
 }
+
+test('银行卡反复展开和切换视图后仍能点三点，按钮起手不拖动卡包', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    localStorage.setItem('aio-life-mobile.access-token.v1', 'bank-menu-fixture');
+    localStorage.setItem('bank-card-view-mode', 'stack');
+  });
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  apiMock({
+    'GET /api/user/info': ok({ id: '1', nickname: '模拟用户' }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/bank-cards/banks': ok([{ id: '9', name: '模拟银行' }]),
+    'GET /api/bank-cards/tags': ok([]),
+    'GET /api/bank-cards': ok(['0123', '4567'].map((cardNoLast4, sortOrder) => ({
+      id: '922337203685477570' + sortOrder, bankId: '9', bankName: '模拟银行', cardType: 'debit',
+      cardName: '模拟卡', status: 'normal', coverFileIds: [], tags: [], cardNoLast4, sortOrder,
+    }))),
+  });
+  await page.goto('/#/pages/finance/cards');
+  const first = page.locator('.card').first();
+  const face = first.locator('.card-face');
+  const more = first.getByRole('button', { name: '银行卡更多操作', exact: true });
+  const checkDelete = async () => {
+    await more.tap();
+    await page.getByRole('menuitem', { name: '删除银行卡' }).tap();
+    const dialog = page.getByRole('dialog', { name: '删除银行卡' });
+    await expect(dialog).toContainText('删除尾号 0123 的银行卡？');
+    await dialog.getByRole('button', { name: '取消' }).tap();
+    await expect(dialog).toHaveCount(0);
+    await expect(more).toBeEnabled();
+  };
+  await face.tap({ position: { x: 40, y: 28 } });
+  await expect(more).toBeVisible();
+  const cdp = await page.context().newCDPSession(page);
+  const box = await stableBox(more);
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await touch(cdp, 'touchStart', x, y);
+  await touch(cdp, 'touchMove', x, y - 48);
+  await touch(cdp, 'touchCancel');
+  await expect(face).toHaveAttribute('aria-expanded', 'true');
+  await checkDelete();
+  await face.tap();
+  await expect(more).toBeHidden();
+  await face.tap({ position: { x: 40, y: 28 } });
+  await checkDelete();
+  await page.getByRole('button', { name: '切换为平铺视图' }).tap();
+  await checkDelete();
+  await page.getByRole('button', { name: '切换为堆叠视图' }).tap();
+  await expect(more).toBeHidden();
+  await face.tap({ position: { x: 40, y: 28 } });
+  await checkDelete();
+});
 
 async function sampleRebound(page) {
   return page.evaluate(() => new Promise(resolve => {
@@ -91,7 +145,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
         for (const dy of [20, 60, 110, pullDistance]) await touch(cdp, 'touchMove', width / 2, outsideY + dy);
         await touch(cdp, 'touchEnd');
         await expect.poll(() => cardRequests).toBe(before + 1);
-        await expect(page.getByRole('status', { name: '正在更新内容', exact: true })).toBeVisible();
+        await expectAnnouncementOnly(page.getByRole('status', { name: '正在更新内容', exact: true }));
         await expect(page.locator('.card-stack .card')).toHaveCount(7);
         const refreshingStack = await stableBox(stack);
         // 下拉指示器会平移整个滚动内容，卡片自身的高度和相对位置应保持不变。
