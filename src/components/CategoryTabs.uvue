@@ -155,7 +155,8 @@ async function measure() {
     .exec(rects => {
       if (disposed || revision !== measurement) return;
       const [viewport, tabs] = rects || [];
-      if (!viewport || !Array.isArray(tabs) || !tabs.length) return;
+      // 隐藏的列表也会收到编辑页回写。零宽时扣除投影会使两种布局反复切换。
+      if (!viewport || viewport.width <= 0 || !Array.isArray(tabs) || !tabs.length || !tabs[0].width) return;
       const left = tabs[0].left;
       const last = tabs[tabs.length - 1];
       const shadowSpace = glass.value && !fixedGlass.value ? 2 * spacing.inline : 0;

@@ -176,6 +176,34 @@ test('微信横滑期间重新筛选，已返回但尚未展示的旧列表失�
   assert.equal(props.items[1].items.length, 2)
 })
 
+test('隐藏列表回写时不以零宽切换分类栏布局，重新可见后按实测宽度判断', async t => {
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const fits = []
+  let width = 320
+  const props = { variant: 'glass', trackText: true, current: 0, items: [{ label: '未开始' }], scrollable: false }
+  const tabs = scope.run(() => setup('components/CategoryTabs', {
+    spacing: require('../src/styles/spacing.json'), defineProps: () => props, withDefaults: value => value,
+    defineEmits: () => (event, fitsWidth) => { if (event === 'fit') fits.push(fitsWidth) },
+    onResize: noop, getCurrentInstance: () => ({ proxy: {} }),
+    useTabScrollMotion: () => ({ offset: ref(0) }),
+    uni: { createSelectorQuery: () => ({
+      in() { return this }, select() { return this }, selectAll() { return this }, boundingClientRect() { return this },
+      exec(callback) { callback([{ width }, [{ left: 0, width: width ? 100 : 0, right: width ? 100 : 0 }]]) },
+    }) },
+  }, '{ measure, tabRects }', 'h5'))
+  await tabs.measure()
+  width = 0
+  await tabs.measure()
+  props.scrollable = true
+  await tabs.measure()
+  assert.deepEqual(fits, [true])
+  assert.equal(tabs.tabRects.value[0].width, 100)
+  width = 80
+  await tabs.measure()
+  assert.deepEqual(fits, [true, false])
+})
+
 test('微信设备标签给相邻项留位置，手动浏览后再次翻页会恢复定位', async t => {
   const scope = effectScope()
   t.after(() => scope.stop())
