@@ -455,7 +455,7 @@ for (const width of [320, 390, 438, 820, 1440]) for (const theme of ['light', 'd
     expect(friday.y + friday.height).toBeCloseTo(sunday.y + sunday.height);
     await expect(shelf.locator('.book-button')).toHaveText(Array(6).fill(''));
     await expect(shelf.locator('.book-cover')).toHaveCount(6);
-    // 周、月统计各保留一张浅底小卡，保持与书封等高、顶部对齐。
+    // 周、月摘要复用首页的玻璃材质，高光和阴影不改变书封对齐与点击区。
     const tiles = await shelf.locator('.preview, .book-cover').evaluateAll(elements => elements.map(element => {
       const rect = element.getBoundingClientRect();
       const style = getComputedStyle(element);
@@ -466,8 +466,10 @@ for (const width of [320, 390, 438, 820, 1440]) for (const theme of ['light', 'd
     expect(tiles.slice(2)).toEqual(Array(6).fill({ ...bounds, radius: '8px' }));
     for (const tile of [week, month]) {
       await expect(tile).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-      await expect(tile).toHaveCSS('background-image', 'none');
-      await expect(tile).toHaveCSS('box-shadow', 'none');
+      await expect(tile).toHaveCSS('backdrop-filter', /blur\(/);
+      await expect(tile).toHaveCSS('background-image', /radial-gradient/);
+      await expect(tile).toHaveCSS('box-shadow', /inset/);
+      await expect(tile.locator('.preview-bar').first()).toHaveCSS('background-image', /linear-gradient/);
       await expect(tile).toHaveCSS('border-bottom-width', '0px');
       const left = (await tile.locator('.preview-title').boundingBox()).x;
       expect(left).toBeGreaterThan((await tile.boundingBox()).x);

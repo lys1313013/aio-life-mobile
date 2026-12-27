@@ -268,14 +268,26 @@ defineExpose({ refresh, checkAccess })
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/theme-tokens' as *;
 @use '../../styles/skeleton' as skeleton;
+@use '../../styles/tab-bar' as tab;
+
+// 书架底色单一，在首页共用的玻璃高光下补一圈柔和暗边，投影留在封面间距内。
+@mixin preview-glass($dark: false) {
+  $shade: if($dark, $theme-page-dark, $theme-navigation-light);
+  $shadow: 0 $space-micro $space-detail rgba($shade, if($dark, .32, .10));
+  /* #ifdef WEB || MP-WEIXIN */
+  $shadow: inset 0 (-$space-tight) $space-inline rgba($shade, if($dark, .22, .09)),
+    0 $space-tight $space-fieldLabel (-$space-micro) rgba($shade, if($dark, .46, .17));
+  /* #endif */
+  @include tab.surface($dark, $compact: true, $outer-shadow: $shadow);
+}
 
 .preview {
   box-sizing: border-box; display: flex; width: 100%; height: 100%; flex-direction: column;
   justify-content: center; margin: 0; padding: 0; overflow: hidden; border: 0; border-radius: 12px;
-  @include button-background(rgba($theme-text-secondary-light, .08));
+  @include preview-glass;
   @include borderless-button;
 }
-.preview-dark { @include button-background(rgba($theme-text-secondary-dark, .10)); }
+.preview-dark { @include preview-glass(true); }
 .preview-panel {
   box-sizing: border-box; width: 100%; height: 100%; justify-content: space-between; align-items: flex-start;
   padding: $space-inline $space-card;
@@ -300,7 +312,16 @@ defineExpose({ refresh, checkAccess })
 .week-track { width: $space-inline; height: $space-overlayBlock; }
 .month-track { background-color: rgba($theme-text-secondary-light, .12); }
 .month-track-dark { background-color: rgba($theme-text-secondary-dark, .18); }
-.preview-bar { width: 100%; min-height: $space-tight; border-radius: 3px; background-color: rgba($theme-accent-light, .7); }
+.preview-bar {
+  width: 100%; min-height: $space-tight; border-radius: $space-detail;
+  background-color: rgba($theme-accent-light, .7);
+  /* #ifdef WEB || MP-WEIXIN */
+  // 透明反光叠在菜单色上，极短的柱子也保留原本的可见高度。
+  background-image: linear-gradient(160deg, rgba($theme-surface-light, .40), rgba($theme-surface-light, .10) 52%, rgba($theme-text-secondary-light, .22));
+  box-shadow: inset 0 $space-hairline $space-hairline rgba($theme-surface-light, .35),
+    inset 0 (-$space-hairline) $space-micro rgba($theme-navigation-light, .15);
+  /* #endif */
+}
 .preview-bar-dark { background-color: $theme-accent-dark; }
 .day-empty { width: 100%; height: $space-micro; border-radius: 1px; background-color: rgba($theme-text-secondary-light, .24); }
 .day-empty-dark { background-color: rgba($theme-text-secondary-dark, .35); }
