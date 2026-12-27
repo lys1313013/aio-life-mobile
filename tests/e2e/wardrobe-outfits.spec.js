@@ -617,6 +617,55 @@ async function cancelReset(page, dialog, selected, unchanged) {
   }
 }
 
+test('切换衣物分类、搭配和搜索时不回填菜单标题，窄屏仍可清除筛选', async ({ page, apiMock }, info) => {
+  const state = await setup(page, apiMock)
+  state.looks = [seed()]
+  const header = page.locator('.page-navigation')
+  const clear = button(header, '清除筛选')
+  async function expectHeader(filtered) {
+    await expect(clear).toHaveCount(filtered ? 1 : 0)
+    await expect(header.locator('.navigation-title')).toHaveCount(0)
+    await expect(page).not.toHaveTitle('衣橱')
+    const controls = await header.locator('.navigation-row').getByRole('button')
+      .evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()))
+    expect(controls).toHaveLength(filtered ? 6 : 5)
+    for (const [index, box] of controls.entries()) {
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(spacing.controlMin)
+      if (index) expect(box.left).toBeGreaterThanOrEqual(controls[index - 1].right)
+      expect(box.right).toBeLessThanOrEqual(page.viewportSize().width - spacing.page)
+    }
+  }
+  const types = page.getByRole('group', { name: '衣物类型筛选' })
+  await expect(button(types, '全部')).toHaveAttribute('aria-pressed', 'true')
+  await expectHeader(false)
+  await button(types, '上衣').click()
+  await expect(page.locator('.wardrobe-page-active .item-title')).toHaveText(['棉麻衬衫'])
+  await expectHeader(true)
+  await waitForMotion(page)
+  await page.screenshot({ path: info.outputPath('filtered-dark.png') })
+  // 预留与手机微信胶囊相同的空间，让五个操作刚好占满一行。
+  await page.setViewportSize({ width: 2 * spacing.page + 6 * spacing.controlMin, height: 720 })
+  await waitForMotion(page)
+  await expectHeader(true)
+  await button(header, '搭配').click()
+  const scenes = page.getByRole('group', { name: '场景筛选' })
+  await expect(button(scenes, '聚会')).toBeVisible()
+  await expectHeader(false)
+  await button(scenes, '聚会').click()
+  await expectHeader(true)
+  await button(header, '展开搜索').click()
+  await expect(page.getByRole('searchbox', { name: '搜索搭配、场景或衣物' })).toBeVisible()
+  await expectHeader(true)
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await button(header, '衣物').click()
+  await expect(button(types, '上衣')).toHaveAttribute('aria-pressed', 'true')
+  await expectHeader(true)
+  await clear.click()
+  await expect(button(types, '全部')).toHaveAttribute('aria-pressed', 'true')
+  await expectHeader(false)
+  expect(state.errors).toEqual([])
+})
+
 test('衣物筛选重置可取消、改选、确认，外部清除保留搜索和排序', async ({ page, apiMock }) => {
   const state = await setup(page, apiMock, 320, 720, 'light')
   const dialog = page.getByRole('dialog', { name: '筛选' })

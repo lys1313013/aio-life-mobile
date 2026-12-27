@@ -446,7 +446,7 @@ test('衣橱先按全量价格排序，触底失败只重试原页，末页停�
   ]);
 });
 
-test('衣橱玻璃边框固定，翻页高亮跟手，标签栏按可用宽度切换滚动和翻页', async ({ page, apiMock }) => {
+test('衣物分类只显示选中胶囊，翻页高亮跟手，标签栏按可用宽度切换滚动和翻页', async ({ page, apiMock }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const types = groups.slice(0, 3).flatMap(group => group.children);
   const rows = types.map(({ id, name }) => ({ id, categoryId: id, name, season: ['春'] }));
@@ -457,28 +457,34 @@ test('衣橱玻璃边框固定，翻页高亮跟手，标签栏按可用宽度�
   const tabs = page.getByRole('group', { name: '衣物类型筛选' });
   const tab = name => tabs.getByRole('button', { name, exact: true });
   const lens = tabs.locator('.category-glass-lens');
-  const glass = page.locator('.wardrobe .category-glass-tint');
-  const border = () => glass.evaluate(node => {
-    const style = getComputedStyle(node);
-    return [style.borderRadius, style.boxShadow, style.backgroundImage, style.backdropFilter];
-  });
+  const strip = page.locator('.wardrobe .horizontal-native');
+  async function expectSelectionOnly() {
+    await expect(page.locator('.wardrobe .category-glass-frame')).toHaveCount(0);
+    const overlay = tabs.locator('.category-glass-overlay');
+    await expect(overlay).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(overlay).toHaveCSS('background-image', 'none');
+    await expect(overlay).toHaveCSS('box-shadow', 'none');
+    await expect(lens).toHaveCSS('box-shadow', /inset/);
+    await expect(page.locator('.page-navigation .navigation-title')).toHaveCount(0);
+  }
   await expect(tabs.getByRole('button')).toHaveCount(types.length + 1);
   await expect(tab(types.at(-1).name)).not.toBeInViewport();
   await expect(lens).toBeVisible();
   const summary = await stableBox(page.locator('.summary'));
-  const frame = await stableBox(glass);
-  const rim = await border();
+  await expectSelectionOnly();
+  const frame = await stableBox(strip);
   expect(frame.x).toBeCloseTo(summary.x, 0);
   expect(frame.width).toBeCloseTo(summary.width, 0);
-  expect(frame.height).toBe(spacing.compactRowMin + spacing.detail);
-  expect(rim[1]).toContain('inset');
+  expect(frame.height).toBe(spacing.controlMin);
 
   const pager = await stableBox(page.locator('.wardrobe-pager'));
   const start = await stableBox(lens);
   const next = await stableBox(tab(types[0].name));
-  expect(start.height).toBe(frame.height - 2 * spacing.detail);
-  expect(start.y).toBeCloseTo(frame.y + spacing.detail, 0);
+  expect(start.height).toBe(spacing.compactRowMin - spacing.detail);
+  expect(start.x).toBeCloseTo(frame.x + spacing.detail, 0);
+  expect(start.y + start.height / 2).toBeCloseTo(frame.y + frame.height / 2, 0);
   expect(next.height).toBeGreaterThanOrEqual(spacing.controlMin);
+  await page.screenshot({ path: info.outputPath('all.png') });
   const x = pager.x + pager.width * 0.75, y = pager.y + 80;
   await page.mouse.move(x, y);
   await page.mouse.down();
@@ -493,7 +499,7 @@ test('衣橱玻璃边框固定，翻页高亮跟手，标签栏按可用宽度�
   }
   await expect.poll(async () => (await lens.boundingBox()).x).toBeCloseTo(start.x, 0);
   const dragTabs = async () => {
-    const box = await stableBox(glass);
+    const box = await stableBox(strip);
     await page.mouse.move(box.x + box.width - 32, box.y + box.height / 2);
     await page.mouse.down();
     await page.mouse.move(box.x + 32, box.y + box.height / 2, { steps: 10 });
@@ -502,7 +508,7 @@ test('衣橱玻璃边框固定，翻页高亮跟手，标签栏按可用宽度�
   await dragTabs();
   await expect(tab('全部')).not.toBeInViewport();
   await expect(tab('全部')).toHaveAttribute('aria-pressed', 'true');
-  expect(await stableBox(glass)).toEqual(frame);
+  expect(await stableBox(strip)).toEqual(frame);
 
   // 全部与第一个分类共用起点。手动拖远后翻页也要把高亮带回可见区域。
   await page.mouse.move(x, y);
@@ -510,12 +516,20 @@ test('衣橱玻璃边框固定，翻页高亮跟手，标签栏按可用宽度�
   await expect(tab(types[0].name)).toHaveAttribute('aria-pressed', 'true');
   await expect(lens).toBeInViewport({ ratio: 1 });
   await expect.poll(async () => (await lens.boundingBox()).x).toBeCloseTo(next.x + spacing.detail, 0);
+  await expect(page.getByRole('button', { name: '清除筛选' })).toBeVisible();
+  await expectSelectionOnly();
+  const selectedItem = page.locator('.wardrobe-page-active .item-title');
+  await expect(selectedItem).toHaveText([types[0].name]);
+  await expect(selectedItem).toBeInViewport({ ratio: 1 });
+  await waitForMotion(page);
+  await page.screenshot({ path: info.outputPath('filtered.png') });
 
   await page.setViewportSize({ width: 1024, height: 844 });
   await expect(tab('全部')).toBeInViewport({ ratio: 1 });
   await expect(tab(types.at(-1).name)).toBeInViewport({ ratio: 1 });
-  expect(await border()).toEqual(rim);
-  expect((await stableBox(glass)).height).toBe(frame.height);
+  await expectSelectionOnly();
+  expect((await stableBox(lens)).height).toBe(start.height);
+  expect((await stableBox(tab('全部'))).height).toBe(frame.height);
   await dragTabs();
   await expect(tab(types[1].name)).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.wardrobe-page-active .item-title')).toHaveText([types[1].name]);

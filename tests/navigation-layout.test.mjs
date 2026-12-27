@@ -50,30 +50,29 @@ test('不同状态栏与胶囊尺寸下，导航避让系统区域且保留触�
     assert.ok(width - profile.rightInset <= capsule.left - spacing.inline, '扫码按钮与胶囊留出间距');
   }
 });
-test('衣橱导航仅在隐藏标题能让操作同排时省略标题', () => {
-  const options = {
-    back: true, hideTitleOnOverflow: true, contentMinWidth: spacing.controlMin,
-    actionsMinWidth: 4 * spacing.controlMin + 2 * spacing.inline,
-  };
-  function measure(width, props = options) {
+test('衣物和搭配的无标题导航优先同排，显示清除筛选时仍避让微信胶囊', () => {
+  function measure(width, count, title = '') {
     const capsule = { top: 51, height: 32, width: 96, left: width - 105, right: width - 9 };
-    return navigationContentLayout({ windowWidth: width, statusBarHeight: 45 }, capsule, spacing, props);
+    return navigationContentLayout({ windowWidth: width, statusBarHeight: 45 }, capsule, spacing, {
+      back: true, title, contentMinWidth: title ? spacing.controlMin : 0, actionsMinWidth: count * spacing.controlMin,
+    });
   }
-  for (const width of [375, 400]) {
-    const layout = measure(width);
-    assert.equal(layout.hideTitle, true);
+  for (const [width, count] of [[375, 4], [390, 5], [400, 4], [400, 5], [430, 5], [768, 5]]) {
+    const layout = measure(width, count);
+    assert.equal(layout.actionsOnly, true);
     assert.equal(layout.wrapActions, false);
     assert.equal(layout.headerHeight, layout.navigationHeight);
-    assert.ok(layout.availableWidth >= spacing.inline + options.actionsMinWidth);
+    assert.ok(layout.availableWidth >= count * spacing.controlMin);
+    assert.equal(layout.leftInset + spacing.controlMin + layout.availableWidth, width - 105 - spacing.inline);
   }
-  const wide = measure(430);
-  assert.equal(wide.hideTitle, false);
-  assert.equal(wide.wrapActions, false);
-  for (const layout of [measure(320), measure(400, { ...options, hideTitleOnOverflow: false })]) {
-    assert.equal(layout.hideTitle, false);
+  for (const layout of [measure(320, 4), measure(375, 5)]) {
+    assert.equal(layout.actionsOnly, true);
     assert.equal(layout.wrapActions, true);
     assert.equal(layout.headerHeight, layout.navigationHeight + layout.actionsHeight);
   }
+  const titled = measure(400, 5, '其他页面');
+  assert.equal(titled.actionsOnly, false);
+  assert.equal(titled.wrapActions, true);
 });
 
 test('胶囊尺寸尚不可用时保留避让；窗口变化后采用新位置', () => {

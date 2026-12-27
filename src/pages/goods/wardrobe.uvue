@@ -398,8 +398,8 @@ async function edit(row = null) {
 <template>
   <MobilePage paged>
     <template #header>
-      <PageSearch v-model="searchText" v-model:open="searchOpen" title="衣橱" hide-title-on-overflow :label="outfits?'搜索搭配、场景或衣物':'搜索衣物'" back
-        :content-min-width="spacing.controlMin" :actions-min-width="spacing.controlMin * (canClear ? 4 : 3) + spacing.inline * 2" @layout="measureView" @back="uni.navigateBack()">
+      <PageSearch v-model="searchText" v-model:open="searchOpen" title="" :label="outfits?'搜索搭配、场景或衣物':'搜索衣物'" back
+        :actions-min-width="spacing.controlMin * (canClear ? 4 : 3)" @layout="measureView" @back="uni.navigateBack()">
         <template #actions>
           <view class="wardrobe-switch" :style="{backgroundColor:soft}">
             <button v-for="(label,index) in ['衣物','搭配']" :key="label" hover-class="none" role="button"
@@ -430,7 +430,7 @@ async function edit(row = null) {
           </view>
         </view>
       </view>
-      <PagerTabs compact label="衣物类型筛选" id-prefix="wardrobe-type" item-class="wardrobe-type-tab" :items="typeTabs"
+      <PagerTabs frameless label="衣物类型筛选" id-prefix="wardrobe-type" item-class="wardrobe-type-tab" :items="typeTabs"
         :current="activePage" :motion="typeMotion" :disabled="pagingDisabled" @change="pageChanged" />
       <CategoryPager ref="pager" :key="filterKey" class="wardrobe-pager" windowed track-progress track-swipe-end
         @gridscroll="grid.scroll" @settled="grid.settled" @viewport="grid.resize" :disabled="pagingDisabled"
@@ -533,9 +533,9 @@ async function edit(row = null) {
 @use '../../styles/spacing-tokens' as *;
 @use './outfit' as outfit;
 
-.wardrobe-switch { @include outfit.line; border-radius:12px; height:$space-compactRowMin + $space-detail; }
-.wardrobe-switch-btn { @include outfit.press { width:$space-controlMin + $space-inline; } }
-.switch-face { height:$space-compactRowMin; width:$space-controlMin + $space-inline - $space-detail; align-items:center; justify-content:center; border-radius:10px; }
+.wardrobe-switch { @include outfit.line; flex-shrink:1; min-width:2 * $space-controlMin; border-radius:12px; height:$space-compactRowMin + $space-detail; }
+.wardrobe-switch-btn { @include outfit.press { width:$space-controlMin + $space-inline; flex-shrink:1; padding:0 $space-micro; } }
+.switch-face { height:$space-compactRowMin; flex:1; align-items:center; justify-content:center; border-radius:10px; }
 .switch-label { @include outfit.label; }
 
 /* #ifdef WEB */

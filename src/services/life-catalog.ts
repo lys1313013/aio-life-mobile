@@ -155,6 +155,8 @@ export function nativeMenuTitle(url, menus) {
   const [page, query = ''] = url.split('?');
   // 六种分类共用授权菜单，标题由当前字典类型决定。
   if (page === '/pages/records/categories') return '';
+  // 衣物和搭配共用无标题导航，菜单刷新也不回填浏览器标题。
+  if (page === '/pages/goods/wardrobe') return '';
   for (const menu of menus) {
     // 底栏四个固定入口不随业务菜单改名。
     const destination = nativePages[menu?.path];

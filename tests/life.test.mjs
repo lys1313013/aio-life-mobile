@@ -26,6 +26,7 @@ test('导航标题按菜单入口及页面模式解析，附加查询不改变�
     item('3', '/time/my-categories', '个人分类'), item('4', '/time/category-admin', '公共分类'),
     item('5', '/system/menu', '菜单配置'), item('6', '/record/exercise', '运动'),
     item('7', '/profile', '个人中心'), item('8', '/my-hub/device', '   '),
+    item('9', '/wardrobe', '衣橱'),
   ];
   const title = url => nativeMenuTitle(url, menus);
   assert.equal(title('/pages/records/library?title=xxx&kind=read'), '我的书架');
@@ -35,7 +36,8 @@ test('导航标题按菜单入口及页面模式解析，附加查询不改变�
   assert.equal(title('/pages/admin/index?kind=menus'), '菜单配置');
   assert.equal(title('/pages/records/exercise'), '运动');
   for (const url of ['/pages/records/library', '/pages/admin/index?kind=users', '/pages/records/read-edit?id=2',
-    '/pages/records/ranking?kind=read', '/pages/profile/index', '/pages/goods/devices']) assert.equal(title(url), '');
+    '/pages/records/ranking?kind=read', '/pages/profile/index', '/pages/goods/devices',
+    '/pages/goods/wardrobe', '/pages/goods/wardrobe-edit?id=2', '/pages/goods/wardrobe-outfit']) assert.equal(title(url), '');
 });
 
 test('分类详情沿用原菜单和上级锁，导航标题由类型决定', () => {

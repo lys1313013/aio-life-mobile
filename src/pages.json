@@ -624,7 +624,7 @@
             // #ifdef MP-WEIXIN
             "disableScroll": true,
             // #endif
-            "navigationBarTitleText": "衣橱"
+            "navigationBarTitleText": ""
           }
         }
       ]

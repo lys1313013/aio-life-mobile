@@ -10,7 +10,7 @@ const props = withDefaults(defineProps<{
   items: any[]; current?: number; multiple?: boolean; label?: string; variant?: 'underline' | 'solid' | 'soft' | 'glass' | 'sidebar';
   idPrefix: string; itemClass?: string; labelClass?: string; countClass?: string;
   loading?: boolean; disabled?: boolean; tabRole?: boolean; scrollable?: boolean; equalWidth?: boolean; progress?: number | null;
-  centerActive?: boolean; trackText?: boolean; neutral?: boolean; compact?: boolean; noGap?: boolean;
+  centerActive?: boolean; trackText?: boolean; neutral?: boolean; frameless?: boolean; noGap?: boolean;
 }>(), { current: -1, label: '分类', variant: 'soft', itemClass: '', labelClass: '', countClass: '', loading: false, disabled: false, tabRole: false, scrollable: true });
 const emit = defineEmits(['change', 'fit']);
 const instance = getCurrentInstance();
@@ -221,7 +221,7 @@ onUnmounted(() => { disposed = true; });
   <HorizontalScroll v-else class="category-tabs" :class="{ 'category-tabs-shadow': glass, 'category-tabs-fixed': fixedGlass }">
     <template #anchored>
       <!-- 长分类栏的玻璃底和投影固定在可视区域，只有文字和选中片随内容滚动。 -->
-      <view v-if="fixedGlass" class="category-glass-frame" :class="[glassTint, { 'category-glass-compact': compact }]" aria-hidden="true" />
+      <view v-if="fixedGlass && !frameless" class="category-glass-frame" :class="glassTint" aria-hidden="true" />
       <scroll-view class="horizontal-native" :class="{ 'category-tabs-clip': fixedGlass }" enhanced :show-scrollbar="false" :scroll-y="false" :direction="scrollable ? 'horizontal' : 'none'" :scroll-x="scrollable"
         :scroll-into-view="scrollAnchor" :scroll-with-animation="true" @touchstart="releaseAnchor" @mousedown="releaseAnchor" @wheel="releaseAnchor">
         <view class="category-tabs-track" :class="{ 'category-tabs-glass': glass, 'category-track-flush': fixedGlass, 'category-tabs-fill': equalWidth }" :role="tabRole ? 'tablist' : 'group'" :aria-label="label">
@@ -236,9 +236,9 @@ onUnmounted(() => { disposed = true; });
             <text v-if="item.count != null" class="category-tab-count" :class="[countClass, textState(index), { 'category-glass-count': glass, 'category-glass-sizer': textClips.length > 0 }]"
               :style="countStyle(item.count)">{{ loading ? '—' : item.count }}</text>
           </button>
-          <view v-if="glass && !multiSelect" class="category-glass-surface" aria-hidden="true"
-            :class="[fixedGlass ? 'category-surface-flush' : separateGlass ? '' : glassTint, { 'category-glass-compact': compact }]">
-            <view v-if="separateGlass && !fixedGlass" class="category-glass-background" :class="glassTint" />
+          <view v-if="glass && !multiSelect" aria-hidden="true"
+            :class="[frameless ? 'category-glass-overlay' : 'category-glass-surface', fixedGlass ? 'category-surface-flush' : frameless || separateGlass ? '' : glassTint]">
+            <view v-if="separateGlass && !fixedGlass && !frameless" class="category-glass-background" :class="glassTint" />
             <view v-if="indicator" class="category-glass-lens" :class="{ 'category-glass-lens-dark': isDark, 'category-indicator-tracking': progress != null }" :style="indicator" />
             <view v-for="(clip, part) in textClips" :key="part" class="category-glass-clip"
               :class="{ 'category-indicator-tracking': progress != null }" :style="clip.frame">
@@ -332,19 +332,22 @@ onUnmounted(() => { disposed = true; });
 .category-tabs-fill { width: 100%; box-sizing: border-box; }
 .category-tab-equal { flex: 1; }
 .category-tab-glass { position: relative; z-index: 1; border-radius: $space-controlMin; }
-.category-glass-frame, .category-glass-surface {
+.category-glass-frame, .category-glass-surface, .category-glass-overlay {
   position: absolute;
   left: $space-inline;
   right: $space-inline;
   top: 50%;
+  pointer-events: none;
+}
+.category-glass-frame, .category-glass-surface {
   margin-top: -($space-compactRowMin * .5 + $space-detail);
   height: $space-compactRowMin + 2 * $space-detail;
   border-radius: $space-controlMin;
   overflow: hidden;
-  pointer-events: none;
 }
-// 紧凑模式只收窄玻璃底和选中片，按钮仍保留完整触控高度。
-.category-glass-compact {
+// 无底板时只定位选中片和跟随文字，给选中片的投影留出空间。
+.category-glass-overlay {
+  overflow: visible;
   height: $space-compactRowMin + $space-detail;
   margin-top: -($space-compactRowMin + $space-detail) * .5;
 }

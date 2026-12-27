@@ -67,12 +67,13 @@ export function navigationContentLayout(windowInfo, capsule, spacing, options) {
   const outer = Math.max(0, (windowWidth - contentMaxWidth) / 2);
   const leftInset = spacing.page + Math.max(outer, windowInfo.safeAreaInsets?.left || 0);
   const rightInset = Math.max(layout.rightInset, spacing.page + Math.max(outer, windowInfo.safeAreaInsets?.right || 0));
-  const availableWidth = windowWidth - leftInset - rightInset - (options.back ? spacing.controlMin + spacing.detail : 0);
-  const actionsWidth = spacing.inline + options.actionsMinWidth;
-  const crowded = options.actionsMinWidth > 0 && availableWidth < options.contentMinWidth + actionsWidth;
-  const hideTitle = crowded && !!options.hideTitleOnOverflow && availableWidth >= actionsWidth;
-  const wrapActions = crowded && !hideTitle;
+  // 无标题且没有其他正文时，返回按钮与操作组之间不预留标题两侧的间距。
+  const actionsOnly = options.title === '' && !options.contentMinWidth && options.actionsMinWidth > 0;
+  const backWidth = options.back ? spacing.controlMin + (actionsOnly ? 0 : spacing.detail) : 0;
+  const availableWidth = windowWidth - leftInset - rightInset - backWidth;
+  const actionsWidth = (actionsOnly ? 0 : spacing.inline) + options.actionsMinWidth;
+  const wrapActions = options.actionsMinWidth > 0 && availableWidth < (options.contentMinWidth ?? 0) + actionsWidth;
   const actionsHeight = spacing.controlMin + (options.compactActions ? 0 : spacing.detail);
-  return { ...layout, leftInset, rightInset, availableWidth, hideTitle, wrapActions, actionsHeight,
+  return { ...layout, leftInset, rightInset, availableWidth, actionsOnly, wrapActions, actionsHeight,
     headerHeight: layout.navigationHeight + (wrapActions ? actionsHeight : 0) };
 }

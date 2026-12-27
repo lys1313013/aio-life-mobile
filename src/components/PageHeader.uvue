@@ -13,7 +13,6 @@ import { refreshNativeTheme, themeClass, type ThemeAppearance } from '../service
 const props = defineProps({
   title: { type: String, required: true },
   localTitle: { type: Boolean, default: false },
-  hideTitleOnOverflow: { type: Boolean, default: false },
   spacerOnly: { type: Boolean, default: false },
   back: { type: Boolean, default: false },
   contentMaxWidth: { type: Number, default: spacing.contentMax },
@@ -62,7 +61,7 @@ onMounted(() => {
   <view v-if="navigationHeight > 0" class="page-navigation" :style="{ paddingTop: statusBarHeight + 'px' }">
     <view aria-hidden="true" class="navigation-backdrop"
       :class="[{ 'navigation-paper': paper, 'navigation-backdrop-clear': !scrolled }, themeClass('navigation-backdrop', appearance)]" />
-    <view class="navigation-row" :style="{ height: navigationHeight + 'px', paddingLeft: layout.leftInset + 'px', paddingRight: rightInset + 'px' }">
+    <view class="navigation-row" :class="{ 'navigation-row-flush': layout.actionsOnly }" :style="{ height: navigationHeight + 'px', paddingLeft: layout.leftInset + 'px', paddingRight: rightInset + 'px' }">
       <button
         v-if="back"
         role="button"
@@ -74,8 +73,8 @@ onMounted(() => {
         <AppIcon navigation name="lucide:chevron-left" :appearance="appearance" />
       </button>
       <view class="navigation-content">
-        <slot><text v-if="title && !layout.hideTitle" class="navigation-title" :class="themeClass('navigation-title', appearance)">{{ displayTitle }}</text></slot>
-        <view v-if="actionsMinWidth > 0 && !wrapActions" class="navigation-actions"><slot name="actions" :wrapped="false" /></view>
+        <slot><text v-if="title" class="navigation-title" :class="themeClass('navigation-title', appearance)">{{ displayTitle }}</text></slot>
+        <view v-if="actionsMinWidth > 0 && !wrapActions" class="navigation-actions" :class="{ 'navigation-actions-only': layout.actionsOnly }"><slot name="actions" :wrapped="false" /></view>
       </view>
       <LoadingIndicator v-if="secondaryLock.checking" compact label="正在加载" />
     </view>
@@ -178,6 +177,7 @@ onMounted(() => {
   box-sizing: border-box;
   gap: $space-detail;
 }
+.navigation-row-flush { gap: 0; }
 .navigation-content {
   display: flex;
   flex: 1;
@@ -191,6 +191,10 @@ onMounted(() => {
   flex-direction: row;
   margin-left: auto;
   padding-left: $space-inline;
+}
+.navigation-actions-only {
+  max-width: 100%;
+  padding-left: 0;
 }
 .navigation-actions-row {
   box-sizing: border-box;
