@@ -1,3 +1,4 @@
+const { expectAnnouncementOnly } = require('./support/loading');
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
 const { waitForMotion } = require('./support/motion');
@@ -168,6 +169,26 @@ test('名片可改变关系层数、编辑和返回，退出选中恢复一度',
   await expect(button(page, '1 度关系')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('图谱绘制失败时轻触重试只重绘，不选中下方人物', async ({ page, apiMock }) => {
+  await page.addInitScript(() => {
+    const draw = CanvasRenderingContext2D.prototype.fillRect;
+    CanvasRenderingContext2D.prototype.fillRect = function (...args) {
+      if (this.canvas.closest('.preview-stage')) throw Error('模拟图谱绘制失败');
+      return draw.apply(this, args);
+    };
+    window.restoreGraphDrawing = () => { CanvasRenderingContext2D.prototype.fillRect = draw; };
+  });
+  const stage = await enter(page, apiMock, 'paper', ok(graph(1)));
+  await expect(page.getByText('图谱绘制失败', { exact: true })).toBeVisible();
+  await page.evaluate(() => window.restoreGraphDrawing());
+  await button(page, '重试').tap();
+  const node = button(stage, person.name);
+  await expect(node).toHaveAttribute('aria-pressed', 'false');
+  await expect(button(page, '取消选中')).toHaveCount(0);
+  await node.tap();
+  await expect(node).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('图谱加载失败可原地重试，空图保留新增入口', async ({ page, apiMock }) => {
   let requests = 0, release;
   const pending = new Promise(resolve => { release = resolve; });
@@ -218,7 +239,7 @@ test('名片保存后保留画布，刷新失败可重试并更新选中姓名',
     const next = '模拟新姓名';
     await editor.getByRole('textbox', { name: '姓名', exact: true }).fill(next);
     await button(editor, '保存').click();
-    await expect(page.getByRole('status', { name: '正在更新内容', exact: true })).toBeVisible();
+    await expectAnnouncementOnly(page.getByRole('status', { name: '正在更新内容', exact: true }));
     expect(saved).toBe(next);
     await expect(first).toHaveAttribute('aria-pressed', 'true');
     expect(await stableBox(first)).toEqual(initial);

@@ -220,19 +220,22 @@ function click(event: any, id = '') {
 </script>
 
 <template>
-  <view class="preview-stage" role="group" :aria-label="design.name + '关系图，' + network.nodes.length + ' 人'"
-    @touchstart.stop="touchStart" @touchmove.stop.prevent="touchMove" @touchend.stop="touchEnd" @touchcancel.stop="cancelDrag"
-    @wheel.prevent="wheel" @mousedown="mouseDown" @mousemove="mouseMove" @mouseup="mouseUp" @mouseleave="mouseUp"
-    @click="click($event)">
-    <canvas v-if="visible" type="2d" :id="canvasId" :canvas-id="canvasId" class="preview-canvas" aria-hidden="true" />
-    <template v-if="ready && !error">
-      <button v-for="node in targets" :key="node.renderKey" role="button" class="preview-hit" hover-class="none" tabindex="0"
-        :aria-label="node.name || '未命名'" :aria-pressed="node.id === selected"
-        :aria-description="node.degree + ' 位联系人'"
-        :style="{ left: node.x - spacing.controlMin / 2 + 'px', top: node.y - spacing.controlMin / 2 + 'px' }"
-        @keydown.enter.prevent="activate(node.id)" @keydown.space.prevent="activate(node.id)" @click.stop="click($event, node.id)" />
-    </template>
-    <view v-if="error" class="canvas-error" @touchstart.stop @touchend.stop @click.stop>
+  <view class="preview-frame" role="group" :aria-label="design.name + '关系图，' + network.nodes.length + ' 人'">
+    <view class="preview-stage"
+      @touchstart.stop="touchStart" @touchmove.stop.prevent="touchMove" @touchend.stop="touchEnd" @touchcancel.stop="cancelDrag"
+      @wheel.prevent="wheel" @mousedown="mouseDown" @mousemove="mouseMove" @mouseup="mouseUp" @mouseleave="mouseUp"
+      @click="click($event)">
+      <canvas v-if="visible" type="2d" :id="canvasId" :canvas-id="canvasId" class="preview-canvas" aria-hidden="true" />
+      <template v-if="ready && !error">
+        <button v-for="node in targets" :key="node.renderKey" role="button" class="preview-hit" hover-class="none" tabindex="0"
+          :aria-label="node.name || '未命名'" :aria-pressed="node.id === selected"
+          :aria-description="node.degree + ' 位联系人'"
+          :style="{ left: node.x - spacing.controlMin / 2 + 'px', top: node.y - spacing.controlMin / 2 + 'px' }"
+          @keydown.enter.prevent="activate(node.id)" @keydown.space.prevent="activate(node.id)" @click.stop="click($event, node.id)" />
+      </template>
+    </view>
+    <!-- 重试层与画布手势并列，避免微信吞掉 tap 或误选按钮下方的人物。 -->
+    <view v-if="error" class="canvas-error" @click.stop>
       <text class="canvas-message" :style="{color: design.ink}">图谱绘制失败</text>
       <MobileButton label="重试" variant="quiet" @click="measure" />
     </view>
@@ -243,14 +246,14 @@ function click(event: any, id = '') {
 @use '../../../styles/spacing-tokens' as *;
 @use '../../../styles/typography' as *;
 @use '../../../styles/platform' as *;
-.preview-stage { flex: 1; position: relative; min-height: 0; overflow: hidden; }
+.preview-frame, .preview-stage { flex: 1; position: relative; min-height: 0; overflow: hidden; }
 .preview-canvas { position: absolute; width: 100%; height: 100%; top: 0; left: 0; pointer-events: none; }
 .preview-hit {
   position: absolute; width: $space-controlMin; height: $space-controlMin; min-height: $space-controlMin;
   padding: 0; margin: 0; border: 0; border-radius: 50%;
   @include button-background(transparent); @include borderless-button;
 }
-.canvas-error { flex: 1; gap: $space-inline; align-items: center; justify-content: center; }
+.canvas-error { position: absolute; top: 0; bottom: 0; left: 0; right: 0; gap: $space-inline; align-items: center; justify-content: center; }
 .canvas-message { @include type-style('body'); }
 /* #ifdef WEB */
 .preview-stage { touch-action: none; user-select: none; cursor: grab; overflow: clip; }

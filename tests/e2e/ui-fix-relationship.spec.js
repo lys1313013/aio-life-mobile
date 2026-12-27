@@ -1,3 +1,4 @@
+const { expectAnnouncementOnly } = require('./support/loading');
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
 const { waitForMotion } = require('./support/motion');
@@ -339,18 +340,16 @@ test('relationship retry and refresh keep the graph canvas and empty state stabl
     await form.getByRole('button', { name: '保存', exact: true }).click();
     await expect(page).toHaveURL(/relationship\/index$/);
     await expect(form).toHaveCount(0);
-    await expect(updating).toBeVisible();
+    await expectAnnouncementOnly(updating);
     await waitForMotion(page);
-    const marker = await stableBox(updating);
-    expect(marker.x + marker.width).toBeLessThan(bounds.x + bounds.width / 2);
-    expect(marker.y + marker.height).toBeLessThan(bounds.y + bounds.height / 2);
+    await expect(page.locator('.loading-spinner')).toHaveCount(0);
     expect(await stableBox(empty)).toEqual(emptyBounds);
     await page.screenshot({ path: 'artifacts/relationship-loading/empty-refresh.png' });
     responses[2].release();
     await expect(retry).toBeVisible();
     expect(await stableBox(empty)).toEqual(emptyBounds);
     await retry.click();
-    await expect(updating).toBeVisible();
+    await expectAnnouncementOnly(updating);
     responses[3].release();
     await expect(page.getByRole('button', { name: person.name, exact: true })).toBeVisible();
     await expect(empty).toHaveCount(0);
