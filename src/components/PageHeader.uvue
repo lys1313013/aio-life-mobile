@@ -15,6 +15,7 @@ const props = defineProps({
   localTitle: { type: Boolean, default: false },
   hideTitleOnOverflow: { type: Boolean, default: false },
   spacerOnly: { type: Boolean, default: false },
+  inHeaderSlot: { type: Boolean, default: false },
   back: { type: Boolean, default: false },
   contentMaxWidth: { type: Number, default: spacing.contentMax },
   contentMinWidth: { type: Number, default: 0 },
@@ -59,7 +60,7 @@ onMounted(() => {
 <template>
   <!-- 保留导航高度，固定定位后不遮住首屏内容。 -->
   <view class="navigation-placeholder" :class="{ 'navigation-placeholder-animated': $slots.extension }" :style="{ height: statusBarHeight + headerHeight + (extensionOpen ? spacing.controlMin + spacing.inline : 0) + 'px' }">
-  <view v-if="navigationHeight > 0" class="page-navigation" :style="{ paddingTop: statusBarHeight + 'px' }">
+  <view v-if="navigationHeight > 0" class="page-navigation" :class="{ 'page-navigation-contained': inHeaderSlot }" :style="{ paddingTop: statusBarHeight + 'px' }">
     <view aria-hidden="true" class="navigation-backdrop"
       :class="[{ 'navigation-paper': paper, 'navigation-backdrop-clear': !scrolled }, themeClass('navigation-backdrop', appearance)]" />
     <view class="navigation-row" :style="{ height: navigationHeight + 'px', paddingLeft: layout.leftInset + 'px', paddingRight: rightInset + 'px' }">
@@ -106,6 +107,10 @@ onMounted(() => {
   z-index: 100;
   overflow: visible;
 }
+/* #ifdef APP-ANDROID */
+// MobilePage 的 header 插槽本身在滚动区外。避免 Vapor 将动态挂载的 fixed 导航移出可见层。
+.page-navigation-contained { position: absolute; }
+/* #endif */
 
 // 只模糊背景，导航内的选择器、弹窗仍以视口为定位参照。
 .navigation-backdrop {

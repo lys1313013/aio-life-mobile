@@ -63,6 +63,8 @@ export function useCardOrder(options: {
         if (version !== revision || blocked() || !sameRows()) return
         rects = result?.[0] || []
         if (rects.length !== ids.length) return
+        // 仅在长按接管时同步起点，普通滚动回写 scroll-top 会打断原生惯性。
+        scrollTop.value = actualScroll
         options.activated?.()
         dragging.value = id; target.value = id
         viewportHeight = uni.getWindowInfo().windowHeight
@@ -89,8 +91,6 @@ export function useCardOrder(options: {
   function scrolled(event) {
     actualScroll = event.detail.scrollTop
     if (!dragging.value && timer && Math.abs(actualScroll - startScroll) > spacing.inline) cancel()
-    // 同步当前值，让第一次边缘滚动也能触发原生 scroll-top 更新。
-    scrollTop.value = actualScroll
     update()
   }
   async function save(move) {
