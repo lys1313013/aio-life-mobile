@@ -29,7 +29,12 @@ const imageStyle = computed(() => ({
 function loaded(event: any) {
   const { width, height } = event.detail;
   if (width > 0 && height > 0) ratio.value = width / height;
-  else failed.value = true;
+  else loadFailed();
+}
+function loadFailed() {
+  ratio.value = 0;
+  failed.value = true;
+  last = null;
 }
 function reset() {
   zoom.value = 100;
@@ -72,12 +77,13 @@ function end(event: any) { last = event.touches?.length ? point(event) : null; }
       <MobileButton v-if="allowOriginal" label="用原图" compact variant="ghost" :disabled="busy || !ratio" @click="emit('original')" />
       <MobileButton label="重置" compact variant="ghost" :disabled="busy || !ratio" @click="reset" />
     </view>
-    <view class="crop-frame" :class="themeClass('crop-frame')" :style="{ width: width + 'px', height: width / aspect + 'px' }"
-      @touchstart.stop="start" @touchmove.stop.prevent="move" @touchend.stop="end" @touchcancel="end"
-      @mousedown.prevent="start" @mousemove="move" @mouseup="end" @mouseleave="end">
+    <view class="crop-frame" :class="themeClass('crop-frame')" :style="{ width: width + 'px', height: width / aspect + 'px' }">
       <image v-if="!failed" :key="attempt" class="crop-image" :src="source" mode="scaleToFill" :style="imageStyle"
-        aria-label="裁剪预览" @load="loaded" @error="failed = true" />
-      <view v-if="ratio" class="crop-grid">
+        aria-label="裁剪预览" @load="loaded" @error="loadFailed" />
+      <!-- 只在预览就绪后接管手势，微信重试按钮需要完整的 tap。 -->
+      <view v-if="ratio" class="crop-grid"
+        @touchstart.stop="start" @touchmove.stop.prevent="move" @touchend.stop="end" @touchcancel="end"
+        @mousedown.prevent="start" @mousemove="move" @mouseup="end" @mouseleave="end">
         <view class="grid-columns" />
         <view class="grid-rows" />
       </view>
@@ -126,7 +132,7 @@ function end(event: any) { last = event.touches?.length ? point(event) : null; }
 }
 .crop-frame-dark { background-color: $theme-page-dark; }
 .crop-image { position: absolute; pointer-events: none; background-color: #ffffff; }
-.crop-grid { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+.crop-grid { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
 .grid-columns, .grid-rows { position: absolute; border: 0 solid rgba(255,255,255,0.55); }
 .grid-columns { left: 33.333%; width: 33.333%; height: 100%; border-left-width: $space-hairline; border-right-width: $space-hairline; }
 .grid-rows { top: 33.333%; height: 33.333%; width: 100%; border-top-width: $space-hairline; border-bottom-width: $space-hairline; }

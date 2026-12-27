@@ -32,6 +32,8 @@ const instance = getCurrentInstance();
 const trigger = useRowMenuAnchor();
 const confirmAnchor = ref<RowMenuAnchor>();
 const items = computed(() => props.actions?.length ? props.actions : [{ key: 'edit', label: props.editLabel || '编辑', icon: 'aio:edit-square' }]);
+// 微信视图层只能接收可序列化的值，不能把删除回调直接用作 wx:if。
+const canRemove = computed(() => typeof props.remove === 'function');
 const pinLabel = computed(() => props.pinned ? '取消固定到首页' : '固定到首页');
 const placement = ref<{ left: number; top: number; width: number; arrow: number | null; above: boolean } | null>(null);
 
@@ -59,7 +61,7 @@ function position(center: number, anchorTop: number, anchorBottom: number, press
   const width = Math.min(spacing.modalActionMin * 2, end - start);
   // 点击三点时尖角对准按钮。长按卡片时从触点旁展开，不显示指向按钮的尖角。
   const left = Math.max(start, Math.min(center - (pressed ? spacing.inline : width / 2), end - width));
-  const rows = items.value.length + (props.remove ? 1 : 0) + (props.pinnable ? 1 : 0);
+  const rows = items.value.length + (canRemove.value ? 1 : 0) + (props.pinnable ? 1 : 0);
   const height = spacing.controlMin * rows + spacing.detail * 2;
   const below = anchorBottom + spacing.detail;
   const above = below + height > windowHeight - inset - (safeAreaInsets?.bottom || 0);
@@ -164,7 +166,7 @@ onHide(() => { if (placement.value) dismiss(); else close(); });
             <AppIcon navigation :name="item.icon" />
             <text class="row-menu-text" :class="themeClass('row-menu-text')">{{ item.label }}</text>
           </button>
-          <button v-if="props.remove" hover-class="none" class="row-menu-item" role="button" tabindex="0" :aria-label="deleteLabel"
+          <button v-if="canRemove" hover-class="none" class="row-menu-item" role="button" tabindex="0" :aria-label="deleteLabel"
             @click="removeFromMenu(confirm)" @keydown.enter.prevent="removeFromMenu(confirm)" @keydown.space.prevent="removeFromMenu(confirm)">
             <AppIcon navigation name="ant-design:delete-outlined" :color="isDark ? '#fb7185' : '#bc2639'" />
             <text class="row-menu-text row-menu-danger" :class="themeClass('row-menu-danger')">{{ deleteLabel }}</text>
