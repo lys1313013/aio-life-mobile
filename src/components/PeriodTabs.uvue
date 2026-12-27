@@ -1,0 +1,84 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import { isDark, themeClass } from '../services/theme.ts';
+import spacing from '../styles/spacing.json';
+
+const props = defineProps<{
+  items: { key: string; label: string; ariaLabel?: string }[];
+  value: string;
+  disabled?: boolean;
+}>();
+const emit = defineEmits(['change']);
+const selected = computed(() => props.items.findIndex(item => item.key === props.value));
+
+function select(event, key: string) {
+  if (props.disabled) return;
+  // #ifdef WEB
+  // 外层翻页器会阻止鼠标按下时的默认聚焦。鼠标接手时移动焦点，不沿用键盘焦点圈。
+  if (event.type === 'click') event.currentTarget?.focus?.({ preventScroll: true, focusVisible: false });
+  // #endif
+  if (key !== props.value) emit('change', key);
+}
+function keydown(event, key: string) {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault?.();
+  select(event, key);
+}
+</script>
+
+<template>
+  <view class="period-tabs" :class="themeClass('period-tabs')" role="group" aria-label="统计周期">
+    <view v-if="selected >= 0" class="segment-lens" :class="themeClass('segment-lens')" aria-hidden="true"
+      :style="{ transform: 'translateX(' + selected * spacing.controlMin + 'px)' }" />
+    <button v-for="item in items" :key="item.key" class="period-tab" hover-class="none" role="button"
+      :aria-label="item.ariaLabel || item.label" :aria-pressed="value === item.key"
+      :aria-disabled="disabled" :disabled="disabled" :tabindex="disabled ? -1 : 0"
+      @click="select($event, item.key)" @keydown="keydown($event, item.key)">
+      <view class="segment-face">
+        <text class="period-label" :class="{ 'period-label-dark': isDark, 'period-active': value === item.key,
+          'period-active-dark': isDark && value === item.key }">{{ item.label }}</text>
+      </view>
+    </button>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../styles/platform' as *;
+@use '../styles/spacing-tokens' as *;
+@use '../styles/typography' as *;
+@use '../styles/theme-tokens' as *;
+@use '../styles/tab-bar' as tab;
+
+@include tab.segments;
+.period-tabs {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  flex-shrink: 0;
+  align-items: center;
+  overflow: visible;
+  @include tab.compact-surface;
+}
+.period-tabs-dark { @include tab.compact-surface(true); }
+.period-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: $space-controlMin;
+  height: $space-controlMin;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: $space-controlMin;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.period-label { @include type-style('body'); color: $theme-tab-label-light; }
+.period-label-dark { color: $theme-tab-label-dark; }
+.period-active { color: $theme-tab-selected-light; }
+.period-active-dark { color: $theme-tab-selected-dark; }
+/* #ifdef WEB */
+.period-tab:focus-visible { outline: $space-micro solid currentColor; outline-offset: -$space-micro; }
+/* #endif */
+</style>

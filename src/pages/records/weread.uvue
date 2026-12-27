@@ -5,6 +5,7 @@ import { usePageRefresh } from '../../services/page-refresh.ts'
 import { appTextColor, useAppLayout } from '../../services/app-layout.ts'
 
 import PagerTabs from '../../components/PagerTabs.uvue';
+import PeriodTabs from '../../components/PeriodTabs.uvue';
 import ListBlock from '../../components/ListBlock.uvue';
 import { fixedPagerItems, useListBlocks } from '../../services/list-blocks.ts';
 import CategoryPager from '../../components/CategoryPager.uvue';
@@ -16,7 +17,6 @@ import MobilePage from '../../components/MobilePage.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import WereadNotebookPicker from './components/WereadNotebookPicker.uvue';
-import WereadOptions from './components/WereadOptions.uvue';
 import FormField from '../../components/FormField.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import PageState from '../../components/PageState.uvue';
@@ -143,7 +143,7 @@ async function openWebBook(book) {
 const { appGridCell } = useAppLayout();
 const modes: Record<string, string> = { 周: 'weekly', 月: 'monthly', 年: 'annually', 累计: 'overall' };
 const periods = Object.keys(modes);
-const periodOptions = periods.map(label => ({ label }));
+const periodOptions = periods.map(label => ({ key: label, label }));
 onLoad(options => {
   mode.value = periods.find(period => modes[period] === options?.mode) || '周';
 });
@@ -584,7 +584,7 @@ function openLink(url) {
             <view class="dashboard-placeholder-tabs ui-section" aria-hidden="true">
               <view v-for="item in tabs" :key="item.label" class="dashboard-placeholder-shape placeholder-tab" :class="themeClass('dashboard-placeholder-shape')" />
             </view>
-            <view class="dashboard-filters ui-section" :class="[themeClass('dashboard-filters'), { 'dashboard-filters-overall': mode === '累计' }]" aria-hidden="true">
+            <view class="dashboard-filters ui-section" aria-hidden="true">
               <view class="period-options placeholder-control">
                 <view class="dashboard-placeholder-shape placeholder-period" :class="themeClass('dashboard-placeholder-shape')" />
               </view>
@@ -629,17 +629,18 @@ function openLink(url) {
             <template #default="{ item: wereadTab }">
             <!-- #endif -->
           <view v-if="wereadTab.label === '阅读看板'" class="weread-dashboard">
-            <view class="dashboard-filters ui-section" :class="[themeClass('dashboard-filters'), { 'dashboard-filters-overall': mode === '累计' }]">
+            <view class="dashboard-filters ui-section">
               <view class="period-options">
-                <WereadOptions label="统计周期" :items="periodOptions" :value="mode" :disabled="statsLoading || syncing" @select="changeMode" />
+                <PeriodTabs :items="periodOptions" :value="mode" :disabled="statsLoading || syncing" @change="changeMode" />
               </view>
               <view v-if="mode !== '累计'" class="dashboard-date" role="group" aria-label="统计范围">
+                <view class="date-glass" :class="themeClass('date-glass')" aria-hidden="true" />
                 <button hover-class="none" class="dashboard-date-arrow" :class="{ 'dashboard-date-arrow-disabled': previousPeriodDisabled }"
                   role="button" :aria-label="'上' + periodStep" :aria-disabled="previousPeriodDisabled"
                   :disabled="previousPeriodDisabled" :tabindex="previousPeriodDisabled ? -1 : 0"
                   @click="changeMode(mode, previousPeriodDate)" @keydown.enter.prevent="changeMode(mode, previousPeriodDate)"
                   @keydown.space.prevent="changeMode(mode, previousPeriodDate)">
-                  <AppIcon name="ant-design:left-outlined" :size="16" />
+                  <AppIcon navigation name="lucide:chevron-left" />
                 </button>
                 <text class="dashboard-date-label" :class="{ 'dashboard-value-dark': isDark }" :max-lines="1"
                   role="status" :aria-label="dateRange.label" aria-live="polite">{{ dateRange.display }}</text>
@@ -648,7 +649,7 @@ function openLink(url) {
                   :disabled="nextPeriodDisabled" :tabindex="nextPeriodDisabled ? -1 : 0"
                   @click="changeMode(mode, nextPeriodDate)" @keydown.enter.prevent="changeMode(mode, nextPeriodDate)"
                   @keydown.space.prevent="changeMode(mode, nextPeriodDate)">
-                  <AppIcon name="ant-design:right-outlined" :size="16" />
+                  <AppIcon navigation name="lucide:chevron-right" />
                 </button>
               </view>
             </view>
@@ -854,6 +855,7 @@ function openLink(url) {
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/theme-tokens' as *;
+@use '../../styles/tab-bar' as tab;
 @use '../../styles/skeleton';
 
 @include type-utilities('body');
@@ -872,33 +874,31 @@ function openLink(url) {
 .dashboard-filters {
   display: flex;
   width: 100%;
-  max-width: 400px;
-  box-sizing: border-box;
+  max-width: $space-controlMin * 8 + $space-inline;
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
-  border: $space-hairline solid #e8ebf1;
-  border-radius: 14px;
-  background-color: $theme-surface-light;
+  justify-content: space-between;
 }
-.dashboard-filters-dark {
-  border-color: #30343c;
-  background-color: $theme-surface-dark;
-}
-.dashboard-filters-overall { max-width: 216px; }
 .period-options {
-  display: flex;
-  min-width: $space-controlMin * 4;
-  flex: 1;
-  flex-direction: row;
+  width: $space-controlMin * 4;
+  height: $space-controlMin;
+  flex-shrink: 0;
+  justify-content: center;
+  margin-right: $space-detail;
 }
 .dashboard-date {
-  min-width: 166px;
+  position: relative;
+  height: $space-controlMin;
+  // 与四个周期按钮等宽，空间不足时先压缩间距，再将日期移到下一行。
+  min-width: $space-controlMin * 4 - $space-inline;
+  max-width: $space-controlMin * 4;
   flex: 1;
   display: flex;
   flex-direction: row;
   align-items: center;
 }
+@include tab.date-backdrop;
 .dashboard-date-arrow {
   display: flex;
   align-items: center;
@@ -909,6 +909,7 @@ function openLink(url) {
   margin: 0;
   padding: 0;
   border: 0;
+  border-radius: $space-controlMin;
   @include button-background(transparent);
   @include borderless-button;
 }

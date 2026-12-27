@@ -175,6 +175,26 @@
   /* #endif */
 }
 
+// 行内日期与分段控件共用短投影，玻璃底板比实际点击区矮。
+@mixin compact-surface($dark: false) {
+  height: $space-compactRowMin;
+  border-radius: $space-controlMin;
+  @include surface($dark, $outer-shadow: 0 $space-hairline $space-tight rgba(0, 0, 0, if($dark, .18, .10)));
+}
+
+// 单独模糊日期底板，避免影响日历弹窗的全屏定位。
+@mixin date-backdrop {
+  .date-glass {
+    position: absolute;
+    top: ($space-controlMin - $space-compactRowMin) * .5;
+    left: 0;
+    right: 0;
+    pointer-events: none;
+    @include compact-surface;
+  }
+  .date-glass-dark { @include compact-surface(true); }
+}
+
 @mixin selection($dark: false) {
   /* #ifdef APP */
   border-radius: $space-controlMin;
@@ -192,5 +212,33 @@
     0 $space-micro $space-inline rgba(0, 0, 0, $shade);
   border-radius: $space-tabBarHeight;
   pointer-events: none;
+  /* #endif */
+}
+
+// 选中片在玻璃底板内移动，文字和图标固定在各自的触控区。
+@mixin segments {
+  .segment-face {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    width: $space-controlMin;
+    height: $space-compactRowMin;
+    border-radius: $space-controlMin;
+  }
+  .segment-lens {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: $space-controlMin;
+    height: $space-compactRowMin;
+    @include motion;
+    @include selection;
+  }
+  .segment-lens-dark { @include selection(true); }
+  /* #ifdef WEB || MP-WEIXIN */
+  @media (prefers-reduced-motion: reduce) {
+    .segment-lens { transition: none; }
+  }
   /* #endif */
 }

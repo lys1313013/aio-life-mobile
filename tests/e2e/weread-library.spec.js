@@ -2,8 +2,9 @@ const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
 const { waitForMotion } = require('./support/motion');
 const { pullDown } = require('./gestures');
-const { controlMin, page: pageInset } = require('../../src/styles/spacing.json');
+const { controlMin, compactRowMin, page: pageInset } = require('../../src/styles/spacing.json');
 const { roles } = require('../../src/styles/typography.json');
+const themes = require('../../src/theme.json');
 
 const ok = data => ({ json: { code: 0, message: null, data } });
 const books = [
@@ -75,6 +76,21 @@ for (const [width, colorScheme] of [[320, 'dark'], [440, 'light']]) {
     await page.setViewportSize({ width, height: 840 });
     await page.emulateMedia({ colorScheme });
     const queries = await openLibrary(page, apiMock);
+    const periods = page.getByRole('group', { name: '统计周期' });
+    const week = button(periods, '周');
+    await expect(week).toHaveAttribute('aria-pressed', 'true');
+    await expect(periods).toHaveCSS('height', compactRowMin + 'px');
+    await expect(periods).toHaveCSS('width', 4 * controlMin + 'px');
+    const lens = periods.locator('.segment-lens');
+    await expect(lens).toBeInViewport({ ratio: 1 });
+    expect(await stableBox(lens)).toEqual(await week.locator('.segment-face').boundingBox());
+    const rgb = hex => 'rgb(' + hex.slice(1).match(/../g).map(pair => parseInt(pair, 16)).join(', ') + ')';
+    await expect(week.getByText('周')).toHaveCSS('color', rgb(themes[colorScheme].tabSelectedColor));
+    await expect(button(periods, '月').getByText('月')).toHaveCSS('color', rgb(themes[colorScheme].tabColor));
+    for (const label of ['周', '月', '年', '累计']) {
+      const box = await button(periods, label).boundingBox();
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(controlMin);
+    }
     const shelfTab = button(page, '我的书架');
     await shelfTab.click();
     const filters = page.getByRole('group', { name: '阅读状态' });

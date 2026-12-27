@@ -156,9 +156,18 @@ test('微信读书左右逐期切换，失败后重试同一周期', async ({ pa
   await expect(nextYear).toBeDisabled();
   expect(requests.at(-1)).toEqual(['annually', baseTime(2026, 1, 1)]);
 
-  await page.getByRole('button', { name: '累计', exact: true }).click();
+  const overall = page.getByRole('button', { name: '累计', exact: true });
+  await overall.click();
   await expect(range).toHaveCount(0);
   expect(requests.at(-1)).toEqual(['overall', '0']);
+
+  const week = page.getByRole('button', { name: '周', exact: true });
+  await week.press('Space');
+  await expect(week).toHaveAttribute('aria-pressed', 'true');
+  await expect(week).toBeFocused();
+  await overall.click();
+  await expect(overall).toHaveAttribute('aria-pressed', 'true');
+  await expect(overall).toBeFocused();
 });
 
 const monthlyReadTimes = Object.fromEntries(Array.from({ length: 25 }, (_, index) => [
@@ -204,6 +213,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await monthButton.click();
     try {
       await expect(chart.getByRole('status', { name: '正在更新阅读统计' })).toBeVisible();
+      await expect(monthButton).toBeDisabled();
+      await expect(page.getByRole('button', { name: '周', exact: true })).toHaveAttribute('aria-pressed', 'true');
       await expect(chart).toContainText('1小时');
       await expect(chart.locator('.weread-stats-label').first()).toHaveText('11/23');
       expect((await chart.boundingBox()).height).toBeCloseTo(initialBox.height, 0);
@@ -212,6 +223,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       releaseMonth();
     }
     await expect(monthButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(monthButton).toBeEnabled();
     await expect(chart).toContainText('2小时');
     await expect(chart.locator('.weread-stats-bar')).toHaveCount(25);
     await expect(chart.locator('.weread-stats-label')).toHaveText(['1', '8', '15', '22', '29']);

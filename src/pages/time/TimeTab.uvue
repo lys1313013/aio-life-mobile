@@ -19,6 +19,7 @@ import { takeRecordChange } from '../../services/time-changes.ts'
 import { nextTick, computed, reactive, ref, shallowRef, getCurrentInstance, onMounted, watch } from 'vue'
 import { useWindowResize } from '../../services/window-resize.ts'
 import PageHeader from '../../components/PageHeader.uvue'
+import PeriodTabs from '../../components/PeriodTabs.uvue'
 import spacing from '../../styles/spacing.json'
 import FloatingActionButton from '../../components/FloatingActionButton.uvue'
 import TimeCategoryFilter from './components/TimeCategoryFilter.uvue'
@@ -123,9 +124,9 @@ function selectView(value: string) {
 }
 const editor = ref<{ recordId: string; initialDate: string } | null>(null)
 const modeOptions = [
-  { key: 'day', label: '日' },
-  { key: 'week', label: '周' },
-  { key: 'month', label: '月' },
+  { key: 'day', label: '日', ariaLabel: '日视图' },
+  { key: 'week', label: '周', ariaLabel: '周视图' },
+  { key: 'month', label: '月', ariaLabel: '月视图' },
 ]
 const loading = ref(false),
   refreshing = ref(false)
@@ -414,17 +415,7 @@ function closeEditor() {
       </template>
       <template #actions="{ wrapped }">
         <view class="toolbar-view-group" :class="{ 'toolbar-view-group-wide': wrapped }">
-          <view class="period-tabs" :class="themeClass('period-tabs')" role="group" aria-label="统计周期">
-            <view class="segment-lens" aria-hidden="true"
-              :class="[themeClass('segment-lens'), { 'segment-second': mode === 'week', 'segment-third': mode === 'month' }]" />
-            <button v-for="item in modeOptions" :key="item.key" role="button" :aria-label="item.label + '视图'"
-              :aria-pressed="mode === item.key" class="period-tab" hover-class="none"
-              @click="selectMode(item.key)">
-              <view class="segment-face">
-                <text :class="buttonLabelClasses(['period-tab', { 'period-active': mode === item.key }, themeClass(['period-tab', { 'period-active': mode === item.key }])])">{{ item.label }}</text>
-              </view>
-            </button>
-          </view>
+          <PeriodTabs :items="modeOptions" :value="mode" @change="selectMode" />
           <view class="view-tools">
             <view class="view-tabs" :class="themeClass('view-tabs')" role="group" aria-label="记录展示方式">
               <view class="segment-lens" aria-hidden="true"
@@ -551,7 +542,6 @@ function closeEditor() {
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/tab-bar' as tab;
 @use '../../styles/text-colors' as *;
-@use '../../styles/theme-tokens' as *;
 @include tab.page-frame;
 @include tab.page-inset;
 @include type-utilities('body');
@@ -579,48 +569,21 @@ function closeEditor() {
 .toolbar-view-group, .view-tools { display: flex; flex-direction: row; flex-wrap: nowrap; flex-shrink: 0; align-items: center; gap: $space-inline; overflow: visible; }
 .toolbar-view-group { min-height: $space-controlMin; }
 .toolbar-view-group-wide { width: 100%; justify-content: space-between; }
-.date-switch, .period-tabs, .view-tabs { display: flex; flex-direction: row; flex-shrink: 0; align-items: center; }
-.date-switch, .period-tabs, .view-tabs, .filter-face { position: relative; }
-// 模糊只施加在底层，避免影响日历弹窗的全屏定位。
-.date-glass {
-  position: absolute;
-  top: ($space-controlMin - $space-compactRowMin) * .5;
-  left: 0;
-  right: 0;
-  pointer-events: none;
-}
-.date-glass, .period-tabs, .view-tabs, .filter-face {
-  height: $space-compactRowMin;
-  border-radius: $space-controlMin;
-  @include tab.surface($outer-shadow: 0 $space-hairline $space-tight rgba(0, 0, 0, .10));
-}
-.date-glass-dark, .period-tabs-dark, .view-tabs-dark, .filter-face-dark {
-  @include tab.surface(true, $outer-shadow: 0 $space-hairline $space-tight rgba(0, 0, 0, .18));
-}
-.date-step, .period-tab, .view-tab, .filter-trigger { display: flex; flex-direction: row; align-items: center; justify-content: center; flex-shrink: 0; box-sizing: border-box; width: $space-controlMin; height: $space-controlMin; margin: 0; padding: 0; border: 0; border-radius: $space-controlMin; background-color: transparent; color: #737985; @include type-style('body'); }
-.segment-face { display: flex; flex-direction: row; align-items: center; justify-content: center; width: $space-controlMin; height: $space-compactRowMin; border-radius: $space-controlMin; }
-// 玻璃选中层只在原有胶囊内平移，按钮仍占完整触控区。
-.segment-lens {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: $space-controlMin;
-  height: $space-compactRowMin;
-  @include tab.motion;
-  @include tab.selection;
-}
-.segment-lens-dark {
-  @include tab.selection(true);
-}
+.date-switch, .view-tabs { display: flex; flex-direction: row; flex-shrink: 0; align-items: center; }
+.date-switch, .view-tabs, .filter-face { position: relative; }
+@include tab.date-backdrop;
+.view-tabs, .filter-face { @include tab.compact-surface; }
+.view-tabs-dark, .filter-face-dark { @include tab.compact-surface(true); }
+.date-step, .view-tab, .filter-trigger { display: flex; flex-direction: row; align-items: center; justify-content: center; flex-shrink: 0; box-sizing: border-box; width: $space-controlMin; height: $space-controlMin; margin: 0; padding: 0; border: 0; border-radius: $space-controlMin; background-color: transparent; color: #737985; @include type-style('body'); }
+@include tab.segments;
 .segment-second { transform: translateX($space-controlMin); }
-.segment-third { transform: translateX(2 * $space-controlMin); }
 .filter-trigger { position: relative; overflow: visible; }
 .filter-dot { position: absolute; top: $space-detail; right: $space-detail; width: 5px; height: 5px; border-radius: 3px; }
 /* #ifdef WEB */
-.date-step, .period-tab, .view-tab, .filter-trigger { transition: background-color 160ms ease, color 160ms ease, opacity 120ms ease; }
-.date-step:focus-visible, .period-tab:focus-visible, .view-tab:focus-visible, .filter-trigger:focus-visible { outline: 2px solid #5b8ff9; outline-offset: -2px; }
+.date-step, .view-tab, .filter-trigger { transition: background-color 160ms ease, color 160ms ease, opacity 120ms ease; }
+.date-step:focus-visible, .view-tab:focus-visible, .filter-trigger:focus-visible { outline: 2px solid #5b8ff9; outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) {
-  .date-step, .period-tab, .view-tab, .filter-trigger, .segment-lens { transition: none; }
+  .date-step, .view-tab, .filter-trigger { transition: none; }
 }
 /* #endif */
 .time-pending-stats { gap: $space-section; }
@@ -651,7 +614,6 @@ function closeEditor() {
 }
 /* #endif */
 .date-step,
-.period-tab,
 .stats-toggle,
 .filter-trigger,
 .view-tab { @include borderless-button; }
@@ -661,8 +623,4 @@ function closeEditor() {
 .app-button-label { @include type-style('body'); color: #27272a; }
 .app-button-label-dark { color: #eeeeef; }
 .text-action-label { @include type-style('body'); color: #5b8ff9; }
-.period-tab-label { color: #737985; @include type-style('body'); }
-.period-active-label { color: $theme-tab-selected-light; }
-.period-tab-dark-label { color: #aeb8c5; }
-.period-active-dark-label { color: $theme-tab-selected-dark; }
 </style>
