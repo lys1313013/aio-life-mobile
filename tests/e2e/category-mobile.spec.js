@@ -132,6 +132,9 @@ test.describe('支出分类触屏操作', () => {
     await waitForMotion(page);
     for (const value of [0, 1]) {
       await swipeCategory(page, '交通出行');
+      const position = await stableBox(preset);
+      expect(position.width).toBeGreaterThanOrEqual(spacing.controlMin);
+      await expect(preset).toBeChecked({ checked: value === 0 });
       await expect(page.getByRole('button', { name: /^(删除|停用)分类/ })).toHaveCount(0);
       await preset.tap();
       await expect(preset).toBeChecked({ checked: value === 1 });

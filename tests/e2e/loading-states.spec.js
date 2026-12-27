@@ -281,7 +281,7 @@ test('all asynchronous business pages expose loading placeholders', async ({ con
     'records/notes': '[role="status"][aria-label="正在加载闪念"]',
     'records/honor': '[role="status"][aria-label="正在加载荣誉"] .honor-skeleton',
     'records/exercise': '[role="status"][aria-label="正在加载运动记录"] .preview-card',
-    'records/categories?dictType=exercise_type': '.category-placeholder',
+    'records/categories?dictType=exercise_type': '[role="status"][aria-label="正在加载分类"] .skeleton-title',
     'records/video': '.video-skeleton-line',
     'records/weread': '[role="status"][aria-label="正在加载微信读书"]',
     'relationship/index': '[role="status"][aria-label="正在加载关系图谱"]',
