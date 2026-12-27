@@ -216,7 +216,7 @@ async function save() {
           <MobileButton v-if="formError" label="放弃并重新读取" variant="ghost" :disabled="saving || loading" @click="load" />
         </template>
         <MobileButton label="取消" pill variant="quiet" :disabled="saving" @click="leave" />
-        <MobileButton prevent-repeat label="保存" pill :loading="saving" :disabled="loading" @click="save" />
+        <MobileButton prevent-repeat label="保存" pill variant="contrast" :loading="saving" :disabled="loading" @click="save" />
       </FormActions>
     </template>
   </RecordEditPage>

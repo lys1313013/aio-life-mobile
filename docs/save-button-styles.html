@@ -1,0 +1,829 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>黑白保存按钮 · AIO Life</title>
+  <style>
+    /* 01 对应 src/components/MobileButton.uvue 的 pill variant="contrast"。
+       可离线打开的样式稿。表单参照 wardrobe-edit、FormActions 和 MobileButton，
+       尺寸与字阶取自 spacing.json 和 typography.json，不加载应用运行时。 */
+    :root {
+      --family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      --caption: 400 12px/18px var(--family);
+      --label: 400 13px/20px var(--family);
+      --body: 400 14px/22px var(--family);
+      --strong: 500 14px/22px var(--family);
+      --title: 500 16px/24px var(--family);
+      --heading: 500 20px/28px var(--family);
+      --page: 12px;
+      --inline: 8px;
+      --field-label: 6px;
+      --control: 44px;
+      --action: 104px;
+      --panel: #fff;
+      --ink: #171717;
+      --secondary: #626262;
+      --subtle: #747474;
+      --rule: #e4e4e4;
+      --track: #e7e7e7;
+      --muted: #f3f3f3;
+      --dot: #dedede;
+      --app: #fff;
+      --app-text: #242428;
+      --app-secondary: #626e82;
+      --app-border: #d8dde4;
+      --app-input: #f2f4f7;
+      --app-accent: #2563eb;
+      --edge: clamp(24px, 4.2vw, 72px);
+      --gutter: clamp(24px, 3.8vw, 64px);
+      --spacing: 12px;
+      --cell: clamp(112px, calc(20vh - 47px), 148px);
+      color-scheme: light;
+    }
+    [data-theme="dark"] {
+      color-scheme: dark;
+      --panel: #141414;
+      --ink: #f6f6f6;
+      --secondary: #bdbdbd;
+      --subtle: #a5a5a5;
+      --rule: #383838;
+      --track: #424242;
+      --muted: #242424;
+      --dot: #3a3a3a;
+      --app: #111215;
+      --app-text: #eeeeef;
+      --app-secondary: #a0a6b1;
+      --app-border: #46484f;
+      --app-input: #272a30;
+      --app-accent: #7aa7ff;
+    }
+    * { box-sizing: border-box; scrollbar-width: none }
+    *::-webkit-scrollbar { display: none }
+    [hidden] { display: none !important }
+    body, h1, h2, h3, p { margin: 0 }
+    body { color: var(--ink); background: var(--panel); font: var(--body); -webkit-font-smoothing: antialiased }
+    button, input { margin: 0; font: inherit; color: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent }
+    button {
+      display: inline-flex; align-items: center; justify-content: center; flex: none;
+      min-width: var(--control); min-height: var(--control); padding: 0;
+      background: none; border: 0; cursor: pointer; user-select: none;
+    }
+    button:disabled { cursor: default }
+    :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px }
+    svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+    .symbol { width: 18px; height: 18px }
+    .row, .bar, .section-head, .tile-label, .samples, .actions, .field-row { display: flex; align-items: center }
+    .bar, .section-head { justify-content: space-between }
+    .frame { margin: auto; width: min(1352px, 100% - 2 * var(--edge)) }
+    header { border-bottom: 1px solid var(--rule) }
+    .bar { min-height: 76px; gap: var(--inline) }
+    .brand { gap: 10px; font: 650 19px/24px var(--family); letter-spacing: -.5px }
+    .mark { width: 32px; height: 32px; stroke: none; fill: currentColor }
+    .slash { margin-inline: 8px; width: 1px; height: 18px; background: var(--rule); transform: rotate(19deg) }
+    h1 { font: var(--title); letter-spacing: 0 }
+    .tools { gap: 20px }
+    .themes { background: var(--muted); border-radius: 28px; height: 38px; padding: 0 2px }
+    .themes button { position: relative; color: var(--secondary) }
+    .themes button[aria-pressed="true"]::before {
+      position: absolute; content: ""; inset: 6px 1px; border-radius: 24px;
+      background: var(--panel); box-shadow: 0 1px 4px #0002;
+    }
+    .themes .symbol { position: relative }
+    .themes button[aria-pressed="true"] { color: var(--ink) }
+    .copy { gap: var(--inline); background: var(--ink); color: var(--panel); border-radius: 24px; padding: 0 20px; font: var(--strong) }
+    .copy svg { width: 17px; height: 17px }
+    .workspace {
+      display: grid; grid-template-columns: minmax(0, 1fr) clamp(390px, 37vw, 504px);
+      gap: var(--gutter); align-items: start; padding-block: 26px 20px;
+    }
+    .section-head { min-height: 44px; margin-bottom: 14px; gap: var(--inline) }
+    h2 { font: var(--heading); font-weight: 600; letter-spacing: -.35px }
+    .count { margin-left: 9px; color: var(--subtle); font: 400 14px/1 var(--mono); letter-spacing: 0 }
+    .small-action { gap: 6px; color: var(--secondary); font: var(--label) }
+    .small-action[aria-pressed="true"], .small-action:hover { color: var(--ink) }
+    .toggle {
+      display: flex; align-items: center; border-radius: 20px; margin-left: 4px;
+      width: 34px; height: 20px; padding: 3px; background: var(--track);
+    }
+    .toggle::after {
+      content: ""; display: block; width: 14px; height: 14px; background: #fff;
+      border-radius: 50%; box-shadow: 0 1px 3px #0002;
+    }
+    [aria-pressed="true"] .toggle { background: var(--ink); justify-content: flex-end }
+    [aria-pressed="true"] .toggle::after { background: var(--panel) }
+    .gallery { display: grid; gap: var(--spacing); grid-template-columns: repeat(4, minmax(0, 1fr)) }
+    .gallery.paired { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+    .tile {
+      flex-direction: column; position: relative; width: 100%; height: var(--cell); gap: clamp(10px, 1.55vh, 16px);
+      border-radius: 14px; border: 1px solid var(--rule); padding: 16px 0 0;
+    }
+    @media (hover: hover) {
+      .tile:hover { border-color: var(--subtle) }
+    }
+    .tile[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink) }
+    .number { font: 400 12px/18px var(--mono); font-variant-numeric: tabular-nums; color: var(--subtle) }
+    .tile .number { position: absolute; left: 12px; top: 9px }
+    .selected {
+      display: none; position: absolute; top: 9px; right: 10px; width: 17px; height: 17px;
+      background: var(--ink); color: var(--panel); border-radius: 50%; align-items: center; justify-content: center;
+    }
+    .selected svg { width: 12px; height: 12px; stroke-width: 2.5 }
+    .tile[aria-pressed="true"] .selected { display: flex }
+    .tile[aria-pressed="true"] .number, .tile[aria-pressed="true"] .tile-label { color: var(--ink); font-weight: 600 }
+    .samples, .actions { gap: var(--inline) }
+    .tile-label { gap: 5px; font: var(--label); color: var(--secondary) }
+    .tile.edited .tile-label::after { content: ""; width: 4px; height: 4px; border-radius: 50%; background: currentColor }
+    .gallery:not(.paired) .cancel { display: none }
+    .inspector { position: sticky; top: 8px; min-width: 0 }
+    .preview-tools { gap: var(--inline) }
+    .preview-tools .expand { justify-content: flex-end; padding-right: 3px; color: var(--secondary) }
+    .preview-tools .expand:hover { color: var(--ink) }
+    .stage {
+      display: grid; place-items: center; padding: clamp(16px, 2vw, 32px);
+      background-color: var(--muted); background-image: radial-gradient(var(--dot) .8px, transparent .9px);
+      background-size: 12px 12px; border-radius: 18px;
+    }
+    .stage .app { border-radius: 16px; box-shadow: 0 2px 3px #00000009, 0 8px 26px #0000000c, 0 0 0 1px #00000005 }
+    .editor { margin-top: 12px }
+    .editor .section-head { margin-bottom: 8px }
+    .choice { display: flex; gap: 10px; align-items: center; font: var(--title); font-weight: 600 }
+    .choice .number { font-size: 14px }
+    .controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 32px }
+    .controls label { display: block; min-width: 0; font: var(--label) }
+    .setting { display: flex; justify-content: space-between; gap: 4px; align-items: center }
+    output { display: flex; align-items: center; gap: 6px; color: var(--secondary); font: 12px/20px var(--mono); white-space: nowrap }
+    .swatch { width: 12px; height: 12px; border-radius: 4px; box-shadow: inset 0 0 0 1px #8885 }
+    input[type="range"] {
+      appearance: none; display: block; width: 100%; height: 32px; cursor: pointer; background: none;
+      --line: linear-gradient(to right, var(--ink) 0 var(--pct), var(--track) var(--pct) 100%);
+    }
+    input[type="range"].tone { --line: linear-gradient(to right, #000, #fff) }
+    input::-webkit-slider-runnable-track { height: 4px; border-radius: 8px; background: var(--line); box-shadow: 0 0 0 1px #8881 }
+    input::-moz-range-track { height: 4px; border-radius: 8px; background: var(--line); box-shadow: 0 0 0 1px #8881 }
+    input::-webkit-slider-thumb {
+      appearance: none; margin-top: -6px; width: 16px; height: 16px; border: 2px solid var(--panel);
+      border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1px #8885, 0 1px 4px #0002;
+    }
+    input::-moz-range-thumb {
+      box-sizing: border-box; width: 16px; height: 16px; border: 2px solid var(--panel);
+      border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1px #8885, 0 1px 4px #0002;
+    }
+    #tune { display: none }
+    .editor .small-action:disabled { color: var(--subtle) }
+    .editor .small-action .symbol { width: 16px; height: 16px }
+
+    /* 只改变保存按钮，取消的底色、四边线和字号保留原样。 */
+    .cancel, .save {
+      flex: none; display: inline-flex; align-items: center; justify-content: center; position: relative;
+      width: var(--action); height: var(--control); border-radius: 24px; font: var(--title); white-space: nowrap;
+    }
+    .cancel {
+      background: #fcfcfc; border: 1px solid; border-color: #ededee #d5d5d7 #ebebec;
+      color: #161619; box-shadow: 0 2px 8px #00000006;
+    }
+    [data-theme="dark"] .cancel { color: #f5f5f7; border-color: #505259 #46484f #3d3f45; background: #292b30 }
+    .save { gap: var(--field-label); border: 0 solid; color: #fff; background: #000 }
+    .save .symbol { width: 18px; height: 18px; stroke-width: 2 }
+    .save .tick { stroke-width: 2.4 }
+    .save .badge {
+      display: grid; place-items: center; width: 20px; height: 20px;
+      color: var(--inverse); background: var(--badge); border-radius: 50%;
+    }
+    .save .badge .symbol { width: 13px; height: 13px; stroke-width: 2.6 }
+    .save .endcap { position: absolute; right: 4px; width: 30px; height: 30px }
+    .save .endcap .symbol { width: 16px; height: 16px }
+    .save .spinner {
+      width: 18px; height: 18px; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
+      border-top-color: currentColor; animation: spin .8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg) } }
+    @media (prefers-reduced-motion: reduce) { .save .spinner { animation: none } }
+    .app {
+      max-width: 440px; min-width: 0; width: 100%; background: var(--app);
+      color: var(--app-text); overflow: hidden; text-align: left; font: var(--body);
+    }
+    .app-header { height: 48px; padding: 2px var(--page); font: var(--title); gap: 4px }
+    .app-header button { color: var(--app-secondary) }
+    .fields, .fields-col { display: grid; gap: var(--page); grid-template-columns: minmax(0, 1fr) }
+    .fields { padding: var(--page) var(--page) 26px; user-select: none }
+    .field-title { display: block; margin-bottom: var(--field-label); font: var(--label) }
+    .field-row { align-items: start; gap: var(--inline) }
+    .field-row > div { min-width: 0; flex: 1 }
+    .field-box {
+      display: flex; align-items: center; height: var(--control); border-radius: var(--page); padding: 0 13px;
+      background: var(--app-input); color: var(--app-secondary); white-space: nowrap;
+    }
+    .field-box.value { color: var(--app-text) }
+    .field-box.memo { height: 120px; align-items: flex-start; padding-block: 13px }
+    .required { color: #ef4444 }
+    .field-row .photo { width: 120px; flex: none; margin-top: 26px; text-align: center; color: var(--app-accent); font: var(--label) }
+    .photo-box { height: 160px; display: grid; place-items: center; background: var(--app-input); border-radius: var(--page) }
+    .photo-box svg { width: 32px; height: 32px; stroke-width: 1.3 }
+    .photo-label { display: block; line-height: 44px }
+    .option {
+      border: 1px solid var(--app-border); font: var(--strong); height: var(--control); display: grid;
+      place-items: center; border-radius: 24px; flex: 1; white-space: nowrap;
+    }
+    .option.on { border-color: var(--ink) }
+    .preferences { justify-content: space-between }
+    .hearts { color: var(--app-secondary); height: var(--control) }
+    .hearts .symbol { width: 24px; height: 24px; margin-inline: 4px; stroke-width: 1.7 }
+    .pin { display: flex; align-items: center; height: var(--control); padding-left: 4px }
+    .pin::before { content: ""; width: 36px; height: 20px; border-radius: 12px; background: #a1a8b5 }
+    .pin::after { content: ""; width: 16px; height: 16px; border-radius: 50%; background: #fff; margin-left: -34px }
+    .actions { padding: var(--page); justify-content: flex-end }
+    .stage .top-only { display: none }
+    dialog { padding: 0; color: var(--ink); border: 0; border-radius: 20px; background: var(--panel) }
+    dialog::backdrop { background: rgb(0 0 0 / 54%) }
+    body:has(dialog[open]) { overflow: hidden }
+    #detail { width: min(440px, 100% - 24px); max-width: none; max-height: none }
+    #detail .app { display: flex; flex-direction: column; max-height: calc(100dvh - 84px) }
+    #detail .app-header, #detail .actions { flex: none }
+    #detail .fields { min-height: 0; overflow: auto; overscroll-behavior: contain }
+    .detail-bar { display: flex; justify-content: space-between; gap: 4px; align-items: center; padding: 6px 8px; border-top: 1px solid var(--rule) }
+    .detail-bar .choice { font: var(--strong); gap: 6px }
+    #export { width: min(420px, 100% - 32px); padding: 20px 24px 24px }
+    #export textarea {
+      width: 100%; border-radius: 12px; background: var(--muted); color: var(--ink); resize: none;
+      font: var(--body); padding: 12px; border: 0;
+    }
+    .toast {
+      position: fixed; left: 50%; bottom: max(32px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+      padding: 10px 18px; border-radius: 22px; color: var(--panel); background: var(--ink);
+      white-space: nowrap; pointer-events: none; box-shadow: 0 4px 22px #0002; z-index: 2;
+    }
+    @media (max-width: 1110px) {
+      :root { --edge: 24px; --gutter: 28px; --spacing: 10px }
+      .workspace { grid-template-columns: minmax(0, 1fr) 37vw }
+      .stage { padding: 16px }
+    }
+    @media (min-width: 961px) and (max-height: 850px) {
+      .bar { min-height: 66px }
+      .workspace { padding-block: 16px 24px }
+      .section-head { margin-bottom: 10px }
+      .stage { padding-block: 20px }
+      .stage .status { display: none }
+    }
+    @media (min-width: 961px) and (max-height: 765px) {
+      :root { --cell: 106px; --spacing: 9px }
+      .stage .memo { height: 84px }
+      .editor { margin-top: 8px }
+      .controls { row-gap: 6px }
+      .tile { padding-top: 14px; gap: 7px }
+      .tile .number, .selected { top: 6px }
+    }
+    @media (max-width: 960px) {
+      :root { --edge: 20px; --cell: 118px; --spacing: 10px }
+      .tile, .editor input, #reset, #pair { scroll-margin-top: 172px }
+      .frame { max-width: 760px }
+      .bar { min-height: 64px }
+      .workspace { display: flex; flex-direction: column; gap: 12px; padding-top: 0 }
+      .inspector { display: contents }
+      .preview, .editor, .catalog { width: 100% }
+      .preview { order: -2; position: sticky; top: 0; z-index: 1; background: var(--panel); padding-block: 4px 12px }
+      .editor { order: -1; margin-top: 0; border-bottom: 1px solid var(--rule); padding-bottom: 8px }
+      .editor .section-head, .section-head { margin-bottom: 4px; min-height: 44px }
+      .stage { padding: 12px }
+      .stage .fields, .editor:not(.open) { display: none }
+      .stage .app { border-radius: 12px }
+      .stage .actions { min-height: 72px }
+      .stage .actions::before { content: attr(data-id); margin-right: auto; font: 13px/18px var(--mono); color: var(--subtle) }
+      h2 { font: var(--title); font-weight: 600 }
+      #tune { display: inline-flex }
+      .controls { gap: 10px 24px }
+      .controls input { height: 44px }
+      .tile { gap: 10px }
+      .controls label { padding-bottom: 2px }
+    }
+    @media (max-width: 580px) {
+      :root { --edge: 14px; --cell: 114px }
+      .brand { gap: 8px }
+      .brand .wordmark, .slash { display: none }
+      .mark { width: 26px; height: 26px }
+      .tools { gap: 10px }
+      .copy { padding-inline: 14px; gap: 6px; font: var(--label) }
+      .gallery { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+      .gallery.paired { grid-template-columns: minmax(0, 1fr) }
+      .tile { border-radius: 12px; padding-top: 18px; gap: 8px }
+      .tile .number { top: 6px; left: 9px; font-size: 11px }
+      .tile-label { font: var(--caption) }
+      .selected { right: 7px; top: 6px; width: 16px; height: 16px }
+      .stage { padding: 10px }
+      .preview-tools { gap: 12px }
+      .small-action { gap: 4px }
+      .preview-tools .expand { margin-left: -8px }
+    }
+    @media (max-width: 392px) {
+      .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+      .tools, .preview-tools { gap: 6px }
+      .preview-tools .expand { margin-left: 0 }
+    }
+    @media (max-width: 360px) {
+      :root { --edge: 10px }
+      .brand .mark, .copy .symbol { display: none }
+      .preview-tools .small-action .symbol { display: none }
+      .controls { column-gap: 14px }
+      .field-row .photo { width: 100px }
+      .photo-box { height: 134px }
+      .stage .actions::before { content: none }
+    }
+  </style>
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="sun" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4.3"/>
+        <path d="M12 1.5v2.3m0 16.4v2.3M1.5 12h2.3m16.4 0h2.3M4.6 4.6l1.6 1.6m11.6 11.6 1.6 1.6M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/>
+      </symbol>
+      <symbol id="moon" viewBox="0 0 24 24"><path d="M21 13.5A9.3 9.3 0 0 1 10.5 3 9.2 9.2 0 1 0 21 13.5Z"/></symbol>
+      <symbol id="duplicate" viewBox="0 0 24 24">
+        <rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15.5 4.5A3 3 0 0 0 13 3H6a3 3 0 0 0-3 3v7a3 3 0 0 0 1.5 2.6"/>
+      </symbol>
+      <symbol id="tick" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5 10-11"/></symbol>
+      <symbol id="compare-icon" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="16" rx="4"/><path d="M12 2v20"/><path stroke="none" fill="currentColor" d="M12 4h5q4 0 4 4v8q0 4-4 4h-5Z"/>
+      </symbol>
+      <symbol id="expand-icon" viewBox="0 0 24 24"><path d="M3 9V4a1 1 0 0 1 1-1h5m6 0h5a1 1 0 0 1 1 1v5m0 6v5a1 1 0 0 1-1 1h-5m-6 0H4a1 1 0 0 1-1-1v-5"/></symbol>
+      <symbol id="reset-icon" viewBox="0 0 24 24"><path d="M3.5 5v5.5H9m-5.5 0a8.6 8.6 0 1 1 2.1 7.3"/></symbol>
+      <symbol id="adjust" viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></symbol>
+      <symbol id="heart" viewBox="0 0 24 24"><path d="M12 21.6c-2.5-1.8-10.7-7.4-10.7-13.3A5.6 5.6 0 0 1 12 6a5.6 5.6 0 0 1 10.7 2.3c0 5.9-8.2 11.5-10.7 13.3Z"/></symbol>
+      <symbol id="camera" viewBox="0 0 24 24"><path opacity=".5" d="M2 11q0-5 5-5l1-2q.5-1 2-1h4q1.5 0 2 1l1 2q5 0 5 5v5q0 5-5 5H7q-5 0-5-5Z"/><circle cx="12" cy="13" r="3"/><path d="M17.5 9.5h1.3"/></symbol>
+      <symbol id="disk" viewBox="0 0 24 24"><path d="M4 3h12l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1ZM7 3v6h9V3M7 21v-8h10v8"/></symbol>
+      <symbol id="archive" viewBox="0 0 24 24"><path d="M4 10v9q0 2 2 2h12q2 0 2-2v-9M2.5 4h19v5h-19zM10 13h4"/></symbol>
+      <symbol id="left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+      <symbol id="right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+    </defs>
+  </svg>
+
+  <header>
+    <div class="frame bar">
+      <div class="brand row">
+        <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+          <circle cx="12" cy="16" r="11"/><circle cx="20" cy="16" r="10" fill="none" stroke="currentColor" stroke-width="2"/>
+          <path d="M16 6.8a10 10 0 0 0 0 18.4 10 10 0 0 0 0-18.4" fill="var(--panel)"/>
+        </svg>
+        <span class="wordmark">AIO Life</span><span class="slash"></span><h1>保存按钮</h1>
+      </div>
+      <div class="row tools">
+        <div class="row themes" role="group" aria-label="主题">
+          <button type="button" hover-class="none" data-mode="light" aria-label="浅色" title="浅色" aria-pressed="true">
+            <svg class="symbol" aria-hidden="true"><use href="#sun"/></svg>
+          </button>
+          <button type="button" hover-class="none" data-mode="dark" aria-label="深色" title="深色" aria-pressed="false">
+            <svg class="symbol" aria-hidden="true"><use href="#moon"/></svg>
+          </button>
+        </div>
+        <button type="button" hover-class="none" id="copy" class="copy" title="复制编号、名称与两种主题的样式参数">
+          <svg class="symbol" aria-hidden="true"><use href="#duplicate"/></svg>复制方案
+        </button>
+      </div>
+    </div>
+  </header>
+  <main class="frame workspace">
+    <section class="catalog" aria-labelledby="gallery-title">
+      <div class="section-head">
+        <h2 id="gallery-title">黑白样式<span class="count" id="count"></span></h2>
+        <button type="button" hover-class="none" class="small-action" id="pair" aria-pressed="false" aria-controls="gallery">
+          显示取消<span class="toggle" aria-hidden="true"></span>
+        </button>
+      </div>
+      <div id="gallery" class="gallery" role="group" aria-label="选择保存按钮样式"></div>
+    </section>
+    <aside class="inspector" aria-label="预览和调整">
+      <section class="preview" aria-labelledby="preview-title">
+        <div class="section-head">
+          <h2 id="preview-title">表单预览</h2>
+          <div class="row preview-tools">
+            <button type="button" hover-class="none" id="compare" class="small-action" aria-pressed="false">
+              <svg class="symbol" aria-hidden="true"><use href="#compare-icon"/></svg><span>对照旧版</span>
+            </button>
+            <button type="button" hover-class="none" class="small-action" id="tune" aria-expanded="false" aria-controls="editor">
+              <svg class="symbol" aria-hidden="true"><use href="#adjust"/></svg><span>微调</span>
+            </button>
+            <button type="button" hover-class="none" class="expand" id="expand" title="查看完整表单" aria-label="查看完整表单" aria-haspopup="dialog">
+              <svg class="symbol" aria-hidden="true"><use href="#expand-icon"/></svg>
+            </button>
+          </div>
+        </div>
+        <div id="stage" class="stage"></div>
+      </section>
+      <section class="editor" id="editor" aria-label="微调当前样式">
+        <div class="section-head">
+          <h3 class="choice" aria-live="polite"><span class="number"></span><span class="name"></span></h3>
+          <button type="button" hover-class="none" id="reset" class="small-action" title="仅恢复这一款的初始参数">
+            <svg class="symbol" aria-hidden="true"><use href="#reset-icon"/></svg>重置
+          </button>
+        </div>
+        <div id="controls" class="controls"></div>
+      </section>
+    </aside>
+  </main>
+
+  <!-- 复用同一份模拟表单。桌面展示原图下半部分，放大后显示完整内容和固定操作区。 -->
+  <template id="form">
+    <div class="app">
+      <div class="app-header top-only row">
+        <button type="button" hover-class="none" class="back" aria-label="关闭完整表单">
+          <svg class="symbol" aria-hidden="true"><use href="#left"/></svg>
+        </button>新增
+      </div>
+      <div class="fields" role="img" aria-label="新增衣物表单示意，输入区域仅供预览">
+        <div class="field-row top-only">
+          <div class="photo">
+            <div class="photo-box"><svg aria-hidden="true"><use href="#camera"/></svg></div>
+            <span class="photo-label">添加照片</span>
+          </div>
+          <div class="fields-col">
+            <div><span class="field-title"><span class="required">* </span>名称</span><div class="field-box"></div></div>
+            <div><span class="field-title">分类</span><div class="field-box value">无</div></div>
+            <div><span class="field-title">品牌</span><div class="field-box"></div></div>
+          </div>
+        </div>
+        <div class="field-row top-only">
+          <div><span class="field-title">颜色</span><div class="field-box">如：米白</div></div>
+          <div><span class="field-title">尺码</span><div class="field-box">如：M、42</div></div>
+        </div>
+        <div class="field-row top-only">
+          <div><span class="field-title">价格</span><div class="field-box">0.00</div></div>
+          <div><span class="field-title">购买日期</span><div class="field-box">请选择日期</div></div>
+        </div>
+        <div class="top-only">
+          <span class="field-title">季节</span>
+          <div class="field-row"><span class="option">春</span><span class="option">夏</span><span class="option">秋</span><span class="option">冬</span></div>
+        </div>
+        <div class="status">
+          <span class="field-title">状态</span>
+          <div class="field-row"><span class="option on">使用中</span><span class="option">吃灰中</span><span class="option">已破损</span><span class="option">已赠出</span></div>
+        </div>
+        <div class="row preferences">
+          <div><span class="field-title">喜爱度</span><div class="row hearts"></div></div>
+          <div><span class="field-title">固定到首页</span><div class="pin"></div></div>
+        </div>
+        <div><span class="field-title">备注</span><div class="field-box memo">穿搭、保养等，选填</div></div>
+      </div>
+      <div class="actions" role="group" aria-label="模拟表单操作">
+        <button type="button" hover-class="none" class="cancel">取消</button>
+        <button type="button" hover-class="none" class="save" aria-label="保存" title="预览保存中的效果"></button>
+      </div>
+    </div>
+  </template>
+  <dialog id="detail" aria-label="新增衣物完整表单预览" autofocus>
+    <div class="detail-bar">
+      <button type="button" hover-class="none" id="prev" aria-label="上一款"><svg class="symbol" aria-hidden="true"><use href="#left"/></svg></button>
+      <div class="choice" aria-live="polite"><span class="number"></span><span class="name"></span></div>
+      <button type="button" hover-class="none" id="next" aria-label="下一款"><svg class="symbol" aria-hidden="true"><use href="#right"/></svg></button>
+    </div>
+  </dialog>
+  <dialog id="export" aria-labelledby="export-title">
+    <div class="section-head">
+      <h2 id="export-title">手动复制方案</h2>
+      <button type="button" hover-class="none" id="dismiss" aria-label="关闭"><svg class="symbol" aria-hidden="true"><use href="#close"/></svg></button>
+    </div>
+    <textarea rows="8" readonly aria-label="当前方案参数"></textarea>
+  </dialog>
+  <div id="message" class="toast" role="status" hidden></div>
+  <script>
+    (() => {
+      'use strict';
+      // 深浅主题分别调色，共用尺寸和字阶。深色底上的浅灰系列需要留出足够明暗差。
+      const presets = [
+        { name: '纯黑胶囊', fill: 0 },
+        { name: '炭黑圆角', fill: 38, radius: 12 },
+        { name: '方角宽字', fill: 16, radius: 4, tracking: 5 },
+        { name: '微光黑', fill: 24, finish: 'gloss' },
+        { name: '细线胶囊', fill: 255, border: 1 },
+        { name: '粗线胶囊', fill: 255, border: 2, weight: 600 },
+        { name: '方圆描边', fill: 255, border: 1, radius: 10, tracking: 2 },
+        { name: '双线轮廓', fill: 255, border: 1, finish: 'double' },
+        { name: '雾灰胶囊', fill: 237, darkFill: 57 },
+        { name: '银灰圆角', fill: 221, darkFill: 76, radius: 12 },
+        { name: '浅灰黑边', fill: 242, darkFill: 42, border: 1, stroke: 68 },
+        { name: '立体键帽', fill: 250, darkFill: 36, border: 1, stroke: 25, radius: 12, finish: 'key' },
+        { name: '黑底对勾', fill: 9, icon: 'tick' },
+        { name: '圆形对勾', fill: 255, border: 1, icon: 'badge' },
+        { name: '分隔对勾', fill: 38, radius: 12, icon: 'split' },
+        { name: '尾部圆标', fill: 235, darkFill: 54, icon: 'endcap' },
+        { name: '磁盘图标', fill: 22, radius: 12, icon: 'disk' },
+        { name: '归档图标', fill: 248, darkFill: 35, border: 1, stroke: 175, icon: 'archive' },
+        { name: '极简对勾', fill: 255, icon: 'tick', weight: 600 },
+        { name: '文字下划线', fill: 255, weight: 600, tracking: 2, finish: 'underline' },
+      ].map(item => ({
+        radius: 22, weight: 500, border: 0, stroke: 16, tracking: 0,
+        darkFill: item.fill === 255 ? 17 : 255 - item.fill, darkStroke: 255 - (item.stroke ?? 16),
+        ...item,
+      }));
+      const settings = [
+        { key: 'fill', darkKey: 'darkFill', label: '底色', min: 0, max: 255 },
+        { key: 'radius', label: '圆角', min: 0, max: 22, unit: ' px' },
+        { key: 'stroke', darkKey: 'darkStroke', label: '边色', min: 0, max: 255 },
+        { key: 'border', label: '描边', min: 0, max: 3, unit: ' px' },
+        { key: 'weight', label: '字重', min: 400, max: 700, step: 100 },
+        { key: 'tracking', label: '字距', min: 0, max: 6, unit: ' px' },
+      ];
+      const get = id => document.getElementById(id);
+      const all = selector => document.querySelectorAll(selector);
+      const icon = id => '<svg aria-hidden="true" class="symbol ' + id + '"><use href="#' + id + '"/></svg>';
+      const number = index => String(index + 1).padStart(2, '0');
+      const hex = level => '#' + level.toString(16).padStart(2, '0').repeat(3);
+      const parameters = settings.flatMap(s => s.darkKey ? [s, { ...s, key: s.darkKey }] : [s]);
+      const edited = index => parameters.some(({ key }) => styles[index][key] !== presets[index][key]);
+      const styles = presets.map(item => ({ ...item }));
+      const storageKey = 'aio-life.save-button-preview.v1';
+      let index = 0, dark = false, paired = false, original = false;
+      let pending = 0, toastTimer = 0;
+
+      // 样式间独立保留调节值。禁用本地存储的浏览器依旧可以在当前页面内使用。
+      try {
+        const saved = JSON.parse(localStorage.getItem(storageKey));
+        if (saved && Number.isInteger(saved.index) && presets[saved.index]) {
+          index = saved.index;
+          dark = saved.dark === true;
+          paired = saved.paired === true;
+          styles.forEach((item, i) => {
+            for (const { key, min, max, step = 1 } of parameters) {
+              const value = saved.changes?.[i]?.[key];
+              if (Number.isInteger(value) && value >= min && value <= max && (value - min) % step === 0) item[key] = value;
+            }
+          });
+        }
+      } catch {}
+      function remember() {
+        const changes = styles.map((item, i) => edited(i) ? item : null);
+        try { localStorage.setItem(storageKey, JSON.stringify({ index, dark, paired, changes })); } catch {}
+      }
+      function palette(item, isDark) {
+        const value = isDark ? item.darkFill : item.fill;
+        const text = value < 118 ? '#ffffff' : (value < 140 || (isDark && value === 255)) ? '#000000' : '#141414';
+        const fill = value === (isDark ? 17 : 255) && !item.border ? 'transparent' : hex(value);
+        return { fill, text, edge: hex(isDark ? item.darkStroke : item.stroke) };
+      }
+      function paint(el, item, showOriginal = false, loading = false) {
+        el.removeAttribute('style');
+        const css = el.style;
+        const { fill, text, edge } = palette(item, dark);
+        if (showOriginal) {
+          css.background = dark ? '#203654' : '#eaf2ff';
+          css.border = '1px solid ' + (dark ? '#3f618c' : '#c5dbff');
+          css.color = dark ? '#a8ccff' : '#1f5ccb';
+        } else {
+          css.backgroundColor = fill;
+          css.color = text;
+          css.border = item.border + 'px solid ' + edge;
+          css.borderRadius = item.radius + 'px';
+          css.fontWeight = item.weight;
+          if (item.finish === 'gloss') {
+            css.backgroundImage = 'linear-gradient(180deg, #ffffff42, transparent 65%, #00000018)';
+            css.boxShadow = 'inset 0 0 0 1px #8883, inset 0 2px 2px #ffffff35';
+          }
+          if (item.finish === 'double' && item.border) {
+            css.boxShadow = 'inset 0 0 0 2px ' + fill + ', inset 0 0 0 3px ' + edge;
+          }
+          if (item.finish === 'key' && item.border) css.boxShadow = 'inset 0 -3px 0 ' + edge;
+        }
+        if (loading) {
+          el.innerHTML = '<span class="spinner" aria-hidden="true"></span>';
+          return;
+        }
+        el.innerHTML = '<span>保存</span>';
+        if (showOriginal) return;
+        const label = el.firstElementChild;
+        label.style.letterSpacing = item.tracking + 'px';
+        label.style.paddingLeft = item.tracking + 'px';
+        if (item.finish === 'underline') {
+          label.style.textDecoration = 'underline 2px';
+          label.style.textUnderlineOffset = '6px';
+        }
+        if (item.icon === 'badge' || item.icon === 'endcap') {
+          const badge = document.createElement('span');
+          badge.className = item.icon === 'endcap' ? 'badge endcap' : 'badge';
+          badge.innerHTML = icon('tick');
+          css.setProperty('--badge', text);
+          css.setProperty('--inverse', text === '#ffffff' ? '#111' : '#fff');
+          if (item.icon === 'endcap') label.style.marginRight = '25px';
+          el.prepend(badge);
+        } else if (item.icon) {
+          el.insertAdjacentHTML('afterbegin', icon(item.icon === 'split' ? 'tick' : item.icon));
+          if (item.icon === 'split') {
+            label.style.borderLeft = '1px solid color-mix(in srgb, currentColor 38%, transparent)';
+            label.style.paddingLeft = 8 + item.tracking + 'px';
+          }
+        }
+      }
+
+      get('count').textContent = presets.length;
+      const tiles = styles.map((item, i) => {
+        const tile = document.createElement('button');
+        tile.type = 'button';
+        tile.setAttribute('hover-class', 'none');
+        tile.className = 'tile';
+        tile.innerHTML =
+          '<span class="number">' + number(i) + '</span><span class="selected">' + icon('tick') + '</span>' +
+          '<span class="samples" aria-hidden="true"><span class="cancel">取消</span><span class="save"></span></span>' +
+          '<span class="tile-label">' + item.name + '</span>';
+        tile.addEventListener('click', () => choose(i));
+        get('gallery').append(tile);
+        return tile;
+      });
+      const controls = settings.map(setting => {
+        const { key, label, min, max, step = 1, darkKey } = setting;
+        const field = document.createElement('label');
+        field.htmlFor = key;
+        field.innerHTML = '<span class="setting">' + label + '<output for="' + key + '"></output></span><input type="range">';
+        const input = field.querySelector('input');
+        const output = field.querySelector('output');
+        Object.assign(input, { id: key, min, max, step });
+        input.setAttribute('aria-label', label);
+        if (darkKey) input.className = 'tone';
+        if (key === 'stroke') input.title = '调整边色时自动启用描边';
+        input.addEventListener('input', () => {
+          styles[index][dark && darkKey ? darkKey : key] = input.valueAsNumber;
+          if (key === 'stroke' && !styles[index].border) styles[index].border = 1;
+          original = false;
+          render();
+        });
+        input.addEventListener('change', remember);
+        get('controls').append(field);
+        return { ...setting, input, output };
+      });
+      const detail = get('detail');
+      for (const parent of [get('stage'), detail]) {
+        const fragment = get('form').content.cloneNode(true);
+        fragment.querySelector('.hearts').innerHTML = icon('heart').repeat(5);
+        fragment.querySelector('.back').addEventListener('click', () => detail.close());
+        fragment.querySelector('.cancel').addEventListener('click', () => {
+          if (detail.open) detail.close();
+          else if (original || pending) { original = false; render(); }
+          else notify('仅预览，不会提交表单');
+        });
+        fragment.querySelector('.save').addEventListener('click', () => {
+          if (pending) return;
+          pending = setTimeout(() => { pending = 0; preview(); }, 1200);
+          preview();
+        });
+        parent.prepend(fragment);
+      }
+
+      function preview() {
+        const item = styles[index];
+        get('compare').setAttribute('aria-pressed', original);
+        get('compare').querySelector('span').textContent = original ? '返回所选' : '对照旧版';
+        for (const actions of all('.actions')) {
+          actions.dataset.id = original ? '旧版' : number(index);
+          const button = actions.querySelector('.save');
+          button.setAttribute('aria-busy', Boolean(pending));
+          button.disabled = Boolean(pending);
+          paint(button, item, original, Boolean(pending));
+        }
+        for (const choice of all('.choice')) {
+          const showBlue = original && detail.contains(choice);
+          choice.querySelector('.number').textContent = showBlue ? '' : number(index);
+          choice.querySelector('.name').textContent = showBlue ? '旧版' : item.name;
+        }
+      }
+      function render(redrawAll = false) {
+        clearTimeout(pending);
+        pending = 0;
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        for (const button of all('[data-mode]')) {
+          button.setAttribute('aria-pressed', button.dataset.mode === document.documentElement.dataset.theme);
+        }
+        get('gallery').classList.toggle('paired', paired);
+        get('pair').setAttribute('aria-pressed', paired);
+        tiles.forEach((tile, i) => {
+          tile.setAttribute('aria-pressed', i === index);
+          if (!redrawAll && i !== index) return;
+          tile.classList.toggle('edited', edited(i));
+          tile.setAttribute('aria-label', number(i) + ' ' + styles[i].name + (edited(i) ? '，已微调' : ''));
+          paint(tile.querySelector('.save'), styles[i]);
+        });
+        get('reset').disabled = !edited(index);
+        for (const { key, darkKey, input, output, min, max, unit } of controls) {
+          const value = styles[index][dark && darkKey ? darkKey : key];
+          const label = darkKey ? hex(value).toUpperCase() : value + (unit || '');
+          if (input.valueAsNumber !== value) input.value = value;
+          input.style.setProperty('--pct', (value - min) * 100 / (max - min) + '%');
+          input.setAttribute('aria-valuetext', label);
+          output.textContent = label;
+          if (darkKey) {
+            const color = document.createElement('span');
+            color.className = 'swatch';
+            color.style.backgroundColor = hex(value);
+            output.prepend(color);
+          }
+        }
+        preview();
+      }
+      function choose(i) {
+        index = (i + styles.length) % styles.length;
+        original = false;
+        render();
+        remember();
+      }
+      for (const button of all('[data-mode]')) {
+        button.addEventListener('click', () => {
+          dark = button.dataset.mode === 'dark';
+          render(true);
+          remember();
+        });
+      }
+      get('pair').addEventListener('click', () => {
+        paired = !paired;
+        render();
+        remember();
+      });
+      get('compare').addEventListener('click', () => {
+        original = !original;
+        render();
+      });
+      get('reset').addEventListener('click', () => {
+        styles[index] = { ...presets[index] };
+        choose(index);
+      });
+      let catalogScroll = 0;
+      get('tune').addEventListener('click', () => {
+        const scrollBeforeToggle = window.scrollY;
+        const open = get('editor').classList.toggle('open');
+        get('tune').setAttribute('aria-expanded', open);
+        get('tune').querySelector('span').textContent = open ? '收起' : '微调';
+        if (open) {
+          catalogScroll = scrollBeforeToggle;
+          window.scrollTo(0, 0);
+        } else if (scrollBeforeToggle === 0) {
+          window.scrollTo(0, catalogScroll);
+        }
+      });
+      get('expand').addEventListener('click', () => {
+        detail.showModal();
+        detail.querySelector('.fields').scrollTop = 0;
+      });
+      get('prev').addEventListener('click', () => choose(index - 1));
+      get('next').addEventListener('click', () => choose(index + 1));
+      document.addEventListener('keydown', event => {
+        if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || get('export').open) return;
+        if (event.target.matches('input, textarea')) return;
+        const focused = tiles.indexOf(event.target.closest('.tile'));
+        const vertical = event.key === 'ArrowUp' || event.key === 'ArrowDown';
+        if (vertical && focused < 0) return;
+        if (!vertical && event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        const columns = vertical ? getComputedStyle(get('gallery')).gridTemplateColumns.split(' ').length : 1;
+        const delta = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -columns : columns;
+        event.preventDefault();
+        choose((focused >= 0 ? focused : index) + delta);
+        if (!detail.open) tiles[index].focus();
+      });
+      for (const modal of all('dialog')) {
+        modal.addEventListener('click', event => {
+          if (event.target !== modal) return;
+          const box = modal.getBoundingClientRect();
+          if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) modal.close();
+        });
+      }
+      function notify(text) {
+        clearTimeout(toastTimer);
+        get('message').textContent = text;
+        get('message').hidden = false;
+        toastTimer = setTimeout(() => { get('message').hidden = true; }, 1800);
+      }
+      function description() {
+        const item = styles[index];
+        function colors(isDark) {
+          const { fill, text, edge } = palette(item, isDark);
+          return [
+            fill === 'transparent' ? '透明底' : '底色 ' + fill,
+            '文字 ' + text,
+            item.border ? '边色 ' + edge : '无描边',
+          ].join('，');
+        }
+        return [
+          'AIO Life 保存按钮 ' + number(index) + ' ' + item.name + (edited(index) ? '（已微调）' : ''),
+          '尺寸 104 × 44 px，圆角 ' + item.radius + ' px，描边 ' + item.border + ' px',
+          '字号 16 px，字重 ' + item.weight + '，字距 ' + item.tracking + ' px',
+          '浅色模式  ' + colors(false),
+          '深色模式  ' + colors(true),
+          '保留左侧「取消」，间隔 8 px，整组靠右。',
+        ].join('\n');
+      }
+      get('copy').addEventListener('click', async () => {
+        const text = description();
+        const name = number(index) + ' ' + styles[index].name;
+        try {
+          await navigator.clipboard.writeText(text);
+          notify('已复制 ' + name);
+        } catch {
+          const area = get('export').querySelector('textarea');
+          area.value = text;
+          get('export').showModal();
+          area.select();
+        }
+      });
+      get('dismiss').addEventListener('click', () => get('export').close());
+      render(true);
+    })();
+  </script>
+</body>
+</html>

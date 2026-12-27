@@ -222,7 +222,7 @@ async function remove(tag: UserTag) {
     <template v-if="draft" #actions>
       <FormActions>
         <MobileButton label="取消" pill variant="quiet" :disabled="saving" @click="draft = null" />
-        <MobileButton prevent-repeat label="保存" pill :loading="saving" @click="save" />
+        <MobileButton prevent-repeat label="保存" pill variant="contrast" :loading="saving" @click="save" />
       </FormActions>
     </template>
   </RecordEditPage>

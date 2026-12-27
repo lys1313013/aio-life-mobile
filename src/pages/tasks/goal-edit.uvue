@@ -290,7 +290,7 @@ async function load() {
           <ConfirmAction v-if="form.id" label="删除目标" :action="() => remove(form)" :trigger-disabled="busy" @success="finish" />
         </template>
         <MobileButton label="取消" pill variant="quiet" :disabled="busy" @click="cancel" />
-        <MobileButton prevent-repeat label="保存" pill :loading="saving" :disabled="recording || previewing || unavailable" @click="save" />
+        <MobileButton prevent-repeat label="保存" pill variant="contrast" :loading="saving" :disabled="recording || previewing || unavailable" @click="save" />
       </FormActions>
     </template>
   </RecordEditPage>

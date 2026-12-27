@@ -294,7 +294,7 @@ async function remove() {
           <ConfirmAction v-if="id" label="删除支出" message="确定删除这笔支出？" :action="remove" :trigger-disabled="busy" />
         </template>
         <MobileButton label="取消" pill variant="quiet" :disabled="busy" @click="cancel" />
-        <MobileButton prevent-repeat label="保存" pill :loading="saving" :disabled="deviceOpen || choosingTags || deleting" @click="save" />
+        <MobileButton prevent-repeat label="保存" pill variant="contrast" :loading="saving" :disabled="deviceOpen || choosingTags || deleting" @click="save" />
       </FormActions>
     </template>
   </RecordEditPage>

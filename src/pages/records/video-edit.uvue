@@ -253,7 +253,7 @@ function play(url) {
         <template #secondary><ConfirmAction v-if="form.id" label="删除视频" :action="() => remove(form)" :trigger-disabled="working" @success="finish" /><MobileButton v-if="canPlay(form.url)" label="播放视频" icon="ant-design:play-circle-outlined" variant="quiet" @click="play(form.url)" /></template>
         <MobileButton label="取消" pill variant="quiet" :disabled="working"
           @click="cancel" />
-        <MobileButton prevent-repeat label="保存" pill :loading="saving" :disabled="parsing || deleting" @click="save" />
+        <MobileButton prevent-repeat label="保存" pill variant="contrast" :loading="saving" :disabled="parsing || deleting" @click="save" />
       </FormActions>
     </template>
   </RecordEditPage>

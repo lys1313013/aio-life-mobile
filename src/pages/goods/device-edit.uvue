@@ -278,7 +278,7 @@ onShow(() => {
           />
         </template>
         <MobileButton label="取消" pill variant="quiet" :disabled="saving || deleting || attachmentBusy" @click="cancel" />
-        <MobileButton prevent-repeat label="保存" pill :loading="saving" :disabled="created || deleting || attachmentBusy || optionsLoading || !!optionsError" @click="save" />
+        <MobileButton prevent-repeat label="保存" pill variant="contrast" :loading="saving" :disabled="created || deleting || attachmentBusy || optionsLoading || !!optionsError" @click="save" />
       </FormActions>
     </template>
   </RecordEditPage>

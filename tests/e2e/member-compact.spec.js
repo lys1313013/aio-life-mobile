@@ -2,6 +2,7 @@ const { selectOption } = require('./support/select-option');
 const { chooseCategory } = require('./support/category-field');
 const { waitForMotion } = require('./support/motion');
 const { expectPageAlignment } = require('./support/geometry');
+const { expectSavePill, expectSaveSpinner } = require('./support/save-pill');
 const { test, expect } = require('./support/test');
 const { setup, id } = require('./qa-records-fixtures');
 const { selectCalendarDate } = require('./calendar');
@@ -9,10 +10,6 @@ const spacing = require('../../src/styles/spacing.json');
 const { roles } = require('../../src/styles/typography.json');
 
 const entries = [{ menuId: 'member', path: '/membership', title: '订阅' }];
-const saveColors = {
-  light: { background: 'rgb(234, 242, 255)', border: 'rgb(197, 219, 255)', text: 'rgb(31, 92, 203)' },
-  dark: { background: 'rgb(32, 54, 84)', border: 'rgb(63, 97, 140)', text: 'rgb(168, 204, 255)' },
-};
 async function checkEditorLayout(editor, theme) {
   const fields = editor.locator('.form-field-input, .provider-trigger');
   await expect(fields).toHaveCount(9);
@@ -27,12 +24,7 @@ async function checkEditorLayout(editor, theme) {
   await expect(secondary).toHaveCSS('border-radius', '24px');
   await expect(cancel.getByText('取消', { exact: true })).toHaveCSS('color', theme === 'dark' ? 'rgb(245, 245, 247)' : 'rgb(22, 22, 25)');
   const surface = save.locator('.mobile-button-pill-surface');
-  await expect(surface).toHaveCSS('background-color', saveColors[theme].background);
-  await expect(surface).toHaveCSS('border-left-width', '1px');
-  await expect(surface).toHaveCSS('border-left-color', saveColors[theme].border);
-  await expect(surface).toHaveCSS('border-radius', '24px');
-  await expect(save.getByText('保存', { exact: true })).toHaveCSS('color', saveColors[theme].text);
-  await expect(save.getByText('保存', { exact: true })).toHaveCSS('text-shadow', 'none');
+  await expectSavePill(save, theme === 'dark');
   for (const button of [cancel, save]) {
     await expect(button.locator('.mobile-button-label')).toHaveCSS('font-size', `${roles.title.size}px`);
     await expect(button).toBeInViewport({ ratio: 1 });
@@ -169,10 +161,7 @@ for (const width of [320, 390, 768, 1440]) {
       }, { times: 1 });
       try {
         await save.click();
-        const spinner = save.locator('.mobile-button-spinner');
-        await expect(spinner).toBeVisible();
-        await expect(spinner).toHaveCSS('border-top-color', saveColors[theme].text);
-        await expect(spinner).toHaveCSS('border-left-color', saveColors[theme].border);
+        await expectSaveSpinner(save, theme === 'dark');
       } finally {
         releaseSave();
       }

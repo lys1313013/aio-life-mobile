@@ -283,7 +283,7 @@ function finish() {
             :action="remove" :trigger-disabled="locked" @success="finish" />
         </template>
         <MobileButton label="取消" pill variant="quiet" :disabled="busy" @click="cancel" />
-        <MobileButton prevent-repeat pill :label="finished ? '完成' : '保存'" :loading="saving"
+        <MobileButton prevent-repeat pill variant="contrast" :label="finished ? '完成' : '保存'" :loading="saving"
           :disabled="deleting || parsing || attachmentBusy || retryingCover" @click="save" />
       </FormActions>
     </template>

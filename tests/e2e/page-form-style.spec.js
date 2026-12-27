@@ -1,9 +1,11 @@
 const { test, expect } = require('./support/test');
 const { waitForMotion } = require('./support/motion');
+const { expectSavePill } = require('./support/save-pill');
 const spacing = require('../../src/styles/spacing.json');
 
 const routes = [
   'tasks/goal-edit', 'tasks/task-edit', 'goods/device-edit', 'goods/wardrobe-edit', 'goods/household-edit', 'finance/card-edit',
+  'finance/expense-edit', 'finance/expense-tags',
   'records/read-edit', 'records/movie-edit', 'records/video-edit', 'records/honor-edit',
   'relationship/person-edit', 'life-footprints/edit', 'body-profile/edit', 'records/activity-edit', 'personality/cbti-edit',
 ];
@@ -29,12 +31,15 @@ for (const route of routes) for (const theme of ['light', 'dark']) {
       'GET /api/wardrobe/categories': ok([]),
       'GET /api/bank-cards/banks': ok([]),
       'GET /api/bank-cards/tags': ok([]),
+      'GET /api/expense/tags': ok([]),
+      'GET /api/expense/tags/summary': ok([]),
       'GET /api/honorCategories': ok([]),
       'GET /api/life-footprints/map/config': ok({ searchEnabled: false, tencent: null }),
       'GET /api/system/regions': ok([]),
       'GET /api/body-profile': ok({}),
     });
     await page.goto('/#/pages/' + route);
+    if (route === 'finance/expense-tags') await page.getByRole('button', { name: '新增标签', exact: true }).click();
     const fields = page.locator('.form-field-input, .device-type, .category-trigger, [aria-label="选择分类"].choice, .bank-input-row, .read-link-row, .date-controls');
     const actions = page.locator('.form-actions-primary');
     const cancel = actions.getByRole('button', { name: '取消', exact: true });
@@ -56,8 +61,7 @@ for (const route of routes) for (const theme of ['light', 'dark']) {
       await expect(save).toHaveCSS('background-color', theme === 'dark' ? 'rgb(49, 91, 156)' : 'rgb(66, 123, 234)');
     } else {
       await expect(cancel.locator('.mobile-button-pill-quiet')).toBeVisible();
-      await expect(save.locator('.mobile-button-pill-primary')).toHaveCSS('background-color', theme === 'dark' ? 'rgb(32, 54, 84)' : 'rgb(234, 242, 255)');
-      await expect(save.locator('.mobile-button-label')).toHaveCSS('color', theme === 'dark' ? 'rgb(168, 204, 255)' : 'rgb(31, 92, 203)');
+      await expectSavePill(save, theme === 'dark');
     }
     for (const width of [390, 768, 1440]) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 960 });
@@ -71,6 +75,18 @@ for (const route of routes) for (const theme of ['light', 'dark']) {
       expect(right.width).toBeGreaterThanOrEqual(plainActions ? spacing.controlMin : spacing.modalActionMin + spacing.overlayBlock);
       expect(right.height).toBeGreaterThanOrEqual(spacing.controlMin);
       await page.screenshot({ path: `artifacts/edit-scope/${route.replace('/', '-')}-${width}-${theme}.png` });
+    }
+    if (route === 'goods/wardrobe-edit') {
+      await page.setViewportSize({ width: 440, height: 956 });
+      const next = theme === 'light' ? 'dark' : 'light';
+      await page.emulateMedia({ colorScheme: next });
+      await expectSavePill(save, next === 'dark');
+      await expect(cancel.locator('.mobile-button-pill-quiet')).toHaveCSS('background-color',
+        next === 'dark' ? 'rgb(41, 43, 48)' : 'rgb(252, 252, 252)');
+      const [left, right] = await Promise.all([cancel.boundingBox(), save.boundingBox()]);
+      expect(right).toMatchObject({ y: left.y, width: spacing.modalActionMin + spacing.overlayBlock, height: spacing.controlMin });
+      expect(right.x - left.x - left.width).toBeCloseTo(spacing.inline, 0);
+      await page.screenshot({ path: `artifacts/edit-scope/goods-wardrobe-edit-440-${next}.png` });
     }
   });
 }

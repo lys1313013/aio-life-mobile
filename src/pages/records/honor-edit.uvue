@@ -173,7 +173,7 @@ async function top(item) {
           variant="quiet"
           :disabled="working"
           @click="cancel" /><MobileButton prevent-repeat
-          label="保存" pill
+          label="保存" pill variant="contrast"
           :loading="saving"
           :disabled="!!busy || attachmentBusy || deleting"
           @click="save" />

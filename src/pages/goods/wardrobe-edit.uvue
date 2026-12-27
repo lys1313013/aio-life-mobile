@@ -453,7 +453,7 @@ function chooseCategory(categoryId: string) {
           <ConfirmAction v-if="form.id" label="删除衣物" :message="'确定删除衣物「' + form.name + '」？'" :action="remove" :trigger-disabled="busy || photoBusy" @success="finish" />
         </template>
         <MobileButton label="取消" pill variant="quiet" :disabled="busy || photoBusy" @click="cancel" />
-        <MobileButton prevent-repeat label="保存" pill :loading="busy" :disabled="saveBlocked" @click="save" />
+        <MobileButton prevent-repeat label="保存" pill variant="contrast" :loading="busy" :disabled="saveBlocked" @click="save" />
       </FormActions>
     </template>
   </RecordEditPage>

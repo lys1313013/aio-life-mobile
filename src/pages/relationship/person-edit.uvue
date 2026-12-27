@@ -240,7 +240,7 @@ async function remove() {
           <ConfirmAction v-if="id" label="删除人物和关联关系" :action="remove" :trigger-disabled="busy" @success="leave(true)" />
         </template>
         <MobileButton label="取消" pill variant="quiet" :disabled="busy" @click="cancel" />
-        <MobileButton prevent-repeat label="保存" pill :loading="busy" @click="save" />
+        <MobileButton prevent-repeat label="保存" pill variant="contrast" :loading="busy" @click="save" />
       </FormActions>
     </template>
   </RecordEditPage>
