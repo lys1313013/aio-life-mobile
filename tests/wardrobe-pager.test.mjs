@@ -83,7 +83,7 @@ test('微信衣橱按分类 ID 对齐滑块、卡片和统计，分类插入及�
       if (categoryId === categories[1].id) await pending
       return api.readWardrobePage(result, number)
     },
-  }, '{ load, pageChanged, wardrobePages, activePage, summary }'))
+  }, '{ load, pageChanged, wardrobePages, activePage }'))
   const props = { get items() { return page.wardrobePages.value }, get current() { return page.activePage.value } }
   const change = scope.run(() => setupPager(props, page.pageChanged))
   const settle = () => new Promise(resolve => setImmediate(resolve))
@@ -92,9 +92,13 @@ test('微信衣橱按分类 ID 对齐滑块、卡片和统计，分类插入及�
     assert.equal(pane.id, categories[i].id)
     assert.deepEqual(props.items.filter(p => p.active), [pane])
     assert.deepEqual(pane.items.map(row => row.categoryId), Array(count).fill(pane.id))
-    assert.deepEqual(page.summary.value.map(metric => metric.value), ['¥ ' + count * (10 + i), String(count)])
+    assert.equal(pane.metricsLoading, false)
+    assert.deepEqual(pane.summary.map(metric => metric.value), ['¥ ' + count * (10 + i), count])
   }
   await page.load()
+  assert.deepEqual(props.items[0].summary.map(metric => metric.value), ['¥ 77', 6])
+  assert.equal(props.items[1].metricsLoading, false)
+  assert.deepEqual(props.items[1].summary.map(metric => metric.value), ['¥ 36', 3])
   const dress = props.items[1].slotName, nightwear = props.items[2].slotName
   // 连衣裙查询返回时，前面增加了冲锋衣。旧位置仍可能出现在滑动回调中。
   rows.unshift({ id: '7', name: '模拟冲锋衣', categoryId: categories[1].id, purchasePrice: 11 })
@@ -105,6 +109,9 @@ test('微信衣橱按分类 ID 对齐滑块、卡片和统计，分类插入及�
   page.pageChanged(1)
   await nextTick()
   assert.equal(queries.at(-1), categories[1].id)
+  assert.equal(props.items[props.current].metricsLoading, true)
+  assert.deepEqual(props.items[props.current].summary.map(metric => metric.value), ['—', '—'])
+  assert.deepEqual(props.items[2].summary.map(metric => metric.value), ['¥ 36', 3])
   for (const [slot, i, count] of [[nightwear, 3, 1], [props.items[4].slotName, 4, 2], [nightwear, 3, 1], [dress, 2, 3]]) {
     change({ detail: { source: 'touch', current: i - 1, currentItemId: slot } })
     await settle()
@@ -129,9 +136,13 @@ test('微信衣橱只渲染相邻分类和可见行，远端跳转、回滑、�
   assert.equal(mounted().length, 2)
   assert.ok(mounted()[0].blocks.flatMap(block => block.rows).length <= 12)
   window.measure('0', 0, 520, 4)
-  window.scroll('0', 3400, 640)
+  window.scroll('0', 3100, 640)
+  const beforeHeader = pages()[0]
+  // 同一物理位置下，扣除统计区后上一块仍在缓冲区内，恢复时仍要使用原滚动位置。
+  window.measureHeader('0', 96)
   const deep = pages()[0]
   assert.ok(deep.before > 0 && deep.after > 0)
+  assert.ok(deep.before < beforeHeader.before)
   current.value = 6
   await nextTick()
   assert.ok(pages().slice(0, 7).every(pane => pane.blocks.length))
@@ -141,7 +152,7 @@ test('微信衣橱只渲染相邻分类和可见行，远端跳转、回滑、�
   current.value = 1
   await nextTick()
   window.settled()
-  assert.equal(pages()[0].scrollTop, 3400)
+  assert.equal(pages()[0].scrollTop, 3100)
   assert.deepEqual(pages()[0].blocks, deep.blocks)
   width.value = 820
   columns.value = 3

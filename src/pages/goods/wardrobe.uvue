@@ -24,6 +24,7 @@ import { fitPhoto, type PhotoTransfer } from '../../services/photo/geometry.ts';
 import { computed, nextTick, reactive, ref, onUnmounted, watch } from 'vue';
 import { onShow, onHide, onBackPress } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
+import MetricCard from '../../components/MetricCard.uvue';
 import WardrobeBlock from './WardrobeBlock.uvue';
 import { useWardrobeWindow } from './services/wardrobe/grid-window.ts';
 import CategoryPager from '../../components/CategoryPager.uvue';
@@ -163,7 +164,6 @@ function emptyPage() {
 }
 const pages = ref<Record<string, ReturnType<typeof emptyPage>>>({ '': emptyPage() });
 const activeState = computed(() => pages.value[category.value]);
-const loaded = computed(() => !!activeState.value?.page);
 const loadingMore = ref(false), refreshing = ref(false);
 // 相邻页用「全部」已加载的同类衣物预览。切入后由对应的分页响应提供列表和汇总。
 const previewGroups = computed(() => {
@@ -176,20 +176,35 @@ const previewGroups = computed(() => {
   }
   return previews;
 });
-const wardrobePages = computed(() => {
-  return typeTabs.value.map((type, index) => {
-    const state = pages.value[type.id];
-    const items = state?.page ? state.items : previewGroups.value.get(type.id) || [];
+const wardrobeGroups = computed(() => {
+  const all = pages.value[''];
+  // 仅当「全部」已完整加载时预览分类合计，不能把已下载的几页当成整个分类。
+  const complete = !!all?.page && !all.stale && all.items.length === all.total;
+  return typeTabs.value.map(({ id }) => {
+    const state = pages.value[id];
+    const items = state?.page ? state.items : previewGroups.value.get(id) || [];
+    const totals = state?.page ? state : complete && items.length ? {
+      total: items.length,
+      totalValue: items.reduce((sum, row) => sum + Math.round(Number(row.purchasePrice ?? 0) * 100), 0) / 100,
+    } : null;
     return {
-      ...grid.grid(type.id, index, items, outfits.value),
-      id: type.id, state, items, active: type.id === category.value,
+      id, state, items,
+      summary: [
+        { label: '总价值', value: totals ? '¥ ' + totals.totalValue : '—' },
+        { label: '件数', value: totals?.total ?? '—' },
+      ],
+      metricsLoading: !totals && !state?.error,
       // #ifdef MP-WEIXIN
       // 已用分类增删时页号会变，微信的滑块和卡片插槽共用不随页号变化的名字。
-      slotName: 'wardrobe-' + (type.id || 'all'),
+      slotName: 'wardrobe-' + (id || 'all'),
       // #endif
     };
   });
 });
+const wardrobePages = computed(() => wardrobeGroups.value.map((group, index) => ({
+  ...group, active: group.id === category.value,
+  ...grid.grid(group.id, index, group.items, outfits.value),
+})));
 const pagerItems = computed(() => grid.pagerItems(wardrobePages.value))
 const floatingInsets = computed(() => wardrobePages.value.map(page =>
   needsFloatingActionInset(!page.state?.page && !page.items.length ? placeholderCount.value : page.items.length)));
@@ -252,10 +267,6 @@ function applyFilters(filters: { sort: ItemSort | null; seasons: string[] }) {
   sort.value = filters.sort;
   filtersOpen.value = false;
 }
-const summary = computed(() => [
-  { label: '总价值', value: '¥ ' + (activeState.value?.totalValue ?? 0) },
-  { label: '衣物', value: String(activeState.value?.total ?? 0) },
-]);
 function loadMore(index: number, retry = false) {
   if (index === activePage.value) void load(true, retry);
 }
@@ -404,17 +415,6 @@ async function edit(row = null) {
     <OutfitShelf v-if="outfits" ref="shelfView" :shelf="shelf" :action-id="actions?.row.id" :disabled="filtersOpen || !!actions" :expanded="searchOpen"
       @dismiss="searchOpen=false" @open="compose({id:$event.id})" @more="actions=$event" />
     <view v-show="!outfits" class="wardrobe ui-page-body" @click="searchOpen = false" :class="themeClass('wardrobe')">
-      <view class="summary ui-pad-card ui-section" :class="themeClass('summary')">
-        <view v-for="metric in summary" :key="metric.label" class="summary-cell">
-          <text class="summary-label" :class="themeClass('secondary-text')">{{ metric.label }}</text>
-          <view class="summary-stat">
-            <view v-if="loading && !loaded" class="summary-loading" :class="themeClass('summary-loading')" role="status" :aria-label="'正在加载' + metric.label" aria-live="polite">
-              <view class="summary-shimmer" :class="themeClass('summary-shimmer')" aria-hidden="true" />
-            </view>
-            <text v-else class="summary-value" :style="appTextColor()">{{ metric.value }}</text>
-          </view>
-        </view>
-      </view>
       <PagerTabs label="衣物类型筛选" id-prefix="wardrobe-type" item-class="wardrobe-type-tab" :items="typeTabs"
         :current="activePage" :motion="typeMotion" :disabled="pagingDisabled" @change="pageChanged" />
       <CategoryPager ref="pager" :key="filterKey" class="wardrobe-pager" windowed track-progress track-swipe-end
@@ -430,6 +430,12 @@ async function edit(row = null) {
         <template #default="{ item: pane, index }">
         <!-- #endif -->
           <view v-if="pane.mounted" class="wardrobe-content" :class="{ 'wardrobe-page-active': pane.active }">
+            <WardrobeBlock :rows="pane.summary" @height="grid.measureHeader(pane.id, $event)">
+              <view class="summary ui-row ui-gap-md ui-section">
+                <MetricCard v-for="metric in pane.summary" :key="metric.label" :label="metric.label"
+                  :value="metric.value" :loading="pane.metricsLoading" />
+              </view>
+            </WardrobeBlock>
             <PageState :loading="pane.active && loading" :has-content="!!pane.state?.page || (loading && !!pane.items.length)"
               :error="pane.state?.error" @retry="load()">
               <template #loading>
@@ -513,7 +519,6 @@ async function edit(row = null) {
 @use './goods-price';
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
-@use '../../styles/skeleton';
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @use './outfit' as outfit;
@@ -548,22 +553,6 @@ async function edit(row = null) {
 .wardrobe-dark {
   color: #eeeeef;
 }
-.summary {
-  flex-direction: row;
-  gap: $space-inline;
-  border-radius: 14px;
-  background-color: #ffffff;
-}
-.summary-dark { background-color: #1c1e22; }
-.summary-cell { flex: 1; min-width: 0; gap: $space-detail; }
-.summary-label { @include type-style('caption'); color: $text-secondary-light; }
-.summary-stat { flex-direction: row; min-height: type-line('metric-small'); }
-.summary-value { @include type-style('metric-small'); overflow-wrap: anywhere; }
-.summary-loading { @include skeleton.metric('metric-small', $space-inline * 7); }
-.summary-loading-dark { @include skeleton.dark; }
-.summary-shimmer { @include skeleton.sweep; }
-.summary-shimmer-dark { @include skeleton.sweep-dark; }
-@include skeleton.sweep-motion('.summary-shimmer');
 .filter-empty { align-items: center; }
 .wardrobe-content { position: relative; }
 .item-grid {

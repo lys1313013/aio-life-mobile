@@ -8,6 +8,7 @@ export function useWardrobeWindow(current: Ref<number>, columns: Ref<number>, wi
   const restored = new Map<string, number>()
   const offsets = new Map<string, number>()
   const positions = ref<Record<string, number>>({})
+  const headerHeights = ref<Record<string, number>>({})
   const heights = ref<Record<string, Record<number, { height: number; length: number }>>>({})
   const { mounted, settled } = usePagerRange(current)
   watch(width, () => { heights.value = {} })
@@ -15,6 +16,7 @@ export function useWardrobeWindow(current: Ref<number>, columns: Ref<number>, wi
     restored.clear()
     offsets.clear()
     positions.value = {}
+    headerHeights.value = {}
     heights.value = {}
     settled()
   }
@@ -29,6 +31,9 @@ export function useWardrobeWindow(current: Ref<number>, columns: Ref<number>, wi
     if (Math.abs((positions.value[key] || 0) - offset) >= viewport.value / 4 || !offset) {
       positions.value[key] = offset
     }
+  }
+  function measureHeader(key: string, height: number) {
+    if (height > 0) headerHeights.value[key] = height
   }
   function measure(key: string, start: number, height: number, length: number) {
     if (!(height > 0)) return
@@ -64,7 +69,9 @@ export function useWardrobeWindow(current: Ref<number>, columns: Ref<number>, wi
     // 更新上下占位和卸载网格之间，滚动内容不能短暂收缩，避免原生容器把偏移钳回上一块。
     result.totalHeight = total - gap
     const view = viewport.value
-    const top = Math.min(positions.value[key] || 0, Math.max(0, total - gap - view))
+    // 恢复滚动用整页偏移，计算可见衣物时扣除随列表滚动的统计卡和间距。
+    const gridOffset = Math.max(0, (positions.value[key] || 0) - (headerHeights.value[key] || 0))
+    const top = Math.min(gridOffset, Math.max(0, total - gap - view))
     const buffer = view * 0.65
     let y = 0
     for (let start = 0; start < rows.length; start += size) {
@@ -76,5 +83,5 @@ export function useWardrobeWindow(current: Ref<number>, columns: Ref<number>, wi
     }
     return result
   }
-  return { pagerItems, grid, mounted, scroll, resize, measure, settled, clear }
+  return { pagerItems, grid, mounted, scroll, resize, measureHeader, measure, settled, clear }
 }

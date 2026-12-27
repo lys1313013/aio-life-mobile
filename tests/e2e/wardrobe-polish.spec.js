@@ -64,7 +64,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.goto('/#/pages/goods/wardrobe');
     await expect(page.locator('.wardrobe-page-active .item-title')).toHaveCount(6);
     await expect(page.locator('.wardrobe-page-active .item-title').first()).toHaveText(clothes[1].name);
-    await expect(page.locator('.summary-label')).toHaveText(['总价值', '衣物']);
+    await expect(page.locator('.wardrobe-page-active .metric-label')).toHaveText(['总价值', '件数']);
     await waitForMotion(page);
     const cards = page.locator('.wardrobe-page-active .item-card');
     const pin = cards.getByRole('img', { name: '已固定到首页' });
@@ -87,7 +87,11 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       const titles = page.locator('.wardrobe-page-active .item-title');
       expect((await titles.first().boundingBox()).height).toBeGreaterThan((await titles.nth(2).boundingBox()).height);
     }
-    const metrics = await page.locator('.summary-cell').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+    const metrics = await page.locator('.wardrobe-page-active .metric-card').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+    expect(metrics).toHaveLength(2);
+    expect(metrics[0].width).toBeCloseTo(metrics[1].width, 0);
+    expect(metrics[1].x - metrics[0].right).toBeCloseTo(spacing.section, 0);
+    expect(cardBox.y - metrics[0].bottom).toBeCloseTo(spacing.section, 0);
     expect(Math.max(...metrics.map(box => box.y)) - Math.min(...metrics.map(box => box.y))).toBeLessThan(1);
     expect((await page.locator('.item-card').first().boundingBox()).y).toBeLessThan(360);
     await shot(page, `${width}-${theme}-page`);
@@ -113,7 +117,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.locator('.wardrobe-page-active .item-title')).toHaveCount(6);
     await types.getByRole('button', { name: '配饰' }).click();
     await expect(page.locator('.wardrobe-page-active .item-title')).toHaveText([clothes[4].name]);
-    await expect(page.locator('.summary-value')).toHaveText(['¥ 180', '1']);
+    await expect(page.locator('.wardrobe-page-active .metric-number')).toHaveText(['¥ 180', '1']);
     await types.getByRole('button', { name: '全部' }).click();
     await expect(page.locator('.wardrobe-page-active .item-title')).toHaveCount(6);
     await filter.click();
@@ -332,15 +336,15 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       state.rows = structuredClone(clothes.slice(0, count)); state.hold = gate();
       await page.goto('/#/pages/goods/wardrobe'); await page.reload();
       await expect(page.locator('.item-photo .goods-image-skeleton').first()).toBeVisible();
-      await expect(page.locator('.summary-loading')).toHaveCount(2);
-      await expect(page.getByRole('status', { name: '正在加载总价值', exact: true })).toHaveClass(/\bsummary-loading\b/);
-      const summaryHeight = (await page.locator('.summary').boundingBox()).height;
+      await expect(page.locator('.wardrobe-page-active .metric-skeleton')).toHaveCount(2);
+      await expect(page.getByRole('status', { name: '正在加载总价值', exact: true })).toHaveClass(/\bmetric-skeleton\b/);
+      const summaryHeight = (await page.locator('.wardrobe-page-active .summary').boundingBox()).height;
       const initial = await page.locator('.item-grid').first().boundingBox();
       await shot(page, `${width}-${theme}-${count}-loading`);
       state.hold.release(); state.hold = null;
-      await expect(page.locator('.summary-loading')).toHaveCount(0);
+      await expect(page.locator('.wardrobe-page-active .metric-skeleton')).toHaveCount(0);
       await expect(page.locator('.wardrobe-page-active .item-title')).toHaveCount(count);
-      expect(Math.abs((await page.locator('.summary').boundingBox()).height - summaryHeight)).toBeLessThanOrEqual(1);
+      expect(Math.abs((await page.locator('.wardrobe-page-active .summary').boundingBox()).height - summaryHeight)).toBeLessThanOrEqual(1);
       if (!count) await expect(page.locator('.wardrobe-empty')).toBeVisible();
       else expect(Math.abs((await page.locator('.item-grid').first().boundingBox()).y - initial.y)).toBeLessThan(1);
       await shot(page, `${width}-${theme}-${count}-loaded`);
@@ -357,7 +361,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       const listState = page.locator('.wardrobe-page-active .page-state');
       await expect(listState).toHaveAttribute('aria-busy', 'true');
       await expect(listState.locator('.loading-spinner, .loading-track')).toHaveCount(0);
-      await expect(page.locator('.summary-loading')).toHaveCount(0);
+      await expect(page.locator('.wardrobe-page-active .metric-skeleton')).toHaveCount(0);
       await expect(page.locator('.content-skeleton')).toHaveCount(0);
       const during = await geometry();
       expect(Math.abs(during.height - before.height)).toBeLessThan(1);
