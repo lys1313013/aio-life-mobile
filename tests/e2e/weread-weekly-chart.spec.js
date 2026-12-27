@@ -232,6 +232,65 @@ const rank = [
   { book: { bookId: '9223372036854775806', title: '模拟阅读排行第二本' }, readTime: 2160 },
 ];
 
+test('累计排行按 ID 补全书名和专辑名，无法识别的时长不占名次', async ({ page, apiMock }, info) => {
+  await page.setViewportSize({ width: 440, height: 900 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'weread-chart-fixture'));
+  const shelfId = '9223372036854775807', notebookId = '9223372036854775806';
+  const cover = '/fixture-rank-cover.svg';
+  await page.route('**' + cover, route => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="120"><rect width="80" height="120" fill="#375770"/></svg>',
+  }));
+  apiMock({
+    ...menuFixtures,
+    'GET /api/weread/connection': ok({ connected: true }),
+    'POST /api/weread/sync': request => {
+      expect(new URL(request.url()).searchParams.get('mode')).toBe('overall');
+      return ok({
+        shelf: {
+          books: [{ bookId: shelfId, title: '模拟书架藏书', cover }],
+          albums: [{ albumInfo: { albumId: shelfId, name: '模拟有声专辑', cover } }],
+        },
+        notebooks: { books: [{ bookId: notebookId, book: { bookId: notebookId, title: '模拟笔记藏书' } }] },
+        stats: {
+          totalReadTime: 115500, readDays: 21, readTimes: { 1767196800: 115500 },
+          readLongest: [
+            { book: { bookId: 'direct', title: '模拟榜首' }, readTime: 36000 },
+            { book: { bookId: shelfId, title: '  ' }, readTime: 28800 },
+            { book: { bookId: notebookId }, readTime: 25200 },
+            { readTime: 23700 },
+            { albumInfo: { albumId: shelfId }, readTime: 1800 },
+          ],
+        },
+      });
+    },
+    'GET /api/weread/stats': request => {
+      expect(new URL(request.url()).searchParams.get('mode')).toBe('weekly');
+      return ok({ totalReadTime: 900, readLongest: [{ readTime: 900 }] });
+    },
+  });
+  await page.goto('/#/pages/records/weread?mode=overall');
+  const ranking = page.locator('.dashboard-ranking');
+  const overview = page.getByRole('group', { name: '阅读概览' });
+  await expect(overview).toContainText('32小时5分');
+  await expect(page.getByRole('button', { name: '2026年，32 小时 5 分', exact: true })).toBeVisible();
+  await expect(ranking.locator('.rank-title')).toHaveText(['模拟榜首', '模拟书架藏书', '模拟笔记藏书', '模拟有声专辑']);
+  await expect(ranking.locator('.rank-number')).toHaveText(['01', '02', '03', '04']);
+  const shelfBook = ranking.getByRole('button', { name: '在微信读书打开：模拟书架藏书' });
+  await expect(shelfBook.locator('.rank-cover img')).toHaveJSProperty('naturalHeight', 120);
+  await expect(shelfBook).toContainText('8小时');
+  const album = ranking.locator('.rank-row').filter({ hasText: '模拟有声专辑' });
+  await expect(album).toContainText('30分钟');
+  await expect(album).not.toHaveAttribute('role', 'button');
+  await expect(album.locator('.rank-cover img')).toHaveJSProperty('naturalHeight', 120);
+  await page.screenshot({ path: info.outputPath('ranking.png'), animations: 'disabled' });
+
+  await page.getByRole('button', { name: '周', exact: true }).click();
+  await expect(overview).toContainText('15分钟');
+  await expect(ranking).toContainText('暂无阅读排行');
+  await expect(ranking.locator('.rank-row')).toHaveCount(0);
+});
+
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`微信读书月趋势整数提示与卡片间距 ${width} ${theme}`, async ({ page, apiMock }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -280,9 +339,11 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(chart).toContainText('2小时');
     await expect(chart.locator('.weread-stats-bar')).toHaveCount(25);
     await expect(chart.locator('.weread-stats-label')).toHaveText(['1', '8', '15', '22', '29']);
-    await expect(ranking.getByText('模拟阅读排行第二本')).toBeVisible();
-    await expect(ranking.locator('.rank-row').last()).toContainText('未知书籍');
-    await expect(ranking.locator('.rank-row').last().locator('.cover-placeholder')).toBeVisible();
+    await expect(ranking.locator('.rank-row')).toHaveCount(2);
+    await expect(ranking).not.toContainText('未知书籍');
+    const secondBook = ranking.getByRole('button', { name: '在微信读书打开：模拟阅读排行第二本' });
+    await expect(secondBook).toBeVisible();
+    await expect(secondBook.locator('.cover-placeholder')).toBeVisible();
     const chartBox = await stableBox(chart);
     const rankingBox = await ranking.boundingBox();
     if (width >= 768) {

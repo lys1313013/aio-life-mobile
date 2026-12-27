@@ -4,9 +4,11 @@ import test from 'node:test';
 import { transformSync } from 'esbuild';
 import { parse } from '@vue/compiler-sfc';
 
+let instance = 0;
 async function load(source) {
   const code = transformSync(source, { loader: 'ts', format: 'esm' }).code;
-  return import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+  // 同一平台编译后的模块相同，每个用例都需要独立的页面状态和跳转记录。
+  return import('data:text/javascript;base64,' + Buffer.from(code).toString('base64') + '#' + instance++);
 }
 const links = await load(fs.readFileSync(new URL('../src/services/weread-links.ts', import.meta.url), 'utf8'));
 
@@ -64,6 +66,7 @@ async function pageRuntime(platform, ua = '') {
   }).join('\n').replace(/^import[\s\S]*?from ['"][^'"]+['"];?/gm, '');
   source = preprocess(source);
   const blocks = preprocess(fs.readFileSync(new URL('../src/services/list-blocks.ts', import.meta.url), 'utf8')).replace(/export /g, '');
+  const images = preprocess(fs.readFileSync(new URL('../src/services/image-path.ts', import.meta.url), 'utf8')).replace(/export /g, '');
   const navigation = preprocess(fs.readFileSync(new URL('../src/services/weread-navigation.ts', import.meta.url), 'utf8')).replace(/export /g, '');
   const helper = fs.readFileSync(new URL('../src/services/weread-links.ts', import.meta.url), 'utf8').replace(/export /g, '');
   const dates = fs.readFileSync(new URL('../src/services/time-format.ts', import.meta.url), 'utf8').replace(/export /g, '');
@@ -72,8 +75,7 @@ async function pageRuntime(platform, ua = '') {
   const trendSource = preprocess(fs.readFileSync(new URL('../src/pages/records/services/weread-trend.ts', import.meta.url), 'utf8')).replace(/export /g, '');
   const mocks = `
     export const calls = []; export const state = { nativeOK: true };
-    const ref = value => ({ value }), shallowRef = ref, computed = get => ({ get value() { return get(); } });
-    const reactive = value => value;
+    const ref = value => ({ value }), shallowRef = ref, reactive = value => value, computed = get => ({ get value() { return get(); } });
     const watch = () => {}, session = { token: 'fixture-weread-links' };
     const useAppLayout = () => ({ appGridItem: () => ({}) });
     const usePageRefresh = load => load;
@@ -87,9 +89,54 @@ async function pageRuntime(platform, ua = '') {
     const openExternalWeb = openWereadWeb;
     const fetchWereadBookLink = async id => { calls.push(['query', id]); return { deepLink: 'https://weread.qq.com/book-detail?type=1&v=mock-hash' }; };
   `;
-  return load([mocks, blocks, helper, navigation, dates, calendar, trendSource, chart, 'const readingTime = formatCompactWereadDuration;', source,
-    'export { openRankBook, openWebBook, showWebFallback, bookLinkErrors, date, mode, timestamp, stats, trend, readingMetrics, trendBars };'].join('\n'));
+  return load([mocks, blocks, images, helper, navigation, dates, calendar, trendSource, chart, 'const readingTime = formatCompactWereadDuration;', source,
+    'export { openRankBook, openWebBook, showWebFallback, bookLinkErrors, date, mode, timestamp, stats, snapshot, rankItems, failedCovers, trend, readingMetrics, trendBars };'].join('\n'));
 }
+
+test('排行保留原有书名和跳转 ID，缺名按同一版本补全，封面失败可回退', async () => {
+  const page = await pageRuntime('APP-ANDROID');
+  const id = '9223372036854775807', otherId = '9223372036854775806';
+  page.snapshot.value = {
+    shelf: { books: [{ bookId: id, title: '模拟书名', cover: '/shelf.svg' }, { bookId: otherId, title: '另一版本' }] },
+    notebooks: { books: [{ bookId: id, book: { title: '模拟笔记本书名' } }] },
+  };
+  const readLongest = [
+    { book: { bookId: id, title: ' 未知书籍 ', cover: '/rank.svg' }, readTime: 7200 },
+    { book: { bookId: 'missing', title: '未知书籍' }, readTime: 5400 },
+    { book: { bookId: otherId, title: ' 统计原名 ' }, readTime: 3600 },
+    { albumInfo: { name: '模拟音频' }, readTime: 1800 },
+  ];
+  page.stats.value = { readLongest };
+  const rows = page.rankItems.value;
+  assert.deepEqual(rows.map(row => [row.title, row.readTime]), [['模拟书名', 7200], ['统计原名', 3600], ['模拟音频', 1800]]);
+  assert.equal(rows[0].cover, '/rank.svg');
+  page.failedCovers.value['/rank.svg'] = true;
+  assert.equal(page.rankItems.value[0].cover, '/shelf.svg');
+  await page.openRankBook(rows[0].book);
+  assert.deepEqual(page.calls, [['native', id]]);
+  assert.equal(readLongest.length, 4);
+  assert.equal(readLongest[0].book.title, ' 未知书籍 ');
+});
+
+test('累计排行中只有时长的记录不占名次，阅读总时长不变', async () => {
+  const page = await pageRuntime('WEB');
+  page.mode.value = '累计';
+  const unnamed = { readTime: 6 * 3600 + 35 * 60 };
+  page.stats.value = {
+    totalReadTime: 7 * 3600 + unnamed.readTime + 1800,
+    readLongest: [
+      { book: { bookId: 'first', title: '模拟第一本' }, readTime: 7 * 3600 },
+      unnamed,
+      { book: { bookId: 'next', title: '模拟下一本' }, readTime: 1800 },
+    ],
+  };
+  assert.deepEqual(page.rankItems.value.map(row => row.title), ['模拟第一本', '模拟下一本']);
+  assert.equal(page.readingMetrics.value[0].value, '14小时5分');
+
+  page.stats.value = { totalReadTime: unnamed.readTime, readLongest: [unnamed] };
+  assert.deepEqual(page.rankItems.value, []);
+  assert.equal(page.readingMetrics.value[0].value, '6小时35分');
+});
 
 test('看板统计和图表提示展示相同的分钟数', async () => {
   const page = await pageRuntime('APP-ANDROID');
