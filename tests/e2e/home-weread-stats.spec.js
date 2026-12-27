@@ -128,7 +128,7 @@ test('从首页进入设备列表复用菜单锁缓存，不闪重试按钮，�
   const summary = page.locator('[aria-label="设备首页卡片"]');
   const reading = page.locator('[aria-label="微信读书首页卡片"]');
   const goals = page.locator('[aria-label="目标首页卡片"]');
-  await expect(reading.locator('.preview-week .day-mark')).toHaveCount(7);
+  await expect(reading.locator('.day-label')).toHaveCount(7);
   await expect(card(page)).toHaveCount(0);
   await expect(reading).toHaveAttribute('aria-busy', 'false');
   await expect(goals).toContainText('模拟置顶目标');
@@ -187,6 +187,64 @@ function mergedHandlers(state) {
   };
 }
 
+test('窄屏书架周预览在加载、未读和短时阅读之间不跳动', async ({ page, apiMock }, info) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'week-preview-fixture'));
+  const fixture = mergedHandlers({ connected: true, calls: [], cursors: [], books: [] });
+  const statsPath = 'GET /api/home/sections/weread-stats';
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const seconds = Array(7).fill(0);
+  apiMock({
+    ...fixture,
+    [statsPath]: async request => {
+      if (new URL(request.url()).searchParams.get('granularity') !== 'week') return fixture[statsPath](request);
+      await pending;
+      const totalSeconds = seconds.reduce((sum, value) => sum + value, 0);
+      const buckets = weekFixture().buckets.map((day, index) => ({ ...day, seconds: seconds[index] }));
+      return { json: { code: 0, message: null, data: weekFixture({
+        buckets, totalSeconds, elapsedDays: 7, dailyAverageSeconds: Math.round(totalSeconds / 7), previousPeriodEnd: '2026-11-01',
+      }) } };
+    },
+  });
+  const shelf = page.getByLabel('微信读书首页卡片', { exact: true });
+  const week = shelf.getByRole('button', { name: '查看本周阅读统计' });
+  const chart = week.locator('.preview-chart');
+  const duration = week.locator('.preview-duration');
+  const next = page.locator('[data-card-key="section.thoughts"]');
+  const geometry = async () => [(await shelf.boundingBox()).height, (await next.boundingBox()).y, await stableBox(chart)];
+  let loading;
+  try {
+    await page.goto('/#/pages/home/index');
+    await expect(shelf).toContainText('暂无最近阅读');
+    await expect(week.locator('.preview-skeleton')).toHaveCount(7);
+    loading = await geometry();
+    await shelf.screenshot({ path: info.outputPath('week-pending.png') });
+  } finally {
+    release();
+  }
+  await expect(duration).toHaveText('0分钟');
+  await expect(week.locator('.day-label')).toHaveText(['一', '二', '三', '四', '五', '六', '日']);
+  await expect(chart.locator('.day-empty')).toHaveCount(7);
+  await expect(chart.locator('.preview-bar')).toHaveCount(0);
+  expect(await geometry()).toEqual(loading);
+  await shelf.screenshot({ path: info.outputPath('week-empty.png') });
+  seconds[0] = 20;
+  await shelf.click({ position: { x: 4, y: 20 } });
+  await expect(duration).toHaveText('不足1分钟');
+  await expect(chart.locator('.preview-bar')).toHaveCount(1);
+  expect(await geometry()).toEqual(loading);
+  seconds[1] = 12 * 3600 + 42 * 60;
+  await shelf.click({ position: { x: 4, y: 20 } });
+  await expect(duration).toHaveText('12小时42分钟');
+  await expect(chart.locator('.preview-bar')).toHaveCount(2);
+  const first = await chart.locator('.preview-bar').first().boundingBox();
+  const empty = await chart.locator('.day-empty').first().boundingBox();
+  expect(first.height).toBeGreaterThan(empty.height);
+  expect(await geometry()).toEqual(loading);
+  await shelf.screenshot({ path: info.outputPath('week-short-and-long.png') });
+});
+
 test('移除合并卡片时同步两个开关，第二项失败后恢复并可重试', async ({ page, apiMock }) => {
   const state = { connected: true, calls: [], cursors: [], books: [] };
   const fixture = mergedHandlers(state);
@@ -206,7 +264,7 @@ test('移除合并卡片时同步两个开关，第二项失败后恢复并可�
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'remove-fixture'));
   await page.goto('/#/pages/home/index');
   const shelf = page.locator('[data-card-key="section.weread"]');
-  await expect(shelf.locator('.preview-week .day-mark')).toHaveCount(7);
+  await expect(shelf.locator('.day-label')).toHaveCount(7);
   await shelf.press('Shift+F10');
   const dialog = page.getByRole('dialog', { name: '微信读书卡片操作' });
   await expect(dialog).toContainText('移除「微信读书」和「阅读统计」卡片');
@@ -214,7 +272,7 @@ test('移除合并卡片时同步两个开关，第二项失败后恢复并可�
   await remove.click();
   await expect(dialog.getByRole('alert')).toHaveText('模拟移除失败');
   expect(writes).toEqual([['section.weread-stats', 0], ['section.weread', 0], ['section.weread-stats', 1]]);
-  await expect(shelf.locator('.preview-week .day-mark')).toHaveCount(7);
+  await expect(shelf.locator('.day-label')).toHaveCount(7);
   fail = false;
   await remove.click();
   await expect(dialog).toHaveCount(0);
@@ -242,7 +300,7 @@ test.describe('微信读书书架横滑', () => {
     const week = shelf.getByRole('button', { name: '查看本周阅读统计' });
     const month = shelf.getByRole('button', { name: '查看本月阅读统计' });
     await expect(shelf.locator('.book-button')).toHaveCount(6);
-    await expect(week.locator('.day-mark')).toHaveCount(7);
+    await expect(week.locator('.day-label')).toHaveCount(7);
     const rect = await stableBox(scroll);
     const left = () => scroll.evaluate(el => el.scrollLeft);
     const monthEnd = Math.round((await week.boundingBox()).x - (await month.boundingBox()).x);
@@ -363,7 +421,7 @@ for (const width of [320, 390, 438, 820, 1440]) for (const theme of ['light', 'd
     });
     const atStart = async tile => Math.round((await tile.boundingBox()).x - (await scroll.boundingBox()).x);
     const capture = name => shelf.screenshot({ path: info.outputPath('merged-' + name + '.png') });
-    await expect(week.locator('.preview-week .day-mark')).toHaveCount(7);
+    await expect(week.locator('.day-label')).toHaveCount(7);
     await expect(shelf.getByRole('status', { name: '正在加载最近阅读' })).toBeVisible();
     await expect(card(page)).toHaveCount(0);
     const initial = await geometry();
@@ -384,11 +442,20 @@ for (const width of [320, 390, 438, 820, 1440]) for (const theme of ['light', 'd
       await expect(week).toContainText('较上周 +25%');
       expect(initial.height).toBe(width >= 1024 ? 280 : 250);
     }
-    await expect(week.locator('.day-check')).toHaveCount(6);
-    await expect(week.locator('.preview-day').nth(2).locator('.day-check')).toHaveCount(0);
+    await expect(week.locator('.day-label')).toHaveText(['一', '二', '三', '四', '五', '六', '日']);
+    await expect(week.locator('.preview-bar')).toHaveCount(6);
+    const days = week.locator('.preview-day');
+    await expect(days.nth(2)).toHaveAttribute('aria-label', '11月4日，未阅读');
+    await expect(days.nth(2).locator('.preview-bar')).toHaveCount(0);
+    await expect(days.nth(2).locator('.day-empty')).toBeVisible();
+    // 周五 20 分钟恰好是周日 40 分钟的一半，未阅读的日期仍占据同一列。
+    const friday = await days.nth(4).locator('.preview-bar').boundingBox();
+    const sunday = await days.nth(6).locator('.preview-bar').boundingBox();
+    expect(friday.height).toBeCloseTo(sunday.height / 2);
+    expect(friday.y + friday.height).toBeCloseTo(sunday.y + sunday.height);
     await expect(shelf.locator('.book-button')).toHaveText(Array(6).fill(''));
     await expect(shelf.locator('.book-cover')).toHaveCount(6);
-    // 两张玻璃摘要比书封更圆，仍需与书封等高、对齐，外层列放行投影。
+    // 周、月统计各保留一张浅底小卡，保持与书封等高、顶部对齐。
     const tiles = await shelf.locator('.preview, .book-cover').evaluateAll(elements => elements.map(element => {
       const rect = element.getBoundingClientRect();
       const style = getComputedStyle(element);
@@ -397,15 +464,17 @@ for (const width of [320, 390, 438, 820, 1440]) for (const theme of ['light', 'd
     const bounds = { top: tiles[0].top, height: tiles[0].height, overflow: 'hidden' };
     expect(tiles.slice(0, 2)).toEqual(Array(2).fill({ ...bounds, radius: '12px' }));
     expect(tiles.slice(2)).toEqual(Array(6).fill({ ...bounds, radius: '8px' }));
-    const glass = await shelf.locator('.preview').evaluateAll(elements => elements.map(element => {
-      const style = getComputedStyle(element);
-      return { surface: style.backgroundImage, shadow: style.boxShadow, border: style.borderBottomWidth };
-    }));
-    expect(glass).toHaveLength(2);
-    expect(glass[0]).toEqual(glass[1]);
-    expect(glass[0].surface).not.toBe('none');
-    expect(glass[0].shadow).toContain('inset');
-    expect(glass[0].border).toBe('0px');
+    for (const tile of [week, month]) {
+      await expect(tile).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(tile).toHaveCSS('background-image', 'none');
+      await expect(tile).toHaveCSS('box-shadow', 'none');
+      await expect(tile).toHaveCSS('border-bottom-width', '0px');
+      const left = (await tile.locator('.preview-title').boundingBox()).x;
+      expect(left).toBeGreaterThan((await tile.boundingBox()).x);
+      for (const content of ['.preview-duration', '.preview-chart']) {
+        expect((await tile.locator(content).boundingBox()).x).toBeCloseTo(left, 0);
+      }
+    }
     await expect(shelf.locator('.book-list')).toHaveCSS('overflow', 'visible');
     for (const column of await shelf.locator('.preview-column').all()) {
       await expect(column).toHaveCSS('overflow', 'visible');
@@ -445,15 +514,15 @@ for (const width of [320, 390, 438, 820, 1440]) for (const theme of ['light', 'd
     const tracks = month.locator('.month-track');
     await expect(tracks).toHaveCount(30);
     await expect(tracks.nth(1)).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    await expect(tracks.nth(1).locator('.month-bar')).toHaveCount(0);
+    await expect(tracks.nth(1).locator('.preview-bar')).toHaveCount(0);
     const peak = await tracks.first().boundingBox();
     const empty = await tracks.nth(1).boundingBox();
-    const half = await tracks.nth(6).locator('.month-bar').boundingBox();
+    const half = await tracks.nth(6).locator('.preview-bar').boundingBox();
     expect(empty.height).toBe(peak.height);
     expect(half.height).toBeCloseTo(peak.height / 2);
     expect(half.y + half.height).toBeCloseTo(peak.y + peak.height);
     await capture('month');
-    if (width < 768) await expect(week).toBeInViewport({ ratio: 1 });
+    await expect(week).toBeInViewport({ ratio: 1 });
     await openDashboard(month, 'monthly', '月', 30);
     expect(state.cursors).toEqual([null, null]);
     await expect(dashboard.locator('.stat-value')).toHaveText(['3小时20分', '10 天', '33分钟']);

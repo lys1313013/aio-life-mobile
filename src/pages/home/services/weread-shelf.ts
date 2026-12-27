@@ -26,15 +26,17 @@ export function wereadMonthSnapProgress(elapsedMs: number) {
   return t * t * (3 - 2 * t)
 }
 
-// 窄屏向右滑到起点时，月、周两块摘要都要完整。宽屏手机让出部分下一本封面。
+// 滑到起点时两块摘要都要完整，桌面三列时卡片可能比手机更窄。
 function previewSize(viewportWidth: number, grid: boolean) {
   const usable = Math.max(258, viewportWidth - spacing.card * 3)
+  // 多列网格内宽可能有小数，向上取整避免起点右边漏出一像素书封。
+  const halfWidth = Math.ceil(usable / 2)
   if (grid) {
-    // 多列下保持整张卡片与同行等高。窄列刚好放下一块摘要与一本完整的书。
+    // 多列时保持封面比例与卡片高度，默认视口至少能放下一本完整的书。
     const coverWidth = Math.min(112, Math.max(88, usable - 156))
-    return { width: Math.min(180, Math.ceil(usable - coverWidth)), height: coverWidth * 1.5 }
+    return { width: Math.min(180, halfWidth), height: coverWidth * 1.5 }
   }
-  const width = Math.min(Math.floor(usable / 2), Math.max(144, Math.round(viewportWidth * 0.38)), 156)
+  const width = Math.min(halfWidth, Math.max(144, Math.round(viewportWidth * 0.38)), 156)
   return { width, height: Math.max(108, Math.round(width / 1.3)) }
 }
 
