@@ -18,6 +18,43 @@ function evaluate(source, dependencies) {
   return module.exports;
 }
 
+test('Android 导航使用主题实色且不延伸到正文，其他端仍保留下沿渐变', () => {
+  const { descriptor } = parse(fs.readFileSync('src/components/PageHeader.uvue', 'utf8'));
+  const source = descriptor.styles[0].content;
+  const styles = platform => preprocess(source, platform, { type: 'css' });
+  const android = styles(context('android'));
+  assert.doesNotMatch(android, /linear-gradient/);
+  assert.match(android, /bottom: 0;\s*background-color: \$color;/);
+  assert.match(android, /navigation-backdrop-clear\s*\{\s*opacity: 0/);
+  const ios = initScopedPreContext('app', {}, 'app-ios', true).preUVueContext;
+  for (const platform of [ios, context('mp-weixin'), context('h5')]) {
+    assert.match(styles(platform), /background-image: linear-gradient/);
+  }
+});
+
+test('阅读和电影榜单只有 Android 还原被原生请求省略的空日期', async () => {
+  const source = fs.readFileSync('src/pages/records/services/ranking.ts', 'utf8');
+  for (const kind of ['read', 'movie']) {
+    for (const platform of ['android', 'h5', 'mp-weixin']) {
+      const row = { workId: '1', rank: 1, title: '模拟作品', subjectId: '2', completed: false };
+      const { fetchRankingWorks } = evaluate(preprocess(source, context(platform), { type: 'js' }), {
+        request: async () => [{ ...row }], recordId: value => value,
+      });
+      const read = () => fetchRankingWorks(kind, '3');
+      if (platform === 'android') assert.equal((await read())[0].finishDate, null);
+      else await assert.rejects(read(), /榜单数据异常/);
+      row.finishDate = null;
+      assert.equal((await read())[0].finishDate, null);
+      row.finishDate = '2026-12-25';
+      await assert.rejects(read(), /榜单数据异常/);
+      row.completed = true;
+      assert.equal((await read())[0].finishDate, row.finishDate);
+      row.rank = '1';
+      await assert.rejects(read(), /榜单数据异常/);
+    }
+  }
+});
+
 test('微信弹窗的挂载点脱离表单行，打开选择器不增加列间距', () => {
   const { descriptor } = parse(fs.readFileSync('src/components/AdaptiveModal.uvue', 'utf8'));
   const mp = context('mp-weixin');

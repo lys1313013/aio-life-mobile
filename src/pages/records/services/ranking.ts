@@ -17,6 +17,14 @@ export function rankingRoute(kind: string, listId: string, workId: string, compl
 export async function fetchRankingWorks(kind: string, listId: string) {
   const items = await request<Top250ItemVO[]>((kind === 'read' ? '/read-record' : '/movie') +
     '/rankings/' + encodeURIComponent(recordId(listId)) + '/items')
+  // #ifdef APP-ANDROID
+  // Android 原生 JSON 转换会省略 null。阅读和观影都允许没有完成日期。
+  if (Array.isArray(items)) {
+    for (const work of items) {
+      if (work && typeof work === 'object' && work.finishDate === undefined) work.finishDate = null
+    }
+  }
+  // #endif
   if (!Array.isArray(items) || !items.every((w): w is RankingWork =>
     typeof w?.workId === 'string' && typeof w.title === 'string' && typeof w.subjectId === 'string' &&
     typeof w.rank === 'number' && Number.isInteger(w.rank) && w.rank >= 1 && w.rank <= 250 && typeof w.completed === 'boolean' &&

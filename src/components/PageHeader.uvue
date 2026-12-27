@@ -128,7 +128,12 @@ onMounted(() => {
   // 独立导航下方的微信宿主可能仍是系统深色，只有伸入正文的下沿可以透底。
   background-image: linear-gradient(to top, rgba($color, 0), $color $space-page);
   /* #endif */
-  /* #ifndef MP-WEIXIN */
+  /* #ifdef APP-ANDROID */
+  // Vapor 在部分 Android 设备上将透明渐变的下沿画成黑色。实色只覆盖导航本身。
+  bottom: 0;
+  background-color: $color;
+  /* #endif */
+  /* #ifndef MP-WEIXIN || APP-ANDROID */
   // 不支持背景模糊时，仍从接近实色的导航平滑过渡至正文。
   background-image: linear-gradient(to top, rgba($color, 0), rgba($color, .94) $space-page, $color);
   /* #endif */

@@ -25,6 +25,19 @@ function validItem(item: AchievementItemVO): item is AchievementItemVO & {
       (typeof item.name === 'string' && typeof item.condition === 'string'));
 }
 
+function readWornCode(data: AchievementWearVO) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('佩戴数据异常，请重试');
+  const code = data.wornCode;
+  // #ifdef APP-ANDROID
+  // Vapor 的 uni.request 会省略 JSON 值为 null 的属性，包括摘下徽章后的回执。
+  if (code === undefined) return null;
+  // #endif
+  if (code !== null && (typeof code !== 'string' || !/^\d{2,3}$/.test(code))) {
+    throw new Error('佩戴数据异常，请重试');
+  }
+  return code;
+}
+
 export function parseOverview(data: AchievementOverviewVO): Overview {
   if (!Array.isArray(data?.items) || !data.items.every(validItem) ||
       new Set(data.items.map(item => item.code)).size !== data.items.length ||
@@ -35,10 +48,11 @@ export function parseOverview(data: AchievementOverviewVO): Overview {
     const mask = item.lockedMenuPath || (item.hidden && !item.unlocked);
     return { ...item, name: mask ? '' : item.name || '', condition: mask ? '' : item.condition || '', unit: item.unit || '' };
   });
-  if (data.wornCode !== null && !items.some(item => item.code === data.wornCode && item.unlocked && !item.lockedMenuPath)) {
+  const wornCode = readWornCode(data);
+  if (wornCode !== null && !items.some(item => item.code === wornCode && item.unlocked && !item.lockedMenuPath)) {
     throw new Error('佩戴数据异常，请重试');
   }
-  return { items, updatedAt: data.updatedAt ?? null, refreshing: data.refreshing, failedSources: data.failedSources, wornCode: data.wornCode };
+  return { items, updatedAt: data.updatedAt ?? null, refreshing: data.refreshing, failedSources: data.failedSources, wornCode };
 }
 
 // 菜单树中的锁可挂在父菜单上，验证时提交原锁路径。
@@ -82,11 +96,7 @@ export async function saveWornBadge(owner: string, item: Achievement, worn: bool
   const task = request<AchievementWearVO>('/achievements/' + item.code + '/wear', 'PUT', payload);
   writes.set(owner, task);
   try {
-    const result = await task;
-    if (!result || (result.wornCode !== null && (typeof result.wornCode !== 'string' || !/^\d{2,3}$/.test(result.wornCode)))) {
-      throw new Error('佩戴数据异常，请重试');
-    }
-    return result.wornCode;
+    return readWornCode(await task);
   } finally {
     writes.delete(owner);
   }

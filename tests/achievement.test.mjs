@@ -1,13 +1,23 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import test from 'node:test';
 import { transform } from 'esbuild';
 
 const src = await readFile(new URL('../src/pages/records/services/achievements.ts', import.meta.url), 'utf8');
 const { code } = await transform(src, { loader: 'ts', format: 'cjs' });
 const common = await readFile(new URL('../src/services/records/achievement-badges.ts', import.meta.url), 'utf8');
-const { code: sharedCode } = await transform(common, { loader: 'ts', format: 'cjs' });
-function client(items) {
+const require = createRequire(import.meta.url);
+const { preprocess } = require('@dcloudio/uni-cli-shared/lib/preprocess');
+const { initScopedPreContext } = require('@dcloudio/uni-cli-shared/dist/preprocess/context.js');
+async function compileShared(android) {
+  const context = initScopedPreContext(android ? 'app' : 'h5', {}, android ? 'app-android' : undefined, true);
+  const script = preprocess(common, context.preUVueContext, { type: 'js' });
+  return (await transform(script, { loader: 'ts', format: 'cjs' })).code;
+}
+const sharedCode = await compileShared(false);
+const androidCode = await compileShared(true);
+function client(items, android = false) {
   const shared = { exports: {} };
   const module = { exports: {} };
   const calls = [];
@@ -20,12 +30,12 @@ function client(items) {
         const code = args[0].split('/')[2];
         if (args[2].worn) wornCode = code;
         else if (wornCode === code) wornCode = null;
-        return { wornCode };
+        return android && wornCode === null ? {} : { wornCode };
       }
       return { items, wornCode, updatedAt: null, failedSources: [], refreshing: false };
     },
   };
-  new Function('module', 'require', sharedCode)(shared, id => {
+  new Function('module', 'require', android ? androidCode : sharedCode)(shared, id => {
     assert.equal(id, '../api.ts');
     return api;
   });
@@ -41,6 +51,18 @@ const base = {
   code: '01', category: '阅读', menuPaths: ['/record/read'], name: '初次翻阅', condition: '读完第 1 本书',
   target: 1, unit: '本', hidden: false, unlocked: false, unread: false, current: null,
 };
+
+test('Android 省略空的佩戴编号时能读取图鉴及摘下回执，非法编号仍拒绝', async () => {
+  const badge = { ...base, unlocked: true };
+  const api = client([badge], true);
+  const overview = { items: [badge], refreshing: false, failedSources: [] };
+  assert.equal(api.parseOverview(overview).wornCode, null);
+  assert.equal(await api.saveWornBadge('1', badge, true), '01');
+  assert.equal(await api.saveWornBadge('1', badge, false), null);
+  for (const wornCode of ['', false, 1, '99']) {
+    assert.throws(() => api.parseOverview({ ...overview, wornCode }), /佩戴数据异常/);
+  }
+});
 
 test('佩戴读取账号快照，保留前导零，公开数量独立统计，锁定来源后隐藏挂件', async () => {
   const first = { ...base, unlocked: true };
