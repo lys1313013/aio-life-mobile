@@ -170,9 +170,12 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     const original = { ...detail };
     await page.route('**/api/*DictType/getByDictType?*', route => route.fulfill({ json: { code: 0, data: { dictDetailList: [] } } }));
     await page.route('**/api/device/' + id, async route => {
-      if (route.request().method() === 'PUT') { saved = route.request().postDataJSON(); Object.assign(detail, saved); fixture.data.device.items[0].name = saved.name; }
-      if (route.request().method() === 'DELETE') fixture.data.device.items = [];
-      return route.fulfill({ json: { code: 0, data: detail } });
+      const method = route.request().method();
+      if (method === 'GET') return route.fulfill({ json: { code: 0, message: null, data: detail } });
+      if (method === 'PUT') { saved = route.request().postDataJSON(); Object.assign(detail, saved); fixture.data.device.items[0].name = saved.name; }
+      else if (method === 'DELETE') fixture.data.device.items = [];
+      else return route.fallback();
+      return route.fulfill({ json: { code: 0, message: null, data: true } });
     });
     // 摘要首次请求可能先于 fixture 更新，显式刷新后验证长 ID。
     await page.getByRole('button', { name: '刷新设备', exact: true }).click();
