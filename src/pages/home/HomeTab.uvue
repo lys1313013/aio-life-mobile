@@ -35,6 +35,8 @@ import { nextTick, computed, getCurrentInstance, reactive, ref, watch, onMounted
 import { homeCards, homeCardPreferences } from '../../services/home-cards.ts'
 import { homeDataRevision } from '../../services/home-refresh.ts'
 import { bindingNavigationRevision } from '../../services/binding-navigation.ts'
+import { ACCOUNT_BINDINGS_PAGE } from '../../services/binding-route.ts'
+import { pushPage } from '../../services/page-push.ts'
 import { cachedMenuAccess, loadMenuAccess } from '../../services/menu-access-cache.ts'
 import { createHomeRefreshScheduler, homeSectionRefreshSeconds } from './services/refresh-scheduler.ts'
 import { openExternalLink } from '../../services/external-link.ts'
@@ -583,9 +585,9 @@ function startOverviewCard(card: OverviewCard) {
 import { desktopWidgetReady } from '../../services/native-desktop-widget.ts'
 tab.onReady(desktopWidgetReady)
 // #endif
+// #ifdef MP-WEIXIN
 tab.onReady(() => startup.mark('pageReady'))
 watch(() => [renderedSections.value.map(row => row.cardKey).join('|'), githubBound.value], () => {
-// #ifdef MP-WEIXIN
   if (!active || !businessActive.value) return
   for (const key of Object.keys(states)) void startSection(key)
   startup.measure()
@@ -1134,10 +1136,17 @@ function taskTimeRange(task: WatchedTask) {
   const clock = [task.startTime, task.endTime].filter(Boolean).map(value => value!.slice(11, 16)).join(' - ')
   return [date(task.plannedDate), clock, task.dueDate ? '截止 ' + date(task.dueDate) : ''].filter(Boolean).join(' ')
 }
+function needsShanbayKey(item: OverviewCard) {
+  return item.type === 'SHANBAY' && !!item.error && item.error.includes('扇贝 API Key')
+}
 function openOverviewLink(item: OverviewCard, destination?: string) {
   // 与 Web 一致：未配置链接的图标/标题和卡片正文都只刷新当前卡片。
   if (item.locked) {
     void unlockHomeCard(['/pages/home/index', ...(cardRoutes[item.type] ? [cardRoutes[item.type]] : [])], () => loadCard(item, true), () => !interactionDisabled.value)
+    return
+  }
+  if (needsShanbayKey(item)) {
+    pushPage({ url: ACCOUNT_BINDINGS_PAGE })
     return
   }
   if (!destination) { loadCard(item); return }
@@ -1312,13 +1321,13 @@ function trendLines(points) {
                   }}</text
                 ></view
               ><view class="stat-bottom"
-                ><text class="stat-caption" :class="themeClass('stat-caption')">{{
-                  item.locked ? '解锁' : item.error
-                    ? '加载失败，点击重试'
-                    : item.totalTitle || ''
+                ><text class="stat-caption" :max-lines="1" :class="themeClass('stat-caption')">{{
+                  item.locked ? '解锁' : needsShanbayKey(item)
+                    ? '点标题更新授权'
+                    : item.error || item.totalTitle || ''
                 }}</text
                 ><text class="stat-total" :class="themeClass('stat-total')">{{
-                  item.totalValue == null ? '—' : item.totalValue
+                  item.error ? '重试' : item.totalValue == null ? '—' : item.totalValue
                 }}</text></view
               >
             </view>
@@ -1759,8 +1768,12 @@ flex-shrink: 0;
 }
 .stat-caption {
   flex-shrink: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .stat-total {
+  flex-shrink: 0;
   margin-left: $space-detail;
 }
 .section-cell {

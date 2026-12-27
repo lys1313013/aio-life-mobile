@@ -2,6 +2,41 @@ const { baseURL } = require('../support/base-url.cjs');
 const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures');
 
+test('扇贝刷新失败显示原因，失效的授权可从标题进入账号绑定', async ({ page, apiMock }) => {
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  const task = { type: 'SHANBAY', title: '扇贝单词', totalTitle: '今日时长' };
+  let failure = '扇贝请求频繁，请稍后重试';
+  let reads = 0;
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'mock-shanbay'));
+  apiMock({
+    'GET /api/user/info': ok({ id: '7', nickname: '模拟用户' }),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/home/cards': ok([{ cardKey: 'overview.shanbay', title: task.title, group: 'overview', isEnabled: 1, sortOrder: 1 }]),
+    'GET /api/dashboard/tasks': ok([task]),
+    'GET /api/dashboard/card/SHANBAY': () => {
+      reads++;
+      if (failure) return { json: { code: 113000, message: failure, data: null } };
+      return ok({ ...task, value: '未打卡', totalValue: '0 分钟', titleClickUrl: 'https://web.shanbay.com/wordsweb/#/books' });
+    },
+    'GET /api/userbinds/list': ok([{ id: '8', platform: 'shanbay', platformUsername: 'fixture' }]),
+  });
+  await page.goto('/#/pages/home/index');
+  const retry = page.getByRole('button', { name: '重试扇贝单词', exact: true });
+  await expect(retry).toContainText(failure);
+  failure = '';
+  await retry.getByText('重试', { exact: true }).click();
+  const card = page.getByRole('button', { name: '刷新扇贝单词', exact: true });
+  await expect(card).toContainText('0 分钟');
+  failure = '扇贝 API Key 无效或已过期';
+  await card.getByText('今日时长', { exact: true }).click();
+  await expect(retry).toContainText('点标题更新授权');
+  await retry.getByRole('button', { name: '扇贝单词标题' }).click();
+  await expect(page.getByRole('button', { name: '编辑扇贝单词绑定' })).toBeVisible();
+  expect(reads).toBe(3);
+});
+
 async function setup(page) {
   const state = { calls: {}, fail: false, release: null, pending: null };
   await page.addInitScript(() => {
