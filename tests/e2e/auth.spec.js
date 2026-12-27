@@ -63,56 +63,52 @@ test('矮屏登录页隐藏滚动条，仍能滚到服务条款', async ({ page,
   await expect(terms).toBeInViewport();
 });
 
-test('默认记住账号但不记住密码，登录退出和刷新后恢复账号', async ({ page }) => {
+const rememberedKey = 'aio-life-mobile.remembered-login.v1';
+const readLogin = page => page.evaluate(key => JSON.parse(localStorage.getItem(key))?.data, rememberedKey);
+
+test('只记住成功登录的账号，退出和刷新后密码为空', async ({ page }) => {
   await mockApi(page);
-  await page.goto('/');
-  await expect(page.getByRole('checkbox', { name: '记住密码' })).toHaveAttribute('aria-checked', 'false');
   await signIn(page);
+  await expect(page.locator('.dashboard-scroll')).toBeVisible();
+  expect(await readLogin(page)).toEqual({ username: 'test' });
   await signOut(page);
   await page.reload();
   await expect(page.locator('[aria-label="账号"] input')).toHaveValue('test');
   await expect(page.locator('[aria-label="密码"] input')).toHaveValue('');
-  await expect(page.getByRole('checkbox', { name: '记住密码' })).toHaveAttribute('aria-checked', 'false');
-});
-
-test('记住密码后退出及刷新恢复，更新后保存，取消只清除密码并保留账号', async ({ page }) => {
-  await mockApi(page);
-  await page.goto('/');
-  await page.getByRole('checkbox', { name: '记住密码' }).click();
-  await page.locator('[aria-label="账号"] input').fill(' fixture-user ');
-  await page.locator('[aria-label="密码"] input').fill(' fixture-password ');
+  await expect(page.getByRole('checkbox', { name: '记住密码' })).toHaveCount(0);
+  await page.locator('[aria-label="账号"] input').fill(' fixture-updated ');
+  await page.locator('[aria-label="密码"] input').fill('fixture-new-password');
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await signOut(page);
-  await page.reload();
-  await expect(page.getByRole('checkbox', { name: '记住密码' })).toHaveAttribute('aria-checked', 'true');
-  await expect(page.locator('[aria-label="账号"] input')).toHaveValue('fixture-user');
-  await expect(page.locator('[aria-label="密码"] input')).toHaveValue(' fixture-password ');
-  await expect(page.locator('[aria-label="密码"] input')).toHaveAttribute('type', 'password');
-  await page.locator('[aria-label="账号"] input').fill('fixture-updated');
-  await page.locator('[aria-label="密码"] input').fill('fixture-updated-password');
-  await page.getByRole('button', { name: '登录', exact: true }).click();
-  await signOut(page);
-  await expect(page.locator('[aria-label="账号"] input')).toHaveValue('fixture-updated');
-  await expect(page.locator('[aria-label="密码"] input')).toHaveValue('fixture-updated-password');
-  await page.locator('[aria-label="账号"] input').fill('fixture-not-signed-in');
-  await page.getByRole('checkbox', { name: '记住密码' }).click();
-  // 取消立即清除密码，保留上次成功登录的账号，不保存尚未登录的输入。
-  await page.reload();
-  await expect(page.getByRole('checkbox', { name: '记住密码' })).toHaveAttribute('aria-checked', 'false');
-  await expect(page.locator('[aria-label="账号"] input')).toHaveValue('fixture-updated');
+  expect(await readLogin(page)).toEqual({ username: 'fixture-updated' });
   await expect(page.locator('[aria-label="密码"] input')).toHaveValue('');
 });
 
-test('勾选记住后登录失败，不保存错误的账号密码', async ({ page }) => {
+test('已有会话直接进入首页时清除旧密码，保留账号和当前会话', async ({ page }) => {
+  const requests = await mockApi(page);
+  await page.addInitScript(key => {
+    localStorage.setItem('aio-life-mobile.access-token.v1', 'e2e-token');
+    localStorage.setItem(key, JSON.stringify({
+      type: 'object', data: { username: 'fixture-user', password: 'legacy-fixture' },
+    }));
+  }, rememberedKey);
+  await page.goto('/#/pages/home/index');
+  await expect(page.locator('.dashboard-scroll')).toBeVisible();
+  expect(await readLogin(page)).toEqual({ username: 'fixture-user' });
+  expect(requests.login).toBe(0);
+  await signOut(page);
+  await expect(page.locator('[aria-label="账号"] input')).toHaveValue('fixture-user');
+  await expect(page.locator('[aria-label="密码"] input')).toHaveValue('');
+});
+
+test('登录失败不保存错误的账号密码', async ({ page }) => {
   await mockApi(page, { rejectLogin: true });
-  await page.goto('/');
-  await page.getByRole('checkbox', { name: '记住密码' }).click();
   await signIn(page);
   await expect(page.getByText('用户名或密码错误')).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('checkbox', { name: '记住密码' })).toHaveAttribute('aria-checked', 'false');
   await expect(page.locator('[aria-label="账号"] input')).toHaveValue('');
   await expect(page.locator('[aria-label="密码"] input')).toHaveValue('');
+  expect(await readLogin(page)).toBeUndefined();
 });
 
 test('空表单不请求，业务错误可见，重复点击不重复提交', async ({ page }) => {

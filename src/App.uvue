@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onHide, onLaunch, onShow } from '@dcloudio/uni-app'
+import { readRememberedUsername } from './services/remembered-login.ts'
 import { restoreSession, session } from './services/session.ts'
 import { installBackGuard } from './services/page-back.ts'
 import { installUnlockLifecycle, invalidateUnlocks } from './services/secondary-lock.ts'
@@ -48,6 +49,8 @@ onLaunch(options => {
   initializeTheme()
   restoreSession()
   // #ifdef APP-ANDROID
+  // 已登录用户可能直接进入首页，也要清除旧版本保存在本地的密码。
+  readRememberedUsername()
   installDesktopWidget()
   // #endif
   // #ifdef MP-WEIXIN

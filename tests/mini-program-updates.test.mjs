@@ -8,7 +8,7 @@ const { installMiniProgramUpdates } = await import('data:text/javascript;base64,
 const userData = {
   'aio-life-mobile.access-token.v1': 'mock-token',
   'aio-life-mobile.theme.v1': 'dark',
-  'aio-life-mobile.remembered-login.v1': { username: 'mock-user', password: 'mock-password' },
+  'aio-life-mobile.remembered-login.v1': { username: 'mock-user' },
   'aio-life-mobile.password-vault.mock': { setting: 'mock-local-setting' },
   'aio-life-mobile.mbti.pending.mock-user': { testId: 'mock-test' },
   'mock-other-storage': 'mock-value',
@@ -37,7 +37,7 @@ function setup(values = userData, options = {}) {
   return { storage, dialogs, events, callbacks, initialValues: structuredClone(values) }
 }
 function assertUserDataPreserved(c) {
-  // 登录、主题、记住密码和任意本地数据均须原样保留。
+  // 登录、主题、记住的账号和任意本地数据均须原样保留。
   assert.deepEqual(Object.fromEntries(c.storage), c.initialValues)
 }
 test('首次安装及已有用户启动均不弹更新完成通知，不读写本地存储', () => {
