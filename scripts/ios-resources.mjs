@@ -32,6 +32,7 @@ function copyResources(www, manifest) {
   }
   const service = fs.readFileSync(path.join(www, 'app-service.js'), 'utf8');
   if (!service.includes('secureRandomHexByJs') || !service.includes('openExternalWebByJs') ||
+      !service.includes('desktopWidgetByJs') || !service.includes('onDesktopWidgetLinkByJs') ||
       !service.includes('setTabBarScaleByJs') || !fs.readdirSync(path.join(www, 'bytes')).length ||
       !fs.statSync(path.join(www, 'app-config.js')).size) throw new Error('iOS 业务资源或 UTS 绑定缺失');
   const apps = path.join(host, 'uni-app-x');
@@ -47,6 +48,7 @@ const plugins = [
   { id: 'aio-external-link', name: 'ExternalLink' },
   { id: 'aio-tab-bar', name: 'TabBar' },
   { id: 'aio-theme-reveal', name: 'ThemeReveal' },
+  { id: 'aio-desktop-widget', name: 'DesktopWidget' },
 ];
 
 function copyPlugin(base, { id, name }, release) {
