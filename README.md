@@ -44,9 +44,11 @@ H5 生产部署默认使用同源 `/api`，LeetCode 页面也通过业务后端�
 
 ## H5 镜像发布
 
-[CI](.github/workflows/ci.yml) 在单元测试、H5 构建、浏览器回归和微信包体检查通过后，复用同一份 `dist/build/h5/` 构建 [Nginx 镜像](Dockerfile)并检查首页、图标和缺失资源。向 `main` 推送或在 GitHub Actions 的 `Validate` 中选择 `main` 手动运行时发布镜像。PR、其他分支和 fork 只验证，不发布。镜像发布与服务器更新分开执行。
+[CI](.github/workflows/ci.yml) 在单元测试、H5 构建和微信包体检查通过后，用 `dist/build/h5/` 构建 [Nginx 镜像](Dockerfile)。容器健康、首页、图标和缺失资源检查通过后，直接发布 `aio-life-mobile:latest`。向 `main` 推送或在 GitHub Actions 的 `Validate` 中选择 `main` 手动运行时发布。重跑旧提交、PR、其他分支和 fork 均不发布。服务器更新单独执行。
 
-在 **Mobile 仓库** 的 GitHub Actions Secrets 配置 `ALIYUN_ACR_REGISTRY`、`ALIYUN_ACR_NAMESPACE`、`ALIYUN_ACR_USERNAME` 和 `ALIYUN_ACR_PASSWORD`。确认地址和命名空间与主仓库 Compose 一致，账号可推送和读取 `aio-life-mobile`。发布时缺少任一项会失败。工作流先推送 `sha-<完整提交号>`，再更新 `latest`，从 ACR 读取并比对两个标签的镜像摘要，结果见运行摘要。
+浏览器回归复用同一份 H5 产物并行运行。失败分片单独报告并保留诊断产物，会使整体工作流标红，不阻塞发布，也不会回退镜像。确认发布结果时查看 `H5 runtime image` 的运行摘要。
+
+在 **Mobile 仓库** 的 GitHub Actions Secrets 配置 `ALIYUN_ACR_REGISTRY`、`ALIYUN_ACR_NAMESPACE`、`ALIYUN_ACR_USERNAME` 和 `ALIYUN_ACR_PASSWORD`。确认地址和命名空间与主仓库 Compose 一致，账号可推送和读取 `aio-life-mobile`。缺少任一项时发布失败。ACR 只推送 `latest`，推送回执与远端摘要一致后记录提交号和镜像摘要。
 
 本地可在仓库根目录验证运行镜像。使用默认同源配置，避免 `.env.local` 覆盖 `VITE_WEB_API_BASE_URL`。
 

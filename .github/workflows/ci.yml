@@ -87,6 +87,8 @@ jobs:
       AUDIT_SPECS: '(^|[ /])(qa-|time[.-]|ui-fix-|web-parity-|spacing-|tab-bar[.]|life-footprints[.])'
     strategy:
       fail-fast: false
+      # 保留一个并发位置给镜像任务，避免 20 个分片占满标准运行器。
+      max-parallel: 19
       matrix:
         suite: [audit, regular]
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
@@ -102,9 +104,14 @@ jobs:
           name: h5-${{ github.sha }}
           path: dist/build/h5/
       - name: Run browser regression
+        id: regression
         env:
           FILTER: ${{ matrix.suite == 'audit' && '--grep' || '--grep-invert' }}
         run: npm run test:e2e -- "$FILTER" "$AUDIT_SPECS" --shard=${{ matrix.shard }}/10
+      - name: Report failed browser shard
+        if: failure() && steps.regression.outcome == 'failure'
+        run: |
+          echo '浏览器回归失败，详见 playwright-${{ matrix.suite }}-${{ matrix.shard }}。镜像发布结果请查看 H5 runtime image。' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -117,7 +124,7 @@ jobs:
 
   image:
     name: H5 runtime image
-    needs: [unit, build, weixin, e2e]
+    needs: [unit, build, weixin]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -128,7 +135,7 @@ jobs:
         with:
           name: h5-${{ github.sha }}
           path: dist/build/h5/
-      - name: Build and check the tested H5 bundle
+      - name: Build and check the H5 bundle
         run: |
           set -euo pipefail
           docker build --provenance=false --sbom=false \
@@ -153,6 +160,7 @@ jobs:
       - name: Publish main to Alibaba Cloud ACR
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.fork
         env:
+          GH_TOKEN: ${{ github.token }}
           ACR_REGISTRY: ${{ secrets.ALIYUN_ACR_REGISTRY }}
           ACR_NAMESPACE: ${{ secrets.ALIYUN_ACR_NAMESPACE }}
           ACR_USERNAME: ${{ secrets.ALIYUN_ACR_USERNAME }}
@@ -163,18 +171,21 @@ jobs:
             echo "::error::All four ALIYUN_ACR secrets are required"
             exit 1
           }
+          # 重跑历史工作流时，不能把已发布的 latest 覆盖成旧提交。
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "Skipped latest because main has moved to $head" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           printf '%s' "$ACR_PASSWORD" | docker login "$ACR_REGISTRY" --username "$ACR_USERNAME" --password-stdin
           trap 'docker logout "$ACR_REGISTRY" >/dev/null' EXIT
-          image="$ACR_REGISTRY/$ACR_NAMESPACE/aio-life-mobile"
-          for tag in "sha-$GITHUB_SHA" latest; do
-            docker tag aio-life-mobile:ci "$image:$tag"
-            docker push "$image:$tag"
-            digest=$(docker buildx imagetools inspect "$image:$tag" | awk '$1 == "Digest:" {print $2; exit}')
-            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Missing ACR digest for $tag"; exit 1; }
-            if [[ "$tag" == latest ]]; then
-              [[ "$digest" == "$revision_digest" ]] || { echo "::error::ACR tags point to different images"; exit 1; }
-            else
-              revision_digest="$digest"
-            fi
-            echo "Verified aio-life-mobile:$tag at $digest" | tee -a "$GITHUB_STEP_SUMMARY"
-          done
+          image="$ACR_REGISTRY/$ACR_NAMESPACE/aio-life-mobile:latest"
+          docker tag aio-life-mobile:ci "$image"
+          docker push "$image" | tee "$RUNNER_TEMP/mobile-push.log"
+          pushed=$(awk '$2 == "digest:" {print $3}' "$RUNNER_TEMP/mobile-push.log")
+          remote=$(docker buildx imagetools inspect "$image" | awk '$1 == "Digest:" {print $2}')
+          [[ "$pushed" =~ ^sha256:[0-9a-f]{64}$ && "$remote" == "$pushed" ]] || {
+            echo "::error::Could not verify the published ACR digest for latest"
+            exit 1
+          }
+          echo "Verified aio-life-mobile:latest at $remote for $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
