@@ -105,7 +105,7 @@ test('生活用品触底失败重试原页且末页停止',async({page,apiMock})
   await expect(button(page,'编辑末条')).toBeInViewport()
   expect(reads).toEqual(['1','2','2'])
 })
-test('生活用品封面失败可独立重试，点击照片进入编辑',async({page,apiMock})=>{
+test('生活用品封面失败可独立重试，点照片预览、点文字编辑并再次预览',async({page,apiMock})=>{
   const fileId='b3863ef5-d24e-4120-964e-9cc49f01c880'
   const image=require('node:fs').readFileSync(require.resolve('../../src/static/book.png'))
   let reads=0
@@ -118,7 +118,19 @@ test('生活用品封面失败可独立重试，点击照片进入编辑',async(
   await expect(page.locator('.cover.goods-media-loaded')).toBeVisible()
   expect(reads).toBe(2)
   await expect(page).toHaveURL(/goods\/household$/)
-  await page.locator('.cover-photo').click()
+  await button(page,'预览薄荷牙膏照片').click()
+  const dialog=page.getByRole('dialog',{name:'薄荷牙膏照片',exact:true})
+  await expect(dialog.locator('.viewer-tint')).toHaveCSS('opacity','1')
+  await expect(page).toHaveURL(/goods\/household$/)
+  expect(reads).toBe(2)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await button(page,'编辑薄荷牙膏').click()
+  await expect(page.getByRole('textbox',{name:'用品名称'})).toHaveValue(item.name)
+  await button(page,'预览附件').click()
+  await expect(dialog.locator('.viewer-tint')).toHaveCSS('opacity','1')
+  await dialog.locator('.viewer-stage').click()
+  await expect(dialog).toHaveCount(0)
   await expect(page.getByRole('textbox',{name:'用品名称'})).toHaveValue(item.name)
 })
 

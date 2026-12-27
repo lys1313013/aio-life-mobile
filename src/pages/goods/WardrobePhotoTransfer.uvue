@@ -2,7 +2,7 @@
 import { computed, onUnmounted, ref } from 'vue';
 import type { ModalAnchor } from '../../services/modal-motion.ts';
 import { useWindowResize } from '../../services/window-resize.ts';
-import { fitPhoto, thumbnailPose, type PhotoTransfer } from './services/wardrobe/photo-geometry.ts';
+import { fitPhoto, thumbnailPose, type PhotoTransfer } from '../../services/photo/geometry.ts';
 
 // 独立于骨架和表单，详情返回时不重建移动中的照片。
 const props = defineProps<{

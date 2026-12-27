@@ -1,0 +1,13 @@
+<script setup lang="ts">
+import { injectPhotoPreview } from '../services/photo/preview.ts';
+import ModalMotion from './ModalMotion.uvue';
+import PhotoViewer from './PhotoViewer.uvue';
+
+const { preview, viewer, liftedPhoto, clearPreview } = injectPhotoPreview();
+</script>
+
+<template>
+  <ModalMotion>
+    <PhotoViewer v-if="preview" ref="viewer" :photo="preview" @lift="liftedPhoto = $event" @close="clearPreview" />
+  </ModalMotion>
+</template>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PhotoPreviewLayer from '../../components/PhotoPreviewLayer.uvue';
+import { usePhotoPreview } from '../../services/photo/preview.ts';
 import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
 import { computed, ref, watch } from 'vue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
@@ -28,6 +30,7 @@ import MovieWatchFields from './components/MovieWatchFields.uvue';
 import { applyMovieParse, libraryPayload, movieDraft, setLibraryCover } from './services/library-form.ts';
 import { deleteLibrary, fetchLibraryDetail, parseDouban, saveLibrary } from './services/media.ts';
 import cinemaPoster from './static/cinema-poster.jpg';
+const { backFromPhoto } = usePhotoPreview();
 
 const typeLabels = ['电影', '剧集', '动漫', '纪录片', '其他'];
 const statusLabels = ['想看', '在看', '看过', '搁置'];
@@ -130,6 +133,7 @@ function cancel() {
 }
 onBackPress(event => {
   if (event.from !== 'backbutton') return false;
+  if (backFromPhoto()) return true;
   if (locked.value) return true;
   if (!panel.value && (!form.value || snapshot(form.value) === initial)) return false;
   cancel();
@@ -252,7 +256,7 @@ async function remove() {
       <view class="movie-ticket" :class="themeClass('movie-ticket')">
         <view class="movie-identity">
           <view class="movie-poster">
-            <AttachmentField :files="form.files" :cover-fallback="form.coverImgUrl" cover images-only :max-count="1" :style="{ marginBottom: 0 }"
+            <AttachmentField :photo-label="(form.title || '') + '封面'" :files="form.files" :cover-fallback="form.coverImgUrl" cover images-only :max-count="1" :style="{ marginBottom: 0 }"
               upload-path="/file/upload" :form-data="{ bizType: 'movie_cover' }" :disabled="locked"
               @update:files="setLibraryCover(form, $event)" @busy-change="attachmentBusy = $event">
               <template #emptyCover>
@@ -264,7 +268,7 @@ async function remove() {
               </template>
               <template v-if="!form.fileId && form.coverImgUrl" #coverPreview>
                 <view class="library-external-cover">
-                  <LibraryCover file-id="" :url="form.coverImgUrl" :title="form.title" kind="movie" compact />
+                  <LibraryCover previewable file-id="" :url="form.coverImgUrl" :title="form.title" kind="movie" compact />
                 </view>
               </template>
             </AttachmentField>
@@ -353,6 +357,7 @@ async function remove() {
           </template>
         </AdaptiveModal>
       </ModalMotion>
+      <PhotoPreviewLayer />
     </template>
 
     <template #actions>

@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test');
+const { waitForMotion } = require('./support/motion');
 const fs = require('node:fs');
 const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
 const file = (key, extra={}) => ({key,directory:false,size:'10240',lastModified:'2026-10-03T02:30:00Z',previewable:false,...extra});
@@ -142,8 +143,13 @@ for(const width of [390,768,1440])for(const theme of ['light','dark']) {
       expect(bounds.scrollWidth).toBeLessThanOrEqual(bounds.width + 1);
     }
     fs.mkdirSync('artifacts/storage-admin',{recursive:true});await page.screenshot({path:`artifacts/storage-admin/${width}-${theme}-list.png`,fullPage:true});
-    await page.getByRole('button',{name:'预览 '+keys[1],exact:true}).click();await expect(page.getByRole('dialog',{name:'预览 '+keys[1],exact:true})).toBeVisible();
-    await page.screenshot({path:`artifacts/storage-admin/${width}-${theme}-preview.png`,fullPage:true});await page.getByRole('button',{name:'关闭',exact:true}).click();
+    await page.getByRole('button',{name:'预览 '+keys[1],exact:true}).click();
+    const photo=page.getByRole('dialog',{name:'预览 '+keys[1],exact:true});
+    await expect(photo.locator('.viewer-tint')).toHaveCSS('opacity','1');
+    await waitForMotion(page);
+    await page.screenshot({path:`artifacts/storage-admin/${width}-${theme}-preview.png`,fullPage:true});
+    await photo.locator('.viewer-stage').click();
+    await expect(photo).toHaveCount(0);
     const downloaded=page.waitForEvent('download');await page.getByRole('button',{name:'下载 '+keys[0],exact:true}).click();expect((await downloaded).suggestedFilename()).toBe(keys[0]);
     await page.getByRole('button',{name:'删除 '+keys[0],exact:true}).click();await page.getByRole('button',{name:'确定',exact:true}).click();await expect(page.getByText('文件仍被业务记录引用，不能删除',{exact:true})).toBeVisible();
     await expect(page.locator('.storage-card')).toHaveCount(4);await page.screenshot({path:`artifacts/storage-admin/${width}-${theme}-delete.png`,fullPage:true});

@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
+const { waitForMotion } = require('./support/motion');
 const { deviceStatistics } = require('./support/device-statistics');
 const { setup, id } = require('./qa-records-fixtures');
 const fs = require('node:fs');
@@ -151,6 +152,7 @@ for (const [scenario, width, colorScheme] of [['下载失败', 390, 'light'], ['
         await editor.getByRole('textbox', { name: '名称', exact: true }).fill('只修改设备名称');
         await save.click();
         await expect(editor).toHaveCount(0);
+        await expect(page.locator('.device-page-active').getByText('只修改设备名称', { exact: true })).toBeVisible();
         expect(saved).toEqual({ name: '只修改设备名称' });
         expect(uploads).toBe(0);
         return;
@@ -182,13 +184,20 @@ for (const [scenario, width, colorScheme] of [['下载失败', 390, 'light'], ['
       expect([uploadedSize.width, uploadedSize.height]).toEqual([initialSize.width, initialSize.height]);
       await attachments.screenshot({ path: info.outputPath('replacement.png') });
       await tile.getByRole('button', { name: '预览附件', exact: true }).click();
-      const preview = page.locator('uni-page[data-page="uni:previewImage"]');
-      await expect(preview).toBeVisible();
-      expect(await preview.evaluate(node => Number(getComputedStyle(node).zIndex))).toBeGreaterThan(1100);
-      await preview.click();
+      const preview = page.getByRole('dialog', { name: '模拟设备照片', exact: true });
+      await expect(preview.locator('.viewer-tint')).toHaveCSS('opacity', '1');
+      await waitForMotion(page);
+      // 读取原始宽度时避免 Playwright 在 H5 主环境中对自定义 input 推断原生角色。
+      const enlarged = page.locator('[role="dialog"][aria-label="模拟设备照片"] .viewer-image img');
+      await expect(enlarged).toHaveJSProperty('naturalWidth', 72);
+      await expect(enlarged).toHaveAttribute('src', await newImage.getAttribute('src'));
+      await expect(page.locator('uni-page[data-page="uni:previewImage"]')).toHaveCount(0);
+      await preview.locator('.viewer-stage').click();
       await expect(preview).toHaveCount(0);
       await save.click();
       await expect(editor).toHaveCount(0);
+      // 深链保存后会重建列表，等新封面可预览再清理模拟路由。
+      await expect(page.locator('.device-page-active').getByRole('button', { name: '预览模拟设备照片', exact: true })).toBeEnabled();
       expect(saved).toEqual({ type: '82', fileId: uploadedId });
       expect(record.remark).toBe('原设备备注');
       expect(uploads).toBe(2);
@@ -220,6 +229,19 @@ test('公共附件组件识别 MIME 与扩展名，多图片和文档在只读�
   await expect(attachments.getByRole('button', { name: '添加图片', exact: true })).toHaveCount(0);
   await expect(detail.getByRole('button', { name: '添加文件', exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath('shared-attachments.png') });
+  for (const name of ['模拟照片.JPG', '没有扩展名的图片']) {
+    const tile = attachments.locator('.attachment-tile').filter({ has: page.locator(`[aria-label="${name}"]`) });
+    await tile.getByRole('button', { name: '预览附件' }).click();
+    const dialog = page.getByRole('dialog', { name, exact: true });
+    await expect(dialog.locator('.viewer-tint')).toHaveCSS('opacity', '1');
+    await expect(tile).toHaveCSS('opacity', '0');
+    await expect(attachments.locator('.attachment-lifted')).toHaveCount(1);
+    await waitForMotion(page);
+    await dialog.locator('.viewer-stage').click({ position: { x: 20, y: 20 } });
+    await expect(dialog).toHaveCount(0);
+    await expect(tile).toHaveCSS('opacity', '1');
+    await expect(detail).toBeVisible();
+  }
 });
 
 
@@ -270,4 +292,65 @@ test('设备取消选择和上传失败保留类型图标，上传期间禁止�
   await expect(replace).toBeEnabled();
   expect((await attachments.boundingBox()).height).toBe(before.height);
   expect(uploads).toBe(2);
+});
+
+const photoFile = { id: fileId, fileName: '模拟附件.png', fileType: 'image/png' };
+async function openAttachments(page, apiMock, path, handlers) {
+  await page.setViewportSize({ width: 390, height: 760 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'attachment-fixture'));
+  apiMock({
+    'GET /api/user/info': ok({ id: '1', nickname: '模拟管理员', roles: ['admin'] }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    ['GET /api/file/preview/' + fileId]: { contentType: 'image/png', body: image },
+    ...handlers,
+  });
+  await page.goto('/#/pages/' + path);
+}
+
+for (const kind of ['activity', 'honor']) {
+  test(kind + ' 编辑页预览附件复用已加载的图片，返回保留表单', async ({ page, apiMock }) => {
+    const record = { id, title: '模拟记录', files: [photoFile] };
+    await openAttachments(page, apiMock, 'records/' + kind + '-edit?id=' + id, kind === 'activity' ? {
+      'GET /api/sysDictType/getByDictType': ok({ dictDetailList: [{ value: '1', label: '演出' }] }),
+      'GET /api/event-records': ok({ items: [{ ...record, eventType: '1', eventDate: '2026-10-01' }], total: 1 }),
+    } : {
+      'GET /api/honorCategories': ok([]),
+      ['GET /api/honorRecords/' + id]: ok({ ...record, honorDate: '2026-10-01', isPublic: 1, isTop: 0 }),
+    });
+    const trigger = page.getByRole('button', { name: '预览附件', exact: true });
+    await trigger.click();
+    const photo = page.getByRole('dialog', { name: photoFile.fileName, exact: true });
+    await expect(photo.locator('.viewer-tint')).toHaveCSS('opacity', '1');
+    const url = await trigger.locator('img').getAttribute('src');
+    await expect(photo.locator('.viewer-image img')).toHaveAttribute('src', url);
+    await page.keyboard.press('Escape');
+    await expect(photo).toHaveCount(0);
+    await expect(trigger).toBeEnabled();
+    await expect(page.getByRole('textbox', { name: kind === 'activity' ? '活动名称' : '标题', exact: true })).toHaveValue(record.title);
+  });
+}
+
+test('反馈管理正文与评论使用同一附件时只隐藏点击的缩略图，收起后保留回复', async ({ page, apiMock }) => {
+  const row = { id, title: '模拟反馈', feedbackType: 'BUG', status: 'PENDING', commentCount: 1 };
+  await openAttachments(page, apiMock, 'admin/index?kind=feedback', {
+    'GET /api/feedback/admin/list': ok({ items: [row], total: 1 }),
+    ['GET /api/feedback/admin/' + id]: ok({
+      ...row, content: '模拟内容', files: [photoFile],
+      comments: [{ id: '11', content: '模拟评论', files: [photoFile], userName: '模拟用户' }],
+    }),
+  });
+  await page.getByRole('button', { name: '详情', exact: true }).click();
+  const detail = page.getByRole('dialog', { name: '反馈详情', exact: true });
+  const reply = detail.getByRole('textbox', { name: '回复', exact: true });
+  await reply.fill('未发送的回复');
+  const comment = detail.locator('.admin-comment');
+  await comment.getByRole('button', { name: '预览附件' }).click();
+  const photo = page.getByRole('dialog', { name: photoFile.fileName, exact: true });
+  await expect(photo.locator('.viewer-tint')).toHaveCSS('opacity', '1');
+  await expect(comment.locator('.attachment-tile')).toHaveCSS('opacity', '0');
+  await expect(detail.locator('.attachment-lifted')).toHaveCount(1);
+  await photo.locator('.viewer-stage').click();
+  await expect(photo).toHaveCount(0);
+  await expect(reply).toHaveValue('未发送的回复');
 });

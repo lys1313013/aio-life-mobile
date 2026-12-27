@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, getCurrentInstance, onUnmounted, ref } from 'vue';
-import AdaptiveModal from '../../components/AdaptiveModal.uvue';
-import { navigationLayout, readNavigationCapsule, weixinWindowBottom } from '../../services/navigation-layout.ts';
-import { useWindowResize } from '../../services/window-resize.ts';
-import { themeClass } from '../../services/theme.ts';
-import spacing from '../../styles/spacing.json';
-import { fitPhoto, thumbnailPose, type Pose } from './services/wardrobe/photo-geometry.ts';
-import { usePhotoGestures } from './services/wardrobe/photo-gestures.ts';
-import type { PhotoPreview } from './services/wardrobe/photo-preview.ts';
+import AdaptiveModal from './AdaptiveModal.uvue';
+import { navigationLayout, readNavigationCapsule, weixinWindowBottom } from '../services/navigation-layout.ts';
+import { useWindowResize } from '../services/window-resize.ts';
+import { themeClass } from '../services/theme.ts';
+import spacing from '../styles/spacing.json';
+import { fitPhoto, thumbnailPose, type Pose } from '../services/photo/geometry.ts';
+import { usePhotoGestures } from '../services/photo/gestures.ts';
+import type { PhotoPreview } from '../services/photo/preview.ts';
 
 const props = defineProps<{ photo: PhotoPreview }>();
 const emit = defineEmits(['close', 'lift']);
@@ -140,7 +140,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <AdaptiveModal lightbox fill :opening-motion="false" :label="(photo.name || '衣物') + '照片'"
+  <AdaptiveModal lightbox fill :opening-motion="false" :label="photo.label"
     aria-description="轻点或下拉关闭，双击或双指缩放" @keydown.space.prevent="toggleZoom()" @close="close">
     <template #backdrop>
       <view class="viewer-shade" :style="shade.filter" aria-hidden="true">
@@ -148,12 +148,13 @@ onUnmounted(() => {
       </view>
     </template>
     <template #overlay>
+      <!-- 微信要保留轻点和双击依赖的 tap，仅在移动时阻止底页滚动。 -->
       <view class="viewer-stage" :class="{ 'viewer-zoomed': zoomed }" @click.stop="shown ? click($event) : close()"
-        @touchstart.stop="begin" @touchmove.stop.prevent="move" @touchend.stop="end" @touchcancel.stop="end($event, true)"
+        @touchstart="begin" @touchmove.stop.prevent="move" @touchend="end" @touchcancel.stop="end($event, true)"
         @mousedown.prevent="begin" @mousemove="move" @mouseup="end" @mouseleave="end($event, true)">
         <view class="viewer-picture" :style="picture" :class="{ 'viewer-raised': shown, 'viewer-return': phase === 'returning' }"
           @transitionend.self="motionEnded">
-          <image class="viewer-image" :src="photo.source" mode="aspectFit" :aria-label="photo.name || '衣物'"
+          <image class="viewer-image" :src="photo.source" mode="aspectFit" :aria-label="photo.label"
             @load="loaded" @error="failed" />
         </view>
       </view>
@@ -162,7 +163,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped lang="scss">
-@use '../../styles/theme-tokens' as *;
+@use '../styles/theme-tokens' as *;
 
 .viewer-shade, .viewer-tint, .viewer-stage { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
 .viewer-shade {
@@ -172,7 +173,7 @@ onUnmounted(() => {
   /* #endif */
 }
 .viewer-tint {
-  // 保留衣橱的轮廓，不支持背景模糊时也能透出原页面。
+  // 保留底页的轮廓，不支持背景模糊时也能透出原页面。
   background-color: rgba(18, 24, 38, .28);
   transition-property: opacity;
   transition-timing-function: ease-out;

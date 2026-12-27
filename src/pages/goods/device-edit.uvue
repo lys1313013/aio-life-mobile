@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PhotoPreviewLayer from '../../components/PhotoPreviewLayer.uvue';
+import { usePhotoPreview } from '../../services/photo/preview.ts';
 import ItemPreferences from './ItemPreferences.uvue';
 import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
 import RecordEditPage from '../../components/RecordEditPage.uvue';
@@ -22,6 +24,7 @@ import { createRecordScope } from '../../services/records/page-scope.ts';
 import { getDevice, saveDevice, deleteDevice, fetchDeviceEditorOptions } from './services/devices.ts';
 import { session } from '../../services/session.ts';
 import { changedFields } from '../../services/api-payload.ts';
+const { backFromPhoto } = usePhotoPreview();
 
 const form = ref<any>(null), types = ref<any[]>([]), statuses = ref<any[]>([]);
 const optionsLoading = ref(false), optionsError = ref('');
@@ -181,6 +184,7 @@ function finish() { leaveRecordEditor('/pages/goods/devices'); }
 function cancel() { if (!(saving.value || deleting.value || attachmentBusy.value)) finish(); }
 onBackPress(event => {
   if (event.from !== 'backbutton') return false;
+  if (backFromPhoto()) return true;
   if (choosingType.value) { choosingType.value = false; return true; }
   return saving.value || deleting.value || attachmentBusy.value;
 });
@@ -229,7 +233,7 @@ onShow(() => {
       <ItemPreferences :is-pinned="form.isPinned" :rating="form.rating" :disabled="saving || deleting"
         @pin="form.isPinned = $event" @rate="form.rating = $event" />
       <FormField label="备注" kind="textarea" v-model="form.remark" />
-      <AttachmentField images-only replace-image :max-count="1"
+      <AttachmentField :photo-label="(form.name || '设备') + '照片'" images-only replace-image :max-count="1"
         :fallback-icon="typeVisual"
         :files="form.files"
         upload-path="/file/upload"
@@ -243,6 +247,7 @@ onShow(() => {
         <DictTypePicker v-if="choosingType && form" label="设备类型" :types="typeOptions" :selected-id="form.type"
           @select="selectType" @close="choosingType = false" />
       </ModalMotion>
+      <PhotoPreviewLayer />
     </template>
     <template #actions>
       <FormActions v-if="!!form">

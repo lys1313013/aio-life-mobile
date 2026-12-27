@@ -188,7 +188,8 @@ test.describe('首页设备触屏滚动', () => {
   });
 });
 
-test('设备卡片点照片只预览，关闭后点底部状态进入编辑', async ({ page, apiMock }) => {
+test('设备卡片点照片只预览，点底部状态进入编辑后同样看图并保留草稿', async ({ page, apiMock }, info) => {
+  await page.setViewportSize({ width: 390, height: 740 });
   const record = { ...device, fileId: attachmentKey(151) };
   let downloads = 0;
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'device-image-fixture'));
@@ -209,13 +210,67 @@ test('设备卡片点照片只预览，关闭后点底部状态进入编辑', as
   await expect(dialog.locator('.viewer-tint')).toHaveCSS('opacity', '1');
   await waitForMotion(page);
   await expect(dialog.locator('.viewer-image img')).toHaveJSProperty('naturalWidth', 8);
+  const frame = await stableBox(dialog.locator('.viewer-picture'));
+  await page.screenshot({ path: info.outputPath('device-list-photo.png') });
   await expect(editor).toHaveCount(0);
   expect(downloads).toBe(1);
   await dialog.locator('.viewer-stage').click();
   await expect(dialog).toHaveCount(0);
   await expect(preview).toBeVisible();
   await active.getByRole('button', { name: '编辑设备', exact: true }).getByText('使用中', { exact: true }).click();
-  await expect(editor.getByRole('textbox', { name: '名称', exact: true })).toHaveValue(record.name);
+  const field = editor.getByRole('textbox', { name: '名称', exact: true });
+  await expect(field).toHaveValue(record.name);
+  await field.fill('尚未保存的设备');
+  const trigger = editor.getByRole('button', { name: '预览附件', exact: true });
+  await trigger.scrollIntoViewIfNeeded();
+  await expect(trigger).toBeEnabled();
+  await waitForMotion(page);
+  const before = await stableBox(trigger);
+  const requests = downloads;
+  await trigger.click();
+  const editing = page.getByRole('dialog', { name: '尚未保存的设备照片', exact: true });
+  await expect(editing.locator('.viewer-tint')).toHaveCSS('opacity', '1');
+  await waitForMotion(page);
+  await expect(editor.locator('.attachment-tile')).toHaveCSS('opacity', '0');
+  const picture = editing.locator('.viewer-picture');
+  expect(await stableBox(picture)).toEqual(frame);
+  await page.screenshot({ path: info.outputPath('device-edit-photo.png') });
+  const stage = editing.locator('.viewer-stage');
+  await stage.dblclick();
+  await waitForMotion(page);
+  expect((await stableBox(picture)).width).toBeGreaterThan(frame.width * 2);
+  await stage.dblclick();
+  await waitForMotion(page);
+  expect(await stableBox(picture)).toEqual(frame);
+  const x = frame.x + frame.width / 2, y = frame.y + frame.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 145, { steps: 8 });
+  await page.mouse.up();
+  await expect(editing).toHaveCount(0);
+  await expect(editor.locator('.attachment-tile')).toHaveCSS('opacity', '1');
+  expect(await stableBox(trigger)).toEqual(before);
+  // 触摸开始和结束后仍需派发轻点，双击缩放时不能把第一次轻点误判为关闭。
+  await trigger.click();
+  await expect(editing.locator('.viewer-tint')).toHaveCSS('opacity', '1');
+  await waitForMotion(page);
+  const touch = await page.context().newCDPSession(page);
+  async function tapPhoto() {
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+  try {
+    await tapPhoto();
+    await tapPhoto();
+    await expect.poll(async () => (await picture.boundingBox())?.width).toBeGreaterThan(frame.width * 2);
+    await waitForMotion(page);
+    await tapPhoto();
+    await expect(editing).toHaveCount(0);
+  } finally {
+    await touch.detach();
+  }
+  await expect(field).toHaveValue('尚未保存的设备');
+  expect(downloads).toBe(requests);
 });
 
 for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {

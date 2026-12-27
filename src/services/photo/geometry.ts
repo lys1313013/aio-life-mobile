@@ -1,4 +1,4 @@
-import type { ModalAnchor } from '../../../../services/modal-motion.ts';
+import type { ModalAnchor } from '../modal-motion.ts';
 
 export type Viewport = Pick<ModalAnchor, 'width' | 'height'>;
 export type Point = { x: number; y: number };

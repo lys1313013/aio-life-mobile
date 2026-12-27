@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import PhotoPreviewLayer from '../../components/PhotoPreviewLayer.uvue';
+import { usePhotoPreview } from '../../services/photo/preview.ts';
 import ListBlock from '../../components/ListBlock.uvue';
 import { useListBlocks } from '../../services/list-blocks.ts';
 import { computed, ref } from 'vue';
-import { onShow } from '@dcloudio/uni-app';
+import { onBackPress, onShow } from '@dcloudio/uni-app';
 import AppIcon from '../../components/AppIcon.uvue';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import { appTextColor } from '../../services/app-layout.ts';
@@ -24,6 +26,8 @@ import { themeClass, themePalette } from '../../services/theme.ts';
 import HouseholdCategoryPicker from './HouseholdCategoryPicker.uvue';
 import HouseholdCover from './HouseholdCover.uvue';
 import { householdPage, householdTypes, householdPageSize, statuses, type HouseholdType, type Item } from './services/household.ts';
+const { preview, backFromPhoto } = usePhotoPreview();
+onBackPress(event => event.from === 'backbutton' && backFromPhoto());
 
 const rows = ref<Item[]>([]), types = ref<HouseholdType[]>([]);
 const { columns, needsFloatingActionInset } = useGoodsGrid();
@@ -132,7 +136,7 @@ function open(row?: Item) {
 const listBlocks = useListBlocks();
 </script>
 <template>
-  <MobilePage :refreshing="refreshing" :reserve-for-floating-action="needsFloatingActionInset(rows.length)" @refresh="pullRefresh" @reachbottom="load(true)">
+  <MobilePage :scroll-locked="!!preview" :refreshing="refreshing" :reserve-for-floating-action="needsFloatingActionInset(rows.length)" @refresh="pullRefresh" @reachbottom="load(true)">
     <template #header>
       <PageSearch v-model="searchDraft" v-model:open="searchOpen" title="生活用品" label="搜索生活用品" manual back clearable
         :actions-min-width="spacing.controlMin" :active="!!keyword" @back="uni.navigateBack()" @search="keyword = $event; load()">
@@ -165,7 +169,7 @@ const listBlocks = useListBlocks();
             <view class="supply-grid ui-gap-md">
               <view v-for="row in block.rows" :key="row.id" class="supply ui-pad-card ui-gap-sm"
                 :class="themeClass('supply')" :style="{ width: cardWidth }" @click="open(row)">
-                <HouseholdCover :file-id="row.fileId || undefined" :category="typesById.get(row.typeId || '')" />
+                <HouseholdCover :name="row.name" :file-id="row.fileId || undefined" :category="typesById.get(row.typeId || '')" />
                 <button hover-class="none" role="button" class="supply-details ui-gap-sm" :aria-label="'编辑' + row.name" @click.stop="open(row)">
                   <view class="copy ui-gap-xs">
                     <text class="supply-title" :style="appTextColor()" :max-lines="2">{{ row.name }}</text>
@@ -192,6 +196,7 @@ const listBlocks = useListBlocks();
         <HouseholdCategoryPicker v-if="choosing" :types="types" filter :status="status"
           :selected-id="selected" @select="chooseType" @close="choosing = false" />
       </ModalMotion>
+      <PhotoPreviewLayer />
     </template>
   </MobilePage>
 </template>

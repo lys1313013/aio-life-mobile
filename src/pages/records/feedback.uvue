@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import PhotoPreviewLayer from '../../components/PhotoPreviewLayer.uvue';
+import { usePhotoPreview } from '../../services/photo/preview.ts';
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { readPageTotal, mergePageItems, hasMorePageItems } from '../../services/pagination.ts';
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import FormActions from '../../components/FormActions.uvue';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { computed, onUnmounted, ref } from 'vue';
-import { onShow } from '@dcloudio/uni-app';
+import { onBackPress, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
@@ -32,6 +34,8 @@ import {
   commentFeedback,
   cancelFeedback,
 } from './services/feedback.ts';
+const { backFromPhoto } = usePhotoPreview();
+onBackPress(event => event.from === 'backbutton' && backFromPhoto());
 const modalMotion0 = ref<{ close: () => void } | null>(null);
 
 const statuses = ['PENDING', 'PROCESSING', 'RESOLVED', 'CLOSED', 'REJECTED'],
@@ -350,7 +354,9 @@ async function cancel(item) {
           :disabled="commenting || commentAttachmentBusy"
           @click="closeDetail"
       /></AdaptiveModal></ModalMotion> </view
-  ></MobilePage>
+  >
+    <template #fixed><PhotoPreviewLayer /></template>
+  </MobilePage>
 </template>
 <style scoped lang="scss">
 @use '../../styles/platform' as *;

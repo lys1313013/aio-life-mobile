@@ -16,10 +16,10 @@ import RecordEditPage from '../../components/RecordEditPage.uvue';
 import WardrobePhotoCrop from './WardrobePhotoCrop.uvue';
 import OutfitRelated from './OutfitRelated.uvue';
 import { openOutfit } from './services/wardrobe/outfit/api.ts';
-import WardrobePhotoViewer from './WardrobePhotoViewer.uvue';
+import PhotoPreviewLayer from '../../components/PhotoPreviewLayer.uvue';
 import WardrobePhotoTransfer from './WardrobePhotoTransfer.uvue';
-import type { PhotoTransfer } from './services/wardrobe/photo-geometry.ts';
-import { usePhotoPreview } from './services/wardrobe/photo-preview.ts';
+import type { PhotoTransfer } from '../../services/photo/geometry.ts';
+import { usePhotoPreview } from '../../services/photo/preview.ts';
 import { renderPhoto, prepareCrop, releasePhoto, useDraftPhoto, type Placement } from './services/wardrobe/photo.ts';
 import { fileSelectionError } from '../../services/native-files.ts';
 import { itemRating } from '../../services/item-rating.ts';
@@ -64,7 +64,7 @@ watch(() => session.token, () => {
 const { source: remoteSource, loading: photoPending, failed: photoError, load: loadPhoto, imageLoad, imageError } =
   useImageSource(() => ({ fileId: form.value ? form.value.fileId : listFileId.value }));
 const photoSource = computed(() => photo.value?.path || remoteSource.value);
-const { preview, viewer, liftedPhoto, openPhoto, clearPreview, backFromPhoto, locatePhoto } = usePhotoPreview();
+const { preview, liftedPhoto, openPhoto, backFromPhoto, locatePhoto } = usePhotoPreview();
 const movingPhoto = computed(() => transfer.value && !transfer.value.snapshot ? transfer.value : null);
 const transferClasses = computed(() => ({
   'photo-lifted': !!movingPhoto.value,
@@ -345,7 +345,7 @@ function chooseCategory(categoryId: string) {
             <view v-else id="wardrobe-photo-frame" class="photo-frame" :class="themeClass('photo-frame')">
               <button v-if="photoSource && !photoError" id="wardrobe-edit-photo" hover-class="none" class="photo-button photo-preview"
                 :class="{ 'photo-lifted': !!liftedPhoto }" role="button" aria-label="预览衣物照片" aria-haspopup="dialog"
-                :disabled="photoBusy || photoPending" @click="openPhoto(photoSource, form.name, 'wardrobe-edit-photo')">
+                :disabled="photoBusy || photoPending" @click="openPhoto(photoSource, (form.name || '衣物') + '照片', 'wardrobe-edit-photo')">
                 <image class="photo-image" :class="transferClasses" :style="snapshotStyle"
                   :src="photoSource" mode="aspectFit" @load="imageLoad" @error="imageError" />
               </button>
@@ -436,9 +436,7 @@ function chooseCategory(categoryId: string) {
       </ModalMotion>
       <WardrobePhotoTransfer v-if="movingPhoto && remoteSource" :transfer="movingPhoto" :source="remoteSource"
         :locate="locatePhoto" @finish="transfer = null" />
-      <ModalMotion>
-        <WardrobePhotoViewer v-if="preview" ref="viewer" :photo="preview" @lift="liftedPhoto = $event" @close="clearPreview" />
-      </ModalMotion>
+      <PhotoPreviewLayer />
       <ModalMotion>
         <WardrobePhotoCrop v-if="form && cropSource" :source="cropSource" :busy="preparing"
           :allow-original="cropSource !== photoSource" :error="cropError" @close="closeCrop" @confirm="confirmCrop" @original="confirmCrop()" />

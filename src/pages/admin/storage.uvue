@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import PhotoPreviewLayer from '../../components/PhotoPreviewLayer.uvue';
+import { usePhotoPreview } from '../../services/photo/preview.ts';
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { usePageRefresh } from '../../services/page-refresh.ts'
-import { useAppLayout } from '../../services/app-layout.ts'
-const { appViewport } = useAppLayout()
 
 import { computed, reactive, ref } from 'vue';
 import { onBackPress, onHide, onShow, onUnload } from '@dcloudio/uni-app';
@@ -24,9 +24,10 @@ import { restoreSession, session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
 import { createStorageBrowser, storageBreadcrumbs, storageBrowserState, storageObjectName, storageParentPrefix, storageSize } from './services/storage-state.ts';
 import { deleteStorageObject, downloadStorageObject, queryStorageObjects } from './services/storage.ts';
+const { preview, backFromPhoto, clearPreview } = usePhotoPreview();
 const data = reactive(storageBrowserState());
 const inputPrefix = ref(''), refreshing = ref(false), checking = ref(false), authError = ref('');
-const shown = ref(false), preview = ref<any>(null), detail = ref<any>(null), downloadError = ref(''), downloadMessage = ref('');
+const shown = ref(false), detail = ref<any>(null), downloadError = ref(''), downloadMessage = ref('');
 const downloading = ref<string[]>([]);
 const authorized = computed(() => !!session.user?.roles?.includes('admin'));
 const crumbs = computed(() => storageBreadcrumbs(data.prefix));
@@ -34,8 +35,8 @@ const parentPrefix = computed(() => authorized.value && !authError.value ? stora
 let token = '', lifecycle = 0;
 const browser = createStorageBrowser(queryStorageObjects, data, () => shown.value && authorized.value && token === session.token);
 function backWithinStorage() {
-  if (preview.value) preview.value = null;
-  else if (detail.value) detail.value = null;
+  if (backFromPhoto()) return true;
+  if (detail.value) detail.value = null;
   else if (parentPrefix.value === null) return false;
   else if (!data.loading && !checking.value) navigate(parentPrefix.value);
   return true;
@@ -75,7 +76,7 @@ function pause() {
   checking.value = false;
   refreshing.value = false;
   browser.pause();
-  preview.value = null;
+  clearPreview();
   detail.value = null;
   downloading.value = [];
   downloadError.value = '';
@@ -84,7 +85,7 @@ function pause() {
 onHide(pause);
 onUnload(pause);
 async function navigate(prefix) {
-  preview.value = null;
+  clearPreview();
   detail.value = null;
   inputPrefix.value = prefix;
   await browser.load(prefix);
@@ -101,7 +102,6 @@ async function remove(item) {
   await deleteStorageObject(item.key);
   if (!current(version)) return;
   browser.remove(item.key);
-  if (preview.value?.key === item.key) preview.value = null;
   if (detail.value?.key === item.key) detail.value = null;
 }
 async function download(item) {
@@ -149,7 +149,7 @@ function modified(value) { return value ? value.replace('T', ' ').replace(/:\d{2
                   <button hover-class="none" role="button" v-if="item.directory" class="storage-cover-button" :aria-label="'打开目录 ' + item.key" :disabled="data.loading" @click="navigate(item.key)">
                     <AppIcon name="lucide:folder" :size="40" color="#427bea" />
                   </button>
-                  <StorageThumbnail v-else-if="item.previewable && shown" :key="item.key + ':' + item.lastModified + ':' + item.size" :object-key="item.key" @preview="url => preview = { key: item.key, url }" />
+                  <StorageThumbnail v-else-if="item.previewable && shown" :key="item.key + ':' + item.lastModified + ':' + item.size" :object-key="item.key" />
                   <view v-else class="storage-file-icon"><AppIcon name="lucide:file-text" :size="36" color="#70819a" /></view>
                 </view>
                 <view class="storage-card-content">
@@ -174,10 +174,7 @@ function modified(value) { return value ? value.replace('T', ' ').replace(/:\d{2
         </template>
       </view>
     </MobilePage>
-    <ModalMotion><AdaptiveModal v-if="preview" :label="'预览 ' + preview.key" :max-width="960" show-close @close="preview = null">
-      <text class="storage-name" :class="themeClass('storage-name')">{{ preview.key }}</text>
-      <image :style="appViewport(0.6, 'height')" class="storage-preview" :src="preview.url" mode="aspectFit" />
-    </AdaptiveModal></ModalMotion>
+    <PhotoPreviewLayer />
     <ModalMotion><AdaptiveModal v-if="detail" label="文件详情" show-close @close="detail = null">
       <view class="storage-detail">
         <text class="storage-name" :class="themeClass('storage-name')">{{ detail.key }}</text>
@@ -212,11 +209,6 @@ function modified(value) { return value ? value.replace('T', ' ').replace(/:\d{2
 .storage-caption-dark { color: $text-secondary-dark; }
 .storage-error { @include type-style('label'); color: #df4353; }
 .storage-actions { flex-direction: row; justify-content: flex-end; gap: $space-detail; }
-.storage-preview { width: 100%;
-/* #ifndef APP */
-height: 60vh;
-/* #endif */
- margin-top: $space-section; }
 .storage-detail { gap: $space-inline; }
 /* #ifdef WEB || MP-WEIXIN */
 .storage-cover-button::after, .storage-name-button::after { border: 0; }

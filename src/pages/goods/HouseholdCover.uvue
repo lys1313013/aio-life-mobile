@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PhotoPreviewButton from '../../components/PhotoPreviewButton.uvue';
 import { scheduleListImage } from '../../services/list-image-queue.ts';
 import { computed } from 'vue';
 import AppIcon from '../../components/AppIcon.uvue';
@@ -6,14 +7,16 @@ import { themeClass } from '../../services/theme.ts';
 import { householdVisual, type HouseholdType } from './services/household.ts';
 import ImagePlaceholder from '../../components/ImagePlaceholder.uvue';
 import { useImageSource } from '../../services/use-image-source.ts';
-const props = defineProps<{ fileId?: string; category?: HouseholdType; placeholder?: boolean }>();
+const props = defineProps<{ name?: string; fileId?: string; category?: HouseholdType; placeholder?: boolean }>();
 const visual = computed(() => householdVisual(props.category));
 const { source, loading, failed, load, imageLoad, imageError } = useImageSource(() => ({ fileId: props.fileId, schedule: scheduleListImage }));
 </script>
 <template>
   <view class="cover goods-media" :class="[themeClass('goods-media'), { 'goods-media-loaded': source && !loading && !failed }]">
     <AppIcon v-if="!placeholder && !fileId" :name="visual.icon" :color="visual.color" :size="64" />
-    <image v-if="source && !failed" class="cover-photo" :src="source" mode="aspectFit" @load="imageLoad" @error="imageError" />
+    <PhotoPreviewButton v-if="source && !failed" :source="source" :label="(name || '生活用品') + '照片'" :disabled="loading">
+      <image :key="source" class="cover-photo" :src="source" mode="aspectFit" aria-hidden="true" @load="imageLoad" @error="imageError" />
+    </PhotoPreviewButton>
     <ImagePlaceholder v-if="placeholder || loading || failed" :loading="placeholder || loading" :failed="failed" label="加载用品图片" retry-label="重试图片" @retry="load" />
   </view>
 </template>

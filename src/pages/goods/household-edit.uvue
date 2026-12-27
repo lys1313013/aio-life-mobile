@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PhotoPreviewLayer from '../../components/PhotoPreviewLayer.uvue';
+import { usePhotoPreview } from '../../services/photo/preview.ts';
 import { computed, ref, watch } from 'vue';
 import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
 import CategoryIcon from '../../components/CategoryIcon.uvue';
@@ -15,6 +17,7 @@ import { session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
 import HouseholdCategoryPicker from './HouseholdCategoryPicker.uvue';
 import { householdTypes, householdVisual, removeHousehold, saveHousehold, statuses, type HouseholdType, type Item } from './services/household.ts';
+const { backFromPhoto } = usePhotoPreview();
 
 const id = ref('');
 const types = ref<HouseholdType[]>([]);
@@ -54,6 +57,7 @@ function finish() { leaveRecordEditor('/pages/goods/household'); }
 function cancel() { if (!busy.value) finish(); }
 onBackPress(event => {
   if (event.from !== 'backbutton') return false;
+  if (backFromPhoto()) return true;
   if (choosing.value) { choosing.value = false; return true; }
   return busy.value;
 });
@@ -149,7 +153,7 @@ async function remove() {
         <FormField compact stretch label="更换周期（天）" input-type="number" v-model="form.replacementDays" />
       </view>
       <FormField label="备注" kind="textarea" v-model="form.remark" />
-      <AttachmentField images-only replace-image :fallback-icon="categoryVisual" :max-count="1" :files="form.files" upload-path="/file/upload"
+      <AttachmentField :photo-label="(form.name || '生活用品') + '照片'" images-only replace-image :fallback-icon="categoryVisual" :max-count="1" :files="form.files" upload-path="/file/upload"
         :form-data="{ bizType: 'household_item_cover' }" :disabled="saving || deleting" @update:files="form.files = $event.slice(-1)" @busy-change="uploading = $event" />
     </template>
     <template #overlay>
@@ -157,6 +161,7 @@ async function remove() {
         <HouseholdCategoryPicker v-if="choosing && form" :types="types" :filter="false" :status="form.status"
           :selected-id="form.typeId" @select="selectType" @close="choosing = false" />
       </ModalMotion>
+      <PhotoPreviewLayer />
     </template>
     <template #actions>
       <FormActions v-if="form">

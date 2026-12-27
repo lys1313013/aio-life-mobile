@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import PhotoPreviewButton from '../../components/PhotoPreviewButton.uvue';
+import PhotoPreviewLayer from '../../components/PhotoPreviewLayer.uvue';
+import { usePhotoPreview } from '../../services/photo/preview.ts';
 import { publicImageUrl } from '../../services/image-path.ts';
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
@@ -7,7 +10,7 @@ import { usePageRefresh } from '../../services/page-refresh.ts'
 import { appButtonTextColor, appTextColor } from '../../services/app-layout.ts'
 import { buttonLabelClasses } from '../../services/button-label.ts'
 import { computed, ref, watch } from 'vue';
-import { onShow, onUnload } from '@dcloudio/uni-app';
+import { onBackPress, onShow, onUnload } from '@dcloudio/uni-app';
 import PageHeader from '../../components/PageHeader.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
@@ -31,6 +34,8 @@ import {
   uploadPersonality,
 } from './services/index.ts';
 import { personalityDimensionCount, shareText } from './services/contract.ts';
+const { openPhoto, backFromPhoto } = usePhotoPreview();
+onBackPress(event => event.from === 'backbutton' && backFromPhoto());
 const loading = ref(false),
   refreshing = ref(false),
   saving = ref(false),
@@ -288,10 +293,6 @@ async function upload(row) {
     uploading.value = '';
   }
 }
-function preview(url) {
-  const imageUrl = publicImageUrl(url);
-  if (imageUrl) uni.previewImage({ urls: [imageUrl] });
-}
 </script>
 <template>
   <view class="cbti-page"
@@ -375,12 +376,11 @@ function preview(url) {
               @click="chooseHidden(option.value)" /></view
         ></view>
         <view v-if="phase === 'result' && result" class="cbti-card ui-card" :class="themeClass('cbti-card')"
-          ><image
-            v-if="publicImageUrl(result.personality.imageUrl)"
-            :src="publicImageUrl(result.personality.imageUrl)"
-            class="cbti-image"
-            mode="aspectFit"
-            @click="preview(result.personality.imageUrl)" /><text class="cbti-title" :style="appTextColor()"
+          ><view v-if="publicImageUrl(result.personality.imageUrl)" class="cbti-image">
+            <PhotoPreviewButton :source="publicImageUrl(result.personality.imageUrl)" :label="result.personality.name + '人格图片'">
+              <image class="cbti-art" :src="publicImageUrl(result.personality.imageUrl)" mode="aspectFit" aria-hidden="true" />
+            </PhotoPreviewButton>
+          </view><text class="cbti-title" :style="appTextColor()"
             >{{ result.personality.code }} · {{ result.personality.name }}</text
           ><text class="ui-type-body" :style="appTextColor()">{{ result.personality.motto }}</text
           ><text class="ui-type-body" :style="appTextColor()">匹配度 {{ result.similarity }}%</text
@@ -442,13 +442,11 @@ function preview(url) {
       label="人格详情"
       :content-key="selectedType.code"
       @close="selectedType = null"
-      ><image
-        v-if="publicImageUrl(selectedType.imageUrl)"
-        :src="publicImageUrl(selectedType.imageUrl)"
-        class="cbti-image"
-        mode="aspectFit"
-        @click="preview(selectedType.imageUrl)"
-      /><text class="cbti-section-title ui-mb-section ui-mt-section" :style="appTextColor()">{{ selectedType.code }} · {{ selectedType.name }}</text
+      ><view v-if="publicImageUrl(selectedType.imageUrl)" class="cbti-image">
+        <PhotoPreviewButton :source="publicImageUrl(selectedType.imageUrl)" :label="selectedType.name + '人格图片'">
+          <image class="cbti-art" :src="publicImageUrl(selectedType.imageUrl)" mode="aspectFit" aria-hidden="true" />
+        </PhotoPreviewButton>
+      </view><text class="cbti-section-title ui-mb-section ui-mt-section" :style="appTextColor()">{{ selectedType.code }} · {{ selectedType.name }}</text
       ><text class="ui-type-body" :style="appTextColor()">{{ selectedType.motto }}</text
       ><text class="cbti-content ui-mb-section ui-mt-section" :style="appTextColor()">{{ selectedType.description }}</text
       ><text class="ui-type-body" :style="appTextColor()">{{ '优势：' + (selectedType.strengths || []).join('、') }}</text
@@ -496,10 +494,11 @@ function preview(url) {
             label="预览人格图片"
             icon="ant-design:picture-outlined"
             variant="quiet"
-            @click="preview(row.imageUrl)" /><ConfirmAction
+            @click="openPhoto(publicImageUrl(row.imageUrl), row.name + '人格图片')" /><ConfirmAction
             label="删除人格"
             :action="() => removePersonality(row)" /></view></view
     ></AdaptiveModal></ModalMotion>
+    <PhotoPreviewLayer />
   </view>
 </template>
 <style scoped lang="scss">
@@ -554,6 +553,7 @@ function preview(url) {
   overflow-wrap: anywhere;
 
 }
+.cbti-art { width: 100%; height: 100%; }
 .cbti-image {
   width: 100%;
   height: 240px;

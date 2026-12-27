@@ -2,6 +2,7 @@
 import { scheduleListImage } from '../services/list-image-queue.ts';
 import { inject, ref, watch } from 'vue';
 import readingCover from '../static/reading-cover.jpg';
+import PhotoPreviewButton from './PhotoPreviewButton.uvue';
 import ImagePlaceholder from './ImagePlaceholder.uvue';
 import AppIcon from './AppIcon.uvue';
 import { useImageSource } from '../services/use-image-source.ts';
@@ -11,6 +12,7 @@ const props = withDefaults(defineProps<{
   url: string;
   title: string;
   kind: string;
+  previewable?: boolean;
   queued?: boolean;
   compact?: boolean;
   tiny?: boolean;
@@ -52,8 +54,12 @@ function imageError() {
 </script>
 <template>
   <view v-if="activated" class="library-cover" :class="{ 'library-cover-dark': isDark }">
+    <PhotoPreviewButton v-if="previewable && source && !failed" :source="source" :label="(title || '') + '封面'" :disabled="loading">
+      <image :key="source" class="library-cover-image" :src="source" mode="aspectFill" aria-hidden="true"
+        @load="imageLoad" @error="imageError" />
+    </PhotoPreviewButton>
     <image
-      v-if="source && !failed" :key="source"
+      v-else-if="source && !failed" :key="source"
       class="library-cover-image"
       :src="source"
       :mode="naturalRatio ? 'aspectFit' : 'aspectFill'"

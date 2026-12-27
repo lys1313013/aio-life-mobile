@@ -12,9 +12,8 @@ import { usePageRefresh } from '../../services/page-refresh.ts'
 import { useAppLayout, appTextColor } from '../../services/app-layout.ts'
 const { appGridItem } = useAppLayout()
 
-import ModalMotion from '../../components/ModalMotion.uvue';
-import WardrobePhotoViewer from './WardrobePhotoViewer.uvue';
-import { usePhotoPreview } from './services/wardrobe/photo-preview.ts';
+import PhotoPreviewLayer from '../../components/PhotoPreviewLayer.uvue';
+import { usePhotoPreview } from '../../services/photo/preview.ts';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
@@ -43,7 +42,7 @@ import { createRecordScope } from '../../services/records/page-scope.ts';
 import { deviceFilterError, deviceQuery, fetchDevicePage, fetchDeviceStatistics } from './services/devices.ts';
 import type { DeviceStatisticsVO, DeviceVO } from '../../services/api-payload.ts';
 import { goodsCardWidth, useGoodsGrid } from './services/goods-grid.ts';
-const { preview, viewer, liftedPhoto, openPhoto, clearPreview, backFromPhoto } = usePhotoPreview();
+const { preview, liftedPhoto, openPhoto, clearPreview, backFromPhoto } = usePhotoPreview();
 onBackPress(event => event.from === 'backbutton' && backFromPhoto());
 const { columns, width } = useGoodsGrid();
 const cardWidth = computed(() => goodsCardWidth(columns.value));
@@ -361,7 +360,7 @@ function previewDevice(type: string, item: DeviceVO & { id: string }) {
   if (type !== typeFilter.value || pager.value?.ignoreClick()) return;
   const url = photos.value[item.id];
   if (!url || loadedPhotoUrls.value[item.id] !== url) return;
-  openPhoto(url, item.name || '设备', photoId(type, item.id));
+  openPhoto(url, (item.name || '设备') + '照片', photoId(type, item.id));
 }
 function releasePhoto(url: string) {
   if (url && preview.value?.source === url) clearPreview();
@@ -594,9 +593,7 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
         </view>
       </FilterSheet>
       <FloatingActionButton v-if="!filtersOpen" label="新增设备" :disabled="loading || !!error" @click="open()" />
-      <ModalMotion>
-        <WardrobePhotoViewer v-if="preview" ref="viewer" :photo="preview" @lift="liftedPhoto = $event" @close="clearPreview" />
-      </ModalMotion>
+      <PhotoPreviewLayer />
     </template>
   </MobilePage>
 </template>

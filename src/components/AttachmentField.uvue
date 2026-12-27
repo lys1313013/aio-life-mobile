@@ -2,6 +2,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue';
 import AppIcon from './AppIcon.uvue';
 import ImagePlaceholder from './ImagePlaceholder.uvue';
+import { usePhotoOrigin } from '../services/photo/preview.ts';
 import { session } from '../services/session.ts';
 import MobileButton from './MobileButton.uvue';
 import { isDark, themeClass } from '../services/theme.ts';
@@ -21,6 +22,7 @@ const props = withDefaults(
     imagesOnly?: boolean;
     maxCount?: number;
     replaceImage?: boolean;
+    photoLabel?: string;
     fallbackIcon?: { icon: string; color?: string };
     cover?: boolean;
     coverFallback?: string;
@@ -28,6 +30,7 @@ const props = withDefaults(
   { files: () => [], formData: () => ({}) },
 );
 const emit = defineEmits(['update:files', 'busy-change']);
+const { photoId, liftedPhoto, showPhoto, discardPhoto } = usePhotoOrigin();
 const uploading = ref(false),
   previewing = ref(''),
   error = ref('');
@@ -56,6 +59,7 @@ function releaseUrl(url: string) {
 async function loadThumbnail(file) {
   const request = ++requestId;
   const token = session.token;
+  discardPhoto(file.id);
   releaseUrl(thumbnails.value[file.id]?.url || '');
   thumbnails.value[file.id] = { url: '', loaded: false, error: '', request };
   try {
@@ -80,6 +84,7 @@ watch(() => [session.token, props.coverFallback, ...imageFiles.value.map(file =>
   const ids = new Set(imageFiles.value.map(file => file.id));
   for (const [id, thumbnail] of Object.entries(thumbnails.value)) {
     if (thumbnailToken !== session.token || thumbnailFallback !== props.coverFallback || !ids.has(id)) {
+      discardPhoto(id);
       releaseUrl(thumbnail.url);
       delete thumbnails.value[id];
     }
@@ -119,29 +124,31 @@ async function upload(document = false) {
     }
   }
 }
-async function preview(file) {
+function previewImage(file) {
+  const thumbnail = thumbnails.value[file.id];
+  if (thumbnail?.error) return loadThumbnail(file);
+  if (thumbnail?.loaded) showPhoto(thumbnail.url, props.photoLabel || file.fileName || file.name || '附件图片', file.id);
+}
+async function previewDocument(file) {
   if (previewing.value) return;
   previewing.value = file.id;
   error.value = '';
   failedFile.value = file;
   try {
-    const image = isImage(file);
-    const path = image ? thumbnails.value[file.id]?.url || await authFileUrl(file.id, props.coverFallback) : await authDocumentUrl(file.id);
+    const path = await authDocumentUrl(file.id);
     if (!active) return;
-    if (!image) {
-      // #ifdef WEB
-      window.open(path, '_blank', 'noopener');
-      // #endif
-      // #ifndef WEB
-      uni.openDocument({
-        filePath: path,
-        showMenu: true,
-        fail: () => {
-          if (active) error.value = '当前平台无法预览此文件';
-        },
-      });
-      // #endif
-    } else uni.previewImage({ urls: [path] });
+    // #ifdef WEB
+    window.open(path, '_blank', 'noopener');
+    // #endif
+    // #ifndef WEB
+    uni.openDocument({
+      filePath: path,
+      showMenu: true,
+      fail: () => {
+        if (active) error.value = '当前平台无法预览此文件';
+      },
+    });
+    // #endif
   } catch (reason) {
     if (active) error.value = reason.message || '预览失败，请重试';
   } finally {
@@ -160,12 +167,14 @@ function remove(file) {
   <view class="attachment-field ui-gap-sm ui-mb-section"
     :class="[themeClass('attachment-field'), { 'attachment-field-cover': cover, 'attachment-field-replacing': replacingImage }]">
     <view v-if="imageFiles.length" class="attachment-images">
-      <view v-for="file in imageFiles" :key="file.id" class="attachment-tile" :class="{ 'attachment-cover-tile': cover }">
+      <view v-for="file in imageFiles" :key="file.id" :id="photoId(file.id)" class="attachment-tile"
+        :class="{ 'attachment-cover-tile': cover, 'attachment-lifted': liftedPhoto === photoId(file.id) }">
         <button hover-class="none" role="button" class="attachment-preview" :class="themeClass('attachment-preview')"
+          :aria-haspopup="thumbnails[file.id]?.loaded ? 'dialog' : undefined"
           :aria-label="thumbnails[file.id]?.error ? (replacingImage ? '图片加载失败' : '重试图片') : '预览附件'"
           :aria-busy="!thumbnails[file.id]?.loaded && !thumbnails[file.id]?.error"
           :disabled="!thumbnails[file.id]?.loaded && (replacingImage || !thumbnails[file.id]?.error)"
-          @click="thumbnails[file.id]?.error ? loadThumbnail(file) : preview(file)">
+          @click.stop="previewImage(file)">
           <image v-if="thumbnails[file.id]?.url && !thumbnails[file.id]?.error"
             class="attachment-image" :src="thumbnails[file.id].url" mode="aspectFit"
             :aria-label="file.fileName || file.name || '附件图片'"
@@ -195,7 +204,7 @@ function remove(file) {
     </view>
     <view v-for="file in documents" :key="file.id" class="attachment-row ui-gap-sm">
       <button hover-class="none" role="button" class="attachment-document" :class="themeClass('attachment-document')"
-        aria-label="预览附件" :aria-busy="previewing === file.id" :disabled="!!previewing" @click="preview(file)">
+        aria-label="预览附件" :aria-busy="previewing === file.id" :disabled="!!previewing" @click="previewDocument(file)">
         <AppIcon name="ant-design:file-text-outlined" :size="20" color="#8b8f99" />
         <text class="attachment-name">{{ file.fileName || file.name || '附件' }}</text>
         <text v-if="previewing === file.id" class="attachment-caption">加载中</text>
@@ -240,7 +249,7 @@ function remove(file) {
       <text class="attachment-caption">{{ error }}</text>
       <MobileButton :label="failedFile ? '重试预览' : '重试上传'" icon="ant-design:reload-outlined" variant="quiet"
         :disabled="disabled" :loading="uploading"
-        @click="failedFile ? preview(failedFile) : upload(failedDocument)" />
+        @click="failedFile ? previewDocument(failedFile) : upload(failedDocument)" />
     </view>
   </view>
 </template>
@@ -259,6 +268,7 @@ $attachment-tile-size: 104px;
 .attachment-images { flex-direction: row; flex-wrap: wrap; gap: $space-inline; }
 // 缩略图固定为方形，加载、失败和展示共用尺寸，避免弹窗跳动。
 .attachment-tile { position: relative; width: $attachment-tile-size; height: $attachment-tile-size; flex-shrink: 0; }
+.attachment-lifted { opacity: 0; }
 .attachment-fallback { align-items: center; justify-content: center; border-radius: 12px; background-color: $theme-page-light; }
 .attachment-fallback-dark { background-color: $theme-surface-dark; }
 .attachment-preview {

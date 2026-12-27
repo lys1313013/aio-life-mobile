@@ -18,9 +18,9 @@ import { appTextColor } from '../../services/app-layout.ts'
 
 import WardrobeItemSkeleton from './WardrobeItemSkeleton.uvue';
 import WardrobePhoto from './WardrobePhoto.uvue';
-import WardrobePhotoViewer from './WardrobePhotoViewer.uvue';
-import { usePhotoPreview } from './services/wardrobe/photo-preview.ts';
-import { fitPhoto, type PhotoTransfer } from './services/wardrobe/photo-geometry.ts';
+import PhotoPreviewLayer from '../../components/PhotoPreviewLayer.uvue';
+import { usePhotoPreview } from '../../services/photo/preview.ts';
+import { fitPhoto, type PhotoTransfer } from '../../services/photo/geometry.ts';
 import { computed, nextTick, ref, onUnmounted, watch } from 'vue';
 import { onShow, onHide, onBackPress } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
@@ -47,7 +47,7 @@ import { session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
 const searchOpen = ref(false);
 const { columns, width, placeholderCount, needsFloatingActionInset } = useGoodsGrid();
-const { preview, viewer, liftedPhoto, openPhoto, clearPreview, backFromPhoto, locatePhoto } = usePhotoPreview();
+const { preview, liftedPhoto, openPhoto, backFromPhoto, locatePhoto } = usePhotoPreview();
 const outfits = ref(false);
 const shelfView = ref(null);
 const shelf = useCollection({
@@ -462,7 +462,7 @@ async function edit(row = null) {
                     <view v-for="row in block.rows" :key="row.id" class="item-card ui-pad-card ui-gap-sm" :class="themeClass('item-card')">
                       <view :id="photoId(pane.id, row.id)" :class="{ 'photo-lifted': liftedPhoto === photoId(pane.id, row.id) }">
                         <WardrobePhoto :file-id="row.fileId" :name="row.name" :snapshot-ratio="transferring?.originId === photoId(pane.id, row.id) ? transferring.ratio : 0"
-                          @ratio="photoRatios.set(row.fileId, $event)" @preview="openPhoto($event, row.name, photoId(pane.id, row.id))" />
+                          @ratio="photoRatios.set(row.fileId, $event)" @preview="openPhoto($event, (row.name || '衣物') + '照片', photoId(pane.id, row.id))" />
                       </view>
                       <view v-if="row.isPinned === 1" class="item-pin">
                         <ItemPreferenceStatus :is-pinned="row.isPinned" />
@@ -511,9 +511,7 @@ async function edit(row = null) {
         delete-label="删除" :delete-message="actions.row.name ? '删除「'+actions.row.name+'」？衣物会保留。' : '删除这套搭配？衣物会保留。'"
         :remove="removeOutfit" @close="actions=null" />
       <FloatingActionButton v-if="!filtersOpen && !actions" @click="outfits?compose():edit()" />
-      <ModalMotion>
-        <WardrobePhotoViewer v-if="preview" ref="viewer" :photo="preview" @lift="liftedPhoto = $event" @close="clearPreview" />
-      </ModalMotion>
+      <PhotoPreviewLayer />
     </template>
   </MobilePage>
 </template>

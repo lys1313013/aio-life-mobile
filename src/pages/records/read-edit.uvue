@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import PhotoPreviewLayer from '../../components/PhotoPreviewLayer.uvue';
+import { usePhotoPreview } from '../../services/photo/preview.ts';
 import { backOrRedirect } from '../../services/page-back.ts'
 import { computed, ref, watch } from 'vue';
-import { onLoad, onShow } from '@dcloudio/uni-app';
+import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
 import AppIcon from '../../components/AppIcon.uvue';
 import AttachmentField from '../../components/AttachmentField.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
@@ -20,6 +22,8 @@ import { createRecordScope } from '../../services/records/page-scope.ts';
 import { session } from '../../services/session.ts';
 import { isDark, themeClass } from '../../services/theme.ts';
 import { deleteLibrary, fetchLibraryDetail, parseDouban, saveLibrary } from './services/media.ts';
+const { backFromPhoto } = usePhotoPreview();
+onBackPress(event => event.from === 'backbutton' && backFromPhoto());
 
 const id = ref('');
 const title = computed(() => id.value ? '编辑阅读记录' : '新增阅读记录');
@@ -203,7 +207,7 @@ function finish() {
         <view class="read-column">
           <view class="read-identity ui-row">
             <view class="read-cover">
-              <AttachmentField :files="form.files" :cover-fallback="form.coverImgUrl" cover images-only :max-count="1" upload-path="/file/upload"
+              <AttachmentField :photo-label="(form.title || '') + '封面'" :files="form.files" :cover-fallback="form.coverImgUrl" cover images-only :max-count="1" upload-path="/file/upload"
                 :form-data="{ bizType: 'read_cover' }" :disabled="locked"
                 @update:files="setLibraryCover(form, $event)" @busy-change="attachmentBusy = $event">
                 <template #emptyCover>
@@ -214,7 +218,7 @@ function finish() {
                 </template>
                 <template v-if="!form.fileId && form.coverImgUrl" #coverPreview>
                   <view class="library-external-cover">
-                    <LibraryCover file-id="" :url="form.coverImgUrl" :title="form.title" kind="read" compact />
+                    <LibraryCover previewable file-id="" :url="form.coverImgUrl" :title="form.title" kind="read" compact />
                   </view>
                 </template>
               </AttachmentField>
@@ -271,6 +275,7 @@ function finish() {
         </view>
       </view>
     </view>
+    <template #overlay><PhotoPreviewLayer /></template>
     <template #actions>
       <FormActions v-if="form">
         <template #secondary>

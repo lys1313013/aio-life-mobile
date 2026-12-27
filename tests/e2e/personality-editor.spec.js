@@ -204,3 +204,28 @@ test('MBTI 历史详情可关闭及重试，上一条晚到的失败不覆盖本
   await expect(detail).toContainText('86')
   expect(reads).toBe(2)
 })
+
+test('CBTI 人格详情和管理按钮都能看图，关闭只退出预览', async ({ page, apiMock }) => {
+  const list = [{ ...row, imageUrl: '/static/book.png' }]
+  await open(page, apiMock, 'cbti', {
+    'GET /api/cbti/questions': ok(questions),
+    'GET /api/cbti/personalities': ok(list),
+    'GET /api/cbti/results': ok([]),
+    'GET /api/cbti/admin/personalities': ok(list),
+  })
+  const photo = page.getByRole('dialog', { name: row.name + '人格图片', exact: true })
+  await button(page, row.code + ' · ' + row.name).click()
+  const detail = page.getByRole('dialog', { name: '人格详情', exact: true })
+  await button(detail, '预览' + row.name + '人格图片').click()
+  await expect(photo.locator('.viewer-tint')).toHaveCSS('opacity', '1')
+  await page.keyboard.press('Escape')
+  await expect(photo).toHaveCount(0)
+  await expect(detail).toBeVisible()
+  await dismissModal(page)
+  await button(page, '人格管理').click()
+  await button(admin(page), '预览人格图片').click()
+  await expect(photo.locator('.viewer-tint')).toHaveCSS('opacity', '1')
+  await photo.locator('.viewer-stage').click()
+  await expect(photo).toHaveCount(0)
+  await expect(admin(page)).toBeVisible()
+})

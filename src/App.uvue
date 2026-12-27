@@ -236,8 +236,6 @@ page { min-height: 100%; }
   :global(.uni-tabbar), :global(.uni-tabbar::before),
   :global(.uni-tabbar__icon), :global(.uni-tabbar__label) { transition: none; }
 }
-/* uni-app x H5 系统图片预览默认 999，需高于编辑弹窗（1100）。 */
-:global(uni-page[data-page="uni:previewImage"]) { z-index: 1400 !important; }
 /* 原生 Web picker 的默认层级低于编辑弹窗。 */
 :global(.uni-picker-container) { z-index: 1200 !important; }
 /* 验证成功等轻提示需要显示在编辑弹窗上方。 */

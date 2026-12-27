@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PhotoPreviewLayer from '../../components/PhotoPreviewLayer.uvue';
+import { usePhotoPreview } from '../../services/photo/preview.ts';
 import { computed, ref, watch } from 'vue';
 import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
 import AttachmentField from '../../components/AttachmentField.uvue';
@@ -16,6 +18,7 @@ import { recordId } from '../../services/records/contracts.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { session } from '../../services/session.ts';
 import { fetchEventRecordPage, saveEventRecord, deleteEventRecord } from './services/event-record.ts';
+const { backFromPhoto } = usePhotoPreview();
 
 const id = ref(''), form = ref<any>(null);
 const types = ref<{ id: string; name: string }[]>([]);
@@ -35,7 +38,7 @@ const scope = createRecordScope(reset => { if (reset) clear(); });
 watch(() => session.token, clear, { flush: 'sync' });
 function finish() { leaveRecordEditor('/pages/records/activity'); }
 function cancel() { if (!working.value) finish(); }
-onBackPress(event => event.from === 'backbutton' && working.value);
+onBackPress(event => event.from === 'backbutton' && (backFromPhoto() || working.value));
 onLoad(options => {
   id.value = options?.id || '';
   source = takeRecordEditorSource('/pages/records/activity-edit', id.value);
@@ -212,6 +215,7 @@ async function remove() {
       <AttachmentField images-only :files="form.files" upload-path="/file/upload" :form-data="{ bizType: 'event_record' }"
         :disabled="saving || deleting" @update:files="form.files = $event" @busy-change="attachmentBusy = $event" />
     </template>
+    <template #overlay><PhotoPreviewLayer /></template>
     <template #actions>
       <FormActions v-if="!!form">
         <template #secondary>

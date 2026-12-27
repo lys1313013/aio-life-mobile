@@ -33,7 +33,7 @@ async function fixture(t, editing = false, fields = {}) {
   const row = { id: '9223372036854775807', name: '模拟衬衣', fileId: oldId, ...fields };
   const access = { expired: false, write: null };
   const env = {
-    computed, ref, shallowRef, watch, nextTick, session, getCurrentInstance: () => ({ uid: 9 }), getCurrentPages: () => pages,
+    computed, ref, shallowRef, watch, nextTick, session, provide() {}, getCurrentInstance: () => ({ uid: 9 }), getCurrentPages: () => pages,
     currentPageAccess: () => access, unlockNavigationRevision: () => 0,
     onShow: fn => hooks.show.push(fn), onHide: fn => hooks.hide.push(fn),
     onLoad: fn => fn(editing ? { id: row.id } : {}), onBackPress() {},
@@ -73,7 +73,7 @@ async function fixture(t, editing = false, fields = {}) {
   load('services/use-image-source.ts', env, 'useImageSource');
   load('services/records/page-scope.ts', env, 'createRecordScope');
   load('pages/goods/services/wardrobe/photo.ts', env, 'renderPhoto, prepareCrop, releasePhoto, useDraftPhoto, placePhoto');
-  load('pages/goods/services/wardrobe/photo-preview.ts', env, 'usePhotoPreview');
+  load('services/photo/preview.ts', env, 'usePhotoPreview');
   const wardrobe = { ...env };
   load('services/api-payload.ts', wardrobe, 'changedFields');
   load('pages/goods/services/wardrobe/contract.ts', wardrobe, 'seasons, itemPayload, flattenCategories, id');
@@ -92,8 +92,8 @@ async function fixture(t, editing = false, fields = {}) {
 
 test('衣橱预览轻触空白即使没有后续 click 也收起，拖动、取消和照片内触摸不误关', t => {
   const env = { ref, onUnmounted: fn => t.after(fn) };
-  load('pages/goods/services/wardrobe/photo-geometry.ts', env, 'centered, zoomPhoto');
-  load('pages/goods/services/wardrobe/photo-gestures.ts', env, 'usePhotoGestures');
+  load('services/photo/geometry.ts', env, 'centered, zoomPhoto');
+  load('services/photo/gestures.ts', env, 'usePhotoGestures');
   let closed = 0;
   const gestures = env.usePhotoGestures(
     () => ({ left: 12, top: 200, width: 366, height: 366 }),
@@ -137,6 +137,45 @@ test('衣橱照片预览仅打开一份，返回、隐藏和换账号均清除�
   f.session.token = '';
   assert.equal(f.preview.value, null);
   assert.equal(f.previews.length, 1);
+});
+
+test('同图多个入口分别定位，来源替换和卸载仅清除自己的预览', async t => {
+  const effects = effectScope();
+  t.after(() => effects.stop());
+  const instances = new Map(), unmount = new Map(), providers = new Map();
+  let current = { uid: 1 };
+  const env = {
+    ref, shallowRef, watch, session: reactive({ token: 'fixture' }), onHide() {},
+    provide: (key, value) => providers.set(key, value), inject: key => providers.get(key),
+    getCurrentInstance: () => current, onUnmounted: fn => unmount.set(current.uid, fn),
+    uni: { createSelectorQuery: () => ({
+      in(proxy) { this.proxy = proxy; return this; },
+      select(selector) { this.selector = selector; return this; },
+      boundingClientRect(done) { done(instances.get(this.proxy)?.get(this.selector)); return this; },
+      exec() {},
+    }) },
+  };
+  load('services/photo/preview.ts', env, 'usePhotoPreview, usePhotoOrigin');
+  const page = effects.run(env.usePhotoPreview);
+  const mount = uid => {
+    current = { uid, proxy: {} };
+    const origin = env.usePhotoOrigin();
+    const rect = { left: 20, top: uid * 10, width: 104, height: 104 };
+    instances.set(current.proxy, new Map([['#' + origin.photoId(oldId), rect]]));
+    return { origin, rect };
+  };
+  const body = mount(2), comment = mount(21);
+  comment.origin.showPhoto('blob:same', '评论', oldId);
+  body.origin.discardPhoto(oldId);
+  unmount.get(2)();
+  assert.deepEqual(await page.preview.value.locate(), comment.rect);
+  comment.rect.top = 40;
+  assert.equal((await page.preview.value.locate()).top, 40);
+  comment.origin.discardPhoto(oldId);
+  assert.equal(page.preview.value, null);
+  comment.origin.showPhoto('blob:next', '评论', newId);
+  unmount.get(21)();
+  assert.equal(page.preview.value, null);
 });
 
 test('只保存首次清空的字段和显式零值，失败重试不回填旧字段', async t => {

@@ -78,6 +78,11 @@ for (const kind of ['movie', 'read']) {
       : editor.locator('.library-external-cover .library-cover-image img');
     await expect(cover).toHaveJSProperty('naturalWidth', 72);
     await expect(editor.locator('.attachment-tile')).toHaveCount(customCover ? 1 : 0);
+    await editor.getByRole('button', { name: customCover ? '预览附件' : '预览新豆瓣条目封面', exact: true }).click();
+    const photo = page.getByRole('dialog', { name: '新豆瓣条目封面', exact: true });
+    await expect(photo.locator('.viewer-tint')).toHaveCSS('opacity', '1');
+    await page.keyboard.press('Escape');
+    await expect(photo).toHaveCount(0);
     if (kind === 'read' && !customCover) {
       await expect(editor.getByRole('button', { name: '更换封面', exact: true })).toBeVisible();
       expect((await stableBox(readCover)).height).toBeCloseTo(beforeCover.height, 0);

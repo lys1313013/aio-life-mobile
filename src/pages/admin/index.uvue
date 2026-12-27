@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PhotoPreviewLayer from '../../components/PhotoPreviewLayer.uvue';
+import { usePhotoPreview } from '../../services/photo/preview.ts';
 import ModalMotion from "../../components/ModalMotion.uvue";
 import ExerciseMinuteSwitch from '../../components/ExerciseMinuteSwitch.uvue';
 import { exerciseMinutePatch, measuresMinutes } from '../../services/exercise-minutes.ts';
@@ -18,7 +20,7 @@ import WechatConfigEditor from './WechatConfigEditor.uvue';
 import StructuredConfigEditor from './StructuredConfigEditor.uvue';
 import { menuMoveChanges } from './services/menu-tree.ts';
 import { computed, ref, watch } from 'vue';
-import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
+import { onBackPress, onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import PageHeader from '../../components/PageHeader.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
@@ -40,7 +42,8 @@ import { categoryTitles } from '../../services/category-titles.ts';
 import { fetchUser } from '../../services/api.ts';
 import { session, restoreSession } from '../../services/session.ts';
 import { createLatestTask } from '../../services/mobile-ui.ts';
-import { authFileUrl, chooseAndUploadAttachment } from '../../services/attachments.ts';
+import AttachmentField from '../../components/AttachmentField.uvue';
+import { chooseAndUploadAttachment } from '../../services/attachments.ts';
 import { specs, adminPayload, feedbackStatuses, feedbackTypes } from './services/specs.ts';
 import { protectedMenu } from '../../services/admin/contract.ts';
 import {
@@ -58,6 +61,8 @@ import {
   adminOptions,
 } from './services/index.ts';
 import { exportLogs } from './services/export.ts';
+const { backFromPhoto } = usePhotoPreview();
+onBackPress(event => event.from === 'backbutton' && backFromPhoto());
 const modalMotion0 = ref<{ close: () => void } | null>(null);
 
 const kind = ref('users');
@@ -559,18 +564,6 @@ async function upload() {
     uploading.value = false;
   }
 }
-async function preview(file) {
-  if (busyId.value) return;
-  busyId.value = file.id;
-  try {
-    const url = await authFileUrl(file.id);
-    if (active) uni.previewImage({ urls: [url] });
-  } catch (reason) {
-    if (active) editorError.value = reason.message || '附件加载失败';
-  } finally {
-    busyId.value = '';
-  }
-}
 async function changeStatus() {
   if (!detail.value || saving.value) return;
   saving.value = true;
@@ -862,27 +855,13 @@ async function download() {
           <text class="admin-muted" :class="themeClass('admin-muted')">{{ detail.createTime }}</text>
         </view>
         <text class="admin-content ui-mb-section" :class="themeClass('admin-ink')">{{ detail.content }}</text
-        ><MobileButton
-          v-for="file in detail.files || []"
-          :key="file.id"
-          :label="file.fileName || '预览附件'"
-          icon="ant-design:picture-outlined"
-          variant="quiet"
-          :loading="busyId === file.id"
-          @click="preview(file)" /><view
+        ><AttachmentField v-if="detail.files?.length" :files="detail.files" readonly upload-path="/file/upload" /><view
           v-for="comment in detail.comments || []"
           :key="comment.id"
           class="admin-comment ui-py-card"
           ><view class="admin-comment-meta ui-row"><text class="admin-comment-author" :class="themeClass('admin-ink')">{{ comment.userName }}</text><text v-if="comment.roleType === 'ADMIN'" class="admin-feedback-status admin-feedback-progress" :class="themeClass('admin-feedback-progress')">管理员</text><text class="admin-muted" :class="themeClass('admin-muted')">{{ comment.createTime }}</text></view
           ><text class="admin-content ui-mb-section ui-mt-section" :class="themeClass('admin-ink')">{{ comment.content }}</text
-          ><MobileButton
-            v-for="file in comment.files || []"
-            :key="file.id"
-            :label="file.fileName || '预览附件'"
-            icon="ant-design:picture-outlined"
-            variant="quiet"
-            :loading="busyId === file.id"
-            @click="preview(file)" /></view
+          ><AttachmentField v-if="comment.files?.length" :files="comment.files" readonly upload-path="/file/upload" /></view
       ></PageState>
       <view class="admin-status-controls ui-field-row"><CategoryField
         compact stretch label="状态" v-model="newStatus" :options="feedbackStatusOptions"
@@ -910,8 +889,9 @@ async function download() {
         <MobileButton label="关闭" variant="quiet" :disabled="saving || uploading" @click="closeDetail" />
         <MobileButton prevent-repeat label="回复" :loading="saving" :disabled="uploading || detailLoading || !!detailError" @click="submitReply" />
       </FormActions></template>
-    </AdaptiveModal></ModalMotion></view
-  >
+    </AdaptiveModal></ModalMotion>
+    <PhotoPreviewLayer />
+  </view>
 </template>
 <style scoped lang="scss">
 @use '../../styles/platform' as *;

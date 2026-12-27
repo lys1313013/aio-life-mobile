@@ -1,6 +1,6 @@
 import { onUnmounted, ref } from 'vue';
-import type { ModalAnchor } from '../../../../services/modal-motion.ts';
-import { centered, zoomPhoto, type Point, type Pose, type Viewport } from './photo-geometry.ts';
+import type { ModalAnchor } from '../modal-motion.ts';
+import { centered, zoomPhoto, type Point, type Pose, type Viewport } from './geometry.ts';
 
 const touchSlop = 10;
 
