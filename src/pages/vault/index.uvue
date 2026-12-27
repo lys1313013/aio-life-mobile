@@ -24,7 +24,8 @@ import { useClipboardCopy } from '../../services/use-clipboard-copy.ts';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import { request } from '../../services/api.ts';
-import type { VaultKeyVO } from '../../services/api-payload.ts';
+import type { PasswordVaultUpdateReq, VaultKeyVO } from '../../services/api-payload.ts';
+import { changedFields } from '../../services/api-payload.ts';
 import { secondaryLock } from '../../services/secondary-lock.ts';
 import { session, restoreSession } from '../../services/session.ts';
 import { isDark, themeClass } from '../../services/theme.ts';
@@ -60,6 +61,26 @@ const rows = ref<any[]>([]),
   confirm = ref(''),
   form = ref<any>({}),
   generator = ref(false);
+function metadata() {
+  return {
+    title: (form.value.title || '').trim(),
+    website: form.value.website || null,
+    category: form.value.category || null,
+    username: form.value.username || null,
+    favorite: !!form.value.favorite,
+  };
+}
+// 原值只保留到关闭或锁定。未修改表单的重试必须复用相同密文。
+let original: {
+  fields: ReturnType<typeof metadata>;
+  password: string;
+  remark: string;
+  previousPassword: string;
+  previousRemark: string | null;
+} | null = null;
+let pendingSave: PasswordVaultUpdateReq | null = null;
+let draftRevision = 0;
+watch(form, () => { pendingSave = null; draftRevision++; }, { deep: true, flush: 'sync' });
 const { copyingId, copiedId, copy, reset: resetCopy } = useClipboardCopy();
 const editorDisabled = computed(() => detailLoading.value || !!detailError.value || saving.value);
 const generation = ref<any>({
@@ -240,6 +261,7 @@ async function unlock() {
 }
 function closeEditor() {
   detailVersion++;
+  original = null;
   generator.value = false;
   editing.value = false;
   editingId.value = '';
@@ -258,12 +280,20 @@ async function loadDetail() {
     const full: any = await request('/password/' + encodeURIComponent(id));
     if (revision !== detailVersion) return;
     if (!full) throw new Error('密码记录不存在或已删除');
-    if (full.id !== id) throw new Error('密码记录数据异常');
+    if (full.id !== id || !full.salt) throw new Error('密码记录数据异常');
     try {
       const password = await decryptSecret(full.password, key, full.salt);
       if (revision !== detailVersion) return;
       const remark = full.remark ? await decryptSecret(full.remark, key, full.salt, 'remark') : '';
-      if (revision === detailVersion) form.value = { ...full, password, remark };
+      if (revision !== detailVersion) return;
+      form.value = { ...full, password, remark };
+      original = {
+        fields: metadata(),
+        password,
+        remark,
+        previousPassword: full.password,
+        previousRemark: full.remark ?? null,
+      };
     } catch {
       throw new Error('这条记录无法解密，请检查主密码');
     }
@@ -295,39 +325,57 @@ function edit(row = null) {
   };
   if (row) return loadDetail();
 }
+async function buildPayload(key: string, salt: string) {
+  const { password, remark } = form.value;
+  const initial = original;
+  const data: PasswordVaultUpdateReq = initial ? changedFields(initial.fields, metadata()) : metadata();
+  if (!initial || password !== initial.password) {
+    data.salt = salt;
+    if (initial) data.previousPassword = initial.previousPassword;
+    data.password = await encryptSecret(password, key, salt);
+  }
+  if (!initial || remark !== initial.remark) {
+    data.salt = salt;
+    if (initial) data.previousRemark = initial.previousRemark;
+    data.remark = remark ? await encryptSecret(remark, key, salt, 'remark') : null;
+  }
+  return data;
+}
 async function save() {
   if (!editing.value || editorDisabled.value) return;
   saving.value = true;
   formError.value = '';
   const token = session.token,
     v = version,
+    editor = detailVersion,
+    id = editingId.value,
     key = master.value;
+  const current = () => active && token === session.token && v === version
+    && key === master.value && editor === detailVersion && editing.value;
   try {
     if (!key) throw new Error('请先解锁');
+    if (id && (!original || id !== form.value.id)) throw new Error('密码记录已变化，请重新打开核对');
     if (missingRequired('vault', form.value)) throw new Error('请填写标题和密码');
-    const salt = form.value.salt || (await newSalt());
-    const payload = {
-      title: form.value.title.trim(),
-      website: form.value.website || null,
-      category: form.value.category || null,
-      username: form.value.username || null,
-      password: await encryptSecret(form.value.password, key, salt),
-      remark: form.value.remark ? await encryptSecret(form.value.remark, key, salt, 'remark') : null,
-      favorite: !!form.value.favorite,
-      salt,
-    };
-    if (!active || token !== session.token || v !== version || key !== master.value || !editing.value) return;
-    await request(
-      '/password' + (form.value.id ? '/' + encodeURIComponent(form.value.id) : ''),
-      form.value.id ? 'PUT' : 'POST',
-      payload,
-    );
-    if (!active || token !== session.token) return;
+    if (!id && !form.value.salt) {
+      const salt = await newSalt();
+      if (!current()) return;
+      form.value.salt = salt;
+    }
+    const revision = draftRevision;
+    const payload = pendingSave ?? await buildPayload(key, form.value.salt);
+    if (!current() || revision !== draftRevision) return;
+    if (id && Object.keys(payload).length === 0) {
+      closeEditor();
+      return;
+    }
+    pendingSave = payload;
+    await request(id ? '/password/' + encodeURIComponent(id) : '/password', id ? 'PUT' : 'POST', payload);
+    if (!current() || revision !== draftRevision) return;
     closeEditor();
     touch();
     await load();
   } catch (e) {
-    if (active) formError.value = e.message;
+    if (current()) formError.value = e.message;
   } finally {
     saving.value = false;
   }

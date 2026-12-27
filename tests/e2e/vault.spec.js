@@ -4,11 +4,11 @@ const { dashboardFixture } = require('./fixtures.js');
 const { roles } = require('../../src/styles/typography.json');
 const master='fixture-master';
 const { salt, encrypt, decrypt, state } = require('./fixtures-vault').fixtureVault(master,'9007199254740993');
-for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) test(`密码库解锁、编辑失败保留、账号明文提交、离页重新锁定 ${width} ${theme}`,async({page},info)=>{
+for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) test(`密码库解锁、编辑失败保留、敏感字段并发校验、离页重新锁定 ${width} ${theme}`,async({page},info)=>{
  await page.setViewportSize({width,height:844});
  await page.emulateMedia({colorScheme:theme});
  let row={id:'9223372036854775807',title:'模拟密码',website:'https://example.test',category:'工作',username:'fixture-user',password:encrypt('fixture-secret'),remark:encrypt('fixture-remark','remark'),salt,favorite:false};
- const writes=[];
+ const writes=[], creates=[];
  let fail=true,deleted=false,detailReads=0,listReads=0;
  let releaseDetail;
  const firstDetail = new Promise(resolve => { releaseDetail = resolve; });
@@ -21,6 +21,11 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) tes
   if(path==='/api/auth/login')data={accessToken:'vault-fixture'};
   if(path==='/api/user/info')data={id:'9007199254740993',nickname:'密码库测试'};
   if(path==='/api/password/key')data=state;
+  if(path==='/api/password' && method==='POST'){
+   creates.push(route.request().postDataJSON());
+   if(creates.length===1)return route.fulfill({json:{code:1,message:'模拟回执丢失'}});
+   data=true;
+  }
   if(path==='/api/password/list'){listReads++;data=deleted?[]:[row];}
   if(path==='/api/password/'+row.id){
    data=row;
@@ -35,7 +40,10 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) tes
    if(method==='PUT'){
     writes.push(route.request().postDataJSON());
     if(fail)return route.fulfill({json:{code:1,message:'保存失败，请重试'}});
-    row={...row,...writes.at(-1)};data=row;
+    const {previousPassword, previousRemark, ...changes}=writes.at(-1);
+    if(previousPassword!==row.password || previousRemark!==row.remark)
+      return route.fulfill({json:{code:1,message:'密码或备注已被修改，请重新打开核对'}});
+    row={...row,...changes};data=true;
    }
    if(method==='DELETE')deleted=true;
   }
@@ -120,8 +128,21 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) tes
  await expect(form.locator('[aria-label="账号"] input')).toHaveValue('fixture-user');
  await expect(form.locator('[aria-label="备注"] textarea')).toHaveValue('fixture-remark');await remark.fill('');await form.locator('[aria-label="密码"] input').fill('changed-fixture');await form.getByRole('button',{name:'保存',exact:true}).click();
  await expect(form.getByRole('alert')).toContainText('保存失败');await expect(form.locator('[aria-label="密码"] input')).toHaveValue('changed-fixture');fail=false;await form.locator('[aria-label="收藏密码"]').click();await form.getByRole('button',{name:'保存',exact:true}).click();await expect(form).toHaveCount(0);
- expect(writes).toHaveLength(2);expect(writes.at(-1).remark).toBeNull();expect(decrypt(writes.at(-1).password)).toBe('changed-fixture');expect(writes.at(-1).salt).toBe(salt);expect(writes.at(-1).username).toBe('fixture-user');
+ expect(writes).toHaveLength(2);expect(writes.at(-1).remark).toBeNull();expect(decrypt(writes.at(-1).password)).toBe('changed-fixture');expect(writes.at(-1).salt).toBe(salt);
+ expect(decrypt(writes.at(-1).previousPassword)).toBe('fixture-secret');
+ expect(decrypt(writes.at(-1).previousRemark,'remark')).toBe('fixture-remark');
+ expect(writes.at(-1)).not.toHaveProperty('username');
+ expect(row.username).toBe('fixture-user');
  await expect(card.getByRole('img',{name:'已收藏',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'新增密码',exact:true}).click();
+ await form.locator('[aria-label="标题"] input').fill('模拟新增');
+ await form.locator('[aria-label="密码"] input').fill('fixture-new');
+ await form.getByRole('button',{name:'保存',exact:true}).click();
+ await expect(form.getByRole('alert')).toContainText('模拟回执丢失');
+ await form.getByRole('button',{name:'保存',exact:true}).click();
+ await expect(form).toHaveCount(0);
+ expect(creates).toHaveLength(2);
+ expect(creates[1]).toEqual(creates[0]);
  await page.goto('/#/pages/life/index');await page.goto('/#/pages/vault/index');await expect(page.getByRole('button',{name:'解锁',exact:true})).toBeVisible();await expect(page.getByText('fixture-user',{exact:true})).toHaveCount(0);
  await card.click();await unlock.locator('[aria-label="主密码"] input').fill(master);await unlock.getByRole('button',{name:'解锁',exact:true}).click();await expect(form).toBeVisible();
  await form.getByRole('button',{name:'删除密码',exact:true}).click();

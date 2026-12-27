@@ -1,3 +1,4 @@
+const { expectAnnouncementOnly } = require('./support/loading');
 const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures.js');
 const { pullDown } = require('./gestures.js');
@@ -86,7 +87,7 @@ for(const width of [390,820,1280])for(const theme of ['light','dark']){
     state.hold=new Promise(resolve=>{state.release=resolve;});
     const before=await cards.nth(1).evaluate(el=>({top:el.offsetTop,height:el.offsetHeight}));
     await pullDown(page,'.mobile-page-scroll');
-    await expect(page.getByRole('status',{name:'正在更新内容',exact:true})).toBeVisible();
+    await expectAnnouncementOnly(page.getByRole('status',{name:'正在更新内容',exact:true}));
     expect(await cards.nth(1).evaluate(el=>({top:el.offsetTop,height:el.offsetHeight}))).toEqual(before);
     await expect(page.getByRole('status',{name:'正在加载密码记录',exact:true})).toHaveCount(0);
     await expect(categoriesLoading).toHaveCount(0);

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { transformSync } from 'esbuild';
 import { computed, effectScope, reactive, ref, watch } from 'vue';
+import vaultFixture from './e2e/fixtures-vault.js';
 
 // 执行真实页面脚本，只替换网络、加密耗时和平台 I/O。
 const source = (await readFile(new URL('../src/pages/vault/index.uvue', import.meta.url), 'utf8'))
@@ -10,17 +11,21 @@ const source = (await readFile(new URL('../src/pages/vault/index.uvue', import.m
   .replace(/import[\s\S]*?from\s*['"][^'"]+['"];?/g, '');
 const clipboardSource = (await readFile(new URL('../src/services/use-clipboard-copy.ts', import.meta.url), 'utf8'))
   .replace(/^import .* from 'vue'/m, '').replace('export function', 'function');
+const payload = await readFile(new URL('../src/services/api-payload.ts', import.meta.url), 'utf8');
+const code = transformSync(payload, { loader: 'ts', format: 'esm' }).code;
+const { changedFields, minimalRequestPayload } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
 const createPage = new Function('ref', 'computed', 'watch', 'onShow', 'onHide', 'onUnload',
   'useAppLayout', 'session', 'restoreSession', 'request', 'isVaultKey', 'unlockVault', 'decryptSecret', 'missingRequired', 'uni',
+  'changedFields', 'encryptSecret', 'newSalt',
   transformSync(clipboardSource + '\n' + source, { loader: 'ts' }).code
-    + '\nreturn { rows, ready, error, master, password, unlocking, saving, formError, copyingId, copiedId, askUnlock, unlock, copyPassword, load, lock, edit, closeEditor, form, editing, detailLoading, detailError };');
+    + '\nreturn { rows, ready, error, master, password, unlocking, saving, formError, copyingId, copiedId, askUnlock, unlock, copyPassword, load, lock, edit, save, closeEditor, form, editing, detailLoading, detailError };');
 
 const wrapped = 'k1.' + 'a'.repeat(64) + '.' + 'b'.repeat(120);
 
 function fixture(t, count = 100) {
   const scope = effectScope();
   t.after(() => scope.stop());
-  const hooks = {}, calls = [], clipboard = [], toasts = [];
+  const hooks = {}, calls = [], clipboard = [], toasts = [], writes = [], encryptions = [];
   const session = reactive({ token: 'vault-fixture-token' });
   const rows = Array.from({ length: count }, (_, i) => ({
     id: String(9007199254740993n + BigInt(i)), title: '模拟密码' + i,
@@ -30,7 +35,12 @@ function fixture(t, count = 100) {
   const page = scope.run(() => createPage(ref, computed, watch,
     fn => { hooks.show = fn; }, fn => { hooks.hide = fn; }, fn => { hooks.unload = fn; },
     () => ({}), session, () => {},
-    async path => {
+    async (path, method, body) => {
+      if (method === 'PUT' || method === 'POST') {
+        writes.push({ path, method, body: minimalRequestPayload(path, method, body) });
+        if (control.conflict) throw new Error('密码或备注已被修改，请重新打开核对');
+        return true;
+      }
       if (path === '/password/key') return { ownerId: '1', wrappedKey: control.wrappedKey };
       if (path === '/password/list') return rows;
       return rows.find(row => path === '/password/' + row.id);
@@ -41,10 +51,11 @@ function fixture(t, count = 100) {
       if (key !== 'fixture-master') throw new Error('模拟密钥验证失败');
       return 'fixture-data-key';
     },
-    async (cipher, key, salt) => {
+    async (cipher, key, salt, field) => {
       calls.push({ cipher, key, salt });
       if (control.pending) await control.pending;
       if (key !== 'fixture-data-key') throw new Error('模拟解密失败');
+      if (control.decrypt) return control.decrypt(cipher, field);
       return cipher.replace('cipher-', 'secret-');
     },
     (_kind, value) => !value.password,
@@ -55,10 +66,102 @@ function fixture(t, count = 100) {
         else { clipboard.push(options.data); options.success(); }
       },
       showToast: options => toasts.push(options.title),
-    }));
+    }, changedFields, async (value, _key, _salt, field = 'password') => {
+      encryptions.push(field);
+      if (control.pending) await control.pending;
+      return 'encrypted-' + value;
+    }, async () => 'fixture-salt'));
   t.after(() => page.lock());
-  return { page, hooks, calls, clipboard, toasts, session, control, rows };
+  return { page, hooks, calls, clipboard, toasts, session, control, rows, writes, encryptions };
 }
+
+test('仅改标题和取消收藏时不加密，不提交未动字段，无变化不写入', async t => {
+  const f = fixture(t, 1), p = f.page, row = f.rows[0];
+  Object.assign(row, { favorite: true, username: 'user', remark: 'cipher-note' });
+  await p.load(); p.master.value = 'fixture-data-key';
+  await p.edit(row); await p.save();
+  assert.equal(f.writes.length, 0);
+  await p.edit(row);
+  p.form.value.title = '标题';
+  p.form.value.favorite = false;
+  await p.save();
+  assert.deepEqual(f.writes, [{ path: '/password/' + row.id, method: 'PUT', body: { title: '标题', favorite: false } }]);
+  assert.deepEqual(f.encryptions, []);
+});
+
+test('另一端已改密码，旧详情仅改标题后仍可解密新密码和原备注', async t => {
+  const f = fixture(t, 1), p = f.page, row = f.rows[0];
+  const { encrypt, decrypt, salt } = vaultFixture.fixtureVault('mock-master-only', '1');
+  f.control.decrypt = decrypt;
+  Object.assign(row, { salt, password: encrypt('旧密码'), remark: encrypt('备注', 'remark') });
+  await p.load(); p.master.value = 'fixture-data-key';
+  await p.edit(row);
+  assert.equal(p.form.value.password, '旧密码');
+  row.password = encrypt('新密码');
+  p.form.value.title = '更新标题';
+  await p.save();
+  assert.deepEqual(f.writes[0].body, { title: '更新标题' });
+  Object.assign(row, f.writes[0].body);
+  assert.equal(decrypt(row.password), '新密码');
+  assert.equal(decrypt(row.remark, 'remark'), '备注');
+});
+
+test('密码修改和清空备注需分别携带原密文，冲突保留输入且重试复用密文', async t => {
+  const f = fixture(t, 1), p = f.page, row = f.rows[0];
+  row.remark = 'cipher-note';
+  await p.load(); p.master.value = 'fixture-data-key';
+  await p.edit(row);
+  p.form.value.password = 'updated';
+  p.form.value.remark = '';
+  f.control.conflict = true;
+  await p.save();
+  assert.equal(p.form.value.password, 'updated');
+  assert.match(p.formError.value, /重新打开/);
+  f.control.conflict = false;
+  await p.save();
+  const patch = { password: 'encrypted-updated', previousPassword: row.password, previousRemark: row.remark, remark: null, salt: row.salt };
+  assert.deepEqual(f.writes.map(w => w.body), [patch, patch]);
+  assert.deepEqual(f.encryptions, ['password']);
+  assert.equal(p.editing.value, false);
+});
+
+test('原无备注显式提交空快照，清空网站不影响密码', async t => {
+  const f = fixture(t, 1), p = f.page, row = f.rows[0];
+  row.website = 'fixture';
+  await p.load(); p.master.value = 'fixture-data-key';
+  await p.edit(row);
+  p.form.value.remark = 'added';
+  p.form.value.website = '';
+  await p.save();
+  assert.deepEqual(f.writes[0].body, { website: null, previousRemark: null, remark: 'encrypted-added', salt: row.salt });
+  assert.deepEqual(f.encryptions, ['remark']);
+});
+
+test('加密时锁定不提交，重新解锁新增不复用原编辑快照', async t => {
+  const f = fixture(t, 1), p = f.page;
+  await p.load(); p.master.value = 'fixture-data-key';
+  await p.edit(f.rows[0]);
+  let release;
+  f.control.pending = new Promise(resolve => { release = resolve; });
+  p.form.value.password = 'cancelled';
+  const saving = p.save();
+  p.lock(); release(); await saving;
+  assert.deepEqual(f.writes, []);
+  p.master.value = 'fixture-data-key';
+  p.edit();
+  p.form.value.title = '新增';
+  p.form.value.password = 'new';
+  f.control.conflict = true;
+  await p.save();
+  f.control.conflict = false;
+  await p.save();
+  const body = {
+    title: '新增', password: 'encrypted-new', salt: 'fixture-salt', username: null, website: null,
+    category: '其他', favorite: false, remark: null,
+  };
+  assert.deepEqual(f.writes.map(w => w.body), [body, body]);
+  assert.deepEqual(f.encryptions, ['password', 'password']);
+});
 
 test('百条密码解锁只验证一次，刷新不解密全库，明文不写入列表', async t => {
   const f = fixture(t), p = f.page;
