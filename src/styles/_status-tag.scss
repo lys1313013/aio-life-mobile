@@ -1,0 +1,18 @@
+@use './spacing-tokens' as *;
+@use './typography' as *;
+
+@mixin base {
+  padding: $space-detail $space-inline;
+  border-radius: 12px;
+  @include type-style('caption');
+}
+
+@mixin positive {
+  background-color: rgba(56, 147, 103, 0.14);
+  color: #389367;
+}
+
+@mixin warning {
+  background-color: rgba(170, 128, 26, 0.14);
+  color: #aa801a;
+}

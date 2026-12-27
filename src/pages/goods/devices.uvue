@@ -610,6 +610,7 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
 @use '../../styles/text-colors' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
+@use '../../styles/status-tag';
 
 .goods-page {
   color: #27272a;
@@ -703,19 +704,9 @@ grid-column: 1 / -1;
 .status-summary {
   flex-wrap: wrap;
 }
-.status-tag {
-  padding: $space-detail $space-inline;
-  border-radius: 12px;
-  @include type-style('caption');
-}
-.status-1 {
-  background-color: rgba(56, 147, 103, 0.14);
-  color: #389367;
-}
-.status-4 {
-  background-color: rgba(170, 128, 26, 0.14);
-  color: #aa801a;
-}
+.status-tag { @include status-tag.base; }
+.status-1 { @include status-tag.positive; }
+.status-4 { @include status-tag.warning; }
 .status-2 {
   background-color: rgba(189, 80, 80, 0.14);
   color: #bd5050;

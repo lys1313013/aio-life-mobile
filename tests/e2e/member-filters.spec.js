@@ -15,7 +15,12 @@ const records = [
   { id: '9223372036854775805', name: '模拟 Kimi', category: 'AI', providerIconKey: 'kimi', status: 'expired', remainingDays: -30 },
   { id: '9223372036854775806', name: '模拟爱奇艺', category: 'video', providerIconKey: 'iqiyi', status: 'expired', remainingDays: -20 },
   { id: '9223372036854775807', name: '模拟学习会员', category: 'study', status: 'expired', remainingDays: -10 },
-].map((row, index) => ({ ...row, remainingDays: String(row.remainingDays), isPinned: 0, provider: row.name, startDate: '2026-10-01', expiryDate: '2027-01-01', price: 30, monthlyAmount: 30, billingCycle: 'month', autoRenew: index === 0 ? 1 : 0, color: ['#13c2c2', '#1677ff', '#f5222d', '#eb2f96', '#722ed1', '#52c41a', '#faad14'][index] }));
+].map((row, index) => ({
+  ...row, remainingDays: String(row.remainingDays), isPinned: 0, provider: row.name, startDate: '2026-10-01',
+  expiryDate: new Date(Date.UTC(2026, 11, 20 + row.remainingDays)).toISOString().slice(0, 10),
+  price: 30, monthlyAmount: 30, billingCycle: 'month', autoRenew: index === 0 ? 1 : 0,
+  color: ['#13c2c2', '#1677ff', '#f5222d', '#eb2f96', '#722ed1', '#52c41a', '#faad14'][index],
+}));
 records[0].price = 1140;
 records[0].monthlyAmount = 1150;
 records[6].name = '模拟学习会员：很长的订阅名称用于检查卡片高度一致';
@@ -99,6 +104,8 @@ const categories = page => page.getByRole('group', { name: '会员分类', exact
 const tabs = page => categories(page).getByRole('button');
 const lens = page => categories(page).locator('.category-glass-overlay .category-glass-lens');
 const expiredSwitch = page => page.getByRole('switch', { name: '包含过期', exact: true });
+const summary = page => page.locator('.member-page-active .member-summary');
+const statusTags = page => page.locator('.member-page-active .status-tag');
 const names = page => tabs(page).evaluateAll(buttons => buttons.map(button =>
   [button.getAttribute('aria-label'), button.querySelector('.category-tab-count').textContent.trim()].join(' ')));
 
@@ -111,18 +118,28 @@ test('订阅分类真实横滑、首尾停止与编辑防误触', async ({ page 
   // 超过半页的有效横滑不依赖快速手势惯性，避免繁忙机器上的事件延迟改变结果。
   await waitForMemberPager(page);
   const start = await stableBox(lens(page));
+  const summaryStart = await stableBox(summary(page));
   const next = await tabs(page).nth(1).boundingBox();
+  await expect(summary(page).locator('.metric-number')).toHaveText(['¥1240.00', '1']);
+  await expect(statusTags(page)).toHaveText(['生效中 3', '即将到期 1']);
   await touchSwipe(page, page.locator('.member-page-active .member-card').first(), -240, 0, {
     onDrag: async () => {
       const current = await stableBox(lens(page));
       expect(current.x).toBeGreaterThan(start.x);
       expect(current.x).toBeLessThan(next.x + spacing.detail);
+      const moving = await stableBox(summary(page));
+      expect(moving.x).toBeLessThan(summaryStart.x);
+      expect((await stableBox(statusTags(page).first())).x).toBeCloseTo(moving.x, 0);
+      expect((await stableBox(page.locator('.member-page-active .member-card').first())).x).toBeCloseTo(moving.x, 0);
+      await page.screenshot({ path: 'artifacts/member-filters/summary-swipe.png' });
       await expect(tabs(page).first()).toHaveAttribute('aria-pressed', 'true');
     },
   });
   await expect(tabs(page).nth(1)).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(async () => (await lens(page).boundingBox()).x).toBeCloseTo(next.x + spacing.detail, 0);
   await expect(page.getByRole('button', { name: '编辑订阅：模拟 ChatGPT', exact: true })).toBeVisible();
+  await expect(summary(page).locator('.metric-number')).toHaveText(['¥1150.00', '0']);
+  await expect(statusTags(page)).toHaveText(['生效中 1', '即将到期 0']);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const reads = state.reads;
   await waitForMemberPager(page);
@@ -136,6 +153,8 @@ test('订阅分类真实横滑、首尾停止与编辑防误触', async ({ page 
   await touchSwipe(page, surface, -240);
   await expect(tabs(page).nth(2)).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: '编辑订阅：模拟迅雷', exact: true })).toBeVisible();
+  await expect(summary(page).locator('.metric-number')).toHaveText(['¥30.00', '1']);
+  await expect(statusTags(page)).toHaveText(['生效中 0', '即将到期 1']);
   await waitForMemberPager(page);
   await touchSwipe(page, surface, 240);
   await expect(tabs(page).nth(1)).toHaveAttribute('aria-pressed', 'true');
@@ -167,7 +186,7 @@ test('订阅分类真实横滑、首尾停止与编辑防误触', async ({ page 
 test('下拉刷新单一提示、包含过期与分类联动、保存后退回全部、空态和失败重试', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const state = await prepare(page, undefined, { menuAfterStats: true });
-  await expect(page.locator('.summary-amount')).toHaveText('¥1240.00');
+  await expect(page.locator('.member-page-active .metric-number')).toHaveText(['¥1240.00', '1']);
   // 挂起两个接口，在同一刷新帧检查原生提示和保留的页面内容。
   let refreshGate = Promise.withResolvers();
   await page.route('**/api/membership/{list,stats}', async route => {
@@ -177,13 +196,13 @@ test('下拉刷新单一提示、包含过期与分类联动、保存后退回�
   const spinner = page.locator('.uni-scroll-view-refresh__spinner');
   try {
     await pullDown(page, '.category-pager-scroll:has(.category-pager-active)');
-    await expect(page.locator('.page-state:has(.member-summary)').first()).toHaveAttribute('aria-busy', 'true');
-    await expect(page.locator('.member-page-active .page-state')).toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('.member-page-active .member-stats')).toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('.member-page-active .member-list')).toHaveAttribute('aria-busy', 'true');
     await expect(spinner).toHaveCount(1);
     await expect(spinner).toBeVisible();
     await expect(page.locator('.member-page .loading-spinner')).toHaveCount(0);
     await expect(page.locator('.member-page-active .member-card')).toHaveCount(4);
-    await expect(page.locator('.summary-amount')).toHaveText('¥1240.00');
+    await expect(page.locator('.member-page-active .metric-number')).toHaveText(['¥1240.00', '1']);
     await page.screenshot({ path: 'artifacts/member-filters/pull-refresh.png' });
   } finally { refreshGate.resolve(); }
   await expect(spinner).toHaveCount(0);
@@ -192,6 +211,8 @@ test('下拉刷新单一提示、包含过期与分类联动、保存后退回�
   expect(await names(page)).toEqual(['全部 7', 'AI 2', '视频 2', '音乐 1', '购物 1', '学习 1']);
   await tabs(page).last().click();
   await expect(page.locator('.member-page-active .member-card')).toHaveCount(1);
+  await expect(summary(page).locator('.metric-number')).toHaveText(['¥0.00', '0']);
+  await expect(statusTags(page)).toHaveText(['生效中 0', '即将到期 0']);
   await expiredSwitch(page).click();
   await expect(tabs(page).first()).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.member-page-active .member-card')).toHaveCount(4);
@@ -205,7 +226,7 @@ test('下拉刷新单一提示、包含过期与分类联动、保存后退回�
     await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(page.getByRole('region', { name: '编辑订阅', exact: true })).toBeHidden();
     await waitForMotion(page);
-    await expect(page.locator('.member-page-active .page-state')).toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('.member-page-active .member-list')).toHaveAttribute('aria-busy', 'true');
     await expect(page.locator('.member-page-active .member-status')).toHaveText('生效中');
     await expect(page.locator('.member-page .loading-spinner')).toHaveCount(0);
     await page.screenshot({ path: 'artifacts/member-filters/return-refresh.png' });
@@ -246,6 +267,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     let skeleton;
     await prepare(page, async () => {
       await expect(page.locator('.member-page-active .skeleton-logo')).toHaveCount(4);
+      await expect(summary(page).locator('.metric-skeleton')).toHaveCount(2);
+      await expect(statusTags(page)).toHaveText(['生效中 —', '即将到期 —']);
       expect(await names(page)).toEqual(['全部 —']);
       skeleton = await page.locator('.member-page-active .member-card').evaluateAll(cards => cards.map(card => ({ height: card.getBoundingClientRect().height, top: card.getBoundingClientRect().top })));
       await page.screenshot({ path: `artifacts/member-filters/${width}-${theme}-loading.png`, fullPage: true });
@@ -270,17 +293,28 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
       const switchBox = await expiredSwitch(page).boundingBox();
-      const summary = await page.locator('.member-summary').boundingBox();
+      const summaryBox = await stableBox(summary(page));
+      await expect(summary(page).locator('.metric-label')).toHaveText(['当前月均', '本月到期']);
+      await expect(statusTags(page)).toHaveText(['生效中 3', '即将到期 1']);
+      const metrics = await summary(page).locator('.metric-card').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+      expect(metrics).toHaveLength(2);
+      expect(metrics[0].width).toBeCloseTo(metrics[1].width, 0);
+      expect(metrics[1].x - metrics[0].right).toBeCloseTo(spacing.section, 0);
+      expect(metrics[0].y).toBeCloseTo(metrics[1].y, 0);
       const firstTab = await stableBox(tabs(page).first());
       const selected = await stableBox(lens(page));
       await expect(page.locator('.pager-tabs .category-glass-frame')).toHaveCount(0);
       expect(firstTab.height).toBeGreaterThanOrEqual(spacing.controlMin);
-      expect(firstTab.x).toBeCloseTo(summary.x, 0);
+      expect(firstTab.x).toBeCloseTo(summaryBox.x, 0);
+      expect(summaryBox.y).toBeGreaterThanOrEqual(firstTab.y + firstTab.height);
       expect(selected.x).toBeCloseTo(firstTab.x + spacing.detail, 0);
       expect(selected.height).toBe(spacing.compactRowMin - spacing.detail);
       expect(switchBox.height).toBeGreaterThanOrEqual(spacing.controlMin);
-      expect(switchBox.y).toBeGreaterThanOrEqual(firstTab.y + firstTab.height);
-      expect(Math.abs(switchBox.x + switchBox.width - summary.x - summary.width)).toBeLessThan(1);
+      expect(switchBox.y).toBeGreaterThanOrEqual(summaryBox.y + summaryBox.height);
+      const lastTag = await stableBox(statusTags(page).last());
+      expect(lastTag.y + lastTag.height / 2).toBeCloseTo(switchBox.y + switchBox.height / 2, 0);
+      expect(lastTag.x + lastTag.width).toBeLessThan(switchBox.x);
+      expect(Math.abs(switchBox.x + switchBox.width - summaryBox.x - summaryBox.width)).toBeLessThan(1);
       expect(switchBox.x + switchBox.width).toBeLessThanOrEqual(width);
       const cards = await page.locator('.member-page-active .member-card').evaluateAll(nodes => nodes.map(card => {
         const box = card.getBoundingClientRect();
@@ -325,12 +359,55 @@ async function openManyMembers(page, apiMock, width, height) {
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
     'GET /api/membership/list': ok(members),
-    'GET /api/membership/stats': ok({ activeCount: 76, expiringCount: 19, expiredCount: 0, expiringThisMonthCount: 19, monthlyAmount: 23560 }),
+    'GET /api/membership/stats': ok({ activeCount: 57, expiringCount: 19, expiredCount: 0, expiringThisMonthCount: 19, monthlyAmount: 23560 }),
   });
   await page.setViewportSize({ width, height });
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'member-batch-fixture'));
   await page.goto('/#/pages/member/index');
 }
+
+test('订阅统计局部重试不重载列表，迟到的全部统计不覆盖分类的完整合计', async ({ page, apiMock }) => {
+  const rows = Array.from({ length: 22 }, (_, i) => ({
+    ...records[i === 21 ? 1 : 0], id: String(i + 1), name: '模拟订阅' + i, providerIconKey: null, monthlyAmount: 10.01,
+  }));
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  const retry = Promise.withResolvers();
+  let listReads = 0, statsReads = 0;
+  apiMock({
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/membership/list': () => { listReads++; return ok(rows); },
+    'GET /api/membership/stats': async () => {
+      if (++statsReads === 1) return { json: { code: 1, message: '模拟订阅统计失败', data: null } };
+      await retry.promise;
+      return ok({ activeCount: 21, expiringCount: 1, expiredCount: 0, expiringThisMonthCount: 1, monthlyAmount: 220.22 });
+    },
+  });
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'member-stats-fixture'));
+  const cards = page.locator('.member-page-active .member-card');
+  const metrics = summary(page).locator('.metric-number');
+  try {
+    await page.goto('/#/pages/member/index');
+    const error = page.getByRole('alert');
+    await expect(error).toContainText('模拟订阅统计失败');
+    await expect(cards).toHaveCount(20);
+    await error.getByRole('button', { name: '重试', exact: true }).click();
+    await expect(summary(page).locator('.metric-skeleton')).toHaveCount(2);
+    await tabs(page).nth(1).click();
+    await expect(metrics).toHaveText(['¥210.21', '0']);
+    await expect(statusTags(page)).toHaveText(['生效中 21', '即将到期 0']);
+    await expect(cards).toHaveCount(20);
+    await waitForMemberPager(page);
+    await page.screenshot({ path: 'artifacts/member-filters/320-category.png' });
+  } finally { retry.resolve(); }
+  await expect(page.locator('.member-stats').getByText('¥220.22', { exact: true })).toHaveCount(1);
+  await expect(metrics).toHaveText(['¥210.21', '0']);
+  await tabs(page).first().click();
+  await expect(metrics).toHaveText(['¥220.22', '1']);
+  await expect(statusTags(page)).toHaveText(['生效中 21', '即将到期 1']);
+  expect([listReads, statsReads]).toEqual([1, 2]);
+});
 
 test('双列首批不足一屏时自动补齐，窗口缩小后仍可触底', async ({ page, apiMock }) => {
   await openManyMembers(page, apiMock, 390, 2160);
@@ -361,10 +438,16 @@ test('长订阅列表分批展开，跨分类返回保持展开数量和滚动�
   await expect(cards).toHaveCount(60);
   const saved = await top();
   expect(saved).toBeGreaterThan(0);
+  await expect(summary(page)).not.toBeInViewport();
+  await expect(statusTags(page).first()).not.toBeInViewport();
+  await expect(categories(page)).toBeInViewport();
   await page.getByRole('button', { name: '购物', exact: true }).click();
   await expect(cards).toHaveCount(19);
   await expect(page.locator('.category-pager-frame')).toHaveCount(5);
   await waitForMemberPager(page);
+  await expect(summary(page)).toBeInViewport({ ratio: 1 });
+  await expect(summary(page).locator('.metric-number')).toHaveText(['¥570.00', '0']);
+  await expect(statusTags(page)).toHaveText(['生效中 19', '即将到期 0']);
   await expect(page.locator('.category-pager-page:has(.member-card)')).toHaveCount(2);
   await page.getByRole('button', { name: '全部', exact: true }).click();
   await waitForMemberPager(page);

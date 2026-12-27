@@ -13,12 +13,14 @@ import MobilePage from '../../components/MobilePage.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import PageState from '../../components/PageState.uvue';
+import MetricCard from '../../components/MetricCard.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import MembershipLogo from '../../components/MembershipLogo.uvue';
 import { memberCategories as categories, memberCategoryLabels as categoryLabels } from '../../services/membership-provider.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 
-import { billingCycleFor } from './services/member-billing.ts';
+import type { MembershipStatsVO, MembershipVO } from '../../services/api-payload.ts';
+import { billingCycleFor, memberCategoryStats } from './services/member-billing.ts';
 import { memberCardStyle } from './services/member-card.ts';
 import { isDark } from '../../services/theme.ts';
 import {
@@ -28,9 +30,8 @@ import {
 const pager = ref(null);
 const categoryMotion = reactive({ progress: null as number | null });
 const loaded = ref(false);
-const statsLoaded = ref(false);
-const rows = shallowRef<any[]>([]),
-  stats = ref<any>({}),
+const rows = shallowRef<MembershipVO[]>([]),
+  stats = ref<MembershipStatsVO | null>(null),
   loading = ref(false),
   statsLoading = ref(false),
   refreshing = ref(false),
@@ -39,7 +40,6 @@ const rows = shallowRef<any[]>([]),
 const statusCodes = ['active', 'expiring', 'expired'],
   statusLabels = ['生效中', '即将到期', '已过期'];
 const selectedCategory = ref(''), includeExpired = ref(false);
-const pagerLayout = computed(() => [statsLoading.value, statsError.value, includeExpired.value]);
 function categoryOf(item) { return categories.includes(item.category) ? item.category : 'other'; }
 // 全部与各分类使用相同顺序。一次排序后分组，每个分类独立保留触底展开进度。
 const batch = 20;
@@ -48,7 +48,7 @@ const grouped = computed(() => {
   const all = rows.value.filter(item => includeExpired.value || item.status !== 'expired').sort((a, b) =>
     Number(b.isPinned === 1) - Number(a.isPinned === 1) ||
     Number(a.status === 'expired') - Number(b.status === 'expired') || Number(a.remainingDays || 0) - Number(b.remainingDays || 0));
-  const groups = new Map<string, any[]>([['', all]]);
+  const groups = new Map<string, MembershipVO[]>([['', all]]);
   for (const item of all) {
     const key = categoryOf(item);
     if (!groups.has(key)) groups.set(key, []);
@@ -83,18 +83,17 @@ watch([categoryTabs, categoryIndex], ([tabs, index], [, previous]) => {
   }
 }, { immediate: true });
 const listBlocks = useListBlocks();
+const categoryStats = computed(() => new Map(categoryTabs.value.slice(1).map(tab =>
+  [tab.value, memberCategoryStats(grouped.value.get(tab.value)!)])));
 const memberPages = computed(() => categoryTabs.value.map(tab => ({
-  ...tab, blocks: listBlocks(grouped.value.get(tab.value)!, batch, tab.value, limits.value[tab.value] || 0),
+  ...tab,
+  stats: tab.value ? categoryStats.value.get(tab.value) : stats.value,
+  blocks: listBlocks(grouped.value.get(tab.value)!, batch, tab.value, limits.value[tab.value] || 0),
 })));
 function more(index: number) {
   const tab = memberPages.value[index];
   if (tab && limits.value[tab.value] < tab.count) limits.value[tab.value] += batch;
 }
-const metrics = computed(() => [
-  { label: '生效中', value: stats.value.activeCount || 0 },
-  { label: '本月到期', value: stats.value.expiringThisMonthCount || 0 },
-  { label: '即将到期', value: stats.value.expiringCount || 0, alert: true },
-]);
 const scope = createRecordScope((clearData) => {
   if (clearData) {
     selectedCategory.value = '';
@@ -104,8 +103,7 @@ const scope = createRecordScope((clearData) => {
     limits.value = {};
     rows.value = [];
     loaded.value = false;
-    stats.value = {};
-    statsLoaded.value = false;
+    stats.value = null;
   }
 });
 let alive = true,
@@ -131,7 +129,6 @@ async function loadStats() {
     const data = await scope.wait(fetchMemberStats());
     if (alive && current === statsGeneration) {
       stats.value = data;
-      statsLoaded.value = true;
     }
   } catch (e) {
     if (e.name === 'PageInactiveError') return;
@@ -185,96 +182,95 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
       <PageHeader title="订阅" :back="true" @back="uni.navigateBack()" />
     </template>
     <view class="member-page ui-page-body" :class="{ 'member-page-dark': isDark }">
-      <PageState skeleton="metrics" :show-refresh-indicator="false" :loading="statsLoading" :error="statsError" :has-content="statsLoaded" @retry="loadStats">
-        <template #loading>
-          <view class="member-summary ui-section" aria-hidden="true">
-            <view class="summary-cost"><view class="skeleton-line skeleton-label" :class="{ 'skeleton-dark': isDark }" /><view class="skeleton-line skeleton-total" :class="{ 'skeleton-dark': isDark }" /></view>
-            <view class="metrics"><view v-for="n in 3" :key="n" class="member-metric"><view class="skeleton-line skeleton-label" :class="{ 'skeleton-dark': isDark }" /><view class="skeleton-line skeleton-metric" :class="{ 'skeleton-dark': isDark }" /></view></view>
-          </view>
-        </template>
-        <view class="member-summary ui-section">
-          <view class="summary-cost">
-            <text class="metric-label" :class="{ 'secondary-text-dark': isDark }">当前月均</text>
-            <text class="summary-amount" :class="{ 'text-dark': isDark }">¥{{ Number(stats.monthlyAmount || 0).toFixed(2) }}</text>
-          </view>
-          <view class="metrics">
-            <view v-for="metric in metrics" :key="metric.label" class="member-metric">
-              <text class="metric-label" :class="{ 'secondary-text-dark': isDark }">{{ metric.label }}</text>
-              <text class="metric-value" :class="{ 'text-dark': isDark, 'metric-alert': metric.alert && metric.value > 0, 'metric-alert-dark': isDark && metric.alert && metric.value > 0 }">{{ metric.value }}</text>
-            </view>
-          </view>
-        </view>
-      </PageState>
       <PagerTabs label="会员分类" id-prefix="member-category" item-class="member-category-tab" :items="categoryTabs"
         :current="categoryIndex" :motion="categoryMotion" :loading="loading && !loaded" @change="selectCategory" />
-      <view class="member-filter-options ui-section"><MobileSwitch label="包含过期" aria-label="包含过期" :checked="includeExpired" @change="toggleExpired" /></view>
       <CategoryPager ref="pager" windowed track-progress local-paging reserve-for-floating-action
         @gridscroll="pagerScroll" @settled="pagerSettled"
         :items="pagerItems" :current="categoryIndex" :refreshing="refreshing"
-        :layout-key="pagerLayout" @progress="categoryMotion.progress = $event"
+        @progress="categoryMotion.progress = $event"
         @change="selectCategory" @refresh="load(true)" @reachbottom="more">
-      <!-- #ifdef MP-WEIXIN -->
+        <!-- #ifdef MP-WEIXIN -->
         <view v-for="(memberPage, index) in panes" :key="memberPage.id + '-' + index" :slot="memberPage.slotName">
         <!-- #endif -->
         <!-- #ifndef MP-WEIXIN -->
         <template #default="{ item: memberPage }">
         <!-- #endif -->
           <view v-if="memberPage.mounted" :class="{ 'member-page-active': memberPage.active }">
-      <PageState skeleton="list" :show-refresh-indicator="false" :loading="loading" :error="error" :has-content="loaded" :empty="!memberPage.count" :empty-text="rows.length > 0 && !includeExpired ? '暂无生效中的会员' : '暂无会员'" @retry="load()">
-        <template #loading>
-          <view v-if="!loaded" class="member-grid" aria-hidden="true">
-            <view v-for="n in 4" :key="n" class="member-card" :class="{ 'member-card-dark': isDark }">
-              <view class="card-heading">
-                <view class="member-logo-frame"><view class="skeleton-logo" :class="{ 'skeleton-dark': isDark }" /></view>
-                <view class="member-identity"><view class="skeleton-line skeleton-title" :class="{ 'skeleton-dark': isDark }" /><view class="skeleton-line skeleton-label" :class="{ 'skeleton-dark': isDark }" /></view>
-                <view class="skeleton-line skeleton-status" :class="{ 'skeleton-dark': isDark }" />
+            <PageState class="member-stats" :show-refresh-indicator="false" :loading="!memberPage.value && statsLoading"
+              :error="memberPage.value ? '' : statsError" :has-content="!!memberPage.stats" @retry="loadStats">
+              <template #loading>
+                <view class="member-summary ui-row ui-gap-md">
+                  <MetricCard label="当前月均" value="" loading />
+                  <MetricCard label="本月到期" value="" loading />
+                </view>
+              </template>
+              <view class="member-summary ui-row ui-gap-md">
+                <MetricCard label="当前月均" :value="memberPage.stats ? '¥' + Number(memberPage.stats.monthlyAmount ?? 0).toFixed(2) : '—'" />
+                <MetricCard label="本月到期" :value="memberPage.stats?.expiringThisMonthCount ?? '—'" />
               </view>
-              <view class="member-details">
-              <view class="expiry-row"><view class="skeleton-line skeleton-date" :class="{ 'skeleton-dark': isDark }" /><view class="skeleton-line skeleton-label" :class="{ 'skeleton-dark': isDark }" /></view>
-              <view class="member-price"><view class="skeleton-line skeleton-date" :class="{ 'skeleton-dark': isDark }" /><view class="skeleton-line skeleton-date" :class="{ 'skeleton-dark': isDark }" /></view>
+            </PageState>
+            <view class="member-filter-options ui-row">
+              <view class="status-summary ui-row">
+                <text class="status-tag" :class="isDark ? 'member-status-active-dark' : 'status-active'">生效中 {{ memberPage.stats?.activeCount ?? '—' }}</text>
+                <text class="status-tag" :class="isDark ? 'member-status-expiring-dark' : 'status-expiring'">即将到期 {{ memberPage.stats?.expiringCount ?? '—' }}</text>
               </view>
+              <MobileSwitch label="包含过期" aria-label="包含过期" :checked="includeExpired" @change="toggleExpired" />
             </view>
-          </view>
-        </template>
-        <view class="ui-gap-md">
-          <ListBlock v-for="block in memberPage.blocks" :key="block.id" :block-id="block.id" :keep-top="block.start === 0" :recycle="memberPage.blocks.length > 4">
-            <view class="member-grid">
-              <button hover-class="none" role="button" tabindex="0" v-for="item in block.rows" :key="item.id" class="member-card ui-type-body" :class="{ 'member-card-dark': isDark }" :style="memberCardStyle(item.color, isDark)" :aria-label="'编辑订阅：' + item.name" @click="open(item)" @keydown.enter.prevent="open(item)" @keydown.space.prevent="open(item)">
-                <view class="card-heading">
-                  <view class="member-logo-frame"><MembershipLogo :icon-key="item.providerIconKey" :category="item.category" :name="item.providerName || item.provider || item.name" :size="36" /></view>
-                  <view class="member-identity">
-                    <text class="member-title" :class="{ 'text-dark': isDark }">{{ item.name }}</text>
-                    <view class="member-tags">
-                      <text class="category-label" :class="{ 'secondary-text-dark': isDark }">{{ categoryLabels[categories.indexOf(item.category)] || '其他' }}</text>
-                      <text v-if="!item.providerIconKey && (item.providerName || item.provider) && (item.providerName || item.provider).trim() !== (item.name || '').trim()" class="member-provider" :class="{ 'secondary-text-dark': isDark }">· {{ item.providerName || item.provider }}</text>
+            <PageState class="member-list" skeleton="list" :show-refresh-indicator="false" :loading="loading" :error="error" :has-content="loaded" :empty="!memberPage.count" :empty-text="rows.length > 0 && !includeExpired ? '暂无生效中的会员' : '暂无会员'" @retry="load()">
+              <template #loading>
+                <view v-if="!loaded" class="member-grid" aria-hidden="true">
+                  <view v-for="n in 4" :key="n" class="member-card" :class="{ 'member-card-dark': isDark }">
+                    <view class="card-heading">
+                      <view class="member-logo-frame"><view class="skeleton-logo" :class="{ 'skeleton-dark': isDark }" /></view>
+                      <view class="member-identity"><view class="skeleton-line skeleton-title" :class="{ 'skeleton-dark': isDark }" /><view class="skeleton-line skeleton-label" :class="{ 'skeleton-dark': isDark }" /></view>
+                      <view class="skeleton-line skeleton-status" :class="{ 'skeleton-dark': isDark }" />
+                    </view>
+                    <view class="member-details">
+                    <view class="expiry-row"><view class="skeleton-line skeleton-date" :class="{ 'skeleton-dark': isDark }" /><view class="skeleton-line skeleton-label" :class="{ 'skeleton-dark': isDark }" /></view>
+                    <view class="member-price"><view class="skeleton-line skeleton-date" :class="{ 'skeleton-dark': isDark }" /><view class="skeleton-line skeleton-date" :class="{ 'skeleton-dark': isDark }" /></view>
                     </view>
                   </view>
-                  <view class="member-state" :class="{ 'member-state-pinned': item.isPinned === 1 }">
-                    <view class="member-status-row">
-                      <text class="member-status" :class="['member-status-' + item.status, isDark ? 'member-status-' + item.status + '-dark' : '']">{{ statusLabels[statusCodes.indexOf(item.status)] || item.status }}</text>
-                      <view v-if="item.isPinned === 1" role="img" aria-label="已固定到首页">
-                        <AppIcon name="ant-design:pushpin-filled" :size="16" />
+                </view>
+              </template>
+              <view class="ui-gap-md">
+                <ListBlock v-for="block in memberPage.blocks" :key="block.id" :block-id="block.id" :keep-top="block.start === 0" :recycle="memberPage.blocks.length > 4">
+                  <view class="member-grid">
+                    <button hover-class="none" role="button" tabindex="0" v-for="item in block.rows" :key="item.id" class="member-card ui-type-body" :class="{ 'member-card-dark': isDark }" :style="memberCardStyle(item.color, isDark)" :aria-label="'编辑订阅：' + item.name" @click="open(item)" @keydown.enter.prevent="open(item)" @keydown.space.prevent="open(item)">
+                      <view class="card-heading">
+                        <view class="member-logo-frame"><MembershipLogo :icon-key="item.providerIconKey" :category="item.category" :name="item.providerName || item.provider || item.name" :size="36" /></view>
+                        <view class="member-identity">
+                          <text class="member-title" :class="{ 'text-dark': isDark }">{{ item.name }}</text>
+                          <view class="member-tags">
+                            <text class="category-label" :class="{ 'secondary-text-dark': isDark }">{{ categoryLabels[categories.indexOf(item.category)] || '其他' }}</text>
+                            <text v-if="!item.providerIconKey && (item.providerName || item.provider) && (item.providerName || item.provider).trim() !== (item.name || '').trim()" class="member-provider" :class="{ 'secondary-text-dark': isDark }">· {{ item.providerName || item.provider }}</text>
+                          </view>
+                        </view>
+                        <view class="member-state" :class="{ 'member-state-pinned': item.isPinned === 1 }">
+                          <view class="member-status-row">
+                            <text class="member-status" :class="['member-status-' + item.status, isDark ? 'member-status-' + item.status + '-dark' : '']">{{ statusLabels[statusCodes.indexOf(item.status)] || item.status }}</text>
+                            <view v-if="item.isPinned === 1" role="img" aria-label="已固定到首页">
+                              <AppIcon name="ant-design:pushpin-filled" :size="16" />
+                            </view>
+                          </view>
+                          <text v-if="item.autoRenew === 1" class="member-renew" :class="{ 'secondary-text-dark': isDark }">自动续费</text>
+                        </view>
                       </view>
-                    </view>
-                    <text v-if="item.autoRenew === 1" class="member-renew" :class="{ 'secondary-text-dark': isDark }">自动续费</text>
+                      <view class="member-details">
+                      <view class="expiry-row">
+                        <view class="expiry-date"><text class="expiry-date-text" :class="{ 'secondary-text-dark': isDark }">{{ item.expiryDate }} 到期</text></view>
+                        <text v-if="item.status !== 'expired'" class="remaining-days" :class="['remaining-' + item.status, isDark ? 'remaining-' + item.status + '-dark' : '']">剩 {{ item.remainingDays }} 天</text>
+                      </view>
+                      <view class="member-price">
+                        <text class="member-secondary" :class="{ 'secondary-text-dark': isDark }">{{ billingCycleFor(item.billingCycle)?.label || '月' }} ¥{{ Number(item.price || 0).toFixed(2) }}</text>
+                        <text class="monthly-price" :class="{ 'text-dark': isDark }">月均 ¥{{ Number(item.monthlyAmount || 0).toFixed(2) }}</text>
+                      </view>
+                      </view>
+                    </button>
                   </view>
-                </view>
-                <view class="member-details">
-                <view class="expiry-row">
-                  <view class="expiry-date"><text class="expiry-date-text" :class="{ 'secondary-text-dark': isDark }">{{ item.expiryDate }} 到期</text></view>
-                  <text v-if="item.status !== 'expired'" class="remaining-days" :class="['remaining-' + item.status, isDark ? 'remaining-' + item.status + '-dark' : '']">剩 {{ item.remainingDays }} 天</text>
-                </view>
-                <view class="member-price">
-                  <text class="member-secondary" :class="{ 'secondary-text-dark': isDark }">{{ billingCycleFor(item.billingCycle)?.label || '月' }} ¥{{ Number(item.price || 0).toFixed(2) }}</text>
-                  <text class="monthly-price" :class="{ 'text-dark': isDark }">月均 ¥{{ Number(item.monthlyAmount || 0).toFixed(2) }}</text>
-                </view>
-                </view>
-              </button>
-            </view>
-          </ListBlock>
-        </view>
-      </PageState>
-      </view>
+                </ListBlock>
+              </view>
+            </PageState>
+          </view>
         <!-- #ifndef MP-WEIXIN -->
         </template>
         <!-- #endif -->
@@ -291,6 +287,7 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
 <style scoped lang="scss">
 @use '../../styles/platform' as *;
 @use '../../styles/theme-tokens' as *;
+@use '../../styles/status-tag';
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
@@ -316,14 +313,11 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
 /* #endif */
 .member-page { color: #27272a; }
 .member-page-dark { color: #eeeeef; }
-.member-summary { display: flex; flex-direction: column; gap: $space-section; padding: $space-inline 0 $space-section; }
-.summary-cost { min-width: 0; gap: $space-detail; }
-.summary-amount { color: #202c3e; @include type-style('metric'); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.metrics { display: flex; flex-direction: row; gap: $space-inline; }
-.member-metric { flex: 1; min-width: 0; gap: $space-detail; }
-.metric-label { color: #4d5b70; @include type-style('caption'); }
-.metric-value { color: #27272a; @include type-style('metric-compact'); font-variant-numeric: tabular-nums; }
-.member-filter-options { flex-direction: row; justify-content: flex-end; min-height: $space-controlMin; align-items: center; }
+.member-filter-options { flex-wrap: wrap; justify-content: space-between; min-height: $space-controlMin; align-items: center; }
+.status-summary { flex-wrap: wrap; }
+.status-tag { @include status-tag.base; }
+.status-active { @include status-tag.positive; }
+.status-expiring { @include status-tag.warning; }
 
 .member-grid { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-section; }
 .member-card {
@@ -382,8 +376,6 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
 .skeleton-label { width: 52px; }
 .skeleton-date { width: 96px; }
 .skeleton-status { width: 60px; align-self: flex-start; height: calc(#{type-line('badge')} + #{$space-detail} * 2); }
-.skeleton-total { width: 140px; height: type-line('metric'); }
-.skeleton-metric { width: 24px; height: type-line('metric-compact'); }
 .skeleton-dark { background-color: #303642; }
 /* #ifdef WEB || MP-WEIXIN */
 .member-card::after { border: 0; }
@@ -395,17 +387,10 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
 /* #ifdef WEB */
 .member-card:focus-visible { outline: 2px solid #4285ed; outline-offset: 2px; }
 /* #endif */
-@media (min-width: 360px) {
-  .member-summary { flex-direction: row; align-items: center; }
-  .summary-cost { flex: 1; }
-  .metrics { flex: 1.5; }
-}
 @media (min-width: 700px) {
   .member-card { width: calc((100% - #{$space-section}) / 2); }
 }
 .text-dark { color: #edf1f7; }
 .secondary-text-dark { color: #d0d7e1; }
 
-.metric-alert { color: #a56b13; }
-.metric-alert-dark { color: #e4b45e; }
 </style>

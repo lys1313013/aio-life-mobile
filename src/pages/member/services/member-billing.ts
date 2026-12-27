@@ -1,4 +1,5 @@
 import { dateLabel, shiftDate } from '../../../services/time-format.ts';
+import type { MembershipVO } from '../../../services/api-payload.ts';
 
 export const billingCycles = [
   { value: 'week', label: '周', days: 7 },
@@ -16,6 +17,23 @@ export const cycleLabels = billingCycles.map(item => item.label);
 
 export function billingCycleFor(value) {
   return billingCycles.find(item => item.value === value);
+}
+
+// 分类使用完整列表，日期与服务端计算剩余天数时一致，不受客户端时区和分批渲染影响。
+export function memberCategoryStats(rows: MembershipVO[]) {
+  const dated = rows.find(row => row.expiryDate && row.remainingDays != null);
+  const today = dated?.expiryDate ? shiftDate(dated.expiryDate, -Number(dated.remainingDays)) : dateLabel(new Date());
+  const month = today.slice(0, 7);
+  let activeCount = 0, expiringCount = 0, expiringThisMonthCount = 0, monthlyCents = 0;
+  for (const row of rows) {
+    if (row.status === 'expired') continue;
+    if (row.status === 'active') activeCount++;
+    if (row.status === 'expiring') expiringCount++;
+    if (row.expiryDate?.startsWith(month)) expiringThisMonthCount++;
+    // 与订阅统计接口一致，尚未开通的记录参与到期统计，但不计入当前月均。
+    if (!row.startDate || row.startDate <= today) monthlyCents += Math.round(Number(row.monthlyAmount ?? 0) * 100);
+  }
+  return { activeCount, expiringCount, expiringThisMonthCount, monthlyAmount: monthlyCents / 100 };
 }
 
 // 到期日按自然周、自然月推算，月末取目标月最后一个有效日。
