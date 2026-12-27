@@ -1,0 +1,4 @@
+**
+!Dockerfile
+!deploy/nginx.conf
+!dist/build/h5/**

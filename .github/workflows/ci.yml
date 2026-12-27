@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -113,3 +114,56 @@ jobs:
             test-results/
             artifacts/e2e-diagnostics/
           retention-days: 7
+
+  image:
+    name: H5 runtime image
+    needs: [unit, build, weixin, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: h5-${{ github.sha }}
+          path: dist/build/h5/
+      - name: Build and check the tested H5 bundle
+        run: |
+          set -euo pipefail
+          docker build --provenance=false --sbom=false \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t aio-life-mobile:ci .
+          cid=$(docker run -d -p 127.0.0.1::8080 aio-life-mobile:ci)
+          trap 'docker rm -f "$cid"' EXIT
+          url="http://$(docker port "$cid" 8080/tcp)"
+          curl -fsS --retry 5 --retry-connrefused "$url/" | grep -q 'AIO Life Mobile'
+          curl -fsS "$url/static/logo.png" -o /dev/null
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/assets/missing.js")" = 404
+      - name: Publish main to Alibaba Cloud ACR
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.fork
+        env:
+          ACR_REGISTRY: ${{ secrets.ALIYUN_ACR_REGISTRY }}
+          ACR_NAMESPACE: ${{ secrets.ALIYUN_ACR_NAMESPACE }}
+          ACR_USERNAME: ${{ secrets.ALIYUN_ACR_USERNAME }}
+          ACR_PASSWORD: ${{ secrets.ALIYUN_ACR_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$ACR_REGISTRY" && test -n "$ACR_NAMESPACE" && test -n "$ACR_USERNAME" && test -n "$ACR_PASSWORD" || {
+            echo "::error::All four ALIYUN_ACR secrets are required"
+            exit 1
+          }
+          printf '%s' "$ACR_PASSWORD" | docker login "$ACR_REGISTRY" --username "$ACR_USERNAME" --password-stdin
+          trap 'docker logout "$ACR_REGISTRY" >/dev/null' EXIT
+          image="$ACR_REGISTRY/$ACR_NAMESPACE/aio-life-mobile"
+          for tag in "sha-$GITHUB_SHA" latest; do
+            docker tag aio-life-mobile:ci "$image:$tag"
+            docker push "$image:$tag"
+            digest=$(docker buildx imagetools inspect "$image:$tag" | awk '$1 == "Digest:" {print $2; exit}')
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Missing ACR digest for $tag"; exit 1; }
+            if [[ "$tag" == latest ]]; then
+              [[ "$digest" == "$revision_digest" ]] || { echo "::error::ACR tags point to different images"; exit 1; }
+            else
+              revision_digest="$digest"
+            fi
+            echo "Verified aio-life-mobile:$tag at $digest" | tee -a "$GITHUB_STEP_SUMMARY"
+          done

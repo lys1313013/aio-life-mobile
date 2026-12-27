@@ -40,7 +40,23 @@ H5 开发和预览服务默认监听 `0.0.0.0:5180`。本机打开 `http://127.0
 
 手机联调时将 `VITE_API_BASE_URL` 设为手机可访问的后端地址；电脑局域网地址可用于本地调试，手机上的 `localhost` 指向手机自身。部署到其他环境时显式配置目标 API，避免沿用生产默认地址或本地调试地址。`VITE_*` 会进入客户端包，只能存放公开配置。
 
-H5 生产部署需要为 `/api` 配置同源反向代理，或为自定义 API 地址配置正确的 CORS；LeetCode 页面使用的 `/leetcode-api` 也需要生产代理，开发代理规则见 [vite.config.js](vite.config.js)。微信生产环境使用 HTTPS 并配置服务器合法域名。
+H5 生产部署默认使用同源 `/api`，LeetCode 页面也通过业务后端的 `/api/leetcode/data/` 访问。微信生产环境使用 HTTPS 并配置服务器合法域名。
+
+## H5 镜像发布
+
+[CI](.github/workflows/ci.yml) 在单元测试、H5 构建、浏览器回归和微信包体检查通过后，复用同一份 `dist/build/h5/` 构建 [Nginx 镜像](Dockerfile)并检查首页、图标和缺失资源。向 `main` 推送或在 GitHub Actions 的 `Validate` 中选择 `main` 手动运行时发布镜像。PR、其他分支和 fork 只验证，不发布。镜像发布与服务器更新分开执行。
+
+在 **Mobile 仓库** 的 GitHub Actions Secrets 配置 `ALIYUN_ACR_REGISTRY`、`ALIYUN_ACR_NAMESPACE`、`ALIYUN_ACR_USERNAME` 和 `ALIYUN_ACR_PASSWORD`。确认地址和命名空间与主仓库 Compose 一致，账号可推送和读取 `aio-life-mobile`。发布时缺少任一项会失败。工作流先推送 `sha-<完整提交号>`，再更新 `latest`，从 ACR 读取并比对两个标签的镜像摘要，结果见运行摘要。
+
+本地可在仓库根目录验证运行镜像。使用默认同源配置，避免 `.env.local` 覆盖 `VITE_WEB_API_BASE_URL`。
+
+```bash
+npm run build
+docker build -t aio-life-mobile:local .
+docker run --rm -p 127.0.0.1:5181:8080 aio-life-mobile:local
+```
+
+容器只提供静态文件，单独运行时没有业务 API。生产接入时，在[主仓库的统一网关](https://github.com/lys1313013/aio-life#镜像编排)按 Host 路由到 `mobile:8080`，同时代理同源 API。
 
 ## 微信小程序
 
