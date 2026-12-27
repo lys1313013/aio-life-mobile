@@ -4,6 +4,7 @@ import DCloudUTSExtCanvas
 import unimoduleAioSecureRandom
 import unimoduleAioExternalLink
 import unimoduleAioTabBar
+import unimoduleAioDesktopWidget
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -11,6 +12,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        AioDesktopWidget.handler = WidgetHost.command
         UniAppXSDK.initSDK()
         UniCanvasElementRegister.registerComponent()
         UniAppXSDK.applicationDidFinishLaunchingWithOptions(application, options)
@@ -27,10 +29,17 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
 // 继承 SDK 的前后台、URL 和窗口事件处理，使用应用自己的启动控制器。
 final class SceneDelegate: UniAppRootSceneDelegate {
+    override func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+        WidgetHost.receive(contexts)
+        let other = contexts.filter { $0.url.scheme != WidgetStore.scheme }
+        if !other.isEmpty { super.scene(scene, openURLContexts: other) }
+    }
+
     override func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
                         options connectionOptions: UIScene.ConnectionOptions) {
         // SDK 5.39 的父类连接方法会加载 Main.storyboard，当前宿主用代码创建窗口。
         guard let scene = scene as? UIWindowScene else { return }
+        WidgetHost.receive(connectionOptions.urlContexts)
         let host = AppWindow(windowScene: scene)
         window = host
         (UIApplication.shared.delegate as? AppDelegate)?.window = host

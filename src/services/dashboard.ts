@@ -123,7 +123,7 @@ export async function getTime(date = todayDate()) {
   ])
   return { categories, records }
 }
-// #ifdef APP-ANDROID
+// #ifdef APP-ANDROID || APP-IOS
 let todayRead = 0
 let observeToday: ((rows: TimeRecord[]) => void) | null = null
 export function observeTodayRecords(listener: (rows: TimeRecord[]) => void) {
@@ -133,11 +133,11 @@ export function invalidateTodayRead() { todayRead++ }
 // #endif
 /** 单日接口一次返回完整列表；失败继续交由调用端显示重试。 */
 export async function getDateRecords(date: string, silent = false): Promise<TimeRecord[]> {
-  // #ifdef APP-ANDROID
+  // #ifdef APP-ANDROID || APP-IOS
   const revision = observeToday && date === todayDate() ? ++todayRead : -1
   // #endif
   const rows = readDateRecords(await request('/timeRecord/query?date=' + encodeURIComponent(date), 'GET', null, true, null, silent))
-  // #ifdef APP-ANDROID
+  // #ifdef APP-ANDROID || APP-IOS
   if (revision === todayRead && date === todayDate()) observeToday?.(rows)
   // #endif
   return rows

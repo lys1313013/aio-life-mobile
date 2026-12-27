@@ -23,6 +23,8 @@ targets:
     platform: iOS
     sources:
       - App.swift
+      - WidgetHost.swift
+      - WidgetCore
       - Assets.xcassets
       - path: uni-app-x
         type: folder
@@ -36,6 +38,10 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: "$(AIO_BUNDLE_ID)"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
+    entitlements:
+      path: AIOLife.entitlements
+      properties:
+        com.apple.security.application-groups: ["group.$(AIO_BUNDLE_ID).time"]
     info:
       path: Info.plist
       properties:
@@ -46,6 +52,10 @@ targets:
           UIApplicationSupportsMultipleScenes: false
           UISceneConfigurations: {}
         UILaunchScreen: {}
+        AIOTimeScheme: "$(AIO_BUNDLE_ID).time"
+        CFBundleURLTypes:
+          - CFBundleURLName: "AIO Life 今日时迹"
+            CFBundleURLSchemes: ["$(AIO_BUNDLE_ID).time"]
         LSApplicationQueriesSchemes: [weread]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
@@ -61,6 +71,9 @@ targets:
           uniRuntimeVersion: "5.39"
           channel: local
     dependencies:
+      - target: TodayTime
+        embed: true
+      - target: unimoduleAioDesktopWidget
       - target: unimoduleAioSecureRandom
       - target: unimoduleAioExternalLink
       - target: unimoduleAioTabBar
@@ -84,6 +97,32 @@ targets:
         embed: false
       - sdk: JavaScriptCore.framework
       - sdk: libc++.tbd
+  TodayTime:
+    type: app-extension
+    platform: iOS
+    sources: [Widgets, WidgetCore, TimeIcons.xcassets, IconLicenses.json]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "$(AIO_BUNDLE_ID).time"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../../Frameworks"
+    entitlements:
+      path: TodayTime.entitlements
+      properties:
+        com.apple.security.application-groups: ["group.$(AIO_BUNDLE_ID).time"]
+    info:
+      path: TodayTime.plist
+      properties:
+        CFBundleDisplayName: 今日时迹
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        AIOTimeScheme: "$(AIO_BUNDLE_ID).time"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  unimoduleAioDesktopWidget:
+    templates: [Bridge]
+    sources: [DesktopWidget]
   unimoduleAioThemeReveal:
     templates: [Bridge]
     sources: [ThemeReveal]

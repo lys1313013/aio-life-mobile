@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { prepareWidget } from './ios-widget.mjs';
 import { root, output, host, readJson, logged } from './ios-resources.mjs';
 
 const project = path.join(host, 'AIOLife.xcodeproj');
@@ -35,9 +36,12 @@ export function generate(manifest, { team, bundle }) {
   if (!mapKey) console.warn('未配置 AIO_TENCENT_MAP_IOS_KEY，生活足迹使用时间线，可在腾讯地图核对位置');
   if (!/^[\w-]*$/.test(mapKey) || !/^\d+(\.\d+){0,2}$/.test(manifest.versionName) ||
       !/^\d+$/.test(manifest.versionCode)) throw new Error('请检查地图 Key 和应用版本格式');
-  for (const name of ['App.swift', 'project.yml']) {
-    fs.copyFileSync(path.join(root, 'native/ios', name), path.join(host, name));
+  for (const name of ['App.swift', 'project.yml', 'WidgetHost.swift', 'Widgets', 'WidgetCore']) {
+    const dest = path.join(host, name);
+    fs.rmSync(dest, { recursive: true, force: true });
+    fs.cpSync(path.join(root, 'native/ios', name), dest, { recursive: true });
   }
+  prepareWidget();
   const config = {
     AIO_APP_ID: manifest.appid, AIO_BUNDLE_ID: bundle, AIO_MAP_KEY: mapKey,
     MARKETING_VERSION: manifest.versionName, CURRENT_PROJECT_VERSION: manifest.versionCode,
@@ -53,10 +57,13 @@ export function generate(manifest, { team, bundle }) {
   fs.writeFileSync(path.join(icons, 'Contents.json'), JSON.stringify({ info, images: [
     { filename: 'AppIcon.png', idiom: 'universal', platform: 'ios', size: '1024x1024' },
   ] }));
-  run('sips', ['-z', '1024', '1024', path.join(root, 'src/app-resources/icons/android/xxxhdpi.png'),
-    '--out', path.join(icons, 'AppIcon.png')]);
+  fs.copyFileSync(path.join(root, 'src/app-resources/icons/ios/AppIcon.png'), path.join(icons, 'AppIcon.png'));
   logged('xcodegen', ['generate'], 'generate.log', host);
   console.log('已生成', project);
+}
+
+function readPlist(file, input) {
+  return JSON.parse(execFileSync('plutil', ['-convert', 'json', '-o', '-', file], { input, encoding: 'utf8' }));
 }
 
 export function build(manifest, { device, bundle, unsigned, install, release }) {
@@ -77,15 +84,32 @@ export function build(manifest, { device, bundle, unsigned, install, release }) 
       readJson(path.join(compiled, 'manifest.json')).id !== manifest.appid ||
       !fs.statSync(path.join(compiled, 'app-service.js')).size) throw new Error('iOS 应用标识或业务资源校验失败');
   run('lipo', [path.join(app, 'AIOLife'), '-verify_arch', 'arm64']);
-  for (const name of ['DCloudUniappRuntime', 'DCloudUTSExtAPI', 'DCloudUTSExtCanvas', 'unimoduleAioSecureRandom', 'unimoduleAioExternalLink', 'unimoduleAioTabBar', 'unimoduleAioThemeReveal']) {
+  for (const name of ['DCloudUniappRuntime', 'DCloudUTSExtAPI', 'DCloudUTSExtCanvas', 'unimoduleAioSecureRandom', 'unimoduleAioExternalLink', 'unimoduleAioTabBar', 'unimoduleAioThemeReveal', 'unimoduleAioDesktopWidget']) {
     run('lipo', [path.join(app, 'Frameworks', name + '.framework', name), '-verify_arch', 'arm64']);
   }
+  const extension = path.join(app, 'PlugIns/TodayTime.appex');
+  const metadata = readPlist(path.join(extension, 'Info.plist'));
+  const appInfo = readPlist(plist);
+  const scheme = bundle + '.time';
+  if (metadata.CFBundleIdentifier !== scheme || metadata.AIOTimeScheme !== scheme ||
+      metadata.NSExtension?.NSExtensionPointIdentifier !== 'com.apple.widgetkit-extension' ||
+      !appInfo.CFBundleURLTypes?.some(item => item.CFBundleURLSchemes.includes(scheme)) ||
+      appInfo.AIOTimeScheme !== scheme || metadata.CFBundleVersion !== appInfo.CFBundleVersion ||
+      !fs.existsSync(path.join(extension, 'Assets.car'))) throw new Error('今日时迹扩展或跳转配置校验失败');
+  run('lipo', [path.join(extension, 'TodayTime'), '-verify_arch', 'arm64']);
   if (unsigned) {
     console.log('无签名编译通过，不能直接安装', app);
     return;
   }
   run('codesign', ['--verify', '--deep', '--strict', app]);
-  if (!fs.existsSync(path.join(app, 'embedded.mobileprovision'))) throw new Error('缺少真机描述文件');
+  for (const target of [app, extension]) {
+    if (!fs.existsSync(path.join(target, 'embedded.mobileprovision'))) throw new Error('缺少真机描述文件');
+    const entitlements = execFileSync('codesign', ['-d', '--entitlements', '-', '--xml', target], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const signed = readPlist('-', entitlements);
+    if (!signed['com.apple.security.application-groups']?.includes('group.' + scheme)) {
+      throw new Error('主应用和今日时迹扩展需要签入同一个 App Group');
+    }
+  }
   const tmp = fs.mkdtempSync(path.join(output, 'package-'));
   try {
     run('ditto', [app, path.join(tmp, 'Payload/AIOLife.app')]);

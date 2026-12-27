@@ -1,10 +1,20 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="vertical" android:gravity="center_vertical" android:background="@drawable/aio_time_surface"
-    android:padding="@dimen/aio_card" android:contentDescription="正在读取今日时迹">
-    <TextView style="@style/AioWidgetHeading" android:text="@string/aio_time_name" />
-    <TextView style="@style/AioWidgetBody" android:layout_marginTop="@dimen/aio_inline"
-        android:layout_width="match_parent" android:background="@color/aio_skeletonColor" />
-    <TextView style="@style/AioWidgetCaption" android:layout_marginTop="@dimen/aio_detail"
-        android:layout_width="match_parent" android:layout_marginEnd="@dimen/aio_controlMin" android:background="@color/aio_skeletonColor" />
+    android:orientation="vertical" android:background="@drawable/aio_time_surface"
+    android:paddingHorizontal="@dimen/aio_card" android:paddingVertical="@dimen/aio_detail"
+    android:contentDescription="正在读取今日时迹">
+    <TextView style="@style/AioWidgetHeading" android:layout_height="@dimen/aio_controlMin" android:gravity="center_vertical" android:text="时迹" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:gravity="center_vertical">
+        <TextView android:layout_width="@dimen/aio_inline" android:layout_height="match_parent" android:background="@color/aio_skeletonColor" />
+        <FrameLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent">
+            <ImageView android:layout_width="106dp" android:layout_height="106dp" android:layout_gravity="center" android:background="@drawable/aio_time_ring_skeleton" />
+        </FrameLayout>
+        <LinearLayout android:layout_width="118dp" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center">
+            <TextView style="@style/AioWidgetCaption" android:layout_width="match_parent" android:background="@color/aio_skeletonColor" />
+            <TextView style="@style/AioWidgetCaption" android:layout_width="match_parent" android:layout_marginTop="@dimen/aio_overlayBlock" android:background="@color/aio_skeletonColor" />
+            <TextView style="@style/AioWidgetCaption" android:layout_width="match_parent" android:layout_marginTop="@dimen/aio_overlayBlock" android:background="@color/aio_skeletonColor" />
+            <TextView style="@style/AioWidgetCaption" android:layout_width="match_parent" android:layout_marginTop="@dimen/aio_overlayBlock" android:background="@color/aio_skeletonColor" />
+        </LinearLayout>
+    </LinearLayout>
 </LinearLayout>

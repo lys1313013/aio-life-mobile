@@ -1,0 +1,10 @@
+import { DesktopWidget } from '../interface.uts'
+
+export const desktopWidget: DesktopWidget = (method: string, value: string, base: string): string => {
+  return AioDesktopWidget.call(method, value, base)
+}
+
+@UTSJS.keepAlive
+export function onDesktopWidgetLink(callback: () => void): void {
+  AioDesktopWidget.listen(callback)
+}

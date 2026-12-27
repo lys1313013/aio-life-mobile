@@ -1,7 +1,11 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="300dp" android:height="110dp"
-    android:viewportWidth="300" android:viewportHeight="110">
-    <path android:fillColor="@color/aio_surfaceColor" android:pathData="M20,0H280Q300,0 300,20V90Q300,110 280,110H20Q0,110 0,90V20Q0,0 20,0Z"/>
-    <path android:fillColor="@color/aio_navigationColor" android:pathData="M16,18h64v12H16zM16,60h100v10H16z"/>
-    <path android:fillColor="@color/aio_secondaryTextColor" android:pathData="M16,82h138v8H16zM218,82h66v8h-66z"/>
-    <path android:fillColor="@color/aio_accentColor" android:pathData="M96,18h48v12H96zM262,23h9v-9h3v9h9v3h-9v9h-3v-9h-9z"/>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="300dp" android:height="210dp"
+    android:viewportWidth="300" android:viewportHeight="210">
+    <path android:fillColor="@color/aio_surfaceColor" android:pathData="M18,0H282Q300,0 300,18V192Q300,210 282,210H18Q0,210 0,192V18Q0,0 18,0Z"/>
+    <path android:fillColor="@color/aio_navigationColor" android:pathData="M16,16h48v10H16z"/>
+    <path android:fillColor="@color/aio_accentColor" android:pathData="M218,16h46v9h-46zM273,20h6v-6h2v6h6v2h-6v6h-2v-6h-6z"/>
+    <path android:pathData="M18,46V194" android:strokeWidth="6" android:strokeColor="@color/aio_skeletonColor" />
+    <path android:pathData="M96,81a39,39 0,1 1,-0.1,0" android:strokeWidth="17" android:strokeColor="@color/aio_accentColor"/>
+    <path android:pathData="M96,81a39,39 0,0 1,19.5,72.77" android:strokeWidth="17" android:strokeColor="#11B8B8"/>
+    <path android:pathData="M184,66h95M184,138h95" android:strokeWidth="12" android:strokeColor="@color/aio_accentColor"/>
+    <path android:pathData="M184,102h95M184,174h95" android:strokeWidth="12" android:strokeColor="#11B8B8"/>
 </vector>

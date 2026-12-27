@@ -49,6 +49,10 @@ const date = ref(todayDate())
 const dateDisplay = reactive(useTimeDateMotion(date))
 const timelineActive = ref(tab.initial)
 const mode = ref('week')
+// #ifdef APP-ANDROID || APP-IOS
+import { widgetDayRequest } from '../../services/native-desktop-widget.ts'
+if (widgetDayRequest.value) mode.value = 'day'
+// #endif
 const showFilters = ref(false)
 const selectedCategories = ref<string[]>([])
 let savedView = 'timeline'
@@ -61,6 +65,10 @@ try {
   /* 默认时间轴 */
 }
 const viewMode = ref(savedView)
+// #ifdef APP-IOS
+// 桌面「全部」仅本次打开卡片列表，不写入用户的视图偏好。
+if (widgetDayRequest.value === 'openingList' || widgetDayRequest.value === 'readyList') viewMode.value = 'card'
+// #endif
 const selectedColor = computed(() => themePalette().tabSelectedColor)
 const pageInstance = getCurrentInstance()
 let initialTimelineHeight = 0
@@ -355,16 +363,21 @@ function selectDate(value: string) {
 function moveDate(step: number) {
   selectDate(shiftDate(date.value, step, mode.value))
 }
-// #ifdef APP-ANDROID
-import { widgetDayRequest } from '../../services/native-desktop-widget.ts'
+// #ifdef APP-ANDROID || APP-IOS
 watch(widgetDayRequest, value => {
-  if (!value || !session.token) return
-  widgetDayRequest.value = 0
+  if ((value !== 'ready' && value !== 'readyList') || !session.token) return
+  if (value === 'readyList') {
+    viewMode.value = 'card'
+    updateCardWindow()
+  }
+  widgetDayRequest.value = ''
+  const previousKey = queryKey.value
   selectedCategories.value = []
   showFilters.value = false
   mode.value = 'day'
   date.value = todayDate()
-  if (!loading.value || loadedQueryKey.value !== queryKey.value) void load()
+  // 新页面由首次 onShow 加载；已在查询今天时复用进行中的请求。
+  if (shown && (!loading.value || previousKey !== queryKey.value)) void load()
 }, { immediate: true })
 // #endif
 function selectMode(value: string) {

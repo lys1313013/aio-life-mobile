@@ -42,7 +42,9 @@ internal object WidgetState {
     private fun Context.ids() = AppWidgetManager.getInstance(this).getAppWidgetIds(ComponentName(this, TimeWidget::class.java))
     private fun Context.paint(state: String, data: JSONObject? = null) {
         val ids = ids()
-        if (ids.isNotEmpty()) renderTime(this, ids, state, data, prefs().getString("generation", "").orEmpty())
+        val generation = prefs().getString("generation", "").orEmpty()
+        EntryBook.invalidateSessions(ids, generation, data != null)
+        if (ids.isNotEmpty()) renderTime(this, ids, state, data, generation)
     }
 
     private fun Context.reset(state: String) {
@@ -64,7 +66,8 @@ internal object WidgetState {
         val raw = prefs.getString("snapshot", null) ?: return null
         val data = runCatching { JSONObject(raw) }.getOrNull() ?: return null
         return data.takeIf {
-            it.optString("date") == dayKey(now) && it.optString("zone") == now.timeZone.id &&
+            it.optJSONArray("rows") != null && it.optJSONArray("groups") != null &&
+                it.optString("date") == dayKey(now) && it.optString("zone") == now.timeZone.id &&
                 now.timeInMillis in it.optLong("at") until prefs.getLong("expiry", 0)
         }
     }
@@ -73,6 +76,32 @@ internal object WidgetState {
         val job = JobInfo.Builder(id, ComponentName(this, TimeJob::class.java))
             .setMinimumLatency(delay).setOverrideDeadline(delay + 1000).build()
         check(jobs().schedule(job) == JobScheduler.RESULT_SUCCESS)
+    }
+
+    // 草稿只存在于组件进程，发请求前核对授权代次、实例和快照有效期。
+    @Synchronized fun canEnter(ctx: Context, id: Int, generation: String): Boolean = with(ctx) {
+        val p = prefs()
+        generation.isNotEmpty() && p.getString("generation", null) == generation &&
+            p.contains("secret") && id in ids() && snapshot(Calendar.getInstance()) != null
+    }
+
+    @Synchronized fun entryApi(ctx: Context, current: () -> Boolean): WidgetApi {
+        check(current())
+        val p = ctx.prefs()
+        return WidgetApi(p.getString("base", "")!!, WidgetSession.open(p.getString("secret", "")!!), current)
+    }
+
+    @Synchronized fun rowData(ctx: Context, id: Int, owner: String): JSONArray =
+        if (!canEnter(ctx, id, owner)) JSONArray()
+        else ctx.snapshot(Calendar.getInstance())?.getJSONArray("rows") ?: JSONArray()
+
+    @Synchronized fun entryDenied(ctx: Context, reason: Exception) {
+        ctx.reset(if (reason is SignedOut) "signedOut" else "locked")
+    }
+
+    @Synchronized fun entrySaved(ctx: Context) {
+        ctx.prefs().edit().putBoolean("written", true).apply()
+        command(ctx, "write")
     }
 
     @Synchronized fun command(ctx: Context, method: String, arg: String = "", base: String = ""): String = with(ctx) {
@@ -90,15 +119,27 @@ internal object WidgetState {
             return "disabled"
         }
         if (method == "status") return if (enabled) "enabled" else state
+        // App 回前台消费写入通知之前，不能让之前发出的单日查询覆盖桌面新记录。
+        if (method == "sync" && p.getBoolean("written", false)) return "pending"
+        if (method == "consumeWrite") {
+            if (!enabled || !p.getBoolean("written", false)) return ""
+            p.edit().remove("written").apply()
+            return "written"
+        }
+        if (method == "retry") {
+            if (!enabled || arg.isBlank() || arg != p.getString("generation", null)) return "ignored"
+            if (now.timeInMillis - queuedAt in 0 until 65000L) return "pending"
+        }
         if (method == "take") {
             val action = arg.substringAfter(':')
             if (action == "setup") return if (enabled) "" else "setup"
             if (!enabled || arg.substringBefore(':') != p.getString("generation", null)) return ""
             return when {
-                action in setOf("day", "create", "retry") -> action
+                action == "day" -> action
                 action.startsWith("edit:") -> {
-                    val id = snapshot(now)?.optString("id")
-                    if (!id.isNullOrBlank() && action == "edit:$id") action else "day"
+                    val rows = snapshot(now)?.getJSONArray("rows") ?: return "day"
+                    val id = action.substringAfter(':')
+                    if ((0 until rows.length()).any { rows.getJSONObject(it).getString("id") == id }) action else "day"
                 }
                 else -> ""
             }
@@ -149,7 +190,7 @@ internal object WidgetState {
         revision++
         foreground = if (method == "sync" && arg.isNotEmpty()) dayKey(now) to arg else null
         queuedAt = now.timeInMillis
-        paint(if (data == null) "loading" else state, data)
+        paint(if (data == null || method == "retry") "loading" else state, data)
         try { schedule(FETCH, 0) } catch (_: Exception) {
             queuedAt = 0
             paint("error", data)
@@ -171,7 +212,7 @@ internal object WidgetState {
         try {
             val secret = p.getString("secret", null) ?: return
             val api = WidgetApi(p.getString("base", "")!!, WidgetSession.open(secret), ::current)
-            api.authorize()
+            val visual = api.authorize()
             authorized = true
             val categories = api.get("/timeTrackerCategory/all") as JSONArray
             val fromApp = synchronized(this@WidgetState) {
@@ -180,6 +221,8 @@ internal object WidgetState {
             }
             val rows = if (fromApp != null) JSONArray(fromApp) else api.get("/timeRecord/query?date=$day") as JSONArray
             val data = summarize(day, Calendar.getInstance(), rows, categories)
+            data.put("menuIcon", visual?.opt("icon") as? String)
+                .put("menuColor", visual?.opt("iconColor") as? String)
             synchronized(this@WidgetState) {
                 if (!current() || ids().isEmpty()) return
                 val midnight = (start.clone() as Calendar).apply {

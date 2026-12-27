@@ -1,0 +1,7 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/aio_time_record"
+    android:layout_width="match_parent" android:layout_height="@dimen/aio_controlMin" android:gravity="center_vertical">
+    <TextView android:id="@+id/aio_time_clock" style="@style/AioWidgetCaption" android:layout_width="wrap_content" />
+    <TextView android:id="@+id/aio_time_duration" style="@style/AioWidgetCaption" android:layout_width="0dp"
+        android:layout_weight="1" android:gravity="end" android:layout_marginEnd="@dimen/aio_inline" />
+    <ImageView android:id="@+id/aio_time_category" android:layout_width="14dp" android:layout_height="14dp" />
+</LinearLayout>

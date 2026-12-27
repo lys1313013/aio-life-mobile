@@ -76,7 +76,8 @@ export async function checkAndroidApk(apk, { libraries, plugins = new Map() }) {
   }
   const expected = new Map([...registrars, ['UTS 自动注册入口', { classes: [registry] }], ...plugins]);
   expected.set('UTS 生命周期回调', { classes: androidHookClasses(modules) });
-  expected.set('今日时迹桌面组件', { classes: ['TimeWidget', 'TimeJob', 'WidgetEntry', 'WidgetStore']
+  expected.set('今日时迹桌面组件', { classes: ['TimeWidget', 'TimeJob', 'WidgetEntry', 'WidgetStore', 'WidgetRefresh',
+    'TimeRows', 'EntryAction', 'EntryJob', 'TimeEntryActivity']
     .map(name => 'uts.sdk.modules.aioDesktopWidget.' + name) });
   const missing = [...expected].flatMap(([name, { classes }]) => classes
     .filter(className => !definitions.has(className)).map(className => `${name} (${className})`));

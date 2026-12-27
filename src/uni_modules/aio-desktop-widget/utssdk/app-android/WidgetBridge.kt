@@ -14,7 +14,10 @@ class WidgetEntry : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         if (state == null) {
-            WidgetBridge.pending = SystemClock.elapsedRealtime() to (intent.getStringExtra("target") ?: "")
+            val target = intent.getStringExtra("target").orEmpty()
+            val action = if (target.endsWith(":row"))
+                target.substringBefore(':') + ":edit:" + intent.getStringExtra("recordId").orEmpty() else target
+            WidgetBridge.pending = SystemClock.elapsedRealtime() to action
             // 使用桌面启动语义恢复已有任务栈，避免 CLEAR_TOP 丢弃多 Activity 页面的草稿。
             packageManager.getLaunchIntentForPackage(packageName)?.let { startActivity(it) }
         }
@@ -41,10 +44,18 @@ object WidgetBridge {
                 if (SystemClock.elapsedRealtime() - action.first !in 0..30000) return ""
                 arg = action.second
             }
-            if (method != "clear" && manager.getAppWidgetIds(component).isEmpty()) return "absent"
+            // 没有桌面实例时登录也不启动组件进程。最后一个实例移除时由 TimeWidget 清理授权。
+            if (manager.getAppWidgetIds(component).isEmpty()) return "absent"
             val uri = Uri.parse("content://${context.packageName}.timewidget")
-            return context.contentResolver.call(uri, method, arg, Bundle().apply { putString("base", base) })
-                ?.getString("result") ?: "error"
+            // 组件进程启动超时或退出时，不让系统因稳定的 Provider 依赖一并结束主进程。
+            val client = context.contentResolver.acquireUnstableContentProviderClient(uri) ?: return "error"
+            try {
+                return client.call(method, arg, Bundle().apply { putString("base", base) })
+                    ?.getString("result") ?: "error"
+            } finally {
+                @Suppress("DEPRECATION")
+                if (Build.VERSION.SDK_INT >= 24) client.close() else client.release()
+            }
         } catch (_: Exception) {
             return "error"
         }

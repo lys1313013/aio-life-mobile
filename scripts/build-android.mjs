@@ -55,12 +55,14 @@ async function prepareLocalIcons() {
     throw new Error(`${jar} 校验失败，请重新执行打包`);
   }
   // HBuilderX 的本地运行编译器需要 JAR，Gradle 从源码 config.json 读取 Maven 依赖。
-  const iconPlugin = path.join(stage, 'uni_modules/aio-native-icons/utssdk/app-android');
-  const configPath = path.join(iconPlugin, 'config.json');
-  const config = readJson(configPath);
-  config.dependencies = config.dependencies.filter(dependency => dependency !== 'com.caverock:androidsvg:1.4');
-  fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n');
-  copy(cache, path.join(iconPlugin, 'libs', jar));
+  for (const plugin of ['aio-native-icons', 'aio-desktop-widget']) {
+    const dir = path.join(stage, 'uni_modules', plugin, 'utssdk/app-android');
+    const configPath = path.join(dir, 'config.json');
+    const config = readJson(configPath);
+    config.dependencies = config.dependencies.filter(dependency => dependency !== 'com.caverock:androidsvg:1.4');
+    fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n');
+    copy(cache, path.join(dir, 'libs', jar));
+  }
 }
 
 async function build() {

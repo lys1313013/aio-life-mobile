@@ -17,7 +17,9 @@ export function prepareTimeWidget(stage) {
   const styles = [
     ['Heading', 'card-title', 'navigationColor'], ['Value', 'body-strong', 'accentColor'],
     ['Body', 'body', 'navigationColor'], ['Caption', 'caption', 'secondaryTextColor'],
-    ['Plus', 'glyph-medium', 'accentColor'],
+    ['Time', 'time-value', 'navigationColor'],
+    ['Label', 'label-strong', 'navigationColor'], ['Primary', 'body-strong', 'surfaceColor'],
+    ['Option', 'label', 'navigationColor'],
   ].map(([name, role, color]) => {
     const { size, weight, lineHeight } = roles[role];
     return `<style name="AioWidget${name}">
@@ -31,19 +33,32 @@ export function prepareTimeWidget(stage) {
       <item name="android:textColor">@color/aio_${color}</item>
     </style>`;
   });
-  const dims = ['card', 'controlMin', 'inline', 'detail', 'tight', 'compactRowMin']
+  const dims = ['card', 'controlMin', 'inline', 'detail', 'compactRowMin',
+    'form', 'modal', 'overlayBlock', 'hairline', 'modalActionMin', 'tabBarIcon']
     .map(key => `<dimen name="aio_${key}">${spacing[key]}dp</dimen>`);
-  const colors = mode => ['navigationColor', 'accentColor', 'secondaryTextColor', 'surfaceColor', 'skeletonColor']
+  for (const [key, role] of [['axis', 'chart-label'], ['annotation', 'timeline-small'], ['total', 'body-strong'], ['wheelNumber', 'metric']]) {
+    dims.push(`<dimen name="aio_${key}">${roles[role].size}sp</dimen>`);
+  }
+  const colors = mode => ['navigationColor', 'accentColor', 'secondaryTextColor', 'surfaceColor', 'skeletonColor', 'backgroundColor']
     .map(key => `<color name="aio_${key}">${theme[mode][key]}</color>`);
   values('values', [...styles, ...dims, ...colors('light')]);
   values('values-night', colors('dark'));
+  // 组件进程不加载 Vapor，从同一图标目录生成只读 SVG 索引，不在运行时下载图标。
+  const raw = path.join(res, 'raw');
+  fs.mkdirSync(raw, { recursive: true });
+  const { icons, sources } = read('services/icons/catalog.generated.json');
+  fs.writeFileSync(path.join(raw, 'aio_time_icons.json'), JSON.stringify({ icons, sources }));
   // 选择器预览使用固定示例，不向实际实例或业务接口注入模拟数据。
   const layout = path.join(res, 'layout/aio_time_widget.xml');
-  let preview = fs.readFileSync(layout, 'utf8').replaceAll('android:visibility="gone"', '').replace('正在读取今日时迹', '晨间阅读');
-  for (const [id, text] of Object.entries({ total: '3h24m', gap: '5h12m', detail: '08:00–08:35   学习 / 阅读', updated: '截至 08:36' })) {
-    const attr = `android:id="@+id/aio_time_${id}"`;
-    preview = preview.replace(attr, attr + ` android:text="${text}"`);
-  }
+  const preview = fs.readFileSync(layout, 'utf8')
+    .replace('android:id="@+id/aio_time_gap"', 'android:id="@+id/aio_time_gap" android:text="7h11m ＋"')
+    .replace('android:id="@+id/aio_time_chart"', 'android:id="@+id/aio_time_chart" android:src="@drawable/aio_time_preview_chart"')
+    .replace('android:id="@+id/aio_time_icon"', 'android:id="@+id/aio_time_icon" android:visibility="gone"')
+    .replace('android:orientation="vertical" android:gravity="center_vertical" />',
+      'android:orientation="vertical" android:gravity="center_vertical">' +
+      ['08:00    35m', '07:40    20m', '07:25    15m', '07:10    15m'].map((text, index) =>
+        `<TextView style="@style/AioWidget${index % 2 ? 'Caption' : 'Value'}" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical" android:text="${text}" />`
+      ).join('') + '</LinearLayout>');
   fs.writeFileSync(path.join(res, 'layout/aio_time_preview.xml'), preview);
 }
 

@@ -579,13 +579,13 @@ function startOverviewCard(card: OverviewCard) {
     return !card.error && !card.locked && card.value != null && card.value !== ''
   })
 }
-// #ifdef MP-WEIXIN
-// #ifdef APP-ANDROID
+// #ifdef APP-ANDROID || APP-IOS
 import { desktopWidgetReady } from '../../services/native-desktop-widget.ts'
 tab.onReady(desktopWidgetReady)
 // #endif
 tab.onReady(() => startup.mark('pageReady'))
 watch(() => [renderedSections.value.map(row => row.cardKey).join('|'), githubBound.value], () => {
+// #ifdef MP-WEIXIN
   if (!active || !businessActive.value) return
   for (const key of Object.keys(states)) void startSection(key)
   startup.measure()
