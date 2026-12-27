@@ -617,15 +617,21 @@ test('衣橱改选季节后，较早的响应不能覆盖新列表或汇总', as
   const titles = page.locator('.wardrobe-page-active .item-title');
   await expect(titles).toHaveCount(4);
   const first = page.waitForRequest(springOnly);
-  const button = name => page.getByRole('button', { name, exact: true });
+  const sheet = page.getByRole('dialog', { name: '筛选', exact: true });
+  const option = name => sheet.getByRole('button', { name, exact: true });
+  async function addSeason(name) {
+    await page.getByRole('button', { name: '筛选', exact: true }).click();
+    await expect(sheet).toBeVisible();
+    // 重开面板时先等入场结束，避免把移动中的季节按钮当作稳定的点击目标。
+    await waitForMotion(page);
+    await option(name).click();
+    await expect(option(name)).toHaveAttribute('aria-pressed', 'true');
+    await option('确定').click();
+  }
   try {
-    await button('筛选').click();
-    await button('筛选春季衣物').click();
-    await button('确定').click();
+    await addSeason('筛选春季衣物');
     await first;
-    await button('筛选').click();
-    await button('筛选秋季衣物').click();
-    await button('确定').click();
+    await addSeason('筛选秋季衣物');
     await expect(titles).toHaveText(['薄衬衫', '风衣', '毛衣']);
     const finished = page.waitForEvent('requestfinished', springOnly);
     release();
