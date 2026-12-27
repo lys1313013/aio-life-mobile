@@ -50,14 +50,14 @@ test('不同状态栏与胶囊尺寸下，导航避让系统区域且保留触�
     assert.ok(width - profile.rightInset <= capsule.left - spacing.inline, '扫码按钮与胶囊留出间距');
   }
 });
-test('衣物和搭配的无标题导航优先同排，显示清除筛选时仍避让微信胶囊', () => {
+test('衣橱等无标题导航优先同排，操作较多时仍避让微信胶囊', () => {
   function measure(width, count, title = '') {
     const capsule = { top: 51, height: 32, width: 96, left: width - 105, right: width - 9 };
     return navigationContentLayout({ windowWidth: width, statusBarHeight: 45 }, capsule, spacing, {
       back: true, title, contentMinWidth: title ? spacing.controlMin : 0, actionsMinWidth: count * spacing.controlMin,
     });
   }
-  for (const [width, count] of [[375, 4], [390, 5], [400, 4], [400, 5], [430, 5], [768, 5]]) {
+  for (const [width, count] of [[375, 4], [390, 4], [390, 5], [400, 4], [400, 5], [430, 5], [768, 5]]) {
     const layout = measure(width, count);
     assert.equal(layout.actionsOnly, true);
     assert.equal(layout.wrapActions, false);

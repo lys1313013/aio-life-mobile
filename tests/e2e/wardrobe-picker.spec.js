@@ -240,10 +240,13 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await option('确定').click();
     await expect(page.getByText('没有符合筛选条件的衣物')).toBeVisible();
     await expect(summary).toHaveText(['¥ 0', '0']);
-    await page.getByRole('button', { name: '清除筛选' }).click();
+    await expect(page.getByRole('button', { name: '清除筛选' })).toHaveCount(0);
+    await trigger.click();
+    await option('重置').click();
+    await option('确定').click();
     await expect(summary).toHaveText(['¥ 329.02', '3']);
     await expect(titles).toHaveText(['棉麻衬衫', '通勤衬衫', '短袖衬衫']);
-    await expect(page.getByRole('button', { name: '清除筛选' })).toHaveCount(0);
+    await expect(trigger.locator('.filter-trigger-dot')).toHaveCount(0);
     await trigger.click();
     await expect(highlights).toHaveCount(0);
     await expect(seasons.getByRole('button', { pressed: true })).toHaveCount(0);
@@ -516,7 +519,7 @@ test('衣物分类只显示选中胶囊，翻页高亮跟手，标签栏按可�
   await expect(tab(types[0].name)).toHaveAttribute('aria-pressed', 'true');
   await expect(lens).toBeInViewport({ ratio: 1 });
   await expect.poll(async () => (await lens.boundingBox()).x).toBeCloseTo(next.x + spacing.detail, 0);
-  await expect(page.getByRole('button', { name: '清除筛选' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '清除筛选' })).toHaveCount(0);
   await expectSelectionOnly();
   const selectedItem = page.locator('.wardrobe-page-active .item-title');
   await expect(selectedItem).toHaveText([types[0].name]);

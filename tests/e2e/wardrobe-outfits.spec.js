@@ -617,18 +617,17 @@ async function cancelReset(page, dialog, selected, unchanged) {
   }
 }
 
-test('切换衣物分类、搭配和搜索时不回填菜单标题，窄屏仍可清除筛选', async ({ page, apiMock }, info) => {
+test('切换衣物分类、搭配和搜索时不回填菜单标题，窄屏导航不显示清除筛选', async ({ page, apiMock }, info) => {
   const state = await setup(page, apiMock)
   state.looks = [seed()]
   const header = page.locator('.page-navigation')
-  const clear = button(header, '清除筛选')
-  async function expectHeader(filtered) {
-    await expect(clear).toHaveCount(filtered ? 1 : 0)
+  async function expectHeader() {
+    await expect(button(header, '清除筛选')).toHaveCount(0)
     await expect(header.locator('.navigation-title')).toHaveCount(0)
     await expect(page).not.toHaveTitle('衣橱')
     const controls = await header.locator('.navigation-row').getByRole('button')
       .evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()))
-    expect(controls).toHaveLength(filtered ? 6 : 5)
+    expect(controls).toHaveLength(5)
     for (const [index, box] of controls.entries()) {
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(spacing.controlMin)
       if (index) expect(box.left).toBeGreaterThanOrEqual(controls[index - 1].right)
@@ -637,36 +636,37 @@ test('切换衣物分类、搭配和搜索时不回填菜单标题，窄屏仍�
   }
   const types = page.getByRole('group', { name: '衣物类型筛选' })
   await expect(button(types, '全部')).toHaveAttribute('aria-pressed', 'true')
-  await expectHeader(false)
+  await expectHeader()
   await button(types, '上衣').click()
   await expect(page.locator('.wardrobe-page-active .item-title')).toHaveText(['棉麻衬衫'])
-  await expectHeader(true)
+  await expectHeader()
   await waitForMotion(page)
   await page.screenshot({ path: info.outputPath('filtered-dark.png') })
-  // 预留与手机微信胶囊相同的空间，让五个操作刚好占满一行。
-  await page.setViewportSize({ width: 2 * spacing.page + 6 * spacing.controlMin, height: 720 })
+  // 返回、衣物、搭配、搜索和筛选刚好占满一行。
+  await page.setViewportSize({ width: 2 * spacing.page + 5 * spacing.controlMin, height: 720 })
   await waitForMotion(page)
-  await expectHeader(true)
+  await expectHeader()
   await button(header, '搭配').click()
   const scenes = page.getByRole('group', { name: '场景筛选' })
   await expect(button(scenes, '聚会')).toBeVisible()
-  await expectHeader(false)
+  await expectHeader()
   await button(scenes, '聚会').click()
-  await expectHeader(true)
+  await expect(button(scenes, '聚会')).toHaveAttribute('aria-pressed', 'true')
+  await expectHeader()
   await button(header, '展开搜索').click()
   await expect(page.getByRole('searchbox', { name: '搜索搭配、场景或衣物' })).toBeVisible()
-  await expectHeader(true)
+  await expectHeader()
   await page.setViewportSize({ width: 1024, height: 768 })
   await button(header, '衣物').click()
   await expect(button(types, '上衣')).toHaveAttribute('aria-pressed', 'true')
-  await expectHeader(true)
-  await clear.click()
+  await expectHeader()
+  await button(types, '全部').click()
   await expect(button(types, '全部')).toHaveAttribute('aria-pressed', 'true')
-  await expectHeader(false)
+  await expectHeader()
   expect(state.errors).toEqual([])
 })
 
-test('衣物筛选重置可取消、改选、确认，外部清除保留搜索和排序', async ({ page, apiMock }) => {
+test('衣物筛选重置可取消、改选、确认，取消分类和季节保留搜索和排序', async ({ page, apiMock }) => {
   const state = await setup(page, apiMock, 320, 720, 'light')
   const dialog = page.getByRole('dialog', { name: '筛选' })
   const option = name => button(dialog, name)
@@ -683,9 +683,9 @@ test('衣物筛选重置可取消、改选、确认，外部清除保留搜索�
   for (const name of selected) await option(name).click()
   await option('确定').click()
   await expect(titles).toHaveText(['棕色手提包'])
-  await expect(clear).toBeInViewport({ ratio: 1 })
-  await expect(clear.locator('.category-icon-image')).toBeVisible()
-  await shoot(page, 'item-clear')
+  await expect(clear).toHaveCount(0)
+  await expect(button(page, '筛选')).toHaveAccessibleDescription('已启用筛选')
+  await shoot(page, 'item-filtered')
   await button(page, '筛选').click()
   await cancelReset(page, dialog, selected, async () => {
     await expect(titles).toHaveText(['棕色手提包'])
@@ -707,7 +707,10 @@ test('衣物筛选重置可取消、改选、确认，外部清除保留搜索�
   for (const name of selected) await option(name).click()
   await option('确定').click()
   await expect(titles).toHaveText(['棕色手提包'])
-  await clear.click()
+  await button(page, '筛选').click()
+  await option('包袋').click()
+  await option('筛选春季衣物').click()
+  await option('确定').click()
   await expect(titles).toHaveText(matches)
   await expect(clear).toHaveCount(0)
   await button(page, '筛选').click()
@@ -720,7 +723,7 @@ test('衣物筛选重置可取消、改选、确认，外部清除保留搜索�
   expect(state.errors).toEqual([])
 })
 
-test('搭配筛选重置可取消、改选、确认，外部清除不影响衣物、搜索和排序', async ({ page, apiMock }) => {
+test('搭配筛选重置可取消、改选、确认，取消季节和场景不影响衣物、搜索和排序', async ({ page, apiMock }) => {
   const state = await setup(page, apiMock)
   state.looks = [
     { ...seed(), name: '周末春装', season: ['春'] },
@@ -734,7 +737,7 @@ test('搭配筛选重置可取消、改选、确认，外部清除不影响衣�
   await button(page, '筛选').click()
   await option('筛选秋季衣物').click()
   await option('确定').click()
-  await expect(clear).toBeVisible()
+  await expect(clear).toHaveCount(0)
   await button(page, '搭配').click()
   await expect(titles).toHaveText(['周末春装', '周末夏装', '工作日'])
   await expect(clear).toHaveCount(0)
@@ -746,9 +749,9 @@ test('搭配筛选重置可取消、改选、确认，外部清除不影响衣�
   for (const name of selected) await option(name).click()
   await option('确定').click()
   await expect(titles).toHaveText(['周末春装'])
-  await expect(clear).toBeInViewport({ ratio: 1 })
-  await expect(clear.locator('.category-icon-image')).toBeVisible()
-  await shoot(page, 'outfit-clear')
+  await expect(clear).toHaveCount(0)
+  await expect(button(page, '筛选')).toHaveAccessibleDescription('已启用筛选')
+  await shoot(page, 'outfit-filtered')
   await button(page, '筛选').click()
   await cancelReset(page, dialog, selected, async () => {
     await expect(titles).toHaveText(['周末春装'])
@@ -771,7 +774,14 @@ test('搭配筛选重置可取消、改选、确认，外部清除不影响衣�
   for (const name of selected) await option(name).click()
   await option('确定').click()
   await expect(titles).toHaveText(['周末春装'])
-  await clear.click()
+  await button(page, '筛选').click()
+  await option('春').click()
+  await option('确定').click()
+  await expect(titles).toHaveText(['周末春装', '周末夏装'])
+  const scenes = page.getByRole('group', { name: '场景筛选' })
+  await expect(button(scenes, '聚会')).toHaveAttribute('aria-pressed', 'true')
+  await button(scenes, '全部').click()
+  await expect(button(scenes, '全部')).toHaveAttribute('aria-pressed', 'true')
   await expect(titles).toHaveText(['周末春装', '周末夏装'])
   await expect(clear).toHaveCount(0)
   await button(page, '筛选').click()
@@ -779,7 +789,7 @@ test('搭配筛选重置可取消、改选、确认，外部清除不影响衣�
   await option('确定').click()
   await expect(dialog).toHaveCount(0)
   await button(page, '衣物').click()
-  await expect(clear).toBeVisible()
+  await expect(clear).toHaveCount(0)
   await button(page, '筛选').click()
   await expect(option('筛选秋季衣物')).toHaveAttribute('aria-pressed', 'true')
   expect(state.queries.map(p => [p.get('keyword'), p.getAll('season'), p.get('sort'), p.getAll('scene')])).toEqual([
@@ -790,6 +800,7 @@ test('搭配筛选重置可取消、改选、确认，外部清除不影响衣�
     ['周末', [], null, []],
     ['周末', [], null, ['聚会']],
     ['周末', ['春'], 'RATING_DESC', ['聚会']],
+    ['周末', [], 'RATING_DESC', ['聚会']],
     ['周末', [], 'RATING_DESC', []],
   ])
   expect(state.errors).toEqual([])
