@@ -19,6 +19,17 @@ export function previewStyle(key: string) {
   return graphStyles.find(style => style.key === key) ?? graphStyles[0];
 }
 
+// 全图和选中态共用两个角的占位，切换人物时不改变画布或重新排图。
+export function graphFooter(key: ViewKey) {
+  const cards = key === 'kinnetly';
+  return {
+    infoWidth: spacing.controlMin * 3,
+    actionsWidth: spacing.controlMin * (cards ? 2 : 1),
+    height: spacing.controlMin + (cards ? spacing.modal + spacing.inline * 2 : 0),
+    inset: spacing.overlayInline,
+  };
+}
+
 // 人数按另一端 ID 去重，关系条数保留平行边。单向关系也可以从两端查到。
 export function indexNetwork(data: Network) {
   const nodes = data.nodes.slice().sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -83,8 +94,8 @@ export function placeNetwork(net: IndexedNetwork, key: ViewKey, frame: Frame): P
   const aspect = shape.ratio + Math.min(0.45, Math.max(0, size - 40) / 135);
   const preferred = Math.max(124, Math.sqrt(size) * (key === 'obsidian' ? 102 : 88));
   const across = Math.min(portrait ? width : height, preferred);
-  // 星光竖屏按人数估算纵向空间，避免屏宽限制同时压缩上下两端。
-  const base = portrait && key === 'narcos' ? preferred : across;
+  // 竖屏按人数估算纵向空间，避免屏宽限制同时压缩上下两端。
+  const base = portrait ? preferred : across;
   // 手机横屏中上下操作区可能占去近半高度，改用两侧留白容纳相邻的点。
   const span = Math.max(base * Math.max(1, aspect), portrait ? 0 : Math.sqrt(size) * 84);
   const along = Math.min(portrait ? height : width, span);
@@ -154,6 +165,10 @@ export function placeNetwork(net: IndexedNetwork, key: ViewKey, frame: Frame): P
   }
   // 把拥挤节点推向最近的空位，保留连通簇的形状，预留画面边缘的点击范围。
   const separation = Math.min(spacing.controlMin + (frame.width > 600 ? spacing.card : 0), unit * 0.89);
+  const footer = graphFooter(key);
+  const left = footer.inset + footer.infoWidth + pad;
+  const right = frame.width - footer.inset - footer.actionsWidth - pad;
+  const above = frame.height - footer.height - pad;
   for (let pass = 0; pass < Math.min(64, iterations); pass++) {
     let moved = false;
     for (let i = 0; i < size; i++) {
@@ -175,6 +190,13 @@ export function placeNetwork(net: IndexedNetwork, key: ViewKey, frame: Frame): P
     for (const p of positions) {
       p.x = Math.max(pad, Math.min(frame.width - pad, p.x));
       p.y = Math.max(pad, Math.min(frame.height - pad, p.y));
+      // 两角附近就近向上或向中间让位，保留底部中央的可用高度。
+      if (p.y > above && (p.x < left || p.x > right)) {
+        const x = p.x < left ? left : right;
+        if (left <= right && Math.abs(p.x - x) < p.y - above) p.x = x;
+        else p.y = Math.max(pad, above);
+        moved = true;
+      }
     }
     if (!moved) break;
   }

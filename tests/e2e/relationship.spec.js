@@ -52,7 +52,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     expect(stage.x).toBe(0);
     expect(stage.width).toBe(width);
     const bottom = await page.locator('.preview-bottom').boundingBox();
-    expect(stage.y + stage.height).toBeCloseTo(bottom.y, 0);
+    expect(stage.y + stage.height).toBeCloseTo(bottom.y + bottom.height, 0);
     expect(bottom.y + bottom.height).toBeCloseTo(844, 0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 

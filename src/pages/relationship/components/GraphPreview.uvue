@@ -11,7 +11,7 @@ import { navigationLayout, readNavigationCapsule } from '../../../services/navig
 import { useWindowResize } from '../../../services/window-resize.ts';
 import { themeClass } from '../../../services/theme.ts';
 import spacing from '../../../styles/spacing.json';
-import { indexNetwork } from '../services/graph-preview.ts';
+import { graphFooter, indexNetwork } from '../services/graph-preview.ts';
 import type { GraphStyle, Network } from '../services/graph-preview.ts';
 import GraphStage from './GraphStage.uvue';
 
@@ -52,6 +52,7 @@ const stars = computed(() => props.design.key === 'narcos');
 const paper = computed(() => props.design.key === 'paper');
 const cards = computed(() => props.design.key === 'kinnetly');
 const quiet = computed(() => props.design.key === 'obsidian');
+const footer = computed(() => graphFooter(props.design.key));
 const color = computed(() => props.design.dark ? 'dark' : 'light');
 const count = computed(() => network.value.nodes.length + ' 人 · ' + network.value.lines.length + ' 条关系');
 const results = computed(() => {
@@ -160,24 +161,28 @@ watch(network, net => {
       </view>
     </view>
 
-    <view class="preview-bottom" :class="{'compact-bottom': nav.compact || stars, 'star-bottom': stars}">
-      <view v-if="selected" class="selection" :class="{'card-selection': cards, 'paper-selection': paper}">
+    <view class="preview-bottom" :style="{height: footer.height + 'px'}">
+      <view v-if="selected" class="selection" :class="{'card-selection': cards, 'paper-selection': paper}"
+        :style="{maxWidth: footer.infoWidth + 'px', backgroundColor: cards ? undefined : design.background}">
         <button class="person-action" hover-class="none" role="button" :aria-label="'查看' + selected.name + '的资料'" @click="emit('open', selected.id)">
-          <view class="selected-copy" :class="{'card-copy': cards}">
+          <view class="selected-copy">
             <text class="selected-name" :class="{'card-name': cards}" :style="{color: stars ? design.accent : design.ink}">{{ selected.name }}</text>
             <text class="subtitle" :style="{color: quiet ? design.accent : design.muted}">{{ selected.count }} 位直接关联</text>
           </view>
           <AppIcon name="ant-design:right-outlined" :size="14" :color="design.muted" />
         </button>
-        <MobileButton v-if="cards" label="编辑人物" icon="aio:edit-square" variant="ghost" :icon-color="design.ink" @click="emit('edit', selected.id)" />
-        <MobileButton label="取消选中" icon="lucide:x" variant="ghost" :icon-color="design.muted" @click="pick('')" />
       </view>
-      <view v-else-if="!quiet" class="overview">
-        <text v-if="loaded" class="summary" :class="{'summary-paper': paper}" :style="{color: design.muted}">{{ count }}</text>
-        <view class="nav-actions">
+      <text v-else-if="loaded && !quiet" class="summary" :class="{'summary-paper': paper}"
+        :style="{color: design.muted, maxWidth: footer.infoWidth + 'px', backgroundColor: design.background}">{{ count }}</text>
+      <view v-if="selected || !quiet" class="nav-actions bottom-actions" :style="{backgroundColor: design.background}">
+        <template v-if="selected">
+          <MobileButton v-if="cards" label="编辑人物" icon="aio:edit-square" variant="ghost" :icon-color="design.ink" @click="emit('edit', selected.id)" />
+          <MobileButton label="取消选中" icon="lucide:x" variant="ghost" :icon-color="design.muted" @click="pick('')" />
+        </template>
+        <template v-else>
           <MobileButton v-if="cards && graph.nodes.length" label="适应画布" icon="ant-design:fullscreen-outlined" variant="ghost" :icon-color="design.muted" @click="fit" />
           <MobileButton prevent-repeat label="新增人物" icon="lucide:plus" :icon-color="design.ink" variant="ghost" @click="emit('add')" />
-        </view>
+        </template>
       </view>
     </view>
 
@@ -225,7 +230,7 @@ watch(network, net => {
 @use '../../../styles/theme-tokens' as *;
 
 .preview { position: relative; flex: 1; min-height: 0; }
-.preview-nav, .preview-title, .nav-actions, .overview, .selection, .depths, .person-action, .search-row, .search-match, .preview-option-row {
+.preview-nav, .preview-title, .nav-actions, .preview-bottom, .selection, .depths, .person-action, .search-row, .search-match, .preview-option-row {
   display: flex; flex-direction: row; align-items: center; flex-shrink: 0;
 }
 .preview-nav { padding-left: $space-page; box-sizing: border-box; }
@@ -237,7 +242,7 @@ watch(network, net => {
 .preview-title { gap: $space-detail; padding: 0 $space-detail; }
 .nav-name { @include type-style('title'); }
 .nav-actions { margin-left: auto; }
-.preview-body { position: relative; flex: 1; min-height: 0; }
+.preview-body { position: relative; flex: 1; min-height: 0; margin-bottom: env(safe-area-inset-bottom); }
 .preview-state, .preview-empty { position: absolute; left: $space-page; right: $space-page; top: 50%; transform: translateY(-50%); align-items: center; }
 .preview-empty { gap: $space-card; }
 .preview-failure { background-color: $theme-surface-light; border-radius: 16px; }
@@ -247,23 +252,20 @@ watch(network, net => {
 .subtitle, .summary { @include type-style('caption'); flex-shrink: 0; }
 .summary-paper { @include type-style('badge'); padding: $space-detail $space-inline; border-radius: 14px; border: $space-hairline solid #d6cfb9; }
 .preview-bottom {
-  min-height: $space-controlMin + $space-modal;
-  flex-shrink: 0; padding: $space-inline $space-overlayInline calc($space-inline + env(safe-area-inset-bottom));
-  justify-content: center; box-sizing: content-box;
+  position: absolute; bottom: env(safe-area-inset-bottom); left: $space-overlayInline; right: $space-overlayInline;
+  pointer-events: none;
 }
-.overview { justify-content: space-between; }
-.selection { gap: $space-inline; justify-content: space-between; }
-.person-action { flex: 1; justify-content: flex-start; gap: $space-inline; text-align: left; }
-.selected-copy { min-width: 0; flex-shrink: 1; flex-direction: row; align-items: center; gap: $space-inline; }
+.selection, .bottom-actions { pointer-events: auto; }
+.selection, .summary { box-sizing: border-box; }
+.person-action { flex-shrink: 1; justify-content: flex-start; gap: $space-inline; text-align: left; }
+.selected-copy { min-width: 0; flex-shrink: 1; align-items: flex-start; }
 .selected-name, .match-name { @include type-style('body-strong'); flex-shrink: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .paper-selection { border-top: $space-hairline solid #d6cfb9; }
 .card-selection { background-color: $theme-surface-light; border: $space-hairline solid #ede8dd; padding: $space-fieldLabel $space-detail $space-fieldLabel $space-modal; border-radius: 16px; box-shadow: 0 3px 12px rgba(49, 44, 35, 0.06); }
 .depths { background-color: $theme-surface-light; border: $space-hairline solid #e9e7e0; border-radius: 16px; }
 .nav-inline { position: absolute; left: $space-controlMin * 3; align-items: center; justify-content: center; }
-.compact-bottom { padding-top: 0; padding-bottom: env(safe-area-inset-bottom); }
-.star-bottom { min-height: $space-controlMin; }
-.card-copy { flex: 1; flex-direction: column; gap: 0; align-items: flex-start; }
-.card-name { @include type-style('title'); max-width: 100%; }
+.card-name { @include type-style('title'); }
+.selected-name { max-width: 100%; }
 .depth { width: $space-controlMin; display: flex; align-items: center; justify-content: center; }
 .depth-number { width: $space-compactRowMin; height: $space-compactRowMin; border-radius: 50%; text-align: center; @include type-style('label-strong'); line-height: type-leading('compactControl'); color: #384459; }
 .depth-chosen { background-color: #f8e3ba; color: #89500f; }

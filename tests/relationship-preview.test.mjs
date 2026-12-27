@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
+import spacing from '../src/styles/spacing.json' with { type: 'json' };
 
 const bundle = await build({
   stdin: {
@@ -10,7 +11,7 @@ const bundle = await build({
   },
   bundle: true, format: 'esm', write: false,
 });
-const { graphStyles, previewStyle, indexNetwork, neighbourhood, placeNetwork, homeCamera, zoomAt, projectGraph, personAt, drawGraph }
+const { graphStyles, graphFooter, previewStyle, indexNetwork, neighbourhood, placeNetwork, homeCamera, zoomAt, projectGraph, personAt, drawGraph }
   = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 
 function people(size) {
@@ -57,9 +58,16 @@ for (const style of graphStyles) {
       const scene = id => projectGraph(net, placed, viewport, style, neighbourhood(net, id, 1), homeCamera(), new Map());
       const full = scene('');
       const focused = scene(nodes[0].id);
+      const footer = graphFooter(style.key);
+      const hitRadius = spacing.controlMin / 2;
+      const clearOfControls = (x, y, halfWidth, halfHeight) =>
+        y + halfHeight <= viewport.height - footer.height ||
+        (x - halfWidth >= footer.inset + footer.infoWidth && x + halfWidth <= viewport.width - footer.inset - footer.actionsWidth);
       assert.equal(full.nodes.length, 100);
       for (const [i, node] of full.nodes.entries()) {
-        assert.ok(node.x >= 22 && node.x <= viewport.width - 22 && node.y >= 22 && node.y <= viewport.height - 22);
+        assert.ok(node.x >= hitRadius && node.x <= viewport.width - hitRadius &&
+          node.y >= hitRadius && node.y <= viewport.height - hitRadius);
+        assert.ok(clearOfControls(node.x, node.y, hitRadius, hitRadius));
         assert.equal(personAt(full, node), node.id);
         assert.equal(personAt(focused, node), node.id);
         assert.equal(focused.nodes[i].x, node.x);
@@ -67,6 +75,9 @@ for (const style of graphStyles) {
       }
       assert.ok(focused.nodes.some(p => p.distance === Infinity));
       assert.ok(focused.labels.every(l => focused.nodes[l.index].distance <= 1));
+      for (const box of [...full.labels, ...focused.labels]) {
+        assert.ok(clearOfControls(box.x, box.y, box.w / 2, box.h / 2));
+      }
       for (const [i, box] of full.labels.entries()) {
         assert.equal(personAt(full, box), full.nodes[box.index].id);
         for (const other of full.labels.slice(0, i)) {

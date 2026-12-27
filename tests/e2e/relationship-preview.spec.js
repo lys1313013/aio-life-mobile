@@ -38,7 +38,7 @@ async function enter(page, apiMock, view, handler, extra = {}) {
   return page.locator('.preview-stage');
 }
 
-test('星光画布紧接导航和底部操作，点选人物后不挪动画布', async ({ page, apiMock }) => {
+test('星光画布从导航铺到底部，点选人物后不挪动画布', async ({ page, apiMock }) => {
   const stage = await enter(page, apiMock, 'narcos', ok(graph(54)));
   const node = button(stage, person.name);
   await expect(node).toBeVisible();
@@ -47,7 +47,7 @@ test('星光画布紧接导航和底部操作，点选人物后不挪动画布',
   const add = await button(page, '新增人物').boundingBox();
   const bounds = await stableBox(stage);
   expect(bounds.y).toBeCloseTo(nav.y + nav.height, 0);
-  expect(bounds.y + bounds.height).toBeCloseTo(add.y, 0);
+  expect(bounds.y + bounds.height).toBeCloseTo(add.y + add.height, 0);
   expect(add.height).toBeGreaterThanOrEqual(spacing.controlMin);
   expect(add.y + add.height).toBeCloseTo(page.viewportSize().height, 0);
   const centers = await stage.getByRole('button').evaluateAll(nodes => nodes.map(node => {
@@ -55,7 +55,7 @@ test('星光画布紧接导航和底部操作，点选人物后不挪动画布',
     return box.top + box.height / 2;
   }));
   expect(Math.min(...centers) - bounds.y).toBeLessThan(spacing.controlMin);
-  expect(add.y - Math.max(...centers)).toBeLessThan(spacing.controlMin);
+  expect(Math.max(...centers)).toBeGreaterThan(add.y);
   await page.screenshot({ path: 'artifacts/relationship-person/stars.png' });
   await node.tap();
   const profile = button(page, '查看模拟乔安的资料');
@@ -66,6 +66,42 @@ test('星光画布紧接导航和底部操作，点选人物后不挪动画布',
   await button(page, '取消选中').tap();
   await expect(button(page, '新增人物')).toBeVisible();
   expect(await stableBox(stage)).toEqual(bounds);
+});
+
+test('星光底部统计与新增之间的人物可以点选和拖动', async ({ page, apiMock }) => {
+  const data = graph(55);
+  for (let i = 0; i < 104; i++) {
+    const offset = i < data.nodes.length ? 1 : 2;
+    data.edges.push({ source: nodes[i % 55].id, target: nodes[(i + offset) % 55].id, relationType: '同事', direction: '双向' });
+  }
+  const stage = await enter(page, apiMock, 'narcos', ok(data));
+  await expect(stage.getByRole('button')).toHaveCount(55);
+  const summary = await stableBox(page.getByText('55 人 · 158 条关系', { exact: true }));
+  const add = await stableBox(button(page, '新增人物'));
+  const bottom = await stage.getByRole('button').evaluateAll(elements => elements.map(element => {
+    const box = element.getBoundingClientRect();
+    return { name: element.getAttribute('aria-label'), x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  }).sort((a, b) => b.y - a.y)[0]);
+  expect(bottom.y).toBeGreaterThan(add.y);
+  expect(bottom.x - spacing.controlMin / 2).toBeGreaterThanOrEqual(summary.x + summary.width);
+  expect(bottom.x + spacing.controlMin / 2).toBeLessThanOrEqual(add.x);
+  await page.screenshot({ path: 'artifacts/relationship-person/stars-bottom.png' });
+  const node = button(stage, bottom.name);
+  const before = await stableBox(node);
+  await page.touchscreen.tap(bottom.x, bottom.y);
+  await expect(node).toHaveAttribute('aria-pressed', 'true');
+  const profile = await stableBox(button(page, '查看' + bottom.name + '的资料'));
+  expect(profile.x + profile.width).toBeLessThanOrEqual(before.x);
+  expect(await stableBox(node)).toEqual(before);
+  await page.mouse.move(bottom.x, bottom.y);
+  await page.mouse.down();
+  await page.mouse.move(bottom.x, bottom.y - spacing.controlMin, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await node.boundingBox())?.y).toBeCloseTo(before.y - spacing.controlMin, 0);
+  await expect(node).toHaveAttribute('aria-pressed', 'true');
+  await button(page, '取消选中').tap();
+  await button(page, '新增人物').tap();
+  await expect(page.getByRole('region', { name: '新增人物', exact: true })).toBeVisible();
 });
 
 test('无效参数回到星光，切换四款共用图谱数据，取消保留当前款式', async ({ page, apiMock }) => {
@@ -158,7 +194,8 @@ test('名片可改变关系层数、编辑和返回，退出选中恢复一度',
   }
   const bounds = await stage.boundingBox();
   const card = await page.locator('.card-selection').boundingBox();
-  expect(card.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
+  expect(card.y + card.height).toBeLessThanOrEqual(bounds.y + bounds.height);
+  expect(card.x + card.width + spacing.controlMin).toBeLessThanOrEqual((await button(page, '编辑人物').boundingBox()).x);
   await button(page, '编辑人物').click();
   await expect(page).toHaveURL(new RegExp('relationship/person-edit[?]id=' + person.id + '$'));
   await button(page.getByRole('region', { name: '编辑人物', exact: true }), '取消').click();
