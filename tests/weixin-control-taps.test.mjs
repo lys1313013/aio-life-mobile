@@ -12,7 +12,7 @@ const context = initScopedPreContext('mp-weixin', {}, undefined, true).preUVueCo
 
 // 微信的 catchtouchstart 可能使子节点收不到 tap。检查微信实际保留的模板和完整祖先链。
 function controlPath(file, attribute, value) {
-  const source = readFileSync(new URL('../src/pages/' + file + '.uvue', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../src/' + file + '.uvue', import.meta.url), 'utf8');
   const template = parseComponent(source).descriptor.template.content;
   const root = parse(preprocess(template, context, { type: 'html' }));
   const matches = [];
@@ -32,18 +32,18 @@ function controlPath(file, attribute, value) {
 }
 
 test('微信时迹分类的菜单删除按钮不依赖列表内的确认插槽', () => {
-  const trigger = controlPath('categories/index', 'aria-label', '更多分类操作').at(-1);
+  const trigger = controlPath('pages/categories/index', 'aria-label', '更多分类操作').at(-1);
   assert.equal(trigger.tag, 'button');
   assert.ok(trigger.props.some(p => p.name === 'on' && p.arg?.content === 'click' && p.loc.source.includes('.stop')));
-  const path = controlPath('categories/index', 'aria-label', '删除分类');
+  const path = controlPath('pages/categories/index', 'aria-label', '删除分类');
   assert.ok(!path.some(node => node.tag === 'ConfirmAction'));
 });
 
 for (const [file, attribute, value] of [
-  ['goods/wardrobe-outfit', 'class', 'slot'],
-  ['goods/WardrobePhotoViewer', 'class', 'viewer-stage'],
-  ['goods/WardrobePhotoCrop', 'label', '重新加载照片'],
-  ['relationship/components/GraphStage', 'label', '重试'],
+  ['pages/goods/wardrobe-outfit', 'class', 'slot'],
+  ['components/PhotoViewer', 'class', 'viewer-stage'],
+  ['pages/goods/WardrobePhotoCrop', 'label', '重新加载照片'],
+  ['pages/relationship/components/GraphStage', 'label', '重试'],
 ]) {
   test('微信点击可到达 ' + file + ' 的 ' + value, () => {
     const path = controlPath(file, attribute, value);
