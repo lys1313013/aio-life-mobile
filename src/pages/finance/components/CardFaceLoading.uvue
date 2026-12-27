@@ -6,9 +6,7 @@ withDefaults(defineProps<{ layer?: number }>(), { layer: 0 });
   <view class="card-loading" :class="[themeClass('card-loading'), { 'card-loading-alternate': layer % 2 === 1 }, themeClass({ 'card-loading-alternate': layer % 2 === 1 })]" role="status" aria-label="正在加载银行卡卡面" aria-live="polite">
     <view class="loading-heading" aria-hidden="true">
       <view class="loading-mark" :class="themeClass('loading-shape')" />
-      <view class="loading-track" :class="themeClass('loading-track')">
-        <view class="loading-runner" :class="themeClass('loading-runner')" />
-      </view>
+      <view class="loading-bank" :class="themeClass('loading-shape')" />
       <view class="loading-type" :class="themeClass('loading-shape')" />
     </view>
     <view class="loading-middle" aria-hidden="true">
@@ -19,7 +17,9 @@ withDefaults(defineProps<{ layer?: number }>(), { layer: 0 });
 </template>
 <style scoped lang="scss">
 @use '../../../styles/spacing-tokens' as *;
-// 整张占位始终不透明，动画放在顶部标题区，堆叠时每张卡都能看到加载状态。
+@use '../../../styles/typography' as *;
+@use '../../../styles/skeleton';
+// 堆叠时卡面始终不透明，只有银行标识、名称和卡号等占位淡入淡出。
 .card-loading { position: absolute; top: 0; right: 0; bottom: 0; left: 0;
 /* #ifndef APP */
 border-radius: inherit;
@@ -32,20 +32,14 @@ border-radius: 18px;
 .card-loading-alternate { background-color: #cbd6e4; }
 .card-loading-dark { background-color: #2a3341; border-color: #5d6c82; }
 .card-loading-alternate-dark { background-color: #344155; }
-.loading-heading, .loading-middle { display: flex; flex-direction: row; align-items: center; gap: $space-inline; }
-.loading-mark, .loading-type, .loading-chip, .loading-number { background-color: #b6c3d4; border-radius: 5px; }
+.loading-heading, .loading-middle { display: flex; flex-direction: row; align-items: center; gap: $space-inline; @include skeleton.pulse; }
+.loading-mark, .loading-bank, .loading-type, .loading-chip, .loading-number { background-color: #b6c3d4; border-radius: 5px; }
 .loading-shape-dark { background-color: #465368; }
 .loading-mark { width: 32px; height: 32px; border-radius: 50%; }
+.loading-bank { width: 30%; height: type-line('body-strong') - $space-inline; }
 .loading-type { width: 15%; height: 10px; margin-left: auto; }
 .loading-middle { position: absolute; left: $space-card + $space-inline; right: $space-card + $space-inline; top: 47%; }
 .loading-chip { width: 34px; height: 27px; }
 .loading-number { width: 42%; height: 14px; margin-left: auto; }
-.loading-track { width: 30%; height: 3px; border-radius: 3px; overflow: hidden; background-color: #b6c3d4; }
-.loading-track-dark { background-color: #465368; }
-.loading-runner { width: 35%; height: 100%; background-color: #7c8da6; border-radius: 3px; animation: card-loading-slide 1.4s ease-in-out infinite; }
-.loading-runner-dark { background-color: #8294ae; }
-@keyframes card-loading-slide { from { transform: translateX(-100%); } to { transform: translateX(386%); } }
-/* #ifdef WEB */
-@media (prefers-reduced-motion: reduce) { .loading-runner { animation: none; transform: translateX(90%); } }
-/* #endif */
+@include skeleton.motion('.loading-heading, .loading-middle');
 </style>

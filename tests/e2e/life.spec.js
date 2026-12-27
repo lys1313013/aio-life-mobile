@@ -605,12 +605,14 @@ test('快捷导航触摸删除、拖动、键盘排序与保存中锁定', async
 });
 
 
-test('进入快捷导航编辑不重复查询，候选加载失败不影响保存既有配置', async ({ page }) => {
+test('进入快捷导航编辑不重复查询，候选加载失败不影响保存既有配置', async ({ page }, info) => {
   let blockReads = false;
+  const pending = Promise.withResolvers();
   const state = await setup(page, {
     saved: entries.slice(0, 3).map((item, index) => ({ ...item, isEnabled: index === 1 ? 0 : 1, sortOrder: index })),
     intercept: async (route, path) => {
       if (blockReads && ['/api/quick-nav/my', '/api/quick-nav/candidates'].includes(path) && route.request().method() === 'GET') {
+        await pending.promise;
         await route.fulfill({ json: { code: 123, message: '模拟候选加载失败' } }); return true;
       }
     },
@@ -626,7 +628,14 @@ test('进入快捷导航编辑不重复查询，候选加载失败不影响保�
   await expect(page.getByRole('button', { name: '保存', exact: true })).toBeEnabled();
   expect(state.quickCalls).toBe(reads);
   expect(state.catalogCalls).toBe(candidates);
-  await editor.getByRole('button', { name: '添加快捷方式', exact: true }).click();
+  try {
+    await editor.getByRole('button', { name: '添加快捷方式', exact: true }).click();
+    const loading = page.getByRole('status', { name: '正在加载可添加功能', exact: true });
+    await expect(loading.locator('.quick-placeholder-title')).toHaveCount(4);
+    await expect(loading.locator('.loading-track, .loading-dots')).toHaveCount(0);
+    await waitForMotion(page);
+    await page.screenshot({ path: info.outputPath('quick-picker-loading.png') });
+  } finally { pending.resolve(); }
   await expect(page.getByRole('button', { name: '重试加载功能' })).toBeVisible();
   await page.getByRole('dialog', { name: '添加快捷方式' }).getByRole('button', { name: '完成添加', exact: true }).click();
   await page.getByRole('button', { name: '保存', exact: true }).click();

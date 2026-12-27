@@ -83,6 +83,22 @@ async function fixture(initial = {}) {
   };
 }
 
+test('公共加载提示的普通和紧凑模式都使用三点，不再绘制横条', () => {
+  for (const compact of [false, true]) {
+    const host = makeNode('host');
+    const app = renderer.createApp(LoadingIndicator, { compact, label: '正在加载更多' });
+    app.mount(host);
+    try {
+      const [status] = descendants(host, node => node.props.role === 'status');
+      assert.equal(status.props['aria-label'], '正在加载更多');
+      assert.equal(status.props['aria-live'], 'polite');
+      const classes = descendants(status, () => true).flatMap(node => String(node.props.class || '').split(' '));
+      assert.equal(classes.filter(name => name === 'refresh-dot').length, 3);
+      assert.ok(!classes.includes('loading-track') && !classes.includes('loading-runner'));
+    } finally { app.unmount(); }
+  }
+});
+
 test('已有内容更新和重试仅向读屏报告状态，不显示转圈或进度条', async () => {
   const h = await fixture({ loading: true });
   function expectAnnouncement() {
@@ -92,6 +108,7 @@ test('已有内容更新和重试仅向读屏报告状态，不显示转圈或�
     assert.equal(status.props['aria-label'], '正在更新内容');
     assert.equal(status.props['aria-live'], 'polite');
     assert.equal(h.byClass('loading-spinner').length, 0);
+    assert.equal(h.byClass('loading-dots').length, 0);
     assert.equal(h.byClass('loading-track').length, 0);
   }
   try {

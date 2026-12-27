@@ -6,6 +6,7 @@ import MobileSwitch from './MobileSwitch.uvue';
 import { computed, onUnmounted, ref, watch } from 'vue'
 import AdaptiveModal from './AdaptiveModal.uvue'
 import AppIcon from './AppIcon.uvue'
+import ImagePlaceholder from './ImagePlaceholder.uvue'
 import LibraryCover from './LibraryCover.uvue'
 import LoadingIndicator from './LoadingIndicator.uvue'
 import { getRelated, getRelatedRecord } from '../services/time.ts'
@@ -56,7 +57,7 @@ async function loadSelected() {
     if (active && serial === detailSerial) { detailLoading.value = false; emit('resize') }
   }
 }
-const pageEnded = ref(false), failedMore = ref(false)
+const pageEnded = ref(false), requestingMore = ref(false)
 function loadMore() {
   if (!visible.value || error.value) return
   load(true)
@@ -64,6 +65,7 @@ function loadMore() {
 async function load(more = false) {
   if (more && (loading.value || !items.value.length || !hasMorePageItems(items.value.length, total.value, pageEnded.value))) return
   const serial = ++listSerial, type = props.type, next = more ? page.value + 1 : 1
+  requestingMore.value = more
   loading.value = true
   error.value = ''
   try {
@@ -75,7 +77,7 @@ async function load(more = false) {
     page.value = next
     total.value = nextTotal
   } catch (e) {
-    if (active && serial === listSerial) { failedMore.value = more; error.value = e.message || '关联记录加载失败' }
+    if (active && serial === listSerial) error.value = e.message || '关联记录加载失败'
   } finally {
     if (active && serial === listSerial) loading.value = false
   }
@@ -135,14 +137,17 @@ onUnmounted(() => { active = false; detailSerial++; listSerial++; clearTimeout(s
       <view class="selected-related-main" role="button" tabindex="0" :aria-label="'更换关联' + label + '：' + selectedTitle"
         :aria-disabled="disabled" @click="open" @keydown.enter="open" @keydown.space.prevent="open">
         <view class="selected-related-cover">
-          <LibraryCover :file-id="selected?.fileId || ''" :url="selected?.coverImgUrl || ''" :title="selectedTitle" :kind="kind" compact />
+          <ImagePlaceholder v-if="detailLoading" loading label="正在加载关联记录" />
+          <LibraryCover v-else :file-id="selected?.fileId || ''" :url="selected?.coverImgUrl || ''" :title="selectedTitle" :kind="kind" compact />
         </view>
         <view class="selected-related-info">
           <text class="related-title" :class="themeClass('related-title')">{{ selectedTitle }}</text>
-          <LoadingIndicator v-if="detailLoading" compact label="正在加载关联记录" />
         </view>
       </view>
-      <picker v-if="selected && !detailLoading" class="related-status-picker" mode="selector" :range="statusLabels" :value="statusIndex"
+      <view v-if="detailLoading" class="related-status-control related-skeleton" aria-hidden="true">
+        <view class="related-shape related-badge-shape" :class="themeClass('related-shape')" />
+      </view>
+      <picker v-else-if="selected" class="related-status-picker" mode="selector" :range="statusLabels" :value="statusIndex"
         :disabled="disabled" :aria-label="'修改' + label + '状态'" @change="changeStatus">
         <view class="related-status-control">
           <text class="related-status related-status-editable" :class="'related-status-' + selectedStatus">{{ statusLabel(selectedStatus) || '状态' }}</text>
@@ -173,7 +178,14 @@ onUnmounted(() => { active = false; detailSerial++; listSerial++; clearTimeout(s
         <button hover-class="none" role="button" class="related-icon-button ui-type-body" aria-label="搜索关联记录" @click="search"><AppIcon name="ant-design:search-outlined" :size="20" /></button>
       </view>
       <view class="related-scope"><text class="related-muted" :class="themeClass('related-muted')">显示全部</text><MobileSwitch :checked="all" aria-label="显示全部记录" @change="changeScope" /></view>
-      <view class="related-grid">
+      <view v-if="loading && !items.length" class="related-grid related-skeleton" role="status" aria-label="正在加载关联记录" aria-live="polite">
+        <view v-for="n in 8" :key="n" class="related-placeholder" :class="{ 'related-wide': n > 6 }" aria-hidden="true">
+          <view class="related-shape related-poster" :class="themeClass('related-shape')" />
+          <view class="related-shape related-name-shape" :class="themeClass('related-shape')" />
+          <view class="related-shape related-badge-shape" :class="themeClass('related-shape')" />
+        </view>
+      </view>
+      <view v-else class="related-grid">
         <view v-for="item in items" :key="item.id" class="related-card" role="button" tabindex="0"
           :aria-label="item.title + (statusLabel(item.status) ? '，' + statusLabel(item.status) : '')"
           :aria-pressed="relateId === item.id" @click="select(item)" @keydown.enter="select(item)" @keydown.space.prevent="select(item)">
@@ -184,8 +196,8 @@ onUnmounted(() => { active = false; detailSerial++; listSerial++; clearTimeout(s
           <text v-if="statusLabel(item.status)" class="related-status" :class="'related-status-' + item.status">{{ statusLabel(item.status) }}</text>
         </view>
       </view>
-      <LoadingIndicator v-if="loading" label="正在加载关联记录" />
-      <view v-if="error" class="related-error-row"><text class="related-error" role="alert">{{ error }}</text><button hover-class="none" role="button" class="related-icon-button ui-type-body" aria-label="重试关联列表" @click="load(failedMore)"><AppIcon name="ant-design:reload-outlined" /></button></view>
+      <LoadingIndicator v-if="loading && items.length" :announce-only="!requestingMore" label="正在加载关联记录" />
+      <view v-if="error" class="related-error-row"><text class="related-error" role="alert">{{ error }}</text><button hover-class="none" role="button" class="related-icon-button ui-type-body" aria-label="重试关联列表" @click="load(requestingMore)"><AppIcon name="ant-design:reload-outlined" /></button></view>
       <text v-else-if="!loading && !items.length" class="related-muted related-empty-text" :class="themeClass('related-muted')">{{ keyword ? '没有找到匹配的记录' : '暂无可选记录' }}</text>
     </AdaptiveModal></ModalMotion>
   </view>
@@ -197,6 +209,7 @@ onUnmounted(() => { active = false; detailSerial++; listSerial++; clearTimeout(s
 @use '../styles/typography' as *;
 @use '../styles/spacing-tokens' as *;
 @use '../styles/text-colors' as *;
+@use '../styles/skeleton';
 @include type-utilities('body');
 
 .time-related-selector { width: 100%; }
@@ -223,14 +236,24 @@ onUnmounted(() => { active = false; detailSerial++; listSerial++; clearTimeout(s
 .related-scope { flex-direction: row; align-items: center; justify-content: flex-end; gap: $space-inline; margin: $space-inline 0 $space-section; }
 .related-muted { @include type-style('label'); color: $text-secondary-light;  }
 .related-grid { flex-direction: row; flex-wrap: wrap; gap: $space-section; }
-.related-card { width: calc((100% - 2 * $space-section) / 3); min-width: 0; gap: $space-detail; }
+.related-card, .related-placeholder { width: calc((100% - 2 * $space-section) / 3); min-width: 0; gap: $space-detail; }
+.related-skeleton { @include skeleton.pulse; }
+.related-shape { @include skeleton.shape; }
+.related-shape-dark { @include skeleton.dark; }
+.related-name-shape { width: 72%; height: type-line('caption') - 2 * $space-tight; margin: $space-tight 0; }
+.related-badge-shape { width: $space-compactRowMin; height: type-line('badge'); }
+.related-wide { display: none; }
+@include skeleton.motion('.related-skeleton');
 .related-poster { @include cover-frame(3, 4); border-radius: 6px; overflow: hidden; border: 2px solid transparent; box-sizing: border-box; }
 .related-poster-selected { border-color: #5b8ff9; }
 .related-card-title { @include type-style('caption');  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .related-error-row { flex-direction: row; align-items: center; gap: $space-inline; }
 .related-error { flex: 1; @include type-style('label');  color: #df5661; }
 .related-empty-text { padding: $space-section 0; text-align: center; }
-@media (min-width: 600px) { .related-card { width: calc((100% - 3 * $space-section) / 4); } }
+@media (min-width: 600px) {
+  .related-card, .related-placeholder { width: calc((100% - 3 * $space-section) / 4); }
+  .related-wide { display: flex; }
+}
 .related-icon-button, .related-empty { @include borderless-button; }
 
 

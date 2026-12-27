@@ -50,6 +50,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       localStorage.setItem('aio-life-mobile.theme.v1', JSON.stringify({ type: 'string', data: theme }));
     }, theme);
     const recommendation = Promise.withResolvers();
+    const relatedList = Promise.withResolvers();
     const save = Promise.withResolvers();
     apiMock({
       'GET /api/auth/secondary-lock/menus': response([]),
@@ -61,7 +62,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       },
       'GET /api/timeRecord/relateTypes': response([{ label: '阅读', value: 1 }]),
       'GET /api/exerciseRecord/types': response(exerciseTypes([{ id: '9223372036854775806', dictLabel: '俯卧撑' }])),
-      'GET /api/read-record/page': response({ items: [{ id: '9223372036854775805', title: '模拟阅读', status: 'in_progress' }], total: 1 }),
+      'GET /api/read-record/page': async () => {
+        await relatedList.promise;
+        return response({ items: [{ id: '9223372036854775805', title: '模拟阅读', status: 'in_progress' }], total: 1 });
+      },
       'GET /api/read-record/9223372036854775805': response({ id: '9223372036854775805', title: '模拟阅读', status: 'in_progress' }),
       'GET /api/timeRecord/9223372036854775807': response({ id: '9223372036854775807', date: day, categoryId: '2', startMinute: 600, endMinute: 659, exerciseVersion: 'opened', exercises: [{ exerciseTypeId: '9223372036854775806', exerciseCount: 12 }] }),
       'PUT /api/timeRecord/9223372036854775807': async () => {
@@ -80,6 +84,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await page.goto(`/#/pages/time/edit?date=${day}`);
       await expect(loading).toBeVisible();
       await expect(editor.getByText('正在加载', { exact: true })).toBeVisible();
+      await expect(loading.locator('.editor-loading-track')).toHaveCSS('width', '48px');
+      await expect(loading.locator('.editor-loading-track')).toHaveCSS('height', '3px');
+      await expect(loading.locator('.editor-loading-runner')).toBeVisible();
       await expect(editor).toHaveCSS('max-width', '280px');
       await waitForMotion(page);
       await page.screenshot({ path: `${prefix}-loading.png` });
@@ -131,8 +138,15 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: `${prefix}-editor.png` });
     await press(page, editor.getByRole('button', { name: '选择分类', exact: true }));
     await press(page, category.getByRole('button', { name: '阅读', exact: true }));
-    await press(page, editor.getByRole('button', { name: '选择关联阅读', exact: true }), `${prefix}-related-pressed.png`);
     const related = page.getByRole('dialog', { name: '选择关联记录', exact: true });
+    try {
+      await press(page, editor.getByRole('button', { name: '选择关联阅读', exact: true }), `${prefix}-related-pressed.png`);
+      const pending = related.getByRole('status', { name: '正在加载关联记录', exact: true });
+      await expect(pending.locator('.related-poster:visible')).toHaveCount(width < 600 ? 6 : 8);
+      await expect(pending.locator('.loading-track, .loading-dots')).toHaveCount(0);
+      await waitForMotion(page);
+      await page.screenshot({ path: `${prefix}-related-loading.png` });
+    } finally { relatedList.resolve(); }
     await expect(related.getByRole('button', { name: '模拟阅读，在读', exact: true })).toBeVisible();
     await press(page, related.getByRole('button', { name: '搜索关联记录', exact: true }));
     await related.getByRole('button', { name: '模拟阅读，在读', exact: true }).click();

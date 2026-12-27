@@ -25,6 +25,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     // 同时检查初始占位与多张真实卡面待加载，避免只验证一张骨架。
     const initial = page.locator('.card-loading');
     await expect(initial).toHaveCount(4);
+    await expect(initial.locator('.loading-bank')).toHaveCount(4);
+    await expect(initial.locator('.loading-track, .loading-runner')).toHaveCount(0);
     const colors = await initial.evaluateAll(nodes => nodes.map(node => getComputedStyle(node).backgroundColor));
     for (let i = 1; i < colors.length; i++) expect(colors[i]).not.toBe(colors[i - 1]);
     await expect(initial.first()).toHaveCSS('border-top-style', 'solid');
@@ -35,6 +37,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(pending.getByRole('status', { name: '正在加载银行卡卡面' })).toBeVisible();
     await expect(pending.locator('.face-heading')).toHaveCount(0);
     const placeholder = pending.locator('.card-loading');
+    await expect(placeholder.locator('.loading-bank')).toBeVisible();
+    await expect(placeholder.locator('.loading-track, .loading-runner')).toHaveCount(0);
     await expect(placeholder).toHaveCSS('opacity', '1');
     await expect(placeholder).toHaveCSS('background-color', theme === 'dark' ? 'rgb(52, 65, 85)' : 'rgb(203, 214, 228)');
     await expect(placeholder).toHaveCSS('animation-name', 'none');

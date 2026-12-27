@@ -329,9 +329,7 @@ function back() {
           </view>
         </template>
         <template #refreshing>
-          <view class="refresh-progress">
-            <LoadingIndicator label="正在更新消息通知" />
-          </view>
+          <LoadingIndicator announce-only label="正在更新消息通知" />
         </template>
 
         <view v-if="ready" class="ui-page-body ui-gap-section">
@@ -509,14 +507,6 @@ function back() {
   background-color: $theme-surface-light;
 }
 .notification-panel-dark { background-color: $theme-surface-dark; }
-.refresh-progress {
-  position: absolute;
-  top: -$space-inline;
-  left: $space-modal;
-  right: $space-modal;
-  z-index: 1;
-  pointer-events: none;
-}
 .notification-row {
   display: flex;
   flex-direction: row;

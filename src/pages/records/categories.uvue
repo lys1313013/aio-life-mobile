@@ -28,6 +28,7 @@ import spacing from '../../styles/spacing.json';
 import MobileButton from '../../components/MobileButton.uvue';
 import FormField from '../../components/FormField.uvue';
 import PageState from '../../components/PageState.uvue';
+import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import LoadMore from '../../components/LoadMore.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
@@ -493,9 +494,7 @@ async function remove(item) {
     <view class="categories-page ui-page-body" :class="{ 'categories-page-dark': isDark }">
       <PageState :content-key="statusFilter" :loading="loading || (!loadedType && !error)" :has-content="!!loadedType" :error="error" :empty="!filtered.length" empty-text="暂无符合条件的分类" @retry="load()">
         <template #refreshing>
-          <view v-if="!refreshing" class="category-update-progress" role="status" aria-label="正在更新分类">
-            <view class="category-update-runner" :class="{ 'category-update-runner-dark': isDark }" />
-          </view>
+          <LoadingIndicator v-if="!refreshing" announce-only label="正在更新分类" />
         </template>
         <template #loading>
           <CategoryGroupList v-if="groupedLayout" loading-label="正在加载分类" />
@@ -615,11 +614,6 @@ async function remove(item) {
 .categories-page-dark {
   color: #eeeeef;
 }
-// 更新进度放在列表上方已有的间距内，不覆盖分类操作，也不改变内容高度。
-.category-update-progress { position: absolute; top: -$space-inline; left: 0; right: 0; height: $space-micro; overflow: hidden; pointer-events: none; }
-.category-update-runner { width: 30%; height: 100%; background-color: #7198df; border-radius: $space-micro; animation: category-update-slide 1.35s ease-in-out infinite; }
-.category-update-runner-dark { background-color: #91b4ff; }
-@keyframes category-update-slide { from { transform: translateX(-100%); } to { transform: translateX(434%); } }
 .category-rows { border-radius: 16px; overflow: hidden; background-color: $theme-surface-light; }
 .category-rows-dark { background-color: $theme-surface-dark; }
 .category-copy { flex: 1; min-width: 0; gap: $space-detail; }

@@ -123,7 +123,7 @@ async function decide(approve: boolean) {
     <MobilePage :refresh-disabled="true">
       <view class="ui-page-body ui-gap-section">
         <view class="login-panel ui-pad-card" :class="themeClass('login-panel')">
-          <LoadingIndicator v-if="busy" label="处理中" />
+          <LoadingIndicator v-if="busy" announce-only label="处理中" />
           <text v-if="result" class="login-title" :class="themeClass('login-title')" role="status">{{ result }}</text>
           <template v-else-if="info">
             <text class="login-title" :class="themeClass('login-title')">确认登录 AIO Life 网页版</text>

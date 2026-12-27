@@ -6,10 +6,11 @@ import CategoryIcon from './CategoryIcon.uvue'
 import FormField from './FormField.uvue'
 import ExerciseTypeList from './ExerciseTypeList.uvue'
 import type { ExerciseType } from '../services/exercise-types.ts'
-import LoadingIndicator from './LoadingIndicator.uvue'
+import ContentSkeleton from './ContentSkeleton.uvue'
 import MobileButton from './MobileButton.uvue'
 import { localIcon } from '../services/icons/catalog.ts'
 import { themeClass, themePalette } from '../services/theme.ts'
+import spacing from '../styles/spacing.json'
 
 const props = defineProps<{
   label: string
@@ -27,6 +28,9 @@ const props = defineProps<{
 const emit = defineEmits(['select', 'close', 'retry'])
 // 滚动区域按整像素布局，避免小屏滚到底时裁掉最后一行的选中边框。
 const pickerHeight = Math.min(540, Math.floor(uni.getWindowInfo().windowHeight * 0.65))
+// 从弹窗可用高度扣除上下内边距、标题和搜索框，再按运动选项的行高预留。
+const groupRows = Math.max(1, Math.floor((pickerHeight - 2 * (spacing.modal + spacing.controlMin + spacing.inline))
+  / (spacing.controlMin + spacing.card)))
 function hasIcon(item: { icon?: string; imageSrc?: string }) {
   return !!(item.imageSrc || (item.icon && localIcon(item.icon)))
 }
@@ -49,7 +53,17 @@ const filteredTypes = computed(() => {
       <text class="picker-title" :class="themeClass('picker-title')">{{ grouped || textOnly ? label : '分类' }}</text>
       <MobileButton glass variant="ghost" label="关闭" icon="lucide:x" @click="emit('close')" />
     </view>
-    <LoadingIndicator v-if="loading" :label="loadingLabel || '正在加载' + label" />
+    <view v-if="loading && grouped" class="picker-skeleton" role="status" :aria-label="loadingLabel || '正在加载' + label" aria-live="polite">
+      <view class="picker-shape picker-search-shape" :class="themeClass('picker-shape')" aria-hidden="true" />
+      <view v-for="row in groupRows" :key="row" class="picker-group-row" aria-hidden="true">
+        <view class="picker-group-cell"><view class="picker-shape picker-name-shape" :class="themeClass('picker-shape')" /></view>
+        <view v-for="column in 2" :key="column" class="picker-group-cell">
+          <view class="picker-shape picker-icon-shape" :class="themeClass('picker-shape')" />
+          <view class="picker-shape picker-name-shape" :class="themeClass('picker-shape')" />
+        </view>
+      </view>
+    </view>
+    <ContentSkeleton v-else-if="loading" variant="grid" :label="loadingLabel || '正在加载' + label" />
     <view v-else-if="error" class="picker-error">
       <text class="error-text" role="alert" :class="themeClass('error-text')">{{ error }}</text>
       <MobileButton :label="retryLabel || '重试'" variant="ghost" @click="emit('retry')" />
@@ -83,6 +97,7 @@ const filteredTypes = computed(() => {
 @use '../styles/category-grid';
 @use '../styles/form-control' as form-control;
 @use '../styles/theme-tokens' as *;
+@use '../styles/skeleton';
 @use '../styles/text-colors' as *;
 @include type-utilities('body');
 
@@ -99,6 +114,15 @@ const filteredTypes = computed(() => {
   min-width: 0;
 }
 .picker-title-dark { color: $theme-navigation-dark; }
+.picker-skeleton { @include skeleton.pulse; }
+.picker-shape { @include skeleton.shape; }
+.picker-shape-dark { @include skeleton.dark; }
+.picker-search-shape { height: $space-controlMin; margin-bottom: $space-inline; border-radius: $space-controlMin * .5; }
+.picker-group-row { flex-direction: row; height: $space-controlMin + $space-card; }
+.picker-group-cell { flex: 1; align-items: center; justify-content: center; gap: $space-detail; }
+.picker-icon-shape { width: type-line('label'); height: type-line('label'); border-radius: 50%; }
+.picker-name-shape { width: 46%; height: type-line('label') - $space-inline; }
+@include skeleton.motion('.picker-skeleton');
 .picker-search {
   margin-bottom: $space-inline;
   flex-direction: row;

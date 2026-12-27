@@ -6,7 +6,6 @@ import AdaptiveModal from '../../components/AdaptiveModal.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
 import LifeMenuIcon from '../../components/LifeMenuIcon.uvue'
 import AppIcon from '../../components/AppIcon.uvue'
-import LoadingIndicator from '../../components/LoadingIndicator.uvue'
 import { useQuickNavDrag } from './services/use-quick-nav-drag.ts'
 import { request } from '../../services/api.ts'
 import { loadQuickNavCandidates } from '../../services/quick-nav-candidates.ts'
@@ -164,7 +163,15 @@ function visual(item: QuickLink) {
           @touchstart="searchInput.touch"
           @focus="searchInput.focus" @blur="searchInput.blur"
           class="quick-picker-search" :class="themeClass('quick-picker-search')" aria-label="搜索快捷方式" placeholder="搜索功能" />
-        <view v-if="loading" class="quick-editor-state"><LoadingIndicator label="正在加载可添加功能" /></view>
+        <view v-if="loading" class="quick-picker-skeleton" role="status" aria-label="正在加载可添加功能" aria-live="polite">
+          <view v-for="n in 4" :key="n" class="quick-picker-group" aria-hidden="true">
+            <view class="quick-picker-group-toggle">
+              <view class="quick-placeholder quick-placeholder-icon" :class="themeClass('quick-placeholder')" />
+              <view class="quick-placeholder quick-placeholder-title" :class="themeClass('quick-placeholder')" />
+              <view class="quick-placeholder quick-placeholder-count" :class="themeClass('quick-placeholder')" />
+            </view>
+          </view>
+        </view>
         <view v-else-if="error" class="quick-editor-state"><text class="quick-editor-error" role="alert">{{ error }}</text><MobileButton label="重试加载功能" variant="ghost" @click="loadCandidates" /></view>
         <text v-else-if="!choices.length" class="quick-picker-muted">{{ candidates.length ? '暂无可添加的功能' : '暂无可用功能' }}</text>
         <view v-for="group in choiceGroups" :key="group.title" class="quick-picker-group">
@@ -192,6 +199,7 @@ function visual(item: QuickLink) {
 @use '../../styles/platform' as *;
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/typography' as *;
+@use '../../styles/skeleton';
 .quick-editor { min-width: 0; }
 .quick-editor-state { min-height: $space-controlMin; align-items: center; justify-content: center; gap: $space-inline; }
 .quick-editor-error { @include type-style('caption'); color: #c65353; }
@@ -225,6 +233,13 @@ function visual(item: QuickLink) {
 .quick-picker-search { min-height: $space-controlMin; margin-bottom: $space-inline; padding: 0 $space-card; @include form-control.surface; @include type-style('body'); color: #27272a; }
 .quick-picker-search-dark { @include form-control.dark; color: #eeeeef; }
 .quick-picker-group { margin-top: $space-inline; }
+.quick-picker-skeleton { @include skeleton.pulse; }
+.quick-placeholder { @include skeleton.shape; height: type-line('label') - $space-inline; }
+.quick-placeholder-dark { @include skeleton.dark; }
+.quick-placeholder-icon { width: $space-modal; height: $space-modal; }
+.quick-placeholder-title { width: 22%; }
+.quick-placeholder-count { margin-left: auto; width: $space-card; }
+@include skeleton.motion('.quick-picker-skeleton');
 .quick-picker-group-toggle { display: flex; flex-direction: row; align-items: center; gap: $space-inline; width: 100%; min-height: $space-controlMin; margin: 0; padding: 0; border: 0; background-color: transparent; text-align: left; }
 .quick-picker-group-toggle::after { border: 0; }
 .quick-picker-group-title { flex: 1; min-width: 0; @include type-style('label'); color: #52525b; }

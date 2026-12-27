@@ -6,7 +6,7 @@ import CategoryIcon from './CategoryIcon.uvue'
 import DictTypePicker from './DictTypePicker.uvue'
 import FormActions from './FormActions.uvue'
 import FormField from './FormField.uvue'
-import LoadingIndicator from './LoadingIndicator.uvue'
+import ContentSkeleton from './ContentSkeleton.uvue'
 import MobileButton from './MobileButton.uvue'
 import ModalMotion from './ModalMotion.uvue'
 import type { ExerciseType } from '../services/exercise-types.ts'
@@ -44,12 +44,12 @@ function selectType(id: string) {
       <button hover-class="none" role="button" class="exercise-type-control" :class="{ 'exercise-type-control-dark': isDark }"
         aria-label="选择运动类型" :aria-expanded="choosing" :aria-required="required"
         :disabled="saving || loading || retryTypes" @click="choosing = true">
-        <LoadingIndicator v-if="loading" compact label="正在加载运动类型" />
+        <view v-if="loading" class="exercise-type-pending"><ContentSkeleton variant="caption" label="正在加载运动类型" /></view>
         <template v-else>
           <CategoryIcon v-if="selected?.icon" optional :icon="selected.icon" :color="selected?.color || '#1890ff'" :size="24" />
           <text class="exercise-type-value" :class="{ 'exercise-type-text-dark': isDark }">{{ selected?.path || selected?.dictLabel || (form.exerciseTypeId ? '已选运动' : '请选择') }}</text>
-          <AppIcon name="ant-design:down-outlined" :size="12" />
         </template>
+        <AppIcon name="ant-design:down-outlined" :size="12" />
       </button>
     </FormField>
     <view class="ui-field-row">
@@ -103,6 +103,7 @@ function selectType(id: string) {
   @include borderless-button;
 }
 .exercise-type-control-dark { @include form-control.dark; @include button-background($theme-surface-dark); }
+.exercise-type-pending { flex: 1; }
 .exercise-type-value { @include type-style('body'); flex: 1; min-width: 0; color: #27272a; }
 .exercise-type-text-dark { color: #d4d4d8; }
 .form-error { @include type-style('body'); color: #e05252; margin-bottom: $space-section; }

@@ -3,7 +3,6 @@ import PagerTabs from './PagerTabs.uvue'
 import ModalMotion from "./ModalMotion.uvue";
 import CalendarPicker from './CalendarPicker.uvue';
 import { buttonLabelClasses } from '../services/button-label.ts'
-import LoadingIndicator from './LoadingIndicator.uvue';
 import spacing from '../styles/spacing.json'
 import AppIcon from './AppIcon.uvue'
 import { themeClass } from '../services/theme.ts'
@@ -686,8 +685,12 @@ function closeSelection() {
     @close="goBack"
   >
     <view class="editor-content">
-      <view v-if="loading" class="editor-loading">
-        <LoadingIndicator compact label="正在加载时迹详情" />
+      <view v-if="loading" class="editor-loading" role="status" aria-label="正在加载时迹详情" aria-live="polite">
+        <view class="editor-loading-indicator" aria-hidden="true">
+          <view class="editor-loading-track" :class="themeClass('editor-loading-track')">
+            <view class="editor-loading-runner" :class="themeClass('editor-loading-runner')" />
+          </view>
+        </view>
         <text class="loading-label" :class="themeClass('loading-label')" aria-hidden="true">正在加载</text>
       </view>
       <view v-if="!ready && errorText" class="state-card"
@@ -1474,6 +1477,16 @@ function closeSelection() {
   justify-content: center;
   gap: $space-detail;
 }
+// 时迹编辑器专用，和下方文案配套。例外范围见 docs/页面动效.md。
+.editor-loading-indicator { width: $space-controlMin + $space-detail; padding: $space-inline 0; }
+.editor-loading-track { height: $space-tight; width: 100%; border-radius: $space-tight; overflow: hidden; background-color: #e8edf5; }
+.editor-loading-runner { height: $space-tight; width: 35%; border-radius: $space-tight; background-color: #7198df; animation: editor-loading-slide 1.35s ease-in-out infinite; }
+.editor-loading-track-dark { background-color: #2a303a; }
+.editor-loading-runner-dark { background-color: #7395ce; }
+@keyframes editor-loading-slide { from { transform: translateX(-100%); } to { transform: translateX(386%); } }
+/* #ifdef WEB */
+@media (prefers-reduced-motion: reduce) { .editor-loading-runner { animation: none; transform: translateX(90%); } }
+/* #endif */
 .loading-label { @include type-style('label'); color: #71717a; }
 .loading-label-dark { color: #a1a1aa; }
 
