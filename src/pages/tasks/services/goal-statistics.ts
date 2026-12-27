@@ -1,6 +1,6 @@
 import { computed, inject, provide, reactive, ref, watch } from 'vue'
 import { request } from '../../../services/api.ts'
-import type { StatisticFieldVO, StatisticOptionVO, StatisticViewVO } from '../../../services/api-payload.ts'
+import type { StatisticFieldVO, StatisticMeasureReq, StatisticOptionVO, StatisticViewVO } from '../../../services/api-payload.ts'
 import { createRecordScope } from '../../../services/records/page-scope.ts'
 import { choices, filterError } from './goal-cycle.ts'
 import type { GoalForm } from './goal-editor.ts'
@@ -66,6 +66,16 @@ export function provideGoalStatistics(form: () => GoalForm | null) {
     return field?.dictionary ? dictionary(view, field.code!)?.options || [] : choices(field?.options)
   }
 
+  function needsExerciseItem(measure: StatisticMeasureReq) {
+    return measure.field === 'quantity' && ['sum', 'avg'].includes(measure.function)
+  }
+  function missingExerciseItem(measure: StatisticMeasureReq) {
+    if (!needsExerciseItem(measure)) return false
+    const ids = new Set(measure.filters.filter(f => f.field === 'exerciseType' && f.operator === 'eq').map(f => f.value))
+    const list = dictionary(measure.view, 'exerciseType')
+    return ids.size !== 1 || !list?.options.some(o => o.parentId && ids.has(o.id))
+  }
+
   const unavailable = computed(() => {
     if (!active.value) return false
     if (loading.value || !views.value.length) return true
@@ -73,14 +83,14 @@ export function provideGoalStatistics(form: () => GoalForm | null) {
       if (!measure?.view) return false
       const fields = views.value.find(v => v.code === measure.view)?.fields
       if (!fields?.find(f => f.code === measure.field)?.functions?.includes(measure.function)) return true
-      return measure.filters.some(filter => {
+      return missingExerciseItem(measure) || measure.filters.some(filter => {
         const field = fields.find(f => f.code === filter.field)
         if (filterError(field, filter)) return true
         return (field?.dictionary || field?.kind === 'enum') && !options(measure.view, field).some(o => o.id === filter.value)
       })
     })
   })
-  const source = { views, loading, error, unavailable, load, dictionary, loadDictionary, options, reset }
+  const source = { views, loading, error, unavailable, needsExerciseItem, missingExerciseItem, load, dictionary, loadDictionary, options, reset }
   provide(key, source)
   return source
 }

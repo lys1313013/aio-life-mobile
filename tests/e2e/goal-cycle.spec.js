@@ -26,7 +26,7 @@ async function setup(page, apiMock, rows = [], handlers = {}) {
     'GET /api/statistics/views': reply([view]),
     'GET /api/statistics/views/custom_exercise/options': req => {
       expect(new URL(req.url()).searchParams.get('field')).toBe('exerciseType');
-      return reply([{code:filterId,name:'力量 / 模拟俯卧撑'}]);
+      return reply([{code:'9007199254740993122',name:'力量'},{code:filterId,parentId:'9007199254740993122',name:'力量 / 模拟俯卧撑'}]);
     },
     'POST /api/goals/period/preview': req => reply({...req.postDataJSON(), ...result}),
     'POST /api/goals': req => {
@@ -73,8 +73,14 @@ for (const [width,theme] of [[390,'light'],[390,'dark'],[768,'light'],[768,'dark
     await button(page,'自动统计').click();
     await choose(page,'达标要求','达标天数');
     await choose(page,'数据源','模拟训练');
+    await expect(button(page,'预览本期')).toBeDisabled();
     await button(page,'添加筛选').click();
-    await choose(page,'运动类型','力量 / 模拟俯卧撑');
+    await button(page,'运动类型').click();
+    const picker = page.getByRole('dialog',{name:'选择运动类型',exact:true});
+    await expect(button(picker,'力量 / 模拟俯卧撑')).toBeVisible();
+    await expect(button(picker,'全部力量')).toHaveCount(0);
+    await button(picker,'力量 / 模拟俯卧撑').click();
+    await expect(picker).toHaveCount(0);
     const add = page.getByRole('dialog', { name:'添加筛选', exact:true });
     await button(add, '确定').click();
     await expect(add).toHaveCount(0);
@@ -142,8 +148,8 @@ test('数据源和分类加载失败后在原处重试，预览只用最新输�
   const writes=await setup(page,apiMock,[trainingRow()],{
     'GET /api/statistics/views': () => ++sources === 1 ? error('模拟视图加载失败') : reply([view]),
     'GET /api/statistics/views/custom_exercise/options': () => ++dictionaries === 1
-      ? error('模拟分类加载失败') : reply([{code:filterId,name:'力量 / 模拟俯卧撑'}]),
-    'POST /api/goals/period/preview': async req => {
+      ? error('模拟分类加载失败') : reply([{code:'9007199254740993122',name:'力量'},{code:filterId,parentId:'9007199254740993122',name:'力量 / 模拟俯卧撑'}]),
+    ['POST /api/goals/'+id+'/period/preview']: async req => {
       if (++previews === 1) { await slow; return error('过时的模拟预览失败'); }
       return reply({...req.postDataJSON(),...result});
     },
@@ -168,7 +174,7 @@ test('数据源和分类加载失败后在原处重试，预览只用最新输�
   await field(editor,'本期达标天数').fill('4');
   await button(editor,'预览本期').click();
   await expect(editor.getByRole('status')).toHaveText('2 / 4 天');
-  const finished=page.waitForResponse(r=>r.url().includes('/goals/period/preview'));
+  const finished=page.waitForResponse(r=>r.url().endsWith('/goals/'+id+'/period/preview'));
   release();
   await finished;
   await waitForMotion(page);

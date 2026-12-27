@@ -62,7 +62,7 @@ function resetVariables() {
 }
 function queryForm() {
   if (!form.value) throw Error('目标未加载');
-  return goalSourcePayload(form.value, variableValues.value);
+  return goalSourcePayload(form.value, variableValues.value, views.value);
 }
 watch(variableDefinition, ({ fields }) => {
   for (const variable of fields) variableValues.value[variable.name] ??= { source: 'fixed', value: '' };
@@ -142,7 +142,8 @@ async function previewQuery() {
   try {
     const payload = goalPayload(queryForm(), true);
     if (form.value.cycleRule) {
-      const result = await scope.wait(request<GoalVO>('/goals/period/preview', 'POST', payload));
+      const path = id.value ? '/goals/' + encodeURIComponent(id.value) + '/period/preview' : '/goals/period/preview';
+      const result = await scope.wait(request<GoalVO>(path, 'POST', payload));
       if (tag === revision) previewText.value = cycleSummary(result);
     } else {
       const result = await scope.wait(request<GoalProgressPreviewVO>('/goals/progress/preview', 'POST', payload));

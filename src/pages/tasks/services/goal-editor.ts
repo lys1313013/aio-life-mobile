@@ -1,4 +1,4 @@
-import type { GoalCycleReq, GoalVO, StatisticMeasureReq } from '../../../services/api-payload.ts'
+import type { GoalCycleReq, GoalVO, StatisticMeasureReq, StatisticViewVO } from '../../../services/api-payload.ts'
 import { goalDateRange, tagsText } from '../../../services/records/contracts.ts'
 import { cyclePayload, newCycle, newMeasure, singleViewPayload, startOfCycle } from './goal-cycle.ts'
 import type { VariableValue } from './goal-query-variables.ts'
@@ -41,8 +41,8 @@ export function goalForm(item?: GoalVO | null, pinned = false) {
 
 export type GoalForm = ReturnType<typeof goalForm>
 // 只向服务端发送当前进度来源的字段，保留在编辑器中的其他草稿不参与本次提交。
-export function goalSourcePayload(row: GoalForm, variables: Record<string, VariableValue>) {
-  if (row.cycleRule) return cyclePayload(row)
+export function goalSourcePayload(row: GoalForm, variables: Record<string, VariableValue>, views: StatisticViewVO[] = []) {
+  if (row.cycleRule) return cyclePayload(row, views)
   if (row.progressMode === 'view') return singleViewPayload(row)
   const { viewMeasure, cycleRule, progressQuery, progressVariables, progressVariableBindings, progressValuePath, ...common } = row
   if (row.progressMode === 'manual') return common

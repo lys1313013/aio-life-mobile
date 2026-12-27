@@ -35,8 +35,8 @@ export function newCycle(value?: string | number | null): GoalCycleReq {
     conditions: [{ value: value || 1 }],
   }
 }
-export function choices(rows?: { code: string | null; name: string | null }[] | null) {
-  return (rows || []).map(row => ({ id: row.code!, name: row.name! }))
+export function choices(rows?: { code: string | null; name: string | null; parentId?: string }[] | null) {
+  return (rows || []).map(row => ({ id: row.code!, name: row.name!, ...(row.parentId && { parentId: row.parentId }) }))
 }
 export function newMeasure(view?: StatisticViewVO): StatisticMeasureReq {
   const first = view?.fields?.find(f => f.functions?.length)
@@ -71,7 +71,18 @@ function withoutQuery(form) {
   return result
 }
 
-export function cyclePayload(form) {
+function measureKey(measure: StatisticMeasureReq, views: StatisticViewVO[]) {
+  const fields = views.find(view => view.code === measure.view)?.fields
+  const filters = measure.filters.map(({ field, operator, value }) => {
+    const numeric = fields?.find(item => item.code === field)?.kind === 'number'
+    // 按字段类型处理，字典 ID 和文本即使只含数字也不能转为 number。
+    const normalized = numeric && /^-?\d{1,12}(\.\d{1,2})?$/.test(value) ? String(Number(value)) : value
+    return JSON.stringify([field, operator, normalized])
+  })
+  return JSON.stringify([measure.view, measure.field, measure.function, [...new Set(filters)].sort()])
+}
+
+export function cyclePayload(form, views: StatisticViewVO[] = []) {
   const rule: GoalCycleReq = JSON.parse(JSON.stringify(form.cycleRule))
   rule.interval = Number(rule.interval)
   rule.required = Number(rule.required)
@@ -85,7 +96,7 @@ export function cyclePayload(form) {
   for (const condition of rule.conditions) {
     if (form.progressMode === 'view') {
       requireMeasure(condition.measure)
-      const key = JSON.stringify(condition.measure)
+      const key = measureKey(condition.measure!, views)
       if (measures.has(key)) throw Error('请勿重复添加同一指标')
       measures.add(key)
     }

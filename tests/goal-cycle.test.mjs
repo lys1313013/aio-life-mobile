@@ -39,6 +39,7 @@ test('多条件筛选保留字符串 ID，修改标题不重发规则，自动�
   const body=minimalRequestPayload('/goals/period/preview','POST',{...row,cycleRule:changed,owner:'other'});
   assert.deepEqual(body.cycleRule,cycleRule);
   assert.equal(body.owner,undefined);
+  assert.deepEqual(minimalRequestPayload('/goals/'+id+'/period/preview','POST',{...row,cycleRule:changed,owner:'other'}),body);
   assert.throws(()=>cyclePayload({...row,cycleRule:{...cycleRule,dates:[]}}),/有效日期/);
   assert.throws(()=>cyclePayload({...row,cycleRule:{...cycleRule,mode:'rate'},targetValue:101}),/比例/);
 });
@@ -50,6 +51,7 @@ test('未达到目标不能四舍五入到百分之百，预览不失效首页�
   assert.equal(cycleSummary({...row,progressError:'工作日历缺失'}),'工作日历缺失');
   const before=homeDataRevision('goal');
   invalidateHomeAfterWrite('/goals/period/preview','POST');
+  invalidateHomeAfterWrite('/goals/9007199254740993123/period/preview','POST');
   assert.equal(homeDataRevision('goal'),before);
   invalidateHomeAfterWrite('/exerciseRecord/1','PUT');
   assert.equal(homeDataRevision('goal'),before+1);
@@ -169,4 +171,22 @@ test('手动新建只提交手动值，不携带其他来源和预览字段，�
   for(const key of ['cycleRule','viewMeasure','progressQuery','progressVariables','progressVariableBindings','progressValuePath']) assert.equal(key in body,false);
   assert.equal(goalDates({type:6,startDate:'2026-01-01',endDate:'2026-12-31'},'2026'),'2026-01-01 ~ 12-31');
   assert.equal(cycleSummary({cycleRule:{...newCycle(10),mode:'rate'},targetValue:80,currentValue:40,achievedDays:2,eligibleDays:5}),'40% / 80% · 2/5 天');
+});
+
+test('组合要求按筛选集合判重，数值尾零等价，文本与字符串 ID 保持原值', () => {
+  const views = [{code:'custom',fields:[{code:'amount',kind:'number'},{code:'city',kind:'text'}]}];
+  const upper = {field:'amount',operator:'lte',value:'12'};
+  const condition = (field,value) => ({value:1,measure:{view:'custom',field:'amount',function:'avg',
+    filters:[upper,{field,operator:'eq',value}]}});
+  const payload = (field,a,b) => {
+    const second = condition(field,b);
+    second.measure.filters.reverse();
+    second.measure.filters.push(upper);
+    return cyclePayload({ type:2,progressMode:'view',startDate:startOfCycle(2),
+      cycleRule:{...newCycle(1),conditions:[condition(field,a),second]} },views);
+  };
+  assert.throws(() => payload('amount','2','2.00'),/重复/);
+  assert.doesNotThrow(() => payload('amount','2','3'));
+  assert.doesNotThrow(() => payload('city','2','2.00'));
+  assert.doesNotThrow(() => payload('category','9007199254740992','9007199254740993'));
 });

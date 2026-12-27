@@ -15,7 +15,7 @@ function publish(changed: string[]) {
 }
 export function invalidateHomeAfterWrite(path: string, method: string) {
   if (/^\/wardrobe\/outfits(?:\/|$)/.test(path)) return
-  if (method === 'GET' || path === '/goals/period/preview') return
+  if (method === 'GET' || /^\/goals\/(?:\d+\/)?period\/preview$/.test(path)) return
   const root = path.split('?')[0].split('/')[1]
   const keys: Record<string, string[]> = {
     timeRecord: ['time', 'exercise', 'overview.EXERCISE', 'overview.TIME_TRACKER'],

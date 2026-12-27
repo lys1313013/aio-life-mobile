@@ -6,7 +6,7 @@ export function pageDataSignature(keys: string[], applied?: Record<string, numbe
   return keys.map(key => key + ':' + ((revisions[key] || 0) - (applied?.[key] || 0))).join('|')
 }
 export function invalidatePageAfterWrite(path: string, method: string) {
-  if (method === 'GET' || path === '/goals/period/preview') return
+  if (method === 'GET' || /^\/goals\/(?:\d+\/)?period\/preview$/.test(path)) return
   if (method === 'DELETE' && path.startsWith('/wardrobe/draft-photos/')) return
   if (/^\/wardrobe\/outfits(?:\/|$)/.test(path)) {
     revisions.wardrobeOutfits = (revisions.wardrobeOutfits || 0) + 1

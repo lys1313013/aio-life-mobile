@@ -14,13 +14,14 @@ import { useGoalStatistics } from './services/goal-statistics.ts'
 
 const props = defineProps<{ measure: StatisticMeasureReq }>()
 const emit = defineEmits<{ 'update:measure': [value: StatisticMeasureReq] }>()
-const { views, dictionary, loadDictionary, options } = useGoalStatistics()
+const { views, dictionary, loadDictionary, options, needsExerciseItem, missingExerciseItem } = useGoalStatistics()
 const view = computed(() => views.value.find(v => v.code === props.measure.view))
 const fields = computed(() => view.value?.fields || [])
 const metrics = computed(() => choices(fields.value.filter(f => f.functions?.length)))
 const filters = computed(() => choices(fields.value.filter(f => f.filterable)
   .sort((a, b) => Number(a.kind === 'number') - Number(b.kind === 'number'))))
 const functions = computed(() => (field(props.measure.field)?.functions || []).map(id => ({ id, name: functionNames[id] })))
+const singleExercise = computed(() => needsExerciseItem(props.measure))
 const index = ref(-1)
 const draft = ref<StatisticFilterReq | null>(null)
 const editing = computed(() => field(draft.value?.field))
@@ -67,6 +68,11 @@ function confirm() {
     error.value = '请重新选择筛选值'
     return
   }
+  if (singleExercise.value && item.field === 'exerciseType' && item.operator === 'eq'
+    && !choicesForDraft.value.some(option => option.id === item.value && option.parentId)) {
+    error.value = '请选择具体运动项目'
+    return
+  }
   const rows = [...props.measure.filters]
   if (index.value < 0) rows.push(item)
   else rows[index.value] = item
@@ -102,6 +108,8 @@ const rows = computed(() => props.measure.filters.map(filter => {
         @update:model-value="update({ function: $event })" />
     </view>
     <text v-if="!functions.some(f => f.id === measure.function)" role="alert" class="goal-error">统计字段或方式不可用，请重新选择</text>
+    <text v-if="missingExerciseItem(measure) && !dictionary(measure.view, 'exerciseType')?.error && !dictionary(measure.view, 'exerciseType')?.pending"
+      class="goal-hint ui-section" :class="themeClass('goal-hint')">请添加运动类型筛选，选择等于某个具体项目</text>
     <view v-if="filters.length || rows.length" class="ui-section">
       <view v-for="(row, position) in rows" :key="position" class="filter-row" :class="themeClass('filter-row')">
         <button class="filter-edit" role="button" hover-class="none" :aria-label="'编辑筛选：' + row.label + ' ' + row.operator + ' ' + (row.value || '')" @click="edit(position)">
@@ -137,7 +145,7 @@ const rows = computed(() => props.measure.filters.map(filter => {
       </view>
       <CategoryField v-else-if="editing?.dictionary || editing?.kind === 'enum'" required
         :label="editing.name || '筛选值'" :disabled="!!lookup?.pending" :placeholder="lookup?.pending ? '加载中…' : '请选择'"
-        :options="choicesForDraft" v-model="draft.value" @update:model-value="error = ''" />
+        :grouped="editing.dictionary === 'exercise_type'" :leaf-only="singleExercise && draft.operator === 'eq'" :options="choicesForDraft" v-model="draft.value" @update:model-value="error = ''" />
       <FormField v-else label="筛选值" required :input-type="editing?.kind === 'number' ? 'digit' : 'text'" v-model="draft.value" @update:model-value="error = ''" />
       <template #footer>
         <text v-if="error" role="alert" class="goal-error">{{ error }}</text>
