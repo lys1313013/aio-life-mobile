@@ -25,6 +25,7 @@ async function fixture(t) {
   const env = {
     ref, computed, watch, session, itemRating: { unrated: 0 }, missingRequired: () => false,
     currentPageAccess: () => ({ expired: false }), takeRecordEditorSource: () => null,
+    usePhotoPreview: () => ({ backFromPhoto: () => false }),
     onLoad: fn => fn({}), onBackPress() {}, onUnmounted: fn => hooks.unmount.push(fn),
     onShow: fn => hooks.show.push(fn), onHide: fn => hooks.hide.push(fn),
     leaveRecordEditor: path => exits.push(path),
