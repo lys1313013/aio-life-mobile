@@ -1,26 +1,57 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import PagerTabs from '../../components/PagerTabs.uvue';
 import FormActions from '../../components/FormActions.uvue';
-import LoadingIndicator from '../../components/LoadingIndicator.uvue';
+import LoadMore from '../../components/LoadMore.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
+import PageState from '../../components/PageState.uvue';
 import { displayError } from '../../services/display-error.ts';
 import { themeClass } from '../../services/theme.ts';
+import { groups, groupStickers } from './model.ts';
 import type { DailyStatus } from './useDailyStatus.ts';
 import StatusInput from './StatusInput.uvue';
 import StatusSticker from './StatusSticker.uvue';
 
 const props = defineProps<{ state: DailyStatus }>();
 const ds = props.state;
-const activeTab = computed(() => ds.tabs.findIndex(item => item.key === ds.group));
+// 当前月有记录就能确定有历史。空月也要查询其他月份的历史，等待时直接展示内置贴纸。
+const checkingHistory = computed(() => ds.historyLoading && !ds.recent.length && !ds.cells.some(cell => cell.record));
+const tabs = computed(() => checkingHistory.value ? groups : ds.tabs);
+const group = computed(() => checkingHistory.value && ds.group === 'recent' ? 'daily' : ds.group);
+const activeTab = computed(() => tabs.value.findIndex(item => item.key === group.value));
+const stickers = computed(() => groupStickers(group.value));
+watch(checkingHistory, checking => {
+  // 手动选过分类时 ds.group 已是用户的选择。直接在日常开始编辑也要留在原位。
+  if (checking || !ds.editor || ds.group !== 'recent') return;
+  if (ds.draft.statusText || ds.draft.stickerKey || ds.saving) ds.group = 'daily';
+});
+function keepCurrentGroup() {
+  if (checkingHistory.value) ds.group = group.value;
+}
 function change(index: number) {
-  if (!ds.saving && ds.tabs[index]) ds.group = ds.tabs[index].key;
+  const tab = tabs.value[index];
+  if (!ds.saving && tab) ds.group = tab.key;
+}
+function submit() {
+  if (!ds.editor || ds.saving) return;
+  if (ds.canSave) return ds.save();
+  const text = ds.draft.statusText.trim();
+  const original = ds.editor.original;
+  if (original && text === original.statusText && ds.draft.stickerKey === original.stickerKey) {
+    ds.close();
+    return;
+  }
+  uni.showToast({ title: text ? '状态最多 100 个字' : '请输入状态或选择贴纸', icon: 'none' });
 }
 function chosen(word: string) { return ds.draft.statusText.trim() === word; }
 function loadNext() {
-  if (ds.hasMore && !ds.historyError) void ds.history();
+  if (ds.editor && ds.group === 'recent' && ds.hasMore && !ds.historyError && !ds.historyLoading) void ds.history();
 }
+// 不足以滚动的短页也可能还有下一页，三行以内主动补齐。
+watch(() => [ds.historyLoading, ds.group], () => {
+  if (ds.recent.length <= 9) loadNext();
+});
 </script>
 
 <template>
@@ -34,27 +65,37 @@ function loadNext() {
         <text class="caption sub" :class="themeClass('sub')">移除贴纸</text>
       </button>
     </view>
-    <StatusInput :state="ds" />
-    <view class="tabs">
+    <StatusInput :state="ds" @focus="keepCurrentGroup" @confirm="submit" />
+    <view class="tabs" :aria-busy="checkingHistory">
       <PagerTabs inline equal-width id-prefix="daily-stickers" label="选项"
-        :items="ds.tabs" :current="activeTab" :disabled="ds.saving" @change="change" />
+        :items="tabs" :current="activeTab" :disabled="ds.saving" @change="change" />
     </view>
-    <scroll-view v-if="ds.group === 'recent'" class="choices" :class="{ extended: ds.recent.length > 6 }" direction="vertical" :scroll-y="true" enhanced :show-scrollbar="false"
+    <scroll-view v-if="group === 'recent'" class="choices" direction="vertical" :scroll-y="true" enhanced :show-scrollbar="false"
       :lower-threshold="40" @scrolltolower="loadNext">
-      <view v-if="ds.recent.length" class="wrap options">
-        <button v-for="item in ds.recent" :key="item.statusText" class="option" role="button" hover-class="none"
-          :aria-label="item.statusText" :aria-pressed="chosen(item.statusText)" :disabled="ds.saving" @click="ds.pickOption(item)">
-          <view class="row pill center" :class="chosen(item.statusText) ? ['solid',themeClass('solid')] : ['outline',themeClass('outline')]">
-            <StatusSticker v-if="item.stickerKey" :code="item.stickerKey" :inverted="chosen(item.statusText)" :size="20" />
-            <text class="name strong" :class="chosen(item.statusText) ? ['reverse',themeClass('reverse')] : ['ink',themeClass('ink')]" :max-lines="1">{{ item.statusText }}</text>
+      <PageState :loading="ds.historyLoading" :has-content="ds.recent.length > 0" :show-refresh-indicator="!ds.hasMore"
+        :error="ds.recent.length ? '' : ds.historyError" @retry="ds.history()">
+        <template #loading>
+          <view class="wrap options history-skeleton" role="status" aria-label="正在加载历史" aria-live="polite">
+            <view v-for="n in 6" :key="n" class="option-cell row center history-option" aria-hidden="true">
+              <view class="history-shape history-sticker" :class="themeClass('history-shape')" />
+              <view class="history-shape history-name" :class="[themeClass('history-shape'), { 'history-name-long': n === 2 || n === 4 }]" />
+            </view>
           </view>
-        </button>
-      </view>
-      <LoadingIndicator v-if="ds.historyLoading" label="正在加载历史" />
-      <MobileButton v-else-if="ds.historyError || ds.hasMore" :label="ds.historyError ? '重试' : '更多'" variant="ghost" @click="ds.history()" />
+        </template>
+        <view class="wrap options">
+          <button v-for="item in ds.recent" :key="item.statusText" class="option option-cell" :class="{ 'option-dense': ds.recent.length > 6 }"
+            role="button" hover-class="none" :aria-label="item.statusText" :aria-pressed="chosen(item.statusText)" :disabled="ds.saving" @click="ds.pickOption(item)">
+            <view class="row pill center" :class="chosen(item.statusText) ? ['solid',themeClass('solid')] : ['outline',themeClass('outline')]">
+              <StatusSticker v-if="item.stickerKey" :code="item.stickerKey" :inverted="chosen(item.statusText)" :size="20" />
+              <text class="name strong" :class="chosen(item.statusText) ? ['reverse',themeClass('reverse')] : ['ink',themeClass('ink')]" :max-lines="1">{{ item.statusText }}</text>
+            </view>
+          </button>
+        </view>
+        <LoadMore :loading="ds.historyLoading && ds.hasMore" :error="ds.historyError" @load="ds.history()" />
+      </PageState>
     </scroll-view>
     <view v-else class="wrap choices">
-      <button v-for="icon in ds.stickerList" :key="icon.key" hover-class="none" class="sticker-button" role="button" :aria-label="icon.label"
+      <button v-for="icon in stickers" :key="icon.key" hover-class="none" class="sticker-button" role="button" :aria-label="icon.label"
         :aria-pressed="ds.draft.stickerKey === icon.key" :disabled="ds.saving" @click="ds.pickSticker(icon)">
         <view class="center sticker-item" :class="ds.draft.stickerKey === icon.key ? ['selected',themeClass('selected'),'fill',themeClass('fill')] : []">
           <StatusSticker :code="icon.key" :size="26" />
@@ -65,8 +106,8 @@ function loadNext() {
     <text v-if="ds.saveError" role="alert" class="caption sub" :class="themeClass('sub')">{{ displayError(ds.saveError) }}</text>
     <template #footer>
       <FormActions>
-        <MobileButton label="取消" variant="quiet" :disabled="ds.saving" @click="ds.close" />
-        <MobileButton :label="ds.deleting ? '删除记录' : '保存'" variant="contrast" :disabled="!ds.canSave" :loading="ds.saving" @click="ds.save" />
+        <MobileButton label="取消" pill variant="quiet" :disabled="ds.saving" @click="ds.close" />
+        <MobileButton prevent-repeat :label="ds.deleting ? '删除记录' : '保存'" pill variant="contrast" :danger="ds.deleting" :loading="ds.saving" @click="submit" />
       </FormActions>
     </template>
   </AdaptiveModal>
@@ -77,6 +118,7 @@ function loadNext() {
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/theme-tokens' as *;
+@use '../../styles/skeleton';
 @use './daily' as *;
 @include daily-base;
 .head { gap: $space-detail; min-height: $space-controlMin; margin-bottom: $space-inline; }
@@ -87,11 +129,20 @@ function loadNext() {
 // 标签自身提供触控留白，向内边距借出半格，可在 360px 弹窗内完整排列七个 44px 标签。
 .tabs { margin: $space-inline (-$space-inline); }
 .wrap { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; }
-.choices { height: 132px; }
-.extended { height: 156px; }
-.options { min-height: 126px; align-content: center; }
-.option { @include daily-button { width: 33.333%; padding: $space-detail; } }
-.pill { height: $space-controlMin; width: 100%; padding: 0 $space-fieldLabel; border-radius: 18px; gap: $space-detail; }
+.choices { height: $space-controlMin * 3; }
+.options { min-height: $space-controlMin * 3; align-content: center; }
+.option { @include daily-button; }
+.option-cell { box-sizing: border-box; width: 33.333%; height: $space-controlMin + 2 * $space-detail; padding: $space-detail; }
+.option-dense { height: $space-controlMin; }
+.pill { height: 100%; width: 100%; padding: 0 $space-fieldLabel; border-radius: 18px; gap: $space-detail; }
+.history-skeleton { @include skeleton.pulse; }
+.history-option { gap: $space-fieldLabel; }
+.history-shape { @include skeleton.shape; }
+.history-shape-dark { @include skeleton.dark; }
+.history-sticker { width: type-line('label'); height: type-line('label'); border-radius: 50%; }
+.history-name { width: 28%; height: type-line('label') - $space-inline; }
+.history-name-long { width: 42%; }
+@include skeleton.motion('.history-skeleton');
 .outline { border: $space-hairline solid rgba(0,0,0,.13); }
 .outline-dark { border-color: rgba(255,255,255,.17); }
 .name { @include clamp-text(1); flex-shrink: 1; }

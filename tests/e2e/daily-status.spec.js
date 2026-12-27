@@ -1,6 +1,8 @@
 const { test, expect } = require('./support/test');
 const { waitForMotion } = require('./support/motion');
 const { stableBox } = require('./support/geometry');
+const { expectAnnouncementOnly } = require('./support/loading');
+const { expectSavePill } = require('./support/save-pill');
 
 const ok = data => ({ json: { code: 0, message: null, data } });
 const root = '/api/daily-status-records';
@@ -46,15 +48,19 @@ async function setup(page, apiMock, options = {}) {
       if (options.gate) await options.gate;
       return ok(result);
     },
-    ['GET ' + root + '/options']: request => {
+    ['GET ' + root + '/options']: async request => {
       const query = new URL(request.url()).searchParams;
       const size = Number(query.get('pageSize'));
-      const offset = (Number(query.get('page')) - 1) * size;
+      const number = Number(query.get('page'));
+      if (options.readHistory) return options.readHistory(number, size);
+      if (options.historyGate) await options.historyGate;
+      const offset = (number - 1) * size;
       return ok({ items: [...history.values()].reverse().slice(offset, offset+size), total: history.size });
     },
-    ['POST ' + root]: request => {
+    ['POST ' + root]: async request => {
       const body = request.postDataJSON();
       writes.push(body);
+      if (options.saveGate) await options.saveGate;
       return ok(insert(body.statusDate, body.statusText, body.stickerKey));
     },
     ['POST ' + root + '/batch']: request => {
@@ -89,11 +95,39 @@ async function shot(page, info, name) {
   await page.screenshot({ path: info.outputPath(name + '.png'), animations: 'disabled' });
 }
 
+test('每日状态保存始终可点，空白提示，连续点击只写入一次，未修改直接关闭', async ({ page, apiMock }) => {
+  const pending = Promise.withResolvers();
+  const { writes } = await setup(page, apiMock, { empty: true, saveGate: pending.promise });
+  const editor = page.getByRole('dialog', { name: '12月27日', exact: true });
+  const save = byName(editor, '保存');
+  try {
+    await day(page, 27).click();
+    await expect(save).toBeEnabled();
+    await save.click();
+    await expect(page.locator('uni-toast')).toHaveText('请输入状态或选择贴纸');
+    await expect(editor).toBeVisible();
+    expect(writes).toHaveLength(0);
+    await byName(editor, '居家').click();
+    await expect(editor.locator('.field input')).toHaveValue('居家');
+    await save.dblclick();
+    await expect(save).toHaveAttribute('aria-busy', 'true');
+    await expect(save).toHaveCSS('opacity', '1');
+  } finally { pending.resolve(); }
+  await expect(day(page, 27)).toContainText('居家');
+  await day(page, 27).click();
+  await expect(save).toBeEnabled();
+  await expect(save).toHaveCSS('opacity', '1');
+  await save.click();
+  await expect(editor).toHaveCount(0);
+  expect(writes).toEqual([{ statusDate: '2026-12-27', statusText: '居家', stickerKey: 'home' }]);
+});
+
 test('每日状态从空白录入，图标建议、历史复用和跨年批量', async ({ page, apiMock }, info) => {
   const { writes, records } = await setup(page, apiMock, { empty: true });
   const click = name => byName(page, name).click();
   const field = page.locator('.field input');
   await day(page, 30).click();
+  await expect(field).toBeVisible();
   await expect(field).not.toBeFocused();
   await expect(page.locator('.sticker-button')).toHaveCount(12);
   await shot(page, info, 'daily');
@@ -157,7 +191,9 @@ test('每日状态只换图、统计筛选、回到日期和明确删除', async
   await expect(page.locator('.map-number.solid')).toHaveCount(5);
   await click('12月4日 周五，出差');
   await click('清空文字');
+  await page.locator('.field input').press('Enter');
   await expect(byName(page,'删除记录')).toBeVisible();
+  await expect(byName(page,'删除记录').locator('.mobile-button-pill-surface')).toHaveCSS('background-color', 'rgb(220, 53, 69)');
   expect(records.size).toBe(26);
   await click('删除记录');
   await expect(page.locator('.calendar .word')).toHaveCount(25);
@@ -165,26 +201,58 @@ test('每日状态只换图、统计筛选、回到日期和明确删除', async
   await expect(byName(page,'出差，4 天，16%')).toBeVisible();
 });
 
-for (const [width, height, dark] of [[360,780,true], [768,1024,false], [1280,860,true]]) {
-  test('每日状态加载布局和主题 ' + width, async ({ page,apiMock },info) => {
-    let ready;
-    const gate = new Promise(resolve => { ready = resolve; });
-    await setup(page,apiMock,{ width,height,dark,gate });
+for (const [width, height] of [[360,780], [768,1024], [1280,860]]) for (const dark of [false, true]) {
+  test('每日状态加载布局和主题 ' + width + (dark ? ' dark' : ' light'), async ({ page,apiMock },info) => {
+    const calendarGate = Promise.withResolvers();
+    const historyGate = Promise.withResolvers();
+    await setup(page,apiMock,{ width,height,dark,gate: calendarGate.promise,historyGate: historyGate.promise });
     const calendar = page.locator('.calendar');
-    await expect(calendar.locator('.skeleton-label').first()).toBeVisible();
-    const before = await calendar.boundingBox();
-    ready();
+    let before;
+    try {
+      await expect(calendar.locator('.skeleton-label').first()).toBeVisible();
+      before = await stableBox(calendar);
+    } finally { calendarGate.resolve(); }
     await expect(calendar.locator('.word')).toHaveCount(26);
     expect(Math.abs((await calendar.boundingBox()).height - before.height)).toBeLessThan(2);
     await shot(page,info,'calendar');
     await day(page,26).click();
+    const dialog = page.getByRole('dialog', { name: '12月26日', exact: true });
+    const pending = dialog.getByRole('status', { name: '正在加载历史', exact: true });
+    const positions = () => dialog.evaluate(panel => Array.from(panel.querySelectorAll('.options .option-cell'), node => {
+      const { x, y, width, height } = node.getBoundingClientRect();
+      return [x, y, width, height];
+    }));
+    let placeholders, footer;
+    try {
+      await expect(pending.locator('.history-sticker')).toHaveCount(6);
+      await expect(pending.locator('.history-name')).toHaveCount(6);
+      await expect(pending.locator('.pill, .outline')).toHaveCount(0);
+      expect(await pending.evaluate(region => Array.from(region.querySelectorAll('.option-cell')).every(cell => {
+        const style = getComputedStyle(cell);
+        return style.borderWidth === '0px' && style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.boxShadow === 'none';
+      }))).toBe(true);
+      await expect(pending.getByRole('button')).toHaveCount(0);
+      await expect(dialog.locator('.loading-track, .loading-dots')).toHaveCount(0);
+      await waitForMotion(page);
+      footer = await stableBox(byName(dialog, '保存'));
+      placeholders = await positions();
+      expect(new Set(placeholders.map(row => row[0])).size).toBe(3);
+      expect(new Set(placeholders.map(row => row[1])).size).toBe(2);
+      await shot(page, info, 'history-loading');
+    } finally { historyGate.resolve(); }
     await expect(page.locator('.option')).toHaveCount(6);
+    await expect(pending).toHaveCount(0);
+    await expect(dialog.locator('.option .outline')).toHaveCount(5);
+    await expect(dialog.locator('.option .solid')).toHaveCount(1);
+    expect(await stableBox(byName(dialog, '保存'))).toEqual(footer);
+    expect(await positions()).toEqual(placeholders);
     await shot(page,info,'editor');
     const tabs = await stableBox(page.locator('.tabs .category-tabs'));
     const last = await stableBox(byName(page,'休闲'));
     expect(last.x + last.width).toBeLessThanOrEqual(tabs.x + tabs.width + 1);
     await byName(page,'休闲').click();
     await expect(page.locator('.sticker-button')).toHaveCount(12);
+    await expect(dialog.locator('.field input')).toHaveValue('出差');
     await byName(page,'取消').click();
     await byName(page,'统计').click();
     await expect(page.locator('.count')).toHaveText('26');
@@ -192,6 +260,196 @@ for (const [width, height, dark] of [[360,780,true], [768,1024,false], [1280,860
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
+
+for (const [width, height] of [[440,844], [768,1024], [1280,860]]) for (const dark of [false, true]) {
+  test(`首次使用直接展示日常贴纸，空历史返回时保持原位 ${width} ${dark ? 'dark' : 'light'}`, async ({ page, apiMock }, info) => {
+    const history = Promise.withResolvers();
+    await setup(page, apiMock, { empty: true, width, height, dark, historyGate: history.promise });
+    const editor = page.getByRole('dialog', { name: '12月27日', exact: true });
+    const tabs = editor.locator('.tabs');
+    const positions = () => editor.evaluate(panel => {
+      const boxes = selector => Array.from(panel.querySelectorAll(selector), node => {
+        const { x, y, width, height } = node.getBoundingClientRect();
+        return [x, y, width, height];
+      });
+      return { tabs: boxes('.tabs [role="button"]'), stickers: boxes('.sticker-button'), footer: boxes('.form-actions') };
+    });
+    let before;
+    try {
+      await day(page, 27).click();
+      await expect(tabs).toHaveAttribute('aria-busy', 'true');
+      await expect(byName(tabs, '最近')).toHaveCount(0);
+      await expect(byName(tabs, '日常')).toHaveAttribute('aria-pressed', 'true');
+      await expect(editor.locator('.history-skeleton, .loading-dots')).toHaveCount(0);
+      await expect(editor.locator('.sticker-button')).toHaveCount(12);
+      await expect(byName(editor, '居家')).toBeEnabled();
+      await waitForMotion(page);
+      await stableBox(byName(editor, '保存'));
+      before = await positions();
+      expect(before.tabs).toHaveLength(6);
+      expect(new Set(before.stickers.map(row => row[0])).size).toBe(6);
+      expect(new Set(before.stickers.map(row => row[1])).size).toBe(2);
+      await editor.screenshot({ path: info.outputPath('daily-pending.png') });
+    } finally { history.resolve(); }
+    await expect(tabs).toHaveAttribute('aria-busy', 'false');
+    await expect(byName(tabs, '最近')).toHaveCount(0);
+    await expect(byName(tabs, '日常')).toHaveAttribute('aria-pressed', 'true');
+    await waitForMotion(page);
+    expect(await positions()).toEqual(before);
+    const save = byName(editor, '保存');
+    await expect(save).toBeEnabled();
+    await expect(save).toHaveCSS('opacity', '1');
+    await expectSavePill(save, dark);
+    await editor.screenshot({ path: info.outputPath('daily-ready.png') });
+  });
+}
+
+test('空月历重试历史时直接使用日常贴纸，空响应不清除选择', async ({ page, apiMock }) => {
+  const retry = Promise.withResolvers();
+  const pages = [];
+  await setup(page, apiMock, { empty: true, readHistory: async number => {
+    pages.push(number);
+    if (pages.length === 1) return { json: { code: 1, message: '模拟历史暂不可用', data: null } };
+    await retry.promise;
+    return ok({ items: [], total: 0 });
+  } });
+  const editor = page.getByRole('dialog');
+  try {
+    await day(page, 27).click();
+    await expect(editor.getByRole('alert')).toContainText('模拟历史暂不可用');
+    await byName(editor, '重试').click();
+    await expect(editor.locator('.tabs')).toHaveAttribute('aria-busy', 'true');
+    await expect(byName(editor, '最近')).toHaveCount(0);
+    await expect(editor.locator('.history-skeleton')).toHaveCount(0);
+    await byName(editor, '休息').click();
+  } finally { retry.resolve(); }
+  await expect(editor.locator('.tabs')).toHaveAttribute('aria-busy', 'false');
+  await expect(byName(editor, '休息')).toHaveAttribute('aria-pressed', 'true');
+  await expect(byName(editor, '保存')).toBeEnabled();
+  expect(pages).toEqual([1, 1]);
+});
+
+for (const action of ['未操作', '聚焦输入框', '输入文字', '点选贴纸', '切换分类']) {
+  test(`空月历也查询其他月份的历史，迟到响应尊重当前选择 ${action}`, async ({ page, apiMock }) => {
+    const history = Promise.withResolvers();
+    await setup(page, apiMock, { empty: true, readHistory: async () => {
+      await history.promise;
+      return ok({ items: [{ statusText: '上月出差', stickerKey: 'flight' }], total: 1 });
+    } });
+    const editor = page.getByRole('dialog');
+    const field = editor.locator('.field input');
+    try {
+      await day(page, 27).click();
+      await expect(byName(editor, '居家')).toBeVisible();
+      if (action === '聚焦输入框') {
+        await field.click();
+        await expect(field).toBeFocused();
+      }
+      if (action === '输入文字') await field.fill('模拟草稿');
+      if (action === '点选贴纸') await byName(editor, '居家').click();
+      if (action === '切换分类') await byName(editor, '工作').click();
+    } finally { history.resolve(); }
+    const recent = byName(editor, '最近');
+    await expect(recent).toBeVisible();
+    const selected = action === '未操作' ? '最近' : action === '切换分类' ? '工作' : '日常';
+    await expect(byName(editor, selected)).toHaveAttribute('aria-pressed', 'true');
+    if (action === '聚焦输入框') await expect(field).toBeFocused();
+    if (action === '输入文字') await expect(field).toHaveValue('模拟草稿');
+    if (action === '点选贴纸') await expect(byName(editor, '居家')).toHaveAttribute('aria-pressed', 'true');
+    if (action === '切换分类') await expect(byName(editor, '远程')).toBeVisible();
+    if (action !== '未操作') await recent.click();
+    await byName(editor, '上月出差').click();
+    await expect(field).toHaveValue('上月出差');
+  });
+}
+
+test('历史首载失败时保留草稿，重试显示骨架，再次打开时保留可选内容', async ({ page, apiMock }, info) => {
+  const first = Promise.withResolvers(), retry = Promise.withResolvers(), refresh = Promise.withResolvers();
+  const requests = [];
+  const items = [{ statusText: '在家办公', stickerKey: 'remote' }];
+  await setup(page, apiMock, { width: 440, readHistory: async number => {
+    requests.push(number);
+    if (requests.length === 1) {
+      await first.promise;
+      return { json: { code: 1, message: '模拟历史暂不可用', data: null } };
+    }
+    await (requests.length === 2 ? retry.promise : refresh.promise);
+    return ok({ items, total: 1 });
+  } });
+  const editor = page.getByRole('dialog');
+  const pending = editor.getByRole('status', { name: '正在加载历史', exact: true });
+  const field = editor.locator('.field input');
+  try {
+    await day(page, 27).click();
+    await expect(pending).toBeVisible();
+    await waitForMotion(page);
+    await shot(page, info, 'recent-options');
+    const footer = await stableBox(byName(editor, '保存'));
+    await field.fill('模拟草稿');
+    first.resolve();
+    await expect(editor.getByRole('alert')).toContainText('模拟历史暂不可用');
+    await byName(editor, '重试').click();
+    await expect(pending.locator('.history-option')).toHaveCount(6);
+    await expect(pending.locator('.outline')).toHaveCount(0);
+    await expect(field).toHaveValue('模拟草稿');
+    expect(await stableBox(byName(editor, '保存'))).toEqual(footer);
+    retry.resolve();
+    await expect(byName(editor, '在家办公')).toBeVisible();
+    expect(await stableBox(byName(editor, '保存'))).toEqual(footer);
+    await byName(editor, '取消').click();
+    await expect(editor).toHaveCount(0);
+    await day(page, 28).click();
+    await expectAnnouncementOnly(editor.getByRole('status', { name: '正在更新内容', exact: true }));
+    await expect(pending).toHaveCount(0);
+    await byName(editor, '在家办公').click();
+    await expect(field).toHaveValue('在家办公');
+    refresh.resolve();
+    await expect(editor.locator('.page-state')).toHaveAttribute('aria-busy', 'false');
+    await expect(field).toHaveValue('在家办公');
+    expect(requests).toEqual([1, 1, 1]);
+  } finally { first.resolve(); retry.resolve(); refresh.resolve(); }
+});
+
+test('历史短页补齐后滚动续载，保留选项，失败只重试原页', async ({ page, apiMock }) => {
+  const requests = [];
+  const next = Promise.withResolvers();
+  const items = Array.from({ length: 35 }, (_, i) => ({ statusText: '模拟状态' + (i + 1), stickerKey: null }));
+  await setup(page, apiMock, { readHistory: async (number, size) => {
+    requests.push([number, size]);
+    if (number === 1) return ok({ items: items.slice(0, 4), total: null });
+    if (number === 2) return ok({ items: items.slice(4, 34), total: null });
+    if (requests.length === 3) {
+      await next.promise;
+      return { json: { code: 1, message: '模拟续载失败', data: null } };
+    }
+    return ok({ items: items.slice(34), total: items.length });
+  } });
+  const editor = page.getByRole('dialog');
+  const scroll = editor.locator('.choices');
+  const options = editor.locator('.option');
+  const bottom = async () => { await scroll.hover(); await page.mouse.wheel(0, 1600); };
+  try {
+    await day(page, 27).click();
+    await expect(options).toHaveCount(34);
+    await expect(byName(editor, '更多')).toHaveCount(0);
+    await waitForMotion(page);
+    await bottom();
+    const loading = scroll.getByRole('status', { name: '正在加载更多', exact: true });
+    await expect(loading.locator('.refresh-dot')).toHaveCount(3);
+    await bottom();
+    await expect(loading).toBeInViewport();
+    await expect(options).toHaveCount(34);
+    await expect(scroll.locator('.history-skeleton, .loading-track')).toHaveCount(0);
+  } finally { next.resolve(); }
+  await expect(editor.getByRole('alert')).toContainText('模拟续载失败');
+  await byName(editor, '重试加载').click();
+  await expect(options).toHaveCount(35);
+  await bottom();
+  await expect(byName(editor, '模拟状态35')).toBeInViewport();
+  await byName(editor, '模拟状态35').click();
+  await expect(editor.locator('.field input')).toHaveValue('模拟状态35');
+  expect(requests).toEqual([[1,30], [2,30], [3,30], [3,30]]);
+});
 
 test.describe('每日状态手势', () => {
   test.use({ hasTouch: true, timezoneId: 'Asia/Shanghai' });
