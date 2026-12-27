@@ -172,7 +172,7 @@ async function save() {
   saving.value = true
   formError.value = ''
   try {
-    const saved = await scope.wait(saveExpense(draft.value, source?.record?.item ?? null))
+    const saved = await scope.waitWrite(saveExpense(draft.value, source?.record?.item ?? null))
     if (id.value) source?.saved(saved)
     if (!id.value && continuous.value) {
       draft.value = { ...draft.value, tags: [], transactionAmount: '', bookkeepingAmount: '', refundAmount: '' }

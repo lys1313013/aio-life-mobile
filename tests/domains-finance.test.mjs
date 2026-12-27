@@ -40,6 +40,23 @@ test('支出更新省略未编辑的导入信息，非法金额拒绝提交', as
   assert.deepEqual(finance.deleteExpenses(['9'])[2], { idList: ['9'] })
 })
 
+test('收支录入拒绝超精度，纠正后按分联动，保留手工负支出', async () => {
+  const { updateExpenseAmount } = await import(entryUrl)
+  const row = { expenseTypeId: '1', payTypeId: '2', expenseTime: '2026-10-01 12:00:00' }
+  const income = { incomeTypeId: '1', incomeDate: '2026-10-01' }
+  updateExpenseAmount(row, 'transactionAmount', '1.005')
+  assert.equal(row.bookkeepingAmount, '')
+  assert.throws(() => finance.ledgerPayload('expense', row), /交易金额.*两位小数/)
+  updateExpenseAmount(row, 'transactionAmount', '1.01')
+  assert.equal(finance.ledgerPayload('expense', row).bookkeepingAmount, 1.01)
+  for (const value of ['1.005', '1.230', '100000000', '1e-3']) {
+    assert.throws(() => finance.ledgerPayload('expense', { ...row, bookkeepingAmount: value }), /两位小数/)
+    assert.throws(() => finance.ledgerPayload('income', { ...income, grossAmount: value }), /两位小数/)
+  }
+  assert.equal(finance.ledgerPayload('income', { ...income, grossAmount: '99999999.99' }).grossAmount, 99999999.99)
+  assert.equal(finance.ledgerPayload('expense', { ...row, bookkeepingAmount: '-0.01' }).bookkeepingAmount, -0.01)
+})
+
 test('支出更多保留单号和账号的前导零，修改只写差异，清空传 null', async () => {
   const { saveExpense } = await import(entryUrl)
   const base = { bookkeepingAmount: 15, expenseTypeId: '1', payTypeId: '2', expenseTime: '2026-10-01 12:00:00' }
@@ -78,6 +95,20 @@ test('退款按分联动，保留手工金额且清空提交 null', async () => 
   }
   const batch = await finance.importExpenses([{ transactionAmount: 99, bookkeepingAmount: 26.4, successfulRefund: 72.6 }])
   assert.equal(batch[2][0].refundAmount, 72.6)
+})
+
+test('账单导入请求白名单保留折叠和独立退款批次，过滤预览字段', async () => {
+  const { minimalRequestPayload } = await import(payloadUrl)
+  const [path, method, data] = await finance.importExpenses([
+    { transactionId: '123', successfulRefund: 3, alipayRefundIds: ['123_A', '123_B'] },
+    { transactionId: '456_C', successfulRefund: 0, alipayRefundIds: ['456_C'] },
+    { transactionId: '789', successfulRefund: 0 },
+  ])
+  assert.deepEqual(minimalRequestPayload(path, method, data), [
+    { transactionId: '123', refundAmount: 3, alipayRefundIds: ['123_A', '123_B'] },
+    { transactionId: '456_C', refundAmount: 0, alipayRefundIds: ['456_C'] },
+    { transactionId: '789', refundAmount: 0 },
+  ])
 })
 
 test('支出标签保留大 ID，集合未变省略，清空传空数组，筛选用重复参数', async () => {

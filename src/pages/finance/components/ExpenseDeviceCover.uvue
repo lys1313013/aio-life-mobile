@@ -25,7 +25,7 @@ const { source, loading, failed, imageLoad, imageError } = useImageSource(() => 
         :aria-label="name + '图片'" @load="imageLoad" @error="imageError" />
       <ImagePlaceholder v-if="pending || loading" loading label="正在加载设备图片" />
       <template v-else-if="!source || failed">
-        <view class="device-tint" :class="themeClass('device-tint')" :style="{ backgroundColor: visual.color || themePalette().secondaryTextColor }" />
+        <view class="device-tint" :class="themeClass('device-tint')" :style="{ backgroundColor: visual.color }" />
         <AppIcon :name="visual.icon" :color="visual.color" :size="22" />
       </template>
     </view>

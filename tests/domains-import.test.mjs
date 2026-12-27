@@ -416,4 +416,55 @@ test('手机账单退款按原交易号匹配首笔有效支出，保留重复�
   ].join('\n')
   const { transactions } = parser.parseMobileCSV(csv, ctx)
   assert.deepEqual(transactions.map(row => [row.bookkeepingAmount, row.successfulRefund]), [[7.5, 4.5], [20, 0]])
+  assert.deepEqual(transactions[0].alipayRefundIds, ['123_A', '123_B'])
+  assert.equal(Object.hasOwn(transactions[1], 'alipayRefundIds'), false)
+})
+
+const refundId = 'fixture-1_009223372036854775807'
+const refundLine = '2026-12-01 07:00:00,餐饮,模拟早餐店,fixture,退款,收入,3,余额,退款成功,' + refundId + '\t,fixture-2,'
+
+test('手机账单折叠退款与跨月独立负支出保留同一个完整退款单号', () => {
+  const [header] = csv.split('\r\n')
+  const [folded] = parser.parseMobileCSV(csv + refundLine, ctx).transactions
+  const [standalone] = parser.parseMobileCSV(header + '\n' + refundLine, ctx).transactions
+  assert.equal(folded.bookkeepingAmount, 6.5)
+  assert.equal(folded.successfulRefund, 3)
+  assert.deepEqual(folded.alipayRefundIds, [refundId])
+  assert.equal(standalone.bookkeepingAmount, -3)
+  assert.equal(standalone.successfulRefund, 0)
+  assert.equal(standalone.transactionId, refundId)
+  assert.deepEqual(standalone.alipayRefundIds, [refundId])
+  const [zero] = parser.parseMobileCSV(csv + refundLine.replace('3,余额', '0,余额'), ctx).transactions
+  assert.equal(Object.hasOwn(zero, 'alipayRefundIds'), false)
+})
+
+test('手机账单拒绝缺少批次、重复退款、退款单号与原交易号冲突', () => {
+  for (const id of ['', '_A', '123', '123_', '123__A', '123_a b', '123_' + 'A'.repeat(97)]) {
+    assert.throws(() => parser.parseMobileCSV(csv + refundLine.replace(refundId, id), ctx), /第 3 行退款/)
+  }
+  const duplicate = refundLine + '\n' + refundLine.replace('3,余额', '2,余额').replace('\t', '')
+  for (const source of [csv, csv.replace('交易成功', '交易关闭'), csv.split('\n')[0] + '\n']) {
+    assert.throws(() => parser.parseMobileCSV(source + duplicate, ctx), /退款单号重复/)
+  }
+  assert.throws(() => parser.parseMobileCSV(csv.replace('fixture-1', refundId) + refundLine, ctx), /退款单号与交易号冲突/)
+})
+
+test('退款批次冲突时保留预览、编辑内容及批次，允许重试', async t => {
+  let fail = true
+  const f = await fixture(t, () => { if (fail) throw new Error('退款单号已存在') })
+  const reading = f.choose()
+  f.select()
+  await reading
+  f.rows.value = parser.parseMobileCSV(csv + refundLine, {
+    ...ctx, dictOptions: [{ id: '81', label: '餐饮' }],
+  }).transactions
+  f.rows.value[0].remark = '模拟修改'
+  await f.submit()
+  assert.equal(f.importError.value, '退款单号已存在')
+  assert.equal(f.rows.value[0].remark, '模拟修改')
+  assert.deepEqual(f.rows.value[0].alipayRefundIds, [refundId])
+  fail = false
+  await f.submit()
+  assert.deepEqual(f.writes[1][0].alipayRefundIds, [refundId])
+  assert.equal(f.rows.value.length, 0)
 })

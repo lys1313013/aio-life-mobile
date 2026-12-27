@@ -1,12 +1,16 @@
 import { missingRequired } from '../../../services/form-required.ts';
 import { request } from '../../../services/api.ts'
 export function ledgerId(row: Record<string, any>): string { return typeof row.id === 'string' ? row.id : '' }
+const amountPattern = /^-?(?:\d{1,8}(?:\.\d{0,2})?|\.\d{1,2})$/
+function validRefund(value: string) {
+  return !value || (!value.startsWith('-') && amountPattern.test(value))
+}
 function netAmount(draft: Record<string, any>) {
   const gross = String(draft.transactionAmount ?? '').trim()
-  if (!gross) return ''
+  const refund = String(draft.refundAmount ?? '').trim()
+  if (!amountPattern.test(gross) || !validRefund(refund)) return ''
   const cents = Math.round(Number(gross) * 100)
-  const returned = Math.round(Number(draft.refundAmount ?? 0) * 100)
-  if (!Number.isFinite(cents) || !Number.isFinite(returned)) return ''
+  const returned = Math.round(Number(refund) * 100)
   return String((cents - returned) / 100)
 }
 
@@ -21,11 +25,18 @@ export function updateExpenseAmount(draft: Record<string, any>, key: 'transactio
 
 export function ledgerPayload(kind: string, draft: Record<string, any>) {
   const amountKey = kind === 'income' ? 'grossAmount' : 'bookkeepingAmount'
+  const transaction = String(draft.transactionAmount ?? '').trim()
+  const refund = String(draft.refundAmount ?? '').trim()
+  if (kind === 'expense') {
+    if (transaction && !amountPattern.test(transaction)) throw new Error('交易金额最多8位整数、两位小数')
+    if (!validRefund(refund)) throw new Error('请输入非负退款金额，最多8位整数、两位小数')
+  }
+  const amount = String(draft[amountKey] ?? '').trim()
+  if (!amountPattern.test(amount)) throw new Error('请输入有效金额，最多8位整数、两位小数')
   const data: Record<string, any> = {
-    [amountKey]: Number(draft[amountKey]),
+    [amountKey]: Number(amount),
     remark: draft.remark === '' ? null : draft.remark,
   }
-  if (!Number.isFinite(data[amountKey]) || missingRequired(kind, draft, amountKey)) throw new Error('请输入有效金额')
   if (kind === 'income') {
     if (missingRequired(kind, draft, 'incomeTypeId')) throw new Error('请选择收入类型')
     if (missingRequired(kind, draft, 'incomeDate')) throw new Error('请选择收入日期')
@@ -41,13 +52,9 @@ export function ledgerPayload(kind: string, draft: Record<string, any>) {
       data.newDevice = draft.newDevice
     }
     if (draft.transactionAmount !== undefined) {
-      const amount = draft.transactionAmount
-      data.transactionAmount = amount == null || String(amount).trim() === '' ? null : Number(amount)
-      if (data.transactionAmount != null && !Number.isFinite(data.transactionAmount)) throw new Error('请输入交易金额')
+      data.transactionAmount = transaction ? Number(transaction) : null
     }
     if (draft.refundAmount !== undefined) {
-      const refund = String(draft.refundAmount ?? '').trim()
-      if (refund && !/^(?:\d{1,8}(?:\.\d{0,2})?|\.\d{1,2})$/.test(refund)) throw new Error('请输入非负退款金额，最多两位小数')
       if (Number(refund) > 0 && !(data.transactionAmount >= Number(refund))) throw new Error('请填写交易金额，退款金额不能超过交易金额')
       data.refundAmount = refund ? Number(refund) : null
     }

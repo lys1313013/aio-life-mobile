@@ -11,6 +11,8 @@ import * as XLSX from 'xlsx';
 
 export interface Transaction {
   transactionId: string;
+  /** 本笔实际扣减的支付宝手机账单退款单号，供跨账单去重。 */
+  alipayRefundIds?: string[];
   merchantOrderNo: string;
   createdTime: string;
   expenseTime: string;
@@ -173,38 +175,42 @@ function applyRefundRemark(t: Transaction): void {
  */
 function applyMobileRefunds(
   transactions: Transaction[],
-  refundRows: Transaction[],
-  allRowsByOriginalId: Map<string, Transaction>,
+  refundRows: { refund: Transaction; line: number }[],
+  originals: Map<string, Transaction | null>,
 ): void {
-  // 与原先 find 一致，重复交易号只匹配首笔有效支出。
-  const expenses = new Map<string, Transaction>();
-  if (refundRows.length) {
-    for (const item of transactions) {
-      if (!expenses.has(item.transactionId)) expenses.set(item.transactionId, item);
+  const seen = new Map<string, number>();
+  for (const { refund, line } of refundRows) {
+    const id = refund.transactionId;
+    const previous = seen.get(id);
+    if (previous !== undefined) {
+      throw new Error(`第 ${line} 行退款单号重复，首次出现于第 ${previous} 行`);
     }
-  }
-  for (const refund of refundRows) {
-    const originalId = (refund.transactionId.split('_')[0] || '').trim();
+    if (originals.has(id)) throw new Error(`第 ${line} 行退款单号与交易号冲突`);
+    if (!id || id.startsWith('_')) throw new Error(`第 ${line} 行退款缺少原交易号`);
+    if (id.length > 100 || !/^[^_\s]+_[^_\s]\S*$/.test(id)) {
+      throw new Error(`第 ${line} 行退款单号格式有误，请检查退款批次`);
+    }
+    seen.set(id, line);
+    const originalId = id.split('_')[0];
     const refundAmt = round2(refund.bookkeepingAmount);
-    if (!originalId || refundAmt <= 0) continue;
+    if (refundAmt <= 0) continue;
 
-    const target = expenses.get(originalId);
+    const target = originals.get(originalId);
+    // 原交易在本账单中但已被过滤（如交易关闭），不重复计入退款。
+    if (target === null) continue;
     if (target) {
       // 部分退款：原交易仍计入支出，扣减退款金额
+      (target.alipayRefundIds ??= []).push(id);
       target.successfulRefund = round2(target.successfulRefund + refundAmt);
       const gross = target.transactionAmount ?? target.bookkeepingAmount;
       target.bookkeepingAmount = round2(Math.max(0, gross - target.successfulRefund));
       continue;
     }
 
-    if (allRowsByOriginalId.has(originalId)) {
-      // 原交易在本账单中但已被过滤（全额退款→交易关闭），无需处理
-      continue;
-    }
-
     // 跨月退款：原交易不在本账单内，生成负数支出行
     transactions.push({
       ...refund,
+      alipayRefundIds: [id],
       flow: '支出',
       type: refund.type || '退款',
       transactionType: refund.transactionType || '退款',
@@ -340,8 +346,8 @@ export function parseMobileCSV(
 ): ParseResult {
   const lines = csvText.split('\n');
   const transactions: Transaction[] = [];
-  const refundRows: Transaction[] = [];
-  const allRowsByOriginalId = new Map<string, Transaction>();
+  const refundRows: { refund: Transaction; line: number }[] = [];
+  const originals = new Map<string, Transaction | null>();
   const validTimes: Date[] = [];
 
   const alipayTypeId = findPayTypeId(ctx.payTypeOptions, '1', '支付宝');
@@ -433,25 +439,20 @@ export function parseMobileCSV(
         payTypeId: alipayTypeId, // 支付宝支付类型
       };
 
-      // 所有行都登记到原始交易索引，供退款行匹配
-      // （包括会被过滤掉的"交易关闭"行——全额退款的原交易）
-      if (transaction.transactionId) {
-        allRowsByOriginalId.set(transaction.transactionId, transaction);
-      }
-
       if (refund) {
-        refundRows.push(transaction);
+        refundRows.push({ refund: transaction, line: i + 1 });
         continue;
       }
 
-      // 只保留"支出"且交易成功的数据，排除"交易关闭"等无效记录
-      if (isExpenseRow(transaction.flow, transaction.transactionStatus)) {
-        transactions.push(transaction);
-      }
+      // 预览保留重复行供用户处理，退款仍匹配首笔有效支出。null 表示仅有已过滤的原交易。
+      const id = transaction.transactionId;
+      const expense = isExpenseRow(transaction.flow, transaction.transactionStatus);
+      if (id && !originals.get(id)) originals.set(id, expense ? transaction : null);
+      if (expense) transactions.push(transaction);
     }
   }
 
-  applyMobileRefunds(transactions, refundRows, allRowsByOriginalId);
+  applyMobileRefunds(transactions, refundRows, originals);
 
   return { transactions, ...computeDateRange(validTimes) };
 }

@@ -115,7 +115,13 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) for
     await expect(editor.getByRole('spinbutton', { name: kind === 'expense' ? '记账金额' : '金额', exact: true })).toHaveValue(String(kind === 'expense' ? state.rows[kind].bookkeepingAmount : state.rows[kind].grossAmount));
     const folder = path.resolve('artifacts/home-finance-edit'); fs.mkdirSync(folder, { recursive: true });
     await page.screenshot({ path: path.join(folder, kind + '-' + width + '-' + theme + '.png') });
-    await editor.getByRole('spinbutton', { name: kind === 'expense' ? '记账金额' : '金额', exact: true }).fill('100');
+    const amount = editor.getByRole('spinbutton', { name: kind === 'expense' ? '记账金额' : '金额', exact: true });
+    await amount.fill('1.005');
+    await editor.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(editor).toContainText('两位小数');
+    await expect(amount).toHaveValue('1.005');
+    expect(state.writes).toHaveLength(0);
+    await amount.fill('100');
     await editor.getByRole('textbox', { name: '备注', exact: true }).fill('修改后的模拟备注');
     await editor.getByRole('button', { name: '保存', exact: true }).click();
     await expect(editor).toHaveCount(0);

@@ -15,6 +15,7 @@ import FormSkeleton from '../../../components/FormSkeleton.uvue';
 import LoadingIndicator from '../../../components/LoadingIndicator.uvue';
 import LoadMore from '../../../components/LoadMore.uvue';
 import ExpenseDeviceCover from './ExpenseDeviceCover.uvue';
+import { defaultDeviceIconColor } from '../../../services/icons/category-colors.ts';
 import type { DeviceVO, ExpenseDeviceContextVO, UserDictDataVO } from '../../../services/api-payload.ts';
 import { isDark, themeClass, themePalette } from '../../../services/theme.ts';
 import spacing from '../../../styles/spacing.json';
@@ -40,7 +41,8 @@ const selectedDevice = ref<any>(null);
 const selectedId = computed(() => selectedDevice.value?.id || '');
 const ready = ref(false), saving = ref(false), saveError = ref('');
 const choices = ref<any[]>([]), choicesBusy = ref(false), choicesError = ref(''), hasMoreChoices = ref(false);
-const categories = computed(() => Object.fromEntries((props.types || []).map(type => [type.id, type])));
+const typeOptions = computed(() => (props.types || []).map(type => ({ ...type, color: type.color || defaultDeviceIconColor })));
+const categories = computed(() => Object.fromEntries(typeOptions.value.map(type => [type.id, type])));
 const deviceRows = computed(() => {
   let items = choices.value;
   // 已关联设备可能不在第一页。只在未筛选时置顶，且不参与接口分页计数。
@@ -230,7 +232,7 @@ async function unbind() {
         <template v-else>
           <view class="ui-field-row">
             <FormField compact stretch label="设备名称" display-label="名称" required v-model="draft.name" :disabled="saving" />
-            <CategoryField compact stretch label="设备类型" display-label="类型" empty-label="未分类" :options="types || []" v-model="draft.type" :disabled="saving" />
+            <CategoryField compact stretch label="设备类型" display-label="类型" empty-label="未分类" :options="typeOptions" v-model="draft.type" :disabled="saving" />
           </view>
           <view class="ui-field-row">
             <FormField compact stretch label="购买价格" display-label="购入价" input-type="digit" v-model="draft.purchasePrice" :disabled="saving" />

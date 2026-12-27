@@ -63,6 +63,11 @@ test('支出类型和支付方式回显图标，改选纯文字支付方式后�
 
 test('支出更多可填写、回显和清空退款及交易信息，连续录入清除上一笔数据', async ({ page, apiMock }) => {
   const writes = [];
+  const visibility = state => page.evaluate(value => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value });
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => value === 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
   const details = {
     counterparty: '模拟餐厅', expenseDesc: '模拟套餐', counterpartyAcct: '000123',
     transactionId: '0009007199254741099', merchantOrderNo: '00123-A', transactionStatus: '交易成功',
@@ -83,7 +88,11 @@ test('支出更多可填写、回显和清空退款及交易信息，连续录�
       writes.push(data);
       return ok(true);
     },
-    'POST /api/expense': request => { writes.push(request.postDataJSON()); return ok(true); },
+    'POST /api/expense': async request => {
+      writes.push(request.postDataJSON());
+      await visibility('hidden');
+      return ok(true);
+    },
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#/pages/finance/expense');
@@ -147,8 +156,12 @@ test('支出更多可填写、回显和清空退款及交易信息，连续录�
     await button(page.getByRole('dialog', { name: '选择' + label }), option).click();
   }
   await editor.getByLabel('连续录入', { exact: true }).click();
+  const saved = page.waitForResponse(res => res.url().endsWith('/api/expense') && res.request().method() === 'POST');
   await button(editor, '保存').click();
+  await (await saved).finished();
+  await visibility('visible');
   await expect(booked).toHaveValue('');
+  expect(writes).toHaveLength(3);
   await button(editor, '更多').click();
   await expect(refund).toHaveValue('');
   for (const label of Object.values(labels)) await expect(textField(label)).toHaveValue('');
