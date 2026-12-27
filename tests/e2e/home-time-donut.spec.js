@@ -3,6 +3,7 @@ const { homeCardFixture } = require('./home-card-fixture');
 const { pullDown } = require('./gestures');
 const { dismissModal } = require('./modal');
 const spacing = require('../../src/styles/spacing.json');
+const palette = require('../../src/theme.json');
 const { icons } = require('../../src/services/icons/catalog.generated.json');
 const { stableBox } = require('./support/geometry');
 const { readFileSync } = require('node:fs');
@@ -64,8 +65,8 @@ async function expectRingAligned(page) {
   })).toBeLessThan(1);
 }
 
-async function ringPixels(surface, empty = false) {
-  return surface.evaluate(async (node, { groups, rotation, empty }) => {
+async function ringPixels(surface) {
+  return surface.evaluate(async (node, { groups, rotation }) => {
     let canvas = node;
     if (node.tagName === 'IMG') {
       await node.decode();
@@ -74,7 +75,6 @@ async function ringPixels(surface, empty = false) {
       canvas.getContext('2d').drawImage(node, 0, 0, 352, 352);
     }
     const ctx = canvas.getContext('2d'), scale = canvas.width / 176;
-    if (empty) return [...ctx.getImageData(Math.floor(132.5 * scale), Math.floor(88 * scale), 1, 1).data];
     const total = groups.reduce((sum, row) => sum + row.minutes, 0);
     let start = -Math.PI / 2 + rotation, wrong = 0, gaps = 0;
     for (const group of groups) {
@@ -95,7 +95,7 @@ async function ringPixels(surface, empty = false) {
       if (pixel[3] < 254) gaps++;
     }
     return { wrong, gaps };
-  }, { groups, rotation: await donutRotation, empty });
+  }, { groups, rotation: await donutRotation });
 }
 
 async function expectTimeTitleIcon(card, { icon, iconColor }) {
@@ -180,18 +180,24 @@ for (const width of [320, 390, 820, 1440]) for (const theme of ['light', 'dark']
         await (count === 0 ? retry : refresh).click();
         await expect(count === 0 ? refresh : card.locator('.dashboard-action')).toHaveAttribute('aria-busy', 'true');
         await expect(rows).toHaveCount(previous);
+        if (count === 1) await expect(card.getByText('今日暂无记录', { exact: true })).toBeVisible();
         expect(await geometry()).toEqual(initial);
         release({ code: 0, message: null, data: records.slice(0, count) });
         await expect(card.locator('.dashboard-action')).toHaveAttribute('aria-busy', 'false');
         await expect(rows).toHaveCount(count);
         // 仅有加号和带待记录时长时共用底栏玻璃，行内胶囊的投影更短。
         expect(await add.locator('.action-content').evaluate(glass)).toEqual(tabGlass);
-        if (!count) await card.screenshot({ path: info.outputPath('time-empty.png') });
+        if (!count) {
+          await expect(card.locator('.time-date-active .empty-label')).toHaveText('今日暂无记录');
+          await expect(add).toBeEnabled();
+          await card.screenshot({ path: info.outputPath('time-empty.png') });
+        } else {
+          await expect(card.locator('.time-date-active .empty-label')).toHaveCount(0);
+        }
         if (count >= 5) {
           await expect(rows.first().locator('.time-record-content')).toBeInViewport({ ratio: 1 });
           await expect(rows.nth(4).locator('.time-record-content')).toBeInViewport({ ratio: 1 });
         }
-        if (!count) await expect(card.locator('.time-date-active .empty-label')).toHaveText('今日暂无记录');
         expect(await geometry()).toEqual(initial);
       }
       await expect(rows.locator('.category-icon-image')).toHaveCount(records.length);
@@ -396,15 +402,21 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.locator('.time-date-active .donut-label-left')).toHaveCount(2);
     await expect(page.locator('.time-date-active .donut-label-right')).toHaveCount(2);
     await expect(page.locator('.time-donut-retry')).toHaveCount(0);
-    // 离页再返回不残留半环；随后空态使用同一几何和主题。
+    // 离页再返回不残留半环，空日期不展示图表或空明细列。
     await page.locator('uni-tabbar').getByText('我', { exact: true }).click();
     await page.locator('uni-tabbar').getByText('首页', { exact: true }).click();
     await expect.poll(() => ringPixels(canvas)).toEqual({ wrong: 0, gaps: 0 });
     fixtures['/timeRecord/query'].splice(0);
     await page.reload();
-    await expect(page.locator('.time-date-active .empty-label')).toContainText('今日暂无记录');
-    await expect(page.locator('.time-date-active .donut-label')).toHaveCount(0);
-    await expect.poll(() => ringPixels(canvas, true)).toEqual(theme === 'dark' ? [69, 71, 77, 255] : [201, 201, 204, 255]);
+    const pane = page.locator('.time-date-active');
+    const label = pane.locator('.empty-label');
+    await expect(label).toHaveText('今日暂无记录');
+    await expect(pane.locator('.timeline-labels, .donut, .recent-times, img, canvas')).toHaveCount(0);
+    const rgb = palette[theme].secondaryTextColor.match(/[\da-f]{2}/gi).map(pair => parseInt(pair, 16));
+    await expect(label).toHaveCSS('color', `rgb(${rgb.join(', ')})`);
+    const [area, text] = await Promise.all([stableBox(pane), stableBox(label)]);
+    expect(text.x + text.width / 2).toBeCloseTo(area.x + area.width / 2, 0);
+    expect(text.y + text.height / 2).toBeCloseTo(area.y + area.height / 2, 0);
     expect(errors).toEqual([]);
   });
 
@@ -488,7 +500,7 @@ test.describe('首页时迹日期横滑', () => {
       const pane = date => page.locator(`.time-date-page[data-date="${date}"]`);
       const title = page.locator('[data-card-key="section.time"] .section-title');
       const dateCaption = page.locator('[data-card-key="section.time"] .section-caption');
-      await expect(pane(previous).locator('.empty-label')).toHaveText(previous + '暂无记录');
+      await expect(pane(previous).locator('.empty-label')).toHaveText('暂无记录');
       // 明细上的右滑不能误开编辑；纵向、短滑及取消均不切换日期。
       await swipe(page, -20);
       await swipe(page, -5, -60);
@@ -500,7 +512,9 @@ test.describe('首页时迹日期横滑', () => {
       });
       await expect(title).toHaveText('时迹');
       await expect(dateCaption).toHaveText(previous);
-      await expect(page.locator('.time-date-active .empty-label')).toHaveText(previous + '暂无记录');
+      await expect(page.locator('.time-date-active')).toHaveAttribute('data-date', previous);
+      await expect(page.locator('.time-date-active .empty-label')).toHaveText('暂无记录');
+      await page.locator('[data-card-key="section.time"] .dashboard-section').screenshot({ path: info.outputPath('time-empty-history.png') });
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect.poll(() => dates).toEqual([today, previous, older]);
 
@@ -685,7 +699,8 @@ test.describe('首页时迹日期横滑', () => {
     await expect(page.getByRole('button', { name: '新增时迹', exact: true })).toBeEnabled();
     await swipe(page, (await active.boundingBox()).width * 0.62);
     await expect(active).toHaveAttribute('data-date', previous);
-    await expect(active.locator('.empty-label')).toHaveText(previous + '暂无记录');
+    await expect(page.locator('[data-card-key="section.time"] .section-caption')).toHaveText(previous);
+    await expect(active.locator('.empty-label')).toHaveText('暂无记录');
     expect(dates.filter(date => date === previous)).toEqual([previous, previous]);
   });
 });
