@@ -15,7 +15,10 @@ const recent = computed(() => {
 defineEmits<{ edit: [id: string] }>()
 </script>
 <template>
-<view class="time-layout" :style="{ height: height + 'px' }">
+  <view v-if="!day.recent.length" class="time-empty" :style="{ height: height + 'px' }">
+    <text class="empty-label" :class="themeClass('empty-label')">{{ dayDate === today ? '今日暂无记录' : '暂无记录' }}</text>
+  </view>
+  <view v-else class="time-layout" :style="{ height: height + 'px' }">
                 <view class="timeline-labels" :style="{ height: timeAxisHeight(height) + 'px' }"
                   ><text class="axis-label">0</text
                   ><view class="timeline"
@@ -37,8 +40,6 @@ defineEmits<{ edit: [id: string] }>()
                     </view>
                   </view>
                 </view></view><scroll-view scroll-y enhanced :show-scrollbar="false" class="recent-times ui-ml-sm"><view class="recent-time-list"
-                  ><text v-if="day.recent.length === 0" class="empty-label"
-                     :class="themeClass('empty-label')">{{ dayDate === today ? '今日' : dayDate }}暂无记录</text
                   ><button role="button"
                     v-for="record in recent"
                     :key="record.id"
@@ -56,13 +57,24 @@ defineEmits<{ edit: [id: string] }>()
                       </view>
                     </view>
                   </button></view></scroll-view>
-              </view>
+  </view>
 </template>
 <style scoped lang="scss">
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+.time-empty {
+  align-items: center;
+  justify-content: center;
+}
+.empty-label {
+  color: $theme-text-secondary-light;
+  text-align: center;
+  @include type-style('label');
+}
+.empty-label-dark { color: $theme-text-secondary-dark; }
 .time-layout {
   flex: 1;
   min-height: 0;
@@ -223,7 +235,5 @@ color: inherit;
 }
 .donut-total-dark { color: #eeeeef; }
 .timeline-dark { background-color: #292d35; }
-.empty-label { color: #85858e; @include type-style('caption'); }
-.empty-label-dark { color: #9c9ca6; }
 .time-record { @include borderless-button; }
 </style>

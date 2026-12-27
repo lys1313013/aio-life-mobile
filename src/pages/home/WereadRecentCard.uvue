@@ -37,7 +37,7 @@ const shelfWidth = computed(() => {
   return { columnWidth, visibleColumns: Math.ceil((viewportWidth.value || 360) / columnWidth) }
 })
 const bodyStyle = computed(() => ({ height: layout.value.bodyHeight + 'px' }))
-// 把原有的卡片底部留白放进横向视口，给摘要投影留出空间，轨道和封面高度不变。
+// 横向视口包含卡片底部留白，轨道和封面只占正文高度。
 const scrollStyle = computed(() => ({ height: (layout.value.bodyHeight + spacing.card) + 'px' }))
 const itemStyle = computed(() => ({ width: shelfWidth.value.columnWidth + 'px', height: layout.value.itemHeight + 'px' }))
 const coverStyle = computed(() => {

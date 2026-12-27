@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { build } from 'esbuild'
 
+const spacing = JSON.parse(await readFile(new URL('../src/styles/spacing.json', import.meta.url), 'utf8'))
 const bundle = await build({ entryPoints: [new URL('../src/pages/home/services/weread-shelf.ts', import.meta.url).pathname], bundle: true, write: false, format: 'esm', platform: 'node' })
 const { wereadMonthSnapProgress, wereadMonthSnapTarget, wereadShelfLayout, wereadShelfColumns, wereadShelfWidth } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'))
 
@@ -33,6 +35,15 @@ test('窄卡片完整容纳三列，宽卡片增加列数，列宽加留白不�
     assert.ok(columnWidth >= 44)
     assert.ok(Math.abs(columnWidth * visibleColumns + 12 * (visibleColumns - 1) + 24 - viewport) < 1e-9)
     if (viewport >= 600) assert.ok(visibleColumns > 3)
+  }
+})
+
+test('合并书架在桌面窄列展开本月时完整显示两期，右侧不露出书封细边', () => {
+  for (const width of [294, 304.66, 317, 366, 392]) {
+    const { previewWidth, coverWidth } = wereadShelfLayout(280, 280, true, width)
+    const nextBookLeft = 2 * previewWidth + 3 * spacing.card
+    assert.ok(nextBookLeft >= width && nextBookLeft < width + 2)
+    assert.ok(previewWidth + coverWidth + 3 * spacing.card <= width)
   }
 })
 
