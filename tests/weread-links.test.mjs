@@ -73,6 +73,7 @@ async function pageRuntime(platform, ua = '') {
   const mocks = `
     export const calls = []; export const state = { nativeOK: true };
     const ref = value => ({ value }), shallowRef = ref, computed = get => ({ get value() { return get(); } });
+    const reactive = value => value;
     const watch = () => {}, session = { token: 'fixture-weread-links' };
     const useAppLayout = () => ({ appGridItem: () => ({}) });
     const usePageRefresh = load => load;
