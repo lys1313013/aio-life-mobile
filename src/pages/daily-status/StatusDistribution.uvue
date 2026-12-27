@@ -1,0 +1,94 @@
+<script setup lang="ts">
+import { computed, getCurrentInstance } from 'vue';
+import { themeClass, themePalette } from '../../services/theme.ts';
+import { iconSource } from '../../services/icon-source.ts';
+import type { DailyStatus } from './useDailyStatus.ts';
+import { ringHit } from './model.ts';
+
+const props = defineProps<{ state: DailyStatus; skeleton?: boolean }>();
+const ds = props.state;
+const instance = getCurrentInstance();
+const legend = computed(() => Array.from({ length: Math.ceil(ds.legend.length / 2) }, (_, index) => ds.legend.slice(index*2, index*2+2)));
+const wheel = computed(() => {
+  const muted = themePalette().skeletonColor;
+  const segments = ds.summary.rows.length
+    ? ds.summary.rows.map(row => '<path d="' + row.path + '" fill="' + (ds.filter && ds.filter !== row.text ? muted : row.color) + '"/>').join('')
+    : '<circle cx="80" cy="80" r="66" stroke="' + muted + '" stroke-width="18" fill="none"/>';
+  return iconSource('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">' + segments + '</svg>', 160);
+});
+function hit(event) {
+  if (!ds.summary.total) return;
+  const x = event.changedTouches?.[0]?.clientX ?? event.clientX ?? event.detail?.x;
+  const y = event.changedTouches?.[0]?.clientY ?? event.clientY ?? event.detail?.y;
+  const rows = ds.summary.rows;
+  uni.createSelectorQuery().in(instance?.proxy).select('.wheel').boundingClientRect(rect => {
+    if (!rect || !rect.width || rows !== ds.summary.rows) return;
+    const scale = 160 / Math.min(rect.width, rect.height);
+    const text = ringHit(80 + (x - rect.left - rect.width / 2) * scale, 80 + (y - rect.top - rect.height / 2) * scale, rows);
+    if (text) ds.selectFilter(text);
+  }).exec();
+}
+</script>
+
+<template>
+  <view class="distribution">
+    <view class="row breakdown">
+      <view class="center wheel" @click="hit">
+        <image :src="wheel" class="ring" mode="aspectFit" aria-hidden="true" />
+        <view v-if="!skeleton" class="center wheel-center">
+          <view class="row center">
+            <text class="count ink" :class="themeClass('ink')">{{ ds.filter ? (ds.filtered?.count ?? 0) : ds.summary.total }}</text>
+            <text class="unit caption ink" :class="themeClass('ink')">天</text>
+          </view>
+          <text class="word caption sub" :class="themeClass('sub')" :max-lines="1">{{ ds.filter || '已记录' }}</text>
+        </view>
+      </view>
+      <view v-if="ds.summary.total" class="legend">
+        <view v-for="(pair,index) in legend" :key="index" class="row pair">
+          <button v-for="row in pair" :key="row.text" hover-class="none" role="button" :aria-pressed="ds.filter === row.text"
+            :aria-label="row.text + '，' + row.count + ' 天，' + row.percent" class="legend-button" @click="ds.selectFilter(row.text)">
+            <view class="key" :class="ds.filter === row.text ? ['picked',themeClass('picked')] : []">
+              <view class="row name-line">
+                <view class="dot" :style="{ backgroundColor: row.color }" />
+                <text class="word label ink" :class="themeClass('ink')" :max-lines="1">{{ row.text }}</text>
+              </view>
+              <view class="row between">
+                <text class="caption ink" :class="themeClass('ink')">{{ row.count }}天</text>
+                <text class="ratio sub" :class="themeClass('sub')">{{ row.percent }}</text>
+              </view>
+            </view>
+          </button>
+        </view>
+      </view>
+    </view>
+    <button v-if="ds.summary.rows.length > 6" class="button" role="button" hover-class="none" @click="ds.expanded = !ds.expanded">
+      <text class="label sub" :class="themeClass('sub')">{{ ds.expanded ? '收起' : '全部 ' + ds.summary.rows.length + ' 种' }}</text>
+    </button>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/theme-tokens' as *;
+@use './daily' as *;
+@include daily-base;
+.distribution { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: $space-inline $space-detail 0; }
+.breakdown { min-height: 166px; gap: $space-inline; justify-content: center; }
+.wheel { position: relative; width: 37%; max-width: 166px; flex-shrink: 0; }
+.ring { width: 100%; height: 156px; }
+.wheel-center { position: absolute; width: 62%; display: flex; flex-direction: column; gap: $space-micro; }
+.count { @include type-style('hero'); }
+.unit { padding: $space-inline 0 0 $space-micro; }
+.word { @include clamp-text(1); flex-shrink: 1; max-width: 100%; }
+.legend { flex: 1; max-width: 342px; min-width: 0; }
+.pair { justify-content: flex-start; }
+.legend-button { @include daily-button { width: 50%; min-height: 54px; } }
+.key { display: flex; flex-direction: column; justify-content: center; width: 100%; gap: $space-micro; padding: $space-detail; border: 1px solid transparent; border-radius: 10px; }
+.picked { border-color: $theme-tab-selected-light; }
+.picked-dark { border-color: $theme-tab-selected-dark; }
+.name-line { gap: $space-detail; }
+.dot { width: 7px; height: 7px; border-radius: 4px; flex-shrink: 0; }
+.ratio { @include type-style('badge'); }
+</style>

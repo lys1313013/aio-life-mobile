@@ -1,0 +1,48 @@
+<script setup lang="ts">
+import FormField from '../../components/FormField.uvue';
+import AppIcon from '../../components/AppIcon.uvue';
+import { themeClass, themePalette } from '../../services/theme.ts';
+import { useFormFieldInput } from '../../services/modal-keyboard.ts';
+import type { DailyStatus } from './useDailyStatus.ts';
+import StatusSticker from './StatusSticker.uvue';
+
+const props = defineProps<{ state: DailyStatus }>();
+const ds = props.state;
+const keyboard = useFormFieldInput(true, () => ds.saving);
+const hold = keyboard.holding;
+function confirm() {
+  if (!ds.deleting) void ds.save();
+}
+</script>
+
+<template>
+  <FormField label="状态" hide-label>
+    <view class="row field" :class="themeClass('field')">
+      <view v-if="ds.draft.stickerKey" class="preview" :class="themeClass('preview')">
+        <StatusSticker :code="ds.draft.stickerKey" :size="26" />
+      </view>
+      <input class="form-field-input input ink" :class="themeClass('ink')" type="text" :value="ds.draft.statusText" :maxlength="100"
+        aria-label="状态" placeholder="输入状态" :placeholder-style="'color: ' + themePalette().secondaryTextColor + ';'"
+        :disabled="ds.saving" :adjust-position="keyboard.adjustPosition" :always-embed="keyboard.alwaysEmbed" :hold-keyboard="hold"
+        @touchstart="keyboard.touch" @touchend="keyboard.end" @touchcancel="keyboard.cancel" @focus="keyboard.focus" @blur="keyboard.blur"
+        @input="ds.editText($event.detail.value)" @confirm="confirm" />
+      <button v-if="ds.draft.statusText" hover-class="none" role="button" class="clear" aria-label="清空文字" :disabled="ds.saving" @click="ds.editText('')">
+        <AppIcon name="ant-design:close-outlined" :size="14" />
+      </button>
+    </view>
+  </FormField>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/typography' as *;
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use './daily' as *;
+@include daily-base;
+.field { height: 50px; border: $space-hairline solid rgba(0,0,0,.12); border-radius: 14px; padding-left: $space-card; background-color: $theme-surface-light; }
+.field-dark { background-color: $theme-surface-dark; border-color: rgba(255,255,255,.17); }
+.input { @include type-style('title'); flex: 1; height: $space-controlMin; min-width: 0; }
+.preview { border-right: $space-hairline solid rgba(0,0,0,.12); padding-right: $space-inline; margin-right: $space-card; }
+.preview-dark { border-right-color: rgba(255,255,255,.17); }
+.clear { @include daily-button { width: $space-controlMin; } }
+</style>

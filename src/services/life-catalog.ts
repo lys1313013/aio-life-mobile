@@ -10,6 +10,7 @@ export const adminCategoryPaths = {
 export const adminCategoryMenus = Object.values(adminCategoryPaths);
 const nativePages = {
   "/profile/achievement": "/pages/records/achievement",
+  "/record/daily-status": "/pages/daily-status/index",
   "/record/life-footprints": "/pages/life-footprints/index",
   "/record/body-profile": "/pages/body-profile/index",
   "/time/dashboard": "/pages/time/dashboard",

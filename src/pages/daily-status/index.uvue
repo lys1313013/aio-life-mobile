@@ -1,0 +1,113 @@
+<script setup lang="ts">
+import { ref, watch } from 'vue';
+import { onBackPress, onHide, onShow, onUnload } from '@dcloudio/uni-app';
+import AppIcon from '../../components/AppIcon.uvue';
+import MobilePage from '../../components/MobilePage.uvue';
+import PageHeader from '../../components/PageHeader.uvue';
+import PageState from '../../components/PageState.uvue';
+import { displayError } from '../../services/display-error.ts';
+import { restoreSession, session } from '../../services/session.ts';
+import { isDark, themeClass, themePalette } from '../../services/theme.ts';
+import { shortDate } from './model.ts';
+import { useDailyStatus } from './useDailyStatus.ts';
+import StatusPanel from './StatusPanel.uvue';
+import StatusEditor from './StatusEditor.uvue';
+
+const ds = useDailyStatus(isDark, (title) => uni.showToast({ title: displayError(title), icon: 'none' }));
+const refreshing = ref(false);
+let visible = false;
+
+function load() {
+  if (!session.token || ds.saving) return;
+  void ds.refresh();
+}
+async function refresh() {
+  if (refreshing.value || ds.saving || ds.editor) return;
+  refreshing.value = true;
+  try {
+    await ds.refresh();
+  } finally {
+    refreshing.value = false;
+  }
+}
+watch(() => session.token, () => {
+  ds.reset();
+  if (visible) load();
+}, { flush: 'sync' });
+onShow(() => {
+  restoreSession();
+  visible = true;
+  if (!session.token) {
+    uni.reLaunch({ url: '/pages/login/index' });
+    return;
+  }
+  load();
+});
+onHide(() => { visible = false; });
+onUnload(() => { visible = false; ds.reset(); });
+
+function backWithinPage() {
+  if (ds.editor) ds.close();
+  else if (ds.stats) ds.toggleStats();
+  else if (ds.batch) ds.toggleBatch();
+  else return false;
+  return true;
+}
+function back() {
+  if (!backWithinPage()) uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/life/index' }) });
+}
+onBackPress(event => event.from === 'backbutton' && backWithinPage());
+</script>
+
+<template>
+  <MobilePage :refreshing="refreshing" :scroll-locked="!!ds.editor" :refresh-disabled="!!ds.editor" @refresh="refresh">
+    <template #header>
+      <PageHeader :title="ds.stats ? '状态统计' : '每日状态'" :local-title="ds.stats" back :actions-min-width="ds.stats ? 108 : ds.batch ? 64 : 128" @back="back">
+        <template #actions>
+          <view v-if="ds.stats" class="row period-switch fill" :class="themeClass('fill')">
+            <button v-for="label in ['月','年']" :key="label" class="button switch-button" role="button"
+              :aria-label="label" :aria-pressed="ds.annual === (label === '年')" hover-class="none" @click="ds.setAnnual(label === '年')">
+              <view class="switch-item center" :class="ds.annual === (label === '年') ? ['paper', themeClass('paper')] : []">
+                <text class="strong ink" :class="themeClass('ink')">{{ label }}</text>
+              </view>
+            </button>
+          </view>
+          <view v-else class="row">
+            <button v-if="!ds.batch" class="button action" role="button" aria-label="统计" hover-class="none" @click="ds.toggleStats">
+              <AppIcon navigation name="lucide:chart-column" :color="themePalette().navigationColor" />
+              <text class="strong ink" :class="themeClass('ink')">统计</text>
+            </button>
+            <button class="button action" role="button" :aria-label="ds.batch ? '取消批量' : '批量'" hover-class="none" @click="ds.toggleBatch">
+              <AppIcon navigation :name="ds.batch ? 'lucide:x' : 'lucide:calendar'" :color="themePalette().navigationColor" />
+              <text class="strong ink" :class="themeClass('ink')">{{ ds.batch ? '取消' : '批量' }}</text>
+            </button>
+          </view>
+        </template>
+      </PageHeader>
+    </template>
+    <view class="ui-page-body">
+      <view v-if="ds.batch" class="batch-line center">
+        <text class="label sub" :class="themeClass('sub')" aria-live="polite">{{ ds.previewing ? '查询中' : ds.start ? shortDate(ds.start, ds.start.slice(0, 4) !== ds.year) + ' 起 · 选择结束日' : '选择开始日' }}</text>
+      </view>
+      <PageState :loading="ds.loading" :has-content="ds.ready" :error="ds.error" :content-key="ds.year" @retry="ds.refresh">
+        <template #loading><StatusPanel :state="ds" skeleton /></template>
+        <StatusPanel :state="ds" />
+      </PageState>
+    </view>
+    <template #fixed>
+      <StatusEditor v-if="ds.editor" :state="ds" />
+    </template>
+  </MobilePage>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use './daily' as *;
+@include daily-base;
+.action { width: 64px; gap: $space-detail; }
+.batch-line { height: $space-compactRowMin; }
+.period-switch { height: 34px; border-radius: 12px; padding: 0 $space-tight; }
+.switch-item { width: 50px; height: 28px; border-radius: 10px; }
+.switch-button { width: 50px; }
+</style>

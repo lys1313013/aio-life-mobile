@@ -112,7 +112,9 @@ test('纪念日快捷项、常用分类与扩展图形使用唯一的短标识',
   const all = [...common, ...library.flatMap(group => group.items)];
   assert.equal(common.length, 192);
   assert.equal(all.length, 1512);
-  assert.equal(Object.keys(anniversaryGlyphs).length, 1480);
+  const calendarIcon = 'ph:calendar-dot-duotone';
+  assert.ok(icons[calendarIcon]);
+  assert.equal(Object.keys(anniversaryGlyphs).length + base.length + 1, all.length);
   assert.ok(sources.some(item => item.prefix === 'ph' && item.license.spdx === 'MIT'));
   for (const key of ['icon', 'name', 'label']) {
     assert.equal(new Set(all.map(item => item[key])).size, all.length);
@@ -121,18 +123,18 @@ test('纪念日快捷项、常用分类与扩展图形使用唯一的短标识',
     assert.ok(label && icon && icon.length <= 20, name);
     assert.match(color, /^#[0-9a-f]{6}$/i);
     assert.match(name, /^ph:.*-duotone$/);
-    const primary = index < base.length;
+    const primary = index < base.length || name === calendarIcon;
     assert.equal(!!icons[name], primary, name);
     assert.equal(!!anniversaryGlyphs[name], !primary, name);
     assert.match((icons[name] || anniversaryGlyphs[name]).body, /currentColor/);
   }
 });
 
-test('纪念日、荣誉、阅读和观影菜单图标均可直接离线着色', () => {
+test('每日状态、纪念日、荣誉、阅读和观影菜单图标均可直接离线着色', () => {
   const { icons } = read('catalog.generated');
-  for (const key of ['lucide:calendar-heart', 'ph:trophy-bold', 'mdi:book-open-page-variant-outline', 'svg:watch-display-play']) {
+  for (const key of ['ph:calendar-dot-duotone', 'lucide:calendar-heart', 'ph:trophy-bold', 'mdi:book-open-page-variant-outline', 'svg:watch-display-play']) {
     assert.match(icons[key].body, /currentColor/, key);
-    const size = key === 'ph:trophy-bold' ? 256 : 24;
+    const size = key.startsWith('ph:') ? 256 : 24;
     assert.equal(icons[key].width, size, key);
     assert.equal(icons[key].height, size, key);
   }

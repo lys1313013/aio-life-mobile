@@ -1,0 +1,187 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import AppIcon from '../../components/AppIcon.uvue';
+import { createDaySwipe, daySwipeStyle } from '../../services/day-swipe.ts';
+import { themeClass, themePalette } from '../../services/theme.ts';
+import { useWindowResize } from '../../services/window-resize.ts';
+import spacing from '../../styles/spacing.json';
+import { weekdays } from './model.ts';
+import type { DailyStatus } from './useDailyStatus.ts';
+import StatusSticker from './StatusSticker.uvue';
+import StatusDistribution from './StatusDistribution.uvue';
+
+const props = defineProps<{ state: DailyStatus; skeleton?: boolean }>();
+const ds = props.state;
+const viewport = ref(uni.getWindowInfo());
+useWindowResize(() => { viewport.value = uni.getWindowInfo(); });
+const weeks = computed(() => Array.from({ length: ds.cells.length / 7 }, (_, i) => ds.cells.slice(i * 7, (i+1)*7)));
+const sideBySide = computed(() => ds.stats && viewport.value.windowWidth >= 900);
+const rowHeight = computed(() => {
+  const available = viewport.value.windowHeight - (viewport.value.statusBarHeight || 0) - (ds.batch ? 244 : 212);
+  return Math.max(84, Math.min(134, Math.floor(available / weeks.value.length)));
+});
+// 日期、贴纸和文字共用约 74px。空白日也从同一基线开始，整周等高。
+const dateStyle = computed(() => ({ paddingTop: Math.max(spacing.detail, Math.floor((rowHeight.value - 74) * 0.44)) + 'px' }));
+const swipeStyle = ref(daySwipeStyle(0, false));
+const swipe = createDaySwipe(
+  () => !props.skeleton && !ds.editor && !ds.previewing,
+  (offset) => ds.move(offset),
+  (offset, dragging) => { swipeStyle.value = daySwipeStyle(offset, dragging); },
+);
+function pick(date: string) {
+  if (!props.skeleton && !swipe.ignoreClick()) void ds.pickDay(date);
+}
+const months = computed(() => Array.from({ length: 4 }, (_, index) => ds.yearTiles.slice(index * 3, index * 3 + 3)));
+function inThisMonth(month: number) {
+  return ds.year === ds.today.slice(0, 4) && month === Number(ds.today.slice(5, 7));
+}
+</script>
+
+<template>
+  <view class="panels" :class="{ wide: sideBySide }" @touchstart="swipe.touchStart" @touchmove="swipe.touchMove" @touchend="swipe.touchEnd" @touchcancel="swipe.cancel">
+    <view class="panel paper" :class="[themeClass('paper'), { column: sideBySide }]">
+      <view class="row between panel-head">
+        <view>
+          <text class="month-title ink" :class="themeClass('ink')">{{ ds.periodTitle }}</text>
+          <text v-if="!ds.annual" class="label sub" :class="themeClass('sub')">{{ ds.year }}年</text>
+        </view>
+        <view class="row">
+          <button hover-class="none" class="button" role="button" :aria-label="ds.annual ? '今年' : ds.stats ? '本月' : '今天'" @click="ds.goToday">
+            <view class="center fill today-pill" :class="themeClass('fill')"><text class="strong ink" :class="themeClass('ink')">{{ ds.annual ? '今年' : ds.stats ? '本月' : '今天' }}</text></view>
+          </button>
+          <button v-for="step in [-1,1]" :key="step" hover-class="none" class="button arrow" role="button"
+            :aria-label="step === -1 ? (ds.annual ? '上一年' : '上个月') : (ds.annual ? '下一年' : '下个月')" @click="!swipe.ignoreClick() && ds.move(step)">
+            <view class="center fill arrow-disk" :class="themeClass('fill')">
+              <AppIcon :name="step === -1 ? 'ant-design:left-outlined' : 'ant-design:right-outlined'" :size="14" :color="themePalette().navigationColor" />
+            </view>
+          </button>
+        </view>
+      </view>
+      <StatusDistribution v-if="ds.stats" :state="ds" :skeleton="skeleton" />
+      <view v-else class="calendar" :style="swipeStyle" role="region" aria-label="月历">
+        <view class="row weekdays">
+          <text v-for="day in weekdays" :key="day" class="weekday label sub" :class="themeClass('sub')">{{ day }}</text>
+        </view>
+        <view v-for="(week,index) in weeks" :key="week[0].value" class="row week" :class="index > 0 ? ['rule', themeClass('rule')] : []" :style="{ height: rowHeight + 'px' }">
+          <view v-for="day in week" :key="day.value" class="cell">
+            <button v-if="!day.outside" hover-class="none" class="date" :style="dateStyle" :disabled="skeleton" role="button"
+              :aria-label="day.label" :aria-pressed="day.active" :aria-current="day.today ? 'date' : undefined" @click="pick(day.value)">
+              <view class="center number" :class="day.active ? ['solid', themeClass('solid')] : day.today ? ['now', themeClass('now')] : []">
+                <text class="day-text" :class="day.active ? ['reverse', themeClass('reverse')] : day.weekend && !day.today ? ['sub', themeClass('sub')] : ['ink', themeClass('ink')]">{{ day.day }}</text>
+              </view>
+              <view v-if="skeleton" class="skeleton-label" :class="themeClass('skeleton-label')" />
+              <template v-else-if="day.record">
+                <StatusSticker v-if="day.record.stickerKey" :code="day.record.stickerKey" />
+                <text class="word" :class="day.active ? ['word-active','ink', themeClass('ink')] : ['sub', themeClass('sub')]" :max-lines="1">{{ day.record.statusText }}</text>
+              </template>
+            </button>
+          </view>
+        </view>
+      </view>
+    </view>
+    <view v-if="ds.stats" class="panel paper detail" :class="[themeClass('paper'), { column: sideBySide }]">
+      <view class="row between detail-head">
+        <text class="title ink" :class="themeClass('ink')">{{ ds.annual ? '每月分布' : '日期分布' }}</text>
+        <button v-if="ds.filter" class="button reset" hover-class="none" role="button" aria-label="全部" @click="ds.selectFilter('')">
+          <text class="filter-label strong ink" :class="themeClass('ink')" :max-lines="1">{{ ds.filter }}</text>
+          <text class="label sub" :class="themeClass('sub')">全部</text>
+          <AppIcon name="ant-design:close-outlined" :size="12" />
+        </button>
+        <text v-else class="label sub" :class="themeClass('sub')">{{ ds.summary.rows.length }} 种状态</text>
+      </view>
+      <view v-if="ds.annual" class="tiles" :style="swipeStyle">
+        <view v-for="(line,i) in months" :key="i" class="row tile-line">
+          <button v-for="tile in line" :key="tile.month" hover-class="none" role="button" class="tile-button"
+            :aria-label="tile.month + '月，' + (ds.filter || '已记录') + ' ' + tile.count + ' 天'" @click="!swipe.ignoreClick() && ds.drillMonth(tile.month)">
+            <view class="tile fill" :class="[themeClass('fill'), inThisMonth(tile.month) ? 'now' : '', inThisMonth(tile.month) ? themeClass('now') : '']">
+              <view class="row between">
+                <text class="label sub" :class="themeClass('sub')">{{ tile.month }}月</text>
+                <text class="strong ink" :class="themeClass('ink')">{{ tile.count }} 天</text>
+              </view>
+              <view class="row track fill" :class="themeClass('fill')">
+                <view v-for="bar in tile.bars" :key="bar.text" class="segment" :style="{ width: bar.width, backgroundColor: bar.color }" />
+              </view>
+            </view>
+          </button>
+        </view>
+      </view>
+      <view v-else class="map" :style="swipeStyle">
+        <view class="row weekdays">
+          <text v-for="day in weekdays" :key="day" class="weekday label sub" :class="themeClass('sub')">{{ day }}</text>
+        </view>
+        <view v-for="week in weeks" :key="week[0].value" class="row">
+          <view v-for="day in week" :key="day.value" class="map-cell">
+            <button v-if="!day.outside" hover-class="none" role="button" :aria-label="day.label" class="button map-button" @click="pick(day.value)">
+              <view class="center map-number" :class="day.hit ? ['solid',themeClass('solid')] : ['fill',themeClass('fill')]">
+                <view v-if="day.color && !day.hit" class="map-tone" :style="{ backgroundColor: day.color }" />
+                <text class="strong" :class="day.hit ? ['reverse',themeClass('reverse')] : day.color ? ['ink',themeClass('ink')] : ['sub',themeClass('sub')]">{{ day.day }}</text>
+                <view v-if="day.today" class="today-dot" :class="day.hit ? ['paper',themeClass('paper')] : ['solid',themeClass('solid')]" />
+              </view>
+            </button>
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/skeleton' as skeleton;
+@use './daily' as *;
+@include daily-base;
+.panels { overflow: hidden; gap: $space-section; display: flex; flex-direction: column; }
+/* #ifdef WEB */
+.panels { touch-action: pan-y pinch-zoom; }
+/* #endif */
+.wide { flex-direction: row; align-items: stretch; }
+.column { flex: 1; min-width: 0; }
+.panel { padding: $space-card $space-inline; border-radius: 20px; overflow: hidden; }
+.panel-head { height: 60px; padding-left: $space-inline; }
+.month-title { @include type-style('metric'); }
+.arrow { width: $space-controlMin; }
+.arrow-disk { width: 32px; height: 32px; border-radius: 16px; }
+.today-pill { height: 32px; border-radius: 16px; padding: 0 $space-card; margin-right: $space-detail; }
+.weekdays { height: $space-controlMin; }
+.weekday { flex: 1; text-align: center; }
+.week { align-items: stretch; }
+.rule { border-top: $space-hairline solid rgba(0,0,0,.06); }
+.rule-dark { border-top-color: rgba(255,255,255,.08); }
+.cell { flex: 1; min-width: 0; }
+.date {
+  @include daily-button {
+    flex-direction: column;
+    flex: 1;
+    justify-content: flex-start;
+    width: 100%;
+    height: 100%;
+    gap: $space-tight;
+  }
+}
+.number { width: 26px; height: 26px; border-radius: 13px; }
+.now { border: $space-hairline solid $theme-tab-selected-light; }
+.now-dark { border-color: $theme-tab-selected-dark; }
+.day-text { @include type-style('metric-small'); }
+.word { @include type-style('caption'); @include clamp-text(1); max-width: 94%; text-align: center; }
+.word-active { @include type-style('caption-strong'); }
+.skeleton-label { @include skeleton.shape; @include skeleton.pulse; width: 56%; height: 12px; margin-top: $space-inline; }
+.skeleton-label-dark { @include skeleton.dark; }
+.detail { padding: $space-card; }
+.detail-head { height: $space-controlMin; padding: 0 $space-detail; }
+.reset { gap: $space-inline; max-width: 60%; }
+.filter-label { @include clamp-text(1); flex-shrink: 1; }
+.map-cell { flex: 1; min-width: 0; }
+.map-button { width: 100%; height: 50px; }
+.map-number { width: 34px; height: 34px; border-radius: 10px; position: relative; overflow: hidden; }
+.map-tone { position: absolute; width: 100%; height: 100%; opacity: .24; }
+.today-dot { position: absolute; bottom: $space-tight; width: $space-detail; height: $space-detail; border-radius: $space-micro; }
+.tiles { gap: $space-inline; display: flex; flex-direction: column; }
+.tile-line { gap: $space-inline; }
+.tile-button { @include daily-button { flex: 1; min-width: 0; } }
+.tile { width: 100%; display: flex; flex-direction: column; justify-content: center; gap: $space-card; height: 74px; border-radius: 12px; padding: 0 $space-inline; }
+.track { width: 100%; height: 6px; border-radius: 3px; overflow: hidden; }
+.segment { height: 100%; }
+</style>

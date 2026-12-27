@@ -1,0 +1,40 @@
+@use '../../styles/platform' as *;
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/typography' as *;
+
+@mixin daily-button {
+  @include button-background(transparent);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  min-height: $space-controlMin;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  @content;
+  @include borderless-button;
+}
+@mixin daily-base {
+  .ink { color: $theme-tab-selected-light; }
+  .ink-dark { color: $theme-tab-selected-dark; }
+  .sub { color: $theme-tab-label-light; }
+  .sub-dark { color: $theme-tab-label-dark; }
+  .reverse { color: $theme-surface-light; }
+  .reverse-dark { color: $theme-surface-dark; }
+  .paper { background-color: $theme-surface-light; }
+  .paper-dark { background-color: $theme-surface-dark; }
+  .fill { background-color: rgba(20,20,20,.055); }
+  .fill-dark { background-color: rgba(255,255,255,.075); }
+  .solid { background-color: $theme-tab-selected-light; }
+  .solid-dark { background-color: $theme-tab-selected-dark; }
+  .row { display: flex; flex-direction: row; align-items: center; }
+  .between { justify-content: space-between; }
+  .center { align-items: center; justify-content: center; }
+  .label { @include type-style('label'); }
+  .caption { @include type-style('caption'); }
+  .strong { @include type-style('label-strong'); }
+  .title { @include type-style('title'); }
+  .button { @include daily-button; }
+}

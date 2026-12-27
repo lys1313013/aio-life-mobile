@@ -1,0 +1,102 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import AdaptiveModal from '../../components/AdaptiveModal.uvue';
+import CategoryTabs from '../../components/CategoryTabs.uvue';
+import FormActions from '../../components/FormActions.uvue';
+import LoadingIndicator from '../../components/LoadingIndicator.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import { displayError } from '../../services/display-error.ts';
+import { themeClass } from '../../services/theme.ts';
+import type { DailyStatus } from './useDailyStatus.ts';
+import StatusInput from './StatusInput.uvue';
+import StatusSticker from './StatusSticker.uvue';
+
+const props = defineProps<{ state: DailyStatus }>();
+const ds = props.state;
+const activeTab = computed(() => ds.tabs.findIndex(item => item.key === ds.group));
+function change(index: number) {
+  if (!ds.saving && ds.tabs[index]) ds.group = ds.tabs[index].key;
+}
+function chosen(word: string) { return ds.draft.statusText.trim() === word; }
+function loadNext() {
+  if (ds.hasMore && !ds.historyError) void ds.history();
+}
+</script>
+
+<template>
+  <AdaptiveModal v-if="ds.editor" :label="ds.editor.title" :busy="ds.saving" placement="center" :max-width="450" dense @close="ds.close">
+    <view class="row between head">
+      <view class="head-date" :class="{ 'head-day': !ds.editor.range }">
+        <text class="date-title ink" :class="[themeClass('ink'), {'date-range': !!ds.editor.range}]">{{ ds.editor.title }}</text>
+        <text class="caption sub" :class="themeClass('sub')">{{ ds.editor.subtitle }}</text>
+      </view>
+      <button v-if="ds.draft.stickerKey" hover-class="none" class="button" role="button" aria-label="移除贴纸" :disabled="ds.saving" @click="ds.pickSticker(null)">
+        <text class="caption sub" :class="themeClass('sub')">移除贴纸</text>
+      </button>
+    </view>
+    <StatusInput :state="ds" />
+    <view class="tabs">
+      <CategoryTabs id-prefix="daily-stickers" label="选项" variant="underline" neutral no-gap equal-width
+        :items="ds.tabs" :current="activeTab" :disabled="ds.saving" @change="change" />
+    </view>
+    <scroll-view v-if="ds.group === 'recent'" class="choices" :class="{ extended: ds.recent.length > 6 }" direction="vertical" :scroll-y="true" enhanced :show-scrollbar="false"
+      :lower-threshold="40" @scrolltolower="loadNext">
+      <view v-if="ds.recent.length" class="wrap options">
+        <button v-for="item in ds.recent" :key="item.statusText" class="option" role="button" hover-class="none"
+          :aria-label="item.statusText" :aria-pressed="chosen(item.statusText)" :disabled="ds.saving" @click="ds.pickOption(item)">
+          <view class="row pill center" :class="chosen(item.statusText) ? ['solid',themeClass('solid')] : ['outline',themeClass('outline')]">
+            <StatusSticker v-if="item.stickerKey" :code="item.stickerKey" :inverted="chosen(item.statusText)" :size="20" />
+            <text class="name strong" :class="chosen(item.statusText) ? ['reverse',themeClass('reverse')] : ['ink',themeClass('ink')]" :max-lines="1">{{ item.statusText }}</text>
+          </view>
+        </button>
+      </view>
+      <LoadingIndicator v-if="ds.historyLoading" label="正在加载历史" />
+      <MobileButton v-else-if="ds.historyError || ds.hasMore" :label="ds.historyError ? '重试' : '更多'" variant="ghost" @click="ds.history()" />
+    </scroll-view>
+    <view v-else class="wrap choices">
+      <button v-for="icon in ds.stickerList" :key="icon.key" hover-class="none" class="sticker-button" role="button" :aria-label="icon.label"
+        :aria-pressed="ds.draft.stickerKey === icon.key" :disabled="ds.saving" @click="ds.pickSticker(icon)">
+        <view class="center sticker-item" :class="ds.draft.stickerKey === icon.key ? ['selected',themeClass('selected'),'fill',themeClass('fill')] : []">
+          <StatusSticker :code="icon.key" :size="26" />
+          <text class="caption sub" :class="themeClass('sub')">{{ icon.label }}</text>
+        </view>
+      </button>
+    </view>
+    <text v-if="ds.saveError" role="alert" class="caption sub" :class="themeClass('sub')">{{ displayError(ds.saveError) }}</text>
+    <template #footer>
+      <FormActions>
+        <MobileButton label="取消" variant="quiet" :disabled="ds.saving" @click="ds.close" />
+        <MobileButton :label="ds.deleting ? '删除记录' : '保存'" variant="contrast" :disabled="!ds.canSave" :loading="ds.saving" @click="ds.save" />
+      </FormActions>
+    </template>
+  </AdaptiveModal>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/theme-tokens' as *;
+@use './daily' as *;
+@include daily-base;
+.head { gap: $space-detail; min-height: $space-controlMin; margin-bottom: $space-inline; }
+.head-date { display: flex; flex-direction: column; min-width: 0; }
+.head-day { flex-direction: row; align-items: center; gap: $space-inline; }
+.date-title { @include type-style('heading'); }
+.date-range { @include type-style('title'); }
+// 标签自身提供触控留白，向内边距借出半格，可在 360px 弹窗内完整排列七个 44px 标签。
+.tabs { margin: $space-inline (-$space-inline); }
+.wrap { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; }
+.choices { height: 132px; }
+.extended { height: 156px; }
+.options { min-height: 126px; align-content: center; }
+.option { @include daily-button { width: 33.333%; padding: $space-detail; } }
+.pill { height: $space-controlMin; width: 100%; padding: 0 $space-fieldLabel; border-radius: 18px; gap: $space-detail; }
+.outline { border: $space-hairline solid rgba(0,0,0,.13); }
+.outline-dark { border-color: rgba(255,255,255,.17); }
+.name { @include clamp-text(1); flex-shrink: 1; }
+.sticker-button { @include daily-button { width: 16.666%; height: 64px; } }
+.sticker-item { width: 96%; height: 58px; border-radius: 11px; gap: $space-detail; display: flex; flex-direction: column; }
+.selected { border: $space-hairline solid $theme-tab-selected-light; }
+.selected-dark { border-color: $theme-tab-selected-dark; }
+</style>
