@@ -57,8 +57,9 @@ test('排序保存中不重复请求，离页后旧响应不覆盖新页面数�
   assert.equal(order.saving.value, '')
 })
 
-for (const interrupted of [false, true]) test(`松手先提交视图复位再换序，等待期间取消=${interrupted}`, async (t) => {
+async function mountedOrder(t) {
   const { useCardOrder, renderView } = await loadOrderController(true)
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
   const rects = rows.map((_, index) => ({ left: 12, right: 378, top: 100 + index * 50, bottom: 150 + index * 50 }))
   const query = { in: () => query, selectAll: () => query, boundingClientRect: () => query, exec: callback => callback([rects]) }
   const previousUni = globalThis.uni
@@ -68,8 +69,32 @@ for (const interrupted of [false, true]) test(`松手先提交视图复位再换
   const order = useCardOrder({ rows: data, visible: () => [...data.value].sort(compareCardOrder), disabled: () => false, save: async move => { calls.push(move); return [] } })
   t.after(order.reset)
   const event = y => ({ touches: [{ identifier: 1, clientX: 70, clientY: y }] })
+  return { order, event, data, calls, renderView }
+}
+
+test('普通滚动不回写位置，长按排序接管时才同步起点，松手后恢复原生滚动', async t => {
+  const { order, event } = await mountedOrder(t)
+  order.scrolled({ detail: { scrollTop: 80 } })
   order.start(rows[0].id, event(125))
-  await new Promise(resolve => setTimeout(resolve, 320))
+  order.scrolled({ detail: { scrollTop: 140 } })
+  t.mock.timers.tick(300)
+  assert.equal(order.dragging.value, '')
+  assert.equal(order.scrollTop.value, 0)
+  order.start(rows[0].id, event(125))
+  t.mock.timers.tick(300)
+  assert.equal(order.scrollTop.value, 140)
+  order.move(event(40))
+  t.mock.timers.tick(40)
+  assert.equal(order.scrollTop.value, 132)
+  order.cancel()
+  order.scrolled({ detail: { scrollTop: 200 } })
+  assert.equal(order.scrollTop.value, 132)
+})
+
+for (const interrupted of [false, true]) test(`松手先提交视图复位再换序，等待期间取消=${interrupted}`, async (t) => {
+  const { order, event, data, calls, renderView } = await mountedOrder(t)
+  order.start(rows[0].id, event(125))
+  t.mock.timers.tick(300)
   order.move(event(225))
   assert.equal(order.dragging.value, rows[0].id)
   assert.match(order.style(rows[0].id).transform, /100px/)

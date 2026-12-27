@@ -10,6 +10,7 @@ const props = withDefaults(defineProps<{
   items: any[]; current?: number; multiple?: boolean; label?: string; variant?: 'underline' | 'solid' | 'soft' | 'glass' | 'sidebar';
   idPrefix: string; itemClass?: string; labelClass?: string; countClass?: string;
   loading?: boolean; disabled?: boolean; tabRole?: boolean; scrollable?: boolean; equalWidth?: boolean; progress?: number | null;
+  underlineMotion?: { ms: number; curve: string } | null;
   centerActive?: boolean; trackText?: boolean; neutral?: boolean; frameless?: boolean; noGap?: boolean;
 }>(), { current: -1, label: '分类', variant: 'soft', itemClass: '', labelClass: '', countClass: '', loading: false, disabled: false, tabRole: false, scrollable: true });
 const emit = defineEmits(['change', 'fit']);
@@ -103,6 +104,11 @@ function stripStyle(left: number, width: number) {
 }
 const indicator = computed(() => {
   const bounds = indicatorBounds.value;
+  // 横滑松手后，让下划线和内容按同一曲线同时到达；拖动中仍直接跟随 progress。
+  const slide = props.underlineMotion;
+  if (bounds && slide && props.variant === 'underline' && props.progress == null) {
+    return { ...stripStyle(bounds.left, bounds.width), transitionDuration: slide.ms + 'ms', transitionTimingFunction: slide.curve };
+  }
   return bounds && stripStyle(bounds.left, bounds.width);
 });
 function glassTextState(selected: boolean) {

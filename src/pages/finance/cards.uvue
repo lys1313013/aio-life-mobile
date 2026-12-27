@@ -239,14 +239,16 @@ const selectedCardType = ref<CardType>('debit');
 const cardTypes: CardType[] = ['debit', 'credit'];
 const cardSwitchPhase = ref<'idle' | 'prepare' | 'in'>('idle');
 const cardSwitchTarget = ref<CardType>('debit');
+const cardViewport = ref<any>(null);
 const cardSwipePreview = ref(0), cardViewportWidth = ref(0);
-const cardStride = computed(() => (cardViewportWidth.value || Math.min(windowWidth.value - 2 * spacing.page, cardAreaMaxWidth.value)) + spacing.section);
+const cardWidth = computed(() => Math.min(cardViewportWidth.value || windowWidth.value - 2 * spacing.page, cardAreaMaxWidth.value));
+const cardStride = computed(() => cardWidth.value + spacing.section);
 const cardLayersMoving = computed(() => cardSwitchPhase.value !== 'idle' || cardSwipePreview.value !== 0);
 const activeCardType = computed(() => cardSwitchPhase.value === 'idle' ? selectedCardType.value : cardSwitchTarget.value);
 const cardLayerProgress = computed(() => cardTypes.indexOf(selectedCardType.value) - cardSwipePreview.value / cardStride.value);
 const tabProgress = computed(() => cardLayersMoving.value && cardSwitchPhase.value !== 'in' ? cardLayerProgress.value : null);
 let cardSwitchTimer: ReturnType<typeof setTimeout> | undefined;
-let cardSwitchRevision = 0, slideStart = 0, slideTravel = 0, swipeCarry = 0;
+let cardSwitchRevision = 0, slideStart = 0, slideTravel = 0;
 let slide = cardSlide(0, 1, 0);
 function reducedMotion() {
   // #ifdef WEB
@@ -263,39 +265,54 @@ function renderCardLayer(type: CardType) {
   // #endif
   return type === selectedCardType.value || cardLayersMoving.value;
 }
+// #ifdef APP
+function nativeSlide(x: number) {
+  // Vapor 需分别设置过渡属性和时长，复合简写会让松手后的位移直接跳到终点。
+  return {
+    transform: 'translateX(' + x + 'px)',
+    transitionProperty: 'transform',
+    transitionDuration: (cardSwitchPhase.value === 'in' ? slide.ms : 0) + 'ms',
+    transitionTimingFunction: slide.curve,
+  };
+}
+// #endif
+const cardViewportStyle = computed(() => ({
+  maxWidth: cardAreaMaxWidth.value + 'px',
+  // #ifdef APP
+  // 两个卡包共用一次位移。分开更新可能相差一帧，横滑时中间的缝隙会忽宽忽窄。
+  ...nativeSlide(cardSwipePreview.value),
+  // #endif
+}));
 function cardLayerStyle(type: CardType) {
   if (!cardLayersMoving.value) return type === selectedCardType.value ? {} : { display: 'none' };
   // 两个卡包在同一行按自然高度排版，最高的卡包撑开视口。只移动绘制位置。
   const index = cardTypes.indexOf(type);
-  const depth = Math.min(1, Math.abs(index - cardLayerProgress.value));
-  let x = index * spacing.section - cardLayerProgress.value * cardStride.value;
   const gutter = Math.max(0, (windowWidth.value - cardViewportWidth.value) / 2 - spacing.page);
   // #ifdef APP
-  // Vapor 同时切换透明度和位移会提前隐藏离场卡包。原生端只做位移，
-  // 越接近边缘越多利用留白，最后完整滑出屏幕，中途仍保持两组卡片相邻。
-  x += Math.sign(index - cardLayerProgress.value) * gutter * Math.pow(depth, 6);
+  // 以当前卡包为原点排版，落定后容器回到 0。宽屏单独补足屏幕边缘的留白。
+  const marginLeft = index === 0 ? -cardTypes.indexOf(selectedCardType.value) * cardStride.value : spacing.section;
+  const layout = { marginLeft: marginLeft + 'px' };
+  if (!gutter) return layout;
+  const offset = index - cardLayerProgress.value;
+  const extra = Math.sign(offset) * gutter * Math.pow(Math.min(1, Math.abs(offset)), 6);
+  return { ...layout, ...nativeSlide(extra) };
   // #endif
   // #ifndef APP
+  const depth = Math.min(1, Math.abs(index - cardLayerProgress.value));
+  const x = index * spacing.section - cardLayerProgress.value * cardStride.value;
   // 大屏左右有留白，相邻卡包在进出场时渐显、渐隐，避免挂载时突然出现一整列。
   const fade = Math.min(0.4, gutter / cardStride.value);
   const opacity = fade > 0 ? Math.min(1, (1 - depth) / fade) : 1;
   const fadeMs = Math.round(slide.ms * 0.58);
   const timing = depth === 0 ? 'ease-out' : 'ease-in-out ' + (slide.ms - fadeMs) + 'ms';
-  // #endif
   return {
-    // #ifdef APP
-    // Vapor 原生端分开指定过渡属性和时长，复合简写会让松手后的位移直接跳到终点。
-    transitionDuration: (cardSwitchPhase.value === 'in' ? slide.ms : 0) + 'ms',
-    transitionTimingFunction: slide.curve,
-    // #endif
-    transform: 'translateX(' + x + 'px) scale(' + (1 - depth * 0.025) + ')',
-    // #ifndef APP
+    transform: 'translateX(' + x + 'px)',
     opacity,
     transition: cardSwitchPhase.value === 'in'
       ? 'transform ' + slide.ms + 'ms ' + slide.curve + ', opacity ' + fadeMs + 'ms ' + timing
       : 'none',
-    // #endif
   };
+  // #endif
 }
 function stopCardSwitch() {
   cardSwitchRevision++;
@@ -316,10 +333,15 @@ function cardTransitionEnd(type: CardType, event: any) {
 }
 function catchSlide() {
   // 以原先的落点为新起点，保留还没走完的距离。反向滑动无需等待前一次动画结束。
-  const offset = -slideTravel * slide.remaining(Date.now() - slideStart);
+  let offset = -slideTravel * slide.remaining(Date.now() - slideStart);
+  // #ifdef WEB
+  // 浏览器可能晚一帧才开始过渡。仅打断时读取实际位置，拖动中不测量布局。
+  const viewport = cardViewport.value?.$el ?? cardViewport.value;
+  const target = viewport?.querySelector('#card-layer-' + cardSwitchTarget.value);
+  if (target) offset = target.getBoundingClientRect().left - viewport.getBoundingClientRect().left;
+  // #endif
   finishCardSwitch();
   cardSwipePreview.value = offset;
-  return offset;
 }
 function settleCardSwipe(type: CardType, speed = 0) {
   const end = (cardTypes.indexOf(selectedCardType.value) - cardTypes.indexOf(type)) * cardStride.value;
@@ -409,14 +431,19 @@ const gridClass = computed(() => ({
 function cardCell(index: number, count: number) {
   return viewMode.value === 'stack' ? {} : appGridCell(index, count, columns.value, 'section');
 }
+function finishBeforeLayoutChange() {
+  order.cancel();
+  finishStackDrag();
+  stopStackRebound();
+  // 松手后标签已切到目标卡包。换视图或旋转屏幕时直接落定，避免退回上一组。
+  if (cardSwitchPhase.value !== 'idle') selectCardType(cardSwitchTarget.value);
+  menuCardId.value = '';
+  removal.value = null;
+}
 useWindowResize(() => {
   const width = uni.getWindowInfo().windowWidth;
   if (windowWidth.value !== width) {
-    order.cancel();
-    finishStackDrag();
-    stopStackRebound();
-    stopCardSwitch();
-    menuCardId.value = '';
+    finishBeforeLayoutChange();
     windowWidth.value = width;
   }
   measureCardLayout();
@@ -427,7 +454,8 @@ const stackTracking = ref(false);
 const stackRebounding = ref(false);
 // 卡包内起手交给卡片拖动，卡包外仍可滚动和下拉刷新。
 const cardTouchActive = ref(false);
-const stackFaceHeight = ref(184);
+// 与 card-face-frame 的 17:10 和最小高度一致。Vapor 无法可靠测量插槽里的嵌套卡面。
+const stackFaceHeight = computed(() => Math.max(184, cardWidth.value * 10 / 17));
 // 露出高度属于卡包几何约束：默认 120px，可手动收紧到 50px。
 const stackDefaultPeek = spacing.controlMin * 2 + spacing.card * 2 + spacing.inline;
 const stackPeek = spacing.controlMin + spacing.detail + spacing.micro;
@@ -456,7 +484,20 @@ const stackHeight = computed({
 const stackRange = computed(() => Math.max(1, stackFaceHeight.value + spacing.section - stackPeek));
 const stackPosition = computed(() => Math.max(0, Math.min(stackRange.value, stackHeight.value - stackPeek)));
 const stackVisual = ref<number | null>(null);
+// 已展开的详情保留自然高度，不计入手指上方可调节的间隔。
+const expandedIndex = computed(() => expandedCardId.value
+  ? sortedCards.value.findIndex(card => card.id === expandedCardId.value)
+  : -1);
+const expandedHeight = ref(0);
+function gapsAbove(index: number) {
+  return expandedIndex.value >= 0 && expandedIndex.value < index ? index - 1 : index;
+}
+const stackGaps = computed(() => gapsAbove(Math.max(0, sortedCards.value.length - 1)));
+// 整叠卡的额外位移不超过一个触控区。压紧时每张卡仍至少露出 44px。
+const stackStretch = computed(() => Math.min(stackFaceHeight.value * 0.08, spacing.controlMin / Math.max(1, stackGaps.value)));
+const stackCompression = computed(() => Math.min(stackPeek - spacing.controlMin, stackStretch.value));
 let stackOrigin = 0, reboundFrom = 0, reboundStart = 0;
+let rebound = stackRebound(0);
 let stackReboundTimer: ReturnType<typeof setTimeout> | undefined;
 function stackFoldedStyle(type: CardType) {
   if (type === selectedCardType.value && stackVisual.value != null) return { height: stackPeek + stackOrigin + 'px' };
@@ -465,39 +506,56 @@ function stackFoldedStyle(type: CardType) {
 }
 function stackStyle(type: CardType) {
   if (stackVisual.value == null || type !== selectedCardType.value) return {};
-  const gaps = cardsByType.value[type].length - 1;
+  let fixed = stackFaceHeight.value;
+  if (expandedIndex.value >= 0) {
+    fixed = Math.max(stackFaceHeight.value, expandedHeight.value) + spacing.section;
+    if (expandedIndex.value < sortedCards.value.length - 1) fixed += stackFaceHeight.value;
+  }
   return {
-    height: stackFaceHeight.value + gaps * (stackPeek + stackVisual.value) + 'px',
+    height: fixed + stackGaps.value * (stackPeek + stackVisual.value) + 'px',
     // #ifndef APP
     // 微信只向视图层传一次间距变化，避免每帧逐张下发 transform。
     '--card-shift': stackVisual.value - stackOrigin + 'px',
     // #endif
   };
 }
-function stackCardStyle(card: any, index: number, type: CardType) {
-  if (viewMode.value !== 'stack') return {};
-  const folded = !cardExpanded(card) && index < cardsByType.value[type].length - 1;
-  const style = folded ? stackFoldedStyle(type) : {};
+function cardItemStyle(card: any, index: number, type: CardType) {
+  const count = cardsByType.value[type].length;
+  if (viewMode.value === 'grid') return cardCell(index, count);
+  // 与平铺共用内联间距。Vapor 重显卡包时，曾展开过的卡片类样式会覆盖网格行距。
+  const style = cardExpanded(card)
+    ? { marginBottom: spacing.section + 'px' }
+    : index < count - 1 ? stackFoldedStyle(type) : {};
   if (!index || type !== selectedCardType.value || stackVisual.value == null) return style;
+  const gaps = gapsAbove(index);
+  if (!gaps) return style;
   return {
     ...style,
     // #ifdef APP
-    transform: 'translateY(' + (stackVisual.value - stackOrigin) * index + 'px)',
+    transform: 'translateY(' + (stackVisual.value - stackOrigin) * gaps + 'px)',
     // #endif
     // #ifndef APP
-    transform: 'translateY(calc(var(--card-shift) * ' + index + '))',
+    transform: 'translateY(calc(var(--card-shift) * ' + gaps + '))',
     // #endif
-    transition: stackRebounding.value ? 'transform ' + stackRebound.ms + 'ms ' + stackRebound.curve : 'none',
+    transitionProperty: 'transform',
+    transitionDuration: (stackRebounding.value ? rebound.ms : 0) + 'ms',
+    transitionTimingFunction: rebound.curve,
   };
 }
-// 回弹几何上限保留至少 44px 的卡片可点选区域。
-const stackElasticLimit = (stackPeek - spacing.controlMin) * 0.75;
 function stopStackRebound(catchMotion = false) {
   if (stackReboundTimer !== undefined) clearTimeout(stackReboundTimer);
   stackReboundTimer = undefined;
-  stackVisual.value = catchMotion && stackRebounding.value
-    ? stackPosition.value + reboundFrom * stackRebound.remaining(Date.now() - reboundStart)
-    : null;
+  let position: number | null = null;
+  if (catchMotion && stackRebounding.value) {
+    position = stackPosition.value + reboundFrom * rebound.remaining(Date.now() - reboundStart);
+    // #ifdef WEB
+    const viewport = cardViewport.value?.$el ?? cardViewport.value;
+    const first = viewport?.querySelector('.card-stack-folded');
+    const next = first?.nextElementSibling;
+    if (next) position = next.getBoundingClientRect().top - first.getBoundingClientRect().top - stackPeek;
+    // #endif
+  }
+  stackVisual.value = position;
   stackRebounding.value = false;
 }
 function reboundStack() {
@@ -505,10 +563,11 @@ function reboundStack() {
   reboundFrom = stackVisual.value - stackPosition.value;
   if (!alive || Math.abs(reboundFrom) < 0.1 || reducedMotion()) { stopStackRebound(); return; }
   // 回弹交给渲染层插值，结束时将位移一次性换回实际布局。
+  rebound = stackRebound(reboundFrom / (reboundFrom < 0 ? stackCompression.value : stackStretch.value));
   reboundStart = Date.now();
   stackRebounding.value = true;
   stackVisual.value = stackPosition.value;
-  stackReboundTimer = setTimeout(() => stopStackRebound(), stackRebound.ms + 32);
+  stackReboundTimer = setTimeout(() => stopStackRebound(), rebound.ms + 32);
 }
 let stackTouchId: number | null = null;
 let stackStartX = 0, stackStartY = 0, stackLastY = 0;
@@ -516,6 +575,9 @@ let stackGestureAxis: 'horizontal' | 'vertical' | '' = '';
 let stackGestureMoved = false;
 let stackSwipeOffset = 0, stackSwipeDy = 0;
 let swipeSpeed = cardSwipeSpeed(0);
+function gestureTime(event: any) {
+  return Number.isFinite(event.timeStamp) ? event.timeStamp : Date.now();
+}
 let stackGrip = 1;
 // 微信的 catchtouchstart 会让插槽内的按钮收不到 tap。让触摸冒泡，只跳过卡包手势。
 let menuTouch = false;
@@ -524,8 +586,15 @@ function startMenuTouch() {
 }
 function gripCard(index: number) {
   if (menuTouch) return;
-  // 第 n 张卡上方有 n - 1 个间隔，均摊拖动量让手指下的卡片与手指等速。
-  stackGrip = Math.max(1, index);
+  // 只有可折叠的间隔分摊拖动量，已展开的卡片保留自然高度。
+  stackGrip = Math.max(1, gapsAbove(index));
+}
+function dragStackTo(y: number) {
+  const delta = y - stackLastY;
+  if (!delta) return;
+  stackLastY = y;
+  stackVisual.value = moveStack(stackVisual.value ?? stackPosition.value, delta / stackGrip,
+    stackRange.value, stackCompression.value, stackStretch.value);
 }
 let suppressStackClickUntil = 0;
 let stackTouchInput = false, ignoreStackMouseUntil = 0;
@@ -538,15 +607,14 @@ function measureCardLayout() {
     query.select('.card-browser-viewport').boundingClientRect(rect => {
       if (alive && revision === layoutRevision && rect && !Array.isArray(rect) && rect.width > 0) cardViewportWidth.value = rect.width;
     });
-    // 微信保留隐藏的 loading 插槽，其第一张 .card-face 在加载完成后高度为 0。
-    if (viewMode.value === 'stack') query.select('.card-sort-item .card-face').boundingClientRect(rect => {
-      if (alive && revision === layoutRevision && !cardLayersMoving.value && rect && !Array.isArray(rect) && rect.height > 0) stackFaceHeight.value = rect.height;
+    if (expandedIndex.value >= 0) query.select('.card-stack-expanded').boundingClientRect(rect => {
+      if (alive && revision === layoutRevision && rect && !Array.isArray(rect)) expandedHeight.value = rect.height;
     });
     query.exec();
   });
 }
 onMounted(measureCardLayout);
-watch(() => [viewMode.value, selectedCardType.value, cardsByType.value.debit.length, cardsByType.value.credit.length, loading.value], measureCardLayout);
+watch(() => [viewMode.value, selectedCardType.value, expandedCardId.value, cardsByType.value.debit.length, cardsByType.value.credit.length, loading.value], measureCardLayout);
 function cardRenderKey(id: string, index: number) {
   // 微信按数组下标发送差量，移动 keyed 节点会残留原位置的折叠高度。
   // 换位时重建受影响的卡片；业务状态仍以字符串 ID 保存。
@@ -571,13 +639,20 @@ function finishStackDrag(event: any = null) {
   if (stackTouchId === null) return;
   const horizontal = stackGestureAxis === 'horizontal';
   const point = event?.changedTouches?.[0] || event;
-  const released = event?.type === 'touchend' || event?.type === 'mouseup';
+  const released = event?.type === 'mouseup' || (event?.type === 'touchend' &&
+    !event.touches?.length && (point.identifier ?? 0) === stackTouchId);
   const dx = point?.clientX != null ? point.clientX - stackStartX : stackSwipeOffset;
   const dy = point?.clientY != null ? point.clientY - stackStartY : stackSwipeDy;
-  const speed = horizontal && released ? swipeSpeed.release(dx, Date.now()) : 0;
-  const switchType = horizontal && released && shouldTurnCard(dx, dy, speed, cardStride.value, spacing.controlMin);
+  const speed = horizontal && released ? swipeSpeed.release(dx, gestureTime(event)) : 0;
+  // 以当前能看到的卡包为准，不能把越界时被阻力吸收的位移也算作翻页距离。
+  const travel = horizontal && released
+    ? cardTravel(dx - stackSwipeOffset, cardStride.value, selectedCardType.value === 'credit', cardSwipePreview.value)
+    : 0;
+  const switchType = travel * dx > 0 && shouldTurnCard(travel, dy, speed, cardStride.value, spacing.controlMin);
   if (stackGestureMoved || event?.type === 'touchcancel') suppressStackClickUntil = Date.now() + 450;
   if (stackHolding.value && stackVisual.value != null) {
+    // 原生端最后一段位移可能只发在 touchend 里。取消或离页时保留最后看到的位置。
+    if (released && Number.isFinite(point.clientY)) dragStackTo(point.clientY);
     stackHeight.value = stackPeek + Math.max(0, Math.min(stackRange.value, stackVisual.value));
     try { uni.setStorageSync('bank-card-stack-height-' + selectedCardType.value, stackHeight.value); }
     catch (_) { /* 存储不可用不影响当前卡包大小 */ }
@@ -598,8 +673,8 @@ function finishStackDrag(event: any = null) {
   window.removeEventListener('mouseup', finishStackDrag);
   window.removeEventListener('blur', finishStackDrag);
   // #endif
-  if (switchType) switchCardType(dx < 0 ? 'credit' : 'debit', speed);
-  else if (horizontal && cardSwipePreview.value) settleCardSwipe(selectedCardType.value, speed);
+  if (switchType) switchCardType(travel < 0 ? 'credit' : 'debit', speed);
+  else if (cardSwipePreview.value && cardSwitchPhase.value === 'idle') settleCardSwipe(selectedCardType.value, speed);
 }
 function startStackDrag(event: any) {
   if (menuTouch) { menuTouch = false; return; }
@@ -613,17 +688,15 @@ function startStackDrag(event: any) {
   if (!event.touches && event.type !== 'mousedown') return;
   // 回弹中重新按住，接住当前视觉位置，不突然跳回边界。
   stopStackRebound(true);
+  if (cardSwitchPhase.value === 'in') catchSlide();
   stackOrigin = stackPosition.value;
-  swipeCarry = cardSwitchPhase.value === 'in' ? catchSlide() : 0;
-  if (swipeCarry) {
-    stackGestureAxis = 'horizontal';
-    stackGestureMoved = true;
-  }
-  swipeSpeed = cardSwipeSpeed(Date.now());
+  // 新触点重新判向，横滑还没停稳时也可以直接上下调节。
+  stackGestureMoved = !!cardSwipePreview.value;
+  swipeSpeed = cardSwipeSpeed(gestureTime(event));
   stackTouchInput = event.type === 'touchstart';
   const point = event.touches ? event.touches[0] : event;
   stackTouchId = point.identifier ?? 0;
-  stackTracking.value = !!swipeCarry || (viewMode.value === 'stack' && sortedCards.value.length > 1);
+  stackTracking.value = stackGestureMoved || (viewMode.value === 'stack' && stackGaps.value > 0);
   cardTouchActive.value = stackTracking.value;
   stackStartX = point.clientX;
   stackStartY = stackLastY = point.clientY;
@@ -654,40 +727,38 @@ function moveStackDrag(event: any) {
       stackTracking.value = true;
       cardTouchActive.value = true;
     } else if (dy > dx * 1.25) {
-      if (viewMode.value !== 'stack' || sortedCards.value.length < 2) {
+      if (viewMode.value !== 'stack' || !stackGaps.value) {
         finishStackDrag();
         return;
       }
       stackGestureAxis = 'vertical';
       stackHolding.value = true;
-      expandedCardId.value = '';
+      if (cardSwipePreview.value) settleCardSwipe(selectedCardType.value);
       revealed.value = {};
     } else {
+      // 斜向试探不积累位移，否则明确方向的一帧会突然补走整段距离。
+      stackStartX = point.clientX;
+      stackStartY = stackLastY = point.clientY;
+      swipeSpeed = cardSwipeSpeed(gestureTime(event));
       return;
     }
   }
   event.preventDefault?.();
   event.stopPropagation?.();
   if (stackGestureAxis === 'horizontal') {
-    stackSwipeOffset = point.clientX - stackStartX;
+    const dx = point.clientX - stackStartX;
+    cardSwipePreview.value = cardTravel(dx - stackSwipeOffset, cardStride.value, selectedCardType.value === 'credit', cardSwipePreview.value);
+    stackSwipeOffset = dx;
     stackSwipeDy = point.clientY - stackStartY;
-    swipeSpeed.move(stackSwipeOffset, Date.now());
-    cardSwipePreview.value = cardTravel(swipeCarry + stackSwipeOffset, cardStride.value, selectedCardType.value === 'credit');
+    swipeSpeed.move(dx, gestureTime(event));
     return;
   }
-  const delta = point.clientY - stackLastY;
-  stackLastY = point.clientY;
-  stackVisual.value = moveStack(stackVisual.value ?? stackPosition.value, delta / stackGrip, stackRange.value, stackElasticLimit);
+  dragStackTo(point.clientY);
 }
 function toggleView() {
   if (orderDragging.value || orderSaving.value) return;
-  order.cancel();
-  finishStackDrag();
-  stopStackRebound();
-  stopCardSwitch();
+  finishBeforeLayoutChange();
   preferredView.value = viewMode.value === 'stack' ? 'grid' : 'stack';
-  menuCardId.value = '';
-  removal.value = null;
   expandedCardId.value = '';
   revealed.value = {};
   try { uni.setStorageSync('bank-card-view-mode', viewMode.value); }
@@ -839,7 +910,7 @@ async function removeTag(value: any) {
     "
   >
     <template #header>
-      <PageHeader title="" :content-max-width="windowWidth" back @back="back">
+      <PageHeader title="" :content-max-width="windowWidth" in-header-slot back @back="back">
         <view class="header-heading">
           <text class="header-title" :class="themeClass('header-title')">{{ menuTitle || '银行卡' }}</text>
         </view>
@@ -859,9 +930,11 @@ async function removeTag(value: any) {
     <view class="body ui-page-body" :class="themeClass('body')">
       <CategoryTabs class="card-type-switch"
         :items="cardTypeTabs" :current="cardTypes.indexOf(activeCardType)" :progress="tabProgress" variant="underline"
+        :underline-motion="cardSwitchPhase === 'in' ? { ms: slide.ms, curve: slide.curve } : null"
         label="银行卡类型" id-prefix="bank-card-type" @change="switchCardType(cardTypes[$event])" />
       <view class="card-swipe-window" :class="{ 'card-swipe-clipped': cardLayersMoving }">
-      <view class="card-browser-viewport" :style="{ maxWidth: cardAreaMaxWidth + 'px' }">
+      <view ref="cardViewport" class="card-browser-viewport" :style="cardViewportStyle"
+        @transitionend.self="cardTransitionEnd(cardSwitchTarget, $event)">
       <template v-for="layerType in cardTypes" :key="layerType">
       <view v-if="renderCardLayer(layerType)" :id="'card-layer-' + layerType" class="card-browser card-layer"
         :class="{ 'card-browser-moving': cardSwitchPhase !== 'idle' }"
@@ -899,11 +972,11 @@ async function removeTag(value: any) {
             @touchstart="gripCard(cardIndex)" @mousedown="gripCard(cardIndex)"
             :data-card-id="card.id"
             :aria-busy="orderSaving === card.id"
-            :style="[order.style(card.id), stackCardStyle(card, cardIndex, layerType), cardCell(cardIndex, cardsByType[layerType].length)]"
+            :style="[order.style(card.id), cardItemStyle(card, cardIndex, layerType)]"
             :class="[order.classes(card.id), themeClass('card'), { 'card-sort-item': layerType === selectedCardType, 'card-stack-folded': viewMode === 'stack' && !cardExpanded(card) && cardIndex < cardsByType[layerType].length - 1, 'card-stack-expanded': viewMode === 'stack' && cardExpanded(card) }]"
             ><view class="card-face-shell"><view class="card-face-frame"><view
               class="card-face ui-pad-card ui-gap-sm"
-              :class="[themeClass('card-face'), { 'card-face-image': !!coverFile(card), 'card-face-draggable': viewMode === 'stack' && cardsByType[layerType].length > 1, 'card-face-dragging': stackHolding && layerType === selectedCardType }]"
+              :class="[themeClass('card-face'), { 'card-face-image': !!coverFile(card), 'card-face-draggable': viewMode === 'stack' && stackGaps > 0, 'card-face-dragging': stackHolding && layerType === selectedCardType }]"
               :style="coverFile(card) ? {} : { backgroundColor: cardColor(card) }"
               :aria-busy="!!coverLoading[card.id]"
               :role="viewMode === 'stack' ? 'button' : undefined"
@@ -1374,9 +1447,6 @@ color: inherit;
 .card-stack-folded {
   height: $space-controlMin * 2 + $space-card * 2 + $space-inline;
 }
-.card-stack-expanded {
-  margin-bottom: $space-section;
-}
 // 卡片保留页面边距和列宽限制，滑动只在屏幕边缘裁切，左右留白也能绘制卡面。
 .card-swipe-window {
   width: calc(100% + #{$space-page * 2});
@@ -1402,10 +1472,6 @@ color: inherit;
   flex-shrink: 0;
   min-width: 0;
   overflow: visible;
-  /* #ifdef APP */
-  transition-property: transform;
-  transition-duration: 0ms;
-  /* #endif */
 }
 .card-browser { width: 100%; transform-origin: center top; }
 /* #ifdef WEB */
