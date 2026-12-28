@@ -1,0 +1,140 @@
+/* 总览用原型本身生成缩略图。手机上单页不加样机边框或额外工具栏。 */
+#stage {
+  --gutter: clamp(var(--modal),4vw,72px);
+  --gap: clamp(var(--modal),2.4vw,44px);
+  --device-height: min(844px,calc(100dvh - 104px));
+  --device-width: 390px;
+}
+a { color: inherit; text-decoration: none; border-radius: var(--inline) }
+.overview { max-width: 1900px; margin-inline: auto; padding: var(--gap) var(--gutter) }
+.overview-head, .identity, .gallery-tools, .intro, .caption, .tools-line, .catalog-link, .footnote, .paired .caption a {
+  display: flex; align-items: center; justify-content: space-between;
+}
+.identity {
+  display: inline-flex; gap: var(--inline); font: var(--title); font-weight: var(--strong);
+  margin: var(--inline) 0 var(--modal);
+}
+.identity > span {
+  width: 30px; height: 30px; border-radius: 9px; background: var(--ink); color: var(--surface);
+  display: grid; place-items: center;
+}
+.identity .icon { width: 20px; height: 20px }
+.overview-head { align-items: flex-end; gap: var(--inline) }
+.overview-head h1 { font: var(--display); letter-spacing: var(--displayTracking) }
+.overview-head h1 span {
+  margin-left: var(--modal); font: var(--title); color: var(--sub);
+  letter-spacing: normal; vertical-align: middle;
+}
+.gallery-tools { gap: var(--inline) }
+.gallery-tools button, .tools-line .theme-toggle {
+  border-radius: var(--controlMin); background: var(--surface); gap: var(--inline); box-shadow: 0 1px 4px #0e202b08;
+}
+.gallery-tools .icon, .tools-line .icon { width: 19px; height: 19px }
+.gallery-tools .compare { padding: 0 var(--modal); font: var(--body-strong) }
+.selecting .compare { color: var(--surface); background: var(--ink) }
+.intro { color: var(--sub); font: var(--body); margin: var(--inline) 0 var(--gap) }
+.intro span { font: var(--label) }
+.concept-grid { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: calc(var(--gap) + var(--inline)) var(--gap) }
+.concept { position: relative; min-width: 0 }
+.mini {
+  position: relative; border-radius: 8% / 4%; aspect-ratio: 390/775; overflow: hidden; background: var(--surface);
+  box-shadow: 0 2px 5px #1124400a, 0 12px 32px #11244008,0 0 0 1px #2133420b;
+  outline: 4px solid var(--surface); pointer-events: none; user-select: none;
+}
+.mini .phone { --safe-t: var(--inline); --safe-b: 0px; width: 390px; height: 775px; transform-origin: top left }
+.caption { gap: var(--inline); margin: var(--modal) 0 var(--detail) }
+.caption h2 { display: flex; align-items: center; gap: var(--inline); font: var(--brand); font-weight: var(--strong) }
+.caption h2 span { font: var(--body-strong); color: var(--accent) }
+.caption > .icon, .paired .caption .icon { width: 17px; height: 17px; color: var(--sub) }
+.concept > p { color: var(--sub); font: var(--label); text-wrap: pretty }
+.expand { position: absolute; inset: calc(-1 * var(--inline)); border-radius: var(--modal) }
+.selecting .mini::after {
+  content: ""; position: absolute; top: var(--card); right: var(--card); width: 26px; height: 26px;
+  background: var(--surface); box-shadow: 0 0 0 1px var(--border),0 2px 8px #13345e24; border-radius: 50%;
+}
+.selecting .chosen .mini { outline-color: var(--accent) }
+.selecting .chosen .mini::after { background: var(--accent); border: 4px solid var(--surface); box-sizing: border-box }
+.credits { text-align: center; font: var(--label); color: var(--sub); margin-top: calc(2 * var(--gap)) }
+.playing { height: 100vh; height: 100dvh; overflow: hidden }
+.workbench, .comparison { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center }
+.workbench { gap: clamp(32px,6vw,104px); padding: var(--page) var(--overlayBlock) }
+.sidebar {
+  display: flex; flex-direction: column; align-self: center; width: clamp(190px,22vw,250px); max-height: 100%;
+}
+.tools-line { gap: var(--inline); flex-shrink: 0 }
+.catalog-link { gap: var(--inline); min-height: var(--controlMin); font: var(--body-strong); color: var(--sub) }
+.sidebar h1 { font: var(--hero); font-weight: var(--strong); margin: var(--overlayBlock) 0 var(--modal) }
+.sidebar nav { display: flex; flex-direction: column; min-height: 0; overflow: auto; gap: var(--detail) }
+.sidebar nav a {
+  display: flex; align-items: center; min-height: var(--controlMin); flex: none; padding-inline: var(--card);
+  font: var(--card-title); gap: var(--modal); border-radius: var(--card);
+}
+.sidebar nav a span { font: var(--label); color: var(--sub) }
+.sidebar nav a[aria-current] { color: var(--accent); background: var(--surface); box-shadow: 0 2px 7px #09202e08 }
+.sidebar nav a[aria-current] span { color: inherit }
+.sidebar nav .icon { margin-left: auto; width: 16px; height: 16px }
+.footnote { color: var(--sub); margin-top: var(--modal); font: var(--caption) }
+.reset { gap: var(--fieldLabel); font: var(--label) }
+.reset .icon { width: 15px; height: 15px }
+.single { min-width: 0; width: var(--device-width) }
+.frame {
+  width: 100%; height: var(--device-height); border-radius: 34px; overflow: hidden; position: relative;
+  box-shadow: 0 0 0 6px var(--surface),0 0 0 7px #5f749524,0 12px 46px #1c334e14;
+}
+.frame .phone { --safe-t: var(--inline); --safe-b: var(--inline) }
+.explain { color: var(--sub); font: var(--label); margin-top: var(--overlayBlock); text-align: center }
+.comparison { flex-direction: column; gap: var(--inline) }
+.comparison .tools-line, .pair { width: min(88%, 836px) }
+.comparison .tools-line { padding-inline: var(--detail) }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap) }
+.paired { min-width: 0 }
+.paired .caption { margin: 0 0 var(--inline) }
+.paired .caption a { min-height: var(--controlMin); gap: var(--inline); font: var(--title); font-weight: var(--strong) }
+.paired .frame { height: min(844px,calc(100dvh - 152px)) }
+.pair-tabs { display: none }
+.dark .frame { box-shadow: 0 0 0 6px #343942,0 0 0 7px #64748b60,0 14px 44px #0003 }
+@media (max-width: 1350px) {
+  .concept-grid { grid-template-columns: repeat(4,minmax(0,1fr)) }
+}
+@media (max-width: 1040px) {
+  .concept-grid { grid-template-columns: repeat(3,minmax(0,1fr)) }
+}
+@media (max-width: 740px) {
+  .concept-grid { grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: var(--overlayBlock) }
+  .overview { padding: max(var(--overlayBlock),var(--safe-t)) calc(var(--modal) + var(--detail)) max(var(--overlayBlock),var(--safe-b)) }
+  .overview-head h1 { font: var(--hero); font-weight: var(--strong) }
+  .overview-head h1 span,.intro span { display: none }
+  .intro { margin-bottom: var(--overlayBlock); font: var(--label) }
+  .identity { font: var(--body-strong); margin: 0 0 var(--card) }
+  .identity > span { width: 24px; height: 24px; border-radius: 7px }
+  .identity .icon { width: 17px; height: 17px }
+  .caption h2 { font: var(--card-title); font-weight: var(--strong); gap: var(--fieldLabel) }
+  .caption h2 span { font: var(--label-strong) }
+  .caption { margin-top: var(--card); margin-bottom: var(--micro) }
+  .concept p { font: var(--caption) }
+  .gallery-tools .compare { padding-inline: var(--card) }
+  .expand { inset: calc(-1 * var(--fieldLabel)) }
+  .comparison { gap: 0 }
+  .comparison .tools-line { width: 100%; padding: var(--safe-t) var(--inline) 0; background: var(--surface); border-bottom: 1px solid var(--hair) }
+  .comparison .catalog-link { min-width: var(--controlMin); justify-content: center; font-size: 0; gap: 0 }
+  .pair-tabs { display: flex; gap: var(--detail) }
+  .pair-tabs button { padding: 0 var(--inline); font: var(--label-strong); color: var(--sub) }
+  .pair-tabs button[aria-pressed=true] { color: var(--accent); border-bottom: 2px solid var(--accent); border-radius: 0 }
+  .pair { display: block; width: 100%; flex: 1; min-height: 0 }
+  .paired .caption, .paired:not(.foreground) { display: none }
+  .paired, .paired .frame { height: 100%; border-radius: 0; box-shadow: none }
+  .paired .frame .phone { --safe-t: 0px; --safe-b: env(safe-area-inset-bottom,0px) }
+}
+@media (max-width: 680px), (max-height: 480px) {
+  .sidebar, .explain { display: none }
+  .workbench { padding: 0 }
+  .single, .single .frame { width: 100%; height: 100%; border-radius: 0; box-shadow: none }
+  .single .frame .phone { --safe-t: env(safe-area-inset-top,0px); --safe-b: env(safe-area-inset-bottom,0px) }
+}
+@media (max-width: 360px) {
+  .overview { padding-inline: var(--modal) }
+  .concept-grid { column-gap: var(--modal) }
+  .caption > .icon { display: none }
+  .gallery-tools .compare .icon { display: none }
+  .pair-tabs button { padding-inline: var(--detail); font: var(--caption-strong) }
+}

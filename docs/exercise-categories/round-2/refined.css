@@ -1,0 +1,306 @@
+/* 第二轮共用导航。搜索只占用原来的标题栏。 */
+.refined .nav .tool { color: var(--ink) }
+.refined .nav .create,.refined .create .icon { color: #000 }
+.refined .nav .filtered { color: var(--accent) }
+.refined .nav .create .icon { width: 26px; height: 26px }
+.dark .refined .nav .create .icon {
+  color: #000; background: var(--navigationColor); border-radius: 50%; width: 30px; height: 30px; padding: var(--micro);
+}
+.refined .lookup {
+  padding: var(--fieldLabel) var(--inline) var(--fieldLabel) var(--modal); min-height: var(--floatingActionSize);
+}
+.refined .search-field { border-radius: var(--modal) }
+.refined .clear { color: var(--sub) }
+.refined .nav-actions .tool:not(.create) .icon { width: 21px; height: 21px }
+.refined .fold-copy { display: grid; min-width: 0; gap: var(--micro); flex-shrink: 1 }
+.refined .fold-copy .name { font: var(--title); font-weight: var(--strong) }
+.refined .fold-main .count { flex: none; font: var(--label) }
+.refined .fold-main .off { flex: none }
+.refined .child-plus .icon { width: 20px; height: 20px }
+:root:not(.dark) .refined .child-plus { color: #000 }
+.refined .inline-arrow { width: 15px; height: 15px; color: var(--sub); transform: rotate(180deg) }
+.refined .fold-head { gap: 0 }
+.refined .fold-list { scroll-padding-block: var(--inline) }
+.refined .opened .disclose { color: var(--sub) }
+.refined .disclose .icon { width: 17px; height: 17px }
+.refined .rail-name { display: flex; align-items: flex-start; flex-direction: column; min-width: 0 }
+.refined .rail .off { font: var(--badge); color: var(--sub) }
+.refined .split-items { touch-action: pan-y pinch-zoom }
+.refined .heading-edit > .icon { width: 16px; height: 16px; color: var(--sub) }
+.refined .split-panel .heading-edit { min-width: 0; flex-wrap: wrap; gap: var(--detail) }
+.refined .split-panel .group-heading { padding-block: var(--detail) }
+.refined .split-panel .add-child { gap: var(--fieldLabel) }
+.refined .name { line-break: anywhere }
+.refined .no-children { grid-column: 1 / -1 }
+.r1, .r3, .r4, .r5, .r9 { --canvas: var(--paper) }
+:is(.r1,.r3,.r4,.r5,.r9) .search-field { background: var(--surface) }
+.refined .leaves {
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: var(--inline); padding: var(--detail) var(--page) var(--page);
+}
+.leaf {
+  padding: var(--fieldLabel) var(--detail); gap: var(--fieldLabel); font: var(--body-strong);
+  background: var(--quiet); border-radius: var(--card); min-width: var(--controlMin);
+}
+.leaf .badge { width: 20px; height: 20px }
+.leaf .name { max-width: 100%; text-wrap: balance }
+.add-leaf { color: var(--accent); gap: var(--detail); background: var(--wash) }
+.add-leaf .icon { width: 18px; height: 18px }
+.refined .off-dot { width: 12px; height: 12px }
+
+/* 常用入口和原分组中的运动共用同一条记录。 */
+.favorites { flex: none }
+.usual-items { display: grid; grid-template-columns: repeat(var(--amount),minmax(0,1fr)) }
+.usual-link {
+  min-width: 0; flex-direction: column; justify-content: flex-start; gap: var(--fieldLabel);
+  padding-inline: var(--detail); font: var(--body-strong);
+}
+.usual-link .name { max-width: 100%; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.usual-link .badge { width: 44px; height: 44px; border-radius: 50% }
+.usual-link .badge .icon { width: 57%; height: 57% }
+.usual-heading {
+  width: 100%; justify-content: space-between; padding-inline: var(--pad); color: var(--sub); font: var(--label-strong);
+}
+.usual-heading .icon { width: 16px; height: 16px }
+.usual-heading[aria-expanded=true] .icon { transform: rotate(180deg) }
+.favorites.strip, .favorites.foot { display: flex; align-items: center; gap: var(--inline); padding-inline: var(--pad) }
+.usual-label { color: var(--sub); font: var(--label-strong); white-space: nowrap }
+.favorites.strip .usual-items, .favorites.foot .usual-items { flex: 1; min-width: 0; gap: var(--detail) }
+.favorites.strip .usual-link { flex-direction: row; justify-content: center; gap: var(--detail) }
+.favorites.strip .badge { width: 21px; height: 21px; background: none }
+.favorites.strip .badge .icon { width: 100%; height: 100% }
+
+/* 01 · 常用卡片跟随列表，分组保持九宫格触控布局。 */
+.r1 .favorites.card {
+  margin-bottom: var(--card); background: var(--surface); border-radius: 18px;
+}
+.r1 .usual-heading { padding-inline: var(--modal) var(--card); color: var(--ink); font: var(--card-title); font-weight: var(--strong) }
+.r1 .usual-heading .icon { color: var(--sub) }
+.r1 .usual-items { padding: 0 var(--inline) var(--modal) }
+.r1 .usual-link .badge { width: 46px; height: 46px; border-radius: 16px }
+.r1 .usual-link { font: var(--label-strong) }
+.r1 .fold-main .count { color: var(--sub) }
+.r1 .leaf:not(.add-leaf) { background: color-mix(in srgb,var(--art) 4%,var(--quiet)) }
+.r1 .add-leaf { background: transparent; border: 1px dashed color-mix(in srgb,var(--accent) 35%,var(--surface)) }
+
+/* 02 · 只用细线分组，展开后图标与名称上下排列。 */
+.r2 .fold-list { padding-inline: var(--modal); padding-top: 0 }
+.r2 .strip {
+  background: var(--quiet); padding: var(--detail) var(--card); border-radius: 14px; margin: var(--detail) 0 var(--inline);
+}
+.r2 .strip .usual-link { padding: 0; font: var(--label-strong) }
+.r2 .fold { border-radius: 0; margin: 0; box-shadow: none }
+.r2 .fold + .fold { border-top: 1px solid var(--hair) }
+.r2 .fold-head { padding: 0; min-height: 62px }
+.r2 .fold-main { padding: var(--inline) 0; gap: var(--inline) }
+.r2 .fold-main .badge { width: 34px; height: 34px; border-radius: 50% }
+.r2 .opened .fold-main .count { display: none }
+.r2 .leaves { grid-template-columns: repeat(4,minmax(0,1fr)); gap: var(--inline) var(--detail); padding: 0 0 var(--modal) }
+.r2 .leaf { background: none; flex-direction: column; gap: var(--inline); font: var(--label) }
+.r2 .leaf .badge { width: 27px; height: 27px }
+.r2 .leaf .name { text-align: center }
+.r2 .leaf:has(.off-dot) { position: relative }
+.r2 .leaf .off-dot { position: absolute; top: var(--inline); right: var(--detail) }
+
+/* 03 · 两列各自拥有名称和开关的触控区。 */
+.r3 .fold-list { padding-inline: var(--modal) }
+.r3 .fold { margin-bottom: var(--card) }
+.r3 .fold-head { padding-inline: var(--detail) }
+.r3 .fold-main .badge { width: 36px; height: 36px; border-radius: 50% }
+.quick-switches {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: var(--overlayBlock);
+  padding: 0 var(--card) var(--inline) var(--modal);
+}
+.quick-row {
+  display: flex; align-items: center; min-width: 0; border-top: 1px solid var(--hair); gap: var(--detail);
+}
+.quick-name { flex: 1; justify-content: flex-start; padding-block: var(--detail); gap: var(--detail); min-height: var(--floatingActionCompactSize) }
+.quick-name .often { width: 13px; height: 13px; color: var(--pinnedIconColor) }
+.r3 .quick-add { grid-column: 1/-1; padding: 0; gap: var(--detail); justify-content: center; border-top: 1px solid var(--hair); border-radius: 0 }
+.r3 .quick-add .icon { width: 16px; height: 16px }
+.r3 .quick-row .track { width: var(--compactRowMin) }
+
+/* 04 · 常用也可以折叠，收起的分组只露出一行摘要。 */
+.r4 .fold-list { padding-inline: var(--modal) }
+.r4 .fold { border-radius: 0; box-shadow: none; margin-bottom: 0 }
+.r4 .fold:first-child, .r4 .usual-fold + .fold { border-top-left-radius: 18px; border-top-right-radius: 18px }
+.r4 .fold:last-child { border-bottom-left-radius: 18px; border-bottom-right-radius: 18px }
+.r4 .usual-fold { margin-bottom: var(--card); border-radius: 18px }
+.r4 .embedded .usual-label { display: none }
+.r4 .usual-items { padding: var(--detail) var(--inline) var(--modal) }
+.r4 .fold:not(.usual-fold) + .fold { border-top: 1px solid var(--hair) }
+.r4 .fold-main { padding-left: var(--modal) }
+.r4 .fold-main .name { font: var(--card-title); font-weight: var(--strong) }
+.r4 .fold-main .badge { border-radius: var(--card) }
+.r4 .opened .fold-main .count { margin-left: auto }
+.r4 .fold-copy .sample { font: var(--label) }
+.r4 .usual-fold .badge:not(.usual-link .badge) { width: 32px; height: 32px; border-radius: 50% }
+.r4 .leaves { grid-template-columns: repeat(2,minmax(0,1fr)); padding: var(--detail) var(--modal) var(--modal) }
+.r4 .leaf:not(.add-leaf) { justify-content: flex-start; padding-inline: var(--card); gap: var(--inline) }
+.r4 .add-leaf { grid-column: 1/-1; background: none }
+
+/* 05 · 下方常用栏固定，分组可同时展开。 */
+.r5 .fold { border-radius: var(--modal) }
+.r5 .fold-head { min-height: var(--floatingActionSize) }
+.r5 .fold-main { gap: var(--inline); padding-block: var(--inline) }
+.r5 .fold-main .badge { width: 34px; height: 34px }
+.r5 .fold-main .count { font: var(--caption) }
+.r5 .opened .fold-main .count { display: none }
+.r5 .leaves { grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: var(--inline); row-gap: 0; padding-top: 0 }
+.r5 .leaf { justify-content: flex-start; background: none; gap: var(--card); padding-left: var(--inline); min-height: var(--floatingActionCompactSize) }
+.r5 .leaf .badge { width: 24px; height: 24px }
+.r5 .leaf .name { font: var(--card-title); font-weight: 400 }
+.favorites.foot { border-top: 1px solid var(--hair); background: var(--surface); padding-block: var(--inline) max(var(--inline),var(--safe-b)) }
+.foot .usual-label { display: flex; align-items: center; min-height: var(--compactRowMin); padding-right: var(--card); border-right: 1px solid var(--border) }
+.foot .usual-link { font: var(--caption-strong); gap: var(--micro) }
+.foot .usual-link .badge { width: 32px; height: 32px; background: none }
+.foot .usual-link .icon { width: 26px; height: 26px }
+
+/* 06 · 顶部常用同左右栏分开，窄屏可以收起。 */
+.r6 .favorites.top { padding-inline: var(--page); border-top: 1px solid var(--hair) }
+.r6 .usual-heading { padding-inline: var(--detail); font: var(--label-strong) }
+.r6 .usual-items { padding-bottom: var(--card); gap: var(--inline) }
+.r6 .usual-link {
+  background: var(--quiet); border-radius: var(--card); flex-direction: row; justify-content: center;
+  font: var(--body-strong); gap: var(--fieldLabel);
+}
+.r6 .usual-link .badge { width: 24px; height: 24px; background: none }
+.r6 .usual-link .icon { width: 21px; height: 21px }
+.r6 .rail-tab { min-height: var(--floatingActionSize) }
+.r6 .split-items .sport-row { min-height: var(--floatingActionSize) }
+.r6 .split-items .add-child { margin-top: var(--inline) }
+
+/* 07 · 侧栏用同一套运动图标，右侧只展示一组。 */
+.r7 .rail { width: clamp(82px,24cqw,108px); background: var(--paper) }
+.r7 .rail-tab { gap: var(--fieldLabel); align-items: center; padding: var(--card) var(--detail); font: var(--label) }
+.r7 .rail-name { align-items: center }
+.r7 .rail-name .name { text-align: center }
+.r7 .rail-tab .badge { width: 26px; height: 26px }
+.r7 .rail-tab[aria-pressed=true] { color: var(--ink); font-weight: var(--strong) }
+.r7 .rail-tab[aria-pressed=true]::before { height: 34px }
+.r7 .split-panel { padding: 0 var(--card) }
+.r7 .group-heading { border: 0; padding-left: var(--detail); min-height: 64px }
+.r7 .leaves { padding: 0; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--card) var(--inline) }
+.r7 .leaf {
+  flex-direction: column; min-height: 88px; font: var(--body-strong); border-radius: 16px; gap: var(--inline);
+  background: color-mix(in srgb,var(--art) 3%,var(--quiet)); position: relative;
+}
+.r7 .leaf .name { text-align: center }
+.r7 .leaf .badge { width: 30px; height: 30px }
+.r7 .leaf .off-dot { position: absolute; top: var(--inline); right: var(--inline) }
+.r7 .add-leaf {
+  color: var(--accent); min-height: var(--floatingActionCompactSize); flex-direction: row;
+  grid-column: 1/-1; background: transparent; border: 1px dashed var(--border); border-radius: var(--card);
+}
+.usual-detail { display: flex; align-items: center; padding: var(--inline) 0; border-bottom: 1px solid var(--hair) }
+.usual-detail .path-name { display: grid; gap: var(--micro); min-width: 0; font: var(--card-title) }
+.usual-detail .path-name > span + span { font: var(--caption); color: var(--sub); overflow-wrap: anywhere }
+.usual-detail .to-parent { color: var(--sub) }
+.usual-detail .to-parent .icon { width: 16px; height: 16px }
+
+/* 08 · 常用项目和分组在同一侧，主列表只留名称。 */
+.r8 .rail { width: clamp(100px,30cqw,132px); padding-inline: var(--inline); background: var(--paper) }
+.r8 .rail-tab {
+  padding: var(--inline); min-height: var(--floatingActionCompactSize); font: var(--label-strong); color: var(--ink); border-radius: 12px;
+}
+.r8 .rail-tab[aria-pressed=true] { background: var(--surface); color: var(--accent); font-weight: var(--strong) }
+.r8 .rail-tab[aria-pressed=true]::before { display: none }
+.side .usual-label, .rail-title { color: var(--sub); font: var(--caption); padding: var(--modal) var(--inline) var(--detail) }
+.side .usual-items { display: flex; flex-direction: column; gap: 0; padding: 0 0 var(--inline); border-bottom: 1px solid var(--hair) }
+.side .usual-link { flex-direction: row; gap: var(--inline); justify-content: flex-start; padding-inline: var(--inline); font: var(--body-strong) }
+.side .usual-link .badge { width: 22px; height: 22px; background: transparent }
+.side .usual-link .icon { width: 100%; height: 100% }
+.side .usual-link .name { text-align: left; min-width: 0 }
+.r8 .split-panel { padding-inline: var(--card) }
+.r8 .heading-edit > .icon { width: 14px; height: 14px; margin-left: var(--detail) }
+.r8 .split-panel .small { background: var(--fill); width: 36px; height: 36px; border-radius: 12px }
+.r8 .split-panel .small .icon { width: 22px; height: 22px }
+.r8 .split-panel .sport-name { gap: var(--card) }
+.r8 .sport-row + .sport-row::before { left: calc(var(--controlMin) + var(--detail)) }
+.r8 .split-panel .sport-name .chevron { margin-right: var(--inline) }
+.r8 .split-panel .sport-name:has(.off) { gap: var(--fieldLabel) }
+.r8 .split-panel .sport-name:has(.off) .chevron { display: none }
+
+/* 09 · 右侧连续折叠区，左栏随滚动高亮。 */
+.r9 .rail { width: clamp(94px,27cqw,128px); padding-top: var(--inline) }
+.r9 .split { border: none }
+.r9 .rail-tab { min-height: var(--floatingActionSize); font: var(--label-strong) }
+.r9 .rail-tab[aria-pressed=true] { background: transparent; font-weight: var(--strong) }
+.linked {
+  min-width: 0; flex: 1; padding: var(--detail) var(--page) var(--safety) 0; position: relative;
+  scroll-padding-block: var(--detail);
+}
+.linked .fold { border-radius: var(--modal); margin-bottom: var(--card); position: relative }
+.linked .fold-head {
+  position: sticky; top: 0; z-index: 1; min-height: var(--floatingActionCompactSize); background: var(--surface);
+  border-radius: var(--modal); padding-right: 0;
+}
+.linked .fold-main { padding-left: var(--card); gap: var(--detail); font: var(--card-title); font-weight: var(--strong); flex-wrap: wrap }
+.linked .fold-main .off { font: var(--badge-strong) }
+.linked .more .icon { width: 18px; height: 18px }
+.linked .leaves { gap: var(--inline); grid-template-columns: repeat(2,minmax(0,1fr)); padding: 0 var(--inline) var(--inline) }
+.linked .leaf {
+  border-radius: 10px; gap: var(--fieldLabel); background: color-mix(in srgb,var(--art) 6%,var(--quiet));
+  font: var(--label-strong);
+}
+.linked .leaf .badge { width: 18px; height: 18px }
+
+/* 10 · 切换折叠与分栏时保留选中的分组。 */
+.r10 .favorites.strip { padding: var(--detail) var(--modal) var(--inline); border-bottom: 1px solid var(--hair) }
+.r10 .favorites.strip .usual-items { gap: var(--fieldLabel) }
+.r10 .strip .usual-link { background: var(--quiet); border-radius: var(--card); font: var(--label-strong) }
+.view-picker { display: flex; align-items: center; justify-content: space-between; padding: var(--inline) var(--pad) }
+.view-picker h2 { font: var(--card-title); font-weight: var(--strong) }
+.view-picker > div { display: flex; gap: var(--micro); padding: var(--micro); background: var(--quiet); border-radius: 12px }
+.view-picker button { min-width: 62px; font: var(--label-strong); border-radius: 11px; color: var(--sub) }
+.view-picker button[aria-pressed=true] { color: var(--ink); background: var(--surface); box-shadow: 0 1px 5px #14233b17 }
+.r10 .rail { width: clamp(116px,34cqw,154px); background: var(--paper) }
+.r10 .rail-tab { flex-direction: row; justify-content: flex-start; align-items: center; gap: var(--fieldLabel); font: var(--label-strong) }
+.r10 .rail-tab .badge { width: 22px; height: 22px }
+.r10 .rail-tab[aria-pressed=true] { color: var(--ink); font-weight: var(--strong) }
+.r10 .rail-tab[aria-pressed=true]::before { display: none }
+.r10 .rail-tab .name { text-wrap: balance }
+.r10 .split-panel { padding-left: var(--card) }
+.r10 .sport-row { min-height: 54px }
+.r10 .split-panel .sport-row + .sport-row::before { display: none }
+.r10 .check { width: 20px; height: 20px; border-color: var(--faint) }
+.r10 [aria-checked=true] .check { color: var(--accent); background: var(--wash); border: 1px solid color-mix(in srgb,var(--accent) 36%,var(--surface)) }
+.r10 .fold-list { background: var(--paper); padding-top: var(--card) }
+.r10 .leaves { gap: var(--fieldLabel) }
+.r10 .fold .leaf:not(.add-leaf) { background: color-mix(in srgb,var(--art) 8%,var(--surface)) }
+
+@container (max-width: 364px) {
+  .refined .fold-main .name { font: var(--card-title); font-weight: var(--strong) }
+  .refined .fold .leaf { gap: var(--detail); font: var(--label-strong) }
+  .r1 .fold .leaf .badge,.r10 .fold .leaf .badge { width: 17px; height: 17px }
+  .r1 .leaves,.r10 .leaves { gap: var(--detail); padding-inline: var(--inline) }
+  .r2 .fold-list,.r3 .fold-list,.r4 .fold-list { padding-inline: var(--page) }
+  .refined .strip .usual-link { font: var(--label-strong); padding: 0; gap: var(--tight) }
+  .refined .strip .badge { width: 18px; height: 18px }
+  .r2 .leaf .off-dot { right: 0 }
+  .r2 .fold-main, .r5 .fold-main { gap: var(--fieldLabel) }
+  .r2 .fold-main .badge,.r5 .fold-main .badge { width: 30px; height: 30px }
+  .r3 .quick-switches { gap: 0 var(--card); padding-inline: var(--card) }
+  .r4 .fold-main { padding-left: var(--card) }
+  .r4 .fold-main .count { display: none }
+  .r4 .fold-copy .sample { font: var(--caption) }
+  .r6 .usual-items { gap: var(--detail) }
+  .r6 .usual-link { gap: var(--detail); font: var(--label-strong) }
+  .r7 .rail-tab .name { font: var(--caption-strong) }
+  .r7 .split-panel,.r8 .split-panel { padding-inline: var(--inline) }
+  .r8 .rail { width: 100px; padding-inline: var(--fieldLabel) }
+  .r8 .rail-tab, .r8 .usual-link, .r8 .usual-label, .rail-title { padding-inline: var(--fieldLabel) }
+  .r8 .heading-edit > .icon { display: none }
+  .r8 .split-panel .sport-name { gap: var(--inline) }
+  .r9 .rail { width: 90px }
+  .r9 .linked { padding-right: var(--inline) }
+  .r9 .fold-head .fold-main { font: var(--body-strong); padding-inline: var(--inline) 0 }
+  .r9 .leaves { gap: var(--detail) }
+  .r10 .rail-tab { padding-inline: var(--inline) var(--detail) }
+  .r10 .rail-tab .badge { width: 18px; height: 18px }
+  .r10 .split-panel { padding-left: var(--inline) }
+  .r10 .rail { width: 110px }
+}
+@media (max-width: 740px) {
+  .refinements .identity::after { content: "第二轮"; font: var(--caption); color: var(--sub); margin-left: var(--detail) }
+}

@@ -1,0 +1,524 @@
+/* 同一触控尺度、主题、图标与表单，十种导航和列表结构。 */
+* { box-sizing: border-box; scrollbar-width: none; -webkit-tap-highlight-color: transparent }
+::-webkit-scrollbar { display: none }
+[hidden] { display: none !important }
+:root {
+  --ink: var(--navigationColor);
+  --sub: var(--secondaryTextColor);
+  --surface: var(--surfaceColor);
+  --paper: color-mix(in srgb, var(--backgroundColor) 72%, var(--surface));
+  --hair: color-mix(in srgb, var(--ink) 8%, transparent);
+  --border: color-mix(in srgb, var(--ink) 16%, transparent);
+  --quiet: color-mix(in srgb, var(--ink) 4.5%, var(--surface));
+  --faint: color-mix(in srgb, var(--sub) 64%, var(--surface));
+  --danger: #cc3544;
+  --accent: var(--accentColor);
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --pad: var(--modal);
+  -webkit-text-size-adjust: 100%;
+}
+:root.dark { --danger: #ff7e8c; --quiet: color-mix(in srgb, var(--ink) 7%, var(--surface)); --hair: #ffffff18 }
+body {
+  margin: 0; font: var(--body); color: var(--ink); font-variant-numeric: tabular-nums;
+  background: var(--paper); -webkit-font-smoothing: antialiased;
+}
+h1,h2,h3,p { margin: 0 }
+button, input {
+  margin: 0; font: inherit; color: inherit; padding: 0; border: 0; background: transparent;
+  -webkit-appearance: none; appearance: none;
+}
+button {
+  min-width: var(--controlMin); min-height: var(--controlMin); flex-shrink: 0; display: inline-flex; cursor: pointer;
+  align-items: center; justify-content: center; text-align: center; touch-action: manipulation;
+  border-radius: var(--inline);
+}
+input { min-width: 0; font: var(--title); font-weight: 400; border-radius: 0 }
+input::-webkit-search-cancel-button { display: none }
+input::placeholder { color: color-mix(in srgb, var(--sub) 85%, var(--surface)) }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: var(--micro) solid var(--accent); outline-offset: calc(-1 * var(--micro)) }
+button:disabled { cursor: default; color: var(--faint) }
+.icon { display: block; width: 22px; height: 22px; flex: none; vertical-align: middle }
+#icons { position: absolute; pointer-events: none }
+.chevron { color: var(--faint); width: 17px; height: 17px }
+.phone {
+  --wash: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  --canvas: var(--surface);
+  --safety: max(var(--overlayBlock),var(--safe-b));
+  position: relative; isolation: isolate; width: 100%; height: 100%; overflow: hidden;
+  container-type: inline-size; background: var(--canvas); color: var(--ink); font: var(--body); text-align: left;
+}
+.screen,.main-content { display: flex; flex-direction: column; min-height: 0; flex: 1 }
+.screen { height: 100%; padding-top: var(--safe-t); padding-inline: env(safe-area-inset-left) env(safe-area-inset-right) }
+.main-content { position: relative }
+.scroll {
+  min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch; overflow-anchor: none;
+}
+.main-content > .scroll { flex: 1; padding-bottom: var(--safety) }
+.name, .nav h1, .dialog-head h2, .path, .hint, .confirm p { overflow-wrap: anywhere; min-width: 0 }
+.name { text-align: left }
+h2 { font: var(--title); font-weight: var(--strong) }
+h3 { font: var(--body-strong) }
+.mobile-head { flex: none }
+.nav, .nav-actions, .lookup, .search-field, .setting, .dialog-head, .form-actions, .section-label, .path,
+.group-heading, .sport-row, .page-meta, .sheet-info, .detail-meta, .fold-head, .card-caption {
+  display: flex; align-items: center;
+}
+.nav {
+  min-height: var(--floatingActionSize); padding: var(--detail) var(--inline);
+  justify-content: space-between; gap: var(--inline);
+}
+.nav h1 { font: var(--brand); font-weight: var(--strong); flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.nav .return .icon { width: 26px; height: 26px }
+.nav .tool { color: var(--ink) }
+.nav .tool.create { color: var(--accent) }
+.create .icon { width: 26px; height: 26px }
+.nav .filtered { color: var(--accent); position: relative }
+.nav .filtered::after {
+  content: ""; position: absolute; right: var(--fieldLabel); top: var(--inline);
+  background: var(--accent); width: 7px; height: 7px; border-radius: 50%;
+}
+.large-title {
+  margin: 0 calc(var(--page) + var(--inline)) var(--card);
+  font: var(--hero); font-weight: var(--strong); letter-spacing: var(--displayTracking);
+}
+.lookup { gap: var(--inline); padding: var(--detail) var(--pad) var(--card) }
+.search-field {
+  gap: var(--inline); padding: 0 0 0 var(--card); height: var(--controlMin); flex: 1; min-width: 0;
+  color: var(--sub); border-radius: var(--card); background: var(--quiet); cursor: text;
+}
+.search-field .icon { width: 19px; height: 19px }
+.search-field:focus-within { box-shadow: inset 0 0 0 1px var(--accent) }
+.search-field input { color: var(--ink); width: 100%; height: 100%; outline: 0 }
+.search-field input::placeholder { font: var(--body) }
+.lookup .action { padding: 0 var(--detail) }
+.action, .add-child, .primary, .quick-add { font: var(--body-strong); color: var(--accent); gap: var(--detail) }
+.filtered { color: var(--accent) }
+.filter-summary { display: flex; padding: 0 var(--pad) var(--inline) }
+.filter-summary button {
+  background: var(--wash); color: var(--accent); border-radius: var(--card); padding: 0 var(--card);
+  gap: var(--inline); font: var(--label-strong);
+}
+.filter-summary .icon { width: 16px; height: 16px }
+.badge {
+  --fill: color-mix(in srgb, var(--art) 11%, var(--surface));
+  --glyph: color-mix(in srgb, var(--art) 89%, var(--ink));
+  display: inline-grid; place-items: center; flex: none; width: 42px; height: 42px;
+  color: var(--glyph); border-radius: 14px; background: var(--fill);
+}
+.dark .badge { --fill: color-mix(in srgb, var(--art) 19%, var(--surface)); --glyph: color-mix(in srgb, var(--art) 74%, white) }
+.badge .icon { width: 62%; height: 62% }
+.badge.small { width: 36px; height: 36px; border-radius: var(--card) }
+.badge.medium { width: 34px; height: 34px; border-radius: var(--card) }
+.badge.plain { width: 24px; height: 24px; background: transparent }
+.badge.plain .icon { width: 100%; height: 100% }
+.badge[style*="#ffffff"] { background: #758194; color: white }
+.dark .badge[style*="#000000"] { background: #aeb6c1; color: black }
+.more, .question { color: var(--sub) }
+.count, .sample, .fraction { color: var(--sub); font: var(--label); white-space: nowrap }
+.off, .preset {
+  white-space: nowrap; color: var(--sub); font: var(--badge); padding: var(--micro) var(--fieldLabel);
+  background: var(--quiet); border-radius: var(--fieldLabel);
+}
+.off-dot {
+  display: inline-block; width: 13px; height: 13px; flex: none; border: 1.5px solid var(--sub); border-radius: 50%;
+  background: linear-gradient(135deg, transparent 44%,var(--sub) 45% 55%,transparent 56%);
+}
+.switch .track {
+  width: var(--switchTrackWidth); height: var(--switchTrackHeight); border-radius: var(--switchTrackHeight);
+  display: flex; align-items: center; background: color-mix(in srgb, var(--sub) 28%, var(--surface));
+  padding: var(--micro);
+}
+.track::before {
+  content: ""; width: var(--switchThumb); height: var(--switchThumb); border-radius: 50%;
+  display: block; background: white; box-shadow: 0 1px 3px #0e214c25;
+}
+.switch[aria-checked=true] .track { background: var(--accent) }
+.switch[aria-checked=true] .track::before { margin-left: auto }
+.check { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--border); display: grid; place-items: center }
+[aria-checked=true] .check { color: var(--surface); background: var(--accent); border-color: var(--accent) }
+.check .icon { width: 16px; height: 16px }
+.empty { display: grid; align-content: center; justify-items: center; align-self: center; flex: 1; color: var(--sub); gap: var(--inline) }
+.empty > .icon { width: 32px; height: 32px; color: var(--faint) }
+.no-children { text-align: center; color: var(--sub); padding: var(--card) 0 }
+.section-label { justify-content: space-between; min-height: var(--controlMin) }
+.group-heading { gap: var(--detail); min-height: var(--floatingActionSize) }
+.heading-edit, .sport-name, .fold-main, .edit-current, .option-name {
+  justify-content: flex-start; text-align: left; flex: 1; gap: var(--inline); font: var(--title);
+}
+.heading-edit { font-weight: var(--strong) }
+.group-heading .name { flex-shrink: 1 }
+.sport-row { gap: var(--inline); min-height: var(--floatingActionSize); position: relative }
+.sport-row + .sport-row::before {
+  content: ""; position: absolute; height: var(--hairline); background: var(--hair);
+  top: 0; right: 0; left: calc(var(--controlMin) + var(--detail));
+}
+.sport-name { min-height: inherit; gap: var(--card); font: var(--card-title); font-weight: 400; padding-block: var(--detail) }
+.sport-name .chevron { margin-left: auto }
+.add-child { width: 100%; min-height: var(--floatingActionSize); margin-top: var(--detail) }
+.add-child .icon,.quick-add .icon,.action .icon { width: 18px; height: 18px }
+.results { padding: 0 var(--pad); background: var(--surface); display: flex; flex-direction: column }
+.results section { flex: none }
+.results .group-heading { border-bottom: var(--hairline) solid var(--hair); gap: var(--inline) }
+.results .rows { padding-left: var(--inline) }
+.results .badge.small { background: var(--quiet) }
+.results .add-child { justify-content: flex-start; padding-left: var(--inline) }
+
+/* 01 · 一次只打开一组，展开后单手编辑九宫格。 */
+.v1, .v2, .v8, .v10 { --canvas: var(--paper) }
+.v1 .nav h1, .v3 .nav h1, .v8 .nav h1 { text-align: center; margin-left: var(--controlMin) }
+.v1 .nav .create .icon, .v8 .nav .create .icon, .v7 .nav .create .icon {
+  width: 30px; height: 30px; background: var(--accent); color: var(--surface); border-radius: 50%; padding: var(--detail);
+}
+.v1 .lookup,.v8 .lookup { padding-top: 0 }
+.v1 .search-field,.v2 .search-field,.v8 .search-field { background: var(--surface) }
+.fold-list { padding: var(--detail) var(--page) 0 }
+.fold {
+  border-radius: 18px; background: var(--surface); margin-bottom: var(--inline);
+  box-shadow: 0 1px 3px #132c5003;
+}
+.fold-head { min-height: 64px; padding-right: var(--detail) }
+.fold-main {
+  padding: var(--card) var(--detail) var(--card) var(--card); font-weight: var(--strong); gap: var(--card);
+}
+.fold-main .count { margin-left: auto }
+.fold-main .badge { width: 40px; height: 40px }
+.disclose { color: var(--sub) }
+.disclose .icon { width: 18px; height: 18px }
+.opened .disclose .icon { transform: rotate(180deg) }
+.opened .fold-main .count { margin-left: 0 }
+.opened .fold-main { padding-right: 0 }
+.tile-set {
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--inline);
+  padding: 0 var(--card) var(--card);
+}
+.tile {
+  background: color-mix(in srgb,var(--art) 5%,var(--quiet)); border-radius: 12px; gap: var(--fieldLabel);
+  padding: var(--fieldLabel) var(--detail); font: var(--body-strong);
+}
+.tile .badge { width: 20px; height: 20px }
+.tile.new-tile { color: var(--accent); background: transparent; border: 1px dashed color-mix(in srgb,var(--accent) 34%,var(--surface)) }
+.tile.new-tile .icon { width: 17px; height: 17px }
+.fold .rows, .fold .manage-title { padding-inline: var(--card) }
+.fold .manage-title { border-top: 1px solid var(--hair) }
+.fold .manage-title .action { width: 100% }
+
+/* 02 · 带摘要的系统设置式目录和独立详情。 */
+.index-page, .detail-page { padding: var(--detail) var(--pad) 0 }
+.directory { background: var(--surface); border-radius: 18px; overflow: hidden }
+.directory-row {
+  width: 100%; min-height: 76px; justify-content: flex-start; position: relative;
+  padding: var(--card) var(--card) var(--card) var(--modal); gap: var(--card);
+}
+.directory-row + .directory-row::before {
+  content: ""; position: absolute; top: 0; right: 0; height: var(--hairline); background: var(--hair);
+  left: calc(var(--modal) + var(--controlMin) + var(--inline));
+}
+.directory-copy { display: grid; flex: 1; gap: var(--micro); text-align: left; min-width: 0; font: var(--title) }
+.sample { overflow: hidden; text-overflow: ellipsis }
+.directory-row .chevron { margin-left: calc(-1 * var(--fieldLabel)) }
+.v2 .directory-row .badge { background: color-mix(in srgb,var(--art) 88%,#153545); color: white; border-radius: 50% }
+.v2 .directory-row .badge[style*="#ffffff"] { color: #27272a }
+.v2 .nav h1 { text-align: center }
+.v2 .search-field { border-radius: var(--modal) }
+.detail-meta, .detail-page .rows {
+  padding-inline: var(--card); background: var(--surface); border-radius: var(--modal);
+}
+.detail-meta { gap: var(--card); min-height: 64px }
+.settings-link { justify-content: flex-start; gap: var(--inline); font: var(--card-title); margin-right: auto }
+.detail-page .section-label { padding: var(--card) var(--detail) var(--inline) }
+.detail-page .section-label h2 { font: var(--label-strong); color: var(--sub) }
+
+/* 03 · 十二个大图标，子分类在底部展开。 */
+.v3 .lookup { padding-inline: calc(var(--page) + var(--inline)) }
+.v3 .search-field { border-radius: 28px; padding-left: var(--modal) }
+.grid-page { padding: var(--card) var(--page) 0 }
+.icon-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--section) var(--detail) }
+.grid-slot { display: flex; flex-direction: column; align-items: center }
+.grid-item { width: 100%; gap: var(--detail); flex-direction: column; padding-block: var(--inline); border-radius: 16px }
+.grid-item .name { max-width: 100%; text-align: center; font: var(--body-strong) }
+.grid-item .badge { width: clamp(56px,17cqw,76px); height: clamp(56px,17cqw,76px); border-radius: 32%; margin-bottom: var(--detail) }
+.grid-item .badge .icon { width: 56%; height: 56% }
+.grid-item .count { font: var(--caption) }
+.grid-item.current { background: var(--wash) }
+.grid-slot .switch { margin-top: calc(-1 * var(--card)) }
+
+/* 04 · 两栏独立滚动。 */
+.split { display: flex; flex: 1; min-height: 0; border-top: 1px solid var(--hair) }
+.rail { width: clamp(96px,29cqw,132px); padding-bottom: var(--safety); flex: none; background: var(--paper) }
+.rail-tab {
+  display: flex; flex-direction: column; align-items: flex-start; width: 100%; min-height: 60px;
+  color: var(--sub); position: relative; border-radius: 0; padding: var(--inline) var(--fieldLabel) var(--inline) var(--card);
+}
+.rail-tab .name { text-wrap: balance }
+.rail-tab[aria-pressed=true] { color: var(--accent); background: var(--surface); font-weight: var(--strong) }
+.rail-tab[aria-pressed=true]::before {
+  content:""; position: absolute; left: 0; width: var(--detail); border-radius: 5px; height: 22px; background: currentColor;
+}
+.rail .off { padding: 0; background: transparent }
+.split-panel { flex: 1; min-width: 0; padding: 0 var(--inline) 0 var(--modal); display: flex; flex-direction: column }
+.split-panel .group-heading { flex: none; padding-top: var(--detail); border-bottom: 1px solid var(--hair) }
+.split-panel .heading-edit .badge { display: none }
+.split-panel .sport-row { min-height: 60px }
+.split-panel .sport-name { gap: var(--inline) }
+.split-panel .small { width: 26px; height: 26px; background: transparent }
+.split-panel .small .icon { width: 23px; height: 23px }
+.split-panel .sport-row + .sport-row::before { left: calc(var(--compactRowMin) + var(--micro)) }
+.split-items { padding-bottom: var(--safety) }
+
+/* 05 · 上方横滑页签，保留每组的滚动位置。 */
+.v5 { --accent: #007d72; --canvas: var(--paper) }
+.dark .v5 { --accent: #67ddca }
+.v5 .mobile-head, .tabs { background: var(--surface) }
+.tabs, .dock, .tab-strip { display: flex; flex: none }
+.tab-strip { overflow-x: auto; overscroll-behavior-inline: contain; flex: 1; min-width: 0; scroll-padding: var(--page) }
+.tab-item, .pick-all { gap: var(--fieldLabel); color: var(--sub); position: relative; border-radius: 0 }
+.tab-item { padding: var(--inline) var(--card); max-width: 46cqw }
+.tab-item .name { text-align: center }
+.tab-item[aria-pressed=true] { color: var(--accent); font-weight: var(--strong) }
+.tabs .tab-item { flex-direction: column; padding-bottom: var(--card); gap: var(--inline); font: var(--label-strong) }
+.tabs .badge { width: 38px; height: 38px; color: var(--sub); background: var(--quiet); border-radius: 50% }
+.tabs .badge .icon { width: 25px; height: 25px }
+.tabs .tab-item[aria-pressed=true] .badge { color: var(--surface); background: var(--accent) }
+.tabs .tab-item[aria-pressed=true]::after {
+  content: ""; position: absolute; bottom: 0; height: 3px; width: 25px; border-radius: 4px; background: currentColor;
+}
+.pick-all { border-left: 1px solid var(--hair); min-width: var(--floatingActionCompactSize); background: var(--surface) }
+.page-body { padding: 0 var(--page); touch-action: pan-y pinch-zoom }
+.page-meta { gap: var(--inline); padding-inline: var(--inline); min-height: var(--floatingActionSize) }
+.edit-current { font-weight: var(--strong) }
+.edit-current .icon { width: 16px; height: 16px; color: var(--sub) }
+.page-body .rows { padding-inline: var(--modal); background: var(--surface); border-radius: 18px }
+.page-body .sport-row { min-height: 60px }
+.v5 .page-body .small { color: var(--accent); background: var(--wash) }
+.minute { display: inline-flex; align-items: center; gap: var(--tight); color: var(--sub); font: var(--caption); white-space: nowrap }
+.minute .icon { width: 14px; height: 14px }
+
+/* 06 · 所有运动连续展示，标签的点击范围包含上下留白。 */
+.v6 { --accent: #6252c8 }
+.dark .v6 { --accent: #b9b0ff }
+.tag-page { padding: 0 calc(var(--pad) + var(--detail)) }
+.tag-page .section-label { margin-bottom: var(--detail) }
+.tag-page .section-label h2 { color: var(--sub); font: var(--label-strong) }
+.tag-section { padding: var(--inline) 0 var(--modal) }
+.tag-section + .tag-section { border-top: 1px solid var(--hair) }
+.tag-section .heading-edit { gap: var(--card) }
+.tag-section .group-heading { gap: 0 }
+.tag-section .icon { width: 20px; height: 20px }
+.tag-section .tool:not(.more) { color: var(--accent) }
+.tag-list { display: flex; flex-wrap: wrap; gap: 0 var(--inline); margin-top: var(--detail) }
+.tag { max-width: 100% }
+.chip {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--fieldLabel);
+  min-height: 34px; border-radius: 99px; background: var(--quiet); padding: var(--fieldLabel) var(--modal);
+  overflow-wrap: anywhere;
+}
+.tag .chip .icon { width: 15px; height: 15px }
+.tag[aria-checked=true] .chip { color: var(--accent); background: var(--wash) }
+
+/* 07 · 运动插画使用原有业务图标，分组名称保留完整。 */
+.cards-page { padding: var(--inline) var(--pad) 0 }
+.cards { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--modal) var(--card) }
+.art-card { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: var(--inline); min-width: 0 }
+.artwork {
+  display: block; width: 100%; aspect-ratio: 1.77; overflow: hidden; border-radius: 18px;
+  background: color-mix(in srgb, var(--ink) 12%, var(--surface)); color: var(--ink);
+}
+.artwork > svg { width: 100%; height: 100%; display: block }
+.athlete { color: color-mix(in srgb,var(--ink) 74%,#152540); filter: drop-shadow(0 2px 2px #0001) }
+.dark .athlete { color: color-mix(in srgb,var(--ink) 38%,#fff) }
+.dark .artwork .halo { fill: var(--ink); opacity: .18 }
+.dark .artwork { background: color-mix(in srgb,var(--ink) 21%,var(--surface)) }
+.card-caption { justify-content: space-between; gap: var(--detail); padding: 0 var(--detail); font: var(--card-title) }
+.card-caption .count { font: var(--caption) }
+.v7 .card-caption .name { font-weight: var(--strong) }
+.v7 .detail-page { background: var(--paper); padding-top: var(--page) }
+.v7 .in-group { background: var(--paper) }
+
+/* 08 · 常用运动始终链接至同一条子分类。 */
+.v8 { --accent: #644ed6 }
+.dark .v8 { --accent: #b9aaff }
+.frequent { padding-inline: var(--pad) }
+.frequent h2 { font: var(--label-strong); color: var(--sub); margin: var(--inline) var(--detail) var(--inline) }
+.shortcuts {
+  display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: var(--detail);
+  background: var(--surface); border-radius: 18px; padding: var(--modal) var(--inline);
+  margin-bottom: calc(var(--modal) + var(--detail));
+}
+.shortcut { flex-direction: column; gap: var(--inline); justify-content: flex-start }
+.shortcut .name { text-align: center; max-width: 100% }
+.shortcut .badge { width: 50px; height: 50px; border-radius: 50% }
+.frequent .directory-row { min-height: 60px; padding-block: var(--inline) }
+.frequent .directory-row .badge { width: 34px; height: 34px; border-radius: 11px }
+.frequent .directory-row + .directory-row::before { left: calc(var(--modal) + var(--controlMin) + var(--micro)) }
+.frequent .group-heading { padding-inline: var(--card) }
+.frequent .group-heading + .group-heading { border-top: 1px solid var(--hair) }
+
+/* 09 · 选中圆圈负责启停，运动名称负责编辑。 */
+.v9 { --accent: #15815f }
+.dark .v9 { --accent: #67d5ab }
+.quick { padding: var(--detail) var(--pad) var(--card) }
+.segment { display: flex; background: var(--quiet); padding: var(--tight); border-radius: 14px }
+.segment button { flex: 1; font: var(--body-strong); color: var(--sub); border-radius: 11px }
+.segment button[aria-pressed=true] { color: var(--ink); background: var(--surface); box-shadow: 0 1px 5px #08163114 }
+.v9 .quick .segment button[aria-pressed=true] { color: var(--surface); background: var(--accent) }
+.check-page { padding-inline: var(--pad) }
+.check-page section { padding-bottom: var(--card) }
+.check-page section + section { border-top: 1px solid var(--hair); padding-top: var(--card) }
+.check-page .group-heading { padding-left: var(--detail) }
+.option-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--detail) var(--inline) }
+.check-option { display: flex; align-items: center; gap: var(--micro) }
+.long-name { grid-column: 1 / -1 }
+.option-name { font: var(--card-title); font-weight: 400 }
+.quick-add { justify-content: flex-start; padding-left: var(--card); gap: var(--card) }
+.quick-add .icon { width: 22px; height: 22px }
+.check-page .empty { height: 100% }
+
+/* 10 · 底部切组栏与正文独立，适配底部安全区。 */
+.v10 .page-body { padding-top: var(--detail); padding-bottom: var(--pad) }
+.banner {
+  display: flex; width: 100%; min-height: 108px; position: relative; isolation: isolate; overflow: hidden;
+  align-items: center; justify-content: space-between; background: var(--surface); border-radius: 18px;
+  padding: var(--card) calc(var(--card) + var(--inline)); text-align: left;
+}
+.banner-copy { width: 60%; position: relative; z-index: 1; display: grid; justify-items: start; gap: var(--detail); font: var(--heading); font-weight: var(--strong) }
+.banner > .icon { width: 20px; height: 20px; color: var(--ink); position: absolute; top: var(--inline); right: var(--card) }
+.wide-art {
+  aspect-ratio: auto; position: absolute; inset: 0; z-index: -1; display: flex; justify-content: flex-end;
+  background: linear-gradient(100deg,color-mix(in srgb,var(--ink) 4%,var(--surface)),color-mix(in srgb,var(--ink) 15%,var(--surface)));
+}
+.wide-art svg { height: 100%; width: 61%; mask-image: linear-gradient(90deg, transparent, #000 34%) }
+.art-settings { flex-direction: column; align-items: flex-start }
+.art-settings .edit-current { max-width: 68%; font: var(--brand); font-weight: var(--strong) }
+.art-settings .setting { font: var(--label); min-height: var(--controlMin); gap: var(--inline) }
+.v10 .page-body .rows { margin-top: var(--card) }
+.v10 .sport-row { min-height: 55px }
+.v10 .sport-name .small { background: none; width: 28px; height: 28px }
+.v10 .sport-name .icon { width: 24px; height: 24px }
+.v10 .sport-row + .sport-row::before { left: calc(var(--controlMin) - var(--detail)) }
+.dock { background: var(--surface); padding-bottom: var(--safe-b); border-top: 1px solid var(--hair) }
+.dock .tab-strip { scroll-snap-type: x proximity }
+.dock .tab-item, .dock .pick-all { flex-direction: column; gap: var(--detail); font: var(--caption-strong); min-height: 68px }
+.dock .tab-item { flex: 0 0 33.3333%; scroll-snap-align: center; padding-inline: var(--detail) }
+.dock .pick-all { width: 19%; color: var(--ink) }
+.dock .tab-item .badge { color: currentColor }
+.dock .tab-item[aria-pressed=true] { color: var(--accent); font-weight: var(--strong) }
+
+/* 搜索、筛选、短表单和选择面板。 */
+.shade {
+  position: absolute; inset: 0; display: flex; justify-content: center; align-items: center;
+  padding: max(var(--safe-t),var(--pad)) var(--pad) max(var(--safe-b),var(--pad));
+  background: #08142552; z-index: 5; backdrop-filter: blur(3px);
+}
+.shade:has(.sheet) { align-items: flex-end; padding: max(var(--safe-t),var(--overlayBlock)) 0 0; backdrop-filter: none }
+.modal {
+  position: relative; display: flex; flex-direction: column; width: 100%; max-width: 440px; min-width: 0; max-height: 100%;
+  background: var(--overlayColor); border-radius: 22px; box-shadow: 0 18px 64px #0b15252b;
+  padding: var(--inline) var(--modal) 0; outline: none;
+}
+.sheet { border-radius: 24px 24px 0 0; padding: var(--card) var(--pad) max(var(--card),var(--safe-b)); max-height: 92% }
+.sheet::before {
+  content: ""; position: absolute; left: 50%; transform: translateX(-50%); width: 36px; height: 4px; border-radius: 5px;
+  background: var(--border); top: var(--inline);
+}
+.dialog-head { justify-content: space-between; min-height: var(--floatingActionSize); flex: none; gap: var(--inline); margin-right: calc(-1 * var(--inline)) }
+.dialog-head h2 { font: var(--brand); font-weight: var(--strong) }
+.dialog-head .tool { color: var(--sub) }
+.dialog-head .icon { width: 20px; height: 20px }
+.sheet .dialog-head { touch-action: none }
+.sheet-info { justify-content: space-between; flex: none; padding-bottom: var(--card); gap: var(--inline); border-bottom: 1px solid var(--hair) }
+.sheet-info .settings-link { font: var(--body) }
+.sheet .grid-item .badge { width: 50px; height: 50px }
+.sheet .grid-item { padding-block: var(--detail) }
+.sheet .icon-grid { gap: var(--inline) 0 }
+.sheet .grid-item .name { font: var(--label-strong) }
+.form-scroll { padding: var(--detail) 0 var(--card) }
+.path { color: var(--sub); font: var(--label); gap: var(--fieldLabel); margin: 0 0 var(--card) }
+.path .plain { width: 20px; height: 20px }
+.field { margin-bottom: var(--inline) }
+.field label { display: block; font: var(--label-strong); color: var(--sub) }
+.field .preset { margin-left: var(--inline) }
+.draft-name {
+  display: block; width: 100%; min-height: var(--controlMin); border-radius: 12px; border: 1px solid var(--border);
+  background: var(--surface); padding-inline: var(--card); color: var(--ink); margin-top: var(--fieldLabel);
+}
+.form-error { color: var(--danger); font: var(--label); margin-top: var(--detail) }
+.appearance, .setting { min-height: 52px; font: var(--card-title); font-weight: 400 }
+.appearance { width: 100%; gap: var(--inline) }
+.appearance span:first-child { margin-right: auto }
+.setting .switch { margin-left: auto }
+.question .icon { width: 17px; height: 17px }
+.hint { font: var(--label); color: var(--sub); padding-bottom: var(--inline) }
+.form-actions { justify-content: flex-end; gap: var(--inline); flex: none; padding: var(--card) 0 var(--modal); border-top: 1px solid var(--hair) }
+.sheet .form-actions { padding-bottom: 0; border-top: 0 }
+.form-actions button, .confirm button { padding: 0 var(--card); border-radius: 12px; font: var(--card-title) }
+.form-actions .primary { background: var(--accent); color: var(--surface); min-width: var(--modalActionMin) }
+.secondary { margin-right: auto; color: var(--sub) }
+.danger { color: var(--danger) }
+.confirm {
+  position: absolute; bottom: calc(var(--controlMin) + var(--overlayBlock)); left: var(--card);
+  max-width: calc(100% - 2 * var(--card)); max-height: 68%; overflow-y: auto; padding: var(--modal) var(--modal) var(--detail);
+  border: 1px solid var(--hair); border-radius: 16px; background: var(--overlayColor); box-shadow: 0 4px 28px #10213630;
+}
+.confirm > div { display: flex; justify-content: flex-end; margin-top: var(--inline) }
+.type-filter h3 { margin-bottom: var(--inline) }
+.type-filter h3:not(:first-child) { margin-top: var(--overlayBlock) }
+.color-grid, .picture-grid { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: var(--detail) 0 }
+.color-grid { padding-bottom: var(--card); margin-bottom: var(--card); border-bottom: 1px solid var(--hair) }
+.picture-grid { max-height: 288px; overflow-y: auto; overscroll-behavior: contain }
+.paint-button .dot { display: grid; width: 28px; height: 28px; border-radius: 50%; background: var(--dot); color: white; place-items: center; border: 1px solid #858e992e }
+.dot[style*="#ffffff"] { color: #253044 }
+.dot .icon { width: 20px; height: 20px }
+.picture-grid .paint-button { color: var(--navigationIconColor) }
+.picture-grid .icon { width: 26px; height: 26px }
+.picture-grid .paint-button[aria-pressed=true] { color: var(--art); background: color-mix(in srgb, var(--art) 14%,var(--surface)) }
+.picture-grid[style*="#ffffff"] .paint-button[aria-pressed=true], .picture-grid[style*="#000000"] .paint-button[aria-pressed=true] { background: #828fa1 }
+.notice:not(:empty) {
+  position: absolute; bottom: calc(var(--safe-b) + var(--tabBarHeight) + var(--overlayBlock)); left: 50%; transform: translateX(-50%);
+  border-radius: 24px; padding: var(--inline) var(--modal); color: var(--surface); z-index: 20;
+  background: var(--ink); font: var(--body-strong); pointer-events: none;
+}
+@container (max-width: 364px) {
+  .nav { gap: var(--detail); padding-inline: var(--detail) }
+  .nav h1 { font: var(--title); font-weight: var(--strong) }
+  .fold-main { gap: var(--inline); padding-left: var(--inline) }
+  .fold-main .badge { width: 34px; height: 34px }
+  .opened .fold-main .count { display: none }
+  .tile-set { gap: var(--detail); padding-inline: var(--inline) }
+  .tile { font: var(--label-strong); gap: var(--detail) }
+  .tile .badge { width: 17px; height: 17px }
+  .grid-item .name, .rail-tab .name { font: var(--label-strong) }
+  .grid-item .badge { width: 54px; height: 54px }
+  .rail-tab { padding-left: var(--inline) }
+  .split-panel { padding-left: var(--inline) }
+  .split-panel .heading-edit { font: var(--card-title); font-weight: var(--strong) }
+  .color-grid, .picture-grid { grid-template-columns: repeat(5,minmax(0,1fr)) }
+  .directory-row { gap: var(--inline); padding-inline: var(--card) }
+  .directory-row .badge { width: 36px; height: 36px }
+  .sample { font: var(--caption) }
+  .tag-page { padding-inline: var(--card) }
+  .tag-list { column-gap: var(--fieldLabel) }
+  .chip { padding-inline: var(--card) }
+  .card-caption { align-items: flex-start; flex-direction: column; gap: 0 }
+  .card-caption .name { font: var(--body-strong) }
+  .form-actions { gap: var(--detail) }
+  .form-actions button { padding-inline: var(--inline) }
+  .shortcut .name { font: var(--label) }
+  .dock .name { font: var(--badge-strong) }
+}
+@container (max-width: 310px) {
+  .nav h1 { font: var(--body-strong) }
+  .tile-set, .icon-grid { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .nav-actions .tool { min-width: var(--controlMin) }
+  .lookup { padding-inline: var(--inline) }
+  .grid-item .name { font: var(--caption-strong) }
+  .color-grid, .picture-grid { grid-template-columns: repeat(4,minmax(0,1fr)) }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sheet.entering { animation: appear-up .18s ease-out }
+  .modal.entering:not(.sheet) { animation: appear .15s ease-out }
+  .notice:not(:empty) { animation: appear .15s ease-out }
+  @keyframes appear-up { from { transform: translateY(16px); opacity: .6 } }
+  @keyframes appear { from { opacity: .15 } }
+}
