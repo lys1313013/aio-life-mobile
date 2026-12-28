@@ -222,7 +222,9 @@ test('设备墙刷新换图后忽略旧下载，清空照片后只保留分类�
     const url = await preview.locator('img').getAttribute('src');
     const oldResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/file/preview/' + oldId);
     pending.release();
-    await (await oldResponse).finished();
+    // 下载器在 404 响应头处抛错，浏览器可能取消未读取的响应体。
+    expect((await oldResponse).status()).toBe(404);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await expect(preview.locator('img')).toHaveAttribute('src', url);
     await expect(page.locator(scroller).locator('.uni-scroll-view-refresher')).toHaveCSS('height', '0px');
     fileId = null;
