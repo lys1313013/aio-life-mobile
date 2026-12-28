@@ -3,6 +3,7 @@ const { test, expect } = require('./support/test');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const { icons } = require('../../src/services/icons/catalog.generated.json');
+const spacing = require('../../src/styles/spacing.json');
 const { pullDown } = require('./gestures');
 const { attachmentKey } = require('./fixtures');
 const { stableBox } = require('./support/geometry');
@@ -189,6 +190,49 @@ test.describe('首页设备触屏滚动', () => {
   });
 });
 
+test('设备墙刷新换图后忽略旧下载，清空照片后只保留分类图标', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'device-image-fixture'));
+  const oldId = attachmentKey(161), newId = attachmentKey(162);
+  const pending = gate();
+  let fileId = oldId, oldDownloads = 0, newDownloads = 0;
+  apiMock({
+    ...fixtures(),
+    'GET /api/device/query': () => ok({ items: [{ ...device, fileId }], total: 1 }),
+    ['GET /api/file/preview/' + oldId]: async () => {
+      oldDownloads++;
+      await pending.promise;
+      return { status: 404 };
+    },
+    ['GET /api/file/preview/' + newId]: () => {
+      newDownloads++;
+      return { contentType: 'image/avif', body: deviceAvif };
+    },
+  });
+  try {
+    await page.goto('/#/pages/goods/devices');
+    const scroller = '.category-pager-scroll:has(.device-page-active)';
+    const cover = page.locator('.device-page-active .goods-media');
+    await expect(cover.getByRole('status', { name: '正在加载设备图片' })).toBeVisible();
+    await expect.poll(() => oldDownloads).toBe(1);
+    fileId = newId;
+    await pullDown(page, scroller);
+    const preview = cover.getByRole('button', { name: '预览' + device.name + '照片', exact: true });
+    await expect(preview).toBeEnabled();
+    const url = await preview.locator('img').getAttribute('src');
+    const oldResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/file/preview/' + oldId);
+    pending.release();
+    await (await oldResponse).finished();
+    await expect(preview.locator('img')).toHaveAttribute('src', url);
+    await expect(page.locator(scroller).locator('.uni-scroll-view-refresher')).toHaveCSS('height', '0px');
+    fileId = null;
+    await pullDown(page, scroller);
+    await expect(cover.locator('.category-icon-image')).toBeVisible();
+    await expect(cover.getByRole('button')).toHaveCount(0);
+    expect([oldDownloads, newDownloads]).toEqual([1, 1]);
+  } finally { pending.release(); }
+});
+
 test('设备卡片点照片只预览，点底部状态进入编辑后同样看图并保留草稿', async ({ page, apiMock }, info) => {
   await page.setViewportSize({ width: 390, height: 740 });
   const record = { ...device, fileId: attachmentKey(151) };
@@ -275,7 +319,7 @@ test('设备卡片点照片只预览，点底部状态进入编辑后同样看�
 });
 
 for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
-  test(`首页和列表复用同一设备分类图标 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+  test(`首页和列表复用同一设备分类图标，设备墙可单独重试图片 ${width} ${theme}`, async ({ page, apiMock }, info) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
     await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'device-image-fixture'));
@@ -284,7 +328,8 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     const withPhotoDevice = { ...device, id: '83', name: '有照片的模拟平板', fileId: attachmentKey(151) };
     const items = [failedDevice, noPhotoDevice, withPhotoDevice];
     const tabletType = { id: device.type, dictLabel: '平板电脑', icon: 'svg:ipad', color: '#6381a1' };
-    let pending = gate();
+    let pending = gate(), recovered = false;
+    let failedDownloads = 0, otherDownloads = 0;
     apiMock({
       ...fixtures(),
       'GET /api/home/sections/device': ok({ items: items.map(({ id, name, fileId }) => ({
@@ -293,26 +338,30 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       'GET /api/device/query': ok({ items, total: items.length }),
       'GET /api/device/statistics': ok(deviceStatistics(items)),
       'GET /api/userDictType/getByDictType': ok({ dictDetailList: [tabletType] }),
-      ['GET /api/file/preview/' + failedDevice.fileId]: async () => {
+      ['GET /api/file/preview/' + failedDevice.fileId]: async request => {
+        expect(request.headers().authorization).toBe('Bearer device-image-fixture');
+        failedDownloads++;
         await pending.promise;
+        if (recovered) return { contentType: 'image/avif', body: deviceAvif };
         return theme === 'light' ? { status: 404 } : { contentType: 'image/png', body: '模拟无效图片' };
       },
       ['GET /api/file/preview/' + withPhotoDevice.fileId]: request => {
+        otherDownloads++;
         expect(request.headers().authorization).toBe('Bearer device-image-fixture');
         return { contentType: 'image/avif', body: deviceAvif };
       },
     });
 
+    const fallbackIcon = '.category-icon-image img:not(.mobile-button img)';
     async function checkFallback(container, failed, missing, photo, loadingLabel, screenshot) {
-      const icon = '.category-icon-image img';
       await expect(failed.getByRole('status', { name: loadingLabel })).toBeVisible();
       const before = await stableBox(failed);
       pending.release();
-      const fallback = failed.locator(icon);
+      const fallback = failed.locator(fallbackIcon);
       await expect(fallback).toBeVisible();
       const source = await fallback.getAttribute('src');
-      expect(source).toBe(await missing.locator(icon).getAttribute('src'));
-      await expect(container.getByRole('button', { name: /^重试.*图片$/ })).toHaveCount(0);
+      expect(source).toBe(await missing.locator(fallbackIcon).getAttribute('src'));
+      await expect(missing.getByRole('button')).toHaveCount(0);
       const after = await stableBox(failed);
       expect([after.width, after.height]).toEqual([before.width, before.height]);
       await expect.poll(() => photo.locator('img').evaluateAll(images => images.some(image => image.naturalWidth === 8 && image.naturalHeight === 8 && image.src.startsWith('blob:')))).toBe(true);
@@ -325,6 +374,8 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       const card = page.locator('[aria-label="设备首页卡片"]');
       const thumbnail = ({ name }) => card.locator(`.summary-cover[aria-label="${name}图片"]`);
       const homeIcon = await checkFallback(card, thumbnail(failedDevice), thumbnail(noPhotoDevice), thumbnail(withPhotoDevice), '正在加载图片', 'home-device-fallback.png');
+      await expect(card.getByRole('button', { name: /^重试.*图片$/ })).toHaveCount(0);
+      expect(failedDownloads).toBe(1);
       pending = gate();
       await card.getByRole('button', { name: '查看设备', exact: true }).click();
       await expect(page).toHaveURL(/\/pages\/goods\/devices$/);
@@ -334,6 +385,35 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       expect(homeIcon).toBe(listIcon);
       const renderedIcon = Buffer.from(homeIcon.split(',')[1], 'base64').toString('utf8');
       expect(renderedIcon).toContain(icons[tabletType.icon].body.replaceAll('currentColor', tabletType.color));
+      const failed = media(failedDevice);
+      const retry = failed.getByRole('button', { name: '重试设备图片', exact: true });
+      await expect(retry).toBeEnabled();
+      expect(failedDownloads).toBe(2);
+      const before = await stableBox(failed);
+      const button = await stableBox(retry);
+      const icon = await stableBox(failed.locator(fallbackIcon));
+      expect(button.width).toBeGreaterThanOrEqual(spacing.controlMin);
+      expect(button.height).toBeGreaterThanOrEqual(spacing.controlMin);
+      expect(icon.y + icon.height / 2).toBeCloseTo(before.y + before.height / 2, 0);
+      expect(icon.x + icon.width / 2).toBeCloseTo(before.x + before.width / 2, 0);
+      pending = gate();
+      recovered = true;
+      await retry.click();
+      await expect(failed.getByRole('status', { name: '正在加载设备图片' })).toBeVisible();
+      await expect(retry).toHaveCount(0);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page).toHaveURL(/\/pages\/goods\/devices$/);
+      pending.release();
+      const preview = failed.getByRole('button', { name: '预览模拟平板照片', exact: true });
+      await expect(preview).toBeEnabled();
+      expect(await stableBox(failed)).toEqual(before);
+      const url = await preview.locator('img').getAttribute('src');
+      await page.getByRole('button', { name: '平板电脑', exact: true }).click();
+      await expect(page.getByRole('button', { name: '平板电脑', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(preview).toBeEnabled();
+      await expect(preview.locator('img')).toHaveAttribute('src', url);
+      expect(failedDownloads).toBe(3);
+      expect(otherDownloads).toBe(1);
     } finally { pending.release(); }
   });
 }

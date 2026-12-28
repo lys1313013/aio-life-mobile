@@ -61,6 +61,7 @@ test('微信设备分类复用预览与瀑布流，只有屏外测量失败的�
   for (const [index, pane] of props.items.entries()) {
     let mount
     scope.run(() => setup('pages/goods/DeviceWaterfall', {
+      defineEmits: noop,
       defineProps: () => ({
         get items() { return props.items[index].items }, get active() { return props.current === index },
         get viewportWidth() { return width.value }, columns: 2, statuses: [],
@@ -96,13 +97,14 @@ test('微信设备瀑布流只量追加的卡片，旧行更新、旋转或字�
   const scope = effectScope()
   t.after(() => scope.stop())
   const rows = Array.from({ length: 90 }, (_, i) => ({ id: String(i + 1), height: 200 + i % 7 * 20 }))
-  const props = reactive({ items: rows.slice(0, 30), columns: 2, viewportWidth: 390, statuses: [], active: true })
+  const props = reactive({ items: rows.slice(0, 30), columns: 2, viewportWidth: 390, viewportHeight: 700, scrollOffset: 0, statuses: [], active: true })
   const measured = []
   let mount, selector
-  const layout = scope.run(() => setup('pages/goods/DeviceWaterfall', {
+  const { layout, rendered } = scope.run(() => setup('pages/goods/DeviceWaterfall', {
+    defineEmits: noop,
     defineProps: () => props, spacing: require('../src/styles/spacing.json'),
     getCurrentInstance: () => ({ proxy: {} }), onMounted: fn => { mount = fn },
-    uni: { createSelectorQuery: () => ({
+    uni: { getWindowInfo: () => ({ windowHeight: 844 }), createSelectorQuery: () => ({
       in() { return this }, selectAll(value) { selector = value; return this }, exec: noop,
       boundingClientRect(callback) {
         const start = selector === '.device-pending' ? layout.value.cells.length : 0
@@ -112,8 +114,13 @@ test('微信设备瀑布流只量追加的卡片，旧行更新、旋转或字�
         return this
       },
     }) },
-  }, 'layout'))
+  }, '{ layout, rendered }'))
+  assert.ok(rendered.value.every(row => !row.ready))
   await mount()
+  props.viewportHeight = 0
+  assert.ok(rendered.value[0].ready)
+  assert.ok(rendered.value.length < 30)
+  props.viewportHeight = 700
   const first = layout.value.cells[0]
   props.items = rows.slice(0, 60)
   await flush()
@@ -122,6 +129,19 @@ test('微信设备瀑布流只量追加的卡片，旧行更新、旋转或字�
   assert.deepEqual(measured, [30, 30, 30])
   assert.equal(layout.value.cells[0], first)
   const appended = layout.value
+  assert.ok(rendered.value.length < 30)
+  assert.ok(rendered.value.every(row => row.ready))
+  assert.equal(rendered.value[0].item.id, '1')
+  props.scrollOffset = appended.height - props.viewportHeight
+  await flush()
+  assert.ok(rendered.value.length < 30)
+  assert.equal(rendered.value.at(-1).item.id, '90')
+  assert.ok(!rendered.value.some(row => row.item.id === '1'))
+  assert.equal(layout.value, appended)
+  props.scrollOffset = 0
+  await flush()
+  assert.equal(rendered.value[0].item.id, '1')
+  assert.deepEqual(measured, [30, 30, 30])
   props.statuses = [{ value: '1', label: '使用中' }]
   await flush()
   assert.deepEqual(layout.value.cells, appended.cells)

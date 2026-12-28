@@ -1,15 +1,13 @@
 <script setup lang="ts">
 import { usePagerPanes } from '../../services/list-blocks.ts';
-import { scheduleListImage } from '../../services/list-image-queue.ts';
-import ItemPreferenceStatus from './ItemPreferenceStatus.uvue';
+import DeviceCover from './DeviceCover.uvue';
 import DeviceWaterfall from './DeviceWaterfall.uvue';
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
-import { calendarToday } from '../../services/calendar.ts';
 import PagerTabs from '../../components/PagerTabs.uvue';
 import { readPageTotal, mergePageItems, hasMorePageItems } from '../../services/pagination.ts';
 import { fetchDictionary } from '../../services/dictionary.ts';
 import { usePageRefresh } from '../../services/page-refresh.ts'
-import { useAppLayout, appTextColor } from '../../services/app-layout.ts'
+import { useAppLayout } from '../../services/app-layout.ts'
 const { appGridItem } = useAppLayout()
 
 import PhotoPreviewLayer from '../../components/PhotoPreviewLayer.uvue';
@@ -17,8 +15,6 @@ import { usePhotoPreview } from '../../services/photo/preview.ts';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
-import AppIcon from '../../components/AppIcon.uvue';
-import RatingHearts from '../../components/RatingHearts.uvue';
 import { deviceTypeVisual } from '../../services/icons/device-type.ts';
 import { computed, onUnmounted, reactive, ref, watch } from 'vue';
 import CategoryPager from '../../components/CategoryPager.uvue';
@@ -35,14 +31,13 @@ import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import PageState from '../../components/PageState.uvue';
 import LoadMore from '../../components/LoadMore.uvue';
 import MetricCard from '../../components/MetricCard.uvue';
-import { authFileUrl } from '../../services/attachments.ts';
-import { session } from '../../services/session.ts';
 import { isDark } from '../../services/theme.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { deviceFilterError, deviceQuery, fetchDevicePage, fetchDeviceStatistics } from './services/devices.ts';
-import type { DeviceStatisticsVO, DeviceVO } from '../../services/api-payload.ts';
+import type { DeviceStatisticsVO } from '../../services/api-payload.ts';
 import { goodsCardWidth, useGoodsGrid } from './services/goods-grid.ts';
-const { preview, liftedPhoto, openPhoto, clearPreview, backFromPhoto } = usePhotoPreview();
+const pager = ref(null);
+const { preview, backFromPhoto } = usePhotoPreview(() => pager.value?.ignoreClick());
 onBackPress(event => event.from === 'backbutton' && backFromPhoto());
 const { columns, width } = useGoodsGrid();
 const cardWidth = computed(() => goodsCardWidth(columns.value));
@@ -78,16 +73,25 @@ const activeState = computed(() => pages.value[typeFilter.value]);
 const loading = computed(() => optionsLoading.value || !!activeState.value?.loading);
 const loaded = computed(() => !!activeState.value?.loaded);
 const error = computed(() => optionsError.value || activeState.value?.error || '');
-const photos = ref<Record<string, string>>({}),
-  loadedPhotoUrls = ref<Record<string, string>>({}),
-  photoBusy = ref<Record<string, boolean>>({}),
-  photoFailures = ref<Record<string, boolean>>({});
-const photoFileIds = new Map<string, string>();
+const visible = ref(true);
+// 「全部」和分类页可能同时展示同一附件。只同步手动重试，下载由 useImageSource 合并。
+const photoRetry = ref({ fileId: '', revision: 0 });
+function retryPhoto(fileId: string) {
+  if (visible.value && !pager.value?.ignoreClick()) photoRetry.value = { fileId, revision: photoRetry.value.revision + 1 };
+}
 const deviceTypeVisuals = computed(() => Object.fromEntries(types.value.map(type => [
   type.id, deviceTypeVisual(type.icon, type.color),
 ])));
-function deviceVisual(type: string) {
-  return deviceTypeVisuals.value[type] || deviceTypeVisual();
+const statusNames = computed(() => ({
+  '1': '使用中', '2': '已损坏', '3': '已送人', '4': '吃灰中',
+  ...Object.fromEntries(statuses.value.filter(row => row.label).map(row => [row.value, row.label])),
+}));
+const viewportHeight = ref(0);
+const offsets = ref<Record<string, number>>({});
+function deviceScroll(id: string, top: number, height: number) {
+  pagerScroll(id, top);
+  // 保留准确的恢复位置，但只有跨过半屏才需要更新卡片窗口。
+  if (height > 0) offsets.value[id] = Math.floor(Math.max(0, top) / (height / 2)) * (height / 2);
 }
 // 分类来自与分页独立的统计，搜索匹配为零时也保留该分类。
 const availableTypes = computed(() => {
@@ -102,7 +106,6 @@ watch(availableTypes, (options) => {
   if (typeFilter.value && !options.some((type) => type.id === typeFilter.value)) selectType('');
 });
 const activePage = computed(() => Math.max(0, typeTabs.value.findIndex(type => type.id === typeFilter.value)));
-const pager = ref(null);
 const typeMotion = reactive({ progress: null as number | null });
 const pagingDisabled = computed(() => !!preview.value || filtersOpen.value);
 function updatePagerHeight() {
@@ -124,14 +127,14 @@ onLoad((options) => {
   requestedCreate = options?.create === '1';
 });
 const scope = createRecordScope((clear) => {
-  photoBusy.value = {};
-  photoRevision++;
+  visible.value = false;
   clearTimeout(searchTimer);
   if (clear) {
     generation++;
+    offsets.value = {};
     requestedEdit = '';
     requestedCreate = false;
-    clearPhotos();
+    photoRetry.value = { fileId: '', revision: 0 };
     pages.value = { '': emptyPage() };
     statistics.value = [];
     statisticsKey.value = null;
@@ -190,16 +193,15 @@ const devicePages = computed(() => typeTabs.value.map(type => {
 }));
 let alive = true,
   generation = 0;
-let photoRevision = 0;
 let searchTimer: ReturnType<typeof setTimeout>;
 onUnmounted(() => {
   alive = false;
   generation++;
   clearTimeout(searchTimer);
-  clearPhotos();
 });
 const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => ['device', 'userDictData', 'userDictType'], context: () => queryKey.value })
 onShow(() => {
+  visible.value = true;
   if (requestedEdit || requestedCreate) {
     const id = requestedEdit;
     requestedEdit = '';
@@ -209,7 +211,6 @@ onShow(() => {
   }
   if (keyword.value.trim() !== queryKeyword.value) applySearch(keyword.value.trim());
   else refreshOnShow();
-  loadPhotos(activeState.value?.rows || []);
 });
 async function loadOptions(current: number) {
   optionsLoading.value = true;
@@ -258,10 +259,7 @@ async function loadPage(id: string, more = false, retry = false) {
   const target = pageState(id);
   if (target.loading || target.moreLoading) return;
   if (more && (!target.loaded || target.stale || target.error || !target.hasMore || (target.moreError && !retry))) return;
-  if (!more && target.loaded && !target.stale && !retry) {
-    loadPhotos(target.rows);
-    return;
-  }
+  if (!more && target.loaded && !target.stale && !retry) return;
   const all = pages.value[''];
   if (!more && id && all.loaded && !all.stale && !all.hasMore) {
     target.rows = previewRows(id);
@@ -270,7 +268,6 @@ async function loadPage(id: string, more = false, retry = false) {
     target.loaded = true;
     target.stale = false;
     target.error = '';
-    loadPhotos(target.rows);
     return;
   }
   const current = generation;
@@ -299,7 +296,6 @@ async function loadPage(id: string, more = false, retry = false) {
     target.hasMore = hasMorePageItems(target.rows.length, total, !result.items.length);
     target.loaded = true;
     target.stale = false;
-    if (typeFilter.value === id) loadPhotos(result.items);
   } catch (e) {
     if (current !== generation || e.name === 'PageInactiveError') return;
     if (more) target.moreError = e.message;
@@ -314,7 +310,7 @@ async function loadPage(id: string, more = false, retry = false) {
 async function load(refresh = false, filtering = false) {
   const current = ++generation;
   refreshing.value = refresh;
-  if (filtering) pages.value = { '': emptyPage() };
+  if (filtering) { offsets.value = {}; pages.value = { '': emptyPage() }; }
   else Object.values(pages.value).forEach(page => {
     page.stale = true; page.loading = false; page.moreLoading = false; page.moreError = '';
   });
@@ -345,82 +341,6 @@ watch(() => keyword.value.trim(), term => {
   if (term) searchTimer = setTimeout(() => applySearch(term), 250);
   else applySearch(term);
 });
-function loadPhotos(items: any[]) {
-  for (const item of items) {
-    if (photoFileIds.get(item.id) !== item.fileId) {
-      clearPhoto(item.id);
-      if (item.fileId) photoFileIds.set(item.id, item.fileId);
-    }
-    if (item.fileId && !photoBusy.value[item.id] && !photoFailures.value[item.id] && !photos.value[item.id]) void loadPhoto(item);
-  }
-}
-// 同一设备可同时出现在「全部」和分类页，预览动画只定位本页的缩略图。
-function photoId(type: string, id: string) {
-  return 'device-photo-' + (type || 'all') + '-' + id;
-}
-function previewDevice(type: string, item: DeviceVO & { id: string }) {
-  if (type !== typeFilter.value || pager.value?.ignoreClick()) return;
-  const url = photos.value[item.id];
-  if (!url || loadedPhotoUrls.value[item.id] !== url) return;
-  openPhoto(url, (item.name || '设备') + '照片', photoId(type, item.id));
-}
-function releasePhoto(url: string) {
-  if (url && preview.value?.source === url) clearPreview();
-  // #ifdef WEB
-  if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
-  // #endif
-}
-function clearPhoto(id: string) {
-  releasePhoto(photos.value[id]);
-  delete photos.value[id];
-  delete loadedPhotoUrls.value[id];
-  delete photoBusy.value[id];
-  delete photoFailures.value[id];
-  photoFileIds.delete(id);
-}
-function clearPhotos() {
-  for (const id of photoFileIds.keys()) clearPhoto(id);
-}
-async function loadPhoto(item) {
-  const { id, fileId } = item;
-  const revision = photoRevision, token = session.token;
-  const current = () => alive && revision === photoRevision && token === session.token && photoFileIds.get(id) === fileId;
-  photoBusy.value[id] = true;
-  photoFailures.value[id] = false;
-  try {
-    const url = await scheduleListImage(() => current() ? authFileUrl(fileId) : Promise.resolve(''));
-    if (current()) photos.value[id] = url;
-    else releasePhoto(url);
-  } catch {
-    if (current()) photoFailed(id, fileId);
-  } finally {
-    if (current()) photoBusy.value[id] = false;
-  }
-}
-function photoFailed(id: string, fileId: string) {
-  if (photoFileIds.get(id) !== fileId) return;
-  releasePhoto(photos.value[id]);
-  delete photos.value[id];
-  delete loadedPhotoUrls.value[id];
-  photoFailures.value[id] = true;
-}
-function usageDays(item) {
-  if (!item.purchaseDate) return null;
-  const difference = Date.parse(item.endDate || calendarToday()) - Date.parse(item.purchaseDate);
-  return Math.max(1, Math.floor(difference / 86400000));
-}
-function dailyCost(item) {
-  const days = usageDays(item);
-  if (days == null || item.purchasePrice == null) return '—';
-  return (Number(item.purchasePrice) / days).toFixed(2);
-}
-function statusName(value) {
-  return (
-    statuses.value.find((item) => String(item.value) === String(value))?.label ||
-    { '1': '使用中', '2': '已损坏', '3': '已送人', '4': '吃灰中' }[value] ||
-    value
-  );
-}
 function open(item = null) {
   if (loading.value || pager.value?.ignoreClick()) return;
   searchOpen.value = false;
@@ -428,7 +348,6 @@ function open(item = null) {
     id: item?.id,
     deleted: id => {
       Object.values(pages.value).forEach(page => { page.rows = page.rows.filter(row => row.id !== id); });
-      clearPhoto(id);
     },
     record: {
       item: item || { type: typeFilter.value || types.value[0]?.id || '' },
@@ -456,7 +375,7 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
       <PagerTabs label="设备类型筛选" id-prefix="device-type" item-class="device-type-tab" :items="typeTabs"
         :current="activePage" :motion="typeMotion" :disabled="pagingDisabled" @change="pageChanged" />
       <CategoryPager ref="pager" class="device-pager" windowed track-progress track-swipe-end
-        @gridscroll="pagerScroll" @settled="pagerSettled" :disabled="pagingDisabled"
+        @gridscroll="deviceScroll" @viewport="viewportHeight = $event" @settled="pagerSettled" :disabled="pagingDisabled"
         :items="pagerItems" :current="activePage" :refreshing="refreshing"
         :layout-key="searchOpen" @progress="typeMotion.progress = $event"
         @change="pageChanged" @refresh="load(true)" @reachbottom="loadMore">
@@ -479,7 +398,7 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
           :key="entry.status"
           class="status-tag"
           :class="'status-' + entry.status"
-          >{{ statusName(entry.status) }} {{ entry.count }}</text
+          >{{ statusNames[entry.status] || entry.status }} {{ entry.count }}</text
         ></view
       ><PageState skeleton="list"
         :loading="devicePage.listLoading"
@@ -492,9 +411,7 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
           <!-- 微信会实例化未显示的插槽内容，只在列表初载时创建骨架。 -->
           <view v-if="devicePage.listLoading && !devicePage.items.length" class="goods-grid ui-gap-md">
             <view v-for="n in 6" :key="n" class="goods-card ui-pad-card ui-gap-sm" :style="{ width: cardWidth }" :class="{ 'goods-card-dark': isDark }">
-              <view class="goods-media" :class="{ 'goods-media-dark': isDark }">
-                <view class="goods-image-skeleton"><ContentSkeleton variant="cover" label="正在加载设备图片" /></view>
-              </view>
+              <DeviceCover placeholder />
               <view class="goods-loading-title"><ContentSkeleton variant="caption" /></view>
               <ContentSkeleton variant="tile" />
             </view>
@@ -507,66 +424,15 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
           :viewport-width="width"
           :active="devicePage.active"
           :statuses="statuses"
-        >
-          <!-- #ifdef MP-WEIXIN -->
-          <!-- 远页重建时微信不会再次回填相同的作用域插槽，卡片用设备 ID 直接投到对应单元格。 -->
-          <view v-for="item in devicePage.items" :key="item.id" :slot="'device-' + item.id">
-          <!-- #endif -->
-          <!-- #ifndef MP-WEIXIN -->
-          <template #default="{ item }">
-          <!-- #endif -->
-            <view class="goods-card ui-pad-card ui-gap-sm" :class="{ 'goods-card-dark': isDark }">
-              <view :id="photoId(devicePage.type, item.id)" class="goods-media"
-                :class="{ 'goods-media-dark': isDark, 'goods-media-loaded': item.fileId && photos[item.id] && loadedPhotoUrls[item.id] === photos[item.id],
-                  'photo-lifted': liftedPhoto === photoId(devicePage.type, item.id) }">
-                <button v-if="item.fileId && photos[item.id]" hover-class="none" role="button" class="goods-preview"
-                  :aria-label="'预览' + (item.name || '设备') + '照片'" aria-haspopup="dialog"
-                  :disabled="loadedPhotoUrls[item.id] !== photos[item.id]" @click="previewDevice(devicePage.type, item)">
-                  <image :key="photos[item.id]" class="goods-photo" :src="photos[item.id]" mode="aspectFit" aria-hidden="true"
-                    @load="loadedPhotoUrls[item.id] = photos[item.id]" @error="photoFailed(item.id, item.fileId)" />
-                </button>
-                <view
-                  v-if="item.fileId && !photoFailures[item.id] && (!photos[item.id] || loadedPhotoUrls[item.id] !== photos[item.id])"
-                  class="goods-image-skeleton"
-                >
-                  <ContentSkeleton variant="cover" label="正在加载设备图片" />
-                </view>
-                <view v-else-if="!item.fileId || !photos[item.id]" class="goods-placeholder" :class="{ 'secondary-text-dark': isDark }">
-                  <AppIcon :name="deviceVisual(item.type).icon" :color="deviceVisual(item.type).color" :size="64" />
-                </view>
-              </view>
-              <view v-if="item.isPinned === 1" class="item-pin">
-                <ItemPreferenceStatus :is-pinned="item.isPinned" />
-              </view>
-              <button hover-class="none" role="button" class="goods-details ui-gap-sm" aria-label="编辑设备" @click="open(item)">
-                <view class="goods-heading ui-row">
-                  <text class="goods-title" :style="appTextColor()">{{ item.name }}</text>
-                </view>
-                <text v-if="item.spec" class="goods-content" :class="{ 'secondary-text-dark': isDark }">{{ item.spec }}</text>
-                <text v-if="item.purchasePlace" class="goods-secondary" :class="{ 'secondary-text-dark': isDark }">{{ item.purchasePlace }}</text>
-                <text v-if="item.remark" class="goods-content" :class="{ 'secondary-text-dark': isDark }">{{ item.remark }}</text>
-                <view class="goods-cost-summary ui-gap-sm">
-                  <view class="goods-price-row">
-                    <text class="goods-price" :style="appTextColor()">¥ {{ item.purchasePrice ?? '—' }}</text>
-                    <view v-if="item.rating > 0" class="goods-rating">
-                      <RatingHearts compact :rating="item.rating" />
-                    </view>
-                  </view>
-                  <text class="goods-secondary" :class="{ 'secondary-text-dark': isDark }">{{ item.purchaseDate || '—' }} · {{ usageDays(item) ?? '—' }} 天</text>
-                  <view class="goods-footer">
-                    <text class="goods-secondary" :class="{ 'secondary-text-dark': isDark }">日均 ¥ {{ dailyCost(item) }}</text>
-                    <text class="goods-badge status-tag" :class="'status-' + item.status">{{ statusName(item.status) }}</text>
-                  </view>
-                </view>
-              </button>
-            </view>
-          <!-- #ifndef MP-WEIXIN -->
-          </template>
-          <!-- #endif -->
-          <!-- #ifdef MP-WEIXIN -->
-          </view>
-          <!-- #endif -->
-        </DeviceWaterfall>
+          :visuals="deviceTypeVisuals"
+          :status-names="statusNames"
+          :visible="visible"
+          :photo-retry="photoRetry"
+          :scroll-offset="offsets[devicePage.id] ?? devicePage.scrollTop"
+          :viewport-height="viewportHeight"
+          @open="open"
+          @retry="retryPhoto"
+        />
         <LoadMore :loading="devicePage.state?.moreLoading" :has-more="devicePage.state?.hasMore" :error="devicePage.state?.moreError" @load="loadMore(index, true)" /></PageState
       >
           </view>
@@ -603,14 +469,11 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
 </template>
 <style scoped lang="scss">
 @use '../../styles/platform' as *;
-@use "./goods-media";
-@use "./item-pin";
-@use "./goods-price";
+@use './device-card';
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-@use '../../styles/status-tag';
 
 .goods-page {
   color: #27272a;
@@ -642,78 +505,12 @@ grid-column: 1 / -1;
   flex-direction: row;
   flex-wrap: wrap;
 }
-.goods-card {
-  position: relative;
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  background-color: #ffffff;
-  border-radius: 16px;
-}
 .goods-loading-title {
   height: $space-controlMin;
   justify-content: center;
 }
-.goods-card-dark {
-  background-color: #1c1e22;
-}
-.goods-title {
-  flex: 1;
-  min-width: 0;
-  @include wrap-long-text;
-  @include type-style('body-strong');
-
-}
-.goods-content {
-  @include type-style('caption');
-
-  color: $text-secondary-light;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.goods-secondary {
-  color: $text-secondary-light;
-  @include type-style('badge');
-
-  overflow-wrap: anywhere;
-}
-.goods-media,
-.goods-preview,
-.goods-photo,
-.goods-placeholder {
-  width: 100%;
-  height: 150px;
-}
-.goods-placeholder {
-  align-items: center;
-  justify-content: center;
-  color: $text-secondary-light;
-}
-.goods-badge {
-  flex-shrink: 0;
-  margin-left: auto;
-}
-.goods-footer {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: $space-detail;
-}
 .status-summary {
   flex-wrap: wrap;
-}
-.status-tag { @include status-tag.base; }
-.status-1 { @include status-tag.positive; }
-.status-4 { @include status-tag.warning; }
-.status-2 {
-  background-color: rgba(189, 80, 80, 0.14);
-  color: #bd5050;
-}
-.status-3 {
-  background-color: rgba(104, 115, 133, 0.14);
-  color: #687385;
 }
 .goods-error {
   color: #e05252;
@@ -730,32 +527,4 @@ grid-column: auto;
 
   }
 }
-.photo-lifted { opacity: 0; }
-.goods-heading {
-  align-items: center;
-  min-height: $space-controlMin;
-}
-.goods-preview,
-.goods-details {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  @include button-background(transparent);
-  @include borderless-button;
-}
-.goods-details {
-  width: 100%;
-  min-height: $space-controlMin;
-  /* #ifndef APP */
-  color: inherit;
-  /* #endif */
-  text-align: left;
-}
-.goods-price { @include type-style('body-strong'); }
-
-.secondary-text-dark { color: $text-secondary-dark; }
-
 </style>

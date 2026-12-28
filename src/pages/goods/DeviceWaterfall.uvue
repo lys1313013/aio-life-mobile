@@ -2,13 +2,27 @@
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, shallowRef, watch } from 'vue';
 import type { DeviceVO } from '../../services/api-payload.ts';
 import spacing from '../../styles/spacing.json';
+import ItemPreferenceStatus from './ItemPreferenceStatus.uvue';
+import { calendarToday } from '../../services/calendar.ts';
+import RatingHearts from '../../components/RatingHearts.uvue';
+import { appTextColor } from '../../services/app-layout.ts';
+import { deviceTypeVisual } from '../../services/icons/device-type.ts';
+import { isDark } from '../../services/theme.ts';
+import DeviceCover from './DeviceCover.uvue';
 import { goodsCardWidth } from './services/goods-grid.ts';
 
+defineEmits(['open', 'retry']);
 const props = defineProps<{
   items: (DeviceVO & { id: string })[];
   columns: number;
   viewportWidth: number;
   active: boolean;
+  visuals: Record<string, { icon: string; color: string }>;
+  statusNames: Record<string, string>;
+  photoRetry: { fileId: string; revision: number };
+  visible: boolean;
+  scrollOffset: number;
+  viewportHeight: number;
   statuses: { value: string; label: string }[];
 }>();
 const instance = getCurrentInstance();
@@ -19,9 +33,51 @@ const layout = shallowRef<{
   items: typeof props.items;
   statuses: typeof props.statuses;
   viewportWidth: number;
-  cells: { id: string; left: string; top: string }[];
+  cells: { id: string; left: string; top: string; y: number; bottom: number }[];
 } | null>(null);
 let revision = 0;
+const measuringAll = shallowRef(false);
+const naturalLayout = shallowRef(false);
+
+function usageDays(item) {
+  if (!item.purchaseDate) return null;
+  const difference = Date.parse(item.endDate || calendarToday()) - Date.parse(item.purchaseDate);
+  return Math.max(1, Math.floor(difference / 86400000));
+}
+function dailyCost(item) {
+  const days = usageDays(item);
+  if (days == null || item.purchasePrice == null) return '—';
+  return (Number(item.purchasePrice) / days).toFixed(2);
+}
+
+// 每列高度不同，按单元格实测上下沿筛选。尚未定位的新增卡片需要先测高，但不下载图片。
+const rendered = computed(() => {
+  const placed = layout.value;
+  // 翻页器首次测量晚于单元格时先按屏高计算，避免图片一直停在占位状态。
+  const height = props.viewportHeight || uni.getWindowInfo().windowHeight;
+  const offset = Math.min(placed?.height ?? 0, Math.max(0, props.scrollOffset || 0));
+  // 滚动偏移还包括顶部统计。上方多保留一屏，下方补偿半屏的分段更新。
+  const start = offset - height * 2;
+  const end = offset + height * 2.5;
+  const rows: { item: (typeof props.items)[number]; index: number; ready: boolean }[] = [];
+  // #ifdef WEB
+  const focused = document.activeElement?.closest('.device-cell')?.getAttribute('data-device');
+  // #endif
+  for (let index = 0; index < props.items.length; index++) {
+    const cell = placed?.cells[index];
+    const inRange = !!cell && (!height || (cell.bottom >= start && cell.y <= end));
+    if (cell && !inRange && !measuringAll.value) {
+      // #ifdef WEB
+      if (cell.id !== focused) continue;
+      // #endif
+      // #ifndef WEB
+      continue;
+      // #endif
+    }
+    rows.push({ item: props.items[index], index, ready: inRange || naturalLayout.value });
+  }
+  return rows;
+});
 
 // 节点保持接口顺序。未测量的卡片先自然换行，追加分页时接在已有布局下方。
 function cellStyle(index: number) {
@@ -46,6 +102,7 @@ async function measure() {
     && previous.statuses === statuses && previous.cells.length < items.length
     && previous.items.every((row, index) => row === items[index]) ? previous : null;
   const start = prefix?.cells.length || 0;
+  measuringAll.value = !prefix;
   if (layout.value?.cells.some((cell, index) => cell.id !== items[index]?.id)) layout.value = null;
   await nextTick();
   if (current !== revision || !items.length || !instance?.proxy) return;
@@ -53,6 +110,8 @@ async function measure() {
     if (current !== revision) return;
     if (!Array.isArray(rects) || rects.length !== items.length - start || rects.some(rect => !rect.width || !rect.height)) {
       layout.value = null;
+      measuringAll.value = false;
+      naturalLayout.value = true;
       return;
     }
     // 一次量完真实行高，包含长标题、购买地点和底栏换行。图片加载不改变预留高度。
@@ -61,11 +120,13 @@ async function measure() {
       const column = bottoms.indexOf(Math.min(...bottoms));
       const top = bottoms[column] ? bottoms[column] + spacing.section : 0;
       bottoms[column] = top + rect.height;
-      return { id: items[start + index].id, left: column * (rect.width + spacing.section) + 'px', top: top + 'px' };
+      return { id: items[start + index].id, left: column * (rect.width + spacing.section) + 'px', top: top + 'px', y: top, bottom: top + rect.height };
     });
     // CategoryPager 已包含安全区和页面边距，只补足右下角按钮所缺的空间。
     const buttonSize = viewportWidth <= spacing.floatingActionCompactMaxWidth ? spacing.floatingActionCompactSize : spacing.floatingActionSize;
     const height = Math.max(...bottoms, bottoms[columns - 1] + buttonSize + spacing.detail);
+    naturalLayout.value = false;
+    measuringAll.value = false;
     layout.value = { cells: prefix ? prefix.cells.concat(cells) : cells, height, bottoms, items, statuses, viewportWidth };
   }).exec();
 }
@@ -80,21 +141,53 @@ onUnmounted(() => { revision++; });
 </script>
 
 <template>
-  <view class="device-waterfall">
+  <view class="device-waterfall" :data-loaded-count="items.length">
     <view v-if="layout != null" class="device-extent" :style="{ height: layout.height + 'px' }" />
-    <view v-for="(item, index) in items" :key="item.id" class="device-cell"
-      :class="{ 'device-pending': !layout?.cells[index] }" :style="cellStyle(index)">
-      <!-- #ifdef MP-WEIXIN -->
-      <slot :name="'device-' + item.id" />
-      <!-- #endif -->
-      <!-- #ifndef MP-WEIXIN -->
-      <slot :item="item" />
-      <!-- #endif -->
+    <view v-for="entry in rendered" :key="entry.item.id" class="device-cell" :data-device="entry.item.id"
+      :class="{ 'device-pending': !layout?.cells[entry.index] }" :style="cellStyle(entry.index)">
+      <view class="goods-card ui-pad-card ui-gap-sm" :class="{ 'goods-card-dark': isDark }">
+        <DeviceCover :file-id="entry.item.fileId" :name="entry.item.name" :visual="visuals[entry.item.type || ''] || deviceTypeVisual()"
+          :visible="visible && entry.ready" :placeholder="!entry.ready" :active="active" :retry-revision="photoRetry.fileId === entry.item.fileId ? photoRetry.revision : 0"
+          @retry="$emit('retry', entry.item.fileId)" />
+        <view v-if="entry.item.isPinned === 1" class="item-pin">
+          <ItemPreferenceStatus :is-pinned="entry.item.isPinned" />
+        </view>
+        <button hover-class="none" role="button" class="goods-details ui-gap-sm" aria-label="编辑设备" @click="$emit('open', entry.item)">
+          <view class="goods-heading ui-row">
+            <text class="goods-title" :style="appTextColor()">{{ entry.item.name }}</text>
+          </view>
+          <text v-if="entry.item.spec" class="goods-content" :class="{ 'secondary-text-dark': isDark }">{{ entry.item.spec }}</text>
+          <text v-if="entry.item.purchasePlace" class="goods-secondary" :class="{ 'secondary-text-dark': isDark }">{{ entry.item.purchasePlace }}</text>
+          <text v-if="entry.item.remark" class="goods-content" :class="{ 'secondary-text-dark': isDark }">{{ entry.item.remark }}</text>
+          <view class="goods-cost-summary ui-gap-sm">
+            <view class="goods-price-row">
+              <text class="goods-price" :style="appTextColor()">¥ {{ entry.item.purchasePrice ?? '—' }}</text>
+              <view v-if="entry.item.rating > 0" class="goods-rating">
+                <RatingHearts compact :rating="entry.item.rating" />
+              </view>
+            </view>
+            <text class="goods-secondary" :class="{ 'secondary-text-dark': isDark }">{{ entry.item.purchaseDate || '—' }} · {{ usageDays(entry.item) ?? '—' }} 天</text>
+            <view class="goods-footer">
+              <text class="goods-secondary" :class="{ 'secondary-text-dark': isDark }">日均 ¥ {{ dailyCost(entry.item) }}</text>
+              <text class="goods-badge status-tag" :class="'status-' + entry.item.status">{{ statusNames[entry.item.status || ''] || entry.item.status }}</text>
+            </view>
+          </view>
+        </button>
+      </view>
     </view>
   </view>
 </template>
 
 <style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use './item-pin';
+@use './goods-price';
+@use './device-card';
+@use '../../styles/typography' as *;
+@use '../../styles/text-colors' as *;
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+
 .device-waterfall {
   position: relative;
   display: flex;
@@ -104,4 +197,54 @@ onUnmounted(() => { revision++; });
 }
 .device-extent { width: 100%; }
 .device-cell { min-width: 0; }
+.goods-title {
+  flex: 1;
+  min-width: 0;
+  @include wrap-long-text;
+  @include type-style('body-strong');
+}
+.goods-content {
+  @include type-style('caption');
+  color: $text-secondary-light;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goods-secondary {
+  color: $text-secondary-light;
+  @include type-style('badge');
+  overflow-wrap: anywhere;
+}
+.goods-badge {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.goods-footer {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-detail;
+}
+.goods-heading {
+  align-items: center;
+  min-height: $space-controlMin;
+}
+.goods-details {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  width: 100%;
+  min-height: $space-controlMin;
+  /* #ifndef APP */
+  color: inherit;
+  /* #endif */
+  text-align: left;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.goods-price { @include type-style('body-strong'); }
 </style>

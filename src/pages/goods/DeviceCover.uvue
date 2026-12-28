@@ -1,0 +1,54 @@
+<script setup lang="ts">
+import { ref, watch } from 'vue';
+import AppIcon from '../../components/AppIcon.uvue';
+import ImagePlaceholder from '../../components/ImagePlaceholder.uvue';
+import PhotoPreviewButton from '../../components/PhotoPreviewButton.uvue';
+import { scheduleListImage } from '../../services/list-image-queue.ts';
+import { themeClass } from '../../services/theme.ts';
+import { useImageSource } from '../../services/use-image-source.ts';
+
+const props = defineProps<{
+  fileId?: string;
+  name?: string;
+  visual?: { icon: string; color: string };
+  placeholder?: boolean;
+  visible?: boolean;
+  active?: boolean;
+  retryRevision?: number;
+}>();
+const emit = defineEmits(['retry']);
+
+// 进入编辑页时保留已显示的缩略图，停止尚未完成的加载。
+const displayed = ref(false);
+const { source, loading, failed, load, imageLoad, imageError } = useImageSource(
+  () => ({ fileId: props.visible || displayed.value ? props.fileId : undefined, schedule: scheduleListImage }),
+  () => { displayed.value = false; },
+);
+watch(() => props.retryRevision, revision => {
+  if (revision && failed.value) void load();
+});
+</script>
+
+<template>
+  <view class="device-cover goods-media" :class="[themeClass('goods-media'), { 'goods-media-loaded': source && !loading && !failed }]">
+    <PhotoPreviewButton v-if="source && !failed" :source="source" :label="(name || '设备') + '照片'"
+      :disabled="loading || !active || !visible">
+      <image :key="source" class="goods-photo" :src="source" mode="aspectFit" aria-hidden="true"
+        @load="imageLoad(); displayed = true" @error="imageError" />
+    </PhotoPreviewButton>
+    <AppIcon v-else-if="visual && (!fileId || failed)" :name="visual.icon" :color="visual.color" :size="64" />
+    <view v-if="placeholder || loading || (active && failed)" :class="failed ? 'device-retry' : 'goods-image-skeleton'">
+      <ImagePlaceholder :loading="placeholder || loading" :failed="failed"
+        label="正在加载设备图片" retry-label="重试设备图片" @retry="emit('retry')" />
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use './goods-media';
+@use '../../styles/spacing-tokens' as *;
+// 瀑布流按卡片初次测量的高度定位，加载、失败和预览都使用同一块空间。
+.device-cover { width: 100%; height: 150px; flex-shrink: 0; align-items: center; justify-content: center; overflow: hidden; }
+.goods-photo { width: 100%; height: 100%; }
+.device-retry { position: absolute; bottom: 0; left: 0; width: $space-controlMin; height: $space-controlMin; }
+</style>

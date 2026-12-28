@@ -23,13 +23,13 @@ function usePhotoLocator() {
 }
 
 // 一页只有一个看图层，放在滚动区和业务弹窗外。离页、切换账号时立即撤下。
-export function usePhotoPreview() {
+export function usePhotoPreview(ignoreClick?: () => boolean) {
   const locatePhoto = usePhotoLocator();
   const preview = shallowRef<PhotoPreview | null>(null);
   const viewer = ref<{ close: () => void } | null>(null);
   const liftedPhoto = ref('');
   function openPhoto(source: string, label: string, originId = '', locate = locatePhoto) {
-    if (!source || preview.value) return;
+    if (!source || preview.value || ignoreClick?.()) return;
     preview.value = { source, label, originId, locate: () => locate(originId) };
   }
   function clearPreview() {
