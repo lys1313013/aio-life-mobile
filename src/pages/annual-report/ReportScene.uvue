@@ -95,6 +95,7 @@ const series = computed(() => [{ name: '记录天数', values: props.report.mont
         <JourneyArt :scene="chapter.scene" :active="active" :width="layout.artWidth" :height="layout.artHeight">
           <view class="fade" :class="wide ? 'fade-side' : 'fade-bottom'" :style="{ backgroundImage: wash }" />
         </JourneyArt>
+        <view class="wash-edge" :class="wide ? 'edge-side' : 'edge-bottom'" :style="{ backgroundColor: paper }" aria-hidden="true" />
       </view>
       <image class="valley" :src="valley" mode="scaleToFill" :style="hills" aria-hidden="true" />
       <view class="story" :class="{ 'story-wide': wide }" :style="{ minHeight: layout.body + 'px' }">
@@ -153,7 +154,11 @@ const series = computed(() => [{ name: '记录天数', values: props.report.mont
 .scene { position: relative; width: 100%; }
 .story { width: 100%; align-items: center; flex-shrink: 0; }
 .story-wide { width: 46%; align-self: flex-end; justify-content: center; }
-.scenery { position: absolute; top: 0; left: 0; overflow: hidden; pointer-events: none; }
+.scenery { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
+// 翻页时缩放插画和渐变可能分别取整。用画面外的同色层跨过裁切边缘，盖住两层之间偶尔露出的一行像素。
+.wash-edge { position: absolute; }
+.edge-bottom { left: 0; bottom: -$space-detail; width: 100%; height: $space-inline; }
+.edge-side { top: 0; right: -$space-detail; width: $space-inline; height: 100%; }
 .valley { position: absolute; width: 100%; left: 0; bottom: 0; pointer-events: none; }
 .page-scroll { width: 100%; height: 100%; }
 .fade { position: absolute; right: 0; bottom: 0; }

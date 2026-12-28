@@ -1,0 +1,60 @@
+// 每行是一个折返点（时刻、横移、已落高度、下一段的倾角、侧翻角）。
+// 先在滑行末端放缓下落，再换向，叶面略滞后于转向。最后一小段收拢摆幅，落地后只淡出。
+@mixin flight($name, $start, $turns, $end) {
+  .#{$name}-drop { animation: #{$name}-drop 8s cubic-bezier(.32,.14,.52,.79) infinite; }
+  .#{$name}-sway { animation: #{$name}-sway 8s cubic-bezier(.37,0,.62,1) infinite; }
+  .#{$name}-bank { animation: #{$name}-bank 8s ease-in-out infinite; }
+
+  @keyframes #{$name}-drop {
+    0% { transform: translateY(0%); opacity: 0; }
+    6% { opacity: 1; }
+    @each $t, $x, $y in $turns {
+      #{$t - 3%} {
+        transform: translateY($y);
+        @if $y < 70% { opacity: 1; }
+      }
+    }
+    90% { transform: translateY(100%); opacity: 0.52; }
+    100% { transform: translateY(100%); opacity: 0; }
+  }
+  @keyframes #{$name}-sway {
+    0% { transform: translateX($start); }
+    @each $t, $x in $turns {
+      #{$t} { transform: translateX($x); }
+    }
+    90%, 100% { transform: translateX($end); }
+  }
+  @keyframes #{$name}-bank {
+    $direction: 1;
+    @if $start > 0% { $direction: -1; }
+    0% { transform: rotate(22deg * $direction) rotateX(38deg * $direction); }
+    @each $t, $x, $y, $bank, $roll in $turns {
+      #{$t + 2%} { transform: rotate($bank) rotateX($roll); }
+    }
+    90%, 100% { transform: rotate(-5deg) rotateX(68deg); }
+  }
+}
+
+@include flight(glide, -96%, (
+  (17%,  48%, 15%, -32deg, -54deg),
+  (31%, -62%, 31%,  39deg,  62deg),
+  (52%,  96%, 54%, -25deg, -39deg),
+  (68%, -14%, 72%,  26deg,  52deg),
+  (81%,  64%, 88%, -16deg,  24deg),
+), 35%);
+
+@include flight(flutter, 74%, (
+  (13%, -55%, 10%,  31deg,  66deg),
+  (29%,  71%, 29%, -26deg, -46deg),
+  (41%, -36%, 41%,  34deg,  55deg),
+  (58%,  90%, 59%, -28deg, -63deg),
+  (70%,  -4%, 74%,  22deg,  36deg),
+  (82%,  50%, 88%, -13deg,  28deg),
+), 26%);
+
+@include flight(sail, -92%, (
+  (22%,  16%, 22%, -16deg, -43deg),
+  (34%, -36%, 34%,  28deg,  49deg),
+  (58%, 105%, 63%, -22deg, -55deg),
+  (74%,  37%, 80%,  13deg,  30deg),
+), 73%);

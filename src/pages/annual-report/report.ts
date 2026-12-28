@@ -1,6 +1,6 @@
 import type { AnnualReportVO, AnnualReportVO_Items, AnnualReportVO_Moment, AnnualReportVO_Works } from '../../services/api-payload.ts'
 
-export const firstYear = 1900
+const firstYear = 1900
 export type Report = AnnualReportVO & { monthlyDays: number[]; through: string }
 export type Scene = 'bridge' | 'coast' | 'clock' | 'bike' | 'window' | 'town' | 'stars' | 'camera' | 'closet' | 'home' | 'lake'
 export type Chapter = {
@@ -57,10 +57,10 @@ function validItems(items: AnnualReportVO_Items | null, year: number, through: s
 }
 
 /** 报告只能整份采纳。响应不完整时保留重试，不能把空字段拼成无记录或错误的关键词。 */
-export function readReport(data: AnnualReportVO, expectedYear?: number): Report {
+export function readReport(data: AnnualReportVO): Report {
   const invalid = () => new Error('年度报告数据异常，请重试')
-  if (!data || !integer(data.currentYear, firstYear) || !integer(data.year, firstYear, data.currentYear)
-    || data.year !== (expectedYear ?? data.currentYear) || !data.through || !dateInYear(data.through, data.year)) throw invalid()
+  if (!data || !integer(data.currentYear, firstYear) || data.year !== data.currentYear
+    || !data.through || !dateInYear(data.through, data.year)) throw invalid()
   const { year, activeDays, first, monthlyDays, time, exercise, moment, through, footprints } = data
   const totals = [data.thoughts, data.memos, data.tasks, data.goals, data.milestones, data.events,
     data.outfits, data.memberships, data.honors, data.statusDays]
@@ -131,7 +131,7 @@ export function chapters(data: Report, name: string): Chapter[] {
   const { devices, clothes, outfits, household, memberships, footprints } = data
   if (!first?.sources) return [{
     scene: 'bridge', label: 'AIO LIFE  /  ' + year, title: '等一趟列车',
-    lines: [year + ' 年还没有可回顾的记录。', data.lockedMenuPath ? '可以解锁更多记录，或看看别的年份。' : '换个年份，看看沿途的风景吧。'],
+    lines: [year + ' 年还没有可回顾的记录。', data.lockedMenuPath ? '解锁后可以查看相关记录。' : '从今天开始，记下第一件小事吧。'],
   }]
   const [start, second] = first.sources
   const pages: Chapter[] = [{

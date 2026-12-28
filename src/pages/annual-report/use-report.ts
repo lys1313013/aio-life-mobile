@@ -9,8 +9,6 @@ import type { Report } from './report.ts'
 
 export function useReport(onLeave: () => void) {
   const report = ref<Report | null>(null)
-  const year = ref<number>()
-  const currentYear = ref<number>()
   const loading = ref(false)
   const refreshing = ref(false)
   const error = ref('')
@@ -52,15 +50,14 @@ export function useReport(onLeave: () => void) {
   async function load(pull = false) {
     if (!active || (loading.value && pull)) return
     const version = ++revision
-    const target = year.value
     const started = Date.now()
     loading.value = true
     refreshing.value = pull
     error.value = ''
     try {
-      const data = await request<AnnualReportVO>('/profile/annual-report', 'GET', target ? { year: target } : null)
+      const data = await request<AnnualReportVO>('/profile/annual-report')
       if (version !== revision) return
-      const next = readReport(data, target)
+      const next = readReport(data)
       const expiry = next.expiresInMillis ? started + next.expiresInMillis : 0
       if (expiry && expiry <= Date.now()) {
         clear()
@@ -69,8 +66,6 @@ export function useReport(onLeave: () => void) {
       const scene = pages.value[current.value]?.scene
       const word = keyword.value?.word
       cancelExpiry()
-      currentYear.value = next.currentYear
-      year.value = next.year
       report.value = next
       current.value = Math.max(0, pages.value.findIndex(item => item.scene === scene))
       selectedWord.value = Math.max(0, words.value.findIndex(item => item.word === word))
@@ -92,13 +87,6 @@ export function useReport(onLeave: () => void) {
         refreshing.value = false
       }
     }
-  }
-
-  function selectYear(value: number) {
-    if (year.value === value && (report.value || loading.value)) return
-    clear()
-    year.value = value
-    void load()
   }
 
   async function unlock() {
@@ -127,12 +115,9 @@ export function useReport(onLeave: () => void) {
       clear()
       error.value = ''
     }
-    if (reset) {
-      year.value = undefined
-      currentYear.value = undefined
-    }
   })
 
-  return { report, year, currentYear, current, selectedWord, pages, words, keyword, loading, refreshing,
-    error, contentKey, selectYear, load, unlock, canShare }
+  return {
+    report, current, selectedWord, pages, words, keyword, loading, refreshing, error, contentKey, load, unlock, canShare,
+  }
 }

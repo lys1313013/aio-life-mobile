@@ -6,7 +6,7 @@ import MobileButton from './MobileButton.uvue';
 import { themeClass } from '../services/theme.ts';
 import { displayError } from '../services/display-error.ts';
 const props = withDefaults(
-  defineProps<{ loading?: boolean; error?: string; empty?: boolean; emptyText?: string; skeleton?: string; retainContent?: boolean; hasContent?: boolean; contentKey?: string; inheritInitializing?: boolean; showRefreshIndicator?: boolean }>(),
+  defineProps<{ loading?: boolean; error?: string; empty?: boolean; emptyText?: string; skeleton?: string; retainContent?: boolean; hasContent?: boolean; contentKey?: string; inheritInitializing?: boolean; showRefreshIndicator?: boolean; updateErrorTop?: number }>(),
   { emptyText: '暂无记录', skeleton: 'list', retainContent: true, contentKey: '', inheritInitializing: true, showRefreshIndicator: true },
 );
 // 初始化等待只影响显示；业务请求成功后才记录已加载，空结果同样有效。
@@ -49,7 +49,7 @@ const emit = defineEmits(['retry']);
   <view class="page-state" :class="themeClass('page-state')" :aria-busy="!!effectiveLoading">
     <view v-if="effectiveLoading && !retainedContent" class="page-state-placeholder"><slot name="loading"><ContentSkeleton :variant="skeleton" /></slot></view>
     <slot v-else-if="effectiveLoading && showRefreshIndicator" name="refreshing"><LoadingIndicator label="正在更新内容" announce-only /></slot>
-    <view v-if="error && !effectiveLoading && retainedContent" class="page-state-update-error" role="alert" :aria-label="'更新失败：' + displayError(error)">
+    <view v-if="error && !effectiveLoading && retainedContent" class="page-state-update-error" :style="updateErrorTop ? { top: updateErrorTop + 'px' } : {}" role="alert" :aria-label="'更新失败：' + displayError(error)">
       <MobileButton label="重试" icon="ant-design:reload-outlined" variant="quiet" @click="emit('retry')" />
     </view>
     <view v-else-if="error && !effectiveLoading" class="page-state-notice page-state-initial-error ui-pad-card ui-gap-md" :style="initialHeight ? { minHeight: initialHeight + 'px' } : {}" role="alert">

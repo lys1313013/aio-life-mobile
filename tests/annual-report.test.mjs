@@ -36,6 +36,13 @@ test('竖屏按正文和底部安全区分配画幅，拉高窗口不扩大页�
     assert.equal(view.body - cover.top - view.coverCopy, view.compact ? spacing.inline : spacing.modal);
     assert.ok(cover.artHeight > cover.top);
     assert.ok(sceneLayout('town', view, view.body).top > 0);
+    const header = 54 + spacing.controlMin;
+    const full = reportViewport(width, height, false, inset, typography.roles, header);
+    assert.ok(sceneLayout('town', full, full.body).top >= header);
+    const wide = reportViewport(height, width, true, inset, typography.roles, header);
+    const panel = sceneLayout('bridge', wide);
+    assert.equal(panel.artHeight, width);
+    assert.equal(panel.top, header);
   }
 });
 
@@ -44,11 +51,14 @@ test('无可见记录时保留年份、解锁提示，不拼接虚构章节或�
   const pages = chapters(data, '');
   assert.deepEqual(pages.map(p => p.scene), ['bridge']);
   assert.match(pages[0].lines.join(''), /解锁/);
+  for (const cover of [pages[0], chapters(readReport(empty), '')[0]]) {
+    assert.doesNotMatch(cover.lines.join(''), /年份/);
+  }
   assert.deepEqual(keywords(data), []);
 });
 
 test('只有闰日的一本书也有首日和结尾，没有无关的空章节', () => {
-  const data = readReport({ ...first, currentYear: 2026, through: '2024-12-31' }, 2024);
+  const data = readReport(first);
   const pages = chapters(data, '小雨');
   assert.deepEqual(pages.map(p => p.scene), ['bridge', 'coast', 'window', 'stars']);
   assert.match(pages[0].lines[0], /小雨，还记得 2 月 29 日吗/);
@@ -81,7 +91,7 @@ test('同日多来源由服务端去重，关键词和海报摘要只含可见�
 });
 
 test('拒绝错年、未来日期、越界统计、未知来源、非法有效期和缺失字段', () => {
-  assert.throws(() => readReport(first, 2023), /数据异常/);
+  assert.throws(() => readReport({ ...first, currentYear: 2025 }), /数据异常/);
   for (const override of [
     { activeDays: '1' }, { activeDays: 0 }, { year: 2025 }, { through: '2024-02-30' },
     { monthlyDays: [1] }, { monthlyDays: [0, 0, 0, 1, ...Array(8).fill(0)] },

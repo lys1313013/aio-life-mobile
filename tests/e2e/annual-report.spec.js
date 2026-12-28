@@ -254,79 +254,99 @@ test('同日记录较多时缩短插画，页底跟随正文，窗口缩小时�
   await atScene(page, '觉察');
 });
 
-test('落叶从画面上方穿过山谷到达路面，随风摆动，减少动态效果时隐藏', async ({ page, apiMock }) => {
-  const data = { ...single(), exercise: { days: 1, favorite: '骑行', favoriteDays: 1 } };
+// 所有动作推进相同的实际时间。若单独设置各自的进度，横摆和倾转在落地后继续播放也会误判通过。
+function sampleLeaves(elements) {
+  return elements.map(el => {
+    const art = el.closest('.scenery').getBoundingClientRect();
+    const blade = el.querySelector('.leaf');
+    const bank = el.querySelector('.leaf-turn');
+    const { duration, delay } = el.getAnimations()[0].effect.getTiming();
+    const animations = el.getAnimations({ subtree: true }).map(effect => ({ effect, time: effect.currentTime }));
+    const seek = progress => {
+      for (const { effect } of animations) effect.currentTime = delay + duration * (2 + progress);
+    };
+    try {
+      for (const { effect } of animations) effect.pause();
+      // 检查飞行途中的转速，防止叶片在一个摆动周期末突然反向转过大半圈。
+      const stepSeconds = duration / 1000 / 100;
+      let lastAngle, peakSpeed = 0;
+      for (let i = 1; i <= 90; i++) {
+        seek(i / 100);
+        const { a, b } = new DOMMatrixReadOnly(getComputedStyle(bank).transform);
+        const angle = Math.atan2(b, a) * 180 / Math.PI;
+        if (lastAngle != null) peakSpeed = Math.max(peakSpeed, Math.abs(angle - lastAngle) / stepSeconds);
+        lastAngle = angle;
+      }
+      // 分别取循环边界两侧的帧，避开浏览器把整周期舍入到上一帧的情况。
+      const frames = [0.001, 0.46, 0.92, 0.999].map(progress => {
+        seek(progress);
+        const rect = blade.getBoundingClientRect();
+        return {
+          x: rect.x + rect.width / 2, y: (rect.y + rect.height / 2 - art.y) / art.height,
+          pose: getComputedStyle(bank).transform, opacity: Number(getComputedStyle(el).opacity),
+        };
+      });
+      return { frames, peakSpeed };
+    } finally {
+      for (const { effect, time } of animations) { effect.currentTime = time; effect.play(); }
+    }
+  });
+}
+
+test('落叶随风倾转，落到站台或山路后停稳淡出，减少动态效果时隐藏', async ({ page, apiMock }) => {
+  const data = { ...single(), time: { days: 1, minutes: 60, categories: [{ name: '学习', minutes: 60 }] },
+    exercise: { days: 1, favorite: '骑行', favoriteDays: 1 } };
   await setup(page, apiMock, { [endpoint]: ok(data) }, 440, 956);
   await page.goto(route);
   await atScene(page, '重返 2026');
   await swipe(page);
   await atScene(page, '1 天');
-  await swipe(page);
-  await atScene(page, '1 个运动日');
-  await expectCloseFooter(page);
-  const leaf = page.locator('.scene[aria-hidden="false"] .descent').first();
-  await expect(leaf).toBeVisible();
-  const path = await leaf.evaluate(el => {
-    const art = el.closest('.scenery').getBoundingClientRect();
-    const track = el.getAnimations()[0];
-    const wind = el.querySelector('.sway').getAnimations()[0];
-    const samples = [track, wind].map(effect => ({ effect, time: effect.currentTime, ...effect.effect.getTiming() }));
-    try {
-      return [0, 0.46, 0.92].map(p => {
-        for (const { effect, duration, delay } of samples) {
-          effect.pause();
-          effect.currentTime = delay + duration * (3 + p);
-        }
-        const rect = el.querySelector('.sway').getBoundingClientRect();
-        return { x: rect.x, y: (rect.y - art.y) / art.height };
-      });
-    } finally {
-      for (const { effect, time } of samples) { effect.currentTime = time; effect.play(); }
+  const leaves = page.locator('.scene[aria-hidden="false"] .descent');
+  for (const [title, ground] of [['1 小时', 0.72], ['1 个运动日', 0.8]]) {
+    await swipe(page);
+    await atScene(page, title);
+    await expectCloseFooter(page);
+    await expect(leaves.first()).toBeVisible();
+    for (const { frames, peakSpeed } of await leaves.evaluateAll(sampleLeaves)) {
+      const [start, mid, landed, fading] = frames;
+      expect(peakSpeed, '画面内叶片的摆角变化每秒小于半圈').toBeLessThan(180);
+      expect(start.y).toBeLessThan(0);
+      expect(start.opacity).toBeLessThan(0.01);
+      expect(mid.y).toBeGreaterThan(0.25);
+      expect(mid.y).toBeLessThan(0.6);
+      expect(landed.y).toBeGreaterThan(ground);
+      expect(Math.abs(mid.x - start.x)).toBeGreaterThan(20);
+      expect(mid.pose).not.toBe(landed.pose);
+      expect(fading.x).toBeCloseTo(landed.x);
+      expect(fading.y).toBeCloseTo(landed.y);
+      expect(fading.pose).toBe(landed.pose);
+      expect(fading.opacity).toBeLessThan(landed.opacity);
+      expect(fading.opacity).toBeLessThan(0.01);
     }
-  });
-  expect(path[0].y).toBeLessThan(0);
-  expect(path[1].y).toBeGreaterThan(0.25);
-  expect(path[1].y).toBeLessThan(0.6);
-  expect(path[2].y).toBeGreaterThan(0.8);
-  expect(Math.abs(path[1].x - path[0].x)).toBeGreaterThan(20);
+  }
   await capture(page, '440-leaves');
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(leaf).toBeHidden();
+  await expect(leaves.first()).toBeHidden();
 });
 
-test('年份切换可越过未完成的请求，过期结果不覆盖新年份，空年份可直接改选', async ({ page, apiMock }) => {
-  const slow = gate();
+test('空报告没有换年和翻页入口，下拉跨年时仍查询服务端当年', async ({ page, apiMock }) => {
   const queries = [];
   await setup(page, apiMock, {
-    [endpoint]: async request => {
-      const year = new URL(request.url()).searchParams.get('year');
-      queries.push(year);
-      if (year === '2025') await slow.promise;
-      return ok(year === '2024' ? empty(2024) : single(Number(year) || 2026));
+    [endpoint]: request => {
+      queries.push(new URL(request.url()).search);
+      return ok(queries.length === 1 ? empty() : { ...single(2027), currentYear: 2027, through: '2027-01-03' });
     },
   });
   await page.goto(route);
-  await atScene(page, '重返 2026');
-  await button(page, '选择年份').click();
-  await capture(page, 'years');
-  await button(page, '向前十二年').click();
-  await expect(button(page, '2014 年')).toBeVisible();
-  await button(page, '向后十二年').click();
-  const pending = page.waitForResponse(/annual-report\?year=2025$/);
-  await button(page, '2025 年').click();
-  await expect(page.locator('.placeholder-visual')).toBeVisible();
-  await expect(heading(page, '重返 2026')).toHaveCount(0);
-  await button(page, '选择年份').click();
-  await button(page, '2024 年').click();
   await atScene(page, '等一趟列车');
-  slow.release();
-  await pending;
-  await expect(page.getByText('2024 年还没有可回顾的记录。')).toBeVisible();
+  await expect(page.getByText('2026 年还没有可回顾的记录。')).toBeVisible();
+  await expect(page.getByRole('button', { name: /年份/ })).toHaveCount(0);
+  await expect(page.getByText(/年份|上滑开启旅程/)).toHaveCount(0);
   await capture(page, 'empty');
-  await button(page, '换个年份').click();
-  await button(page, '2026 年').click();
-  await atScene(page, '重返 2026');
-  expect(queries).toEqual([null, '2025', '2024', '2026']);
+  await swipe(page, -1);
+  await atScene(page, '重返 2027');
+  await expect(button(page, '选择年份')).toHaveCount(0);
+  expect(queries).toEqual(['', '']);
 });
 
 test('初次加载失败、重试恢复和下拉刷新失败不挪动已展示内容，拒绝访问时清空', async ({ page, apiMock }) => {
@@ -350,16 +370,16 @@ test('初次加载失败、重试恢复和下拉刷新失败不挪动已展示�
   await expect(page.getByText('年报暂不可用')).toBeVisible();
   await button(page, '重试').click();
   await atScene(page, '等一趟列车');
-  const change = button(page, '换个年份');
-  const previous = await change.boundingBox();
+  const foot = page.locator('.scene[aria-hidden="false"] .foot');
+  const previous = await foot.boundingBox();
   expect(Math.abs(previous.y - start.y)).toBeLessThan(1);
   await swipe(page, -1);
   await expect.poll(() => reads).toBe(3);
-  await expect(change).toBeVisible();
-  expect(await change.boundingBox()).toEqual(previous);
+  await expect(foot).toBeVisible();
+  expect(await foot.boundingBox()).toEqual(previous);
   updating.release();
   await expect(button(page, '重试')).toBeVisible();
-  expect(await change.boundingBox()).toEqual(previous);
+  expect(await foot.boundingBox()).toEqual(previous);
   await button(page, '重试').click();
   await atScene(page, '重返 2026');
   await swipe(page, -1);
@@ -529,6 +549,10 @@ for (const [width, height] of [[320, 568], [820, 1180], [1440, 900]]) {
       await atScene(page, '重返 2026');
       await capture(page, prefix + 'cover');
       const art = await page.locator('.scenery').first().boundingBox();
+      expect(frame.y).toBe(0);
+      expect(art.y).toBe(0);
+      expect((await page.locator('.annual-swiper').boundingBox()).height).toBe(height);
+      await expect(button(page, '选择年份')).toHaveCount(0);
       await expect.poll(async () => {
         const line = await page.locator('.scene[aria-hidden="false"] .prose .line').last().boundingBox();
         return Math.abs(line.y + line.height / 2 - last.y - last.height / 2);
@@ -543,6 +567,9 @@ for (const [width, height] of [[320, 568], [820, 1180], [1440, 900]]) {
       await button(page, '统计说明').click();
       await expect(page.getByText(/按北京时间统计本人可见的/)).toBeVisible();
       await expect(page.getByText(/生活用品、订阅、每日状态/)).toBeVisible();
+      await expect(page.getByText('2026-01-01 至 2026-12-27')).toBeVisible();
+      await expect(page.getByRole('dialog').locator('.description')).toHaveCount(1);
+      await expect(page.getByText(/同一天只计|海报只展示/)).toHaveCount(0);
       await capture(page, prefix + 'info');
       await button(page, '关闭').click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -556,6 +583,17 @@ for (const [width, height] of [[320, 568], [820, 1180], [1440, 900]]) {
         const foot = await page.locator('.hint').boundingBox();
         expect(foot.y).toEqual(action.y);
         if (name === 'months') {
+          // 模拟录屏里出现闪线的场景。渐变末端必须有同色层跨过插画的裁切边缘。
+          const covered = await active.evaluate(el => {
+            const art = el.querySelector('.art').getBoundingClientRect();
+            const edge = el.querySelector('.wash-edge');
+            const mask = edge.getBoundingClientRect();
+            const sameColor = getComputedStyle(edge).backgroundColor === getComputedStyle(el).backgroundColor;
+            return sameColor && (innerWidth > innerHeight
+              ? mask.left < art.right && mask.right > art.right && mask.height >= art.height
+              : mask.top < art.bottom && mask.bottom > art.bottom && mask.width >= art.width);
+          });
+          expect(covered).toBe(true);
           if (width < height) await expectCloseFooter(page);
           const months = await active.locator('.months').boundingBox();
           expect(months.y + months.height).toBeLessThanOrEqual(foot.y);

@@ -30,15 +30,51 @@ const frame = computed(() => {
   return { width: width + 'px', height: width / 2 + 'px', left: -crop - offset + 'px', top: (props.height - width / 2) / 2 + 'px' }
 })
 const birds = computed(() => ['bridge', 'lake', 'coast'].includes(props.scene))
+
+// 按画幅宽度布置落叶。近景叶片更大、摆幅更宽，远景叶片落得慢、落点也稍远。
+const leafLayers = [
+  { x: 0.20, scale: 1, angle: 6, motion: 'glide' },
+  { x: 0.64, scale: 0.72, angle: 162, motion: 'sail' },
+  { x: 0.42, scale: 0.55, angle: -22, motion: 'flutter' },
+  { x: 0.81, scale: 0.83, angle: 192, motion: 'flutter' },
+  { x: 0.27, scale: 0.64, angle: 18, motion: 'sail' },
+  { x: 0.55, scale: 0.91, angle: 174, motion: 'glide' },
+]
+const leaves = computed(() => {
+  const meadow = props.scene === 'bike'
+  if (!props.active || (!meadow && props.scene !== 'clock')) return []
+  const { width, height } = props
+  const ground = height * (meadow ? 0.89 : 0.78)
+  const reach = Math.min(width * 0.16, height * 0.12)
+  const nearSize = Math.max(14, Math.min(30, Math.min(width, height) * (meadow ? 0.062 : 0.054)))
+  const duration = Math.max(5.2, Math.min(11, ground / 68))
+  return leafLayers.slice(0, meadow ? 6 : 5).map(({ x, scale, angle, motion }, i) => {
+    const size = Math.round(nearSize * scale)
+    const span = reach * (0.5 + scale * 0.5)
+    // 一片叶子的三个动作共用同一进度，错开入场时间，逐帧插值交给渲染层。
+    const seconds = duration * (1.5 - 0.5 * scale)
+    const phase = (0.21 + i * 0.382 + (meadow ? 0 : 0.13)) % 1
+    const timing = { animationDuration: seconds.toFixed(2) + 's', animationDelay: (-phase * seconds).toFixed(2) + 's' }
+    // 两张原图的叶脉方向不同。先把叶脉转到近似水平，整片叶子再绕它侧倾。
+    const rotation = (meadow ? 42 : 90) + angle
+    return {
+      motion, timing,
+      drop: {
+        ...timing, left: (width * x - span / 2) + 'px', width: span + 'px', top: -size + 'px',
+        height: (ground * (0.91 + 0.09 * scale) + size / 2) + 'px',
+      },
+      blade: { width: size + 'px', height: size + 'px', transform: 'rotate(' + rotation + 'deg)', opacity: 0.28 + 0.65 * scale },
+    }
+  })
+})
+
 const seasons: Partial<Record<Scene, { image: string; count: number; size: number }>> = {
-  bike: { image: leaf, count: 6, size: 30 },
-  clock: { image: maple, count: 5, size: 25 },
   town: { image: petal, count: 8, size: 22 },
   closet: { image: petal, count: 9, size: 23 },
   stars: { image: flake, count: 15, size: 13 },
 }
 const season = computed(() => seasons[props.scene])
-// 每条轨迹从画外到地面。远处的小叶子下落更慢，横向摆动和叶片翻面的周期彼此独立。
+// 花瓣和雪花保留轻缓的独立漂移。
 const tracks = computed(() => {
   const kind = season.value
   if (!props.active || !kind) return []
@@ -78,10 +114,19 @@ const tracks = computed(() => {
         <view class="wing wing-right" :style="{ animationDelay: n * 0.16 + 's' }" />
       </view>
     </view>
-    <view v-if="active && season" class="fall" :class="{ 'fall-meadow': scene === 'bike' }">
-      <view v-for="(track, i) in tracks" :key="i" class="descent" :style="track.drop">
-        <view class="sway" :style="track.drift">
-          <image class="leaf-turn" :class="{ 'turn-back': i % 2 === 1 }" :style="track.turn" :src="season.image" mode="aspectFit" />
+    <view v-if="leaves.length > 0" class="fall fall-leaves">
+      <view v-for="(track, i) in leaves" :key="i" class="descent" :class="track.motion + '-drop'" :style="track.drop">
+        <view class="sway" :class="track.motion + '-sway'" :style="track.timing">
+          <view class="leaf-turn" :class="track.motion + '-bank'" :style="track.timing">
+            <image class="leaf" :style="track.blade" :src="scene === 'bike' ? leaf : maple" mode="aspectFit" />
+          </view>
+        </view>
+      </view>
+    </view>
+    <view v-if="active && season" class="fall">
+      <view v-for="(track, i) in tracks" :key="i" class="descent particle" :style="track.drop">
+        <view class="sway breeze" :style="track.drift">
+          <image class="particle-turn" :class="{ 'turn-back': i % 2 === 1 }" :style="track.turn" :src="season.image" mode="aspectFit" />
         </view>
       </view>
     </view>
@@ -90,6 +135,8 @@ const tracks = computed(() => {
 </template>
 
 <style scoped lang="scss">
+@use './falling-leaves';
+
 .art, .landscape, .train, .clock-dial, .reflection, .flare-x, .flare-y, .flock, .bird, .fall, .descent, .meteor, .lantern {
   position: absolute;
 }
@@ -148,11 +195,15 @@ const tracks = computed(() => {
 @keyframes beat-left { 0%, 45%, 100% { transform: rotate(34deg); } 23% { transform: rotate(-8deg); } 80% { transform: rotate(14deg); } }
 @keyframes beat-right { 0%, 45%, 100% { transform: rotate(-34deg); } 23% { transform: rotate(8deg); } 80% { transform: rotate(-14deg); } }
 .fall { width: 100%; height: 75%; top: 0; left: 0; overflow: visible; }
-.fall-meadow { height: 83%; }
-.descent { top: 0; height: 100%; overflow: visible; animation: landing 6s linear infinite; }
-.sway { width: 100%; overflow: visible; animation: breeze 3s ease-in-out infinite; }
-.leaf-turn { animation: turn-leaf 3s ease-in-out infinite; }
+.fall-leaves { height: 100%; }
+.descent, .leaf-turn { overflow: visible; }
+.sway { width: 100%; align-items: center; overflow: visible; }
+.particle { top: 0; height: 100%; animation: landing 6s linear infinite; }
+.breeze { animation: breeze 3s ease-in-out infinite; }
+.particle-turn { animation: turn-particle 3s ease-in-out infinite; }
+/* #ifndef APP */
 .turn-back { animation-direction: reverse; }
+/* #endif */
 @keyframes landing {
   0% { transform: translateY(-12%); opacity: 0; }
   9% { transform: translateY(-3%); opacity: 0.96; }
@@ -166,7 +217,7 @@ const tracks = computed(() => {
   0%, 100% { transform: translateX(-80%); }
   46% { transform: translateX(124%); }
 }
-@keyframes turn-leaf {
+@keyframes turn-particle {
   0%, 100% { transform: rotate(-42deg) scaleY(0.9); }
   21% { transform: rotate(-8deg) scaleY(0.38); }
   48% { transform: rotate(72deg) scaleY(1); }
@@ -180,7 +231,7 @@ const tracks = computed(() => {
 }
 /* #ifdef WEB */
 @media (prefers-reduced-motion: reduce) {
-  .drift, .crossing, .tick, .reflection, .flock, .wing, .descent, .sway, .leaf-turn, .meteor, .lantern { animation: none; }
+  .drift, .crossing, .tick, .reflection, .flock, .wing, .descent, .sway, .leaf-turn, .particle-turn, .meteor, .lantern { animation: none; }
   .fall, .flock, .reflection, .meteor, .lantern { display: none; }
 }
 /* #endif */
