@@ -14,15 +14,21 @@ const props = defineProps<{ state: DailyStatus; skeleton?: boolean }>();
 const ds = props.state;
 const viewport = ref(uni.getWindowInfo());
 useWindowResize(() => { viewport.value = uni.getWindowInfo(); });
-const weeks = computed(() => Array.from({ length: ds.cells.length / 7 }, (_, i) => ds.cells.slice(i * 7, (i+1)*7)));
+const weeks = computed(() => Array.from({ length: ds.cells.length / 7 }, (_, i) => {
+  const days = ds.cells.slice(i * 7, (i + 1) * 7);
+  return {
+    days,
+    hasRecord: props.skeleton || days.some(day => day.record),
+    hasSticker: props.skeleton || days.some(day => day.record?.stickerKey),
+  };
+}));
 const sideBySide = computed(() => ds.stats && viewport.value.windowWidth >= 900);
-const rowHeight = computed(() => {
-  const available = viewport.value.windowHeight - (viewport.value.statusBarHeight || 0) - (ds.batch ? 244 : 212);
-  return Math.max(84, Math.min(134, Math.floor(available / weeks.value.length)));
-});
-// 日期、贴纸和文字共用约 74px。空白日也从同一基线开始，整周等高。
-const dateStyle = computed(() => ({ paddingTop: Math.max(spacing.detail, Math.floor((rowHeight.value - 74) * 0.44)) + 'px' }));
 const swipeStyle = ref(daySwipeStyle(0, false));
+// 星期栏占一行，骨架和排满贴纸的月历每周占两行。内容少时自然收紧。
+const calendarStyle = computed(() => ({
+  ...swipeStyle.value,
+  maxHeight: (1 + weeks.value.length * 2) * spacing.controlMin + 'px',
+}));
 const swipe = createDaySwipe(
   () => !props.skeleton && !ds.editor && !ds.previewing,
   (offset) => ds.move(offset),
@@ -58,13 +64,14 @@ function inThisMonth(month: number) {
         </view>
       </view>
       <StatusDistribution v-if="ds.stats" :state="ds" :skeleton="skeleton" />
-      <view v-else class="calendar" :style="swipeStyle" role="region" aria-label="月历">
+      <view v-else class="calendar" :style="calendarStyle" role="region" aria-label="月历">
         <view class="row weekdays">
           <text v-for="day in weekdays" :key="day" class="weekday label sub" :class="themeClass('sub')">{{ day }}</text>
         </view>
-        <view v-for="(week,index) in weeks" :key="week[0].value" class="row week" :class="index > 0 ? ['rule', themeClass('rule')] : []" :style="{ height: rowHeight + 'px' }">
-          <view v-for="day in week" :key="day.value" class="cell">
-            <button v-if="!day.outside" hover-class="none" class="date" :style="dateStyle" :disabled="skeleton" role="button"
+        <view v-for="(week,index) in weeks" :key="week.days[0].value" class="row week"
+          :class="[{ 'sticker-week': week.hasSticker }, index > 0 ? ['rule', themeClass('rule')] : []]">
+          <view v-for="day in week.days" :key="day.value" class="cell">
+            <button v-if="!day.outside" hover-class="none" class="date" :class="{ 'date-with-status': week.hasRecord }" :disabled="skeleton" role="button"
               :aria-label="day.label" :aria-pressed="day.active" :aria-current="day.today ? 'date' : undefined" @click="pick(day.value)">
               <view class="center number" :class="day.active ? ['solid', themeClass('solid')] : day.today ? ['now', themeClass('now')] : []">
                 <text class="day-text" :class="day.active ? ['reverse', themeClass('reverse')] : day.weekend && !day.today ? ['sub', themeClass('sub')] : ['ink', themeClass('ink')]">{{ day.day }}</text>
@@ -109,8 +116,8 @@ function inThisMonth(month: number) {
         <view class="row weekdays">
           <text v-for="day in weekdays" :key="day" class="weekday label sub" :class="themeClass('sub')">{{ day }}</text>
         </view>
-        <view v-for="week in weeks" :key="week[0].value" class="row">
-          <view v-for="day in week" :key="day.value" class="map-cell">
+        <view v-for="week in weeks" :key="week.days[0].value" class="row">
+          <view v-for="day in week.days" :key="day.value" class="map-cell">
             <button v-if="!day.outside" hover-class="none" role="button" :aria-label="day.label" class="button map-button" @click="pick(day.value)">
               <view class="center map-number" :class="day.hit ? ['solid',themeClass('solid')] : ['fill',themeClass('fill')]">
                 <view v-if="day.color && !day.hit" class="map-tone" :style="{ backgroundColor: day.color }" />
@@ -145,9 +152,10 @@ function inThisMonth(month: number) {
 .arrow { width: $space-controlMin; }
 .arrow-disk { width: 32px; height: 32px; border-radius: 16px; }
 .today-pill { height: 32px; border-radius: 16px; padding: 0 $space-card; margin-right: $space-detail; }
-.weekdays { height: $space-controlMin; }
+.weekdays { height: $space-controlMin; flex-shrink: 0; }
 .weekday { flex: 1; text-align: center; }
-.week { align-items: stretch; }
+.week { align-items: stretch; height: $space-controlMin + $space-card * 2; flex-shrink: 0; }
+.sticker-week { height: $space-controlMin * 2 + $space-inline; flex-shrink: 1; }
 .rule { border-top: $space-hairline solid rgba(0,0,0,.06); }
 .rule-dark { border-top-color: rgba(255,255,255,.08); }
 .cell { flex: 1; min-width: 0; }
@@ -155,12 +163,13 @@ function inThisMonth(month: number) {
   @include daily-button {
     flex-direction: column;
     flex: 1;
-    justify-content: flex-start;
     width: 100%;
     height: 100%;
     gap: $space-tight;
   }
 }
+// 同一周的日期对齐，整周留空时由按钮将数字居中。
+.date-with-status { justify-content: flex-start; padding-top: $space-inline; }
 .number { width: 26px; height: 26px; border-radius: 13px; }
 .now { border: $space-hairline solid $theme-tab-selected-light; }
 .now-dark { border-color: $theme-tab-selected-dark; }

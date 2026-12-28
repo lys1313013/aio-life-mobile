@@ -3,6 +3,7 @@ const { waitForMotion } = require('./support/motion');
 const { stableBox } = require('./support/geometry');
 const { expectAnnouncementOnly } = require('./support/loading');
 const { expectSavePill } = require('./support/save-pill');
+const spacing = require('../../src/styles/spacing.json');
 
 const ok = data => ({ json: { code: 0, message: null, data } });
 const root = '/api/daily-status-records';
@@ -94,6 +95,41 @@ async function shot(page, info, name) {
   await expect.poll(() => page.locator('.status-sticker img').evaluateAll(images => images.every(img => img.complete && img.naturalWidth > 0))).toBe(true);
   await page.screenshot({ path: info.outputPath(name + '.png'), animations: 'disabled' });
 }
+
+test('空周日期居中，纯文字保持紧凑，贴纸只撑高所在周', async ({ page, apiMock }, info) => {
+  await setup(page, apiMock, { empty: true, width: 400, height: 890 });
+  const stickerDay = day(page, 12);
+  const textDay = day(page, 23);
+  await expect(stickerDay).toBeEnabled();
+  const empty = await stableBox(stickerDay);
+  const number = await stableBox(stickerDay.locator('.number'));
+  expect(empty.width).toBeGreaterThanOrEqual(spacing.controlMin);
+  expect(empty.height).toBeGreaterThanOrEqual(spacing.controlMin);
+  expect(empty.height).toBeLessThanOrEqual(spacing.controlMin + spacing.card * 2);
+  expect(number.y + number.height / 2).toBeCloseTo(empty.y + empty.height / 2, 0);
+  await shot(page, info, 'empty-month');
+
+  await textDay.click();
+  await page.locator('.field input').fill('调休');
+  await byName(page, '保存').click();
+  await expect(textDay).toContainText('调休');
+  expect((await stableBox(textDay)).height).toBe(empty.height);
+
+  await stickerDay.click();
+  await byName(page, '日常').click();
+  await byName(page, '居家').click();
+  await byName(page, '保存').click();
+  await expect(stickerDay).toContainText('居家');
+  await expect(stickerDay.locator('.status-sticker')).toBeVisible();
+  const filled = await stableBox(stickerDay);
+  const label = await stableBox(stickerDay.locator('.word'));
+  expect(filled.height).toBeGreaterThan(empty.height);
+  expect(label.y + label.height).toBeLessThanOrEqual(filled.y + filled.height);
+  const neighbor = await stableBox(day(page, 11).locator('.number'));
+  expect((await stableBox(stickerDay.locator('.number'))).y).toBe(neighbor.y);
+  expect((await stableBox(day(page, 14))).height).toBe(empty.height);
+  await shot(page, info, 'sparse-month');
+});
 
 test('每日状态保存始终可点，空白提示，连续点击只写入一次，未修改直接关闭', async ({ page, apiMock }) => {
   const pending = Promise.withResolvers();
