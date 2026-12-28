@@ -41,6 +41,9 @@ const { appGridCell } = useAppLayout()
 const taskBreakpoints = [[768, 2]]
 const tasks = ref<Task[]>([]), projects = ref<Project[]>([])
 const loading = ref(false), loaded = ref(false), refreshing = ref(false), error = ref('')
+const partial = ref(false)
+const updatedDuringLoad = new Set<string>()
+const resumeAfterWrite = ref(false)
 const defaultFilters = { keyword: '', starred: false, hideDone: false, sort: false, compact: false }
 const filters = reactive({ ...defaultFilters })
 const filterDraft = reactive({ ...defaultFilters })
@@ -65,9 +68,12 @@ const solos = computed(() => tasks.value.filter(t => t.projectId === null).lengt
 const visible = computed(() => matchTasks(all.value, filters))
 const previewCount = computed(() => panel.value === 'filter' ? matchTasks(all.value, filterDraft).length : 0)
 const filtering = computed(() => filters.starred || filters.hideDone || !!filters.keyword.trim())
-const summary = computed(() => '命中 ' + visible.value.length + ' / ' + all.value.length + ' 项')
+const summary = computed(() => partial.value
+  ? (error.value ? '部分任务未加载' : '正在加载其余任务')
+  : '命中 ' + visible.value.length + ' / ' + all.value.length + ' 项')
 const showProjects = computed(() => selected.value === 'all' && projects.value.length > 0)
 const groups = computed(() => {
+  if (partial.value) return new Map(projects.value.map(p => [p.id, p]))
   const map = new Map(projects.value.map(p => [p.id, { ...p, totalCount: 0, completedCount: 0 }]))
   for (const task of tasks.value) {
     const project = task.projectId && map.get(task.projectId)
@@ -87,7 +93,7 @@ const pages = computed(() => stages.slice(0, filters.hideDone ? 2 : 3).map((labe
   return { label, id: String(status), status, count: matches.length, rows: matches.slice(0, limits.value[status]) }
 }))
 // 分类栏只需要阶段与数量，微信端无需重复传递每个阶段的任务卡片。
-const stageTabs = computed(() => pages.value.map(({ id, label, count }) => ({ id, label, count })))
+const stageTabs = computed(() => pages.value.map(({ id, label, count }) => ({ id, label, count: partial.value ? '…' : count })))
 function more(index: number) {
   if (pages.value[index]?.count > limits.value[index]) limits.value[index] += batch
 }
@@ -144,13 +150,15 @@ const scope = createRecordScope(clear => {
   generation++
   show()
   read = null
+  resumeAfterWrite.value = false
+  updatedDuringLoad.clear()
   loading.value = refreshing.value = saving.value = false
   const uncertain = Object.keys(pending.value).length > 0
   pending.value = {}
   removingProject.value = ''
   if (clear || uncertain) {
     if (uncertain) error.value = '待办需要刷新'
-    tasks.value = []; projects.value = []; loaded.value = false
+    tasks.value = []; projects.value = []; loaded.value = false; partial.value = false
   }
   if (clear) {
     savedViews.clear()
@@ -169,16 +177,27 @@ async function load(refresh = false) {
   error.value = ''
   try {
     if (!read || refresh) read = boardSnapshot()
-    const data = await read(scope.wait)
+    const data = await read(scope.wait, first => {
+      // 刷新保留原列表；深链等待完整数据，以免过早判定记录不存在。
+      if (loaded.value || requestedTask || requestedProject) return
+      partial.value = true
+      projects.value = first.projects
+      tasks.value = first.tasks
+      firstMatch()
+      loaded.value = true
+    }, () => revision === generation)
     if (revision !== generation) return
     read = null
+    const local = new Map(tasks.value.filter(task => updatedDuringLoad.has(task.id)).map(task => [task.id, task]))
     projects.value = data.projects
-    tasks.value = data.tasks
+    tasks.value = local.size ? data.tasks.map(task => local.get(task.id) ?? task) : data.tasks
+    updatedDuringLoad.clear()
     version = dataVersion()
     if (requestedProject && groups.value.has(requestedProject)) selected.value = requestedProject
     requestedProject = ''
     if (selected.value && !current.value) selected.value = 'all'
-    if (!loaded.value) firstMatch()
+    if (!loaded.value || (partial.value && filtering.value)) firstMatch()
+    partial.value = false
     loaded.value = true
     if (requestedTask) {
       const task = tasks.value.find(t => t.id === requestedTask)
@@ -195,15 +214,22 @@ async function load(refresh = false) {
 const refreshPage = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => [] })
 onShow(() => {
   today.value = todayDate()
-  if (loaded.value && version !== dataVersion()) void load()
+  if (partial.value || (loaded.value && version !== dataVersion())) void load()
   else refreshPage()
 })
 
 function invalidateRead() {
   generation++
   read = null
+  updatedDuringLoad.clear()
+  if (partial.value) resumeAfterWrite.value = true
   refreshing.value = loading.value = false
 }
+watch(() => resumeAfterWrite.value && !saving.value && !Object.keys(pending.value).length, ready => {
+  if (!ready) return
+  resumeAfterWrite.value = false
+  void load()
+})
 function editProject(p?: Project) {
   projectDraft.value = p ? { ...p } : { name: '', icon: 'plane', color: '#24899a', coverKey: 'camping' }
   show('project')
@@ -242,7 +268,8 @@ async function quick(task: Task, change: StateChange) {
   const busy = pending.value
   if (busy[task.id] || task.projectId === removingProject.value) return
   busy[task.id] = true
-  invalidateRead()
+  if (partial.value) updatedDuringLoad.add(task.id)
+  else invalidateRead()
   const next = applyState(task, change)
   replace(next)
   try {
@@ -332,7 +359,7 @@ const listBlocks = useListBlocks();
         <HorizontalScroll class="project-scroll">
           <view class="strip ui-gap-sm">
             <view class="chip" role="button" aria-label="查看独立任务" @click="visit(null)">
-              <text class="label" :class="themeClass('label')">独立任务 {{ solos }}</text>
+              <text class="label" :class="themeClass('label')">独立任务 {{ partial ? '…' : solos }}</text>
             </view>
             <view v-for="p in projects" :key="p.id" class="chip" role="button" :aria-label="'进入' + p.name" @click="visit(p.id)">
               <view class="mark" :style="{ backgroundColor: p.color }"><image class="icon" :src="glyph(p.icon)" /></view>
@@ -405,7 +432,8 @@ const listBlocks = useListBlocks();
                   </view>
                 </ListBlock>
               </view>
-              <view v-if="item.count === item.rows.length && loaded" class="ui-mt-section">
+              <text v-if="partial && (error || !filtering)" role="status" class="muted ui-mt-sm" :class="themeClass('muted')">{{ error || '正在加载其余任务' }}</text>
+              <view v-if="item.count === item.rows.length && loaded && !partial" class="ui-mt-section">
                 <text v-if="!item.count && filtering" class="muted ui-mb-sm" :class="themeClass('muted')">当前阶段没有匹配的任务</text>
                 <MobileButton :label="'添加到' + item.label" variant="quiet" @click="edit(undefined, item.status)" />
               </view>
@@ -419,7 +447,7 @@ const listBlocks = useListBlocks();
         <!-- #endif -->
       </CategoryPager>
 
-      <FilterSheet :open="panel === 'filter'" :confirm-label="'查看 ' + previewCount + ' 项'"
+      <FilterSheet :open="panel === 'filter'" :confirm-label="partial ? '确定' : '查看 ' + previewCount + ' 项'"
         @close="show()" @reset="resetDraft" @apply="applyFilters">
         <view v-for="row in filterRows" :key="row.key" role="button" :aria-label="row.label" :aria-pressed="filterDraft[row.key]" class="option"
           tabindex="0" @click="filterDraft[row.key] = !filterDraft[row.key]"

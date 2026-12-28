@@ -167,9 +167,11 @@ test('任务分页短页继续，失败页重试，搜索步骤与隐藏完成�
     },
   })
   await expect(active(page)).toContainText('读取第二页失败')
+  await expect(active(page)).toContainText('模拟待办')
   await button(active(page), '重试').click()
   await expect(active(page)).toContainText('模拟待办')
-  expect(reads).toEqual([1, 2, 2, 3])
+  await expect.poll(() => reads).toEqual([1, 2, 2, 3])
+  await expect(active(page).getByText('正在加载其余任务')).toHaveCount(0)
   await button(page, '展开搜索').click()
   await page.getByRole('searchbox', { name: '搜索任务' }).fill('归档记录')
   await expect(active(page)).toContainText('完成项')
@@ -540,4 +542,49 @@ test('组合筛选先预览，关闭和取消重置都保留原搜索、阶段�
   await button(sheet, '查看 3 项').click()
   await expect(trigger).not.toHaveAttribute('aria-description')
   await expect(page.getByText(/^命中 /)).toHaveCount(0)
+})
+
+test('项目与任务并行，后页慢时首批可操作，迟到的重复项不覆盖关注', async ({ page, apiMock }) => {
+  const rows = [task(), task({ id: '9007199254741001', title: '第二页任务' })]
+  const reads = []
+  let releaseProjects, releaseRemaining
+  const projectsPending = new Promise(resolve => { releaseProjects = resolve })
+  const remainingPending = new Promise(resolve => { releaseRemaining = resolve })
+  let writes = 0
+  try {
+    await board(page, apiMock, [], {
+      'GET /api/tasks/projects': async () => {
+        await projectsPending
+        return ok({ items: [project({ totalCount: 2 })], total: 1 })
+      },
+      'GET /api/tasks': async req => {
+        const number = Number(new URL(req.url()).searchParams.get('page'))
+        reads.push(number)
+        if (number === 1) return ok({ items: [rows[0]], total: 2 })
+        await remainingPending
+        return ok({ items: rows, total: 2 })
+      },
+      ['PUT /api/tasks/' + id + '/state']: req => {
+        writes++
+        expect(req.postDataJSON()).toEqual({ version: 1, isStarred: 1 })
+        return ok({ ...rows[0], isStarred: 1, version: 2 })
+      },
+    })
+    await expect.poll(() => reads).toEqual([1])
+    releaseProjects()
+    const list = active(page)
+    await expect(list).toContainText('正在加载其余任务')
+    await expect(list).toContainText('模拟待办')
+    await button(list, '关注').click()
+    await expect(button(list, '取消关注')).toBeEnabled()
+    const firstCard = list.locator('.task-card').first()
+    const top = await firstCard.evaluate(card => card.getBoundingClientRect().top)
+    releaseRemaining()
+    await expect(list).toContainText('第二页任务')
+    await expect(list.locator('.task-card')).toHaveCount(2)
+    await expect(button(list, '取消关注')).toBeEnabled()
+    await expect(list.getByText('正在加载其余任务')).toHaveCount(0)
+    expect(Math.abs(await firstCard.evaluate(card => card.getBoundingClientRect().top) - top)).toBeLessThan(1)
+    expect({ reads, writes }).toEqual({ reads: [1, 2], writes: 1 })
+  } finally { releaseProjects(); releaseRemaining() }
 })
