@@ -74,7 +74,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await content.fill('模拟长待办：整理项目资料、准备复盘会议并逐项核对后续安排。'.repeat(8));
     await waitForMotion(page);
     await expect(content).toHaveValue(/模拟长待办/);
-    await page.getByRole('textbox', { name: '步骤3' }).scrollIntoViewIfNeeded();
+    await page.getByRole('textbox', { name: '步骤3' }).evaluate(input => input.scrollIntoView({ block: 'center' }));
     await expect(page.getByRole('textbox', { name: '步骤3' })).toBeInViewport({ ratio: 1 });
     expect((await save.boundingBox()).y).toBeCloseTo(footerY, 0);
     await expect(page.getByRole('button', { name: '保存', exact: true })).toBeInViewport();

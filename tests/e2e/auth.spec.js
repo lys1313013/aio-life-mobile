@@ -162,7 +162,8 @@ test('暂时断网保留会话，重试成功，注销断网也清理本机会�
   await signIn(page);
   await waitForGetFailure(page.getByText('连接失败，请检查网络后重试'));
   expect(requests.info).toBe(6);
-  await page.getByRole('button', { name: '重新加载' }).click();
+  await page.getByRole('button', { name: '重试用户资料' }).click();
+  await expect.poll(() => requests.info).toBe(7);
   await expect(page.locator('.dashboard-scroll')).toBeVisible();
   expect(requests.login).toBe(1);
   await page.getByText('我', { exact: true }).last().click();

@@ -63,7 +63,7 @@ test('首页有其他请求未完成时查看支出明细，返回只续载未�
     'GET /api/user/info': () => { requests.profile++; return ok({ id: '134', nickname: '模拟用户' }); },
     'GET /api/home/cards': () => {
       requests.cards++;
-      return ok([{ cardKey: 'section.expense', title: '支出', group: 'section', isEnabled: 1, sortOrder: 0 }]);
+      return ok([{ cardKey: 'overview.exercise', title: '今日运动', group: 'overview', isEnabled: 1, sortOrder: 0 }, { cardKey: 'section.expense', title: '支出', group: 'section', isEnabled: 1, sortOrder: 0 }]);
     },
     'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
     'GET /api/auth/secondary-lock/menus': ok([]),

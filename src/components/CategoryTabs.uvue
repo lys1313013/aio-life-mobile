@@ -172,6 +172,16 @@ async function measure() {
       tabViewportWidth = viewport.width - shadowSpace;
       emit('fit', last.right - left <= tabViewportWidth + spacing.hairline);
       tabRects.value = tabs;
+      // #ifdef WEB
+      // 弹窗进入时的缩放会改变实测宽度和相对位置。动画结束后按最终尺寸校准。
+      const panel = instance?.proxy?.$el?.closest?.('.modal-panel');
+      const animations = panel?.getAnimations?.().filter((animation: Animation) => animation.playState === 'running');
+      if (animations?.length) {
+        Promise.all(animations.map((animation: Animation) => animation.finished.catch(() => {}))).then(() => {
+          if (!disposed && revision === measurement) void measure();
+        });
+      }
+      // #endif
     });
 }
 onMounted(measure);

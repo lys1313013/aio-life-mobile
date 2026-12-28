@@ -168,12 +168,12 @@ test('设备单边价格筛选在翻页、搜索后保持，统计覆盖所有�
   await min.fill('4');
   await apply.click();
   await expect(active.locator('.status-summary')).toContainText('使用中 31');
-  await expect(cards).toHaveCount(30);
+  await expect(active.locator('.device-waterfall')).toHaveAttribute('data-loaded-count', '30');
   await expect(cards.first()).toContainText('模拟设备 5');
   await waitForMotion(page);
   await page.locator('.category-pager-scroll:has(.device-page-active)').hover();
   await page.mouse.wheel(0, 60000);
-  await expect(cards).toHaveCount(31);
+  await expect(active.locator('.device-waterfall')).toHaveAttribute('data-loaded-count', '31');
   await expect(active.getByText('模拟设备 35', { exact: true })).toBeVisible();
   expect(lists.map(q => q.page)).toEqual(['1', '1', '2']);
   expect(lists.at(-1).minPrice).toBe('4');
