@@ -37,7 +37,9 @@ import { isDark, themePalette } from '../../services/theme.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { recordId } from '../../services/records/contracts.ts';
 import { chooseImportFile } from './services/import-file.ts';
+// #ifndef WEB
 import { parseDoubanWorkbook } from './services/douban-import.ts';
+// #endif
 import {
   fetchLibrary,
   fetchRankings,
@@ -454,6 +456,11 @@ async function chooseWorkbook() {
     const file = await scope.wait(chooseImportFile(['xlsx'], true));
     name = file.name;
     resetImportFile(name);
+    // #ifdef WEB
+    const { parseDoubanWorkbook } = await scope.wait(import('./services/douban-import.ts').catch(() => {
+      throw new Error('Excel 解析器加载失败，请重新选择文件');
+    }));
+    // #endif
     const parsed = parseDoubanWorkbook(file.data, kind.value);
     localIssues.value = parsed.issues;
     importRequest.value = parsed.request;
