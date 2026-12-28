@@ -503,8 +503,7 @@ function loadHomeProfile() {
     if (current()) profileRevision = revision
   }).catch(error => {
     if (!current()) return
-    if (startup) profileError.value = handleError(error)
-    else errorText.value = handleError(error)
+    profileError.value = handleError(error)
   }).finally(() => {
     if (profileTask !== task) return
     profileTask = null
@@ -546,9 +545,9 @@ const preparingHome = computed(() => !workspaceLocked.value && (
   (!homeCardPreferences.ready && loading.value) || (!!startup && !overview.loaded && (loading.value || overview.loading)
     && !overviewOrderRows.value.length && !renderedSections.value.some(sectionVisible))))
 watch(() => visibleCards.value.map(item => item.type).sort().join('|') + homeSections.value.filter(sectionVisible).map(item => item.cardKey).sort().join('|'), () => cardOrder.cancel())
-const profileReady = computed(() => !startup || !!session.user?.id)
+const profileReady = computed(() => !!session.user?.id)
 function needsProfile(key: string) {
-  return !!startup && ['section.finance', 'section.income', 'section.expense', 'section.weread-stats'].includes(key)
+  return ['section.finance', 'section.income', 'section.expense', 'section.weread-stats'].includes(key)
 }
 const showProfileError = computed(() => !!profileError.value && !workspaceLocked.value
   && (profileReady.value || !renderedSections.value.some(row => needsProfile(row.cardKey) && sectionVisible(row))))
@@ -732,7 +731,7 @@ function showHome() {
   void menuVisuals.load(request)
   startup?.start()
   businessActive.value = true
-  if (profileRevision !== homeDataRevision('profile')) {
+  if (profileError.value || profileRevision !== homeDataRevision('profile')) {
     void loadHomeProfile()
   }
   if (overview.error || overviewRevision !== homeDataRevision('overview')) void loadOverview()
@@ -829,13 +828,14 @@ async function loadHome() {
   errorText.value = ''
   const token = session.token
   try {
-    const profileVersion = homeDataRevision('profile'), preferenceVersion = homeDataRevision('preferences')
+    const preferenceVersion = homeDataRevision('preferences')
     const permissions = loadMenuAccess(path => request(path, 'GET', null, true, null, true))
     const preferences = homeCards.load()
     const forceVisuals = !startup || (!menuVisualState.loading && (refreshMounted || !!menuVisualState.error))
     const visuals = menuVisuals.load(request, forceVisuals)
-    if (startup) void loadHomeProfile()
-    const [access] = await Promise.all([permissions, preferences, startup ? undefined : fetchUser(), startup ? undefined : visuals])
+    // 只有日历与独立读书统计需要等待账号 ID。其他卡片仍须通过权限和菜单校验。
+    const profile = loadHomeProfile()
+    const [access] = await Promise.all([permissions, preferences, startup ? undefined : visuals])
     if (!isCurrent(token) || generation !== homeGeneration) return
     workspaceLocked.value = !!blockedHomePath([], access)
     if (workspaceLocked.value) {
@@ -857,7 +857,7 @@ async function loadHome() {
       if (!isCurrent(token) || generation !== homeGeneration) return
       if (!menuVisualState.ready || menuVisualState.error) throw Error(menuVisualState.error || '菜单加载失败，请重试')
       if (blockedHomePath([])) { workspaceLocked.value = true; businessActive.value = false; discardExpiredHomeContent(); return }
-    } else profileRevision = profileVersion
+    }
     preferencesRevision = preferenceVersion
     // 公共数据就绪后即可进入明细，慢卡片的请求由各自的状态在返回时续载。
     dependenciesLoadedAt.value = Date.now()
@@ -874,8 +874,11 @@ async function loadHome() {
     // #endif
     // #ifndef MP-WEIXIN
     await nextTick()
+    if (!isCurrent(token) || generation !== homeGeneration) return
     await Promise.all([
-      ...Object.values(businessCardRefs.value).filter(Boolean).map((card: any) => card.refresh()),
+      // 初次挂载由 active 监听器启动，避免与这里的强制刷新重复请求。
+      ...(refreshMounted ? Object.values(businessCardRefs.value).filter(Boolean).map((card: any) => card.refresh()) : []),
+      refreshMounted ? profile : undefined,
       loadOverview(),
       refreshTimeSection(),
       loadSection('links'),
@@ -905,7 +908,7 @@ async function loadOverview(early?: Promise<OverviewCard[]>, revision = homeData
   const generation = homeGeneration
   try {
     await requireHomeAccess([])
-    const items = await (early || (startup && !needsOverview() ? [] : getOverview()))
+    const items = await (early || (needsOverview() ? getOverview() : []))
     if (!isCurrent(token) || generation !== homeGeneration || revision !== homeDataRevision('overview')) return
     if (blockedHomePath([])) { discardExpiredHomeContent(); return }
     githubBound.value = items.some(item => item.type === 'GITHUB')
